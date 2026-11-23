@@ -34,5 +34,6 @@ else
   harness gate --golden "${FORK_BASE_LABEL}" --candidate "${CURRENT_LABEL}" || status=1
 fi
 harness report --golden "${FORK_BASE_LABEL}" --candidate "${CURRENT_LABEL}"
-harness report --golden "${UPSTREAM_LABEL}" --candidate "${FORK_BASE_LABEL}"
+# Exact, as in run-compat.sh: the intentional differences are fixes neither generator has.
+harness report --golden "${UPSTREAM_LABEL}" --candidate "${FORK_BASE_LABEL}" --exact
 exit "${status}"

@@ -86,6 +86,18 @@ describe("compareOutputs", () => {
     expect(decodeComparisonResults(written)).toEqual(results);
   });
 
+  it("compareOutputs with a timed-out candidate reports candidate-timed-out, not a failure", async () => {
+    const cache = setUp({ slow: { golden: "a", candidate: null } });
+    const candidate = [result("slow", GenerationStatus.TimedOut)];
+    cache.files.set(generationResultsPath("candidate"), encodeJson(candidate));
+    const logger = new RecordingLogger();
+
+    const results = await compareOutputs({ cache, logger }, OPTIONS);
+
+    expect(results.map((r) => r.status)).toEqual([ComparisonStatus.CandidateTimedOut]);
+    expect(logger.records.at(-1)?.level).toBe("warn");
+  });
+
   it("compareOutputs with a type checker separates type-identical, added and different", async () => {
     const cache = setUp({
       reordered: { golden: "a", candidate: "b" },

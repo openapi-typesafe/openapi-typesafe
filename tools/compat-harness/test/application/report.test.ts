@@ -106,6 +106,16 @@ describe("buildCompatibilityReport", () => {
     expect(report.failureGroups[0]?.examples).toEqual(["default/d"]);
   });
 
+  it("buildCompatibilityReport gives a candidate timeout its own reason", () => {
+    const comparisons = [comparison("e", ComparisonStatus.CandidateTimedOut)];
+
+    const report = buildCompatibilityReport({ ...INPUT, comparisons });
+
+    expect(report.failureGroups.map((group) => [group.status, group.reason])).toEqual([
+      [ComparisonStatus.CandidateTimedOut, "candidate generator hit the time limit twice"],
+    ]);
+  });
+
   it("buildCompatibilityReport puts larger groups first", () => {
     const comparisons = [...INPUT.comparisons, comparison("h", ComparisonStatus.Different)];
 
@@ -188,7 +198,7 @@ describe("renderMarkdownReport", () => {
 
     expect(markdown).toContain("# Compatibility report: current vs fork-base");
     expect(markdown).toContain(
-      "| all | 7 | 1 | 1 | 0 | 2 | 1 | 0 | 2 | 16.67% | 33.33% | 33.33% |",
+      "| all | 7 | 1 | 1 | 0 | 2 | 1 | 0 | 2 | 0 | 16.67% | 33.33% | 33.33% |",
     );
     expect(markdown).toContain("Error: unsupported \\| keyword");
     expect(markdown.endsWith("\n")).toBe(true);

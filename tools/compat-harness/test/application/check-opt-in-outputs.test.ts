@@ -107,3 +107,23 @@ describe("checkOptInOutputs", () => {
     });
   });
 });
+
+describe("checkOptInOutputs timeouts", () => {
+  it("checkOptInOutputs with a timed-out opt-in run reports candidate-timed-out", async () => {
+    const cache = setUp({ slow: { baseline: "a", optIn: undefined } });
+    const results = [
+      storeRun(cache, "default", "slow", "a"),
+      { ...storeRun(cache, OPT_IN.id, "slow", undefined), status: GenerationStatus.TimedOut },
+    ];
+    cache.files.set(generationResultsPath(LABEL), encodeJson(results));
+    const logger = new RecordingLogger();
+
+    const checks = await checkOptInOutputs(
+      { cache, logger, outputCompiler: new FakeOutputCompiler() },
+      { label: LABEL, optionSets: [OPT_IN], concurrency: 1 },
+    );
+
+    expect(checks.map((check) => check.status)).toEqual([OptInCheckStatus.CandidateTimedOut]);
+    expect(logger.records.at(-1)?.level).toBe("warn");
+  });
+});

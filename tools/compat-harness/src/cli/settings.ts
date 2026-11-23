@@ -43,10 +43,14 @@ export const HARNESS_DEFAULTS = {
   fetchConcurrency: 8,
   workConcurrency: 4,
   /**
-   * The largest corpus document (Cloudflare, ~27 MB) takes about a minute; two minutes leaves
-   * headroom.
+   * Three times the slowest normal run, by the rule of ADR-029 (ADR-038, 2026-11-23). The slowest
+   * case is Microsoft Graph beta (74 MB, 1.1M lines of output): with openapi-typesafe its runs took
+   * 49 to 120 s on GitHub runners of one commit, and two runs of 120 s hit the old 120 s limit.
+   * 3 x 120 s = 360 s.
    */
-  generatorTimeoutMs: 120_000,
+  generatorTimeoutMs: 360_000,
+  /** A run that hits the limit is started once more before it counts as timed out. */
+  generatorTimeoutRetries: 1,
   /**
    * Per step of a dependent project. A cold install of a monorepo takes a few minutes and a full
    * test suite about as long; ten minutes stops a hung watcher without cutting a slow but real run.
@@ -102,6 +106,11 @@ const SettingsSchema = z.object({
   golden: z.string().min(1).optional(),
   candidate: z.string().min(1).optional(),
   isTypeCheckEnabled: z.boolean().default(false),
+  /**
+   * `compare` and `report` only: leave the intentional differences out. They describe fixes of
+   * openapi-typesafe, so they belong only in comparisons whose candidate is openapi-typesafe.
+   */
+  isExactComparison: z.boolean().default(false),
   isHashUpdateAllowed: z.boolean().default(false),
   concurrency: PositiveInteger.optional(),
   /** Absent: the command default (generator runs or dependent steps). */
@@ -132,6 +141,7 @@ const CLI_OPTIONS = {
   golden: { type: "string" },
   candidate: { type: "string" },
   types: { type: "boolean" },
+  exact: { type: "boolean" },
   "update-hashes": { type: "boolean" },
   concurrency: { type: "string" },
   "timeout-ms": { type: "string" },
@@ -165,6 +175,7 @@ export function parseSettings(argv: readonly string[]): HarnessSettings {
     golden: values.golden,
     candidate: values.candidate,
     isTypeCheckEnabled: values.types,
+    isExactComparison: values.exact,
     isHashUpdateAllowed: values["update-hashes"],
     concurrency: values.concurrency,
     timeoutMs: values["timeout-ms"],

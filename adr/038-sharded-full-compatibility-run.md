@@ -110,3 +110,35 @@ projects job took 14 minutes, so its limit of 60 stays.
 Review trigger: a shard slower than 120 minutes, which would bring 3x above 360; then split into
 more shards or balance them by document size.
 
+## Amendment (2026-11-23): time limit of one generator run, timeouts as their own result
+
+The nightly full run failed on 2026-11-19 and 2026-11-23 on the same commit that passed on the
+other nights. Both times one openapi-typesafe run on Microsoft Graph beta (74 MB, the largest
+document) hit the per-run limit of 120 s: `enum-values` in the gate comparison, and
+`fix=path-param-type-names+path-params-as-types` in the opt-in check. That limit was sized for
+Cloudflare (27 MB). On the GitHub runners of that one commit the Graph beta runs took 49 to 120 s
+(median 49, 63 or 88 s, by runner), fork-base 35 to 70 s: the runner's speed, not the code.
+
+Decisions:
+
+1. **Per-run limit by the rule of ADR-029:** three times the slowest normal run, 3 x 120 s = 360 s.
+2. **One retry** of a run that hits the limit: a slow runner or a burst of load can push one normal
+   run over it; a hang hits it again. A hang costs at most 12 minutes of the 270-minute shard limit.
+3. **Own status.** A candidate run that times out twice is `candidate-timed-out` (comparison and
+   opt-in check), not `candidate-failed` or a regression. It still fails the gate, counted on its
+   own line, so a red run says whether the output is wrong or the run is too slow.
+4. **Early warning.** A successful run above a third of the limit is logged
+   (`generation_near_timeout`) and counted in the `generate` line, so the headroom is measured on
+   every run instead of found by a failure.
+5. **Explicit heap.** `run-compat.sh` runs the harness with an 8 GB heap. With the enum check below
+   fixed, Graph beta `--enum` is fully type-checked: it runs out of memory with a 3 GB heap and
+   passes with 4 GB, about the default on the 16 GB runner.
+
+The same runs showed 3 `upstream-7.13.0` vs `fork-base` mismatches every night (documentation
+only, not the gate): the identity check called every type that uses an enum different, because the
+enums of two files are never identical to TypeScript, and the comparison applied the intentional
+differences of openapi-typesafe to two openapi-typescript builds. The check now points a candidate
+enum of the same text at the golden enum, and that comparison runs with `--exact`.
+
+Review trigger: a `near-time-limit` count above 0, or a new largest corpus document.
+

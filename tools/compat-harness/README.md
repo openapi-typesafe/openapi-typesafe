@@ -34,8 +34,9 @@ pnpm harness gate --golden fork-base --candidate current --label current-opt-in 
 | `--shard <index>/<count>`                 | `generate` only: every `count`-th entry of the selected corpus, starting at entry `index - 1`; writes `results/shard.json`                       |
 | `--shards <dir>`                          | `merge` only: a directory with one copy of a shard's `results` directory per shard                                                               |
 | `--types`                                 | Also run the strict type-identity check on outputs whose text differs                                                                            |
+| `--exact`                                 | `compare` and `report` only: leave the intentional differences out (for two openapi-typescript builds, such as `upstream-7.13.0` vs `fork-base`) |
 | `--update-hashes`                         | Accept changed documents and record their new hashes (refreshing the corpus on purpose)                                                          |
-| `--concurrency <n>` / `--timeout-ms <n>`  | Worker count; per-run generator timeout (per step for `dependents`, default 10 minutes)                                                          |
+| `--concurrency <n>` / `--timeout-ms <n>`  | Worker count; per-run generator timeout (default 6 minutes, one retry; per step for `dependents`, default 10 minutes)                            |
 | `--projects <ids>` / `--work-dir <path>`  | `dependents` only: comma-separated project ids; work directory (default: system temp)                                                            |
 | `--switch names\|migrate`                 | `dependents` only: rename by package name (default), or run `openapi-typesafe-migrate --write` (build it first)                                  |
 | `--cache-dir <path>` / `--log-dir <path>` | Defaults: `.cache/compat`, `../../.logs/harness`                                                                                                 |
@@ -51,12 +52,15 @@ arguments.
   TypeScript 5.9.3. Remove the worktree with `git worktree remove .cache/compat/generators/fork-base`.
 - `scripts/run-compat.sh [corpus] [option-sets]` generates with both goldens and the current build,
   then compares and reports `fork-base` vs `current` (the release gate, exit code 1 on a mismatch)
-  and `upstream-7.13.0` vs `fork-base` (documentation of unreleased upstream changes).
+  and `upstream-7.13.0` vs `fork-base` (documentation of unreleased upstream changes, with
+  `--exact`: the intentional differences are fixes of openapi-typesafe, which neither has). The
+  harness runs with an 8 GB heap: the largest type check (Microsoft Graph beta with `--enum`) needs
+  more than 3 GB.
 - `scripts/run-compat.sh <corpus> <option-sets> <index>/<count>` runs one shard of the same: it
   generates, compares and checks the opt-in flags for that shard only, without the reports.
   `scripts/merge-compat.sh <shards-dir> [option-sets]` merges the results of every shard
-  (`merge`), checks the release gate on the whole corpus (`gate`, exit code 1 on a mismatch or an
-  opt-in regression) and renders both reports.
+  (`merge`), checks the release gate on the whole corpus (`gate`, exit code 1 on a mismatch, an
+  opt-in regression or a candidate run that timed out) and renders both reports.
 - CI (`.github/workflows/compat.yml`) runs the 200-entry subset with default options on every pull
   request. The full matrix runs on demand, and nightly once the repository is public, as 16 shard
   jobs, a real-project job and a report job (ADR-038); the report job uploads the `compat-all`
@@ -79,7 +83,12 @@ arguments.
 - **Types:** every exported type must be identical under
   `(<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2)`. This catches `readonly`
   and `any` differences that mutual assignability misses. Enums and generic types are compared by
-  declaration text. A case where every golden type is identical and the candidate only exports
+  declaration text. TypeScript enums are nominal, so a type that uses an enum would never be
+  identical across two files; the check points each candidate enum whose text equals the golden
+  one at the golden enum, and a type that uses an enum of other text stays different. Only the
+  "not identical" error (TS2344) of the check counts as a difference: TypeScript giving up
+  (TS2589, TS2321, TS2859, or a `RangeError`) is `CHECKER_LIMIT`, and any other error in the check
+  stops the command with `IDENTITY_CHECK_INVALID`. A case where every golden type is identical and the candidate only exports
   more names is `types-added`: it counts for the **kept types** rate (what an existing user of the
   golden output can rely on), not for type identity.
 - **Intentional differences:** bug fixes that change output on purpose (ENGINEERING_PLAN 7.4) are
@@ -100,6 +109,12 @@ arguments.
   to `never` (ADR-021, 2026-11-16).
 - Cases where the golden generator fails or its output does not compile are excluded from the
   identity rates.
+- **Time limit:** a generator run that hits the limit (`--timeout-ms`, default 6 minutes: three
+  times the slowest normal run, ADR-038) is started once more. A candidate run that times out
+  again is `candidate-timed-out`, in `compare` and `check-opt-in`: a resource problem, not a
+  mismatch or regression, counted on its own line (`... 0 mismatches, 1 timed out`); it still fails
+  the gate. A successful run above a third of the limit is logged as `generation_near_timeout` and
+  counted as `near-time-limit` in the `generate` line: the limit needs a new measurement.
 - **Opt-in flags** (`--binary-as-blob`, ...): flags the golden generators do not have, off by
   default. They are not in the matrix. Each opt-in option set has a baseline, the matrix option
   set with the same flags without the opt-in one (`binary-as-blob+immutable` → `immutable`), and

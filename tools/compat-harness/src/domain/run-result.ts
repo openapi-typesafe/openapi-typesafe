@@ -42,6 +42,12 @@ export const ComparisonStatus = {
   GoldenInvalid: "golden-invalid",
   /** The golden run succeeded and the candidate run failed. */
   CandidateFailed: "candidate-failed",
+  /**
+   * The golden run succeeded and the candidate run hit the time limit twice: a resource problem
+   * (a hang, or a run far slower than every normal one), not a difference in the output. It still
+   * fails the gate, counted on its own line, so a red run says which of the two it is.
+   */
+  CandidateTimedOut: "candidate-timed-out",
 } as const;
 
 export type ComparisonStatus = (typeof ComparisonStatus)[keyof typeof ComparisonStatus];
@@ -69,11 +75,31 @@ const MATCHING_STATUSES: ReadonlySet<ComparisonStatus> = new Set([
 ]);
 
 /**
- * Whether a case fails the release gate: the candidate changed a type, failed, or (with types
- * not checked) changed the text. Added types fail too, because the gate asks for the same output.
+ * Whether a case is a mismatch: the candidate changed a type, failed, or (with types not checked)
+ * changed the text. Added types count too, because the gate asks for the same output. A timeout
+ * is not a mismatch: the gate counts it on its own (`isComparisonTimeout`).
  */
 export function isComparisonMismatch(status: ComparisonStatus): boolean {
-  return !MATCHING_STATUSES.has(status);
+  return !MATCHING_STATUSES.has(status) && !isComparisonTimeout(status);
+}
+
+/** Whether the candidate run of a case timed out (it fails the gate as a resource problem). */
+export function isComparisonTimeout(status: ComparisonStatus): boolean {
+  return status === ComparisonStatus.CandidateTimedOut;
+}
+
+/**
+ * Share of the time limit above which a successful run is reported as near the limit. The limit is
+ * three times the slowest normal run (ADR-029, ADR-038), so a run above a third of it has used up
+ * the headroom the limit was sized with: the limit needs a new measurement before runs time out.
+ */
+export const NEAR_TIMEOUT_SHARE = 1 / 3;
+
+/** Whether a successful run took more than `NEAR_TIMEOUT_SHARE` of its time limit. */
+export function isNearTimeout(result: GenerationResult, timeoutMs: number): boolean {
+  return (
+    result.status === GenerationStatus.Ok && result.durationMs > timeoutMs * NEAR_TIMEOUT_SHARE
+  );
 }
 
 /** Totals per comparison status, plus the share of comparable cases that match. */

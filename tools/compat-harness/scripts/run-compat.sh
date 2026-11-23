@@ -20,13 +20,19 @@ readonly CURRENT_CLI="../../packages/openapi-typesafe/bin/cli.js"
 readonly CORPUS="${1:-200}"
 readonly OPTION_SETS="${2:-all}"
 readonly SHARD="${3:-}"
+# Heap of the harness process, set so the type checks do not depend on the machine's default
+# (about a quarter of its memory). The largest check, Microsoft Graph beta with --enum, runs out of
+# memory with 3 GB and passes with 4 GB (2026-11-23); 8 GB doubles that and fits the 16 GB runner,
+# where only one TypeScript program is built at a time. Generator runs are child processes with
+# their own heap.
+readonly HARNESS_HEAP_MB=8192
 # shellcheck source=compat-labels.sh
 source "${HARNESS_DIR}/scripts/compat-labels.sh"
 
 cd "${HARNESS_DIR}"
 
 harness() {
-  node src/cli/main.ts "$@"
+  node --max-old-space-size="${HARNESS_HEAP_MB}" src/cli/main.ts "$@"
 }
 
 # generate <label> <cli> <option-sets>
@@ -40,9 +46,10 @@ generate() {
 }
 
 # The reports need every case, so a shard leaves them to merge-compat.sh.
+# report <golden> <candidate> [extra report options]
 report() {
   if [[ -z "${SHARD}" ]]; then
-    harness report --golden "$1" --candidate "$2"
+    harness report --golden "$1" --candidate "$2" "${@:3}"
   fi
 }
 
@@ -58,8 +65,11 @@ status=0
 harness compare --golden "${FORK_BASE_LABEL}" --candidate "${CURRENT_LABEL}" --types || status=1
 report "${FORK_BASE_LABEL}" "${CURRENT_LABEL}"
 # Documentation only: changes between the fork base and the last published upstream release.
-harness compare --golden "${UPSTREAM_LABEL}" --candidate "${FORK_BASE_LABEL}" --types || true
-report "${UPSTREAM_LABEL}" "${FORK_BASE_LABEL}"
+# Exact: the intentional differences are fixes of openapi-typesafe, which neither generator has, so
+# applied to the 7.13.0 text they would invent a difference where the bytes are the same.
+harness compare --golden "${UPSTREAM_LABEL}" --candidate "${FORK_BASE_LABEL}" --types --exact \
+  || true
+report "${UPSTREAM_LABEL}" "${FORK_BASE_LABEL}" --exact
 # Opt-in flags: the golden generators do not have them, so the current build is checked against its
 # own output without the flag. Only with the whole matrix, to keep the per-PR run short.
 if [[ "${OPTION_SETS}" == "all" ]]; then

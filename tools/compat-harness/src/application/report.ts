@@ -70,6 +70,7 @@ const DIFFERENT_TEXT_REASON = "text differs (types not checked)";
 const TYPES_ADDED_REASON = "every golden type kept; new exported types";
 const GOLDEN_INVALID_REASON = "golden output does not compile; candidate has no more errors";
 const UNKNOWN_REASON = "no error output";
+const TIMED_OUT_REASON = "candidate generator hit the time limit twice";
 
 const caseKey = (result: { optionSetId: string; entryId: string }): string =>
   `${result.optionSetId}/${result.entryId}`;
@@ -94,6 +95,8 @@ function reasonOf(
       return comparison.differentTypeNames.length > 0
         ? DIFFERENT_TYPES_REASON
         : DIFFERENT_TEXT_REASON;
+    case ComparisonStatus.CandidateTimedOut:
+      return TIMED_OUT_REASON;
     case ComparisonStatus.GoldenFailed:
     case ComparisonStatus.CandidateFailed:
       return firstLine(errors.get(`${comparison.status}:${caseKey(comparison)}`) ?? "");

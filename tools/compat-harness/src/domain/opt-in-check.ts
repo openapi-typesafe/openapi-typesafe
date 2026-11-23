@@ -15,6 +15,11 @@ export const OptInCheckStatus = {
   MoreErrors: "more-errors",
   /** The opt-in run failed and the baseline run succeeded. */
   CandidateFailed: "candidate-failed",
+  /**
+   * The opt-in run hit the time limit twice and the baseline run succeeded: a resource problem, not
+   * a regression of the flag. It still fails the gate, counted on its own line.
+   */
+  CandidateTimedOut: "candidate-timed-out",
   /** The baseline run failed too, so there is nothing to compare with. */
   BaselineFailed: "baseline-failed",
 } as const;
@@ -40,6 +45,11 @@ const REGRESSIONS: ReadonlySet<OptInCheckStatus> = new Set([
 /** Whether the opt-in flag made the case worse than the output without it. */
 export function isOptInRegression(status: OptInCheckStatus): boolean {
   return REGRESSIONS.has(status);
+}
+
+/** Whether the opt-in run of a case timed out (it fails the gate as a resource problem). */
+export function isOptInTimeout(status: OptInCheckStatus): boolean {
+  return status === OptInCheckStatus.CandidateTimedOut;
 }
 
 function emptyCounts(): Record<OptInCheckStatus, number> {

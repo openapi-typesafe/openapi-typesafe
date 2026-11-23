@@ -2,7 +2,7 @@ import type { CorpusEntry } from "../../domain/corpus-entry.ts";
 import { type CorpusShard, selectShard } from "../../domain/corpus-shard.ts";
 import { extractErrorExcerpt } from "../../domain/error-excerpt.ts";
 import type { GeneratorOptionSet } from "../../domain/option-matrix.ts";
-import { type GenerationResult, GenerationStatus } from "../../domain/run-result.ts";
+import { type GenerationResult, GenerationStatus, isNearTimeout } from "../../domain/run-result.ts";
 import { encodeJson } from "../codecs.ts";
 import { mapWithConcurrency } from "../concurrency.ts";
 import {
@@ -11,7 +11,13 @@ import {
   outputPath,
   SHARD_DESCRIPTOR_PATH,
 } from "../layout.ts";
-import type { FileStore, GeneratorRunner, GeneratorRunOutcome, Logger } from "../ports.ts";
+import type {
+  FileStore,
+  GeneratorRun,
+  GeneratorRunner,
+  GeneratorRunOutcome,
+  Logger,
+} from "../ports.ts";
 
 export interface GenerateOutputsDependencies {
   readonly cache: FileStore;
@@ -29,6 +35,11 @@ export interface GenerateOutputsOptions {
   readonly optionSets: readonly GeneratorOptionSet[];
   readonly concurrency: number;
   readonly timeoutMs: number;
+  /**
+   * How many more times a run that hit the time limit is started. One slow runner or a burst of
+   * load on it can push a normal run over the limit once; a hang hits it every time.
+   */
+  readonly timeoutRetries: number;
 }
 
 const MISSING_DOCUMENT_EXCERPT = "corpus document is not in the cache; run the fetch command first";
@@ -38,6 +49,27 @@ function toStatus(outcome: GeneratorRunOutcome, isOutputWritten: boolean): Gener
     return GenerationStatus.TimedOut;
   }
   return outcome.exitCode === 0 && isOutputWritten ? GenerationStatus.Ok : GenerationStatus.Failed;
+}
+
+/**
+ * One generator run (writing `output`, a cache path), started again while it times out, at most
+ * `retries` more times.
+ */
+async function runRetryingTimeouts(
+  { cache, runner, logger }: GenerateOutputsDependencies,
+  run: GeneratorRun,
+  output: string,
+  retries: number,
+): Promise<GeneratorRunOutcome> {
+  for (let attempt = 0; ; attempt++) {
+    // A stale file from an earlier run must not make a failed run look successful.
+    await cache.remove(output);
+    const outcome = await runner.run(run);
+    if (!outcome.isTimedOut || attempt >= retries) {
+      return outcome;
+    }
+    logger.warn("generation_timeout_retried", { output, attempt: attempt + 1 });
+  }
 }
 
 interface GenerationCase {
@@ -61,14 +93,13 @@ async function generateCase(
     };
   }
   const output = outputPath(options.label, optionSet.id, entry.id);
-  // A stale file from an earlier run must not make a failed run look successful.
-  await dependencies.cache.remove(output);
-  const outcome = await dependencies.runner.run({
+  const run = {
     schemaPath: dependencies.cache.resolve(schema),
     outputPath: dependencies.cache.resolve(output),
     flags: optionSet.flags,
     timeoutMs: options.timeoutMs,
-  });
+  };
+  const outcome = await runRetryingTimeouts(dependencies, run, output, options.timeoutRetries);
   const status = toStatus(outcome, await dependencies.cache.exists(output));
   const errorExcerpt = status === GenerationStatus.Ok ? "" : extractErrorExcerpt(outcome.stderr);
   return { ...base, status, durationMs: outcome.durationMs, errorExcerpt };
@@ -101,6 +132,14 @@ export async function generateOutputs(
     const result = await generateCase(dependencies, options, generationCase);
     const log = result.status === GenerationStatus.Ok ? "info" : "warn";
     dependencies.logger[log]("generation_finished", { label: options.label, ...result });
+    if (isNearTimeout(result, options.timeoutMs)) {
+      const { timeoutMs } = options;
+      dependencies.logger.warn("generation_near_timeout", {
+        label: options.label,
+        ...result,
+        timeoutMs,
+      });
+    }
     return result;
   });
   await dependencies.cache.writeText(generationResultsPath(options.label), encodeJson(results));

@@ -54,6 +54,7 @@ async function runCompat(shard?: CorpusShard): Promise<InMemoryFileStore> {
         optionSets,
         concurrency: 2,
         timeoutMs: 1_000,
+        timeoutRetries: 1,
       },
     );
   await generate("golden", OPTION_SETS);

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { CorpusEntryId } from "../../src/domain/corpus-entry.ts";
 import {
   isOptInRegression,
+  isOptInTimeout,
   type OptInCheckResult,
   OptInCheckStatus,
   summarizeOptInChecks,
@@ -26,8 +27,19 @@ describe("isOptInRegression", () => {
     [OptInCheckStatus.BaselineFailed, false],
     [OptInCheckStatus.MoreErrors, true],
     [OptInCheckStatus.CandidateFailed, true],
+    [OptInCheckStatus.CandidateTimedOut, false],
   ])("isOptInRegression with %s returns %s", (status, expected) => {
     expect(isOptInRegression(status)).toBe(expected);
+  });
+});
+
+describe("isOptInTimeout", () => {
+  it.each([
+    [OptInCheckStatus.CandidateTimedOut, true],
+    [OptInCheckStatus.CandidateFailed, false],
+    [OptInCheckStatus.MoreErrors, false],
+  ])("isOptInTimeout with %s returns %s", (status, expected) => {
+    expect(isOptInTimeout(status)).toBe(expected);
   });
 });
 

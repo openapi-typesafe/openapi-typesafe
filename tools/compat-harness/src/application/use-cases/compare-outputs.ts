@@ -6,6 +6,8 @@ import {
   ComparisonStatus,
   type GenerationResult,
   GenerationStatus,
+  isComparisonMismatch,
+  isComparisonTimeout,
 } from "../../domain/run-result.ts";
 import { isSharedEnumSplit } from "../../domain/shared-enums.ts";
 import { comparableTexts, compareComparableTexts } from "../../domain/text-comparison.ts";
@@ -130,6 +132,9 @@ async function compareCase(
   if (golden.status !== GenerationStatus.Ok) {
     return { ...base, ...noDifference, status: ComparisonStatus.GoldenFailed };
   }
+  if (candidate?.status === GenerationStatus.TimedOut) {
+    return { ...base, ...noDifference, status: ComparisonStatus.CandidateTimedOut };
+  }
   if (candidate?.status !== GenerationStatus.Ok) {
     return { ...base, ...noDifference, status: ComparisonStatus.CandidateFailed };
   }
@@ -190,7 +195,9 @@ export async function compareOutputs(
         golden,
         candidatesByCase.get(caseKey(golden)),
       );
-      const log = comparison.status === ComparisonStatus.Different ? "warn" : "info";
+      const isFailure =
+        isComparisonMismatch(comparison.status) || isComparisonTimeout(comparison.status);
+      const log = isFailure ? "warn" : "info";
       dependencies.logger[log]("comparison_finished", {
         entryId: comparison.entryId,
         optionSetId: comparison.optionSetId,

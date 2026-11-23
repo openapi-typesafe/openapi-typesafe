@@ -56,7 +56,7 @@ describe("checkGate", () => {
     const verdict = await checkGate(cache, LABELS);
 
     expect(verdict).toEqual({
-      comparison: { caseCount: 4, failureCount: 0 },
+      comparison: { caseCount: 4, failureCount: 0, timedOutCount: 0 },
       optIn: null,
       isPassed: true,
     });
@@ -72,7 +72,7 @@ describe("checkGate", () => {
 
     const verdict = await checkGate(cache, LABELS);
 
-    expect(verdict.comparison).toEqual({ caseCount: 4, failureCount: 3 });
+    expect(verdict.comparison).toEqual({ caseCount: 4, failureCount: 3, timedOutCount: 0 });
     expect(verdict.isPassed).toBe(false);
   });
 
@@ -84,7 +84,7 @@ describe("checkGate", () => {
 
     const verdict = await checkGate(cache, { ...LABELS, optInLabel: "current-opt-in" });
 
-    expect(verdict.optIn).toEqual({ caseCount: 4, failureCount: 0 });
+    expect(verdict.optIn).toEqual({ caseCount: 4, failureCount: 0, timedOutCount: 0 });
     expect(verdict.isPassed).toBe(true);
   });
 
@@ -96,7 +96,25 @@ describe("checkGate", () => {
 
     const verdict = await checkGate(cache, { ...LABELS, optInLabel: "current-opt-in" });
 
-    expect(verdict.optIn).toEqual({ caseCount: 3, failureCount: 2 });
+    expect(verdict.optIn).toEqual({ caseCount: 3, failureCount: 2, timedOutCount: 0 });
+    expect(verdict.isPassed).toBe(false);
+  });
+
+  it("checkGate counts a candidate timeout apart from mismatches and fails on it", async () => {
+    const cache = setUp([ComparisonStatus.Identical, ComparisonStatus.CandidateTimedOut]);
+
+    const verdict = await checkGate(cache, LABELS);
+
+    expect(verdict.comparison).toEqual({ caseCount: 2, failureCount: 0, timedOutCount: 1 });
+    expect(verdict.isPassed).toBe(false);
+  });
+
+  it("checkGate counts an opt-in timeout apart from regressions and fails on it", async () => {
+    const cache = setUp([ComparisonStatus.Identical], [OptIn.CandidateTimedOut, OptIn.Unchanged]);
+
+    const verdict = await checkGate(cache, { ...LABELS, optInLabel: "current-opt-in" });
+
+    expect(verdict.optIn).toEqual({ caseCount: 2, failureCount: 0, timedOutCount: 1 });
     expect(verdict.isPassed).toBe(false);
   });
 

@@ -31,9 +31,14 @@ import {
   intentionalDifferences,
 } from "../domain/intentional-differences.ts";
 import type { CorpusManifest } from "../domain/manifest.ts";
-import { isOptInRegression, summarizeOptInChecks } from "../domain/opt-in-check.ts";
+import { isOptInRegression, isOptInTimeout, summarizeOptInChecks } from "../domain/opt-in-check.ts";
 import { buildOptInOptionSets, selectOptionSets } from "../domain/option-matrix.ts";
-import { GenerationStatus, isComparisonMismatch } from "../domain/run-result.ts";
+import {
+  GenerationStatus,
+  isComparisonMismatch,
+  isComparisonTimeout,
+  isNearTimeout,
+} from "../domain/run-result.ts";
 import type { HarnessContainer } from "./container.ts";
 import { HARNESS_DEFAULTS, HarnessCommand, requireOption } from "./settings.ts";
 import { printLine } from "./terminal.ts";
@@ -41,6 +46,13 @@ import { printLine } from "./terminal.ts";
 /** Every intentional difference, the ones that read the types of a file with the TypeScript API. */
 function allIntentionalDifferences(): readonly IntentionalDifference[] {
   return intentionalDifferences(new TypeScriptWidenedEnumValuesFinder().find);
+}
+
+/** The intentional differences a comparison applies: none with `--exact`. */
+function comparisonIntentionalDifferences(
+  container: HarnessContainer,
+): readonly IntentionalDifference[] {
+  return container.settings.isExactComparison ? [] : allIntentionalDifferences();
 }
 
 /** Exit code of a command: 0 when everything it checked passed, 1 otherwise. */
@@ -95,6 +107,7 @@ async function runGenerate(container: HarnessContainer): Promise<ExitCode> {
   const cliPath = container.resolvePath(
     requireOption(settings.cli, "cli", HarnessCommand.Generate),
   );
+  const timeoutMs = settings.timeoutMs ?? HARNESS_DEFAULTS.generatorTimeoutMs;
   const results = await generateOutputs(
     { cache: container.cache, runner: new CliGeneratorRunner(cliPath), logger: container.logger },
     {
@@ -103,13 +116,15 @@ async function runGenerate(container: HarnessContainer): Promise<ExitCode> {
       ...(settings.shard === undefined ? {} : { shard: settings.shard }),
       optionSets: selectOptionSets(settings.optionSets),
       concurrency: settings.concurrency ?? HARNESS_DEFAULTS.workConcurrency,
-      timeoutMs: settings.timeoutMs ?? HARNESS_DEFAULTS.generatorTimeoutMs,
+      timeoutMs,
+      timeoutRetries: HARNESS_DEFAULTS.generatorTimeoutRetries,
     },
   );
   const counts = Object.values(GenerationStatus).map(
     (status) => `${status}=${results.filter((r) => r.status === status).length}`,
   );
-  printLine(`Generate: ${counts.join(" ")}`);
+  const nearTimeout = results.filter((result) => isNearTimeout(result, timeoutMs)).length;
+  printLine(`Generate: ${counts.join(" ")} near-time-limit=${nearTimeout}`);
   // Failing documents are expected in a real-world corpus, so generation itself always succeeds.
   return 0;
 }
@@ -127,7 +142,7 @@ async function runCompare(container: HarnessContainer): Promise<ExitCode> {
     {
       cache: container.cache,
       logger: container.logger,
-      intentionalDifferences: allIntentionalDifferences(),
+      intentionalDifferences: comparisonIntentionalDifferences(container),
       ...(settings.isTypeCheckEnabled
         ? {
             typeChecker: new TypeScriptIdentityChecker(),
@@ -143,8 +158,13 @@ async function runCompare(container: HarnessContainer): Promise<ExitCode> {
   const mismatches = comparisons.filter((comparison) =>
     isComparisonMismatch(comparison.status),
   ).length;
-  printLine(`Compare: ${comparisons.length} cases, ${mismatches} mismatches`);
-  return mismatches === 0 ? 0 : 1;
+  const timedOut = comparisons.filter((comparison) =>
+    isComparisonTimeout(comparison.status),
+  ).length;
+  printLine(
+    `Compare: ${comparisons.length} cases, ${mismatches} mismatches, ${timedOut} timed out`,
+  );
+  return mismatches === 0 && timedOut === 0 ? 0 : 1;
 }
 
 /** Every opt-in option set found in the label's results is checked; `--option-sets` is not read. */
@@ -167,13 +187,16 @@ async function runCheckOptIn(container: HarnessContainer): Promise<ExitCode> {
     printLine(`Opt-in ${optionSetId}: ${parts.join(" ")}`);
   }
   const regressions = checks.filter((check) => isOptInRegression(check.status)).length;
-  printLine(`Check opt-in: ${checks.length} cases, ${regressions} regressions`);
-  return regressions === 0 ? 0 : 1;
+  const timedOut = checks.filter((check) => isOptInTimeout(check.status)).length;
+  printLine(
+    `Check opt-in: ${checks.length} cases, ${regressions} regressions, ${timedOut} timed out`,
+  );
+  return regressions === 0 && timedOut === 0 ? 0 : 1;
 }
 
 async function runReport(container: HarnessContainer): Promise<ExitCode> {
   const report = await renderReport(
-    { ...container, intentionalDifferences: allIntentionalDifferences() },
+    { ...container, intentionalDifferences: comparisonIntentionalDifferences(container) },
     readLabels(container, HarnessCommand.Report),
   );
   const { byteIdentityRate, typeIdentityRate, keptTypeRate } = report.summary;
@@ -244,7 +267,7 @@ async function runMerge(container: HarnessContainer): Promise<ExitCode> {
 }
 
 const describeCount = (count: GateCount, failures: string): string =>
-  `${count.caseCount} cases, ${count.failureCount} ${failures}`;
+  `${count.caseCount} cases, ${count.failureCount} ${failures}, ${count.timedOutCount} timed out`;
 
 /** Exit code 1 on a mismatch or an opt-in regression; `--label` adds the opt-in check. */
 async function runGate(container: HarnessContainer): Promise<ExitCode> {

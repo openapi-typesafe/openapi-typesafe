@@ -18,7 +18,8 @@ types.
 
 - **Golden output:** openapi-typescript at commit `d46a319a` (tag `fork-base`), the code of the
   7.13.0 release. A separate run of 4,600 cases found it gives the same bytes as the published
-  `openapi-typescript@7.13.0` on every document both can load.
+  `openapi-typescript@7.13.0` on every document both can load, and every nightly run compares the
+  two again (without the fixes of openapi-typesafe, which neither has).
 - **Candidate:** the current openapi-typesafe generator.
 - **Corpus:** 1,820 OpenAPI 3.x documents: the [APIs.guru](https://apis.guru) directory plus 20
   curated ones (the large GitHub, Stripe, OpenAI, Cloudflare, Twilio and Kubernetes APIs and the
@@ -33,7 +34,8 @@ For every case the tool generates the types with both generators and compares th
    ignored.
 2. **Types.** If the bytes differ, each exported type is checked with a strict identity check: two
    types count as equal only if TypeScript sees them as identical, so `readonly` and `any` are
-   not ignored.
+   not ignored. Enums are compared by their text, and a type that uses an enum of the same text
+   in both files counts as the same (TypeScript never sees enums of two files as identical).
 3. **Compiles.** If the bytes differ and the golden output itself does not compile, both outputs
    are type-checked with strict settings and the error counts are compared. A file with the same
    bytes counts as the same even when both have errors (such as two Cloudflare `--immutable`
@@ -50,6 +52,7 @@ For every case the tool generates the types with both generators and compares th
 | Golden output mixes enums | 20 | The golden file compiles, but TypeScript merges two enums of one name into one (3 cases of two documents), `--dedupe-enums` gives a property the enum of other values, such as the numbers `1 \| 2` for the strings `"1" \| "2"` (3 cases), or a property that `allOf` narrows gets its own enum next to the base's, and two enums intersect to `never` (14 cases of six documents). Ours keeps each enum apart, types a narrowed property by the base's enum (`Base.member`), and compiles. |
 | Golden generator fails | 168 | openapi-typescript 7.13 stops with an error on 6 documents (see below). |
 | Candidate fails | 0 | — |
+| Candidate timed out | 0 | Counted on its own since 2026-11-23: the run hit the time limit twice (6 minutes each), a resource problem rather than a difference. It still fails the check. |
 
 The rates count only cases where the golden output exists and is either the same file or compiles
 and keeps its enums apart (49,114 cases): byte identity **99.88%**, type identity **100%**, and **100%** of the golden types

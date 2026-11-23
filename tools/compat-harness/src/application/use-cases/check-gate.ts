@@ -1,6 +1,6 @@
 import { HarnessError, HarnessErrorCode } from "../../domain/errors.ts";
-import { isOptInRegression } from "../../domain/opt-in-check.ts";
-import { isComparisonMismatch } from "../../domain/run-result.ts";
+import { isOptInRegression, isOptInTimeout } from "../../domain/opt-in-check.ts";
+import { isComparisonMismatch, isComparisonTimeout } from "../../domain/run-result.ts";
 import { decodeComparisonResults, decodeOptInResults } from "../codecs.ts";
 import { comparisonResultsPath, optInResultsPath } from "../layout.ts";
 import type { FileStore } from "../ports.ts";
@@ -14,7 +14,10 @@ export interface CheckGateOptions {
 
 export interface GateCount {
   readonly caseCount: number;
+  /** Mismatches or regressions: the output is wrong. */
   readonly failureCount: number;
+  /** Candidate runs that hit the time limit: a resource problem, reported apart from failures. */
+  readonly timedOutCount: number;
 }
 
 export interface GateVerdict {
@@ -37,13 +40,14 @@ async function readRequired(cache: FileStore, path: string): Promise<string> {
 async function countOptInRegressions(cache: FileStore, label: string): Promise<GateCount> {
   const checks = decodeOptInResults(await readRequired(cache, optInResultsPath(label)));
   const failureCount = checks.filter((check) => isOptInRegression(check.status)).length;
-  return { caseCount: checks.length, failureCount };
+  const timedOutCount = checks.filter((check) => isOptInTimeout(check.status)).length;
+  return { caseCount: checks.length, failureCount, timedOutCount };
 }
 
 /**
  * The release gate over stored results, for runs whose compare and check-opt-in ran in other jobs
- * (ADR-038): no mismatch of the candidate against the golden label, and no opt-in regression. The
- * same rules as the exit codes of `compare` and `check-opt-in`.
+ * (ADR-038): no mismatch of the candidate against the golden label, no opt-in regression, and no
+ * candidate run that timed out. The same rules as the exit codes of `compare` and `check-opt-in`.
  */
 export async function checkGate(cache: FileStore, options: CheckGateOptions): Promise<GateVerdict> {
   const path = comparisonResultsPath(options.goldenLabel, options.candidateLabel);
@@ -51,11 +55,14 @@ export async function checkGate(cache: FileStore, options: CheckGateOptions): Pr
   const comparison = {
     caseCount: comparisons.length,
     failureCount: comparisons.filter((result) => isComparisonMismatch(result.status)).length,
+    timedOutCount: comparisons.filter((result) => isComparisonTimeout(result.status)).length,
   };
   const optIn =
     options.optInLabel === undefined
       ? null
       : await countOptInRegressions(cache, options.optInLabel);
-  const isPassed = comparison.failureCount === 0 && (optIn?.failureCount ?? 0) === 0;
+  const isPassed = [comparison, optIn].every(
+    (count) => count === null || (count.failureCount === 0 && count.timedOutCount === 0),
+  );
   return { comparison, optIn, isPassed };
 }

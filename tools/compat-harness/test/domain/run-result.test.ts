@@ -3,7 +3,11 @@ import type { CorpusEntryId } from "../../src/domain/corpus-entry.ts";
 import {
   type ComparisonResult,
   ComparisonStatus,
+  type GenerationResult,
+  GenerationStatus,
   isComparisonMismatch,
+  isComparisonTimeout,
+  isNearTimeout,
   summarizeComparisons,
 } from "../../src/domain/run-result.ts";
 
@@ -38,6 +42,7 @@ describe("summarizeComparisons", () => {
       "golden-failed": 1,
       "golden-invalid": 0,
       "candidate-failed": 1,
+      "candidate-timed-out": 0,
     });
     expect(summary.byteIdentityRate).toBe(0.25);
     expect(summary.typeIdentityRate).toBe(0.5);
@@ -83,7 +88,37 @@ describe("isComparisonMismatch", () => {
     [ComparisonStatus.TypesAdded, true],
     [ComparisonStatus.Different, true],
     [ComparisonStatus.CandidateFailed, true],
+    [ComparisonStatus.CandidateTimedOut, false],
   ])("isComparisonMismatch of %s is %s", (status, expected) => {
     expect(isComparisonMismatch(status)).toBe(expected);
+  });
+});
+
+describe("isComparisonTimeout", () => {
+  it.each([
+    [ComparisonStatus.CandidateTimedOut, true],
+    [ComparisonStatus.CandidateFailed, false],
+    [ComparisonStatus.Different, false],
+  ])("isComparisonTimeout of %s is %s", (status, expected) => {
+    expect(isComparisonTimeout(status)).toBe(expected);
+  });
+});
+
+describe("isNearTimeout", () => {
+  const run = (status: GenerationStatus, durationMs: number): GenerationResult => ({
+    entryId: "entry" as CorpusEntryId,
+    optionSetId: "default",
+    status,
+    durationMs,
+    errorExcerpt: "",
+  });
+
+  it.each([
+    [GenerationStatus.Ok, 100, false],
+    [GenerationStatus.Ok, 101, true],
+    [GenerationStatus.TimedOut, 300, false],
+    [GenerationStatus.Failed, 200, false],
+  ])("isNearTimeout of a %s run of %i ms under a 300 ms limit is %s", (status, ms, expected) => {
+    expect(isNearTimeout(run(status, ms), 300)).toBe(expected);
   });
 });
