@@ -36,6 +36,7 @@ import type {
   RequiredKeysOf,
 } from "openapi-typesafe-fetch/helpers";
 import { createInitHeadersReader } from "./init-headers.js";
+import { readInit } from "./init-read.js";
 import { pageInit } from "./page-init.js";
 import { queryKeyInit } from "./query-key.js";
 import { withQuerySignal } from "./query-signal.js";
@@ -514,6 +515,8 @@ export default function createClient<Paths extends {}, Media extends MediaType =
 ): OpenapiQueryClient<Paths, Media> {
   const keyClient = { baseUrl: client.baseUrl, keyScope };
   const readInitHeaders = createInitHeadersReader();
+  /** The init of a call as the client reads it, with headers that can be read more than once. */
+  const readCallInit = <Init>(init: Init): Init => readInitHeaders(readInit(init));
   /**
    * Send one request of a query: the call's own init, with a signal that TanStack Query can abort.
    * The key only names the cache entry, as for `useInfiniteQuery`: a function in the init (a
@@ -546,7 +549,7 @@ export default function createClient<Paths extends {}, Media extends MediaType =
     path,
     ...[callInit, options]
   ) => {
-    const init = readInitHeaders(callInit);
+    const init = readCallInit(callInit);
     const keyInit = queryKeyInit(init, keyClient, String(path));
     return {
       queryKey: (keyInit === undefined
@@ -587,7 +590,7 @@ export default function createClient<Paths extends {}, Media extends MediaType =
       ),
     // biome-ignore lint/complexity/useMaxParams: public signature of 1.x (ADR-036)
     useInfiniteQuery: (method, path, callInit, options, queryClient) => {
-      const init = readInitHeaders(callInit);
+      const init = readCallInit(callInit);
       const { pageParamName = DEFAULT_PAGE_PARAM_NAME, placeholderData, ...restOptions } = options;
       const { queryKey } = queryOptions(method, path, init);
       return useInfiniteQuery(
@@ -615,7 +618,7 @@ export default function createClient<Paths extends {}, Media extends MediaType =
           mutationFn: async (init) => {
             const mth = method.toUpperCase() as Uppercase<typeof method>;
             const fn = client[mth] as ClientMethod<Paths, typeof method, Media>;
-            const result = await fn(path, readInitHeaders(init) as InitWithUnknowns<typeof init>);
+            const result = await fn(path, readCallInit(init) as InitWithUnknowns<typeof init>);
             throwIfFailed(result);
             // TanStack Query accepts `undefined` mutation data, so a success without a body stays
             // `undefined`, as in upstream; only query data needs `null` (upstream #2234). The cast

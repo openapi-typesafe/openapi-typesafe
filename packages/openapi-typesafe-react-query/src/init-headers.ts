@@ -79,6 +79,14 @@ export function createInitHeadersReader(): InitHeadersReader {
     }
     const pairs = readLists.get(headers) ?? readPairs(headers);
     readLists.set(headers, pairs);
-    return { ...init, headers: pairs };
+    // The other members are copied as they are, not read: a member of `readInit` reads the
+    // caller's getter, which must run when the request is made, not while rendering.
+    return Object.defineProperties(
+      {},
+      {
+        ...Object.getOwnPropertyDescriptors(init),
+        headers: { value: pairs, enumerable: true, configurable: true, writable: true },
+      },
+    ) as Init;
   };
 }

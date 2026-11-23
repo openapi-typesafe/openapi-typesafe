@@ -79,6 +79,8 @@ const pets = queryClient.getQueryData($api.queryOptions("get", "/pets").queryKey
 
 ## Query keys
 
+- The init is read as the fetch client reads it (own enumerable members, then its options by
+  name), so getters of an init class are sent and keyed by every hook.
 - Query key: `[method, path, init]`, where the key's init is the call's init with `headers` and
   `URLSearchParams` / `FormData` / `Blob` / bytes values (the whole body or inside an object body,
   such as a multipart `{ image: file }`, also a class instance; React Native FormData via
@@ -103,7 +105,8 @@ const pets = queryClient.getQueryData($api.queryOptions("get", "/pets").queryKey
   client's `mergeHeaders` rule: any iterable (pairs, `Map`, `Headers`, `URLSearchParams`) by
   its pairs and raw values, so `null` removes a header, a repeated name joined; any other object,
   also one with `get`, by its own members; an array over the client's header replaces it.
-  `params.header` values that send nothing (`[]`, `{}`) are skipped before names fold. Headers given as an
+  Values that send nothing (`undefined`, `[]`; in `params.header` also `{}`, `[""]`) are
+  skipped before names fold, as they keep the client's header; only `null` removes it. Headers given as an
   iterator (`map.entries()`, a generator) are read once, when the hook or `mutate` gets the
   init, into pairs: they are in the key and every refetch, retry, page and mutation retry sends
   them. Other non-collections (a custom iterable) are left out of the key. A value more

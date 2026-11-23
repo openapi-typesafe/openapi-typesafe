@@ -54,8 +54,9 @@ The `useQuery` method allows you to use the original [useQuery](https://tanstack
   are written as the text `Headers` sends: `5` and `new Number(5)` as `"5"`, a `URL` as its
   href, a `Date` as its local text (`String(date)`, not the ISO text a header parameter sends),
   and an array as the texts of its items: a list of more than one, the text of one item, and
-  `null` for none, as `[]` and `null` both remove the client's header and `["a"]` sends what `"a"`
-  sends. Header names, in plain `headers` and in `params.header`, are written in lower case, as
+  `null` for none, as `null` removes the client's header and `["a"]` sends what `"a"` sends. A
+  value that sends nothing (`undefined`, `[]`, and in `params.header` also `{}` or `[""]`) is
+  left out, as it keeps the client's header. Header names, in plain `headers` and in `params.header`, are written in lower case, as
   `Headers` matches them in any case, and in their order: `{ "X-A": "1", "x-a": "2" }` sends and
   has the key `{ "x-a": "2" }`. `headers` are read by the fetch client's own rule, in its order:
   any iterable (a list of pairs, a `Set` of them, a `Map`, `Headers`, `URLSearchParams`) by its
@@ -101,8 +102,11 @@ The `useQuery` method allows you to use the original [useQuery](https://tanstack
   has none, is added. When nothing is left, as without an init, the key is `[method, path]`. Read
   the key from `queryOptions(...).queryKey` for `setQueryData` and `getQueryData` rather than
   writing it out.
-- The request is sent with the `init` of the call. A `fetch`, `middleware` or serializer in it is
-  a function, which a query key cannot hold. The key leaves functions out, also the hooks of a
+- The request is sent with the `init` of the call, read as the fetch client reads it: its own
+  enumerable members and the client's options by name, so an init class with `get params()` or
+  `get headers()` is sent and keyed by `useQuery`, `queryOptions`, `useInfiniteQuery` and
+  `useMutation` alike. A getter is read when the request is made. A `fetch`, `middleware` or
+  serializer in it is a function, which a query key cannot hold. The key leaves functions out, also the hooks of a
   `middleware` object and a function member of a body, so a filter with the key of a later
   render, which has a new inline function, still finds the query, and so does one after
   `hydrate`. Two queries that differ only
