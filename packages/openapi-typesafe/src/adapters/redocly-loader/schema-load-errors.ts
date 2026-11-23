@@ -1,11 +1,8 @@
 import { assertNever } from "../../domain/assert-never.js";
 import { ERROR_CODES, OpenAPITypesafeError } from "../../domain/errors.js";
+import { redactUrlSecrets } from "../../domain/free-text-urls.js";
 import { hasUrlScheme } from "../../domain/location-text.js";
-import {
-  redactLocationSecrets,
-  redactUnparsedUrl,
-  redactUrlSecrets,
-} from "../../domain/url-secrets.js";
+import { redactLocationSecrets, redactUnparsedUrl } from "../../domain/url-secrets.js";
 
 /**
  * The typed errors of loading, validating and bundling a document (ADR-011). Messages are the
@@ -117,7 +114,9 @@ const LOAD_FILE_ADVICE =
  */
 function scalarText(text: string, scalar: string): string {
   const location = scalar.trim();
-  return hasUrlScheme(location) ? redactLocationSecrets(location) : redactUrlSecrets(text);
+  // A URL string may hold more URLs after a space (`http://h/x see http://tok:…@h2/y`); they are
+  // hidden before the cut too.
+  return redactUrlSecrets(hasUrlScheme(location) ? redactLocationSecrets(location) : text);
 }
 
 /**

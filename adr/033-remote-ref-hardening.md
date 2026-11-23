@@ -354,7 +354,7 @@ path with a `://` in it (`specs/http://h/x.yaml?x`) keeps its text in `details`;
 free-text scan still hides that query. An empty user info (`http://@host/`) is no longer shown as
 `***@`, since nothing in it is secret.
 
-## Amendment (2026-11-23): a single quote does not end a URL in free text
+## Amendment (2026-11-23): every URL in free text is read, however it is joined
 
 The free-text scan ended a URL at a space, a double quote, an angle bracket or a single quote. The
 URL standard percent-encodes the first three in every part of a serialized URL, but keeps `'` in
@@ -365,23 +365,61 @@ exact replace of a `$ref` as written (`hideRefSecrets`) caught the message only 
 form was the normal form; an uppercase host, `/./`, non-ASCII characters, any redirect and the root
 had no such backup. `http://host/it's.yaml?key=…` showed its query the same way.
 
-Decision: a single quote is a URL character in free text. A quote at the end of the run is the
-message's closing quote, and is left out like the closing punctuation before it (`'…?key=1'`,
-`('…?***').`). Every normal form the loader and fetch produce is then read whole by the scan, so the
-one place each typed error is built, its constructor, hides it for the root, every `$ref` and every
-redirect alike; registering every known location with each error was rejected, since the scan
-already covers each normal form and a written form keeps its own redaction where it is put into a
-message. Text between two quoted URLs with no space (`'http://a?k=1','http://b'`) reads as one URL
-and is hidden with the first query: hiding too much is the safe side.
+A scan that lets `'` into a URL must still read URLs that a text joins: a YAML or JSON list
+(`['http://h/a','http://tok:…@h2/b']`), `http://h/a,http://tok:…@h2/b`, `http://h/a#/x','…?key=…`.
+The scan skipped every URL start inside a URL it had read, so the second URL was read as the path
+or fragment of the first, and showed its secrets; rc.16 had that hole for `,` and any other
+character a URL may hold, the first draft of this fix also for quotes.
 
-A string source that is only a YAML string scalar (a URL with a space in it, so not a location by
-`locationInText`) was quoted in `SCHEMA_SOURCE_INVALID` as written; the scan ended the URL at the
-space. The scalar, when it is a URL by `hasUrlScheme`, is now shown as that URL with its secrets
-hidden, and any other text has its URL secrets hidden before it is cut to 200 characters.
+Decision (`src/domain/free-text-urls.ts`):
 
-Fuzzing: 300,000 messages with user info and queries from every printable ASCII character, quotes,
-non-ASCII characters and percent-escapes, in many URL spellings and around many prefixes and
-suffixes, leave no secret (rc.16: 107,798 leaks). Loading 1,500 random URLs each as a `URL` root, a
-string root and a `$ref` (no network: fetch refuses user info, port 9 is refused), and redirects to
-such URLs, leave none in the message, `details` and `util.inspect` of the error (rc.16 and rc.15
-leaked for user info or a path with `'`). The scan stays linear: a run of quotes is trimmed once.
+1. A URL runs to the first space, double quote or angle bracket. A single quote is a URL
+   character. Closing punctuation at the end of the run (`.`, `,`, `:`, `;`, `!`, `?`, `'`,
+   brackets of all three kinds, and the opening of the next list item, `'],['`) is left to the text.
+2. Every URL start the loader's rule accepts is read, also one inside another URL. One inside the
+   user info or the query of the URL before it is hidden with that URL: a password may hold
+   `','http://…`, a query `?next=http://h/b`. One anywhere else (host, path, fragment) starts a new
+   URL and ends the one before. So does one in the query that follows a closing quote, alone or
+   with list punctuation (`'`, `','`, `';'`, `'],['`), which lists put there.
+   A scheme the loader reads without `//` (`http:`, `https:`, `file:`) at the end of a longer run
+   of scheme characters starts a URL too (`#x'yhttp:\\h/?k=…`): text glued to a URL must not hide it.
+3. Hiding works on positions of the original text: each URL names the ranges of its user info and
+   its query, and every range is replaced by `***`. A URL read wrongly can only hide more; it
+   never makes another URL show.
+4. The scan stays linear: all URL starts of one run share its end; the next authority end, `?`,
+   `#` and the last `@` before a position come from searches that remember what they found
+   (`text-search.ts`); and a host is parsed only up to the next URL start, so the hosts that are
+   parsed never overlap.
+
+The user info is still found as the URL parser reads it when the URL parses, else up to the last
+`@` before the query (amendment of 2026-11-09). Whether a URL parses is told from its scheme and
+host, the only parts that can make it fail.
+
+Typed errors now hide URL secrets in `details` too, by the walk the `cause` uses: every text at any
+depth. A detail could hold more than one URL (`SCHEMA_SOURCE_INVALID`, a YAML string
+`http://h/x see http://tok:…@h2/y`), and a redaction of one location missed the second. A string
+source that is only a YAML string scalar (a URL with a space in it, so no location by
+`locationInText`) is shown as that URL with its secrets hidden, and its other URLs are hidden before
+it is cut to 200 characters.
+
+Regression of the first draft: letting `'` into a URL (point 1) without point 2 made
+`'http://h/a','http://tok:…@h2/b'` one URL, whose path held the second, and the scan skipped every
+start inside a URL it had read; rc.16 ended the first URL at the quote. The draft's tests and fuzz
+joined URLs only with spaces, so no generated text had two URLs in one run. The guard is the seeded
+property test below, which fails on the draft and on rc.16.
+
+Consequences: a path in `details` with a `://` and a `?` in it (`specs/http://h/x.yaml?x`) now shows
+`?***` there too, as messages already did (amendment of 2026-11-17). A query that itself holds a
+closing quote right before a URL start (`s3://h/x?k=a','http://…`, possible only for schemes whose
+query keeps `'`, or as written) is read as two URLs; each one's own secrets stay hidden. A `]`, `}`
+or `[` at the end of a URL is read as the text's, as `)` already was.
+
+Fuzzing: `test/domain/free-text-urls.property.test.ts` checks, from a fixed seed, 4,000 messages
+of one to three URLs serialized by the URL standard, with user info and queries of every printable
+ASCII character and non-ASCII ones, with or without query and fragment, joined by `','`, `';'`,
+`'`, `']`, `'],['`, `,`, a space, a newline or nothing, and wrapped in YAML and JSON lists, quotes
+and sentences: no secret survives. Locally 450,000 such messages (three seeds) leave none, and
+300,000 messages of the hunt's own generator leave none (rc.16: 107,798). Loading 1,500 random URLs
+each as a `URL` root, a string root and a `$ref` (no network), and redirects to such URLs, leave
+none in the message, `details` and `util.inspect` of the error (rc.16 and rc.15 leaked for user info
+or a path with `'`).

@@ -1,4 +1,4 @@
-import { redactUrlSecrets } from "./url-secrets.js";
+import { redactUrlSecrets } from "./free-text-urls.js";
 
 /**
  * The `cause` of a typed error is shown wherever the error is: `console.error(error)` and

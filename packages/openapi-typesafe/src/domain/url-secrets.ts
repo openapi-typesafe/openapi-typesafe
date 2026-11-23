@@ -10,34 +10,14 @@ import { hasUrlScheme, urlSchemeOf } from "./location-text.js";
  *
  * A URL is found by the rule the loader reads every location with (`hasUrlScheme`), not by a
  * search for `://`: the loader fetches `http:host/api.yaml` and `http:\\host\api.yaml` too, and
- * the first `://` of such a URL may be in its query (`http:host/x?key=…&next=http://h`).
+ * the first `://` of such a URL may be in its query (`http:host/x?key=…&next=http://h`). This
+ * module hides the secrets of one location; free-text-urls.ts finds the URLs in free text.
  */
 
-/**
- * Where a URL may start in a message: a scheme at the start of a run of scheme characters, so a
- * scheme is never read from the middle of a word, or a `://` that no scheme of two or more
- * characters starts (`1http://h`, `a://h`), which a message may still put before a URL.
- */
-const URL_START = /(?<![a-z\d+.-])[a-z][a-z\d+.-]+:|:\/\//gi;
-
-/**
- * The rest of a URL in a message, from its start to the first space, double quote or angle
- * bracket: a serialized URL percent-encodes these, and messages put them around a URL. A single
- * quote does not end it: the URL standard keeps `'` in the user info and the path
- * (`http://tok:pa'ss@h/x`), so a scan that stopped there showed the rest of the password. It ends
- * before punctuation that closes a sentence, a parenthesis or a quote (`… x.yaml?key=1: 404`,
- * `(… ?key=1)`, `'…?key=1'`), which the message puts after the URL; a hidden query would hide it
- * too.
- */
-const URL_RUN = /[^\s"<>]*/y;
-const URL_TRAILERS: ReadonlySet<string> = new Set([".", ",", ":", ";", "!", "?", ")", "'"]);
-
-const SCHEME_END = ":";
 const AUTHORITY_START = "//";
-const BARE_AUTHORITY_START = `${SCHEME_END}${AUTHORITY_START}`;
 
 /** Schemes whose authority the URL standard reads after any run of `/` and `\` (`http:\\h`). */
-const SPECIAL_SCHEMES: ReadonlySet<string> = new Set([
+export const SPECIAL_SCHEMES: ReadonlySet<string> = new Set([
   "file:",
   "ftp:",
   "http:",
@@ -113,57 +93,6 @@ function redactWrittenUrl(url: string, parsed: URL | null): string {
 /** One URL as written, read as the URL parser reads it when it parses, else as unparsed text. */
 function redactUrlText(url: string): string {
   return redactWrittenUrl(url, URL.parse(url));
-}
-
-/** Whether a URL starts at `index` of the text: a scheme by the loader's rule, or a `://`. */
-function isUrlStart(text: string, start: string, index: number): boolean {
-  if (start === BARE_AUTHORITY_START) {
-    return true;
-  }
-  // The scheme and the two characters after it are all that the rule reads; a longer slice for
-  // each candidate would make the scan quadratic.
-  return hasUrlScheme(text.slice(index, index + start.length + AUTHORITY_START.length));
-}
-
-/**
- * Where the URL that starts at `start` of a message ends: after its run of URL characters, less the
- * closing punctuation at the end of that run. Read in two linear steps, not by one pattern that
- * ends the run on a character class, which would backtrack over a long run of punctuation.
- */
-function urlEnd(text: string, start: number): number {
-  URL_RUN.lastIndex = start;
-  URL_RUN.exec(text);
-  let end = URL_RUN.lastIndex;
-  // A URL starts with a scheme letter or the `/` after a bare `:`, so the loop stops at its start.
-  while (URL_TRAILERS.has(text.charAt(end - 1))) {
-    end--;
-  }
-  return end;
-}
-
-/** The URL that starts at `index` of a message, with its secrets hidden, and where it ends. */
-function redactUrlAt(text: string, index: number, start: string): { shown: string; end: number } {
-  // A bare `://` keeps its colon outside the URL, so the rest reads as an authority after `//`.
-  const urlStart = start === BARE_AUTHORITY_START ? index + SCHEME_END.length : index;
-  const end = urlEnd(text, urlStart);
-  const url = redactUrlText(text.slice(urlStart, end));
-  return { shown: `${text.slice(index, urlStart)}${url}`, end };
-}
-
-/** The text with the user info and the query of every URL in it replaced by `***`. */
-export function redactUrlSecrets(text: string): string {
-  let shown = "";
-  let shownUpTo = 0;
-  for (const match of text.matchAll(URL_START)) {
-    // A candidate inside a URL already shown is part of that URL (`?next=http://h`).
-    if (match.index < shownUpTo || !isUrlStart(text, match[0], match.index)) {
-      continue;
-    }
-    const url = redactUrlAt(text, match.index, match[0]);
-    shown += `${text.slice(shownUpTo, match.index)}${url.shown}`;
-    shownUpTo = url.end;
-  }
-  return `${shown}${text.slice(shownUpTo)}`;
 }
 
 /**

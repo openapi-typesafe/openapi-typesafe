@@ -149,11 +149,23 @@ describe("schema load errors", () => {
     ["http://127.0.0.1:9/my pet.yaml?key=a b'URL-SECRET", "http://127.0.0.1:9/my pet.yaml?***"],
     ['"http://tok:a\\"b URL-SECRET@127.0.0.1:9/a.yaml"', "http://***@127.0.0.1:9/a.yaml"],
     ['" http://tok:pa ss URL-SECRET@127.0.0.1:9/a.yaml"', "http://***@127.0.0.1:9/a.yaml"],
+    ["http://h/x see http://tok:URL-SECRET@h2/y", "http://h/x see http://***@h2/y"],
+    ["http://h/x see\nhttp://tok:URL-SECRET@h2/y", "http://h/x see http://***@h2/y"],
   ])("openapiTS with the URL-like YAML string %j hides its secrets in the message and details", async (text, shown) => {
     const error = await failureOf(text);
 
     expect(error).toMatchObject({ code: "SCHEMA_SOURCE_INVALID", details: { reason: "path", text: shown } });
     expect(error.message).toContain(`"${shown}"`);
+  });
+
+  it("openapiTS with a long URL-like YAML string hides the secrets of a later URL before it cuts the text", async () => {
+    // The cut at 200 characters falls inside the user info of the second URL as written.
+    const prefix = `http://h/x ${"y ".repeat(87)}`;
+
+    const error = await failureOf(`${prefix}http://URL-SECRET@h2/z`);
+
+    expect(error.details).toMatchObject({ text: `${prefix}http://***@h2/z` });
+    expect(JSON.stringify({ message: error.message, details: error.details })).not.toContain("URL-S");
   });
 
   it("openapiTS with a long YAML string hides a URL secret before it cuts the text", async () => {

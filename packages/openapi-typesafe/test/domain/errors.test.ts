@@ -28,6 +28,31 @@ describe("OpenAPITypesafeError", () => {
     expect(error.cause).toBe(cause);
   });
 
+  it("constructor hides URL secrets in every detail, also nested, and keeps clean details as they are", () => {
+    const clean = { path: "a.ts", hosts: ["h"] };
+    const details = {
+      text: "http://h/x see http://tok:URL-SECRET@h2/y",
+      nested: { list: ["https://h/?k=URL-SECRET"] },
+    };
+
+    const shown = new OpenAPITypesafeError({
+      code: ERROR_CODES.SCHEMA_SOURCE_INVALID,
+      message: "m",
+      details,
+    });
+    const kept = new OpenAPITypesafeError({
+      code: ERROR_CODES.SCHEMA_SOURCE_INVALID,
+      message: "m",
+      details: clean,
+    });
+
+    expect(shown.details).toEqual({
+      text: "http://h/x see http://***@h2/y",
+      nested: { list: ["https://h/?***"] },
+    });
+    expect(kept.details).toBe(clean);
+  });
+
   it("constructor without details or cause gives empty details and no cause", () => {
     const error = new OpenAPITypesafeError({ code: ERROR_CODES.OUTPUT_STALE, message: "stale" });
 

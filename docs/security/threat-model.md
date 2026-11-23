@@ -140,11 +140,13 @@ token ended up in the job log.
   a URL at a space, so each place that puts such a name into a message hides its secrets as one
   URL where the message is made: parser and fetch errors, refusals, lint problems, malformed
   `$ref`s, unsupported keys and every CLI line. In free text a single quote does not end a URL,
-  since the URL standard keeps it in the user info and the path (`https://user:pa'ss@host/…`);
-  only a quote at its end, a closing quote, is left to the message (ADR-033, amendment of
-  2026-11-23). A string source that is only a YAML string shows a URL in it with its secrets
-  hidden too. Header values from `redocly.yaml` are never printed.
-- Tests: `test/domain/url-secrets.test.ts`, `test/domain/cause-secrets.test.ts`,
+  since the URL standard keeps it in the user info and the path (`https://user:pa'ss@host/…`),
+  and every URL start is read, also one that a list or other text joins to the URL before it
+  (`['http://h/a','http://user:token@h2/b']`); one inside the user info or query of another URL
+  is hidden with it (ADR-033, amendment of 2026-11-23). Every text in `details` hides URL secrets
+  by the same walk as the `cause`. Header values from `redocly.yaml` are never printed.
+- Tests: `test/domain/url-secrets.test.ts`, `test/domain/free-text-urls.test.ts`,
+  `test/domain/free-text-urls.property.test.ts`, `test/domain/cause-secrets.test.ts`,
   `test/defensive/remote-refs.test.ts`, `test/defensive/remote-name-secrets.test.ts`,
   `test/cli/location-secrets.test.ts`, `test/cli/no-slash-url-secrets.test.ts`,
   `test/cli/location-url.test.ts`,
