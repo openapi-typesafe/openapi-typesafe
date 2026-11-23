@@ -70,6 +70,9 @@ Every pull request must meet the Definition of Done in [ENGINEERING_PLAN.md](./E
 - `examples/` holds generated output for real APIs. It is type-checked in CI (`pnpm run test:examples`).
   Regenerate it only when a change is meant to alter the output: `pnpm run update:examples` (downloads remote
   schemas). Review the diff line by line.
+- `test/growth/` guards the generator's speed: each test runs a unit at two sizes and checks that its
+  operation count grows no faster than it should. To compare real CPU time and memory with the fork base,
+  run the benchmark in [`scripts/bench/`](./scripts/bench/README.md) on your machine.
 
 ### `openapi-typesafe-fetch` (client)
 
