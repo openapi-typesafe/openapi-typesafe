@@ -198,6 +198,23 @@ describe("coveringTemplateKeys", () => {
     expect(coveringTemplateKeys(keys)).toEqual(new Set([1]));
   });
 
+  it("coveringTemplateKeys with a boolean last placeholder covers a key ending in either text", () => {
+    const keys = [
+      template(text("/g/"), slot("string"), text("/"), slot("boolean")),
+      literal("/g/a/false"),
+      template(text("/h/"), slot("string"), text("/"), slot("boolean")),
+      literal("/h/a/true"),
+    ];
+
+    expect(coveringTemplateKeys(keys)).toEqual(new Set([0, 2]));
+  });
+
+  it("coveringTemplateKeys skips a key under the first text that ends with another text", () => {
+    const keys = [template(text("/g/"), slot("string"), text("/x")), literal("/g/a/xy")];
+
+    expect(coveringTemplateKeys(keys)).toEqual(new Set());
+  });
+
   it("coveringTemplateKeys of 20 000 keys compares only the keys under each template", () => {
     // Every pair of keys took minutes for documents of this size (Microsoft Graph beta).
     const KEY_COUNT = 20_000;

@@ -85,13 +85,29 @@ function checkedShapes(key: PathKey): readonly TemplateShape[] {
 interface CheckedKey {
   readonly key: PathKey;
   readonly shapes: readonly TemplateShape[];
+  /** The last text of each shape, for the cheap test of `mayFitAnEnd`. */
+  readonly lastTexts: readonly string[];
   /** The key types written as one string, for templates; null for a literal. */
   readonly template: string | null;
 }
 
 function checkedKeyOf(key: PathKey): CheckedKey {
   const template = key.kind === "template" ? JSON.stringify(keyShapesOf(key)) : null;
-  return { key, shapes: checkedShapes(key), template };
+  const shapes = checkedShapes(key);
+  return { key, shapes, lastTexts: shapes.map(lastTextOf), template };
+}
+
+function lastTextOf(shape: TemplateShape): string {
+  return shape.texts[shape.texts.length - 1] as string;
+}
+
+/**
+ * Whether a last text of the key ends with a last text of the template. A key type is assignable
+ * to a template only when it does (both branches of `isAssignableToTemplate`), and most keys under
+ * a template's first text fail this test, far cheaper than the full check.
+ */
+function mayFitAnEnd(other: CheckedKey, targetEnds: readonly string[]): boolean {
+  return other.lastTexts.some((text) => targetEnds.some((end) => text.endsWith(end)));
 }
 
 /**
@@ -201,15 +217,18 @@ export function coveringTemplateKeys(
     if (template === null) {
       return;
     }
-    const isCovering =
-      repeated.has(template) ||
-      candidatesOf(targets.map((target) => target.texts[0] as string)).some(
-        (otherIndex) =>
-          otherIndex !== index &&
-          isCoveredBy((checked[otherIndex] as CheckedKey).shapes, targets) &&
-          isRejected(index, otherIndex),
+    const targetEnds = targets.map(lastTextOf);
+    const covers = (otherIndex: number): boolean => {
+      const other = checked[otherIndex] as CheckedKey;
+      return (
+        otherIndex !== index &&
+        mayFitAnEnd(other, targetEnds) &&
+        isCoveredBy(other.shapes, targets) &&
+        isRejected(index, otherIndex)
       );
-    if (isCovering) {
+    };
+    const prefixes = targets.map((target) => target.texts[0] as string);
+    if (repeated.has(template) || candidatesOf(prefixes).some(covers)) {
       covering.add(index);
     }
   });
