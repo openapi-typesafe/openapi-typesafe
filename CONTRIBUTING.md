@@ -73,6 +73,9 @@ Every pull request must meet the Definition of Done in [ENGINEERING_PLAN.md](./E
 - `test/growth/` guards the generator's speed: each test runs a unit at two sizes and checks that its
   operation count grows no faster than it should. To compare real CPU time and memory with the fork base,
   run the benchmark in [`scripts/bench/`](./scripts/bench/README.md) on your machine.
+- Print parity tests (`test/print-parity/`) compare the output with the fork base on random documents.
+  Every parity seed that ever failed, in CI or in a hunt, is pinned in the test's `EXAMPLES` with a
+  one-line cause, so each later run checks it first.
 
 ### `openapi-typesafe-fetch` (client)
 
