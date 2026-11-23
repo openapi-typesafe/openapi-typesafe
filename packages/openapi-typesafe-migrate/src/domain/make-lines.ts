@@ -43,8 +43,7 @@ const UNEXPORT = "unexport";
 const IF_DIRECTIVES: ReadonlySet<string> = new Set(["ifeq", "ifneq", "ifdef", "ifndef"]);
 const CONDITIONALS: ReadonlySet<string> = new Set([...IF_DIRECTIVES, ELSE, "endif"]);
 const EXPORTS: ReadonlySet<string> = new Set(["export", UNEXPORT]);
-const INCLUDE = "include";
-const INCLUDES: ReadonlySet<string> = new Set([INCLUDE, "-include", "sinclude"]);
+const INCLUDES: ReadonlySet<string> = new Set(["include", "-include", "sinclude"]);
 
 /** The lines of a Makefile, in the order make reads them. */
 export const readMakeLines = (text: string, options: MakeReadOptions = {}): MakeLines =>
@@ -132,8 +131,7 @@ function readDirective(reader: Reader, line: Line, first: number): number {
     });
     found.hidden.push(line);
   } else if (INCLUDES.has(word)) {
-    const isOptional = word !== INCLUDE;
-    found.includes.push({ start: line.start, end: line.end, paths: rest, isOptional });
+    found.includes.push({ start: line.start, end: line.end, paths: rest });
     found.hidden.push(line);
   } else {
     readRule(reader, line, first);

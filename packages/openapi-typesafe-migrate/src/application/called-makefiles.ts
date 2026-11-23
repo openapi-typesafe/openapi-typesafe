@@ -14,9 +14,9 @@ import { baseName, extensionOf, MAKEFILE_EXTENSION, MAKEFILE_NAMES } from "./pro
  * (`include tools.mk`), the Makefiles that read each file, and what each one gives the recipes
  * that run make on it (`$(MAKE) -C api GEN+=-it`), the variables it sets by `override` in place
  * of a value from the command line. Read once before any file is migrated, as a recipe can call
- * any Makefile of the project. Only files of the project are read. The files a Makefile includes
- * are found by the rule its migration reads them with (make-includes.ts), so an include of a
- * wildcard or a variable reaches the same files in both.
+ * any Makefile of the project. Only files under the project root are read. The files a Makefile
+ * includes are found by the rule its migration reads them with (make-includes.ts), so an include
+ * of a wildcard or a variable reaches the same files in both.
  */
 
 /** The Makefiles of a project, and the files they include, which are Makefiles too. */
@@ -87,7 +87,9 @@ const isUnknown = (path: string, context: ReadContext): boolean =>
 
 /**
  * Look for a path outside the listing on disk, once: an ignored file (`.env`) may be there, and
- * make reads it; where no file is, an `-include` of it reads nothing.
+ * make reads it, so its text is read for the values it sets (it is not migrated, as the project
+ * does not list it); where no file is, an include of it reads nothing. A file on disk that
+ * cannot be read stays unknown.
  */
 async function lookFor(path: string, context: ReadContext): Promise<void> {
   if (context.lookedFor.has(path)) {
@@ -96,6 +98,8 @@ async function lookFor(path: string, context: ReadContext): Promise<void> {
   context.lookedFor.add(path);
   if (await context.files.isMissing(path)) {
     context.missing.add(path);
+  } else {
+    await readText(path, context);
   }
 }
 

@@ -4,6 +4,7 @@ import { includedProjectPaths } from "./make-include-words.js";
 import { makeText } from "./make-line-ends.js";
 import { type MakeInclude, readMakeLines } from "./make-lines.js";
 import { mayBeMade } from "./make-remade-files.js";
+import { hasWildcard } from "./make-wildcards.js";
 
 /**
  * The files that a Makefile includes (`include tools.mk`, `-include`, `sinclude`). Make reads an
@@ -25,7 +26,7 @@ export interface IncludedFiles {
   readonly listedPaths: readonly string[];
   /** Whether the project lists a path: one of `listedPaths`. */
   readonly isListed: (path: string) => boolean;
-  /** The project paths where no file is, which an `-include` passes over (make-remade-files.ts). */
+  /** The project paths where no file is, which an include passes over (make-remade-files.ts). */
   readonly missingPaths: ReadonlySet<string>;
 }
 
@@ -83,6 +84,15 @@ function addPart(context: SpliceContext, part: TextPart): void {
   joined.text += part.text;
 }
 
+/**
+ * Whether make reads nothing for a path an include line names: no file is there. An `-include`
+ * passes over it; a plain `include` stops make before any recipe runs, so neither runs the
+ * commands the tool migrates. A file a rule may make is read after all (remadeFiles). A
+ * wildcard that matches no listed file may match an ignored one, so it stays unknown.
+ */
+const isPassedOver = (path: string, files: IncludedFiles): boolean =>
+  files.missingPaths.has(path) && !hasWildcard(path);
+
 /** The texts an include line reads, or undefined when one of its files is not read. */
 function includedTexts(include: MakeInclude, context: SpliceContext, seen: readonly string[]) {
   const paths = includedProjectPaths(include.paths, {
@@ -92,7 +102,7 @@ function includedTexts(include: MakeInclude, context: SpliceContext, seen: reado
   });
   const found = (paths ?? []).flatMap((path) => {
     context.requested.add(path);
-    if (include.isOptional && context.files.missingPaths.has(path)) {
+    if (isPassedOver(path, context.files)) {
       context.passedOver.add(path);
       return [];
     }

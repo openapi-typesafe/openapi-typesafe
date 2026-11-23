@@ -87,8 +87,7 @@ describe("migrateProject and the files an include names by a wildcard or a varia
 
   it.each([
     ["a variable without a known value", `include ${use("TOOLS")}/tools.mk`],
-    ["a missing file", "include .env"],
-    ["a wildcard that matches no file", "include local/*.mk"],
+    ["a wildcard that matches no listed file", "include local/*.mk"],
   ])("migrateProject reads a Makefile that includes %s", async (_, include) => {
     const text = `${include}\n${GEN_RECIPE}`;
 
@@ -99,7 +98,8 @@ describe("migrateProject and the files an include names by a wildcard or a varia
   });
 
   it("migrateProject reads a file that a Makefile with an unread include includes", async () => {
-    const project = { Makefile: "include .env gen.mk\n", "gen.mk": GEN_RECIPE };
+    // A pattern that no listed file matches may match an ignored one: the tool cannot read it.
+    const project = { Makefile: "include local/*.mk gen.mk\n", "gen.mk": GEN_RECIPE };
 
     const result = await migrated({ "package.json": MANIFEST, ...project });
 
@@ -131,7 +131,7 @@ describe("planCalledMakefiles and the files an include names", () => {
 
   it("planCalledMakefiles follows the includes of a file it cannot put in", async () => {
     const called = await plan({
-      Makefile: lines("include a.mk missing.mk"),
+      Makefile: lines("include a.mk local/*.mk"),
       "a.mk": lines("include b.mk"),
       "b.mk": lines("X := 1"),
     });
@@ -140,13 +140,13 @@ describe("planCalledMakefiles and the files an include names", () => {
     expect([...called.unreadIncludes]).toEqual(["Makefile"]);
   });
 
-  it("planCalledMakefiles reads no file that the project's list leaves out", async () => {
+  it("planCalledMakefiles reads an included file that the project's list leaves out", async () => {
     const project = { Makefile: lines("-include .env"), ".env": lines("GEN := grep") };
 
     const called = await planCalledMakefiles(["Makefile"], new InMemoryProjectFiles(project));
 
-    expect(called.includedText(".env")).toBeUndefined();
-    expect([...called.unreadIncludes]).toEqual(["Makefile"]);
+    expect(called.includedText(".env")).toBe(project[".env"]);
+    expect([...called.unreadIncludes]).toEqual([]);
   });
 
   it("planCalledMakefiles gives the Makefiles whose include is not known", async () => {

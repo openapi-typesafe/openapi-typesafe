@@ -13,21 +13,27 @@ export interface FileProblems {
   readonly unwritable?: Readonly<Record<string, FileProblem>>;
 }
 
-/** A project tree in memory; `written` records every write in order. */
+/**
+ * A project tree in memory; `written` records every write in order. `unlisted` files are on
+ * disk but not in the listing, as a file that `.gitignore` names.
+ */
 export class InMemoryProjectFiles implements ProjectFiles {
   readonly files: Map<string, string>;
   readonly written: string[] = [];
   readonly #skipped: readonly SkippedFile[];
   readonly #problems: FileProblems;
+  readonly #unlisted: ReadonlyMap<string, string>;
 
   constructor(
     files: Readonly<Record<string, string>>,
     skipped: readonly SkippedFile[] = [],
     problems: FileProblems = {},
+    unlisted: Readonly<Record<string, string>> = {},
   ) {
     this.files = new Map(Object.entries(files));
     this.#skipped = skipped;
     this.#problems = problems;
+    this.#unlisted = new Map(Object.entries(unlisted));
   }
 
   listFiles(): Promise<ProjectFileList> {
@@ -36,7 +42,7 @@ export class InMemoryProjectFiles implements ProjectFiles {
 
   read(path: string): Promise<FileRead> {
     const problem = this.#problems.unreadable?.[path];
-    const text = this.files.get(path);
+    const text = this.files.get(path) ?? this.#unlisted.get(path);
     if (problem !== undefined || text === undefined) {
       return Promise.resolve({
         kind: "skipped",
@@ -49,7 +55,9 @@ export class InMemoryProjectFiles implements ProjectFiles {
   /** A path is missing when the fake has no text for it and no problem reading it. */
   isMissing(path: string): Promise<boolean> {
     return Promise.resolve(
-      !this.files.has(path) && this.#problems.unreadable?.[path] === undefined,
+      !this.files.has(path) &&
+        !this.#unlisted.has(path) &&
+        this.#problems.unreadable?.[path] === undefined,
     );
   }
 

@@ -1,4 +1,4 @@
-import type { MakeWord } from "./make-line-text.js";
+import { type MakeWord, referenceEnd } from "./make-line-text.js";
 import { expandedText, type ValueText } from "./make-value-texts.js";
 import { hasWildcard, wildcardPaths } from "./make-wildcards.js";
 import { projectPathFrom } from "./relative-references.js";
@@ -9,6 +9,10 @@ import { projectPathFrom } from "./relative-references.js";
  * wildcards of each word (make-wildcards.ts). A relative path is looked for in the folder make
  * runs in, the folder of the Makefile it was given. A word the tool cannot know (a reference
  * without a known text, a path outside the project) makes the whole line unknown.
+ *
+ * `$(wildcard …)` gives the files of its words that exist (`-include $(wildcard .env)`). It is
+ * read as its words: a word where no file is reads nothing, as for any include
+ * (make-includes.ts), and a pattern matches as an include's own pattern does.
  */
 
 /** Where make reads an include line: its folder, the project's files, and the values there. */
@@ -23,13 +27,41 @@ const DOLLAR = "$";
 const WORD_SEPARATOR = " ";
 /** What make splits an expanded line at: C's `isspace`. */
 const SPACES_RE = /[ \t\n\r\v\f]+/;
+/** The start of a `wildcard` call and the blanks after its name. */
+const WILDCARD_CALL_RE = /\$[({]wildcard[ \t]+/g;
+
+/**
+ * The text with each `$(wildcard …)` call replaced by its words, a call inside one too. A call
+ * inside a call is read with the outer one, so the search goes on after the outer call.
+ */
+function withWildcardWords(text: string): string {
+  const parts: string[] = [];
+  let index = 0;
+  for (const call of text.matchAll(WILDCARD_CALL_RE)) {
+    if (call.index < index) {
+      continue;
+    }
+    // Searching one past the text tells a call closed by the last character from an unclosed
+    // one, which runs past the text.
+    const end = referenceEnd(text, call.index, text.length + 1);
+    if (end > text.length) {
+      // An unclosed call stays as written: an unknown reference, so the line is unknown.
+      break;
+    }
+    const words = withWildcardWords(text.slice(call.index + call[0].length, end - 1));
+    parts.push(text.slice(index, call.index), words);
+    index = end;
+  }
+  parts.push(text.slice(index));
+  return parts.join("");
+}
 
 /** The project paths an include line names, in make's order, or undefined when one is unknown. */
 export function includedProjectPaths(
   words: readonly MakeWord[],
   place: IncludePlace,
 ): string[] | undefined {
-  const written = words.map(({ text }) => text).join(WORD_SEPARATOR);
+  const written = withWildcardWords(words.map(({ text }) => text).join(WORD_SEPARATOR));
   const expanded = written.includes(DOLLAR) ? expandedText(written, place.valueTexts()) : written;
   const paths = (expanded ?? "")
     .split(SPACES_RE)

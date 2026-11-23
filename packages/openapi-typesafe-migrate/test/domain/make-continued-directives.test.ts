@@ -31,15 +31,14 @@ const migrated = (text: string, called: CalledMakefiles = NO_CALLED_MAKEFILES) =
 
 describe("readMakeLines and directives whose word a continuation ends", () => {
   it.each([
-    ["include", `include${CONTINUED}  mk/local.mk`, false],
-    ["-include", `-include${CONTINUED}mk/local.mk`, true],
-    ["sinclude", `sinclude${CONTINUED}\tmk/local.mk`, true],
-    ["include with a vertical tab", "include\vmk/local.mk", false],
-  ])("readMakeLines reads %s and its continued path", (_, written, isOptional) => {
+    ["include", `include${CONTINUED}  mk/local.mk`],
+    ["-include", `-include${CONTINUED}mk/local.mk`],
+    ["sinclude", `sinclude${CONTINUED}\tmk/local.mk`],
+    ["include with a vertical tab", "include\vmk/local.mk"],
+  ])("readMakeLines reads %s and its continued path", (_, written) => {
     const [include] = readMakeLines(lines(written)).includes;
 
     expect(include?.paths.map(({ text }) => text)).toEqual(["mk/local.mk"]);
-    expect(include?.isOptional).toBe(isOptional);
   });
 
   it("readMakeLines reads continued conditional directives as make does", () => {

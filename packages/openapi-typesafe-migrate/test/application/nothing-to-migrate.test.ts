@@ -31,6 +31,9 @@ const INCLUDED = {
   "mk/tools.mk": lines("LINT := npx eslint", "FORMAT := npx prettier --write ."),
 };
 
+/** A file on disk that the project does not list, as `.gitignore` leaves it out. */
+const UNLISTED = { ".env.local": lines("APP_PORT := 3000", "COMPOSE_PROFILES := dev") };
+
 /**
  * Makefile lines that set no old package, in forms make reads in different ways. An include
  * the tool cannot know (a pattern, which may match an ignored file, or a path outside the
@@ -38,6 +41,12 @@ const INCLUDED = {
  */
 const MAKE_FRAGMENTS: readonly string[] = [
   "-include .env",
+  "include .env",
+  "-include .env.local",
+  "-include $(wildcard .env)",
+  "sinclude $(wildcard ./.env.local)",
+  "ifneq (,$(wildcard ./.env))\n  include .env\n  export\nendif",
+  "ifneq (,$(wildcard ./.env.local))\n  include .env.local\nendif",
   "sinclude local.mk",
   "-include\\\n  .env.local",
   "-include\\\n.env",
@@ -110,7 +119,7 @@ function quietProjects(): Record<string, string>[] {
 async function buildFileReports(project: Readonly<Record<string, string>>) {
   const migration = await migrateProject(
     {
-      files: new InMemoryProjectFiles({ "package.json": MANIFEST, ...project }),
+      files: new InMemoryProjectFiles({ "package.json": MANIFEST, ...project }, [], {}, UNLISTED),
       rewriter: new StubCallbackRewriter(),
       scanner: new QuotedStringScanner(),
       readers: { json: createJsonTextReader(), yaml: createYamlTextReader() },

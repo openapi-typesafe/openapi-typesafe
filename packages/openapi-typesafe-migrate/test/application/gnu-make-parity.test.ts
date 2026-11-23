@@ -20,10 +20,11 @@ import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
  * (macOS ships 3.81, Windows has none) the test is skipped; `GNU_MAKE` names another binary.
  */
 const SEED = 4;
-const MAKEFILE_COUNT = 120;
+const MAKEFILE_COUNT = 160;
 const MAX_FORMS = 4;
 const MAKE_TIMEOUT_MS = 5000;
 const GNU_MAKE_4_RE = /^GNU Make [4-9]/;
+const NO_RULE_ERROR = "No rule to make target";
 
 const GENERATOR = "npx openapi-typescript";
 const OTHER = "docker compose run app";
@@ -38,6 +39,13 @@ const INCLUDED: Readonly<Record<string, string>> = {
 };
 const includedFile = (value: string): string =>
   value === GENERATOR ? "mk/generator.mk" : "mk/other.mk";
+/** Files on disk that the project does not list, as `.gitignore` leaves an `.env` out. */
+const UNLISTED: Readonly<Record<string, string>> = {
+  ".env.generator": `GEN := ${GENERATOR}\n`,
+  ".env.other": `GEN := ${OTHER}\n`,
+};
+const unlistedFile = (value: string): string =>
+  value === GENERATOR ? ".env.generator" : ".env.other";
 
 /**
  * Forms that set `GEN` to a value, or leave it as it is, as make reads them. The tool does not
@@ -61,6 +69,13 @@ const FORMS: readonly ((value: string) => string)[] = [
   () => "-include .env",
   (value) => `-include\\\n${includedFile(value)}`,
   (value) => `include\v${includedFile(value)}`,
+  () => "include .env",
+  () => "-include $(wildcard .env)",
+  () => "ifneq (,$(wildcard ./.env))\n  include .env\n  export\nendif",
+  (value) => `-include ${unlistedFile(value)}`,
+  (value) => `include ${unlistedFile(value)}`,
+  (value) => `-include $(wildcard ${unlistedFile(value)})`,
+  (value) => `sinclude $(wildcard ./${unlistedFile(value)})`,
 ];
 
 /** A seeded generator (mulberry32), so every run builds the same Makefiles. */
@@ -99,11 +114,14 @@ function gnuMake(): string | undefined {
 const MAKE = gnuMake();
 const folders: string[] = [];
 
-/** Whether GNU make runs the generator for the `gen` target of `text`. */
-function makeRunsGenerator(binary: string, text: string): boolean {
+/**
+ * Whether GNU make runs the generator for the `gen` target of `text`, or undefined when make
+ * stops first: a plain include of a missing file runs no recipe, so nothing is compared.
+ */
+function makeRunsGenerator(binary: string, text: string): boolean | undefined {
   const folder = mkdtempSync(join(tmpdir(), "make-parity-"));
   folders.push(folder);
-  for (const [path, content] of Object.entries({ ...INCLUDED, Makefile: text })) {
+  for (const [path, content] of Object.entries({ ...INCLUDED, ...UNLISTED, Makefile: text })) {
     mkdirSync(dirname(join(folder, path)), { recursive: true });
     writeFileSync(join(folder, path), content);
   }
@@ -112,13 +130,17 @@ function makeRunsGenerator(binary: string, text: string): boolean {
     encoding: "utf8",
     timeout: MAKE_TIMEOUT_MS,
   });
-  expect(run.status, run.stderr).toBe(0);
+  if (run.status !== 0) {
+    expect(run.stderr).toContain(NO_RULE_ERROR);
+    return undefined;
+  }
   return run.stdout.includes(GENERATOR);
 }
 
 /** The Makefile after a migration that writes, and its manual steps. */
 async function migratedMakefile(text: string) {
-  const files = new InMemoryProjectFiles({ "package.json": MANIFEST, Makefile: text, ...INCLUDED });
+  const project = { "package.json": MANIFEST, Makefile: text, ...INCLUDED };
+  const files = new InMemoryProjectFiles(project, [], {}, UNLISTED);
   const migration = await migrateProject(
     {
       files,
@@ -148,7 +170,8 @@ describe.skipIf(MAKE === undefined)("migrateProject and what GNU make runs", () 
       const migrated = await migratedMakefile(text);
 
       const isRenamed = migrated.text.includes(MIGRATED_RECIPE);
-      expect({ isRenamed, steps: migrated.steps }).toEqual({ isRenamed: isGenerator, steps: [] });
+      const expected = { isRenamed: isGenerator ?? isRenamed, steps: [] };
+      expect({ isRenamed, steps: migrated.steps }).toEqual(expected);
     },
   );
 });
