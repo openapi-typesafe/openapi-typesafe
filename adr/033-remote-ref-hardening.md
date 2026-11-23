@@ -353,3 +353,35 @@ Consequences: a `file:` URL with an empty path and a query (`-o file:?x`) shows 
 path with a `://` in it (`specs/http://h/x.yaml?x`) keeps its text in `details`; in a message the
 free-text scan still hides that query. An empty user info (`http://@host/`) is no longer shown as
 `***@`, since nothing in it is secret.
+
+## Amendment (2026-11-23): a single quote does not end a URL in free text
+
+The free-text scan ended a URL at a space, a double quote, an angle bracket or a single quote. The
+URL standard percent-encodes the first three in every part of a serialized URL, but keeps `'` in
+the user info and the path (and in the query of a URL of another scheme than `http(s)`, `ws(s)`,
+`ftp` or `file`). Fetch refuses a URL with user info and names it in its normal form, so for
+`http://tok:PA'SS@host/x` the scan saw `http://tok:PA`, which does not parse, and hid nothing. The
+exact replace of a `$ref` as written (`hideRefSecrets`) caught the message only when the written
+form was the normal form; an uppercase host, `/./`, non-ASCII characters, any redirect and the root
+had no such backup. `http://host/it's.yaml?key=…` showed its query the same way.
+
+Decision: a single quote is a URL character in free text. A quote at the end of the run is the
+message's closing quote, and is left out like the closing punctuation before it (`'…?key=1'`,
+`('…?***').`). Every normal form the loader and fetch produce is then read whole by the scan, so the
+one place each typed error is built, its constructor, hides it for the root, every `$ref` and every
+redirect alike; registering every known location with each error was rejected, since the scan
+already covers each normal form and a written form keeps its own redaction where it is put into a
+message. Text between two quoted URLs with no space (`'http://a?k=1','http://b'`) reads as one URL
+and is hidden with the first query: hiding too much is the safe side.
+
+A string source that is only a YAML string scalar (a URL with a space in it, so not a location by
+`locationInText`) was quoted in `SCHEMA_SOURCE_INVALID` as written; the scan ended the URL at the
+space. The scalar, when it is a URL by `hasUrlScheme`, is now shown as that URL with its secrets
+hidden, and any other text has its URL secrets hidden before it is cut to 200 characters.
+
+Fuzzing: 300,000 messages with user info and queries from every printable ASCII character, quotes,
+non-ASCII characters and percent-escapes, in many URL spellings and around many prefixes and
+suffixes, leave no secret (rc.16: 107,798 leaks). Loading 1,500 random URLs each as a `URL` root, a
+string root and a `$ref` (no network: fetch refuses user info, port 9 is refused), and redirects to
+such URLs, leave none in the message, `details` and `util.inspect` of the error (rc.16 and rc.15
+leaked for user info or a path with `'`). The scan stays linear: a run of quotes is trimmed once.

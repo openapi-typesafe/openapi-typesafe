@@ -47,6 +47,19 @@ describe("redactUrlSecrets", () => {
     ["Pass http:, https: or file:", "Pass http:, https: or file:"],
     ["wrote out:v2.ts?x", "wrote out:v2.ts?x"],
     ["load s3://tok:pw@bucket/x?key=SECRET", "load s3://***@bucket/x?***"],
+    // The URL standard keeps `'` in the user info and the path, so it does not end a URL.
+    [
+      "credentials: http://tok:PA'SS@127.0.0.1:9/a.yaml",
+      "credentials: http://***@127.0.0.1:9/a.yaml",
+    ],
+    ["load http://'tok@h/a.yaml", "load http://***@h/a.yaml"],
+    ["load http://h/it's.yaml?key=SECRET: 404", "load http://h/it's.yaml?***: 404"],
+    ["load s3://h/x?key=it's.SECRET", "load s3://h/x?***"],
+    // A quote around a URL still belongs to the message.
+    ["see 'https://h/x.yaml?key=SECRET'", "see 'https://h/x.yaml?***'"],
+    ["see 'https://tok:pw@h/x.yaml'.", "see 'https://***@h/x.yaml'."],
+    ["'http://h/a?k=1', 'http://h/b?k=2'", "'http://h/a?***', 'http://h/b?***'"],
+    ["('https://h/x?key=SECRET').", "('https://h/x?***')."],
   ])("redactUrlSecrets(%j) is %j", (text, expected) => {
     expect(redactUrlSecrets(text)).toBe(expected);
   });
@@ -65,6 +78,8 @@ describe("redactUrlSecrets", () => {
     ["`a.b-`", "a.b-"],
     ["`http:!`", "http:!"],
     ["`!`", "!"],
+    ["`'`", "'"],
+    ["`http:'`", "http:'"],
   ])("redactUrlSecrets is linear on a long run of %s", (_name, unit) => {
     const text = unit.repeat(200_000);
     const startedAt = performance.now();

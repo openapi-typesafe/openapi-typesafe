@@ -21,13 +21,16 @@ import { hasUrlScheme, urlSchemeOf } from "./location-text.js";
 const URL_START = /(?<![a-z\d+.-])[a-z][a-z\d+.-]+:|:\/\//gi;
 
 /**
- * The rest of a URL in a message, from its start to the first space, quote or angle bracket: a
- * serialized URL percent-encodes these, and messages put them around a URL. It ends before
- * punctuation that closes a sentence or a parenthesis (`… x.yaml?key=1: 404`, `(… ?key=1)`), which
- * the message puts after the URL; a hidden query would hide it too.
+ * The rest of a URL in a message, from its start to the first space, double quote or angle
+ * bracket: a serialized URL percent-encodes these, and messages put them around a URL. A single
+ * quote does not end it: the URL standard keeps `'` in the user info and the path
+ * (`http://tok:pa'ss@h/x`), so a scan that stopped there showed the rest of the password. It ends
+ * before punctuation that closes a sentence, a parenthesis or a quote (`… x.yaml?key=1: 404`,
+ * `(… ?key=1)`, `'…?key=1'`), which the message puts after the URL; a hidden query would hide it
+ * too.
  */
-const URL_RUN = /[^\s"'<>]*/y;
-const SENTENCE_END: ReadonlySet<string> = new Set([".", ",", ":", ";", "!", "?", ")"]);
+const URL_RUN = /[^\s"<>]*/y;
+const URL_TRAILERS: ReadonlySet<string> = new Set([".", ",", ":", ";", "!", "?", ")", "'"]);
 
 const SCHEME_END = ":";
 const AUTHORITY_START = "//";
@@ -124,7 +127,7 @@ function isUrlStart(text: string, start: string, index: number): boolean {
 
 /**
  * Where the URL that starts at `start` of a message ends: after its run of URL characters, less the
- * sentence punctuation at the end of that run. Read in two linear steps, not by one pattern that
+ * closing punctuation at the end of that run. Read in two linear steps, not by one pattern that
  * ends the run on a character class, which would backtrack over a long run of punctuation.
  */
 function urlEnd(text: string, start: number): number {
@@ -132,7 +135,7 @@ function urlEnd(text: string, start: number): number {
   URL_RUN.exec(text);
   let end = URL_RUN.lastIndex;
   // A URL starts with a scheme letter or the `/` after a bare `:`, so the loop stops at its start.
-  while (SENTENCE_END.has(text.charAt(end - 1))) {
+  while (URL_TRAILERS.has(text.charAt(end - 1))) {
     end--;
   }
   return end;

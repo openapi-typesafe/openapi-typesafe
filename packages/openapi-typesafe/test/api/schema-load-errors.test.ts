@@ -144,6 +144,28 @@ describe("schema load errors", () => {
     expect(error.message).toMatch(/^The stream held only the YAML string "hello world", not an OpenAPI document\./);
   });
 
+  it.each([
+    ["http://tok:pa ss'URL-SECRET@127.0.0.1:9/a.yaml", "http://***@127.0.0.1:9/a.yaml"],
+    ["http://127.0.0.1:9/my pet.yaml?key=a b'URL-SECRET", "http://127.0.0.1:9/my pet.yaml?***"],
+    ['"http://tok:a\\"b URL-SECRET@127.0.0.1:9/a.yaml"', "http://***@127.0.0.1:9/a.yaml"],
+    ['" http://tok:pa ss URL-SECRET@127.0.0.1:9/a.yaml"', "http://***@127.0.0.1:9/a.yaml"],
+  ])("openapiTS with the URL-like YAML string %j hides its secrets in the message and details", async (text, shown) => {
+    const error = await failureOf(text);
+
+    expect(error).toMatchObject({ code: "SCHEMA_SOURCE_INVALID", details: { reason: "path", text: shown } });
+    expect(error.message).toContain(`"${shown}"`);
+  });
+
+  it("openapiTS with a long YAML string hides a URL secret before it cuts the text", async () => {
+    // The cut at 200 characters falls inside the user info of the text as written.
+    const text = `${"x ".repeat(90)}see http://tok:URL-SECRET@h/x.yaml`;
+
+    const error = await failureOf(text);
+
+    expect(error.message).toContain(`${"x ".repeat(90)}see http://***@h/x.y…"`);
+    expect(JSON.stringify({ message: error.message, details: error.details })).not.toContain("URL-S");
+  });
+
   it("openapiTS with OpenAPI 2.0 fails with SCHEMA_VERSION_UNSUPPORTED and the version", async () => {
     const error = await failureOf({ openapi: "2.0", info: INFO });
 

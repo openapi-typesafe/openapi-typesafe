@@ -1,5 +1,6 @@
 import { assertNever } from "../../domain/assert-never.js";
 import { ERROR_CODES, OpenAPITypesafeError } from "../../domain/errors.js";
+import { hasUrlScheme } from "../../domain/location-text.js";
 import {
   redactLocationSecrets,
   redactUnparsedUrl,
@@ -109,13 +110,32 @@ const LOAD_FILE_ADVICE =
   "To load a file, pass a URL: openapiTS(pathToFileURL(path)) from node:url.";
 
 /**
+ * The text of a source that is only a YAML string, with URL secrets hidden before it is cut to
+ * length, so a cut never splits a URL from its `@` or its query. A string that is a URL by the
+ * loader's rule is shown as that URL: it is no location only because of a space or a quote in it
+ * (`http://tok:pa ss@host/x`), and the free-text redaction ends a URL at those.
+ */
+function scalarText(text: string, scalar: string): string {
+  const location = scalar.trim();
+  return hasUrlScheme(location) ? redactLocationSecrets(location) : redactUrlSecrets(text);
+}
+
+/**
  * A string source is document text, so a file path parses as a YAML string scalar, not as a
  * document (docs/node.md). The message says how to load the file instead. Text read from a
  * stream (stdin in the CLI) is named as such; `details.text` lets the CLI give its own advice.
+ * `scalar` is the string the text parsed into.
  */
-export function pathStringError(text: string, origin: TextOrigin): OpenAPITypesafeError {
+export function pathStringError(
+  text: string,
+  origin: TextOrigin,
+  scalar: string,
+): OpenAPITypesafeError {
+  const display = scalarText(text, scalar);
   const shown =
-    text.length > SOURCE_TEXT_IN_MESSAGE ? `${text.slice(0, SOURCE_TEXT_IN_MESSAGE)}…` : text;
+    display.length > SOURCE_TEXT_IN_MESSAGE
+      ? `${display.slice(0, SOURCE_TEXT_IN_MESSAGE)}…`
+      : display;
   const message =
     origin === "string"
       ? `The string "${shown}" was parsed as YAML text, not loaded as a file. ${LOAD_FILE_ADVICE}`

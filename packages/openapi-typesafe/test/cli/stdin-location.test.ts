@@ -85,7 +85,7 @@ describe("runCli with a location on stdin", () => {
 
   it("runCli with only a YAML string on stdin keeps the loader's code and the stdin advice", async () => {
     const cli = createFakeCli();
-    cli.generator.failures.set("stdin", pathStringError("api.yaml", "stream"));
+    cli.generator.failures.set("stdin", pathStringError("api.yaml", "stream", "api.yaml"));
 
     const exitCode = await runCli([], cli.deps);
 

@@ -161,7 +161,7 @@ function parseYamlText(text: string, absoluteRef: string, origin: TextOrigin): D
   }
   // Text that is only a YAML string scalar, such as "./openapi.yaml", was meant as a file path.
   if (typeof document.parsed === "string") {
-    throw pathStringError(text, origin);
+    throw pathStringError(text, origin, document.parsed);
   }
   const failure = aliasExpansionFailure(document.parsed);
   if (failure !== undefined) {

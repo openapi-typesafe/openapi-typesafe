@@ -139,8 +139,11 @@ token ended up in the job log.
   as written, which may hold a space or a quote (`http://host/my api.yaml?key=…`); free text ends
   a URL at a space, so each place that puts such a name into a message hides its secrets as one
   URL where the message is made: parser and fetch errors, refusals, lint problems, malformed
-  `$ref`s, unsupported keys and every CLI line. Header values from `redocly.yaml` are never
-  printed.
+  `$ref`s, unsupported keys and every CLI line. In free text a single quote does not end a URL,
+  since the URL standard keeps it in the user info and the path (`https://user:pa'ss@host/…`);
+  only a quote at its end, a closing quote, is left to the message (ADR-033, amendment of
+  2026-11-23). A string source that is only a YAML string shows a URL in it with its secrets
+  hidden too. Header values from `redocly.yaml` are never printed.
 - Tests: `test/domain/url-secrets.test.ts`, `test/domain/cause-secrets.test.ts`,
   `test/defensive/remote-refs.test.ts`, `test/defensive/remote-name-secrets.test.ts`,
   `test/cli/location-secrets.test.ts`, `test/cli/no-slash-url-secrets.test.ts`,
