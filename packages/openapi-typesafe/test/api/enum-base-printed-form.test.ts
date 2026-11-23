@@ -1,11 +1,16 @@
 import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import openapiTS, {
+import { createDocumentRun } from "../../src/api/document-run.js";
+import { defaultGeneratorPorts } from "../../src/api/openapi-ts.js";
+import transformSchema from "../../src/api/transform-schema.js";
+import {
   astToString,
+  type GeneratorOptions,
   type OpenAPI3,
   type OpenAPITSIrOptions,
   type OpenAPITSOptions,
 } from "../../src/index.js";
+import { RecordingDeprecations } from "../fakes/recording-deprecations.js";
 import { typeErrorsOf } from "../typescript-diagnostics.js";
 
 /**
@@ -35,7 +40,12 @@ async function generate(
   options: OpenAPITSOptions | OpenAPITSIrOptions,
 ): Promise<string> {
   const document = documentWith(structuredClone(schemas));
-  return astToString(await openapiTS(document, { silent: true, enum: true, ...options }));
+  const runOptions = { silent: true, enum: true, ...options } as GeneratorOptions;
+  // Legacy callbacks report their deprecation here, not on the test process.
+  const deprecations = new RecordingDeprecations();
+  const ports = { ...(await defaultGeneratorPorts(runOptions)), deprecations };
+  const { schema, ctx } = await createDocumentRun(document, runOptions, ports);
+  return astToString(transformSchema(schema, ctx));
 }
 
 /** Lines that fail to compile where `Cat[key]` has no value. */
