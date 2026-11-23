@@ -59,10 +59,22 @@ export function commentStart(text: string, start: number, end: number): number {
   return end;
 }
 
-/** The first index at or after `from` that is not a blank, or `end`. */
+/**
+ * Whether the character at `index` of a logical line continues it: a backslash before a line
+ * break, or that line break. Make joins a continued line with a blank before it reads its own
+ * lines (read.c `collapse_continuations`), so `-include\` then `mk/local.mk` is an include.
+ */
+export const isContinuation = (text: string, index: number): boolean =>
+  text[index] === LINE_BREAK || (text[index] === BACKSLASH && text[index + 1] === LINE_BREAK);
+
+/** Whether the character at `index` of a logical line is a blank or a continuation. */
+export const isLineBlank = (text: string, index: number): boolean =>
+  isBlank(text[index]) || isContinuation(text, index);
+
+/** The first index at or after `from` that is not a blank or a continuation, or `end`. */
 export function skipBlanks(text: string, from: number, end: number): number {
   let index = from;
-  while (index < end && isBlank(text[index])) {
+  while (index < end && isLineBlank(text, index)) {
     index++;
   }
   return index;
@@ -109,7 +121,7 @@ export function findOutsideReferences(
  * Whether the character at `index` splits make's words. Make reads a backslash and the line
  * break it continues as a blank in its own lines, so the backslash splits words too.
  */
-const isWordSeparator = (text: string, index: number): boolean =>
+export const isWordSeparator = (text: string, index: number): boolean =>
   WORD_SEPARATORS.has(text[index] ?? "") ||
   (text[index] === BACKSLASH && text[index + 1] === LINE_BREAK);
 

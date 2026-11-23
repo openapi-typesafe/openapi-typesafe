@@ -1,4 +1,10 @@
-import { isBlank, referenceEnd, skipBlanks, type TextRange } from "./make-line-text.js";
+import {
+  isLineBlank,
+  isWordSeparator,
+  referenceEnd,
+  skipBlanks,
+  type TextRange,
+} from "./make-line-text.js";
 
 /**
  * The variable definitions of Makefile lines, as GNU make finds them (read.c
@@ -10,6 +16,9 @@ import { isBlank, referenceEnd, skipBlanks, type TextRange } from "./make-line-t
 /** The operators, longest first, so `::=` is not read as `:` then `:=`. */
 const OPERATORS = [":::=", "::=", ":=", "+=", "?=", "!=", "="];
 const DEFAULT_OPERATOR = "=";
+/** A continued line break with the blanks around it, which make reads as one blank. */
+const CONTINUATION_RE = /[ \t]*\\\n[ \t]*/g;
+const BLANK = " ";
 const COLON = ":";
 const DOLLAR = "$";
 const MODIFIERS: ReadonlySet<string> = new Set(["export", "unexport", "override", "private"]);
@@ -36,7 +45,7 @@ export function variableDefinition(text: string, range: TextRange): MakeDefiniti
       index = referenceEnd(text, index, range.end);
       continue;
     }
-    if (isBlank(text[index])) {
+    if (isLineBlank(text, index)) {
       blankStart = index;
       index = skipBlanks(text, index, range.end);
       continue;
@@ -75,10 +84,13 @@ export type MakeAssignmentHead =
       readonly restStart: number;
     };
 
-/** Where the word that starts at `start` ends: at a blank or at `end`. */
+/**
+ * Where the word that starts at `start` ends: at any character of C's `isspace` or at a
+ * continuation, as make compares directive names (`include\vmk/a.mk` is an include), or at `end`.
+ */
 function tokenEnd(text: string, start: number, end: number): number {
   let index = start;
-  while (index < end && !isBlank(text[index])) {
+  while (index < end && !isWordSeparator(text, index)) {
     index++;
   }
   return index;
@@ -101,6 +113,8 @@ export function assignmentHead(text: string, range: TextRange): MakeAssignmentHe
     if (definition !== undefined) {
       return { kind: "definition", modifiers, definition };
     }
+    // `define\vX` is a define, but `override\vX=1` is a definition of the name `override\vX`,
+    // found above, as make reads both (GNU make 4.4.1).
     const end = tokenEnd(text, index, range.end);
     const word = text.slice(index, end);
     const restStart = skipBlanks(text, end, range.end);
@@ -119,7 +133,7 @@ export function assignmentHead(text: string, range: TextRange): MakeAssignmentHe
 
 /** The name and operator of a `define` line (`define GEN :=`); the operator defaults to `=`. */
 export function defineName(text: string, range: TextRange): { name: string; operator: string } {
-  const written = text.slice(range.start, range.end).trim();
+  const written = text.slice(range.start, range.end).replace(CONTINUATION_RE, BLANK).trim();
   const operator = OPERATORS.find((candidate) => written.endsWith(candidate));
   if (operator === undefined) {
     return { name: written, operator: DEFAULT_OPERATOR };
