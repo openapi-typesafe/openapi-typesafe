@@ -17,6 +17,7 @@ import { mapWithConcurrency } from "../concurrency.ts";
 import { countErrorsOrStop, isCheckerLimit } from "../error-counts.ts";
 import { comparisonResultsPath, outputPath } from "../layout.ts";
 import type {
+  CheckedText,
   FileStore,
   Logger,
   OutputCompiler,
@@ -51,74 +52,74 @@ export interface CompareOutputsOptions {
 type TypeVerdict = Pick<ComparisonResult, "status" | "differentTypeNames">;
 
 /**
- * The output files of one case, and whether the candidate stops schemas sharing an enum the way the
- * golden did: by merging two enums of one name, by reusing an enum of other values, or by
- * intersecting two enums of one property to `never`.
+ * The output files of one case as compared (stored path, comparable text), and whether the
+ * candidate stops schemas sharing an enum the way the golden did: by merging two enums of one name,
+ * by reusing an enum of other values, or by intersecting two enums of one property to `never`.
  */
-interface CasePaths {
-  readonly goldenPath: string;
-  readonly candidatePath: string;
+interface CaseFiles {
+  readonly golden: CheckedText;
+  readonly candidate: CheckedText;
   readonly isEnumSharingFixed: boolean;
 }
 
 /**
- * A changed or added name is a fix when the golden file does not compile, or lets schemas share an
+ * A changed golden type is a fix when the golden file does not compile, or lets schemas share an
  * enum that ours keeps apart (RC4 G8, RC5 G1), or intersects two enums that ours unifies (ADR-021,
  * 2026-11-16), and ours is no worse. A file TypeScript stops on counts as worse than any error
- * count, so ours may stop only where it does. Added names count since values are compared
- * (2026-11-23): a golden `export const 200_OKValues` does not parse as a name, so the valid
- * `value200_OKValues` of ours is only added.
+ * count, so ours may stop only where it does. The stored files are compiled: the question is
+ * whether the golden output as generated compiles.
  */
-async function isGoldenInvalidFix(
+async function changedTypesStatus(
   dependencies: CompareOutputsDependencies,
-  { goldenPath, candidatePath, isEnumSharingFixed }: CasePaths,
-): Promise<boolean> {
+  { golden, candidate, isEnumSharingFixed }: CaseFiles,
+): Promise<ComparisonResult["status"]> {
   const { outputCompiler: compiler, logger } = dependencies;
   if (compiler === undefined) {
-    return false;
+    return ComparisonStatus.Different;
   }
-  const goldenErrors = await countErrorsOrStop(compiler, logger, goldenPath);
+  const goldenErrors = await countErrorsOrStop(compiler, logger, golden.path);
   if (goldenErrors === 0 && !isEnumSharingFixed) {
-    return false;
+    return ComparisonStatus.Different;
   }
-  const candidateErrors = await countErrorsOrStop(compiler, logger, candidatePath);
-  return candidateErrors <= goldenErrors;
+  const candidateErrors = await countErrorsOrStop(compiler, logger, candidate.path);
+  return candidateErrors <= goldenErrors
+    ? ComparisonStatus.GoldenInvalid
+    : ComparisonStatus.Different;
 }
 
 /** The changed and added type names; null when TypeScript cannot finish the identity check. */
 async function differentTypes(
   dependencies: CompareOutputsDependencies & { readonly typeChecker: TypeIdentityChecker },
-  goldenPath: string,
-  candidatePath: string,
+  files: CaseFiles,
 ): Promise<TypeDifferences | null> {
   try {
-    return await dependencies.typeChecker.findDifferentTypes(goldenPath, candidatePath);
+    return await dependencies.typeChecker.findDifferentTypes(files.golden, files.candidate);
   } catch (error) {
     if (!isCheckerLimit(error)) {
       throw error;
     }
-    dependencies.logger.warn("checker_limit", { path: candidatePath, message: error.message });
+    const path = files.candidate.path;
+    dependencies.logger.warn("checker_limit", { path, message: error.message });
     return null;
   }
 }
 
+/**
+ * Added names are never forgiven, not even when the golden file does not compile: a fix that
+ * renames on purpose is an intentional difference, so its golden text already has the new name.
+ */
 async function compareTypes(
   dependencies: CompareOutputsDependencies & { readonly typeChecker: TypeIdentityChecker },
-  paths: CasePaths,
+  files: CaseFiles,
 ): Promise<TypeVerdict> {
-  const differences = await differentTypes(dependencies, paths.goldenPath, paths.candidatePath);
+  const differences = await differentTypes(dependencies, files);
   // Without the identity check every type may have changed; only the compile check can clear it.
   if (differences === null || differences.changed.length > 0) {
-    const isFix = await isGoldenInvalidFix(dependencies, paths);
-    const status = isFix ? ComparisonStatus.GoldenInvalid : ComparisonStatus.Different;
+    const status = await changedTypesStatus(dependencies, files);
     return { status, differentTypeNames: differences?.changed ?? [] };
   }
   const { added } = differences;
-  if (added.length === 0) {
-    return { status: ComparisonStatus.TypeIdentical, differentTypeNames: [] };
-  }
-  const isFix = await isGoldenInvalidFix(dependencies, paths);
-  const status = isFix ? ComparisonStatus.GoldenInvalid : ComparisonStatus.TypesAdded;
+  const status = added.length === 0 ? ComparisonStatus.TypeIdentical : ComparisonStatus.TypesAdded;
   return { status, differentTypeNames: added };
 }
 
@@ -221,12 +222,18 @@ async function compareOutputTexts(
   const verdict = await compareTypes(
     { ...dependencies, typeChecker },
     {
-      goldenPath: dependencies.cache.resolve(
-        outputPath(options.goldenLabel, golden.optionSetId, golden.entryId),
-      ),
-      candidatePath: dependencies.cache.resolve(
-        outputPath(options.candidateLabel, candidate.optionSetId, candidate.entryId),
-      ),
+      golden: {
+        path: dependencies.cache.resolve(
+          outputPath(options.goldenLabel, golden.optionSetId, golden.entryId),
+        ),
+        text: texts.golden,
+      },
+      candidate: {
+        path: dependencies.cache.resolve(
+          outputPath(options.candidateLabel, candidate.optionSetId, candidate.entryId),
+        ),
+        text: texts.candidate,
+      },
       isEnumSharingFixed:
         isEnumMergeFixed(goldenText, candidateText) ||
         isSharedEnumSplit(texts.golden, texts.candidate) ||

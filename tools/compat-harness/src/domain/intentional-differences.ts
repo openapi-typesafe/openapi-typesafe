@@ -104,6 +104,14 @@ export const INTENTIONAL_DIFFERENCES: readonly PatternDifference[] = [
     candidate: "Value$1",
   },
   {
+    id: "enum-values-name-leading-digit",
+    issues: [`${LEGACY_BUGS} item 15`],
+    description: "`--enum-values`: an array name that starts with a digit gets the `value` prefix",
+    // Only the declaration: `export const 200_OKValues` does not parse, so nothing refers to it.
+    golden: /^export const (\d[\p{ID_Continue}$]*Values)(?=: ReadonlyArray<)/gmu,
+    candidate: "export const value$1",
+  },
+  {
     id: "root-type-name-identifier-characters",
     issues: [`${LEGACY_BUGS} item 16`],
     description:

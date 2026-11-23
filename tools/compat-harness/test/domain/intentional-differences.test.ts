@@ -85,6 +85,31 @@ describe("INTENTIONAL_DIFFERENCES", () => {
     expect(appliedIds).toEqual(["enum-name-leading-digit"]);
   });
 
+  it("an enum-values array name that starts with a digit gets the value prefix only there", () => {
+    const golden = [
+      'export const 200_OKStatusValues: ReadonlyArray<S["200_OK"]> = ["a"];',
+      'export const okValues: ReadonlyArray<S["ok"]> = ["b"];',
+      "export const 200_OK = 1;",
+      'export const 300Values = ["d"];',
+      'export const 1 aValues: ReadonlyArray<S["1 a"]> = ["c"];',
+      "    200_OKStatusValues: string;",
+      " * export const 2xxValues: ReadonlyArray<string>",
+    ].join("\n");
+
+    const { text, appliedIds } = applyIntentionalDifferences(golden, INTENTIONAL_DIFFERENCES);
+
+    expect(text.split("\n")).toEqual([
+      'export const value200_OKStatusValues: ReadonlyArray<S["200_OK"]> = ["a"];',
+      'export const okValues: ReadonlyArray<S["ok"]> = ["b"];',
+      "export const 200_OK = 1;",
+      'export const 300Values = ["d"];',
+      'export const 1 aValues: ReadonlyArray<S["1 a"]> = ["c"];',
+      "    200_OKStatusValues: string;",
+      " * export const 2xxValues: ReadonlyArray<string>",
+    ]);
+    expect(appliedIds).toEqual(["enum-values-name-leading-digit"]);
+  });
+
   it("a kept-casing root type name gets _ for each character that cannot be in an identifier", () => {
     const golden = [
       "export type SchemaAddress-3 = components['schemas']['Address-3'];",

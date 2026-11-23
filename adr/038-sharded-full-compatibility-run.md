@@ -173,5 +173,14 @@ on another declaration, so the same text is not the same value), and that compar
 constants (the `--enum-values` arrays) are now compared by text too: before, the check saw only
 types, so a changed array passed.
 
+Both checks read the golden text after the intentional differences, served from memory like the
+candidate, not the stored file: an intentional fix must not reappear as a difference of the
+constants. An enum declared without `export` and exported by a list (`enum S {}; export { S }`) is
+pointed at the golden enum like `export enum S`; one exported under another name is left apart.
+Names the candidate adds count as `types-added` even when the golden file does not compile; the
+one known added name, the `--enum-values` array `200_OKValues` that ours writes as
+`value200_OKValues` (not valid JavaScript before), is a catalog entry of its own
+(`enum-values-name-leading-digit`) that matches only that declaration.
+
 Review trigger: a `near-time-limit` count above 0, a case in the slower-than-golden list above
 1.5, or a new largest corpus document.

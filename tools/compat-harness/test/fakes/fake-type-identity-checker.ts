@@ -1,11 +1,20 @@
-import type { TypeDifferences, TypeIdentityChecker } from "../../src/application/ports.ts";
+import type {
+  CheckedText,
+  TypeDifferences,
+  TypeIdentityChecker,
+} from "../../src/application/ports.ts";
 import { HarnessError, HarnessErrorCode } from "../../src/domain/errors.ts";
 
 const NO_DIFFERENCES: TypeDifferences = { changed: [], added: [] };
 
 /** TypeIdentityChecker that returns scripted differences per candidate path and records its calls. */
 export class FakeTypeIdentityChecker implements TypeIdentityChecker {
-  readonly calls: { goldenPath: string; candidatePath: string }[] = [];
+  readonly calls: {
+    goldenPath: string;
+    candidatePath: string;
+    goldenText: string;
+    candidateText: string;
+  }[] = [];
   readonly #differences: ReadonlyMap<string, TypeDifferences>;
   readonly #stoppedCandidatePaths: ReadonlySet<string>;
 
@@ -23,8 +32,14 @@ export class FakeTypeIdentityChecker implements TypeIdentityChecker {
     );
   }
 
-  async findDifferentTypes(goldenPath: string, candidatePath: string): Promise<TypeDifferences> {
-    this.calls.push({ goldenPath, candidatePath });
+  async findDifferentTypes(golden: CheckedText, candidate: CheckedText): Promise<TypeDifferences> {
+    const candidatePath = candidate.path;
+    this.calls.push({
+      goldenPath: golden.path,
+      candidatePath,
+      goldenText: golden.text,
+      candidateText: candidate.text,
+    });
     if (this.#stoppedCandidatePaths.has(candidatePath)) {
       throw new HarnessError(
         HarnessErrorCode.CheckerLimit,

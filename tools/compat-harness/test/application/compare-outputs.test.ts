@@ -126,7 +126,7 @@ describe("compareOutputs", () => {
     expect(typeChecker.calls).toHaveLength(3);
   });
 
-  it("compareOutputs calls a type change or added name of golden output that does not compile a fix", async () => {
+  it("compareOutputs calls a type change of golden output that does not compile a fix, not an added name", async () => {
     const cache = setUp({
       fixed: { golden: "a", candidate: "b" },
       worse: { golden: "a", candidate: "c" },
@@ -160,7 +160,7 @@ describe("compareOutputs", () => {
       ["fixed", ComparisonStatus.GoldenInvalid],
       ["worse", ComparisonStatus.Different],
       ["changed", ComparisonStatus.Different],
-      ["renamed", ComparisonStatus.GoldenInvalid],
+      ["renamed", ComparisonStatus.TypesAdded],
       ["added", ComparisonStatus.TypesAdded],
     ]);
   });
@@ -332,6 +332,21 @@ describe("compareOutputs", () => {
     expect(results.map((r) => [r.entryId, r.status, r.intentionalDifferenceIds])).toEqual([
       ["fixed", ComparisonStatus.Identical, ["fix"]],
       ["untouched", ComparisonStatus.Identical, []],
+    ]);
+  });
+
+  it("compareOutputs type-checks the rewritten golden text, not the stored file", async () => {
+    const cache = setUp({ typed: { golden: "x\r\nz", candidate: "y\r\nw" } });
+    const fix = { id: "fix", issues: ["o/r#1"], description: "", golden: /^x$/gm, candidate: "y" };
+    const typeChecker = new FakeTypeIdentityChecker();
+
+    await compareOutputs(
+      { cache, logger: new RecordingLogger(), typeChecker, intentionalDifferences: [fix] },
+      OPTIONS,
+    );
+
+    expect(typeChecker.calls.map((call) => [call.goldenText, call.candidateText])).toEqual([
+      ["y\nz", "y\nw"],
     ]);
   });
 

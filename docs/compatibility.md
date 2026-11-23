@@ -57,9 +57,11 @@ For every case the tool generates the types with both generators and compares th
 | Candidate too slow | 0 | Counted since 2026-11-23: the output matches, but where the golden run takes at least 10 s, ours took more than twice as long on the same machine. It fails the check; more than 1.25 times is listed as a warning. |
 
 Since 2026-11-23 the exported constants are compared as well; this run did not compare them. On
-the outputs of 2026-11-23, 58 of the 59 `--enum-values` cases of "Same types" have golden
-constants that do not compile (a constant declared twice, or a name that starts with a digit), so
-the next refresh counts them under "Golden output does not compile"; the other one stays.
+the outputs of 2026-11-23, 54 of the 59 `--enum-values` cases of "Same types" have golden
+constants that do not compile (a constant declared twice), so the next refresh counts them under
+"Golden output does not compile". In 3 the only such constant is a name that starts with a digit;
+the comparison gives that name the `value` prefix ours writes (`enum-values-name-leading-digit`),
+and they are identical. The other 2 stay "Same types".
 
 The rates count only cases where the golden output exists and is either the same file or compiles
 and keeps its enums apart (49,114 cases): byte identity **99.88%**, type identity **100%**, and **100%** of the golden types

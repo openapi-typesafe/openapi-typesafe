@@ -1,9 +1,12 @@
 import { writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { TypeScriptIdentityChecker } from "../../src/adapters/typescript-identity-checker.ts";
 import type { TypeDifferences } from "../../src/application/ports.ts";
-import { HarnessErrorCode } from "../../src/domain/errors.ts";
+
+const GOLDEN_PATH = resolve("/compat-harness-test/golden.ts");
+const CANDIDATE_PATH = resolve("/compat-harness-test/candidate.ts");
+
 import { useTemporaryDirectory } from "./temporary-directory.ts";
 
 const createDirectory = useTemporaryDirectory();
@@ -15,13 +18,12 @@ const createDirectory = useTemporaryDirectory();
  */
 const COMPILER_TEST_TIMEOUT_MS = 30_000;
 
+/** Both files are served from their texts; the paths exist on no disk. */
 async function findTypeDifferences(golden: string, candidate: string): Promise<TypeDifferences> {
-  const directory = await createDirectory();
-  const goldenPath = join(directory, "golden.ts");
-  const candidatePath = join(directory, "candidate.ts");
-  await writeFile(goldenPath, golden);
-  await writeFile(candidatePath, candidate);
-  return new TypeScriptIdentityChecker().findDifferentTypes(goldenPath, candidatePath);
+  return new TypeScriptIdentityChecker().findDifferentTypes(
+    { path: GOLDEN_PATH, text: golden },
+    { path: CANDIDATE_PATH, text: candidate },
+  );
 }
 
 /** Every name that is not identical, changed or added, as the older tests expect. */
@@ -158,14 +160,43 @@ describe("TypeScriptIdentityChecker", { timeout: COMPILER_TEST_TIMEOUT_MS }, () 
     expect(await findDifferences(golden, candidate)).toEqual(["C", "Changed"]);
   });
 
-  it("findDifferentTypes with a missing file throws STORED_FILE_INVALID", async () => {
+  it("findDifferentTypes checks the given texts, not the files stored at the paths", async () => {
     const directory = await createDirectory();
+    const goldenPath = join(directory, "golden.ts");
+    const candidatePath = join(directory, "candidate.ts");
+    await writeFile(goldenPath, "export type S = 1;\nexport const sValues: S[] = [1];");
+    await writeFile(candidatePath, "export type S = 2;");
+    const rewritten = "export type S = 1;\nexport const sValues: 1[] = [1];";
 
-    const run = new TypeScriptIdentityChecker().findDifferentTypes(
-      join(directory, "a.ts"),
-      join(directory, "b.ts"),
+    const differences = await new TypeScriptIdentityChecker().findDifferentTypes(
+      { path: goldenPath, text: rewritten },
+      { path: candidatePath, text: rewritten },
     );
 
-    await expect(run).rejects.toMatchObject({ code: HarnessErrorCode.StoredFileInvalid });
+    expect(differences).toEqual({ changed: [], added: [] });
+  });
+
+  it("findDifferentTypes points an enum exported by a list at the golden enum", async () => {
+    const file = "enum S { A = 'a' }\nexport { S };\nexport interface P { s: S }\n";
+
+    expect(await findDifferences(`${file}export type Z = 1;`, `${file}export type Z = 2;`)).toEqual(
+      ["Z"],
+    );
+  });
+
+  it("findDifferentTypes does not check a local enum under the name another one is exported as", async () => {
+    const file = (value: string) =>
+      `enum S { A = 'a' }\nenum T { B = '${value}' }\nexport { S as T };\n` +
+      "export interface P { t: T }\n";
+
+    expect(await findDifferences(file("b"), file("c"))).toEqual(["P"]);
+  });
+
+  it("findDifferentTypes keeps an enum exported under another name apart", async () => {
+    const file = "enum S { A = 'a' }\nexport { S as T };\nexport interface P { s: S }\n";
+
+    expect(await findDifferences(`${file}export type Z = 1;`, `${file}export type Z = 2;`)).toEqual(
+      ["P", "Z"],
+    );
   });
 });

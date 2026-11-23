@@ -5,6 +5,11 @@ export interface EnumDeclaration {
   readonly printed: string;
   readonly start: number;
   readonly end: number;
+  /**
+   * Whether the declaration has the `export` keyword; false when the file exports it by a list
+   * (`enum S {}` and `export { S };`), whose own export then still applies to the import.
+   */
+  readonly isExportedInPlace: boolean;
 }
 
 /**
@@ -41,7 +46,14 @@ export function addEnumDeclaration(
   printed: string,
 ): void {
   const name = statement.name.text;
-  const declaration = { printed, start: statement.getStart(sourceFile), end: statement.end };
+  const declaration = {
+    printed,
+    start: statement.getStart(sourceFile),
+    end: statement.end,
+    isExportedInPlace: (ts.getModifiers(statement) ?? []).some(
+      (modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword,
+    ),
+  };
   const isAliasable = !enums.has(name) && hasLiteralMembers(statement);
   enums.set(name, isAliasable ? declaration : null);
 }
@@ -74,9 +86,10 @@ export function aliasSharedEnums(
   // Pieces joined once: slicing the whole text per enum is quadratic on a 50 MB file.
   const pieces: string[] = [];
   let copiedUpTo = 0;
-  for (const { name, start, end } of shared) {
+  for (const { name, start, end, isExportedInPlace } of shared) {
     pieces.push(candidateText.slice(copiedUpTo, start));
-    pieces.push(`import { ${name} } from ${specifier}; export { ${name} };`);
+    const ownExport = isExportedInPlace ? ` export { ${name} };` : "";
+    pieces.push(`import { ${name} } from ${specifier};${ownExport}`);
     copiedUpTo = end;
   }
   pieces.push(candidateText.slice(copiedUpTo));

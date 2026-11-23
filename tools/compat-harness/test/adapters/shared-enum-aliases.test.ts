@@ -9,7 +9,7 @@ import {
 /** The declaration of `text` inside `file`, with `printed` as its printed text. */
 function declarationOf(file: string, text: string, printed = text): EnumDeclaration {
   const start = file.indexOf(text);
-  return { printed, start, end: start + text.length };
+  return { printed, start, end: start + text.length, isExportedInPlace: true };
 }
 
 describe("aliasSharedEnums", () => {
@@ -32,6 +32,19 @@ describe("aliasSharedEnums", () => {
     expect(aliased).toBe(
       'import { A } from "/golden.ts"; export { A };\ntype T = A;\n' +
         'import { B } from "/golden.ts"; export { B };\n',
+    );
+  });
+
+  it("aliasSharedEnums leaves the export of an enum exported by a list to that list", () => {
+    const declaration = "enum A { X = 'x' }";
+    const candidate = `${declaration}\nexport { A };\n`;
+    const golden = new Map([["A", declarationOf(declaration, declaration)]]);
+    const enums = new Map([
+      ["A", { ...declarationOf(candidate, declaration), isExportedInPlace: false }],
+    ]);
+
+    expect(aliasSharedEnums(candidate, enums, golden, "/golden.ts")).toBe(
+      'import { A } from "/golden.ts";\nexport { A };\n',
     );
   });
 
@@ -65,7 +78,12 @@ describe("addEnumDeclaration", () => {
   it("addEnumDeclaration records an enum of literal and implicit members by its span", () => {
     const text = "export enum A { X = 'x', Y = -1, Z, W = `w`, V = 2 }";
 
-    expect(recordEnums(`\n${text}`).get("A")).toEqual({ printed: "A", start: 1, end: 53 });
+    expect(recordEnums(`\n${text}`).get("A")).toEqual({
+      printed: "A",
+      start: 1,
+      end: 53,
+      isExportedInPlace: true,
+    });
   });
 
   it.each([
