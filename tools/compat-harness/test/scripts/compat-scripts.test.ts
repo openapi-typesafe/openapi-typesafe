@@ -59,6 +59,21 @@ describe("compatibility scripts", () => {
     },
   );
 
+  it("run-compat.sh times the too-slow gate cases again after every generation, before compare", () => {
+    const lines = logicalLines(readFileSync(`${SCRIPTS_DIRECTORY}run-compat.sh`, "utf8"));
+    const indexOf = (pattern: RegExp) => lines.findIndex((line) => pattern.test(line));
+
+    const remeasure = indexOf(
+      new RegExp(
+        `^harness remeasure --golden "\\${FORK_BASE}" --golden-cli "\\$\\{FORK_BASE_CLI\\}" +` +
+          `--candidate "\\${CURRENT}" --cli "\\$\\{CURRENT_CLI\\}"$`,
+      ),
+    );
+
+    expect(remeasure).toBeGreaterThan(indexOf(new RegExp(`^generate "\\${CURRENT}"`)));
+    expect(remeasure).toBeLessThan(indexOf(/^harness compare /));
+  });
+
   it.each([
     [0, 0],
     [1, 0],

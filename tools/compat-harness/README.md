@@ -17,6 +17,7 @@ pnpm harness manifest                     # rebuild corpus/manifest.json from AP
 pnpm harness fetch --corpus 200           # download the CI subset (or --corpus all)
 pnpm harness generate --label fork-base --cli <path/to/bin/cli.js> --option-sets all
 pnpm harness generate --label current --cli ../../packages/openapi-typesafe/bin/cli.js --option-sets all
+pnpm harness remeasure --golden fork-base --golden-cli <path/to/bin/cli.js> --candidate current --cli ../../packages/openapi-typesafe/bin/cli.js   # too-slow cases, alone
 pnpm harness compare --golden fork-base --candidate current --types
 pnpm harness generate --label current-opt-in --cli ../../packages/openapi-typesafe/bin/cli.js --option-sets opt-in
 pnpm harness check-opt-in --label current-opt-in   # opt-in flags against their own baselines
@@ -36,6 +37,7 @@ pnpm harness gate --golden fork-base --candidate current --label current-opt-in 
 | `--types`                                 | Also run the strict type-identity check on outputs whose text differs                                                                            |
 | `--exact`                                 | `compare` and `report` only: leave the intentional differences out (for two openapi-typescript builds, such as `upstream-7.13.0` vs `fork-base`) |
 | `--reference <label>`                     | `generate` only: the label whose run of each case sets that case's time limit (see **Time limit**)                                               |
+| `--golden-cli <path>`                     | `remeasure` only: the golden label's generator (`--cli` is the candidate's; see **Speed**)                                                       |
 | `--update-hashes`                         | Accept changed documents and record their new hashes (refreshing the corpus on purpose)                                                          |
 | `--concurrency <n>` / `--timeout-ms <n>`  | Worker count; one fixed generator time limit for every run instead of the computed one (per step for `dependents`, default 10 minutes)           |
 | `--projects <ids>` / `--work-dir <path>`  | `dependents` only: comma-separated project ids; work directory (default: system temp)                                                            |
@@ -121,7 +123,8 @@ harness never reads as "differences found".
 - **Time limit** (ADR-038, 2026-11-23): with `--reference <label>`, each run gets three times the
   reference label's run of the same case (for an opt-in set: of its baseline set), at least 2
   minutes. The scripts pass `--reference fork-base` for `current` and `current-opt-in`; the
-  fork-base run is earlier in the same job, so the runner's speed cancels out. A run without a
+  fork-base run is earlier in the same job, on the same machine; other runs beside it still move
+  the ratio, which the factor 3 leaves room for. A run without a
   reference (the golden runs) gets 4 minutes, three times the slowest golden run measured (72 s).
   `--timeout-ms` sets one fixed limit instead. A run that hits its limit is started once more, and
   the results record the limit and the number of attempts. A run that times out on every attempt is
@@ -130,11 +133,15 @@ harness never reads as "differences found".
   on its own line (`... 0 mismatches, 1 timed out`); it still fails the gate. A successful run above
   two thirds of its limit (twice the reference) is logged as `generation_near_timeout` and counted
   as `near-time-limit` in the `generate` line.
-- **Speed:** both runs of a `compare` case run on the same runner, so their ratio is a measurement.
-  Where the golden run takes at least 10 s, a candidate run more than 2x the golden run turns a
-  matching case into `candidate-too-slow`, which fails the gate on its own line (`... 1 too slow`);
-  a candidate run more than 1.25x is a warning: logged as `generation_slower_than_golden` and
-  listed in the report's "Slower than the golden" table. A mismatch stays a mismatch.
+- **Speed:** where the golden run takes at least 10 s, a candidate run more than 2x the golden run
+  fails the gate on its own line (`... 1 too slow`); more than 1.25x is a warning: logged as
+  `generation_slower_than_golden` and listed in the report's "Slower than the golden" table. The
+  first runs share the runner with three other generator runs, so their ratio is noisy:
+  `remeasure --golden <label> --golden-cli <cli> --candidate <label> --cli <cli>` runs each case
+  above 2x again, golden then candidate, with nothing else running, and writes
+  `.cache/compat/results/<golden>__vs__<candidate>.speed.json`. `compare` fails a case only when
+  that second ratio is above 2x too (or the second run failed). The verdict is the comparison's
+  `speed` field, not its status: a too-slow case stays `identical` or `different`.
 - **Opt-in flags** (`--binary-as-blob`, ...): flags the golden generators do not have, off by
   default. They are not in the matrix. Each opt-in option set has a baseline, the matrix option
   set with the same flags without the opt-in one (`binary-as-blob+immutable` → `immutable`), and

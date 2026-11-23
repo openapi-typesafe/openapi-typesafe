@@ -2,7 +2,13 @@ import { describe, expect, it } from "vitest";
 import { buildCompatibilityReport, type ReportInput } from "../../src/application/report.ts";
 import { renderMarkdownReport } from "../../src/application/report-markdown.ts";
 import type { CorpusEntryId } from "../../src/domain/corpus-entry.ts";
-import { type GenerationResult, GenerationStatus } from "../../src/domain/run-result.ts";
+import { GenerationSpeed } from "../../src/domain/generation-speed.ts";
+import {
+  type ComparisonResult,
+  ComparisonStatus,
+  type GenerationResult,
+  GenerationStatus,
+} from "../../src/domain/run-result.ts";
 
 function run(
   entryId: string,
@@ -20,11 +26,25 @@ function run(
   };
 }
 
+const REMEASUREMENT = { goldenMs: 10_000, candidateMs: 25_000 };
+
+/** The comparison of the slowest case: identical output, too slow once re-measured. */
+const SLOWEST: ComparisonResult = {
+  entryId: "slowest" as CorpusEntryId,
+  optionSetId: "default",
+  status: ComparisonStatus.Identical,
+  firstDifferentLine: null,
+  differentLineCount: 0,
+  differentTypeNames: [],
+  intentionalDifferenceIds: [],
+  speed: { speed: GenerationSpeed.TooSlow, remeasurement: REMEASUREMENT },
+};
+
 const INPUT: ReportInput = {
   goldenLabel: "fork-base",
   candidateLabel: "current",
   generatedAt: new Date("2026-11-23T12:00:00.000Z"),
-  comparisons: [],
+  comparisons: [SLOWEST],
   goldenResults: [
     run("even", 10_000),
     run("slower", 10_000),
@@ -46,17 +66,31 @@ describe("buildCompatibilityReport speed", () => {
     const report = buildCompatibilityReport(INPUT);
 
     expect(report.slowerRuns).toEqual([
-      { case: "default/slowest", goldenMs: 10_000, candidateMs: 30_000 },
-      { case: "default/slower", goldenMs: 10_000, candidateMs: 15_000 },
+      {
+        case: "default/slowest",
+        goldenMs: 10_000,
+        candidateMs: 30_000,
+        remeasurement: REMEASUREMENT,
+        isTooSlow: true,
+      },
+      {
+        case: "default/slower",
+        goldenMs: 10_000,
+        candidateMs: 15_000,
+        remeasurement: null,
+        isTooSlow: false,
+      },
     ]);
   });
 
-  it("renderMarkdownReport renders the slower runs with their ratio", () => {
+  it("renderMarkdownReport renders the slower runs with their ratio and re-measurement", () => {
     const markdown = renderMarkdownReport(buildCompatibilityReport(INPUT));
 
     expect(markdown).toContain("## Slower than the golden");
-    expect(markdown).toContain("| default/slowest | 10000 | 30000 | 3.00x |");
-    expect(markdown).toContain("| default/slower | 10000 | 15000 | 1.50x |");
+    expect(markdown).toContain(
+      "| default/slowest | 10000 | 30000 | 3.00x | 10000 / 25000 ms, 2.50x | yes |",
+    );
+    expect(markdown).toContain("| default/slower | 10000 | 15000 | 1.50x | not run | no |");
   });
 
   it("renderMarkdownReport without slower runs says none", () => {

@@ -6,6 +6,7 @@ import {
   decodeGenerationResults,
   decodeOptInResults,
   decodeShardDescriptor,
+  decodeSpeedRemeasurements,
   encodeJson,
 } from "../codecs.ts";
 import {
@@ -44,6 +45,7 @@ const DECODERS: readonly (readonly [suffix: string, decode: CaseDecoder])[] = [
   [RESULT_FILE_SUFFIXES.generation, decodeGenerationResults],
   [RESULT_FILE_SUFFIXES.comparison, decodeComparisonResults],
   [RESULT_FILE_SUFFIXES.optIn, decodeOptInResults],
+  [RESULT_FILE_SUFFIXES.speed, decodeSpeedRemeasurements],
 ];
 
 function invalid(message: string): HarnessError {
@@ -53,7 +55,9 @@ function invalid(message: string): HarnessError {
 function decoderFor(name: string): CaseDecoder {
   const decoder = DECODERS.find(([suffix]) => name.endsWith(suffix));
   if (decoder === undefined) {
-    throw invalid(`Cannot merge ${name}: not a generation, comparison or opt-in result file`);
+    throw invalid(
+      `Cannot merge ${name}: not a generation, comparison, opt-in or speed result file`,
+    );
   }
   return decoder[1];
 }

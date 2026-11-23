@@ -17,6 +17,12 @@ describe("parseSettings", () => {
     expect(parseSettings(["generate", "--reference", "fork-base"]).reference).toBe("fork-base");
   });
 
+  it("parseSettings reads the golden generator of a remeasure run apart from --cli", () => {
+    const settings = parseSettings(["remeasure", "--golden-cli", "g.js", "--cli", "c.js"]);
+
+    expect([settings.goldenCli, settings.cli]).toEqual(["g.js", "c.js"]);
+  });
+
   it("parseSettings without --reference has no reference label", () => {
     expect(parseSettings(["generate"]).reference).toBeUndefined();
   });

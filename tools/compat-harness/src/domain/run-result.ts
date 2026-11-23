@@ -1,4 +1,5 @@
 import type { CorpusEntryId } from "./corpus-entry.ts";
+import type { SpeedVerdict } from "./generation-speed.ts";
 
 /** Outcome of one generator run on one corpus entry with one option set. */
 export const GenerationStatus = {
@@ -59,11 +60,6 @@ export const ComparisonStatus = {
    * still fails the gate, counted on its own line, so a red run says which of the two it is.
    */
   CandidateTimedOut: "candidate-timed-out",
-  /**
-   * The output matches, but the candidate run took more than `TOO_SLOW_RATIO` times the golden
-   * run of the same case on the same runner (`compareGenerationSpeed`). Fails the gate on its own.
-   */
-  CandidateTooSlow: "candidate-too-slow",
 } as const;
 
 export type ComparisonStatus = (typeof ComparisonStatus)[keyof typeof ComparisonStatus];
@@ -81,6 +77,11 @@ export interface ComparisonResult {
   readonly differentTypeNames: readonly string[];
   /** Intentional differences applied to the golden text (`IntentionalDifference.id`). */
   readonly intentionalDifferenceIds: readonly string[];
+  /**
+   * How fast the candidate ran against the golden, apart from the status: a slow run does not
+   * change what the output is, so the identity rates do not see it, but the gate does.
+   */
+  readonly speed: SpeedVerdict;
 }
 
 const MATCHING_STATUSES: ReadonlySet<ComparisonStatus> = new Set([
@@ -97,20 +98,16 @@ const TIMEOUT_STATUSES: ReadonlySet<ComparisonStatus> = new Set([
 
 /**
  * Whether a case is a mismatch: the candidate changed a type, failed, or (with types not checked)
- * changed the text. Added types count too, because the gate asks for the same output. Timeouts and
- * slow runs are not mismatches: the gate counts them on their own.
+ * changed the text. Added types count too, because the gate asks for the same output. Timeouts are
+ * not mismatches: the gate counts them on their own.
  */
 export function isComparisonMismatch(status: ComparisonStatus): boolean {
-  return (
-    !MATCHING_STATUSES.has(status) &&
-    !isComparisonTimeout(status) &&
-    status !== ComparisonStatus.CandidateTooSlow
-  );
+  return !MATCHING_STATUSES.has(status) && !isComparisonTimeout(status);
 }
 
-/** Whether a case fails the release gate in any way: mismatch, timeout or too slow. */
-export function isGateFailure(status: ComparisonStatus): boolean {
-  return !MATCHING_STATUSES.has(status);
+/** Whether the output of a case matches the golden's or cannot be compared with it. */
+export function isComparisonMatch(status: ComparisonStatus): boolean {
+  return MATCHING_STATUSES.has(status);
 }
 
 /** Whether a run of the case timed out (it fails the gate as a resource problem). */

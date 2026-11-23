@@ -3,8 +3,9 @@ import { type GenerationResult, GenerationStatus } from "./run-result.ts";
 /**
  * How long one generator run may take (ADR-038, 2026-11-23). A run with a reference (the golden
  * run of the same case, earlier in the same job, so on the same runner) gets `referenceFactor`
- * times the reference's duration, at least `minimumMs`: the runner's speed cancels out, and a
- * candidate that became much slower than the golden hits the limit instead of hiding in headroom.
+ * times the reference's duration, at least `minimumMs`: a slow machine slows both, the factor
+ * leaves room for the other runs beside each, and a candidate that became much slower than the
+ * golden hits the limit instead of hiding in headroom.
  * A run without a reference (the golden runs themselves) gets `fallbackMs`.
  */
 export interface TimeLimitPolicy {

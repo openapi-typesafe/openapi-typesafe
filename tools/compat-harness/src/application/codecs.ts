@@ -2,6 +2,11 @@ import { z } from "zod";
 import { type CorpusEntryId, CorpusSource } from "../domain/corpus-entry.ts";
 import type { CorpusShard } from "../domain/corpus-shard.ts";
 import { HarnessError, HarnessErrorCode } from "../domain/errors.ts";
+import {
+  GenerationSpeed,
+  NOT_SLOWER,
+  type SpeedRemeasurement,
+} from "../domain/generation-speed.ts";
 import { type CorpusManifest, MANIFEST_SCHEMA_VERSION } from "../domain/manifest.ts";
 import { SUPPORTED_OPENAPI_LINES } from "../domain/openapi-version.ts";
 import { type OptInCheckResult, OptInCheckStatus } from "../domain/opt-in-check.ts";
@@ -42,6 +47,11 @@ const ManifestSchema = z.object({
   ),
 });
 
+const SpeedMeasurementSchema = z.object({
+  goldenMs: z.number().nonnegative(),
+  candidateMs: z.number().nonnegative(),
+});
+
 const GenerationResultsSchema = z.array(
   z.object({
     entryId: CorpusEntryIdSchema,
@@ -64,7 +74,18 @@ const ComparisonResultsSchema = z.array(
     differentTypeNames: z.array(z.string()),
     // Results written before task 7.4 have no such field.
     intentionalDifferenceIds: z.array(z.string()).default([]),
+    // Results written before 2026-11-23 were not measured for speed.
+    speed: z
+      .object({
+        speed: z.enum(Object.values(GenerationSpeed)),
+        remeasurement: SpeedMeasurementSchema.nullable(),
+      })
+      .default(NOT_SLOWER),
   }),
+);
+
+const SpeedRemeasurementsSchema = z.array(
+  SpeedMeasurementSchema.extend({ entryId: CorpusEntryIdSchema, optionSetId: z.string() }),
 );
 
 const OptInResultsSchema = z.array(
@@ -117,6 +138,10 @@ export function decodeGenerationResults(text: string): GenerationResult[] {
 
 export function decodeComparisonResults(text: string): ComparisonResult[] {
   return decode(ComparisonResultsSchema, text, "comparison results");
+}
+
+export function decodeSpeedRemeasurements(text: string): SpeedRemeasurement[] {
+  return decode(SpeedRemeasurementsSchema, text, "speed re-measurements");
 }
 
 export function decodeOptInResults(text: string): OptInCheckResult[] {

@@ -1,8 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { encodeJson } from "../../src/application/codecs.ts";
-import { generationResultsPath, outputPath } from "../../src/application/layout.ts";
+import {
+  generationResultsPath,
+  outputPath,
+  speedRemeasurementsPath,
+} from "../../src/application/layout.ts";
 import { compareOutputs } from "../../src/application/use-cases/compare-outputs.ts";
 import type { CorpusEntryId } from "../../src/domain/corpus-entry.ts";
+import { GenerationSpeed } from "../../src/domain/generation-speed.ts";
 import {
   ComparisonStatus,
   type GenerationResult,
@@ -61,7 +66,7 @@ describe("compareOutputs runs", () => {
     ]);
   });
 
-  it("compareOutputs with a matching candidate more than twice as slow reports candidate-too-slow", async () => {
+  it("compareOutputs with a matching candidate more than twice as slow keeps the status, too slow", async () => {
     const cache = setUp({
       tooSlow: { golden: { durationMs: 10_000 }, candidate: { durationMs: 20_001 } },
       slower: { golden: { durationMs: 10_000 }, candidate: { durationMs: 20_000 } },
@@ -69,9 +74,9 @@ describe("compareOutputs runs", () => {
 
     const results = await compareOutputs({ cache, logger: new RecordingLogger() }, OPTIONS);
 
-    expect(results.map((r) => r.status)).toEqual([
-      ComparisonStatus.CandidateTooSlow,
-      ComparisonStatus.Identical,
+    expect(results.map((r) => [r.status, r.speed])).toEqual([
+      [ComparisonStatus.Identical, { speed: GenerationSpeed.TooSlow, remeasurement: null }],
+      [ComparisonStatus.Identical, { speed: GenerationSpeed.Slower, remeasurement: null }],
     ]);
   });
 
@@ -85,7 +90,35 @@ describe("compareOutputs runs", () => {
 
     const results = await compareOutputs({ cache, logger: new RecordingLogger() }, OPTIONS);
 
-    expect(results.map((r) => r.status)).toEqual([ComparisonStatus.Different]);
+    expect(results.map((r) => [r.status, r.speed.speed])).toEqual([
+      [ComparisonStatus.Different, GenerationSpeed.TooSlow],
+    ]);
+  });
+
+  it("compareOutputs takes the speed of a too-slow case from its re-measurement", async () => {
+    const cache = setUp({
+      cleared: { golden: { durationMs: 10_000 }, candidate: { durationMs: 30_000 } },
+      confirmed: { golden: { durationMs: 10_000 }, candidate: { durationMs: 30_000 } },
+    });
+    const cleared = { entryId: "cleared", optionSetId: "default", goldenMs: 10_000 };
+    const confirmed = { entryId: "confirmed", optionSetId: "default", goldenMs: 10_000 };
+    cache.files.set(
+      speedRemeasurementsPath("golden", "candidate"),
+      encodeJson([
+        { ...cleared, candidateMs: 11_000 },
+        { ...confirmed, candidateMs: 20_001 },
+      ]),
+    );
+
+    const results = await compareOutputs({ cache, logger: new RecordingLogger() }, OPTIONS);
+
+    expect(results.map((r) => r.speed)).toEqual([
+      {
+        speed: GenerationSpeed.NotSlower,
+        remeasurement: { goldenMs: 10_000, candidateMs: 11_000 },
+      },
+      { speed: GenerationSpeed.TooSlow, remeasurement: { goldenMs: 10_000, candidateMs: 20_001 } },
+    ]);
   });
 
   it("compareOutputs logs a warning for a candidate slower than the warning ratio", async () => {
@@ -107,6 +140,9 @@ describe("compareOutputs runs", () => {
           optionSetId: "default",
           goldenMs: 10_000,
           candidateMs: 12_501,
+          speed: GenerationSpeed.Slower,
+          remeasuredGoldenMs: null,
+          remeasuredCandidateMs: null,
         },
       },
     ]);
@@ -115,12 +151,16 @@ describe("compareOutputs runs", () => {
   it("compareOutputs logs a too-slow case at warning level", async () => {
     const cache = setUp({
       tooSlow: { golden: { durationMs: 10_000 }, candidate: { durationMs: 30_000 } },
+      fast: { golden: { durationMs: 10_000 }, candidate: { durationMs: 10_000 } },
     });
     const logger = new RecordingLogger();
 
     await compareOutputs({ cache, logger }, OPTIONS);
 
-    const finished = logger.records.find((r) => r.event === "comparison_finished");
-    expect(finished?.level).toBe("warn");
+    const finished = logger.records.filter((r) => r.event === "comparison_finished");
+    expect(finished.map((r) => [r.level, r.fields.speed])).toEqual([
+      ["warn", GenerationSpeed.TooSlow],
+      ["info", GenerationSpeed.NotSlower],
+    ]);
   });
 });

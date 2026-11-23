@@ -8,6 +8,8 @@ export const HarnessCommand = {
   Manifest: "manifest",
   Fetch: "fetch",
   Generate: "generate",
+  /** Time each too-slow case again, alone (ADR-038, 2026-11-23), before `compare`. */
+  Remeasure: "remeasure",
   Compare: "compare",
   CheckOptIn: "check-opt-in",
   Report: "report",
@@ -104,6 +106,8 @@ const SettingsSchema = z.object({
     .regex(/^[a-z0-9.-]+$/)
     .optional(),
   cli: z.string().min(1).optional(),
+  /** `remeasure` only: the generator of the golden label (`--cli` is the candidate's). */
+  goldenCli: z.string().min(1).optional(),
   golden: z.string().min(1).optional(),
   candidate: z.string().min(1).optional(),
   /** `generate` only: the label whose run of each case sets that case's time limit. */
@@ -144,6 +148,7 @@ const CLI_OPTIONS = {
   shards: { type: "string" },
   label: { type: "string" },
   cli: { type: "string" },
+  "golden-cli": { type: "string" },
   golden: { type: "string" },
   candidate: { type: "string" },
   reference: { type: "string" },
@@ -179,6 +184,7 @@ export function parseSettings(argv: readonly string[]): HarnessSettings {
     shards: values.shards,
     label: values.label,
     cli: values.cli,
+    goldenCli: values["golden-cli"],
     golden: values.golden,
     candidate: values.candidate,
     reference: values.reference,

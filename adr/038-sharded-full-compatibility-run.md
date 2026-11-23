@@ -133,27 +133,48 @@ Decisions:
 
 1. **Per-run limit relative to the golden run.** A run of `current` or `current-opt-in` gets
    `max(120 s, 3 x the fork-base run of the same case)` (`--reference fork-base`; an opt-in set
-   uses the run of its baseline set). The fork-base run is earlier in the same job, so the
-   runner's speed cancels out, and the factor 3 is the rule of ADR-029 applied per case. A golden
-   run has no reference and gets 240 s: 3 x the slowest golden run (72 s), rounded up to minutes.
+   uses the run of its baseline set). The fork-base run is earlier in the same job, so on the
+   same machine, and the factor 3 is the rule of ADR-029 applied per case. The two runs do not
+   share the same load, though: each runs next to three other generator runs, which differ, so
+   their ratio moves from night to night (1.25 to 1.81 for Graph beta above). The factor 3 leaves
+   room for that; the speed gate (4) re-measures instead. A golden run has no reference and gets
+   240 s: 3 x the slowest golden run (72 s = 216 s), rounded up to whole minutes.
    An earlier draft of this amendment set a fixed 360 s (3 x 120 s); 120 s was the old limit, not
    a measured run, so that number is withdrawn.
 2. **One retry** of a run that hits the limit: a burst of load can push one normal run over it; a
    hang hits it again. The results record each run's limit and its number of attempts, and the
-   report's reason is built from them. A hang of the largest case costs at most 2 x 210 s of the
-   270-minute shard limit.
+   report's reason is built from them. A hang of the largest case costs at most 2 x 240 s
+   (golden) or 2 x 216 s (candidate, 3 x 72 s) of the 270-minute shard limit.
 3. **Own statuses for timeouts.** A run that times out on every attempt is `candidate-timed-out`
    or `golden-timed-out` (comparison), `candidate-timed-out` or `baseline-timed-out` (opt-in
    check): never `candidate-failed`, a regression, or a dropped `golden-failed` / `baseline-failed`
    case. All fail the gate, counted on their own line, so a red run says whether the output is
    wrong or a run is too slow.
 4. **Speed gate.** Where the golden run takes at least 10 s (below that, start-up time and noise
-   decide the ratio), a matching case whose candidate run takes more than 2 x the golden run is
-   `candidate-too-slow` and fails the gate on its own line. More than 1.25 x is a warning: logged
+   decide the ratio), a case whose candidate run takes more than 2 x the golden run fails the gate
+   on its own line (`... 1 too slow`). More than 1.25 x is a warning: logged
    (`generation_slower_than_golden`) and listed in the report. On 2026-11-23 no case was above 2,
    so the gate passes today and fails on a further slowdown; the warnings list is the measurement
    the drift above lacked. The opt-in check has no golden run, so only the relative limit applies
    there.
+
+   The first runs are not a clean measurement: `generate` runs four generators at once, and the
+   fork-base and `current` runs of a case run at different times next to different neighbours. A
+   case beside Graph beta can take twice as long for that reason alone; even two runs of the same
+   generator differed by 0.93 to 1.10. So a case above 2 x is not failed on that number:
+   `remeasure` (in `run-compat.sh` after the last `generate`, before `compare`) runs that case
+   again, the fork base and then `current`, one after the other with no other generator running.
+   Without neighbours the load is the same for both, and the ratio measures the generators. The
+   case fails only if the second ratio is above 2 x as well; a second run that fails or times out
+   leaves the first measurement standing. Both measurements are recorded: the second in
+   `<golden>__vs__<candidate>.speed.json` (merged like the other result files), both in the
+   comparison's `speed` field and the report's "Slower than the golden" table. Only the cases
+   above 2 x are re-run, so a night without them costs nothing.
+
+   Speed is a field of the comparison, not a status: a too-slow case keeps `identical` or
+   `different`, so the identity rates count its output as it is. An earlier version of this
+   amendment replaced the status of a matching case with `candidate-too-slow`, which took the case
+   out of the rates; that status is withdrawn.
 5. **Early warning.** A successful run above two thirds of its own limit is logged
    (`generation_near_timeout`) and counted in the `generate` line. With a relative limit that is
    twice the reference, where the speed gate starts; a third would flag most runs.

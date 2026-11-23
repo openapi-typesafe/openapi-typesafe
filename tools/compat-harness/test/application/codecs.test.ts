@@ -5,9 +5,11 @@ import {
   decodeManifest,
   decodeOptInResults,
   decodeShardDescriptor,
+  decodeSpeedRemeasurements,
   encodeJson,
 } from "../../src/application/codecs.ts";
 import { HarnessErrorCode } from "../../src/domain/errors.ts";
+import { NOT_SLOWER } from "../../src/domain/generation-speed.ts";
 import { createManifest } from "../../src/domain/manifest.ts";
 import { makeEntry } from "../fakes/corpus-entries.ts";
 
@@ -69,6 +71,21 @@ describe("decodeGenerationResults and decodeComparisonResults", () => {
     expect(decodeComparisonResults(encodeJson(stored))[0]?.intentionalDifferenceIds).toEqual([]);
   });
 
+  it("decodeComparisonResults reads results without a speed verdict as not slower", () => {
+    const stored = [
+      {
+        entryId: "e",
+        optionSetId: "default",
+        status: "identical",
+        firstDifferentLine: null,
+        differentLineCount: 0,
+        differentTypeNames: [],
+      },
+    ];
+
+    expect(decodeComparisonResults(encodeJson(stored))[0]?.speed).toEqual(NOT_SLOWER);
+  });
+
   it("decodeComparisonResults with an unknown status throws STORED_FILE_INVALID", () => {
     const results = [
       {
@@ -128,4 +145,18 @@ describe("decodeShardDescriptor", () => {
       expect(() => decodeShardDescriptor(text)).toThrow(storedFileError);
     },
   );
+});
+
+describe("decodeSpeedRemeasurements", () => {
+  it("decodeSpeedRemeasurements round-trips stored re-measurements", () => {
+    const stored = [{ entryId: "e", optionSetId: "enum", goldenMs: 10_000, candidateMs: 12_000 }];
+
+    expect(decodeSpeedRemeasurements(encodeJson(stored))).toEqual(stored);
+  });
+
+  it("decodeSpeedRemeasurements with a negative duration throws STORED_FILE_INVALID", () => {
+    const stored = [{ entryId: "e", optionSetId: "enum", goldenMs: -1, candidateMs: 12_000 }];
+
+    expect(() => decodeSpeedRemeasurements(encodeJson(stored))).toThrow(storedFileError);
+  });
 });

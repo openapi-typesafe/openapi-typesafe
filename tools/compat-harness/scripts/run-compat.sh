@@ -17,6 +17,7 @@ HARNESS_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 readonly HARNESS_DIR
 readonly GENERATORS_DIR="${HARNESS_DIR}/.cache/compat/generators"
 readonly CURRENT_CLI="../../packages/openapi-typesafe/bin/cli.js"
+readonly FORK_BASE_CLI="${GENERATORS_DIR}/fork-base/packages/openapi-typescript/bin/cli.js"
 readonly CORPUS="${1:-200}"
 readonly OPTION_SETS="${2:-all}"
 readonly SHARD="${3:-}"
@@ -55,13 +56,17 @@ report() {
   fi
 }
 
-generate "${FORK_BASE_LABEL}" "${GENERATORS_DIR}/fork-base/packages/openapi-typescript/bin/cli.js" \
-  "${OPTION_SETS}"
+generate "${FORK_BASE_LABEL}" "${FORK_BASE_CLI}" "${OPTION_SETS}"
 generate "${UPSTREAM_LABEL}" \
   "${GENERATORS_DIR}/upstream-7.13.0/node_modules/openapi-typescript/bin/cli.js" "${OPTION_SETS}"
 # The fork-base run of each case, earlier in this job on the same runner, sets the time limit of
 # the current build's run of that case (ADR-038, 2026-11-23).
 generate "${CURRENT_LABEL}" "${CURRENT_CLI}" "${OPTION_SETS}" --reference "${FORK_BASE_LABEL}"
+# The runs above share the runner with each other, so one ratio can double on a busy night. Each
+# case the current build ran more than twice as slow as the fork base is timed again here, both
+# generators one after the other with nothing else running; compare fails it only if that agrees.
+harness remeasure --golden "${FORK_BASE_LABEL}" --golden-cli "${FORK_BASE_CLI}" \
+  --candidate "${CURRENT_LABEL}" --cli "${CURRENT_CLI}"
 
 status=0
 # Release gate: the current code must match the fork base. Findings are reported, not fatal, so the

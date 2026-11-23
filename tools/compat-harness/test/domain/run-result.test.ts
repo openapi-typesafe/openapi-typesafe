@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { CorpusEntryId } from "../../src/domain/corpus-entry.ts";
+import { NOT_SLOWER } from "../../src/domain/generation-speed.ts";
 import {
   type ComparisonResult,
   ComparisonStatus,
+  isComparisonMatch,
   isComparisonMismatch,
   isComparisonTimeout,
-  isGateFailure,
   summarizeComparisons,
 } from "../../src/domain/run-result.ts";
 
@@ -18,6 +19,7 @@ function comparison(status: ComparisonStatus): ComparisonResult {
     differentLineCount: 0,
     differentTypeNames: [],
     intentionalDifferenceIds: [],
+    speed: NOT_SLOWER,
   };
 }
 
@@ -42,7 +44,6 @@ describe("summarizeComparisons", () => {
       "golden-invalid": 0,
       "candidate-failed": 1,
       "candidate-timed-out": 0,
-      "candidate-too-slow": 0,
     });
     expect(summary.byteIdentityRate).toBe(0.25);
     expect(summary.typeIdentityRate).toBe(0.5);
@@ -99,24 +100,23 @@ describe("isComparisonMismatch", () => {
     [ComparisonStatus.CandidateFailed, true],
     [ComparisonStatus.CandidateTimedOut, false],
     [ComparisonStatus.GoldenTimedOut, false],
-    [ComparisonStatus.CandidateTooSlow, false],
   ])("isComparisonMismatch of %s is %s", (status, expected) => {
     expect(isComparisonMismatch(status)).toBe(expected);
   });
 });
 
-describe("isGateFailure", () => {
+describe("isComparisonMatch", () => {
   it.each([
-    [ComparisonStatus.Identical, false],
-    [ComparisonStatus.TypeIdentical, false],
-    [ComparisonStatus.GoldenFailed, false],
-    [ComparisonStatus.GoldenInvalid, false],
-    [ComparisonStatus.Different, true],
-    [ComparisonStatus.GoldenTimedOut, true],
-    [ComparisonStatus.CandidateTimedOut, true],
-    [ComparisonStatus.CandidateTooSlow, true],
-  ])("isGateFailure of %s is %s", (status, expected) => {
-    expect(isGateFailure(status)).toBe(expected);
+    [ComparisonStatus.Identical, true],
+    [ComparisonStatus.TypeIdentical, true],
+    [ComparisonStatus.GoldenFailed, true],
+    [ComparisonStatus.GoldenInvalid, true],
+    [ComparisonStatus.TypesAdded, false],
+    [ComparisonStatus.Different, false],
+    [ComparisonStatus.GoldenTimedOut, false],
+    [ComparisonStatus.CandidateTimedOut, false],
+  ])("isComparisonMatch of %s is %s", (status, expected) => {
+    expect(isComparisonMatch(status)).toBe(expected);
   });
 });
 
@@ -124,7 +124,6 @@ describe("isComparisonTimeout", () => {
   it.each([
     [ComparisonStatus.CandidateTimedOut, true],
     [ComparisonStatus.GoldenTimedOut, true],
-    [ComparisonStatus.CandidateTooSlow, false],
     [ComparisonStatus.CandidateFailed, false],
     [ComparisonStatus.Different, false],
   ])("isComparisonTimeout of %s is %s", (status, expected) => {

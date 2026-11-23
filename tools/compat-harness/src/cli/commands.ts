@@ -4,7 +4,6 @@ import { NodeFileStore } from "../adapters/node-file-store.ts";
 import { TypeScriptIdentityChecker } from "../adapters/typescript-identity-checker.ts";
 import { TypeScriptOutputCompiler } from "../adapters/typescript-output-compiler.ts";
 import { TypeScriptWidenedEnumValuesFinder } from "../adapters/typescript-widened-enum-values-finder.ts";
-import { decodeManifest } from "../application/codecs.ts";
 import { selectIntentionalDifferences } from "../application/comparison-scope.ts";
 import { decodeDependentsManifest } from "../application/dependents-codecs.ts";
 import { REPOSITORY_PATHS } from "../application/layout.ts";
@@ -41,9 +40,11 @@ import { summarizeOptInChecks } from "../domain/opt-in-check.ts";
 import { buildOptInOptionSets, selectOptionSets } from "../domain/option-matrix.ts";
 import { GenerationStatus } from "../domain/run-result.ts";
 import { isNearTimeout } from "../domain/time-limits.ts";
+import { readLabels, readManifest } from "./command-inputs.ts";
 import type { HarnessContainer } from "./container.ts";
 import { describeComparisonCount, describeCount } from "./gate-lines.ts";
 import { generatorTimeLimits, readReferenceDurations } from "./generation-limits.ts";
+import { runRemeasure } from "./remeasure-command.ts";
 import { HARNESS_DEFAULTS, HarnessCommand, requireOption } from "./settings.ts";
 import { printLine } from "./terminal.ts";
 
@@ -64,17 +65,6 @@ function comparisonIntentionalDifferences(
 
 /** Exit code of a command: 0 when everything it checked passed, 1 otherwise. */
 export type ExitCode = 0 | 1;
-
-async function readManifest(container: HarnessContainer): Promise<CorpusManifest> {
-  const text = await container.repository.readText(REPOSITORY_PATHS.manifest);
-  if (text === undefined) {
-    throw new HarnessError(
-      HarnessErrorCode.StoredFileInvalid,
-      "No corpus manifest; run the manifest command first",
-    );
-  }
-  return decodeManifest(text);
-}
 
 function selectEntries(container: HarnessContainer, manifest: CorpusManifest): CorpusEntry[] {
   const { corpus } = container.settings;
@@ -134,13 +124,6 @@ async function runGenerate(container: HarnessContainer): Promise<ExitCode> {
   printLine(`Generate: ${counts.join(" ")} near-time-limit=${nearTimeout}`);
   // Failing documents are expected in a real-world corpus, so generation itself always succeeds.
   return 0;
-}
-
-function readLabels(container: HarnessContainer, command: HarnessCommand) {
-  return {
-    goldenLabel: requireOption(container.settings.golden, "golden", command),
-    candidateLabel: requireOption(container.settings.candidate, "candidate", command),
-  };
 }
 
 async function runCompare(container: HarnessContainer): Promise<ExitCode> {
@@ -284,6 +267,7 @@ export const COMMANDS: Readonly<
   [HarnessCommand.Manifest]: runManifest,
   [HarnessCommand.Fetch]: runFetch,
   [HarnessCommand.Generate]: runGenerate,
+  [HarnessCommand.Remeasure]: runRemeasure,
   [HarnessCommand.Compare]: runCompare,
   [HarnessCommand.CheckOptIn]: runCheckOptIn,
   [HarnessCommand.Report]: runReport,

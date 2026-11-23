@@ -6,6 +6,7 @@ import { checkOptInOutputs } from "../../src/application/use-cases/check-opt-in-
 import { compareOutputs } from "../../src/application/use-cases/compare-outputs.ts";
 import { generateOutputs } from "../../src/application/use-cases/generate-outputs.ts";
 import { mergeShardResults } from "../../src/application/use-cases/merge-shard-results.ts";
+import { remeasureSlowCases } from "../../src/application/use-cases/remeasure-slow-cases.ts";
 import type { CorpusShard } from "../../src/domain/corpus-shard.ts";
 import { HarnessErrorCode } from "../../src/domain/errors.ts";
 import type { GeneratorOptionSet, OptInOptionSet } from "../../src/domain/option-matrix.ts";
@@ -61,6 +62,20 @@ async function runCompat(shard?: CorpusShard): Promise<InMemoryFileStore> {
   await generate("golden", OPTION_SETS);
   await generate("candidate", OPTION_SETS);
   await generate("candidate-opt-in", [OPTION_SETS[0] as GeneratorOptionSet, OPT_IN]);
+  await remeasureSlowCases(
+    {
+      cache,
+      goldenRunner: new FakeGeneratorRunner(cache, scriptFor("golden")),
+      candidateRunner: new FakeGeneratorRunner(cache, scriptFor("candidate")),
+      logger,
+    },
+    {
+      goldenLabel: "golden",
+      candidateLabel: "candidate",
+      entries: ENTRIES,
+      optionSets: OPTION_SETS,
+    },
+  );
   const labels = { goldenLabel: "golden", candidateLabel: "candidate", concurrency: 2 };
   await compareOutputs({ cache, logger }, labels);
   await checkOptInOutputs(
@@ -118,9 +133,10 @@ describe("mergeShardResults", () => {
       { name: "candidate.generation.json", caseCount: 14 },
       { name: "golden.generation.json", caseCount: 14 },
       { name: "golden__vs__candidate.comparison.json", caseCount: 14 },
+      { name: "golden__vs__candidate.speed.json", caseCount: 0 },
     ]);
     expect(logger.records.filter((record) => record.event === "shard_results_merged")).toHaveLength(
-      5,
+      6,
     );
   });
 

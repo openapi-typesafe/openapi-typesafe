@@ -40,6 +40,7 @@ export const RESULT_FILE_SUFFIXES = {
   generation: ".generation.json",
   comparison: ".comparison.json",
   optIn: ".opt-in.json",
+  speed: ".speed.json",
 } as const;
 
 /** Per-run generation results of one generator label. */
@@ -50,6 +51,20 @@ export function generationResultsPath(label: string): string {
 /** Comparison results of a candidate label against a golden label. */
 export function comparisonResultsPath(goldenLabel: string, candidateLabel: string): string {
   return `${RESULTS_DIRECTORY}/${goldenLabel}__vs__${candidateLabel}${RESULT_FILE_SUFFIXES.comparison}`;
+}
+
+/** Re-measured speed of the too slow cases of a candidate label against a golden label. */
+export function speedRemeasurementsPath(goldenLabel: string, candidateLabel: string): string {
+  return `${RESULTS_DIRECTORY}/${goldenLabel}__vs__${candidateLabel}${RESULT_FILE_SUFFIXES.speed}`;
+}
+
+/** Scratch output of a re-measured run; removed after the run, so the compared output stays. */
+export function remeasuredOutputPath(
+  label: string,
+  optionSetId: string,
+  entryId: CorpusEntryId,
+): string {
+  return `remeasure/${label}/${optionSetId}/${entryId}.ts`;
 }
 
 /** Opt-in check results of one generator label. */

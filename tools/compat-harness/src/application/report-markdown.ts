@@ -6,6 +6,7 @@ import {
 import {
   SLOWER_WARNING_RATIO,
   SPEED_RULE_MIN_GOLDEN_MS,
+  type SpeedMeasurement,
   TOO_SLOW_RATIO,
 } from "../domain/generation-speed.ts";
 import { ComparisonStatus, type ComparisonSummary } from "../domain/run-result.ts";
@@ -135,11 +136,23 @@ function expectedFailureList(results: readonly DependentResult[]): string[] {
 
 const RATIO_DIGITS = 2;
 
+const ratioText = (goldenMs: number, candidateMs: number): string =>
+  `${(candidateMs / goldenMs).toFixed(RATIO_DIGITS)}x`;
+
+/** Both durations of the second run and their ratio; only too-slow cases are run again. */
+function remeasurementText(remeasurement: SpeedMeasurement | null): string {
+  if (remeasurement === null) {
+    return "not run";
+  }
+  const { goldenMs, candidateMs } = remeasurement;
+  return `${goldenMs} / ${candidateMs} ms, ${ratioText(goldenMs, candidateMs)}`;
+}
+
 function slowerRunTable(report: CompatibilityReport): string[] {
   if (report.slowerRuns.length === 0) {
     return ["None."];
   }
-  const header = ["Case", "Golden (ms)", "Candidate (ms)", "Ratio"];
+  const header = ["Case", "Golden (ms)", "Candidate (ms)", "Ratio", "Re-measured", "Fails gate"];
   return [
     tableRow(header),
     tableRow(header.map(() => "---")),
@@ -148,7 +161,9 @@ function slowerRunTable(report: CompatibilityReport): string[] {
         run.case,
         run.goldenMs,
         run.candidateMs,
-        `${(run.candidateMs / run.goldenMs).toFixed(RATIO_DIGITS)}x`,
+        ratioText(run.goldenMs, run.candidateMs),
+        remeasurementText(run.remeasurement),
+        run.isTooSlow ? "yes" : "no",
       ]),
     ),
   ];
@@ -182,7 +197,8 @@ export function renderMarkdownReport(report: CompatibilityReport): string {
     ...section("Slower than the golden", [
       `Warnings: candidate runs more than ${SLOWER_WARNING_RATIO}x the golden run of the same ` +
         `case, where the golden run takes at least ${SPEED_RULE_MIN_GOLDEN_MS / MS_PER_SECOND} s. ` +
-        `Above ${TOO_SLOW_RATIO}x a matching case is \`candidate-too-slow\` and fails the gate.`,
+        `A case above ${TOO_SLOW_RATIO}x is run again, golden and candidate one after the other ` +
+        "with nothing else running, and fails the gate only if it is still that slow.",
       "",
       ...slowerRunTable(report),
     ]),

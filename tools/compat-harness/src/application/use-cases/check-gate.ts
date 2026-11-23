@@ -1,4 +1,5 @@
 import { HarnessError, HarnessErrorCode } from "../../domain/errors.ts";
+import { isComparisonTooSlow } from "../../domain/gate-failure.ts";
 import {
   isOptInRegression,
   isOptInTimeout,
@@ -6,7 +7,7 @@ import {
 } from "../../domain/opt-in-check.ts";
 import {
   type ComparisonResult,
-  ComparisonStatus,
+  type ComparisonStatus,
   isComparisonMismatch,
   isComparisonTimeout,
 } from "../../domain/run-result.ts";
@@ -30,7 +31,7 @@ export interface GateCount {
 }
 
 export interface ComparisonGateCount extends GateCount {
-  /** Matching cases whose candidate run is too slow against the golden run. */
+  /** Cases whose candidate run is too slow against the golden run, after the re-measurement. */
   readonly tooSlowCount: number;
 }
 
@@ -59,7 +60,8 @@ export function countComparisonGate(comparisons: readonly ComparisonResult[]): C
     caseCount: comparisons.length,
     failureCount: count(isComparisonMismatch),
     timedOutCount: count(isComparisonTimeout),
-    tooSlowCount: count((status) => status === ComparisonStatus.CandidateTooSlow),
+    // Apart from the status: a case can match and still be too slow, or differ and be too slow.
+    tooSlowCount: comparisons.filter(isComparisonTooSlow).length,
   };
 }
 

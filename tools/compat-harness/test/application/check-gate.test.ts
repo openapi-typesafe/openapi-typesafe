@@ -4,6 +4,7 @@ import { comparisonResultsPath, optInResultsPath } from "../../src/application/l
 import { checkGate } from "../../src/application/use-cases/check-gate.ts";
 import type { CorpusEntryId } from "../../src/domain/corpus-entry.ts";
 import { HarnessErrorCode } from "../../src/domain/errors.ts";
+import { GenerationSpeed } from "../../src/domain/generation-speed.ts";
 import { OptInCheckStatus as OptIn, type OptInCheckStatus } from "../../src/domain/opt-in-check.ts";
 import { ComparisonStatus } from "../../src/domain/run-result.ts";
 import { InMemoryFileStore } from "../fakes/in-memory-file-store.ts";
@@ -124,7 +125,16 @@ describe("checkGate", () => {
   });
 
   it("checkGate counts a too slow candidate on its own and fails on it", async () => {
-    const cache = setUp([ComparisonStatus.Identical, ComparisonStatus.CandidateTooSlow]);
+    const tooSlow = {
+      ...comparison("e1", ComparisonStatus.Identical),
+      speed: { speed: GenerationSpeed.TooSlow, remeasurement: { goldenMs: 10, candidateMs: 30 } },
+    };
+    const cache = new InMemoryFileStore({
+      [comparisonResultsPath("fork-base", "current")]: encodeJson([
+        comparison("e0", ComparisonStatus.Identical),
+        tooSlow,
+      ]),
+    });
 
     const verdict = await checkGate(cache, LABELS);
 

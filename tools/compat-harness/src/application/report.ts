@@ -3,10 +3,11 @@ import {
   type DependentsSummary,
   summarizeDependents,
 } from "../domain/dependent-result.ts";
+import { isComparisonTooSlow } from "../domain/gate-failure.ts";
 import {
   compareGenerationSpeed,
   GenerationSpeed,
-  TOO_SLOW_RATIO,
+  type SpeedMeasurement,
 } from "../domain/generation-speed.ts";
 import type { IntentionalDifference } from "../domain/intentional-differences.ts";
 import { compareOrdinal } from "../domain/ordering.ts";
@@ -34,6 +35,10 @@ export interface SlowerRun {
   readonly case: string;
   readonly goldenMs: number;
   readonly candidateMs: number;
+  /** The sequential re-measurement of a first measurement that was too slow; null otherwise. */
+  readonly remeasurement: SpeedMeasurement | null;
+  /** Whether the case fails the gate as too slow (`SpeedVerdict`). */
+  readonly isTooSlow: boolean;
 }
 
 /** An intentional difference of the catalog and the cases whose golden text it rewrote. */
@@ -84,7 +89,6 @@ const DIFFERENT_TEXT_REASON = "text differs (types not checked)";
 const TYPES_ADDED_REASON = "every golden type kept; new exported types";
 const GOLDEN_INVALID_REASON = "golden output does not compile; candidate has no more errors";
 const UNKNOWN_REASON = "no error output";
-const TOO_SLOW_REASON = `candidate run more than ${TOO_SLOW_RATIO}x the golden run`;
 const MS_PER_SECOND = 1000;
 
 const caseKey = (result: { optionSetId: string; entryId: string }): string =>
@@ -123,8 +127,6 @@ function reasonOf(comparison: ComparisonResult, runs: CaseRuns): string | undefi
       return comparison.differentTypeNames.length > 0
         ? DIFFERENT_TYPES_REASON
         : DIFFERENT_TEXT_REASON;
-    case ComparisonStatus.CandidateTooSlow:
-      return TOO_SLOW_REASON;
     case ComparisonStatus.GoldenTimedOut:
       return timeoutReason(runs.golden.get(key));
     case ComparisonStatus.CandidateTimedOut:
@@ -184,21 +186,26 @@ function describeIntentionalDifferences(input: ReportInput): IntentionalDifferen
 
 function findSlowerRuns(input: ReportInput): SlowerRun[] {
   const candidates = new Map(input.candidateResults.map((result) => [caseKey(result), result]));
+  const comparisons = new Map(input.comparisons.map((result) => [caseKey(result), result]));
   return input.goldenResults
     .flatMap((golden) => {
-      const candidate = candidates.get(caseKey(golden));
+      const key = caseKey(golden);
+      const candidate = candidates.get(key);
       const isSlower =
         candidate !== undefined &&
         compareGenerationSpeed(golden, candidate) !== GenerationSpeed.NotSlower;
-      return isSlower
-        ? [
-            {
-              case: caseKey(golden),
-              goldenMs: golden.durationMs,
-              candidateMs: candidate.durationMs,
-            },
-          ]
-        : [];
+      if (!isSlower) {
+        return [];
+      }
+      const comparison = comparisons.get(key);
+      const run = { case: key, goldenMs: golden.durationMs, candidateMs: candidate.durationMs };
+      return [
+        {
+          ...run,
+          remeasurement: comparison?.speed.remeasurement ?? null,
+          isTooSlow: comparison !== undefined && isComparisonTooSlow(comparison),
+        },
+      ];
     })
     .sort((left, right) => right.candidateMs / right.goldenMs - left.candidateMs / left.goldenMs);
 }

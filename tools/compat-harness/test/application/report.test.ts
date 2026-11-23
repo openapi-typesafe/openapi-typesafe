@@ -17,6 +17,7 @@ import {
   StepStatus,
 } from "../../src/domain/dependent-result.ts";
 import { HarnessErrorCode } from "../../src/domain/errors.ts";
+import { NOT_SLOWER } from "../../src/domain/generation-speed.ts";
 import type { IntentionalDifference } from "../../src/domain/intentional-differences.ts";
 import {
   type ComparisonResult,
@@ -34,12 +35,13 @@ function comparison(
   entryId: string,
   status: ComparisonStatus,
   extra: Partial<ComparisonResult> = {},
-) {
+): ComparisonResult {
   const base = {
     firstDifferentLine: null,
     differentLineCount: 0,
     differentTypeNames: [],
     intentionalDifferenceIds: [],
+    speed: NOT_SLOWER,
   };
   return { entryId: entryId as CorpusEntryId, optionSetId: "default", status, ...base, ...extra };
 }
@@ -108,11 +110,10 @@ describe("buildCompatibilityReport", () => {
     expect(report.failureGroups[0]?.examples).toEqual(["default/d"]);
   });
 
-  it("buildCompatibilityReport gives timeouts and slow runs their own reasons", () => {
+  it("buildCompatibilityReport gives timeouts their own reasons", () => {
     const comparisons = [
       comparison("e", ComparisonStatus.CandidateTimedOut),
       comparison("f", ComparisonStatus.GoldenTimedOut),
-      comparison("s", ComparisonStatus.CandidateTooSlow),
       comparison("z", ComparisonStatus.GoldenTimedOut),
     ];
     const golden = { ...generation("f", GenerationStatus.TimedOut), timeLimitMs: 240_400 };
@@ -130,7 +131,6 @@ describe("buildCompatibilityReport", () => {
         ComparisonStatus.CandidateTimedOut,
         "hit the time limit of 120 s on every attempt (attempts: 2)",
       ],
-      [ComparisonStatus.CandidateTooSlow, "candidate run more than 2x the golden run"],
       [
         ComparisonStatus.GoldenTimedOut,
         "hit the time limit of 240 s on every attempt (attempts: 1)",
@@ -221,7 +221,7 @@ describe("renderMarkdownReport", () => {
 
     expect(markdown).toContain("# Compatibility report: current vs fork-base");
     expect(markdown).toContain(
-      "| all | 7 | 1 | 1 | 0 | 2 | 1 | 0 | 0 | 2 | 0 | 0 | 16.67% | 33.33% | 33.33% |",
+      "| all | 7 | 1 | 1 | 0 | 2 | 1 | 0 | 0 | 2 | 0 | 16.67% | 33.33% | 33.33% |",
     );
     expect(markdown).toContain("Error: unsupported \\| keyword");
     expect(markdown.endsWith("\n")).toBe(true);

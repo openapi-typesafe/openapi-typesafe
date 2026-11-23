@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { CorpusEntryId } from "../../src/domain/corpus-entry.ts";
-import { compareGenerationSpeed, GenerationSpeed } from "../../src/domain/generation-speed.ts";
+import {
+  compareGenerationSpeed,
+  confirmGenerationSpeed,
+  GenerationSpeed,
+} from "../../src/domain/generation-speed.ts";
 import { type GenerationResult, GenerationStatus } from "../../src/domain/run-result.ts";
 
 function run(durationMs: number, status: GenerationStatus = GenerationStatus.Ok): GenerationResult {
@@ -41,4 +45,25 @@ describe("compareGenerationSpeed", () => {
 
     expect(compareGenerationSpeed(run(10_000), candidate)).toBe(GenerationSpeed.NotSlower);
   });
+});
+
+describe("confirmGenerationSpeed", () => {
+  const CLEARED = { goldenMs: 10_000, candidateMs: 20_000 };
+  const CONFIRMED = { goldenMs: 10_000, candidateMs: 20_001 };
+
+  it.each([
+    [GenerationSpeed.TooSlow, CLEARED, { speed: GenerationSpeed.Slower, remeasurement: CLEARED }],
+    [
+      GenerationSpeed.TooSlow,
+      CONFIRMED,
+      { speed: GenerationSpeed.TooSlow, remeasurement: CONFIRMED },
+    ],
+    [GenerationSpeed.TooSlow, undefined, { speed: GenerationSpeed.TooSlow, remeasurement: null }],
+    [GenerationSpeed.Slower, CONFIRMED, { speed: GenerationSpeed.Slower, remeasurement: null }],
+  ])(
+    "confirmGenerationSpeed of %s with re-measurement %o is %o",
+    (first, remeasurement, verdict) => {
+      expect(confirmGenerationSpeed(first, remeasurement)).toEqual(verdict);
+    },
+  );
 });
