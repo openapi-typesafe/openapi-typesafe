@@ -821,7 +821,8 @@ reads `PetMode.a` instead of rc.16's `PetMode.a | null` (the same type once inte
 Measured on the compat corpus (origin/main against this build, the 1,806 JSON documents, Node
 API): default, `--fix all`, `--enum`, `--enum --exclude-deprecated`, `--enum --enum-values
 --dedupe-enums` and `--enum --conditional-enums --fix all` print the same output and warnings.
-`--enum --fix all` changes 2 documents, both back to the rc.15 output: ix-api.net types two
+`--enum --fix all` changes 2 documents (a third differs only by a remote `$ref` that failed to
+load with another HTTP status), both back to the rc.15 output: ix-api.net types two
 discriminator properties by a one-member enum instead of its member (the same type), and
 rebilly.com types the property added to members of two owners by the first owner's enum
 (`CouponRestrictionType.discounts_per_redemption`) instead of the second's, as rc.15 did: the
@@ -831,12 +832,12 @@ instance in the corpus (it runs no callbacks).
 
 Speed: a 22-level `allOf` diamond and a dense cycle of 9 schemas (each an `allOf` of all others)
 took minutes with rc.16 and take tens of milliseconds now (18 levels / 8 schemas: 2.7 s / 7.2 s
-in rc.16, 20 ms now); a test bounds them at 5 s. A 600-schema `allOf` chain takes 260 ms (rc.15
-120 ms, rc.16 3 s): a place still steps into every base of its chain. Real documents under
-`--enum` (median of three, on a loaded machine, so only the ratios count): cloudflare.com 10.8 s
-rc.15, 33.2 s rc.16, 13.0 s now; Microsoft Graph 24.4 / 28.3 / 26.3 s; api.github.com 7.2 /
-8.7 / 7.2 s. Peak memory on Microsoft Graph is the same as origin/main within the run-to-run
-spread (1.0 to 1.1 GB, with and without `--enum`).
+in rc.16, 20 ms now). A 2,400-schema `allOf` chain under `--enum` takes 0.6 s in the CLI, as in
+rc.15 (0.5 s; rc.16 2 minutes), and a 24-level diamond closed into a cycle takes 15 ms; tests
+bound all of these at 5 s. Real documents under `--enum` (median of three): api.github.com
+1.8 s rc.15, 1.4 s rc.16, 1.3 s now; Microsoft Graph 5.0 / 6.0 / 5.6 s; cloudflare.com 3.1 /
+3.1 / 3.3 s; stripe.com 0.63 / 0.64 / 0.65 s. Peak memory on Microsoft Graph under `--enum`:
+1.11 GB rc.15, 1.15 GB rc.16, 1.12 GB now.
 
 ## Review trigger
 
