@@ -54,17 +54,34 @@ export function keyShapesOf(key: PathKey): readonly TemplateShape[] {
 /**
  * Whether a signature checks the covered key: every type of the covered key is assignable to one
  * of the signature's types. A shape without placeholders (a boolean-only template) is a string
- * literal, which is no signature, so the targets leave it out.
+ * literal, which is no signature, so the targets leave it out. Plain loops: this runs for every
+ * candidate pair of keys, and a pair of callbacks per pair allocated hundreds of MB on Microsoft
+ * Graph beta.
  */
 function isCoveredBy(
   sources: readonly TemplateShape[],
   targets: readonly TemplateShape[],
   isAssignable: KeyAssignability,
 ): boolean {
-  return (
-    sources.length > 0 &&
-    sources.every((source) => targets.some((target) => isAssignable(source, target)))
-  );
+  for (const source of sources) {
+    if (!isAssignableToOne(source, targets, isAssignable)) {
+      return false;
+    }
+  }
+  return sources.length > 0;
+}
+
+function isAssignableToOne(
+  source: TemplateShape,
+  targets: readonly TemplateShape[],
+  isAssignable: KeyAssignability,
+): boolean {
+  for (const target of targets) {
+    if (isAssignable(source, target)) {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -84,8 +101,7 @@ const EVERY_COVER_REJECTED: CoverRejection = () => true;
  * types. A boolean-only template is no signature (TS1337), so the checker neither checks it nor
  * checks anything against it; a repeated one is still reported (TS2374, see `repeatedTemplates`).
  */
-function checkedShapes(key: PathKey): readonly TemplateShape[] {
-  const shapes = keyShapesOf(key);
+function checkedShapes(key: PathKey, shapes: readonly TemplateShape[]): readonly TemplateShape[] {
   return key.kind === "literal" ? shapes : shapes.filter((shape) => shape.types.length > 0);
 }
 
@@ -98,8 +114,9 @@ interface CheckedKey {
 }
 
 function checkedKeyOf(key: PathKey): CheckedKey {
-  const template = key.kind === "template" ? JSON.stringify(keyShapesOf(key)) : null;
-  return { key, shapes: checkedShapes(key), template };
+  const shapes = keyShapesOf(key);
+  const template = key.kind === "template" ? JSON.stringify(shapes) : null;
+  return { key, shapes: checkedShapes(key, shapes), template };
 }
 
 /**

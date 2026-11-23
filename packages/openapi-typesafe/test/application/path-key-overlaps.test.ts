@@ -209,6 +209,12 @@ describe("coveringTemplateKeys", () => {
     expect(coveringTemplateKeys(keys)).toEqual(new Set([0, 2]));
   });
 
+  it("coveringTemplateKeys tells two boolean-only templates apart by their texts", () => {
+    const keys = [template(text("/a/"), slot("boolean")), template(text("/b/"), slot("boolean"))];
+
+    expect(coveringTemplateKeys(keys)).toEqual(new Set());
+  });
+
   it("coveringTemplateKeys skips a key under the first text that ends with another text", () => {
     const keys = [template(text("/g/"), slot("string"), text("/x")), literal("/g/a/xy")];
 
