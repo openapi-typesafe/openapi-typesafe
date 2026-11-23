@@ -9,6 +9,22 @@ import {
   ROOT_POINTER,
 } from "../../../src/domain/openapi/json-pointer.js";
 
+/** Fixed, so a failure reproduces on every run (CI budget: a few milliseconds). */
+const PROPERTY_SEED = 20_261_123;
+const PROPERTY_RUNS = 2_000;
+
+/** The pointer rebuilt from its read segments, or null where reading throws URIError. */
+function readsBack(ref: string): string | null {
+  try {
+    return appendPointer(ROOT_POINTER, parseRefPointer(ref));
+  } catch (error) {
+    if (error instanceof URIError) {
+      return null;
+    }
+    throw error;
+  }
+}
+
 describe("parseRefPointer", () => {
   it.each([
     ["#/components/schemas/Foo", ["components", "schemas", "Foo"]],
@@ -137,4 +153,30 @@ describe("canonicalRef", () => {
   ])("canonicalRef(%j) is %j", (ref, canonical) => {
     expect(canonicalRef(ref)).toBe(canonical);
   });
+
+  // The fast path returns most refs as written; it must agree with reading and rebuilding them.
+  it("canonicalRef of any local ref equals its segments read and written back", () => {
+    const piece = fc.constantFrom(
+      ...["a", "Pet", "~", "~0", "~1", "~2", "%", "%25", "%2F", "%zz", "#", "#/", "/", "//", ""],
+      ...["0", "\u00e9", "\u{1F600}", "\uD800", " ", "?", "\n"],
+    );
+    const ref = fc.array(piece, { maxLength: 8 }).map((pieces) => `#/${pieces.join("")}`);
+    fc.assert(
+      fc.property(ref, (text) => {
+        const canonical = canonicalRef(text);
+
+        // A text that does not read as a pointer is read as written; other tests cover it.
+        expect(canonical).toBe(readsBack(text) ?? canonical);
+      }),
+      { seed: PROPERTY_SEED, numRuns: PROPERTY_RUNS },
+    );
+  });
+
+  it.each(["#/a//b", "#/a/", "#/", "#/a~2", "#/a~"])(
+    "canonicalRef(%j) rebuilds the pointer, which is not canonical as written",
+    (ref) => {
+      expect(canonicalRef(ref)).toBe(appendPointer(ROOT_POINTER, parseRefPointer(ref)));
+      expect(canonicalRef(ref)).not.toBe(ref);
+    },
+  );
 });

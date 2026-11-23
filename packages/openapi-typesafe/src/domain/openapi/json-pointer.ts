@@ -67,6 +67,14 @@ export function childPointer(pointer: string, key: string): string {
 }
 
 /**
+ * A local pointer that is canonical as written: non-empty segments without `~`, `%` or `#`.
+ * Reading such a text unescapes nothing and drops no segment, and writing the segments back
+ * escapes nothing, so the parse and rebuild would return the same text. Nearly every `$ref` of
+ * a document has this form, and `canonicalRef` runs for each `$ref` and mapping value.
+ */
+const CANONICAL_AS_WRITTEN = /^#(?:\/[^/~%#]+)+$/;
+
+/**
  * A local `$ref` or `mapping` value in the form {@link appendPointer} builds, so that pointers
  * compare as text whatever escapes the document chose: `.../a#b` and `.../a%23b` are both
  * `.../a%23b`. Redocly writes a bundled `mapping` value percent-decoded, which is no pointer for a
@@ -74,7 +82,7 @@ export function childPointer(pointer: string, key: string): string {
  * external `$ref` or a bare schema name, is returned unchanged.
  */
 export function canonicalRef(ref: string): string {
-  if (!ref.startsWith(`${ROOT_POINTER}/`)) {
+  if (!ref.startsWith(`${ROOT_POINTER}/`) || CANONICAL_AS_WRITTEN.test(ref)) {
     return ref;
   }
   return appendPointer(ROOT_POINTER, refSegments(ref));
