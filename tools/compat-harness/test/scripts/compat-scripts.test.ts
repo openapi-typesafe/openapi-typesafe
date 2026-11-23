@@ -59,19 +59,23 @@ describe("compatibility scripts", () => {
     },
   );
 
-  it("run-compat.sh times the too-slow gate cases again after every generation, before compare", () => {
+  it("run-compat.sh times the too-slow cases again once, after the gate generations, before compare", () => {
     const lines = logicalLines(readFileSync(`${SCRIPTS_DIRECTORY}run-compat.sh`, "utf8"));
-    const indexOf = (pattern: RegExp) => lines.findIndex((line) => pattern.test(line));
-
-    const remeasure = indexOf(
-      new RegExp(
-        `^harness remeasure --golden "\\${FORK_BASE}" --golden-cli "\\$\\{FORK_BASE_CLI\\}" +` +
-          `--candidate "\\${CURRENT}" --cli "\\$\\{CURRENT_CLI\\}"$`,
-      ),
+    const indexesOf = (pattern: RegExp) =>
+      lines.flatMap((line, index) => (pattern.test(line) ? [index] : []));
+    const remeasureCall = new RegExp(
+      `^harness remeasure --golden "\\${FORK_BASE}" --golden-cli "\\$\\{FORK_BASE_CLI\\}" +` +
+        `--candidate "\\${CURRENT}" --cli "\\$\\{CURRENT_CLI\\}"$`,
     );
 
-    expect(remeasure).toBeGreaterThan(indexOf(new RegExp(`^generate "\\${CURRENT}"`)));
-    expect(remeasure).toBeLessThan(indexOf(/^harness compare /));
+    const remeasures = indexesOf(remeasureCall);
+    const [firstCompare = -1] = indexesOf(/^harness compare /);
+    const gateGenerations = indexesOf(/^generate "/).filter((index) => index < firstCompare);
+
+    expect(remeasures).toHaveLength(1);
+    expect(gateGenerations).toHaveLength(3);
+    expect(remeasures[0]).toBeGreaterThan(Math.max(...gateGenerations));
+    expect(remeasures[0]).toBeLessThan(firstCompare);
   });
 
   it.each([

@@ -77,13 +77,16 @@ export function isComparisonWithin(name: string, labels: readonly string[]): boo
   return pair.length > 0 && pair.every((label) => labels.includes(label));
 }
 
-/** Scratch output of a re-measured run; removed after the run, so the compared output stays. */
+/** Scratch outputs of `remeasure`, removed when it ends, so the compared outputs stay. */
+export const REMEASURE_DIRECTORY = "remeasure";
+
+/** Scratch output of a re-measured run. */
 export function remeasuredOutputPath(
   label: string,
   optionSetId: string,
   entryId: CorpusEntryId,
 ): string {
-  return `remeasure/${label}/${optionSetId}/${entryId}.ts`;
+  return `${REMEASURE_DIRECTORY}/${label}/${optionSetId}/${entryId}.ts`;
 }
 
 /** Opt-in check results of one generator label. */

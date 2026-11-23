@@ -144,11 +144,17 @@ harness never reads as "differences found".
   fails the gate on its own line (`... 1 too slow`); more than 1.25x is a warning: logged as
   `generation_slower_than_golden` and listed in the report's "Slower than the golden" table. The
   first runs share the runner with three other generator runs, so their ratio is noisy:
-  `remeasure --golden <label> --golden-cli <cli> --candidate <label> --cli <cli>` runs each case
+  `remeasure --golden <label> --golden-cli <cli> --candidate <label> --cli <cli>` runs the cases
   above 2x again, golden then candidate, with nothing else running, and writes
-  `.cache/compat/results/<golden>__vs__<candidate>.speed.json`. `compare` fails a case only when
-  that second ratio is above 2x too (or the second run failed). The verdict is the comparison's
-  `speed` field, not its status: a too-slow case stays `identical` or `different`.
+  `.cache/compat/results/<golden>__vs__<candidate>.speed.json`. Each second ratio decides only its
+  own case. Within a document the cases run highest first ratio first, and the first case that
+  stays above 2x (or cannot be re-run) ends that document: the gate fails anyway, so its other
+  cases keep their first verdict. `compare` fails a case only when its second ratio is above 2x
+  too, or when it has none: its re-run failed or timed out (after a failed golden re-run the
+  candidate is not run), another case of its document was confirmed first, or the re-runs had
+  spent 10 minutes of generator time (both logged as `speed_remeasurement_skipped`). `generate` removes the `.speed.json` files of its
+  label, so an old re-measurement never decides a new run. The verdict is the comparison's `speed`
+  field, not its status: a too-slow case stays `identical` or `different`.
 - **Opt-in flags** (`--binary-as-blob`, ...): flags the golden generators do not have, off by
   default. They are not in the matrix. Each opt-in option set has a baseline, the matrix option
   set with the same flags without the opt-in one (`binary-as-blob+immutable` → `immutable`), and

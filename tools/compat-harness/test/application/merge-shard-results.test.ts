@@ -14,6 +14,7 @@ import { makeEntry } from "../fakes/corpus-entries.ts";
 import { type FakeGeneration, FakeGeneratorRunner } from "../fakes/fake-generator-runner.ts";
 import { FakeOutputCompiler } from "../fakes/fake-output-compiler.ts";
 import { InMemoryFileStore } from "../fakes/in-memory-file-store.ts";
+import { RecordingDirectoryEraser } from "../fakes/recording-directory-eraser.ts";
 import { RecordingLogger } from "../fakes/recording-logger.ts";
 import { steppingClock } from "../fakes/stepping-clock.ts";
 
@@ -71,6 +72,7 @@ async function runCompat(shard?: CorpusShard): Promise<InMemoryFileStore> {
   await remeasureSlowCases(
     {
       cache,
+      eraser: new RecordingDirectoryEraser(cache),
       goldenRunner: new FakeGeneratorRunner(cache, scriptFor("golden")),
       candidateRunner: new FakeGeneratorRunner(cache, scriptFor("candidate")),
       logger,
@@ -80,6 +82,7 @@ async function runCompat(shard?: CorpusShard): Promise<InMemoryFileStore> {
       candidateLabel: "candidate",
       entries: ENTRIES,
       optionSets: OPTION_SETS,
+      budgetMs: 1_000,
     },
   );
   const labels = { goldenLabel: "golden", candidateLabel: "candidate", concurrency: 2 };

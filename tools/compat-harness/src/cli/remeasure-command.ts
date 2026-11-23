@@ -7,7 +7,7 @@ import {
 } from "../domain/option-matrix.ts";
 import { readLabels, readManifest } from "./command-inputs.ts";
 import type { HarnessContainer } from "./container.ts";
-import { HarnessCommand, requireOption } from "./settings.ts";
+import { HARNESS_DEFAULTS, HarnessCommand, requireOption } from "./settings.ts";
 import { printLine } from "./terminal.ts";
 
 function generatorRunner(container: HarnessContainer, cli: string | undefined, option: string) {
@@ -27,6 +27,7 @@ export async function runRemeasure(container: HarnessContainer): Promise<0> {
   const remeasurements = await remeasureSlowCases(
     {
       cache: container.cache,
+      eraser: container.eraser,
       goldenRunner: generatorRunner(container, settings.goldenCli, "golden-cli"),
       candidateRunner: generatorRunner(container, settings.cli, "cli"),
       logger: container.logger,
@@ -35,6 +36,7 @@ export async function runRemeasure(container: HarnessContainer): Promise<0> {
       ...readLabels(container, HarnessCommand.Remeasure),
       entries: manifest.entries,
       optionSets: selectOptionSets([ALL_OPTION_SETS_SELECTOR, OPT_IN_OPTION_SETS_SELECTOR]),
+      budgetMs: HARNESS_DEFAULTS.remeasureBudgetMs,
     },
   );
   printLine(`Remeasure: ${remeasurements.length} cases re-measured`);

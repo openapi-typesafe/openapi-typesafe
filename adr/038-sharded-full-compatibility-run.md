@@ -210,7 +210,7 @@ one known added name, the `--enum-values` array `200_OKValues` that ours writes 
 Review trigger: a `near-time-limit` count above 0, a case in the slower-than-golden list above
 1.5, or a new largest corpus document.
 
-## Amendment (2026-11-23): shards by measured cost
+## Amendment (2026-11-23): shards by measured cost, a bounded re-measurement
 
 The review trigger of 2026-11-08 has fired. On 2026-11-23 (logs of the nightly run) shard 8 took
 157 minutes, the other shards far less:
@@ -232,6 +232,10 @@ fork-base (Graph 29.1), 93.5 for upstream (29.0), 98.2 for current (43.4) and 20
 (90.5): 191.9 case-minutes of Graph and 296.3 of the other 113 entries. All 28 gate cases of Graph
 above 10 s of golden time (58 in opt-in) are in this one shard. The 22.5-minute compare is the
 serial type check of the large Graph outputs.
+
+The speed re-measurement of the amendment above made this worse: it re-ran every case above 2 x,
+each up to 240 s (golden) plus 216 s (candidate). If Graph slows down, all 28 Graph cases cross
+2 x together: 28 x 456 s ≈ 213 minutes more in shard 8, past its 270-minute limit.
 
 Decisions:
 
@@ -267,10 +271,31 @@ Decisions:
    entries only; that every option set has every entry in the generation, comparison and opt-in
    files; and writes the cases in the order of an unsharded run (option set, then entry position).
    The `.speed.json` files hold any number of cases per shard.
+3. **A re-measurement decides only the case it ran.** The option sets of one document differ in
+   output and cost (an `--enum` run can regress where the default run does not), so one case's
+   second ratio says nothing about another case. `remeasure` runs a document's cases above 2 x
+   again one at a time, the highest first ratio first. A cleared case (second ratio at most 2 x)
+   lets the next case of the document run. The first case that the second run confirms (still
+   above 2 x), or that has no second ratio (its re-run failed or timed out), fails the gate anyway;
+   the document's remaining cases keep their first verdict without a second run, and a
+   `speed_remeasurement_skipped` record (reason `document-confirmed`) names them. One Graph case
+   costs about 63 s + 130 s ≈ 3.2 minutes.
+4. **A time budget of 10 minutes** of generator time (`HARNESS_DEFAULTS.remeasureBudgetMs`). No
+   case is started once the re-runs have spent it; the cases left keep their first verdict, and a
+   `speed_remeasurement_skipped` warning (reason `budget-spent`) names them per document. 10
+   minutes is about three Graph cases; no night so far has had a case above 2 x, and a real
+   slowdown stops its document at the first confirmed case. A case past the budget keeps a failing
+   verdict, so the budget can only make the gate stricter, never let a slow case pass. The worst
+   case is the budget plus the case in flight at its end, 240 s + 216 s: about 17.6 minutes,
+   instead of about 213.
+5. **No candidate re-run after a failed golden re-run:** without the golden time it measures
+   nothing. A failed re-run logs its exit code, whether it timed out, and an excerpt of its error
+   output. The scratch outputs (`remeasure/`) are removed when `remeasure` ends.
 
 The shard limit stays 270 minutes: 1.7 x the 157-minute shard now, about 2.1 x the estimate, below
 GitHub's 360.
 
 Review trigger: the first nightly run with the balanced shards. If the slowest shard is still
 above 120 minutes, regenerate the table from that run's results (decision 1); if it then stays
-above 120, add shards.
+above 120, add shards. Also when `speed_remeasurement_skipped` appears with reason
+`budget-spent`.

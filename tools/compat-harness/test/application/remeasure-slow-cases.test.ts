@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { caseSpeed, readSpeedRemeasurements } from "../../src/application/case-speed.ts";
 import { decodeSpeedRemeasurements, encodeJson } from "../../src/application/codecs.ts";
 import {
   documentPath,
   generationResultsPath,
+  REMEASURE_DIRECTORY,
   remeasuredOutputPath,
   speedRemeasurementsPath,
 } from "../../src/application/layout.ts";
@@ -11,16 +13,23 @@ import type {
   GeneratorRunner,
   GeneratorRunOutcome,
 } from "../../src/application/ports.ts";
-import { remeasureSlowCases } from "../../src/application/use-cases/remeasure-slow-cases.ts";
+import {
+  RemeasureSkipReason,
+  remeasureSlowCases,
+} from "../../src/application/use-cases/remeasure-slow-cases.ts";
 import type { CorpusEntry } from "../../src/domain/corpus-entry.ts";
+import { extractErrorExcerpt } from "../../src/domain/error-excerpt.ts";
 import { HarnessErrorCode } from "../../src/domain/errors.ts";
+import { GenerationSpeed } from "../../src/domain/generation-speed.ts";
 import type { GeneratorOptionSet } from "../../src/domain/option-matrix.ts";
 import { type GenerationResult, GenerationStatus } from "../../src/domain/run-result.ts";
 import { makeEntry } from "../fakes/corpus-entries.ts";
 import { InMemoryFileStore } from "../fakes/in-memory-file-store.ts";
+import { RecordingDirectoryEraser } from "../fakes/recording-directory-eraser.ts";
 import { RecordingLogger } from "../fakes/recording-logger.ts";
 
 const LABELS = { goldenLabel: "fork-base", candidateLabel: "current" };
+const DEFAULT: GeneratorOptionSet = { id: "default", flags: [] };
 const ENUM: GeneratorOptionSet = { id: "enum", flags: ["--enum"] };
 const GOLDEN_LIMIT_MS = 240_000;
 const CANDIDATE_LIMIT_MS = 90_000;
@@ -28,7 +37,11 @@ const slow = makeEntry({ name: "slow" });
 const fine = makeEntry({ name: "fine" });
 const short = makeEntry({ name: "short" });
 const alone = makeEntry({ name: "alone" });
-const ENTRIES = [slow, fine, short, alone];
+const other = makeEntry({ name: "other" });
+const last = makeEntry({ name: "last" });
+const ENTRIES = [slow, fine, short, alone, other, last];
+/** Generator time of the re-runs of `slow/enum` when both take the times the tests give them. */
+const SLOW_SPENT_MS = 23_000;
 
 const ok = (durationMs: number): GeneratorRunOutcome => ({
   exitCode: 0,
@@ -37,9 +50,19 @@ const ok = (durationMs: number): GeneratorRunOutcome => ({
   durationMs,
 });
 
+/** Outcomes of the second runs by `<entry name>/<option set id>`; a run not listed takes 1 ms. */
+type Outcomes = Readonly<Record<string, GeneratorRunOutcome>>;
+
+interface RunnerScript {
+  readonly name: string;
+  readonly cache: InMemoryFileStore;
+  readonly log: string[];
+  readonly outcomes: Outcomes;
+}
+
 /**
- * A generator whose outcome per corpus entry is scripted. It writes the output file, as a real run
- * does, and records each start and end in a log shared by both generators.
+ * A generator whose outcome per case is scripted. It writes the output file, as a real run does,
+ * and records each start and end in a log shared by both generators.
  */
 class ScriptedRunner implements GeneratorRunner {
   readonly runs: GeneratorRun[] = [];
@@ -53,24 +76,23 @@ class ScriptedRunner implements GeneratorRunner {
     const { name, cache, log, outcomes } = this.#script;
     this.runs.push(run);
     const entry = ENTRIES.find((candidate) => run.schemaPath.includes(candidate.id));
-    log.push(`${name} start ${entry?.name}`);
+    const optionSet = run.flags.includes("--enum") ? ENUM : DEFAULT;
+    const caseName = `${entry?.name}/${optionSet.id}`;
+    log.push(`${name} start ${caseName}`);
     await cache.writeText(InMemoryFileStore.toRelative(run.outputPath), "x");
-    log.push(`${name} end ${entry?.name}`);
-    return outcomes[entry?.name ?? ""] ?? ok(1);
+    log.push(`${name} end ${caseName}`);
+    return outcomes[caseName] ?? ok(1);
   }
 }
 
-interface RunnerScript {
-  readonly name: string;
-  readonly cache: InMemoryFileStore;
-  readonly log: string[];
-  readonly outcomes: Outcomes;
-}
-
-function result(entry: CorpusEntry, durationMs: number, timeLimitMs: number): GenerationResult {
+function result(
+  entry: CorpusEntry,
+  optionSet: GeneratorOptionSet,
+  [durationMs, timeLimitMs]: readonly [number, number],
+): GenerationResult {
   return {
     entryId: entry.id,
-    optionSetId: ENUM.id,
+    optionSetId: optionSet.id,
     status: GenerationStatus.Ok,
     durationMs,
     timeLimitMs,
@@ -79,65 +101,102 @@ function result(entry: CorpusEntry, durationMs: number, timeLimitMs: number): Ge
   };
 }
 
-/** `slow` is too slow; `fine` and `short` are not; `alone` has no candidate run. */
-/** Outcomes of the second runs by corpus entry name; a run not listed succeeds in 1 ms. */
-type Outcomes = Readonly<Record<string, GeneratorRunOutcome>>;
+const golden = (entry: CorpusEntry, optionSet: GeneratorOptionSet, durationMs: number) =>
+  result(entry, optionSet, [durationMs, GOLDEN_LIMIT_MS]);
+const candidate = (entry: CorpusEntry, optionSet: GeneratorOptionSet, durationMs: number) =>
+  result(entry, optionSet, [durationMs, CANDIDATE_LIMIT_MS]);
+
+/**
+ * `slow` is too slow in both option sets, most in `enum`; `other` is too slow in `default`, `last`
+ * in `enum`; `fine` and `short` are not too slow; `alone` has no candidate run.
+ */
+function storeResults(cache: InMemoryFileStore): void {
+  const goldenResults = [
+    golden(slow, DEFAULT, 10_000),
+    golden(slow, ENUM, 10_000),
+    golden(fine, ENUM, 10_000),
+    golden(short, ENUM, 1_000),
+    golden(alone, ENUM, 10_000),
+    golden(other, DEFAULT, 10_000),
+    golden(last, ENUM, 10_000),
+  ];
+  const candidateResults = [
+    candidate(slow, DEFAULT, 25_000),
+    candidate(slow, ENUM, 30_000),
+    candidate(fine, ENUM, 20_000),
+    candidate(short, ENUM, 9_000),
+    candidate(other, DEFAULT, 20_001),
+    candidate(last, ENUM, 20_001),
+  ];
+  cache.files.set(generationResultsPath(LABELS.goldenLabel), encodeJson(goldenResults));
+  cache.files.set(generationResultsPath(LABELS.candidateLabel), encodeJson(candidateResults));
+}
 
 function setUp(outcomes: { readonly golden?: Outcomes; readonly candidate?: Outcomes }) {
   const cache = new InMemoryFileStore();
-  const golden = [
-    result(slow, 10_000, GOLDEN_LIMIT_MS),
-    result(fine, 10_000, GOLDEN_LIMIT_MS),
-    result(short, 1_000, GOLDEN_LIMIT_MS),
-    result(alone, 10_000, GOLDEN_LIMIT_MS),
-  ];
-  const candidate = [
-    result(slow, 20_001, CANDIDATE_LIMIT_MS),
-    result(fine, 20_000, CANDIDATE_LIMIT_MS),
-    result(short, 9_000, CANDIDATE_LIMIT_MS),
-  ];
-  cache.files.set(generationResultsPath(LABELS.goldenLabel), encodeJson(golden));
-  cache.files.set(generationResultsPath(LABELS.candidateLabel), encodeJson(candidate));
+  storeResults(cache);
   const log: string[] = [];
-  const goldenRunner = new ScriptedRunner({
-    name: "golden",
+  const runner = (name: string, scripted: Outcomes | undefined) =>
+    new ScriptedRunner({ name, cache, log, outcomes: scripted ?? {} });
+  return {
     cache,
     log,
-    outcomes: outcomes.golden ?? {},
-  });
-  const candidateRunner = new ScriptedRunner({
-    name: "candidate",
-    cache,
-    log,
-    outcomes: outcomes.candidate ?? {},
-  });
-  const logger = new RecordingLogger();
-  return { cache, log, goldenRunner, candidateRunner, logger };
+    eraser: new RecordingDirectoryEraser(cache),
+    goldenRunner: runner("golden", outcomes.golden),
+    candidateRunner: runner("candidate", outcomes.candidate),
+    logger: new RecordingLogger(),
+  };
 }
 
-const OPTIONS = { ...LABELS, entries: ENTRIES, optionSets: [ENUM] };
+const OPTIONS = {
+  ...LABELS,
+  entries: ENTRIES,
+  optionSets: [DEFAULT, ENUM],
+  budgetMs: 1_000_000,
+};
+const SLOW_TIMES = { golden: { "slow/enum": ok(11_000) }, candidate: { "slow/enum": ok(12_000) } };
+/** The re-run cases in the order they ran, as `<entry name>/<option set id>`. */
+const RERUN_CASES = ["slow/enum", "slow/default", "other/default", "last/enum"];
+
+const caseNames = (remeasurements: readonly { entryId: string; optionSetId: string }[]) =>
+  remeasurements.map(({ entryId, optionSetId }) => {
+    const entry = ENTRIES.find((candidateEntry) => candidateEntry.id === entryId);
+    return `${entry?.name}/${optionSetId}`;
+  });
+
+const skippedRecords = (logger: RecordingLogger) =>
+  logger.records.filter(({ event }) => event === "speed_remeasurement_skipped");
 
 describe("remeasureSlowCases", () => {
-  it("remeasureSlowCases runs only a too-slow case, golden then candidate, and stores both", async () => {
-    const dependencies = setUp({ golden: { slow: ok(11_000) }, candidate: { slow: ok(12_000) } });
+  it("remeasureSlowCases re-runs each too-slow case, highest ratio first, and stores its own durations", async () => {
+    const dependencies = setUp({});
 
     const remeasurements = await remeasureSlowCases(dependencies, OPTIONS);
 
-    const measured = { entryId: slow.id, optionSetId: ENUM.id, goldenMs: 11_000 };
-    expect(remeasurements).toEqual([{ ...measured, candidateMs: 12_000 }]);
-    expect(dependencies.log).toEqual([
-      "golden start slow",
-      "golden end slow",
-      "candidate start slow",
-      "candidate end slow",
-    ]);
+    expect(caseNames(remeasurements)).toEqual(RERUN_CASES);
+    expect(remeasurements.every(({ goldenMs, candidateMs }) => goldenMs + candidateMs === 2)).toBe(
+      true,
+    );
     const stored = dependencies.cache.files.get(speedRemeasurementsPath("fork-base", "current"));
     expect(decodeSpeedRemeasurements(stored ?? "")).toEqual(remeasurements);
-    expect(dependencies.logger.records).toContainEqual({
-      level: "info",
-      event: "speed_remeasured",
-      fields: { ...measured, candidateMs: 12_000 },
-    });
+    expect(dependencies.logger.records).toEqual(
+      remeasurements.map((fields) => ({ level: "info", event: "speed_remeasured", fields })),
+    );
+  });
+
+  it("remeasureSlowCases runs golden then candidate, one case after the other", async () => {
+    const dependencies = setUp({});
+
+    await remeasureSlowCases(dependencies, OPTIONS);
+
+    expect(dependencies.log).toEqual(
+      RERUN_CASES.flatMap((name) => [
+        `golden start ${name}`,
+        `golden end ${name}`,
+        `candidate start ${name}`,
+        `candidate end ${name}`,
+      ]),
+    );
   });
 
   it("remeasureSlowCases runs each generator on the document with the case's flags and limit", async () => {
@@ -146,56 +205,199 @@ describe("remeasureSlowCases", () => {
     await remeasureSlowCases(dependencies, OPTIONS);
 
     const { cache, goldenRunner, candidateRunner } = dependencies;
-    const run = (label: string, timeoutMs: number) => ({
-      schemaPath: cache.resolve(documentPath(slow)),
-      outputPath: cache.resolve(remeasuredOutputPath(label, ENUM.id, slow.id)),
-      flags: ["--enum"],
-      timeoutMs,
+    const run = (entry: CorpusEntry, optionSet: GeneratorOptionSet) => (label: string) => ({
+      schemaPath: cache.resolve(documentPath(entry)),
+      outputPath: cache.resolve(remeasuredOutputPath(label, optionSet.id, entry.id)),
+      flags: optionSet.flags,
+      timeoutMs: label === "fork-base" ? GOLDEN_LIMIT_MS : CANDIDATE_LIMIT_MS,
     });
-    expect(goldenRunner.runs).toEqual([run("fork-base", GOLDEN_LIMIT_MS)]);
-    expect(candidateRunner.runs).toEqual([run("current", CANDIDATE_LIMIT_MS)]);
+    const runs = [run(slow, ENUM), run(slow, DEFAULT), run(other, DEFAULT), run(last, ENUM)];
+    expect(goldenRunner.runs).toEqual(runs.map((runOf) => runOf("fork-base")));
+    expect(candidateRunner.runs).toEqual(runs.map((runOf) => runOf("current")));
   });
 
-  it("remeasureSlowCases removes the outputs of the second runs", async () => {
+  it("remeasureSlowCases erases the folder of the second runs", async () => {
     const dependencies = setUp({});
 
     await remeasureSlowCases(dependencies, OPTIONS);
 
-    const paths = [...dependencies.cache.files.keys()];
-    expect(paths.filter((path) => path.startsWith("remeasure/"))).toEqual([]);
+    const { cache, eraser } = dependencies;
+    expect(eraser.erased).toEqual([cache.resolve(REMEASURE_DIRECTORY)]);
+    const paths = [...cache.files.keys()];
+    expect(paths.filter((path) => path.startsWith(`${REMEASURE_DIRECTORY}/`))).toEqual([]);
+  });
+
+  it("remeasureSlowCases with one case cleared and one confirmed keeps the confirmed one too slow", async () => {
+    // The noisy case of a document has the highest first ratio; its second run clears only it.
+    const dependencies = setUp({
+      golden: { "slow/enum": ok(10_000), "slow/default": ok(10_000) },
+      candidate: { "slow/enum": ok(13_000), "slow/default": ok(30_000) },
+    });
+
+    await remeasureSlowCases(dependencies, OPTIONS);
+
+    const { cache } = dependencies;
+    const remeasured = await readSpeedRemeasurements(cache, "fork-base", "current");
+    const speedOf = (optionSet: GeneratorOptionSet, candidateMs: number) =>
+      caseSpeed(
+        golden(slow, optionSet, 10_000),
+        candidate(slow, optionSet, candidateMs),
+        remeasured,
+      ).speed;
+    expect(speedOf(ENUM, 30_000)).toBe(GenerationSpeed.Slower);
+    expect(speedOf(DEFAULT, 25_000)).toBe(GenerationSpeed.TooSlow);
+  });
+
+  it("remeasureSlowCases after a case cleared to merely slower runs the next case of the document", async () => {
+    const slower = { golden: { "slow/enum": ok(10_000) }, candidate: { "slow/enum": ok(15_000) } };
+    const dependencies = setUp(slower);
+
+    const remeasurements = await remeasureSlowCases(dependencies, OPTIONS);
+
+    expect(caseNames(remeasurements)).toEqual(RERUN_CASES);
+  });
+
+  it("remeasureSlowCases without budget skips every case, once per document", async () => {
+    const dependencies = setUp({});
+
+    const remeasurements = await remeasureSlowCases(dependencies, { ...OPTIONS, budgetMs: 0 });
+
+    expect(remeasurements).toEqual([]);
+    const skipped = skippedRecords(dependencies.logger).map(({ fields }) => fields?.optionSetIds);
+    expect(skipped).toEqual(["enum,default", "default", "enum"]);
+  });
+
+  it("remeasureSlowCases after a confirmed case leaves the rest of the document unrun", async () => {
+    // other/default, confirmed too, is the only case of its document: nothing is left to skip.
+    const dependencies = setUp({ candidate: { "slow/enum": ok(3), "other/default": ok(3) } });
+
+    const remeasurements = await remeasureSlowCases(dependencies, OPTIONS);
+
+    expect(caseNames(remeasurements)).toEqual(["slow/enum", "other/default", "last/enum"]);
+    expect(skippedRecords(dependencies.logger)).toEqual([
+      {
+        level: "info",
+        event: "speed_remeasurement_skipped",
+        fields: {
+          entryId: slow.id,
+          optionSetIds: "default",
+          reason: RemeasureSkipReason.DocumentConfirmed,
+          confirmedOptionSetId: "enum",
+        },
+      },
+    ]);
+  });
+
+  it("remeasureSlowCases with a failed golden run skips the candidate run and the document", async () => {
+    const stderr = "Error: out of memory\n    at generate (index.js:1:1)\n";
+    const dependencies = setUp({ golden: { "slow/enum": { ...ok(7), exitCode: 1, stderr } } });
+
+    const remeasurements = await remeasureSlowCases(dependencies, OPTIONS);
+
+    expect(caseNames(remeasurements)).toEqual(["other/default", "last/enum"]);
+    expect(dependencies.log.filter((line) => line.endsWith(" slow/enum"))).toEqual([
+      "golden start slow/enum",
+      "golden end slow/enum",
+    ]);
+    expect(dependencies.logger.records).toContainEqual({
+      level: "warn",
+      event: "speed_remeasurement_failed",
+      fields: {
+        entryId: slow.id,
+        optionSetId: ENUM.id,
+        label: "fork-base",
+        exitCode: 1,
+        isTimedOut: false,
+        errorExcerpt: extractErrorExcerpt(stderr),
+      },
+    });
+    expect(skippedRecords(dependencies.logger).map(({ fields }) => fields?.reason)).toEqual([
+      RemeasureSkipReason.DocumentConfirmed,
+    ]);
+  });
+
+  it("remeasureSlowCases with a timed-out candidate run stores nothing for the case and warns", async () => {
+    // A run can exit by itself just as its limit fires: it still took too long to measure.
+    const timedOut = { ...ok(5), isTimedOut: true };
+    const dependencies = setUp({ candidate: { "slow/enum": timedOut } });
+
+    const remeasurements = await remeasureSlowCases(dependencies, OPTIONS);
+
+    expect(caseNames(remeasurements)).toEqual(["other/default", "last/enum"]);
+    expect(dependencies.logger.records).toContainEqual({
+      level: "warn",
+      event: "speed_remeasurement_failed",
+      fields: {
+        entryId: slow.id,
+        optionSetId: ENUM.id,
+        label: "current",
+        exitCode: 0,
+        isTimedOut: true,
+        errorExcerpt: "",
+      },
+    });
   });
 
   it.each([
-    ["a timed-out candidate run", {}, { slow: { ...ok(5), isTimedOut: true } }, 11_000, null],
-    ["a failed golden run", { slow: { ...ok(7), exitCode: 1 } }, {}, null, 1],
+    ["a cleared case", SLOW_TIMES, SLOW_SPENT_MS, ["slow/default", "other/default", "last/enum"]],
+    [
+      "a failed golden run",
+      { golden: { "slow/enum": { ...ok(30_000), exitCode: 1 } } },
+      30_000,
+      ["other/default", "last/enum"],
+    ],
+    [
+      "a failed candidate run",
+      {
+        golden: { "slow/enum": ok(11_000) },
+        candidate: { "slow/enum": { ...ok(12_000), exitCode: 1 } },
+      },
+      SLOW_SPENT_MS,
+      ["other/default", "last/enum"],
+    ],
   ])(
-    "remeasureSlowCases with %s stores nothing for the case and warns",
-    async (_name, golden, candidate, goldenMs, candidateMs) => {
-      const dependencies = setUp({ golden: { slow: ok(11_000), ...golden }, candidate });
+    "remeasureSlowCases after %s that spends the budget skips the other cases and warns",
+    async (_name, outcomes, spentMs, skipped) => {
+      const dependencies = setUp(outcomes);
 
-      const remeasurements = await remeasureSlowCases(dependencies, OPTIONS);
+      await remeasureSlowCases(dependencies, { ...OPTIONS, budgetMs: spentMs });
 
-      expect(remeasurements).toEqual([]);
-      const stored = dependencies.cache.files.get(speedRemeasurementsPath("fork-base", "current"));
-      expect(stored === undefined ? undefined : decodeSpeedRemeasurements(stored)).toEqual([]);
-      expect(dependencies.logger.records).toEqual([
-        {
-          level: "warn",
-          event: "speed_remeasurement_failed",
-          fields: { entryId: slow.id, optionSetId: ENUM.id, goldenMs, candidateMs },
-        },
-      ]);
+      expect(dependencies.log.filter((line) => !line.endsWith(" slow/enum"))).toEqual([]);
+      const budgetSkips = skippedRecords(dependencies.logger).filter(
+        ({ fields }) => fields?.reason === RemeasureSkipReason.BudgetSpent,
+      );
+      expect(budgetSkips.map(({ level }) => level)).toEqual(skipped.map(() => "warn"));
+      expect(budgetSkips.map(({ fields }) => fields)).toEqual(
+        skipped.map((name) => {
+          const [entryName, optionSetIds] = name.split("/");
+          const entryId = ENTRIES.find((entry) => entry.name === entryName)?.id;
+          const reason = RemeasureSkipReason.BudgetSpent;
+          return { entryId, optionSetIds, reason, spentMs, budgetMs: spentMs };
+        }),
+      );
     },
   );
 
+  it("remeasureSlowCases with budget left runs cases until their re-runs together spend it", async () => {
+    const dependencies = setUp(SLOW_TIMES);
+
+    const remeasuring = remeasureSlowCases(dependencies, {
+      ...OPTIONS,
+      budgetMs: SLOW_SPENT_MS + 1,
+    });
+
+    expect(caseNames(await remeasuring)).toEqual(["slow/enum", "slow/default"]);
+  });
+
   it.each([
-    ["the manifest", { entries: [fine, short, alone] }],
-    ["the matrix", { optionSets: [{ id: "default", flags: [] }] }],
+    ["the manifest", { entries: [fine, short, alone, other, last] }],
+    ["the matrix", { optionSets: [DEFAULT] }],
   ])("remeasureSlowCases fails on a too-slow case missing from %s", async (_name, missing) => {
     const dependencies = setUp({});
 
     const remeasuring = remeasureSlowCases(dependencies, { ...OPTIONS, ...missing });
 
     await expect(remeasuring).rejects.toMatchObject({ code: HarnessErrorCode.StoredFileInvalid });
+    expect(dependencies.eraser.erased).toEqual([dependencies.cache.resolve(REMEASURE_DIRECTORY)]);
   });
 });

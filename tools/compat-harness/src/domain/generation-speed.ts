@@ -43,8 +43,13 @@ export interface SpeedVerdict {
 
 export const NOT_SLOWER: SpeedVerdict = { speed: GenerationSpeed.NotSlower, remeasurement: null };
 
-function speedOfRatio({ goldenMs, candidateMs }: SpeedMeasurement): GenerationSpeed {
-  const ratio = candidateMs / goldenMs;
+/** The candidate run's duration as a multiple of the golden run's. */
+export function speedRatio({ goldenMs, candidateMs }: SpeedMeasurement): number {
+  return candidateMs / goldenMs;
+}
+
+function speedOfRatio(measurement: SpeedMeasurement): GenerationSpeed {
+  const ratio = speedRatio(measurement);
   if (ratio > TOO_SLOW_RATIO) {
     return GenerationSpeed.TooSlow;
   }
