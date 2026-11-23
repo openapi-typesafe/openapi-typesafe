@@ -97,6 +97,12 @@ describe("findRefHolders", () => {
     expect(pointers.map(parseRefPointer).sort()).toEqual([["50%"], ["a#", "#/%41"]]);
   });
 
+  it("findRefHolders keeps an empty key in the pointer, as a child of its own", () => {
+    const document = { "": { a: { $ref: "#/x" } } };
+
+    expect(findRefHolders(document).map((holder) => holder.pointer)).toEqual(["#//a"]);
+  });
+
   it("findRefHolders visits a node shared by aliases once and stops on a cycle", () => {
     const shared: Record<string, unknown> = { $ref: "#/s" };
     shared.self = shared;
