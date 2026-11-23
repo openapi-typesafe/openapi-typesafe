@@ -30,14 +30,30 @@ export interface EvaluatedText {
   readonly expanded: readonly TextRange[];
 }
 
+/** The value of an assignment, with the name it is the value of. */
+interface NamedValue extends TextRange {
+  readonly name: string;
+}
+
 /**
- * The names that eval arguments reference, and whether each is expanded (not `value`). `plain`
- * is the text from `offset` on.
+ * What one part of a Makefile adds to the evaluated text: its eval calls, and the values it adds
+ * (see `evaluatedParts`). `referenced` holds the names that the part's eval arguments
+ * reference, and whether one of the references expands it (not `value`).
  */
+interface EvaluatedPart {
+  readonly calls: readonly FunctionCall[];
+  readonly values: readonly NamedValue[];
+  readonly referenced: ReadonlyMap<string, boolean>;
+}
+
+/** The evaluated text that each next part of a growing Makefile adds. */
+type EvaluatedParts = (text: string, from: number, lines: MakeLines) => EvaluatedPart;
+
+/** The names that eval arguments reference, with whether each is expanded (not `value`). */
 function referencedNames(
   plain: string,
   calls: readonly FunctionCall[],
-  offset = 0,
+  offset: number,
 ): Map<string, boolean> {
   const names = new Map<string, boolean>();
   for (const { start, end } of calls) {
@@ -51,19 +67,43 @@ function referencedNames(
 }
 
 /**
- * The evaluated text of a Makefile; `plain` is the text without make's comments and directives,
- * where the calls are looked for.
+ * The one rule of what eval reads, for a Makefile read part by part. Each call reads the part of
+ * `text` from `from`, whose `lines` are given, and gives its eval calls, the values of the names
+ * its calls reference first (in any part read so far), and its own values of names referenced
+ * before. A Makefile read whole is one part from 0, which gives all of its evaluated text.
  */
-export function evaluatedText(text: string, plain: string, lines: MakeLines): EvaluatedText {
-  const calls = functionArguments(plain, EVAL);
-  const names = referencedNames(plain, calls);
-  const values = lines.assignments
-    .filter((assignment) => names.has(assignment.name))
-    .map(({ name, valueStart, valueEnd }) => ({ name, start: valueStart, end: valueEnd }));
+function evaluatedParts(): EvaluatedParts {
+  const names = new Set<string>();
+  const valuesByName = new Map<string, NamedValue[]>();
+  return (text, from, lines) => {
+    const calls = partCalls(text, from, lines);
+    const own = lines.assignments.map(namedValue);
+    for (const value of own) {
+      const values = valuesByName.get(value.name) ?? [];
+      valuesByName.set(value.name, values);
+      values.push(value);
+    }
+    const referenced = referencedNames(calls.plain, calls.found, from);
+    const values = [
+      ...own.filter(({ name }) => names.has(name)),
+      ...[...referenced.keys()]
+        .filter((name) => !names.has(name))
+        .flatMap((name) => valuesByName.get(name) ?? []),
+    ];
+    for (const name of referenced.keys()) {
+      names.add(name);
+    }
+    return { calls: calls.found, values, referenced };
+  };
+}
+
+/** The evaluated text of a Makefile, read whole as one part. */
+export function evaluatedText(text: string, lines: MakeLines): EvaluatedText {
+  const { calls, values, referenced } = evaluatedParts()(text, 0, lines);
   const read = [...calls, ...values].map(({ start, end }) =>
     readMakeLines(text, { from: start, to: end, isEvaluated: true }),
   );
-  const expandedValues = values.filter(({ name }) => names.get(name) === true);
+  const expandedValues = values.filter(({ name }) => referenced.get(name) === true);
   return {
     calls,
     lines: {
@@ -90,37 +130,20 @@ export type EvaluatedAssignments = (
 
 /**
  * A reader of the assignments that the evaluated text of a growing Makefile adds, for a reader
- * that reads each part once (make-include-values.ts). Each call reads the part of `text` from
- * `from`, whose `lines` are given, and gives the assignments it adds to those of
- * `evaluatedText`: those of its eval calls, those in the values of the names its calls reference
- * first, and those in its own values of names referenced before.
+ * that reads each part once (make-include-values.ts). It follows the rule of `evaluatedParts`,
+ * so together the parts give the assignments that `evaluatedText` gives for the whole text.
  */
 export function evaluatedAssignments(): EvaluatedAssignments {
-  const names = new Set<string>();
-  const valuesByName = new Map<string, TextRange[]>();
+  const partOf = evaluatedParts();
   return (text, from, lines) => {
-    const calls = partCalls(text, from, lines);
-    for (const assignment of lines.assignments) {
-      const values = valuesByName.get(assignment.name) ?? [];
-      valuesByName.set(assignment.name, values);
-      values.push(valueRange(assignment));
-    }
-    const referenced = [...referencedNames(calls.plain, calls.found, from).keys()];
-    const added = referenced.filter((name) => !names.has(name));
-    const ranges = [
-      ...calls.found,
-      ...lines.assignments.filter(({ name }) => names.has(name)).map(valueRange),
-      ...added.flatMap((name) => valuesByName.get(name) ?? []),
-    ];
-    for (const name of added) {
-      names.add(name);
-    }
-    return evaluatedIn(text, ranges);
+    const { calls, values } = partOf(text, from, lines);
+    return evaluatedIn(text, [...calls, ...values]);
   };
 }
 
-/** Where the value of an assignment is. */
-const valueRange = ({ valueStart, valueEnd }: MakeAssignment): TextRange => ({
+/** The value of an assignment, with its name. */
+const namedValue = ({ name, valueStart, valueEnd }: MakeAssignment): NamedValue => ({
+  name,
   start: valueStart,
   end: valueEnd,
 });

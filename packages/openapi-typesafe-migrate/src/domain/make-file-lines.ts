@@ -30,7 +30,7 @@ export interface AllLines {
 export function allLines({ text, fileStarts }: MakefileText): AllLines {
   const lines = readMakeLines(text, { fileStarts });
   const plain = withoutMakeText(text, lines);
-  const evaluated = evaluatedText(text, plain, lines);
+  const evaluated = evaluatedText(text, lines);
   const assignments = [...lines.assignments, ...evaluated.lines.assignments].sort(
     (left, right) => left.start - right.start,
   );
