@@ -1,6 +1,7 @@
 import { irReference } from "../../../domain/ir/constructors.js";
-import type { IrType } from "../../../domain/ir/nodes.js";
+import type { IrReferenceType, IrType } from "../../../domain/ir/nodes.js";
 import { literalType } from "../literal-type.js";
+import { generatedLocationOf } from "../ref-pointer/generated-location.js";
 import { unionOf } from "../type-combinators.js";
 import {
   type Alternative,
@@ -10,7 +11,8 @@ import {
   type ValueForm,
   valueTypeOf,
 } from "./base-alternatives.js";
-import type { BaseSchema } from "./base-schemas.js";
+import { type BaseSchema, routePointers } from "./base-schemas.js";
+import { ownerMembersType } from "./owner-enum.js";
 import type { SchemaRequest } from "./schema-rule.js";
 
 /**
@@ -145,12 +147,12 @@ type GroupKey = ListedAlternative | typeof OWN;
 
 /**
  * The values a decision types, grouped by how they are typed, in the order of their first value:
- * a union lists the values as the document does. Missing values are in no group.
+ * a union lists the values as the document does. Missing values and `null` are in no group.
  */
 function typedGroups(values: readonly unknown[], decision: Decision) {
   const groups = new Map<GroupKey, unknown[]>();
   decision.targets.forEach((target, index) => {
-    if (target.kind === "missing") {
+    if (target.kind === "missing" || values[index] === null) {
       return;
     }
     const key = target.kind === "listed" ? target.alternative : target;
@@ -163,8 +165,34 @@ function listedType(alternative: ListedAlternative, values: unknown[], request: 
   if (alternative.form === "literal") {
     return values.map(literalType);
   }
+  if (alternative.owner !== undefined) {
+    return [ownerMembersType(alternative.owner, values)];
+  }
   const name = request.context.footer.addEnum(declarationOf(alternative.base, request));
-  return [{ ...irReference(name), enumValues: values as (string | number)[] }];
+  const reference = { ...irReference(name), enumValues: values as (string | number)[] };
+  return [withBaseEnumChoice(reference, alternative.base, values, request)];
+}
+
+/**
+ * The reference with where its base's enum is printed (`BaseEnumChoice`): only a base in the
+ * document can be replaced by a callback; an inline one is printed at the place itself.
+ */
+function withBaseEnumChoice(
+  reference: IrReferenceType,
+  base: BaseSchema,
+  values: readonly unknown[],
+  request: SchemaRequest,
+): IrReferenceType {
+  if (base.pointer === null) {
+    return reference;
+  }
+  const { refs } = request.context;
+  const pointers = [...routePointers(base.route), base.pointer];
+  const locations = pointers.map((pointer) => generatedLocationOf(pointer, refs).path);
+  return {
+    ...reference,
+    baseEnumChoice: { locations, literals: unionOf(values.map(literalType)) },
+  };
 }
 
 /** Values that no alternative of the base admits: no value of the place can be one of them. */
@@ -174,7 +202,8 @@ function reportMissing(
   request: SchemaRequest,
   hasCommonValues: boolean,
 ): void {
-  const missing = values.filter((_, index) => decision.targets[index] === MISSING);
+  // Each value once: a nullable enum that lists `null` has it twice (`literalEnumType`).
+  const missing = [...new Set(values.filter((_, index) => decision.targets[index] === MISSING))];
   // An inline schema leaves no value missing (`targetAtSibling`): only a base has a pointer.
   if (missing.length === 0 || decision.base.pointer === null) {
     return;
@@ -183,7 +212,7 @@ function reportMissing(
   const found = {
     path,
     base: decision.base.pointer,
-    values: missing as (string | number)[],
+    values: missing as (string | number | null)[],
     hasCommonValues,
   };
   request.context.enumInheritance?.reportNotInherited(found);
@@ -193,16 +222,26 @@ function reportMissing(
 export type OwnValuesType = (values: readonly unknown[]) => readonly IrType[];
 
 /**
- * The type of `values`, typed by `ownType` in `form`, at a place where an `allOf` intersects
- * them with other schemas. Null where every value keeps its form, or no value can be one of
- * the bases' (the type stays `never`, as the document says).
+ * The values at a place where an `allOf` intersects them with other schemas: the type of those
+ * other than `null` (null where none is left), and whether `null` is kept. The caller adds
+ * `null` where it always does, so the printed type keeps its shape (`(A | B) | null`).
+ */
+export interface BaseValues {
+  readonly type: IrType | null;
+  readonly isNullKept: boolean;
+}
+
+/**
+ * The values typed by `ownType` in `form`, or in the forms the bases admit them in (`null` is a
+ * value too, and stays a literal). Null where every value keeps its form, or no value can be one
+ * of the bases' (the type stays `never`, as the document says).
  */
 export function baseValuesType(
   values: readonly unknown[],
   form: ValueForm,
   ownType: OwnValuesType,
   request: SchemaRequest,
-): IrType | null {
+): BaseValues | null {
   const decision = request.baseSchemas.length === 0 ? null : decisionOf(values, form, request);
   if (decision === null) {
     return null;
@@ -210,6 +249,11 @@ export function baseValuesType(
   const types = [...typedGroups(values, decision)].flatMap(([key, grouped]) =>
     key.kind === "own" ? ownType(grouped) : listedType(key, grouped, request),
   );
-  reportMissing(decision, values, request, types.length > 0);
-  return types.length === 0 ? null : unionOf(types);
+  const nullIndex = values.indexOf(null);
+  const isNullKept = nullIndex !== -1 && decision.targets[nullIndex] !== MISSING;
+  reportMissing(decision, values, request, types.length > 0 || isNullKept);
+  if (types.length === 0 && !isNullKept) {
+    return null;
+  }
+  return { type: types.length === 0 ? null : unionOf(types), isNullKept };
 }

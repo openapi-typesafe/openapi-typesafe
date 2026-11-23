@@ -1,5 +1,6 @@
 import * as changeCase from "change-case";
 import { RunFooter } from "../application/transform/footer/document-footer.js";
+import { ReplacedTypeLocations } from "../application/transform/schema/replaced-types.js";
 import type {
   DiscriminatorEnumParent,
   SchemaLocation,
@@ -92,6 +93,8 @@ export function createTransformContext(ctx: RunContext): TransformContext {
     callbacks: schemaCallbacks(ctx),
     ...(ctx.refPointerChecks === undefined ? {} : { pointerChecks: ctx.refPointerChecks }),
     enumInheritance: enumInheritanceReport(ctx),
+    baseReadings: { nodes: new Map(), omittedProperties: new Map() },
+    replacedTypes: new ReplacedTypeLocations(),
     diagnostics: diagnostics(ctx),
     casing: CASING,
   };

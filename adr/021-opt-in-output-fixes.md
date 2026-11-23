@@ -741,6 +741,87 @@ Speed (median of three runs, one document at a time, rc.15 against this build): 
 4,448 → 4,813 ms (+8%); Stripe 348 → 349 ms and 401 → 426 ms (+6%). The cost is looking up the
 bases' values for each enum and `const` at a place of an `allOf`, which only `--enum` does.
 
+## Amendment (2026-11-23): a base's members only where the base is printed as its enum
+
+The amendment above read the bases from the document as it is written, not as the run prints
+them, and lost some cases on the way. All of these compile, so they are silent; they are fixed by
+default (`--enum`) or under the opt-in fix they belong to, as the rule of this ADR says:
+
+- A value was typed by a base's enum members where the base is not printed as that enum: a Node
+  API callback (`transform`, `postTransform`, `transformProperty`) replaced the base, its property
+  or its enum schema with other types, or `--exclude-deprecated` dropped the base's property (also
+  a property that is a `$ref` to a deprecated schema). `Cat.mode` became `PetMode.a` next to a
+  printed `"a" | "b" | "c"`, which is `never`. rc.15 typed these as literals.
+- A schema with both an `allOf` and an `enum` or `const` is printed by its values (the value rules
+  ignore `allOf`, as upstream does), but the reader followed its `allOf`: a `const` next to
+  `{ allOf: [$ref: Mode], enum: [a, b] }` became `Mode.a` next to the printed `CatMode`.
+- With `discriminator-values`, a member whose discriminator property also allows `null` was typed
+  `CatKind | null` next to the owner's `PetType.cat`.
+- With `discriminator-values`, a member that also allows `null` (`nullable: true`, `null` in a
+  `type` list or the `enum`) counted as declaring exactly its value, so it lost the added property
+  and its type admitted `null` (rc.15 kept the property).
+- With `discriminator-values`, a member of two owners took the values of the first owner whose
+  values it declares only: the other owner's value was dropped (rc.15 joined both).
+- `ENUM_VALUES_NOT_INHERITED` never named `null`, though no value of the place can be `null` where
+  the base does not admit it.
+- Reading the bases followed every path through an `allOf` diamond or a dense cycle: time
+  exponential in the depth, also without `--enum`, where no base changes a type.
+
+The rules, extending the amendment above:
+
+1. One place decides how a schema that lists values is printed (`value-schemas.ts`); the printer
+   and the base reader both ask it. The reader reads a node as the printer prints it: no `allOf`
+   of a value-typed node, a `$ref` that `ref-siblings` shapes as an `allOf` item, and a property
+   `--exclude-deprecated` drops is no part of the base.
+2. A base's enum member is chosen while the walk meets the place, but a callback may replace the
+   base later in the walk. So the reference carries where the base is printed (the generated
+   locations of the base and of the `$ref`s crossed to it) and the values as literals
+   (`IrReferenceType.baseEnumChoice`). Every callback replacement is recorded by location
+   (`ReplacedTypes`); at the end of the pass a choice whose location, or a location that holds
+   it, was replaced becomes the literals, and the others keep the member. A result that is the
+   same type (an IR copy, or the TypeScript node the callback was given, read back) replaces
+   nothing.
+3. A value is typed in the form the other part really has, the owner override included: a member's
+   discriminator value takes the owner's enum member (`PetType.cat`) where the owner's enum is the
+   one the property prints, and `null` is a value like the others: kept where the base admits it
+   (a `{ type: "null" }` variant, a nullable enum with `nullable-enums`), left out and named in the
+   warning where it does not.
+4. The bases are read only under `--enum` (only a TypeScript enum intersects with its own members
+   only), each schema once per place: a shared `visited` set per expansion, and the resolved
+   nodes and discriminator omissions memoized per pass. The result is the same.
+5. With `discriminator-values` (opt-in): a declaration counts only if it allows exactly the
+   discriminator's values; `null` is another value, a `const` is its value alone. The patches of
+   one member from several owners compose into one property with the values of all of them,
+   whatever the owners' order (the union lists them in document order).
+   `DISCRIMINATOR_VALUE_NOT_ALLOWED` stays.
+
+Output changes against rc.16 (the release with the regressions): the cases above. Against rc.15:
+the excluded and replaced bases, and `discriminator-values` with `null` and with two owners, print
+as rc.15 did; the `never`s rc.15 had
+(a part with `allOf` and `enum`, a nullable member next to an owner's enum, a `const` next to a
+base enum) now have values. A nullable `const` or enum next to a base that does not admit `null`
+reads `PetMode.a` instead of rc.16's `PetMode.a | null` (the same type once intersected).
+
+Measured on the compat corpus (origin/main against this build, the 1,806 JSON documents, Node
+API): default, `--fix all`, `--enum`, `--enum --exclude-deprecated`, `--enum --enum-values
+--dedupe-enums` and `--enum --conditional-enums --fix all` print the same output and warnings.
+`--enum --fix all` changes 2 documents, both back to the rc.15 output: ix-api.net types two
+discriminator properties by a one-member enum instead of its member (the same type), and
+rebilly.com types the property added to members of two owners by the first owner's enum
+(`CouponRestrictionType.discounts_per_redemption`) instead of the second's, as rc.15 did: the
+second owner no longer reads the first owner's added property as the member's own declaration.
+Both owners `Omit` the property, and both outputs compile. The `never` cases above have no
+instance in the corpus (it runs no callbacks).
+
+Speed: a 22-level `allOf` diamond and a dense cycle of 9 schemas (each an `allOf` of all others)
+took minutes with rc.16 and take tens of milliseconds now (18 levels / 8 schemas: 2.7 s / 7.2 s
+in rc.16, 20 ms now); a test bounds them at 5 s. A 600-schema `allOf` chain takes 260 ms (rc.15
+120 ms, rc.16 3 s): a place still steps into every base of its chain. Real documents under
+`--enum` (median of three, on a loaded machine, so only the ratios count): cloudflare.com 10.8 s
+rc.15, 33.2 s rc.16, 13.0 s now; Microsoft Graph 24.4 / 28.3 / 26.3 s; api.github.com 7.2 /
+8.7 / 7.2 s. Peak memory on Microsoft Graph is the same as origin/main within the run-to-run
+spread (1.0 to 1.1 GB, with and without `--enum`).
+
 ## Review trigger
 
 Upstream merges one of the PRs above with a different default or flag: decide whether to follow

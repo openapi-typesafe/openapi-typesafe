@@ -1,5 +1,5 @@
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
-import { type BaseSchema, expandedBases } from "./base-schemas.js";
+import { type BaseSchema, expandedBases, isReadingBases } from "./base-schemas.js";
 import type { SchemaRequest } from "./schema-rule.js";
 
 /**
@@ -26,15 +26,24 @@ function isInlineItem(item: Schema): boolean {
 /**
  * The inline parts of a schema, as bases of each other: its own keywords first (not its `allOf`,
  * whose items are parts of their own), then each inline `allOf` item with its parts; none for a
- * `$ref` item, which is a base already.
+ * `$ref` item, which is a base already. None where the bases are not read (`isReadingBases`).
  */
 export function inlineParts(
   schema: SchemaObject,
   items: readonly Schema[],
   request: SchemaRequest,
 ): InlineParts {
+  if (!isReadingBases(request.context)) {
+    return [];
+  }
   const inline = { path: request.location.path, slot: request.sharedSlot, isLater: false };
-  const part = (node: unknown): BaseSchema => ({ pointer: null, node, inline, omitted: [] });
+  const part = (node: unknown): BaseSchema => ({
+    pointer: null,
+    node,
+    inline,
+    omitted: [],
+    route: null,
+  });
   const itemParts = items.map((item) =>
     isInlineItem(item) ? expandedBases([part(item)], request.context) : [],
   );

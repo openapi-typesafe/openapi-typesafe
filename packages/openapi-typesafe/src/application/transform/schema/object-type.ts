@@ -6,6 +6,7 @@ import {
 } from "../../../domain/ir/constructors.js";
 import type { IrMember, IrPropertySignature, IrType } from "../../../domain/ir/nodes.js";
 import { toPropertyName } from "../../../domain/ir/property-name.js";
+import { isSameIrType } from "../../../domain/ir/same-type.js";
 import { appendPointer } from "../../../domain/openapi/json-pointer.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { documentEntries } from "../document-entries.js";
@@ -27,6 +28,7 @@ import {
   sharedStepCall,
   type ValueAccess,
 } from "./schema-rule.js";
+import { isExcludedProperty } from "./value-schemas.js";
 
 /** `--read-write-markers`: `$Read<T>` / `$Write<T>`, unless the property is both or neither. */
 function withReadWriteMarker(type: IrType, flags: AccessFlags, options: SchemaOptions): IrType {
@@ -44,8 +46,13 @@ function finishProperty(
   request: SchemaRequest,
 ): IrPropertySignature {
   const location = { ...request.location, path };
-  const transformed =
-    request.context.callbacks.transformProperty(property, schema, location) ?? property;
+  const replaced = request.context.callbacks.transformProperty(property, schema, location);
+  const { callbacks } = request.context;
+  const isGivenBack = replaced !== null && callbacks.isGivenBack?.(replaced) === true;
+  if (replaced !== null && !isGivenBack && !isSameIrType(replaced.type, property.type)) {
+    request.context.replacedTypes?.record(path);
+  }
+  const transformed = replaced ?? property;
   // The original adds the schema's comment after any comment the callback set.
   return withSchemaComment(
     transformed,
@@ -89,14 +96,6 @@ function isOptionalProperty(
   return !isRequired;
 }
 
-function isExcluded(value: Schema, facts: PropertyFacts, request: SchemaRequest): boolean {
-  if (!request.context.options.excludeDeprecated) {
-    return false;
-  }
-  const resolved = facts.ref ? request.context.refs.resolve(facts.ref) : value;
-  return Boolean((resolved as SchemaObject | undefined)?.deprecated);
-}
-
 /** A type, and whether a callback forced the property optional (null: no override). */
 interface CustomResult {
   readonly type: IrType;
@@ -121,6 +120,9 @@ function propertyType(
     ? schemaRefType(ref, request)
     : request.transformNested(value, { ...request.location, path }, propertyCall(request, key));
   const custom = request.context.callbacks.transform(value, request.location);
+  if (custom !== null && !isSameIrType(custom.type, type)) {
+    request.context.replacedTypes?.record(path);
+  }
   return custom === null
     ? { type, isOptional: null }
     : { type: custom.type, isOptional: custom.isOptional || null };
@@ -136,7 +138,7 @@ function propertyMember(
     throw new InvalidPropertyError(request.location.path, key, value);
   }
   const facts = propertyFacts(value, request);
-  if (isExcluded(value, facts, request)) {
+  if (isExcludedProperty(value, request.context)) {
     return null;
   }
   const { options } = request.context;
@@ -251,9 +253,7 @@ export function isKeptProperty(schema: SchemaObject, key: string, request: Schem
   if (!Object.hasOwn(properties, key)) {
     return false;
   }
-  const value = properties[key] as Schema;
-  const isExcludable = request.context.options.excludeDeprecated && typeof value === "object";
-  return !isExcludable || !isExcluded(value, propertyFacts(value, request), request);
+  return !isExcludedProperty(properties[key], request.context);
 }
 
 /**

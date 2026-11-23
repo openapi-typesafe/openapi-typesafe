@@ -160,6 +160,12 @@ export interface SchemaCallbacks {
     schema: unknown,
     location: SchemaLocation,
   ): IrPropertySignature | null;
+  /**
+   * Whether a `postTransform` or `transformProperty` result is the node the callback was given,
+   * read back from TypeScript: a new IR object, maybe with a comment added, but no replacement of
+   * the type (`ReplacedTypes`). Absent: no result is.
+   */
+  isGivenBack?(result: IrType | IrPropertySignature): boolean;
 }
 
 /**
@@ -189,7 +195,7 @@ export interface NotInheritedEnumValues {
   readonly path: string;
   /** The pointer of the base's enum or values. */
   readonly base: string;
-  readonly values: readonly (string | number)[];
+  readonly values: readonly (string | number | null)[];
   /** Both list some value, so the schema is typed by those; else its type is `never`. */
   readonly hasCommonValues: boolean;
 }
@@ -197,6 +203,36 @@ export interface NotInheritedEnumValues {
 /** Where the transformer reports enum values that an `allOf` base never admits. */
 export interface EnumInheritanceReport {
   reportNotInherited(found: NotInheritedEnumValues): void;
+}
+
+/** A schema of the document reached from a pointer by following its `$ref`s (`base-schemas.ts`). */
+export interface ResolvedSchemaNode {
+  readonly pointer: string;
+  readonly node: unknown;
+  /** The targets of the `$ref`s followed after the first pointer. */
+  readonly hops: readonly string[];
+}
+
+/**
+ * What the reader of `allOf` bases found for each pointer, once per pass: it meets the same
+ * pointers at every place below them, and parsing a pointer is the cost of a deep chain.
+ */
+export interface BaseReadings {
+  /** The schema reached from each pointer; null where there is none. */
+  readonly nodes: Map<string, ResolvedSchemaNode | null>;
+  /** The discriminator property an `allOf` item that is this `$ref` leaves out; null for none. */
+  readonly omittedProperties: Map<string, string | null>;
+}
+
+/**
+ * The locations whose type a user callback replaced in this pass (`transform`, `postTransform`,
+ * `transformProperty`). A base's enum member is used at an `allOf` place only where the base is
+ * printed as that enum (`IrReferenceType.baseEnumChoice`), which a replacement undoes.
+ */
+export interface ReplacedTypes {
+  record(path: string | undefined): void;
+  /** Whether a callback replaced the type at `location` or at a location that holds it. */
+  isReplaced(location: string): boolean;
 }
 
 export interface SchemaContext {
@@ -209,4 +245,8 @@ export interface SchemaContext {
   readonly pointerChecks?: RefPointerChecks;
   /** Without it, values an `allOf` base never admits are not reported. */
   readonly enumInheritance?: EnumInheritanceReport;
+  /** Without it, the reader of `allOf` bases reads each pointer again where it meets it. */
+  readonly baseReadings?: BaseReadings;
+  /** Without it, no replacement is recorded, and a base's enum member is always kept. */
+  readonly replacedTypes?: ReplacedTypes;
 }

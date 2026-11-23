@@ -1,6 +1,9 @@
-import { appendPointer, type PointerSegment } from "../../../domain/openapi/json-pointer.js";
+import { appendPointer } from "../../../domain/openapi/json-pointer.js";
+import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { pointerNode, refPointerOf } from "../ref-pointer/pointer-walk.js";
-import type { SchemaContext } from "./schema-context.js";
+import { refWithSiblingsAsAllOf } from "./ref-siblings.js";
+import type { ResolvedSchemaNode, SchemaContext } from "./schema-context.js";
+import { isTypedByValues } from "./value-schemas.js";
 
 /**
  * Where an inline schema is typed: the location path and the slot there
@@ -21,13 +24,39 @@ export interface InlineLocation {
  * (a `$ref` item's schema, or a part of it). Or it is typed inline at the same location and slot
  * as the schema (`inline`, `pointer` null): the own keywords next to an `allOf`, or another inline
  * item of it. `omitted` are the property keys the type leaves out of the schema (`Omit<Pet,
- * "kind">` for a discriminator), at its own level only.
+ * "kind">` for a discriminator), at its own level only. `route` are the targets of the `$ref`s
+ * crossed on the way to it: the printed type of the schema is part of theirs, so a callback that
+ * replaces one of them replaces it too (`BaseEnumChoice`).
  */
 export interface BaseSchema {
   readonly pointer: string | null;
   readonly node: unknown;
   readonly inline: InlineLocation | null;
   readonly omitted: readonly string[];
+  readonly route: Route | null;
+}
+
+/**
+ * The targets of the `$ref`s crossed to reach a base, the last one first; null for none. A list
+ * of shared links, since every step of a deep `allOf` chain adds one.
+ */
+export interface Route {
+  readonly pointer: string;
+  readonly previous: Route | null;
+}
+
+/** The route with more `$ref` targets crossed after it, in order. */
+export function routeThrough(route: Route | null, pointers: readonly string[]): Route | null {
+  return pointers.reduce<Route | null>((previous, pointer) => ({ pointer, previous }), route);
+}
+
+/** The pointers of a route, the first one crossed first. */
+export function routePointers(route: Route | null): string[] {
+  const pointers: string[] = [];
+  for (let stop = route; stop !== null; stop = stop.previous) {
+    pointers.unshift(stop.pointer);
+  }
+  return pointers;
 }
 
 /** No base: a schema the walk types at a place of its own. */
@@ -36,168 +65,184 @@ export const NO_BASE_SCHEMAS: readonly BaseSchema[] = [];
 /** Each `$ref` is followed at most this often, so a cycle of `$ref`s ends. */
 const MAX_REF_HOPS = 32;
 
-/** What reading the bases needs: the document, and the discriminators that omit properties. */
-export type BaseContext = Pick<SchemaContext, "refs" | "discriminators">;
+/** What reading the bases needs: the document, the options, and the discriminators. */
+export type BaseContext = Pick<
+  SchemaContext,
+  "refs" | "discriminators" | "options" | "baseReadings"
+>;
 
-type RefResolver = BaseContext["refs"];
+/**
+ * Whether the bases are read at all: only an `--enum` enum intersects with its own members only
+ * (`baseValuesType`); unions of literals intersect as they should, so without `--enum` no base
+ * changes a type and reading them would only cost time.
+ */
+export function isReadingBases(context: Pick<BaseContext, "options">): boolean {
+  return context.options.enum;
+}
 
-function isObjectNode(node: unknown): node is Readonly<Record<string, unknown>> {
+function isObjectNode(node: unknown): node is SchemaObject {
   return typeof node === "object" && node !== null && !Array.isArray(node);
 }
 
 function refOf(node: unknown): string | undefined {
-  const ref = isObjectNode(node) ? node.$ref : undefined;
+  const ref = isObjectNode(node) ? (node as { readonly $ref?: unknown }).$ref : undefined;
   return typeof ref === "string" ? ref : undefined;
 }
 
-/** The schema at `pointer` once its `$ref`s are followed, and where it is; null as below. */
-function resolvedNode(
-  pointer: string,
-  refs: RefResolver,
-): { readonly pointer: string; readonly node: unknown } | null {
+/**
+ * The `$ref` of a node that the shape rules type by following it, as the generator prints it: not
+ * one that `ref-siblings` types as an `allOf` next to its other keywords (`refSiblingItem`).
+ */
+function followedRefOf(node: unknown, context: BaseContext): string | undefined {
+  const isShaped = isObjectNode(node) && refWithSiblingsAsAllOf(node, context.options) !== null;
+  return isShaped ? undefined : refOf(node);
+}
+
+/**
+ * The schema at `pointer` once its `$ref`s are followed, and where it is; null where the document
+ * has no schema there, or the `$ref`s go round in a cycle.
+ */
+function followedNode(pointer: string, context: BaseContext): ResolvedSchemaNode | null {
+  const hops: string[] = [];
   let current = pointer;
   for (let hop = 0; hop < MAX_REF_HOPS; hop += 1) {
     // The node as the document writes it: `resolve` follows a `$ref` at the end too.
     const pointerParts = refPointerOf(current);
-    const node = pointerParts === null ? undefined : pointerNode(pointerParts, refs);
+    const node = pointerParts === null ? undefined : pointerNode(pointerParts, context.refs);
     if (node === undefined || node === null) {
       return null;
     }
-    const ref = refOf(node);
+    const ref = followedRefOf(node, context);
     if (ref === undefined) {
-      return { pointer: current, node };
+      return { pointer: current, node, hops };
     }
+    hops.push(ref);
     current = ref;
   }
   return null;
 }
 
-/**
- * The pointer of the schema at `pointer` once its `$ref`s are followed; null where the document
- * has no schema there, or the `$ref`s go round in a cycle.
- */
-export function resolvedPointer(pointer: string, refs: RefResolver): string | null {
-  return resolvedNode(pointer, refs)?.pointer ?? null;
+/** A value of `read`, once per key and pass (`SchemaContext.baseReadings`). */
+function memoized<T>(memo: Map<string, T> | undefined, key: string, read: () => T): T {
+  if (memo?.has(key) === true) {
+    return memo.get(key) as T;
+  }
+  const value = read();
+  memo?.set(key, value);
+  return value;
 }
 
-/** A base with its `$ref` followed: an inline `$ref` is a schema typed at its own location. */
-function followed(base: BaseSchema, refs: RefResolver): BaseSchema | null {
-  const ref = base.pointer ?? refOf(base.node);
-  if (ref === undefined) {
+function resolvedNode(pointer: string, context: BaseContext): ResolvedSchemaNode | null {
+  const memo = context.baseReadings?.nodes;
+  return memoized(memo, pointer, () => followedNode(pointer, context));
+}
+
+/** A discriminator owner's property is left out where an `allOf` names it (`allOfItemShape`). */
+function omittedPropertyOf(ref: string, context: BaseContext): string | null {
+  const memo = context.baseReadings?.omittedProperties;
+  return memoized(memo, ref, () => context.discriminators.objectAt(ref)?.propertyName ?? null);
+}
+
+/**
+ * A base with its `$ref` followed: a `$ref` is a schema typed at its own location. A base not
+ * read yet (a `$ref` item: a pointer without a node) is read at its pointer.
+ */
+function followed(base: BaseSchema, context: BaseContext): BaseSchema | null {
+  const isUnread = base.pointer !== null && base.node === undefined;
+  const ref = isUnread ? base.pointer : followedRefOf(base.node, context);
+  if (ref === undefined || ref === null) {
     return base;
   }
-  const resolved = resolvedNode(ref, refs);
-  return resolved === null ? null : { ...resolved, inline: null, omitted: base.omitted };
+  const resolved = resolvedNode(ref, context);
+  if (resolved === null) {
+    return null;
+  }
+  // A property that is a `$ref` holds its target's type: a callback may replace either.
+  const holder = base.pointer === null ? [] : [base.pointer];
+  const crossed = isUnread ? resolved.hops : [...holder, ref, ...resolved.hops];
+  const route = routeThrough(base.route, crossed);
+  const { pointer, node } = resolved;
+  return { pointer, node, inline: null, omitted: base.omitted, route };
 }
 
 /** The `allOf` item at `index` of a base, which the base's type intersects. */
 function allOfItem(base: BaseSchema, item: unknown, index: number, context: BaseContext) {
   const ref = refOf(item);
   if (ref !== undefined) {
-    // A discriminator owner's property is left out where an `allOf` names it (`allOfItemShape`).
-    const property = context.discriminators.objectAt(ref)?.propertyName;
-    const omitted = property === undefined ? base.omitted : [...base.omitted, property];
-    return { base: { pointer: ref, node: item, inline: null, omitted }, isRef: true };
+    const property = omittedPropertyOf(ref, context);
+    const omitted = property === null ? base.omitted : [...base.omitted, property];
+    const route = routeThrough(base.route, [ref]);
+    const refBase: BaseSchema = { pointer: ref, node: undefined, inline: null, omitted, route };
+    return { base: refBase, isRef: true };
   }
   const pointer = base.pointer === null ? null : appendPointer(base.pointer, ["allOf", index]);
-  return { base: { pointer, node: item, inline: base.inline, omitted: base.omitted } };
+  const { inline, omitted, route } = base;
+  return { base: { pointer, node: item, inline, omitted, route } };
 }
 
 /**
- * The parts of a base that TypeScript intersects at its place: the base and its `allOf` items,
- * through `allOf` chains and `$ref`s, each `$ref` once. The parts of `$ref` items come first: the
- * base types its own keywords by the enum of the base it narrows, so the farthest base that
- * declares a value list is the one whose enum the place has.
+ * The `allOf` items the generator types for a node: none where a value rule types it (`const`,
+ * `enum`), which ignores them; with `ref-siblings`, the node's `$ref` as the first one.
  */
-function partsOf(base: BaseSchema, context: BaseContext, visited: ReadonlySet<string>) {
-  const own = followed(base, context.refs);
-  if (own === null || (own.pointer !== null && visited.has(own.pointer))) {
+function allOfItemsOf(node: unknown, context: BaseContext): readonly [unknown, number][] {
+  if (!isObjectNode(node) || isTypedByValues(node)) {
     return [];
   }
-  const seen = own.pointer === null ? visited : new Set([...visited, own.pointer]);
-  const items = isObjectNode(own.node) && Array.isArray(own.node.allOf) ? own.node.allOf : [];
-  const first: BaseSchema[] = [];
-  const last: BaseSchema[] = [];
-  items.forEach((item: unknown, index: number) => {
+  const items = (Array.isArray(node.allOf) ? node.allOf : []).map(
+    (item: unknown, index: number): [unknown, number] => [item, index],
+  );
+  const shapedRef = followedRefOf(node, context) === undefined ? refOf(node) : undefined;
+  // The index of an item is its place in the document's `allOf`; a `$ref` item needs none.
+  return shapedRef === undefined ? items : [[{ $ref: shapedRef }, -1], ...items];
+}
+
+/** One expansion of bases (`expandedBases`): the parts found so far, and the schemas read. */
+interface Expansion {
+  readonly context: BaseContext;
+  readonly parts: BaseSchema[];
+  readonly visited: Set<string>;
+}
+
+/**
+ * Add the parts of a base that TypeScript intersects at its place: the base and its `allOf`
+ * items, through `allOf` chains and `$ref`s. The parts of `$ref` items come first: the base types
+ * its own keywords by the enum of the base it narrows, so the farthest base that declares a value
+ * list is the one whose enum the place has. Each schema is read once per expansion: one met
+ * again was read in full already or is still being read (a cycle), and either way repeating it
+ * would only add parts that are there already, so a diamond or a cycle of `allOf`s stays linear.
+ */
+function addPartsOf(base: BaseSchema, expansion: Expansion): void {
+  const { context, parts, visited } = expansion;
+  const own = followed(base, context);
+  if (own === null || (own.pointer !== null && visited.has(own.pointer))) {
+    return;
+  }
+  if (own.pointer !== null) {
+    visited.add(own.pointer);
+  }
+  const inlineItems: BaseSchema[] = [];
+  for (const [item, index] of allOfItemsOf(own.node, context)) {
     const part = allOfItem(own, item, index, context);
-    (part.isRef === true ? first : last).push(...partsOf(part.base, context, seen));
-  });
-  return [...first, own, ...last];
-}
-
-/** The bases with each schema at most once (a base reached on two `allOf` paths). */
-function distinct(bases: readonly BaseSchema[]): readonly BaseSchema[] {
-  const pointers = new Set<string>();
-  return bases.filter((base) => {
-    if (base.pointer === null) {
-      return true;
+    if (part.isRef === true) {
+      addPartsOf(part.base, expansion);
+    } else {
+      inlineItems.push(part.base);
     }
-    const isNew = !pointers.has(base.pointer);
-    pointers.add(base.pointer);
-    return isNew;
-  });
+  }
+  parts.push(own);
+  for (const item of inlineItems) {
+    addPartsOf(item, expansion);
+  }
 }
 
-/** The parts of each base (`partsOf`), each schema once: what the place intersects. */
+/** The parts of each base (`addPartsOf`), each schema once: what the place intersects. */
 export function expandedBases(
   bases: readonly BaseSchema[],
   context: BaseContext,
 ): readonly BaseSchema[] {
-  return distinct(bases.flatMap((base) => partsOf(base, context, new Set())));
-}
-
-/**
- * The slot of a schema typed at its holder's location next to other schemas
- * (`SchemaRequest.sharedSlot`): the holder's slot and path and the step into it.
- */
-export function slotAfter(slot: string, path: string | undefined, step: readonly unknown[]) {
-  return JSON.stringify([slot, path ?? null, step]);
-}
-
-/** Where an inline base's schema below it is typed: a property's own path, or a shared slot. */
-function inlineAt(inline: InlineLocation, segments: readonly PointerSegment[]): InlineLocation {
-  const [keyword, key] = segments;
-  return keyword === "properties"
-    ? { ...inline, path: appendPointer(inline.path, [String(key)]) }
-    : { ...inline, slot: slotAfter(inline.slot, inline.path, segments) };
-}
-
-/** The schema of a base below it at `segments`; null where the base has none there. */
-function steppedBase(base: BaseSchema, segments: readonly PointerSegment[]): BaseSchema | null {
-  if (base.pointer !== null) {
-    const pointer = appendPointer(base.pointer, segments);
-    return { pointer, node: undefined, inline: null, omitted: [] };
-  }
-  let node = base.node;
-  // Missing segments are skipped, as `appendPointer` skips them for a base in the document.
-  for (const segment of segments.filter((part) => part !== undefined && part !== null)) {
-    const isHolder = isObjectNode(node) || Array.isArray(node);
-    node = isHolder ? (node as Readonly<Record<string, unknown>>)[String(segment)] : undefined;
-  }
-  const inline = base.inline === null ? null : inlineAt(base.inline, segments);
-  return node === undefined ? null : { pointer: null, node, inline, omitted: [] };
-}
-
-/**
- * The bases of the schema at `segments` below the current one (`["properties", "mode"]`,
- * `["items"]`): each base's schema at the same place, where the base has one, and its parts.
- */
-export function baseSchemasAt(
-  bases: readonly BaseSchema[],
-  segments: readonly PointerSegment[],
-  context: BaseContext,
-): readonly BaseSchema[] {
-  if (bases.length === 0) {
-    return NO_BASE_SCHEMAS;
-  }
-  const [keyword, key] = segments;
-  const stepped: BaseSchema[] = [];
+  const expansion: Expansion = { context, parts: [], visited: new Set() };
   for (const base of bases) {
-    const isOmitted = keyword === "properties" && base.omitted.includes(String(key));
-    const next = isOmitted ? null : steppedBase(base, segments);
-    if (next !== null) {
-      stepped.push(next);
-    }
+    addPartsOf(base, expansion);
   }
-  return stepped.length === 0 ? NO_BASE_SCHEMAS : expandedBases(stepped, context);
+  return expansion.parts;
 }

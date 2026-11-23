@@ -96,6 +96,7 @@ function customType(schema: SchemaObject, request: SchemaRequest): IrType | null
   if (custom === null) {
     return null;
   }
+  request.context.replacedTypes?.record(request.location.path);
   return custom.isOptional ? irUnion([custom.type, irKeyword("undefined")]) : custom.type;
 }
 

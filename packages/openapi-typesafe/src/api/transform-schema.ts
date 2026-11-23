@@ -1,4 +1,5 @@
 import type { ts } from "../adapters/type-ast-bridge/typescript-types.js";
+import { withBaseEnumChoicesSettled } from "../application/transform/document/base-enum-choices.js";
 import { documentBody, documentClosing } from "../application/transform/document/document.js";
 import {
   NAMES_THE_OUTPUT_MAY_NEED,
@@ -28,6 +29,7 @@ import {
   type SharedEnumNames,
 } from "../application/transform/footer/shared-enum-names.js";
 import type { RawKeyTypes } from "../application/transform/footer/signature-index.js";
+import type { TransformContext } from "../application/transform/transform-context.js";
 import type { IrDeclaration, IrEnumDeclaration } from "../domain/ir/nodes.js";
 import type { DocumentObject } from "../domain/openapi/document-object.js";
 import { schemaDialectOf } from "../domain/openapi/schema-dialect.js";
@@ -185,6 +187,26 @@ function withTemplateRefs(
   );
 }
 
+/**
+ * The document with the base enum choices settled (`withBaseEnumChoicesSettled`), before the
+ * enum references are narrowed: a choice that keeps its members is an enum request too.
+ */
+function settledChoices(parts: TransformedDocument, context: TransformContext) {
+  const { replacedTypes } = context;
+  if (replacedTypes === undefined) {
+    return parts;
+  }
+  return {
+    body: withBaseEnumChoicesSettled(parts.body, replacedTypes),
+    footer: parts.footer.map((entry) =>
+      isIrDeclaration(entry)
+        ? (withBaseEnumChoicesSettled([entry], replacedTypes)[0] ?? entry)
+        : entry,
+    ),
+    closing: withBaseEnumChoicesSettled(parts.closing, replacedTypes),
+  };
+}
+
 /** One pass over the document: root types, the footer, then the closing declarations. */
 function transformPass(document: DocumentObject, ctx: RunContext): PointerPass {
   const names: RunFooterNames = {
@@ -205,11 +227,8 @@ function transformPass(document: DocumentObject, ctx: RunContext): PointerPass {
   const rawFooter = enumValuesChecked(rawBody, templated, ctx, keyTypes);
   // The closing declarations (an empty `operations`, the paths enum) index no path.
   const rawClosing = documentClosing(document, context, rawFooter.some(isOperations));
-  const parts = withFinalEnumNames(
-    { body: rawBody, footer: rawFooter, closing: rawClosing },
-    names,
-    sharedEnumNamesOf(ctx),
-  );
+  const raw = { body: rawBody, footer: rawFooter, closing: rawClosing };
+  const parts = withFinalEnumNames(settledChoices(raw, context), names, sharedEnumNamesOf(ctx));
   const footer = parts.footer.filter(isIrDeclaration);
   const renamed = { ...parts, body: renameTakenAliases(parts.body, footer, parts.closing) };
   return { parts: renamed, keyTypes, templates };

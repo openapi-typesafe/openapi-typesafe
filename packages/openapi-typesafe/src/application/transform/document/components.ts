@@ -10,6 +10,7 @@ import type {
   IrTypeAliasDeclaration,
 } from "../../../domain/ir/nodes.js";
 import { toPropertyName } from "../../../domain/ir/property-name.js";
+import { isSameIrType } from "../../../domain/ir/same-type.js";
 import {
   COMPONENT_KINDS,
   type ComponentKind,
@@ -65,6 +66,9 @@ function componentMember(
   const location = { path: appendPointer(ROOT_POINTER, ["components", kind, name]), schema: item };
   const type = COMPONENT_TRANSFORMS[kind](item as never, location, context);
   const custom = context.callbacks.transform(item, location);
+  if (custom !== null && !isSameIrType(custom.type, type)) {
+    context.replacedTypes?.record(location.path);
+  }
   const property = irProperty(toPropertyName(name), custom?.type ?? type, {
     isOptional: custom?.isOptional ?? false,
     isReadonly: context.options.immutable,

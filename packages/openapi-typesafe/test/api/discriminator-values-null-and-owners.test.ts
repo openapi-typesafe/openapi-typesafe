@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import openapiTS, { astToString, type OpenAPI3, type OpenAPITSOptions } from "../../src/index.js";
+import { typeErrorsOf } from "../typescript-diagnostics.js";
+
+/**
+ * The `discriminator-values` fix with a member that allows `null` too, a member of two owners,
+ * and an owner whose property is a `--enum` enum (ADR-021, ADR-024).
+ */
+
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+const FIX = { fix: ["discriminator-values"] } as const;
+const ADDED = "discriminator enum property added by openapi-typesafe";
+
+function documentWith(schemas: Record<string, unknown>, version = "3.1.0"): OpenAPI3 {
+  const components = { schemas };
+  return { openapi: version, info: { title: "t", version: "1" }, paths: {}, components } as OpenAPI3;
+}
+
+async function generate(
+  schemas: Record<string, unknown>,
+  options: OpenAPITSOptions,
+  version?: string,
+): Promise<string> {
+  const document = documentWith(structuredClone(schemas), version);
+  return astToString(await openapiTS(document, { silent: true, ...options }));
+}
+
+/** The members of `name`'s type, from its line to the line that closes it. */
+function schemaText(output: string, name: string): string {
+  const start = output.indexOf(`        ${name}: `);
+  return output.slice(start, output.indexOf("\n        };", start));
+}
+
+/** Lines that fail to compile where `schema["kind"]` is `never`. */
+function admitsKind(schema: string): string {
+  return [
+    `type Kind${schema} = components["schemas"]["${schema}"]["kind"];`,
+    `const admitted${schema}: [Kind${schema}] extends [never] ? false : true = true;`,
+  ].join("\n");
+}
+
+function owner(mapping: Record<string, string>) {
+  const mapped = Object.fromEntries(Object.entries(mapping).map(([value, name]) => [value, ref(name).$ref]));
+  const members = [...new Set(Object.values(mapping))].map(ref);
+  return { oneOf: members, discriminator: { propertyName: "kind", mapping: mapped } };
+}
+
+const member = (kind: Record<string, unknown>) => ({ type: "object", properties: { kind } });
+describe("discriminator-values fix, an owner's --enum property and a nullable member", () => {
+  const schemas = {
+    PetType: { type: "string", enum: ["cat", "dog"] },
+    Pet: {
+      type: "object",
+      required: ["kind"],
+      properties: { kind: ref("PetType") },
+      discriminator: {
+        propertyName: "kind",
+        mapping: { cat: ref("Cat").$ref, dog: ref("Dog").$ref },
+      },
+    },
+    Cat: { allOf: [ref("Pet"), member({ type: ["string", "null"], enum: ["cat", null] })] },
+    Dog: { allOf: [ref("Pet"), member({ const: "dog" })] },
+  };
+
+  it("openapiTS types the member's values by the owner's enum members", async () => {
+    const output = await generate(schemas, { enum: true, ...FIX });
+
+    expect(schemaText(output, "Cat")).toContain("kind?: PetType.cat | null;");
+    expect(typeErrorsOf(`${output}\n${admitsKind("Cat")}\n${admitsKind("Dog")}`)).toEqual([]);
+  });
+
+  it("openapiTS types the member by the property's enum without the fix", async () => {
+    const output = await generate(schemas, { enum: true });
+
+    expect(typeErrorsOf(`${output}\n${admitsKind("Cat")}\n${admitsKind("Dog")}`)).toEqual([]);
+  });
+
+  it("openapiTS types an owner's enum member alike where the member is not nullable", async () => {
+    const plain = { ...schemas, Cat: { allOf: [ref("Pet"), member({ enum: ["cat"] })] } };
+
+    const output = await generate(plain, { enum: true, ...FIX });
+
+    expect(schemaText(output, "Cat")).toContain("kind: PetType.cat;");
+    expect(typeErrorsOf(`${output}\n${admitsKind("Cat")}`)).toEqual([]);
+  });
+});

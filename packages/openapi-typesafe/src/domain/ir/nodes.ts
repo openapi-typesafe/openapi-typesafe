@@ -64,6 +64,22 @@ export interface IrReferenceType {
    * the printer ignores it.
    */
   readonly enumValues?: readonly (string | number)[];
+  /**
+   * @internal A base's enum members chosen for values before the run knows that the base is
+   * printed as that enum (`BaseEnumChoice`). Set by the generator only, gone from the run's
+   * output; the printer ignores it.
+   */
+  readonly baseEnumChoice?: BaseEnumChoice;
+}
+
+/**
+ * Where a base's enum is printed (`locations`, generated-type paths), and the type of the values
+ * without that enum (`literals`). A user callback that replaces the type at one of the locations
+ * prints the base without its enum, so the run's end types the values as `literals` then.
+ */
+export interface BaseEnumChoice {
+  readonly locations: readonly string[];
+  readonly literals: IrType;
 }
 
 export interface IrArrayType {

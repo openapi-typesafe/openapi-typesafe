@@ -1,6 +1,7 @@
 import { ERROR_CODES, OpenAPITypesafeError } from "../../../domain/errors.js";
 import { irKeyword } from "../../../domain/ir/constructors.js";
 import type { IrType } from "../../../domain/ir/nodes.js";
+import { isSameIrType } from "../../../domain/ir/same-type.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { schemaRefType } from "../ref-pointer/pointer-type.js";
 import { UNKNOWN_TYPE } from "../shared-types.js";
@@ -130,7 +131,12 @@ function transformWithin(
   call: TransformCall,
 ): IrType {
   const type = shapeWithin(schema, location, context, call);
-  return context.callbacks.postTransform(type, location) ?? type;
+  const replaced = context.callbacks.postTransform(type, location);
+  const isGivenBack = replaced !== null && context.callbacks.isGivenBack?.(replaced) === true;
+  if (replaced !== null && !isGivenBack && !isSameIrType(replaced, type)) {
+    context.replacedTypes?.record(location.path);
+  }
+  return replaced ?? type;
 }
 
 /**

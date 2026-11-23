@@ -1,6 +1,7 @@
 import type { IrType } from "../../../domain/ir/nodes.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
-import { type BaseSchema, baseSchemasAt, slotAfter } from "./base-schemas.js";
+import type { BaseSchema } from "./base-schemas.js";
+import { baseSchemasAt, slotAfter } from "./base-steps.js";
 import type { SchemaContext, SchemaLocation } from "./schema-context.js";
 
 /**

@@ -509,9 +509,18 @@ form the other schema admits it in:
 - A `const` (`mode: { const: a }`), or an enum that `--enum` keeps as a union of literals (one
   that lists `null` without the [`nullable-enums`](./cli.md#nullable-enums) fix, or one without
   `x-enum-*` names under `--conditional-enums`), gets the base enum's members: `PetMode.a`, and
-  `PetMode.a | null` where it lists `null`.
+  `PetMode.a | null` where it lists `null` and the base admits `null` (see below).
 - An enum whose base keeps its values as literals (`mode: { type: [string, "null"], enum: [a, b,
   null] }`) gets those literals: `mode?: "a"`.
+- A base's members are used only where the base is printed as that enum. Where
+  `--exclude-deprecated` drops the base's property, or a Node API callback (`transform`,
+  `postTransform`, `transformProperty`) replaces the type of the base, of its property or of the
+  enum schema, the value keeps its own form (`legacy?: "b"`, `mode?: CatMode`): the printed base
+  has no such enum, and its members would leave the place `never`. A callback that hands back the
+  type it was given replaces nothing.
+- A schema that has both an `allOf` and an `enum` or `const` is typed by its values; its `allOf`
+  is ignored, as upstream does. So such a part is read by its values too: a `const` next to
+  `{ allOf: [$ref: Mode], enum: [a, b] }` gets the members of that part's enum, not of `Mode`.
 - The base's enum is found through what wraps it: a one-item `allOf: [{ $ref }]` (the common way
   to add a `description`), and the variants of an `anyOf` / `oneOf`, such as
   `oneOf: [{ $ref: Status }, { type: "null" }]`. A variant that admits any value of the type
@@ -528,7 +537,10 @@ form the other schema admits it in:
 
 When the property lists values the base does not (`enum: [a, d]`), no value of `Cat` can be
 `d`: the type lists the values both list (`PetMode.a`), and a warning names the values
-(`ENUM_VALUES_NOT_INHERITED`). Without a common value the type stays `never`, as the document
+(`ENUM_VALUES_NOT_INHERITED`). `null` is such a value too: a nullable `const` or enum next to a
+base that does not admit `null` is typed without it (`PetMode.a`, not `PetMode.a | null`), and
+the warning names `null`. Where the base admits it (`oneOf: [enum, { type: "null" }]`, or a
+nullable base enum with [`nullable-enums`](./cli.md#nullable-enums)), `null` stays. Without a common value the type stays `never`, as the document
 says, with the same warning. A property that the `allOf` leaves out of the base (`Omit<Pet,
 "kind">` for a discriminator) keeps its own type. A property that is a `$ref` is typed by its
 target wherever it is used, so it keeps its type too. Without `--enum` the types are unions of

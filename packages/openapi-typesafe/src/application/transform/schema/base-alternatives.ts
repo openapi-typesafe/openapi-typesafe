@@ -3,8 +3,15 @@ import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { generatedLocationOf } from "../ref-pointer/generated-location.js";
 import { type BaseSchema, expandedBases } from "./base-schemas.js";
 import { enumRequest, isTsEnum, tsEnumEntries } from "./enum-declaration.js";
+import { type OwnerEnum, ownerEnumOf } from "./owner-enum.js";
 import type { EnumDeclarationRequest } from "./schema-context.js";
 import { OWN_SLOT, type SchemaRequest } from "./schema-rule.js";
+import {
+  isLiteralEnumNullable,
+  isOpenEnum,
+  isTsEnumNullable,
+  isValueEnum,
+} from "./value-schemas.js";
 
 /**
  * What the type of a base admits at a place, for the values of an enum or `const` there
@@ -22,6 +29,8 @@ export interface ListedAlternative {
   /** `additionalProperties: true` on a string enum: other strings are values too. */
   readonly isOpen: boolean;
   readonly base: BaseSchema;
+  /** The discriminator owner's enum whose members print the values instead of the base's own. */
+  readonly owner?: OwnerEnum;
 }
 
 /** Any value of these JSON types, or of any type (`null`): the base lists none. */
@@ -43,6 +52,9 @@ const VALUE_TYPES: Readonly<Record<string, string>> = {
 
 const NULL_TYPE = "null";
 
+/** A printed `| null`: the value null in any form. */
+const NULL_ALTERNATIVE: AnyValueAlternative = { kind: "any", types: new Set([NULL_TYPE]) };
+
 function isObjectNode(node: unknown): node is SchemaObject {
   return typeof node === "object" && node !== null && !Array.isArray(node);
 }
@@ -63,14 +75,6 @@ function anyValueTypes(schema: SchemaObject): ReadonlySet<string> | null {
     return null;
   }
   return new Set([...(types as string[]), ...(schema.nullable === true ? [NULL_TYPE] : [])]);
-}
-
-/** Whether the enum rule types the schema (`enumRule.matches`): not an object enum. */
-function isValueEnum(schema: SchemaObject): boolean {
-  const isCandidate =
-    Array.isArray(schema.enum) && schema.type !== "object" && !("properties" in schema);
-  const isOpen = "additionalProperties" in schema && Boolean(schema.additionalProperties);
-  return isCandidate && (!isOpen || schema.type === "string");
 }
 
 /**
@@ -95,18 +99,36 @@ export function declarationOf(base: BaseSchema, request: SchemaRequest): EnumDec
   };
 }
 
-function listedEnum(base: BaseSchema, request: SchemaRequest): ListedAlternative {
+/** Whether the enum rule prints the schema with `null`, which it does not list as a value. */
+function isPrintedNullable(schema: SchemaObject, request: SchemaRequest): boolean {
+  const { options } = request.context;
+  return isTsEnum(schema, options)
+    ? isTsEnumNullable(schema, options)
+    : isLiteralEnumNullable(schema);
+}
+
+/**
+ * The values of an enum in the form the enum rule prints them (`enumRule`): the members of the
+ * owner's enum for a discriminator value (`ownerEnumOf`), the members of its own TypeScript enum,
+ * or literals; and `null` where the printed type adds it.
+ */
+function listedEnum(base: BaseSchema, request: SchemaRequest): Alternative[] {
   const schema = base.node as SchemaObject;
   const { options } = request.context;
   const isEnum = isTsEnum(schema, options);
-  const isOpen = "additionalProperties" in schema && Boolean(schema.additionalProperties);
-  return {
+  const values = isEnum
+    ? tsEnumEntries(schema, options).map(([value]) => value)
+    : (schema.enum ?? []);
+  const owner = isEnum ? ownerEnumOf(schema, values, request) : null;
+  const listed: ListedAlternative = {
     kind: "listed",
     form: isEnum ? "enum" : "literal",
-    values: isEnum ? tsEnumEntries(schema, options).map(([value]) => value) : (schema.enum ?? []),
-    isOpen,
+    values,
+    isOpen: isOpenEnum(schema),
     base,
+    ...(owner === null ? {} : { owner }),
   };
+  return isPrintedNullable(schema, request) ? [listed, NULL_ALTERNATIVE] : [listed];
 }
 
 /** A variant of a base's union, as a base of its own (`anyOf/1` of the base). */
@@ -117,13 +139,14 @@ function variantBase(base: BaseSchema, keyword: string, index: number, node: unk
       node,
       inline: null,
       omitted: [],
+      route: base.route,
     };
   }
   const inline = base.inline && {
     ...base.inline,
     path: appendPointer(base.inline.path, [keyword, index]),
   };
-  return { pointer: null, node, inline: inline ?? null, omitted: [] };
+  return { pointer: null, node, inline: inline ?? null, omitted: [], route: base.route };
 }
 
 /** The alternatives of one variant: those of its first part that lists values, else any value. */
@@ -178,7 +201,7 @@ export function alternativesOf(base: BaseSchema, request: SchemaRequest): Altern
     return [{ kind: "listed", form: "literal", values, isOpen: false, base }];
   }
   if (isValueEnum(schema)) {
-    return [listedEnum(base, request)];
+    return listedEnum(base, request);
   }
   return unionAlternatives(base, request);
 }

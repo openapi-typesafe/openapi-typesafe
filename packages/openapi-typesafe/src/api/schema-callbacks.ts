@@ -198,6 +198,8 @@ function legacyCustomType(
 function legacySchemaCallbacks(ctx: GlobalContext): SchemaCallbacks {
   const transform = ctx.transform as LegacyTransform | undefined;
   const postTransform = ctx.postTransform as LegacyPostTransform | undefined;
+  // Results read from the very node a callback was given: it may add a comment in place.
+  const givenBack = new WeakSet<object>();
   return {
     transform: (schema, location) =>
       typeof transform === "function"
@@ -212,12 +214,23 @@ function legacySchemaCallbacks(ctx: GlobalContext): SchemaCallbacks {
         return null;
       }
       warnLegacyCallback(ctx, "postTransform");
-      const result = postTransform(toTypeNode(loadTypeScript(), type), nodeOptions(ctx, location));
-      return result ? readResultType("postTransform", result, location) : null;
+      const node = toTypeNode(loadTypeScript(), type);
+      const result = postTransform(node, nodeOptions(ctx, location));
+      return result
+        ? marked(readResultType("postTransform", result, location), result === node)
+        : null;
     },
     transformProperty: (property, schema, location) =>
-      legacyTransformProperty(ctx, property, schema, location),
+      legacyTransformProperty(ctx, { property, schema, location }, marked),
+    isGivenBack: (result) => givenBack.has(result),
   };
+
+  function marked<T extends object>(result: T, isGivenBack: boolean): T {
+    if (isGivenBack) {
+      givenBack.add(result);
+    }
+    return result;
+  }
 }
 
 function isIrProperty(
@@ -226,11 +239,20 @@ function isIrProperty(
   return typeof property.kind === "string";
 }
 
+/** A `transformProperty` call: the property, its schema and its location. */
+interface PropertyCall {
+  readonly property: IrPropertySignature;
+  readonly schema: unknown;
+  readonly location: SchemaLocation;
+}
+
+/** Marks a result read from the node the callback was given (`isGivenBack`). */
+type GivenBackMark = <T extends object>(result: T, isGivenBack: boolean) => T;
+
 function legacyTransformProperty(
   ctx: GlobalContext,
-  property: IrPropertySignature,
-  schema: unknown,
-  location: SchemaLocation,
+  { property, schema, location }: PropertyCall,
+  marked: GivenBackMark,
 ): IrPropertySignature | null {
   const transformProperty = ctx.transformProperty as LegacyTransformProperty | undefined;
   if (typeof transformProperty !== "function") {
@@ -239,21 +261,19 @@ function legacyTransformProperty(
   warnLegacyCallback(ctx, "transformProperty");
   const ts = loadTypeScript();
   const options = nodeOptions(ctx, location);
-  const result = transformProperty(
-    toPropertySignature(ts, property),
-    schema as SchemaObject,
-    options,
-  );
+  const given = toPropertySignature(ts, property);
+  const result = transformProperty(given, schema as SchemaObject, options);
   if (!result) {
     return null;
   }
   if (isIrProperty(result)) {
     return result;
   }
+  const isGivenBack = result === given;
   // JavaScript callers can return any value, so check the node kind before reading it.
   const converted = ts.isPropertySignature(result) ? fromPropertySignature(ts, result) : null;
   if (converted === null) {
     throw new UnreadablePropertyError(location.path);
   }
-  return converted;
+  return marked(converted, isGivenBack);
 }

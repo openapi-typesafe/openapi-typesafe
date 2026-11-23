@@ -13,7 +13,7 @@ import {
   unionOf,
   withRequiredKeys,
 } from "../type-combinators.js";
-import { type BaseSchema, expandedBases } from "./base-schemas.js";
+import { type BaseSchema, expandedBases, isReadingBases, routeThrough } from "./base-schemas.js";
 import { coreType } from "./core-type.js";
 import { unionItemOf, unionOwnKeywords } from "./discriminated-union.js";
 import {
@@ -191,13 +191,24 @@ function allOfItemType(
  * but for the keys its type leaves out; the union's own keywords of a member are no base.
  */
 function withRefBases(items: readonly Schema[], request: SchemaRequest): SchemaRequest {
+  if (!isReadingBases(request.context)) {
+    return request;
+  }
   const bases = items.flatMap((item): BaseSchema[] => {
     // A boolean item throws where `allOfItemType` meets it, as in the original, not here.
     const isRef = typeof item === "object" && item !== null && isRefItem(item);
     const shape = isRef ? allOfItemShape(item, request) : undefined;
     return shape?.ref === undefined || shape.isOwnKeywords
       ? []
-      : [{ pointer: shape.ref, node: undefined, inline: null, omitted: shape.omitted }];
+      : [
+          {
+            pointer: shape.ref,
+            node: undefined,
+            inline: null,
+            omitted: shape.omitted,
+            route: routeThrough(null, [shape.ref]),
+          },
+        ];
   });
   return withBases(request, expandedBases(bases, request.context));
 }
