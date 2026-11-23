@@ -40,6 +40,15 @@ describe("createNodeFileSystem", () => {
     );
   });
 
+  it("readText of a missing file gives its path as it is, also one that reads as a URL", () => {
+    // Free text would read `http:x@y` as a URL with user info; a path is one location.
+    const file = path.join(workDir, "a,http:x@y", "missing.ts");
+
+    expect(() => createNodeFileSystem().readText(pathToFileURL(file))).toThrow(
+      expect.objectContaining({ details: { file } }),
+    );
+  });
+
   it("isSameFile of one path, also spelled with `..`, is true", () => {
     const file = path.join(workDir, "same.yaml");
 

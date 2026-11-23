@@ -1,5 +1,6 @@
 import { redactCauseSecrets } from "./cause-secrets.js";
 import { redactUrlSecrets } from "./free-text-urls.js";
+import { redactLocationSecrets } from "./url-secrets.js";
 
 /**
  * Typed errors (ENGINEERING_PLAN 4.6, ADR-011). Every expected failure of the generator and the CLI
@@ -61,10 +62,28 @@ export interface OpenAPITypesafeErrorInit {
   readonly message: string;
   readonly details?: ErrorDetails;
   /**
+   * @internal Details that are each one location, a URL or a path as written (`ref`, `source`):
+   * they are hidden by the one-location rule only (url-secrets.ts) and added to `details`.
+   * Free text reads a URL in a different way, so it must not read them again.
+   */
+  readonly locations?: Readonly<Record<string, string>>;
+  /**
    * The lower-level error this one reports, if any (kept as the standard `cause`; a copy with URL
    * secrets hidden when its chain names one, see cause-secrets.ts).
    */
   readonly cause?: unknown;
+}
+
+/** The details with each location of `init` added, hidden by the one-location rule. */
+function withLocations(details: ErrorDetails, init: OpenAPITypesafeErrorInit): ErrorDetails {
+  if (init.locations === undefined) {
+    return details;
+  }
+  const locations = Object.entries(init.locations).map(
+    ([key, location]) => [key, redactLocationSecrets(location)] as const,
+  );
+  // Locations come first, as the errors named them first before they were split out of details.
+  return { ...Object.fromEntries(locations), ...details };
 }
 
 /**
@@ -82,9 +101,9 @@ export class OpenAPITypesafeError extends Error {
     super(message, cause === undefined ? undefined : { cause });
     this.name = "OpenAPITypesafeError";
     this.code = init.code;
-    // Details hold texts that lower-level code gave too (a YAML string, a location), so they hide
-    // URL secrets by the same walk as the cause; details with nothing to hide stay the same object.
-    this.details = redactCauseSecrets(init.details ?? {}) as ErrorDetails;
+    // Details hold texts that lower-level code gave too (a YAML string), so they hide URL secrets
+    // by the same walk as the cause; details with nothing to hide stay the same object.
+    this.details = withLocations(redactCauseSecrets(init.details ?? {}) as ErrorDetails, init);
   }
 }
 

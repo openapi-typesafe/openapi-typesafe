@@ -71,6 +71,22 @@ describe("createRedoclyConfigSource", () => {
   );
 
   it(
+    "load of a broken config gives its path as it is, also one that reads as a URL",
+    async () => {
+      // Free text would read `http:x@y` as a URL with user info; a path is one location.
+      const brokenDir = path.join(workDir, "a,http:x@y");
+      fs.mkdirSync(brokenDir, { recursive: true });
+      const broken = path.join(brokenDir, "redocly.yaml");
+      fs.writeFileSync(broken, "apis: [\n");
+
+      const failure = createRedoclyConfigSource(workDir).load(broken);
+
+      await expect(failure).rejects.toMatchObject({ details: { configPath: broken } });
+    },
+    TIMEOUT,
+  );
+
+  it(
     "load with a lint-ignore file that is no YAML fails with CLI_CONFIG_INVALID",
     async () => {
       const ignoreDir = path.join(workDir, "ignore");

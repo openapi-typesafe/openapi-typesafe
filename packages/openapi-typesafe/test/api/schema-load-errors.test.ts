@@ -266,4 +266,22 @@ describe("the documented details keys (docs/node.md, Errors)", () => {
     expect(error.details).toMatchObject({ ref: "https://***@a.test/b.yaml", reason });
     expect(reasonRow).toContain(`\`${reason}\``);
   });
+
+  it("openapiTS with a refused $ref to a scoped package on a CDN gives its ref as it is", async () => {
+    const ref = "https://unpkg.com/@scope/pkg@1.0.0/openapi.yaml";
+    const schema = { $ref: `${ref}#/X` };
+    const content = { "application/json": { schema } };
+    const responses = { "200": { description: "ok", content } };
+    const document = { openapi: "3.1.0", info: INFO, paths: { "/u": { get: { responses } } } };
+
+    let error: OpenAPITypesafeError | undefined;
+    try {
+      await openapiTS(JSON.stringify(document), { silent: true, remoteRefHosts: ["example.com"] });
+    } catch (thrown) {
+      error = thrown as OpenAPITypesafeError;
+    }
+
+    expect(error).toMatchObject({ code: "SCHEMA_REF_FORBIDDEN", details: { ref } });
+    expect(error?.message).toContain(`Refused to load ${ref}:`);
+  });
 });

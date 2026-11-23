@@ -31,7 +31,7 @@ export class InvalidRefError extends OpenAPITypesafeError {
     super({
       code: ERROR_CODES.SCHEMA_REF_INVALID,
       message: `Error parsing $ref: ${ref}. Is this a valid $ref?`,
-      details: { ref },
+      locations: { ref },
     });
     this.name = "InvalidRefError";
   }

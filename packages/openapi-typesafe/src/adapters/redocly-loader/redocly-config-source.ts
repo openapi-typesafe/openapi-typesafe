@@ -39,7 +39,10 @@ async function loadedConfig(
     throw new OpenAPITypesafeError({
       code: ERROR_CODES.CLI_CONFIG_INVALID,
       message: `Cannot load ${config} or the ${IGNORE_FILE} ${where}: ${reasonOf(error)}`,
-      details: { configPath },
+      // The key is there with or without a config path; a path is hidden as one location.
+      ...(configPath === undefined
+        ? { details: { configPath: undefined } }
+        : { locations: { configPath } }),
       cause: error,
     });
   }
