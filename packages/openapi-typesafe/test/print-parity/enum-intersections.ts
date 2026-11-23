@@ -77,10 +77,15 @@ function valueKey(list: ValueList): string {
   return JSON.stringify([...new Set(list.values.map((value) => JSON.stringify(value)))].sort());
 }
 
-/** The TypeScript enums of one location: the node's own value list and its `allOf` items'. */
-function locationEnums(node: Node, input: ContextInput): ValueList[] {
+/** The parts of one location: the node and its inline `allOf` items, nested `allOf` ones too. */
+function locationParts(node: Node): Node[] {
   const items = Array.isArray(node.allOf) ? node.allOf.filter(isNode) : [];
-  const lists = [node, ...items].map((part) => valueListOf(part, input));
+  return [node, ...items.flatMap(locationParts)];
+}
+
+/** The TypeScript enums of one location: the value lists of all its parts. */
+function locationEnums(node: Node, input: ContextInput): ValueList[] {
+  const lists = locationParts(node).map((part) => valueListOf(part, input));
   return lists.filter((list): list is ValueList => list?.isEnum === true);
 }
 

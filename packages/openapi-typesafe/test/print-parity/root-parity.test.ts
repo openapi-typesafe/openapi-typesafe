@@ -70,7 +70,8 @@ function run(transform: Transform, value: unknown, input: ContextInput, code?: s
  * enum of a path item parameter in a `oneOf` member, whose `--enum-values` type repeats
  * `parameters` inside `Extract`. Seed 287548961: under `--dedupe-enums`, an `allOf` of an empty
  * enum and another enum at one place, where the original deduped the empty part with another
- * schema's empty enum (`dedupesEnumsOfOneLocation`).
+ * schema's empty enum (`dedupesEnumsOfOneLocation`). Seed 438487375: the same under a nested inline
+ * `allOf`, which is still one place. Every failed seed is pinned here (CONTRIBUTING.md).
  */
 const NO_FLAGS = Object.fromEntries(OPTION_KEYS.map((name) => [name, false]));
 
@@ -126,6 +127,38 @@ const EXAMPLES = [
         a: { parameters: [{ in: "query", schema: { additionalProperties: { enum: [] } } }] },
         b: {
           parameters: [{ in: "query", schema: { allOf: [{ enum: [] }, { enum: ["x"] }] } }],
+        },
+      },
+    },
+    {
+      flags: { ...NO_FLAGS, enum: true, dedupeEnums: true },
+      callbacks: 0,
+      path: "#/components/schemas/Root",
+      isFromAdditionalProperties: false,
+      hasDiscriminator: false,
+      handledRefs: [],
+    },
+    undefined,
+  ],
+  [
+    {
+      components: {
+        parameters: {
+          Pet: {
+            name: "q",
+            in: "query",
+            schema: {
+              allOf: [
+                {
+                  allOf: [
+                    { properties: { a: { enum: [] } } },
+                    { enum: [0], "x-enum-descriptions": [] },
+                  ],
+                },
+                { enum: [], "x-enum-descriptions": [] },
+              ],
+            },
+          },
         },
       },
     },
