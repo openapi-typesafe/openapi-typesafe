@@ -148,10 +148,22 @@ describe("redactUrlSecrets", () => {
     ["`http://a?`", "http://a?"],
     ["`http://[`", "http://["],
     ["`http://a/`", "http://a/"],
+  ])("redactUrlSecrets is linear on a long run of %s", (_name, unit) => {
+    const text = unit.repeat(200_000);
+    const startedAt = performance.now();
+
+    redactUrlSecrets(text);
+
+    expect(performance.now() - startedAt).toBeLessThan(1_000);
+  });
+
+  // Each unit here is a URL whose host the URL parser reads, which costs more than the scan, so
+  // fewer units keep the same time bound; a quadratic scan would still take far longer.
+  it.each([
     ["`http:///a@`", "http:///a@"],
     ["`file:///ahttp:`", "file:///ahttp:"],
   ])("redactUrlSecrets is linear on a long run of %s", (_name, unit) => {
-    const text = unit.repeat(200_000);
+    const text = unit.repeat(50_000);
     const startedAt = performance.now();
 
     redactUrlSecrets(text);
