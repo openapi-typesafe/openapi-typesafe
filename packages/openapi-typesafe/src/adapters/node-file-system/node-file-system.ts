@@ -97,7 +97,7 @@ function fileError(code: ErrorCode, verb: string, file: URL, cause: unknown): Op
   return new OpenAPITypesafeError({
     code,
     message: `Cannot ${verb} ${name}: ${causeMessage(cause)}`,
-    locations: { file: name },
+    details: { file: name },
     cause,
   });
 }

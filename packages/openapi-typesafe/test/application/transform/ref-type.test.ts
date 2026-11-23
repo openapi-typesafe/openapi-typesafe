@@ -62,13 +62,6 @@ describe("refType", () => {
     );
   });
 
-  it("InvalidRefError hides its ref detail by the one-location rule", () => {
-    // Free text would read `http:x@y` as a second URL; the location rule reads one URL.
-    const error = new InvalidRefError("https://u:p@h/a,http:x@y/b.yaml");
-
-    expect(error.details.ref).toBe("https://***@h/a,http:x@y/b.yaml");
-  });
-
   it("refType without a pointer throws InvalidRefError with the original message", () => {
     expect(() => refType("other.yaml")).toThrow(new InvalidRefError("other.yaml").message);
     expect(() => refType("#/")).toThrow(InvalidRefError);

@@ -152,7 +152,7 @@ export function loadFailedError(absoluteRef: string, cause: unknown): OpenAPITyp
   return new OpenAPITypesafeError({
     code: ERROR_CODES.SCHEMA_LOAD_FAILED,
     message: causeMessage(cause),
-    locations: { source: absoluteRef },
+    details: { source: redactLocationSecrets(absoluteRef) },
     cause,
   });
 }
@@ -166,8 +166,7 @@ export function parseFailedError(
   return new OpenAPITypesafeError({
     code: ERROR_CODES.SCHEMA_PARSE_FAILED,
     message: causeMessage(cause),
-    details: { format },
-    locations: { source: absoluteRef },
+    details: { format, source: redactLocationSecrets(absoluteRef) },
     cause,
   });
 }
@@ -268,7 +267,6 @@ export function refForbiddenError(ref: string, details: RefRefusalDetails): Open
   return new OpenAPITypesafeError({
     code: ERROR_CODES.SCHEMA_REF_FORBIDDEN,
     message: `Refused to load ${shownRef}: ${limit}`,
-    details,
-    locations: { ref },
+    details: { ref: shownRef, ...details },
   });
 }

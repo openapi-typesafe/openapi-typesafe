@@ -53,23 +53,6 @@ describe("OpenAPITypesafeError", () => {
     expect(kept.details).toBe(clean);
   });
 
-  it("constructor hides a location detail by the one-location rule only", () => {
-    // Free text would read `,http:` as a second URL; one location is one URL.
-    const ref = "https://u:LOCATION-SECRET@h/a,http:x@y/b.yaml?k=1";
-
-    const error = new OpenAPITypesafeError({
-      code: ERROR_CODES.SCHEMA_REF_FORBIDDEN,
-      message: "m",
-      details: { reason: "host-not-allowed" },
-      locations: { ref },
-    });
-
-    expect(error.details).toEqual({
-      reason: "host-not-allowed",
-      ref: "https://***@h/a,http:x@y/b.yaml?***",
-    });
-  });
-
   it("constructor without details or cause gives empty details and no cause", () => {
     const error = new OpenAPITypesafeError({ code: ERROR_CODES.OUTPUT_STALE, message: "stale" });
 
