@@ -25,6 +25,11 @@ type Form = { name: string; isPairs: boolean; make: (entries: Entries) => Header
 
 const SEED = 0x5eed_0041;
 const RUNS = 2000;
+/**
+ * The runs take about a second; a loaded CI runner may take several times that, past the
+ * 5 s default, so each property test has its own limit.
+ */
+const PROPERTY_TIMEOUT_MS = 30_000;
 const BASE_URL = "https://api.example.com";
 const NAMES = ["x-a", "X-A", "x-b", "X-B"] as const;
 const MAX_ENTRIES = 4;
@@ -215,32 +220,40 @@ function levelValue(level: Level, name: string): string | null | undefined {
 }
 
 describe("header levels of random headers in every form", () => {
-  it("GET with random headers at every level sends what the level rule gives", async () => {
-    const random = seededRandom(SEED);
-    for (let run = 0; run < RUNS; run += 1) {
-      const testCase = randomCase(random);
+  it(
+    "GET with random headers at every level sends what the level rule gives",
+    async () => {
+      const random = seededRandom(SEED);
+      for (let run = 0; run < RUNS; run += 1) {
+        const testCase = randomCase(random);
 
-      const sent = await sentHeaders(testCase);
+        const sent = await sentHeaders(testCase);
 
-      expect(sent, describeCase(testCase)).toEqual(modelHeaders(testCase));
-    }
-  });
-
-  it("GET with random headers sends each name as the highest level that gives it sends it", async () => {
-    const random = seededRandom(SEED);
-    for (let run = 0; run < RUNS; run += 1) {
-      const testCase = randomCase(random);
-      const paramLevel: Level = { form: FORMS[0] as Form, entries: testCase.paramTexts };
-
-      const sent = new Map(await sentHeaders(testCase));
-
-      for (const name of new Set(NAMES.map((name) => name.toLowerCase()))) {
-        const levels = [paramLevel, testCase.request, testCase.client];
-        const top = levels.map((level) => levelValue(level, name)).find((v) => v !== undefined);
-        expect(sent.get(name) ?? null, `${name} ${describeCase(testCase)}`).toBe(
-          top === undefined || top === null ? null : sentText(top),
-        );
+        expect(sent, describeCase(testCase)).toEqual(modelHeaders(testCase));
       }
-    }
-  });
+    },
+    PROPERTY_TIMEOUT_MS,
+  );
+
+  it(
+    "GET with random headers sends each name as the highest level that gives it sends it",
+    async () => {
+      const random = seededRandom(SEED);
+      for (let run = 0; run < RUNS; run += 1) {
+        const testCase = randomCase(random);
+        const paramLevel: Level = { form: FORMS[0] as Form, entries: testCase.paramTexts };
+
+        const sent = new Map(await sentHeaders(testCase));
+
+        for (const name of new Set(NAMES.map((name) => name.toLowerCase()))) {
+          const levels = [paramLevel, testCase.request, testCase.client];
+          const top = levels.map((level) => levelValue(level, name)).find((v) => v !== undefined);
+          expect(sent.get(name) ?? null, `${name} ${describeCase(testCase)}`).toBe(
+            top === undefined || top === null ? null : sentText(top),
+          );
+        }
+      }
+    },
+    PROPERTY_TIMEOUT_MS,
+  );
 });

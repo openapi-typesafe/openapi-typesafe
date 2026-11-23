@@ -21,6 +21,11 @@ type Paths = {
 
 const SEED = 0x5eed_0019;
 const RUNS = 1500;
+/**
+ * The runs take about a second; a loaded CI runner may take several times that, past the
+ * 5 s default, so each property test has its own limit.
+ */
+const PROPERTY_TIMEOUT_MS = 30_000;
 const BASE_URL = "https://api.example.com";
 const NAMES = ["x-a", "X-A", "x-b"] as const;
 const CLIENT_HEADERS: readonly Record<string, string>[] = [{}, { "x-a": "c" }, { "X-B": "d" }];
@@ -120,16 +125,20 @@ async function requestOf(clientHeaders: Record<string, string>, init: () => obje
 }
 
 describe("query keys of random header inits", () => {
-  it("queryKeyInit of random header inits gives one key to one set of sent headers", async () => {
-    const random = seededRandom(SEED);
-    const inits = Array.from({ length: RUNS }, () => randomInit(random));
-    for (const clientHeaders of CLIENT_HEADERS) {
-      const sentByKey = new Map<string, string>();
-      for (const init of inits) {
-        const { key, sent } = await requestOf(clientHeaders, init);
-        expect(sent, key).toBe(sentByKey.get(key) ?? sent);
-        sentByKey.set(key, sent);
+  it(
+    "queryKeyInit of random header inits gives one key to one set of sent headers",
+    async () => {
+      const random = seededRandom(SEED);
+      const inits = Array.from({ length: RUNS }, () => randomInit(random));
+      for (const clientHeaders of CLIENT_HEADERS) {
+        const sentByKey = new Map<string, string>();
+        for (const init of inits) {
+          const { key, sent } = await requestOf(clientHeaders, init);
+          expect(sent, key).toBe(sentByKey.get(key) ?? sent);
+          sentByKey.set(key, sent);
+        }
       }
-    }
-  });
+    },
+    PROPERTY_TIMEOUT_MS,
+  );
 });
