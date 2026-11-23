@@ -1,7 +1,7 @@
 import type { IrDeclaration, IrReferenceType, IrType } from "../../../domain/ir/nodes.js";
 import { unionOf } from "../type-combinators.js";
 import { type OthersByNode, othersByNode } from "./choice-places.js";
-import { EnumPresence, joinedAll, type Presence } from "./enum-presence.js";
+import { EnumPresence, type Presence } from "./enum-presence.js";
 import { type IrNodeRecord, mappedIrNodes } from "./ir-nodes-mapped.js";
 import { NestedReads } from "./nested-reads.js";
 import { PrintedTypes } from "./printed-places.js";
@@ -62,7 +62,7 @@ class ChoiceSettlement {
   formOf(choice: ChoiceNode): Form {
     const read = () => {
       const found = this.others.get(choice) ?? [];
-      return formFrom(joinedAll(found.map((item) => this.enums.presenceIn(item, choice.name))));
+      return formFrom(this.enums.presenceInAll(found, choice.name));
     };
     return this.reads.once(choice, read, FORM_FALLBACKS);
   }

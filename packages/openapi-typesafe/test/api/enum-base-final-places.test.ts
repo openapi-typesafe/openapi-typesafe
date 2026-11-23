@@ -104,3 +104,15 @@ describe("--enum base members settled in records and arrays", () => {
     expect(output).toContain("mode?: PetMode.a;");
   });
 });
+
+describe("--enum base members settled next to union variants", () => {
+  it("openapiTS keeps each variant's members where a callback replaced another type", async () => {
+    const kindOf = (value: string) => ({ properties: { kind: { type: "string", enum: [value] } } });
+    const kind = { type: "string", enum: ["ip", "identity"] };
+    const rule = { oneOf: [ref("Ip"), ref("Identity")], properties: { kind } };
+
+    const output = await generate({ Ip: kindOf("ip"), Identity: kindOf("identity"), Rule: rule });
+
+    expect(output).toContain("kind?: IpKind | IdentityKind;");
+  });
+});

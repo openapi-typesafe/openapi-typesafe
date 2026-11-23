@@ -210,6 +210,121 @@ describe("--enum $ref variants as bases", () => {
   });
 });
 
+describe("--enum inline variants as bases", () => {
+  const OWN_C = objectOf({ mode: { type: "string", enum: ["c"] } });
+
+  it("openapiTS types a value by the enum an inline variant of the place prints", async () => {
+    const cat = { oneOf: [ref("Pet"), OWN_C], ...constMode("c") };
+
+    const { output } = await run({ Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe("PetMode.c | CatOneOf1Mode");
+    expectAdmits(output, "c");
+  });
+
+  it("openapiTS reads an inline variant of an allOf base at its pointer", async () => {
+    const mid = { oneOf: [OWN_C], ...constMode("c") };
+    const cat = { allOf: [ref("Mid")], ...constMode("c") };
+
+    const { output } = await run({ Mid: mid, Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe("MidOneOf0Mode");
+    expectAdmits(output, "c");
+  });
+
+  it("openapiTS reads an inline variant of an inline allOf item where it is typed", async () => {
+    const item = { oneOf: [OWN_C], ...constMode("c") };
+    const cat = { allOf: [item], ...constMode("c") };
+
+    const { output } = await run({ Cat: cat });
+
+    expectAdmits(output, "c");
+  });
+
+  it("openapiTS reads each inline variant of the place as a variant of its own", async () => {
+    const cat = { oneOf: [SCHEMAS.Text, OWN_C], ...constMode("c") };
+
+    const { output } = await run({ Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe('"c" | CatOneOf1Mode');
+  });
+
+  it("openapiTS reads each inline variant of an allOf base as a variant of its own", async () => {
+    const mid = { oneOf: [SCHEMAS.Text, OWN_C], ...constMode("c") };
+    const cat = { allOf: [ref("Mid")], ...constMode("c") };
+
+    const { output } = await run({ Mid: mid, Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe('"c" | MidOneOf1Mode');
+  });
+
+  it("openapiTS types each value only by the inline variants that list it", async () => {
+    const only = (value: string) => objectOf({ mode: { type: "string", enum: [value] } });
+    const mode = { type: "string", enum: ["a", "c"] };
+    const cat = { oneOf: [only("a"), only("c")], properties: { mode } };
+
+    const { output } = await run({ Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe("CatOneOf0Mode | CatOneOf1Mode");
+    expectAdmits(output, "a");
+  });
+
+  it("openapiTS reads an anyOf inline variant that anyof-properties intersects", async () => {
+    const cat = { anyOf: [ref("Pet"), OWN_C], ...constMode("c") };
+
+    const { output } = await run({ Cat: cat }, ["anyof-properties"]);
+
+    expect(modeOf(output, "Cat")).toBe("PetMode.c | CatAnyOf1Mode");
+  });
+});
+
+describe("--enum a base two variants share", () => {
+  const WRAPPERS = { First: { allOf: [ref("Pet")] }, Second: { allOf: [ref("Pet")] } };
+  const nullable = (values: readonly string[]) => ({
+    type: ["string", "null"],
+    enum: [...values, null],
+  });
+  const KIND_A_B = { type: "string", enum: ["a", "b"] };
+  // A base that prints literals (its enum lists null), shared by both variants: the first reads
+  // it inside an inline `allOf`, the second narrows it to "b" by an inline item.
+  const SHARED_LITERALS = {
+    Base: objectOf({ mode: nullable(["a", "b"]) }),
+    CatBase: objectOf({ mode: nullable(["a"]) }),
+    CatPet: { allOf: [ref("CatBase"), { allOf: [ref("Base")] }] },
+    DogPet: { allOf: [ref("Base"), objectOf({ mode: { type: "string", enum: ["b"] } })] },
+  };
+
+  it("openapiTS reads a base two variants share for each of them", async () => {
+    const cat = { oneOf: [ref("First"), ref("Second")], ...constMode("c") };
+
+    const { output } = await run({ ...WRAPPERS, Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe("PetMode.c");
+    expectAdmits(output, "c");
+  });
+
+  it("openapiTS types a value only one sharing variant admits as that variant prints it", async () => {
+    const shared = SHARED_LITERALS;
+    const cat = { oneOf: [ref("CatPet"), ref("DogPet")], properties: { mode: KIND_A_B } };
+
+    const { output } = await run({ ...shared, Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe('"a" | "b"');
+    expectAdmits(output, "a");
+    expectAdmits(output, "b");
+  });
+
+  it("openapiTS types a value alike in either order of the variants that share a base", async () => {
+    const forward = { oneOf: [ref("CatPet"), ref("DogPet")], properties: { mode: KIND_A_B } };
+    const backward = { oneOf: [ref("DogPet"), ref("CatPet")], properties: { mode: KIND_A_B } };
+
+    const first = await run({ ...SHARED_LITERALS, Cat: forward });
+    const second = await run({ ...SHARED_LITERALS, Cat: backward });
+
+    expect(modeOf(second.output, "Cat")).toBe(modeOf(first.output, "Cat"));
+  });
+});
+
 describe("--enum choices of other places next to a variant's", () => {
   it("openapiTS keeps the members of an allOf base where two bases disagree", async () => {
     const both = { allOf: [ref("Pet"), ref("Literal"), constMode("a")] };

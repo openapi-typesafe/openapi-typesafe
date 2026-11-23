@@ -237,6 +237,21 @@ describe("baseEnumChoiceSettler: the steps from an intersection to the choice", 
     expect(settledCat(others, cat(choice()))).toEqual(cat(MEMBERS));
   });
 
+  it("baseEnumChoiceSettler keeps the members where each variant of a union prints its enum", () => {
+    const pet = irUnion([withMode(irReference("PetMode")), withMode(irReference("OtherMode"))]);
+    const cat = (mode: IrType) => irIntersection([schemaOf("Pet"), withMode(mode)]);
+
+    expect(settledCat({ Pet: pet }, cat(choice()))).toEqual(cat(MEMBERS));
+  });
+
+  it("baseEnumChoiceSettler steps into each variant of a union below the intersection", () => {
+    const inner = (mode: IrType) => irObject([property("inner", withMode(mode))]);
+    const pet = irUnion([inner(irReference("PetMode")), inner(irReference("OtherMode"))]);
+    const cat = (mode: IrType) => irIntersection([schemaOf("Pet"), inner(mode)]);
+
+    expect(settledCat({ Pet: pet }, cat(choice()))).toEqual(cat(MEMBERS));
+  });
+
   it("baseEnumChoiceSettler reads an index signature by the index step, not by its key", () => {
     const pet = irObject([
       property("key", withMode(LITERALS_RAW)),

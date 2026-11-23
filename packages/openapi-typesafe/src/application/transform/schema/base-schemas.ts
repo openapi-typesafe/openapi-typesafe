@@ -150,36 +150,69 @@ const INTERSECTED_KEYWORDS = [
   "allOf",
 ] as const;
 
+/** A variant of a union intersected with a node's own keywords: its keyword, index and schema. */
+interface IntersectedVariant {
+  readonly keyword: "anyOf" | "oneOf";
+  readonly index: number;
+  readonly node: unknown;
+}
+
 /**
- * The `$ref` variants of the unions that a node's type intersects with its own keywords and
- * `allOf` (`variantsType`): `oneOf`, and `anyOf` where `anyof-properties` intersects it (for a
- * `type` list, in each listed type). None where a value rule types the node, or nothing is
- * intersected with the union.
+ * The variants of the unions that a node's type intersects with its own keywords and `allOf`
+ * (`variantsType`): `oneOf`, and `anyOf` where `anyof-properties` intersects it (for a `type`
+ * list, in each listed type). None where a value rule types the node, or nothing is intersected
+ * with the union.
  */
-export function intersectedVariantRefs(
+function intersectedVariants(
   node: unknown,
   context: Pick<BaseContext, "options">,
-): string[] {
+): IntersectedVariant[] {
   const isIntersected =
     isObjectNode(node) && INTERSECTED_KEYWORDS.some((keyword) => node[keyword] !== undefined);
   if (!isIntersected || isTypedByValues(node)) {
     return [];
   }
   const anyOf = context.options.fixes.has(FIX.ANYOF_PROPERTIES) ? (node.anyOf ?? []) : [];
-  return [...anyOf, ...(node.oneOf ?? [])].flatMap((variant) => refOf(variant) ?? []);
+  const listed = (keyword: "anyOf" | "oneOf", items: readonly unknown[]) =>
+    items.map((item, index): IntersectedVariant => ({ keyword, index, node: item }));
+  return [...listed("anyOf", anyOf), ...listed("oneOf", node.oneOf ?? [])];
 }
 
-/** A `$ref` variant of a base (`intersectedVariantRefs`), inside the base's `| null`. */
-export function variantRefBase(base: BaseSchema, ref: string): BaseSchema {
+/**
+ * An inline variant of a base: at the base's pointer, or typed inline at the base's location with
+ * the variant's steps added to its path (`variantTypes`). Its key names it among the variants.
+ */
+function inlineVariantBase(base: BaseSchema, variant: IntersectedVariant): BaseSchema {
+  const steps = [variant.keyword, variant.index];
   const isInNullable = isNullWrapped(base);
-  return {
-    pointer: ref,
-    node: undefined,
-    inline: null,
-    omitted: base.omitted,
-    isInNullable,
-    variant: ref,
-  };
+  const { omitted, node } = { omitted: base.omitted, node: variant.node };
+  if (base.pointer !== null) {
+    const pointer = appendPointer(base.pointer, steps);
+    return { pointer, node, inline: null, omitted, isInNullable, variant: pointer };
+  }
+  const path = appendPointer(base.inline?.path, steps);
+  const inline = base.inline === null ? null : { ...base.inline, path };
+  const key = JSON.stringify([base.inline?.slot ?? null, path]);
+  return { pointer: null, node, inline, omitted, isInNullable, variant: key };
+}
+
+/**
+ * The variants of a base's unions as bases (`intersectedVariants`), each inside the base's
+ * `| null`: a `$ref` variant at its target, an inline one where it is typed.
+ */
+export function variantBases(
+  base: BaseSchema,
+  context: Pick<BaseContext, "options">,
+): BaseSchema[] {
+  return intersectedVariants(base.node, context).map((variant) => {
+    const ref = refOf(variant.node);
+    if (ref === undefined) {
+      return inlineVariantBase(base, variant);
+    }
+    const { omitted } = base;
+    const isInNullable = isNullWrapped(base);
+    return { pointer: ref, node: undefined, inline: null, omitted, isInNullable, variant: ref };
+  });
 }
 
 /**

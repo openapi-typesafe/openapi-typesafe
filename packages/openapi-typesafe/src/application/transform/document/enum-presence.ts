@@ -59,16 +59,26 @@ export class EnumPresence {
   }
 
   presenceIn(found: Found, name: string): Presence {
-    if (found.kind === "type") {
-      return this.presenceOf(found.type, name);
+    switch (found.kind) {
+      case "type":
+        return this.presenceOf(found.type, name);
+      case "place":
+        return this.presenceAt(found.steps, name);
+      case "variants":
+        return joinedAny(found.items.map((parts) => this.presenceInAll(parts, name)));
+      default:
+        return "opaque";
     }
-    return found.kind === "place" ? this.presenceAt(found.steps, name) : "opaque";
+  }
+
+  /** What the parts of an intersection show together. */
+  presenceInAll(parts: readonly Found[], name: string): Presence {
+    return joinedAll(parts.map((part) => this.presenceIn(part, name)));
   }
 
   /** What the types at a place show: the parts it intersects, together. */
   private presenceAt(steps: readonly PlaceStep[], name: string): Presence {
-    const read = () =>
-      joinedAll(this.printed.foundAt(steps).map((found) => this.presenceIn(found, name)));
+    const read = () => this.presenceInAll(this.printed.foundAt(steps), name);
     // A place met again while it is read adds nothing to what is read already.
     const fallbacks = { cycle: "neutral", cut: "opaque" } as const;
     return this.reads.once(JSON.stringify(["enum", name, steps]), read, fallbacks);

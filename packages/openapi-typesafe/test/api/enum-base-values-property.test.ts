@@ -1,5 +1,5 @@
 import fc from "fast-check";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 import { createDocumentRun } from "../../src/api/document-run.js";
 import { defaultGeneratorPorts } from "../../src/api/openapi-ts.js";
 import transformSchema from "../../src/api/transform-schema.js";
@@ -7,7 +7,7 @@ import { astToString, type OpenAPI3 } from "../../src/index.js";
 import { RecordingDeprecations } from "../fakes/recording-deprecations.js";
 import { typeErrorsOf } from "../typescript-diagnostics.js";
 import { heldType } from "./enum-base-holders.js";
-import { CASE, type Case, documentOf, expectedOf, optionsOf } from "./enum-base-values-cases.js";
+import { CASE, type Case, documentOf, expectedOf, isMembersOnly, optionsOf } from "./enum-base-values-cases.js";
 
 /**
  * A seeded property over the forms an `allOf` base and a value next to it take under `--enum`:
@@ -17,7 +17,10 @@ import { CASE, type Case, documentOf, expectedOf, optionsOf } from "./enum-base-
  * the value's form, `--exclude-deprecated`, the `nullable-enums` fix, and Node API callbacks that
  * replace, wrap or leave the base (IR and legacy ones), and where the narrowing schema is held:
  * a component, a record value, a nested record, an array, an operation or a component response
- * or request body (`enum-base-holders.ts`). All cases compile in one program, so the
+ * or request body (`enum-base-holders.ts`); where the base is held (a component, an array's
+ * `items`, a `$defs` entry); and a `oneOf` of two variants that share the base, in either order.
+ * Where the base still prints its enum, the value is typed by its members alone, with no literal
+ * next to them (that one only the printed text shows). All cases compile in one program, so the
  * run stays within the PR budget.
  */
 
@@ -67,19 +70,44 @@ function caseSource(output: string, index: number, sample: Case): string {
   return `namespace Case${index} {\n${output}\n${check}\n}`;
 }
 
+/**
+ * A union of enum members and literals (`PetMode.a | "a"`, `(PetMode.a) | ("a")`): TypeScript
+ * intersects the literal away next to the base, so only the printed text shows it.
+ */
+const BOTH_FORMS_RE = /\w\.\w+\)? \| \(?"/;
+
+/** The cases whose output types a value in both forms where the base prints its members. */
+function bothFormCases(outputs: readonly string[], samples: readonly Case[]): string[] {
+  return samples.flatMap((sample, index) =>
+    isMembersOnly(sample) && BOTH_FORMS_RE.test(outputs[index] ?? "") ? [`Case${index} both`] : [],
+  );
+}
+
 /** The case each error names, or the error itself where it names none. */
 function failedCases(errors: readonly string[]): string[] {
   return errors.map((error) => /Case\d+ \w+/.exec(error)?.[0] ?? error);
 }
 
 describe("--enum values next to allOf bases, seeded property", () => {
-  it("openapiTS types exactly the values both parts admit", async () => {
-    const samples = fc.sample(CASE, { seed: SEED, numRuns: CASES });
-    const outputs = await Promise.all(samples.map(generated));
+  const samples = fc.sample(CASE, { seed: SEED, numRuns: CASES });
+  let outputs: readonly string[] = [];
 
+  // Both properties read the same outputs: each case is generated once.
+  beforeAll(async () => {
+    outputs = await Promise.all(samples.map(generated));
+  });
+
+  it("openapiTS types exactly the values both parts admit", () => {
     const source = outputs.map((text, index) => caseSource(text, index, samples[index] as Case));
+
     const errors = typeErrorsOf(source.join("\n"));
 
     expect(failedCases(errors)).toEqual([]);
+  });
+
+  it("openapiTS types the values by the members alone where the base prints its enum", () => {
+    const found = bothFormCases(outputs, samples);
+
+    expect(found).toEqual([]);
   });
 });

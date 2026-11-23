@@ -6,7 +6,7 @@ import { requirableRefType } from "../ref-pointer/pointer-type.js";
 import { UNKNOWN_TYPE } from "../shared-types.js";
 import { intersectionOf, nullableOf, omitKeys, withRequiredKeys } from "../type-combinators.js";
 import { expandedBases } from "./base-parts.js";
-import { intersectedVariantRefs, isReadingBases } from "./base-schemas.js";
+import { isReadingBases, variantBases } from "./base-schemas.js";
 import type { BaseSchema } from "./base-types.js";
 import { coreType } from "./core-type.js";
 import { unionItemOf, unionOwnKeywords } from "./discriminated-union.js";
@@ -182,9 +182,14 @@ function refBase(pointer: string, omitted: readonly string[], variant: string | 
   return { pointer, node: undefined, inline: null, omitted, isInNullable: false, variant };
 }
 
-/** The `$ref` variants as bases (`variant`): each variant is intersected with the place. */
-function variantRefBases(schema: SchemaObject, request: SchemaRequest): BaseSchema[] {
-  return intersectedVariantRefs(schema, request.context).map((ref) => refBase(ref, [], ref));
+/**
+ * The variants of the place's unions as bases (`variant`): each variant is intersected with the
+ * place. An inline one is typed at the place's location, below it (`variantTypes`).
+ */
+function placeVariantBases(schema: SchemaObject, request: SchemaRequest): BaseSchema[] {
+  const inline = { path: request.location.path, slot: request.sharedSlot, isLater: false };
+  const place = { pointer: null, node: schema, inline, omitted: [], isInNullable: false };
+  return variantBases({ ...place, variant: null }, request.context);
 }
 
 /**
@@ -200,7 +205,7 @@ function withRefBases(
   if (!isReadingBases(request.context)) {
     return request;
   }
-  const bases = [...allOfRefBases(items, request), ...variantRefBases(schema, request)];
+  const bases = [...allOfRefBases(items, request), ...placeVariantBases(schema, request)];
   return withBases(request, expandedBases(bases, request.context));
 }
 

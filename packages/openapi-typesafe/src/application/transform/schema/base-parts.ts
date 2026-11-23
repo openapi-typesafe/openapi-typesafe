@@ -3,8 +3,7 @@ import {
   allOfItemsOf,
   type BaseContext,
   followed,
-  intersectedVariantRefs,
-  variantRefBase,
+  variantBases,
 } from "./base-schemas.js";
 import type { BasePart, BaseParts, BaseSchema } from "./base-types.js";
 import type { BaseReadings } from "./schema-context.js";
@@ -139,7 +138,9 @@ export function variantGroupsOf(
 /** A list met while it is read: its stack depth, or `SKIPPED` once read and not shared. */
 const SKIPPED = -1;
 
-/** One expansion (`expandedBases`): the schemas met so far, and how deep it is. */
+/**
+ * One expansion (`expandedBases`): the schemas met so far (`metKey`), and how deep it is.
+ */
 interface Expansion {
   readonly context: BaseContext;
   readonly met: Map<string, number>;
@@ -159,6 +160,14 @@ interface Frame {
 /** The key of a base's parts: its pointer, and what it carries from the bases that hold it. */
 function partsKey(base: BaseSchema): string {
   return JSON.stringify([base.pointer, base.omitted, base.isInNullable, base.variant]);
+}
+
+/**
+ * The key of a schema met in one expansion: its pointer and the union variant it is read for. A
+ * base two variants share is read for each of them, since each variant decides its own form.
+ */
+function metKey(base: BaseSchema): string {
+  return JSON.stringify([base.pointer, base.variant]);
 }
 
 function readings(context: BaseContext): BaseReadings | undefined {
@@ -184,7 +193,7 @@ function addPartsOf(base: BaseSchema, expansion: Expansion, frame: Frame): void 
   }
   const key = partsKey(own);
   const shared = readings(expansion.context)?.parts.get(key);
-  const met = expansion.met.get(own.pointer);
+  const met = expansion.met.get(metKey(own));
   if (shared !== undefined) {
     frame.items.push(shared);
   } else if (met !== undefined) {
@@ -197,12 +206,12 @@ function addPartsOf(base: BaseSchema, expansion: Expansion, frame: Frame): void 
 /** Add the parts of a base read at a pointer, and share them where they hold at any place. */
 function addReadParts(own: BaseSchema, key: string, expansion: Expansion, frame: Frame): void {
   const depth = expansion.depth;
-  expansion.met.set(own.pointer as string, depth);
+  expansion.met.set(metKey(own), depth);
   expansion.depth += 1;
   const inner: Frame = { items: [], lowest: Number.POSITIVE_INFINITY };
   addOwnParts(own, expansion, inner);
   expansion.depth -= 1;
-  expansion.met.set(own.pointer as string, SKIPPED);
+  expansion.met.set(metKey(own), SKIPPED);
   const parts: BaseParts = { items: inner.items, hasInline: false };
   // Only a schema read below this one (a cycle back to it) is left out: the parts always hold.
   if (inner.lowest >= depth) {
@@ -227,8 +236,8 @@ function addOwnParts(own: BaseSchema, expansion: Expansion, frame: Frame): void 
       inlineItems.push(part.base);
     }
   }
-  for (const ref of intersectedVariantRefs(own.node, expansion.context)) {
-    addPartsOf(variantRefBase(own, ref), expansion, frame);
+  for (const variant of variantBases(own, expansion.context)) {
+    addPartsOf(variant, expansion, frame);
   }
   frame.items.push(own);
   for (const item of inlineItems) {

@@ -10,6 +10,7 @@ import {
 } from "./base-alternatives.js";
 import { isBaseParts, partsOf, variantGroupsOf } from "./base-parts.js";
 import type { BaseParts, BaseSchema } from "./base-types.js";
+import { distinctTypes, typedGroups } from "./base-value-groups.js";
 import { MISSING, OWN, targetAt, type ValueTarget } from "./base-value-targets.js";
 import { ownerMembersType } from "./owner-enum.js";
 import type { SchemaRequest } from "./schema-rule.js";
@@ -169,30 +170,6 @@ function targetsOf(decisions: Decisions, index: number): readonly ValueTarget[] 
   return admitted.length === 0 ? [OWN] : admitted;
 }
 
-/** How the values of one group are typed: in their own form, or as a base lists them. */
-type GroupKey = ListedAlternative | { readonly kind: "own" };
-
-/**
- * The values the decisions type, grouped by how they are typed, in the order of their first value:
- * a union lists the values as the document does. Missing values and `null` are in no group, and a
- * value is in a group once.
- */
-function typedGroups(values: readonly unknown[], decisions: Decisions) {
-  const groups = new Map<GroupKey, unknown[]>();
-  values.forEach((value, index) => {
-    const keys = new Set<GroupKey>();
-    for (const target of value === null ? [] : targetsOf(decisions, index)) {
-      if (target.kind !== "missing") {
-        keys.add(target.kind === "listed" ? target.alternative : target);
-      }
-    }
-    for (const key of keys) {
-      groups.set(key, [...(groups.get(key) ?? []), value]);
-    }
-  });
-  return groups;
-}
-
 /** The values of one group as a base lists them. */
 function listedType(alternative: ListedAlternative, values: unknown[], request: SchemaRequest) {
   if (alternative.form === "literal") {
@@ -278,9 +255,11 @@ export function baseValuesType(
   // away, and the warning names it (ADR-021).
   const isNullKept = nullIndex !== -1;
   const isNullCommon = isNullKept && !targetsOf(decisions, nullIndex).includes(MISSING);
-  const types = [...typedGroups(values, decisions)].flatMap(([key, grouped]) =>
-    key.kind === "own" ? ownType(grouped) : listedType(key, grouped, request),
+  const grouped = typedGroups(values, (index) => targetsOf(decisions, index)).flatMap(
+    ({ target, values: typed }) =>
+      target.kind === "own" ? ownType(typed) : listedType(target, typed, request),
   );
+  const types = distinctTypes(grouped);
   const [decision] = decisions.items;
   if (!decisions.isOfVariants && decision !== undefined) {
     reportMissing(decision, values, request, types.length > 0 || isNullCommon);

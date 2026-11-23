@@ -81,14 +81,18 @@ function targetAtSibling(value: unknown, alternatives: readonly Alternative[]): 
   return target === MISSING ? OWN : target;
 }
 
-/** The target of a value at a base typed at its own location, or at an inline schema. */
+/**
+ * The target of a value at a base typed at its own location, or at an inline schema. An inline
+ * union variant is read as a base: a value it does not list is no value of that variant, which
+ * another variant may admit (`variantDecisions`).
+ */
 export function targetAt(
   base: BaseSchema,
   value: unknown,
   alternatives: readonly Alternative[],
   form: ValueForm,
 ): ValueTarget {
-  return base.pointer === null
+  return base.pointer === null && base.variant === null
     ? targetAtSibling(value, alternatives)
     : targetAtBase(value, alternatives, form);
 }

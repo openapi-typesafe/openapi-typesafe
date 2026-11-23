@@ -24,10 +24,15 @@ export type PlaceStep =
   | { readonly kind: "element" }
   | { readonly kind: "tupleElement"; readonly index: number };
 
-/** What a step finds: a type, another place (its steps from a declaration), or an unread part. */
+/**
+ * What a step finds: a type, another place (its steps from a declaration), an unread part, or
+ * what each variant of a union finds (`variants`): a value of the union is a value of one of them.
+ * A list of founds is what the parts of an intersection find: a value is a value of each.
+ */
 export type Found =
   | { readonly kind: "type"; readonly type: IrType }
   | { readonly kind: "place"; readonly steps: readonly PlaceStep[] }
+  | { readonly kind: "variants"; readonly items: readonly (readonly Found[])[] }
   | { readonly kind: "opaque" };
 
 const OPAQUE: Found = { kind: "opaque" };
@@ -80,21 +85,33 @@ function propertyNameText(name: IrPropertyName): string {
   return name.kind === "string" ? name.value : name.text;
 }
 
-/** The step an index of an indexed access takes: a string key, or `string` (a record value). */
+/**
+ * The step an index of an indexed access takes: a string key, `string` (a record value), or
+ * `number` (an array or tuple element, as `X[number]` reads an `items` schema).
+ */
 function indexStep(index: IrType): PlaceStep | null {
   if (index.kind === "stringLiteral") {
     return { kind: "member", name: index.value };
   }
-  return index.kind === "keyword" && index.keyword === "string" ? INDEX_STEP : null;
+  if (index.kind !== "keyword") {
+    return null;
+  }
+  if (index.keyword === "number") {
+    return ELEMENT_STEP;
+  }
+  return index.keyword === "string" ? INDEX_STEP : null;
 }
 
 /**
  * The steps of a type that names a place (`components["schemas"]["Pet"]`): a declaration and
- * the keys after it. Null for any other type.
+ * the keys after it. A generic type of a place (`NonNullable<T>`, as a `$ref` into an optional
+ * property prints) has the place's members, as `referenceMembersAt` reads them. Null for any
+ * other type (`Record<string, V>` names no place: its first argument is a key type).
  */
 export function accessPlace(type: IrType): readonly PlaceStep[] | null {
   if (type.kind === "reference") {
-    return type.typeArguments.length === 0 ? [{ kind: "member", name: type.name }] : null;
+    const [argument] = type.typeArguments;
+    return argument === undefined ? [{ kind: "member", name: type.name }] : accessPlace(argument);
   }
   if (type.kind !== "indexedAccess") {
     return null;
@@ -167,10 +184,18 @@ export class PrintedTypes {
 
   /** What one step into a found part finds. */
   stepped(item: Found, step: PlaceStep): Found[] {
-    if (item.kind === "place") {
-      return [{ kind: "place", steps: [...item.steps, step] }];
+    switch (item.kind) {
+      case "place":
+        return [{ kind: "place", steps: [...item.steps, step] }];
+      case "variants": {
+        const items = item.items.map((found) => found.flatMap((part) => this.stepped(part, step)));
+        return [{ kind: "variants", items }];
+      }
+      case "opaque":
+        return [OPAQUE];
+      default:
+        return this.membersAt(item.type, step, 0);
     }
-    return item.kind === "opaque" ? [OPAQUE] : this.membersAt(item.type, step, 0);
   }
 
   private namedFound(name: string, depth: number): Found[] {
@@ -190,6 +215,9 @@ export class PrintedTypes {
       case "object":
         return membersNamed(type.members, step);
       case "union":
+        return [
+          { kind: "variants", items: type.types.map((part) => this.membersAt(part, step, depth)) },
+        ];
       case "intersection":
         return type.types.flatMap((part) => this.membersAt(part, step, depth));
       case "readonly":
