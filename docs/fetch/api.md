@@ -141,12 +141,16 @@ operation's response type (`FetchResponse<paths[P]["head"], …>`) stay assignab
 ### Headers
 
 `headers` can be set on the client, on a request, and as `params.header`; for the same name the
-request wins over the client, and `params.header` over both. They can be a `Headers` object, a
-record, or any iterable of `[name, value]` pairs: an array, a `Set`, a `Map`, `map.entries()`
-or a generator. Every form takes the same values, by one rule: a string, a number, a boolean or
-an array of them (each item is appended), `null` removes a header set at a lower level, and
-`undefined` sends nothing. Pairs that repeat a name are joined with `, `, as `Headers` joins
-them. Pairs that can be read only once (`map.entries()`, a generator, or such an iterator as one
+request wins over the client, and `params.header` over both, whatever the form of the value: the
+first value a level gives a name replaces the value of the lower levels. They can be a `Headers`
+object, a record, or any iterable of `[name, value]` pairs: an array, a `Set`, a `Map`,
+`map.entries()`, a `URLSearchParams` or a generator. Any other object is read as a record, also
+one with a `get` method. Every form takes the same values, by one rule: a string, a number, a
+boolean or an array of them (the items are joined with `, `; an empty array sends no value),
+`null` removes a header set at a lower level, and `undefined` sends nothing, so the lower level's
+value is kept. Within one level, pairs that repeat a name are joined with `, `, as `Headers`
+joins them, and so are two arrays for one name in two letter cases. Pairs that can be read only
+once (`map.entries()`, a generator, or such an iterator as one
 of the pairs) are read once, when the client is made or when the request is called, so their
 headers go with every request of the client and with a request that has a body; a record, a
 `Headers` object or an array is read at each request, so later changes to it count.
@@ -591,7 +595,7 @@ like the rest of the API.
 | `createQuerySerializer(options?)` | Builds the default [querySerializer](#queryserializer) from its object options. |
 | `serializePrimitiveParam`, `serializeObjectParam`, `serializeArrayParam` | Serialize one parameter with an OpenAPI `style` and `explode`. |
 | `createFinalURL(pathname, options)` | Builds the request URL from `baseUrl`, the path and the query parameters. |
-| `mergeHeaders(...headers)` | Merges header sets into one `Headers`; later ones win, and `null` removes a header. |
+| `mergeHeaders(...headers)` | Merges header sets into one `Headers`; a later set wins for each name it gives, also with an array, and `null` removes a header. |
 | `removeTrailingSlash(url)` | Removes one trailing `/`. |
 | `randomID()` | Returns a new ID, unique within the process: the `id` that middleware callbacks get. The name is openapi-fetch's; the ID comes from a counter, not from `Math.random()`. |
 | `ClientPathsWithMethod<Client, Method>`, `MethodResponse<Client, Method, Path>` | Types: the paths of a client that have a method, and the `data` type of one call. |

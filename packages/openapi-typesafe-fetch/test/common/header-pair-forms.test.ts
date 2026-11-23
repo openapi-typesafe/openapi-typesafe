@@ -54,9 +54,9 @@ describe("mergeHeaders pairs by the rule of every form", () => {
     expect(await sentValue([[NAME, null]])).toBeNull();
   });
 
-  it("mergeHeaders with map entries of an array appends each item, as a Map does", async () => {
-    expect(await sentValue(new Map([[NAME, ["1", "2"]]]).entries())).toBe(`${CLIENT_VALUE}, 1, 2`);
-    expect(await sentValue(new Map([[NAME, ["1", "2"]]]))).toBe(`${CLIENT_VALUE}, 1, 2`);
+  it("mergeHeaders with map entries of an array sends its items, as a Map does", async () => {
+    expect(await sentValue(new Map([[NAME, ["1", "2"]]]).entries())).toBe("1, 2");
+    expect(await sentValue(new Map([[NAME, ["1", "2"]]]))).toBe("1, 2");
   });
 
   it("mergeHeaders with pairs of undefined keeps the client's header", async () => {
