@@ -1,4 +1,5 @@
-import { allLines, type MakefileText } from "./make-file-lines.js";
+import { type EvaluatedAssignments, evaluatedAssignments } from "./make-evaluations.js";
+import type { MakefileText } from "./make-file-lines.js";
 import {
   type MakeAssignment,
   type MakeConditional,
@@ -18,21 +19,20 @@ import type { MakeFile } from "./make-values.js";
  * values are read from its own assignments and those of the variables they reference, with all
  * conditionals and unread includes, which is what make-values.ts gives that variable; reading
  * every variable again at each include would take time that grows with the square of the file.
- * Text that `$(eval …)` reads may set any variable, so a text with an eval call is read whole.
+ * The assignments of the text that `$(eval …)` reads are read with the part that adds them
+ * (make-evaluations.ts), so an eval call does not make each include read the whole text again.
  */
 
 /** The values where make reads a line, given the text before it; they hold until the next call. */
 export type IncludeValues = (source: MakefileText) => ValueText;
 
-/** A call of make's eval function. */
-const EVAL_CALL_RE = /\$[({]eval[\s)}]/;
 const NO_TARGETS = makeTargets([]);
 
 /** The lines read so far of the growing text. */
 interface ReadSoFar {
   upTo: number;
   isInRule: boolean;
-  hasEval: boolean;
+  readonly evaluated: EvaluatedAssignments;
   /** The assignments of each name, in order. */
   readonly byName: Map<string, MakeAssignment[]>;
   readonly lines: { readonly conditionals: MakeConditional[]; readonly includes: MakeInclude[] };
@@ -79,8 +79,8 @@ function readNewPart(read: ReadSoFar, { text, fileStarts }: MakefileText): void 
   const options = { from: read.upTo, fileStarts, startsInRule: read.isInRule };
   const { lines, endsInRule } = readMakeLinesInRule(text, options);
   read.isInRule = endsInRule;
-  read.hasEval ||= EVAL_CALL_RE.test(text.slice(read.upTo));
   addByName(read.byName, lines.assignments);
+  addByName(read.byName, read.evaluated(text, read.upTo, lines));
   read.lines.conditionals.push(...lines.conditionals);
   read.lines.includes.push(...lines.includes);
   read.upTo = text.length;
@@ -91,22 +91,12 @@ export function includeValues(): IncludeValues {
   const read: ReadSoFar = {
     upTo: 0,
     isInRule: false,
-    hasEval: false,
+    evaluated: evaluatedAssignments(),
     byName: new Map(),
     lines: { conditionals: [], includes: [] },
   };
   return (source) => {
     readNewPart(read, source);
-    const { text } = source;
-    if (read.hasEval) {
-      const { lines } = allLines(source);
-      const whole = {
-        ...read,
-        byName: addByName(new Map(), lines.assignments),
-        lines,
-      };
-      return (name) => neededValues(name, whole, text);
-    }
-    return (name) => neededValues(name, read, text);
+    return (name) => neededValues(name, read, source.text);
   };
 }

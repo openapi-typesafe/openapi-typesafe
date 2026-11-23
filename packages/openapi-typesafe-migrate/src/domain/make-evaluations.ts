@@ -1,6 +1,7 @@
+import { blanked } from "./make-assignments.js";
 import { EVAL, type FunctionCall, functionArguments } from "./make-expansions.js";
 import type { TextRange } from "./make-line-text.js";
-import { type MakeLines, readMakeLines } from "./make-lines.js";
+import { type MakeAssignment, type MakeLines, readMakeLines } from "./make-lines.js";
 
 /**
  * The text that `$(eval …)` reads as Makefile text: its argument (`$(eval GEN := npx …)`), and
@@ -29,11 +30,19 @@ export interface EvaluatedText {
   readonly expanded: readonly TextRange[];
 }
 
-/** The names that eval arguments reference, and whether each is expanded (not `value`). */
-function referencedNames(plain: string, calls: readonly FunctionCall[]): Map<string, boolean> {
+/**
+ * The names that eval arguments reference, and whether each is expanded (not `value`). `plain`
+ * is the text from `offset` on.
+ */
+function referencedNames(
+  plain: string,
+  calls: readonly FunctionCall[],
+  offset = 0,
+): Map<string, boolean> {
   const names = new Map<string, boolean>();
   for (const { start, end } of calls) {
-    for (const [, function_, name] of plain.slice(start, end).matchAll(REFERENCED_NAME_RE)) {
+    const argument = plain.slice(start - offset, end - offset);
+    for (const [, function_, name] of argument.matchAll(REFERENCED_NAME_RE)) {
       const isExpanded = function_ !== VALUE_FUNCTION;
       names.set(name as string, (names.get(name as string) ?? false) || isExpanded);
     }
@@ -63,6 +72,64 @@ export function evaluatedText(text: string, plain: string, lines: MakeLines): Ev
     },
     expanded: [...calls, ...expandedValues].map(({ start, end }) => ({ start, end })),
   };
+}
+
+/** The assignments of the Makefile lines in the text ranges, read as evaluated text. */
+const evaluatedIn = (text: string, ranges: readonly TextRange[]): MakeAssignment[] =>
+  ranges.flatMap(
+    ({ start, end }) =>
+      readMakeLines(text, { from: start, to: end, isEvaluated: true }).assignments,
+  );
+
+/** The assignments of evaluated text, read part by part as the text of a Makefile grows. */
+export type EvaluatedAssignments = (
+  text: string,
+  from: number,
+  lines: MakeLines,
+) => MakeAssignment[];
+
+/**
+ * A reader of the assignments that the evaluated text of a growing Makefile adds, for a reader
+ * that reads each part once (make-include-values.ts). Each call reads the part of `text` from
+ * `from`, whose `lines` are given, and gives the assignments it adds to those of
+ * `evaluatedText`: those of its eval calls, those in the values of the names its calls reference
+ * first, and those in its own values of names referenced before.
+ */
+export function evaluatedAssignments(): EvaluatedAssignments {
+  const names = new Set<string>();
+  const valuesByName = new Map<string, TextRange[]>();
+  return (text, from, lines) => {
+    const calls = partCalls(text, from, lines);
+    for (const assignment of lines.assignments) {
+      const values = valuesByName.get(assignment.name) ?? [];
+      valuesByName.set(assignment.name, values);
+      values.push(valueRange(assignment));
+    }
+    const referenced = [...referencedNames(calls.plain, calls.found, from).keys()];
+    const added = referenced.filter((name) => !names.has(name));
+    const ranges = [
+      ...calls.found,
+      ...lines.assignments.filter(({ name }) => names.has(name)).map(valueRange),
+      ...added.flatMap((name) => valuesByName.get(name) ?? []),
+    ];
+    for (const name of added) {
+      names.add(name);
+    }
+    return evaluatedIn(text, ranges);
+  };
+}
+
+/** Where the value of an assignment is. */
+const valueRange = ({ valueStart, valueEnd }: MakeAssignment): TextRange => ({
+  start: valueStart,
+  end: valueEnd,
+});
+
+/** The eval calls of the part of `text` from `from`, and the part without make's own text. */
+function partCalls(text: string, from: number, lines: MakeLines) {
+  const shifted = lines.hidden.map(({ start, end }) => ({ start: start - from, end: end - from }));
+  const plain = blanked(text.slice(from), shifted);
+  return { plain, found: functionArguments(plain, EVAL, from) };
 }
 
 /**
