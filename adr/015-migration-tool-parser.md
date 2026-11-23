@@ -1016,36 +1016,65 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   of the joined text, from the calls of the part, the values of names it references for the
   first time, and new values of names already referenced (`domain/make-evaluations.ts`). The
   earlier code read the whole text again at each include once one eval call was in the file.
-- **A missing `-include` file is passed over, as make passes it over.** Make reads a literal
+  The rule lives in one function, `evaluatedParts`: the migration reads the whole Makefile as
+  one part, the include values read it part by part, and a seeded test cuts Makefiles into
+  parts and wants the same assignments both ways.
+- **A missing include file is passed over, as make passes it over.** Make reads a literal
   path that exists and drops an optional one that is missing, unless a rule can make it (an
   explicit or pattern rule of the whole text, or a built-in one from a project source such as
   `.env.c` or `RCS/.env,v`, `domain/make-remade-files.ts`). The tool now asks the
   `ProjectFiles` port whether a path is missing (`isMissing`, a `stat` whose `ENOENT` or
-  `ENOTDIR` means missing). A missing path is passed over; a path on disk that the project
-  does not list (an ignored `.env`), one that may be made, a plain `include` of a missing
-  file, a pattern, and a path outside the project stay unknown and keep the rule of the
-  fourteenth review: the Makefile is read and the flags after a value that such a file may
-  set before the line are reported. A value set after the unknown include is known.
+  `ENOTDIR` means missing). A missing path is passed over under `-include`, `sinclude` and a
+  plain `include` alike: a plain `include` of a missing file stops make before any recipe
+  runs, so no command the tool migrates runs either. `$(wildcard X)` on an include line is
+  read as its words (a nested call too), so `-include $(wildcard .env)` and the
+  `ifneq (,$(wildcard ./.env))` guard pass over a missing `.env` the same way.
+- **An ignored include file is read for its values.** A path on disk that the project does
+  not list (an ignored `.env`) is read as make reads it, so its values are known; it is not
+  migrated, as the project does not list it. A file that may be made, a pattern that no listed
+  file matches (an ignored file may match it), an unclosed `$(wildcard`, and a path outside
+  the project stay unknown and keep the rule of the fourteenth review: the Makefile is read
+  and the flags after a value that such a file may set before the line are reported. A value
+  set after the unknown include is known. Each form is checked against `make -n` of GNU make
+  4.4.1 in `gnu-make-parity.test.ts`.
 - **Directive words end as make ends them.** A continuation is a blank before directive
   parsing (`-include\` then a new line is an include), and a directive word ends at any C
   `isspace` character: `include\vmk/a.mk` and `define\vGEN` are directives, while
   `override\vGEN := x` defines a variable named `override\vGEN` (GNU make 4.4.1).
 - **`ONBUILD <instruction>` is read as that instruction.** The trigger's instruction is read
   in exec and shell form with its flags and the `command-line-in-item` step; it starts no
-  stage and takes no stage's values, as it runs in a child image.
-- **Guards for the class.** `makefile-growth.test.ts` times four Makefile shapes at 1, 4 and
-  16 times a size and fails above 4 times linear growth. `nothing-to-migrate.test.ts` migrates
-  80 seeded projects with nothing to migrate and wants no change and no step.
-  `gnu-make-parity.test.ts` runs GNU make 4 (`make -n`) on 120 seeded Makefiles that mix the
-  directive forms and wants the flag renamed exactly where make runs the generator; it is
-  skipped without GNU make 4 (`GNU_MAKE` names a binary). Each fails on the rc.16 code. The
-  earlier timing tests had one fixed size, below where the square growth showed, and the
-  earlier include and directive tests used the written forms only.
+  stage. A triggered `CMD` or `ENTRYPOINT` is paired as the child image sees it
+  (`domain/dockerfile-entrypoints.ts`, `childStart`): the image starts with the stage's
+  entrypoint and command, then the triggers apply in order; a triggered entrypoint drops the
+  command, and only two exec forms pair. A later stage `FROM` the stage starts the same way,
+  so it inherits what the triggers set. A child image in another Dockerfile may set its own
+  `CMD` after the triggers, which the file does not show; the pairs are what it runs unless it
+  does. A trigger of a stage `FROM` an outside image has no entrypoint to pair with, like a
+  plain `CMD` there.
+- **Each read of a file is placed from one grouping.** The commands, appended values and
+  unread calls of a joined Makefile are grouped once by the read they start in
+  (`domain/make-read-items.ts`); each read takes its group. The earlier code filtered all
+  commands for each read, which grew with files times commands. The groups of linked files
+  merge the smaller one into the larger (`application/linked-files.ts`).
+- **Guards for the class.** `makefile-growth.test.ts` times Makefile shapes at 1, 4 and 16
+  times a size, the fastest of 5 runs each, and fails when the largest takes more than 100
+  times the smallest (linear growth gives 16, square growth 256); a shape places many small
+  included files alone, after the plan. `nothing-to-migrate.test.ts` migrates seeded projects
+  with nothing to migrate, ignored and missing include files among them, and wants no change
+  and no step. `gnu-make-parity.test.ts` runs GNU make 4 (`make -n`) on 160 seeded Makefiles
+  that mix the directive and include forms, ignored files on disk too, and wants the flag
+  renamed exactly where make runs the generator; it is skipped without GNU make 4 (`GNU_MAKE`
+  names a binary). `dockerfile-onbuild.test.ts` pairs every mix of exec and shell form,
+  triggered and plain, in both orders. Each fails on the rc.16 code. The earlier timing tests
+  had one fixed size, below where the square growth showed, and the earlier include,
+  directive and trigger tests used the written forms one at a time.
 - **Known gaps.** Make also looks for a missing relative path in the `-I` folders and in
   system folders such as `/usr/local/include`; the tool looks in the project only, as a
   project's build does not depend on those. A rule that only eval text defines is not seen,
   so a file that only such a rule makes is passed over. A double-colon rule with no
-  prerequisites counts as any rule, which leaves the file unknown.
+  prerequisites counts as any rule, which leaves the file unknown. Reading the values at each
+  include line appends to the joined text, which V8 flattens when it is searched: a small
+  cost per include that grows with the text (about 0.7 s at 2,000 included files).
 
 ## Review trigger
 
