@@ -6,6 +6,7 @@
  * TS2413). These functions find the signatures that cover another key the checker rejects.
  */
 
+import { candidateKeys } from "./path-key-candidates.js";
 import { isAssignableToTemplate, type TemplateShape } from "./template-key-match.js";
 
 /** A placeholder of a template literal type, by the type it stands for. */
@@ -58,12 +59,19 @@ export function keyShapesOf(key: PathKey): readonly TemplateShape[] {
 function isCoveredBy(
   sources: readonly TemplateShape[],
   targets: readonly TemplateShape[],
+  isAssignable: KeyAssignability,
 ): boolean {
   return (
     sources.length > 0 &&
-    sources.every((source) => targets.some((target) => isAssignableToTemplate(source, target)))
+    sources.every((source) => targets.some((target) => isAssignable(source, target)))
   );
 }
+
+/**
+ * Whether a key type is assignable to a template: `isAssignableToTemplate`, or a counting wrapper
+ * of it in the growth tests.
+ */
+export type KeyAssignability = (source: TemplateShape, target: TemplateShape) => boolean;
 
 /** Whether TypeScript rejects the key at `covered` for the signature at `covering`. */
 export type CoverRejection = (covering: number, covered: number) => boolean;
@@ -85,29 +93,13 @@ function checkedShapes(key: PathKey): readonly TemplateShape[] {
 interface CheckedKey {
   readonly key: PathKey;
   readonly shapes: readonly TemplateShape[];
-  /** The last text of each shape, for the cheap test of `mayFitAnEnd`. */
-  readonly lastTexts: readonly string[];
   /** The key types written as one string, for templates; null for a literal. */
   readonly template: string | null;
 }
 
 function checkedKeyOf(key: PathKey): CheckedKey {
   const template = key.kind === "template" ? JSON.stringify(keyShapesOf(key)) : null;
-  const shapes = checkedShapes(key);
-  return { key, shapes, lastTexts: shapes.map(lastTextOf), template };
-}
-
-function lastTextOf(shape: TemplateShape): string {
-  return shape.texts[shape.texts.length - 1] as string;
-}
-
-/**
- * Whether a last text of the key ends with a last text of the template. A key type is assignable
- * to a template only when it does (both branches of `isAssignableToTemplate`), and most keys under
- * a template's first text fail this test, far cheaper than the full check.
- */
-function mayFitAnEnd(other: CheckedKey, targetEnds: readonly string[]): boolean {
-  return other.lastTexts.some((text) => targetEnds.some((end) => text.endsWith(end)));
+  return { key, shapes: checkedShapes(key), template };
 }
 
 /**
@@ -127,78 +119,6 @@ function repeatedTemplates(checked: readonly CheckedKey[]): ReadonlySet<string> 
 }
 
 /**
- * The checked keys by the first text of each of their shapes, sorted. A key type is assignable to
- * a template only when its first text starts with the template's first text (both branches of
- * `isAssignableToTemplate`), so the keys a template can cover are one run of this list. Without
- * it the check compares every pair of keys, which takes minutes for 10 000 paths.
- */
-interface StartTextIndex {
-  readonly starts: readonly string[];
-  readonly keyIndexes: readonly number[];
-}
-
-/** Code unit order: in it the strings that start with one prefix are adjacent. */
-function compareCodeUnits(left: string, right: string): number {
-  if (left === right) {
-    return 0;
-  }
-  return left < right ? -1 : 1;
-}
-
-function startTextIndexOf(checked: readonly CheckedKey[]): StartTextIndex {
-  const entries = checked.flatMap(({ shapes }, keyIndex) =>
-    shapes.map((shape) => ({ start: shape.texts[0] as string, keyIndex })),
-  );
-  entries.sort((left, right) => compareCodeUnits(left.start, right.start));
-  return {
-    starts: entries.map((entry) => entry.start),
-    keyIndexes: entries.map((entry) => entry.keyIndex),
-  };
-}
-
-/** The indexes of the keys with a shape whose first text starts with one of the prefixes. */
-function keysStartingWith(index: StartTextIndex, prefixes: readonly string[]): Set<number> {
-  const found = new Set<number>();
-  for (const prefix of prefixes) {
-    let low = 0;
-    let high = index.starts.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if ((index.starts[middle] as string) < prefix) {
-        low = middle + 1;
-      } else {
-        high = middle;
-      }
-    }
-    for (let at = low; at < index.starts.length; at += 1) {
-      if (!(index.starts[at] as string).startsWith(prefix)) {
-        break;
-      }
-      found.add(index.keyIndexes[at] as number);
-    }
-  }
-  return found;
-}
-
-/**
- * The keys a template with these first texts can cover, in key order. Templates of one prefix
- * are common (`/users/{id}`, `/users/{id}/photo`, … on Microsoft Graph), so each list of prefixes
- * is looked up and sorted once.
- */
-function candidateLists(index: StartTextIndex): (prefixes: readonly string[]) => readonly number[] {
-  const lists = new Map<string, readonly number[]>();
-  return (prefixes) => {
-    const key = JSON.stringify(prefixes);
-    let candidates = lists.get(key);
-    if (candidates === undefined) {
-      candidates = [...keysStartingWith(index, prefixes)].sort((a, b) => a - b);
-      lists.set(key, candidates);
-    }
-    return candidates;
-  };
-}
-
-/**
  * The indexes of the template keys that cover another key of the list, where it is rejected, or
  * that repeat another template key. A template covers the keys TypeScript checks against it, the
  * ones its own matching accepts (see `template-key-match.ts`), not every string it stands for:
@@ -208,27 +128,21 @@ function candidateLists(index: StartTextIndex): (prefixes: readonly string[]) =>
 export function coveringTemplateKeys(
   keys: readonly PathKey[],
   isRejected: CoverRejection = EVERY_COVER_REJECTED,
+  isAssignable: KeyAssignability = isAssignableToTemplate,
 ): ReadonlySet<number> {
   const checked = keys.map(checkedKeyOf);
   const repeated = repeatedTemplates(checked);
-  const candidatesOf = candidateLists(startTextIndexOf(checked));
+  const candidatesOf = candidateKeys(checked.map(({ shapes }) => shapes));
   const covering = new Set<number>();
   checked.forEach(({ template, shapes: targets }, index) => {
     if (template === null) {
       return;
     }
-    const targetEnds = targets.map(lastTextOf);
-    const covers = (otherIndex: number): boolean => {
-      const other = checked[otherIndex] as CheckedKey;
-      return (
-        otherIndex !== index &&
-        mayFitAnEnd(other, targetEnds) &&
-        isCoveredBy(other.shapes, targets) &&
-        isRejected(index, otherIndex)
-      );
-    };
-    const prefixes = targets.map((target) => target.texts[0] as string);
-    if (repeated.has(template) || candidatesOf(prefixes).some(covers)) {
+    const covers = (otherIndex: number): boolean =>
+      otherIndex !== index &&
+      isCoveredBy((checked[otherIndex] as CheckedKey).shapes, targets, isAssignable) &&
+      isRejected(index, otherIndex);
+    if (repeated.has(template) || candidatesOf(targets).some(covers)) {
       covering.add(index);
     }
   });
