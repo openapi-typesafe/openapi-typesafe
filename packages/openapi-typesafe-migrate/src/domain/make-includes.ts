@@ -154,11 +154,30 @@ interface Segment {
   readonly part: TextPart;
 }
 
-/** The offsets that the segments of one read give, in the text of the file it reads. */
+/** The last segment that starts at or before `at`, by binary search over the ordered segments. */
+function segmentAt(ofRead: readonly Segment[], at: number): Segment | undefined {
+  let low = 0;
+  let high = ofRead.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if ((ofRead[middle]?.start ?? 0) <= at) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return ofRead[low - 1];
+}
+
+/**
+ * The offsets that the segments of one read give, in the text of the file it reads. The
+ * segments are in the order of the joined text; a search keeps a Makefile with many includes
+ * linear, as each command of each file is placed.
+ */
 function offsetsOfRead(ofRead: readonly Segment[]): OffsetIn {
   return (at) => {
-    const found = ofRead.find(({ start, end }) => start <= at && at < end);
-    if (found === undefined) {
+    const found = segmentAt(ofRead, at);
+    if (found === undefined || at >= found.end) {
       return undefined;
     }
     const { part, start } = found;
