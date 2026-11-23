@@ -114,7 +114,7 @@ describe("buildCompatibilityReport speed", () => {
 
     const markdown = renderMarkdownReport(report);
 
-    expect(markdown).toContain("Too slow and not re-measured: budget spent: 1.");
+    expect(markdown).toContain("Too slow without a second run (budget spent): 1.");
     expect(markdown).toContain(
       "| default/slowest | 10000 | 30000 | 3.00x | not re-measured: budget spent | yes |",
     );
@@ -129,7 +129,7 @@ describe("buildCompatibilityReport speed", () => {
 
     const markdown = renderMarkdownReport(report);
 
-    expect(markdown).toMatch(/## Slower than the golden\n\n.*\n\nToo slow and not re-measured/);
-    expect(markdown).toContain("budget spent: 0.\n\nNone.");
+    expect(markdown).toMatch(/## Slower than the golden\n\n.*\n\nToo slow without a second/);
+    expect(markdown).toContain("run (budget spent): 0.\n\nNone.");
   });
 });

@@ -90,7 +90,7 @@ describe("decodeGenerationResults and decodeComparisonResults", () => {
     expect([result?.speed, result?.typeCheckMs]).toEqual([NOT_SLOWER, 0]);
   });
 
-  it("decodeComparisonResults reads a speed verdict without a skip reason as re-measured", () => {
+  it("decodeComparisonResults with a speed verdict without skip reason reads it as null", () => {
     const speed = { speed: GenerationSpeed.TooSlow, remeasurement: null };
     const stored = [
       {

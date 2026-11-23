@@ -281,14 +281,15 @@ Decisions:
    the document's remaining cases keep their first verdict without a second run, and a
    `speed_remeasurement_skipped` record (reason `document-confirmed`) names them. One Graph case
    costs about 63 s + 130 s ≈ 3.2 minutes.
-4. **A time budget of 50 minutes** of generator time (`HARNESS_DEFAULTS.remeasureBudgetMs`),
+4. **A time budget of 80 minutes** of generator time (`HARNESS_DEFAULTS.remeasureBudgetMs`),
    sized for a night of noise only. With the balanced assignment of the committed table, a shard
-   holds at most 28 gate cases whose golden run takes at least 10 s on CI (local fork-base time x
-   2.62, the CI factor of Graph): the 28 option sets of Graph beta in one shard, of Graph v1.0 in
-   another, and of one other document in a third. If noise lifts all 28 of the Graph beta shard
-   above 2 x and each clears on its second run, re-running them takes about 47 minutes (golden
-   plus candidate, at their measured durations). The 10 minutes of an earlier draft covered only
-   a few of them and would have failed the rest on noise alone. No case is started once the
+   holds at most 28 gate cases whose golden run takes at least 10 s on CI (estimated as local
+   fork-base time x 2.62, the CI factor of Graph): the 28 option sets of Graph beta in one shard,
+   of Graph v1.0 in another, and of one other document in a third. In the CI nightly run of
+   2026-11-23 the 28 Graph beta runs took 29.1 minutes for fork-base and 43.4 for current: 72.4
+   minutes. If noise lifts all 28 above 2 x and each clears on its second run, re-running them
+   takes about that long, so the budget is 80 minutes. The 10 minutes of an earlier draft covered
+   only a few of them and would have failed the rest on noise alone. No case is started once the
    re-runs have spent the budget; the cases left keep their failing first verdict, so the budget
    can only make the gate stricter, never let a slow case pass. A `speed_remeasurement_skipped`
    warning (reason `budget-spent`) names them per document, `.speed.json` stores them with their
@@ -296,8 +297,8 @@ Decisions:
    spent`). A real slowdown stops its document at the first confirmed case (about 3.2 minutes for
    a Graph case). The worst case is the budget plus the case in flight at its end: 240 s (golden
    limit) plus the candidate limit, max(120 s, 3 x the fork-base run of the case). That is
-   3 x 72 s = 216 s only while golden runs stay at or below 72 s; then the worst case is about 57.6
-   minutes, instead of about 213, and the Graph beta shard stays near 130 + 58 ≈ 188 minutes.
+   3 x 72 s = 216 s only while golden runs stay at or below 72 s; then the worst case is about 87.6
+   minutes, instead of about 213, and the Graph beta shard stays near 130 + 88 ≈ 218 minutes.
 5. **No candidate re-run after a failed golden re-run:** without the golden time it measures
    nothing. A failed re-run logs its exit code, whether it timed out, and an excerpt of its error
    output. The scratch outputs (`remeasure/`) are removed when `remeasure` ends.
@@ -305,9 +306,11 @@ Decisions:
    other results of that label, so a re-measurement of an earlier run can never clear a new case.
 
 The shard limit stays 270 minutes: 1.7 x the 157-minute shard now, about 2.1 x the estimate, and
-above the estimate plus a spent re-measurement budget (about 188), below GitHub's 360.
+above the estimate plus a spent re-measurement budget (about 218), below GitHub's 360.
 
 Review trigger: the first nightly run with the balanced shards. If the slowest shard is still
-above 120 minutes, regenerate the table from that run's results (decision 1); if it then stays
-above 120, add shards. Also when `speed_remeasurement_skipped` appears with reason
-`budget-spent`.
+above 120 minutes without its `remeasure` step (the re-runs are bounded apart, decision 4),
+regenerate the table from that run's results (decision 1); if it then stays above 120, add shards.
+Also when `speed_remeasurement_skipped` appears with reason `budget-spent`: raise the budget to
+the sum of that run's `speed_remeasured` durations (golden plus candidate) in that shard; if the
+shard then passes 270 minutes, split the option sets of its largest document across shards.

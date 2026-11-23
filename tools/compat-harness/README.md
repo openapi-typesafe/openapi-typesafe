@@ -154,7 +154,7 @@ harness never reads as "differences found".
   cases keep their first verdict. `compare` fails a case only when its second ratio is above 2x
   too, or when it has none: its re-run failed or timed out (after a failed golden re-run the
   candidate is not run), another case of its document was confirmed first, or the re-runs had
-  spent 50 minutes of generator time (both logged as `speed_remeasurement_skipped` and stored in
+  spent 80 minutes of generator time (both logged as `speed_remeasurement_skipped` and stored in
   the `.speed.json` file with their reason). The gate line and the report count the budget skips on
   their own (`3 too slow (1 not re-measured: budget spent)`). `generate` removes the `.speed.json`
   files of its label, so an old re-measurement never decides a new run. The verdict is the

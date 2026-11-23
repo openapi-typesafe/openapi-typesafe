@@ -161,7 +161,7 @@ function budgetSkipLine(report: CompatibilityReport): string {
   const count = report.slowerRuns.filter(
     (run) => run.skipReason === RemeasureSkipReason.BudgetSpent,
   ).length;
-  return `Too slow and ${SKIP_TEXTS[RemeasureSkipReason.BudgetSpent]}: ${count}.`;
+  return `Too slow without a second run (budget spent): ${count}.`;
 }
 
 function slowerRunTable(report: CompatibilityReport): string[] {

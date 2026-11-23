@@ -197,7 +197,7 @@ describe("remeasureSlowCases", () => {
     );
   });
 
-  it("remeasureSlowCases runs the generators with the case's document, flags, limit", async () => {
+  it("remeasureSlowCases with a slow case passes its document, flags and limit", async () => {
     const dependencies = setUp({});
 
     await remeasureSlowCases(dependencies, OPTIONS);
@@ -225,7 +225,7 @@ describe("remeasureSlowCases", () => {
     expect(paths.filter((path) => path.startsWith(`${REMEASURE_DIRECTORY}/`))).toEqual([]);
   });
 
-  it("remeasureSlowCases with one case cleared, one confirmed keeps it too slow", async () => {
+  it("remeasureSlowCases with cleared and confirmed cases fails only the confirmed", async () => {
     // The noisy case of a document has the highest first ratio; its second run clears only it.
     const dependencies = setUp({
       golden: { "slow/enum": ok(10_000), "slow/default": ok(10_000) },

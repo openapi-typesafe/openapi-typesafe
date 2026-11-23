@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { describeComparisonCount, describeCount } from "../../src/cli/gate-lines.ts";
 
 describe("gate lines", () => {
-  it("describeCount names the failures and the timeouts", () => {
+  it("describeCount with a gate count returns cases, named failures and timeouts", () => {
     const count = { caseCount: 5, failureCount: 2, timedOutCount: 1 };
 
     expect(describeCount(count, "regressions")).toBe("5 cases, 2 regressions, 1 timed out");
