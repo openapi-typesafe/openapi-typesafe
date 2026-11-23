@@ -7,10 +7,10 @@ import createClient, {
 
 /**
  * Headers come in levels: the client's, the request's, and the request's `params.header`. The
- * first value a later level gives a name replaces what the earlier levels gave it, in every form
- * and for every value but `undefined`; inside one level an array, and a name the pairs repeat,
- * append. Every iterable is read by its pairs, any other object as a record: an object was read
- * as `Headers` when it had a `get` method.
+ * first value a later level gives a name replaces what the earlier levels gave it, in every form;
+ * a value that sends nothing (`undefined`, `[]`) keeps it and only `null` removes it. Inside one
+ * level an array, and a name the pairs repeat, append. Every iterable is read by its pairs, any
+ * other object as a record: an object was read as `Headers` when it had a `get` method.
  */
 
 type Paths = {
@@ -77,11 +77,14 @@ describe("a request header replaces the client's in every form", () => {
     },
   );
 
-  it.each(Object.keys(FORMS))("GET with %s headers of an empty array sends none", async (form) => {
-    const make = FORMS[form] as (value: HeaderValue) => HeadersOptions;
+  it.each(Object.keys(FORMS))(
+    "GET with %s headers of an empty array keeps the client's",
+    async (form) => {
+      const make = FORMS[form] as (value: HeaderValue) => HeadersOptions;
 
-    expect(await sentValue(make([]))).toBeNull();
-  });
+      expect(await sentValue(make([]))).toBe(CLIENT_VALUE);
+    },
+  );
 
   it.each(Object.keys(FORMS))("GET with %s headers of text, null, undefined", async (form) => {
     const make = FORMS[form] as (value: HeaderValue) => HeadersOptions;

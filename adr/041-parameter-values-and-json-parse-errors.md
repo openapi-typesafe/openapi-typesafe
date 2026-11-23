@@ -648,15 +648,18 @@ gzipped)". Correctness ranks above size (ADR-013, ADR-030).
 ## Amendment (2026-11-23): a level's value replaces the lower one in every form
 
 1. **An array replaces too.** The client merges headers in levels: its own, the request's, then
-   the request's `params.header`. For each name, the first value that a level gives (any value but
-   `undefined`) now removes what the lower levels gave it; inside one level, an array appends its
+   the request's `params.header`. For each name, the first value that a level gives now removes
+   what the lower levels gave it; inside one level, an array appends its
    items and a name the pairs repeat appends, as before; `null` removes; `undefined` skips. A
    request's `Accept: ["text/csv"]` was appended to the client's `Accept`, and sent
    `application/json, text/csv`, while a string replaced it and the docs say the request wins.
    rc.15 replaced for pairs (read through `new Headers`) and appended for records and `Map`s
-   (upstream's behaviour); rc.16 appended for every form. An empty array now removes the lower
-   level's value, as it is a value the level gives; `params.header` keeps its own rule, where an
-   empty array or object writes no value and is skipped.
+   (upstream's behaviour); rc.16 appended for every form. A value that sends nothing gives no
+   value: `undefined` and an empty array, an empty list as RFC 6570 reads it, keep the lower
+   level's value, in every form and in `params.header` (where an object of no member, or one whose
+   `simple` text is empty, such as `[""]`, sends nothing too). Only `null` removes. A list that may
+   be empty (`Accept: selected`) must not wipe a client's default, and openapi-fetch and rc.16 also
+   kept it.
 2. **Headers are read by what they are.** Every iterable object is read by its pairs, any other
    object as a record. An object with a `get` method was read as `Headers` (`entries()`), which
    the types do not say: a `URLSearchParams` that repeats a name kept only its last value, an
@@ -671,10 +674,14 @@ gzipped)". Correctness ranks above size (ADR-013, ADR-030).
    `OKStatusUnion` kept the `undefined`, and `FirstErrorStatus` skipped an optional status, since
    `{ 404?: X }` does not extend `{ 404: unknown }`. Each now reads the status as declared, without
    its `undefined`; `FirstErrorStatus` walks its statuses in the same order, an index signature
-   still names none, and an `any` map still gives `any`.
+   still names none, and an `any` map still gives `any`. The `any` test returns `any`, not `T`:
+   on a type parameter, `IsAny<T>` stays unresolved and its `T` branch was the type parameter
+   itself, which hid the Response Object of the constraint from generic code
+   (`FirstErrorStatus<T>["content"]` failed with TS2339; the rc.16 chain resolved it). A type test
+   now checks every rewritten helper on a type parameter.
 
 Behaviour that changes against rc.16: a request (or client) array for a name replaces the lower
-level's value instead of being appended to it, also an empty array; a `URLSearchParams` or a
+level's value instead of being appended to it (an empty array still keeps it); a `URLSearchParams` or a
 `Map` that gives a name twice (in two letter cases for a `Map`) sends both values; an iterable
 with a `get` method is read by its pairs, a non-iterable one as a record; `Headers` that hold two
 `set-cookie` values merge both. Against rc.15 also: pairs and iterators with an array value
@@ -686,4 +693,6 @@ replace as before, records and `Map`s with an array value no longer append.
 | Keep appending arrays | openapi-fetch's behaviour | A request cannot replace a client header with a list; the docs and the forms disagree |
 | Tell `Headers` by `get` | Upstream's check | Reads other objects with `get` wrong; the types do not say it |
 
-The fetch bundle stays at 11.87 kB minified: the `get` branch and the old merge branches went.
+The fetch bundle grows from 11.87 kB to 11.93 kB minified, past its 11.9 kB budget, which rises
+to 12 kB: the `get` branch and the old merge branches went, and the check of a value that sends
+nothing came. Correctness ranks above size (ADR-013, ADR-030).

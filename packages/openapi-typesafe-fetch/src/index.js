@@ -1243,9 +1243,10 @@ function readClientHeaders(headers) {
 /**
  * Merge headers a and b, with b taking priority. Every form is read by one rule: the first value
  * of a name in a later set of headers replaces the value of the earlier ones, whatever its form;
- * `null` removes the header, `undefined` sends nothing, an array appends its items, and any other
- * value sets it. A list of pairs (`[["x-t", "1"]]`) appends a name it repeats, as `Headers` joins
- * it with `, `.
+ * `null` removes the header, `undefined` and `[]` send nothing and keep the earlier value, an
+ * array appends its items, and any other value sets it. Inside one set, an array appends to the
+ * name's earlier value and a list of pairs (`[["x-t", "1"]]`) appends a name it repeats, as
+ * `Headers` joins it with `, `; a record's later value that is not an array replaces it.
  * @type {import("./index.js").mergeHeaders}
  */
 export function mergeHeaders(...allHeaders) {
@@ -1262,15 +1263,16 @@ export function mergeHeaders(...allHeaders) {
 
 /**
  * Merge the entries of one set of headers into `finalHeaders` by the rule of `mergeHeaders`. The
- * first value of a name in these entries removes what the earlier sets gave it, also an array:
- * appended to the client's value, a request's `Accept: ["text/csv"]` sent `application/json,
- * text/csv`, while the request's value wins. With `joinsRepeats`, a name given again in these
- * entries appends its value to theirs; else a later value that is not an array replaces it.
+ * first value of a name in these entries that gives a value (see `sendsNothing`) removes what
+ * the earlier sets gave it, also an array: appended to the client's value, a request's
+ * `Accept: ["text/csv"]` sent `application/json, text/csv`, while the request's value wins. With
+ * `joinsRepeats`, a name given again in these entries appends its value to theirs; else a later
+ * value that is not an array replaces it.
  */
 function mergeEntries(finalHeaders, entries, joinsRepeats) {
   const given = new Set();
   for (const [k, v] of entries) {
-    if (v === undefined) {
+    if (sendsNothing(v)) {
       continue;
     }
     const name = String(k).toLowerCase();
@@ -1283,6 +1285,16 @@ function mergeEntries(finalHeaders, entries, joinsRepeats) {
       finalHeaders.append(k, item);
     }
   }
+}
+
+/**
+ * Whether a header value gives no value, so the lower levels' value stays: `undefined` and an
+ * empty array, an empty list as RFC 6570 reads it, which is how `params.header` and the query
+ * already skip one. Only `null` removes a header: a list that may be empty must not wipe a
+ * client's default.
+ */
+function sendsNothing(value) {
+  return value === undefined || (Array.isArray(value) && value.length === 0);
 }
 
 /** The values a header value appends: none for `null`, the items of an array, else itself. */
