@@ -144,25 +144,35 @@ function randomCase(random: () => number): Case {
   };
 }
 
-/** The documented rule, step by step: what one level does to the headers below it. */
-function applyLevel(sent: Map<string, string[]>, entries: Entries, isPairs: boolean): void {
-  const given = new Set<string>();
-  for (const [rawName, value] of entries) {
-    if (value === undefined || (Array.isArray(value) && value.length === 0)) {
-      continue;
-    }
-    const name = rawName.toLowerCase();
-    const isFirst = !given.has(name);
-    given.add(name);
-    if (value === null || isFirst || (!isPairs && !Array.isArray(value))) {
-      sent.delete(name);
-    }
-    if (value === null) {
-      continue;
-    }
-    const items = Array.isArray(value) ? value : [value];
-    sent.set(name, [...(sent.get(name) ?? []), ...items.map(String)]);
+/** Whether a value gives a name a value, by the docs: `undefined` and `[]` give none. */
+const givesValue = (value: HeaderValue): boolean =>
+  value !== undefined && !(Array.isArray(value) && value.length === 0);
+
+/** The texts a value sends on its own: none for `null`, each item of an array, else itself. */
+const textsOf = (value: HeaderValue): string[] =>
+  value === null ? [] : (Array.isArray(value) ? value : [value]).map(String);
+
+/**
+ * What one level sets, by the docs, as names in lower case with the texts the level gives them.
+ * A name the level gives no value is not set, so the lower level's value stays. Inside the level
+ * the values of one name are folded in order: `null` clears what came before, an array is added,
+ * a repeated pair is added, and a record's later value that is no array replaces.
+ */
+function levelSets(entries: Entries, isPairs: boolean): Map<string, string[]> {
+  const valuesByName = new Map<string, HeaderValue[]>();
+  for (const [name, value] of entries.filter(([, entryValue]) => givesValue(entryValue))) {
+    const key = name.toLowerCase();
+    valuesByName.set(key, [...(valuesByName.get(key) ?? []), value]);
   }
+  const sets = new Map<string, string[]>();
+  for (const [name, values] of valuesByName) {
+    const folded = values.reduce<string[]>((texts, value) => {
+      const isAdded = value !== null && (isPairs || Array.isArray(value));
+      return isAdded ? texts.concat(textsOf(value)) : textsOf(value);
+    }, []);
+    sets.set(name, folded);
+  }
+  return sets;
 }
 
 /**
@@ -178,16 +188,26 @@ function describeCase(testCase: Case): string {
   return JSON.stringify(testCase, (_key, value) => (value === undefined ? "(undefined)" : value));
 }
 
-/** The headers the model sends for a case, as `Headers` lists them: sorted, joined by `, `. */
+/**
+ * The headers the model sends for a case, as `Headers` lists them: sorted, joined by `, `. Per
+ * name, the highest level that sets it wins (`params.header` > request > client); a name whose
+ * winning texts are none (`null`) is not sent.
+ */
 function modelHeaders({ client, request, paramTexts }: Case): [string, string][] {
-  const sent = new Map<string, string[]>();
-  applyLevel(sent, client.entries, client.form.isPairs);
-  applyLevel(sent, request.entries, request.form.isPairs);
-  applyLevel(sent, paramTexts, false);
-  return Array.from(sent, ([name, items]): [string, string] => [
-    name,
-    sentText(items.join(", ")),
-  ]).sort(([left], [right]) => (left < right ? -1 : 1));
+  const levels = [
+    levelSets(paramTexts, false),
+    levelSets(request.entries, request.form.isPairs),
+    levelSets(client.entries, client.form.isPairs),
+  ];
+  const names = new Set(levels.flatMap((level) => Array.from(level.keys())));
+  const sent: [string, string][] = [];
+  for (const name of names) {
+    const texts = levels.find((level) => level.has(name))?.get(name) ?? [];
+    if (texts.length > 0) {
+      sent.push([name, sentText(texts.join(", "))]);
+    }
+  }
+  return sent.sort(([left], [right]) => (left < right ? -1 : 1));
 }
 
 /** The headers a GET of a case sends through a client. */
