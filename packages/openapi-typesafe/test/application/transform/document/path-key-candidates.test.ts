@@ -27,6 +27,19 @@ describe("candidateKeys", () => {
     expect(candidateKeys(keys)(template("/u/", "/p"))).toEqual([0, 2]);
   });
 
+  it("candidateKeys gives no key to a template with an inner segment no key has", () => {
+    const keys = [literal("/u/x/a"), literal("/u/y/a")];
+
+    expect(candidateKeys(keys)(template("/u/", "/zz/", ""))).toEqual([]);
+  });
+
+  it("candidateKeys reads only whole segments of a text that starts inside one", () => {
+    // "-b/c/" starts inside the key's segment "a-b", so "-b" is no segment the key must have.
+    const keys = [template("/u/", "-b/c/", ""), literal("/u/a-b/c/z")];
+
+    expect(candidateKeys(keys)(template("/u/", "-b/c/", ""))).toEqual([0, 1]);
+  });
+
   it("candidateKeys of a boolean template finds the keys of each of its shapes", () => {
     const keys = [literal("/f/a/true"), literal("/f/a/false"), literal("/f/a/no")];
     const targets: TemplateShape[] = [

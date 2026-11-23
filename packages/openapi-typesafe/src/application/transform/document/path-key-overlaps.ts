@@ -61,34 +61,23 @@ export function keyShapesOf(key: PathKey): readonly TemplateShape[] {
 function isCoveredBy(
   sources: readonly TemplateShape[],
   targets: readonly TemplateShape[],
-  isAssignable: KeyAssignability,
 ): boolean {
   for (const source of sources) {
-    if (!isAssignableToOne(source, targets, isAssignable)) {
+    if (!isAssignableToOne(source, targets)) {
       return false;
     }
   }
   return sources.length > 0;
 }
 
-function isAssignableToOne(
-  source: TemplateShape,
-  targets: readonly TemplateShape[],
-  isAssignable: KeyAssignability,
-): boolean {
+function isAssignableToOne(source: TemplateShape, targets: readonly TemplateShape[]): boolean {
   for (const target of targets) {
-    if (isAssignable(source, target)) {
+    if (isAssignableToTemplate(source, target)) {
       return true;
     }
   }
   return false;
 }
-
-/**
- * Whether a key type is assignable to a template: `isAssignableToTemplate`, or a counting wrapper
- * of it in the growth tests.
- */
-export type KeyAssignability = (source: TemplateShape, target: TemplateShape) => boolean;
 
 /** Whether TypeScript rejects the key at `covered` for the signature at `covering`. */
 export type CoverRejection = (covering: number, covered: number) => boolean;
@@ -145,7 +134,6 @@ function repeatedTemplates(checked: readonly CheckedKey[]): ReadonlySet<string> 
 export function coveringTemplateKeys(
   keys: readonly PathKey[],
   isRejected: CoverRejection = EVERY_COVER_REJECTED,
-  isAssignable: KeyAssignability = isAssignableToTemplate,
 ): ReadonlySet<number> {
   const checked = keys.map(checkedKeyOf);
   const repeated = repeatedTemplates(checked);
@@ -157,7 +145,7 @@ export function coveringTemplateKeys(
     }
     const covers = (otherIndex: number): boolean =>
       otherIndex !== index &&
-      isCoveredBy((checked[otherIndex] as CheckedKey).shapes, targets, isAssignable) &&
+      isCoveredBy((checked[otherIndex] as CheckedKey).shapes, targets) &&
       isRejected(index, otherIndex);
     if (repeated.has(template) || candidatesOf(targets).some(covers)) {
       covering.add(index);
