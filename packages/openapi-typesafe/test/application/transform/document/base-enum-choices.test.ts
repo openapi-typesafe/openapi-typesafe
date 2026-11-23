@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { baseEnumChoiceSettler } from "../../../../src/application/transform/document/base-enum-choices.js";
+import { BaseEnumChoices } from "../../../../src/application/transform/schema/base-enum-choices.js";
 import { unionOf } from "../../../../src/application/transform/type-combinators.js";
 import {
   irArray,
@@ -33,9 +34,12 @@ const BOTH = unionOf([MEMBERS, LITERAL_A]);
 const LITERALS_RAW = irRaw('"a" | "b"');
 const STRING = irKeyword("string");
 
+/** The choices the base readings noted; each test notes fresh nodes of its own. */
+const CHOICES = new BaseEnumChoices();
+
 /** A fresh reference a base reading leaves where it types the values, before settlement. */
 function choice(): IrReferenceType {
-  return { ...MEMBERS, baseEnumChoice: { literals: LITERAL_A } };
+  return CHOICES.record({ ...MEMBERS }, LITERAL_A);
 }
 
 const property = (name: string, type: IrType) =>
@@ -69,7 +73,7 @@ function declarationsOf(schemas: Record<string, IrType>): IrDeclaration[] {
 /** `Cat` once the choices in it are settled against the other schemas. */
 function settledCat(others: Record<string, IrType>, cat: IrType): IrType | undefined {
   const declarations = declarationsOf({ ...others, Cat: cat });
-  const [, , components] = baseEnumChoiceSettler(declarations)(declarations);
+  const [, , components] = baseEnumChoiceSettler(declarations, CHOICES)(declarations);
   const schemas = components?.kind === "interface" ? components.members[0]?.type : undefined;
   const members = schemas?.kind === "object" ? schemas.members : [];
   const isCat = (name: unknown) => (name as { text?: string }).text === "Cat";
@@ -303,7 +307,7 @@ describe("baseEnumChoiceSettler: the steps from an intersection to the choice", 
     });
     const declarations = [...declarationsOf({ Pet: pet }), alias(choice())];
 
-    const settled = baseEnumChoiceSettler(declarations)(declarations);
+    const settled = baseEnumChoiceSettler(declarations, CHOICES)(declarations);
 
     expect(settled[3]).toEqual(alias(MEMBERS));
   });

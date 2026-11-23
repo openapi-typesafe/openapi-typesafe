@@ -1,11 +1,11 @@
 import type { IrType } from "./nodes.js";
 
 /**
- * Keys that are no part of the type: the generator's own notes on a reference (`enumValues`,
- * `baseEnumChoice`), which a callback may not copy, and the compiler node a raw type came from
- * (`origin`): the raw text is the type, and a parsed node links back to its parents in a cycle.
+ * Keys that are no part of the type: the generator's own note on a reference (`enumValues`),
+ * which a callback may not copy, and the compiler node a raw type came from (`origin`): the raw
+ * text is the type, and a parsed node links back to its parents in a cycle.
  */
-const IGNORED_KEYS: ReadonlySet<string> = new Set(["enumValues", "baseEnumChoice", "origin"]);
+const IGNORED_KEYS: ReadonlySet<string> = new Set(["enumValues", "origin"]);
 
 /** The value as JSON text with sorted keys and without `IGNORED_KEYS`. */
 function canonicalText(value: unknown): string {

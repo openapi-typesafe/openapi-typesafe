@@ -43,8 +43,11 @@ function rawPresence(text: string, name: string): Presence {
   return names.every((used) => used === name) ? "present" : "opaque";
 }
 
-/** Whether a choice of another place types its values by the enum's members (`Settled`). */
-export type IsChoiceMembers = (choice: IrReferenceType) => boolean;
+/**
+ * Whether a reference to the enum types its values by the enum's members: any but a choice of
+ * another place that settles to literals (`base-enum-choices.ts`).
+ */
+export type IsChoiceMembers = (reference: IrReferenceType) => boolean;
 
 /** Reads what the final types show of an enum, each place once (`NestedReads`). */
 export class EnumPresence {
@@ -116,8 +119,7 @@ export class EnumPresence {
 
   private referencePresence(type: IrReferenceType, name: string): Presence {
     if (type.name === name) {
-      const isChoice = type.baseEnumChoice !== undefined;
-      return !isChoice || this.isChoiceMembers(type) ? "present" : "absent";
+      return this.isChoiceMembers(type) ? "present" : "absent";
     }
     if (type.typeArguments.length > 0) {
       // A generic wrapper (`Readonly<T>`) holds what it wraps.

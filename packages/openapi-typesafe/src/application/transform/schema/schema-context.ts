@@ -2,6 +2,7 @@ import type { IrPropertySignature, IrType } from "../../../domain/ir/nodes.js";
 import type { SchemaDialect } from "../../../domain/openapi/schema-dialect.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import type { OutputFix } from "../../../domain/output-fixes.js";
+import type { BaseEnumChoices } from "./base-enum-choices.js";
 import type { BaseParts, BaseSchema } from "./base-types.js";
 
 /**
@@ -228,7 +229,7 @@ export interface BaseReadings {
 /**
  * Whether a user callback replaced a type in this pass (`transform`, `postTransform`,
  * `transformProperty`). Only then can a base be printed without the enum whose members an
- * `allOf` place took (`IrReferenceType.baseEnumChoice`), so only then are the choices settled.
+ * `allOf` place took (`BaseEnumChoices`), so only then are the choices settled.
  */
 export interface ReplacedTypes {
   record(): void;
@@ -250,4 +251,6 @@ export interface SchemaContext {
   readonly baseReadings?: BaseReadings;
   /** Without it, no replacement is recorded, and a base's enum member is always kept. */
   readonly replacedTypes?: ReplacedTypes;
+  /** Without it, no choice is noted, and a base's enum member is always kept. */
+  readonly baseEnumChoices?: BaseEnumChoices;
 }

@@ -289,7 +289,7 @@ describe("--enum values next to a base a callback copies", () => {
     if (typeof value !== "object" || value === null) {
       return value;
     }
-    const isNote = (key: string) => key === "enumValues" || key === "baseEnumChoice";
+    const isNote = (key: string) => key === "enumValues";
     const entries = Object.entries(value).filter(([key]) => !isNote(key));
     return Object.fromEntries(entries.map(([key, child]) => [key, withoutNotes(child)]));
   }

@@ -192,13 +192,13 @@ function withTemplateRefs(
  * enum references are narrowed: a choice that keeps its members is an enum request too.
  */
 function settledChoices(parts: TransformedDocument, context: TransformContext) {
-  const { replacedTypes } = context;
+  const { replacedTypes, baseEnumChoices } = context;
   // Without a replacement every choice keeps its members, and narrowing drops the choice.
-  if (replacedTypes === undefined || !replacedTypes.hasReplacements()) {
+  if (!replacedTypes?.hasReplacements() || baseEnumChoices === undefined) {
     return parts;
   }
   const declarations = [...parts.body, ...parts.footer.filter(isIrDeclaration), ...parts.closing];
-  const settled = baseEnumChoiceSettler(declarations);
+  const settled = baseEnumChoiceSettler(declarations, baseEnumChoices);
   return {
     body: settled(parts.body),
     footer: parts.footer.map((entry) =>

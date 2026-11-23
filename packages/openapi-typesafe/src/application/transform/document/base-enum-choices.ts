@@ -1,4 +1,5 @@
 import type { IrDeclaration, IrReferenceType, IrType } from "../../../domain/ir/nodes.js";
+import type { BaseEnumChoices } from "../schema/base-enum-choices.js";
 import { unionOf } from "../type-combinators.js";
 import { type OthersByNode, othersByNode } from "./choice-places.js";
 import { EnumPresence, type Presence } from "./enum-presence.js";
@@ -18,16 +19,8 @@ import { PrintedTypes } from "./printed-places.js";
  * which intersect with either to the values.
  */
 
-type ChoiceNode = IrReferenceType & {
-  readonly baseEnumChoice: NonNullable<IrReferenceType["baseEnumChoice"]>;
-};
-
 /** How a choice types its values: the base's members, literals, or both. */
 type Form = "members" | "literals" | "both";
-
-function isChoice(node: IrNodeRecord | IrType): node is ChoiceNode {
-  return node.kind === "reference" && (node as IrReferenceType).baseEnumChoice !== undefined;
-}
 
 /**
  * The form of a choice: both where the read cannot tell, or finds nothing at all where the base
@@ -51,15 +44,23 @@ class ChoiceSettlement {
   private readonly reads = new NestedReads();
   private readonly enums: EnumPresence;
   private readonly others: OthersByNode;
+  readonly choices: BaseEnumChoices;
 
-  constructor(declarations: readonly IrDeclaration[]) {
+  constructor(declarations: readonly IrDeclaration[], choices: BaseEnumChoices) {
+    this.choices = choices;
     const printed = new PrintedTypes(declarations);
-    const isMembers = (choice: IrReferenceType) => this.formOf(choice as ChoiceNode) !== "literals";
+    // A reference that is no choice meets nothing (`othersByNode` records choices only), so it
+    // reads as both forms: its members stay.
+    const isMembers = (reference: IrReferenceType) => this.formOf(reference) !== "literals";
     this.enums = new EnumPresence(printed, this.reads, isMembers);
-    this.others = othersByNode(declarations, printed, isChoice);
+    this.others = othersByNode(declarations, printed, (type) => this.isChoice(type));
   }
 
-  formOf(choice: ChoiceNode): Form {
+  isChoice(node: object): boolean {
+    return this.choices.literalsOf(node) !== undefined;
+  }
+
+  formOf(choice: IrReferenceType): Form {
     const read = () => {
       const found = this.others.get(choice) ?? [];
       return formFrom(this.enums.presenceInAll(found, choice.name));
@@ -69,25 +70,27 @@ class ChoiceSettlement {
 }
 
 function settledNode(node: IrNodeRecord, settlement: ChoiceSettlement): IrNodeRecord | IrType {
-  if (!isChoice(node)) {
+  const literals = settlement.choices.literalsOf(node);
+  if (literals === undefined) {
     return node;
   }
-  const form = settlement.formOf(node);
-  const { baseEnumChoice, ...reference } = node;
+  const reference = node as unknown as IrReferenceType;
+  const form = settlement.formOf(reference);
   if (form === "members") {
     return reference;
   }
-  return form === "literals"
-    ? baseEnumChoice.literals
-    : unionOf([reference, baseEnumChoice.literals]);
+  return form === "literals" ? literals : unionOf([reference, literals]);
 }
 
 /**
  * What settles the base enum choices in nodes against the run's final declarations (see the
  * module comment); each choice is read once, whichever nodes hold it.
  */
-export function baseEnumChoiceSettler(declarations: readonly IrDeclaration[]) {
-  const settlement = new ChoiceSettlement(declarations);
+export function baseEnumChoiceSettler(
+  declarations: readonly IrDeclaration[],
+  choices: BaseEnumChoices,
+) {
+  const settlement = new ChoiceSettlement(declarations, choices);
   return <T>(nodes: readonly T[]): T[] => [
     ...(mappedIrNodes(nodes, (node) => settledNode(node, settlement)) as T[]),
   ];

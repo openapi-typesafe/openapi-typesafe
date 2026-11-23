@@ -180,22 +180,24 @@ function listedType(alternative: ListedAlternative, values: unknown[], request: 
   }
   const name = request.context.footer.addEnum(declarationOf(alternative.base, request));
   const reference = { ...irReference(name), enumValues: values as (string | number)[] };
-  return [withBaseEnumChoice(reference, values, alternative.base)];
+  return [withBaseEnumChoice(reference, values, alternative.base, request)];
 }
 
 /**
- * The reference with its values as literals (`IrReferenceType.baseEnumChoice`): a callback may
- * print a base in the document without its enum. An inline base is printed at the place itself.
+ * The reference, noted as a choice with its values as literals (`BaseEnumChoices`): a callback
+ * may print a base in the document without its enum. An inline base is printed at the place.
  */
 function withBaseEnumChoice(
   reference: IrReferenceType,
   values: readonly unknown[],
   base: BaseSchema,
+  request: SchemaRequest,
 ): IrReferenceType {
-  if (base.pointer === null) {
+  const choices = request.context.baseEnumChoices;
+  if (base.pointer === null || choices === undefined) {
     return reference;
   }
-  return { ...reference, baseEnumChoice: { literals: unionOf(values.map(literalType)) } };
+  return choices.record(reference, unionOf(values.map(literalType)));
 }
 
 /** Values that no alternative of the base admits: no value of the place can be one of them. */
