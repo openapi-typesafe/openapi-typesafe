@@ -150,13 +150,14 @@ token ended up in the job log.
   backstop pass that does not read URLs then hides any user info and any query after a URL mark
   that the scan left shown; it is checked to find nothing in what the scan alone hides, and a
   property test checks that text without a secret shows as it is. A detail that is one location
-  (`ref`, `source`) is hidden by the one-location rule only. A YAML parser's code excerpt, which
-  cuts long lines and may drop a URL's scheme, is hidden by position. Every other text in
-  `details` hides URL secrets by the same walk as the `cause`. Header values from `redocly.yaml`
-  are never printed.
+  (`ref`, `source`) is hidden by the one-location rule and then by the walk. A YAML parser's code
+  excerpt, which cuts long lines and may drop a URL's scheme, is hidden by position. Every other
+  text in `details` hides URL secrets by the same walk as the `cause`. Header values from
+  `redocly.yaml` are never printed.
 - Tests: `test/domain/url-secrets.test.ts`, `test/domain/free-text-urls.test.ts`,
   `test/domain/free-text-urls.property.test.ts`,
-  `test/domain/free-text-urls-unchanged.property.test.ts`, `test/domain/url-secret-backstop.test.ts`,
+  `test/domain/free-text-urls-unchanged.property.test.ts`,
+  `test/domain/url-secret-backstop.test.ts`, `test/api/location-details-secrets.test.ts`,
   `test/domain/code-excerpt-secrets.test.ts`, `test/domain/cause-secrets.test.ts`,
   `test/defensive/remote-refs.test.ts`, `test/defensive/remote-name-secrets.test.ts`,
   `test/cli/location-secrets.test.ts`, `test/cli/no-slash-url-secrets.test.ts`,

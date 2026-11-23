@@ -438,9 +438,11 @@ and a line that does not come out as the parser printed it is hidden whole.
 
 Typed errors now hide URL secrets in `details` too, by the walk the `cause` uses: every text at any
 depth. A detail that is one location (`ref` of `SCHEMA_REF_FORBIDDEN`, `source`, `file`,
-`configPath`) is hidden by the one-location rule only: the error takes it apart from the other
-details (`locations`), so free text does not read it a second time. A detail could hold more than one URL (`SCHEMA_SOURCE_INVALID`, a YAML string
-`http://h/x see http://tok:…@h2/y`), and a redaction of one location missed the second. A string
+`configPath`) gets both passes: the one-location rule, then the walk, as the message does. A
+detail could hold more than one URL (`SCHEMA_SOURCE_INVALID`, a YAML string
+`http://h/x see http://tok:…@h2/y`, a `$ref` `https://h/a b http://tok:…@h2/y`), and a redaction
+of one location missed the second. Since free text reads a URL as the URL standard does where it
+parses, the walk leaves a location without a second URL as it is. A string
 source that is only a YAML string scalar (a URL with a space in it, so no location by
 `locationInText`) is shown as that URL with its secrets hidden, and its other URLs are hidden before
 it is cut to 200 characters.
@@ -464,8 +466,7 @@ for one URL hides. It fails on the second draft and on rc.16.
 Regression of the fourth draft: the user info ran to the last `@` before the query for every
 URL, whether its authority parsed or not, and every `:/` or `:\` started a URL. Real messages
 showed a wrong host: `Refused to load https://unpkg.com/@scope/pkg@1.0.0/openapi.yaml` showed
-`https://***@1.0.0/openapi.yaml`, also in `details.ref`, which the error walked again with the
-free-text rule after the location rule had hidden it; `C:\Users\me\node_modules\@scope\x.yaml`
+`https://***@1.0.0/openapi.yaml`, also in `details.ref`; `C:\Users\me\node_modules\@scope\x.yaml`
 and stack frames showed `C:\***@scope\…`; rc.16 showed all of them as they are. The tests and the
 fuzz checked only that no secret shows, never that text without one stays the same. The guards:
 `test/domain/free-text-urls-unchanged.property.test.ts` generates URLs with `@` in their paths and
@@ -473,6 +474,24 @@ no user info or query, and drive and POSIX paths, and checks that they show as t
 checks that free text and the one-location rule hide the same in one URL. Both fail on the fourth
 draft. Unit tests hold every reported message, and an API test holds `details.ref` of a refused
 `$ref` to a scoped package.
+
+Regression of the fifth draft: to keep `details.ref` right, a detail that is one location was
+hidden by the one-location rule only, never by the free-text walk. A `$ref` that held a second
+URL after a space (`https://h/a b http://tok:…@h2/x.yaml`) then showed its user info in
+`details.ref` while the message hid it; rc.16 hid it in both. The cause of the wrong host was the
+free-text rule itself, which the fourth draft's fix had already changed, so the split was not
+needed and is gone: a location detail gets both passes again. The tests checked a location
+detail only with one URL in it. The guard, `test/api/location-details-secrets.test.ts`, gives
+every error kind with a location (`ref`, `refs[].ref` and `refs[].source`, `source`, `file`,
+`configPath`, the `text` of `SCHEMA_SOURCE_INVALID`) a second URL with user info after a space
+and glued, and checks that `details` hides it as the message does; it fails on the fifth draft.
+
+One letter before two slashes or backslashes (`c://tok:…@h/x`) is a URL with an authority in both
+rules: free text read it as one (a bare `:/`), the one-location rule as a path (also in rc.16), so
+the two disagreed. Now the one-location rule reads it as free text does, as an authority that does
+not parse: its user info runs to the last `@` before the query (`c://u@h/a@b` shows `c://***@b`),
+as rc.16 hid it in messages. A drive is one letter and one slash or backslash (`C:\x`, `C:/x`).
+The rule-agreement property test generates one-letter schemes too.
 
 Test gap of the third draft: the property test ran the backstop on the output of
 `redactUrlSecrets`, which already holds the backstop's ranges, so it could not fail: with the scan's
@@ -485,7 +504,9 @@ of a URL is read as the text's, as `)` already was. Over-hiding that is accepted
 
 - an authority that does not parse: all of it to the last `@` before the query
   (`http://tok:pa/ss@h/x@y` shows `http://***@y`), also after a bare `:/` with no scheme the URL
-  parser reads (`error at node:/internal@x` shows `node:/***@x`), and when a later URL start cuts
+  parser reads (`error at node:/internal@x` shows `node:/***@x`, an scp-style
+  `user@host:/path/@x` shows `user@host:/***@x`, one letter and two slashes `c://u@h/a@b` shows
+  `c://***@b`), and when a later URL start cuts
   it (`http://tok:pw@h,http://tok:pw@h2/b` shows `http://***@h2/b`);
 - text joined to a query without a space: a hidden query hides the rest of the run up to the
   fragment (`'http://h/a?k=1','http://h2/b'` shows `'http://h/a?***'`), and a `?` that follows a
@@ -504,8 +525,11 @@ nothing in what the scan alone hides: no secret survives.
 `test/domain/free-text-urls-unchanged.property.test.ts` checks the other way (see the fourth
 regression). Locally 150,000 messages of each test from four other seeds pass. The review's
 independent fuzzers (seeds 99 and 7, 300,000 messages each, and the class and rc.15 fuzzers) leave
-no secret (rc.16: 80,308 and 80,101), and no text that rc.16 or rc.15 hid shows. Loading random
-URLs as a `URL` root, a string root and a `$ref` (no network), redirects to such URLs, and YAML
+no secret (rc.16: 80,308 and 80,101), and nothing that rc.16 hid shows. Some text that only rc.15
+hid shows, by choice: text after a backslash or after a scheme glued to a word, which rc.15 read
+as user info (`http://h\tok@x`, `file://\tok@x/a`). The URL standard reads it as host or path,
+not as credentials, and hiding it would hide real paths (`C:\Users\@scope`, `/@scope/pkg@1.0.0`).
+Loading random URLs as a `URL` root, a string root and a `$ref` (no network), redirects to such URLs, and YAML
 parse errors with URLs in long lines, leave none in the message, `details`, `cause` and
 `util.inspect` of the error.
 

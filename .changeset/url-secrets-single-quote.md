@@ -31,7 +31,10 @@ show less.
 Where free text can not tell what a URL holds, more is hidden than the secrets:
 
 - A user info that the URL parser can not read is hidden up to the last `@` before the query
-  (`http://tok:pa/ss@h/x@y` shows `http://***@y`, `node:/internal@x` shows `node:/***@x`).
+  (`http://tok:pa/ss@h/x@y` shows `http://***@y`, `node:/internal@x` shows `node:/***@x`,
+  `user@host:/path/@x` shows `user@host:/***@x`, `c://u@h/a@b` shows `c://***@b`).
+- A query after a Windows path is hidden as the query of a URL (`C:/specs/a.yaml?k=1` shows
+  `C:/specs/a.yaml?***`).
 - Text joined to a query without a space is hidden with it, since a query may hold a comma, a
   quote or a URL (`'http://h/a?k=1','http://h2/b'` shows `'http://h/a?***'`). With a space after
   each comma, every URL shows, less its secrets.
