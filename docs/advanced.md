@@ -513,18 +513,19 @@ form the other schema admits it in:
 - An enum whose base keeps its values as literals (`mode: { type: [string, "null"], enum: [a, b,
   null] }`) gets those literals: `mode?: "a"`.
 - A base's members are used only where the base is printed as that enum. Where
-  `--exclude-deprecated` drops the base's property, the value keeps its own form
-  (`legacy?: "b"`). A Node API callback (`transform`, `postTransform`, `transformProperty`) can
-  change how the base, its property or the enum schema prints, so the values are settled after
-  every callback ran, against the types as printed: where the base still prints the enum (wrapped
-  in `Readonly<…>`, or with `| null` added) the value gets its members (`PetMode.a`); where it
-  prints literals (`"a" | "b" | "c"`) it gets literals (`"a"`); where the generator cannot read
-  the base (raw text that names other types) it gets both (`PetMode.a | "a"`),
-  which is right against either form. The base is read exactly where the value is printed: at
-  the same property, record value (`additionalProperties`, `patternProperties`,
-  `unevaluatedProperties`), array item or tuple element, in a component or in an operation. Where
-  nothing is found there, the value gets both forms too. A callback that hands back the type it
-  was given replaces nothing.
+  `--exclude-deprecated` drops the base's property, the value keeps its own form (`legacy?: "b"`). A
+  Node API callback (`transform`, `postTransform`, `transformProperty`) can change how the base, its
+  property or the enum schema prints, so the values are settled after every callback ran, against
+  the types as printed: where the base still prints the enum (wrapped in `Readonly<…>`, or with `|
+  null` added) the value gets its members (`PetMode.a`); where it prints literals (`"a" | "b" |
+  "c"`) it gets literals (`"a"`); where the generator cannot read the base (raw text that names
+  other types) it gets both (`PetMode.a | "a"`), which is right against either form. The base is
+  read exactly where the value is printed: at the same property, record value
+  (`additionalProperties`, `patternProperties`, `unevaluatedProperties`), array item or tuple
+  element, in a component or in an operation, also where the base is an array's `items` or a `$defs`
+  entry (`NonNullable<…>[number]`). Each variant of a union there is read on its own: the members
+  stay where any variant prints the enum. Where nothing is found, the value gets both forms too. A
+  callback that hands back the type it was given replaces nothing.
 - A schema that has both an `allOf` and an `enum` or `const` is typed by its values; its `allOf`
   is ignored, as upstream does. So such a part is read by its values too: a `const` next to
   `{ allOf: [$ref: Mode], enum: [a, b] }` gets the members of that part's enum, not of `Mode`.
@@ -533,12 +534,13 @@ form the other schema admits it in:
   `oneOf: [{ $ref: Status }, { type: "null" }]`. A variant that admits any value of the type
   (`{ type: string }`) or an object leaves the enum as it is: the intersection keeps its values.
 - A `oneOf` next to the schema's own keywords is intersected with them (and so is an `anyOf`
-  with the [`anyof-properties`](./cli.md#anyof-properties) fix), so its `$ref` variants are bases
-  too: `{ oneOf: [$ref: Pet], properties: { mode: { const: c } } }` gets `PetMode.c`. A value
-  takes the form of every variant that admits it: each variant's enum members
-  (`IpKind.ip | IdentityKind.identity`), and both (`PetMode.a | "a"`) where one variant prints the
-  enum and another a literal or any string. A value no variant admits keeps its own form and
-  warns nothing. An inline variant is not read.
+  with the [`anyof-properties`](./cli.md#anyof-properties) fix), so its variants are bases too,
+  `$ref` and inline ones: `{ oneOf: [$ref: Pet], properties: { mode: { const: c } } }` gets
+  `PetMode.c`. A value takes the form of every variant that admits it: each variant's enum
+  members (`kind: [ip, identity]` next to `oneOf: [Ip, Identity]` gets `IpKind | IdentityKind`),
+  and both (`PetMode.a | "a"`) where one variant prints the enum and another a literal or any
+  string. A base that two variants share is read for each of them, whatever their order. A value
+  no variant admits keeps its own form and warns nothing.
 - The bases are read through `allOf` chains: `Kitten: allOf: [$ref: Cat, { mode: [a] }]` with
   `Cat: allOf: [$ref: Pet, …]` gets `PetMode.a`, the enum `Cat` itself is typed by. A base whose
   property sits in its own `allOf` item is read too, and a cycle of `allOf` `$ref`s ends.
@@ -549,18 +551,18 @@ form the other schema admits it in:
   Of two enums there, the earlier part (the own keywords, then the items in order) takes the
   later one's members, so the two do not each take the other's.
 
-When the property lists values the base does not (`enum: [a, d]`), no value of `Cat` can be
-`d`: the type lists the values both list (`PetMode.a`), and a warning names the values
+When the property lists values the base does not (`enum: [a, d]`), no value of `Cat` can be `d`: the
+type lists the values both list (`PetMode.a`), and a warning names the values
 (`ENUM_VALUES_NOT_INHERITED`). `null` is such a value too: next to a base that does not admit
-`null`, a nullable `const` or enum keeps `null` in its type (`PetMode.a | null`, which
-TypeScript intersects to `PetMode.a`), and the warning names `null`. Where the base admits it
-(`oneOf: [enum, { type: "null" }]`, an OpenAPI 3.0 `nullable: true` next to an `allOf`, `oneOf`
-or `anyOf` of the base enum, or a nullable base enum with
-[`nullable-enums`](./cli.md#nullable-enums)), nothing warns about `null`. Without a common value
-the type stays `never`, as the document says, with the same warning. A property that the `allOf` leaves out of the base (`Omit<Pet,
-"kind">` for a discriminator) keeps its own type. A property that is a `$ref` is typed by its
-target wherever it is used, so it keeps its type too. Without `--enum` the types are unions of
-literals, which intersect as they should, and nothing changes.
+`null`, a nullable `const` or enum keeps `null` in its type (`PetMode.a | null`, which TypeScript
+intersects to `PetMode.a`), and the warning names `null`. Where the base admits it (`oneOf: [enum, {
+type: "null" }]`, an OpenAPI 3.0 `nullable: true` next to an `allOf`, `oneOf` or `anyOf` of the base
+enum, or a nullable base enum with [`nullable-enums`](./cli.md#nullable-enums)), nothing warns about
+`null`. Without a common value the type stays `never`, as the document says, with the same warning.
+A property that the `allOf` leaves out of the base (`Omit<Pet, "kind">` for a discriminator) keeps
+its own type. A property that is a `$ref` is typed by its target wherever it is used, so it keeps
+its type too. Without `--enum` the types are unions of literals, which intersect as they should, and
+nothing changes.
 
 Known limits, with Node API callbacks:
 

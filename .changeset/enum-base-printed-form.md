@@ -8,6 +8,7 @@ property, the value keeps its own form (`legacy?: "b"`). After a `transform`, `p
 `transformProperty` callback, the base as finally printed decides: a base that still prints the
 enum (wrapped in `Readonly<…>`, or with `| null` added) keeps the member, one that prints literals
 gives literals, and one the generator cannot read gives both (`PetMode.a | "a"`). This also holds
-for places in record values, pattern properties, arrays and operations. Before, such places could
+for places in record values, pattern properties, arrays and operations, for a base that is an
+array's `items` or a `$defs` entry, and next to the variants of a union. Before, such places could
 become `never`. A legacy `postTransform` that hands back the node it was given now keeps the
 narrowed member (`PetMode.a`) instead of the whole enum (`PetMode`).

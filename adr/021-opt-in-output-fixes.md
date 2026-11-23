@@ -747,11 +747,12 @@ The amendment above read the bases from the document as it is written, not as th
 them, and lost some cases on the way. All of these compile, so they are silent; they are fixed by
 default (`--enum`) or under the opt-in fix they belong to, as the rule of this ADR says:
 
-- A value was typed by a base's enum members where the base is not printed as that enum: a Node
-  API callback (`transform`, `postTransform`, `transformProperty`) replaced the base, its property
-  or its enum schema with other types, or `--exclude-deprecated` dropped the base's property (also
-  a property that is a `$ref` to a deprecated schema, or a deprecated `$ref` property itself). `Cat.mode` became `PetMode.a` next to a
-  printed `"a" | "b" | "c"`, which is `never`. rc.15 typed these as literals.
+- A value was typed by a base's enum members where the base is not printed as that enum: a Node API
+  callback (`transform`, `postTransform`, `transformProperty`) replaced the base, its property or
+  its enum schema with other types, or `--exclude-deprecated` dropped the base's property (also a
+  property that is a `$ref` to a deprecated schema, or a deprecated `$ref` property itself).
+  `Cat.mode` became `PetMode.a` next to a printed `"a" | "b" | "c"`, which is `never`. rc.15 typed
+  these as literals.
 - A schema with both an `allOf` and an `enum` or `const` is printed by its values (the value rules
   ignore `allOf`, as upstream does), but the reader followed its `allOf`: a `const` next to
   `{ allOf: [$ref: Mode], enum: [a, b] }` became `Mode.a` next to the printed `CatMode`.
@@ -784,24 +785,30 @@ The rules, extending the amendment above:
    and the base reader both ask it. The reader reads a node as the printer prints it: no `allOf`
    of a value-typed node, a `$ref` that `ref-siblings` shapes as an `allOf` item, and a property
    `--exclude-deprecated` drops is no part of the base.
-2. A base's enum member is chosen while the walk meets the place, but a callback may change
-   how the base prints later in the walk, also by wrapping it (`Readonly<Pet>`) or by adding
-   `| null`. So the reference carries the place it stands at and the values as literals
-   (`IrReferenceType.baseEnumChoice`), and at the end of the pass, only where some callback
-   returned another type (`ReplacedTypes`), every choice is settled against the final printed
-   types (`base-enum-choices.ts`). The final declarations are walked once (`choice-places.ts`);
-   at each intersection above a choice, the other parts are read at the real steps from that
-   intersection down to the choice: a property by name, an index signature's value (a record),
-   an array element, a tuple element by index (a rest element by its element), with unions,
-   `readonly` and generic type arguments passed through. A part written as a place
-   (`components["schemas"]["Pet"]`, `Pet["mode"]`, `X[string]`) is stepped into from its
-   declaration. Not a location path decides, since a path leaves out the steps into records and
-   arrays, and cannot tell a wrapper from a replacement. Where the parts hold the enum the member
-   stays, where they hold literals only the literals are used, and where the read cannot tell
-   (raw text that names other types, a declaration it cannot find) or finds nothing at all where
-   the base must be, both are kept (`PetMode.a | "a"`): an enum member and its literal intersect
-   to `never`, and the union is right against either form. A result that is the same type (an IR
-   copy, or the TypeScript node the callback was given, read back) replaces nothing.
+2. A base's enum member is chosen while the walk meets the place, but a callback may change how the
+   base prints later in the walk, also by wrapping it (`Readonly<Pet>`) or by adding `| null`. So
+   the reference is noted as a choice with the values as literals (`BaseEnumChoices`, a weak map of
+   the pass keyed by the reference node: no public IR type carries the note, and the published
+   declarations equal rc.16's), and at the end of the pass, only where some callback returned
+   another type (`ReplacedTypes`), every choice is settled against the final printed types
+   (`base-enum-choices.ts`). The final declarations are walked once (`choice-places.ts`); at each
+   intersection above a choice, the other parts are read at the real steps from that intersection
+   down to the choice: a property by name, an index signature's value (a record), an array element,
+   a tuple element by index (a rest element by its element), with `readonly` and generic type
+   arguments passed through. Each variant of a union is read on its own and the variants are joined
+   as a union (the members stay where any variant prints the enum: the decision already gave each
+   other variant its own form), the parts of an intersection as an intersection. A part written as a
+   place (`components["schemas"]["Pet"]`, `Pet["mode"]`, `X[string]`, `X[number]`, and a generic
+   type of a place such as `NonNullable<X>["k"]`, as a `$ref` into `items` or `$defs` prints) is
+   stepped into from its declaration. Not a location path decides, since a path leaves out the steps
+   into records and arrays, and cannot tell a wrapper from a replacement. Where the parts hold the
+   enum the member stays, where they hold literals only the literals are used, and where the read
+   cannot tell (raw text that names other types, a declaration it cannot find) or finds nothing at
+   all where the base must be, both are kept (`PetMode.a | "a"`): an enum member and its literal
+   intersect to `never`, and the union is right against either form. A result that is the same type
+   (an IR copy, or the TypeScript node the callback was given, read back) replaces nothing and keeps
+   the node with its note. A callback that rebuilds the choice node itself into another type loses
+   the note, and that place keeps the members, as without any callback.
 3. A value is typed in the form the other part really has, the owner override included: a member's
    discriminator value takes the owner's enum member (`PetType.cat`) where the owner's enum is the
    one the property prints. `null` is named in the warning where the base does not admit it (a
@@ -821,17 +828,23 @@ The rules, extending the amendment above:
    one member from several owners compose into one property with the values of all of them,
    whatever the owners' order (the union lists them in document order).
    `DISCRIMINATOR_VALUE_NOT_ALLOWED` stays.
-6. The `$ref` variants of a `oneOf` next to own keywords or `allOf`, and of an `anyOf` there under
+6. The variants of a `oneOf` next to own keywords or `allOf`, and of an `anyOf` there under
    `anyof-properties` (for a `type` list, in its listed types), are bases of the places in those
-   keywords (`BaseSchema.variant`), also inside a base. The `allOf` bases decide first; where none
-   types a value in another form, each variant decides on its own (its first part that does, as
-   for `allOf`), and a value takes the form of every variant that admits it: `IpKind.ip |
-   IdentityKind.identity` for `kind: [ip, identity]` next to `oneOf: [Ip, Identity]`, and
-   `PetMode.a | "a"` where one variant prints the enum and another a literal or any string, which
-   is right against each variant. A value no variant admits keeps its form, without a warning (the
-   document leaves the place no value, and another variant may yet be added). A union without
-   other keywords is the whole type, and its variants stay the alternatives of a value. Settlement
-   after callbacks reads these choices as any other.
+   keywords (`BaseSchema.variant`), also inside a base: a `$ref` variant at its target, an inline
+   one at its pointer (`.../oneOf/1`) or, at the place itself and inside an inline part, typed
+   inline at the variant's own path, as `variantTypes` prints it; a value an inline variant does not
+   list is no value of that variant, as at a base (not kept in its own form, as next to an inline
+   `allOf` part). The `allOf` bases decide first; where none types a value in another form, each
+   variant decides on its own (its first part that does, as for `allOf`), and a value takes the form
+   of every variant that admits it: `IpKind | IdentityKind` for `kind: [ip, identity]` next to
+   `oneOf: [Ip, Identity]`, and `PetMode.a | "a"` where one variant prints the enum and another a
+   literal or any string, which is right against each variant. One expansion meets each schema once
+   per variant (the key is the pointer and the variant), so a base two variants share is read for
+   each, and the order of the variants does not change the type. Two groups that print a value alike
+   (the same literal from two bases) print it once. A value no variant admits keeps its form,
+   without a warning (the document leaves the place no value, and another variant may yet be added).
+   A union without other keywords is the whole type, and its variants stay the alternatives of a
+   value. Settlement after callbacks reads these choices as any other.
 
 Known limits, kept on purpose:
 
@@ -843,8 +856,6 @@ Known limits, kept on purpose:
 - A callback that types the narrowing property itself (`transformProperty` giving `Cat.inl` the
   raw type `"a"` next to `Pet.inl: PetInl`) makes the place `never` by the user's own type, in
   rc.15, rc.16 and now: the generator does not rewrite a type a callback returned.
-- An inline variant of a union is no base (only `$ref` variants are): its type is printed at a
-  location of its own that a base reading cannot name in every holder.
 - A variant's own union is read as more variants of the outer one (a variant key per `$ref`), so
   a place next to `oneOf: [Mid]` with `Mid: { oneOf: [Pet], mode: { const: c } }` prints
   `PetMode.c | "c"`: one extra literal that intersects away.
@@ -891,6 +902,20 @@ rc.15 / rc.16 / now, on a busier machine): api.github.com 1.6 / 1.7 / 1.5 s; Mic
 5.0 / 5.3 / 5.1 s; cloudflare.com 3.4 / 3.2 / 3.9 s (single runs of rc.16 and this build range
 4.0 to 6.2 s each); stripe.com 0.76 / 0.86 / 0.83 s. Peak memory on Microsoft Graph: 1.14 GB in
 all three; on cloudflare.com 0.98 to 1.08 GB rc.16, 1.08 GB now.
+
+With shared variant bases read per variant, inline variants read as bases, unions settled per
+variant, `X[number]` and `NonNullable<X>["k"]` stepped into, and the choice notes kept off the IR,
+the compat corpus prints the same by default, with `--fix all` and with `--enum
+--conditional-enums --fix all`; under every other `--enum` set it changes the documents above and
+two more groups, each a `never` the document did not mean: the 22 GitHub documents type the
+`status` of the check-run request bodies next to `oneOf` / `anyOf` of inline variants by the
+variants' enums (`...OneOf1Status | ...OneOf0Status`) instead of their own enum, and
+cloudflare.com does the same for `Realtimekit_StorageConfig`; under `--enum --fix all`
+vercel.com types a DNS record's `type` next to its `anyOf` variants alike. The published
+declarations equal rc.16's (`public-declarations.test.ts`). Microsoft Graph under `--enum`
+(three runs each, a busy machine): user time 7.8 / 8.4 / 8.5 s (rc.15 / rc.16 / now), peak memory
+1.10 to 1.16 GB in all three; api.github.com 1.43 / 1.47 / 1.42 s; cloudflare.com 4.3 / 7.6 /
+4.0 s; stripe.com 0.77 / 0.78 / 0.79 s.
 
 ## Review trigger
 
