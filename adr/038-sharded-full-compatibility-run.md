@@ -252,13 +252,14 @@ Decisions:
    sharded run without the table fails, so the largest documents are never dealt out by chance. A
    vitest checks that the committed table has a positive whole weight for every manifest entry.
 
-   The committed table comes from the local full runs of 2026-11-03/04 (labels `fork-base-exit`,
-   `current-exit`, `r11-opt-in`: the fork base, the current build and its opt-in sets; 143,780
-   cases). It has no `upstream-7.13.0` run and no type-check time: those runs predate both. Graph
-   beta weighs 1,271 s. With it the slowest shard is about 1.00 of the average instead of 1.33, and
-   the Graph shard holds 88 other entries (36.8 local minutes) instead of 113 (54.4). Estimate for
-   CI: shard 8's 488 case-minutes drop to about 392, its generation wall time from about 124 to
-   about 99 minutes, and the shard from 157 to about 130 minutes. Not to 120: the local table
+   The committed table comes from the local full runs of 2026-11-03/04 of the fork base, the
+   current build and its opt-in sets, stored under the labels of the scripts (`fork-base`,
+   `current`, `current-opt-in`; 143,780 cases). It has no `upstream-7.13.0` run and no type-check
+   time: those runs predate both. Graph beta weighs 1,271 s. With it the slowest shard is about
+   1.00 of the average instead of 1.33, and the Graph shard holds 88 other entries (36.8 local
+   minutes) instead of 113 (54.4). Estimate for CI: shard 8's 488 case-minutes drop to about 392,
+   its generation wall time from about 124 to about 99 minutes, and the shard from 157 to about
+   130 minutes. Not to 120: the local table
    underweights Graph (CI took 2.62 x the local time on Graph, 2.31 x on the rest, for fork-base)
    and leaves out the upstream run and the type checks, which are larger for Graph. With weights
    measured on CI for all four labels the slowest shard would be about 107 minutes; Graph alone is
@@ -280,22 +281,31 @@ Decisions:
    the document's remaining cases keep their first verdict without a second run, and a
    `speed_remeasurement_skipped` record (reason `document-confirmed`) names them. One Graph case
    costs about 63 s + 130 s ≈ 3.2 minutes.
-4. **A time budget of 10 minutes** of generator time (`HARNESS_DEFAULTS.remeasureBudgetMs`). No
-   case is started once the re-runs have spent it; the cases left keep their first verdict, and a
-   `speed_remeasurement_skipped` warning (reason `budget-spent`) names them per document. 10
-   minutes is about three Graph cases; no night so far has had a case above 2 x, and a real
-   slowdown stops its document at the first confirmed case. A case past the budget keeps a failing
-   verdict, so the budget can only make the gate stricter, never let a slow case pass. The worst
-   case is the budget plus the case in flight at its end, 240 s + 216 s: about 17.6 minutes,
-   instead of about 213.
+4. **A time budget of 50 minutes** of generator time (`HARNESS_DEFAULTS.remeasureBudgetMs`),
+   sized for a night of noise only. With the balanced assignment of the committed table, a shard
+   holds at most 28 gate cases whose golden run takes at least 10 s on CI (local fork-base time x
+   2.62, the CI factor of Graph): the 28 option sets of Graph beta in one shard, of Graph v1.0 in
+   another, and of one other document in a third. If noise lifts all 28 of the Graph beta shard
+   above 2 x and each clears on its second run, re-running them takes about 47 minutes (golden
+   plus candidate, at their measured durations). The 10 minutes of an earlier draft covered only
+   a few of them and would have failed the rest on noise alone. No case is started once the
+   re-runs have spent the budget; the cases left keep their failing first verdict, so the budget
+   can only make the gate stricter, never let a slow case pass. A `speed_remeasurement_skipped`
+   warning (reason `budget-spent`) names them per document, `.speed.json` stores them with their
+   reason, and the gate line and the report count them on their own (`not re-measured: budget
+   spent`). A real slowdown stops its document at the first confirmed case (about 3.2 minutes for
+   a Graph case). The worst case is the budget plus the case in flight at its end: 240 s (golden
+   limit) plus the candidate limit, max(120 s, 3 x the fork-base run of the case). That is
+   3 x 72 s = 216 s only while golden runs stay at or below 72 s; then the worst case is about 57.6
+   minutes, instead of about 213, and the Graph beta shard stays near 130 + 58 ≈ 188 minutes.
 5. **No candidate re-run after a failed golden re-run:** without the golden time it measures
    nothing. A failed re-run logs its exit code, whether it timed out, and an excerpt of its error
    output. The scratch outputs (`remeasure/`) are removed when `remeasure` ends.
 6. **No stale re-measurement.** `generate` removes the `.speed.json` files of its label with the
    other results of that label, so a re-measurement of an earlier run can never clear a new case.
 
-The shard limit stays 270 minutes: 1.7 x the 157-minute shard now, about 2.1 x the estimate, below
-GitHub's 360.
+The shard limit stays 270 minutes: 1.7 x the 157-minute shard now, about 2.1 x the estimate, and
+above the estimate plus a spent re-measurement budget (about 188), below GitHub's 360.
 
 Review trigger: the first nightly run with the balanced shards. If the slowest shard is still
 above 120 minutes, regenerate the table from that run's results (decision 1); if it then stays

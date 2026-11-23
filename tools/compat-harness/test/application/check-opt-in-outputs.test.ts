@@ -135,7 +135,7 @@ describe("checkOptInOutputs timeouts", () => {
     expect(logger.records.at(-1)?.level).toBe("warn");
   });
 
-  it("checkOptInOutputs with a timed-out baseline run reports baseline-timed-out, not baseline-failed", async () => {
+  it("checkOptInOutputs with a timed-out baseline reports baseline-timed-out", async () => {
     const cache = setUp({ slow: { baseline: undefined, optIn: undefined } });
     const results = [
       { ...storeRun(cache, "default", "slow", undefined), status: GenerationStatus.TimedOut },

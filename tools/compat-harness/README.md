@@ -17,7 +17,9 @@ pnpm harness manifest                     # rebuild corpus/manifest.json from AP
 pnpm harness fetch --corpus 200           # download the CI subset (or --corpus all)
 pnpm harness generate --label fork-base --cli <path/to/bin/cli.js> --option-sets all
 pnpm harness generate --label current --cli ../../packages/openapi-typesafe/bin/cli.js --option-sets all
-pnpm harness remeasure --golden fork-base --golden-cli <path/to/bin/cli.js> --candidate current --cli ../../packages/openapi-typesafe/bin/cli.js   # too-slow cases, alone
+# time the too-slow cases again, alone
+pnpm harness remeasure --golden fork-base --golden-cli <path/to/bin/cli.js> \
+  --candidate current --cli ../../packages/openapi-typesafe/bin/cli.js
 pnpm harness compare --golden fork-base --candidate current --types
 pnpm harness generate --label current-opt-in --cli ../../packages/openapi-typesafe/bin/cli.js --option-sets opt-in
 pnpm harness check-opt-in --label current-opt-in   # opt-in flags against their own baselines
@@ -152,9 +154,11 @@ harness never reads as "differences found".
   cases keep their first verdict. `compare` fails a case only when its second ratio is above 2x
   too, or when it has none: its re-run failed or timed out (after a failed golden re-run the
   candidate is not run), another case of its document was confirmed first, or the re-runs had
-  spent 10 minutes of generator time (both logged as `speed_remeasurement_skipped`). `generate` removes the `.speed.json` files of its
-  label, so an old re-measurement never decides a new run. The verdict is the comparison's `speed`
-  field, not its status: a too-slow case stays `identical` or `different`.
+  spent 50 minutes of generator time (both logged as `speed_remeasurement_skipped` and stored in
+  the `.speed.json` file with their reason). The gate line and the report count the budget skips on
+  their own (`3 too slow (1 not re-measured: budget spent)`). `generate` removes the `.speed.json`
+  files of its label, so an old re-measurement never decides a new run. The verdict is the
+  comparison's `speed` field, not its status: a too-slow case stays `identical` or `different`.
 - **Opt-in flags** (`--binary-as-blob`, ...): flags the golden generators do not have, off by
   default. They are not in the matrix. Each opt-in option set has a baseline, the matrix option
   set with the same flags without the opt-in one (`binary-as-blob+immutable` → `immutable`), and

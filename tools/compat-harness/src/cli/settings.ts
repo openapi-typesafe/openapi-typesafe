@@ -55,14 +55,16 @@ export const HARNESS_DEFAULTS = {
    */
   generatorTimeLimits: { fallbackMs: 240_000, minimumMs: 120_000, referenceFactor: 3 },
   /**
-   * Generator time `remeasure` may spend in a shard (ADR-038, 2026-11-23). A re-run case of
-   * Microsoft Graph beta, the largest document, takes about 63 s (fork base) plus 130 s (a
-   * candidate just above 2x) on a CI runner, so ten minutes covers about three such cases, and a
-   * real slowdown stops its document at the first confirmed case. A case started just before the
-   * budget runs to its end: at most its two time limits, 240 s and 3 x 72 s, so a shard spends at
-   * most 10 + 7.6 minutes here.
+   * Generator time `remeasure` may spend in a shard (ADR-038, 2026-11-23), sized for a night of
+   * noise only. With the balanced shards a shard holds at most 28 gate cases whose golden run takes
+   * at least 10 s (the 28 option sets of Microsoft Graph beta); if every one of them is noisy above
+   * 2x and clears on its second run, re-running them takes about 47 minutes on a CI runner. A real
+   * slowdown stops its document at the first confirmed case. A case started just before the budget
+   * runs to its end: at most its two time limits, 240 s (golden) plus max(120 s, 3 x the fork-base
+   * run of the case) for the candidate. That is 3 x 72 s = 216 s only while golden runs stay at or
+   * below 72 s; then a shard spends at most 50 + 7.6 minutes here.
    */
-  remeasureBudgetMs: 600_000,
+  remeasureBudgetMs: 3_000_000,
   /** A run that hits the limit is started once more before it counts as timed out. */
   generatorTimeoutRetries: 1,
   /**

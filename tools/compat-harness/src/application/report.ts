@@ -7,6 +7,7 @@ import { isComparisonTooSlow } from "../domain/gate-failure.ts";
 import {
   compareGenerationSpeed,
   GenerationSpeed,
+  type RemeasureSkipReason,
   type SpeedMeasurement,
 } from "../domain/generation-speed.ts";
 import type { IntentionalDifference } from "../domain/intentional-differences.ts";
@@ -37,6 +38,8 @@ export interface SlowerRun {
   readonly candidateMs: number;
   /** The sequential re-measurement of a first measurement that was too slow; null otherwise. */
   readonly remeasurement: SpeedMeasurement | null;
+  /** Why a too-slow case was not re-measured; null when it was, or did not need to be. */
+  readonly skipReason: RemeasureSkipReason | null;
   /** Whether the case fails the gate as too slow (`SpeedVerdict`). */
   readonly isTooSlow: boolean;
 }
@@ -203,6 +206,7 @@ function findSlowerRuns(input: ReportInput): SlowerRun[] {
         {
           ...run,
           remeasurement: comparison?.speed.remeasurement ?? null,
+          skipReason: comparison?.speed.skipReason ?? null,
           isTooSlow: comparison !== undefined && isComparisonTooSlow(comparison),
         },
       ];

@@ -46,7 +46,7 @@ describe("compatibility scripts", () => {
     ["run-compat.sh", 4],
     ["merge-compat.sh", 2],
   ])(
-    "%s compares upstream with the fork base exactly and the current build with intentional differences",
+    "%s compares upstream with fork base exactly, current with intentional differences",
     (fileName, callCount) => {
       const calls = comparisonCalls(fileName);
 
@@ -59,7 +59,7 @@ describe("compatibility scripts", () => {
     },
   );
 
-  it("run-compat.sh times the too-slow cases again once, after the gate generations, before compare", () => {
+  it("run-compat.sh re-measures once, after the gate generations, before compare", () => {
     const lines = logicalLines(readFileSync(`${SCRIPTS_DIRECTORY}run-compat.sh`, "utf8"));
     const indexesOf = (pattern: RegExp) =>
       lines.flatMap((line, index) => (pattern.test(line) ? [index] : []));

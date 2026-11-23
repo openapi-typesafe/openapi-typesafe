@@ -87,7 +87,7 @@ describe("TypeScriptIdentityChecker", { timeout: COMPILER_TEST_TIMEOUT_MS }, () 
     expect(await findDifferences(golden, candidate)).toEqual(["Box"]);
   });
 
-  it("findDifferentTypes ignores errors inside the generated files and local declarations", async () => {
+  it("findDifferentTypes ignores errors in generated files and local declarations", async () => {
     const golden = "export type A = Missing;\nexport const value = 1;\ntype Local = string;";
     const candidate = "export type A = Missing;\nexport const value = 1;";
 
@@ -124,10 +124,12 @@ describe("TypeScriptIdentityChecker", { timeout: COMPILER_TEST_TIMEOUT_MS }, () 
     expect(await findDifferences(golden, candidate)).toEqual(["A", "I"]);
   });
 
-  it("findDifferentTypes treats types that use the same enum text in both files as identical", async () => {
+  it("findDifferentTypes treats types using one enum text in both files as identical", async () => {
     const file =
       "export enum Color { Red = 'red' }\nexport enum Size { S = 's' }\n" +
-      "export interface components { schemas: { A: { color: Color; red: Color.Red; size: Size } } }\n" +
+      "export interface components {\n" +
+      "  schemas: { A: { color: Color; red: Color.Red; size: Size } };\n" +
+      "}\n" +
       "export type paths = { '/a': components['schemas']['A'] };";
 
     expect(await findDifferences(file, `${file}\nexport type Extra = string;`)).toEqual(["Extra"]);
@@ -140,7 +142,7 @@ describe("TypeScriptIdentityChecker", { timeout: COMPILER_TEST_TIMEOUT_MS }, () 
     expect(await findDifferences(golden, candidate)).toEqual(["A", "Color"]);
   });
 
-  it("findDifferentTypes keeps an enum declared twice in one file apart from the other", async () => {
+  it("findDifferentTypes keeps an enum declared twice in one file apart", async () => {
     const golden =
       "export enum Color { Red = 'red' }\nexport enum Color { Blue = 'blue' }\n" +
       "export interface A { color: Color }";
@@ -184,7 +186,7 @@ describe("TypeScriptIdentityChecker", { timeout: COMPILER_TEST_TIMEOUT_MS }, () 
     );
   });
 
-  it("findDifferentTypes does not check a local enum under the name another one is exported as", async () => {
+  it("findDifferentTypes skips a local enum whose name another one is exported as", async () => {
     const file = (value: string) =>
       `enum S { A = 'a' }\nenum T { B = '${value}' }\nexport { S as T };\n` +
       "export interface P { t: T }\n";

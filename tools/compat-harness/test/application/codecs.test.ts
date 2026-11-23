@@ -11,7 +11,7 @@ import {
   encodeShardWeights,
 } from "../../src/application/codecs.ts";
 import { HarnessErrorCode } from "../../src/domain/errors.ts";
-import { NOT_SLOWER } from "../../src/domain/generation-speed.ts";
+import { GenerationSpeed, NOT_SLOWER } from "../../src/domain/generation-speed.ts";
 import { createManifest } from "../../src/domain/manifest.ts";
 import { makeEntry } from "../fakes/corpus-entries.ts";
 
@@ -88,6 +88,25 @@ describe("decodeGenerationResults and decodeComparisonResults", () => {
     const [result] = decodeComparisonResults(encodeJson(stored));
 
     expect([result?.speed, result?.typeCheckMs]).toEqual([NOT_SLOWER, 0]);
+  });
+
+  it("decodeComparisonResults reads a speed verdict without a skip reason as re-measured", () => {
+    const speed = { speed: GenerationSpeed.TooSlow, remeasurement: null };
+    const stored = [
+      {
+        entryId: "e",
+        optionSetId: "default",
+        status: "identical",
+        firstDifferentLine: null,
+        differentLineCount: 0,
+        differentTypeNames: [],
+        speed,
+      },
+    ];
+
+    const [result] = decodeComparisonResults(encodeJson(stored));
+
+    expect(result?.speed).toEqual({ ...speed, skipReason: null });
   });
 
   it("decodeComparisonResults with an unknown status throws STORED_FILE_INVALID", () => {
@@ -178,6 +197,21 @@ describe("decodeSpeedRemeasurements", () => {
     const stored = [{ entryId: "e", optionSetId: "enum", goldenMs: 10_000, candidateMs: 12_000 }];
 
     expect(decodeSpeedRemeasurements(encodeJson(stored))).toEqual(stored);
+  });
+
+  it("decodeSpeedRemeasurements round-trips skipped cases with their reason", () => {
+    const stored = [
+      { entryId: "e", optionSetId: "enum", goldenMs: 10_000, candidateMs: 12_000 },
+      { entryId: "e", optionSetId: "default", skipReason: "budget-spent" },
+    ];
+
+    expect(decodeSpeedRemeasurements(encodeJson(stored))).toEqual(stored);
+  });
+
+  it("decodeSpeedRemeasurements with an unknown skip reason throws STORED_FILE_INVALID", () => {
+    const stored = [{ entryId: "e", optionSetId: "enum", skipReason: "tired" }];
+
+    expect(() => decodeSpeedRemeasurements(encodeJson(stored))).toThrow(storedFileError);
   });
 
   it("decodeSpeedRemeasurements with a negative duration throws STORED_FILE_INVALID", () => {

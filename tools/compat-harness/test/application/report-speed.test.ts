@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildCompatibilityReport, type ReportInput } from "../../src/application/report.ts";
 import { renderMarkdownReport } from "../../src/application/report-markdown.ts";
 import type { CorpusEntryId } from "../../src/domain/corpus-entry.ts";
-import { GenerationSpeed } from "../../src/domain/generation-speed.ts";
+import { GenerationSpeed, RemeasureSkipReason } from "../../src/domain/generation-speed.ts";
 import {
   type ComparisonResult,
   ComparisonStatus,
@@ -37,7 +37,7 @@ const SLOWEST: ComparisonResult = {
   differentLineCount: 0,
   differentTypeNames: [],
   intentionalDifferenceIds: [],
-  speed: { speed: GenerationSpeed.TooSlow, remeasurement: REMEASUREMENT },
+  speed: { speed: GenerationSpeed.TooSlow, remeasurement: REMEASUREMENT, skipReason: null },
   typeCheckMs: 0,
 };
 
@@ -63,7 +63,7 @@ const INPUT: ReportInput = {
 };
 
 describe("buildCompatibilityReport speed", () => {
-  it("buildCompatibilityReport lists candidate runs slower than the warning ratio, slowest first", () => {
+  it("buildCompatibilityReport lists runs slower than the warning ratio, slowest first", () => {
     const report = buildCompatibilityReport(INPUT);
 
     expect(report.slowerRuns).toEqual([
@@ -72,6 +72,7 @@ describe("buildCompatibilityReport speed", () => {
         goldenMs: 10_000,
         candidateMs: 30_000,
         remeasurement: REMEASUREMENT,
+        skipReason: null,
         isTooSlow: true,
       },
       {
@@ -79,6 +80,7 @@ describe("buildCompatibilityReport speed", () => {
         goldenMs: 10_000,
         candidateMs: 15_000,
         remeasurement: null,
+        skipReason: null,
         isTooSlow: false,
       },
     ]);
@@ -94,9 +96,40 @@ describe("buildCompatibilityReport speed", () => {
     expect(markdown).toContain("| default/slower | 10000 | 15000 | 1.50x | not run | no |");
   });
 
+  it("renderMarkdownReport counts and marks the too-slow cases the budget left unmeasured", () => {
+    const skipped = (entryId: string, skipReason: RemeasureSkipReason): ComparisonResult => ({
+      ...SLOWEST,
+      entryId: entryId as CorpusEntryId,
+      speed: { speed: GenerationSpeed.TooSlow, remeasurement: null, skipReason },
+    });
+    const report = buildCompatibilityReport({
+      ...INPUT,
+      comparisons: [
+        skipped("slowest", RemeasureSkipReason.BudgetSpent),
+        skipped("other", RemeasureSkipReason.DocumentConfirmed),
+      ],
+      goldenResults: [run("slowest", 10_000), run("other", 10_000)],
+      candidateResults: [run("slowest", 30_000), run("other", 25_000)],
+    });
+
+    const markdown = renderMarkdownReport(report);
+
+    expect(markdown).toContain("Too slow and not re-measured: budget spent: 1.");
+    expect(markdown).toContain(
+      "| default/slowest | 10000 | 30000 | 3.00x | not re-measured: budget spent | yes |",
+    );
+    expect(markdown).toContain(
+      "| default/other | 10000 | 25000 | 2.50x | not re-measured: another case of the document " +
+        "failed | yes |",
+    );
+  });
+
   it("renderMarkdownReport without slower runs says none", () => {
     const report = buildCompatibilityReport({ ...INPUT, candidateResults: [] });
 
-    expect(renderMarkdownReport(report)).toMatch(/## Slower than the golden\n\n.*\n\nNone\./);
+    const markdown = renderMarkdownReport(report);
+
+    expect(markdown).toMatch(/## Slower than the golden\n\n.*\n\nToo slow and not re-measured/);
+    expect(markdown).toContain("budget spent: 0.\n\nNone.");
   });
 });

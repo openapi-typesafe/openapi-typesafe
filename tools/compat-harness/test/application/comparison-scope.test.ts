@@ -11,11 +11,11 @@ const FIX: IntentionalDifference = {
 };
 
 describe("selectIntentionalDifferences", () => {
-  it("selectIntentionalDifferences for a comparison with openapi-typesafe returns the catalog", () => {
+  it("selectIntentionalDifferences with openapi-typesafe as candidate returns the catalog", () => {
     expect(selectIntentionalDifferences(() => [FIX], false)).toEqual([FIX]);
   });
 
-  it("selectIntentionalDifferences for an exact comparison returns none without the catalog", () => {
+  it("selectIntentionalDifferences exact returns none without reading the catalog", () => {
     let catalogCalls = 0;
     const catalog = () => {
       catalogCalls++;

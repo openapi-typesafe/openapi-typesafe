@@ -4,6 +4,7 @@ import {
   compareGenerationSpeed,
   confirmGenerationSpeed,
   GenerationSpeed,
+  RemeasureSkipReason,
 } from "../../src/domain/generation-speed.ts";
 import { type GenerationResult, GenerationStatus } from "../../src/domain/run-result.ts";
 
@@ -51,19 +52,23 @@ describe("confirmGenerationSpeed", () => {
   const CLEARED = { goldenMs: 10_000, candidateMs: 20_000 };
   const CONFIRMED = { goldenMs: 10_000, candidateMs: 20_001 };
 
+  const { BudgetSpent } = RemeasureSkipReason;
+
   it.each([
-    [GenerationSpeed.TooSlow, CLEARED, { speed: GenerationSpeed.Slower, remeasurement: CLEARED }],
-    [
-      GenerationSpeed.TooSlow,
-      CONFIRMED,
-      { speed: GenerationSpeed.TooSlow, remeasurement: CONFIRMED },
-    ],
-    [GenerationSpeed.TooSlow, undefined, { speed: GenerationSpeed.TooSlow, remeasurement: null }],
-    [GenerationSpeed.Slower, CONFIRMED, { speed: GenerationSpeed.Slower, remeasurement: null }],
-  ])(
-    "confirmGenerationSpeed of %s with re-measurement %o is %o",
-    (first, remeasurement, verdict) => {
-      expect(confirmGenerationSpeed(first, remeasurement)).toEqual(verdict);
+    [GenerationSpeed.TooSlow, CLEARED, [GenerationSpeed.Slower, CLEARED, null]],
+    [GenerationSpeed.TooSlow, CONFIRMED, [GenerationSpeed.TooSlow, CONFIRMED, null]],
+    [GenerationSpeed.TooSlow, undefined, [GenerationSpeed.TooSlow, null, null]],
+    [GenerationSpeed.TooSlow, BudgetSpent, [GenerationSpeed.TooSlow, null, BudgetSpent]],
+    [GenerationSpeed.Slower, CONFIRMED, [GenerationSpeed.Slower, null, null]],
+    [GenerationSpeed.Slower, BudgetSpent, [GenerationSpeed.Slower, null, null]],
+  ] as const)(
+    "confirmGenerationSpeed of %s with second run %o is %o",
+    (first, secondRun, [speed, remeasurement, skipReason]) => {
+      expect(confirmGenerationSpeed(first, secondRun)).toEqual({
+        speed,
+        remeasurement,
+        skipReason,
+      });
     },
   );
 });

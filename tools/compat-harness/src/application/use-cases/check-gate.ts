@@ -1,5 +1,5 @@
 import { HarnessError, HarnessErrorCode } from "../../domain/errors.ts";
-import { isComparisonTooSlow } from "../../domain/gate-failure.ts";
+import { isComparisonTooSlow, isComparisonTooSlowUnmeasured } from "../../domain/gate-failure.ts";
 import {
   isOptInRegression,
   isOptInTimeout,
@@ -33,6 +33,8 @@ export interface GateCount {
 export interface ComparisonGateCount extends GateCount {
   /** Cases whose candidate run is too slow against the golden run, after the re-measurement. */
   readonly tooSlowCount: number;
+  /** Of those, the cases `remeasure` did not run again because its budget was spent. */
+  readonly budgetSkippedCount: number;
 }
 
 export interface GateVerdict {
@@ -62,6 +64,7 @@ export function countComparisonGate(comparisons: readonly ComparisonResult[]): C
     timedOutCount: count(isComparisonTimeout),
     // Apart from the status: a case can match and still be too slow, or differ and be too slow.
     tooSlowCount: comparisons.filter(isComparisonTooSlow).length,
+    budgetSkippedCount: comparisons.filter(isComparisonTooSlowUnmeasured).length,
   };
 }
 

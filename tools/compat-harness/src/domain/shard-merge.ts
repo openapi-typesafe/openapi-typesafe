@@ -88,8 +88,8 @@ function entriesByOptionSet(cases: readonly ShardCase[]): Map<string, Set<string
 function assertEveryEntry(entries: ReadonlyMap<string, Set<string>>, entryCount: number): void {
   for (const [optionSetId, ofOptionSet] of entries) {
     if (ofOptionSet.size !== entryCount) {
-      const message = `Option set "${optionSetId}" has ${ofOptionSet.size} of ${entryCount} entries`;
-      throw invalid(message);
+      const found = `${ofOptionSet.size} of ${entryCount} entries`;
+      throw invalid(`Option set "${optionSetId}" has ${found}`);
     }
   }
 }

@@ -92,7 +92,7 @@ describe("compareOutputs", () => {
     expect(decodeComparisonResults(written)).toEqual(results);
   });
 
-  it("compareOutputs with a timed-out candidate reports candidate-timed-out, not a failure", async () => {
+  it("compareOutputs with a timed-out candidate reports candidate-timed-out", async () => {
     const cache = setUp({ slow: { golden: "a", candidate: null } });
     const candidate = [result("slow", GenerationStatus.TimedOut)];
     cache.files.set(generationResultsPath("candidate"), encodeJson(candidate));
@@ -153,7 +153,7 @@ describe("compareOutputs", () => {
     expect(typeChecker.calls).toHaveLength(3);
   });
 
-  it("compareOutputs calls a type change of golden output that does not compile a fix, not an added name", async () => {
+  it("compareOutputs calls a changed type of broken golden a fix, not an added name", async () => {
     const cache = setUp({
       fixed: { golden: "a", candidate: "b" },
       worse: { golden: "a", candidate: "c" },

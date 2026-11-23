@@ -11,8 +11,13 @@ import { type ComparisonResult, ComparisonStatus } from "../../src/domain/run-re
 const TOO_SLOW: SpeedVerdict = {
   speed: GenerationSpeed.TooSlow,
   remeasurement: { goldenMs: 10_000, candidateMs: 30_000 },
+  skipReason: null,
 };
-const SLOWER: SpeedVerdict = { speed: GenerationSpeed.Slower, remeasurement: null };
+const SLOWER: SpeedVerdict = {
+  speed: GenerationSpeed.Slower,
+  remeasurement: null,
+  skipReason: null,
+};
 
 function comparison(status: ComparisonStatus, speed: SpeedVerdict): ComparisonResult {
   return {

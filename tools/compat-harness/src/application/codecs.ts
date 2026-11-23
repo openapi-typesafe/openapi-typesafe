@@ -5,7 +5,8 @@ import { HarnessError, HarnessErrorCode } from "../domain/errors.ts";
 import {
   GenerationSpeed,
   NOT_SLOWER,
-  type SpeedRemeasurement,
+  RemeasureSkipReason,
+  type StoredRemeasurement,
 } from "../domain/generation-speed.ts";
 import { type CorpusManifest, MANIFEST_SCHEMA_VERSION } from "../domain/manifest.ts";
 import { SUPPORTED_OPENAPI_LINES } from "../domain/openapi-version.ts";
@@ -79,6 +80,8 @@ const ComparisonResultsSchema = z.array(
       .object({
         speed: z.enum(Object.values(GenerationSpeed)),
         remeasurement: SpeedMeasurementSchema.nullable(),
+        // Results of 2026-11-23 and before do not say why a case was not re-measured.
+        skipReason: z.enum(Object.values(RemeasureSkipReason)).nullable().default(null),
       })
       .default(NOT_SLOWER),
     // Results written before 2026-11-23 did not time their type checks.
@@ -87,7 +90,14 @@ const ComparisonResultsSchema = z.array(
 );
 
 const SpeedRemeasurementsSchema = z.array(
-  SpeedMeasurementSchema.extend({ entryId: CorpusEntryIdSchema, optionSetId: z.string() }),
+  z.union([
+    SpeedMeasurementSchema.extend({ entryId: CorpusEntryIdSchema, optionSetId: z.string() }),
+    z.object({
+      entryId: CorpusEntryIdSchema,
+      optionSetId: z.string(),
+      skipReason: z.enum(Object.values(RemeasureSkipReason)),
+    }),
+  ]),
 );
 
 const OptInResultsSchema = z.array(
@@ -152,7 +162,7 @@ export function decodeComparisonResults(text: string): ComparisonResult[] {
   return decode(ComparisonResultsSchema, text, "comparison results");
 }
 
-export function decodeSpeedRemeasurements(text: string): SpeedRemeasurement[] {
+export function decodeSpeedRemeasurements(text: string): StoredRemeasurement[] {
   return decode(SpeedRemeasurementsSchema, text, "speed re-measurements");
 }
 

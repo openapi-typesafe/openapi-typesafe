@@ -32,16 +32,45 @@ export interface SpeedRemeasurement extends SpeedMeasurement {
   readonly optionSetId: string;
 }
 
+/** Why `remeasure` left a too-slow case without a second run; the case keeps its first verdict. */
+export const RemeasureSkipReason = {
+  /** The re-runs have spent the budget. */
+  BudgetSpent: "budget-spent",
+  /** A case of the document stayed too slow or could not be measured: the gate fails anyway. */
+  DocumentConfirmed: "document-confirmed",
+} as const;
+
+export type RemeasureSkipReason = (typeof RemeasureSkipReason)[keyof typeof RemeasureSkipReason];
+
+/** A too-slow case that `remeasure` did not run again. */
+export interface SkippedRemeasurement {
+  readonly entryId: CorpusEntryId;
+  readonly optionSetId: string;
+  readonly skipReason: RemeasureSkipReason;
+}
+
+/** What `remeasure` stores for one case: its second measurement, or why it has none. */
+export type StoredRemeasurement = SpeedRemeasurement | SkippedRemeasurement;
+
+/** The second run of a case as the gate reads it: its durations, or why it was not run. */
+export type SecondRun = SpeedMeasurement | RemeasureSkipReason;
+
 /**
  * The speed of a case as the gate reads it. `remeasurement` is the sequential run of both
- * generators alone (`remeasure`), taken only when the first measurement was too slow.
+ * generators alone (`remeasure`), taken only when the first measurement was too slow;
+ * `skipReason` says why a too-slow case has none.
  */
 export interface SpeedVerdict {
   readonly speed: GenerationSpeed;
   readonly remeasurement: SpeedMeasurement | null;
+  readonly skipReason: RemeasureSkipReason | null;
 }
 
-export const NOT_SLOWER: SpeedVerdict = { speed: GenerationSpeed.NotSlower, remeasurement: null };
+export const NOT_SLOWER: SpeedVerdict = {
+  speed: GenerationSpeed.NotSlower,
+  remeasurement: null,
+  skipReason: null,
+};
 
 /** The candidate run's duration as a multiple of the golden run's. */
 export function speedRatio({ goldenMs, candidateMs }: SpeedMeasurement): number {
@@ -79,10 +108,13 @@ export function compareGenerationSpeed(
  */
 export function confirmGenerationSpeed(
   first: GenerationSpeed,
-  remeasurement: SpeedMeasurement | undefined,
+  secondRun: SecondRun | undefined,
 ): SpeedVerdict {
-  if (first !== GenerationSpeed.TooSlow || remeasurement === undefined) {
-    return { speed: first, remeasurement: null };
+  if (first !== GenerationSpeed.TooSlow || secondRun === undefined) {
+    return { speed: first, remeasurement: null, skipReason: null };
   }
-  return { speed: speedOfRatio(remeasurement), remeasurement };
+  if (typeof secondRun === "string") {
+    return { speed: first, remeasurement: null, skipReason: secondRun };
+  }
+  return { speed: speedOfRatio(secondRun), remeasurement: secondRun, skipReason: null };
 }

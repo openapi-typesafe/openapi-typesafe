@@ -13,7 +13,10 @@ export const CHECK_PRELUDE = [
 /** The two `import type` lines before the prelude. */
 export const CHECK_IMPORT_LINES = 2;
 
-/** TS2344, "Type 'false' does not satisfy the constraint 'true'": the one answer "not identical". */
+/**
+ * TS2344, "Type 'false' does not satisfy the constraint 'true'": the one answer that means "not
+ * identical".
+ */
 const NOT_IDENTICAL_CODE = 2344;
 /**
  * Diagnostics of TypeScript giving up on a comparison: instantiation too deep (TS2589), stack too

@@ -41,7 +41,8 @@ export const ComparisonStatus = {
   GoldenFailed: "golden-failed",
   /**
    * The golden run hit the time limit on every attempt: a resource problem, not a failure of the
-   * golden generator, so the case is not dropped as `golden-failed`. It fails the gate as a timeout.
+   * golden generator, so the case is not dropped as `golden-failed`. It fails the gate as a
+   * timeout.
    */
   GoldenTimedOut: "golden-timed-out",
   /**

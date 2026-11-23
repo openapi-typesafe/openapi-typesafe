@@ -4,6 +4,8 @@ import { HarnessError, HarnessErrorCode } from "../../domain/errors.ts";
 import {
   confirmGenerationSpeed,
   GenerationSpeed,
+  RemeasureSkipReason,
+  type SkippedRemeasurement,
   type SpeedMeasurement,
   type SpeedRemeasurement,
 } from "../../domain/generation-speed.ts";
@@ -52,16 +54,6 @@ export interface RemeasureSlowCasesOptions {
    */
   readonly budgetMs: number;
 }
-
-/** Why the remaining too-slow cases of a document keep their first verdict. */
-export const RemeasureSkipReason = {
-  /** The re-runs have spent the budget. */
-  BudgetSpent: "budget-spent",
-  /** A case of the document stayed too slow or could not be measured: the gate fails anyway. */
-  DocumentConfirmed: "document-confirmed",
-} as const;
-
-export type RemeasureSkipReason = (typeof RemeasureSkipReason)[keyof typeof RemeasureSkipReason];
 
 /** One generator run of a stored case, with its own time limit. */
 interface CaseRun {
@@ -162,27 +154,38 @@ function isConfirmed(speed: SpeedMeasurement | null): boolean {
   return confirmGenerationSpeed(GenerationSpeed.TooSlow, speed).speed === GenerationSpeed.TooSlow;
 }
 
-/** The re-measurements so far and the generator time they took. */
+/** The re-measurements and skipped cases so far, and the generator time the re-runs took. */
 interface RemeasureProgress {
   spentMs: number;
   readonly remeasurements: SpeedRemeasurement[];
+  readonly skipped: SkippedRemeasurement[];
 }
 
 /**
- * The cases of a document left without a second run. A budget skip is a warning: those cases may
- * fail the gate only for want of a second run. After a confirmed case the gate fails anyway.
+ * Record and log the cases of a document left without a second run, so the gate and the report
+ * can say why. A budget skip is a warning: those cases may fail the gate only for want of a
+ * second run. After a confirmed case the gate fails anyway.
  */
-function logSkipped(
-  logger: Logger,
+function skipCases(
+  { logger }: RemeasureSlowCasesDependencies,
   { entryId, cases }: DocumentRemeasurement,
+  progress: RemeasureProgress,
   fields: LogFields & { readonly reason: RemeasureSkipReason },
 ): void {
   if (cases.length === 0) {
     return;
   }
-  const optionSetIds = cases.map(({ golden }) => golden.optionSetId).join(",");
+  for (const { golden } of cases) {
+    const { optionSetId } = golden;
+    progress.skipped.push({ entryId: golden.entryId, optionSetId, skipReason: fields.reason });
+  }
+  const optionSetIds = cases.map(({ golden }) => golden.optionSetId);
   const level = fields.reason === RemeasureSkipReason.BudgetSpent ? "warn" : "info";
-  logger[level]("speed_remeasurement_skipped", { entryId, optionSetIds, ...fields });
+  logger[level]("speed_remeasurement_skipped", {
+    entryId,
+    optionSetIds: optionSetIds.join(","),
+    ...fields,
+  });
 }
 
 /**
@@ -201,7 +204,7 @@ async function remeasureDocument(
       const { spentMs } = progress;
       const reason = RemeasureSkipReason.BudgetSpent;
       const rest = { ...document, cases: document.cases.slice(index) };
-      logSkipped(dependencies.logger, rest, { reason, spentMs, budgetMs: options.budgetMs });
+      skipCases(dependencies, rest, progress, { reason, spentMs, budgetMs: options.budgetMs });
       return;
     }
     const outcome = await remeasureCase(dependencies, options, caseRuns);
@@ -213,7 +216,7 @@ async function remeasureDocument(
     if (isConfirmed(outcome.speed)) {
       const reason = RemeasureSkipReason.DocumentConfirmed;
       const rest = { ...document, cases: document.cases.slice(index + 1) };
-      logSkipped(dependencies.logger, rest, { reason, confirmedOptionSetId: optionSetId });
+      skipCases(dependencies, rest, progress, { reason, confirmedOptionSetId: optionSetId });
       return;
     }
   }
@@ -236,8 +239,9 @@ async function readCaseRuns(
  * Run the too-slow cases again, golden and candidate one after the other, alone, and store the
  * durations for `compare` (ADR-038, 2026-11-23). The first runs shared the runner with other
  * generator runs, so a noisy night can double one ratio; a case fails as too slow only when its
- * own re-measurement agrees, or when it has none. The file is written even when empty, so every
- * shard has it.
+ * own re-measurement agrees, or when it has none. The file holds the skipped cases too, with
+ * their reason, and is written even when empty, so every shard has it. Returns the
+ * re-measurements.
  */
 export async function remeasureSlowCases(
   dependencies: RemeasureSlowCasesDependencies,
@@ -245,13 +249,13 @@ export async function remeasureSlowCases(
 ): Promise<readonly SpeedRemeasurement[]> {
   const { cache } = dependencies;
   const documents = planRemeasurements(await readCaseRuns(cache, options));
-  const progress: RemeasureProgress = { spentMs: 0, remeasurements: [] };
+  const progress: RemeasureProgress = { spentMs: 0, remeasurements: [], skipped: [] };
   try {
     for (const document of documents) {
       await remeasureDocument(dependencies, options, document, progress);
     }
     const path = speedRemeasurementsPath(options.goldenLabel, options.candidateLabel);
-    await cache.writeText(path, encodeJson(progress.remeasurements));
+    await cache.writeText(path, encodeJson([...progress.remeasurements, ...progress.skipped]));
     return progress.remeasurements;
   } finally {
     await dependencies.eraser.erase(cache.resolve(REMEASURE_DIRECTORY));

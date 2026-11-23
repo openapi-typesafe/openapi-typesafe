@@ -7,7 +7,11 @@ import {
 } from "../../src/application/layout.ts";
 import { compareOutputs } from "../../src/application/use-cases/compare-outputs.ts";
 import type { CorpusEntryId } from "../../src/domain/corpus-entry.ts";
-import { GenerationSpeed } from "../../src/domain/generation-speed.ts";
+import {
+  GenerationSpeed,
+  NOT_SLOWER,
+  RemeasureSkipReason,
+} from "../../src/domain/generation-speed.ts";
 import {
   ComparisonStatus,
   type GenerationResult,
@@ -53,7 +57,7 @@ function setUp(cases: Record<string, { golden: Run; candidate: Run }>): InMemory
 }
 
 describe("compareOutputs runs", () => {
-  it("compareOutputs with a timed-out golden run reports golden-timed-out, not golden-failed", async () => {
+  it("compareOutputs with a timed-out golden run reports golden-timed-out", async () => {
     const cache = setUp({
       slow: { golden: { status: GenerationStatus.TimedOut }, candidate: {} },
       broken: { golden: { status: GenerationStatus.Failed }, candidate: {} },
@@ -70,7 +74,7 @@ describe("compareOutputs runs", () => {
     ]);
   });
 
-  it("compareOutputs with a matching candidate more than twice as slow keeps the status, too slow", async () => {
+  it("compareOutputs with a match over twice as slow keeps the status, too slow", async () => {
     const cache = setUp({
       tooSlow: { golden: { durationMs: 10_000 }, candidate: { durationMs: 20_001 } },
       slower: { golden: { durationMs: 10_000 }, candidate: { durationMs: 20_000 } },
@@ -82,8 +86,8 @@ describe("compareOutputs runs", () => {
     );
 
     expect(results.map((r) => [r.status, r.speed])).toEqual([
-      [ComparisonStatus.Identical, { speed: GenerationSpeed.TooSlow, remeasurement: null }],
-      [ComparisonStatus.Identical, { speed: GenerationSpeed.Slower, remeasurement: null }],
+      [ComparisonStatus.Identical, { ...NOT_SLOWER, speed: GenerationSpeed.TooSlow }],
+      [ComparisonStatus.Identical, { ...NOT_SLOWER, speed: GenerationSpeed.Slower }],
     ]);
   });
 
@@ -105,11 +109,13 @@ describe("compareOutputs runs", () => {
     ]);
   });
 
-  it("compareOutputs takes the speed of a too-slow case from its re-measurement", async () => {
+  it("compareOutputs takes a too-slow case's speed from its re-measurement or skip", async () => {
     const cache = setUp({
       cleared: { golden: { durationMs: 10_000 }, candidate: { durationMs: 30_000 } },
       confirmed: { golden: { durationMs: 10_000 }, candidate: { durationMs: 30_000 } },
+      skipped: { golden: { durationMs: 10_000 }, candidate: { durationMs: 30_000 } },
     });
+    const skipReason = RemeasureSkipReason.BudgetSpent;
     const cleared = { entryId: "cleared", optionSetId: "default", goldenMs: 10_000 };
     const confirmed = { entryId: "confirmed", optionSetId: "default", goldenMs: 10_000 };
     cache.files.set(
@@ -117,6 +123,7 @@ describe("compareOutputs runs", () => {
       encodeJson([
         { ...cleared, candidateMs: 11_000 },
         { ...confirmed, candidateMs: 20_001 },
+        { entryId: "skipped", optionSetId: "default", skipReason },
       ]),
     );
 
@@ -129,8 +136,14 @@ describe("compareOutputs runs", () => {
       {
         speed: GenerationSpeed.NotSlower,
         remeasurement: { goldenMs: 10_000, candidateMs: 11_000 },
+        skipReason: null,
       },
-      { speed: GenerationSpeed.TooSlow, remeasurement: { goldenMs: 10_000, candidateMs: 20_001 } },
+      {
+        speed: GenerationSpeed.TooSlow,
+        remeasurement: { goldenMs: 10_000, candidateMs: 20_001 },
+        skipReason: null,
+      },
+      { speed: GenerationSpeed.TooSlow, remeasurement: null, skipReason },
     ]);
   });
 

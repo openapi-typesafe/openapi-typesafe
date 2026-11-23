@@ -4,13 +4,13 @@ import {
   StepStatus,
 } from "../domain/dependent-result.ts";
 import {
+  RemeasureSkipReason,
   SLOWER_WARNING_RATIO,
   SPEED_RULE_MIN_GOLDEN_MS,
-  type SpeedMeasurement,
   TOO_SLOW_RATIO,
 } from "../domain/generation-speed.ts";
 import { ComparisonStatus, type ComparisonSummary } from "../domain/run-result.ts";
-import type { CompatibilityReport, DependentsReport } from "./report.ts";
+import type { CompatibilityReport, DependentsReport, SlowerRun } from "./report.ts";
 
 const PERCENT_DIGITS = 2;
 const MS_PER_SECOND = 1000;
@@ -139,13 +139,29 @@ const RATIO_DIGITS = 2;
 const ratioText = (goldenMs: number, candidateMs: number): string =>
   `${(candidateMs / goldenMs).toFixed(RATIO_DIGITS)}x`;
 
-/** Both durations of the second run and their ratio; only too-slow cases are run again. */
-function remeasurementText(remeasurement: SpeedMeasurement | null): string {
-  if (remeasurement === null) {
-    return "not run";
+const SKIP_TEXTS: Readonly<Record<RemeasureSkipReason, string>> = {
+  [RemeasureSkipReason.BudgetSpent]: "not re-measured: budget spent",
+  [RemeasureSkipReason.DocumentConfirmed]: "not re-measured: another case of the document failed",
+};
+
+/**
+ * Both durations of the second run and their ratio. Only too-slow cases are run again; one left
+ * out says why.
+ */
+function remeasurementText({ remeasurement, skipReason }: SlowerRun): string {
+  if (remeasurement !== null) {
+    const { goldenMs, candidateMs } = remeasurement;
+    return `${goldenMs} / ${candidateMs} ms, ${ratioText(goldenMs, candidateMs)}`;
   }
-  const { goldenMs, candidateMs } = remeasurement;
-  return `${goldenMs} / ${candidateMs} ms, ${ratioText(goldenMs, candidateMs)}`;
+  return skipReason === null ? "not run" : SKIP_TEXTS[skipReason];
+}
+
+/** How many too-slow cases fail on their first measurement because the budget was spent. */
+function budgetSkipLine(report: CompatibilityReport): string {
+  const count = report.slowerRuns.filter(
+    (run) => run.skipReason === RemeasureSkipReason.BudgetSpent,
+  ).length;
+  return `Too slow and ${SKIP_TEXTS[RemeasureSkipReason.BudgetSpent]}: ${count}.`;
 }
 
 function slowerRunTable(report: CompatibilityReport): string[] {
@@ -162,7 +178,7 @@ function slowerRunTable(report: CompatibilityReport): string[] {
         run.goldenMs,
         run.candidateMs,
         ratioText(run.goldenMs, run.candidateMs),
-        remeasurementText(run.remeasurement),
+        remeasurementText(run),
         run.isTooSlow ? "yes" : "no",
       ]),
     ),
@@ -196,9 +212,12 @@ export function renderMarkdownReport(report: CompatibilityReport): string {
     ...section("Differences and failures by category", failureTable(report)),
     ...section("Slower than the golden", [
       `Warnings: candidate runs more than ${SLOWER_WARNING_RATIO}x the golden run of the same ` +
-        `case, where the golden run takes at least ${SPEED_RULE_MIN_GOLDEN_MS / MS_PER_SECOND} s. ` +
+        "case, where the golden run takes at least " +
+        `${SPEED_RULE_MIN_GOLDEN_MS / MS_PER_SECOND} s. ` +
         `A case above ${TOO_SLOW_RATIO}x is run again, golden and candidate one after the other ` +
         "with nothing else running, and fails the gate only if it is still that slow.",
+      "",
+      budgetSkipLine(report),
       "",
       ...slowerRunTable(report),
     ]),

@@ -254,7 +254,7 @@ describe("generateOutputs time limit", () => {
     expect(warning).toMatchObject({ level: "warn", fields: { durationMs: 201, timeLimitMs: 300 } });
   });
 
-  it("generateOutputs limits a case with a reference run to the factor times its duration", async () => {
+  it("generateOutputs limits a case with a reference run to factor x its duration", async () => {
     const { dependencies, runner, options } = setUpSequence([]);
     const referenceDurations = new Map([[`default/${ok.id}`, 1_000]]);
 

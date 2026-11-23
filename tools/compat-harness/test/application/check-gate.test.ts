@@ -4,7 +4,7 @@ import { comparisonResultsPath, optInResultsPath } from "../../src/application/l
 import { checkGate } from "../../src/application/use-cases/check-gate.ts";
 import type { CorpusEntryId } from "../../src/domain/corpus-entry.ts";
 import { HarnessErrorCode } from "../../src/domain/errors.ts";
-import { GenerationSpeed } from "../../src/domain/generation-speed.ts";
+import { GenerationSpeed, RemeasureSkipReason } from "../../src/domain/generation-speed.ts";
 import { OptInCheckStatus as OptIn, type OptInCheckStatus } from "../../src/domain/opt-in-check.ts";
 import { ComparisonStatus } from "../../src/domain/run-result.ts";
 import { InMemoryFileStore } from "../fakes/in-memory-file-store.ts";
@@ -57,7 +57,13 @@ describe("checkGate", () => {
     const verdict = await checkGate(cache, LABELS);
 
     expect(verdict).toEqual({
-      comparison: { caseCount: 4, failureCount: 0, timedOutCount: 0, tooSlowCount: 0 },
+      comparison: {
+        caseCount: 4,
+        failureCount: 0,
+        timedOutCount: 0,
+        tooSlowCount: 0,
+        budgetSkippedCount: 0,
+      },
       optIn: null,
       isPassed: true,
     });
@@ -78,6 +84,7 @@ describe("checkGate", () => {
       failureCount: 3,
       timedOutCount: 0,
       tooSlowCount: 0,
+      budgetSkippedCount: 0,
     });
     expect(verdict.isPassed).toBe(false);
   });
@@ -106,7 +113,7 @@ describe("checkGate", () => {
     expect(verdict.isPassed).toBe(false);
   });
 
-  it("checkGate counts golden and candidate timeouts apart from mismatches and fails on them", async () => {
+  it("checkGate counts golden and candidate timeouts apart and fails on them", async () => {
     const cache = setUp([
       ComparisonStatus.Identical,
       ComparisonStatus.CandidateTimedOut,
@@ -120,29 +127,34 @@ describe("checkGate", () => {
       failureCount: 0,
       timedOutCount: 2,
       tooSlowCount: 0,
+      budgetSkippedCount: 0,
     });
     expect(verdict.isPassed).toBe(false);
   });
 
-  it("checkGate counts a too slow candidate on its own and fails on it", async () => {
-    const tooSlow = {
-      ...comparison("e1", ComparisonStatus.Identical),
-      speed: { speed: GenerationSpeed.TooSlow, remeasurement: { goldenMs: 10, candidateMs: 30 } },
-    };
+  it("checkGate counts too slow cases and budget skips on their own and fails", async () => {
+    const remeasured = { goldenMs: 10, candidateMs: 30 };
+    const tooSlow = (entryId: string, speed: object) => ({
+      ...comparison(entryId, ComparisonStatus.Identical),
+      speed: { speed: GenerationSpeed.TooSlow, remeasurement: null, skipReason: null, ...speed },
+    });
     const cache = new InMemoryFileStore({
       [comparisonResultsPath("fork-base", "current")]: encodeJson([
         comparison("e0", ComparisonStatus.Identical),
-        tooSlow,
+        tooSlow("e1", { remeasurement: remeasured }),
+        tooSlow("e2", { skipReason: RemeasureSkipReason.BudgetSpent }),
+        tooSlow("e3", { skipReason: RemeasureSkipReason.DocumentConfirmed }),
       ]),
     });
 
     const verdict = await checkGate(cache, LABELS);
 
     expect(verdict.comparison).toEqual({
-      caseCount: 2,
+      caseCount: 4,
       failureCount: 0,
       timedOutCount: 0,
-      tooSlowCount: 1,
+      tooSlowCount: 3,
+      budgetSkippedCount: 1,
     });
     expect(verdict.isPassed).toBe(false);
   });

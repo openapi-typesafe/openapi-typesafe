@@ -30,7 +30,7 @@ describe("readShardWeights", () => {
     await expect(reading).rejects.toThrow(/run the shard-weights command first/);
   });
 
-  it("readShardWeights reads the committed table: a positive whole weight for every entry", async () => {
+  it("readShardWeights reads the committed table: a positive whole weight per entry", async () => {
     const repository = new InMemoryFileStore();
     for (const path of [REPOSITORY_PATHS.shardWeights, REPOSITORY_PATHS.manifest]) {
       repository.files.set(path, readFileSync(`${HARNESS_DIRECTORY}${path}`, "utf8"));

@@ -13,14 +13,11 @@ import type {
   GeneratorRunner,
   GeneratorRunOutcome,
 } from "../../src/application/ports.ts";
-import {
-  RemeasureSkipReason,
-  remeasureSlowCases,
-} from "../../src/application/use-cases/remeasure-slow-cases.ts";
+import { remeasureSlowCases } from "../../src/application/use-cases/remeasure-slow-cases.ts";
 import type { CorpusEntry } from "../../src/domain/corpus-entry.ts";
 import { extractErrorExcerpt } from "../../src/domain/error-excerpt.ts";
 import { HarnessErrorCode } from "../../src/domain/errors.ts";
-import { GenerationSpeed } from "../../src/domain/generation-speed.ts";
+import { GenerationSpeed, RemeasureSkipReason } from "../../src/domain/generation-speed.ts";
 import type { GeneratorOptionSet } from "../../src/domain/option-matrix.ts";
 import { type GenerationResult, GenerationStatus } from "../../src/domain/run-result.ts";
 import { makeEntry } from "../fakes/corpus-entries.ts";
@@ -157,6 +154,7 @@ const OPTIONS = {
 const SLOW_TIMES = { golden: { "slow/enum": ok(11_000) }, candidate: { "slow/enum": ok(12_000) } };
 /** The re-run cases in the order they ran, as `<entry name>/<option set id>`. */
 const RERUN_CASES = ["slow/enum", "slow/default", "other/default", "last/enum"];
+const SPEED_PATH = speedRemeasurementsPath("fork-base", "current");
 
 const caseNames = (remeasurements: readonly { entryId: string; optionSetId: string }[]) =>
   remeasurements.map(({ entryId, optionSetId }) => {
@@ -168,7 +166,7 @@ const skippedRecords = (logger: RecordingLogger) =>
   logger.records.filter(({ event }) => event === "speed_remeasurement_skipped");
 
 describe("remeasureSlowCases", () => {
-  it("remeasureSlowCases re-runs each too-slow case, highest ratio first, and stores its own durations", async () => {
+  it("remeasureSlowCases re-runs too-slow cases by ratio and stores their durations", async () => {
     const dependencies = setUp({});
 
     const remeasurements = await remeasureSlowCases(dependencies, OPTIONS);
@@ -199,7 +197,7 @@ describe("remeasureSlowCases", () => {
     );
   });
 
-  it("remeasureSlowCases runs each generator on the document with the case's flags and limit", async () => {
+  it("remeasureSlowCases runs the generators with the case's document, flags, limit", async () => {
     const dependencies = setUp({});
 
     await remeasureSlowCases(dependencies, OPTIONS);
@@ -227,7 +225,7 @@ describe("remeasureSlowCases", () => {
     expect(paths.filter((path) => path.startsWith(`${REMEASURE_DIRECTORY}/`))).toEqual([]);
   });
 
-  it("remeasureSlowCases with one case cleared and one confirmed keeps the confirmed one too slow", async () => {
+  it("remeasureSlowCases with one case cleared, one confirmed keeps it too slow", async () => {
     // The noisy case of a document has the highest first ratio; its second run clears only it.
     const dependencies = setUp({
       golden: { "slow/enum": ok(10_000), "slow/default": ok(10_000) },
@@ -248,7 +246,7 @@ describe("remeasureSlowCases", () => {
     expect(speedOf(DEFAULT, 25_000)).toBe(GenerationSpeed.TooSlow);
   });
 
-  it("remeasureSlowCases after a case cleared to merely slower runs the next case of the document", async () => {
+  it("remeasureSlowCases after a case cleared to slower runs the next case", async () => {
     const slower = { golden: { "slow/enum": ok(10_000) }, candidate: { "slow/enum": ok(15_000) } };
     const dependencies = setUp(slower);
 
@@ -267,13 +265,42 @@ describe("remeasureSlowCases", () => {
     expect(skipped).toEqual(["enum,default", "default", "enum"]);
   });
 
-  it("remeasureSlowCases after a confirmed case leaves the rest of the document unrun", async () => {
+  it("remeasureSlowCases stores the cases the budget skipped, which stay too slow", async () => {
+    const dependencies = setUp({});
+    const { cache } = dependencies;
+
+    await remeasureSlowCases(dependencies, { ...OPTIONS, budgetMs: 0 });
+
+    const stored = decodeSpeedRemeasurements(cache.files.get(SPEED_PATH) ?? "");
+    const skipReason = RemeasureSkipReason.BudgetSpent;
+    expect(caseNames(stored)).toEqual(RERUN_CASES);
+    expect(
+      stored.every((record) => "skipReason" in record && record.skipReason === skipReason),
+    ).toBe(true);
+    const secondRuns = await readSpeedRemeasurements(cache, "fork-base", "current");
+    const verdict = caseSpeed(
+      golden(slow, ENUM, 10_000),
+      candidate(slow, ENUM, 30_000),
+      secondRuns,
+    );
+    expect(verdict).toEqual({ speed: GenerationSpeed.TooSlow, remeasurement: null, skipReason });
+  });
+
+  it("remeasureSlowCases after a confirmed case leaves the document's rest unrun", async () => {
     // other/default, confirmed too, is the only case of its document: nothing is left to skip.
     const dependencies = setUp({ candidate: { "slow/enum": ok(3), "other/default": ok(3) } });
 
     const remeasurements = await remeasureSlowCases(dependencies, OPTIONS);
 
     expect(caseNames(remeasurements)).toEqual(["slow/enum", "other/default", "last/enum"]);
+    const stored = decodeSpeedRemeasurements(dependencies.cache.files.get(SPEED_PATH) ?? "");
+    expect(stored.filter((record) => "skipReason" in record)).toEqual([
+      {
+        entryId: slow.id,
+        optionSetId: "default",
+        skipReason: RemeasureSkipReason.DocumentConfirmed,
+      },
+    ]);
     expect(skippedRecords(dependencies.logger)).toEqual([
       {
         level: "info",
@@ -288,7 +315,7 @@ describe("remeasureSlowCases", () => {
     ]);
   });
 
-  it("remeasureSlowCases with a failed golden run skips the candidate run and the document", async () => {
+  it("remeasureSlowCases with a failed golden skips its candidate and the document", async () => {
     const stderr = "Error: out of memory\n    at generate (index.js:1:1)\n";
     const dependencies = setUp({ golden: { "slow/enum": { ...ok(7), exitCode: 1, stderr } } });
 
@@ -316,7 +343,7 @@ describe("remeasureSlowCases", () => {
     ]);
   });
 
-  it("remeasureSlowCases with a timed-out candidate run stores nothing for the case and warns", async () => {
+  it("remeasureSlowCases with a timed-out candidate stores nothing for it and warns", async () => {
     // A run can exit by itself just as its limit fires: it still took too long to measure.
     const timedOut = { ...ok(5), isTimedOut: true };
     const dependencies = setUp({ candidate: { "slow/enum": timedOut } });
@@ -378,7 +405,7 @@ describe("remeasureSlowCases", () => {
     },
   );
 
-  it("remeasureSlowCases with budget left runs cases until their re-runs together spend it", async () => {
+  it("remeasureSlowCases with budget left runs cases until their re-runs spend it", async () => {
     const dependencies = setUp(SLOW_TIMES);
 
     const remeasuring = remeasureSlowCases(dependencies, {

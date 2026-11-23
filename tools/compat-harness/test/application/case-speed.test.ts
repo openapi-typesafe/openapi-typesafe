@@ -31,6 +31,7 @@ describe("logSlowerRun", () => {
     logSlowerRun(logger, run(10_000), run(30_000), {
       speed: GenerationSpeed.TooSlow,
       remeasurement,
+      skipReason: null,
     });
 
     expect(logger.records).toEqual([

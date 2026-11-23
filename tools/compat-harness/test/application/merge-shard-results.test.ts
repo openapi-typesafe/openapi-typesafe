@@ -200,7 +200,7 @@ describe("mergeShardResults", () => {
     await expect(merge(shards)).rejects.toThrow(shardsError);
   });
 
-  it("mergeShardResults with an entry missing from every descriptor throws SHARDS_INVALID", async () => {
+  it("mergeShardResults with an entry in no descriptor throws SHARDS_INVALID", async () => {
     const shards = await downloadShards(2);
     const descriptor = JSON.parse(shards.files.get("compat-shard-2/shard.json") ?? "");
     const [, ...kept] = Object.entries(descriptor.entryPositions);
@@ -244,7 +244,7 @@ describe("mergeShardResults", () => {
     expect(JSON.parse(merged)).toEqual(remeasurements);
   });
 
-  it("mergeShardResults with an entry lost from a shard's results throws SHARDS_INVALID", async () => {
+  it("mergeShardResults with an entry lost from shard results throws SHARDS_INVALID", async () => {
     const shards = await downloadShards(2);
     const path = "compat-shard-2/candidate.generation.json";
     shards.files.set(path, encodeJson(JSON.parse(shards.files.get(path) ?? "").slice(1)));
@@ -252,7 +252,7 @@ describe("mergeShardResults", () => {
     await expect(merge(shards)).rejects.toThrow(/Option set "default" has 6 of 7 entries/);
   });
 
-  it("mergeShardResults with a case moved to a shard that does not hold it throws SHARDS_INVALID", async () => {
+  it("mergeShardResults with a case in a shard not holding it throws SHARDS_INVALID", async () => {
     const shards = await downloadShards(2);
     const [fromPath, toPath] = [2, 1].map(
       (index) => `compat-shard-${index}/candidate.generation.json`,
