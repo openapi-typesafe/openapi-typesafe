@@ -137,6 +137,11 @@ export class EnumNameClaims {
     return given;
   }
 
+  /** Whether any location asked for an enum name; without one, `finalNames` renames nothing. */
+  hasClaims(): boolean {
+    return this.claims.size > 0;
+  }
+
   /**
    * The enums to rename at the end, from the name the run gave to the final one
    * (`finalEnumNames`); `needed` holds the names the finished output declares or refers to.

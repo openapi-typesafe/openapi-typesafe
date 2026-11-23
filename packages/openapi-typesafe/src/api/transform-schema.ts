@@ -117,6 +117,11 @@ function withFinalEnumNames(
     ...written,
     footer: withEnumDeclarationsMerged(written.footer, enumDeclarationOf),
   };
+  if (!names.enums.hasClaims()) {
+    // No enum to rename: reading every type of the output for the names it needs would only
+    // cost time (a quarter of a second on large documents).
+    return withWholeEnums(parts);
+  }
   const footer = parts.footer.filter(isIrDeclaration);
   const needed = namesTheOutputNeeds({ ...parts, footer });
   const renames = names.enums.finalNames(needed, enumGrouping(names.owners, sharing));
