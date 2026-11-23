@@ -998,6 +998,55 @@ is on by default (ADR-021).
   holds a command line in one item, so it is the same `command-line-in-item` step
   (`domain/command-line-items.ts` is shared by both).
 
+## Amendment (2026-11-23): the fifteenth review of the migration tool
+
+The rc.16 hunt found that large Makefiles ran out of memory, that an eval call made a chain of
+includes slow again, that a missing `-include .env` gave false manual steps, that a directive
+word continued on the next line was read as text, and that `ONBUILD` triggers were not read.
+Each was wrong output or a crash, so each fix is on by default (ADR-021).
+
+- **Values are a history, not a copy per line.** `domain/make-value-history.ts` keeps, for
+  each variable, the values each assignment sets with the moment it sets them, and finds the
+  value at a line by binary search. A conditional block is a branch: its values are dropped
+  again at `else` and `endif` and merged over the branch ends, and an include the tool cannot
+  read inside a block counts at `endif` as one before the merged values. The rejected design,
+  a copy of the whole state at every assignment, used memory that grew with the square of the
+  file (30,000 assignments: out of memory at 4 GB; now about 260 MB in about a second).
+- **Eval text is read per part.** The text an eval call reads is found once for each new part
+  of the joined text, from the calls of the part, the values of names it references for the
+  first time, and new values of names already referenced (`domain/make-evaluations.ts`). The
+  earlier code read the whole text again at each include once one eval call was in the file.
+- **A missing `-include` file is passed over, as make passes it over.** Make reads a literal
+  path that exists and drops an optional one that is missing, unless a rule can make it (an
+  explicit or pattern rule of the whole text, or a built-in one from a project source such as
+  `.env.c` or `RCS/.env,v`, `domain/make-remade-files.ts`). The tool now asks the
+  `ProjectFiles` port whether a path is missing (`isMissing`, a `stat` whose `ENOENT` or
+  `ENOTDIR` means missing). A missing path is passed over; a path on disk that the project
+  does not list (an ignored `.env`), one that may be made, a plain `include` of a missing
+  file, a pattern, and a path outside the project stay unknown and keep the rule of the
+  fourteenth review: the Makefile is read and the flags after a value that such a file may
+  set before the line are reported. A value set after the unknown include is known.
+- **Directive words end as make ends them.** A continuation is a blank before directive
+  parsing (`-include\` then a new line is an include), and a directive word ends at any C
+  `isspace` character: `include\vmk/a.mk` and `define\vGEN` are directives, while
+  `override\vGEN := x` defines a variable named `override\vGEN` (GNU make 4.4.1).
+- **`ONBUILD <instruction>` is read as that instruction.** The trigger's instruction is read
+  in exec and shell form with its flags and the `command-line-in-item` step; it starts no
+  stage and takes no stage's values, as it runs in a child image.
+- **Guards for the class.** `makefile-growth.test.ts` times four Makefile shapes at 1, 4 and
+  16 times a size and fails above 4 times linear growth. `nothing-to-migrate.test.ts` migrates
+  80 seeded projects with nothing to migrate and wants no change and no step.
+  `gnu-make-parity.test.ts` runs GNU make 4 (`make -n`) on 120 seeded Makefiles that mix the
+  directive forms and wants the flag renamed exactly where make runs the generator; it is
+  skipped without GNU make 4 (`GNU_MAKE` names a binary). Each fails on the rc.16 code. The
+  earlier timing tests had one fixed size, below where the square growth showed, and the
+  earlier include and directive tests used the written forms only.
+- **Known gaps.** Make also looks for a missing relative path in the `-I` folders and in
+  system folders such as `/usr/local/include`; the tool looks in the project only, as a
+  project's build does not depend on those. A rule that only eval text defines is not seen,
+  so a file that only such a rule makes is passed over. A double-colon rule with no
+  prerequisites counts as any rule, which leaves the file unknown.
+
 ## Review trigger
 
 TypeScript 7 publishes a JavaScript API, or `@typescript/typescript6` stops being published.

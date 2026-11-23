@@ -47,9 +47,10 @@ Dockerfile's exec form (`RUN ["npx",
 "openapi-typescript", …]`, also after `RUN --mount=…`) is read word by word, and the command line of
 `["sh", "-c", "…"]` as shell text. An instruction is read whole, as BuildKit reads it: its lines
 joined by the file's escape character (`# escape=` too), and with the here-document bodies of
-`RUN`. The items of an exec-form `CMD` are the arguments of the
-exec-form `ENTRYPOINT` of its stage (or of the stage it starts `FROM`), so after
-`ENTRYPOINT ["openapi-typescript"]` the old flags of `CMD ["api.yaml", "-it"]` are renamed, and an
+`RUN`. An `ONBUILD` trigger is read as the instruction it holds (`ONBUILD RUN npx
+openapi-typescript …`, exec form too), which a child image runs. The items of an exec-form
+`CMD` are the arguments of the exec-form `ENTRYPOINT` of its stage (or of the stage it starts
+`FROM`), so after `ENTRYPOINT ["openapi-typescript"]` the old flags of `CMD ["api.yaml", "-it"]` are renamed, and an
 entrypoint script that may pass them on is reported. A YAML `command` after an `entrypoint` of
 the same map (Compose, GitLab, CircleCI) and Kubernetes `args` after a `command` are read the
 same way; when both are lists, they are one exec-form command, the entrypoint first
@@ -135,10 +136,15 @@ Makefile lines, after the expansion make gives it first (`$$(GEN)` in a template
 there, and `$$$$GEN`, read two `$` at a time from the left, a recipe's `$$GEN`). The files that `include`, `-include` and `sinclude` name are found as make finds them:
 the line's variables are expanded with the values set before it (`include $(MK)/tools.mk` after
 `MK := mk`), and a wildcard (`include mk/*.mk`) reads the project files it matches, in order. A
-file that is missing, outside the project, or named by a variable whose value comes from outside
-the file (the environment, a `$(shell …)`, a branch of a conditional) may set any variable, so
-the flags after a variable are reported then, and such a Makefile is read even when it names no
-old package. A file that a Makefile includes
+directive word continued on the next line (`-include\` then the file) or ended by another blank
+character is read as make reads it. A file that `-include` or `sinclude` names and that is not on
+disk adds nothing, as in make, unless a rule of the Makefile, or one of make's built-in rules
+from a project file, can make it. A file that may be made, one on disk that the project does
+not list (an ignored `.env`), one that a plain `include` names and that is missing, one outside
+the project, or one named by a variable whose value comes from outside the file (the
+environment, a `$(shell …)`, a branch of a conditional) may set any variable: the flags after a
+variable are reported then unless the variable is set again after that include, and such a
+Makefile is read even when it names no old package. A file that a Makefile includes
 is migrated as a Makefile whatever its name (`config.make`, `.env`), with the values of each
 Makefile that includes it: `$(GEN) api.yaml -it` in `mk/gen.mk` is renamed when the including
 Makefile sets `GEN` to the generator, and reported when the Makefiles that include it (or make
