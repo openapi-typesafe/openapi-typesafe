@@ -15,6 +15,8 @@ import { URL_TRAILERS } from "../../src/domain/url-syntax.js";
 const SEED = 20_261_124;
 const MESSAGES = 4_000;
 const SCHEMES = ["http:", "https:", "HTTPS:", "ws:", "ftp:", "file:", "s3:", "git+https:", "x.y:"];
+/** One letter before `//` is no drive; both rules read it as a URL whose authority may hide more. */
+const ONE_LETTER_SCHEMES = ["c:", "Z:"];
 const HOSTS = ["h", "unpkg.com", "127.0.0.1:8080", "[::1]", "LOCALHOST", "a-b.example"];
 const SEGMENTS = [
   ...["@scope", "pkg@1.0.0", "@v2", "x@y", "@", "@@", "a:b", "a:", ":8080", "~1users", "%40"],
@@ -68,9 +70,9 @@ function userInfoText(random: () => number): string {
 }
 
 /** A URL as the URL standard writes it, maybe with user info or a query, or `undefined`. */
-function serializedUrl(random: () => number): string | undefined {
+function serializedUrl(random: () => number, schemes: readonly string[]): string | undefined {
   const pick = picker(random);
-  const url = URL.parse(`${pick(SCHEMES)}//${pick(HOSTS)}${pathOf(random, "/")}`);
+  const url = URL.parse(`${pick(schemes)}//${pick(HOSTS)}${pathOf(random, "/")}`);
   if (url === null) {
     return undefined;
   }
@@ -105,7 +107,7 @@ describe("redactUrlSecrets (property)", () => {
     const changed: string[] = [];
 
     for (let count = 0; count < MESSAGES; count++) {
-      const url = serializedUrl(random);
+      const url = serializedUrl(random, SCHEMES);
       const parsed = url === undefined ? null : URL.parse(url);
       const hasSecret = parsed === null || parsed.username + parsed.password + parsed.search !== "";
       const text = url === undefined || hasSecret || !isOneUrl(url) ? pathMessage(random) : url;
@@ -122,7 +124,7 @@ describe("redactUrlSecrets (property)", () => {
     const parted: string[] = [];
 
     for (let count = 0; count < MESSAGES; count++) {
-      const url = serializedUrl(random);
+      const url = serializedUrl(random, [...SCHEMES, ...ONE_LETTER_SCHEMES]);
       if (
         url !== undefined &&
         isOneUrl(url) &&

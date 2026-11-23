@@ -131,6 +131,9 @@ describe("redactUrlSecrets", () => {
     ["s3://\\u:p/x@h", "s3://***@h"],
     // A backslash ends the authority of a special scheme only.
     ["http://u@h\\x@y", "http://***@h\\x@y"],
+    // One letter before two slashes is no drive; its bare `:/` authority does not parse.
+    ["c://u@h/a@b", "c://***@b"],
+    ["xc://u@h/a@b", "xc://***@h/a@b"],
     // A digit before `:` is no drive letter, so `1:/` is a bare start.
     ["at 1:/a@b", "at 1:/***@b"],
   ])("redactUrlSecrets(%j) is %j", (text, expected) => {

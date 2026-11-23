@@ -13,6 +13,8 @@ describe("redactUnparsedUrl", () => {
     ["http:\\\\user:ab/cd@[::1\\x", "http:\\\\***@[::1\\x"],
     ["file:\\\\tok:pw@[::1\\x", "file:\\\\***@[::1\\x"],
     ["out:v2.ts?x@y", "out:v2.ts?x@y"],
+    ["c://a/b@h/x", "c://***@h/x"],
+    ["c:\\\\a/b@h/x", "c:\\\\***@h/x"],
   ])("redactUnparsedUrl(%j) is %j", (text, expected) => {
     expect(redactUnparsedUrl(text)).toBe(expected);
   });
@@ -27,6 +29,11 @@ describe("redactLocationSecrets", () => {
     ["s3://user:ab/cd@bucket/pet.yaml", "s3://***@bucket/pet.yaml"],
     ["/specs/my pet.yaml?x", "/specs/my pet.yaml?x"],
     ["C:/specs/my pet.yaml?x", "C:/specs/my pet.yaml?x"],
+    // One letter before two slashes is no drive: free text reads its authority as unparsed.
+    ["c://tok:pw@h/x?k=1", "c://***@h/x?***"],
+    ["c://u@h/a@b", "c://***@b"],
+    ["c:///u@h/x", "c:///***@h/x"],
+    ["c:\\\\tok@h", "c:\\\\***@h"],
     // A URL by the loader's rule, written without `//`, as the loader fetches it.
     ["http:h/my pet.yaml?key=SECRET", "http:h/my pet.yaml?***"],
     ["http:/h/x.yaml?key=SECRET", "http:/h/x.yaml?***"],
