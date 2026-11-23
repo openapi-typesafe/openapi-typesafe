@@ -5,6 +5,7 @@ import {
   canonicalRef,
   childPointer,
   createRef,
+  escapePointerSegment,
   parseRefPointer,
   ROOT_POINTER,
 } from "../../../src/domain/openapi/json-pointer.js";
@@ -179,4 +180,40 @@ describe("canonicalRef", () => {
       expect(canonicalRef(ref)).not.toBe(ref);
     },
   );
+});
+
+describe("escapePointerSegment", () => {
+  it("escapePointerSegment of any key equals escaping each of ~ / % # in turn", () => {
+    const piece = fc.constantFrom("a", "~", "/", "%", "#", "~1", "%2F", "", "\u00e9", " ");
+    const key = fc.array(piece, { maxLength: 8 }).map((pieces) => pieces.join(""));
+    fc.assert(
+      fc.property(key, (text) => {
+        const escaped = text
+          .replaceAll("~", "~0")
+          .replaceAll("/", "~1")
+          .replaceAll("%", "%25")
+          .replaceAll("#", "%23");
+
+        expect(escapePointerSegment(text)).toBe(escaped);
+      }),
+      { seed: PROPERTY_SEED, numRuns: PROPERTY_RUNS },
+    );
+  });
+
+  it("parseRefPointer of any ref unescapes ~1, then ~0, then percent escapes", () => {
+    const piece = fc.constantFrom("a", "~0", "~1", "~01", "~", "%20", "%2F", "%25", "/", "\u00e9");
+    const ref = fc.array(piece, { maxLength: 8 }).map((pieces) => `#/${pieces.join("")}`);
+    fc.assert(
+      fc.property(ref, (text) => {
+        const segments = text
+          .slice(2)
+          .split("/")
+          .map((segment) => decodeURIComponent(segment.replaceAll("~1", "/").replaceAll("~0", "~")))
+          .filter((segment) => segment.length > 0);
+
+        expect(parseRefPointer(text)).toEqual(segments);
+      }),
+      { seed: PROPERTY_SEED, numRuns: PROPERTY_RUNS },
+    );
+  });
 });
