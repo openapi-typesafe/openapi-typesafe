@@ -764,12 +764,19 @@ default (`--enum`) or under the opt-in fix they belong to, as the rule of this A
   values it declares only: the other owner's value was dropped (rc.15 joined both).
 - `ENUM_VALUES_NOT_INHERITED` never named `null`, though no value of the place can be `null` where
   the base does not admit it. Reading `null` must match the printer: a base under an OpenAPI 3.0
-  `nullable: true` next to an `allOf`, `oneOf` or `anyOf` prints `| null`, and a place next to it
-  keeps its `null`.
+  `nullable: true` next to an `allOf`, `oneOf` or `anyOf` prints `| null`, so it admits `null`.
 - A callback that wraps the base (`Readonly<Pet>`) or adds `| null` to it does not change the
   base's enum; reading such a wrap as a replacement gave literals next to the enum, `never`.
 - Reading the bases followed every path through an `allOf` diamond or a dense cycle: time
   exponential in the depth, also without `--enum`, where no base changes a type.
+- After a callback, the settlement found the other parts of a choice by its location path, which
+  leaves out `additionalProperties`, `patternProperties`, `unevaluatedProperties` and `items`: a
+  choice in a record value read the record's sibling property of the same key, or nothing, and
+  nothing read gave literals next to a base that prints the enum, `never` (rc.16 kept the
+  members there).
+- A `oneOf` (or an `anyOf` under `anyof-properties`) next to own keywords intersects its variants
+  with them, but only `allOf` items were read as bases: `{ oneOf: [$ref: Pet], properties: { mode:
+  { const: c } } }` printed `{ mode?: "c" } & Pet`, `never` (rc.15 and rc.16 too).
 
 The rules, extending the amendment above:
 
@@ -782,23 +789,27 @@ The rules, extending the amendment above:
    `| null`. So the reference carries the place it stands at and the values as literals
    (`IrReferenceType.baseEnumChoice`), and at the end of the pass, only where some callback
    returned another type (`ReplacedTypes`), every choice is settled against the final printed
-   types (`base-enum-choices.ts`): the other parts at the place are found by walking the final
-   declarations from the root (object members, union and intersection parts, generic type
-   arguments, indexed access, arrays and tuples). Where they hold the enum the member stays,
-   where they hold literals only the literals are used, and where the read cannot tell (raw text
-   that names other types, a declaration it cannot find) both are kept (`PetMode.a | "a"`): an enum
-   member and its literal intersect to `never`, and the union is right against either form. Not
-   the location of a replacement decides, since a location prefix cannot tell a wrapper from a
-   replacement. A result that is the same type (an IR copy, or the TypeScript node the callback
-   was given, read back) replaces nothing.
+   types (`base-enum-choices.ts`). The final declarations are walked once (`choice-places.ts`);
+   at each intersection above a choice, the other parts are read at the real steps from that
+   intersection down to the choice: a property by name, an index signature's value (a record),
+   an array element, a tuple element by index (a rest element by its element), with unions,
+   `readonly` and generic type arguments passed through. A part written as a place
+   (`components["schemas"]["Pet"]`, `Pet["mode"]`, `X[string]`) is stepped into from its
+   declaration. Not a location path decides, since a path leaves out the steps into records and
+   arrays, and cannot tell a wrapper from a replacement. Where the parts hold the enum the member
+   stays, where they hold literals only the literals are used, and where the read cannot tell
+   (raw text that names other types, a declaration it cannot find) or finds nothing at all where
+   the base must be, both are kept (`PetMode.a | "a"`): an enum member and its literal intersect
+   to `never`, and the union is right against either form. A result that is the same type (an IR
+   copy, or the TypeScript node the callback was given, read back) replaces nothing.
 3. A value is typed in the form the other part really has, the owner override included: a member's
    discriminator value takes the owner's enum member (`PetType.cat`) where the owner's enum is the
-   one the property prints, and `null` is a value like the others: kept where the base admits it
-   (a `{ type: "null" }` variant, a nullable enum with `nullable-enums`, an OpenAPI 3.0
+   one the property prints. `null` is named in the warning where the base does not admit it (a
+   `{ type: "null" }` variant, a nullable enum with `nullable-enums`, an OpenAPI 3.0
    `nullable: true` next to an `allOf` / `oneOf` / `anyOf`, read by the printer's own
-   `isCompositionNullable`), left out and named in the warning where it does not. A `null` left
-   out comes back at settlement where the final base admits `null` (a callback added it) or the
-   read cannot tell (also a generic type, which may add `null`).
+   `isCompositionNullable`, all admit it), but it stays in the type, as rc.16 printed it
+   (`PetMode.a | null`): TypeScript intersects it away, so the type is the same, and the printed
+   output does not change for a warning.
 4. The bases are read only under `--enum` (only a TypeScript enum intersects with its own members
    only), each schema once per place: a shared `visited` set per expansion, and the resolved
    nodes, discriminator omissions, the expanded base lists, the steps into a property and the
@@ -810,13 +821,39 @@ The rules, extending the amendment above:
    one member from several owners compose into one property with the values of all of them,
    whatever the owners' order (the union lists them in document order).
    `DISCRIMINATOR_VALUE_NOT_ALLOWED` stays.
+6. The `$ref` variants of a `oneOf` next to own keywords or `allOf`, and of an `anyOf` there under
+   `anyof-properties` (for a `type` list, in its listed types), are bases of the places in those
+   keywords (`BaseSchema.isVariant`), read after the `allOf` items, also inside a base. A value
+   that one variant does not list may be another variant's, so it is never missing there (no
+   warning, own form). The variants of one union may print the value in different forms, so a
+   choice of a variant is always settled against the final types, also without a callback: the
+   intersection reads every variant, and the enum next to literals gives both forms. A union
+   without other keywords is the whole type, and its variants stay the alternatives of a value.
+   Without a callback, only the choices of variants are settled; the others keep their members.
+
+Known limits, kept on purpose:
+
+- A legacy (TypeScript node) callback that changes the node it was given in place and hands it
+  back (`ts.addSyntheticLeadingComment`) is a replacement that cannot be read: `Cat.mode` keeps
+  the whole enum (`PetMode`), wider than the document but not `never`. rc.16 printed the same;
+  rc.15 printed `"a"`, `never` next to `PetMode`. Reading TypeScript nodes would take a second
+  printer.
+- A callback that types the narrowing property itself (`transformProperty` giving `Cat.inl` the
+  raw type `"a"` next to `Pet.inl: PetInl`) makes the place `never` by the user's own type, in
+  rc.15, rc.16 and now: the generator does not rewrite a type a callback returned.
+- An inline variant of a union is no base (only `$ref` variants are): its type is printed at a
+  location of its own that a base reading cannot name in every holder.
+- A value next to two bases of different forms (`Pet` prints the enum, `Pet2` a literal `"a"`, both
+  `allOf` items) is `never` in every form; the place keeps the first base's members, as before.
 
 Output changes against rc.16 (the release with the regressions): the cases above. Against rc.15:
 the excluded and replaced bases, and `discriminator-values` with `null` and with two owners, print
 as rc.15 did; the `never`s rc.15 had
 (a part with `allOf` and `enum`, a nullable member next to an owner's enum, a `const` next to a
-base enum) now have values. A nullable `const` or enum next to a base that does not admit `null`
-reads `PetMode.a` instead of rc.16's `PetMode.a | null` (the same type once intersected).
+base enum) now have values, and so does a place next to a `$ref` variant's enum. A nullable
+`const` or enum next to a base that does not admit `null` prints `PetMode.a | null`, as rc.16
+did; only the warning now names `null`. A legacy `postTransform` that hands back the node it was
+given now leaves `Cat.mode` narrowed (`PetMode.a`; rc.16 printed the whole `PetMode`).
 
 Measured on the compat corpus (origin/main against this build, the 1,806 JSON documents, Node
 API): default, `--fix all`, `--enum`, `--enum --exclude-deprecated`, `--enum --enum-values
