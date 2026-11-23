@@ -172,13 +172,14 @@ function rewrittenItems(
   keys: ReadonlyMap<string, string>,
 ): readonly unknown[] {
   let copy: unknown[] | null = null;
-  items.forEach((item, at) => {
-    const rewritten = rewrittenNode(item, keys);
+  for (let at = 0; at < items.length; at += 1) {
+    const item = items[at];
+    const rewritten = isNode(item) ? rewrittenNode(item, keys) : item;
     if (rewritten !== item) {
       copy ??= [...items];
       copy[at] = rewritten;
     }
-  });
+  }
   return copy ?? items;
 }
 
@@ -187,9 +188,14 @@ function rewrittenChildren(
   keys: ReadonlyMap<string, string>,
 ): Readonly<Record<string, unknown>> {
   let copy: Record<string, unknown> | null = null;
-  for (const [key, child] of Object.entries(node)) {
-    // `origin` holds the compiler node a raw type was printed from; it is not IR.
-    const rewritten = key === "origin" ? child : rewrittenNode(child, keys);
+  for (const key of Object.keys(node)) {
+    const child = node[key];
+    // `origin` holds the compiler node a raw type was printed from; it is not IR. A text or a
+    // number holds no index, so it is not visited.
+    if (key === "origin" || !isNode(child)) {
+      continue;
+    }
+    const rewritten = rewrittenNode(child, keys);
     if (rewritten !== child) {
       copy ??= { ...node };
       copy[key] = rewritten;
