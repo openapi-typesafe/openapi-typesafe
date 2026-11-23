@@ -9,6 +9,37 @@ const renamed = (text: string): string =>
 
 const migrated = (text: string) => migrateDockerfile(text, "Dockerfile");
 
+const MIGRATED_ARGUMENTS = '"a.yaml", "--immutable"';
+const ENTRYPOINT_FORMS = {
+  exec: 'ENTRYPOINT ["npx", "openapi-typescript"]',
+  shell: "ENTRYPOINT npx openapi-typescript",
+};
+const COMMAND_FORMS = { exec: 'CMD ["a.yaml", "-it"]', shell: "CMD a.yaml -it" };
+
+/**
+ * Each mix of a plain or triggered `ENTRYPOINT` and `CMD`, in both forms and both orders, and
+ * whether the command is the generator's arguments where it runs: in this stage when neither is
+ * triggered, else in an image built from it, where triggers apply in order after the stage's
+ * own and a triggered entrypoint drops the command before it. Only exec forms pair.
+ */
+const CONTAINER_CASES = (["exec", "shell"] as const).flatMap((entrypointForm) =>
+  (["exec", "shell"] as const).flatMap((commandForm) =>
+    [false, true].flatMap((isEntrypointTriggered) =>
+      [false, true].flatMap((isCommandTriggered) =>
+        [false, true].map((isCommandFirst): [string, string[], boolean] => {
+          const prefix = (isTriggered: boolean) => (isTriggered ? "ONBUILD " : "");
+          const entrypoint = prefix(isEntrypointTriggered) + ENTRYPOINT_FORMS[entrypointForm];
+          const command = prefix(isCommandTriggered) + COMMAND_FORMS[commandForm];
+          const ordered = isCommandFirst ? [command, entrypoint] : [entrypoint, command];
+          const isAfter = !isEntrypointTriggered || (isCommandTriggered && !isCommandFirst);
+          const isExec = entrypointForm === "exec" && commandForm === "exec";
+          return [ordered.join(" then "), ordered, isExec && isAfter];
+        }),
+      ),
+    ),
+  ),
+);
+
 describe("dockerInstructions and ONBUILD", () => {
   it("dockerInstructions reads ONBUILD RUN as the RUN it holds, its text placed where written", () => {
     const text = lines("FROM node", "  ONBUILD   RUN npx a");
@@ -58,23 +89,102 @@ describe("migrateDockerfile and ONBUILD", () => {
     });
   });
 
-  it.each([["CMD"], ["ONBUILD CMD"]])(
-    "migrateDockerfile reads %s with this image's entrypoint or alone",
-    (keyword) => {
-      const text = lines(
-        "FROM node",
-        'ENTRYPOINT ["npx", "openapi-typescript"]',
-        `${keyword} ["a.yaml", "-it"]`,
-      );
+  it.each(CONTAINER_CASES)(
+    "migrateDockerfile pairs %s as the image built from the stage runs them",
+    (_, instructions, isPaired) => {
+      const text = lines("FROM node", ...instructions);
 
-      const result = migrated(text).text;
+      const result = migrated(text);
 
-      // A CMD of this image gives its items to the entrypoint; an ONBUILD CMD sets the command of
-      // another image, so its items are read alone, as no generator's flags.
-      const isPaired = keyword === "CMD";
-      expect(result.includes("--immutable")).toBe(isPaired);
+      expect({
+        isRenamed: result.text.includes(MIGRATED_ARGUMENTS),
+        steps: result.manualSteps,
+      }).toEqual({ isRenamed: isPaired, steps: [] });
     },
   );
+
+  it("migrateDockerfile drops a triggered command where a later stage sets an entrypoint", () => {
+    const text = lines(
+      "FROM node AS base",
+      'ONBUILD CMD ["a.yaml", "-it"]',
+      "FROM base",
+      'ENTRYPOINT ["npx", "openapi-typescript"]',
+      'CMD ["b.yaml", "-it"]',
+    );
+
+    const expected = text
+      .replace("openapi-typescript", "openapi-typesafe")
+      .replace('"b.yaml", "-it"', '"b.yaml", "--immutable"');
+    expect(migrated(text)).toMatchObject({ text: expected, manualSteps: [] });
+  });
+
+  it("migrateDockerfile drops a triggered command that a later triggered entrypoint resets", () => {
+    const text = lines(
+      "FROM node",
+      'ENTRYPOINT ["npx", "openapi-typescript"]',
+      'ONBUILD CMD ["a.yaml", "-it"]',
+      'ONBUILD ENTRYPOINT ["node", "server.js"]',
+    );
+
+    const expected = text.replace("openapi-typescript", "openapi-typesafe");
+    expect(migrated(text)).toMatchObject({ text: expected, manualSteps: [] });
+  });
+
+  it("migrateDockerfile pairs the last triggered command, which replaces one before it", () => {
+    const text = lines(
+      "FROM node",
+      'ENTRYPOINT ["npx", "openapi-typescript"]',
+      'ONBUILD CMD ["b.yaml", "--alphabetize"]',
+      'ONBUILD CMD ["a.yaml", "-it"]',
+    );
+
+    expect(migrated(text)).toMatchObject({ text: renamed(text), manualSteps: [] });
+  });
+
+  it("migrateDockerfile pairs a triggered command with the last triggered entrypoint", () => {
+    const text = lines(
+      "FROM node",
+      'ONBUILD ENTRYPOINT ["node", "server.js"]',
+      'ONBUILD ENTRYPOINT ["npx", "openapi-typescript"]',
+      'ONBUILD CMD ["a.yaml", "-it"]',
+    );
+
+    expect(migrated(text)).toMatchObject({ text: renamed(text), manualSteps: [] });
+  });
+
+  it("migrateDockerfile pairs a triggered command with the entrypoint the stage inherits", () => {
+    const text = lines(
+      "FROM node AS base",
+      'ENTRYPOINT ["npx", "openapi-typescript"]',
+      "FROM base",
+      'ONBUILD CMD ["a.yaml", "-it"]',
+    );
+
+    expect(migrated(text)).toMatchObject({ text: renamed(text), manualSteps: [] });
+  });
+
+  it("migrateDockerfile gives a later stage the entrypoint that a trigger set", () => {
+    const text = lines(
+      "FROM node AS base",
+      'ONBUILD ENTRYPOINT ["npx", "openapi-typescript"]',
+      "FROM base",
+      'CMD ["a.yaml", "-it"]',
+    );
+
+    expect(migrated(text)).toMatchObject({ text: renamed(text), manualSteps: [] });
+  });
+
+  it("migrateDockerfile keeps the command a later stage inherits when no trigger replaces it", () => {
+    const text = lines(
+      "FROM node AS base",
+      'CMD ["a.yaml", "-it"]',
+      'ONBUILD ENTRYPOINT ["npx", "openapi-typescript"]',
+      "FROM base",
+    );
+
+    // The trigger's entrypoint drops the inherited command, so the later stage runs none.
+    expect(migrated(text).text).toBe(text.replace("openapi-typescript", "openapi-typesafe"));
+  });
 
   it("migrateDockerfile starts no stage at an ONBUILD FROM, which Docker refuses", () => {
     const text = lines(
