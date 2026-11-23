@@ -24,6 +24,10 @@ const OPTION_SETS = {
   "enum-values": ["--enum-values"],
 };
 
+const CPU_COLUMNS = ["base cpu s", "ours cpu s", "cpu ratio"];
+const MEMORY_COLUMNS = ["base MB", "ours MB", "MB ratio"];
+const HEADER = ["document", "options", ...CPU_COLUMNS, ...MEMORY_COLUMNS];
+
 const USAGE = `usage: node scripts/bench/speed.mjs --base <cli.js> [--ours <cli.js>] [--runs <n>]
        [--options <name>]... <document>...
 option sets: ${Object.keys(OPTION_SETS).join(", ")} (all by default)`;
@@ -44,14 +48,23 @@ function parsedArguments() {
     process.stderr.write(`${USAGE}\n`);
     process.exit(2);
   }
-  return { base: values.base, ours: values.ours, runs, optionSets: values.options, documents: positionals };
+  return {
+    base: values.base,
+    ours: values.ours,
+    runs,
+    optionSets: values.options,
+    documents: positionals,
+  };
 }
 
 /** One generator run: its CPU seconds and peak memory in MB. Throws when the CLI fails. */
 function measuredRun(cli, document, flags, workDirectory) {
   const usageFile = path.join(workDirectory, "usage.json");
   const output = path.join(workDirectory, "output.ts");
-  const args = [`--max-old-space-size=${HEAP_LIMIT_MB}`, "--import", RECORDER, cli, document, "-o", output];
+  // A usage file left by an earlier run must not pass for this one if this one writes none.
+  rmSync(usageFile, { force: true });
+  const heapLimit = `--max-old-space-size=${HEAP_LIMIT_MB}`;
+  const args = [heapLimit, "--import", RECORDER, cli, document, "-o", output];
   const result = spawnSync(process.execPath, [...args, ...flags], {
     env: { ...process.env, BENCH_USAGE_FILE: usageFile },
     stdio: ["ignore", "ignore", "pipe"],
@@ -70,12 +83,17 @@ function median(values) {
   return sorted.length % 2 === 1 ? sorted[middle] : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
-/** The medians of both CLIs on one document and option set. The runs alternate between them. */
+/**
+ * The medians of both CLIs on one document and option set. The runs alternate between them, and
+ * which CLI runs first alternates too, so neither always runs on a warmer or busier machine.
+ */
 function comparedCase(settings, document, flags, workDirectory) {
   const runs = { base: [], ours: [] };
   for (let run = 0; run < settings.runs; run += 1) {
-    runs.base.push(measuredRun(settings.base, document, flags, workDirectory));
-    runs.ours.push(measuredRun(settings.ours, document, flags, workDirectory));
+    const order = run % 2 === 0 ? ["base", "ours"] : ["ours", "base"];
+    for (const name of order) {
+      runs[name].push(measuredRun(settings[name], document, flags, workDirectory));
+    }
   }
   const medians = (list) => ({
     cpuSeconds: median(list.map((entry) => entry.cpuSeconds)),
@@ -85,7 +103,8 @@ function comparedCase(settings, document, flags, workDirectory) {
 }
 
 function row(cells) {
-  return `${cells.map((cell, index) => (index < 2 ? cell.padEnd(24) : cell.padStart(10))).join(" ")}\n`;
+  const padded = cells.map((cell, index) => (index < 2 ? cell.padEnd(24) : cell.padStart(10)));
+  return `${padded.join(" ")}\n`;
 }
 
 function caseRow(document, optionSet, { base, ours }) {
@@ -104,8 +123,7 @@ function caseRow(document, optionSet, { base, ours }) {
 function main() {
   const settings = parsedArguments();
   const workDirectory = mkdtempSync(path.join(tmpdir(), "bench-speed-"));
-  const header = ["document", "options", "base cpu s", "ours cpu s", "cpu ratio", "base MB", "ours MB", "MB ratio"];
-  process.stdout.write(`median of ${settings.runs} runs per CLI\n${row(header)}`);
+  process.stdout.write(`median of ${settings.runs} runs per CLI\n${row(HEADER)}`);
   try {
     for (const document of settings.documents) {
       for (const optionSet of settings.optionSets) {

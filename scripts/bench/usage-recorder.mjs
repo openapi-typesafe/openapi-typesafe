@@ -10,7 +10,10 @@ const usageFile = process.env.BENCH_USAGE_FILE;
 if (usageFile !== undefined) {
   process.on("exit", () => {
     const { user, system } = process.cpuUsage();
-    const usage = { cpuMicroseconds: user + system, maxRssKilobytes: process.resourceUsage().maxRSS };
+    const usage = {
+      cpuMicroseconds: user + system,
+      maxRssKilobytes: process.resourceUsage().maxRSS,
+    };
     writeFileSync(usageFile, JSON.stringify(usage));
   });
 }
