@@ -43,7 +43,8 @@ The `useQuery` method allows you to use the original [useQuery](https://tanstack
   as the fetch client reads them to send them, also when they are class instance DTOs:
   `params.query`, `params.path` and `params.header` by name, so a getter counts; a `query`
   record by `for..in`; a `header` record by its own members, each value as the client writes it
-  (one that sends nothing, `undefined`, `[]` or `{}`, is skipped); and a `path` record by its members
+  (one that sends nothing, `undefined`, `[]` or `{}`, is skipped); and a `path` record by its
+  members
   and by each name of the path template (`/users/{id}` reads `path.id`), so a class whose `id`
   is a getter over a private field is keyed by its id. A `querySerializer` or `pathSerializer` set on the
   fetch client may send the object's `toJSON` form or its text instead, so the key also holds
@@ -56,13 +57,15 @@ The `useQuery` method allows you to use the original [useQuery](https://tanstack
   and an array as the texts of its items: a list of more than one, the text of one item, and
   `null` for none, as `null` removes the client's header and `["a"]` sends what `"a"` sends. A
   value that sends nothing (`undefined`, `[]`, and in `params.header` also `{}` or `[""]`) is
-  left out, as it keeps the client's header. Header names, in plain `headers` and in `params.header`, are written in lower case, as
+  left out, as it keeps the client's header.
+  Header names, in plain `headers` and in `params.header`, are written in lower case, as
   `Headers` matches them in any case, and in their order: `{ "X-A": "1", "x-a": "2" }` sends and
   has the key `{ "x-a": "2" }`. `headers` are read by the fetch client's own rule, in its order:
   any iterable (a list of pairs, a `Set` of them, a `Map`, `Headers`, `URLSearchParams`) by its
   pairs and their raw values, so a `null` value removes the header and `undefined` sends nothing,
   a name the pairs repeat listed as `Headers` joins it; any other object by its own members, also
-  one with a `get` method. Headers given as an iterator (`map.entries()`), a generator, or a list with
+  one with a `get` method. Headers given as an iterator (`map.entries()`), a generator, or a
+  list with
   such an iterator as a pair, can be read only once, so the hooks read them once, when
   `queryOptions`, `useQuery`, `useSuspenseQuery`, `useInfiniteQuery` or a `mutate` call gets
   the init, into a list of pairs: the key holds them, and every request of the query (a refetch,
@@ -102,11 +105,11 @@ The `useQuery` method allows you to use the original [useQuery](https://tanstack
   has none, is added. When nothing is left, as without an init, the key is `[method, path]`. Read
   the key from `queryOptions(...).queryKey` for `setQueryData` and `getQueryData` rather than
   writing it out.
-- The request is sent with the `init` of the call, read as the fetch client reads it: its own
-  enumerable members and the client's options by name, so an init class with `get params()` or
-  `get headers()` is sent and keyed by `useQuery`, `queryOptions`, `useInfiniteQuery` and
-  `useMutation` alike. A getter is read when the request is made. A `fetch`, `middleware` or
-  serializer in it is a function, which a query key cannot hold. The key leaves functions out, also the hooks of a
+- The request is sent with the `init` of the call, read as the fetch client reads it: a copy of
+  its own enumerable members, so a getter of an init class or an inherited member is not sent
+  by any hook, as by `client.GET`, while getters inside `params` are. A `fetch`, `middleware`
+  or serializer in it is a function, which a query key cannot hold. The key leaves functions
+  out, also the hooks of a
   `middleware` object and a function member of a body, so a filter with the key of a later
   render, which has a new inline function, still finds the query, and so does one after
   `hydrate`. Two queries that differ only

@@ -65,6 +65,18 @@ function readPairs(headers: Iterable<unknown>): Iterable<unknown> {
 }
 
 /**
+ * The headers the fetch client sends of an init: it copies the init by a spread, so only an own
+ * enumerable `headers` counts, not a getter of a class or an inherited member.
+ */
+function sentHeaders(init: unknown): unknown {
+  const isSent =
+    typeof init === "object" &&
+    init !== null &&
+    Object.prototype.propertyIsEnumerable.call(init, "headers");
+  return isSent ? (init as { headers?: unknown }).headers : undefined;
+}
+
+/**
  * A reader of init headers for one client. Each one-shot list is read the first time an init
  * brings it and kept by the list, so the next render of a component that keeps the list
  * (`useMemo`), and a mutation's retry, which gets the same init, read the same pairs. Any other
@@ -73,20 +85,12 @@ function readPairs(headers: Iterable<unknown>): Iterable<unknown> {
 export function createInitHeadersReader(): InitHeadersReader {
   const readLists = new WeakMap<object, Iterable<unknown>>();
   return <Init>(init: Init): Init => {
-    const headers = attempt(() => (init as { headers?: unknown } | undefined)?.headers);
+    const headers = attempt(() => sentHeaders(init));
     if (!hasOneShotPairs(headers)) {
       return init;
     }
     const pairs = readLists.get(headers) ?? readPairs(headers);
     readLists.set(headers, pairs);
-    // The other members are copied as they are, not read: a member of `readInit` reads the
-    // caller's getter, which must run when the request is made, not while rendering.
-    return Object.defineProperties(
-      {},
-      {
-        ...Object.getOwnPropertyDescriptors(init),
-        headers: { value: pairs, enumerable: true, configurable: true, writable: true },
-      },
-    ) as Init;
+    return { ...init, headers: pairs };
   };
 }

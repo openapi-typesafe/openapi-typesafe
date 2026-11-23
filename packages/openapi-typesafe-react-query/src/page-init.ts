@@ -40,7 +40,9 @@ function queryMembers(query: unknown): Record<string, unknown> {
  * reports it, as the fetch client does when it reads the call's own `params`.
  */
 export function pageInit(init: unknown, { pageParamName, pageParam }: PageRequest): object {
-  const { params, ...rest } = (init ?? {}) as { params?: unknown };
+  // A copy first, as the fetch client spreads the init: a getter of an init class or an
+  // inherited member is not sent, by a page as by `client.GET`.
+  const { params, ...rest } = { ...(init ?? {}) } as { params?: unknown };
   const records = typeof params === "object" && params !== null ? params : {};
   const read = membersByName(records, paramsRecordNames(records));
   const page = pageParam === undefined ? {} : { [pageParamName]: pageParam };

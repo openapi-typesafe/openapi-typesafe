@@ -647,15 +647,16 @@ levels' value in every form, arrays too, and reads every iterable by its pairs a
 object as a record, with no check for a `get` method (ADR-041, amendment of 2026-11-23). The key
 follows, and two old gaps close.
 
-1. **Plain headers.** One fold (`header-fold.ts`) serves plain `headers` and `params.header`:
-   per name in lower case, the first value of the level starts its list, `null` empties it, a
-   later array appends, a later name the pairs repeat appends, and a later value of a record
-   replaces. A value that sends nothing (`undefined`, `[]`) is skipped, as it keeps the client's
-   value. A name is then keyed by what it sends: `null` for no item (`null` removes the client's
-   value), the item for one (`"a"` and `["a"]` send the same), the list for more. An item list no longer means "appended to the client's value", since it never is. Any
-   iterable collection (array, `Set`, `Map`, `Headers`, `URLSearchParams`) is read by its pairs,
-   so a `Map` that gives a name in two cases and `Headers` with two `set-cookie` values list both,
-   as the client sends them; an object with a `get` method and no iterator is a record.
+1. **Plain headers.** One fold (`header-fold.ts`) serves plain `headers` and `params.header`: per
+   name in lower case, the first value of the level starts its list, `null` empties it, a later
+   array appends, a later name the pairs repeat appends, and a later value of a record replaces. A
+   value that sends nothing (`undefined`, `[]`) is skipped, as it keeps the client's value. A name
+   is then keyed by what it sends: `null` for no item (`null` removes the client's value), the item
+   for one (`"a"` and `["a"]` send the same), the list for more. An item list no longer means
+   "appended to the client's value", since it never is. Any iterable collection (array, `Set`,
+   `Map`, `Headers`, `URLSearchParams`) is read by its pairs, so a `Map` that gives a name in two
+   cases and `Headers` with two `set-cookie` values list both, as the client sends them; an object
+   with a `get` method and no iterator is a record.
 2. **`params.header`.** The key lower-cased the names with `Object.fromEntries`, the last value
    kept, while the client writes each value first and skips one that sends nothing. So
    `{ "X-Tenant": "a", "x-tenant": [] }`, which sends `a`, had the key of `{ "x-tenant": [] }`,
@@ -672,12 +673,14 @@ follows, and two old gaps close.
    records by name, then the other own members) and the query by `for..in`, then puts the page
    param on top in a new query record; the caller's query is not changed. A getter that throws
    throws in the query function, so the query reports it, as the client does.
-4. **One reader of the init.** `queryOptions`, `useQuery` and `useMutation` spread the init, so
-   an init class with `get params()` or `get headers()` sent them on the pages of an infinite
-   query but not from `useQuery`, and the key held neither. Every hook now reads the init through
-   `readInit` (`init-read.ts`): its own enumerable members, then the client's options by name
-   (`CLIENT_OPTION_NAMES`, kept equal to `RequestOptions` by a type test), as forwarding getters,
-   so a getter is read when the request is made, as the client reads it.
+4. **The init is the client's copy.** The fetch client spreads the init of a call, so a getter
+   of an init class or an inherited member is not sent, while it reads `params.query`, `path`
+   and `header` by name. The pages of an infinite query read `init.params` by name, and the
+   one-shot header reader read `init.headers` by name, so both could send what `client.GET`
+   does not. A page now starts from `{ ...init }`, and the header reader reads only an own
+   enumerable `headers`. A test runs every hook and `client.GET` / `client.POST` on the same
+   inits (a plain object, an init class with getters, an inherited init, getters in `params`)
+   and expects the same requests.
 
 Keys that change against rc.16: an array of plain headers (in any form) has the key of the text
 it sends (`["a"]` that of `"a"`, `[]` that of no value, two items their list), and a value set and
@@ -685,8 +688,7 @@ then appended in one level is one list; a `Map` or `URLSearchParams` that repeat
 `Headers` with two `set-cookie` values list both; an object with `get` and no iterator is keyed as
 a record (it was left out); `params.header` skips values that send nothing before names fold.
 Against rc.15 the same, as rc.15 keyed these as rc.16 did. Requests that change: the pages of an
-infinite query send the params that `useQuery` sends, and `useQuery`, `queryOptions` and
-`useMutation` send (and key) the getters of an init class, which they dropped.
+infinite query send the params that `useQuery` sends.
 
 | Option | Pros | Cons |
 | --- | --- | --- |
@@ -694,9 +696,8 @@ infinite query send the params that `useQuery` sends, and `useQuery`, `queryOpti
 | Copy the client's header serializer into the key | Exact text | A second copy of a rule that can drift |
 | Spread `params` for pages (rc.16) | Small | Pages drop what `useQuery` sends |
 
-**Size.** The bundle grows from 8.73 kB to 9.85 kB minified (about 3.8 kB gzipped), so the budget
-rises to 9.9 kB: the fold module, the skip check of header parameters, the page reader and the
-init reader.
+**Size.** The bundle grows from 8.73 kB to 9.3 kB minified (about 3.6 kB gzipped), so the budget
+rises to 9.3 kB: the fold module, the skip check of header parameters and the page reader.
 Correctness ranks above size (ADR-013, ADR-030).
 
 ## Review trigger
