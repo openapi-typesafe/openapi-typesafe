@@ -52,6 +52,8 @@ const TEMPORARY_MODE = 0o600;
 const OUTSIDE_ROOT: FileProblem = { kind: "outside-root" };
 const NOT_UTF_8: FileProblem = { kind: "not-utf-8" };
 const UTF_8 = "utf-8";
+/** The error codes that say no file is at a path: none there, or a file where a folder is. */
+const MISSING_PATH_CODES: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
 
 /**
  * The text of a file's bytes, or "not-utf-8". Decoding replaces invalid bytes with U+FFFD by
@@ -73,11 +75,16 @@ function decodeUtf8(bytes: Uint8Array): FileRead {
 
 /** The problem of a failed file system call; an error without an error code is passed on. */
 function ioProblem(error: unknown): FileProblem {
+  return { kind: "io-error", code: errorCode(error) };
+}
+
+/** The code of a failed file system call; an error without an error code is passed on. */
+function errorCode(error: unknown): string {
   const code = (error as NodeJS.ErrnoException | undefined)?.code;
   if (typeof code !== "string") {
     throw error;
   }
-  return { kind: "io-error", code };
+  return code;
 }
 
 /** What the project files read besides the file system. */
@@ -207,6 +214,18 @@ class NodeProjectFiles implements ProjectFiles {
     }
   }
 
+  async isMissing(path: string): Promise<boolean> {
+    if (!isRelativeDownward(path)) {
+      return false;
+    }
+    try {
+      await stat(join(this.#root, path));
+      return false;
+    } catch (error) {
+      return MISSING_PATH_CODES.has(errorCode(error));
+    }
+  }
+
   async write(path: string, text: string): Promise<FileWrite> {
     try {
       const target = await this.#pathInRoot(path);
@@ -260,8 +279,6 @@ export function createNodeProjectFiles(
 ): ProjectFiles {
   return new NodeProjectFiles(root, options);
 }
-
-const MISSING_PATH_CODES: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
 
 /**
  * Whether `root` is a folder the migration can list, by its real path (a link to a folder is

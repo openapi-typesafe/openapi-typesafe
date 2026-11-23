@@ -24,6 +24,7 @@ const projectFiles = (files: Readonly<Record<string, string>>): CalledMakefiles 
   ...NO_CALLED_MAKEFILES,
   includedText: (path) => files[path],
   listedPaths: Object.keys(files),
+  isListed: (path) => Object.hasOwn(files, path),
 });
 
 const migrated = (text: string, called: CalledMakefiles = NO_CALLED_MAKEFILES) =>

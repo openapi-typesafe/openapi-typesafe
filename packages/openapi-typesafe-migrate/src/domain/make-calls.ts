@@ -36,6 +36,8 @@ export const NO_CALLED_MAKEFILES: CalledMakefiles = {
   replacedNames: () => undefined,
   includedText: () => undefined,
   listedPaths: [],
+  isListed: () => false,
+  missingPaths: new Set(),
   readersOf: () => [],
 };
 

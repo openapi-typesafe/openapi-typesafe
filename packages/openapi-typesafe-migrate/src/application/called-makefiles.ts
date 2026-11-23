@@ -35,6 +35,8 @@ export const NO_PROJECT_MAKEFILES: ProjectMakefiles = {
   replacedNames: () => undefined,
   includedText: () => undefined,
   listedPaths: [],
+  isListed: () => false,
+  missingPaths: new Set(),
   readersOf: () => [],
   includedFiles: new Set(),
   unreadIncludes: new Set(),
@@ -52,6 +54,9 @@ interface ReadContext {
   readonly texts: Map<string, string>;
   /** The paths read so far, whether the read gave a text or not. */
   readonly tried: Set<string>;
+  /** The paths outside the listing looked for on disk so far, and those where no file is. */
+  readonly lookedFor: Set<string>;
+  readonly missing: Set<string>;
 }
 
 /** The files make reads with the Makefile at `path`, and whether it includes unread files. */
@@ -76,6 +81,24 @@ async function readText(path: string, context: ReadContext): Promise<void> {
 const isPending = (path: string, context: ReadContext): boolean =>
   context.project.has(path) && !context.tried.has(path);
 
+/** Whether a path names no listed file and is not looked for on disk yet. */
+const isUnknown = (path: string, context: ReadContext): boolean =>
+  !context.project.has(path) && !context.lookedFor.has(path);
+
+/**
+ * Look for a path outside the listing on disk, once: an ignored file (`.env`) may be there, and
+ * make reads it; where no file is, an `-include` of it reads nothing.
+ */
+async function lookFor(path: string, context: ReadContext): Promise<void> {
+  if (context.lookedFor.has(path)) {
+    return;
+  }
+  context.lookedFor.add(path);
+  if (await context.files.isMissing(path)) {
+    context.missing.add(path);
+  }
+}
+
 /**
  * The sources make reads from the Makefile at `path`: the Makefile with the files it includes,
  * and each project file an include line names that it does not put in (a line with another file
@@ -88,6 +111,8 @@ function sourcesOf(path: string, context: ReadContext): MakefileSource[] {
   const included: IncludedFiles = {
     includedText: (one) => context.texts.get(one) ?? (isPending(one, context) ? "" : undefined),
     listedPaths: context.listedPaths,
+    isListed: (one) => context.project.has(one),
+    missingPaths: context.missing,
   };
   const folder = folderOf(path);
   const sourceOf = (one: string, text = context.texts.get(one)): MakefileSource[] =>
@@ -116,12 +141,16 @@ async function readWithIncludes(path: string, context: ReadContext): Promise<Mak
     const sources = sourcesOf(path, context);
     const named = new Set(sources.flatMap((source) => [...source.requestedPaths]));
     const pending = [...named].filter((one) => isPending(one, context));
-    if (pending.length === 0) {
+    const unknown = [...named].filter((one) => isUnknown(one, context));
+    if (pending.length === 0 && unknown.length === 0) {
       const files = new Set([path, ...named].filter((one) => context.texts.has(one)));
       return { files, hasUnreadInclude: sources.some((source) => source.hasUnreadInclude) };
     }
     for (const one of pending) {
       await readText(one, context);
+    }
+    for (const one of unknown) {
+      await lookFor(one, context);
     }
   }
 }
@@ -153,18 +182,8 @@ function replacedNamesOf(reached: Iterable<string>, files: IncludedFiles) {
   return found;
 }
 
-/** The Makefiles of `paths`, by path, with the names they replace and the files they include. */
-export async function planCalledMakefiles(
-  paths: readonly string[],
-  files: ProjectFiles,
-): Promise<ProjectMakefiles> {
-  const context: ReadContext = {
-    project: new Set(paths),
-    listedPaths: paths,
-    files,
-    texts: new Map(),
-    tried: new Set(),
-  };
+/** Each Makefile of `paths` read with its includes: what it reaches, and what is unread. */
+async function readMakefiles(paths: readonly string[], context: ReadContext) {
   const reached = new Map<string, ReadonlySet<string>>();
   const included = new Set<string>();
   const unreadIncludes = new Set<string>();
@@ -178,13 +197,29 @@ export async function planCalledMakefiles(
       unreadIncludes.add(path);
     }
   }
+  return { reached, included, unreadIncludes };
+}
+
+/** The Makefiles of `paths`, by path, with the names they replace and the files they include. */
+export async function planCalledMakefiles(
+  paths: readonly string[],
+  files: ProjectFiles,
+): Promise<ProjectMakefiles> {
+  const context: ReadContext = {
+    ...{ project: new Set(paths), listedPaths: paths, files, texts: new Map() },
+    ...{ tried: new Set(), lookedFor: new Set(), missing: new Set() },
+  };
+  const { reached, included, unreadIncludes } = await readMakefiles(paths, context);
   const includedText = (path: string): string | undefined => context.texts.get(path);
-  const found = replacedNamesOf(reached.keys(), { includedText, listedPaths: paths });
+  const listed = { listedPaths: paths, isListed: (one: string) => context.project.has(one) };
+  const missingPaths = context.missing;
+  const found = replacedNamesOf(reached.keys(), { includedText, ...listed, missingPaths });
   const readers = readersByFile(reached, included);
   return {
     replacedNames: (path) => found.get(path),
     includedText,
-    listedPaths: paths,
+    ...listed,
+    missingPaths,
     readersOf: (path) => readers.get(path) ?? [],
     includedFiles: included,
     unreadIncludes,

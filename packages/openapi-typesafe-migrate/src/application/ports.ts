@@ -43,6 +43,11 @@ export interface ProjectFiles {
   listFiles(): Promise<ProjectFileList>;
   /** Skips a path that resolves outside the project folder, and text that is not UTF-8. */
   read(path: string): Promise<FileRead>;
+  /**
+   * Whether no file is at a path, listed or not: true only when the file system says there is
+   * none, as a missing `-include` file that make passes over without a word.
+   */
+  isMissing(path: string): Promise<boolean>;
   /** Fails for a path that resolves outside the project folder. */
   write(path: string, text: string): Promise<FileWrite>;
 }

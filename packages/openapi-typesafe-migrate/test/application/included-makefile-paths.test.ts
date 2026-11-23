@@ -87,8 +87,8 @@ describe("migrateProject and the files an include names by a wildcard or a varia
 
   it.each([
     ["a variable without a known value", `include ${use("TOOLS")}/tools.mk`],
-    ["a missing file", "-include .env"],
-    ["a wildcard that matches no file", "-include local/*.mk"],
+    ["a missing file", "include .env"],
+    ["a wildcard that matches no file", "include local/*.mk"],
   ])("migrateProject reads a Makefile that includes %s", async (_, include) => {
     const text = `${include}\n${GEN_RECIPE}`;
 
@@ -99,7 +99,7 @@ describe("migrateProject and the files an include names by a wildcard or a varia
   });
 
   it("migrateProject reads a file that a Makefile with an unread include includes", async () => {
-    const project = { Makefile: "-include .env gen.mk\n", "gen.mk": GEN_RECIPE };
+    const project = { Makefile: "include .env gen.mk\n", "gen.mk": GEN_RECIPE };
 
     const result = await migrated({ "package.json": MANIFEST, ...project });
 

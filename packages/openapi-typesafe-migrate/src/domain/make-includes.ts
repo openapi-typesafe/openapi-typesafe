@@ -3,6 +3,7 @@ import { type IncludeValues, includeValues } from "./make-include-values.js";
 import { includedProjectPaths } from "./make-include-words.js";
 import { makeText } from "./make-line-ends.js";
 import { type MakeInclude, readMakeLines } from "./make-lines.js";
+import { mayBeMade } from "./make-remade-files.js";
 
 /**
  * The files that a Makefile includes (`include tools.mk`, `-include`, `sinclude`). Make reads an
@@ -22,6 +23,10 @@ import { type MakeInclude, readMakeLines } from "./make-lines.js";
 export interface IncludedFiles {
   readonly includedText: (path: string) => string | undefined;
   readonly listedPaths: readonly string[];
+  /** Whether the project lists a path: one of `listedPaths`. */
+  readonly isListed: (path: string) => boolean;
+  /** The project paths where no file is, which an `-include` passes over (make-remade-files.ts). */
+  readonly missingPaths: ReadonlySet<string>;
 }
 
 const SEPARATOR = "/";
@@ -58,6 +63,8 @@ interface SpliceContext {
   readonly requested: Set<string>;
   readonly unread: { hasInclude: boolean };
   readonly values: IncludeValues;
+  /** The missing files that an `-include` passed over. */
+  readonly passedOver: Set<string>;
 }
 
 /** The joined text of the parts so far, and where the text of another file starts in it. */
@@ -83,10 +90,14 @@ function includedTexts(include: MakeInclude, context: SpliceContext, seen: reado
     listedPaths: context.files.listedPaths,
     valueTexts: () => context.values(context.joined),
   });
-  const found = (paths ?? []).map((path) => {
+  const found = (paths ?? []).flatMap((path) => {
     context.requested.add(path);
+    if (include.isOptional && context.files.missingPaths.has(path)) {
+      context.passedOver.add(path);
+      return [];
+    }
     const text = seen.includes(path) ? undefined : context.files.includedText(path);
-    return text === undefined ? undefined : { path, text };
+    return [text === undefined ? undefined : { path, text }];
   });
   return paths !== undefined && found.every((one) => one !== undefined) ? found : undefined;
 }
@@ -179,16 +190,34 @@ export function withIncludedFiles(
   folder = folderOf(file),
 ): MakefileSource {
   const context: SpliceContext = {
-    ...{
-      folder,
-      files,
-      reads: { count: 0 },
-      parts: [],
-      joined: { text: "", fileStarts: new Set() },
-    },
-    ...{ requested: new Set(), unread: { hasInclude: false }, values: includeValues() },
+    ...{ folder, files, reads: { count: 0 }, parts: [] },
+    ...{ joined: { text: "", fileStarts: new Set() }, requested: new Set() },
+    ...{ unread: { hasInclude: false }, values: includeValues(), passedOver: new Set() },
   };
   spliceParts(text, context, []);
+  const remade = remadeFiles(context);
+  if (remade.size > 0) {
+    const missingPaths = new Set([...files.missingPaths].filter((path) => !remade.has(path)));
+    return withIncludedFiles(text, file, { ...files, missingPaths }, folder);
+  }
+  return sourceOf(context);
+}
+
+/**
+ * The missing files an `-include` passed over that make may make (make-remade-files.ts), with
+ * the rules of the whole text: make makes them after it has read the Makefile.
+ */
+function remadeFiles({ passedOver, joined, folder, files }: SpliceContext): ReadonlySet<string> {
+  if (passedOver.size === 0) {
+    return passedOver;
+  }
+  const { rules } = readMakeLines(joined.text, { fileStarts: joined.fileStarts });
+  const place = { folder, isListed: files.isListed };
+  return new Set([...passedOver].filter((path) => mayBeMade(path, rules, place)));
+}
+
+/** The source that splicing built. */
+function sourceOf(context: SpliceContext): MakefileSource {
   const { parts } = context;
   const segments: Segment[] = [];
   let offset = 0;

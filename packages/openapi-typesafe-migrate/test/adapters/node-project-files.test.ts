@@ -385,6 +385,20 @@ describe("NodeProjectFiles", () => {
     });
   });
 
+  it("isMissing is true only where the file system has no file, listed or not", async () => {
+    await put(".env", "GEN := grep\n");
+    await put("mk/a.mk", "");
+    await symlink(join(root, "gone.mk"), join(root, "dangling.mk"));
+    const { files } = filesWith({ kind: "listed", paths: ["mk/a.mk"] });
+
+    expect(await files.isMissing(".env")).toBe(false);
+    expect(await files.isMissing("mk")).toBe(false);
+    expect(await files.isMissing("local.mk")).toBe(true);
+    expect(await files.isMissing("mk/a.mk/b.mk")).toBe(true);
+    expect(await files.isMissing("dangling.mk")).toBe(true);
+    expect(await files.isMissing("../outside.mk")).toBe(false);
+  });
+
   it("inspectProjectRoot tells a folder, a file and a missing path apart", async () => {
     await put("package.json", "{}");
     await symlink(root, join(root, "link"));

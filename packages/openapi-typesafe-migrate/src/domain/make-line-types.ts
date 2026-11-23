@@ -44,6 +44,8 @@ export interface MakeExportLine {
 /** An `include` directive (also `-include`, `sinclude`) and the files it names, as written. */
 export interface MakeInclude extends TextRange {
   readonly paths: readonly MakeWord[];
+  /** Whether make passes over a file it cannot find or make (`-include`, `sinclude`). */
+  readonly isOptional: boolean;
 }
 
 /** What make reads of a Makefile; `hidden` is make's own text (comments, directives). */

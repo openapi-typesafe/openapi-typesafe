@@ -46,6 +46,13 @@ export class InMemoryProjectFiles implements ProjectFiles {
     return Promise.resolve({ kind: "read", text });
   }
 
+  /** A path is missing when the fake has no text for it and no problem reading it. */
+  isMissing(path: string): Promise<boolean> {
+    return Promise.resolve(
+      !this.files.has(path) && this.#problems.unreadable?.[path] === undefined,
+    );
+  }
+
   write(path: string, text: string): Promise<FileWrite> {
     const problem = this.#problems.unwritable?.[path];
     if (problem !== undefined) {
