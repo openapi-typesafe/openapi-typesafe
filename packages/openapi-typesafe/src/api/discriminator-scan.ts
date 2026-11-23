@@ -23,7 +23,7 @@ import {
   type ScanState,
   valuesMappedTo,
 } from "./discriminator-patch.js";
-import { resolveDocumentRef, walkDocument } from "./document-refs.js";
+import { resolveDocumentRef, walkDocumentObjects } from "./document-refs.js";
 
 /**
  * The inherited discriminator pre-pass. It finds every discriminator in the bundled document and
@@ -92,13 +92,13 @@ function patchMappedSchemas(
 function collectDiscriminator(
   state: ScanState,
   value: Record<string, unknown>,
-  path: (string | number)[],
+  path: () => (string | number)[],
 ): void {
   const discriminator = value.discriminator as DiscriminatorObject | undefined;
   if (!discriminator?.propertyName) {
     return;
   }
-  const discriminatorRef = appendPointer(ROOT_POINTER, path);
+  const discriminatorRef = appendPointer(ROOT_POINTER, path());
   state.objects[discriminatorRef] = discriminator;
   state.owners.add(discriminatorRef);
   if (!Array.isArray(value.oneOf)) {
@@ -174,24 +174,20 @@ function inheritFromRef(state: ScanState, parentRef: string, ref: string): boole
 function inheritDiscriminators(
   state: ScanState,
   value: Record<string, unknown>,
-  path: (string | number)[],
+  path: () => (string | number)[],
 ): void {
   if (!Array.isArray(value.allOf)) {
     return;
   }
+  const ref = appendPointer(ROOT_POINTER, path());
   for (const item of value.allOf as (SchemaObject | ReferenceObject)[]) {
     if ("$ref" in item) {
-      if (!inheritFromRef(state, canonicalRef(item.$ref), appendPointer(ROOT_POINTER, path))) {
+      if (!inheritFromRef(state, canonicalRef(item.$ref), ref)) {
         return;
       }
     } else if (item.discriminator?.propertyName) {
       // The inline item is typed at the schema's own location.
-      recordInherited(
-        state,
-        appendPointer(ROOT_POINTER, path),
-        item.discriminator,
-        appendPointer(ROOT_POINTER, path),
-      );
+      recordInherited(state, ref, item.discriminator, ref);
     }
   }
 }
@@ -244,9 +240,9 @@ export function findDiscriminators(
     enumParents: new Map(),
     replacedProperties: new Map(),
   };
-  walkDocument(schema, (value, path) => collectDiscriminator(state, value, path));
+  walkDocumentObjects(schema, (value, path) => collectDiscriminator(state, value, path));
   // A second pass, because an `allOf` may name a discriminator that is defined later.
-  walkDocument(schema, (value, path) => inheritDiscriminators(state, value, path));
+  walkDocumentObjects(schema, (value, path) => inheritDiscriminators(state, value, path));
   applyInferredPatches(state);
   const { objects, refsHandled, enumParents, otherProperties, replacedProperties } = state;
   return { objects, refsHandled, enumParents, otherProperties, replacedProperties };

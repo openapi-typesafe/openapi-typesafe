@@ -57,4 +57,13 @@ describe("findDiscriminators mapping", () => {
 
     expect(scan.refsHandled).toEqual([`${SCHEMAS}Cat`]);
   });
+
+  it("findDiscriminators keys an owner inside an array by its index", () => {
+    const owner = { discriminator: { propertyName: "kind" }, oneOf: [{ $ref: `${SCHEMAS}Cat` }] };
+    const document = documentWith({ Wrapper: { anyOf: [{ type: "string" }, owner] }, Cat: {} });
+
+    const scan = scanned(document);
+
+    expect(Object.keys(scan.objects)).toEqual([`${SCHEMAS}Wrapper/anyOf/1`]);
+  });
 });
