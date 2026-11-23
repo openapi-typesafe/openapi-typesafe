@@ -4,6 +4,8 @@ export const HarnessErrorCode = {
   CheckerLimit: "CHECKER_LIMIT",
   CommandFailed: "COMMAND_FAILED",
   DuplicateCorpusEntry: "DUPLICATE_CORPUS_ENTRY",
+  /** The type identity check program itself has an error: a harness bug, never a type change. */
+  IdentityCheckInvalid: "IDENTITY_CHECK_INVALID",
   StoredFileInvalid: "STORED_FILE_INVALID",
   SettingsInvalid: "SETTINGS_INVALID",
   ShardsInvalid: "SHARDS_INVALID",

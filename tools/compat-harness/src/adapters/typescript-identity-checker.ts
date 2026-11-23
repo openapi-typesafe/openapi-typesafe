@@ -1,7 +1,15 @@
+import { resolve } from "node:path";
 import ts from "typescript";
 import type { TypeDifferences, TypeIdentityChecker } from "../application/ports.ts";
 import { HarnessError, HarnessErrorCode } from "../domain/errors.ts";
+import { CHECK_PRELUDE, failedCheckNames } from "./check-diagnostics.ts";
 import { runChecker } from "./checker-limit.ts";
+import {
+  addEnumDeclaration,
+  aliasSharedEnums,
+  type EnumDeclaration,
+  type EnumDeclarations,
+} from "./shared-enum-aliases.ts";
 
 /** Exported declarations of one generated file, split by how they can be compared. */
 interface ExportedDeclarations {
@@ -13,19 +21,17 @@ interface ExportedDeclarations {
    * instead.
    */
   readonly textual: ReadonlyMap<string, string>;
+  /** The exported enums, so the candidate can refer to the golden enum of the same text. */
+  readonly enums: EnumDeclarations;
+}
+
+/** A generated file as the identity check program sees it. */
+interface CheckedFile {
+  readonly path: string;
+  readonly text: string;
 }
 
 const CHECK_FILE_NAME = "/__compat_harness__/type-identity-check.ts";
-
-/**
- * Strict identity (ENGINEERING_PLAN 2.4): unlike mutual assignability it tells `readonly` apart and
- * does not treat `any` as equal to everything.
- */
-const CHECK_PRELUDE = [
-  "type __Identical<A, B> = (<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2)" +
-    " ? true : false;",
-  "type __Expect<T extends true> = T;",
-];
 
 const COMPILER_OPTIONS: ts.CompilerOptions = {
   strict: true,
@@ -47,16 +53,15 @@ function isExported(node: ts.Node): boolean {
   );
 }
 
-function readExportedDeclarations(path: string, text: string): ExportedDeclarations {
-  const sourceFile = ts.createSourceFile(
-    path,
-    text,
-    ts.ScriptTarget.ES2022,
-    false,
-    ts.ScriptKind.TS,
-  );
+function parse({ path, text }: CheckedFile, setParentNodes = false): ts.SourceFile {
+  return ts.createSourceFile(path, text, ts.ScriptTarget.ES2022, setParentNodes, ts.ScriptKind.TS);
+}
+
+function readExportedDeclarations(file: CheckedFile): ExportedDeclarations {
+  const sourceFile = parse(file);
   const structural = new Map<string, string>();
   const textual = new Map<string, string>();
+  const enums = new Map<string, EnumDeclaration | null>();
   for (const statement of sourceFile.statements) {
     const isTypeDeclaration =
       ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement);
@@ -64,42 +69,17 @@ function readExportedDeclarations(path: string, text: string): ExportedDeclarati
       continue;
     }
     const printed = printer.printNode(ts.EmitHint.Unspecified, statement, sourceFile);
+    if (ts.isEnumDeclaration(statement)) {
+      addEnumDeclaration(enums, statement, sourceFile, printed);
+    }
     const isGeneric = isTypeDeclaration && (statement.typeParameters?.length ?? 0) > 0;
     (isTypeDeclaration && !isGeneric ? structural : textual).set(statement.name.text, printed);
   }
-  return { structural, textual };
+  return { structural, textual, enums };
 }
 
-/** Names whose identity check failed, read from the line of each diagnostic in the check file. */
-function failedCheckNames(
-  program: ts.Program,
-  checkFile: ts.SourceFile,
-  names: readonly string[],
-): Set<string> {
-  const failed = new Set<string>();
-  for (const diagnostic of program.getSemanticDiagnostics(checkFile)) {
-    if (diagnostic.start === undefined) {
-      continue;
-    }
-    const line =
-      checkFile.getLineAndCharacterOfPosition(diagnostic.start).line - CHECK_PRELUDE.length - 2;
-    const name = names[line];
-    if (name !== undefined) {
-      failed.add(name);
-    }
-  }
-  return failed;
-}
-
-function checkStructuralIdentity(
-  goldenPath: string,
-  candidatePath: string,
-  names: readonly string[],
-): Set<string> {
-  if (names.length === 0) {
-    return new Set();
-  }
-  const checkText = [
+function checkText(goldenPath: string, candidatePath: string, names: readonly string[]): string {
+  return [
     `import type * as __Golden from ${JSON.stringify(goldenPath)};`,
     `import type * as __Candidate from ${JSON.stringify(candidatePath)};`,
     ...CHECK_PRELUDE,
@@ -108,13 +88,36 @@ function checkStructuralIdentity(
         `type __Check${index} = __Expect<__Identical<__Golden.${name}, __Candidate.${name}>>;`,
     ),
   ].join("\n");
+}
+
+/** Compiles the check file; the candidate is served from `candidate.text`, not from disk. */
+function checkStructuralIdentity(
+  goldenPath: string,
+  candidate: CheckedFile,
+  names: readonly string[],
+): Set<string> {
+  if (names.length === 0) {
+    return new Set();
+  }
+  const text = checkText(goldenPath, candidate.path, names);
+  const checkFile = parse({ path: CHECK_FILE_NAME, text }, true);
   const host = ts.createCompilerHost(COMPILER_OPTIONS);
-  const checkFile = ts.createSourceFile(CHECK_FILE_NAME, checkText, ts.ScriptTarget.ES2022, true);
   const readSourceFile = host.getSourceFile.bind(host);
-  host.getSourceFile = (fileName, ...rest) =>
-    fileName === CHECK_FILE_NAME ? checkFile : readSourceFile(fileName, ...rest);
+  const resolvedCandidatePath = resolve(candidate.path);
+  host.getSourceFile = (fileName, ...rest) => {
+    if (fileName === CHECK_FILE_NAME) {
+      return checkFile;
+    }
+    const isCandidate = resolve(fileName) === resolvedCandidatePath;
+    return isCandidate ? parse(candidate) : readSourceFile(fileName, ...rest);
+  };
   const program = ts.createProgram([CHECK_FILE_NAME], COMPILER_OPTIONS, host);
-  return failedCheckNames(program, checkFile, names);
+  return failedCheckNames(
+    program.getSemanticDiagnostics(checkFile),
+    checkFile,
+    names,
+    candidate.path,
+  );
 }
 
 function differentTextualNames(
@@ -147,18 +150,23 @@ export class TypeScriptIdentityChecker implements TypeIdentityChecker {
   }
 
   async findDifferentTypes(goldenPath: string, candidatePath: string): Promise<TypeDifferences> {
-    const golden = readExportedDeclarations(goldenPath, this.#readText(goldenPath));
-    const candidate = readExportedDeclarations(candidatePath, this.#readText(candidatePath));
+    const candidateFile = { path: candidatePath, text: this.#readText(candidatePath) };
+    const golden = readExportedDeclarations({ path: goldenPath, text: this.#readText(goldenPath) });
+    const candidate = readExportedDeclarations(candidateFile);
     const goldenNames = new Set([...golden.structural.keys(), ...golden.textual.keys()]);
     const candidateNames = new Set([...candidate.structural.keys(), ...candidate.textual.keys()]);
     const shared = [...golden.structural.keys()].filter((name) => candidate.structural.has(name));
+    const checkedCandidate = {
+      path: candidatePath,
+      text: aliasSharedEnums(candidateFile.text, candidate.enums, golden.enums, goldenPath),
+    };
     const different = new Set([
       ...[...goldenNames].filter((name) => !candidateNames.has(name)),
       // Both directions, so a name that is generic in one file and not in the other is caught.
       ...differentTextualNames(golden.textual, candidate.textual),
       ...differentTextualNames(candidate.textual, golden.textual),
       ...runChecker(candidatePath, () =>
-        checkStructuralIdentity(goldenPath, candidatePath, shared),
+        checkStructuralIdentity(goldenPath, checkedCandidate, shared),
       ),
     ]);
     const added = [...candidateNames].filter((name) => !goldenNames.has(name));

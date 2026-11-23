@@ -92,6 +92,42 @@ describe("TypeScriptIdentityChecker", { timeout: COMPILER_TEST_TIMEOUT_MS }, () 
     expect(await findDifferences(golden, candidate)).toEqual([]);
   });
 
+  it("findDifferentTypes treats types that use the same enum text in both files as identical", async () => {
+    const file =
+      "export enum Color { Red = 'red' }\nexport enum Size { S = 's' }\n" +
+      "export interface components { schemas: { A: { color: Color; red: Color.Red; size: Size } } }\n" +
+      "export type paths = { '/a': components['schemas']['A'] };";
+
+    expect(await findDifferences(file, `${file}\nexport type Extra = string;`)).toEqual(["Extra"]);
+  });
+
+  it("findDifferentTypes reports an enum of other members and the types that use it", async () => {
+    const golden = "export enum Color { Red = 'red' }\nexport interface A { color: Color }";
+    const candidate = "export enum Color { Red = 'RED' }\nexport interface A { color: Color }";
+
+    expect(await findDifferences(golden, candidate)).toEqual(["A", "Color"]);
+  });
+
+  it("findDifferentTypes keeps an enum declared twice in one file apart from the other", async () => {
+    const golden =
+      "export enum Color { Red = 'red' }\nexport enum Color { Blue = 'blue' }\n" +
+      "export interface A { color: Color }";
+    const candidate = "export enum Color { Blue = 'blue' }\nexport interface A { color: Color }";
+
+    expect(await findDifferences(golden, candidate)).toEqual(["A"]);
+  });
+
+  it("findDifferentTypes points only enums of the same text at the golden enum", async () => {
+    const golden =
+      "export enum Kept { A = 'a' }\nexport enum Changed { B = 'b' }\n" +
+      "export interface K { value: Kept }\nexport interface C { value: Changed }";
+    const candidate =
+      "/** Kept */\nexport enum Kept { A = 'a' }\nexport enum Changed { B = 'c' }\n" +
+      "export interface K { value: Kept }\nexport interface C { value: Changed }";
+
+    expect(await findDifferences(golden, candidate)).toEqual(["C", "Changed"]);
+  });
+
   it("findDifferentTypes with a missing file throws STORED_FILE_INVALID", async () => {
     const directory = await createDirectory();
 
