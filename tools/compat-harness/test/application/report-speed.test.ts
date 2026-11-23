@@ -38,6 +38,7 @@ const SLOWEST: ComparisonResult = {
   differentTypeNames: [],
   intentionalDifferenceIds: [],
   speed: { speed: GenerationSpeed.TooSlow, remeasurement: REMEASUREMENT },
+  typeCheckMs: 0,
 };
 
 const INPUT: ReportInput = {

@@ -82,6 +82,12 @@ export interface ComparisonResult {
    * change what the output is, so the identity rates do not see it, but the gate does.
    */
   readonly speed: SpeedVerdict;
+  /**
+   * Milliseconds the type checks of the case took (identity check and, if needed, compile check);
+   * 0 when none ran. They are synchronous TypeScript work, so no other case runs meanwhile, and
+   * they are most of the time `compare --types` spends on a case. `shard-weights` adds them up.
+   */
+  readonly typeCheckMs: number;
 }
 
 const MATCHING_STATUSES: ReadonlySet<ComparisonStatus> = new Set([

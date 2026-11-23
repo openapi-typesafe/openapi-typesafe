@@ -42,6 +42,7 @@ function setUp() {
   const options = {
     label: "golden",
     entries: [ok, broken, slow, missing],
+    shardWeights: new Map<string, number>(),
     optionSets: selectOptionSets(["default", "enum"]),
     concurrency: 3,
     timeLimits: { fallbackMs: 1_000, minimumMs: 1_000, referenceFactor: 3 },
@@ -127,7 +128,27 @@ describe("generateOutputs", () => {
     expect(decodeShardDescriptor(cache.files.get(SHARD_DESCRIPTOR_PATH) ?? "")).toEqual({
       index: 2,
       count: 3,
+      entryPositions: { [broken.id]: 1 },
     });
+  });
+
+  it("generateOutputs deals the shards out by the measured weights of the entries", async () => {
+    const { dependencies, options } = setUp();
+    const shardWeights = new Map([
+      [ok.id, 1],
+      [broken.id, 1],
+      [slow.id, 10],
+      [missing.id, 1],
+    ]);
+
+    const results = await generateOutputs(dependencies, {
+      ...options,
+      shard: { index: 1, count: 2 },
+      shardWeights,
+      optionSets: selectOptionSets(["default"]),
+    });
+
+    expect(results.map((result) => result.entryId)).toEqual([slow.id]);
   });
 
   it("generateOutputs without a shard removes a shard descriptor of an earlier run", async () => {
@@ -150,6 +171,7 @@ describe("generateOutputs time limit", () => {
     const options = {
       label: "golden",
       entries: [ok],
+      shardWeights: new Map<string, number>(),
       optionSets: selectOptionSets(["default"]),
       concurrency: 1,
       timeLimits: { fallbackMs: 300, minimumMs: 300, referenceFactor: 3 },

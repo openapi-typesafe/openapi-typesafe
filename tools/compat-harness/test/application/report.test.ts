@@ -42,6 +42,7 @@ function comparison(
     differentTypeNames: [],
     intentionalDifferenceIds: [],
     speed: NOT_SLOWER,
+    typeCheckMs: 0,
   };
   return { entryId: entryId as CorpusEntryId, optionSetId: "default", status, ...base, ...extra };
 }

@@ -15,6 +15,7 @@ import {
 } from "../../src/domain/run-result.ts";
 import { InMemoryFileStore } from "../fakes/in-memory-file-store.ts";
 import { RecordingLogger } from "../fakes/recording-logger.ts";
+import { steppingClock } from "../fakes/stepping-clock.ts";
 
 const OPTIONS = { goldenLabel: "golden", candidateLabel: "candidate", concurrency: 1 };
 
@@ -58,7 +59,10 @@ describe("compareOutputs runs", () => {
       broken: { golden: { status: GenerationStatus.Failed }, candidate: {} },
     });
 
-    const results = await compareOutputs({ cache, logger: new RecordingLogger() }, OPTIONS);
+    const results = await compareOutputs(
+      { cache, monotonicClock: steppingClock(0), logger: new RecordingLogger() },
+      OPTIONS,
+    );
 
     expect(results.map((r) => r.status)).toEqual([
       ComparisonStatus.GoldenTimedOut,
@@ -72,7 +76,10 @@ describe("compareOutputs runs", () => {
       slower: { golden: { durationMs: 10_000 }, candidate: { durationMs: 20_000 } },
     });
 
-    const results = await compareOutputs({ cache, logger: new RecordingLogger() }, OPTIONS);
+    const results = await compareOutputs(
+      { cache, monotonicClock: steppingClock(0), logger: new RecordingLogger() },
+      OPTIONS,
+    );
 
     expect(results.map((r) => [r.status, r.speed])).toEqual([
       [ComparisonStatus.Identical, { speed: GenerationSpeed.TooSlow, remeasurement: null }],
@@ -88,7 +95,10 @@ describe("compareOutputs runs", () => {
       },
     });
 
-    const results = await compareOutputs({ cache, logger: new RecordingLogger() }, OPTIONS);
+    const results = await compareOutputs(
+      { cache, monotonicClock: steppingClock(0), logger: new RecordingLogger() },
+      OPTIONS,
+    );
 
     expect(results.map((r) => [r.status, r.speed.speed])).toEqual([
       [ComparisonStatus.Different, GenerationSpeed.TooSlow],
@@ -110,7 +120,10 @@ describe("compareOutputs runs", () => {
       ]),
     );
 
-    const results = await compareOutputs({ cache, logger: new RecordingLogger() }, OPTIONS);
+    const results = await compareOutputs(
+      { cache, monotonicClock: steppingClock(0), logger: new RecordingLogger() },
+      OPTIONS,
+    );
 
     expect(results.map((r) => r.speed)).toEqual([
       {
@@ -128,7 +141,7 @@ describe("compareOutputs runs", () => {
     });
     const logger = new RecordingLogger();
 
-    await compareOutputs({ cache, logger }, OPTIONS);
+    await compareOutputs({ cache, monotonicClock: steppingClock(0), logger }, OPTIONS);
 
     const warnings = logger.records.filter((r) => r.event === "generation_slower_than_golden");
     expect(warnings).toEqual([
@@ -155,7 +168,7 @@ describe("compareOutputs runs", () => {
     });
     const logger = new RecordingLogger();
 
-    await compareOutputs({ cache, logger }, OPTIONS);
+    await compareOutputs({ cache, monotonicClock: steppingClock(0), logger }, OPTIONS);
 
     const finished = logger.records.filter((r) => r.event === "comparison_finished");
     expect(finished.map((r) => [r.level, r.fields.speed])).toEqual([

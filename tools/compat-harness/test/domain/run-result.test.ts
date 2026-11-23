@@ -20,6 +20,7 @@ function comparison(status: ComparisonStatus): ComparisonResult {
     differentTypeNames: [],
     intentionalDifferenceIds: [],
     speed: NOT_SLOWER,
+    typeCheckMs: 0,
   };
 }
 

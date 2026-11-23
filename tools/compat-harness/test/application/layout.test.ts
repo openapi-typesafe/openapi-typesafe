@@ -5,6 +5,7 @@ import {
   dependentRepositoryPath,
   documentPath,
   generationResultsPath,
+  isComparisonWithin,
   joinPath,
   outputPath,
   reportPaths,
@@ -34,6 +35,18 @@ describe("layout", () => {
       markdown: "reports/a__vs__b.md",
       json: "reports/a__vs__b.json",
     });
+  });
+});
+
+describe("isComparisonWithin", () => {
+  it.each([
+    ["a__vs__b.comparison.json", ["a", "b"], true],
+    ["a__vs__b.comparison.json", ["b", "c", "a"], true],
+    ["a__vs__b.comparison.json", ["a"], false],
+    ["a__vs__b.speed.json", ["a", "b"], false],
+    ["a.comparison.json", ["a"], false],
+  ])("isComparisonWithin %s of %j is %s", (name, labels, expected) => {
+    expect(isComparisonWithin(name, labels)).toBe(expected);
   });
 });
 

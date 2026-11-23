@@ -3,10 +3,11 @@
 # - Nightly and on demand: the full corpus with the whole option matrix. Scheduled runs start once
 #   the repository is public (ENGINEERING_PLAN 1.7); until then the full run is done locally with
 #   tools/compat-harness/scripts/run-compat.sh before every release.
-# The full run does not fit one job (ADR-038): 16 shard jobs each generate and compare every 16th
-# corpus entry, a parallel job checks the real projects of corpus/dependents.json
-# (ENGINEERING_PLAN 8.4), and the report job merges the shard results, checks the release gate on
-# the whole corpus and renders the reports with their "Real projects" section.
+# The full run does not fit one job (ADR-038): 16 shard jobs each generate and compare a share of
+# the corpus entries of about equal measured cost (corpus/shard-weights.json), a parallel job
+# checks the real projects of corpus/dependents.json (ENGINEERING_PLAN 8.4), and the report job
+# merges the shard results, checks the release gate on the whole corpus and renders the reports
+# with their "Real projects" section.
 # The corpus documents are cached between runs and verified against corpus/manifest.json hashes.
 name: compat
 
@@ -85,8 +86,9 @@ jobs:
       ${{ github.event_name == 'workflow_dispatch' ||
       (github.event_name == 'schedule' && !github.event.repository.private) }}
     runs-on: ubuntu-latest
-    # The slowest shard took 88 minutes on 2026-11-08 (shards took 40 to 88); ADR-038 has the
-    # measurement and the 3x rule of ADR-029.
+    # The slowest shard took 157 minutes on 2026-11-23 (88 on 2026-11-08), when all Microsoft Graph
+    # versions shared one shard; shards are now dealt out by measured cost, estimated about 130.
+    # ADR-038 has the measurements and why the limit stays below GitHub's 360.
     timeout-minutes: 270
     strategy:
       # Every shard runs to the end, so the report sees every mismatch, not only the first shard's.

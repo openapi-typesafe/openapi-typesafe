@@ -15,6 +15,7 @@ import { type FakeGeneration, FakeGeneratorRunner } from "../fakes/fake-generato
 import { FakeOutputCompiler } from "../fakes/fake-output-compiler.ts";
 import { InMemoryFileStore } from "../fakes/in-memory-file-store.ts";
 import { RecordingLogger } from "../fakes/recording-logger.ts";
+import { steppingClock } from "../fakes/stepping-clock.ts";
 
 const shardsError = expect.objectContaining({ code: HarnessErrorCode.ShardsInvalid });
 const ENTRIES = ["a", "b", "c", "d", "e", "f", "g"].map((name) => makeEntry({ name }));
@@ -23,6 +24,10 @@ const OPTION_SETS: GeneratorOptionSet[] = [
   { id: "enum", flags: ["--enum"] },
 ];
 const OPT_IN: OptInOptionSet = { id: "blob", flags: ["--blob"], baselineOptionSetId: "default" };
+/** "e" weighs as much as the other entries together, so the shards are not dealt out in turn. */
+const SHARD_WEIGHTS = new Map(
+  ENTRIES.map((entry) => [entry.id, entry.id === ENTRIES[4]?.id ? 6 : 1]),
+);
 
 /** Golden fails on "b"; the candidate differs on "c" with --enum; the opt-in flag changes "d". */
 function scriptFor(label: string) {
@@ -52,6 +57,7 @@ async function runCompat(shard?: CorpusShard): Promise<InMemoryFileStore> {
         label,
         entries: ENTRIES,
         ...(shard === undefined ? {} : { shard }),
+        shardWeights: SHARD_WEIGHTS,
         optionSets,
         concurrency: 2,
         timeLimits: { fallbackMs: 1_000, minimumMs: 1_000, referenceFactor: 3 },
@@ -77,7 +83,7 @@ async function runCompat(shard?: CorpusShard): Promise<InMemoryFileStore> {
     },
   );
   const labels = { goldenLabel: "golden", candidateLabel: "candidate", concurrency: 2 };
-  await compareOutputs({ cache, logger }, labels);
+  await compareOutputs({ cache, monotonicClock: steppingClock(0), logger }, labels);
   await checkOptInOutputs(
     { cache, logger, outputCompiler: new FakeOutputCompiler() },
     { label: "candidate-opt-in", optionSets: [OPT_IN], concurrency: 2 },
@@ -151,7 +157,7 @@ describe("mergeShardResults", () => {
 
   it("mergeShardResults removes a shard descriptor from the cache and keeps other files", async () => {
     const cache = new InMemoryFileStore({
-      [SHARD_DESCRIPTOR_PATH]: encodeJson({ index: 1, count: 2 }),
+      [SHARD_DESCRIPTOR_PATH]: encodeJson({ index: 1, count: 2, entryPositions: {} }),
       "results/dependents.json": "[]\n",
     });
 
@@ -180,9 +186,20 @@ describe("mergeShardResults", () => {
 
   it("mergeShardResults with shards of two splits throws SHARDS_INVALID", async () => {
     const shards = await downloadShards(2);
-    shards.files.set("compat-shard-2/shard.json", encodeJson({ index: 2, count: 3 }));
+    const descriptor = JSON.parse(shards.files.get("compat-shard-2/shard.json") ?? "");
+    shards.files.set("compat-shard-2/shard.json", encodeJson({ ...descriptor, count: 3 }));
 
     await expect(merge(shards)).rejects.toThrow(shardsError);
+  });
+
+  it("mergeShardResults with an entry missing from every descriptor throws SHARDS_INVALID", async () => {
+    const shards = await downloadShards(2);
+    const descriptor = JSON.parse(shards.files.get("compat-shard-2/shard.json") ?? "");
+    const [, ...kept] = Object.entries(descriptor.entryPositions);
+    const entryPositions = Object.fromEntries(kept);
+    shards.files.set("compat-shard-2/shard.json", encodeJson({ ...descriptor, entryPositions }));
+
+    await expect(merge(shards)).rejects.toThrow(/do not hold entries 0 to 5 once each/);
   });
 
   it("mergeShardResults with a directory without a descriptor throws SHARDS_INVALID", async () => {
@@ -199,6 +216,45 @@ describe("mergeShardResults", () => {
     await expect(merge(shards)).rejects.toThrow(
       /Shard compat-shard-2 has no candidate.generation.json/,
     );
+  });
+
+  it("mergeShardResults merges re-measurements of any number per shard", async () => {
+    const shards = await downloadShards(2);
+    const shard2 = JSON.parse(shards.files.get("compat-shard-2/shard.json") ?? "");
+    const [first, second] = Object.keys(shard2.entryPositions);
+    const remeasured = { goldenMs: 10_000, candidateMs: 11_000 };
+    const remeasurements = [first, second].map((entryId) => ({
+      entryId,
+      optionSetId: "enum",
+      ...remeasured,
+    }));
+    shards.files.set("compat-shard-2/golden__vs__candidate.speed.json", encodeJson(remeasurements));
+
+    const { cache } = await merge(shards);
+
+    const merged = cache.files.get("results/golden__vs__candidate.speed.json") ?? "";
+    expect(JSON.parse(merged)).toEqual(remeasurements);
+  });
+
+  it("mergeShardResults with an entry lost from a shard's results throws SHARDS_INVALID", async () => {
+    const shards = await downloadShards(2);
+    const path = "compat-shard-2/candidate.generation.json";
+    shards.files.set(path, encodeJson(JSON.parse(shards.files.get(path) ?? "").slice(1)));
+
+    await expect(merge(shards)).rejects.toThrow(/Option set "default" has 6 of 7 entries/);
+  });
+
+  it("mergeShardResults with a case moved to a shard that does not hold it throws SHARDS_INVALID", async () => {
+    const shards = await downloadShards(2);
+    const [fromPath, toPath] = [2, 1].map(
+      (index) => `compat-shard-${index}/candidate.generation.json`,
+    );
+    const from = JSON.parse(shards.files.get(fromPath ?? "") ?? "");
+    const to = JSON.parse(shards.files.get(toPath ?? "") ?? "");
+    shards.files.set(fromPath ?? "", encodeJson(from.slice(1)));
+    shards.files.set(toPath ?? "", encodeJson([...to, from[0]]));
+
+    await expect(merge(shards)).rejects.toThrow(/is stored by shard 1, which does not hold it/);
   });
 
   it("mergeShardResults with a file of another kind throws SHARDS_INVALID", async () => {

@@ -24,6 +24,7 @@ function comparison(status: ComparisonStatus, speed: SpeedVerdict): ComparisonRe
     differentTypeNames: [],
     intentionalDifferenceIds: [],
     speed,
+    typeCheckMs: 0,
   };
 }
 

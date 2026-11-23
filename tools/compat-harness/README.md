@@ -25,6 +25,7 @@ pnpm harness dependents                   # real projects (ENGINEERING_PLAN 8.4)
 pnpm harness report --golden fork-base --candidate current
 pnpm harness generate --label current --cli <cli> --corpus all --shard 3/16   # one shard (ADR-038)
 pnpm harness merge --shards <dir>         # combine the results directories of every shard
+pnpm harness shard-weights --labels fork-base,upstream-7.13.0,current,current-opt-in   # after merge
 pnpm harness gate --golden fork-base --candidate current --label current-opt-in   # stored gate
 ```
 
@@ -32,7 +33,8 @@ pnpm harness gate --golden fork-base --candidate current --label current-opt-in 
 | ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `--corpus <n\|all>`                       | Deterministic subset of `n` entries (all curated + evenly spread APIs.guru), or the full corpus                                                  |
 | `--option-sets <ids\|all\|opt-in>`        | Comma-separated option set ids (`default`, `enum`, `root-types+root-types-keep-casing`, …); `opt-in` selects the opt-in sets and their baselines |
-| `--shard <index>/<count>`                 | `generate` only: every `count`-th entry of the selected corpus, starting at entry `index - 1`; writes `results/shard.json`                       |
+| `--shard <index>/<count>`                 | `generate` only: one of `count` shards of the selected corpus, dealt out by `corpus/shard-weights.json`; writes `results/shard.json`             |
+| `--labels <a,b,...>`                      | `shard-weights` only: the labels whose whole-corpus generation results give each entry its weight                                                |
 | `--shards <dir>`                          | `merge` only: a directory with one copy of a shard's `results` directory per shard                                                               |
 | `--types`                                 | Also run the strict type-identity check on outputs whose text differs                                                                            |
 | `--exact`                                 | `compare` and `report` only: leave the intentional differences out (for two openapi-typescript builds, such as `upstream-7.13.0` vs `fork-base`) |
@@ -63,7 +65,12 @@ harness never reads as "differences found".
   harness runs with an 8 GB heap: the largest type check (Microsoft Graph beta with `--enum`) needs
   more than 3 GB.
 - `scripts/run-compat.sh <corpus> <option-sets> <index>/<count>` runs one shard of the same: it
-  generates, compares and checks the opt-in flags for that shard only, without the reports.
+  generates, compares and checks the opt-in flags for that shard only, without the reports. The
+  entries are dealt out by `corpus/shard-weights.json`, so each shard has about the same cost;
+  `shard-weights` rewrites it from the merged results of a full run: per entry, the generator time
+  of the given labels plus the type-check time of the comparisons between them (`typeCheckMs`).
+  The committed table predates `typeCheckMs` and has no upstream run; its `description` says what
+  it counts (ADR-038).
   `scripts/merge-compat.sh <shards-dir> [option-sets]` merges the results of every shard
   (`merge`), checks the release gate on the whole corpus (`gate`, exit code 1 on a mismatch, an
   opt-in regression, a run that timed out or a candidate run too slow) and renders both reports.

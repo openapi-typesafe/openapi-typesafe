@@ -27,6 +27,21 @@ describe("parseSettings", () => {
     expect(parseSettings(["generate"]).reference).toBeUndefined();
   });
 
+  it("parseSettings reads the comma-separated labels of a shard-weights run", () => {
+    const settings = parseSettings(["shard-weights", "--labels", "fork-base, current-opt-in"]);
+
+    expect(settings.labels).toEqual(["fork-base", "current-opt-in"]);
+  });
+
+  it.each(["", "fork-base,,current", "Fork-Base"])(
+    "parseSettings with the labels %j throws SETTINGS_INVALID",
+    (labels) => {
+      expect(() => parseSettings(["shard-weights", "--labels", labels])).toThrow(
+        expect.objectContaining({ code: HarnessErrorCode.SettingsInvalid }),
+      );
+    },
+  );
+
   it("parseSettings with an empty reference throws SETTINGS_INVALID", () => {
     expect(() => parseSettings(["generate", "--reference", ""])).toThrow(
       expect.objectContaining({ code: HarnessErrorCode.SettingsInvalid }),

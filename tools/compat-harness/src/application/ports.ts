@@ -52,6 +52,9 @@ export interface Clock {
   now(): Date;
 }
 
+/** Milliseconds since a fixed start (`performance.now()`): only differences between calls count. */
+export type MonotonicClock = () => number;
+
 /** Waits for a number of milliseconds; injected so retry tests do not sleep. */
 export type Sleep = (milliseconds: number) => Promise<void>;
 

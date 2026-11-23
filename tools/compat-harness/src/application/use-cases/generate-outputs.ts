@@ -1,8 +1,9 @@
 import type { CorpusEntry } from "../../domain/corpus-entry.ts";
-import { type CorpusShard, selectShard } from "../../domain/corpus-shard.ts";
+import { type CorpusShard, type ShardDescriptor, selectShard } from "../../domain/corpus-shard.ts";
 import { extractErrorExcerpt } from "../../domain/error-excerpt.ts";
 import type { GeneratorOptionSet } from "../../domain/option-matrix.ts";
 import { type GenerationResult, GenerationStatus } from "../../domain/run-result.ts";
+import { shardWeightOf } from "../../domain/shard-weights.ts";
 import { caseTimeLimitMs, isNearTimeout, type TimeLimitPolicy } from "../../domain/time-limits.ts";
 import { encodeJson } from "../codecs.ts";
 import { mapWithConcurrency } from "../concurrency.ts";
@@ -34,6 +35,8 @@ export interface GenerateOutputsOptions {
   readonly entries: readonly CorpusEntry[];
   /** Absent: every entry (a local or per-PR run). */
   readonly shard?: CorpusShard;
+  /** Measured cost of each entry by id, by which the shards are dealt out (`shardWeightOf`). */
+  readonly shardWeights: ReadonlyMap<string, number>;
   readonly optionSets: readonly GeneratorOptionSet[];
   readonly concurrency: number;
   readonly timeLimits: TimeLimitPolicy;
@@ -123,12 +126,28 @@ async function generateCase(
 }
 
 /** Record which shard the results directory holds, so `merge` can check that none is missing. */
-async function recordShard(cache: FileStore, shard: CorpusShard | undefined): Promise<void> {
+async function recordShard(cache: FileStore, shard: ShardDescriptor | undefined): Promise<void> {
   if (shard === undefined) {
     await cache.remove(SHARD_DESCRIPTOR_PATH);
     return;
   }
   await cache.writeText(SHARD_DESCRIPTOR_PATH, encodeJson(shard));
+}
+
+/** The entries of the run: all of them, or the shard's with their positions in the selection. */
+function selectEntries(options: GenerateOutputsOptions) {
+  if (options.shard === undefined) {
+    return { entries: options.entries, descriptor: undefined };
+  }
+  const weightOf = shardWeightOf(options.shardWeights);
+  const selected = selectShard(options.entries, options.shard, (entry) => weightOf(entry.id));
+  const entryPositions = Object.fromEntries(
+    selected.map(({ item, position }) => [item.id, position]),
+  );
+  return {
+    entries: selected.map(({ item }) => item),
+    descriptor: { ...options.shard, entryPositions },
+  };
 }
 
 /**
@@ -140,8 +159,7 @@ export async function generateOutputs(
   dependencies: GenerateOutputsDependencies,
   options: GenerateOutputsOptions,
 ): Promise<readonly GenerationResult[]> {
-  const entries =
-    options.shard === undefined ? options.entries : selectShard(options.entries, options.shard);
+  const { entries, descriptor } = selectEntries(options);
   const cases = options.optionSets.flatMap((optionSet) =>
     entries.map((entry) => ({ entry, optionSet })),
   );
@@ -155,6 +173,6 @@ export async function generateOutputs(
     return result;
   });
   await dependencies.cache.writeText(generationResultsPath(options.label), encodeJson(results));
-  await recordShard(dependencies.cache, options.shard);
+  await recordShard(dependencies.cache, descriptor);
   return results;
 }

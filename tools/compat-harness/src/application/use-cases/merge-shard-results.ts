@@ -1,6 +1,12 @@
-import { type CorpusShard, mergeShardCases, type ShardCase } from "../../domain/corpus-shard.ts";
+import type { ShardDescriptor } from "../../domain/corpus-shard.ts";
 import { HarnessError, HarnessErrorCode } from "../../domain/errors.ts";
 import { compareOrdinal } from "../../domain/ordering.ts";
+import {
+  mergeEntryPositions,
+  mergeShardCases,
+  type ShardCase,
+  ShardFileCoverage,
+} from "../../domain/shard-merge.ts";
 import {
   decodeComparisonResults,
   decodeGenerationResults,
@@ -38,28 +44,49 @@ export interface MergeSummary {
   readonly files: readonly MergedFile[];
 }
 
-type CaseDecoder = (text: string) => readonly ShardCase[];
+interface ResultFileKind {
+  readonly suffix: string;
+  readonly decode: (text: string) => readonly ShardCase[];
+  readonly coverage: ShardFileCoverage;
+}
 
-/** One decoder per kind of result file; a file of another kind cannot be merged. */
-const DECODERS: readonly (readonly [suffix: string, decode: CaseDecoder])[] = [
-  [RESULT_FILE_SUFFIXES.generation, decodeGenerationResults],
-  [RESULT_FILE_SUFFIXES.comparison, decodeComparisonResults],
-  [RESULT_FILE_SUFFIXES.optIn, decodeOptInResults],
-  [RESULT_FILE_SUFFIXES.speed, decodeSpeedRemeasurements],
+/** Every kind of result file; a file of another kind cannot be merged. */
+const RESULT_FILE_KINDS: readonly ResultFileKind[] = [
+  {
+    suffix: RESULT_FILE_SUFFIXES.generation,
+    decode: decodeGenerationResults,
+    coverage: ShardFileCoverage.EveryEntry,
+  },
+  {
+    suffix: RESULT_FILE_SUFFIXES.comparison,
+    decode: decodeComparisonResults,
+    coverage: ShardFileCoverage.EveryEntry,
+  },
+  {
+    suffix: RESULT_FILE_SUFFIXES.optIn,
+    decode: decodeOptInResults,
+    coverage: ShardFileCoverage.EveryEntry,
+  },
+  // Only the cases a shard re-measured: any number per shard, none at all in most.
+  {
+    suffix: RESULT_FILE_SUFFIXES.speed,
+    decode: decodeSpeedRemeasurements,
+    coverage: ShardFileCoverage.SomeEntries,
+  },
 ];
 
 function invalid(message: string): HarnessError {
   return new HarnessError(HarnessErrorCode.ShardsInvalid, message);
 }
 
-function decoderFor(name: string): CaseDecoder {
-  const decoder = DECODERS.find(([suffix]) => name.endsWith(suffix));
-  if (decoder === undefined) {
+function kindOf(name: string): ResultFileKind {
+  const kind = RESULT_FILE_KINDS.find(({ suffix }) => name.endsWith(suffix));
+  if (kind === undefined) {
     throw invalid(
       `Cannot merge ${name}: not a generation, comparison, opt-in or speed result file`,
     );
   }
-  return decoder[1];
+  return kind;
 }
 
 async function readRequired(store: FileStore, path: string): Promise<string> {
@@ -72,7 +99,7 @@ async function readRequired(store: FileStore, path: string): Promise<string> {
 
 interface ShardDirectory {
   readonly directory: string;
-  readonly shard: CorpusShard;
+  readonly shard: ShardDescriptor;
 }
 
 /** Every shard of one split exactly once, ordered by index. */
@@ -129,13 +156,14 @@ async function mergeFile(
   directories: readonly ShardDirectory[],
   name: string,
 ): Promise<MergedFile> {
-  const decode = decoderFor(name);
-  const shardCases = await Promise.all(
-    directories.map(async ({ directory }) =>
-      decode(await readRequired(dependencies.shards, joinPath(directory, name))),
-    ),
+  const { decode, coverage } = kindOf(name);
+  const shards = await Promise.all(
+    directories.map(async ({ directory, shard }) => ({
+      descriptor: shard,
+      cases: decode(await readRequired(dependencies.shards, joinPath(directory, name))),
+    })),
   );
-  const merged = mergeShardCases(shardCases);
+  const merged = mergeShardCases(shards, coverage);
   await dependencies.cache.writeText(joinPath(RESULTS_DIRECTORY, name), encodeJson(merged));
   return { name, caseCount: merged.length };
 }
@@ -149,6 +177,8 @@ export async function mergeShardResults(
   dependencies: MergeShardResultsDependencies,
 ): Promise<MergeSummary> {
   const directories = await readShardDirectories(dependencies);
+  // Every entry in exactly one shard, before each file is checked against its own shard.
+  mergeEntryPositions(directories.map(({ shard }) => shard));
   const names = await readFileNames(dependencies.shardLister, directories);
   const files: MergedFile[] = [];
   for (const name of names) {

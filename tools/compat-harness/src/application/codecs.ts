@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { type CorpusEntryId, CorpusSource } from "../domain/corpus-entry.ts";
-import type { CorpusShard } from "../domain/corpus-shard.ts";
+import type { ShardDescriptor } from "../domain/corpus-shard.ts";
 import { HarnessError, HarnessErrorCode } from "../domain/errors.ts";
 import {
   GenerationSpeed,
@@ -81,6 +81,8 @@ const ComparisonResultsSchema = z.array(
         remeasurement: SpeedMeasurementSchema.nullable(),
       })
       .default(NOT_SLOWER),
+    // Results written before 2026-11-23 did not time their type checks.
+    typeCheckMs: z.number().nonnegative().default(0),
   }),
 );
 
@@ -100,8 +102,18 @@ const OptInResultsSchema = z.array(
 );
 
 const ShardDescriptorSchema = z
-  .object({ index: z.number().int().positive(), count: z.number().int().positive() })
+  .object({
+    index: z.number().int().positive(),
+    count: z.number().int().positive(),
+    entryPositions: z.record(z.string(), z.number().int().nonnegative()),
+  })
   .refine((shard) => shard.index <= shard.count, "index must not be greater than count");
+
+/** `corpus/shard-weights.json`: seconds of generation per corpus entry (ADR-038). */
+const ShardWeightsSchema = z.object({
+  description: z.string(),
+  weights: z.record(z.string(), z.number().nonnegative()),
+});
 
 /** Parse JSON text and validate it; any problem is a STORED_FILE_INVALID error. */
 export function decode<T>(schema: z.ZodType<T>, text: string, fileDescription: string): T {
@@ -148,6 +160,18 @@ export function decodeOptInResults(text: string): OptInCheckResult[] {
   return decode(OptInResultsSchema, text, "opt-in results");
 }
 
-export function decodeShardDescriptor(text: string): CorpusShard {
+export function decodeShardDescriptor(text: string): ShardDescriptor {
   return decode(ShardDescriptorSchema, text, "shard descriptor");
+}
+
+export function decodeShardWeights(text: string): ReadonlyMap<string, number> {
+  return new Map(Object.entries(decode(ShardWeightsSchema, text, "shard weights").weights));
+}
+
+/** The text of `corpus/shard-weights.json`; `description` says where the numbers come from. */
+export function encodeShardWeights(
+  description: string,
+  weights: ReadonlyMap<string, number>,
+): string {
+  return encodeJson({ description, weights: Object.fromEntries(weights) });
 }

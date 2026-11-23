@@ -18,6 +18,8 @@ export const HarnessCommand = {
   Merge: "merge",
   /** The release gate over stored results, after `merge`. */
   Gate: "gate",
+  /** Write `corpus/shard-weights.json` from the results of a whole-corpus run (ADR-038). */
+  ShardWeights: "shard-weights",
 } as const;
 
 export type HarnessCommand = (typeof HarnessCommand)[keyof typeof HarnessCommand];
@@ -85,6 +87,9 @@ const ShardSchema = z.string().transform((text, context) => {
   return shard;
 });
 
+/** A run label: it names cache folders and result files. */
+const LabelSchema = z.string().regex(/^[a-z0-9.-]+$/);
+
 const SettingsSchema = z.object({
   command: z.enum(Object.values(HarnessCommand)),
   cacheDir: z.string().min(1).default(HARNESS_DEFAULTS.cacheDir),
@@ -101,9 +106,12 @@ const SettingsSchema = z.object({
   shard: ShardSchema.optional(),
   /** `merge` only: the directory with one results directory per shard. */
   shards: z.string().min(1).optional(),
-  label: z
+  label: LabelSchema.optional(),
+  /** `shard-weights` only: the labels whose generation results are summed. */
+  labels: z
     .string()
-    .regex(/^[a-z0-9.-]+$/)
+    .transform((labels) => labels.split(",").map((label) => label.trim()))
+    .pipe(z.array(LabelSchema))
     .optional(),
   cli: z.string().min(1).optional(),
   /** `remeasure` only: the generator of the golden label (`--cli` is the candidate's). */
@@ -147,6 +155,7 @@ const CLI_OPTIONS = {
   shard: { type: "string" },
   shards: { type: "string" },
   label: { type: "string" },
+  labels: { type: "string" },
   cli: { type: "string" },
   "golden-cli": { type: "string" },
   golden: { type: "string" },
@@ -183,6 +192,7 @@ export function parseSettings(argv: readonly string[]): HarnessSettings {
     shard: values.shard,
     shards: values.shards,
     label: values.label,
+    labels: values.labels,
     cli: values.cli,
     goldenCli: values["golden-cli"],
     golden: values.golden,

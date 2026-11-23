@@ -20,6 +20,7 @@ import type {
   CheckedText,
   FileStore,
   Logger,
+  MonotonicClock,
   OutputCompiler,
   TypeDifferences,
   TypeIdentityChecker,
@@ -29,6 +30,8 @@ import { caseKey, readGenerationResults, readOutput } from "../stored-outputs.ts
 export interface CompareOutputsDependencies {
   readonly cache: FileStore;
   readonly logger: Logger;
+  /** Times the type checks of each case, for `shard-weights`. */
+  readonly monotonicClock: MonotonicClock;
   /**
    * Absent when only the text comparison is wanted (the type check compiles every pair and is
    * slow).
@@ -147,6 +150,7 @@ function baseResult(golden: GenerationResult, speed: SpeedVerdict) {
     differentTypeNames: [],
     intentionalDifferenceIds: [],
     speed,
+    typeCheckMs: 0,
   };
 }
 
@@ -193,6 +197,7 @@ async function compareOutputTexts(
   if (!typeChecker) {
     return { ...base, ...lines, status: ComparisonStatus.Different };
   }
+  const startedAt = dependencies.monotonicClock();
   const verdict = await compareTypes(
     { ...dependencies, typeChecker },
     {
@@ -214,7 +219,8 @@ async function compareOutputTexts(
         isIntersectedEnumUnified(texts.golden, texts.candidate),
     },
   );
-  return { ...base, ...lines, ...verdict };
+  const typeCheckMs = Math.round(dependencies.monotonicClock() - startedAt);
+  return { ...base, ...lines, ...verdict, typeCheckMs };
 }
 
 /**

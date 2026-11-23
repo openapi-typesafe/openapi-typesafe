@@ -8,6 +8,8 @@ export const REPOSITORY_PATHS = {
   manifest: "corpus/manifest.json",
   curatedCatalog: "corpus/curated.json",
   dependents: "corpus/dependents.json",
+  /** Measured cost of each corpus entry, by which `generate --shard` deals the entries out. */
+  shardWeights: "corpus/shard-weights.json",
 } as const;
 
 const KNOWN_DOCUMENT_EXTENSIONS = [".json", ".yaml", ".yml"] as const;
@@ -43,6 +45,9 @@ export const RESULT_FILE_SUFFIXES = {
   speed: ".speed.json",
 } as const;
 
+/** Between the golden and the candidate label in the file names of a comparison. */
+const PAIR_SEPARATOR = "__vs__";
+
 /** Per-run generation results of one generator label. */
 export function generationResultsPath(label: string): string {
   return `${RESULTS_DIRECTORY}/${label}${RESULT_FILE_SUFFIXES.generation}`;
@@ -50,12 +55,26 @@ export function generationResultsPath(label: string): string {
 
 /** Comparison results of a candidate label against a golden label. */
 export function comparisonResultsPath(goldenLabel: string, candidateLabel: string): string {
-  return `${RESULTS_DIRECTORY}/${goldenLabel}__vs__${candidateLabel}${RESULT_FILE_SUFFIXES.comparison}`;
+  const pair = `${goldenLabel}${PAIR_SEPARATOR}${candidateLabel}`;
+  return `${RESULTS_DIRECTORY}/${pair}${RESULT_FILE_SUFFIXES.comparison}`;
 }
 
 /** Re-measured speed of the too slow cases of a candidate label against a golden label. */
 export function speedRemeasurementsPath(goldenLabel: string, candidateLabel: string): string {
-  return `${RESULTS_DIRECTORY}/${goldenLabel}__vs__${candidateLabel}${RESULT_FILE_SUFFIXES.speed}`;
+  const pair = `${goldenLabel}${PAIR_SEPARATOR}${candidateLabel}`;
+  return `${RESULTS_DIRECTORY}/${pair}${RESULT_FILE_SUFFIXES.speed}`;
+}
+
+/** The golden and the candidate label of a results file name of a pair kind; [] for another. */
+function labelPairOf(name: string, suffix: string): readonly string[] {
+  const pair = name.endsWith(suffix) ? name.slice(0, -suffix.length).split(PAIR_SEPARATOR) : [];
+  return pair.length === 2 ? pair : [];
+}
+
+/** Whether a results file name is the comparison of two of `labels`. */
+export function isComparisonWithin(name: string, labels: readonly string[]): boolean {
+  const pair = labelPairOf(name, RESULT_FILE_SUFFIXES.comparison);
+  return pair.length > 0 && pair.every((label) => labels.includes(label));
 }
 
 /** Scratch output of a re-measured run; removed after the run, so the compared output stays. */
@@ -77,7 +96,7 @@ export function reportPaths(
   goldenLabel: string,
   candidateLabel: string,
 ): { markdown: string; json: string } {
-  const base = `reports/${goldenLabel}__vs__${candidateLabel}`;
+  const base = `reports/${goldenLabel}${PAIR_SEPARATOR}${candidateLabel}`;
   return { markdown: `${base}.md`, json: `${base}.json` };
 }
 

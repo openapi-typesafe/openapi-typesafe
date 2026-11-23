@@ -5,8 +5,10 @@ import {
   decodeManifest,
   decodeOptInResults,
   decodeShardDescriptor,
+  decodeShardWeights,
   decodeSpeedRemeasurements,
   encodeJson,
+  encodeShardWeights,
 } from "../../src/application/codecs.ts";
 import { HarnessErrorCode } from "../../src/domain/errors.ts";
 import { NOT_SLOWER } from "../../src/domain/generation-speed.ts";
@@ -71,7 +73,7 @@ describe("decodeGenerationResults and decodeComparisonResults", () => {
     expect(decodeComparisonResults(encodeJson(stored))[0]?.intentionalDifferenceIds).toEqual([]);
   });
 
-  it("decodeComparisonResults reads results without a speed verdict as not slower", () => {
+  it("decodeComparisonResults reads results without speed or type-check time as unmeasured", () => {
     const stored = [
       {
         entryId: "e",
@@ -83,7 +85,9 @@ describe("decodeGenerationResults and decodeComparisonResults", () => {
       },
     ];
 
-    expect(decodeComparisonResults(encodeJson(stored))[0]?.speed).toEqual(NOT_SLOWER);
+    const [result] = decodeComparisonResults(encodeJson(stored));
+
+    expect([result?.speed, result?.typeCheckMs]).toEqual([NOT_SLOWER, 0]);
   });
 
   it("decodeComparisonResults with an unknown status throws STORED_FILE_INVALID", () => {
@@ -135,16 +139,38 @@ describe("decodeOptInResults", () => {
 });
 
 describe("decodeShardDescriptor", () => {
-  it("decodeShardDescriptor reads index and count", () => {
-    expect(decodeShardDescriptor('{"index":2,"count":16}')).toEqual({ index: 2, count: 16 });
+  it("decodeShardDescriptor reads index, count and entry positions", () => {
+    const text = '{"index":2,"count":16,"entryPositions":{"e":3}}';
+
+    expect(decodeShardDescriptor(text)).toEqual({ index: 2, count: 16, entryPositions: { e: 3 } });
   });
 
-  it.each(['{"index":3,"count":2}', '{"index":0,"count":2}', '{"index":1}'])(
-    "decodeShardDescriptor with %s throws STORED_FILE_INVALID",
-    (text) => {
-      expect(() => decodeShardDescriptor(text)).toThrow(storedFileError);
-    },
-  );
+  it.each([
+    '{"index":3,"count":2,"entryPositions":{}}',
+    '{"index":0,"count":2,"entryPositions":{}}',
+    '{"index":1,"count":2}',
+    '{"index":1,"count":2,"entryPositions":{"e":-1}}',
+    '{"index":1,"count":2,"entryPositions":{"e":1.5}}',
+  ])("decodeShardDescriptor with %s throws STORED_FILE_INVALID", (text) => {
+    expect(() => decodeShardDescriptor(text)).toThrow(storedFileError);
+  });
+});
+
+describe("decodeShardWeights", () => {
+  it("decodeShardWeights round-trips encoded weights", () => {
+    const weights = new Map([
+      ["a", 12],
+      ["b", 0],
+    ]);
+
+    expect(decodeShardWeights(encodeShardWeights("from tests", weights))).toEqual(weights);
+  });
+
+  it("decodeShardWeights with a negative weight throws STORED_FILE_INVALID", () => {
+    const text = encodeJson({ description: "from tests", weights: { a: -1 } });
+
+    expect(() => decodeShardWeights(text)).toThrow(storedFileError);
+  });
 });
 
 describe("decodeSpeedRemeasurements", () => {

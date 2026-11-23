@@ -22,6 +22,7 @@ import { generateOutputs } from "../application/use-cases/generate-outputs.ts";
 import { mergeShardResults } from "../application/use-cases/merge-shard-results.ts";
 import { packCandidatePackages } from "../application/use-cases/pack-candidate-packages.ts";
 import { renderReport } from "../application/use-cases/render-report.ts";
+import { writeShardWeights } from "../application/use-cases/write-shard-weights.ts";
 import type { CorpusEntry } from "../domain/corpus-entry.ts";
 import { selectCorpusSubset } from "../domain/corpus-subset.ts";
 import type { DependentProject } from "../domain/dependent-project.ts";
@@ -40,7 +41,7 @@ import { summarizeOptInChecks } from "../domain/opt-in-check.ts";
 import { buildOptInOptionSets, selectOptionSets } from "../domain/option-matrix.ts";
 import { GenerationStatus } from "../domain/run-result.ts";
 import { isNearTimeout } from "../domain/time-limits.ts";
-import { readLabels, readManifest } from "./command-inputs.ts";
+import { readLabels, readManifest, readShardWeights } from "./command-inputs.ts";
 import type { HarnessContainer } from "./container.ts";
 import { describeComparisonCount, describeCount } from "./gate-lines.ts";
 import { generatorTimeLimits, readReferenceDurations } from "./generation-limits.ts";
@@ -110,6 +111,7 @@ async function runGenerate(container: HarnessContainer): Promise<ExitCode> {
       label: requireOption(settings.label, "label", HarnessCommand.Generate),
       entries: selectEntries(container, manifest),
       ...(settings.shard === undefined ? {} : { shard: settings.shard }),
+      shardWeights: await readShardWeights(container.repository, settings.shard),
       optionSets: selectOptionSets(settings.optionSets),
       concurrency: settings.concurrency ?? HARNESS_DEFAULTS.workConcurrency,
       timeLimits: generatorTimeLimits(settings.timeoutMs),
@@ -132,6 +134,7 @@ async function runCompare(container: HarnessContainer): Promise<ExitCode> {
     {
       cache: container.cache,
       logger: container.logger,
+      monotonicClock: () => performance.now(),
       intentionalDifferences: comparisonIntentionalDifferences(container),
       ...(settings.isTypeCheckEnabled
         ? {
@@ -260,6 +263,18 @@ async function runGate(container: HarnessContainer): Promise<ExitCode> {
   return verdict.isPassed ? 0 : 1;
 }
 
+/** `shard-weights --labels <a,b>`: measure the entries from whole-corpus results of the labels. */
+async function runShardWeights(container: HarnessContainer): Promise<ExitCode> {
+  const { labels } = container.settings;
+  if (labels === undefined) {
+    const message = `The ${HarnessCommand.ShardWeights} command needs --labels`;
+    throw new HarnessError(HarnessErrorCode.SettingsInvalid, message);
+  }
+  const weights = await writeShardWeights(container, labels);
+  printLine(`Shard weights: ${weights.size} entries`);
+  return 0;
+}
+
 /** Command table: a new command is a new entry here, not a new branch in `main`. */
 export const COMMANDS: Readonly<
   Record<HarnessCommand, (container: HarnessContainer) => Promise<ExitCode>>
@@ -274,4 +289,5 @@ export const COMMANDS: Readonly<
   [HarnessCommand.Dependents]: runDependents,
   [HarnessCommand.Merge]: runMerge,
   [HarnessCommand.Gate]: runGate,
+  [HarnessCommand.ShardWeights]: runShardWeights,
 };

@@ -1,25 +1,16 @@
 import { describe, expect, it } from "vitest";
 import {
+  assignShards,
   type CorpusShard,
-  mergeShardCases,
   parseCorpusShard,
-  type ShardCase,
   selectShard,
 } from "../../src/domain/corpus-shard.ts";
-import { HarnessErrorCode } from "../../src/domain/errors.ts";
-
-const shardsError = expect.objectContaining({ code: HarnessErrorCode.ShardsInvalid });
-
-/** The cases one unsharded run stores: option set by option set, entries in selection order. */
-function casesOf(optionSetIds: readonly string[], entryIds: readonly string[]): ShardCase[] {
-  return optionSetIds.flatMap((optionSetId) =>
-    entryIds.map((entryId) => ({ optionSetId, entryId })),
-  );
-}
 
 function shardsOf(count: number): CorpusShard[] {
   return Array.from({ length: count }, (_, position) => ({ index: position + 1, count }));
 }
+
+const unweighted = (): number => 1;
 
 describe("parseCorpusShard", () => {
   it("parseCorpusShard reads <index>/<count>", () => {
@@ -35,74 +26,60 @@ describe("parseCorpusShard", () => {
   );
 });
 
+describe("assignShards", () => {
+  it("assignShards with equal weights deals the items out in turn", () => {
+    expect(assignShards([1, 1, 1, 1, 1], 2)).toEqual([1, 2, 1, 2, 1]);
+  });
+
+  it("assignShards gives the heaviest item a shard of its own share and fills the others", () => {
+    expect(assignShards([1, 1, 6, 1, 1, 2, 1, 1], 2)).toEqual([2, 2, 1, 2, 2, 2, 1, 2]);
+  });
+
+  it("assignShards gives each item to the lightest shard so far, the lower index on a tie", () => {
+    expect(assignShards([3, 2, 2, 1], 3)).toEqual([1, 2, 3, 2]);
+  });
+
+  it("assignShards with more shards than items leaves the last shards empty", () => {
+    expect(assignShards([5, 7], 4)).toEqual([2, 1]);
+  });
+});
+
 describe("selectShard", () => {
-  it("selectShard takes every count-th item starting at index - 1", () => {
+  it("selectShard takes the shard's items in input order with their positions", () => {
     const items = ["a", "b", "c", "d", "e"];
 
-    expect(shardsOf(2).map((shard) => selectShard(items, shard))).toEqual([
-      ["a", "c", "e"],
-      ["b", "d"],
+    expect(shardsOf(2).map((shard) => selectShard(items, shard, unweighted))).toEqual([
+      [
+        { item: "a", position: 0 },
+        { item: "c", position: 2 },
+        { item: "e", position: 4 },
+      ],
+      [
+        { item: "b", position: 1 },
+        { item: "d", position: 3 },
+      ],
     ]);
+  });
+
+  it("selectShard deals the items out by their weights", () => {
+    const weights: Record<string, number> = { a: 1, big: 4, c: 1, d: 1, e: 1 };
+
+    const shards = shardsOf(2).map((shard) =>
+      selectShard(Object.keys(weights), shard, (item) => weights[item] ?? 0).map(
+        ({ item }) => item,
+      ),
+    );
+
+    expect(shards).toEqual([["big"], ["a", "c", "d", "e"]]);
   });
 
   it("selectShard gives every item to exactly one shard", () => {
     const items = Array.from({ length: 23 }, (_, position) => `entry-${position}`);
 
-    const selected = shardsOf(5).flatMap((shard) => selectShard(items, shard));
+    const selected = shardsOf(5).flatMap((shard) =>
+      selectShard(items, shard, (item) => item.length).map(({ item }) => item),
+    );
 
     expect([...selected].sort()).toEqual([...items].sort());
-  });
-
-  it("selectShard with more shards than items leaves the last shards empty", () => {
-    expect(shardsOf(4).map((shard) => selectShard(["a", "b"], shard))).toEqual([
-      ["a"],
-      ["b"],
-      [],
-      [],
-    ]);
-  });
-});
-
-describe("mergeShardCases", () => {
-  it.each([1, 2, 3, 7, 12])(
-    "mergeShardCases of %i shards restores the unsharded order",
-    (count) => {
-      const entryIds = Array.from({ length: 10 }, (_, position) => `entry-${position}`);
-      const expected = casesOf(["default", "enum", "immutable"], entryIds);
-      const shards = shardsOf(count).map((shard) =>
-        casesOf(["default", "enum", "immutable"], selectShard(entryIds, shard)),
-      );
-
-      expect(mergeShardCases(shards)).toEqual(expected);
-    },
-  );
-
-  it("mergeShardCases keeps the other fields of each case", () => {
-    const first = { optionSetId: "default", entryId: "a", status: "ok" };
-    const second = { optionSetId: "default", entryId: "b", status: "failed" };
-
-    expect(mergeShardCases([[first], [second]])).toEqual([first, second]);
-  });
-
-  it("mergeShardCases of empty shards is empty", () => {
-    expect(mergeShardCases([[], []])).toEqual([]);
-  });
-
-  it("mergeShardCases with a case in two shards throws SHARDS_INVALID", () => {
-    const shards = [casesOf(["default"], ["a"]), casesOf(["default"], ["a"])];
-
-    expect(() => mergeShardCases(shards)).toThrow(shardsError);
-  });
-
-  it("mergeShardCases with a later shard larger than an earlier one throws SHARDS_INVALID", () => {
-    const shards = [casesOf(["default"], ["a"]), casesOf(["default"], ["b", "d"])];
-
-    expect(() => mergeShardCases(shards)).toThrow(shardsError);
-  });
-
-  it("mergeShardCases with a shard two cases short throws SHARDS_INVALID", () => {
-    const shards = [casesOf(["default"], ["a", "c", "e"]), casesOf(["default"], ["b"])];
-
-    expect(() => mergeShardCases(shards)).toThrow(/inconsistent case counts.*"default": 3, 1/);
   });
 });
