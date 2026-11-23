@@ -46,6 +46,9 @@ const startOf = (command: ShellCommand): number => command[0]?.start ?? -1;
 const isInValue = (command: ShellCommand, { valueStart, valueEnd }: MakeAssignment): boolean =>
   valueStart <= startOf(command) && startOf(command) < valueEnd;
 
+const valueStartOf = (assignments: readonly MakeAssignment[], index: number): number =>
+  assignments[index]?.valueStart ?? Number.POSITIVE_INFINITY;
+
 /**
  * The commands that start in the value of each assignment, by its index, in order. A command in
  * evaluated text inside a value (`define RULE`, its `GEN := …`) is the inner assignment's.
@@ -55,9 +58,21 @@ function assignmentPieces(
   assignments: readonly MakeAssignment[],
 ): Map<number, ShellCommand[]> {
   const pieces = new Map(assignments.map((_, index): [number, ShellCommand[]] => [index, []]));
+  // One pass over both lists in the order of the text: `open` holds the values that start before
+  // the command, the innermost last, so the value that holds it is the last one not ended yet.
+  const open: number[] = [];
+  let next = 0;
   for (const command of [...commands].sort((left, right) => startOf(left) - startOf(right))) {
-    const index = assignments.findLastIndex((assignment) => isInValue(command, assignment));
-    pieces.get(index)?.push(command);
+    for (; next < assignments.length && valueStartOf(assignments, next) <= startOf(command); ) {
+      open.push(next++);
+    }
+    while (
+      open.length > 0 &&
+      !isInValue(command, assignments[open.at(-1) ?? 0] as MakeAssignment)
+    ) {
+      open.pop();
+    }
+    pieces.get(open.at(-1) ?? -1)?.push(command);
   }
   return pieces;
 }

@@ -14,6 +14,7 @@ import {
 } from "./make-chains.js";
 import type { MakeAssignment, MakeConditional } from "./make-lines.js";
 import { type MakeTargets, targetMatches } from "./make-rules.js";
+import { type MakePlace, MakeValueHistory } from "./make-value-history.js";
 
 /**
  * The values of the variables of a Makefile, as make builds them. Make reads the whole file
@@ -27,46 +28,10 @@ import { type MakeTargets, targetMatches } from "./make-rules.js";
  * the tool cannot read, and text that `$(eval …)` reads, may set a variable to any value.
  */
 
-/** A conditional block that make is reading: the values before it, and of its closed branches. */
-interface Frame {
-  readonly before: MakeState;
-  readonly branches: MakeState[];
-  hasElse: boolean;
-}
-
-/** The values after a conditional block, from each of its branches. */
-function closed(state: MakeState, frame: Frame): MakeState {
-  const branches = [...frame.branches, state, ...(frame.hasElse ? [] : [frame.before])];
-  const names = new Set(branches.flatMap((branch) => [...branch.keys()]));
-  const merged = [...names].map((name): [string, MakeAlternatives] => [
-    name,
-    uniqueChains(branches.flatMap((branch) => branch.get(name) ?? UNSET_VALUE)),
-  ]);
-  return new Map(merged);
-}
-
-/** The values after a conditional directive. */
-function afterConditional(state: MakeState, frames: Frame[], { kind }: MakeConditional) {
-  if (kind === "if") {
-    frames.push({ before: state, branches: [], hasElse: false });
-    return state;
-  }
-  const frame = kind === "endif" ? frames.pop() : frames.at(-1);
-  if (frame === undefined) {
-    return state;
-  }
-  if (kind === "endif") {
-    return closed(state, frame);
-  }
-  frame.branches.push(state);
-  frame.hasElse ||= kind === "else";
-  return frame.before;
-}
-
-/** What make has read of a file: values, the state before each assignment, the endings. */
+/** What make has read of a file: the history of values, each assignment's place, the endings. */
 interface ReadFile {
-  readonly state: MakeState;
-  readonly before: ReadonlyMap<number, MakeState>;
+  readonly history: MakeValueHistory;
+  readonly places: ReadonlyMap<number, MakePlace>;
   readonly endings: Map<number, MakeChain[]>;
   readonly conditional: ReadonlySet<number>;
 }
@@ -77,34 +42,30 @@ type MakeEvent =
   | { readonly start: number; readonly include: true };
 
 /**
- * The state after an assignment for all targets. One for some targets leaves it, and so does one
- * that `$(eval …)` reads: its text starts a value of its own, read where make expands the call.
+ * Apply an assignment for all targets to the history. One for some targets leaves it, and so
+ * does one that `$(eval …)` reads: its text starts a value of its own, read where make expands
+ * the call.
  */
-function withAssignment(
-  state: MakeState,
-  assignment: MakeAssignment,
-  index: number,
+function applyAssignment(
+  history: MakeValueHistory,
+  { assignment, index, place }: { assignment: MakeAssignment; index: number; place: MakePlace },
   endings: Map<number, MakeChain[]>,
-): MakeState {
+): void {
   if (assignment.isEvaluated) {
     const applied = appliedChain(UNSET_CHAIN, assignment, index);
     endings.set(
       index,
       applied.filter((chain) => endsWith(chain, index)),
     );
-    return state;
+    return;
   }
   if (assignment.targets !== undefined) {
-    return state;
+    return;
   }
   const list = [{ assignment, index, isConditional: false }];
-  const values = appliedAll(state.get(assignment.name) ?? UNSET_VALUE, list, endings);
-  return new Map(state).set(assignment.name, values);
+  const values = appliedAll(history.valuesAt(assignment.name, place), list, endings);
+  history.set(assignment.name, values);
 }
-
-/** The state after an `include` of a file the tool cannot read, which may set any variable. */
-const afterUnreadInclude = (state: MakeState): MakeState =>
-  new Map([...state].map(([name, values]) => [name, uniqueChains([...values, UNSET_CHAIN])]));
 
 /** The assignments, conditional directives and unread includes of a file, in make's order. */
 const fileEvents = (file: MakeFile): MakeEvent[] =>
@@ -116,29 +77,28 @@ const fileEvents = (file: MakeFile): MakeEvent[] =>
 
 /** Read the assignments for all targets in order, through the conditional blocks. */
 function readFile(file: MakeFile, initial: MakeState): ReadFile {
-  const before = new Map<number, MakeState>();
+  const history = new MakeValueHistory(initial);
+  const places = new Map<number, MakePlace>();
   const endings = new Map<number, MakeChain[]>();
   const conditional = new Set<number>();
-  const frames: Frame[] = [];
-  let state = initial;
   for (const event of fileEvents(file)) {
     if ("conditional" in event) {
-      state = afterConditional(state, frames, event.conditional);
+      history.addConditional(event.conditional);
     } else if ("include" in event) {
-      state = afterUnreadInclude(state);
+      history.addUnreadInclude();
     } else {
-      before.set(event.index, state);
-      if (frames.length > 0) {
-        conditional.add(event.index);
+      const { index } = event;
+      const place = history.place();
+      places.set(index, place);
+      if (history.isConditional) {
+        conditional.add(index);
       }
-      const assignment = file.assignments[event.index] as MakeAssignment;
-      state = withAssignment(state, assignment, event.index, endings);
+      const assignment = file.assignments[index] as MakeAssignment;
+      applyAssignment(history, { assignment, index, place }, endings);
     }
   }
-  for (let frame = frames.pop(); frame !== undefined; frame = frames.pop()) {
-    state = closed(state, frame);
-  }
-  return { state, before, endings, conditional };
+  history.closeAll();
+  return { history, places, endings, conditional };
 }
 
 /** The values of the variables of a Makefile. */
@@ -170,15 +130,14 @@ type TargetValues = (target: string, name: string) => MakeAlternatives;
  * for. One whose targets may name it (`$(TARGETS): G = x`) may set the value or not.
  */
 function assignmentsFor(
-  indexed: readonly IndexedAssignment[],
-  name: string,
+  ofName: readonly IndexedAssignment[],
   target: string,
   isInherited: boolean,
 ): IndexedAssignment[] {
-  return indexed.flatMap((entry) => {
+  return ofName.flatMap((entry) => {
     const { assignment } = entry;
     const isSkipped = assignment.isEvaluated || (isInherited && assignment.isPrivate);
-    if (assignment.name !== name || isSkipped) {
+    if (isSkipped) {
       return [];
     }
     const matches = (assignment.targets ?? []).map((written) => targetMatches(written, target));
@@ -194,15 +153,21 @@ function assignmentsFor(
  * the private ones.
  */
 function targetValues(file: MakeFile, read: ReadFile, final: (name: string) => MakeAlternatives) {
-  const indexed = file.assignments.map((assignment, index) => ({
-    assignment,
-    index,
-    isConditional: read.conditional.has(index),
-  }));
+  // Only an assignment for some targets applies in their recipes, so only those are looked up.
+  const byName = new Map<string, IndexedAssignment[]>();
+  file.assignments.forEach((assignment, index) => {
+    if (assignment.targets !== undefined) {
+      const entry = { assignment, index, isConditional: read.conditional.has(index) };
+      const ofName = byName.get(assignment.name) ?? [];
+      byName.set(assignment.name, ofName);
+      ofName.push(entry);
+    }
+  });
   const inTarget: TargetValues = (target, name) => {
-    const own = assignmentsFor(indexed, name, target, false);
+    const ofName = byName.get(name) ?? [];
+    const own = assignmentsFor(ofName, target, false);
     const inherited = [...file.targets.dependents(target)].map((dependent) => [
-      ...assignmentsFor(indexed, name, dependent, true),
+      ...assignmentsFor(ofName, dependent, true),
       ...own,
     ]);
     return uniqueChains(
@@ -210,6 +175,12 @@ function targetValues(file: MakeFile, read: ReadFile, final: (name: string) => M
     );
   };
   return inTarget;
+}
+
+/** The values of `name` where make reads the assignment at `index`. */
+function valuesBefore(read: ReadFile, index: number, name: string): MakeAlternatives {
+  const place = read.places.get(index);
+  return place === undefined ? UNSET_VALUE : read.history.valuesAt(name, place);
 }
 
 /** The values of the variables of a Makefile; `initial` gives values the file starts with. */
@@ -223,7 +194,7 @@ export function makeValues(file: MakeFile, initial: MakeState = new Map()): Make
   const withEvaluated = (name: string, values: MakeAlternatives): MakeAlternatives =>
     evaluated.has(name) ? uniqueChains([...values, COMPUTED_CHAIN]) : values;
   const final = (name: string): MakeAlternatives =>
-    withEvaluated(name, read.state.get(name) ?? UNSET_VALUE);
+    withEvaluated(name, read.history.finalValues(name));
   const inTarget = targetValues(file, read, final);
   // Each assignment for some targets is read once in their recipes, so its endings are known.
   for (const assignment of file.assignments) {
@@ -233,7 +204,7 @@ export function makeValues(file: MakeFile, initial: MakeState = new Map()): Make
   }
   return {
     final,
-    before: (index, name) => withEvaluated(name, read.before.get(index)?.get(name) ?? UNSET_VALUE),
+    before: (index, name) => withEvaluated(name, valuesBefore(read, index, name)),
     inTargets: (targets, name) => uniqueChains(targets.flatMap((target) => inTarget(target, name))),
     ending: (index) => read.endings.get(index) ?? [],
   };

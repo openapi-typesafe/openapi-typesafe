@@ -49,11 +49,12 @@ export function logicalLineEnd(text: string, start: number, limit: number): numb
 
 /** Where the comment of a line starts (a `#` that no backslash escapes), or `end` for none. */
 export function commentStart(text: string, start: number, end: number): number {
-  for (let index = text.indexOf(COMMENT, start); index !== -1 && index < end; ) {
-    if (!isEscaped(text, start, index)) {
+  // The search stays inside the line: a search to the end of the text at every line takes time
+  // that grows with the square of a file without comments.
+  for (let index = start; index < end; index++) {
+    if (text[index] === COMMENT && !isEscaped(text, start, index)) {
       return index;
     }
-    index = text.indexOf(COMMENT, index + 1);
   }
   return end;
 }
