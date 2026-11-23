@@ -1,0 +1,182 @@
+import { describe, expect, it } from "vitest";
+import { createDocumentRun } from "../../src/api/document-run.js";
+import { defaultGeneratorPorts } from "../../src/api/openapi-ts.js";
+import transformSchema from "../../src/api/transform-schema.js";
+import { astToString, type GeneratorOptions, type OpenAPI3 } from "../../src/index.js";
+import { RecordingLogger } from "../fakes/cli-dependencies.js";
+import { typeErrorsOf } from "../typescript-diagnostics.js";
+
+/**
+ * A `oneOf` (or an `anyOf` that `anyof-properties` intersects) next to a schema's own keywords is
+ * intersected with them, so its `$ref` variants are bases of the places in those keywords, as the
+ * `$ref` items of an `allOf` are (ADR-021): a value takes the form of a variant's `--enum`
+ * members. A value one variant does not list may be another's, and where the variants print the
+ * value in different forms, the place takes both.
+ */
+
+const CODE = "(ENUM_VALUES_NOT_INHERITED)";
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+const objectOf = (properties: Record<string, unknown>) => ({ type: "object", properties });
+const constMode = (value: string) => ({ properties: { mode: { const: value } } });
+const SCHEMAS = {
+  PetMode: { type: "string", enum: ["a", "b", "c"] },
+  Pet: objectOf({ mode: ref("PetMode") }),
+  Literal: objectOf({ mode: { const: "a" } }),
+  Text: objectOf({ mode: { type: "string" } }),
+};
+
+async function run(schemas: Record<string, unknown>, fix: readonly string[] = []) {
+  const document = { openapi: "3.1.0", info: { title: "t", version: "1" }, paths: {} };
+  const options = { enum: true, fix } as GeneratorOptions;
+  const logger = new RecordingLogger();
+  const ports = await defaultGeneratorPorts(options, logger);
+  const full = { ...document, components: { schemas: { ...SCHEMAS, ...schemas } } };
+  const { schema, ctx } = await createDocumentRun(full as unknown as OpenAPI3, options, ports);
+  const output = astToString(transformSchema(schema, ctx));
+  return { output, warnings: logger.messages("warn").filter((line) => line.endsWith(CODE)) };
+}
+
+/** The type of `mode` in the schema `name`, as printed. */
+function modeOf(output: string, name: string): string | undefined {
+  const start = output.indexOf(`        ${name}: `);
+  return /mode\?: ([^;]+);/.exec(output.slice(start))?.[1];
+}
+
+/** Lines that fail to compile where `Cat`'s `mode` admits no value `value`. */
+function expectAdmits(output: string, value: string): void {
+  const check = [
+    'type Mode = Exclude<components["schemas"]["Cat"]["mode"], undefined>;',
+    `type TextOf<Value> = Value extends \`\${infer Text}\` ? Text : never;`,
+    `const admitted: "${value}" extends TextOf<Mode> ? true : false = true;`,
+  ].join("\n");
+  expect(typeErrorsOf(`${output}\n${check}`)).toEqual([]);
+}
+
+describe("--enum $ref variants as bases", () => {
+  it("openapiTS types a value by the members of a oneOf variant's enum", async () => {
+    const cat = { oneOf: [ref("Pet")], ...constMode("c") };
+
+    const { output, warnings } = await run({ Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe("PetMode.c");
+    expectAdmits(output, "c");
+    expect(warnings).toEqual([]);
+  });
+
+  it("openapiTS keeps the members where another variant admits any string", async () => {
+    const cat = { oneOf: [ref("Pet"), ref("Text")], ...constMode("c") };
+
+    const { output } = await run({ Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe("PetMode.c");
+  });
+
+  it("openapiTS takes both forms where another variant lists the value as a literal", async () => {
+    const cat = { oneOf: [ref("Pet"), ref("Literal")], ...constMode("a") };
+
+    const { output } = await run({ Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe('PetMode.a | "a"');
+    expectAdmits(output, "a");
+  });
+
+  it("openapiTS reads the variants of an allOf base", async () => {
+    const pet = { oneOf: [ref("Pet")], ...constMode("c") };
+    const cat = { allOf: [ref("Mid")], ...constMode("c") };
+
+    const { output } = await run({ Mid: pet, Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe("PetMode.c");
+    expectAdmits(output, "c");
+  });
+
+  it("openapiTS takes both forms where the variants of an allOf base disagree", async () => {
+    const mid = { oneOf: [ref("Pet"), ref("Literal")], ...constMode("a") };
+    const cat = { allOf: [ref("Mid")], ...constMode("a") };
+
+    const { output } = await run({ Mid: mid, Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe('PetMode.a | "a"');
+  });
+
+  it("openapiTS reads a schema as a variant after it was read as an allOf base", async () => {
+    const first = { allOf: [ref("Pet")], ...constMode("c") };
+    const cat = { oneOf: [ref("Pet"), ref("Literal")], ...constMode("a") };
+
+    const { output } = await run({ First: first, Cat: cat });
+
+    expect(modeOf(output, "First")).toBe("PetMode.c");
+    expect(modeOf(output, "Cat")).toBe('PetMode.a | "a"');
+  });
+
+  it("openapiTS reads the variants of a oneOf variant", async () => {
+    const pet = { oneOf: [ref("Pet")], ...constMode("c") };
+    const cat = { oneOf: [ref("Mid")], ...constMode("c") };
+
+    const { output } = await run({ Mid: pet, Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe("PetMode.c");
+  });
+
+  it("openapiTS reads an anyOf variant that anyof-properties intersects", async () => {
+    const cat = { anyOf: [ref("Pet")], ...constMode("c") };
+
+    const { output } = await run({ Cat: cat }, ["anyof-properties"]);
+
+    expect(modeOf(output, "Cat")).toBe("PetMode.c");
+  });
+
+  it("openapiTS leaves an anyOf variant unread where the anyOf is a union", async () => {
+    const cat = { anyOf: [ref("Pet")], ...constMode("c") };
+
+    const { output } = await run({ Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe('"c"');
+  });
+
+  it("openapiTS reads the anyOf of a type list in its listed object type", async () => {
+    const cat = { type: ["object", "null"], anyOf: [ref("Pet")], ...constMode("c") };
+
+    const { output } = await run({ Cat: cat }, ["anyof-properties"]);
+
+    expect(modeOf(output, "Cat")).toBe("PetMode.c");
+  });
+
+  it("openapiTS reads the variants of a type list base that anyof-properties intersects", async () => {
+    const pet = { type: ["object", "null"], anyOf: [ref("Pet")], ...constMode("c") };
+    const cat = { allOf: [ref("Mid")], ...constMode("c") };
+
+    const { output } = await run({ Mid: pet, Cat: cat }, ["anyof-properties"]);
+
+    expect(modeOf(output, "Cat")).toBe("PetMode.c");
+  });
+
+  it("openapiTS keeps a value no variant lists without a warning", async () => {
+    const cat = { oneOf: [ref("Pet")], ...constMode("z") };
+
+    const { output, warnings } = await run({ Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe('"z"');
+    expect(warnings).toEqual([]);
+  });
+
+  it("openapiTS reads the variants of a union only next to keywords it is intersected with", async () => {
+    const pet = objectOf({ mode: { oneOf: [ref("PetMode"), { const: "z" }] } });
+    const cat = { allOf: [ref("Mid"), constMode("a")] };
+
+    const { output } = await run({ Mid: pet, Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe("PetMode.a");
+  });
+});
+
+describe("--enum choices of other places next to a variant's", () => {
+  it("openapiTS keeps the members of an allOf base where two bases disagree", async () => {
+    const both = { allOf: [ref("Pet"), ref("Literal"), constMode("a")] };
+    const cat = { oneOf: [ref("Pet")], ...constMode("c") };
+
+    const { output } = await run({ Both: both, Cat: cat });
+
+    expect(modeOf(output, "Both")).toBe("PetMode.a");
+  });
+});

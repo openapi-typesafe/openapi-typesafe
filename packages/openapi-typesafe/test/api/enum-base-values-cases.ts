@@ -1,10 +1,12 @@
 import fc from "fast-check";
 import ts from "typescript";
 import type { GeneratorOptions, OpenAPITSIrOptions } from "../../src/index.js";
+import { HOLDERS, type Holder, placed } from "./enum-base-holders.js";
 
 /**
  * The cases of the seeded `--enum` base property (`enum-base-values-property.test.ts`): a base
- * `Pet.mode` and a value `Cat.mode` next to it in an `allOf`, and the values both parts admit as
+ * `Pet.mode` and a value `mode` next to it in an `allOf` (held where `holder` puts it, see
+ * `enum-base-holders.ts`), and the values both parts admit as
  * each prints alone (the oracle). Callbacks change what the base prints, so the oracle reads the
  * base as the callback leaves it.
  */
@@ -38,6 +40,7 @@ export interface Case {
   readonly excludeDeprecated: boolean;
   readonly nullableEnums: boolean;
   readonly callback: Callback;
+  readonly holder: Holder;
 }
 
 const PLAIN_FORMS: readonly BaseForm[] = ["inline", "ref", "all-of-enum"];
@@ -66,6 +69,7 @@ export const CASE: fc.Arbitrary<Case> = fc.record({
   excludeDeprecated: fc.boolean(),
   nullableEnums: fc.boolean(),
   callback: fc.constantFrom(...CALLBACKS),
+  holder: fc.constantFrom(...HOLDERS),
 });
 
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
@@ -117,14 +121,15 @@ function valueMode({ valueForm, value, version }: Case): Record<string, unknown>
 export function documentOf(sample: Case): Record<string, unknown> {
   const mode = { ...baseMode(sample), deprecated: sample.isDeprecated || undefined };
   const own = { type: "object", properties: { mode: valueMode(sample) } };
+  const held = placed(sample.holder, { allOf: [ref("Pet"), own] });
   const schemas = {
     PetMode: enumOf(),
     Pet: { type: "object", properties: { mode, name: { type: "string" } } },
-    Cat: { allOf: [ref("Pet"), own] },
+    ...held.schemas,
   };
   const info = { title: "t", version: "1" };
   const openapi = sample.version === "3.0" ? "3.0.3" : "3.1.0";
-  return { openapi, info, paths: {}, components: { schemas } };
+  return { openapi, info, paths: held.paths, components: { schemas, ...held.components } };
 }
 
 /** Whether the document's type of the base has no `mode`: `--exclude-deprecated` drops it. */

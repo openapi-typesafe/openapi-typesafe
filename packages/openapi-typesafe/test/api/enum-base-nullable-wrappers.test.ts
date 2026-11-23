@@ -38,7 +38,7 @@ async function run(document: OpenAPI3, options: GeneratorOptions = { enum: true 
 
 describe("--enum null next to a nullable allOf base", () => {
   for (const keyword of ["allOf", "oneOf", "anyOf"]) {
-    it(`openapiTS keeps null where a nullable ${keyword} of the enum admits it`, async () => {
+    it(`openapiTS warns of no null where a nullable ${keyword} of the enum admits it`, async () => {
       const pet = { mode: { [keyword]: [M_REF], nullable: true } };
 
       const { output, warnings } = await run(documentWith(pet, { mode: NULLABLE_A }));
@@ -48,7 +48,7 @@ describe("--enum null next to a nullable allOf base", () => {
     });
   }
 
-  it("openapiTS keeps null where the nullable wrapper is two allOf levels up", async () => {
+  it("openapiTS warns of no null where the nullable wrapper is two allOf levels up", async () => {
     const pet = { mode: { allOf: [{ allOf: [M_REF] }], nullable: true } };
 
     const { output, warnings } = await run(documentWith(pet, { mode: NULLABLE_A }));
@@ -57,31 +57,31 @@ describe("--enum null next to a nullable allOf base", () => {
     expect(warnings).toEqual([]);
   });
 
-  it("openapiTS leaves out null where 3.0 ignores the nullable next to a $ref", async () => {
+  it("openapiTS names the null where 3.0 ignores the nullable next to a $ref", async () => {
     const pet = { mode: { ...M_REF, nullable: true } };
 
     const { output, warnings } = await run(documentWith(pet, { mode: NULLABLE_A }));
 
-    expect(output).toContain("mode?: M.a;");
+    expect(output).toContain("mode?: M.a | null;");
     expect(warnings).toHaveLength(1);
   });
 
-  it("openapiTS leaves out null where the wrapper is not nullable", async () => {
+  it("openapiTS names the null where the wrapper is not nullable", async () => {
     const pet = { mode: { allOf: [M_REF] } };
 
     const { output, warnings } = await run(documentWith(pet, { mode: NULLABLE_A }));
 
-    expect(output).toContain("mode?: M.a;");
+    expect(output).toContain("mode?: M.a | null;");
     expect(warnings).toHaveLength(1);
   });
 
-  it("openapiTS leaves out null below a nullable object: its property is not", async () => {
+  it("openapiTS names the null below a nullable object: its property is not", async () => {
     const pet = { box: { type: "object", nullable: true, properties: { mode: M_REF } } };
     const own = { box: { type: "object", properties: { mode: NULLABLE_A } } };
 
     const { output, warnings } = await run(documentWith(pet, own));
 
-    expect(output).toContain("mode?: M.a;");
+    expect(output).toContain("mode?: M.a | null;");
     expect(warnings).toHaveLength(1);
   });
 });

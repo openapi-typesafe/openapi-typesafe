@@ -1,18 +1,25 @@
 import type { IrDeclaration, IrReferenceType, IrType } from "../../../domain/ir/nodes.js";
 import type { NestedReads } from "./nested-reads.js";
-import { accessPlace, type Found, namesInText, type PrintedTypes } from "./printed-places.js";
+import {
+  accessPlace,
+  type Found,
+  namesInText,
+  type PlaceStep,
+  type PrintedTypes,
+} from "./printed-places.js";
 
 /**
  * What the final types at a place show of a `--enum` enum (`base-enum-choices.ts`): the enum is
- * in them, they hold no enum (literals, keywords), they admit any value (`string`), or the read
- * cannot tell (`opaque`: raw text that names other types, or the enum next to literals).
+ * in them, they hold no enum (literals), they admit any value (`string`), the read cannot tell
+ * (`opaque`: raw text that names other types, or the enum next to literals), or nothing is there
+ * at all (`missing`).
  */
-export type Presence = "present" | "absent" | "neutral" | "opaque";
+export type Presence = "present" | "absent" | "neutral" | "opaque" | "missing";
 
 /** A union: present where any part is; else opaque, absent or neutral where any part is. */
 export function joinedAny(presences: readonly Presence[]): Presence {
-  const order: readonly Presence[] = ["present", "opaque", "absent"];
-  return order.find((presence) => presences.includes(presence)) ?? "neutral";
+  const order: readonly Presence[] = ["present", "opaque", "absent", "neutral"];
+  return order.find((presence) => presences.includes(presence)) ?? "missing";
 }
 
 /** An intersection: the enum and literals together, or an opaque part, cannot be told. */
@@ -55,16 +62,16 @@ export class EnumPresence {
     if (found.kind === "type") {
       return this.presenceOf(found.type, name);
     }
-    return found.kind === "place" ? this.presenceAt(found.segments, name) : "opaque";
+    return found.kind === "place" ? this.presenceAt(found.steps, name) : "opaque";
   }
 
   /** What the types at a place show: the parts it intersects, together. */
-  private presenceAt(segments: readonly string[], name: string): Presence {
+  private presenceAt(steps: readonly PlaceStep[], name: string): Presence {
     const read = () =>
-      joinedAll(this.printed.foundAt(segments).map((found) => this.presenceIn(found, name)));
+      joinedAll(this.printed.foundAt(steps).map((found) => this.presenceIn(found, name)));
     // A place met again while it is read adds nothing to what is read already.
     const fallbacks = { cycle: "neutral", cut: "opaque" } as const;
-    return this.reads.once(JSON.stringify(["enum", name, segments]), read, fallbacks);
+    return this.reads.once(JSON.stringify(["enum", name, steps]), read, fallbacks);
   }
 
   private presenceOf(type: IrType, name: string): Presence {

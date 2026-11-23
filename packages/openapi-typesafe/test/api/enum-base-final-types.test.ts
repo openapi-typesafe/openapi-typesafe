@@ -134,8 +134,8 @@ describe("--enum base members settled against the final types", () => {
   });
 });
 
-describe("--enum base null settled against the final types", () => {
-  it("openapiTS adds the place's null back where a callback makes the base nullable", async () => {
+describe("--enum base null next to the final types", () => {
+  it("openapiTS keeps the place's null where a callback makes the base nullable", async () => {
     const output = await generate(documentWith(NULLABLE_A), {
       irCallbacks: true,
       postTransform: (type, meta) =>
@@ -145,16 +145,16 @@ describe("--enum base null settled against the final types", () => {
     expect(output).toContain("mode?: PetMode.a | null;");
   });
 
-  it("openapiTS leaves the null out where the final base still admits none", async () => {
+  it("openapiTS keeps the place's null next to literals the final base prints", async () => {
     const output = await generate(documentWith(NULLABLE_A), petModeAs('"a" | "b"'));
 
-    expect(output).toContain('mode?: "a";');
+    expect(output).toContain('mode?: "a" | null;');
   });
 
-  it("openapiTS adds the null back where the base's text cannot be read", async () => {
+  it("openapiTS keeps the place's null next to both forms where the base cannot be read", async () => {
     const output = await generate(documentWith(NULLABLE_A), petModeAs("Other"));
 
-    expect(output).toContain('mode?: PetMode.a | "a" | null;');
+    expect(output).toContain('mode?: (PetMode.a | "a") | null;');
   });
 });
 

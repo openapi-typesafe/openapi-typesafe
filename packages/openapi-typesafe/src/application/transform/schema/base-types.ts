@@ -24,7 +24,9 @@ export interface InlineLocation {
  * item of it. `omitted` are the property keys the type leaves out of the schema (`Omit<Pet,
  * "kind">` for a discriminator), at its own level only. `isInNullable` says whether a schema whose
  * `allOf` or union holds it prints `| null` around it (`isCompositionNullable`): its type then
- * admits `null` at the place, whatever its own keywords say.
+ * admits `null` at the place, whatever its own keywords say. `isVariant` says whether it is a
+ * variant of a union next to the place's own keywords (`{ oneOf: [$ref: Pet], properties }`): the
+ * place intersects the union, so a value one variant does not list may be another variant's.
  */
 export interface BaseSchema {
   readonly pointer: string | null;
@@ -32,6 +34,7 @@ export interface BaseSchema {
   readonly inline: InlineLocation | null;
   readonly omitted: readonly string[];
   readonly isInNullable: boolean;
+  readonly isVariant: boolean;
 }
 
 /** Parts in order: bases, and lists of parts read once (a base's own parts). */

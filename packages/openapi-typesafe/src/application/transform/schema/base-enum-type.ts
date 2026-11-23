@@ -3,15 +3,14 @@ import type { IrReferenceType, IrType } from "../../../domain/ir/nodes.js";
 import { literalType } from "../literal-type.js";
 import { unionOf } from "../type-combinators.js";
 import {
-  type Alternative,
   alternativesOf,
   declarationOf,
   type ListedAlternative,
   type ValueForm,
-  valueTypeOf,
 } from "./base-alternatives.js";
 import { isBaseParts, partsOf } from "./base-parts.js";
 import type { BaseParts, BaseSchema } from "./base-types.js";
+import { MISSING, OWN, targetAt, type ValueTarget } from "./base-value-targets.js";
 import { ownerMembersType } from "./owner-enum.js";
 import type { SchemaRequest } from "./schema-rule.js";
 
@@ -22,76 +21,6 @@ import type { SchemaRequest } from "./schema-rule.js";
  * `never`. So a value is typed in the form that the other schemas admit it in: by the members of
  * a base's enum (`PetMode.a`), or as a literal where a base lists it as one.
  */
-
-/** How one value is typed: as the schema types it, as a base lists it, or as no value. */
-type ValueTarget =
-  | { readonly kind: "own" }
-  | { readonly kind: "listed"; readonly alternative: ListedAlternative }
-  | { readonly kind: "missing" };
-
-const OWN: ValueTarget = { kind: "own" };
-const MISSING: ValueTarget = { kind: "missing" };
-
-function lists(alternative: ListedAlternative, value: unknown): boolean {
-  const key = JSON.stringify(value);
-  return alternative.values.some((listed) => JSON.stringify(listed) === key);
-}
-
-function listing(alternatives: readonly Alternative[], value: unknown, form: ValueForm) {
-  return alternatives.find(
-    (alternative): alternative is ListedAlternative =>
-      alternative.kind === "listed" && alternative.form === form && lists(alternative, value),
-  );
-}
-
-/** Whether an alternative admits the value whatever its form: a type, or other strings. */
-function admitsAnyForm(alternative: Alternative, value: unknown, form: ValueForm): boolean {
-  if (alternative.kind === "any") {
-    return alternative.types === null || alternative.types.has(valueTypeOf(value));
-  }
-  // An open enum admits a string literal; its members are its enum's, as before.
-  return form === "literal" && alternative.isOpen && typeof value === "string";
-}
-
-function hasEnum(alternatives: readonly Alternative[]): boolean {
-  return alternatives.some(
-    (alternative) => alternative.kind === "listed" && alternative.form === "enum",
-  );
-}
-
-/**
- * The target of a value at a base: its own form where the base admits it so, else the form the
- * base lists it in (an enum's members first), else no value (`missing`). Literals intersect as
- * they should, so a literal is no value of a base only where that base has an enum.
- */
-function targetAtBase(
-  value: unknown,
-  alternatives: readonly Alternative[],
-  form: ValueForm,
-): ValueTarget {
-  const isAdmitted =
-    alternatives.some((alternative) => admitsAnyForm(alternative, value, form)) ||
-    (form === "literal" && listing(alternatives, value, "literal") !== undefined);
-  if (isAdmitted) {
-    return OWN;
-  }
-  const listed = listing(alternatives, value, "enum") ?? listing(alternatives, value, "literal");
-  if (listed !== undefined) {
-    return { kind: "listed", alternative: listed };
-  }
-  return form === "literal" && !hasEnum(alternatives) ? OWN : MISSING;
-}
-
-/**
- * The target of a value at an inline schema intersected with it: a value that schema admits only
- * as a member of its enum is typed by that member. A value it does not list keeps its form; the
- * intersection leaves it out, as two enums of one place do, and nothing warns: the document
- * narrows the place itself.
- */
-function targetAtSibling(value: unknown, alternatives: readonly Alternative[]): ValueTarget {
-  const target = targetAtBase(value, alternatives, "literal");
-  return target === MISSING ? OWN : target;
-}
 
 /** The targets of the values at one base; null where every value keeps its form there. */
 interface Decision {
@@ -109,11 +38,7 @@ function decisionAt(
   if (alternatives === null) {
     return null;
   }
-  const targets = values.map((value) =>
-    base.pointer === null
-      ? targetAtSibling(value, alternatives)
-      : targetAtBase(value, alternatives, form),
-  );
+  const targets = values.map((value) => targetAt(base, value, alternatives, form));
   return targets.every((target) => target === OWN) ? null : { base, targets };
 }
 
@@ -186,7 +111,7 @@ function decisionOf(values: readonly unknown[], form: ValueForm, request: Schema
 }
 
 /** How the values of one group are typed: in their own form, or as a base lists them. */
-type GroupKey = ListedAlternative | typeof OWN;
+type GroupKey = ListedAlternative | { readonly kind: "own" };
 
 /**
  * The values a decision types, grouped by how they are typed, in the order of their first value:
@@ -204,13 +129,8 @@ function typedGroups(values: readonly unknown[], decision: Decision) {
   return groups;
 }
 
-/** The values of one group as a base lists them; `isNullDropped` as in `withBaseEnumChoice`. */
-function listedType(
-  alternative: ListedAlternative,
-  values: unknown[],
-  isNullDropped: boolean,
-  request: SchemaRequest,
-) {
+/** The values of one group as a base lists them. */
+function listedType(alternative: ListedAlternative, values: unknown[], request: SchemaRequest) {
   if (alternative.form === "literal") {
     return values.map(literalType);
   }
@@ -219,31 +139,28 @@ function listedType(
   }
   const name = request.context.footer.addEnum(declarationOf(alternative.base, request));
   const reference = { ...irReference(name), enumValues: values as (string | number)[] };
-  return [withBaseEnumChoice(reference, { values, isNullDropped }, alternative.base, request)];
-}
-
-/** The values a reference types, and whether the base left out the place's `null`. */
-interface ChoiceValues {
-  readonly values: readonly unknown[];
-  readonly isNullDropped: boolean;
+  return [withBaseEnumChoice(reference, values, alternative.base, request)];
 }
 
 /**
- * The reference with the place it types values at (`BaseEnumChoice`): a callback may print a base
- * in the document without its enum, or with `null`. An inline base is printed at the place itself.
+ * The reference with its values as literals (`IrReferenceType.baseEnumChoice`): a callback may
+ * print a base in the document without its enum, and another variant of a union may hold none.
+ * An inline base is printed at the place itself.
  */
 function withBaseEnumChoice(
   reference: IrReferenceType,
-  { values, isNullDropped }: ChoiceValues,
+  values: readonly unknown[],
   base: BaseSchema,
   request: SchemaRequest,
 ): IrReferenceType {
   if (base.pointer === null) {
     return reference;
   }
-  const place = request.location.path ?? "";
+  if (base.isVariant) {
+    request.context.replacedTypes?.recordVariantChoice();
+  }
   const literals = unionOf(values.map(literalType));
-  return { ...reference, baseEnumChoice: { place, literals, isNullDropped } };
+  return { ...reference, baseEnumChoice: { literals, isOfVariant: base.isVariant } };
 }
 
 /** Values that no alternative of the base admits: no value of the place can be one of them. */
@@ -299,13 +216,15 @@ export function baseValuesType(
     return null;
   }
   const nullIndex = values.indexOf(null);
-  const isNullKept = nullIndex !== -1 && decision.targets[nullIndex] !== MISSING;
-  const isNullDropped = nullIndex !== -1 && !isNullKept;
+  // `null` stays in the type even where no base admits it, as before: TypeScript intersects it
+  // away, and the warning names it (ADR-021).
+  const isNullKept = nullIndex !== -1;
+  const isNullCommon = isNullKept && decision.targets[nullIndex] !== MISSING;
   const types = [...typedGroups(values, decision)].flatMap(([key, grouped]) =>
-    key.kind === "own" ? ownType(grouped) : listedType(key, grouped, isNullDropped, request),
+    key.kind === "own" ? ownType(grouped) : listedType(key, grouped, request),
   );
-  reportMissing(decision, values, request, types.length > 0 || isNullKept);
-  if (types.length === 0 && !isNullKept) {
+  reportMissing(decision, values, request, types.length > 0 || isNullCommon);
+  if (types.length === 0 && !isNullCommon) {
     return null;
   }
   return { type: types.length === 0 ? null : unionOf(types), isNullKept };

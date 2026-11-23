@@ -102,14 +102,15 @@ describe("--enum bases shared between places", () => {
 });
 
 describe("--enum null of a base typed by its values", () => {
-  it("openapiTS leaves out null where a 3.0 nullable allOf with an enum prints none", async () => {
+  it("openapiTS names the null where a 3.0 nullable allOf with an enum prints none", async () => {
     const pet = objectOf({ mode: { allOf: [ref("M")], enum: ["a", "b"], nullable: true } });
     const own = objectOf({ mode: { type: "string", nullable: true, enum: ["a", null] } });
     const schemas = { M: enumOf(["a", "b"]), Pet: pet, Cat: { allOf: [ref("Pet"), own] } };
 
-    const { output } = await run(schemas, "3.0.3");
+    const { output, warnings } = await run(schemas, "3.0.3");
 
     expect(modeOf(output, "Pet")).toBe("PetMode");
-    expect(modeOf(output, "Cat")).toBe("PetMode.a");
+    expect(modeOf(output, "Cat")).toBe("PetMode.a | null");
+    expect(warnings).toHaveLength(1);
   });
 });

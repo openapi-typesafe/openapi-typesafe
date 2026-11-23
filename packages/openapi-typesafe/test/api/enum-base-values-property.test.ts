@@ -6,6 +6,7 @@ import transformSchema from "../../src/api/transform-schema.js";
 import { astToString, type OpenAPI3 } from "../../src/index.js";
 import { RecordingDeprecations } from "../fakes/recording-deprecations.js";
 import { typeErrorsOf } from "../typescript-diagnostics.js";
+import { heldType } from "./enum-base-holders.js";
 import { CASE, type Case, documentOf, expectedOf, optionsOf } from "./enum-base-values-cases.js";
 
 /**
@@ -14,7 +15,9 @@ import { CASE, type Case, documentOf, expectedOf, optionsOf } from "./enum-base-
  * whatever form either part types them in. The cases cover the base's form (inline enum, `$ref`
  * enum, a part with both `allOf` and an enum, nullable unions and OpenAPI 3.0 nullable wrappers),
  * the value's form, `--exclude-deprecated`, the `nullable-enums` fix, and Node API callbacks that
- * replace, wrap or leave the base (IR and legacy ones). All cases compile in one program, so the
+ * replace, wrap or leave the base (IR and legacy ones), and where the narrowing schema is held:
+ * a component, a record value, a nested record, an array, an operation or a component response
+ * or request body (`enum-base-holders.ts`). All cases compile in one program, so the
  * run stays within the PR budget.
  */
 
@@ -47,7 +50,7 @@ function expectedText(sample: Case): { readonly values: string; readonly isNull:
 function caseSource(output: string, index: number, sample: Case): string {
   const expected = expectedText(sample);
   const check = [
-    'type Mode = Exclude<NonNullable<components["schemas"]["Cat"]>["mode"], undefined>;',
+    `type Mode = Exclude<NonNullable<${heldType(sample.holder)}>["mode"], undefined>;`,
     // `${PetMode.a}` stays a template of the member; inferring from it reads its value. The
     // helper's parameter spreads the check over each member of the union.
     `type TextOf<Value> = Value extends \`\${infer Text}\` ? Text : never;`,

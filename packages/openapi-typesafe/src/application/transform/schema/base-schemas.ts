@@ -1,5 +1,6 @@
 import { appendPointer } from "../../../domain/openapi/json-pointer.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
+import { FIX } from "../../../domain/output-fixes.js";
 import { pointerNode, refPointerOf } from "../ref-pointer/pointer-walk.js";
 import type { BaseSchema } from "./base-types.js";
 import { refWithSiblingsAsAllOf } from "./ref-siblings.js";
@@ -108,8 +109,8 @@ export function followed(base: BaseSchema, context: BaseContext): BaseSchema | n
     return null;
   }
   const { pointer, node } = resolved;
-  const { omitted, isInNullable } = base;
-  return { pointer, node, inline: null, omitted, isInNullable };
+  const { omitted, isInNullable, isVariant } = base;
+  return { pointer, node, inline: null, omitted, isInNullable, isVariant };
 }
 
 /** The `allOf` item at `index` of a base, which the base's type intersects. */
@@ -126,12 +127,59 @@ export function allOfItem(base: BaseSchema, item: unknown, index: number, contex
       inline: null,
       omitted,
       isInNullable,
+      isVariant: base.isVariant,
     };
     return { base: refBase, isRef: true };
   }
   const pointer = base.pointer === null ? null : appendPointer(base.pointer, ["allOf", index]);
-  const { inline, omitted } = base;
-  return { base: { pointer, node: item, inline, omitted, isInNullable } };
+  const { inline, omitted, isVariant } = base;
+  return { base: { pointer, node: item, inline, omitted, isInNullable, isVariant } };
+}
+
+/**
+ * The keywords that give a node a type next to its unions (`coreType`, `allOf`). Without them the
+ * union is the node's whole type, whose variants are the alternatives of a value
+ * (`alternativesOf`), not parts intersected with it.
+ */
+const INTERSECTED_KEYWORDS = [
+  "type",
+  "properties",
+  "additionalProperties",
+  "patternProperties",
+  "unevaluatedProperties",
+  "allOf",
+] as const;
+
+/**
+ * The `$ref` variants of the unions that a node's type intersects with its own keywords and
+ * `allOf` (`variantsType`): `oneOf`, and `anyOf` where `anyof-properties` intersects it (for a
+ * `type` list, in each listed type). None where a value rule types the node, or nothing is
+ * intersected with the union.
+ */
+export function intersectedVariantRefs(
+  node: unknown,
+  context: Pick<BaseContext, "options">,
+): string[] {
+  const isIntersected =
+    isObjectNode(node) && INTERSECTED_KEYWORDS.some((keyword) => node[keyword] !== undefined);
+  if (!isIntersected || isTypedByValues(node)) {
+    return [];
+  }
+  const anyOf = context.options.fixes.has(FIX.ANYOF_PROPERTIES) ? (node.anyOf ?? []) : [];
+  return [...anyOf, ...(node.oneOf ?? [])].flatMap((variant) => refOf(variant) ?? []);
+}
+
+/** A `$ref` variant of a base (`intersectedVariantRefs`), inside the base's `| null`. */
+export function variantRefBase(base: BaseSchema, ref: string): BaseSchema {
+  const isInNullable = isNullWrapped(base);
+  return {
+    pointer: ref,
+    node: undefined,
+    inline: null,
+    omitted: base.omitted,
+    isInNullable,
+    isVariant: true,
+  };
 }
 
 /**

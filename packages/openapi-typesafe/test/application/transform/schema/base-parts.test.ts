@@ -19,6 +19,7 @@ const baseAt = (pointer: string | null): BaseSchema => ({
   inline: null,
   omitted: [],
   isInNullable: false,
+  isVariant: false,
 });
 
 /** A context no read may touch: every key is a getter that fails. */

@@ -2,8 +2,9 @@ import type {
   IrDeclaration,
   IrMember,
   IrPropertyName,
+  IrReferenceType,
+  IrTupleElement,
   IrType,
-  IrUnionType,
 } from "../../../domain/ir/nodes.js";
 
 /**
@@ -13,20 +14,32 @@ import type {
  * a part that cannot be read (raw text with names in it) is opaque.
  */
 
-/** What a step finds: a type, another place (its segments), or a part that cannot be read. */
+/**
+ * One step into a type: a property by name, the value of an index signature (a record), the
+ * element of an array, or one element of a tuple.
+ */
+export type PlaceStep =
+  | { readonly kind: "member"; readonly name: string }
+  | { readonly kind: "index" }
+  | { readonly kind: "element" }
+  | { readonly kind: "tupleElement"; readonly index: number };
+
+/** What a step finds: a type, another place (its steps from a declaration), or an unread part. */
 export type Found =
   | { readonly kind: "type"; readonly type: IrType }
-  | { readonly kind: "place"; readonly segments: readonly string[] }
+  | { readonly kind: "place"; readonly steps: readonly PlaceStep[] }
   | { readonly kind: "opaque" };
 
 const OPAQUE: Found = { kind: "opaque" };
-
-/** Union keywords whose variant is a segment of a generated-type path (`Pet/oneOf/1`). */
-const VARIANT_KEYWORDS: ReadonlySet<string> = new Set(["anyOf", "oneOf"]);
-const INDEX_RE = /^\d+$/;
+const INDEX_STEP: PlaceStep = { kind: "index" };
+const ELEMENT_STEP: PlaceStep = { kind: "element" };
 
 /** How often a named type may lead to another before the read stops: aliases of aliases. */
 const MAX_ALIAS_DEPTH = 16;
+
+/** The generic type whose second argument is the value at every key (`Record<string, V>`). */
+const RECORD_NAME = "Record";
+const RECORD_VALUE_INDEX = 1;
 
 /** TypeScript keywords that a raw type may hold without naming another type. */
 const TYPE_KEYWORDS: ReadonlySet<string> = new Set([
@@ -67,32 +80,66 @@ function propertyNameText(name: IrPropertyName): string {
   return name.kind === "string" ? name.value : name.text;
 }
 
-/** The segments of `components["schemas"]["Pet"]`; null for an access the read cannot follow. */
-function accessSegments(type: IrType): string[] | null {
+/** The step an index of an indexed access takes: a string key, or `string` (a record value). */
+function indexStep(index: IrType): PlaceStep | null {
+  if (index.kind === "stringLiteral") {
+    return { kind: "member", name: index.value };
+  }
+  return index.kind === "keyword" && index.keyword === "string" ? INDEX_STEP : null;
+}
+
+/**
+ * The steps of a type that names a place (`components["schemas"]["Pet"]`): a declaration and
+ * the keys after it. Null for any other type.
+ */
+export function accessPlace(type: IrType): readonly PlaceStep[] | null {
   if (type.kind === "reference") {
-    return type.typeArguments.length === 0 ? [type.name] : null;
+    return type.typeArguments.length === 0 ? [{ kind: "member", name: type.name }] : null;
   }
   if (type.kind !== "indexedAccess") {
     return null;
   }
-  const { index } = type;
-  const key = index.kind === "stringLiteral" ? index.value : null;
-  const object = key === null ? null : accessSegments(type.object);
-  return object === null || key === null ? null : [...object, key];
+  const step = indexStep(type.index);
+  const object = step === null ? null : accessPlace(type.object);
+  return object === null || step === null ? null : [...object, step];
 }
 
-/** Whether `target` is the node or in it, by identity. */
-export function holdsNode(node: unknown, target: object): boolean {
-  if (node === target) {
-    return true;
+/** The members a step reads in an object type: a named property, else the index signatures. */
+function membersNamed(members: readonly IrMember[], step: PlaceStep): Found[] {
+  const signatures = members.filter((member) => member.kind !== "property");
+  if (step.kind === "index") {
+    return signatures.map((member) => ({ kind: "type", type: member.type }));
   }
-  if (typeof node !== "object" || node === null) {
-    return false;
+  if (step.kind !== "member") {
+    return [];
   }
-  return Object.entries(node).some(([key, child]) => key !== "origin" && holdsNode(child, target));
+  const named = members.filter(
+    (member) => member.kind === "property" && propertyNameText(member.name) === step.name,
+  );
+  return (named.length > 0 ? named : signatures).map((member) => ({
+    kind: "type",
+    type: member.type,
+  }));
 }
 
-/** The declarations of a run's final types, read by name (`Found`). */
+/** The type of one element of a tuple: a rest element (`...T[]`) holds `T`. */
+function elementType(element: IrTupleElement): IrType {
+  return element.isRest && element.type.kind === "array" ? element.type.element : element.type;
+}
+
+/** The elements a step reads in a tuple: all of them, or the one at its index (or the rest). */
+function tupleElements(type: IrType & { kind: "tuple" }, step: PlaceStep): IrType[] {
+  if (step.kind === "element") {
+    return type.elements.map(elementType);
+  }
+  if (step.kind !== "tupleElement") {
+    return [];
+  }
+  const element = type.elements[step.index] ?? type.elements.find((item) => item.isRest);
+  return element === undefined ? [] : [elementType(element)];
+}
+
+/** The types a run declares by name, read step by step. */
 export class PrintedTypes {
   private readonly declarations = new Map<string, IrDeclaration>();
 
@@ -108,27 +155,24 @@ export class PrintedTypes {
     return this.declarations.get(name);
   }
 
-  /**
-   * What the types hold at `segments` from a root declaration (`components`, `paths`). At a union
-   * keyword's variant, a union that holds `within` keeps only the members that hold it.
-   */
-  foundAt(segments: readonly string[], within?: object): Found[] {
-    const [root, ...rest] = segments;
-    let found = root === undefined ? [OPAQUE] : this.namedFound(root, 0);
-    for (let index = 0; index < rest.length; index += 1) {
-      const segment = rest[index] as string;
-      const isVariant = VARIANT_KEYWORDS.has(segment) && INDEX_RE.test(rest[index + 1] ?? "");
-      if (isVariant) {
-        found = found.map((item) => variantOf(item, within));
-        index += 1;
-      } else {
-        found = found.flatMap((item) => this.stepped(item, segment));
-      }
-    }
-    return found;
+  /** What the types at a place are: its first step names a declaration. */
+  foundAt(steps: readonly PlaceStep[]): Found[] {
+    const [root, ...rest] = steps;
+    const start = root?.kind === "member" ? this.namedFound(root.name, 0) : [OPAQUE];
+    return rest.reduce<Found[]>(
+      (found, step) => found.flatMap((item) => this.stepped(item, step)),
+      start,
+    );
   }
 
-  /** The type a declaration names, as a step reads it; opaque where it cannot be read. */
+  /** What one step into a found part finds. */
+  stepped(item: Found, step: PlaceStep): Found[] {
+    if (item.kind === "place") {
+      return [{ kind: "place", steps: [...item.steps, step] }];
+    }
+    return item.kind === "opaque" ? [OPAQUE] : this.membersAt(item.type, step, 0);
+  }
+
   private namedFound(name: string, depth: number): Found[] {
     const declaration = this.declarations.get(name);
     if (declaration?.kind === "interface") {
@@ -137,85 +181,53 @@ export class PrintedTypes {
     if (declaration?.kind === "typeAlias" && depth < MAX_ALIAS_DEPTH) {
       return [{ kind: "type", type: declaration.type }];
     }
-    // An enum has no member to step into; anything else is not read.
+    // An enum has no members to step into; anything else is not read.
     return declaration?.kind === "enum" ? [] : [OPAQUE];
   }
 
-  private stepped(item: Found, segment: string): Found[] {
-    if (item.kind === "place") {
-      return [{ kind: "place", segments: [...item.segments, segment] }];
-    }
-    return item.kind === "opaque" ? [OPAQUE] : this.membersAt(item.type, segment, 0);
-  }
-
-  /** The types a type holds at a member name, as TypeScript reads `T["name"]`. */
-  private membersAt(type: IrType, name: string, depth: number): Found[] {
+  private membersAt(type: IrType, step: PlaceStep, depth: number): Found[] {
     switch (type.kind) {
       case "object":
-        return membersNamed(type.members, name);
+        return membersNamed(type.members, step);
       case "union":
       case "intersection":
-        return type.types.flatMap((part) => this.membersAt(part, name, depth));
+        return type.types.flatMap((part) => this.membersAt(part, step, depth));
       case "readonly":
-        return this.membersAt(type.type, name, depth);
+        return this.membersAt(type.type, step, depth);
       case "array":
-        return this.membersAt(type.element, name, depth);
+        return step.kind === "element" || step.kind === "tupleElement"
+          ? [{ kind: "type", type: type.element }]
+          : [];
       case "tuple":
-        return type.elements.flatMap((element) => this.membersAt(element.type, name, depth));
+        return tupleElements(type, step).map((element) => ({ kind: "type", type: element }));
       case "reference":
-        return this.referenceMembersAt(type, name, depth);
-      case "indexedAccess":
-        return placeOf(type, name);
+        return this.referenceMembersAt(type, step, depth);
+      case "indexedAccess": {
+        const place = accessPlace(type);
+        return place === null ? [OPAQUE] : [{ kind: "place", steps: [...place, step] }];
+      }
       case "raw":
-        return namesInText(type.text).length === 0 ? [] : [OPAQUE];
+        // A text that names no other type is read as a whole: no name of an enum is in it.
+        return namesInText(type.text).length === 0 ? [{ kind: "type", type }] : [OPAQUE];
       default:
+        // Keywords and literals have no part at the step.
         return [];
     }
   }
 
-  private referenceMembersAt(
-    type: IrType & { kind: "reference" },
-    name: string,
-    depth: number,
-  ): Found[] {
+  private referenceMembersAt(type: IrReferenceType, step: PlaceStep, depth: number): Found[] {
+    const value = type.typeArguments[RECORD_VALUE_INDEX];
+    if (type.name === RECORD_NAME && value !== undefined) {
+      return step.kind === "member" || step.kind === "index" ? [{ kind: "type", type: value }] : [];
+    }
     if (type.typeArguments.length > 0) {
-      // A generic wrapper (`Readonly<T>`, `Omit<T, K>`) has the members of what it wraps.
-      return type.typeArguments.flatMap((argument) => this.membersAt(argument, name, depth));
+      // A generic type of a part (`Readonly<T>`, `Omit<T, K>`) has the part's members.
+      return type.typeArguments.flatMap((argument) => this.membersAt(argument, step, depth));
     }
     return this.namedFound(type.name, depth).flatMap((item) =>
-      item.kind === "type" ? this.membersAt(item.type, name, depth + 1) : [item],
+      item.kind === "type" ? this.membersAt(item.type, step, depth + 1) : [item],
     );
   }
 }
 
-function membersNamed(members: readonly IrMember[], name: string): Found[] {
-  const named = members.filter(
-    (member) => member.kind === "property" && propertyNameText(member.name) === name,
-  );
-  // A record's values hold every name the object does not list.
-  const holders = named.length > 0 ? named : members.filter((member) => member.kind !== "property");
-  return holders.map((member) => ({ kind: "type", type: member.type }));
-}
-
-function placeOf(type: IrType, name: string): Found[] {
-  const segments = accessSegments(type);
-  return segments === null ? [OPAQUE] : [{ kind: "place", segments: [...segments, name] }];
-}
-
-/**
- * A union keyword's variant at a place: a union that holds `within` keeps the members that hold
- * it; anything else intersects every variant, so it stays.
- */
-function variantOf(item: Found, within: object | undefined): Found {
-  if (item.kind !== "type" || item.type.kind !== "union" || within === undefined) {
-    return item;
-  }
-  const union: IrUnionType = item.type;
-  const members = union.types.filter((member) => holdsNode(member, within));
-  return members.length === 0 ? item : { kind: "type", type: { kind: "union", types: members } };
-}
-
-/** The place an access reads (`components["schemas"]["Pet"]`); null where it cannot be read. */
-export function accessPlace(type: IrType): readonly string[] | null {
-  return accessSegments(type);
-}
+export { ELEMENT_STEP, INDEX_STEP };

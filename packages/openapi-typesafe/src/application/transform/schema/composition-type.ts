@@ -6,7 +6,7 @@ import { requirableRefType } from "../ref-pointer/pointer-type.js";
 import { UNKNOWN_TYPE } from "../shared-types.js";
 import { intersectionOf, nullableOf, omitKeys, withRequiredKeys } from "../type-combinators.js";
 import { expandedBases } from "./base-parts.js";
-import { isReadingBases } from "./base-schemas.js";
+import { intersectedVariantRefs, isReadingBases } from "./base-schemas.js";
 import type { BaseSchema } from "./base-types.js";
 import { coreType } from "./core-type.js";
 import { unionItemOf, unionOwnKeywords } from "./discriminated-union.js";
@@ -163,30 +163,44 @@ function allOfItemType(
 }
 
 /**
- * The request for the parts of a schema that its `allOf` `$ref` items are intersected with: its
- * own keywords and its inline items. Each `$ref` item is a base at their place (`baseSchemas`),
- * but for the keys its type leaves out; the union's own keywords of a member are no base.
+ * The `allOf` `$ref` items as bases, but for the keys each type leaves out; the union's own
+ * keywords of a member are no base.
  */
-function withRefBases(items: readonly Schema[], request: SchemaRequest): SchemaRequest {
-  if (!isReadingBases(request.context)) {
-    return request;
-  }
-  const bases = items.flatMap((item): BaseSchema[] => {
+function allOfRefBases(items: readonly Schema[], request: SchemaRequest): BaseSchema[] {
+  return items.flatMap((item): BaseSchema[] => {
     // A boolean item throws where `allOfItemType` meets it, as in the original, not here.
     const isRef = typeof item === "object" && item !== null && isRefItem(item);
     const shape = isRef ? allOfItemShape(item, request) : undefined;
-    return shape?.ref === undefined || shape.isOwnKeywords
-      ? []
-      : [
-          {
-            pointer: shape.ref,
-            node: undefined,
-            inline: null,
-            omitted: shape.omitted,
-            isInNullable: false,
-          },
-        ];
+    if (shape?.ref === undefined || shape.isOwnKeywords) {
+      return [];
+    }
+    return [refBase(shape.ref, shape.omitted, false)];
   });
+}
+
+function refBase(pointer: string, omitted: readonly string[], isVariant: boolean): BaseSchema {
+  return { pointer, node: undefined, inline: null, omitted, isInNullable: false, isVariant };
+}
+
+/** The `$ref` variants as bases (`isVariant`): each variant is intersected with the place. */
+function variantRefBases(schema: SchemaObject, request: SchemaRequest): BaseSchema[] {
+  return intersectedVariantRefs(schema, request.context).map((ref) => refBase(ref, [], true));
+}
+
+/**
+ * The request for the parts of a schema that its `allOf` `$ref` items and the `$ref` variants of
+ * its unions are intersected with: its own keywords and its inline items. Each is a base at their
+ * place (`baseSchemas`); the `allOf` items come first.
+ */
+function withRefBases(
+  schema: SchemaObject,
+  items: readonly Schema[],
+  request: SchemaRequest,
+): SchemaRequest {
+  if (!isReadingBases(request.context)) {
+    return request;
+  }
+  const bases = [...allOfRefBases(items, request), ...variantRefBases(schema, request)];
   return withBases(request, expandedBases(bases, request.context));
 }
 
@@ -214,7 +228,7 @@ function requiredKeys(schema: SchemaObject, presenceKeys: readonly string[]): re
 function composedType(schema: SchemaObject, request: SchemaRequest): IrType | null {
   let type: IrType | null = null;
   const { members, required } = allOfMembers(schema.allOf ?? [], request);
-  const based = withRefBases(members, request);
+  const based = withRefBases(schema, members, request);
   const parts = inlineParts(schema, members, request);
   const core = coreType(schema, partRequest(parts, OWN_KEYWORDS_PART, based));
   const allOf = allOfTypes(members, requiredKeys(schema, required), parts, based);

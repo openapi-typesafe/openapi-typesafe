@@ -225,13 +225,17 @@ export interface BaseReadings {
 
 /**
  * Whether a user callback replaced a type in this pass (`transform`, `postTransform`,
- * `transformProperty`). Only then can a base be printed without the enum whose members an
- * `allOf` place took (`IrReferenceType.baseEnumChoice`), so only then are the choices settled.
+ * `transformProperty`), or a place took the members of a variant of a union. Only then can a
+ * base be printed without the enum whose members a place took (`IrReferenceType.baseEnumChoice`),
+ * or another variant disagree with them, so only then are the choices settled.
  */
 export interface ReplacedTypes {
   record(): void;
-  /** Whether a callback replaced any type: without one, every choice keeps its members. */
+  /** A place took the members of an enum of a union's variant (`BaseSchema.isVariant`). */
+  recordVariantChoice(): void;
+  /** Whether a callback replaced any type: else only a variant's choice is settled. */
   hasReplacements(): boolean;
+  hasVariantChoices(): boolean;
 }
 
 export interface SchemaContext {

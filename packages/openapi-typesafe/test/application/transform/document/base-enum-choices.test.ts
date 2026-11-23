@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { baseEnumChoiceSettler } from "../../../../src/application/transform/document/base-enum-choices.js";
 import { unionOf } from "../../../../src/application/transform/type-combinators.js";
 import {
+  irArray,
   irIndexedAccess,
   irIntersection,
   irKeyword,
@@ -9,30 +10,32 @@ import {
   irProperty,
   irRaw,
   irReadonly,
+  irRecord,
   irReference,
   irString,
   irStringIndexSignature,
+  irTuple,
+  irTupleElement,
   irUnion,
 } from "../../../../src/domain/ir/constructors.js";
 import type { IrDeclaration, IrReferenceType, IrType } from "../../../../src/domain/ir/nodes.js";
 
 /**
- * Settling a base's enum members against the final types (`baseEnumChoiceSettler`): the members
- * stay where the other parts at the place print the enum, the values become literals where they
- * print none, both are kept where the read cannot tell, and a `null` the base left out comes back
- * where the final parts admit it.
+ * Settling a base's enum members against the final types (`baseEnumChoiceSettler`): each choice
+ * is read where it is printed, against what each intersection above it holds at the same steps.
+ * The members stay where those parts print the enum, the values become literals where they print
+ * none, and both are kept where the read cannot tell or finds nothing at all.
  */
 
-const SCHEMAS = "#/components/schemas";
 const LITERAL_A = irString("a", "json");
-const NULL = irKeyword("null");
 const MEMBERS: IrReferenceType = { ...irReference("PetMode"), enumValues: ["a"] };
 const BOTH = unionOf([MEMBERS, LITERAL_A]);
 const LITERALS_RAW = irRaw('"a" | "b"');
+const STRING = irKeyword("string");
 
-/** The reference a base reading leaves at `Cat.mode` (or at `place`), before settlement. */
-function choiceAt(place = `${SCHEMAS}/Cat/mode`, isNullDropped = false): IrReferenceType {
-  return { ...MEMBERS, baseEnumChoice: { place, literals: LITERAL_A, isNullDropped } };
+/** A fresh reference a base reading leaves where it types the values, before settlement. */
+function choice(isOfVariant = false): IrReferenceType {
+  return { ...MEMBERS, baseEnumChoice: { literals: LITERAL_A, isOfVariant } };
 }
 
 const property = (name: string, type: IrType) =>
@@ -63,29 +66,41 @@ function declarationsOf(schemas: Record<string, IrType>): IrDeclaration[] {
   return [enumNamed("PetMode"), enumNamed("OtherMode"), components];
 }
 
-/** `Cat` once the choice in it is settled against the other schemas. */
-function settledCat(others: Record<string, IrType>, cat: IrType): IrType | undefined {
+/**
+ * `Cat` once the choices in it are settled against the other schemas, where a callback replaced
+ * a type (`isAnyReplaced`) or not.
+ */
+function settledCat(
+  others: Record<string, IrType>,
+  cat: IrType,
+  isAnyReplaced = true,
+): IrType | undefined {
   const declarations = declarationsOf({ ...others, Cat: cat });
-  const [, , components] = baseEnumChoiceSettler(declarations)(declarations);
+  const [, , components] = baseEnumChoiceSettler(declarations, isAnyReplaced)(declarations);
   const schemas = components?.kind === "interface" ? components.members[0]?.type : undefined;
   const members = schemas?.kind === "object" ? schemas.members : [];
-  return members.find(
-    (member) =>
-      member.kind === "property" && member.name.kind === "identifier" && member.name.text === "Cat",
-  )?.type;
+  const isCat = (name: unknown) => (name as { text?: string }).text === "Cat";
+  return members.find((member) => member.kind === "property" && isCat(member.name))?.type;
 }
+
+/** The settled `Cat.mode` for a `Pet.mode` of `type`. */
+const settledNextTo = (type: IrType) => settledCat({ Pet: withMode(type) }, petAnd(choice()));
 
 describe("baseEnumChoiceSettler: enum or literals", () => {
   it("baseEnumChoiceSettler keeps the members where the base prints the enum", () => {
-    const pet = withMode(irReference("PetMode"));
-
-    expect(settledCat({ Pet: pet }, petAnd(choiceAt()))).toEqual(petAnd(MEMBERS));
+    expect(settledNextTo(irReference("PetMode"))).toEqual(petAnd(MEMBERS));
   });
 
   it("baseEnumChoiceSettler uses the literals where the base prints another enum", () => {
-    const pet = withMode(irReference("OtherMode"));
+    expect(settledNextTo(irReference("OtherMode"))).toEqual(petAnd(LITERAL_A));
+  });
 
-    expect(settledCat({ Pet: pet }, petAnd(choiceAt()))).toEqual(petAnd(LITERAL_A));
+  it("baseEnumChoiceSettler uses the literals where the base's text names no type", () => {
+    expect(settledNextTo(LITERALS_RAW)).toEqual(petAnd(LITERAL_A));
+  });
+
+  it("baseEnumChoiceSettler keeps both where the base's text names another type", () => {
+    expect(settledNextTo(irRaw("Other"))).toEqual(petAnd(BOTH));
   });
 
   it("baseEnumChoiceSettler keeps both where one part prints the enum and one literals", () => {
@@ -93,115 +108,262 @@ describe("baseEnumChoiceSettler: enum or literals", () => {
     const cat = (mode: IrType) =>
       irIntersection([schemaOf("Pet"), schemaOf("Raw"), withMode(mode)]);
 
-    expect(settledCat(others, cat(choiceAt()))).toEqual(cat(BOTH));
+    expect(settledCat(others, cat(choice()))).toEqual(cat(BOTH));
   });
 
   it("baseEnumChoiceSettler reads a choice of the base by how that choice settles", () => {
-    const pet = irIntersection([schemaOf("Raw"), withMode(choiceAt(`${SCHEMAS}/Pet/mode`))]);
+    const pet = irIntersection([schemaOf("Raw"), withMode(choice())]);
     const others = { Raw: withMode(LITERALS_RAW), Pet: pet };
 
-    const cat = settledCat(others, petAnd(choiceAt()));
-
-    expect(cat).toEqual(petAnd(LITERAL_A));
+    expect(settledCat(others, petAnd(choice()))).toEqual(petAnd(LITERAL_A));
   });
 
   it("baseEnumChoiceSettler reads the type arguments of a generic type", () => {
-    const pet = withMode(irReference("Readonly", [irReference("PetMode")]));
-
-    expect(settledCat({ Pet: pet }, petAnd(choiceAt()))).toEqual(petAnd(MEMBERS));
+    expect(settledNextTo(irReference("Readonly", [irReference("PetMode")]))).toEqual(
+      petAnd(MEMBERS),
+    );
   });
 
   it("baseEnumChoiceSettler keeps the members where the enum meets a keyword", () => {
-    const pet = withMode(irIntersection([irReference("PetMode"), irKeyword("string")]));
-
-    expect(settledCat({ Pet: pet }, petAnd(choiceAt()))).toEqual(petAnd(MEMBERS));
+    expect(settledNextTo(irIntersection([irReference("PetMode"), STRING]))).toEqual(
+      petAnd(MEMBERS),
+    );
   });
 
   it("baseEnumChoiceSettler reads the enum inside a readonly type", () => {
-    const pet = withMode(irReadonly(irReference("PetMode")));
-
-    expect(settledCat({ Pet: pet }, petAnd(choiceAt()))).toEqual(petAnd(MEMBERS));
+    expect(settledNextTo(irReadonly(irReference("PetMode")))).toEqual(petAnd(MEMBERS));
   });
 
   it("baseEnumChoiceSettler steps into a readonly base", () => {
     const pet = irReadonly(withMode(irReference("PetMode")));
 
-    expect(settledCat({ Pet: pet }, petAnd(choiceAt()))).toEqual(petAnd(MEMBERS));
+    expect(settledCat({ Pet: pet }, petAnd(choice()))).toEqual(petAnd(MEMBERS));
   });
 
-  it("baseEnumChoiceSettler reads a property through an index signature", () => {
+  it("baseEnumChoiceSettler reads a named property through an index signature", () => {
     const pet = irObject([irStringIndexSignature("key", irReference("PetMode"))]);
 
-    expect(settledCat({ Pet: pet }, petAnd(choiceAt()))).toEqual(petAnd(MEMBERS));
+    expect(settledCat({ Pet: pet }, petAnd(choice()))).toEqual(petAnd(MEMBERS));
   });
 
-  it("baseEnumChoiceSettler reads only the union member that holds the choice", () => {
-    const others = { Pet: withMode(irReference("PetMode")), Raw: withMode(LITERALS_RAW) };
-    const rawPart = irIntersection([schemaOf("Raw"), withMode(irKeyword("string"))]);
-    const cat = (mode: IrType) => irUnion([petAnd(mode), rawPart]);
+  it("baseEnumChoiceSettler reads a place that names another place", () => {
+    const others = { Raw: withMode(irReference("PetMode")), Pet: withMode(modeAt("Raw")) };
 
-    const settled = settledCat(others, cat(choiceAt(`${SCHEMAS}/Cat/oneOf/0/mode`)));
+    expect(settledCat(others, petAnd(choice()))).toEqual(petAnd(MEMBERS));
+  });
 
-    expect(settled).toEqual(cat(MEMBERS));
+  it("baseEnumChoiceSettler reads a place that refers back to the choice's own place", () => {
+    expect(settledNextTo(modeAt("Cat"))).toEqual(petAnd(MEMBERS));
   });
 
   it("baseEnumChoiceSettler leaves the origin of a raw type unread", () => {
     const origin: Record<string, unknown> = {};
     origin.parent = origin;
-    // The raw part sits in Cat itself, so the read looks for the choice inside it.
-    const raw = withMode(irRaw('"a" | "b"', origin));
-    const cat = (mode: IrType) => irIntersection([raw, withMode(mode)]);
+    const cat = (mode: IrType) =>
+      irIntersection([withMode(irRaw('"a" | "b"', origin)), withMode(mode)]);
 
-    expect(settledCat({}, cat(choiceAt()))).toEqual(cat(LITERAL_A));
+    expect(settledCat({}, cat(choice()))).toEqual(cat(LITERAL_A));
   });
 
-  it("baseEnumChoiceSettler finds no other part below an enum", () => {
-    const pet = withMode(irReference("PetMode"));
-    const cat = (mode: IrType) => irIntersection([schemaOf("Pet"), withMode(withMode(mode))]);
-
-    expect(settledCat({ Pet: pet }, cat(choiceAt(`${SCHEMAS}/Cat/mode/mode`)))).toEqual(
-      cat(LITERAL_A),
-    );
+  it("baseEnumChoiceSettler keeps both where nothing is intersected with the choice", () => {
+    expect(settledCat({}, withMode(choice()))).toEqual(withMode(BOTH));
   });
 
-  it("baseEnumChoiceSettler reads a place that refers back to the choice's own place", () => {
-    const pet = withMode(modeAt("Cat"));
+  it("baseEnumChoiceSettler keeps both where the parts have nothing at the steps", () => {
+    const cat = (mode: IrType) => irIntersection([STRING, withMode(mode)]);
 
-    expect(settledCat({ Pet: pet }, petAnd(choiceAt()))).toEqual(petAnd(MEMBERS));
+    expect(settledCat({}, cat(choice()))).toEqual(cat(BOTH));
   });
 });
 
-describe("baseEnumChoiceSettler: null the base left out", () => {
-  const dropped = choiceAt(`${SCHEMAS}/Cat/mode`, true);
+describe("baseEnumChoiceSettler: the choices read where no callback replaced a type", () => {
+  const others = { Pet: withMode(STRING), Raw: withMode(LITERALS_RAW) };
+  /** `Cat` as `{ mode?: <mode> } & (Pet | Raw)`: a choice of a union's variant. */
+  const variantsAnd = (mode: IrType) =>
+    irIntersection([withMode(mode), irUnion([schemaOf("Pet"), schemaOf("Raw")])]);
 
-  it("baseEnumChoiceSettler adds null back where the base's text writes null", () => {
-    const pet = withMode(irRaw('"a" | null'));
-
-    expect(settledCat({ Pet: pet }, petAnd(dropped))).toEqual(petAnd(unionOf([LITERAL_A, NULL])));
+  it("baseEnumChoiceSettler keeps the members of a choice of no variant", () => {
+    expect(settledCat(others, variantsAnd(choice()), false)).toEqual(variantsAnd(MEMBERS));
   });
 
-  it("baseEnumChoiceSettler adds null back where the base is a generic type", () => {
-    const pet = withMode(irReference("Readonly", [irReference("PetMode")]));
-
-    expect(settledCat({ Pet: pet }, petAnd(dropped))).toEqual(petAnd(unionOf([MEMBERS, NULL])));
+  it("baseEnumChoiceSettler reads a choice of a union's variant", () => {
+    expect(settledCat(others, variantsAnd(choice(true)), false)).toEqual(variantsAnd(LITERAL_A));
   });
+});
 
-  it("baseEnumChoiceSettler leaves null out where the base is the enum", () => {
+describe("baseEnumChoiceSettler: the steps from an intersection to the choice", () => {
+  it("baseEnumChoiceSettler reads a record value by its index signature", () => {
     const pet = withMode(irReference("PetMode"));
+    const map = (mode: IrType) =>
+      irObject([
+        property("mode", STRING),
+        irStringIndexSignature("key", irIntersection([schemaOf("Pet"), withMode(mode)])),
+      ]);
 
-    expect(settledCat({ Pet: pet }, petAnd(dropped))).toEqual(petAnd(MEMBERS));
+    expect(settledCat({ Pet: pet }, map(choice()))).toEqual(map(MEMBERS));
   });
 
-  it("baseEnumChoiceSettler leaves null out where the base reads a place without null", () => {
-    const others = { Raw: withMode(irReference("PetMode")), Pet: withMode(modeAt("Raw")) };
+  it("baseEnumChoiceSettler reads the value of a record by the index step", () => {
+    const pet = irObject([irStringIndexSignature("key", withMode(irReference("PetMode")))]);
+    const record = (mode: IrType) =>
+      irObject([irStringIndexSignature("key", withMode(mode)), property("mode", LITERALS_RAW)]);
+    const cat = (mode: IrType) => irIntersection([schemaOf("Pet"), record(mode)]);
 
-    expect(settledCat(others, petAnd(dropped))).toEqual(petAnd(MEMBERS));
+    expect(settledCat({ Pet: pet }, cat(choice()))).toEqual(cat(MEMBERS));
   });
 
-  it("baseEnumChoiceSettler adds null back where a choice of the base adds its null back", () => {
-    const pet = irIntersection([schemaOf("Raw"), withMode(choiceAt(`${SCHEMAS}/Pet/mode`, true))]);
-    const others = { Raw: withMode(irUnion([irReference("PetMode"), NULL])), Pet: pet };
+  it("baseEnumChoiceSettler reads the value of a Record type by the index step", () => {
+    const pet = irRecord(STRING, withMode(irReference("PetMode")));
+    const cat = (mode: IrType) =>
+      irIntersection([schemaOf("Pet"), irObject([irStringIndexSignature("key", withMode(mode))])]);
 
-    expect(settledCat(others, petAnd(dropped))).toEqual(petAnd(unionOf([MEMBERS, NULL])));
+    expect(settledCat({ Pet: pet }, cat(choice()))).toEqual(cat(MEMBERS));
+  });
+
+  it("baseEnumChoiceSettler reads an array element by the element step", () => {
+    const pet = irArray(withMode(irReference("PetMode")));
+    const cat = (mode: IrType) => irIntersection([schemaOf("Pet"), irArray(withMode(mode))]);
+
+    expect(settledCat({ Pet: pet }, cat(choice()))).toEqual(cat(MEMBERS));
+  });
+
+  it("baseEnumChoiceSettler reads a tuple element by its index", () => {
+    const pet = irTuple([irTupleElement(LITERALS_RAW), irTupleElement(irReference("PetMode"))]);
+    const cat = (mode: IrType) =>
+      irIntersection([schemaOf("Pet"), irTuple([irTupleElement(STRING), irTupleElement(mode)])]);
+
+    expect(settledCat({ Pet: pet }, cat(choice()))).toEqual(cat(MEMBERS));
+  });
+
+  it("baseEnumChoiceSettler reads a rest element of a tuple by the element step", () => {
+    const pet = irArray(irReference("PetMode"));
+    const cat = (mode: IrType) =>
+      irIntersection([schemaOf("Pet"), irTuple([irTupleElement(irArray(mode), true)])]);
+
+    expect(settledCat({ Pet: pet }, cat(choice()))).toEqual(cat(MEMBERS));
+  });
+
+  it("baseEnumChoiceSettler finds no member of an array or an enum at a property step", () => {
+    const others = { Pet: withMode(irArray(irReference("PetMode"))), Raw: withMode(STRING) };
+    const cat = (mode: IrType) =>
+      irIntersection([schemaOf("Pet"), schemaOf("Raw"), withMode(withMode(mode))]);
+
+    expect(settledCat(others, cat(choice()))).toEqual(cat(BOTH));
+  });
+
+  it("baseEnumChoiceSettler reads every variant of a union the choice is in", () => {
+    const others = { Pet: withMode(irReference("PetMode")) };
+    const cat = (mode: IrType) =>
+      irIntersection([schemaOf("Pet"), irUnion([withMode(mode), withMode(STRING)])]);
+
+    expect(settledCat(others, cat(choice()))).toEqual(cat(MEMBERS));
+  });
+
+  it("baseEnumChoiceSettler reads an index signature by the index step, not by its key", () => {
+    const pet = irObject([
+      property("key", withMode(LITERALS_RAW)),
+      irStringIndexSignature("key", withMode(irReference("PetMode"))),
+    ]);
+    const cat = (mode: IrType) =>
+      irIntersection([schemaOf("Pet"), irObject([irStringIndexSignature("key", withMode(mode))])]);
+
+    expect(settledCat({ Pet: pet }, cat(choice()))).toEqual(cat(MEMBERS));
+  });
+
+  it("baseEnumChoiceSettler reads a choice inside a readonly type", () => {
+    const cat = (mode: IrType) => irIntersection([schemaOf("Pet"), irReadonly(withMode(mode))]);
+
+    expect(settledCat({ Pet: withMode(irReference("PetMode")) }, cat(choice()))).toEqual(
+      cat(MEMBERS),
+    );
+  });
+
+  it("baseEnumChoiceSettler reads a choice inside a generic type argument", () => {
+    const cat = (mode: IrType) =>
+      irIntersection([schemaOf("Pet"), irReference("Readonly", [withMode(mode)])]);
+
+    expect(settledCat({ Pet: withMode(irReference("PetMode")) }, cat(choice()))).toEqual(
+      cat(MEMBERS),
+    );
+  });
+
+  it("baseEnumChoiceSettler reads every place of a choice printed twice", () => {
+    const shared = choice();
+    const others = { Pet: withMode(irReference("PetMode")), Raw: withMode(LITERALS_RAW) };
+    const cat = (first: IrType, second: IrType) =>
+      irObject([
+        property("one", irIntersection([schemaOf("Pet"), withMode(first)])),
+        property("two", irIntersection([schemaOf("Raw"), withMode(second)])),
+      ]);
+
+    expect(settledCat(others, cat(shared, shared))).toEqual(cat(BOTH, BOTH));
+  });
+
+  it("baseEnumChoiceSettler reads a choice in a type alias", () => {
+    const pet = withMode(irReference("PetMode"));
+    const alias = (mode: IrType): IrDeclaration => ({
+      kind: "typeAlias",
+      name: "Cat",
+      isExported: true,
+      type: petAnd(mode),
+      comments: [],
+    });
+    const declarations = [...declarationsOf({ Pet: pet }), alias(choice())];
+
+    const settled = baseEnumChoiceSettler(declarations, true)(declarations);
+
+    expect(settled[3]).toEqual(alias(MEMBERS));
+  });
+
+  it("baseEnumChoiceSettler steps into a place written with a string index", () => {
+    const map = irObject([irStringIndexSignature("key", withMode(irReference("PetMode")))]);
+    const recordValue = irIndexedAccess(schemaOf("Map"), irKeyword("string"));
+    const cat = (mode: IrType) => irIntersection([recordValue, withMode(mode)]);
+
+    expect(settledCat({ Map: map }, cat(choice()))).toEqual(cat(MEMBERS));
+  });
+
+  it("baseEnumChoiceSettler reads the rest element of a tuple base by the element step", () => {
+    const pet = irTuple([irTupleElement(irArray(withMode(irReference("PetMode"))), true)]);
+    const cat = (mode: IrType) => irIntersection([schemaOf("Pet"), irArray(withMode(mode))]);
+
+    expect(settledCat({ Pet: pet }, cat(choice()))).toEqual(cat(MEMBERS));
+  });
+
+  it("baseEnumChoiceSettler reads a tuple index past the elements in the rest element", () => {
+    const pet = irTuple([irTupleElement(irArray(irReference("PetMode")), true)]);
+    const cat = (mode: IrType) =>
+      irIntersection([schemaOf("Pet"), irTuple([irTupleElement(STRING), irTupleElement(mode)])]);
+
+    expect(settledCat({ Pet: pet }, cat(choice()))).toEqual(cat(MEMBERS));
+  });
+
+  it("baseEnumChoiceSettler reads a tuple element of an array base", () => {
+    const pet = irArray(irReference("PetMode"));
+    const cat = (mode: IrType) =>
+      irIntersection([schemaOf("Pet"), irTuple([irTupleElement(mode)])]);
+
+    expect(settledCat({ Pet: pet }, cat(choice()))).toEqual(cat(MEMBERS));
+  });
+
+  it("baseEnumChoiceSettler finds nothing inside an enum part", () => {
+    const cat = (mode: IrType) =>
+      irIntersection([irReference("OtherMode"), schemaOf("Pet"), withMode(mode)]);
+
+    expect(settledCat({ Pet: withMode(irReference("PetMode")) }, cat(choice()))).toEqual(
+      cat(MEMBERS),
+    );
+  });
+
+  it("baseEnumChoiceSettler reads each intersection above the choice", () => {
+    const others = { Pet: withMode(irReference("PetMode")), Raw: withMode(LITERALS_RAW) };
+    const inner = (mode: IrType) => irIntersection([schemaOf("Raw"), withMode(mode)]);
+    const cat = (mode: IrType) =>
+      irIntersection([
+        irObject([property("box", schemaOf("Pet"))]),
+        irObject([property("box", inner(mode))]),
+      ]);
+
+    expect(settledCat(others, cat(choice()))).toEqual(cat(BOTH));
   });
 });

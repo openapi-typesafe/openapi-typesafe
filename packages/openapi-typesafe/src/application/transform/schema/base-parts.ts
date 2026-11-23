@@ -1,4 +1,11 @@
-import { allOfItem, allOfItemsOf, type BaseContext, followed } from "./base-schemas.js";
+import {
+  allOfItem,
+  allOfItemsOf,
+  type BaseContext,
+  followed,
+  intersectedVariantRefs,
+  variantRefBase,
+} from "./base-schemas.js";
 import type { BasePart, BaseParts, BaseSchema } from "./base-types.js";
 import type { BaseReadings } from "./schema-context.js";
 
@@ -126,7 +133,7 @@ interface Frame {
 
 /** The key of a base's parts: its pointer, and what it carries from the bases that hold it. */
 function partsKey(base: BaseSchema): string {
-  return JSON.stringify([base.pointer, base.omitted, base.isInNullable]);
+  return JSON.stringify([base.pointer, base.omitted, base.isInNullable, base.isVariant]);
 }
 
 function readings(context: BaseContext): BaseReadings | undefined {
@@ -181,7 +188,10 @@ function addReadParts(own: BaseSchema, key: string, expansion: Expansion, frame:
   frame.items.push(parts);
 }
 
-/** Add a base's own parts: its `$ref` items' parts, the base, then its inline items' parts. */
+/**
+ * Add a base's own parts: its `$ref` items' parts, its `$ref` variants' parts, the base, then its
+ * inline items' parts.
+ */
 function addOwnParts(own: BaseSchema, expansion: Expansion, frame: Frame): void {
   const inlineItems: BaseSchema[] = [];
   for (const [item, index] of allOfItemsOf(own.node, expansion.context)) {
@@ -191,6 +201,9 @@ function addOwnParts(own: BaseSchema, expansion: Expansion, frame: Frame): void 
     } else {
       inlineItems.push(part.base);
     }
+  }
+  for (const ref of intersectedVariantRefs(own.node, expansion.context)) {
+    addPartsOf(variantRefBase(own, ref), expansion, frame);
   }
   frame.items.push(own);
   for (const item of inlineItems) {
