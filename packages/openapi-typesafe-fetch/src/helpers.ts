@@ -141,7 +141,14 @@ type ErrorStatusOrder = [
  * signature names no status, as before, and an `any` map gives `any`.
  */
 export type FirstErrorStatus<T> =
-  IsAny<T> extends true ? T : T extends unknown ? FirstNamed<Required<T>, ErrorStatusOrder> : never;
+  // `any`, not `T`: through a constraint `T` is the type parameter itself, which hid the Response
+  // Object of the constraint from generic code (`e.content[...]` failed with TS2339).
+  IsAny<T> extends true
+    ? // biome-ignore lint/suspicious/noExplicitAny: an any map gives any, as the response types do
+      any
+    : T extends unknown
+      ? FirstNamed<Required<T>, ErrorStatusOrder>
+      : never;
 
 /** The Response Object of the first of `Statuses` that the map `T` names. */
 type FirstNamed<T, Statuses> = Statuses extends [infer Status extends PropertyKey, ...infer Rest]

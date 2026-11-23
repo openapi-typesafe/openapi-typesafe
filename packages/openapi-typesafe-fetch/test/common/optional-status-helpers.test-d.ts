@@ -108,3 +108,38 @@ describe("the response map helpers with optional statuses", () => {
     expectTypeOf<FirstErrorStatus<{ "404"?: Problem }>>().toEqualTypeOf<Problem>();
   });
 });
+
+/** Generic code over an operation whose constraint names its statuses. */
+type Generic = { responses: { 200: Mixed<Item>; 404: Mixed<Problem> } };
+
+describe("the rewritten helpers on a type parameter", () => {
+  it("FirstErrorStatus of a type parameter gives the Response Object of its constraint", () => {
+    function errorBody<T extends Generic["responses"]>(status: FirstErrorStatus<T>): Problem {
+      return status.content["application/json"];
+    }
+
+    expectTypeOf(errorBody).returns.toEqualTypeOf<Problem>();
+  });
+
+  it("the JSON helpers of a type parameter give the bodies of its constraint", () => {
+    function bodies<T extends Generic>(
+      error: ErrorResponseJSON<T>,
+      data: SuccessResponseJSON<T>,
+    ): [Problem, Item] {
+      return [error, data];
+    }
+
+    expectTypeOf(bodies).returns.toEqualTypeOf<[Problem, Item]>();
+  });
+
+  it("SuccessResponse and ErrorResponse of a type parameter give the bodies of its constraint", () => {
+    function bodies<T extends Generic["responses"]>(
+      error: ErrorResponse<T, "application/json">,
+      data: SuccessResponse<T, "application/json">,
+    ): [Problem, Item] {
+      return [error, data];
+    }
+
+    expectTypeOf(bodies).returns.toEqualTypeOf<[Problem, Item]>();
+  });
+});
