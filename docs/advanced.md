@@ -535,9 +535,10 @@ form the other schema admits it in:
 - A `oneOf` next to the schema's own keywords is intersected with them (and so is an `anyOf`
   with the [`anyof-properties`](./cli.md#anyof-properties) fix), so its `$ref` variants are bases
   too: `{ oneOf: [$ref: Pet], properties: { mode: { const: c } } }` gets `PetMode.c`. A value
-  that one variant does not list may be another's, so it keeps its own form and warns nothing.
-  Where the variants print the value in different forms (`Pet` the enum, another variant a
-  literal), the value gets both (`PetMode.a | "a"`). An inline variant is not read.
+  takes the form of every variant that admits it: each variant's enum members
+  (`IpKind.ip | IdentityKind.identity`), and both (`PetMode.a | "a"`) where one variant prints the
+  enum and another a literal or any string. A value no variant admits keeps its own form and
+  warns nothing. An inline variant is not read.
 - The bases are read through `allOf` chains: `Kitten: allOf: [$ref: Cat, { mode: [a] }]` with
   `Cat: allOf: [$ref: Pet, …]` gets `PetMode.a`, the enum `Cat` itself is typed by. A base whose
   property sits in its own `allOf` item is read too, and a cycle of `allOf` `$ref`s ends.

@@ -823,13 +823,15 @@ The rules, extending the amendment above:
    `DISCRIMINATOR_VALUE_NOT_ALLOWED` stays.
 6. The `$ref` variants of a `oneOf` next to own keywords or `allOf`, and of an `anyOf` there under
    `anyof-properties` (for a `type` list, in its listed types), are bases of the places in those
-   keywords (`BaseSchema.isVariant`), read after the `allOf` items, also inside a base. A value
-   that one variant does not list may be another variant's, so it is never missing there (no
-   warning, own form). The variants of one union may print the value in different forms, so a
-   choice of a variant is always settled against the final types, also without a callback: the
-   intersection reads every variant, and the enum next to literals gives both forms. A union
-   without other keywords is the whole type, and its variants stay the alternatives of a value.
-   Without a callback, only the choices of variants are settled; the others keep their members.
+   keywords (`BaseSchema.variant`), also inside a base. The `allOf` bases decide first; where none
+   types a value in another form, each variant decides on its own (its first part that does, as
+   for `allOf`), and a value takes the form of every variant that admits it: `IpKind.ip |
+   IdentityKind.identity` for `kind: [ip, identity]` next to `oneOf: [Ip, Identity]`, and
+   `PetMode.a | "a"` where one variant prints the enum and another a literal or any string, which
+   is right against each variant. A value no variant admits keeps its form, without a warning (the
+   document leaves the place no value, and another variant may yet be added). A union without
+   other keywords is the whole type, and its variants stay the alternatives of a value. Settlement
+   after callbacks reads these choices as any other.
 
 Known limits, kept on purpose:
 
@@ -843,6 +845,9 @@ Known limits, kept on purpose:
   rc.15, rc.16 and now: the generator does not rewrite a type a callback returned.
 - An inline variant of a union is no base (only `$ref` variants are): its type is printed at a
   location of its own that a base reading cannot name in every holder.
+- A variant's own union is read as more variants of the outer one (a variant key per `$ref`), so
+  a place next to `oneOf: [Mid]` with `Mid: { oneOf: [Pet], mode: { const: c } }` prints
+  `PetMode.c | "c"`: one extra literal that intersects away.
 - A value next to two bases of different forms (`Pet` prints the enum, `Pet2` a literal `"a"`, both
   `allOf` items) is `never` in every form; the place keeps the first base's members, as before.
 
@@ -875,6 +880,17 @@ bound all of these at 5 s. Real documents under `--enum` (median of three): api.
 1.8 s rc.15, 1.4 s rc.16, 1.3 s now; Microsoft Graph 5.0 / 6.0 / 5.6 s; cloudflare.com 3.1 /
 3.1 / 3.3 s; stripe.com 0.63 / 0.64 / 0.65 s. Peak memory on Microsoft Graph under `--enum`:
 1.11 GB rc.15, 1.15 GB rc.16, 1.12 GB now.
+
+With the settlement read at real steps and the `$ref` variants read as bases, the compat corpus
+prints the same as above but for one document: cloudflare.com under every `--enum` set types the
+`kind` of the proxy endpoint request body next to `oneOf: [ip-create, identity-create]` as
+`IpCreateKind | IdentityCreateKind` instead of its own enum, which was `never` against each
+variant. The review specs that keep `null` print as rc.16 does, and the callback repros print as
+rc.16 or better but for the two known limits. Real documents under `--enum` (median of three,
+rc.15 / rc.16 / now, on a busier machine): api.github.com 1.6 / 1.7 / 1.5 s; Microsoft Graph
+5.0 / 5.3 / 5.1 s; cloudflare.com 3.4 / 3.2 / 3.9 s (single runs of rc.16 and this build range
+4.0 to 6.2 s each); stripe.com 0.76 / 0.86 / 0.83 s. Peak memory on Microsoft Graph: 1.14 GB in
+all three; on cloudflare.com 0.98 to 1.08 GB rc.16, 1.08 GB now.
 
 ## Review trigger
 
