@@ -46,6 +46,7 @@ function owner(mapping: Record<string, string>) {
 }
 
 const member = (kind: Record<string, unknown>) => ({ type: "object", properties: { kind } });
+
 describe("discriminator-values fix, a member that allows null", () => {
   const pet = owner({ cat: "Cat", dog: "Dog" });
   const cat = member({ type: "string", enum: ["cat"] });
@@ -83,6 +84,40 @@ describe("discriminator-values fix, a member that allows null", () => {
     const output = await generate({ Pet: pet, Cat: cat, Dog: dog }, FIX, "3.0.3");
 
     expect(schemaText(output, "Dog")).not.toContain(ADDED);
+  });
+});
+
+describe("discriminator-values fix, a member of two owners", () => {
+  const cat = { type: "object", properties: { kind: { const: "cat" }, name: { type: "string" } } };
+  const schemas = {
+    Pet: owner({ cat: "Cat", dog: "Dog" }),
+    Animal: owner({ feline: "Cat" }),
+    Cat: cat,
+    Dog: member({ const: "dog" }),
+  };
+
+  it("openapiTS types the member by the values of both owners", async () => {
+    const output = await generate(schemas, FIX);
+
+    expect(schemaText(output, "Cat")).toContain('kind: "cat" | "feline";');
+    expect(typeErrorsOf(`${output}\n${admitsKind("Cat")}`)).toEqual([]);
+  });
+
+  it("openapiTS types the member alike whatever the owners' order", async () => {
+    const reversed = { Animal: schemas.Animal, Pet: schemas.Pet, Cat: cat, Dog: schemas.Dog };
+
+    const output = await generate(reversed, FIX);
+
+    // The same values; a union lists them in the order the document gives the owners.
+    expect(schemaText(output, "Cat")).toContain('kind: "feline" | "cat";');
+  });
+
+  it("openapiTS joins the owners' values where the member declares none", async () => {
+    const plain = { type: "object", properties: { name: { type: "string" } } };
+
+    const output = await generate({ ...schemas, Cat: plain }, FIX);
+
+    expect(schemaText(output, "Cat")).toContain('kind: "cat" | "feline";');
   });
 });
 

@@ -210,7 +210,7 @@ export interface DiscriminatorScan {
  */
 function applyInferredPatches(state: ScanState): void {
   // A value that a schema declares itself came from a mapping as well.
-  const mapped = new Set([...state.patchedEnums.keys(), ...state.declaredKeys]);
+  const mapped = new Set([...state.patchedEnums.keys(), ...state.declaredPatches.keys()]);
   for (const patch of state.inferredPatches) {
     if (!mapped.has(enumKey(patch)) && patchDiscriminatorEnum(state, patch)) {
       markHandled(state, patch.ref);
@@ -236,7 +236,7 @@ export function findDiscriminators(
     inferredPatches: [],
     otherInferredPatches: [],
     otherProperties: {},
-    declaredKeys: new Set(),
+    declaredPatches: new Map(),
     enumParents: new Map(),
     replacedProperties: new Map(),
   };

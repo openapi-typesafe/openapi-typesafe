@@ -51,8 +51,11 @@ export interface ScanState extends DiscriminatorScanOptions {
   readonly otherInferredPatches: EnumPatch[];
   /** With the fix: the other properties each schema got a value of (`inheritOtherOwners`). */
   readonly otherProperties: Record<string, string[]>;
-  /** With `discriminator-values`: the enum keys that a schema declares itself. */
-  readonly declaredKeys: Set<string>;
+  /**
+   * With `discriminator-values`: a patch of each enum key whose values the schema declares
+   * itself; a later owner's other values compose with them (`patchDiscriminatorEnum`).
+   */
+  readonly declaredPatches: Map<string, EnumPatch>;
   /** With `discriminator-values`: the owner's enum of each added enum, by that enum. */
   readonly enumParents: Map<object, EnumParent>;
   /** The property schema the document declared where an added enum replaced it, by that enum. */
@@ -71,12 +74,10 @@ function patchedSchema(state: ScanState, patch: EnumPatch): SchemaObject | undef
 
 /**
  * With `discriminator-values`: the properties the schema at `patch.ref` declares with exactly
- * these values already, so a patch would only repeat them (#2124); none without the fix.
+ * these values already, so a patch would only repeat them (#2124).
  */
 function declarationsOf(state: ScanState, patch: EnumPatch): readonly DeclaredValues[] {
-  return state.fixes.has(FIX.DISCRIMINATOR_VALUES)
-    ? declaredValues(patchedSchema(state, patch), patch)
-    : [];
+  return declaredValues(patchedSchema(state, patch), patch);
 }
 
 /**
@@ -93,7 +94,7 @@ function useDeclarations(
     requireDeclared(declared, patch.discriminator.propertyName);
     recordEnumParent(state, patch, declared.property, true);
   }
-  state.declaredKeys.add(enumKey(patch));
+  state.declaredPatches.set(enumKey(patch), patch);
 }
 
 /**
@@ -153,16 +154,26 @@ function mergeIntoPatchedEnum(state: ScanState, key: string, values: readonly st
 }
 
 /**
+ * The patch that adds an enum for the key of `patch`: `patch` itself, or, where an earlier owner's
+ * values are declared by the schema (`declaredPatches`), that owner's patch with the values of
+ * both, so the values every owner maps to the schema compose whatever the owners' order.
+ */
+function composedPatch(state: ScanState, key: string, patch: EnumPatch): EnumPatch {
+  const declared = state.declaredPatches.get(key);
+  if (declared === undefined) {
+    return patch;
+  }
+  const added = patch.values.filter((value) => !declared.values.includes(value));
+  return { ...declared, values: [...declared.values, ...added] };
+}
+
+/**
  * Add or replace the discriminator enum in the schema at `patch.ref`. Returns false, with a
  * warning, when that schema is neither an `allOf` nor an object schema. Without the fix every
- * patch adds a property, so two discriminators with different values intersect to `never`.
+ * patch adds a property, so two discriminators with different values intersect to `never`. With
+ * it the values of one property merge into one enum, also with values the schema declares.
  */
 export function patchDiscriminatorEnum(state: ScanState, patch: EnumPatch): boolean {
-  const declarations = declarationsOf(state, patch);
-  if (declarations.length > 0) {
-    useDeclarations(state, patch, declarations);
-    return true;
-  }
   if (!mergesValues(state)) {
     return addDiscriminatorEnum(state, patch) !== null;
   }
@@ -170,7 +181,12 @@ export function patchDiscriminatorEnum(state: ScanState, patch: EnumPatch): bool
   if (mergeIntoPatchedEnum(state, key, patch.values)) {
     return true;
   }
-  const added = addDiscriminatorEnum(state, patch);
+  const declarations = declarationsOf(state, patch);
+  if (declarations.length > 0) {
+    useDeclarations(state, patch, declarations);
+    return true;
+  }
+  const added = addDiscriminatorEnum(state, composedPatch(state, key, patch));
   if (added !== null) {
     state.patchedEnums.set(key, added);
   }

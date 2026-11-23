@@ -990,6 +990,11 @@ discriminator does not allow. A `const` is its value alone. With `--enum`, each 
 a member of the owner's enum, as an added one is (see below); the member's own enum is still
 declared.
 
+A member of two discriminators (one `mapping` gives `Cat` the value `cat`, another `feline`) gets
+both values, whichever owner comes first and also where it declares one of them itself:
+`kind: "cat" | "feline"`. A value its own declaration does not allow is still reported
+(`DISCRIMINATOR_VALUE_NOT_ALLOWED`).
+
 With `--enum` and without the fix, a declared `const` next to the added property is typed by the
 added enum's member (`{ type?: AgentImageType } & { type: AgentImageType }`), so the two do not
 intersect to `never` (see [inherited enums](./advanced.md#inherited-enums)).
