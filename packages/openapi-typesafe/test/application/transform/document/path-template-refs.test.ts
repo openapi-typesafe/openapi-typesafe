@@ -106,6 +106,23 @@ describe("withTemplatePathRefs sharing", () => {
     );
   });
 
+  it("withTemplatePathRefs skips an enumerable key the host added to Object.prototype", () => {
+    // An old library in the host process may add one; it is no part of the IR.
+    Object.defineProperty(Object.prototype, "addedByHost", {
+      value: indexed,
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      const [written] = withTemplatePathRefs([untouched], KEYS);
+
+      expect(written).toBe(untouched);
+    } finally {
+      delete (Object.prototype as Record<string, unknown>).addedByHost;
+    }
+  });
+
   it("withTemplatePathRefs returns a new list the caller may change", () => {
     const declarations = [untouched];
 
