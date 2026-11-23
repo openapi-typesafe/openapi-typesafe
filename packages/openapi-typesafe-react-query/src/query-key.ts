@@ -9,7 +9,13 @@
  * component renders.
  */
 import { bodyKey } from "./body-key.js";
-import { type FoldedHeaders, foldedHeadersKey, foldHeader, headerItems } from "./header-fold.js";
+import {
+  type FoldedHeaders,
+  foldedHeadersKey,
+  foldHeader,
+  headerItems,
+  sendsNothing,
+} from "./header-fold.js";
 import {
   type Ancestors,
   attempt,
@@ -63,11 +69,12 @@ function headerValueKey(value: unknown, ancestors: Ancestors): unknown {
 
 /**
  * Header entries of one level by the headers they send, as the fetch client's `mergeHeaders`
- * merges them (`foldHeader`): `undefined` sends nothing, `null` removes the header, an array
- * appends its items and any other value is one item. Names are folded to lower case in their
- * order: `{ "X-A": "1", "x-a": "2" }` sends `x-a: 2` and the reverse order `x-a: 1`, and both had
- * one key. With `joinsRepeats` (pairs), a name given again appends its value, as `Headers` joins
- * it with `, `. A `null` value stays, as it removes the header.
+ * merges them (`foldHeader`): `undefined` and `[]` send nothing and keep the lower levels' value,
+ * `null` removes the header, an array appends its items and any other value is one item. Names
+ * are folded to lower case in their order: `{ "X-A": "1", "x-a": "2" }` sends `x-a: 2` and the
+ * reverse order `x-a: 1`, and both had one key. With `joinsRepeats` (pairs), a name given again
+ * appends its value, as `Headers` joins it with `, `. A `null` value stays, as it removes the
+ * header.
  */
 function levelHeadersKey(
   entries: Iterable<readonly unknown[]>,
@@ -77,7 +84,7 @@ function levelHeadersKey(
   const sent: FoldedHeaders = new Map();
   for (const [name, value] of entries) {
     const valueKey = headerValueKey(value, ancestors);
-    if (valueKey !== undefined) {
+    if (!sendsNothing(valueKey)) {
       const isAppend = joinsRepeats || Array.isArray(valueKey);
       foldHeader(sent, headerName(name, ancestors), headerItems(valueKey), isAppend);
     }

@@ -174,9 +174,10 @@ describe("queryKeyInit headers by the fetch client's mergeHeaders", () => {
     expect(sent({ [NAME]: "on" }, { [NAME]: ["a"] })).toEqual([[NAME, "a"]]);
   });
 
-  it("queryKeyInit with an empty array has the key of null, which both remove", () => {
-    expect(headersKeyOf({ [NAME]: [] })).toEqual(headersKeyOf({ [NAME]: null }));
-    expect(sent({ [NAME]: "on" }, { [NAME]: [] })).toEqual([]);
+  it("queryKeyInit with an empty array has the key of none, which both keep the client's", () => {
+    expect(headersKeyOf({ [NAME]: [] })).toEqual(headersKeyOf({ [NAME]: undefined }));
+    expect(headersKeyOf({ [NAME]: [] })).not.toEqual(headersKeyOf({ [NAME]: null }));
+    expect(sent({ [NAME]: "on" }, { [NAME]: [] })).toEqual([[NAME, "on"]]);
   });
 
   it("queryKeyInit with Map headers of null and of the text null gives other keys", () => {
