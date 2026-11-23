@@ -13,7 +13,8 @@ const ADDED = "discriminator enum property added by openapi-typesafe";
 
 function documentWith(schemas: Record<string, unknown>, version = "3.1.0"): OpenAPI3 {
   const components = { schemas };
-  return { openapi: version, info: { title: "t", version: "1" }, paths: {}, components } as OpenAPI3;
+  const info = { title: "t", version: "1" };
+  return { openapi: version, info, paths: {}, components } as OpenAPI3;
 }
 
 async function generate(
@@ -40,7 +41,8 @@ function admitsKind(schema: string): string {
 }
 
 function owner(mapping: Record<string, string>) {
-  const mapped = Object.fromEntries(Object.entries(mapping).map(([value, name]) => [value, ref(name).$ref]));
+  const entries = Object.entries(mapping).map(([value, name]) => [value, ref(name).$ref]);
+  const mapped = Object.fromEntries(entries);
   const members = [...new Set(Object.values(mapping))].map(ref);
   return { oneOf: members, discriminator: { propertyName: "kind", mapping: mapped } };
 }

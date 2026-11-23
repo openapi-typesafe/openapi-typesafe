@@ -26,13 +26,18 @@ const cat = (properties: Record<string, unknown>) => ({
   allOf: [ref("Pet"), objectOf(properties)],
 });
 
+const SCHEMAS = "#/components/schemas";
+const PET_PATH = `${SCHEMAS}/Pet`;
 const PET_MODE_PATH = "#/components/schemas/Pet/mode";
 const LITERALS = '"a" | "b" | "c"';
+const LITERALS_RAW = { kind: "raw", text: LITERALS } as const;
 const LITERALS_MARK = "x-literals";
+const MARKED_NAME = { type: "string", [LITERALS_MARK]: true };
 
 function documentWith(schemas: Record<string, unknown>): OpenAPI3 {
   const components = { schemas };
-  return { openapi: "3.1.0", info: { title: "t", version: "1" }, paths: {}, components } as OpenAPI3;
+  const info = { title: "t", version: "1" };
+  return { openapi: "3.1.0", info, paths: {}, components } as OpenAPI3;
 }
 
 async function generate(
@@ -68,17 +73,17 @@ describe("--enum values next to a base a callback replaces", () => {
   };
   const withInlineEnum = { Pet: objectOf({ mode: enumOf(["a", "b", "c"]) }), Cat: withRefEnum.Cat };
 
-  it("openapiTS types a const as its literal where transform replaces the base's enum schema", async () => {
+  it("openapiTS keeps a const literal where transform replaces the base's enum", async () => {
     const output = await generate(withRefEnum, {
       irCallbacks: true,
-      transform: (_schema, meta) => (meta.path === "#/components/schemas/PetMode" ? LITERALS : undefined),
+      transform: (_schema, meta) => (meta.path === `${SCHEMAS}/PetMode` ? LITERALS : undefined),
     });
 
     expect(output).toContain('mode?: "a";');
     expectAdmits(output);
   });
 
-  it("openapiTS types a const as its literal where transform replaces the base's property", async () => {
+  it("openapiTS keeps a const literal where transform replaces Pet.mode", async () => {
     // A property's `transform` gets its object's location, so the schema marks the property.
     const marked = { ...enumOf(["a", "b", "c"]), [LITERALS_MARK]: true };
     const schemas = { Pet: objectOf({ mode: marked }), Cat: withRefEnum.Cat };
@@ -103,7 +108,7 @@ describe("--enum values next to a base a callback replaces", () => {
     expectAdmits(output);
   });
 
-  it("openapiTS types a const as its literal where postTransform replaces the base's property", async () => {
+  it("openapiTS keeps a const literal where postTransform replaces Pet.mode", async () => {
     const output = await generate(withInlineEnum, {
       irCallbacks: true,
       postTransform: (type, meta) => (meta.path === PET_MODE_PATH ? LITERALS : type),
@@ -113,31 +118,33 @@ describe("--enum values next to a base a callback replaces", () => {
     expectAdmits(output);
   });
 
-  it("openapiTS types a const as its literal where transformProperty replaces the base's property", async () => {
+  it("openapiTS keeps a const literal where transformProperty replaces Pet.mode", async () => {
     const output = await generate(withInlineEnum, {
       irCallbacks: true,
       transformProperty: (property, _schema, meta) =>
-        meta.path === PET_MODE_PATH ? { ...property, type: { kind: "raw", text: LITERALS } } : undefined,
+        meta.path === PET_MODE_PATH ? { ...property, type: LITERALS_RAW } : undefined,
     });
 
     expect(output).toContain('mode?: "a";');
     expectAdmits(output);
   });
 
-  it("openapiTS types a const as its literal where transform replaces a base without type", async () => {
-    const schemas = { Pet: { properties: { mode: enumOf(["a", "b", "c"]) } }, Cat: withRefEnum.Cat };
+  it("openapiTS keeps a const literal where transform replaces a base without type", async () => {
+    const pet = { properties: { mode: enumOf(["a", "b", "c"]) } };
+    const schemas = { Pet: pet, Cat: withRefEnum.Cat };
 
     const output = await generate(schemas, {
       irCallbacks: true,
-      transform: (_schema, meta) => (meta.path === "#/components/schemas/Pet" ? `{ mode?: ${LITERALS} }` : undefined),
+      transform: (_schema, meta) => (meta.path === PET_PATH ? `{ mode?: ${LITERALS} }` : undefined),
     });
 
     expect(output).toContain('mode?: "a";');
     expectAdmits(output);
   });
 
-  it("openapiTS types a const as its literal where transform replaces a base's array items", async () => {
-    const items = { type: "object", [LITERALS_MARK]: true, properties: { mode: enumOf(["a", "b", "c"]) } };
+  it("openapiTS keeps a const literal where transform replaces a base's array items", async () => {
+    const properties = { mode: enumOf(["a", "b", "c"]) };
+    const items = { type: "object", [LITERALS_MARK]: true, properties };
     const catItems = { type: "object", properties: { mode: { const: "a" } } };
     const schemas = {
       Pet: objectOf({ list: { type: "array", items } }),
@@ -153,18 +160,18 @@ describe("--enum values next to a base a callback replaces", () => {
     expect(output).not.toContain("Mode.a");
   });
 
-  it("openapiTS types a const as its literal where transformProperty replaces a $ref property", async () => {
+  it("openapiTS keeps a const literal where transformProperty replaces $ref Pet.mode", async () => {
     const output = await generate(withRefEnum, {
       irCallbacks: true,
       transformProperty: (property, _schema, meta) =>
-        meta.path === PET_MODE_PATH ? { ...property, type: { kind: "raw", text: LITERALS } } : undefined,
+        meta.path === PET_MODE_PATH ? { ...property, type: LITERALS_RAW } : undefined,
     });
 
     expect(output).toContain('mode?: "a";');
     expectAdmits(output);
   });
 
-  it("openapiTS keeps the base's members where a callback hands back a copy of the type", async () => {
+  it("openapiTS keeps the base's members where a callback returns a copy of the type", async () => {
     const output = await generate(withInlineEnum, {
       irCallbacks: true,
       postTransform: (type) => ({ ...type }),
@@ -180,17 +187,18 @@ describe("--enum values next to a base a callback replaces", () => {
       Pet: objectOf({ mode: enumOf(["a", "b", "c"]), name: { type: "string" } }),
       Cat: withRefEnum.Cat,
     };
+    const namePath = `${PET_PATH}/name`;
 
     const output = await generate(schemas, {
       irCallbacks: true,
-      transform: (_schema, meta) => (meta.path === "#/components/schemas/Pet/name" ? "Lowercase<string>" : undefined),
+      transform: (_schema, meta) => (meta.path === namePath ? "Lowercase<string>" : undefined),
     });
 
     expect(output).toContain("mode?: PetMode.a;");
     expectAdmits(output);
   });
 
-  it("openapiTS keeps the base's members where a legacy postTransform returns its node", async () => {
+  it("openapiTS keeps the base's members where legacy postTransform returns its node", async () => {
     // Only the base's node goes through TypeScript and back; the place keeps its own IR.
     const output = await generate(withInlineEnum, {
       postTransform: (node, meta) => (meta.path === PET_MODE_PATH ? node : undefined),
@@ -202,7 +210,6 @@ describe("--enum values next to a base a callback replaces", () => {
 });
 
 describe("--enum values next to a base a legacy callback hands back", () => {
-  const PET_PATH = "#/components/schemas/Pet";
   const identityAt =
     (path: string) =>
     (node: ts.TypeNode, meta: { path?: string }): ts.TypeNode | undefined =>
@@ -219,7 +226,7 @@ describe("--enum values next to a base a legacy callback hands back", () => {
     expect(output).toContain("mode?: PetMode.a;");
   });
 
-  it("openapiTS keeps the base's members where a legacy transformProperty returns its node", async () => {
+  it("openapiTS keeps the members where legacy transformProperty returns its node", async () => {
     const info = objectOf({ mode: enumOf(["a", "b", "c"]), tag: { const: "x" } });
     const schemas = {
       Pet: objectOf({ info }),
@@ -235,10 +242,11 @@ describe("--enum values next to a base a legacy callback hands back", () => {
   });
 
   it("openapiTS keeps the base's members where the base holds a parsed callback type", async () => {
-    const parsed = ts.createSourceFile("t.ts", "type T = Brand<string>;", ts.ScriptTarget.ES2022, true);
+    const source = "type T = Brand<string>;";
+    const parsed = ts.createSourceFile("t.ts", source, ts.ScriptTarget.ES2022, true);
     const brand = (parsed.statements[0] as ts.TypeAliasDeclaration).type;
     const schemas = {
-      Pet: objectOf({ mode: enumOf(["a", "b", "c"]), name: { type: "string", [LITERALS_MARK]: true } }),
+      Pet: objectOf({ mode: enumOf(["a", "b", "c"]), name: MARKED_NAME }),
       Cat: cat({ mode: { const: "a" } }),
     };
 
@@ -250,7 +258,7 @@ describe("--enum values next to a base a legacy callback hands back", () => {
     expect(output).toContain("mode?: PetMode.a;");
   });
 
-  it("openapiTS keeps a base's members where a middle base comes back through TypeScript", async () => {
+  it("openapiTS keeps a base's members where a middle base goes through TypeScript", async () => {
     const schemas = {
       Pet: objectOf({ mode: enumOf(["a", "b", "c"]) }),
       Cat: cat({ mode: enumOf(["a", "b"]) }),
@@ -281,7 +289,8 @@ describe("--enum values next to a base a callback copies", () => {
     if (typeof value !== "object" || value === null) {
       return value;
     }
-    const entries = Object.entries(value).filter(([key]) => key !== "enumValues" && key !== "baseEnumChoice");
+    const isNote = (key: string) => key === "enumValues" || key === "baseEnumChoice";
+    const entries = Object.entries(value).filter(([key]) => !isNote(key));
     return Object.fromEntries(entries.map(([key, child]) => [key, withoutNotes(child)]));
   }
 
@@ -305,9 +314,11 @@ describe("--enum values next to a base a callback copies", () => {
       Cat: cat({ mode: { const: "a" } }),
     };
     const { factory } = ts;
-    const literals = factory.createUnionTypeNode(
-      ["a", "b", "c"].map((value) => factory.createLiteralTypeNode(factory.createStringLiteral(value))),
-    );
+    const literalOf = (value: string) => {
+      const text = factory.createStringLiteral(value);
+      return factory.createLiteralTypeNode(text);
+    };
+    const literals = factory.createUnionTypeNode(["a", "b", "c"].map(literalOf));
     const optional = factory.createToken(ts.SyntaxKind.QuestionToken);
     const replaced = factory.createTypeLiteralNode([
       factory.createPropertySignature(undefined, "mode", optional, literals),
@@ -315,7 +326,7 @@ describe("--enum values next to a base a callback copies", () => {
 
     const output = await generate(marked, {
       transform: (schema) => (LITERALS_MARK in schema ? brand : undefined),
-      postTransform: (_node, meta) => (meta.path === "#/components/schemas/Pet" ? replaced : undefined),
+      postTransform: (_node, meta) => (meta.path === PET_PATH ? replaced : undefined),
     });
 
     expect(output).toContain('mode?: "a";');
@@ -323,7 +334,8 @@ describe("--enum values next to a base a callback copies", () => {
 });
 
 describe("--enum values next to a base --exclude-deprecated leaves out", () => {
-  const pet = objectOf({ name: { type: "string" }, legacy: { ...enumOf(["a", "b"]), deprecated: true } });
+  const legacy = { ...enumOf(["a", "b"]), deprecated: true };
+  const pet = objectOf({ name: { type: "string" }, legacy });
 
   it("openapiTS types a const as its literal where the base's property is dropped", async () => {
     const output = await generate(
@@ -350,7 +362,7 @@ describe("--enum values next to a base --exclude-deprecated leaves out", () => {
     expectAdmits(output, "legacy");
   });
 
-  it("openapiTS types a const as its literal where the base's property is a deprecated $ref", async () => {
+  it("openapiTS keeps a const literal where the base's property is a deprecated $ref", async () => {
     const schemas = {
       Legacy: { ...enumOf(["a", "b"]), deprecated: true },
       Pet: objectOf({ legacy: ref("Legacy") }),

@@ -68,7 +68,7 @@ describe("--enum literals narrowing an inherited enum", () => {
     expect(output).toContain("mode?: PetMode.A;");
   });
 
-  it("openapiTS leaves out and names a null of a nullable literal the base does not admit", async () => {
+  it("openapiTS leaves out and names a null of a nullable literal the base lacks", async () => {
     const nullable = { type: ["string", "null"], enum: ["a", null] };
     const schemas = { Pet: pet, Cat: cat({ mode: nullable }) };
 
@@ -110,7 +110,7 @@ describe("--enum literals narrowing an inherited enum", () => {
     expect(warnings).toEqual([]);
   });
 
-  it("openapiTS leaves out and names a null of an own enum the base's enum does not admit", async () => {
+  it("openapiTS leaves out and names a null of an own enum the base's enum lacks", async () => {
     const own = { type: ["string", "null"], enum: ["a", null] };
     const schemas = { Pet: pet, Cat: cat({ mode: own }) };
 

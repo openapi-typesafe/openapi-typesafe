@@ -61,7 +61,8 @@ function isOpenApi30(declaration: Declaration): boolean {
 }
 
 function owner(mapping: Record<string, string>) {
-  const mapped = Object.fromEntries(Object.entries(mapping).map(([value, name]) => [value, ref(name).$ref]));
+  const entries = Object.entries(mapping).map(([value, name]) => [value, ref(name).$ref]);
+  const mapped = Object.fromEntries(entries);
   const members = [...new Set(Object.values(mapping))].map(ref);
   return { oneOf: members, discriminator: { propertyName: "kind", mapping: mapped } };
 }
@@ -96,12 +97,16 @@ async function generated(sample: Case): Promise<string> {
 }
 
 /** One case in a namespace, with a line that fails unless `Cat.kind` is exactly `expected`. */
-function caseSource(output: string, index: number, expected: readonly string[]): string {
-  const union = expected.map((value) => JSON.stringify(value)).join(" | ");
+function caseSource(output: string, index: number, sample: Case): string {
+  const union = expectedValues(sample)
+    .map((value) => JSON.stringify(value))
+    .join(" | ");
   const check = [
     'type Kind = Exclude<components["schemas"]["Cat"]["kind"], undefined>;',
     `type Expected = ${union};`,
-    "type IsExact = [Kind] extends [Expected] ? ([Expected] extends [Kind] ? true : false) : false;",
+    "type IsWithin = [Kind] extends [Expected] ? true : false;",
+    "type IsCovering = [Expected] extends [Kind] ? true : false;",
+    "type IsExact = IsWithin extends true ? IsCovering : false;",
     // The error names the case, so a failure points at the sample that broke.
     `export const exact: IsExact extends true ? true : "Case${index} differs" = true;`,
   ].join("\n");
@@ -112,7 +117,7 @@ describe("discriminator-values fix, seeded property", () => {
   it("openapiTS types a member's property by exactly its owners' and its own values", async () => {
     const samples = fc.sample(CASE, { seed: SEED, numRuns: CASES });
     const outputs = await Promise.all(samples.map(generated));
-    const sources = outputs.map((output, index) => caseSource(output, index, expectedValues(samples[index] as Case)));
+    const sources = outputs.map((text, index) => caseSource(text, index, samples[index] as Case));
 
     const errors = typeErrorsOf(sources.join("\n"));
 
