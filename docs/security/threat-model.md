@@ -139,13 +139,16 @@ token ended up in the job log.
   as written, which may hold a space or a quote (`http://host/my api.yaml?key=…`); free text ends
   a URL at a space, so each place that puts such a name into a message hides its secrets as one
   URL where the message is made: parser and fetch errors, refusals, lint problems, malformed
-  `$ref`s, unsupported keys and every CLI line. In free text a single quote does not end a URL,
-  since the URL standard keeps it in the user info and the path (`https://user:pa'ss@host/…`),
-  and every URL start is read, also one that a list or other text joins to the URL before it
-  (`['http://h/a','http://user:token@h2/b']`); one inside the user info or query of another URL
-  is hidden with it (ADR-033, amendment of 2026-11-23). A backstop pass that does not read URLs
-  then hides any `scheme://…@` user info and any query after a URL that the scan left shown, so a
-  URL written in an unusual way can only show less. A YAML parser's code excerpt, which cuts long
+  `$ref`s, unsupported keys and every CLI line. In free text a URL runs to a space, a double
+  quote or an angle bracket (a single quote stays in it, as the URL standard keeps it in the user
+  info and the path: `https://user:pa'ss@host/…`), and every URL start is read, also one that a
+  list or other text joins to the URL before it (`['http://h/a','http://user:token@h2/b']`). The
+  user info runs to the last `@` before the query, and the query to the fragment or the end of
+  the run, so whatever a list joins after a query without a space is hidden with it (ADR-033,
+  amendment of 2026-11-23). A backstop pass that does not read URLs then hides, in each word, the
+  text from a `:/` or `:\` to the last `@`, and any query after a URL mark, that the scan left
+  shown; it is checked to find nothing in what the scan alone hides. Hiding too much is accepted
+  (`D:\team@x\a.yaml` shows `D:\***@x\a.yaml`). A YAML parser's code excerpt, which cuts long
   lines and may drop a URL's scheme, is hidden by position. Every text in `details` hides URL
   secrets by the same walk as the `cause`. Header values from `redocly.yaml` are never printed.
 - Tests: `test/domain/url-secrets.test.ts`, `test/domain/free-text-urls.test.ts`,

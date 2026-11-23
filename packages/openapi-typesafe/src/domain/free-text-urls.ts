@@ -4,54 +4,46 @@ import {
   mergedRanges,
   rangesBefore,
 } from "./hidden-ranges.js";
-import { BackwardSearch, ForwardSearch } from "./text-search.js";
+import { BackwardSearch, ForwardSearch, literalPattern } from "./text-search.js";
 import { missedUrlSecretRanges } from "./url-secret-backstop.js";
 import { type UrlStart, urlStartsOf } from "./url-starts.js";
 import {
   AUTHORITY_END,
   AUTHORITY_START,
+  FRAGMENT_START,
   QUERY_OR_FRAGMENT,
-  SPECIAL_AUTHORITY_END,
+  QUERY_START,
   SPECIAL_SCHEMES,
+  URL_TRAILERS,
+  USER_INFO_END,
 } from "./url-syntax.js";
 
 /**
  * The URLs in free text (a message, a parser's code excerpt, a log line), with their secrets
  * hidden: the user info and the query of each (url-secrets.ts says why). Free text joins URLs in
- * every way (`'http://a','http://b'`, `http://a,http://b`, a YAML list), so each URL start the
- * loader's rule accepts is read, also one that the text before it would take as part of a URL:
+ * every way (`'http://a','http://b'`, `http://a,http://b`, a YAML list), and a URL may be written
+ * in any way, so the scan reads widely and hides rather than shows (ADR-033):
  * - A URL runs to the first space, double quote or angle bracket, which a serialized URL
  *   percent-encodes. A single quote does not end it, since the URL standard keeps `'` in the user
  *   info and the path (`http://tok:pa'ss@h/x`). Closing punctuation at the end of the run (`.`,
  *   `)`, `]`, a closing `'`) belongs to the message.
- * - A later URL start inside the user info or the query of a URL is hidden with it (a password
- *   may hold `','http://`, a query `?next=http://h/b`). Anywhere else, in the host, the path or
- *   the fragment, it starts a new URL and ends the one before; so does one in the query that
- *   follows a closing quote (`'http://a?k=1','http://b'`), which lists, not queries, put there.
+ * - The user info runs from the authority to the last `@` before the query or the fragment, so a
+ *   user info that holds `/`, `:/` or another URL is hidden whole, and so is a path with an `@`.
+ *   After three or more `/` the authority is empty (`file:///path`, as every stack trace
+ *   writes), so there the user info ends at the last `@` before the next `/`, if the scheme
+ *   and that host parse.
+ * - The query runs to the fragment or the end of the run: whatever a list joins after it without
+ *   a space is hidden with it, since a query may hold `','http://` too.
+ * - A URL start in the host, the path or the fragment starts a new URL and ends the one before.
  * Hiding works on positions of the original text, so a URL read wrongly can only hide more.
  */
 
-const AUTHORITY_START_LENGTH = AUTHORITY_START.length;
 const URL_RUN = /[^\s"<>]*/y;
-/**
- * What the text puts after a URL, not the URL: punctuation that closes a sentence, a bracket or a
- * quote, and the opening of the next item of a list (`'],['`).
- */
-const URL_TRAILERS: ReadonlySet<string> = new Set([
-  ...[".", ",", ":", ";", "!", "?", "'"],
-  ...[")", "]", "}", "(", "[", "{"],
-]);
-const QUOTE = "'";
-/** What a list puts between the closing quote of one URL and the next (`','`, `'];`, `'],['`). */
-const LIST_PUNCTUATION: ReadonlySet<string> = new Set([",", ";", ")", "]", "}", "(", "[", "{"]);
-const AUTHORITY_SLASHES: ReadonlySet<string> = new Set(["/", "\\"]);
-const USER_INFO_END = /@/;
-const QUERY_START = /\?/;
-const FRAGMENT_START = /#/;
-/** User info the URL parser reads as empty: no name and no password (`http://@h`, `http://:@h`). */
+/** User info that holds nothing: no name and no password (`http://@h`, `http://:@h`). */
 const EMPTY_USER_INFO: ReadonlySet<string> = new Set(["", ":"]);
-/** Stands for any user info when a URL is parsed only to read its host. */
-const USER_INFO_PLACEHOLDER = "u@";
+const SLASH_RUN = /[/\\]*/y;
+/** Slashes that leave the authority empty: `file:///path`, `http:///host`. */
+const EMPTY_AUTHORITY = /^\/{3,}$/;
 
 /** One URL read from the text: what it hides, and the next URL start to read. */
 interface ReadUrl {
@@ -72,28 +64,22 @@ interface UrlParts {
 class UrlSecretScan {
   readonly #text: string;
   readonly #starts: readonly UrlStart[];
-  readonly #specialEnds: ForwardSearch;
-  readonly #otherEnds: ForwardSearch;
   readonly #queryOrFragment: ForwardSearch;
+  readonly #authorityEnds: ForwardSearch;
   readonly #queries: ForwardSearch;
   readonly #fragments: ForwardSearch;
-  readonly #specialUserInfo: BackwardSearch;
-  readonly #otherUserInfo: BackwardSearch;
-  readonly #unparsedUserInfo: BackwardSearch;
+  readonly #userInfoEnds: BackwardSearch;
   #runFrom = -1;
   #runEnd = -1;
 
   constructor(text: string) {
     this.#text = text;
     this.#starts = urlStartsOf(text);
-    this.#specialEnds = new ForwardSearch(text, SPECIAL_AUTHORITY_END);
-    this.#otherEnds = new ForwardSearch(text, AUTHORITY_END);
     this.#queryOrFragment = new ForwardSearch(text, QUERY_OR_FRAGMENT);
-    this.#queries = new ForwardSearch(text, QUERY_START);
-    this.#fragments = new ForwardSearch(text, FRAGMENT_START);
-    this.#specialUserInfo = new BackwardSearch(text, USER_INFO_END);
-    this.#otherUserInfo = new BackwardSearch(text, USER_INFO_END);
-    this.#unparsedUserInfo = new BackwardSearch(text, USER_INFO_END);
+    this.#authorityEnds = new ForwardSearch(text, AUTHORITY_END);
+    this.#queries = new ForwardSearch(text, literalPattern(QUERY_START));
+    this.#fragments = new ForwardSearch(text, literalPattern(FRAGMENT_START));
+    this.#userInfoEnds = new BackwardSearch(text, literalPattern(USER_INFO_END));
   }
 
   /** Every part of the text to hide, in order and apart. */
@@ -110,17 +96,14 @@ class UrlSecretScan {
   #readUrl(index: number): ReadUrl {
     const parts = this.#partsOf(index);
     const next = this.#nextUrl(index, parts);
-    const nextIndex = this.#starts[next]?.index ?? this.#text.length;
-    const end =
-      nextIndex < parts.runEnd
-        ? this.#trimmedBefore(nextIndex, parts.authorityStart)
-        : parts.runEnd;
     const hidden: HiddenRange[] = [];
     if (parts.userInfoEnd !== -1) {
       hidden.push({ start: parts.authorityStart, end: parts.userInfoEnd });
     }
-    if (parts.queryStart !== -1 && parts.queryStart < end) {
-      hidden.push({ start: parts.queryStart + 1, end: Math.min(parts.queryEnd, end) });
+    // A URL that starts later, in the host or the path, reads the same query again; the ranges
+    // are merged.
+    if (parts.queryStart !== -1) {
+      hidden.push({ start: parts.queryStart + 1, end: parts.queryEnd });
     }
     return { hidden, next };
   }
@@ -138,38 +121,20 @@ class UrlSecretScan {
 
   /**
    * The next URL start to read after the URL at `index`: the first later one outside its user
-   * info and query, or one in its query after a closing quote. The ones between are hidden with
-   * this URL.
+   * info and query. The ones between are hidden with this URL.
    */
   #nextUrl(index: number, parts: UrlParts): number {
     const hiddenUpTo = Math.max(parts.userInfoEnd, (this.#starts[index] as UrlStart).index + 1);
     let next = index + 1;
     for (; next < this.#starts.length; next++) {
       const at = (this.#starts[next] as UrlStart).index;
-      if (at >= parts.runEnd) {
-        return next;
-      }
       const isInQuery = parts.queryStart !== -1 && at > parts.queryStart && at < parts.queryEnd;
-      const isHidden = at < hiddenUpTo || isInQuery;
-      if (!isHidden || (isInQuery && this.#followsClosingQuote(at, parts.queryStart))) {
+      // The user info and the query end by the end of the run, so a start after it is next.
+      if (at >= hiddenUpTo && !isInQuery) {
         return next;
       }
     }
     return next;
-  }
-
-  /**
-   * Whether `at` follows a quote that closes a URL and the punctuation of a list, with or without
-   * the quote that opens the next one: `','`, `',`, `'];`, `'],['` and the like. A quote alone
-   * does not count: a query value may be quoted (`?k='TOKEN.http://h'`).
-   */
-  #followsClosingQuote(at: number, lowest: number): boolean {
-    const afterPunctuation = this.#text.charAt(at - 1) === QUOTE ? at - 1 : at;
-    let before = afterPunctuation - 1;
-    while (before > lowest && LIST_PUNCTUATION.has(this.#text.charAt(before))) {
-      before--;
-    }
-    return before < afterPunctuation - 1 && this.#text.charAt(before) === QUOTE;
   }
 
   /**
@@ -195,83 +160,74 @@ class UrlSecretScan {
     return trimmed;
   }
 
-  /** After the scheme and the slashes that the URL standard reads before a host. */
+  /**
+   * After the scheme and the slashes that the URL standard reads before a host: any run of `/`
+   * and `\` for a special scheme or a bare `:/`, else `//`, which the loader's rule asks of
+   * every other scheme.
+   */
   #authorityStartOf(start: UrlStart): number {
     const afterScheme = start.urlStart + start.scheme.length;
-    if (!SPECIAL_SCHEMES.has(start.scheme)) {
-      const hasSlashes = this.#text.startsWith(AUTHORITY_START, afterScheme);
-      return hasSlashes ? afterScheme + AUTHORITY_START_LENGTH : afterScheme;
+    const slashes = this.#slashesAt(afterScheme);
+    if (start.scheme === "" || SPECIAL_SCHEMES.has(start.scheme) || EMPTY_AUTHORITY.test(slashes)) {
+      return afterScheme + slashes.length;
     }
-    let position = afterScheme;
-    while (AUTHORITY_SLASHES.has(this.#text.charAt(position))) {
-      position++;
-    }
-    return position;
+    return afterScheme + AUTHORITY_START.length;
+  }
+
+  /** The run of `/` and `\` at `position`. */
+  #slashesAt(position: number): string {
+    SLASH_RUN.lastIndex = position;
+    return SLASH_RUN.exec(this.#text)?.[0] ?? "";
   }
 
   /**
-   * Where the user info of the URL ends, its last `@`, or -1: as the URL parser reads the
-   * authority when the URL parses, else everything to the last `@` before the query
-   * (url-secrets.ts).
+   * Where the user info of the URL ends, or -1: its last `@` before the query or the fragment;
+   * after an empty authority, its last `@` before the first slash when the URL parses so.
    */
   #userInfoEnd(index: number, authorityStart: number, runEnd: number): number {
     const start = this.#starts[index] as UrlStart;
-    const isSpecial = SPECIAL_SCHEMES.has(start.scheme);
-    const ends = isSpecial ? this.#specialEnds : this.#otherEnds;
-    const authorityEnd = Math.min(ends.at(authorityStart), runEnd);
-    const userInfo = isSpecial ? this.#specialUserInfo : this.#otherUserInfo;
-    const at = userInfo.before(authorityEnd);
-    const parsedEnd = at < authorityStart ? -1 : at;
-    const hostStart = parsedEnd === -1 ? authorityStart : parsedEnd + 1;
-    // A URL start in the host cuts what is read of it, and a cut host may parse where the whole
-    // one would not (`http://tokhttp:SECRET/x@h`), so a cut authority counts as one that does not.
-    const hostEnd = this.#nextStartFrom(index, hostStart);
-    const isWhole = hostEnd >= authorityEnd;
-    if (isWhole && this.#parses(start.scheme, hostStart, authorityEnd, parsedEnd !== -1)) {
-      const text = this.#text.slice(authorityStart, Math.max(parsedEnd, authorityStart));
-      return parsedEnd === -1 || EMPTY_USER_INFO.has(text) ? -1 : parsedEnd;
+    let end = Math.min(this.#queryOrFragment.at(authorityStart), runEnd);
+    if (EMPTY_AUTHORITY.test(this.#slashesAt(start.urlStart + start.scheme.length))) {
+      const authorityEnd = Math.min(this.#authorityEnds.at(authorityStart), runEnd);
+      end = this.#parses(start, authorityStart, authorityEnd) ? authorityEnd : end;
     }
-    const unparsedEnd = Math.min(this.#queryOrFragment.at(authorityStart), runEnd);
-    const unparsed = this.#unparsedUserInfo.before(unparsedEnd);
-    return unparsed < authorityStart ? -1 : unparsed;
+    const at = this.#userInfoEnds.before(end);
+    if (at < authorityStart) {
+      return -1;
+    }
+    return EMPTY_USER_INFO.has(this.#text.slice(authorityStart, at)) ? -1 : at;
   }
 
   /**
-   * Where the first URL start after `index` at or after `from` is. A host is read only up to it:
-   * a URL start there ends this URL, and reading the host to its end for every start in one run
-   * would make the scan quadratic.
+   * Whether the URL's scheme and empty-authority host parse. Such hosts never overlap: each one
+   * ends at the first `/`, and the next one starts after its own slashes, so all are read once.
    */
-  #nextStartFrom(index: number, from: number): number {
-    let next = index + 1;
-    while (next < this.#starts.length && (this.#starts[next] as UrlStart).index < from) {
-      next++;
-    }
-    return this.#starts[next]?.index ?? this.#text.length;
-  }
-
-  /**
-   * Whether a URL of this scheme, with user info or not, and this host (and port) parses: the
-   * rest of a URL never makes it fail, and the user info only by being there (`file:`). A bare
-   * `://` has no scheme, so it never parses.
-   */
-  #parses(scheme: string, hostStart: number, hostEnd: number, hasUserInfo: boolean): boolean {
-    const host = this.#text.slice(hostStart, Math.max(hostStart, hostEnd));
-    const userInfo = hasUserInfo ? USER_INFO_PLACEHOLDER : "";
-    return URL.canParse(`${scheme}${AUTHORITY_START}${userInfo}${host}`);
+  #parses(start: UrlStart, authorityStart: number, authorityEnd: number): boolean {
+    const authority = this.#text.slice(authorityStart, authorityEnd);
+    return URL.canParse(`${start.scheme}${AUTHORITY_START}${authority}`);
   }
 }
 
 /**
- * The parts of the text that hold the user info or the query of a URL, in order and apart: what
- * the scan finds, and what the backstop pass (url-secret-backstop.ts) still finds in the text the
- * scan made, so what the backstop guarantees holds whatever the scan reads.
+ * The parts of the text that the scan alone hides, in order and apart. The scan yields them so;
+ * they are merged all the same, so the backstop does not depend on how the scan reads.
  */
-export function urlSecretRanges(text: string): HiddenRange[] {
-  // The scan yields its ranges in order and apart; they are merged all the same, so the backstop
-  // does not depend on how the scan reads.
-  const scanned = mergedRanges(new UrlSecretScan(text).hiddenRanges());
+export function scannedUrlSecretRanges(text: string): HiddenRange[] {
+  return mergedRanges(new UrlSecretScan(text).hiddenRanges());
+}
+
+/**
+ * `scanned`, and what the backstop pass (url-secret-backstop.ts) still finds in the text with
+ * `scanned` hidden, as ranges of `text`: what the backstop guarantees holds whatever was scanned.
+ */
+export function backedUpRanges(text: string, scanned: readonly HiddenRange[]): HiddenRange[] {
   const missed = missedUrlSecretRanges(applyHiddenRanges(text, scanned));
   return mergedRanges([...scanned, ...rangesBefore(scanned, missed)]);
+}
+
+/** The parts of the text that hold the user info or the query of a URL, in order and apart. */
+export function urlSecretRanges(text: string): HiddenRange[] {
+  return backedUpRanges(text, scannedUrlSecretRanges(text));
 }
 
 /** The text with the user info and the query of every URL in it replaced by `***`. */

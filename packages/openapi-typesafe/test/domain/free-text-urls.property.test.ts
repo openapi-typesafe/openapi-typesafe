@@ -1,7 +1,8 @@
 import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import { ERROR_CODES, OpenAPITypesafeError } from "../../src/domain/errors.js";
-import { redactUrlSecrets } from "../../src/domain/free-text-urls.js";
+import { redactUrlSecrets, scannedUrlSecretRanges } from "../../src/domain/free-text-urls.js";
+import { applyHiddenRanges } from "../../src/domain/hidden-ranges.js";
 import { hasUrlScheme } from "../../src/domain/location-text.js";
 import { missedUrlSecretRanges } from "../../src/domain/url-secret-backstop.js";
 
@@ -34,13 +35,7 @@ const WRITTEN_PIECES = [
   ...["http://", "https:", "://", "1http:", "-https:", "yhttp:", "s3://", "file:", "ftp:"],
   ...["%40", "%", "[::1]", "[", ":8080", ":9://", "\\", "//", "/", "@", "?", "#", "é"],
 ];
-const WRITTEN_SLASHES = ["//", "//", "/", "\\", "", "///", "/\\"];
-/**
- * What the text holds before the secret when a URL's own user info or query looks like the end of
- * one URL in a list and the start of the next (`?k=a'],['s3://SECRET`): free text can not tell
- * the two apart, so the redaction reads a list (ADR-033).
- */
-const LIST_LOOKALIKE = /'[,;)\]}([{]+/;
+const WRITTEN_SLASHES = ["//", "//", "/", "\\", "", "///", "/\\", "//\\", "////"];
 const URL_SCHEME = /^[a-z][a-z\d+.-]*:/i;
 const SPECIAL_SCHEMES: ReadonlySet<string> = new Set([
   "file:",
@@ -185,10 +180,7 @@ function secretsOf(url: string, markers: readonly string[]): string[] {
     parsed === null
       ? unparsedSecretParts(url)
       : `${parsed.username}:${parsed.password}${parsed.search}`;
-  return markers.filter((marker) => {
-    const before = url.slice(0, url.indexOf(marker));
-    return secretParts.includes(marker) && !LIST_LOOKALIKE.test(before);
-  });
+  return markers.filter((marker) => secretParts.includes(marker));
 }
 
 function writtenMessageOf(random: () => number): WrittenUrl {
@@ -239,13 +231,13 @@ describe("redactUrlSecrets (property)", () => {
     expect(leaks).toEqual([]);
   });
 
-  it("the backstop finds nothing more in what redactUrlSecrets shows", () => {
+  it("the backstop finds nothing in what the scan alone hides", () => {
     const random = randomSource(SEED + 3);
     const missed: string[] = [];
 
     for (let count = 0; count < MESSAGES; count++) {
       const message = count % 2 === 0 ? messageOf(random) : writtenMessageOf(random).url;
-      const shown = redactUrlSecrets(message);
+      const shown = applyHiddenRanges(message, scannedUrlSecretRanges(message));
       if (missedUrlSecretRanges(shown).length > 0) {
         missed.push(`${JSON.stringify(message)} -> ${JSON.stringify(shown)}`);
       }

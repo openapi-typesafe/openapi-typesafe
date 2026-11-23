@@ -78,9 +78,15 @@ function hiddenWindow(mark: ExcerptMark, line: SourceLine, window: SourceLine): 
   return `${shown}${mark.buffer.slice(shownUpTo, window.end)}`.replace(TAB, SHOWN_TAB);
 }
 
+/** The mark and its parsed text split into lines, which every excerpt line reads. */
+interface SplitMark {
+  readonly mark: ExcerptMark;
+  readonly lines: readonly SourceLine[];
+}
+
 /** One excerpt line as the parser cuts it, with its secrets hidden, or `***` if it differs. */
-function hiddenExcerptLine(mark: ExcerptMark, lineNumber: number, shownText: string): string {
-  const lines = sourceLinesOf(mark.buffer);
+function hiddenExcerptLine(split: SplitMark, lineNumber: number, shownText: string): string {
+  const { mark, lines } = split;
   const line = lines[lineNumber];
   const markLine = lines[mark.line];
   if (line === undefined || markLine === undefined) {
@@ -107,6 +113,7 @@ function hiddenExcerptLine(mark: ExcerptMark, lineNumber: number, shownText: str
 
 /** The excerpt of the mark with the URL secrets of its lines hidden. */
 export function hideExcerptSecrets(mark: ExcerptMark): string {
+  const split = { mark, lines: sourceLinesOf(mark.buffer) };
   return mark.snippet
     .split("\n")
     .map((excerptLine) => {
@@ -115,7 +122,7 @@ export function hideExcerptSecrets(mark: ExcerptMark): string {
         return excerptLine;
       }
       const [, indent = "", lineNumber = "", text = ""] = match;
-      const shown = hiddenExcerptLine(mark, Number(lineNumber) - 1, text);
+      const shown = hiddenExcerptLine(split, Number(lineNumber) - 1, text);
       return `${indent}${lineNumber}${LINE_NUMBER_SEPARATOR}${shown}`;
     })
     .join("\n");

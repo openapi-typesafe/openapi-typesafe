@@ -34,12 +34,6 @@ function redactedArray(array: readonly unknown[], walk: Walk): readonly unknown[
   return items.every((item, index) => item === array[index]) ? array : items;
 }
 
-/**
- * A copy of `value` with the same prototype, its own properties (`message`, `stack`, `code`,
- * `input`, a nested `cause` or object) with URL secrets hidden, or `value` itself when none of
- * them holds one. Each property is read through its getter (V8 keeps `stack` behind one) and
- * copied as a value.
- */
 /** The parser mark whose excerpt `value` shows: the value itself, or its `mark`. */
 function excerptMarkOf(value: object): ExcerptMark | undefined {
   if (isExcerptMark(value)) {
@@ -49,17 +43,38 @@ function excerptMarkOf(value: object): ExcerptMark | undefined {
   return isExcerptMark(mark) ? mark : undefined;
 }
 
-/** The property with the excerpt in it, if any, in its hidden form. */
-function withExcerptHidden(property: unknown, mark: ExcerptMark | undefined): unknown {
-  if (mark === undefined || typeof property !== "string" || mark.snippet === "") {
-    return property;
-  }
-  return property.replaceAll(mark.snippet, hideExcerptSecrets(mark));
+/** A code excerpt as the parser shows it, and in its hidden form. */
+interface Excerpt {
+  readonly shown: string;
+  readonly hidden: string;
 }
 
+/** The excerpt that `value` shows, if any, hidden once for all its properties. */
+function excerptOf(value: object): Excerpt | undefined {
+  const mark = excerptMarkOf(value);
+  if (mark === undefined || mark.snippet === "") {
+    return undefined;
+  }
+  return { shown: mark.snippet, hidden: hideExcerptSecrets(mark) };
+}
+
+/** The property with the excerpt in it, if any, in its hidden form. */
+function withExcerptHidden(property: unknown, excerpt: Excerpt | undefined): unknown {
+  if (excerpt === undefined || typeof property !== "string") {
+    return property;
+  }
+  return property.replaceAll(excerpt.shown, excerpt.hidden);
+}
+
+/**
+ * A copy of `value` with the same prototype, its own properties (`message`, `stack`, `code`,
+ * `input`, a nested `cause` or object) with URL secrets hidden, or `value` itself when none of
+ * them holds one. Each property is read through its getter (V8 keeps `stack` behind one) and
+ * copied as a value.
+ */
 function redactedObject(value: object, walk: Walk): object {
   const inner = deeper(walk, value);
-  const mark = excerptMarkOf(value);
+  const excerpt = excerptOf(value);
   // An error is copied as a real error, so `util.inspect` and `util.types.isNativeError` treat
   // the copy as one.
   const copy: object =
@@ -69,7 +84,7 @@ function redactedObject(value: object, walk: Walk): object {
   let isChanged = false;
   for (const key of Reflect.ownKeys(value)) {
     const property: unknown = Reflect.get(value, key);
-    const shown = redactedValue(withExcerptHidden(property, mark), inner);
+    const shown = redactedValue(withExcerptHidden(property, excerpt), inner);
     isChanged ||= shown !== property;
     const enumerable = Object.getOwnPropertyDescriptor(value, key)?.enumerable === true;
     Object.defineProperty(copy, key, {

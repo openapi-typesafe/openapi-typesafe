@@ -5,27 +5,13 @@ import { AUTHORITY_START } from "./url-syntax.js";
 
 /**
  * Where a URL may start: a scheme at the start of a run of scheme characters, so a scheme is
- * never read from the middle of a word, or a `://` that no scheme of two or more characters
- * starts (`1http://h`, `a://h`).
+ * never read from the middle of a word, or a `:` with a slash or backslash after it that no such
+ * scheme starts (`1http://h`, `a://h`, `C:\dir`).
  */
-const URL_START = /(?<![a-z\d+.-])[a-z][a-z\d+.-]+:|:\/\//gi;
-const BARE_AUTHORITY_START = "://";
+const URL_START = /(?<![a-z\d+.-])[a-z][a-z\d+.-]+:|:[/\\]/gi;
+const BARE_AUTHORITY_START = /^:[/\\]$/;
+const AUTHORITY_SLASHES: ReadonlySet<string> = new Set(["/", "\\"]);
 const AUTHORITY_START_LENGTH = AUTHORITY_START.length;
-
-/** A place where a URL starts: `scheme` is in lowercase, empty for a bare `://`. */
-export interface UrlStart {
-  readonly index: number;
-  readonly urlStart: number;
-  readonly scheme: string;
-}
-
-/** Whether a URL starts at `index` of the text: a scheme by the loader's rule, or a `://`. */
-function isUrlStart(text: string, start: string, index: number): boolean {
-  // The scheme and the two characters after it are all that the rule reads; a longer slice for
-  // each candidate would make the scan quadratic.
-  const end = index + start.length + AUTHORITY_START_LENGTH;
-  return start === BARE_AUTHORITY_START || hasUrlScheme(text.slice(index, end));
-}
 
 /**
  * A scheme the loader reads without `//`, wherever it stands: text glued to a URL (`yhttp:h/x`,
@@ -33,15 +19,35 @@ function isUrlStart(text: string, start: string, index: number): boolean {
  */
 const READ_SCHEME = /(?:https?|file):/gi;
 
-/** The URL start of a match of `URL_START`, if a URL starts there. */
+/** A place where a URL starts: `scheme` is in lowercase, empty for a bare `:/` or `:\`. */
+export interface UrlStart {
+  readonly index: number;
+  readonly urlStart: number;
+  readonly scheme: string;
+}
+
+/** A start at a bare `:` with slashes after it: what follows them reads as an authority. */
+function bareStartAt(colon: number): UrlStart {
+  return { index: colon, urlStart: colon + 1, scheme: "" };
+}
+
+/**
+ * The URL start of a match of `URL_START`: a scheme by the loader's rule, or else the colon of
+ * the match when a slash or backslash follows it (`node:/x`), as any `:/` in free text may name
+ * an authority.
+ */
 function urlStartOf(text: string, start: string, index: number): UrlStart | undefined {
-  if (!isUrlStart(text, start, index)) {
-    return undefined;
+  if (BARE_AUTHORITY_START.test(start)) {
+    return bareStartAt(index);
   }
-  // A bare `://` keeps its colon outside the URL, so the rest reads as an authority after `//`.
-  const isBare = start === BARE_AUTHORITY_START;
-  const urlStart = isBare ? index + 1 : index;
-  return { index, urlStart, scheme: isBare ? "" : start.toLowerCase() };
+  // The scheme and the two characters after it are all that the rule reads; a longer slice for
+  // each candidate would make the scan quadratic.
+  const end = index + start.length + AUTHORITY_START_LENGTH;
+  if (hasUrlScheme(text.slice(index, end))) {
+    return { index, urlStart: index, scheme: start.toLowerCase() };
+  }
+  const colon = index + start.length - 1;
+  return AUTHORITY_SLASHES.has(text.charAt(colon + 1)) ? bareStartAt(colon) : undefined;
 }
 
 /** The URL starts by `URL_START`, in order. */
@@ -56,17 +62,38 @@ function schemeStartsOf(text: string): UrlStart[] {
   return starts;
 }
 
-/**
- * Every place in the text where a URL starts, in order. A read scheme inside another start
- * (`http://`, `xhttp://`) reads the same authority again, which only hides the same parts.
- */
-export function urlStartsOf(text: string): UrlStart[] {
-  const readStarts = Array.from(text.matchAll(READ_SCHEME), (match) => ({
+/** The read schemes of the text, in order. */
+function readStartsOf(text: string): UrlStart[] {
+  return Array.from(text.matchAll(READ_SCHEME), (match) => ({
     index: match.index,
     urlStart: match.index,
     scheme: match[0].toLowerCase(),
   }));
-  return [...schemeStartsOf(text), ...readStarts].sort(
-    (first, second) => first.index - second.index,
-  );
+}
+
+/**
+ * Every place in the text where a URL starts, in order, one per index. A read scheme inside a
+ * longer scheme (`xhttp://`) reads the same authority again, which only hides the same parts.
+ */
+export function urlStartsOf(text: string): UrlStart[] {
+  const schemeStarts = schemeStartsOf(text);
+  const readStarts = readStartsOf(text);
+  const starts: UrlStart[] = [];
+  let scheme = 0;
+  let read = 0;
+  while (scheme < schemeStarts.length || read < readStarts.length) {
+    const fromScheme = schemeStarts[scheme];
+    const fromRead = readStarts[read];
+    const schemeIndex = fromScheme?.index ?? Number.POSITIVE_INFINITY;
+    const readIndex = fromRead?.index ?? Number.POSITIVE_INFINITY;
+    if (schemeIndex <= readIndex) {
+      starts.push(fromScheme as UrlStart);
+      scheme++;
+      read += schemeIndex === readIndex ? 1 : 0;
+    } else {
+      starts.push(fromRead as UrlStart);
+      read++;
+    }
+  }
+  return starts;
 }

@@ -4,6 +4,13 @@
  * a fixed number of times: the scan of free text for URLs stays linear (url-secrets.ts).
  */
 
+const PATTERN_SYNTAX = /[.*+?^${}()|[\]\\/]/g;
+
+/** A pattern that matches `text` as it is, so a search can look for a fixed piece of syntax. */
+export function literalPattern(text: string): RegExp {
+  return new RegExp(text.replace(PATTERN_SYNTAX, "\\$&"));
+}
+
 /** Where the next match of a pattern is, at or after a position. */
 export class ForwardSearch {
   readonly #text: string;

@@ -25,5 +25,14 @@ export const AUTHORITY_END = /[/?#]/;
 /** Where an authority that does not parse ends: everything to the query counts. */
 export const QUERY_OR_FRAGMENT = /[?#]/;
 
+/**
+ * What free text puts after a URL, not the URL: punctuation that closes a sentence, a bracket or
+ * a quote, and the opening of the next item of a list (`'],['`).
+ */
+export const URL_TRAILERS: ReadonlySet<string> = new Set([
+  ...[".", ",", ":", ";", "!", "?", "'"],
+  ...[")", "]", "}", "(", "[", "{"],
+]);
+
 /** What a hidden part of a URL shows. */
 export const HIDDEN = "***";
