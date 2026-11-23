@@ -40,7 +40,7 @@ export function countingReads<T extends object>(input: T): CountedInput<T> {
 }
 
 /** The size of the small input; the large one is {@link GROWTH_FACTOR} times larger. */
-export const SMALL_SIZE = 40;
+export const SMALL_SIZE = 100;
 export const GROWTH_FACTOR = 4;
 /**
  * The largest allowed ratio of reads between the two sizes. A linear step reads about

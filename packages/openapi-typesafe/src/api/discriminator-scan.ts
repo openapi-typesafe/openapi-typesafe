@@ -21,6 +21,7 @@ import {
   patchDiscriminatorEnum,
   recordEnumParent,
   type ScanState,
+  valuesMappedTo,
 } from "./discriminator-patch.js";
 import { resolveDocumentRef, walkDocument } from "./document-refs.js";
 
@@ -72,7 +73,7 @@ function patchMappedSchemas(
   discriminator: Omit<EnumPatch, "ref" | "values">,
 ): void {
   for (const [ref, { inferred, defined }] of Object.entries(mapping)) {
-    const isSkipped = !mergesValues(state) && state.refsHandled.includes(ref);
+    const isSkipped = !mergesValues(state) && state.handledRefs.has(ref);
     if (isSkipped || (!inferred && !defined)) {
       continue;
     }
@@ -108,13 +109,6 @@ function collectDiscriminator(
     addDefinedMapping(mapping, discriminator.mapping);
   }
   patchMappedSchemas(state, mapping, { discriminator, discriminatorRef });
-}
-
-/** The mapping keys of `discriminator` that point at `ref`. */
-function valuesMappedTo(discriminator: DiscriminatorObject, ref: string): string[] {
-  return Object.entries(discriminator.mapping ?? {})
-    .filter(([, mappedRef]) => canonicalRef(mappedRef) === ref)
-    .map(([mappedValue]) => mappedValue);
 }
 
 /**
@@ -162,7 +156,7 @@ function inheritFromRef(state: ScanState, parentRef: string, ref: string): boole
   if (!discriminator) {
     return false;
   }
-  const values = valuesMappedTo(discriminator, ref);
+  const values = valuesMappedTo(state, discriminator, ref);
   const patch = { ref, values, discriminator, discriminatorRef: parentRef };
   if (values.length > 0 && patchDiscriminatorEnum(state, patch)) {
     markHandled(state, ref);
@@ -240,6 +234,8 @@ export function findDiscriminators(
     objects: {},
     owners: new Set(),
     refsHandled: [],
+    handledRefs: new Set(),
+    mappedValues: new WeakMap(),
     patchedEnums: new Map(),
     inferredPatches: [],
     otherInferredPatches: [],
