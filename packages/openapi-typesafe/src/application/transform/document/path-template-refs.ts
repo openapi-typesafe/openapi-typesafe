@@ -188,7 +188,9 @@ function rewrittenChildren(
   keys: ReadonlyMap<string, string>,
 ): Readonly<Record<string, unknown>> {
   let copy: Record<string, unknown> | null = null;
-  for (const key of Object.keys(node)) {
+  // `for...in` lists the keys without a new array per node; IR nodes are plain objects, which
+  // inherit no enumerable key.
+  for (const key in node) {
     const child = node[key];
     // `origin` holds the compiler node a raw type was printed from; it is not IR. A text or a
     // number holds no index, so it is not visited.
