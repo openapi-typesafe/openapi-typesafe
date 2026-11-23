@@ -9,7 +9,10 @@ import type { PlacedText } from "./word-places.js";
  * and the line break taken off; empty and comment lines inside a continued instruction are left
  * out; and the here-document bodies of `RUN`, `COPY` and `ADD` follow their line. Each
  * instruction is one text, each character placed where it is written, so every instruction, in
- * shell or exec form, reads its words by one rule whatever the escape character.
+ * shell or exec form, reads its words by one rule whatever the escape character. `ONBUILD RUN …`
+ * holds an instruction that an image built `FROM` this one runs: it is read as that instruction,
+ * its text from the held keyword on, so its shell and exec forms, flags and here-documents are
+ * read as they are without `ONBUILD`.
  */
 
 const DEFAULT_ESCAPE = "\\";
@@ -20,6 +23,8 @@ const LINE_BREAK = "\n";
 const CARRIAGE_RETURN = "\r";
 const COMMENT = "#";
 const KEYWORD_RE = /^[ \t]*(\S+)/;
+/** The trigger keyword that holds another instruction, with the blanks after it. */
+const TRIGGER_RE = /^[ \t]*ONBUILD[ \t]+/;
 /** The instructions that Docker gives here-documents to. */
 const HEREDOC_INSTRUCTIONS: ReadonlySet<string> = new Set(["RUN", "COPY", "ADD"]);
 
@@ -37,10 +42,14 @@ export function escapeCharacter(text: string): string {
   return DEFAULT_ESCAPE;
 }
 
-/** One instruction: its keyword as written (`RUN`), and its text from the start of its line. */
+/**
+ * One instruction: its keyword as written (`RUN`), and its text from the start of its line; for
+ * one that `ONBUILD` holds, from its own keyword on, and `isTriggered`.
+ */
 export interface DockerInstruction {
   readonly keyword: string;
   readonly text: PlacedText;
+  readonly isTriggered: boolean;
 }
 
 /** A line of the file: where it starts and where its text ends, before its line break. */
@@ -117,9 +126,23 @@ function lineIndexAt(lines: readonly Line[], from: number, offset: number): numb
   return found === -1 ? lines.length : found;
 }
 
+/** The length of the `ONBUILD` that starts an instruction's text, 0 for none. */
+const triggerLength = (text: string): number => TRIGGER_RE.exec(text)?.[0].length ?? 0;
+
+/** The keyword of an instruction, the held one for `ONBUILD`. */
+const keywordOf = (text: string): string =>
+  KEYWORD_RE.exec(text.slice(triggerLength(text)))?.[1] ?? "";
+
+/** An instruction read, its text without the `ONBUILD` that holds it. */
+function instructionOf(keyword: string, { text, offsets }: TextBuilder): DockerInstruction {
+  const start = triggerLength(text);
+  const held = { text: text.slice(start), offsets: offsets.slice(start) };
+  return { keyword, text: held, isTriggered: start > 0 };
+}
+
 /** Adds the here-document bodies that an instruction opens; the index of the line after them. */
 function withBodies(text: string, lines: readonly Line[], read: ReturnType<typeof instructionAt>) {
-  const keyword = KEYWORD_RE.exec(read.builder.text)?.[1] ?? "";
+  const keyword = keywordOf(read.builder.text);
   const pending = HEREDOC_INSTRUCTIONS.has(keyword) ? openHeredocs(read.builder.text) : [];
   const bodyStart = lines[read.next]?.start;
   if (pending.length === 0 || bodyStart === undefined) {
@@ -143,7 +166,7 @@ export function dockerInstructions(text: string): DockerInstruction[] {
     }
     const read = instructionAt(text, lines, index, escapeMark);
     const { keyword, next } = withBodies(text, lines, read);
-    instructions.push({ keyword, text: read.builder });
+    instructions.push(instructionOf(keyword, read.builder));
     index = next;
   }
   return instructions;

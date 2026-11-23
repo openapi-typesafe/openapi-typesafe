@@ -9,6 +9,8 @@ import type { ShellWord } from "./shell-words.js";
  * stage the last of each counts; a stage `FROM` an earlier one inherits its entrypoint, and its
  * command too unless it sets an entrypoint of its own. Only exec forms pair: a shell-form
  * entrypoint ignores the command, and a shell-form command would give `/bin/sh -c …` as arguments.
+ * An `ONBUILD CMD` or `ONBUILD ENTRYPOINT` sets the container of an image built `FROM` this
+ * one, which the file does not show, so it is read alone, as written.
  */
 
 /** The words of one exec-form array, each placed where it is written. */
@@ -45,9 +47,10 @@ interface Stage {
 /** The stages of a Dockerfile with the last entrypoint and command each sets. */
 function dockerStages(instructions: readonly FormInstruction[]): Stage[] {
   const stages: Stage[] = [];
-  for (const { keyword, text, form } of instructions) {
-    const stage = stages.at(-1);
-    if (keyword === FROM) {
+  for (const { keyword, text, form, isTriggered } of instructions) {
+    // Docker refuses `ONBUILD FROM`, so only an instruction of this image starts a stage.
+    const stage = isTriggered ? undefined : stages.at(-1);
+    if (keyword === FROM && !isTriggered) {
       const from = FROM_RE.exec(text.text);
       const name = from?.[2]?.toLowerCase();
       stages.push({ base: from?.[1] ?? "", name, entrypoint: undefined, command: undefined });
