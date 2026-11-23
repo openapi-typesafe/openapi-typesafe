@@ -4,14 +4,22 @@ import {
   templateKeyTypes,
   withTemplatePathRefs,
 } from "../../../../src/application/transform/document/path-template-refs.js";
-import { irIndexedAccess, irReference, irString } from "../../../../src/domain/ir/constructors.js";
+import {
+  irArray,
+  irIndexedAccess,
+  irRaw,
+  irReference,
+  irString,
+  irUnion,
+} from "../../../../src/domain/ir/constructors.js";
 import type { IrDeclaration, IrType } from "../../../../src/domain/ir/nodes.js";
 import type { PathItemObject } from "../../../../src/domain/openapi/path-item-object.js";
 import type { SchemaTypeName } from "../../../../src/domain/openapi/schema-object.js";
 import { fakeTransformContext } from "../../../fakes/transform-context.js";
 
 const URL = "/items/{id}";
-const KEYS = new Map([[URL, `\`/items/\${number}\``]]);
+const TEMPLATE = `\`/items/\${number}\``;
+const KEYS = new Map([[URL, TEMPLATE]]);
 
 function alias(type: IrType): IrDeclaration {
   return { kind: "typeAlias", name: "A", isExported: false, type, comments: [] };
@@ -51,6 +59,57 @@ describe("withTemplatePathRefs", () => {
     expect(rewritten(irReference("paths", [irReference("paths")]))).toBe(
       'type A = paths<paths>["/items/{id}"];',
     );
+  });
+});
+
+describe("withTemplatePathRefs sharing", () => {
+  const kept = irReference("Other");
+  const untouched = alias(irUnion([irReference("components"), kept]));
+  const indexed = irIndexedAccess(irReference("paths"), irString(URL, "json"));
+  const origin = {
+    kind: "indexedAccess",
+    object: irReference("paths"),
+    index: irString(URL, "json"),
+  };
+
+  it("withTemplatePathRefs returns a declaration without such an index as it is", () => {
+    const declarations = [untouched, alias(irRaw("X", origin))];
+
+    const [first, second] = withTemplatePathRefs(declarations, KEYS);
+
+    expect(first).toBe(untouched);
+    expect(second).toBe(declarations[1]);
+  });
+
+  it("withTemplatePathRefs copies only the path to a rewritten index", () => {
+    const declaration = alias(irUnion([kept, irArray(indexed)]));
+
+    const [written] = withTemplatePathRefs([declaration], KEYS);
+
+    const type = written?.kind === "typeAlias" ? written.type : null;
+    const [member, array] = type?.kind === "union" ? type.types : [];
+    expect(written).not.toBe(declaration);
+    expect(member).toBe(kept);
+    expect(array?.kind === "array" ? array.element : null).toMatchObject({
+      index: { kind: "raw" },
+    });
+    expect(declaration).toEqual(alias(irUnion([kept, irArray(indexed)])));
+  });
+
+  it("withTemplatePathRefs rewrites every index of one list and of one node", () => {
+    const declaration = alias(irUnion([indexed, irIndexedAccess(indexed, indexed)]));
+
+    const [written] = withTemplatePathRefs([declaration], KEYS);
+
+    expect(printNodes([written as IrDeclaration]).trim()).toBe(
+      `type A = paths[${TEMPLATE}] | paths[${TEMPLATE}][paths[${TEMPLATE}]];`,
+    );
+  });
+
+  it("withTemplatePathRefs returns a new list the caller may change", () => {
+    const declarations = [untouched];
+
+    expect(withTemplatePathRefs(declarations, KEYS)).not.toBe(declarations);
   });
 });
 
