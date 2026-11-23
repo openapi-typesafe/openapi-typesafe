@@ -3,6 +3,7 @@ import { createJsonTextReader } from "../../src/adapters/json-text/json-text.js"
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { planCalledMakefiles } from "../../src/application/called-makefiles.js";
 import { migrateProject } from "../../src/application/migrate-project.js";
+import { readMakeLines } from "../../src/domain/make-lines.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
@@ -69,6 +70,12 @@ function migrateGeneratorMakefile(size: number): number {
   return migrateMakefile(text, "Makefile").manualSteps.length;
 }
 
+/** A Makefile without comments: a search for `#` to the end of the text at each line. */
+function readLinesWithoutComments(size: number): number {
+  const text = numbered(size, (index) => `B${index} = x\n`).join("");
+  return readMakeLines(text).assignments.length - size;
+}
+
 /** Includes after an eval call, each in a folder named by a variable. */
 async function planEvalIncludes(size: number): Promise<number> {
   const files = Object.fromEntries(
@@ -126,6 +133,7 @@ describe("Makefile reading grows linearly with the file", () => {
   it.each([
     ["assignments after a missing -include in a quiet project", migrateQuietProject, 1000],
     ["assignments before a generator command", migrateGeneratorMakefile, 500],
+    ["lines without comments", readLinesWithoutComments, 10_000],
     ["includes after an eval call", planEvalIncludes, 125],
     ["includes of 200 lines each", migrateManyIncludes, 5],
   ])(
@@ -141,6 +149,7 @@ describe("Makefile reading grows linearly with the file", () => {
   it.each([
     ["quiet project", () => migrateQuietProject(1000), 0],
     ["generator Makefile", () => migrateGeneratorMakefile(500), 0],
+    ["Makefile without comments", () => readLinesWithoutComments(10_000), 0],
     ["eval includes", () => planEvalIncludes(125), 0],
     ["many includes", () => migrateManyIncludes(5), 0],
   ])("the %s of the growth test gives no step or unread include", async (_, read, expected) => {

@@ -266,21 +266,14 @@ describe("readMakeLines", () => {
 });
 
 describe("readMakeLines and a long Makefile", () => {
-  /**
-   * Looking for a comment to the end of the text at each line took time that grows with the
-   * square of a file without comments: seconds at this size. The limit leaves room for a slow
-   * machine.
-   */
-  const LONG_FILE_LINES = 150_000;
-  const LONG_FILE_TIME_LIMIT_MS = 2000;
+  /** How the time grows with a file without comments is checked in makefile-growth.test.ts. */
+  const LONG_FILE_LINES = 20_000;
 
-  it("readMakeLines reads a long Makefile without comments quickly", () => {
+  it("readMakeLines reads every line of a long Makefile without comments", () => {
     const text = Array.from({ length: LONG_FILE_LINES }, (_, at) => `B${at} = x\n`).join("");
-    const start = performance.now();
 
     const { assignments } = readMakeLines(text);
 
     expect(assignments).toHaveLength(LONG_FILE_LINES);
-    expect(performance.now() - start).toBeLessThan(LONG_FILE_TIME_LIMIT_MS);
   });
 });
