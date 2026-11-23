@@ -1,7 +1,6 @@
 import { irReference } from "../../../domain/ir/constructors.js";
 import type { IrReferenceType, IrType } from "../../../domain/ir/nodes.js";
 import { literalType } from "../literal-type.js";
-import { generatedLocationOf } from "../ref-pointer/generated-location.js";
 import { unionOf } from "../type-combinators.js";
 import {
   type Alternative,
@@ -11,7 +10,8 @@ import {
   type ValueForm,
   valueTypeOf,
 } from "./base-alternatives.js";
-import { type BaseSchema, routePointers } from "./base-schemas.js";
+import { isBaseParts, partsOf } from "./base-parts.js";
+import type { BaseParts, BaseSchema } from "./base-types.js";
 import { ownerMembersType } from "./owner-enum.js";
 import type { SchemaRequest } from "./schema-rule.js";
 
@@ -126,14 +126,57 @@ function isInlineTarget(base: BaseSchema, form: ValueForm): boolean {
   return base.pointer === null && (form === "literal" || base.inline?.isLater === true);
 }
 
+/** The values and form a decision is read for, as a key of `BaseReadings.decisions`. */
+interface DecisionQuery {
+  readonly values: readonly unknown[];
+  readonly form: ValueForm;
+  readonly key: string;
+}
+
+/**
+ * The first base typed at its own location in the list that types a value in another form, read
+ * once per list and query: the lists of a deep `allOf` chain are shared by every place below it.
+ */
+function fixedDecisionOf(
+  parts: BaseParts,
+  query: DecisionQuery,
+  request: SchemaRequest,
+): Decision | null {
+  const memo = request.context.baseReadings?.decisions;
+  const known = memo?.get(parts)?.get(query.key);
+  if (known !== undefined) {
+    // The base is known; its targets are read again, which is cheap.
+    return known === null ? null : decisionAt(known, query.values, query.form, request);
+  }
+  let decision: Decision | null = null;
+  for (const part of parts.items) {
+    decision = isBaseParts(part)
+      ? fixedDecisionOf(part, query, request)
+      : part.pointer === null
+        ? null
+        : decisionAt(part, query.values, query.form, request);
+    if (decision !== null) {
+      break;
+    }
+  }
+  const byQuery = memo?.get(parts) ?? new Map<string, BaseSchema | null>();
+  byQuery.set(query.key, decision?.base ?? null);
+  memo?.set(parts, byQuery);
+  return decision;
+}
+
 /**
  * The first base that types a value in another form. Bases typed at their own location come
  * first: the place cannot change their type. Then the inline schemas next to the place's own.
  */
 function decisionOf(values: readonly unknown[], form: ValueForm, request: SchemaRequest) {
-  const fixed = request.baseSchemas.filter((base) => base.pointer !== null);
-  const inline = request.baseSchemas.filter((base) => isInlineTarget(base, form));
-  for (const base of [...fixed, ...inline]) {
+  const query = { values, form, key: JSON.stringify([form, values]) };
+  const fixed = fixedDecisionOf(request.baseSchemas, query, request);
+  if (fixed !== null) {
+    return fixed;
+  }
+  const inline = partsOf(request.baseSchemas, true).filter((base) => isInlineTarget(base, form));
+  for (const base of inline) {
     const decision = decisionAt(base, values, form, request);
     if (decision !== null) {
       return decision;
@@ -161,7 +204,13 @@ function typedGroups(values: readonly unknown[], decision: Decision) {
   return groups;
 }
 
-function listedType(alternative: ListedAlternative, values: unknown[], request: SchemaRequest) {
+/** The values of one group as a base lists them; `isNullDropped` as in `withBaseEnumChoice`. */
+function listedType(
+  alternative: ListedAlternative,
+  values: unknown[],
+  isNullDropped: boolean,
+  request: SchemaRequest,
+) {
   if (alternative.form === "literal") {
     return values.map(literalType);
   }
@@ -170,29 +219,31 @@ function listedType(alternative: ListedAlternative, values: unknown[], request: 
   }
   const name = request.context.footer.addEnum(declarationOf(alternative.base, request));
   const reference = { ...irReference(name), enumValues: values as (string | number)[] };
-  return [withBaseEnumChoice(reference, alternative.base, values, request)];
+  return [withBaseEnumChoice(reference, { values, isNullDropped }, alternative.base, request)];
+}
+
+/** The values a reference types, and whether the base left out the place's `null`. */
+interface ChoiceValues {
+  readonly values: readonly unknown[];
+  readonly isNullDropped: boolean;
 }
 
 /**
- * The reference with where its base's enum is printed (`BaseEnumChoice`): only a base in the
- * document can be replaced by a callback; an inline one is printed at the place itself.
+ * The reference with the place it types values at (`BaseEnumChoice`): a callback may print a base
+ * in the document without its enum, or with `null`. An inline base is printed at the place itself.
  */
 function withBaseEnumChoice(
   reference: IrReferenceType,
+  { values, isNullDropped }: ChoiceValues,
   base: BaseSchema,
-  values: readonly unknown[],
   request: SchemaRequest,
 ): IrReferenceType {
   if (base.pointer === null) {
     return reference;
   }
-  const { refs } = request.context;
-  const pointers = [...routePointers(base.route), base.pointer];
-  const locations = pointers.map((pointer) => generatedLocationOf(pointer, refs).path);
-  return {
-    ...reference,
-    baseEnumChoice: { locations, literals: unionOf(values.map(literalType)) },
-  };
+  const place = request.location.path ?? "";
+  const literals = unionOf(values.map(literalType));
+  return { ...reference, baseEnumChoice: { place, literals, isNullDropped } };
 }
 
 /** Values that no alternative of the base admits: no value of the place can be one of them. */
@@ -242,15 +293,17 @@ export function baseValuesType(
   ownType: OwnValuesType,
   request: SchemaRequest,
 ): BaseValues | null {
-  const decision = request.baseSchemas.length === 0 ? null : decisionOf(values, form, request);
+  const hasBases = request.baseSchemas.items.length > 0;
+  const decision = hasBases ? decisionOf(values, form, request) : null;
   if (decision === null) {
     return null;
   }
-  const types = [...typedGroups(values, decision)].flatMap(([key, grouped]) =>
-    key.kind === "own" ? ownType(grouped) : listedType(key, grouped, request),
-  );
   const nullIndex = values.indexOf(null);
   const isNullKept = nullIndex !== -1 && decision.targets[nullIndex] !== MISSING;
+  const isNullDropped = nullIndex !== -1 && !isNullKept;
+  const types = [...typedGroups(values, decision)].flatMap(([key, grouped]) =>
+    key.kind === "own" ? ownType(grouped) : listedType(key, grouped, isNullDropped, request),
+  );
   reportMissing(decision, values, request, types.length > 0 || isNullKept);
   if (types.length === 0 && !isNullKept) {
     return null;

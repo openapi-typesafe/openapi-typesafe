@@ -1,5 +1,5 @@
 import type { ts } from "../adapters/type-ast-bridge/typescript-types.js";
-import { withBaseEnumChoicesSettled } from "../application/transform/document/base-enum-choices.js";
+import { baseEnumChoiceSettler } from "../application/transform/document/base-enum-choices.js";
 import { documentBody, documentClosing } from "../application/transform/document/document.js";
 import {
   NAMES_THE_OUTPUT_MAY_NEED,
@@ -188,7 +188,7 @@ function withTemplateRefs(
 }
 
 /**
- * The document with the base enum choices settled (`withBaseEnumChoicesSettled`), before the
+ * The document with the base enum choices settled (`baseEnumChoiceSettler`), before the
  * enum references are narrowed: a choice that keeps its members is an enum request too.
  */
 function settledChoices(parts: TransformedDocument, context: TransformContext) {
@@ -197,14 +197,14 @@ function settledChoices(parts: TransformedDocument, context: TransformContext) {
   if (replacedTypes === undefined || !replacedTypes.hasReplacements()) {
     return parts;
   }
+  const declarations = [...parts.body, ...parts.footer.filter(isIrDeclaration), ...parts.closing];
+  const settled = baseEnumChoiceSettler(declarations);
   return {
-    body: withBaseEnumChoicesSettled(parts.body, replacedTypes),
+    body: settled(parts.body),
     footer: parts.footer.map((entry) =>
-      isIrDeclaration(entry)
-        ? (withBaseEnumChoicesSettled([entry], replacedTypes)[0] ?? entry)
-        : entry,
+      isIrDeclaration(entry) ? (settled([entry])[0] ?? entry) : entry,
     ),
-    closing: withBaseEnumChoicesSettled(parts.closing, replacedTypes),
+    closing: settled(parts.closing),
   };
 }
 

@@ -67,7 +67,7 @@ function componentMember(
   const type = COMPONENT_TRANSFORMS[kind](item as never, location, context);
   const custom = context.callbacks.transform(item, location);
   if (custom !== null && !isSameIrType(custom.type, type)) {
-    context.replacedTypes?.record(location.path);
+    context.replacedTypes?.record();
   }
   const property = irProperty(toPropertyName(name), custom?.type ?? type, {
     isOptional: custom?.isOptional ?? false,

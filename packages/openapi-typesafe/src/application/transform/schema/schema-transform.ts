@@ -6,7 +6,8 @@ import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object
 import { schemaRefType } from "../ref-pointer/pointer-type.js";
 import { UNKNOWN_TYPE } from "../shared-types.js";
 import { unionOf } from "../type-combinators.js";
-import { type BaseSchema, NO_BASE_SCHEMAS } from "./base-schemas.js";
+import { NO_BASE_SCHEMAS } from "./base-parts.js";
+import type { BaseParts } from "./base-types.js";
 import { compositionType } from "./composition-type.js";
 import { enumRule, literalValuesType } from "./enum-rule.js";
 import { refWithSiblingsAsAllOf } from "./ref-siblings.js";
@@ -73,7 +74,7 @@ interface TransformCall {
   readonly isThroughRef: boolean;
   readonly sharedSlot: SharedSlot;
   readonly typePlacement?: TypePlacement | undefined;
-  readonly baseSchemas: readonly BaseSchema[];
+  readonly baseSchemas: BaseParts;
 }
 
 /** A schema the document transforms itself: walked, at a location of its own. */
@@ -132,11 +133,12 @@ function transformWithin(
 ): IrType {
   const type = shapeWithin(schema, location, context, call);
   const replaced = context.callbacks.postTransform(type, location);
-  const isGivenBack = replaced !== null && context.callbacks.isGivenBack?.(replaced) === true;
-  if (replaced !== null && !isGivenBack && !isSameIrType(replaced, type)) {
-    context.replacedTypes?.record(location.path);
+  if (replaced === null || isSameIrType(replaced, type)) {
+    // The same type read back keeps what the run marks on it (`enumValues`, choices).
+    return type;
   }
-  return replaced ?? type;
+  context.replacedTypes?.record();
+  return replaced;
 }
 
 /**

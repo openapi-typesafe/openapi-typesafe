@@ -1,10 +1,5 @@
-import {
-  irObject,
-  irProperty,
-  irReference,
-  irStringIndexSignature,
-} from "../../../domain/ir/constructors.js";
-import type { IrMember, IrPropertySignature, IrType } from "../../../domain/ir/nodes.js";
+import { irObject, irProperty, irStringIndexSignature } from "../../../domain/ir/constructors.js";
+import type { IrMember, IrType } from "../../../domain/ir/nodes.js";
 import { toPropertyName } from "../../../domain/ir/property-name.js";
 import { isSameIrType } from "../../../domain/ir/same-type.js";
 import { appendPointer } from "../../../domain/openapi/json-pointer.js";
@@ -12,7 +7,6 @@ import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object
 import { documentEntries } from "../document-entries.js";
 import { schemaRefType } from "../ref-pointer/pointer-type.js";
 import { isWidenedRecordValue } from "../ref-pointer/property-shape.js";
-import { schemaCommentOptionsOf, withSchemaComment } from "../schema-comment.js";
 import { UNKNOWN_TYPE } from "../shared-types.js";
 import { intersectionOf, unionOf } from "../type-combinators.js";
 import { type AccessFlags, propertyAccessFlags } from "./access-flags.js";
@@ -20,8 +14,8 @@ import { withPropertyTypes } from "./index-signature-type.js";
 import { discriminatorMember, inheritedDiscriminator } from "./inherited-discriminator.js";
 import { isInputLocation } from "./input-location.js";
 import { InvalidPropertyError } from "./invalid-property-error.js";
+import { finishProperty, withReadWriteMarker } from "./property-finish.js";
 import { refWithSiblingsAsAllOf } from "./ref-siblings.js";
-import type { SchemaOptions } from "./schema-context.js";
 import {
   propertyCall,
   type SchemaRequest,
@@ -29,37 +23,6 @@ import {
   type ValueAccess,
 } from "./schema-rule.js";
 import { isExcludedProperty } from "./value-schemas.js";
-
-/** `--read-write-markers`: `$Read<T>` / `$Write<T>`, unless the property is both or neither. */
-function withReadWriteMarker(type: IrType, flags: AccessFlags, options: SchemaOptions): IrType {
-  if (!options.readWriteMarkers || flags.isReadOnly === flags.isWriteOnly) {
-    return type;
-  }
-  return irReference(flags.isReadOnly ? "$Read" : "$Write", [type]);
-}
-
-/** Apply `transformProperty`, then the schema's JSDoc. */
-function finishProperty(
-  property: IrPropertySignature,
-  schema: Schema,
-  path: string,
-  request: SchemaRequest,
-): IrPropertySignature {
-  const location = { ...request.location, path };
-  const replaced = request.context.callbacks.transformProperty(property, schema, location);
-  const { callbacks } = request.context;
-  const isGivenBack = replaced !== null && callbacks.isGivenBack?.(replaced) === true;
-  if (replaced !== null && !isGivenBack && !isSameIrType(replaced.type, property.type)) {
-    request.context.replacedTypes?.record(path);
-  }
-  const transformed = replaced ?? property;
-  // The original adds the schema's comment after any comment the callback set.
-  return withSchemaComment(
-    transformed,
-    schema,
-    schemaCommentOptionsOf(request.context.options.fixes),
-  );
-}
 
 /** What the property loop reads from a property schema, in the original order. */
 interface PropertyFacts {
@@ -121,7 +84,7 @@ function propertyType(
     : request.transformNested(value, { ...request.location, path }, propertyCall(request, key));
   const custom = request.context.callbacks.transform(value, request.location);
   if (custom !== null && !isSameIrType(custom.type, type)) {
-    request.context.replacedTypes?.record(path);
+    request.context.replacedTypes?.record();
   }
   return custom === null
     ? { type, isOptional: null }

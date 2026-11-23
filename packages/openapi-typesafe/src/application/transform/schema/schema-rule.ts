@@ -1,7 +1,7 @@
 import type { IrType } from "../../../domain/ir/nodes.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
-import type { BaseSchema } from "./base-schemas.js";
 import { baseSchemasAt, slotAfter } from "./base-steps.js";
+import type { BaseParts } from "./base-types.js";
 import type { SchemaContext, SchemaLocation } from "./schema-context.js";
 
 /**
@@ -41,7 +41,7 @@ export interface NestedCall {
   /** Where its type is when not at its location's pointer; the holder's by default. */
   readonly typePlacement?: TypePlacement | undefined;
   /** The schemas intersected with it (`SchemaRequest.baseSchemas`); none by default. */
-  readonly baseSchemas?: readonly BaseSchema[];
+  readonly baseSchemas?: BaseParts;
 }
 
 /**
@@ -121,7 +121,7 @@ export interface SchemaRequest {
    * base lists its values in (`baseValuesType`). Set for the parts of such an `allOf`, and kept
    * for their properties, items, record values and union variants; a `$ref` starts with none.
    */
-  readonly baseSchemas: readonly BaseSchema[];
+  readonly baseSchemas: BaseParts;
   readonly transformNested: TransformNested;
 }
 

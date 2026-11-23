@@ -1,7 +1,9 @@
 import { appendPointer } from "../../../domain/openapi/json-pointer.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { generatedLocationOf } from "../ref-pointer/generated-location.js";
-import { type BaseSchema, expandedBases } from "./base-schemas.js";
+import { expandedBases, partsOf } from "./base-parts.js";
+import { isNullWrapped, isObjectNode } from "./base-schemas.js";
+import type { BaseSchema } from "./base-types.js";
 import { enumRequest, isTsEnum, tsEnumEntries } from "./enum-declaration.js";
 import { type OwnerEnum, ownerEnumOf } from "./owner-enum.js";
 import type { EnumDeclarationRequest } from "./schema-context.js";
@@ -54,10 +56,6 @@ const NULL_TYPE = "null";
 
 /** A printed `| null`: the value null in any form. */
 const NULL_ALTERNATIVE: AnyValueAlternative = { kind: "any", types: new Set([NULL_TYPE]) };
-
-function isObjectNode(node: unknown): node is SchemaObject {
-  return typeof node === "object" && node !== null && !Array.isArray(node);
-}
 
 /** The JSON type of a value, as `VALUE_TYPES` names it. */
 export function valueTypeOf(value: unknown): string {
@@ -133,25 +131,21 @@ function listedEnum(base: BaseSchema, request: SchemaRequest): Alternative[] {
 
 /** A variant of a base's union, as a base of its own (`anyOf/1` of the base). */
 function variantBase(base: BaseSchema, keyword: string, index: number, node: unknown): BaseSchema {
+  // The union's own `| null` is one of its alternatives already (`alternativesOf`).
+  const variant = { node, omitted: [], isInNullable: false };
   if (base.pointer !== null) {
-    return {
-      pointer: appendPointer(base.pointer, [keyword, index]),
-      node,
-      inline: null,
-      omitted: [],
-      route: base.route,
-    };
+    return { ...variant, pointer: appendPointer(base.pointer, [keyword, index]), inline: null };
   }
   const inline = base.inline && {
     ...base.inline,
     path: appendPointer(base.inline.path, [keyword, index]),
   };
-  return { pointer: null, node, inline: inline ?? null, omitted: [], route: base.route };
+  return { ...variant, pointer: null, inline: inline ?? null };
 }
 
 /** The alternatives of one variant: those of its first part that lists values, else any value. */
 function variantAlternatives(variant: BaseSchema, request: SchemaRequest): Alternative[] {
-  const parts = expandedBases([variant], request.context);
+  const parts = partsOf(expandedBases([variant], request.context), false);
   for (const part of parts) {
     const alternatives = alternativesOf(part, request);
     if (alternatives !== null) {
@@ -189,9 +183,17 @@ function unionAlternatives(base: BaseSchema, request: SchemaRequest): Alternativ
 /**
  * The alternatives of a base's own keywords (its `allOf` items are bases of their own): the
  * values of its `const` or `enum`, or the alternatives of its union's variants. Null where they
- * list no values, so the base leaves the values of the place as they are.
+ * list no values, so the base leaves the values of the place as they are. A base inside a printed
+ * `| null` admits `null` too (`isNullWrapped`).
  */
 export function alternativesOf(base: BaseSchema, request: SchemaRequest): Alternative[] | null {
+  const alternatives = ownAlternativesOf(base, request);
+  return alternatives !== null && isNullWrapped(base)
+    ? [...alternatives, NULL_ALTERNATIVE]
+    : alternatives;
+}
+
+function ownAlternativesOf(base: BaseSchema, request: SchemaRequest): Alternative[] | null {
   const schema = base.node;
   if (!isObjectNode(schema)) {
     return null;

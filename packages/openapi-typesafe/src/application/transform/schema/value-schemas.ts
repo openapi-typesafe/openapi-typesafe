@@ -1,5 +1,6 @@
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
+import { isDeprecated } from "../document-entries.js";
 import type { SchemaContext, SchemaOptions } from "./schema-context.js";
 
 /**
@@ -35,6 +36,15 @@ export function isTypedByValues(schema: SchemaObject): boolean {
   return isConstSchema(schema) || isValueEnum(schema);
 }
 
+/**
+ * Whether the composition rule prints `| null` around the schema's type (`compositionType`):
+ * OpenAPI 3.0 `nullable: true` on a schema that no value rule types. The reader of the bases
+ * admits `null` at such a schema and at every part of its `allOf` or union (`isNullWrapped`).
+ */
+export function isCompositionNullable(schema: SchemaObject): boolean {
+  return !isTypedByValues(schema) && Boolean(schema.nullable);
+}
+
 /** Whether an enum the enum rule types also admits strings it does not list. */
 export function isOpenEnum(schema: SchemaObject): boolean {
   return hasAdditionalProperties(schema);
@@ -64,8 +74,8 @@ export function isLiteralEnumNullable(schema: SchemaObject): boolean {
 }
 
 /**
- * Whether `--exclude-deprecated` drops a property: its schema, or its `$ref` target, is
- * deprecated. The type of its object has no such property.
+ * Whether `--exclude-deprecated` drops a property: its schema (`documentEntries`, also next to a
+ * `$ref`), or its `$ref` target, is deprecated. The type of its object has no such property.
  */
 export function isExcludedProperty(
   value: unknown,
@@ -73,6 +83,9 @@ export function isExcludedProperty(
 ): boolean {
   if (!context.options.excludeDeprecated || typeof value !== "object" || value === null) {
     return false;
+  }
+  if (isDeprecated(value)) {
+    return true;
   }
   const ref = "$ref" in value && value.$ref ? value.$ref : undefined;
   const resolved = typeof ref === "string" ? context.refs.resolve(ref) : value;

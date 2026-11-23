@@ -1,5 +1,13 @@
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
-import { type BaseSchema, expandedBases, isReadingBases } from "./base-schemas.js";
+import {
+  expandedBases,
+  isKnownEmpty,
+  joinedParts,
+  mappedInlineParts,
+  NO_BASE_SCHEMAS,
+} from "./base-parts.js";
+import { isReadingBases } from "./base-schemas.js";
+import type { BaseParts, BaseSchema } from "./base-types.js";
 import type { SchemaRequest } from "./schema-rule.js";
 
 /**
@@ -9,13 +17,13 @@ import type { SchemaRequest } from "./schema-rule.js";
  */
 
 /** The parts each schema's request intersects it with: none, or one list per part. */
-export type InlineParts = readonly (readonly BaseSchema[])[];
+export type InlineParts = readonly BaseParts[];
 
 /** The request with more bases. */
-export function withBases(request: SchemaRequest, bases: readonly BaseSchema[]): SchemaRequest {
-  return bases.length === 0
+export function withBases(request: SchemaRequest, bases: BaseParts): SchemaRequest {
+  return isKnownEmpty(bases)
     ? request
-    : { ...request, baseSchemas: [...request.baseSchemas, ...bases] };
+    : { ...request, baseSchemas: joinedParts([request.baseSchemas, bases]) };
 }
 
 /** Whether an `allOf` item is typed inline at the schema's location: not a `$ref`. */
@@ -42,12 +50,12 @@ export function inlineParts(
     node,
     inline,
     omitted: [],
-    route: null,
+    isInNullable: false,
   });
   const itemParts = items.map((item) =>
-    isInlineItem(item) ? expandedBases([part(item)], request.context) : [],
+    isInlineItem(item) ? expandedBases([part(item)], request.context) : NO_BASE_SCHEMAS,
   );
-  return [[part(schema)], ...itemParts];
+  return [{ items: [part(schema)], hasInline: true }, ...itemParts];
 }
 
 /** The own keywords' place in `inlineParts`; the `allOf` item at `index` is at `index + 1`. */
@@ -65,7 +73,7 @@ export function partRequest(
   request: SchemaRequest,
 ): SchemaRequest {
   const bases = parts.flatMap((part, other) =>
-    other === index ? [] : part.map((base) => placed(base, other > index)),
+    other === index ? [] : [mappedInlineParts(part, (base) => placed(base, other > index))],
   );
-  return withBases(request, bases);
+  return withBases(request, joinedParts(bases));
 }

@@ -750,7 +750,7 @@ default (`--enum`) or under the opt-in fix they belong to, as the rule of this A
 - A value was typed by a base's enum members where the base is not printed as that enum: a Node
   API callback (`transform`, `postTransform`, `transformProperty`) replaced the base, its property
   or its enum schema with other types, or `--exclude-deprecated` dropped the base's property (also
-  a property that is a `$ref` to a deprecated schema). `Cat.mode` became `PetMode.a` next to a
+  a property that is a `$ref` to a deprecated schema, or a deprecated `$ref` property itself). `Cat.mode` became `PetMode.a` next to a
   printed `"a" | "b" | "c"`, which is `never`. rc.15 typed these as literals.
 - A schema with both an `allOf` and an `enum` or `const` is printed by its values (the value rules
   ignore `allOf`, as upstream does), but the reader followed its `allOf`: a `const` next to
@@ -763,7 +763,11 @@ default (`--enum`) or under the opt-in fix they belong to, as the rule of this A
 - With `discriminator-values`, a member of two owners took the values of the first owner whose
   values it declares only: the other owner's value was dropped (rc.15 joined both).
 - `ENUM_VALUES_NOT_INHERITED` never named `null`, though no value of the place can be `null` where
-  the base does not admit it.
+  the base does not admit it. Reading `null` must match the printer: a base under an OpenAPI 3.0
+  `nullable: true` next to an `allOf`, `oneOf` or `anyOf` prints `| null`, and a place next to it
+  keeps its `null`.
+- A callback that wraps the base (`Readonly<Pet>`) or adds `| null` to it does not change the
+  base's enum; reading such a wrap as a replacement gave literals next to the enum, `never`.
 - Reading the bases followed every path through an `allOf` diamond or a dense cycle: time
   exponential in the depth, also without `--enum`, where no base changes a type.
 
@@ -773,22 +777,34 @@ The rules, extending the amendment above:
    and the base reader both ask it. The reader reads a node as the printer prints it: no `allOf`
    of a value-typed node, a `$ref` that `ref-siblings` shapes as an `allOf` item, and a property
    `--exclude-deprecated` drops is no part of the base.
-2. A base's enum member is chosen while the walk meets the place, but a callback may replace the
-   base later in the walk. So the reference carries where the base is printed (the generated
-   locations of the base and of the `$ref`s crossed to it) and the values as literals
-   (`IrReferenceType.baseEnumChoice`). Every callback replacement is recorded by location
-   (`ReplacedTypes`); at the end of the pass a choice whose location, or a location that holds
-   it, was replaced becomes the literals, and the others keep the member. A result that is the
-   same type (an IR copy, or the TypeScript node the callback was given, read back) replaces
-   nothing.
+2. A base's enum member is chosen while the walk meets the place, but a callback may change
+   how the base prints later in the walk, also by wrapping it (`Readonly<Pet>`) or by adding
+   `| null`. So the reference carries the place it stands at and the values as literals
+   (`IrReferenceType.baseEnumChoice`), and at the end of the pass, only where some callback
+   returned another type (`ReplacedTypes`), every choice is settled against the final printed
+   types (`base-enum-choices.ts`): the other parts at the place are found by walking the final
+   declarations from the root (object members, union and intersection parts, generic type
+   arguments, indexed access, arrays and tuples). Where they hold the enum the member stays,
+   where they hold literals only the literals are used, and where the read cannot tell (raw text
+   that names other types, a declaration it cannot find) both are kept (`PetMode.a | "a"`): an enum
+   member and its literal intersect to `never`, and the union is right against either form. Not
+   the location of a replacement decides, since a location prefix cannot tell a wrapper from a
+   replacement. A result that is the same type (an IR copy, or the TypeScript node the callback
+   was given, read back) replaces nothing.
 3. A value is typed in the form the other part really has, the owner override included: a member's
    discriminator value takes the owner's enum member (`PetType.cat`) where the owner's enum is the
    one the property prints, and `null` is a value like the others: kept where the base admits it
-   (a `{ type: "null" }` variant, a nullable enum with `nullable-enums`), left out and named in the
-   warning where it does not.
+   (a `{ type: "null" }` variant, a nullable enum with `nullable-enums`, an OpenAPI 3.0
+   `nullable: true` next to an `allOf` / `oneOf` / `anyOf`, read by the printer's own
+   `isCompositionNullable`), left out and named in the warning where it does not. A `null` left
+   out comes back at settlement where the final base admits `null` (a callback added it) or the
+   read cannot tell (also a generic type, which may add `null`).
 4. The bases are read only under `--enum` (only a TypeScript enum intersects with its own members
    only), each schema once per place: a shared `visited` set per expansion, and the resolved
-   nodes and discriminator omissions memoized per pass. The result is the same.
+   nodes, discriminator omissions, the expanded base lists, the steps into a property and the
+   decisions memoized per pass. A base list is shared only where no cycle cut reaches outside
+   it, and stepping into a place is lazy, so an `allOf` chain is read in linear time. The result
+   is the same.
 5. With `discriminator-values` (opt-in): a declaration counts only if it allows exactly the
    discriminator's values; `null` is another value, a `const` is its value alone. The patches of
    one member from several owners compose into one property with the values of all of them,

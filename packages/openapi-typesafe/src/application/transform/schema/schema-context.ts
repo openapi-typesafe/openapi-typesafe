@@ -2,6 +2,7 @@ import type { IrPropertySignature, IrType } from "../../../domain/ir/nodes.js";
 import type { SchemaDialect } from "../../../domain/openapi/schema-dialect.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import type { OutputFix } from "../../../domain/output-fixes.js";
+import type { BaseParts, BaseSchema } from "./base-types.js";
 
 /**
  * Everything the schema transformer needs from outside, as explicit dependencies (ENGINEERING_PLAN
@@ -160,12 +161,6 @@ export interface SchemaCallbacks {
     schema: unknown,
     location: SchemaLocation,
   ): IrPropertySignature | null;
-  /**
-   * Whether a `postTransform` or `transformProperty` result is the node the callback was given,
-   * read back from TypeScript: a new IR object, maybe with a comment added, but no replacement of
-   * the type (`ReplacedTypes`). Absent: no result is.
-   */
-  isGivenBack?(result: IrType | IrPropertySignature): boolean;
 }
 
 /**
@@ -209,8 +204,6 @@ export interface EnumInheritanceReport {
 export interface ResolvedSchemaNode {
   readonly pointer: string;
   readonly node: unknown;
-  /** The targets of the `$ref`s followed after the first pointer. */
-  readonly hops: readonly string[];
 }
 
 /**
@@ -222,17 +215,21 @@ export interface BaseReadings {
   readonly nodes: Map<string, ResolvedSchemaNode | null>;
   /** The discriminator property an `allOf` item that is this `$ref` leaves out; null for none. */
   readonly omittedProperties: Map<string, string | null>;
+  /** The parts of each base read at a pointer (`expandedBases`), where they hold at any place. */
+  readonly parts: Map<string, BaseParts>;
+  /** The parts below each list of parts, by step (`baseSchemasAt`). */
+  readonly steps: WeakMap<BaseParts, Map<string, BaseParts>>;
+  /** The first base of each list that types some values in another form, by values and form. */
+  readonly decisions: WeakMap<BaseParts, Map<string, BaseSchema | null>>;
 }
 
 /**
- * The locations whose type a user callback replaced in this pass (`transform`, `postTransform`,
- * `transformProperty`). A base's enum member is used at an `allOf` place only where the base is
- * printed as that enum (`IrReferenceType.baseEnumChoice`), which a replacement undoes.
+ * Whether a user callback replaced a type in this pass (`transform`, `postTransform`,
+ * `transformProperty`). Only then can a base be printed without the enum whose members an
+ * `allOf` place took (`IrReferenceType.baseEnumChoice`), so only then are the choices settled.
  */
 export interface ReplacedTypes {
-  record(path: string | undefined): void;
-  /** Whether a callback replaced the type at `location` or at a location that holds it. */
-  isReplaced(location: string): boolean;
+  record(): void;
   /** Whether a callback replaced any type: without one, every choice keeps its members. */
   hasReplacements(): boolean;
 }

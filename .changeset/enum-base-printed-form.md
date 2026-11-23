@@ -4,6 +4,8 @@
 
 With `--enum`, a `const` or enum next to an inherited enum is typed by that enum's members only
 where the base is really printed as that enum. Where `--exclude-deprecated` drops the base's
-property, or a `transform`, `postTransform` or `transformProperty` callback replaces the base's
-type, the value keeps its own form (`legacy?: "b"`) instead of a member that made the property
-`never`.
+property, the value keeps its own form (`legacy?: "b"`). After a `transform`, `postTransform` or
+`transformProperty` callback, the base as finally printed decides: a base that still prints the
+enum (wrapped in `Readonly<…>`, or with `| null` added) keeps the member, one that prints literals
+gives literals, and one the generator cannot read gives both (`PetMode.a | "a"`). Before, such
+places could become `never`.

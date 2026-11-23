@@ -73,13 +73,17 @@ export interface IrReferenceType {
 }
 
 /**
- * Where a base's enum is printed (`locations`, generated-type paths), and the type of the values
- * without that enum (`literals`). A user callback that replaces the type at one of the locations
- * prints the base without its enum, so the run's end types the values as `literals` then.
+ * The place whose values a base's enum members type (`place`, a generated-type path), the type of
+ * the values without that enum (`literals`), and whether the place's `null` was left out because
+ * the base does not admit it (`isNullDropped`). A user callback may print the base without its
+ * enum or with `null`, so the run's end reads what the final types intersect at the place: it
+ * keeps the members, takes the literals, or takes both where it cannot tell, and adds the `null`
+ * back unless the final types still leave it out.
  */
 export interface BaseEnumChoice {
-  readonly locations: readonly string[];
+  readonly place: string;
   readonly literals: IrType;
+  readonly isNullDropped: boolean;
 }
 
 export interface IrArrayType {
