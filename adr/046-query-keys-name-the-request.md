@@ -688,7 +688,9 @@ then appended in one level is one list; a `Map` or `URLSearchParams` that repeat
 `Headers` with two `set-cookie` values list both; an object with `get` and no iterator is keyed as
 a record (it was left out); `params.header` skips values that send nothing before names fold.
 Against rc.15 the same, as rc.15 keyed these as rc.16 did. Requests that change: the pages of an
-infinite query send the params that `useQuery` sends.
+infinite query send the params that `useQuery` sends, and no hook sends a member of the init
+that the client drops (a getter of an init class, an inherited member): `queryOptions`, `useQuery`
+and `mutate` sent and keyed one-shot `headers` from such a getter.
 
 | Option | Pros | Cons |
 | --- | --- | --- |

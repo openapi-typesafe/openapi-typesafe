@@ -146,7 +146,7 @@ describe("the rewritten helpers on a type parameter", () => {
     expectTypeOf<OKStatusUnion<Maps>>().toEqualTypeOf<Mixed<Item> | Html>();
   });
 
-  it("SuccessResponse and ErrorResponse of a type parameter give the bodies of its constraint", () => {
+  it("SuccessResponse and ErrorResponse of a type parameter give its constraint's bodies", () => {
     function bodies<T extends Generic["responses"]>(
       error: ErrorResponse<T, "application/json">,
       data: SuccessResponse<T, "application/json">,
