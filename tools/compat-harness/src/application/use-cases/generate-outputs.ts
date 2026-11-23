@@ -10,10 +10,13 @@ import { mapWithConcurrency } from "../concurrency.ts";
 import {
   documentPath,
   generationResultsPath,
+  isSpeedRemeasurementsOf,
   outputPath,
+  RESULTS_DIRECTORY,
   SHARD_DESCRIPTOR_PATH,
 } from "../layout.ts";
 import type {
+  DirectoryLister,
   FileStore,
   GeneratorRun,
   GeneratorRunner,
@@ -24,6 +27,8 @@ import { caseKey } from "../stored-outputs.ts";
 
 export interface GenerateOutputsDependencies {
   readonly cache: FileStore;
+  /** Lists the same directory as `cache`. */
+  readonly cacheLister: DirectoryLister;
   readonly runner: GeneratorRunner;
   readonly logger: Logger;
 }
@@ -151,6 +156,20 @@ function selectEntries(options: GenerateOutputsOptions) {
 }
 
 /**
+ * Re-measurements of the label's earlier outputs no longer apply: a stale one could clear a case
+ * that is slow in this run.
+ */
+async function removeStaleRemeasurements(
+  dependencies: GenerateOutputsDependencies,
+  label: string,
+): Promise<void> {
+  const names = await dependencies.cacheLister.listFiles(RESULTS_DIRECTORY);
+  for (const name of names.filter((candidate) => isSpeedRemeasurementsOf(candidate, label))) {
+    await dependencies.cache.remove(`${RESULTS_DIRECTORY}/${name}`);
+  }
+}
+
+/**
  * Run one generator over every entry (of the shard, when given) and option set, store the outputs
  * in the cache, and write the per-case results. A failing or hanging case is a result, not an
  * error: the corpus is expected to contain documents the original generator cannot handle.
@@ -160,6 +179,7 @@ export async function generateOutputs(
   options: GenerateOutputsOptions,
 ): Promise<readonly GenerationResult[]> {
   const { entries, descriptor } = selectEntries(options);
+  await removeStaleRemeasurements(dependencies, options.label);
   const cases = options.optionSets.flatMap((optionSet) =>
     entries.map((entry) => ({ entry, optionSet })),
   );

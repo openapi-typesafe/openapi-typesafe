@@ -5,6 +5,7 @@ import {
   generationResultsPath,
   outputPath,
   SHARD_DESCRIPTOR_PATH,
+  speedRemeasurementsPath,
 } from "../../src/application/layout.ts";
 import { generateOutputs } from "../../src/application/use-cases/generate-outputs.ts";
 import { selectOptionSets } from "../../src/domain/option-matrix.ts";
@@ -38,7 +39,7 @@ function setUp() {
     cache.files.set(documentPath(entry), "{}");
   }
   const runner = new FakeGeneratorRunner(cache, script);
-  const dependencies = { cache, runner, logger: new RecordingLogger() };
+  const dependencies = { cache, cacheLister: cache, runner, logger: new RecordingLogger() };
   const options = {
     label: "golden",
     entries: [ok, broken, slow, missing],
@@ -151,6 +152,26 @@ describe("generateOutputs", () => {
     expect(results.map((result) => result.entryId)).toEqual([slow.id]);
   });
 
+  it("generateOutputs removes the re-measurements of its label, and only those", async () => {
+    const { cache, dependencies, options } = setUp();
+    const stale = [
+      speedRemeasurementsPath("golden", "current"),
+      speedRemeasurementsPath("fork-base", "golden"),
+    ];
+    const kept = [
+      speedRemeasurementsPath("fork-base", "current"),
+      speedRemeasurementsPath("golden-2", "current"),
+      generationResultsPath("current"),
+    ];
+    for (const path of [...stale, ...kept]) {
+      cache.files.set(path, "[]\n");
+    }
+
+    await generateOutputs(dependencies, options);
+
+    expect([...stale, ...kept].filter((path) => cache.files.has(path))).toEqual(kept);
+  });
+
   it("generateOutputs without a shard removes a shard descriptor of an earlier run", async () => {
     const { cache, dependencies, options } = setUp();
     cache.files.set(SHARD_DESCRIPTOR_PATH, '{"index":1,"count":2}');
@@ -178,7 +199,7 @@ describe("generateOutputs time limit", () => {
       referenceDurations: new Map<string, number>(),
       timeoutRetries: 1,
     };
-    return { dependencies: { cache, runner, logger }, runner, logger, options };
+    return { dependencies: { cache, cacheLister: cache, runner, logger }, runner, logger, options };
   }
   const events = (logger: RecordingLogger) => logger.records.map((record) => record.event);
 

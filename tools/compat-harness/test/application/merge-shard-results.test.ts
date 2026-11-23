@@ -53,7 +53,12 @@ async function runCompat(shard?: CorpusShard): Promise<InMemoryFileStore> {
   const logger = new RecordingLogger();
   const generate = (label: string, optionSets: readonly GeneratorOptionSet[]) =>
     generateOutputs(
-      { cache, runner: new FakeGeneratorRunner(cache, scriptFor(label)), logger },
+      {
+        cache,
+        cacheLister: cache,
+        runner: new FakeGeneratorRunner(cache, scriptFor(label)),
+        logger,
+      },
       {
         label,
         entries: ENTRIES,

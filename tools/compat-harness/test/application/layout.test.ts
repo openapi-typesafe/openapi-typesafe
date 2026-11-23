@@ -6,6 +6,7 @@ import {
   documentPath,
   generationResultsPath,
   isComparisonWithin,
+  isSpeedRemeasurementsOf,
   joinPath,
   outputPath,
   reportPaths,
@@ -35,6 +36,20 @@ describe("layout", () => {
       markdown: "reports/a__vs__b.md",
       json: "reports/a__vs__b.json",
     });
+  });
+});
+
+describe("isSpeedRemeasurementsOf", () => {
+  it.each([
+    ["a__vs__b.speed.json", "a", true],
+    ["a__vs__b.speed.json", "b", true],
+    ["a__vs__b.speed.json", "a-2", false],
+    ["a-2__vs__b.speed.json", "a", false],
+    ["a__vs__b.comparison.json", "a", false],
+    ["a.speed.json", "a", false],
+    ["a__vs__b__vs__c.speed.json", "a", false],
+  ])("isSpeedRemeasurementsOf %s for the label %s is %s", (name, label, expected) => {
+    expect(isSpeedRemeasurementsOf(name, label)).toBe(expected);
   });
 });
 

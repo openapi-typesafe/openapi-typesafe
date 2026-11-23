@@ -291,6 +291,8 @@ Decisions:
 5. **No candidate re-run after a failed golden re-run:** without the golden time it measures
    nothing. A failed re-run logs its exit code, whether it timed out, and an excerpt of its error
    output. The scratch outputs (`remeasure/`) are removed when `remeasure` ends.
+6. **No stale re-measurement.** `generate` removes the `.speed.json` files of its label with the
+   other results of that label, so a re-measurement of an earlier run can never clear a new case.
 
 The shard limit stays 270 minutes: 1.7 x the 157-minute shard now, about 2.1 x the estimate, below
 GitHub's 360.

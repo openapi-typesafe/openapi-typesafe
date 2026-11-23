@@ -106,7 +106,12 @@ async function runGenerate(container: HarnessContainer): Promise<ExitCode> {
     requireOption(settings.cli, "cli", HarnessCommand.Generate),
   );
   const results = await generateOutputs(
-    { cache: container.cache, runner: new CliGeneratorRunner(cliPath), logger: container.logger },
+    {
+      cache: container.cache,
+      cacheLister: container.cacheLister,
+      runner: new CliGeneratorRunner(cliPath),
+      logger: container.logger,
+    },
     {
       label: requireOption(settings.label, "label", HarnessCommand.Generate),
       entries: selectEntries(container, manifest),

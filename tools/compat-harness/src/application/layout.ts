@@ -71,6 +71,11 @@ function labelPairOf(name: string, suffix: string): readonly string[] {
   return pair.length === 2 ? pair : [];
 }
 
+/** Whether a results file name is the re-measurements of a pair that includes `label`. */
+export function isSpeedRemeasurementsOf(name: string, label: string): boolean {
+  return labelPairOf(name, RESULT_FILE_SUFFIXES.speed).includes(label);
+}
+
 /** Whether a results file name is the comparison of two of `labels`. */
 export function isComparisonWithin(name: string, labels: readonly string[]): boolean {
   const pair = labelPairOf(name, RESULT_FILE_SUFFIXES.comparison);
