@@ -233,6 +233,8 @@ export interface ReplacedTypes {
   record(path: string | undefined): void;
   /** Whether a callback replaced the type at `location` or at a location that holds it. */
   isReplaced(location: string): boolean;
+  /** Whether a callback replaced any type: without one, every choice keeps its members. */
+  hasReplacements(): boolean;
 }
 
 export interface SchemaContext {

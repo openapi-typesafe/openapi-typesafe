@@ -193,7 +193,8 @@ function withTemplateRefs(
  */
 function settledChoices(parts: TransformedDocument, context: TransformContext) {
   const { replacedTypes } = context;
-  if (replacedTypes === undefined) {
+  // Without a replacement every choice keeps its members, and narrowing drops the choice.
+  if (replacedTypes === undefined || !replacedTypes.hasReplacements()) {
     return parts;
   }
   return {

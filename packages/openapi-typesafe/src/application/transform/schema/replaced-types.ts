@@ -16,6 +16,10 @@ export class ReplacedTypeLocations implements ReplacedTypes {
     }
   }
 
+  hasReplacements(): boolean {
+    return this.paths.size > 0;
+  }
+
   isReplaced(location: string): boolean {
     for (let holder = location; holder.length > 0; ) {
       if (this.paths.has(holder)) {

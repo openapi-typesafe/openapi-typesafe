@@ -23,5 +23,9 @@ function canonicalText(value: unknown): string {
 
 /** Whether two types are the same type: a callback may hand back a copy of the one it got. */
 export function isSameIrType(left: IrType, right: IrType): boolean {
-  return left === right || canonicalText(left) === canonicalText(right);
+  if (left === right) {
+    return true;
+  }
+  // Most replacements are another kind of type: no need to write out the whole tree.
+  return left.kind === right.kind && canonicalText(left) === canonicalText(right);
 }
