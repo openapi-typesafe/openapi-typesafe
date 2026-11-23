@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { OpenAPITypesafeError } from "../../src/domain/errors.js";
-import { backedUpRanges, redactUrlSecrets } from "../../src/domain/free-text-urls.js";
+import {
+  backedUpRanges,
+  redactUrlSecrets,
+  scannedUrlSecretRanges,
+} from "../../src/domain/free-text-urls.js";
 import { applyHiddenRanges } from "../../src/domain/hidden-ranges.js";
 
 describe("redactUrlSecrets", () => {
@@ -11,15 +15,15 @@ describe("redactUrlSecrets", () => {
     ],
     ["https://only-user@api.example/x.yaml#/a", "https://***@api.example/x.yaml#/a"],
     ["a http://a:b@h/ and https://c@d/", "a http://***@h/ and https://***@d/"],
-    // An `@` in the path counts as the end of a user info; in the fragment or after a space not.
-    ["https://api.example/users/@me?mail=a@b#@c", "https://***@me?***#@c"],
+    // An `@` in the path, the fragment or after a space ends no user info.
+    ["https://api.example/users/@me?mail=a@b#@c", "https://api.example/users/@me?***#@c"],
     ["https://api.example/x#@c me@example.com", "https://api.example/x#@c me@example.com"],
-    // After an empty authority (a stack trace) the path is read as a path.
+    // `file:///` has an empty host (a stack trace), so all after it is the path.
     [
       "at f (file:///a/node_modules/.pnpm/@v+r@4/x.js:1:2)",
       "at f (file:///a/node_modules/.pnpm/@v+r@4/x.js:1:2)",
     ],
-    ["file:///u:p@h/x", "file:///***@h/x"],
+    ["file:///u:p@h/x", "file:///u:p@h/x"],
     ["http:///tok:pw/x@h", "http:///***@h"],
     ["http:///tokhttp:SECRET/x@h", "http:///***@h"],
     ["https://a:b@c@host/x", "https://***@host/x"],
@@ -66,14 +70,14 @@ describe("redactUrlSecrets", () => {
     ["see 'https://tok:pw@h/x.yaml'.", "see 'https://***@h/x.yaml'."],
     ["'http://h/a?k=1', 'http://h/b?k=2'", "'http://h/a?***', 'http://h/b?***'"],
     ["('https://h/x?key=SECRET').", "('https://h/x?***')."],
-    // URLs joined in a list without spaces: each one's secrets are hidden; what lies between a
-    // user info and the last `@`, or after a hidden query, is hidden with it.
-    ["'http://h/a','http://tok:SECRET@h2/b'", "'http://***@h2/b'"],
+    // URLs joined in a list without spaces: each one's secrets are hidden; what lies after a
+    // hidden query, or between a user info that does not parse and its last `@`, is hidden with it.
+    ["'http://h/a','http://tok:SECRET@h2/b'", "'http://h/a','http://***@h2/b'"],
     ["'http://h/a#/x','http://h/b?key=SECRET'", "'http://h/a#/x','http://h/b?***'"],
-    ["'http://h/a';'http://tok:SECRET@h2/b'", "'http://***@h2/b'"],
+    ["'http://h/a';'http://tok:SECRET@h2/b'", "'http://h/a';'http://***@h2/b'"],
     ["'http://h/a?k=1'],['http://h/b?k=2']", "'http://h/a?***']"],
-    ["http://h/a'http://tok:SECRET@h2/b", "http://***@h2/b"],
-    ["http://h/a,http://tok:SECRET@h2/b", "http://***@h2/b"],
+    ["http://h/a'http://tok:SECRET@h2/b", "http://h/a'http://***@h2/b"],
+    ["http://h/a,http://tok:SECRET@h2/b", "http://h/a,http://***@h2/b"],
     ["http://tok:SECRET@h,http://tok:SECRET@h2/b", "http://***@h2/b"],
     ["['http://h/a?k=1']", "['http://h/a?***']"],
     ["'http://h/a?k=1',http://tok:SECRET@h2/b", "'http://h/a?***"],
@@ -92,6 +96,13 @@ describe("redactUrlSecrets", () => {
     ["1HTTP:\\\\tok:SECRET@h/x", "1HTTP:\\\\***@h/x"],
     ["1HTTP:tok:SECRET@h/x", "1HTTP:***@h/x"],
     ["%40http:\\\\u:SECRET@h/", "%40http:\\\\***@h/"],
+    ["LNws:////tok:SECRET@h:8080#@,", "LNws:////***@h:8080#@,"],
+    ["yhttpftp:///tok@h:)(", "yhttpftp:///***@h:)("],
+    ["news:a@b", "news:a@b"],
+    // Two URLs that read the same empty query show one `***`.
+    ["xhttp://h/?#a", "xhttp://h/?***#a"],
+    // A read scheme inside the scheme (`xhttp:`) does not cut the authority.
+    ["xhttp://u@h/a@b", "xhttp://***@h/a@b"],
     // A URL start in an authority that does not parse does not cut it short.
     ["http://tokhttp:SECRET/x@h/y", "http://***@h/y"],
     ["ftp://userfile:pa/SECRET@h/x", "ftp://***@h/x"],
@@ -107,21 +118,50 @@ describe("redactUrlSecrets", () => {
     ["'http://h/a?k=1'http://tok:pw@h2/b", "'http://h/a?***"],
     ["Failed: 's3://h/x?k=a','http://h2/SECRET'", "Failed: 's3://h/x?***'"],
     ["'http://h/a?k=1', 'http://h2/b'", "'http://h/a?***', 'http://h2/b'"],
-    // Over-hiding that the rules above accept: text that only looks like a URL with a user info.
-    ["D:\\team@x\\a.yaml", "D:\\***@x\\a.yaml"],
+    // Over-hiding that the rules above accept: a `:/` with no scheme the URL parser reads
+    // (`node:`), so its authority does not parse.
     ["error at node:/internal@x", "error at node:/***@x"],
-    ["urn:x:/a@b", "urn:x:/***@b"],
-    ["Expected a:/b@c", "Expected a:/***@c"],
-    ["'http://h/a'by@me", "'http://***@me"],
-    // A bare start after a scheme that is not a URL scheme by the loader rule.
     ["node:/x?k=SECRET", "node:/x?***"],
-    // After an empty authority a host that does not parse is read by the last-`@` rule.
-    ["file:///ahttp:b@h/x@y", "file:///***@y"],
+    // `http:` reads its host after any slashes; `file:` after two, so its host here is empty. A
+    // read scheme glued in the path starts a URL of its own (`http:b@h`).
+    ["file:///ahttp:b@h/x@y", "file:///ahttp:***@h/x@y"],
+    ["file:/u:p@h/x", "file:/u:p@h/x"],
     ["http:///u:p@h/x@y", "http:///***@h/x@y"],
     // Another scheme reads only `//` before its authority; the rest of the slashes is in it.
     ["s3://\\u:p/x@h", "s3://***@h"],
+    // A backslash ends the authority of a special scheme only.
+    ["http://u@h\\x@y", "http://***@h\\x@y"],
+    // A digit before `:` is no drive letter, so `1:/` is a bare start.
+    ["at 1:/a@b", "at 1:/***@b"],
   ])("redactUrlSecrets(%j) is %j", (text, expected) => {
     expect(redactUrlSecrets(text)).toBe(expected);
+  });
+
+  // Real messages with no secret in them: package paths with `@`, drives, stack frames.
+  it.each([
+    "Refused to load https://unpkg.com/@scope/pkg@1.0.0/openapi.yaml: its host is not allowed",
+    "Failed to fetch https://unpkg.com/@scope/pkg@1.0.0/openapi.yaml: 404 Not Found",
+    "Failed to fetch https://cdn.jsdelivr.net/npm/@scope/pkg@1/spec.yaml",
+    "Failed to fetch https://registry.npmjs.org/@types/node",
+    "Failed to fetch https://github.com/o/r/blob/main/@v2/api.yaml",
+    "Can't resolve $ref http://localhost:3000/@v2/a.yaml",
+    "s3://bucket/key@v1/a.yaml",
+    "https://example.com/@user",
+    "file://localhost/Users/me/@work/x.yaml",
+    "Cannot read C:\\Users\\me\\proj\\node_modules\\@scope\\pkg\\x.yaml",
+    "ENOENT: no such file or directory, open 'C:\\Users\\me\\node_modules\\@scope\\x.yaml'",
+    "    at Object.<anonymous> (C:\\Users\\me\\node_modules\\@redocly\\core\\resolve.js:12:5)",
+    "    at load (file:///C:/Users/me/proj/node_modules/@redocly/core/resolve.js:1:2)",
+    "Failed to resolve file:///C:/x/@scope/a.yaml",
+    "Schema load failed for D:\\work\\api@2024\\openapi.yaml",
+    "C:/Users/me/proj/node_modules/@scope/pkg/x.yaml",
+    "D:\\team@x\\a.yaml",
+    "urn:x:/a@b",
+    "Expected a:/b@c",
+    "'http://h/a'by@me",
+    "/home/me/node_modules/@types/node/index.d.ts",
+  ])("redactUrlSecrets leaves %j as it is", (text) => {
+    expect(redactUrlSecrets(text)).toBe(text);
   });
 
   it.each([
@@ -148,6 +188,8 @@ describe("redactUrlSecrets", () => {
     ["`http://a?`", "http://a?"],
     ["`http://[`", "http://["],
     ["`http://a/`", "http://a/"],
+    ["`C:\\a@`", "C:\\a@"],
+    ["`LNws:/`", "LNws:/"],
   ])("redactUrlSecrets is linear on a long run of %s", (_name, unit) => {
     const text = unit.repeat(200_000);
     const startedAt = performance.now();
@@ -162,6 +204,8 @@ describe("redactUrlSecrets", () => {
   it.each([
     ["`http:///a@`", "http:///a@"],
     ["`file:///ahttp:`", "file:///ahttp:"],
+    ["`https://h/@a/`", "https://h/@a/"],
+    ["`xhttp://a@`", "xhttp://a@"],
   ])("redactUrlSecrets is linear on a long run of %s", (_name, unit) => {
     const text = unit.repeat(50_000);
     const startedAt = performance.now();
@@ -211,6 +255,14 @@ describe("redactUrlSecrets", () => {
     ],
   ])("redactUrlSecrets of fuzz message %# does not show its secret", (text, marker) => {
     expect(redactUrlSecrets(text)).not.toContain(marker);
+  });
+
+  it("scannedUrlSecretRanges of a file: URL with two slashes hides its user info", () => {
+    const text = "file://tok:pw@h/x";
+
+    const shown = applyHiddenRanges(text, scannedUrlSecretRanges(text));
+
+    expect(shown).toBe("file://***@h/x");
   });
 
   it("backedUpRanges of a text whose scan missed a secret hides it by the backstop", () => {

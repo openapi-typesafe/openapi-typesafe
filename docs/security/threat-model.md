@@ -143,16 +143,20 @@ token ended up in the job log.
   quote or an angle bracket (a single quote stays in it, as the URL standard keeps it in the user
   info and the path: `https://user:pa'ss@host/…`), and every URL start is read, also one that a
   list or other text joins to the URL before it (`['http://h/a','http://user:token@h2/b']`). The
-  user info runs to the last `@` before the query, and the query to the fragment or the end of
-  the run, so whatever a list joins after a query without a space is hidden with it (ADR-033,
-  amendment of 2026-11-23). A backstop pass that does not read URLs then hides, in each word, the
-  text from a `:/` or `:\` to the last `@`, and any query after a URL mark, that the scan left
-  shown; it is checked to find nothing in what the scan alone hides. Hiding too much is accepted
-  (`D:\team@x\a.yaml` shows `D:\***@x\a.yaml`). A YAML parser's code excerpt, which cuts long
-  lines and may drop a URL's scheme, is hidden by position. Every text in `details` hides URL
-  secrets by the same walk as the `cause`. Header values from `redocly.yaml` are never printed.
+  user info is what the URL standard reads where the authority parses, so a path with an `@` and
+  a drive path show as they are; where it does not parse, the user info runs to the last `@`
+  before the query. The query runs to the fragment or the end of the run, so whatever a list
+  joins after a query without a space is hidden with it (ADR-033, amendment of 2026-11-23). A
+  backstop pass that does not read URLs then hides any user info and any query after a URL mark
+  that the scan left shown; it is checked to find nothing in what the scan alone hides, and a
+  property test checks that text without a secret shows as it is. A detail that is one location
+  (`ref`, `source`) is hidden by the one-location rule only. A YAML parser's code excerpt, which
+  cuts long lines and may drop a URL's scheme, is hidden by position. Every other text in
+  `details` hides URL secrets by the same walk as the `cause`. Header values from `redocly.yaml`
+  are never printed.
 - Tests: `test/domain/url-secrets.test.ts`, `test/domain/free-text-urls.test.ts`,
-  `test/domain/free-text-urls.property.test.ts`, `test/domain/url-secret-backstop.test.ts`,
+  `test/domain/free-text-urls.property.test.ts`,
+  `test/domain/free-text-urls-unchanged.property.test.ts`, `test/domain/url-secret-backstop.test.ts`,
   `test/domain/code-excerpt-secrets.test.ts`, `test/domain/cause-secrets.test.ts`,
   `test/defensive/remote-refs.test.ts`, `test/defensive/remote-name-secrets.test.ts`,
   `test/cli/location-secrets.test.ts`, `test/cli/no-slash-url-secrets.test.ts`,

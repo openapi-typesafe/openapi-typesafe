@@ -8,13 +8,22 @@ export interface HiddenRange {
   readonly end: number;
 }
 
+/**
+ * Whether `range` joins `last`: it starts inside it, or one of the two is empty and they touch
+ * (two URLs that read the same empty query, `xhttp://h/?#`, must show one `***`, not two).
+ */
+function joins(last: HiddenRange, range: HiddenRange): boolean {
+  const isEitherEmpty = last.start === last.end || range.start === range.end;
+  return range.start < last.end || (range.start === last.end && isEitherEmpty);
+}
+
 /** The ranges in order of their start, with the ones that overlap joined. */
 export function mergedRanges(ranges: readonly HiddenRange[]): HiddenRange[] {
   const sorted = [...ranges].sort((first, second) => first.start - second.start);
   const merged: HiddenRange[] = [];
   for (const range of sorted) {
     const last = merged.at(-1);
-    if (last !== undefined && range.start < last.end) {
+    if (last !== undefined && joins(last, range)) {
       merged[merged.length - 1] = { start: last.start, end: Math.max(last.end, range.end) };
     } else {
       merged.push(range);

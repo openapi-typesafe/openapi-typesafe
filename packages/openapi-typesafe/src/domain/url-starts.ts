@@ -1,12 +1,12 @@
 import { hasUrlScheme } from "./location-text.js";
-import { AUTHORITY_START } from "./url-syntax.js";
+import { AUTHORITY_START, isDriveColon } from "./url-syntax.js";
 
 /** Where URLs start in free text, by the rule the loader reads every location with. */
 
 /**
  * Where a URL may start: a scheme at the start of a run of scheme characters, so a scheme is
  * never read from the middle of a word, or a `:` with a slash or backslash after it that no such
- * scheme starts (`1http://h`, `a://h`, `C:\dir`).
+ * scheme starts (`1http://h`, `a://h`, `node:/x`), unless it is a drive (`C:\dir`).
  */
 const URL_START = /(?<![a-z\d+.-])[a-z][a-z\d+.-]+:|:[/\\]/gi;
 const BARE_AUTHORITY_START = /^:[/\\]$/;
@@ -15,9 +15,11 @@ const AUTHORITY_START_LENGTH = AUTHORITY_START.length;
 
 /**
  * A scheme the loader reads without `//`, wherever it stands: text glued to a URL (`yhttp:h/x`,
- * `1http:h`, `%40http:h`) must not hide it, and reading too much only hides more.
+ * `1http:h`, `%40http:h`) must not hide it, and reading too much only hides more. The other
+ * special schemes start a URL glued to text too (`LNws://u:p@h`, which the scheme of the whole
+ * word, `lnws:`, reads as a path), when a slash follows: `news:a@b` names no host.
  */
-const READ_SCHEME = /(?:https?|file):/gi;
+const READ_SCHEME = /(?:https?|file):|(?:wss?|ftp):(?=[/\\])/gi;
 
 /** A place where a URL starts: `scheme` is in lowercase, empty for a bare `:/` or `:\`. */
 export interface UrlStart {
@@ -33,12 +35,12 @@ function bareStartAt(colon: number): UrlStart {
 
 /**
  * The URL start of a match of `URL_START`: a scheme by the loader's rule, or else the colon of
- * the match when a slash or backslash follows it (`node:/x`), as any `:/` in free text may name
- * an authority.
+ * the match when a slash or backslash follows it (`node:/x`), as any `:/` in free text but a
+ * drive may name an authority.
  */
 function urlStartOf(text: string, start: string, index: number): UrlStart | undefined {
   if (BARE_AUTHORITY_START.test(start)) {
-    return bareStartAt(index);
+    return isDriveColon(text, index) ? undefined : bareStartAt(index);
   }
   // The scheme and the two characters after it are all that the rule reads; a longer slice for
   // each candidate would make the scan quadratic.

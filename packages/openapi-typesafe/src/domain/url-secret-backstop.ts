@@ -1,13 +1,26 @@
 import { type HiddenRange, mergedRanges } from "./hidden-ranges.js";
-import { FRAGMENT_START, HIDDEN, QUERY_START, URL_TRAILERS, USER_INFO_END } from "./url-syntax.js";
+import {
+  AUTHORITY_END,
+  AUTHORITY_START,
+  FILE_SCHEME,
+  FRAGMENT_START,
+  HIDDEN,
+  isDriveColon,
+  QUERY_START,
+  SPECIAL_AUTHORITY_END,
+  SPECIAL_SCHEMES,
+  URL_TRAILERS,
+  USER_INFO_END,
+} from "./url-syntax.js";
 
 /**
  * A second, independent pass over text whose URL secrets free-text-urls.ts has hidden. It does
  * not read URLs; it holds two plain rules that any text shown to a user keeps, so a mistake in
  * reading a URL can not show a secret in the shapes below:
- * - User info: in a part without whitespace, `?` or `#`, the text from the slashes after its
- *   first `:/` or `:\` to its last `@` shows as `***` (an empty one or a lone `:` is no secret);
- *   after three or more `/`, to its last `@` before the next `/`.
+ * - User info: in a part without whitespace, `?` or `#`, after a `:/` or `:\` that is no drive
+ *   (`C:\x`), the user info shows as `***` (an empty one or a lone `:` is no secret). Where the
+ *   scheme before it and the authority after it parse, it is what the URL standard reads as user
+ *   info; else it is all the text to the last `@` of the part.
  * - Query: in a run without whitespace, after a URL mark (`:/`, `:\`, or a scheme the loader
  *   reads, `http:`) and before a `#` that follows it, a `?` must be followed by `***` and then by
  *   a `#` or the end of the run; else the rest of the run after the `?` is hidden.
@@ -18,13 +31,30 @@ import { FRAGMENT_START, HIDDEN, QUERY_START, URL_TRAILERS, USER_INFO_END } from
 /** What ends a part of the text where a user info may be: whitespace, `?` or `#`. */
 const USER_INFO_PART_ENDS = /[\s"<>?#]/g;
 const AUTHORITY_MARKS = /:[/\\]+/g;
-const SLASH = "/";
-/** Slashes that leave the authority empty: `file:///path`, `http:///host`. */
-const EMPTY_AUTHORITY = /^:\/{3,}$/;
+const COLON_LENGTH = 1;
+const SCHEME_CHARACTER = /[a-z\d+.-]/i;
+/** A scheme starts with a letter: the scheme of `1http:` is `http:`. */
+const SCHEME = /[a-z][a-z\d+.-]*$/i;
 const NO_SECRET_USER_INFO: ReadonlySet<string> = new Set(["", ":", HIDDEN]);
 /** What ends a run of URL characters, read backwards one character at a time and forwards. */
 const RUN_END = /[\s"<>]/;
 const RUN_ENDS = new RegExp(RUN_END.source, "g");
+/** Where the authority after a mark may run: to the next mark, and to the end of its part. */
+interface MarkBounds {
+  readonly next: number;
+  readonly partEnd: number;
+}
+
+/** Whether a URL's authority parses, and the user info the URL standard reads in it if so. */
+interface Reading {
+  readonly parses: boolean;
+  readonly range?: HiddenRange | undefined;
+}
+
+const NOT_PARSED: Reading = { parses: false };
+/** `file:` with fewer than two slashes has no host, so no user info (`file:/a@b`). */
+const NO_HOST: Reading = { parses: true };
+
 /**
  * The tokens that the query rule reads: a URL mark (`:/`, `:\`, or a scheme the loader reads),
  * a `?` or a `#`. A mark holds no `?` or `#`, so the marks come out as a search for marks alone.
@@ -46,18 +76,31 @@ function partStart(text: string, position: number, end: RegExp): number {
   return index;
 }
 
-/** The user info that the first rule finds after the first mark of a part, if any. */
-function userInfoRange(
-  text: string,
-  mark: RegExpExecArray,
-  partEndAt: number,
-): HiddenRange | undefined {
-  const start = mark.index + mark[0].length;
+/** The scheme the letters before the `:` at `colon` spell, as `http:`, or "" if none. */
+function schemeBefore(text: string, colon: number): string {
+  let start = colon;
+  while (start > 0 && SCHEME_CHARACTER.test(text.charAt(start - 1))) {
+    start--;
+  }
+  const scheme = SCHEME.exec(text.slice(start, colon))?.[0];
+  return scheme === undefined ? "" : `${scheme.toLowerCase()}:`;
+}
+
+/** The next authority mark from `AUTHORITY_MARKS.lastIndex` on that is not a drive, if any. */
+function nextMark(text: string): RegExpExecArray | null {
+  for (let mark = AUTHORITY_MARKS.exec(text); mark !== null; mark = AUTHORITY_MARKS.exec(text)) {
+    if (!isDriveColon(text, mark.index)) {
+      return mark;
+    }
+  }
+  return null;
+}
+
+/** The user info that runs from `start` to the last `@` before `end`, if it holds a secret. */
+function userInfoBefore(text: string, start: number, end: number): HiddenRange | undefined {
   // The part is read on its own, so no search runs past it and the pass stays linear.
-  const part = text.slice(start, partEndAt);
-  // After an empty authority (`file:///path`) a path follows, so the user info ends at a slash.
-  const slash = EMPTY_AUTHORITY.test(mark[0]) ? part.indexOf(SLASH) : -1;
-  const at = part.lastIndexOf(USER_INFO_END, slash === -1 ? part.length : slash - 1);
+  const part = text.slice(start, end);
+  const at = part.lastIndexOf(USER_INFO_END);
   if (at === -1 || NO_SECRET_USER_INFO.has(part.slice(0, at))) {
     return undefined;
   }
@@ -65,19 +108,67 @@ function userInfoRange(
 }
 
 /**
- * Every user info that the first rule finds. Only the parts with a mark are read, and each
- * one once: after its first mark the search goes on from its end.
+ * The URL at `mark` read as the URL standard reads it: whether its scheme and authority parse,
+ * and its user info if so. It starts after the slashes (two for `file:`, `//` for a scheme that
+ * is not special) and ends at the first `/` (also `\` for a special scheme);
+ * one that the next mark cuts at `bounds.next` counts as one that does not parse.
+ */
+function parsedUserInfo(text: string, mark: RegExpExecArray, bounds: MarkBounds): Reading {
+  const scheme = schemeBefore(text, mark.index);
+  const isSpecial = SPECIAL_SCHEMES.has(scheme);
+  const slashes = mark[0].slice(COLON_LENGTH);
+  // A mark with no scheme before it never parses: `URL.canParse` needs one.
+  if (!(isSpecial || slashes.startsWith(AUTHORITY_START))) {
+    return NOT_PARSED;
+  }
+  if (scheme === FILE_SCHEME && slashes.length < AUTHORITY_START.length) {
+    return NO_HOST;
+  }
+  const readSlashes = isSpecial && scheme !== FILE_SCHEME ? slashes.length : AUTHORITY_START.length;
+  const start = mark.index + COLON_LENGTH + readSlashes;
+  const rest = text.slice(start, bounds.next);
+  const length = rest.search(isSpecial ? SPECIAL_AUTHORITY_END : AUTHORITY_END);
+  if (length === -1 && bounds.next < bounds.partEnd) {
+    return NOT_PARSED;
+  }
+  const authority = length === -1 ? rest : rest.slice(0, length);
+  if (!URL.canParse(`${scheme}${AUTHORITY_START}${authority}`)) {
+    return NOT_PARSED;
+  }
+  return { parses: true, range: userInfoBefore(text, start, start + authority.length) };
+}
+
+/**
+ * Every user info that the first rule finds. Only the parts with a mark are read; an authority
+ * that parses is read up to the next mark, and one that does not ends the reading of its part.
  */
 function userInfoRanges(text: string): HiddenRange[] {
   const ranges: HiddenRange[] = [];
   AUTHORITY_MARKS.lastIndex = 0;
-  for (let mark = AUTHORITY_MARKS.exec(text); mark !== null; mark = AUTHORITY_MARKS.exec(text)) {
-    const end = partEnd(text, mark.index, USER_INFO_PART_ENDS);
-    const range = userInfoRange(text, mark, end);
+  let partEndAt = -1;
+  let nextAt = -1;
+  for (let mark = nextMark(text); mark !== null; ) {
+    if (mark.index >= partEndAt) {
+      partEndAt = partEnd(text, mark.index, USER_INFO_PART_ENDS);
+    }
+    let next = nextMark(text);
+    const markEnd = mark.index + mark[0].length;
+    if (nextAt < markEnd) {
+      const found = text.indexOf(USER_INFO_END, markEnd);
+      nextAt = found === -1 ? text.length : found;
+    }
+    const bounds = { next: Math.min(next?.index ?? text.length, partEndAt), partEnd: partEndAt };
+    // With no `@` left in the part there is no user info, and `URL.canParse` is slow.
+    const reading = nextAt < partEndAt ? parsedUserInfo(text, mark, bounds) : NOT_PARSED;
+    const range = reading.parses ? reading.range : userInfoBefore(text, markEnd, partEndAt);
     if (range !== undefined) {
       ranges.push(range);
     }
-    AUTHORITY_MARKS.lastIndex = Math.max(end, AUTHORITY_MARKS.lastIndex);
+    if (!reading.parses && next !== null && next.index < partEndAt) {
+      AUTHORITY_MARKS.lastIndex = partEndAt;
+      next = nextMark(text);
+    }
+    mark = next;
   }
   return ranges;
 }

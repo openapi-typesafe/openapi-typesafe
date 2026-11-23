@@ -25,6 +25,23 @@ describe("hidden ranges", () => {
     expect(mergedRanges(ranges)).toEqual(ranges);
   });
 
+  it("mergedRanges joins an empty range with a range it touches, also another empty one", () => {
+    const ranges = [
+      { start: 2, end: 2 },
+      { start: 2, end: 2 },
+      { start: 5, end: 7 },
+      { start: 7, end: 7 },
+      { start: 9, end: 9 },
+      { start: 9, end: 11 },
+    ];
+
+    expect(mergedRanges(ranges)).toEqual([
+      { start: 2, end: 2 },
+      { start: 5, end: 7 },
+      { start: 9, end: 11 },
+    ]);
+  });
+
   it("applyHiddenRanges replaces each range with ***, an empty one too", () => {
     const ranges = [
       { start: 1, end: 3 },

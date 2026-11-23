@@ -10,9 +10,11 @@ import { type UrlStart, urlStartsOf } from "./url-starts.js";
 import {
   AUTHORITY_END,
   AUTHORITY_START,
+  FILE_SCHEME,
   FRAGMENT_START,
   QUERY_OR_FRAGMENT,
   QUERY_START,
+  SPECIAL_AUTHORITY_END,
   SPECIAL_SCHEMES,
   URL_TRAILERS,
   USER_INFO_END,
@@ -27,11 +29,11 @@ import {
  *   percent-encodes. A single quote does not end it, since the URL standard keeps `'` in the user
  *   info and the path (`http://tok:pa'ss@h/x`). Closing punctuation at the end of the run (`.`,
  *   `)`, `]`, a closing `'`) belongs to the message.
- * - The user info runs from the authority to the last `@` before the query or the fragment, so a
- *   user info that holds `/`, `:/` or another URL is hidden whole, and so is a path with an `@`.
- *   After three or more `/` the authority is empty (`file:///path`, as every stack trace
- *   writes), so there the user info ends at the last `@` before the next `/`, if the scheme
- *   and that host parse.
+ * - The user info is read as the URL standard reads it when the scheme and the authority parse:
+ *   it ends at the last `@` before the first `/` (also `\` for a special scheme), `?` or `#`, so
+ *   a path with an `@` (`https://unpkg.com/@scope/pkg@1.0.0/x`) shows as it is. An authority that
+ *   does not parse (`http://tok:pa/ss@h/x`) may hold any of these, so there the user info runs to
+ *   the last `@` before the query or the fragment.
  * - The query runs to the fragment or the end of the run: whatever a list joins after it without
  *   a space is hidden with it, since a query may hold `','http://` too.
  * - A URL start in the host, the path or the fragment starts a new URL and ends the one before.
@@ -42,8 +44,6 @@ const URL_RUN = /[^\s"<>]*/y;
 /** User info that holds nothing: no name and no password (`http://@h`, `http://:@h`). */
 const EMPTY_USER_INFO: ReadonlySet<string> = new Set(["", ":"]);
 const SLASH_RUN = /[/\\]*/y;
-/** Slashes that leave the authority empty: `file:///path`, `http:///host`. */
-const EMPTY_AUTHORITY = /^\/{3,}$/;
 
 /** One URL read from the text: what it hides, and the next URL start to read. */
 interface ReadUrl {
@@ -66,9 +66,11 @@ class UrlSecretScan {
   readonly #starts: readonly UrlStart[];
   readonly #queryOrFragment: ForwardSearch;
   readonly #authorityEnds: ForwardSearch;
+  readonly #specialAuthorityEnds: ForwardSearch;
   readonly #queries: ForwardSearch;
   readonly #fragments: ForwardSearch;
   readonly #userInfoEnds: BackwardSearch;
+  readonly #firstUserInfoEnds: ForwardSearch;
   #runFrom = -1;
   #runEnd = -1;
 
@@ -77,9 +79,11 @@ class UrlSecretScan {
     this.#starts = urlStartsOf(text);
     this.#queryOrFragment = new ForwardSearch(text, QUERY_OR_FRAGMENT);
     this.#authorityEnds = new ForwardSearch(text, AUTHORITY_END);
+    this.#specialAuthorityEnds = new ForwardSearch(text, SPECIAL_AUTHORITY_END);
     this.#queries = new ForwardSearch(text, literalPattern(QUERY_START));
     this.#fragments = new ForwardSearch(text, literalPattern(FRAGMENT_START));
     this.#userInfoEnds = new BackwardSearch(text, literalPattern(USER_INFO_END));
+    this.#firstUserInfoEnds = new ForwardSearch(text, literalPattern(USER_INFO_END));
   }
 
   /** Every part of the text to hide, in order and apart. */
@@ -161,14 +165,17 @@ class UrlSecretScan {
   }
 
   /**
-   * After the scheme and the slashes that the URL standard reads before a host: any run of `/`
-   * and `\` for a special scheme or a bare `:/`, else `//`, which the loader's rule asks of
-   * every other scheme.
+   * After the scheme and the slashes that the URL standard reads before a host: two for `file:`,
+   * any run of `/` and `\` for another special scheme or a bare `:/`, else `//`, which the
+   * loader's rule asks of every other scheme.
    */
   #authorityStartOf(start: UrlStart): number {
     const afterScheme = start.urlStart + start.scheme.length;
     const slashes = this.#slashesAt(afterScheme);
-    if (start.scheme === "" || SPECIAL_SCHEMES.has(start.scheme) || EMPTY_AUTHORITY.test(slashes)) {
+    if (start.scheme === FILE_SCHEME) {
+      return afterScheme + Math.min(slashes.length, AUTHORITY_START.length);
+    }
+    if (start.scheme === "" || SPECIAL_SCHEMES.has(start.scheme)) {
       return afterScheme + slashes.length;
     }
     return afterScheme + AUTHORITY_START.length;
@@ -181,16 +188,25 @@ class UrlSecretScan {
   }
 
   /**
-   * Where the user info of the URL ends, or -1: its last `@` before the query or the fragment;
-   * after an empty authority, its last `@` before the first slash when the URL parses so.
+   * Where the user info of the URL ends, or -1: its last `@` before the end of the authority as
+   * the URL standard reads it, if it parses so; else its last `@` before the query or fragment.
    */
   #userInfoEnd(index: number, authorityStart: number, runEnd: number): number {
     const start = this.#starts[index] as UrlStart;
-    let end = Math.min(this.#queryOrFragment.at(authorityStart), runEnd);
-    if (EMPTY_AUTHORITY.test(this.#slashesAt(start.urlStart + start.scheme.length))) {
-      const authorityEnd = Math.min(this.#authorityEnds.at(authorityStart), runEnd);
-      end = this.#parses(start, authorityStart, authorityEnd) ? authorityEnd : end;
+    if (this.#hasNoHost(start, authorityStart)) {
+      return -1;
     }
+    const ends = SPECIAL_SCHEMES.has(start.scheme)
+      ? this.#specialAuthorityEnds
+      : this.#authorityEnds;
+    const authorityEnd = Math.min(ends.at(authorityStart), runEnd);
+    const queryEnd = Math.min(this.#queryOrFragment.at(authorityStart), runEnd);
+    // With no `@` before the query there is no user info however the authority reads, so most
+    // URLs skip `URL.canParse`, which costs more than the rest of the scan.
+    if (this.#firstUserInfoEnds.at(authorityStart) >= queryEnd) {
+      return -1;
+    }
+    const end = this.#parses(index, authorityStart, authorityEnd) ? authorityEnd : queryEnd;
     const at = this.#userInfoEnds.before(end);
     if (at < authorityStart) {
       return -1;
@@ -198,11 +214,29 @@ class UrlSecretScan {
     return EMPTY_USER_INFO.has(this.#text.slice(authorityStart, at)) ? -1 : at;
   }
 
+  /** Whether the URL has no host at all: `file:` with fewer than two slashes (`file:/a@b`). */
+  #hasNoHost(start: UrlStart, authorityStart: number): boolean {
+    const slashes = authorityStart - start.urlStart - start.scheme.length;
+    return start.scheme === FILE_SCHEME && slashes < AUTHORITY_START.length;
+  }
+
   /**
-   * Whether the URL's scheme and empty-authority host parse. Such hosts never overlap: each one
-   * ends at the first `/`, and the next one starts after its own slashes, so all are read once.
+   * Whether the URL's scheme and authority parse. A bare `:/` has no scheme, so `URL.canParse`
+   * never accepts it. A URL start inside the authority counts as a failure: the authority is read
+   * only up to it, since reading it to its end for every start in it (`http://ahttp:bhttp:c…`)
+   * would make the scan quadratic, and a cut authority may parse where the whole one does not.
    */
-  #parses(start: UrlStart, authorityStart: number, authorityEnd: number): boolean {
+  #parses(index: number, authorityStart: number, authorityEnd: number): boolean {
+    const start = this.#starts[index] as UrlStart;
+    // A read scheme inside this scheme (`xhttp://`) starts before the authority and cuts nothing.
+    let next = index + 1;
+    while ((this.#starts[next]?.index ?? Number.POSITIVE_INFINITY) < authorityStart) {
+      next++;
+    }
+    const nextStart = this.#starts[next]?.index ?? this.#text.length;
+    if (nextStart < authorityEnd) {
+      return false;
+    }
     const authority = this.#text.slice(authorityStart, authorityEnd);
     return URL.canParse(`${start.scheme}${AUTHORITY_START}${authority}`);
   }

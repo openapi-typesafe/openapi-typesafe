@@ -15,10 +15,26 @@ describe("missedUrlSecretRanges", () => {
     ["http://***@h/x?***", "http://***@h/x?***"],
     ["http://@h", "http://@h"],
     ["http://:@h", "http://:@h"],
-    ["http://h/a@b", "http://***@b"],
+    ["http://h/a@b", "http://h/a@b"],
+    ["s3://tok:pw@h/a@b", "s3://***@h/a@b"],
+    ["file://u@h/x", "file://***@h/x"],
+    // A scheme starts with a letter, so `1http` reads only `http`, whose authority is `h`.
+    ["1http://h/a@b", "1http://h/a@b"],
+    // `tok:pa` does not parse as an authority, so the last `@` of the part ends the user info.
+    ["http://tok:pa/ss@h/x", "http://***@h/x"],
+    ["file:/u:p@h/x", "file:/u:p@h/x"],
+    // A drive is no URL mark: the next mark of the part is read.
+    ["C:\\Users\\@scope\\x", "C:\\Users\\@scope\\x"],
+    ["C:\\a,http://tok:pw@h/x", "C:\\a,http://***@h/x"],
+    // Where the authority does not parse, all to the last `@` of the part is hidden.
+    ["node:/internal@x", "node:/***@x"],
+    ["1x:/a@b/c", "1x:/***@b/c"],
+    ["http://h/a,http://tok:pw@h2/b", "http://h/a,http://***@h2/b"],
+    ["http://tok:9://SECRET@h/x", "http://***@h/x"],
+    ["s3://a:\\b@h/x", "s3://***@h/x"],
     ["http://a:9://x/y@h", "http://***@h"],
     ["file:///a/.pnpm/@v@4/x.js", "file:///a/.pnpm/@v@4/x.js"],
-    ["file:///u:p@h/x@y", "file:///***@h/x@y"],
+    ["file:///u:p@h/x@y", "file:///u:p@h/x@y"],
     ["see me@example.com", "see me@example.com"],
     ["http://a b@h", "http://a b@h"],
     // Query: after a URL mark, a `?` not followed by `***` hides the rest of the run.
@@ -44,6 +60,10 @@ describe("missedUrlSecretRanges", () => {
   it.each([
     ["`:/`", ":/"],
     ["`:/a@`", ":/a@"],
+    ["`C:\\a@`", "C:\\a@"],
+    ["`http://h/@`", "http://h/@"],
+    ["`s3://a:\\`", "s3://a:\\"],
+    ["`xhttp:/`", "xhttp:/"],
     ["`http:?`", "http:?"],
     ["`.`", "."],
     ["`a`", "a"],

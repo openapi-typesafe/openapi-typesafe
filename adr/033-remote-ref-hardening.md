@@ -372,24 +372,30 @@ or fragment of the first, and showed its secrets; rc.16 had that hole for `,` an
 character a URL may hold, the first draft of this fix also for quotes.
 
 Decision (`src/domain/free-text-urls.ts`). The owner's rule: hiding too much beats showing a
-secret, so where free text can not tell one URL from two, the scan hides.
+secret, so where free text can not tell one URL from two, the scan hides. Where the URL standard
+can tell, the scan reads as it does: a URL with no secret shows as it is.
 
 1. A URL runs to the first space, double quote or angle bracket, which the URL standard encodes in
    every part of a URL. A single quote is a URL character. Closing punctuation at the end of the
    run (`.`, `,`, `:`, `;`, `!`, `?`, `'`, brackets of all three kinds, and so the opening of the
    next list item, `'],['`) is left to the text.
 2. Every URL start the loader's rule accepts is read, also one inside another URL, and so is every
-   `:` with a `/` or `\` after it (`node:/x`, `C:\x`, `a:/b`): such text may name an authority. A
-   scheme the loader reads without `//` (`http:`, `https:`, `file:`) starts a URL wherever it
-   stands, also glued to a word, a digit or `%40` before it (`yhttp:\\h`, `1http:\\h`,
-   `-https:h`): text glued to a URL must not hide it.
-3. The user info runs from the authority to the last `@` before the query or the fragment. A user
-   info that holds `/`, `:/`, `','` or another URL is hidden whole, and so is a path with an `@`
-   in it, or a list joined without spaces whose later URL has a user info. One exception: after
-   three or more `/` the authority is empty (`file:///path`, as every stack trace writes), so a
-   path follows; there the user info ends at the last `@` before the next `/`, `?` or `#`, if the
-   scheme and that host parse (`http:///u:p@h/x@y` shows `http:///***@h/x@y`); else the rule
-   above holds (`http:///tokhttp:SECRET/x@h` shows `http:///***@h`).
+   `:` with a `/` or `\` after it (`node:/x`, `a://h`): such text may name an authority. A drive
+   is not (`C:\x`, `C:/x`, also in `file:///C:/x`: one letter, then one slash or backslash and no
+   other). A scheme the loader reads without `//` (`http:`, `https:`, `file:`) starts a URL
+   wherever it stands, also glued to a word, a digit or `%40` before it (`yhttp:\\h`, `1http:\\h`,
+   `-https:h`): text glued to a URL must not hide it. So do `ws:`, `wss:` and `ftp:` with a slash
+   after them (`LNws://u:p@h`, which the scheme of the whole word, `lnws:`, reads as a path).
+3. The user info is read as the URL standard reads it when the scheme and the authority parse: the
+   authority starts after the slashes (any run for a special scheme, two for `file:`, `//` for
+   another scheme) and ends at the first `/` (also `\` for a special scheme), `?` or `#`, and the
+   user info ends at its last `@`. So a path with an `@` shows as it is
+   (`https://unpkg.com/@scope/pkg@1.0.0/x`, `file:///C:/x/@scope/a.yaml`, a stack trace), and a
+   URL agrees with the one-location rule (url-secrets.ts). An authority that does not parse may
+   hold a `/`, `:/` or another URL in its user info (`http://tok:pa/ss@h/x`), so there the user
+   info runs to the last `@` before the query or the fragment; a bare `:/` (`node:/x@y`) has no
+   scheme to parse with, so it is read so too. An authority that a later URL start cuts counts as
+   one that does not parse (point 7).
 4. The query runs from its `?` to the fragment or the end of the run. A query may hold `','`, a
    quote and a URL (`?next=http://h/b`, `?k='TOKEN.http://h2/y'`), so whatever a list joins after
    a query without a space is hidden with it; a space before the next item keeps it shown.
@@ -399,18 +405,20 @@ secret, so where free text can not tell one URL from two, the scan hides.
    its query, and every range is replaced by `***`. A URL read wrongly can only hide more.
 7. The scan stays linear: all URL starts of one run share its end; the next `?`, `#`, authority
    end and the last `@` before a position come from searches that remember what they found
-   (`text-search.ts`); and a host is parsed only after an empty authority, where hosts never
-   overlap (each ends at its first `/`, and the next one starts after its own slashes).
+   (`text-search.ts`); and an authority is parsed only up to the next URL start, so the parsed
+   authorities never overlap. One that a start cuts (`http://tokhttp:SECRET/x@h`) may parse where
+   the whole one does not, so it counts as one that does not.
 
 A backstop, `src/domain/url-secret-backstop.ts`, runs on the text the scan made, at the one place
 all free text is redacted (`urlSecretRanges`, behind `redactUrlSecrets`, which builds every typed
 error's message, `details` and `cause`, and every log line). It does not read URLs; it holds two
 plain rules:
 
-- In a part without whitespace, `"`, `<`, `>`, `?` or `#`, the text from the slashes after its
-  first `:/` or `:\` to its last `@` shows as `***` (unless it is `***`, empty or a lone `:`); after
-  `:` and three or more `/`, to its last `@` before the next `/`. So a user info shows as `***`
-  whatever it holds, `/` included.
+- In a part without whitespace, `"`, `<`, `>`, `?` or `#`, after each `:/` or `:\` that is no
+  drive, the user info shows as `***` (unless it is `***`, empty or a lone `:`). Where the scheme
+  spelled before the mark and the authority after it parse, the user info is what the URL standard
+  reads, as in point 3; where they do not, it is all the text from the mark to the last `@` of the
+  part, so a user info that does not parse shows as `***` whatever it holds, `/` included.
 - In a run without whitespace, `"`, `<` or `>`, after a URL mark (`:/`, `:\` or a read scheme) and
   before a `#` that follows it, a `?` must be followed by `***` and then by a `#` or the end of
   the run (less its closing punctuation); else the rest of the run after the `?` is hidden. So a
@@ -429,7 +437,9 @@ parser cuts it, the URL secrets of the whole source line are hidden where they f
 and a line that does not come out as the parser printed it is hidden whole.
 
 Typed errors now hide URL secrets in `details` too, by the walk the `cause` uses: every text at any
-depth. A detail could hold more than one URL (`SCHEMA_SOURCE_INVALID`, a YAML string
+depth. A detail that is one location (`ref` of `SCHEMA_REF_FORBIDDEN`, `source`, `file`,
+`configPath`) is hidden by the one-location rule only: the error takes it apart from the other
+details (`locations`), so free text does not read it a second time. A detail could hold more than one URL (`SCHEMA_SOURCE_INVALID`, a YAML string
 `http://h/x see http://tok:…@h2/y`), and a redaction of one location missed the second. A string
 source that is only a YAML string scalar (a URL with a space in it, so no location by
 `locationInText`) is shown as that URL with its secrets hidden, and its other URLs are hidden before
@@ -451,6 +461,19 @@ in the user info, digit ports, `%40`, IPv6 junk) with an oracle independent of t
 URL standard reads as user info or query, or, when the URL does not parse, what the loader's rule
 for one URL hides. It fails on the second draft and on rc.16.
 
+Regression of the fourth draft: the user info ran to the last `@` before the query for every
+URL, whether its authority parsed or not, and every `:/` or `:\` started a URL. Real messages
+showed a wrong host: `Refused to load https://unpkg.com/@scope/pkg@1.0.0/openapi.yaml` showed
+`https://***@1.0.0/openapi.yaml`, also in `details.ref`, which the error walked again with the
+free-text rule after the location rule had hidden it; `C:\Users\me\node_modules\@scope\x.yaml`
+and stack frames showed `C:\***@scope\…`; rc.16 showed all of them as they are. The tests and the
+fuzz checked only that no secret shows, never that text without one stays the same. The guards:
+`test/domain/free-text-urls-unchanged.property.test.ts` generates URLs with `@` in their paths and
+no user info or query, and drive and POSIX paths, and checks that they show as they are; it also
+checks that free text and the one-location rule hide the same in one URL. Both fail on the fourth
+draft. Unit tests hold every reported message, and an API test holds `details.ref` of a refused
+`$ref` to a scoped package.
+
 Test gap of the third draft: the property test ran the backstop on the output of
 `redactUrlSecrets`, which already holds the backstop's ranges, so it could not fail: with the scan's
 query hiding turned off it still passed. It now runs the backstop on what the scan alone hides, and
@@ -458,21 +481,16 @@ that mutant fails it.
 
 Consequences: a path in `details` with a `://` and a `?` in it (`specs/http://h/x.yaml?x`) now shows
 `?***` there too, as messages already did (amendment of 2026-11-17). A `]`, `}` or `[` at the end
-of a URL is read as the text's, as `)` already was. Over-hiding that is accepted, since each case
-is text that free text can not tell from a URL with a secret:
+of a URL is read as the text's, as `)` already was. Over-hiding that is accepted, and all of it:
 
-- an `@` after a `:/` or `:\` in one word: `D:\team@x\a.yaml` shows `D:\***@x\a.yaml`,
-  `error at node:/internal@x` shows `node:/***@x`, `urn:x:/a@b` shows `urn:x:/***@b`,
-  `Expected a:/b@c` shows `Expected a:/***@c`, `https://api.example/users/@me` shows
-  `https://***@me`;
-- text glued after a quote: `'http://h/a'by@me` shows `'http://***@me`;
-- lists written without spaces: a later URL with a user info hides the URLs before it
-  (`'http://h/a','http://tok:pw@h2/b'` shows `'http://***@h2/b'`), and a hidden query hides the
-  hosts and paths after it (`'http://h/a?k=1','http://h2/b'` shows `'http://h/a?***'`); with a
-  space after each comma both URLs show as they are, less their secrets;
-- a word glued to a read scheme before a `?` (`myhttp:proxy?mode=fast` shows `myhttp:proxy?***`);
-  a `?` in the fragment of a URL glued to text with a URL mark before it; a `?` after `:\`
-  (`C:\x?y` shows `C:\x?***`; a Windows file name can not hold `?`).
+- an authority that does not parse: all of it to the last `@` before the query
+  (`http://tok:pa/ss@h/x@y` shows `http://***@y`), also after a bare `:/` with no scheme the URL
+  parser reads (`error at node:/internal@x` shows `node:/***@x`), and when a later URL start cuts
+  it (`http://tok:pw@h,http://tok:pw@h2/b` shows `http://***@h2/b`);
+- text joined to a query without a space: a hidden query hides the rest of the run up to the
+  fragment (`'http://h/a?k=1','http://h2/b'` shows `'http://h/a?***'`), and a `?` that follows a
+  URL mark in one word reads as a query (`myhttp:proxy?mode=fast` shows `myhttp:proxy?***`, and
+  `C:\x?y` shows `C:\x?***`; a Windows file name can not hold `?`).
 
 The URL syntax both passes read (`SPECIAL_SCHEMES`, the authority ends, `?`, `#`, `@`, `***`, the
 closing punctuation) lives in one module, `src/domain/url-syntax.ts`.
@@ -482,14 +500,18 @@ of URLs as written (see the second regression), 4,000 messages of one to three U
 the URL standard (user info and queries of every printable ASCII character and non-ASCII ones, with
 or without query and fragment, joined by `','`, `';'`, `'`, `']`, `'],['`, `,`, a space, a newline
 or nothing, and wrapped in YAML and JSON lists, quotes and sentences), and that the backstop finds
-nothing in what the scan alone hides: no secret survives. Locally 150,000 messages of each test
-from four other seeds leave none. The review's independent fuzz (seeds 99 and 7, 300,000 messages
-each) leaves no secret (rc.16: 80,308 and 80,101), and no text that rc.16 or rc.15 hid shows.
-Loading random URLs as a `URL` root, a string root and a `$ref` (no network), redirects to such
-URLs, and YAML parse errors with URLs in long lines, leave none in the message, `details`, `cause`
-and `util.inspect` of the error.
+nothing in what the scan alone hides: no secret survives.
+`test/domain/free-text-urls-unchanged.property.test.ts` checks the other way (see the fourth
+regression). Locally 150,000 messages of each test from four other seeds pass. The review's
+independent fuzzers (seeds 99 and 7, 300,000 messages each, and the class and rc.15 fuzzers) leave
+no secret (rc.16: 80,308 and 80,101), and no text that rc.16 or rc.15 hid shows. Loading random
+URLs as a `URL` root, a string root and a `$ref` (no network), redirects to such URLs, and YAML
+parse errors with URLs in long lines, leave none in the message, `details`, `cause` and
+`util.inspect` of the error.
 
-Speed (4 MB of text, this branch vs rc.16): plain prose 12 ms vs 11 ms; text full of URLs 115 ms
-vs 85 ms; a 20 MB YAML document with a parse error 880 ms vs 710 ms, peak heap +125 MB vs +217 MB.
-Text where every word looks like a URL with a secret (`x:/a@b?c`) takes 0.3 s, as each word is
-hidden; rc.16 read none of them as a URL.
+Speed (4 MB of text, this branch vs rc.16, one busy machine, best of three): plain prose 27 ms
+vs 26 ms; text full of URLs with user info 367 ms vs 194 ms, as such an authority is checked with
+`URL.canParse` (a URL with no `@` before its query skips the check); a list of URLs joined by
+commas 123 ms vs 339 ms; a 20 MB YAML document with a parse error 1.3 s vs 0.9 s, peak heap
++118 MB vs +217 MB. Text where every word looks like a URL with a secret (`x:/a@b?c`) takes
+0.5 s, as each word is hidden; rc.16 read none of them as a URL.

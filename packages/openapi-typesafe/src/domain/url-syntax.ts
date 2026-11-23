@@ -15,6 +15,11 @@ export const SPECIAL_SCHEMES: ReadonlySet<string> = new Set([
 ]);
 
 export const AUTHORITY_START = "//";
+/**
+ * The special scheme whose host the URL standard reads only after exactly two slashes or
+ * backslashes (`file:///path` has an empty host); with fewer it has no host at all.
+ */
+export const FILE_SCHEME = "file:";
 export const USER_INFO_END = "@";
 export const QUERY_START = "?";
 export const FRAGMENT_START = "#";
@@ -36,3 +41,21 @@ export const URL_TRAILERS: ReadonlySet<string> = new Set([
 
 /** What a hidden part of a URL shows. */
 export const HIDDEN = "***";
+
+const SCHEME_CHARACTER = /[a-z\d+.-]/i;
+const DRIVE_LETTER = /[a-z]/i;
+const PATH_SLASHES: ReadonlySet<string> = new Set(["/", "\\"]);
+
+/**
+ * Whether the `:` at `colon` is the colon of a Windows drive (`C:\Users`, `C:/Users`, also in
+ * `file:///C:/x`): a single letter before it, and one slash or backslash after it that is not
+ * followed by another. A drive path names no authority, so it is never a URL start or user info.
+ */
+export function isDriveColon(text: string, colon: number): boolean {
+  return (
+    DRIVE_LETTER.test(text.charAt(colon - 1)) &&
+    !SCHEME_CHARACTER.test(text.charAt(colon - 2)) &&
+    PATH_SLASHES.has(text.charAt(colon + 1)) &&
+    !PATH_SLASHES.has(text.charAt(colon + 2))
+  );
+}

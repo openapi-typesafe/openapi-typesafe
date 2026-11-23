@@ -22,19 +22,18 @@ cases:
 - `details` of every error, such as the `text` of `SCHEMA_SOURCE_INVALID` for a string source
   that holds a second URL after a space.
 
-A last check over every such text hides, in each word, the text from a `:/` or `:\` to the last
-`@`, and any query after a URL, that is still shown, so a URL written in an unusual way can only
+A URL with no secret shows as it is, however many `@` its path holds
+(`https://unpkg.com/@scope/pkg@1.0.0/openapi.yaml`), and so does a Windows or POSIX path
+(`C:\Users\me\node_modules\@scope\x.yaml`). A last check over every such text hides any user
+info and any query after a URL that is still shown, so a URL written in an unusual way can only
 show less.
 
-Where text only looks like a URL with a secret, it is hidden too:
+Where free text can not tell what a URL holds, more is hidden than the secrets:
 
-- An `@` after a `:/` or `:\` in one word: `D:\team@x\a.yaml` shows `D:\***@x\a.yaml`,
-  `node:/internal@x` shows `node:/***@x`, `urn:x:/a@b` shows `urn:x:/***@b`, `Expected a:/b@c`
-  shows `Expected a:/***@c`, and a path with an `@` hides from the host to it
-  (`https://api.example/users/@me` shows `https://***@me`).
-- Text glued after a quote: `'http://h/a'by@me` shows `'http://***@me`.
-- Lists written without spaces: a later URL with a password hides the URLs before it, and a
-  hidden query hides the hosts and paths after it (`'http://h/a?k=1','http://h2/b'` shows
-  `'http://h/a?***'`). With a space after each comma, every URL shows, less its secrets.
+- A user info that the URL parser can not read is hidden up to the last `@` before the query
+  (`http://tok:pa/ss@h/x@y` shows `http://***@y`, `node:/internal@x` shows `node:/***@x`).
+- Text joined to a query without a space is hidden with it, since a query may hold a comma, a
+  quote or a URL (`'http://h/a?k=1','http://h2/b'` shows `'http://h/a?***'`). With a space after
+  each comma, every URL shows, less its secrets.
 
 A quote, bracket or brace around a URL is still kept out of it (`['http://h/a?***']`).
