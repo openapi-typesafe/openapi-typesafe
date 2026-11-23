@@ -28,6 +28,8 @@ readonly SHARD="${3:-}"
 readonly HARNESS_HEAP_MB=8192
 # shellcheck source=compat-labels.sh
 source "${HARNESS_DIR}/scripts/compat-labels.sh"
+# shellcheck source=compat-exit.sh
+source "${HARNESS_DIR}/scripts/compat-exit.sh"
 
 cd "${HARNESS_DIR}"
 
@@ -60,20 +62,22 @@ generate "${UPSTREAM_LABEL}" \
 generate "${CURRENT_LABEL}" "${CURRENT_CLI}" "${OPTION_SETS}"
 
 status=0
-# Release gate: the current code must match the fork base. A failure is reported, not fatal, so the
-# report is still rendered.
-harness compare --golden "${FORK_BASE_LABEL}" --candidate "${CURRENT_LABEL}" --types || status=1
+# Release gate: the current code must match the fork base. Findings are reported, not fatal, so the
+# report is still rendered; a harness error ends the run.
+harness compare --golden "${FORK_BASE_LABEL}" --candidate "${CURRENT_LABEL}" --types \
+  || { accept_findings $?; status=1; }
 report "${FORK_BASE_LABEL}" "${CURRENT_LABEL}"
-# Documentation only: changes between the fork base and the last published upstream release.
-# Exact: the intentional differences are fixes of openapi-typesafe, which neither generator has, so
-# applied to the 7.13.0 text they would invent a difference where the bytes are the same.
+# Documentation only: changes between the fork base and the last published upstream release, so
+# findings do not fail the run. Exact: the intentional differences are fixes of openapi-typesafe,
+# which neither generator has, so applied to the 7.13.0 text they would invent a difference where
+# the bytes are the same.
 harness compare --golden "${UPSTREAM_LABEL}" --candidate "${FORK_BASE_LABEL}" --types --exact \
-  || true
+  || accept_findings $?
 report "${UPSTREAM_LABEL}" "${FORK_BASE_LABEL}" --exact
 # Opt-in flags: the golden generators do not have them, so the current build is checked against its
 # own output without the flag. Only with the whole matrix, to keep the per-PR run short.
 if [[ "${OPTION_SETS}" == "all" ]]; then
   generate "${OPT_IN_LABEL}" "${CURRENT_CLI}" opt-in
-  harness check-opt-in --label "${OPT_IN_LABEL}" || status=1
+  harness check-opt-in --label "${OPT_IN_LABEL}" || { accept_findings $?; status=1; }
 fi
 exit "${status}"

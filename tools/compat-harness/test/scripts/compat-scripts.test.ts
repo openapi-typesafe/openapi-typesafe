@@ -1,3 +1,4 @@
+import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
@@ -57,4 +58,24 @@ describe("compatibility scripts", () => {
       }
     },
   );
+
+  it.each([
+    [0, 0],
+    [1, 0],
+    [2, 2],
+    [137, 137],
+  ])("accept_findings after exit code %i ends the script with %i", (code, expected) => {
+    const script =
+      `source "${SCRIPTS_DIRECTORY}compat-exit.sh"\n` +
+      `(exit ${code}) || accept_findings $?\n` +
+      "exit 0\n";
+
+    const run = () => execFileSync("bash", ["-c", script], { stdio: "pipe" });
+
+    if (expected === 0) {
+      expect(run).not.toThrow();
+    } else {
+      expect(run).toThrow(expect.objectContaining({ status: expected }));
+    }
+  });
 });

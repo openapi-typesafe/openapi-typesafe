@@ -4,8 +4,11 @@ import { createContainer } from "./container.ts";
 import { parseSettings } from "./settings.ts";
 import { printError, printLine } from "./terminal.ts";
 
-/** Exit code for invalid arguments, distinct from 1 (the command ran and found problems). */
-const USAGE_ERROR_EXIT_CODE = 2;
+/**
+ * Exit code for invalid arguments or a command that stopped with an error, distinct from 1 (the
+ * command ran and found problems): scripts that accept findings must not accept a broken run.
+ */
+const ERROR_EXIT_CODE = 2;
 
 /**
  * Entry point: `node src/cli/main.ts <command> [options]`. The process exit code is the command's
@@ -17,7 +20,7 @@ async function main(argv: readonly string[]): Promise<number> {
     settings = parseSettings(argv);
   } catch (error) {
     printError(error instanceof Error ? error.message : String(error));
-    return USAGE_ERROR_EXIT_CODE;
+    return ERROR_EXIT_CODE;
   }
   const container = createContainer(settings);
   container.logger.info("command_started", { command: settings.command, argv: argv.join(" ") });
@@ -31,7 +34,7 @@ async function main(argv: readonly string[]): Promise<number> {
     const message = error instanceof Error ? (error.stack ?? error.message) : String(error);
     container.logger.error("command_failed", { command: settings.command, code, message });
     printError(`${code}: ${error instanceof Error ? error.message : String(error)}`);
-    return 1;
+    return ERROR_EXIT_CODE;
   }
 }
 

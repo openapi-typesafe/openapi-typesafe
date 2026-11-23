@@ -133,6 +133,8 @@ Decisions:
 5. **Explicit heap.** `run-compat.sh` runs the harness with an 8 GB heap. With the enum check below
    fixed, Graph beta `--enum` is fully type-checked: it runs out of memory with a 3 GB heap and
    passes with 4 GB, about the default on the 16 GB runner.
+6. **Errors are not findings.** A harness command that stops with an error exits with 2, not 1.
+   The scripts accept only 1 as findings; any other code (2, or a crash of node) ends the run.
 
 The same runs showed 3 `upstream-7.13.0` vs `fork-base` mismatches every night (documentation
 only, not the gate): the identity check called every type that uses an enum different, because the

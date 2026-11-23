@@ -41,8 +41,10 @@ pnpm harness gate --golden fork-base --candidate current --label current-opt-in 
 | `--switch names\|migrate`                 | `dependents` only: rename by package name (default), or run `openapi-typesafe-migrate --write` (build it first)                                  |
 | `--cache-dir <path>` / `--log-dir <path>` | Defaults: `.cache/compat`, `../../.logs/harness`                                                                                                 |
 
-Exit codes: `0` passed, `1` the command found problems (failed downloads, mismatches), `2` invalid
-arguments.
+Exit codes: `0` passed, `1` the command found problems (failed downloads, mismatches, timeouts),
+`2` invalid arguments or a command that stopped with an error. The scripts accept only `1` as
+findings (`accept_findings` in `scripts/compat-exit.sh`); any other code ends the run, so a broken
+harness never reads as "differences found".
 
 ## Scripts
 
