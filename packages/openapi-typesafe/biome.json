@@ -23,6 +23,7 @@
         "test/adapters/**",
         "test/print-parity/**",
         "test/fakes/**",
+        "test/growth/**",
         "test/lib/transform-context.test.ts",
         "scripts/bench-printer/**",
         "src/**",

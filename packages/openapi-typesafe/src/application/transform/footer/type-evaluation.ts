@@ -8,6 +8,7 @@ import {
 } from "../../../domain/ir/constructors.js";
 import type { IrDeclaration, IrTupleType, IrType } from "../../../domain/ir/nodes.js";
 import { toPropertyName } from "../../../domain/ir/property-name.js";
+import { MemberIndex } from "../member-index.js";
 import {
   absorbed,
   type Evaluated,
@@ -49,6 +50,7 @@ export class TypeEvaluator {
   private readonly declared = new Map<string, IrType>();
   private expansions = 0;
   readonly keyTypes: RawKeyTypes;
+  readonly memberIndex = new MemberIndex();
 
   constructor(declarations: readonly IrDeclaration[], keyTypes = NO_RAW_KEY_TYPES) {
     this.keyTypes = keyTypes;

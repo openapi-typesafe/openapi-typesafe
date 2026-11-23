@@ -1,6 +1,6 @@
 import type { IrIndexSignature, IrMember, IrType } from "../../../domain/ir/nodes.js";
 import { isAssignableToTemplate, type TemplateShape } from "../document/template-key-match.js";
-import { propertyKey } from "./evaluation.js";
+import type { MemberIndex } from "../member-index.js";
 
 /**
  * Which members of an object type `T[K]` reads, as TypeScript picks them
@@ -50,15 +50,19 @@ function applicability(
   return targets.some((target) => isAssignableToTemplate(key, target)) ? "applies" : "not";
 }
 
+/** The members of an object type, and the index that finds them by key. */
+export interface IndexedMembers {
+  readonly members: readonly IrMember[];
+  readonly index: MemberIndex;
+}
+
 /** The signatures a key that names no property reads. */
 function signatureRead(
-  members: readonly IrMember[],
+  { members, index }: IndexedMembers,
   key: TemplateShape,
   keyTypes: RawKeyTypes,
 ): MemberRead {
-  const signatures = members.filter(
-    (member): member is IrIndexSignature => member.kind === "indexSignature",
-  );
+  const signatures = index.indexSignatures(members);
   const others = signatures.filter((signature) => !isStringKeyword(signature.parameterType));
   const found = others.map((signature) => applicability(signature, key, keyTypes));
   if (found.includes("unknown")) {
@@ -75,20 +79,18 @@ function signatureRead(
  * object has (`toString`), which is opaque.
  */
 export function memberRead(
-  members: readonly IrMember[],
+  object: IndexedMembers,
   key: TemplateShape,
   keyTypes: RawKeyTypes,
 ): MemberRead {
   const [text] = key.texts;
   if (key.types.length > 0 || text === undefined) {
-    return signatureRead(members, key, keyTypes);
+    return signatureRead(object, key, keyTypes);
   }
-  const property = members.find(
-    (member) => member.kind === "property" && propertyKey(member.name) === text,
-  );
-  if (property?.kind === "property") {
+  const property = object.index.property(object.members, text);
+  if (property !== undefined) {
     return { kind: "types", types: [property.type], isOptional: property.isOptional };
   }
-  const read = signatureRead(members, key, keyTypes);
+  const read = signatureRead(object, key, keyTypes);
   return read.kind === "missing" && text in {} ? OPAQUE_READ : read;
 }

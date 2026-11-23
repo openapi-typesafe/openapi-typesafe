@@ -6,11 +6,13 @@ import { RecordingLogger } from "../fakes/cli-dependencies.js";
 const SCHEMAS = "#/components/schemas/";
 
 function documentWith(schemas: Record<string, unknown>): OpenAPI3 {
-  return { openapi: "3.1.0", info: { title: "Scan", version: "1" }, components: { schemas } } as OpenAPI3;
+  const info = { title: "Scan", version: "1" };
+  return { openapi: "3.1.0", info, components: { schemas } } as OpenAPI3;
 }
 
 function scanned(document: OpenAPI3) {
-  return findDiscriminators(document, { silent: false, logger: new RecordingLogger(), fixes: new Set() });
+  const logger = new RecordingLogger();
+  return findDiscriminators(document, { silent: false, logger, fixes: new Set() });
 }
 
 describe("findDiscriminators mapping", () => {

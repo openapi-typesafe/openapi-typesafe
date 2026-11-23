@@ -12,8 +12,30 @@ export interface CountedInput<T> {
   readonly reads: () => number;
 }
 
-/** Wrap `input` so that every read of it, and of every object in it, is counted. */
-export function countingReads<T extends object>(input: T): CountedInput<T> {
+/** Whether the unit may change its input: the discriminator scan patches the document. */
+export interface CountingOptions {
+  readonly isWritable: boolean;
+}
+
+/** A unit that must only read its input fails at its first change of it. */
+const READ_ONLY_TRAPS: ProxyHandler<object> = {
+  set: (_, key) => rejectChange(key),
+  defineProperty: (_, key) => rejectChange(key),
+  deleteProperty: (_, key) => rejectChange(key),
+};
+
+function rejectChange(key: string | symbol): never {
+  throw new TypeError(`The unit changed its input at ${String(key)}`);
+}
+
+/**
+ * Wrap `input` so that every read of it, and of every object in it, is counted. A read-only
+ * input also proves that the unit never changes it, which an index of it relies on.
+ */
+export function countingReads<T extends object>(
+  input: T,
+  { isWritable }: CountingOptions = { isWritable: false },
+): CountedInput<T> {
   let reads = 0;
   // One proxy per object, so identity checks and WeakMap keys of the unit still hold.
   const proxies = new WeakMap<object, object>();
@@ -23,6 +45,7 @@ export function countingReads<T extends object>(input: T): CountedInput<T> {
       return known;
     }
     const proxy = new Proxy(target, {
+      ...(isWritable ? {} : READ_ONLY_TRAPS),
       get(object, key, receiver) {
         reads += 1;
         const child: unknown = Reflect.get(object, key, receiver);

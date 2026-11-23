@@ -1,4 +1,5 @@
-import type { IrDeclaration, IrMember, IrType } from "../../../domain/ir/nodes.js";
+import type { IrDeclaration, IrType } from "../../../domain/ir/nodes.js";
+import { MemberIndex } from "../member-index.js";
 
 /**
  * The type a reference of the generated file names, read from the file's declarations: the
@@ -29,23 +30,16 @@ function indexedNameOf(type: IrType): IndexedName | null {
   return object === null ? null : { ...object, keys: [...object.keys, type.index.value] };
 }
 
-function memberName(member: IrMember): string | null {
-  if (member.kind !== "property") {
-    return null;
-  }
-  return member.name.kind === "string" ? member.name.value : member.name.text;
-}
-
 /**
  * The type of the required property `key`. An optional one is `T | undefined` when indexed, which
  * is not the declared type, so it is not followed.
  */
-function propertyType(type: IrType, key: string): IrType | null {
+function propertyType(type: IrType, key: string, index: MemberIndex): IrType | null {
   if (type.kind !== "object") {
     return null;
   }
-  const member = type.members.find((candidate) => memberName(candidate) === key);
-  return member?.kind === "property" && !member.isOptional ? member.type : null;
+  const member = index.property(type.members, key);
+  return member !== undefined && !member.isOptional ? member.type : null;
 }
 
 function declarationType(declaration: IrDeclaration): IrType | null {
@@ -75,6 +69,7 @@ export function declaredTypeLookup(declarations: readonly IrDeclaration[]): Decl
   }
   // References being resolved: a reference that indexes into itself names no type.
   const resolving = new Set<IrType>();
+  const index = new MemberIndex();
   const lookup: DeclaredTypeLookup = (type) => {
     const indexed = indexedNameOf(type);
     if (indexed === null || indexed.keys.length === 0 || resolving.has(type)) {
@@ -84,7 +79,7 @@ export function declaredTypeLookup(declarations: readonly IrDeclaration[]): Decl
     // A key may index a property whose type is a reference again (`paths["/a"]["get"]`).
     const declared = indexed.keys.reduce<IrType | null>((object, key) => {
       const named = object === null || object.kind === "object" ? object : lookup(object);
-      return named === null ? null : propertyType(named, key);
+      return named === null ? null : propertyType(named, key, index);
     }, byName.get(indexed.name) ?? null);
     resolving.delete(type);
     return declared;

@@ -12,7 +12,9 @@ function mappedOwnerDocument(size: number): Record<string, unknown> {
         Owner: {
           discriminator: {
             propertyName: "kind",
-            mapping: Object.fromEntries(names.map((name) => [name, `#/components/schemas/${name}`])),
+            mapping: Object.fromEntries(
+              names.map((name) => [name, `#/components/schemas/${name}`]),
+            ),
           },
           oneOf: names.map((name) => ({ $ref: `#/components/schemas/${name}` })),
         },

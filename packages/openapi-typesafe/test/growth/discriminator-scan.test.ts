@@ -19,7 +19,9 @@ function inheritedOwnersDocument(size: number): OpenAPI3 {
     properties: { [propertyName]: { type: "string" } },
     discriminator: {
       propertyName,
-      mapping: Object.fromEntries(names.map((name) => [`${propertyName}${name}`, `${SCHEMAS}${name}`])),
+      mapping: Object.fromEntries(
+        names.map((name) => [`${propertyName}${name}`, `${SCHEMAS}${name}`]),
+      ),
     },
   });
   const child = () => ({ allOf: [{ $ref: `${SCHEMAS}Pet` }] });
@@ -38,7 +40,7 @@ function inheritedOwnersDocument(size: number): OpenAPI3 {
 
 function scanReadsAt(fixes: ReadonlySet<OutputFix>) {
   return (size: number) => {
-    const document = countingReads(inheritedOwnersDocument(size));
+    const document = countingReads(inheritedOwnersDocument(size), { isWritable: true });
     const logger = new RecordingLogger();
 
     const scan = findDiscriminators(document.value, { silent: false, logger, fixes });

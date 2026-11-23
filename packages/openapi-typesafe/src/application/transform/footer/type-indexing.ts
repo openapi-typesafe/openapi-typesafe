@@ -15,6 +15,7 @@ import { flatParts, hasDisjointPrimitives } from "./intersection-parts.js";
 
 const UNDEFINED: IrType = { kind: "keyword", keyword: "undefined" };
 
+import type { MemberIndex } from "../member-index.js";
 import { memberRead, type RawKeyTypes } from "./signature-index.js";
 import { declaredFirst, isNeverIntersection, type TypeExpansion } from "./type-rules.js";
 
@@ -29,6 +30,8 @@ export interface IndexedTypes extends TypeExpansion {
   index(value: Evaluated, index: IrType): Evaluation;
   /** The key types of the raw keys of templated paths (`signature-index.ts`). */
   readonly keyTypes: RawKeyTypes;
+  /** The members of the object types this evaluator reads, by key. */
+  readonly memberIndex: MemberIndex;
 }
 
 /** `value[index]` for a string literal, `string` or `number` index. */
@@ -72,12 +75,12 @@ function memberType(
   if (keys === null) {
     // `string` or `number`: the generator writes only `[key: string]`, which both read. Without
     // it neither has a match (TS2537), named properties do not count.
-    const signature = members.find((member) => member.kind === "indexSignature");
+    const [signature] = types.memberIndex.indexSignatures(members);
     return signature === undefined ? MISSING : flattened(types, owner, signature.type);
   }
   // `T[A | B]` is `T[A] | T[B]`; a key that reads several signatures reads their intersection.
   const found = keys.map((key): Evaluation => {
-    const read = memberRead(members, key, types.keyTypes);
+    const read = memberRead({ members, index: types.memberIndex }, key, types.keyTypes);
     if (read.kind !== "types") {
       return read;
     }
