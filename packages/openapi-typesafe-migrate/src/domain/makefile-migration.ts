@@ -30,9 +30,9 @@ function readsBy(reader: string, file: string, context: ReadsContext): MakefileR
   if (joined === undefined) {
     return [];
   }
-  return joined.source.readsOf(file).map((offsetIn) => ({
+  return joined.source.readsOf(file).map((read) => ({
     reader,
-    ...placeFindings(joined, { offsetIn, file, lineOf: context.lineOf }),
+    ...placeFindings(joined, { read, file, lineOf: context.lineOf }),
   }));
 }
 
@@ -51,7 +51,7 @@ function readsOfFile(text: string, file: string, context: ReadsContext): Makefil
   const isPlanned = context.called.includedText(file) === text;
   const joined =
     (isPlanned ? context.joinedOf(file) : undefined) ?? joinedMakefile(text, file, context.called);
-  const place = { offsetIn: joined.source.ownOffset, file, lineOf: context.lineOf };
+  const place = { read: joined.source.own, file, lineOf: context.lineOf };
   return [{ reader: file, ...placeFindings(joined, place) }, ...reads];
 }
 

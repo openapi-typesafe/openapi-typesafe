@@ -21,15 +21,25 @@ export const makefileLinks = (makefiles: ProjectMakefiles): FileLink[] =>
     makefiles.readersOf(file).map((reader): FileLink => [reader, file]),
   );
 
-/** The files linked to each other, through any chain of links, as groups. */
+/**
+ * The files linked to each other, through any chain of links, as groups. The smaller group is
+ * moved into the larger one, so a Makefile that includes thousands of files is not copied again
+ * for each of them.
+ */
 function linkedGroups(links: readonly FileLink[]): Set<string>[] {
   const groupOf = new Map<string, Set<string>>();
+  const groupFor = (path: string): Set<string> => {
+    const group = groupOf.get(path) ?? new Set([path]);
+    groupOf.set(path, group);
+    return group;
+  };
   for (const [left, right] of links) {
-    const first = groupOf.get(left) ?? new Set([left]);
-    const second = groupOf.get(right) ?? new Set([right]);
-    const merged = first === second ? first : new Set([...first, ...second]);
-    for (const path of merged) {
-      groupOf.set(path, merged);
+    const first = groupFor(left);
+    const second = groupFor(right);
+    const [larger, smaller] = first.size >= second.size ? [first, second] : [second, first];
+    for (const path of first === second ? [] : smaller) {
+      larger.add(path);
+      groupOf.set(path, larger);
     }
   }
   return [...new Set(groupOf.values())];

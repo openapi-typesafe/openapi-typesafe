@@ -135,12 +135,21 @@ function spliceParts(written: string, context: SpliceContext, seen: readonly str
 /** The offset in one read of a file of an offset of the joined text, or undefined. */
 export type OffsetIn = (offset: number) => number | undefined;
 
+/** One read of a file in the joined text: its number, and the offsets of the file's text. */
+export interface SourceRead {
+  /** The number of the read: 0 for the Makefile itself, one more for each include read. */
+  readonly id: number;
+  readonly offsetIn: OffsetIn;
+}
+
 /** A Makefile read with the files it includes: the joined text, and where each file's parts are. */
 export interface MakefileSource extends MakefileText {
-  /** The offset in the Makefile itself of an offset of the joined text, or undefined. */
-  readonly ownOffset: OffsetIn;
-  /** Each read of the included file at a project path, as the offsets of its text. */
-  readonly readsOf: (path: string) => readonly OffsetIn[];
+  /** The Makefile's own text in the joined text. */
+  readonly own: SourceRead;
+  /** Each read of the included file at a project path. */
+  readonly readsOf: (path: string) => readonly SourceRead[];
+  /** The number of the read whose text holds an offset of the joined text, or undefined. */
+  readonly readAt: (offset: number) => number | undefined;
   /** The project paths that the include lines read name, whether the project has them or not. */
   readonly requestedPaths: ReadonlySet<string>;
   /** Whether an include line names a file the tool does not read, or one it cannot know. */
@@ -169,20 +178,22 @@ function segmentAt(ofRead: readonly Segment[], at: number): Segment | undefined 
   return ofRead[low - 1];
 }
 
+/** The segment that holds `at`, among segments in the order of the joined text, or undefined. */
+function segmentHolding(segments: readonly Segment[], at: number): Segment | undefined {
+  const found = segmentAt(segments, at);
+  return found === undefined || at >= found.end ? undefined : found;
+}
+
 /**
  * The offsets that the segments of one read give, in the text of the file it reads. The
- * segments are in the order of the joined text; a search keeps a Makefile with many includes
- * linear, as each command of each file is placed.
+ * segments are in the order of the joined text, so each offset is found by binary search.
  */
-function offsetsOfRead(ofRead: readonly Segment[]): OffsetIn {
-  return (at) => {
-    const found = segmentAt(ofRead, at);
-    if (found === undefined || at >= found.end) {
-      return undefined;
-    }
-    const { part, start } = found;
-    return part.writtenOffset(part.originStart + at - start);
+function sourceRead(id: number, ofRead: readonly Segment[]): SourceRead {
+  const offsetIn: OffsetIn = (at) => {
+    const found = segmentHolding(ofRead, at);
+    return found?.part.writtenOffset(found.part.originStart + at - found.start);
   };
+  return { id, offsetIn };
 }
 
 /** The segments of each read, by the file it reads, in the order of the joined text. */
@@ -245,11 +256,15 @@ function sourceOf(context: SpliceContext): MakefileSource {
     offset += part.text.length;
   }
   const byOrigin = segmentsByRead(segments);
-  const readsOf = (origin: string) => [...(byOrigin.get(origin)?.values() ?? [])];
+  const readsOf = (origin: string) => [...(byOrigin.get(origin)?.entries() ?? [])];
   return {
     ...context.joined,
-    ownOffset: offsetsOfRead(readsOf("").flat()),
-    readsOf: (path) => readsOf(path).map(offsetsOfRead),
+    own: sourceRead(
+      0,
+      readsOf("").flatMap(([, ofRead]) => ofRead),
+    ),
+    readsOf: (path) => readsOf(path).map(([id, ofRead]) => sourceRead(id, ofRead)),
+    readAt: (offset) => segmentHolding(segments, offset)?.part.read,
     requestedPaths: context.requested,
     hasUnreadInclude: context.unread.hasInclude,
   };

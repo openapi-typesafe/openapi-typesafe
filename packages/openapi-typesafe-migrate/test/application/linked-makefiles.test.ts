@@ -125,6 +125,21 @@ describe("migrateProject and Makefiles linked by include", () => {
     ]);
   });
 
+  it("migrateProject reports a call that names an old package in the included file", async () => {
+    const { result } = await migrated({
+      Makefile: lines("include a.mk", "A := 1"),
+      "a.mk": lines("A := 2", `X := ${["$(", "firstword npx openapi-typescript)"].join("")}`),
+    });
+
+    expect(result.files.flatMap(({ manualSteps }) => manualSteps)).toEqual([
+      {
+        kind: "old-name-in-command",
+        location: "a.mk:2",
+        word: "$(firstword npx openapi-typescript)",
+      },
+    ]);
+  });
+
   it("migrateProject renames an included recipe through a file between them", async () => {
     const { files } = await migrated({
       Makefile: `${GEN_TOOL}include a.mk\n`,

@@ -17,10 +17,12 @@ import {
   type IncludedFiles,
   type MakefileSource,
   type OffsetIn,
+  type SourceRead,
   withIncludedFiles,
 } from "./make-includes.js";
 import type { MakeAssignment } from "./make-lines.js";
 import type { MakeReading } from "./make-programs.js";
+import { itemsByRead, type ReadItems } from "./make-read-items.js";
 import { makeValues, replacesCommandLine } from "./make-values.js";
 import { assignmentReadings, exportedProgram, makefileVariables } from "./make-variables.js";
 import type { FileFindings } from "./makefile-reads.js";
@@ -184,6 +186,8 @@ export interface JoinedMakefile {
   readonly variables: FileVariables;
   /** The calls of functions whose value the tool does not read, which name an old package. */
   readonly unreadCalls: readonly UnreadCall[];
+  /** The commands, appended values and unread calls that start in one read, by its number. */
+  readonly itemsOf: (read: number) => ReadItems;
 }
 
 /** The Makefile at the project path `file`, read with the files it includes as make reads it. */
@@ -198,19 +202,18 @@ export function joinedMakefile(
   const written = writtenCommands(reading, readings.parts);
   const exported = (name: string, offset: number) => exportedProgram(reading, name, offset);
   const calls = makeCallAppends(written, { text: source.text, file, called, exported });
-  return {
-    reading,
-    source,
+  const items = {
     commands: [...written, ...readings.commands],
     appended: [...readings.appended, ...calls],
-    variables: makefileVariables(reading),
     unreadCalls: unreadCalls(reading),
   };
+  const itemsOf = itemsByRead(items, source.readAt);
+  return { reading, source, ...items, variables: makefileVariables(reading), itemsOf };
 }
 
 /** One read of the migrated file in a joined Makefile: where its text is, and its path. */
 export interface FilePlace {
-  readonly offsetIn: OffsetIn;
+  readonly read: SourceRead;
   readonly file: string;
   readonly lineOf: (offset: number) => number;
 }
@@ -220,21 +223,15 @@ export interface FilePlace {
  * and appended values that start there, at the offsets of the file's own text.
  */
 export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFindings {
-  const { offsetIn, file, lineOf } = place;
-  const isIn = (offset: number): boolean => offsetIn(offset) !== undefined;
+  const { read, file, lineOf } = place;
+  const { offsetIn } = read;
   const locate = (offset: number): string => `${file}:${lineOf(offsetIn(offset) ?? 0)}`;
-  const isOwn = (command: ShellCommand): boolean => isIn(startOf(command));
-  const found = commandWordFindingList(
-    joined.commands.filter(isOwn),
-    locate,
-    joined.variables,
-    joined.appended.filter(({ words }) => isOwn(words)),
-  );
+  const own = joined.itemsOf(read.id);
+  const found = commandWordFindingList(own.commands, locate, joined.variables, own.appended);
   const findings = found.map(({ edit, ...finding }): Finding => {
     const placed = edit === undefined ? undefined : placedEdit(edit, offsetIn);
     const offset = offsetIn(finding.offset) ?? 0;
     return placed === undefined ? { ...finding, offset } : { ...finding, offset, edit: placed };
   });
-  const unread = joined.unreadCalls.filter(({ start }) => isIn(start));
-  return { findings, unread: unreadCallSteps(unread, locate) };
+  return { findings, unread: unreadCallSteps(own.unreadCalls, locate) };
 }

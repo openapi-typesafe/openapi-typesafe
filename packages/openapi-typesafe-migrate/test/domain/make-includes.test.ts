@@ -22,25 +22,48 @@ describe("withIncludedFiles and the offsets of each read", () => {
   });
 
   it.each([0, 1])("withIncludedFiles places the first character of read %i at 0", (read) => {
-    expect(reads[read]?.(starts[read] ?? -1)).toBe(0);
+    expect(reads[read]?.offsetIn(starts[read] ?? -1)).toBe(0);
   });
 
   it.each([0, 1])("withIncludedFiles places the last character of read %i at its end", (read) => {
     const last = (starts[read] ?? 0) + INCLUDED_TEXT.length - 1;
 
-    expect(reads[read]?.(last)).toBe(INCLUDED_TEXT.length - 1);
+    expect(reads[read]?.offsetIn(last)).toBe(INCLUDED_TEXT.length - 1);
   });
 
   it("withIncludedFiles places no offset of the Makefile itself in a read", () => {
-    expect(reads.map((read) => read(source.text.indexOf("Y := 3")))).toEqual([
+    expect(reads.map((read) => read.offsetIn(source.text.indexOf("Y := 3")))).toEqual([
       undefined,
       undefined,
     ]);
   });
 
   it("withIncludedFiles places the Makefile's text after an include at its own offset", () => {
-    const own = source.ownOffset(source.text.indexOf("Y := 3"));
+    const own = source.own.offsetIn(source.text.indexOf("Y := 3"));
 
     expect(own).toBe(TEXT.indexOf("Y := 3"));
+  });
+
+  it("withIncludedFiles numbers the Makefile's own read 0 and each include read after it", () => {
+    expect([source.own.id, ...reads.map(({ id }) => id)]).toEqual([0, 1, 2]);
+  });
+
+  it.each([
+    ["the Makefile's first line", "X := 0", 0],
+    ["the Makefile's text between the includes", "Y := 3", 0],
+    ["the Makefile's last line", "Z := 4", 0],
+  ])("withIncludedFiles gives the read that holds %s", (_, line, read) => {
+    expect(source.readAt(source.text.indexOf(line))).toBe(read);
+  });
+
+  it.each([0, 1])("withIncludedFiles gives read %i the first and last offsets of it", (read) => {
+    const start = starts[read] ?? 0;
+    const id = reads[read]?.id;
+
+    expect([start, start + INCLUDED_TEXT.length - 1].map(source.readAt)).toEqual([id, id]);
+  });
+
+  it("withIncludedFiles gives no read for an offset after the joined text", () => {
+    expect(source.readAt(source.text.length)).toBeUndefined();
   });
 });
