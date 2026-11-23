@@ -165,6 +165,24 @@ function keysStartingWith(index: StartTextIndex, prefixes: readonly string[]): S
 }
 
 /**
+ * The keys a template with these first texts can cover, in key order. Templates of one prefix
+ * are common (`/users/{id}`, `/users/{id}/photo`, … on Microsoft Graph), so each list of prefixes
+ * is looked up and sorted once.
+ */
+function candidateLists(index: StartTextIndex): (prefixes: readonly string[]) => readonly number[] {
+  const lists = new Map<string, readonly number[]>();
+  return (prefixes) => {
+    const key = JSON.stringify(prefixes);
+    let candidates = lists.get(key);
+    if (candidates === undefined) {
+      candidates = [...keysStartingWith(index, prefixes)].sort((a, b) => a - b);
+      lists.set(key, candidates);
+    }
+    return candidates;
+  };
+}
+
+/**
  * The indexes of the template keys that cover another key of the list, where it is rejected, or
  * that repeat another template key. A template covers the keys TypeScript checks against it, the
  * ones its own matching accepts (see `template-key-match.ts`), not every string it stands for:
@@ -177,17 +195,15 @@ export function coveringTemplateKeys(
 ): ReadonlySet<number> {
   const checked = keys.map(checkedKeyOf);
   const repeated = repeatedTemplates(checked);
-  const startTexts = startTextIndexOf(checked);
+  const candidatesOf = candidateLists(startTextIndexOf(checked));
   const covering = new Set<number>();
   checked.forEach(({ template, shapes: targets }, index) => {
     if (template === null) {
       return;
     }
-    const prefixes = targets.map((target) => target.texts[0] as string);
-    const candidates = [...keysStartingWith(startTexts, prefixes)].sort((a, b) => a - b);
     const isCovering =
       repeated.has(template) ||
-      candidates.some(
+      candidatesOf(targets.map((target) => target.texts[0] as string)).some(
         (otherIndex) =>
           otherIndex !== index &&
           isCoveredBy((checked[otherIndex] as CheckedKey).shapes, targets) &&

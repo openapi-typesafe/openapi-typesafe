@@ -177,6 +177,27 @@ describe("coveringTemplateKeys", () => {
     expect(coveringTemplateKeys(keys)).toEqual(new Set([1]));
   });
 
+  it("coveringTemplateKeys gives templates of one first prefix their own candidates", () => {
+    // Both templates start with "/f/true/"; only the boolean one also reaches "/f/false/a/end".
+    const keys = [
+      template(text("/f/true/"), slot("string")),
+      template(text("/f/"), slot("boolean"), text("/"), slot("string"), text("/end")),
+      literal("/f/false/a/end"),
+    ];
+
+    expect(coveringTemplateKeys(keys)).toEqual(new Set([1]));
+  });
+
+  it("coveringTemplateKeys checks every candidate of a prefix for each of its templates", () => {
+    const keys = [
+      template(text("/a/"), slot("string"), text("/x")),
+      template(text("/a/"), slot("number")),
+      literal("/a/5"),
+    ];
+
+    expect(coveringTemplateKeys(keys)).toEqual(new Set([1]));
+  });
+
   it("coveringTemplateKeys of 20 000 keys compares only the keys under each template", () => {
     // Every pair of keys took minutes for documents of this size (Microsoft Graph beta).
     const KEY_COUNT = 20_000;
