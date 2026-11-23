@@ -1,3 +1,4 @@
+import { isLiteralEnumNullable } from "../application/transform/schema/value-schemas.js";
 import type {
   DiscriminatorObject,
   ObjectSubtype,
@@ -68,16 +69,24 @@ function isObjectSchema(schema: unknown): schema is SchemaObject & ObjectSubtype
   );
 }
 
-/** The values a property schema allows, from `const` or `enum`; null when it lists none. */
+/**
+ * The values a property schema allows, from `const` or `enum`, as the generator types them; null
+ * when it lists none. A `const` is its value alone. An enum also allows `null` where its type
+ * does (OpenAPI 3.0 `nullable: true`, or `null` in a `type` list), as its printed type does.
+ */
 function listedValues(property: unknown): readonly unknown[] | null {
   if (typeof property !== "object" || property === null) {
     return null;
   }
-  const { const: constant, enum: values } = property as SchemaObject;
+  const schema = property as SchemaObject;
+  const { const: constant, enum: values } = schema;
   if (constant !== undefined) {
     return [constant];
   }
-  return Array.isArray(values) ? values : null;
+  if (!Array.isArray(values)) {
+    return null;
+  }
+  return isLiteralEnumNullable(schema) && !values.includes(null) ? [...values, null] : values;
 }
 
 /** A property schema that lists a discriminator's values, and the schema object it is in. */

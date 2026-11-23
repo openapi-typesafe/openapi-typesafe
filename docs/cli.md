@@ -984,8 +984,11 @@ that declares the property, in its own keywords or an inline `allOf` item, with 
 `const` of exactly its discriminator values gets no added property. Where it does not require the
 property, the property becomes required there, as the discriminator requires it
 (`{ type?: "agent" } & { type: "agent" }` becomes `{ type: "agent" }`). A member that declares
-other values still gets the added property. With `--enum`, each declared value is a member of the
-owner's enum, as an added one is (see below); the member's own enum is still declared.
+other values still gets the added property, and so does one that also allows `null` (OpenAPI 3.0
+`nullable: true`, `null` in a `type` list or in the `enum`): `null` is another value, which the
+discriminator does not allow. A `const` is its value alone. With `--enum`, each declared value is
+a member of the owner's enum, as an added one is (see below); the member's own enum is still
+declared.
 
 With `--enum` and without the fix, a declared `const` next to the added property is typed by the
 added enum's member (`{ type?: AgentImageType } & { type: AgentImageType }`), so the two do not

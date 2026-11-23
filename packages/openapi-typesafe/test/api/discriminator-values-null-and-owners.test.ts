@@ -46,6 +46,46 @@ function owner(mapping: Record<string, string>) {
 }
 
 const member = (kind: Record<string, unknown>) => ({ type: "object", properties: { kind } });
+describe("discriminator-values fix, a member that allows null", () => {
+  const pet = owner({ cat: "Cat", dog: "Dog" });
+  const cat = member({ type: "string", enum: ["cat"] });
+
+  it("openapiTS keeps the added property where a 3.0 member is nullable", async () => {
+    const dog = member({ type: "string", nullable: true, enum: ["dog"] });
+
+    const output = await generate({ Pet: pet, Cat: cat, Dog: dog }, FIX, "3.0.3");
+
+    expect(schemaText(output, "Dog")).toContain(ADDED);
+    expect(schemaText(output, "Dog")).toContain('kind: "dog";');
+    expect(schemaText(output, "Cat")).not.toContain(ADDED);
+  });
+
+  it("openapiTS keeps the added property where a member's type list has null", async () => {
+    const dog = member({ type: ["string", "null"], enum: ["dog"] });
+
+    const output = await generate({ Pet: pet, Cat: cat, Dog: dog }, FIX);
+
+    expect(schemaText(output, "Dog")).toContain(ADDED);
+  });
+
+  it("openapiTS keeps the added property where a member's enum lists null", async () => {
+    const dog = member({ enum: ["dog", null] });
+
+    const output = await generate({ Pet: pet, Cat: cat, Dog: dog }, FIX);
+
+    expect(schemaText(output, "Dog")).toContain(ADDED);
+  });
+
+  it("openapiTS counts a nullable const as its value alone", async () => {
+    // A `const` is one value: `nullable` widens no `const` (it applies to `type` only).
+    const dog = member({ const: "dog", nullable: true });
+
+    const output = await generate({ Pet: pet, Cat: cat, Dog: dog }, FIX, "3.0.3");
+
+    expect(schemaText(output, "Dog")).not.toContain(ADDED);
+  });
+});
+
 describe("discriminator-values fix, an owner's --enum property and a nullable member", () => {
   const schemas = {
     PetType: { type: "string", enum: ["cat", "dog"] },
