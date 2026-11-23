@@ -174,17 +174,17 @@ function allOfRefBases(items: readonly Schema[], request: SchemaRequest): BaseSc
     if (shape?.ref === undefined || shape.isOwnKeywords) {
       return [];
     }
-    return [refBase(shape.ref, shape.omitted, false)];
+    return [refBase(shape.ref, shape.omitted, null)];
   });
 }
 
-function refBase(pointer: string, omitted: readonly string[], isVariant: boolean): BaseSchema {
-  return { pointer, node: undefined, inline: null, omitted, isInNullable: false, isVariant };
+function refBase(pointer: string, omitted: readonly string[], variant: string | null): BaseSchema {
+  return { pointer, node: undefined, inline: null, omitted, isInNullable: false, variant };
 }
 
-/** The `$ref` variants as bases (`isVariant`): each variant is intersected with the place. */
+/** The `$ref` variants as bases (`variant`): each variant is intersected with the place. */
 function variantRefBases(schema: SchemaObject, request: SchemaRequest): BaseSchema[] {
-  return intersectedVariantRefs(schema, request.context).map((ref) => refBase(ref, [], true));
+  return intersectedVariantRefs(schema, request.context).map((ref) => refBase(ref, [], ref));
 }
 
 /**

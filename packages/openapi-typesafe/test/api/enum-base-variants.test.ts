@@ -9,9 +9,9 @@ import { typeErrorsOf } from "../typescript-diagnostics.js";
 /**
  * A `oneOf` (or an `anyOf` that `anyof-properties` intersects) next to a schema's own keywords is
  * intersected with them, so its `$ref` variants are bases of the places in those keywords, as the
- * `$ref` items of an `allOf` are (ADR-021): a value takes the form of a variant's `--enum`
- * members. A value one variant does not list may be another's, and where the variants print the
- * value in different forms, the place takes both.
+ * `$ref` items of an `allOf` are (ADR-021). A value must be a value of each variant it can be, so
+ * it takes the form each variant admits it in: a variant's `--enum` members, a literal, or both.
+ * A value one variant does not list may be another's.
  */
 
 const CODE = "(ENUM_VALUES_NOT_INHERITED)";
@@ -63,12 +63,25 @@ describe("--enum $ref variants as bases", () => {
     expect(warnings).toEqual([]);
   });
 
-  it("openapiTS keeps the members where another variant admits any string", async () => {
+  it("openapiTS adds the literal where another variant admits any string", async () => {
     const cat = { oneOf: [ref("Pet"), ref("Text")], ...constMode("c") };
 
     const { output } = await run({ Cat: cat });
 
-    expect(modeOf(output, "Cat")).toBe("PetMode.c");
+    expect(modeOf(output, "Cat")).toBe('PetMode.c | "c"');
+    expectAdmits(output, "c");
+  });
+
+  it("openapiTS types each value by the enum of the variant that lists it", async () => {
+    const ip = objectOf({ kind: { type: "string", enum: ["ip"] } });
+    const identity = objectOf({ kind: { type: "string", enum: ["identity"] } });
+    const kind = { type: "string", enum: ["ip", "identity"] };
+    const cat = { oneOf: [ref("Ip"), ref("Identity")], properties: { kind } };
+
+    const { output, warnings } = await run({ Ip: ip, Identity: identity, Cat: cat });
+
+    expect(output).toContain("kind?: IpKind | IdentityKind;");
+    expect(warnings).toEqual([]);
   });
 
   it("openapiTS takes both forms where another variant lists the value as a literal", async () => {
@@ -109,13 +122,14 @@ describe("--enum $ref variants as bases", () => {
     expect(modeOf(output, "Cat")).toBe('PetMode.a | "a"');
   });
 
-  it("openapiTS reads the variants of a oneOf variant", async () => {
+  it("openapiTS reads the variants of a oneOf variant, each as a variant", async () => {
     const pet = { oneOf: [ref("Pet")], ...constMode("c") };
     const cat = { oneOf: [ref("Mid")], ...constMode("c") };
 
     const { output } = await run({ Mid: pet, Cat: cat });
 
-    expect(modeOf(output, "Cat")).toBe("PetMode.c");
+    expect(modeOf(output, "Cat")).toBe('PetMode.c | "c"');
+    expectAdmits(output, "c");
   });
 
   it("openapiTS reads an anyOf variant that anyof-properties intersects", async () => {
@@ -149,6 +163,32 @@ describe("--enum $ref variants as bases", () => {
     const { output } = await run({ Mid: pet, Cat: cat }, ["anyof-properties"]);
 
     expect(modeOf(output, "Cat")).toBe("PetMode.c");
+  });
+
+  it("openapiTS keeps the form of a value no variant lists next to one a variant lists", async () => {
+    const cat = { oneOf: [ref("Pet")], properties: { mode: { enum: ["a", "z"] } } };
+
+    const { output } = await run({ Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe("PetMode.a | CatMode.z");
+  });
+
+  it("openapiTS reads the allOf items of a variant as parts of that variant", async () => {
+    const wrapped = { allOf: [ref("Pet")] };
+    const cat = { oneOf: [ref("Wrapped"), ref("Text")], ...constMode("c") };
+
+    const { output } = await run({ Wrapped: wrapped, Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe('PetMode.c | "c"');
+  });
+
+  it("openapiTS leaves the variants of a union alone where nothing is intersected with it", async () => {
+    const pet = objectOf({ mode: { oneOf: [ref("PetMode"), { type: "string" }] } });
+    const cat = { allOf: [ref("Mid"), constMode("a")] };
+
+    const { output } = await run({ Mid: pet, Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe('"a"');
   });
 
   it("openapiTS keeps a value no variant lists without a warning", async () => {

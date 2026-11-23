@@ -193,13 +193,12 @@ function withTemplateRefs(
  */
 function settledChoices(parts: TransformedDocument, context: TransformContext) {
   const { replacedTypes } = context;
-  // Otherwise every choice keeps its members, and narrowing drops the choice.
-  const isAnyReplaced = replacedTypes?.hasReplacements() === true;
-  if (!isAnyReplaced && replacedTypes?.hasVariantChoices() !== true) {
+  // Without a replacement every choice keeps its members, and narrowing drops the choice.
+  if (replacedTypes === undefined || !replacedTypes.hasReplacements()) {
     return parts;
   }
   const declarations = [...parts.body, ...parts.footer.filter(isIrDeclaration), ...parts.closing];
-  const settled = baseEnumChoiceSettler(declarations, isAnyReplaced);
+  const settled = baseEnumChoiceSettler(declarations);
   return {
     body: settled(parts.body),
     footer: parts.footer.map((entry) =>

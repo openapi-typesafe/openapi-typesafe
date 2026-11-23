@@ -51,11 +51,8 @@ class ChoiceSettlement {
   private readonly reads = new NestedReads();
   private readonly enums: EnumPresence;
   private readonly others: OthersByNode;
-  private readonly isAnyReplaced: boolean;
 
-  /** Where no callback replaced a type, only the choices of a union's variants are read. */
-  constructor(declarations: readonly IrDeclaration[], isAnyReplaced: boolean) {
-    this.isAnyReplaced = isAnyReplaced;
+  constructor(declarations: readonly IrDeclaration[]) {
     const printed = new PrintedTypes(declarations);
     const isMembers = (choice: IrReferenceType) => this.formOf(choice as ChoiceNode) !== "literals";
     this.enums = new EnumPresence(printed, this.reads, isMembers);
@@ -63,9 +60,6 @@ class ChoiceSettlement {
   }
 
   formOf(choice: ChoiceNode): Form {
-    if (!this.isAnyReplaced && !choice.baseEnumChoice.isOfVariant) {
-      return "members";
-    }
     const read = () => {
       const found = this.others.get(choice) ?? [];
       return formFrom(joinedAll(found.map((item) => this.enums.presenceIn(item, choice.name))));
@@ -90,15 +84,10 @@ function settledNode(node: IrNodeRecord, settlement: ChoiceSettlement): IrNodeRe
 
 /**
  * What settles the base enum choices in nodes against the run's final declarations (see the
- * module comment); each choice is read once, whichever nodes hold it. Where no callback replaced
- * a type (`isAnyReplaced`), every base is printed as read, and only a variant's choices may
- * meet another variant that holds no enum.
+ * module comment); each choice is read once, whichever nodes hold it.
  */
-export function baseEnumChoiceSettler(
-  declarations: readonly IrDeclaration[],
-  isAnyReplaced: boolean,
-) {
-  const settlement = new ChoiceSettlement(declarations, isAnyReplaced);
+export function baseEnumChoiceSettler(declarations: readonly IrDeclaration[]) {
+  const settlement = new ChoiceSettlement(declarations);
   return <T>(nodes: readonly T[]): T[] => [
     ...(mappedIrNodes(nodes, (node) => settledNode(node, settlement)) as T[]),
   ];

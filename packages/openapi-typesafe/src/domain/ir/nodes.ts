@@ -67,13 +67,12 @@ export interface IrReferenceType {
   /**
    * @internal A base's enum members chosen for values before the run knows that the base is
    * printed as that enum: the values as literals. A user callback may print the base without its
-   * enum, and another variant of a union may hold no enum (`isOfVariant`: the base is a variant),
-   * so the run's end reads what the final types intersect with the reference and keeps the
+   * enum, so the run's end reads what the final types intersect with the reference and keeps the
    * members, takes the literals, or takes both where it cannot tell. Set by the generator only,
    * gone from the run's output; the printer ignores it. Typed inline, so no type name of it is
    * part of the public API.
    */
-  readonly baseEnumChoice?: { readonly literals: IrType; readonly isOfVariant: boolean };
+  readonly baseEnumChoice?: { readonly literals: IrType };
 }
 
 export interface IrArrayType {

@@ -109,8 +109,8 @@ export function followed(base: BaseSchema, context: BaseContext): BaseSchema | n
     return null;
   }
   const { pointer, node } = resolved;
-  const { omitted, isInNullable, isVariant } = base;
-  return { pointer, node, inline: null, omitted, isInNullable, isVariant };
+  const { omitted, isInNullable, variant } = base;
+  return { pointer, node, inline: null, omitted, isInNullable, variant };
 }
 
 /** The `allOf` item at `index` of a base, which the base's type intersects. */
@@ -127,13 +127,13 @@ export function allOfItem(base: BaseSchema, item: unknown, index: number, contex
       inline: null,
       omitted,
       isInNullable,
-      isVariant: base.isVariant,
+      variant: base.variant,
     };
     return { base: refBase, isRef: true };
   }
   const pointer = base.pointer === null ? null : appendPointer(base.pointer, ["allOf", index]);
-  const { inline, omitted, isVariant } = base;
-  return { base: { pointer, node: item, inline, omitted, isInNullable, isVariant } };
+  const { inline, omitted, variant } = base;
+  return { base: { pointer, node: item, inline, omitted, isInNullable, variant } };
 }
 
 /**
@@ -178,7 +178,7 @@ export function variantRefBase(base: BaseSchema, ref: string): BaseSchema {
     inline: null,
     omitted: base.omitted,
     isInNullable,
-    isVariant: true,
+    variant: ref,
   };
 }
 

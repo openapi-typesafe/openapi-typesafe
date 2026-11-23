@@ -8,7 +8,7 @@ import {
   type ListedAlternative,
   type ValueForm,
 } from "./base-alternatives.js";
-import { isBaseParts, partsOf } from "./base-parts.js";
+import { isBaseParts, partsOf, variantGroupsOf } from "./base-parts.js";
 import type { BaseParts, BaseSchema } from "./base-types.js";
 import { MISSING, OWN, targetAt, type ValueTarget } from "./base-value-targets.js";
 import { ownerMembersType } from "./owner-enum.js";
@@ -26,6 +26,15 @@ import type { SchemaRequest } from "./schema-rule.js";
 interface Decision {
   readonly base: BaseSchema;
   readonly targets: readonly ValueTarget[];
+}
+
+/**
+ * How the values are typed: by one base, or by each variant of the unions next to the place
+ * (`isOfVariants`), where a value takes the form of every variant that admits it.
+ */
+interface Decisions {
+  readonly items: readonly Decision[];
+  readonly isOfVariants: boolean;
 }
 
 function decisionAt(
@@ -77,7 +86,7 @@ function fixedDecisionOf(
   for (const part of parts.items) {
     decision = isBaseParts(part)
       ? fixedDecisionOf(part, query, request)
-      : part.pointer === null
+      : part.pointer === null || part.variant !== null
         ? null
         : decisionAt(part, query.values, query.form, request);
     if (decision !== null) {
@@ -90,18 +99,14 @@ function fixedDecisionOf(
   return decision;
 }
 
-/**
- * The first base that types a value in another form. Bases typed at their own location come
- * first: the place cannot change their type. Then the inline schemas next to the place's own.
- */
-function decisionOf(values: readonly unknown[], form: ValueForm, request: SchemaRequest) {
-  const query = { values, form, key: JSON.stringify([form, values]) };
-  const fixed = fixedDecisionOf(request.baseSchemas, query, request);
-  if (fixed !== null) {
-    return fixed;
-  }
-  const inline = partsOf(request.baseSchemas, true).filter((base) => isInlineTarget(base, form));
-  for (const base of inline) {
+/** The first base of a list that types a value in another form, as `fixedDecisionOf` reads. */
+function firstDecision(
+  bases: readonly BaseSchema[],
+  values: readonly unknown[],
+  form: ValueForm,
+  request: SchemaRequest,
+): Decision | null {
+  for (const base of bases) {
     const decision = decisionAt(base, values, form, request);
     if (decision !== null) {
       return decision;
@@ -110,21 +115,80 @@ function decisionOf(values: readonly unknown[], form: ValueForm, request: Schema
   return null;
 }
 
+/**
+ * The decision of each variant of the unions next to the place, in each variant's own order; a
+ * variant that types no value in another form keeps every value's form. Null where none does.
+ */
+function variantDecisions(values: readonly unknown[], form: ValueForm, request: SchemaRequest) {
+  const groups = variantGroupsOf(request.baseSchemas, request.context);
+  const decided = groups.map((group) => firstDecision(group, values, form, request));
+  if (decided.every((decision) => decision === null)) {
+    return null;
+  }
+  const items = decided.map(
+    (decision, index): Decision =>
+      decision ?? { base: groups[index]?.[0] as BaseSchema, targets: values.map(() => OWN) },
+  );
+  return { items, isOfVariants: true };
+}
+
+/**
+ * How the values are typed (`Decisions`). Bases typed at their own location come first: the place
+ * cannot change their type. Then the variants of the unions next to it, then the inline schemas
+ * next to the place's own.
+ */
+function decisionsOf(
+  values: readonly unknown[],
+  form: ValueForm,
+  request: SchemaRequest,
+): Decisions | null {
+  const query = { values, form, key: JSON.stringify([form, values]) };
+  const fixed = fixedDecisionOf(request.baseSchemas, query, request);
+  if (fixed !== null) {
+    return { items: [fixed], isOfVariants: false };
+  }
+  const variants = variantDecisions(values, form, request);
+  if (variants !== null) {
+    return variants;
+  }
+  const inline = partsOf(request.baseSchemas, true).filter((base) => isInlineTarget(base, form));
+  const decision = firstDecision(inline, values, form, request);
+  return decision === null ? null : { items: [decision], isOfVariants: false };
+}
+
+/**
+ * The targets of one value: its target at the deciding base, or its targets at the variants that
+ * admit it. A value no variant admits keeps its form: the document leaves the place no value.
+ */
+function targetsOf(decisions: Decisions, index: number): readonly ValueTarget[] {
+  const targets = decisions.items.map((decision) => decision.targets[index] ?? OWN);
+  if (!decisions.isOfVariants) {
+    return targets;
+  }
+  const admitted = targets.filter((target) => target !== MISSING);
+  return admitted.length === 0 ? [OWN] : admitted;
+}
+
 /** How the values of one group are typed: in their own form, or as a base lists them. */
 type GroupKey = ListedAlternative | { readonly kind: "own" };
 
 /**
- * The values a decision types, grouped by how they are typed, in the order of their first value:
- * a union lists the values as the document does. Missing values and `null` are in no group.
+ * The values the decisions type, grouped by how they are typed, in the order of their first value:
+ * a union lists the values as the document does. Missing values and `null` are in no group, and a
+ * value is in a group once.
  */
-function typedGroups(values: readonly unknown[], decision: Decision) {
+function typedGroups(values: readonly unknown[], decisions: Decisions) {
   const groups = new Map<GroupKey, unknown[]>();
-  decision.targets.forEach((target, index) => {
-    if (target.kind === "missing" || values[index] === null) {
-      return;
+  values.forEach((value, index) => {
+    const keys = new Set<GroupKey>();
+    for (const target of value === null ? [] : targetsOf(decisions, index)) {
+      if (target.kind !== "missing") {
+        keys.add(target.kind === "listed" ? target.alternative : target);
+      }
     }
-    const key = target.kind === "listed" ? target.alternative : target;
-    groups.set(key, [...(groups.get(key) ?? []), values[index]]);
+    for (const key of keys) {
+      groups.set(key, [...(groups.get(key) ?? []), value]);
+    }
   });
   return groups;
 }
@@ -139,28 +203,22 @@ function listedType(alternative: ListedAlternative, values: unknown[], request: 
   }
   const name = request.context.footer.addEnum(declarationOf(alternative.base, request));
   const reference = { ...irReference(name), enumValues: values as (string | number)[] };
-  return [withBaseEnumChoice(reference, values, alternative.base, request)];
+  return [withBaseEnumChoice(reference, values, alternative.base)];
 }
 
 /**
  * The reference with its values as literals (`IrReferenceType.baseEnumChoice`): a callback may
- * print a base in the document without its enum, and another variant of a union may hold none.
- * An inline base is printed at the place itself.
+ * print a base in the document without its enum. An inline base is printed at the place itself.
  */
 function withBaseEnumChoice(
   reference: IrReferenceType,
   values: readonly unknown[],
   base: BaseSchema,
-  request: SchemaRequest,
 ): IrReferenceType {
   if (base.pointer === null) {
     return reference;
   }
-  if (base.isVariant) {
-    request.context.replacedTypes?.recordVariantChoice();
-  }
-  const literals = unionOf(values.map(literalType));
-  return { ...reference, baseEnumChoice: { literals, isOfVariant: base.isVariant } };
+  return { ...reference, baseEnumChoice: { literals: unionOf(values.map(literalType)) } };
 }
 
 /** Values that no alternative of the base admits: no value of the place can be one of them. */
@@ -211,19 +269,22 @@ export function baseValuesType(
   request: SchemaRequest,
 ): BaseValues | null {
   const hasBases = request.baseSchemas.items.length > 0;
-  const decision = hasBases ? decisionOf(values, form, request) : null;
-  if (decision === null) {
+  const decisions = hasBases ? decisionsOf(values, form, request) : null;
+  if (decisions === null) {
     return null;
   }
   const nullIndex = values.indexOf(null);
   // `null` stays in the type even where no base admits it, as before: TypeScript intersects it
   // away, and the warning names it (ADR-021).
   const isNullKept = nullIndex !== -1;
-  const isNullCommon = isNullKept && decision.targets[nullIndex] !== MISSING;
-  const types = [...typedGroups(values, decision)].flatMap(([key, grouped]) =>
+  const isNullCommon = isNullKept && !targetsOf(decisions, nullIndex).includes(MISSING);
+  const types = [...typedGroups(values, decisions)].flatMap(([key, grouped]) =>
     key.kind === "own" ? ownType(grouped) : listedType(key, grouped, request),
   );
-  reportMissing(decision, values, request, types.length > 0 || isNullCommon);
+  const [decision] = decisions.items;
+  if (!decisions.isOfVariants && decision !== undefined) {
+    reportMissing(decision, values, request, types.length > 0 || isNullCommon);
+  }
   if (types.length === 0 && !isNullCommon) {
     return null;
   }

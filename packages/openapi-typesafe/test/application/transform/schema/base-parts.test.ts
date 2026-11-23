@@ -1,9 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
+  createBaseReadings,
   DeferredParts,
   isKnownEmpty,
   NO_BASE_SCHEMAS,
   partsOf,
+  variantGroupsOf,
 } from "../../../../src/application/transform/schema/base-parts.js";
 import { baseSchemasAt } from "../../../../src/application/transform/schema/base-steps.js";
 import type { BaseSchema } from "../../../../src/application/transform/schema/base-types.js";
@@ -19,7 +21,7 @@ const baseAt = (pointer: string | null): BaseSchema => ({
   inline: null,
   omitted: [],
   isInNullable: false,
-  isVariant: false,
+  variant: null,
 });
 
 /** A context no read may touch: every key is a getter that fails. */
@@ -67,5 +69,33 @@ describe("baseSchemasAt", () => {
     expect(baseSchemasAt(NO_BASE_SCHEMAS, ["properties", "mode"], UNREAD_CONTEXT)).toBe(
       NO_BASE_SCHEMAS,
     );
+  });
+});
+
+describe("variantGroupsOf", () => {
+  const variantAt = (pointer: string, variant: string): BaseSchema => ({
+    ...baseAt(pointer),
+    variant,
+  });
+
+  it("variantGroupsOf groups the variant parts by variant, in order", () => {
+    const parts = {
+      items: [baseAt("#/a"), variantAt("#/p", "P"), variantAt("#/q", "Q"), variantAt("#/r", "P")],
+      hasInline: false,
+    };
+
+    const groups = variantGroupsOf(parts, { baseReadings: createBaseReadings() } as never);
+
+    expect(groups.map((group) => group.map((base) => base.pointer))).toEqual([
+      ["#/p", "#/r"],
+      ["#/q"],
+    ]);
+  });
+
+  it("variantGroupsOf reads each list once per pass", () => {
+    const parts = { items: [variantAt("#/p", "P")], hasInline: false };
+    const context = { baseReadings: createBaseReadings() } as never;
+
+    expect(variantGroupsOf(parts, context)).toBe(variantGroupsOf(parts, context));
   });
 });

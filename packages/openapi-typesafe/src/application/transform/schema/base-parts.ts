@@ -24,6 +24,7 @@ export function createBaseReadings(): BaseReadings {
     parts: new Map(),
     steps: new WeakMap(),
     decisions: new WeakMap(),
+    variantGroups: new WeakMap(),
   };
 }
 
@@ -111,6 +112,30 @@ export function partsOf(parts: BaseParts, isInlineOnly: boolean): BaseSchema[] {
   return found;
 }
 
+/**
+ * The parts of a list that belong to a union variant (`BaseSchema.variant`), by variant, in
+ * order, read once per list.
+ */
+export function variantGroupsOf(
+  parts: BaseParts,
+  context: BaseContext,
+): readonly (readonly BaseSchema[])[] {
+  const memo = readings(context)?.variantGroups;
+  const known = memo?.get(parts);
+  if (known !== undefined) {
+    return known;
+  }
+  const groups = new Map<string, BaseSchema[]>();
+  for (const base of partsOf(parts, false)) {
+    if (base.variant !== null) {
+      groups.set(base.variant, [...(groups.get(base.variant) ?? []), base]);
+    }
+  }
+  const found = [...groups.values()];
+  memo?.set(parts, found);
+  return found;
+}
+
 /** A list met while it is read: its stack depth, or `SKIPPED` once read and not shared. */
 const SKIPPED = -1;
 
@@ -133,7 +158,7 @@ interface Frame {
 
 /** The key of a base's parts: its pointer, and what it carries from the bases that hold it. */
 function partsKey(base: BaseSchema): string {
-  return JSON.stringify([base.pointer, base.omitted, base.isInNullable, base.isVariant]);
+  return JSON.stringify([base.pointer, base.omitted, base.isInNullable, base.variant]);
 }
 
 function readings(context: BaseContext): BaseReadings | undefined {

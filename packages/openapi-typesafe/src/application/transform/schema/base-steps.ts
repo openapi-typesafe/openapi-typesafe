@@ -51,7 +51,7 @@ function steppedBase(base: BaseSchema, segments: readonly PointerSegment[]): Bas
     return null;
   }
   // A property of a nullable object is not nullable itself: the step leaves the `| null`.
-  const below = { node, omitted: [], isInNullable: false, isVariant: base.isVariant };
+  const below = { node, omitted: [], isInNullable: false, variant: base.variant };
   if (base.pointer !== null) {
     return { ...below, pointer: appendPointer(base.pointer, segments), inline: null };
   }

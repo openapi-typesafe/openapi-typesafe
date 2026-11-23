@@ -34,8 +34,8 @@ const LITERALS_RAW = irRaw('"a" | "b"');
 const STRING = irKeyword("string");
 
 /** A fresh reference a base reading leaves where it types the values, before settlement. */
-function choice(isOfVariant = false): IrReferenceType {
-  return { ...MEMBERS, baseEnumChoice: { literals: LITERAL_A, isOfVariant } };
+function choice(): IrReferenceType {
+  return { ...MEMBERS, baseEnumChoice: { literals: LITERAL_A } };
 }
 
 const property = (name: string, type: IrType) =>
@@ -66,17 +66,10 @@ function declarationsOf(schemas: Record<string, IrType>): IrDeclaration[] {
   return [enumNamed("PetMode"), enumNamed("OtherMode"), components];
 }
 
-/**
- * `Cat` once the choices in it are settled against the other schemas, where a callback replaced
- * a type (`isAnyReplaced`) or not.
- */
-function settledCat(
-  others: Record<string, IrType>,
-  cat: IrType,
-  isAnyReplaced = true,
-): IrType | undefined {
+/** `Cat` once the choices in it are settled against the other schemas. */
+function settledCat(others: Record<string, IrType>, cat: IrType): IrType | undefined {
   const declarations = declarationsOf({ ...others, Cat: cat });
-  const [, , components] = baseEnumChoiceSettler(declarations, isAnyReplaced)(declarations);
+  const [, , components] = baseEnumChoiceSettler(declarations)(declarations);
   const schemas = components?.kind === "interface" ? components.members[0]?.type : undefined;
   const members = schemas?.kind === "object" ? schemas.members : [];
   const isCat = (name: unknown) => (name as { text?: string }).text === "Cat";
@@ -173,21 +166,6 @@ describe("baseEnumChoiceSettler: enum or literals", () => {
     const cat = (mode: IrType) => irIntersection([STRING, withMode(mode)]);
 
     expect(settledCat({}, cat(choice()))).toEqual(cat(BOTH));
-  });
-});
-
-describe("baseEnumChoiceSettler: the choices read where no callback replaced a type", () => {
-  const others = { Pet: withMode(STRING), Raw: withMode(LITERALS_RAW) };
-  /** `Cat` as `{ mode?: <mode> } & (Pet | Raw)`: a choice of a union's variant. */
-  const variantsAnd = (mode: IrType) =>
-    irIntersection([withMode(mode), irUnion([schemaOf("Pet"), schemaOf("Raw")])]);
-
-  it("baseEnumChoiceSettler keeps the members of a choice of no variant", () => {
-    expect(settledCat(others, variantsAnd(choice()), false)).toEqual(variantsAnd(MEMBERS));
-  });
-
-  it("baseEnumChoiceSettler reads a choice of a union's variant", () => {
-    expect(settledCat(others, variantsAnd(choice(true)), false)).toEqual(variantsAnd(LITERAL_A));
   });
 });
 
@@ -310,7 +288,7 @@ describe("baseEnumChoiceSettler: the steps from an intersection to the choice", 
     });
     const declarations = [...declarationsOf({ Pet: pet }), alias(choice())];
 
-    const settled = baseEnumChoiceSettler(declarations, true)(declarations);
+    const settled = baseEnumChoiceSettler(declarations)(declarations);
 
     expect(settled[3]).toEqual(alias(MEMBERS));
   });

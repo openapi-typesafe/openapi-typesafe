@@ -221,21 +221,19 @@ export interface BaseReadings {
   readonly steps: WeakMap<BaseParts, Map<string, BaseParts>>;
   /** The first base of each list that types some values in another form, by values and form. */
   readonly decisions: WeakMap<BaseParts, Map<string, BaseSchema | null>>;
+  /** The parts of each list that belong to a union variant, by variant (`variantGroupsOf`). */
+  readonly variantGroups: WeakMap<BaseParts, readonly (readonly BaseSchema[])[]>;
 }
 
 /**
  * Whether a user callback replaced a type in this pass (`transform`, `postTransform`,
- * `transformProperty`), or a place took the members of a variant of a union. Only then can a
- * base be printed without the enum whose members a place took (`IrReferenceType.baseEnumChoice`),
- * or another variant disagree with them, so only then are the choices settled.
+ * `transformProperty`). Only then can a base be printed without the enum whose members an
+ * `allOf` place took (`IrReferenceType.baseEnumChoice`), so only then are the choices settled.
  */
 export interface ReplacedTypes {
   record(): void;
-  /** A place took the members of an enum of a union's variant (`BaseSchema.isVariant`). */
-  recordVariantChoice(): void;
-  /** Whether a callback replaced any type: else only a variant's choice is settled. */
+  /** Whether a callback replaced any type: without one, every choice keeps its members. */
   hasReplacements(): boolean;
-  hasVariantChoices(): boolean;
 }
 
 export interface SchemaContext {

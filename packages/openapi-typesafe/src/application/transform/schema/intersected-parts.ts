@@ -51,7 +51,7 @@ export function inlineParts(
     inline,
     omitted: [],
     isInNullable: false,
-    isVariant: false,
+    variant: null,
   });
   const itemParts = items.map((item) =>
     isInlineItem(item) ? expandedBases([part(item)], request.context) : NO_BASE_SCHEMAS,

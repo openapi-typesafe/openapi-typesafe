@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { beforeAll, describe, expect, it } from "vitest";
 
 /**
  * The names the package entry exports (`src/index.ts`, built to `dist/index.d.mts`) are its
@@ -12,6 +12,8 @@ import { describe, expect, it } from "vitest";
 
 const ENTRY = fileURLToPath(new URL("../../src/index.ts", import.meta.url));
 const LIST = new URL("./public-names.txt", import.meta.url);
+/** Type-checking the whole package takes seconds, and much longer under coverage. */
+const PROGRAM_TIMEOUT_MS = 120_000;
 
 /** The names `src/index.ts` exports, types and values, sorted. */
 function exportedNames(): string[] {
@@ -32,11 +34,17 @@ function committedNames(): string[] {
 }
 
 describe("public names", () => {
+  let names: string[] = [];
+
+  beforeAll(() => {
+    names = exportedNames();
+  }, PROGRAM_TIMEOUT_MS);
+
   it("the package entry exports exactly the committed names", () => {
-    expect(exportedNames()).toEqual(committedNames());
+    expect(names).toEqual(committedNames());
   });
 
   it("the package entry keeps the base enum choice out of the public names", () => {
-    expect(exportedNames().filter((name) => name.includes("Choice"))).toEqual([]);
+    expect(names.filter((name) => name.includes("Choice"))).toEqual([]);
   });
 });

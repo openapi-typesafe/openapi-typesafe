@@ -81,19 +81,14 @@ function targetAtSibling(value: unknown, alternatives: readonly Alternative[]): 
   return target === MISSING ? OWN : target;
 }
 
-/**
- * The target of a value at a base: a variant of a union leaves no value missing, since the value
- * may be another variant's (`BaseSchema.isVariant`).
- */
+/** The target of a value at a base typed at its own location, or at an inline schema. */
 export function targetAt(
   base: BaseSchema,
   value: unknown,
   alternatives: readonly Alternative[],
   form: ValueForm,
 ): ValueTarget {
-  if (base.pointer === null) {
-    return targetAtSibling(value, alternatives);
-  }
-  const target = targetAtBase(value, alternatives, form);
-  return base.isVariant && target === MISSING ? OWN : target;
+  return base.pointer === null
+    ? targetAtSibling(value, alternatives)
+    : targetAtBase(value, alternatives, form);
 }
