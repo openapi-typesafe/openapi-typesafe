@@ -9,6 +9,7 @@
  * component renders.
  */
 import { bodyKey } from "./body-key.js";
+import { type FoldedHeaders, foldedHeadersKey, foldHeader, headerItems } from "./header-fold.js";
 import {
   type Ancestors,
   attempt,
@@ -61,63 +62,32 @@ function headerValueKey(value: unknown, ancestors: Ancestors): unknown {
 }
 
 /**
- * One plain header into the headers sent so far, as the fetch client's `mergeHeaders` sets them:
- * `undefined` sends nothing, `null` removes the header, a value sets it and an array appends its
- * items. Items appended after the same name was set or removed in this object give the whole text,
- * which `Headers` joins with `, `; items appended to nothing yet keep their list, as they add to
- * the client's own headers.
+ * Header entries of one level by the headers they send, as the fetch client's `mergeHeaders`
+ * merges them (`foldHeader`): `undefined` sends nothing, `null` removes the header, an array
+ * appends its items and any other value is one item. Names are folded to lower case in their
+ * order: `{ "X-A": "1", "x-a": "2" }` sends `x-a: 2` and the reverse order `x-a: 1`, and both had
+ * one key. With `joinsRepeats` (pairs), a name given again appends its value, as `Headers` joins
+ * it with `, `. A `null` value stays, as it removes the header.
  */
-function foldHeader(sent: Map<string, unknown>, name: string, value: unknown): void {
-  const prior = sent.get(name);
-  if (value === undefined) {
-    return;
-  }
-  if (!Array.isArray(value) || prior === undefined || Array.isArray(prior)) {
-    sent.set(name, Array.isArray(prior) && Array.isArray(value) ? [...prior, ...value] : value);
-  } else if (value.length > 0) {
-    sent.set(name, [prior, ...value].filter((text) => text !== null).join(", "));
-  }
-}
-
-/**
- * Header entries by the headers they send, as the fetch client's `mergeHeaders` sets them one
- * after the other. `Headers` matches a name in any letter case, so names are folded to lower case
- * in their order: `{ "X-A": "1", "x-a": "2" }` sends `x-a: 2` and the reverse order `x-a: 1`, and
- * both had one key. A `null` value stays, as it removes the header.
- */
-function foldedHeadersKey(
+function levelHeadersKey(
   entries: Iterable<readonly unknown[]>,
   ancestors: Ancestors,
+  joinsRepeats: boolean,
 ): Record<string, unknown> {
-  const sent = new Map<string, unknown>();
+  const sent: FoldedHeaders = new Map();
   for (const [name, value] of entries) {
-    foldHeader(sent, headerName(name, ancestors), headerValueKey(value, ancestors));
+    const valueKey = headerValueKey(value, ancestors);
+    if (valueKey !== undefined) {
+      const isAppend = joinsRepeats || Array.isArray(valueKey);
+      foldHeader(sent, headerName(name, ancestors), headerItems(valueKey), isAppend);
+    }
   }
-  return Object.fromEntries(sent);
+  return foldedHeadersKey(sent);
 }
 
 /** A header name as `Headers` matches it: its text in lower case. */
 function headerName(name: unknown, ancestors: Ancestors): string {
   return String(headerText(name, ancestors)).toLowerCase();
-}
-
-/**
- * A list of header pairs, or a `Set` of them, by the names and values the request sends, as the
- * fetch client's `mergeHeaders` reads them: by the rule of plain headers (`foldHeader`), and a
- * name the pairs give again appends its value, as `Headers` joins it with `, `. They are read
- * without `Headers`, which threw for an invalid name or value while the component rendered; the
- * request reports it as a query error.
- */
-function headerPairsKey(headers: Iterable<unknown>, ancestors: Ancestors): Record<string, unknown> {
-  const sent = new Map<string, unknown>();
-  for (const pair of headers) {
-    const [name, value] = headerPair(pair);
-    const key = headerName(name, ancestors);
-    const valueKey = headerValueKey(value, ancestors);
-    const isSet = valueKey !== null && valueKey !== undefined && !Array.isArray(valueKey);
-    foldHeader(sent, key, isSet && sent.has(key) ? [valueKey] : valueKey);
-  }
-  return Object.fromEntries(sent);
 }
 
 /**
@@ -152,31 +122,28 @@ function isCollection(value: unknown): boolean {
 }
 
 /**
- * The headers of an init by the headers they send, read by the branches of the fetch client's
- * `mergeHeaders`, in its order: a value with a `get` method (`Headers` of any realm, a `Map`) by
- * its `entries()`, whose raw values it sets as plain headers (`null` removes one, `undefined`
- * sends nothing); any other iterable (a list of pairs) through `Headers`; any other object by its
- * own members, as plain headers; anything else is skipped. Headers that are no collection, such
- * as `map.entries()`, are left out of the key, which must not use them up: one request more,
- * while the request keeps every header. Undefined when they set none. Throws for headers it
- * cannot read, such as a pair that is not a list, for `keyOf` to leave them out: the request
- * fails for them too and reports it.
+ * The headers of an init by the headers they send, read as the fetch client's `mergeHeaders`
+ * reads them: any iterable (a list of pairs, a `Set` of them, a `Map`, `Headers`,
+ * `URLSearchParams`) by its pairs, a name the pairs repeat joined with `, `; any other object by
+ * its own members, also one with a `get` method; anything else is skipped. They are read without
+ * `Headers`, which threw for an invalid name or value while the component rendered; the request
+ * reports it as a query error. An iterable that is no collection, such as `map.entries()`, is
+ * left out of the key, which must not use it up: one request more, while the request keeps
+ * every header. Undefined when they set none. Throws for headers it cannot read, such as a pair
+ * that is not a list, for `keyOf` to leave them out: the request fails for them too.
  */
 function headersKey(headers: unknown, ancestors: Ancestors): unknown {
   if (typeof headers !== "object" || headers === null) {
     return undefined;
   }
-  if (typeof (headers as { get?: unknown }).get === "function") {
-    return isCollection(headers)
-      ? definedMembers(foldedHeadersKey((headers as Map<unknown, unknown>).entries(), ancestors))
-      : undefined;
-  }
   if (Symbol.iterator in headers) {
     return isCollection(headers)
-      ? definedMembers(headerPairsKey(headers as Iterable<unknown>, ancestors))
+      ? definedMembers(
+          levelHeadersKey(Array.from(headers as Iterable<unknown>, headerPair), ancestors, true),
+        )
       : undefined;
   }
-  return definedMembers(foldedHeadersKey(readMembers(headers), ancestors));
+  return definedMembers(levelHeadersKey(readMembers(headers), ancestors, false));
 }
 
 /**

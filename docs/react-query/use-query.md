@@ -42,7 +42,8 @@ The `useQuery` method allows you to use the original [useQuery](https://tanstack
   no own member, else every member `for..in` lists, also an inherited one. The records are read
   as the fetch client reads them to send them, also when they are class instance DTOs:
   `params.query`, `params.path` and `params.header` by name, so a getter counts; a `query`
-  record by `for..in`; a `header` record by its own members; and a `path` record by its members
+  record by `for..in`; a `header` record by its own members, each value as the client writes it
+  (one that sends nothing, `undefined`, `[]` or `{}`, is skipped); and a `path` record by its members
   and by each name of the path template (`/users/{id}` reads `path.id`), so a class whose `id`
   is a getter over a private field is keyed by its id. A `querySerializer` or `pathSerializer` set on the
   fetch client may send the object's `toJSON` form or its text instead, so the key also holds
@@ -52,21 +53,22 @@ The `useQuery` method allows you to use the original [useQuery](https://tanstack
   or value objects with private fields therefore never share an entry. Plain `headers` values
   are written as the text `Headers` sends: `5` and `new Number(5)` as `"5"`, a `URL` as its
   href, a `Date` as its local text (`String(date)`, not the ISO text a header parameter sends),
-  and an array as the text of each item. Header names, in plain `headers` and in
-  `params.header`, are written in lower case, as `Headers` matches them in any case, and in
-  their order: `{ "X-A": "1", "x-a": "2" }` sends and has the key `{ "x-a": "2" }`. `headers`
-  are read by the fetch client's own rule, in its order: a value with a `get` method (`Headers`,
-  a `Map`) by its entries and their raw values, so a `null` value removes the header and
-  `undefined` sends nothing, as in plain headers; a list of pairs, or a `Set` of them, by the
-  same rule, a name the pairs repeat joined with `, ` as `Headers` joins it; any other object by
-  its own members. Headers given as an iterator (`map.entries()`), a generator, or a list with
+  and an array as the texts of its items: a list of more than one, the text of one item, and
+  `null` for none, as `[]` and `null` both remove the client's header and `["a"]` sends what `"a"`
+  sends. Header names, in plain `headers` and in `params.header`, are written in lower case, as
+  `Headers` matches them in any case, and in their order: `{ "X-A": "1", "x-a": "2" }` sends and
+  has the key `{ "x-a": "2" }`. `headers` are read by the fetch client's own rule, in its order:
+  any iterable (a list of pairs, a `Set` of them, a `Map`, `Headers`, `URLSearchParams`) by its
+  pairs and their raw values, so a `null` value removes the header and `undefined` sends nothing,
+  a name the pairs repeat listed as `Headers` joins it; any other object by its own members, also
+  one with a `get` method. Headers given as an iterator (`map.entries()`), a generator, or a list with
   such an iterator as a pair, can be read only once, so the hooks read them once, when
   `queryOptions`, `useQuery`, `useSuspenseQuery`, `useInfiniteQuery` or a `mutate` call gets
   the init, into a list of pairs: the key holds them, and every request of the query (a refetch,
   a retry, the next page, a mutation's retry) sends them. The same iterator, kept between renders
-  (`useMemo`), gives the same pairs. Other objects with a `get` method or an iterator, which
-  are no `Map`, `Headers`, `URLSearchParams` or `FormData`, are left out of the key, which
-  must not run them; pass a `Headers`, a `Map` or a plain object for a key of them. A `Map`
+  (`useMemo`), gives the same pairs. Other iterables, which are no array, `Set`, `Map`,
+  `Headers`, `URLSearchParams` or `FormData`, are left out of the key, which must not run them;
+  pass a `Headers`, a `Map` or a plain object for a key of them. A `Map`
   or a `Set`, in a body as in `params`, keeps its contents in none of its members, so JSON and
   the default serializers send `{}` or nothing for it, while a `querySerializer` or
   `bodySerializer` of yours may send the contents: the key holds them in order, a `Set` as

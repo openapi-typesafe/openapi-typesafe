@@ -640,6 +640,55 @@ methods (ES5 output) is unchanged, since functions are left out. Other keys stay
 to 8.75 kB: the header reader, the params reads by name and by the template, the `for..in`
 names and the pair rule. Correctness ranks above size (ADR-013, ADR-030).
 
+## Amendment (2026-11-23): headers by the client's level rule; pages read params as the key
+
+The fetch client now lets the first value a level of headers gives a name replace the lower
+levels' value in every form, arrays too, and reads every iterable by its pairs and any other
+object as a record, with no check for a `get` method (ADR-041, amendment of 2026-11-23). The key
+follows, and two old gaps close.
+
+1. **Plain headers.** One fold (`header-fold.ts`) serves plain `headers` and `params.header`:
+   per name in lower case, the first value of the level starts its list, `null` empties it, a
+   later array appends, a later name the pairs repeat appends, and a later value of a record
+   replaces. A name is then keyed by what it sends: `null` for no item (`null` and `[]` both
+   remove the client's value), the item for one (`"a"` and `["a"]` send the same), the list for
+   more. An item list no longer means "appended to the client's value", since it never is. Any
+   iterable collection (array, `Set`, `Map`, `Headers`, `URLSearchParams`) is read by its pairs,
+   so a `Map` that gives a name in two cases and `Headers` with two `set-cookie` values list both,
+   as the client sends them; an object with a `get` method and no iterator is a record.
+2. **`params.header`.** The key lower-cased the names with `Object.fromEntries`, the last value
+   kept, while the client writes each value first and skips one that sends nothing. So
+   `{ "X-Tenant": "a", "x-tenant": [] }`, which sends `a`, had the key of `{ "x-tenant": [] }`,
+   which sends none. The key now skips a value that sends no header (`undefined`, an array of no
+   item but `null` and `undefined`, an object of no such member; a date sends its ISO text) and
+   folds the rest by the rule above, each value keyed by its members as before.
+3. **Pages of an infinite query.** `useInfiniteQuery` built each page's init by spreading
+   `params` and its query, which copies own enumerable members alone: `params` as a class with
+   `get path()` and `get header()` sent `/items/%7Bid%7D?cursor=1` and no header, and a query that
+   inherits its members sent none of them, while `useQuery` sent them and the key held them. The
+   page init now reads `params` by the names the key reads (`paramsRecordNames`: the three
+   records by name, then the other own members) and the query by `for..in`, then puts the page
+   param on top in a new query record; the caller's query is not changed. A getter that throws
+   throws in the query function, so the query reports it, as the client does.
+
+Keys that change against rc.16: an array of plain headers (in any form) has the key of the text
+it sends (`["a"]` that of `"a"`, `[]` that of `null`, two items their list), and a value set and
+then appended in one level is one list; a `Map` or `URLSearchParams` that repeats a name and
+`Headers` with two `set-cookie` values list both; an object with `get` and no iterator is keyed as
+a record (it was left out); `params.header` skips values that send nothing before names fold.
+Against rc.15 the same, as rc.15 keyed these as rc.16 did. Requests that change: the pages of an
+infinite query send the params that `useQuery` sends.
+
+| Option | Pros | Cons |
+| --- | --- | --- |
+| One fold for both levels, keyed by what is sent (chosen) | Key and client cannot drift; `"a"` and `["a"]` share an entry | Keys of arrays change |
+| Copy the client's header serializer into the key | Exact text | A second copy of a rule that can drift |
+| Spread `params` for pages (rc.16) | Small | Pages drop what `useQuery` sends |
+
+**Size.** The bundle grows from 8.73 kB to 8.99 kB minified (about 3.4 kB gzipped), so the budget
+rises to 9 kB: the fold module, the skip check of header parameters and the page reader.
+Correctness ranks above size (ADR-013, ADR-030).
+
 ## Review trigger
 
 A report of two queries that share an entry while their requests differ in something a key can

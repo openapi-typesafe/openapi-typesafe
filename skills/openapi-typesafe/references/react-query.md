@@ -100,8 +100,10 @@ const pets = queryClient.getQueryData($api.queryOptions("get", "/pets").queryKey
   realm or a subclass is also keyed by its own members; a value with only the type tag by its
   own members, except one that iterates and has a `toJSON` (MobX observable `Map` / `Set`): its
   contents alone; other iterables by their own members only. `headers` are read by the fetch
-  client's `mergeHeaders` rule: a `Map` (anything with `get`) by its raw values, so `null`
-  removes a header; pairs by the same rule, a repeated name joined with `, `. Headers given as an
+  client's `mergeHeaders` rule: any iterable (pairs, `Map`, `Headers`, `URLSearchParams`) by
+  its pairs and raw values, so `null` removes a header, a repeated name joined; any other object,
+  also one with `get`, by its own members; an array over the client's header replaces it.
+  `params.header` values that send nothing (`[]`, `{}`) are skipped before names fold. Headers given as an
   iterator (`map.entries()`, a generator) are read once, when the hook or `mutate` gets the
   init, into pairs: they are in the key and every refetch, retry, page and mutation retry sends
   them. Other non-collections (a custom iterable) are left out of the key. A value more

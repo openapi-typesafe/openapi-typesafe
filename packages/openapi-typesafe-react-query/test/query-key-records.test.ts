@@ -104,9 +104,9 @@ describe("queryKeyInit header names in two letter cases", () => {
     expect(keyOf({ headers: { "x-a": null, "X-A": "1" } })).toEqual({ headers: { "x-a": "1" } });
   });
 
-  it("queryKeyInit with items appended after a set header joins them into its text", () => {
+  it("queryKeyInit with items appended after a set header lists them after it", () => {
     expect(keyOf({ headers: { "X-A": "1", "x-a": ["2", "3"] } })).toEqual({
-      headers: { "x-a": "1, 2, 3" },
+      headers: { "x-a": ["1", "2", "3"] },
     });
   });
 
@@ -118,7 +118,7 @@ describe("queryKeyInit header names in two letter cases", () => {
     expect(keyOf({ headers: { "X-A": null, "x-a": [] } })).toEqual({ headers: { "x-a": null } });
   });
 
-  it("queryKeyInit with items appended twice keeps the list they add to the client's", () => {
+  it("queryKeyInit with items appended twice keeps the list that replaces the client's", () => {
     expect(keyOf({ headers: { "X-A": ["1"], "x-a": ["2"] } })).toEqual({
       headers: { "x-a": ["1", "2"] },
     });
@@ -130,13 +130,13 @@ describe("queryKeyInit header names in two letter cases", () => {
     });
   });
 
-  it("queryKeyInit with header pairs in two cases joins them as Headers does", () => {
+  it("queryKeyInit with header pairs in two cases lists both, as Headers joins them", () => {
     const headers = [
       ["X-A", "1"],
       ["x-a", "2"],
     ];
 
-    expect(keyOf({ headers })).toEqual({ headers: { "x-a": "1, 2" } });
+    expect(keyOf({ headers })).toEqual({ headers: { "x-a": ["1", "2"] } });
   });
 
   it("queryKeyInit with a header parameter in two cases keeps the value set last", () => {

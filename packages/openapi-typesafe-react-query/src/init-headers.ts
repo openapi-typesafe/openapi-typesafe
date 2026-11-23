@@ -26,14 +26,11 @@ function isOneShot(value: unknown): boolean {
 
 /**
  * Whether headers are pairs with a one-shot part: a one-shot list, or an array or a `Set` with a
- * one-shot pair. Headers with a `get` method (`Headers`, a `Map`) give a new iterator on every
- * read, as a record has none.
+ * one-shot pair. `Headers`, a `Map` and a record are read anew at every request: the first two
+ * give a new iterator on every read, and a record has none.
  */
 function hasOneShotPairs(headers: unknown): headers is Iterable<unknown> {
   if (typeof headers !== "object" || headers === null) {
-    return false;
-  }
-  if (typeof attempt(() => (headers as { get?: unknown }).get) === "function") {
     return false;
   }
   const isList = Array.isArray(headers) || hasSlotsOf(headers, Set);
