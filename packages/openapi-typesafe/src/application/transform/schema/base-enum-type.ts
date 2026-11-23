@@ -58,7 +58,9 @@ function decisionAt(
  * so of two enums each typed by the other's members, one keeps its own.
  */
 function isInlineTarget(base: BaseSchema, form: ValueForm): boolean {
-  return base.pointer === null && (form === "literal" || base.inline?.isLater === true);
+  // A union variant decides as a variant (`variantDecisions`), never as an inline part.
+  const isPart = base.pointer === null && base.variant === null;
+  return isPart && (form === "literal" || base.inline?.isLater === true);
 }
 
 /** The values and form a decision is read for, as a key of `BaseReadings.decisions`. */
@@ -118,19 +120,22 @@ function firstDecision(
 
 /**
  * The decision of each variant of the unions next to the place, in each variant's own order; a
- * variant that types no value in another form keeps every value's form. Null where none does.
+ * variant that types no value in another form keeps every value's form. Null where every value
+ * keeps its form: a variant that only leaves values out (`enum: []`) changes no type, so the
+ * place prints as the document writes it.
  */
 function variantDecisions(values: readonly unknown[], form: ValueForm, request: SchemaRequest) {
   const groups = variantGroupsOf(request.baseSchemas, request.context);
   const decided = groups.map((group) => firstDecision(group, values, form, request));
-  if (decided.every((decision) => decision === null)) {
-    return null;
-  }
   const items = decided.map(
     (decision, index): Decision =>
       decision ?? { base: groups[index]?.[0] as BaseSchema, targets: values.map(() => OWN) },
   );
-  return { items, isOfVariants: true };
+  const decisions = { items, isOfVariants: true };
+  const isOwnOnly = values.every((_, index) =>
+    targetsOf(decisions, index).every((target) => target === OWN),
+  );
+  return isOwnOnly ? null : decisions;
 }
 
 /**

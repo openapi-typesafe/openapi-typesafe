@@ -269,6 +269,23 @@ describe("--enum inline variants as bases", () => {
     expectAdmits(output, "a");
   });
 
+  it("openapiTS keeps a value an inline variant leaves out where no variant lists it", async () => {
+    const kind = { type: "string", enum: ["x"] };
+    const cat = { allOf: [{ const: "x" }, kind], oneOf: [{ enum: [] }] };
+
+    const { output } = await run({ Cat: cat });
+
+    expect(output).toContain("Cat: (Cat & Cat) & CatOneOf0;");
+  });
+
+  it("openapiTS keeps the order of the values where the variants change no form", async () => {
+    const cat = { allOf: [{ enum: [null, "x"] }], oneOf: [{ enum: [] }] };
+
+    const { output } = await run({ Cat: cat });
+
+    expect(output).toContain('Cat: (null | "x") & CatOneOf0;');
+  });
+
   it("openapiTS reads an anyOf inline variant that anyof-properties intersects", async () => {
     const cat = { anyOf: [ref("Pet"), OWN_C], ...constMode("c") };
 
