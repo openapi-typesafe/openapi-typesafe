@@ -2,6 +2,8 @@ import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import { ERROR_CODES, OpenAPITypesafeError } from "../../src/domain/errors.js";
 import { redactUrlSecrets } from "../../src/domain/free-text-urls.js";
+import { hasUrlScheme } from "../../src/domain/location-text.js";
+import { missedUrlSecretRanges } from "../../src/domain/url-secret-backstop.js";
 
 /**
  * A seeded property check of the free-text redaction: whatever the secrets hold and however URLs
@@ -9,7 +11,9 @@ import { redactUrlSecrets } from "../../src/domain/free-text-urls.js";
  * by the URL standard, as fetch and the loader write them into messages, or spelled as the loader
  * still reads them; their user info and query take every printable ASCII character and some
  * non-ASCII ones. A typed error built from such a text shows no secret in its message, details or
- * cause either.
+ * cause either. URLs are also written as a user may write them, which the URL standard may not
+ * parse at all (`ftp://user:pa/SECRET@h`, `http://tokhttp:SECRET/x@h`); the secrets of such a
+ * URL, alone, must not show either.
  */
 
 const SEED = 20_261_123;
@@ -24,6 +28,30 @@ const SCHEMES = ["http:", "https:", "HTTP:", "ws:", "ftp:", "s3:", "git+https:",
 const HOSTS = ["h", "h.example", "127.0.0.1:8080", "[::1]", "LOCALHOST"];
 const PATHS = ["", "/", "/a.yaml", "/it's.yaml", "/a'", "/a(1).yaml", "/x/../y", "/a,b", "/a;b"];
 const FRAGMENTS = ["", "#/a", "#/a?b", "#x'y", "#/a,'b'"];
+/** What a written user info or query is made of: any character a URL run holds, and URL parts. */
+const WRITTEN_CHARACTERS = PRINTABLE.filter((character) => !' "<>'.includes(character));
+const WRITTEN_PIECES = [
+  ...["http://", "https:", "://", "1http:", "-https:", "yhttp:", "s3://", "file:", "ftp:"],
+  ...["%40", "%", "[::1]", "[", ":8080", ":9://", "\\", "//", "/", "@", "?", "#", "é"],
+];
+const WRITTEN_SLASHES = ["//", "//", "/", "\\", "", "///", "/\\"];
+/**
+ * What the text holds before the secret when a URL's own user info or query looks like the end of
+ * one URL in a list and the start of the next (`?k=a'],['s3://SECRET`): free text can not tell
+ * the two apart, so the redaction reads a list (ADR-033).
+ */
+const LIST_LOOKALIKE = /'[,;)\]}([{]+/;
+const URL_SCHEME = /^[a-z][a-z\d+.-]*:/i;
+const SPECIAL_SCHEMES: ReadonlySet<string> = new Set([
+  "file:",
+  "ftp:",
+  "http:",
+  "https:",
+  "ws:",
+  "wss:",
+]);
+const SPECIAL_SLASHES = /^[/\\]*/;
+const SLASHES = /^(?:\/\/)?/;
 /** How a message joins two URLs: list separators, quotes, brackets or nothing at all. */
 const JOINS = [
   "','",
@@ -100,6 +128,79 @@ function spelledUrl(random: () => number, url: URL): string {
   return `${protocol}${slashes}${userInfo}${host}${path}${url.search}`;
 }
 
+/** A URL as a user may write it, and the secrets the URL standard reads in it, alone. */
+interface WrittenUrl {
+  readonly url: string;
+  readonly secrets: readonly string[];
+}
+
+function writtenText(random: () => number, marker: string): string {
+  const pick = (items: readonly string[]) => items[Math.floor(random() * items.length)] ?? "";
+  const piece = () => pick(random() < 0.6 ? WRITTEN_CHARACTERS : WRITTEN_PIECES);
+  let text = "";
+  for (let count = Math.floor(random() * 5); count >= 0; count--) {
+    text += piece();
+  }
+  return `${text}${marker}${random() < 0.5 ? piece() : ""}`;
+}
+
+function writtenUrl(random: () => number, index: number): WrittenUrl {
+  const pick = (items: readonly string[]) => items[Math.floor(random() * items.length)] ?? "";
+  const userMarker = `${USER_SECRET}${index}X`;
+  const queryMarker = `${QUERY_SECRET}${index}X`;
+  const userInfo = random() < 0.6 ? `${writtenText(random, userMarker)}@` : "";
+  const query = random() < 0.6 ? `?${writtenText(random, queryMarker)}` : "";
+  const start = `${pick(SCHEMES)}${pick(WRITTEN_SLASHES)}`;
+  const url = `${start}${userInfo}${pick(HOSTS)}${pick(PATHS)}${query}${pick(FRAGMENTS)}`;
+  return { url, secrets: secretsOf(url, [userMarker, queryMarker]) };
+}
+
+/**
+ * The secret parts of a URL that the URL standard does not parse, as the loader reads it
+ * (url-secrets.ts): everything from the authority to the last `@` before the query or the
+ * fragment, and the query.
+ */
+function unparsedSecretParts(url: string): string {
+  const scheme = URL_SCHEME.exec(url)?.[0] ?? "";
+  const isSpecial = SPECIAL_SCHEMES.has(scheme.toLowerCase());
+  const slashes = (isSpecial ? SPECIAL_SLASHES : SLASHES).exec(url.slice(scheme.length))?.[0];
+  const authority = url.slice(scheme.length + (slashes ?? "").length);
+  const queryOrFragment = authority.search(/[?#]/);
+  const authorityEnd = queryOrFragment === -1 ? authority.length : queryOrFragment;
+  const userInfo = authority.slice(0, Math.max(authority.lastIndexOf("@", authorityEnd), 0));
+  const query = authority.startsWith("?", authorityEnd) ? authority.slice(authorityEnd) : "";
+  return `${userInfo} ${query.split("#")[0]}`;
+}
+
+/**
+ * The markers that are secrets of the URL, alone: what the URL standard reads as its user info or
+ * query, or what the loader hides of a URL that does not parse.
+ */
+function secretsOf(url: string, markers: readonly string[]): string[] {
+  if (!hasUrlScheme(url)) {
+    return [];
+  }
+  const parsed = URL.parse(url);
+  const secretParts =
+    parsed === null
+      ? unparsedSecretParts(url)
+      : `${parsed.username}:${parsed.password}${parsed.search}`;
+  return markers.filter((marker) => {
+    const before = url.slice(0, url.indexOf(marker));
+    return secretParts.includes(marker) && !LIST_LOOKALIKE.test(before);
+  });
+}
+
+function writtenMessageOf(random: () => number): WrittenUrl {
+  const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)] as T;
+  const urls = Array.from({ length: 1 + Math.floor(random() * 3) }, (_, index) =>
+    writtenUrl(random, index),
+  );
+  const [before, after] = pick(WRAPS);
+  const joined = urls.map((url) => url.url).reduce((text, url) => `${text}${pick(JOINS)}${url}`);
+  return { url: `${before}${joined}${after}`, secrets: urls.flatMap((url) => url.secrets) };
+}
+
 function messageOf(random: () => number): string {
   const pick = <T>(items: readonly T[]) => items[Math.floor(random() * items.length)] as T;
   const urls = Array.from({ length: 1 + Math.floor(random() * 3) }, () => serializedUrl(random));
@@ -121,6 +222,36 @@ describe("redactUrlSecrets (property)", () => {
     }
 
     expect(leaks).toEqual([]);
+  });
+
+  it("redactUrlSecrets of written URLs never shows what the URL standard reads as a secret", () => {
+    const random = randomSource(SEED + 2);
+    const leaks: string[] = [];
+
+    for (let count = 0; count < MESSAGES; count++) {
+      const message = writtenMessageOf(random);
+      const shown = redactUrlSecrets(message.url);
+      if (message.secrets.some((secret) => shown.includes(secret))) {
+        leaks.push(`${JSON.stringify(message.url)} -> ${JSON.stringify(shown)}`);
+      }
+    }
+
+    expect(leaks).toEqual([]);
+  });
+
+  it("the backstop finds nothing more in what redactUrlSecrets shows", () => {
+    const random = randomSource(SEED + 3);
+    const missed: string[] = [];
+
+    for (let count = 0; count < MESSAGES; count++) {
+      const message = count % 2 === 0 ? messageOf(random) : writtenMessageOf(random).url;
+      const shown = redactUrlSecrets(message);
+      if (missedUrlSecretRanges(shown).length > 0) {
+        missed.push(`${JSON.stringify(message)} -> ${JSON.stringify(shown)}`);
+      }
+    }
+
+    expect(missed).toEqual([]);
   });
 
   it("a typed error with such texts in its message, details and cause never shows a secret", () => {

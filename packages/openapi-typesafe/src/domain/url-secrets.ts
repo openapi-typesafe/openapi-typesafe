@@ -1,4 +1,15 @@
 import { hasUrlScheme, urlSchemeOf } from "./location-text.js";
+import {
+  AUTHORITY_END,
+  AUTHORITY_START,
+  FRAGMENT_START,
+  HIDDEN,
+  QUERY_OR_FRAGMENT,
+  QUERY_START,
+  SPECIAL_AUTHORITY_END,
+  SPECIAL_SCHEMES,
+  USER_INFO_END,
+} from "./url-syntax.js";
 
 /**
  * URLs can reach a message: the CLI input, a `$ref`, a redirect. Messages end up in CI job logs, so
@@ -14,27 +25,7 @@ import { hasUrlScheme, urlSchemeOf } from "./location-text.js";
  * module hides the secrets of one location; free-text-urls.ts finds the URLs in free text.
  */
 
-const AUTHORITY_START = "//";
-
-/** Schemes whose authority the URL standard reads after any run of `/` and `\` (`http:\\h`). */
-export const SPECIAL_SCHEMES: ReadonlySet<string> = new Set([
-  "file:",
-  "ftp:",
-  "http:",
-  "https:",
-  "ws:",
-  "wss:",
-]);
 const LEADING_SLASHES = /^[/\\]*/;
-
-/** Where the URL standard ends the authority of a URL that parses, by the kind of its scheme. */
-const SPECIAL_AUTHORITY_END = /[/\\?#]/;
-const AUTHORITY_END = /[/?#]/;
-const QUERY_OR_FRAGMENT = /[?#]/;
-const QUERY_START = "?";
-const FRAGMENT_START = "#";
-const USER_INFO_END = "@";
-const HIDDEN = "***";
 
 /** A URL as written, split where its authority starts: `http:\\` and `h\x.yaml?key=…`. */
 interface WrittenUrl {

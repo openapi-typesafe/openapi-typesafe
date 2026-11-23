@@ -1,3 +1,4 @@
+import { type ExcerptMark, hideExcerptSecrets, isExcerptMark } from "./code-excerpt-secrets.js";
 import { redactUrlSecrets } from "./free-text-urls.js";
 
 /**
@@ -6,7 +7,8 @@ import { redactUrlSecrets } from "./free-text-urls.js";
  * URL it failed on (fetch refuses `https://user:token@host/…` and quotes it), and may keep it in
  * nested objects too (Redocly's parse error holds `originalError.mark.name` and
  * `source.absoluteRef`), so the chain must hide the same secrets as the message (url-secrets.ts)
- * at every depth.
+ * at every depth. A YAML parser's code excerpt cuts its lines, so it is hidden by where it was
+ * cut (code-excerpt-secrets.ts), in the mark and in the message and stack that repeat it.
  */
 
 /**
@@ -38,8 +40,26 @@ function redactedArray(array: readonly unknown[], walk: Walk): readonly unknown[
  * them holds one. Each property is read through its getter (V8 keeps `stack` behind one) and
  * copied as a value.
  */
+/** The parser mark whose excerpt `value` shows: the value itself, or its `mark`. */
+function excerptMarkOf(value: object): ExcerptMark | undefined {
+  if (isExcerptMark(value)) {
+    return value;
+  }
+  const mark: unknown = Reflect.get(value, "mark");
+  return isExcerptMark(mark) ? mark : undefined;
+}
+
+/** The property with the excerpt in it, if any, in its hidden form. */
+function withExcerptHidden(property: unknown, mark: ExcerptMark | undefined): unknown {
+  if (mark === undefined || typeof property !== "string" || mark.snippet === "") {
+    return property;
+  }
+  return property.replaceAll(mark.snippet, hideExcerptSecrets(mark));
+}
+
 function redactedObject(value: object, walk: Walk): object {
   const inner = deeper(walk, value);
+  const mark = excerptMarkOf(value);
   // An error is copied as a real error, so `util.inspect` and `util.types.isNativeError` treat
   // the copy as one.
   const copy: object =
@@ -49,7 +69,7 @@ function redactedObject(value: object, walk: Walk): object {
   let isChanged = false;
   for (const key of Reflect.ownKeys(value)) {
     const property: unknown = Reflect.get(value, key);
-    const shown = redactedValue(property, inner);
+    const shown = redactedValue(withExcerptHidden(property, mark), inner);
     isChanged ||= shown !== property;
     const enumerable = Object.getOwnPropertyDescriptor(value, key)?.enumerable === true;
     Object.defineProperty(copy, key, {

@@ -1,7 +1,9 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
+import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import {
   loadFailedError,
@@ -176,6 +178,32 @@ describe("schema load errors", () => {
 
     expect(error.message).toContain(`${"x ".repeat(90)}see http://***@h/x.y…"`);
     expect(JSON.stringify({ message: error.message, details: error.details })).not.toContain("URL-S");
+  });
+
+  it.each([
+    ["a cut line", `servers: [ {url: 'http://${"a".repeat(60)}:URL-SECRET@h/y'} ]]`],
+    ["a glued scheme", "servers: [ {url: 'http://tokhttp:URL-SECRET/x@h/y'} ]]"],
+  ])("openapiTS with YAML text that fails to parse in %s hides the URL secret in the error", async (_name, line) => {
+    const error = await failureOf(`openapi: 3.1.0\n${line}\n`);
+
+    expect(error.code).toBe("SCHEMA_PARSE_FAILED");
+    expect(inspect(error, { depth: 12 })).not.toContain("URL-SECRET");
+  });
+
+  it("openapiTS with a YAML file that fails to parse in a cut line hides the URL secret in the error", async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "openapi-typesafe-excerpt-"));
+    const file = path.join(directory, "spec.yaml");
+    fs.writeFileSync(file, `openapi: 3.1.0\nservers: [ {url: 'http://${"a".repeat(60)}:URL-SECRET@h/y'} ]]\n`);
+
+    try {
+      const error = await failureOf(pathToFileURL(file));
+
+      expect(error.code).toBe("SCHEMA_PARSE_FAILED");
+      expect(inspect(error, { depth: 12 })).toContain(" ... ***@h/y'} ]]");
+      expect(inspect(error, { depth: 12 })).not.toContain("URL-SECRET");
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
   });
 
   it("openapiTS with OpenAPI 2.0 fails with SCHEMA_VERSION_UNSUPPORTED and the version", async () => {

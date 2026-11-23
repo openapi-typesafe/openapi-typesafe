@@ -1,3 +1,5 @@
+import { AUTHORITY_START } from "./url-syntax.js";
+
 /**
  * How a location the user writes, as a CLI argument, an option string or a schema given as text
  * (a string, a buffer, a stream, stdin), is read. One rule serves them all, so the same text is
@@ -12,8 +14,6 @@ const URL_SCHEME = /^[a-z][a-z\d+.-]+:/i;
 
 /** The schemes the generator reads, which mark a URL also without `//` (`file:api.yaml`). */
 const READ_SCHEMES: ReadonlySet<string> = new Set(["file:", "http:", "https:"]);
-
-const AUTHORITY_START = "//";
 
 /**
  * Whether the location is written as a URL, not as a file path: a scheme the generator reads, or

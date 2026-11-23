@@ -1,4 +1,5 @@
 import { inspect, types } from "node:util";
+import { parseYaml } from "@redocly/openapi-core";
 import { describe, expect, it } from "vitest";
 import { redactCauseSecrets } from "../../src/domain/cause-secrets.js";
 import { OpenAPITypesafeError } from "../../src/domain/errors.js";
@@ -33,6 +34,23 @@ describe("redactCauseSecrets", () => {
 
     expect((redacted.cause as Error).message).toBe("connect http://***@127.0.0.1:1/spec.yaml?***");
     expect(inspect(redacted)).not.toContain(SECRET);
+  });
+
+  it("redactCauseSecrets hides a URL secret in a cut line of a YAML parser's excerpt", () => {
+    const text = `servers: [ {url: 'http://${"a".repeat(60)}:${SECRET}@h/y'} ]]\n`;
+    let cause: unknown;
+    try {
+      parseYaml(text);
+    } catch (error) {
+      cause = error;
+    }
+
+    const redacted = redactCauseSecrets(cause) as Error & { mark: { snippet: string } };
+
+    expect((cause as Error).message).toContain(`:${SECRET}@h/y`);
+    expect(redacted.mark.snippet).toContain(" ... ***@h/y'} ]]");
+    expect(redacted.message).toContain(" ... ***@h/y'} ]]");
+    expect(inspect(redacted, { depth: 12 })).not.toContain(SECRET);
   });
 
   it("redactCauseSecrets keeps an error without secrets as the same object", () => {

@@ -63,7 +63,7 @@ describe("redactUrlSecrets", () => {
     ["'http://h/a?k=1'],['http://h/b?k=2']", "'http://h/a?***'],['http://h/b?***']"],
     ["http://h/a'http://tok:SECRET@h2/b", "http://h/a'http://***@h2/b"],
     ["http://h/a,http://tok:SECRET@h2/b", "http://h/a,http://***@h2/b"],
-    ["http://tok:SECRET@h,http://tok:SECRET@h2/b", "http://***@h,http://***@h2/b"],
+    ["http://tok:SECRET@h,http://tok:SECRET@h2/b", "http://***@h2/b"],
     ["['http://h/a?k=1']", "['http://h/a?***']"],
     ["'http://h/a?k=1',http://tok:SECRET@h2/b", "'http://h/a?***',http://***@h2/b"],
     ["{'http://h/a?k=1'}", "{'http://h/a?***'}"],
@@ -76,6 +76,24 @@ describe("redactUrlSecrets", () => {
     // A URL glued to the text before it still starts at its scheme.
     ["see#x'yhttp:\\\\tok:pw@h/?k=SECRET", "see#x'yhttp:\\\\***@h/?***"],
     ["xhttps:h/?k=SECRET", "xhttps:h/?***"],
+    ["1http:\\\\h/x?key=SECRET", "1http:\\\\h/x?***"],
+    ["-https:h/x?key=SECRET", "-https:h/x?***"],
+    ["1HTTP:\\\\tok:SECRET@h/x", "1HTTP:\\\\***@h/x"],
+    ["1HTTP:tok:SECRET@h/x", "1HTTP:***@h/x"],
+    ["%40http:\\\\u:SECRET@h/", "%40http:\\\\***@h/"],
+    // A URL start in an authority that does not parse does not cut it short.
+    ["http://tokhttp:SECRET/x@h/y", "http://***@h/y"],
+    ["ftp://userfile:pa/SECRET@h/x", "ftp://***@h/x"],
+    ["s3://VSECRET1http:h/j@o", "s3://***@o"],
+    ["https://u:xhttps:SECRET/a@h/x", "https://***@h/x"],
+    ["http://tok:9://SECRET@h/y", "http://***@h/y"],
+    ["http://tok:1234://x@h/y", "http://***@h/y"],
+    // A quoted query value is no list: only a closing quote and list punctuation start a URL.
+    ["s3://h/x?k='TOKEN.http://h2/y'", "s3://h/x?***'"],
+    ["s3://h/x?k=''TOKEN.http://h2/y'", "s3://h/x?***'"],
+    ["1http://tok:pw@h/x?k=SECRET", "1http://***@h/x?***"],
+    ["'http://h/a?k=1',http://tok:pw@h2/b", "'http://h/a?***',http://***@h2/b"],
+    ["'http://h/a?k=1'http://tok:pw@h2/b", "'http://h/a?***"],
   ])("redactUrlSecrets(%j) is %j", (text, expected) => {
     expect(redactUrlSecrets(text)).toBe(expected);
   });
@@ -111,6 +129,48 @@ describe("redactUrlSecrets", () => {
     redactUrlSecrets(text);
 
     expect(performance.now() - startedAt).toBeLessThan(1_000);
+  });
+
+  // Messages that an earlier version of the free-text scan showed a secret of (the marker).
+  it.each([
+    [
+      "/x-y.z:/h/u1@CHE?[::1]PSEKQ116846X\\a^\nws://h:/}%s3://%40?JS'],['whttp://https:SEKQ116847X}kNd)(https:///[::1]/http://@https:'[::1]?K#o{USEKQ116848Xhttp:h/file:;4?next=http://x/=",
+      "SEKQ116847X",
+    ],
+    [
+      "ghttp://h:/'],['qa%40.E?'https:SEKQ132469Xhttp:h/yhttp:Hu:http://file:file:OSEKU132470X@127.0.0.1/:%`http://[::1]/]#x'*';'",
+      "SEKQ132469X",
+    ],
+    [
+      "0HTTP:\\\\xn--e1a.ru/\\]y%40Uhttps:?https:SEKQ162199X_yhttp:yhttp::http://@XM,//SEKU162200X@http://0@LOCALHOST?os3://SEKQ162201X'http://&w%`",
+      "SEKQ162199X",
+    ],
+    [
+      "yhttphttps:///lSEKU250083X@LOCALHOST#yhttp:e%40 https:/\\LOCALHOST?b','V4://%SEKQ250084Xq;ws:hg.X+SEKU250085X://l&cs@é.com/file:t?]'],['[::1]S:8080SEKQ250086X@file:IZfile:#@A'],['",
+      "SEKQ250084X",
+    ],
+    [
+      "(https:/(UpFSEKU397090X@[2001:db8::1]/S8#xJé|P*x-y.z:///?next=http://x/a://SEKU397091X//)@h:8080?'],['s3://[::1]http:h/SEKQ397092XL@Mhttp://ftp:_'}http://ryhttp:SEKU397093X0t@'={@é.com'",
+      "SEKQ397092X",
+    ],
+    [
+      "https://*3~?fSEKU491397X?-'],['?U@h.example?$','s3://Khttps:aSEKQ491398X&`ftp:\\\\file:yhttp:C\\|wSEKU491399X.s3://)\\Qfile:@é.com??yhttp:}R\\%SEKQ491400X[::1]s3://yr','D#Au%')",
+      "SEKQ491398X",
+    ],
+    [
+      "s3://%40https:QHTTP:///`SEKU656306X8xS@127.0.0.1/N3W6z?uhttp:h/?SEKQ656307XV ws:@','éftp:%40v'SEKU656308X]http:h/cU@h:/.9?R~UN%40aSEKQ656309X*,",
+      "SEKU656306X",
+    ],
+    [
+      "?next=http://x/)qyIshttps:///$PSSEKU668316X}pyhttp:c@é.com?','http://lQ2https:SEKQ668317X`)(ftp:///https:\\b.rSEKU668318X@LOCALHOST?^=?next=http://x/-O1SEKQ668319Xhttp:h/g'}",
+      "SEKQ668317X",
+    ],
+    [
+      "G%40vHTTP:xn--e1a.ru/6q:8080:8080??j1http://SEKQ692090Xhttp:h/%40)&ftp:///vm|SEKU692091X@h:/2.','2?''],['%SEKQ692092X//1%404R#'],['",
+      "SEKQ692090X",
+    ],
+  ])("redactUrlSecrets of fuzz message %# does not show its secret", (text, marker) => {
+    expect(redactUrlSecrets(text)).not.toContain(marker);
   });
 
   it("a typed error never carries the user info or the query of a URL in its message", () => {

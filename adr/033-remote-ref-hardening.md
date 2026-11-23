@@ -379,10 +379,13 @@ Decision (`src/domain/free-text-urls.ts`):
 2. Every URL start the loader's rule accepts is read, also one inside another URL. One inside the
    user info or the query of the URL before it is hidden with that URL: a password may hold
    `','http://…`, a query `?next=http://h/b`. One anywhere else (host, path, fragment) starts a new
-   URL and ends the one before. So does one in the query that follows a closing quote, alone or
-   with list punctuation (`'`, `','`, `';'`, `'],['`), which lists put there.
-   A scheme the loader reads without `//` (`http:`, `https:`, `file:`) at the end of a longer run
-   of scheme characters starts a URL too (`#x'yhttp:\\h/?k=…`): text glued to a URL must not hide it.
+   URL and ends the one before. So does one in the query that follows a closing quote and list
+   punctuation, with or without the quote that opens the next item (`','`, `';'`, `'],['`, `',`),
+   which lists put there. A quote alone does not end a query: a query value may be quoted
+   (`?k='TOKEN.http://h2/y'`).
+   A scheme the loader reads without `//` (`http:`, `https:`, `file:`) starts a URL wherever it
+   stands, also glued to a word, a digit or `%40` before it (`yhttp:\\h`, `1http:\\h`,
+   `-https:h`): text glued to a URL must not hide it.
 3. Hiding works on positions of the original text: each URL names the ranges of its user info and
    its query, and every range is replaced by `***`. A URL read wrongly can only hide more; it
    never makes another URL show.
@@ -393,7 +396,29 @@ Decision (`src/domain/free-text-urls.ts`):
 
 The user info is still found as the URL parser reads it when the URL parses, else up to the last
 `@` before the query (amendment of 2026-11-09). Whether a URL parses is told from its scheme and
-host, the only parts that can make it fail.
+host, the only parts that can make it fail. A URL start inside the host cuts what is read of it (a
+host is read only up to the next start, to stay linear), and a cut host may parse where the whole
+one does not; so an authority that a URL start cuts counts as one that does not parse, and its user
+info runs to the last `@` before the query (`http://tokhttp:SECRET/x@h/y`,
+`http://tok:9://SECRET@h/y`).
+
+5. A backstop, `src/domain/url-secret-backstop.ts`, runs on the text the scan made, at the one
+   place all free text is redacted (`urlSecretRanges`, behind `redactUrlSecrets`, which builds every
+   typed error's message, `details` and `cause`, and every log line). It does not read URLs; it
+   holds two plain rules:
+   - after a `:` and one or more `/` or `\`, a run without `/`, `\`, `?`, `#` or whitespace that
+     ends in `@` shows as `***` (unless it is `***`, empty or a lone `:`);
+   - in a run without whitespace, after a URL mark (`:/`, `:\` or a read scheme) and before a `#`
+     that follows it, a `?` not followed by `***` hides the rest of the run.
+   Its ranges are read back as positions of the original text and merged with the scan's, so it
+   only hides more. Invariant: the scan may change, but it must never leave text that the backstop
+   finds (the property test checks it on every generated message); the backstop is never weakened
+   to fit the scan.
+6. A YAML parser's code excerpt (js-yaml `mark.snippet`, repeated in the error's message and stack)
+   cuts each line to a window, so ` ... aaaa:SECRET@h/y` holds no scheme. The cause walk hides it by
+   position (`src/domain/code-excerpt-secrets.ts`): the window of each line is worked out again as
+   the parser cuts it, the URL secrets of the whole source line are hidden where they fall in the
+   window, and a line that does not come out as the parser printed it is hidden whole.
 
 Typed errors now hide URL secrets in `details` too, by the walk the `cause` uses: every text at any
 depth. A detail could hold more than one URL (`SCHEMA_SOURCE_INVALID`, a YAML string
@@ -408,18 +433,41 @@ start inside a URL it had read; rc.16 ended the first URL at the quote. The draf
 joined URLs only with spaces, so no generated text had two URLs in one run. The guard is the seeded
 property test below, which fails on the draft and on rc.16.
 
-Consequences: a path in `details` with a `://` and a `?` in it (`specs/http://h/x.yaml?x`) now shows
-`?***` there too, as messages already did (amendment of 2026-11-17). A query that itself holds a
-closing quote right before a URL start (`s3://h/x?k=a','http://…`, possible only for schemes whose
-query keeps `'`, or as written) is read as two URLs; each one's own secrets stay hidden. A `]`, `}`
-or `[` at the end of a URL is read as the text's, as `)` already was.
+Regression of the second draft: the host was read only up to the next URL start, and whether it
+parses was decided on that cut host. `http://tokhttp:SECRET/x@h/y` was read as the host `tokhttp`,
+which parses, so the user info was the empty part before it and the password showed; rc.16 hid it
+by the rule for authorities that do not parse. The property test generated only URLs the URL
+standard serializes, never an authority that does not parse, and the hunt fuzz found none. The
+guard now also generates URLs as a user may write them (unparsed authorities, glued schemes, `://`
+in the user info, digit ports, `%40`, IPv6 junk) with an oracle independent of the scan: what the
+URL standard reads as user info or query, or, when the URL does not parse, what the loader's rule
+for one URL hides. It fails on the second draft and on rc.16.
 
-Fuzzing: `test/domain/free-text-urls.property.test.ts` checks, from a fixed seed, 4,000 messages
-of one to three URLs serialized by the URL standard, with user info and queries of every printable
-ASCII character and non-ASCII ones, with or without query and fragment, joined by `','`, `';'`,
-`'`, `']`, `'],['`, `,`, a space, a newline or nothing, and wrapped in YAML and JSON lists, quotes
+Consequences: a path in `details` with a `://` and a `?` in it (`specs/http://h/x.yaml?x`) now shows
+`?***` there too, as messages already did (amendment of 2026-11-17). A query or user info that
+itself holds a closing quote and list punctuation before a URL start (`s3://h/x?k=a','http://h2/y`,
+possible only for schemes whose query keeps `'`, or as written) is read as two URLs: the text after
+the punctuation shows as the second URL, whose own secrets stay hidden. A `]`, `}` or `[` at the end
+of a URL is read as the text's, as `)` already was. Over-hiding that is accepted: a word glued to a
+read scheme before a `?` (`myhttp:proxy?mode=fast` shows `myhttp:proxy?***`); URLs joined without a
+quote whose first authority a URL start cuts (`http://tok:pw@h,http://tok:pw@h2/b` shows
+`http://***@h2/b`); a `?` in the fragment of a URL glued to text with a URL mark before it; a
+`?` after `:\` (`C:\x?y` shows `C:\x?***`; a Windows file name can not hold `?`). The URL syntax
+both passes read
+(`SPECIAL_SCHEMES`, the authority ends, `***`) lives in one module, `src/domain/url-syntax.ts`.
+
+Fuzzing: `test/domain/free-text-urls.property.test.ts` checks, from fixed seeds, 4,000 messages
+of URLs as written (see the second regression) and that the backstop finds nothing in what the
+redaction shows, besides 4,000 messages of one to three URLs serialized by the URL standard, with
+user info and queries of every printable ASCII character and non-ASCII ones, with or without
+query and fragment, joined by `','`, `';'`, `'`, `']`, `'],['`, `,`, a space, a newline or
+nothing, and wrapped in YAML and JSON lists, quotes
 and sentences: no secret survives. Locally 450,000 such messages (three seeds) leave none, and
 300,000 messages of the hunt's own generator leave none (rc.16: 107,798). Loading 1,500 random URLs
 each as a `URL` root, a string root and a `$ref` (no network), and redirects to such URLs, leave
 none in the message, `details` and `util.inspect` of the error (rc.16 and rc.15 leaked for user info
-or a path with `'`).
+or a path with `'`). After the second draft: 600,000 local messages of each generator (four seeds)
+leave none; the review's independent fuzz (seed 99, 300,000 messages) leaves 0 secrets that rc.16
+hid, and 1,340 in all (rc.16: 80,308), every one of them a URL whose own user info or query holds a
+closing quote and list punctuation before a URL start, the case above that free text can not tell
+from a list.

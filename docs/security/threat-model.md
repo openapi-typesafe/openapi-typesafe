@@ -143,10 +143,14 @@ token ended up in the job log.
   since the URL standard keeps it in the user info and the path (`https://user:pa'ss@host/…`),
   and every URL start is read, also one that a list or other text joins to the URL before it
   (`['http://h/a','http://user:token@h2/b']`); one inside the user info or query of another URL
-  is hidden with it (ADR-033, amendment of 2026-11-23). Every text in `details` hides URL secrets
-  by the same walk as the `cause`. Header values from `redocly.yaml` are never printed.
+  is hidden with it (ADR-033, amendment of 2026-11-23). A backstop pass that does not read URLs
+  then hides any `scheme://…@` user info and any query after a URL that the scan left shown, so a
+  URL written in an unusual way can only show less. A YAML parser's code excerpt, which cuts long
+  lines and may drop a URL's scheme, is hidden by position. Every text in `details` hides URL
+  secrets by the same walk as the `cause`. Header values from `redocly.yaml` are never printed.
 - Tests: `test/domain/url-secrets.test.ts`, `test/domain/free-text-urls.test.ts`,
-  `test/domain/free-text-urls.property.test.ts`, `test/domain/cause-secrets.test.ts`,
+  `test/domain/free-text-urls.property.test.ts`, `test/domain/url-secret-backstop.test.ts`,
+  `test/domain/code-excerpt-secrets.test.ts`, `test/domain/cause-secrets.test.ts`,
   `test/defensive/remote-refs.test.ts`, `test/defensive/remote-name-secrets.test.ts`,
   `test/cli/location-secrets.test.ts`, `test/cli/no-slash-url-secrets.test.ts`,
   `test/cli/location-url.test.ts`,
