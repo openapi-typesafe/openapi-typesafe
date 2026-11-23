@@ -677,15 +677,20 @@ gzipped)". Correctness ranks above size (ADR-013, ADR-030).
    still names none, and an `any` map still gives `any`. The `any` test returns `any`, not `T`:
    on a type parameter, `IsAny<T>` stays unresolved and its `T` branch was the type parameter
    itself, which hid the Response Object of the constraint from generic code
-   (`FirstErrorStatus<T>["content"]` failed with TS2339; the rc.16 chain resolved it). A type test
-   now checks every rewritten helper on a type parameter.
+   (`FirstErrorStatus<T>["content"]` failed with TS2339; the rc.16 chain resolved it).
+   `OKStatusUnion` now distributes over `T` for the same reason: `OKStatusUnion<T>["content"]`
+   failed on a type parameter (in rc.16 too), and a union of maps gives each map's success
+   responses instead of `never`, as `FirstErrorStatus` does. A type test checks every rewritten
+   helper on a type parameter.
 
 Behaviour that changes against rc.16: a request (or client) array for a name replaces the lower
-level's value instead of being appended to it (an empty array still keeps it); a `URLSearchParams` or a
-`Map` that gives a name twice (in two letter cases for a `Map`) sends both values; an iterable
+level's value instead of being appended to it (an empty array still keeps it); a `URLSearchParams`
+or a `Map` that gives a name twice (in two letter cases for a `Map`) sends both values; an iterable
 with a `get` method is read by its pairs, a non-iterable one as a record; `Headers` that hold two
-`set-cookie` values merge both. Against rc.15 also: pairs and iterators with an array value
-replace as before, records and `Map`s with an array value no longer append.
+`set-cookie` values merge both. Against rc.15 also: pairs and iterators with an array value replace
+as before, records and `Map`s with an array value no longer append, and pairs with an empty array
+(`[["x", []]]`), which rc.15 sent as an empty `x:` header in place of the client's, now keep the
+client's value.
 
 | Option | Pros | Cons |
 | --- | --- | --- |

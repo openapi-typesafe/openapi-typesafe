@@ -132,6 +132,20 @@ describe("the rewritten helpers on a type parameter", () => {
     expectTypeOf(bodies).returns.toEqualTypeOf<[Problem, Item]>();
   });
 
+  it("OKStatusUnion of a type parameter gives the Response Objects of its constraint", () => {
+    function successBody<T extends Generic["responses"]>(status: OKStatusUnion<T>): Item {
+      return status.content["application/json"];
+    }
+
+    expectTypeOf(successBody).returns.toEqualTypeOf<Item>();
+  });
+
+  it("OKStatusUnion of a union of maps gives each map's success responses", () => {
+    type Maps = { 200: Mixed<Item>; 404: Mixed<Problem> } | { 201: Html };
+
+    expectTypeOf<OKStatusUnion<Maps>>().toEqualTypeOf<Mixed<Item> | Html>();
+  });
+
   it("SuccessResponse and ErrorResponse of a type parameter give the bodies of its constraint", () => {
     function bodies<T extends Generic["responses"]>(
       error: ErrorResponse<T, "application/json">,

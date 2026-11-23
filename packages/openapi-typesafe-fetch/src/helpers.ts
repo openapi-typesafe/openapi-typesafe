@@ -121,9 +121,12 @@ export type ErrorStatusKey<T> = StatusKeysMatching<
 /**
  * Get a union of OK Statuses: the Response Objects of the success statuses. An optional status
  * (`200?: X`) or one typed `X | undefined` is still declared, so its `undefined` is left out, as
- * the response types leave it out.
+ * the response types leave it out. It distributes over `T`, so generic code reads it through the
+ * constraint of a type parameter, and a union of maps gives each map's success responses.
  */
-export type OKStatusUnion<T> = NonNullable<FilterKeys<T, SuccessStatusKey<T>>>;
+export type OKStatusUnion<T> = T extends unknown
+  ? NonNullable<FilterKeys<T, SuccessStatusKey<T>>>
+  : never;
 
 /** The error statuses `FirstErrorStatus` looks for, in its order. */
 // biome-ignore format: one row per class of statuses, not one line per status
