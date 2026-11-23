@@ -124,11 +124,13 @@ describe("compareOutputs", () => {
     expect(typeChecker.calls).toHaveLength(3);
   });
 
-  it("compareOutputs calls a type change of golden output that does not compile a fix", async () => {
+  it("compareOutputs calls a type change or added name of golden output that does not compile a fix", async () => {
     const cache = setUp({
       fixed: { golden: "a", candidate: "b" },
       worse: { golden: "a", candidate: "c" },
       changed: { golden: "a", candidate: "d" },
+      renamed: { golden: "a", candidate: "e" },
+      added: { golden: "a", candidate: "f" },
     });
     const path = (label: string, id: string) =>
       cache.resolve(outputPath(label, "default", id as CorpusEntryId));
@@ -136,8 +138,11 @@ describe("compareOutputs", () => {
       [path("candidate", "fixed")]: { changed: ["paths"] },
       [path("candidate", "worse")]: { changed: ["paths"] },
       [path("candidate", "changed")]: { changed: ["paths"] },
+      [path("candidate", "renamed")]: { added: ["value200Values"] },
+      [path("candidate", "added")]: { added: ["Extra"] },
     });
     const outputCompiler = new FakeOutputCompiler({
+      [path("golden", "renamed")]: 1,
       [path("golden", "fixed")]: 3,
       [path("candidate", "fixed")]: 0,
       [path("golden", "worse")]: 1,
@@ -153,6 +158,8 @@ describe("compareOutputs", () => {
       ["fixed", ComparisonStatus.GoldenInvalid],
       ["worse", ComparisonStatus.Different],
       ["changed", ComparisonStatus.Different],
+      ["renamed", ComparisonStatus.GoldenInvalid],
+      ["added", ComparisonStatus.TypesAdded],
     ]);
   });
 

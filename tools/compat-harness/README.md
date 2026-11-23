@@ -53,7 +53,8 @@ arguments.
 - `scripts/run-compat.sh [corpus] [option-sets]` generates with both goldens and the current build,
   then compares and reports `fork-base` vs `current` (the release gate, exit code 1 on a mismatch)
   and `upstream-7.13.0` vs `fork-base` (documentation of unreleased upstream changes, with
-  `--exact`: the intentional differences are fixes of openapi-typesafe, which neither has). The
+  `--exact`: the intentional differences are fixes of openapi-typesafe, which neither has; a
+  vitest checks both scripts keep `--exact` on exactly this pair). The
   harness runs with an 8 GB heap: the largest type check (Microsoft Graph beta with `--enum`) needs
   more than 3 GB.
 - `scripts/run-compat.sh <corpus> <option-sets> <index>/<count>` runs one shard of the same: it
@@ -82,23 +83,28 @@ arguments.
   header and the discriminator JSDoc (the fork's rename is an intended difference).
 - **Types:** every exported type must be identical under
   `(<T>() => T extends A ? 1 : 2) extends (<T>() => T extends B ? 1 : 2)`. This catches `readonly`
-  and `any` differences that mutual assignability misses. Enums and generic types are compared by
-  declaration text. TypeScript enums are nominal, so a type that uses an enum would never be
-  identical across two files; the check points each candidate enum whose text equals the golden
-  one at the golden enum, and a type that uses an enum of other text stays different. Only the
-  "not identical" error (TS2344) of the check counts as a difference: TypeScript giving up
-  (TS2589, TS2321, TS2859, or a `RangeError`) is `CHECKER_LIMIT`, and any other error in the check
-  stops the command with `IDENTITY_CHECK_INVALID`. A case where every golden type is identical and the candidate only exports
-  more names is `types-added`: it counts for the **kept types** rate (what an existing user of the
-  golden output can rely on), not for type identity.
+  and `any` differences that mutual assignability misses. Enums, generic types and exported
+  values (`export const`, such as the `--enum-values` arrays) are compared by declaration text.
+  TypeScript enums are nominal, so a type that uses an enum would never be identical across two
+  files; the check points each candidate enum whose text equals the golden one at the golden enum,
+  if every member value is a literal (an initializer such as `B = A.x` depends on other
+  declarations, so the same text does not mean the same value), and a type that uses an enum of
+  other text stays different. Only the "not identical" error (TS2344) of the check counts as a
+  difference: TypeScript giving up (TS2589, TS2321, TS2859, or a `RangeError`) is `CHECKER_LIMIT`,
+  and any other error in the check stops the command with `IDENTITY_CHECK_INVALID`. A case where
+  every golden type is identical and the candidate only exports more names is `types-added`: it
+  counts for the **kept types** rate (what an existing user of the golden output can rely on), not
+  for type identity.
 - **Intentional differences:** bug fixes that change output on purpose (ENGINEERING_PLAN 7.4) are
   listed in `src/domain/intentional-differences.ts`, each with its upstream issues and a rewrite of
   the golden text. The comparison applies the rewrites to the golden text first, so a case that
   differs only by them counts as identical; the report lists every rewrite with the cases it changed.
-- **Golden output that does not compile:** with `--types`, a case whose golden types differ is
-  `golden-invalid` when the golden file does not compile on its own (strict, no ambient types) and
-  the candidate has no more errors: a fix of invalid output, which the backlog policy ships by
-  default. With more errors it stays `different`. A golden file that declares two enums of one name
+- **Golden output that does not compile:** with `--types`, a case whose golden types differ, or
+  whose candidate exports more names, is `golden-invalid` when the golden file does not compile on
+  its own (strict, no ambient types) and the candidate has no more errors: a fix of invalid output,
+  which the backlog policy ships by default (a golden `export const 200_OKValues` does not parse as
+  a name, so the valid `value200_OKValues` of ours is only an added name). With more errors it
+  stays `different` (or `types-added`). A golden file that declares two enums of one name
   counts as invalid too when the candidate declares none twice: TypeScript merges them without an
   error, so each schema accepts the other's values (RC4 G8, ADR-021). So does a golden file that
   gives a schema the enum of other values that another schema has (RC5 G1), when the candidate only

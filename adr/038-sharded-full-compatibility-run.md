@@ -138,7 +138,11 @@ The same runs showed 3 `upstream-7.13.0` vs `fork-base` mismatches every night (
 only, not the gate): the identity check called every type that uses an enum different, because the
 enums of two files are never identical to TypeScript, and the comparison applied the intentional
 differences of openapi-typesafe to two openapi-typescript builds. The check now points a candidate
-enum of the same text at the golden enum, and that comparison runs with `--exact`.
+enum of the same text at the golden enum when every member value is a literal (`B = A.x` depends
+on another declaration, so the same text is not the same value), and that comparison runs with
+`--exact`; a vitest checks that both scripts keep `--exact` on exactly that pair. Exported
+constants (the `--enum-values` arrays) are now compared by text too: before, the check saw only
+types, so a changed array passed.
 
 Review trigger: a `near-time-limit` count above 0, or a new largest corpus document.
 

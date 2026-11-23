@@ -1,5 +1,10 @@
+import ts from "typescript";
 import { describe, expect, it } from "vitest";
-import { aliasSharedEnums, type EnumDeclaration } from "../../src/adapters/shared-enum-aliases.ts";
+import {
+  addEnumDeclaration,
+  aliasSharedEnums,
+  type EnumDeclaration,
+} from "../../src/adapters/shared-enum-aliases.ts";
 
 /** The declaration of `text` inside `file`, with `printed` as its printed text. */
 function declarationOf(file: string, text: string, printed = text): EnumDeclaration {
@@ -43,5 +48,33 @@ describe("aliasSharedEnums", () => {
     ]);
 
     expect(aliasSharedEnums(candidate, enums, golden, "/golden.ts")).toBe(candidate);
+  });
+});
+
+describe("addEnumDeclaration", () => {
+  /** The enums `addEnumDeclaration` records for every enum of `text`, by name. */
+  function recordEnums(text: string): Map<string, EnumDeclaration | null> {
+    const sourceFile = ts.createSourceFile("/a.ts", text, ts.ScriptTarget.Latest, true);
+    const enums = new Map<string, EnumDeclaration | null>();
+    for (const statement of sourceFile.statements.filter(ts.isEnumDeclaration)) {
+      addEnumDeclaration(enums, statement, sourceFile, statement.name.text);
+    }
+    return enums;
+  }
+
+  it("addEnumDeclaration records an enum of literal and implicit members by its span", () => {
+    const text = "export enum A { X = 'x', Y = -1, Z, W = `w`, V = 2 }";
+
+    expect(recordEnums(`\n${text}`).get("A")).toEqual({ printed: "A", start: 1, end: 53 });
+  });
+
+  it.each([
+    ["a member that refers to another enum", "enum B { X = 'x' }\nenum A { X = B.X }"],
+    ["a computed member", "enum A { X = 1 << 2 }"],
+    ["a negated member that is not a number", "enum A { X = -B }"],
+    ["a member with a non-minus prefix", "enum A { X = ~1 }"],
+    ["a second declaration of the name", "enum A { X = 'x' }\nenum A { Y = 'y' }"],
+  ])("addEnumDeclaration keeps an enum with %s apart", (_, text) => {
+    expect(recordEnums(text).get("A")).toBeNull();
   });
 });

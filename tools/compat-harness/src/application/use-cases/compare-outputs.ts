@@ -61,27 +61,27 @@ interface CasePaths {
 }
 
 /**
- * A changed golden type is a fix when the golden file does not compile, or lets schemas share an
+ * A changed or added name is a fix when the golden file does not compile, or lets schemas share an
  * enum that ours keeps apart (RC4 G8, RC5 G1), or intersects two enums that ours unifies (ADR-021,
  * 2026-11-16), and ours is no worse. A file TypeScript stops on counts as worse than any error
- * count, so ours may stop only where it does.
+ * count, so ours may stop only where it does. Added names count since values are compared
+ * (2026-11-23): a golden `export const 200_OKValues` does not parse as a name, so the valid
+ * `value200_OKValues` of ours is only added.
  */
-async function changedTypesStatus(
+async function isGoldenInvalidFix(
   dependencies: CompareOutputsDependencies,
   { goldenPath, candidatePath, isEnumSharingFixed }: CasePaths,
-): Promise<ComparisonResult["status"]> {
+): Promise<boolean> {
   const { outputCompiler: compiler, logger } = dependencies;
   if (compiler === undefined) {
-    return ComparisonStatus.Different;
+    return false;
   }
   const goldenErrors = await countErrorsOrStop(compiler, logger, goldenPath);
   if (goldenErrors === 0 && !isEnumSharingFixed) {
-    return ComparisonStatus.Different;
+    return false;
   }
   const candidateErrors = await countErrorsOrStop(compiler, logger, candidatePath);
-  return candidateErrors <= goldenErrors
-    ? ComparisonStatus.GoldenInvalid
-    : ComparisonStatus.Different;
+  return candidateErrors <= goldenErrors;
 }
 
 /** The changed and added type names; null when TypeScript cannot finish the identity check. */
@@ -108,11 +108,16 @@ async function compareTypes(
   const differences = await differentTypes(dependencies, paths.goldenPath, paths.candidatePath);
   // Without the identity check every type may have changed; only the compile check can clear it.
   if (differences === null || differences.changed.length > 0) {
-    const status = await changedTypesStatus(dependencies, paths);
+    const isFix = await isGoldenInvalidFix(dependencies, paths);
+    const status = isFix ? ComparisonStatus.GoldenInvalid : ComparisonStatus.Different;
     return { status, differentTypeNames: differences?.changed ?? [] };
   }
   const { added } = differences;
-  const status = added.length === 0 ? ComparisonStatus.TypeIdentical : ComparisonStatus.TypesAdded;
+  if (added.length === 0) {
+    return { status: ComparisonStatus.TypeIdentical, differentTypeNames: [] };
+  }
+  const isFix = await isGoldenInvalidFix(dependencies, paths);
+  const status = isFix ? ComparisonStatus.GoldenInvalid : ComparisonStatus.TypesAdded;
   return { status, differentTypeNames: added };
 }
 

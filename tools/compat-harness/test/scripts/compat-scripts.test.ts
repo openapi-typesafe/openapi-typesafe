@@ -1,0 +1,60 @@
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { describe, expect, it } from "vitest";
+
+const SCRIPTS_DIRECTORY = fileURLToPath(new URL("../../scripts/", import.meta.url));
+/** How the scripts write a label variable of compat-labels.sh: `"${NAME}"`. */
+const labelVariable = (name: string): string => ["$", "{", name, "}"].join("");
+const FORK_BASE = labelVariable("FORK_BASE_LABEL");
+const UPSTREAM = labelVariable("UPSTREAM_LABEL");
+const CURRENT = labelVariable("CURRENT_LABEL");
+
+/** One `compare` or `report` call of a script: its golden and candidate label and its options. */
+interface ComparisonCall {
+  readonly golden: string;
+  readonly candidate: string;
+  readonly isExact: boolean;
+}
+
+/** The commands of a script, one per logical line (continued lines joined). */
+function logicalLines(script: string): string[] {
+  return script.replace(/\\\n\s*/g, " ").split("\n");
+}
+
+/**
+ * Every comparison call of a script: `harness compare|report --golden X --candidate Y ...`, or the
+ * `report X Y ...` function of run-compat.sh.
+ */
+function comparisonCalls(fileName: string): ComparisonCall[] {
+  const script = readFileSync(`${SCRIPTS_DIRECTORY}${fileName}`, "utf8");
+  return logicalLines(script).flatMap((line) => {
+    const harnessCall = /^\s*harness (?:compare|report) --golden "([^"]+)" --candidate "([^"]+)"/;
+    const functionCall = /^\s*report "([^"]+)" "([^"]+)"/;
+    const match = harnessCall.exec(line) ?? functionCall.exec(line);
+    const [, golden = "", candidate = ""] = match ?? [];
+    // The body of the `report` function passes its arguments on; its calls are checked instead.
+    if (match === null || golden === "$1") {
+      return [];
+    }
+    return [{ golden, candidate, isExact: /\s--exact\b/.test(line) }];
+  });
+}
+
+describe("compatibility scripts", () => {
+  it.each([
+    ["run-compat.sh", 4],
+    ["merge-compat.sh", 2],
+  ])(
+    "%s compares upstream with the fork base exactly and the current build with intentional differences",
+    (fileName, callCount) => {
+      const calls = comparisonCalls(fileName);
+
+      expect(calls).toHaveLength(callCount);
+      for (const call of calls) {
+        const pair = `${call.golden} ${call.candidate}`;
+        expect([`${UPSTREAM} ${FORK_BASE}`, `${FORK_BASE} ${CURRENT}`]).toContain(pair);
+        expect(call.isExact).toBe(call.golden === UPSTREAM);
+      }
+    },
+  );
+});

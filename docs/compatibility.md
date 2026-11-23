@@ -34,8 +34,9 @@ For every case the tool generates the types with both generators and compares th
    ignored.
 2. **Types.** If the bytes differ, each exported type is checked with a strict identity check: two
    types count as equal only if TypeScript sees them as identical, so `readonly` and `any` are
-   not ignored. Enums are compared by their text, and a type that uses an enum of the same text
-   in both files counts as the same (TypeScript never sees enums of two files as identical).
+   not ignored. Enums and exported constants (such as the `--enum-values` arrays) are compared by
+   their text, and a type that uses an enum of the same text and literal values in both files
+   counts as the same (TypeScript never sees enums of two files as identical).
 3. **Compiles.** If the bytes differ and the golden output itself does not compile, both outputs
    are type-checked with strict settings and the error counts are compared. A file with the same
    bytes counts as the same even when both have errors (such as two Cloudflare `--immutable`
@@ -53,6 +54,11 @@ For every case the tool generates the types with both generators and compares th
 | Golden generator fails | 168 | openapi-typescript 7.13 stops with an error on 6 documents (see below). |
 | Candidate fails | 0 | — |
 | Candidate timed out | 0 | Counted on its own since 2026-11-23: the run hit the time limit twice (6 minutes each), a resource problem rather than a difference. It still fails the check. |
+
+Since 2026-11-23 the exported constants are compared as well; this run did not compare them. On
+the outputs of 2026-11-23, 58 of the 59 `--enum-values` cases of "Same types" have golden
+constants that do not compile (a constant declared twice, or a name that starts with a digit), so
+the next refresh counts them under "Golden output does not compile"; the other one stays.
 
 The rates count only cases where the golden output exists and is either the same file or compiles
 and keeps its enums apart (49,114 cases): byte identity **99.88%**, type identity **100%**, and **100%** of the golden types

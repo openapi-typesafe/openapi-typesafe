@@ -85,11 +85,41 @@ describe("TypeScriptIdentityChecker", { timeout: COMPILER_TEST_TIMEOUT_MS }, () 
     expect(await findDifferences(golden, candidate)).toEqual(["Box"]);
   });
 
-  it("findDifferentTypes ignores errors inside the generated files and skips non-type exports", async () => {
+  it("findDifferentTypes ignores errors inside the generated files and local declarations", async () => {
     const golden = "export type A = Missing;\nexport const value = 1;\ntype Local = string;";
-    const candidate = "export type A = Missing;\nexport const value = 2;";
+    const candidate = "export type A = Missing;\nexport const value = 1;";
 
     expect(await findDifferences(golden, candidate)).toEqual([]);
+  });
+
+  it("findDifferentTypes reports an exported value array of other members", async () => {
+    const enumText = "export enum E { X = 'x', Y = 'y' }\n";
+    const golden = `${enumText}export const eValues: E[] = [E.X, E.Y], other = 1;`;
+    const candidate = `${enumText}export const eValues: E[] = [E.X], other = 1;`;
+
+    expect(await findTypeDifferences(golden, candidate)).toEqual({
+      changed: ["eValues", "other"],
+      added: [],
+    });
+  });
+
+  it("findDifferentTypes reports an exported value only the candidate has as added", async () => {
+    const golden = "export type A = string;";
+    const candidate = "export type A = string;\nexport const aValues = ['a'] as const;";
+
+    expect(await findTypeDifferences(golden, candidate)).toEqual({
+      changed: [],
+      added: ["aValues"],
+    });
+  });
+
+  it("findDifferentTypes keeps an enum whose member refers to another enum apart", async () => {
+    const golden =
+      "export enum A { x = 'a' }\nexport enum B { y = A.x }\nexport interface I { b: B }";
+    const candidate =
+      "export enum A { x = 'b' }\nexport enum B { y = A.x }\nexport interface I { b: B }";
+
+    expect(await findDifferences(golden, candidate)).toEqual(["A", "I"]);
   });
 
   it("findDifferentTypes treats types that use the same enum text in both files as identical", async () => {

@@ -1,4 +1,4 @@
-import type ts from "typescript";
+import ts from "typescript";
 
 /** Where one exported enum declaration sits in a generated file, and its printed text. */
 export interface EnumDeclaration {
@@ -8,10 +8,30 @@ export interface EnumDeclaration {
 }
 
 /**
- * Exported enums of a file by name. A name declared more than once (TypeScript merges such enums)
- * maps to null: which declaration a type means is then not one span of text.
+ * Exported enums of a file by name. A name that must keep its own declaration maps to null: one
+ * declared more than once (TypeScript merges such enums, so the declaration a type means is not one
+ * span of text), or one with a member that is not a literal (`B = A.x`), whose value the same text
+ * does not fix.
  */
 export type EnumDeclarations = ReadonlyMap<string, EnumDeclaration | null>;
+
+function isLiteralValue(expression: ts.Expression): boolean {
+  if (ts.isPrefixUnaryExpression(expression)) {
+    return expression.operator === ts.SyntaxKind.MinusToken && isLiteralValue(expression.operand);
+  }
+  return (
+    ts.isStringLiteral(expression) ||
+    ts.isNumericLiteral(expression) ||
+    ts.isNoSubstitutionTemplateLiteral(expression)
+  );
+}
+
+/** Whether every member value is a literal or implicit (the next number), so text fixes values. */
+function hasLiteralMembers(statement: ts.EnumDeclaration): boolean {
+  return statement.members.every(
+    (member) => member.initializer === undefined || isLiteralValue(member.initializer),
+  );
+}
 
 /** Records an exported enum declaration of `sourceFile` in `enums`. */
 export function addEnumDeclaration(
@@ -22,7 +42,8 @@ export function addEnumDeclaration(
 ): void {
   const name = statement.name.text;
   const declaration = { printed, start: statement.getStart(sourceFile), end: statement.end };
-  enums.set(name, enums.has(name) ? null : declaration);
+  const isAliasable = !enums.has(name) && hasLiteralMembers(statement);
+  enums.set(name, isAliasable ? declaration : null);
 }
 
 /**

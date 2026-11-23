@@ -16,9 +16,10 @@ interface ExportedDeclarations {
   /** Non-generic interfaces and type aliases: compared with the strict identity check. */
   readonly structural: ReadonlyMap<string, string>;
   /**
-   * Enums (nominal, so two declarations are never identical) and generic types (a type parameter
-   * cannot be passed to the check without arguments): compared by their printed declaration text
-   * instead.
+   * Enums (nominal, so two declarations are never identical), generic types (a type parameter
+   * cannot be passed to the check without arguments) and exported variables (runtime values such
+   * as `--enum-values` arrays, which a type check does not see): compared by their printed
+   * declaration text instead.
    */
   readonly textual: ReadonlyMap<string, string>;
   /** The exported enums, so the candidate can refer to the golden enum of the same text. */
@@ -57,23 +58,31 @@ function parse({ path, text }: CheckedFile, setParentNodes = false): ts.SourceFi
   return ts.createSourceFile(path, text, ts.ScriptTarget.ES2022, setParentNodes, ts.ScriptKind.TS);
 }
 
+/** The names an exported variable statement declares (`export const a = 1, b = 2`). */
+function variableNames(statement: ts.VariableStatement): string[] {
+  return statement.declarationList.declarations.flatMap((declaration) =>
+    ts.isIdentifier(declaration.name) ? [declaration.name.text] : [],
+  );
+}
+
 function readExportedDeclarations(file: CheckedFile): ExportedDeclarations {
   const sourceFile = parse(file);
   const structural = new Map<string, string>();
   const textual = new Map<string, string>();
   const enums = new Map<string, EnumDeclaration | null>();
-  for (const statement of sourceFile.statements) {
-    const isTypeDeclaration =
-      ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement);
-    if (!isExported(statement) || !(isTypeDeclaration || ts.isEnumDeclaration(statement))) {
-      continue;
-    }
+  for (const statement of sourceFile.statements.filter(isExported)) {
     const printed = printer.printNode(ts.EmitHint.Unspecified, statement, sourceFile);
-    if (ts.isEnumDeclaration(statement)) {
+    if (ts.isVariableStatement(statement)) {
+      for (const name of variableNames(statement)) {
+        textual.set(name, printed);
+      }
+    } else if (ts.isEnumDeclaration(statement)) {
       addEnumDeclaration(enums, statement, sourceFile, printed);
+      textual.set(statement.name.text, printed);
+    } else if (ts.isInterfaceDeclaration(statement) || ts.isTypeAliasDeclaration(statement)) {
+      const isGeneric = (statement.typeParameters?.length ?? 0) > 0;
+      (isGeneric ? textual : structural).set(statement.name.text, printed);
     }
-    const isGeneric = isTypeDeclaration && (statement.typeParameters?.length ?? 0) > 0;
-    (isTypeDeclaration && !isGeneric ? structural : textual).set(statement.name.text, printed);
   }
   return { structural, textual, enums };
 }

@@ -5,6 +5,7 @@ import { TypeScriptIdentityChecker } from "../adapters/typescript-identity-check
 import { TypeScriptOutputCompiler } from "../adapters/typescript-output-compiler.ts";
 import { TypeScriptWidenedEnumValuesFinder } from "../adapters/typescript-widened-enum-values-finder.ts";
 import { decodeManifest } from "../application/codecs.ts";
+import { selectIntentionalDifferences } from "../application/comparison-scope.ts";
 import { decodeDependentsManifest } from "../application/dependents-codecs.ts";
 import { REPOSITORY_PATHS } from "../application/layout.ts";
 import { buildManifest } from "../application/use-cases/build-manifest.ts";
@@ -52,7 +53,10 @@ function allIntentionalDifferences(): readonly IntentionalDifference[] {
 function comparisonIntentionalDifferences(
   container: HarnessContainer,
 ): readonly IntentionalDifference[] {
-  return container.settings.isExactComparison ? [] : allIntentionalDifferences();
+  return selectIntentionalDifferences(
+    allIntentionalDifferences,
+    container.settings.isExactComparison,
+  );
 }
 
 /** Exit code of a command: 0 when everything it checked passed, 1 otherwise. */
