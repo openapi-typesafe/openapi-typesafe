@@ -16,12 +16,17 @@ export const OptInCheckStatus = {
   /** The opt-in run failed and the baseline run succeeded. */
   CandidateFailed: "candidate-failed",
   /**
-   * The opt-in run hit the time limit twice and the baseline run succeeded: a resource problem, not
-   * a regression of the flag. It still fails the gate, counted on its own line.
+   * The opt-in run hit the time limit on every attempt and the baseline run succeeded: a resource
+   * problem, not a regression of the flag. It still fails the gate, counted on its own line.
    */
   CandidateTimedOut: "candidate-timed-out",
   /** The baseline run failed too, so there is nothing to compare with. */
   BaselineFailed: "baseline-failed",
+  /**
+   * The baseline run hit the time limit on every attempt: a resource problem, not a failure, so
+   * the case is not dropped as `baseline-failed`. It fails the gate as a timeout.
+   */
+  BaselineTimedOut: "baseline-timed-out",
 } as const;
 
 export type OptInCheckStatus = (typeof OptInCheckStatus)[keyof typeof OptInCheckStatus];
@@ -47,9 +52,11 @@ export function isOptInRegression(status: OptInCheckStatus): boolean {
   return REGRESSIONS.has(status);
 }
 
-/** Whether the opt-in run of a case timed out (it fails the gate as a resource problem). */
+/** Whether a run of the case timed out (it fails the gate as a resource problem). */
 export function isOptInTimeout(status: OptInCheckStatus): boolean {
-  return status === OptInCheckStatus.CandidateTimedOut;
+  return (
+    status === OptInCheckStatus.CandidateTimedOut || status === OptInCheckStatus.BaselineTimedOut
+  );
 }
 
 function emptyCounts(): Record<OptInCheckStatus, number> {

@@ -53,7 +53,8 @@ For every case the tool generates the types with both generators and compares th
 | Golden output mixes enums | 20 | The golden file compiles, but TypeScript merges two enums of one name into one (3 cases of two documents), `--dedupe-enums` gives a property the enum of other values, such as the numbers `1 \| 2` for the strings `"1" \| "2"` (3 cases), or a property that `allOf` narrows gets its own enum next to the base's, and two enums intersect to `never` (14 cases of six documents). Ours keeps each enum apart, types a narrowed property by the base's enum (`Base.member`), and compiles. |
 | Golden generator fails | 168 | openapi-typescript 7.13 stops with an error on 6 documents (see below). |
 | Candidate fails | 0 | — |
-| Candidate timed out | 0 | Counted on its own since 2026-11-23: the run hit the time limit twice (6 minutes each), a resource problem rather than a difference. It still fails the check. |
+| Golden or candidate timed out | 0 | Counted on its own since 2026-11-23: the run hit its time limit on both attempts (three times the golden run of the same case, at least 2 minutes), a resource problem rather than a difference. It still fails the check. |
+| Candidate too slow | 0 | Counted since 2026-11-23: the output matches, but where the golden run takes at least 10 s, ours took more than twice as long on the same machine. It fails the check; more than 1.25 times is listed as a warning. |
 
 Since 2026-11-23 the exported constants are compared as well; this run did not compare them. On
 the outputs of 2026-11-23, 58 of the 59 `--enum-values` cases of "Same types" have golden

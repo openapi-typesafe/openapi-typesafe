@@ -1,6 +1,15 @@
 import { HarnessError, HarnessErrorCode } from "../../domain/errors.ts";
-import { isOptInRegression, isOptInTimeout } from "../../domain/opt-in-check.ts";
-import { isComparisonMismatch, isComparisonTimeout } from "../../domain/run-result.ts";
+import {
+  isOptInRegression,
+  isOptInTimeout,
+  type OptInCheckResult,
+} from "../../domain/opt-in-check.ts";
+import {
+  type ComparisonResult,
+  ComparisonStatus,
+  isComparisonMismatch,
+  isComparisonTimeout,
+} from "../../domain/run-result.ts";
 import { decodeComparisonResults, decodeOptInResults } from "../codecs.ts";
 import { comparisonResultsPath, optInResultsPath } from "../layout.ts";
 import type { FileStore } from "../ports.ts";
@@ -16,13 +25,18 @@ export interface GateCount {
   readonly caseCount: number;
   /** Mismatches or regressions: the output is wrong. */
   readonly failureCount: number;
-  /** Candidate runs that hit the time limit: a resource problem, reported apart from failures. */
+  /** Runs that hit the time limit: a resource problem, reported apart from failures. */
   readonly timedOutCount: number;
 }
 
+export interface ComparisonGateCount extends GateCount {
+  /** Matching cases whose candidate run is too slow against the golden run. */
+  readonly tooSlowCount: number;
+}
+
 export interface GateVerdict {
-  /** Cases of the comparison and how many of them are mismatches. */
-  readonly comparison: GateCount;
+  /** Cases of the comparison and how many of them fail, by kind. */
+  readonly comparison: ComparisonGateCount;
   /** Opt-in cases and how many of them are regressions; null when no opt-in label was given. */
   readonly optIn: GateCount | null;
   readonly isPassed: boolean;
@@ -37,32 +51,51 @@ async function readRequired(cache: FileStore, path: string): Promise<string> {
   return text;
 }
 
+/** The gate counts of comparison results; the `compare` command and the gate share them. */
+export function countComparisonGate(comparisons: readonly ComparisonResult[]): ComparisonGateCount {
+  const count = (isCounted: (status: ComparisonStatus) => boolean): number =>
+    comparisons.filter((result) => isCounted(result.status)).length;
+  return {
+    caseCount: comparisons.length,
+    failureCount: count(isComparisonMismatch),
+    timedOutCount: count(isComparisonTimeout),
+    tooSlowCount: count((status) => status === ComparisonStatus.CandidateTooSlow),
+  };
+}
+
+/** The gate counts of opt-in checks; the `check-opt-in` command and the gate share them. */
+export function countOptInGate(checks: readonly OptInCheckResult[]): GateCount {
+  return {
+    caseCount: checks.length,
+    failureCount: checks.filter((check) => isOptInRegression(check.status)).length,
+    timedOutCount: checks.filter((check) => isOptInTimeout(check.status)).length,
+  };
+}
+
+/** Whether a count has no failure of any kind. */
+export function isGateCountClean(count: GateCount | ComparisonGateCount): boolean {
+  const tooSlowCount = "tooSlowCount" in count ? count.tooSlowCount : 0;
+  return count.failureCount === 0 && count.timedOutCount === 0 && tooSlowCount === 0;
+}
+
 async function countOptInRegressions(cache: FileStore, label: string): Promise<GateCount> {
-  const checks = decodeOptInResults(await readRequired(cache, optInResultsPath(label)));
-  const failureCount = checks.filter((check) => isOptInRegression(check.status)).length;
-  const timedOutCount = checks.filter((check) => isOptInTimeout(check.status)).length;
-  return { caseCount: checks.length, failureCount, timedOutCount };
+  return countOptInGate(decodeOptInResults(await readRequired(cache, optInResultsPath(label))));
 }
 
 /**
  * The release gate over stored results, for runs whose compare and check-opt-in ran in other jobs
- * (ADR-038): no mismatch of the candidate against the golden label, no opt-in regression, and no
- * candidate run that timed out. The same rules as the exit codes of `compare` and `check-opt-in`.
+ * (ADR-038): no mismatch of the candidate against the golden label, no opt-in regression, no run
+ * that timed out, and no candidate run too slow against the golden run. The same rules as the exit
+ * codes of `compare` and `check-opt-in`.
  */
 export async function checkGate(cache: FileStore, options: CheckGateOptions): Promise<GateVerdict> {
   const path = comparisonResultsPath(options.goldenLabel, options.candidateLabel);
   const comparisons = decodeComparisonResults(await readRequired(cache, path));
-  const comparison = {
-    caseCount: comparisons.length,
-    failureCount: comparisons.filter((result) => isComparisonMismatch(result.status)).length,
-    timedOutCount: comparisons.filter((result) => isComparisonTimeout(result.status)).length,
-  };
+  const comparison = countComparisonGate(comparisons);
   const optIn =
     options.optInLabel === undefined
       ? null
       : await countOptInRegressions(cache, options.optInLabel);
-  const isPassed = [comparison, optIn].every(
-    (count) => count === null || (count.failureCount === 0 && count.timedOutCount === 0),
-  );
+  const isPassed = isGateCountClean(comparison) && (optIn === null || isGateCountClean(optIn));
   return { comparison, optIn, isPassed };
 }

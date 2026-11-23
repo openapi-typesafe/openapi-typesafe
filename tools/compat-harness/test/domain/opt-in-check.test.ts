@@ -28,6 +28,7 @@ describe("isOptInRegression", () => {
     [OptInCheckStatus.MoreErrors, true],
     [OptInCheckStatus.CandidateFailed, true],
     [OptInCheckStatus.CandidateTimedOut, false],
+    [OptInCheckStatus.BaselineTimedOut, false],
   ])("isOptInRegression with %s returns %s", (status, expected) => {
     expect(isOptInRegression(status)).toBe(expected);
   });
@@ -36,6 +37,8 @@ describe("isOptInRegression", () => {
 describe("isOptInTimeout", () => {
   it.each([
     [OptInCheckStatus.CandidateTimedOut, true],
+    [OptInCheckStatus.BaselineTimedOut, true],
+    [OptInCheckStatus.BaselineFailed, false],
     [OptInCheckStatus.CandidateFailed, false],
     [OptInCheckStatus.MoreErrors, false],
   ])("isOptInTimeout with %s returns %s", (status, expected) => {

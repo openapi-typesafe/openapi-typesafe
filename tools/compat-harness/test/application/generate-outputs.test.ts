@@ -44,7 +44,8 @@ function setUp() {
     entries: [ok, broken, slow, missing],
     optionSets: selectOptionSets(["default", "enum"]),
     concurrency: 3,
-    timeoutMs: 1_000,
+    timeLimits: { fallbackMs: 1_000, minimumMs: 1_000, referenceFactor: 3 },
+    referenceDurations: new Map<string, number>(),
     timeoutRetries: 1,
   };
   return { cache, runner, dependencies, options };
@@ -151,7 +152,8 @@ describe("generateOutputs time limit", () => {
       entries: [ok],
       optionSets: selectOptionSets(["default"]),
       concurrency: 1,
-      timeoutMs: 300,
+      timeLimits: { fallbackMs: 300, minimumMs: 300, referenceFactor: 3 },
+      referenceDurations: new Map<string, number>(),
       timeoutRetries: 1,
     };
     return { dependencies: { cache, runner, logger }, runner, logger, options };
@@ -198,20 +200,48 @@ describe("generateOutputs time limit", () => {
     expect(runner.runs).toHaveLength(1);
   });
 
-  it("generateOutputs warns about a run above a third of the time limit", async () => {
+  it("generateOutputs warns about a run above two thirds of the time limit", async () => {
     const { dependencies, logger, options } = setUpSequence([
-      { kind: "output", text: "export interface paths {}", durationMs: 101 },
+      { kind: "output", text: "export interface paths {}", durationMs: 201 },
     ]);
 
     await generateOutputs(dependencies, options);
 
     const warning = logger.records.find((record) => record.event === "generation_near_timeout");
-    expect(warning).toMatchObject({ level: "warn", fields: { durationMs: 101, timeoutMs: 300 } });
+    expect(warning).toMatchObject({ level: "warn", fields: { durationMs: 201, timeLimitMs: 300 } });
   });
 
-  it("generateOutputs does not warn about a run within a third of the time limit", async () => {
+  it("generateOutputs limits a case with a reference run to the factor times its duration", async () => {
+    const { dependencies, runner, options } = setUpSequence([]);
+    const referenceDurations = new Map([[`default/${ok.id}`, 1_000]]);
+
+    const results = await generateOutputs(dependencies, { ...options, referenceDurations });
+
+    expect(runner.runs.map((run) => run.timeoutMs)).toEqual([3_000, 3_000]);
+    expect(results.map((r) => [r.timeLimitMs, r.attemptCount])).toEqual([[3_000, 2]]);
+  });
+
+  it("generateOutputs records one attempt for a run that finishes in time", async () => {
+    const { dependencies, options } = setUpSequence([
+      { kind: "output", text: "export interface paths {}" },
+    ]);
+
+    const results = await generateOutputs(dependencies, options);
+
+    expect(results.map((r) => [r.timeLimitMs, r.attemptCount])).toEqual([[300, 1]]);
+  });
+
+  it("generateOutputs records no attempt for a case without a document", async () => {
+    const { dependencies, options } = setUpSequence([]);
+
+    const results = await generateOutputs(dependencies, { ...options, entries: [missing] });
+
+    expect(results.map((r) => r.attemptCount)).toEqual([0]);
+  });
+
+  it("generateOutputs does not warn about a run within two thirds of the time limit", async () => {
     const { dependencies, logger, options } = setUpSequence([
-      { kind: "output", text: "export interface paths {}", durationMs: 100 },
+      { kind: "output", text: "export interface paths {}", durationMs: 200 },
     ]);
 
     await generateOutputs(dependencies, options);

@@ -40,7 +40,15 @@ describe("decodeManifest", () => {
 describe("decodeGenerationResults and decodeComparisonResults", () => {
   it("decodeGenerationResults accepts valid results", () => {
     const results = [
-      { entryId: "e", optionSetId: "default", status: "ok", durationMs: 1, errorExcerpt: "" },
+      {
+        entryId: "e",
+        optionSetId: "default",
+        status: "ok",
+        durationMs: 1,
+        timeLimitMs: 120_000,
+        attemptCount: 1,
+        errorExcerpt: "",
+      },
     ];
 
     expect(decodeGenerationResults(encodeJson(results))).toEqual(results);

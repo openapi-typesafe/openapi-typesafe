@@ -56,7 +56,7 @@ describe("checkGate", () => {
     const verdict = await checkGate(cache, LABELS);
 
     expect(verdict).toEqual({
-      comparison: { caseCount: 4, failureCount: 0, timedOutCount: 0 },
+      comparison: { caseCount: 4, failureCount: 0, timedOutCount: 0, tooSlowCount: 0 },
       optIn: null,
       isPassed: true,
     });
@@ -72,7 +72,12 @@ describe("checkGate", () => {
 
     const verdict = await checkGate(cache, LABELS);
 
-    expect(verdict.comparison).toEqual({ caseCount: 4, failureCount: 3, timedOutCount: 0 });
+    expect(verdict.comparison).toEqual({
+      caseCount: 4,
+      failureCount: 3,
+      timedOutCount: 0,
+      tooSlowCount: 0,
+    });
     expect(verdict.isPassed).toBe(false);
   });
 
@@ -100,23 +105,49 @@ describe("checkGate", () => {
     expect(verdict.isPassed).toBe(false);
   });
 
-  it("checkGate counts a candidate timeout apart from mismatches and fails on it", async () => {
-    const cache = setUp([ComparisonStatus.Identical, ComparisonStatus.CandidateTimedOut]);
+  it("checkGate counts golden and candidate timeouts apart from mismatches and fails on them", async () => {
+    const cache = setUp([
+      ComparisonStatus.Identical,
+      ComparisonStatus.CandidateTimedOut,
+      ComparisonStatus.GoldenTimedOut,
+    ]);
 
     const verdict = await checkGate(cache, LABELS);
 
-    expect(verdict.comparison).toEqual({ caseCount: 2, failureCount: 0, timedOutCount: 1 });
+    expect(verdict.comparison).toEqual({
+      caseCount: 3,
+      failureCount: 0,
+      timedOutCount: 2,
+      tooSlowCount: 0,
+    });
     expect(verdict.isPassed).toBe(false);
   });
 
-  it("checkGate counts an opt-in timeout apart from regressions and fails on it", async () => {
-    const cache = setUp([ComparisonStatus.Identical], [OptIn.CandidateTimedOut, OptIn.Unchanged]);
+  it("checkGate counts a too slow candidate on its own and fails on it", async () => {
+    const cache = setUp([ComparisonStatus.Identical, ComparisonStatus.CandidateTooSlow]);
 
-    const verdict = await checkGate(cache, { ...LABELS, optInLabel: "current-opt-in" });
+    const verdict = await checkGate(cache, LABELS);
 
-    expect(verdict.optIn).toEqual({ caseCount: 2, failureCount: 0, timedOutCount: 1 });
+    expect(verdict.comparison).toEqual({
+      caseCount: 2,
+      failureCount: 0,
+      timedOutCount: 0,
+      tooSlowCount: 1,
+    });
     expect(verdict.isPassed).toBe(false);
   });
+
+  it.each([[OptIn.CandidateTimedOut], [OptIn.BaselineTimedOut]])(
+    "checkGate counts an opt-in %s apart from regressions and fails on it",
+    async (status) => {
+      const cache = setUp([ComparisonStatus.Identical], [status, OptIn.Unchanged]);
+
+      const verdict = await checkGate(cache, { ...LABELS, optInLabel: "current-opt-in" });
+
+      expect(verdict.optIn).toEqual({ caseCount: 2, failureCount: 0, timedOutCount: 1 });
+      expect(verdict.isPassed).toBe(false);
+    },
+  );
 
   it("checkGate without stored results throws STORED_FILE_INVALID", async () => {
     await expect(checkGate(new InMemoryFileStore(), LABELS)).rejects.toMatchObject({

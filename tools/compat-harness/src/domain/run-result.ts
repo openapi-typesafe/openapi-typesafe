@@ -13,7 +13,12 @@ export interface GenerationResult {
   readonly entryId: CorpusEntryId;
   readonly optionSetId: string;
   readonly status: GenerationStatus;
+  /** Duration of the last attempt. */
   readonly durationMs: number;
+  /** The time limit of each attempt (`caseTimeLimitMs`). */
+  readonly timeLimitMs: number;
+  /** Runs started: more than one when a run hit the time limit and was started again. */
+  readonly attemptCount: number;
   /** First lines of the generator's error output; empty when the run succeeded. */
   readonly errorExcerpt: string;
 }
@@ -34,6 +39,11 @@ export const ComparisonStatus = {
   /** The golden run failed too, so the case is not comparable. */
   GoldenFailed: "golden-failed",
   /**
+   * The golden run hit the time limit on every attempt: a resource problem, not a failure of the
+   * golden generator, so the case is not dropped as `golden-failed`. It fails the gate as a timeout.
+   */
+  GoldenTimedOut: "golden-timed-out",
+  /**
    * Types differ or the candidate exports more names, but the golden output does not compile, or
    * lets schemas share an enum that the
    * candidate keeps apart (RC4 G8, RC5 G1), or intersects two enums to `never` where the candidate
@@ -44,11 +54,16 @@ export const ComparisonStatus = {
   /** The golden run succeeded and the candidate run failed. */
   CandidateFailed: "candidate-failed",
   /**
-   * The golden run succeeded and the candidate run hit the time limit twice: a resource problem
-   * (a hang, or a run far slower than every normal one), not a difference in the output. It still
-   * fails the gate, counted on its own line, so a red run says which of the two it is.
+   * The golden run succeeded and the candidate run hit the time limit on every attempt: a resource
+   * problem (a hang, or a run far slower than the golden one), not a difference in the output. It
+   * still fails the gate, counted on its own line, so a red run says which of the two it is.
    */
   CandidateTimedOut: "candidate-timed-out",
+  /**
+   * The output matches, but the candidate run took more than `TOO_SLOW_RATIO` times the golden
+   * run of the same case on the same runner (`compareGenerationSpeed`). Fails the gate on its own.
+   */
+  CandidateTooSlow: "candidate-too-slow",
 } as const;
 
 export type ComparisonStatus = (typeof ComparisonStatus)[keyof typeof ComparisonStatus];
@@ -75,32 +90,32 @@ const MATCHING_STATUSES: ReadonlySet<ComparisonStatus> = new Set([
   ComparisonStatus.GoldenInvalid,
 ]);
 
+const TIMEOUT_STATUSES: ReadonlySet<ComparisonStatus> = new Set([
+  ComparisonStatus.GoldenTimedOut,
+  ComparisonStatus.CandidateTimedOut,
+]);
+
 /**
  * Whether a case is a mismatch: the candidate changed a type, failed, or (with types not checked)
- * changed the text. Added types count too, because the gate asks for the same output. A timeout
- * is not a mismatch: the gate counts it on its own (`isComparisonTimeout`).
+ * changed the text. Added types count too, because the gate asks for the same output. Timeouts and
+ * slow runs are not mismatches: the gate counts them on their own.
  */
 export function isComparisonMismatch(status: ComparisonStatus): boolean {
-  return !MATCHING_STATUSES.has(status) && !isComparisonTimeout(status);
-}
-
-/** Whether the candidate run of a case timed out (it fails the gate as a resource problem). */
-export function isComparisonTimeout(status: ComparisonStatus): boolean {
-  return status === ComparisonStatus.CandidateTimedOut;
-}
-
-/**
- * Share of the time limit above which a successful run is reported as near the limit. The limit is
- * three times the slowest normal run (ADR-029, ADR-038), so a run above a third of it has used up
- * the headroom the limit was sized with: the limit needs a new measurement before runs time out.
- */
-export const NEAR_TIMEOUT_SHARE = 1 / 3;
-
-/** Whether a successful run took more than `NEAR_TIMEOUT_SHARE` of its time limit. */
-export function isNearTimeout(result: GenerationResult, timeoutMs: number): boolean {
   return (
-    result.status === GenerationStatus.Ok && result.durationMs > timeoutMs * NEAR_TIMEOUT_SHARE
+    !MATCHING_STATUSES.has(status) &&
+    !isComparisonTimeout(status) &&
+    status !== ComparisonStatus.CandidateTooSlow
   );
+}
+
+/** Whether a case fails the release gate in any way: mismatch, timeout or too slow. */
+export function isGateFailure(status: ComparisonStatus): boolean {
+  return !MATCHING_STATUSES.has(status);
+}
+
+/** Whether a run of the case timed out (it fails the gate as a resource problem). */
+export function isComparisonTimeout(status: ComparisonStatus): boolean {
+  return TIMEOUT_STATUSES.has(status);
 }
 
 /** Totals per comparison status, plus the share of comparable cases that match. */
@@ -132,6 +147,7 @@ export function summarizeComparisons(results: readonly ComparisonResult[]): Comp
   const comparable =
     results.length -
     byStatus[ComparisonStatus.GoldenFailed] -
+    byStatus[ComparisonStatus.GoldenTimedOut] -
     byStatus[ComparisonStatus.GoldenInvalid];
   const rate = (count: number): number => (comparable === 0 ? 1 : count / comparable);
   const typeIdentical =

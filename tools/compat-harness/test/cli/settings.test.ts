@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseSettings } from "../../src/cli/settings.ts";
+import { HarnessErrorCode } from "../../src/domain/errors.ts";
 
 describe("parseSettings", () => {
   it("parseSettings with --exact turns the exact comparison on", () => {
@@ -10,5 +11,19 @@ describe("parseSettings", () => {
 
   it("parseSettings without --exact applies the intentional differences", () => {
     expect(parseSettings(["report"]).isExactComparison).toBe(false);
+  });
+
+  it("parseSettings reads the reference label of a generate run", () => {
+    expect(parseSettings(["generate", "--reference", "fork-base"]).reference).toBe("fork-base");
+  });
+
+  it("parseSettings without --reference has no reference label", () => {
+    expect(parseSettings(["generate"]).reference).toBeUndefined();
+  });
+
+  it("parseSettings with an empty reference throws SETTINGS_INVALID", () => {
+    expect(() => parseSettings(["generate", "--reference", ""])).toThrow(
+      expect.objectContaining({ code: HarnessErrorCode.SettingsInvalid }),
+    );
   });
 });

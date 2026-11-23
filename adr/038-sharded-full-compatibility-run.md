@@ -110,30 +110,57 @@ projects job took 14 minutes, so its limit of 60 stays.
 Review trigger: a shard slower than 120 minutes, which would bring 3x above 360; then split into
 more shards or balance them by document size.
 
-## Amendment (2026-11-23): time limit of one generator run, timeouts as their own result
+## Amendment (2026-11-23): time limit of one generator run, speed gate, timeouts as their own result
 
 The nightly full run failed on 2026-11-19 and 2026-11-23 on the same commit that passed on the
 other nights. Both times one openapi-typesafe run on Microsoft Graph beta (74 MB, the largest
 document) hit the per-run limit of 120 s: `enum-values` in the gate comparison, and
-`fix=path-param-type-names+path-params-as-types` in the opt-in check. That limit was sized for
-Cloudflare (27 MB). On the GitHub runners of that one commit the Graph beta runs took 49 to 120 s
-(median 49, 63 or 88 s, by runner), fork-base 35 to 70 s: the runner's speed, not the code.
+`fix=path-param-type-names+path-params-as-types` in the opt-in check. That fixed limit was sized
+for Cloudflare (27 MB).
+
+Measured on the 16 shard jobs of 2026-11-23 (both labels of a case run in the same job, so on the
+same runner):
+
+- Graph beta: openapi-typesafe took 49 to 120 s on that commit's runners (median 92 s on
+  2026-11-23), the fork base 35 to 70 s (median 63 s). The ratio per case was 1.25 to 1.81. A
+  review of the same day found that this ratio had grown from about 0.7 to about 1.5 without any
+  check noticing: a fixed limit with headroom absorbs a slowdown until it fails as a flake.
+- Every case whose fork-base run took at least 10 s (83 cases): ratio 1.13 to 1.81, median 1.35;
+  74 above 1.25, none above 2.
+- The slowest fork-base run of the corpus took 72 s.
 
 Decisions:
 
-1. **Per-run limit by the rule of ADR-029:** three times the slowest normal run, 3 x 120 s = 360 s.
-2. **One retry** of a run that hits the limit: a slow runner or a burst of load can push one normal
-   run over it; a hang hits it again. A hang costs at most 12 minutes of the 270-minute shard limit.
-3. **Own status.** A candidate run that times out twice is `candidate-timed-out` (comparison and
-   opt-in check), not `candidate-failed` or a regression. It still fails the gate, counted on its
-   own line, so a red run says whether the output is wrong or the run is too slow.
-4. **Early warning.** A successful run above a third of the limit is logged
-   (`generation_near_timeout`) and counted in the `generate` line, so the headroom is measured on
-   every run instead of found by a failure.
-5. **Explicit heap.** `run-compat.sh` runs the harness with an 8 GB heap. With the enum check below
+1. **Per-run limit relative to the golden run.** A run of `current` or `current-opt-in` gets
+   `max(120 s, 3 x the fork-base run of the same case)` (`--reference fork-base`; an opt-in set
+   uses the run of its baseline set). The fork-base run is earlier in the same job, so the
+   runner's speed cancels out, and the factor 3 is the rule of ADR-029 applied per case. A golden
+   run has no reference and gets 240 s: 3 x the slowest golden run (72 s), rounded up to minutes.
+   An earlier draft of this amendment set a fixed 360 s (3 x 120 s); 120 s was the old limit, not
+   a measured run, so that number is withdrawn.
+2. **One retry** of a run that hits the limit: a burst of load can push one normal run over it; a
+   hang hits it again. The results record each run's limit and its number of attempts, and the
+   report's reason is built from them. A hang of the largest case costs at most 2 x 210 s of the
+   270-minute shard limit.
+3. **Own statuses for timeouts.** A run that times out on every attempt is `candidate-timed-out`
+   or `golden-timed-out` (comparison), `candidate-timed-out` or `baseline-timed-out` (opt-in
+   check): never `candidate-failed`, a regression, or a dropped `golden-failed` / `baseline-failed`
+   case. All fail the gate, counted on their own line, so a red run says whether the output is
+   wrong or a run is too slow.
+4. **Speed gate.** Where the golden run takes at least 10 s (below that, start-up time and noise
+   decide the ratio), a matching case whose candidate run takes more than 2 x the golden run is
+   `candidate-too-slow` and fails the gate on its own line. More than 1.25 x is a warning: logged
+   (`generation_slower_than_golden`) and listed in the report. On 2026-11-23 no case was above 2,
+   so the gate passes today and fails on a further slowdown; the warnings list is the measurement
+   the drift above lacked. The opt-in check has no golden run, so only the relative limit applies
+   there.
+5. **Early warning.** A successful run above two thirds of its own limit is logged
+   (`generation_near_timeout`) and counted in the `generate` line. With a relative limit that is
+   twice the reference, where the speed gate starts; a third would flag most runs.
+6. **Explicit heap.** `run-compat.sh` runs the harness with an 8 GB heap. With the enum check below
    fixed, Graph beta `--enum` is fully type-checked: it runs out of memory with a 3 GB heap and
    passes with 4 GB, about the default on the 16 GB runner.
-6. **Errors are not findings.** A harness command that stops with an error exits with 2, not 1.
+7. **Errors are not findings.** A harness command that stops with an error exits with 2, not 1.
    The scripts accept only 1 as findings; any other code (2, or a crash of node) ends the run.
 
 The same runs showed 3 `upstream-7.13.0` vs `fork-base` mismatches every night (documentation
@@ -146,5 +173,5 @@ on another declaration, so the same text is not the same value), and that compar
 constants (the `--enum-values` arrays) are now compared by text too: before, the check saw only
 types, so a changed array passed.
 
-Review trigger: a `near-time-limit` count above 0, or a new largest corpus document.
-
+Review trigger: a `near-time-limit` count above 0, a case in the slower-than-golden list above
+1.5, or a new largest corpus document.

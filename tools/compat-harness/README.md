@@ -35,8 +35,9 @@ pnpm harness gate --golden fork-base --candidate current --label current-opt-in 
 | `--shards <dir>`                          | `merge` only: a directory with one copy of a shard's `results` directory per shard                                                               |
 | `--types`                                 | Also run the strict type-identity check on outputs whose text differs                                                                            |
 | `--exact`                                 | `compare` and `report` only: leave the intentional differences out (for two openapi-typescript builds, such as `upstream-7.13.0` vs `fork-base`) |
+| `--reference <label>`                     | `generate` only: the label whose run of each case sets that case's time limit (see **Time limit**)                                               |
 | `--update-hashes`                         | Accept changed documents and record their new hashes (refreshing the corpus on purpose)                                                          |
-| `--concurrency <n>` / `--timeout-ms <n>`  | Worker count; per-run generator timeout (default 6 minutes, one retry; per step for `dependents`, default 10 minutes)                            |
+| `--concurrency <n>` / `--timeout-ms <n>`  | Worker count; one fixed generator time limit for every run instead of the computed one (per step for `dependents`, default 10 minutes)           |
 | `--projects <ids>` / `--work-dir <path>`  | `dependents` only: comma-separated project ids; work directory (default: system temp)                                                            |
 | `--switch names\|migrate`                 | `dependents` only: rename by package name (default), or run `openapi-typesafe-migrate --write` (build it first)                                  |
 | `--cache-dir <path>` / `--log-dir <path>` | Defaults: `.cache/compat`, `../../.logs/harness`                                                                                                 |
@@ -63,7 +64,7 @@ harness never reads as "differences found".
   generates, compares and checks the opt-in flags for that shard only, without the reports.
   `scripts/merge-compat.sh <shards-dir> [option-sets]` merges the results of every shard
   (`merge`), checks the release gate on the whole corpus (`gate`, exit code 1 on a mismatch, an
-  opt-in regression or a candidate run that timed out) and renders both reports.
+  opt-in regression, a run that timed out or a candidate run too slow) and renders both reports.
 - CI (`.github/workflows/compat.yml`) runs the 200-entry subset with default options on every pull
   request. The full matrix runs on demand, and nightly once the repository is public, as 16 shard
   jobs, a real-project job and a report job (ADR-038); the report job uploads the `compat-all`
@@ -115,14 +116,25 @@ harness never reads as "differences found".
   it by another enum, when the candidate only points the property at the base's enum, narrowed to
   values of its own enum, and drops or reorders enum declarations: two TypeScript enums intersect
   to `never` (ADR-021, 2026-11-16).
-- Cases where the golden generator fails or its output does not compile are excluded from the
-  identity rates.
-- **Time limit:** a generator run that hits the limit (`--timeout-ms`, default 6 minutes: three
-  times the slowest normal run, ADR-038) is started once more. A candidate run that times out
-  again is `candidate-timed-out`, in `compare` and `check-opt-in`: a resource problem, not a
-  mismatch or regression, counted on its own line (`... 0 mismatches, 1 timed out`); it still fails
-  the gate. A successful run above a third of the limit is logged as `generation_near_timeout` and
-  counted as `near-time-limit` in the `generate` line: the limit needs a new measurement.
+- Cases where the golden generator fails, times out, or its output does not compile are excluded
+  from the identity rates.
+- **Time limit** (ADR-038, 2026-11-23): with `--reference <label>`, each run gets three times the
+  reference label's run of the same case (for an opt-in set: of its baseline set), at least 2
+  minutes. The scripts pass `--reference fork-base` for `current` and `current-opt-in`; the
+  fork-base run is earlier in the same job, so the runner's speed cancels out. A run without a
+  reference (the golden runs) gets 4 minutes, three times the slowest golden run measured (72 s).
+  `--timeout-ms` sets one fixed limit instead. A run that hits its limit is started once more, and
+  the results record the limit and the number of attempts. A run that times out on every attempt is
+  `candidate-timed-out` or `golden-timed-out` in `compare`, `candidate-timed-out` or
+  `baseline-timed-out` in `check-opt-in`: a resource problem, not a mismatch or regression, counted
+  on its own line (`... 0 mismatches, 1 timed out`); it still fails the gate. A successful run above
+  two thirds of its limit (twice the reference) is logged as `generation_near_timeout` and counted
+  as `near-time-limit` in the `generate` line.
+- **Speed:** both runs of a `compare` case run on the same runner, so their ratio is a measurement.
+  Where the golden run takes at least 10 s, a candidate run more than 2x the golden run turns a
+  matching case into `candidate-too-slow`, which fails the gate on its own line (`... 1 too slow`);
+  a candidate run more than 1.25x is a warning: logged as `generation_slower_than_golden` and
+  listed in the report's "Slower than the golden" table. A mismatch stays a mismatch.
 - **Opt-in flags** (`--binary-as-blob`, ...): flags the golden generators do not have, off by
   default. They are not in the matrix. Each opt-in option set has a baseline, the matrix option
   set with the same flags without the opt-in one (`binary-as-blob+immutable` → `immutable`), and

@@ -3,11 +3,9 @@ import type { CorpusEntryId } from "../../src/domain/corpus-entry.ts";
 import {
   type ComparisonResult,
   ComparisonStatus,
-  type GenerationResult,
-  GenerationStatus,
   isComparisonMismatch,
   isComparisonTimeout,
-  isNearTimeout,
+  isGateFailure,
   summarizeComparisons,
 } from "../../src/domain/run-result.ts";
 
@@ -40,9 +38,11 @@ describe("summarizeComparisons", () => {
       "types-added": 0,
       different: 1,
       "golden-failed": 1,
+      "golden-timed-out": 0,
       "golden-invalid": 0,
       "candidate-failed": 1,
       "candidate-timed-out": 0,
+      "candidate-too-slow": 0,
     });
     expect(summary.byteIdentityRate).toBe(0.25);
     expect(summary.typeIdentityRate).toBe(0.5);
@@ -54,6 +54,15 @@ describe("summarizeComparisons", () => {
     expect(summary.byteIdentityRate).toBe(1);
     expect(summary.typeIdentityRate).toBe(1);
     expect(summary.keptTypeRate).toBe(1);
+  });
+
+  it("summarizeComparisons leaves timed-out golden runs out of the rates", () => {
+    const summary = summarizeComparisons([
+      comparison(ComparisonStatus.Identical),
+      comparison(ComparisonStatus.GoldenTimedOut),
+    ]);
+
+    expect(summary.byteIdentityRate).toBe(1);
   });
 
   it("summarizeComparisons leaves golden output that does not compile out of the rates", () => {
@@ -89,36 +98,36 @@ describe("isComparisonMismatch", () => {
     [ComparisonStatus.Different, true],
     [ComparisonStatus.CandidateFailed, true],
     [ComparisonStatus.CandidateTimedOut, false],
+    [ComparisonStatus.GoldenTimedOut, false],
+    [ComparisonStatus.CandidateTooSlow, false],
   ])("isComparisonMismatch of %s is %s", (status, expected) => {
     expect(isComparisonMismatch(status)).toBe(expected);
+  });
+});
+
+describe("isGateFailure", () => {
+  it.each([
+    [ComparisonStatus.Identical, false],
+    [ComparisonStatus.TypeIdentical, false],
+    [ComparisonStatus.GoldenFailed, false],
+    [ComparisonStatus.GoldenInvalid, false],
+    [ComparisonStatus.Different, true],
+    [ComparisonStatus.GoldenTimedOut, true],
+    [ComparisonStatus.CandidateTimedOut, true],
+    [ComparisonStatus.CandidateTooSlow, true],
+  ])("isGateFailure of %s is %s", (status, expected) => {
+    expect(isGateFailure(status)).toBe(expected);
   });
 });
 
 describe("isComparisonTimeout", () => {
   it.each([
     [ComparisonStatus.CandidateTimedOut, true],
+    [ComparisonStatus.GoldenTimedOut, true],
+    [ComparisonStatus.CandidateTooSlow, false],
     [ComparisonStatus.CandidateFailed, false],
     [ComparisonStatus.Different, false],
   ])("isComparisonTimeout of %s is %s", (status, expected) => {
     expect(isComparisonTimeout(status)).toBe(expected);
-  });
-});
-
-describe("isNearTimeout", () => {
-  const run = (status: GenerationStatus, durationMs: number): GenerationResult => ({
-    entryId: "entry" as CorpusEntryId,
-    optionSetId: "default",
-    status,
-    durationMs,
-    errorExcerpt: "",
-  });
-
-  it.each([
-    [GenerationStatus.Ok, 100, false],
-    [GenerationStatus.Ok, 101, true],
-    [GenerationStatus.TimedOut, 300, false],
-    [GenerationStatus.Failed, 200, false],
-  ])("isNearTimeout of a %s run of %i ms under a 300 ms limit is %s", (status, ms, expected) => {
-    expect(isNearTimeout(run(status, ms), 300)).toBe(expected);
   });
 });

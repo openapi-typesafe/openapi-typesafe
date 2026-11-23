@@ -1,0 +1,67 @@
+import { describe, expect, it } from "vitest";
+import { buildCompatibilityReport, type ReportInput } from "../../src/application/report.ts";
+import { renderMarkdownReport } from "../../src/application/report-markdown.ts";
+import type { CorpusEntryId } from "../../src/domain/corpus-entry.ts";
+import { type GenerationResult, GenerationStatus } from "../../src/domain/run-result.ts";
+
+function run(
+  entryId: string,
+  durationMs: number,
+  status: GenerationStatus = GenerationStatus.Ok,
+): GenerationResult {
+  return {
+    entryId: entryId as CorpusEntryId,
+    optionSetId: "default",
+    status,
+    durationMs,
+    timeLimitMs: 120_000,
+    attemptCount: 1,
+    errorExcerpt: "",
+  };
+}
+
+const INPUT: ReportInput = {
+  goldenLabel: "fork-base",
+  candidateLabel: "current",
+  generatedAt: new Date("2026-11-23T12:00:00.000Z"),
+  comparisons: [],
+  goldenResults: [
+    run("even", 10_000),
+    run("slower", 10_000),
+    run("slowest", 10_000),
+    run("short", 1_000),
+    run("missing", 10_000),
+  ],
+  candidateResults: [
+    run("even", 12_500),
+    run("slower", 15_000),
+    run("slowest", 30_000),
+    run("short", 9_000),
+  ],
+  intentionalDifferences: [],
+};
+
+describe("buildCompatibilityReport speed", () => {
+  it("buildCompatibilityReport lists candidate runs slower than the warning ratio, slowest first", () => {
+    const report = buildCompatibilityReport(INPUT);
+
+    expect(report.slowerRuns).toEqual([
+      { case: "default/slowest", goldenMs: 10_000, candidateMs: 30_000 },
+      { case: "default/slower", goldenMs: 10_000, candidateMs: 15_000 },
+    ]);
+  });
+
+  it("renderMarkdownReport renders the slower runs with their ratio", () => {
+    const markdown = renderMarkdownReport(buildCompatibilityReport(INPUT));
+
+    expect(markdown).toContain("## Slower than the golden");
+    expect(markdown).toContain("| default/slowest | 10000 | 30000 | 3.00x |");
+    expect(markdown).toContain("| default/slower | 10000 | 15000 | 1.50x |");
+  });
+
+  it("renderMarkdownReport without slower runs says none", () => {
+    const report = buildCompatibilityReport({ ...INPUT, candidateResults: [] });
+
+    expect(renderMarkdownReport(report)).toMatch(/## Slower than the golden\n\n.*\n\nNone\./);
+  });
+});

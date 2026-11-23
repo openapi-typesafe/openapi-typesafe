@@ -48,6 +48,8 @@ const GenerationResultsSchema = z.array(
     optionSetId: z.string(),
     status: z.enum(Object.values(GenerationStatus)),
     durationMs: z.number().nonnegative(),
+    timeLimitMs: z.number().int().positive(),
+    attemptCount: z.number().int().nonnegative(),
     errorExcerpt: z.string(),
   }),
 );

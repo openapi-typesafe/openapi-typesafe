@@ -81,6 +81,9 @@ async function checkCase(
   optInCase: OptInCase,
 ): Promise<Verdict> {
   const { result, baseline } = optInCase;
+  if (baseline.status === GenerationStatus.TimedOut) {
+    return { status: OptInCheckStatus.BaselineTimedOut, ...NOT_COMPILED };
+  }
   if (baseline.status !== GenerationStatus.Ok) {
     return { status: OptInCheckStatus.BaselineFailed, ...NOT_COMPILED };
   }

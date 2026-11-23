@@ -54,6 +54,8 @@ function generation(
     optionSetId: "default",
     status,
     durationMs: 1,
+    timeLimitMs: 120_000,
+    attemptCount: 1,
     errorExcerpt,
   };
 }
@@ -106,13 +108,34 @@ describe("buildCompatibilityReport", () => {
     expect(report.failureGroups[0]?.examples).toEqual(["default/d"]);
   });
 
-  it("buildCompatibilityReport gives a candidate timeout its own reason", () => {
-    const comparisons = [comparison("e", ComparisonStatus.CandidateTimedOut)];
+  it("buildCompatibilityReport gives timeouts and slow runs their own reasons", () => {
+    const comparisons = [
+      comparison("e", ComparisonStatus.CandidateTimedOut),
+      comparison("f", ComparisonStatus.GoldenTimedOut),
+      comparison("s", ComparisonStatus.CandidateTooSlow),
+      comparison("z", ComparisonStatus.GoldenTimedOut),
+    ];
+    const golden = { ...generation("f", GenerationStatus.TimedOut), timeLimitMs: 240_400 };
+    const candidate = { ...generation("e", GenerationStatus.TimedOut), attemptCount: 2 };
 
-    const report = buildCompatibilityReport({ ...INPUT, comparisons });
+    const report = buildCompatibilityReport({
+      ...INPUT,
+      comparisons,
+      goldenResults: [golden],
+      candidateResults: [candidate],
+    });
 
     expect(report.failureGroups.map((group) => [group.status, group.reason])).toEqual([
-      [ComparisonStatus.CandidateTimedOut, "candidate generator hit the time limit twice"],
+      [
+        ComparisonStatus.CandidateTimedOut,
+        "hit the time limit of 120 s on every attempt (attempts: 2)",
+      ],
+      [ComparisonStatus.CandidateTooSlow, "candidate run more than 2x the golden run"],
+      [
+        ComparisonStatus.GoldenTimedOut,
+        "hit the time limit of 240 s on every attempt (attempts: 1)",
+      ],
+      [ComparisonStatus.GoldenTimedOut, "no error output"],
     ]);
   });
 
@@ -198,7 +221,7 @@ describe("renderMarkdownReport", () => {
 
     expect(markdown).toContain("# Compatibility report: current vs fork-base");
     expect(markdown).toContain(
-      "| all | 7 | 1 | 1 | 0 | 2 | 1 | 0 | 2 | 0 | 16.67% | 33.33% | 33.33% |",
+      "| all | 7 | 1 | 1 | 0 | 2 | 1 | 0 | 0 | 2 | 0 | 0 | 16.67% | 33.33% | 33.33% |",
     );
     expect(markdown).toContain("Error: unsupported \\| keyword");
     expect(markdown.endsWith("\n")).toBe(true);

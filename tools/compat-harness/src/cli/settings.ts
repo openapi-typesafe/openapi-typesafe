@@ -43,12 +43,13 @@ export const HARNESS_DEFAULTS = {
   fetchConcurrency: 8,
   workConcurrency: 4,
   /**
-   * Three times the slowest normal run, by the rule of ADR-029 (ADR-038, 2026-11-23). The slowest
-   * case is Microsoft Graph beta (74 MB, 1.1M lines of output): with openapi-typesafe its runs took
-   * 49 to 120 s on GitHub runners of one commit, and two runs of 120 s hit the old 120 s limit.
-   * 3 x 120 s = 360 s.
+   * Time limit of a generator run (ADR-038, 2026-11-23). A run with a reference (`--reference`,
+   * the golden label generated earlier on the same runner) gets three times the golden run of the
+   * same case, at least two minutes. A run without one (the golden runs) gets three times the
+   * slowest golden run measured on GitHub runners, Microsoft Graph beta at 72 s on 2026-11-19
+   * (3 x 72 = 216 s), rounded up to whole minutes.
    */
-  generatorTimeoutMs: 360_000,
+  generatorTimeLimits: { fallbackMs: 240_000, minimumMs: 120_000, referenceFactor: 3 },
   /** A run that hits the limit is started once more before it counts as timed out. */
   generatorTimeoutRetries: 1,
   /**
@@ -105,6 +106,8 @@ const SettingsSchema = z.object({
   cli: z.string().min(1).optional(),
   golden: z.string().min(1).optional(),
   candidate: z.string().min(1).optional(),
+  /** `generate` only: the label whose run of each case sets that case's time limit. */
+  reference: z.string().min(1).optional(),
   isTypeCheckEnabled: z.boolean().default(false),
   /**
    * `compare` and `report` only: leave the intentional differences out. They describe fixes of
@@ -113,7 +116,10 @@ const SettingsSchema = z.object({
   isExactComparison: z.boolean().default(false),
   isHashUpdateAllowed: z.boolean().default(false),
   concurrency: PositiveInteger.optional(),
-  /** Absent: the command default (generator runs or dependent steps). */
+  /**
+   * Absent: the command default. For `generate` it replaces the computed time limit of every run;
+   * for `dependents` it is the limit of each step.
+   */
   timeoutMs: PositiveInteger.optional(),
   /** Ids of the dependent projects to check; absent: every project of the manifest. */
   projects: z
@@ -140,6 +146,7 @@ const CLI_OPTIONS = {
   cli: { type: "string" },
   golden: { type: "string" },
   candidate: { type: "string" },
+  reference: { type: "string" },
   types: { type: "boolean" },
   exact: { type: "boolean" },
   "update-hashes": { type: "boolean" },
@@ -174,6 +181,7 @@ export function parseSettings(argv: readonly string[]): HarnessSettings {
     cli: values.cli,
     golden: values.golden,
     candidate: values.candidate,
+    reference: values.reference,
     isTypeCheckEnabled: values.types,
     isExactComparison: values.exact,
     isHashUpdateAllowed: values["update-hashes"],

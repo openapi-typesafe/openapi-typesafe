@@ -2,7 +2,8 @@ import type { CorpusEntry } from "../../domain/corpus-entry.ts";
 import { type CorpusShard, selectShard } from "../../domain/corpus-shard.ts";
 import { extractErrorExcerpt } from "../../domain/error-excerpt.ts";
 import type { GeneratorOptionSet } from "../../domain/option-matrix.ts";
-import { type GenerationResult, GenerationStatus, isNearTimeout } from "../../domain/run-result.ts";
+import { type GenerationResult, GenerationStatus } from "../../domain/run-result.ts";
+import { caseTimeLimitMs, isNearTimeout, type TimeLimitPolicy } from "../../domain/time-limits.ts";
 import { encodeJson } from "../codecs.ts";
 import { mapWithConcurrency } from "../concurrency.ts";
 import {
@@ -18,6 +19,7 @@ import type {
   GeneratorRunOutcome,
   Logger,
 } from "../ports.ts";
+import { caseKey } from "../stored-outputs.ts";
 
 export interface GenerateOutputsDependencies {
   readonly cache: FileStore;
@@ -34,7 +36,12 @@ export interface GenerateOutputsOptions {
   readonly shard?: CorpusShard;
   readonly optionSets: readonly GeneratorOptionSet[];
   readonly concurrency: number;
-  readonly timeoutMs: number;
+  readonly timeLimits: TimeLimitPolicy;
+  /**
+   * Durations of the reference runs by `caseKey` (the golden runs of the same cases, see
+   * `referenceDurations`); a case without one gets the fallback limit.
+   */
+  readonly referenceDurations: ReadonlyMap<string, number>;
   /**
    * How many more times a run that hit the time limit is started. One slow runner or a burst of
    * load on it can push a normal run over the limit once; a hang hits it every time.
@@ -51,6 +58,11 @@ function toStatus(outcome: GeneratorRunOutcome, isOutputWritten: boolean): Gener
   return outcome.exitCode === 0 && isOutputWritten ? GenerationStatus.Ok : GenerationStatus.Failed;
 }
 
+interface AttemptedRun {
+  readonly outcome: GeneratorRunOutcome;
+  readonly attemptCount: number;
+}
+
 /**
  * One generator run (writing `output`, a cache path), started again while it times out, at most
  * `retries` more times.
@@ -60,15 +72,15 @@ async function runRetryingTimeouts(
   run: GeneratorRun,
   output: string,
   retries: number,
-): Promise<GeneratorRunOutcome> {
-  for (let attempt = 0; ; attempt++) {
+): Promise<AttemptedRun> {
+  for (let attempt = 1; ; attempt++) {
     // A stale file from an earlier run must not make a failed run look successful.
     await cache.remove(output);
     const outcome = await runner.run(run);
-    if (!outcome.isTimedOut || attempt >= retries) {
-      return outcome;
+    if (!outcome.isTimedOut || attempt > retries) {
+      return { outcome, attemptCount: attempt };
     }
-    logger.warn("generation_timeout_retried", { output, attempt: attempt + 1 });
+    logger.warn("generation_timeout_retried", { output, attempt });
   }
 }
 
@@ -83,26 +95,31 @@ async function generateCase(
   { entry, optionSet }: GenerationCase,
 ): Promise<GenerationResult> {
   const base = { entryId: entry.id, optionSetId: optionSet.id };
+  const referenceMs = options.referenceDurations.get(caseKey(base));
+  const timeLimitMs = caseTimeLimitMs(options.timeLimits, referenceMs);
   const schema = documentPath(entry);
   if (!(await dependencies.cache.exists(schema))) {
-    return {
-      ...base,
-      status: GenerationStatus.Failed,
-      durationMs: 0,
-      errorExcerpt: MISSING_DOCUMENT_EXCERPT,
-    };
+    const status = GenerationStatus.Failed;
+    const errorExcerpt = MISSING_DOCUMENT_EXCERPT;
+    return { ...base, status, durationMs: 0, timeLimitMs, attemptCount: 0, errorExcerpt };
   }
   const output = outputPath(options.label, optionSet.id, entry.id);
   const run = {
     schemaPath: dependencies.cache.resolve(schema),
     outputPath: dependencies.cache.resolve(output),
     flags: optionSet.flags,
-    timeoutMs: options.timeoutMs,
+    timeoutMs: timeLimitMs,
   };
-  const outcome = await runRetryingTimeouts(dependencies, run, output, options.timeoutRetries);
+  const { outcome, attemptCount } = await runRetryingTimeouts(
+    dependencies,
+    run,
+    output,
+    options.timeoutRetries,
+  );
   const status = toStatus(outcome, await dependencies.cache.exists(output));
   const errorExcerpt = status === GenerationStatus.Ok ? "" : extractErrorExcerpt(outcome.stderr);
-  return { ...base, status, durationMs: outcome.durationMs, errorExcerpt };
+  const { durationMs } = outcome;
+  return { ...base, status, durationMs, timeLimitMs, attemptCount, errorExcerpt };
 }
 
 /** Record which shard the results directory holds, so `merge` can check that none is missing. */
@@ -132,13 +149,8 @@ export async function generateOutputs(
     const result = await generateCase(dependencies, options, generationCase);
     const log = result.status === GenerationStatus.Ok ? "info" : "warn";
     dependencies.logger[log]("generation_finished", { label: options.label, ...result });
-    if (isNearTimeout(result, options.timeoutMs)) {
-      const { timeoutMs } = options;
-      dependencies.logger.warn("generation_near_timeout", {
-        label: options.label,
-        ...result,
-        timeoutMs,
-      });
+    if (isNearTimeout(result)) {
+      dependencies.logger.warn("generation_near_timeout", { label: options.label, ...result });
     }
     return result;
   });

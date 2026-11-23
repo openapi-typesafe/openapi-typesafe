@@ -26,6 +26,8 @@ function result(entryId: string, status: GenerationStatus): GenerationResult {
     optionSetId: "default",
     status,
     durationMs: 1,
+    timeLimitMs: 120_000,
+    attemptCount: 1,
     errorExcerpt: "",
   };
 }

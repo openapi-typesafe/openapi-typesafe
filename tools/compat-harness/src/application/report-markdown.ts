@@ -3,10 +3,16 @@ import {
   GeneratedFileStatus,
   StepStatus,
 } from "../domain/dependent-result.ts";
+import {
+  SLOWER_WARNING_RATIO,
+  SPEED_RULE_MIN_GOLDEN_MS,
+  TOO_SLOW_RATIO,
+} from "../domain/generation-speed.ts";
 import { ComparisonStatus, type ComparisonSummary } from "../domain/run-result.ts";
 import type { CompatibilityReport, DependentsReport } from "./report.ts";
 
 const PERCENT_DIGITS = 2;
+const MS_PER_SECOND = 1000;
 /** Enough of a commit SHA to find it on GitHub. */
 const SHORT_COMMIT_LENGTH = 12;
 const STATUS_COLUMNS = Object.values(ComparisonStatus);
@@ -127,6 +133,27 @@ function expectedFailureList(results: readonly DependentResult[]): string[] {
   return expected.length === 0 ? [] : ["", "Expected failures:", "", ...expected];
 }
 
+const RATIO_DIGITS = 2;
+
+function slowerRunTable(report: CompatibilityReport): string[] {
+  if (report.slowerRuns.length === 0) {
+    return ["None."];
+  }
+  const header = ["Case", "Golden (ms)", "Candidate (ms)", "Ratio"];
+  return [
+    tableRow(header),
+    tableRow(header.map(() => "---")),
+    ...report.slowerRuns.map((run) =>
+      tableRow([
+        run.case,
+        run.goldenMs,
+        run.candidateMs,
+        `${(run.candidateMs / run.goldenMs).toFixed(RATIO_DIGITS)}x`,
+      ]),
+    ),
+  ];
+}
+
 /** A level-two section: a blank line, the heading, a blank line and the body. */
 function section(title: string, body: readonly string[]): string[] {
   return ["", `## ${title}`, "", ...body];
@@ -152,6 +179,13 @@ export function renderMarkdownReport(report: CompatibilityReport): string {
       ...intentionalDifferenceTable(report),
     ]),
     ...section("Differences and failures by category", failureTable(report)),
+    ...section("Slower than the golden", [
+      `Warnings: candidate runs more than ${SLOWER_WARNING_RATIO}x the golden run of the same ` +
+        `case, where the golden run takes at least ${SPEED_RULE_MIN_GOLDEN_MS / MS_PER_SECOND} s. ` +
+        `Above ${TOO_SLOW_RATIO}x a matching case is \`candidate-too-slow\` and fails the gate.`,
+      "",
+      ...slowerRunTable(report),
+    ]),
     ...section("Real projects", [
       "Open-source dependents run as they are and switched to openapi-typesafe by package name " +
         "only (ENGINEERING_PLAN 8.4). Same output compares the files they generate.",

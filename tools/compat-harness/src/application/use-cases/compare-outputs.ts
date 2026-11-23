@@ -1,3 +1,4 @@
+import { compareGenerationSpeed, GenerationSpeed } from "../../domain/generation-speed.ts";
 import type { IntentionalDifference } from "../../domain/intentional-differences.ts";
 import { isIntersectedEnumUnified } from "../../domain/intersected-enums.ts";
 import { isEnumMergeFixed } from "../../domain/merged-enums.ts";
@@ -7,7 +8,7 @@ import {
   type GenerationResult,
   GenerationStatus,
   isComparisonMismatch,
-  isComparisonTimeout,
+  isGateFailure,
 } from "../../domain/run-result.ts";
 import { isSharedEnumSplit } from "../../domain/shared-enums.ts";
 import { comparableTexts, compareComparableTexts } from "../../domain/text-comparison.ts";
@@ -121,28 +122,86 @@ async function compareTypes(
   return { status, differentTypeNames: added };
 }
 
+/** The status of a case whose golden or candidate run did not succeed; undefined when both did. */
+function failedRunStatus(
+  golden: GenerationResult,
+  candidate: GenerationResult | undefined,
+): ComparisonStatus | undefined {
+  if (golden.status === GenerationStatus.TimedOut) {
+    return ComparisonStatus.GoldenTimedOut;
+  }
+  if (golden.status !== GenerationStatus.Ok) {
+    return ComparisonStatus.GoldenFailed;
+  }
+  if (candidate?.status === GenerationStatus.TimedOut) {
+    return ComparisonStatus.CandidateTimedOut;
+  }
+  return candidate?.status === GenerationStatus.Ok ? undefined : ComparisonStatus.CandidateFailed;
+}
+
+/** A matching case whose candidate run is too slow against the golden run fails as too slow. */
+function applySpeedRule(
+  comparison: ComparisonResult,
+  golden: GenerationResult,
+  candidate: GenerationResult,
+): ComparisonResult {
+  const isTooSlow = compareGenerationSpeed(golden, candidate) === GenerationSpeed.TooSlow;
+  return isTooSlow && !isComparisonMismatch(comparison.status)
+    ? { ...comparison, status: ComparisonStatus.CandidateTooSlow }
+    : comparison;
+}
+
+/** A warning for a candidate run slower than `SLOWER_WARNING_RATIO` times the golden run. */
+function logSlowerRun(
+  logger: Logger,
+  golden: GenerationResult,
+  candidate: GenerationResult | undefined,
+): void {
+  if (candidate === undefined) {
+    return;
+  }
+  const speed = compareGenerationSpeed(golden, candidate);
+  if (speed !== GenerationSpeed.NotSlower) {
+    logger.warn("generation_slower_than_golden", {
+      entryId: golden.entryId,
+      optionSetId: golden.optionSetId,
+      goldenMs: golden.durationMs,
+      candidateMs: candidate.durationMs,
+    });
+  }
+}
+
+function baseResult(golden: GenerationResult) {
+  return {
+    entryId: golden.entryId,
+    optionSetId: golden.optionSetId,
+    differentTypeNames: [],
+    intentionalDifferenceIds: [],
+  };
+}
+
 async function compareCase(
   dependencies: CompareOutputsDependencies,
   options: CompareOutputsOptions,
   golden: GenerationResult,
   candidate: GenerationResult | undefined,
 ): Promise<ComparisonResult> {
-  const base = {
-    entryId: golden.entryId,
-    optionSetId: golden.optionSetId,
-    differentTypeNames: [],
-    intentionalDifferenceIds: [],
-  };
-  const noDifference = { firstDifferentLine: null, differentLineCount: 0 };
-  if (golden.status !== GenerationStatus.Ok) {
-    return { ...base, ...noDifference, status: ComparisonStatus.GoldenFailed };
+  const failed = failedRunStatus(golden, candidate);
+  if (failed !== undefined || candidate === undefined) {
+    const status = failed ?? ComparisonStatus.CandidateFailed;
+    return { ...baseResult(golden), firstDifferentLine: null, differentLineCount: 0, status };
   }
-  if (candidate?.status === GenerationStatus.TimedOut) {
-    return { ...base, ...noDifference, status: ComparisonStatus.CandidateTimedOut };
-  }
-  if (candidate?.status !== GenerationStatus.Ok) {
-    return { ...base, ...noDifference, status: ComparisonStatus.CandidateFailed };
-  }
+  const comparison = await compareOutputTexts(dependencies, options, golden, candidate);
+  return applySpeedRule(comparison, golden, candidate);
+}
+
+async function compareOutputTexts(
+  dependencies: CompareOutputsDependencies,
+  options: CompareOutputsOptions,
+  golden: GenerationResult,
+  candidate: GenerationResult,
+): Promise<ComparisonResult> {
+  const base = baseResult(golden);
   const goldenText = await readOutput(dependencies.cache, options.goldenLabel, golden);
   const candidateText = await readOutput(dependencies.cache, options.candidateLabel, candidate);
   const texts = comparableTexts(goldenText, candidateText, dependencies.intentionalDifferences);
@@ -194,21 +253,16 @@ export async function compareOutputs(
     goldenResults,
     options.concurrency,
     async (golden) => {
-      const comparison = await compareCase(
-        dependencies,
-        options,
-        golden,
-        candidatesByCase.get(caseKey(golden)),
-      );
-      const isFailure =
-        isComparisonMismatch(comparison.status) || isComparisonTimeout(comparison.status);
-      const log = isFailure ? "warn" : "info";
+      const candidate = candidatesByCase.get(caseKey(golden));
+      const comparison = await compareCase(dependencies, options, golden, candidate);
+      const log = isGateFailure(comparison.status) ? "warn" : "info";
       dependencies.logger[log]("comparison_finished", {
         entryId: comparison.entryId,
         optionSetId: comparison.optionSetId,
         status: comparison.status,
         differentLineCount: comparison.differentLineCount,
       });
+      logSlowerRun(dependencies.logger, golden, candidate);
       return comparison;
     },
   );

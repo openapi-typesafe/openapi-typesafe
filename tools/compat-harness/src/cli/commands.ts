@@ -10,7 +10,12 @@ import { decodeDependentsManifest } from "../application/dependents-codecs.ts";
 import { REPOSITORY_PATHS } from "../application/layout.ts";
 import { buildManifest } from "../application/use-cases/build-manifest.ts";
 import { checkDependents } from "../application/use-cases/check-dependents.ts";
-import { checkGate, type GateCount } from "../application/use-cases/check-gate.ts";
+import {
+  checkGate,
+  countComparisonGate,
+  countOptInGate,
+  isGateCountClean,
+} from "../application/use-cases/check-gate.ts";
 import { checkOptInOutputs } from "../application/use-cases/check-opt-in-outputs.ts";
 import { compareOutputs } from "../application/use-cases/compare-outputs.ts";
 import { FetchStatus, fetchCorpus } from "../application/use-cases/fetch-corpus.ts";
@@ -32,15 +37,13 @@ import {
   intentionalDifferences,
 } from "../domain/intentional-differences.ts";
 import type { CorpusManifest } from "../domain/manifest.ts";
-import { isOptInRegression, isOptInTimeout, summarizeOptInChecks } from "../domain/opt-in-check.ts";
+import { summarizeOptInChecks } from "../domain/opt-in-check.ts";
 import { buildOptInOptionSets, selectOptionSets } from "../domain/option-matrix.ts";
-import {
-  GenerationStatus,
-  isComparisonMismatch,
-  isComparisonTimeout,
-  isNearTimeout,
-} from "../domain/run-result.ts";
+import { GenerationStatus } from "../domain/run-result.ts";
+import { isNearTimeout } from "../domain/time-limits.ts";
 import type { HarnessContainer } from "./container.ts";
+import { describeComparisonCount, describeCount } from "./gate-lines.ts";
+import { generatorTimeLimits, readReferenceDurations } from "./generation-limits.ts";
 import { HARNESS_DEFAULTS, HarnessCommand, requireOption } from "./settings.ts";
 import { printLine } from "./terminal.ts";
 
@@ -111,7 +114,6 @@ async function runGenerate(container: HarnessContainer): Promise<ExitCode> {
   const cliPath = container.resolvePath(
     requireOption(settings.cli, "cli", HarnessCommand.Generate),
   );
-  const timeoutMs = settings.timeoutMs ?? HARNESS_DEFAULTS.generatorTimeoutMs;
   const results = await generateOutputs(
     { cache: container.cache, runner: new CliGeneratorRunner(cliPath), logger: container.logger },
     {
@@ -120,14 +122,15 @@ async function runGenerate(container: HarnessContainer): Promise<ExitCode> {
       ...(settings.shard === undefined ? {} : { shard: settings.shard }),
       optionSets: selectOptionSets(settings.optionSets),
       concurrency: settings.concurrency ?? HARNESS_DEFAULTS.workConcurrency,
-      timeoutMs,
+      timeLimits: generatorTimeLimits(settings.timeoutMs),
+      referenceDurations: await readReferenceDurations(container),
       timeoutRetries: HARNESS_DEFAULTS.generatorTimeoutRetries,
     },
   );
   const counts = Object.values(GenerationStatus).map(
     (status) => `${status}=${results.filter((r) => r.status === status).length}`,
   );
-  const nearTimeout = results.filter((result) => isNearTimeout(result, timeoutMs)).length;
+  const nearTimeout = results.filter(isNearTimeout).length;
   printLine(`Generate: ${counts.join(" ")} near-time-limit=${nearTimeout}`);
   // Failing documents are expected in a real-world corpus, so generation itself always succeeds.
   return 0;
@@ -159,16 +162,9 @@ async function runCompare(container: HarnessContainer): Promise<ExitCode> {
       concurrency: settings.concurrency ?? HARNESS_DEFAULTS.workConcurrency,
     },
   );
-  const mismatches = comparisons.filter((comparison) =>
-    isComparisonMismatch(comparison.status),
-  ).length;
-  const timedOut = comparisons.filter((comparison) =>
-    isComparisonTimeout(comparison.status),
-  ).length;
-  printLine(
-    `Compare: ${comparisons.length} cases, ${mismatches} mismatches, ${timedOut} timed out`,
-  );
-  return mismatches === 0 && timedOut === 0 ? 0 : 1;
+  const count = countComparisonGate(comparisons);
+  printLine(`Compare: ${describeComparisonCount(count)}`);
+  return isGateCountClean(count) ? 0 : 1;
 }
 
 /** Every opt-in option set found in the label's results is checked; `--option-sets` is not read. */
@@ -190,12 +186,9 @@ async function runCheckOptIn(container: HarnessContainer): Promise<ExitCode> {
     const parts = Object.entries(counts).map(([status, count]) => `${status}=${count}`);
     printLine(`Opt-in ${optionSetId}: ${parts.join(" ")}`);
   }
-  const regressions = checks.filter((check) => isOptInRegression(check.status)).length;
-  const timedOut = checks.filter((check) => isOptInTimeout(check.status)).length;
-  printLine(
-    `Check opt-in: ${checks.length} cases, ${regressions} regressions, ${timedOut} timed out`,
-  );
-  return regressions === 0 && timedOut === 0 ? 0 : 1;
+  const count = countOptInGate(checks);
+  printLine(`Check opt-in: ${describeCount(count, "regressions")}`);
+  return isGateCountClean(count) ? 0 : 1;
 }
 
 async function runReport(container: HarnessContainer): Promise<ExitCode> {
@@ -270,17 +263,14 @@ async function runMerge(container: HarnessContainer): Promise<ExitCode> {
   return 0;
 }
 
-const describeCount = (count: GateCount, failures: string): string =>
-  `${count.caseCount} cases, ${count.failureCount} ${failures}, ${count.timedOutCount} timed out`;
-
-/** Exit code 1 on a mismatch or an opt-in regression; `--label` adds the opt-in check. */
+/** Exit code 1 on any gate failure (`isGateCountClean`); `--label` adds the opt-in check. */
 async function runGate(container: HarnessContainer): Promise<ExitCode> {
   const { label } = container.settings;
   const verdict = await checkGate(container.cache, {
     ...readLabels(container, HarnessCommand.Gate),
     ...(label === undefined ? {} : { optInLabel: label }),
   });
-  printLine(`Gate compare: ${describeCount(verdict.comparison, "mismatches")}`);
+  printLine(`Gate compare: ${describeComparisonCount(verdict.comparison)}`);
   if (verdict.optIn !== null) {
     printLine(`Gate opt-in: ${describeCount(verdict.optIn, "regressions")}`);
   }

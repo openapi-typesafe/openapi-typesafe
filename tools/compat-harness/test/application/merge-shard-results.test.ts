@@ -53,7 +53,8 @@ async function runCompat(shard?: CorpusShard): Promise<InMemoryFileStore> {
         ...(shard === undefined ? {} : { shard }),
         optionSets,
         concurrency: 2,
-        timeoutMs: 1_000,
+        timeLimits: { fallbackMs: 1_000, minimumMs: 1_000, referenceFactor: 3 },
+        referenceDurations: new Map<string, number>(),
         timeoutRetries: 1,
       },
     );

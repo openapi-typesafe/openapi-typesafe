@@ -37,13 +37,13 @@ harness() {
   node --max-old-space-size="${HARNESS_HEAP_MB}" src/cli/main.ts "$@"
 }
 
-# generate <label> <cli> <option-sets>
+# generate <label> <cli> <option-sets> [extra generate options]
 generate() {
   if [[ -n "${SHARD}" ]]; then
     harness generate --label "$1" --cli "$2" --corpus "${CORPUS}" --option-sets "$3" \
-      --shard "${SHARD}"
+      --shard "${SHARD}" "${@:4}"
   else
-    harness generate --label "$1" --cli "$2" --corpus "${CORPUS}" --option-sets "$3"
+    harness generate --label "$1" --cli "$2" --corpus "${CORPUS}" --option-sets "$3" "${@:4}"
   fi
 }
 
@@ -59,7 +59,9 @@ generate "${FORK_BASE_LABEL}" "${GENERATORS_DIR}/fork-base/packages/openapi-type
   "${OPTION_SETS}"
 generate "${UPSTREAM_LABEL}" \
   "${GENERATORS_DIR}/upstream-7.13.0/node_modules/openapi-typescript/bin/cli.js" "${OPTION_SETS}"
-generate "${CURRENT_LABEL}" "${CURRENT_CLI}" "${OPTION_SETS}"
+# The fork-base run of each case, earlier in this job on the same runner, sets the time limit of
+# the current build's run of that case (ADR-038, 2026-11-23).
+generate "${CURRENT_LABEL}" "${CURRENT_CLI}" "${OPTION_SETS}" --reference "${FORK_BASE_LABEL}"
 
 status=0
 # Release gate: the current code must match the fork base. Findings are reported, not fatal, so the
@@ -77,7 +79,7 @@ report "${UPSTREAM_LABEL}" "${FORK_BASE_LABEL}" --exact
 # Opt-in flags: the golden generators do not have them, so the current build is checked against its
 # own output without the flag. Only with the whole matrix, to keep the per-PR run short.
 if [[ "${OPTION_SETS}" == "all" ]]; then
-  generate "${OPT_IN_LABEL}" "${CURRENT_CLI}" opt-in
+  generate "${OPT_IN_LABEL}" "${CURRENT_CLI}" opt-in --reference "${FORK_BASE_LABEL}"
   harness check-opt-in --label "${OPT_IN_LABEL}" || { accept_findings $?; status=1; }
 fi
 exit "${status}"

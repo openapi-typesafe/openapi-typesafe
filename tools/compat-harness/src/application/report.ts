@@ -3,6 +3,11 @@ import {
   type DependentsSummary,
   summarizeDependents,
 } from "../domain/dependent-result.ts";
+import {
+  compareGenerationSpeed,
+  GenerationSpeed,
+  TOO_SLOW_RATIO,
+} from "../domain/generation-speed.ts";
 import type { IntentionalDifference } from "../domain/intentional-differences.ts";
 import { compareOrdinal } from "../domain/ordering.ts";
 import {
@@ -24,6 +29,13 @@ export interface FailureGroup {
   readonly examples: readonly string[];
 }
 
+/** A case whose candidate run took longer than the golden's by the warning ratio or more. */
+export interface SlowerRun {
+  readonly case: string;
+  readonly goldenMs: number;
+  readonly candidateMs: number;
+}
+
 /** An intentional difference of the catalog and the cases whose golden text it rewrote. */
 export interface IntentionalDifferenceUse {
   readonly id: string;
@@ -41,6 +53,8 @@ export interface CompatibilityReport {
   readonly byOptionSet: Readonly<Record<string, ComparisonSummary>>;
   readonly failureGroups: readonly FailureGroup[];
   readonly intentionalDifferences: readonly IntentionalDifferenceUse[];
+  /** Warnings: candidate runs slower than the golden's (`GenerationSpeed`), slowest ratio first. */
+  readonly slowerRuns: readonly SlowerRun[];
   /** Real projects of ENGINEERING_PLAN 8.4; null when the `dependents` command has not run. */
   readonly dependents: DependentsReport | null;
   readonly comparisons: readonly ComparisonResult[];
@@ -70,19 +84,33 @@ const DIFFERENT_TEXT_REASON = "text differs (types not checked)";
 const TYPES_ADDED_REASON = "every golden type kept; new exported types";
 const GOLDEN_INVALID_REASON = "golden output does not compile; candidate has no more errors";
 const UNKNOWN_REASON = "no error output";
-const TIMED_OUT_REASON = "candidate generator hit the time limit twice";
+const TOO_SLOW_REASON = `candidate run more than ${TOO_SLOW_RATIO}x the golden run`;
+const MS_PER_SECOND = 1000;
 
 const caseKey = (result: { optionSetId: string; entryId: string }): string =>
   `${result.optionSetId}/${result.entryId}`;
+
+/** The generation results of both labels by `caseKey`. */
+interface CaseRuns {
+  readonly golden: ReadonlyMap<string, GenerationResult>;
+  readonly candidate: ReadonlyMap<string, GenerationResult>;
+}
 
 function firstLine(text: string): string {
   return text.split("\n")[0]?.trim() || UNKNOWN_REASON;
 }
 
-function reasonOf(
-  comparison: ComparisonResult,
-  errors: ReadonlyMap<string, string>,
-): string | undefined {
+/** The reason of a timeout, from what the run recorded: its limit and how often it was started. */
+function timeoutReason(run: GenerationResult | undefined): string {
+  if (run === undefined) {
+    return UNKNOWN_REASON;
+  }
+  const seconds = Math.round(run.timeLimitMs / MS_PER_SECOND);
+  return `hit the time limit of ${seconds} s on every attempt (attempts: ${run.attemptCount})`;
+}
+
+function reasonOf(comparison: ComparisonResult, runs: CaseRuns): string | undefined {
+  const key = caseKey(comparison);
   switch (comparison.status) {
     case ComparisonStatus.Identical:
     case ComparisonStatus.TypeIdentical:
@@ -95,25 +123,27 @@ function reasonOf(
       return comparison.differentTypeNames.length > 0
         ? DIFFERENT_TYPES_REASON
         : DIFFERENT_TEXT_REASON;
+    case ComparisonStatus.CandidateTooSlow:
+      return TOO_SLOW_REASON;
+    case ComparisonStatus.GoldenTimedOut:
+      return timeoutReason(runs.golden.get(key));
     case ComparisonStatus.CandidateTimedOut:
-      return TIMED_OUT_REASON;
+      return timeoutReason(runs.candidate.get(key));
     case ComparisonStatus.GoldenFailed:
+      return firstLine(runs.golden.get(key)?.errorExcerpt ?? "");
     case ComparisonStatus.CandidateFailed:
-      return firstLine(errors.get(`${comparison.status}:${caseKey(comparison)}`) ?? "");
+      return firstLine(runs.candidate.get(key)?.errorExcerpt ?? "");
   }
 }
 
 function groupFailures(input: ReportInput): FailureGroup[] {
-  const errors = new Map<string, string>();
-  for (const result of input.goldenResults) {
-    errors.set(`${ComparisonStatus.GoldenFailed}:${caseKey(result)}`, result.errorExcerpt);
-  }
-  for (const result of input.candidateResults) {
-    errors.set(`${ComparisonStatus.CandidateFailed}:${caseKey(result)}`, result.errorExcerpt);
-  }
+  const runs = {
+    golden: new Map(input.goldenResults.map((result) => [caseKey(result), result])),
+    candidate: new Map(input.candidateResults.map((result) => [caseKey(result), result])),
+  };
   const groups = new Map<string, { status: ComparisonStatus; reason: string; cases: string[] }>();
   for (const comparison of input.comparisons) {
-    const reason = reasonOf(comparison, errors);
+    const reason = reasonOf(comparison, runs);
     if (reason === undefined) {
       continue;
     }
@@ -152,6 +182,27 @@ function describeIntentionalDifferences(input: ReportInput): IntentionalDifferen
   });
 }
 
+function findSlowerRuns(input: ReportInput): SlowerRun[] {
+  const candidates = new Map(input.candidateResults.map((result) => [caseKey(result), result]));
+  return input.goldenResults
+    .flatMap((golden) => {
+      const candidate = candidates.get(caseKey(golden));
+      const isSlower =
+        candidate !== undefined &&
+        compareGenerationSpeed(golden, candidate) !== GenerationSpeed.NotSlower;
+      return isSlower
+        ? [
+            {
+              case: caseKey(golden),
+              goldenMs: golden.durationMs,
+              candidateMs: candidate.durationMs,
+            },
+          ]
+        : [];
+    })
+    .sort((left, right) => right.candidateMs / right.goldenMs - left.candidateMs / left.goldenMs);
+}
+
 function summarizeByOptionSet(
   comparisons: readonly ComparisonResult[],
 ): Record<string, ComparisonSummary> {
@@ -174,6 +225,7 @@ export function buildCompatibilityReport(input: ReportInput): CompatibilityRepor
     byOptionSet: summarizeByOptionSet(input.comparisons),
     failureGroups: groupFailures(input),
     intentionalDifferences: describeIntentionalDifferences(input),
+    slowerRuns: findSlowerRuns(input),
     dependents:
       input.dependents === undefined
         ? null
