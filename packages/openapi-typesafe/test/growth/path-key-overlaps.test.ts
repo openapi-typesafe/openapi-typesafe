@@ -1,28 +1,37 @@
 import { describe, expect, it } from "vitest";
 import { candidateKeys } from "../../src/application/transform/document/path-key-candidates.js";
 import {
-  coveringTemplateKeys,
+  checkedKeyOf,
+  coveringCheckedKeys,
+  keyShapesOf,
   type PathKey,
   type PathKeyPart,
 } from "../../src/application/transform/document/path-key-overlaps.js";
-import type { TemplateShape } from "../../src/application/transform/document/template-key-match.js";
 import { countingReads, growthRatio, LINEAR_GROWTH_LIMIT } from "./counting-reads.js";
 
 /**
  * `coveringTemplateKeys` checks each template against the keys `candidateKeys` gives it, and only
  * those. These guards count, at two sizes, the reads `candidateKeys` makes of the keys' shapes,
- * which is the walk over the candidates, and the candidates it gives, which is the checks
- * `coveringTemplateKeys` makes. Each shape is one that a walk over every key under a shared text
- * makes quadratic.
+ * which is the walk over the candidates, the candidates it gives, and the reads the overlap check
+ * makes of the checked keys, which a check of every key against every template makes quadratic.
+ * Each shape is one that a walk over every key under a shared text makes quadratic.
  */
 
-const template = (...texts: string[]): TemplateShape[] => [
-  { texts, types: texts.slice(1).map(() => "string" as const) },
-];
-const literal = (url: string): TemplateShape[] => [{ texts: [url], types: [] }];
+const STRING_SLOT: PathKeyPart = { kind: "placeholder", type: "string" };
+
+/** A template with a `${string}` between each two texts; empty texts are left out. */
+function template(...texts: string[]): PathKey {
+  const parts = texts.flatMap((text, at): PathKeyPart[] => [
+    ...(at === 0 ? [] : [STRING_SLOT]),
+    ...(text === "" ? [] : [{ kind: "text" as const, text }]),
+  ]);
+  return { kind: "template", parts };
+}
+
+const literal = (url: string): PathKey => ({ kind: "literal", url });
 
 /** Pairs of a template and the one literal it covers, by number. */
-type KeyPairs = (at: number) => [TemplateShape[], TemplateShape[]];
+type KeyPairs = (at: number) => [PathKey, PathKey];
 
 const SHAPES: Record<string, KeyPairs> = {
   // `/users/${string}/p<at>`: one first text, as on Microsoft Graph.
@@ -38,18 +47,25 @@ const SHAPES: Record<string, KeyPairs> = {
   "a last placeholder": (at) => [template("/users/", `/r${at}/`, ""), literal(`/users/x/r${at}/y`)],
 };
 
-function keysOf(pairs: KeyPairs, size: number): TemplateShape[][] {
+function keysOf(pairs: KeyPairs, size: number): PathKey[] {
   return Array.from({ length: size }, (_, at) => pairs(at)).flat();
 }
 
-/** The reads of the keys and the candidates of every template, for `size` pairs. */
+/** The reads of the key shapes and the candidates of every template, for `size` pairs. */
 function walk(pairs: KeyPairs, size: number) {
-  const keys = countingReads(keysOf(pairs, size));
-  const candidatesOf = candidateKeys(keys.value);
+  const shapes = countingReads(keysOf(pairs, size).map(keyShapesOf));
+  const candidatesOf = candidateKeys(shapes.value);
   const candidates = keysOf(pairs, size)
     .filter((_, at) => at % 2 === 0)
-    .map((targets) => candidatesOf(targets));
-  return { reads: keys.reads(), candidates };
+    .map((key) => candidatesOf(keyShapesOf(key)));
+  return { reads: shapes.reads(), candidates };
+}
+
+/** The reads of the checked keys and the covering keys, for `size` pairs. */
+function cover(pairs: KeyPairs, size: number) {
+  const checked = countingReads(keysOf(pairs, size).map(checkedKeyOf));
+  const covering = coveringCheckedKeys(checked.value);
+  return { reads: checked.reads(), covering };
 }
 
 describe("path key overlaps growth", () => {
@@ -65,16 +81,10 @@ describe("path key overlaps growth", () => {
 
       expect(growthRatio(candidatesAt)).toBeLessThan(LINEAR_GROWTH_LIMIT);
     });
+
+    it(`coveringCheckedKeys of templates with ${name} reads the checked keys linearly`, () => {
+      expect([...cover(pairs, 3).covering]).toEqual([0, 2, 4]);
+      expect(growthRatio((size) => cover(pairs, size).reads)).toBeLessThan(LINEAR_GROWTH_LIMIT);
+    });
   }
-
-  it("coveringTemplateKeys of templates with a last placeholder finds each covered literal", () => {
-    const STRING_SLOT: PathKeyPart = { kind: "placeholder", type: "string" };
-    const text = (value: string): PathKeyPart => ({ kind: "text", text: value });
-    const keys = Array.from({ length: 2_000 }, (_, at): PathKey[] => [
-      { kind: "template", parts: [text("/users/"), STRING_SLOT, text(`/r${at}/`), STRING_SLOT] },
-      { kind: "literal", url: `/users/x/r${at}/y` },
-    ]).flat();
-
-    expect(coveringTemplateKeys(keys).size).toBe(2_000);
-  });
 });

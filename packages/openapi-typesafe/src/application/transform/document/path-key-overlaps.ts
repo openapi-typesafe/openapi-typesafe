@@ -95,14 +95,14 @@ function checkedShapes(key: PathKey, shapes: readonly TemplateShape[]): readonly
 }
 
 /** A checked key: the key, the shapes TypeScript checks, and its template identity. */
-interface CheckedKey {
+export interface CheckedKey {
   readonly key: PathKey;
   readonly shapes: readonly TemplateShape[];
   /** The key types written as one string, for templates; null for a literal. */
   readonly template: string | null;
 }
 
-function checkedKeyOf(key: PathKey): CheckedKey {
+export function checkedKeyOf(key: PathKey): CheckedKey {
   const shapes = keyShapesOf(key);
   const template = key.kind === "template" ? JSON.stringify(shapes) : null;
   return { key, shapes: checkedShapes(key, shapes), template };
@@ -135,7 +135,18 @@ export function coveringTemplateKeys(
   keys: readonly PathKey[],
   isRejected: CoverRejection = EVERY_COVER_REJECTED,
 ): ReadonlySet<number> {
-  const checked = keys.map(checkedKeyOf);
+  return coveringCheckedKeys(keys.map(checkedKeyOf), isRejected);
+}
+
+/**
+ * `coveringTemplateKeys` of keys already checked. Each template reads only the checked keys that
+ * `candidateKeys` gives it, so the work grows with the keys and their candidates, not with every
+ * pair of keys.
+ */
+export function coveringCheckedKeys(
+  checked: readonly CheckedKey[],
+  isRejected: CoverRejection = EVERY_COVER_REJECTED,
+): ReadonlySet<number> {
   const repeated = repeatedTemplates(checked);
   const candidatesOf = candidateKeys(checked.map(({ shapes }) => shapes));
   const covering = new Set<number>();
