@@ -15,6 +15,10 @@ import {
 
 /** The operators, longest first, so `::=` is not read as `:` then `:=`. */
 const OPERATORS = [":::=", "::=", ":=", "+=", "?=", "!=", "="];
+/** The first characters of the operators: only there can an operator start. */
+const OPERATOR_STARTS: ReadonlySet<string> = new Set(
+  OPERATORS.map((operator) => operator.charAt(0)),
+);
 const DEFAULT_OPERATOR = "=";
 /** A continued line break with the blanks around it, which make reads as one blank. */
 const CONTINUATION_RE = /[ \t]*\\\n[ \t]*/g;
@@ -33,8 +37,13 @@ export interface MakeDefinition {
   readonly valueStart: number;
 }
 
+/** The operator at `index`; most characters of a name start none, so they are passed first. */
 const operatorAt = (text: string, index: number, end: number): string | undefined =>
-  OPERATORS.find((operator) => text.startsWith(operator, index) && index + operator.length <= end);
+  OPERATOR_STARTS.has(text[index] ?? "")
+    ? OPERATORS.find(
+        (operator) => text.startsWith(operator, index) && index + operator.length <= end,
+      )
+    : undefined;
 
 /** The variable definition that a part of a line is, or undefined. */
 export function variableDefinition(text: string, range: TextRange): MakeDefinition | undefined {

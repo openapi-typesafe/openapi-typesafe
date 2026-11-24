@@ -57,15 +57,53 @@ const FOLDERS_RE = /^.*[/\\]/;
 const entryWord = (word: ShellWord | undefined): string | undefined =>
   word === undefined ? undefined : withoutWindowsSuffix(word.value.replace(FOLDERS_RE, ""));
 
+/** The entry name of the word at an index of a command. */
+type EntryNameAt = (at: number) => string | undefined;
+
+/**
+ * The entry names of a command's words, each read once on first use: every launcher and
+ * installer entry is matched against the same words, which a Makefile reads for each command.
+ */
+function entryNames(words: ShellCommand): EntryNameAt {
+  const names = new Map<number, string | undefined>();
+  return (at) => {
+    if (!names.has(at)) {
+      names.set(at, entryWord(words[at]));
+    }
+    return names.get(at);
+  };
+}
+
+/** A launcher or installer: the words that start it. */
+interface Entry {
+  readonly words: readonly string[];
+}
+
+/**
+ * The entries by their first word, each group in the order of the list, so `pnpm dlx` still
+ * comes before `pnpm`. A command is matched against the few entries its word can start.
+ */
+function byFirstWord<T extends Entry>(entries: readonly T[]): ReadonlyMap<string, readonly T[]> {
+  const groups = new Map<string, T[]>();
+  for (const entry of entries) {
+    const first = entry.words[0] ?? "";
+    groups.set(first, [...(groups.get(first) ?? []), entry]);
+  }
+  return groups;
+}
+
+const INSTALLERS_BY_FIRST_WORD = byFirstWord(INSTALLERS);
+const LAUNCHERS_BY_FIRST_WORD = byFirstWord(LAUNCHERS);
+
 /** The first entry whose words start the command at `index`. */
-function matchingPrefix<T extends { readonly words: readonly string[] }>(
-  entries: readonly T[],
-  words: ShellCommand,
+function matchingPrefix<T extends Entry>(
+  entries: ReadonlyMap<string, readonly T[]>,
+  nameAt: EntryNameAt,
   index: number,
 ): T | undefined {
-  return entries.find((entry) =>
-    entry.words.every((name, offset) => entryWord(words[index + offset]) === name),
-  );
+  return entries
+    .get(nameAt(index) ?? "")
+    ?.find((entry) => entry.words.every((name, offset) => nameAt(index + offset) === name));
 }
 
 /** An option with its value in the same word (`--package=x`): the package it names, if any. */
@@ -118,14 +156,15 @@ const installArguments = (words: ShellCommand, start: number): PackageWord[] =>
 /** The roles of the words of one simple command. */
 export function commandRoles(words: ShellCommand): CommandRoles {
   const packages: PackageWord[] = [];
+  const nameAt = entryNames(words);
   let index = skipAssignments(words, 0);
   while (index < words.length) {
-    const installer = matchingPrefix(INSTALLERS, words, index);
+    const installer = matchingPrefix(INSTALLERS_BY_FIRST_WORD, nameAt, index);
     if (installer !== undefined) {
       packages.push(...installArguments(words, index + installer.words.length));
       return { program: undefined, packages };
     }
-    const launcher = matchingPrefix(LAUNCHERS, words, index);
+    const launcher = matchingPrefix(LAUNCHERS_BY_FIRST_WORD, nameAt, index);
     if (launcher === undefined) {
       return { program: index, packages };
     }
