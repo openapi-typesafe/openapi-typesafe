@@ -381,8 +381,8 @@ can tell, the scan reads as it does: a URL with no secret shows as it is.
    next list item, `'],['`) is left to the text.
 2. Every URL start the loader's rule accepts is read, also one inside another URL, and so is every
    `:` with a `/` or `\` after it (`node:/x`, `a://h`): such text may name an authority. A drive
-   is not (`C:\x`, `C:/x`, also in `file:///C:/x`: one letter, then one slash or backslash and no
-   other). A scheme the loader reads without `//` (`http:`, `https:`, `file:`) starts a URL
+   is not (`C:\x`, `C:/x`, `C:\\x` as JSON escapes it, also in `file:///C:/x`: one letter, then
+   one slash or backslash, or an escaped backslash, and no other). A scheme the loader reads without `//` (`http:`, `https:`, `file:`) starts a URL
    wherever it stands, also glued to a word, a digit or `%40` before it (`yhttp:\\h`, `1http:\\h`,
    `-https:h`): text glued to a URL must not hide it. So do `ws:`, `wss:` and `ftp:` with a slash
    after them (`LNws://u:p@h`, which the scheme of the whole word, `lnws:`, reads as a path).
@@ -486,12 +486,20 @@ every error kind with a location (`ref`, `refs[].ref` and `refs[].source`, `sour
 `configPath`, the `text` of `SCHEMA_SOURCE_INVALID`) a second URL with user info after a space
 and glued, and checks that `details` hides it as the message does; it fails on the fifth draft.
 
-One letter before two slashes or backslashes (`c://tok:…@h/x`) is a URL with an authority in both
-rules: free text read it as one (a bare `:/`), the one-location rule as a path (also in rc.16), so
-the two disagreed. Now the one-location rule reads it as free text does, as an authority that does
-not parse: its user info runs to the last `@` before the query (`c://u@h/a@b` shows `c://***@b`),
-as rc.16 hid it in messages. A drive is one letter and one slash or backslash (`C:\x`, `C:/x`).
-The rule-agreement property test generates one-letter schemes too.
+One letter before `//` is a URL scheme by the loader's rule (`hasUrlScheme`), as a longer scheme
+is: `c://h/x`, `C://h/x` and `c:///x` are URLs of the scheme `c:`, which the generator does not
+read, so a root or a `$ref` written so is refused (`Refused to load c://***@h/x.yaml`) with a hint
+to write a Windows path as `C:/specs/a.yaml` or `file:///C:/specs/a.yaml`. Before, the loader read
+such text as a path, and a secret in it showed in the loader's file error; so `C://specs/a.yaml`,
+a drive with a doubled slash, is no longer read as a Windows path. Free text reads such a URL as a
+bare `:/` whose authority does not parse, as rc.16 did, and the one-location rule reads a
+one-letter scheme the same way: its user info runs to the last `@` before the query
+(`c://u@h/a@b` shows `c://***@b`). A drive is one letter, then one slash or backslash or a
+backslash escaped as JSON and quoted YAML write it (`C:\x`, `C:/x`, `C:\\x`), and then no other
+separator; it stays a path for the loader and in both rules. One letter before two other
+separators (`c:/\x`, `c:\/x`, `c:\\\x`) is neither: the loader reads it as a path, free text as a
+bare `:/`. The rule-agreement property test generates one-letter schemes, and the unchanged-text
+property test generates escaped drive paths.
 
 Test gap of the third draft: the property test ran the backstop on the output of
 `redactUrlSecrets`, which already holds the backstop's ranges, so it could not fail: with the scan's

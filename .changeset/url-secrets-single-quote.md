@@ -24,7 +24,13 @@ cases:
 
 A URL with no secret shows as it is, however many `@` its path holds
 (`https://unpkg.com/@scope/pkg@1.0.0/openapi.yaml`), and so does a Windows or POSIX path
-(`C:\Users\me\node_modules\@scope\x.yaml`). A last check over every such text hides any user
+(`C:\Users\me\node_modules\@scope\x.yaml`, also with backslashes escaped as in JSON,
+`C:\\Users\\me\\@scope\\x.yaml`).
+
+One letter before `//` is now a URL scheme, as a longer scheme is: a root or a `$ref` written
+`c://…`, `C://…` or `c:///…` is refused as a URL the generator does not read, with its secrets
+hidden and a hint to write a Windows path as `C:/specs/a.yaml` or `file:///C:/specs/a.yaml`. So
+`C://specs/a.yaml`, a drive with a doubled slash, is no longer read as a Windows path. A last check over every such text hides any user
 info and any query after a URL that is still shown, so a URL written in an unusual way can only
 show less.
 
