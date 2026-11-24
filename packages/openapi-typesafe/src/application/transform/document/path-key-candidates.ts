@@ -91,11 +91,12 @@ function canFit(source: TemplateShape, target: TemplateShape): boolean {
 }
 
 /**
- * A separator of words: any code unit but an ASCII letter or digit. Any set of separators keeps
- * the conditions below exact; this one splits `/`, `-`, `.`, `(`, `=` and `,`, which is where the
- * texts of path templates, OData keys among them, differ.
+ * A separator of words: an ASCII code unit that is no letter or digit. Any set of separators
+ * keeps the conditions below exact; this one splits `/`, `-`, `.`, `(`, `=` and `,`, which is
+ * where the texts of path templates, OData keys among them, differ. Every other code unit is
+ * part of a word, so words in other scripts (`/a/{x}/кнвг/{y}`) tell templates apart as well.
  */
-const SEPARATOR = /[^0-9A-Za-z]/;
+const SEPARATOR = /[^0-9A-Za-z\u0080-\uFFFF]/;
 
 /**
  * The inner words of a text: the parts between two of its separators. A key type fits a template

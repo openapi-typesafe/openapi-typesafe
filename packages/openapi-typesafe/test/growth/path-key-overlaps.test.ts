@@ -30,6 +30,15 @@ function template(...texts: string[]): PathKey {
 
 const literal = (url: string): PathKey => ({ kind: "literal", url });
 
+const CYRILLIC_ZERO = 0x430;
+
+/** A number written with one Cyrillic letter per digit. */
+function cyrillic(at: number): string {
+  return [...String(at)]
+    .map((digit) => String.fromCharCode(CYRILLIC_ZERO + Number(digit)))
+    .join("");
+}
+
 /** Pairs of a template and the one literal it covers, by number. */
 type KeyPairs = (at: number) => [PathKey, PathKey];
 
@@ -64,6 +73,11 @@ const SHAPES: Record<string, KeyPairs> = {
   "a word start after a separator": (at) => [
     template("/a/", `-v${at}`, ""),
     literal(`/a/x-v${at}y`),
+  ],
+  // `/a/${string}/<at in Cyrillic letters>/${string}`: words in another script.
+  "a non-ASCII word": (at) => [
+    template("/a/", `/${cyrillic(at)}/`, ""),
+    literal(`/a/x/${cyrillic(at)}/y`),
   ],
   // `/files/${string}.v<at>.${string}`: a version inside one segment.
   "a version between dots": (at) => [
