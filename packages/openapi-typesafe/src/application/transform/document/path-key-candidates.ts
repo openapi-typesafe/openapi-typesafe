@@ -2,16 +2,17 @@
  * The keys a `--path-params-as-types` template may cover, found without visiting every key under
  * its first text. A key type is assignable to a template only when its first text starts with the
  * template's first text, its last text ends with the template's last text, and each inner segment
- * of the template is an inner segment of the key type (see `innerSegments`). A sorted list of
- * first texts, one of reversed last texts and a map of inner segments give, for each condition,
- * the keys that meet it; only the shortest of them is read. Templates that share their first and
- * last text, such as `/users/{id}/<resource>/{itemId}` on Microsoft Graph, differ in an inner
- * segment, whose keys are few.
+ * of the template is an inner segment of the key type (see `innerSegments`), and the end of each
+ * text after its last slash starts a segment of the key type (see `segmentTail`). Sorted
+ * lists of first texts, of reversed last texts and of segments, and a map of inner segments, give
+ * for each condition the keys that meet it; only the shortest of them is read. Templates that
+ * share their first and last text, such as `/users/{id}/<resource>/{itemId}` on Microsoft Graph,
+ * differ in an inner segment or a segment start, whose keys are few.
  */
 
 import type { TemplateShape } from "./template-key-match.js";
 
-/** One text of each shape of each key, sorted in code unit order, with the key of each. */
+/** Texts of each shape of each key, sorted in code unit order, with the key of each. */
 interface TextIndex {
   readonly texts: readonly string[];
   readonly keyIndexes: readonly number[];
@@ -34,10 +35,10 @@ function compareCodeUnits(left: string, right: string): number {
 
 function textIndexOf(
   shapesOfKeys: readonly (readonly TemplateShape[])[],
-  textOf: (shape: TemplateShape) => string,
+  textsOf: (shape: TemplateShape) => readonly string[],
 ): TextIndex {
   const entries = shapesOfKeys.flatMap((shapes, keyIndex) =>
-    shapes.map((shape) => ({ text: textOf(shape), keyIndex })),
+    shapes.flatMap((shape) => textsOf(shape).map((text) => ({ text, keyIndex }))),
   );
   entries.sort((left, right) => compareCodeUnits(left.text, right.text));
   return {
@@ -99,6 +100,21 @@ function innerSegments(text: string): readonly string[] {
   return text.split("/").slice(1, -1);
 }
 
+/** The segments of a text: the parts after each of its slashes, each one up to the next. */
+function segments(text: string): readonly string[] {
+  return text.split("/").slice(1);
+}
+
+/**
+ * The end of a text of a template after its last slash, or null without a slash. Each text of the
+ * template is part of one text of the key type (see `innerSegments`), so this end starts one of
+ * the key type's segments: `/r5-` of `` `/users/${string}/r5-${string}` `` needs one `r5-...`.
+ */
+function segmentTail(text: string): string | null {
+  const slash = text.lastIndexOf("/");
+  return slash < 0 ? null : text.slice(slash + 1);
+}
+
 /** The keys with each inner segment; a key with a segment twice is listed twice. */
 function segmentIndexOf(
   shapesOfKeys: readonly (readonly TemplateShape[])[],
@@ -114,10 +130,11 @@ function segmentIndexOf(
   return index;
 }
 
-/** The three indexes of the keys: by first text, by reversed last text, by inner segment. */
+/** The indexes of the keys: by first text, by reversed last text, by segment, by inner segment. */
 interface KeyIndexes {
   readonly starts: TextIndex;
   readonly reversedEnds: TextIndex;
+  readonly segmentStarts: TextIndex;
   readonly segments: ReadonlyMap<string, readonly number[]>;
 }
 
@@ -125,7 +142,8 @@ const NO_KEYS: readonly number[] = [];
 
 /**
  * The shortest list that holds every key that may fit the shape: the run of its first text, the
- * run of its last text, or the keys of one of its inner segments.
+ * run of its last text, the keys of one of its inner segments, or the run of segments that start
+ * with the tail of one of its texts.
  */
 function shortestRun(indexes: KeyIndexes, target: TemplateShape): Run {
   let shortest = runWithPrefix(indexes.starts, firstText(target));
@@ -138,6 +156,11 @@ function shortestRun(indexes: KeyIndexes, target: TemplateShape): Run {
   for (const segment of target.texts.flatMap(innerSegments)) {
     const keyIndexes = indexes.segments.get(segment) ?? NO_KEYS;
     consider({ keyIndexes, start: 0, end: keyIndexes.length });
+  }
+  for (const tail of target.texts.map(segmentTail)) {
+    if (tail !== null) {
+      consider(runWithPrefix(indexes.segmentStarts, tail));
+    }
   }
   return shortest;
 }
@@ -164,14 +187,16 @@ function fittingKeys(
 /**
  * For the shapes of a template, the keys that may be assignable to one of them, in key order. The
  * work for a template is a few binary searches and one pass over its shortest list: the keys
- * under its first text, over its last text, or with one of its inner segments.
+ * under its first text, over its last text, with one of its inner segments, or with a segment
+ * that starts with the tail of one of its texts.
  */
 export function candidateKeys(
   shapesOfKeys: readonly (readonly TemplateShape[])[],
 ): (targets: readonly TemplateShape[]) => readonly number[] {
   const indexes: KeyIndexes = {
-    starts: textIndexOf(shapesOfKeys, firstText),
-    reversedEnds: textIndexOf(shapesOfKeys, (shape) => reversed(lastText(shape))),
+    starts: textIndexOf(shapesOfKeys, (shape) => [firstText(shape)]),
+    reversedEnds: textIndexOf(shapesOfKeys, (shape) => [reversed(lastText(shape))]),
+    segmentStarts: textIndexOf(shapesOfKeys, (shape) => shape.texts.flatMap(segments)),
     segments: segmentIndexOf(shapesOfKeys),
   };
   return (targets) => fittingKeys(shapesOfKeys, indexes, targets);

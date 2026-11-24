@@ -45,6 +45,16 @@ const SHAPES: Record<string, KeyPairs> = {
   ],
   // `/users/${string}/r<at>/${string}`: ends with a placeholder, as most Graph templates do.
   "a last placeholder": (at) => [template("/users/", `/r${at}/`, ""), literal(`/users/x/r${at}/y`)],
+  // `/users/${string}/r<at>-${string}`: a middle text with no inner segment.
+  "a middle text without inner segment": (at) => [
+    template("/users/", `/r${at}-`, ""),
+    literal(`/users/x/r${at}-y`),
+  ],
+  // `/users/${string}/microsoft.graph.f<at>(x='${string}')`: an OData function key.
+  "an OData function key": (at) => [
+    template("/users/", `/microsoft.graph.f${at}(x='`, "')"),
+    literal(`/users/x/microsoft.graph.f${at}(x='y')`),
+  ],
 };
 
 function keysOf(pairs: KeyPairs, size: number): PathKey[] {
