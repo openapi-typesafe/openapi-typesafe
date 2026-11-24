@@ -40,12 +40,41 @@ export function isOneLetterScheme(scheme: string): boolean {
   return scheme.length === ONE_LETTER_SCHEME_LENGTH;
 }
 
+/** The scheme of a location written as a URL (`hasUrlScheme`), as written (`S3:`). */
+export function writtenSchemeOf(location: string): string | undefined {
+  return hasUrlScheme(location) ? URL_SCHEME.exec(location)?.[0] : undefined;
+}
+
 /**
  * The scheme of a location written as a URL (`hasUrlScheme`), in lowercase (`s3:`); undefined
  * for a file path. A `$ref` is read by the same rule, so `s3://bucket/a.yaml` is a URL there too.
  */
 export function urlSchemeOf(location: string): string | undefined {
-  return hasUrlScheme(location) ? URL_SCHEME.exec(location)?.[0].toLowerCase() : undefined;
+  return writtenSchemeOf(location)?.toLowerCase();
+}
+
+/**
+ * A one-letter scheme before `//` (`C://specs/a.yaml`) is read as a URL, but it is most likely a
+ * Windows path with a doubled slash, so every refusal of such a location says how to write one.
+ */
+const DRIVE_HINT =
+  "A Windows path has one slash after its drive: C:/specs/a.yaml or file:///C:/specs/a.yaml";
+
+const SENTENCE_END = ".";
+
+/**
+ * `message`, with the drive hint when `location` (as written, or a `URL`) has a one-letter
+ * scheme. A message that ends a sentence ends the hint with one too.
+ */
+export function withDriveHint(message: string, location: unknown): string {
+  const scheme = location instanceof URL ? location.protocol : undefined;
+  const written = typeof location === "string" ? urlSchemeOf(location) : scheme;
+  if (!isOneLetterScheme(written ?? "")) {
+    return message;
+  }
+  return message.endsWith(SENTENCE_END)
+    ? `${message} ${DRIVE_HINT}${SENTENCE_END}`
+    : `${message}${SENTENCE_END} ${DRIVE_HINT}`;
 }
 
 /**

@@ -3,7 +3,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { formatDuration } from "../adapters/terminal-logger/terminal-logger.js";
 import { isLocalFileUrl } from "../api/local-file-url.js";
 import type { RedoclyConfig } from "../application/ports/redocly-config-source.js";
-import { hasUrlScheme, parseUrlLocation } from "../domain/location-text.js";
+import { hasUrlScheme, parseUrlLocation, withDriveHint } from "../domain/location-text.js";
 import { terminalSafeText } from "../domain/terminal-text.js";
 import { redactLocationSecrets, redactUnparsedUrl } from "../domain/url-secrets.js";
 import type { CliArguments } from "./cli-arguments.js";
@@ -85,7 +85,8 @@ function namesDirectory(location: string, file: URL): boolean {
 }
 
 function invalidOutput(output: string, reason: string): Error {
-  return cliError("CLI_OUTPUT_INVALID", `The output ${redactLocationSecrets(output)} ${reason}`);
+  const message = `The output ${redactLocationSecrets(output)} ${reason}`;
+  return cliError("CLI_OUTPUT_INVALID", withDriveHint(message, output));
 }
 
 /** The URL of the output, if it is a local file that can be written; it may not exist yet. */

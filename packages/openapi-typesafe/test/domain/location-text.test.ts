@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { runCli } from "../../src/cli/run-cli.js";
-import { hasUrlScheme, isReadScheme, urlSchemeOf } from "../../src/domain/location-text.js";
+import {
+  hasUrlScheme,
+  isReadScheme,
+  urlSchemeOf,
+  withDriveHint,
+  writtenSchemeOf,
+} from "../../src/domain/location-text.js";
 import { createFakeCli, fakePath, fakeUrl } from "../fakes/cli-dependencies.js";
 
 describe("hasUrlScheme", () => {
@@ -71,5 +77,33 @@ describe("runCli: a path with a colon", () => {
       fakeUrl("/work/spec:v2.yaml"),
     ]);
     expect([...cli.files.files.keys()]).toEqual([fakePath("/work/out:v2.ts")]);
+  });
+});
+
+const HINT =
+  "A Windows path has one slash after its drive: C:/specs/a.yaml or file:///C:/specs/a.yaml";
+
+describe("withDriveHint", () => {
+  it.each([
+    ["Refused", "C://h/x", `Refused. ${HINT}`],
+    ["Refused.", "c://h/x", `Refused. ${HINT}.`],
+    ["Refused.", new URL("C://h/x"), `Refused. ${HINT}.`],
+    ["Refused.", "s3://h/x", "Refused."],
+    ["Refused.", new URL("s3://h/x"), "Refused."],
+    ["Refused.", "C:/specs/x", "Refused."],
+    ["Refused.", "C:\\specs\\x", "Refused."],
+    ["Refused.", undefined, "Refused."],
+  ])("withDriveHint of %j for %s gives %j", (message, location, expected) => {
+    expect(withDriveHint(message, location)).toBe(expected);
+  });
+});
+
+describe("writtenSchemeOf", () => {
+  it.each([
+    ["S3://h/x", "S3:"],
+    ["HTTP:h/x", "HTTP:"],
+    ["out:v2.ts", undefined],
+  ])("writtenSchemeOf of %j gives the scheme as written, %j", (location, scheme) => {
+    expect(writtenSchemeOf(location)).toBe(scheme);
   });
 });

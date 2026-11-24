@@ -1,7 +1,7 @@
 import { assertNever } from "../../domain/assert-never.js";
 import { ERROR_CODES, OpenAPITypesafeError } from "../../domain/errors.js";
 import { redactUrlSecrets } from "../../domain/free-text-urls.js";
-import { hasUrlScheme, isOneLetterScheme, urlSchemeOf } from "../../domain/location-text.js";
+import { hasUrlScheme, withDriveHint, writtenSchemeOf } from "../../domain/location-text.js";
 import { redactLocationSecrets, redactUnparsedUrl } from "../../domain/url-secrets.js";
 
 /**
@@ -80,29 +80,20 @@ export function relativeFileUrlError(
 /**
  * The source is a URL of a scheme the generator does not read (`s3://bucket/a.yaml`). Redocly
  * would read it as a path relative to the working directory, and the CLI could then overwrite
- * that file with the types; `details.text` is the URL, redacted.
+ * that file with the types; `details.text` is the URL, redacted. The URL shows as the user wrote
+ * it (`written`), when known, as a `$ref` does.
  */
-export function unsupportedSchemeError(url: URL): OpenAPITypesafeError {
-  const shown = redactUrlSecrets(url.href);
+export function unsupportedSchemeError(url: URL, written?: string): OpenAPITypesafeError {
+  const shown = written === undefined ? redactUrlSecrets(url.href) : redactLocationSecrets(written);
+  const scheme = (written === undefined ? undefined : writtenSchemeOf(written)) ?? url.protocol;
+  const message =
+    `The schema ${shown} is a ${scheme} URL, which the generator cannot read. ` +
+    "Pass a file path, a file: URL or an http(s) URL";
   return new OpenAPITypesafeError({
     code: ERROR_CODES.SCHEMA_SOURCE_INVALID,
-    message:
-      `The schema ${shown} is a ${url.protocol} URL, which the generator cannot read. ` +
-      `Pass a file path, a file: URL or an http(s) URL${driveHint(url.protocol)}`,
+    message: withDriveHint(message, url),
     details: { reason: SOURCE_TEXT_REASONS.unsupportedScheme, received: "url", text: shown },
   });
-}
-
-/**
- * A one-letter scheme before `//` (`C://specs/a.yaml`) is read as a URL, but it is most likely a
- * Windows path with a doubled slash, so the refusal says how to write one.
- */
-const DRIVE_HINT =
-  ". A Windows path has one slash after its drive: C:/specs/a.yaml or file:///C:/specs/a.yaml";
-
-/** The drive hint for a URL of a one-letter scheme (`c:`), else nothing. */
-function driveHint(scheme: string): string {
-  return isOneLetterScheme(scheme) ? DRIVE_HINT : "";
 }
 
 function causeMessage(cause: unknown): string {
@@ -276,10 +267,10 @@ function limitText(details: RefRefusalDetails): string {
 export function refForbiddenError(ref: string, details: RefRefusalDetails): OpenAPITypesafeError {
   const limit = limitText(details);
   const shownRef = redactLocationSecrets(ref);
-  const hint = details.reason === "unsupported-url" ? driveHint(urlSchemeOf(ref) ?? "") : "";
+  const message = `Refused to load ${shownRef}: ${limit}`;
   return new OpenAPITypesafeError({
     code: ERROR_CODES.SCHEMA_REF_FORBIDDEN,
-    message: `Refused to load ${shownRef}: ${limit}${hint}`,
+    message: details.reason === "unsupported-url" ? withDriveHint(message, ref) : message,
     details: { ref: shownRef, ...details },
   });
 }

@@ -78,7 +78,10 @@ describe.each(SPELLINGS)("runCli: the URL %j written without //", (written, show
 
     await runCli(["a.yaml", "--redocly", written], cli.deps);
 
-    expect(cli.logger.messages("error")).toEqual([`Redocly config not found at: ${shown} (CLI_CONFIG_NOT_FOUND)`]);
+    expect(cli.logger.messages("error")).toEqual([
+      `--redocly ${shown} is a URL that names no local file. ` +
+        "Pass a path or a file: URL of a local Redocly config. (CLI_FLAG_INVALID)",
+    ]);
   });
 
   it("runCli with it as --local-ref-root hides its secrets", async () => {

@@ -4,7 +4,7 @@ import { isLocalFileUrl } from "../api/local-file-url.js";
 import type { Logger } from "../application/ports/logger.js";
 import type { RedoclyConfig } from "../application/ports/redocly-config-source.js";
 import { ERROR_CODES, isOpenAPITypesafeError } from "../domain/errors.js";
-import { hasUrlScheme } from "../domain/location-text.js";
+import { hasUrlScheme, withDriveHint } from "../domain/location-text.js";
 import { redactLocationSecrets } from "../domain/url-secrets.js";
 import { WARNING_CODES, warningText } from "../domain/warnings.js";
 import type { SchemaSource } from "../types.js";
@@ -18,7 +18,6 @@ import {
   locationInvalidError,
   type OutputFile,
   outputFileOf,
-  parseLocationUrl,
   redoclyConfigFiles,
   resolveLocationUrl,
   writeOutput,
@@ -38,15 +37,21 @@ import { refLimitOptions } from "./ref-limits.js";
  * The `--redocly` location as the config port finds it: a path as written, which the port
  * resolves against the working directory, or the path of a `file:` URL (`file:redocly.yaml`),
  * read by the rule of every CLI location. The port read a URL as a path, so `file:redocly.yaml`
- * was not found. Undefined for a URL that names no local file or does not parse: no config is
- * there.
+ * was not found. A URL that does not parse fails with `CLI_LOCATION_INVALID`, and one that names
+ * no local file with `CLI_FLAG_INVALID`, as every other CLI location does: no config is there.
  */
-function redoclyConfigLocation(run: CliRun, location: string): string | undefined {
+function redoclyConfigLocation(run: CliRun, location: string): string {
   if (!hasUrlScheme(location)) {
     return location;
   }
-  const url = parseLocationUrl(location, run.deps.cwd);
-  return url !== undefined && isLocalFileUrl(url) ? fileURLToPath(url) : undefined;
+  const url = resolveLocationUrl(location, run.deps.cwd);
+  if (!isLocalFileUrl(url)) {
+    const message =
+      `--redocly ${redactLocationSecrets(location)} is a URL that names no local file. ` +
+      "Pass a path or a file: URL of a local Redocly config.";
+    throw cliError("CLI_FLAG_INVALID", withDriveHint(message, location));
+  }
+  return fileURLToPath(url);
 }
 
 /** The Redocly config `--redocly` names; without the flag, the one found from the cwd. */
@@ -55,8 +60,7 @@ function findRedoclyConfig(run: CliRun): string | undefined {
   if (explicitPath === undefined) {
     return run.deps.redoclyConfigs.find(undefined);
   }
-  const location = redoclyConfigLocation(run, explicitPath);
-  return location === undefined ? undefined : run.deps.redoclyConfigs.find(location);
+  return run.deps.redoclyConfigs.find(redoclyConfigLocation(run, explicitPath));
 }
 
 async function loadRedoclyConfig(run: CliRun): Promise<RedoclyConfig> {

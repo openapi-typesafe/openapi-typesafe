@@ -1,5 +1,6 @@
 import { kebabCase } from "scule";
 import type { FileCheck } from "../application/ports/file-system.js";
+import { withDriveHint } from "../domain/location-text.js";
 import type { OutputFixName } from "../domain/output-fixes.js";
 import { WARNING_CODES, warningText } from "../domain/warnings.js";
 import { GENERATOR_FLAGS, type GeneratorFlags, hostList } from "./cli-arguments.js";
@@ -161,7 +162,8 @@ function localRefRootOf(
   const localRoot =
     typeof value === "string" ? localRootUrl(value, base.configRoot, base.files) : undefined;
   if (localRoot === undefined) {
-    throw invalidSetting(apiName, settings, LOCAL_REF_ROOT_SETTING, LOCAL_ROOT_EXPECTED);
+    const expected = withDriveHint(LOCAL_ROOT_EXPECTED, value);
+    throw invalidSetting(apiName, settings, LOCAL_REF_ROOT_SETTING, expected);
   }
   return { localRefRoot: localRoot };
 }

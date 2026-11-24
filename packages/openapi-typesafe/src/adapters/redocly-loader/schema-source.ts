@@ -94,7 +94,7 @@ export async function resolveSchemaSource(
 ): Promise<ResolvedSource> {
   const source = await readSchemaSource(schema, cwd, written);
   if (source.kind === "url" && !isReadScheme(source.url.protocol)) {
-    throw unsupportedSchemeError(source.url);
+    throw unsupportedSchemeError(source.url, source.written);
   }
   return source;
 }

@@ -1,5 +1,6 @@
 import { fileRootKindOf, isLocalFileUrl } from "../api/local-file-url.js";
 import type { FileCheck } from "../application/ports/file-system.js";
+import { withDriveHint } from "../domain/location-text.js";
 import { redactLocationSecrets } from "../domain/url-secrets.js";
 import type { GeneratorOptions } from "../types.js";
 import { cliError } from "./cli-errors.js";
@@ -36,11 +37,10 @@ export function refLimitOptions(run: CliRun): RefLimitOptions {
       ? undefined
       : localRootUrl(localRefRoot, run.deps.cwd, run.deps.files);
   if (localRefRoot !== undefined && localRoot === undefined) {
-    throw cliError(
-      "CLI_FLAG_INVALID",
+    const message =
       `--local-ref-root ${redactLocationSecrets(localRefRoot)}: a directory path or a file: URL ` +
-        "of a local directory.",
-    );
+      "of a local directory.";
+    throw cliError("CLI_FLAG_INVALID", withDriveHint(message, localRefRoot));
   }
   return {
     ...(localRoot === undefined ? {} : { localRefRoot: localRoot }),
