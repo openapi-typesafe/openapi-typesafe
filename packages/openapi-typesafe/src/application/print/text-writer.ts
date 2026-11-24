@@ -18,7 +18,7 @@ export function isLineBreak(code: number): boolean {
 /**
  * How many written parts the writer keeps before it joins them into one chunk. Cloudflare's
  * output is millions of parts, and each kept part is a string object the heap holds until the
- * text is read: about 40 MB more peak memory than chunks. Joined every 4096 parts, the parts
+ * text is read: about 45 MB more peak memory than chunks. Joined every 4096 parts, the parts
  * waiting are at most a few hundred KB, and the chunks are few enough (one per 4096 parts) that
  * joining them costs nothing measurable.
  */
