@@ -43,6 +43,7 @@ export const NO_PROJECT_MAKEFILES: ProjectMakefiles = {
   missingPaths: new Set(),
   readersOf: () => [],
   ignoredSources: () => [],
+  joinedSource: () => undefined,
   includedFiles: new Set(),
   unreadIncludes: new Set(),
 };
@@ -65,6 +66,8 @@ interface ReadContext {
   readonly ignored: Map<string, IgnoredSource>;
   /** The folders on disk listed so far for a wildcard. */
   readonly folders: Map<string, FolderListing>;
+  /** Each Makefile joined with its includes once every file it names is read. */
+  readonly joined: Map<string, MakefileSource>;
 }
 
 /** The files make reads with the Makefile at `path`, and whether it includes unread files. */
@@ -175,6 +178,10 @@ function wantedBy(sources: readonly MakefileSource[], context: ReadContext) {
 
 /** What the Makefile at `path` reaches once every file its sources name is read. */
 function reachOf(path: string, sources: readonly MakefileSource[], context: ReadContext) {
+  const [main] = sources;
+  if (main !== undefined) {
+    context.joined.set(path, main);
+  }
   const named = [...new Set(sources.flatMap((source) => [...source.requestedPaths]))];
   return {
     files: new Set([path, ...named].filter((one) => context.texts.has(one))),
@@ -222,16 +229,19 @@ function readersByFile(reached: ReadonlyMap<string, ReadonlySet<string>>, includ
   return readers;
 }
 
-/** The names that each Makefile replaces by `override` in place of a command-line value. */
-function replacedNamesOf(reached: Iterable<string>, files: IncludedFiles) {
+/**
+ * The names that a Makefile replaces by `override` in place of a command-line value, read the
+ * first time a recipe calls make on it: most Makefiles are never called so.
+ */
+function replacedNamesOf(joined: ReadonlyMap<string, MakefileSource>) {
   const found = new Map<string, ReadonlySet<string>>();
-  for (const path of reached) {
-    const text = files.includedText(path);
-    if (text !== undefined) {
-      found.set(path, commandLineReplacements(text, path, files));
+  return (path: string): ReadonlySet<string> | undefined => {
+    const source = joined.get(path);
+    if (source !== undefined && !found.has(path)) {
+      found.set(path, commandLineReplacements(source));
     }
-  }
-  return found;
+    return found.get(path);
+  };
 }
 
 /** Each Makefile of `paths` read with its includes: what it reaches, and what is unread. */
@@ -262,22 +272,19 @@ export async function planCalledMakefiles(
   const context: ReadContext = {
     ...{ project: new Set(paths), files, texts: new Map(), tried: new Set() },
     ...{ lookedFor: new Set(), missing: new Set(), ignored: new Map() },
-    folders: new Map(),
+    ...{ folders: new Map(), joined: new Map() },
   };
   const { reached, ignored, included, unreadIncludes } = await readMakefiles(paths, context);
-  const read: IncludedFiles = {
+  const readers = readersByFile(reached, included);
+  return {
+    replacedNames: replacedNamesOf(context.joined),
     includedText: (path) => context.texts.get(path),
     folderEntries: (folder) => context.folders.get(folder),
     isListed: (one) => context.project.has(one),
     missingPaths: context.missing,
-  };
-  const found = replacedNamesOf(reached.keys(), read);
-  const readers = readersByFile(reached, included);
-  return {
-    replacedNames: (path) => found.get(path),
-    ...read,
     readersOf: (path) => readers.get(path) ?? [],
     ignoredSources: (path) => ignored.get(path) ?? [],
+    joinedSource: (path) => context.joined.get(path),
     includedFiles: included,
     unreadIncludes,
   };

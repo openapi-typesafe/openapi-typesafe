@@ -3,7 +3,7 @@ import type { AppendedValue } from "./argument-findings.js";
 import { commandRoles } from "./command-roles.js";
 import { withoutRecipePrefix } from "./file-variables.js";
 import type { IgnoredSource } from "./ignored-sources.js";
-import type { IncludedFiles } from "./make-includes.js";
+import type { IncludedFiles, MakefileSource } from "./make-includes.js";
 import { referencedName } from "./make-programs.js";
 import { projectPathFrom } from "./relative-references.js";
 import { argumentAssignments, assignmentValue, type ShellAssignment } from "./shell-assignments.js";
@@ -36,6 +36,12 @@ export interface CalledMakefiles extends IncludedFiles {
    * and which name an old package (ignored-sources.ts).
    */
   readonly ignoredSources: (path: string) => readonly IgnoredSource[];
+  /**
+   * The Makefile at a project path joined with the files it includes, as reading the project's
+   * Makefiles left it, or undefined when it was not read. The same function of the same files,
+   * kept so that the migration does not join a Makefile again.
+   */
+  readonly joinedSource: (path: string) => MakefileSource | undefined;
 }
 
 export const NO_CALLED_MAKEFILES: CalledMakefiles = {
@@ -46,6 +52,7 @@ export const NO_CALLED_MAKEFILES: CalledMakefiles = {
   missingPaths: new Set(),
   readersOf: () => [],
   ignoredSources: () => [],
+  joinedSource: () => undefined,
 };
 
 /** Where a recipe that calls make is, and what its Makefile gives the variables there. */

@@ -2,7 +2,7 @@ import type { AppendedValue, Finding } from "./argument-findings.js";
 import { commandWordFindingList } from "./command-migration.js";
 import type { FileVariables } from "./file-variables.js";
 import { blanked, shellText } from "./make-assignments.js";
-import { type CalledMakefiles, makeCallAppends, NO_CALLED_MAKEFILES } from "./make-calls.js";
+import { type CalledMakefiles, makeCallAppends } from "./make-calls.js";
 import { withExpandedEscapes } from "./make-evaluations.js";
 import {
   type FunctionCall,
@@ -13,13 +13,7 @@ import {
   unreadCallSteps,
 } from "./make-expansions.js";
 import { allLines, makeFile } from "./make-file-lines.js";
-import {
-  type IncludedFiles,
-  type MakefileSource,
-  type OffsetIn,
-  type SourceRead,
-  withIncludedFiles,
-} from "./make-includes.js";
+import type { MakefileSource, OffsetIn, SourceRead } from "./make-includes.js";
 import type { MakeAssignment } from "./make-lines.js";
 import type { MakeReading } from "./make-programs.js";
 import { itemsByRead, type ReadItems } from "./make-read-items.js";
@@ -128,12 +122,8 @@ function makeReading(source: MakefileSource): ReadMakefile {
 }
 
 /** The names that a Makefile sets by `override` in place of a sub-make's command-line value. */
-export function commandLineReplacements(
-  text: string,
-  path: string,
-  files: IncludedFiles = NO_CALLED_MAKEFILES,
-): Set<string> {
-  const { lines } = allLines(withIncludedFiles(text, path, files));
+export function commandLineReplacements(source: MakefileSource): Set<string> {
+  const { lines } = allLines(source);
   const names = new Set(
     lines.assignments.filter(({ isOverride }) => isOverride).map(({ name }) => name),
   );
@@ -190,13 +180,12 @@ export interface JoinedMakefile {
   readonly itemsOf: (read: number) => ReadItems;
 }
 
-/** The Makefile at the project path `file`, read with the files it includes as make reads it. */
+/** The Makefile at the project path `file`, read from its `source` (make-includes.ts). */
 export function joinedMakefile(
-  text: string,
+  source: MakefileSource,
   file: string,
   called: CalledMakefiles,
 ): JoinedMakefile {
-  const source = withIncludedFiles(text, file, called);
   const reading = makeReading(source);
   const readings = assignmentReadings(reading);
   const written = writtenCommands(reading, readings.parts);

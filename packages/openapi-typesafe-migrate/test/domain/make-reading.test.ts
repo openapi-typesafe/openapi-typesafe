@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type CalledMakefiles, NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
+import { withIncludedFiles } from "../../src/domain/make-includes.js";
 import { folderEntriesOf } from "../../src/domain/make-wildcards.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 import { commandLineReplacements } from "../../src/domain/makefile-reading.js";
@@ -357,9 +358,9 @@ describe("migrateMakefile and included files", () => {
   it("commandLineReplacements reads the overrides of an included file", () => {
     const called = projectFiles({ "tools.mk": lines("override GEN := x") });
 
-    expect([...commandLineReplacements(lines("include tools.mk"), "Makefile", called)]).toEqual([
-      "GEN",
-    ]);
+    const source = withIncludedFiles(lines("include tools.mk"), "Makefile", called);
+
+    expect([...commandLineReplacements(source)]).toEqual(["GEN"]);
   });
 });
 

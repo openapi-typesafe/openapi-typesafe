@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import type { CalledMakefiles } from "../../src/domain/make-calls.js";
+import { type CalledMakefiles, NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
+import { withIncludedFiles } from "../../src/domain/make-includes.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 import { commandLineReplacements } from "../../src/domain/makefile-reading.js";
 
@@ -20,6 +21,7 @@ const calledFiles = (files: Readonly<Record<string, readonly string[]>>): Called
   folderEntries: () => undefined,
   readersOf: () => [],
   ignoredSources: () => [],
+  joinedSource: () => undefined,
 });
 
 const PROJECT = calledFiles({
@@ -168,6 +170,8 @@ describe("commandLineReplacements", () => {
       "override F += y",
     );
 
-    expect([...commandLineReplacements(text, "Makefile")].sort()).toEqual(["A", "F"]);
+    const source = withIncludedFiles(text, "Makefile", NO_CALLED_MAKEFILES);
+
+    expect([...commandLineReplacements(source)].sort()).toEqual(["A", "F"]);
   });
 });

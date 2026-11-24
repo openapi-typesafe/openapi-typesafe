@@ -1,6 +1,7 @@
 import type { CommandMigration } from "./command-migration.js";
 import { ignoredSourceStep } from "./ignored-sources.js";
 import { type CalledMakefiles, NO_CALLED_MAKEFILES } from "./make-calls.js";
+import { withIncludedFiles } from "./make-includes.js";
 import { type JoinedMakefile, joinedMakefile, placeFindings } from "./makefile-reading.js";
 import { agreedMigration, type MakefileRead } from "./makefile-reads.js";
 import { lineLocator } from "./text-lines.js";
@@ -51,9 +52,18 @@ function readsOfFile(text: string, file: string, context: ReadsContext): Makefil
   }
   const isPlanned = context.called.includedText(file) === text;
   const joined =
-    (isPlanned ? context.joinedOf(file) : undefined) ?? joinedMakefile(text, file, context.called);
+    (isPlanned ? context.joinedOf(file) : undefined) ??
+    joinedMakefile(withIncludedFiles(text, file, context.called), file, context.called);
   const place = { read: joined.source.own, file, lineOf: context.lineOf };
   return [{ reader: file, ...placeFindings(joined, place) }, ...reads];
+}
+
+/** The Makefile at a project path joined with its includes, as planned or joined now. */
+function plannedSource(path: string, called: CalledMakefiles) {
+  const text = called.includedText(path);
+  return text === undefined
+    ? undefined
+    : (called.joinedSource(path) ?? withIncludedFiles(text, path, called));
 }
 
 /**
@@ -70,8 +80,8 @@ export function makefileMigrator(called: CalledMakefiles): MakefileMigrator {
   const joined = new Map<string, JoinedMakefile | undefined>();
   const joinedOf = (path: string): JoinedMakefile | undefined => {
     if (!joined.has(path)) {
-      const text = called.includedText(path);
-      joined.set(path, text === undefined ? undefined : joinedMakefile(text, path, called));
+      const source = plannedSource(path, called);
+      joined.set(path, source === undefined ? undefined : joinedMakefile(source, path, called));
     }
     return joined.get(path);
   };
