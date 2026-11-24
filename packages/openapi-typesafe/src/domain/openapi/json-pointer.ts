@@ -14,11 +14,11 @@ export function parseRefPointer(ref: string): string[] {
 }
 
 /** The characters an escape of a pointer segment starts with. */
-const UNESCAPED_CHARACTERS = /[~%]/;
+const ESCAPE_START_CHARACTERS = /[~%]/;
 
 function unescapePointerSegment(segment: string): string {
   // Without `~` or `%` nothing is escaped: decoding would return the segment as it is.
-  if (!UNESCAPED_CHARACTERS.test(segment)) {
+  if (!ESCAPE_START_CHARACTERS.test(segment)) {
     return segment;
   }
   return decodeURIComponent(segment.replaceAll("~1", "/").replaceAll("~0", "~"));

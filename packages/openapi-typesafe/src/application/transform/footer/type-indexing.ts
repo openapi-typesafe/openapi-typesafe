@@ -1,5 +1,6 @@
 import type { IrMember, IrTupleType, IrType } from "../../../domain/ir/nodes.js";
 import type { TemplateShape } from "../document/template-key-match.js";
+import type { MemberIndex } from "../member-index.js";
 import {
   type Evaluated,
   type Evaluation,
@@ -12,12 +13,10 @@ import {
   unionType,
 } from "./evaluation.js";
 import { flatParts, hasDisjointPrimitives } from "./intersection-parts.js";
-
-const UNDEFINED: IrType = { kind: "keyword", keyword: "undefined" };
-
-import type { MemberIndex } from "../member-index.js";
 import { memberRead, type RawKeyTypes } from "./signature-index.js";
 import { declaredFirst, isNeverIntersection, type TypeExpansion } from "./type-rules.js";
+
+const UNDEFINED: IrType = { kind: "keyword", keyword: "undefined" };
 
 /**
  * Indexed access (`T["key"]`, `T[number]`) on the generated types, as TypeScript reads it, for
