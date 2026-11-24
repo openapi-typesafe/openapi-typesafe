@@ -366,7 +366,8 @@ form was the normal form; an uppercase host, `/./`, non-ASCII characters, any re
 had no such backup. `http://host/it's.yaml?key=…` showed its query the same way.
 
 A scan that lets `'` into a URL must still read URLs that a text joins: a YAML or JSON list
-(`['http://h/a','http://tok:…@h2/b']`), `http://h/a,http://tok:…@h2/b`, `http://h/a#/x','…?key=…`.
+(`['http://h/a','http://tok:…@h2/b']`), `http://h/a,http://tok:…@h2/b`,
+`http://h/a#/x','…?key=…`.
 The scan skipped every URL start inside a URL it had read, so the second URL was read as the path
 or fragment of the first, and showed its secrets; rc.16 had that hole for `,` and any other
 character a URL may hold, the first draft of this fix also for quotes.
@@ -380,12 +381,13 @@ can tell, the scan reads as it does: a URL with no secret shows as it is.
    run (`.`, `,`, `:`, `;`, `!`, `?`, `'`, brackets of all three kinds, and so the opening of the
    next list item, `'],['`) is left to the text.
 2. Every URL start the loader's rule accepts is read, also one inside another URL, and so is every
-   `:` with a `/` or `\` after it (`node:/x`, `a://h`): such text may name an authority. A drive
-   is not (`C:\x`, `C:/x`, `C:\\x` as JSON escapes it, also in `file:///C:/x`: one letter, then
-   one slash or backslash, or an escaped backslash, and no other). A scheme the loader reads without `//` (`http:`, `https:`, `file:`) starts a URL
-   wherever it stands, also glued to a word, a digit or `%40` before it (`yhttp:\\h`, `1http:\\h`,
-   `-https:h`): text glued to a URL must not hide it. So do `ws:`, `wss:` and `ftp:` with a slash
-   after them (`LNws://u:p@h`, which the scheme of the whole word, `lnws:`, reads as a path).
+   `:` with a `/` or `\` after it (`node:/x`, `a://h`): such text may name an authority. A drive is
+   not (`C:\x`, `C:/x`, `C:\\x` as JSON escapes it, also in `file:///C:/x`: one letter, then one
+   slash or backslash, or an escaped backslash, and no other). A scheme the loader reads without
+   `//` (`http:`, `https:`, `file:`) starts a URL wherever it stands, also glued to a word, a digit
+   or `%40` before it (`yhttp:\\h`, `1http:\\h`, `-https:h`): text glued to a URL must not hide it.
+   So do `ws:`, `wss:` and `ftp:` with a slash after them (`LNws://u:p@h`, which the scheme of the
+   whole word, `lnws:`, reads as a path).
 3. The user info is read as the URL standard reads it when the scheme and the authority parse: the
    authority starts after the slashes (any run for a special scheme, two for `file:`, `//` for
    another scheme) and ends at the first `/` (also `\` for a special scheme), `?` or `#`, and the
@@ -407,7 +409,11 @@ can tell, the scan reads as it does: a URL with no secret shows as it is.
    end and the last `@` before a position come from searches that remember what they found
    (`text-search.ts`); and an authority is parsed only up to the next URL start, so the parsed
    authorities never overlap. One that a start cuts (`http://tokhttp:SECRET/x@h`) may parse where
-   the whole one does not, so it counts as one that does not.
+   the whole one does not, so it counts as one that does not. Each search, run, slice and parse
+   input of the scan and the backstop counts on a `WorkMeter` that the entry points take; tests
+   repeat a unit to about 10,000 characters and to twice that, and check that the work stays
+   within 20 per character and grows at most 2.2 times. A count does not depend on the machine's
+   load, as a clock does, and a search that starts over from the start of the text fails it.
 
 A backstop, `src/domain/url-secret-backstop.ts`, runs on the text the scan made, at the one place
 all free text is redacted (`urlSecretRanges`, behind `redactUrlSecrets`, which builds every typed
@@ -488,18 +494,29 @@ and glued, and checks that `details` hides it as the message does; it fails on t
 
 One letter before `//` is a URL scheme by the loader's rule (`hasUrlScheme`), as a longer scheme
 is: `c://h/x`, `C://h/x` and `c:///x` are URLs of the scheme `c:`, which the generator does not
-read, so a root or a `$ref` written so is refused (`Refused to load c://***@h/x.yaml`) with a hint
-to write a Windows path as `C:/specs/a.yaml` or `file:///C:/specs/a.yaml`. Before, the loader read
+read, so a location written so is refused (`Refused to load c://***@h/x.yaml`) with a hint to
+write a Windows path as `C:/specs/a.yaml` or `file:///C:/specs/a.yaml`. Before, the loader read
 such text as a path, and a secret in it showed in the loader's file error; so `C://specs/a.yaml`,
-a drive with a doubled slash, is no longer read as a Windows path. Free text reads such a URL as a
-bare `:/` whose authority does not parse, as rc.16 did, and the one-location rule reads a
-one-letter scheme the same way: its user info runs to the last `@` before the query
-(`c://u@h/a@b` shows `c://***@b`). A drive is one letter, then one slash or backslash or a
+a drive with a doubled slash, is no longer read as a Windows path. The rule serves every location,
+so each refuses such a URL: the schema argument, a `root` and a string source
+(`SCHEMA_SOURCE_INVALID`), a `$ref` (`SCHEMA_REF_FORBIDDEN`), `-o` and an API's `output`
+(`CLI_OUTPUT_INVALID`), `--local-ref-root` and `--redocly` (`CLI_FLAG_INVALID`), an API's
+`localRefRoot` (`CLI_CONFIG_INVALID`), and the `cwd` and `localRefRoot` options (`OPTION_INVALID`).
+Each adds the hint from one place, `withDriveHint` in location-text.ts, so all say the same; each
+shows the location with the one-location rule, so a secret in it is hidden. `--redocly` with a URL
+that names no local file used to fail with `CLI_CONFIG_NOT_FOUND`, which hid that it was read as
+a URL; it now fails with `CLI_FLAG_INVALID` and says so. A refused root shows as it was written,
+as a refused `$ref` does, so its scheme keeps the case the user wrote (`S3://…`, not `s3://…`).
+
+Free text reads such a URL as a bare `:/` whose authority does not parse, as rc.16 did, and the
+one-location rule reads a one-letter scheme the same way: its user info runs to the last `@` before
+the query (`c://u@h/a@b` shows `c://***@b`). A drive is one letter, then one slash or backslash or a
 backslash escaped as JSON and quoted YAML write it (`C:\x`, `C:/x`, `C:\\x`), and then no other
-separator; it stays a path for the loader and in both rules. One letter before two other
-separators (`c:/\x`, `c:\/x`, `c:\\\x`) is neither: the loader reads it as a path, free text as a
-bare `:/`. The rule-agreement property test generates one-letter schemes, and the unchanged-text
-property test generates escaped drive paths.
+separator; it stays a path for the loader and in both rules. One letter before two other separators
+(`c:/\x`, `c:\/x`, `c:\\\x`) is neither: the loader reads it as a path, free text as a bare `:/`.
+The rule-agreement property test generates one-letter schemes, and the unchanged-text property test
+generates escaped drive paths. one-letter-schemes.test.ts runs every location above with
+`C://tok:…@h/…` and checks the error code, the hint and that the secret is hidden.
 
 Test gap of the third draft: the property test ran the backstop on the output of
 `redactUrlSecrets`, which already holds the backstop's ranges, so it could not fail: with the scan's
@@ -537,9 +554,9 @@ no secret (rc.16: 80,308 and 80,101), and nothing that rc.16 hid shows. Some tex
 hid shows, by choice: text after a backslash or after a scheme glued to a word, which rc.15 read
 as user info (`http://h\tok@x`, `file://\tok@x/a`). The URL standard reads it as host or path,
 not as credentials, and hiding it would hide real paths (`C:\Users\@scope`, `/@scope/pkg@1.0.0`).
-Loading random URLs as a `URL` root, a string root and a `$ref` (no network), redirects to such URLs, and YAML
-parse errors with URLs in long lines, leave none in the message, `details`, `cause` and
-`util.inspect` of the error.
+Loading random URLs as a `URL` root, a string root and a `$ref` (no network), redirects to such
+URLs, and YAML parse errors with URLs in long lines, leave none in the message, `details`, `cause`
+and `util.inspect` of the error.
 
 Speed (4 MB of text, this branch vs rc.16, one busy machine, best of three): plain prose 27 ms
 vs 26 ms; text full of URLs with user info 367 ms vs 194 ms, as such an authority is checked with

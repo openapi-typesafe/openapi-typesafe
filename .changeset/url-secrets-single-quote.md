@@ -25,14 +25,25 @@ cases:
 A URL with no secret shows as it is, however many `@` its path holds
 (`https://unpkg.com/@scope/pkg@1.0.0/openapi.yaml`), and so does a Windows or POSIX path
 (`C:\Users\me\node_modules\@scope\x.yaml`, also with backslashes escaped as in JSON,
-`C:\\Users\\me\\@scope\\x.yaml`).
+`C:\\Users\\me\\@scope\\x.yaml`). A last check over every such text hides any user info and any
+query after a URL that is still shown, so a URL written in an unusual way can only show less.
 
-One letter before `//` is now a URL scheme, as a longer scheme is: a root or a `$ref` written
-`c://…`, `C://…` or `c:///…` is refused as a URL the generator does not read, with its secrets
-hidden and a hint to write a Windows path as `C:/specs/a.yaml` or `file:///C:/specs/a.yaml`. So
-`C://specs/a.yaml`, a drive with a doubled slash, is no longer read as a Windows path. A last check over every such text hides any user
-info and any query after a URL that is still shown, so a URL written in an unusual way can only
-show less.
+One letter before `//` is now a URL scheme, as a longer scheme is, so `C://specs/a.yaml`, a drive
+with a doubled slash, is no longer read as a Windows path. Every location written `c://…`,
+`C://…` or `c:///…` is refused as a URL, with its secrets hidden and a hint to write a Windows
+path as `C:/specs/a.yaml` or `file:///C:/specs/a.yaml`:
+
+- the schema argument, a `root` in `redocly.yaml` and a string source of `openapiTS()`
+  (`SCHEMA_SOURCE_INVALID`), and a `$ref` (`SCHEMA_REF_FORBIDDEN`);
+- `-o` and an API's `output` (`CLI_OUTPUT_INVALID`);
+- `--local-ref-root` and `--redocly` (`CLI_FLAG_INVALID`), and an API's `localRefRoot`
+  (`CLI_CONFIG_INVALID`);
+- the `cwd` and `localRefRoot` options of `openapiTS()` (`OPTION_INVALID`).
+
+`--redocly` with a URL that names no local file (`https://…`, `c://…`) now fails with
+`CLI_FLAG_INVALID` and says it is a URL, and one that does not parse with `CLI_LOCATION_INVALID`;
+before, both failed with `CLI_CONFIG_NOT_FOUND`. A refused schema URL shows as it was written, its
+scheme in the case the user wrote it (`S3://…`), as a refused `$ref` does.
 
 Where free text can not tell what a URL holds, more is hidden than the secrets:
 
