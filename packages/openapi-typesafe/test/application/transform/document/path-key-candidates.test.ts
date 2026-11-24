@@ -32,36 +32,56 @@ describe("candidateKeys", () => {
     expect(candidateKeys(keys)(template("/u/", "/p"))).toEqual([0, 2]);
   });
 
-  it("candidateKeys gives no key to a template with an inner segment no key has", () => {
+  it("candidateKeys gives no key to a template with an inner word no key has", () => {
     const keys = [literal("/u/x/a"), literal("/u/y/a")];
 
     expect(candidateKeys(keys)(template("/u/", "/zz/", ""))).toEqual([]);
   });
 
-  it("candidateKeys reads only whole segments of a text that starts inside one", () => {
-    // "-b/c/" starts inside the key's segment "a-b", so "-b" is no segment the key must have.
-    const keys = [template("/u/", "-b/c/", ""), literal("/u/a-b/c/z")];
+  it("candidateKeys reads only whole words of a text that starts inside one", () => {
+    // "b/c/" starts inside the key's word "ab", so "b" is no word the key must have.
+    const keys = [template("/u/", "b/c/", ""), literal("/u/ab/c/z")];
 
-    expect(candidateKeys(keys)(template("/u/", "-b/c/", ""))).toEqual([0, 1]);
+    expect(candidateKeys(keys)(template("/u/", "b/c/", ""))).toEqual([0, 1]);
   });
 
-  it("candidateKeys finds the keys whose segment starts with a text's end after its slash", () => {
-    // "r5-" is the end of "/r5-"; a key with "r50-" or with "r5-" inside a segment has no fit.
+  it("candidateKeys finds the keys with an inner word between other separators", () => {
+    const keys = [literal("/a/x-v5-y"), literal("/a/x-v50-y"), literal("/a/x.v6.y")];
+
+    expect(candidateKeys(keys)(template("/a/", "-v5-", ""))).toEqual([0]);
+    expect(candidateKeys(keys)(template("/a/", ".v6.", ""))).toEqual([2]);
+  });
+
+  it("candidateKeys finds the keys whose word starts with a text's end after a separator", () => {
+    // "r5" is the end of "/r5"; a key with "r6" or with "r5" inside a word has no fit.
     const keys = [
-      literal("/u/x/r5-y"),
-      literal("/u/x/r50-y"),
-      template("/u/", "r5-y"),
-      literal("/u/x/r6-y"),
-      literal("/u/x/r7-y"),
+      literal("/u/x/r5y"),
+      literal("/u/x/r6y"),
+      template("/u/", "r5y"),
+      literal("/u/x/ar5y"),
+      literal("/u/x/r7y"),
     ];
 
-    expect(candidateKeys(keys)(template("/u/", "/r5-", ""))).toEqual([0]);
+    expect(candidateKeys(keys)(template("/u/", "/r5", ""))).toEqual([0]);
   });
 
-  it("candidateKeys of a middle text without a slash finds it inside a segment", () => {
-    const keys = [literal("/u/ax-b"), literal("/u/b")];
+  it("candidateKeys finds the keys whose word ends with a text's start before a separator", () => {
+    // "v5" is the start of "v5-"; a key with "v6" or with "v5" inside a word has no fit.
+    const keys = [
+      literal("/a/xv5-y"),
+      literal("/a/xv6-y"),
+      template("/a/", "/xv5"),
+      literal("/a/v5x-y"),
+      literal("/a/xv7-y"),
+    ];
 
-    expect(candidateKeys(keys)(template("/u/", "x-", ""))).toEqual([0, 1]);
+    expect(candidateKeys(keys)(template("/a/", "v5-", ""))).toEqual([0]);
+  });
+
+  it("candidateKeys of a middle text without a separator finds it inside a word", () => {
+    const keys = [literal("/u/axb"), literal("/u/b")];
+
+    expect(candidateKeys(keys)(template("/u/", "x", ""))).toEqual([0, 1]);
   });
 
   it("candidateKeys of a boolean template finds the keys of each of its shapes", () => {
@@ -78,8 +98,8 @@ describe("candidateKeys", () => {
 const PROPERTY_SEED = 20_261_124;
 const PROPERTY_RUNS = 2_000;
 
-/** Short texts of path characters, so texts and segments often repeat and overlap. */
-const shortText = fc.string({ unit: fc.constantFrom("a", "/", "-", "1"), maxLength: 4 });
+/** Short texts of path characters, so texts and words often repeat and overlap. */
+const shortText = fc.string({ unit: fc.constantFrom("a", "/", "-", ".", "1"), maxLength: 4 });
 
 const shapeOf = fc
   .array(fc.tuple(fc.constantFrom<TemplatePlaceholder>("string", "number"), shortText), {

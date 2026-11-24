@@ -50,6 +50,26 @@ const SHAPES: Record<string, KeyPairs> = {
     template("/users/", `/r${at}-`, ""),
     literal(`/users/x/r${at}-y`),
   ],
+  // `/a/${string}-v<at>-${string}`: a middle text with no slash.
+  "a middle text without a slash": (at) => [
+    template("/a/", `-v${at}-`, ""),
+    literal(`/a/x-v${at}-y`),
+  ],
+  // `/a/${string}v<at>-${string}`: a middle text that starts inside a word.
+  "a word end before a separator": (at) => [
+    template("/a/", `v${at}-`, ""),
+    literal(`/a/xv${at}-y`),
+  ],
+  // `/files/${string}.v<at>.${string}`: a version inside one segment.
+  "a version between dots": (at) => [
+    template("/files/", `.v${at}.`, ""),
+    literal(`/files/x.v${at}.y`),
+  ],
+  // `/e/${string}/f(k=${string},v<at>=${string})`: an OData key with two values.
+  "an OData key with two values": (at) => [
+    template("/e/", "/f(k=", `,v${at}=`, ")"),
+    literal(`/e/x/f(k=a,v${at}=b)`),
+  ],
   // `/users/${string}/microsoft.graph.f<at>(x='${string}')`: an OData function key.
   "an OData function key": (at) => [
     template("/users/", `/microsoft.graph.f${at}(x='`, "')"),
