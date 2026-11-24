@@ -1,4 +1,4 @@
-import { urlSchemeOf } from "./location-text.js";
+import { hasUrlScheme, isOneLetterScheme, urlSchemeOf } from "./location-text.js";
 import {
   AUTHORITY_END,
   AUTHORITY_START,
@@ -28,16 +28,12 @@ import {
 const LEADING_SLASHES = /^[/\\]*/;
 
 /**
- * One letter, a colon and two slashes or backslashes (`c://tok@h/x`, `c:\\tok@h`). The loader
- * reads such a location as a path, as one letter may be a drive; but a drive has one slash after
- * its colon. Free text reads it as a bare `:/` whose authority does not parse, so this rule reads
- * it the same way: a URL whose user info runs to the last `@` before the query.
+ * Whether the URL has a scheme of one letter (`c://tok@h/x`). Free text reads it as a bare `:/`
+ * whose authority does not parse, so this rule reads it the same way: its authority starts after
+ * all the slashes and its user info runs to the last `@` before the query.
  */
-const ONE_LETTER_AUTHORITY = /^[a-z]:(?=[/\\]{2})/i;
-
-/** The scheme of a location that may hold URL secrets, by the loader's rule or one letter. */
-function secretSchemeOf(location: string): string | undefined {
-  return urlSchemeOf(location) ?? ONE_LETTER_AUTHORITY.exec(location)?.[0];
+function isOneLetterUrl(url: string): boolean {
+  return isOneLetterScheme(urlSchemeOf(url) ?? "");
 }
 
 /** A URL as written, split where its authority starts: `http:\\` and `h\x.yaml?key=…`. */
@@ -49,14 +45,13 @@ interface WrittenUrl {
 
 /** The URL split after its scheme and the slashes that the URL standard reads before a host. */
 function splitAtAuthority(url: string): WrittenUrl {
-  const scheme = secretSchemeOf(url) ?? "";
+  const scheme = urlSchemeOf(url) ?? "";
   const isSpecial = SPECIAL_SCHEMES.has(scheme);
   const afterScheme = url.slice(scheme.length);
   const otherSlashes = afterScheme.startsWith(AUTHORITY_START) ? AUTHORITY_START : "";
   // A bare `:/` in free text reads its authority after all the slashes, as a special scheme does.
-  const isBare = ONE_LETTER_AUTHORITY.test(url);
   const allSlashes = LEADING_SLASHES.exec(afterScheme)?.[0] ?? "";
-  const slashes = isSpecial || isBare ? allSlashes : otherSlashes;
+  const slashes = isSpecial || isOneLetterUrl(url) ? allSlashes : otherSlashes;
   const headLength = scheme.length + slashes.length;
   return { head: url.slice(0, headLength), rest: url.slice(headLength), isSpecial };
 }
@@ -99,7 +94,7 @@ function redactWrittenUrl(url: string, parsed: URL | null): string {
 
 /** One URL as written, read as the URL parser reads it when it parses, else as unparsed text. */
 function redactUrlText(url: string): string {
-  const parsed = ONE_LETTER_AUTHORITY.test(url) ? null : URL.parse(url);
+  const parsed = isOneLetterUrl(url) ? null : URL.parse(url);
   return redactWrittenUrl(url, parsed);
 }
 
@@ -108,11 +103,11 @@ function redactUrlText(url: string): string {
  * hidden. Unlike `redactUrlSecrets` it hides the query also after a space or a quote, which end a
  * URL in a message but which Redocly keeps in a `$ref` URL as written
  * (`http://host/my pet.yaml?key=…`). A location is a URL by the rule the loader reads it with
- * (`hasUrlScheme`), so `http:host/x?key=…` is one, and so is one letter before two slashes
- * (`ONE_LETTER_AUTHORITY`); any other text is a path and stays as it is.
+ * (`hasUrlScheme`), so `http:host/x?key=…` and `c://h/x?key=…` are; any other text is a path and
+ * stays as it is.
  */
 export function redactLocationSecrets(location: string): string {
-  return secretSchemeOf(location) === undefined ? location : redactUrlText(location);
+  return hasUrlScheme(location) ? redactUrlText(location) : location;
 }
 
 /**
@@ -122,5 +117,5 @@ export function redactLocationSecrets(location: string): string {
  * the loader's rule stays as it is.
  */
 export function redactUnparsedUrl(text: string): string {
-  return secretSchemeOf(text) === undefined ? text : redactWrittenUrl(text, null);
+  return hasUrlScheme(text) ? redactWrittenUrl(text, null) : text;
 }

@@ -14,7 +14,8 @@ describe("redactUnparsedUrl", () => {
     ["file:\\\\tok:pw@[::1\\x", "file:\\\\***@[::1\\x"],
     ["out:v2.ts?x@y", "out:v2.ts?x@y"],
     ["c://a/b@h/x", "c://***@h/x"],
-    ["c:\\\\a/b@h/x", "c:\\\\***@h/x"],
+    // An escaped backslash after a drive (`C:\\x` in JSON) is a path, not a URL.
+    ["c:\\\\a/b@h/x", "c:\\\\a/b@h/x"],
   ])("redactUnparsedUrl(%j) is %j", (text, expected) => {
     expect(redactUnparsedUrl(text)).toBe(expected);
   });
@@ -33,7 +34,11 @@ describe("redactLocationSecrets", () => {
     ["c://tok:pw@h/x?k=1", "c://***@h/x?***"],
     ["c://u@h/a@b", "c://***@b"],
     ["c:///u@h/x", "c:///***@h/x"],
-    ["c:\\\\tok@h", "c:\\\\***@h"],
+    ["c:\\\\tok@h", "c:\\\\tok@h"],
+    [
+      "C:\\\\Users\\\\@scope\\\\pkg@1.0.0\\\\x.yaml",
+      "C:\\\\Users\\\\@scope\\\\pkg@1.0.0\\\\x.yaml",
+    ],
     // A URL by the loader's rule, written without `//`, as the loader fetches it.
     ["http:h/my pet.yaml?key=SECRET", "http:h/my pet.yaml?***"],
     ["http:/h/x.yaml?key=SECRET", "http:/h/x.yaml?***"],

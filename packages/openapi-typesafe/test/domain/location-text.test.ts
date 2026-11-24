@@ -11,6 +11,9 @@ describe("hasUrlScheme", () => {
     "FILE:api.yaml",
     "file:///a.yaml",
     "s3://b/a",
+    "c://h/a.yaml",
+    "C://h/a.yaml",
+    "c:///a.yaml",
   ])("hasUrlScheme with %s is true", (location) => {
     expect(hasUrlScheme(location)).toBe(true);
   });
@@ -19,10 +22,14 @@ describe("hasUrlScheme", () => {
     "out:v2.ts",
     "spec:v2.yaml",
     "C:\\specs\\a.yaml",
+    "C:/specs/a.yaml",
+    "C:\\\\specs\\\\a.yaml",
+    "c:\\\\h\\a.yaml",
     "a.yaml",
     "mailto:x",
     "s3:/b/a",
     "out:v2//x.ts",
+    "1://h/a.yaml",
   ])("hasUrlScheme with %s is false", (location) => {
     expect(hasUrlScheme(location)).toBe(false);
   });
@@ -35,6 +42,7 @@ describe("urlSchemeOf", () => {
     ["https://example.com/a.yaml", "https:"],
     ["out:v2.ts", undefined],
     ["C:/specs/a.yaml", undefined],
+    ["C://specs/a.yaml", "c:"],
   ])("urlSchemeOf with %s is %s", (location, scheme) => {
     expect(urlSchemeOf(location)).toBe(scheme);
   });

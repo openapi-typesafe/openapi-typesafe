@@ -7,10 +7,15 @@ import { AUTHORITY_START } from "./url-syntax.js";
  */
 
 /**
- * A scheme of two or more characters (`https:`, `file:`). One letter is a Windows drive (`C:`), so
- * `C:\\specs\\api.yaml` stays a path.
+ * A scheme (`https:`, `file:`, `c:`). A scheme of one letter is no read scheme, so it marks a URL
+ * only before `//` (`c://h/x`); before one slash or backslash it is a Windows drive (`C:\specs`,
+ * `C:/specs`), and so it is before an escaped backslash (`C:\\specs` in JSON), and such a
+ * location stays a path.
  */
-const URL_SCHEME = /^[a-z][a-z\d+.-]+:/i;
+const URL_SCHEME = /^[a-z][a-z\d+.-]*:/i;
+
+/** The length of a one-letter scheme with its colon (`c:`). */
+const ONE_LETTER_SCHEME_LENGTH = 2;
 
 /** The schemes the generator reads, which mark a URL also without `//` (`file:api.yaml`). */
 const READ_SCHEMES: ReadonlySet<string> = new Set(["file:", "http:", "https:"]);
@@ -28,6 +33,11 @@ export function hasUrlScheme(location: string): boolean {
   return (
     READ_SCHEMES.has(scheme.toLowerCase()) || location.startsWith(AUTHORITY_START, scheme.length)
   );
+}
+
+/** Whether a scheme (`urlSchemeOf`) is one letter, which may be meant as a Windows drive. */
+export function isOneLetterScheme(scheme: string): boolean {
+  return scheme.length === ONE_LETTER_SCHEME_LENGTH;
 }
 
 /**
