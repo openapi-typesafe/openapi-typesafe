@@ -26,3 +26,18 @@ Read the ratios, not the seconds, and compare only numbers from one batch. On a 
 time swings by 30% or more between runs of the same build; run more runs, or run when the machine
 is idle. For this reason the script never fails, and no CI job runs it. The guards that run in CI
 count operations instead (`packages/openapi-typesafe/test/growth/`).
+
+## Overlap check shapes
+
+`overlap-shapes.mjs` writes a document of many path templates of one shape, the shapes that
+[ADR-047](../../adr/047-path-overlap-check-cost.md) measures for the `--path-params-as-types`
+overlap check. The same shape and count always give the same document.
+
+```sh
+node scripts/bench/overlap-shapes.mjs word 12000 /tmp/word.json
+node scripts/bench/speed.mjs --base <cli.js> --options path-params-as-types /tmp/word.json
+```
+
+The shapes: `dot` (`/files/{name}.v<i>.{ext}`), `mid` (`/a/{x}-v<i>-{y}`), `odata`
+(`/e/{id}/f(k={a},v<i>={b})`), `head` (`/a/{x}v<i>-{y}`), `tail` (`/a/{x}-v<i>{y}`), `cyrillic`
+(`/a/{x}/<i in Cyrillic letters>/{y}`) and `word` (`/a/{x}v<i>{y}`).
