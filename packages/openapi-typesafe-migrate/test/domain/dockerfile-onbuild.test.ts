@@ -19,8 +19,11 @@ const COMMAND_FORMS = { exec: 'CMD ["a.yaml", "-it"]', shell: "CMD a.yaml -it" }
 /**
  * Each mix of a plain or triggered `ENTRYPOINT` and `CMD`, in both forms and both orders, and
  * whether the command is the generator's arguments where it runs: in this stage when neither is
- * triggered, else in an image built from it, where triggers apply in order after the stage's
- * own and a triggered entrypoint drops the command before it. Only exec forms pair.
+ * triggered, else in an image built from it. BuildKit runs the triggers as instructions of the
+ * child stage (convert.go, `initOnBuildTriggers`), and its `dispatchEntrypoint` clears the
+ * command only when no `CMD` was set in that stage (`!d.cmd.IsSet`). So a triggered entrypoint
+ * drops a command only when the command is not triggered too: the order does not matter. Only
+ * exec forms pair.
  */
 const CONTAINER_CASES = (["exec", "shell"] as const).flatMap((entrypointForm) =>
   (["exec", "shell"] as const).flatMap((commandForm) =>
@@ -31,9 +34,9 @@ const CONTAINER_CASES = (["exec", "shell"] as const).flatMap((entrypointForm) =>
           const entrypoint = prefix(isEntrypointTriggered) + ENTRYPOINT_FORMS[entrypointForm];
           const command = prefix(isCommandTriggered) + COMMAND_FORMS[commandForm];
           const ordered = isCommandFirst ? [command, entrypoint] : [entrypoint, command];
-          const isAfter = !isEntrypointTriggered || (isCommandTriggered && !isCommandFirst);
+          const isDropped = isEntrypointTriggered && !isCommandTriggered;
           const isExec = entrypointForm === "exec" && commandForm === "exec";
-          return [ordered.join(" then "), ordered, isExec && isAfter];
+          return [ordered.join(" then "), ordered, isExec && !isDropped];
         }),
       ),
     ),
@@ -103,7 +106,7 @@ describe("migrateDockerfile and ONBUILD", () => {
     },
   );
 
-  it("migrateDockerfile drops a triggered command where a later stage sets an entrypoint", () => {
+  it("migrateDockerfile drops a triggered command that a later stage's own command replaces", () => {
     const text = lines(
       "FROM node AS base",
       'ONBUILD CMD ["a.yaml", "-it"]',
@@ -118,7 +121,29 @@ describe("migrateDockerfile and ONBUILD", () => {
     expect(migrated(text)).toMatchObject({ text: expected, manualSteps: [] });
   });
 
-  it("migrateDockerfile drops a triggered command that a later triggered entrypoint resets", () => {
+  it("migrateDockerfile pairs a triggered command with a later triggered entrypoint", () => {
+    const text = lines(
+      "FROM node",
+      'ENTRYPOINT ["node", "server.js"]',
+      'ONBUILD CMD ["a.yaml", "-it"]',
+      'ONBUILD ENTRYPOINT ["npx", "openapi-typescript"]',
+    );
+
+    expect(migrated(text)).toMatchObject({ text: renamed(text), manualSteps: [] });
+  });
+
+  it("migrateDockerfile pairs a triggered command with a later stage's own entrypoint", () => {
+    const text = lines(
+      "FROM node AS base",
+      'ONBUILD CMD ["a.yaml", "-it"]',
+      "FROM base",
+      'ENTRYPOINT ["npx", "openapi-typescript"]',
+    );
+
+    expect(migrated(text)).toMatchObject({ text: renamed(text), manualSteps: [] });
+  });
+
+  it("migrateDockerfile keeps a triggered command apart from an entrypoint it does not reach", () => {
     const text = lines(
       "FROM node",
       'ENTRYPOINT ["npx", "openapi-typescript"]',

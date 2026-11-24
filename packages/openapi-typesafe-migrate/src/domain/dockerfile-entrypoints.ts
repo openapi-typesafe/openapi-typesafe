@@ -11,11 +11,15 @@ import type { ShellWord } from "./shell-words.js";
  * entrypoint ignores the command, and a shell-form command would give `/bin/sh -c …` as arguments.
  *
  * An `ONBUILD CMD` or `ONBUILD ENTRYPOINT` runs first in an image built `FROM` this stage (a
- * later stage of the file, or another Dockerfile): that image starts with the stage's entrypoint
- * and command, then the triggers apply in order. A triggered entrypoint drops the command, as
- * any `ENTRYPOINT` drops the one it inherits, and a triggered command is the arguments of the
- * entrypoint in force there. The child image may set its own after them, which the file does
- * not show; what the triggers give is what it runs unless it does.
+ * later stage of the file, or another Dockerfile), as BuildKit builds it
+ * (frontend/dockerfile/dockerfile2llb/convert.go): `initOnBuildTriggers` puts the triggers before
+ * the child stage's own instructions, and they run as instructions of that stage. There
+ * `dispatchEntrypoint` clears the command only when no `CMD` was set in the stage
+ * (`!d.cmd.IsSet`), and a triggered `CMD` counts. So the child's command is its own `CMD`, else
+ * the last triggered one, whatever its order against an `ENTRYPOINT`; only the command inherited
+ * from the base image is dropped by an entrypoint the child stage sets, its own or triggered.
+ * The child image may set its own after the triggers, which the file does not show; what the
+ * triggers give is what it runs unless it does.
  */
 
 /** The words of one exec-form array, each placed where it is written. */
@@ -89,26 +93,35 @@ function entrypointOf(stages: readonly Stage[], index: number): Instruction | un
   return own ?? (base === -1 ? undefined : childStart(stages, base).entrypoint);
 }
 
+/**
+ * The command a stage gives its entrypoint anew: its own, or the one a trigger of its base set.
+ * The command inherited from the base itself is paired in the base, with the same entrypoint or
+ * none (an entrypoint the stage sets drops it).
+ */
+function commandOf(stages: readonly Stage[], index: number): Instruction | undefined {
+  const own = stages[index]?.command;
+  const base = baseStage(stages, index);
+  return own ?? (base === -1 ? undefined : childStart(stages, base).command);
+}
+
 /** What an image built from a stage starts with once the stage's triggers ran. */
 interface ChildStart {
   readonly entrypoint: Instruction | undefined;
-  /** The command a trigger set, unless a later triggered entrypoint dropped it. */
+  /** The last command a trigger set, which no entrypoint drops (see the comment above). */
   readonly command: Instruction | undefined;
 }
 
 /**
- * What an image built from the stage at `index` starts with: the stage's entrypoint, then each
- * trigger in order. The triggers all run before the child's own instructions, so only the last
- * triggered entrypoint counts, and only the last triggered command after it: an `ENTRYPOINT`
- * drops the command before it. The stage's own command is paired in the stage, so only a
- * triggered command can pair anew.
+ * What an image built from the stage at `index` starts with: the last triggered entrypoint, else
+ * the stage's own, and the last triggered command in any order. The stage's own command is
+ * paired in the stage, so only a triggered command can pair anew.
  */
 function childStart(stages: readonly Stage[], index: number): ChildStart {
   const triggers = stages[index]?.triggers ?? [];
-  const lastEntrypoint = triggers.findLastIndex(({ isEntrypoint }) => isEntrypoint);
   return {
-    entrypoint: triggers[lastEntrypoint] ?? entrypointOf(stages, index),
-    command: triggers.slice(lastEntrypoint + 1).findLast(({ isEntrypoint }) => !isEntrypoint),
+    entrypoint:
+      triggers.findLast(({ isEntrypoint }) => isEntrypoint) ?? entrypointOf(stages, index),
+    command: triggers.findLast(({ isEntrypoint }) => !isEntrypoint),
   };
 }
 
@@ -134,8 +147,8 @@ const execPair = (pair: {
  */
 export function entrypointPairs(instructions: readonly FormInstruction[]): ExecPair[] {
   const stages = dockerStages(instructions);
-  return stages.flatMap((stage, index) => [
-    ...execPair({ entrypoint: entrypointOf(stages, index), command: stage.command }),
+  return stages.flatMap((_, index) => [
+    ...execPair({ entrypoint: entrypointOf(stages, index), command: commandOf(stages, index) }),
     ...execPair(childStart(stages, index)),
   ]);
 }
