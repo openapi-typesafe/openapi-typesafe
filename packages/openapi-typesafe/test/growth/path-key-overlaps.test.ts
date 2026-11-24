@@ -60,6 +60,11 @@ const SHAPES: Record<string, KeyPairs> = {
     template("/a/", `v${at}-`, ""),
     literal(`/a/xv${at}-y`),
   ],
+  // `/a/${string}-v<at>${string}`: a middle text that ends inside a word.
+  "a word start after a separator": (at) => [
+    template("/a/", `-v${at}`, ""),
+    literal(`/a/x-v${at}y`),
+  ],
   // `/files/${string}.v<at>.${string}`: a version inside one segment.
   "a version between dots": (at) => [
     template("/files/", `.v${at}.`, ""),
