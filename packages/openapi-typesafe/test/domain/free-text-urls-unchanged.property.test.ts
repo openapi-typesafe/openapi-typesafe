@@ -26,7 +26,8 @@ const FRAGMENTS = ["", "#/a", "#/a@b", "#/a?b", "#/components/schemas/User@v2"];
 const USER_INFO_CHARACTERS = ["a", "b", ":", "@", "/", "%", "'", ",", "é", "?", "#", "\\", "1"];
 const QUERIES = ["k=1", "k=a@b", "a=1&next=x", "x", "@", "k='v'"];
 const DRIVES = ["C:", "D:", "c:", "Z:"];
-const PATH_SEPARATORS = ["\\", "/"];
+// `\\` is a backslash as JSON and quoted YAML escape it.
+const PATH_SEPARATORS = ["\\", "/", "\\\\"];
 const PATH_WRAPS: readonly (readonly [string, string])[] = [
   ["", ""],
   ["Cannot read ", ""],

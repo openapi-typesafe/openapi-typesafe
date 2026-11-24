@@ -133,6 +133,7 @@ describe("redactUrlSecrets", () => {
     ["http://u@h\\x@y", "http://***@h\\x@y"],
     // One letter before two slashes is no drive; its bare `:/` authority does not parse.
     ["c://u@h/a@b", "c://***@b"],
+    ["C://Users/me/@scope/x.yaml", "C://***@scope/x.yaml"],
     ["xc://u@h/a@b", "xc://***@h/a@b"],
     // A digit before `:` is no drive letter, so `1:/` is a bare start.
     ["at 1:/a@b", "at 1:/***@b"],
@@ -142,6 +143,11 @@ describe("redactUrlSecrets", () => {
 
   // Real messages with no secret in them: package paths with `@`, drives, stack frames.
   it.each([
+    // Drive paths with escaped backslashes, as JSON and quoted YAML write them.
+    '"C:\\\\Users\\\\me\\\\node_modules\\\\@scope\\\\x.yaml"',
+    "C:\\\\Users\\\\me\\\\node_modules\\\\@scope\\\\pkg@1.0.0\\\\x.yaml",
+    '  2 | "$ref": "C:\\\\specs\\\\@scope\\\\a.yaml#/X"',
+    "at C:\\\\a\\\\@b\\\\c.js:1:2",
     "Refused to load https://unpkg.com/@scope/pkg@1.0.0/openapi.yaml: its host is not allowed",
     "Failed to fetch https://unpkg.com/@scope/pkg@1.0.0/openapi.yaml: 404 Not Found",
     "Failed to fetch https://cdn.jsdelivr.net/npm/@scope/pkg@1/spec.yaml",

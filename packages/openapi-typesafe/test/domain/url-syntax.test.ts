@@ -5,6 +5,9 @@ describe("isDriveColon", () => {
   it.each([
     ["C:\\Users", true],
     ["C:/Users", true],
+    ["C:\\\\Users", true],
+    ["C:\\\\\\Users", false],
+    ["C:\\/Users", false],
     ["C:x", false],
     ["C://h", false],
     ["1:/a", false],

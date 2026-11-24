@@ -44,18 +44,19 @@ export const HIDDEN = "***";
 
 const SCHEME_CHARACTER = /[a-z\d+.-]/i;
 const DRIVE_LETTER = /[a-z]/i;
-const PATH_SLASHES: ReadonlySet<string> = new Set(["/", "\\"]);
+/** After a drive's colon: an escaped backslash (`\\` in JSON) or one separator, then no other. */
+const DRIVE_SEPARATOR = /(?:\\\\|[/\\])(?![/\\])/y;
 
 /**
  * Whether the `:` at `colon` is the colon of a Windows drive (`C:\Users`, `C:/Users`, also in
- * `file:///C:/x`): a single letter before it, and one slash or backslash after it that is not
- * followed by another. A drive path names no authority, so it is never a URL start or user info.
+ * `file:///C:/x`, and `C:\\Users` as JSON and quoted YAML escape it): a single letter before it,
+ * and one slash or backslash, or an escaped backslash, after it that is not followed by another.
+ * A drive path names no authority, so it is never a URL start or user info.
  */
 export function isDriveColon(text: string, colon: number): boolean {
-  return (
-    DRIVE_LETTER.test(text.charAt(colon - 1)) &&
-    !SCHEME_CHARACTER.test(text.charAt(colon - 2)) &&
-    PATH_SLASHES.has(text.charAt(colon + 1)) &&
-    !PATH_SLASHES.has(text.charAt(colon + 2))
-  );
+  if (!DRIVE_LETTER.test(text.charAt(colon - 1)) || SCHEME_CHARACTER.test(text.charAt(colon - 2))) {
+    return false;
+  }
+  DRIVE_SEPARATOR.lastIndex = colon + 1;
+  return DRIVE_SEPARATOR.test(text);
 }
