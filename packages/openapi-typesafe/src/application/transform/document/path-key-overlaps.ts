@@ -102,6 +102,7 @@ export interface CheckedKey {
   readonly template: string | null;
 }
 
+/** The checked key of a key, built once: the overlap check reads its shapes for every pair. */
 export function checkedKeyOf(key: PathKey): CheckedKey {
   const shapes = keyShapesOf(key);
   const template = key.kind === "template" ? JSON.stringify(shapes) : null;
@@ -129,21 +130,11 @@ function repeatedTemplates(checked: readonly CheckedKey[]): ReadonlySet<string> 
  * that repeat another template key. A template covers the keys TypeScript checks against it, the
  * ones its own matching accepts (see `template-key-match.ts`), not every string it stands for:
  * `` `/a/b/${number}` `` is no `` `/${string}/${number}` `` to the checker, which does not
- * backtrack, so that pair is never checked.
- */
-export function coveringTemplateKeys(
-  keys: readonly PathKey[],
-  isRejected: CoverRejection = EVERY_COVER_REJECTED,
-): ReadonlySet<number> {
-  return coveringCheckedKeys(keys.map(checkedKeyOf), isRejected);
-}
-
-/**
- * `coveringTemplateKeys` of keys already checked. Each template reads only the checked keys that
+ * backtrack, so that pair is never checked. Each template reads only the checked keys that
  * `candidateKeys` gives it, so the work grows with the keys and their candidates, not with every
  * pair of keys.
  */
-export function coveringCheckedKeys(
+export function coveringTemplateKeys(
   checked: readonly CheckedKey[],
   isRejected: CoverRejection = EVERY_COVER_REJECTED,
 ): ReadonlySet<number> {

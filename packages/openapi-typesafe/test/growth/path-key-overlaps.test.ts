@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { candidateKeys } from "../../src/application/transform/document/path-key-candidates.js";
 import {
   checkedKeyOf,
-  coveringCheckedKeys,
+  coveringTemplateKeys,
   keyShapesOf,
   type PathKey,
   type PathKeyPart,
@@ -74,7 +74,7 @@ function walk(pairs: KeyPairs, size: number) {
 /** The reads of the checked keys and the covering keys, for `size` pairs. */
 function cover(pairs: KeyPairs, size: number) {
   const checked = countingReads(keysOf(pairs, size).map(checkedKeyOf));
-  const covering = coveringCheckedKeys(checked.value);
+  const covering = coveringTemplateKeys(checked.value);
   return { reads: checked.reads(), covering };
 }
 
@@ -92,7 +92,7 @@ describe("path key overlaps growth", () => {
       expect(growthRatio(candidatesAt)).toBeLessThan(LINEAR_GROWTH_LIMIT);
     });
 
-    it(`coveringCheckedKeys of templates with ${name} reads the checked keys linearly`, () => {
+    it(`coveringTemplateKeys of templates with ${name} reads the checked keys linearly`, () => {
       expect([...cover(pairs, 3).covering]).toEqual([0, 2, 4]);
       expect(growthRatio((size) => cover(pairs, size).reads)).toBeLessThan(LINEAR_GROWTH_LIMIT);
     });

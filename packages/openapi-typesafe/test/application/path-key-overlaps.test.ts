@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   type CoverRejection,
-  coveringTemplateKeys,
+  checkedKeyOf,
+  coveringTemplateKeys as coveringOfCheckedKeys,
   type PathKey,
   type PathKeyPart,
   type PathPlaceholder,
@@ -13,6 +14,14 @@ const text = (value: string): PathKeyPart => ({ kind: "text", text: value });
 const slot = (type: PathPlaceholder): PathKeyPart => ({ kind: "placeholder", type });
 const literal = (url: string): PathKey => ({ kind: "literal", url });
 const template = (...parts: PathKeyPart[]): PathKey => ({ kind: "template", parts });
+
+/** `coveringTemplateKeys` of the keys, checked as `pathsObjectType` checks them. */
+function coveringTemplateKeys(
+  keys: readonly PathKey[],
+  isRejected?: CoverRejection,
+): ReadonlySet<number> {
+  return coveringOfCheckedKeys(keys.map(checkedKeyOf), isRejected);
+}
 
 describe("coveringTemplateKeys", () => {
   it("coveringTemplateKeys with a string placeholder covers a literal key under it", () => {
