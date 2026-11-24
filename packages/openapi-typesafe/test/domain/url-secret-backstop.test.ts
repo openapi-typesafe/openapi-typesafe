@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { applyHiddenRanges } from "../../src/domain/hidden-ranges.js";
 import { missedUrlSecretRanges } from "../../src/domain/url-secret-backstop.js";
+import {
+  DOUBLED_TEXT_WORK_RATIO,
+  LINEAR_TEXT_LENGTH,
+  WORK_PER_CHARACTER,
+  workOf,
+} from "../fakes/counting-meter.js";
 
 function hiddenByBackstop(text: string): string {
   return applyHiddenRanges(text, missedUrlSecretRanges(text));
@@ -67,12 +73,14 @@ describe("missedUrlSecretRanges", () => {
     ["`http:?`", "http:?"],
     ["`.`", "."],
     ["`a`", "a"],
-  ])("missedUrlSecretRanges is linear on a long run of %s", (_name, unit) => {
-    const text = unit.repeat(200_000);
-    const startedAt = performance.now();
+  ])(
+    "missedUrlSecretRanges work on a long run of %s grows linearly with the text",
+    (_name, unit) => {
+      const once = workOf(missedUrlSecretRanges, unit, LINEAR_TEXT_LENGTH);
+      const twice = workOf(missedUrlSecretRanges, unit, 2 * LINEAR_TEXT_LENGTH);
 
-    missedUrlSecretRanges(text);
-
-    expect(performance.now() - startedAt).toBeLessThan(1_000);
-  });
+      expect(once.work).toBeLessThanOrEqual(WORK_PER_CHARACTER * once.length);
+      expect(twice.work).toBeLessThanOrEqual(DOUBLED_TEXT_WORK_RATIO * once.work);
+    },
+  );
 });

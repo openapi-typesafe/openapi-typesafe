@@ -4,7 +4,13 @@ import {
   mergedRanges,
   rangesBefore,
 } from "./hidden-ranges.js";
-import { BackwardSearch, ForwardSearch, literalPattern } from "./text-search.js";
+import {
+  BackwardSearch,
+  ForwardSearch,
+  literalPattern,
+  UNMETERED,
+  type WorkMeter,
+} from "./text-search.js";
 import { missedUrlSecretRanges } from "./url-secret-backstop.js";
 import { type UrlStart, urlStartsOf } from "./url-starts.js";
 import {
@@ -71,19 +77,21 @@ class UrlSecretScan {
   readonly #fragments: ForwardSearch;
   readonly #userInfoEnds: BackwardSearch;
   readonly #firstUserInfoEnds: ForwardSearch;
+  readonly #meter: WorkMeter;
   #runFrom = -1;
   #runEnd = -1;
 
-  constructor(text: string) {
+  constructor(text: string, meter: WorkMeter) {
     this.#text = text;
+    this.#meter = meter;
     this.#starts = urlStartsOf(text);
-    this.#queryOrFragment = new ForwardSearch(text, QUERY_OR_FRAGMENT);
-    this.#authorityEnds = new ForwardSearch(text, AUTHORITY_END);
-    this.#specialAuthorityEnds = new ForwardSearch(text, SPECIAL_AUTHORITY_END);
-    this.#queries = new ForwardSearch(text, literalPattern(QUERY_START));
-    this.#fragments = new ForwardSearch(text, literalPattern(FRAGMENT_START));
-    this.#userInfoEnds = new BackwardSearch(text, literalPattern(USER_INFO_END));
-    this.#firstUserInfoEnds = new ForwardSearch(text, literalPattern(USER_INFO_END));
+    this.#queryOrFragment = new ForwardSearch(text, QUERY_OR_FRAGMENT, meter);
+    this.#authorityEnds = new ForwardSearch(text, AUTHORITY_END, meter);
+    this.#specialAuthorityEnds = new ForwardSearch(text, SPECIAL_AUTHORITY_END, meter);
+    this.#queries = new ForwardSearch(text, literalPattern(QUERY_START), meter);
+    this.#fragments = new ForwardSearch(text, literalPattern(FRAGMENT_START), meter);
+    this.#userInfoEnds = new BackwardSearch(text, literalPattern(USER_INFO_END), meter);
+    this.#firstUserInfoEnds = new ForwardSearch(text, literalPattern(USER_INFO_END), meter);
   }
 
   /** Every part of the text to hide, in order and apart. */
@@ -135,9 +143,10 @@ class UrlSecretScan {
       const isInQuery = parts.queryStart !== -1 && at > parts.queryStart && at < parts.queryEnd;
       // The user info and the query end by the end of the run, so a start after it is next.
       if (at >= hiddenUpTo && !isInQuery) {
-        return next;
+        break;
       }
     }
+    this.#meter.count(next - index);
     return next;
   }
 
@@ -149,6 +158,7 @@ class UrlSecretScan {
     if (from < this.#runFrom || from >= this.#runEnd) {
       URL_RUN.lastIndex = from;
       URL_RUN.exec(this.#text);
+      this.#meter.count(URL_RUN.lastIndex - from + 1);
       this.#runFrom = from;
       this.#runEnd = this.#trimmedBefore(URL_RUN.lastIndex, from);
     }
@@ -161,6 +171,7 @@ class UrlSecretScan {
     while (trimmed > lowest && URL_TRAILERS.has(this.#text.charAt(trimmed - 1))) {
       trimmed--;
     }
+    this.#meter.count(end - trimmed + 1);
     return trimmed;
   }
 
@@ -184,7 +195,9 @@ class UrlSecretScan {
   /** The run of `/` and `\` at `position`. */
   #slashesAt(position: number): string {
     SLASH_RUN.lastIndex = position;
-    return SLASH_RUN.exec(this.#text)?.[0] ?? "";
+    const slashes = SLASH_RUN.exec(this.#text)?.[0] ?? "";
+    this.#meter.count(slashes.length + 1);
+    return slashes;
   }
 
   /**
@@ -211,6 +224,7 @@ class UrlSecretScan {
     if (at < authorityStart) {
       return -1;
     }
+    this.#meter.count(at - authorityStart + 1);
     return EMPTY_USER_INFO.has(this.#text.slice(authorityStart, at)) ? -1 : at;
   }
 
@@ -233,11 +247,13 @@ class UrlSecretScan {
     while ((this.#starts[next]?.index ?? Number.POSITIVE_INFINITY) < authorityStart) {
       next++;
     }
+    this.#meter.count(next - index);
     const nextStart = this.#starts[next]?.index ?? this.#text.length;
     if (nextStart < authorityEnd) {
       return false;
     }
     const authority = this.#text.slice(authorityStart, authorityEnd);
+    this.#meter.count(authority.length + 1);
     return URL.canParse(`${start.scheme}${AUTHORITY_START}${authority}`);
   }
 }
@@ -246,22 +262,29 @@ class UrlSecretScan {
  * The parts of the text that the scan alone hides, in order and apart. The scan yields them so;
  * they are merged all the same, so the backstop does not depend on how the scan reads.
  */
-export function scannedUrlSecretRanges(text: string): HiddenRange[] {
-  return mergedRanges(new UrlSecretScan(text).hiddenRanges());
+export function scannedUrlSecretRanges(text: string, meter = UNMETERED): HiddenRange[] {
+  return mergedRanges(new UrlSecretScan(text, meter).hiddenRanges());
 }
 
 /**
  * `scanned`, and what the backstop pass (url-secret-backstop.ts) still finds in the text with
  * `scanned` hidden, as ranges of `text`: what the backstop guarantees holds whatever was scanned.
  */
-export function backedUpRanges(text: string, scanned: readonly HiddenRange[]): HiddenRange[] {
-  const missed = missedUrlSecretRanges(applyHiddenRanges(text, scanned));
+export function backedUpRanges(
+  text: string,
+  scanned: readonly HiddenRange[],
+  meter = UNMETERED,
+): HiddenRange[] {
+  const missed = missedUrlSecretRanges(applyHiddenRanges(text, scanned), meter);
   return mergedRanges([...scanned, ...rangesBefore(scanned, missed)]);
 }
 
-/** The parts of the text that hold the user info or the query of a URL, in order and apart. */
-export function urlSecretRanges(text: string): HiddenRange[] {
-  return backedUpRanges(text, scannedUrlSecretRanges(text));
+/**
+ * The parts of the text that hold the user info or the query of a URL, in order and apart.
+ * `meter` counts the work of the scan and the backstop.
+ */
+export function urlSecretRanges(text: string, meter = UNMETERED): HiddenRange[] {
+  return backedUpRanges(text, scannedUrlSecretRanges(text, meter), meter);
 }
 
 /** The text with the user info and the query of every URL in it replaced by `***`. */

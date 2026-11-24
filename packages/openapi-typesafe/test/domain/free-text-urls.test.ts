@@ -4,8 +4,15 @@ import {
   backedUpRanges,
   redactUrlSecrets,
   scannedUrlSecretRanges,
+  urlSecretRanges,
 } from "../../src/domain/free-text-urls.js";
 import { applyHiddenRanges } from "../../src/domain/hidden-ranges.js";
+import {
+  DOUBLED_TEXT_WORK_RATIO,
+  LINEAR_TEXT_LENGTH,
+  WORK_PER_CHARACTER,
+  workOf,
+} from "../fakes/counting-meter.js";
 
 describe("redactUrlSecrets", () => {
   it.each([
@@ -199,29 +206,17 @@ describe("redactUrlSecrets", () => {
     ["`http://a/`", "http://a/"],
     ["`C:\\a@`", "C:\\a@"],
     ["`LNws:/`", "LNws:/"],
-  ])("redactUrlSecrets is linear on a long run of %s", (_name, unit) => {
-    const text = unit.repeat(200_000);
-    const startedAt = performance.now();
-
-    redactUrlSecrets(text);
-
-    expect(performance.now() - startedAt).toBeLessThan(1_000);
-  });
-
-  // Each unit here is a URL whose host the URL parser reads, which costs more than the scan, so
-  // fewer units keep the same time bound; a quadratic scan would still take far longer.
-  it.each([
+    // Each of these is a URL whose host the URL parser reads.
     ["`http:///a@`", "http:///a@"],
     ["`file:///ahttp:`", "file:///ahttp:"],
     ["`https://h/@a/`", "https://h/@a/"],
     ["`xhttp://a@`", "xhttp://a@"],
-  ])("redactUrlSecrets is linear on a long run of %s", (_name, unit) => {
-    const text = unit.repeat(50_000);
-    const startedAt = performance.now();
+  ])("urlSecretRanges work on a long run of %s grows linearly with the text", (_name, unit) => {
+    const once = workOf(urlSecretRanges, unit, LINEAR_TEXT_LENGTH);
+    const twice = workOf(urlSecretRanges, unit, 2 * LINEAR_TEXT_LENGTH);
 
-    redactUrlSecrets(text);
-
-    expect(performance.now() - startedAt).toBeLessThan(1_000);
+    expect(once.work).toBeLessThanOrEqual(WORK_PER_CHARACTER * once.length);
+    expect(twice.work).toBeLessThanOrEqual(DOUBLED_TEXT_WORK_RATIO * once.work);
   });
 
   // Messages that an earlier version of the free-text scan showed a secret of (the marker).
