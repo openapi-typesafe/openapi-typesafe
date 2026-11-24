@@ -46,6 +46,7 @@ function isUndefinedKeyword(type: IrType | undefined): boolean {
 /** Without templated paths no raw key has known key types. */
 const NO_RAW_KEY_TYPES: RawKeyTypes = new Map();
 
+/** Evaluates footer types against the declarations of one document (see the module comment). */
 export class TypeEvaluator {
   private readonly declared = new Map<string, IrType>();
   private expansions = 0;

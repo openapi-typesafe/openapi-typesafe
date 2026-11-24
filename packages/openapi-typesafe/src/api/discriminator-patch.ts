@@ -177,6 +177,7 @@ export function patchDiscriminatorEnum(state: ScanState, patch: EnumPatch): bool
   return added !== null;
 }
 
+/** Record a reference as handled, once, in the order references are first handled. */
 export function markHandled(state: ScanState, ref: string): void {
   if (!state.handledRefs.has(ref)) {
     state.handledRefs.add(ref);
