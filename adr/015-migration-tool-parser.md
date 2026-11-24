@@ -1023,30 +1023,64 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   path that exists and drops an optional one that is missing, unless a rule can make it (an
   explicit or pattern rule of the whole text, or a built-in one from a project source such as
   `.env.c` or `RCS/.env,v`, `domain/make-remade-files.ts`). The tool now asks the
-  `ProjectFiles` port whether a path is missing (`isMissing`, a `stat` whose `ENOENT` or
-  `ENOTDIR` means missing). A missing path is passed over under `-include`, `sinclude` and a
+  `ProjectFiles` port what is at a path outside the listing (`readUnlisted`): `missing` when
+  the file system says `ENOENT` or `ENOTDIR` (a dangling link too), the text of a regular
+  file, or `unknown` for anything else (see the next point). A missing path is passed over under `-include`, `sinclude` and a
   plain `include` alike: a plain `include` of a missing file stops make before any recipe
   runs, so no command the tool migrates runs either. `$(wildcard X)` on an include line is
   read as its words (a nested call too), so `-include $(wildcard .env)` and the
   `ifneq (,$(wildcard ./.env))` guard pass over a missing `.env` the same way.
-- **An ignored include file is read for its values.** A path on disk that the project does
-  not list (an ignored `.env`) is read as make reads it, so its values are known; it is not
-  migrated, as the project does not list it. A file that may be made, a pattern that no listed
-  file matches (an ignored file may match it), an unclosed `$(wildcard`, and a path outside
-  the project stay unknown and keep the rule of the fourteenth review: the Makefile is read
-  and the flags after a value that such a file may set before the line are reported. A value
-  set after the unknown include is known. Each form is checked against `make -n` of GNU make
-  4.4.1 in `gnu-make-parity.test.ts`.
+- **An ignored include file is read for its values, when it is a regular file.** A path on
+  disk that the project does not list (an ignored `.env`) is read as make reads it, so its
+  values are known; it is not migrated, as the project does not list it. Only a regular file
+  inside the project folder, of at most 1 MB and UTF-8, is read
+  (`adapters/node-project-files/unlisted-files.ts`): the path is resolved with `realpath` and
+  must stay in the root, the file is opened with `O_NONBLOCK` and checked with `fstat` on the
+  open handle, so a pipe (a secrets manager may mount `.env` as one), a socket, a device or a
+  folder is `unknown` and the tool never waits for a writer, and no check-then-read race can
+  slip one in. The first design looked only for a missing path and then read whatever was
+  there, which hung on a pipe. A file that may be made, an unclosed `$(wildcard`, a path outside
+  the project, and a word that starts with `~` (make reads `~/x.mk` and `~user/x.mk` from a
+  home folder, outside the project; the first design passed it over as a missing project
+  path) stay unknown and keep the rule of the fourteenth review: the Makefile is read and the
+  flags after a value that such a file may set before the line are reported. A value set
+  after the unknown include is known. Each form is checked against `make -n` of GNU make
+  4.4.1 in `gnu-make-parity.test.ts`, the home folder with `HOME` set to a temporary folder.
+- **An ignored file that names an old package is not read for values.** It is each
+  developer's own file: the tool does not migrate it, and its value may differ on another
+  machine. The first design read its value and renamed the flags in the committed Makefile,
+  so `-it` became `--immutable` while the ignored `.env` still ran the old generator that
+  rejects it. Now such a file (any key of `PACKAGE_RENAMES` in its raw text,
+  `domain/ignored-sources.ts`) is an include the tool cannot read: the flags after a variable
+  it may set are kept, and an `ignored-file-names-package` step names the file and the line of
+  the first old name, on each Makefile that make runs and that includes it.
+- **Wildcards match the folders on disk.** Glob reads the folders, so `include mk/*.mk` and
+  `$(wildcard mk/*.mk)` match an ignored `mk/local.mk` too. The `ProjectFiles` port lists a
+  project folder (`listFolder`: files, folders and other entries, links not followed; a folder
+  outside the root or not readable is `unreadable`), and `domain/make-wildcards.ts` matches name
+  by name from the folder before the first wildcard. The planner lists the folders a line
+  needs in its read rounds, as it reads the files a line names. The last name matches any
+  entry, as glob does, and each match is read by the rules above (a pipe or a folder there is
+  `unknown`); a link or other special entry that an earlier name matches leaves the word
+  unknown. A pattern that matches nothing on disk stays the word itself, a missing file that
+  an include passes over. The first design matched the listed files only and left a pattern
+  with no listed match unknown, which missed an ignored match that sets the generator.
 - **Directive words end as make ends them.** A continuation is a blank before directive
   parsing (`-include\` then a new line is an include), and a directive word ends at any C
   `isspace` character: `include\vmk/a.mk` and `define\vGEN` are directives, while
   `override\vGEN := x` defines a variable named `override\vGEN` (GNU make 4.4.1).
 - **`ONBUILD <instruction>` is read as that instruction.** The trigger's instruction is read
   in exec and shell form with its flags and the `command-line-in-item` step; it starts no
-  stage. A triggered `CMD` or `ENTRYPOINT` is paired as the child image sees it
-  (`domain/dockerfile-entrypoints.ts`, `childStart`): the image starts with the stage's
-  entrypoint and command, then the triggers apply in order; a triggered entrypoint drops the
-  command, and only two exec forms pair. A later stage `FROM` the stage starts the same way,
+  stage. A triggered `CMD` or `ENTRYPOINT` is paired as BuildKit builds the child image
+  (`frontend/dockerfile/dockerfile2llb/convert.go`): `initOnBuildTriggers` puts the triggers
+  before the child stage's own instructions, and `dispatchEntrypoint` clears the command only
+  when no `CMD` was set in that stage (`!d.cmd.IsSet`), a triggered `CMD` included. So the
+  child's command is its own `CMD`, else the last triggered one in any order against an
+  entrypoint, else the inherited one when the child sets no entrypoint, own or triggered
+  (`domain/dockerfile-entrypoints.ts`, `childStart` and `commandOf`). The first design applied
+  the triggers in order and let a later triggered entrypoint drop a triggered command, which
+  BuildKit keeps; it also dropped the triggered command when the child stage set its own
+  `ENTRYPOINT`. Only two exec forms pair. A later stage `FROM` the stage starts the same way,
   so it inherits what the triggers set. A child image in another Dockerfile may set its own
   `CMD` after the triggers, which the file does not show; the pairs are what it runs unless it
   does. A trigger of a stage `FROM` an outside image has no entrypoint to pair with, like a
@@ -1064,8 +1098,13 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   and no step. `gnu-make-parity.test.ts` runs GNU make 4 (`make -n`) on 160 seeded Makefiles
   that mix the directive and include forms, ignored files on disk too, and wants the flag
   renamed exactly where make runs the generator; it is skipped without GNU make 4 (`GNU_MAKE`
-  names a binary). `dockerfile-onbuild.test.ts` pairs every mix of exec and shell form,
-  triggered and plain, in both orders. Each fails on the rc.16 code. The earlier timing tests
+  names a binary); its forms include ignored files that only a pattern matches, and a second
+  set reads a home-folder file and an ignored file that names the generator.
+  `dockerfile-onbuild.test.ts` pairs every mix of exec and shell form, triggered and plain, in
+  both orders, against the BuildKit rule. `node-project-files.test.ts` reads a real named pipe
+  (skipped on Windows, which has none), a folder, a link out of the project and a file over the
+  size bound. Each fails on the rc.16 code, and the pipe, home folder, ignored old name and
+  ignored wildcard match tests fail on the first design of this review too. The earlier timing tests
   had one fixed size, below where the square growth showed, and the earlier include,
   directive and trigger tests used the written forms one at a time.
 - **Known gaps.** Make also looks for a missing relative path in the `-I` folders and in
@@ -1075,6 +1114,22 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   prerequisites counts as any rule, which leaves the file unknown. Reading the values at each
   include line appends to the joined text, which V8 flattens when it is searched: a small
   cost per include that grows with the text (about 0.7 s at 2,000 included files).
+- **Speed.** Reading the values at each include line is the cost of the correct include
+  reading that rc.15 did not do. The planner keeps the source it joined for each Makefile, and
+  the migration and the `override` names use it instead of joining the Makefile again
+  (`CalledMakefiles.joinedSource`); the `override` names of a Makefile are read only when a
+  recipe calls make on it. Both are the same function of the same files, and
+  `joined-makefile-sources.test.ts` migrates 60 seeded projects with the kept sources and with
+  sources joined anew and wants equal results. User CPU seconds of one batch on a busy review
+  machine, best of 3, rc.15 against this branch: 640 includes 0.84 / 2.94 (4.0 s wall before
+  this change, as the review measured it), 160 includes 0.48 / 1.24, 2,000 small Makefiles
+  0.89 / 1.60, a Makefile of 30,000 assignments out of memory in rc.15 / 1.11. An early exit that skips the value reading when
+  no file of the include closure names an old package was rejected: it is not safe, as a
+  Makefile with no old name still gets a step after an unknown include (`$(GEN) a.yaml -it`
+  with `GEN` from outside), a value from a sub-make's command line (`GEN=npx
+  openapi-typescript`) reaches a closure that names nothing, and the include paths themselves
+  come from the values; and the slow shapes (many includes and a generator recipe) name the
+  generator, so the exit would not fire for them.
 
 ## Review trigger
 

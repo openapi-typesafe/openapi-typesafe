@@ -52,9 +52,10 @@ openapi-typescript …`, exec form too), which a child image runs. The items of 
 `CMD` are the arguments of the exec-form `ENTRYPOINT` of its stage (or of the stage it starts
 `FROM`), so after `ENTRYPOINT ["openapi-typescript"]` the old flags of
 `CMD ["api.yaml", "-it"]` are renamed. An `ONBUILD CMD` or `ONBUILD ENTRYPOINT` is paired as
-an image built from the stage sees it: the stage's entrypoint and command first, then the
-triggers in order, where a triggered entrypoint drops the command before it. An
-entrypoint script that may pass them on is reported. A YAML `command` after an `entrypoint` of
+BuildKit builds an image from the stage: the triggers run first, as instructions of that image,
+so its command is the last triggered `CMD` whatever its order against a triggered
+`ENTRYPOINT`, and a triggered (or the child's own) entrypoint drops only the command inherited
+from the stage. An entrypoint script that may pass them on is reported. A YAML `command` after an `entrypoint` of
 the same map (Compose, GitLab, CircleCI) and Kubernetes `args` after a `command` are read the
 same way; when both are lists, they are one exec-form command, the entrypoint first
 (`entrypoint: ["npx"]` with `command: ["openapi-typescript", "-it"]`, or `command: ["/bin/sh",
@@ -138,15 +139,21 @@ variable (`$(T): GEN = …`) may apply to any target, and the text that `$(eval 
 Makefile lines, after the expansion make gives it first (`$$(GEN)` in a template is `$(GEN)`
 there, and `$$$$GEN`, read two `$` at a time from the left, a recipe's `$$GEN`). The files that `include`, `-include` and `sinclude` name are found as make finds them:
 the line's variables are expanded with the values set before it (`include $(MK)/tools.mk` after
-`MK := mk`), and a wildcard (`include mk/*.mk`) reads the project files it matches, in order. A
+`MK := mk`), and a wildcard (`include mk/*.mk`, `$(wildcard mk/*.mk)`) reads the files on disk
+it matches, in order, ignored ones too. A
 directive word continued on the next line (`-include\` then the file) or ended by another blank
 character is read as make reads it. A file that an include names and that is not on disk adds
 nothing, as in make, unless a rule of the Makefile, or one of make's built-in rules from a
 project file, can make it: after `-include .env`, `-include $(wildcard .env)` or the
 `ifneq (,$(wildcard ./.env))` guard make reads nothing, and after a plain `include .env` it
 stops before any recipe runs. A file on disk that the project does not list (an ignored
-`.env`) is read for the values it sets, as make reads it, and is not migrated. A file that may
-be made, a pattern that no listed file matches (an ignored file may match it), a file outside
+`.env`) is read for the values it sets, as make reads it, when it is a regular file in the
+project folder of at most 1 MB, and is not migrated. A pipe (a secrets manager may mount `.env`
+as one), a socket, a device, a folder or a link out of the project is not read, so the tool
+never waits on it. An ignored file that names an old package is not read for its values
+either: the generator it may run is each developer's own, so the flags after a variable it may
+set are kept in the committed files, and a manual step names the file and line to migrate by
+hand. Such files, a file that may be made, a path in a home folder (`~/.local.mk`) or outside
 the project, or one named by a variable whose value comes from outside the file (the
 environment, a `$(shell …)`, a branch of a conditional) may set any variable: the flags after a
 variable are reported then unless the variable is set again after that include, and such a
