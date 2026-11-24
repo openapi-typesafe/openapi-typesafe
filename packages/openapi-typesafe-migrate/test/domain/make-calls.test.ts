@@ -17,7 +17,7 @@ const calledFiles = (files: Readonly<Record<string, readonly string[]>>): Called
   includedText: () => undefined,
   isListed: () => false,
   missingPaths: new Set(),
-  listedPaths: [],
+  folderEntries: () => undefined,
   readersOf: () => [],
 });
 

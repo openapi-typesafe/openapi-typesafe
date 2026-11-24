@@ -136,7 +136,8 @@ describe("runCli", () => {
     const { dependencies, output, logger } = setUp(() => ({
       listFiles: () => Promise.reject(new Error("ENOENT: no such directory")),
       read: () => Promise.reject(new Error("unused")),
-      isMissing: () => Promise.reject(new Error("unused")),
+      readUnlisted: () => Promise.reject(new Error("unused")),
+      listFolder: () => Promise.reject(new Error("unused")),
       write: () => Promise.reject(new Error("unused")),
     }));
 

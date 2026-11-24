@@ -4,7 +4,7 @@ import { includedProjectPaths } from "./make-include-words.js";
 import { makeText } from "./make-line-ends.js";
 import { type MakeInclude, readMakeLines } from "./make-lines.js";
 import { mayBeMade } from "./make-remade-files.js";
-import { hasWildcard } from "./make-wildcards.js";
+import type { FolderEntriesAt } from "./make-wildcards.js";
 
 /**
  * The files that a Makefile includes (`include tools.mk`, `-include`, `sinclude`). Make reads an
@@ -14,17 +14,17 @@ import { hasWildcard } from "./make-wildcards.js";
  * keep their offsets through `ownOffset`, and each read of an included file through `readsOf`,
  * so that file is migrated with the values of the Makefile that includes it. The files of a line
  * are found as make finds them (make-include-words.ts): its references expanded with the values
- * of the text before it, its wildcards matched against the project's files. A line with a word
+ * of the text before it, its wildcards matched against the folders on disk. A line with a word
  * the tool cannot know, a path outside the project, or a file the project does not have is not
  * read: such a file may set any variable, so the values after it may come from outside
  * (make-values.ts), and the Makefile reads files the tool does not know (`hasUnreadInclude`).
  */
 
-/** The project files a Makefile can include: their text, and the paths a wildcard matches. */
+/** The files a Makefile can include: their text, and the folder entries a wildcard matches. */
 export interface IncludedFiles {
   readonly includedText: (path: string) => string | undefined;
-  readonly listedPaths: readonly string[];
-  /** Whether the project lists a path: one of `listedPaths`. */
+  readonly folderEntries: FolderEntriesAt;
+  /** Whether the project lists a path. */
   readonly isListed: (path: string) => boolean;
   /** The project paths where no file is, which an include passes over (make-remade-files.ts). */
   readonly missingPaths: ReadonlySet<string>;
@@ -62,6 +62,8 @@ interface SpliceContext {
   readonly joined: JoinedText;
   /** The project paths that the include lines name, read or not. */
   readonly requested: Set<string>;
+  /** The folders whose entries a wildcard needs and `files` does not have. */
+  readonly requestedFolders: Set<string>;
   readonly unread: { hasInclude: boolean };
   readonly values: IncludeValues;
   /** The missing files that an `-include` passed over. */
@@ -87,17 +89,20 @@ function addPart(context: SpliceContext, part: TextPart): void {
 /**
  * Whether make reads nothing for a path an include line names: no file is there. An `-include`
  * passes over it; a plain `include` stops make before any recipe runs, so neither runs the
- * commands the tool migrates. A file a rule may make is read after all (remadeFiles). A
- * wildcard that matches no listed file may match an ignored one, so it stays unknown.
+ * commands the tool migrates. A file a rule may make is read after all (remadeFiles).
  */
-const isPassedOver = (path: string, files: IncludedFiles): boolean =>
-  files.missingPaths.has(path) && !hasWildcard(path);
+const isPassedOver = (path: string, files: IncludedFiles): boolean => files.missingPaths.has(path);
 
 /** The texts an include line reads, or undefined when one of its files is not read. */
 function includedTexts(include: MakeInclude, context: SpliceContext, seen: readonly string[]) {
   const paths = includedProjectPaths(include.paths, {
     folder: context.folder,
-    listedPaths: context.files.listedPaths,
+    folderEntries: context.files.folderEntries,
+    requestFolders: (folders) => {
+      for (const folder of folders) {
+        context.requestedFolders.add(folder);
+      }
+    },
     valueTexts: () => context.values(context.joined),
   });
   const found = (paths ?? []).flatMap((path) => {
@@ -162,6 +167,8 @@ export interface MakefileSource extends MakefileText {
   readonly readAt: (offset: number) => number | undefined;
   /** The project paths that the include lines read name, whether the project has them or not. */
   readonly requestedPaths: ReadonlySet<string>;
+  /** The folders whose entries a wildcard of a line needs, which the included files lack. */
+  readonly requestedFolders: ReadonlySet<string>;
   /** Whether an include line names a file the tool does not read, or one it cannot know. */
   readonly hasUnreadInclude: boolean;
 }
@@ -232,6 +239,7 @@ export function withIncludedFiles(
   const context: SpliceContext = {
     ...{ folder, files, reads: { count: 0 }, parts: [] },
     ...{ joined: { text: "", fileStarts: new Set() }, requested: new Set() },
+    requestedFolders: new Set(),
     ...{ unread: { hasInclude: false }, values: includeValues(), passedOver: new Set() },
   };
   spliceParts(text, context, []);
@@ -276,6 +284,7 @@ function sourceOf(context: SpliceContext): MakefileSource {
     readsOf: (path) => readsOf(path).map(([id, ofRead]) => sourceRead(id, ofRead)),
     readAt: (offset) => segmentHolding(segments, offset)?.part.read,
     requestedPaths: context.requested,
+    requestedFolders: context.requestedFolders,
     hasUnreadInclude: context.unread.hasInclude,
   };
 }

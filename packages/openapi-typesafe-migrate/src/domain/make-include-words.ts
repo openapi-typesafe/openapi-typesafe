@@ -1,6 +1,11 @@
 import { type MakeWord, referenceEnd } from "./make-line-text.js";
 import { expandedText, type ValueText } from "./make-value-texts.js";
-import { hasWildcard, wildcardPaths } from "./make-wildcards.js";
+import {
+  type FolderEntriesAt,
+  hasWildcard,
+  matchWildcard,
+  type WildcardMatch,
+} from "./make-wildcards.js";
 import { projectPathFrom } from "./relative-references.js";
 
 /**
@@ -8,22 +13,28 @@ import { projectPathFrom } from "./relative-references.js";
  * when it reads the line (make-value-texts.ts), splits the result into words, and expands the
  * wildcards of each word (make-wildcards.ts). A relative path is looked for in the folder make
  * runs in, the folder of the Makefile it was given. A word the tool cannot know (a reference
- * without a known text, a path outside the project) makes the whole line unknown.
+ * without a known text, a path outside the project) makes the whole line unknown. Make reads a
+ * word that starts with `~` as a home folder (`~/.local.mk`, `~user/x.mk`), which is outside the
+ * project. A wildcard is matched against the folders on disk; until they are listed
+ * (`requestFolders`), the line is unknown.
  *
  * `$(wildcard …)` gives the files of its words that exist (`-include $(wildcard .env)`). It is
  * read as its words: a word where no file is reads nothing, as for any include
  * (make-includes.ts), and a pattern matches as an include's own pattern does.
  */
 
-/** Where make reads an include line: its folder, the project's files, and the values there. */
+/** Where make reads an include line: its folder, the folders on disk, and the values there. */
 export interface IncludePlace {
   readonly folder: string;
-  readonly listedPaths: readonly string[];
+  readonly folderEntries: FolderEntriesAt;
+  /** Asks for the entries of folders that a wildcard of the line needs. */
+  readonly requestFolders: (folders: readonly string[]) => void;
   /** The values where make reads the line, computed only for a line that references one. */
   readonly valueTexts: () => ValueText;
 }
 
 const DOLLAR = "$";
+const HOME_FOLDER = "~";
 const WORD_SEPARATOR = " ";
 /** What make splits an expanded line at: C's `isspace`. */
 const SPACES_RE = /[ \t\n\r\v\f]+/;
@@ -66,11 +77,20 @@ export function includedProjectPaths(
   const paths = (expanded ?? "")
     .split(SPACES_RE)
     .filter((word) => word !== "")
-    .map((word) => projectPathFrom(place.folder, word));
+    .map((word) =>
+      word.startsWith(HOME_FOLDER) ? undefined : projectPathFrom(place.folder, word),
+    );
   if (expanded === undefined || paths.some((path) => path === undefined)) {
     return undefined;
   }
-  return (paths as string[]).flatMap((path) =>
-    hasWildcard(path) ? wildcardPaths(path, place.listedPaths) : [path],
+  const matches = (paths as string[]).map(
+    (path): WildcardMatch =>
+      hasWildcard(path)
+        ? matchWildcard(path, place.folderEntries)
+        : { kind: "paths", paths: [path] },
   );
+  const pending = matches.flatMap((match) => (match.kind === "pending" ? match.folders : []));
+  place.requestFolders(pending);
+  const found = matches.flatMap((match) => (match.kind === "paths" ? match.paths : []));
+  return matches.every((match) => match.kind === "paths") ? found : undefined;
 }

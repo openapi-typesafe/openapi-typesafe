@@ -385,18 +385,80 @@ describe("NodeProjectFiles", () => {
     });
   });
 
-  it("isMissing is true only where the file system has no file, listed or not", async () => {
+  it("readUnlisted reads a regular file and tells a missing path from an unknown one", async () => {
     await put(".env", "GEN := grep\n");
     await put("mk/a.mk", "");
+    await put("latin1.mk", "");
+    await writeFile(join(root, "latin1.mk"), Buffer.from([0xe9]));
     await symlink(join(root, "gone.mk"), join(root, "dangling.mk"));
+    await symlink(join(root, ".env"), join(root, "linked.env"));
     const { files } = filesWith({ kind: "listed", paths: ["mk/a.mk"] });
 
-    expect(await files.isMissing(".env")).toBe(false);
-    expect(await files.isMissing("mk")).toBe(false);
-    expect(await files.isMissing("local.mk")).toBe(true);
-    expect(await files.isMissing("mk/a.mk/b.mk")).toBe(true);
-    expect(await files.isMissing("dangling.mk")).toBe(true);
-    expect(await files.isMissing("../outside.mk")).toBe(false);
+    expect(await files.readUnlisted(".env")).toEqual({ kind: "read", text: "GEN := grep\n" });
+    expect(await files.readUnlisted("linked.env")).toEqual({ kind: "read", text: "GEN := grep\n" });
+    expect(await files.readUnlisted("local.mk")).toEqual({ kind: "missing" });
+    expect(await files.readUnlisted("mk/a.mk/b.mk")).toEqual({ kind: "missing" });
+    expect(await files.readUnlisted("dangling.mk")).toEqual({ kind: "missing" });
+    expect(await files.readUnlisted("mk")).toEqual({ kind: "unknown" });
+    expect(await files.readUnlisted("latin1.mk")).toEqual({ kind: "unknown" });
+    expect(await files.readUnlisted("../outside.mk")).toEqual({ kind: "unknown" });
+  });
+
+  it("readUnlisted leaves a link out of the project and a too large file unknown", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "migrate-outside-"));
+    await writeFile(join(outside, "x.mk"), "GEN := grep\n");
+    await symlink(join(outside, "x.mk"), join(root, "out.mk"));
+    await put("big.mk", "#".repeat(1_048_577));
+    await put("edge.mk", "#".repeat(1_048_576));
+    const { files } = filesWith({ kind: "listed", paths: [] });
+
+    expect(await files.readUnlisted("out.mk")).toEqual({ kind: "unknown" });
+    expect(await files.readUnlisted("big.mk")).toEqual({ kind: "unknown" });
+    expect((await files.readUnlisted("edge.mk")).kind).toBe("read");
+    await rm(outside, { recursive: true, force: true });
+  });
+
+  // Windows has no named pipes in the file system.
+  it.skipIf(process.platform === "win32")(
+    "readUnlisted leaves a named pipe unknown and does not wait for a writer",
+    async () => {
+      execFileSync("mkfifo", [join(root, ".env")]);
+      const { files } = filesWith({ kind: "listed", paths: [] });
+
+      expect(await files.readUnlisted(".env")).toEqual({ kind: "unknown" });
+      expect(await files.listFolder("")).toEqual({ files: [], folders: [], others: [".env"] });
+    },
+  );
+
+  it("listFolder lists the entries on disk by kind, listed or not", async () => {
+    await put("mk/a.mk", "");
+    await put("mk/local.mk", "");
+    await put("mk/sub/b.mk", "");
+    await symlink(join(root, "mk", "a.mk"), join(root, "mk", "linked.mk"));
+    const { files } = filesWith({ kind: "listed", paths: ["mk/a.mk"] });
+
+    const listing = await files.listFolder("mk");
+
+    expect(listing).toEqual({
+      files: expect.arrayContaining(["a.mk", "local.mk"]),
+      folders: ["sub"],
+      others: ["linked.mk"],
+    });
+    expect(listing !== "unreadable" && listing.files.length).toBe(2);
+  });
+
+  it("listFolder gives no entries for a missing folder and none known outside", async () => {
+    const outside = await mkdtemp(join(tmpdir(), "migrate-outside-"));
+    await symlink(outside, join(root, "out"));
+    await put("file.mk", "");
+    const { files } = filesWith({ kind: "listed", paths: [] });
+
+    expect(await files.listFolder("none")).toEqual({ files: [], folders: [], others: [] });
+    expect(await files.listFolder("file.mk/x")).toEqual({ files: [], folders: [], others: [] });
+    expect(await files.listFolder("out")).toBe("unreadable");
+    expect(await files.listFolder("..")).toBe("unreadable");
+    expect(await files.listFolder("file.mk")).toEqual({ files: [], folders: [], others: [] });
+    await rm(outside, { recursive: true, force: true });
   });
 
   it("inspectProjectRoot tells a folder, a file and a missing path apart", async () => {

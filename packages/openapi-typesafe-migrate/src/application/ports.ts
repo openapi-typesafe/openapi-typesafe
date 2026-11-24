@@ -1,4 +1,5 @@
 import type { DocumentRead } from "../domain/config-documents.js";
+import type { FolderListing } from "../domain/make-wildcards.js";
 import type { FileMigration } from "../domain/migration-findings.js";
 import type { SourceString } from "../domain/source-migration.js";
 
@@ -29,6 +30,17 @@ export type FileRead =
   | { readonly kind: "read"; readonly text: string }
   | { readonly kind: "skipped"; readonly reason: FileProblem };
 
+/**
+ * What is on disk at a path that the project's listing leaves out (an ignored `.env`): no file,
+ * the text of a regular file in the project folder, or "unknown" for anything else: a pipe, a
+ * socket, a device or a folder, a link out of the project, a file too large, or text that is
+ * not UTF-8.
+ */
+export type UnlistedRead =
+  | { readonly kind: "missing" }
+  | { readonly kind: "read"; readonly text: string }
+  | { readonly kind: "unknown" };
+
 /** Whether a file was written, or why not. */
 export type FileWrite =
   | { readonly kind: "written" }
@@ -44,10 +56,15 @@ export interface ProjectFiles {
   /** Skips a path that resolves outside the project folder, and text that is not UTF-8. */
   read(path: string): Promise<FileRead>;
   /**
-   * Whether no file is at a path, listed or not: true only when the file system says there is
-   * none, as a missing `-include` file that make passes over without a word.
+   * A path outside the listing, as an include line names it. Never waits on a pipe or a device:
+   * only a regular file is read.
    */
-  isMissing(path: string): Promise<boolean>;
+  readUnlisted(path: string): Promise<UnlistedRead>;
+  /**
+   * The entries of a project folder on disk (`""` is the project folder), listed or not; no
+   * entries for a missing folder, `UNREADABLE_FOLDER` for one outside the project or not readable.
+   */
+  listFolder(path: string): Promise<FolderListing>;
   /** Fails for a path that resolves outside the project folder. */
   write(path: string, text: string): Promise<FileWrite>;
 }

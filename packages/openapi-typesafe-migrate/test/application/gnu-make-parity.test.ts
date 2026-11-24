@@ -27,6 +27,12 @@ const GNU_MAKE_4_RE = /^GNU Make [4-9]/;
 const NO_RULE_ERROR = "No rule to make target";
 
 const GENERATOR = "npx openapi-typescript";
+/**
+ * The generator as an ignored file sets it: through a variable, as a file that names an old
+ * package itself is not read for values (ignored-sources.ts).
+ */
+const PACKAGE_VARIABLE = "OPENAPI_PKG := openapi-typescript";
+const IGNORED_GENERATOR = "npx $(OPENAPI_PKG)";
 const OTHER = "docker compose run app";
 const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
 const RECIPE = "gen:\n\t$(GEN) a.yaml -it\n";
@@ -41,11 +47,16 @@ const includedFile = (value: string): string =>
   value === GENERATOR ? "mk/generator.mk" : "mk/other.mk";
 /** Files on disk that the project does not list, as `.gitignore` leaves an `.env` out. */
 const UNLISTED: Readonly<Record<string, string>> = {
-  ".env.generator": `GEN := ${GENERATOR}\n`,
+  ".env.generator": `GEN := ${IGNORED_GENERATOR}\n`,
   ".env.other": `GEN := ${OTHER}\n`,
+  "lib/g-local.mk": `GEN := ${IGNORED_GENERATOR}\n`,
+  "lib/o-local.mk": `GEN := ${OTHER}\n`,
 };
 const unlistedFile = (value: string): string =>
   value === GENERATOR ? ".env.generator" : ".env.other";
+/** A pattern that only an ignored file matches. */
+const unlistedPattern = (value: string): string =>
+  value === GENERATOR ? "lib/g*.mk" : "lib/[o]-*.mk";
 
 /**
  * Forms that set `GEN` to a value, or leave it as it is, as make reads them. The tool does not
@@ -76,6 +87,9 @@ const FORMS: readonly ((value: string) => string)[] = [
   (value) => `include ${unlistedFile(value)}`,
   (value) => `-include $(wildcard ${unlistedFile(value)})`,
   (value) => `sinclude $(wildcard ./${unlistedFile(value)})`,
+  (value) => `-include $(wildcard ${unlistedPattern(value)})`,
+  (value) => `include ${unlistedPattern(value)}`,
+  (value) => `-include\\\n${unlistedPattern(value)} $(wildcard ${includedFile(value)})`,
 ];
 
 /** A seeded generator (mulberry32), so every run builds the same Makefiles. */
@@ -100,7 +114,7 @@ function generatedMakefiles(): string[] {
     const value = () => pick([GENERATOR, OTHER], random);
     const forms = Array.from({ length: count }, () => pick(FORMS, random)(value()));
     // A first plain value, so the variable is set and not read from the environment.
-    return `${[`GEN := ${value()}`, ...forms].join("\n")}\n${RECIPE}`;
+    return `${[PACKAGE_VARIABLE, `GEN := ${value()}`, ...forms].join("\n")}\n${RECIPE}`;
   });
 }
 
@@ -114,20 +128,27 @@ function gnuMake(): string | undefined {
 const MAKE = gnuMake();
 const folders: string[] = [];
 
+/** Files beside the seeded ones: in the home folder, and more ignored files in the project. */
+interface Outside {
+  readonly home?: Readonly<Record<string, string>>;
+  readonly unlisted?: Readonly<Record<string, string>>;
+}
+
 /**
  * Whether GNU make runs the generator for the `gen` target of `text`, or undefined when make
  * stops first: a plain include of a missing file runs no recipe, so nothing is compared.
  */
-function makeRunsGenerator(binary: string, text: string): boolean | undefined {
-  const folder = mkdtempSync(join(tmpdir(), "make-parity-"));
-  folders.push(folder);
-  for (const [path, content] of Object.entries({ ...INCLUDED, ...UNLISTED, Makefile: text })) {
-    mkdirSync(dirname(join(folder, path)), { recursive: true });
-    writeFileSync(join(folder, path), content);
-  }
+function makeRunsGenerator(
+  binary: string,
+  text: string,
+  outside: Outside = {},
+): boolean | undefined {
+  const folder = folderWith({ ...INCLUDED, ...UNLISTED, ...outside.unlisted, Makefile: text });
+  const env = { ...process.env, HOME: folderWith(outside.home ?? {}) };
   const run = spawnSync(binary, ["-n", "-s", "gen"], {
     cwd: folder,
     encoding: "utf8",
+    env,
     timeout: MAKE_TIMEOUT_MS,
   });
   if (run.status !== 0) {
@@ -137,10 +158,21 @@ function makeRunsGenerator(binary: string, text: string): boolean | undefined {
   return run.stdout.includes(GENERATOR);
 }
 
+/** A new folder that holds `files`, removed after the tests. */
+function folderWith(files: Readonly<Record<string, string>>): string {
+  const folder = mkdtempSync(join(tmpdir(), "make-parity-"));
+  folders.push(folder);
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(folder, path)), { recursive: true });
+    writeFileSync(join(folder, path), content);
+  }
+  return folder;
+}
+
 /** The Makefile after a migration that writes, and its manual steps. */
-async function migratedMakefile(text: string) {
+async function migratedMakefile(text: string, unlisted = UNLISTED) {
   const project = { "package.json": MANIFEST, Makefile: text, ...INCLUDED };
-  const files = new InMemoryProjectFiles(project, [], {}, UNLISTED);
+  const files = new InMemoryProjectFiles(project, [], {}, unlisted);
   const migration = await migrateProject(
     {
       files,
@@ -174,4 +206,28 @@ describe.skipIf(MAKE === undefined)("migrateProject and what GNU make runs", () 
       expect({ isRenamed, steps: migrated.steps }).toEqual(expected);
     },
   );
+});
+
+/** The kinds of the manual steps of a migration. */
+const kindsOf = (steps: readonly { readonly kind: string }[]): string[] =>
+  steps.map(({ kind }) => kind);
+
+describe.skipIf(MAKE === undefined)("migrateProject and files make reads from outside", () => {
+  it.each([
+    ["-include ~/.gen.mk"],
+    ["include ~/.gen.mk"],
+    ["-include $(wildcard ~/.gen.mk)"],
+    ["-include ~/.g*.mk"],
+  ])("migrateProject keeps the flags after %s, a file in the home folder", async (include) => {
+    const text = `GEN := ${OTHER}\n${include}\n${RECIPE}`;
+
+    const home = { ".gen.mk": `GEN := ${GENERATOR}\n` };
+
+    const isGenerator = makeRunsGenerator(MAKE ?? "", text, { home });
+    const migrated = await migratedMakefile(text, { ...UNLISTED, ...home });
+
+    expect(isGenerator).toBe(true);
+    expect(migrated.text).toBe(text);
+    expect(kindsOf(migrated.steps)).toEqual(["variable-not-only-generator"]);
+  });
 });

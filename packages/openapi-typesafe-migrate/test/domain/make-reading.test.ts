@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { type CalledMakefiles, NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
+import { folderEntriesOf } from "../../src/domain/make-wildcards.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 import { commandLineReplacements } from "../../src/domain/makefile-reading.js";
 
@@ -23,7 +24,7 @@ const keptStep = (line: number, name = "GEN") => ({
 const projectFiles = (files: Readonly<Record<string, string>>): CalledMakefiles => ({
   ...NO_CALLED_MAKEFILES,
   includedText: (path) => files[path],
-  listedPaths: Object.keys(files),
+  folderEntries: folderEntriesOf(Object.keys(files)),
   isListed: (path) => Object.hasOwn(files, path),
 });
 

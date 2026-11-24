@@ -157,16 +157,13 @@ describe("migrateProject and an -include of a file that is missing", () => {
   it.each([
     ["a pattern", "-include local/*.mk"],
     ["a wildcard call of a pattern", `-include ${["$(", "wildcard local/*.mk)"].join("")}`],
-  ])(
-    "migrateProject keeps the flags after %s that no listed file matches, as an ignored one may",
-    async (_, include) => {
-      const text = lines(DOCKER_COMPOSE, include) + SHELL_RECIPE;
+  ])("migrateProject passes over %s that no file on disk matches", async (_, include) => {
+    const text = lines(DOCKER_COMPOSE, include) + SHELL_RECIPE;
 
-      const result = await migrated({ Makefile: text });
+    const result = await migrated({ Makefile: text });
 
-      expect(result.stepsOf("Makefile")).toEqual([KEPT_STEP]);
-    },
-  );
+    expect(result.stepsOf("Makefile")).toEqual([]);
+  });
 
   it.each([
     ["it cannot expand", `-include ${["$(", "wildcard $(X)/.env)"].join("")}`],
@@ -223,6 +220,50 @@ describe("migrateProject and an included file on disk that the project does not 
     const result = await migrated({ Makefile: text }, {}, unlisted);
 
     expect(result.files.get("Makefile")).toBe(text.replace("-it", "--immutable"));
+  });
+
+  it.each([
+    ["a plain include of a pattern", "include local/*.mk"],
+    ["an -include of a pattern", "-include local/*.mk"],
+    ["a wildcard call of a pattern", `-include ${["$(", "wildcard local/*.mk)"].join("")}`],
+  ])("migrateProject reads the values of an ignored file that %s matches", async (_, include) => {
+    const text = lines("PKG := openapi-typescript", DOCKER_COMPOSE, include) + SHELL_RECIPE;
+    const unlisted = { "local/gen.mk": lines(`DC := npx ${use("PKG")}`) };
+
+    const renamed = text.replace("openapi-typescript", "openapi-typesafe");
+
+    const result = await migrated({ Makefile: text }, {}, unlisted);
+
+    expect(result.files.get("Makefile")).toBe(renamed.replace("-it", "--immutable"));
+    expect(result.stepsOf("Makefile")).toEqual([]);
+  });
+
+  it("migrateProject keeps the flags after a pattern that a pipe on disk matches", async () => {
+    const text = lines(DOCKER_COMPOSE, "-include local/*.mk") + SHELL_RECIPE;
+
+    const result = await migrated({ Makefile: text }, { special: ["local/fifo.mk"] });
+
+    expect(result.files.get("Makefile")).toBe(text);
+    expect(result.stepsOf("Makefile")).toEqual([KEPT_STEP]);
+  });
+
+  it("migrateProject keeps the flags after an ignored file that is a pipe", async () => {
+    const text = lines(DOCKER_COMPOSE, "-include .env") + SHELL_RECIPE;
+
+    const result = await migrated({ Makefile: text }, { special: [".env"] });
+
+    expect(result.stepsOf("Makefile")).toEqual([KEPT_STEP]);
+  });
+
+  it.each([
+    ["the home folder", "-include ~/.env"],
+    ["another user's home folder", "-include ~app/.env"],
+  ])("migrateProject keeps the flags after an include from %s", async (_, include) => {
+    const text = lines(DOCKER_COMPOSE, include) + SHELL_RECIPE;
+
+    const result = await migrated({ Makefile: text }, {}, { "~/.env": lines("X := 1") });
+
+    expect(result.stepsOf("Makefile")).toEqual([KEPT_STEP]);
   });
 
   it("migrateProject does not migrate an ignored file it reads values from", async () => {

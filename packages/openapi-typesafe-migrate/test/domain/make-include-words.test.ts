@@ -3,7 +3,13 @@ import { includeValues } from "../../src/domain/make-include-values.js";
 import { includedProjectPaths } from "../../src/domain/make-include-words.js";
 import { readMakeLines } from "../../src/domain/make-lines.js";
 import { expandedText } from "../../src/domain/make-value-texts.js";
-import { hasWildcard, wildcardPaths } from "../../src/domain/make-wildcards.js";
+import {
+  type FolderListing,
+  folderEntriesOf,
+  hasWildcard,
+  matchWildcard,
+  UNREADABLE_FOLDER,
+} from "../../src/domain/make-wildcards.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
 
@@ -13,7 +19,11 @@ const use = (name: string): string => ["$(", name, ")"].join("");
 /** The text of each variable at the end of a Makefile, as an include line reads it. */
 const textsOf = (text: string) => includeValues()({ text, fileStarts: new Set() });
 
-describe("wildcardPaths", () => {
+/** The files on disk that a wildcard matches, as a list of paths. */
+const matched = (pattern: string, onDisk: readonly string[], special: readonly string[] = []) =>
+  matchWildcard(pattern, folderEntriesOf(onDisk, special));
+
+describe("matchWildcard", () => {
   const listed = [
     "mk/b.mk",
     "mk/a.mk",
@@ -38,8 +48,8 @@ describe("wildcardPaths", () => {
     ["mk/[a.mk", ["mk/[a.mk"]],
     ["mk[/]a.mk", ["mk[/]a.mk"]],
     ["none/*.mk", ["none/*.mk"]],
-  ])("wildcardPaths matches %s as make's glob does", (pattern, paths) => {
-    expect(wildcardPaths(pattern, listed)).toEqual(paths);
+  ])("matchWildcard matches %s as make's glob does", (pattern, paths) => {
+    expect(matched(pattern, listed)).toEqual({ kind: "paths", paths });
   });
 
   it.each([
@@ -47,8 +57,34 @@ describe("wildcardPaths", () => {
     ["mk/[a.mk", ["mk/a"], ["mk/[a.mk"]],
     ["mk/\\*.mk", ["mk/*.mk", "mk/a.mk"], ["mk/*.mk"]],
     ["mk?a.mk", ["mk/a.mk"], ["mk?a.mk"]],
-  ])("wildcardPaths matches %s in %j as glob does", (pattern, files, paths) => {
-    expect(wildcardPaths(pattern, files)).toEqual(paths);
+  ])("matchWildcard matches %s in %j as glob does", (pattern, files, paths) => {
+    expect(matched(pattern, files)).toEqual({ kind: "paths", paths });
+  });
+
+  it.each([
+    ["a link or a pipe", "mk/*.mk", ["mk/a.mk"], ["mk/b.mk"], ["mk/a.mk", "mk/b.mk"]],
+    ["a folder", "mk/*", ["mk/a.mk", "mk/sub/c.mk"], [], ["mk/a.mk", "mk/sub"]],
+    ["no special entry it does not match", "mk/*.mk", ["mk/a.mk"], ["mk/fifo"], ["mk/a.mk"]],
+  ])("matchWildcard gives %s that the last name matches", (_, pattern, onDisk, special, paths) => {
+    expect(matched(pattern, onDisk, special)).toEqual({ kind: "paths", paths });
+  });
+
+  it("matchWildcard knows no files when a link matches a folder name", () => {
+    expect(matched("*/a.mk", ["mk/a.mk"], ["out"])).toEqual({ kind: "unknown" });
+  });
+
+  it("matchWildcard asks for the folders it needs from the folder before the wildcard", () => {
+    const entries = folderEntriesOf(["mk/sub/a.mk", "mk/top/b.mk"]);
+    const listedOnly = (folder: string) => (folder === "mk" ? entries(folder) : undefined);
+
+    expect(matchWildcard("mk/*/*.mk", listedOnly)).toEqual({
+      kind: "pending",
+      folders: ["mk/sub", "mk/top"],
+    });
+  });
+
+  it("matchWildcard knows no files when a folder it needs cannot be listed", () => {
+    expect(matchWildcard("mk/*.mk", () => UNREADABLE_FOLDER)).toEqual({ kind: "unknown" });
   });
 
   it.each([
@@ -115,9 +151,10 @@ describe("expandedText and includeValues", () => {
 });
 
 describe("includedProjectPaths", () => {
-  const place = (text: string, listedPaths: readonly string[] = []) => ({
+  const place = (text: string, onDisk: readonly string[] = []) => ({
     folder: "api",
-    listedPaths,
+    folderEntries: folderEntriesOf(onDisk),
+    requestFolders: () => undefined,
     valueTexts: () => textsOf(text),
   });
   const wordsOf = (line: string) => readMakeLines(lines(line)).includes[0]?.paths ?? [];
@@ -137,14 +174,37 @@ describe("includedProjectPaths", () => {
     ["a reference without a known value", `include ${use("X")}/a.mk`],
     ["a path outside the project", "include ../../a.mk"],
     ["an absolute path", "include /etc/a.mk"],
+    ["a path in the home folder", "include ~/a.mk"],
+    ["a path in another user's home folder", "include ~user/a.mk"],
+    ["a pattern in the home folder", "include ~/*.mk"],
   ])("includedProjectPaths knows no paths for %s", (_, line) => {
     expect(includedProjectPaths(wordsOf(line), place(""))).toBeUndefined();
+  });
+
+  it("includedProjectPaths asks for the folders a wildcard needs and knows no paths yet", () => {
+    const requested: string[] = [];
+    const waiting = {
+      ...place(""),
+      folderEntries: () => undefined,
+      requestFolders: (folders: readonly string[]) => requested.push(...folders),
+    };
+
+    const paths = includedProjectPaths(wordsOf("include b.mk ../mk/*.mk"), waiting);
+
+    expect({ paths, requested }).toEqual({ paths: undefined, requested: ["mk"] });
+  });
+
+  it("includedProjectPaths knows no paths when a folder a wildcard needs cannot be listed", () => {
+    const unreadable = { ...place(""), folderEntries: (): FolderListing => UNREADABLE_FOLDER };
+
+    expect(includedProjectPaths(wordsOf("include b.mk ../mk/*.mk"), unreadable)).toBeUndefined();
   });
 
   it("includedProjectPaths reads the values only for a line that references one", () => {
     const failing = {
       folder: "",
-      listedPaths: [],
+      folderEntries: folderEntriesOf([]),
+      requestFolders: () => undefined,
       valueTexts: () => {
         throw new Error("read the values");
       },

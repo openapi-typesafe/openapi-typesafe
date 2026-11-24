@@ -1,12 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { type IncludedFiles, withIncludedFiles } from "../../src/domain/make-includes.js";
+import { folderEntriesOf } from "../../src/domain/make-wildcards.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
 
 const INCLUDED_TEXT = lines("A := 1", "B := 2");
 const FILES: IncludedFiles = {
   includedText: (path) => (path === "mk/a.mk" ? INCLUDED_TEXT : undefined),
-  listedPaths: ["mk/a.mk"],
+  folderEntries: folderEntriesOf(["mk/a.mk"]),
   isListed: (path) => path === "mk/a.mk",
   missingPaths: new Set(),
 };

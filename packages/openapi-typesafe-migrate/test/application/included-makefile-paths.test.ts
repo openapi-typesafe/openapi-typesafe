@@ -3,7 +3,7 @@ import { createJsonTextReader } from "../../src/adapters/json-text/json-text.js"
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { planCalledMakefiles } from "../../src/application/called-makefiles.js";
 import { migrateProject } from "../../src/application/migrate-project.js";
-import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
+import { type FileProblems, InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { RecordingLogger } from "../fakes/recording-logger.js";
 import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
@@ -17,9 +17,11 @@ const GEN_TOOL = lines("GEN := npx openapi-typescript");
 const GEN_RECIPE = lines("types:", `\t${use("GEN")} api.yaml -it`);
 const RENAMED_RECIPE = GEN_RECIPE.replace("-it", "--immutable");
 const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
+/** A named pipe on disk that `local/*.mk` matches, which the tool does not read. */
+const PIPE: FileProblems = { special: ["local/fifo.mk"] };
 
-async function migrated(project: Readonly<Record<string, string>>) {
-  const files = new InMemoryProjectFiles(project);
+async function migrated(project: Readonly<Record<string, string>>, problems: FileProblems = {}) {
+  const files = new InMemoryProjectFiles(project, [], problems);
   const dependencies = {
     files,
     rewriter: new StubCallbackRewriter(),
@@ -33,8 +35,8 @@ async function migrated(project: Readonly<Record<string, string>>) {
   return { files: files.files, stepsOf };
 }
 
-const plan = (project: Readonly<Record<string, string>>) =>
-  planCalledMakefiles(Object.keys(project), new InMemoryProjectFiles(project));
+const plan = (project: Readonly<Record<string, string>>, problems: FileProblems = {}) =>
+  planCalledMakefiles(Object.keys(project), new InMemoryProjectFiles(project, [], problems));
 
 /**
  * A chain of 300 includes plans in tens of milliseconds; reading one file of it a round takes
@@ -87,21 +89,21 @@ describe("migrateProject and the files an include names by a wildcard or a varia
 
   it.each([
     ["a variable without a known value", `include ${use("TOOLS")}/tools.mk`],
-    ["a wildcard that matches no listed file", "include local/*.mk"],
+    ["a wildcard that matches a pipe on disk", "include local/*.mk"],
   ])("migrateProject reads a Makefile that includes %s", async (_, include) => {
     const text = `${include}\n${GEN_RECIPE}`;
 
-    const result = await migrated({ "package.json": MANIFEST, Makefile: text });
+    const result = await migrated({ "package.json": MANIFEST, Makefile: text }, PIPE);
 
     expect(result.files.get("Makefile")).toBe(text);
     expect(result.stepsOf("Makefile")).toEqual(["variable-not-only-generator"]);
   });
 
   it("migrateProject reads a file that a Makefile with an unread include includes", async () => {
-    // A pattern that no listed file matches may match an ignored one: the tool cannot read it.
+    // A pattern that matches a pipe: the tool does not read it, so it cannot know the line.
     const project = { Makefile: "include local/*.mk gen.mk\n", "gen.mk": GEN_RECIPE };
 
-    const result = await migrated({ "package.json": MANIFEST, ...project });
+    const result = await migrated({ "package.json": MANIFEST, ...project }, PIPE);
 
     expect(result.stepsOf("gen.mk")).toEqual(["variable-not-only-generator"]);
   });
@@ -130,11 +132,14 @@ describe("planCalledMakefiles and the files an include names", () => {
   });
 
   it("planCalledMakefiles follows the includes of a file it cannot put in", async () => {
-    const called = await plan({
-      Makefile: lines("include a.mk local/*.mk"),
-      "a.mk": lines("include b.mk"),
-      "b.mk": lines("X := 1"),
-    });
+    const called = await plan(
+      {
+        Makefile: lines("include a.mk local/*.mk"),
+        "a.mk": lines("include b.mk"),
+        "b.mk": lines("X := 1"),
+      },
+      PIPE,
+    );
 
     expect(called.readersOf("b.mk")).toEqual(["Makefile"]);
     expect([...called.unreadIncludes]).toEqual(["Makefile"]);

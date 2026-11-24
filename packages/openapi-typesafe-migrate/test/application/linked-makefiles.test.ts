@@ -206,7 +206,7 @@ describe("migrateProject and Makefiles linked by include", () => {
 
   it("migrateProject reads an included file alone when its include line is not read", async () => {
     const { files, result } = await migrated({
-      Makefile: `include tools.mk local/*.mk\n${GEN_RECIPE}`,
+      Makefile: `include tools.mk ${use("LOCAL")}/*.mk\n${GEN_RECIPE}`,
       "tools.mk": GEN_TOOL,
     });
 

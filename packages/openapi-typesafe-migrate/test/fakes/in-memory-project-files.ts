@@ -5,12 +5,18 @@ import type {
   ProjectFileList,
   ProjectFiles,
   SkippedFile,
+  UnlistedRead,
 } from "../../src/application/ports.js";
+import { type FolderListing, folderEntriesOf } from "../../src/domain/make-wildcards.js";
 
-/** Files the fake cannot read or write, each with the problem it gives. */
+/**
+ * Files the fake cannot read or write, each with the problem it gives; `special` paths are on
+ * disk but are no regular file (a pipe, a link), so a read outside the listing is "unknown".
+ */
 export interface FileProblems {
   readonly unreadable?: Readonly<Record<string, FileProblem>>;
   readonly unwritable?: Readonly<Record<string, FileProblem>>;
+  readonly special?: readonly string[];
 }
 
 /**
@@ -52,13 +58,20 @@ export class InMemoryProjectFiles implements ProjectFiles {
     return Promise.resolve({ kind: "read", text });
   }
 
-  /** A path is missing when the fake has no text for it and no problem reading it. */
-  isMissing(path: string): Promise<boolean> {
-    return Promise.resolve(
-      !this.files.has(path) &&
-        !this.#unlisted.has(path) &&
-        this.#problems.unreadable?.[path] === undefined,
-    );
+  /** A path is missing when the fake has no text for it, no problem reading it, no entry. */
+  readUnlisted(path: string): Promise<UnlistedRead> {
+    const text = this.files.get(path) ?? this.#unlisted.get(path);
+    const isSpecial = this.#problems.special?.includes(path) === true;
+    if (isSpecial || this.#problems.unreadable?.[path] !== undefined) {
+      return Promise.resolve({ kind: "unknown" });
+    }
+    return Promise.resolve(text === undefined ? { kind: "missing" } : { kind: "read", text });
+  }
+
+  listFolder(path: string): Promise<FolderListing> {
+    const paths = [...this.files.keys(), ...this.#unlisted.keys()];
+    const entries = folderEntriesOf(paths, this.#problems.special)(path);
+    return Promise.resolve(entries ?? { files: [], folders: [], others: [] });
   }
 
   write(path: string, text: string): Promise<FileWrite> {

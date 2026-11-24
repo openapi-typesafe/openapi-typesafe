@@ -5,6 +5,7 @@ import {
   type MakefileSource,
   withIncludedFiles,
 } from "../domain/make-includes.js";
+import type { FolderListing } from "../domain/make-wildcards.js";
 import { commandLineReplacements } from "../domain/makefile-reading.js";
 import type { ProjectFiles } from "./ports.js";
 import { baseName, extensionOf, MAKEFILE_EXTENSION, MAKEFILE_NAMES } from "./project-file-names.js";
@@ -16,7 +17,8 @@ import { baseName, extensionOf, MAKEFILE_EXTENSION, MAKEFILE_NAMES } from "./pro
  * of a value from the command line. Read once before any file is migrated, as a recipe can call
  * any Makefile of the project. Only files under the project root are read. The files a Makefile
  * includes are found by the rule its migration reads them with (make-includes.ts), so an include
- * of a wildcard or a variable reaches the same files in both.
+ * of a wildcard or a variable reaches the same files in both. A file the project does not list
+ * (an ignored `.env`) is read from disk when it is a regular file, for the values it sets.
  */
 
 /** The Makefiles of a project, and the files they include, which are Makefiles too. */
@@ -34,7 +36,7 @@ export interface ProjectMakefiles extends CalledMakefiles {
 export const NO_PROJECT_MAKEFILES: ProjectMakefiles = {
   replacedNames: () => undefined,
   includedText: () => undefined,
-  listedPaths: [],
+  folderEntries: () => undefined,
   isListed: () => false,
   missingPaths: new Set(),
   readersOf: () => [],
@@ -46,10 +48,9 @@ export const NO_PROJECT_MAKEFILES: ProjectMakefiles = {
 export const isMakefilePath = (path: string): boolean =>
   MAKEFILE_NAMES.has(baseName(path)) || extensionOf(path) === MAKEFILE_EXTENSION;
 
-/** What reading the project's Makefiles needs: its files, and the texts read so far. */
+/** What reading the project's Makefiles needs: its files, and what is read so far. */
 interface ReadContext {
   readonly project: ReadonlySet<string>;
-  readonly listedPaths: readonly string[];
   readonly files: ProjectFiles;
   readonly texts: Map<string, string>;
   /** The paths read so far, whether the read gave a text or not. */
@@ -57,6 +58,8 @@ interface ReadContext {
   /** The paths outside the listing looked for on disk so far, and those where no file is. */
   readonly lookedFor: Set<string>;
   readonly missing: Set<string>;
+  /** The folders on disk listed so far for a wildcard. */
+  readonly folders: Map<string, FolderListing>;
 }
 
 /** The files make reads with the Makefile at `path`, and whether it includes unread files. */
@@ -87,20 +90,31 @@ const isUnknown = (path: string, context: ReadContext): boolean =>
 
 /**
  * Look for a path outside the listing on disk, once: an ignored file (`.env`) may be there, and
- * make reads it, so its text is read for the values it sets (it is not migrated, as the project
- * does not list it); where no file is, an include of it reads nothing. A file on disk that
- * cannot be read stays unknown.
+ * make reads it, so the text of a regular file is read for the values it sets (it is not
+ * migrated, as the project does not list it); where no file is, an include of it reads nothing.
+ * Anything else stays unknown: a pipe, a link out of the project.
  */
 async function lookFor(path: string, context: ReadContext): Promise<void> {
   if (context.lookedFor.has(path)) {
     return;
   }
   context.lookedFor.add(path);
-  if (await context.files.isMissing(path)) {
+  const read = await context.files.readUnlisted(path);
+  if (read.kind === "missing") {
     context.missing.add(path);
-  } else {
-    await readText(path, context);
+  } else if (read.kind === "read") {
+    context.texts.set(path, read.text);
   }
+}
+
+/** The files that Makefiles include, as reading has found them so far. */
+function filesSoFar(context: ReadContext): IncludedFiles {
+  return {
+    includedText: (one) => context.texts.get(one) ?? (isPending(one, context) ? "" : undefined),
+    folderEntries: (folder) => context.folders.get(folder),
+    isListed: (one) => context.project.has(one),
+    missingPaths: context.missing,
+  };
 }
 
 /**
@@ -112,12 +126,7 @@ async function lookFor(path: string, context: ReadContext): Promise<void> {
  * file is read as empty, and the sources are what make reads.
  */
 function sourcesOf(path: string, context: ReadContext): MakefileSource[] {
-  const included: IncludedFiles = {
-    includedText: (one) => context.texts.get(one) ?? (isPending(one, context) ? "" : undefined),
-    listedPaths: context.listedPaths,
-    isListed: (one) => context.project.has(one),
-    missingPaths: context.missing,
-  };
+  const included = filesSoFar(context);
   const folder = folderOf(path);
   const sourceOf = (one: string, text = context.texts.get(one)): MakefileSource[] =>
     text === undefined ? [] : [withIncludedFiles(text, one, included, folder)];
@@ -134,21 +143,47 @@ function sourcesOf(path: string, context: ReadContext): MakefileSource[] {
   return sources;
 }
 
+/** List the folders on disk that a wildcard needs and are not listed yet. */
+async function listFolders(folders: readonly string[], context: ReadContext): Promise<void> {
+  for (const folder of folders.filter((one) => !context.folders.has(one))) {
+    context.folders.set(folder, await context.files.listFolder(folder));
+  }
+}
+
+/** What the sources of a Makefile name that is not read, looked for or listed yet. */
+function wantedBy(sources: readonly MakefileSource[], context: ReadContext) {
+  const named = new Set(sources.flatMap((source) => [...source.requestedPaths]));
+  const folders = sources.flatMap((source) => [...source.requestedFolders]);
+  return {
+    named,
+    pending: [...named].filter((one) => isPending(one, context)),
+    unknown: [...named].filter((one) => isUnknown(one, context)),
+    folders: folders.filter((one) => !context.folders.has(one)),
+  };
+}
+
+/** What the Makefile at `path` reaches once every file its sources name is read. */
+function reachOf(path: string, sources: readonly MakefileSource[], context: ReadContext) {
+  const named = [...new Set(sources.flatMap((source) => [...source.requestedPaths]))];
+  return {
+    files: new Set([path, ...named].filter((one) => context.texts.has(one))),
+    hasUnreadInclude: sources.some((source) => source.hasUnreadInclude),
+  };
+}
+
 /**
- * Read the Makefile at `path` and the project files it includes, however deep, into the texts.
- * Each round reads the files that the include lines of the sources name and are not read yet; a
- * variable that an included file sets can name the next file.
+ * Read the Makefile at `path` and the files it includes, however deep, into the texts. Each
+ * round reads the files that the include lines of the sources name and are not read yet, and
+ * lists the folders their wildcards need; a variable that an included file sets can name the
+ * next file.
  */
 async function readWithIncludes(path: string, context: ReadContext): Promise<MakefileReach> {
   await readText(path, context);
   for (;;) {
     const sources = sourcesOf(path, context);
-    const named = new Set(sources.flatMap((source) => [...source.requestedPaths]));
-    const pending = [...named].filter((one) => isPending(one, context));
-    const unknown = [...named].filter((one) => isUnknown(one, context));
-    if (pending.length === 0 && unknown.length === 0) {
-      const files = new Set([path, ...named].filter((one) => context.texts.has(one)));
-      return { files, hasUnreadInclude: sources.some((source) => source.hasUnreadInclude) };
+    const { pending, unknown, folders } = wantedBy(sources, context);
+    if (pending.length === 0 && unknown.length === 0 && folders.length === 0) {
+      return reachOf(path, sources, context);
     }
     for (const one of pending) {
       await readText(one, context);
@@ -156,6 +191,7 @@ async function readWithIncludes(path: string, context: ReadContext): Promise<Mak
     for (const one of unknown) {
       await lookFor(one, context);
     }
+    await listFolders(folders, context);
   }
 }
 
@@ -210,20 +246,22 @@ export async function planCalledMakefiles(
   files: ProjectFiles,
 ): Promise<ProjectMakefiles> {
   const context: ReadContext = {
-    ...{ project: new Set(paths), listedPaths: paths, files, texts: new Map() },
-    ...{ tried: new Set(), lookedFor: new Set(), missing: new Set() },
+    ...{ project: new Set(paths), files, texts: new Map(), tried: new Set() },
+    ...{ lookedFor: new Set(), missing: new Set() },
+    folders: new Map(),
   };
   const { reached, included, unreadIncludes } = await readMakefiles(paths, context);
-  const includedText = (path: string): string | undefined => context.texts.get(path);
-  const listed = { listedPaths: paths, isListed: (one: string) => context.project.has(one) };
-  const missingPaths = context.missing;
-  const found = replacedNamesOf(reached.keys(), { includedText, ...listed, missingPaths });
+  const read: IncludedFiles = {
+    includedText: (path) => context.texts.get(path),
+    folderEntries: (folder) => context.folders.get(folder),
+    isListed: (one) => context.project.has(one),
+    missingPaths: context.missing,
+  };
+  const found = replacedNamesOf(reached.keys(), read);
   const readers = readersByFile(reached, included);
   return {
     replacedNames: (path) => found.get(path),
-    includedText,
-    ...listed,
-    missingPaths,
+    ...read,
     readersOf: (path) => readers.get(path) ?? [],
     includedFiles: included,
     unreadIncludes,

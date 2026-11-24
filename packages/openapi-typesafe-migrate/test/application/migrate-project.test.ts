@@ -175,7 +175,8 @@ describe("migrateProject", () => {
         reads.push(`read ${path}`);
         return files.read(path);
       },
-      isMissing: (path: string) => files.isMissing(path),
+      readUnlisted: (path: string) => files.readUnlisted(path),
+      listFolder: (path: string) => files.listFolder(path),
       write: (path: string, text: string) => {
         reads.push(`write ${path}`);
         return files.write(path, text);

@@ -31,6 +31,15 @@ export function isInFolder(folder: string, target: string): boolean {
   );
 }
 
+/** The real path of a project path, or undefined for one that resolves outside the root. */
+export async function realPathInRoot(root: string, path: string): Promise<string | undefined> {
+  if (!isRelativeDownward(path)) {
+    return undefined;
+  }
+  const realPath = await realpath(join(root, path));
+  return isInFolder(await realpath(root), realPath) ? realPath : undefined;
+}
+
 /**
  * Git also lists links and tracked files deleted from the working tree; only regular files that
  * exist are the project's files. A directory is a submodule or a nested repository. A path whose
