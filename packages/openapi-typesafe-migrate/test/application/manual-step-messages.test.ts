@@ -28,6 +28,7 @@ const STEPS: readonly ManualStep[] = [
   },
   { kind: "versioned-command", location: "ci.yml:3" },
   { kind: "old-name-in-command", location: "ci.yml:4", word: "openapi-typescript" },
+  { kind: "ignored-file-names-package", location: ".env:2", word: "openapi-typescript" },
   { kind: "script-not-shell", location: "ci.yml:9", shell: "python" },
   { kind: "flags-in-variable", location: "Makefile:4", variable: "$(FLAGS)", flags: ["-it"] },
   {

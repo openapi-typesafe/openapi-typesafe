@@ -1,4 +1,5 @@
 import type { CommandMigration } from "./command-migration.js";
+import { ignoredSourceStep } from "./ignored-sources.js";
 import { type CalledMakefiles, NO_CALLED_MAKEFILES } from "./make-calls.js";
 import { type JoinedMakefile, joinedMakefile, placeFindings } from "./makefile-reading.js";
 import { agreedMigration, type MakefileRead } from "./makefile-reads.js";
@@ -55,6 +56,15 @@ function readsOfFile(text: string, file: string, context: ReadsContext): Makefil
   return [{ reader: file, ...placeFindings(joined, place) }, ...reads];
 }
 
+/**
+ * The steps for the ignored files that name an old package, on each Makefile that make runs
+ * and that includes them, not on the files it includes.
+ */
+function ignoredSteps(file: string, called: CalledMakefiles) {
+  const isRun = called.readersOf(file).includes(file);
+  return isRun ? called.ignoredSources(file).map(ignoredSourceStep) : [];
+}
+
 /** The Makefile migration of a project whose Makefiles `called` gives. */
 export function makefileMigrator(called: CalledMakefiles): MakefileMigrator {
   const joined = new Map<string, JoinedMakefile | undefined>();
@@ -69,7 +79,9 @@ export function makefileMigrator(called: CalledMakefiles): MakefileMigrator {
     migrate: (text, file) => {
       const lineOf = lineLocator(text);
       const reads = readsOfFile(text, file, { called, joinedOf, lineOf });
-      return agreedMigration(text, reads, (offset) => `${file}:${lineOf(offset)}`);
+      const migration = agreedMigration(text, reads, (offset) => `${file}:${lineOf(offset)}`);
+      const steps = ignoredSteps(file, called);
+      return { ...migration, manualSteps: [...migration.manualSteps, ...steps] };
     },
   };
 }

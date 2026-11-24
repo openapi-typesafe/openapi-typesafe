@@ -19,6 +19,7 @@ const calledFiles = (files: Readonly<Record<string, readonly string[]>>): Called
   missingPaths: new Set(),
   folderEntries: () => undefined,
   readersOf: () => [],
+  ignoredSources: () => [],
 });
 
 const PROJECT = calledFiles({

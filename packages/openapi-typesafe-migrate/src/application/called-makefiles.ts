@@ -1,3 +1,4 @@
+import { type IgnoredSource, oldPackageMention } from "../domain/ignored-sources.js";
 import type { CalledMakefiles } from "../domain/make-calls.js";
 import {
   folderOf,
@@ -18,7 +19,8 @@ import { baseName, extensionOf, MAKEFILE_EXTENSION, MAKEFILE_NAMES } from "./pro
  * any Makefile of the project. Only files under the project root are read. The files a Makefile
  * includes are found by the rule its migration reads them with (make-includes.ts), so an include
  * of a wildcard or a variable reaches the same files in both. A file the project does not list
- * (an ignored `.env`) is read from disk when it is a regular file, for the values it sets.
+ * (an ignored `.env`) is read from disk when it is a regular file, for the values it sets; one
+ * that names an old package is not (ignored-sources.ts).
  */
 
 /** The Makefiles of a project, and the files they include, which are Makefiles too. */
@@ -40,6 +42,7 @@ export const NO_PROJECT_MAKEFILES: ProjectMakefiles = {
   isListed: () => false,
   missingPaths: new Set(),
   readersOf: () => [],
+  ignoredSources: () => [],
   includedFiles: new Set(),
   unreadIncludes: new Set(),
 };
@@ -58,6 +61,8 @@ interface ReadContext {
   /** The paths outside the listing looked for on disk so far, and those where no file is. */
   readonly lookedFor: Set<string>;
   readonly missing: Set<string>;
+  /** The files outside the listing that name an old package, which are not read. */
+  readonly ignored: Map<string, IgnoredSource>;
   /** The folders on disk listed so far for a wildcard. */
   readonly folders: Map<string, FolderListing>;
 }
@@ -65,6 +70,7 @@ interface ReadContext {
 /** The files make reads with the Makefile at `path`, and whether it includes unread files. */
 interface MakefileReach {
   readonly files: ReadonlySet<string>;
+  readonly ignored: readonly IgnoredSource[];
   readonly hasUnreadInclude: boolean;
 }
 
@@ -91,8 +97,8 @@ const isUnknown = (path: string, context: ReadContext): boolean =>
 /**
  * Look for a path outside the listing on disk, once: an ignored file (`.env`) may be there, and
  * make reads it, so the text of a regular file is read for the values it sets (it is not
- * migrated, as the project does not list it); where no file is, an include of it reads nothing.
- * Anything else stays unknown: a pipe, a link out of the project.
+ * migrated, as the project does not list it), unless it names an old package; where no file is,
+ * an include of it reads nothing. Anything else stays unknown: a pipe, a link out of the project.
  */
 async function lookFor(path: string, context: ReadContext): Promise<void> {
   if (context.lookedFor.has(path)) {
@@ -103,7 +109,12 @@ async function lookFor(path: string, context: ReadContext): Promise<void> {
   if (read.kind === "missing") {
     context.missing.add(path);
   } else if (read.kind === "read") {
-    context.texts.set(path, read.text);
+    const mention = oldPackageMention(path, read.text);
+    if (mention === undefined) {
+      context.texts.set(path, read.text);
+    } else {
+      context.ignored.set(path, mention);
+    }
   }
 }
 
@@ -167,6 +178,7 @@ function reachOf(path: string, sources: readonly MakefileSource[], context: Read
   const named = [...new Set(sources.flatMap((source) => [...source.requestedPaths]))];
   return {
     files: new Set([path, ...named].filter((one) => context.texts.has(one))),
+    ignored: named.flatMap((one) => context.ignored.get(one) ?? []),
     hasUnreadInclude: sources.some((source) => source.hasUnreadInclude),
   };
 }
@@ -225,11 +237,13 @@ function replacedNamesOf(reached: Iterable<string>, files: IncludedFiles) {
 /** Each Makefile of `paths` read with its includes: what it reaches, and what is unread. */
 async function readMakefiles(paths: readonly string[], context: ReadContext) {
   const reached = new Map<string, ReadonlySet<string>>();
+  const ignored = new Map<string, readonly IgnoredSource[]>();
   const included = new Set<string>();
   const unreadIncludes = new Set<string>();
   for (const path of paths.filter(isMakefilePath)) {
     const reach = await readWithIncludes(path, context);
     reached.set(path, reach.files);
+    ignored.set(path, reach.ignored);
     for (const file of [...reach.files].filter((one) => one !== path)) {
       included.add(file);
     }
@@ -237,7 +251,7 @@ async function readMakefiles(paths: readonly string[], context: ReadContext) {
       unreadIncludes.add(path);
     }
   }
-  return { reached, included, unreadIncludes };
+  return { reached, ignored, included, unreadIncludes };
 }
 
 /** The Makefiles of `paths`, by path, with the names they replace and the files they include. */
@@ -247,10 +261,10 @@ export async function planCalledMakefiles(
 ): Promise<ProjectMakefiles> {
   const context: ReadContext = {
     ...{ project: new Set(paths), files, texts: new Map(), tried: new Set() },
-    ...{ lookedFor: new Set(), missing: new Set() },
+    ...{ lookedFor: new Set(), missing: new Set(), ignored: new Map() },
     folders: new Map(),
   };
-  const { reached, included, unreadIncludes } = await readMakefiles(paths, context);
+  const { reached, ignored, included, unreadIncludes } = await readMakefiles(paths, context);
   const read: IncludedFiles = {
     includedText: (path) => context.texts.get(path),
     folderEntries: (folder) => context.folders.get(folder),
@@ -263,6 +277,7 @@ export async function planCalledMakefiles(
     replacedNames: (path) => found.get(path),
     ...read,
     readersOf: (path) => readers.get(path) ?? [],
+    ignoredSources: (path) => ignored.get(path) ?? [],
     includedFiles: included,
     unreadIncludes,
   };

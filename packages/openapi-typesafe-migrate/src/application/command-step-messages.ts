@@ -15,6 +15,10 @@ const NOT_ONLY_GENERATOR_NOTE =
 const OLD_NAME_IN_COMMAND_NOTE =
   "names an old package where the tool cannot tell what runs it (a script name, an argument of " +
   "a program it does not know), so it was kept: migrate it by hand";
+const IGNORED_FILE_NOTE =
+  "a Makefile includes this file, which the project does not list (git ignores it), so the tool " +
+  "did not migrate it or use the values it sets, and kept the flags after a variable it may " +
+  "set: migrate it by hand, then rename the flags where the generator runs";
 const SCRIPT_NOT_SHELL_NOTE =
   "so the tool does not read it as commands: migrate the old package names in it by hand";
 const COMMAND_STRING_NOTE = "a string runs openapi-typescript, so it was kept; change it to";
@@ -100,6 +104,25 @@ function keptReason(step: RenameStep): string {
   }
 }
 
+/** A step about an old package name or file that the tool left as it is. */
+function oldNameStepMessage(
+  step: Extract<
+    ManualStep,
+    { kind: "old-package-file" | "old-name-in-command" | "ignored-file-names-package" }
+  >,
+): string {
+  switch (step.kind) {
+    case "old-package-file":
+      return `${step.location}: ${step.path} ${OLD_FILE_NOTE}`;
+    case "old-name-in-command":
+      return `${step.location}: "${step.word}" ${OLD_NAME_IN_COMMAND_NOTE}`;
+    case "ignored-file-names-package":
+      return `${step.location}: names "${step.word}"; ${IGNORED_FILE_NOTE}`;
+    default:
+      return assertNever(step);
+  }
+}
+
 function renameStepMessage(step: RenameStep): string {
   const renames = step.renames.map(({ from, to }) => `${from} to ${to}`).join(", ");
   return `${step.location}: ${keptReason(step)} ${renames}`;
@@ -124,6 +147,7 @@ type CommandStep = Extract<
       | "pinned-package"
       | "old-package-file"
       | "old-name-in-command"
+      | "ignored-file-names-package"
       | "split-flag"
       | "shared-container-text"
       | "included-text-differs"
@@ -143,6 +167,7 @@ const COMMAND_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "pinned-package",
   "old-package-file",
   "old-name-in-command",
+  "ignored-file-names-package",
   "split-flag",
   "shared-container-text",
   "included-text-differs",
@@ -168,9 +193,9 @@ export function commandStepMessage(step: CommandStep): string {
     case "pinned-package":
       return pinnedPackageMessage(step);
     case "old-package-file":
-      return `${step.location}: ${step.path} ${OLD_FILE_NOTE}`;
     case "old-name-in-command":
-      return `${step.location}: "${step.word}" ${OLD_NAME_IN_COMMAND_NOTE}`;
+    case "ignored-file-names-package":
+      return oldNameStepMessage(step);
     case "split-flag":
       return `${step.location}: ${step.flag} ${SPLIT_FLAG_NOTE} ${flagRenames([step.flag])}`;
     case "shared-container-text":

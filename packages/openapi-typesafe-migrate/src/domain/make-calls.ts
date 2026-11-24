@@ -2,6 +2,7 @@ import { isOwnGeneratorCommand } from "./appended-assignments.js";
 import type { AppendedValue } from "./argument-findings.js";
 import { commandRoles } from "./command-roles.js";
 import { withoutRecipePrefix } from "./file-variables.js";
+import type { IgnoredSource } from "./ignored-sources.js";
 import type { IncludedFiles } from "./make-includes.js";
 import { referencedName } from "./make-programs.js";
 import { projectPathFrom } from "./relative-references.js";
@@ -30,6 +31,11 @@ export interface CalledMakefiles extends IncludedFiles {
    * make runs it, and those that include it, however deep. Empty when no Makefile includes it.
    */
   readonly readersOf: (path: string) => readonly string[];
+  /**
+   * The files that the Makefile at a project path includes, which the project does not list
+   * and which name an old package (ignored-sources.ts).
+   */
+  readonly ignoredSources: (path: string) => readonly IgnoredSource[];
 }
 
 export const NO_CALLED_MAKEFILES: CalledMakefiles = {
@@ -39,6 +45,7 @@ export const NO_CALLED_MAKEFILES: CalledMakefiles = {
   isListed: () => false,
   missingPaths: new Set(),
   readersOf: () => [],
+  ignoredSources: () => [],
 };
 
 /** Where a recipe that calls make is, and what its Makefile gives the variables there. */

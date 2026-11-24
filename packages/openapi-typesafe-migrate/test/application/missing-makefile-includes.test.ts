@@ -44,7 +44,9 @@ async function migrated(
   const result = await migrateProject(dependencies, { version: "1.0.0", isWrite: true });
   const stepsOf = (path: string) =>
     result.files.find((file) => file.path === path)?.manualSteps.map((step) => step.kind) ?? [];
-  return { files: files.files, stepsOf };
+  const steps = (path: string) =>
+    result.files.find((file) => file.path === path)?.manualSteps ?? [];
+  return { files: files.files, stepsOf, steps };
 }
 
 describe("migrateProject and an -include of a file that is missing", () => {
@@ -213,13 +215,17 @@ describe("migrateProject and an included file on disk that the project does not 
     expect(result.stepsOf("Makefile")).toEqual([]);
   });
 
-  it("migrateProject renames the flags that an ignored file's value gives the generator", async () => {
+  it("migrateProject keeps the flags and names an ignored file that names an old package", async () => {
     const text = lines(DOCKER_COMPOSE, "-include .env") + SHELL_RECIPE;
-    const unlisted = { ".env": lines("DC := npx openapi-typescript") };
+    const unlisted = { ".env": lines("X := 1", "DC := npx openapi-typescript") };
 
     const result = await migrated({ Makefile: text }, {}, unlisted);
 
-    expect(result.files.get("Makefile")).toBe(text.replace("-it", "--immutable"));
+    expect(result.files.get("Makefile")).toBe(text);
+    expect(result.steps("Makefile")).toEqual([
+      expect.objectContaining({ kind: KEPT_STEP }),
+      { kind: "ignored-file-names-package", location: ".env:2", word: "openapi-typescript" },
+    ]);
   });
 
   it.each([
@@ -264,6 +270,44 @@ describe("migrateProject and an included file on disk that the project does not 
     const result = await migrated({ Makefile: text }, {}, { "~/.env": lines("X := 1") });
 
     expect(result.stepsOf("Makefile")).toEqual([KEPT_STEP]);
+  });
+
+  it.each([
+    [
+      "the first",
+      lines("A := openapi-fetch", "B := openapi-typescript"),
+      ".env:1",
+      "openapi-fetch",
+    ],
+    [
+      "the longest",
+      lines("C := npx openapi-typescript-helpers"),
+      ".env:1",
+      "openapi-typescript-helpers",
+    ],
+  ])("migrateProject names %s old package an ignored file names", async (_, env, at, word) => {
+    const text = lines("-include .env") + SHELL_RECIPE;
+
+    const result = await migrated({ Makefile: text }, {}, { ".env": env });
+
+    expect(result.steps("Makefile")).toContainEqual({
+      kind: "ignored-file-names-package",
+      location: at,
+      word,
+    });
+  });
+
+  it("migrateProject names an ignored file on the Makefile make runs, not on its includes", async () => {
+    const project = {
+      Makefile: lines(DOCKER_COMPOSE, "include gen.mk") + SHELL_RECIPE,
+      "gen.mk": lines("-include .env"),
+    };
+    const unlisted = { ".env": lines("DC := npx openapi-typescript") };
+
+    const result = await migrated(project, {}, unlisted);
+
+    expect(result.stepsOf("Makefile")).toEqual([KEPT_STEP, "ignored-file-names-package"]);
+    expect(result.stepsOf("gen.mk")).toEqual([]);
   });
 
   it("migrateProject does not migrate an ignored file it reads values from", async () => {

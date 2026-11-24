@@ -230,4 +230,19 @@ describe.skipIf(MAKE === undefined)("migrateProject and files make reads from ou
     expect(migrated.text).toBe(text);
     expect(kindsOf(migrated.steps)).toEqual(["variable-not-only-generator"]);
   });
+
+  it("migrateProject keeps the flags after an ignored file that names the generator", async () => {
+    const text = `GEN := ${OTHER}\n-include .env.local\n${RECIPE}`;
+    const unlisted = { ".env.local": `GEN := ${GENERATOR}\n` };
+
+    const isGenerator = makeRunsGenerator(MAKE ?? "", text, { unlisted });
+    const migrated = await migratedMakefile(text, { ...UNLISTED, ...unlisted });
+
+    expect(isGenerator).toBe(true);
+    expect(migrated.text).toBe(text);
+    expect(kindsOf(migrated.steps)).toEqual([
+      "variable-not-only-generator",
+      "ignored-file-names-package",
+    ]);
+  });
 });
