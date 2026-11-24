@@ -13,11 +13,12 @@ import {
 } from "./config-documents.js";
 import type { FileVariables } from "./file-variables.js";
 import { inputValues } from "./input-defaults.js";
-import { type Change, lineLocator } from "./migration-findings.js";
+import type { Change } from "./migration-findings.js";
 import { PACKAGE_RENAMES } from "./package-names.js";
 import { ownCommands, type ShellCommand, type ShellWord, shellCommands } from "./shell-words.js";
 import { otherShellFindings, stepShells } from "./step-shells.js";
 import { applyTextEdits, type TextEdit } from "./text-edits.js";
+import { lineLocator } from "./text-lines.js";
 import { containerCommands, isContainerListItem } from "./yaml-entrypoints.js";
 import { environmentEntries, environmentItemSteps } from "./yaml-environment-entries.js";
 import {

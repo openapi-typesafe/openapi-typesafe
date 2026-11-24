@@ -5,9 +5,10 @@ import {
   type TreeNode,
   textEntries,
 } from "./config-documents.js";
-import { lineLocator, type ManualStep } from "./migration-findings.js";
+import type { ManualStep } from "./migration-findings.js";
 import { PACKAGE_RENAMES } from "./package-names.js";
 import { namesRenamedModule, type SourceString } from "./source-migration.js";
+import { lineLocator } from "./text-lines.js";
 
 /**
  * Jest names packages inside patterns: `moduleNameMapper: { "^openapi-fetch$": … }`,

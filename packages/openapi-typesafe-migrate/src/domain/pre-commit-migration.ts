@@ -4,12 +4,13 @@ import {
   type ShellTextFindings,
 } from "./command-migration.js";
 import type { DocumentPath, DocumentString } from "./config-documents.js";
-import { type Change, lineLocator, type ManualStep } from "./migration-findings.js";
+import type { Change, ManualStep } from "./migration-findings.js";
 import { packageReference } from "./old-package-words.js";
 import { PACKAGE_RENAMES } from "./package-names.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 import { shellCommands } from "./shell-words.js";
 import type { TextEdit } from "./text-edits.js";
+import { lineLocator } from "./text-lines.js";
 import { movedWord } from "./word-places.js";
 import { appliedFindings } from "./yaml-migration.js";
 import { shellText } from "./yaml-shell-text.js";

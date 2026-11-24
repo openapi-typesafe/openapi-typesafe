@@ -2,7 +2,7 @@ import type { CommandMigration } from "./command-migration.js";
 import { type CalledMakefiles, NO_CALLED_MAKEFILES } from "./make-calls.js";
 import { type JoinedMakefile, joinedMakefile, placeFindings } from "./makefile-reading.js";
 import { agreedMigration, type MakefileRead } from "./makefile-reads.js";
-import { lineLocator } from "./migration-findings.js";
+import { lineLocator } from "./text-lines.js";
 
 /**
  * The migration of the Makefiles of a project (makefile-reading.ts reads one). A file that

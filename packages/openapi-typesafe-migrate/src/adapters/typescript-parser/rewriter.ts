@@ -3,12 +3,12 @@ import type { CallbackRewriter } from "../../application/ports.js";
 import {
   type Change,
   type FileMigration,
-  lineAt,
   type ManualStep,
   type TransformKeepReason,
   unchanged,
 } from "../../domain/migration-findings.js";
 import { applyTextEdits, type TextEdit } from "../../domain/text-edits.js";
+import { lineAt } from "../../domain/text-lines.js";
 import { callbackTypeEdits } from "./declared-types.js";
 import type { FactoryNames } from "./factory-type-text.js";
 import { createFileBindings, type FileBindings } from "./file-bindings.js";

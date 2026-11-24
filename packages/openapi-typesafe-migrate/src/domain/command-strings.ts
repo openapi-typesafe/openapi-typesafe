@@ -1,7 +1,8 @@
 import { migrateCommand } from "./command-migration.js";
-import { lineLocator, type ManualStep } from "./migration-findings.js";
+import type { ManualStep } from "./migration-findings.js";
 import { PACKAGE_RENAMES } from "./package-names.js";
 import type { SourceString } from "./source-migration.js";
+import { lineLocator } from "./text-lines.js";
 
 /** No location: the step names the line of the string instead. */
 const NO_LOCATION = "";

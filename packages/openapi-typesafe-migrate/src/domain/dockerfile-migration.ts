@@ -21,11 +21,12 @@ import {
 import { dockerVariables, isVariableInstruction } from "./dockerfile-variables.js";
 import { containerCommand } from "./entrypoint-arguments.js";
 import { inlineCode } from "./inline-code.js";
-import { lineLocator, type ManualStep } from "./migration-findings.js";
+import type { ManualStep } from "./migration-findings.js";
 import { shellScript } from "./shell-scripts.js";
 import { shellVariables } from "./shell-variables.js";
 import { placedCommands, type ShellCommand, type ShellWord } from "./shell-words.js";
 import { applyTextEdits } from "./text-edits.js";
+import { lineLocator } from "./text-lines.js";
 import { placedWord, rawText } from "./word-places.js";
 
 /**

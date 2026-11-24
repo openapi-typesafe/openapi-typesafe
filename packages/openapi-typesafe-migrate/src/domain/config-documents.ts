@@ -1,5 +1,6 @@
-import { columnAt, type FileMigration, lineAt, unchanged } from "./migration-findings.js";
+import { type FileMigration, unchanged } from "./migration-findings.js";
 import { namesOriginalPackage } from "./package-names.js";
+import { columnAt, lineAt } from "./text-lines.js";
 
 /**
  * A JSON, JSONC or YAML config as a parser adapter reads it: a tree per document with the offsets

@@ -22,7 +22,7 @@ import {
   recipeHeaders,
 } from "./just-recipe-parameters.js";
 import { type ShebangRecipe, shebangRecipes } from "./just-shebang-recipes.js";
-import { lineLocator, type ManualStep } from "./migration-findings.js";
+import type { ManualStep } from "./migration-findings.js";
 import { namesOriginalPackage } from "./package-names.js";
 import {
   type ShellCommand,
@@ -31,6 +31,7 @@ import {
   shellCommandsAt,
 } from "./shell-words.js";
 import { applyTextEdits } from "./text-edits.js";
+import { lineLocator } from "./text-lines.js";
 import {
   type ProgramDefinition,
   type VariableProgram,

@@ -9,7 +9,7 @@ import {
 import { commandRoles, type PackageWord } from "./command-roles.js";
 import { type FileVariables, NO_VARIABLES, withoutRecipePrefix } from "./file-variables.js";
 import { type InlineCode, inlineCode } from "./inline-code.js";
-import { type Change, lineLocator, type ManualStep } from "./migration-findings.js";
+import type { Change, ManualStep } from "./migration-findings.js";
 import { packageReference, unmigratedWordFindings } from "./old-package-words.js";
 import {
   GENERATOR_COMMAND,
@@ -25,6 +25,7 @@ import {
 } from "./shell-variables.js";
 import { type ShellCommand, type ShellWord, shellCommands } from "./shell-words.js";
 import { applyTextEdits, type TextEdit } from "./text-edits.js";
+import { lineLocator } from "./text-lines.js";
 import { writtenSpan } from "./word-places.js";
 
 export type { AppendedValue, Locate } from "./argument-findings.js";

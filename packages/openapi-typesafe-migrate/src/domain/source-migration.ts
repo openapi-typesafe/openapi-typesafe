@@ -1,11 +1,6 @@
 import { type ImportedSpecifier, packageOfSpecifier } from "./declared-packages.js";
 import { MigrationBugError } from "./migration-bug.js";
-import {
-  type Change,
-  type FileMigration,
-  lineLocator,
-  type ManualStep,
-} from "./migration-findings.js";
+import type { Change, FileMigration, ManualStep } from "./migration-findings.js";
 import { isOldPackageNpmSpec, migrateNpmSpec } from "./npm-alias.js";
 import {
   oldPackageInNodeModules,
@@ -13,6 +8,7 @@ import {
   type RenamedSpecifier,
   renamedSpecifier,
 } from "./package-names.js";
+import { lineLocator } from "./text-lines.js";
 import { hideUrlCredentials } from "./url-credentials.js";
 
 /**
