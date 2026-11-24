@@ -96,10 +96,16 @@ describe("candidateKeys", () => {
 });
 
 const PROPERTY_SEED = 20_261_124;
-const PROPERTY_RUNS = 2_000;
+const PROPERTY_RUNS = 5_000;
 
-/** Short texts of path characters, so texts and words often repeat and overlap. */
-const shortText = fc.string({ unit: fc.constantFrom("a", "/", "-", ".", "1"), maxLength: 4 });
+/**
+ * Short texts of path characters, so texts and words often repeat and overlap: separators, an
+ * ASCII and a Cyrillic letter, a surrogate pair, and number forms a number placeholder takes.
+ */
+const shortText = fc.string({
+  unit: fc.constantFrom("a", "e", "1", "/", "-", ".", "+", "я", "😀", "1e5", "-1.5"),
+  maxLength: 4,
+});
 
 const shapeOf = fc
   .array(fc.tuple(fc.constantFrom<TemplatePlaceholder>("string", "number"), shortText), {

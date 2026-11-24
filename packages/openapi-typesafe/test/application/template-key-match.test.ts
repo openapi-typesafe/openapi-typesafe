@@ -95,8 +95,14 @@ describe("isNumberText", () => {
 const PROPERTY_SEED = 20_261_123;
 const PROPERTY_RUNS = 20_000;
 
-/** Short texts of path characters, numbers among them, so texts often repeat and overlap. */
-const shortText = fc.string({ unit: fc.constantFrom("a", "1", "/", ".", "-", "e"), maxLength: 4 });
+/**
+ * Short texts of path characters, numbers among them, so texts often repeat and overlap: a
+ * Cyrillic letter and a surrogate pair too, and number forms a number placeholder takes.
+ */
+const shortText = fc.string({
+  unit: fc.constantFrom("a", "1", "/", ".", "-", "e", "+", "я", "😀", "1e5", "-1.5"),
+  maxLength: 4,
+});
 
 const shapes = fc
   .array(fc.tuple(fc.constantFrom<TemplatePlaceholder>("string", "number"), shortText), {
