@@ -10,6 +10,7 @@ import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { RecordingLogger } from "../fakes/recording-logger.js";
 import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
+import { seededRandom } from "../support/seeded-random.js";
 
 /**
  * The tool reads a Makefile the way GNU make does. Earlier versions copied make's rules for
@@ -102,17 +103,6 @@ const FORMS: readonly ((value: string) => string)[] = [
   (value) => `-include .env.bom-${value === GENERATOR ? "generator" : "other"}`,
   (value) => `-include\\\n${unlistedPattern(value)} $(wildcard ${includedFile(value)})`,
 ];
-
-/** A seeded generator (mulberry32), so every run builds the same Makefiles. */
-function seededRandom(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
 
 const pick = <T>(values: readonly T[], random: () => number): T =>
   values[Math.floor(random() * values.length)] as T;

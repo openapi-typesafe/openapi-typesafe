@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { evaluatedAssignments, evaluatedText } from "../../src/domain/make-evaluations.js";
 import { type MakeAssignment, readMakeLines } from "../../src/domain/make-lines.js";
+import { seededRandom } from "../support/seeded-random.js";
 
 /**
  * A Makefile's evaluated text is read whole for its migration (`evaluatedText`) and part by part
@@ -29,17 +30,6 @@ const FORMS = [
   "TPL := V := 4",
   "OTHER = U := 5",
 ];
-
-/** A seeded generator (mulberry32), so every run builds the same Makefiles. */
-function seededRandom(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
 
 /** A Makefile of random forms, as the texts of its parts in order. */
 function partsOf(random: () => number): string[] {

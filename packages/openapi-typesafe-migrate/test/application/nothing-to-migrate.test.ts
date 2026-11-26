@@ -6,6 +6,7 @@ import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { RecordingLogger } from "../fakes/recording-logger.js";
 import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
+import { seededRandom } from "../support/seeded-random.js";
 
 /**
  * Projects whose Makefiles and Dockerfiles run no old package must come out unchanged and with
@@ -84,17 +85,6 @@ const DOCKER_FRAGMENTS: readonly string[] = [
   'ENTRYPOINT ["node", "server.js"]',
   "CMD npm start",
 ];
-
-/** A seeded generator (mulberry32), so every run builds the same corpus. */
-function seededRandom(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
 
 /** Some of `fragments` in a random order. */
 function picked(fragments: readonly string[], random: () => number): string[] {

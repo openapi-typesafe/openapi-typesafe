@@ -4,6 +4,7 @@ import { withIncludedFiles } from "../../src/domain/make-includes.js";
 import { makefileMigrator } from "../../src/domain/makefile-migration.js";
 import { commandLineReplacements } from "../../src/domain/makefile-reading.js";
 import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
+import { seededRandom } from "../support/seeded-random.js";
 
 /**
  * Reading the project's Makefiles joins each Makefile with the files it includes; the migration
@@ -33,17 +34,6 @@ const LINES: readonly string[] = [
   "override GEN := $(GEN) -it",
   "-include $(wildcard .env mk/b.mk)",
 ];
-
-/** A seeded generator (mulberry32), so every run builds the same projects. */
-function seededRandom(seed: number): () => number {
-  let state = seed;
-  return () => {
-    state = (state + 0x6d2b79f5) | 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4_294_967_296;
-  };
-}
 
 function seededText(random: () => number, tail = ""): string {
   const count = 1 + Math.floor(random() * MAX_LINES);
