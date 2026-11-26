@@ -41,10 +41,17 @@ function propertyFacts(value: Schema, request: SchemaRequest): PropertyFacts {
   return { ref, flags, hasDefault: "default" in value && value.default !== undefined };
 }
 
+/**
+ * The keys an object's `required` lists, read once per object: a lookup per property in the list
+ * itself would take the square of an object of many required properties. Undefined without a
+ * `required`, which `--properties-required-by-default` reads as every property.
+ */
+type RequiredKeys = ReadonlySet<string> | undefined;
+
 function isOptionalProperty(
   key: string,
   facts: PropertyFacts,
-  schema: SchemaObject,
+  required: RequiredKeys,
   request: SchemaRequest,
 ): boolean {
   const { options } = request.context;
@@ -53,8 +60,8 @@ function isOptionalProperty(
     options.defaultNonNullable &&
     !isInputLocation(request.location.path, options.fixes);
   const isRequired =
-    schema.required?.includes(key) ||
-    (schema.required === undefined && options.propertiesRequiredByDefault) ||
+    required?.has(key) ||
+    (required === undefined && options.propertiesRequiredByDefault) ||
     isDefaultRequired;
   return !isRequired;
 }
@@ -94,7 +101,7 @@ function propertyType(
 function propertyMember(
   key: string,
   value: Schema,
-  schema: SchemaObject,
+  required: RequiredKeys,
   request: SchemaRequest,
 ): IrMember | null {
   if ((typeof value !== "object" && typeof value !== "boolean") || Array.isArray(value)) {
@@ -105,7 +112,7 @@ function propertyMember(
     return null;
   }
   const { options } = request.context;
-  const isOptional = isOptionalProperty(key, facts, schema, request);
+  const isOptional = isOptionalProperty(key, facts, required, request);
   const result = propertyType(key, value, facts, request);
   const property = irProperty(
     toPropertyName(key),
@@ -120,8 +127,9 @@ function propertyMember(
 
 function propertyMembers(schema: SchemaObject, request: SchemaRequest): IrMember[] {
   const members: IrMember[] = [];
+  const required = schema.required === undefined ? undefined : new Set(schema.required);
   for (const [key, value] of documentEntries(schema.properties ?? {}, request.context.options)) {
-    const member = propertyMember(key, value, schema, request);
+    const member = propertyMember(key, value, required, request);
     if (member !== null) {
       members.push(member);
     }
