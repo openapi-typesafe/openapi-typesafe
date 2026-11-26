@@ -1,5 +1,5 @@
-import { alternativesOf, type ValueForm } from "./base-alternatives.js";
-import type { BaseSchema } from "./base-types.js";
+import { alternativesOf } from "./base-alternatives.js";
+import type { BaseSchema, ValueForm } from "./base-types.js";
 import { OWN, targetAt, type ValueTarget } from "./base-value-targets.js";
 import type { SchemaRequest } from "./schema-rule.js";
 

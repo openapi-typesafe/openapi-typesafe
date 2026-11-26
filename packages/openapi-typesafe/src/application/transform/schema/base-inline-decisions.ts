@@ -1,7 +1,12 @@
-import type { ValueForm } from "./base-alternatives.js";
 import { type Decision, decisionAt, decisionOf } from "./base-decision-at.js";
-import { partsOf } from "./base-parts.js";
-import type { BaseSchema, InlineCandidates, InlineRank } from "./base-types.js";
+import {
+  endingInlineCandidate,
+  hasLaterPart,
+  inlineListOf,
+  isOwnLocated,
+  laterRank,
+} from "./base-inline-lists.js";
+import type { BaseSchema, InlineCandidates, InlineRank, ValueForm } from "./base-types.js";
 import { OWN, type ValueTarget } from "./base-value-targets.js";
 import { compareRanks, isLaterThan } from "./inline-ranks.js";
 import type { SchemaRequest } from "./schema-rule.js";
@@ -29,11 +34,6 @@ export function isInlineTarget(base: BaseSchema, form: ValueForm, rank: InlineRa
   return form === "literal" || isLaterThan(base, rank);
 }
 
-/** Whether a target is a member of a schema at a location of its own, which no place retypes. */
-function isOwnLocated(target: ValueTarget): boolean {
-  return target.kind === "listed" && target.alternative.base.pointer !== null;
-}
-
 /**
  * The decision of an inline part for values at a rank (`isInlineTarget`). An earlier part still
  * decides a value its union lists in a schema at a location of its own (a `$ref` variant): that
@@ -50,14 +50,6 @@ function inlineDecision(base: BaseSchema, at: ValuesAt, request: SchemaRequest):
   );
 }
 
-/** The later of two ranks; null is before every rank. */
-function laterRank(first: InlineRank | null, second: InlineRank | null): InlineRank | null {
-  if (first === null || second === null) {
-    return first ?? second;
-  }
-  return compareRanks(second, first) > 0 ? second : first;
-}
-
 /**
  * The inline parts that type the values in another form (`InlineCandidates`). A part that
  * decides at any rank ends the list: a literal takes every part's form, and a part that lists a
@@ -66,8 +58,8 @@ function laterRank(first: InlineRank | null, second: InlineRank | null): InlineR
 function readInlineCandidates(at: ValuesAt, request: SchemaRequest): InlineCandidates {
   const bases: BaseSchema[] = [];
   const latest: (InlineRank | null)[] = [];
-  for (const base of partsOf(request.baseSchemas, true)) {
-    const decision = base.variant === null ? decisionAt(base, at.values, at.form, request) : null;
+  for (const base of inlineListOf(request).parts) {
+    const decision = decisionAt(base, at.values, at.form, request);
     if (decision === null) {
       continue;
     }
@@ -123,10 +115,13 @@ function decidingBase(candidates: InlineCandidates, rank: InlineRank): BaseSchem
 /**
  * The first inline part that decides the form of values at a rank, as the values print there
  * (`printedDecision`). A union variant decides as a variant (`variantDecisions`), never as an
- * inline part.
+ * inline part. Where no part is later than the rank, only a candidate that ends the list decides
+ * (`endingInlineCandidate`), found without reading every candidate.
  */
 export function firstInlineDecision(at: ValuesAt, request: SchemaRequest): Decision | null {
-  const base = decidingBase(inlineCandidatesOf(at, request), at.rank);
+  const base = hasLaterPart(inlineListOf(request), at.rank)
+    ? decidingBase(inlineCandidatesOf(at, request), at.rank)
+    : endingInlineCandidate(at, request);
   const decision = base === null ? null : inlineDecision(base, at, request);
   return decision === null ? null : printedDecision(decision, at.values, request);
 }

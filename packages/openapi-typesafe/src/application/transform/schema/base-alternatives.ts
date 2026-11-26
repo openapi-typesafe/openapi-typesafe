@@ -3,10 +3,16 @@ import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { generatedLocationOf } from "../ref-pointer/generated-location.js";
 import { expandedBases, partsOf } from "./base-parts.js";
 import { isNullWrapped, isObjectNode } from "./base-schemas.js";
-import type { BaseSchema } from "./base-types.js";
+import type {
+  Alternative,
+  AnyValueAlternative,
+  BaseSchema,
+  ListedAlternative,
+} from "./base-types.js";
 import { enumRequest, isTsEnum, tsEnumEntries } from "./enum-declaration.js";
 import { rankBelow, UNION_RANK } from "./inline-ranks.js";
-import { type OwnerEnum, ownerEnumOf } from "./owner-enum.js";
+import { JsonValueSet } from "./json-value-set.js";
+import { ownerEnumOf } from "./owner-enum.js";
 import type { EnumDeclarationRequest } from "./schema-context.js";
 import { OWN_SLOT, type SchemaRequest } from "./schema-rule.js";
 import {
@@ -20,29 +26,6 @@ import {
  * What the type of a base admits at a place, for the values of an enum or `const` there
  * (`baseValuesType`): the base's own keywords, or the variants of its `anyOf` / `oneOf`.
  */
-
-/** How values are typed: as members of a TypeScript enum (`--enum`), or as literals. */
-export type ValueForm = "enum" | "literal";
-
-/** Values that the schema of `base` lists in one form. */
-export interface ListedAlternative {
-  readonly kind: "listed";
-  readonly form: ValueForm;
-  readonly values: readonly unknown[];
-  /** `additionalProperties: true` on a string enum: other strings are values too. */
-  readonly isOpen: boolean;
-  readonly base: BaseSchema;
-  /** The discriminator owner's enum whose members print the values instead of the base's own. */
-  readonly owner?: OwnerEnum;
-}
-
-/** Any value of these JSON types, or of any type (`null`): the base lists none. */
-export interface AnyValueAlternative {
-  readonly kind: "any";
-  readonly types: ReadonlySet<string> | null;
-}
-
-export type Alternative = ListedAlternative | AnyValueAlternative;
 
 /** The JSON types a `type` keyword can restrict a value to; others (object, array) do not. */
 const VALUE_TYPES: Readonly<Record<string, string>> = {
@@ -123,6 +106,7 @@ function listedEnum(base: BaseSchema, request: SchemaRequest): Alternative[] {
     kind: "listed",
     form: isEnum ? "enum" : "literal",
     values,
+    valueSet: new JsonValueSet(values),
     isOpen: isOpenEnum(schema),
     base,
     ...(owner === null ? {} : { owner }),
@@ -197,8 +181,25 @@ function unionAlternatives(base: BaseSchema, request: SchemaRequest): Alternativ
  * values of its `const` or `enum`, or the alternatives of its union's variants. Null where they
  * list no values, so the base leaves the values of the place as they are. A base inside a printed
  * `| null` admits `null` too (`isNullWrapped`).
+ *
+ * Read once per base and pass (`BaseReadings.alternatives`): they depend on the base and the
+ * pass's context only, and each part of a wide inline `allOf` is a base of every other part.
  */
-export function alternativesOf(base: BaseSchema, request: SchemaRequest): Alternative[] | null {
+export function alternativesOf(
+  base: BaseSchema,
+  request: SchemaRequest,
+): readonly Alternative[] | null {
+  const memo = request.context.baseReadings?.alternatives;
+  const known = memo?.get(base);
+  if (known !== undefined) {
+    return known;
+  }
+  const alternatives = readAlternatives(base, request);
+  memo?.set(base, alternatives);
+  return alternatives;
+}
+
+function readAlternatives(base: BaseSchema, request: SchemaRequest): Alternative[] | null {
   const alternatives = ownAlternativesOf(base, request);
   return alternatives !== null && isNullWrapped(base)
     ? [...alternatives, NULL_ALTERNATIVE]
@@ -212,7 +213,8 @@ function ownAlternativesOf(base: BaseSchema, request: SchemaRequest): Alternativ
   }
   if (schema.const !== undefined) {
     const values = [schema.const];
-    return [{ kind: "listed", form: "literal", values, isOpen: false, base }];
+    const valueSet = new JsonValueSet(values);
+    return [{ kind: "listed", form: "literal", values, valueSet, isOpen: false, base }];
   }
   if (isValueEnum(schema)) {
     return listedEnum(base, request);

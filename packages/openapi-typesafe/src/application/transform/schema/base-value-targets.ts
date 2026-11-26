@@ -1,10 +1,5 @@
-import {
-  type Alternative,
-  type ListedAlternative,
-  type ValueForm,
-  valueTypeOf,
-} from "./base-alternatives.js";
-import type { BaseSchema } from "./base-types.js";
+import { valueTypeOf } from "./base-alternatives.js";
+import type { Alternative, BaseSchema, ListedAlternative, ValueForm } from "./base-types.js";
 
 /**
  * How each value at a place is typed at one base intersected with it (`baseValuesType`): in its
@@ -21,8 +16,7 @@ export const OWN: ValueTarget = { kind: "own" };
 export const MISSING: ValueTarget = { kind: "missing" };
 
 function lists(alternative: ListedAlternative, value: unknown): boolean {
-  const key = JSON.stringify(value);
-  return alternative.values.some((listed) => JSON.stringify(listed) === key);
+  return alternative.valueSet.has(value);
 }
 
 function listing(alternatives: readonly Alternative[], value: unknown, form: ValueForm) {
@@ -57,13 +51,14 @@ function targetAtBase(
   alternatives: readonly Alternative[],
   form: ValueForm,
 ): ValueTarget {
+  const literal = listing(alternatives, value, "literal");
   const isAdmitted =
     alternatives.some((alternative) => admitsAnyForm(alternative, value, form)) ||
-    (form === "literal" && listing(alternatives, value, "literal") !== undefined);
+    (form === "literal" && literal !== undefined);
   if (isAdmitted) {
     return OWN;
   }
-  const listed = listing(alternatives, value, "enum") ?? listing(alternatives, value, "literal");
+  const listed = listing(alternatives, value, "enum") ?? literal;
   if (listed !== undefined) {
     return { kind: "listed", alternative: listed };
   }

@@ -1,5 +1,5 @@
 import type { IrType } from "../../../domain/ir/nodes.js";
-import type { ListedAlternative } from "./base-alternatives.js";
+import type { ListedAlternative } from "./base-types.js";
 import type { ValueTarget } from "./base-value-targets.js";
 
 /**

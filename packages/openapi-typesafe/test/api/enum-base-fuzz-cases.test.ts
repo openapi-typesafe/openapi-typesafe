@@ -95,6 +95,7 @@ describe("--enum fuzz cases of retyped union variants", () => {
  * review where a part that lists a value in a `$ref` variant ends the parts read.
  */
 const withM = (m: unknown) => ({ properties: { m } });
+const withMode = (mode: unknown) => ({ type: "object", properties: { mode } });
 
 /** A const item after a union item: its literal form finds the enum the middle item prints. */
 const CONST_AFTER_UNION = {
@@ -124,6 +125,31 @@ const UNION_AFTER_ENUM = {
   T0: { allOf: [withM({ enum: ["b"] }), withM({ oneOf: [{ const: "a" }, { enum: ["b", null] }] })] },
 };
 
+/** Variants next to an item's enum, a `$ref` variant item, and an item's own union. */
+const REF_ITEM_BEFORE_UNION_ITEM = {
+  M: enumOf(["a", "b"]),
+  P: {
+    allOf: [
+      withMode(enumOf(["a", "b", "c"])),
+      withMode({ oneOf: [ref("M")] }),
+      withMode({ oneOf: [enumOf(["a", "y"])] }),
+    ],
+    oneOf: [withMode({ enum: ["a"] }), withMode({ enum: ["b"] })],
+  },
+};
+
+/** A `const` variant next to an item's enum and two items' own unions. */
+const CONST_VARIANT_NEXT_TO_UNION_ITEMS = {
+  P: {
+    allOf: [
+      withMode(enumOf(["a", "b"])),
+      withMode({ oneOf: [enumOf(["a"])] }),
+      withMode({ oneOf: [enumOf(["a", "z"])] }),
+    ],
+    oneOf: [withMode({ const: "a" })],
+  },
+};
+
 describe("--enum inline parts read once per list, values and form", () => {
   it("openapiTS types an item's const by the enum a later item prints, not by a union item's variant", async () => {
     const output = await generate(CONST_AFTER_UNION, {});
@@ -141,5 +167,22 @@ describe("--enum inline parts read once per list, values and form", () => {
     const output = await generate(REF_VARIANT_BEFORE_ENUMS, {});
 
     expect(output).toContain("n?: T0OneOf0N.a | E0;");
+  });
+
+  // A union variant comes after every item, so only an item that ends the reading types its
+  // values there: one whose union has a `$ref` variant (ADR-021 rule 4).
+  it("openapiTS types a variant's value by the $ref variant of an item before the others", async () => {
+    const output = await generate(REF_ITEM_BEFORE_UNION_ITEM, {});
+
+    expect(output).toContain("mode?: M | PMode.c;");
+    expect(output).toContain("mode?: M.a | PModeOneOf0.y;");
+  });
+
+  // A literal takes the form of the first item that lists it, wherever that item is.
+  it("openapiTS types a const variant's value by the first item that lists it", async () => {
+    const output = await generate(CONST_VARIANT_NEXT_TO_UNION_ITEMS, {});
+
+    expect(output).toContain("mode?: PMode.a;");
+    expect(output).toContain("mode?: PMode.a | PModeOneOf0.z;");
   });
 });

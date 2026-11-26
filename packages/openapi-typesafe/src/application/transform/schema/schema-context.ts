@@ -3,7 +3,14 @@ import type { SchemaDialect } from "../../../domain/openapi/schema-dialect.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import type { OutputFix } from "../../../domain/output-fixes.js";
 import type { BaseEnumChoices } from "./base-enum-choices.js";
-import type { BaseParts, BaseSchema, InlineCandidates, VariantSegments } from "./base-types.js";
+import type {
+  Alternative,
+  BaseParts,
+  BaseSchema,
+  InlineCandidates,
+  InlineList,
+  VariantSegments,
+} from "./base-types.js";
 
 /**
  * Everything the schema transformer needs from outside, as explicit dependencies (ENGINEERING_PLAN
@@ -220,8 +227,16 @@ export interface BaseReadings {
   readonly parts: Map<string, BaseParts>;
   /** The parts below each list of parts, by step (`baseSchemasAt`). */
   readonly steps: WeakMap<BaseParts, Map<string, BaseParts>>;
+  /** What each base admits at a place (`alternativesOf`); null where it lists no values. */
+  readonly alternatives: WeakMap<BaseSchema, readonly Alternative[] | null>;
+  /** Whether each list holds a base typed at its own location that is no union variant. */
+  readonly fixedBases: WeakMap<BaseParts, boolean>;
   /** The first base of each list that types some values in another form, by values and form. */
   readonly decisions: WeakMap<BaseParts, Map<string, BaseSchema | null>>;
+  /** The inline parts of each list (`inlineListOf`). */
+  readonly inlineLists: WeakMap<BaseParts, InlineList>;
+  /** The candidate of each inline list that decides at a rank no part is later than. */
+  readonly endingInlineCandidates: WeakMap<InlineList, Map<string, BaseSchema | null>>;
   /** The inline parts of each list that can type values, by values and form. */
   readonly inlineCandidates: WeakMap<BaseParts, Map<string, InlineCandidates>>;
   /**

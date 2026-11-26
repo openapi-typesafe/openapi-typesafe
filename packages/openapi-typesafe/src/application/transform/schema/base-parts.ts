@@ -22,7 +22,11 @@ export function createBaseReadings(): BaseReadings {
     omittedProperties: new Map(),
     parts: new Map(),
     steps: new WeakMap(),
+    alternatives: new WeakMap(),
+    fixedBases: new WeakMap(),
     decisions: new WeakMap(),
+    inlineLists: new WeakMap(),
+    endingInlineCandidates: new WeakMap(),
     inlineCandidates: new WeakMap(),
     variantSegments: new Map(),
   };

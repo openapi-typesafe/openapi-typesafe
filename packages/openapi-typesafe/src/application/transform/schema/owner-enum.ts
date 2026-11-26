@@ -2,6 +2,7 @@ import type { IrType } from "../../../domain/ir/nodes.js";
 import { FIX } from "../../../domain/output-fixes.js";
 import { enumMemberType } from "../enum-member-type.js";
 import { unionOf } from "../type-combinators.js";
+import type { OwnerEnum } from "./base-types.js";
 import { enumRequest, isTsEnum } from "./enum-declaration.js";
 import type { DiscriminatorEnumParent } from "./schema-context.js";
 import type { SchemaRequest } from "./schema-rule.js";
@@ -12,12 +13,6 @@ import type { SchemaRequest } from "./schema-rule.js";
  * One place decides it, for the schema that is typed so and for any schema an `allOf`
  * intersects with it (`base-alternatives.ts`), so both use the same form.
  */
-
-/** The owner's enum that types some values, and the member name of each value. */
-export interface OwnerEnum {
-  readonly name: string;
-  readonly members: ReadonlyMap<string | number, string>;
-}
 
 /**
  * The owner's enum that types `values` of the schema `key`: the enum the scan added or the

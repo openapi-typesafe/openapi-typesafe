@@ -1,3 +1,5 @@
+import type { JsonValueSet } from "./json-value-set.js";
+
 /**
  * The shapes the reader of `allOf` bases works with (`base-schemas.ts`, `base-parts.ts`), apart
  * from the reader, so the schema context can hold its readings (`BaseReadings`).
@@ -77,3 +79,49 @@ export interface InlineCandidates {
   readonly bases: readonly BaseSchema[];
   readonly latest: readonly (InlineRank | null)[];
 }
+
+/**
+ * The inline parts of a list that may type a place's values (`inlineListOf`): its inline bases
+ * that are no union variant, in part order; the latest rank among them (null while none has a
+ * rank); and those that list values in a schema at a location of its own, which may end the
+ * candidates (`InlineCandidates`).
+ */
+export interface InlineList {
+  readonly parts: readonly BaseSchema[];
+  readonly latest: InlineRank | null;
+  readonly ending: readonly BaseSchema[];
+}
+
+/** The owner's enum that types some values, and the member name of each value. */
+export interface OwnerEnum {
+  readonly name: string;
+  readonly members: ReadonlyMap<string | number, string>;
+}
+
+/** How values are typed: as members of a TypeScript enum (`--enum`), or as literals. */
+export type ValueForm = "enum" | "literal";
+
+/** Values that the schema of `base` lists in one form. */
+export interface ListedAlternative {
+  readonly kind: "listed";
+  readonly form: ValueForm;
+  readonly values: readonly unknown[];
+  /**
+   * The values as a set: a place reads whether every other part lists each of its values, so a
+   * scan of `values` per read would cost the square of a wide `allOf`.
+   */
+  readonly valueSet: JsonValueSet;
+  /** `additionalProperties: true` on a string enum: other strings are values too. */
+  readonly isOpen: boolean;
+  readonly base: BaseSchema;
+  /** The discriminator owner's enum whose members print the values instead of the base's own. */
+  readonly owner?: OwnerEnum;
+}
+
+/** Any value of these JSON types, or of any type (`null`): the base lists none. */
+export interface AnyValueAlternative {
+  readonly kind: "any";
+  readonly types: ReadonlySet<string> | null;
+}
+
+export type Alternative = ListedAlternative | AnyValueAlternative;

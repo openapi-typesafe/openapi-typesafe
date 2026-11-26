@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { closedDiamondSchemas, generated } from "../growth/enum-base-shapes.js";
-import { blockGrowth, LINEAR_GROWTH_LIMIT, SQUARE_GROWTH_LIMIT, superlinearSigns } from "../support/executed-blocks.js";
+import {
+  blockGrowth,
+  executedBlocks,
+  LINEAR_GROWTH_LIMIT,
+  SQUARE_GROWTH_LIMIT,
+  superlinearSigns,
+} from "../support/executed-blocks.js";
 
 /**
  * Reading the `allOf` bases of a place reads each schema once per place: a diamond of `allOf`s
@@ -24,6 +30,13 @@ const CYCLE_SIZE = 36;
 const NESTED_DEPTH = 6;
 const WIDE_UNION_VARIANTS = 1000;
 const INLINE_VALUE_PARTS = 100;
+/**
+ * The blocks each inline value part may spend on each other part: about 50 here and 41 on the
+ * speed branch, which builds the same lists (ADR-021 rule 4). A part that reads every other part's
+ * decision, as each did before, spends about 128; one that searches each list for a base at a
+ * location of its own, 61.
+ */
+const BLOCKS_PER_PART_PAIR_LIMIT = 55;
 /**
  * The counts decide these tests, not the time; this bound only stops a hung run. Each test runs
  * a child process for a few seconds on an idle machine, and several times that under load.
@@ -87,6 +100,17 @@ describe("allOf bases reading work", { timeout: HANG_GUARD_MS }, () => {
     const growth = await growthOf("inlineValueParts", INLINE_VALUE_PARTS, signal);
 
     expect(growth.ratio).toBeLessThan(SQUARE_GROWTH_LIMIT);
+  });
+
+  it("openapiTS spends a few blocks on each pair of inline value parts", async ({ signal }) => {
+    const scenario = { module: SHAPES, name: "inlineValueParts" };
+    const sizes = [INLINE_VALUE_PARTS, INLINE_VALUE_PARTS * 2];
+
+    const [single = 0, double = 0] = await executedBlocks(scenario, sizes, signal);
+
+    // For blocks a·n² + b·n + c, g(2N) − 2·g(N) is 2·a·N² − c: the linear work drops out.
+    const perPair = (double - 2 * single) / (2 * INLINE_VALUE_PARTS ** 2);
+    expect(perPair).toBeLessThan(BLOCKS_PER_PART_PAIR_LIMIT);
   });
 
   it("openapiTS types every schema of the shapes it counts", async () => {

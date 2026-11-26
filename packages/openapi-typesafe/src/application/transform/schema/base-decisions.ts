@@ -1,8 +1,7 @@
-import type { ValueForm } from "./base-alternatives.js";
 import { type Decision, decisionAt } from "./base-decision-at.js";
 import { firstInlineDecision, isInlineTarget, printedDecision } from "./base-inline-decisions.js";
 import { isBaseParts } from "./base-parts.js";
-import type { BaseParts, BaseSchema, InlineRank } from "./base-types.js";
+import type { BaseParts, BaseSchema, InlineRank, ValueForm } from "./base-types.js";
 import { MISSING, OWN, type ValueTarget } from "./base-value-targets.js";
 import { variantGroupsOf } from "./base-variant-groups.js";
 import type { SchemaRequest } from "./schema-rule.js";
@@ -35,6 +34,29 @@ interface DecisionQuery {
   readonly key: string;
 }
 
+/** Whether a base is typed at its own location and is no union variant: it may be `fixed`. */
+function isFixedBase(base: BaseSchema): boolean {
+  return base.pointer !== null && base.variant === null;
+}
+
+/**
+ * Whether a list holds a base that may be `fixed`, read once per list whatever the values: each
+ * part of a wide inline `allOf` has a list of the other parts, none of them typed at a location
+ * of its own, and a reading per list and values would hold the square of the parts.
+ */
+function holdsFixedBase(parts: BaseParts, request: SchemaRequest): boolean {
+  const memo = request.context.baseReadings?.fixedBases;
+  const known = memo?.get(parts);
+  if (known !== undefined) {
+    return known;
+  }
+  const holds = parts.items.some((part) =>
+    isBaseParts(part) ? holdsFixedBase(part, request) : isFixedBase(part),
+  );
+  memo?.set(parts, holds);
+  return holds;
+}
+
 /**
  * The first base typed at its own location in the list that types a value in another form, read
  * once per list and query: the lists of a deep `allOf` chain are shared by every place below it.
@@ -44,6 +66,9 @@ function fixedDecisionOf(
   query: DecisionQuery,
   request: SchemaRequest,
 ): Decision | null {
+  if (!holdsFixedBase(parts, request)) {
+    return null;
+  }
   const memo = request.context.baseReadings?.decisions;
   const known = memo?.get(parts)?.get(query.key);
   if (known !== undefined) {
@@ -54,9 +79,9 @@ function fixedDecisionOf(
   for (const part of parts.items) {
     decision = isBaseParts(part)
       ? fixedDecisionOf(part, query, request)
-      : part.pointer === null || part.variant !== null
-        ? null
-        : decisionAt(part, query.values, query.form, request);
+      : isFixedBase(part)
+        ? decisionAt(part, query.values, query.form, request)
+        : null;
     if (decision !== null) {
       break;
     }
