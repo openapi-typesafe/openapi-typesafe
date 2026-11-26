@@ -29,17 +29,42 @@ export const LINEAR_SHAPES: readonly string[] = [
   ...["http://h/@", "s3://a:\\", "xhttp:/", "http:?", ".", "a"],
   // URLs whose host the URL parser reads.
   ...["http:///a@", "file:///ahttp:", "https://h/@a/", "xhttp://a@"],
+  // Queries already hidden, which the backstop checks against the body end and passes over.
+  ...["x://h?***#", "://?***#", "x://h?***?"],
   // Runs apart: one URL, query, mark or user info in each.
   ...["http://u:p@h/x?q ", "a?b ", "x://a ", "http://a@b@c "],
 ];
 
-/** What one scan of `unit` repeated to about `length` characters read, and how long it was. */
+/**
+ * The characters a scan trims from the end of a run or a URL body. A run of units followed by
+ * a run of them makes a scan that trims again for each unit read the trailer once per unit.
+ */
+export const LINEAR_TRAILERS: readonly string[] = ["!", ".", ")", ","];
+
+/** Each unit paired with each trailer: the unit's run first, then the trailer's run. */
+export const TWO_PART_SHAPES: readonly (readonly [string, string])[] = LINEAR_SHAPES.flatMap(
+  (unit) => LINEAR_TRAILERS.map((trailer) => [unit, trailer] as const),
+);
+
+function repeatedTo(unit: string, length: number): string {
+  return unit.repeat(Math.ceil(length / unit.length));
+}
+
+/**
+ * What one scan of `unit` repeated to about `length` characters read, and how long it was.
+ * With a `trailer`, the unit fills the first half and the trailer the second.
+ */
 export function workOf(
   scan: (text: ScannedText) => unknown,
   unit: string,
   length: number,
+  trailer?: string,
 ): { readonly work: number; readonly length: number } {
-  const text = new ScannedText(unit.repeat(Math.ceil(length / unit.length)));
+  const parts =
+    trailer === undefined
+      ? [repeatedTo(unit, length)]
+      : [repeatedTo(unit, length / 2), repeatedTo(trailer, length / 2)];
+  const text = new ScannedText(parts.join(""));
   scan(text);
   return { work: text.readCount, length: text.length };
 }

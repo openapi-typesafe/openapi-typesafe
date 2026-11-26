@@ -12,6 +12,7 @@ import {
   LINEAR_TEXT_LENGTH,
   LONGER_TEXT_FACTOR,
   LONGER_TEXT_WORK_RATIO,
+  TWO_PART_SHAPES,
   WORK_PER_CHARACTER,
   workOf,
 } from "./linear-work.js";
@@ -189,6 +190,19 @@ describe("redactUrlSecrets", () => {
 
       const once = workOf(redact, unit, LINEAR_TEXT_LENGTH);
       const longer = workOf(redact, unit, LONGER_TEXT_FACTOR * LINEAR_TEXT_LENGTH);
+
+      expect(once.work).toBeLessThanOrEqual(WORK_PER_CHARACTER * once.length);
+      expect(longer.work).toBeLessThanOrEqual(LONGER_TEXT_WORK_RATIO * once.work);
+    },
+  );
+
+  it.each(TWO_PART_SHAPES)(
+    "redactUrlSecrets reads a run of %j and then of %j a linear number of times",
+    (unit, trailer) => {
+      const redact = (read: ScannedText) => read.withHidden(urlSecretRanges(read));
+
+      const once = workOf(redact, unit, LINEAR_TEXT_LENGTH, trailer);
+      const longer = workOf(redact, unit, LONGER_TEXT_FACTOR * LINEAR_TEXT_LENGTH, trailer);
 
       expect(once.work).toBeLessThanOrEqual(WORK_PER_CHARACTER * once.length);
       expect(longer.work).toBeLessThanOrEqual(LONGER_TEXT_WORK_RATIO * once.work);

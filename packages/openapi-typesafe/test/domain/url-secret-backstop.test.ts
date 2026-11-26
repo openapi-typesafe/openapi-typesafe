@@ -6,6 +6,7 @@ import {
   LINEAR_TEXT_LENGTH,
   LONGER_TEXT_FACTOR,
   LONGER_TEXT_WORK_RATIO,
+  TWO_PART_SHAPES,
   WORK_PER_CHARACTER,
   workOf,
 } from "./linear-work.js";
@@ -70,6 +71,19 @@ describe("missedUrlSecretRanges", () => {
     (unit) => {
       const once = workOf(missedUrlSecretRanges, unit, LINEAR_TEXT_LENGTH);
       const longer = workOf(missedUrlSecretRanges, unit, LONGER_TEXT_FACTOR * LINEAR_TEXT_LENGTH);
+
+      expect(once.work).toBeLessThanOrEqual(WORK_PER_CHARACTER * once.length);
+      expect(longer.work).toBeLessThanOrEqual(LONGER_TEXT_WORK_RATIO * once.work);
+    },
+  );
+
+  it.each(TWO_PART_SHAPES)(
+    "missedUrlSecretRanges reads a run of %j and then of %j a linear number of times",
+    (unit, trailer) => {
+      const scan = missedUrlSecretRanges;
+
+      const once = workOf(scan, unit, LINEAR_TEXT_LENGTH, trailer);
+      const longer = workOf(scan, unit, LONGER_TEXT_FACTOR * LINEAR_TEXT_LENGTH, trailer);
 
       expect(once.work).toBeLessThanOrEqual(WORK_PER_CHARACTER * once.length);
       expect(longer.work).toBeLessThanOrEqual(LONGER_TEXT_WORK_RATIO * once.work);
