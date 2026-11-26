@@ -24,6 +24,7 @@
         "test/print-parity/**",
         "test/fakes/**",
         "test/lib/transform-context.test.ts",
+        "test/security/drive-hint-locations.test.ts",
         "scripts/bench-printer/**",
         "src/**",
         "scripts/size-rules/**"

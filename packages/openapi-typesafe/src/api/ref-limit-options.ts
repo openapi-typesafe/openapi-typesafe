@@ -67,7 +67,7 @@ function localRootKindOf(root: unknown): string {
 function localRootOf(value: unknown, cwd: URL, files: FileCheck): URL {
   const root = typeof value === "string" ? localRootUrlOf(value, cwd) : value;
   if (!(root instanceof URL && isLocalFileUrl(root))) {
-    throw optionInvalid("localRefRoot", LOCAL_ROOT_EXPECTED, localRootKindOf(root), root);
+    throw optionInvalid("localRefRoot", LOCAL_ROOT_EXPECTED, localRootKindOf(root), root ?? value);
   }
   const fileKind = fileRootKindOf(root, files);
   if (fileKind !== undefined) {

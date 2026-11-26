@@ -52,7 +52,10 @@ export function urlInvalidError(location: string, origin: TextOrigin): OpenAPITy
   const shown = redactUnparsedUrl(location);
   return new OpenAPITypesafeError({
     code: ERROR_CODES.SCHEMA_SOURCE_INVALID,
-    message: `${TEXT_SOURCE_NAMES[origin]} ${shown} starts like a URL but is not a valid URL`,
+    message: withDriveHint(
+      `${TEXT_SOURCE_NAMES[origin]} ${shown} starts like a URL but is not a valid URL`,
+      location,
+    ),
     details: { reason: SOURCE_TEXT_REASONS.url, received: origin, text: shown },
   });
 }
