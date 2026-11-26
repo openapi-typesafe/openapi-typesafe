@@ -540,7 +540,16 @@ form the other schema admits it in:
   members (`kind: [ip, identity]` next to `oneOf: [Ip, Identity]` gets `IpKind | IdentityKind`),
   and both (`PetMode.a | "a"`) where one variant prints the enum and another a literal or any
   string. A base that two variants share is read for each of them, whatever their order. A value
-  no variant admits keeps its own form and warns nothing.
+  no variant admits keeps its own form and warns nothing. The same holds for the union that is an
+  `allOf` item's whole type (`allOf: [{ oneOf: [A, B] }, …]`, or a `$ref` to such a schema) and
+  for a union inside a variant: its variants are variants of the place too. A later `allOf`
+  item's enum value that an earlier item's union lists in a `$ref` variant takes that variant's
+  member (`{ allOf: [{ oneOf: [$ref: X, …] }, { enum: [x] }] }` is `(X | …) & X`). Where the
+  values then print exactly as the union next to them, the place prints that type once:
+  `{ allOf: [{ enum: [x] }], oneOf: [{ enum: [x] }] }` is `RootOneOf0`.
+- A base whose own values took the forms of its variants is printed in those forms, so a child
+  takes them too: `Child: allOf: [$ref: Pet, { s: { const: b } }]` with `Pet: { s: [a, b], oneOf:
+  [{ s: [a] }, { s: [b] }] }` gets `PetOneOf1S`, the form `Pet.s` gives `b`.
 - The bases are read through `allOf` chains: `Kitten: allOf: [$ref: Cat, { mode: [a] }]` with
   `Cat: allOf: [$ref: Pet, …]` gets `PetMode.a`, the enum `Cat` itself is typed by. A base whose
   property sits in its own `allOf` item is read too, and a cycle of `allOf` `$ref`s ends.

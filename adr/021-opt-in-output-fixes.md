@@ -787,9 +787,11 @@ The rules, extending the amendment above:
    `--exclude-deprecated` drops is no part of the base.
 2. A base's enum member is chosen while the walk meets the place, but a callback may change how the
    base prints later in the walk, also by wrapping it (`Readonly<Pet>`) or by adding `| null`. So
-   the reference is noted as a choice with the values as literals (`BaseEnumChoices`, a weak map of
-   the pass keyed by the reference node: no public IR type carries the note, and the published
-   declarations equal rc.16's), and at the end of the pass, only where some callback returned
+   the reference is noted as a choice with the values as literals (`BaseEnumChoices`: an own
+   property of the reference node under a symbol key the module does not export, so no public IR
+   type names it, the printer and the IR comparisons never see it, the published declarations equal
+   rc.16's, and a callback that hands back a copy of the node, `{ ...type }`, keeps it; a weak map
+   keyed by the node lost it there), and at the end of the pass, only where some callback returned
    another type (`ReplacedTypes`), every choice is settled against the final printed types
    (`base-enum-choices.ts`). The final declarations are walked once (`choice-places.ts`); at each
    intersection above a choice, the other parts are read at the real steps from that intersection
@@ -808,7 +810,8 @@ The rules, extending the amendment above:
    intersect to `never`, and the union is right against either form. A result that is the same type
    (an IR copy, or the TypeScript node the callback was given, read back) replaces nothing and keeps
    the node with its note. A callback that rebuilds the choice node itself into another type loses
-   the note, and that place keeps the members, as without any callback.
+   the note, and that place keeps the members, as without any callback. A settled choice that keeps
+   its members is a plain reference again, without the note.
 3. A value is typed in the form the other part really has, the owner override included: a member's
    discriminator value takes the owner's enum member (`PetType.cat`) where the owner's enum is the
    one the property prints. `null` is named in the warning where the base does not admit it (a
@@ -843,8 +846,46 @@ The rules, extending the amendment above:
    each, and the order of the variants does not change the type. Two groups that print a value alike
    (the same literal from two bases) print it once. A value no variant admits keeps its form,
    without a warning (the document leaves the place no value, and another variant may yet be added).
-   A union without other keywords is the whole type, and its variants stay the alternatives of a
-   value. Settlement after callbacks reads these choices as any other.
+   A union without other keywords is the place's whole type, and its variants stay the alternatives
+   of a value. Settlement after callbacks reads these choices as any other.
+7. The place intersects every union in its bases, not only its own `oneOf`. A base whose whole type
+   is a union (`allOf: [{ oneOf: [A, B] }, …]`, a `$ref` item to such a schema, its `anyOf` too,
+   since nothing else is there to make `anyOf` a union with) is `(A | B) & …`, so its variants are
+   variants of the place; a variant's own union is more variants of the place (a variant key each,
+   the outer holder kept). At the union's own level its variants stay the alternatives of the
+   base's value (`BaseSchema.isAlternative`: no variant group there, the base decides as one, and
+   a variant's alternatives are read from its own parts, without the parts of its inner unions);
+   below that level, after a step into a property or an item, each variant is intersected like any
+   other. An inline union of an earlier `allOf` item decides a later item's enum only as a literal,
+   as an inline part does: the earlier item's variants take the later item's enum in turn, and two
+   enums each typed by the other's members are `never` (`{ p: PropUP } & { p: PropUOneOf0P }`).
+   Where a part after the place lists the value in its enum, the earlier union's variants are typed
+   by that enum, so the place takes it too, a literal included (`allOf: [{ oneOf: [{ s: [x] }] },
+   { s: { const: x } }, { s: [x] }]` prints `CatS` three times, as rc.16 did; reading the earlier
+   union first gave the literal `CatOneOf0S`, an enum printed nowhere there). A value such a union
+   lists in a schema at a location of its own (a `$ref` variant, or a `$ref`
+   item of one) takes that schema's member, since that enum is printed as it is:
+   `{ allOf: [{ oneOf: [$ref: X, { enum: [y] }] }, { enum: [x] }] }` is `(X | RootOneOf1) & X`
+   (rc.15 and rc.16 printed the later item's own enum, `never`). The place's own union is a later
+   part than its own keywords and `allOf` (its variants are typed without them), so its variants
+   decide there.
+8. A base typed at its own location whose own values took the forms of its unions' variants (rule
+   6 at the base's place) is printed in those forms, so a child takes them too: each variant of that
+   base (`BaseSchema.holder`, the base's pointer) gives the child's value its form, with the
+   base's own member where a variant keeps the value's form or none lists it, and the base's own
+   form for a value the base lists in it. `Child: allOf: [$ref: Pet, { s: { const: b } }]` with
+   `Pet: { s: [a, b], oneOf: [{ s: [a] }, { s: [b] }] }` prints `s?: PetOneOf1S`, as `Pet.s`
+   prints `b`; before, the child took `PetS.b`, `never` against `Pet.s`. One `$ref` variant of two
+   unions is one variant group per holder.
+9. A place whose values typed by a variant's enum print exactly as the union it is intersected
+   with prints that type once: `Root: { allOf: [{ enum: [x] }], oneOf: [{ enum: [x] }] }` is
+   `RootOneOf0`, not `RootOneOf0 & RootOneOf0` (rc.16 printed `Root & RootOneOf0`, `never`, and the
+   build before this rule the repeated form). Only such members are left out (noted on the reference
+   by a symbol key, compared with their `--enum` values, which decide the printed members), so every
+   other intersection prints as the document writes it (`Two & Two` for two `allOf` enums of one
+   place stays). The run's end joins the requests of one enum in a union only where one admits fewer
+   values than the whole enum; requests that each admit the whole enum stay as they are, as the
+   original printed two variants whose enums `--dedupe-enums` joins (`X | X`).
 
 Known limits, kept on purpose:
 
@@ -856,9 +897,9 @@ Known limits, kept on purpose:
 - A callback that types the narrowing property itself (`transformProperty` giving `Cat.inl` the
   raw type `"a"` next to `Pet.inl: PetInl`) makes the place `never` by the user's own type, in
   rc.15, rc.16 and now: the generator does not rewrite a type a callback returned.
-- A variant's own union is read as more variants of the outer one (a variant key per `$ref`), so
-  a place next to `oneOf: [Mid]` with `Mid: { oneOf: [Pet], mode: { const: c } }` prints
-  `PetMode.c | "c"`: one extra literal that intersects away.
+- A variant's own union is read as more variants of the outer one (rule 7), so a place next to
+  `oneOf: [Mid]` with `Mid: { oneOf: [Pet], mode: { const: c } }` prints `PetMode.c | "c"`: one
+  extra literal that intersects away.
 - A value next to two bases of different forms (`Pet` prints the enum, `Pet2` a literal `"a"`, both
   `allOf` items) is `never` in every form; the place keeps the first base's members, as before.
 
@@ -916,6 +957,37 @@ declarations equal rc.16's (`public-declarations.test.ts`). Microsoft Graph unde
 (three runs each, a busy machine): user time 7.8 / 8.4 / 8.5 s (rc.15 / rc.16 / now), peak memory
 1.10 to 1.16 GB in all three; api.github.com 1.43 / 1.47 / 1.42 s; cloudflare.com 4.3 / 7.6 /
 4.0 s; stripe.com 0.77 / 0.78 / 0.79 s.
+
+The same changes also give cloudflare.com under `--enum --fix all` one more group: the
+`filterCombination` and `kind` of the four Workers Observability request bodies whose filters
+are `workers-observability_filter_node & ({ … } | …leaf)` are typed by the enums of the
+`workers-observability_filter_node` variant they repeat
+(`WorkersObservability_filter_nodeAnyOf0Kind`) instead of copies of the same values at each path,
+which were `never` against that variant.
+
+With the unions of `allOf` items and of variants read as variants, a child typed in the forms of
+its base's variants, repeated intersection members printed once, the choice note kept under a
+symbol, and an earlier item's `$ref` variant read where it lists a later item's value (rules 7 to
+9), the compat corpus prints exactly as the build above under all seven option sets (the
+defaults, `--fix all`, `--enum`, `--enum --fix all`, `--enum --enum-values --dedupe-enums`,
+`--enum --exclude-deprecated`, `--enum --conditional-enums --fix all`): none of these cases has an
+instance in it. Against rc.16, the properties whose type is `never` though not written so (a
+TypeScript walk of every exported type, six levels deep) never grow and drop in every `--enum`
+set that changes: 4,963 → 4,919 under `--enum`, 4,771 → 4,727 with `--exclude-deprecated`, 4,957
+→ 4,913 with `--enum-values --dedupe-enums`, 5,059 → 4,927 under `--enum --fix all` (each GitHub
+document loses 2, or 6 with `--fix all`); `--conditional-enums` prints as rc.16. The print-parity
+properties pass 30 runs in a row with random seeds (each of the four reported seeds pinned, and
+-1299543768, an item's `anyOf` variant typed by the place's own `oneOf` variant).
+A child reads its fixed base's variant groups at every place, and the groups of each place's
+list were found by walking all of it; each place below a long `allOf` chain has a list of its
+own around the shared ones, so a 2,400-schema chain took 1.3 s instead of 0.8 s and a 4,800-schema
+chain with a union at its root ran out of stack. A list's groups are now joined from the cached
+groups of the lists it holds (a unit test counts one read of each list): the 2,400-schema chain
+takes 0.33 s (0.55 s in the build above), and the 4,800-schema chain with a root union 0.65 s, as
+in the build above. Real documents in the CLI under `--enum` (median of three, rc.15 / rc.16 /
+now): api.github.com 1.36 / 1.42 / 1.48 s; Microsoft Graph 5.1 / 5.3 / 5.3 s; stripe.com 1.03 /
+1.03 / 1.08 s; cloudflare.com 3.2 / 3.3 s for rc.15 / rc.16, and in three interleaved runs 4.75
+to 4.88 s for rc.16 and 4.84 to 5.02 s now (the machine slowed during the runs).
 
 ## Review trigger
 
