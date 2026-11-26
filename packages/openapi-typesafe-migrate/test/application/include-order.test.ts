@@ -18,6 +18,11 @@ describe("migrateProject and the files of a wildcard whose order depends on make
     ["set other names", lines("DC := docker compose"), lines("DEV := 1")],
     ["read a name only in a recipe", lines("DC := docker"), lines("up:", `\t${use("DC")} up`)],
     ["have rules for other targets", lines("up:", "\techo up"), lines("down:", "\techo down")],
+    [
+      "mark their targets phony",
+      lines(".PHONY: lint", "lint:", "\teslint ."),
+      lines(".PHONY: test", "test:", "\tvitest"),
+    ],
     ["read the same name", lines(`A := ${use("X")}`), lines(`B := ${use("X")}`)],
   ])("migrateProject reads files that %s in either order", async (_, docker, dockerDev) => {
     const project = { Makefile: MAKEFILE, "mk/docker.mk": docker, "mk/docker-dev.mk": dockerDev };
@@ -34,6 +39,8 @@ describe("migrateProject and the files of a wildcard whose order depends on make
     ["set a name and test it", lines("GEN := grep"), lines("ifdef GEN", "Y := 1", "endif")],
     ["set a name and call it", lines("F = x"), lines(`X := ${["$(call F", ",1)"].join("")}`)],
     ["have rules for one target", lines("gen:", "\tgrep -it"), lines("gen:", "\techo")],
+    ["have double-colon rules for one target", lines("up::", "\tgrep"), lines("up::", "\techo")],
+    ["have pattern rules for one target", lines("%.ts:", "\tgrep"), lines("%.ts:", "\techo")],
     ["include a file", lines("include other.mk"), lines("DEV := 1")],
     ["evaluate text", lines(`${["$(eval", " GEN := grep)"].join("")}`), lines("DEV := 1")],
     ["export a name and set it", lines("export GEN"), lines("GEN := grep")],

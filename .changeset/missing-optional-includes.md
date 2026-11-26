@@ -20,8 +20,8 @@ on its locale (a name with accents under `?` or `[…]`, or a class such as `[[:
 set are kept and reported. Make reads the matched files in its locale's order, which is the
 same everywhere only for names that differ first in a digit; files in another order are read
 as written when no two of them touch one name (`docker.mk` setting `DC` and `docker-dev.mk`
-setting `DEV`), and are treated as unknown when two of them set one variable, one sets a
-variable the other reads outside its recipes, both have a rule for one target, or one includes
-a file or evaluates text. A file
+setting `DEV`, or `.PHONY` lines), and are treated as unknown when two of them set one
+variable, one sets a variable the other reads outside its recipes, both have a recipe for one
+target, or one includes a file or evaluates text. A file
 that a rule can make, and a path in a home folder (`include ~/.local.mk`), may
 still set any variable, so the flags after a variable that it may set are still reported.

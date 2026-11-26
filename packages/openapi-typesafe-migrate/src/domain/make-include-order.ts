@@ -7,7 +7,7 @@ import { isOrderFixed } from "./make-wildcards.js";
  * them in the order of its locale, which is not the same in every locale for most names
  * (make-wildcards.ts). The order matters only between files that touch one name: one sets a
  * variable that the other sets or names outside its recipes, in a reference or a conditional
- * (make expands the recipes after it has read every file), or both have a rule for one target.
+ * (make expands the recipes after it has read every file), or both have a recipe for one target.
  * A file with an include line or an `$(eval …)` call may set any variable, so it touches every
  * name. Files that touch no name in common, such as `docker.mk` setting `DC` and
  * `docker-dev.mk` setting `DEV`, give the same values in any order.
@@ -26,6 +26,10 @@ export interface GroupFile {
 interface TouchedNames {
   readonly sets: readonly string[];
   readonly references: ReadonlySet<string>;
+  /**
+   * The targets of rules with a recipe: a later recipe replaces an earlier one. A rule without
+   * one (`.PHONY: lint`) only adds prerequisites, in any order.
+   */
   readonly targets: readonly string[];
   /** Whether the file may set any variable: it includes a file or evaluates text. */
   readonly isOpen: boolean;
@@ -87,7 +91,7 @@ function touchedNames(text: string): TouchedNames {
   return {
     sets: [...lines.assignments.map((assignment) => assignment.name), ...exported],
     references: new Set([...referencedWords(read), ...conditions]),
-    targets: lines.rules.flatMap((rule) => rule.targets),
+    targets: lines.rules.flatMap((rule) => (rule.recipes.length > 0 ? rule.targets : [])),
     isOpen: lines.includes.length > 0 || EVAL_CALL_RE.test(read),
   };
 }
