@@ -30,10 +30,17 @@ export interface OutputFile extends NamedOutput {
   readonly file: URL;
 }
 
-/** `CLI_LOCATION_INVALID` for a location written as a URL that does not parse, shown redacted. */
-export function locationInvalidError(shown: string): Error {
-  return cliError("CLI_LOCATION_INVALID", `The location ${shown} is not a valid URL`);
+/**
+ * `CLI_LOCATION_INVALID` for a location written as a URL that does not parse (the schema
+ * argument, stdin, an API's `root`): shown redacted, with the hint for a one-letter scheme
+ * (`C://u:p@[::1/x`), as every location flag shows it.
+ */
+export function locationInvalidError(location: string): Error {
+  return unparsedLocationError(LOCATION_NAME, location);
 }
+
+/** How an error names a location that no flag names. */
+const LOCATION_NAME = "The location";
 
 /**
  * `CLI_LOCATION_INVALID` for the location of a flag, written as a URL that does not parse: every
@@ -67,7 +74,7 @@ export function resolveLocationUrl(location: string, base: URL): URL {
   if (hasUrlScheme(location)) {
     const url = urlOfLocation(location, base);
     if (url === undefined) {
-      throw locationInvalidError(redactUnparsedUrl(location));
+      throw locationInvalidError(location);
     }
     return url;
   }
