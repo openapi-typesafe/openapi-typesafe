@@ -21,7 +21,15 @@ const QUOTE_RE = /["']/g;
  * (`\openapi-typescript`, which skips an alias) or before a blank escapes a character, as the
  * shell reads it.
  */
-const WINDOWS_PATH_RE = /^[^/]*[^\\/\s]\\[^\\/\s][^/]*$/;
+const WINDOWS_SEPARATOR_BETWEEN_RE = /[^\\/\s]\\[^\\/\s]/;
+
+/**
+ * Whether a word is a Windows path (`WINDOWS_SEPARATOR_BETWEEN_RE`, no `/`). Two checks, not one
+ * anchored expression: `^[^/]*…[^/]*$` tries the middle at each place `[^/]*` gives back, which
+ * takes time that grows with the square of a long word.
+ */
+const isWindowsPath = (written: string): boolean =>
+  !written.includes(PATH_SEPARATOR) && WINDOWS_SEPARATOR_BETWEEN_RE.test(written);
 
 /**
  * The path of a program word. A program with a Windows suffix runs in cmd.exe or PowerShell,
@@ -32,8 +40,7 @@ const WINDOWS_PATH_RE = /^[^/]*[^\\/\s]\\[^\\/\s][^/]*$/;
 export function programPath(word: ShellWord): ProgramPath {
   const suffix = windowsSuffix(word.value);
   const written = word.raw.replace(QUOTE_RE, "");
-  const isWindowsPath = suffix !== "" || WINDOWS_PATH_RE.test(written);
-  if (!isWindowsPath) {
+  if (suffix === "" && !isWindowsPath(written)) {
     return { path: word.value, suffix, written: word.value };
   }
   return { path: written.replace(WINDOWS_SEPARATOR_RE, PATH_SEPARATOR), suffix, written };

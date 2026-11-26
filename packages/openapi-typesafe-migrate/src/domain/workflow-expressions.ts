@@ -36,11 +36,20 @@ export function expressionEnd(text: string, start: number): number | undefined {
 }
 
 const INDEX_OPEN = "[";
-const TRAILING_BLANKS_RE = /[ \t]*$/;
+const BLANKS: ReadonlySet<string | undefined> = new Set([" ", "\t"]);
 
-/** Whether the literal that opens at `open` is a key in an index (`inputs['flags']`). */
-const isIndexKey = (raw: string, open: number): boolean =>
-  raw.slice(0, open).replace(TRAILING_BLANKS_RE, "").endsWith(INDEX_OPEN);
+/**
+ * Whether the literal that opens at `open` is a key in an index (`inputs['flags']`). The search
+ * goes back over the blanks before it only: a regular expression for trailing blanks
+ * (`/[ \t]*$/`) retries at each blank of a long run and takes time that grows with its square.
+ */
+function isIndexKey(raw: string, open: number): boolean {
+  let index = open - 1;
+  while (BLANKS.has(raw[index])) {
+    index--;
+  }
+  return raw[index] === INDEX_OPEN;
+}
 
 /**
  * The string literals between `start` and `end` of `raw`. A literal with an escaped quote (`''`)
