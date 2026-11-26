@@ -3,16 +3,19 @@
  * from the reader, so the schema context can hold its readings (`BaseReadings`).
  */
 
+/** Where a schema is among the inline schemas intersected at its location (`inline-ranks.ts`). */
+export type InlineRank = readonly number[];
+
 /**
  * Where an inline schema is typed: the location path and the slot there
- * (`SchemaRequest.sharedSlot`), which name its `--enum` enum. `isLater` says whether it is a part
- * of the `allOf` after the one typed with it (`inlineParts`): of two enums of one place, only the
- * earlier part's takes the other's members, so the two never take each other's.
+ * (`SchemaRequest.sharedSlot`), which name its `--enum` enum, and its rank among the schemas
+ * intersected there (`InlineRank`): of two enums of one place, only the earlier part's takes the
+ * other's members, so the two never take each other's.
  */
 export interface InlineLocation {
   readonly path: string | undefined;
   readonly slot: string;
-  readonly isLater: boolean;
+  readonly rank: InlineRank;
 }
 
 /**
@@ -55,3 +58,11 @@ export interface BaseParts {
 }
 
 export type BasePart = BaseSchema | BaseParts;
+
+/**
+ * The union variant parts of a list (`variantGroupsOf`): its own variant bases and the segments
+ * of its lists, in order. Segments are shared, never copied, between the lists that hold them.
+ */
+export interface VariantSegments {
+  readonly items: readonly (VariantSegments | BaseSchema)[];
+}

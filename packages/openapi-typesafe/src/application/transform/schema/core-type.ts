@@ -47,6 +47,7 @@ function multipleTypes(schema: SchemaObject, request: SchemaRequest): IrType {
         ? irKeyword("null")
         : request.transformNested(variant as Schema, request.location, {
             baseSchemas: request.baseSchemas,
+            inlineRank: request.inlineRank,
           }),
     );
   }

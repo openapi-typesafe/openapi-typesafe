@@ -30,10 +30,15 @@ const MS_PER_RUN_BUDGET = 10;
 const MIN_TIMEOUT_MS = 5_000;
 export const TIMEOUT_MS = Math.max(MIN_TIMEOUT_MS, RUNS * MS_PER_RUN_BUDGET);
 export const KEYS = ["a", "b", "c-d", "1", "$x", "é"] as const;
+/**
+ * The `$ref` targets of generated schemas. `E` lists values the generated enums list too, so an
+ * `allOf` item or a union variant can be a `$ref` to an enum that meets the place's values.
+ */
 export const REFS = [
   "#/components/schemas/A",
   "#/components/schemas/B",
   "#/components/schemas/C",
+  "#/components/schemas/E",
 ] as const;
 export const PATHS = [
   "#/components/schemas/Root",
@@ -50,6 +55,7 @@ export const DOCUMENTS: Readonly<Record<string, unknown>> = {
     deprecated: true,
   },
   "#/components/schemas/C": { type: "string" },
+  "#/components/schemas/E": { type: "string", enum: ["x", "ünïcode"] },
   "#/components/parameters/Id": {
     name: "id",
     in: "path",

@@ -178,6 +178,148 @@ describe("--enum unions of allOf items as variants", () => {
     expectAdmits(output, "Cat", ["x"]);
   });
 
+  it("openapiTS types an item as a later item's variant prints, retyped by a third item's $ref", async () => {
+    const third = withS({ oneOf: [ref("Mode")] });
+    const cat = { allOf: [withS(enumOf(["a"])), { anyOf: [withS(enumOf(["a"]))] }, third] };
+
+    const output = await generate({ Mode: enumOf(["a", "c"]), Cat: cat });
+
+    expect(output.match(/s\?: Mode\.a;/g)).toHaveLength(2);
+    expectAdmits(output, "Cat", ["a"]);
+  });
+
+  it("openapiTS types an item as a later item's variant prints, retyped by a third item's enum", async () => {
+    const cat = { allOf: [withS(enumOf(["x"])), { anyOf: [withS(enumOf(["x"]))] }, withS(enumOf(["x"]))] };
+
+    const output = await generate({ Cat: cat });
+
+    expect(output.match(/s\?: CatS;/g)).toHaveLength(3);
+    expectAdmits(output, "Cat", ["x"]);
+  });
+
+  it("openapiTS types a literal as an earlier item's variant prints, retyped by an item between", async () => {
+    const cat = { allOf: [{ anyOf: [withS(enumOf(["x"]))] }, withS(enumOf(["x"])), withS({ const: "x" })] };
+
+    const output = await generate({ Cat: cat });
+
+    expect(output.match(/s\?: CatS;/g)).toHaveLength(3);
+    expectAdmits(output, "Cat", ["x"]);
+  });
+
+  it("openapiTS types a value as a variant prints that a later part retypes, in that part's form", async () => {
+    const later = withS({ oneOf: [ref("Mode")] });
+    const cat = { allOf: [withS(enumOf(["a", "c"])), { anyOf: [withS(enumOf(["a", "c"]))] }, later] };
+
+    const output = await generate({ Mode: enumOf(["a", "c"]), Cat: cat });
+
+    expect(output.match(/s\?: Mode;/g)).toHaveLength(2);
+    expectAdmits(output, "Cat", ["a", "c"]);
+  });
+
+  it("openapiTS types a value by a variant's own enum where a part before the variant lists it", async () => {
+    const cat = { allOf: [withS(enumOf(["x"])), withS(enumOf(["x"])), { anyOf: [withS(enumOf(["x"]))] }] };
+
+    const output = await generate({ Cat: cat });
+
+    expect(output.match(/s\?: CatAnyOf0S;/g)).toHaveLength(3);
+    expectAdmits(output, "Cat", ["x"]);
+  });
+
+  it("openapiTS types a value by a variant of a nested item's union where a later item lists it", async () => {
+    const nested = { allOf: [{ anyOf: [withS(enumOf(["x"]))] }] };
+    const cat = { allOf: [withS(enumOf(["x"])), nested, withS(enumOf(["x"]))] };
+
+    const output = await generate({ Cat: cat });
+
+    expect(output.match(/s\?: CatS;/g)).toHaveLength(3);
+    expectAdmits(output, "Cat", ["x"]);
+  });
+
+  it("openapiTS types a value by a variant of a nested item's union where the nested item lists it after", async () => {
+    const nested = { allOf: [{ anyOf: [withS(enumOf(["x"]))] }, withS(enumOf(["x"]))] };
+    const cat = { allOf: [withS(enumOf(["x"])), nested, withS({ type: "string" })] };
+
+    const output = await generate({ Cat: cat });
+
+    expect(output.match(/s\?: CatS;/g)).toHaveLength(3);
+    expectAdmits(output, "Cat", ["x"]);
+  });
+
+  it("openapiTS types a value by a variant of a nested item's union where an outer item lists it before", async () => {
+    const nested = { allOf: [withS({ type: "string" }), { anyOf: [withS(enumOf(["x"]))] }] };
+    const cat = { allOf: [withS(enumOf(["x"])), nested] };
+
+    const output = await generate({ Cat: cat });
+
+    expect(output.match(/s\?: CatAnyOf0S;/g)).toHaveLength(2);
+    expectAdmits(output, "Cat", ["x"]);
+  });
+
+  it("openapiTS types a value by a variant of a nested item's union where the nested item lists it before", async () => {
+    const nested = { allOf: [withS(enumOf(["x"])), { anyOf: [withS(enumOf(["x"]))] }] };
+    const cat = { allOf: [withS({ type: "string" }), nested, withS({ const: "x" })] };
+
+    const output = await generate({ Cat: cat });
+
+    expectAdmits(output, "Cat", ["x"]);
+  });
+
+  it("openapiTS types a value by a variant of a nested item's union where a later outer item lists it", async () => {
+    const nested = { allOf: [withS(enumOf(["x"])), { anyOf: [withS(enumOf(["x"]))] }] };
+    const cat = { allOf: [nested, withS(enumOf(["x"]))] };
+
+    const output = await generate({ Cat: cat });
+
+    expect(output.match(/s\?: CatS;/g)).toHaveLength(3);
+    expectAdmits(output, "Cat", ["x"]);
+  });
+
+  it("openapiTS types a value by a variant of a property's own union where a later item lists it", async () => {
+    const own = withS({ enum: ["x"], allOf: [{ type: "string" }], oneOf: [{ enum: ["x"] }] });
+    const cat = { allOf: [own, withS(enumOf(["x"]))] };
+
+    const output = await generate({ Cat: cat });
+
+    expectAdmits(output, "Cat", ["x"]);
+  });
+
+  it("openapiTS types a value by a variant of a nested union where a later item lists it", async () => {
+    const variant = { allOf: [{ anyOf: [withS(enumOf(["x"]))] }] };
+    const cat = { allOf: [withS(enumOf(["x"])), { anyOf: [variant] }, withS(enumOf(["x"]))] };
+
+    const output = await generate({ Cat: cat });
+
+    expectAdmits(output, "Cat", ["x"]);
+  });
+
+  it("openapiTS types a value by a variant of a property's union where a later item lists it", async () => {
+    const own = withS({ type: "string", oneOf: [{ enum: ["x"] }] });
+    const cat = { allOf: [withS(enumOf(["x"])), own, withS(enumOf(["x"]))] };
+
+    const output = await generate({ Cat: cat });
+
+    expectAdmits(output, "Cat", ["x"]);
+  });
+
+  it("openapiTS types a value by a variant of a union inside a property where a later item lists it", async () => {
+    const property = { type: "object", properties: { t: { anyOf: [enumOf(["x"])] } } };
+    const withT = (t: unknown) => ({ properties: { s: { type: "object", properties: { t } } } });
+    const cat = { allOf: [withT(enumOf(["x"])), withS(property), withT(enumOf(["x"]))] };
+
+    const output = await generate({ Cat: cat });
+
+    expect(output.match(/t\?: CatST;/g)).toHaveLength(3);
+  });
+
+  it("openapiTS types a value by a variant of a union inside a variant where a later item lists it", async () => {
+    const variant = { type: "object", anyOf: [withS(enumOf(["x"]))] };
+    const cat = { allOf: [withS(enumOf(["x"])), { anyOf: [variant] }, withS(enumOf(["x"]))] };
+
+    const output = await generate({ Cat: cat });
+
+    expectAdmits(output, "Cat", ["x"]);
+  });
+
   it("openapiTS types a value by the variants of a variant's own union", async () => {
     const inner = { oneOf: [{ enum: ["x"] }, { enum: ["y"] }] };
     const schemas = { U: { oneOf: [inner, { enum: ["z"] }] }, Root: { allOf: [ref("U"), { enum: ["y"] }] } };

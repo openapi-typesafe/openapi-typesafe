@@ -1,13 +1,8 @@
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
-import {
-  expandedBases,
-  isKnownEmpty,
-  joinedParts,
-  mappedInlineParts,
-  NO_BASE_SCHEMAS,
-} from "./base-parts.js";
+import { expandedBases, isKnownEmpty, joinedParts, NO_BASE_SCHEMAS } from "./base-parts.js";
 import { isReadingBases } from "./base-schemas.js";
 import type { BaseParts, BaseSchema } from "./base-types.js";
+import { OWN_KEYWORDS_RANK, rankBelow } from "./inline-ranks.js";
 import type { SchemaRequest } from "./schema-rule.js";
 
 /**
@@ -44,39 +39,40 @@ export function inlineParts(
   if (!isReadingBases(request.context)) {
     return [];
   }
-  const inline = { path: request.location.path, slot: request.sharedSlot, isLater: false };
-  const part = (node: unknown): BaseSchema => ({
+  const part = (node: unknown, index: number): BaseSchema => ({
     pointer: null,
     node,
-    inline,
+    inline: {
+      path: request.location.path,
+      slot: request.sharedSlot,
+      rank: rankBelow(request.inlineRank, index),
+    },
     omitted: [],
     isInNullable: false,
     variant: null,
     holder: null,
     isAlternative: false,
   });
-  const itemParts = items.map((item) =>
-    isInlineItem(item) ? expandedBases([part(item)], request.context) : NO_BASE_SCHEMAS,
-  );
-  return [{ items: [part(schema)], hasInline: true }, ...itemParts];
+  const itemParts = items.map((item, index) => {
+    const base = part(item, OWN_KEYWORDS_PART + index + 1);
+    return isInlineItem(item) ? expandedBases([base], request.context) : NO_BASE_SCHEMAS;
+  });
+  return [{ items: [part(schema, OWN_KEYWORDS_PART)], hasInline: true }, ...itemParts];
 }
 
 /** The own keywords' place in `inlineParts`; the `allOf` item at `index` is at `index + 1`. */
-export const OWN_KEYWORDS_PART = 0;
+export const OWN_KEYWORDS_PART = OWN_KEYWORDS_RANK;
 
-/** A base of a part, marked as a later part of the `allOf` or not (`InlineLocation.isLater`). */
-function placed(base: BaseSchema, isLater: boolean): BaseSchema {
-  return base.inline === null ? base : { ...base, inline: { ...base.inline, isLater } };
-}
-
-/** The request of one inline part (`inlineParts` at `index`): the others are its bases. */
+/**
+ * The request of one inline part (`inlineParts` at `index`): the others are its bases, and its
+ * rank is the part's own (`inline-ranks.ts`).
+ */
 export function partRequest(
   parts: InlineParts,
   index: number,
   request: SchemaRequest,
 ): SchemaRequest {
-  const bases = parts.flatMap((part, other) =>
-    other === index ? [] : [mappedInlineParts(part, (base) => placed(base, other > index))],
-  );
-  return withBases(request, joinedParts(bases));
+  const bases = parts.filter((_, other) => other !== index);
+  const inlineRank = rankBelow(request.inlineRank, index);
+  return { ...withBases(request, joinedParts(bases)), inlineRank };
 }

@@ -7,9 +7,10 @@ import { schemaRefType } from "../ref-pointer/pointer-type.js";
 import { UNKNOWN_TYPE } from "../shared-types.js";
 import { unionOf } from "../type-combinators.js";
 import { NO_BASE_SCHEMAS } from "./base-parts.js";
-import type { BaseParts } from "./base-types.js";
+import type { BaseParts, InlineRank } from "./base-types.js";
 import { compositionType } from "./composition-type.js";
 import { enumRule, literalValuesType } from "./enum-rule.js";
+import { LOCATION_RANK } from "./inline-ranks.js";
 import { refWithSiblingsAsAllOf } from "./ref-siblings.js";
 import type { SchemaContext, SchemaLocation } from "./schema-context.js";
 import {
@@ -75,10 +76,16 @@ interface TransformCall {
   readonly sharedSlot: SharedSlot;
   readonly typePlacement?: TypePlacement | undefined;
   readonly baseSchemas: BaseParts;
+  readonly inlineRank: InlineRank;
 }
 
 /** A schema the document transforms itself: walked, at a location of its own. */
-const WALKED_ROOT = { isThroughRef: false, sharedSlot: OWN_SLOT, baseSchemas: NO_BASE_SCHEMAS };
+const WALKED_ROOT = {
+  isThroughRef: false,
+  sharedSlot: OWN_SLOT,
+  baseSchemas: NO_BASE_SCHEMAS,
+  inlineRank: LOCATION_RANK,
+};
 
 /** The request of `schema`; the schemas it transforms get it as their `parent`. */
 function request(
@@ -96,6 +103,7 @@ function request(
     sharedSlot: call.sharedSlot,
     typePlacement: call.typePlacement,
     baseSchemas: call.baseSchemas,
+    inlineRank: call.inlineRank,
     // A schema nested in a `$ref` target is typed for that `$ref` too.
     transformNested: (nested, nestedLocation, nestedCall = {}) =>
       transformWithin(nested, nestedLocation, context, {
@@ -105,6 +113,7 @@ function request(
         sharedSlot: nestedCall.sharedSlot ?? call.sharedSlot,
         typePlacement: nestedCall.typePlacement ?? call.typePlacement,
         baseSchemas: nestedCall.baseSchemas ?? NO_BASE_SCHEMAS,
+        inlineRank: nestedCall.inlineRank ?? call.inlineRank,
       }),
   };
 }

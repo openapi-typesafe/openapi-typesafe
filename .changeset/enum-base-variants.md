@@ -13,7 +13,6 @@ whole type (`allOf: [{ oneOf: [A, B] }, …]`, or a `$ref` to such a schema) and
 variant count as variants too, and a child of a base whose values took its variants' forms takes
 those forms (`s?: PetOneOf1S`, not `PetS.b`), and a later `allOf` item's enum takes the member of
 a `$ref` variant of an earlier item's union (`(X | …) & X`): each of these was `never` before.
-Where a value list
-then prints exactly as the union next to it, the type prints once:
+Where a value list then prints exactly as the union next to it, the type prints once:
 `{ allOf: [{ enum: [x] }], oneOf: [{ enum: [x] }] }` is now `RootOneOf0`, not `Root & RootOneOf0`,
 which was `never`.

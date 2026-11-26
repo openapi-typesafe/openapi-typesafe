@@ -3,7 +3,7 @@ import type { SchemaDialect } from "../../../domain/openapi/schema-dialect.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import type { OutputFix } from "../../../domain/output-fixes.js";
 import type { BaseEnumChoices } from "./base-enum-choices.js";
-import type { BaseParts, BaseSchema } from "./base-types.js";
+import type { BaseParts, BaseSchema, VariantSegments } from "./base-types.js";
 
 /**
  * Everything the schema transformer needs from outside, as explicit dependencies (ENGINEERING_PLAN
@@ -222,8 +222,11 @@ export interface BaseReadings {
   readonly steps: WeakMap<BaseParts, Map<string, BaseParts>>;
   /** The first base of each list that types some values in another form, by values and form. */
   readonly decisions: WeakMap<BaseParts, Map<string, BaseSchema | null>>;
-  /** The parts of each list that belong to a union variant, by variant (`variantGroupsOf`). */
-  readonly variantGroups: WeakMap<BaseParts, readonly (readonly BaseSchema[])[]>;
+  /**
+   * The union variant parts of each list (`variantGroupsOf`), all or one holder's, by holder;
+   * all of them are under a symbol key.
+   */
+  readonly variantSegments: Map<string | null | symbol, WeakMap<BaseParts, VariantSegments>>;
 }
 
 /**

@@ -3,6 +3,7 @@ import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
 import { pointerNode, refPointerOf } from "../ref-pointer/pointer-walk.js";
 import type { BaseSchema } from "./base-types.js";
+import { OWN_KEYWORDS_RANK, rankBelow, UNION_RANK } from "./inline-ranks.js";
 import { refWithSiblingsAsAllOf } from "./ref-siblings.js";
 import type { ResolvedSchemaNode, SchemaContext } from "./schema-context.js";
 import { isCompositionNullable, isTypedByValues } from "./value-schemas.js";
@@ -138,8 +139,12 @@ export function allOfItem(base: BaseSchema, item: unknown, index: number, contex
   const pointer = base.pointer === null ? null : appendPointer(base.pointer, ["allOf", index]);
   // An inline item is typed at the base's place, so its unions are decided there too. Only a
   // whole union's own variants are its alternatives (`BaseSchema.isAlternative`), not their parts.
-  const { inline, omitted, variant, holder } = base;
+  const { omitted, variant, holder } = base;
   const node = item;
+  const inline =
+    base.inline === null
+      ? null
+      : { ...base.inline, rank: rankBelow(base.inline.rank, OWN_KEYWORDS_RANK + index + 1) };
   return {
     base: { pointer, node, inline, omitted, isInNullable, variant, holder, isAlternative: false },
   };
@@ -206,7 +211,11 @@ function inlineVariantBase(base: BaseSchema, variant: IntersectedVariant): BaseS
     return { ...shared, pointer, node: variant.node, inline: null, variant: pointer };
   }
   const path = appendPointer(base.inline?.path, steps);
-  const inline = base.inline === null ? null : { ...base.inline, path };
+  // A variant comes after every part of the schema that holds the union.
+  const inline =
+    base.inline === null
+      ? null
+      : { ...base.inline, path, rank: rankBelow(base.inline.rank, UNION_RANK) };
   const key = JSON.stringify([base.inline?.slot ?? null, path]);
   return { ...shared, pointer: null, node: variant.node, inline, variant: key };
 }

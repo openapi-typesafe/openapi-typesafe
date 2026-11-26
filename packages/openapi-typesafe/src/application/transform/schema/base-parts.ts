@@ -23,7 +23,7 @@ export function createBaseReadings(): BaseReadings {
     parts: new Map(),
     steps: new WeakMap(),
     decisions: new WeakMap(),
-    variantGroups: new WeakMap(),
+    variantSegments: new Map(),
   };
 }
 
@@ -73,20 +73,6 @@ export function joinedParts(lists: readonly BaseParts[]): BaseParts {
   return { items, hasInline: items.some(hasInlinePart) };
 }
 
-/** The parts of the list with each inline base mapped; lists without one stay as they are. */
-export function mappedInlineParts(parts: BaseParts, map: (base: BaseSchema) => BaseSchema) {
-  if (!parts.hasInline) {
-    return parts;
-  }
-  const items = parts.items.map((part): BasePart => {
-    if (isBaseParts(part)) {
-      return mappedInlineParts(part, map);
-    }
-    return part.pointer === null ? map(part) : part;
-  });
-  return { items, hasInline: true };
-}
-
 /**
  * The bases of the list in order (a list met again is skipped whole); with `isInlineOnly`, only
  * the inline ones, and a list without one is not read.
@@ -109,48 +95,6 @@ export function partsOf(parts: BaseParts, isInlineOnly: boolean): BaseSchema[] {
   };
   visit(parts);
   return found;
-}
-
-/**
- * The parts of a list that belong to a union variant (`BaseSchema.variant`), by variant and
- * holder (one `$ref` may be a variant of two unions), in order, read once per list. A list's
- * groups are joined from its lists' groups: each place below a deep `allOf` chain has a list of
- * its own around the shared ones, so walking all of it at each place would cost the square of
- * the chain's length.
- */
-export function variantGroupsOf(
-  parts: BaseParts,
-  context: BaseContext,
-): readonly (readonly BaseSchema[])[] {
-  const memo = readings(context)?.variantGroups;
-  const known = memo?.get(parts);
-  if (known !== undefined) {
-    return known;
-  }
-  const groups = new Map<string, BaseSchema[]>();
-  for (const part of parts.items) {
-    const bases = isBaseParts(part) ? variantGroupsOf(part, context).flat() : [part];
-    for (const base of bases.filter(isGroupedVariant)) {
-      addToGroup(groups, base);
-    }
-  }
-  const found = [...groups.values()];
-  memo?.set(parts, found);
-  return found;
-}
-
-/** Add a variant part to its group once: a list two lists share gives its parts once. */
-function addToGroup(groups: Map<string, BaseSchema[]>, base: BaseSchema): void {
-  const key = JSON.stringify([base.holder, base.variant]);
-  const group = groups.get(key) ?? [];
-  if (!group.includes(base)) {
-    groups.set(key, [...group, base]);
-  }
-}
-
-/** Whether a base is a variant that decides as one: a variant of a whole union does not there. */
-function isGroupedVariant(base: BaseSchema): boolean {
-  return base.variant !== null && !base.isAlternative;
 }
 
 /** A list met while it is read: its stack depth, or `SKIPPED` once read and not shared. */

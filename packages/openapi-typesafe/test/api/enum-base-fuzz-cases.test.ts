@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import openapiTS, { astToString, type OpenAPI3, type OpenAPITSOptions } from "../../src/index.js";
+import { typeErrorsOf } from "../typescript-diagnostics.js";
+
+/**
+ * Documents a fuzzer of composed schemas found (review round 19, seeds 21 and 23), pinned. Under
+ * `--enum` an `allOf` item took the enum of a later item's union variant that a third item retypes
+ * by a `$ref` variant or an enum of its own, so the variant printed no such value and the property
+ * was `never`. Each value the document admits must stay a value of the generated property.
+ */
+
+const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
+const required = (m: unknown) => ({ type: "object", required: ["m"], properties: { m } });
+const enumOf = (values: string[]) => ({ type: "string", enum: values });
+
+/** Seed 21, case 45: a later item's `allOf` of a `oneOf` with a `$ref` variant retypes it. */
+const CASE_21_45 = {
+  E0: enumOf(["c"]),
+  E2: enumOf(["a", "c"]),
+  T0: {
+    allOf: [
+      required({ allOf: [{ const: "a" }], enum: ["a"] }),
+      {
+        anyOf: [
+          required({ enum: ["a"] }),
+          required(ref("E0")),
+          required({ type: ["string", "null"], enum: ["a", "b"] }),
+        ],
+      },
+      required({ allOf: [{ oneOf: [ref("E2"), enumOf(["b"])] }] }),
+    ],
+  },
+};
+
+/** Seed 23, case 13: a later item's enum retypes the variants of the middle item's union. */
+const CASE_23_13 = {
+  T0: {
+    allOf: [
+      required({ oneOf: [{ allOf: [enumOf(["b"])], enum: ["a", "b", "c"] }, { const: "b" }] }),
+      {
+        anyOf: [
+          required({ allOf: [{ const: "c" }] }),
+          required({ const: "b" }),
+          required({
+            anyOf: [
+              { allOf: [{ type: ["string", "null"], enum: ["a", null] }], enum: ["a", "b", "c"] },
+              enumOf(["a", "b", "c"]),
+            ],
+          }),
+        ],
+      },
+      required({ enum: ["a", "b"] }),
+    ],
+  },
+};
+
+async function generate(
+  schemas: Record<string, unknown>,
+  options: OpenAPITSOptions,
+): Promise<string> {
+  const info = { title: "t", version: "1" };
+  const document = { openapi: "3.1.0", info, paths: {}, components: { schemas } } as OpenAPI3;
+  return astToString(await openapiTS(document, { silent: true, enum: true, ...options }));
+}
+
+/** Lines that fail to compile where the property `m` of `name` admits none of `values`. */
+function admitsCheck(name: string, values: readonly string[]): string {
+  return [
+    `type M = NonNullable<components["schemas"]["${name}"]["m"]>;`,
+    "type TextOf<Value> = Value extends `${infer Text}` ? Text : never;",
+    ...values.map(
+      (value, index) => `const admits${index}: "${value}" extends TextOf<M> ? true : false = true;`,
+    ),
+  ].join("\n");
+}
+
+const FLAG_SETS: [string, OpenAPITSOptions][] = [
+  ["--enum", {}],
+  ["--enum --enum-values", { enumValues: true }],
+  ["--enum --dedupe-enums", { dedupeEnums: true }],
+];
+
+describe("--enum fuzz cases of retyped union variants", () => {
+  it.each(FLAG_SETS)("openapiTS keeps the value of case 21-45 with %s", async (_, options) => {
+    const output = await generate(CASE_21_45, options);
+
+    expect(typeErrorsOf(`${output}\n${admitsCheck("T0", ["a"])}`)).toEqual([]);
+  });
+
+  it.each(FLAG_SETS)("openapiTS keeps the values of case 23-13 with %s", async (_, options) => {
+    const output = await generate(CASE_23_13, options);
+
+    expect(typeErrorsOf(`${output}\n${admitsCheck("T0", ["a", "b"])}`)).toEqual([]);
+  });
+});

@@ -1,4 +1,4 @@
-import type { ContextInput } from "./parity-arbitraries.js";
+import { type ContextInput, DOCUMENTS } from "./parity-arbitraries.js";
 
 /**
  * With `--enum`, the original intersected a TypeScript enum with literals of its values where an
@@ -26,6 +26,15 @@ function isNode(value: unknown): value is Node {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
+/**
+ * The schema a node's `$ref` points to among the generated documents (`DOCUMENTS`), else the
+ * node: a `$ref` item or variant brings its target's value list to the place.
+ */
+function followed(value: unknown): unknown {
+  const ref = isNode(value) ? value.$ref : undefined;
+  return typeof ref === "string" && DOCUMENTS[ref] !== undefined ? DOCUMENTS[ref] : value;
+}
+
 function isEnumValue(value: unknown): boolean {
   return typeof value === "string" || typeof value === "number";
 }
@@ -47,11 +56,12 @@ function valueListsIn(value: unknown, input: ContextInput): ValueList[] {
   if (Array.isArray(value)) {
     return value.flatMap((item) => valueListsIn(item, input));
   }
-  if (!isNode(value)) {
+  const node = followed(value);
+  if (!isNode(node)) {
     return [];
   }
-  const own = valueListOf(value, input);
-  const nested = Object.values(value).flatMap((item) => valueListsIn(item, input));
+  const own = valueListOf(node, input);
+  const nested = Object.values(node).flatMap((item) => valueListsIn(item, input));
   return own === null ? nested : [own, ...nested];
 }
 
@@ -153,13 +163,14 @@ function childSchemas(node: Node, steps: string): [unknown, string][] {
  */
 function listsOf(value: unknown, input: ContextInput, isThroughUnions: boolean): ListsBySteps {
   const lists: ListsBySteps = new Map();
-  const visit = (node: unknown, steps: string): void => {
-    if (Array.isArray(node)) {
-      for (const item of node) {
+  const visit = (value: unknown, steps: string): void => {
+    if (Array.isArray(value)) {
+      for (const item of value) {
         visit(item, steps);
       }
       return;
     }
+    const node = followed(value);
     if (!isNode(node)) {
       return;
     }

@@ -3,6 +3,7 @@ import { appendPointer } from "../../../domain/openapi/json-pointer.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
 import { isPrimitiveType, unionOf } from "../type-combinators.js";
+import { rankBelow, UNION_RANK } from "./inline-ranks.js";
 import { requiredVariantsType } from "./required-variants.js";
 import type { SchemaRequest } from "./schema-rule.js";
 import { intersectedWithUnion } from "./variant-twins.js";
@@ -14,7 +15,8 @@ import { intersectedWithUnion } from "./variant-twins.js";
 
 /**
  * `anyOf` / `oneOf` variants; the position is part of the path so nested names stay unique. A
- * base intersects the union, so it intersects each variant: the variants keep the bases.
+ * base intersects the union, so it intersects each variant: the variants keep the bases. A variant
+ * comes after every part of the schema that holds it (`UNION_RANK`).
  */
 function variantTypes(
   variants: readonly Schema[],
@@ -25,7 +27,7 @@ function variantTypes(
     request.transformNested(
       variant,
       { ...request.location, path: appendPointer(request.location.path, [keyword, index]) },
-      { baseSchemas: request.baseSchemas },
+      { baseSchemas: request.baseSchemas, inlineRank: rankBelow(request.inlineRank, UNION_RANK) },
     ),
   );
 }

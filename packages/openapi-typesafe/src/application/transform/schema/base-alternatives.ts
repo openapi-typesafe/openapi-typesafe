@@ -5,6 +5,7 @@ import { expandedBases, partsOf } from "./base-parts.js";
 import { isNullWrapped, isObjectNode } from "./base-schemas.js";
 import type { BaseSchema } from "./base-types.js";
 import { enumRequest, isTsEnum, tsEnumEntries } from "./enum-declaration.js";
+import { rankBelow, UNION_RANK } from "./inline-ranks.js";
 import { type OwnerEnum, ownerEnumOf } from "./owner-enum.js";
 import type { EnumDeclarationRequest } from "./schema-context.js";
 import { OWN_SLOT, type SchemaRequest } from "./schema-rule.js";
@@ -129,17 +130,22 @@ function listedEnum(base: BaseSchema, request: SchemaRequest): Alternative[] {
   return isPrintedNullable(schema, request) ? [listed, NULL_ALTERNATIVE] : [listed];
 }
 
-/** A variant of a base's union, as a base of its own (`anyOf/1` of the base). */
+/**
+ * A variant of a base's union, as a base of its own (`anyOf/1` of the base): an alternative of a
+ * whole union (`BaseSchema.isAlternative`), after every part of the base (`UNION_RANK`).
+ */
 function variantBase(base: BaseSchema, keyword: string, index: number, node: unknown): BaseSchema {
   // The union's own `| null` is one of its alternatives already (`alternativesOf`).
-  const { variant: key, holder, isAlternative } = base;
-  const variant = { node, omitted: [], isInNullable: false, variant: key, holder, isAlternative };
+  const { variant: key, holder } = base;
+  const shared = { omitted: [], isInNullable: false, variant: key, holder, isAlternative: true };
+  const variant = { ...shared, node };
   if (base.pointer !== null) {
     return { ...variant, pointer: appendPointer(base.pointer, [keyword, index]), inline: null };
   }
   const inline = base.inline && {
     ...base.inline,
     path: appendPointer(base.inline.path, [keyword, index]),
+    rank: rankBelow(base.inline.rank, UNION_RANK),
   };
   return { ...variant, pointer: null, inline: inline ?? null };
 }

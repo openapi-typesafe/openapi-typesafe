@@ -1,20 +1,19 @@
-import { alternativesOf, type ValueForm } from "./base-alternatives.js";
-import { isBaseParts, partsOf, variantGroupsOf } from "./base-parts.js";
-import type { BaseParts, BaseSchema } from "./base-types.js";
-import { MISSING, OWN, targetAt, type ValueTarget } from "./base-value-targets.js";
+import type { ValueForm } from "./base-alternatives.js";
+import { type Decision, decisionAt } from "./base-decision-at.js";
+import { firstInlineDecision, isInlineTarget, printedDecision } from "./base-inline-decisions.js";
+import { isBaseParts } from "./base-parts.js";
+import type { BaseParts, BaseSchema, InlineRank } from "./base-types.js";
+import { MISSING, OWN, type ValueTarget } from "./base-value-targets.js";
+import { variantGroupsOf } from "./base-variant-groups.js";
 import type { SchemaRequest } from "./schema-rule.js";
+
+export type { Decision } from "./base-decision-at.js";
 
 /**
  * Which base decides the form of each value at a place (`baseValuesType`): the first base typed
  * at a location of its own that types a value in another form, as that base is printed; else
  * each variant of the unions the place intersects; else an inline schema next to the place's own.
  */
-
-/** The targets of the values at one base; null where every value keeps its form there. */
-export interface Decision {
-  readonly base: BaseSchema;
-  readonly targets: readonly ValueTarget[];
-}
 
 /**
  * How the values are typed: by one base, or by each variant of some unions (`isOfVariants`),
@@ -27,62 +26,6 @@ export interface Decisions {
   readonly isOfVariants: boolean;
   readonly fallbacks?: readonly ValueTarget[];
   readonly fixed?: Decision;
-}
-
-/** A decision of these targets; none where every value keeps its form. */
-function decisionOf(base: BaseSchema, targets: readonly ValueTarget[]): Decision | null {
-  return targets.every((target) => target === OWN) ? null : { base, targets };
-}
-
-function decisionAt(
-  base: BaseSchema,
-  values: readonly unknown[],
-  form: ValueForm,
-  request: SchemaRequest,
-): Decision | null {
-  const alternatives = alternativesOf(base, request);
-  if (alternatives === null) {
-    return null;
-  }
-  return decisionOf(
-    base,
-    values.map((value) => targetAt(base, value, alternatives, form)),
-  );
-}
-
-/**
- * Whether the values can take every form an inline schema next to them lists them in: a literal
- * always (that schema's enum stays as it is), an enum member only of a later part of the `allOf`,
- * so of two enums each typed by the other's members, one keeps its own.
- */
-function isInlineTarget(base: BaseSchema, form: ValueForm): boolean {
-  return form === "literal" || base.inline?.isLater === true;
-}
-
-/** Whether a target is a member of a schema at a location of its own, which no place retypes. */
-function isOwnLocated(target: ValueTarget): boolean {
-  return target.kind === "listed" && target.alternative.base.pointer !== null;
-}
-
-/**
- * The decision of an inline part (`isInlineTarget`). An earlier part still decides a value its
- * union lists in a schema at a location of its own (a `$ref` variant): that enum is printed as it
- * is, so it never takes this place's members in turn.
- */
-function inlineDecision(
-  base: BaseSchema,
-  values: readonly unknown[],
-  form: ValueForm,
-  request: SchemaRequest,
-): Decision | null {
-  const decision = decisionAt(base, values, form, request);
-  if (decision === null || isInlineTarget(base, form)) {
-    return decision;
-  }
-  return decisionOf(
-    base,
-    decision.targets.map((target) => (isOwnLocated(target) ? target : OWN)),
-  );
 }
 
 /** The values and form a decision is read for, as a key of `BaseReadings.decisions`. */
@@ -141,29 +84,13 @@ function firstDecision(
 }
 
 /**
- * Whether a later inline part lists one of the values as a member of its enum. A union of an
- * earlier `allOf` item takes that member in turn (`isInlineTarget` at the variant's place), so its
- * own enum is printed nowhere there.
- */
-function isTypedByLaterPart(values: readonly unknown[], request: SchemaRequest): boolean {
-  return partsOf(request.baseSchemas, true).some(
-    (base) =>
-      base.variant === null &&
-      base.inline?.isLater === true &&
-      decisionAt(base, values, "enum", request) !== null,
-  );
-}
-
-/**
  * Whether a variant's schema can decide the values' form. One typed inline lists them as members
  * of its enum only where it is a later part than the values' own, as an inline part does
- * (`isInlineTarget`): a union of an earlier `allOf` item types its enum by the later item's in
- * turn, so it decides even a literal only where no later part does (`isTypedByLaterPart`). The
- * place's own unions come after its `allOf` (`placeVariantBases`).
+ * (`isInlineTarget`); a literal takes any variant's form. The place's own unions come after its
+ * `allOf` (`placeVariantBases`).
  */
-function isVariantTarget(base: BaseSchema, form: ValueForm, isRetyped: () => boolean): boolean {
-  const isLater = base.pointer !== null || base.inline?.isLater === true;
-  return isLater || (form === "literal" && !isRetyped());
+function isVariantTarget(base: BaseSchema, form: ValueForm, rank: InlineRank): boolean {
+  return base.pointer !== null || isInlineTarget(base, form, rank);
 }
 
 /** The decision of each variant group, in each variant's own order; none keeps every form. */
@@ -173,15 +100,12 @@ function groupDecisions(
   form: ValueForm,
   request: SchemaRequest,
 ): Decision[] {
-  let retyped: boolean | undefined;
-  const isRetyped = () => {
-    retyped ??= isTypedByLaterPart(values, request);
-    return retyped;
-  };
   return groups.map((group) => {
-    const targets = group.filter((base) => isVariantTarget(base, form, isRetyped));
+    const targets = group.filter((base) => isVariantTarget(base, form, request.inlineRank));
     const decision = firstDecision(targets, values, form, request);
-    return decision ?? { base: group[0] as BaseSchema, targets: values.map(() => OWN) };
+    return decision === null
+      ? { base: group[0] as BaseSchema, targets: values.map(() => OWN) }
+      : printedDecision(decision, values, request);
   });
 }
 
@@ -227,9 +151,7 @@ function printedDecisions(
   request: SchemaRequest,
 ): Decisions {
   const { holder } = fixed.base;
-  const groups = variantGroupsOf(request.baseSchemas, request.context).filter(
-    (group) => group[0]?.holder === holder,
-  );
+  const groups = variantGroupsOf(request.baseSchemas, request.context, { holder });
   if (groups.length === 0) {
     return { items: [fixed], isOfVariants: false, fixed };
   }
@@ -272,12 +194,6 @@ export function decisionsOf(
   if (variants !== null) {
     return variants;
   }
-  // A union variant decides as a variant (`variantDecisions`), never as an inline part.
-  for (const base of partsOf(request.baseSchemas, true)) {
-    const decision = base.variant === null ? inlineDecision(base, values, form, request) : null;
-    if (decision !== null) {
-      return { items: [decision], isOfVariants: false };
-    }
-  }
-  return null;
+  const decision = firstInlineDecision({ values, form, rank: request.inlineRank }, request);
+  return decision === null ? null : { items: [decision], isOfVariants: false };
 }

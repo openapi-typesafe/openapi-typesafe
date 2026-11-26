@@ -81,7 +81,7 @@ function inlineItemType(item: Schema, required: readonly string[], request: Sche
   return request.transformNested(
     { ...(item as SchemaObject), required: [...required, ...own] },
     request.location,
-    { baseSchemas: request.baseSchemas },
+    { baseSchemas: request.baseSchemas, inlineRank: request.inlineRank },
   );
 }
 
@@ -187,11 +187,16 @@ function refBase(pointer: string, omitted: readonly string[], variant: string | 
 /**
  * The variants of the place's unions as bases (`variant`): each variant is intersected with the
  * place. An inline one is typed at the place's location, below it (`variantTypes`), and is a
- * later part than the own keywords and `allOf` (`isLater`): the union is intersected after them,
- * and its variants are typed without them, so they keep their own enums.
+ * later part than the own keywords and `allOf` (`UNION_RANK`): the union is intersected after
+ * them, and its variants are typed without them, so they keep their own enums.
  */
 function placeVariantBases(schema: SchemaObject, request: SchemaRequest): BaseSchema[] {
-  const inline = { path: request.location.path, slot: request.sharedSlot, isLater: true };
+  // The place holds the union, so its variants come after its parts (`inlineVariantBase`).
+  const inline = {
+    path: request.location.path,
+    slot: request.sharedSlot,
+    rank: request.inlineRank,
+  };
   const place = { pointer: null, node: schema, inline, omitted: [], isInNullable: false };
   const base = { ...place, variant: null, holder: null, isAlternative: false };
   return variantBases(base, request.context);
