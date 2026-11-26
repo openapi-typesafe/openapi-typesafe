@@ -1,5 +1,6 @@
 import type { IrIndexSignature, IrMember, IrPropertySignature } from "../../domain/ir/nodes.js";
 import { propertyKey } from "./footer/evaluation.js";
+import { type RawKeyTypes, SignatureCandidates } from "./footer/signature-candidates.js";
 
 /**
  * The members of IR object types by key, for the readers of finished declarations: the declared
@@ -18,6 +19,10 @@ export class MemberIndex {
     ReadonlyMap<string, IrPropertySignature>
   >();
   private readonly signatures = new WeakMap<readonly IrMember[], readonly IrIndexSignature[]>();
+  private readonly candidates = new WeakMap<
+    readonly IrMember[],
+    WeakMap<RawKeyTypes, SignatureCandidates>
+  >();
 
   /** The first property named `key`, as `members.find` would give it. */
   property(members: readonly IrMember[], key: string): IrPropertySignature | undefined {
@@ -37,6 +42,18 @@ export class MemberIndex {
         return member.kind === "indexSignature";
       });
       this.signatures.set(members, found);
+    }
+    return found;
+  }
+
+  /** The index signatures by the keys they may apply to (`SignatureCandidates`). */
+  signatureCandidates(members: readonly IrMember[], keyTypes: RawKeyTypes): SignatureCandidates {
+    const byKeyTypes = this.candidates.get(members) ?? new WeakMap();
+    this.candidates.set(members, byKeyTypes);
+    let found = byKeyTypes.get(keyTypes);
+    if (found === undefined) {
+      found = new SignatureCandidates(this.indexSignatures(members), keyTypes);
+      byKeyTypes.set(keyTypes, found);
     }
     return found;
   }

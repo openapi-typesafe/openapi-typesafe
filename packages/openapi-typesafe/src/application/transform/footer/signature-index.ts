@@ -1,6 +1,9 @@
 import type { IrIndexSignature, IrMember, IrType } from "../../../domain/ir/nodes.js";
 import { isAssignableToTemplate, type TemplateShape } from "../document/template-key-match.js";
 import type { MemberIndex } from "../member-index.js";
+import { type RawKeyTypes, targetsOf } from "./signature-candidates.js";
+
+export type { RawKeyTypes } from "./signature-candidates.js";
 
 /**
  * Which members of an object type `T[K]` reads, as TypeScript picks them
@@ -10,9 +13,6 @@ import type { MemberIndex } from "../member-index.js";
  * a signature (`` [path: `/pets/${number}`] ``), so `paths["/pets/{name}"]` reads only the
  * signatures that match the URL, not the first one of `paths`.
  */
-
-/** The key types of the raw key texts the generator writes (`` `/pets/${number}` ``), by text. */
-export type RawKeyTypes = ReadonlyMap<string, readonly TemplateShape[]>;
 
 /** What a key reads: the types of the members it reads, or why it reads none. */
 export type MemberRead =
@@ -28,26 +28,10 @@ export type MemberRead =
 const MISSING_READ: MemberRead = { kind: "missing" };
 const OPAQUE_READ: MemberRead = { kind: "opaque" };
 
-type Applicability = "applies" | "not" | "unknown";
-
-function isStringKeyword(type: IrType): boolean {
-  return type.kind === "keyword" && type.keyword === "string";
-}
-
-/** Whether a signature that is not `[key: string]` applies to the key. */
-function applicability(
-  signature: IrIndexSignature,
-  key: TemplateShape,
-  keyTypes: RawKeyTypes,
-): Applicability {
-  const { parameterType } = signature;
-  const targets = parameterType.kind === "raw" ? keyTypes.get(parameterType.text) : undefined;
-  if (targets === undefined) {
-    // A key type the generator does not write for a templated path (a callback's raw type) is
-    // not modeled.
-    return "unknown";
-  }
-  return targets.some((target) => isAssignableToTemplate(key, target)) ? "applies" : "not";
+/** Whether a signature that is not `[key: string]`, of a modeled key type, applies to the key. */
+function applies(signature: IrIndexSignature, key: TemplateShape, keyTypes: RawKeyTypes): boolean {
+  const targets = targetsOf(signature, keyTypes) ?? [];
+  return targets.some((target) => isAssignableToTemplate(key, target));
 }
 
 /** The members of an object type, and the index that finds them by key. */
@@ -56,20 +40,23 @@ export interface IndexedMembers {
   readonly index: MemberIndex;
 }
 
-/** The signatures a key that names no property reads. */
+/**
+ * The signatures a key that names no property reads. A key type the generator does not write for
+ * a templated path (a callback's raw type) is not modeled, so any key reads an opaque type.
+ */
 function signatureRead(
   { members, index }: IndexedMembers,
   key: TemplateShape,
   keyTypes: RawKeyTypes,
 ): MemberRead {
-  const signatures = index.indexSignatures(members);
-  const others = signatures.filter((signature) => !isStringKeyword(signature.parameterType));
-  const found = others.map((signature) => applicability(signature, key, keyTypes));
-  if (found.includes("unknown")) {
+  const candidates = index.signatureCandidates(members, keyTypes);
+  if (candidates.isOpaque) {
     return OPAQUE_READ;
   }
-  const applicable = others.filter((_, at) => found[at] === "applies");
-  const string = signatures.find((signature) => isStringKeyword(signature.parameterType));
+  const applicable = candidates
+    .candidatesOf(key)
+    .filter((signature) => applies(signature, key, keyTypes));
+  const { string } = candidates;
   const read = applicable.length > 0 || string === undefined ? applicable : [string];
   return read.length > 0 ? { kind: "types", types: read.map(({ type }) => type) } : MISSING_READ;
 }

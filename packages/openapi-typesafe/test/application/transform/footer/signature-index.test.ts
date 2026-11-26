@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { TemplateShape } from "../../../../src/application/transform/document/template-key-match.js";
+import { SignatureCandidates } from "../../../../src/application/transform/footer/signature-candidates.js";
 import {
   memberRead,
   type RawKeyTypes,
@@ -12,7 +13,7 @@ import {
   irString,
   irStringIndexSignature,
 } from "../../../../src/domain/ir/constructors.js";
-import type { IrMember } from "../../../../src/domain/ir/nodes.js";
+import type { IrIndexSignature, IrMember } from "../../../../src/domain/ir/nodes.js";
 
 /** Which members `T[K]` reads, for the `--enum-values` check (ADR-027). */
 
@@ -104,5 +105,32 @@ describe("memberRead", () => {
   it("memberRead with a key every object has is opaque, another missing key is missing", () => {
     expect(memberRead(indexed([]), literal("toString"), KEY_TYPES)).toEqual({ kind: "opaque" });
     expect(memberRead(indexed([]), literal("status"), KEY_TYPES)).toEqual({ kind: "missing" });
+  });
+});
+
+describe("SignatureCandidates", () => {
+  const ANY_TEXT = `\`\${string}\``;
+  const keyTypes: RawKeyTypes = new Map([
+    ...KEY_TYPES,
+    [ANY_TEXT, [{ texts: ["", ""], types: ["string"] }]],
+  ]);
+  const signatures = [...PATHS, signature(ANY_PATH, "any"), signature(ANY_TEXT, "text")];
+  const candidates = new SignatureCandidates(signatures as IrIndexSignature[], keyTypes);
+
+  it("candidatesOf lists the signatures whose first text starts the key, in member order", () => {
+    const found = candidates.candidatesOf(literal("/orders/5"));
+
+    expect(found.map(({ type }) => type)).toEqual([
+      irString("orders", "json"),
+      irString("any", "json"),
+      irString("text", "json"),
+    ]);
+  });
+
+  it("memberRead with a key reads a signature whose template has an empty first text", () => {
+    expect(memberRead(indexed(signatures), literal("x"), keyTypes)).toEqual({
+      kind: "types",
+      types: [irString("text", "json")],
+    });
   });
 });
