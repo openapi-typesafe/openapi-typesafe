@@ -54,10 +54,7 @@ const CASE_23_13 = {
   },
 };
 
-async function generate(
-  schemas: Record<string, unknown>,
-  options: OpenAPITSOptions,
-): Promise<string> {
+async function generate(schemas: Record<string, unknown>, options: OpenAPITSOptions): Promise<string> {
   const info = { title: "t", version: "1" };
   const document = { openapi: "3.1.0", info, paths: {}, components: { schemas } } as OpenAPI3;
   return astToString(await openapiTS(document, { silent: true, enum: true, ...options }));
@@ -67,10 +64,8 @@ async function generate(
 function admitsCheck(name: string, values: readonly string[]): string {
   return [
     `type M = NonNullable<components["schemas"]["${name}"]["m"]>;`,
-    "type TextOf<Value> = Value extends `${infer Text}` ? Text : never;",
-    ...values.map(
-      (value, index) => `const admits${index}: "${value}" extends TextOf<M> ? true : false = true;`,
-    ),
+    `type TextOf<Value> = Value extends \`\${infer Text}\` ? Text : never;`,
+    ...values.map((value, index) => `const admits${index}: "${value}" extends TextOf<M> ? true : false = true;`),
   ].join("\n");
 }
 

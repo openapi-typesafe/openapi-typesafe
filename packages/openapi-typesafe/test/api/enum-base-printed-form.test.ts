@@ -120,10 +120,7 @@ describe("--enum values next to a base a callback replaces", () => {
         meta.path === `${SCHEMAS}/PetMode` ? ts.factory.createUnionTypeNode(literals) : undefined,
       postTransform: (node, meta) =>
         meta.path?.startsWith(`${SCHEMAS}/Cat`) && ts.isTypeReferenceNode(node)
-          ? ts.factory.createUnionTypeNode([
-              node,
-              ts.factory.createLiteralTypeNode(ts.factory.createNull()),
-            ])
+          ? ts.factory.createUnionTypeNode([node, ts.factory.createLiteralTypeNode(ts.factory.createNull())])
           : undefined,
     });
 
@@ -132,7 +129,7 @@ describe("--enum values next to a base a callback replaces", () => {
   });
 
   it("openapiTS keeps the base's members where postTransform wraps a clone and the base stays", async () => {
-    const output = await generate(withRefEnum, {
+    const output = await generate(withInlineEnum, {
       irCallbacks: true,
       postTransform: (type, meta) =>
         type.kind === "reference" && meta.path?.startsWith(`${SCHEMAS}/Cat`)
@@ -141,6 +138,7 @@ describe("--enum values next to a base a callback replaces", () => {
     });
 
     expect(output).toContain("mode?: PetMode.a | null;");
+    expect(output).toContain("mode?: PetMode;");
     expectAdmits(output);
   });
 
