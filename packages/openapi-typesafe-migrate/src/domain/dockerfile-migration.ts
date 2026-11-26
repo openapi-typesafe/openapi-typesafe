@@ -39,8 +39,9 @@ import { placedWord, rawText } from "./word-places.js";
 
 /**
  * An instruction that takes a command, before its `[`, after the flags of `RUN`
- * (`--mount=type=cache,target=/root/.npm`, `--network=none`). In capitals, as Dockerfiles write
- * them and as the launcher table reads the shell form (command-launchers.ts).
+ * (`--mount=type=cache,target=/root/.npm`, `--network=none`). In capitals: an instruction's text
+ * has its keyword in upper case whatever the file writes (dockerfile-instructions.ts), as the
+ * launcher table reads the shell form (command-launchers.ts).
  */
 const EXEC_FORM_START_RE = /^[ \t]*(?:RUN|CMD|ENTRYPOINT)(?:[ \t]+--\S+)*[ \t]+\[/;
 /** Blanks between the items of the array, on the one line of the joined instruction. */

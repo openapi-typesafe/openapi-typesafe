@@ -1092,7 +1092,10 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   `override\vGEN := x` defines a variable named `override\vGEN` (GNU make 4.4.1).
 - **`ONBUILD <instruction>` is read as that instruction.** The trigger's instruction is read
   in exec and shell form with its flags and the `command-line-in-item` step; it starts no
-  stage. A triggered `CMD` or `ENTRYPOINT` is paired as BuildKit builds the child image
+  stage. Keywords are matched without regard to case, as BuildKit matches them (`onbuild run`,
+  `Cmd`, `EntryPoint`); the first design matched upper case only, also for the exec form of a
+  plain `RUN`, `CMD` or `ENTRYPOINT`. A triggered `CMD` or `ENTRYPOINT` is paired as BuildKit
+  builds the child image
   (`frontend/dockerfile/dockerfile2llb/convert.go`): `initOnBuildTriggers` puts the triggers
   before the child stage's own instructions, and `dispatchEntrypoint` clears the command only
   when no `CMD` was set in that stage (`!d.cmd.IsSet`), a triggered `CMD` included. So the

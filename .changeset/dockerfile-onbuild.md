@@ -9,4 +9,5 @@ are paired as BuildKit builds an image from the stage: after
 `ENTRYPOINT ["openapi-typescript"]`, the old flags of `ONBUILD CMD ["api.yaml", "-it"]` are
 renamed, also when an `ONBUILD ENTRYPOINT` or the child stage's own `ENTRYPOINT` comes after
 the triggered command; an entrypoint set there drops only the command inherited from the stage.
-Before, the trigger was left unchanged.
+Before, the trigger was left unchanged. Keywords in lower or mixed case (`onbuild run`,
+`entrypoint ["npx", "openapi-typescript"]`, `Cmd [...]`) are now read as BuildKit reads them.

@@ -47,7 +47,8 @@ Dockerfile's exec form (`RUN ["npx",
 "openapi-typescript", …]`, also after `RUN --mount=…`) is read word by word, and the command line of
 `["sh", "-c", "…"]` as shell text. An instruction is read whole, as BuildKit reads it: its lines
 joined by the file's escape character (`# escape=` too), and with the here-document bodies of
-`RUN`. An `ONBUILD` trigger is read as the instruction it holds (`ONBUILD RUN npx
+`RUN`. Keywords are read in any case (`onbuild run`, `Cmd`), as BuildKit reads them. An
+`ONBUILD` trigger is read as the instruction it holds (`ONBUILD RUN npx
 openapi-typescript …`, exec form too), which a child image runs. The items of an exec-form
 `CMD` are the arguments of the exec-form `ENTRYPOINT` of its stage (or of the stage it starts
 `FROM`), so after `ENTRYPOINT ["openapi-typescript"]` the old flags of

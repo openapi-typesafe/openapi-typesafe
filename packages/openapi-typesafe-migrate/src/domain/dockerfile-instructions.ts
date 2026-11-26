@@ -24,7 +24,7 @@ const CARRIAGE_RETURN = "\r";
 const COMMENT = "#";
 const KEYWORD_RE = /^[ \t]*(\S+)/;
 /** The trigger keyword that holds another instruction, with the blanks after it. */
-const TRIGGER_RE = /^[ \t]*ONBUILD[ \t]+/;
+const TRIGGER_RE = /^[ \t]*ONBUILD[ \t]+/i;
 /** The instructions that Docker gives here-documents to. */
 const HEREDOC_INSTRUCTIONS: ReadonlySet<string> = new Set(["RUN", "COPY", "ADD"]);
 
@@ -43,8 +43,9 @@ export function escapeCharacter(text: string): string {
 }
 
 /**
- * One instruction: its keyword as written (`RUN`), and its text from the start of its line; for
- * one that `ONBUILD` holds, from its own keyword on, and `isTriggered`.
+ * One instruction: its keyword in upper case (`run` and `Run` are `RUN`, as BuildKit matches
+ * keywords without regard to case), and its text from the start of its line; for one that
+ * `ONBUILD` holds, from its own keyword on, and `isTriggered`.
  */
 export interface DockerInstruction {
   readonly keyword: string;
@@ -129,15 +130,19 @@ function lineIndexAt(lines: readonly Line[], from: number, offset: number): numb
 /** The length of the `ONBUILD` that starts an instruction's text, 0 for none. */
 const triggerLength = (text: string): number => TRIGGER_RE.exec(text)?.[0].length ?? 0;
 
-/** The keyword of an instruction, the held one for `ONBUILD`. */
+/** The keyword of an instruction in upper case, the held one for `ONBUILD`. */
 const keywordOf = (text: string): string =>
-  KEYWORD_RE.exec(text.slice(triggerLength(text)))?.[1] ?? "";
+  (KEYWORD_RE.exec(text.slice(triggerLength(text)))?.[1] ?? "").toUpperCase();
 
-/** An instruction read, its text without the `ONBUILD` that holds it. */
+/**
+ * An instruction read, its text without the `ONBUILD` that holds it. The keyword is put in upper
+ * case in the text too, of the same length, so a shell-form `run npx …` reads as `RUN npx …`.
+ */
 function instructionOf(keyword: string, { text, offsets }: TextBuilder): DockerInstruction {
   const start = triggerLength(text);
-  const held = { text: text.slice(start), offsets: offsets.slice(start) };
-  return { keyword, text: held, isTriggered: start > 0 };
+  const rest = text.slice(start);
+  const upper = rest.replace(KEYWORD_RE, (written) => written.toUpperCase());
+  return { keyword, text: { text: upper, offsets: offsets.slice(start) }, isTriggered: start > 0 };
 }
 
 /** Adds the here-document bodies that an instruction opens; the index of the line after them. */

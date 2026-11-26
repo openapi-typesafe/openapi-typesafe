@@ -43,6 +43,15 @@ const CONTAINER_CASES = (["exec", "shell"] as const).flatMap((entrypointForm) =>
   ),
 );
 
+/** The instruction keywords of the cases, which BuildKit matches without regard to case. */
+const KEYWORD_RE = /\b(?:ONBUILD|ENTRYPOINT|CMD|FROM|RUN|ENV)\b/g;
+
+/** A Dockerfile with every keyword in mixed case: `oNbUiLd eNtRyPoInT`. */
+const inMixedCase = (text: string): string =>
+  text.replace(KEYWORD_RE, (word) =>
+    Array.from(word, (letter, index) => (index % 2 === 0 ? letter.toLowerCase() : letter)).join(""),
+  );
+
 describe("dockerInstructions and ONBUILD", () => {
   it("dockerInstructions reads ONBUILD RUN as the RUN it holds, its text placed where written", () => {
     const text = lines("FROM node", "  ONBUILD   RUN npx a");
@@ -105,6 +114,14 @@ describe("migrateDockerfile and ONBUILD", () => {
       }).toEqual({ isRenamed: isPaired, steps: [] });
     },
   );
+
+  it.each(CONTAINER_CASES)("migrateDockerfile pairs %s in mixed case as in capitals", (_, mix) => {
+    const text = lines("FROM node", ...mix);
+
+    const result = migrated(inMixedCase(text));
+
+    expect(result).toMatchObject({ text: inMixedCase(migrated(text).text), manualSteps: [] });
+  });
 
   it("migrateDockerfile drops a triggered command that a later stage's own command replaces", () => {
     const text = lines(
@@ -209,6 +226,47 @@ describe("migrateDockerfile and ONBUILD", () => {
 
     // The trigger's entrypoint drops the inherited command, so the later stage runs none.
     expect(migrated(text).text).toBe(text.replace("openapi-typescript", "openapi-typesafe"));
+  });
+
+  it.each([
+    ["lower case", ["entrypoint", "cmd", "onbuild run"]],
+    ["mixed case", ["EntryPoint", "Cmd", "OnBuild Run"]],
+  ])("migrateDockerfile reads keywords in %s as BuildKit does", (_, [entrypoint, cmd, trigger]) => {
+    const text = lines(
+      "from node AS base",
+      `${entrypoint} ["npx", "openapi-typescript"]`,
+      `${cmd} ["a.yaml", "-it"]`,
+      `${trigger} ["npx", "openapi-typescript", "b.yaml", "-it"]`,
+      "From base",
+      `${trigger} npx openapi-typescript c.yaml -it`,
+    );
+
+    expect(migrated(text)).toMatchObject({ text: renamed(text), manualSteps: [] });
+  });
+
+  it.each([
+    [
+      "exec form after flags",
+      'run --mount=type=cache,target=/x ["npx", "openapi-typescript", "-it"]',
+    ],
+    ["shell form", "run npx openapi-typescript a.yaml -it"],
+    ["a tab after the trigger", "onbuild\trun npx openapi-typescript a.yaml -it"],
+    ["a legacy variable", "env GEN npx openapi-typescript\nRUN $GEN a.yaml -it"],
+  ])("migrateDockerfile reads a lower-case %s as in capitals", (_, instruction) => {
+    const text = lines("FROM node", instruction);
+
+    expect(migrated(text)).toMatchObject({ text: renamed(text), manualSteps: [] });
+  });
+
+  it("migrateDockerfile pairs a lower-case triggered command with a later stage's entrypoint", () => {
+    const text = lines(
+      "FROM node AS base",
+      'onbuild cmd ["a.yaml", "-it"]',
+      "from base",
+      'entrypoint ["npx", "openapi-typescript"]',
+    );
+
+    expect(migrated(text)).toMatchObject({ text: renamed(text), manualSteps: [] });
   });
 
   it("migrateDockerfile starts no stage at an ONBUILD FROM, which Docker refuses", () => {
