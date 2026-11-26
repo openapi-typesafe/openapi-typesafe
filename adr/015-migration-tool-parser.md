@@ -1050,10 +1050,16 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   developer's own file: the tool does not migrate it, and its value may differ on another
   machine. The first design read its value and renamed the flags in the committed Makefile,
   so `-it` became `--immutable` while the ignored `.env` still ran the old generator that
-  rejects it. Now such a file (any key of `PACKAGE_RENAMES` in its raw text,
-  `domain/ignored-sources.ts`) is an include the tool cannot read: the flags after a variable
+  rejects it. Now such a file is an include the tool cannot read: the flags after a variable
   it may set are kept, and an `ignored-file-names-package` step names the file and the line of
-  the first old name, on each Makefile that make runs and that includes it.
+  the first old name, on each Makefile that make runs and that includes it. A file names an old
+  package by the whole-word rule the migration reads commands with (`namesOldPackage`,
+  `domain/ignored-sources.ts`): a word, parted by blanks, quotes and make's and the shell's
+  operators, that is a package name with an optional `npm:` and `@version`, a file of one in
+  `node_modules`, or a path to the generator's binary; make's comments are not read, the text
+  of a recipe line is (a `#` inside a shell word is no comment). The first design looked for
+  any package name in the raw text, so `openapi-typescript-codegen` or a link in a comment kept
+  the flags and gave a false step.
 - **Wildcards match the folders on disk.** Glob reads the folders, so `include mk/*.mk` and
   `$(wildcard mk/*.mk)` match an ignored `mk/local.mk` too. The `ProjectFiles` port lists a
   project folder (`listFolder`: files, folders and other entries, links not followed; a folder

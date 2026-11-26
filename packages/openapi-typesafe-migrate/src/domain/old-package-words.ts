@@ -19,7 +19,7 @@ export function packageReference(value: string): { name: string; isPinned: boole
  * Whether a word names an original package: its name (`openapi-fetch`, `npm:x@1`), a file of it
  * in `node_modules`, or a path to the generator's binary (`$(npm bin)/openapi-typescript`).
  */
-function namesOldPackage(value: string): boolean {
+export function namesOldPackage(value: string): boolean {
   return (
     PACKAGE_RENAMES.has(packageReference(value).name) ||
     oldPackageInNodeModules(value) !== undefined ||

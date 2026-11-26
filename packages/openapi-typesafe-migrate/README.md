@@ -150,8 +150,9 @@ stops before any recipe runs. A file on disk that the project does not list (an 
 `.env`) is read for the values it sets, as make reads it, when it is a regular file in the
 project folder of at most 1 MB, and is not migrated. A pipe (a secrets manager may mount `.env`
 as one), a socket, a device, a folder or a link out of the project is not read, so the tool
-never waits on it. An ignored file that names an old package is not read for its values
-either: the generator it may run is each developer's own, so the flags after a variable it may
+never waits on it. An ignored file that names an old package (a whole word, as in a command:
+`openapi-typescript-codegen` or a comment does not) is not read for its values either: the
+generator it may run is each developer's own, so the flags after a variable it may
 set are kept in the committed files, and a manual step names the file and line to migrate by
 hand. Such files, a file that may be made, a path in a home folder (`~/.local.mk`) or outside
 the project, or one named by a variable whose value comes from outside the file (the

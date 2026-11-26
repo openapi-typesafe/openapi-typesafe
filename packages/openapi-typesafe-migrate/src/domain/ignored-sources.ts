@@ -1,5 +1,6 @@
+import { readMakeLines } from "./make-lines.js";
 import type { ManualStep } from "./migration-findings.js";
-import { PACKAGE_RENAMES } from "./package-names.js";
+import { namesOldPackage } from "./old-package-words.js";
 import { lineAt } from "./text-lines.js";
 
 /**
@@ -9,7 +10,19 @@ import { lineAt } from "./text-lines.js";
  * generator, and renaming flags in committed files for it would leave the two out of step. So
  * the tool does not read its values: the include is one the tool cannot read, the flags after
  * a variable it may set are kept (make-values.ts), and a manual step names the file and line.
+ *
+ * A file names an old package by the rule the migration reads commands with (old-package-words.ts):
+ * a whole word that is the package's name (`openapi-typescript@7`, `npm:openapi-fetch`), a file of
+ * it in `node_modules`, or a path to the generator's binary. A longer name that starts with one
+ * (`openapi-typescript-codegen`) is another package, and make's comments are not read. The words
+ * are what blanks, quotes and make's and the shell's operators part, so `GEN=npx
+ * openapi-typescript` and `$(PKG),openapi-typescript)` name it too; a `$` does not part them, as
+ * `$$openapi` in a recipe is the shell's variable `openapi`, not the package.
  */
+
+/** What parts the words of a Makefile or a command in it. */
+const WORD_RE = /[^\s=:;,()'"`{}|&<>]+/g;
+const COMMENT = "#";
 
 /** Where an ignored file names an old package: its path, the line, and the name. */
 export interface IgnoredSource {
@@ -18,16 +31,27 @@ export interface IgnoredSource {
   readonly word: string;
 }
 
-/** The first old package name in the text of an ignored file, or undefined for none. */
-export function oldPackageMention(path: string, text: string): IgnoredSource | undefined {
-  const found = [...PACKAGE_RENAMES.keys()]
-    .map((word) => ({ word, index: text.indexOf(word) }))
-    .filter(({ index }) => index !== -1)
-    .sort((left, right) => left.index - right.index || right.word.length - left.word.length)[0];
-  if (found === undefined) {
-    return undefined;
+/** A text with make's comments blanked, so every word keeps its offset. */
+function withoutComments(text: string): string {
+  const comments = readMakeLines(text).hidden.filter(({ start }) => text[start] === COMMENT);
+  const parts: string[] = [];
+  let kept = 0;
+  for (const { start, end } of comments) {
+    parts.push(text.slice(kept, start), " ".repeat(end - start));
+    kept = end;
   }
-  return { path, line: lineAt(text, found.index), word: found.word };
+  parts.push(text.slice(kept));
+  return parts.join("");
+}
+
+/** The first word in the text of an ignored file that names an old package, or undefined. */
+export function oldPackageMention(path: string, text: string): IgnoredSource | undefined {
+  for (const found of withoutComments(text).matchAll(WORD_RE)) {
+    if (namesOldPackage(found[0])) {
+      return { path, line: lineAt(text, found.index), word: found[0] };
+    }
+  }
+  return undefined;
 }
 
 /** The manual step for an ignored file that names an old package. */

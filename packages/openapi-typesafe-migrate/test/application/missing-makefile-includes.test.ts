@@ -297,6 +297,74 @@ describe("migrateProject and an included file on disk that the project does not 
     });
   });
 
+  const NODE_MODULES_FILE = "node_modules/openapi-fetch/a.js";
+  const namedStep = (location: string, word: string) => ({
+    kind: "ignored-file-names-package",
+    location,
+    word,
+  });
+
+  it.each([
+    ["another package whose name starts with one", "CODEGEN := openapi-typescript-codegen"],
+    ["a comment", "# See https://github.com/openapi-ts/openapi-typescript"],
+    ["a comment after a value", "X := 1 # npx openapi-typescript"],
+    ["a comment continued from a value", "X := 1 \\\n # openapi-typescript"],
+    ["names that hold one", "X := @openapi-typescript/x openapi-typescriptx xopenapi-fetch"],
+    ["a shell variable", "X := $$openapi-fetch"],
+  ])("migrateProject reads the values of an ignored file that names %s", async (_, named) => {
+    const text = lines(
+      "GEN := npx openapi-typescript",
+      "-include .env",
+      "gen:",
+      "\t$(GEN) a.yaml -it",
+    );
+    const unlisted = { ".env": lines(named, "GEN := docker compose") };
+
+    const result = await migrated({ Makefile: text }, {}, unlisted);
+
+    expect(result.files.get("Makefile")).toBe(
+      text.replace("openapi-typescript", "openapi-typesafe"),
+    );
+    expect(result.stepsOf("Makefile")).toEqual([]);
+  });
+
+  it.each([
+    ["a pinned name", "GEN := npx openapi-typescript@7", "openapi-typescript@7"],
+    ["a name in a shell assignment", "GEN := X=1 npx;openapi-typescript", "openapi-typescript"],
+    ["a call argument", "GEN := $(or $(T),openapi-fetch)", "openapi-fetch"],
+    ["a file in node_modules", `GEN := node ${NODE_MODULES_FILE}`, NODE_MODULES_FILE],
+    ["the binary's path", "GEN := $(BIN)/openapi-typescript", "/openapi-typescript"],
+    ["a condition", "ifeq ($(T),openapi-fetch)", "openapi-fetch"],
+    ["a word after an escaped #", "GEN := a\\#b openapi-typescript", "openapi-typescript"],
+  ])("migrateProject keeps the flags after an ignored file that names %s", async (_, set, word) => {
+    const text = lines(DOCKER_COMPOSE, "-include .env") + SHELL_RECIPE;
+    const unlisted = { ".env": lines("# openapi-fetch", set) };
+
+    const result = await migrated({ Makefile: text }, {}, unlisted);
+
+    expect(result.files.get("Makefile")).toBe(text);
+    expect(result.steps("Makefile")).toContainEqual(namedStep(".env:2", word));
+  });
+
+  it("migrateProject reads the body of a define in an ignored file, # and all, as make does", async () => {
+    const text = lines(DOCKER_COMPOSE, "-include .env") + SHELL_RECIPE;
+    const unlisted = { ".env": lines("define GEN", "npx # openapi-fetch", "endef") };
+
+    const result = await migrated({ Makefile: text }, {}, unlisted);
+
+    expect(result.files.get("Makefile")).toBe(text);
+    expect(result.steps("Makefile")).toContainEqual(namedStep(".env:2", "openapi-fetch"));
+  });
+
+  it("migrateProject reads a recipe line of an ignored file as the shell does, # and all", async () => {
+    const text = lines(DOCKER_COMPOSE, "-include .env") + SHELL_RECIPE;
+    const unlisted = { ".env": lines("gen:", "\tcurl a#b openapi-typescript") };
+
+    const result = await migrated({ Makefile: text }, {}, unlisted);
+
+    expect(result.steps("Makefile")).toContainEqual(namedStep(".env:2", "openapi-typescript"));
+  });
+
   it("migrateProject names an ignored file on the Makefile make runs, not on its includes", async () => {
     const project = {
       Makefile: lines(DOCKER_COMPOSE, "include gen.mk") + SHELL_RECIPE,
@@ -308,6 +376,23 @@ describe("migrateProject and an included file on disk that the project does not 
 
     expect(result.stepsOf("Makefile")).toEqual([KEPT_STEP, "ignored-file-names-package"]);
     expect(result.stepsOf("gen.mk")).toEqual([]);
+  });
+
+  it("migrateProject reads the value an ignored file with a byte order mark sets first", async () => {
+    const text = lines(
+      "GEN := npx openapi-typescript",
+      "-include .env",
+      "gen:",
+      "\t$(GEN) a.yaml -it",
+    );
+    const unlisted = { ".env": "\uFEFFGEN := docker compose\n" };
+
+    const result = await migrated({ Makefile: text }, {}, unlisted);
+
+    expect(result.files.get("Makefile")).toBe(
+      text.replace("openapi-typescript", "openapi-typesafe"),
+    );
+    expect(result.stepsOf("Makefile")).toEqual([]);
   });
 
   it("migrateProject does not migrate an ignored file it reads values from", async () => {
