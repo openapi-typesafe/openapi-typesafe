@@ -1215,7 +1215,12 @@ each fix is on by default (ADR-021).
   the shell splits it as the program gets it. The word of an `old-name-in-command` or
   `old-package-file` step is read back from the file at the offsets of the masked characters
   (`domain/written-step-words.ts`, used by both readers before they place their findings), so
-  the step reads `$(BIN)/openapi-typescript`. The first version named the masked word.
+  the step reads `$(BIN)/openapi-typescript`. A step names the whole word, an expansion
+  glued after the name too (`openapi-typescript$(V)`, `openapi-typescript{{V}}`), while the
+  name alone decides whether the word names a package; the step for an ignored file shows its
+  whole word the same way, a make expansion or a shell reference after `$$` included
+  (`$(X)/openapi-typescript`, `$${X}/openapi-typescript`). The first version named the masked
+  word, or only the name part.
 - **Known gaps.** Make also looks for a missing relative path in the `-I` folders and in
   system folders such as `/usr/local/include`; the tool looks in the project only, as a
   project's build does not depend on those. A rule that only eval text defines is not seen,

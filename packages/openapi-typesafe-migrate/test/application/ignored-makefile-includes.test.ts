@@ -145,9 +145,9 @@ describe("migrateProject and an included file on disk that the project does not 
   it.each([
     ["a pinned name", "GEN := npx openapi-typescript@7", "openapi-typescript@7"],
     ["a name in a shell assignment", "GEN := X=1 npx;openapi-typescript", "openapi-typescript"],
-    ["a call argument", "GEN := $(or $(T),openapi-fetch)", "openapi-fetch"],
+    ["a call argument", "GEN := $(or $(T),openapi-fetch)", "$(or $(T),openapi-fetch)"],
     ["a file in node_modules", `GEN := node ${NODE_MODULES_FILE}`, NODE_MODULES_FILE],
-    ["the binary's path", "GEN := $(BIN)/openapi-typescript", "/openapi-typescript"],
+    ["the binary's path", "GEN := $(BIN)/openapi-typescript", "$(BIN)/openapi-typescript"],
     ["a condition", "ifeq ($(T),openapi-fetch)", "openapi-fetch"],
     ["a word after an escaped #", "GEN := a\\#b openapi-typescript", "openapi-typescript"],
     // Make joins a continued line first, so the backslash is not part of the name.
@@ -156,13 +156,17 @@ describe("migrateProject and an included file on disk that the project does not 
       "GEN := npx openapi-typescript\\\n  --redocly r.yaml",
       "openapi-typescript",
     ],
-    ["a name before a make reference", "GEN := npx openapi-typescript$(V)", "openapi-typescript"],
+    [
+      "a name before a make reference",
+      "GEN := npx openapi-typescript$(V)",
+      "openapi-typescript$(V)",
+    ],
     ["a path from a shell variable", "GEN := $$X/openapi-typescript", "$$X/openapi-typescript"],
-    ["a path from a make reference", "GEN := $(X)/openapi-typescript", "/openapi-typescript"],
+    ["a path from a make reference", "GEN := $(X)/openapi-typescript", "$(X)/openapi-typescript"],
     [
       "a path from a braced variable",
       `GEN := $${braced("X")}/openapi-typescript`,
-      "/openapi-typescript",
+      `$${braced("X")}/openapi-typescript`,
     ],
     [
       "a node_modules path from a shell variable",
@@ -178,7 +182,7 @@ describe("migrateProject and an included file on disk that the project does not 
     [
       "a name before a braced reference",
       `GEN := openapi-typescript${braced("V")} a`,
-      "openapi-typescript",
+      `openapi-typescript${braced("V")}`,
     ],
   ])("migrateProject keeps the flags after an ignored file that names %s", async (_, set, word) => {
     const text = lines(DOCKER_COMPOSE, "-include .env") + SHELL_RECIPE;

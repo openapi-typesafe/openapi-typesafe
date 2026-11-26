@@ -103,7 +103,8 @@ const unreadArgumentValues = (words: ShellCommand): Map<ShellWord, string> =>
  * or the one-word value of a variable passed to a program (`make GEN=openapi-typescript`). The
  * tool cannot tell what runs them, so each is a manual step, never silence. The value of an
  * assignment of the shell (`GEN=node_modules/.bin/openapi-typescript`) is read as a command line
- * of its own (shell-words.ts), so its word is none of them.
+ * of its own (shell-words.ts), so its word is none of them. Each step names the whole word, an
+ * expansion glued after the name too (`openapi-typescript$(V)`), as the user writes it.
  */
 export function unmigratedWordFindings(
   words: ShellCommand,
@@ -112,8 +113,11 @@ export function unmigratedWordFindings(
 ): WordStep[] {
   const values = unreadArgumentValues(words);
   const assignments = new Set(shellAssignments(words).map(({ word }) => word));
+  const namesOld = (word: ShellWord): boolean =>
+    oldPackageWord(word.value) !== undefined ||
+    oldPackageWord(values.get(word) ?? "") !== undefined;
   const oldName = (word: ShellWord): string | undefined =>
-    oldPackageWord(word.value) ?? (oldPackageWord(values.get(word) ?? "") && word.value);
+    namesOld(word) ? word.value : undefined;
   return words.flatMap((word) => {
     const name =
       handledOffsets.has(word.start) || assignments.has(word) ? undefined : oldName(word);

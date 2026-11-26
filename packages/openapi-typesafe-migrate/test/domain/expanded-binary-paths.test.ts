@@ -120,17 +120,21 @@ describe("migrateMakefile and a binary path behind an expansion", () => {
 
 describe("migrateJustfile and an interpolation glued after a name", () => {
   it.each([
-    ["an argument", "chronic openapi-typescript{{V}} a.yaml"],
-    ["the program", "openapi-typescript{{V}} a.yaml -it"],
-    ["an interpolation with blanks", "chronic openapi-typescript{{ V }}"],
-  ])("migrateJustfile reports the old name before %s", (_, command) => {
+    ["an argument", "chronic openapi-typescript{{V}} a.yaml", "openapi-typescript{{V}}"],
+    ["the program", "openapi-typescript{{V}} a.yaml -it", "openapi-typescript{{V}}"],
+    [
+      "an interpolation with blanks",
+      "chronic openapi-typescript{{ V }}",
+      "openapi-typescript{{ V }}",
+    ],
+  ])("migrateJustfile reports the old name before %s", (_, command, word) => {
     const text = `gen:\n    ${command}\n`;
 
     const result = migrateJustfile(text, "justfile");
 
     expect(result.text).toBe(text);
     expect(result.manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "justfile:2", word: "openapi-typescript" },
+      { kind: "old-name-in-command", location: "justfile:2", word },
     ]);
   });
 });

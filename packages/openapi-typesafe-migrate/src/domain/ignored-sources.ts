@@ -1,3 +1,4 @@
+import { maskExpansions } from "./make-expansions.js";
 import { readMakeLines } from "./make-lines.js";
 import type { ManualStep } from "./migration-findings.js";
 import { oldPackageWord } from "./old-package-words.js";
@@ -19,11 +20,19 @@ import { lineAt } from "./text-lines.js";
  * openapi-typescript` and `$(PKG),openapi-typescript)` name it too. A continued line break is a
  * blank, as make joins the lines first. An expansion glued to a word ends the name, by the
  * rule of the listed files too (`oldPackageWord`): `openapi-typescript$(V)` names it, and
- * `$$openapi` in a recipe is the shell's variable `openapi`, not the package.
+ * `$$openapi` in a recipe is the shell's variable `openapi`, not the package. The step shows
+ * the whole word as the file writes it, with its expansions (`openapi-typescript$(V)`,
+ * `$(BIN)/openapi-typescript`), not the part that names the package.
  */
 
 /** What parts the words of a Makefile or a command in it. */
 const WORD_RE = /[^\s=:;,()'"`{}|&<>]+/g;
+/** A character that the words of `WORD_RE` hold. */
+const WORD_CHAR_RE = /[^\s=:;,()'"`{}|&<>]/;
+/** A reference of the shell after make's `$$` (`$${X}`, `$$(pwd)`), with no nesting. */
+const SHELL_REFERENCE_RE = /\$\$[({][^\s(){}]*[)}]/g;
+const MASK = "_";
+const ESCAPED_DOLLAR = "$$";
 const CONTINUATION = "\\\n";
 /** A continuation blanked, as long as it is, so every word keeps its offset. */
 const BLANKED_CONTINUATION = "  ";
@@ -49,12 +58,33 @@ function withoutComments(text: string): string {
   return parts.join("");
 }
 
+/**
+ * The word as the file writes it around the offset `at`, read with each make expansion and each
+ * shell reference after `$$` as one word of the same length, so `$(BIN)/openapi-typescript` and
+ * `$${X}/openapi-typescript` are one word each.
+ */
+function writtenWordAt(joined: string, at: number): string {
+  const masked = maskExpansions(joined).replace(
+    SHELL_REFERENCE_RE,
+    (reference) => `${ESCAPED_DOLLAR}${MASK.repeat(reference.length - ESCAPED_DOLLAR.length)}`,
+  );
+  let start = at;
+  let end = at;
+  while (start > 0 && WORD_CHAR_RE.test(masked[start - 1] as string)) {
+    start--;
+  }
+  while (end < masked.length && WORD_CHAR_RE.test(masked[end] as string)) {
+    end++;
+  }
+  return joined.slice(start, end);
+}
+
 /** The first word in the text of an ignored file that names an old package, or undefined. */
 export function oldPackageMention(path: string, text: string): IgnoredSource | undefined {
   const joined = withoutComments(text).replaceAll(CONTINUATION, BLANKED_CONTINUATION);
   for (const found of joined.matchAll(WORD_RE)) {
-    const word = oldPackageWord(found[0]);
-    if (word !== undefined) {
+    if (oldPackageWord(found[0]) !== undefined) {
+      const word = writtenWordAt(joined, found.index);
       return { path, line: lineAt(text, found.index), word };
     }
   }

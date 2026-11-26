@@ -455,15 +455,28 @@ describe("migrateMakefile and a reference glued to an old name", () => {
     [
       "in a value",
       lines(`GEN := npx openapi-typescript${use("V")}`, "gen:", `\t${use("GEN")} a -it`),
+      `openapi-typescript${use("V")}`,
     ],
-    ["in a recipe", lines("gen:", `\tnpx openapi-typescript${use("V")} a.yaml -it`)],
-    ["braced in a recipe", lines("gen:", `\topenapi-typescript${braced("V")} a.yaml -it`)],
-    ["with the shell's variable", lines("gen:", "\topenapi-typescript$$V a.yaml -it")],
-  ])("migrateMakefile names an old package glued to a reference %s", (_, text) => {
+    [
+      "in a recipe",
+      lines("gen:", `\tnpx openapi-typescript${use("V")} a.yaml -it`),
+      `openapi-typescript${use("V")}`,
+    ],
+    [
+      "braced in a recipe",
+      lines("gen:", `\topenapi-typescript${braced("V")} a.yaml -it`),
+      `openapi-typescript${braced("V")}`,
+    ],
+    [
+      "with the shell's variable",
+      lines("gen:", "\topenapi-typescript$$V a.yaml -it"),
+      "openapi-typescript$$V",
+    ],
+  ])("migrateMakefile names an old package glued to a reference %s", (_, text, word) => {
     const result = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
 
     expect(result.manualSteps).toEqual([
-      expect.objectContaining({ kind: "old-name-in-command", word: "openapi-typescript" }),
+      expect.objectContaining({ kind: "old-name-in-command", word }),
     ]);
   });
 

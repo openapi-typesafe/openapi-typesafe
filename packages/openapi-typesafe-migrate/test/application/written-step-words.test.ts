@@ -35,11 +35,23 @@ describe("migrateMakefile and the words its steps name", () => {
     ["a quoted reference", `"${use("BIN")}"/${BINARY} a.yaml`, `${use("BIN")}/${BINARY}`],
     ["an argument", `chronic ${use("BIN")}/${BINARY}`, `${use("BIN")}/${BINARY}`],
     ["a passed variable", `make GEN=${use("B")}/${BINARY}`, `GEN=${use("B")}/${BINARY}`],
-    ["a glued reference", `${BINARY}${use("V")} a.yaml -it`, BINARY],
+    ["a glued reference", `${BINARY}${use("V")} a.yaml -it`, `${BINARY}${use("V")}`],
+    ["a glued braced reference", `chronic ${BINARY}${braced("V")}`, `${BINARY}${braced("V")}`],
   ])("migrateMakefile names %s as written", (_, command, word) => {
     const result = migrateMakefile(lines("gen:", `\t${command}`), "Makefile");
 
     expect(result.manualSteps).toEqual([oldName("Makefile:2", word)]);
+  });
+
+  it("migrateMakefile names a word of a command line in a string as written", () => {
+    // The masked text read from the word's start runs on past the closing quote, so only as
+    // many characters as the word has are named.
+    const text = lines("gen:", `\tsh -c "${use("BIN")}/${BINARY}"`);
+
+    const result = migrateMakefile(text, "Makefile");
+
+    const words = result.manualSteps.map((step) => ("word" in step ? step.word : undefined));
+    expect(new Set(words)).toEqual(new Set([`${use("BIN")}/${BINARY}`]));
   });
 
   it("migrateMakefile names a reference in a variable's value as written", () => {
@@ -65,6 +77,7 @@ describe("migrateJustfile and the words its steps name", () => {
   it.each([
     ["an interpolation", `{{BIN}}/${BINARY} a.yaml`, `{{BIN}}/${BINARY}`],
     ["an interpolation with blanks", `{{ BIN }}/${BINARY} a.yaml`, `{{ BIN }}/${BINARY}`],
+    ["a glued interpolation", `chronic ${BINARY}{{V}} a.yaml`, `${BINARY}{{V}}`],
     ["a quoted interpolation", `"{{BIN}}/${BINARY}" a.yaml`, `{{BIN}}/${BINARY}`],
   ])("migrateJustfile names %s as written", (_, command, word) => {
     const result = migrateJustfile(lines("gen:", `    ${command}`), "justfile");
