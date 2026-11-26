@@ -1,5 +1,5 @@
-import { readFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { checkSync } from "recheck";
 import ts from "typescript";
 
@@ -13,38 +13,33 @@ import ts from "typescript";
 const RECHECK_PARAMETERS = { checker: "auto", randomSeed: 1, timeout: null } as const;
 const SAFE = "safe";
 /**
- * recheck's fuzzing takes seconds of CPU per import closure, and many times that under
- * coverage on a busy machine. The verdict counts recheck's steps, not time, so this bound is
- * only a stop for a hung check, far above any run.
+ * recheck's automaton for the declaration reader of declared-type-names.ts takes 16 s of CPU
+ * alone and 124 s at a load average of 160. The verdict counts recheck's steps, not time, so
+ * this bound is only a stop for a hung check, about five times the slowest busy run.
  */
-export const RECHECK_TEST_TIMEOUT_MS = 120_000;
+export const RECHECK_TEST_TIMEOUT_MS = 600_000;
 
 /** A regular expression literal of a source file, as written, and how it grows. */
-export interface RegexVerdict {
+interface RegexVerdict {
   readonly literal: string;
   readonly verdict: string;
 }
 
-const SOURCE_EXTENSION = ".ts";
-const SCRIPT_EXTENSION_RE = /\.js$/;
-const RELATIVE_PREFIX = ".";
+const SOURCE_FILE_RE = /\.ts$/;
 
 /** A source file of the package, parsed. */
 const parsed = (path: string): ts.SourceFile =>
   ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest);
 
-/** The source files a file imports by relative path, itself included, however deep. */
-export function importedSources(path: string): string[] {
-  const found = new Set([path]);
-  for (const file of found) {
-    for (const statement of parsed(file).statements) {
-      const specifier = ts.isImportDeclaration(statement) ? (statement.moduleSpecifier as ts.StringLiteral).text : "";
-      if (specifier.startsWith(RELATIVE_PREFIX)) {
-        found.add(resolve(dirname(file), specifier.replace(SCRIPT_EXTENSION_RE, SOURCE_EXTENSION)));
-      }
+/** The TypeScript source files under a folder, however deep. */
+export function sourceFilesUnder(folder: string): string[] {
+  return readdirSync(folder, { withFileTypes: true }).flatMap((entry) => {
+    const path = join(folder, entry.name);
+    if (entry.isDirectory()) {
+      return sourceFilesUnder(path);
     }
-  }
-  return [...found];
+    return SOURCE_FILE_RE.test(entry.name) ? [path] : [];
+  });
 }
 
 /** The regular expression literals of a TypeScript source file, as written (`/a+/g`). */
@@ -71,12 +66,9 @@ export function regexVerdict(literal: string): string {
   return "complexity" in result ? `${result.status}: ${result.complexity.summary}` : result.status;
 }
 
-/**
- * The literals of a source file and of every file it imports whose time does not stay linear in
- * the input.
- */
-export const slowRegexes = (path: string): RegexVerdict[] =>
-  importedSources(path)
+/** The literals of the source files whose time does not stay linear in the input. */
+export const slowRegexes = (paths: readonly string[]): RegexVerdict[] =>
+  paths
     .flatMap(regexLiterals)
     .map((literal) => ({ literal, verdict: regexVerdict(literal) }))
     .filter(({ verdict }) => verdict !== SAFE);
