@@ -65,11 +65,17 @@ const TYPE_KEYWORDS: ReadonlySet<string> = new Set([
   "void",
 ]);
 
-/** String literals and comments, which name no type. */
+/**
+ * String literals and comments, which name no type. One left open runs to the end of the text:
+ * a search for its end from each of many openings would take the square of the text's length.
+ */
 const UNNAMING_TEXT_RE =
-  /"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g;
-/** A member key of an object type (`{ mode?: ...`, `[key: string]`), which names no type. */
-const MEMBER_KEY_RE = /([{;,[]\s*)(?:readonly\s+)?[A-Za-z_$][\w$]*\s*\??\s*:/g;
+  /"(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?|`(?:[^`\\]|\\.)*`?|\/\*[\s\S]*?(?:\*\/|$)|\/\/[^\n]*/g;
+/**
+ * A member key of an object type (`{ mode?: ...`, `[key: string]`), which names no type. The
+ * spaces around `?` are one run each side, so a long run of spaces is not split two ways.
+ */
+const MEMBER_KEY_RE = /([{;,[]\s*)(?:readonly\s+)?[A-Za-z_$][\w$]*\s*(?:\?\s*)?:/g;
 const IDENTIFIER_RE = /[A-Za-z_$][\w$]*/g;
 
 /**
