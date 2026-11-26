@@ -6,11 +6,24 @@ import { writeFileSync } from "node:fs";
 import process from "node:process";
 
 const CYRILLIC_ZERO = 0x430;
+/** Separators that a path may hold; `seps` writes a number with one of them per digit. */
+const SEPARATORS = "-._~!$&*+,;=:@";
 
 /** A number written with one Cyrillic letter per digit. */
 function cyrillic(number) {
   const letterOf = (digit) => String.fromCharCode(CYRILLIC_ZERO + Number(digit));
   return [...String(number)].map(letterOf).join("");
+}
+
+/** A number written in base 14 with one separator per digit, the lowest digit first. */
+function separators(number) {
+  let rest = number;
+  let text = "";
+  do {
+    text += SEPARATORS[rest % SEPARATORS.length];
+    rest = Math.floor(rest / SEPARATORS.length);
+  } while (rest > 0);
+  return text;
 }
 
 /** The path of template `at` of each shape. */
@@ -22,6 +35,7 @@ const SHAPES = {
   tail: (at) => `/a/{x}-v${at}{y}`,
   cyrillic: (at) => `/a/{x}/${cyrillic(at)}/{y}`,
   word: (at) => `/a/{x}v${at}{y}`,
+  seps: (at) => `/a/{x}${separators(at)}{y}`,
 };
 
 function operationOf(url) {

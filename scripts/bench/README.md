@@ -40,4 +40,5 @@ node scripts/bench/speed.mjs --base <cli.js> --options path-params-as-types /tmp
 
 The shapes: `dot` (`/files/{name}.v<i>.{ext}`), `mid` (`/a/{x}-v<i>-{y}`), `odata`
 (`/e/{id}/f(k={a},v<i>={b})`), `head` (`/a/{x}v<i>-{y}`), `tail` (`/a/{x}-v<i>{y}`), `cyrillic`
-(`/a/{x}/<i in Cyrillic letters>/{y}`) and `word` (`/a/{x}v<i>{y}`).
+(`/a/{x}/<i in Cyrillic letters>/{y}`), `word` (`/a/{x}v<i>{y}`) and `seps`
+(`/a/{x}<i written with separators>{y}`).
