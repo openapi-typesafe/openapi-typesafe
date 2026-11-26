@@ -27,6 +27,22 @@ export function namesOldPackage(value: string): boolean {
   );
 }
 
+/** What starts an expansion of make or the shell, which ends a package name glued to it. */
+const EXPANSION_START = "$";
+
+/**
+ * The part of a word (as make and the shell part words) that names an original package, or
+ * undefined when it names none. An expansion
+ * glued to it ends the name (`openapi-typescript$(V)`, `…${EXT}`, `…$$V`, or a make expansion
+ * that make-expansions.ts masked to `$___`): with the variable empty, it runs the generator. A
+ * word that starts with one (`$$openapi`, the shell's variable in a recipe) names no package.
+ */
+export function oldPackageWord(word: string): string | undefined {
+  const at = word.indexOf(EXPANSION_START);
+  const name = at === -1 ? word : word.slice(0, at);
+  return namesOldPackage(name) ? name : undefined;
+}
+
 /** A manual step at an offset of the text. */
 export interface WordStep {
   readonly offset: number;
@@ -59,12 +75,18 @@ export function unmigratedWordFindings(
 ): WordStep[] {
   const values = unreadArgumentValues(words);
   const assignments = new Set(shellAssignments(words).map(({ word }) => word));
-  const namesOld = (word: ShellWord): boolean =>
-    namesOldPackage(word.value) || namesOldPackage(values.get(word) ?? "");
-  return words
-    .filter((word) => !handledOffsets.has(word.start) && !assignments.has(word) && namesOld(word))
-    .map((word) => ({
-      offset: word.start,
-      manualStep: { kind: "old-name-in-command", location: locate(word.start), word: word.value },
-    }));
+  const oldName = (word: ShellWord): string | undefined =>
+    oldPackageWord(word.value) ?? (oldPackageWord(values.get(word) ?? "") && word.value);
+  return words.flatMap((word) => {
+    const name =
+      handledOffsets.has(word.start) || assignments.has(word) ? undefined : oldName(word);
+    return name === undefined
+      ? []
+      : [
+          {
+            offset: word.start,
+            manualStep: { kind: "old-name-in-command", location: locate(word.start), word: name },
+          },
+        ];
+  });
 }

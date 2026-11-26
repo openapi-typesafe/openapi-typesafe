@@ -13,6 +13,9 @@ import {
  * tool reads its values unless it names an old package (ignored-sources.ts).
  */
 
+/** The text `${name}` of a braced reference. */
+const braced = (name: string): string => ["${", name, "}"].join("");
+
 describe("migrateProject and an included file on disk that the project does not list", () => {
   it.each([
     ["-include", "-include .env"],
@@ -147,6 +150,18 @@ describe("migrateProject and an included file on disk that the project does not 
     ["the binary's path", "GEN := $(BIN)/openapi-typescript", "/openapi-typescript"],
     ["a condition", "ifeq ($(T),openapi-fetch)", "openapi-fetch"],
     ["a word after an escaped #", "GEN := a\\#b openapi-typescript", "openapi-typescript"],
+    // Make joins a continued line first, so the backslash is not part of the name.
+    [
+      "a name before a continued line",
+      "GEN := npx openapi-typescript\\\n  --redocly r.yaml",
+      "openapi-typescript",
+    ],
+    ["a name before a make reference", "GEN := npx openapi-typescript$(V)", "openapi-typescript"],
+    [
+      "a name before a braced reference",
+      `GEN := openapi-typescript${braced("V")} a`,
+      "openapi-typescript",
+    ],
   ])("migrateProject keeps the flags after an ignored file that names %s", async (_, set, word) => {
     const text = lines(DOCKER_COMPOSE, "-include .env") + SHELL_RECIPE;
     const unlisted = { ".env": lines("# openapi-fetch", set) };

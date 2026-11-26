@@ -1,6 +1,6 @@
 import { readMakeLines } from "./make-lines.js";
 import type { ManualStep } from "./migration-findings.js";
-import { namesOldPackage } from "./old-package-words.js";
+import { oldPackageWord } from "./old-package-words.js";
 import { lineAt } from "./text-lines.js";
 
 /**
@@ -16,12 +16,17 @@ import { lineAt } from "./text-lines.js";
  * it in `node_modules`, or a path to the generator's binary. A longer name that starts with one
  * (`openapi-typescript-codegen`) is another package, and make's comments are not read. The words
  * are what blanks, quotes and make's and the shell's operators part, so `GEN=npx
- * openapi-typescript` and `$(PKG),openapi-typescript)` name it too; a `$` does not part them, as
+ * openapi-typescript` and `$(PKG),openapi-typescript)` name it too. A continued line break is a
+ * blank, as make joins the lines first. An expansion glued to a word ends the name, by the
+ * rule of the listed files too (`oldPackageWord`): `openapi-typescript$(V)` names it, and
  * `$$openapi` in a recipe is the shell's variable `openapi`, not the package.
  */
 
 /** What parts the words of a Makefile or a command in it. */
 const WORD_RE = /[^\s=:;,()'"`{}|&<>]+/g;
+const CONTINUATION = "\\\n";
+/** A continuation blanked, as long as it is, so every word keeps its offset. */
+const BLANKED_CONTINUATION = "  ";
 const COMMENT = "#";
 
 /** Where an ignored file names an old package: its path, the line, and the name. */
@@ -46,9 +51,11 @@ function withoutComments(text: string): string {
 
 /** The first word in the text of an ignored file that names an old package, or undefined. */
 export function oldPackageMention(path: string, text: string): IgnoredSource | undefined {
-  for (const found of withoutComments(text).matchAll(WORD_RE)) {
-    if (namesOldPackage(found[0])) {
-      return { path, line: lineAt(text, found.index), word: found[0] };
+  const joined = withoutComments(text).replaceAll(CONTINUATION, BLANKED_CONTINUATION);
+  for (const found of joined.matchAll(WORD_RE)) {
+    const word = oldPackageWord(found[0]);
+    if (word !== undefined) {
+      return { path, line: lineAt(text, found.index), word };
     }
   }
   return undefined;

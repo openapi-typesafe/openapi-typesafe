@@ -32,6 +32,9 @@ const projectFiles = (files: Readonly<Record<string, string>>): CalledMakefiles 
 const migrated = (text: string, called: CalledMakefiles = NO_CALLED_MAKEFILES) =>
   migrateMakefile(text, "Makefile", called);
 
+/** The text `${name}` of a braced reference. */
+const braced = (name: string): string => ["${", name, "}"].join("");
+
 describe("migrateMakefile and the lines make reads", () => {
   it("migrateMakefile keeps the flags of a program that a continued comment does not change", () => {
     const text = lines(
@@ -444,6 +447,33 @@ describe("migrateMakefile and the escapes in evaluated text", () => {
     expect(migrated(text).text).toBe(text.replace("openapi-typescript", "openapi-typesafe"));
   });
 });
+
+describe("migrateMakefile and a reference glued to an old name", () => {
+  // With `V` empty, make runs `npx openapi-typescript a.yaml -it`: the tool cannot tell, so it
+  // says where the name is instead of passing over it.
+  it.each([
+    [
+      "in a value",
+      lines(`GEN := npx openapi-typescript${use("V")}`, "gen:", `\t${use("GEN")} a -it`),
+    ],
+    ["in a recipe", lines("gen:", `\tnpx openapi-typescript${use("V")} a.yaml -it`)],
+    ["braced in a recipe", lines("gen:", `\topenapi-typescript${braced("V")} a.yaml -it`)],
+    ["with the shell's variable", lines("gen:", "\topenapi-typescript$$V a.yaml -it")],
+  ])("migrateMakefile names an old package glued to a reference %s", (_, text) => {
+    const result = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+
+    expect(result.manualSteps).toEqual([
+      expect.objectContaining({ kind: "old-name-in-command", word: "openapi-typescript" }),
+    ]);
+  });
+
+  it("migrateMakefile names no package in the shell's variable that a recipe starts with", () => {
+    const text = lines("gen:", "\techo $$openapi-typescript -it");
+
+    expect(migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES).manualSteps).toEqual([]);
+  });
+});
+
 describe("migrateMakefile and a quoted % in a target", () => {
   it("migrateMakefile gives a variable set for a\\%b to the rule a\\%b, which make names a%b", () => {
     const text = lines(
