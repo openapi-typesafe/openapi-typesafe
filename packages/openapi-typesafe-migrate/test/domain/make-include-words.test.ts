@@ -29,20 +29,17 @@ describe("matchWildcard", () => {
     "mk/a.mk",
     "mk/.hidden.mk",
     "mk/sub/c.mk",
-    "mk/B.mk",
+    "mk/c.mk",
     "x.mk",
     "mk/é.mk",
   ];
 
   it.each([
-    ["mk/*.mk", ["mk/B.mk", "mk/a.mk", "mk/b.mk", "mk/é.mk"]],
-    ["mk/?.mk", ["mk/B.mk", "mk/a.mk", "mk/b.mk", "mk/é.mk"]],
     ["mk/[ab].mk", ["mk/a.mk", "mk/b.mk"]],
-    ["mk/[!ab].mk", ["mk/B.mk", "mk/é.mk"]],
-    ["mk/[^a-z].mk", ["mk/B.mk", "mk/é.mk"]],
+    ["mk/[^a-zé].mk", ["mk/[^a-zé].mk"]],
     ["mk/[]a].mk", ["mk/a.mk"]],
     ["mk/.*.mk", ["mk/.hidden.mk"]],
-    ["*/*.mk", ["mk/B.mk", "mk/a.mk", "mk/b.mk", "mk/é.mk"]],
+    ["*/[ab].mk", ["mk/a.mk", "mk/b.mk"]],
     ["mk/*/*.mk", ["mk/sub/c.mk"]],
     ["mk/\\*.mk", ["mk/\\*.mk"]],
     ["mk/[a.mk", ["mk/[a.mk"]],
@@ -50,6 +47,66 @@ describe("matchWildcard", () => {
     ["none/*.mk", ["none/*.mk"]],
   ])("matchWildcard matches %s as make's glob does", (pattern, paths) => {
     expect(matched(pattern, listed)).toEqual({ kind: "paths", paths });
+  });
+
+  it("matchWildcard sorts names whose order is the same in every locale", () => {
+    const onDisk = ["mk/b.mk", "mk/a2.mk", "mk/a1.mk", "mk/C.mk", "mk/D.mk"];
+
+    const paths = ["mk/C.mk", "mk/D.mk"];
+    expect(matched("mk/[A-Z].mk", onDisk)).toEqual({ kind: "paths", paths });
+    const lower = ["mk/a1.mk", "mk/a2.mk", "mk/b.mk"];
+    expect(matched("mk/[ab]*.mk", onDisk)).toEqual({ kind: "paths", paths: lower });
+  });
+
+  it.each([
+    ["mk/?.mk", "one character, not one byte"],
+    ["mk/??.mk", "two bytes, not one character"],
+    ["mk/[!ab].mk", "one character, not one byte"],
+    ["mk/[!abc]?.mk", "two bytes, not one character"],
+  ])("matchWildcard does not know if %s matches é.mk, %s", (pattern) => {
+    const onDisk = ["mk/a.mk", "mk/é.mk", "mk/é/c.mk"];
+
+    expect(matched(pattern, onDisk)).toEqual({ kind: "unknown" });
+  });
+
+  it.each([
+    ["? and a name outside the Basic Multilingual Plane", "mk/?.mk", ["mk/\u{1F600}.mk"], []],
+    ["a folder name before the last and a special entry", "mk/?/c.mk", [], ["mk/\u00e9"]],
+  ])("matchWildcard does not know what %s match", (_, pattern, onDisk, special) => {
+    expect(matched(pattern, onDisk, special)).toEqual({ kind: "unknown" });
+  });
+
+  it("matchWildcard matches a non-ASCII name that each way of matching agrees on", () => {
+    const onDisk = ["mk/a.mk", "mk/é.mk", "mk/é/c.mk"];
+
+    expect(matched("mk/é/?.mk", onDisk)).toEqual({ kind: "paths", paths: ["mk/é/c.mk"] });
+    const both = ["mk/é", "mk/é.mk"];
+    expect(matched("mk/[é]*", onDisk)).toEqual({ kind: "paths", paths: both });
+  });
+
+  it.each([
+    ["digits", ["mk/9.mk", "mk/10.mk"], ["mk/10.mk", "mk/9.mk"]],
+    ["one name the start of the other", ["mk/ab", "mk/a"], ["mk/a", "mk/ab"]],
+    ["upper-case letters", ["mk/Zed.mk", "mk/Abc.mk"], ["mk/Abc.mk", "mk/Zed.mk"]],
+  ])("matchWildcard sorts names that differ first in %s", (_, onDisk, paths) => {
+    expect(matched("mk/*", onDisk)).toEqual({ kind: "paths", paths });
+  });
+
+  it.each([
+    ["a mark and a dot", ["mk/a-b.mk", "mk/a.mk"]],
+    ["a letter and a dot", ["mk/ab.mk", "mk/a.mk"]],
+    ["one letter in two cases", ["mk/b.mk", "mk/B.mk"]],
+    ["a letter and a digit", ["mk/a.mk", "mk/1.mk"]],
+  ])("matchWildcard does not know the order of names that differ first in %s", (_, onDisk) => {
+    expect(matched("mk/*", onDisk)).toEqual({ kind: "unknown" });
+  });
+
+  it.each([
+    ["a non-ASCII name", listed],
+    ["names that differ in case", ["mk/B.mk", "mk/a.mk"]],
+    ["a name and its start with a digit", ["mk/a.mk", "mk/a1.mk"]],
+  ])("matchWildcard does not know the order make reads %s in", (_, onDisk) => {
+    expect(matched("mk/*.mk", onDisk)).toEqual({ kind: "unknown" });
   });
 
   it.each([

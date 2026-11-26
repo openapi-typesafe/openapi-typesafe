@@ -2,9 +2,18 @@
  * The wildcards of a Makefile's `include` (`include mk/*.mk`). Make expands a word with `*`, `?`
  * or `[…]` with `glob` (glob.c, without `GLOB_PERIOD`): each wildcard matches within one folder
  * name, never a `/`, and not the `.` that starts a hidden name; a `\` makes the next character
- * plain. The paths come sorted, and a word that matches no file stays the word itself, a file
- * make then cannot find. The tool sorts by character, the order of the C locale (make 3.81 and
- * 4.3 or newer sort by the locale make runs in, which may differ for the case of letters).
+ * plain. A word that matches no file stays the word itself, a file make then cannot find.
+ *
+ * What `?` and `[…]` match in a name that is not ASCII depends on the build of make: the glob
+ * make ships (macOS) matches one byte, so `?.mk` misses `é.mk` (two bytes in UTF-8), and the
+ * glob of glibc (Linux) matches one character in a UTF-8 locale, so `?.mk` finds it. The tool
+ * matches each name both ways, and when they differ the word is unknown.
+ *
+ * The paths come sorted by `strcoll` in the locale make runs in, which the tool cannot know: the
+ * C locale sorts `B.mk` before `a.mk` and `a.mk` before `a1.mk`, an English one the other way.
+ * The order matters, as a later file's value replaces an earlier one's. So when two matches may
+ * sort apart in another locale (their first differing characters are not both lower-case
+ * letters, both upper-case letters or both digits) the word is unknown.
  *
  * Glob reads the folders on disk, so a file the project does not list (an ignored `local.mk`)
  * matches too. The tool matches name by name against the entries of each folder
@@ -113,32 +122,75 @@ function piece(pattern: string, index: number): { source: string; next: number }
 }
 
 /** The regular expression of a wildcard word, which matches whole project paths. */
-function wildcardPattern(pattern: string): RegExp {
+function wildcardPattern(pattern: string, flags = ""): RegExp {
   const parts: string[] = [];
   for (let index = 0; index < pattern.length; ) {
     const { source, next } = piece(pattern, index);
     parts.push(source);
     index = next;
   }
-  return new RegExp(`^${parts.join("")}$`);
+  return new RegExp(`^${parts.join("")}$`, flags);
 }
 
 const inFolder = (folder: string, name: string): string =>
   folder === "" ? name : `${folder}${SEPARATOR}${name}`;
 
+const UTF_8 = new TextEncoder();
+const UNICODE_FLAG = "u";
+
+/** A text as its UTF-8 bytes, one character per byte, so a pattern matches bytes as glob does. */
+const bytesOf = (text: string): string => String.fromCharCode(...UTF_8.encode(text));
+
+/** Whether a name matches by byte and by character alike, or undefined when the two differ. */
+type NameMatch = (entry: string) => boolean | undefined;
+
+/** The match of one name: by UTF-8 byte as make's own glob, by character as glibc's in UTF-8. */
+function nameMatch(name: string): NameMatch {
+  const byByte = wildcardPattern(bytesOf(name));
+  const byCharacter = wildcardPattern(name, UNICODE_FLAG);
+  return (entry) => {
+    const isMatch = byByte.test(bytesOf(entry));
+    return isMatch === byCharacter.test(entry) ? isMatch : undefined;
+  };
+}
+
+/** Characters that sort the same way in every locale make may run in, against one another. */
+const SAME_ORDER_CLASSES: readonly RegExp[] = [/[a-z]/, /[A-Z]/, /[0-9]/];
+
+/**
+ * Whether two names sorted by byte keep their order in any locale: one is the start of the
+ * other, or their first differing characters are of one class of `SAME_ORDER_CLASSES`.
+ */
+function isSameOrder(left: string, right: string): boolean {
+  let index = 0;
+  while (index < left.length && left[index] === right[index]) {
+    index++;
+  }
+  const pair = [left[index] ?? "", right[index] ?? ""];
+  return pair.includes("") || SAME_ORDER_CLASSES.some((chars) => pair.every((c) => chars.test(c)));
+}
+
+/** Whether each name of a byte-sorted list keeps its place in any locale. */
+const isOrderFixed = (sorted: readonly string[]): boolean =>
+  sorted.every((path, index) => index === 0 || isSameOrder(sorted[index - 1] as string, path));
+
 /**
  * The entries of a folder that one name of a word matches: any entry for the last name, folders
- * before it; undefined when a special entry matches a name before the last.
+ * before it; undefined when a special entry matches a name before the last, or when an entry
+ * matches by byte and not by character or the other way.
  */
 function matchingEntries(name: string, entries: FolderEntries, isLast: boolean) {
-  const matches = wildcardPattern(name);
+  const match = nameMatch(name);
   const { files, folders, others } = entries;
-  if (isLast) {
-    return [...files, ...folders, ...others].filter((entry) => matches.test(entry));
+  const relevant = isLast ? [...files, ...folders, ...others] : [...folders, ...others];
+  if (relevant.some((entry) => match(entry) === undefined)) {
+    return undefined;
   }
-  return others.some((entry) => matches.test(entry))
-    ? undefined
-    : folders.filter((entry) => matches.test(entry));
+  const matches = (entry: string): boolean => match(entry) === true;
+  if (isLast) {
+    return relevant.filter(matches);
+  }
+  return others.some(matches) ? undefined : folders.filter(matches);
 }
 
 /** The files on disk that a wildcard project path matches, name by name (see `WildcardMatch`). */
@@ -166,7 +218,12 @@ export function matchWildcard(pattern: string, entriesAt: FolderEntriesAt): Wild
   if (pending.length > 0) {
     return { kind: "pending", folders: pending };
   }
-  return { kind: "paths", paths: found.length === 0 ? [pattern] : found.sort() };
+  // Code unit order: it is byte order wherever the order is fixed, as both differ in ASCII there.
+  const sorted = found.sort();
+  if (!isOrderFixed(sorted)) {
+    return UNKNOWN_MATCH;
+  }
+  return { kind: "paths", paths: sorted.length === 0 ? [pattern] : sorted };
 }
 
 /** The entries of each folder of a list of project paths, as a folder on disk holds them. */

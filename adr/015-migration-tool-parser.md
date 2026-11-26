@@ -1070,7 +1070,22 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   `unknown`); a link or other special entry that an earlier name matches leaves the word
   unknown. A pattern that matches nothing on disk stays the word itself, a missing file that
   an include passes over. The first design matched the listed files only and left a pattern
-  with no listed match unknown, which missed an ignored match that sets the generator.
+  with no listed match unknown, which missed an ignored match that sets the generator. What
+  make matches and in which order depends on its build and locale, which the tool cannot know:
+  the glob that make ships (macOS) matches one byte for `?` and `[…]`, glibc's glob (Linux)
+  one character in a UTF-8 locale, and both sort with `strcoll` (`B.mk` before `a.mk` in the
+  C locale, after it in an English one; `a.mk` before `a1.mk` in C only). So each name is
+  matched by UTF-8 byte and by character, and the word is unknown when the two differ for an
+  entry, or when two matches may sort apart (their first differing characters are not both
+  lower-case letters, both upper-case letters or both digits). The first design matched and
+  sorted by UTF-16 code unit, which is neither build's rule for a name that is not ASCII.
+- **A UTF-8 byte order mark is skipped as make skips it.** Make drops a BOM at the start of
+  every makefile it reads (`read.c`, "Skipping UTF-8 BOM in makefile"): the Makefile, a listed
+  include and an ignored one. The tool reads each without it (`makeText`,
+  `domain/make-line-ends.ts`, which maps the offsets back) and keeps it in the written file.
+  Before, `GEN := …` on the first line of a file with a BOM set a variable named `\uFEFFGEN`,
+  so the value of an ignored `.env` saved by a Windows editor was missed and the flags after it
+  renamed.
 - **Directive words end as make ends them.** A continuation is a blank before directive
   parsing (`-include\` then a new line is an include), and a directive word ends at any C
   `isspace` character: `include\vmk/a.mk` and `define\vGEN` are directives, while

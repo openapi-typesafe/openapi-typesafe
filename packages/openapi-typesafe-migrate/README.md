@@ -140,7 +140,11 @@ Makefile lines, after the expansion make gives it first (`$$(GEN)` in a template
 there, and `$$$$GEN`, read two `$` at a time from the left, a recipe's `$$GEN`). The files that `include`, `-include` and `sinclude` name are found as make finds them:
 the line's variables are expanded with the values set before it (`include $(MK)/tools.mk` after
 `MK := mk`), and a wildcard (`include mk/*.mk`, `$(wildcard mk/*.mk)`) reads the files on disk
-it matches, in order, ignored ones too. A
+it matches, in order, ignored ones too. Where make's match or order depends on how make was
+built or on its locale (names that differ in case or by `a.mk` against `a1.mk`, or a name that
+is not ASCII under `?` or `[…]`), the include is one the tool cannot read. A UTF-8 byte order
+mark at the start of a Makefile or an included file is skipped, as make skips it, and kept in
+the written file. A
 directive word continued on the next line (`-include\` then the file) or ended by another blank
 character is read as make reads it. A file that an include names and that is not on disk adds
 nothing, as in make, unless a rule of the Makefile, or one of make's built-in rules from a
