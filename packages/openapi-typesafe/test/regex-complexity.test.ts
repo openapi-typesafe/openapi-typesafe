@@ -1,7 +1,13 @@
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
-import { RECHECK_TEST_TIMEOUT_MS, regexLiterals, slowRegexes, sourceFilesUnder } from "./support/regex-complexity.js";
+import {
+  builtRegexes,
+  RECHECK_TEST_TIMEOUT_MS,
+  regexLiterals,
+  slowRegexes,
+  sourceFilesUnder,
+} from "./support/regex-complexity.js";
 
 /**
  * Every regular expression of the package's sources: many read text of any length from a
@@ -10,6 +16,18 @@ import { RECHECK_TEST_TIMEOUT_MS, regexLiterals, slowRegexes, sourceFilesUnder }
  * how each grows on its worst input, by its own steps, so the verdict is the same on any machine
  * (support/regex-complexity.ts). A new expression is checked as soon as it is written.
  */
+
+/**
+ * The expressions the sources build at run time, which recheck does not read. Both are one
+ * character class built from the identifier characters of a TypeScript version
+ * (`identifier-text.ts`): the start test reads one character, the global one matches one
+ * character at a time, so each takes time linear in its input. A new one fails this test until it
+ * is argued for here.
+ */
+const BUILT_REGEXES = [
+  ["domain/ir/identifier-text.ts", "new RegExp("],
+  ["domain/ir/identifier-text.ts", "new RegExp("],
+];
 const SOURCE_ROOT = fileURLToPath(new URL("../src/", import.meta.url));
 const SOURCES = sourceFilesUnder(SOURCE_ROOT);
 /**
@@ -28,6 +46,12 @@ describe("regular expressions of the sources", () => {
       expect(slowRegexes([path])).toEqual([]);
     },
   );
+
+  it("the sources build no regular expression at run time but the two character classes", () => {
+    const built = SOURCES.flatMap((path) => builtRegexes(path).map((line) => [relative(SOURCE_ROOT, path), line]));
+
+    expect(built).toEqual(BUILT_REGEXES);
+  });
 
   it("sourceFilesUnder finds the regular expressions of the scanning sources", () => {
     const literals = SOURCES.filter((path) => path.endsWith("url-secrets.ts")).flatMap(regexLiterals);

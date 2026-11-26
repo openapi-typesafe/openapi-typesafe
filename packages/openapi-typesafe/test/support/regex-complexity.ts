@@ -56,6 +56,26 @@ export function regexLiterals(path: string): string[] {
   return literals;
 }
 
+const REG_EXP = "RegExp";
+
+/**
+ * The regular expressions a source file builds at run time (`new RegExp(…)`, `RegExp(…)`), each
+ * as its first line: recheck reads only literals, so each of these is named and argued for.
+ */
+export function builtRegexes(path: string): string[] {
+  const source = parsed(path);
+  const built: string[] = [];
+  const visit = (node: ts.Node): void => {
+    const isCall = ts.isNewExpression(node) || ts.isCallExpression(node);
+    if (isCall && ts.isIdentifier(node.expression) && node.expression.text === REG_EXP) {
+      built.push(node.getText(source).split("\n")[0] ?? "");
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return built;
+}
+
 /** How the time of a regular expression literal grows: `safe`, or recheck's summary. */
 export function regexVerdict(literal: string): string {
   const flagsStart = literal.lastIndexOf("/");
