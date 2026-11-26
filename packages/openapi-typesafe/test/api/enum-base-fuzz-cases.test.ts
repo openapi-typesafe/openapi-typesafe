@@ -90,14 +90,33 @@ describe("--enum fuzz cases of retyped union variants", () => {
 });
 
 /**
- * Review round 6: the inline parts that type a place's values are read once per list, values and
- * form (`InlineCandidates`). A differential fuzz run found where each part of that key matters.
+ * The inline parts that type a place's values are read once per list, values and form
+ * (`InlineCandidates`). A differential fuzz run found where each part of that key matters, and a
+ * review where a part that lists a value in a `$ref` variant ends the parts read.
  */
 const withM = (m: unknown) => ({ properties: { m } });
 
 /** A const item after a union item: its literal form finds the enum the middle item prints. */
 const CONST_AFTER_UNION = {
   T5: { allOf: [withM({ anyOf: [{ enum: ["a"] }] }), withM({ enum: ["a"] }), withM({ const: "a" })] },
+};
+
+/**
+ * A `$ref` variant of an earlier item lists `d`: that part decides `d` at any rank, so the parts
+ * read for a later variant end there and `d` keeps the `$ref`'s enum, not the variant's own.
+ */
+const REF_VARIANT_BEFORE_ENUMS = {
+  E0: { enum: ["d"] },
+  T0: {
+    oneOf: [
+      {
+        allOf: [
+          { allOf: [{ properties: { n: { oneOf: [ref("E0")] } } }] },
+          { allOf: [{ properties: { n: { enum: ["a", "d"] } } }, { properties: { n: { enum: ["a"] } } }] },
+        ],
+      },
+    ],
+  },
 };
 
 /** A union item whose variants list a value the first item's enum types, and one it does not. */
@@ -116,5 +135,11 @@ describe("--enum inline parts read once per list, values and form", () => {
     const output = await generate(UNION_AFTER_ENUM, {});
 
     expect(output).toContain('m?: "a" | (T0M | null);');
+  });
+
+  it("openapiTS types a value a $ref variant lists by that $ref's enum", async () => {
+    const output = await generate(REF_VARIANT_BEFORE_ENUMS, {});
+
+    expect(output).toContain("n?: T0OneOf0N.a | E0;");
   });
 });
