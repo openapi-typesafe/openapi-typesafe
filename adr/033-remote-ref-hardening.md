@@ -425,26 +425,52 @@ What the modules find (the URL starts, the ranges) they read through a `ScannedL
 for each item. The one place where a string enters is `redactedText`, which `redactUrlSecrets`
 calls with the message; the one place a string leaves is the hidden text it builds.
 
+What these checks guard against: a contributor who writes, by mistake, a loop that reads the text
+again, or a pattern that reads more than it matches. They do not try to stop code written to beat
+them, such as a `RegExp` subclass with its own `exec`, a rule that hides a loop behind a getter, or
+work on copies of what the scan found (a list of ranges searched again for each range); review
+catches that. Within this model each check is plain and exact.
+
 What the count is worth depends on the patterns. Each pattern and character set the modules use is
-a named constant of `url-patterns.ts`. Its test (`free-text-reading.test.ts`) checks that each
-pattern has the `g` or `y` flag, and that an unbounded quantifier (`*`, `+`, `{n,}`) stands only in
-a global pattern, outside any group or lookaround, alone in its alternative, on the very class that
-a lookbehind at the start of that alternative refuses (`URL_STARTS`,
-`(?<![a-z\d+.-])[a-z][a-z\d+.-]+:`). Such a run can be entered only at its start, so a search tries
-it once for each run and reads it once; every other try reads a bounded number of characters. So
-the count holds what the regex engine reads, but for a fixed factor. A long run that has no such
-guard is a search for its end (`indexOfAny`), never a quantifier. A character set reads exactly up
-to the character it finds.
+a named constant of `url-patterns.ts`, which declares no class, and each is a plain `RegExp` or
+`CharacterClass` (its prototype is checked). Each pattern of url-patterns.ts and url-syntax.ts, and
+any regular expression literal in them or in the reading modules, must be rated safe by recheck
+(pinned 4.6.2, its pure JavaScript backend, seed 1), both by automata theory where it can and by
+its fuzzer, which also finds a bounded choice that blows up (`(?:a|a){0,22}b`). recheck rates one
+try of a pattern on one input; it does not see a pattern tried at every place of a long text, nor
+a try that reads past the end it reports. A shape rule (`pattern-shape.ts`, tested in
+`url-patterns.test.ts`) covers that: a quantifier applies to one character, class or escape, never
+to a group; a bounded one repeats at most 8 times; an unbounded one (`*`, `+`, `{n,}`) stands only
+in a global pattern that is not sticky, outside any group (so never in a lookaround), alone in its
+alternative, on a class that a lookbehind at the start of that alternative refuses, with at most
+one character, class or escape after it that shares no character with the run (`URL_STARTS`,
+`(?<![a-z\d+.-])[a-z][a-z\d+.-]+:`). A try enters such a run only at its start and reads at most
+one character past it, all before the end that the search counts, so the count holds what the
+engine reads, but for a fixed factor. A sticky test counts its match, or one character when it
+fails; it may not hold an unbounded run, since a failed try would then read the run and count one.
+A long run that has no such guard is a search for its end (`indexOfAny`), never a quantifier. A
+character set reads exactly up to the character it finds; a set of one literal (`@`) is found with
+`indexOf`.
 
 A test with the TypeScript checker (`reading-guard.ts`, run by `free-text-reading.test.ts`) holds
-the modules to that: no expression in them has the type `string`, `any` or `unknown`; no list of
-URL starts is an array; no regex literal, no `new RegExp`, no global that could read around the
+the reading modules to that: no expression in them holds text, which counts a string, a `String`
+object, a type parameter whose constraint is one, and a type that holds one (`string[]` from
+`split`, `[string, unknown][]` from `Object.entries`); none has the type `any` or `unknown`; no list
+of URL starts is an array; no regex literal, no `new RegExp`, no global that could read around the
 count (`String`, `Reflect`, `Function`), no `call`, `apply`, `bind` or `prototype`; no member of a
-pattern or a character set is read; no `ScannedText`, `ScannedList` or `CharacterClass` is built;
-a pattern comes from url-patterns.ts; `holds` takes a rule of url-syntax.ts; and
-`redactUrlSecrets` is exactly `return redactedText(message, urlSecretRanges);`. It checks 26 ways
-around the count, among them the 18 of the review, and each fails it for its reason. A test of
-`ScannedText` checks the list of its members, so a new method fails until its count is tested.
+pattern or a character set is read; no `ScannedText`, `ScannedList` or `CharacterClass` is built; a
+pattern comes from url-patterns.ts; they import only each other, url-patterns.ts, url-syntax.ts and
+scanned-text.ts; a rule of url-syntax.ts is only handed to `holds`, never called; and of
+`redactUrlSecrets` only the body, exactly `return redactedText(message, urlSecretRanges);`, is left
+out of the check, not its parameters or their defaults. url-syntax.ts is checked too, as the module
+of rules that get parts as strings: no `let` or `var`, no assignment or update, no import, and in a
+function no loop, no inner function, no regex literal, no spread, no member or index of a string,
+and no call but `URL.canParse`, so a rule reads each part once and keeps nothing. scanned-text.ts,
+which holds the text, is held to the list of the reads of text that its counted methods make
+(`boundary-guard.ts`), so a new read there fails until its cost is weighed. The test checks 50 ways
+around these rules, among them the 18 of the ninth review and the 10 that the tenth found missed,
+and each fails it for its reason. A test of `ScannedText` checks the list of its members, so a new
+method fails until its count is tested.
 
 The work tests repeat each of 41 units (a run with no end, many URL starts in one run, many `@`,
 `?` or marks, runs apart) to about 10,000 characters and to four times that, for the whole
@@ -549,14 +575,14 @@ URL: the schema argument, a `root` and a string source (`SCHEMA_SOURCE_INVALID`)
 `--redocly` (`CLI_FLAG_INVALID`), an API's `localRefRoot` (`CLI_CONFIG_INVALID`), and the `cwd` and
 `localRefRoot` options (`OPTION_INVALID`). Such a URL that does not parse (`C://[::1/x`) fails a
 location flag (`-o`, `--local-ref-root`, `--redocly`) with `CLI_LOCATION_INVALID`, as any URL that
-does not parse does (ADR-043, point 3), with the same hint. Each adds the hint from one place, `withDriveHint` in
-location-text.ts, so all say the same; each shows the location with the one-location rule, so a
-secret in it is hidden. `--redocly` with a URL that names no local file used to fail with
-`CLI_CONFIG_NOT_FOUND`, which hid that it was read as a URL; it now fails with `CLI_FLAG_INVALID`
-and says so, and one that does not parse fails with `CLI_LOCATION_INVALID` (`--redocly http://[::1/x
-is not a valid URL`), naming the flag, as `--local-ref-root` and `-o` now do. A refused root shows as it was
-written, as a refused `$ref` does, so its scheme keeps the case the user wrote (`S3://…`, not
-`s3://…`).
+does not parse does (ADR-043, point 3), with the same hint. Each adds the hint from one place,
+`withDriveHint` in location-text.ts, so all say the same; each shows the location with the
+one-location rule, so a secret in it is hidden. `--redocly` with a URL that names no local file used
+to fail with `CLI_CONFIG_NOT_FOUND`, which hid that it was read as a URL; it now fails with
+`CLI_FLAG_INVALID` and says so, and one that does not parse fails with `CLI_LOCATION_INVALID`
+(`--redocly http://[::1/x is not a valid URL`), naming the flag, as `--local-ref-root` and `-o` now
+do. A refused root shows as it was written, as a refused `$ref` does, so its scheme keeps the case
+the user wrote (`S3://…`, not `s3://…`).
 
 Free text reads such a URL as a bare `:/` whose authority does not parse, as rc.16 did, and the
 one-location rule reads a one-letter scheme the same way: its user info runs to the last `@` before
@@ -608,29 +634,42 @@ Loading random URLs as a `URL` root, a string root and a `$ref` (no network), re
 URLs, and YAML parse errors with URLs in long lines, leave none in the message, `details`, `cause`
 and `util.inspect` of the error.
 
-Speed (4 MB of text, this branch vs rc.16, one batch on one busy machine, the two run in turn,
-best of nine): text full of URLs with user info and a query 247 ms vs 171 ms (×1.44), as such an
-authority is checked with `URL.canParse`; `x://a ` 167 vs 179 ms; `http://a@b@c ` 225 vs 185 ms;
-plain prose 16 vs 11 ms; quoted URLs joined by commas 158 vs 184 ms; unpkg URLs with `@` in the
-path 74 vs 69 ms. Four shapes take more than 1.5 times as long, each for a leak that rc.16 left
-open:
+Speed (4 MB of text, this branch vs rc.16, the two run in turn in one batch, best of nine, on one
+busy machine; the tenth review's numbers where they are lower). Within 1.5 times: text full of URLs
+with user info and a query 248 vs 182 ms (×1.36, as such an authority is checked with
+`URL.canParse`), `x://a ` ×0.93, `http://a@b@c ` ×1.22, plain prose ×1.1 to ×1.4, `a?b ` ×1.2 to
+×1.7 (9 vs 7 ms), quoted URLs joined by commas ×0.86, unpkg URLs with `@` in the path ×1.07. The
+shapes that take longer, worst first, each with the leak its extra work closes:
 
-- `http:` repeated without a slash: 96 vs 20 ms. Both read each `http:` (800,000) as a URL
-  start. The branch also tells its kind with three sticky tests (a scheme the loader reads, a
-  special scheme, `file:`), since a special scheme reads `\` as `/` and a `file:` URL may have
-  no host, and it searches the text once more for read schemes glued to a word: rc.16 showed
-  `yhttp:host/x?key=SECRET` and `1http:\\host/x?key=SECRET`. The profile puts a fifth of the
-  time in those tests and the search, the rest in the counted reads and the start records, about
-  95 ns for each start.
-- `C:\a@b ` repeated: 75 vs 10 ms. rc.16 read no `:\` at all, so `node:\tok:SECRET@h/x` and
-  `s3:\\tok:SECRET@h/x` showed their secrets; now each `:\` (570,000) is checked for a drive, by
-  the scan and by the backstop, about 55 ns each time.
-- URLs joined by commas without a space (`http://h/a,http://h/b?x,`): 30 vs 14 ms. rc.16 read
-  the second URL as part of the first, so `http://h/a,http://tok:SECRET@h2/b` showed its secret;
-  now each unit has two URL starts in one run, and the backstop's query rule reads the run, about
-  100 ns more for each unit.
-- `a?b ` repeated: 11 vs 6 ms. The text has no URL, so the 5 ms are the backstop's searches for
-  marks over the whole text, which keep a query after any URL that the scan missed hidden.
+- `:/a@` repeated: 55 to 67 ms vs 7 ms (×9.3). rc.16 read no `:/` that is not `://`, so
+  `node:/tok:SECRET@h/x` showed its secret; now each `:/` (a million) is a URL start whose user
+  info is read and hidden, and the backstop reads each mark again.
+- `C:\a@b ` repeated: 75 to 82 vs 10 ms (×7.7), and `c:\\a@b ` 60 to 73 vs 9 to 11 ms (×6.5).
+  rc.16 read no `:\`, so `s3:\\tok:SECRET@h/x` showed; now each `:\` is checked for a drive, by
+  the scan and by the backstop, and a drive, also one escaped as JSON writes it, stays a path.
+- `1a://` repeated: 85 to 110 vs 18 to 22 ms (×6.3), `://` 104 to 149 vs 24 to 33 ms (×4.3), and
+  `http://[` 63 to 82 vs 15 to 18 ms (×4.3). Both read each of these URL starts. The branch also
+  runs the backstop over each mark, which hides a user info that the URL scan does not reach
+  (rc.16 showed `x://h/a?***#://tok:SECRET2@h`), and makes each read through the counted reader.
+  The profile shows no single cost: the start records, the counted reads and the garbage of the
+  matches each take a tenth to a sixth of the time.
+- `s3://a:\` repeated: 78 to 96 vs 15 to 20 ms (×5.0): two marks a unit, and the `:\` one is
+  checked for a drive, as above.
+- `http:` repeated without a slash: 96 to 116 vs 20 to 22 ms (×4.7). Both read each `http:`
+  (800,000) as a URL start. The branch also tells its kind with three sticky tests (a scheme the
+  loader reads, a special scheme, `file:`), since a special scheme reads `\` as `/` and a `file:`
+  URL may have no host, and it searches the text once more for read schemes glued to a word:
+  rc.16 showed `yhttp:host/x?key=SECRET` and `1http:\\host/x?key=SECRET`.
+- `LNws:/` repeated: 167 to 182 vs 46 to 61 ms (×3.6). rc.16 read no `:/` with one slash, so
+  `ws:/tok:SECRET@h` and `LNws:/tok:SECRET@h` showed; now each is a URL start and a mark.
+- URLs joined by commas without a space (`http://h/a,http://h/b?x,`): 30 to 37 vs 14 to 16 ms
+  (×2.4). rc.16 read the second URL as part of the first, so `http://h/a,http://tok:SECRET@h2/b`
+  showed its secret; now each unit has two URL starts in one run.
+
+Every shape takes at most about 180 ms at 4 MB, and the work tests show that each grows linearly.
+One cheap change with the same output was taken: a set of one literal character (`@`, `?`, `#`)
+is found with `indexOf` instead of its pattern. Others were tried in the profile and found none:
+the cost is spread over the work for each URL start and mark.
 
 A 20 MB YAML document with a parse error took 1.3 s vs 0.9 s in the last draft, peak heap
 +118 MB vs +217 MB. Text where every word looks like a URL with a secret (`x:/a@b?c`) takes about

@@ -49,8 +49,9 @@ flag whose URL does not parse (`http://[::1/x`, `C://[::1/x`) now fails with
 - `--local-ref-root` (before: `CLI_FLAG_INVALID`);
 - `-o` and an API's `output` (before: `CLI_OUTPUT_INVALID`).
 
-A URL that parses but names no fit location still fails with the flag's own code. A refused schema URL shows as it was written, its
-scheme in the case the user wrote it (`S3://…`), as a refused `$ref` does.
+A URL that parses but names no fit location still fails with the flag's own code. A refused schema
+URL shows as it was written, its scheme in the case the user wrote it (`S3://…`), as a refused
+`$ref` does.
 
 Where free text can not tell what a URL holds, more is hidden than the secrets:
 
