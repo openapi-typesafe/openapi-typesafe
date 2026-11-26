@@ -157,6 +157,24 @@ describe("migrateProject and an included file on disk that the project does not 
       "openapi-typescript",
     ],
     ["a name before a make reference", "GEN := npx openapi-typescript$(V)", "openapi-typescript"],
+    ["a path from a shell variable", "GEN := $$X/openapi-typescript", "$$X/openapi-typescript"],
+    ["a path from a make reference", "GEN := $(X)/openapi-typescript", "/openapi-typescript"],
+    [
+      "a path from a braced variable",
+      `GEN := $${braced("X")}/openapi-typescript`,
+      "/openapi-typescript",
+    ],
+    [
+      "a node_modules path from a shell variable",
+      "GEN := $$PWD/node_modules/.bin/openapi-typescript",
+      "$$PWD/node_modules/.bin/openapi-typescript",
+    ],
+    [
+      "a link to the binary",
+      "LINK := ln -s $$X/openapi-typescript bin/gen",
+      "$$X/openapi-typescript",
+    ],
+    ["a watched binary", "GEN := watchexec -- $$X/openapi-typescript", "$$X/openapi-typescript"],
     [
       "a name before a braced reference",
       `GEN := openapi-typescript${braced("V")} a`,

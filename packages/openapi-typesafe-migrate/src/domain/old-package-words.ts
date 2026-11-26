@@ -1,4 +1,5 @@
 import { NPM_SPECIFIER_PREFIX } from "./command-launchers.js";
+import { referenceEnd } from "./make-line-text.js";
 import type { ManualStep } from "./migration-findings.js";
 import { GENERATOR_COMMAND, oldPackageInNodeModules, PACKAGE_RENAMES } from "./package-names.js";
 import { argumentAssignments, holdsCommandLine, shellAssignments } from "./shell-assignments.js";
@@ -27,19 +28,55 @@ export function namesOldPackage(value: string): boolean {
   );
 }
 
-/** What starts an expansion of make or the shell, which ends a package name glued to it. */
-const EXPANSION_START = "$";
+const DOLLAR = "$";
+const PATH_SEPARATOR = "/";
+const CLOSING: Readonly<Record<string, string>> = { "(": ")", "{": "}" };
+/** A character of a shell variable name after `$` (`$NODE_BIN`), or of a masked make one. */
+const SHELL_NAME_RE = /[A-Za-z0-9_]/;
+
+/**
+ * Where the expansion that starts with the `$` at `start` of a word ends: `$(…)`, `${…}`, a
+ * shell variable (`$NODE_BIN`, after make's `$$` too: `$$PWD`), or `$` and one character.
+ */
+function expansionEnd(word: string, start: number): number {
+  const at = word[start + 1] === DOLLAR ? start + 2 : start + 1;
+  if (CLOSING[word[at] ?? ""] !== undefined) {
+    return referenceEnd(word, at - 1, word.length);
+  }
+  let end = at;
+  while (end < word.length && SHELL_NAME_RE.test(word[end] as string)) {
+    end++;
+  }
+  return Math.min(Math.max(end, at + 1), word.length);
+}
+
+/**
+ * Where the first expansion glued after name characters starts (`openapi-typescript$(V)`), or
+ * the word's length. An expansion at the start of the word or after a `/` is a folder of a
+ * path (`$NODE_BIN/openapi-typescript`, `$(BIN)/openapi-typescript`), so it does not end it.
+ */
+function gluedExpansionStart(word: string): number {
+  let textStart = 0;
+  for (let at = word.indexOf(DOLLAR); at !== -1; at = word.indexOf(DOLLAR, textStart)) {
+    if (at > textStart && word[at - 1] !== PATH_SEPARATOR) {
+      return at;
+    }
+    textStart = expansionEnd(word, at);
+  }
+  return word.length;
+}
 
 /**
  * The part of a word (as make and the shell part words) that names an original package, or
- * undefined when it names none. An expansion
- * glued to it ends the name (`openapi-typescript$(V)`, `…${EXT}`, `…$$V`, or a make expansion
- * that make-expansions.ts masked to `$___`): with the variable empty, it runs the generator. A
- * word that starts with one (`$$openapi`, the shell's variable in a recipe) names no package.
+ * undefined when it names none, for listed and ignored files alike. An expansion glued after
+ * name characters ends the name (`openapi-typescript$(V)`, `…${EXT}`, or a make expansion that
+ * make-expansions.ts masked to `$___`): with the variable empty, it runs the generator. An
+ * expansion before a `/` is a folder, so the path is read as any path is
+ * (`$$PWD/node_modules/.bin/openapi-typescript`). A word that is only an expansion
+ * (`$$openapi`, the shell's variable in a recipe) names no package.
  */
 export function oldPackageWord(word: string): string | undefined {
-  const at = word.indexOf(EXPANSION_START);
-  const name = at === -1 ? word : word.slice(0, at);
+  const name = word.slice(0, gluedExpansionStart(word));
   return namesOldPackage(name) ? name : undefined;
 }
 

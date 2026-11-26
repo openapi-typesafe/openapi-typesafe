@@ -2,13 +2,18 @@ import { describe, expect, it } from "vitest";
 import { MAKE, makeDryRun, migratedMakefile } from "../support/gnu-make.js";
 
 /**
- * Rule targets as GNU make reads them (`make -n`): the `%` of a pattern-specific variable.
- * The tool must rename exactly where make runs the generator.
+ * Rule targets and program paths, as GNU make reads them (`make -n`): the `%` of a
+ * pattern-specific variable, and a path whose folder is an expansion. The tool must rename
+ * exactly where make runs the generator, and report a path to its binary it cannot rename,
+ * never pass over it.
  */
 
 const GENERATOR = "npx openapi-typescript";
 const OTHER = "docker compose run app";
+const RECIPE = "gen:\n\t$(GEN) a.yaml -it\n";
 const MIGRATED_RECIPE = "\t$(GEN) a.yaml --immutable\n";
+/** What make prints when it runs the generator's binary from a folder. */
+const BINARY_RUN = "/openapi-typescript a.yaml -it";
 
 /** What `make -n -s` prints for the target `goal` of `text`, with `unlisted` beside it. */
 function makeOutput(
@@ -42,4 +47,45 @@ describe.skipIf(MAKE === undefined)("migrateProject and pattern-specific variabl
     const isRenamed = migrated.text.includes(MIGRATED_RECIPE);
     expect({ isRenamed, steps: migrated.steps }).toEqual({ isRenamed: isGenerator, steps: [] });
   });
+});
+
+/** Paths to the generator's binary whose folder is an expansion, in make's syntax. */
+const EXPANDED_FOLDERS = [
+  ["a make variable", "$(X)/openapi-typescript"],
+  ["a braced shell variable", "$${X}/openapi-typescript"],
+  ["a shell variable", "$$X/openapi-typescript"],
+  ["a shell variable before node_modules", "$$X/node_modules/.bin/openapi-typescript"],
+];
+
+describe.skipIf(MAKE === undefined)("migrateProject and a binary path behind an expansion", () => {
+  it.each(EXPANDED_FOLDERS)(
+    "migrateProject renames or reports a recipe that runs the binary from %s",
+    async (_, path) => {
+      const text = `gen:\n\t${path} a.yaml -it\n`;
+
+      const output = makeOutput(text, {});
+      const migrated = await migratedMakefile({ Makefile: text }, {});
+
+      expect(output).toContain(BINARY_RUN);
+      const isRenamed = migrated.text.includes("openapi-typesafe a.yaml --immutable");
+      expect(isRenamed || migrated.steps.some(({ kind }) => kind === "old-name-in-command")).toBe(
+        true,
+      );
+    },
+  );
+
+  it.each(EXPANDED_FOLDERS)(
+    "migrateProject keeps the flags after an ignored file that runs the binary from %s",
+    async (_, path) => {
+      const text = `GEN := ${OTHER}\n-include .env.local\n${RECIPE}`;
+      const unlisted = { ".env.local": `GEN := ${path}\n` };
+
+      const output = makeOutput(text, unlisted);
+      const migrated = await migratedMakefile({ Makefile: text }, unlisted);
+
+      expect(output).toContain(BINARY_RUN);
+      expect(migrated.text).toBe(text);
+      expect(migrated.steps.map(({ kind }) => kind)).toContain("ignored-file-names-package");
+    },
+  );
 });
