@@ -13,7 +13,7 @@ import {
   uniqueChains,
 } from "./make-chains.js";
 import type { MakeAssignment, MakeConditional } from "./make-lines.js";
-import { type MakeTargets, targetMatches } from "./make-rules.js";
+import { type MakeTargets, ruleTargetName, targetMatches } from "./make-rules.js";
 import { type MakePlace, MakeValueHistory } from "./make-value-history.js";
 
 /**
@@ -140,7 +140,9 @@ function assignmentsFor(
     if (isSkipped) {
       return [];
     }
-    const matches = (assignment.targets ?? []).map((written) => targetMatches(written, target));
+    const matches = (assignment.targets ?? []).map((written) =>
+      targetMatches(written, ruleTargetName(target)),
+    );
     const isSure = matches.includes("always");
     const isApplied = isSure || matches.includes("maybe");
     return isApplied ? [{ ...entry, isConditional: entry.isConditional || !isSure }] : [];

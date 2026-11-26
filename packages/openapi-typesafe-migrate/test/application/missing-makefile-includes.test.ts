@@ -101,6 +101,16 @@ describe("migrateProject and an -include of a file that is missing", () => {
     expect(result.files.get("Makefile")).toBe(project.Makefile.replace("-it", "--immutable"));
   });
 
+  // GNU make needs one character or more for the `%` of a pattern: `%.env` cannot make `.env`.
+  it("migrateProject passes over a missing file that a pattern could make only with no stem", async () => {
+    const text =
+      lines(DOCKER_COMPOSE, "-include .env") + SHELL_RECIPE + lines("%.env:", "\ttouch $@");
+
+    const result = await migrated({ Makefile: text });
+
+    expect(result.stepsOf("Makefile")).toEqual([]);
+  });
+
   it("migrateProject keeps the flags after an -include of a file on disk that it does not read", async () => {
     const text = lines(DOCKER_COMPOSE, "-include .env") + SHELL_RECIPE;
 
@@ -111,7 +121,7 @@ describe("migrateProject and an -include of a file that is missing", () => {
 
   it.each([
     ["the file", lines(".env:", "\tcp .env.example .env")],
-    ["a pattern", lines("%.env:", "\tcp $<.example $@")],
+    ["a pattern", lines("%env:", "\tcp $<.example $@")],
     ["make's match-anything pattern", lines("%:", "\t@:")],
     ["a reference", lines(`${use("ENV_FILE")}:`, "\ttouch $@")],
     ["a reference before parent folders", lines(`${use("OUT")}/../../.env:`, "\ttouch $@")],

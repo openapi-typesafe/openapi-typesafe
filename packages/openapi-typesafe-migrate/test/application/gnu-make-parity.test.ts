@@ -141,6 +141,8 @@ if (MAKE === undefined) {
 interface Outside {
   readonly home?: Readonly<Record<string, string>>;
   readonly unlisted?: Readonly<Record<string, string>>;
+  /** The target make builds, `gen` by default. */
+  readonly goal?: string;
 }
 
 /**
@@ -154,7 +156,7 @@ function makeRunsGenerator(
 ): boolean | undefined {
   const folder = folderWith({ ...INCLUDED, ...UNLISTED, ...outside.unlisted, Makefile: text });
   const env = { ...process.env, HOME: folderWith(outside.home ?? {}) };
-  const run = spawnSync(binary, ["-n", "-s", "gen"], {
+  const run = spawnSync(binary, ["-n", "-s", outside.goal ?? "gen"], {
     cwd: folder,
     encoding: "utf8",
     env,
@@ -269,5 +271,28 @@ describe.skipIf(MAKE === undefined)("migrateProject and files make reads from ou
       "variable-not-only-generator",
       "ignored-file-names-package",
     ]);
+  });
+});
+
+describe.skipIf(MAKE === undefined)("migrateProject and pattern-specific variables", () => {
+  it.each([
+    ["gen%", "gen", "gen"],
+    ["gen%", "genx", "genx"],
+    ["%.ts", ".ts", ".ts"],
+    ["%.ts", "a.ts", "a.ts"],
+    ["a%a", "aa", "aa"],
+    ["a%a", "aba", "aba"],
+    ["a\\%b%", "a\\%b1", "a%b1"],
+    ["a\\%b%", "ab1", "ab1"],
+    ["g%n%", "gen%", "gen%"],
+    ["a\\%b", "a\\%b", "a%b"],
+  ])("migrateProject reads %s for the target %s as make does", async (pattern, target, goal) => {
+    const text = `GEN := ${OTHER}\n${pattern}: GEN := ${GENERATOR}\n${target}:\n\t$(GEN) a.yaml -it\n`;
+
+    const isGenerator = makeRunsGenerator(MAKE ?? "", text, { goal });
+    const migrated = await migratedMakefile(text);
+
+    const isRenamed = migrated.text.includes(MIGRATED_RECIPE);
+    expect({ isRenamed, steps: migrated.steps }).toEqual({ isRenamed: isGenerator, steps: [] });
   });
 });

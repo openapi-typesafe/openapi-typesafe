@@ -444,3 +444,19 @@ describe("migrateMakefile and the escapes in evaluated text", () => {
     expect(migrated(text).text).toBe(text.replace("openapi-typescript", "openapi-typesafe"));
   });
 });
+describe("migrateMakefile and a quoted % in a target", () => {
+  it("migrateMakefile gives a variable set for a\\%b to the rule a\\%b, which make names a%b", () => {
+    const text = lines(
+      "GEN := grep",
+      "a\\%b: GEN := npx openapi-typescript",
+      "a\\%b:",
+      `\t${use("GEN")} a.yaml -it`,
+    );
+
+    const result = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+
+    expect(result.text).toBe(
+      text.replace("openapi-typescript", "openapi-typesafe").replace("-it", "--immutable"),
+    );
+  });
+});

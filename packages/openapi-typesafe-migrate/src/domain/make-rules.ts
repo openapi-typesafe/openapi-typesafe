@@ -9,34 +9,73 @@ import type { MakeRule } from "./make-lines.js";
  */
 
 /**
- * The first `%` in a target matches any text: a pattern rule or a pattern-specific variable.
- * Make reads a later `%` as itself (`find_percent` finds the first one only).
+ * The first unquoted `%` in a target matches any text of one character or more: a pattern rule
+ * or a pattern-specific variable. Make reads it with `find_percent`: a backslash before a `%`
+ * quotes it, backslashes before a `%` are halved, and the text after the pattern `%` is kept as
+ * written (`r%s\%` matches `rxs\%`). GNU make 4.3 and 4.4.1 give `gen%: V = 1` to `genx` and
+ * not to `gen`, and `a\%b%: X = 1` to `a%b1`.
  */
 const PATTERN = "%";
+const BACKSLASH = "\\";
 /** A reference in a written target: make expands it to names the tool does not know. */
 const REFERENCE = "$";
 
 /** Whether a written target names a target: surely, perhaps (a reference), or not. */
 export type TargetMatch = "always" | "maybe" | "never";
 
+/** A written target as make reads it: its text up to the pattern `%`, and the text after it. */
+interface ReadTarget {
+  readonly prefix: string;
+  /** The text after the pattern `%`, or undefined when the target has no pattern. */
+  readonly suffix: string | undefined;
+}
+
+/** The number of backslashes right before `index`. */
+function backslashesBefore(text: string, index: number): number {
+  let count = 0;
+  while (text[index - count - 1] === BACKSLASH) {
+    count++;
+  }
+  return count;
+}
+
+/** A written target read as make reads it (see `PATTERN`). */
+function readTarget(written: string): ReadTarget {
+  const parts: string[] = [];
+  let copied = 0;
+  for (let at = written.indexOf(PATTERN); at !== -1; at = written.indexOf(PATTERN, at + 1)) {
+    const backslashes = backslashesBefore(written, at);
+    parts.push(written.slice(copied, at - backslashes), BACKSLASH.repeat(backslashes >> 1));
+    copied = at + PATTERN.length;
+    if (backslashes % 2 === 0) {
+      return { prefix: parts.join(""), suffix: written.slice(copied) };
+    }
+    parts.push(PATTERN);
+  }
+  parts.push(written.slice(copied));
+  return { prefix: parts.join(""), suffix: undefined };
+}
+
+/** The name of a rule's written target: unquoted when it has no pattern, else as written. */
+export function ruleTargetName(written: string): string {
+  const { prefix, suffix } = readTarget(written);
+  return suffix === undefined ? prefix : written;
+}
+
 /**
  * Whether a target as written in an assignment (`gen`, `%.ts`, `$(TARGETS)`) names the target
- * `name` of a rule, written there with references too.
+ * `name` of a rule (as `ruleTargetName` gives it), written there with references too.
  */
 export function targetMatches(written: string, name: string): TargetMatch {
   if (written.includes(REFERENCE) || name.includes(REFERENCE)) {
     return "maybe";
   }
-  if (!written.includes(PATTERN)) {
-    return written === name ? "always" : "never";
+  const { prefix, suffix } = readTarget(written);
+  if (suffix === undefined) {
+    return prefix === name ? "always" : "never";
   }
-  const at = written.indexOf(PATTERN);
-  const prefix = written.slice(0, at);
-  const suffix = written.slice(at + PATTERN.length);
   const isMatch =
-    name.length >= prefix.length + suffix.length &&
-    name.startsWith(prefix) &&
-    name.endsWith(suffix);
+    name.length > prefix.length + suffix.length && name.startsWith(prefix) && name.endsWith(suffix);
   return isMatch ? "always" : "never";
 }
 
