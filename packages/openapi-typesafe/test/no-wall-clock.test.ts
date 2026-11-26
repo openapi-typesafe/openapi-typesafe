@@ -34,23 +34,63 @@ const CLOCK_SPELLINGS = [
   'performance["now"]();',
   "const { now } = performance;",
   "globalThis.performance.timeOrigin;",
+  'const p = Reflect.get(globalThis, "performance"); p.now();',
   'import { performance } from "node:perf_hooks";',
   'const hooks = require("perf_hooks");',
+  'const { performance: p } = await import("node:perf_hooks");',
   "new Date().getTime();",
+  "new (Date)();",
+  "new globalThis.Date();",
+  "const t = +new Date;",
   "Date();",
   "Date.now();",
   'Date["now"]();',
+  "globalThis.Date.now();",
+  'globalThis["Date"].now();',
+  "const D = Date; D.now();",
+  "const clocks = { at: Date };",
+  "Date.parse();",
+  "Date.parse(new Date().toISOString());",
+  "Date.UTC.call(null);",
   "process.uptime();",
+  'import { uptime } from "node:os"; uptime();',
   "process.hrtime.bigint();",
   "process.cpuUsage();",
+  "Temporal.Now.instant();",
+  "new Intl.DateTimeFormat().format();",
+  'console.time("run"); console.timeEnd("run");',
   'import { monotonicNow } from "../src/api/default-ports.js";',
 ];
 
+/** Spellings that compute a fixed time, or name `Date` where nothing is read. */
+const FIXED_TIMES = [
+  "const at = Date.UTC(2026, 0, 1);",
+  'const at = Date.parse("2026-01-01T00:00:00Z");',
+  "let at: Date | undefined;",
+  "const row = { Date: 1 };",
+  'const type = ts.factory.createTypeReferenceNode("Date");',
+  "// performance.now() is not called",
+];
+
+const TIMER_RACES = [
+  'import { setTimeout } from "node:timers/promises"; await Promise.race([run(), setTimeout(100)]);',
+  "await new Promise((resolve) => setTimeout(resolve, 100));",
+  "setInterval(check, 10);",
+  'const timers = require("timers");',
+];
+
+/** Whether a test file checks growth: those must not race a run against a timer either. */
+const isGrowthCheck = (path: string, text: string) =>
+  path.includes(`${join("test", "growth")}`) || text.includes("support/executed-blocks");
+
 describe("the tests of the package", () => {
-  it("the tests of the package read no clock", () => {
+  it("the tests of the package read no clock, and the growth checks start no timer", () => {
     const scripts = scriptsUnder(TEST_FOLDER).filter((path) => !GUARD_FILES.has(path));
 
-    const reads = scripts.flatMap((path) => clockReads(path, readFileSync(path, "utf8")));
+    const reads = scripts.flatMap((path) => {
+      const text = readFileSync(path, "utf8");
+      return clockReads(path, text, { isGrowthCheck: isGrowthCheck(path, text) });
+    });
 
     expect(reads).toEqual([]);
   });
@@ -59,9 +99,15 @@ describe("the tests of the package", () => {
     expect(clockReads("spelling.ts", text)).not.toHaveLength(0);
   });
 
-  it("clockReads finds no clock read in a fixed time or a comment", () => {
-    const text = "// performance.now() is not called\nconst at = Date.UTC(2026, 0, 1);";
-
+  it.each(FIXED_TIMES)("clockReads finds no clock read in %s", (text) => {
     expect(clockReads("fixed.ts", text)).toEqual([]);
+  });
+
+  it.each(TIMER_RACES)("clockReads of a growth check finds the timer in %s", (text) => {
+    expect(clockReads("race.ts", text, { isGrowthCheck: true })).not.toHaveLength(0);
+  });
+
+  it("clockReads of another test allows a timer", () => {
+    expect(clockReads("server.ts", "setTimeout(close, 10);")).toEqual([]);
   });
 });
