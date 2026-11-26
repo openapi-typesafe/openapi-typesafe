@@ -525,7 +525,10 @@ form the other schema admits it in:
   element, in a component or in an operation, also where the base is an array's `items` or a `$defs`
   entry (`NonNullable<…>[number]`). Each variant of a union there is read on its own: the members
   stay where any variant prints the enum. Where nothing is found, the value gets both forms too. A
-  callback that hands back the type it was given replaces nothing.
+  callback that hands back the type it was given replaces nothing. A copy of the type a callback
+  hands back (a spread, `structuredClone`, JSON, or a new TypeScript node of a legacy callback),
+  also inside a new union, is read by the enum it names: where the types it meets hold no enum it
+  gets literals (`"a" | null`), where they cannot be read both forms, and otherwise the members.
 - A schema that has both an `allOf` and an `enum` or `const` is typed by its values; its `allOf`
   is ignored, as upstream does. So such a part is read by its values too: a `const` next to
   `{ allOf: [$ref: Mode], enum: [a, b] }` gets the members of that part's enum, not of `Mode`.
@@ -544,7 +547,10 @@ form the other schema admits it in:
   `allOf` item's whole type (`allOf: [{ oneOf: [A, B] }, …]`, or a `$ref` to such a schema) and
   for a union inside a variant: its variants are variants of the place too. A later `allOf`
   item's enum value that an earlier item's union lists in a `$ref` variant takes that variant's
-  member (`{ allOf: [{ oneOf: [$ref: X, …] }, { enum: [x] }] }` is `(X | …) & X`). Where the
+  member (`{ allOf: [{ oneOf: [$ref: X, …] }, { enum: [x] }] }` is `(X | …) & X`). A variant
+  that a later item retypes gives the value the form the variant finally prints, so every item
+  agrees: in `allOf: [{ s: [a] }, { anyOf: [{ s: [a] }] }, { s: { oneOf: [$ref: Mode] } }]` the
+  first item and the variant both print `s?: Mode.a`. Where the
   values then print exactly as the union next to them, the place prints that type once:
   `{ allOf: [{ enum: [x] }], oneOf: [{ enum: [x] }] }` is `RootOneOf0`.
 - A base whose own values took the forms of its variants is printed in those forms, so a child

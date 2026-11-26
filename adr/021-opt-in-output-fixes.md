@@ -809,9 +809,14 @@ The rules, extending the amendment above:
    all where the base must be, both are kept (`PetMode.a | "a"`): an enum member and its literal
    intersect to `never`, and the union is right against either form. A result that is the same type
    (an IR copy, or the TypeScript node the callback was given, read back) replaces nothing and keeps
-   the node with its note. A callback that rebuilds the choice node itself into another type loses
-   the note, and that place keeps the members, as without any callback. A settled choice that keeps
-   its members is a plain reference again, without the note.
+   the node with its note. A copy that loses the note (`structuredClone`, JSON, a new TypeScript
+   node of a legacy callback, each also inside a new union) still names the chosen enum, so a
+   reference to an enum some choice of the pass chose is read by that name, not by node identity:
+   it takes literals where the parts it meets hold no enum, both forms where they cannot be told,
+   and keeps its members otherwise, which leaves the enum's own references (a property typed by the
+   enum, met by nothing) as they are. Its values are those it still lists, or the values of every
+   choice of that enum where the copy lost them too. A settled choice that keeps its members is a
+   plain reference again, without the note.
 3. A value is typed in the form the other part really has, the owner override included: a member's
    discriminator value takes the owner's enum member (`PetType.cat`) where the owner's enum is the
    one the property prints. `null` is named in the warning where the base does not admit it (a
@@ -821,11 +826,24 @@ The rules, extending the amendment above:
    (`PetMode.a | null`): TypeScript intersects it away, so the type is the same, and the printed
    output does not change for a warning.
 4. The bases are read only under `--enum` (only a TypeScript enum intersects with its own members
-   only), each schema once per place: a shared `visited` set per expansion, and the resolved
-   nodes, discriminator omissions, the expanded base lists, the steps into a property and the
-   decisions memoized per pass. A base list is shared only where no cycle cut reaches outside
-   it, and stepping into a place is lazy, so an `allOf` chain is read in linear time. The result
-   is the same.
+   only), each schema once per place: a shared `visited` set per expansion, and the resolved nodes,
+   discriminator omissions, the expanded base lists, the steps into a property and the decisions
+   memoized per pass. A base list is shared only where no cycle cut reaches outside it, and stepping
+   into a place is lazy, so an `allOf` chain is read in steps linear in its length, and so is a
+   chain whose every level intersects a union: a list keeps its variant parts as segments that point
+   to the segments of its lists, shared by reference (copying the groups below into each list cost
+   the square of the chain's length), and a segment two of its lists share is held once, so the
+   levels of a diamond over a union do not wrap it again. Two shapes take steps square in their
+   size, as their types do: a cycle of `allOf`s (no list of a cycle is shared between its places, so
+   each place reads each schema of the cycle once) and unions nested in unions (`oneOf > allOf >
+   oneOf …`: each place reads the variant groups and inline bases of every union around it). The
+   steps are counted (`SchemaContext.workMeter`, `NO_WORK_METER` outside tests) at the schemas
+   transformed, the bases expanded and listed, the steps into a place, the decisions read and the
+   variant segments, and tests check the growth from N to 4N: below 6 for the chains (plain, of
+   unions as items, of unions of their own), the diamonds (with and without `--enum`, over a union,
+   of unions) and a dense cycle (linear in the document, which grows with the square of the cycle),
+   below 20 for a closed diamond and nested unions (a square is 16, a cube 64). The result is the
+   same.
 5. With `discriminator-values` (opt-in): a declaration counts only if it allows exactly the
    discriminator's values; `null` is another value, a `const` is its value alone. The patches of
    one member from several owners compose into one property with the values of all of them,
@@ -868,7 +886,13 @@ The rules, extending the amendment above:
    `{ allOf: [{ oneOf: [$ref: X, { enum: [y] }] }, { enum: [x] }] }` is `(X | RootOneOf1) & X`
    (rc.15 and rc.16 printed the later item's own enum, `never`). The place's own union is a later
    part than its own keywords and `allOf` (its variants are typed without them), so its variants
-   decide there.
+   decide there. Each inline schema intersected at a place has a rank, a path of positions (its
+   own keywords first, then each `allOf` item in order, then the union's variants after the parts
+   of the schema that holds the union), and one decision gives a variant its printed form: the
+   first inline part that types the value at the variant's rank. A variant is listed as a target
+   in that form, so an earlier item and the variant agree when a later item retypes the variant:
+   `allOf: [{ s: [a] }, { anyOf: [{ s: [a] }] }, { s: { oneOf: [$ref: Mode] } }]` prints `Mode.a`
+   at the first item and at the variant (both were typed by the variant's own enum, `never`).
 8. A base typed at its own location whose own values took the forms of its unions' variants (rule
    6 at the base's place) is printed in those forms, so a child takes them too: each variant of that
    base (`BaseSchema.holder`, the base's pointer) gives the child's value its form, with the
@@ -902,6 +926,12 @@ Known limits, kept on purpose:
   extra literal that intersects away.
 - A value next to two bases of different forms (`Pet` prints the enum, `Pet2` a literal `"a"`, both
   `allOf` items) is `never` in every form; the place keeps the first base's members, as before.
+- Two shapes stay `never` as in rc.15 and rc.16: `allOf: [{ m: { oneOf: [{ enum: [c] }, $ref: E0]
+  } }, { m: { allOf: [{ const: c }, { enum: [a, c] }] } }]` (the second item's own `allOf` of a
+  `const` and an enum is typed by its values, against the first item's variants), and `allOf:
+  [$ref: EX], oneOf: [{ enum: [x] }]` (the place's union of an inline enum next to a `$ref` enum
+  base). Each needs its own form for a part the place does not read as a base; no corpus document
+  has either.
 
 Output changes against rc.16 (the release with the regressions): the cases above. Against rc.15:
 the excluded and replaced bases, and `discriminator-values` with `null` and with two owners, print
@@ -927,8 +957,8 @@ instance in the corpus (it runs no callbacks).
 Speed: a 22-level `allOf` diamond and a dense cycle of 9 schemas (each an `allOf` of all others)
 took minutes with rc.16 and take tens of milliseconds now (18 levels / 8 schemas: 2.7 s / 7.2 s
 in rc.16, 20 ms now). A 2,400-schema `allOf` chain under `--enum` takes 0.6 s in the CLI, as in
-rc.15 (0.5 s; rc.16 2 minutes), and a 24-level diamond closed into a cycle takes 15 ms; tests
-bound all of these at 5 s. Real documents under `--enum` (median of three): api.github.com
+rc.15 (0.5 s; rc.16 2 minutes), and a 24-level diamond closed into a cycle takes 15 ms (the
+tests count steps now, rule 4). Real documents under `--enum` (median of three): api.github.com
 1.8 s rc.15, 1.4 s rc.16, 1.3 s now; Microsoft Graph 5.0 / 6.0 / 5.6 s; cloudflare.com 3.1 /
 3.1 / 3.3 s; stripe.com 0.63 / 0.64 / 0.65 s. Peak memory on Microsoft Graph under `--enum`:
 1.11 GB rc.15, 1.15 GB rc.16, 1.12 GB now.
@@ -968,26 +998,44 @@ which were `never` against that variant.
 With the unions of `allOf` items and of variants read as variants, a child typed in the forms of
 its base's variants, repeated intersection members printed once, the choice note kept under a
 symbol, and an earlier item's `$ref` variant read where it lists a later item's value (rules 7 to
-9), the compat corpus prints exactly as the build above under all seven option sets (the
-defaults, `--fix all`, `--enum`, `--enum --fix all`, `--enum --enum-values --dedupe-enums`,
-`--enum --exclude-deprecated`, `--enum --conditional-enums --fix all`): none of these cases has an
-instance in it. Against rc.16, the properties whose type is `never` though not written so (a
-TypeScript walk of every exported type, six levels deep) never grow and drop in every `--enum`
-set that changes: 4,963 → 4,919 under `--enum`, 4,771 → 4,727 with `--exclude-deprecated`, 4,957
-→ 4,913 with `--enum-values --dedupe-enums`, 5,059 → 4,927 under `--enum --fix all` (each GitHub
-document loses 2, or 6 with `--fix all`); `--conditional-enums` prints as rc.16. The print-parity
-properties pass 30 runs in a row with random seeds (each of the four reported seeds pinned, and
--1299543768, an item's `anyOf` variant typed by the place's own `oneOf` variant).
-A child reads its fixed base's variant groups at every place, and the groups of each place's
-list were found by walking all of it; each place below a long `allOf` chain has a list of its
-own around the shared ones, so a 2,400-schema chain took 1.3 s instead of 0.8 s and a 4,800-schema
-chain with a union at its root ran out of stack. A list's groups are now joined from the cached
-groups of the lists it holds (a unit test counts one read of each list): the 2,400-schema chain
-takes 0.33 s (0.55 s in the build above), and the 4,800-schema chain with a root union 0.65 s, as
-in the build above. Real documents in the CLI under `--enum` (median of three, rc.15 / rc.16 /
-now): api.github.com 1.36 / 1.42 / 1.48 s; Microsoft Graph 5.1 / 5.3 / 5.3 s; stripe.com 1.03 /
-1.03 / 1.08 s; cloudflare.com 3.2 / 3.3 s for rc.15 / rc.16, and in three interleaved runs 4.75
-to 4.88 s for rc.16 and 4.84 to 5.02 s now (the machine slowed during the runs).
+9), the compat corpus prints exactly as the build above under all seven option sets (the defaults,
+`--fix all`, `--enum`, `--enum --fix all`, `--enum --enum-values --dedupe-enums`, `--enum
+--exclude-deprecated`, `--enum --conditional-enums --fix all`): none of these cases has an instance
+in it. Against rc.16, the properties whose type is `never` though not written so (a TypeScript walk
+of every exported type, six levels deep) never grow and drop in every `--enum` set that changes:
+4,963 → 4,919 under `--enum`, 4,771 → 4,727 with `--exclude-deprecated`, 4,957 → 4,913 with
+`--enum-values --dedupe-enums`, 5,059 → 4,927 under `--enum --fix all` (each GitHub document loses
+2, or 6 with `--fix all`); `--conditional-enums` prints as rc.16. The print-parity properties pass
+30 runs in a row with random seeds (each of the four reported seeds pinned, and -1299543768, an
+item's `anyOf` variant typed by the place's own `oneOf` variant). A child reads its fixed base's
+variant groups at every place, and the groups of each place's list were found by walking all of it;
+each place below a long `allOf` chain has a list of its own around the shared ones, so a
+2,400-schema chain took 1.3 s instead of 0.8 s and a 4,800-schema chain with a union at its root
+ran out of stack. A list's groups are now joined from the cached groups of the lists it holds (a
+unit test counts one read of each list). That join still copied the groups below into each list, so
+a chain whose every level holds a union took steps square in its length; the groups are now
+segments shared by reference (rule 4). The 2,400-schema chain takes 0.33 s (0.55 s in the build
+above), and the 4,800-schema chain with a root union 0.65 s, as in the build above. Real documents
+in the CLI under `--enum` (median of three, rc.15 / rc.16 / now): api.github.com 1.36 / 1.42 / 1.48
+s; Microsoft Graph 5.1 / 5.3 / 5.3 s; stripe.com 1.03 / 1.03 / 1.08 s; cloudflare.com 3.2 / 3.3 s
+for rc.15 / rc.16, and in three interleaved runs 4.75 to 4.88 s for rc.16 and 4.84 to 5.02 s now
+(the machine slowed during the runs).
+
+With the printed form of variants (rule 7), shared variant segments, a segment two lists share held
+once (rule 4) and the lost note read by the enum's name (rule 2), the compat corpus prints exactly
+as the build above under the five `--enum` sets, so the never-scan against rc.16 stays at the
+counts above (4,919, 4,727, 4,913, 4,927, and 0 with `--conditional-enums`). The parity properties
+draw a `$ref` to an enum in later `allOf` items and pass 30 runs in a row with random seeds, the
+two reviewer fuzz cases (21-45 and 23-13) and the patternProperties seeds 1688948567 and -873301231
+pinned (two empty enums `--dedupe-enums` joins print `A | A`, which origin/main joined into one).
+The growth tests count steps (rule 4); no test of the package reads a clock
+(`no-wall-clock.test.ts`), and the regular expressions that scan path keys, messages, raw callback
+types and Redocly's messages are checked by recheck (4.6.2, fixed seed). recheck found three of
+them quadratic: two of the raw-text reader of the settlement (an open string or comment searched
+for its end from each opening, and a run of spaces split two ways around `?`) and the collision
+message of Redocly (`Renamed (.+) to (.+)`); all now read in linear time, with the same matches on
+closed text. The counted steps also found a diamond of `allOf`s over a union quadratic (each level
+wrapped the union's segment again); it is linear now.
 
 ## Review trigger
 
