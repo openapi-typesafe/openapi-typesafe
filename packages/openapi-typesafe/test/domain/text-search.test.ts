@@ -43,4 +43,15 @@ describe("BackwardSearch", () => {
 
     expect([forward, text.readCount]).toEqual([3 + 3 + 2, 8 + 3 + 3]);
   });
+
+  it("before asked for the same position again reads nothing more", () => {
+    const text = new ScannedText("a@b@c");
+    const search = new BackwardSearch(text, USER_INFO_ENDS);
+    search.before(3);
+    const once = text.readCount;
+
+    const again = search.before(3);
+
+    expect([again, text.readCount]).toEqual([1, once]);
+  });
 });

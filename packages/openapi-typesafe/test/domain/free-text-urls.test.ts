@@ -8,13 +8,10 @@ import {
 } from "../../src/domain/free-text-urls.js";
 import { redactedText, type ScannedText } from "../../src/domain/scanned-text.js";
 import {
-  LINEAR_SHAPES,
-  LINEAR_TEXT_LENGTH,
-  LONGER_TEXT_FACTOR,
+  LINEAR_CASES,
   LONGER_TEXT_WORK_RATIO,
-  TWO_PART_SHAPES,
   WORK_PER_CHARACTER,
-  workOf,
+  workGrowth,
 } from "./linear-work.js";
 
 describe("redactUrlSecrets", () => {
@@ -183,26 +180,12 @@ describe("redactUrlSecrets", () => {
     expect(redactUrlSecrets(text)).toBe(text);
   });
 
-  it.each(LINEAR_SHAPES)(
-    "redactUrlSecrets reads a long run of %j a linear number of times",
-    (unit) => {
-      const redact = (read: ScannedText) => read.withHidden(urlSecretRanges(read));
-
-      const once = workOf(redact, unit, LINEAR_TEXT_LENGTH);
-      const longer = workOf(redact, unit, LONGER_TEXT_FACTOR * LINEAR_TEXT_LENGTH);
-
-      expect(once.work).toBeLessThanOrEqual(WORK_PER_CHARACTER * once.length);
-      expect(longer.work).toBeLessThanOrEqual(LONGER_TEXT_WORK_RATIO * once.work);
-    },
-  );
-
-  it.each(TWO_PART_SHAPES)(
-    "redactUrlSecrets reads a run of %j and then of %j a linear number of times",
+  it.each(LINEAR_CASES)(
+    "redactUrlSecrets reads a run of %j, then of %j, a linear number of times",
     (unit, trailer) => {
       const redact = (read: ScannedText) => read.withHidden(urlSecretRanges(read));
 
-      const once = workOf(redact, unit, LINEAR_TEXT_LENGTH, trailer);
-      const longer = workOf(redact, unit, LONGER_TEXT_FACTOR * LINEAR_TEXT_LENGTH, trailer);
+      const { once, longer } = workGrowth(redact, unit, trailer);
 
       expect(once.work).toBeLessThanOrEqual(WORK_PER_CHARACTER * once.length);
       expect(longer.work).toBeLessThanOrEqual(LONGER_TEXT_WORK_RATIO * once.work);
@@ -218,8 +201,7 @@ describe("redactUrlSecrets", () => {
         scannedUrlSecretRanges(read).filter((_range, index) => index % 2 === 0);
       const backUp = (read: ScannedText) => backedUpRanges(read, userInfoOnly(read));
 
-      const once = workOf(backUp, unit, LINEAR_TEXT_LENGTH);
-      const longer = workOf(backUp, unit, LONGER_TEXT_FACTOR * LINEAR_TEXT_LENGTH);
+      const { once, longer } = workGrowth(backUp, unit);
 
       expect(once.work).toBeLessThanOrEqual(WORK_PER_CHARACTER * once.length);
       expect(longer.work).toBeLessThanOrEqual(LONGER_TEXT_WORK_RATIO * once.work);

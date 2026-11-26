@@ -2,13 +2,10 @@ import { describe, expect, it } from "vitest";
 import { redactedText } from "../../src/domain/scanned-text.js";
 import { missedUrlSecretRanges } from "../../src/domain/url-secret-backstop.js";
 import {
-  LINEAR_SHAPES,
-  LINEAR_TEXT_LENGTH,
-  LONGER_TEXT_FACTOR,
+  LINEAR_CASES,
   LONGER_TEXT_WORK_RATIO,
-  TWO_PART_SHAPES,
   WORK_PER_CHARACTER,
-  workOf,
+  workGrowth,
 } from "./linear-work.js";
 
 function hiddenByBackstop(text: string): string {
@@ -66,24 +63,10 @@ describe("missedUrlSecretRanges", () => {
     expect(hiddenByBackstop(text)).toBe(expected);
   });
 
-  it.each(LINEAR_SHAPES)(
-    "missedUrlSecretRanges reads a long run of %j a linear number of times",
-    (unit) => {
-      const once = workOf(missedUrlSecretRanges, unit, LINEAR_TEXT_LENGTH);
-      const longer = workOf(missedUrlSecretRanges, unit, LONGER_TEXT_FACTOR * LINEAR_TEXT_LENGTH);
-
-      expect(once.work).toBeLessThanOrEqual(WORK_PER_CHARACTER * once.length);
-      expect(longer.work).toBeLessThanOrEqual(LONGER_TEXT_WORK_RATIO * once.work);
-    },
-  );
-
-  it.each(TWO_PART_SHAPES)(
-    "missedUrlSecretRanges reads a run of %j and then of %j a linear number of times",
+  it.each(LINEAR_CASES)(
+    "missedUrlSecretRanges reads a run of %j, then of %j, a linear number of times",
     (unit, trailer) => {
-      const scan = missedUrlSecretRanges;
-
-      const once = workOf(scan, unit, LINEAR_TEXT_LENGTH, trailer);
-      const longer = workOf(scan, unit, LONGER_TEXT_FACTOR * LINEAR_TEXT_LENGTH, trailer);
+      const { once, longer } = workGrowth(missedUrlSecretRanges, unit, trailer);
 
       expect(once.work).toBeLessThanOrEqual(WORK_PER_CHARACTER * once.length);
       expect(longer.work).toBeLessThanOrEqual(LONGER_TEXT_WORK_RATIO * once.work);
