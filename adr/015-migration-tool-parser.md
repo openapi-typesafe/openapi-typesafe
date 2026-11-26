@@ -1121,9 +1121,13 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   with nothing to migrate, ignored and missing include files among them, and wants no change
   and no step. `gnu-make-parity.test.ts` runs GNU make 4 (`make -n`) on 160 seeded Makefiles
   that mix the directive and include forms, ignored files on disk too, and wants the flag
-  renamed exactly where make runs the generator; it is skipped without GNU make 4 (`GNU_MAKE`
-  names a binary); its forms include ignored files that only a pattern matches, and a second
-  set reads a home-folder file and an ignored file that names the generator.
+  renamed exactly where make runs the generator; without GNU make 4 it is skipped and prints
+  why (`GNU_MAKE` names a binary). CI runs it in the `test` and `coverage` jobs on
+  `ubuntu-latest` (Ubuntu 24.04, GNU make 4.3); the macOS and Windows jobs skip it. Its forms
+  include ignored files that only a pattern matches and files with a BOM, and a second set
+  reads a home-folder file, an ignored file that names the generator, and patterns that may
+  match a name that is not ASCII, where the tool must keep the flags whatever this make
+  matches.
   `dockerfile-onbuild.test.ts` pairs every mix of exec and shell form, triggered and plain, in
   both orders, against the BuildKit rule. `node-project-files.test.ts` reads a real named pipe
   (skipped on Windows, which has none), a folder, a link out of the project and a file over the

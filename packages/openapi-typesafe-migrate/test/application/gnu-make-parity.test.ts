@@ -17,7 +17,8 @@ import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
  * then a new line, `override\vX`). Here GNU make itself runs `make -n` on seeded Makefiles that
  * mix those forms, and the tool must rename the generator's flag exactly where make runs the
  * generator, and change nothing where make runs another program. Without GNU make 4 or later
- * (macOS ships 3.81, Windows has none) the test is skipped; `GNU_MAKE` names another binary.
+ * (macOS ships 3.81, Windows has none) the test is skipped and prints why; `GNU_MAKE` names
+ * another binary. CI runs it on Ubuntu, whose make is GNU make 4.
  */
 const SEED = 4;
 const MAKEFILE_COUNT = 160;
@@ -27,6 +28,7 @@ const GNU_MAKE_4_RE = /^GNU Make [4-9]/;
 const NO_RULE_ERROR = "No rule to make target";
 
 const GENERATOR = "npx openapi-typescript";
+const BOM = "\uFEFF";
 /**
  * The generator as an ignored file sets it: through a variable, as a file that names an old
  * package itself is not read for values (ignored-sources.ts).
@@ -42,15 +44,22 @@ const MIGRATED_RECIPE = "\t$(GEN) a.yaml --immutable\n";
 const INCLUDED: Readonly<Record<string, string>> = {
   "mk/generator.mk": `GEN := ${GENERATOR}\n`,
   "mk/other.mk": `GEN := ${OTHER}\n`,
+  // Make drops a UTF-8 byte order mark at the start of each file it reads.
+  "mk/bom-generator.mk": `${BOM}GEN := ${GENERATOR}\n`,
+  "mk/bom-other.mk": `${BOM}GEN := ${OTHER}\n`,
 };
 const includedFile = (value: string): string =>
   value === GENERATOR ? "mk/generator.mk" : "mk/other.mk";
+const markedFile = (value: string): string =>
+  value === GENERATOR ? "mk/bom-generator.mk" : "mk/bom-other.mk";
 /** Files on disk that the project does not list, as `.gitignore` leaves an `.env` out. */
 const UNLISTED: Readonly<Record<string, string>> = {
   ".env.generator": `GEN := ${IGNORED_GENERATOR}\n`,
   ".env.other": `GEN := ${OTHER}\n`,
   "lib/g-local.mk": `GEN := ${IGNORED_GENERATOR}\n`,
   "lib/o-local.mk": `GEN := ${OTHER}\n`,
+  ".env.bom-generator": `${BOM}GEN := ${IGNORED_GENERATOR}\n`,
+  ".env.bom-other": `${BOM}GEN := ${OTHER}\n`,
 };
 const unlistedFile = (value: string): string =>
   value === GENERATOR ? ".env.generator" : ".env.other";
@@ -89,6 +98,8 @@ const FORMS: readonly ((value: string) => string)[] = [
   (value) => `sinclude $(wildcard ./${unlistedFile(value)})`,
   (value) => `-include $(wildcard ${unlistedPattern(value)})`,
   (value) => `include ${unlistedPattern(value)}`,
+  (value) => `include ${markedFile(value)}`,
+  (value) => `-include .env.bom-${value === GENERATOR ? "generator" : "other"}`,
   (value) => `-include\\\n${unlistedPattern(value)} $(wildcard ${includedFile(value)})`,
 ];
 
@@ -127,6 +138,14 @@ function gnuMake(): string | undefined {
 
 const MAKE = gnuMake();
 const folders: string[] = [];
+
+// A skip must be seen: a run without GNU make 4 checks none of the cases here, and says so.
+if (MAKE === undefined) {
+  process.stderr.write(
+    `GNU make parity skipped: "${process.env.GNU_MAKE ?? "make"}" is not GNU make 4 or later. ` +
+      "Set GNU_MAKE to the path of one to run it.\n",
+  );
+}
 
 /** Files beside the seeded ones: in the home folder, and more ignored files in the project. */
 interface Outside {
@@ -230,6 +249,22 @@ describe.skipIf(MAKE === undefined)("migrateProject and files make reads from ou
     expect(migrated.text).toBe(text);
     expect(kindsOf(migrated.steps)).toEqual(["variable-not-only-generator"]);
   });
+
+  it.each([["-include lib/?.mk"], ["-include lib/??.mk"]])(
+    "migrateProject keeps the flags after %s, which may match a non-ASCII name",
+    async (include) => {
+      const text = `GEN := ${OTHER}\n${include}\n${RECIPE}`;
+      // Two bytes in UTF-8: make's own glob matches `??`, glibc's in a UTF-8 locale matches `?`.
+      const unlisted = { "lib/\u00e9.mk": `GEN := ${GENERATOR}\n` };
+
+      const isGenerator = makeRunsGenerator(MAKE ?? "", text, { unlisted });
+      const migrated = await migratedMakefile(text, { ...UNLISTED, ...unlisted });
+
+      expect(typeof isGenerator).toBe("boolean");
+      expect(migrated.text).toBe(text);
+      expect(kindsOf(migrated.steps)).toEqual(["variable-not-only-generator"]);
+    },
+  );
 
   it("migrateProject keeps the flags after an ignored file that names the generator", async () => {
     const text = `GEN := ${OTHER}\n-include .env.local\n${RECIPE}`;
