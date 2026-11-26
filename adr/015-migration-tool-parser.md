@@ -1114,10 +1114,29 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   (`domain/make-read-items.ts`); each read takes its group. The earlier code filtered all
   commands for each read, which grew with files times commands. The groups of linked files
   merge the smaller one into the larger (`application/linked-files.ts`).
-- **Guards for the class.** `makefile-growth.test.ts` times Makefile shapes at 1, 4 and 16
-  times a size, the fastest of 5 runs each, and fails when the largest takes more than 100
-  times the smallest (linear growth gives 16, square growth 256); a shape places many small
-  included files alone, after the plan. `nothing-to-migrate.test.ts` migrates seeded projects
+- **Guards for the class: work counts, not clocks.** The package's tests read no clock (the
+  owner's rule: CI on a busy machine must not flake), and `test/no-wall-clock.test.ts` fails
+  when a test file names one. The functions whose work grows with the input take a
+  `WorkMeter` (`domain/work-meter.ts`, `add(steps)`), which production leaves at
+  `NO_WORK_METER`: the line reader counts the characters it scans for line ends and comments,
+  the value history its entries and search steps, the include reader its offset searches, the
+  planner and the link groups their steps, the URL credential, script block and line number
+  searches the characters or steps they pass. `makefile-growth.test.ts` and the include chain
+  test count the steps of each shape at N and 4N with `test/fakes/counting-work-meter.ts` and
+  fail when they grow 6 times or more (linear growth gives 4, square growth 16). Each guard
+  fails on a quadratic mutant of the function it counts: a comment search to the end of the
+  text, a linear history or segment search, eval or value reading from the start at each
+  include, one included file per read round, groups merged without size order. The time a
+  regular expression takes is not counted by a meter, so the files the URL, script block,
+  command and catalog migrations import are checked by `test/support/regex-complexity.ts`:
+  it collects every regular expression literal of the import closure and wants recheck
+  (4.6.2, pure JavaScript backend, fixed seed, no timeout) to call each one safe. It found two
+  quadratic ones on those paths, which are now loops: the blanks before a `[` of a workflow
+  expression (`domain/workflow-expressions.ts`) and the Windows path test of a program
+  (`domain/program-paths.ts`). A read round that finds nothing new now fails with
+  `MakefileReadStalledError` (`application/makefile-read-context.ts`) instead of reading
+  forever; a mutant that drops a round's unlisted files fails in seconds, where it hung the
+  test run before. `nothing-to-migrate.test.ts` migrates seeded projects
   with nothing to migrate, ignored and missing include files among them, and wants no change
   and no step. `gnu-make-parity.test.ts` runs GNU make 4 (`make -n`) on 160 seeded Makefiles
   that mix the directive and include forms, ignored files on disk too, and wants the flag
@@ -1132,9 +1151,9 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   both orders, against the BuildKit rule. `node-project-files.test.ts` reads a real named pipe
   (skipped on Windows, which has none), a folder, a link out of the project and a file over the
   size bound. Each fails on the rc.16 code, and the pipe, home folder, ignored old name and
-  ignored wildcard match tests fail on the first design of this review too. The earlier timing tests
-  had one fixed size, below where the square growth showed, and the earlier include,
-  directive and trigger tests used the written forms one at a time.
+  ignored wildcard match tests fail on the first design of this review too. The earlier
+  timing tests had one fixed size, below where the square growth showed, and the earlier
+  include, directive and trigger tests used the written forms one at a time.
 - **Known gaps.** Make also looks for a missing relative path in the `-I` folders and in
   system folders such as `/usr/local/include`; the tool looks in the project only, as a
   project's build does not depend on those. A rule that only eval text defines is not seen,
