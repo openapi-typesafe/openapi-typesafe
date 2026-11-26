@@ -1116,17 +1116,23 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   merge the smaller one into the larger (`application/linked-files.ts`).
 - **Guards for the class: work counts, not clocks.** The package's tests read no clock (the
   owner's rule: CI on a busy machine must not flake), and `test/no-wall-clock.test.ts` fails
-  when a test file names one. The functions whose work grows with the input take a
-  `WorkMeter` (`domain/work-meter.ts`, `add(steps)`), which production leaves at
-  `NO_WORK_METER`: the line reader counts the characters it scans for line ends and comments,
-  the value history its entries and search steps, the include reader its offset searches, the
-  planner and the link groups their steps, the URL credential, script block and line number
-  searches the characters or steps they pass. `makefile-growth.test.ts` and the include chain
-  test count the steps of each shape at N and 4N with `test/fakes/counting-work-meter.ts` and
-  fail when they grow 6 times or more (linear growth gives 4, square growth 16). Each guard
-  fails on a quadratic mutant of the function it counts: a comment search to the end of the
-  text, a linear history or segment search, eval or value reading from the start at each
-  include, one included file per read round, groups merged without size order. The time a
+  when a test file names one. Work is counted by V8 itself, so production code carries no
+  counter: `test/work-growth.test.ts` runs each slow shape of `test/support/growth-cases.ts`
+  in a child Node process (`--single-threaded --random-seed=1`, type stripping, a resolve hook
+  from `.js` to `.ts`), which counts at N and 4N the calls of every block of `src` with precise
+  coverage (`Profiler.takePreciseCoverage`, call counts) and the bytes it allocates with the
+  sampling heap profiler. Either count growing 6 times or more fails (linear growth gives 4,
+  square growth 16). With one thread both counts are the same on every run; with V8's worker
+  threads the block counts moved by about 0.35 % under load. The 18 shapes take about 12 s of
+  CPU in all; the test runs them concurrently. Two memory tests run 30,000 assignments before a
+  generator command and 150 includes of 200 lines with `--max-old-space-size=256`.
+  `forward-search.test.ts` counts the searches of 200,000 `$${` with no `}`: one. Each guard
+  fails on the quadratic mutants of the reviews: a map copy at every assignment, a forward
+  search not kept, a linear history search, a spread or join of every value at every
+  assignment, a split of every text in the read context. Precise coverage counts JavaScript
+  blocks, not work inside built-ins: repeated `indexOf` or regular expression scans that
+  allocate nothing are not seen. The recheck guard below covers the expressions, and the
+  sampled bytes cover copies; a loop of plain built-in searches is left to review. The time a
   regular expression takes is not counted by a meter, so the files the URL, script block,
   command and catalog migrations import are checked by `test/support/regex-complexity.ts`:
   it collects every regular expression literal of the import closure and wants recheck
@@ -1169,6 +1175,23 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   ignored wildcard match tests fail on the first design of this review too. The earlier
   timing tests had one fixed size, below where the square growth showed, and the earlier
   include, directive and trigger tests used the written forms one at a time.
+- **Pattern targets, old names glued to expansions, wildcard order and forms (fourth review).**
+  The `%` of a pattern target needs a stem of one character or more, so `gen%:` sets nothing
+  for `gen` and `%.env` cannot make `.env`; a backslash quotes a `%` and backslashes before a
+  `%` are halved, as make's `find_percent` reads them (parity cases on make 4.3 and 4.4.1). One
+  rule reads the words that name an old package, in listed and in ignored files
+  (`oldPackageWord`): an expansion glued to a word ends the name, so `openapi-typescript$(V)`
+  gives a manual step instead of nothing, and `$$openapi` in a recipe names nothing; an ignored
+  file is read with its continued lines joined, as make reads it. Only digits sort the same way
+  in every locale (Lithuanian sorts `y` before `j`, Estonian `z` before `t`, Czech `ch` after
+  `h`), so other files of one wildcard are read in byte order and are unknown only when their
+  order can change what make reads (`domain/make-include-order.ts`): two set one variable, one
+  sets a variable the other names outside its recipes, both have a rule for one target, or one
+  includes a file or evaluates text. The names that matter are read from the files, not from
+  the generator command, which is found after the includes are read; so two files that set one
+  unrelated variable still make the line unknown. Class forms that glob implementations read
+  differently (`[]a]`, `[!]]`, `[\]]`, `[a\-z]`, `[[:alpha:]]`, an unclosed `[` with another
+  wildcard) make a wildcard unknown.
 - **Known gaps.** Make also looks for a missing relative path in the `-I` folders and in
   system folders such as `/usr/local/include`; the tool looks in the project only, as a
   project's build does not depend on those. A rule that only eval text defines is not seen,
