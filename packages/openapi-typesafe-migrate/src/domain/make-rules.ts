@@ -8,11 +8,13 @@ import type { MakeRule } from "./make-lines.js";
  * the rule, so such a list may name any target: the tool does not compute it.
  */
 
-/** `%` in a target matches any text: a pattern rule or a pattern-specific variable. */
+/**
+ * The first `%` in a target matches any text: a pattern rule or a pattern-specific variable.
+ * Make reads a later `%` as itself (`find_percent` finds the first one only).
+ */
 const PATTERN = "%";
 /** A reference in a written target: make expands it to names the tool does not know. */
 const REFERENCE = "$";
-const SPECIAL_CHARACTERS_RE = /[.*+?^${}()|[\]\\]/g;
 
 /** Whether a written target names a target: surely, perhaps (a reference), or not. */
 export type TargetMatch = "always" | "maybe" | "never";
@@ -28,8 +30,14 @@ export function targetMatches(written: string, name: string): TargetMatch {
   if (!written.includes(PATTERN)) {
     return written === name ? "always" : "never";
   }
-  const parts = written.split(PATTERN).map((part) => part.replace(SPECIAL_CHARACTERS_RE, "\\$&"));
-  return new RegExp(`^${parts.join(".*")}$`).test(name) ? "always" : "never";
+  const at = written.indexOf(PATTERN);
+  const prefix = written.slice(0, at);
+  const suffix = written.slice(at + PATTERN.length);
+  const isMatch =
+    name.length >= prefix.length + suffix.length &&
+    name.startsWith(prefix) &&
+    name.endsWith(suffix);
+  return isMatch ? "always" : "never";
 }
 
 /** What the rules of a Makefile say about where a text is and which targets need which. */
