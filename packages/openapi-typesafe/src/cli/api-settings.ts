@@ -75,9 +75,14 @@ function hasSetting(settings: ApiSettings, name: string): boolean {
   return settingKey(settings, name) !== undefined;
 }
 
+/** The key of the setting `name` as the user wrote it; in kebab-case when it is absent. */
+function writtenKey(settings: ApiSettings, name: string): string {
+  return settingKey(settings, name) ?? kebabCase(name);
+}
+
 /** `CLI_CONFIG_INVALID` for the setting `name` of an API, named as the user wrote it. */
 function invalidSetting(apiName: string, settings: ApiSettings, name: string, expected: string) {
-  const key = settingKey(settings, name) ?? kebabCase(name);
+  const key = writtenKey(settings, name);
   return cliError(
     "CLI_CONFIG_INVALID",
     `API ${apiName}: \`${key}\` in x-openapi-ts must be ${expected}`,
@@ -159,7 +164,7 @@ function invalidLocalRefRoot(
 ): Error {
   // Only a URL can fail to parse: a path always resolves.
   if (typeof value === "string" && parseLocationUrl(value, configRoot) === undefined) {
-    const key = settingKey(settings, LOCAL_REF_ROOT_SETTING) ?? LOCAL_REF_ROOT_SETTING;
+    const key = writtenKey(settings, LOCAL_REF_ROOT_SETTING);
     return new ApiFailure(apiName, unparsedLocationError(`\`${key}\``, value));
   }
   const expected = withDriveHint(LOCAL_ROOT_EXPECTED, value);
