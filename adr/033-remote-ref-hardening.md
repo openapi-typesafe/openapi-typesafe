@@ -573,9 +573,15 @@ slash, is no longer read as a Windows path. The rule serves every location, so e
 URL: the schema argument, a `root` and a string source (`SCHEMA_SOURCE_INVALID`), a `$ref`
 (`SCHEMA_REF_FORBIDDEN`), `-o` and an API's `output` (`CLI_OUTPUT_INVALID`), `--local-ref-root` and
 `--redocly` (`CLI_FLAG_INVALID`), an API's `localRefRoot` (`CLI_CONFIG_INVALID`), and the `cwd` and
-`localRefRoot` options (`OPTION_INVALID`). Such a URL that does not parse (`C://[::1/x`) fails a
-location flag (`-o`, `--local-ref-root`, `--redocly`) with `CLI_LOCATION_INVALID`, as any URL that
-does not parse does (ADR-043, point 3), with the same hint. Each adds the hint from one place,
+`localRefRoot` options (`OPTION_INVALID`). Such a URL that does not parse (`C://[::1/x`) fails
+every location of the CLI with `CLI_LOCATION_INVALID` (exit 2) and the same hint, as any URL that
+does not parse does (ADR-043, point 3): the schema argument, stdin, an API's `root`, `-o` and an
+API's `output`, `--local-ref-root` and an API's `localRefRoot`, and `--redocly`. rc.16 failed the
+schema argument, stdin and a `root` written so with `SCHEMA_LOAD_FAILED` (exit 3) and showed the
+user info (`u:p`), and an API's `localRefRoot` failed with `CLI_CONFIG_INVALID`. In the Node API it
+fails a string, stream or `Buffer` source with `SCHEMA_SOURCE_INVALID`, and the `cwd` and
+`localRefRoot` options with `OPTION_INVALID`, each with the hint. drive-hint-locations.test.ts
+runs every location input of both with `C://u:…@[::1/x`. Each adds the hint from one place,
 `withDriveHint` in location-text.ts, so all say the same; each shows the location with the
 one-location rule, so a secret in it is hidden. `--redocly` with a URL that names no local file used
 to fail with `CLI_CONFIG_NOT_FOUND`, which hid that it was read as a URL; it now fails with
@@ -635,36 +641,38 @@ URLs, and YAML parse errors with URLs in long lines, leave none in the message, 
 and `util.inspect` of the error.
 
 Speed (4 MB of text, this branch vs rc.16, the two run in turn in one batch, best of nine, on one
-busy machine; the tenth review's numbers where they are lower). Within 1.5 times: text full of URLs
-with user info and a query 248 vs 182 ms (×1.36, as such an authority is checked with
-`URL.canParse`), `x://a ` ×0.93, `http://a@b@c ` ×1.22, plain prose ×1.1 to ×1.4, `a?b ` ×1.2 to
-×1.7 (9 vs 7 ms), quoted URLs joined by commas ×0.86, unpkg URLs with `@` in the path ×1.07. The
-shapes that take longer, worst first, each with the leak its extra work closes:
+busy machine). Each ratio is the range of six such batches, three of the eleventh review and three
+of this branch, since the load of the machine moves each run. Within 1.6 times: text full of URLs
+with user info and a query ×1.3 to ×1.6 (about 240 vs 165 ms, as such an authority is checked with
+`URL.canParse`), `x://a ` ×1.0 to ×1.2, `http://a@b@c ` ×1.2 to ×1.4, plain prose ×1.1 to ×1.2,
+`a?b ` ×1.3 to ×1.5 (8 vs 6 ms), quoted URLs joined by commas ×0.86, unpkg URLs with `@` in the
+path ×1.07. The shapes that take longer, worst first, each with the leak its extra work closes:
 
-- `:/a@` repeated: 55 to 67 ms vs 7 ms (×9.3). rc.16 read no `:/` that is not `://`, so
-  `node:/tok:SECRET@h/x` showed its secret; now each `:/` (a million) is a URL start whose user
+- `:/a@` repeated: ×8 to ×11 (50 to 67 ms vs 6 to 7 ms). rc.16 read no `:/` that is not `://`,
+  so `node:/tok:SECRET@h/x` showed its secret; now each `:/` (a million) is a URL start whose user
   info is read and hidden, and the backstop reads each mark again.
-- `C:\a@b ` repeated: 75 to 82 vs 10 ms (×7.7), and `c:\\a@b ` 60 to 73 vs 9 to 11 ms (×6.5).
-  rc.16 read no `:\`, so `s3:\\tok:SECRET@h/x` showed; now each `:\` is checked for a drive, by
-  the scan and by the backstop, and a drive, also one escaped as JSON writes it, stays a path.
-- `1a://` repeated: 85 to 110 vs 18 to 22 ms (×6.3), `://` 104 to 149 vs 24 to 33 ms (×4.3), and
-  `http://[` 63 to 82 vs 15 to 18 ms (×4.3). Both read each of these URL starts. The branch also
-  runs the backstop over each mark, which hides a user info that the URL scan does not reach
-  (rc.16 showed `x://h/a?***#://tok:SECRET2@h`), and makes each read through the counted reader.
-  The profile shows no single cost: the start records, the counted reads and the garbage of the
-  matches each take a tenth to a sixth of the time.
-- `s3://a:\` repeated: 78 to 96 vs 15 to 20 ms (×5.0): two marks a unit, and the `:\` one is
-  checked for a drive, as above.
-- `http:` repeated without a slash: 96 to 116 vs 20 to 22 ms (×4.7). Both read each `http:`
-  (800,000) as a URL start. The branch also tells its kind with three sticky tests (a scheme the
-  loader reads, a special scheme, `file:`), since a special scheme reads `\` as `/` and a `file:`
-  URL may have no host, and it searches the text once more for read schemes glued to a word:
-  rc.16 showed `yhttp:host/x?key=SECRET` and `1http:\\host/x?key=SECRET`.
-- `LNws:/` repeated: 167 to 182 vs 46 to 61 ms (×3.6). rc.16 read no `:/` with one slash, so
-  `ws:/tok:SECRET@h` and `LNws:/tok:SECRET@h` showed; now each is a URL start and a mark.
-- URLs joined by commas without a space (`http://h/a,http://h/b?x,`): 30 to 37 vs 14 to 16 ms
-  (×2.4). rc.16 read the second URL as part of the first, so `http://h/a,http://tok:SECRET@h2/b`
-  showed its secret; now each unit has two URL starts in one run.
+- `C:\a@b ` repeated: ×8 to ×10 (74 to 84 vs 8 to 10 ms), and `c:\\a@b ` ×7 to ×7.5. rc.16 read
+  no `:\`, so `s3:\\tok:SECRET@h/x` showed; now each `:\` is checked for a drive, by the scan and
+  by the backstop, and a drive, also one escaped as JSON writes it, stays a path.
+- `http:` repeated without a slash: ×4.6 to ×6.9 (92 to 116 vs 20 to 22 ms). Both read each
+  `http:` (800,000) as a URL start. The branch also tells its kind with three sticky tests (a
+  scheme the loader reads, a special scheme, `file:`), since a special scheme reads `\` as `/` and
+  a `file:` URL may have no host, and it searches the text once more for read schemes glued to a
+  word: rc.16 showed `yhttp:host/x?key=SECRET` and `1http:\\host/x?key=SECRET`.
+- `s3://a:\` repeated: ×5 to ×6.5 (78 to 96 vs 15 to 20 ms): two marks a unit, and the `:\` one
+  is checked for a drive, as above.
+- `http://[` ×4.4 to ×5.9, `://` ×4.7 to ×4.9 and `1a://` ×3.9 to ×4.7 repeated (63 to 149 vs
+  15 to 33 ms). Both read each of these URL starts. The branch also runs the backstop over each
+  mark, which hides a user info that the URL scan does not reach (rc.16 showed
+  `x://h/a?***#://tok:SECRET2@h`), and makes each read through the counted reader. The profile
+  shows no single cost: the start records, the counted reads and the garbage of the matches each
+  take a tenth to a sixth of the time.
+- `LNws:/` repeated: ×3 to ×4.1 (152 to 182 vs 46 to 61 ms). rc.16 read no `:/` with one slash,
+  so `ws:/tok:SECRET@h` and `LNws:/tok:SECRET@h` showed; now each is a URL start and a mark.
+- URLs joined by commas without a space (`http://h/a,http://h/b?x,`): ×2.3 to ×2.5 (30 to 37 vs
+  14 to 16 ms). rc.16 read the second URL as part of the first, so
+  `http://h/a,http://tok:SECRET@h2/b` showed its secret; now each unit has two URL starts in one
+  run.
 
 Every shape takes at most about 180 ms at 4 MB, and the work tests show that each grows linearly.
 One cheap change with the same output was taken: a set of one literal character (`@`, `?`, `#`)
