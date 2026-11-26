@@ -334,7 +334,7 @@ TypeScript, as before.
    names no fit location fails with the flag's own code (`CLI_FLAG_INVALID`, or
    `CLI_OUTPUT_INVALID` for an output, which names what an output must be). rc.16 failed an
    unparsable `--local-ref-root` with `CLI_FLAG_INVALID` and an unparsable `-o` with
-   `CLI_OUTPUT_INVALID`; the second round of this ADR's review found three codes for one fault.
+   `CLI_OUTPUT_INVALID`, so one fault had three codes.
 4. **The Node API checks the types of its options.** A boolean option, a callback, `inject` and
    `redocly` of another type fail with `OPTION_INVALID` before anything runs, as `cwd`,
    `localRefRoot`, `remoteRefHosts` and `fix` already did. A raw Redocly config object or a

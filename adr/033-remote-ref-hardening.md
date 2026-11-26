@@ -428,8 +428,8 @@ calls with the message; the one place a string leaves is the hidden text it buil
 What these checks guard against: a contributor who writes, by mistake, a loop that reads the text
 again, or a pattern that reads more than it matches. They do not try to stop code written to beat
 them, such as a `RegExp` subclass with its own `exec`, a rule that hides a loop behind a getter, or
-work on copies of what the scan found (a list of ranges searched again for each range); review
-catches that. Within this model each check is plain and exact.
+work on copies of what the scan found (a list of ranges searched again for each range); code
+review catches that. Within this model each check is plain and exact.
 
 What the count is worth depends on the patterns. Each pattern and character set the modules use is
 a named constant of `url-patterns.ts`, which declares no class, and each is a plain `RegExp` or
@@ -468,8 +468,8 @@ function no loop, no inner function, no regex literal, no spread, no member or i
 and no call but `URL.canParse`, so a rule reads each part once and keeps nothing. scanned-text.ts,
 which holds the text, is held to the list of the reads of text that its counted methods make
 (`boundary-guard.ts`), so a new read there fails until its cost is weighed. The test checks 50 ways
-around these rules, among them the 18 of the ninth review and the 10 that the tenth found missed,
-and each fails it for its reason. A test of `ScannedText` checks the list of its members, so a new
+around these rules, among them 28 that independent mutants and bypass attempts found, and each
+fails it for its reason. A test of `ScannedText` checks the list of its members, so a new
 method fails until its count is tested.
 
 The work tests repeat each of 41 units (a run with no end, many URL starts in one run, many `@`,
@@ -535,7 +535,8 @@ Regression of the second draft: the host was read only up to the next URL start,
 parses was decided on that cut host. `http://tokhttp:SECRET/x@h/y` was read as the host `tokhttp`,
 which parses, so the user info was the empty part before it and the password showed; rc.16 hid it
 by the rule for authorities that do not parse. The property test generated only URLs the URL
-standard serializes, never an authority that does not parse, and the hunt fuzz found none. The
+standard serializes, never an authority that does not parse, and an independent fuzzer found
+none. The
 guard now also generates URLs as a user may write them (unparsed authorities, glued schemes, `://`
 in the user info, digit ports, `%40`, IPv6 junk) with an oracle independent of the scan: what the
 URL standard reads as user info or query, or, when the URL does not parse, what the loader's rule
@@ -635,8 +636,8 @@ or without query and fragment, joined by `','`, `';'`, `'`, `']`, `'],['`, `,`, 
 or nothing, and wrapped in YAML and JSON lists, quotes and sentences), and that the backstop finds
 nothing in what the scan alone hides: no secret survives.
 `test/domain/free-text-urls-unchanged.property.test.ts` checks the other way (see the fourth
-regression). Locally 150,000 messages of each test from four other seeds pass. The review's
-independent fuzzers (seeds 99 and 7, 300,000 messages each, and the class and rc.15 fuzzers) leave
+regression). Locally 150,000 messages of each test from four other seeds pass. Independent
+fuzzers (seeds 99 and 7, 300,000 messages each, and the class and rc.15 fuzzers) leave
 no secret (rc.16: 80,308 and 80,101), and nothing that rc.16 hid shows. Some text that only rc.15
 hid shows, by choice: text after a backslash or after a scheme glued to a word, which rc.15 read
 as user info (`http://h\tok@x`, `file://\tok@x/a`). The URL standard reads it as host or path,
@@ -646,9 +647,9 @@ URLs, and YAML parse errors with URLs in long lines, leave none in the message, 
 and `util.inspect` of the error.
 
 Speed (4 MB of text, this branch vs rc.16, the two run in turn in one batch, best of nine, on one
-busy machine). Each ratio is the range of six such batches, three of the eleventh review and three
-of this branch, since the load of the machine moves each run. Within 1.6 times: text full of URLs
-with user info and a query ×1.3 to ×1.6 (about 240 vs 165 ms, as such an authority is checked with
+busy machine). Each ratio is the range of six such batches, three from an independent run and
+three from this branch, since the load of the machine moves each run. Within 1.6 times: text full
+of URLs with user info and a query ×1.3 to ×1.6 (about 240 vs 165 ms, as such an authority is checked with
 `URL.canParse`), `x://a ` ×1.0 to ×1.2, `http://a@b@c ` ×1.2 to ×1.4, plain prose ×1.1 to ×1.2,
 `a?b ` ×1.3 to ×1.5 (8 vs 6 ms), quoted URLs joined by commas ×0.86, unpkg URLs with `@` in the
 path ×1.07. The shapes that take longer, worst first, each with the leak its extra work closes:
