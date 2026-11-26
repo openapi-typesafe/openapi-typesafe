@@ -77,8 +77,9 @@ function run(transform: Transform, value: unknown, input: ContextInput, code?: s
  * enum and another enum at one place, where the original deduped the empty part with another
  * schema's empty enum (`dedupesEnumsOfOneLocation`). Seed 438487375: the same under a nested inline
  * `allOf`, which is still one place. Seed -1120621184: under `--dedupe-enums`, a `oneOf` of two
- * empty enums that dedupe to one, which the union names twice, as the original did. Every failed
- * seed is pinned here (CONTRIBUTING.md).
+ * empty enums that dedupe to one, which the union names twice, as the original did. Seeds
+ * 1688948567 and -873301231: the same for two `patternProperties` of empty enums, which the index
+ * signature's value names twice (`A | A`). Every failed seed is pinned here (CONTRIBUTING.md).
  */
 const NO_FLAGS = Object.fromEntries(OPTION_KEYS.map((name) => [name, false]));
 
@@ -188,6 +189,53 @@ const EXAMPLES = [
               200: {
                 content: {
                   "application/json": { schema: { oneOf: [{ enum: [] }, { enum: [] }] } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    { ...pinnedInput({ enum: true, dedupeEnums: true }) },
+    undefined,
+  ],
+  [
+    {
+      webhooks: {
+        a: {
+          get: {
+            responses: {
+              200: {
+                headers: {
+                  a: {
+                    schema: {
+                      patternProperties: {
+                        "^a": { enum: [], "x-enum-descriptions": [] },
+                        "^b": { enum: [], "x-enum-descriptions": [] },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    { ...pinnedInput({ enum: true, dedupeEnums: true }) },
+    undefined,
+  ],
+  [
+    {
+      webhooks: {
+        a: {
+          trace: {
+            responses: {
+              200: {
+                content: {
+                  "application/json": {
+                    schema: { patternProperties: { "^b": { enum: [] }, "^a": { enum: [] } } },
+                  },
                 },
               },
             },

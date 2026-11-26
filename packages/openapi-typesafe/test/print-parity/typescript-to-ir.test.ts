@@ -16,6 +16,7 @@ import {
 } from "../../src/domain/ir/constructors.js";
 import type { IrType } from "../../src/domain/ir/nodes.js";
 import { arbitraryType } from "./ir-arbitraries.js";
+import { TIMEOUT_MS } from "./parity-arbitraries.js";
 import { NULL, STRING, stringToAST, tsLiteral, tsUnion } from "./original/lib/ts.js";
 import { alias } from "./print-parity.fixtures.js";
 
@@ -44,7 +45,8 @@ describe("fromTypeNode", () => {
       }),
       { numRuns: RUNS },
     );
-  });
+    // The runs are bounded; this only stops a hung run on a loaded machine (`TIMEOUT_MS`).
+  }, TIMEOUT_MS);
 
   it.each<[string, () => ts.TypeNode]>([
     ["legacy helpers", () => tsUnion([STRING, NULL, tsLiteral("é")])],
