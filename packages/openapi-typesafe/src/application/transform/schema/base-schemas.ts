@@ -109,8 +109,10 @@ export function followed(base: BaseSchema, context: BaseContext): BaseSchema | n
     return null;
   }
   const { pointer, node } = resolved;
-  const { omitted, isInNullable, variant } = base;
-  return { pointer, node, inline: null, omitted, isInNullable, variant };
+  const { omitted, isInNullable, variant, isAlternative } = base;
+  // A schema typed at a place of its own decides its unions there; a variant keeps its holder.
+  const holder = variant === null ? pointer : base.holder;
+  return { pointer, node, inline: null, omitted, isInNullable, variant, holder, isAlternative };
 }
 
 /** The `allOf` item at `index` of a base, which the base's type intersects. */
@@ -128,12 +130,19 @@ export function allOfItem(base: BaseSchema, item: unknown, index: number, contex
       omitted,
       isInNullable,
       variant: base.variant,
+      holder: base.holder,
+      isAlternative: false,
     };
     return { base: refBase, isRef: true };
   }
   const pointer = base.pointer === null ? null : appendPointer(base.pointer, ["allOf", index]);
-  const { inline, omitted, variant } = base;
-  return { base: { pointer, node: item, inline, omitted, isInNullable, variant } };
+  // An inline item is typed at the base's place, so its unions are decided there too. Only a
+  // whole union's own variants are its alternatives (`BaseSchema.isAlternative`), not their parts.
+  const { inline, omitted, variant, holder } = base;
+  const node = item;
+  return {
+    base: { pointer, node, inline, omitted, isInNullable, variant, holder, isAlternative: false },
+  };
 }
 
 /**
@@ -150,31 +159,38 @@ const INTERSECTED_KEYWORDS = [
   "allOf",
 ] as const;
 
-/** A variant of a union intersected with a node's own keywords: its keyword, index and schema. */
+/**
+ * A variant of a union a place intersects: its keyword, index and schema, and whether the union
+ * is the whole type of a base (`BaseSchema.isAlternative`).
+ */
 interface IntersectedVariant {
   readonly keyword: "anyOf" | "oneOf";
   readonly index: number;
   readonly node: unknown;
+  readonly isAlternative: boolean;
 }
 
 /**
- * The variants of the unions that a node's type intersects with its own keywords and `allOf`
- * (`variantsType`): `oneOf`, and `anyOf` where `anyof-properties` intersects it (for a `type`
- * list, in each listed type). None where a value rule types the node, or nothing is intersected
- * with the union.
+ * The variants of the unions that a place intersects in a node (`variantsType`): `oneOf`, and
+ * `anyOf` where it is intersected. A union next to the node's own keywords and `allOf` is, and so
+ * is a union that is the node's whole type, since the place intersects the whole node:
+ * `allOf: [{ oneOf: [A, B] }, …]` is `(A | B) & …`. Without other keywords both unions are
+ * intersected; next to them, `anyOf` is a union with them unless `anyof-properties` intersects it
+ * (for a `type` list, in each listed type). None where a value rule types the node.
  */
 function intersectedVariants(
   node: unknown,
   context: Pick<BaseContext, "options">,
 ): IntersectedVariant[] {
-  const isIntersected =
-    isObjectNode(node) && INTERSECTED_KEYWORDS.some((keyword) => node[keyword] !== undefined);
-  if (!isIntersected || isTypedByValues(node)) {
+  if (!isObjectNode(node) || isTypedByValues(node)) {
     return [];
   }
-  const anyOf = context.options.fixes.has(FIX.ANYOF_PROPERTIES) ? (node.anyOf ?? []) : [];
+  const isIntersected = INTERSECTED_KEYWORDS.some((keyword) => node[keyword] !== undefined);
+  const isAnyOfIntersected = !isIntersected || context.options.fixes.has(FIX.ANYOF_PROPERTIES);
+  const anyOf = isAnyOfIntersected ? (node.anyOf ?? []) : [];
+  const isAlternative = !isIntersected;
   const listed = (keyword: "anyOf" | "oneOf", items: readonly unknown[]) =>
-    items.map((item, index): IntersectedVariant => ({ keyword, index, node: item }));
+    items.map((item, index): IntersectedVariant => ({ keyword, index, node: item, isAlternative }));
   return [...listed("anyOf", anyOf), ...listed("oneOf", node.oneOf ?? [])];
 }
 
@@ -184,21 +200,31 @@ function intersectedVariants(
  */
 function inlineVariantBase(base: BaseSchema, variant: IntersectedVariant): BaseSchema {
   const steps = [variant.keyword, variant.index];
-  const isInNullable = isNullWrapped(base);
-  const { omitted, node } = { omitted: base.omitted, node: variant.node };
+  const shared = variantShared(base, variant);
   if (base.pointer !== null) {
     const pointer = appendPointer(base.pointer, steps);
-    return { pointer, node, inline: null, omitted, isInNullable, variant: pointer };
+    return { ...shared, pointer, node: variant.node, inline: null, variant: pointer };
   }
   const path = appendPointer(base.inline?.path, steps);
   const inline = base.inline === null ? null : { ...base.inline, path };
   const key = JSON.stringify([base.inline?.slot ?? null, path]);
-  return { pointer: null, node, inline, omitted, isInNullable, variant: key };
+  return { ...shared, pointer: null, node: variant.node, inline, variant: key };
 }
 
 /**
- * The variants of a base's unions as bases (`intersectedVariants`), each inside the base's
- * `| null`: a `$ref` variant at its target, an inline one where it is typed.
+ * What a variant takes from the schema whose union it is: the omitted keys, the schema's `| null`
+ * and holder, and whether it is an alternative of a whole union.
+ */
+function variantShared(base: BaseSchema, variant: IntersectedVariant) {
+  const { omitted, holder } = base;
+  const isInNullable = isNullWrapped(base);
+  return { omitted, isInNullable, holder, isAlternative: variant.isAlternative };
+}
+
+/**
+ * The variants of the unions a place intersects in a schema (`intersectedVariants`), each inside
+ * the schema's `| null`: a `$ref` variant at its target, an inline one where it is typed. Each
+ * keeps the schema's holder (`BaseSchema.holder`).
  */
 export function variantBases(
   base: BaseSchema,
@@ -209,9 +235,8 @@ export function variantBases(
     if (ref === undefined) {
       return inlineVariantBase(base, variant);
     }
-    const { omitted } = base;
-    const isInNullable = isNullWrapped(base);
-    return { pointer: ref, node: undefined, inline: null, omitted, isInNullable, variant: ref };
+    const shared = variantShared(base, variant);
+    return { ...shared, pointer: ref, node: undefined, inline: null, variant: ref };
   });
 }
 

@@ -51,12 +51,21 @@ function steppedBase(base: BaseSchema, segments: readonly PointerSegment[]): Bas
     return null;
   }
   // A property of a nullable object is not nullable itself: the step leaves the `| null`.
-  const below = { node, omitted: [], isInNullable: false, variant: base.variant };
+  // Below a whole union, a variant is intersected with the place (`BaseSchema.isAlternative`).
+  const below = {
+    node,
+    omitted: [],
+    isInNullable: false,
+    variant: base.variant,
+    holder: base.holder,
+  };
+  const isAlternative = false;
   if (base.pointer !== null) {
-    return { ...below, pointer: appendPointer(base.pointer, segments), inline: null };
+    const pointer = appendPointer(base.pointer, segments);
+    return { ...below, pointer, inline: null, isAlternative };
   }
   const inline = base.inline === null ? null : inlineAt(base.inline, segments);
-  return { ...below, pointer: null, inline };
+  return { ...below, pointer: null, inline, isAlternative };
 }
 
 /**

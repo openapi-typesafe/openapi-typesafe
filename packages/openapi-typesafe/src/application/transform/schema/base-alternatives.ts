@@ -132,7 +132,8 @@ function listedEnum(base: BaseSchema, request: SchemaRequest): Alternative[] {
 /** A variant of a base's union, as a base of its own (`anyOf/1` of the base). */
 function variantBase(base: BaseSchema, keyword: string, index: number, node: unknown): BaseSchema {
   // The union's own `| null` is one of its alternatives already (`alternativesOf`).
-  const variant = { node, omitted: [], isInNullable: false, variant: base.variant };
+  const { variant: key, holder, isAlternative } = base;
+  const variant = { node, omitted: [], isInNullable: false, variant: key, holder, isAlternative };
   if (base.pointer !== null) {
     return { ...variant, pointer: appendPointer(base.pointer, [keyword, index]), inline: null };
   }
@@ -143,9 +144,13 @@ function variantBase(base: BaseSchema, keyword: string, index: number, node: unk
   return { ...variant, pointer: null, inline: inline ?? null };
 }
 
-/** The alternatives of one variant: those of its first part that lists values, else any value. */
+/**
+ * The alternatives of one variant: those of its first part that lists values, else any value.
+ * The variants of a union inside it are its alternatives already (`unionAlternatives`), not parts.
+ */
 function variantAlternatives(variant: BaseSchema, request: SchemaRequest): Alternative[] {
-  const parts = partsOf(expandedBases([variant], request.context), false);
+  const expanded = partsOf(expandedBases([variant], request.context), false);
+  const parts = expanded.filter((part) => part.variant === variant.variant);
   for (const part of parts) {
     const alternatives = alternativesOf(part, request);
     if (alternatives !== null) {

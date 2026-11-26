@@ -7,10 +7,13 @@ import type { IrType } from "./nodes.js";
  */
 const IGNORED_KEYS: ReadonlySet<string> = new Set(["enumValues", "origin"]);
 
-/** The value as JSON text with sorted keys and without `IGNORED_KEYS`. */
-function canonicalText(value: unknown): string {
+/** The keys a printed type leaves out: an enum request prints by its values (`enumValues`). */
+const UNPRINTED_KEYS: ReadonlySet<string> = new Set(["origin"]);
+
+/** The value as JSON text with sorted keys and without the `ignored` keys. */
+function canonicalText(value: unknown, ignored: ReadonlySet<string>): string {
   return JSON.stringify(value, (key, child: unknown) => {
-    if (IGNORED_KEYS.has(key)) {
+    if (ignored.has(key)) {
       return undefined;
     }
     if (typeof child !== "object" || child === null || Array.isArray(child)) {
@@ -27,5 +30,16 @@ export function isSameIrType(left: IrType, right: IrType): boolean {
     return true;
   }
   // Most replacements are another kind of type: no need to write out the whole tree.
-  return left.kind === right.kind && canonicalText(left) === canonicalText(right);
+  return (
+    left.kind === right.kind &&
+    canonicalText(left, IGNORED_KEYS) === canonicalText(right, IGNORED_KEYS)
+  );
+}
+
+/**
+ * Whether two types print alike, `--enum` requests too: an enum reference prints by the values
+ * it requests (`enumValues`), which the run's end narrows by the same enum's members.
+ */
+export function isSamePrintedType(left: IrType, right: IrType): boolean {
+  return canonicalText(left, UNPRINTED_KEYS) === canonicalText(right, UNPRINTED_KEYS);
 }

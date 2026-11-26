@@ -112,8 +112,11 @@ export function partsOf(parts: BaseParts, isInlineOnly: boolean): BaseSchema[] {
 }
 
 /**
- * The parts of a list that belong to a union variant (`BaseSchema.variant`), by variant, in
- * order, read once per list.
+ * The parts of a list that belong to a union variant (`BaseSchema.variant`), by variant and
+ * holder (one `$ref` may be a variant of two unions), in order, read once per list. A list's
+ * groups are joined from its lists' groups: each place below a deep `allOf` chain has a list of
+ * its own around the shared ones, so walking all of it at each place would cost the square of
+ * the chain's length.
  */
 export function variantGroupsOf(
   parts: BaseParts,
@@ -125,14 +128,29 @@ export function variantGroupsOf(
     return known;
   }
   const groups = new Map<string, BaseSchema[]>();
-  for (const base of partsOf(parts, false)) {
-    if (base.variant !== null) {
-      groups.set(base.variant, [...(groups.get(base.variant) ?? []), base]);
+  for (const part of parts.items) {
+    const bases = isBaseParts(part) ? variantGroupsOf(part, context).flat() : [part];
+    for (const base of bases.filter(isGroupedVariant)) {
+      addToGroup(groups, base);
     }
   }
   const found = [...groups.values()];
   memo?.set(parts, found);
   return found;
+}
+
+/** Add a variant part to its group once: a list two lists share gives its parts once. */
+function addToGroup(groups: Map<string, BaseSchema[]>, base: BaseSchema): void {
+  const key = JSON.stringify([base.holder, base.variant]);
+  const group = groups.get(key) ?? [];
+  if (!group.includes(base)) {
+    groups.set(key, [...group, base]);
+  }
+}
+
+/** Whether a base is a variant that decides as one: a variant of a whole union does not there. */
+function isGroupedVariant(base: BaseSchema): boolean {
+  return base.variant !== null && !base.isAlternative;
 }
 
 /** A list met while it is read: its stack depth, or `SKIPPED` once read and not shared. */
@@ -159,7 +177,8 @@ interface Frame {
 
 /** The key of a base's parts: its pointer, and what it carries from the bases that hold it. */
 function partsKey(base: BaseSchema): string {
-  return JSON.stringify([base.pointer, base.omitted, base.isInNullable, base.variant]);
+  const { pointer, omitted, isInNullable, variant, holder } = base;
+  return JSON.stringify([pointer, omitted, isInNullable, variant, holder]);
 }
 
 /**
@@ -167,7 +186,7 @@ function partsKey(base: BaseSchema): string {
  * base two variants share is read for each of them, since each variant decides its own form.
  */
 function metKey(base: BaseSchema): string {
-  return JSON.stringify([base.pointer, base.variant]);
+  return JSON.stringify([base.pointer, base.variant, base.holder]);
 }
 
 function readings(context: BaseContext): BaseReadings | undefined {

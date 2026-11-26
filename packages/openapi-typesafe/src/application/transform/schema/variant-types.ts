@@ -2,9 +2,10 @@ import type { IrType } from "../../../domain/ir/nodes.js";
 import { appendPointer } from "../../../domain/openapi/json-pointer.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
-import { intersectionOf, isPrimitiveType, unionOf } from "../type-combinators.js";
+import { isPrimitiveType, unionOf } from "../type-combinators.js";
 import { requiredVariantsType } from "./required-variants.js";
 import type { SchemaRequest } from "./schema-rule.js";
+import { intersectedWithUnion } from "./variant-twins.js";
 
 /**
  * The `anyOf` and `oneOf` of a schema applied to the type of its core and `allOf`
@@ -30,11 +31,12 @@ function variantTypes(
 }
 
 function oneOfType(previous: IrType | null, variants: readonly IrType[]): IrType {
-  const before = previous === null ? [] : [previous];
   // Only `oneOf` may list primitives; then it stays a flat union.
-  return variants.every(isPrimitiveType)
-    ? unionOf([...before, ...variants])
-    : intersectionOf([...before, unionOf(variants)]);
+  if (variants.every(isPrimitiveType)) {
+    return unionOf([...(previous === null ? [] : [previous]), ...variants]);
+  }
+  const union = unionOf(variants);
+  return previous === null ? union : intersectedWithUnion(previous, union);
 }
 
 /**
@@ -55,7 +57,7 @@ function anyOfType(
   if (!request.context.options.fixes.has(FIX.ANYOF_PROPERTIES)) {
     return unionOf([previous, ...variants]);
   }
-  return Array.isArray(schema.type) ? previous : intersectionOf([previous, unionOf(variants)]);
+  return Array.isArray(schema.type) ? previous : intersectedWithUnion(previous, unionOf(variants));
 }
 
 /** Object enums are written as `oneOf` over their values. */

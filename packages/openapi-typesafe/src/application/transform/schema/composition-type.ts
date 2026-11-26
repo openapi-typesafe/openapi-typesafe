@@ -179,17 +179,22 @@ function allOfRefBases(items: readonly Schema[], request: SchemaRequest): BaseSc
 }
 
 function refBase(pointer: string, omitted: readonly string[], variant: string | null): BaseSchema {
-  return { pointer, node: undefined, inline: null, omitted, isInNullable: false, variant };
+  const node = undefined;
+  const shared = { isInNullable: false, holder: null, isAlternative: false };
+  return { ...shared, pointer, node, inline: null, omitted, variant };
 }
 
 /**
  * The variants of the place's unions as bases (`variant`): each variant is intersected with the
- * place. An inline one is typed at the place's location, below it (`variantTypes`).
+ * place. An inline one is typed at the place's location, below it (`variantTypes`), and is a
+ * later part than the own keywords and `allOf` (`isLater`): the union is intersected after them,
+ * and its variants are typed without them, so they keep their own enums.
  */
 function placeVariantBases(schema: SchemaObject, request: SchemaRequest): BaseSchema[] {
-  const inline = { path: request.location.path, slot: request.sharedSlot, isLater: false };
+  const inline = { path: request.location.path, slot: request.sharedSlot, isLater: true };
   const place = { pointer: null, node: schema, inline, omitted: [], isInNullable: false };
-  return variantBases({ ...place, variant: null }, request.context);
+  const base = { ...place, variant: null, holder: null, isAlternative: false };
+  return variantBases(base, request.context);
 }
 
 /**

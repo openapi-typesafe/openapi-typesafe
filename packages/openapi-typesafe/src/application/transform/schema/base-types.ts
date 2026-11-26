@@ -24,10 +24,17 @@ export interface InlineLocation {
  * item of it. `omitted` are the property keys the type leaves out of the schema (`Omit<Pet,
  * "kind">` for a discriminator), at its own level only. `isInNullable` says whether a schema whose
  * `allOf` or union holds it prints `| null` around it (`isCompositionNullable`): its type then
- * admits `null` at the place, whatever its own keywords say. `variant` is the `$ref` of the union
- * variant the schema is part of, where a union next to the place's own keywords holds it
- * (`{ oneOf: [$ref: Pet], properties }`), else null: the place intersects the union, so a value
- * takes the form of each variant (`variantDecisions`).
+ * admits `null` at the place, whatever its own keywords say. `variant` names the union variant
+ * the schema is part of, where a union the place intersects holds it (`{ oneOf: [$ref: Pet],
+ * properties }`, or a base's union), else null: the place intersects the union, so a value takes
+ * the form of each variant (`variantDecisions`). `holder` is the schema read at a pointer whose
+ * union the variant is (`Pet` for a variant of `Pet`, also where it is read at `Pet`'s `mode`);
+ * null for a union of the place itself or of an inline schema. A variant of a variant keeps the
+ * outer holder: the inner union is one more choice inside the outer one. `isAlternative` says
+ * whether the schema is a variant of a union that is a base's whole type (`allOf: [{ oneOf: [A,
+ * B] }]`), at the union's own level: a value there is typed by the union as one base
+ * (`unionAlternatives`), not by each variant. Below that level the variant is intersected with
+ * the place like any other (`steppedBase`).
  */
 export interface BaseSchema {
   readonly pointer: string | null;
@@ -36,6 +43,8 @@ export interface BaseSchema {
   readonly omitted: readonly string[];
   readonly isInNullable: boolean;
   readonly variant: string | null;
+  readonly holder: string | null;
+  readonly isAlternative: boolean;
 }
 
 /** Parts in order: bases, and lists of parts read once (a base's own parts). */

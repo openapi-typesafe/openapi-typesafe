@@ -8,7 +8,11 @@ import {
   documentArbitrary as document,
   injectArbitrary as inject,
 } from "./document-arbitraries.js";
-import { dedupesEnumsOfOneLocation, intersectsEnumWithLiterals } from "./enum-intersections.js";
+import {
+  dedupesEnumsOfOneLocation,
+  intersectsEnumWithLiterals,
+  typesValuesByUnionVariants,
+} from "./enum-intersections.js";
 import originalTransformSchema from "./original/index.js";
 import {
   type ContextInput,
@@ -26,6 +30,7 @@ import {
   listsExcludedOperations,
   mergesDifferentInputEnums,
   OPTION_KEYS,
+  pinnedInput,
   RUNS,
   reachesFixedLegacyBug,
   resetLegacyEnumState,
@@ -71,7 +76,9 @@ function run(transform: Transform, value: unknown, input: ContextInput, code?: s
  * `parameters` inside `Extract`. Seed 287548961: under `--dedupe-enums`, an `allOf` of an empty
  * enum and another enum at one place, where the original deduped the empty part with another
  * schema's empty enum (`dedupesEnumsOfOneLocation`). Seed 438487375: the same under a nested inline
- * `allOf`, which is still one place. Every failed seed is pinned here (CONTRIBUTING.md).
+ * `allOf`, which is still one place. Seed -1120621184: under `--dedupe-enums`, a `oneOf` of two
+ * empty enums that dedupe to one, which the union names twice, as the original did. Every failed
+ * seed is pinned here (CONTRIBUTING.md).
  */
 const NO_FLAGS = Object.fromEntries(OPTION_KEYS.map((name) => [name, false]));
 
@@ -172,6 +179,25 @@ const EXAMPLES = [
     },
     undefined,
   ],
+  [
+    {
+      paths: {
+        "/items": {
+          post: {
+            responses: {
+              200: {
+                content: {
+                  "application/json": { schema: { oneOf: [{ enum: [] }, { enum: [] }] } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    { ...pinnedInput({ enum: true, dedupeEnums: true }) },
+    undefined,
+  ],
 ] as unknown as [unknown, ContextInput, string | undefined][];
 
 describe("root transformer parity with the fork base", () => {
@@ -192,6 +218,7 @@ describe("root transformer parity with the fork base", () => {
           fc.pre(!reachesFixedLegacyBug(value, input));
           fc.pre(!mergesDifferentInputEnums(value, input));
           fc.pre(!intersectsEnumWithLiterals(value, input));
+          fc.pre(!typesValuesByUnionVariants(value, input));
           fc.pre(!dedupesEnumsOfOneLocation(value, input));
           fc.pre(!listsExcludedOperations(value, input));
           const output = run(transformSchema, value, input, code);

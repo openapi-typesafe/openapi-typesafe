@@ -208,6 +208,16 @@ describe("--enum $ref variants as bases", () => {
 
     expect(modeOf(output, "Cat")).toBe("PetMode.a");
   });
+
+  it("openapiTS warns of a value a base printed in its variants' forms does not list", async () => {
+    const mid = { ...objectOf({ mode: { type: "string", enum: ["a", "b"] } }), oneOf: [ref("Pet")] };
+    const cat = { allOf: [ref("Mid"), constMode("z")] };
+
+    const { output, warnings } = await run({ Mid: mid, Cat: cat });
+
+    expect(modeOf(output, "Cat")).toBe('"z"');
+    expect(warnings).toHaveLength(1);
+  });
 });
 
 describe("--enum inline variants as bases", () => {

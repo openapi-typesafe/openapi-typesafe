@@ -8,7 +8,13 @@ import {
   variantGroupsOf,
 } from "../../../../src/application/transform/schema/base-parts.js";
 import { baseSchemasAt } from "../../../../src/application/transform/schema/base-steps.js";
-import type { BaseSchema } from "../../../../src/application/transform/schema/base-types.js";
+import type {
+  BaseParts,
+  BaseSchema,
+} from "../../../../src/application/transform/schema/base-types.js";
+
+/** Lists in a chain, each holding the one before it, as the places below an `allOf` chain have. */
+const CHAIN_LISTS = 3000;
 
 /**
  * The lists of `allOf` bases (`base-parts.ts`): a deferred list stays unread until a place needs
@@ -22,6 +28,8 @@ const baseAt = (pointer: string | null): BaseSchema => ({
   omitted: [],
   isInNullable: false,
   variant: null,
+  holder: null,
+  isAlternative: false,
 });
 
 /** A context no read may touch: every key is a getter that fails. */
@@ -90,6 +98,55 @@ describe("variantGroupsOf", () => {
       ["#/p", "#/r"],
       ["#/q"],
     ]);
+  });
+
+  it("variantGroupsOf keeps one variant of two holders in two groups", () => {
+    const pet = { ...variantAt("#/p", "Cat"), holder: "#/Pet" };
+    const animal = { ...variantAt("#/q", "Cat"), holder: "#/Animal" };
+    const parts = { items: [pet, animal], hasInline: false };
+
+    const groups = variantGroupsOf(parts, { baseReadings: createBaseReadings() } as never);
+
+    expect(groups.map((group) => group.map((base) => base.pointer))).toEqual([["#/p"], ["#/q"]]);
+  });
+
+  it("variantGroupsOf leaves out the alternatives of a whole union", () => {
+    const alternative = { ...variantAt("#/p", "P"), isAlternative: true };
+    const parts = { items: [alternative, variantAt("#/q", "Q")], hasInline: false };
+
+    const groups = variantGroupsOf(parts, { baseReadings: createBaseReadings() } as never);
+
+    expect(groups.map((group) => group.map((base) => base.pointer))).toEqual([["#/q"]]);
+  });
+
+  it("variantGroupsOf of the lists of a chain reads each list's items once", () => {
+    let reads = 0;
+    const counted = (items: BaseParts["items"]): BaseParts => ({
+      get items() {
+        reads += 1;
+        return items;
+      },
+      hasInline: false,
+    });
+    const chain = [counted([variantAt("#/p", "P")])];
+    for (let index = 1; index < CHAIN_LISTS; index += 1) {
+      chain.push(counted([chain[index - 1] as BaseParts, baseAt(`#/s${index}`)]));
+    }
+    const context = { baseReadings: createBaseReadings() } as never;
+
+    const groups = chain.map((parts) => variantGroupsOf(parts, context));
+
+    expect(groups.at(-1)?.map((group) => group.length)).toEqual([1]);
+    expect(reads).toBe(CHAIN_LISTS);
+  });
+
+  it("variantGroupsOf gives the parts of a list two lists share once", () => {
+    const shared = { items: [variantAt("#/p", "P")], hasInline: false };
+    const parts = { items: [shared, { items: [shared], hasInline: false }], hasInline: false };
+
+    const groups = variantGroupsOf(parts, { baseReadings: createBaseReadings() } as never);
+
+    expect(groups.map((group) => group.map((base) => base.pointer))).toEqual([["#/p"]]);
   });
 
   it("variantGroupsOf reads each list once per pass", () => {

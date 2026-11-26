@@ -341,6 +341,22 @@ export const contextInput = fc.record({
 
 export type ContextInput = typeof contextInput extends fc.Arbitrary<infer T> ? T : never;
 
+/**
+ * The input of a pinned counterexample (`examples`): the given options on, every other one off,
+ * no callbacks, at the root schema, as fast-check shrinks a failure.
+ */
+export function pinnedInput(flags: Partial<ContextInput["flags"]>): ContextInput {
+  const none = Object.fromEntries(OPTION_KEYS.map((name) => [name, false]));
+  return {
+    flags: { ...none, ...flags } as ContextInput["flags"],
+    callbacks: 0,
+    path: "#/components/schemas/Root",
+    isFromAdditionalProperties: false,
+    hasDiscriminator: false,
+    handledRefs: [],
+  };
+}
+
 export function createContext(input: ContextInput): GlobalContext {
   const callbacks = CALLBACK_SETS[input.callbacks] ?? {};
   return {
