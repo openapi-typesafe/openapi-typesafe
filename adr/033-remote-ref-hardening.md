@@ -576,12 +576,17 @@ URL: the schema argument, a `root` and a string source (`SCHEMA_SOURCE_INVALID`)
 `localRefRoot` options (`OPTION_INVALID`). Such a URL that does not parse (`C://[::1/x`) fails
 every location of the CLI with `CLI_LOCATION_INVALID` (exit 2) and the same hint, as any URL that
 does not parse does (ADR-043, point 3): the schema argument, stdin, an API's `root`, `-o` and an
-API's `output`, `--local-ref-root` and an API's `localRefRoot`, and `--redocly`. rc.16 failed the
-schema argument, stdin and a `root` written so with `SCHEMA_LOAD_FAILED` (exit 3) and showed the
-user info (`u:p`), and an API's `localRefRoot` failed with `CLI_CONFIG_INVALID`. In the Node API it
-fails a string, stream or `Buffer` source with `SCHEMA_SOURCE_INVALID`, and the `cwd` and
-`localRefRoot` options with `OPTION_INVALID`, each with the hint. drive-hint-locations.test.ts
-runs every location input of both with `C://u:…@[::1/x`. Each adds the hint from one place,
+API's `output`, `--local-ref-root` and an API's `localRefRoot`, and `--redocly`; a `$ref` written
+so fails with `SCHEMA_REF_FORBIDDEN` (exit 3) and the hint. rc.16, run on each, failed the schema
+argument and a `root` with `SCHEMA_LOAD_FAILED` (exit 3) and showed the user info (`u:p`) in the
+file error, stdin with `SCHEMA_SOURCE_INVALID` (exit 3) with the user info hidden, a `$ref` with
+`SCHEMA_INVALID` and the user info shown, and `--redocly` with `CLI_CONFIG_NOT_FOUND`; it read
+`-o`, `--local-ref-root`, an API's `output` and an API's `localRefRoot` as paths (exit 0). In the
+Node API it fails a string, stream or `Buffer` source with `SCHEMA_SOURCE_INVALID` and
+`details.reason: "url"`, and the `cwd` and `localRefRoot` options with `OPTION_INVALID`, each
+with the hint. rc.16 gave such a source `details.reason: "path"` and showed the user info in
+`details.text`, and read the two options as paths. drive-hint-locations.test.ts runs every
+location input of both with `C://u:…@[::1/x`. Each adds the hint from one place,
 `withDriveHint` in location-text.ts, so all say the same; each shows the location with the
 one-location rule, so a secret in it is hidden. `--redocly` with a URL that names no local file used
 to fail with `CLI_CONFIG_NOT_FOUND`, which hid that it was read as a URL; it now fails with

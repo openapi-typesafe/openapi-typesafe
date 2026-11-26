@@ -322,9 +322,11 @@ TypeScript, as before.
    file. The CLI resolves against local directories only, so it never meets this case.
 3. **A location in `redocly.yaml` that does not parse fails its API by name.** A `root` that is
    no valid URL failed with a bare `CLI_LOCATION_INVALID`; it is now an `ApiFailure`, as the
-   other failures of an API are. A `local-ref-root` that does not parse fails as its other bad
-   values do, with `CLI_CONFIG_INVALID` naming the API and the key, instead of a
-   `CLI_LOCATION_INVALID` that named neither. A location flag that does not parse (`--redocly`,
+   other failures of an API are. A `local-ref-root` that does not parse first failed as its
+   other bad values do, with `CLI_CONFIG_INVALID`. That decision is reversed: it now fails with
+   `CLI_LOCATION_INVALID`, which names the API and the key as written, so one rule holds for
+   every location input, `--local-ref-root` and an API's `output` included (ADR-033); its other
+   bad values keep `CLI_CONFIG_INVALID`. A location flag that does not parse (`--redocly`,
    `--local-ref-root`, `-o`, also an API's `output`) fails with `CLI_LOCATION_INVALID` and names
    the flag (`--local-ref-root http://***@[::1/x is not a valid URL`), from one place,
    `unparsedLocationError` in cli-output.ts, so one rule holds for all: a URL that does not parse

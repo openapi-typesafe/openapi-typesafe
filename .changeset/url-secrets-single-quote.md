@@ -42,19 +42,30 @@ path as `C:/specs/a.yaml` or `file:///C:/specs/a.yaml`:
 
 `--redocly` with a URL that names no local file (`https://…`, `c://…`) now fails with
 `CLI_FLAG_INVALID` and says it is a URL; before, it failed with `CLI_CONFIG_NOT_FOUND`. A location
-flag whose URL does not parse (`http://[::1/x`, `C://[::1/x`) now fails with
-`CLI_LOCATION_INVALID`, names the flag and hides the secrets, as the schema argument does:
+flag whose URL does not parse (`http://[::1/x`) now fails with `CLI_LOCATION_INVALID`, names the
+flag and hides the secrets, as the schema argument does:
 
 - `--redocly` (before: `CLI_CONFIG_NOT_FOUND`);
 - `--local-ref-root` (before: `CLI_FLAG_INVALID`) and an API's `localRefRoot` (before:
   `CLI_CONFIG_INVALID`);
 - `-o` and an API's `output` (before: `CLI_OUTPUT_INVALID`).
 
-The schema argument, stdin and an API's `root` written as a one-letter URL that does not parse
-(`C://u:pass@[::1/x`) now fail with `CLI_LOCATION_INVALID` (exit code 2), the drive hint and the
-user info hidden; before, they failed with `SCHEMA_LOAD_FAILED` (exit code 3) and showed `u:pass`.
-In `openapiTS()`, such a string, stream or `Buffer` source (`SCHEMA_SOURCE_INVALID`) and such a
-`cwd` or `localRefRoot` option (`OPTION_INVALID`) now give the drive hint too.
+A one-letter URL that does not parse (`C://u:pass@[::1/x`) now fails every location of the CLI
+with `CLI_LOCATION_INVALID` (exit code 2), the drive hint and the user info hidden. Before:
+
+- the schema argument and an API's `root` failed with `SCHEMA_LOAD_FAILED` (exit code 3) and
+  showed `u:pass` in the file error;
+- stdin failed with `SCHEMA_SOURCE_INVALID` (exit code 3), the user info hidden;
+- `-o`, `--local-ref-root`, an API's `output` and an API's `localRefRoot` were read as paths
+  (exit code 0);
+- `--redocly` failed with `CLI_CONFIG_NOT_FOUND`.
+
+A `$ref` written so now fails with `SCHEMA_REF_FORBIDDEN` (exit code 3) and the hint; before, it
+failed with `SCHEMA_INVALID` and showed `u:pass` in the file error. In `openapiTS()`, such a
+string, stream or `Buffer` source still fails with `SCHEMA_SOURCE_INVALID`, but `details.reason`
+is now `"url"` instead of `"path"`, the message gives the hint, and `details.text` hides the user
+info, which it showed before. Such a `cwd` or `localRefRoot` option, which was read as a path
+before, now fails with `OPTION_INVALID` and the hint.
 
 A URL that parses but names no fit location still fails with the flag's own code. A refused schema
 URL shows as it was written, its scheme in the case the user wrote it (`S3://…`), as a refused
