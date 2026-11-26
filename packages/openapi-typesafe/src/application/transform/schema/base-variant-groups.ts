@@ -26,17 +26,24 @@ function isGroupedVariant(base: BaseSchema, filter: HolderFilter): boolean {
   return isVariant && (filter === null || base.holder === filter.holder);
 }
 
-/** The segments of one list from its lists' segments: one alone is kept, not wrapped again. */
+/**
+ * The segments of one list from its lists' segments: one alone is kept, not wrapped again, and
+ * a segment two of its lists share is held once. So the lists of an `allOf` diamond over a union
+ * share that union's segment instead of wrapping it once more at each level, which a place would
+ * walk through level by level.
+ */
 function segmentsOf(
   parts: BaseParts,
   filter: HolderFilter,
   segmentsBelow: (list: BaseParts) => VariantSegments,
 ): VariantSegments {
   const items: (VariantSegments | BaseSchema)[] = [];
+  const held = new Set<VariantSegments>();
   for (const part of parts.items) {
     if (isBaseParts(part)) {
       const below = segmentsBelow(part);
-      if (below.items.length > 0) {
+      if (below.items.length > 0 && !held.has(below)) {
+        held.add(below);
         items.push(below);
       }
     } else if (isGroupedVariant(part, filter)) {

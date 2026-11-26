@@ -51,6 +51,23 @@ function diamond(levels: number): Record<string, unknown> {
   return schemas;
 }
 
+/** A diamond whose bottom schema has a union of its own: every place reaches it on many paths. */
+function unionDiamond(levels: number): Record<string, unknown> {
+  const schemas = diamond(levels);
+  schemas.L0A = { ...ownMode(0), oneOf: [modeOf({ enum: ["a"] }), modeOf({ enum: ["b"] })] };
+  return schemas;
+}
+
+/** A diamond whose every left schema has a union of its own: a place reaches all those below. */
+function unionsDiamond(levels: number): Record<string, unknown> {
+  const schemas = unionDiamond(levels);
+  for (let level = 1; level < levels; level += 1) {
+    const left = schemas[`L${level}A`] as Record<string, unknown>;
+    schemas[`L${level}A`] = { ...left, oneOf: [modeOf({ enum: ["a"] }), modeOf({ enum: [`v${level}`] })] };
+  }
+  return schemas;
+}
+
 /** A diamond whose bottom also has the top as a base: no list of it is shared between places. */
 function closedDiamond(levels: number): Record<string, unknown> {
   const schemas = diamond(levels);
@@ -150,6 +167,10 @@ describe("allOf bases reading work", { timeout: HANG_GUARD_MS }, () => {
     expect(await growthOf(diamond, DIAMOND_LEVELS)).toBeLessThan(LINEAR_GROWTH_LIMIT);
   });
 
+  it("openapiTS reads a deep allOf diamond over a union under --enum in linear steps", async () => {
+    expect(await growthOf(unionDiamond, DIAMOND_LEVELS)).toBeLessThan(LINEAR_GROWTH_LIMIT);
+  });
+
   it("openapiTS reads a deep allOf diamond without --enum in linear steps", async () => {
     expect(await growthOf(diamond, DIAMOND_LEVELS, {})).toBeLessThan(LINEAR_GROWTH_LIMIT);
   });
@@ -166,6 +187,10 @@ describe("allOf bases reading work", { timeout: HANG_GUARD_MS }, () => {
     const { growth } = await stepGrowth(run, CYCLE_SIZE * CYCLE_SIZE);
 
     expect(growth).toBeLessThan(LINEAR_GROWTH_LIMIT);
+  });
+
+  it("openapiTS reads a deep allOf diamond of unions under --enum in linear steps", async () => {
+    expect(await growthOf(unionsDiamond, DIAMOND_LEVELS)).toBeLessThan(LINEAR_GROWTH_LIMIT);
   });
 
   it("openapiTS reads unions nested in unions in steps square in the depth", async () => {
