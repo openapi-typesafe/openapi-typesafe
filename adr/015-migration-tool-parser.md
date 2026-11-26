@@ -1133,10 +1133,25 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   (4.6.2, pure JavaScript backend, fixed seed, no timeout) to call each one safe. It found two
   quadratic ones on those paths, which are now loops: the blanks before a `[` of a workflow
   expression (`domain/workflow-expressions.ts`) and the Windows path test of a program
-  (`domain/program-paths.ts`). A read round that finds nothing new now fails with
-  `MakefileReadStalledError` (`application/makefile-read-context.ts`) instead of reading
-  forever; a mutant that drops a round's unlisted files fails in seconds, where it hung the
-  test run before. `nothing-to-migrate.test.ts` migrates seeded projects
+  (`domain/program-paths.ts`). `test/linear-regexes.test.ts` then extends the check to every
+  regular expression of `src`: each literal, and each `RegExp` call whose text the source fixes
+  (string and template literals, `String.raw`, `+`, constants of the file or of a relative
+  import, `.join` of a constant list, `.source` of a literal); a `RegExp` call with any other
+  text fails the test unless it is listed with the reason its time stays linear (one: the
+  escaped variable names of `domain/yaml-generator-variables.ts`). Six more polynomial
+  expressions became scans that read the text once (`domain/forward-search.ts` keeps each
+  forward search, so the next `}` or `]]` is not looked for again at every opening): Azure
+  Pipelines names, continued Makefile lines (`withContinuationsAsBlanks`), Compose `$$`
+  escapes, GitLab `$[[ ]]` interpolations, folded YAML lines. Seeded texts and long
+  adversarial ones give the old expressions' results (`linear-text-scans.test.ts`). The
+  wildcards that built a regular expression per pattern, Makefile `$(wildcard)` names and
+  GitLab include patterns, now match by steps (`domain/wildcard-steps.ts`), in time that grows
+  with the text times the pattern; `make-wildcard-steps.test.ts` keeps the old builder as the
+  oracle. A pattern target matches by its first `%` alone, as GNU make 4.3 and 4.4.1 read
+  `a%b%c` (the old expression read every `%` as a pattern). A read round that finds nothing
+  new now fails with `MakefileReadStalledError` (`application/makefile-read-context.ts`)
+  instead of reading forever; a mutant that drops a round's unlisted files fails in seconds,
+  where it hung the test run before. `nothing-to-migrate.test.ts` migrates seeded projects
   with nothing to migrate, ignored and missing include files among them, and wants no change
   and no step. `gnu-make-parity.test.ts` runs GNU make 4 (`make -n`) on 160 seeded Makefiles
   that mix the directive and include forms, ignored files on disk too, and wants the flag
