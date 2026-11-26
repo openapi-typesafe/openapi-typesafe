@@ -1,5 +1,11 @@
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { Readable } from "node:stream";
-import { describe, expect, it } from "vitest";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { execa } from "execa";
+import stripAnsi from "strip-ansi";
+import { afterAll, describe, expect, it } from "vitest";
 import { urlInvalidError } from "../../src/adapters/redocly-loader/schema-load-errors.js";
 import { runCli } from "../../src/cli/run-cli.js";
 import openapiTS from "../../src/index.js";
@@ -14,13 +20,16 @@ import {
 /**
  * Every location a user writes, in the CLI and in the Node API, written as a one-letter URL that
  * does not parse: each error says how to write a Windows path and shows no user info. A new
- * location input belongs in one of the tables below.
+ * location input belongs in one of the tables below. The CLI's `$ref` row runs the built CLI,
+ * since the fake generator loads no document; it needs `pnpm run build`.
  */
 
 const DRIVE_URL = "C://u:SECRET@[::1/x";
 const DRIVE_HINT = "A Windows path has one slash after its drive";
 const USER_INFO = ["u:", "SECRET"];
 const CONFIG_PATH = fakePath("/work/redocly.yaml");
+const CLI = fileURLToPath(new URL("../../bin/cli.js", import.meta.url));
+const BUILT_CLI_TIMEOUT_MS = 30_000;
 
 /** The text of a failure that a user may see: its message and its details. */
 function shownText(error: unknown): string {
@@ -73,6 +82,13 @@ const REF_DOCUMENT = JSON.stringify({
   ...DOCUMENT,
   components: { schemas: { A: { $ref: `${DRIVE_URL}#/A` } } },
 });
+const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "openapi-typesafe-drive-hint-"));
+const REF_FILE = path.join(workDir, "ref.json");
+fs.writeFileSync(REF_FILE, REF_DOCUMENT);
+
+afterAll(() => {
+  fs.rmSync(workDir, { recursive: true, force: true });
+});
 
 /** Each location input of the Node API: the source and the options it is given with. */
 const API_INPUTS: readonly (readonly [string, () => SchemaSource, OpenAPITSOptions])[] = [
@@ -81,7 +97,9 @@ const API_INPUTS: readonly (readonly [string, () => SchemaSource, OpenAPITSOptio
   ["a source Buffer", () => Buffer.from(DRIVE_URL), {}],
   ["cwd", () => DOCUMENT, { cwd: DRIVE_URL }],
   ["localRefRoot", () => DOCUMENT, { localRefRoot: DRIVE_URL }],
-  ["a $ref", () => REF_DOCUMENT, {}],
+  ["a $ref of a JSON text source", () => REF_DOCUMENT, {}],
+  ["a $ref of an object source", (): SchemaSource => JSON.parse(REF_DOCUMENT), {}],
+  ["a $ref of a file: source", () => pathToFileURL(REF_FILE), {}],
 ];
 
 describe("a one-letter URL that does not parse, in every location input", () => {
@@ -99,6 +117,24 @@ describe("a one-letter URL that does not parse, in every location input", () => 
         expect(errors).not.toContain(secret);
       }
     },
+  );
+
+  it(
+    "the CLI with it as a $ref gives the drive hint and hides the user info",
+    async () => {
+      const result = await execa("node", [CLI, REF_FILE, "-o", "a.ts"], {
+        cwd: workDir,
+        reject: false,
+      });
+
+      const errors = stripAnsi(result.stderr);
+      expect(result.exitCode).not.toBe(0);
+      expect(errors).toContain(DRIVE_HINT);
+      for (const secret of USER_INFO) {
+        expect(errors).not.toContain(secret);
+      }
+    },
+    BUILT_CLI_TIMEOUT_MS,
   );
 
   it.each(API_INPUTS)(
