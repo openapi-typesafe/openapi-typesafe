@@ -82,6 +82,20 @@ describe("url-patterns", () => {
     },
     RECHECK_TEST_TIMEOUT_MS,
   );
+
+  // Many optional letters before as many letters: a scan that tries it at each place of a long
+  // word backtracks through all their splits, though at the start of its input it does not.
+  it(
+    "regexVerdict of a sticky pattern that blows up away from the start is not safe",
+    () => {
+      const optionalThenLetters = `${"[a-z]?".repeat(24)}${"[a-z]".repeat(24)}:`;
+
+      const verdict = regexVerdict(new RegExp(optionalThenLetters, "y"));
+
+      expect(verdict).toContain("/g ");
+    },
+    RECHECK_TEST_TIMEOUT_MS,
+  );
 });
 
 describe("shapeViolations", () => {
