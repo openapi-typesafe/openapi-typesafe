@@ -44,13 +44,19 @@ const plan = (project: Readonly<Record<string, string>>, problems: FileProblems 
  */
 const CHAIN_TIME_LIMIT_MS = 1500;
 
-/** Project files in memory that record each path read, in order. */
+/** Project files in memory that record each path read and each folder listed, in order. */
 class ReadCountingFiles extends InMemoryProjectFiles {
   readonly reads: string[] = [];
+  readonly listed: string[] = [];
 
   override read(path: string) {
     this.reads.push(path);
     return super.read(path);
+  }
+
+  override listFolder(path: string) {
+    this.listed.push(path);
+    return super.listFolder(path);
   }
 }
 
@@ -210,6 +216,31 @@ describe("planCalledMakefiles and the files an include names", () => {
     await planCalledMakefiles(["Makefile", "a.mk", "b.mk", "gone.mk"], files);
 
     expect(files.reads.sort()).toEqual(["Makefile", "a.mk", "b.mk", "gone.mk"]);
+  });
+
+  it("planCalledMakefiles lists a folder that two wildcards of one round need once", async () => {
+    const files = new ReadCountingFiles({
+      Makefile: lines("include mk/*.mk", "-include mk/[a]*.mk"),
+      "mk/a.mk": lines("X := 1"),
+    });
+
+    await planCalledMakefiles(["Makefile"], files);
+
+    expect(files.listed).toEqual(["mk"]);
+  });
+
+  it("planCalledMakefiles lists a folder that two files read apart need once", async () => {
+    // The tool does not read the pipe, so `a.mk` and `b.mk` are sources of their own, in one round.
+    const project = {
+      Makefile: lines("include a.mk b.mk fifo.mk"),
+      "a.mk": lines("-include mk/*.mk"),
+      "b.mk": lines("-include mk/*.mk"),
+    };
+    const files = new ReadCountingFiles(project, [], { special: ["fifo.mk"] });
+
+    await planCalledMakefiles(Object.keys(project), files);
+
+    expect(files.listed).toEqual(["mk"]);
   });
 
   it("planCalledMakefiles reads a long chain of includes by a variable in few rounds", async () => {

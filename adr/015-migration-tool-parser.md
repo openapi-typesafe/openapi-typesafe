@@ -1144,10 +1144,14 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   (`CalledMakefiles.joinedSource`); the `override` names of a Makefile are read only when a
   recipe calls make on it. Both are the same function of the same files, and
   `joined-makefile-sources.test.ts` migrates 60 seeded projects with the kept sources and with
-  sources joined anew and wants equal results. User CPU seconds of one batch on a busy review
-  machine, best of 3, rc.15 against this branch: 640 includes 0.84 / 2.94 (4.0 s wall before
-  this change, as the review measured it), 160 includes 0.48 / 1.24, 2,000 small Makefiles
-  0.89 / 1.60, a Makefile of 30,000 assignments out of memory in rc.15 / 1.11. An early exit that skips the value reading when
+  sources joined anew and wants equal results. Each read round reads its files, looks for its
+  ignored files and lists its folders 16 at a time (`application/bounded-tasks.ts`), and puts
+  the results in the order the round wants them, so the plan is the same however the reads
+  end. Wall / user CPU seconds of one batch on a busy review machine (load about 35), best of
+  3, rc.15 against this branch: 640 includes 0.78 / 0.61 and 1.22 / 1.73, 160 includes
+  0.27 / 0.28 and 0.45 / 0.71, 2,000 small Makefiles 0.61 / 0.48 and 0.68 / 0.85; a Makefile
+  of 30,000 assignments runs out of memory in rc.15 and takes about a second here. An early
+  exit that skips the value reading when
   no file of the include closure names an old package was rejected: it is not safe, as a
   Makefile with no old name still gets a step after an unknown include (`$(GEN) a.yaml -it`
   with `GEN` from outside), a value from a sub-make's command line (`GEN=npx
