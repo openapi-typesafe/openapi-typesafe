@@ -24,14 +24,19 @@ import type { ValueProgram, VariableProgram } from "./variable-programs.js";
  * holds arguments of a program the tool does not know.
  */
 
-/** The values each variable gets in the file, joined: any of them can reach a command. */
+/**
+ * The values each variable gets in the file, joined: any of them can reach a command. The values
+ * of a name are joined once, at the end: joining them again at each assignment built texts that
+ * grew with the square of the assignments to one name.
+ */
 function variableValues({ text, assignments }: MakeReading): Map<string, string> {
-  const values = new Map<string, string>();
+  const valuesByName = new Map<string, string[]>();
   for (const { name, valueStart, valueEnd } of assignments) {
-    const value = text.slice(valueStart, valueEnd);
-    values.set(name, [values.get(name), value].filter((part) => part !== undefined).join(" "));
+    const values = valuesByName.get(name) ?? [];
+    values.push(text.slice(valueStart, valueEnd));
+    valuesByName.set(name, values);
   }
-  return values;
+  return new Map([...valuesByName].map(([name, values]) => [name, values.join(" ")]));
 }
 
 /** What `name` runs where `offset` is. */
