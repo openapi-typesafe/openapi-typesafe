@@ -1,6 +1,10 @@
 import path from "node:path";
-import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { DOMAIN_DIRECTORY, domainFile, domainProgram } from "./guard-program.js";
+import { ruleModuleViolations } from "./rule-module-guard.js";
+import { isStringLike } from "./string-types.js";
+
+export { DOMAIN_DIRECTORY };
 
 /**
  * A check, by the type checker, that the modules which read free text for URL secrets read it
@@ -17,9 +21,6 @@ import ts from "typescript";
  * - `holds` takes a rule of url-syntax.ts, which never sees the whole text.
  * The one place a plain string is taken is the public entry, `redactUrlSecrets`.
  */
-
-const PACKAGE_ROOT = fileURLToPath(new URL("../../", import.meta.url));
-export const DOMAIN_DIRECTORY = path.join(PACKAGE_ROOT, "src", "domain");
 
 /** The modules that read free text for URL secrets. */
 export const READING_MODULES: readonly string[] = [
@@ -42,56 +43,41 @@ const MADE_ELSEWHERE: ReadonlySet<string> = new Set([
 ]);
 /** What a search is made with: a constant of url-patterns.ts, whose members are never read. */
 const PATTERN_TYPES: ReadonlySet<string> = new Set(["RegExp", "CharacterClass"]);
-const STRING_FLAGS =
-  ts.TypeFlags.String | ts.TypeFlags.TemplateLiteral | ts.TypeFlags.StringMapping;
 const UNKNOWN_FLAGS = ts.TypeFlags.Any | ts.TypeFlags.Unknown;
+/** The modules a reading module may import from: each is checked, by one rule or the other. */
+const IMPORTABLE: ReadonlySet<string> = new Set([
+  ...READING_MODULES,
+  PATTERNS_MODULE,
+  RULE_MODULE,
+  "scanned-text.ts",
+]);
+const RELATIVE_PREFIX = "./";
+const SCRIPT_EXTENSION = /\.js$/;
+const SOURCE_EXTENSION = ".ts";
 const ENTRY_NAME = "redactUrlSecrets";
 const ENTRY_BODY = "{ return redactedText(message, urlSecretRanges); }";
 const WHITESPACE = /\s+/g;
 
-/** The options the package's strict code compiles with. */
-function compilerOptions(): ts.CompilerOptions {
-  const configPath = path.join(PACKAGE_ROOT, "tsconfig.strict.json");
-  const config = ts.readConfigFile(configPath, (file) => ts.sys.readFile(file));
-  return ts.parseJsonConfigFileContent(config.config, ts.sys, PACKAGE_ROOT).options;
-}
-
-/** A program of the reading modules and of `extraFiles` (name in src/domain to source). */
-function programOf(extraFiles: ReadonlyMap<string, string>): ts.Program {
-  const options = compilerOptions();
-  const host = ts.createCompilerHost(options);
-  const extra = new Map([...extraFiles].map(([name, code]) => [domainPath(name), code]));
-  const getSourceFile = host.getSourceFile.bind(host);
-  host.getSourceFile = (fileName, version, ...rest) => {
-    const code = extra.get(path.normalize(fileName));
-    return code === undefined
-      ? getSourceFile(fileName, version, ...rest)
-      : ts.createSourceFile(fileName, code, version);
-  };
-  const fileExists = host.fileExists.bind(host);
-  host.fileExists = (fileName) => extra.has(path.normalize(fileName)) || fileExists(fileName);
-  const rootNames = [...READING_MODULES.map(domainPath), ...extra.keys()];
-  return ts.createProgram({ rootNames, options, host });
-}
-
-function domainPath(name: string): string {
-  return path.normalize(path.join(DOMAIN_DIRECTORY, name));
-}
-
-/** The violations in each of `names` (in src/domain), with `extraFiles` added to the program. */
+/**
+ * The violations in each of `names` (in src/domain), with `extraFiles` added to the program:
+ * url-syntax.ts, and each file of `ruleFiles`, is checked as a rule module, the others as
+ * reading modules.
+ */
 export function readingViolations(
   names: readonly string[],
   extraFiles: ReadonlyMap<string, string> = new Map(),
+  ruleFiles: ReadonlySet<string> = new Set(),
 ): Map<string, string[]> {
-  const program = programOf(extraFiles);
+  const program = domainProgram(READING_MODULES, extraFiles);
   const checker = program.getTypeChecker();
   const violations = new Map<string, string[]>();
   for (const name of names) {
-    const file = program.getSourceFile(domainPath(name));
-    if (file === undefined) {
-      throw new Error(`${name} is not in the program`);
-    }
-    violations.set(name, new ModuleCheck(file, checker).violations());
+    const file = domainFile(program, name);
+    const isRuleModule = name === RULE_MODULE || ruleFiles.has(name);
+    const found = isRuleModule
+      ? ruleModuleViolations(file, checker)
+      : new ModuleCheck(file, checker).violations();
+    violations.set(name, found);
   }
   return violations;
 }
@@ -142,7 +128,11 @@ class ModuleCheck {
   }
 
   #visit(node: ts.Node): void {
-    if (ts.isTypeNode(node) || ts.isImportDeclaration(node) || this.#isEntry(node)) {
+    if (ts.isImportDeclaration(node)) {
+      this.#checkImport(node);
+      return;
+    }
+    if (ts.isTypeNode(node) || this.#isEntryBody(node)) {
       return;
     }
     this.#checkSyntax(node);
@@ -152,12 +142,25 @@ class ModuleCheck {
     ts.forEachChild(node, (child) => this.#visit(child));
   }
 
-  /** The public entry, which takes the message as a string, as long as it only hands it on. */
-  #isEntry(node: ts.Node): boolean {
-    if (!ts.isFunctionDeclaration(node) || node.name?.text !== ENTRY_NAME) {
+  /**
+   * The body of the public entry, which takes the message as a string, as long as it only hands
+   * it on. Its parameters are checked as any other code, so a default value reads nothing.
+   */
+  #isEntryBody(node: ts.Node): boolean {
+    const entry = node.parent;
+    if (!ts.isBlock(node) || !ts.isFunctionDeclaration(entry) || entry.name?.text !== ENTRY_NAME) {
       return false;
     }
-    return node.body?.getText(this.#file).replace(WHITESPACE, " ") === ENTRY_BODY;
+    return node.getText(this.#file).replace(WHITESPACE, " ") === ENTRY_BODY;
+  }
+
+  /** A module imports only modules that a check sees (see `IMPORTABLE`). */
+  #checkImport(node: ts.ImportDeclaration): void {
+    const specifier = (node.moduleSpecifier as ts.StringLiteral).text;
+    const name = path.basename(specifier).replace(SCRIPT_EXTENSION, SOURCE_EXTENSION);
+    if (!(specifier.startsWith(RELATIVE_PREFIX) && IMPORTABLE.has(name))) {
+      this.#report(node, "an import of a module that no check sees");
+    }
   }
 
   #checkSyntax(node: ts.Node): void {
@@ -171,6 +174,7 @@ class ModuleCheck {
       this.#checkNew(node);
     } else if (ts.isCallExpression(node)) {
       this.#checkHolds(node);
+      this.#checkRuleCall(node);
     }
     if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
       if (this.#isPatternType(this.#checker.getTypeAtLocation(node.expression))) {
@@ -198,22 +202,24 @@ class ModuleCheck {
     }
   }
 
+  /** A rule of url-syntax.ts is only handed to `holds`, which counts what it reads. */
+  #checkRuleCall(node: ts.CallExpression): void {
+    if (this.#moduleOf(node.expression) === RULE_MODULE) {
+      this.#report(node, "a rule of url-syntax.ts called outside holds");
+    }
+  }
+
   #checkType(node: ts.Node): void {
     const type = this.#checker.getTypeAtLocation(node);
     if (type.flags & UNKNOWN_FLAGS) {
       this.#report(node, "an expression of an unknown type");
-    } else if (this.#isString(type)) {
-      this.#report(node, "an expression of type string");
+    } else if (isStringLike(this.#checker, type)) {
+      this.#report(node, "an expression that holds text");
     } else if (this.#isStartArray(type)) {
       this.#report(node, "an array of URL starts");
     } else if (this.#isPatternType(type) && !this.#isPassedPattern(node)) {
       this.#report(node, "a pattern that is no constant of url-patterns.ts");
     }
-  }
-
-  #isString(type: ts.Type): boolean {
-    const parts = type.isUnion() ? type.types : [type];
-    return parts.some((part) => (part.flags & STRING_FLAGS) !== 0);
   }
 
   #isStartArray(type: ts.Type): boolean {
