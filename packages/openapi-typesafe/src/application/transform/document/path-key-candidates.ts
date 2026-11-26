@@ -7,8 +7,10 @@
  * of first texts, of reversed last texts, of words and of reversed words, and a map of inner
  * words, give for each condition the keys that meet it; only the shortest of them is read.
  * Templates that share their first and last text, such as `/users/{id}/<resource>/{itemId}` on
- * Microsoft Graph or `/a/{x}-v<i>-{y}`, differ in an inner word or a word end, whose keys are few
- * (ADR-047 has the bound).
+ * Microsoft Graph or `/a/{x}-v<i>-{y}`, differ in an inner word or a word end, whose keys are few.
+ * Only templates whose differing middle text lies in no non-empty word share every list: a text
+ * without a separator (`/a/{x}v<i>{y}`) or a differing part of separators only (`/a/{x}-{y}`,
+ * `/a/{x}.{y}`). Many of those are checked against each other (ADR-047 has the bound).
  */
 
 import type { TemplateShape } from "./template-key-match.js";

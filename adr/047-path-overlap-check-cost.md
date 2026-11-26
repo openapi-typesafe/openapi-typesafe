@@ -47,10 +47,12 @@ or words, so a key is in at most as many different lists as its texts and words 
 units: templates told apart by a number, such as `v5` and `v50`, share some lists, and the sum
 stays `O(n log n)` for numbered paths.
 
-The sum is quadratic in exactly one case: many templates that differ only in a middle text (a
-text with a placeholder on each side) that holds no separator, such as `/a/{x}v<i>{y}`. Such a
-text is no first or last text, holds no inner word and has no word start or end, so every list
-of these templates holds all of them. (Templates that differ only in the types of their
+The sum is quadratic in exactly one class of documents: many templates whose differing middle
+text (a text with a placeholder on each side) lies in no non-empty word. That text is either
+one without a separator, such as `/a/{x}v<i>{y}`, or one whose differing part is made only of
+separators, such as `/a/{x}-{y}`, `/a/{x}.{y}` and `/a/{x}.~$!{y}`. Such a text is no first or
+last text, and its inner words, word starts and word ends are empty or shared, so every list of
+these templates holds all of them. (Templates that differ only in the types of their
 placeholders also share their lists, but a template has at most two types per placeholder.)
 
 Measured with `--path-params-as-types`, user time, one batch, 12,000 paths of each shape as
@@ -65,29 +67,34 @@ Measured with `--path-params-as-types`, user time, one batch, 12,000 paths of ea
 | tail | `/a/{x}-v<i>{y}` | 3.7 s | 35.4 s | 4.1 s |
 | cyrillic | `/a/{x}/<i in Cyrillic letters>/{y}` | 3.7 s | 36.0 s | 3.8 s |
 | word | `/a/{x}v<i>{y}` | 3.6 s | 35.6 s | 38.6 s |
+| seps | `/a/{x}<separators i>{y}` | 3.2 s | 31.7 s | 29.9 s |
 
-The machine was busy during this batch; compare the columns, not the seconds. The output of
-1.0.0-rc.16 and this decision is the same for every shape.
+The machine was busy during this batch; compare the columns, not the seconds. The `seps` row
+comes from a later batch. The output of 1.0.0-rc.16 and this decision is the same for every
+shape.
 
-The `word` shape is the quadratic one. Of the 1,806 corpus documents one path has such a text
-(`{windowDay}F{windowStartTime}` in VTEX Logistics), and no document has many templates that
-differ only there; path segments of real APIs are split by `/`, `-`, `.`, `(`, `=` or `,`.
+The `word` and `seps` shapes are the quadratic ones. Of the 1,806 corpus documents one path has
+such a text (`{windowDay}F{windowStartTime}` in VTEX Logistics), and no document has many
+templates that differ only there; at most 12 paths of one document (TomTom Search) have a run of
+separators between two placeholders. Path segments of real APIs are split by `/`, `-`, `.`, `(`,
+`=` or `,` around words.
 
 ## Alternatives
 
 | Option | Pros | Cons |
 |---|---|---|
-| Word index (chosen) | Exact; a few sorted lists; linear on every real document measured | The `word` shape stays quadratic |
-| A substring index (n-grams or a suffix array) of every key text | Also closes the `word` shape | Many times the memory and build time of the word lists on every document, for a shape no document has |
+| Word index (chosen) | Exact; a few sorted lists; linear on every real document measured | The `word` and `seps` shapes stay quadratic |
+| A substring index (n-grams or a suffix array) of every key text | Also closes the `word` and `seps` shapes | Many times the memory and build time of the word lists on every document, for shapes no document has many of |
 | Drop the overlap check | No cost | Output that TypeScript rejects (TS2411, TS2413), against ADR-028 |
 
 ## Consequences
 
-A document with thousands of templates of the `word` shape generates about ten times slower than
-with the fork, as 1.0.0-rc.16 did. The fork has no overlap check at all, so the cost is ours.
+A document with thousands of templates of the `word` or `seps` shape generates about ten times
+slower than with the fork, as 1.0.0-rc.16 did. The fork has no overlap check at all, so the cost
+is ours.
 
 ## Review trigger
 
 A report of a document whose `--path-params-as-types` generation is slow in the overlap check,
-or a corpus document of the `word` shape. A substring index for the texts without a separator
-is then the next step, and the growth guards gain the `word` shape.
+or a corpus document of the `word` or `seps` shape. A substring index for those middle texts is
+then the next step, and the growth guards gain both shapes.
