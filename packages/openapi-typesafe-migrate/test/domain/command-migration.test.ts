@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { migrateCommand, migrateCommandLines } from "../../src/domain/command-migration.js";
-import { LINEAR_GROWTH_LIMIT, stepGrowth } from "../fakes/counting-work-meter.js";
-
-/** The commands of the smaller script of a growth check. */
-const COMMAND_COUNT = 2000;
 
 describe("migrateCommand", () => {
   it("migrateCommand renames the generator command after shell punctuation", () => {
@@ -320,22 +316,6 @@ describe("migrateCommandLines", () => {
     expect(migrated.changes.map((change) => ("location" in change ? change.location : ""))).toEqual(
       ["gen.sh:2", "gen.sh:2", "gen.sh:4", "gen.sh:4", "gen.sh:5", "gen.sh:5"],
     );
-  });
-
-  it("migrateCommandLines names the lines of a large file in linear steps", async () => {
-    // 100 000 commands took 57 s when each place counted the line breaks before it.
-    const script = (size: number) =>
-      Array.from({ length: size }, (_, index) => `openapi-typescript a${index}.yaml -it`).join(
-        "\n",
-      );
-
-    const { small, growth } = await stepGrowth((size, meter) => {
-      const migrated = migrateCommandLines(script(size), "gen.sh", meter);
-      expect(migrated.changes.at(-1)).toMatchObject({ location: `gen.sh:${size}` });
-    }, COMMAND_COUNT);
-
-    expect(small).toBeGreaterThanOrEqual(COMMAND_COUNT);
-    expect(growth).toBeLessThan(LINEAR_GROWTH_LIMIT);
   });
 
   it("migrateCommandLines collects manual steps of every line", () => {

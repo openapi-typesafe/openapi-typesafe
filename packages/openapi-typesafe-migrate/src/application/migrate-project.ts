@@ -1,6 +1,5 @@
 import { MigrationBugError } from "../domain/migration-bug.js";
 import type { Change, FileMigration, ManualStep } from "../domain/migration-findings.js";
-import type { WorkMeter } from "../domain/work-meter.js";
 import type { MigrationContext } from "./config-steps.js";
 import { fileMigrationFor } from "./file-migrations.js";
 import type {
@@ -20,8 +19,6 @@ export interface MigrateProjectDependencies {
   readonly scanner: SourceStringScanner;
   readonly readers: DocumentReaders;
   readonly logger: Logger;
-  /** Gets the steps of reading the Makefiles (work-meter.ts); none counts them by default. */
-  readonly meter?: WorkMeter;
 }
 
 export interface MigrateProjectInput {

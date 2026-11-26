@@ -6,7 +6,6 @@ import {
   type ReadContext,
   readRound,
 } from "../../src/application/makefile-read-context.js";
-import { NO_WORK_METER } from "../../src/domain/work-meter.js";
 import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
@@ -145,7 +144,7 @@ describe("readRound", () => {
     return {
       ...{ project: new Set(["Makefile"]), files, texts: new Map(), tried: new Set(["Makefile"]) },
       ...{ lookedFor: new Set(), missing: new Set(), ignored: new Map() },
-      ...{ folders: new Map(), joined: new Map(), meter: NO_WORK_METER },
+      ...{ folders: new Map(), joined: new Map() },
     };
   }
 

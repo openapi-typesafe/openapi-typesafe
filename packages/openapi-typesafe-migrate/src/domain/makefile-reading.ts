@@ -22,7 +22,6 @@ import { assignmentReadings, exportedProgram, makefileVariables } from "./make-v
 import type { FileFindings } from "./makefile-reads.js";
 import { type ShellCommand, shellCommands } from "./shell-words.js";
 import type { TextEdit } from "./text-edits.js";
-import { NO_WORK_METER, type WorkMeter } from "./work-meter.js";
 
 /**
  * Makefiles. Make expands its variables before a recipe line reaches the shell, so a variable can
@@ -96,9 +95,9 @@ interface ReadMakefile extends MakeReading {
   readonly evaluatedCalls: readonly FunctionCall[];
 }
 
-function makeReading(source: MakefileSource, meter: WorkMeter): ReadMakefile {
+function makeReading(source: MakefileSource): ReadMakefile {
   const { text } = source;
-  const { lines, plain, calls, expanded } = allLines(source, meter);
+  const { lines, plain, calls, expanded } = allLines(source);
   const { assignments } = lines;
   const shell = maskExpansions(withExpandedEscapes(text, expanded), calls);
   const commands = shellCommands(shellText(shell, lines));
@@ -106,7 +105,7 @@ function makeReading(source: MakefileSource, meter: WorkMeter): ReadMakefile {
   const pieces = assignmentPieces(commands, assignments);
   const words = assignmentWords(pieces, assignmentPieces(functions, assignments));
   const file = makeFile(lines);
-  const values = makeValues(file, new Map(), meter);
+  const values = makeValues(file);
   return {
     text,
     lines,
@@ -187,7 +186,7 @@ export function joinedMakefile(
   file: string,
   called: CalledMakefiles,
 ): JoinedMakefile {
-  const reading = makeReading(source, called.meter ?? NO_WORK_METER);
+  const reading = makeReading(source);
   const readings = assignmentReadings(reading);
   const written = writtenCommands(reading, readings.parts);
   const exported = (name: string, offset: number) => exportedProgram(reading, name, offset);

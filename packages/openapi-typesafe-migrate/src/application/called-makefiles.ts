@@ -7,7 +7,6 @@ import {
   withIncludedFiles,
 } from "../domain/make-includes.js";
 import { commandLineReplacements } from "../domain/makefile-reading.js";
-import { NO_WORK_METER, type WorkMeter } from "../domain/work-meter.js";
 import {
   isPending,
   isUnknown,
@@ -73,7 +72,6 @@ function filesSoFar(context: ReadContext): IncludedFiles {
     folderEntries: (folder) => context.folders.get(folder),
     isListed: (one) => context.project.has(one),
     missingPaths: context.missing,
-    meter: context.meter,
   };
 }
 
@@ -200,19 +198,15 @@ async function readMakefiles(paths: readonly string[], context: ReadContext) {
   return { reached, ignored, included, unreadIncludes };
 }
 
-/**
- * The Makefiles of `paths`, by path, with the names they replace and the files they include.
- * The meter gets the steps of reading them, here and in the migration that uses the plan.
- */
+/** The Makefiles of `paths`, by path, with the names they replace and the files they include. */
 export async function planCalledMakefiles(
   paths: readonly string[],
   files: ProjectFiles,
-  meter: WorkMeter = NO_WORK_METER,
 ): Promise<ProjectMakefiles> {
   const context: ReadContext = {
     ...{ project: new Set(paths), files, texts: new Map(), tried: new Set() },
     ...{ lookedFor: new Set(), missing: new Set(), ignored: new Map() },
-    ...{ folders: new Map(), joined: new Map(), meter },
+    ...{ folders: new Map(), joined: new Map() },
   };
   const { reached, ignored, included, unreadIncludes } = await readMakefiles(paths, context);
   const readers = readersByFile(reached, included);
@@ -222,7 +216,6 @@ export async function planCalledMakefiles(
     folderEntries: (folder) => context.folders.get(folder),
     isListed: (one) => context.project.has(one),
     missingPaths: context.missing,
-    meter,
     readersOf: (path) => readers.get(path) ?? [],
     ignoredSources: (path) => ignored.get(path) ?? [],
     joinedSource: (path) => context.joined.get(path),

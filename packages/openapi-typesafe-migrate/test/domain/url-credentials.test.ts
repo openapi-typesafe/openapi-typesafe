@@ -1,9 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { hideUrlCredentials } from "../../src/domain/url-credentials.js";
-import { LINEAR_GROWTH_LIMIT, stepGrowth } from "../fakes/counting-work-meter.js";
-
-/** The schemes of the smaller text of a growth check. */
-const SCHEME_COUNT = 5000;
 
 describe("hideUrlCredentials", () => {
   it("hideUrlCredentials hides a token and a user with a password", () => {
@@ -37,27 +33,5 @@ describe("hideUrlCredentials", () => {
     ]) {
       expect(hideUrlCredentials(text)).toBe(text);
     }
-  });
-
-  it("hideUrlCredentials scans linearly many schemes without an authority end", async () => {
-    const text = (size: number) => "a://".repeat(size);
-
-    const { small, growth } = await stepGrowth((size, meter) => {
-      expect(hideUrlCredentials(text(size), meter)).toBe(text(size));
-    }, SCHEME_COUNT);
-
-    expect(small).toBeGreaterThanOrEqual(SCHEME_COUNT);
-    expect(growth).toBeLessThan(LINEAR_GROWTH_LIMIT);
-  });
-
-  it("hideUrlCredentials scans linearly long authorities with many @", async () => {
-    const text = (size: number) => `https://${"u@".repeat(size)}host/x`;
-
-    const { small, growth } = await stepGrowth((size, meter) => {
-      hideUrlCredentials(text(size), meter);
-    }, SCHEME_COUNT);
-
-    expect(small).toBeGreaterThanOrEqual(SCHEME_COUNT);
-    expect(growth).toBeLessThan(LINEAR_GROWTH_LIMIT);
   });
 });

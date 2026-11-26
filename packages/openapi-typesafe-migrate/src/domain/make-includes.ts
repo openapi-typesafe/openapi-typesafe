@@ -5,7 +5,6 @@ import { makeText } from "./make-line-ends.js";
 import { type MakeInclude, readMakeLines } from "./make-lines.js";
 import { mayBeMade } from "./make-remade-files.js";
 import type { FolderEntriesAt } from "./make-wildcards.js";
-import { NO_WORK_METER, type WorkMeter } from "./work-meter.js";
 
 /**
  * The files that a Makefile includes (`include tools.mk`, `-include`, `sinclude`). Make reads an
@@ -29,8 +28,6 @@ export interface IncludedFiles {
   readonly isListed: (path: string) => boolean;
   /** The project paths where no file is, which an include passes over (make-remade-files.ts). */
   readonly missingPaths: ReadonlySet<string>;
-  /** Gets the steps of reading the Makefiles (work-meter.ts); none counts them by default. */
-  readonly meter?: WorkMeter;
 }
 
 const SEPARATOR = "/";
@@ -71,7 +68,6 @@ interface SpliceContext {
   readonly values: IncludeValues;
   /** The missing files that an `-include` passed over. */
   readonly passedOver: Set<string>;
-  readonly meter: WorkMeter;
 }
 
 /** The joined text of the parts so far, and where the text of another file starts in it. */
@@ -131,7 +127,7 @@ function spliceParts(written: string, context: SpliceContext, seen: readonly str
     ...{ origin, read },
   });
   let copiedUpTo = 0;
-  for (const include of readMakeLines(text, { meter: context.meter }).includes) {
+  for (const include of readMakeLines(text).includes) {
     addPart(context, own(copiedUpTo, include.start));
     copiedUpTo = include.start;
     const files = includedTexts(include, context, seen);
@@ -185,11 +181,10 @@ interface Segment {
 }
 
 /** The last segment that starts at or before `at`, by binary search over the ordered segments. */
-function segmentAt(ofRead: readonly Segment[], at: number, meter: WorkMeter): Segment | undefined {
+function segmentAt(ofRead: readonly Segment[], at: number): Segment | undefined {
   let low = 0;
   let high = ofRead.length;
-  let steps = 1;
-  for (; low < high; steps++) {
+  while (low < high) {
     const middle = (low + high) >>> 1;
     if ((ofRead[middle]?.start ?? 0) <= at) {
       low = middle + 1;
@@ -197,17 +192,12 @@ function segmentAt(ofRead: readonly Segment[], at: number, meter: WorkMeter): Se
       high = middle;
     }
   }
-  meter.add(steps);
   return ofRead[low - 1];
 }
 
 /** The segment that holds `at`, among segments in the order of the joined text, or undefined. */
-function segmentHolding(
-  segments: readonly Segment[],
-  at: number,
-  meter: WorkMeter,
-): Segment | undefined {
-  const found = segmentAt(segments, at, meter);
+function segmentHolding(segments: readonly Segment[], at: number): Segment | undefined {
+  const found = segmentAt(segments, at);
   return found === undefined || at >= found.end ? undefined : found;
 }
 
@@ -215,9 +205,9 @@ function segmentHolding(
  * The offsets that the segments of one read give, in the text of the file it reads. The
  * segments are in the order of the joined text, so each offset is found by binary search.
  */
-function sourceRead(id: number, ofRead: readonly Segment[], meter: WorkMeter): SourceRead {
+function sourceRead(id: number, ofRead: readonly Segment[]): SourceRead {
   const offsetIn: OffsetIn = (at) => {
-    const found = segmentHolding(ofRead, at, meter);
+    const found = segmentHolding(ofRead, at);
     return found?.part.writtenOffset(found.part.originStart + at - found.start);
   };
   return { id, offsetIn };
@@ -246,12 +236,11 @@ export function withIncludedFiles(
   files: IncludedFiles,
   folder = folderOf(file),
 ): MakefileSource {
-  const meter = files.meter ?? NO_WORK_METER;
   const context: SpliceContext = {
     ...{ folder, files, reads: { count: 0 }, parts: [] },
     ...{ joined: { text: "", fileStarts: new Set() }, requested: new Set() },
-    ...{ requestedFolders: new Set(), meter },
-    ...{ unread: { hasInclude: false }, values: includeValues(meter), passedOver: new Set() },
+    requestedFolders: new Set(),
+    ...{ unread: { hasInclude: false }, values: includeValues(), passedOver: new Set() },
   };
   spliceParts(text, context, []);
   const remade = remadeFiles(context);
@@ -266,12 +255,11 @@ export function withIncludedFiles(
  * The missing files an `-include` passed over that make may make (make-remade-files.ts), with
  * the rules of the whole text: make makes them after it has read the Makefile.
  */
-function remadeFiles(context: SpliceContext): ReadonlySet<string> {
-  const { passedOver, joined, folder, files, meter } = context;
+function remadeFiles({ passedOver, joined, folder, files }: SpliceContext): ReadonlySet<string> {
   if (passedOver.size === 0) {
     return passedOver;
   }
-  const { rules } = readMakeLines(joined.text, { fileStarts: joined.fileStarts, meter });
+  const { rules } = readMakeLines(joined.text, { fileStarts: joined.fileStarts });
   const place = { folder, isListed: files.isListed };
   return new Set([...passedOver].filter((path) => mayBeMade(path, rules, place)));
 }
@@ -292,10 +280,9 @@ function sourceOf(context: SpliceContext): MakefileSource {
     own: sourceRead(
       0,
       readsOf("").flatMap(([, ofRead]) => ofRead),
-      context.meter,
     ),
-    readsOf: (path) => readsOf(path).map(([id, ofRead]) => sourceRead(id, ofRead, context.meter)),
-    readAt: (offset) => segmentHolding(segments, offset, context.meter)?.part.read,
+    readsOf: (path) => readsOf(path).map(([id, ofRead]) => sourceRead(id, ofRead)),
+    readAt: (offset) => segmentHolding(segments, offset)?.part.read,
     requestedPaths: context.requested,
     requestedFolders: context.requestedFolders,
     hasUnreadInclude: context.unread.hasInclude,

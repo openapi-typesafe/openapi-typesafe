@@ -22,7 +22,7 @@ const value = (index: number): MakeAlternatives => [piece(index)];
 
 /**
  * A Makefile of 30,000 assignments ran out of memory before: every assignment kept a copy of
- * every variable's value. How the time grows is checked in makefile-growth.test.ts.
+ * every variable's value. How the work grows is checked in work-growth.test.ts.
  */
 const LARGE_FILE_ASSIGNMENTS = 5000;
 /** Large inputs take seconds when the whole suite runs with coverage on a busy machine. */

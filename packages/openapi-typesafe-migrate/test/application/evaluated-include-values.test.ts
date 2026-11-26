@@ -20,7 +20,7 @@ const FILES = {
 };
 /**
  * One eval call made each include line read the whole text again: 2,000 includes took 20
- * seconds. How the time grows is checked in makefile-growth.test.ts.
+ * seconds. How the work grows is checked in work-growth.test.ts.
  */
 const EVAL_CHAIN_LENGTH = 2000;
 /** Large inputs take seconds when the whole suite runs with coverage on a busy machine. */

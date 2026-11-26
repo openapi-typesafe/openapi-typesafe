@@ -15,7 +15,6 @@ import {
 import type { MakeAssignment, MakeConditional } from "./make-lines.js";
 import { type MakeTargets, targetMatches } from "./make-rules.js";
 import { type MakePlace, MakeValueHistory } from "./make-value-history.js";
-import { NO_WORK_METER, type WorkMeter } from "./work-meter.js";
 
 /**
  * The values of the variables of a Makefile, as make builds them. Make reads the whole file
@@ -77,8 +76,8 @@ const fileEvents = (file: MakeFile): MakeEvent[] =>
   ].sort((left, right) => left.start - right.start);
 
 /** Read the assignments for all targets in order, through the conditional blocks. */
-function readFile(file: MakeFile, initial: MakeState, meter: WorkMeter): ReadFile {
-  const history = new MakeValueHistory(initial, meter);
+function readFile(file: MakeFile, initial: MakeState): ReadFile {
+  const history = new MakeValueHistory(initial);
   const places = new Map<number, MakePlace>();
   const endings = new Map<number, MakeChain[]>();
   const conditional = new Set<number>();
@@ -184,16 +183,9 @@ function valuesBefore(read: ReadFile, index: number, name: string): MakeAlternat
   return place === undefined ? UNSET_VALUE : read.history.valuesAt(name, place);
 }
 
-/**
- * The values of the variables of a Makefile; `initial` gives values the file starts with, and
- * the meter gets the steps of the history (make-value-history.ts).
- */
-export function makeValues(
-  file: MakeFile,
-  initial: MakeState = new Map(),
-  meter: WorkMeter = NO_WORK_METER,
-): MakeValues {
-  const read = readFile(file, initial, meter);
+/** The values of the variables of a Makefile; `initial` gives values the file starts with. */
+export function makeValues(file: MakeFile, initial: MakeState = new Map()): MakeValues {
+  const read = readFile(file, initial);
   const evaluated = new Set(
     file.assignments.filter((one) => one.isEvaluated).map(({ name }) => name),
   );

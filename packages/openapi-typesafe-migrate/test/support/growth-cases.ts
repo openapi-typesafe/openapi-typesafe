@@ -1,29 +1,30 @@
-import { describe, expect, it } from "vitest";
 import { createJsonTextReader } from "../../src/adapters/json-text/json-text.js";
+import { scriptRegions } from "../../src/adapters/typescript-parser/script-regions.js";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { planCalledMakefiles } from "../../src/application/called-makefiles.js";
 import { type FileLink, filesLinkedToOldNames } from "../../src/application/linked-files.js";
 import { migrateProject } from "../../src/application/migrate-project.js";
+import { migrateCommandLines } from "../../src/domain/command-migration.js";
+import { withoutDollarEscapes } from "../../src/domain/compose-dollar-escapes.js";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { readMakeLines } from "../../src/domain/make-lines.js";
 import { makefileMigrator, migrateMakefile } from "../../src/domain/makefile-migration.js";
-import { NO_WORK_METER, type WorkMeter } from "../../src/domain/work-meter.js";
-import { LINEAR_GROWTH_LIMIT, stepGrowth } from "../fakes/counting-work-meter.js";
+import { hideUrlCredentials } from "../../src/domain/url-credentials.js";
 import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { RecordingLogger } from "../fakes/recording-logger.js";
 import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
 
 /**
- * Each case counts the steps of reading a Makefile (work-meter.ts: characters scanned, history
- * and search steps, links) at N and 4N, and the steps may grow about 4 times, not 16. Earlier
- * rounds copied the values at every assignment and read the whole text again at every include:
- * both passed fixed-size timing tests and then ran out of memory on real files 10 times larger.
- * Steps, unlike times, do not change on a busy machine.
+ * Inputs whose work must grow linearly with their size, each run through the real entry point.
+ * work-growth.test.ts runs each at a base size and 4 times it in a child process and counts the
+ * work there (work-counts.ts). Earlier versions copied the values at every assignment and read
+ * the whole text again at every include: both passed fixed-size timing tests and then ran out
+ * of memory on real files 10 times larger.
  */
-const TEST_TIMEOUT_MS = 60_000;
+
 /** The number of included files of the smaller size of the placing case. */
-const SMALL_INCLUDES = 125;
+export const SMALL_INCLUDES = 125;
 
 const lines = (...parts: readonly string[]): string => `${parts.join("\n")}\n`;
 
@@ -38,10 +39,7 @@ const RECIPE_OF_GENERATOR = lines("GEN := npx openapi-typescript", "gen:", "\t$(
 const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
 
 /** The manual steps of a dry run over a project. */
-async function stepsOf(
-  project: Readonly<Record<string, string>>,
-  meter: WorkMeter = NO_WORK_METER,
-): Promise<number> {
+async function stepsOf(project: Readonly<Record<string, string>>): Promise<number> {
   const migration = await migrateProject(
     {
       files: new InMemoryProjectFiles({ "package.json": MANIFEST, ...project }),
@@ -49,7 +47,6 @@ async function stepsOf(
       scanner: new QuotedStringScanner(),
       readers: { json: createJsonTextReader(), yaml: createYamlTextReader() },
       logger: new RecordingLogger(),
-      meter,
     },
     { version: "1.0.0", isWrite: false },
   );
@@ -57,7 +54,7 @@ async function stepsOf(
 }
 
 /** A project whose Makefile names no old package: nothing to change and no step. */
-function migrateQuietProject(size: number, meter: WorkMeter = NO_WORK_METER): Promise<number> {
+function migrateQuietProject(size: number): Promise<number> {
   const text = lines(
     "-include .env",
     "DC := docker compose",
@@ -65,38 +62,38 @@ function migrateQuietProject(size: number, meter: WorkMeter = NO_WORK_METER): Pr
     "sh:",
     `\t${use("DC")} exec -it app sh`,
   );
-  return stepsOf({ Makefile: text }, meter);
+  return stepsOf({ Makefile: text });
 }
 
 /** A Makefile that runs the generator after many assignments: every value is read. */
-function migrateGeneratorMakefile(size: number, meter: WorkMeter = NO_WORK_METER): number {
+function migrateGeneratorMakefile(size: number): number {
   const text = lines(
     "GEN := npx openapi-typescript",
     ...numbered(size, (index) => `V${index} := x`),
     "gen:",
     `\t${use("GEN")} a.yaml -it`,
   );
-  return migrateMakefile(text, "Makefile", { ...NO_CALLED_MAKEFILES, meter }).manualSteps.length;
+  return migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES).manualSteps.length;
 }
 
 /** A Makefile that sets one variable many times: each value is found in a growing history. */
-function migrateOneVariable(size: number, meter: WorkMeter = NO_WORK_METER): number {
+function migrateOneVariable(size: number): number {
   const text = lines(
     ...numbered(size, (index) => `GEN := npx openapi-typescript a${index}.yaml`),
     "gen:",
     `\t${use("GEN")} -it`,
   );
-  return migrateMakefile(text, "Makefile", { ...NO_CALLED_MAKEFILES, meter }).manualSteps.length;
+  return migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES).manualSteps.length;
 }
 
 /** A Makefile without comments: a search for `#` to the end of the text at each line. */
-function readLinesWithoutComments(size: number, meter: WorkMeter = NO_WORK_METER): number {
+function readLinesWithoutComments(size: number): number {
   const text = numbered(size, (index) => `B${index} = x\n`).join("");
-  return readMakeLines(text, { meter }).assignments.length - size;
+  return readMakeLines(text).assignments.length - size;
 }
 
 /** Includes after an eval call, each in a folder named by a variable. */
-async function planEvalIncludes(size: number, meter: WorkMeter = NO_WORK_METER): Promise<number> {
+async function planEvalIncludes(size: number): Promise<number> {
   const files = Object.fromEntries(
     numbered(size, (index) => [`mk/a${index}.mk`, "X := 1\n"] as const),
   );
@@ -108,17 +105,15 @@ async function planEvalIncludes(size: number, meter: WorkMeter = NO_WORK_METER):
   const called = await planCalledMakefiles(
     ["Makefile", ...Object.keys(files)],
     new InMemoryProjectFiles({ Makefile: text, ...files }),
-    meter,
   );
   return called.unreadIncludes.size;
 }
 
 /**
  * The migration of each of many small included files, each placed in its own read of the
- * Makefile. The meter counts the plan, whose joined sources place the findings, and the
- * migration.
+ * Makefile, so the joined sources of the plan place the findings.
  */
-async function migrateSmallIncludes(size: number, meter: WorkMeter = NO_WORK_METER) {
+async function migrateSmallIncludes(size: number) {
   const body = (file: number) => lines(...numbered(10, (index) => `L${file}_${index} := 1`));
   const files = Object.fromEntries(
     numbered(size, (index) => [`mk/a${index}.mk`, body(index)] as const),
@@ -126,7 +121,7 @@ async function migrateSmallIncludes(size: number, meter: WorkMeter = NO_WORK_MET
   const text = lines(...numbered(size, (index) => `include mk/a${index}.mk`), RECIPE_OF_GENERATOR);
   const project = { Makefile: text, ...files };
   const projectFiles = new InMemoryProjectFiles(project);
-  const plan = await planCalledMakefiles(Object.keys(project), projectFiles, meter);
+  const plan = await planCalledMakefiles(Object.keys(project), projectFiles);
   const migrator = makefileMigrator(plan);
   return Object.entries(files).reduce(
     (count, [path, file]) => count + migrator.migrate(file, path).manualSteps.length,
@@ -138,7 +133,7 @@ async function migrateSmallIncludes(size: number, meter: WorkMeter = NO_WORK_MET
  * A Makefile whose generator commands sit between its includes: its own text is in as many
  * parts as it has includes, and each command is placed in its part.
  */
-async function placeCommandsBetweenIncludes(size: number, meter: WorkMeter = NO_WORK_METER) {
+async function placeCommandsBetweenIncludes(size: number) {
   const files = Object.fromEntries(numbered(size, (index) => [`mk/a${index}.mk`, "X := 1\n"]));
   const text = lines(
     ...numbered(size, (index) => [
@@ -148,16 +143,12 @@ async function placeCommandsBetweenIncludes(size: number, meter: WorkMeter = NO_
     ]).flat(),
   );
   const project = { Makefile: text, ...files };
-  const called = await planCalledMakefiles(
-    Object.keys(project),
-    new InMemoryProjectFiles(project),
-    meter,
-  );
+  const called = await planCalledMakefiles(Object.keys(project), new InMemoryProjectFiles(project));
   return makefileMigrator(called).migrate(text, "Makefile").changes.length - 2 * size;
 }
 
 /** A generator Makefile that includes many files of many lines each. */
-function migrateManyIncludes(size: number, meter: WorkMeter = NO_WORK_METER): Promise<number> {
+function migrateManyIncludes(size: number): Promise<number> {
   const body = (file: number) => lines(...numbered(200, (index) => `L${file}_${index} := 1`));
   const files = Object.fromEntries(
     numbered(size, (index) => [`mk/a${index}.mk`, body(index)] as const),
@@ -169,64 +160,95 @@ function migrateManyIncludes(size: number, meter: WorkMeter = NO_WORK_METER): Pr
     "gen:",
     `\t${use("GEN")} a.yaml -it`,
   );
-  return stepsOf({ Makefile: text, ...files }, meter);
+  return stepsOf({ Makefile: text, ...files });
 }
 
 /** The groups of files that the links join, all of the same text, which names no old package. */
-function linkFiles(links: readonly FileLink[], meter: WorkMeter = NO_WORK_METER): Promise<unknown> {
+function linkFiles(links: readonly FileLink[]): Promise<unknown> {
   const files = Object.fromEntries(links.flat().map((path) => [path, "x"] as const));
-  return filesLinkedToOldNames(links, new InMemoryProjectFiles(files), new Set(), meter);
+  return filesLinkedToOldNames(links, new InMemoryProjectFiles(files), new Set());
 }
 
 /** Many Makefiles that each include one shared file: each joins the group that grows. */
-const linkSharedInclude = (size: number, meter: WorkMeter = NO_WORK_METER): Promise<unknown> =>
-  linkFiles(
-    numbered(size, (index): FileLink => [`m${index}/Makefile`, "common.mk"]),
-    meter,
-  );
+const linkSharedInclude = (size: number): Promise<unknown> =>
+  linkFiles(numbered(size, (index): FileLink => [`m${index}/Makefile`, "common.mk"]));
 
 /** One Makefile whose included files each include one shared file: the group links itself. */
-const linkIncludesOfShared = (size: number, meter: WorkMeter = NO_WORK_METER): Promise<unknown> =>
+const linkIncludesOfShared = (size: number): Promise<unknown> =>
   linkFiles(
     numbered(size, (index): FileLink[] => [
       ["Makefile", `f${index}.mk`],
       [`f${index}.mk`, "common.mk"],
     ]).flat(),
-    meter,
   );
+/** The include chain of the planning case: each include names its folder by a variable. */
+async function planIncludeChain(count: number): Promise<number> {
+  const includes = numbered(count, (index) => `include ${use("D")}/f${index}.mk`);
+  const project: Record<string, string> = { Makefile: lines("D := mk", ...includes) };
+  for (let index = 0; index < count; index++) {
+    project[`mk/f${index}.mk`] = lines(`V${index} := ${index}`);
+  }
+  const called = await planCalledMakefiles(Object.keys(project), new InMemoryProjectFiles(project));
+  return called.includedFiles.size - count;
+}
 
-describe("Makefile reading grows linearly with the file", () => {
-  it.each([
-    ["assignments after a missing -include in a quiet project", migrateQuietProject, 1000],
-    ["assignments before a generator command", migrateGeneratorMakefile, 500],
-    ["assignments to one variable", migrateOneVariable, 500],
-    ["lines without comments", readLinesWithoutComments, 10_000],
-    ["includes after an eval call", planEvalIncludes, 125],
-    ["includes of 200 lines each", migrateManyIncludes, 5],
-    ["Makefiles that include one shared file", linkSharedInclude, 500],
-    ["included files that include one shared file", linkIncludesOfShared, 500],
-    ["many small included files, placed", migrateSmallIncludes, SMALL_INCLUDES],
-    ["generator commands between includes, placed", placeCommandsBetweenIncludes, 250],
-  ])(
-    "reading %s takes steps that grow linearly from N to 4N",
-    async (_, read, base) => {
-      const { small, growth } = await stepGrowth((size, meter) => read(size, meter), base);
+/** A command script whose generator runs on the last of many lines. */
+function migrateLongScript(size: number): number {
+  const script = lines(...numbered(size, (index) => `openapi-typescript a${index}.yaml -it`));
+  return migrateCommandLines(script, "gen.sh").changes.length - 2 * size;
+}
 
-      expect(small).toBeGreaterThanOrEqual(base);
-      expect(growth).toBeLessThan(LINEAR_GROWTH_LIMIT);
-    },
-    TEST_TIMEOUT_MS,
-  );
+/** A case: the size it runs at first, and the run at a size. */
+export interface GrowthCase {
+  readonly base: number;
+  readonly run: (size: number) => unknown;
+}
 
-  it.each([
-    ["quiet project", () => migrateQuietProject(1000), 0],
-    ["generator Makefile", () => migrateGeneratorMakefile(500), 0],
-    ["Makefile without comments", () => readLinesWithoutComments(10_000), 0],
-    ["eval includes", () => planEvalIncludes(125), 0],
-    ["many includes", () => migrateManyIncludes(5), 0],
-    ["small includes", () => migrateSmallIncludes(SMALL_INCLUDES), 0],
-    ["commands between includes", () => placeCommandsBetweenIncludes(250), 0],
-  ])("the %s of the growth test gives no step or unread include", async (_, read, expected) => {
-    expect(await read()).toBe(expected);
-  });
-});
+const scanScripts = (markup: (size: number) => string) => (size: number) =>
+  scriptRegions(markup(size), "App.vue").length;
+
+/** Every case, by what it reads. */
+export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
+  "assignments after a missing -include in a quiet project": {
+    base: 1000,
+    run: migrateQuietProject,
+  },
+  "assignments before a generator command": { base: 500, run: migrateGeneratorMakefile },
+  "assignments to one variable": { base: 500, run: migrateOneVariable },
+  "lines without comments": { base: 10_000, run: readLinesWithoutComments },
+  "includes after an eval call": { base: 125, run: planEvalIncludes },
+  "includes of 200 lines each": { base: 5, run: migrateManyIncludes },
+  "Makefiles that include one shared file": { base: 500, run: linkSharedInclude },
+  "included files that include one shared file": { base: 2000, run: linkIncludesOfShared },
+  "many small included files, placed": { base: SMALL_INCLUDES, run: migrateSmallIncludes },
+  "generator commands between includes, placed": {
+    base: 250,
+    run: placeCommandsBetweenIncludes,
+  },
+  "a chain of includes by a variable": { base: 75, run: planIncludeChain },
+  "a script whose every line runs the generator": { base: 2000, run: migrateLongScript },
+  "schemes without an authority end": {
+    base: 5000,
+    run: (size) => hideUrlCredentials("a://".repeat(size)).length,
+  },
+  "an authority with many @": {
+    base: 5000,
+    run: (size) => hideUrlCredentials(`https://${"u@".repeat(size)}host/x`).length,
+  },
+  "script tags that are never closed": {
+    base: 5000,
+    run: scanScripts((size) => "<script>".repeat(size)),
+  },
+  "a closing tag followed by spaces": {
+    base: 5000,
+    run: scanScripts((size) => `<script></script${" ".repeat(size)}`),
+  },
+  "many closed script blocks": {
+    base: 5000,
+    run: scanScripts((size) => "<script>a</script>".repeat(size)),
+  },
+  "Compose escapes without a closing brace": {
+    base: 50_000,
+    run: (size) => withoutDollarEscapes("$${".repeat(size)).length,
+  },
+};

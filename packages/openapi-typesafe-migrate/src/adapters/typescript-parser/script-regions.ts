@@ -1,5 +1,4 @@
 import ts from "@typescript/typescript6";
-import { NO_WORK_METER, type WorkMeter } from "../../domain/work-meter.js";
 
 /** A part of a file that is a script, and where it starts in the file. */
 export interface ScriptRegion {
@@ -78,32 +77,14 @@ interface ScriptBlock {
  * lazy body: that one scanned the rest of the file again from every unclosed tag, which took
  * seconds on a crafted file. When a tag or a block is not closed, no later one is either.
  */
-/** A search of the markup that gives the meter the characters it passes over. */
-function meteredSearch(markup: string, meter: WorkMeter) {
-  return {
-    exec(pattern: RegExp, from: number): RegExpExecArray | null {
-      pattern.lastIndex = from;
-      const found = pattern.exec(markup);
-      meter.add((found === null ? markup.length : pattern.lastIndex) - from);
-      return found;
-    },
-    indexOf(part: string, from: number): number {
-      const found = markup.indexOf(part, from);
-      meter.add((found === -1 ? markup.length : found) - from);
-      return found;
-    },
-  };
-}
-
-function scriptBlocks(markup: string, meter: WorkMeter): ScriptBlock[] {
+function scriptBlocks(markup: string): ScriptBlock[] {
   const openTag = /<script\b/gi;
   const closeTag = /<\/script\s*>/gi;
-  const search = meteredSearch(markup, meter);
   const blocks: ScriptBlock[] = [];
-  let from = 0;
-  for (let opening = search.exec(openTag, from); opening !== null; ) {
-    const tagEnd = search.indexOf(TAG_END, opening.index);
-    const closing = tagEnd === -1 ? null : search.exec(closeTag, tagEnd + 1);
+  for (let opening = openTag.exec(markup); opening !== null; opening = openTag.exec(markup)) {
+    const tagEnd = markup.indexOf(TAG_END, opening.index);
+    closeTag.lastIndex = tagEnd + 1;
+    const closing = tagEnd === -1 ? null : closeTag.exec(markup);
     if (closing === null) {
       break;
     }
@@ -113,18 +94,17 @@ function scriptBlocks(markup: string, meter: WorkMeter): ScriptBlock[] {
       contentStart: tagEnd + 1,
       content: markup.slice(tagEnd + 1, closing.index),
     });
-    from = closeTag.lastIndex;
-    opening = search.exec(openTag, from);
+    openTag.lastIndex = closeTag.lastIndex;
   }
   return blocks;
 }
 
-function componentRegions(text: string, isAstro: boolean, meter: WorkMeter): ScriptRegion[] {
+function componentRegions(text: string, isAstro: boolean): ScriptRegion[] {
   const { region, markupStart } = isAstro ? astroFrontmatter(text) : { markupStart: 0 };
   const regions: ScriptRegion[] = region === undefined ? [] : [region];
   // Script blocks are read in the markup only: a "<script>" string in the frontmatter is code, and
   // a block found there would overlap the frontmatter, so its strings would be edited twice.
-  for (const block of scriptBlocks(text.slice(markupStart), meter)) {
+  for (const block of scriptBlocks(text.slice(markupStart))) {
     const offset = markupStart + block.contentStart;
     regions.push({ offset, text: block.content, kind: blockKind(block.attributes, isAstro) });
   }
@@ -177,11 +157,7 @@ function mdxRegions(text: string): ScriptRegion[] {
  * frontmatter) for a single-file component, the ESM blocks of MDX. Markup is not a script and is
  * left out.
  */
-export function scriptRegions(
-  text: string,
-  path: string,
-  meter: WorkMeter = NO_WORK_METER,
-): ScriptRegion[] {
+export function scriptRegions(text: string, path: string): ScriptRegion[] {
   const kind = plainScriptKind(path);
   if (kind !== undefined) {
     return [{ offset: 0, text, kind }];
@@ -190,5 +166,5 @@ export function scriptRegions(
   if (extension === MDX_EXTENSION) {
     return mdxRegions(text);
   }
-  return componentRegions(text, extension === ASTRO_EXTENSION, meter);
+  return componentRegions(text, extension === ASTRO_EXTENSION);
 }

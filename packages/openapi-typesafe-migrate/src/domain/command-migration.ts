@@ -27,7 +27,6 @@ import { type ShellCommand, type ShellWord, shellCommands } from "./shell-words.
 import { applyTextEdits, type TextEdit } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
 import { writtenSpan } from "./word-places.js";
-import { NO_WORK_METER, type WorkMeter } from "./work-meter.js";
 
 export type { AppendedValue, Locate } from "./argument-findings.js";
 
@@ -252,11 +251,7 @@ export function migrateCommand(text: string, location: string): CommandMigration
  * Every command of a shell script, Makefile or Dockerfile, through `migrateCommand`. A command
  * continued with `\` onto the next lines is one command. Each finding names its `file:line`.
  */
-export function migrateCommandLines(
-  text: string,
-  file: string,
-  meter: WorkMeter = NO_WORK_METER,
-): CommandMigration {
-  const lineOf = lineLocator(text, meter);
+export function migrateCommandLines(text: string, file: string): CommandMigration {
+  const lineOf = lineLocator(text);
   return migrateShellText(text, (offset) => `${file}:${lineOf(offset)}`);
 }

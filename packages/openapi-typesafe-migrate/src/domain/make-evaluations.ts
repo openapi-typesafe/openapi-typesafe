@@ -2,7 +2,6 @@ import { blanked } from "./make-assignments.js";
 import { EVAL, type FunctionCall, functionArguments } from "./make-expansions.js";
 import type { TextRange } from "./make-line-text.js";
 import { type MakeAssignment, type MakeLines, readMakeLines } from "./make-lines.js";
-import { NO_WORK_METER, type WorkMeter } from "./work-meter.js";
 
 /**
  * The text that `$(eval …)` reads as Makefile text: its argument (`$(eval GEN := npx …)`), and
@@ -73,12 +72,11 @@ function referencedNames(
  * its calls reference first (in any part read so far), and its own values of names referenced
  * before. A Makefile read whole is one part from 0, which gives all of its evaluated text.
  */
-function evaluatedParts(meter: WorkMeter): EvaluatedParts {
+function evaluatedParts(): EvaluatedParts {
   const names = new Set<string>();
   const valuesByName = new Map<string, NamedValue[]>();
   return (text, from, lines) => {
     const calls = partCalls(text, from, lines);
-    meter.add(calls.plain.length);
     const own = lines.assignments.map(namedValue);
     for (const value of own) {
       const values = valuesByName.get(value.name) ?? [];
@@ -100,14 +98,10 @@ function evaluatedParts(meter: WorkMeter): EvaluatedParts {
 }
 
 /** The evaluated text of a Makefile, read whole as one part. */
-export function evaluatedText(
-  text: string,
-  lines: MakeLines,
-  meter: WorkMeter = NO_WORK_METER,
-): EvaluatedText {
-  const { calls, values, referenced } = evaluatedParts(meter)(text, 0, lines);
+export function evaluatedText(text: string, lines: MakeLines): EvaluatedText {
+  const { calls, values, referenced } = evaluatedParts()(text, 0, lines);
   const read = [...calls, ...values].map(({ start, end }) =>
-    readMakeLines(text, { from: start, to: end, isEvaluated: true, meter }),
+    readMakeLines(text, { from: start, to: end, isEvaluated: true }),
   );
   const expandedValues = values.filter(({ name }) => referenced.get(name) === true);
   return {
@@ -121,10 +115,10 @@ export function evaluatedText(
 }
 
 /** The assignments of the Makefile lines in the text ranges, read as evaluated text. */
-const evaluatedIn = (text: string, ranges: readonly TextRange[], meter: WorkMeter) =>
+const evaluatedIn = (text: string, ranges: readonly TextRange[]): MakeAssignment[] =>
   ranges.flatMap(
     ({ start, end }) =>
-      readMakeLines(text, { from: start, to: end, isEvaluated: true, meter }).assignments,
+      readMakeLines(text, { from: start, to: end, isEvaluated: true }).assignments,
   );
 
 /** The assignments of evaluated text, read part by part as the text of a Makefile grows. */
@@ -139,11 +133,11 @@ export type EvaluatedAssignments = (
  * that reads each part once (make-include-values.ts). It follows the rule of `evaluatedParts`,
  * so together the parts give the assignments that `evaluatedText` gives for the whole text.
  */
-export function evaluatedAssignments(meter: WorkMeter = NO_WORK_METER): EvaluatedAssignments {
-  const partOf = evaluatedParts(meter);
+export function evaluatedAssignments(): EvaluatedAssignments {
+  const partOf = evaluatedParts();
   return (text, from, lines) => {
     const { calls, values } = partOf(text, from, lines);
-    return evaluatedIn(text, [...calls, ...values], meter);
+    return evaluatedIn(text, [...calls, ...values]);
   };
 }
 

@@ -1,10 +1,7 @@
 import ts from "@typescript/typescript6";
 import { describe, expect, it } from "vitest";
 import { scriptRegions } from "../../src/adapters/typescript-parser/script-regions.js";
-import { LINEAR_GROWTH_LIMIT, stepGrowth } from "../fakes/counting-work-meter.js";
 
-/** The tags of the smaller markup of a growth check. */
-const TAG_COUNT = 5000;
 describe("scriptRegions", () => {
   it("scriptRegions gives each closed block, with attributes in any case", () => {
     const text = '<template/>\n<SCRIPT lang="ts">a</script >\n<script>b</Script>\n';
@@ -65,21 +62,5 @@ describe("scriptRegions", () => {
     const text = "<scripts>a</scripts><script>c</script>";
 
     expect(scriptRegions(text, "App.vue").map((region) => region.text)).toEqual(["c"]);
-  });
-
-  it.each([
-    ["many script tags that are never closed", (size: number) => "<script>".repeat(size)],
-    [
-      "a closing tag followed by spaces only",
-      (size: number) => `<script></script${" ".repeat(size)}`,
-    ],
-    ["many closed blocks", (size: number) => "<script>a</script>".repeat(size)],
-  ])("scriptRegions scans %s linearly", async (_, markup) => {
-    const { small, growth } = await stepGrowth((size, meter) => {
-      scriptRegions(markup(size), "App.vue", meter);
-    }, TAG_COUNT);
-
-    expect(small).toBeGreaterThanOrEqual(TAG_COUNT);
-    expect(growth).toBeLessThan(LINEAR_GROWTH_LIMIT);
   });
 });

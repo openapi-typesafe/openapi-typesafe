@@ -1,5 +1,4 @@
 import { namesOriginalPackage } from "../domain/package-names.js";
-import { NO_WORK_METER, type WorkMeter } from "../domain/work-meter.js";
 import type { ProjectMakefiles } from "./called-makefiles.js";
 import type { ProjectFiles } from "./ports.js";
 
@@ -25,9 +24,9 @@ export const makefileLinks = (makefiles: ProjectMakefiles): FileLink[] =>
 /**
  * The files linked to each other, through any chain of links, as groups. The smaller group is
  * moved into the larger one, so a Makefile that includes thousands of files is not copied again
- * for each of them. The meter gets each link and each path moved.
+ * for each of them.
  */
-function linkedGroups(links: readonly FileLink[], meter: WorkMeter): Set<string>[] {
+function linkedGroups(links: readonly FileLink[]): Set<string>[] {
   const groupOf = new Map<string, Set<string>>();
   const groupFor = (path: string): Set<string> => {
     const group = groupOf.get(path) ?? new Set([path]);
@@ -38,9 +37,7 @@ function linkedGroups(links: readonly FileLink[], meter: WorkMeter): Set<string>
     const first = groupFor(left);
     const second = groupFor(right);
     const [larger, smaller] = first.size >= second.size ? [first, second] : [second, first];
-    meter.add(1);
     for (const path of first === second ? [] : smaller) {
-      meter.add(1);
       larger.add(path);
       groupOf.set(path, larger);
     }
@@ -58,17 +55,16 @@ async function namesOldPackage(path: string, files: ProjectFiles): Promise<boole
  * The files linked to a file that names an old package, which are migrated whatever they name.
  * The files of `unknownLinks` are linked to files the tool does not read (a Makefile's include
  * of a variable without a known value, or of a missing file), which may run the generator, so
- * they and the files linked to them are migrated too. The meter gets the steps of linking.
+ * they and the files linked to them are migrated too.
  */
 export async function filesLinkedToOldNames(
   links: readonly FileLink[],
   files: ProjectFiles,
   unknownLinks: ReadonlySet<string> = new Set(),
-  meter: WorkMeter = NO_WORK_METER,
 ): Promise<ReadonlySet<string>> {
   const found = new Set<string>();
   const alone = [...unknownLinks].map((path): FileLink => [path, path]);
-  for (const group of linkedGroups([...links, ...alone], meter)) {
+  for (const group of linkedGroups([...links, ...alone])) {
     let isNamed = [...group].some((path) => unknownLinks.has(path));
     for (const path of group) {
       isNamed ||= await namesOldPackage(path, files);

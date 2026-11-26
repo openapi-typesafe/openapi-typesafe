@@ -1,6 +1,5 @@
 import type { MakeAssignmentHead } from "./make-definitions.js";
 import type { MakeWord, TextRange } from "./make-line-text.js";
-import type { WorkMeter } from "./work-meter.js";
 
 /** What make reads of a Makefile's lines (make-lines.ts), and the state of the reading. */
 
@@ -63,8 +62,6 @@ export interface MakeReadOptions {
   readonly to?: number;
   readonly fileStarts?: ReadonlySet<number>;
   readonly isEvaluated?: boolean;
-  /** Gets the characters the reading passes over (work-meter.ts). */
-  readonly meter?: WorkMeter;
 }
 
 export interface Reader {

@@ -2,7 +2,6 @@ import type { MakeAlternatives } from "./make-chains.js";
 import { referenceEnd, withContinuationsAsBlanks } from "./make-line-text.js";
 import type { MakeAssignment } from "./make-lines.js";
 import { type MakeFile, makeValues } from "./make-values.js";
-import { NO_WORK_METER, type WorkMeter } from "./work-meter.js";
 
 /**
  * The text that make expands a reference to, where the tool can know it: an `include` line is
@@ -142,12 +141,8 @@ export function referencedNames(text: string): string[] {
 }
 
 /** The text of each variable at the end of `text`, whose values `file` gives (make-values.ts). */
-export function valueTextsOf(
-  text: string,
-  file: MakeFile,
-  meter: WorkMeter = NO_WORK_METER,
-): ValueText {
-  const values = makeValues(file, new Map(), meter);
+export function valueTextsOf(text: string, file: MakeFile): ValueText {
+  const values = makeValues(file);
   const reading: ValueReading = {
     text,
     assignments: file.assignments,
