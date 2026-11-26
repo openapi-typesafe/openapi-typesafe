@@ -5,6 +5,7 @@ import type { TextRange } from "./make-line-text.js";
 import { type MakeLines, readMakeLines } from "./make-lines.js";
 import { makeTargets } from "./make-rules.js";
 import type { MakeFile } from "./make-values.js";
+import { NO_WORK_METER, type WorkMeter } from "./work-meter.js";
 
 /**
  * The lines of a Makefile read with the text that `$(eval …)` reads, as make reads them, and the
@@ -27,10 +28,13 @@ export interface AllLines {
 }
 
 /** The lines of a Makefile with the text `$(eval …)` reads, and the text without make's own. */
-export function allLines({ text, fileStarts }: MakefileText): AllLines {
-  const lines = readMakeLines(text, { fileStarts });
+export function allLines(
+  { text, fileStarts }: MakefileText,
+  meter: WorkMeter = NO_WORK_METER,
+): AllLines {
+  const lines = readMakeLines(text, { fileStarts, meter });
   const plain = withoutMakeText(text, lines);
-  const evaluated = evaluatedText(text, lines);
+  const evaluated = evaluatedText(text, lines, meter);
   const assignments = [...lines.assignments, ...evaluated.lines.assignments].sort(
     (left, right) => left.start - right.start,
   );

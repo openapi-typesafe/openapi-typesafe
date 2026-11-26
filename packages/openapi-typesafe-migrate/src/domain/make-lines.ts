@@ -16,6 +16,7 @@ import {
   type Reader,
 } from "./make-line-types.js";
 import { readRule } from "./make-rule-lines.js";
+import { NO_WORK_METER } from "./work-meter.js";
 
 export type {
   MakeAssignment,
@@ -73,6 +74,7 @@ export function readMakeLinesInRule(
     hidden: [],
   };
   const to = options.to ?? text.length;
+  const meter = options.meter ?? NO_WORK_METER;
   const reader: Reader = {
     text,
     to,
@@ -84,8 +86,8 @@ export function readMakeLinesInRule(
     if (options.fileStarts?.has(start) === true) {
       reader.recipes = undefined;
     }
-    const end = logicalLineEnd(text, start, to);
-    const content = { start, end: commentStart(text, start, end) };
+    const end = logicalLineEnd(text, start, to, meter);
+    const content = { start, end: commentStart(text, start, end, meter) };
     start = readLine(reader, { start, end, content }) + 1;
   }
   return { lines: found, endsInRule: reader.recipes !== undefined };

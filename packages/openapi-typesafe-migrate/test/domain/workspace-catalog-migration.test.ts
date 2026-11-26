@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { NO_CATALOG_PLAN } from "../../src/domain/catalog-plan.js";
@@ -6,6 +7,7 @@ import {
   PNPM_WORKSPACE_FILE,
   YARNRC_FILE,
 } from "../../src/domain/workspace-catalog-migration.js";
+import { RECHECK_TEST_TIMEOUT_MS, slowRegexes } from "../support/regex-complexity.js";
 
 const reader = createYamlTextReader();
 const TARGET = { version: "1.0.0", catalogs: NO_CATALOG_PLAN };
@@ -13,15 +15,10 @@ const TARGET = { version: "1.0.0", catalogs: NO_CATALOG_PLAN };
 const pnpm = (text: string) =>
   migrateWorkspaceCatalogs(text, reader.read(text), TARGET, PNPM_WORKSPACE_FILE);
 
-/** Far above the few milliseconds a linear scan takes, far below the seconds of a quadratic one. */
-const TIME_LIMIT_MS = 1000;
 const LONG_LINE_LENGTH = 160_000;
-
-function timed<T>(run: () => T): { result: T; milliseconds: number } {
-  const started = performance.now();
-  const result = run();
-  return { result, milliseconds: performance.now() - started };
-}
+const SOURCE_PATH = fileURLToPath(
+  new URL("../../src/domain/workspace-catalog-migration.ts", import.meta.url),
+);
 
 describe("migrateWorkspaceCatalogs", () => {
   it("migrateWorkspaceCatalogs renames entries of the default and named catalogs", () => {
@@ -161,27 +158,32 @@ describe("migrateWorkspaceCatalogs", () => {
     ]);
   });
 
-  it("migrateWorkspaceCatalogs takes linear time on a long catalog entry with a lone CR", () => {
+  it("migrateWorkspaceCatalogs keeps a long catalog entry with a lone CR", () => {
     const text = `catalog:\n  openapi-fetch: ${"x".repeat(LONG_LINE_LENGTH)}\ry\n`;
 
-    const { milliseconds } = timed(() =>
-      migrateWorkspaceCatalogs(text, reader.read(text), TARGET, PNPM_WORKSPACE_FILE),
-    );
+    const migrated = migrateWorkspaceCatalogs(text, reader.read(text), TARGET, PNPM_WORKSPACE_FILE);
 
-    expect(milliseconds).toBeLessThan(TIME_LIMIT_MS);
+    expect(migrated.text).toBe(text.replace("openapi-fetch", "openapi-typesafe-fetch"));
   });
 
-  it("migrateWorkspaceCatalogs takes linear time on a long override line without a colon", () => {
+  it("migrateWorkspaceCatalogs reads a long override line without a colon", () => {
     const half = LONG_LINE_LENGTH / 2;
     const text = `overrides:\n${" ".repeat(half)}${"a".repeat(half)}\n`;
 
-    const { result, milliseconds } = timed(() =>
-      migrateWorkspaceCatalogs(text, reader.read(text), TARGET, PNPM_WORKSPACE_FILE),
-    );
+    const result = migrateWorkspaceCatalogs(text, reader.read(text), TARGET, PNPM_WORKSPACE_FILE);
 
     expect(result.manualSteps).toEqual([]);
-    expect(milliseconds).toBeLessThan(TIME_LIMIT_MS);
   });
+
+  // A line regular expression that backtracks took seconds on the two long lines above; the
+  // check counts recheck's steps, which a busy machine does not change.
+  it(
+    "migrateWorkspaceCatalogs uses only regular expressions whose time is linear",
+    () => {
+      expect(slowRegexes(SOURCE_PATH)).toEqual([]);
+    },
+    RECHECK_TEST_TIMEOUT_MS,
+  );
 
   it("migrateWorkspaceCatalogs reports an override key that has a colon inside", () => {
     const text = "overrides:\n  a:b>openapi-fetch: 0.13.0\n  'c:d>openapi-typescript': 7\n";

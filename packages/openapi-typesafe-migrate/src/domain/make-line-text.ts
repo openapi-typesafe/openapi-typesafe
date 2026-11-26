@@ -5,6 +5,8 @@
  * looks for a `:` or an `=`, so `$(subst :,=,$(X))` is one word.
  */
 
+import { NO_WORK_METER, type WorkMeter } from "./work-meter.js";
+
 const LINE_BREAK = "\n";
 const BACKSLASH = "\\";
 const COMMENT = "#";
@@ -38,25 +40,42 @@ function isEscaped(text: string, from: number, index: number): boolean {
   return count % 2 === 1;
 }
 
-/** Where the logical line that starts at `start` ends, before `limit`: a `\` continues it. */
-export function logicalLineEnd(text: string, start: number, limit: number): number {
+/**
+ * Where the logical line that starts at `start` ends, before `limit`: a `\` continues it. The
+ * meter gets the characters the search for its line break passes over.
+ */
+export function logicalLineEnd(
+  text: string,
+  start: number,
+  limit: number,
+  meter: WorkMeter = NO_WORK_METER,
+): number {
   let end = text.indexOf(LINE_BREAK, start);
   while (end !== -1 && end < limit && isEscaped(text, start, end)) {
     end = text.indexOf(LINE_BREAK, end + 1);
   }
+  meter.add((end === -1 ? text.length : end) - start);
   return end === -1 || end > limit ? limit : end;
 }
 
-/** Where the comment of a line starts (a `#` that no backslash escapes), or `end` for none. */
-export function commentStart(text: string, start: number, end: number): number {
+/**
+ * Where the comment of a line starts (a `#` that no backslash escapes), or `end` for none. The
+ * meter gets the characters the search passes over.
+ */
+export function commentStart(
+  text: string,
+  start: number,
+  end: number,
+  meter: WorkMeter = NO_WORK_METER,
+): number {
   // The search stays inside the line: a search to the end of the text at every line takes time
   // that grows with the square of a file without comments.
-  for (let index = start; index < end; index++) {
-    if (text[index] === COMMENT && !isEscaped(text, start, index)) {
-      return index;
-    }
+  let index = start;
+  while (index < end && !(text[index] === COMMENT && !isEscaped(text, start, index))) {
+    index++;
   }
-  return end;
+  meter.add(index - start);
+  return index;
 }
 
 /**

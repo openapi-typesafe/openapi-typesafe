@@ -11,6 +11,7 @@ import { importMapNames } from "../domain/import-map-migration.js";
 import { type MakefileMigrator, makefileMigrator } from "../domain/makefile-migration.js";
 import { namesOriginalPackage, WORKSPACES_FIELD } from "../domain/package-names.js";
 import { type SuccessorAliases, successorAliasedPackages } from "../domain/successor-aliases.js";
+import type { WorkMeter } from "../domain/work-meter.js";
 import { type ApiDescriptionParts, apiDescriptionParts } from "./api-description-parts.js";
 import { type ProjectMakefiles, planCalledMakefiles } from "./called-makefiles.js";
 import { filesLinkedToOldNames, makefileLinks } from "./linked-files.js";
@@ -29,6 +30,8 @@ import { planYamlReach, type YamlReach } from "./yaml-file-reach.js";
 export interface PlanDependencies {
   readonly files: ProjectFiles;
   readonly readers: DocumentReaders;
+  /** Gets the steps of reading the Makefiles (work-meter.ts); none counts them by default. */
+  readonly meter?: WorkMeter;
 }
 
 /**
@@ -132,7 +135,7 @@ function aliasesOf(path: string, roots: readonly TreeMap[] | undefined): Success
  */
 async function linkedFilesOf(called: ProjectMakefiles, yaml: YamlReach, files: ProjectFiles) {
   const links = [...makefileLinks(called), ...yaml.compose.links];
-  return filesLinkedToOldNames(links, files, called.unreadIncludes);
+  return filesLinkedToOldNames(links, files, called.unreadIncludes, called.meter);
 }
 
 /**
@@ -171,7 +174,7 @@ export async function planProjectTarget(
   const declarations = withNamedImportMaps(manifests, importMaps);
   const parts = await apiDescriptionParts(paths, dependencies);
   const yamlReach = await planYamlReach(paths, dependencies);
-  const calledMakefiles = await planCalledMakefiles(paths, dependencies.files);
+  const calledMakefiles = await planCalledMakefiles(paths, dependencies.files, dependencies.meter);
   const linkedFiles = await linkedFilesOf(calledMakefiles, yamlReach, dependencies.files);
   return {
     ...{ version, catalogs, manifests: declarations, aliases, importMaps },

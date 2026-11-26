@@ -1,6 +1,7 @@
 import { type IgnoredSource, oldPackageMention } from "../domain/ignored-sources.js";
 import type { MakefileSource } from "../domain/make-includes.js";
 import type { FolderListing } from "../domain/make-wildcards.js";
+import type { WorkMeter } from "../domain/work-meter.js";
 import { forEachBounded } from "./bounded-tasks.js";
 import type { FileRead, ProjectFiles, UnlistedRead } from "./ports.js";
 
@@ -35,6 +36,8 @@ export interface ReadContext {
   readonly folders: Map<string, FolderListing>;
   /** Each Makefile joined with its includes once every file it names is read. */
   readonly joined: Map<string, MakefileSource>;
+  /** Gets the steps of reading the Makefiles (work-meter.ts). */
+  readonly meter: WorkMeter;
 }
 
 /** Put the read of a project file in the context. */

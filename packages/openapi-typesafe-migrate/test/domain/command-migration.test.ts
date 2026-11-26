@@ -1,15 +1,14 @@
+import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { migrateCommand, migrateCommandLines } from "../../src/domain/command-migration.js";
+import { LINEAR_GROWTH_LIMIT, stepGrowth } from "../fakes/counting-work-meter.js";
+import { RECHECK_TEST_TIMEOUT_MS, slowRegexes } from "../support/regex-complexity.js";
 
-const LARGE_FILE_LINES = 100_000;
-/**
- * The linear count takes 0.1 s on a laptop and 3.2 s on the slowest CI runner (Intel macOS);
- * counting the line breaks again for each command took 57 s on the laptop. The limit sits
- * between the two with room on both sides, since a fixed limit cannot follow machine speed.
- */
-const TIME_LIMIT_MS = 20_000;
-/** Above the limit, so a slow run fails on the time check, which prints the time it took. */
-const TEST_TIMEOUT_MS = 2 * TIME_LIMIT_MS;
+const SOURCE_PATH = fileURLToPath(
+  new URL("../../src/domain/command-migration.ts", import.meta.url),
+);
+/** The commands of the smaller script of a growth check. */
+const COMMAND_COUNT = 2000;
 
 describe("migrateCommand", () => {
   it("migrateCommand renames the generator command after shell punctuation", () => {
@@ -328,21 +327,28 @@ describe("migrateCommandLines", () => {
     );
   });
 
-  it("migrateCommandLines names the lines of a large file in linear time", {
-    timeout: TEST_TIMEOUT_MS,
-  }, () => {
+  it(
+    "migrateCommandLines uses only regular expressions whose time is linear",
+    () => {
+      expect(slowRegexes(SOURCE_PATH)).toEqual([]);
+    },
+    RECHECK_TEST_TIMEOUT_MS,
+  );
+
+  it("migrateCommandLines names the lines of a large file in linear steps", async () => {
     // 100 000 commands took 57 s when each place counted the line breaks before it.
-    const lines = Array.from({ length: LARGE_FILE_LINES }, (_, index) => `echo ${index}`);
-    const text = `${lines.join("\n")}\nopenapi-typescript a.yaml -it\n`;
-    const started = performance.now();
+    const script = (size: number) =>
+      Array.from({ length: size }, (_, index) => `openapi-typescript a${index}.yaml -it`).join(
+        "\n",
+      );
 
-    const migrated = migrateCommandLines(text, "gen.sh");
+    const { small, growth } = await stepGrowth((size, meter) => {
+      const migrated = migrateCommandLines(script(size), "gen.sh", meter);
+      expect(migrated.changes.at(-1)).toMatchObject({ location: `gen.sh:${size}` });
+    }, COMMAND_COUNT);
 
-    expect(performance.now() - started).toBeLessThan(TIME_LIMIT_MS);
-    expect(migrated.changes[0]).toEqual({
-      kind: "command-renamed",
-      location: `gen.sh:${LARGE_FILE_LINES + 1}`,
-    });
+    expect(small).toBeGreaterThanOrEqual(COMMAND_COUNT);
+    expect(growth).toBeLessThan(LINEAR_GROWTH_LIMIT);
   });
 
   it("migrateCommandLines collects manual steps of every line", () => {

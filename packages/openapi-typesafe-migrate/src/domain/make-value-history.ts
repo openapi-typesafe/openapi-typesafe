@@ -6,6 +6,7 @@ import {
   uniqueChains,
 } from "./make-chains.js";
 import type { MakeConditional } from "./make-lines.js";
+import { NO_WORK_METER, type WorkMeter } from "./work-meter.js";
 
 /**
  * The values of a Makefile's variables at each place make reads, kept as a history: each
@@ -57,11 +58,20 @@ export interface MakePlace {
   readonly branch: Branch;
 }
 
+/** A sorted list to search, how to read each item's key, and the meter of the search steps. */
+interface SortedSearch<T> {
+  readonly items: readonly T[];
+  readonly keyOf: (item: T) => number;
+  readonly meter: WorkMeter;
+}
+
 /** The index of the last item of a sorted list that is below `limit`, or -1. */
-function lastBelow<T>(items: readonly T[], limit: number, keyOf: (item: T) => number): number {
+function lastBelow<T>({ items, keyOf, meter }: SortedSearch<T>, limit: number): number {
   let low = 0;
   let high = items.length;
+  meter.add(1);
   while (low < high) {
+    meter.add(1);
     const middle = (low + high) >>> 1;
     if (keyOf(items[middle] as T) < limit) {
       low = middle + 1;
@@ -73,12 +83,20 @@ function lastBelow<T>(items: readonly T[], limit: number, keyOf: (item: T) => nu
 }
 
 const momentOf = (entry: Entry): number => entry.moment;
+
+/** The moments between two places: after one, before the other. */
+interface TimeSpan {
+  readonly after: number;
+  readonly before: number;
+}
 const itself = (moment: number): number => moment;
 
 /** Whether an unread include of the branch or of a branch around it lies between two moments. */
-function hasIncludeBetween(branch: Branch | undefined, after: number, before: number): boolean {
+function hasIncludeBetween(branch: Branch | undefined, place: TimeSpan, meter: WorkMeter): boolean {
+  const { after, before } = place;
   for (let current = branch; current !== undefined; current = current.parent) {
-    const found = current.includes[lastBelow(current.includes, before, itself)];
+    const search = { items: current.includes, keyOf: itself, meter };
+    const found = current.includes[lastBelow(search, before)];
     if (found !== undefined && found > after) {
       return true;
     }
@@ -90,11 +108,13 @@ function hasIncludeBetween(branch: Branch | undefined, after: number, before: nu
 export class MakeValueHistory {
   readonly #entries = new Map<string, Entry[]>();
   readonly #frames: Frame[] = [];
+  readonly #meter: WorkMeter;
   #branch: Branch = { parent: undefined, includes: [] };
   #moment = 0;
 
   /** A history that starts with `initial`, the values the file starts with. */
-  constructor(initial: MakeState) {
+  constructor(initial: MakeState, meter: WorkMeter = NO_WORK_METER) {
+    this.#meter = meter;
     for (const [name, values] of initial) {
       this.#entries.set(name, [{ moment: 0, values }]);
     }
@@ -114,9 +134,11 @@ export class MakeValueHistory {
   /** The values of `name` at a place, before what make reads there. */
   valuesAt(name: string, { moment, branch }: MakePlace): MakeAlternatives {
     const entries = this.#entries.get(name) ?? [];
-    const entry = entries[lastBelow(entries, moment, momentOf)];
+    const entry =
+      entries[lastBelow({ items: entries, keyOf: momentOf, meter: this.#meter }, moment)];
     const values = entry?.values ?? UNSET_VALUE;
-    const isAfterInclude = hasIncludeBetween(branch, entry?.moment ?? -1, moment);
+    const span = { after: entry?.moment ?? -1, before: moment };
+    const isAfterInclude = hasIncludeBetween(branch, span, this.#meter);
     return isAfterInclude ? uniqueChains([...values, UNSET_CHAIN]) : values;
   }
 
@@ -127,6 +149,7 @@ export class MakeValueHistory {
 
   /** Give `name` new values from now on. */
   set(name: string, values: MakeAlternatives): void {
+    this.#meter.add(1);
     const entry = { moment: this.place().moment, values };
     const entries = this.#entries.get(name);
     if (entries === undefined) {

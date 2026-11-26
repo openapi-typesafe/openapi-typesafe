@@ -9,6 +9,7 @@ import {
 import { makeTargets } from "./make-rules.js";
 import { referencedNames, type ValueText, valueTextsOf } from "./make-value-texts.js";
 import type { MakeFile } from "./make-values.js";
+import { NO_WORK_METER, type WorkMeter } from "./work-meter.js";
 
 /**
  * The values of the variables where make reads each `include` line of a Makefile. The joined
@@ -36,6 +37,7 @@ interface ReadSoFar {
   /** The assignments of each name, in order. */
   readonly byName: Map<string, MakeAssignment[]>;
   readonly lines: { readonly conditionals: MakeConditional[]; readonly includes: MakeInclude[] };
+  readonly meter: WorkMeter;
 }
 
 /** The names that `name` needs: it, and every name its assignments reference, however deep. */
@@ -61,7 +63,7 @@ function neededValues(name: string, read: ReadSoFar, text: string): string | und
     unreadIncludes: read.lines.includes,
     targets: NO_TARGETS,
   };
-  return valueTextsOf(text, file)(name);
+  return valueTextsOf(text, file, read.meter)(name);
 }
 
 /** Add assignments to the lists of their names. */
@@ -76,7 +78,7 @@ function addByName(found: Map<string, MakeAssignment[]>, assignments: readonly M
 
 /** Add the lines of the text from where the reader stopped. */
 function readNewPart(read: ReadSoFar, { text, fileStarts }: MakefileText): void {
-  const options = { from: read.upTo, fileStarts, startsInRule: read.isInRule };
+  const options = { from: read.upTo, fileStarts, startsInRule: read.isInRule, meter: read.meter };
   const { lines, endsInRule } = readMakeLinesInRule(text, options);
   read.isInRule = endsInRule;
   addByName(read.byName, lines.assignments);
@@ -87,13 +89,14 @@ function readNewPart(read: ReadSoFar, { text, fileStarts }: MakefileText): void 
 }
 
 /** A reader of the values at each include line of one joined text, in order. */
-export function includeValues(): IncludeValues {
+export function includeValues(meter: WorkMeter = NO_WORK_METER): IncludeValues {
   const read: ReadSoFar = {
     upTo: 0,
     isInRule: false,
-    evaluated: evaluatedAssignments(),
+    evaluated: evaluatedAssignments(meter),
     byName: new Map(),
     lines: { conditionals: [], includes: [] },
+    meter,
   };
   return (source) => {
     readNewPart(read, source);

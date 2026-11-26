@@ -3,6 +3,7 @@ import { createJsonTextReader } from "../../src/adapters/json-text/json-text.js"
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { planCalledMakefiles } from "../../src/application/called-makefiles.js";
 import { migrateProject } from "../../src/application/migrate-project.js";
+import { LINEAR_GROWTH_LIMIT, stepGrowth } from "../fakes/counting-work-meter.js";
 import { type FileProblems, InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { RecordingLogger } from "../fakes/recording-logger.js";
@@ -38,11 +39,8 @@ async function migrated(project: Readonly<Record<string, string>>, problems: Fil
 const plan = (project: Readonly<Record<string, string>>, problems: FileProblems = {}) =>
   planCalledMakefiles(Object.keys(project), new InMemoryProjectFiles(project, [], problems));
 
-/**
- * A chain of 300 includes plans in tens of milliseconds; reading one file of it a round takes
- * seconds. The limit leaves room for a slow machine and still tells the two apart.
- */
-const CHAIN_TIME_LIMIT_MS = 1500;
+/** The includes of the shorter chain of the growth check. */
+const CHAIN_LENGTH = 75;
 
 /** Project files in memory that record each path read and each folder listed, in order. */
 class ReadCountingFiles extends InMemoryProjectFiles {
@@ -243,21 +241,32 @@ describe("planCalledMakefiles and the files an include names", () => {
     expect(files.listed).toEqual(["mk"]);
   });
 
-  it("planCalledMakefiles reads a long chain of includes by a variable in few rounds", async () => {
-    const count = 300;
-    const includes = Array.from(
-      { length: count },
-      (_, index) => `include ${use("D")}/f${index}.mk`,
-    );
-    const project: Record<string, string> = { Makefile: lines("D := mk", ...includes) };
-    for (let index = 0; index < count; index++) {
-      project[`mk/f${index}.mk`] = lines(`V${index} := ${index}`);
-    }
-    const start = performance.now();
+  // Reading one file of the chain a round reads the growing Makefile again each round, steps
+  // that grow with the square of the chain.
+  it("planCalledMakefiles reads a long chain of includes by a variable in linear steps", async () => {
+    const chain = (count: number) => {
+      const includes = Array.from(
+        { length: count },
+        (_, index) => `include ${use("D")}/f${index}.mk`,
+      );
+      const project: Record<string, string> = { Makefile: lines("D := mk", ...includes) };
+      for (let index = 0; index < count; index++) {
+        project[`mk/f${index}.mk`] = lines(`V${index} := ${index}`);
+      }
+      return project;
+    };
 
-    const called = await plan(project);
+    const { small, growth } = await stepGrowth(async (count, meter) => {
+      const project = chain(count);
+      const called = await planCalledMakefiles(
+        Object.keys(project),
+        new InMemoryProjectFiles(project),
+        meter,
+      );
+      expect(called.includedFiles.size).toBe(count);
+    }, CHAIN_LENGTH);
 
-    expect(called.includedFiles.size).toBe(count);
-    expect(performance.now() - start).toBeLessThan(CHAIN_TIME_LIMIT_MS);
+    expect(small).toBeGreaterThanOrEqual(CHAIN_LENGTH);
+    expect(growth).toBeLessThan(LINEAR_GROWTH_LIMIT);
   });
 });

@@ -1,3 +1,5 @@
+import { NO_WORK_METER, type WorkMeter } from "./work-meter.js";
+
 /**
  * Credentials in URLs (`https://user:password@host`, `git+https://token@host`) that the findings
  * would copy into the report and the log. The project files keep them; only the findings hide
@@ -22,18 +24,27 @@ function scanAuthority(text: string, start: number): { end: number; userinfoEnd:
   return { end, userinfoEnd };
 }
 
-/** `text` with the userinfo of every URL in it replaced by `***`. Linear in the text length. */
-export function hideUrlCredentials(text: string): string {
+/**
+ * `text` with the userinfo of every URL in it replaced by `***`. Linear in the text length: the
+ * meter gets the characters each search and each authority scan passes over.
+ */
+export function hideUrlCredentials(text: string, meter: WorkMeter = NO_WORK_METER): string {
   let hidden = "";
   let copiedUpTo = 0;
-  for (let found = text.indexOf(SCHEME_SEPARATOR); found !== -1; ) {
+  const search = (from: number): number => {
+    const found = text.indexOf(SCHEME_SEPARATOR, from);
+    meter.add((found === -1 ? text.length : found) - from);
+    return found;
+  };
+  for (let found = search(0); found !== -1; ) {
     const start = found + SCHEME_SEPARATOR.length;
     const { end, userinfoEnd } = scanAuthority(text, start);
+    meter.add(end - start);
     if (userinfoEnd !== -1) {
       hidden += `${text.slice(copiedUpTo, start)}${HIDDEN_USERINFO}`;
       copiedUpTo = userinfoEnd;
     }
-    found = text.indexOf(SCHEME_SEPARATOR, end);
+    found = search(end);
   }
   return `${hidden}${text.slice(copiedUpTo)}`;
 }

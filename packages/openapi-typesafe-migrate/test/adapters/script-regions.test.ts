@@ -1,10 +1,15 @@
+import { fileURLToPath } from "node:url";
 import ts from "@typescript/typescript6";
 import { describe, expect, it } from "vitest";
 import { scriptRegions } from "../../src/adapters/typescript-parser/script-regions.js";
+import { LINEAR_GROWTH_LIMIT, stepGrowth } from "../fakes/counting-work-meter.js";
+import { RECHECK_TEST_TIMEOUT_MS, slowRegexes } from "../support/regex-complexity.js";
 
-/** Far above the few milliseconds a linear scan takes, far below the seconds of a quadratic one. */
-const TIME_LIMIT_MS = 1000;
-const LONG_INPUT_LENGTH = 640_000;
+/** The tags of the smaller markup of a growth check. */
+const TAG_COUNT = 5000;
+const SOURCE_PATH = fileURLToPath(
+  new URL("../../src/adapters/typescript-parser/script-regions.ts", import.meta.url),
+);
 
 describe("scriptRegions", () => {
   it("scriptRegions gives each closed block, with attributes in any case", () => {
@@ -68,19 +73,27 @@ describe("scriptRegions", () => {
     expect(scriptRegions(text, "App.vue").map((region) => region.text)).toEqual(["c"]);
   });
 
-  it("scriptRegions takes linear time on many script tags that are never closed", () => {
-    const text = "<script>".repeat(LONG_INPUT_LENGTH / "<script>".length);
-    const started = performance.now();
+  it.each([
+    ["many script tags that are never closed", (size: number) => "<script>".repeat(size)],
+    [
+      "a closing tag followed by spaces only",
+      (size: number) => `<script></script${" ".repeat(size)}`,
+    ],
+    ["many closed blocks", (size: number) => "<script>a</script>".repeat(size)],
+  ])("scriptRegions scans %s linearly", async (_, markup) => {
+    const { small, growth } = await stepGrowth((size, meter) => {
+      scriptRegions(markup(size), "App.vue", meter);
+    }, TAG_COUNT);
 
-    expect(scriptRegions(text, "App.vue")).toEqual([]);
-    expect(performance.now() - started).toBeLessThan(TIME_LIMIT_MS);
+    expect(small).toBeGreaterThanOrEqual(TAG_COUNT);
+    expect(growth).toBeLessThan(LINEAR_GROWTH_LIMIT);
   });
 
-  it("scriptRegions takes linear time on a closing tag followed by spaces only", () => {
-    const text = `<script></script${" ".repeat(LONG_INPUT_LENGTH)}`;
-    const started = performance.now();
-
-    expect(scriptRegions(text, "App.vue")).toEqual([]);
-    expect(performance.now() - started).toBeLessThan(TIME_LIMIT_MS);
-  });
+  it(
+    "scriptRegions uses only regular expressions whose time is linear in the input",
+    () => {
+      expect(slowRegexes(SOURCE_PATH)).toEqual([]);
+    },
+    RECHECK_TEST_TIMEOUT_MS,
+  );
 });
