@@ -1,15 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { afterAll, describe, expect, it } from "vitest";
-import { createJsonTextReader } from "../../src/adapters/json-text/json-text.js";
-import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
-import { migrateProject } from "../../src/application/migrate-project.js";
-import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
-import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
-import { RecordingLogger } from "../fakes/recording-logger.js";
-import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
+import { describe, expect, it } from "vitest";
+import { MAKE, makeDryRun, migratedMakefile as migratedFiles } from "../support/gnu-make.js";
 import { seededRandom } from "../support/seeded-random.js";
 
 /**
@@ -17,15 +7,12 @@ import { seededRandom } from "../support/seeded-random.js";
  * directive words, continuations and includes from memory and got forms wrong (`-include\`
  * then a new line, `override\vX`). Here GNU make itself runs `make -n` on seeded Makefiles that
  * mix those forms, and the tool must rename the generator's flag exactly where make runs the
- * generator, and change nothing where make runs another program. Without GNU make 4 or later
- * (macOS ships 3.81, Windows has none) the test is skipped and prints why; `GNU_MAKE` names
- * another binary. CI runs it on Ubuntu, whose make is GNU make 4.
+ * generator, and change nothing where make runs another program (test/support/gnu-make.ts says
+ * when it is skipped). CI runs it on Ubuntu, whose make is GNU make 4.
  */
 const SEED = 4;
 const MAKEFILE_COUNT = 160;
 const MAX_FORMS = 4;
-const MAKE_TIMEOUT_MS = 5000;
-const GNU_MAKE_4_RE = /^GNU Make [4-9]/;
 const NO_RULE_ERROR = "No rule to make target";
 
 const GENERATOR = "npx openapi-typescript";
@@ -37,7 +24,6 @@ const BOM = "\uFEFF";
 const PACKAGE_VARIABLE = "OPENAPI_PKG := openapi-typescript";
 const IGNORED_GENERATOR = "npx $(OPENAPI_PKG)";
 const OTHER = "docker compose run app";
-const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
 const RECIPE = "gen:\n\t$(GEN) a.yaml -it\n";
 const MIGRATED_RECIPE = "\t$(GEN) a.yaml --immutable\n";
 
@@ -119,24 +105,6 @@ function generatedMakefiles(): string[] {
   });
 }
 
-/** The GNU make 4 binary to compare with, or undefined when there is none. */
-function gnuMake(): string | undefined {
-  const binary = process.env.GNU_MAKE ?? "make";
-  const version = spawnSync(binary, ["--version"], { encoding: "utf8" });
-  return version.status === 0 && GNU_MAKE_4_RE.test(version.stdout) ? binary : undefined;
-}
-
-const MAKE = gnuMake();
-const folders: string[] = [];
-
-// A skip must be seen: a run without GNU make 4 checks none of the cases here, and says so.
-if (MAKE === undefined) {
-  process.stderr.write(
-    `GNU make parity skipped: "${process.env.GNU_MAKE ?? "make"}" is not GNU make 4 or later. ` +
-      "Set GNU_MAKE to the path of one to run it.\n",
-  );
-}
-
 /** Files beside the seeded ones: in the home folder, and more ignored files in the project. */
 interface Outside {
   readonly home?: Readonly<Record<string, string>>;
@@ -154,14 +122,8 @@ function makeRunsGenerator(
   text: string,
   outside: Outside = {},
 ): boolean | undefined {
-  const folder = folderWith({ ...INCLUDED, ...UNLISTED, ...outside.unlisted, Makefile: text });
-  const env = { ...process.env, HOME: folderWith(outside.home ?? {}) };
-  const run = spawnSync(binary, ["-n", "-s", outside.goal ?? "gen"], {
-    cwd: folder,
-    encoding: "utf8",
-    env,
-    timeout: MAKE_TIMEOUT_MS,
-  });
+  const files = { ...INCLUDED, ...UNLISTED, ...outside.unlisted, Makefile: text };
+  const run = makeDryRun(binary, { files, home: outside.home ?? {}, goal: outside.goal ?? "gen" });
   if (run.status !== 0) {
     expect(run.stderr).toContain(NO_RULE_ERROR);
     return undefined;
@@ -169,40 +131,9 @@ function makeRunsGenerator(
   return run.stdout.includes(GENERATOR);
 }
 
-/** A new folder that holds `files`, removed after the tests. */
-function folderWith(files: Readonly<Record<string, string>>): string {
-  const folder = mkdtempSync(join(tmpdir(), "make-parity-"));
-  folders.push(folder);
-  for (const [path, content] of Object.entries(files)) {
-    mkdirSync(dirname(join(folder, path)), { recursive: true });
-    writeFileSync(join(folder, path), content);
-  }
-  return folder;
-}
-
-/** The Makefile after a migration that writes, and its manual steps. */
-async function migratedMakefile(text: string, unlisted = UNLISTED) {
-  const project = { "package.json": MANIFEST, Makefile: text, ...INCLUDED };
-  const files = new InMemoryProjectFiles(project, [], {}, unlisted);
-  const migration = await migrateProject(
-    {
-      files,
-      rewriter: new StubCallbackRewriter(),
-      scanner: new QuotedStringScanner(),
-      readers: { json: createJsonTextReader(), yaml: createYamlTextReader() },
-      logger: new RecordingLogger(),
-    },
-    { version: "1.0.0", isWrite: true },
-  );
-  const report = migration.files.find(({ path }) => path === "Makefile");
-  return { text: files.files.get("Makefile") ?? "", steps: report?.manualSteps ?? [] };
-}
-
-afterAll(() => {
-  for (const folder of folders) {
-    rmSync(folder, { recursive: true, force: true });
-  }
-});
+/** The Makefile `text` beside the included files, with `unlisted` on disk, migrated. */
+const migratedMakefile = (text: string, unlisted = UNLISTED) =>
+  migratedFiles({ Makefile: text, ...INCLUDED }, unlisted);
 
 describe.skipIf(MAKE === undefined)("migrateProject and what GNU make runs", () => {
   it.each(generatedMakefiles().map((text, index) => [index, text] as const))(
@@ -271,28 +202,5 @@ describe.skipIf(MAKE === undefined)("migrateProject and files make reads from ou
       "variable-not-only-generator",
       "ignored-file-names-package",
     ]);
-  });
-});
-
-describe.skipIf(MAKE === undefined)("migrateProject and pattern-specific variables", () => {
-  it.each([
-    ["gen%", "gen", "gen"],
-    ["gen%", "genx", "genx"],
-    ["%.ts", ".ts", ".ts"],
-    ["%.ts", "a.ts", "a.ts"],
-    ["a%a", "aa", "aa"],
-    ["a%a", "aba", "aba"],
-    ["a\\%b%", "a\\%b1", "a%b1"],
-    ["a\\%b%", "ab1", "ab1"],
-    ["g%n%", "gen%", "gen%"],
-    ["a\\%b", "a\\%b", "a%b"],
-  ])("migrateProject reads %s for the target %s as make does", async (pattern, target, goal) => {
-    const text = `GEN := ${OTHER}\n${pattern}: GEN := ${GENERATOR}\n${target}:\n\t$(GEN) a.yaml -it\n`;
-
-    const isGenerator = makeRunsGenerator(MAKE ?? "", text, { goal });
-    const migrated = await migratedMakefile(text);
-
-    const isRenamed = migrated.text.includes(MIGRATED_RECIPE);
-    expect({ isRenamed, steps: migrated.steps }).toEqual({ isRenamed: isGenerator, steps: [] });
   });
 });

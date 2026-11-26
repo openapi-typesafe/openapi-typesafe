@@ -1,0 +1,98 @@
+import { type SpawnSyncReturns, spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { createJsonTextReader } from "../../src/adapters/json-text/json-text.js";
+import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
+import { migrateProject } from "../../src/application/migrate-project.js";
+import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
+import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
+import { RecordingLogger } from "../fakes/recording-logger.js";
+import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
+
+/**
+ * GNU make for the parity tests: the binary to compare with, a dry run of a Makefile in a
+ * folder of its own, and the tool's migration of the same project. Without GNU make 4 or later
+ * (macOS ships 3.81, Windows has none) the parity tests are skipped and print why; `GNU_MAKE`
+ * names another binary.
+ */
+
+const MAKE_TIMEOUT_MS = 5000;
+const GNU_MAKE_4_RE = /^GNU Make [4-9]/;
+const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
+
+/** The GNU make 4 binary to compare with, or undefined when there is none. */
+function gnuMake(): string | undefined {
+  const binary = process.env.GNU_MAKE ?? "make";
+  const version = spawnSync(binary, ["--version"], { encoding: "utf8" });
+  return version.status === 0 && GNU_MAKE_4_RE.test(version.stdout) ? binary : undefined;
+}
+
+export const MAKE = gnuMake();
+
+// A skip must be seen: a run without GNU make 4 checks none of the cases, and says so.
+if (MAKE === undefined) {
+  process.stderr.write(
+    `GNU make parity skipped: "${process.env.GNU_MAKE ?? "make"}" is not GNU make 4 or later. ` +
+      "Set GNU_MAKE to the path of one to run it.\n",
+  );
+}
+
+/** A dry run: the project's files, the home folder's, and the target make builds. */
+export interface DryRun {
+  readonly files: Readonly<Record<string, string>>;
+  readonly home?: Readonly<Record<string, string>>;
+  readonly goal: string;
+}
+
+/** A new folder that holds `files`; the caller removes it. */
+function folderWith(files: Readonly<Record<string, string>>): string {
+  const folder = mkdtempSync(join(tmpdir(), "make-parity-"));
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(folder, path)), { recursive: true });
+    writeFileSync(join(folder, path), content);
+  }
+  return folder;
+}
+
+/** What `make -n -s` prints for a project, run in a folder that is removed after. */
+export function makeDryRun(binary: string, run: DryRun): SpawnSyncReturns<string> {
+  const folder = folderWith(run.files);
+  const home = folderWith(run.home ?? {});
+  try {
+    return spawnSync(binary, ["-n", "-s", run.goal], {
+      cwd: folder,
+      encoding: "utf8",
+      env: { ...process.env, HOME: home },
+      timeout: MAKE_TIMEOUT_MS,
+    });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+}
+
+/** A project of `files` and the generator in its manifest, migrated with writing. */
+export async function migratedMakefile(
+  files: Readonly<Record<string, string>>,
+  unlisted: Readonly<Record<string, string>>,
+) {
+  const project = new InMemoryProjectFiles(
+    { "package.json": MANIFEST, ...files },
+    [],
+    {},
+    unlisted,
+  );
+  const migration = await migrateProject(
+    {
+      files: project,
+      rewriter: new StubCallbackRewriter(),
+      scanner: new QuotedStringScanner(),
+      readers: { json: createJsonTextReader(), yaml: createYamlTextReader() },
+      logger: new RecordingLogger(),
+    },
+    { version: "1.0.0", isWrite: true },
+  );
+  const report = migration.files.find(({ path }) => path === "Makefile");
+  return { text: project.files.get("Makefile") ?? "", steps: report?.manualSteps ?? [] };
+}
