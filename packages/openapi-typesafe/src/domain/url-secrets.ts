@@ -1,4 +1,5 @@
 import { hasUrlScheme, urlSchemeOf } from "./location-text.js";
+import { NO_WORK_METER, type WorkMeter } from "./work-meter.js";
 
 /**
  * URLs can reach a message: the CLI input, a `$ref`, a redirect. Messages end up in CI job logs, so
@@ -113,13 +114,15 @@ function redactUrlText(url: string): string {
 }
 
 /** Whether a URL starts at `index` of the text: a scheme by the loader's rule, or a `://`. */
-function isUrlStart(text: string, start: string, index: number): boolean {
+function isUrlStart(text: string, start: string, index: number, work: WorkMeter): boolean {
   if (start === BARE_AUTHORITY_START) {
     return true;
   }
   // The scheme and the two characters after it are all that the rule reads; a longer slice for
   // each candidate would make the scan quadratic.
-  return hasUrlScheme(text.slice(index, index + start.length + AUTHORITY_START.length));
+  const head = text.slice(index, index + start.length + AUTHORITY_START.length);
+  work.add(head.length);
+  return hasUrlScheme(head);
 }
 
 /**
@@ -147,16 +150,21 @@ function redactUrlAt(text: string, index: number, start: string): { shown: strin
   return { shown: `${text.slice(index, urlStart)}${url}`, end };
 }
 
-/** The text with the user info and the query of every URL in it replaced by `***`. */
-export function redactUrlSecrets(text: string): string {
+/**
+ * The text with the user info and the query of every URL in it replaced by `***`. The characters
+ * each URL candidate reads are steps of `work`.
+ */
+export function redactUrlSecrets(text: string, work: WorkMeter = NO_WORK_METER): string {
   let shown = "";
   let shownUpTo = 0;
   for (const match of text.matchAll(URL_START)) {
+    work.add(match[0].length);
     // A candidate inside a URL already shown is part of that URL (`?next=http://h`).
-    if (match.index < shownUpTo || !isUrlStart(text, match[0], match.index)) {
+    if (match.index < shownUpTo || !isUrlStart(text, match[0], match.index, work)) {
       continue;
     }
     const url = redactUrlAt(text, match.index, match[0]);
+    work.add(url.end - match.index);
     shown += `${text.slice(shownUpTo, match.index)}${url.shown}`;
     shownUpTo = url.end;
   }

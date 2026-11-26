@@ -1,14 +1,20 @@
 import { describe, expect, it } from "vitest";
-import openapiTS, { astToString } from "../../src/index.js";
+import { createDocumentRun } from "../../src/api/document-run.js";
+import { defaultGeneratorPorts } from "../../src/api/openapi-ts.js";
+import transformSchema from "../../src/api/transform-schema.js";
+import openapiTS, { astToString, type OpenAPI3 } from "../../src/index.js";
+import { type CountingWorkMeter, LINEAR_GROWTH_LIMIT, stepGrowth } from "../fakes/counting-work-meter.js";
 import { documentWith, generateCompiling } from "./defensive-helpers.js";
 
 /** Enough operations and schemas to make a quadratic step take minutes. */
 const OPERATION_COUNT = 5_000;
+/** The smaller document of the growth check; the larger has four times its operations. */
+const GROWTH_OPERATION_COUNT = 500;
 /**
- * The run takes about one second on a laptop. The budget is far above that, to fail on a
- * quadratic slowdown or a hang, not on a slow CI machine.
+ * The run takes about one second on a laptop and 45 s under coverage at a load of 160. The steps
+ * are counted for growth; this bound only stops a hung run.
  */
-const TIME_BUDGET_MS = 30_000;
+const HANG_GUARD_MS = 300_000;
 
 /**
  * Past the arguments a call takes in V8 (about 125,000): a list this long that a step spreads into
@@ -30,10 +36,10 @@ const WIDE_SCHEMAS: readonly { name: string; schema: Record<string, unknown> }[]
 ];
 
 /** One component schema and one operation per index, all different. */
-function largeDocument(): Record<string, unknown> {
+function largeDocument(operationCount = OPERATION_COUNT): Record<string, unknown> {
   const schemas: Record<string, unknown> = {};
   const paths: Record<string, unknown> = {};
-  for (let index = 0; index < OPERATION_COUNT; index++) {
+  for (let index = 0; index < operationCount; index++) {
     schemas[`Model${index}`] = {
       type: "object",
       required: ["id"],
@@ -54,18 +60,34 @@ function largeDocument(): Record<string, unknown> {
   return documentWith(schemas, paths);
 }
 
+/** The transform of a document of `operationCount` operations, its steps counted. */
+async function countedTransform(operationCount: number, meter: CountingWorkMeter): Promise<void> {
+  const options = { silent: true };
+  const ports = { ...(await defaultGeneratorPorts(options)), workMeter: meter };
+  const document = largeDocument(operationCount) as unknown as OpenAPI3;
+  const { schema, ctx } = await createDocumentRun(document, options, ports);
+  transformSchema(schema, ctx);
+}
+
 describe("large documents", () => {
   it(
-    "a document with thousands of operations and schemas generates in time and compiles",
+    "a document with thousands of operations and schemas generates and compiles",
     async () => {
-      const startedAt = performance.now();
-
       const output = await generateCompiling(largeDocument());
 
-      expect(performance.now() - startedAt).toBeLessThan(TIME_BUDGET_MS);
       expect(output).toContain(`Model${OPERATION_COUNT - 1}: {`);
     },
-    TIME_BUDGET_MS * 2,
+    HANG_GUARD_MS,
+  );
+
+  it(
+    "transformSchema reads a document of more operations in linear steps",
+    async () => {
+      const { growth } = await stepGrowth(countedTransform, GROWTH_OPERATION_COUNT);
+
+      expect(growth).toBeLessThan(LINEAR_GROWTH_LIMIT);
+    },
+    HANG_GUARD_MS,
   );
 });
 
@@ -79,6 +101,6 @@ describe("wide lists", () => {
 
       expect(output).toContain(`v${WIDE_LIST_LENGTH - 1}`);
     },
-    TIME_BUDGET_MS,
+    HANG_GUARD_MS,
   );
 });

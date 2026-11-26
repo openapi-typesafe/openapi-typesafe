@@ -5,6 +5,17 @@ import {
   redactUnparsedUrl,
   redactUrlSecrets,
 } from "../../src/domain/url-secrets.js";
+import {
+  type CountingWorkMeter,
+  LINEAR_GROWTH_LIMIT,
+  stepGrowth,
+} from "../fakes/counting-work-meter.js";
+
+/**
+ * The smaller run of a growth check; the larger is four times it. Each unit may start a URL, so
+ * a scan that read from each start to the end of the text would take the square of its length.
+ */
+const LONG_RUN_UNITS = 5_000;
 
 describe("redactUrlSecrets", () => {
   it.each([
@@ -65,13 +76,13 @@ describe("redactUrlSecrets", () => {
     ["`a.b-`", "a.b-"],
     ["`http:!`", "http:!"],
     ["`!`", "!"],
-  ])("redactUrlSecrets is linear on a long run of %s", (_name, unit) => {
-    const text = unit.repeat(200_000);
-    const startedAt = performance.now();
+  ])("redactUrlSecrets reads a long run of %s in linear steps", async (_name, unit) => {
+    const run = (size: number, meter: CountingWorkMeter) =>
+      redactUrlSecrets(unit.repeat(size), meter);
 
-    redactUrlSecrets(text);
+    const { growth } = await stepGrowth(run, LONG_RUN_UNITS);
 
-    expect(performance.now() - startedAt).toBeLessThan(1_000);
+    expect(growth).toBeLessThan(LINEAR_GROWTH_LIMIT);
   });
 
   it("a typed error never carries the user info or the query of a URL in its message", () => {

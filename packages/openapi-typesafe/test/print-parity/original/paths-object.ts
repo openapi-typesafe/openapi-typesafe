@@ -27,7 +27,8 @@ export default function transformPathsObject(pathsObject: PathsObject, ctx: Glob
       continue;
     }
 
-    const pathT = performance.now();
+    // The fork base timed this step for its debug output; the oracle prints no timing, and the
+    // package's tests read no clock (no-wall-clock.test.ts).
 
     // handle $ref
     if ("$ref" in pathItemObject) {
@@ -104,7 +105,7 @@ export default function transformPathsObject(pathsObject: PathsObject, ctx: Glob
         ),
       );
 
-      debug(`Transformed path "${url}"`, "ts", performance.now() - pathT);
+      debug(`Transformed path "${url}"`, "ts");
     }
   }
 

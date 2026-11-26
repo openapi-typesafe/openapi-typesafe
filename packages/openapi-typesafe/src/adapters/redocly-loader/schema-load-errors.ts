@@ -172,7 +172,7 @@ export function schemaInvalidError(problems: readonly string[]): OpenAPITypesafe
   return new OpenAPITypesafeError({
     code: ERROR_CODES.SCHEMA_INVALID,
     message: problems.at(-1) ?? "",
-    details: { problems: problems.map(redactUrlSecrets) },
+    details: { problems: problems.map((problem) => redactUrlSecrets(problem)) },
   });
 }
 

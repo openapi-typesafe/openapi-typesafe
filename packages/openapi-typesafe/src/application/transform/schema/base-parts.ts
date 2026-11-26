@@ -1,3 +1,4 @@
+import type { WorkMeter } from "../../../domain/work-meter.js";
 import {
   allOfItem,
   allOfItemsOf,
@@ -75,9 +76,9 @@ export function joinedParts(lists: readonly BaseParts[]): BaseParts {
 
 /**
  * The bases of the list in order (a list met again is skipped whole); with `isInlineOnly`, only
- * the inline ones, and a list without one is not read.
+ * the inline ones, and a list without one is not read. Each item read is a step of `work`.
  */
-export function partsOf(parts: BaseParts, isInlineOnly: boolean): BaseSchema[] {
+export function partsOf(parts: BaseParts, isInlineOnly: boolean, work?: WorkMeter): BaseSchema[] {
   const found: BaseSchema[] = [];
   const seen = new Set<BaseParts>();
   const visit = (list: BaseParts): void => {
@@ -85,6 +86,7 @@ export function partsOf(parts: BaseParts, isInlineOnly: boolean): BaseSchema[] {
       return;
     }
     seen.add(list);
+    work?.add(list.items.length);
     for (const part of list.items) {
       if (isBaseParts(part)) {
         visit(part);
@@ -190,6 +192,7 @@ function addReadParts(own: BaseSchema, key: string, expansion: Expansion, frame:
  * inline items' parts.
  */
 function addOwnParts(own: BaseSchema, expansion: Expansion, frame: Frame): void {
+  expansion.context.workMeter?.add(1);
   const inlineItems: BaseSchema[] = [];
   for (const [item, index] of allOfItemsOf(own.node, expansion.context)) {
     const part = allOfItem(own, item, index, expansion.context);

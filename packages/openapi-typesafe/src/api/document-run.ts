@@ -12,6 +12,7 @@ import {
   resolveOutputFixes,
 } from "../domain/output-fixes.js";
 import { WARNING_CODES, warningText } from "../domain/warnings.js";
+import type { WorkMeter } from "../domain/work-meter.js";
 import type { GeneratorOptions, OpenAPI3, SchemaSource } from "../types.js";
 import { sourceCwdOf } from "./cwd-option.js";
 import { warnDiscriminatorValueConflicts } from "./discriminator-conflict-warnings.js";
@@ -34,6 +35,8 @@ export interface GeneratorPorts {
   readonly now: () => number;
   /** Whether a location is a file: a `localRefRoot` must not be one. */
   readonly files: FileCheck;
+  /** What counts the steps of the transform's growing reads; NO_WORK_METER outside tests. */
+  readonly workMeter: WorkMeter;
 }
 
 /** A validated, bundled document, the local files it was read from, and the run's context. */
@@ -160,10 +163,14 @@ export async function createDocumentRun(
       }),
     ),
     injectFooter: [],
-    redoc: ports.redoc,
     resolve: ($ref) => resolveDocumentRef(schema, $ref, { silent, logger }),
-    logger,
-    deprecations: ports.deprecations,
+    ...portFields(ports),
   };
   return { schema, localFiles, ctx };
+}
+
+/** The context fields the ports give. */
+function portFields(ports: GeneratorPorts) {
+  const { redoc, logger, deprecations, workMeter } = ports;
+  return { redoc, logger, deprecations, workMeter };
 }

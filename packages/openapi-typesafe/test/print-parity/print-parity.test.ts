@@ -33,13 +33,17 @@ describe("printNodes parity with the TypeScript printer", () => {
     },
   );
 
-  it("printNodes prints random IR trees like TypeScript", () => {
-    fc.assert(
-      fc.property(arbitraryDeclarations, (declarations) => {
-        expect(printNodes(declarations)).toBe(printWithTypeScript(declarations));
-      }),
-      { numRuns: STRUCTURE_RUNS },
-    );
-    // The runs are bounded; this only stops a hung run on a loaded machine (`TIMEOUT_MS`).
-  }, TIMEOUT_MS);
+  it(
+    "printNodes prints random IR trees like TypeScript",
+    () => {
+      fc.assert(
+        fc.property(arbitraryDeclarations, (declarations) => {
+          expect(printNodes(declarations)).toBe(printWithTypeScript(declarations));
+        }),
+        { numRuns: STRUCTURE_RUNS },
+      );
+      // The runs are bounded; this only stops a hung run on a loaded machine (`TIMEOUT_MS`).
+    },
+    TIMEOUT_MS,
+  );
 });

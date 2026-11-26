@@ -155,7 +155,8 @@ function variantBase(base: BaseSchema, keyword: string, index: number, node: unk
  * The variants of a union inside it are its alternatives already (`unionAlternatives`), not parts.
  */
 function variantAlternatives(variant: BaseSchema, request: SchemaRequest): Alternative[] {
-  const expanded = partsOf(expandedBases([variant], request.context), false);
+  const { context } = request;
+  const expanded = partsOf(expandedBases([variant], context), false, context.workMeter);
   const parts = expanded.filter((part) => part.variant === variant.variant);
   for (const part of parts) {
     const alternatives = alternativesOf(part, request);

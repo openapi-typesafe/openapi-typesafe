@@ -3,6 +3,7 @@ import { createRedoclySchemaLoader } from "../adapters/redocly-loader/redocly-sc
 import type { Logger } from "../application/ports/logger.js";
 import { withStackOverflowReported } from "../application/stack-overflow.js";
 import type { IrDeclaration } from "../domain/ir/nodes.js";
+import { NO_WORK_METER } from "../domain/work-meter.js";
 import type { GeneratorOptions, OpenAPITSOptions, SchemaSource } from "../types.js";
 import {
   DEFAULT_REMOTE_DOCUMENT_LIMITS,
@@ -81,6 +82,7 @@ export async function defaultGeneratorPorts(
     redoc,
     now: monotonicNow,
     files: createNodeFileSystem(),
+    workMeter: NO_WORK_METER,
   };
 }
 

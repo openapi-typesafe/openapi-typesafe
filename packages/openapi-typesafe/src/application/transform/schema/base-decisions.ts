@@ -52,6 +52,7 @@ function fixedDecisionOf(
   }
   let decision: Decision | null = null;
   for (const part of parts.items) {
+    request.context.workMeter?.add(1);
     decision = isBaseParts(part)
       ? fixedDecisionOf(part, query, request)
       : part.pointer === null || part.variant !== null

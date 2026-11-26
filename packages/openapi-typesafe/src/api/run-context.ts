@@ -3,6 +3,7 @@ import type { Logger } from "../application/ports/logger.js";
 import type { RefPointerChecks } from "../application/transform/schema/schema-context.js";
 import type { DocumentFooter } from "../application/transform/transform-context.js";
 import type { SchemaDialect } from "../domain/openapi/schema-dialect.js";
+import type { WorkMeter } from "../domain/work-meter.js";
 import type { GlobalContext, LegacyCallbackName, SchemaObject } from "../types.js";
 
 /**
@@ -56,4 +57,6 @@ export interface RunContext extends GlobalContext {
   refPointerChecks?: RefPointerChecks;
   /** Where this run reports deprecated forms; without it, Node.js `DeprecationWarning`s. */
   deprecations?: DeprecationReporter;
+  /** What counts the steps of the transform's growing reads; without it, nothing counts. */
+  workMeter?: WorkMeter;
 }

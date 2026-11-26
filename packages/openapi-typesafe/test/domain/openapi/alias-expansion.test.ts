@@ -4,6 +4,16 @@ import {
   countNodes,
   isAliasExpansionExcessive,
 } from "../../../src/domain/openapi/alias-expansion.js";
+import { CountingWorkMeter, GROWTH_FACTOR } from "../../fakes/counting-work-meter.js";
+
+/** The levels of the smaller bomb; the larger has four times as many (`GROWTH_FACTOR`). */
+const BOMB_LEVELS = 4;
+const BOMB_WIDTH = 3;
+/**
+ * The most the steps may grow from N to 4N levels. Each level stores one object of BOMB_WIDTH
+ * children, so the read grows 4 times; one that expanded the bomb would grow 3^12 times.
+ */
+const LEVEL_GROWTH_LIMIT = 6;
 
 /** A "billion laughs" value: each level holds the previous level `width` times. */
 function laughs(levels: number, width: number): unknown {
@@ -25,6 +35,17 @@ describe("countNodes", () => {
     const shared = { x: 1 };
 
     expect(countNodes({ a: shared, b: shared })).toEqual({ stored: 3, expanded: 5 });
+  });
+
+  it("countNodes reads a billion-laughs value in steps linear in its levels", () => {
+    const small = new CountingWorkMeter();
+    const large = new CountingWorkMeter();
+
+    countNodes(laughs(BOMB_LEVELS, BOMB_WIDTH), small);
+    const counts = countNodes(laughs(BOMB_LEVELS * GROWTH_FACTOR, BOMB_WIDTH), large);
+
+    expect(large.steps / small.steps).toBeLessThan(LEVEL_GROWTH_LIMIT);
+    expect(counts.expanded).toBeGreaterThan(large.steps);
   });
 
   it("countNodes of a primitive is one node", () => {

@@ -1,3 +1,4 @@
+import type { WorkMeter } from "../../../domain/work-meter.js";
 import { isBaseParts } from "./base-parts.js";
 import type { BaseContext } from "./base-schemas.js";
 import type { BaseParts, BaseSchema, VariantSegments } from "./base-types.js";
@@ -91,6 +92,7 @@ function variantSegmentsOf(
     }
     // Read again once the lists below it are read; they are pushed one by one, since a spread of
     // a very long list into a call throws a RangeError.
+    context.workMeter?.add(list.items.length);
     expanded.add(list);
     pending.push(list);
     for (const part of list.items) {
@@ -114,12 +116,13 @@ function addToGroup(groups: Map<string, BaseSchema[]>, base: BaseSchema): void {
 }
 
 /** The groups of the segments, in order; segments met again are skipped whole. */
-function groupsIn(segments: VariantSegments): VariantGroups {
+function groupsIn(segments: VariantSegments, work: WorkMeter | undefined): VariantGroups {
   const groups = new Map<string, BaseSchema[]>();
   const seen = new Set<VariantSegments>();
   const pending: (VariantSegments | BaseSchema)[] = [segments];
   while (pending.length > 0) {
     const item = pending.pop() as VariantSegments | BaseSchema;
+    work?.add(1);
     if (!("items" in item)) {
       addToGroup(groups, item);
     } else if (!seen.has(item)) {
@@ -138,5 +141,5 @@ export function variantGroupsOf(
   context: BaseContext,
   filter: HolderFilter = null,
 ): VariantGroups {
-  return groupsIn(variantSegmentsOf(parts, filter, context));
+  return groupsIn(variantSegmentsOf(parts, filter, context), context.workMeter);
 }

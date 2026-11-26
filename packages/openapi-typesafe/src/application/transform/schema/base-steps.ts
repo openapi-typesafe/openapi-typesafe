@@ -143,6 +143,7 @@ function partsBelow(
   if (known !== undefined) {
     return known;
   }
+  context.workMeter?.add(parts.items.length);
   const below = joinedParts(steppedRuns(parts, (run) => runBelow(run, segments, key, context)));
   const byStep = memo?.get(parts) ?? new Map<string, BaseParts>();
   byStep.set(key, below);

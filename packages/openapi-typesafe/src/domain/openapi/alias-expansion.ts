@@ -6,6 +6,8 @@
  * A document is refused when its aliases expand it far beyond what it stores.
  */
 
+import { NO_WORK_METER, type WorkMeter } from "../work-meter.js";
+
 /** Expansion below this many nodes is allowed whatever the ratio: large real documents pass. */
 export const ALIAS_EXPANSION_MIN_NODES = 1_000_000;
 /** Real documents reuse anchors a few times; a bomb multiplies its size by orders of magnitude. */
@@ -37,8 +39,9 @@ function sizeOf(node: object, sizes: ReadonlyMap<object, number>): number {
 /**
  * Count stored and expanded nodes without recursion (documents can be thousands of levels deep)
  * and without expanding: each shared object is sized once. A cycle counts its back edge once.
+ * Each child read is a step of `work`.
  */
-export function countNodes(root: unknown): NodeCounts {
+export function countNodes(root: unknown, work: WorkMeter = NO_WORK_METER): NodeCounts {
   if (!isContainer(root)) {
     return { stored: 1, expanded: 1 };
   }
@@ -49,6 +52,7 @@ export function countNodes(root: unknown): NodeCounts {
     const node = stack[stack.length - 1] as object;
     const isFirstVisit = !entered.has(node);
     entered.add(node);
+    work.add(childrenOf(node).length);
     const pending = isFirstVisit
       ? childrenOf(node).filter((child) => isContainer(child) && !entered.has(child))
       : [];

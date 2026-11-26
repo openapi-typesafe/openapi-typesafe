@@ -6,6 +6,7 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { defaultRedoclyConfig } from "../../src/api/default-ports.js";
 import { generateDeclarations } from "../../src/api/openapi-ts.js";
+import { NO_WORK_METER } from "../../src/domain/work-meter.js";
 import { astToString } from "../../src/index.js";
 import { RecordingLogger } from "../fakes/cli-dependencies.js";
 import { RecordingDeprecations } from "../fakes/recording-deprecations.js";
@@ -15,8 +16,6 @@ import { documentWith, generateCompiling, generationFailure, nestedObjects } fro
 const DEEP_BUT_SUPPORTED = 300;
 /** Far past the call stack of every step on the default Node.js stack size. */
 const TOO_DEEP = 5_000;
-/** A parse that refuses the aliases takes milliseconds; an expansion would take minutes. */
-const ALIAS_BOMB_BUDGET_MS = 5_000;
 
 /** Component schemas `M0` to `M<length - 1>`, each referring to the next through a property. */
 function refChain(length: number): Record<string, unknown> {
@@ -66,6 +65,7 @@ describe("deep nesting", () => {
       redoc: await defaultRedoclyConfig(),
       now: () => 0,
       files: { isFile: () => false },
+      workMeter: NO_WORK_METER,
     };
 
     const generation = generateDeclarations(deep as never, { silent: true }, ports);
@@ -108,27 +108,24 @@ describe("deep nesting", () => {
     expect(error.message).toMatch(/nesting exceeded maxDepth \(100\)/);
   });
 
-  it("a YAML alias bomb fails fast with SCHEMA_PARSE_FAILED instead of expanding", async () => {
-    const startedAt = performance.now();
-
+  // The check reads the parsed bomb without expanding it, in steps linear in its levels
+  // (alias-expansion.test.ts counts them); here the run is refused before any walk expands it.
+  it("a YAML alias bomb fails with SCHEMA_PARSE_FAILED instead of expanding", async () => {
     const error = await generationFailure(aliasBombYaml());
 
     expect(error).toMatchObject({ code: "SCHEMA_PARSE_FAILED", details: { format: "yaml" } });
-    expect(performance.now() - startedAt).toBeLessThan(ALIAS_BOMB_BUDGET_MS);
   });
 
-  it("a YAML alias bomb in a file fails fast with SCHEMA_PARSE_FAILED", async () => {
+  it("a YAML alias bomb in a file fails with SCHEMA_PARSE_FAILED", async () => {
     const directory = await mkdtemp(path.join(tmpdir(), "alias-bomb-"));
     const file = path.join(directory, "openapi.yaml");
     await writeFile(file, aliasBombYaml());
-    const startedAt = performance.now();
 
     try {
       const error = await generationFailure(pathToFileURL(file));
 
       expect(error).toMatchObject({ code: "SCHEMA_PARSE_FAILED" });
       expect(error.message).toMatch(/YAML aliases expand the document/);
-      expect(performance.now() - startedAt).toBeLessThan(ALIAS_BOMB_BUDGET_MS);
     } finally {
       await rm(directory, { recursive: true, force: true });
     }
