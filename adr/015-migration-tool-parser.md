@@ -998,12 +998,12 @@ is on by default (ADR-021).
   holds a command line in one item, so it is the same `command-line-in-item` step
   (`domain/command-line-items.ts` is shared by both).
 
-## Amendment (2026-11-23): the fifteenth review of the migration tool
+## Amendment (2026-11-23): large Makefiles, include files and ONBUILD triggers
 
-The rc.16 hunt found that large Makefiles ran out of memory, that an eval call made a chain of
-includes slow again, that a missing `-include .env` gave false manual steps, that a directive
-word continued on the next line was read as text, and that `ONBUILD` triggers were not read.
-Each was wrong output or a crash, so each fix is on by default (ADR-021).
+In rc.16 large Makefiles ran out of memory, an eval call made a chain of includes slow again, a
+missing `-include .env` gave false manual steps, a directive word continued on the next line
+was read as text, and `ONBUILD` triggers were not read. Each was wrong output or a crash, so
+each fix is on by default (ADR-021).
 
 - **Values are a history, not a copy per line.** `domain/make-value-history.ts` keeps, for
   each variable, the values each assignment sets with the moment it sets them, and finds the
@@ -1042,7 +1042,7 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   there, which hung on a pipe. A file that may be made, an unclosed `$(wildcard`, a path outside
   the project, and a word that starts with `~` (make reads `~/x.mk` and `~user/x.mk` from a
   home folder, outside the project; the first design passed it over as a missing project
-  path) stay unknown and keep the rule of the fourteenth review: the Makefile is read and the
+  path) stay unknown and keep the earlier rule for such includes: the Makefile is read and the
   flags after a value that such a file may set before the line are reported. A value set
   after the unknown include is known. Each form is checked against `make -n` of GNU make
   4.4.1 in `gnu-make-parity.test.ts`, the home folder with `HOME` set to a temporary folder.
@@ -1114,25 +1114,36 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   (`domain/make-read-items.ts`); each read takes its group. The earlier code filtered all
   commands for each read, which grew with files times commands. The groups of linked files
   merge the smaller one into the larger (`application/linked-files.ts`).
-- **Guards for the class: work counts, not clocks.** The package's tests read no clock (the
-  owner's rule: CI on a busy machine must not flake), and `test/no-wall-clock.test.ts` fails
+- **Guards for the class: work counts, not clocks.** The package's tests read no clock (CI on a
+  busy machine must not make them flake), and `test/no-wall-clock.test.ts` fails
   when a test file names one. Work is counted by V8 itself, so production code carries no
   counter: `test/work-growth.test.ts` runs each slow shape of `test/support/growth-cases.ts`
   in a child Node process (`--single-threaded --random-seed=1`, type stripping, a resolve hook
-  from `.js` to `.ts`), which counts at N and 4N the calls of every block of `src` with precise
-  coverage (`Profiler.takePreciseCoverage`, call counts) and the bytes it allocates with the
-  sampling heap profiler. Either count growing 6 times or more fails (linear growth gives 4,
-  square growth 16). With one thread both counts are the same on every run; with V8's worker
-  threads the block counts moved by about 0.35 % under load. The 18 shapes take about 12 s of
-  CPU in all; the test runs them concurrently. Two memory tests run 30,000 assignments before a
+  from `.js` to `.ts`), which counts at N, 2N and 4N the calls of every block of `src` with
+  precise coverage (`Profiler.takePreciseCoverage`, call counts) and the bytes it allocates
+  with the sampling heap profiler. Either count growing 6 times or more from N to 4N fails
+  (linear growth gives 4, square growth 16). A copy whose square cost is small beside the rest
+  at the sizes run is caught by curvature, (c(4N) - 3 c(2N) + 2 c(N)) / c(4N), which is 0 for
+  work a + b N and 6/16 for square work: it must stay below 0.03 for the bytes of the cases
+  with more than 10 MB of them (`isCurved`). Curvature is not checked for the blocks, where
+  binary searches give n log n work of curvature up to 0.04, nor for cases with few bytes,
+  where the sampling moves it by more than 0.1. With one thread the counts are close, not
+  equal: across five runs the sampled bytes moved by up to 0.3 % and the block counts of the
+  eval case by 0.15 % (V8 compiles in another order); the ratios and the curvature move by less
+  than 0.01. With V8's worker threads the block counts moved by about 0.35 % under load. The
+  21 shapes take about 25 s of CPU in all; the test runs them concurrently. Two memory tests run 30,000 assignments before a
   generator command and 150 includes of 200 lines with `--max-old-space-size=256`.
   `forward-search.test.ts` counts the searches of 200,000 `$${` with no `}`: one. Each guard
-  fails on the quadratic mutants of the reviews: a map copy at every assignment, a forward
+  fails on these quadratic mutants: a map copy at every assignment, a forward
   search not kept, a linear history search, a spread or join of every value at every
-  assignment, a split of every text in the read context. Precise coverage counts JavaScript
+  assignment, a split of every text in the read context, a copy of a variable's history at
+  each read or each new value (curvature 0.10 and 0.18 against -0.01), and in the wildcard
+  cases a reading of every file's text for each file, a copied path list per name, an order
+  check of every earlier name, a scan of the name before each wildcard step, and a match
+  built for each folder entry. Precise coverage counts JavaScript
   blocks, not work inside built-ins: repeated `indexOf` or regular expression scans that
   allocate nothing are not seen. The recheck guard below covers the expressions, and the
-  sampled bytes cover copies; a loop of plain built-in searches is left to review. The time a
+  sampled bytes cover copies; a loop of plain built-in searches is not guarded. The time a
   regular expression takes is not counted by a meter, so the files the URL, script block,
   command and catalog migrations import are checked by `test/support/regex-complexity.ts`:
   it collects every regular expression literal of the import closure and wants recheck
@@ -1172,22 +1183,28 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   both orders, against the BuildKit rule. `node-project-files.test.ts` reads a real named pipe
   (skipped on Windows, which has none), a folder, a link out of the project and a file over the
   size bound. Each fails on the rc.16 code, and the pipe, home folder, ignored old name and
-  ignored wildcard match tests fail on the first design of this review too. The earlier
+  ignored wildcard match tests fail on the first design of these fixes too. The earlier
   timing tests had one fixed size, below where the square growth showed, and the earlier
   include, directive and trigger tests used the written forms one at a time.
-- **Pattern targets, old names glued to expansions, wildcard order and forms (fourth review).**
+- **Pattern targets, old names glued to expansions, wildcard order and forms.**
   The `%` of a pattern target needs a stem of one character or more, so `gen%:` sets nothing
   for `gen` and `%.env` cannot make `.env`; a backslash quotes a `%` and backslashes before a
   `%` are halved, as make's `find_percent` reads them (parity cases on make 4.3 and 4.4.1). One
   rule reads the words that name an old package, in listed and in ignored files
-  (`oldPackageWord`): an expansion glued to a word ends the name, so `openapi-typescript$(V)`
-  gives a manual step instead of nothing, and `$$openapi` in a recipe names nothing; an ignored
-  file is read with its continued lines joined, as make reads it. Only digits sort the same way
+  (`oldPackageWord`): an expansion glued after name characters ends the name, so
+  `openapi-typescript$(V)` gives a manual step instead of nothing; an expansion at the start
+  of a word or after a `/` is a folder of a path, read as any path is
+  (`$NODE_BIN/openapi-typescript`, `$(X)/openapi-typescript`,
+  `$$PWD/node_modules/.bin/openapi-typescript`); a word that is only an expansion
+  (`$$openapi` in a recipe) names nothing. The first version of this rule cut every word at its
+  first `$` and passed over those paths; parity cases run them on make 4.3 and
+  4.4.1. An ignored file is read with its continued lines joined, as make reads it. Only digits sort the same way
   in every locale (Lithuanian sorts `y` before `j`, Estonian `z` before `t`, Czech `ch` after
   `h`), so other files of one wildcard are read in byte order and are unknown only when their
   order can change what make reads (`domain/make-include-order.ts`): two set one variable, one
-  sets a variable the other names outside its recipes, both have a rule for one target, or one
-  includes a file or evaluates text. The names that matter are read from the files, not from
+  sets a variable the other names outside its recipes, both have a recipe for one target (a
+  rule without one, such as `.PHONY: lint`, only adds prerequisites), or one includes a file
+  or evaluates text. The names that matter are read from the files, not from
   the generator command, which is found after the includes are read; so two files that set one
   unrelated variable still make the line unknown. Class forms that glob implementations read
   differently (`[]a]`, `[!]]`, `[\]]`, `[a\-z]`, `[[:alpha:]]`, an unclosed `[` with another
@@ -1208,7 +1225,7 @@ Each was wrong output or a crash, so each fix is on by default (ADR-021).
   sources joined anew and wants equal results. Each read round reads its files, looks for its
   ignored files and lists its folders 16 at a time (`application/bounded-tasks.ts`), and puts
   the results in the order the round wants them, so the plan is the same however the reads
-  end. Wall / user CPU seconds of one batch on a busy review machine (load about 35), best of
+  end. Wall / user CPU seconds of one batch on a busy machine (load about 35), best of
   3, rc.15 against this branch: 640 includes 0.78 / 0.61 and 1.22 / 1.73, 160 includes
   0.27 / 0.28 and 0.45 / 0.71, 2,000 small Makefiles 0.61 / 0.48 and 0.68 / 0.85; a Makefile
   of 30,000 assignments runs out of memory in rc.15 and takes about a second here. An early
