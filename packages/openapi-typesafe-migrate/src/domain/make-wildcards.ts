@@ -23,6 +23,8 @@
  * lead to any folder, so the word is then unknown.
  */
 
+import { matchesWhole, type WildcardStep } from "./wildcard-steps.js";
+
 /** The entries of one folder on disk, by kind: links, pipes, sockets and devices are `others`. */
 export interface FolderEntries {
   readonly files: readonly string[];
@@ -66,91 +68,115 @@ const CLASS_NEGATIONS: ReadonlySet<string> = new Set(["!", "^"]);
 const RANGE = "-";
 /** An unescaped wildcard character. */
 const WILDCARD_RE = /(?:^|[^\\])(?:\\\\)*[*?[]/;
-const REGEXP_SPECIAL_RE = /[.*+?^${}()|[\]\\/]/g;
-const NO_HIDDEN_NAME = "(?!\\.)";
-const NOT_SEPARATOR_RUN = "[^/]*";
-const NOT_SEPARATOR = "[^/]";
+/** The character that starts a hidden name, which no wildcard at the start of a name matches. */
+const HIDDEN_START = ".";
 
 /** Whether a word holds a wildcard that make expands. */
 export const hasWildcard = (word: string): boolean => WILDCARD_RE.test(word);
 
-const literal = (char: string): string => char.replace(REGEXP_SPECIAL_RE, "\\$&");
+/** What one item of a bracket class takes: one character, or a range of them. */
+type ClassItem = { readonly low: number; readonly high: number };
 
-/** A bracket class from `[` at `start`, as a pattern and the index after it, or undefined. */
+const codeOf = (char: string): number => char.codePointAt(0) ?? 0;
+
+/** The items of a class from its characters: `a-z` is a range, a `-` at either end is itself. */
+function classItems(members: readonly string[]): ClassItem[] {
+  const items: ClassItem[] = [];
+  for (let index = 0; index < members.length; index++) {
+    const low = codeOf(members[index] as string);
+    const isRange = members[index + 1] === RANGE && index + 2 < members.length;
+    const high = isRange ? codeOf(members[index + 2] as string) : low;
+    items.push({ low, high });
+    index += isRange ? 2 : 0;
+  }
+  return items;
+}
+
+/** A bracket class from `[` at `start`, as a step and the index after it, or undefined. */
 function bracketClass(
-  pattern: string,
+  pattern: readonly string[],
   start: number,
-): { source: string; next: number } | undefined {
+): { step: WildcardStep; next: number } | undefined {
   let index = start + 1;
   const isNegated = CLASS_NEGATIONS.has(pattern[index] ?? "");
   index += isNegated ? 1 : 0;
   // A `]` right after the `[` (or its negation) is a member, not the end.
-  const members: string[] = [pattern[index] === CLASS_END ? `\\${CLASS_END}` : ""];
-  index += pattern[index] === CLASS_END ? 1 : 0;
+  const members: string[] = pattern[index] === CLASS_END ? [CLASS_END] : [];
+  index += members.length;
   for (; index < pattern.length && pattern[index] !== CLASS_END; index++) {
-    const char = pattern[index] as string;
-    if (char === SEPARATOR) {
+    if (pattern[index] === SEPARATOR) {
       return undefined;
     }
-    members.push(char === RANGE ? RANGE : literal(char));
+    members.push(pattern[index] as string);
   }
   if (index >= pattern.length) {
     return undefined;
   }
-  const source = `[${isNegated ? "^/" : ""}${members.join("")}]`;
-  return { source, next: index + 1 };
+  const items = classItems(members);
+  const isMember = (char: string): boolean =>
+    items.some(({ low, high }) => codeOf(char) >= low && codeOf(char) <= high);
+  // A negated class matches no `/` in glob, which never comes up: names are matched one by one.
+  const accepts = (char: string): boolean => isMember(char) !== isNegated;
+  return { step: { kind: "one", accepts }, next: index + 1 };
 }
 
-/** The pattern of one character of a wildcard word at `index`, and the index after it. */
-function piece(pattern: string, index: number): { source: string; next: number } {
+const isNotSeparator = (char: string): boolean => char !== SEPARATOR;
+const NOT_HIDDEN: WildcardStep = { kind: "next-is-not", char: HIDDEN_START };
+
+/** The steps of one character of a wildcard word at `index`, and the index after it. */
+function piece(pattern: readonly string[], index: number): { steps: WildcardStep[]; next: number } {
   const char = pattern[index] as string;
   const isNameStart = index === 0 || pattern[index - 1] === SEPARATOR;
-  const hidden = isNameStart ? NO_HIDDEN_NAME : "";
+  const hidden = isNameStart ? [NOT_HIDDEN] : [];
+  const plain = (written: string): WildcardStep => ({
+    kind: "one",
+    accepts: (other) => other === written,
+  });
   if (char === ESCAPE && index + 1 < pattern.length) {
-    return { source: literal(pattern[index + 1] as string), next: index + 2 };
+    return { steps: [plain(pattern[index + 1] as string)], next: index + 2 };
   }
-  if (char === ANY_NAME) {
-    return { source: `${hidden}${NOT_SEPARATOR_RUN}`, next: index + 1 };
-  }
-  if (char === ANY_CHARACTER) {
-    return { source: `${hidden}${NOT_SEPARATOR}`, next: index + 1 };
+  if (char === ANY_NAME || char === ANY_CHARACTER) {
+    const kind = char === ANY_NAME ? "run" : "one";
+    return { steps: [...hidden, { kind, accepts: isNotSeparator }], next: index + 1 };
   }
   const found = char === CLASS_START ? bracketClass(pattern, index) : undefined;
   return found === undefined
-    ? { source: literal(char), next: index + 1 }
-    : { source: `${hidden}${found.source}`, next: found.next };
+    ? { steps: [plain(char)], next: index + 1 }
+    : { steps: [...hidden, found.step], next: found.next };
 }
 
-/** The regular expression of a wildcard word, which matches whole project paths. */
-function wildcardPattern(pattern: string, flags = ""): RegExp {
-  const parts: string[] = [];
+/** The steps of a wildcard word, given one character per item, which match whole paths. */
+function wildcardSteps(pattern: readonly string[]): WildcardStep[] {
+  const steps: WildcardStep[] = [];
   for (let index = 0; index < pattern.length; ) {
-    const { source, next } = piece(pattern, index);
-    parts.push(source);
-    index = next;
+    const found = piece(pattern, index);
+    steps.push(...found.steps);
+    index = found.next;
   }
-  return new RegExp(`^${parts.join("")}$`, flags);
+  return steps;
 }
 
 const inFolder = (folder: string, name: string): string =>
   folder === "" ? name : `${folder}${SEPARATOR}${name}`;
 
 const UTF_8 = new TextEncoder();
-const UNICODE_FLAG = "u";
 
-/** A text as its UTF-8 bytes, one character per byte, so a pattern matches bytes as glob does. */
-const bytesOf = (text: string): string => String.fromCharCode(...UTF_8.encode(text));
+/** A text as its UTF-8 bytes, one item per byte, so a pattern matches bytes as glob does. */
+const bytesOf = (text: string): string[] =>
+  Array.from(UTF_8.encode(text), (byte) => String.fromCharCode(byte));
+/** A text as its characters, one item per code point, as glibc reads it in UTF-8. */
+const charactersOf = (text: string): string[] => Array.from(text);
 
 /** Whether a name matches by byte and by character alike, or undefined when the two differ. */
 type NameMatch = (entry: string) => boolean | undefined;
 
 /** The match of one name: by UTF-8 byte as make's own glob, by character as glibc's in UTF-8. */
 function nameMatch(name: string): NameMatch {
-  const byByte = wildcardPattern(bytesOf(name));
-  const byCharacter = wildcardPattern(name, UNICODE_FLAG);
+  const byByte = wildcardSteps(bytesOf(name));
+  const byCharacter = wildcardSteps(charactersOf(name));
   return (entry) => {
-    const isMatch = byByte.test(bytesOf(entry));
-    return isMatch === byCharacter.test(entry) ? isMatch : undefined;
+    const isMatch = matchesWhole(byByte, bytesOf(entry));
+    return isMatch === matchesWhole(byCharacter, charactersOf(entry)) ? isMatch : undefined;
   };
 }
 

@@ -4,6 +4,7 @@ import {
   usedDocumentStrings,
   usedDocumentValues,
 } from "../domain/config-documents.js";
+import { gitlabIncludedPaths } from "../domain/gitlab-include-patterns.js";
 import { namesOriginalPackage } from "../domain/package-names.js";
 import {
   COMPOSE_FILE,
@@ -118,21 +119,6 @@ async function composeReach(
   return reach;
 }
 
-const ANY_FOLDERS_WILDCARD = "**";
-const WILDCARD_RE = /\*\*?/g;
-const SPECIAL_CHARACTERS_RE = /[.+?^${}()|[\]\\]/g;
-const ANY_FOLDERS = ".*";
-const ANY_NAME = "[^/]*";
-
-/** The listed paths that an included path names; GitLab reads `*` and `**` as wildcards. */
-function matchingPaths(pattern: string, listed: readonly string[]): string[] {
-  const source = pattern
-    .replace(SPECIAL_CHARACTERS_RE, "\\$&")
-    .replace(WILDCARD_RE, (star) => (star === ANY_FOLDERS_WILDCARD ? ANY_FOLDERS : ANY_NAME));
-  const matches = new RegExp(`^${source}$`);
-  return listed.filter((path) => matches.test(path));
-}
-
 /** The files that includes name: the kind each gets, and the variables each include gives it. */
 interface Inclusions {
   readonly kinds: Map<string, YamlCommandFile>;
@@ -156,7 +142,7 @@ async function inclusions(
     const strings = stringsOf(await textOf(next.path, dependencies), dependencies);
     const { kind } = next;
     for (const { path: pattern, variables } of includedFiles(next.path, strings, kind.includes)) {
-      const matched = matchingPaths(pattern, paths);
+      const matched = gitlabIncludedPaths(pattern, paths);
       pending.push(...matched.flatMap((path) => recordInclude(found, { path, variables }, kind)));
     }
   }
