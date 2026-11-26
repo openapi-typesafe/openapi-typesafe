@@ -1,3 +1,4 @@
+import { withoutDollarEscapes } from "./compose-dollar-escapes.js";
 import { TASKFILE_COMMAND_KEYS, YAML_COMMAND_KEYS } from "./yaml-command-keys.js";
 import {
   AZURE_TEMPLATES,
@@ -233,15 +234,6 @@ function withToolReferences(text: string, { environment, names }: VariableRefere
     return names.has(name) ? asShellVariable(written, name) : written;
   });
 }
-
-/** A `$$` before a name or a `{`: Compose gives it to the shell as one `$`. */
-const DOLLAR_ESCAPE_RE = /\$\$([A-Za-z_][A-Za-z0-9_]*|\{[^}]*\})/g;
-
-/** `$$GEN` read as `$GEN`, padded with a blank after it so that every offset stays. */
-const withoutDollarEscapes = (text: string): string =>
-  text.replace(DOLLAR_ESCAPE_RE, (written: string, name: string) =>
-    `$${name}`.padEnd(written.length, " "),
-  );
 
 /** Shell text with the references that a tool replaces before the shell runs read as `$NAME`. */
 export function withVariableReferences(text: string, references?: VariableReferences): string {

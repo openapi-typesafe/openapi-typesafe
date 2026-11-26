@@ -4,6 +4,7 @@ import {
   referenceEnd,
   skipBlanks,
   type TextRange,
+  withContinuationsAsBlanks,
 } from "./make-line-text.js";
 
 /**
@@ -20,9 +21,6 @@ const OPERATOR_STARTS: ReadonlySet<string> = new Set(
   OPERATORS.map((operator) => operator.charAt(0)),
 );
 const DEFAULT_OPERATOR = "=";
-/** A continued line break with the blanks around it, which make reads as one blank. */
-const CONTINUATION_RE = /[ \t]*\\\n[ \t]*/g;
-const BLANK = " ";
 const COLON = ":";
 const DOLLAR = "$";
 const MODIFIERS: ReadonlySet<string> = new Set(["export", "unexport", "override", "private"]);
@@ -142,7 +140,7 @@ export function assignmentHead(text: string, range: TextRange): MakeAssignmentHe
 
 /** The name and operator of a `define` line (`define GEN :=`); the operator defaults to `=`. */
 export function defineName(text: string, range: TextRange): { name: string; operator: string } {
-  const written = text.slice(range.start, range.end).replace(CONTINUATION_RE, BLANK).trim();
+  const written = withContinuationsAsBlanks(text.slice(range.start, range.end)).trim();
   const operator = OPERATORS.find((candidate) => written.endsWith(candidate));
   if (operator === undefined) {
     return { name: written, operator: DEFAULT_OPERATOR };

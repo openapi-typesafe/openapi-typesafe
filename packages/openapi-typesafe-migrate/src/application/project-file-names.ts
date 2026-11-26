@@ -89,12 +89,47 @@ export const isInFolder = (path: string, folder: string): boolean =>
  * (`ci.azure-pipelines.yml`, `azure-pipelines-release.yaml`), and any file in `.azure-pipelines/`
  * or `.azuredevops/`. Azure reads the file a pipeline names, whatever its name.
  */
-const AZURE_PIPELINES_FILE_RE = /^(?:[^/]+[.-])?azure-pipelines(?:[.-][^/]+)?\.ya?ml$/;
 const AZURE_PIPELINES_FOLDERS: readonly string[] = [".azure-pipelines/", ".azuredevops/"];
+const AZURE_PIPELINES = "azure-pipelines";
+const AZURE_NAME_SEPARATORS: ReadonlySet<string> = new Set([".", "-"]);
+const YAML_ENDINGS: readonly string[] = [".yml", ".yaml"];
+/** A named part needs one character or more past its separator: `x.azure-pipelines`. */
+const NAMED_PART_MIN_LENGTH = 2;
+
+/** Whether `azure-pipelines` at `at` of a name without its ending is the whole name or a part. */
+function isAzurePart(stem: string, at: number): boolean {
+  const end = at + AZURE_PIPELINES.length;
+  const isStart =
+    at === 0 || (at >= NAMED_PART_MIN_LENGTH && AZURE_NAME_SEPARATORS.has(stem.charAt(at - 1)));
+  const isEnd =
+    end === stem.length ||
+    (stem.length >= end + NAMED_PART_MIN_LENGTH && AZURE_NAME_SEPARATORS.has(stem.charAt(end)));
+  return isStart && isEnd;
+}
+
+/**
+ * Whether a file name is an Azure Pipelines name. Each `azure-pipelines` of the name is looked
+ * at once: the regular expression it replaces (`^(?:[^/]+[.-])?azure-pipelines(?:[.-][^/]+)?
+ * \.ya?ml$`) tried every length of the named part, which grows with the square of the name.
+ */
+function isAzurePipelinesName(name: string): boolean {
+  const ending = YAML_ENDINGS.find((candidate) => name.endsWith(candidate));
+  const stem = ending === undefined ? "" : name.slice(0, -ending.length);
+  for (
+    let at = stem.indexOf(AZURE_PIPELINES);
+    at !== -1;
+    at = stem.indexOf(AZURE_PIPELINES, at + 1)
+  ) {
+    if (isAzurePart(stem, at)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function isAzurePipelinesFile(path: string): boolean {
   const isInAzureFolder = AZURE_PIPELINES_FOLDERS.some((folder) => isInFolder(path, folder));
-  return AZURE_PIPELINES_FILE_RE.test(baseName(path)) || isInAzureFolder;
+  return isAzurePipelinesName(baseName(path)) || isInAzureFolder;
 }
 
 /** Whether a path is a CI config, also in a nested project (`apps/api/.gitlab-ci.yml`). */

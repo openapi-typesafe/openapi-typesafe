@@ -170,3 +170,41 @@ export function makeWords(text: string, { start, end }: TextRange): MakeWord[] {
   }
   return words;
 }
+
+const CONTINUATION = `${BACKSLASH}${LINE_BREAK}`;
+const JOINED_BLANK = " ";
+
+/** The index after the blanks that start `text`. */
+function leadingBlanksEnd(text: string): number {
+  let index = 0;
+  while (BLANKS.has(text.charAt(index))) {
+    index++;
+  }
+  return index;
+}
+
+/** The index where the blanks that end `text` start. */
+function trailingBlanksStart(text: string): number {
+  let index = text.length;
+  while (index > 0 && BLANKS.has(text.charAt(index - 1))) {
+    index--;
+  }
+  return index;
+}
+
+/**
+ * The text with each backslash line break and the blanks around it read as one blank, as make
+ * reads them in a value or a `define` line. Each piece between two breaks is read once: a
+ * regular expression (`[ \t]*\\\n[ \t]*`) reads a long blank run again from each blank.
+ */
+export function withContinuationsAsBlanks(text: string): string {
+  const pieces = text.split(CONTINUATION);
+  const last = pieces.length - 1;
+  return pieces
+    .map((piece, index) => {
+      const start = index === 0 ? 0 : leadingBlanksEnd(piece);
+      const end = index === last ? piece.length : trailingBlanksStart(piece);
+      return piece.slice(start, Math.max(start, end));
+    })
+    .join(JOINED_BLANK);
+}

@@ -1,4 +1,5 @@
 import type { DocumentString } from "./config-documents.js";
+import { asGitlabExpressions } from "./gitlab-interpolations.js";
 import { EXPRESSION_OPEN, mapExpressions } from "./workflow-expressions.js";
 import { itemName } from "./yaml-list-items.js";
 
@@ -45,9 +46,6 @@ export const GITHUB_INPUTS: YamlParameters = {
   asExpressions: (text) => text,
 };
 
-/** GitLab interpolation, `$[[ inputs.gen ]]`: its brackets are as long as an expression's. */
-const GITLAB_INTERPOLATION_RE = /\$\[\[(.*?)\]\]/g;
-
 /** GitLab CI inputs of the header document of a file (`spec: inputs: gen: default: …`). */
 export const GITLAB_INPUTS: YamlParameters = {
   defaultOf: (strings, index) => {
@@ -55,7 +53,7 @@ export const GITLAB_INPUTS: YamlParameters = {
     const isSpec = value?.path.length === SPEC_INPUT_DEPTH && value.path[0] === SPEC_KEY;
     return isSpec ? defaultUnder(INPUTS_KEY, value) : undefined;
   },
-  asExpressions: (text) => text.replace(GITLAB_INTERPOLATION_RE, "$${{$1}}"),
+  asExpressions: asGitlabExpressions,
 };
 
 /** `<< parameters.gen >>` and `<< pipeline.parameters.gen >>`, longer than their expressions. */

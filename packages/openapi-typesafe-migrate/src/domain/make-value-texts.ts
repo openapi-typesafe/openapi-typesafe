@@ -1,5 +1,5 @@
 import type { MakeAlternatives } from "./make-chains.js";
-import { referenceEnd } from "./make-line-text.js";
+import { referenceEnd, withContinuationsAsBlanks } from "./make-line-text.js";
 import type { MakeAssignment } from "./make-lines.js";
 import { type MakeFile, makeValues } from "./make-values.js";
 import { NO_WORK_METER, type WorkMeter } from "./work-meter.js";
@@ -22,8 +22,6 @@ const DOLLAR = "$";
 const CLOSING: Readonly<Record<string, string>> = { "(": ")", "{": "}" };
 const SIMPLE_OPERATORS: ReadonlySet<string> = new Set([":=", "::="]);
 const RECURSIVE_OPERATORS: ReadonlySet<string> = new Set(["=", "?=", "+="]);
-/** A backslash and the line break it continues, which make reads as one blank in a value. */
-const CONTINUATION_RE = /[ \t]*\\\n[ \t]*/g;
 const BLANK = " ";
 const LEADING_BLANKS_RE = /^[ \t]+/;
 
@@ -80,7 +78,7 @@ interface ValueReading {
  */
 function pieceText(reading: ValueReading, index: number): string {
   const { valueStart, valueEnd } = reading.assignments[index] as MakeAssignment;
-  const written = reading.text.slice(valueStart, valueEnd).replace(CONTINUATION_RE, BLANK);
+  const written = withContinuationsAsBlanks(reading.text.slice(valueStart, valueEnd));
   return written.replace(LEADING_BLANKS_RE, "");
 }
 
