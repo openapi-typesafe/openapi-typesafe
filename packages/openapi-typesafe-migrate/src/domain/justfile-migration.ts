@@ -69,6 +69,7 @@ const NAME_VALUE_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 /** An interpolation of one variable, after the recipe prefix (`@`, `-`) of the line. */
 const VARIABLE_INTERPOLATION_RE = /^[@+-]*\{\{[ \t]*([A-Za-z_][A-Za-z0-9_-]*)[ \t]*\}\}$/;
 const MASK = "_";
+const DOLLAR = "$";
 const BLANK = " ";
 
 /** An assignment of a justfile: the variable, its value as written, and their places. */
@@ -147,7 +148,9 @@ interface ShellText {
 /**
  * The text as the shell gets it: each interpolation one word of the same length, and each
  * assignment and recipe header blanked, since just reads them and no shell does. Blanks keep
- * every offset, so the interpolations found in it are those of the file's recipe lines.
+ * every offset, so the interpolations found in it are those of the file's recipe lines. An
+ * interpolation starts with `$`, as a masked make expansion does, so one glued after a name
+ * (`openapi-typescript{{V}}`) ends the name (old-package-words.ts) instead of hiding it.
  */
 function shellText(text: string, spans: readonly { start: number; end: number }[]): ShellText {
   const parts: string[] = [];
@@ -161,7 +164,7 @@ function shellText(text: string, spans: readonly { start: number; end: number }[
   const interpolations = interpolationsOf(blanked);
   const masked = interpolations.reduce(
     (current, { start, end }) =>
-      current.slice(0, start) + MASK.repeat(end - start) + current.slice(end),
+      current.slice(0, start) + DOLLAR + MASK.repeat(end - start - 1) + current.slice(end),
     blanked,
   );
   return { text: masked, interpolations };

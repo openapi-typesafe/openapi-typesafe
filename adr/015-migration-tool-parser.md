@@ -1196,7 +1196,8 @@ each fix is on by default (ADR-021).
   of a word or after a `/` is a folder of a path, read as any path is
   (`$NODE_BIN/openapi-typescript`, `$(X)/openapi-typescript`,
   `$$PWD/node_modules/.bin/openapi-typescript`); a word that is only an expansion
-  (`$$openapi` in a recipe) names nothing. The first version of this rule cut every word at its
+  (`$$openapi` in a recipe) names nothing. A justfile interpolation is masked with a leading
+  `$` as a make expansion is, so `openapi-typescript{{V}}` gets the same step. The first version of this rule cut every word at its
   first `$` and passed over those paths; parity cases run them on make 4.3 and
   4.4.1. An ignored file is read with its continued lines joined, as make reads it. Only digits sort the same way
   in every locale (Lithuanian sorts `y` before `j`, Estonian `z` before `t`, Czech `ch` after

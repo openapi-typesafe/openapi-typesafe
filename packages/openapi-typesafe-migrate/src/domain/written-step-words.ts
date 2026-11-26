@@ -4,7 +4,7 @@ import { readWord, unquotedText } from "./shell-word-parts.js";
 
 /**
  * A Makefile and a justfile are read as shell text in which each expansion is one masked word of
- * the same length (`$(BIN)` is `$_____`, `{{BIN}}` is `_______`), so the shell splits them as the
+ * the same length (`$(BIN)` is `$_____`, `{{BIN}}` is `$______`), so the shell splits them as the
  * program gets them. A step names a word as the file writes it, so its text is read back from
  * the file at the offsets of the masked characters. Each offset of the masked text is the same
  * offset of the file.

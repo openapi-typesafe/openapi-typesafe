@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { migrateCommandLines } from "../../src/domain/command-migration.js";
+import { migrateJustfile } from "../../src/domain/justfile-migration.js";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 import { oldPackageWord } from "../../src/domain/old-package-words.js";
@@ -114,5 +115,22 @@ describe("migrateMakefile and a binary path behind an expansion", () => {
 
     expect(result.text).toBe(text);
     expect(result.manualSteps.map(({ kind }) => kind)).toContain("old-name-in-command");
+  });
+});
+
+describe("migrateJustfile and an interpolation glued after a name", () => {
+  it.each([
+    ["an argument", "chronic openapi-typescript{{V}} a.yaml"],
+    ["the program", "openapi-typescript{{V}} a.yaml -it"],
+    ["an interpolation with blanks", "chronic openapi-typescript{{ V }}"],
+  ])("migrateJustfile reports the old name before %s", (_, command) => {
+    const text = `gen:\n    ${command}\n`;
+
+    const result = migrateJustfile(text, "justfile");
+
+    expect(result.text).toBe(text);
+    expect(result.manualSteps).toEqual([
+      { kind: "old-name-in-command", location: "justfile:2", word: "openapi-typescript" },
+    ]);
   });
 });
