@@ -1,6 +1,5 @@
 // The fork-base root transformer, kept as the reference for the root parity test
 // (ENGINEERING_PLAN Phase 5: no behavior changes). Not linted: it is upstream code as it was.
-import { performance } from "node:perf_hooks";
 import ts, { type InterfaceDeclaration, type TypeLiteralNode } from "typescript";
 import { NEVER, STRING, stringToAST, tsModifiers, tsRecord } from "./lib/ts.js";
 import { createRef, debug } from "./lib/utils.js";

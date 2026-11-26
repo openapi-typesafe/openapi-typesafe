@@ -1,6 +1,5 @@
 // The fork-base components-object transformer, kept as the reference for the parity tests
 // (ENGINEERING_PLAN Phase 5: no behavior changes). Not linted: it is upstream code as it was.
-import { performance } from "node:perf_hooks";
 import * as changeCase from "change-case";
 import ts from "typescript";
 import { addJSDocComment, NEVER, QUESTION_TOKEN, tsModifiers, tsPropertyIndex } from "./lib/ts.js";
