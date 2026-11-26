@@ -8,13 +8,16 @@ import { GROWTH_CASES } from "./growth-cases.js";
  * function call and each run of a loop body or branch), and the bytes allocated, as V8's sampling
  * heap profiler finds them with the objects that the collector frees counted too. Blocks miss
  * the work inside built-ins (`indexOf`, a `Map` copy, a spread); the bytes see a built-in that
- * copies. work-growth.test.ts starts this file with `--single-threaded` and a fixed random seed,
- * which makes both counts the same on every run.
+ * copies. work-growth.test.ts starts this file with `--single-threaded` and a fixed random seed:
+ * the block counts then repeat except where V8 compiles in another order (the eval case moved by
+ * 0.15 % across five runs), and the sampled bytes move by up to 0.3 %.
  *
- * Usage: node <flags> work-counts.ts <case name>. It prints the counts as one JSON line.
+ * Usage: node <flags> work-counts.ts <case name> [base size]. It prints the counts at the base
+ * size, twice it and 4 times it as one JSON line.
  */
 const SOURCE_FOLDER = fileURLToPath(new URL("../../src/", import.meta.url));
-const GROWTH_FACTOR = 4;
+/** The sizes counted, as multiples of the base size. */
+const SIZE_FACTORS = [1, 2, 4];
 /** The sampling step in bytes: small enough that a case of the base size has many samples. */
 const SAMPLING_INTERVAL = 1024;
 
@@ -61,8 +64,8 @@ async function countRun(session: Session, run: () => unknown): Promise<WorkCount
   return { blocks: sourceBlocks(result), bytes: sampledBytes(profile.head) };
 }
 
-/** The counts of a case at its base size and 4 times it, after a first run that warms it up. */
-async function countCase(name: string): Promise<readonly WorkCount[]> {
+/** The counts of a case at each of `SIZE_FACTORS` times a base, after a first run that warms it up. */
+async function countCase(name: string, base?: number): Promise<readonly WorkCount[]> {
   const found = GROWTH_CASES[name];
   if (found === undefined) {
     throw new Error(`no growth case named ${name}`);
@@ -72,11 +75,16 @@ async function countCase(name: string): Promise<readonly WorkCount[]> {
   await session.post("Profiler.enable");
   await session.post("HeapProfiler.enable");
   await session.post("Profiler.startPreciseCoverage", { callCount: true, detailed: true });
-  await found.run(found.base);
-  const small = await countRun(session, () => found.run(found.base));
-  const large = await countRun(session, () => found.run(GROWTH_FACTOR * found.base));
+  const size = base ?? found.base;
+  await found.run(size);
+  const counts: WorkCount[] = [];
+  for (const factor of SIZE_FACTORS) {
+    counts.push(await countRun(session, () => found.run(factor * size)));
+  }
   session.disconnect();
-  return [small, large];
+  return counts;
 }
 
-process.stdout.write(`${JSON.stringify(await countCase(process.argv[2] ?? ""))}\n`);
+const [name = "", base] = process.argv.slice(2);
+const counts = await countCase(name, base === undefined ? undefined : Number(base));
+process.stdout.write(`${JSON.stringify(counts)}\n`);

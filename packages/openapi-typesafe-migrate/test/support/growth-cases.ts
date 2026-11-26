@@ -7,6 +7,7 @@ import { migrateProject } from "../../src/application/migrate-project.js";
 import { migrateCommandLines } from "../../src/domain/command-migration.js";
 import { withoutDollarEscapes } from "../../src/domain/compose-dollar-escapes.js";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
+import { isGroupOrderFree } from "../../src/domain/make-include-order.js";
 import { readMakeLines } from "../../src/domain/make-lines.js";
 import { makefileMigrator, migrateMakefile } from "../../src/domain/makefile-migration.js";
 import { hideUrlCredentials } from "../../src/domain/url-credentials.js";
@@ -17,10 +18,10 @@ import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
 
 /**
  * Inputs whose work must grow linearly with their size, each run through the real entry point.
- * work-growth.test.ts runs each at a base size and 4 times it in a child process and counts the
- * work there (work-counts.ts). Earlier versions copied the values at every assignment and read
- * the whole text again at every include: both passed fixed-size timing tests and then ran out
- * of memory on real files 10 times larger.
+ * work-growth.test.ts runs each at a base size, twice it and 4 times it in a child process
+ * and counts the work there (work-counts.ts). Earlier versions copied the values at every
+ * assignment and read the whole text again at every include: both passed fixed-size timing
+ * tests and then ran out of memory on real files 10 times larger.
  */
 
 /** The number of included files of the smaller size of the placing case. */
@@ -202,6 +203,54 @@ function migrateLongScript(size: number): number {
 export interface GrowthCase {
   readonly base: number;
   readonly run: (size: number) => unknown;
+  /**
+   * Whether its allocated bytes are many enough at the base size (more than 10 MB) that their
+   * curvature over three sizes is checked too (work-growth.test.ts).
+   */
+  readonly isCurved?: boolean;
+}
+
+/** Width of the numbers in file names, so that they sort the same way in every locale. */
+const NUMBER_WIDTH = 6;
+const padded = (index: number): string => String(index).padStart(NUMBER_WIDTH, "0");
+
+/**
+ * A wildcard include of many files whose order depends on the locale: numbered files that all
+ * read `BASE`, which the first sets, and one named file that touches another name. The files
+ * that read `BASE` keep their order in every locale, so the include is read
+ * (make-include-order.ts).
+ */
+function migrateWildcardFiles(size: number): Promise<number> {
+  const numbered_ = numbered(size, (index) => [
+    `mk/${padded(index)}.mk`,
+    index === 0 ? lines("BASE := x") : lines(`V${index} := $(BASE)`),
+  ]);
+  const files = Object.fromEntries([...numbered_, ["mk/named.mk", lines("A := 1")]]);
+  return stepsOf({ Makefile: lines("include mk/*.mk") + RECIPE_OF_GENERATOR, ...files });
+}
+
+/** A wildcard include of a few files with long names, which each wildcard step reads. */
+function migrateLongWildcardNames(size: number): Promise<number> {
+  const name = "n".repeat(size);
+  const files = Object.fromEntries(
+    numbered(LONG_NAME_FILES, (index) => [`mk/${name}${index}.mk`, lines(`V${index} := 1`)]),
+  );
+  return stepsOf({ Makefile: lines("include mk/*.mk") + RECIPE_OF_GENERATOR, ...files });
+}
+
+/** The files of the case of long names. */
+const LONG_NAME_FILES = 10;
+
+/**
+ * One group of a wildcard's files, read directly: numbered files that all read `BASE`, which
+ * the first sets. Each file is small, so the work of grouping them by name shows.
+ */
+function groupFilesByName(size: number): boolean {
+  const files = numbered(size, (index) => ({
+    path: `mk/${padded(index)}.mk`,
+    text: index === 0 ? "BASE := x\n" : `V${index} := $(BASE)\n`,
+  }));
+  return isGroupOrderFree(files);
 }
 
 const scanScripts = (markup: (size: number) => string) => (size: number) =>
@@ -214,12 +263,14 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
     run: migrateQuietProject,
   },
   "assignments before a generator command": { base: 500, run: migrateGeneratorMakefile },
-  "assignments to one variable": { base: 500, run: migrateOneVariable },
+  "assignments to one variable": { base: 1000, run: migrateOneVariable, isCurved: true },
   "lines without comments": { base: 10_000, run: readLinesWithoutComments },
   "includes after an eval call": { base: 125, run: planEvalIncludes },
   "includes of 200 lines each": { base: 5, run: migrateManyIncludes },
-  "Makefiles that include one shared file": { base: 500, run: linkSharedInclude },
-  "included files that include one shared file": { base: 2000, run: linkIncludesOfShared },
+  // V8 counts fewer blocks per link at small sizes (7 at 2,000 links, 11 at 4,000, 13 at
+  // 16,000), a step that looks like square growth from 2,000 to 8,000; from 4,000 on it is not.
+  "Makefiles that include one shared file": { base: 4000, run: linkSharedInclude },
+  "included files that include one shared file": { base: 4000, run: linkIncludesOfShared },
   "many small included files, placed": { base: SMALL_INCLUDES, run: migrateSmallIncludes },
   "generator commands between includes, placed": {
     base: 250,
@@ -227,6 +278,12 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   },
   "a chain of includes by a variable": { base: 75, run: planIncludeChain },
   "a script whose every line runs the generator": { base: 2000, run: migrateLongScript },
+  "files of a wildcard include whose order depends on the locale": {
+    base: 250,
+    run: migrateWildcardFiles,
+  },
+  "files of a wildcard include with long names": { base: 1000, run: migrateLongWildcardNames },
+  "files of one wildcard group that read one name": { base: 2000, run: groupFilesByName },
   "schemes without an authority end": {
     base: 5000,
     run: (size) => hideUrlCredentials("a://".repeat(size)).length,

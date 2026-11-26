@@ -4,9 +4,10 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 /**
- * The tests of this package check how work grows by counting steps (work-meter.ts) and how a
- * regular expression grows with recheck (support/regex-complexity.ts), never by a clock: a timed
- * test passes or fails with the load of the machine it runs on.
+ * The tests of this package check how work grows with V8's own counters in a child process
+ * (work-growth.test.ts) and how a regular expression grows with recheck
+ * (support/regex-complexity.ts), never by a clock: a timed test passes or fails with the load of
+ * the machine it runs on.
  */
 const TEST_FOLDER = fileURLToPath(new URL(".", import.meta.url));
 const THIS_FILE = fileURLToPath(import.meta.url);
