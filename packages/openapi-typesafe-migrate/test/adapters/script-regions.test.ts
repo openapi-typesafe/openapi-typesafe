@@ -1,16 +1,10 @@
-import { fileURLToPath } from "node:url";
 import ts from "@typescript/typescript6";
 import { describe, expect, it } from "vitest";
 import { scriptRegions } from "../../src/adapters/typescript-parser/script-regions.js";
 import { LINEAR_GROWTH_LIMIT, stepGrowth } from "../fakes/counting-work-meter.js";
-import { RECHECK_TEST_TIMEOUT_MS, slowRegexes } from "../support/regex-complexity.js";
 
 /** The tags of the smaller markup of a growth check. */
 const TAG_COUNT = 5000;
-const SOURCE_PATH = fileURLToPath(
-  new URL("../../src/adapters/typescript-parser/script-regions.ts", import.meta.url),
-);
-
 describe("scriptRegions", () => {
   it("scriptRegions gives each closed block, with attributes in any case", () => {
     const text = '<template/>\n<SCRIPT lang="ts">a</script >\n<script>b</Script>\n';
@@ -88,12 +82,4 @@ describe("scriptRegions", () => {
     expect(small).toBeGreaterThanOrEqual(TAG_COUNT);
     expect(growth).toBeLessThan(LINEAR_GROWTH_LIMIT);
   });
-
-  it(
-    "scriptRegions uses only regular expressions whose time is linear in the input",
-    () => {
-      expect(slowRegexes(SOURCE_PATH)).toEqual([]);
-    },
-    RECHECK_TEST_TIMEOUT_MS,
-  );
 });

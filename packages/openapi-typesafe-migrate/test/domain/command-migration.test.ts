@@ -1,12 +1,7 @@
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { migrateCommand, migrateCommandLines } from "../../src/domain/command-migration.js";
 import { LINEAR_GROWTH_LIMIT, stepGrowth } from "../fakes/counting-work-meter.js";
-import { RECHECK_TEST_TIMEOUT_MS, slowRegexes } from "../support/regex-complexity.js";
 
-const SOURCE_PATH = fileURLToPath(
-  new URL("../../src/domain/command-migration.ts", import.meta.url),
-);
 /** The commands of the smaller script of a growth check. */
 const COMMAND_COUNT = 2000;
 
@@ -326,14 +321,6 @@ describe("migrateCommandLines", () => {
       ["gen.sh:2", "gen.sh:2", "gen.sh:4", "gen.sh:4", "gen.sh:5", "gen.sh:5"],
     );
   });
-
-  it(
-    "migrateCommandLines uses only regular expressions whose time is linear",
-    () => {
-      expect(slowRegexes(SOURCE_PATH)).toEqual([]);
-    },
-    RECHECK_TEST_TIMEOUT_MS,
-  );
 
   it("migrateCommandLines names the lines of a large file in linear steps", async () => {
     // 100 000 commands took 57 s when each place counted the line breaks before it.

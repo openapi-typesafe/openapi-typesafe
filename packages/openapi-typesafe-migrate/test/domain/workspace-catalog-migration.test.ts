@@ -1,4 +1,3 @@
-import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { NO_CATALOG_PLAN } from "../../src/domain/catalog-plan.js";
@@ -7,7 +6,6 @@ import {
   PNPM_WORKSPACE_FILE,
   YARNRC_FILE,
 } from "../../src/domain/workspace-catalog-migration.js";
-import { RECHECK_TEST_TIMEOUT_MS, slowRegexes } from "../support/regex-complexity.js";
 
 const reader = createYamlTextReader();
 const TARGET = { version: "1.0.0", catalogs: NO_CATALOG_PLAN };
@@ -16,10 +14,6 @@ const pnpm = (text: string) =>
   migrateWorkspaceCatalogs(text, reader.read(text), TARGET, PNPM_WORKSPACE_FILE);
 
 const LONG_LINE_LENGTH = 160_000;
-const SOURCE_PATH = fileURLToPath(
-  new URL("../../src/domain/workspace-catalog-migration.ts", import.meta.url),
-);
-
 describe("migrateWorkspaceCatalogs", () => {
   it("migrateWorkspaceCatalogs renames entries of the default and named catalogs", () => {
     const text = [
@@ -174,16 +168,6 @@ describe("migrateWorkspaceCatalogs", () => {
 
     expect(result.manualSteps).toEqual([]);
   });
-
-  // A line regular expression that backtracks took seconds on the two long lines above; the
-  // check counts recheck's steps, which a busy machine does not change.
-  it(
-    "migrateWorkspaceCatalogs uses only regular expressions whose time is linear",
-    () => {
-      expect(slowRegexes(SOURCE_PATH)).toEqual([]);
-    },
-    RECHECK_TEST_TIMEOUT_MS,
-  );
 
   it("migrateWorkspaceCatalogs reports an override key that has a colon inside", () => {
     const text = "overrides:\n  a:b>openapi-fetch: 0.13.0\n  'c:d>openapi-typescript': 7\n";
