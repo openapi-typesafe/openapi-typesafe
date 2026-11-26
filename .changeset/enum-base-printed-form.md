@@ -11,4 +11,5 @@ gives literals, and one the generator cannot read gives both (`PetMode.a | "a"`)
 for places in record values, pattern properties, arrays and operations, for a base that is an
 array's `items` or a `$defs` entry, and next to the variants of a union. Before, such places could
 become `never`. A legacy `postTransform` that hands back the node it was given now keeps the
-narrowed member (`PetMode.a`) instead of the whole enum (`PetMode`).
+narrowed member (`PetMode.a`) instead of the whole enum (`PetMode`). A callback that hands back a
+copy of the type (`{ ...type }`), also inside a new union, is read like the type itself.

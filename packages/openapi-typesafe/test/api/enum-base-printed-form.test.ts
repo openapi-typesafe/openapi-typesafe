@@ -83,6 +83,20 @@ describe("--enum values next to a base a callback replaces", () => {
     expectAdmits(output);
   });
 
+  it("openapiTS keeps a const literal where postTransform wraps a copy of the place's type", async () => {
+    const output = await generate(withRefEnum, {
+      irCallbacks: true,
+      transform: (_schema, meta) => (meta.path === `${SCHEMAS}/PetMode` ? LITERALS : undefined),
+      postTransform: (type, meta) =>
+        type.kind === "reference" && meta.path?.startsWith(`${SCHEMAS}/Cat`)
+          ? { kind: "union", types: [{ ...type }, { kind: "keyword", keyword: "null" }] }
+          : undefined,
+    });
+
+    expect(output).toContain('mode?: "a" | null;');
+    expectAdmits(output);
+  });
+
   it("openapiTS keeps a const literal where transform replaces Pet.mode", async () => {
     // A property's `transform` gets its object's location, so the schema marks the property.
     const marked = { ...enumOf(["a", "b", "c"]), [LITERALS_MARK]: true };

@@ -76,10 +76,11 @@ function settledNode(node: IrNodeRecord, settlement: ChoiceSettlement): IrNodeRe
   }
   const reference = node as unknown as IrReferenceType;
   const form = settlement.formOf(reference);
+  const members = settlement.choices.settled(reference);
   if (form === "members") {
-    return reference;
+    return members;
   }
-  return form === "literals" ? literals : unionOf([reference, literals]);
+  return form === "literals" ? literals : unionOf([members, literals]);
 }
 
 /**
