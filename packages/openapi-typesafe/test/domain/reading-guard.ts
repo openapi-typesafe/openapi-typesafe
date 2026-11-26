@@ -1,10 +1,8 @@
 import path from "node:path";
 import ts from "typescript";
-import { DOMAIN_DIRECTORY, domainFile, domainProgram } from "./guard-program.js";
+import { domainFile, domainProgram } from "./guard-program.js";
 import { ruleModuleViolations } from "./rule-module-guard.js";
 import { isStringLike } from "./string-types.js";
-
-export { DOMAIN_DIRECTORY };
 
 /**
  * A check, by the type checker, that the modules which read free text for URL secrets read it

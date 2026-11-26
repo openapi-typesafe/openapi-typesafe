@@ -15,7 +15,7 @@
  *   of a search read each run a fixed number of times, all before the end of what it counts.
  */
 
-export const BOUNDED_REPEAT_LIMIT = 8;
+const BOUNDED_REPEAT_LIMIT = 8;
 /** A quantifier at the start of a text: `?`, `*`, `+`, `{n}`, `{n,}` or `{n,m}`, maybe lazy. */
 const QUANTIFIER = /^(?:[*+?]|\{\d+(?:,\d*)?\})\??/;
 const UNBOUNDED = /^(?:[*+]|\{\d+,\})/;

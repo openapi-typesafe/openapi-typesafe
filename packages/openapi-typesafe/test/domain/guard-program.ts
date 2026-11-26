@@ -15,7 +15,7 @@ function compilerOptions(): ts.CompilerOptions {
 }
 
 /** The path of a module of src/domain by its file name. */
-export function domainPath(name: string): string {
+function domainPath(name: string): string {
   return path.normalize(path.join(DOMAIN_DIRECTORY, name));
 }
 

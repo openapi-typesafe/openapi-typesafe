@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import { textReadsOf } from "./boundary-guard.js";
-import { domainFile, domainProgram } from "./guard-program.js";
-import { DOMAIN_DIRECTORY, READING_MODULES, readingViolations } from "./reading-guard.js";
+import { DOMAIN_DIRECTORY, domainFile, domainProgram } from "./guard-program.js";
+import { READING_MODULES, readingViolations } from "./reading-guard.js";
 
 /**
  * The free-text scans of URL secrets read their text only through `ScannedText`, with patterns
