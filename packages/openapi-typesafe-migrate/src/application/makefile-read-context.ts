@@ -75,10 +75,34 @@ function keepUnlisted(path: string, read: UnlistedRead, context: ReadContext): v
 }
 
 /**
+ * A round of reading that found nothing new: the next round would want the same paths again,
+ * forever. Each round must add a path or a folder to the context, so a plan takes at most one
+ * round per distinct path and folder, and one more; only a bug of the tool breaks that.
+ */
+export class MakefileReadStalledError extends Error {
+  override readonly name = "MakefileReadStalledError";
+}
+
+/** How many paths and folders the context holds a read of. */
+const readCount = ({ tried, lookedFor, folders }: ReadContext): number =>
+  tried.size + lookedFor.size + folders.size;
+
+/**
  * Read the files and list the folders that one round wants, many at a time, and put each in the
- * context in the order wanted, so the context is the same however the reads end.
+ * context in the order wanted, so the context is the same however the reads end. Throws
+ * MakefileReadStalledError when the round adds no read to the context.
  */
 export async function readRound(wanted: RoundWants, context: ReadContext): Promise<void> {
+  const before = readCount(context);
+  await readAll(wanted, context);
+  if (readCount(context) === before) {
+    const paths = [...wanted.pending, ...wanted.unknown, ...wanted.folders].join(", ");
+    throw new MakefileReadStalledError(`a read round found nothing new in ${paths}`);
+  }
+}
+
+/** Read and list what a round wants, in order. */
+async function readAll(wanted: RoundWants, context: ReadContext): Promise<void> {
   const { files, folders } = context;
   await forEachBounded(
     wanted.pending,

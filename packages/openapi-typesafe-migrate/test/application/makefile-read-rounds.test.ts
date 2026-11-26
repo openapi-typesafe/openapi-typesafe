@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import type { ProjectMakefiles } from "../../src/application/called-makefiles.js";
 import { planCalledMakefiles } from "../../src/application/called-makefiles.js";
+import {
+  MakefileReadStalledError,
+  type ReadContext,
+  readRound,
+} from "../../src/application/makefile-read-context.js";
 import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
@@ -129,5 +134,33 @@ describe("planCalledMakefiles and the reads of one round", () => {
       "inc/mk/*.mk",
       "mk/a.mk",
     ]);
+  });
+});
+
+describe("readRound", () => {
+  /** A context that has read `Makefile` already. */
+  function contextWithMakefile(): ReadContext {
+    const files = new InMemoryProjectFiles({ Makefile: "X := 1\n" });
+    return {
+      ...{ project: new Set(["Makefile"]), files, texts: new Map(), tried: new Set(["Makefile"]) },
+      ...{ lookedFor: new Set(), missing: new Set(), ignored: new Map() },
+      ...{ folders: new Map(), joined: new Map() },
+    };
+  }
+
+  it("readRound fails with MakefileReadStalledError when the round reads nothing new", async () => {
+    const context = contextWithMakefile();
+    const wanted = { pending: ["Makefile"], unknown: [], folders: [] };
+
+    await expect(readRound(wanted, context)).rejects.toThrow(MakefileReadStalledError);
+  });
+
+  it("readRound keeps a path outside the listing it looks for", async () => {
+    const context = contextWithMakefile();
+
+    await readRound({ pending: [], unknown: [".env"], folders: [] }, context);
+
+    expect([...context.lookedFor]).toEqual([".env"]);
+    expect([...context.missing]).toEqual([".env"]);
   });
 });
