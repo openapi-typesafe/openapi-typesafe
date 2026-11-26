@@ -833,17 +833,29 @@ The rules, extending the amendment above:
    chain whose every level intersects a union: a list keeps its variant parts as segments that point
    to the segments of its lists, shared by reference (copying the groups below into each list cost
    the square of the chain's length), and a segment two of its lists share is held once, so the
-   levels of a diamond over a union do not wrap it again. Two shapes take steps square in their
-   size, as their types do: a cycle of `allOf`s (no list of a cycle is shared between its places, so
-   each place reads each schema of the cycle once) and unions nested in unions (`oneOf > allOf >
-   oneOf …`: each place reads the variant groups and inline bases of every union around it). The
-   steps are counted (`SchemaContext.workMeter`, `NO_WORK_METER` outside tests) at the schemas
-   transformed, the bases expanded and listed, the steps into a place, the decisions read and the
-   variant segments, and tests check the growth from N to 4N: below 6 for the chains (plain, of
-   unions as items, of unions of their own), the diamonds (with and without `--enum`, over a union,
-   of unions) and a dense cycle (linear in the document, which grows with the square of the cycle),
-   below 20 for a closed diamond and nested unions (a square is 16, a cube 64). The result is the
-   same.
+   levels of a diamond over a union do not wrap it again. The inline parts of a list that type
+   some values are read once per list, values and form (`InlineCandidates`), and each inline union
+   variant finds the first that decides at its own rank by a binary search over the latest ranks,
+   so a place with a union of N inline variants next to a value list is read in steps linear in N
+   (reading every part once per variant cost the square). Two shapes take steps square in their
+   size, as their types do: a cycle of `allOf`s (no list of a cycle is shared between its places,
+   so each place reads each schema of the cycle once) and unions nested in unions (`oneOf > allOf >
+   oneOf …`: each place reads the variant groups and inline bases of every union around it). Every
+   other shape is linear in the document. Tests count the work as the blocks of the package's
+   sources a whole run executes (parse, transform, print), read from V8 precise coverage with exact
+   counts in a child process without the optimizing compilers (with them, inlining dropped counts
+   and the totals changed from run to run; without them, every count is the same in each run). No
+   loop of the sources can leave itself out of that count. The tests run each shape at N, 2N and
+   4N. A linear shape must grow below 6 times from N to 4N and have a curvature
+   `(g(4N) − 3·g(2N) + 2·g(N)) / (g(4N) − g(N))` below 0.01: exact linear counts have 0 (the
+   chains, plain, of unions as items and of unions of their own; the diamonds, with and without
+   `--enum`, over a union and of unions; a wide union; a document of many operations, under 0.001
+   for its longer names), and a square term has 0.4 times its share of the growth. A dense cycle is
+   checked by the ratio alone (linear in the document, which grows with the square of the cycle).
+   A closed diamond and nested unions must grow below 20 times (a square is 16, a cube 64). Work
+   inside a native built-in (`JSON.stringify`, `Array.prototype.includes`, `String.prototype`
+   scans, regular expressions) is not a block of the sources and is not counted; regular
+   expressions are checked by recheck instead. The result is the same.
 5. With `discriminator-values` (opt-in): a declaration counts only if it allows exactly the
    discriminator's values; `null` is another value, a `const` is its value alone. The patches of
    one member from several owners compose into one property with the values of all of them,
@@ -958,8 +970,8 @@ Speed: a 22-level `allOf` diamond and a dense cycle of 9 schemas (each an `allOf
 took minutes with rc.16 and take tens of milliseconds now (18 levels / 8 schemas: 2.7 s / 7.2 s
 in rc.16, 20 ms now). A 2,400-schema `allOf` chain under `--enum` takes 0.6 s in the CLI, as in
 rc.15 (0.5 s; rc.16 2 minutes), and a 24-level diamond closed into a cycle takes 15 ms (the
-tests count steps now, rule 4). Real documents under `--enum` (median of three): api.github.com
-1.8 s rc.15, 1.4 s rc.16, 1.3 s now; Microsoft Graph 5.0 / 6.0 / 5.6 s; cloudflare.com 3.1 /
+tests count executed blocks now, rule 4). Real documents under `--enum` (median of three):
+api.github.com 1.8 s rc.15, 1.4 s rc.16, 1.3 s now; Microsoft Graph 5.0 / 6.0 / 5.6 s; cloudflare.com 3.1 /
 3.1 / 3.3 s; stripe.com 0.63 / 0.64 / 0.65 s. Peak memory on Microsoft Graph under `--enum`:
 1.11 GB rc.15, 1.15 GB rc.16, 1.12 GB now.
 
@@ -1028,14 +1040,29 @@ counts above (4,919, 4,727, 4,913, 4,927, and 0 with `--conditional-enums`). The
 draw a `$ref` to an enum in later `allOf` items and pass 30 runs in a row with random seeds, the
 two reviewer fuzz cases (21-45 and 23-13) and the patternProperties seeds 1688948567 and -873301231
 pinned (two empty enums `--dedupe-enums` joins print `A | A`, which origin/main joined into one).
-The growth tests count steps (rule 4); no test of the package reads a clock
-(`no-wall-clock.test.ts`), and the regular expressions that scan path keys, messages, raw callback
-types and Redocly's messages are checked by recheck (4.6.2, fixed seed). recheck found three of
-them quadratic: two of the raw-text reader of the settlement (an open string or comment searched
+The growth tests count executed blocks (rule 4); no test of the package reads a clock in any
+spelling (`no-wall-clock.test.ts` reads each test's syntax tree), and every regular expression of
+the package's sources is checked by recheck (4.6.2, fixed seed). recheck found three of them
+quadratic: two of the raw-text reader of the settlement (an open string or comment searched
 for its end from each opening, and a run of spaces split two ways around `?`) and the collision
 message of Redocly (`Renamed (.+) to (.+)`); all now read in linear time, with the same matches on
-closed text. The counted steps also found a diamond of `allOf`s over a union quadratic (each level
+closed text. Counted steps also found a diamond of `allOf`s over a union quadratic (each level
 wrapped the union's segment again); it is linear now.
+
+The printed form of variants (rule 7) made one place square: a union of N inline variants next
+to a value list read every part of the place once per variant, so 51,200 variants took 34.7 s
+(4.4 s before). The steps the code reported itself did not see it, and the round-5 copy of the
+variant groups passed those tests when it did not report its loop. The inline candidates of a list
+are now read once (rule 4), and the tests count the blocks the sources execute instead: they fail
+on that wide union (10.6 times from N to 4N), on the round-5 copy of the groups (7.3), on segments
+that are not memoized, copied or not shared, on decisions read again at each step (12.5), and on a
+scan of every component name per component (curvature 0.04, ratio still 4.3). Two of the
+review's mutants still pass: one that also compares segments by their JSON text, and the same
+component scan written with `Array.prototype.includes`. Both do their extra work inside a native
+built-in, which the count does not see (rule 4). The first adds no square term today: a shared
+segment is one small object at every level, so the text it serializes grows linearly (a chain of
+`allOf`s over unions: 98,183, 198,383 and 398,783 characters at 50, 100 and 200 levels; a diamond
+over a union: 13,488, 28,518 and 58,578 at 6, 12 and 24 levels).
 
 ## Review trigger
 
