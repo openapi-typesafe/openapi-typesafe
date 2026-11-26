@@ -97,10 +97,26 @@ const PROPERTY_RUNS = 20_000;
 
 /**
  * Short texts of path characters, numbers among them, so texts often repeat and overlap: a
- * Cyrillic letter and a surrogate pair too, and number forms a number placeholder takes.
+ * Cyrillic letter, a surrogate pair, a lone surrogate, the last ASCII and the first other code
+ * unit too, and number forms a number placeholder takes.
  */
 const shortText = fc.string({
-  unit: fc.constantFrom("a", "1", "/", ".", "-", "e", "+", "я", "😀", "1e5", "-1.5"),
+  unit: fc.constantFrom(
+    "a",
+    "1",
+    "/",
+    ".",
+    "-",
+    "e",
+    "+",
+    "я",
+    "😀",
+    "1e5",
+    "-1.5",
+    "\u007f",
+    "\u0080",
+    "\udc00",
+  ),
   maxLength: 4,
 });
 

@@ -100,10 +100,26 @@ const PROPERTY_RUNS = 5_000;
 
 /**
  * Short texts of path characters, so texts and words often repeat and overlap: separators, an
- * ASCII and a Cyrillic letter, a surrogate pair, and number forms a number placeholder takes.
+ * ASCII and a Cyrillic letter, a surrogate pair, a lone surrogate, the last ASCII and the first
+ * other code unit (the separator boundary), and number forms a number placeholder takes.
  */
 const shortText = fc.string({
-  unit: fc.constantFrom("a", "e", "1", "/", "-", ".", "+", "я", "😀", "1e5", "-1.5"),
+  unit: fc.constantFrom(
+    "a",
+    "e",
+    "1",
+    "/",
+    "-",
+    ".",
+    "+",
+    "я",
+    "😀",
+    "1e5",
+    "-1.5",
+    "\u007f",
+    "\u0080",
+    "\udc00",
+  ),
   maxLength: 4,
 });
 
