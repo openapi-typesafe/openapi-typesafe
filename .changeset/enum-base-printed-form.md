@@ -12,4 +12,6 @@ for places in record values, pattern properties, arrays and operations, for a ba
 array's `items` or a `$defs` entry, and next to the variants of a union. Before, such places could
 become `never`. A legacy `postTransform` that hands back the node it was given now keeps the
 narrowed member (`PetMode.a`) instead of the whole enum (`PetMode`). A callback that hands back a
-copy of the type (`{ ...type }`), also inside a new union, is read like the type itself.
+copy of the type (`{ ...type }`, `structuredClone`, JSON, or a new TypeScript node), also inside a
+new union, is read by the enum it names: where the final types do not print that enum, the value
+takes its literals.

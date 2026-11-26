@@ -97,6 +97,71 @@ describe("--enum values next to a base a callback replaces", () => {
     expectAdmits(output);
   });
 
+  it("openapiTS keeps a const literal where postTransform wraps a structured clone of the type", async () => {
+    const output = await generate(withRefEnum, {
+      irCallbacks: true,
+      transform: (_schema, meta) => (meta.path === `${SCHEMAS}/PetMode` ? LITERALS : undefined),
+      postTransform: (type, meta) =>
+        type.kind === "reference" && meta.path?.startsWith(`${SCHEMAS}/Cat`)
+          ? { kind: "union", types: [structuredClone(type), { kind: "keyword", keyword: "null" }] }
+          : undefined,
+    });
+
+    expect(output).toContain('mode?: "a" | null;');
+    expectAdmits(output);
+  });
+
+  it("openapiTS keeps a const literal where legacy postTransform wraps the place's node", async () => {
+    const literals = ["a", "b", "c"].map((value) =>
+      ts.factory.createLiteralTypeNode(ts.factory.createStringLiteral(value)),
+    );
+    const output = await generate(withRefEnum, {
+      transform: (_schema, meta) =>
+        meta.path === `${SCHEMAS}/PetMode` ? ts.factory.createUnionTypeNode(literals) : undefined,
+      postTransform: (node, meta) =>
+        meta.path?.startsWith(`${SCHEMAS}/Cat`) && ts.isTypeReferenceNode(node)
+          ? ts.factory.createUnionTypeNode([
+              node,
+              ts.factory.createLiteralTypeNode(ts.factory.createNull()),
+            ])
+          : undefined,
+    });
+
+    expect(output).toContain('mode?: "a" | null;');
+    expectAdmits(output);
+  });
+
+  it("openapiTS keeps the base's members where postTransform wraps a clone and the base stays", async () => {
+    const output = await generate(withRefEnum, {
+      irCallbacks: true,
+      postTransform: (type, meta) =>
+        type.kind === "reference" && meta.path?.startsWith(`${SCHEMAS}/Cat`)
+          ? { kind: "union", types: [structuredClone(type), { kind: "keyword", keyword: "null" }] }
+          : undefined,
+    });
+
+    expect(output).toContain("mode?: PetMode.a | null;");
+    expectAdmits(output);
+  });
+
+  it("openapiTS types a clone that lost its values by every value chosen from the enum", async () => {
+    const schemas = { ...withRefEnum, Dog: cat({ mode: { const: "b" } }) };
+    const output = await generate(schemas, {
+      irCallbacks: true,
+      transform: (_schema, meta) => (meta.path === `${SCHEMAS}/PetMode` ? LITERALS : undefined),
+      postTransform: (type, meta) => {
+        if (type.kind !== "reference" || !meta.path?.startsWith(`${SCHEMAS}/Cat`)) {
+          return undefined;
+        }
+        const { enumValues: _values, ...bare } = structuredClone(type);
+        return { kind: "union", types: [bare, { kind: "keyword", keyword: "null" }] };
+      },
+    });
+
+    expect(output).toContain('mode?: ("a" | "b") | null;');
+    expectAdmits(output);
+  });
+
   it("openapiTS keeps a const literal where transform replaces Pet.mode", async () => {
     // A property's `transform` gets its object's location, so the schema marks the property.
     const marked = { ...enumOf(["a", "b", "c"]), [LITERALS_MARK]: true };

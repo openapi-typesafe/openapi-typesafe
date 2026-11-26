@@ -34,6 +34,18 @@ function formFrom(presence: Presence): Form {
 }
 
 /**
+ * The form of a choice known only by its enum's name (`namedLiteralsOf`): such a node may be the
+ * enum's own reference, not a choice, so it keeps its members unless the read finds no enum where
+ * it meets other types (literals), or cannot tell (both forms).
+ */
+function namedFormFrom(presence: Presence): Form {
+  if (presence === "absent") {
+    return "literals";
+  }
+  return presence === "opaque" ? "both" : "members";
+}
+
+/**
  * What a read of a choice falls back to: in a cycle, the members it would print; at the depth
  * cut, both forms, right whatever the base is.
  */
@@ -57,20 +69,26 @@ class ChoiceSettlement {
   }
 
   isChoice(node: object): boolean {
-    return this.choices.literalsOf(node) !== undefined;
+    return this.literalsOf(node) !== undefined;
+  }
+
+  /** The literals of a choice: its note, or the chosen enum it names (`namedLiteralsOf`). */
+  literalsOf(node: object): IrType | undefined {
+    return this.choices.literalsOf(node) ?? this.choices.namedLiteralsOf(node);
   }
 
   formOf(choice: IrReferenceType): Form {
+    const isNoted = this.choices.literalsOf(choice) !== undefined;
     const read = () => {
-      const found = this.others.get(choice) ?? [];
-      return formFrom(this.enums.presenceInAll(found, choice.name));
+      const presence = this.enums.presenceInAll(this.others.get(choice) ?? [], choice.name);
+      return isNoted ? formFrom(presence) : namedFormFrom(presence);
     };
     return this.reads.once(choice, read, FORM_FALLBACKS);
   }
 }
 
 function settledNode(node: IrNodeRecord, settlement: ChoiceSettlement): IrNodeRecord | IrType {
-  const literals = settlement.choices.literalsOf(node);
+  const literals = settlement.literalsOf(node);
   if (literals === undefined) {
     return node;
   }
