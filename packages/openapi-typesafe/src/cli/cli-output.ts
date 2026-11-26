@@ -36,6 +36,17 @@ export function locationInvalidError(shown: string): Error {
 }
 
 /**
+ * `CLI_LOCATION_INVALID` for the location of a flag, written as a URL that does not parse: every
+ * location flag fails so, named as the user gave it (`--redocly`, `The output`), and redacted,
+ * with the hint for a one-letter scheme (`C://[::1/x`). A URL that parses but is of the wrong
+ * kind fails with the flag's own code instead.
+ */
+export function unparsedLocationError(name: string, location: string): Error {
+  const message = `${name} ${redactUnparsedUrl(location)} is not a valid URL`;
+  return cliError("CLI_LOCATION_INVALID", withDriveHint(message, location));
+}
+
+/**
  * The URL of a location written as a URL; undefined when it does not parse. The CLI resolves
  * locations against local directories only (the working directory, the folder of
  * `redocly.yaml`), where a relative `file:` URL always has a base.
@@ -84,15 +95,21 @@ function namesDirectory(location: string, file: URL): boolean {
   );
 }
 
+/** How an error names the output. */
+const OUTPUT_NAME = "The output";
+
 function invalidOutput(output: string, reason: string): Error {
-  const message = `The output ${redactLocationSecrets(output)} ${reason}`;
+  const message = `${OUTPUT_NAME} ${redactLocationSecrets(output)} ${reason}`;
   return cliError("CLI_OUTPUT_INVALID", withDriveHint(message, output));
 }
 
 /** The URL of the output, if it is a local file that can be written; it may not exist yet. */
 function outputUrlOf(run: CliRun, output: string, base: URL): URL {
   const file = parseLocationUrl(output, base);
-  if (file?.protocol !== FILE_PROTOCOL) {
+  if (file === undefined) {
+    throw unparsedLocationError(OUTPUT_NAME, output);
+  }
+  if (file.protocol !== FILE_PROTOCOL) {
     throw invalidOutput(
       output,
       "is not a local file. Write the types to a file path or a file: URL.",
@@ -109,8 +126,9 @@ function outputUrlOf(run: CliRun, output: string, base: URL): URL {
 
 /**
  * The output file of `source`, as the user wrote it in `output`, relative to `base`. Fails with
- * `CLI_OUTPUT_INVALID` before anything is generated when it is not a local file (a URL of
- * another scheme) or is a directory (a trailing separator, a last segment `.` or `..`, or a
+ * `CLI_LOCATION_INVALID` when it is a URL that does not parse, and with `CLI_OUTPUT_INVALID`
+ * before anything is generated when it is not a local file (a URL of another scheme) or is a
+ * directory (a trailing separator, a last segment `.` or `..`, or a
  * directory on disk). Without this check, `-o dir/` and `-o dir/.` wrote a file named `dir`.
  */
 export function outputFileOf(run: CliRun, named: NamedOutput, base: URL): OutputFile {

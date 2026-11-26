@@ -322,9 +322,17 @@ TypeScript, as before.
    file. The CLI resolves against local directories only, so it never meets this case.
 3. **A location in `redocly.yaml` that does not parse fails its API by name.** A `root` that is
    no valid URL failed with a bare `CLI_LOCATION_INVALID`; it is now an `ApiFailure`, as the
-   other failures of an API are. A `local-ref-root` or `--local-ref-root` that does not parse fails
-   as its other bad values do, with `CLI_CONFIG_INVALID` naming the API and the key, or
-   `CLI_FLAG_INVALID` naming the flag, instead of a `CLI_LOCATION_INVALID` that named neither.
+   other failures of an API are. A `local-ref-root` that does not parse fails as its other bad
+   values do, with `CLI_CONFIG_INVALID` naming the API and the key, instead of a
+   `CLI_LOCATION_INVALID` that named neither. A location flag that does not parse (`--redocly`,
+   `--local-ref-root`, `-o`, also an API's `output`) fails with `CLI_LOCATION_INVALID` and names
+   the flag (`--local-ref-root http://***@[::1/x is not a valid URL`), from one place,
+   `unparsedLocationError` in cli-output.ts, so one rule holds for all: a URL that does not parse
+   is `CLI_LOCATION_INVALID`, as the schema argument and a `root` are, and a URL that parses but
+   names no fit location fails with the flag's own code (`CLI_FLAG_INVALID`, or
+   `CLI_OUTPUT_INVALID` for an output, which names what an output must be). rc.16 failed an
+   unparsable `--local-ref-root` with `CLI_FLAG_INVALID` and an unparsable `-o` with
+   `CLI_OUTPUT_INVALID`; the second round of this ADR's review found three codes for one fault.
 4. **The Node API checks the types of its options.** A boolean option, a callback, `inject` and
    `redocly` of another type fail with `OPTION_INVALID` before anything runs, as `cwd`,
    `localRefRoot`, `remoteRefHosts` and `fix` already did. A raw Redocly config object or a
@@ -440,8 +448,9 @@ TypeScript, as before.
    looked up as a path named `file:redocly.yaml` and failed with `CLI_CONFIG_NOT_FOUND`, while the
    docs say `file:` URLs work wherever a path does. A location written as a URL now resolves by
    the rule of every CLI location and is found by its path; a URL that names no local file, or
-   that does not parse, fails with `CLI_CONFIG_NOT_FOUND`, as before. Correcting the docs instead
-   was rejected: every other location flag accepts `file:` URLs.
+   that does not parse, fails with `CLI_CONFIG_NOT_FOUND`, as before (changed by the amendment of
+   2026-11-23). Correcting the docs instead was rejected: every other location flag accepts
+   `file:` URLs.
 
 ## Amendment (2026-11-15, second): `$ref` URLs keep Redocly's name
 
@@ -507,3 +516,15 @@ TypeScript, as before.
    so it keeps `url.href`. The redirects of the root are matched against that name, so they stay
    free of `--remote-ref-hosts`. Passing the text as a string source was rejected: a string with
    a space is a document, not a location.
+
+## Amendment (2026-11-23): `--redocly` URLs that name no config
+
+Item 3 of the amendment of 2026-11-15 kept `CLI_CONFIG_NOT_FOUND` for a `--redocly` URL that
+names no local file or does not parse. "Not found" hid that the location was read as a URL, and
+`C://specs/redocly.yaml`, a Windows path with a doubled slash, is such a URL (ADR-033). A
+`--redocly` URL that names no local file (`https://…`, `c://…`) now fails with
+`CLI_FLAG_INVALID` and says it is a URL that names no local file; one that does not parse fails
+with `CLI_LOCATION_INVALID` (`--redocly http://[::1/x is not a valid URL`). Both name the flag,
+as `--local-ref-root` does, hide the location's secrets, and add the drive hint for a one-letter
+scheme. A path that names no file still fails with `CLI_CONFIG_NOT_FOUND`. Keeping one code for
+all was rejected: a script can not tell a missing file from a location that can never name one.

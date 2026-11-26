@@ -41,8 +41,15 @@ path as `C:/specs/a.yaml` or `file:///C:/specs/a.yaml`:
 - the `cwd` and `localRefRoot` options of `openapiTS()` (`OPTION_INVALID`).
 
 `--redocly` with a URL that names no local file (`https://…`, `c://…`) now fails with
-`CLI_FLAG_INVALID` and says it is a URL, and one that does not parse with `CLI_LOCATION_INVALID`;
-before, both failed with `CLI_CONFIG_NOT_FOUND`. A refused schema URL shows as it was written, its
+`CLI_FLAG_INVALID` and says it is a URL; before, it failed with `CLI_CONFIG_NOT_FOUND`. A location
+flag whose URL does not parse (`http://[::1/x`, `C://[::1/x`) now fails with
+`CLI_LOCATION_INVALID`, names the flag and hides the secrets, as the schema argument does:
+
+- `--redocly` (before: `CLI_CONFIG_NOT_FOUND`);
+- `--local-ref-root` (before: `CLI_FLAG_INVALID`);
+- `-o` and an API's `output` (before: `CLI_OUTPUT_INVALID`).
+
+A URL that parses but names no fit location still fails with the flag's own code. A refused schema URL shows as it was written, its
 scheme in the case the user wrote it (`S3://…`), as a refused `$ref` does.
 
 Where free text can not tell what a URL holds, more is hidden than the secrets:

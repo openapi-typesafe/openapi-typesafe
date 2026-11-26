@@ -111,4 +111,24 @@ describe.each(UNPARSED_SPELLINGS)("runCli: the location %j that does not parse",
     expect(cli.logger.messages("error")[0]).toContain(`The location ${shown} is not a valid URL`);
     expect(printed(cli)).not.toContain(SECRET);
   });
+
+  it("runCli with it as --redocly names the flag and hides its secrets", async () => {
+    const cli = createFakeCli();
+
+    await runCli(["a.yaml", "--redocly", written], cli.deps);
+
+    expect(cli.logger.messages("error")).toEqual([`--redocly ${shown} is not a valid URL (CLI_LOCATION_INVALID)`]);
+  });
+});
+
+describe("runCli: a --redocly URL that does not parse", () => {
+  it("runCli with an unparsed --redocly URL whose query holds a space hides all of it", async () => {
+    const cli = createFakeCli();
+
+    await runCli(["a.yaml", "--redocly", `http://[::1/x?k=SE ${SECRET}`], cli.deps);
+
+    expect(cli.logger.messages("error")).toEqual([
+      "--redocly http://[::1/x?*** is not a valid URL (CLI_LOCATION_INVALID)",
+    ]);
+  });
 });

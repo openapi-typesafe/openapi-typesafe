@@ -137,7 +137,7 @@ describe("runCli: help, version and flags", () => {
     expect(await runCli(["a.yaml", "--redocly", "http://[::1/redocly.yaml"], cli.deps)).toBe(2);
 
     expect(cli.logger.messages("error")).toEqual([
-      "The location http://[::1/redocly.yaml is not a valid URL (CLI_LOCATION_INVALID)",
+      "--redocly http://[::1/redocly.yaml is not a valid URL (CLI_LOCATION_INVALID)",
     ]);
   });
 

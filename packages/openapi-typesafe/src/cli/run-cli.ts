@@ -18,8 +18,10 @@ import {
   locationInvalidError,
   type OutputFile,
   outputFileOf,
+  parseLocationUrl,
   redoclyConfigFiles,
   resolveLocationUrl,
+  unparsedLocationError,
   writeOutput,
 } from "./cli-output.js";
 import { MULTIPLE_SCHEMAS_DOCS_URL } from "./docs-links.js";
@@ -38,13 +40,16 @@ import { refLimitOptions } from "./ref-limits.js";
  * resolves against the working directory, or the path of a `file:` URL (`file:redocly.yaml`),
  * read by the rule of every CLI location. The port read a URL as a path, so `file:redocly.yaml`
  * was not found. A URL that does not parse fails with `CLI_LOCATION_INVALID`, and one that names
- * no local file with `CLI_FLAG_INVALID`, as every other CLI location does: no config is there.
+ * no local file with `CLI_FLAG_INVALID`; both name the flag, as `--local-ref-root` does.
  */
 function redoclyConfigLocation(run: CliRun, location: string): string {
   if (!hasUrlScheme(location)) {
     return location;
   }
-  const url = resolveLocationUrl(location, run.deps.cwd);
+  const url = parseLocationUrl(location, run.deps.cwd);
+  if (url === undefined) {
+    throw unparsedLocationError("--redocly", location);
+  }
   if (!isLocalFileUrl(url)) {
     const message =
       `--redocly ${redactLocationSecrets(location)} is a URL that names no local file. ` +

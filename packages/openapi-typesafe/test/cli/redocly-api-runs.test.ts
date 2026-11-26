@@ -66,16 +66,35 @@ describe("runCli with the APIs of a Redocly config", () => {
     expect(cli.generator.calls).toEqual([]);
   });
 
-  it("runCli with a --local-ref-root that is not a valid URL fails with CLI_FLAG_INVALID", async () => {
+  it("runCli with a --local-ref-root that is not a valid URL fails with CLI_LOCATION_INVALID", async () => {
     const cli = cliWithApis({ a: { root: "a.yaml", "x-openapi-ts": { output: "a.ts" } } });
 
-    const exitCode = await runCli(["--local-ref-root", "http://[::1/x"], cli.deps);
+    const exitCode = await runCli(["--local-ref-root", "http://tok:SECRET@[::1/x"], cli.deps);
 
     expect(exitCode).toBe(2);
     expect(cli.logger.messages("error")).toEqual([
-      "--local-ref-root http://[::1/x: a directory path or a file: URL of a local directory. (CLI_FLAG_INVALID)",
+      "--local-ref-root http://***@[::1/x is not a valid URL (CLI_LOCATION_INVALID)",
     ]);
     expect(cli.generator.calls).toEqual([]);
+  });
+
+  it("runCli with a one-letter --local-ref-root that does not parse gives the drive hint", async () => {
+    const cli = cliWithApis({ a: { root: "a.yaml", "x-openapi-ts": { output: "a.ts" } } });
+
+    await runCli(["--local-ref-root", "C://[::1/x"], cli.deps);
+
+    expect(cli.logger.messages("error")).toEqual([
+      "--local-ref-root C://[::1/x is not a valid URL. A Windows path has one slash after its drive: C:/specs/a.yaml or file:///C:/specs/a.yaml (CLI_LOCATION_INVALID)",
+    ]);
+  });
+
+  it("runCli with an API output that does not parse fails that API with CLI_LOCATION_INVALID", async () => {
+    const cli = cliWithApis({ a: { root: "a.yaml", "x-openapi-ts": { output: "http://[::1/a.ts" } } });
+
+    expect(await runCli([], cli.deps)).toBe(2);
+    expect(cli.logger.messages("error")).toEqual([
+      "API a: The output http://[::1/a.ts is not a valid URL (CLI_LOCATION_INVALID)",
+    ]);
   });
 
   it("runCli names an ineffective flag for each API whose merged flags make it so", async () => {
