@@ -89,6 +89,19 @@ describe("ScannedText", () => {
     },
   );
 
+  // A class of one literal is found by indexOf; the others, and any with the i flag, by the pattern.
+  it.each([
+    [/@/g, "a@b@", 2, 3],
+    [/\?/g, "a?b?", 2, 3],
+    [/#/g, "a#b", 0, 1],
+    [/a/gi, "xAa", 0, 1],
+    [/\./g, "x.y", 0, 1],
+    [/\s/g, "a b", 0, 1],
+    [/@/g, "abc", 0, -1],
+  ])("CharacterClass of %s finds it in %j from %i at %i", (pattern, text, from, expected) => {
+    expect(new CharacterClass(pattern).firstIn(text, from)).toBe(expected);
+  });
+
   it.each([/[\]a]/g, /\?/g, /@/g, /[^/\\]/g])("CharacterClass of %s is made", (pattern) => {
     expect(new CharacterClass(pattern).firstIn("x]?@a", 0)).toBeGreaterThanOrEqual(0);
   });

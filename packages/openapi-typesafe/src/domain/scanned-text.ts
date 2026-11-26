@@ -66,6 +66,11 @@ export class ScannedList<T> {
  */
 const ASCII_SIZE = 128;
 const ONE_CHARACTER = /^(?:\[(?:\\.|[^\]\\])*\]|\\.|[^\\[\](){}.*+?^$|])$/;
+/**
+ * One plain character (`@`), or one escaped character that is no class (`\?`): its first or
+ * second group is that character.
+ */
+const ONE_LITERAL = /^(?:\\([^\da-z])|([^\\[\](){}.*+?^$|]))$/i;
 
 /**
  * A set of characters to search for, made from a global pattern of one character class
@@ -74,6 +79,9 @@ const ONE_CHARACTER = /^(?:\[(?:\\.|[^\]\\])*\]|\\.|[^\\[\](){}.*+?^$|])$/;
  */
 export class CharacterClass {
   readonly #pattern: RegExp;
+  // The one character of a class of one literal (`/@/g`), which `indexOf` finds as the pattern
+  // would, without the cost of running it.
+  readonly #literal: string | undefined;
   // Whether each ASCII character is in the class, so a test at one place needs no pattern.
   readonly #isAscii = new Uint8Array(ASCII_SIZE);
 
@@ -84,6 +92,8 @@ export class CharacterClass {
       throw new TypeError(`The pattern /${pattern.source}/ is no global pattern of one character`);
     }
     this.#pattern = pattern;
+    const literal = pattern.ignoreCase ? null : ONE_LITERAL.exec(pattern.source);
+    this.#literal = literal?.[1] ?? literal?.[2];
     for (let code = 0; code < ASCII_SIZE; code++) {
       this.#isAscii[code] = this.firstIn(String.fromCharCode(code), 0) === 0 ? 1 : 0;
     }
@@ -101,6 +111,9 @@ export class CharacterClass {
 
   /** The index of the first character of the class in `text` at or after `from`, or -1. */
   firstIn(text: string, from: number): number {
+    if (this.#literal !== undefined) {
+      return text.indexOf(this.#literal, from);
+    }
     this.#pattern.lastIndex = from;
     return this.#pattern.test(text) ? this.#pattern.lastIndex - 1 : -1;
   }
