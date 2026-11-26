@@ -1,4 +1,8 @@
-import { type CommandMigration, commandWordFindings } from "./command-migration.js";
+import {
+  type CommandMigration,
+  commandWordFindingList,
+  textFindings,
+} from "./command-migration.js";
 import type { FileVariables } from "./file-variables.js";
 import {
   commandLiterals,
@@ -37,6 +41,7 @@ import {
   type VariableProgram,
   variablePrograms,
 } from "./variable-programs.js";
+import { writtenFinding } from "./written-step-words.js";
 
 /**
  * Justfiles. just puts the value of a variable into a recipe line before the shell runs it, so a
@@ -292,8 +297,10 @@ export function migrateJustfile(text: string, file: string): CommandMigration {
     ...literalCommands(shell.interpolations.flatMap((found) => found.literals)),
   ];
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
-  const found = commandWordFindings(commands, locate, variables, concatenations.appended);
-  const { edits, changes, manualSteps } = found;
+  const masked = { masked: shell.text, written: text };
+  const found = commandWordFindingList(commands, locate, variables, concatenations.appended);
+  const written = found.map((finding) => writtenFinding(finding, masked));
+  const { edits, changes, manualSteps } = textFindings(written);
   const steps = [...manualSteps, ...shebangSteps(text, scripts, locate)];
   return { text: applyTextEdits(text, edits), changes, manualSteps: steps };
 }

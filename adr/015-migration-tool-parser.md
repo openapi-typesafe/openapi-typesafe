@@ -1209,6 +1209,12 @@ each fix is on by default (ADR-021).
   unrelated variable still make the line unknown. Class forms that glob implementations read
   differently (`[]a]`, `[!]]`, `[\]]`, `[a\-z]`, `[[:alpha:]]`, an unclosed `[` with another
   wildcard) make a wildcard unknown.
+- **A step names a word as the file writes it.** A Makefile and a justfile are read as shell
+  text with each expansion masked as one word of the same length (`$(BIN)` as `$_____`), so
+  the shell splits it as the program gets it. The word of an `old-name-in-command` or
+  `old-package-file` step is read back from the file at the offsets of the masked characters
+  (`domain/written-step-words.ts`, used by both readers before they place their findings), so
+  the step reads `$(BIN)/openapi-typescript`. The first version named the masked word.
 - **Known gaps.** Make also looks for a missing relative path in the `-I` folders and in
   system folders such as `/usr/local/include`; the tool looks in the project only, as a
   project's build does not depend on those. A rule that only eval text defines is not seen,
