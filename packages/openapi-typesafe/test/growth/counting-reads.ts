@@ -1,9 +1,8 @@
 /**
- * Growth guards (the regression rule): a step that reads its input once per item is linear; one
- * that rereads a list for each item of another list is quadratic, and on a large document that
- * costs seconds (Graph beta went from 10 s to 18 s CPU in one release and nobody noticed). Wall
- * clock time is noisy on CI, so the guards count reads instead: a proxy counts every property
- * read and key listing of the input, which is deterministic for a given input.
+ * Reads of an input, counted by a proxy. The growth tests count the blocks of the sources a run
+ * executes (`test/support/executed-blocks.ts`), which does not see work inside native built-ins:
+ * `Array.prototype.includes` on a list, or a spread that copies one. A built-in that reads a
+ * proxied list reads it through the proxy, so these reads show that work where a test needs it.
  */
 
 /** The input as the unit under test reads it, and the reads it has made so far. */
@@ -60,19 +59,4 @@ export function countingReads<T extends object>(
     return proxy;
   };
   return { value: wrap(input) as T, reads: () => reads };
-}
-
-/** The size of the small input; the large one is {@link GROWTH_FACTOR} times larger. */
-export const SMALL_SIZE = 100;
-export const GROWTH_FACTOR = 4;
-/**
- * The largest allowed ratio of reads between the two sizes. A linear step reads about
- * `GROWTH_FACTOR` times more (4), a quadratic one `GROWTH_FACTOR ** 2` times more (16); the
- * margin leaves room for fixed costs and `n log n` steps.
- */
-export const LINEAR_GROWTH_LIMIT = 6;
-
-/** How much more the large input costs than the small one, by the given cost of one run. */
-export function growthRatio(costAt: (size: number) => number): number {
-  return costAt(SMALL_SIZE * GROWTH_FACTOR) / costAt(SMALL_SIZE);
 }

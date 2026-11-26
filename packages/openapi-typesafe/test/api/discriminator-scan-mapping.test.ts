@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findDiscriminators } from "../../src/api/discriminator-scan.js";
+import { FIX } from "../../src/domain/output-fixes.js";
 import type { OpenAPI3 } from "../../src/types.js";
 import { RecordingLogger } from "../fakes/cli-dependencies.js";
 
@@ -65,5 +66,32 @@ describe("findDiscriminators mapping", () => {
     const scan = scanned(document);
 
     expect(Object.keys(scan.objects)).toEqual([`${SCHEMAS}Wrapper/anyOf/1`]);
+  });
+
+  it("findDiscriminators lists handled schemas once each, in the order they were handled", () => {
+    const names = ["Child0", "Child1", "Child2"];
+    const owner = (propertyName: string) => ({
+      type: "object",
+      properties: { [propertyName]: { type: "string" } },
+      discriminator: {
+        propertyName,
+        mapping: Object.fromEntries(names.map((name) => [propertyName + name, SCHEMAS + name])),
+      },
+    });
+    const children = names.map((name) => [name, { allOf: [{ $ref: `${SCHEMAS}Pet` }] }]);
+    const document = documentWith({
+      Pet: { ...owner("kind"), allOf: [{ $ref: `${SCHEMAS}Animal` }] },
+      Animal: owner("family"),
+      ...Object.fromEntries(children),
+    });
+    const logger = new RecordingLogger();
+
+    const scan = findDiscriminators(document, {
+      silent: false,
+      logger,
+      fixes: new Set([FIX.DISCRIMINATOR_VALUES]),
+    });
+
+    expect(scan.refsHandled).toEqual(names.map((name) => SCHEMAS + name));
   });
 });

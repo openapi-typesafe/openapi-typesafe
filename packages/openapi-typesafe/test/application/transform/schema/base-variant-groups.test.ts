@@ -5,12 +5,12 @@ import type {
   BaseSchema,
 } from "../../../../src/application/transform/schema/base-types.js";
 import { variantGroupsOf } from "../../../../src/application/transform/schema/base-variant-groups.js";
-import { baseAt, diamondGroups, variantAt } from "../../../growth/variant-groups.js";
-import { blockGrowth, superlinearSigns } from "../../../support/executed-blocks.js";
 
 /**
  * The union variant groups of a list of `allOf` bases (`base-variant-groups.ts`): each list is
- * read once per pass, and a list keeps the variants of the lists below it by reference.
+ * read once per pass, and a list keeps the variants of the lists below it by reference. The
+ * growth of whole documents of these shapes is checked through the entry point
+ * (`test/api/enum-base-reading-work.test.ts`).
  */
 
 /** Lists in a chain, each holding the one before it, as the places below an `allOf` chain have. */
@@ -18,17 +18,40 @@ const CHAIN_LISTS = 3000;
 /** Each list is read once to find its unread lists and once to read its segments. */
 const READS_PER_LIST = 2;
 
+/** The levels of a list diamond; a walk that met each shared list once per path is 2^levels. */
+const DIAMOND_LEVELS = 16;
+
+const baseAt = (pointer: string): BaseSchema => ({
+  pointer,
+  node: {},
+  inline: null,
+  omitted: [],
+  isInNullable: false,
+  variant: null,
+  holder: null,
+  isAlternative: false,
+});
+
+const variantAt = (pointer: string, variant: string, holder: string | null = null) => ({
+  ...baseAt(pointer),
+  variant,
+  holder,
+});
+
 /**
- * The levels of the smaller list diamond; the larger has four times as many. Small, since a walk
- * that met each shared list once per path would take 2^levels steps.
+ * A diamond of lists: each level two lists that both hold both lists of the level below, and a
+ * variant of their own, so the two differ and the lists below are reached on many paths.
  */
-const DIAMOND_LEVELS = 4;
-const DIAMOND = {
-  module: new URL("../../../growth/variant-groups.ts", import.meta.url),
-  name: "diamondGroups",
-};
-/** The counts decide the growth check, not the time; this bound only stops a hung run. */
-const HANG_GUARD_MS = 60_000;
+function diamondTop(levels: number): BaseParts {
+  let below: BaseParts[] = [];
+  for (let level = 0; level < levels; level += 1) {
+    below = ["A", "B"].map((side) => ({
+      items: [...below, variantAt(`#/${side}${level}`, `${side}${level}`)],
+      hasInline: false,
+    }));
+  }
+  return { items: below, hasInline: false };
+}
 
 const pointersOf = (groups: readonly (readonly BaseSchema[])[]) =>
   groups.map((group) => group.map((base) => base.pointer));
@@ -56,16 +79,11 @@ function chainOf(levelParts: (index: number) => BaseSchema[], reads: { count: nu
 }
 
 describe("variantGroupsOf", () => {
-  it(
-    "variantGroupsOf reads a diamond of lists in steps linear in its levels",
-    async ({ signal }) => {
-      const growth = await blockGrowth(DIAMOND, DIAMOND_LEVELS, signal);
+  it("variantGroupsOf of a diamond of lists gives each level's two variants once", () => {
+    const groups = variantGroupsOf(diamondTop(DIAMOND_LEVELS), passContext());
 
-      expect(superlinearSigns(growth)).toEqual([]);
-      expect(pointersOf(diamondGroups(DIAMOND_LEVELS))).toHaveLength(DIAMOND_LEVELS * 2);
-    },
-    HANG_GUARD_MS,
-  );
+    expect(pointersOf(groups)).toHaveLength(DIAMOND_LEVELS * 2);
+  });
 
   it("variantGroupsOf groups the variant parts by variant, in order", () => {
     const items = [baseAt("#/a"), variantAt("#/p", "P"), variantAt("#/q", "Q")];

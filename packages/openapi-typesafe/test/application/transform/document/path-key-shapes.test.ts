@@ -1,20 +1,18 @@
 import { describe, expect, it } from "vitest";
-import { candidateKeys } from "../../src/application/transform/document/path-key-candidates.js";
+import { candidateKeys } from "../../../../src/application/transform/document/path-key-candidates.js";
 import {
   checkedKeyOf,
   coveringTemplateKeys,
   keyShapesOf,
   type PathKey,
   type PathKeyPart,
-} from "../../src/application/transform/document/path-key-overlaps.js";
-import { countingReads, growthRatio, LINEAR_GROWTH_LIMIT } from "./counting-reads.js";
+} from "../../../../src/application/transform/document/path-key-overlaps.js";
 
 /**
  * `coveringTemplateKeys` checks each template against the keys `candidateKeys` gives it, and only
- * those. These guards count, at two sizes, the reads `candidateKeys` makes of the keys' shapes,
- * which is the walk over the candidates, the candidates it gives, and the reads the overlap check
- * makes of the checked keys, which a check of every key against every template makes quadratic.
- * Each shape is one that a walk over every key under a shared text makes quadratic.
+ * those (ADR-047). Each shape is one that a walk over every key under a shared text makes
+ * quadratic; these tests check what each finds, and `test/growth/paths.test.ts` checks that a
+ * whole run over many keys of each shape grows linearly.
  */
 
 const STRING_SLOT: PathKeyPart = { kind: "placeholder", type: "string" };
@@ -100,40 +98,24 @@ function keysOf(pairs: KeyPairs, size: number): PathKey[] {
   return Array.from({ length: size }, (_, at) => pairs(at)).flat();
 }
 
-/** The reads of the key shapes and the candidates of every template, for `size` pairs. */
-function walk(pairs: KeyPairs, size: number) {
-  const shapes = countingReads(keysOf(pairs, size).map(keyShapesOf));
-  const candidatesOf = candidateKeys(shapes.value);
-  const candidates = keysOf(pairs, size)
+/** The candidates of every second key (each template), for `size` pairs. */
+function candidatesOf(pairs: KeyPairs, size: number): number[][] {
+  const candidatesAt = candidateKeys(keysOf(pairs, size).map(keyShapesOf));
+  return keysOf(pairs, size)
     .filter((_, at) => at % 2 === 0)
-    .map((key) => candidatesOf(keyShapesOf(key)));
-  return { reads: shapes.reads(), candidates };
+    .map((key) => [...candidatesAt(keyShapesOf(key))]);
 }
 
-/** The reads of the checked keys and the covering keys, for `size` pairs. */
-function cover(pairs: KeyPairs, size: number) {
-  const checked = countingReads(keysOf(pairs, size).map(checkedKeyOf));
-  const covering = coveringTemplateKeys(checked.value);
-  return { reads: checked.reads(), covering };
-}
-
-describe("path key overlaps growth", () => {
+describe("path key shapes", () => {
   for (const [name, pairs] of Object.entries(SHAPES)) {
-    it(`candidateKeys of templates with ${name} reads the keys linearly`, () => {
-      expect(walk(pairs, 1).candidates).toEqual([[0, 1]]);
-      expect(growthRatio((size) => walk(pairs, size).reads)).toBeLessThan(LINEAR_GROWTH_LIMIT);
+    it(`candidateKeys of a template with ${name} gives it the key it covers`, () => {
+      expect(candidatesOf(pairs, 1)).toEqual([[0, 1]]);
     });
 
-    it(`candidateKeys of templates with ${name} gives each a fixed number of candidates`, () => {
-      const candidatesAt = (size: number) =>
-        walk(pairs, size).candidates.reduce((total, list) => total + list.length, 0);
+    it(`coveringTemplateKeys of templates with ${name} finds each template`, () => {
+      const covering = coveringTemplateKeys(keysOf(pairs, 3).map(checkedKeyOf));
 
-      expect(growthRatio(candidatesAt)).toBeLessThan(LINEAR_GROWTH_LIMIT);
-    });
-
-    it(`coveringTemplateKeys of templates with ${name} reads the checked keys linearly`, () => {
-      expect([...cover(pairs, 3).covering]).toEqual([0, 2, 4]);
-      expect(growthRatio((size) => cover(pairs, size).reads)).toBeLessThan(LINEAR_GROWTH_LIMIT);
+      expect([...covering]).toEqual([0, 2, 4]);
     });
   }
 });

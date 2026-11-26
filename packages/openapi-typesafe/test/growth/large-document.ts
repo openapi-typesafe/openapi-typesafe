@@ -1,4 +1,4 @@
-import openapiTS, { astToString, type OpenAPI3 } from "../../src/index.js";
+import openapiTS, { astToString, type OpenAPI3, type OpenAPITSOptions } from "../../src/index.js";
 import { documentWith } from "../defensive/defensive-helpers.js";
 
 /**
@@ -6,7 +6,10 @@ import { documentWith } from "../defensive/defensive-helpers.js";
  * whole run (parse, transform, print) must grow in line with it.
  */
 
-/** One component schema and one operation per index, all different. */
+/**
+ * One component schema and one operation per index, all different: the tags of each model list a
+ * value of their own, so no two enums share their members (`--dedupe-enums` keeps every one).
+ */
 export function largeDocument(operationCount: number): Record<string, unknown> {
   const schemas: Record<string, unknown> = {};
   const paths: Record<string, unknown> = {};
@@ -16,7 +19,7 @@ export function largeDocument(operationCount: number): Record<string, unknown> {
       required: ["id"],
       properties: {
         id: { type: "integer" },
-        tags: { type: "array", items: { type: "string", enum: ["a", "b"] } },
+        tags: { type: "array", items: { type: "string", enum: [`t${index}`, "b"] } },
       },
     };
     const schema = { $ref: `#/components/schemas/Model${index}` };
@@ -32,8 +35,12 @@ export function largeDocument(operationCount: number): Record<string, unknown> {
   return documentWith(schemas, paths);
 }
 
-/** The types of a document of `size` operations, through the real entry point. */
-export async function largeDocumentRun(size: number): Promise<string> {
+/**
+ * The types of a document of `size` operations, through the real entry point, under the options
+ * given as input (with `enum`, the tags of each model print an enum declaration of their own).
+ */
+export async function largeDocumentRun(size: number, options?: unknown): Promise<string> {
   const document = largeDocument(size) as unknown as OpenAPI3;
-  return astToString(await openapiTS(document, { silent: true }));
+  const given = (options ?? {}) as OpenAPITSOptions;
+  return astToString(await openapiTS(document, { silent: true, ...given }));
 }

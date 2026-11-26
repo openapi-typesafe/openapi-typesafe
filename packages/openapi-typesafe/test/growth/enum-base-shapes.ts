@@ -107,6 +107,15 @@ function wideUnionSchemas(size: number): Record<string, unknown> {
   return { P: { allOf: [modeOf({ enum: ["a"] })], oneOf: variants } };
 }
 
+/**
+ * One place: `size` inline `allOf` items that each list the values of a union next to them, so
+ * each variant reads every item as a part that may type its values.
+ */
+function inlineValuePartsSchemas(size: number): Record<string, unknown> {
+  const items = Array.from({ length: size }, (_, index) => ownMode(index));
+  return { P: { allOf: items, oneOf: [modeOf({ enum: ["a"] }), modeOf({ enum: ["b"] })] } };
+}
+
 /** The types the generator prints for these schemas. */
 export async function generated(
   schemas: Record<string, unknown>,
@@ -127,5 +136,7 @@ export const unionsDiamond = (size: number) => generated(unionsDiamondSchemas(si
 export const closedDiamond = (size: number) => generated(closedDiamondSchemas(size));
 export const nestedUnions = (size: number) => generated(nestedUnionsSchemas(size));
 export const wideUnion = (size: number) => generated(wideUnionSchemas(size));
+export const inlineValueParts = (size: number) => generated(inlineValuePartsSchemas(size));
 /** Twice the schemas is about four times the document: each schema lists all the others. */
-export const denseCycle = (size: number) => generated(denseCycleSchemas(Math.round(Math.sqrt(size))));
+export const denseCycle = (size: number) =>
+  generated(denseCycleSchemas(Math.round(Math.sqrt(size))));

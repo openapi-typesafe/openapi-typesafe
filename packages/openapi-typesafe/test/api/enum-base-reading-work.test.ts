@@ -23,6 +23,7 @@ const DIAMOND_LEVELS = 12;
 const CYCLE_SIZE = 36;
 const NESTED_DEPTH = 6;
 const WIDE_UNION_VARIANTS = 1000;
+const INLINE_VALUE_PARTS = 100;
 /**
  * The counts decide these tests, not the time; this bound only stops a hung run. Each test runs
  * a child process for a few seconds on an idle machine, and several times that under load.
@@ -78,6 +79,14 @@ describe("allOf bases reading work", { timeout: HANG_GUARD_MS }, () => {
 
   it("openapiTS reads a wide union next to a value list under --enum in linear steps", async ({ signal }) => {
     expect(await signsOf("wideUnion", WIDE_UNION_VARIANTS, signal)).toEqual([]);
+  });
+
+  // Each of the N items is a place whose values the union variants list, and each reads the
+  // other items as parts that may type its values: the square of the items (ADR-021 rule 4).
+  it("openapiTS reads many inline value parts next to a union in steps square in their count", async ({ signal }) => {
+    const growth = await growthOf("inlineValueParts", INLINE_VALUE_PARTS, signal);
+
+    expect(growth.ratio).toBeLessThan(SQUARE_GROWTH_LIMIT);
   });
 
   it("openapiTS types every schema of the shapes it counts", async () => {

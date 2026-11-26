@@ -3,18 +3,21 @@ import { withTemplatePathRefs } from "../../src/application/transform/document/p
 import {
   irIndexedAccess,
   irProperty,
-  irRaw,
   irReference,
   irString,
 } from "../../src/domain/ir/constructors.js";
 import type { IrDeclaration } from "../../src/domain/ir/nodes.js";
-import {
-  countingReads,
-  GROWTH_FACTOR,
-  growthRatio,
-  LINEAR_GROWTH_LIMIT,
-  SMALL_SIZE,
-} from "./counting-reads.js";
+import { GROWTH_FACTOR } from "../support/executed-blocks.js";
+
+/** The interfaces of the smaller IR. */
+const SMALL_SIZE = 100;
+
+/**
+ * A copy of the IR is work inside native built-ins (`structuredClone`, spreads), which the
+ * executed-block counter of the growth tests does not see (ADR-021 rule 4); this guard counts the
+ * new nodes instead. The reads of the IR are counted by the block counter through the entry point
+ * (`test/growth/paths.test.ts`).
+ */
 
 const URL = "/items/{id}";
 const TEMPLATE = `\`/items/\${number}\``;
@@ -54,19 +57,6 @@ function objectsOf(value: unknown, found = new Set<unknown>()): Set<unknown> {
 }
 
 describe("template path refs growth", () => {
-  it("withTemplatePathRefs reads a large IR linearly and never changes it", () => {
-    const readsAt = (size: number) => {
-      const input = countingReads(declarations(size));
-
-      const written = withTemplatePathRefs(input.value, KEYS);
-
-      expect(written.at(-1)).toMatchObject({ type: { index: irRaw(TEMPLATE) } });
-      return input.reads();
-    };
-
-    expect(growthRatio(readsAt)).toBeLessThan(LINEAR_GROWTH_LIMIT);
-  });
-
   it("withTemplatePathRefs makes as many new nodes for a large IR as for a small one", () => {
     const newNodesAt = (size: number) => {
       const input = declarations(size);

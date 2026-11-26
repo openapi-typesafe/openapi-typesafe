@@ -32,9 +32,12 @@ index finds the keys of each condition with a binary search or a map read, and o
 shortest of these lists is read. The conditions are exact (no key the checker matches is left
 out), which a property test against `isAssignableToTemplate` and the corpus scan confirm.
 
-The growth guards in `test/growth/path-key-overlaps.test.ts` count, at two sizes, the reads of
-the key shapes, the candidates per template and the reads `coveringTemplateKeys` makes of the
-checked keys, for twelve key shapes that a scan of every key makes quadratic.
+The growth tests in `test/growth/paths.test.ts` generate a document of N, 2N and 4N template
+keys of each of twelve key shapes that a scan of every key makes quadratic, through the entry
+point under `--path-params-as-types`, and count the blocks of the sources each run executes
+(ADR-021 rule 4): the walk over the candidates, the candidates themselves and the overlap check
+all grow linearly. `test/application/transform/document/path-key-shapes.test.ts` checks the
+candidates and covering keys each shape gives.
 
 ## The bound
 

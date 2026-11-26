@@ -45,16 +45,20 @@ describe("large documents", () => {
     HANG_GUARD_MS,
   );
 
-  it(
-    "openapiTS generates a document of more operations in linear steps",
-    async ({ signal }) => {
-      const scenario = { module: GROWTH_SCENARIOS, name: "largeDocumentRun" };
+  it.for([
+    ["default options", {}],
+    ["an enum declaration per model", { enum: true, enumValues: true }],
+    ["an enum per model, each deduped", { enum: true, dedupeEnums: true }],
+  ] as const)(
+    "openapiTS generates a document of more operations with %s in linear steps",
+    { timeout: HANG_GUARD_MS },
+    async ([_name, options], { signal }) => {
+      const scenario = { module: GROWTH_SCENARIOS, name: "largeDocumentRun", input: options };
 
       const growth = await blockGrowth(scenario, GROWTH_OPERATION_COUNT, signal);
 
       expect(superlinearSigns(growth)).toEqual([]);
     },
-    HANG_GUARD_MS,
   );
 });
 
