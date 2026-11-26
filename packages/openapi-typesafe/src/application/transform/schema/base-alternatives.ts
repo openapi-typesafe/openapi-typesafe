@@ -156,7 +156,7 @@ function variantBase(base: BaseSchema, keyword: string, index: number, node: unk
  */
 function variantAlternatives(variant: BaseSchema, request: SchemaRequest): Alternative[] {
   const { context } = request;
-  const expanded = partsOf(expandedBases([variant], context), false, context.workMeter);
+  const expanded = partsOf(expandedBases([variant], context), false);
   const parts = expanded.filter((part) => part.variant === variant.variant);
   for (const part of parts) {
     const alternatives = alternativesOf(part, request);

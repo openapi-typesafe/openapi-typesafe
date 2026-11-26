@@ -16,7 +16,6 @@ import type {
 } from "../application/transform/transform-context.js";
 import { canonicalRef } from "../domain/openapi/json-pointer.js";
 import { SCHEMA_DIALECTS } from "../domain/openapi/schema-dialect.js";
-import { NO_WORK_METER } from "../domain/work-meter.js";
 import type { TransformNodeOptions } from "../types.js";
 import { defaultLogger, monotonicNow } from "./default-ports.js";
 import { enumInheritanceReport } from "./enum-inheritance-warning.js";
@@ -97,7 +96,6 @@ export function createTransformContext(ctx: RunContext): TransformContext {
     ...(ctx.refPointerChecks === undefined ? {} : { pointerChecks: ctx.refPointerChecks }),
     enumInheritance: enumInheritanceReport(ctx),
     baseReadings: createBaseReadings(),
-    workMeter: ctx.workMeter ?? NO_WORK_METER,
     replacedTypes: new TypeReplacements(),
     baseEnumChoices: new BaseEnumChoices(),
     diagnostics: diagnostics(ctx),

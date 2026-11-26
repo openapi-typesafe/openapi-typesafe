@@ -2,7 +2,6 @@ import type { IrPropertySignature, IrType } from "../../../domain/ir/nodes.js";
 import type { SchemaDialect } from "../../../domain/openapi/schema-dialect.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import type { OutputFix } from "../../../domain/output-fixes.js";
-import type { WorkMeter } from "../../../domain/work-meter.js";
 import type { BaseEnumChoices } from "./base-enum-choices.js";
 import type { BaseParts, BaseSchema, VariantSegments } from "./base-types.js";
 
@@ -257,10 +256,4 @@ export interface SchemaContext {
   readonly replacedTypes?: ReplacedTypes;
   /** Without it, no choice is noted, and a base's enum member is always kept. */
   readonly baseEnumChoices?: BaseEnumChoices;
-  /**
-   * What counts the steps of the reads that grow with the document (the schemas transformed, the
-   * bases expanded and listed, the variant segments): tests check that they grow in line with it.
-   * Without it, nothing counts.
-   */
-  readonly workMeter?: WorkMeter;
 }

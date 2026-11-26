@@ -1,18 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { createDocumentRun } from "../../src/api/document-run.js";
-import { defaultGeneratorPorts } from "../../src/api/openapi-ts.js";
-import transformSchema from "../../src/api/transform-schema.js";
-import openapiTS, { astToString, type OpenAPI3 } from "../../src/index.js";
-import { type CountingWorkMeter, LINEAR_GROWTH_LIMIT, stepGrowth } from "../fakes/counting-work-meter.js";
+import openapiTS, { astToString } from "../../src/index.js";
+import { largeDocument } from "../growth/large-document.js";
+import { blockGrowth, superlinearSigns } from "../support/executed-blocks.js";
 import { documentWith, generateCompiling } from "./defensive-helpers.js";
 
 /** Enough operations and schemas to make a quadratic step take minutes. */
 const OPERATION_COUNT = 5_000;
 /** The smaller document of the growth check; the larger has four times its operations. */
-const GROWTH_OPERATION_COUNT = 500;
+const GROWTH_OPERATION_COUNT = 250;
+const GROWTH_SCENARIOS = new URL("../growth/large-document.ts", import.meta.url);
 /**
- * The run takes about one second on a laptop and 45 s under coverage at a load of 160. The steps
- * are counted for growth; this bound only stops a hung run.
+ * The run takes about one second on a laptop and 45 s under coverage at a load of 160. The
+ * executed blocks decide the growth check; this bound only stops a hung run.
  */
 const HANG_GUARD_MS = 300_000;
 
@@ -35,45 +34,11 @@ const WIDE_SCHEMAS: readonly { name: string; schema: Record<string, unknown> }[]
   { name: "examples", schema: { type: "string", examples: wideList((index) => `v${index}`) } },
 ];
 
-/** One component schema and one operation per index, all different. */
-function largeDocument(operationCount = OPERATION_COUNT): Record<string, unknown> {
-  const schemas: Record<string, unknown> = {};
-  const paths: Record<string, unknown> = {};
-  for (let index = 0; index < operationCount; index++) {
-    schemas[`Model${index}`] = {
-      type: "object",
-      required: ["id"],
-      properties: {
-        id: { type: "integer" },
-        tags: { type: "array", items: { type: "string", enum: ["a", "b"] } },
-      },
-    };
-    const content = { "application/json": { schema: { $ref: `#/components/schemas/Model${index}` } } };
-    paths[`/models${index}/{id}`] = {
-      get: {
-        operationId: `getModel${index}`,
-        parameters: [{ name: "id", in: "path", required: true, schema: { type: "integer" } }],
-        responses: { 200: { description: "OK", content } },
-      },
-    };
-  }
-  return documentWith(schemas, paths);
-}
-
-/** The transform of a document of `operationCount` operations, its steps counted. */
-async function countedTransform(operationCount: number, meter: CountingWorkMeter): Promise<void> {
-  const options = { silent: true };
-  const ports = { ...(await defaultGeneratorPorts(options)), workMeter: meter };
-  const document = largeDocument(operationCount) as unknown as OpenAPI3;
-  const { schema, ctx } = await createDocumentRun(document, options, ports);
-  transformSchema(schema, ctx);
-}
-
 describe("large documents", () => {
   it(
     "a document with thousands of operations and schemas generates and compiles",
     async () => {
-      const output = await generateCompiling(largeDocument());
+      const output = await generateCompiling(largeDocument(OPERATION_COUNT));
 
       expect(output).toContain(`Model${OPERATION_COUNT - 1}: {`);
     },
@@ -81,11 +46,13 @@ describe("large documents", () => {
   );
 
   it(
-    "transformSchema reads a document of more operations in linear steps",
-    async () => {
-      const { growth } = await stepGrowth(countedTransform, GROWTH_OPERATION_COUNT);
+    "openapiTS generates a document of more operations in linear steps",
+    async ({ signal }) => {
+      const scenario = { module: GROWTH_SCENARIOS, name: "largeDocumentRun" };
 
-      expect(growth).toBeLessThan(LINEAR_GROWTH_LIMIT);
+      const growth = await blockGrowth(scenario, GROWTH_OPERATION_COUNT, signal);
+
+      expect(superlinearSigns(growth)).toEqual([]);
     },
     HANG_GUARD_MS,
   );

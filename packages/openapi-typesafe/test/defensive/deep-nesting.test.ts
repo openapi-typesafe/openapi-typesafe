@@ -6,7 +6,6 @@ import ts from "typescript";
 import { describe, expect, it } from "vitest";
 import { defaultRedoclyConfig } from "../../src/api/default-ports.js";
 import { generateDeclarations } from "../../src/api/openapi-ts.js";
-import { NO_WORK_METER } from "../../src/domain/work-meter.js";
 import { astToString } from "../../src/index.js";
 import { RecordingLogger } from "../fakes/cli-dependencies.js";
 import { RecordingDeprecations } from "../fakes/recording-deprecations.js";
@@ -65,7 +64,6 @@ describe("deep nesting", () => {
       redoc: await defaultRedoclyConfig(),
       now: () => 0,
       files: { isFile: () => false },
-      workMeter: NO_WORK_METER,
     };
 
     const generation = generateDeclarations(deep as never, { silent: true }, ports);

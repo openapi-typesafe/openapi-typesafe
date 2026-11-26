@@ -94,7 +94,6 @@ function request(
   context: SchemaContext,
   call: TransformCall,
 ): SchemaRequest {
-  context.workMeter?.add(1);
   return {
     location,
     context,

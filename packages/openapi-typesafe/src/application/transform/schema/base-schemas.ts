@@ -14,7 +14,7 @@ const MAX_REF_HOPS = 32;
 /** What reading the bases needs: the document, the options, and the discriminators. */
 export type BaseContext = Pick<
   SchemaContext,
-  "refs" | "discriminators" | "options" | "baseReadings" | "workMeter"
+  "refs" | "discriminators" | "options" | "baseReadings"
 >;
 
 /**

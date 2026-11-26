@@ -4,25 +4,25 @@ import {
   countNodes,
   isAliasExpansionExcessive,
 } from "../../../src/domain/openapi/alias-expansion.js";
-import { CountingWorkMeter, GROWTH_FACTOR } from "../../fakes/counting-work-meter.js";
+import { BOMB_WIDTH, laughs } from "../../growth/text-scans.js";
+import {
+  executedBlocks,
+  GROWTH_FACTOR,
+  LINEAR_GROWTH_LIMIT,
+} from "../../support/executed-blocks.js";
 
-/** The levels of the smaller bomb; the larger has four times as many (`GROWTH_FACTOR`). */
-const BOMB_LEVELS = 4;
-const BOMB_WIDTH = 3;
 /**
- * The most the steps may grow from N to 4N levels. Each level stores one object of BOMB_WIDTH
- * children, so the read grows 4 times; one that expanded the bomb would grow 3^12 times.
+ * The levels of the smaller bomb; the larger has four times as many (`GROWTH_FACTOR`). Each
+ * level stores one object of BOMB_WIDTH children, so the read grows 4 times; one that expanded
+ * the bomb would grow 3^12 times.
  */
-const LEVEL_GROWTH_LIMIT = 6;
-
-/** A "billion laughs" value: each level holds the previous level `width` times. */
-function laughs(levels: number, width: number): unknown {
-  let level: unknown = Array(width).fill("lol");
-  for (let index = 1; index < levels; index++) {
-    level = Array(width).fill(level);
-  }
-  return level;
-}
+const BOMB_LEVELS = 4;
+const LAUGHS = {
+  module: new URL("../../growth/text-scans.ts", import.meta.url),
+  name: "laughsCount",
+};
+/** The counts decide the growth check, not the time; this bound only stops a hung run. */
+const HANG_GUARD_MS = 60_000;
 
 describe("countNodes", () => {
   it("countNodes of a tree without shared objects has equal stored and expanded counts", () => {
@@ -37,16 +37,22 @@ describe("countNodes", () => {
     expect(countNodes({ a: shared, b: shared })).toEqual({ stored: 3, expanded: 5 });
   });
 
-  it("countNodes reads a billion-laughs value in steps linear in its levels", () => {
-    const small = new CountingWorkMeter();
-    const large = new CountingWorkMeter();
+  it(
+    "countNodes reads a billion-laughs value in steps linear in its levels",
+    async ({ signal }) => {
+      const largeLevels = BOMB_LEVELS * GROWTH_FACTOR;
 
-    countNodes(laughs(BOMB_LEVELS, BOMB_WIDTH), small);
-    const counts = countNodes(laughs(BOMB_LEVELS * GROWTH_FACTOR, BOMB_WIDTH), large);
+      const [small = 0, large = 0] = await executedBlocks(
+        LAUGHS,
+        [BOMB_LEVELS, largeLevels],
+        signal,
+      );
 
-    expect(large.steps / small.steps).toBeLessThan(LEVEL_GROWTH_LIMIT);
-    expect(counts.expanded).toBeGreaterThan(large.steps);
-  });
+      expect(large / small).toBeLessThan(LINEAR_GROWTH_LIMIT);
+      expect(countNodes(laughs(largeLevels, BOMB_WIDTH)).expanded).toBeGreaterThan(large);
+    },
+    HANG_GUARD_MS,
+  );
 
   it("countNodes of a primitive is one node", () => {
     expect(countNodes("text")).toEqual({ stored: 1, expanded: 1 });

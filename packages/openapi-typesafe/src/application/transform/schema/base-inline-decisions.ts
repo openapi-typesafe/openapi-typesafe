@@ -56,7 +56,7 @@ function inlineDecision(base: BaseSchema, at: ValuesAt, request: SchemaRequest):
  * inline part.
  */
 export function firstInlineDecision(at: ValuesAt, request: SchemaRequest): Decision | null {
-  for (const base of partsOf(request.baseSchemas, true, request.context.workMeter)) {
+  for (const base of partsOf(request.baseSchemas, true)) {
     const decision = base.variant === null ? inlineDecision(base, at, request) : null;
     if (decision !== null) {
       return printedDecision(decision, at.values, request);
