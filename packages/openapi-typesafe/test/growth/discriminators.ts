@@ -43,6 +43,9 @@ function inheritedMembersSchemas(size: number): Record<string, unknown> {
  */
 function conflictingMembersSchemas(size: number): Record<string, unknown> {
   const names = Array.from({ length: size }, (_, at) => `Member${at}`);
+  // A new object per member: the run still patches the discriminator value into the schema object
+  // it was given (an open bug, fixed on its own), so one object shared by every member, as YAML
+  // anchors give, would print another member's value.
   const member = () => ({
     type: "object",
     properties: { kind: { type: "string", enum: ["other"] } },
