@@ -13,10 +13,11 @@ import {
   unreadCallSteps,
 } from "./make-expansions.js";
 import { allLines, makeFile } from "./make-file-lines.js";
-import type { MakefileSource, OffsetIn, SourceRead } from "./make-includes.js";
+import type { MakefileSource } from "./make-includes.js";
 import type { MakeAssignment } from "./make-lines.js";
 import type { MakeReading } from "./make-programs.js";
 import { itemsByRead, type ReadItems } from "./make-read-items.js";
+import type { OffsetIn, SourceRead } from "./make-source-reads.js";
 import { makeValues, replacesCommandLine } from "./make-values.js";
 import { assignmentReadings, exportedProgram, makefileVariables } from "./make-variables.js";
 import type { FileFindings } from "./makefile-reads.js";

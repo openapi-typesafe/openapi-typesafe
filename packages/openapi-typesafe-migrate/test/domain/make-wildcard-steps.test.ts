@@ -6,24 +6,36 @@ import { seededRandom } from "../support/seeded-random.js";
  * The wildcard matcher of make-wildcards.ts used to build a regular expression for each name.
  * These tests keep that builder as the oracle and want the same match on seeded names and
  * patterns, where the regular expression is valid (a reversed range such as `[z-a]` threw).
+ * The class forms that glob implementations read differently are unknown to both.
  */
 const SPECIAL_RE = /[.*+?^${}()|[\]\\/]/g;
 const literal = (char: string): string => char.replace(SPECIAL_RE, "\\$&");
+
+/** Thrown for a class form the matcher leaves unknown on purpose (`UNMODELLED_IN_CLASS`). */
+class UnmodelledForm extends Error {}
 
 function oracleClass(pattern: string, start: number): { source: string; next: number } | undefined {
   let index = start + 1;
   const isNegated = pattern[index] === "!" || pattern[index] === "^";
   index += isNegated ? 1 : 0;
-  const members: string[] = [pattern[index] === "]" ? "\\]" : ""];
-  index += pattern[index] === "]" ? 1 : 0;
+  if (pattern[index] === "]") {
+    throw new UnmodelledForm();
+  }
+  const members: string[] = [];
   for (; index < pattern.length && pattern[index] !== "]"; index++) {
     const char = pattern[index] as string;
     if (char === "/") {
       return undefined;
     }
+    if (char === "\\" || char === "[") {
+      throw new UnmodelledForm();
+    }
     members.push(char === "-" ? "-" : literal(char));
   }
   if (index >= pattern.length) {
+    if (/[*?[]/.test(pattern.slice(0, start) + pattern.slice(start + 1))) {
+      throw new UnmodelledForm();
+    }
     return undefined;
   }
   return { source: `[${isNegated ? "^/" : ""}${members.join("")}]`, next: index + 1 };
@@ -65,7 +77,10 @@ function oracleMatch(pattern: string, name: string): WildcardMatch | undefined {
       return { kind: "unknown" };
     }
     return { kind: "paths", paths: [byByte ? name : pattern] };
-  } catch {
+  } catch (error) {
+    if (error instanceof UnmodelledForm) {
+      return { kind: "unknown" };
+    }
     // A reversed range is a syntax error of the old regular expression: nothing to compare.
     return undefined;
   }

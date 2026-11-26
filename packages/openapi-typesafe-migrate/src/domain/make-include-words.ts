@@ -21,7 +21,20 @@ import { projectPathFrom } from "./relative-references.js";
  * `$(wildcard …)` gives the files of its words that exist (`-include $(wildcard .env)`). It is
  * read as its words: a word where no file is reads nothing, as for any include
  * (make-includes.ts), and a pattern matches as an include's own pattern does.
+ *
+ * Make reads the files of one wildcard in the order of its locale. Where that order is not the
+ * same in every locale, the files come in byte order with that group named (`unordered`), and
+ * make-include-order.ts decides whether their order can change what make reads.
  */
+
+/**
+ * The project paths of an include line in make's order, and the groups of them whose order
+ * depends on make's locale.
+ */
+export interface IncludedPaths {
+  readonly paths: readonly string[];
+  readonly unordered: readonly (readonly string[])[];
+}
 
 /** Where make reads an include line: its folder, the folders on disk, and the values there. */
 export interface IncludePlace {
@@ -67,11 +80,11 @@ function withWildcardWords(text: string): string {
   return parts.join("");
 }
 
-/** The project paths an include line names, in make's order, or undefined when one is unknown. */
+/** The project paths an include line names (`IncludedPaths`), or undefined when one is unknown. */
 export function includedProjectPaths(
   words: readonly MakeWord[],
   place: IncludePlace,
-): string[] | undefined {
+): IncludedPaths | undefined {
   const written = withWildcardWords(words.map(({ text }) => text).join(WORD_SEPARATOR));
   const expanded = written.includes(DOLLAR) ? expandedText(written, place.valueTexts()) : written;
   const paths = (expanded ?? "")
@@ -91,6 +104,12 @@ export function includedProjectPaths(
   );
   const pending = matches.flatMap((match) => (match.kind === "pending" ? match.folders : []));
   place.requestFolders(pending);
-  const found = matches.flatMap((match) => (match.kind === "paths" ? match.paths : []));
-  return matches.every((match) => match.kind === "paths") ? found : undefined;
+  const known = matches.flatMap((match) =>
+    match.kind === "paths" || match.kind === "unordered" ? [match] : [],
+  );
+  if (known.length < matches.length) {
+    return undefined;
+  }
+  const unordered = known.flatMap((match) => (match.kind === "unordered" ? [match.paths] : []));
+  return { paths: known.flatMap((match) => match.paths), unordered };
 }

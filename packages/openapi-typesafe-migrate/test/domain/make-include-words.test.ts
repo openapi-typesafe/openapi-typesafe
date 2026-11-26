@@ -9,6 +9,7 @@ import {
   hasWildcard,
   matchWildcard,
   UNREADABLE_FOLDER,
+  type WildcardMatch,
 } from "../../src/domain/make-wildcards.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
@@ -18,6 +19,10 @@ const use = (name: string): string => ["$(", name, ")"].join("");
 
 /** The text of each variable at the end of a Makefile, as an include line reads it. */
 const textsOf = (text: string) => includeValues()({ text, fileStarts: new Set() });
+
+/** The paths of a match whose files are known, in whichever order make reads them. */
+const pathsOf = (match: WildcardMatch) =>
+  match.kind === "paths" || match.kind === "unordered" ? match.paths : match.kind;
 
 /** The files on disk that a wildcard matches, as a list of paths. */
 const matched = (pattern: string, onDisk: readonly string[], special: readonly string[] = []) =>
@@ -37,7 +42,6 @@ describe("matchWildcard", () => {
   it.each([
     ["mk/[ab].mk", ["mk/a.mk", "mk/b.mk"]],
     ["mk/[^a-zé].mk", ["mk/[^a-zé].mk"]],
-    ["mk/[]a].mk", ["mk/a.mk"]],
     ["mk/.*.mk", ["mk/.hidden.mk"]],
     ["*/[ab].mk", ["mk/a.mk", "mk/b.mk"]],
     ["mk/*/*.mk", ["mk/sub/c.mk"]],
@@ -46,16 +50,14 @@ describe("matchWildcard", () => {
     ["mk[/]a.mk", ["mk[/]a.mk"]],
     ["none/*.mk", ["none/*.mk"]],
   ])("matchWildcard matches %s as make's glob does", (pattern, paths) => {
-    expect(matched(pattern, listed)).toEqual({ kind: "paths", paths });
+    expect(pathsOf(matched(pattern, listed))).toEqual(paths);
   });
 
   it("matchWildcard sorts names whose order is the same in every locale", () => {
-    const onDisk = ["mk/b.mk", "mk/a2.mk", "mk/a1.mk", "mk/C.mk", "mk/D.mk"];
+    const onDisk = ["mk/b.mk", "mk/a2.mk", "mk/a10.mk", "mk/C.mk", "mk/D.mk"];
 
-    const paths = ["mk/C.mk", "mk/D.mk"];
-    expect(matched("mk/[A-Z].mk", onDisk)).toEqual({ kind: "paths", paths });
-    const lower = ["mk/a1.mk", "mk/a2.mk", "mk/b.mk"];
-    expect(matched("mk/[ab]*.mk", onDisk)).toEqual({ kind: "paths", paths: lower });
+    const paths = ["mk/a10.mk", "mk/a2.mk"];
+    expect(matched("mk/a*.mk", onDisk)).toEqual({ kind: "paths", paths });
   });
 
   it.each([
@@ -76,6 +78,22 @@ describe("matchWildcard", () => {
     expect(matched(pattern, onDisk, special)).toEqual({ kind: "unknown" });
   });
 
+  it.each([
+    ["an unclosed [ with a *", "mk/[a*.mk"],
+    ["an unclosed [ after a ?", "mk/?[a.mk"],
+    ["a POSIX class", "mk/[[:alpha:]].mk"],
+    ["a collating symbol", "mk/[[.a.]].mk"],
+    ["an escaped ] in a class", "mk/[\\]].mk"],
+    ["an escaped - in a class", "mk/[a\\-z].mk"],
+    ["a ] first in a class", "mk/[]a].mk"],
+    ["a ] first in a negated class", "mk/[!]].mk"],
+  ])(
+    "matchWildcard does not know what %s matches, as glob implementations differ",
+    (_, pattern) => {
+      expect(matched(pattern, ["mk/a.mk", "mk/].mk"])).toEqual({ kind: "unknown" });
+    },
+  );
+
   it("matchWildcard matches a non-ASCII name that each way of matching agrees on", () => {
     const onDisk = ["mk/a.mk", "mk/é.mk", "mk/é/c.mk"];
 
@@ -87,7 +105,7 @@ describe("matchWildcard", () => {
   it.each([
     ["digits", ["mk/9.mk", "mk/10.mk"], ["mk/10.mk", "mk/9.mk"]],
     ["one name the start of the other", ["mk/ab", "mk/a"], ["mk/a", "mk/ab"]],
-    ["upper-case letters", ["mk/Zed.mk", "mk/Abc.mk"], ["mk/Abc.mk", "mk/Zed.mk"]],
+    ["digits after the same letters", ["mk/ab2", "mk/ab1"], ["mk/ab1", "mk/ab2"]],
   ])("matchWildcard sorts names that differ first in %s", (_, onDisk, paths) => {
     expect(matched("mk/*", onDisk)).toEqual({ kind: "paths", paths });
   });
@@ -97,20 +115,27 @@ describe("matchWildcard", () => {
     ["a letter and a dot", ["mk/ab.mk", "mk/a.mk"]],
     ["one letter in two cases", ["mk/b.mk", "mk/B.mk"]],
     ["a letter and a digit", ["mk/a.mk", "mk/1.mk"]],
-  ])("matchWildcard does not know the order of names that differ first in %s", (_, onDisk) => {
-    expect(matched("mk/*", onDisk)).toEqual({ kind: "unknown" });
-  });
+    // Lithuanian sorts y before j, Estonian z before t, Czech ch after h, and most locales
+    // B after a.
+    ["two lower-case letters", ["mk/y.mk", "mk/j.mk"]],
+    ["two letters in different cases", ["mk/a.mk", "mk/B.mk"]],
+    ["two upper-case letters", ["mk/Z.mk", "mk/T.mk"]],
+  ])(
+    "matchWildcard gives names that differ first in %s in an order make's locale sets",
+    (_, onDisk) => {
+      expect(matched("mk/*", onDisk)).toEqual({ kind: "unordered", paths: [...onDisk].sort() });
+    },
+  );
 
   it.each([
-    ["a non-ASCII name", listed],
+    ["a non-ASCII name", ["mk/é.mk", "mk/f.mk"]],
     ["names that differ in case", ["mk/B.mk", "mk/a.mk"]],
     ["a name and its start with a digit", ["mk/a.mk", "mk/a1.mk"]],
-  ])("matchWildcard does not know the order make reads %s in", (_, onDisk) => {
-    expect(matched("mk/*.mk", onDisk)).toEqual({ kind: "unknown" });
+  ])("matchWildcard gives %s in an order make's locale sets", (_, onDisk) => {
+    expect(matched("mk/*.mk", onDisk)).toEqual({ kind: "unordered", paths: [...onDisk].sort() });
   });
 
   it.each([
-    ["mk/[]x].mk", ["mk/].mk"], ["mk/].mk"]],
     ["mk/[a.mk", ["mk/a"], ["mk/[a.mk"]],
     ["mk/\\*.mk", ["mk/*.mk", "mk/a.mk"], ["mk/*.mk"]],
     ["mk?a.mk", ["mk/a.mk"], ["mk?a.mk"]],
@@ -123,7 +148,7 @@ describe("matchWildcard", () => {
     ["a folder", "mk/*", ["mk/a.mk", "mk/sub/c.mk"], [], ["mk/a.mk", "mk/sub"]],
     ["no special entry it does not match", "mk/*.mk", ["mk/a.mk"], ["mk/fifo"], ["mk/a.mk"]],
   ])("matchWildcard gives %s that the last name matches", (_, pattern, onDisk, special, paths) => {
-    expect(matched(pattern, onDisk, special)).toEqual({ kind: "paths", paths });
+    expect(pathsOf(matched(pattern, onDisk, special))).toEqual(paths);
   });
 
   it("matchWildcard knows no files when a link matches a folder name", () => {
@@ -224,7 +249,19 @@ describe("includedProjectPaths", () => {
       place(text, ["mk/a.mk"]),
     );
 
-    expect(paths).toEqual(["mk/a.mk", "api/b.mk", "api/c.mk"]);
+    expect(paths).toEqual({ paths: ["mk/a.mk", "api/b.mk", "api/c.mk"], unordered: [] });
+  });
+
+  it("includedProjectPaths names the files of a wildcard whose order make's locale sets", () => {
+    const paths = includedProjectPaths(
+      wordsOf("include b.mk ../mk/*.mk"),
+      place("", ["mk/B.mk", "mk/a.mk"]),
+    );
+
+    expect(paths).toEqual({
+      paths: ["api/b.mk", "mk/B.mk", "mk/a.mk"],
+      unordered: [["mk/B.mk", "mk/a.mk"]],
+    });
   });
 
   it.each([
@@ -267,6 +304,9 @@ describe("includedProjectPaths", () => {
       },
     };
 
-    expect(includedProjectPaths(wordsOf("include a.mk"), failing)).toEqual(["a.mk"]);
+    expect(includedProjectPaths(wordsOf("include a.mk"), failing)).toEqual({
+      paths: ["a.mk"],
+      unordered: [],
+    });
   });
 });

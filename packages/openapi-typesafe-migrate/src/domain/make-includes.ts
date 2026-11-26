@@ -1,9 +1,11 @@
 import type { MakefileText } from "./make-file-lines.js";
+import { type GroupFile, isGroupOrderFree } from "./make-include-order.js";
 import { type IncludeValues, includeValues } from "./make-include-values.js";
 import { includedProjectPaths } from "./make-include-words.js";
 import { makeText } from "./make-line-ends.js";
 import { type MakeInclude, readMakeLines } from "./make-lines.js";
 import { mayBeMade } from "./make-remade-files.js";
+import { type SourceRead, sourceReads, type TextPart } from "./make-source-reads.js";
 import type { FolderEntriesAt } from "./make-wildcards.js";
 
 /**
@@ -14,7 +16,9 @@ import type { FolderEntriesAt } from "./make-wildcards.js";
  * keep their offsets through `ownOffset`, and each read of an included file through `readsOf`,
  * so that file is migrated with the values of the Makefile that includes it. The files of a line
  * are found as make finds them (make-include-words.ts): its references expanded with the values
- * of the text before it, its wildcards matched against the folders on disk. A line with a word
+ * of the text before it, its wildcards matched against the folders on disk; files whose order
+ * depends on make's locale and can change what it reads leave the line unread
+ * (make-include-order.ts). A line with a word
  * the tool cannot know, a path outside the project, or a file the project does not have is not
  * read: such a file may set any variable, so the values after it may come from outside
  * (make-values.ts), and the Makefile reads files the tool does not know (`hasUnreadInclude`).
@@ -38,19 +42,6 @@ const BLANK = " ";
 /** The folder of a project path, `""` for the project folder. */
 export const folderOf = (path: string): string =>
   path.split(SEPARATOR).slice(0, -1).join(SEPARATOR);
-
-/** A part of the joined text: from the Makefile itself, or from a file it includes. */
-interface TextPart {
-  readonly text: string;
-  /** Where the part starts in the text of the file it comes from, as make reads that text. */
-  readonly originStart: number;
-  /** Where an offset of the file's text as make reads it is written in the file. */
-  readonly writtenOffset: (offset: number) => number;
-  /** The file the part comes from: the Makefile is `""`. */
-  readonly origin: string;
-  /** Which read of a file the part belongs to: a file included twice is read twice. */
-  readonly read: number;
-}
 
 /** What splicing the includes of a Makefile builds, in the order make reads it. */
 interface SpliceContext {
@@ -105,7 +96,7 @@ function includedTexts(include: MakeInclude, context: SpliceContext, seen: reado
     },
     valueTexts: () => context.values(context.joined),
   });
-  const found = (paths ?? []).flatMap((path) => {
+  const found = (paths?.paths ?? []).flatMap((path) => {
     context.requested.add(path);
     if (isPassedOver(path, context.files)) {
       context.passedOver.add(path);
@@ -114,7 +105,15 @@ function includedTexts(include: MakeInclude, context: SpliceContext, seen: reado
     const text = seen.includes(path) ? undefined : context.files.includedText(path);
     return [text === undefined ? undefined : { path, text }];
   });
-  return paths !== undefined && found.every((one) => one !== undefined) ? found : undefined;
+  if (paths === undefined || found.some((one) => one === undefined)) {
+    return undefined;
+  }
+  const read = found as GroupFile[];
+  const isOrderFree = paths.unordered.every((group) => {
+    const inGroup = new Set(group);
+    return isGroupOrderFree(read.filter((file) => inGroup.has(file.path)));
+  });
+  return isOrderFree ? read : undefined;
 }
 
 /** Put the parts of a text, with its read includes, in `context`; `seen` stops a cycle. */
@@ -147,16 +146,6 @@ function spliceParts(written: string, context: SpliceContext, seen: readonly str
   addPart(context, own(copiedUpTo, text.length));
 }
 
-/** The offset in one read of a file of an offset of the joined text, or undefined. */
-export type OffsetIn = (offset: number) => number | undefined;
-
-/** One read of a file in the joined text: its number, and the offsets of the file's text. */
-export interface SourceRead {
-  /** The number of the read: 0 for the Makefile itself, one more for each include read. */
-  readonly id: number;
-  readonly offsetIn: OffsetIn;
-}
-
 /** A Makefile read with the files it includes: the joined text, and where each file's parts are. */
 export interface MakefileSource extends MakefileText {
   /** The Makefile's own text in the joined text. */
@@ -171,59 +160,6 @@ export interface MakefileSource extends MakefileText {
   readonly requestedFolders: ReadonlySet<string>;
   /** Whether an include line names a file the tool does not read, or one it cannot know. */
   readonly hasUnreadInclude: boolean;
-}
-
-/** Where a part is in the joined text. */
-interface Segment {
-  readonly start: number;
-  readonly end: number;
-  readonly part: TextPart;
-}
-
-/** The last segment that starts at or before `at`, by binary search over the ordered segments. */
-function segmentAt(ofRead: readonly Segment[], at: number): Segment | undefined {
-  let low = 0;
-  let high = ofRead.length;
-  while (low < high) {
-    const middle = (low + high) >>> 1;
-    if ((ofRead[middle]?.start ?? 0) <= at) {
-      low = middle + 1;
-    } else {
-      high = middle;
-    }
-  }
-  return ofRead[low - 1];
-}
-
-/** The segment that holds `at`, among segments in the order of the joined text, or undefined. */
-function segmentHolding(segments: readonly Segment[], at: number): Segment | undefined {
-  const found = segmentAt(segments, at);
-  return found === undefined || at >= found.end ? undefined : found;
-}
-
-/**
- * The offsets that the segments of one read give, in the text of the file it reads. The
- * segments are in the order of the joined text, so each offset is found by binary search.
- */
-function sourceRead(id: number, ofRead: readonly Segment[]): SourceRead {
-  const offsetIn: OffsetIn = (at) => {
-    const found = segmentHolding(ofRead, at);
-    return found?.part.writtenOffset(found.part.originStart + at - found.start);
-  };
-  return { id, offsetIn };
-}
-
-/** The segments of each read, by the file it reads, in the order of the joined text. */
-function segmentsByRead(segments: readonly Segment[]) {
-  const byOrigin = new Map<string, Map<number, Segment[]>>();
-  for (const segment of segments) {
-    const { origin, read } = segment.part;
-    const reads = byOrigin.get(origin) ?? new Map<number, Segment[]>();
-    const ofRead = reads.get(read) ?? [];
-    ofRead.push(segment);
-    byOrigin.set(origin, reads.set(read, ofRead));
-  }
-  return byOrigin;
 }
 
 /**
@@ -266,23 +202,9 @@ function remadeFiles({ passedOver, joined, folder, files }: SpliceContext): Read
 
 /** The source that splicing built. */
 function sourceOf(context: SpliceContext): MakefileSource {
-  const { parts } = context;
-  const segments: Segment[] = [];
-  let offset = 0;
-  for (const part of parts) {
-    segments.push({ start: offset, end: offset + part.text.length, part });
-    offset += part.text.length;
-  }
-  const byOrigin = segmentsByRead(segments);
-  const readsOf = (origin: string) => [...(byOrigin.get(origin)?.entries() ?? [])];
   return {
     ...context.joined,
-    own: sourceRead(
-      0,
-      readsOf("").flatMap(([, ofRead]) => ofRead),
-    ),
-    readsOf: (path) => readsOf(path).map(([id, ofRead]) => sourceRead(id, ofRead)),
-    readAt: (offset) => segmentHolding(segments, offset)?.part.read,
+    ...sourceReads(context.parts),
     requestedPaths: context.requested,
     requestedFolders: context.requestedFolders,
     hasUnreadInclude: context.unread.hasInclude,

@@ -66,7 +66,7 @@ describe("migrateProject and the files an include names by a wildcard or a varia
     [
       "a nested wildcard",
       "include mk/*.mk",
-      { "mk/a.mk": lines("include mk/b*.mk"), "mk/b1.mk": GEN_TOOL },
+      { "mk/1.mk": lines("include mk/2*.mk"), "mk/21.mk": GEN_TOOL },
     ],
   ])("migrateProject renames the flags after a file that %s names", async (_, include, files) => {
     const result = await migrated({ Makefile: `${include}\n${GEN_RECIPE}`, ...files });
@@ -77,8 +77,8 @@ describe("migrateProject and the files an include names by a wildcard or a varia
   it("migrateProject keeps the flags when a later file of a wildcard sets another program", async () => {
     const project = {
       Makefile: `include mk/*.mk\n${GEN_RECIPE}`,
-      "mk/a.mk": GEN_TOOL,
-      "mk/b.mk": lines("GEN := grep"),
+      "mk/1.mk": GEN_TOOL,
+      "mk/2.mk": lines("GEN := grep"),
     };
 
     const result = await migrated(project);
