@@ -46,8 +46,15 @@ flag whose URL does not parse (`http://[::1/x`, `C://[::1/x`) now fails with
 `CLI_LOCATION_INVALID`, names the flag and hides the secrets, as the schema argument does:
 
 - `--redocly` (before: `CLI_CONFIG_NOT_FOUND`);
-- `--local-ref-root` (before: `CLI_FLAG_INVALID`);
+- `--local-ref-root` (before: `CLI_FLAG_INVALID`) and an API's `localRefRoot` (before:
+  `CLI_CONFIG_INVALID`);
 - `-o` and an API's `output` (before: `CLI_OUTPUT_INVALID`).
+
+The schema argument, stdin and an API's `root` written as a one-letter URL that does not parse
+(`C://u:pass@[::1/x`) now fail with `CLI_LOCATION_INVALID` (exit code 2), the drive hint and the
+user info hidden; before, they failed with `SCHEMA_LOAD_FAILED` (exit code 3) and showed `u:pass`.
+In `openapiTS()`, such a string, stream or `Buffer` source (`SCHEMA_SOURCE_INVALID`) and such a
+`cwd` or `localRefRoot` option (`OPTION_INVALID`) now give the drive hint too.
 
 A URL that parses but names no fit location still fails with the flag's own code. A refused schema
 URL shows as it was written, its scheme in the case the user wrote it (`S3://…`), as a refused

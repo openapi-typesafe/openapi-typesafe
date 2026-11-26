@@ -90,6 +90,24 @@ describe("x-openapi-ts settings", () => {
     },
   );
 
+  it.each([
+    ["local-ref-root", "http://u:SECRET@[::1/x", "http://***@[::1/x is not a valid URL"],
+    [
+      "localRefRoot",
+      "C://u:SECRET@[::1/x",
+      "C://***@[::1/x is not a valid URL. A Windows path has one slash after its drive: " +
+        "C:/specs/a.yaml or file:///C:/specs/a.yaml",
+    ],
+  ])("runCli with %s %j that does not parse fails with CLI_LOCATION_INVALID", async (key, root, shown) => {
+    const cli = cliWithApi({ [key]: root });
+    cli.files.files.set(CONFIG_PATH, "apis: {}");
+
+    expect(await runCli([], cli.deps)).toBe(2);
+
+    expect(cli.logger.messages("error")).toEqual([`API api: \`${key}\` ${shown} (CLI_LOCATION_INVALID)`]);
+    expect(cli.generator.calls).toEqual([]);
+  });
+
   it("runCli resolves a root and output of file: with an empty path to the config file's folder", async () => {
     const cli = createFakeCli();
     const apis = { api: { root: "file:", "x-openapi-ts": { output: "file:?x" } } };
@@ -149,17 +167,6 @@ describe("x-openapi-ts settings", () => {
 
   it("runCli with a local-ref-root file: URL that names no local path exits with 2 before generating", async () => {
     const cli = cliWithApi({ "local-ref-root": "file:///a%2Fb/" });
-
-    expect(await runCli([], cli.deps)).toBe(2);
-
-    expect(cli.logger.messages("error")).toEqual([
-      "API api: `local-ref-root` in x-openapi-ts must be a directory path or a file: URL of a local directory (CLI_CONFIG_INVALID)",
-    ]);
-    expect(cli.generator.calls).toEqual([]);
-  });
-
-  it("runCli with a local-ref-root that is not a valid URL fails with CLI_CONFIG_INVALID", async () => {
-    const cli = cliWithApi({ "local-ref-root": "http://[::1/y" });
 
     expect(await runCli([], cli.deps)).toBe(2);
 
