@@ -101,6 +101,12 @@ function nestedUnionsSchemas(depth: number): Record<string, unknown> {
   return { N: node };
 }
 
+/** One place: a value list in its `allOf` next to a union of `size` inline variants. */
+function wideUnionSchemas(size: number): Record<string, unknown> {
+  const variants = Array.from({ length: size }, (_, index) => modeOf({ enum: [`v${index}`, "a"] }));
+  return { P: { allOf: [modeOf({ enum: ["a"] })], oneOf: variants } };
+}
+
 /** The types the generator prints for these schemas. */
 export async function generated(
   schemas: Record<string, unknown>,
@@ -120,5 +126,6 @@ export const unionDiamond = (size: number) => generated(unionDiamondSchemas(size
 export const unionsDiamond = (size: number) => generated(unionsDiamondSchemas(size));
 export const closedDiamond = (size: number) => generated(closedDiamondSchemas(size));
 export const nestedUnions = (size: number) => generated(nestedUnionsSchemas(size));
+export const wideUnion = (size: number) => generated(wideUnionSchemas(size));
 /** Twice the schemas is about four times the document: each schema lists all the others. */
 export const denseCycle = (size: number) => generated(denseCycleSchemas(Math.round(Math.sqrt(size))));

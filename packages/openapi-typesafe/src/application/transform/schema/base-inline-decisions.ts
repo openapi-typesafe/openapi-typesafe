@@ -1,9 +1,9 @@
 import type { ValueForm } from "./base-alternatives.js";
 import { type Decision, decisionAt, decisionOf } from "./base-decision-at.js";
 import { partsOf } from "./base-parts.js";
-import type { BaseSchema, InlineRank } from "./base-types.js";
+import type { BaseSchema, InlineCandidates, InlineRank } from "./base-types.js";
 import { OWN, type ValueTarget } from "./base-value-targets.js";
-import { isLaterThan } from "./inline-ranks.js";
+import { compareRanks, isLaterThan } from "./inline-ranks.js";
 import type { SchemaRequest } from "./schema-rule.js";
 
 /**
@@ -50,19 +50,85 @@ function inlineDecision(base: BaseSchema, at: ValuesAt, request: SchemaRequest):
   );
 }
 
+/** The later of two ranks; null is before every rank. */
+function laterRank(first: InlineRank | null, second: InlineRank | null): InlineRank | null {
+  if (first === null || second === null) {
+    return first ?? second;
+  }
+  return compareRanks(second, first) > 0 ? second : first;
+}
+
+/**
+ * The inline parts that type the values in another form (`InlineCandidates`). A part that
+ * decides at any rank ends the list: a literal takes every part's form, and a part that lists a
+ * value in a `$ref` variant decides it at any rank (`inlineDecision`).
+ */
+function readInlineCandidates(at: ValuesAt, request: SchemaRequest): InlineCandidates {
+  const bases: BaseSchema[] = [];
+  const latest: (InlineRank | null)[] = [];
+  for (const base of partsOf(request.baseSchemas, true)) {
+    const decision = base.variant === null ? decisionAt(base, at.values, at.form, request) : null;
+    if (decision === null) {
+      continue;
+    }
+    bases.push(base);
+    latest.push(laterRank(latest.at(-1) ?? null, base.inline?.rank ?? null));
+    if (at.form === "literal" || decision.targets.some(isOwnLocated)) {
+      break;
+    }
+  }
+  return { bases, latest };
+}
+
+/**
+ * The inline candidates of the place's list for the values, read once per list, values and form:
+ * each union variant of a place reads them at its own rank, so a walk over every part per variant
+ * would cost the square of a wide union.
+ */
+function inlineCandidatesOf(at: ValuesAt, request: SchemaRequest): InlineCandidates {
+  const memo = request.context.baseReadings?.inlineCandidates;
+  const key = JSON.stringify([at.form, at.values]);
+  const known = memo?.get(request.baseSchemas)?.get(key);
+  if (known !== undefined) {
+    return known;
+  }
+  const found = readInlineCandidates(at, request);
+  const byKey = memo?.get(request.baseSchemas) ?? new Map<string, InlineCandidates>();
+  byKey.set(key, found);
+  memo?.set(request.baseSchemas, byKey);
+  return found;
+}
+
+/**
+ * The candidate that may decide at a rank: the first later than it (a binary search over the
+ * latest ranks, which only grow), else the last. The last decides there only where it decides at
+ * any rank (`inlineDecision`); else no candidate decides, as none is later.
+ */
+function decidingBase(candidates: InlineCandidates, rank: InlineRank): BaseSchema | null {
+  const { bases, latest } = candidates;
+  let low = 0;
+  let high = bases.length;
+  while (low < high) {
+    const middle = Math.floor((low + high) / 2);
+    const at = latest[middle] ?? null;
+    if (at !== null && compareRanks(at, rank) > 0) {
+      high = middle;
+    } else {
+      low = middle + 1;
+    }
+  }
+  return bases[low] ?? bases.at(-1) ?? null;
+}
+
 /**
  * The first inline part that decides the form of values at a rank, as the values print there
  * (`printedDecision`). A union variant decides as a variant (`variantDecisions`), never as an
  * inline part.
  */
 export function firstInlineDecision(at: ValuesAt, request: SchemaRequest): Decision | null {
-  for (const base of partsOf(request.baseSchemas, true)) {
-    const decision = base.variant === null ? inlineDecision(base, at, request) : null;
-    if (decision !== null) {
-      return printedDecision(decision, at.values, request);
-    }
-  }
-  return null;
+  const base = decidingBase(inlineCandidatesOf(at, request), at.rank);
+  const decision = base === null ? null : inlineDecision(base, at, request);
+  return decision === null ? null : printedDecision(decision, at.values, request);
 }
 
 /**

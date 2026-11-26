@@ -23,6 +23,7 @@ export function createBaseReadings(): BaseReadings {
     parts: new Map(),
     steps: new WeakMap(),
     decisions: new WeakMap(),
+    inlineCandidates: new WeakMap(),
     variantSegments: new Map(),
   };
 }

@@ -8,7 +8,7 @@ import { blockGrowth, LINEAR_GROWTH_LIMIT, SQUARE_GROWTH_LIMIT, superlinearSigns
  * others) once took time exponential in their size, with or without `--enum`. A linear chain
  * (each schema an `allOf` of the one before and a property of its own) took time quadratic in
  * its length: every place read every schema below it, and a chain of unions copied the variant
- * groups below each place.
+ * groups below each place. A wide union next to a value list read every part once per variant.
  * A diamond closed into a cycle shares no list between places, so each read must still meet each
  * schema once. The work is the blocks of the sources a whole run executes (`executed-blocks.ts`),
  * not a time: a count is the same on a busy machine.
@@ -22,6 +22,7 @@ const DIAMOND_LEVELS = 12;
 /** The schemas of the smaller dense cycle, squared: its document grows with the square. */
 const CYCLE_SIZE = 36;
 const NESTED_DEPTH = 6;
+const WIDE_UNION_VARIANTS = 1000;
 /**
  * The counts decide these tests, not the time; this bound only stops a hung run. Each test runs
  * a child process for a few seconds on an idle machine, and several times that under load.
@@ -73,6 +74,10 @@ describe("allOf bases reading work", { timeout: HANG_GUARD_MS }, () => {
 
   it("openapiTS reads unions nested in unions in steps square in the depth", async ({ signal }) => {
     expect((await growthOf("nestedUnions", NESTED_DEPTH, signal)).ratio).toBeLessThan(SQUARE_GROWTH_LIMIT);
+  });
+
+  it("openapiTS reads a wide union next to a value list under --enum in linear steps", async ({ signal }) => {
+    expect(await signsOf("wideUnion", WIDE_UNION_VARIANTS, signal)).toEqual([]);
   });
 
   it("openapiTS types every schema of the shapes it counts", async () => {

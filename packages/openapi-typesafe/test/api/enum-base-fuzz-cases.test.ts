@@ -88,3 +88,33 @@ describe("--enum fuzz cases of retyped union variants", () => {
     expect(typeErrorsOf(`${output}\n${admitsCheck("T0", ["a", "b"])}`)).toEqual([]);
   });
 });
+
+/**
+ * Review round 6: the inline parts that type a place's values are read once per list, values and
+ * form (`InlineCandidates`). A differential fuzz run found where each part of that key matters.
+ */
+const withM = (m: unknown) => ({ properties: { m } });
+
+/** A const item after a union item: its literal form finds the enum the middle item prints. */
+const CONST_AFTER_UNION = {
+  T5: { allOf: [withM({ anyOf: [{ enum: ["a"] }] }), withM({ enum: ["a"] }), withM({ const: "a" })] },
+};
+
+/** A union item whose variants list a value the first item's enum types, and one it does not. */
+const UNION_AFTER_ENUM = {
+  T0: { allOf: [withM({ enum: ["b"] }), withM({ oneOf: [{ const: "a" }, { enum: ["b", null] }] })] },
+};
+
+describe("--enum inline parts read once per list, values and form", () => {
+  it("openapiTS types an item's const by the enum a later item prints, not by a union item's variant", async () => {
+    const output = await generate(CONST_AFTER_UNION, {});
+
+    expect(output).toContain("/** @constant */\n            m?: T5M;");
+  });
+
+  it("openapiTS types each variant's values by the item that types those values", async () => {
+    const output = await generate(UNION_AFTER_ENUM, {});
+
+    expect(output).toContain('m?: "a" | (T0M | null);');
+  });
+});

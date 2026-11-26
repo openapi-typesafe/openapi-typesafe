@@ -66,3 +66,14 @@ export type BasePart = BaseSchema | BaseParts;
 export interface VariantSegments {
   readonly items: readonly (VariantSegments | BaseSchema)[];
 }
+
+/**
+ * The inline parts of a list that type some values in another form (`firstInlineDecision`), in
+ * part order, up to the first that decides at any rank. `latest` holds the latest rank among the
+ * parts up to each index (null while none has a rank), so the first part later than a rank is
+ * found by a binary search.
+ */
+export interface InlineCandidates {
+  readonly bases: readonly BaseSchema[];
+  readonly latest: readonly (InlineRank | null)[];
+}
