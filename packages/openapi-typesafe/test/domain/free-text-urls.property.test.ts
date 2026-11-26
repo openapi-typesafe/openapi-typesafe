@@ -2,8 +2,8 @@ import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import { ERROR_CODES, OpenAPITypesafeError } from "../../src/domain/errors.js";
 import { redactUrlSecrets, scannedUrlSecretRanges } from "../../src/domain/free-text-urls.js";
-import { applyHiddenRanges } from "../../src/domain/hidden-ranges.js";
 import { hasUrlScheme } from "../../src/domain/location-text.js";
+import { redactedText, ScannedText } from "../../src/domain/scanned-text.js";
 import { missedUrlSecretRanges } from "../../src/domain/url-secret-backstop.js";
 
 /**
@@ -237,8 +237,8 @@ describe("redactUrlSecrets (property)", () => {
 
     for (let count = 0; count < MESSAGES; count++) {
       const message = count % 2 === 0 ? messageOf(random) : writtenMessageOf(random).url;
-      const shown = applyHiddenRanges(message, scannedUrlSecretRanges(message));
-      if (missedUrlSecretRanges(shown).length > 0) {
+      const shown = redactedText(message, scannedUrlSecretRanges);
+      if (missedUrlSecretRanges(new ScannedText(shown)).length > 0) {
         missed.push(`${JSON.stringify(message)} -> ${JSON.stringify(shown)}`);
       }
     }

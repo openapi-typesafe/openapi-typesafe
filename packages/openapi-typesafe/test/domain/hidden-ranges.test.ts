@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { applyHiddenRanges, mergedRanges, rangesBefore } from "../../src/domain/hidden-ranges.js";
+import { type HiddenRange, mergedRanges, rangesBefore } from "../../src/domain/hidden-ranges.js";
+import { type ScannedList, ScannedText } from "../../src/domain/scanned-text.js";
+
+/** The ranges as the counted list that `rangesBefore` reads. */
+function listOf(ranges: readonly HiddenRange[]): ScannedList<HiddenRange> {
+  return new ScannedText("").listOf(ranges);
+}
 
 describe("hidden ranges", () => {
   it("mergedRanges sorts the ranges and joins the ones that overlap", () => {
@@ -42,15 +48,6 @@ describe("hidden ranges", () => {
     ]);
   });
 
-  it("applyHiddenRanges replaces each range with ***, an empty one too", () => {
-    const ranges = [
-      { start: 1, end: 3 },
-      { start: 5, end: 5 },
-    ];
-
-    expect(applyHiddenRanges("abcdefg", ranges)).toBe("a***de***fg");
-  });
-
   it("rangesBefore reads ranges of the made text as ranges of the text before", () => {
     // "abXYZWcd" with [2, 6) hidden shows "ab***cd".
     const ranges = [{ start: 2, end: 6 }];
@@ -60,7 +57,7 @@ describe("hidden ranges", () => {
       { start: 5, end: 7 },
     ];
 
-    expect(rangesBefore(ranges, shownRanges)).toEqual([
+    expect(rangesBefore(listOf(ranges), shownRanges)).toEqual([
       { start: 0, end: 1 },
       { start: 2, end: 6 },
       { start: 6, end: 8 },
@@ -75,12 +72,12 @@ describe("hidden ranges", () => {
     // "abXYZWcEFg" shows "ab***c***g": [4, 6) starts in the first *** and ends in the second.
     const shownRanges = [{ start: 4, end: 7 }];
 
-    expect(rangesBefore(ranges, shownRanges)).toEqual([{ start: 2, end: 9 }]);
+    expect(rangesBefore(listOf(ranges), shownRanges)).toEqual([{ start: 2, end: 9 }]);
   });
 
   it("rangesBefore reads a range that ends where a *** starts as ending before it", () => {
     const ranges = [{ start: 2, end: 6 }];
 
-    expect(rangesBefore(ranges, [{ start: 1, end: 2 }])).toEqual([{ start: 1, end: 2 }]);
+    expect(rangesBefore(listOf(ranges), [{ start: 1, end: 2 }])).toEqual([{ start: 1, end: 2 }]);
   });
 });

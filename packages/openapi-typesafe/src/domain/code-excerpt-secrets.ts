@@ -1,4 +1,5 @@
 import { urlSecretRanges } from "./free-text-urls.js";
+import { ScannedText } from "./scanned-text.js";
 import { HIDDEN } from "./url-syntax.js";
 
 /**
@@ -67,7 +68,7 @@ function hiddenWindow(mark: ExcerptMark, line: SourceLine, window: SourceLine): 
   let shown = "";
   let shownUpTo = window.start;
   // The ranges are in order and apart, so each one starts at or after the last one shown.
-  for (const range of urlSecretRanges(lineText)) {
+  for (const range of urlSecretRanges(new ScannedText(lineText))) {
     const start = Math.max(line.start + range.start, window.start);
     const end = Math.min(line.start + range.end, window.end);
     if (start <= end) {

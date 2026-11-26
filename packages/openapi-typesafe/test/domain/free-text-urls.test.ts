@@ -6,13 +6,15 @@ import {
   scannedUrlSecretRanges,
   urlSecretRanges,
 } from "../../src/domain/free-text-urls.js";
-import { applyHiddenRanges } from "../../src/domain/hidden-ranges.js";
+import { redactedText, type ScannedText } from "../../src/domain/scanned-text.js";
 import {
-  DOUBLED_TEXT_WORK_RATIO,
+  LINEAR_SHAPES,
   LINEAR_TEXT_LENGTH,
+  LONGER_TEXT_FACTOR,
+  LONGER_TEXT_WORK_RATIO,
   WORK_PER_CHARACTER,
   workOf,
-} from "../fakes/counting-meter.js";
+} from "./linear-work.js";
 
 describe("redactUrlSecrets", () => {
   it.each([
@@ -180,43 +182,44 @@ describe("redactUrlSecrets", () => {
     expect(redactUrlSecrets(text)).toBe(text);
   });
 
-  it.each([
-    ["`://`", "://"],
-    ["`://?`", "://?"],
-    ["`:// `", ":// "],
-    ["`://.`", "://."],
-    ["`://. `", "://. "],
-    ["`ab:`", "ab:"],
-    ["`http:`", "http:"],
-    ["`http:.`", "http:."],
-    ["`ab:/`", "ab:/"],
-    ["`1a://`", "1a://"],
-    ["`a.b-`", "a.b-"],
-    ["`http:!`", "http:!"],
-    ["`!`", "!"],
-    ["`'`", "'"],
-    ["`http:'`", "http:'"],
-    ["`http://a,`", "http://a,"],
-    ["`http:a`", "http:a"],
-    ["`'http:a',`", "'http:a',"],
-    ["`http://a@`", "http://a@"],
-    ["`http:a@,`", "http:a@,"],
-    ["`http://a?`", "http://a?"],
-    ["`http://[`", "http://["],
-    ["`http://a/`", "http://a/"],
-    ["`C:\\a@`", "C:\\a@"],
-    ["`LNws:/`", "LNws:/"],
-    // Each of these is a URL whose host the URL parser reads.
-    ["`http:///a@`", "http:///a@"],
-    ["`file:///ahttp:`", "file:///ahttp:"],
-    ["`https://h/@a/`", "https://h/@a/"],
-    ["`xhttp://a@`", "xhttp://a@"],
-  ])("urlSecretRanges work on a long run of %s grows linearly with the text", (_name, unit) => {
-    const once = workOf(urlSecretRanges, unit, LINEAR_TEXT_LENGTH);
-    const twice = workOf(urlSecretRanges, unit, 2 * LINEAR_TEXT_LENGTH);
+  it.each(LINEAR_SHAPES)(
+    "redactUrlSecrets reads a long run of %j a linear number of times",
+    (unit) => {
+      const redact = (read: ScannedText) => read.withHidden(urlSecretRanges(read));
 
-    expect(once.work).toBeLessThanOrEqual(WORK_PER_CHARACTER * once.length);
-    expect(twice.work).toBeLessThanOrEqual(DOUBLED_TEXT_WORK_RATIO * once.work);
+      const once = workOf(redact, unit, LINEAR_TEXT_LENGTH);
+      const longer = workOf(redact, unit, LONGER_TEXT_FACTOR * LINEAR_TEXT_LENGTH);
+
+      expect(once.work).toBeLessThanOrEqual(WORK_PER_CHARACTER * once.length);
+      expect(longer.work).toBeLessThanOrEqual(LONGER_TEXT_WORK_RATIO * once.work);
+    },
+  );
+
+  // The scan hides each user info and leaves each query to the backstop, so both find a range
+  // in every URL and the backstop's ranges are read back through all of the scan's.
+  it.each(["http://u:p@h/x?q ", "x://u@h/?a&b ", "'http://u:p@h/?a',"])(
+    "backedUpRanges with the queries left to the backstop reads %j a linear number of times",
+    (unit) => {
+      const userInfoOnly = (read: ScannedText) =>
+        scannedUrlSecretRanges(read).filter((_range, index) => index % 2 === 0);
+      const backUp = (read: ScannedText) => backedUpRanges(read, userInfoOnly(read));
+
+      const once = workOf(backUp, unit, LINEAR_TEXT_LENGTH);
+      const longer = workOf(backUp, unit, LONGER_TEXT_FACTOR * LINEAR_TEXT_LENGTH);
+
+      expect(once.work).toBeLessThanOrEqual(WORK_PER_CHARACTER * once.length);
+      expect(longer.work).toBeLessThanOrEqual(LONGER_TEXT_WORK_RATIO * once.work);
+    },
+  );
+
+  it("backedUpRanges with the queries left to the backstop hides them all", () => {
+    const text = "http://u:p@h/x?q http://v:w@h/y?r ";
+    const userInfoOnly = (read: ScannedText) =>
+      scannedUrlSecretRanges(read).filter((_range, index) => index % 2 === 0);
+
+    const shown = redactedText(text, (read) => backedUpRanges(read, userInfoOnly(read)));
+
+    expect(shown).toBe("http://***@h/x?*** http://***@h/y?*** ");
   });
 
   // Messages that an earlier version of the free-text scan showed a secret of (the marker).
@@ -264,7 +267,7 @@ describe("redactUrlSecrets", () => {
   it("scannedUrlSecretRanges of a file: URL with two slashes hides its user info", () => {
     const text = "file://tok:pw@h/x";
 
-    const shown = applyHiddenRanges(text, scannedUrlSecretRanges(text));
+    const shown = redactedText(text, scannedUrlSecretRanges);
 
     expect(shown).toBe("file://***@h/x");
   });
@@ -272,7 +275,7 @@ describe("redactUrlSecrets", () => {
   it("backedUpRanges of a text whose scan missed a secret hides it by the backstop", () => {
     const text = "see http://tok:SECRET@h/x?k=SECRET and more";
 
-    const shown = applyHiddenRanges(text, backedUpRanges(text, [{ start: 0, end: 1 }]));
+    const shown = redactedText(text, (read) => backedUpRanges(read, [{ start: 0, end: 1 }]));
 
     expect(shown).toBe("***ee http://***@h/x?*** and more");
   });

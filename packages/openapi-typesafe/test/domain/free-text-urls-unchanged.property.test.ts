@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { redactUrlSecrets } from "../../src/domain/free-text-urls.js";
+import { URL_TRAILER } from "../../src/domain/url-patterns.js";
 import { redactLocationSecrets } from "../../src/domain/url-secrets.js";
-import { URL_TRAILERS } from "../../src/domain/url-syntax.js";
 
 /**
  * A seeded property check that the free-text redaction hides no more than the secrets in real
@@ -90,7 +90,7 @@ function serializedUrl(random: () => number, schemes: readonly string[]): string
 /** Whether free text reads the URL as one URL that it ends where the URL ends. */
 function isOneUrl(url: string): boolean {
   const marks = url.match(URL_MARK) ?? [];
-  return marks.length === 1 && !URL_TRAILERS.has(url.charAt(url.length - 1));
+  return marks.length === 1 && !URL_TRAILER.includesAt(url, url.length - 1);
 }
 
 /** A drive or POSIX path in a message: `C:\Users\me\node_modules\@scope\x.yaml`. */

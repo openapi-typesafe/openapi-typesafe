@@ -1,101 +1,117 @@
-import { hasUrlScheme } from "./location-text.js";
-import { AUTHORITY_START, isDriveColon } from "./url-syntax.js";
+import type { ScannedList, ScannedText, TextMatch } from "./scanned-text.js";
+import {
+  AUTHORITY_SLASH,
+  DRIVE_LETTER,
+  DRIVE_SEPARATOR,
+  FILE_SCHEME_START,
+  READ_SCHEME,
+  READ_SCHEME_STARTS,
+  SCHEME_CHARACTER,
+  SPECIAL_SCHEME,
+  URL_STARTS,
+} from "./url-patterns.js";
+import { AUTHORITY_START } from "./url-syntax.js";
 
 /** Where URLs start in free text, by the rule the loader reads every location with. */
 
-/**
- * Where a URL may start: a scheme at the start of a run of scheme characters, so a scheme is
- * never read from the middle of a word, or a `:` with a slash or backslash after it that no such
- * scheme starts (`1http://h`, `a://h`, `node:/x`), unless it is a drive (`C:\dir`).
- */
-const URL_START = /(?<![a-z\d+.-])[a-z][a-z\d+.-]+:|:[/\\]/gi;
-const BARE_AUTHORITY_START = /^:[/\\]$/;
-const AUTHORITY_SLASHES: ReadonlySet<string> = new Set(["/", "\\"]);
-const AUTHORITY_START_LENGTH = AUTHORITY_START.length;
+const COLON = ":";
 
 /**
- * A scheme the loader reads without `//`, wherever it stands: text glued to a URL (`yhttp:h/x`,
- * `1http:h`, `%40http:h`) must not hide it, and reading too much only hides more. The other
- * special schemes start a URL glued to text too (`LNws://u:p@h`, which the scheme of the whole
- * word, `lnws:`, reads as a path), when a slash follows: `news:a@b` names no host.
+ * A place where a URL starts. Its scheme, with the colon, runs from `urlStart` to `schemeEnd`;
+ * it is empty for a bare `:/` or `:\`.
  */
-const READ_SCHEME = /(?:https?|file):|(?:wss?|ftp):(?=[/\\])/gi;
-
-/** A place where a URL starts: `scheme` is in lowercase, empty for a bare `:/` or `:\`. */
 export interface UrlStart {
   readonly index: number;
   readonly urlStart: number;
-  readonly scheme: string;
+  readonly schemeEnd: number;
+  readonly isSpecial: boolean;
+  readonly isFile: boolean;
+}
+
+/**
+ * Whether the `:` at `colon` is the colon of a Windows drive (`C:\Users`, `C:/Users`, also in
+ * `file:///C:/x`, and `C:\\Users` as JSON and quoted YAML escape it): a single letter before it,
+ * and one slash or backslash, or an escaped backslash, after it that is not followed by another.
+ * A drive path names no authority, so it is never a URL start or user info.
+ */
+export function isDriveColon(text: ScannedText, colon: number): boolean {
+  if (!text.isAnyAt(DRIVE_LETTER, colon - 1) || text.isAnyAt(SCHEME_CHARACTER, colon - 2)) {
+    return false;
+  }
+  return text.isAt(DRIVE_SEPARATOR, colon + 1);
 }
 
 /** A start at a bare `:` with slashes after it: what follows them reads as an authority. */
 function bareStartAt(colon: number): UrlStart {
-  return { index: colon, urlStart: colon + 1, scheme: "" };
+  const urlStart = colon + 1;
+  return { index: colon, urlStart, schemeEnd: urlStart, isSpecial: false, isFile: false };
 }
 
 /**
- * The URL start of a match of `URL_START`: a scheme by the loader's rule, or else the colon of
+ * A start at the scheme that runs, with its colon, from `start` to `end`. A pattern of schemes
+ * ends with their colon, so it matches at `start` only when the scheme is one of them.
+ */
+function schemeStartOf(text: ScannedText, start: number, end: number): UrlStart {
+  const isSpecial = text.isAt(SPECIAL_SCHEME, start);
+  const isFile = isSpecial && text.isAt(FILE_SCHEME_START, start);
+  return { index: start, urlStart: start, schemeEnd: end, isSpecial, isFile };
+}
+
+/**
+ * The URL start of a match of `URL_STARTS`: a scheme by the loader's rule, or else the colon of
  * the match when a slash or backslash follows it (`node:/x`), as any `:/` in free text but a
  * drive may name an authority.
  */
-function urlStartOf(text: string, start: string, index: number): UrlStart | undefined {
-  if (BARE_AUTHORITY_START.test(start)) {
-    return isDriveColon(text, index) ? undefined : bareStartAt(index);
+function urlStartOf(text: ScannedText, match: TextMatch): UrlStart | undefined {
+  // A match that starts with its colon is a bare `:/` or `:\`; a scheme starts with a letter.
+  if (text.startsWith(COLON, match.index)) {
+    return isDriveColon(text, match.index) ? undefined : bareStartAt(match.index);
   }
-  // The scheme and the two characters after it are all that the rule reads; a longer slice for
-  // each candidate would make the scan quadratic.
-  const end = index + start.length + AUTHORITY_START_LENGTH;
-  if (hasUrlScheme(text.slice(index, end))) {
-    return { index, urlStart: index, scheme: start.toLowerCase() };
+  // The loader's rule (`hasUrlScheme`): a scheme it reads, or any scheme before `//`.
+  if (text.isAt(READ_SCHEME, match.index) || text.startsWith(AUTHORITY_START, match.end)) {
+    return schemeStartOf(text, match.index, match.end);
   }
-  const colon = index + start.length - 1;
-  return AUTHORITY_SLASHES.has(text.charAt(colon + 1)) ? bareStartAt(colon) : undefined;
-}
-
-/** The URL starts by `URL_START`, in order. */
-function schemeStartsOf(text: string): UrlStart[] {
-  const starts: UrlStart[] = [];
-  for (const match of text.matchAll(URL_START)) {
-    const start = urlStartOf(text, match[0], match.index);
-    if (start !== undefined) {
-      starts.push(start);
-    }
-  }
-  return starts;
-}
-
-/** The read schemes of the text, in order. */
-function readStartsOf(text: string): UrlStart[] {
-  return Array.from(text.matchAll(READ_SCHEME), (match) => ({
-    index: match.index,
-    urlStart: match.index,
-    scheme: match[0].toLowerCase(),
-  }));
+  const colon = match.end - COLON.length;
+  return text.isAnyAt(AUTHORITY_SLASH, colon + 1) ? bareStartAt(colon) : undefined;
 }
 
 /**
- * Every place in the text where a URL starts, in order, one per index. A read scheme inside a
- * longer scheme (`xhttp://`) reads the same authority again, which only hides the same parts.
+ * Adds to `starts` the read schemes from `read` on that start before `index`, in order, and
+ * gives the first one after it. One at `index` is dropped: the start there stays.
  */
-export function urlStartsOf(text: string): UrlStart[] {
-  const schemeStarts = schemeStartsOf(text);
-  const readStarts = readStartsOf(text);
-  const starts: UrlStart[] = [];
-  let scheme = 0;
-  let read = 0;
-  while (scheme < schemeStarts.length || read < readStarts.length) {
-    const fromScheme = schemeStarts[scheme];
-    const fromRead = readStarts[read];
-    const schemeIndex = fromScheme?.index ?? Number.POSITIVE_INFINITY;
-    const readIndex = fromRead?.index ?? Number.POSITIVE_INFINITY;
-    if (schemeIndex <= readIndex) {
-      starts.push(fromScheme as UrlStart);
-      scheme++;
-      read += schemeIndex === readIndex ? 1 : 0;
-    } else {
-      starts.push(fromRead as UrlStart);
-      read++;
+function addReadStartsBefore(
+  text: ScannedText,
+  starts: ScannedList<UrlStart>,
+  read: TextMatch | null,
+  index: number,
+): TextMatch | null {
+  let next = read;
+  while (next !== null && next.index <= index) {
+    if (next.index < index) {
+      starts.add(schemeStartOf(text, next.index, next.end));
     }
+    next = text.find(READ_SCHEME_STARTS, next.end);
   }
+  return next;
+}
+
+/**
+ * Every place in the text where a URL starts, in order, one per index, as a list whose reads
+ * count with the text's: the starts by `URL_STARTS` and the read schemes, merged. A read scheme
+ * inside a longer scheme (`xhttp://`) reads the same authority again, which only hides the same
+ * parts.
+ */
+export function urlStartsOf(text: ScannedText): ScannedList<UrlStart> {
+  const starts = text.listOf<UrlStart>([]);
+  let read = text.find(READ_SCHEME_STARTS, 0);
+  for (let match = text.find(URL_STARTS, 0); match !== null; ) {
+    const start = urlStartOf(text, match);
+    if (start !== undefined) {
+      read = addReadStartsBefore(text, starts, read, start.index);
+      starts.add(start);
+    }
+    match = text.find(URL_STARTS, match.end);
+  }
+  addReadStartsBefore(text, starts, read, Number.POSITIVE_INFINITY);
   return starts;
 }

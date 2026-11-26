@@ -1,3 +1,4 @@
+import type { ScannedList } from "./scanned-text.js";
 import { HIDDEN } from "./url-syntax.js";
 
 /** Parts of a text to show as `***`, as positions of that text. */
@@ -18,7 +19,7 @@ function joins(last: HiddenRange, range: HiddenRange): boolean {
 }
 
 /** The ranges in order of their start, with the ones that overlap joined. */
-export function mergedRanges(ranges: readonly HiddenRange[]): HiddenRange[] {
+export function mergedRanges(ranges: Iterable<HiddenRange>): HiddenRange[] {
   const sorted = [...ranges].sort((first, second) => first.start - second.start);
   const merged: HiddenRange[] = [];
   for (const range of sorted) {
@@ -32,37 +33,26 @@ export function mergedRanges(ranges: readonly HiddenRange[]): HiddenRange[] {
   return merged;
 }
 
-/** The text with each of the merged `ranges` replaced by `***`. */
-export function applyHiddenRanges(text: string, ranges: readonly HiddenRange[]): string {
-  let shown = "";
-  let shownUpTo = 0;
-  for (const range of ranges) {
-    shown += `${text.slice(shownUpTo, range.start)}${HIDDEN}`;
-    shownUpTo = range.end;
-  }
-  return `${shown}${text.slice(shownUpTo)}`;
-}
-
 /**
  * Positions of a text with merged ranges applied, read back as positions of the text before.
  * A position inside a `***` reads as the start of what it hides, or as its end for the end of a
  * range, so a range that touches a `***` covers all of it. Positions must come in order.
  */
 class OriginalPositions {
-  readonly #ranges: readonly HiddenRange[];
+  readonly #ranges: ScannedList<HiddenRange>;
   #next = 0;
   #shift = 0;
 
-  constructor(ranges: readonly HiddenRange[]) {
+  constructor(ranges: ScannedList<HiddenRange>) {
     this.#ranges = ranges;
   }
 
   at(shownPosition: number, isEnd: boolean): number {
-    let range = this.#ranges[this.#next];
+    let range = this.#ranges.at(this.#next);
     while (range !== undefined && range.start - this.#shift + HIDDEN.length <= shownPosition) {
       this.#shift += range.end - range.start - HIDDEN.length;
       this.#next++;
-      range = this.#ranges[this.#next];
+      range = this.#ranges.at(this.#next);
     }
     const shownStart = range === undefined ? Number.POSITIVE_INFINITY : range.start - this.#shift;
     if (range === undefined || shownPosition <= shownStart) {
@@ -74,10 +64,11 @@ class OriginalPositions {
 
 /**
  * `shownRanges`, merged ranges of the text that `ranges` made, as ranges of the text before:
- * hiding them there shows what hiding them in the made text would, or hides more.
+ * hiding them there shows what hiding them in the made text would, or hides more. `ranges` is
+ * read through its counted list, so reading it again for each range would show in the count.
  */
 export function rangesBefore(
-  ranges: readonly HiddenRange[],
+  ranges: ScannedList<HiddenRange>,
   shownRanges: readonly HiddenRange[],
 ): HiddenRange[] {
   const starts = new OriginalPositions(ranges);

@@ -1,16 +1,28 @@
 import { type HiddenRange, mergedRanges } from "./hidden-ranges.js";
-import { ForwardSearch, literalPattern, UNMETERED, type WorkMeter } from "./text-search.js";
+import type { CharacterClass, ScannedText, TextMatch, TextPart } from "./scanned-text.js";
+import { ForwardSearch } from "./text-search.js";
 import {
-  AUTHORITY_END,
+  AUTHORITY_ENDS,
+  AUTHORITY_MARKS,
+  FILE_SCHEME_START,
+  QUERY_MARKS,
+  QUERY_OR_FRAGMENTS,
+  RUN_ENDS,
+  SCHEME_CHARACTER,
+  SCHEME_START,
+  SLASH_RUN_ENDS,
+  SPECIAL_AUTHORITY_ENDS,
+  SPECIAL_SCHEME,
+  URL_TRAILER,
+  USER_INFO_ENDS,
+  USER_INFO_PART_ENDS,
+} from "./url-patterns.js";
+import { isDriveColon } from "./url-starts.js";
+import {
   AUTHORITY_START,
-  FILE_SCHEME,
   FRAGMENT_START,
   HIDDEN,
-  isDriveColon,
-  QUERY_START,
-  SPECIAL_AUTHORITY_END,
-  SPECIAL_SCHEMES,
-  URL_TRAILERS,
+  isParsedAuthority,
   USER_INFO_END,
 } from "./url-syntax.js";
 
@@ -26,21 +38,13 @@ import {
  *   reads, `http:`) and before a `#` that follows it, a `?` must be followed by `***` and then by
  *   a `#` or the end of the run; else the rest of the run after the `?` is hidden.
  * Both rules only replace text with `***`, so the pass can only hide more, and each reads every
- * character a fixed number of times. Each read counts on a `WorkMeter`, which tests use to check
- * that it does.
+ * character a fixed number of times.
  */
 
-/** What ends a part of the text where a user info may be: whitespace, `?` or `#`. */
-const USER_INFO_PART_ENDS = /[\s"<>?#]/g;
-const AUTHORITY_MARKS = /:[/\\]+/g;
 const COLON_LENGTH = 1;
-const SCHEME_CHARACTER = /[a-z\d+.-]/i;
-/** A scheme starts with a letter: the scheme of `1http:` is `http:`. */
-const SCHEME = /[a-z][a-z\d+.-]*$/i;
-const NO_SECRET_USER_INFO: ReadonlySet<string> = new Set(["", ":", HIDDEN]);
-/** What ends a run of URL characters, read backwards one character at a time and forwards. */
-const RUN_END = /[\s"<>]/;
-const RUN_ENDS = new RegExp(RUN_END.source, "g");
+/** User info that holds no secret: empty, a lone `:`, or what the scan already hid. */
+const EMPTY_PASSWORD = ":";
+
 /** Where the authority after a mark may run: to the next mark, and to the end of its part. */
 interface MarkBounds {
   readonly next: number;
@@ -57,203 +61,231 @@ const NOT_PARSED: Reading = { parses: false };
 /** `file:` with fewer than two slashes has no host, so no user info (`file:/a@b`). */
 const NO_HOST: Reading = { parses: true };
 
+/** Where the part of the text around `position` ends: at the next character of `ends`. */
+function partEnd(text: ScannedText, position: number, ends: CharacterClass): number {
+  const at = text.indexOfAny(ends, position);
+  return at === -1 ? text.length : at;
+}
+
 /**
- * The tokens that the query rule reads: a URL mark (`:/`, `:\`, or a scheme the loader reads),
- * a `?` or a `#`. A mark holds no `?` or `#`, so the marks come out as a search for marks alone.
+ * The scheme, with its colon, that the letters before the `:` at `colon` spell (`http:`), or
+ * undefined if none. It is read once a mark: the runs before two marks never overlap, since a
+ * colon ends a run.
  */
-const QUERY_TOKEN = /:[/\\]|(?:https?|file):|[?#]/gi;
-
-/** Where the part of the text around `position` ends: at the next match of the global `ends`. */
-function partEnd(text: string, position: number, ends: RegExp, meter: WorkMeter): number {
-  ends.lastIndex = position;
-  const end = ends.exec(text)?.index ?? text.length;
-  meter.count(end - position + 1);
-  return end;
-}
-
-/** Where the part of the text around `position` starts: after the last character of `end`. */
-function partStart(text: string, position: number, end: RegExp, meter: WorkMeter): number {
-  let index = position;
-  while (index > 0 && !end.test(text.charAt(index - 1))) {
-    index--;
-  }
-  meter.count(position - index + 1);
-  return index;
-}
-
-/** The scheme the letters before the `:` at `colon` spell, as `http:`, or "" if none. */
-function schemeBefore(text: string, colon: number, meter: WorkMeter): string {
+function schemeBefore(text: ScannedText, colon: number): TextPart | undefined {
   let start = colon;
-  while (start > 0 && SCHEME_CHARACTER.test(text.charAt(start - 1))) {
+  while (start > 0 && text.isAnyAt(SCHEME_CHARACTER, start - 1)) {
     start--;
   }
-  meter.count(colon - start + 1);
-  const scheme = SCHEME.exec(text.slice(start, colon))?.[0];
-  return scheme === undefined ? "" : `${scheme.toLowerCase()}:`;
+  while (start < colon && !text.isAnyAt(SCHEME_START, start)) {
+    start++;
+  }
+  return start === colon ? undefined : { start, end: colon + COLON_LENGTH };
 }
 
-/** The next authority mark from `AUTHORITY_MARKS.lastIndex` on that is not a drive, if any. */
-function nextMark(text: string, meter: WorkMeter): RegExpExecArray | null {
-  const from = AUTHORITY_MARKS.lastIndex;
-  let mark = AUTHORITY_MARKS.exec(text);
+/** The next authority mark, a colon and its run of slashes, at or after `from` that is no drive. */
+function nextMark(text: ScannedText, from: number): TextMatch | null {
+  let mark = text.find(AUTHORITY_MARKS, from);
   while (mark !== null && isDriveColon(text, mark.index)) {
-    mark = AUTHORITY_MARKS.exec(text);
+    mark = text.find(AUTHORITY_MARKS, mark.end);
   }
-  meter.count((mark === null ? text.length : AUTHORITY_MARKS.lastIndex) - from + 1);
-  return mark;
+  if (mark === null) {
+    return null;
+  }
+  return { index: mark.index, end: partEnd(text, mark.index + COLON_LENGTH, SLASH_RUN_ENDS) };
 }
 
-/** The user info that runs from `start` to the last `@` before `end`, if it holds a secret. */
-function userInfoBefore(
-  text: string,
-  start: number,
-  end: number,
-  meter: WorkMeter,
-): HiddenRange | undefined {
-  // The part is read on its own, so no search runs past it and the pass stays linear.
-  const part = text.slice(start, end);
-  meter.count(part.length + 1);
-  const at = part.lastIndexOf(USER_INFO_END);
-  if (at === -1 || NO_SECRET_USER_INFO.has(part.slice(0, at))) {
-    return undefined;
-  }
-  return { start, end: start + at };
-}
-
-/**
- * The URL at `mark` read as the URL standard reads it: whether its scheme and authority parse,
- * and its user info if so. It starts after the slashes (two for `file:`, `//` for a scheme that
- * is not special) and ends at the first `/` (also `\` for a special scheme);
- * one that the next mark cuts at `bounds.next` counts as one that does not parse.
- */
-function parsedUserInfo(
-  text: string,
-  mark: RegExpExecArray,
-  bounds: MarkBounds,
-  meter: WorkMeter,
-): Reading {
-  const scheme = schemeBefore(text, mark.index, meter);
-  const isSpecial = SPECIAL_SCHEMES.has(scheme);
-  const slashes = mark[0].slice(COLON_LENGTH);
-  // A mark with no scheme before it never parses: `URL.canParse` needs one.
-  if (!(isSpecial || slashes.startsWith(AUTHORITY_START))) {
-    return NOT_PARSED;
-  }
-  if (scheme === FILE_SCHEME && slashes.length < AUTHORITY_START.length) {
-    return NO_HOST;
-  }
-  const readSlashes = isSpecial && scheme !== FILE_SCHEME ? slashes.length : AUTHORITY_START.length;
-  const start = mark.index + COLON_LENGTH + readSlashes;
-  const rest = text.slice(start, bounds.next);
-  meter.count(rest.length + 1);
-  const length = rest.search(isSpecial ? SPECIAL_AUTHORITY_END : AUTHORITY_END);
-  if (length === -1 && bounds.next < bounds.partEnd) {
-    return NOT_PARSED;
-  }
-  const authority = length === -1 ? rest : rest.slice(0, length);
-  if (!URL.canParse(`${scheme}${AUTHORITY_START}${authority}`)) {
-    return NOT_PARSED;
-  }
-  return { parses: true, range: userInfoBefore(text, start, start + authority.length, meter) };
-}
-
-/**
- * Every user info that the first rule finds. Only the parts with a mark are read; an authority
- * that parses is read up to the next mark, and one that does not ends the reading of its part.
- */
-function userInfoRanges(text: string, meter: WorkMeter): HiddenRange[] {
-  const ranges: HiddenRange[] = [];
-  const userInfoEnds = new ForwardSearch(text, literalPattern(USER_INFO_END), meter);
-  AUTHORITY_MARKS.lastIndex = 0;
-  let partEndAt = -1;
-  for (let mark = nextMark(text, meter); mark !== null; ) {
-    if (mark.index >= partEndAt) {
-      partEndAt = partEnd(text, mark.index, USER_INFO_PART_ENDS, meter);
-    }
-    let next = nextMark(text, meter);
-    const markEnd = mark.index + mark[0].length;
-    const bounds = { next: Math.min(next?.index ?? text.length, partEndAt), partEnd: partEndAt };
-    // With no `@` left in the part there is no user info, and `URL.canParse` is slow.
-    const reading =
-      userInfoEnds.at(markEnd) < partEndAt ? parsedUserInfo(text, mark, bounds, meter) : NOT_PARSED;
-    const range = reading.parses ? reading.range : userInfoBefore(text, markEnd, partEndAt, meter);
-    if (range !== undefined) {
-      ranges.push(range);
-    }
-    if (!reading.parses && next !== null && next.index < partEndAt) {
-      AUTHORITY_MARKS.lastIndex = partEndAt;
-      next = nextMark(text, meter);
-    }
-    mark = next;
-  }
-  return ranges;
-}
-
-/** Where the run ends, less the closing punctuation at its end. */
-function bodyEndOf(run: string, meter: WorkMeter): number {
-  let end = run.length;
-  while (end > 0 && URL_TRAILERS.has(run.charAt(end - 1))) {
-    end--;
-  }
-  meter.count(run.length - end + 1);
-  return end;
-}
-
-/** Whether the `?` at `query` is followed by `***` and then by a `#` or the end of the body. */
-function isHiddenQuery(run: string, query: number, bodyEnd: number): boolean {
-  const after = query + 1 + HIDDEN.length;
+/** Whether the user info from `start` to `end` holds no secret: "", ":" or `***`. */
+function isNoSecret(text: ScannedText, start: number, end: number): boolean {
+  const length = end - start;
   return (
-    run.startsWith(HIDDEN, query + 1) &&
-    (after === bodyEnd || run.startsWith(FRAGMENT_START, after))
+    length === 0 ||
+    (length === EMPTY_PASSWORD.length && text.startsWith(EMPTY_PASSWORD, start)) ||
+    (length === HIDDEN.length && text.startsWith(HIDDEN, start))
   );
 }
 
-/** The first `?` of the body that the query rule says hides the rest, or -1. */
-function firstShownQuery(run: string, bodyEnd: number, meter: WorkMeter): number {
-  // The tokens are read at most to the end of the run.
-  meter.count(run.length + 1);
-  let isQueryPossible = false;
-  QUERY_TOKEN.lastIndex = 0;
-  for (let token = QUERY_TOKEN.exec(run); token !== null; token = QUERY_TOKEN.exec(run)) {
-    if (token.index >= bodyEnd) {
-      return -1;
-    }
-    if (token[0] === FRAGMENT_START) {
-      isQueryPossible = false;
-    } else if (token[0] !== QUERY_START) {
-      isQueryPossible = true;
-    } else if (isQueryPossible && !isHiddenQuery(run, token.index, bodyEnd)) {
-      return token.index;
-    }
+/** The user info that runs from `start` to the last `@` before `end`, if it holds a secret. */
+function userInfoBefore(text: ScannedText, start: number, end: number): HiddenRange | undefined {
+  const at = text.lastIndexIn(USER_INFO_END, start, end);
+  if (at === -1 || isNoSecret(text, start, at)) {
+    return undefined;
   }
-  return -1;
+  return { start, end: at };
+}
+
+/** The first rule: the user info after each authority mark. */
+class UserInfoPass {
+  readonly #text: ScannedText;
+  readonly #authorityEnds: ForwardSearch;
+  readonly #specialAuthorityEnds: ForwardSearch;
+  readonly #userInfoEnds: ForwardSearch;
+
+  constructor(text: ScannedText) {
+    this.#text = text;
+    this.#authorityEnds = new ForwardSearch(text, AUTHORITY_ENDS);
+    this.#specialAuthorityEnds = new ForwardSearch(text, SPECIAL_AUTHORITY_ENDS);
+    this.#userInfoEnds = new ForwardSearch(text, USER_INFO_ENDS);
+  }
+
+  /**
+   * Every user info that the rule finds. Only the parts with a mark are read; an authority that
+   * parses is read up to the next mark, and one that does not ends the reading of its part.
+   */
+  ranges(): HiddenRange[] {
+    const ranges: HiddenRange[] = [];
+    let partEndAt = -1;
+    for (let mark = nextMark(this.#text, 0); mark !== null; ) {
+      if (mark.index >= partEndAt) {
+        partEndAt = partEnd(this.#text, mark.index, USER_INFO_PART_ENDS);
+      }
+      const markEnd = mark.end;
+      let next = nextMark(this.#text, markEnd);
+      const bounds = {
+        next: Math.min(next?.index ?? this.#text.length, partEndAt),
+        partEnd: partEndAt,
+      };
+      const reading = this.#readingOf(mark, bounds);
+      const range = reading.parses ? reading.range : userInfoBefore(this.#text, markEnd, partEndAt);
+      if (range !== undefined) {
+        ranges.push(range);
+      }
+      if (!reading.parses && next !== null && next.index < partEndAt) {
+        next = nextMark(this.#text, partEndAt);
+      }
+      mark = next;
+    }
+    return ranges;
+  }
+
+  /** How the URL at `mark` reads; with no `@` left in the part it has no user info. */
+  #readingOf(mark: TextMatch, bounds: MarkBounds): Reading {
+    // `URL.canParse` is slow, so a part with no `@` after the mark skips it.
+    return this.#userInfoEnds.at(mark.end) < bounds.partEnd
+      ? this.#parsedUserInfo(mark, bounds)
+      : NOT_PARSED;
+  }
+
+  /**
+   * The URL at `mark` read as the URL standard reads it: whether its scheme and authority parse,
+   * and its user info if so. It starts after the slashes (two for `file:`, `//` for a scheme that
+   * is not special) and ends at the first `/` (also `\` for a special scheme);
+   * one that the next mark cuts at `bounds.next` counts as one that does not parse.
+   */
+  #parsedUserInfo(mark: TextMatch, bounds: MarkBounds): Reading {
+    const scheme = schemeBefore(this.#text, mark.index);
+    // A mark with no scheme before it never parses: `URL.canParse` needs one.
+    if (scheme === undefined) {
+      return NOT_PARSED;
+    }
+    const isSpecial = this.#text.isAt(SPECIAL_SCHEME, scheme.start);
+    const isFile = isSpecial && this.#text.isAt(FILE_SCHEME_START, scheme.start);
+    const slashesStart = mark.index + COLON_LENGTH;
+    const slashes = mark.end - slashesStart;
+    if (!(isSpecial || this.#text.startsWith(AUTHORITY_START, slashesStart))) {
+      return NOT_PARSED;
+    }
+    if (isFile && slashes < AUTHORITY_START.length) {
+      return NO_HOST;
+    }
+    const readSlashes = isSpecial && !isFile ? slashes : AUTHORITY_START.length;
+    const start = slashesStart + readSlashes;
+    const ends = isSpecial ? this.#specialAuthorityEnds : this.#authorityEnds;
+    const found = ends.at(start);
+    if (found >= bounds.next && bounds.next < bounds.partEnd) {
+      return NOT_PARSED;
+    }
+    const authority = { start, end: Math.min(found, bounds.next) };
+    if (!this.#text.holds(isParsedAuthority, scheme, authority)) {
+      return NOT_PARSED;
+    }
+    return { parses: true, range: userInfoBefore(this.#text, start, authority.end) };
+  }
+}
+
+/** Whether the `?` at `query` is followed by `***` and then by a `#` or the end of the body. */
+function isHiddenQuery(text: ScannedText, query: number, bodyEnd: number): boolean {
+  const after = query + 1 + HIDDEN.length;
+  return (
+    text.startsWith(HIDDEN, query + 1) &&
+    (after === bodyEnd || text.startsWith(FRAGMENT_START, after))
+  );
 }
 
 /**
- * Every query that the second rule finds: the rest of a run after its first shown `?`. Only the
- * runs with a `?` are read, since most runs are plain words, and each one once.
+ * The second rule: the rest of a run after its first shown `?`. A run is read from its first
+ * mark, since a `?` before it shows no query: most runs, plain words, are skipped by one search
+ * for marks. After a mark only a `?` or a `#` changes what the rule finds, and after a `#` only
+ * the next mark. Each part of the text is read at most twice, and each body end once.
  */
-function queryRanges(text: string, meter: WorkMeter): HiddenRange[] {
-  const ranges: HiddenRange[] = [];
-  const questions = new ForwardSearch(text, literalPattern(QUERY_START), meter);
-  for (let question = questions.at(0); question < text.length; ) {
-    const start = partStart(text, question, RUN_END, meter);
-    const end = partEnd(text, question, RUN_ENDS, meter);
-    const run = text.slice(start, end);
-    const bodyEnd = bodyEndOf(run, meter);
-    const query = firstShownQuery(run, bodyEnd, meter);
-    if (query !== -1) {
-      ranges.push({ start: start + query + 1, end: start + bodyEnd });
-    }
-    question = questions.at(end);
+class QueryPass {
+  readonly #text: ScannedText;
+  readonly #runEnds: ForwardSearch;
+  readonly #queryOrFragments: ForwardSearch;
+  #runEnd = -1;
+  #bodyEnd = -1;
+
+  constructor(text: ScannedText) {
+    this.#text = text;
+    this.#runEnds = new ForwardSearch(text, RUN_ENDS);
+    this.#queryOrFragments = new ForwardSearch(text, QUERY_OR_FRAGMENTS);
   }
-  return ranges;
+
+  /** Every query that the rule finds. */
+  ranges(): HiddenRange[] {
+    const ranges: HiddenRange[] = [];
+    for (let mark = this.#text.find(QUERY_MARKS, 0); mark !== null; ) {
+      this.#runEnd = this.#runEnds.at(mark.index);
+      this.#bodyEnd = -1;
+      const range = this.#shownQueryAfter(mark.end);
+      if (range !== undefined) {
+        ranges.push(range);
+      }
+      mark = this.#text.find(QUERY_MARKS, this.#runEnd);
+    }
+    return ranges;
+  }
+
+  /** The query of the first shown `?` of the run at or after `from`, which follows a mark. */
+  #shownQueryAfter(from: number): HiddenRange | undefined {
+    for (let at = from; ; ) {
+      const next = this.#queryOrFragments.at(at);
+      if (next >= this.#runEnd) {
+        return undefined;
+      }
+      if (this.#text.startsWith(FRAGMENT_START, next)) {
+        // After a fragment a `?` shows no query until the next mark.
+        const mark = this.#text.find(QUERY_MARKS, next + 1);
+        if (mark === null || mark.index >= this.#runEnd) {
+          return undefined;
+        }
+        at = mark.end;
+        continue;
+      }
+      const bodyEnd = this.#bodyEndAfter(next);
+      if (next < bodyEnd && !isHiddenQuery(this.#text, next, bodyEnd)) {
+        return { start: next + 1, end: bodyEnd };
+      }
+      at = next + 1;
+    }
+  }
+
+  /**
+   * Where the body of the run ends, less the closing punctuation at its end, read once a run and
+   * not below `lowest`: a later `?` of the run that the punctuation reaches is in it too.
+   */
+  #bodyEndAfter(lowest: number): number {
+    if (this.#bodyEnd === -1) {
+      this.#bodyEnd = this.#runEnd;
+      while (this.#bodyEnd > lowest && this.#text.isAnyAt(URL_TRAILER, this.#bodyEnd - 1)) {
+        this.#bodyEnd--;
+      }
+    }
+    return this.#bodyEnd;
+  }
 }
 
-/**
- * The parts of the text that the two rules above find still shown, in order and apart. `meter`
- * counts the characters the pass reads.
- */
-export function missedUrlSecretRanges(text: string, meter: WorkMeter = UNMETERED): HiddenRange[] {
-  return mergedRanges([...userInfoRanges(text, meter), ...queryRanges(text, meter)]);
+/** The parts of the text that the two rules above find still shown, in order and apart. */
+export function missedUrlSecretRanges(text: ScannedText): HiddenRange[] {
+  return mergedRanges([...new UserInfoPass(text).ranges(), ...new QueryPass(text).ranges()]);
 }

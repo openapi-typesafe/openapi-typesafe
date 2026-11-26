@@ -30,33 +30,18 @@ export const AUTHORITY_END = /[/?#]/;
 /** Where an authority that does not parse ends: everything to the query counts. */
 export const QUERY_OR_FRAGMENT = /[?#]/;
 
-/**
- * What free text puts after a URL, not the URL: punctuation that closes a sentence, a bracket or
- * a quote, and the opening of the next item of a list (`'],['`).
- */
-export const URL_TRAILERS: ReadonlySet<string> = new Set([
-  ...[".", ",", ":", ";", "!", "?", "'"],
-  ...[")", "]", "}", "(", "[", "{"],
-]);
-
 /** What a hidden part of a URL shows. */
 export const HIDDEN = "***";
 
-const SCHEME_CHARACTER = /[a-z\d+.-]/i;
-const DRIVE_LETTER = /[a-z]/i;
-/** After a drive's colon: an escaped backslash (`\\` in JSON) or one separator, then no other. */
-const DRIVE_SEPARATOR = /(?:\\\\|[/\\])(?![/\\])/y;
+/**
+ * The rules below read a part of free text as plain text. The free-text scans call them through
+ * `ScannedText.holds`, which counts the part, so they never get the text itself (ADR-033).
+ */
 
 /**
- * Whether the `:` at `colon` is the colon of a Windows drive (`C:\Users`, `C:/Users`, also in
- * `file:///C:/x`, and `C:\\Users` as JSON and quoted YAML escape it): a single letter before it,
- * and one slash or backslash, or an escaped backslash, after it that is not followed by another.
- * A drive path names no authority, so it is never a URL start or user info.
+ * Whether a URL with `scheme` (with its colon) and `authority` parses. A bare `:/` has no
+ * scheme, so it never parses: the URL standard needs one.
  */
-export function isDriveColon(text: string, colon: number): boolean {
-  if (!DRIVE_LETTER.test(text.charAt(colon - 1)) || SCHEME_CHARACTER.test(text.charAt(colon - 2))) {
-    return false;
-  }
-  DRIVE_SEPARATOR.lastIndex = colon + 1;
-  return DRIVE_SEPARATOR.test(text);
+export function isParsedAuthority(scheme: string, authority: string): boolean {
+  return URL.canParse(`${scheme}${AUTHORITY_START}${authority}`);
 }

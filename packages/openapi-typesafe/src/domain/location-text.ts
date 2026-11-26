@@ -18,7 +18,7 @@ const URL_SCHEME = /^[a-z][a-z\d+.-]*:/i;
 const ONE_LETTER_SCHEME_LENGTH = 2;
 
 /** The schemes the generator reads, which mark a URL also without `//` (`file:api.yaml`). */
-const READ_SCHEMES: ReadonlySet<string> = new Set(["file:", "http:", "https:"]);
+export const READ_SCHEMES: ReadonlySet<string> = new Set(["file:", "http:", "https:"]);
 
 /**
  * Whether the location is written as a URL, not as a file path: a scheme the generator reads, or

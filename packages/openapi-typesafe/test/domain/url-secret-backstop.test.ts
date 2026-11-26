@@ -1,15 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { applyHiddenRanges } from "../../src/domain/hidden-ranges.js";
+import { redactedText } from "../../src/domain/scanned-text.js";
 import { missedUrlSecretRanges } from "../../src/domain/url-secret-backstop.js";
 import {
-  DOUBLED_TEXT_WORK_RATIO,
+  LINEAR_SHAPES,
   LINEAR_TEXT_LENGTH,
+  LONGER_TEXT_FACTOR,
+  LONGER_TEXT_WORK_RATIO,
   WORK_PER_CHARACTER,
   workOf,
-} from "../fakes/counting-meter.js";
+} from "./linear-work.js";
 
 function hiddenByBackstop(text: string): string {
-  return applyHiddenRanges(text, missedUrlSecretRanges(text));
+  return redactedText(text, missedUrlSecretRanges);
 }
 
 describe("missedUrlSecretRanges", () => {
@@ -63,24 +65,14 @@ describe("missedUrlSecretRanges", () => {
     expect(hiddenByBackstop(text)).toBe(expected);
   });
 
-  it.each([
-    ["`:/`", ":/"],
-    ["`:/a@`", ":/a@"],
-    ["`C:\\a@`", "C:\\a@"],
-    ["`http://h/@`", "http://h/@"],
-    ["`s3://a:\\`", "s3://a:\\"],
-    ["`xhttp:/`", "xhttp:/"],
-    ["`http:?`", "http:?"],
-    ["`.`", "."],
-    ["`a`", "a"],
-  ])(
-    "missedUrlSecretRanges work on a long run of %s grows linearly with the text",
-    (_name, unit) => {
+  it.each(LINEAR_SHAPES)(
+    "missedUrlSecretRanges reads a long run of %j a linear number of times",
+    (unit) => {
       const once = workOf(missedUrlSecretRanges, unit, LINEAR_TEXT_LENGTH);
-      const twice = workOf(missedUrlSecretRanges, unit, 2 * LINEAR_TEXT_LENGTH);
+      const longer = workOf(missedUrlSecretRanges, unit, LONGER_TEXT_FACTOR * LINEAR_TEXT_LENGTH);
 
       expect(once.work).toBeLessThanOrEqual(WORK_PER_CHARACTER * once.length);
-      expect(twice.work).toBeLessThanOrEqual(DOUBLED_TEXT_WORK_RATIO * once.work);
+      expect(longer.work).toBeLessThanOrEqual(LONGER_TEXT_WORK_RATIO * once.work);
     },
   );
 });

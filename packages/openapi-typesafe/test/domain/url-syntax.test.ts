@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { isDriveColon } from "../../src/domain/url-syntax.js";
+import { ScannedText } from "../../src/domain/scanned-text.js";
+import { isDriveColon } from "../../src/domain/url-starts.js";
 
 describe("isDriveColon", () => {
   it.each([
@@ -13,6 +14,6 @@ describe("isDriveColon", () => {
     ["1:/a", false],
     ["ab:/a", false],
   ])("isDriveColon of %j at its colon is %s", (text, expected) => {
-    expect(isDriveColon(text, text.indexOf(":"))).toBe(expected);
+    expect(isDriveColon(new ScannedText(text), text.indexOf(":"))).toBe(expected);
   });
 });
