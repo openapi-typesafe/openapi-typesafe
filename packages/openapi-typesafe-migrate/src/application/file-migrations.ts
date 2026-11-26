@@ -18,6 +18,7 @@ import {
 } from "../domain/source-migration.js";
 import { aliasedPackagesFor } from "../domain/successor-aliases.js";
 import { migrateTsconfig } from "../domain/tsconfig-migration.js";
+import { withUniqueSteps } from "../domain/unique-steps.js";
 import {
   migrateWorkspaceCatalogs,
   PNPM_WORKSPACE_FILE,
@@ -232,14 +233,8 @@ export const NO_NAMED_KINDS: NamedKinds = {
   includedMakefiles: new Set(),
 };
 
-/**
- * The migration for a file, or undefined when the migration does not read that kind of file.
- * A file that `named` gives a kind has it whatever its name.
- */
-export function fileMigrationFor(
-  path: string,
-  named: NamedKinds = NO_NAMED_KINDS,
-): FileKind["migrate"] | undefined {
+/** The migration of the kind that reads a file, or undefined for none. */
+function kindMigration(path: string, named: NamedKinds): FileKind["migrate"] | undefined {
   if (LOCK_FILES.has(baseName(path))) {
     return undefined;
   }
@@ -250,4 +245,19 @@ export function fileMigrationFor(
     return makefile;
   }
   return FILE_KINDS.find((kind) => kind.matches(path))?.migrate;
+}
+
+/**
+ * The migration for a file, or undefined when the migration does not read that kind of file.
+ * A file that `named` gives a kind has it whatever its name. Each reader's steps are kept once
+ * here (unique-steps.ts), so no reader reports one place twice.
+ */
+export function fileMigrationFor(
+  path: string,
+  named: NamedKinds = NO_NAMED_KINDS,
+): FileKind["migrate"] | undefined {
+  const migrate = kindMigration(path, named);
+  return migrate === undefined
+    ? undefined
+    : (text, file, context) => withUniqueSteps(migrate(text, file, context));
 }

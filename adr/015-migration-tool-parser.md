@@ -1221,6 +1221,12 @@ each fix is on by default (ADR-021).
   whole word the same way, a make expansion or a shell reference after `$$` included
   (`$(X)/openapi-typescript`, `$${X}/openapi-typescript`). The first version named the masked
   word, or only the name part.
+- **A step is reported once.** The command line of `sh -c "…"` is read as a word of the outer
+  command and as a command of its own, so a binary path in it gave the same step twice, in
+  shell scripts, Makefiles and justfiles alike (rc.16 too). `fileMigrationFor` keeps each step
+  of one kind, place and text once (`domain/unique-steps.ts`), for every reader. Steps whose
+  texts differ stay apart: in a shell script `sh -c "$(BIN)/openapi-typescript"` names the outer
+  word and the inner `/openapi-typescript`, as the shell reads `$(BIN)` as a command there.
 - **Known gaps.** Make also looks for a missing relative path in the `-I` folders and in
   system folders such as `/usr/local/include`; the tool looks in the project only, as a
   project's build does not depend on those. A rule that only eval text defines is not seen,
