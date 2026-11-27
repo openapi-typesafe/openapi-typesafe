@@ -134,6 +134,20 @@ describe("TemplateTrie", () => {
     expect([...twice.matches(shape(["/x/a/a"]))]).toEqual([0]);
   });
 
+  // The node below `{a}` has more children than key ids left after it, so it reads the key
+  // instead of searching it; a child it finds still starts after the segment that matched it.
+  it("matches with a key read below a placeholder uses each read segment once from the first", () => {
+    const read = trieOf([
+      shape(["/", "/a/", ""], ["string", "string"]),
+      shape(["/", "/c"], ["string"]),
+      shape(["/", "/d"], ["string"]),
+    ]);
+
+    expect([...read.matches(shape(["/x/a"]))]).toEqual([]);
+    expect([...read.matches(shape(["/x/c"]))]).toEqual([1]);
+    expect([...read.matches(shape(["/x/a/y"]))]).toEqual([0]);
+  });
+
   it("matches with a key of many equal segments after a placeholder does not throw", () => {
     const repeated = "/s".repeat(REPEATED_SEGMENTS);
     const repeats = trieOf([shape(["/", repeated], ["string"])]);
