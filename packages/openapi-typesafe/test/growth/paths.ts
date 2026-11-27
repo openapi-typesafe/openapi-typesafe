@@ -44,14 +44,23 @@ export const PATH_KEY_SHAPES: Readonly<Record<string, KeyPair>> = {
   ],
 };
 
+/**
+ * The schemas of the path parameters named so; any other is a string. Under
+ * `--path-params-as-types` a boolean is `${boolean}`, which reads as two keys (`true`, `false`).
+ */
+const PARAMETER_SCHEMAS: Readonly<Record<string, object>> = {
+  flag: { type: "boolean" },
+  other: { type: "boolean" },
+};
+
 /** A GET whose path parameters are the placeholders of its key. */
 function operationAt(key: string): Record<string, unknown> {
-  const names = [...key.matchAll(/\{(\w+)\}/g)].map(([, name]) => name);
+  const names = [...key.matchAll(/\{(\w+)\}/g)].map(([, name]) => name ?? "");
   const parameters = names.map((name) => ({
     name,
     in: "path",
     required: true,
-    schema: { type: "string" },
+    schema: PARAMETER_SCHEMAS[name] ?? { type: "string" },
   }));
   return { get: { parameters, responses: { 200: { description: "OK" } } } };
 }
@@ -238,6 +247,26 @@ export async function overlappingPathsRefRun(size: number): Promise<string> {
 export async function restRun(size: number): Promise<string> {
   const resources = Array.from({ length: size }, (_, at) => [`/r${at}/{id}`, `/r${at}/me`]);
   return refsIntoRun(resources.flat());
+}
+
+/**
+ * Resources as in `restRun` whose template has `${boolean}` placeholders (`PARAMETER_SCHEMAS`),
+ * so the `$ref` into it has a key of several shapes, and reads the parts that may hold any of
+ * them. An enum parameter is `${string}`, one shape, so it is not among them.
+ */
+export const SHAPED_RESOURCES: Readonly<Record<string, KeyPair>> = {
+  "a boolean placeholder": (at) => [`/r${at}/{flag}/{id}`, `/r${at}/true/me`],
+  "a last boolean placeholder": (at) => [`/r${at}/{id}/{flag}`, `/r${at}/me/true`],
+  "two boolean placeholders": (at) => [`/r${at}/{flag}/{other}/{id}`, `/r${at}/true/false/me`],
+};
+
+/** `size` resources of the shape, each template beside the literal it covers, as `restRun`. */
+export async function shapedRestRun(size: number, shape: unknown): Promise<string> {
+  const pair = SHAPED_RESOURCES[String(shape)];
+  if (pair === undefined) {
+    throw new Error(`no shaped resource ${String(shape)}`);
+  }
+  return refsIntoRun(Array.from({ length: size }, (_, at) => pair(at)).flat());
 }
 
 /** `size` pairs of identical templates `/{a}/z<at>` and `/{b}/z<at>`, each with a `$ref`. */

@@ -12,6 +12,7 @@ import {
   manyChildrenRefRun,
   PATH_KEY_SHAPES,
   REF_KEY_SHAPES,
+  SHAPED_RESOURCES,
   SHARED_SEGMENT_HEAD_SHAPES,
 } from "./paths.js";
 
@@ -146,6 +147,19 @@ describe("paths growth", { timeout: HANG_GUARD_MS }, () => {
     "openapiTS of a $ref into each of many %s grows linearly in every function",
     async ([_shape, name], { signal }) => {
       const scenario = { module: SCENARIOS, name, input: null };
+
+      const growth = await blockGrowth(scenario, PATH_COUNT, signal);
+      const functions = await superlinearFunctions(scenario, PATH_COUNT, signal);
+
+      expect(superlinearSigns(growth)).toEqual([]);
+      expect(functions).toEqual([]);
+    },
+  );
+
+  it.for(Object.keys(SHAPED_RESOURCES))(
+    "openapiTS of a $ref into each of many resources with %s grows linearly in every function",
+    async (shape, { signal }) => {
+      const scenario = { module: SCENARIOS, name: "shapedRestRun", input: shape };
 
       const growth = await blockGrowth(scenario, PATH_COUNT, signal);
       const functions = await superlinearFunctions(scenario, PATH_COUNT, signal);
