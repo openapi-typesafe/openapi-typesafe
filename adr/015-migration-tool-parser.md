@@ -1191,7 +1191,7 @@ each fix is on by default (ADR-021).
   for `gen` and `%.env` cannot make `.env`; a backslash quotes a `%` and backslashes before a
   `%` are halved, as make's `find_percent` reads them (parity cases on make 4.3 and 4.4.1). One
   rule reads the words that name an old package, in listed and in ignored files
-  (`oldPackageWord`): an expansion glued after name characters ends the name, so
+  (`wordNamesOldPackage`): an expansion glued after name characters ends the name, so
   `openapi-typescript$(V)` gives a manual step instead of nothing; an expansion at the start
   of a word or after a `/` is a folder of a path, read as any path is
   (`$NODE_BIN/openapi-typescript`, `$(X)/openapi-typescript`,
@@ -1211,22 +1211,63 @@ each fix is on by default (ADR-021).
   differently (`[]a]`, `[!]]`, `[\]]`, `[a\-z]`, `[[:alpha:]]`, an unclosed `[` with another
   wildcard) make a wildcard unknown.
 - **A step names a word as the file writes it.** A Makefile and a justfile are read as shell
-  text with each expansion masked as one word of the same length (`$(BIN)` as `$_____`), so
-  the shell splits it as the program gets it. The word of an `old-name-in-command` or
-  `old-package-file` step is read back from the file at the offsets of the masked characters
-  (`domain/written-step-words.ts`, used by both readers before they place their findings), so
-  the step reads `$(BIN)/openapi-typescript`. A step names the whole word, an expansion
-  glued after the name too (`openapi-typescript$(V)`, `openapi-typescript{{V}}`), while the
-  name alone decides whether the word names a package; the step for an ignored file shows its
-  whole word the same way, a make expansion or a shell reference after `$$` included
-  (`$(X)/openapi-typescript`, `$${X}/openapi-typescript`). The first version named the masked
-  word, or only the name part.
+  text with each expansion masked as one word of the same length: a `$` and then a character
+  of the Unicode private use area (`domain/expansion-masks.ts`), which no file writes and no
+  shell reads as part of a name. An earlier mask of `_` was a name character, so the readers
+  could not tell `$(X)openapi-typescript` from a shell variable `$_____openapi-typescript`.
+  Each finding carries the span of its word (start and end in the text it was read from), and
+  the step text is that text sliced at the span (`domain/written-step-words.ts`), in every
+  reader: the shell reader, the Makefile and justfile readers before they place their
+  findings, and the ignored-file reader. A word whose characters quotes part
+  (`sh -c 'a'"'"'b'`) is named from the offset of each character. A command substitution
+  glued before a word (`$(npm bin)/openapi-typescript`) is part of the word the user wrote, so
+  the step starts at its `$(`. A step names the whole word, an expansion glued after the name
+  too (`openapi-typescript$(V)`, `openapi-typescript{{V}}`), a Windows path with its
+  backslashes (`$(T)\openapi-typescript.cmd`), while the name alone decides whether the word
+  names a package. A test runs every masked form through every reader and fails on any step
+  text with the mask character or the older `$_` or `_____`.
+  *Regression and fix.* The first version of the written text read the word again from its
+  offset in the masked text and matched the step text as a prefix. Inside a quoted `-c` line
+  the closing quote opened a new quote for that read, so each read ran to the end of the
+  file: square work, 67 s for 2,000 lines of `sh -c "/opt/bin/openapi-typescript"` against
+  1.5 s before. The tests had no `-c` line in a growth case, and the prefix match passed over
+  Windows paths, so their steps still showed the mask. The span rule reads nothing again, and
+  three growth cases (quoted `-c` lines in a Makefile and in a justfile, and a line with a
+  glued name and a quoted `-c` line) count the work at N, 2N and 4N and fail on the old read.
+  The same growth case found that the justfile reader masked its interpolations with one copy
+  of the text each; it now builds the masked text in one pass.
+- **One rule for listed and ignored files.** The ignored-file reader splits words as the shell
+  and make do (blanks, and ``=:;,()`{}|&<>`` outside quotes), keeps quoted parts in the word,
+  reads the masked text, and asks the same `wordNamesOldPackage` as the listed readers. An
+  expansion glued before a name (`$(X)openapi-typescript`, `"$(X)"/openapi-typescript`) names
+  a program the tool does not know: a manual step naming the whole word, in both kinds of file.
+  `listed-ignored-parity.test.ts` runs one word table through a listed Makefile and an ignored
+  file and wants the same decision. An expansion folder before `/<old package>/` names a file
+  of the package, so `$(NM)/openapi-typescript/bin/cli.js`, `./$(NM)/…`, `"$(NM)"/…` and a
+  justfile's `{{NM}}/…` give one step of the same kind.
+- **Eval text keeps a glued reference.** Text that `$(eval …)` reads has each `$$` as the `$`
+  make leaves, with blanks that keep the offsets. A run glued after a name or path character
+  that leaves a reference (`openapi-typescript$$(V)`) becomes one masked unit with it, as the
+  same reference in a recipe does, so the name stays glued to it and gets the glued-name step
+  instead of a rename. A reference that starts a word (`$$(GEN) a.yaml`) is read as before.
+- **The slash rule.** An expansion glued after a name ends the name only when no `/` follows
+  later in the word: `openapi-typescript$(X)/x` and `openapi-typescript{{X}}/x` are folders of
+  another path and get no step.
+  *Regression and fix.* Masking a justfile interpolation with a leading `$` made
+  `openapi-typescript{{X}}/x` a glued name, so it got a step it did not have before. The
+  glued-name tests had no slash after the expansion. `gluedExpansionStart` now reads the rest
+  of the word, and `step-word-text.test.ts` has the slash case for both readers.
 - **A step is reported once.** The command line of `sh -c "…"` is read as a word of the outer
   command and as a command of its own, so a binary path in it gave the same step twice, in
-  shell scripts, Makefiles and justfiles alike (rc.16 too). `fileMigrationFor` keeps each step
-  of one kind, place and text once (`domain/unique-steps.ts`), for every reader. Steps whose
-  texts differ stay apart: in a shell script `sh -c "$(BIN)/openapi-typescript"` names the outer
-  word and the inner `/openapi-typescript`, as the shell reads `$(BIN)` as a command there.
+  shell scripts, Makefiles and justfiles alike (rc.16 too). The word that holds a command line
+  (the `-c` script, a quoted command line) gives no step of its own, as the commands it holds
+  report what they name (`commandHoldingWords` in `domain/shell-words.ts`).
+  `fileMigrationFor` still keeps each step of one kind, place and text once
+  (`domain/unique-steps.ts`), for every reader, as a guard.
+- **Known limit: variables are not resolved in paths.** `BIN := node_modules/.bin` with
+  `$(BIN)/openapi-typescript` gets a manual step naming the word, not a rename: the tool does
+  not substitute a variable's value into a path. Resolving it needs the value at each place,
+  which the planned variable resolution will give.
 - **Known gaps.** Make also looks for a missing relative path in the `-I` folders and in
   system folders such as `/usr/local/include`; the tool looks in the project only, as a
   project's build does not depend on those. A rule that only eval text defines is not seen,
