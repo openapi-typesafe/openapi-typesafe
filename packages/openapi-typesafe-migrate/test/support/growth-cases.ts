@@ -93,6 +93,22 @@ function migrateOneVariable(size: number): number {
   return migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES).manualSteps.length;
 }
 
+/**
+ * A Makefile that reads one variable after each of its many assignments: each read finds the
+ * value of its place in the variable's history, which a scan from the start makes square.
+ */
+function readOneVariableAtEachAssignment(size: number): number {
+  const text = lines(
+    ...numbered(
+      size,
+      (index) => `GEN := npx openapi-typescript a${index}.yaml\nB${index} := ${use("GEN")}`,
+    ),
+    "gen:",
+    `\t${use("GEN")} -it`,
+  );
+  return migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES).manualSteps.length;
+}
+
 /** A Makefile without comments: a search for `#` to the end of the text at each line. */
 function readLinesWithoutComments(size: number): number {
   const text = numbered(size, (index) => `B${index} = x\n`).join("");
@@ -270,6 +286,10 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   },
   "assignments before a generator command": { base: 500, run: migrateGeneratorMakefile },
   "assignments to one variable": { base: 1000, run: migrateOneVariable, isCurved: true },
+  "reads of one variable after each of its assignments": {
+    base: 1000,
+    run: readOneVariableAtEachAssignment,
+  },
   "lines without comments": { base: 10_000, run: readLinesWithoutComments },
   "includes after an eval call": { base: 125, run: planEvalIncludes },
   "includes of 200 lines each": { base: 5, run: migrateManyIncludes },

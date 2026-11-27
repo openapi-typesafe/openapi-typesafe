@@ -93,6 +93,7 @@ describe.concurrent("the work of reading project files", () => {
     "assignments after a missing -include in a quiet project",
     "assignments before a generator command",
     "assignments to one variable",
+    "reads of one variable after each of its assignments",
     "lines without comments",
     "includes after an eval call",
     "includes of 200 lines each",

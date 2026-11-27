@@ -4,6 +4,7 @@ import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js"
 import { fileMigrationFor } from "../../src/application/file-migrations.js";
 import { NO_YAML_REACH } from "../../src/application/yaml-file-reach.js";
 import { NO_CATALOG_PLAN } from "../../src/domain/catalog-plan.js";
+import { migrateCommandLines } from "../../src/domain/command-migration.js";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { makefileMigrator } from "../../src/domain/makefile-migration.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
@@ -94,5 +95,16 @@ describe("fileMigrationFor and a step that one place gives twice", () => {
     const steps = stepsOf("gen.sh", lines(`chronic ${BINARY} /opt/bin/${BINARY}`));
 
     expect(steps).toEqual([oldName("gen.sh:1", BINARY), oldName("gen.sh:1", `/opt/bin/${BINARY}`)]);
+  });
+
+  it("fileMigrationFor gives one step for one word written twice on a line", () => {
+    const text = lines(`chronic /opt/bin/${BINARY} /opt/bin/${BINARY}`);
+    const step = oldName("gen.sh:1", `/opt/bin/${BINARY}`);
+
+    const read = migrateCommandLines(text, "gen.sh").manualSteps;
+    const steps = stepsOf("gen.sh", text);
+
+    expect(read).toEqual([step, step]);
+    expect(steps).toEqual([step]);
   });
 });

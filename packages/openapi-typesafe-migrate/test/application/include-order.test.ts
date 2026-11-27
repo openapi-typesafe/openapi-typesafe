@@ -43,6 +43,11 @@ describe("migrateProject and the files of a wildcard whose order depends on make
     ["have pattern rules for one target", lines("%.ts:", "\tgrep"), lines("%.ts:", "\techo")],
     ["include a file", lines("include other.mk"), lines("DEV := 1")],
     ["evaluate text", lines(`${["$(eval", " GEN := grep)"].join("")}`), lines("DEV := 1")],
+    [
+      "evaluate text in a value",
+      lines(`X := ${["$(eval", ` ${use("N")} := grep)`].join("")}`),
+      lines("DEV := 1"),
+    ],
     ["export a name and set it", lines("export GEN"), lines("GEN := grep")],
   ])("migrateProject keeps the flags after files that %s", async (_, docker, dockerDev) => {
     const project = { Makefile: MAKEFILE, "mk/docker.mk": docker, "mk/docker-dev.mk": dockerDev };
