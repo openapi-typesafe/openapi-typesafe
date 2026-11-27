@@ -20,7 +20,9 @@ import {
   UNKNOWN,
   unionType,
 } from "./evaluation.js";
+import { FreeResults } from "./free-results.js";
 import { isNullishMember } from "./intersection-parts.js";
+import type { IntersectionFacts } from "./intersection-reads.js";
 import type { RawKeyTypes } from "./signature-index.js";
 import { indexType } from "./type-indexing.js";
 import { extracted, markerObject, omitted } from "./type-rules.js";
@@ -52,6 +54,11 @@ export class TypeEvaluator {
   private expansions = 0;
   readonly keyTypes: RawKeyTypes;
   readonly memberIndex = new MemberIndex();
+  readonly intersections = new FreeResults<IntersectionFacts>(() => this.expansions);
+  // `paths` is an intersection where templates overlap (ADR-047), which every `$ref` into it
+  // expands and distributes again: kept, these read its parts once, not once per `$ref`.
+  private readonly expandedIntersections = new FreeResults<Evaluation>(() => this.expansions);
+  private readonly distributions = new FreeResults<readonly Evaluation[]>(() => this.expansions);
 
   constructor(declarations: readonly IrDeclaration[], keyTypes = NO_RAW_KEY_TYPES) {
     this.keyTypes = keyTypes;
@@ -83,7 +90,9 @@ export class TypeEvaluator {
       case "tuple":
         return this.deepTuple(value, type);
       case "intersection":
-        return this.withoutUnknownParts(value, type.types);
+        return this.expandedIntersections.read(type, value.deep, () =>
+          this.withoutUnknownParts(value, type.types),
+        );
       case "raw":
         return OPAQUE;
       default:
@@ -187,7 +196,12 @@ export class TypeEvaluator {
         type.types.flatMap((member) => this.membersOf({ ...expanded, type: member })),
       );
     }
-    return type.kind === "intersection" ? this.distributed(expanded, type.types) : [expanded];
+    if (type.kind !== "intersection") {
+      return [expanded];
+    }
+    return this.distributions.read(type, expanded.deep, () =>
+      this.distributed(expanded, type.types),
+    );
   }
 
   private distributed(value: Evaluated, parts: readonly IrType[]): readonly Evaluation[] {

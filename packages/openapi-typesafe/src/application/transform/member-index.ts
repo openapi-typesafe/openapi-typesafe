@@ -2,24 +2,25 @@ import type { IrIndexSignature, IrMember, IrPropertySignature } from "../../doma
 import { propertyKey } from "./footer/evaluation.js";
 import { type RawKeyTypes, SignatureCandidates } from "./footer/signature-candidates.js";
 
-/**
- * The members of IR object types by key, for the readers of finished declarations: the declared
- * types of `--path-params-as-types` and the `--enum-values` evaluator. They read the same object
- * types again and again (`paths["/a"]["get"]` for every path, a component for every location),
- * and a linear search of a `paths` or `components` type per read made both quadratic. The never
- * check of an intersection reads them too: `paths` is one where templates overlap (ADR-047).
- *
- * Each members array is indexed when it is first read. An index lives only as long as its owner
- * (one lookup, one evaluator), which is created once the declarations are complete and never
- * changes them: IR arrays are `readonly`, and the only in-place change, the `operations` members
- * the footer sink adds, ends before any reader is created.
- */
 /** The properties of one key in a members array, and the position of the first of them. */
 export interface KeyedProperties {
   readonly position: number;
   readonly properties: readonly IrPropertySignature[];
 }
 
+/**
+ * The members of IR object types by key, for the readers of finished declarations: the declared
+ * types of `--path-params-as-types` and the `--enum-values` evaluator. They read the same object
+ * types again and again (`paths["/a"]["get"]` for every path, a component for every location),
+ * and a linear search of a `paths` or `components` type per read made both quadratic. The never
+ * check of an intersection and its parts by key read them too: `paths` is an intersection where
+ * templates cover literal paths or overlap (ADR-047).
+ *
+ * Each members array is indexed when it is first read. An index lives only as long as its owner
+ * (one lookup, one evaluator), which is created once the declarations are complete and never
+ * changes them: IR arrays are `readonly`, and the only in-place change, the `operations` members
+ * the footer sink adds, ends before any reader is created.
+ */
 export class MemberIndex {
   private readonly properties = new WeakMap<
     readonly IrMember[],

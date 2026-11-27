@@ -11,10 +11,16 @@ import {
   tupleAsArray,
   unionType,
 } from "./evaluation.js";
+import type { FreeResults } from "./free-results.js";
 import { builtInIndex, indexKey, isNumberIndex, keyShapesOf, UNKNOWN_KEY } from "./index-keys.js";
-import { flatParts, hasDisjointPrimitives } from "./intersection-parts.js";
+import {
+  type IntersectionFacts,
+  type IntersectionTypes,
+  intersectionFacts,
+  partsRead,
+} from "./intersection-reads.js";
 import { memberRead, type RawKeyTypes } from "./signature-index.js";
-import { declaredFirst, isNeverIntersection, type TypeExpansion } from "./type-rules.js";
+import { declaredFirst } from "./type-rules.js";
 
 const UNDEFINED: IrType = { kind: "keyword", keyword: "undefined" };
 
@@ -24,13 +30,15 @@ const UNDEFINED: IrType = { kind: "keyword", keyword: "undefined" };
  */
 
 /** The part of the evaluator that indexed access uses. */
-export interface IndexedTypes extends TypeExpansion {
+export interface IndexedTypes extends IntersectionTypes {
   expand(value: Evaluated): Evaluation;
   index(value: Evaluated, index: IrType): Evaluation;
   /** The key types of the raw keys of templated paths (`signature-index.ts`). */
   readonly keyTypes: RawKeyTypes;
   /** The members of the object types this evaluator reads, by key. */
   readonly memberIndex: MemberIndex;
+  /** The facts of the intersections it indexes, kept where they expanded no reference. */
+  readonly intersections: FreeResults<IntersectionFacts>;
 }
 
 /** `value[index]` for a string literal, `string` or `number` index. */
@@ -101,10 +109,13 @@ function partsIndex(
   written: readonly IrType[],
   index: IrType,
 ): Evaluation {
-  const parts = flatParts(types, owner, written);
-  if (hasDisjointPrimitives(types, owner, parts) || isNeverIntersection(types, owner, parts)) {
+  const facts = types.intersections.read(written, owner.deep, () =>
+    intersectionFacts(types, owner, written),
+  );
+  if (facts.isNever) {
     return { ...owner, type: NEVER };
   }
+  const parts = partsRead(types, facts, index);
   const found = parts.map((type) => types.index({ ...owner, type }, index));
   if (found.some((part) => part.kind === "opaque") || isArrayMix(types, owner, parts, index)) {
     return OPAQUE;
