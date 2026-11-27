@@ -162,11 +162,15 @@ class TrieWalk {
     }
   }
 
-  /** Reads the key from `position` until each child of the node is found. */
+  /**
+   * Reads the ids of the key from `position` to its end, each child at the first that matches it.
+   * The walk reads only where that meets fewer ids than a search per child, so stopping once each
+   * child is found would save nothing the bound counts: it reads to the end.
+   */
   private readPositions(node: TrieNode, position: number): void {
     const { index } = this;
     const children = new Set<TrieNode>();
-    for (let at = position; at < index.length && children.size < node.childCount; at += 1) {
+    for (let at = position; at < index.length; at += 1) {
       const literal = index.literalAt[at];
       this.reachOnce(literal === undefined ? undefined : node.literals.get(literal), at, children);
       for (const id of index.leadingsAt[at] as readonly number[]) {
