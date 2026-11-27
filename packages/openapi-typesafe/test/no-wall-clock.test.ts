@@ -60,6 +60,11 @@ const CLOCK_SPELLINGS = [
   "new Intl.DateTimeFormat().format();",
   'console.time("run"); console.timeEnd("run");',
   'import { monotonicNow } from "../src/api/default-ports.js";',
+  "const t = process.resourceUsage().userCPUTime;",
+  'import os from "node:os"; const t = os.cpus()[0].times.user;',
+  'const t = new Event("x").timeStamp;',
+  'import { statSync } from "node:fs"; const t = statSync("f").mtimeMs;',
+  'const { mtime } = await stat("f");',
 ];
 
 /** Spellings that compute a fixed time, or name `Date` where nothing is read. */
@@ -77,6 +82,9 @@ const TIMER_RACES = [
   "await new Promise((resolve) => setTimeout(resolve, 100));",
   "setInterval(check, 10);",
   'const timers = require("timers");',
+  "await run(AbortSignal.timeout(1000));",
+  'const { timeout } = globalThis["AbortSignal"]; timeout(10);',
+  "Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 10);",
 ];
 
 /** Whether a test file checks growth: those must not race a run against a timer either. */
@@ -105,6 +113,12 @@ describe("the tests of the package", () => {
 
   it.each(TIMER_RACES)("clockReads of a growth check finds the timer in %s", (text) => {
     expect(clockReads("race.ts", text, { isGrowthCheck: true })).not.toHaveLength(0);
+  });
+
+  it("clockReads of a growth check allows AbortSignal as the type of a signal", () => {
+    const text = "const run = (signal: AbortSignal) => signal;";
+
+    expect(clockReads("growth.ts", text, { isGrowthCheck: true })).toEqual([]);
   });
 
   it("clockReads of another test allows a timer", () => {

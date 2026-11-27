@@ -6,13 +6,16 @@ import ts from "typescript";
  * `new (Date)()`), as a property (`globalThis.Date`), or as a string key (`globalThis["Date"]`,
  * `Reflect.get(globalThis, "performance")`), except `Date.UTC(…)` and `Date.parse(…)` called with
  * arguments, which compute a fixed time. So do `perf_hooks`, `process.uptime`, `hrtime`,
- * `cpuUsage`, `Temporal`, `Intl.DateTimeFormat`, `console.timeEnd` and the generator's own clock
- * port, `monotonicNow`. A name in a type (`: Date`) reads nothing, and a string elsewhere
- * (`"Date"`, the name of a TypeScript type a callback returns) names no global.
+ * `cpuUsage`, `resourceUsage`, the CPU times of `os.cpus()`, an event's `timeStamp`, the times of
+ * a file (`statSync(path).mtimeMs`), `Temporal`, `Intl.DateTimeFormat`, `console.timeEnd` and the
+ * generator's own clock port, `monotonicNow`. A name in a type (`: Date`) reads nothing, and a
+ * string elsewhere (`"Date"`, the name of a TypeScript type a callback returns) names no global.
  *
- * Not found: a key computed at run time (`globalThis["Da" + "te"]`), a clock read in another
- * process (a child script or `/usr/bin/time`), or a duration a test runner measures
- * (`task.result.duration`); no test of the package does any of these.
+ * Not found, and done by no test of the package:
+ * - a key computed at run time (`globalThis["Da" + "te"]`, `globalThis["set" + "Timeout"]`);
+ * - a global reached through a value at run time (`Object.getPrototypeOf(value).constructor`);
+ * - a clock read in another process (a child script, `date` or `/usr/bin/time`);
+ * - a duration a test runner measures (`task.result.duration`).
  */
 
 /** Modules whose only use is reading a clock. */
@@ -30,15 +33,24 @@ const CLOCK_NAMES = new Set([
   "DateTimeFormat",
   "timeEnd",
   "timeLog",
+  "resourceUsage",
+  // `os.cpus()` reads the time each CPU has spent.
+  "cpus",
+  // The time an event was made at.
+  "timeStamp",
+  // The times a file was read, written or made at, which the file system takes from the clock.
+  ...["atime", "mtime", "ctime", "birthtime"].flatMap((name) => [name, `${name}Ms`, `${name}Ns`]),
 ]);
 /** Static methods of `Date` that compute a fixed time from their arguments. */
 const FIXED_TIME_METHODS = new Set(["UTC", "parse"]);
 const DATE = "Date";
 /**
  * Timers race a growth check against the clock (`Promise.race([run(), setTimeout(…)])`): a
- * growth check counts executed blocks, and only the test's abort signal ends a hung run.
+ * growth check counts executed blocks, and only the test's abort signal ends a hung run. A value
+ * use of `AbortSignal` (`AbortSignal.timeout(…)`) or `Atomics` (`Atomics.wait(…)`, a sleep) counts
+ * too; a growth check names `AbortSignal` only as the type of the signal the test hands it.
  */
-const TIMER_NAMES = new Set(["setTimeout", "setInterval", "setImmediate"]);
+const TIMER_NAMES = new Set(["setTimeout", "setInterval", "setImmediate", "AbortSignal", "Atomics"]);
 const TIMER_MODULES = new Set(["timers", "node:timers", "timers/promises", "node:timers/promises"]);
 
 /** Calls whose second argument names a property they read: `Reflect.get(target, "key")`. */
@@ -100,7 +112,7 @@ function isTimer(node: ts.Node): boolean {
   if (ts.isStringLiteralLike(node)) {
     return TIMER_MODULES.has(node.text) || TIMER_NAMES.has(node.text);
   }
-  return ts.isIdentifier(node) && TIMER_NAMES.has(node.text);
+  return ts.isIdentifier(node) && TIMER_NAMES.has(node.text) && !isInType(node);
 }
 
 /** What a scan looks for: clock reads always, timers too in a growth check. */
