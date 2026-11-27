@@ -1,5 +1,6 @@
 import type { IrIndexSignature, IrType } from "../../../domain/ir/nodes.js";
 import type { TemplateShape } from "../document/template-key-match.js";
+import { TemplateTrie } from "./template-trie.js";
 
 /** The key types of the raw key texts the generator writes (`` `/pets/${number}` ``), by text. */
 export type RawKeyTypes = ReadonlyMap<string, readonly TemplateShape[]>;
@@ -11,10 +12,9 @@ export function isStringKeyword(type: IrType): boolean {
 
 /**
  * The index signatures of one object type, read once for every key that reads them
- * (`signatureRead`). A key type is assignable to a template only where the key's first text
- * starts with the template's first text (`isAssignableToTemplate`), so the signatures a key may
- * read are found by the prefixes of its first text: a `$ref` into each of many templated paths
- * would otherwise check every signature of `paths`.
+ * (`signatureRead`). The signatures a key may read are found by the path segments of their
+ * templates (`TemplateTrie`): a `$ref` into each of many templated paths would otherwise check
+ * every signature of `paths`.
  */
 export class SignatureCandidates {
   /** The signatures that are not `[key: string]`, in member order. */
@@ -23,8 +23,8 @@ export class SignatureCandidates {
   readonly string: IrIndexSignature | undefined;
   /** Whether a signature's key type is not modeled: every key then reads an opaque type. */
   readonly isOpaque: boolean;
-  /** The indexes in `others` of the signatures with a template of each first text. */
-  private readonly byFirstText = new Map<string, number[]>();
+  /** The templates of the signatures, each with its index in `others`. */
+  private readonly templates = new TemplateTrie();
 
   constructor(signatures: readonly IrIndexSignature[], keyTypes: RawKeyTypes) {
     this.others = signatures.filter((signature) => !isStringKeyword(signature.parameterType));
@@ -33,10 +33,8 @@ export class SignatureCandidates {
     this.others.forEach((signature, index) => {
       const targets = targetsOf(signature, keyTypes);
       isOpaque ||= targets === undefined;
-      for (const first of new Set((targets ?? []).map((target) => target.texts[0] ?? ""))) {
-        const indexes = this.byFirstText.get(first) ?? [];
-        indexes.push(index);
-        this.byFirstText.set(first, indexes);
+      for (const target of targets ?? []) {
+        this.templates.add(target, index);
       }
     });
     this.isOpaque = isOpaque;
@@ -44,14 +42,7 @@ export class SignatureCandidates {
 
   /** The signatures of `others` that may apply to the key, in member order. */
   candidatesOf(key: TemplateShape): readonly IrIndexSignature[] {
-    const first = key.texts[0] ?? "";
-    const indexes = new Set<number>();
-    for (let length = 0; length <= first.length; length += 1) {
-      for (const index of this.byFirstText.get(first.slice(0, length)) ?? []) {
-        indexes.add(index);
-      }
-    }
-    return [...indexes]
+    return [...this.templates.matches(key)]
       .sort((a, b) => a - b)
       .map((index) => this.others[index] as IrIndexSignature);
   }

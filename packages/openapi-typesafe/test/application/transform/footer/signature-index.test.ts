@@ -117,7 +117,7 @@ describe("SignatureCandidates", () => {
   const signatures = [...PATHS, signature(ANY_PATH, "any"), signature(ANY_TEXT, "text")];
   const candidates = new SignatureCandidates(signatures as IrIndexSignature[], keyTypes);
 
-  it("candidatesOf lists the signatures whose first text starts the key, in member order", () => {
+  it("candidatesOf lists the signatures whose segments the key may match, in member order", () => {
     const found = candidates.candidatesOf(literal("/orders/5"));
 
     expect(found.map(({ type }) => type)).toEqual([

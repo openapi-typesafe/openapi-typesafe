@@ -92,3 +92,76 @@ export async function pathRefsRun(size: number, isTemplated: unknown): Promise<s
   const pathParamsAsTypes = isTemplated === true;
   return astToString(await openapiTS(document, { silent: true, pathParamsAsTypes }));
 }
+
+/**
+ * The template keys a `$ref` reads by: the shapes of ADR-047, and those whose templates share
+ * their first text (`/api/{id}/…`, or `/` before a first placeholder), which the signature trie
+ * tells apart by a later segment (`template-trie.ts`).
+ */
+export const REF_KEY_SHAPES: Readonly<Record<string, (at: number) => string>> = {
+  "a shared first text": (at) => `/api/{id}/items${at}`,
+  "a first placeholder": (at) => `/{id}/items${at}`,
+  "a shared first text and a placeholder in the segment": (at) => `/api/{id}/items${at}.{format}`,
+  ...Object.fromEntries(
+    Object.entries(PATH_KEY_SHAPES).map(([name, pair]) => [name, (at: number) => pair(at)[0]]),
+  ),
+};
+
+/**
+ * The shapes whose templates share every segment up to a placeholder inside one, and differ only
+ * after it: the trie gives each key all of them (ADR-021 rule 4).
+ */
+export const SHARED_SEGMENT_HEAD_SHAPES: ReadonlySet<string> = new Set([
+  "a middle text without a slash",
+  "a word end before a separator",
+  "a word start after a separator",
+  "a version between dots",
+  "an OData key with two values",
+]);
+
+/** A GET whose response schema is a one-value enum, and whose path parameters are its key's. */
+function operationWithBody(key: string, value: string): Record<string, unknown> {
+  const content = { "application/json": { schema: { type: "string", enum: [value] } } };
+  const { get } = operationAt(key) as { get: Record<string, unknown> };
+  return { get: { ...get, responses: { 200: { description: "OK", content } } } };
+}
+
+/** The `$ref` into the response schema of the path of a key. */
+function bodyRef(key: string): { $ref: string } {
+  const pointer = key.replaceAll("~", "~0").replaceAll("/", "~1");
+  return { $ref: `#/paths/${pointer}/get/responses/200/${JSON_BODY}` };
+}
+
+/** `size` templates of the shape under `--path-params-as-types`, each with a `$ref` into it. */
+export async function templateRefsRun(size: number, shape: unknown): Promise<string> {
+  const keyAt = REF_KEY_SHAPES[String(shape)];
+  if (keyAt === undefined) {
+    throw new Error(`no ref key shape ${String(shape)}`);
+  }
+  const keys = Array.from({ length: size }, (_, at) => keyAt(at));
+  const paths = Object.fromEntries(keys.map((key, at) => [key, operationWithBody(key, `v${at}`)]));
+  const schemas = Object.fromEntries(keys.map((key, at) => [`Item${at}`, bodyRef(key)]));
+  const document = documentWith(schemas, paths) as unknown as OpenAPI3;
+  return astToString(await openapiTS(document, { silent: true, pathParamsAsTypes: true }));
+}
+
+/** A `$ref` into a template whose first segment is `size` letters long. */
+export async function longHeadRefRun(size: number): Promise<string> {
+  const key = `/${"a".repeat(size)}/{id}`;
+  const paths = { [key]: operationWithBody(key, "long") };
+  const document = documentWith({ Long: bodyRef(key) }, paths) as unknown as OpenAPI3;
+  return astToString(await openapiTS(document, { silent: true, pathParamsAsTypes: true }));
+}
+
+/**
+ * A `$ref` into a template of `size` segments, beside a template of three placeholders: each
+ * placeholder of that one may hold any number of the key's segments.
+ */
+export async function deepTemplateRefRun(size: number): Promise<string> {
+  const segments = Array.from({ length: size }, (_, at) => `/s${at}`).join("");
+  const key = `/{id}${segments}`;
+  const wide = "/{a}/{b}/{c}";
+  const paths = { [key]: operationWithBody(key, "deep"), [wide]: operationWithBody(wide, "wide") };
+  const document = documentWith({ Deep: bodyRef(key) }, paths) as unknown as OpenAPI3;
+  return astToString(await openapiTS(document, { silent: true, pathParamsAsTypes: true }));
+}
