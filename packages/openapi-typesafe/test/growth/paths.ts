@@ -230,6 +230,22 @@ export async function overlappingPathsRefRun(size: number): Promise<string> {
   return refsIntoRun([...literals, "/{a}/z", "/{b}/z"]);
 }
 
+/**
+ * `size` resources, each a template `/r<at>/{id}` beside a literal `/r<at>/me` of another response
+ * type, with a `$ref` into each path: each template covers its literal and rejects it, so `paths`
+ * is an intersection of a part per resource (ADR-047), as in many REST documents.
+ */
+export async function restRun(size: number): Promise<string> {
+  const resources = Array.from({ length: size }, (_, at) => [`/r${at}/{id}`, `/r${at}/me`]);
+  return refsIntoRun(resources.flat());
+}
+
+/** `size` pairs of identical templates `/{a}/z<at>` and `/{b}/z<at>`, each with a `$ref`. */
+export async function identicalTemplatePairsRun(size: number): Promise<string> {
+  const pairs = Array.from({ length: size }, (_, at) => [`/{a}/z${at}`, `/{b}/z${at}`]);
+  return refsIntoRun(pairs.flat());
+}
+
 /** The letters before the placeholder of each template of `leadingBelowNodesRun`. */
 const BELOW_NODE_LEADING_LENGTH = 20;
 

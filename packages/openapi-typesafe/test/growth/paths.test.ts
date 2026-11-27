@@ -4,6 +4,7 @@ import {
   GROWTH_FACTOR,
   LINEAR_GROWTH_LIMIT,
   SQUARE_GROWTH_LIMIT,
+  superlinearFunctions,
   superlinearSigns,
 } from "../support/executed-blocks.js";
 import { iteratedSetEntries } from "./iterated-sets.js";
@@ -132,19 +133,27 @@ describe("paths growth", { timeout: HANG_GUARD_MS }, () => {
     expect(superlinearSigns(growth)).toEqual([]);
   });
 
-  // Overlapping templates make `paths` an intersection (ADR-047), which each `$ref` checks for
-  // `never` (`isNeverIntersection`). The check reads the keys its smaller parts share with the
-  // others (`shared-property-keys.ts`); a scan of every member of `paths` per `$ref` grows with
-  // the square of the paths.
-  it("openapiTS of a $ref into each of many paths beside overlapping templates grows linearly", async ({
-    signal,
-  }) => {
-    const scenario = { module: SCENARIOS, name: "overlappingPathsRefRun", input: null };
+  // Templates that cover a literal path or overlap make `paths` an intersection (ADR-047), which
+  // each `$ref` indexes. Its facts for any key are read once, and a key reads only the parts
+  // that may hold it (`intersection-reads.ts`); reading every part, or scanning every member for
+  // the never check (`shared-property-keys.ts`), per `$ref` grows with the square of the paths.
+  // Each function is checked on its own, as a square term is a small part of the whole run.
+  it.for([
+    ["resources of a template beside a literal", "restRun"],
+    ["pairs of identical templates", "identicalTemplatePairsRun"],
+    ["literal paths beside two overlapping templates", "overlappingPathsRefRun"],
+  ] as const)(
+    "openapiTS of a $ref into each of many %s grows linearly in every function",
+    async ([_shape, name], { signal }) => {
+      const scenario = { module: SCENARIOS, name, input: null };
 
-    const growth = await blockGrowth(scenario, PATH_COUNT, signal);
+      const growth = await blockGrowth(scenario, PATH_COUNT, signal);
+      const functions = await superlinearFunctions(scenario, PATH_COUNT, signal);
 
-    expect(superlinearSigns(growth)).toEqual([]);
-  });
+      expect(superlinearSigns(growth)).toEqual([]);
+      expect(functions).toEqual([]);
+    },
+  );
 
   // The walk asks a set per child it finds; a copy of it per question (`[...found].includes`)
   // reads it once per child, which the block counter does not see (`iterated-sets.ts`).
