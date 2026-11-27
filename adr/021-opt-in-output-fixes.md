@@ -883,26 +883,41 @@ The rules, extending the amendment above:
    segment cost the square of one key's segments (`/{a}/s/…/s`, 1.5 s at 4,000) and overflowed a
    `Set` at 8,000; a node that read the rest of the key for its children, walking a leading text at
    each segment, cost the paths times the key's segments times that text (13 s for 1,000 paths
-   `/{p}/c<i>/a…a{q}/zzz` beside a key that holds every `c<i>`). Every other shape the growth tests
-   generate is linear in the document. Tests count the work as the blocks of the package's sources a
-   whole run executes (parse, transform, print), read from V8 precise coverage with exact counts in
-   a child process without the optimizing compilers (with them, inlining dropped counts and the
-   totals changed from run to run; without them, every count is the same in each run). No loop
-   written in the sources can leave itself out of that count. Every scenario runs `openapiTS` on a
-   document of N, 2N and 4N units (`test/growth/`), but one: `--dedupe-enums` shares enums per
-   request only in the exported per-object transformers (`openapiTS` shares them at the end of the
-   run), so many enums on one context go through `transformSchemaObject`, the only public entry
-   point that reaches that cache. A linear shape must grow below 6 times from N to 4N and have a
-   curvature `(g(4N) − 3·g(2N) + 2·g(N)) / (g(4N) − g(N))` below 0.01; exact linear counts have 0 to
-   0.003, and a square term has 0.4 times its share of the growth. The linear shapes: the chains,
-   plain, of unions as items and of unions of their own; the diamonds, with and without `--enum`,
-   over a union and of unions; a wide union; a document of many operations with default options,
-   with `--enum --enum-values` and with `--enum --dedupe-enums` (an enum per model); an inherited
-   discriminator of many mapped members, with and without `discriminator-values`, and one whose
-   members all conflict; an object of many properties, required or optional; an enum of many values,
-   with and without `--enum`, and under `--enum` next to a `$ref` base whose enum lists the same
-   values (each value is looked up in a set of the base's values, `JsonValueSet`); the twelve
-   template key shapes of ADR-047 under `--path-params-as-types`; a `$ref` into each of many paths,
+   `/{p}/c<i>/a…a{q}/zzz` beside a key that holds every `c<i>`). `paths` is an intersection where a
+   template covers a literal path whose type it rejects (`/r<i>/{id}` beside `/r<i>/me`) or where
+   templates overlap (ADR-047), and every `$ref` into it indexes that intersection. Its parts,
+   whether it is `never` and its parts by key are read once per evaluator and kept where they
+   expanded no reference, which is all that spends the evaluator's budget, so keeping them changes
+   no answer and no budget (`free-results.ts`). A key then reads only the parts that may hold it: a
+   property of its text from one map over all parts, a template it may match from one trie over all
+   parts, or a part every key reads (a `[key: string]` signature, a key type not modeled), in part
+   order (`intersection-reads.ts`). A part left out reads nothing for the key without expanding a
+   reference. Reading every part at each `$ref` cost the `$ref`s times the parts (12.3 times from N
+   to 4N for N resources, 13.4 for N pairs of identical templates), and the never check scanned
+   every member for each key on top (52.8 times for N literal paths beside two overlapping
+   templates). Every other shape the growth tests generate is linear in the document. Tests count
+   the work as the blocks of the package's sources a whole run executes (parse, transform, print),
+   read from V8 precise coverage with exact counts in a child process without the optimizing
+   compilers (with them, inlining dropped counts and the totals changed from run to run; without
+   them, every count is the same in each run). No loop written in the sources can leave itself out
+   of that count. Every scenario runs `openapiTS` on a document of N, 2N and 4N units
+   (`test/growth/`), but one: `--dedupe-enums` shares enums per request only in the exported
+   per-object transformers (`openapiTS` shares them at the end of the run), so many enums on one
+   context go through `transformSchemaObject`, the only public entry point that reaches that cache.
+   A linear shape must grow below 6 times from N to 4N and have a curvature `(g(4N) − 3·g(2N) +
+   2·g(N)) / (g(4N) − g(N))` below 0.01; exact linear counts have 0 to 0.003, and a square term has
+   0.4 times its share of the growth. The linear shapes: the chains, plain, of unions as items and
+   of unions of their own; the diamonds, with and without `--enum`, over a union and of unions; a
+   wide union; a document of many operations with default options, with `--enum --enum-values` and
+   with `--enum --dedupe-enums` (an enum per model); an inherited discriminator of many mapped
+   members, with and without `discriminator-values`, and one whose members all conflict; an object
+   of many properties, required or optional; an enum of many values, with and without `--enum`, and
+   under `--enum` next to a `$ref` base whose enum lists the same values (each value is looked up in
+   a set of the base's values, `JsonValueSet`); the twelve template key shapes of ADR-047 under
+   `--path-params-as-types`; a `$ref` into each path of N resources whose template covers a literal
+   of another type, of N pairs of identical templates, and of N literal paths beside two overlapping
+   templates, each also checked function by function (no function's own second difference may reach
+   0.01 of the growth of the whole run, `superlinearFunctions`); a `$ref` into each of many paths,
    and into each of many template paths under `--path-params-as-types`, of the twelve shapes of
    ADR-047 but the five that differ only after a placeholder inside a segment, and of three whose
    templates share their first text (`/api/{id}/items<i>`, `/{id}/items<i>`,
