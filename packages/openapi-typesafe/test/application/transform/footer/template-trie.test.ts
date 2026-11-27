@@ -25,6 +25,8 @@ function trieOf(templates: readonly TemplateShape[]): TemplateTrie {
 }
 
 const PROPERTY_RUNS = 3000;
+/** Equal literal segments after a placeholder: a walk of a state per segment pair throws here. */
+const REPEATED_SEGMENTS = 10_000;
 const TEXTS = ["", "/", "a", "/a", "a/", "/a/", "ab", "/ab/", "b", "1", "/1", "-", "."];
 
 /** A shape of up to three placeholders, whose texts often hold slashes. */
@@ -58,7 +60,7 @@ describe("segmentsOf", () => {
     ]);
   });
 
-  it("segmentsOf of a placeholder that holds a slash in its segment drops the text after it", () => {
+  it("segmentsOf of a placeholder that holds a slash in its segment drops the text after", () => {
     expect(segmentsOf(shape(["/x", "y/z"], ["string"]))).toEqual([
       { literal: "", leading: "" },
       { literal: undefined, leading: "x" },
@@ -91,6 +93,46 @@ describe("TemplateTrie", () => {
 
   it("matches with a key whose segment is a placeholder misses a literal template segment", () => {
     expect([...trie.matches(shape(["/", "/", ""], ["string", "string"]))]).toEqual([]);
+  });
+
+  it("matches with a key that ends in other segments than a template misses it", () => {
+    const tails = trieOf([shape(["/", "/a/b"], ["string"]), shape(["/", "/b"], ["string"])]);
+
+    expect([...tails.matches(shape(["/x/b/a"]))]).toEqual([]);
+    expect([...tails.matches(shape(["/x/a/b"]))].sort()).toEqual([0, 1]);
+  });
+
+  it("matches with a key misses a template whose placeholder would hold no segment of it", () => {
+    const tails = trieOf([shape(["/", "/a"], ["string"]), shape(["/a/", "/b"], ["string"])]);
+
+    expect([...tails.matches(shape(["/a"]))]).toEqual([]);
+    expect([...tails.matches(shape(["/a/b"]))]).toEqual([]);
+  });
+
+  it("matches with a key whose segment starts with a literal template segment misses it", () => {
+    const literals = trieOf([shape(["/ab/c"])]);
+
+    expect([...literals.matches(shape(["/ab", "/c"], ["string"]))]).toEqual([]);
+  });
+
+  it("matches with a key finds a placeholder segment right after another", () => {
+    const placeholders = trieOf([shape(["/", "/", ""], ["string", "string"])]);
+
+    expect([...placeholders.matches(shape(["/x/y"]))]).toEqual([0]);
+  });
+
+  it("matches with a key reads each of its segments into one template segment only", () => {
+    const twice = trieOf([shape(["/", "/a/a"], ["string"])]);
+
+    expect([...twice.matches(shape(["/a/a"]))]).toEqual([]);
+    expect([...twice.matches(shape(["/x/a/a"]))]).toEqual([0]);
+  });
+
+  it("matches with a key of many equal segments after a placeholder does not throw", () => {
+    const repeated = "/s".repeat(REPEATED_SEGMENTS);
+    const repeats = trieOf([shape(["/", repeated], ["string"])]);
+
+    expect([...repeats.matches(shape([`/{a}${repeated}`]))]).toEqual([0]);
   });
 
   it("matches with any key finds every template the key is assignable to", () => {

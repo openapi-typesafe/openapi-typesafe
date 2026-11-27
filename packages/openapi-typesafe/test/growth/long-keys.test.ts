@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { longHeadRefRun } from "./paths.js";
+import { longHeadRefRun, longLeadingRefRun } from "./paths.js";
 import { slicedCodeUnits } from "./sliced-text.js";
 
 /**
@@ -15,9 +15,17 @@ const KEY_LENGTH = 10_000;
 const LINEAR_SLICE_GROWTH_LIMIT = 3;
 
 describe("long template keys", () => {
-  it("openapiTS of a $ref into a template with a long first segment copies text linear in it", async () => {
+  it("openapiTS of a $ref into a long first segment copies text linear in it", async () => {
     const short = await slicedCodeUnits(() => longHeadRefRun(KEY_LENGTH));
     const long = await slicedCodeUnits(() => longHeadRefRun(2 * KEY_LENGTH));
+
+    expect(long / short).toBeLessThan(LINEAR_SLICE_GROWTH_LIMIT);
+  });
+
+  // The text of a segment before its placeholder is read one character a step.
+  it("openapiTS of a $ref into a long text before a placeholder copies linear text", async () => {
+    const short = await slicedCodeUnits(() => longLeadingRefRun(KEY_LENGTH));
+    const long = await slicedCodeUnits(() => longLeadingRefRun(2 * KEY_LENGTH));
 
     expect(long / short).toBeLessThan(LINEAR_SLICE_GROWTH_LIMIT);
   });

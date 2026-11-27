@@ -132,17 +132,21 @@ function bodyRef(key: string): { $ref: string } {
   return { $ref: `#/paths/${pointer}/get/responses/200/${JSON_BODY}` };
 }
 
+/** `$ref`s into templates under `--path-params-as-types`, one schema per template. */
+async function refsIntoRun(keys: readonly string[]): Promise<string> {
+  const paths = Object.fromEntries(keys.map((key, at) => [key, operationWithBody(key, `v${at}`)]));
+  const schemas = Object.fromEntries(keys.map((key, at) => [`Item${at}`, bodyRef(key)]));
+  const document = documentWith(schemas, paths) as unknown as OpenAPI3;
+  return astToString(await openapiTS(document, { silent: true, pathParamsAsTypes: true }));
+}
+
 /** `size` templates of the shape under `--path-params-as-types`, each with a `$ref` into it. */
 export async function templateRefsRun(size: number, shape: unknown): Promise<string> {
   const keyAt = REF_KEY_SHAPES[String(shape)];
   if (keyAt === undefined) {
     throw new Error(`no ref key shape ${String(shape)}`);
   }
-  const keys = Array.from({ length: size }, (_, at) => keyAt(at));
-  const paths = Object.fromEntries(keys.map((key, at) => [key, operationWithBody(key, `v${at}`)]));
-  const schemas = Object.fromEntries(keys.map((key, at) => [`Item${at}`, bodyRef(key)]));
-  const document = documentWith(schemas, paths) as unknown as OpenAPI3;
-  return astToString(await openapiTS(document, { silent: true, pathParamsAsTypes: true }));
+  return refsIntoRun(Array.from({ length: size }, (_, at) => keyAt(at)));
 }
 
 /** A `$ref` into a template whose first segment is `size` letters long. */
@@ -164,4 +168,34 @@ export async function deepTemplateRefRun(size: number): Promise<string> {
   const paths = { [key]: operationWithBody(key, "deep"), [wide]: operationWithBody(wide, "wide") };
   const document = documentWith({ Deep: bodyRef(key) }, paths) as unknown as OpenAPI3;
   return astToString(await openapiTS(document, { silent: true, pathParamsAsTypes: true }));
+}
+
+/**
+ * `keyCount` templates of one placeholder, `size` equal literal segments and a last segment of
+ * their own (`/{a}/s/…/s/x0`), each with a `$ref` into it. The placeholder may hold any number of
+ * the key's segments, so a walk that enters the literal segments again from each of them reads
+ * the square of them. A template `/{a}/z` beside them is a child of the placeholder's node that
+ * no key holds, so the walk reads every segment of each key there and must take the first `s`
+ * child only once.
+ */
+export async function repeatedSegmentsRun(size: number, keyCount: unknown): Promise<string> {
+  const repeated = "/s".repeat(size);
+  const keys = Array.from({ length: Number(keyCount) }, (_, at) => `/{a}${repeated}/x${at}`);
+  return refsIntoRun([...keys, "/{a}/z"]);
+}
+
+/** A `$ref` into a template whose placeholder follows `size` letters in its segment. */
+export async function longLeadingRefRun(size: number): Promise<string> {
+  return refsIntoRun([`/${"a".repeat(size)}{id}`]);
+}
+
+/**
+ * `size` templates `/{a}/x<at>`, and a `$ref` into a template whose key holds every one of their
+ * last segments (`/{a}/x0/x1/…`): the walk finds each of the `size` children of the placeholder's
+ * node in that key, and asks for each whether it has found it before.
+ */
+export async function manyChildrenRefRun(size: number): Promise<string> {
+  const children = Array.from({ length: size }, (_, at) => `/{a}/x${at}`);
+  const long = `/{a}${Array.from({ length: size }, (_, at) => `/x${at}`).join("")}`;
+  return refsIntoRun([long, ...children]);
 }

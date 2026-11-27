@@ -73,6 +73,16 @@ describe("memberRead", () => {
     });
   });
 
+  // The trie reaches the deeper `/orders/` template first; the read keeps the members' order.
+  it("memberRead with a key two signatures admit reads both in member order", () => {
+    const members = [signature(ANY_PATH, "any"), ...PATHS];
+
+    expect(memberRead(indexed(members), literal("/orders/5"), KEY_TYPES)).toEqual({
+      kind: "types",
+      types: [irString("any", "json"), irString("orders", "json")],
+    });
+  });
+
   it("memberRead reads a string signature only where no other signature applies", () => {
     const string = irStringIndexSignature("key", irKeyword("unknown"));
 

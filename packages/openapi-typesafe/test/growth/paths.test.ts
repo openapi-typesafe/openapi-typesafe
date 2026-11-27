@@ -1,11 +1,18 @@
 import { describe, expect, it } from "vitest";
 import {
   blockGrowth,
+  GROWTH_FACTOR,
   LINEAR_GROWTH_LIMIT,
   SQUARE_GROWTH_LIMIT,
   superlinearSigns,
 } from "../support/executed-blocks.js";
-import { PATH_KEY_SHAPES, REF_KEY_SHAPES, SHARED_SEGMENT_HEAD_SHAPES } from "./paths.js";
+import { iteratedSetEntries } from "./iterated-sets.js";
+import {
+  manyChildrenRefRun,
+  PATH_KEY_SHAPES,
+  REF_KEY_SHAPES,
+  SHARED_SEGMENT_HEAD_SHAPES,
+} from "./paths.js";
 
 /**
  * Documents of many paths, through the entry point. Under `--path-params-as-types` the overlap
@@ -83,5 +90,28 @@ describe("paths growth", { timeout: HANG_GUARD_MS }, () => {
     const growth = await blockGrowth(scenario, PATH_COUNT, signal);
 
     expect(growth.ratio).toBeLessThan(LINEAR_GROWTH_LIMIT);
+  });
+
+  // A placeholder may hold any number of the key's segments. The walk keeps the first segment
+  // each node is reached at, so it reads the equal segments after the placeholder once, not once
+  // from each segment the placeholder may end at. The ratio alone, as for the deep template.
+  it.for([1, 10])(
+    "openapiTS of $refs into %i templates of equal segments after a placeholder grows linearly",
+    async (keyCount, { signal }) => {
+      const scenario = { module: SCENARIOS, name: "repeatedSegmentsRun", input: keyCount };
+
+      const growth = await blockGrowth(scenario, PATH_COUNT, signal);
+
+      expect(growth.ratio).toBeLessThan(LINEAR_GROWTH_LIMIT);
+    },
+  );
+
+  // The walk asks a set per child it finds; a copy of it per question (`[...found].includes`)
+  // reads it once per child, which the block counter does not see (`iterated-sets.ts`).
+  it("openapiTS of a $ref into a key of many children iterates sets linearly", async () => {
+    const small = await iteratedSetEntries(() => manyChildrenRefRun(PATH_COUNT));
+    const large = await iteratedSetEntries(() => manyChildrenRefRun(PATH_COUNT * GROWTH_FACTOR));
+
+    expect(large / small).toBeLessThan(LINEAR_GROWTH_LIMIT);
   });
 });
