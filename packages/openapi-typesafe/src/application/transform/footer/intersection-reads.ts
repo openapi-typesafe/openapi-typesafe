@@ -96,9 +96,12 @@ export function intersectionFacts(
 }
 
 /**
- * The parts an index may read: those that may hold its one key, or all of them where the parts
- * are not all object types or the index has no single key. A part left out reads `missing`
- * without expanding a reference, and a missing part adds nothing to the read (`partsIndex`).
+ * The parts an index may read: those that may hold one of its key shapes, or all of them where
+ * the parts are not all object types, the index has no modeled key, or a shape is a key every
+ * object has. A part left out reads `missing` for every shape without expanding a reference, and
+ * `memberType` reads a part as `missing` unless every shape finds something there, so a missing
+ * part adds nothing to the read (`partsIndex`). `${boolean}` and unions of literals give several
+ * shapes.
  */
 export function partsRead(
   types: IntersectionTypes,
@@ -106,10 +109,24 @@ export function partsRead(
   index: IrType,
 ): readonly IrType[] {
   const keys = keyShapesOf(types.keyTypes, index);
-  const [key, ...more] = keys === null || keys === UNKNOWN_KEY ? [] : keys;
-  const positions =
-    facts.byKey === null || key === undefined || more.length > 0 ? null : facts.byKey.partsOf(key);
+  const shapes = keys === null || keys === UNKNOWN_KEY ? [] : keys;
+  const positions = facts.byKey === null ? null : positionsOf(facts.byKey, shapes);
   return positions === null
     ? facts.parts
     : positions.map((position) => facts.parts[position] as IrType);
+}
+
+/** The sorted positions some shape may read; null for no shape or a shape every part reads. */
+function positionsOf(byKey: PartsByKey, shapes: readonly TemplateShape[]): number[] | null {
+  const found = new Set<number>();
+  for (const shape of shapes) {
+    const positions = byKey.partsOf(shape);
+    if (positions === null) {
+      return null;
+    }
+    for (const position of positions) {
+      found.add(position);
+    }
+  }
+  return shapes.length === 0 ? null : [...found].sort((one, other) => one - other);
 }

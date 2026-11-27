@@ -24,7 +24,15 @@ const USERS = `\`/users/\${number}\``;
 const ANY_PATH = `\`/\${string}/z\``;
 const CALLBACK = "`callback`";
 const A_OR_B = `\`/b\` | \`/a\``;
+const B_OR_TO_STRING = `\`/b\` | \`toString\``;
 const KEY_TYPES: RawKeyTypes = new Map([
+  [
+    B_OR_TO_STRING,
+    [
+      { texts: ["/b"], types: [] },
+      { texts: ["toString"], types: [] },
+    ],
+  ],
   [
     A_OR_B,
     [
@@ -104,7 +112,15 @@ describe("partsRead", () => {
     expect(partsRead(types, facts, irRaw(USERS))).toEqual([PARTS[0]]);
   });
 
-  it("partsRead of an index with several keys gives every part", () => {
-    expect(partsRead(types, facts, irRaw(A_OR_B))).toEqual(PARTS);
+  it("partsRead of an index with several keys gives the parts that may hold one, in order", () => {
+    expect(partsRead(types, facts, irRaw(A_OR_B))).toEqual([PARTS[0], PARTS[2], PARTS[3]]);
+  });
+
+  it("partsRead of an index with a key every object has gives every part", () => {
+    expect(partsRead(types, facts, irRaw(B_OR_TO_STRING))).toEqual(PARTS);
+  });
+
+  it("partsRead of an index whose key is not modeled gives every part", () => {
+    expect(partsRead(types, facts, irRaw(CALLBACK))).toEqual(PARTS);
   });
 });
