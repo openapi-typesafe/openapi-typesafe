@@ -200,6 +200,26 @@ export async function manyChildrenRefRun(size: number): Promise<string> {
   return refsIntoRun([long, ...children]);
 }
 
+/**
+ * Each key segment `s0` gives the walk two ids to read: its text and its empty leading text. A
+ * node reads the key only where it has more children than ids left, so the key repeats `s0` once
+ * for this many children.
+ */
+const CHILDREN_PER_REPEAT = 3;
+
+/**
+ * Templates `/{a}/s<at>` and `/{a}/s0/u<at>`, `size` of each, and a `$ref` into a template whose
+ * key repeats `/s0` a third as many times: the placeholder's node and its child `s0` have more
+ * children than ids left, so they read the key, and the first meets `s0` at every segment.
+ */
+export async function repeatedChildRefRun(size: number): Promise<string> {
+  const indexes = Array.from({ length: size }, (_, at) => at);
+  const siblings = indexes.map((at) => `/{a}/s${at}`);
+  const nephews = indexes.map((at) => `/{a}/s0/u${at}`);
+  const repeated = "/s0".repeat(Math.floor(size / CHILDREN_PER_REPEAT));
+  return refsIntoRun([`/{v}${repeated}`, ...siblings, ...nephews]);
+}
+
 /** The letters before the placeholder of each template of `leadingBelowNodesRun`. */
 const BELOW_NODE_LEADING_LENGTH = 20;
 
