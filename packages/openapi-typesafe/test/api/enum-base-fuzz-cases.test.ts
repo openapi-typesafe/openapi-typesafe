@@ -169,6 +169,32 @@ const ENDING_ITEM_IN_TWO_FORMS = {
   },
 };
 
+/**
+ * A place whose items list `a` and `b` as `const`s, as enums and in unions with a `$ref` of each
+ * form. The inline candidates of the place's list are read once per values and form
+ * (`inlineCandidatesOf`): `b` as an enum is the first enum item's member (`E.b`), not the member
+ * the reading of `b` as a `const` gives (found by the round-9 fuzz, seed 23).
+ */
+const CANDIDATES_IN_TWO_FORMS = {
+  E: enumOf(["a", "b"]),
+  C: { const: "a" },
+  P: {
+    type: "object",
+    properties: {
+      s: {
+        allOf: [
+          { const: "b" },
+          { oneOf: [enumOf(["b"]), ref("C")] },
+          { const: "a" },
+          enumOf(["a"]),
+          { oneOf: [enumOf(["a"]), ref("E")] },
+        ],
+        oneOf: [{ type: "string" }],
+      },
+    },
+  },
+};
+
 describe("--enum inline parts read once per list, values and form", () => {
   // With one reading for both forms, `b` of the two enum items printed as the literal `"b"`.
   it("openapiTS types a value by the item that ends the reading for the value's own form", async () => {
@@ -177,6 +203,16 @@ describe("--enum inline parts read once per list, values and form", () => {
     expect(output).toContain(
       "s?: ((UOneOf1 | PSOneOf1 | PS.b) & " +
         'components["schemas"]["C"] & (UOneOf1 | PSOneOf1 | PS.b)) & (components["schemas"]["U"] | PSOneOf1 | "b");',
+    );
+  });
+
+  // With one reading of the candidates for both forms, `b` took the member of its const reading.
+  it("openapiTS reads the inline candidates of a value for its own form", async () => {
+    const output = await generate(CANDIDATES_IN_TWO_FORMS, { fix: ["all"] });
+
+    expect(output).toContain(
+      's?: (E.b & (E.b | components["schemas"]["C"]) & PS & PSOneOf0.a & ' +
+        '(PSOneOf0.a | components["schemas"]["E"])) | string;',
     );
   });
 
