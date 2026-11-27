@@ -170,25 +170,25 @@ function expandedRun(run: string): string {
 }
 
 /**
- * Where the reference that a run of `$` ending before `at` leaves ends, when the run is glued
- * after a name or path character: the run leaves an odd number of `$`, so its last one starts a
- * reference in the text eval reads (`openapi-typescript$$(V)` is `openapi-typescript$(V)`), and
- * a parenthesis or brace at `at` opens it. Undefined for any other run: a reference that starts
- * a word (`$$(GEN) a.yaml`) keeps the blanks before it, so the word starts at the reference.
+ * Where the reference after a run of `$` that ends before `at` ends, when the run is glued after
+ * a name or path character and a parenthesis or brace at `at` opens a closed reference. Eval
+ * leaves an expansion glued there whatever the length of the run: `openapi-typescript$$(V)` is
+ * `openapi-typescript$(V)` for make, `openapi-typescript$$$$(V)` is the recipe's `$$(V)`, which
+ * the shell gets as `$(V)`. Undefined for any other run: a reference that starts a word
+ * (`$$(GEN) a.yaml`) keeps the blanks before it, so the word starts at the reference.
  */
-function leftReferenceEnd(text: string, run: string, at: number): number | undefined {
+function gluedReferenceEnd(text: string, run: string, at: number): number | undefined {
   const isGlued = GLUED_BEFORE_RE.test(text[at - run.length - 1] ?? "");
-  const isLeftOdd = (run.length - Math.floor(run.length / 2)) % 2 === 1;
   const end = referenceEnd(text, at - 1, text.length);
   const isClosed = end > at + 1 && CLOSING_CHARS.has(text[end - 1] as string);
-  return isGlued && isLeftOdd && isClosed ? end : undefined;
+  return isGlued && isClosed ? end : undefined;
 }
 
 /**
  * A range of eval text with each run of `$` as make's expansion leaves it (`expandedRun`). A
- * run that leaves a reference (`openapi-typescript$$(V)`) becomes one masked word with it, as
- * the same reference in a recipe does (expansion-masks.ts), so it stays glued to the text
- * before it instead of being parted from it by the blanks that keep the offsets.
+ * run glued after a name with the reference after it (`openapi-typescript$$(V)`) becomes one
+ * masked word, as the same reference in a recipe does (expansion-masks.ts), so it stays glued
+ * to the text before it instead of being parted from it by the blanks that keep the offsets.
  */
 function expandedRange(range: string): string {
   const parts: string[] = [];
@@ -198,12 +198,9 @@ function expandedRange(range: string): string {
       continue;
     }
     const after = index + run.length;
-    const referenceStop = leftReferenceEnd(range, run, after);
-    const kept = run.length - Math.floor(run.length / 2);
+    const referenceStop = gluedReferenceEnd(range, run, after);
     const replaced =
-      referenceStop === undefined
-        ? expandedRun(run)
-        : `${DOLLAR.repeat(kept - 1)}${maskedExpansion(referenceStop - index - kept + 1)}`;
+      referenceStop === undefined ? expandedRun(run) : maskedExpansion(referenceStop - index);
     parts.push(range.slice(copiedUpTo, index), replaced);
     copiedUpTo = referenceStop ?? after;
   }

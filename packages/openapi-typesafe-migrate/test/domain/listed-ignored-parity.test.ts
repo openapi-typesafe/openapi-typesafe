@@ -21,6 +21,7 @@ const NAMING_WORDS = [
   "$(NM)/openapi-typescript/bin/cli.js",
   "./$(NM)/openapi-typescript/bin/cli.js",
   "/opt/bin/openapi-typescript",
+  '"my dir"/openapi-typescript',
 ];
 /** Words that name no old package. */
 const OTHER_WORDS = [
@@ -52,6 +53,14 @@ const ignoredDecision = (word: string): string | undefined =>
 describe("one rule for listed and ignored files", () => {
   it.each(NAMING_WORDS)("%s is named whole in both kinds of file", (word) => {
     expect([listedDecision(word), ignoredDecision(word)]).toEqual([word, word]);
+  });
+
+  it.each([
+    ["GEN := 'npx openapi-typescript'", "openapi-typescript"],
+    ["GEN=openapi-typescript", "openapi-typescript"],
+    ["GEN:=openapi-typescript", "openapi-typescript"],
+  ])("the ignored line %s names %s", (line, word) => {
+    expect(oldPackageMention(".env", `${line}\n`)?.word).toBe(word);
   });
 
   it.each(OTHER_WORDS)("%s is named in neither kind of file", (word) => {

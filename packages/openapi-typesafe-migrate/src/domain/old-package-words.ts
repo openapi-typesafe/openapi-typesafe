@@ -23,6 +23,8 @@ const PATH_SEPARATOR = "/";
 const CLOSING: Readonly<Record<string, string>> = { "(": ")", "{": "}" };
 /** A character of a shell variable name after `$` (`$NODE_BIN`). */
 const SHELL_NAME_RE = /[A-Za-z0-9_]/;
+/** A positional parameter is one digit after `$`: `$1openapi` is `$1` and then `openapi`. */
+const DIGIT_RE = /[0-9]/;
 
 /** Where the run of `char` from `from` of a word ends. */
 function runEnd(word: string, from: number, isInRun: (char: string) => boolean): number {
@@ -36,12 +38,15 @@ function runEnd(word: string, from: number, isInRun: (char: string) => boolean):
 /**
  * Where the expansion that starts with the `$` at `start` of a word ends: `$(…)`, `${…}`, a
  * masked one (expansion-masks.ts), a shell variable (`$NODE_BIN`, after make's `$$` too:
- * `$$PWD`), or `$` and one character.
+ * `$$PWD`), a positional parameter (`$1`), or `$` and one character (`$@`).
  */
 function expansionEnd(word: string, start: number): number {
   const at = word[start + 1] === DOLLAR ? start + 2 : start + 1;
   if (CLOSING[word[at] ?? ""] !== undefined) {
     return referenceEnd(word, at - 1, word.length);
+  }
+  if (DIGIT_RE.test(word[at] ?? "")) {
+    return at + 1;
   }
   const end =
     word[at] === EXPANSION_MASK
@@ -85,16 +90,16 @@ export function namesOldPackage(value: string): boolean {
 }
 
 /**
- * Where the first expansion glued after name characters starts (`openapi-typescript$(V)`), or
- * the word's length. An expansion at the start of the word or after a `/` is a folder of a
- * path (`$NODE_BIN/openapi-typescript`, `$(BIN)/openapi-typescript`), so it does not end it;
- * nor does one with a `/` after it (`openapi-typescript$(V)/x`), as the word is then a path
- * under a folder, not a program.
+ * Where the first expansion glued after other text starts (`openapi-typescript$(V)`), or the
+ * word's length. An expansion at the start of the word is a folder of a path
+ * (`$NODE_BIN/openapi-typescript`, `$(BIN)/openapi-typescript`), so it does not end it; nor
+ * does one with a `/` after it (`openapi-typescript$(V)/x`, `a/$(V)/openapi-typescript`), as
+ * the word is then a path under a folder, not a program.
  */
 function gluedExpansionStart(word: string): number {
   let textStart = 0;
   for (let at = word.indexOf(DOLLAR); at !== -1; at = word.indexOf(DOLLAR, textStart)) {
-    if (at > textStart && word[at - 1] !== PATH_SEPARATOR) {
+    if (at > textStart) {
       return word.includes(PATH_SEPARATOR, at) ? word.length : at;
     }
     textStart = expansionEnd(word, at);
@@ -123,9 +128,7 @@ function leadingExpansionsEnd(word: string): number {
  */
 export function wordNamesOldPackage(word: string): boolean {
   const name = word.slice(0, gluedExpansionStart(word));
-  const lead = leadingExpansionsEnd(name);
-  const isGluedBefore = lead > 0 && lead < name.length && name[lead] !== PATH_SEPARATOR;
-  return namesOldPackage(name) || (isGluedBefore && namesOldPackage(name.slice(lead)));
+  return namesOldPackage(name) || namesOldPackage(name.slice(leadingExpansionsEnd(name)));
 }
 
 /** A manual step at an offset of the text, and where the word it names is written. */

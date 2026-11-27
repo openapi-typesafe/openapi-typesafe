@@ -14,6 +14,8 @@ joined, as make reads it.
 An expansion before the name (`$(X)openapi-typescript`, `"$(X)"/openapi-typescript`) gets a
 manual step naming the whole word, in listed and in ignored files alike. A file of the package
 under an expanded folder (`$(NM)/openapi-typescript/bin/cli.js`, `./$(NM)/…`, `{{NM}}/…`) gets
-the same step in every form. A name glued to `$$(V)` in text that `$(eval …)` reads keeps its
-glued-name step instead of a rename, and `openapi-typescript{{X}}/x` names another path, so it
-gets no step.
+the same step in every form. A name glued to `$$(V)` or `$$$$(V)` in text that `$(eval …)`
+reads keeps its glued-name step instead of a rename, and `openapi-typescript{{X}}/x` names
+another path, so it gets no step. A shell parameter before the name is read to its own end:
+`$1openapi-typescript` gets a step, `$_openapi-typescript` names the variable `_openapi` and
+gets none.

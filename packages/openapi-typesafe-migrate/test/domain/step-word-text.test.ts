@@ -65,12 +65,39 @@ describe("the word of a step after a command substitution", () => {
     expect(namedWords(steps)).toEqual([word]);
   });
 
-  it("migrateCommand names a word after a ) that is not a substitution from its start", () => {
-    const steps = migrateCommand("(cd x)/openapi-typescript a.yaml", "scripts.gen").manualSteps;
+  it("migrateCommand names a word after a subshell from the word's own start", () => {
+    const text = "a; (cd x)/opt/bin/openapi-typescript a";
 
-    expect(namedWords(steps).every((word) => word === undefined || !word.includes("cd"))).toBe(
-      true,
-    );
+    const steps = migrateCommand(text, "scripts.gen").manualSteps;
+
+    expect(namedWords(steps)).toEqual(["/opt/bin/openapi-typescript"]);
+  });
+
+  it("migrateCommand names a word after a substitution that a line before opens by its line", () => {
+    const text = "echo $(\nx)/opt/bin/openapi-typescript a";
+
+    const steps = migrateCommand(text, "scripts.gen").manualSteps;
+
+    expect(namedWords(steps)).toEqual(["/opt/bin/openapi-typescript"]);
+  });
+
+  it("migrateMakefile names a recipe's $$(npm bin)/openapi-typescript with both $", () => {
+    const steps = makefileSteps(recipe("$$(npm bin)/openapi-typescript a.yaml"));
+
+    expect(namedWords(steps)).toEqual(["$$(npm bin)/openapi-typescript"]);
+  });
+});
+
+describe("a shell parameter glued before a name", () => {
+  it.each([
+    ["$@openapi-typescript", ["$@openapi-typescript"]],
+    ["$1openapi-typescript", ["$1openapi-typescript"]],
+    ["$_openapi-typescript", []],
+    ["$NAME_openapi-typescript", []],
+  ])("migrateCommand reads foo %s a by the parameter's own end", (word, named) => {
+    const steps = migrateCommand(`foo ${word} a`, "scripts.gen").manualSteps;
+
+    expect(namedWords(steps)).toEqual(named);
   });
 });
 
@@ -91,6 +118,31 @@ describe("a name glued to a reference in evaluated text", () => {
       ]);
     },
   );
+
+  it("migrateMakefile keeps foo openapi-typescript$$$$(V), the recipe's $$(V), and names it", () => {
+    const text = `define T\ngen:\n\tfoo openapi-typescript$$$$(V) a.yaml\nendef\n$(eval $(T))\n`;
+
+    const migrated = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+
+    expect(migrated.text).toBe(text);
+    expect(namedWords(migrated.manualSteps)).toEqual(["openapi-typescript$$$$(V)"]);
+  });
+
+  it("migrateMakefile reads the lines after a reference that eval text leaves open", () => {
+    const text = [
+      "define T",
+      "gen:",
+      "\tfoo openapi-typescript$$(V a.yaml",
+      "\tnpx openapi-typescript b.yaml -it",
+      "endef",
+      "$(eval $(T))",
+      "",
+    ].join("\n");
+
+    const migrated = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+
+    expect(migrated.text.split("\n")[3]).toBe("\tnpx openapi-typesafe b.yaml --immutable");
+  });
 
   it("migrateMakefile keeps a recipe's npx openapi-typescript$(V) and names it", () => {
     const text = recipe("npx openapi-typescript$(V) a.yaml -it");
