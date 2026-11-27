@@ -8,7 +8,8 @@ import {
   superlinearSigns,
 } from "../support/executed-blocks.js";
 import { countingReads } from "./counting-reads.js";
-import { wideObject } from "./wide-schemas.js";
+import { iteratedSetEntries } from "./iterated-sets.js";
+import { wideObject, wideObjectRun } from "./wide-schemas.js";
 
 /**
  * An object of many properties and an enum of many values, through the entry point. The work is
@@ -56,6 +57,17 @@ describe("wide object growth", { timeout: HANG_GUARD_MS }, () => {
     expect(large / small).toBeLessThan(LINEAR_GROWTH_LIMIT);
   });
 
+  // The object rule reads `required` into a set once and asks it per property; a copy of the set
+  // per property (`[...required].includes(key)`) reads it N times.
+  it("openapiTS iterates sets linearly for an object of many required properties", async () => {
+    const small = await iteratedSetEntries(() => wideObjectRun(PROPERTY_COUNT, "required"));
+    const large = await iteratedSetEntries(() =>
+      wideObjectRun(PROPERTY_COUNT * GROWTH_FACTOR, "required"),
+    );
+
+    expect(large / small).toBeLessThan(LINEAR_GROWTH_LIMIT);
+  });
+
   it.for([
     ["unions of literals", {}],
     ["--enum", { enum: true }],
@@ -69,4 +81,16 @@ describe("wide object growth", { timeout: HANG_GUARD_MS }, () => {
       expect(superlinearSigns(growth)).toEqual([]);
     },
   );
+
+  // Each value of the place is looked up in a set of the base's values (`JsonValueSet`), not
+  // found by a scan of the base's list.
+  it("openapiTS of an enum of many values over a base enum of the same values grows linearly", async ({
+    signal,
+  }) => {
+    const scenario = { module: SCENARIOS, name: "wideBaseEnumRun", input: null };
+
+    const growth = await blockGrowth(scenario, ENUM_VALUES, signal);
+
+    expect(superlinearSigns(growth)).toEqual([]);
+  });
 });

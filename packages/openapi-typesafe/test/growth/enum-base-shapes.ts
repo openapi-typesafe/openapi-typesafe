@@ -116,6 +116,18 @@ function inlineValuePartsSchemas(size: number): Record<string, unknown> {
   return { P: { allOf: items, oneOf: [modeOf({ enum: ["a"] }), modeOf({ enum: ["b"] })] } };
 }
 
+/**
+ * One place: `size` inline `allOf` items that list a value as an enum, then `size` that give it
+ * as a `const`. Each enum item is a place with later parts, and every `const` item types its value
+ * in another form without ending the list, so each enum item has `size` candidates
+ * (`readInlineCandidates`).
+ */
+function inlineLiteralPartsSchemas(size: number): Record<string, unknown> {
+  const enums = Array.from({ length: size }, () => modeOf({ type: "string", enum: ["a"] }));
+  const literals = Array.from({ length: size }, () => modeOf({ const: "a" }));
+  return { P: { allOf: [...enums, ...literals] } };
+}
+
 /** The types the generator prints for these schemas. */
 export async function generated(
   schemas: Record<string, unknown>,
@@ -137,6 +149,7 @@ export const closedDiamond = (size: number) => generated(closedDiamondSchemas(si
 export const nestedUnions = (size: number) => generated(nestedUnionsSchemas(size));
 export const wideUnion = (size: number) => generated(wideUnionSchemas(size));
 export const inlineValueParts = (size: number) => generated(inlineValuePartsSchemas(size));
+export const inlineLiteralParts = (size: number) => generated(inlineLiteralPartsSchemas(size));
 /** Twice the schemas is about four times the document: each schema lists all the others. */
 export const denseCycle = (size: number) =>
   generated(denseCycleSchemas(Math.round(Math.sqrt(size))));

@@ -150,7 +150,36 @@ const CONST_VARIANT_NEXT_TO_UNION_ITEMS = {
   },
 };
 
+/**
+ * Enum items around an item whose union has one `$ref` variant, next to a union whose variants
+ * list the values as an enum and as a `const`. The item that ends the reading is read for the
+ * values in each form (`endingInlineCandidate`), and the two give different items.
+ */
+const ENDING_ITEM_IN_TWO_FORMS = {
+  C: { const: "a" },
+  U: { oneOf: [{ const: "a" }, enumOf(["a", "b"])] },
+  P: {
+    type: "object",
+    properties: {
+      s: {
+        allOf: [enumOf(["a", "b"]), { oneOf: [ref("C")] }, enumOf(["a", "b"])],
+        oneOf: [ref("U"), enumOf(["a", "b"]), { const: "b" }],
+      },
+    },
+  },
+};
+
 describe("--enum inline parts read once per list, values and form", () => {
+  // With one reading for both forms, `b` of the two enum items printed as the literal `"b"`.
+  it("openapiTS types a value by the item that ends the reading for the value's own form", async () => {
+    const output = await generate(ENDING_ITEM_IN_TWO_FORMS, {});
+
+    expect(output).toContain(
+      "s?: ((UOneOf1 | PSOneOf1 | PS.b) & " +
+        'components["schemas"]["C"] & (UOneOf1 | PSOneOf1 | PS.b)) & (components["schemas"]["U"] | PSOneOf1 | "b");',
+    );
+  });
+
   it("openapiTS types an item's const by the enum a later item prints, not by a union item's variant", async () => {
     const output = await generate(CONST_AFTER_UNION, {});
 

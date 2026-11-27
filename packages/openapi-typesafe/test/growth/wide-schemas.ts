@@ -26,3 +26,22 @@ export async function wideEnumRun(size: number, options: unknown): Promise<strin
   const given = (options ?? {}) as OpenAPITSOptions;
   return astToString(await openapiTS(document as unknown as OpenAPI3, { silent: true, ...given }));
 }
+
+/**
+ * Under `--enum`, a place enum of `size` values in an `allOf` next to a `$ref` base whose enum
+ * lists the same values: each value of the place is looked up in the base's values once.
+ */
+export async function wideBaseEnumRun(size: number): Promise<string> {
+  const values = Array.from({ length: size }, (_, at) => `v${at}`);
+  const schemas = {
+    Pet: { type: "object", properties: { s: { type: "string", enum: values } } },
+    Cat: {
+      allOf: [
+        { $ref: "#/components/schemas/Pet" },
+        { properties: { s: { type: "string", enum: [...values].reverse() } } },
+      ],
+    },
+  };
+  const document = documentWith(schemas) as unknown as OpenAPI3;
+  return astToString(await openapiTS(document, { silent: true, enum: true }));
+}

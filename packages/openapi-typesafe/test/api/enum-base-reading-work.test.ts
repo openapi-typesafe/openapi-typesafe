@@ -37,6 +37,13 @@ const INLINE_VALUE_PARTS = 100;
  * location of its own, 61.
  */
 const BLOCKS_PER_PART_PAIR_LIMIT = 55;
+/** The enum items of the smaller place with many candidates; it has as many `const` items. */
+const INLINE_LITERAL_PARTS = 50;
+/**
+ * How much the blocks per pair may grow from N to 2N: exact square counts give 1.003, and a scan
+ * of the candidates found so far before each new one (a cube) gives 1.24.
+ */
+const PER_PAIR_GROWTH_LIMIT = 1.1;
 /**
  * The counts decide these tests, not the time; this bound only stops a hung run. Each test runs
  * a child process for a few seconds on an idle machine, and several times that under load.
@@ -111,6 +118,22 @@ describe("allOf bases reading work", { timeout: HANG_GUARD_MS }, () => {
     // For blocks a·n² + b·n + c, g(2N) − 2·g(N) is 2·a·N² − c: the linear work drops out.
     const perPair = (double - 2 * single) / (2 * INLINE_VALUE_PARTS ** 2);
     expect(perPair).toBeLessThan(BLOCKS_PER_PART_PAIR_LIMIT);
+  });
+
+  // Each enum item reads its candidates, every `const` item, once (`readInlineCandidates`). For
+  // blocks a·n² + b·n + c the blocks per pair are a at every size; work per candidate that grows
+  // with the list adds a cube, whose blocks per pair double with the size.
+  it("openapiTS spends the same blocks on each pair of inline parts with many candidates at any size", async ({
+    signal,
+  }) => {
+    const scenario = { module: SHAPES, name: "inlineLiteralParts" };
+    const sizes = [INLINE_LITERAL_PARTS, INLINE_LITERAL_PARTS * 2, INLINE_LITERAL_PARTS * 4];
+
+    const [single = 0, double = 0, quadruple = 0] = await executedBlocks(scenario, sizes, signal);
+
+    const perPair = (small: number, large: number, size: number) => (large - 2 * small) / (2 * size ** 2);
+    const growth = perPair(double, quadruple, 2 * INLINE_LITERAL_PARTS) / perPair(single, double, INLINE_LITERAL_PARTS);
+    expect(growth).toBeLessThan(PER_PAIR_GROWTH_LIMIT);
   });
 
   it("openapiTS types every schema of the shapes it counts", async () => {
