@@ -220,6 +220,16 @@ export async function repeatedChildRefRun(size: number): Promise<string> {
   return refsIntoRun([`/{v}${repeated}`, ...siblings, ...nephews]);
 }
 
+/**
+ * `size` literal paths `/p<at>` beside two templates that overlap (`/{a}/z`, `/{b}/z`), each with
+ * a `$ref` into it: the overlap check writes `paths` as an intersection (ADR-047), so every `$ref`
+ * asks whether that intersection is `never`.
+ */
+export async function overlappingPathsRefRun(size: number): Promise<string> {
+  const literals = Array.from({ length: size }, (_, at) => `/p${at}`);
+  return refsIntoRun([...literals, "/{a}/z", "/{b}/z"]);
+}
+
 /** The letters before the placeholder of each template of `leadingBelowNodesRun`. */
 const BELOW_NODE_LEADING_LENGTH = 20;
 

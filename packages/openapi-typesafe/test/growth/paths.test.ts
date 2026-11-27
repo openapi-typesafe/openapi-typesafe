@@ -121,8 +121,7 @@ describe("paths growth", { timeout: HANG_GUARD_MS }, () => {
 
   // A node that reads the key meets a child at each segment that matches its edge, and must reach
   // it once: a child reached at each of them would read the rest of the key each time, which
-  // grows with the square. The ratio alone: outside the trie this document leaves a curvature
-  // (4.7 times from N to 4N, curvature 0.096, the same before the key index).
+  // grows with the square.
   it("openapiTS of a $ref whose segments repeat a child of a read node grows linearly", async ({
     signal,
   }) => {
@@ -130,7 +129,21 @@ describe("paths growth", { timeout: HANG_GUARD_MS }, () => {
 
     const growth = await blockGrowth(scenario, PATH_COUNT, signal);
 
-    expect(growth.ratio).toBeLessThan(LINEAR_GROWTH_LIMIT);
+    expect(superlinearSigns(growth)).toEqual([]);
+  });
+
+  // Overlapping templates make `paths` an intersection (ADR-047), which each `$ref` checks for
+  // `never` (`isNeverIntersection`). The check reads the keys its smaller parts share with the
+  // others (`shared-property-keys.ts`); a scan of every member of `paths` per `$ref` grows with
+  // the square of the paths.
+  it("openapiTS of a $ref into each of many paths beside overlapping templates grows linearly", async ({
+    signal,
+  }) => {
+    const scenario = { module: SCENARIOS, name: "overlappingPathsRefRun", input: null };
+
+    const growth = await blockGrowth(scenario, PATH_COUNT, signal);
+
+    expect(superlinearSigns(growth)).toEqual([]);
   });
 
   // The walk asks a set per child it finds; a copy of it per question (`[...found].includes`)
