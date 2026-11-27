@@ -54,11 +54,11 @@ function patchObjectSchema(schema: SchemaObject & ObjectSubtype, patch: EnumPatc
     schema.properties = {};
   }
   const required = requiredKeysOf(schema);
-  // A malformed `required` is ignored elsewhere, so the patch replaces it with a list of its own.
+  // A `required` that is not an array is ignored elsewhere, so the patch replaces it with a list.
   if (required === undefined) {
     schema.required = [name];
   } else if (!required.includes(name)) {
-    (schema.required as string[]).push(name);
+    (schema.required as unknown[]).push(name);
   }
   const replaced: unknown = schema.properties[name];
   const added = discriminatorEnum(patch.values, replaced as SchemaObject | undefined);
