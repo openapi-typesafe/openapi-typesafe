@@ -1246,10 +1246,16 @@ each fix is on by default (ADR-021).
   of the package, so `$(NM)/openapi-typescript/bin/cli.js`, `./$(NM)/…`, `"$(NM)"/…` and a
   justfile's `{{NM}}/…` give one step of the same kind.
 - **Eval text keeps a glued reference.** Text that `$(eval …)` reads has each `$$` as the `$`
-  make leaves, with blanks that keep the offsets. A run glued after a name or path character
-  that leaves a reference (`openapi-typescript$$(V)`) becomes one masked unit with it, as the
-  same reference in a recipe does, so the name stays glued to it and gets the glued-name step
-  instead of a rename. A reference that starts a word (`$$(GEN) a.yaml`) is read as before.
+  make leaves, with blanks that keep the offsets. A run of `$` glued after a name or path
+  character with a closed reference after it becomes one masked unit with it, whatever the
+  length of the run (`openapi-typescript$$(V)` is make's `$(V)`, `openapi-typescript$$$$(V)`
+  the recipe's `$$(V)`, which the shell gets as `$(V)`), so the name stays glued and gets the
+  glued-name step instead of a rename. A reference left open masks nothing, so the lines after
+  it are read. A reference that starts a word (`$$(GEN) a.yaml`) is read as before.
+- **Shell parameters.** A positional parameter is one digit (`$1openapi-typescript` is `$1` and
+  then the name) and a special one is one character (`$@`); a variable name runs over name
+  characters (`$_openapi` is the variable `_openapi`). A word that starts with a parameter
+  glued before a name gets the step of an unknown program.
 - **The slash rule.** An expansion glued after a name ends the name only when no `/` follows
   later in the word: `openapi-typescript$(X)/x` and `openapi-typescript{{X}}/x` are folders of
   another path and get no step.
