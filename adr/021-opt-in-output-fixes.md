@@ -841,7 +841,7 @@ The rules, extending the amendment above:
    union variant's, after every part), only a candidate that ends the list decides (a literal's
    first candidate, or one that lists a value in a `$ref` variant): any other is no later part, so
    it keeps every value's form. Only the parts that may end the list are read there
-   (`endingInlineCandidate`), not every candidate. Three shapes take steps square in their size. Two
+   (`endingInlineCandidate`), not every candidate. Four shapes take steps square in their size. Two
    of them as their types do: a cycle of `allOf`s (no list of a cycle is shared between its places,
    so each place reads each schema of the cycle once) and unions nested in unions (`oneOf > allOf >
    oneOf …`: each place reads the variant groups and inline bases of every union around it). One
@@ -859,38 +859,60 @@ The rules, extending the amendment above:
    1.54 s; before, 3.6 s against 1.2 s on an idle machine). Its growth test stays at the square
    bound: 11.7 times from 100 to 400 items, curvature 0.36 (12.0 and 0.37 on the speed branch). A
    second test holds the blocks of each pair below 55 (`(g(2N) − 2·g(N)) / 2N²`, which drops the
-   linear work), so a reading of every candidate again fails it. Every other shape is linear in the
-   document. Tests count the work as the blocks of the package's sources a whole run executes
-   (parse, transform, print), read from V8 precise coverage with exact counts in a child process
-   without the optimizing compilers (with them, inlining dropped counts and the totals changed from
-   run to run; without them, every count is the same in each run). No loop written in the sources
-   can leave itself out of that count. Every scenario runs `openapiTS` on a document of N, 2N and 4N
-   units (`test/growth/`), but one: `--dedupe-enums` shares enums per request only in the exported
-   per-object transformers (`openapiTS` shares them at the end of the run), so many enums on one
-   context go through `transformSchemaObject`, the only public entry point that reaches that cache.
-   A linear shape must grow below 6 times from N to 4N and have a curvature `(g(4N) − 3·g(2N) +
-   2·g(N)) / (g(4N) − g(N))` below 0.01; exact linear counts have 0 to 0.003, and a square term has
-   0.4 times its share of the growth. The linear shapes: the chains, plain, of unions as items and
-   of unions of their own; the diamonds, with and without `--enum`, over a union and of unions; a
-   wide union; a document of many operations with default options, with `--enum --enum-values` and
-   with `--enum --dedupe-enums` (an enum per model); an inherited discriminator of many mapped
-   members, with and without `discriminator-values`, and one whose members all conflict; an object
-   of many properties, required or optional; an enum of many values, with and without `--enum`; the
-   twelve template key shapes of ADR-047 under `--path-params-as-types`; a `$ref` into each of many
-   paths, and into each of many template paths under `--path-params-as-types` (a pointer reads only
-   the index signatures whose first text starts its key, `signature-candidates.ts`; curvature
-   0.0018, 0.20 on the speed branch); an unknown fix whose name quotes a long text the URL redaction
-   reads; a YAML document of many alias levels the expansion check refuses; and many deduped enums
-   on one context of the per-object transformer. A dense cycle is checked by the ratio alone (linear
-   in the document, which grows with the square of the cycle). The three square shapes must grow
-   below 20 times (a square is 16, a cube 64). Work inside a native built-in (`JSON.stringify`,
+   linear work), so a reading of every candidate again fails it. A fourth with
+   `--path-params-as-types`: a `$ref` into each of N templated paths whose templates agree segment
+   by segment up to a placeholder inside one segment and differ only after it
+   (`/files/{name}.v<i>.{ext}`, `/a/{x}-v<i>-{y}`, `/e/{id}/f(k={a},v<i>={b})`). The signatures a
+   key may read are found by the path segments of their templates (`template-trie.ts`): a segment
+   without a placeholder matches one key segment of the same text, and a segment with one matches
+   one or more key segments, the first of which starts with the text before its placeholder (a
+   `${string}` may hold a slash). Such templates all end at one node of the trie, so each key is
+   checked against all N exactly (`isAssignableToTemplate`): N² checks. For every other template set
+   a key walks only the branches its segments match, and visits each state of the walk (a node and
+   the key segments read, with or without an open placeholder) once, so a key of L segments costs
+   O(L) per node it reaches; a long segment is read once, not sliced at each length. Every other
+   shape the growth tests generate is linear in the document. Tests count the work as the blocks of
+   the package's sources a whole run executes (parse, transform, print), read from V8 precise
+   coverage with exact counts in a child process without the optimizing compilers (with them,
+   inlining dropped counts and the totals changed from run to run; without them, every count is the
+   same in each run). No loop written in the sources can leave itself out of that count. Every
+   scenario runs `openapiTS` on a document of N, 2N and 4N units (`test/growth/`), but one:
+   `--dedupe-enums` shares enums per request only in the exported per-object transformers
+   (`openapiTS` shares them at the end of the run), so many enums on one context go through
+   `transformSchemaObject`, the only public entry point that reaches that cache. A linear shape must
+   grow below 6 times from N to 4N and have a curvature `(g(4N) − 3·g(2N) + 2·g(N)) / (g(4N) −
+   g(N))` below 0.01; exact linear counts have 0 to 0.003, and a square term has 0.4 times its share
+   of the growth. The linear shapes: the chains, plain, of unions as items and of unions of their
+   own; the diamonds, with and without `--enum`, over a union and of unions; a wide union; a
+   document of many operations with default options, with `--enum --enum-values` and with `--enum
+   --dedupe-enums` (an enum per model); an inherited discriminator of many mapped members, with and
+   without `discriminator-values`, and one whose members all conflict; an object of many properties,
+   required or optional; an enum of many values, with and without `--enum`, and under `--enum` next
+   to a `$ref` base whose enum lists the same values (each value is looked up in a set of the base's
+   values, `JsonValueSet`); the twelve template key shapes of ADR-047 under
+   `--path-params-as-types`; a `$ref` into each of many paths, and into each of many template paths
+   under `--path-params-as-types`, of the twelve shapes of ADR-047 but the five that differ only
+   after a placeholder inside a segment, and of three whose templates share their first text
+   (`/api/{id}/items<i>`, `/{id}/items<i>`, `/api/{id}/items<i>.{format}`; indexing the templates by
+   their first text gave curvature 0.19 there); a `$ref` into a template of many segments next to
+   one of three placeholders, checked by the ratio alone (the overlap check sorts the key's words,
+   ADR-047, whose logarithm leaves curvature 0.013); an unknown fix whose name quotes a long text
+   the URL redaction reads; a YAML document of many alias levels the expansion check refuses; and
+   many deduped enums on one context of the per-object transformer. A dense cycle is checked by the
+   ratio alone (linear in the document, which grows with the square of the cycle). The four square
+   shapes must grow below 20 times (a square is 16, a cube 64); the fourth is checked in the five
+   ADR-047 shapes it covers. Work inside a native built-in (`JSON.stringify`,
    `Array.prototype.includes`, spreads, `String.prototype` scans, regular expressions) is not a
    block of the sources and is not counted. Where that work grows with the input, a proxy counts the
    built-in's reads instead (`test/growth/counting-reads.ts`): the `required` list of an object,
    which the object rule now reads into a set once, and the new nodes of the template path rewrite.
-   The groups of identical path templates were copied once per path with a spread; they are filled
-   in place now, and no test watches that copy. Regular expressions are checked by recheck. The
-   result is the same.
+   Two more counters wrap built-ins for one run: the code units `String.prototype.slice`,
+   `substring`, `substr` and `split` return (`test/growth/sliced-text.ts`; a `$ref` into a template
+   with a long first segment copies text linear in it, where a lookup of each prefix copied the
+   square), and the entries read out of sets by iterating them (`test/growth/iterated-sets.ts`;
+   copying the `required` set once per property reads it N times). The groups of identical path
+   templates were copied once per path with a spread; they are filled in place now, and no test
+   watches that copy. Regular expressions are checked by recheck. The result is the same.
 5. With `discriminator-values` (opt-in): a declaration counts only if it allows exactly the
    discriminator's values; `null` is another value, a `const` is its value alone. The patches of
    one member from several owners compose into one property with the values of all of them,
