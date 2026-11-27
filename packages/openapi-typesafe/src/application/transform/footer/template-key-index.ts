@@ -109,8 +109,6 @@ export class KeyIndex {
   readonly length: number;
   readonly literalAt: readonly (number | undefined)[];
   readonly leadingsAt: readonly (readonly number[])[];
-  /** The steps of one binary search over the positions of an id. */
-  readonly searchSteps: number;
   private readonly literalPositions = new Map<number, number[]>();
   private readonly leadingPositions = new Map<number, number[]>();
   /** For each position, the ids a reading from it to the end meets: one per segment and leading. */
@@ -122,7 +120,6 @@ export class KeyIndex {
       segment.literal === undefined ? undefined : literals.find(segment.literal),
     );
     this.leadingsAt = segments.map((segment) => leadings.prefixesOf(segment.leading));
-    this.searchSteps = Math.ceil(Math.log2(this.length + 1));
     this.readCosts = readCostsOf(this.leadingsAt);
     this.literalAt.forEach((id, position) => {
       if (id !== undefined) {

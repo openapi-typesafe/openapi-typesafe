@@ -90,12 +90,11 @@ interface Reached {
  *   literal segments after a template's last open edge are then checked against the key's last
  *   segments, as the template must end with them.
  * Bound: the key's C characters are read once, to index its L segments (`KeyIndex`); the walk
- * compares ids only. A node below an open edge either searches the index for each of its k
- * children (k binary searches, O(k log L)) or reads the ids from its position to the key's end,
- * whichever meets fewer ids, so it costs O(k log L); no node is reached twice. The check of a
- * template's last segments reads at most L ids. So a key that reaches nodes with K edges out of
- * them and T templates costs O(C + K log L + L·T) steps, of which O(C) read characters, and keeps
- * no set of states.
+ * compares ids only. A node below an open edge with k children searches the index for each (k
+ * binary searches, O(k log L)), or, where fewer than k ids are left in the key, reads them, so it
+ * costs O(k log L); no node is reached twice. The check of a template's last segments reads at
+ * most L ids. So a key that reaches nodes with K edges out of them and T templates costs
+ * O(C + K log L + L·T) steps, of which O(C) read characters, and keeps no set of states.
  */
 class TrieWalk {
   private readonly index: KeyIndex;
@@ -139,7 +138,7 @@ class TrieWalk {
       this.addEnds(node);
     }
     const { index } = this;
-    if (node.childCount * index.searchSteps <= index.readCostFrom(position)) {
+    if (node.childCount <= index.readCostFrom(position)) {
       this.searchChildren(node, position);
     } else {
       this.readPositions(node, position);
@@ -164,7 +163,7 @@ class TrieWalk {
 
   /**
    * Reads the ids of the key from `position` to its end, each child at the first that matches it.
-   * The walk reads only where that meets fewer ids than a search per child, so stopping once each
+   * The walk reads only where fewer ids are left than the node has children, so stopping once each
    * child is found would save nothing the bound counts: it reads to the end.
    */
   private readPositions(node: TrieNode, position: number): void {
