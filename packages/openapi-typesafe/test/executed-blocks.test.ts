@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { executedBlocks, superlinearSigns } from "./support/executed-blocks.js";
+import { executedBlocks, superlinearFunctions, superlinearSigns } from "./support/executed-blocks.js";
 
 /** The counter the growth checks read (support/executed-blocks.ts). */
 
@@ -15,6 +15,27 @@ describe("executedBlocks", () => {
 
     expect(second).toEqual(first);
     expect(first[1]).toBeGreaterThan(first[0] ?? 0);
+  });
+});
+
+describe("superlinearFunctions", () => {
+  const FIXTURES = new URL("./support/growth-fixtures.ts", import.meta.url);
+  const SIZE = 20;
+
+  it("superlinearFunctions of linear calls is empty", { timeout: HANG_GUARD_MS }, async ({ signal }) => {
+    const linear = { module: FIXTURES, name: "linearCalls" };
+
+    expect(await superlinearFunctions(linear, SIZE, signal)).toEqual([]);
+  });
+
+  it("superlinearFunctions of square calls names the function", { timeout: HANG_GUARD_MS }, async ({ signal }) => {
+    const square = { module: FIXTURES, name: "squareCalls" };
+
+    const functions = await superlinearFunctions(square, SIZE, signal);
+
+    expect(functions).toEqual([
+      expect.stringMatching(/^domain\/ir\/property-name\.ts toPropertyName@\d+ curvature 0\.\d+$/),
+    ]);
   });
 });
 

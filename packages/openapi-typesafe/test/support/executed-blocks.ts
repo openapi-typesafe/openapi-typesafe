@@ -42,8 +42,8 @@ const CHILD = fileURLToPath(new URL("./executed-blocks-child.ts", import.meta.ur
  * changed from run to run. The interpreter and the baseline compiler count every block exactly.
  */
 const EXACT_COUNT_FLAGS = ["--no-opt", "--no-maglev"];
-/** Room for the counts a child prints: a few numbers. */
-const MAX_CHILD_OUTPUT_BYTES = 1024 * 1024;
+/** Room for the counts a child prints: one per function of the sources at each size. */
+const MAX_CHILD_OUTPUT_BYTES = 16 * 1024 * 1024;
 
 const runFile = promisify(execFile);
 
@@ -66,15 +66,18 @@ export interface BlockGrowth {
   readonly curvature: number;
 }
 
+/** The executed blocks of one run, by function of the sources. */
+type FunctionBlocks = Readonly<Record<string, number>>;
+
 /**
- * The executed blocks of a scenario at each size, each run counted on its own. The test's
- * `signal` ends the child when the test times out, so a hung count does not run on.
+ * The executed blocks of a scenario at each size by function, each run counted on its own. The
+ * test's `signal` ends the child when the test times out, so a hung count does not run on.
  */
-export async function executedBlocks(
+async function functionBlocks(
   scenario: GrowthScenario,
   sizes: readonly number[],
   signal?: AbortSignal,
-): Promise<number[]> {
+): Promise<FunctionBlocks[]> {
   const { name, input } = scenario;
   const module = fileURLToPath(scenario.module);
   const request = JSON.stringify({ module, scenario: name, input, sizes });
@@ -82,7 +85,40 @@ export async function executedBlocks(
     maxBuffer: MAX_CHILD_OUTPUT_BYTES,
     signal,
   });
-  return JSON.parse(stdout) as number[];
+  return JSON.parse(stdout) as FunctionBlocks[];
+}
+
+function totalOf(blocks: FunctionBlocks): number {
+  return Object.values(blocks).reduce((sum, count) => sum + count, 0);
+}
+
+/** The executed blocks of a scenario at each size, each run counted on its own. */
+export async function executedBlocks(
+  scenario: GrowthScenario,
+  sizes: readonly number[],
+  signal?: AbortSignal,
+): Promise<number[]> {
+  return (await functionBlocks(scenario, sizes, signal)).map(totalOf);
+}
+
+/**
+ * The functions whose own blocks grow faster than linearly, each with its curvature: its second
+ * difference `f(4N) - 3·f(2N) + 2·f(N)` over the growth of all blocks from N to 4N, the share of
+ * the curvature of the whole run (`BlockGrowth.curvature`) it makes. A function that does a
+ * square amount of work shows here although the whole run, larger, still passes.
+ */
+export async function superlinearFunctions(
+  scenario: GrowthScenario,
+  size: number,
+  signal?: AbortSignal,
+): Promise<string[]> {
+  const sizes = [size, size * MIDDLE_FACTOR, size * GROWTH_FACTOR];
+  const [single = {}, double = {}, quadruple = {}] = await functionBlocks(scenario, sizes, signal);
+  const span = Math.max(totalOf(quadruple) - totalOf(single), 1);
+  return Object.entries(quadruple).flatMap(([name, count]) => {
+    const curvature = (count - 3 * (double[name] ?? 0) + 2 * (single[name] ?? 0)) / span;
+    return curvature >= LINEAR_CURVATURE_LIMIT ? [`${name} curvature ${curvature}`] : [];
+  });
 }
 
 /** How the blocks a scenario executes grow from `size` to four times it (`BlockGrowth`). */

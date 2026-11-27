@@ -1,7 +1,7 @@
 /**
  * Child process of `executed-blocks.ts`: runs one growth scenario at each size and prints how many
- * blocks of the package's `src` files each run executed, read from V8 precise coverage with exact
- * counts. Node runs this file and the sources by stripping their types; a resolve hook maps the
+ * blocks of the package's `src` files each run executed, by function, read from V8 precise
+ * coverage with exact counts. Node runs this file and the sources by stripping their types; a resolve hook maps the
  * `.js` specifiers of the sources to their `.ts` files.
  */
 import { existsSync } from "node:fs";
@@ -22,12 +22,18 @@ type Scenario = (size: number, input: unknown) => unknown;
 
 /** One range of a function in V8 precise coverage (`Profiler.CoverageRange`). */
 interface CoverageRange {
+  readonly startOffset: number;
   readonly count: number;
+}
+
+interface FunctionCoverage {
+  readonly functionName: string;
+  readonly ranges: readonly CoverageRange[];
 }
 
 interface ScriptCoverage {
   readonly url: string;
-  readonly functions: readonly { readonly ranges: readonly CoverageRange[] }[];
+  readonly functions: readonly FunctionCoverage[];
 }
 
 const SOURCE_ROOT = new URL("../../src/", import.meta.url).href;
@@ -49,18 +55,23 @@ registerHooks({
   },
 });
 
-/** The blocks of the sources executed since the last read; reading resets the counts. */
-async function takeExecutedBlocks(session: Session): Promise<number> {
+/**
+ * The blocks of the sources executed since the last read, by function; reading resets the counts.
+ * A function is named by its file, its name and where it starts, as arrow functions have no name.
+ */
+async function takeExecutedBlocks(session: Session): Promise<Record<string, number>> {
   const { result } = (await session.post("Profiler.takePreciseCoverage")) as {
     result: ScriptCoverage[];
   };
-  let total = 0;
+  const blocks: Record<string, number> = {};
   for (const script of result.filter(({ url }) => url.startsWith(SOURCE_ROOT))) {
-    for (const { ranges } of script.functions) {
-      total += ranges.reduce((sum, range) => sum + range.count, 0);
+    const file = script.url.slice(SOURCE_ROOT.length);
+    for (const { functionName, ranges } of script.functions) {
+      const name = `${file} ${functionName}@${ranges[0]?.startOffset ?? 0}`;
+      blocks[name] = (blocks[name] ?? 0) + ranges.reduce((sum, range) => sum + range.count, 0);
     }
   }
-  return total;
+  return blocks;
 }
 
 /** The smallest run, done first and not counted: it reads what the first run of a pass reads. */
@@ -78,7 +89,7 @@ async function main(request: BlockCountRequest): Promise<void> {
   }
   await run(WARM_UP_SIZE, request.input);
   await takeExecutedBlocks(session);
-  const counts: number[] = [];
+  const counts: Record<string, number>[] = [];
   for (const size of request.sizes) {
     await run(size, request.input);
     counts.push(await takeExecutedBlocks(session));
