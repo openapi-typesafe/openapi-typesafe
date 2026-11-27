@@ -22,6 +22,7 @@ import {
   hasRepeatedParametersIndex,
   hasUnquotedExtractProbe,
   mergesDifferentInputEnums,
+  pinnedInput,
   RUNS,
   reachesFixedLegacyBug,
   resetLegacyEnumState,
@@ -48,6 +49,34 @@ function run(transform: Transform, value: unknown, input: ContextInput): string 
   }
 }
 
+/**
+ * Counterexamples of earlier runs, checked first on every run. Seed 2581: an `allOf` item whose
+ * `anyOf` of an enum sits beside `properties: {}` (and an empty `oneOf`), and a `oneOf` variant of
+ * the place that lists the same value (`typesValuesByUnionVariants`). Every failed seed is pinned
+ * (CONTRIBUTING.md).
+ */
+const COMPONENTS_EXAMPLES: [unknown, ContextInput][] = [
+  [
+    {
+      schemas: {
+        Pet: { allOf: [{ anyOf: [{ enum: ["x"] }], properties: {} }], oneOf: [{ enum: ["x"] }] },
+      },
+    },
+    pinnedInput({ enum: true }),
+  ],
+  [
+    {
+      schemas: {
+        Pet: {
+          allOf: [{ anyOf: [{ enum: ["x"] }], oneOf: [], properties: {} }],
+          oneOf: [{ enum: ["x"] }],
+        },
+      },
+    },
+    pinnedInput({ enum: true }),
+  ],
+];
+
 describe("components transformer parity with the fork base", () => {
   it(
     "transformComponentsObject matches the original",
@@ -67,7 +96,7 @@ describe("components transformer parity with the fork base", () => {
           fc.pre(!hasUnquotedExtractProbe(expected));
           expect(run(transformComponentsObject, value, input)).toBe(expected);
         }),
-        { numRuns: RUNS },
+        { numRuns: RUNS, examples: COMPONENTS_EXAMPLES as never },
       );
     },
     TIMEOUT_MS,

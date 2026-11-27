@@ -190,10 +190,14 @@ function listsOf(value: unknown, input: ContextInput, isThroughUnions: boolean):
   return lists;
 }
 
-/** The unions of an `allOf` item, each as its variants: its `anyOf` too where it is the whole type. */
+/**
+ * The unions of an `allOf` item, each as its variants: its `anyOf` and its `oneOf`, whatever other
+ * keywords the item has. Each variant is a place the generator types (`inlineVariantBase`), and
+ * its values meet the variants of the place's other unions there, also where `properties: {}` or
+ * an empty `oneOf` beside the `anyOf` keeps it out of the item's intersected variants (seed 2581).
+ */
 function itemUnionsOf(item: Node): unknown[][] {
-  const isWhole = !INTERSECTED_KEYWORDS.some((keyword) => item[keyword] !== undefined);
-  const anyOf = isWhole && Array.isArray(item.anyOf) ? [item.anyOf] : [];
+  const anyOf = Array.isArray(item.anyOf) ? [item.anyOf] : [];
   const oneOf = Array.isArray(item.oneOf) ? [item.oneOf] : [];
   const items = Array.isArray(item.allOf) ? item.allOf.filter(isNode) : [];
   return [...anyOf, ...oneOf, ...items.flatMap(itemUnionsOf)];
