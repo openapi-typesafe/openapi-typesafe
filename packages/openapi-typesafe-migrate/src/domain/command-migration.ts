@@ -26,7 +26,8 @@ import {
 import { type ShellCommand, type ShellWord, shellCommands } from "./shell-words.js";
 import { applyTextEdits, type TextEdit } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
-import { writtenSpan } from "./word-places.js";
+import { wordSpanOf, writtenSpan } from "./word-places.js";
+import { writtenFinding, writtenText } from "./written-step-words.js";
 
 export type { AppendedValue, Locate } from "./argument-findings.js";
 
@@ -82,15 +83,17 @@ function packageFindings(found: PackageWord, locate: Locate): Finding[] {
  * `C:\tools\openapi-typescript.cmd`) is reported: the new one may not be there.
  */
 function programPathFindings(word: ShellWord, program: ProgramPath, location: string): Finding[] {
-  const { path, suffix, written } = program;
+  const { path, suffix } = program;
   const offset = word.start;
+  const wordSpan = wordSpanOf(word);
   if (path.includes(OLD_PACKAGE_FOLDER)) {
-    return [{ offset, manualStep: { kind: "old-package-file", location, path } }];
+    const manualStep: ManualStep = { kind: "old-package-file", location, path: word.raw };
+    return [{ offset, manualStep, wordSpan }];
   }
   if (!path.endsWith(`${BIN_FOLDER}${GENERATOR_COMMAND}${suffix}`)) {
-    const manualStep: ManualStep = { kind: "old-name-in-command", location, word: written };
+    const manualStep: ManualStep = { kind: "old-name-in-command", location, word: word.raw };
     const isGenerator = path.endsWith(`${PATH_SEPARATOR}${GENERATOR_COMMAND}${suffix}`);
-    return isGenerator ? [{ offset, manualStep }] : [];
+    return isGenerator ? [{ offset, manualStep, wordSpan }] : [];
   }
   const edit = renameAtEnd(word, GENERATOR_COMMAND, MIGRATED_GENERATOR_COMMAND, suffix);
   return edit === undefined
@@ -173,7 +176,9 @@ export interface ShellTextFindings {
 
 /** Find what to migrate in every command of a shell text; `locate` names each place. */
 export function shellTextFindings(text: string, locate: Locate): ShellTextFindings {
-  return commandWordFindings(shellCommands(text), locate);
+  const found = commandWordFindingList(shellCommands(text), locate);
+  const written = writtenText(text);
+  return textFindings(found.map((finding) => writtenFinding(finding, written)));
 }
 
 /**

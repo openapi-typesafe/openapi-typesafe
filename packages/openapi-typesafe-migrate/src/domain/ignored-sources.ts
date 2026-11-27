@@ -1,7 +1,6 @@
-import { maskExpansions } from "./make-expansions.js";
+import { oldPackageMentionIn } from "./ignored-file-words.js";
 import { readMakeLines } from "./make-lines.js";
 import type { ManualStep } from "./migration-findings.js";
-import { oldPackageWord } from "./old-package-words.js";
 import { lineAt } from "./text-lines.js";
 
 /**
@@ -15,24 +14,14 @@ import { lineAt } from "./text-lines.js";
  * A file names an old package by the rule the migration reads commands with (old-package-words.ts):
  * a whole word that is the package's name (`openapi-typescript@7`, `npm:openapi-fetch`), a file of
  * it in `node_modules`, or a path to the generator's binary. A longer name that starts with one
- * (`openapi-typescript-codegen`) is another package, and make's comments are not read. The words
- * are what blanks, quotes and make's and the shell's operators part, so `GEN=npx
- * openapi-typescript` and `$(PKG),openapi-typescript)` name it too. A continued line break is a
- * blank, as make joins the lines first. An expansion glued to a word ends the name, by the
- * rule of the listed files too (`oldPackageWord`): `openapi-typescript$(V)` names it, and
- * `$$openapi` in a recipe is the shell's variable `openapi`, not the package. The step shows
- * the whole word as the file writes it, with its expansions (`openapi-typescript$(V)`,
- * `$(BIN)/openapi-typescript`), not the part that names the package.
+ * (`openapi-typescript-codegen`) is another package, and make's comments are not read. The
+ * words are read as those of a listed file (ignored-file-words.ts), so `GEN=npx
+ * openapi-typescript`, `$(or $(T),openapi-fetch)` and `openapi-typescript$(V)` name it, and
+ * `$$openapi` in a recipe is the shell's variable `openapi`, not the package. A continued line
+ * break is a blank, as make joins the lines first. The step shows the whole word as the file
+ * writes it, with its expansions (`openapi-typescript$(V)`, `$(BIN)/openapi-typescript`).
  */
 
-/** What parts the words of a Makefile or a command in it. */
-const WORD_RE = /[^\s=:;,()'"`{}|&<>]+/g;
-/** A character that the words of `WORD_RE` hold. */
-const WORD_CHAR_RE = /[^\s=:;,()'"`{}|&<>]/;
-/** A reference of the shell after make's `$$` (`$${X}`, `$$(pwd)`), with no nesting. */
-const SHELL_REFERENCE_RE = /\$\$[({][^\s(){}]*[)}]/g;
-const MASK = "_";
-const ESCAPED_DOLLAR = "$$";
 const CONTINUATION = "\\\n";
 /** A continuation blanked, as long as it is, so every word keeps its offset. */
 const BLANKED_CONTINUATION = "  ";
@@ -58,37 +47,13 @@ function withoutComments(text: string): string {
   return parts.join("");
 }
 
-/**
- * The word as the file writes it around the offset `at`, read with each make expansion and each
- * shell reference after `$$` as one word of the same length, so `$(BIN)/openapi-typescript` and
- * `$${X}/openapi-typescript` are one word each.
- */
-function writtenWordAt(joined: string, at: number): string {
-  const masked = maskExpansions(joined).replace(
-    SHELL_REFERENCE_RE,
-    (reference) => `${ESCAPED_DOLLAR}${MASK.repeat(reference.length - ESCAPED_DOLLAR.length)}`,
-  );
-  let start = at;
-  let end = at;
-  while (start > 0 && WORD_CHAR_RE.test(masked[start - 1] as string)) {
-    start--;
-  }
-  while (end < masked.length && WORD_CHAR_RE.test(masked[end] as string)) {
-    end++;
-  }
-  return joined.slice(start, end);
-}
-
 /** The first word in the text of an ignored file that names an old package, or undefined. */
 export function oldPackageMention(path: string, text: string): IgnoredSource | undefined {
   const joined = withoutComments(text).replaceAll(CONTINUATION, BLANKED_CONTINUATION);
-  for (const found of joined.matchAll(WORD_RE)) {
-    if (oldPackageWord(found[0]) !== undefined) {
-      const word = writtenWordAt(joined, found.index);
-      return { path, line: lineAt(text, found.index), word };
-    }
-  }
-  return undefined;
+  const found = oldPackageMentionIn(joined);
+  return found === undefined
+    ? undefined
+    : { path, line: lineAt(text, found.start), word: joined.slice(found.start, found.end) };
 }
 
 /** The manual step for an ignored file that names an old package. */

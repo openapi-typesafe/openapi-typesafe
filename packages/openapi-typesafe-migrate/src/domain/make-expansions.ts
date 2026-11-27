@@ -1,3 +1,4 @@
+import { maskedExpansion } from "./expansion-masks.js";
 import type { TextRange } from "./make-line-text.js";
 import type { ManualStep } from "./migration-findings.js";
 import { namesOriginalPackage } from "./package-names.js";
@@ -15,7 +16,6 @@ import { type ShellCommand, shellCommandsAt } from "./shell-words.js";
 
 const DOLLAR = "$";
 const CLOSING: Readonly<Record<string, string>> = { "(": ")", "{": "}" };
-const MASK = "_";
 const BLANK = " ";
 const LINE_BREAK = "\n";
 const ARGUMENT_SEPARATOR = ",";
@@ -61,12 +61,12 @@ function expansionsOf(text: string): Expansion[] {
   return found;
 }
 
-/** The text with each expansion turned into one word of the same length. */
+/** The text with each expansion turned into one masked word of the same length. */
 function maskedAll(text: string): string {
   const parts: string[] = [];
   let copiedUpTo = 0;
   for (const { start, end } of expansionsOf(text)) {
-    parts.push(text.slice(copiedUpTo, start + 1), MASK.repeat(end - start - 1));
+    parts.push(text.slice(copiedUpTo, start), maskedExpansion(end - start));
     copiedUpTo = end;
   }
   parts.push(text.slice(copiedUpTo));

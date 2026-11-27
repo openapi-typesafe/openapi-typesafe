@@ -15,6 +15,12 @@ import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { RecordingLogger } from "../fakes/recording-logger.js";
 import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
+import {
+  mixedMakefileLines,
+  quotedJustfileLines,
+  quotedMakefileLines,
+  wordsAfterUnmatchedParentheses,
+} from "./step-word-growth-cases.js";
 
 /**
  * Inputs whose work must grow linearly with their size, each run through the real entry point.
@@ -284,6 +290,13 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   },
   "files of a wildcard include with long names": { base: 1000, run: migrateLongWildcardNames },
   "files of one wildcard group that read one name": { base: 2000, run: groupFilesByName },
+  "quoted sh -c lines of a Makefile": { base: 500, run: quotedMakefileLines },
+  "quoted sh -c lines of a justfile": { base: 500, run: quotedJustfileLines },
+  "lines with a glued name and a quoted sh -c line": { base: 250, run: mixedMakefileLines },
+  "words after unmatched parentheses on one line": {
+    base: 1000,
+    run: wordsAfterUnmatchedParentheses,
+  },
   "schemes without an authority end": {
     base: 5000,
     run: (size) => hideUrlCredentials("a://".repeat(size)).length,

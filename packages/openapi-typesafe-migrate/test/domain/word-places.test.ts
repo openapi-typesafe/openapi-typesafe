@@ -33,15 +33,16 @@ describe("migrateCommandLines and nested command lines", () => {
     expect(migrate(text).manualSteps).toEqual([]);
   });
 
+  // The step names the word as the shell that `-c` starts reads it, quotes and all.
   it.each([
-    ["sh -c 'npx openapi-'\"'\"'typescript'\"'\"' a.yaml'\n"],
-    ["sh -c \"npx openapi-\"'typescript a.yaml'\n"],
-  ])("migrateCommandLines reports an old name that quotes split in %s", (text) => {
+    ["sh -c 'npx openapi-'\"'\"'typescript'\"'\"' a.yaml'\n", "openapi-'typescript'"],
+    ["sh -c \"npx openapi-\"'typescript a.yaml'\n", "openapi-typescript"],
+  ])("migrateCommandLines reports an old name that quotes split in %s", (text, word) => {
     const migrated = migrate(text);
 
     expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "gen.sh:1", word: "openapi-typescript" },
+      { kind: "old-name-in-command", location: "gen.sh:1", word },
     ]);
   });
 });

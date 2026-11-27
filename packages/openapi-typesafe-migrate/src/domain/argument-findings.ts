@@ -4,7 +4,7 @@ import { unmigratedWordFindings } from "./old-package-words.js";
 import { FLAG_RENAMES } from "./package-names.js";
 import { type ShellCommand, type ShellWord, shellCommands } from "./shell-words.js";
 import type { TextEdit } from "./text-edits.js";
-import { placedSpan, unquotedRawText } from "./word-places.js";
+import { placedSpan, unquotedRawText, type WordSpan } from "./word-places.js";
 
 /**
  * The findings of the words that a program gets as arguments: renamed flags of the generator, old
@@ -21,6 +21,11 @@ export interface Finding {
   readonly edit?: TextEdit;
   readonly change?: Change;
   readonly manualStep?: ManualStep;
+  /**
+   * Where the word that the step names is written, from its first character to after its last:
+   * a reader that masks expansions names it by the text of the file there (written-step-words.ts).
+   */
+  readonly wordSpan?: WordSpan;
 }
 
 /** The flag that a word passes before any `=`, as the program gets it: `"-it"` passes `-it`. */

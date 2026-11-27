@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
 import { migrateCommandLines } from "../../src/domain/command-migration.js";
+import { maskedExpansion } from "../../src/domain/expansion-masks.js";
 import { migrateJustfile } from "../../src/domain/justfile-migration.js";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
-import { oldPackageWord } from "../../src/domain/old-package-words.js";
+import { wordNamesOldPackage } from "../../src/domain/old-package-words.js";
 
 /**
  * A path to the generator's binary whose folder is an expansion (`$NODE_BIN/openapi-typescript`)
@@ -18,66 +19,48 @@ const use = (name: string): string => ["$(", name, ")"].join("");
 const braced = (name: string): string => ["${", name, "}"].join("");
 const oldNameStep = (word: string) => ({ kind: "old-name-in-command", location: "gen.sh:1", word });
 
-describe("oldPackageWord", () => {
+/** A make expansion as the reader masks it (expansion-masks.ts). */
+const masked = (length: number): string => maskedExpansion(length);
+
+describe("wordNamesOldPackage", () => {
   it.each([
-    ["a name with a glued make reference", `openapi-typescript${use("V")}`, "openapi-typescript"],
-    ["a name with a glued shell variable", "openapi-typescript$V", "openapi-typescript"],
-    [
-      "a path from a shell variable",
-      "$NODE_BIN/openapi-typescript",
-      "$NODE_BIN/openapi-typescript",
-    ],
-    ["a path from make's $$", "$$X/openapi-typescript", "$$X/openapi-typescript"],
-    [
-      "a path from a braced variable",
-      `${braced("X")}/openapi-typescript`,
-      `${braced("X")}/openapi-typescript`,
-    ],
-    [
-      "a path from a make reference",
-      `${use("X")}/openapi-typescript`,
-      `${use("X")}/openapi-typescript`,
-    ],
-    ["a path from a masked make reference", "$___/openapi-typescript", "$___/openapi-typescript"],
-    [
-      "a path whose binary has a glued reference",
-      `$X/openapi-typescript${use("V")}`,
-      "$X/openapi-typescript",
-    ],
-    [
-      "a node_modules path from make's $$",
-      "$$PWD/node_modules/.bin/openapi-typescript",
-      "$$PWD/node_modules/.bin/openapi-typescript",
-    ],
-    ["two expansions before the path", "$X$Y/openapi-typescript", "$X$Y/openapi-typescript"],
-    ["a path from a folder and an expansion", "./$X/openapi-typescript", "./$X/openapi-typescript"],
-    [
-      "two make references before the path",
-      `${use("X")}${use("Y")}/openapi-typescript`,
-      `${use("X")}${use("Y")}/openapi-typescript`,
-    ],
-    [
-      "make's $$ and a variable before a reference",
-      `$$X${use("Y")}/openapi-typescript`,
-      `$$X${use("Y")}/openapi-typescript`,
-    ],
-    [
-      "an automatic variable before a reference",
-      `$@${use("Y")}/openapi-typescript`,
-      `$@${use("Y")}/openapi-typescript`,
-    ],
-  ])("oldPackageWord reads %s", (_, word, name) => {
-    expect(oldPackageWord(word)).toBe(name);
+    ["a name with a glued make reference", `openapi-typescript${use("V")}`],
+    ["a name with a glued shell variable", "openapi-typescript$V"],
+    ["a path from a shell variable", "$NODE_BIN/openapi-typescript"],
+    ["a path from make's $$", "$$X/openapi-typescript"],
+    ["a path from a braced variable", `${braced("X")}/openapi-typescript`],
+    ["a path from a make reference", `${use("X")}/openapi-typescript`],
+    ["a path from a masked make reference", `${masked(4)}/openapi-typescript`],
+    ["a path whose binary has a glued reference", `$X/openapi-typescript${use("V")}`],
+    ["a node_modules path from make's $$", "$$PWD/node_modules/.bin/openapi-typescript"],
+    ["two expansions before the path", "$X$Y/openapi-typescript"],
+    ["a path from a folder and an expansion", "./$X/openapi-typescript"],
+    ["two make references before the path", `${use("X")}${use("Y")}/openapi-typescript`],
+    ["make's $$ and a variable before a reference", `$$X${use("Y")}/openapi-typescript`],
+    ["an automatic variable before a reference", `$@${use("Y")}/openapi-typescript`],
+    ["a make reference glued before the name", `${use("X")}openapi-typescript`],
+    ["a braced variable glued before the name", `${braced("X")}openapi-typescript`],
+    ["a masked reference glued before the name", `${masked(4)}openapi-typescript`],
+    ["a package file in a folder from a reference", `${use("NM")}/openapi-typescript/bin/cli.js`],
+    ["a package file in a folder from a shell variable", "./$NM/openapi-typescript/bin/cli.js"],
+    ["a package folder from a masked reference", `${masked(5)}/openapi-fetch`],
+  ])("wordNamesOldPackage names a package in %s", (_, word) => {
+    expect(wordNamesOldPackage(word)).toBe(true);
   });
 
   it.each([
     ["a shell variable", "$openapi"],
     ["make's $$ before a shell variable", "$$openapi-typescript"],
     ["a make reference", use("openapi-typescript")],
-    ["a name after a glued expansion", `$X${"openapi-typescript"}`],
+    ["a shell variable whose name runs into the name", "$Xopenapi-typescript"],
     ["a lone dollar", "$"],
-  ])("oldPackageWord names no package in %s", (_, word) => {
-    expect(oldPackageWord(word)).toBeUndefined();
+    ["a path under a folder with a glued reference", `openapi-typescript${use("X")}/x`],
+    ["a path under a folder with a glued shell variable", "openapi-typescript$X/x"],
+    ["another package after a glued reference", `${use("X")}openapi-typescript-codegen`],
+    ["a package file in a folder of two parts", `${use("NM")}x/openapi-typescript/bin/cli.js`],
+    ["a package name as a folder of a path", "src/openapi-typescript/x.ts"],
+  ])("wordNamesOldPackage names no package in %s", (_, word) => {
+    expect(wordNamesOldPackage(word)).toBe(false);
   });
 });
 

@@ -134,6 +134,15 @@ function nestedCommandText(word: ShellWord, script: ShellWord | undefined): Plac
   return word === script || isQuotedCommandLine(word) ? unquotedRawText(word, 0) : undefined;
 }
 
+/**
+ * The words of a command that hold a command line read as commands of their own (the `-c` word
+ * of a shell, a quoted command line): those commands name what the words hold.
+ */
+export function commandHoldingWords(command: ShellCommand): Set<ShellWord> {
+  const script = shellScript(command);
+  return new Set(command.filter((word) => nestedCommandText(word, script) !== undefined));
+}
+
 /** Docker's `RUN <<EOF` runs the here-document, or gives it to the command after its options. */
 const DOCKER_RUN = "RUN";
 /** A command that writes the here-document it reads as it is, so a pipe gives it on. */

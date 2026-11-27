@@ -3,6 +3,7 @@ import {
   commandWordFindingList,
   textFindings,
 } from "./command-migration.js";
+import { maskedExpansion } from "./expansion-masks.js";
 import type { FileVariables } from "./file-variables.js";
 import {
   commandLiterals,
@@ -41,7 +42,7 @@ import {
   type VariableProgram,
   variablePrograms,
 } from "./variable-programs.js";
-import { writtenFinding } from "./written-step-words.js";
+import { writtenFinding, writtenText } from "./written-step-words.js";
 
 /**
  * Justfiles. just puts the value of a variable into a recipe line before the shell runs it, so a
@@ -68,8 +69,6 @@ const SHELL_VARIABLE_RE = /^[@+-]*"?\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A
 const NAME_VALUE_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 /** An interpolation of one variable, after the recipe prefix (`@`, `-`) of the line. */
 const VARIABLE_INTERPOLATION_RE = /^[@+-]*\{\{[ \t]*([A-Za-z_][A-Za-z0-9_-]*)[ \t]*\}\}$/;
-const MASK = "_";
-const DOLLAR = "$";
 const BLANK = " ";
 
 /** An assignment of a justfile: the variable, its value as written, and their places. */
@@ -145,11 +144,23 @@ interface ShellText {
   readonly interpolations: readonly JustInterpolation[];
 }
 
+/** The text with each interpolation masked, built in one pass (a copy per one is square). */
+function maskedInterpolations(text: string, interpolations: readonly JustInterpolation[]): string {
+  const parts: string[] = [];
+  let copiedUpTo = 0;
+  for (const { start, end } of interpolations) {
+    parts.push(text.slice(copiedUpTo, start), maskedExpansion(end - start));
+    copiedUpTo = end;
+  }
+  parts.push(text.slice(copiedUpTo));
+  return parts.join("");
+}
+
 /**
  * The text as the shell gets it: each interpolation one word of the same length, and each
  * assignment and recipe header blanked, since just reads them and no shell does. Blanks keep
  * every offset, so the interpolations found in it are those of the file's recipe lines. An
- * interpolation starts with `$`, as a masked make expansion does, so one glued after a name
+ * interpolation is masked as a make expansion is (expansion-masks.ts), so one glued after a name
  * (`openapi-typescript{{V}}`) ends the name (old-package-words.ts) instead of hiding it.
  */
 function shellText(text: string, spans: readonly { start: number; end: number }[]): ShellText {
@@ -162,12 +173,7 @@ function shellText(text: string, spans: readonly { start: number; end: number }[
   parts.push(text.slice(copiedUpTo));
   const blanked = parts.join("");
   const interpolations = interpolationsOf(blanked);
-  const masked = interpolations.reduce(
-    (current, { start, end }) =>
-      current.slice(0, start) + DOLLAR + MASK.repeat(end - start - 1) + current.slice(end),
-    blanked,
-  );
-  return { text: masked, interpolations };
+  return { text: maskedInterpolations(blanked, interpolations), interpolations };
 }
 
 /** The commands of literals, read as written: an escape (`\"`) stays two characters. */
@@ -300,9 +306,9 @@ export function migrateJustfile(text: string, file: string): CommandMigration {
     ...literalCommands(shell.interpolations.flatMap((found) => found.literals)),
   ];
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
-  const masked = { masked: shell.text, written: text };
   const found = commandWordFindingList(commands, locate, variables, concatenations.appended);
-  const written = found.map((finding) => writtenFinding(finding, masked));
+  const writtenSource = writtenText(text);
+  const written = found.map((finding) => writtenFinding(finding, writtenSource));
   const { edits, changes, manualSteps } = textFindings(written);
   const steps = [...manualSteps, ...shebangSteps(text, scripts, locate)];
   return { text: applyTextEdits(text, edits), changes, manualSteps: steps };

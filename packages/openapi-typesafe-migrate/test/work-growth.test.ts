@@ -20,7 +20,7 @@ const run = promisify(execFile);
 const LINEAR_GROWTH_LIMIT = 6;
 /**
  * The largest curvature of the bytes of an `isCurved` case. The real code gives -0.03 to 0.01
- * there, and the copies of the reviews 0.05 to 0.35.
+ * there, and the quadratic copies it guards against 0.05 to 0.35.
  */
 const CURVATURE_LIMIT = 0.03;
 const REGISTER = fileURLToPath(new URL("support/register-typescript-imports.mjs", import.meta.url));
@@ -106,6 +106,17 @@ describe.concurrent("the work of reading project files", () => {
     const found = GROWTH_CASES[name];
 
     expect(await found?.run(found.base)).toBe(0);
+  });
+
+  it.each([
+    ["quoted sh -c lines of a Makefile", 1],
+    ["quoted sh -c lines of a justfile", 1],
+    ["lines with a glued name and a quoted sh -c line", 2],
+    ["words after unmatched parentheses on one line", 1],
+  ])("the case of %s gives %d steps for each line", async (name, perLine) => {
+    const found = GROWTH_CASES[name];
+
+    expect(await found?.run(found.base)).toBe((found?.base ?? 0) * perLine);
   });
 
   it("the case of one wildcard group reads the group in any order", async () => {

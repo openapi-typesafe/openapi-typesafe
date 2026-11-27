@@ -2,13 +2,12 @@ import { windowsSuffix } from "./command-roles.js";
 import type { ShellWord } from "./shell-words.js";
 
 /**
- * A program word as a path, and its Windows suffix (`.cmd`), or "" for none. `written` is the
- * path as the report names it: a Windows path with its `\`, any other the word's value.
+ * A program word as a path, and its Windows suffix (`.cmd`), or "" for none. A step names the
+ * word as written (its raw text), not this path.
  */
 export interface ProgramPath {
   readonly path: string;
   readonly suffix: string;
-  readonly written: string;
 }
 
 const PATH_SEPARATOR = "/";
@@ -41,7 +40,7 @@ export function programPath(word: ShellWord): ProgramPath {
   const suffix = windowsSuffix(word.value);
   const written = word.raw.replace(QUOTE_RE, "");
   if (suffix === "" && !isWindowsPath(written)) {
-    return { path: word.value, suffix, written: word.value };
+    return { path: word.value, suffix };
   }
-  return { path: written.replace(WINDOWS_SEPARATOR_RE, PATH_SEPARATOR), suffix, written };
+  return { path: written.replace(WINDOWS_SEPARATOR_RE, PATH_SEPARATOR), suffix };
 }

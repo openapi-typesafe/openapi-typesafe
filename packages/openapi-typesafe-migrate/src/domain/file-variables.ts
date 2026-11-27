@@ -14,15 +14,25 @@ import type { VariableProgram } from "./variable-programs.js";
 const RECIPE_PREFIX_RE = /^[@+-]+(?=.)/;
 
 /**
- * The command with the recipe prefix taken off the value of its first word, so `@npx …` runs
- * `npx`. A shell command never starts with an option, so this changes nothing else.
+ * The command with the recipe prefix taken off its first word, so `@npx …` runs `npx`, and the
+ * word as written starts after it. A shell command never starts with an option, so this changes
+ * nothing else.
  */
 export function withoutRecipePrefix(words: ShellCommand): ShellCommand {
   const [first, ...rest] = words;
-  if (first === undefined || !RECIPE_PREFIX_RE.test(first.value)) {
+  const prefix = first === undefined ? undefined : RECIPE_PREFIX_RE.exec(first.raw)?.[0];
+  if (first === undefined || prefix === undefined) {
     return words;
   }
-  return [{ ...first, value: first.value.replace(RECIPE_PREFIX_RE, "") }, ...rest];
+  const { length } = prefix;
+  const written = first.written?.slice(length);
+  const word = {
+    start: first.written?.[length] ?? first.start + length,
+    end: first.end,
+    value: first.value.slice(length),
+    raw: first.raw.slice(length),
+  };
+  return [written === undefined ? word : { ...word, written }, ...rest];
 }
 
 /** A program word that expands one variable the file sets: as written, and what it runs. */

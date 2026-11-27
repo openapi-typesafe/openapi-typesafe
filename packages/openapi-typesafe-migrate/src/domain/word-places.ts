@@ -16,6 +16,20 @@ export interface PlacedText {
   readonly offsets: readonly number[];
 }
 
+/**
+ * Where a word is written: from its first character to after its last, and for a word whose
+ * characters are not in one piece of the text (`sh -c 'a'"'"'b'`), the offset of each.
+ */
+export interface WordSpan {
+  readonly start: number;
+  readonly end: number;
+  readonly written?: readonly number[];
+}
+
+/** The span of a word as written. */
+export const wordSpanOf = ({ start, end, written }: ShellWord): WordSpan =>
+  written === undefined ? { start, end } : { start, end, written };
+
 /** The offset in the file of the character at `index` of a word's raw text. */
 export const writtenOffset = (word: ShellWord, index: number): number =>
   word.written?.[index] ?? word.start + index;

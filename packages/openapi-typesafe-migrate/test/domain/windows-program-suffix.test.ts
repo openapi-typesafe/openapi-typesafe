@@ -52,14 +52,14 @@ describe("migrateCommand and Windows program suffixes", () => {
       {
         kind: "old-package-file",
         location: "scripts.gen",
-        path: "node_modules/openapi-typescript/bin/cli.js",
+        path: "node_modules\\openapi-typescript\\bin\\cli.js",
       },
     ]);
   });
 
   it.each([
     ["C:\\tools\\openapi-typescript a.yaml -it", "C:\\tools\\openapi-typescript"],
-    ['"C:\\tools\\openapi-typescript.cmd" a.yaml', "C:\\tools\\openapi-typescript.cmd"],
+    ['"C:\\tools\\openapi-typescript.cmd" a.yaml', '"C:\\tools\\openapi-typescript.cmd"'],
     ["/usr/local/bin/openapi-typescript a.yaml -it", "/usr/local/bin/openapi-typescript"],
   ])("migrateCommand reports a generator installed outside the project in %s", (command, word) => {
     const migrated = migrateCommand(command, "scripts.gen");
@@ -96,7 +96,7 @@ describe("migrateCommand and Windows program suffixes", () => {
       {
         kind: "old-package-file",
         location: "scripts.gen",
-        path: "node_modules/openapi-typescript/bin/cli.cmd",
+        path: "node_modules\\openapi-typescript\\bin\\cli.cmd",
       },
     ]);
   });

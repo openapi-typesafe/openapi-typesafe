@@ -172,7 +172,7 @@ describe("migrateMakefile and computed programs", () => {
       {
         kind: "variable-not-only-generator",
         location: "Makefile:2",
-        variable: `@${program}`,
+        variable: program,
         flags: ["-it"],
       },
     ]);
