@@ -33,7 +33,7 @@ function mayEndList(base: BaseSchema, request: SchemaRequest): boolean {
 }
 
 /** The later of two ranks; null is before every rank. */
-export function laterRank(first: InlineRank | null, second: InlineRank | null) {
+export function laterRank(first: InlineRank | null, second: InlineRank | null): InlineRank | null {
   if (first === null || second === null) {
     return first ?? second;
   }
