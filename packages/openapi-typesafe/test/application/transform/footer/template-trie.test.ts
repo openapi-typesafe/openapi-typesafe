@@ -5,10 +5,8 @@ import {
   type TemplatePlaceholder,
   type TemplateShape,
 } from "../../../../src/application/transform/document/template-key-match.js";
-import {
-  segmentsOf,
-  TemplateTrie,
-} from "../../../../src/application/transform/footer/template-trie.js";
+import { segmentsOf } from "../../../../src/application/transform/footer/template-segments.js";
+import { TemplateTrie } from "../../../../src/application/transform/footer/template-trie.js";
 
 /** A shape from texts and the placeholders between them. */
 function shape(texts: string[], types: TemplatePlaceholder[] = []): TemplateShape {
@@ -113,6 +111,14 @@ describe("TemplateTrie", () => {
     const literals = trieOf([shape(["/ab/c"])]);
 
     expect([...literals.matches(shape(["/ab", "/c"], ["string"]))]).toEqual([]);
+  });
+
+  // An index signature of `paths` always holds a placeholder, but the trie takes any shape: a
+  // template with none is the one key of its text.
+  it("matches with a key equal to a template without a placeholder finds it", () => {
+    const plain = trieOf([shape(["/a/b"]), shape(["/a"])]);
+
+    expect([...plain.matches(shape(["/a/b"]))]).toEqual([0]);
   });
 
   it("matches with a key finds a placeholder segment right after another", () => {
