@@ -28,6 +28,32 @@ describe("MemberIndex", () => {
     expect(index.property(members, "key")).toBeUndefined();
   });
 
+  it("MemberIndex.propertiesNamed lists every property of a key, as filter does", () => {
+    const index = new MemberIndex();
+    const members: IrMember[] = [first, stringSignature, numbered, second];
+
+    expect(index.propertiesNamed(members, "id")).toEqual([first, second]);
+    expect(index.propertiesNamed(members, "key")).toEqual([]);
+  });
+
+  it("MemberIndex.propertyKeys gives each key the position of its first property", () => {
+    const members: IrMember[] = [stringSignature, first, numbered, second];
+
+    const keys = new MemberIndex().propertyKeys(members);
+
+    expect([...keys].map(([key, { position }]) => [key, position])).toEqual([
+      ["id", 1],
+      ["200", 2],
+    ]);
+  });
+
+  it("MemberIndex.repeatedKeys lists the keys of two or more properties", () => {
+    const members: IrMember[] = [numbered, first, second];
+
+    expect(new MemberIndex().repeatedKeys(members)).toEqual(["id"]);
+    expect(new MemberIndex().repeatedKeys([numbered, first])).toEqual([]);
+  });
+
   it("MemberIndex.indexSignatures lists the signatures in member order", () => {
     const members: IrMember[] = [otherSignature, first, stringSignature];
 
