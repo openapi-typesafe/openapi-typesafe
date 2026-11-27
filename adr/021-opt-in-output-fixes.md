@@ -867,16 +867,21 @@ The rules, extending the amendment above:
    without a placeholder matches one key segment of the same text, and a segment with one matches
    one or more key segments, the first of which starts with the text before its placeholder (a
    `${string}` may hold a slash). Such templates all end at one node of the trie, so each key is
-   checked against all N exactly (`isAssignableToTemplate`): N² checks. For every other template set
-   a key walks only the branches its segments match, and visits each state of the walk (a node and
-   the key segments read, with or without an open placeholder) once, so a key of L segments costs
-   O(L) per node it reaches; a long segment is read once, not sliced at each length. Every other
-   shape the growth tests generate is linear in the document. Tests count the work as the blocks of
-   the package's sources a whole run executes (parse, transform, print), read from V8 precise
-   coverage with exact counts in a child process without the optimizing compilers (with them,
-   inlining dropped counts and the totals changed from run to run; without them, every count is the
-   same in each run). No loop written in the sources can leave itself out of that count. Every
-   scenario runs `openapiTS` on a document of N, 2N and 4N units (`test/growth/`), but one:
+   checked against all N exactly (`isAssignableToTemplate`): N² checks. Above every placeholder a
+   key follows one node per segment. Below one, the walk keeps only the first key segment at which
+   it reaches each node, reads the key from there until it has found each child of the node, and
+   checks the segments after a template's last placeholder against the key's last segments. That
+   admits more templates than the rules do (a segment between two placeholders may match anywhere
+   after the first), which the exact check filters, and it bounds the walk: a key of L segments that
+   reaches R nodes through T templates reads at most R + 4·L·T segments and keeps no set of states.
+   A state per node and key segment cost the square of one key's segments (`/{a}/s/…/s`, 1.5 s at
+   4,000) and overflowed a `Set` at 8,000. A long segment is read once, not sliced at each length.
+   Every other shape the growth tests generate is linear in the document. Tests count the work as
+   the blocks of the package's sources a whole run executes (parse, transform, print), read from V8
+   precise coverage with exact counts in a child process without the optimizing compilers (with
+   them, inlining dropped counts and the totals changed from run to run; without them, every count
+   is the same in each run). No loop written in the sources can leave itself out of that count.
+   Every scenario runs `openapiTS` on a document of N, 2N and 4N units (`test/growth/`), but one:
    `--dedupe-enums` shares enums per request only in the exported per-object transformers
    (`openapiTS` shares them at the end of the run), so many enums on one context go through
    `transformSchemaObject`, the only public entry point that reaches that cache. A linear shape must
@@ -896,21 +901,24 @@ The rules, extending the amendment above:
    (`/api/{id}/items<i>`, `/{id}/items<i>`, `/api/{id}/items<i>.{format}`; indexing the templates by
    their first text gave curvature 0.19 there); a `$ref` into a template of many segments next to
    one of three placeholders, checked by the ratio alone (the overlap check sorts the key's words,
-   ADR-047, whose logarithm leaves curvature 0.013); an unknown fix whose name quotes a long text
-   the URL redaction reads; a YAML document of many alias levels the expansion check refuses; and
-   many deduped enums on one context of the per-object transformer. A dense cycle is checked by the
-   ratio alone (linear in the document, which grows with the square of the cycle). The four square
-   shapes must grow below 20 times (a square is 16, a cube 64); the fourth is checked in the five
-   ADR-047 shapes it covers. Work inside a native built-in (`JSON.stringify`,
-   `Array.prototype.includes`, spreads, `String.prototype` scans, regular expressions) is not a
-   block of the sources and is not counted. Where that work grows with the input, a proxy counts the
-   built-in's reads instead (`test/growth/counting-reads.ts`): the `required` list of an object,
-   which the object rule now reads into a set once, and the new nodes of the template path rewrite.
-   Two more counters wrap built-ins for one run: the code units `String.prototype.slice`,
-   `substring`, `substr` and `split` return (`test/growth/sliced-text.ts`; a `$ref` into a template
-   with a long first segment copies text linear in it, where a lookup of each prefix copied the
-   square), and the entries read out of sets by iterating them (`test/growth/iterated-sets.ts`;
-   copying the `required` set once per property reads it N times). The groups of identical path
+   ADR-047, whose logarithm leaves curvature 0.013); one and ten templates of many equal segments
+   after a placeholder (`/{a}/s/…/s/x<i>`), by the ratio alone for the same reason; an unknown fix
+   whose name quotes a long text the URL redaction reads; a YAML document of many alias levels the
+   expansion check refuses; and many deduped enums on one context of the per-object transformer. A
+   dense cycle is checked by the ratio alone (linear in the document, which grows with the square of
+   the cycle). The four square shapes must grow below 20 times (a square is 16, a cube 64); the
+   fourth is checked in the five ADR-047 shapes it covers. Work inside a native built-in
+   (`JSON.stringify`, `Array.prototype.includes`, spreads, `String.prototype` scans, regular
+   expressions) is not a block of the sources and is not counted. Where that work grows with the
+   input, a proxy counts the built-in's reads instead (`test/growth/counting-reads.ts`): the
+   `required` list of an object, which the object rule now reads into a set once, and the new nodes
+   of the template path rewrite. Two more counters wrap built-ins for one run: the code units
+   `String.prototype.slice`, `substring`, `substr` and `split` return (`test/growth/sliced-text.ts`;
+   a `$ref` into a template with a long first segment, or a long text before a placeholder, copies
+   text linear in it, where a lookup of each prefix copied the square), and the entries read out of
+   sets by iterating them (`test/growth/iterated-sets.ts`; copying the `required` set once per
+   property reads it N times, as would copying the base's values per value of an enum over a base
+   enum, or the children the trie walk has found per child it finds). The groups of identical path
    templates were copied once per path with a spread; they are filled in place now, and no test
    watches that copy. Regular expressions are checked by recheck. The result is the same.
 5. With `discriminator-values` (opt-in): a declaration counts only if it allows exactly the
