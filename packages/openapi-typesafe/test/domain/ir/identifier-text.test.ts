@@ -12,6 +12,12 @@ import { hasIdentifierStart, withIdentifierParts } from "../../../src/domain/ir/
 
 const MAX_CODE_POINT = 0x10ffff;
 const SURROGATES = { first: 0xd800, last: 0xdfff };
+/**
+ * Each scan asks TypeScript about all 1.1 million code points, about 2 s on an idle machine and
+ * several times that next to other test runs, past the default 5 s. The results decide these
+ * tests, not the time; this bound only stops a hung run.
+ */
+const HANG_GUARD_MS = 60_000;
 
 function codePoints(): number[] {
   const points: number[] = [];
@@ -23,7 +29,7 @@ function codePoints(): number[] {
   return points;
 }
 
-describe("identifier text", () => {
+describe("identifier text", { timeout: HANG_GUARD_MS }, () => {
   const points = codePoints();
 
   it("hasIdentifierStart accepts exactly the characters TypeScript 5.4 accepts", () => {
