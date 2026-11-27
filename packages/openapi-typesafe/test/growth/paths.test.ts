@@ -106,6 +106,19 @@ describe("paths growth", { timeout: HANG_GUARD_MS }, () => {
     },
   );
 
+  // Below a placeholder each node finds its children in an index of the key's segments, read once
+  // (`template-key-index.ts`). A node that read the rest of the key for a child it never finds,
+  // walking the child's leading text at each segment, would grow with the square of the paths.
+  it("openapiTS of a $ref past many nodes whose open child is missing grows linearly", async ({
+    signal,
+  }) => {
+    const scenario = { module: SCENARIOS, name: "leadingBelowNodesRun", input: null };
+
+    const growth = await blockGrowth(scenario, PATH_COUNT, signal);
+
+    expect(superlinearSigns(growth)).toEqual([]);
+  });
+
   // The walk asks a set per child it finds; a copy of it per question (`[...found].includes`)
   // reads it once per child, which the block counter does not see (`iterated-sets.ts`).
   it("openapiTS of a $ref into a key of many children iterates sets linearly", async () => {

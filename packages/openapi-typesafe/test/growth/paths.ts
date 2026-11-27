@@ -199,3 +199,19 @@ export async function manyChildrenRefRun(size: number): Promise<string> {
   const long = `/{a}${Array.from({ length: size }, (_, at) => `/x${at}`).join("")}`;
   return refsIntoRun([long, ...children]);
 }
+
+/** The letters before the placeholder of each template of `leadingBelowNodesRun`. */
+const BELOW_NODE_LEADING_LENGTH = 20;
+
+/**
+ * `size` templates `/{p}/c<at>/aaa…{q}/zzz`, and a `$ref` into a template whose key holds every
+ * `c<at>`, then `size` segments one letter shorter than that leading text: below the placeholder
+ * each node `c<at>` looks for its open child in the rest of the key and never finds it.
+ */
+export async function leadingBelowNodesRun(size: number): Promise<string> {
+  const leading = "a".repeat(BELOW_NODE_LEADING_LENGTH);
+  const names = Array.from({ length: size }, (_, at) => `/c${at}`);
+  const templates = names.map((name) => `/{p}${name}/${leading}{q}/zzz`);
+  const long = `/{v}${names.join("")}${`/${leading.slice(1)}`.repeat(size)}`;
+  return refsIntoRun([long, ...templates]);
+}
