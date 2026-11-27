@@ -19,7 +19,7 @@ export async function wideObjectRun(size: number, requirement: unknown): Promise
   return astToString(await openapiTS(document as unknown as OpenAPI3, { silent: true }));
 }
 
-/** The types of a document whose one schema is an enum of `size` values, under the options given. */
+/** The types of a document whose one schema is an enum of `size` values, under the options. */
 export async function wideEnumRun(size: number, options: unknown): Promise<string> {
   const values = Array.from({ length: size }, (_, at) => `v${at}`);
   const document = documentWith({ E: { type: "string", enum: values } });

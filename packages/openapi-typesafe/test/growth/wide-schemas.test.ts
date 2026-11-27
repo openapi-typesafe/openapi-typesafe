@@ -9,13 +9,14 @@ import {
 } from "../support/executed-blocks.js";
 import { countingReads } from "./counting-reads.js";
 import { iteratedSetEntries } from "./iterated-sets.js";
-import { wideObject, wideObjectRun } from "./wide-schemas.js";
+import { wideBaseEnumRun, wideObject, wideObjectRun } from "./wide-schemas.js";
 
 /**
  * An object of many properties and an enum of many values, through the entry point. The work is
- * the blocks of the sources a run executes (`executed-blocks.ts`). A lookup of each property in the `required` list is work
- * inside a native built-in (`Array.prototype.includes`) that the block count does not see, so a
- * proxy counts the reads of that list instead: one pass per property would read it N times.
+ * the blocks of the sources a run executes (`executed-blocks.ts`). A lookup of each property in
+ * the `required` list is work inside a native built-in (`Array.prototype.includes`) that the
+ * block count does not see, so a proxy counts the reads of that list instead: one pass per
+ * property would read it N times.
  */
 
 const SCENARIOS = new URL("./wide-schemas.ts", import.meta.url);
@@ -84,7 +85,7 @@ describe("wide object growth", { timeout: HANG_GUARD_MS }, () => {
 
   // Each value of the place is looked up in a set of the base's values (`JsonValueSet`), not
   // found by a scan of the base's list.
-  it("openapiTS of an enum of many values over a base enum of the same values grows linearly", async ({
+  it("openapiTS of an enum of many values over a base enum of them grows linearly", async ({
     signal,
   }) => {
     const scenario = { module: SCENARIOS, name: "wideBaseEnumRun", input: null };
@@ -92,5 +93,14 @@ describe("wide object growth", { timeout: HANG_GUARD_MS }, () => {
     const growth = await blockGrowth(scenario, ENUM_VALUES, signal);
 
     expect(superlinearSigns(growth)).toEqual([]);
+  });
+
+  // The set of the base's values is asked per value; a copy of it per question
+  // (`[...values].includes`) reads it N times, which the block counter does not see.
+  it("openapiTS of an enum over a base enum of its values iterates sets linearly", async () => {
+    const small = await iteratedSetEntries(() => wideBaseEnumRun(ENUM_VALUES));
+    const large = await iteratedSetEntries(() => wideBaseEnumRun(ENUM_VALUES * GROWTH_FACTOR));
+
+    expect(large / small).toBeLessThan(LINEAR_GROWTH_LIMIT);
   });
 });
