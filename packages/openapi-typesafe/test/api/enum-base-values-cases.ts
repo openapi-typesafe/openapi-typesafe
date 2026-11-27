@@ -11,8 +11,8 @@ import { HOLDERS, type Holder, placed } from "./enum-base-holders.js";
  * that share the base instead, in either order; the second narrows the base to values the base
  * lists, so the variants together admit what the base admits and the oracle stays the same.
  * `baseHolder` puts the base in a component of its own, an array's `items` or a `$defs` entry:
- * a `$ref` to the last two prints as an indexed access (`NonNullable<...>[number]`). Callbacks change what the base prints, so the oracle reads the
- * base as the callback leaves it.
+ * a `$ref` to the last two prints as an indexed access (`NonNullable<...>[number]`). Callbacks
+ * change what the base prints, so the oracle reads the base as the callback leaves it.
  */
 
 export const VALUES = ["a", "b", "c"] as const;

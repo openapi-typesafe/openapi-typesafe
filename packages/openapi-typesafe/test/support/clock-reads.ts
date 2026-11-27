@@ -4,8 +4,8 @@ import ts from "typescript";
  * The places a script may read a clock, found in its syntax tree. Every reference to the global
  * `Date` or `performance` written in the script counts: as a name (an alias `const D = Date`,
  * `new (Date)()`), as a property (`globalThis.Date`), or as a string key (`globalThis["Date"]`,
- * `Reflect.get(globalThis, "performance")`), except `Date.UTC(…)` and `Date.parse(…)` called with
- * arguments, which compute a fixed time. So do `perf_hooks`, `process.uptime`, `hrtime`,
+ * `Reflect.get(globalThis, "performance")`), except `Date.UTC(…)` and `Date.parse(…)` called
+ * with arguments, which compute a fixed time. So do `perf_hooks`, `process.uptime`, `hrtime`,
  * `cpuUsage`, `resourceUsage`, the CPU times of `os.cpus()`, an event's `timeStamp`, the times of
  * a file (`statSync(path).mtimeMs`), `Temporal`, `Intl.DateTimeFormat`, `console.timeEnd` and the
  * generator's own clock port, `monotonicNow`. A name in a type (`: Date`) reads nothing, and a
@@ -47,8 +47,9 @@ const DATE = "Date";
 /**
  * Timers race a growth check against the clock (`Promise.race([run(), setTimeout(…)])`): a
  * growth check counts executed blocks, and only the test's abort signal ends a hung run. A value
- * use of `AbortSignal` (`AbortSignal.timeout(…)`) or `Atomics` (`Atomics.wait(…)`, a sleep) counts
- * too; a growth check names `AbortSignal` only as the type of the signal the test hands it.
+ * use of `AbortSignal` (`AbortSignal.timeout(…)`) or `Atomics` (`Atomics.wait(…)`, a sleep)
+ * counts too; a growth check names `AbortSignal` only as the type of the signal the test hands
+ * it.
  */
 const TIMER_NAMES = new Set(["setTimeout", "setInterval", "setImmediate", "AbortSignal", "Atomics"]);
 const TIMER_MODULES = new Set(["timers", "node:timers", "timers/promises", "node:timers/promises"]);
