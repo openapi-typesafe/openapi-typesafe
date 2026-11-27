@@ -1,8 +1,8 @@
 /**
  * Child process of `executed-blocks.ts`: runs one growth scenario at each size and prints how many
  * blocks of the package's `src` files each run executed, by function, read from V8 precise
- * coverage with exact counts. Node runs this file and the sources by stripping their types; a resolve hook maps the
- * `.js` specifiers of the sources to their `.ts` files.
+ * coverage with exact counts. Node runs this file and the sources by stripping their types; a
+ * resolve hook maps the `.js` specifiers of the sources to their `.ts` files.
  */
 import { existsSync } from "node:fs";
 import { Session } from "node:inspector/promises";
