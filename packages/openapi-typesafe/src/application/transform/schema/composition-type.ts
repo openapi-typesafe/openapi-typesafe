@@ -18,6 +18,7 @@ import {
   withBases,
 } from "./intersected-parts.js";
 import { allOfMembers } from "./presence-members.js";
+import { requiredKeysOf } from "./required-keys.js";
 import { OWN_SLOT, type SchemaRequest } from "./schema-rule.js";
 import { unevaluatedPropertiesType } from "./unevaluated-properties.js";
 import { isCompositionNullable } from "./value-schemas.js";
@@ -50,7 +51,7 @@ function keysToRequire(
   if (!request.context.options.fixes.has(FIX.DISCRIMINATOR_MEMBER_REQUIRED)) {
     return [];
   }
-  return defined.filter((key) => !target.required?.includes(key));
+  return defined.filter((key) => !requiredKeysOf(target)?.includes(key));
 }
 
 /** A `$ref` item gets the parent's `required` keys that its target defines (`WithRequired`). */
@@ -74,10 +75,7 @@ function refItemType(
 
 /** An inline item merges the parent's `required` keys with its own. */
 function inlineItemType(item: Schema, required: readonly string[], request: SchemaRequest): IrType {
-  const own =
-    typeof item === "object" && Array.isArray((item as SchemaObject).required)
-      ? ((item as SchemaObject).required ?? [])
-      : [];
+  const own = typeof item === "object" ? (requiredKeysOf(item as SchemaObject) ?? []) : [];
   return request.transformNested(
     { ...(item as SchemaObject), required: [...required, ...own] },
     request.location,
@@ -236,7 +234,7 @@ function allOfTypes(
  * Without such keys the parent's list stays as it is, duplicates included, as in the original.
  */
 function requiredKeys(schema: SchemaObject, presenceKeys: readonly string[]): readonly string[] {
-  const own = schema.required ?? [];
+  const own = requiredKeysOf(schema) ?? [];
   return presenceKeys.length === 0 ? own : [...new Set([...own, ...presenceKeys])];
 }
 

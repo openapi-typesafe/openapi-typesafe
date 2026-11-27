@@ -1,3 +1,4 @@
+import { requiredKeysOf } from "../application/transform/schema/required-keys.js";
 import { isLiteralEnumNullable } from "../application/transform/schema/value-schemas.js";
 import type {
   DiscriminatorObject,
@@ -52,10 +53,12 @@ function patchObjectSchema(schema: SchemaObject & ObjectSubtype, patch: EnumPatc
   if (!schema.properties) {
     schema.properties = {};
   }
-  if (!schema.required) {
+  const required = requiredKeysOf(schema);
+  // A malformed `required` is ignored elsewhere, so the patch replaces it with a list of its own.
+  if (required === undefined) {
     schema.required = [name];
-  } else if (!schema.required.includes(name)) {
-    schema.required.push(name);
+  } else if (!required.includes(name)) {
+    (schema.required as string[]).push(name);
   }
   const replaced: unknown = schema.properties[name];
   const added = discriminatorEnum(patch.values, replaced as SchemaObject | undefined);
@@ -135,7 +138,7 @@ export function declaredValues(
  */
 export function requireDeclared(declared: DeclaredValues, name: string): void {
   const { holder } = declared;
-  holder.required = [...new Set([...(holder.required ?? []), name])];
+  holder.required = [...new Set([...(requiredKeysOf(holder) ?? []), name])];
 }
 
 /**

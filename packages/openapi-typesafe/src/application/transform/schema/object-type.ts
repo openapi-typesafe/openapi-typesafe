@@ -16,6 +16,7 @@ import { isInputLocation } from "./input-location.js";
 import { InvalidPropertyError } from "./invalid-property-error.js";
 import { finishProperty, withReadWriteMarker } from "./property-finish.js";
 import { refWithSiblingsAsAllOf } from "./ref-siblings.js";
+import { requiredKeysOf } from "./required-keys.js";
 import {
   propertyCall,
   type SchemaRequest,
@@ -127,7 +128,8 @@ function propertyMember(
 
 function propertyMembers(schema: SchemaObject, request: SchemaRequest): IrMember[] {
   const members: IrMember[] = [];
-  const required = schema.required === undefined ? undefined : new Set(schema.required);
+  const keys = requiredKeysOf(schema);
+  const required = keys === undefined ? undefined : new Set(keys);
   for (const [key, value] of documentEntries(schema.properties ?? {}, request.context.options)) {
     const member = propertyMember(key, value, required, request);
     if (member !== null) {
@@ -245,8 +247,8 @@ function discriminatorAndPropertyMembers(schema: SchemaObject, request: SchemaRe
   // Without `required`, `--properties-required-by-default` requires every property already; a
   // list of one would make the others optional.
   const isAllRequired =
-    schema.required === undefined && request.context.options.propertiesRequiredByDefault;
-  const required = isAllRequired ? undefined : [...(schema.required ?? []), name];
+    requiredKeysOf(schema) === undefined && request.context.options.propertiesRequiredByDefault;
+  const required = isAllRequired ? undefined : [...(requiredKeysOf(schema) ?? []), name];
   return propertyMembers({ ...schema, required } as SchemaObject, request);
 }
 
