@@ -1,14 +1,15 @@
 import { Session } from "node:inspector/promises";
 import { fileURLToPath } from "node:url";
 import { GROWTH_CASES } from "./growth-cases.js";
+import { nativeWorkUnits } from "./native-work.js";
 
 /**
  * The work of a growth case, counted in a child process that runs it with V8's own counters, so
  * the code cannot skip them: the precise coverage block counts of the package's sources (each
  * function call and each run of a loop body or branch), and the bytes allocated, as V8's sampling
- * heap profiler finds them with the objects that the collector frees counted too. Blocks miss
- * the work inside built-ins (`indexOf`, a `Map` copy, a spread); the bytes see a built-in that
- * copies. work-growth.test.ts starts this file with `--single-threaded` and a fixed random seed:
+ * heap profiler finds them with the objects that the collector frees counted too, and the work
+ * inside built-ins that blocks miss (`indexOf`, `slice`, a regular expression; native-work.ts).
+ * The bytes see a built-in that copies. work-growth.test.ts starts this file with `--single-threaded` and a fixed random seed:
  * the block counts then repeat except where V8 compiles in another order (the eval case moved by
  * 0.15 % across five runs), and the sampled bytes move by up to 0.3 %.
  *
@@ -25,6 +26,8 @@ const SAMPLING_INTERVAL = 1024;
 interface WorkCount {
   readonly blocks: number;
   readonly bytes: number;
+  /** The work inside built-ins (native-work.ts), counted in a run of its own. */
+  readonly native: number;
 }
 
 interface CoverageRange {
@@ -52,6 +55,8 @@ const sampledBytes = (node: SamplingNode): number =>
 
 /** The counts of one run of `run`, with the counters started from zero. */
 async function countRun(session: Session, run: () => unknown): Promise<WorkCount> {
+  // The counting methods slow the run and allocate, so they count a run of their own.
+  const native = await nativeWorkUnits(run);
   await session.post("Profiler.takePreciseCoverage");
   await session.post("HeapProfiler.startSampling", {
     samplingInterval: SAMPLING_INTERVAL,
@@ -61,7 +66,7 @@ async function countRun(session: Session, run: () => unknown): Promise<WorkCount
   await run();
   const { profile } = await session.post("HeapProfiler.stopSampling");
   const { result } = await session.post("Profiler.takePreciseCoverage");
-  return { blocks: sourceBlocks(result), bytes: sampledBytes(profile.head) };
+  return { blocks: sourceBlocks(result), bytes: sampledBytes(profile.head), native };
 }
 
 /** The counts of a case at each of `SIZE_FACTORS` times a base, after a first run that warms it up. */

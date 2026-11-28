@@ -42,6 +42,7 @@ function childEnvironment(): NodeJS.ProcessEnv {
 interface WorkCount {
   readonly blocks: number;
   readonly bytes: number;
+  readonly native: number;
 }
 
 /** The curvature of three counts at N, 2N and 4N (see above). */
@@ -63,8 +64,11 @@ describe.concurrent("the work of reading project files", () => {
       const counts = await countsOf(name);
 
       const [small, , large] = counts;
-      expect(large.blocks / small.blocks).toBeLessThan(LINEAR_GROWTH_LIMIT);
-      expect(large.bytes / small.bytes).toBeLessThan(LINEAR_GROWTH_LIMIT);
+      expect(large.blocks / small.blocks, "blocks").toBeLessThan(LINEAR_GROWTH_LIMIT);
+      expect(large.bytes / small.bytes, "bytes").toBeLessThan(LINEAR_GROWTH_LIMIT);
+      expect((large.native + 1) / (small.native + 1), "native work").toBeLessThan(
+        LINEAR_GROWTH_LIMIT,
+      );
       if (GROWTH_CASES[name]?.isCurved === true) {
         expect(curvature(counts.map(({ bytes }) => bytes))).toBeLessThan(CURVATURE_LIMIT);
       }

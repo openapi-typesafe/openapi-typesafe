@@ -1,10 +1,12 @@
 import { execFileSync } from "node:child_process";
+import { constants } from "node:fs";
 import {
   access,
   chmod,
   link,
   mkdir,
   mkdtemp,
+  open,
   readdir,
   readFile,
   rm,
@@ -25,6 +27,29 @@ import { RecordingLogger } from "../fakes/recording-logger.js";
 import { createRealGitFileList } from "./real-git.js";
 
 const NOT_A_REPOSITORY: GitListing = { kind: "unavailable", reason: "not a git repository" };
+
+/** How long a read of a named pipe may take before the test takes it as waiting for a writer. */
+const PIPE_WAIT_MS = 2000;
+const WAITED = "waited for a writer";
+
+/**
+ * The result of a read of a named pipe, or WAITED when it does not end in time: a read that opens
+ * the pipe and waits for a writer would hang the test until its time limit instead of failing.
+ * The pipe is then opened for writing once, so the waiting open ends and the worker can exit.
+ */
+async function readOrWait<T>(read: Promise<T>, pipe: string): Promise<T | typeof WAITED> {
+  let timer: NodeJS.Timeout | undefined;
+  const waited = new Promise<typeof WAITED>((resolve) => {
+    timer = setTimeout(() => resolve(WAITED), PIPE_WAIT_MS);
+  });
+  const result = await Promise.race([read, waited]);
+  clearTimeout(timer);
+  if (result === WAITED) {
+    await (await open(pipe, constants.O_WRONLY | constants.O_NONBLOCK)).close();
+    await read;
+  }
+  return result;
+}
 
 describe("NodeProjectFiles", () => {
   let root: string;
@@ -425,7 +450,9 @@ describe("NodeProjectFiles", () => {
       execFileSync("mkfifo", [join(root, ".env")]);
       const { files } = filesWith({ kind: "listed", paths: [] });
 
-      expect(await files.readUnlisted(".env")).toEqual({ kind: "unknown" });
+      const read = await readOrWait(files.readUnlisted(".env"), join(root, ".env"));
+
+      expect(read).toEqual({ kind: "unknown" });
       expect(await files.listFolder("")).toEqual({ files: [], folders: [], others: [".env"] });
     },
   );

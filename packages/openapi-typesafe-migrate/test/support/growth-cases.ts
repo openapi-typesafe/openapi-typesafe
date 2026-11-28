@@ -15,6 +15,7 @@ import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { RecordingLogger } from "../fakes/recording-logger.js";
 import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
+import { READER_GROWTH_CASES } from "./reader-growth-cases.js";
 import {
   mixedMakefileLines,
   quotedJustfileLines,
@@ -275,8 +276,28 @@ function groupFilesByName(size: number): boolean {
   return isGroupOrderFree(files);
 }
 
+/**
+ * One eval line of glued runs of `$` whose references nothing closes, which names the old
+ * package, so the file is read: the search for the close of each once ran to the end of the
+ * text (round 7, finding 2).
+ */
+const gluedEvalRuns = (size: number): Promise<number> =>
+  stepsOf({
+    Makefile: `define T\ngen:\n\tfoo ${"a$$$$$$$$(V ".repeat(size)}openapi-typescript\nendef\n$(eval $(T))\n`,
+  });
+
+/** Many eval calls before a generator recipe: the text around each call was once copied per call. */
+const manyEvalCalls = (size: number): Promise<number> =>
+  stepsOf({
+    Makefile:
+      numbered(size, (index) => `$(eval A${index} := ${index})\n`).join("") + RECIPE_OF_GENERATOR,
+  });
+
 const scanScripts = (markup: (size: number) => string) => (size: number) =>
   scriptRegions(markup(size), "App.vue").length;
+
+/** The pieces of the smallest size of the case of each reader (reader-growth-cases.ts). */
+const READER_BASE = 400;
 
 /** Every case, by what it reads. */
 export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
@@ -304,10 +325,14 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   },
   "a chain of includes by a variable": { base: 75, run: planIncludeChain },
   "a script whose every line runs the generator": { base: 2000, run: migrateLongScript },
+  // A small base: a match that rebuilds its steps per entry is cubic, and at 250 files it ran
+  // past the child's time limit under the profiler instead of failing the growth check.
   "files of a wildcard include whose order depends on the locale": {
-    base: 250,
+    base: 64,
     run: migrateWildcardFiles,
   },
+  "glued eval runs left open on one line": { base: 4000, run: gluedEvalRuns },
+  "many eval calls before a generator recipe": { base: 1000, run: manyEvalCalls },
   "files of a wildcard include with long names": { base: 1000, run: migrateLongWildcardNames },
   "files of one wildcard group that read one name": { base: 2000, run: groupFilesByName },
   "quoted sh -c lines of a Makefile": { base: 500, run: quotedMakefileLines },
@@ -337,6 +362,12 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
     base: 5000,
     run: scanScripts((size) => "<script>a</script>".repeat(size)),
   },
+  ...Object.fromEntries(
+    Object.entries(READER_GROWTH_CASES).map(([name, run]) => [
+      `adversarial text in ${name}`,
+      { base: READER_BASE, run },
+    ]),
+  ),
   "Compose escapes without a closing brace": {
     base: 50_000,
     run: (size) => withoutDollarEscapes("$${".repeat(size)).length,
