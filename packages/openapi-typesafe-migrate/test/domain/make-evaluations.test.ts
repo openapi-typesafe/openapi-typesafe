@@ -89,11 +89,10 @@ describe("evaluated text", () => {
 
     const { expanded } = evaluatedText(text, readMakeLines(text));
 
-    // By where each range starts, an outer one before the ones inside it.
     expect(expanded.map(({ start, end }) => text.slice(start, end).trim())).toEqual([
-      "X := 1",
       "$(A)",
       "$(value B)",
+      "X := 1",
     ]);
   });
 });
@@ -107,11 +106,30 @@ describe("eval calls in eval text", () => {
       "define T\n$$(eval gen: ; npx openapi-typescript a.yaml -it)\nendef\n$(eval $(T))\n",
     ],
     ["two levels in", "$(eval $$(eval $$$$(eval gen: ; npx openapi-typescript a.yaml -it)))\n"],
+    // A call that eval text writes runs while make expands that text.
+    ["written in eval text", "$(eval X := $(eval gen: ; npx openapi-typescript a.yaml -it))\n"],
+    [
+      "after other text of a nested call",
+      "$(eval $$(eval A := 1 $$$$(eval gen: ; npx openapi-typescript a.yaml -it)))\n",
+    ],
   ])("migrateMakefile renames the generator of an eval call %s", (_, text) => {
     const migrated = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
 
     expect(migrated.text).toBe(
       text.replace("openapi-typescript a.yaml -it", "openapi-typesafe a.yaml --immutable"),
+    );
+  });
+
+  // Each level expands the text of the calls in it once more: `$$$$(GEN)` one level in and
+  // `$$$$$$$$(GEN)` two levels in reach the recipe as make's `$(GEN)`, which the generator is.
+  it.each([
+    "GEN := npx openapi-typescript\n$(eval $$(eval gen: ; $$$$(GEN) a.yaml -it))\n",
+    "GEN := npx openapi-typescript\n$(eval $$(eval $$$$(eval gen: ; $$$$$$$$(GEN) a.yaml -it)))\n",
+  ])("migrateMakefile reads a make reference as each level leaves it: %s", (text) => {
+    const migrated = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+
+    expect(migrated.text).toBe(
+      text.replace("npx openapi-typescript", "npx openapi-typesafe").replace("-it", "--immutable"),
     );
   });
 
@@ -125,6 +143,35 @@ describe("eval calls in eval text", () => {
     expect(migrated.manualSteps).toEqual([
       { kind: "old-name-in-command", location: "Makefile:1", word },
     ]);
+  });
+});
+
+describe("an eval call written in eval text", () => {
+  // Its text is expanded once, with the text around it: the shell gets `$(B)openapi-typescript`,
+  // a program the tool cannot name. Expanded twice, it would be make's empty `$(B)`.
+  it("migrateMakefile names $$$$(B)openapi-typescript and renames nothing", () => {
+    const text = "$(eval X := $(eval gen: ; npx $$$$(B)openapi-typescript a.yaml -it))\n";
+
+    const migrated = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual([
+      { kind: "old-name-in-command", location: "Makefile:1", word: "$$$$(B)openapi-typescript" },
+    ]);
+  });
+
+  // Two levels below a written call, eight `$` are expanded three times, so the recipe gets
+  // make's `$(GEN)`, which the generator is.
+  it("migrateMakefile reads a make reference two levels below a written call", () => {
+    const text =
+      "GEN := npx openapi-typescript\n" +
+      "$(eval X := $(eval $$(eval Y := $$$$(eval gen: ; $$$$$$$$(GEN) a.yaml -it))))\n";
+
+    const migrated = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+
+    expect(migrated.text).toBe(
+      text.replace("npx openapi-typescript", "npx openapi-typesafe").replace("-it", "--immutable"),
+    );
   });
 });
 

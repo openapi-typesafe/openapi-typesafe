@@ -99,26 +99,13 @@ function expandedRanges(
 
 /**
  * The text with each `$$` in `ranges` as the `$` that make's expansion leaves there. A range
- * inside another (eval text that evaluates text) is expanded again after it. A range that starts
- * inside another and ends after it is cut at the end of the outer one.
+ * inside another (eval text that evaluates text) is expanded again in the text the outer
+ * expansion leaves. The ranges are call arguments and whole values, so two of them nest or stay
+ * apart, and no two start at one offset.
  */
 export function withExpandedEscapes(text: string, ranges: readonly TextRange[]): string {
-  const sorted = [...ranges].sort(
-    (left, right) => left.start - right.start || right.end - left.end,
-  );
-  const nested: TextRange[] = [];
-  const open: TextRange[] = [];
-  for (const range of sorted) {
-    while (open.length > 0 && (open.at(-1) as TextRange).end <= range.start) {
-      open.pop();
-    }
-    const outer = open.at(-1);
-    const placed =
-      outer === undefined ? range : { start: range.start, end: Math.min(range.end, outer.end) };
-    nested.push(placed);
-    open.push(placed);
-  }
-  return expandedRanges(text, 0, { start: 0, end: text.length }, nested);
+  const sorted = [...ranges].sort((left, right) => left.start - right.start);
+  return expandedRanges(text, 0, { start: 0, end: text.length }, sorted);
 }
 
 /**

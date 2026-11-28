@@ -1307,7 +1307,10 @@ each fix is on by default (ADR-021).
 - **Eval calls in eval text are read.** Make expands eval text before eval reads it, so
   `$$(eval …)` there is a call that eval makes. `nestedCalls` (`domain/make-evaluations.ts`)
   finds such calls level by level, up to 16 levels, each in its text as the levels around it
-  and its own expansion leave it (`domain/make-eval-escapes.ts`); their text is read and
+  and its own expansion leave it (`domain/make-eval-escapes.ts`). A call that eval text writes
+  (`$(eval X := $(eval …))`) runs while make expands that text, so its argument is expanded
+  with the text and not again; a mutation survivor of the first version, which skipped such
+  calls, led to it. Their text is read and
   expanded as other eval text is, an outer range before the ones inside it, and
   `maskExpansions` reads a call inside the argument of another. A step on a word that eval text
   starts with an escaped expansion extends over the `$` that the expansion turned into blanks

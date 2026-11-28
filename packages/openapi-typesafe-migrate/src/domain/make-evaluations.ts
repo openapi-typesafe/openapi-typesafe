@@ -34,13 +34,13 @@ interface NamedValue extends TextRange {
 
 /**
  * What one part of a Makefile adds to the evaluated text: its eval calls, nested ones too, and
- * the values it adds (see `evaluatedParts`). `expanded` holds the values that a reference
- * expands (not `value`), so make expands them before eval reads them.
+ * the values it adds (see `evaluatedParts`). `expanded` holds the text that make expands before
+ * eval reads it: the arguments of calls, and the values that a reference expands (not `value`).
  */
 interface EvaluatedPart {
   readonly calls: readonly FunctionCall[];
   readonly values: readonly NamedValue[];
-  readonly expanded: readonly NamedValue[];
+  readonly expanded: readonly TextRange[];
 }
 
 /** The evaluated text that each next part of a growing Makefile adds. */
@@ -80,12 +80,8 @@ function evaluatedParts(): EvaluatedParts {
       valuesByName.set(value.name, values);
       values.push(value);
     }
-    const inCalls = nestedCalls(text, part.found);
-    const calls = [...part.found, ...inCalls];
+    // The names of nested calls are in the text of the calls around them, so they are read here.
     const referenced = referencedNames(part.plain, part.found, from);
-    for (const [name, isExpanded] of referencedNames(text, inCalls, 0)) {
-      referenced.set(name, (referenced.get(name) ?? false) || isExpanded);
-    }
     const values = [
       ...own.filter(({ name }) => names.has(name)),
       ...[...referenced.keys()]
@@ -95,37 +91,72 @@ function evaluatedParts(): EvaluatedParts {
     for (const [name, isExpanded] of referenced) {
       names.set(name, (names.get(name) ?? false) || isExpanded);
     }
-    const expanded = values.filter(({ name }) => names.get(name) === true);
-    return { calls: [...calls, ...nestedCalls(text, expanded)], values, expanded };
+    const expandedValues = values.filter(({ name }) => names.get(name) === true);
+    const nested = nestedCalls(text, [...part.found, ...expandedValues]);
+    return {
+      calls: [...part.found, ...nested.calls],
+      values,
+      expanded: [...part.found, ...expandedValues, ...nested.expanded],
+    };
   };
 }
 
 /** Eval text nested deeper than this is not read, as each level reads its text again. */
 const MAX_EVAL_NESTING = 16;
 
+/** Eval calls in evaluated text, and those whose argument make expands before eval reads it. */
+interface NestedCalls {
+  readonly calls: FunctionCall[];
+  readonly expanded: FunctionCall[];
+}
+
 /**
- * The eval calls inside evaluated text (`$$(eval gen: ; …)` in a template): make expands that
- * text before eval reads it, which turns `$$(eval` into a call that eval makes. Each level is
- * looked for in its text as the levels around it and its own expansion leave it, so `$$$$(eval`
- * is a call two levels in. A call the text writes as one (`$(eval`) is found with the text
- * around it. Round 7: such a call was never read, and its generator was silent, in rc.16 too.
+ * Evaluated text at one level: where it is, its text before the level's own expansion, and
+ * whether make expands it again (a call that eval makes while it reads the text around it).
  */
-function nestedCalls(text: string, ranges: readonly TextRange[]): FunctionCall[] {
-  const found: FunctionCall[] = [];
-  let level = ranges.map((range) => ({ range, seen: text.slice(range.start, range.end) }));
+interface EvalLevel {
+  readonly range: TextRange;
+  readonly seen: string;
+  readonly isExpanded: boolean;
+}
+
+/**
+ * The eval calls inside evaluated text. Make expands eval text before eval reads it: a call the
+ * text writes (`$(eval …)`) runs during that expansion, with its argument expanded with the
+ * text, and `$$(eval …)` becomes a call that eval makes while it reads the text, which expands
+ * its argument once more. Each level is looked for in its text as make leaves it, so
+ * `$$$$(eval` is a call two levels in. Round 7: no such call was read, and its generator was
+ * silent, in rc.16 too.
+ */
+function nestedCalls(text: string, ranges: readonly TextRange[]): NestedCalls {
+  const found: NestedCalls = { calls: [], expanded: [] };
+  let level: EvalLevel[] = ranges.map((range) => ({
+    range,
+    seen: text.slice(range.start, range.end),
+    isExpanded: true,
+  }));
   for (let depth = 0; depth < MAX_EVAL_NESTING && level.length > 0; depth++) {
-    level = level.flatMap(({ range, seen }) => {
-      const written = new Set(functionArguments(seen, EVAL).map(({ start }) => start));
-      const expanded = expandedRange(seen);
-      const calls = functionArguments(expanded, EVAL).filter(({ start }) => !written.has(start));
-      found.push(...calls.map((call) => shiftedCall(call, range.start)));
-      return calls.map((call) => ({
-        range: shiftedCall(call, range.start),
-        seen: expanded.slice(call.start, call.end),
-      }));
-    });
+    level = level.flatMap((outer) => innerLevels(outer, found));
   }
   return found;
+}
+
+/** The levels of the eval calls in one level's text, added to `found`. */
+function innerLevels({ range, seen, isExpanded }: EvalLevel, found: NestedCalls): EvalLevel[] {
+  const own = isExpanded ? expandedRange(seen) : seen;
+  const written = new Set(
+    isExpanded ? functionArguments(seen, EVAL).map(({ start }) => start) : [],
+  );
+  return functionArguments(own, EVAL).map((call) => {
+    const placed = shiftedCall(call, range.start);
+    // A written call ran during this level's expansion: its text is already expanded.
+    const isCallExpanded = !written.has(call.start);
+    found.calls.push(placed);
+    if (isCallExpanded) {
+      found.expanded.push(placed);
+    }
+    return { range: placed, seen: own.slice(call.start, call.end), isExpanded: isCallExpanded };
+  });
 }
 
 /** A call found in a slice of the text, placed where the slice starts. */
@@ -137,7 +168,7 @@ const shiftedCall = ({ start, end, call }: FunctionCall, offset: number): Functi
 
 /** The evaluated text of a Makefile, read whole as one part. */
 export function evaluatedText(text: string, lines: MakeLines): EvaluatedText {
-  const { calls, values, expanded: expandedValues } = evaluatedParts()(text, 0, lines);
+  const { calls, values, expanded } = evaluatedParts()(text, 0, lines);
   const read = [...calls, ...values].map(({ start, end }) =>
     readMakeLines(text, { from: start, to: end, isEvaluated: true }),
   );
@@ -147,10 +178,7 @@ export function evaluatedText(text: string, lines: MakeLines): EvaluatedText {
       assignments: read.flatMap(({ assignments }) => assignments),
       hidden: read.flatMap(({ hidden }) => hidden),
     },
-    // An outer range first: make expands the text around a nested call before the call's own.
-    expanded: [...calls, ...expandedValues]
-      .map(({ start, end }) => ({ start, end }))
-      .sort((left, right) => left.start - right.start || right.end - left.end),
+    expanded: expanded.map(({ start, end }) => ({ start, end })),
   };
 }
 
