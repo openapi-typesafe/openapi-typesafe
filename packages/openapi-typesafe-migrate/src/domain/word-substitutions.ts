@@ -61,7 +61,7 @@ export function wordSubstitutions(raw: string): SubstitutionText[] {
     const substitution = substitutionAt(raw, index);
     if (substitution?.found !== undefined) {
       found.push(substitution.found);
-    } else if (substitution === undefined && raw[index] === '"') {
+    } else if (raw[index] === DOUBLE_QUOTE) {
       found.push(...quotedSubstitutions(raw, index, part.end));
     }
     index = part.end;
@@ -89,5 +89,45 @@ export function maskedWordExpansions(value: string): string {
     }
   }
   parts.push(value.slice(copiedUpTo));
+  return parts.join("");
+}
+
+const QUOTES: ReadonlySet<string> = new Set(['"', "'"]);
+const DOUBLE_QUOTE = '"';
+/**
+ * A parameter without braces: a name, one digit, or one special character (POSIX 2.5). `$$` is
+ * left out: in a Makefile's text it is make's escape of the shell's `$` (`$$GEN`).
+ */
+const PARAMETER_RE = /\$(?:[A-Za-z_][A-Za-z0-9_]*|[0-9@*#?!-])/g;
+
+/** Text of one part of a word with its expansions and its parameters masked. */
+const maskedPart = (text: string): string =>
+  maskedWordExpansions(text).replace(PARAMETER_RE, (parameter) =>
+    maskedExpansion(parameter.length),
+  );
+
+/**
+ * A word as the rules of old-package-words.ts read it: its value, with each shell expansion
+ * masked inside the part it is written in. A quote ends a parameter's name, so
+ * `"$BIN"openapi-typescript` is the variable `BIN` and then the name; masking the value with
+ * its quotes taken off read the variable `BINopenapi` and passed over the name. A single-quoted
+ * part keeps its characters as they are.
+ */
+export function decisionValue(raw: string): string {
+  const parts: string[] = [];
+  let unquoted: string[] = [];
+  for (let index = 0; index < raw.length; ) {
+    const part = wordPart(raw, index);
+    if (QUOTES.has(raw[index] as string)) {
+      parts.push(maskedPart(unquoted.join("")));
+      parts.push(raw[index] === DOUBLE_QUOTE ? maskedPart(part.value) : part.value);
+      unquoted = [];
+    } else {
+      // An expansion part's value is its text as written; an escape's is the escaped character.
+      unquoted.push(part.value);
+    }
+    index = part.end;
+  }
+  parts.push(maskedPart(unquoted.join("")));
   return parts.join("");
 }

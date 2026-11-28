@@ -4,14 +4,16 @@ import { wordNamesOldPackage } from "./old-package-words.js";
 import { endsWord, readWord, type ShellWord } from "./shell-word-parts.js";
 import { placedCommands } from "./shell-words.js";
 import { unquotedRawText } from "./word-places.js";
+import { decisionValue } from "./word-substitutions.js";
 
 /**
  * The words of an ignored file that name an old package, read by the shell's word reader as the
  * words of a listed file are (shell-word-parts.ts): make's expansions and the shell's references
  * after `$$` are one masked word each (expansion-masks.ts), a quoted part or a substitution
- * belongs to its word (`"$(X)"/openapi-typescript`), and the word's value, quotes taken off,
- * decides by the rule of the listed files (`wordNamesOldPackage`). Make's text is not a command,
- * so make's operators part its words too (`GEN:=openapi-typescript`). Two places hold their own
+ * belongs to its word (`"$(X)"/openapi-typescript`), and the word as the rules read it
+ * (`decisionValue`) decides by the rule of the listed files (`wordNamesOldPackage`). Make's
+ * text is not a command, so make's operators part its words too (`GEN:=openapi-typescript`).
+ * Two places hold their own
  * words, as in a listed file: the text of a call (`$(or $(T),openapi-fetch)`, whose step names
  * the call) and a quoted command line (`'npx openapi-typescript'`, whose step names its word).
  */
@@ -95,10 +97,12 @@ const quotedCommandWords = (word: ShellWord): ShellWord[] =>
 export function oldPackageMentionIn(written: string): Span | undefined {
   const text = { written, masked: maskedText(written) };
   for (const word of wordsOf(text.masked)) {
-    if (wordNamesOldPackage(word.value) || callNamesOldPackage(text, word)) {
+    if (wordNamesOldPackage(decisionValue(word.raw)) || callNamesOldPackage(text, word)) {
       return { start: word.start, end: word.end };
     }
-    const inner = quotedCommandWords(word).find(({ value }) => wordNamesOldPackage(value));
+    const inner = quotedCommandWords(word).find(({ raw }) =>
+      wordNamesOldPackage(decisionValue(raw)),
+    );
     if (inner !== undefined) {
       return { start: inner.start, end: inner.end };
     }

@@ -32,6 +32,9 @@ const NAMING_WORDS = [
   ["openapi-typescript${", "V}"].join(""),
   "`npm bin`/openapi-typescript",
   "$$(npm bin)/openapi-typescript",
+  // A quote ends the shell parameter's name, so the old name after it is glued to it.
+  '"$$X"openapi-typescript',
+  "$$X''openapi-typescript",
   // Quoted words that do not end in a path: the quotes are part of the word as written.
   '"openapi-typescript"',
   'ope"napi-typescript"',
@@ -79,6 +82,8 @@ describe("one rule for listed and ignored files", () => {
     ["GEN := 'npx openapi-typescript'", "openapi-typescript"],
     ["GEN=openapi-typescript", "openapi-typescript"],
     ["GEN:=openapi-typescript", "openapi-typescript"],
+    // A brace list gives each of its names as a word of its own.
+    ["GEN := {openapi-typescript,x}", "openapi-typescript"],
   ])("the ignored line %s names %s", (line, word) => {
     expect(oldPackageMention(".env", `${line}\n`)?.word).toBe(word);
   });

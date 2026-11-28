@@ -1296,7 +1296,12 @@ each fix is on by default (ADR-021).
   reads it as `$BIN` padded to the same length (`domain/padded-references.ts`): with blanks
   where the reference ends its word, and with the expansion mask where text is glued after it,
   since a blank there parted `${{ env.BIN }}/openapi-typescript` and Compose's
-  `$${X}openapi-typescript` into two words, and the step named the read text. Command lines
+  `$${X}openapi-typescript` into two words, and the step named the read text. A closing quote
+  after the reference counts as glued text too: blanks there are part of the quoted value and
+  parted `"${{ env.BIN }}"openapi-typescript`. The word decision masks each part of a word
+  apart (`decisionValue`), since a quote ends a parameter's name: masking the value with its
+  quotes taken off read `"$BIN"openapi-typescript` as the variable `BINopenapi`, and passed over
+  the name (a mutation survivor of round 7 led to it). Command lines
   nested deeper than 16 levels (`$($($(…)))`) are not read as commands, as each level reads its
   text again.
 - **Recipe lines are read one by one.** Make and just give each logical line of a recipe to a

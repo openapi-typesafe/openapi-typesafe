@@ -96,6 +96,9 @@ const LINES: readonly (readonly [string, string | undefined])[] = [
   ["foo $(X)openapi-typescript a.yaml -it", "$(X)openapi-typescript"],
   ["foo ${X}openapi-typescript a.yaml -it", "${X}openapi-typescript"],
   ["foo `X`openapi-typescript a.yaml -it", "`X`openapi-typescript"],
+  // A quote ends a parameter's name: the variable is X, and the name is glued after it.
+  ['foo "$X"openapi-typescript a.yaml -it', '"$X"openapi-typescript'],
+  ["foo $X''openapi-typescript a.yaml -it", "$X''openapi-typescript"],
   ["npx openapi-typescript$(V) a.yaml -it", "openapi-typescript$(V)"],
   ["npx openapi-typescript${V} a.yaml -it", "openapi-typescript${V}"],
   ["npx openapi-typescript`v` a.yaml -it", "openapi-typescript`v`"],
@@ -113,5 +116,32 @@ describe("the word a step names, in every reader", () => {
 
     const expected = word === undefined ? [] : [reader.written(word)];
     expect(migrated).toEqual({ isUnchanged: true, words: expected });
+  });
+});
+
+describe("a reference that the runner replaces, glued to a name", () => {
+  const workflow = READERS["a GitHub workflow"] as Reader;
+
+  // Blanks after the variable the reference is read as once parted it from the name.
+  it.each([
+    ["${{ env.BIN }}/openapi-typescript a.yaml -it", "${{ env.BIN }}/openapi-typescript"],
+    ['"${{ env.BIN }}"openapi-typescript a.yaml -it', '"${{ env.BIN }}"openapi-typescript'],
+    ["${{ env.BIN }}openapi-typescript a.yaml -it", "${{ env.BIN }}openapi-typescript"],
+  ])("a GitHub workflow names %s whole", (line, word) => {
+    expect(migratedLine(workflow, line)).toEqual({ isUnchanged: true, words: [word] });
+  });
+});
+
+describe("recipe lines", () => {
+  // A recipe read as one shell text let the quote of `don't` hide the lines after it.
+  it.each([
+    ["Makefile", "gen:\n\techo don't\n\tnpx openapi-typescript a.yaml -it\n"],
+    ["justfile", "gen:\n    echo don't\n    npx openapi-typescript a.yaml -it\n"],
+  ])("a %s renames the generator after a line with an unclosed quote", (path, text) => {
+    const migration = fileMigrationFor(path)?.(text, path, context);
+
+    expect(migration?.text).toBe(
+      text.replace("openapi-typescript a.yaml -it", "openapi-typesafe a.yaml --immutable"),
+    );
   });
 });

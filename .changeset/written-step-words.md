@@ -13,5 +13,7 @@ A shell command substitution is part of the word it is written in, in every read
 paths keep their backslashes (`$(T)\openapi-typescript.cmd`), and `$(npm bin)/openapi-typescript`
 and `` `npm bin`/openapi-typescript `` are named whole in shell scripts, `package.json` scripts,
 Makefiles, justfiles, Dockerfiles, CI files and Compose files. The commands inside a substitution
-are read on their own. Naming the words of many quoted `sh -c` lines takes time in step with
-their number.
+are read on their own. A quote ends a variable's name, so the name glued after the quote is
+reported, not passed over: `"$BIN"openapi-typescript`, `$BIN''openapi-typescript`, and
+`"${{ env.BIN }}"openapi-typescript` in a GitHub workflow. Naming the words of many quoted
+`sh -c` lines takes time in step with their number.

@@ -12,11 +12,13 @@ import { endsWord } from "./shell-word-parts.js";
  */
 
 const BLANK = " ";
-const QUOTES: ReadonlySet<string> = new Set(['"', "'"]);
 
-/** Whether text after `end` is glued to the word that ends there: no break and no quote. */
-const isGluedAt = (text: string, end: number): boolean =>
-  end < text.length && !endsWord(text, end) && !QUOTES.has(text[end] as string);
+/**
+ * Whether text after `end` is glued to the word that ends there. A closing quote is too: the
+ * blanks would be part of the quoted value (`"$BIN    "openapi-typescript`) and part the
+ * expansion from the name after the quote.
+ */
+const isGluedAt = (text: string, end: number): boolean => end < text.length && !endsWord(text, end);
 
 /** `read` in place of `text` from `start` to `end`, padded to that length (see above). */
 export function paddedReference(text: string, start: number, end: number, read: string): string {

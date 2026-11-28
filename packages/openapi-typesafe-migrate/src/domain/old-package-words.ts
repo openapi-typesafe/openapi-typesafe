@@ -6,7 +6,7 @@ import { GENERATOR_COMMAND, oldPackageInNodeModules, PACKAGE_RENAMES } from "./p
 import { argumentAssignments, holdsCommandLine, shellAssignments } from "./shell-assignments.js";
 import { commandHoldingWords, type ShellCommand, type ShellWord } from "./shell-words.js";
 import { type WordSpan, wordSpanOf } from "./word-places.js";
-import { maskedWordExpansions } from "./word-substitutions.js";
+import { decisionValue, maskedWordExpansions } from "./word-substitutions.js";
 
 /** The words of a command that name the original packages, apart from the roles they have. */
 
@@ -118,8 +118,8 @@ function leadingExpansionsEnd(word: string): number {
 }
 
 /**
- * Whether a word (its value, quotes taken off) names an original package, for listed and
- * ignored files alike (ignored-sources.ts). An expansion glued after name characters ends the
+ * Whether a word (its `decisionValue`, or a value) names an original package, for listed
+ * and ignored files alike (ignored-sources.ts). An expansion glued after name characters ends the
  * name (`openapi-typescript$(V)`, `…${EXT}`): with the variable empty, it runs the generator. An
  * expansion before a `/` is a folder, so the path is read as any path is
  * (`$$PWD/node_modules/.bin/openapi-typescript`). An expansion glued before a name
@@ -170,7 +170,7 @@ export function unmigratedWordFindings(
   const values = unreadArgumentValues(words);
   const assignments = new Set(shellAssignments(words).map(({ word }) => word));
   const namesOld = (word: ShellWord): boolean =>
-    wordNamesOldPackage(word.value) || wordNamesOldPackage(values.get(word) ?? "");
+    wordNamesOldPackage(decisionValue(word.raw)) || wordNamesOldPackage(values.get(word) ?? "");
   const holding = commandHoldingWords(words);
   const isReported = (word: ShellWord): boolean =>
     !handledOffsets.has(word.start) &&
