@@ -43,6 +43,26 @@ describe("shellCommands", () => {
     ],
     ["h $(j $(k))", [["h", "$(j $(k))"], ["j", "$(k)"], ["k"]]],
     ["h $((1+2))x", [["h", "$((1+2))x"]]],
+    [
+      'h $(j "$(k ")")" l)m',
+      [
+        ["h", '$(j "$(k ")")" l)m'],
+        ["j", '$(k ")")', "l"],
+        // The quoted word is also read as a quoted command line, as any quoted word is.
+        ['$(k ")")'],
+        ["k", ")"],
+      ],
+    ],
+    // The shell reports a substitution that nothing closes and runs none of its commands; one in
+    // double quotes runs to the end of the text, its closing quote too.
+    ["h $(j k", [["h", "$(j k"]]],
+    ["h `j k", [["h", "`j k"]]],
+    ['h "$(j k"', [["h", '$(j k"'], ['$(j k"']]],
+    // A quote inside a substitution inside a quoted default does not end the default's quotes.
+    [
+      'h ${V:-"$(k "}")" a} l',
+      [["h", '${V:-"$(k "}")" a}', "l"], ['$(k "}")', "a"], ['$(k "}")'], ["k", "}"]],
+    ],
   ])("shellCommands keeps a substitution in its word and reads its commands: %s", (text, words) => {
     expect(values(text)).toEqual(words);
   });

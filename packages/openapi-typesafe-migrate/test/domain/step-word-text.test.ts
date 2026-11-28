@@ -143,6 +143,21 @@ describe("a name glued to a reference in evaluated text", () => {
     expect(namedWords(migrated.manualSteps)).toEqual([word]);
   });
 
+  // An escaped line break continues the logical line, so the reference closes on the next one.
+  it.each([
+    [
+      "eval text",
+      "define T\ngen:\n\tnpx openapi-typescript$$$$(V\\\nX) a.yaml -it\nendef\n$(eval $(T))\n",
+    ],
+    ["a recipe", "gen:\n\tnpx openapi-typescript$(V\\\nX) a.yaml -it\n"],
+  ])("migrateMakefile reads a reference of %s over an escaped line break", (_, text) => {
+    const migrated = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+
+    expect(migrated.text).toBe(text);
+    expect(namedWords(migrated.manualSteps)).toHaveLength(1);
+    expect(namedWords(migrated.manualSteps)[0]).toMatch(/^openapi-typescript\$+\(V\\\nX\)$/);
+  });
+
   it("migrateMakefile reads the lines after a reference that eval text leaves open", () => {
     const text = [
       "define T",
