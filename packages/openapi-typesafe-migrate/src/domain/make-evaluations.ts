@@ -1,8 +1,9 @@
 import { maskedExpansion } from "./expansion-masks.js";
 import { blanked } from "./make-assignments.js";
 import { EVAL, type FunctionCall, functionArguments } from "./make-expansions.js";
-import { referenceEnd, type TextRange } from "./make-line-text.js";
+import type { TextRange } from "./make-line-text.js";
 import { type MakeAssignment, type MakeLines, readMakeLines } from "./make-lines.js";
+import { referenceCloses } from "./make-reference-closes.js";
 
 /**
  * The text that `$(eval …)` reads as Makefile text: its argument (`$(eval GEN := npx …)`), and
@@ -22,9 +23,8 @@ const VALUE_FUNCTION = "value";
 const DOLLAR_RUN_RE = /\$\$+/g;
 const DOLLAR = "$";
 const BLANK = " ";
-const CLOSING_CHARS: ReadonlySet<string> = new Set([")", "}"]);
-/** A character of a name or path that a run of `$` may be glued after. */
-const GLUED_BEFORE_RE = /[A-Za-z0-9_./-]/;
+/** A character that parts a run of `$` after it from the text before: a blank or an operator. */
+const WORD_BREAK_RE = /[\s;&|()<>]/;
 
 /** What `$(eval …)` reads: the call arguments, and the lines of all evaluated text. */
 export interface EvaluatedText {
@@ -170,27 +170,19 @@ function expandedRun(run: string): string {
 }
 
 /**
- * Where the reference after a run of `$` that ends before `at` ends, when the run is glued after
- * a name or path character and a parenthesis or brace at `at` opens a closed reference. Eval
- * leaves an expansion glued there whatever the length of the run: `openapi-typescript$$(V)` is
- * `openapi-typescript$(V)` for make, `openapi-typescript$$$$(V)` is the recipe's `$$(V)`, which
- * the shell gets as `$(V)`. Undefined for any other run: a reference that starts a word
- * (`$$(GEN) a.yaml`) keeps the blanks before it, so the word starts at the reference.
- */
-function gluedReferenceEnd(text: string, run: string, at: number): number | undefined {
-  const isGlued = GLUED_BEFORE_RE.test(text[at - run.length - 1] ?? "");
-  const end = referenceEnd(text, at - 1, text.length);
-  const isClosed = end > at + 1 && CLOSING_CHARS.has(text[end - 1] as string);
-  return isGlued && isClosed ? end : undefined;
-}
-
-/**
  * A range of eval text with each run of `$` as make's expansion leaves it (`expandedRun`). A
- * run glued after a name with the reference after it (`openapi-typescript$$(V)`) becomes one
- * masked word, as the same reference in a recipe does (expansion-masks.ts), so it stays glued
- * to the text before it instead of being parted from it by the blanks that keep the offsets.
+ * run glued to the text before it (any character but a blank or an operator) becomes one masked
+ * word, as an expansion in a recipe does (expansion-masks.ts), with the reference after it when
+ * a close on its logical line ends one right after it: eval leaves an expansion glued there
+ * whatever the length of the run (`openapi-typescript$$(V)` is make's `$(V)`,
+ * `openapi-typescript$$$$(V)` the recipe's `$$(V)` and `openapi-typescript$$$$V` its `$$V`,
+ * which the shell gets as `$(V)` and `$V`). It stays glued to the text before it instead of
+ * being parted from it by the blanks that keep the offsets (round 7: `openapi-typescript$$$$V`
+ * was read as the name and `$V`, and renamed). A run that starts a word (`$$(GEN) a.yaml`) is
+ * read as make leaves it.
  */
 function expandedRange(range: string): string {
+  const closes = referenceCloses(range);
   const parts: string[] = [];
   let copiedUpTo = 0;
   for (const { 0: run, index } of range.matchAll(DOLLAR_RUN_RE)) {
@@ -198,7 +190,8 @@ function expandedRange(range: string): string {
       continue;
     }
     const after = index + run.length;
-    const referenceStop = gluedReferenceEnd(range, run, after);
+    const isGlued = index > 0 && !WORD_BREAK_RE.test(range[index - 1] as string);
+    const referenceStop = isGlued ? (closes.get(after) ?? after) : undefined;
     const replaced =
       referenceStop === undefined ? expandedRun(run) : maskedExpansion(referenceStop - index);
     parts.push(range.slice(copiedUpTo, index), replaced);
@@ -208,12 +201,57 @@ function expandedRange(range: string): string {
   return parts.join("");
 }
 
-/** The text with each `$$` in `ranges` as the `$` that make's expansion leaves there. */
-export function withExpandedEscapes(text: string, ranges: readonly TextRange[]): string {
-  let expanded = text;
-  for (const { start, end } of ranges) {
-    const range = expandedRange(expanded.slice(start, end));
-    expanded = `${expanded.slice(0, start)}${range}${expanded.slice(end)}`;
+/** Ranges that overlap one another, in their own order, and the span that holds them all. */
+interface RangeGroup extends TextRange {
+  readonly ranges: readonly TextRange[];
+}
+
+/** The groups of overlapping ranges, by where they start; each keeps the order of `ranges`. */
+function overlappingGroups(ranges: readonly TextRange[]): RangeGroup[] {
+  const startOf = (index: number): number => (ranges[index] as TextRange).start;
+  const order = ranges.map((_, index) => index).sort((a, b) => startOf(a) - startOf(b));
+  const groups: { start: number; end: number; members: number[] }[] = [];
+  for (const index of order) {
+    const { start, end } = ranges[index] as TextRange;
+    const last = groups.at(-1);
+    if (last !== undefined && start < last.end) {
+      last.end = Math.max(last.end, end);
+      last.members.push(index);
+    } else {
+      groups.push({ start, end, members: [index] });
+    }
+  }
+  return groups.map(({ start, end, members }) => ({
+    start,
+    end,
+    ranges: members.sort((a, b) => a - b).map((index) => ranges[index] as TextRange),
+  }));
+}
+
+/** The text of a group with each of its ranges expanded in turn, a nested one again. */
+function expandedGroup(text: string, group: RangeGroup): string {
+  let expanded = text.slice(group.start, group.end);
+  for (const { start, end } of group.ranges) {
+    const [from, to] = [start - group.start, end - group.start];
+    const range = expandedRange(expanded.slice(from, to));
+    expanded = `${expanded.slice(0, from)}${range}${expanded.slice(to)}`;
   }
   return expanded;
+}
+
+/**
+ * The text with each `$$` in `ranges` as the `$` that make's expansion leaves there. A range
+ * inside another (eval text that evaluates text) is expanded again after it. Each group of
+ * overlapping ranges is copied apart, and the pieces are joined once: copying the whole text
+ * per range cost the square of a Makefile of many eval calls.
+ */
+export function withExpandedEscapes(text: string, ranges: readonly TextRange[]): string {
+  const parts: string[] = [];
+  let copiedUpTo = 0;
+  for (const group of overlappingGroups(ranges)) {
+    parts.push(text.slice(copiedUpTo, group.start), expandedGroup(text, group));
+    copiedUpTo = group.end;
+  }
+  parts.push(text.slice(copiedUpTo));
+  return parts.join("");
 }

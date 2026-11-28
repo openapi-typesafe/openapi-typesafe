@@ -1,5 +1,6 @@
 import { maskedExpansion } from "./expansion-masks.js";
 import type { TextRange } from "./make-line-text.js";
+import { referenceCloses } from "./make-reference-closes.js";
 import type { ManualStep } from "./migration-findings.js";
 import { namesOriginalPackage } from "./package-names.js";
 import { type ShellCommand, shellCommandsAt } from "./shell-words.js";
@@ -15,28 +16,9 @@ import { type ShellCommand, shellCommandsAt } from "./shell-words.js";
  */
 
 const DOLLAR = "$";
-const CLOSING: Readonly<Record<string, string>> = { "(": ")", "{": "}" };
 const BLANK = " ";
 const LINE_BREAK = "\n";
 const ARGUMENT_SEPARATOR = ",";
-
-/** Where the make expansion that starts with the `$` at `start` ends, or undefined for none. */
-function expansionEnd(text: string, start: number): number | undefined {
-  const open = text[start + 1] ?? "";
-  const close = CLOSING[open];
-  if (close === undefined) {
-    return undefined;
-  }
-  let depth = 0;
-  for (let index = start + 1; index < text.length; index++) {
-    if (text[index] === open) {
-      depth++;
-    } else if (text[index] === close && --depth === 0) {
-      return index + 1;
-    }
-  }
-  return undefined;
-}
 
 /** A make expansion: where its `$` is and where it ends. */
 interface Expansion {
@@ -44,15 +26,20 @@ interface Expansion {
   readonly end: number;
 }
 
-/** The expansions of a text, outside one another; `$$` is a `$` for the shell. */
+/**
+ * The expansions of a text, outside one another; `$$` is a `$` for the shell. An expansion ends
+ * at the close that matches its opener on its logical line (make-reference-closes.ts), found for
+ * all openers in one pass: one left open is no expansion, and it is not scanned again.
+ */
 function expansionsOf(text: string): Expansion[] {
+  const closes = referenceCloses(text);
   const found: Expansion[] = [];
   for (let index = text.indexOf(DOLLAR); index !== -1; index = text.indexOf(DOLLAR, index + 1)) {
     if (text[index + 1] === DOLLAR) {
       index++;
       continue;
     }
-    const end = expansionEnd(text, index);
+    const end = closes.get(index + 1);
     if (end !== undefined) {
       found.push({ start: index, end });
       index = end - 1;
@@ -86,14 +73,23 @@ export interface FunctionCall extends TextRange {
  * apart too, and the argument keeps its text, with its own expansions masked.
  */
 export function maskExpansions(text: string, evaluated: readonly FunctionCall[] = []): string {
-  let masked = maskedAll(text);
-  for (const { start, end, call } of evaluated) {
+  const masked = maskedAll(text);
+  // The pieces are joined once: putting each call into the whole text would copy it per call.
+  const parts: string[] = [];
+  let copiedUpTo = 0;
+  for (const { start, end, call } of [...evaluated].sort((a, b) => a.call.start - b.call.start)) {
     const head = `${LINE_BREAK}${BLANK.repeat(start - call.start - 1)}`;
     const close = `${LINE_BREAK}${BLANK.repeat(call.end - end - 1)}`;
-    const argument = maskedAll(text.slice(start, end));
-    masked = `${masked.slice(0, call.start)}${head}${argument}${close}${masked.slice(call.end)}`;
+    parts.push(
+      masked.slice(copiedUpTo, call.start),
+      head,
+      maskedAll(text.slice(start, end)),
+      close,
+    );
+    copiedUpTo = call.end;
   }
-  return masked;
+  parts.push(masked.slice(copiedUpTo));
+  return parts.join("");
 }
 
 /**
@@ -132,8 +128,8 @@ const WHOLE_TEXT_FUNCTIONS: ReadonlySet<string> = new Set(["strip"]);
 const FUNCTION_HEAD_RE = /^\$[({]([a-z]+(?:-[a-z]+)*)[ \t]+/;
 /** The function whose argument make reads as Makefile text (make-evaluations.ts). */
 export const EVAL = "eval";
-const OPENING: ReadonlySet<string> = new Set(Object.keys(CLOSING));
-const CLOSINGS: ReadonlySet<string> = new Set(Object.values(CLOSING));
+const OPENING: ReadonlySet<string> = new Set(["(", "{"]);
+const CLOSINGS: ReadonlySet<string> = new Set([")", "}"]);
 
 /** An argument of a function call, as written, and where it starts in the whole text. */
 interface Argument {
