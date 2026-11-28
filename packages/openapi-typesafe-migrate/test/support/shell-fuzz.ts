@@ -8,7 +8,7 @@ import { picker } from "./shell-grammar.js";
 /**
  * A differential fuzz of the readers of shell text (shell-fuzz.test.ts, shell-fuzz-cli.ts).
  * Seeded cases put one generator line, among noise lines, into a shell script, a Makefile
- * recipe or the text of a Makefile `$(eval …)`. Real bash, and for a Makefile real GNU make,
+ * recipe, the text of a Makefile `$(eval …)`, or an eval call in eval text. Real bash, and for a Makefile real GNU make,
  * decide which programs the file runs: make runs each recipe line with a shell that defines the
  * launchers and the commands of substitutions as functions, with no PATH, so no command of the
  * case runs; a launcher or a missing program tells what would have run. The tool must then:
@@ -21,7 +21,7 @@ import { picker } from "./shell-grammar.js";
  */
 
 /** Where a generator line is written. */
-export type FuzzKind = "script" | "recipe" | "eval";
+export type FuzzKind = "script" | "recipe" | "eval" | "nested";
 
 /** One case: its kind, the files of its project, and the file that holds the lines. */
 export interface FuzzCase {
@@ -43,7 +43,18 @@ const GENERATOR = "openapi-typescript";
 const NEAR_NAMES = ["openapi-typescriptx", "xopenapi-typescript", "openapi_typescript", "foo"];
 const NAMES = [GENERATOR, GENERATOR, GENERATOR, "openapi-fetch", ...NEAR_NAMES];
 /** Shell expansions as a shell script writes them; a recipe doubles their `$`. */
-const SHELL_EXPANSIONS = ["$(V)", "${V}", "`v`", "$(npm bin)", "$((1+2))", "$V", "$(echo b)"];
+const SHELL_EXPANSIONS = [
+  "$(V)",
+  "${V}",
+  "`v`",
+  "$(npm bin)",
+  "$((1+2))",
+  "$V",
+  "$(echo b)",
+  // A quote ends a parameter's name: the name glued after it is still part of the program.
+  '"$V"',
+  "$V''",
+];
 /** Make references, written as such in a recipe. */
 const MAKE_REFERENCES = ["$(MV)", "${MV}", "$(call F,x)", "$(strip $(MV))"];
 const SUFFIXES = ["", "", "", "/x", "@1"];
@@ -107,11 +118,19 @@ function caseFile(kind: FuzzKind, lines: readonly string[]): FuzzCase {
     return { kind, path: "Makefile", text: `${MAKE_HEAD}gen:\n${recipe}` };
   }
   const evaluated = recipe.replaceAll("$", DOUBLED_DOLLAR);
-  return {
-    kind,
-    path: "Makefile",
-    text: `${MAKE_HEAD}define T\ngen:\n${evaluated}endef\n$(eval $(T))\n`,
-  };
+  if (kind === "eval") {
+    return {
+      kind,
+      path: "Makefile",
+      text: `${MAKE_HEAD}define T\ngen:\n${evaluated}endef\n$(eval $(T))\n`,
+    };
+  }
+  // An eval call that eval text makes: make expands the line twice before the shell gets it.
+  const line = lines
+    .map(asRecipeText)
+    .join(" ; ")
+    .replaceAll("$", () => "$$$$");
+  return { kind, path: "Makefile", text: `${MAKE_HEAD}$(eval $$(eval gen: ; ${line}))\n` };
 }
 
 /** `count` seeded cases of `kind`. */
@@ -174,7 +193,16 @@ function oracleFolder(fuzz: FuzzCase): { folder: string; shell: string } {
   return { folder, shell };
 }
 
-/** The programs the case's file runs, by real bash and GNU make (`make`), or undefined. */
+/**
+ * Make's message for a file it cannot read (`*** missing separator.  Stop.`): such a file has
+ * no programs to compare with, as make runs none of it.
+ */
+const MAKE_STOP_RE = /\*\*\* .*Stop\.$/m;
+
+/**
+ * The programs the case's file runs, by real bash and GNU make (`make`), or undefined when
+ * there is no make or make cannot read the file.
+ */
 export function oraclePrograms(fuzz: FuzzCase, make: string | undefined): string[] | undefined {
   const { folder, shell } = oracleFolder(fuzz);
   const env = { PATH: "/nonexistent", HOME: folder, LC_ALL: "C" };
@@ -186,7 +214,9 @@ export function oraclePrograms(fuzz: FuzzCase, make: string | undefined): string
         : make === undefined
           ? undefined
           : spawnSync(make, ["-i", "-s", `SHELL=${shell}`, "gen"], options);
-    return run === undefined ? undefined : ranPrograms(run.stdout, run.stderr);
+    return run === undefined || MAKE_STOP_RE.test(run.stderr)
+      ? undefined
+      : ranPrograms(run.stdout, run.stderr);
   } finally {
     rmSync(folder, { recursive: true, force: true });
   }
@@ -211,9 +241,30 @@ export function brokenProperties(
     broken.push(`false rename: runs ${programs.join(", ") || "nothing"}`);
   }
   for (const word of tool.words) {
-    if (!fuzz.text.includes(word) || word.includes(EXPANSION_MASK)) {
-      broken.push(`step word is no slice of the file: ${JSON.stringify(word)}`);
+    if (!isWholeWordIn(fuzz.text, word) || word.includes(EXPANSION_MASK)) {
+      broken.push(`step word is no whole word of the file: ${JSON.stringify(word)}`);
     }
   }
   return broken;
+}
+
+/**
+ * What may stand before or after a whole word: the text's ends, a blank, an operator, or the
+ * quote of a quoted command line whose own words a step names (`npx 'openapi-typescript$(V)'`).
+ */
+const WORD_EDGE_RE = /^[\s;&|()'"`]?$/;
+
+/**
+ * Whether `word` is written in `text` as a whole word. A part of a word is a substring too
+ * (`$$(B)openapi-typescript` of `$$$$(B)openapi-typescript`), which a substring check passed.
+ */
+function isWholeWordIn(text: string, word: string): boolean {
+  for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + 1)) {
+    const before = text[at - 1] ?? "";
+    const after = text[at + word.length] ?? "";
+    if (WORD_EDGE_RE.test(before) && WORD_EDGE_RE.test(after)) {
+      return true;
+    }
+  }
+  return false;
 }

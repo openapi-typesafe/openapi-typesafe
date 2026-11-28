@@ -25,7 +25,7 @@ import { toolResult } from "./shell-fuzz-tool.js";
  */
 
 const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
-const KINDS: readonly FuzzKind[] = ["script", "recipe", "eval"];
+const KINDS: readonly FuzzKind[] = ["script", "recipe", "eval", "nested"];
 const CLI_TIMEOUT_MS = 60_000;
 
 interface LoggedFile {
@@ -87,12 +87,17 @@ const { values } = parseArgs({
 });
 const broken: string[] = [];
 const differences = new Map<string, number>();
+let unreadCount = 0;
 for (const [index, kind] of KINDS.entries()) {
   const cases = fuzzCases(kind, Number(values.seed) + index, Number(values.count));
   for (const fuzz of kind !== "script" && values.make === undefined ? [] : cases) {
     const tool =
       values.bin === undefined ? await toolResult(fuzz) : commandResult(values.bin, fuzz);
-    const programs = oraclePrograms(fuzz, values.make) ?? [];
+    const programs = oraclePrograms(fuzz, values.make);
+    if (programs === undefined) {
+      unreadCount++;
+      continue;
+    }
     broken.push(...brokenProperties(fuzz, programs, tool).map((p) => `${p}\n${fuzz.text}`));
     if (values.baseline !== undefined) {
       const before = decision(commandResult(values.baseline, fuzz));
@@ -107,4 +112,5 @@ for (const [index, kind] of KINDS.entries()) {
   }
 }
 process.stdout.write(`${broken.join("\n---\n")}\n`);
-process.stdout.write(`broken: ${broken.length}\n${JSON.stringify([...differences], null, 1)}\n`);
+process.stdout.write(`broken: ${broken.length}, not read by make: ${unreadCount}\n`);
+process.stdout.write(`${JSON.stringify([...differences], null, 1)}\n`);

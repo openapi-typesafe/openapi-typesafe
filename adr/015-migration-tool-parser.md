@@ -1314,7 +1314,11 @@ each fix is on by default (ADR-021).
   (`overExpandedEscapes`), so it names `$$$$(B)openapi-typescript` as written. Found while
   killing round-7 mutants: rc.16 read no such call, and the generator in it was silent. Ranges
   are expanded by a walk over their nesting that copies each level once: copying a group's
-  text per range in it cost the square of an eval call that makes many.
+  text per range in it cost the square of an eval call that makes many. The fuzz has a kind for
+  it, its step check asks for a whole word (a substring check passed `$$(B)openapi-typescript`
+  of `$$$$(B)openapi-typescript`), it writes quoted parameters glued to a name
+  (`"$V"openapi-typescript`), and it skips a case that make cannot read (`*** … Stop.`),
+  which has no programs to compare with.
 - **Recipe lines are read one by one.** Make and just give each logical line of a recipe to a
   shell of its own, so the tool reads each one on its own (`domain/recipe-lines.ts`). Reading a
   recipe as one shell text let an unclosed quote in one line (`echo don't`) hide the generator
