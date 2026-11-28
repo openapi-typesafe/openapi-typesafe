@@ -22,6 +22,21 @@ const NAMING_WORDS = [
   "./$(NM)/openapi-typescript/bin/cli.js",
   "/opt/bin/openapi-typescript",
   '"my dir"/openapi-typescript',
+  // Shell substitutions and parameters are part of the word, in front or behind.
+  "$$(X)openapi-typescript",
+  "`X`openapi-typescript",
+  ["$${", "X}openapi-typescript"].join(""),
+  "openapi-typescript$$(V)",
+  "openapi-typescript`v`",
+  ["openapi-typescript$${", "V}"].join(""),
+  ["openapi-typescript${", "V}"].join(""),
+  "`npm bin`/openapi-typescript",
+  "$$(npm bin)/openapi-typescript",
+  // Quoted words that do not end in a path: the quotes are part of the word as written.
+  '"openapi-typescript"',
+  'ope"napi-typescript"',
+  "'openapi-fetch'$(V)",
+  "'openapi-fetch'$$(V)",
 ];
 /** Words that name no old package. */
 const OTHER_WORDS = [
@@ -30,6 +45,11 @@ const OTHER_WORDS = [
   "openapi-typescriptx",
   "$(X)",
   "$(B)/openapi-typescript-x",
+  "openapi-typescript$$(V)/x",
+  "openapi-typescript`v`/x",
+  "a`X`openapi-typescript",
+  "'openapi-typescript'x",
+  "\\openapi-typescriptx",
 ];
 
 const namedWord = (step: ManualStep): string | undefined =>

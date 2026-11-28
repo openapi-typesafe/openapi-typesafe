@@ -4,6 +4,7 @@ import { withoutDollarEscapes } from "../../src/domain/compose-dollar-escapes.js
 import { gitlabIncludedPaths } from "../../src/domain/gitlab-include-patterns.js";
 import { asGitlabExpressions } from "../../src/domain/gitlab-interpolations.js";
 import { withContinuationsAsBlanks } from "../../src/domain/make-line-text.js";
+import { paddedReference } from "../../src/domain/padded-references.js";
 import { foldedLines } from "../../src/domain/yaml-shell-text.js";
 import { seededRandom } from "../support/seeded-random.js";
 
@@ -21,9 +22,10 @@ const OLD_FOLDED_RE = /(?<=\S[^\S\n]*)\n(?=[^\S\n]*\S)/g;
 const oldScans: Readonly<Record<string, (text: string) => string>> = {
   azure: (name) => String(OLD_AZURE_RE.test(name)),
   continuation: (text) => text.replace(OLD_CONTINUATION_RE, " "),
+  // The pad follows the rule of padded-references.ts, which the old scan had no rule for.
   dollar: (text) =>
-    text.replace(OLD_DOLLAR_ESCAPE_RE, (written: string, name: string) =>
-      `$${name}`.padEnd(written.length, " "),
+    text.replace(OLD_DOLLAR_ESCAPE_RE, (written: string, name: string, offset: number) =>
+      paddedReference(text, offset, offset + written.length, `$${name}`),
     ),
   gitlab: (text) => text.replace(OLD_GITLAB_RE, "$${{$1}}"),
   folded: (text) => text.replace(OLD_FOLDED_RE, " "),

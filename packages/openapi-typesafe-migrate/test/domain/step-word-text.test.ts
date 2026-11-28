@@ -73,12 +73,12 @@ describe("the word of a step after a command substitution", () => {
     expect(namedWords(steps)).toEqual(["/opt/bin/openapi-typescript"]);
   });
 
-  it("migrateCommand names a word after a substitution that a line before opens by its line", () => {
+  it("migrateCommand names a word whose substitution spans two lines by the whole word", () => {
     const text = "echo $(\nx)/opt/bin/openapi-typescript a";
 
     const steps = migrateCommand(text, "scripts.gen").manualSteps;
 
-    expect(namedWords(steps)).toEqual(["/opt/bin/openapi-typescript"]);
+    expect(namedWords(steps)).toEqual(["$(\nx)/opt/bin/openapi-typescript"]);
   });
 
   it("migrateMakefile names a recipe's $$(npm bin)/openapi-typescript with both $", () => {
@@ -128,6 +128,21 @@ describe("a name glued to a reference in evaluated text", () => {
     expect(namedWords(migrated.manualSteps)).toEqual(["openapi-typescript$$$$(V)"]);
   });
 
+  // Blanks before the run once parted it from the name, which was then renamed (round 7, the
+  // differential fuzz).
+  it.each([
+    ["npx openapi-typescript$$$$V a.yaml -it", "openapi-typescript$$$$V"],
+    ["npx 'openapi-typescript$$$$V' a.yaml -it", "'openapi-typescript$$$$V'"],
+    ['npx "openapi-typescript"$$$$V a.yaml -it', '"openapi-typescript"$$$$V'],
+  ])("migrateMakefile keeps eval text %s, glued to a $$ run, and names it", (line, word) => {
+    const text = `define T\ngen:\n\t${line}\nendef\n$(eval $(T))\n`;
+
+    const migrated = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+
+    expect(migrated.text).toBe(text);
+    expect(namedWords(migrated.manualSteps)).toEqual([word]);
+  });
+
   it("migrateMakefile reads the lines after a reference that eval text leaves open", () => {
     const text = [
       "define T",
@@ -142,6 +157,41 @@ describe("a name glued to a reference in evaluated text", () => {
     const migrated = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
 
     expect(migrated.text.split("\n")[3]).toBe("\tnpx openapi-typesafe b.yaml --immutable");
+  });
+
+  // A close on a later line, or one that closes no reference, once ended the reference and
+  // masked the generator line between (round 7, finding 1).
+  it.each([
+    ["the shell's $(…) on the line after", ["\techo $$$$(echo b)"]],
+    ["a quoted ) on a later line", ['\techo ")"', "\techo b"]],
+  ])("migrateMakefile renames the line after a glued open reference with %s", (_, after) => {
+    const text = [
+      "define T",
+      "gen:",
+      '\techo a$$$$(echo "(")',
+      "\tnpx openapi-typescript a.yaml -it",
+      ...after,
+      "endef",
+      "$(eval $(T))",
+      "",
+    ].join("\n");
+
+    const migrated = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+
+    expect(migrated.text.split("\n")[3]).toBe("\tnpx openapi-typesafe a.yaml --immutable");
+    expect(migrated.manualSteps).toEqual([]);
+  });
+
+  it.each([
+    ["a run inside the masked reference", "npx openapi-typescript$$$$(V$$$$X) a.yaml -it"],
+    ["a nested reference", "npx openapi-typescript$$(a$$$$(b)) a.yaml -it"],
+  ])("migrateMakefile names the word of %s and renames the next eval line", (_, line) => {
+    const text = `define T\ngen:\n\t${line}\n\tnpx openapi-typescript b.yaml -it\nendef\n$(eval $(T))\n`;
+
+    const migrated = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+
+    expect(migrated.text.split("\n")[3]).toBe("\tnpx openapi-typesafe b.yaml --immutable");
+    expect(namedWords(migrated.manualSteps)).toEqual([line.split(" ")[1]]);
   });
 
   it("migrateMakefile keeps a recipe's npx openapi-typescript$(V) and names it", () => {
@@ -197,6 +247,14 @@ const MASKED_FORMS = [
   '"$(B)"/openapi-typescript',
   "'$(B)'/openapi-typescript",
   "$(call F,x)/openapi-typescript",
+  "openapi-typescript$$(V)",
+  "openapi-typescript`v`",
+  ["openapi-typescript$${", "V}"].join(""),
+  "`npm bin`/openapi-typescript",
+  "$$(X)openapi-typescript",
+  "`X`openapi-typescript",
+  "'openapi-fetch'$(V)",
+  'ope"napi-typescript"',
 ];
 const JUST_FORMS = MASKED_FORMS.map((form) => form.replace(/\$\((\w+)\)/g, "{{$1}}"));
 const LINE_FORMS = (word: string): string[] => [

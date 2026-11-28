@@ -1,4 +1,5 @@
 import { withoutDollarEscapes } from "./compose-dollar-escapes.js";
+import { withPaddedReferences } from "./padded-references.js";
 import { TASKFILE_COMMAND_KEYS, YAML_COMMAND_KEYS } from "./yaml-command-keys.js";
 import {
   AZURE_TEMPLATES,
@@ -174,10 +175,6 @@ const WORKFLOW_ENVIRONMENT: YamlEnvironment = {
   reference: ENV_EXPRESSION_RE,
 };
 
-/** A reference read as `$NAME`, padded with blanks so that every offset stays. */
-const asShellVariable = (reference: string, name: string): string =>
-  `$${name}`.padEnd(reference.length, " ");
-
 /** The YAML file kinds, each with the references its tool replaces. */
 const YAML_FILE_KINDS: readonly YamlCommandFile[] = [
   DEFAULT_YAML_FILE,
@@ -229,16 +226,20 @@ function withToolReferences(text: string, { environment, names }: VariableRefere
   if (reference === undefined) {
     return text;
   }
-  return text.replace(reference, (written: string, ...groups: unknown[]) => {
-    const name = referencedName(environment, groups);
-    return names.has(name) ? asShellVariable(written, name) : written;
+  return withPaddedReferences(text, reference, (match) => {
+    const name = referencedName(environment, match.slice(1));
+    return names.has(name) ? `$${name}` : undefined;
   });
 }
 
 /** Shell text with the references that a tool replaces before the shell runs read as `$NAME`. */
 export function withVariableReferences(text: string, references?: VariableReferences): string {
   const parameters = references?.parameters.asExpressions(text) ?? text;
-  const expressions = parameters.replace(ENV_EXPRESSION_RE, asShellVariable);
+  const expressions = withPaddedReferences(
+    parameters,
+    ENV_EXPRESSION_RE,
+    (match) => `$${match[1] as string}`,
+  );
   if (references === undefined) {
     return expressions;
   }

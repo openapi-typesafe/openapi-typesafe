@@ -1,5 +1,5 @@
 import type { ShellWord } from "./shell-word-parts.js";
-import { unquotedText } from "./shell-word-parts.js";
+import { unquotedText } from "./unquoted-text.js";
 
 /**
  * Where the words of a text read again as a command line are written. A shell reads the value

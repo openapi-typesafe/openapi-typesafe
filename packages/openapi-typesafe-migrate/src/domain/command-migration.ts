@@ -27,7 +27,7 @@ import { type ShellCommand, type ShellWord, shellCommands } from "./shell-words.
 import { applyTextEdits, type TextEdit } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
 import { wordSpanOf, writtenSpan } from "./word-places.js";
-import { writtenFinding, writtenText } from "./written-step-words.js";
+import { writtenFinding } from "./written-step-words.js";
 
 export type { AppendedValue, Locate } from "./argument-findings.js";
 
@@ -177,8 +177,7 @@ export interface ShellTextFindings {
 /** Find what to migrate in every command of a shell text; `locate` names each place. */
 export function shellTextFindings(text: string, locate: Locate): ShellTextFindings {
   const found = commandWordFindingList(shellCommands(text), locate);
-  const written = writtenText(text);
-  return textFindings(found.map((finding) => writtenFinding(finding, written)));
+  return textFindings(found.map((finding) => writtenFinding(finding, text)));
 }
 
 /**

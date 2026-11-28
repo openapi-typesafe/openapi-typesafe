@@ -23,74 +23,15 @@ function namingStep(step: ManualStep, text: string): ManualStep {
   }
 }
 
-const DOLLAR = "$";
-const OPEN = "(";
-const CLOSE = ")";
-const LINE_BREAK = "\n";
-
-/** The offset of the `(` that matches each `)` on its line, read in one pass. */
-function lineOpenings(text: string): ReadonlyMap<number, number> {
-  const openings = new Map<number, number>();
-  const open: number[] = [];
-  for (let at = 0; at < text.length; at++) {
-    const char = text[at];
-    if (char === OPEN) {
-      open.push(at);
-    } else if (char === CLOSE && open.length > 0) {
-      openings.set(at, open.pop() as number);
-    } else if (char === LINE_BREAK) {
-      open.length = 0;
-    }
-  }
-  return openings;
-}
-
-/** A text that findings were read from, with the `(` of each `)` read once when first asked. */
-export interface WrittenText {
-  readonly text: string;
-  /** The offset of the `(` on the same line that matches the `)` at `close`, or -1. */
-  readonly openingOf: (close: number) => number;
-}
-
-/** The written text of `text`. One serves every finding read from it, so it is read once. */
-export function writtenText(text: string): WrittenText {
-  let openings: ReadonlyMap<number, number> | undefined;
-  return {
-    text,
-    openingOf: (close) => {
-      openings ??= lineOpenings(text);
-      return openings.get(close) ?? -1;
-    },
-  };
-}
-
-/**
- * Where a word starts with the command substitutions glued before it (`$(npm bin)/x`, a
- * recipe's `$$(npm bin)/x`): the shell reads each as a command of its own, so the word it
- * found starts after the `)`.
- */
-function startWithSubstitutions(written: WrittenText, start: number): number {
-  const { text } = written;
-  let at = start;
-  while (text[at - 1] === CLOSE) {
-    const open = written.openingOf(at - 1);
-    if (open < 1 || text[open - 1] !== DOLLAR) {
-      return at;
-    }
-    at = text[open - 2] === DOLLAR ? open - 2 : open - 1;
-  }
-  return at;
-}
-
 /** A finding whose step names its word as `written`, the text it was read from, writes it. */
-export function writtenFinding(finding: Finding, written: WrittenText): Finding {
+export function writtenFinding(finding: Finding, written: string): Finding {
   const { manualStep, wordSpan } = finding;
   if (manualStep === undefined || wordSpan === undefined) {
     return finding;
   }
   const text =
     wordSpan.written === undefined
-      ? written.text.slice(startWithSubstitutions(written, wordSpan.start), wordSpan.end)
-      : wordSpan.written.map((offset) => written.text[offset]).join("");
+      ? written.slice(wordSpan.start, wordSpan.end)
+      : wordSpan.written.map((offset) => written[offset]).join("");
   return { ...finding, manualStep: namingStep(manualStep, text) };
 }

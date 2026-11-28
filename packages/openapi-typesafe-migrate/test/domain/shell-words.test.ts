@@ -7,7 +7,7 @@ const values = (text: string): string[][] =>
 
 describe("shellCommands", () => {
   it("shellCommands splits commands at control operators and line breaks", () => {
-    expect(values("a b && c || d; e | f & g\nh (i) `j`")).toEqual([
+    expect(values("a b && c || d; e | f & g\nh (i)")).toEqual([
       ["a", "b"],
       ["c"],
       ["d"],
@@ -16,8 +16,35 @@ describe("shellCommands", () => {
       ["g"],
       ["h"],
       ["i"],
-      ["j"],
     ]);
+  });
+
+  it.each([
+    [
+      "h `j k`l",
+      [
+        ["h", "`j k`l"],
+        ["j", "k"],
+      ],
+    ],
+    [
+      "h $(j k)l",
+      [
+        ["h", "$(j k)l"],
+        ["j", "k"],
+      ],
+    ],
+    [
+      'h "$(j ")" k)"/l',
+      [
+        ["h", '$(j ")" k)/l'],
+        ["j", ")", "k"],
+      ],
+    ],
+    ["h $(j $(k))", [["h", "$(j $(k))"], ["j", "$(k)"], ["k"]]],
+    ["h $((1+2))x", [["h", "$((1+2))x"]]],
+  ])("shellCommands keeps a substitution in its word and reads its commands: %s", (text, words) => {
+    expect(values(text)).toEqual(words);
   });
 
   it("shellCommands joins lines continued with a backslash into one command", () => {
@@ -196,5 +223,30 @@ describe("shellCommands and here-documents", () => {
   it("shellCommands reads a here-string and an empty delimiter as words", () => {
     expect(values("cat <<<'it''s' x\nnext")).toEqual([["cat", "its", "x"], ["next"]]);
     expect(values("cat << \nnext")).toEqual([["cat"], ["next"]]);
+  });
+});
+
+/** A depth of nesting past what the call stack holds when each level is a call (about 20,000). */
+const DEEP = 30_000;
+/** Each case reads about a second of text on a loaded machine; the default 5 s is too tight. */
+const DEEP_TIMEOUT_MS = 30_000;
+
+describe("shell text nested deeply", () => {
+  it.each([
+    ["double-quoted substitutions", `${'"$('.repeat(DEEP)}x${')"'.repeat(DEEP)}`],
+    ["substitutions", `${"$(".repeat(DEEP)}x${")".repeat(DEEP)}`],
+    ["parameter expansions", `${"${X:-".repeat(DEEP)}x${"}".repeat(DEEP)}`],
+  ])(
+    "shellCommands reads %s without overflowing the stack",
+    (_, text) => {
+      expect(() => shellCommands(text)).not.toThrow();
+    },
+    DEEP_TIMEOUT_MS,
+  );
+
+  it("shellCommands reads a quoted value longer than the arguments of one call", () => {
+    const value = "a".repeat(3 * DEEP);
+
+    expect(shellCommands(`GEN="${value}"`)[0]?.[0]?.value).toBe(`GEN=${value}`);
   });
 });

@@ -6,6 +6,7 @@ import { GENERATOR_COMMAND, oldPackageInNodeModules, PACKAGE_RENAMES } from "./p
 import { argumentAssignments, holdsCommandLine, shellAssignments } from "./shell-assignments.js";
 import { commandHoldingWords, type ShellCommand, type ShellWord } from "./shell-words.js";
 import { type WordSpan, wordSpanOf } from "./word-places.js";
+import { maskedWordExpansions } from "./word-substitutions.js";
 
 /** The words of a command that name the original packages, apart from the roles they have. */
 
@@ -126,7 +127,8 @@ function leadingExpansionsEnd(word: string): number {
  * so the name after it counts. A word that is only an expansion (`$$openapi`, the shell's
  * variable in a recipe) names no package.
  */
-export function wordNamesOldPackage(word: string): boolean {
+export function wordNamesOldPackage(value: string): boolean {
+  const word = maskedWordExpansions(value);
   const name = word.slice(0, gluedExpansionStart(word));
   return namesOldPackage(name) || namesOldPackage(name.slice(leadingExpansionsEnd(name)));
 }

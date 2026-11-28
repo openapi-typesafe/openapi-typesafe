@@ -1,5 +1,6 @@
 import { simpleCommand } from "./compound-commands.js";
 import { type HeredocBody, heredocAt, type PendingHeredoc, readBodies } from "./here-documents.js";
+import { scriptsRunBy } from "./heredoc-scripts.js";
 import { inlineCode } from "./inline-code.js";
 import { wordExpansions } from "./parameter-expansions.js";
 import {
@@ -9,7 +10,7 @@ import {
   type ShellAssignment,
   shellAssignments,
 } from "./shell-assignments.js";
-import { SHELLS, shellScript } from "./shell-scripts.js";
+import { shellScript } from "./shell-scripts.js";
 import {
   COMMAND_SEPARATORS,
   isLineContinuation,
@@ -20,11 +21,19 @@ import {
   wordPart,
 } from "./shell-word-parts.js";
 import { movedWord, type PlacedText, placedWord, rawText, unquotedRawText } from "./word-places.js";
+import { wordSubstitutions } from "./word-substitutions.js";
 import { expressionLiterals } from "./workflow-expressions.js";
 
 export type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 
 const COMMENT = "#";
+/**
+ * How deep command lines inside words are read: a `-c` string, a substitution, an expansion's
+ * word or a here-document script inside another. Each level reads its text again, so text
+ * nested deeper than real scripts nest (`$($($(…)))` a thousand times) would cost the square of
+ * its length; deeper text is not read as commands (ADR-015, known limits).
+ */
+const MAX_NESTING = 16;
 const LINE_BREAK = "\n";
 
 /**
@@ -143,81 +152,39 @@ export function commandHoldingWords(command: ShellCommand): Set<ShellWord> {
   return new Set(command.filter((word) => nestedCommandText(word, script) !== undefined));
 }
 
-/** Docker's `RUN <<EOF` runs the here-document, or gives it to the command after its options. */
-const DOCKER_RUN = "RUN";
-/** A command that writes the here-document it reads as it is, so a pipe gives it on. */
-const PASS_THROUGH = "cat";
-const PATH_SEPARATOR = "/";
-const OPTION_PREFIX = "-";
-
-const programName = (command: ShellCommand): string =>
-  command[0]?.value.split(PATH_SEPARATOR).at(-1) ?? "";
-
-const isOption = (word: ShellWord): boolean => word.value.startsWith(OPTION_PREFIX);
-
-/** Whether a command is a shell with options only, which runs its input as a script. */
-const isScriptShell = (command: ShellCommand): boolean =>
-  SHELLS.has(programName(command)) && command.slice(1).every(isOption);
-
-/**
- * Whether a command runs the here-document it reads as a script: a shell with options only
- * (`bash -e <<EOF`), or `RUN` with options only or with such a shell after them (`RUN <<EOT
- * bash`). Any other command reads it as data (`cat`, `bash gen.sh`).
- */
-function readsScript(command: ShellCommand): boolean {
-  if (programName(command) !== DOCKER_RUN) {
-    return isScriptShell(command);
-  }
-  const after = command.slice(1);
-  const shell = after.slice(after.findIndex((word) => !isOption(word)));
-  return after.every(isOption) || isScriptShell(shell);
-}
-
-/** Whether a command writes its here-document unchanged, so the next command of a pipe reads it. */
-const passesThrough = (command: ShellCommand): boolean =>
-  programName(command) === PASS_THROUGH && command.slice(1).every(isOption);
-
-/**
- * The here-documents that the command at `index` runs as scripts: its own, when it reads them as
- * a script, and those of a `cat` whose output a pipe gives it, when it is a shell. Each is read
- * after the command that runs it, so the commands stay in the order of the text.
- */
-function scriptsRunBy(top: TopLevel, index: number, command: ShellCommand): HeredocBody[] {
-  const previous = index - 1;
-  const isPipedScript =
-    top.pipes.has(previous) &&
-    isScriptShell(command) &&
-    passesThrough(simpleCommand(top.commands[previous] ?? []));
-  return top.heredocs.filter(
-    (body) =>
-      (body.command === index && readsScript(command)) ||
-      (body.command === previous && isPipedScript),
+/** The commands of `text`, which starts at `offset` of a larger text, by offsets in that one. */
+export function shellCommandsAt(
+  text: string,
+  offset: number,
+  indent = 0,
+  depth = 0,
+): ShellCommand[] {
+  return shellCommands(text, indent, depth).map((words) =>
+    words.map((word) => movedWord(word, offset)),
   );
 }
 
-/** The commands of `text`, which starts at `offset` of a larger text, by offsets in that one. */
-export function shellCommandsAt(text: string, offset: number, indent = 0): ShellCommand[] {
-  return shellCommands(text, indent).map((words) => words.map((word) => movedWord(word, offset)));
-}
-
 /** The commands of a text read again as a command line, each word where it is written. */
-export function placedCommands(placed: PlacedText): ShellCommand[] {
-  return shellCommands(placed.text).map((words) => words.map((word) => placedWord(word, placed)));
+export function placedCommands(placed: PlacedText, depth = 0): ShellCommand[] {
+  return shellCommands(placed.text, 0, depth).map((words) =>
+    words.map((word) => placedWord(word, placed)),
+  );
 }
 
 /**
- * The words of the parameter expansions of a word (`${GEN:-npx …}`) and the string literals of
- * its workflow expressions (`${{ inputs.gen || 'npx …' }}`), read as command lines. A literal
+ * The words of the parameter expansions of a word (`${GEN:-npx …}`), the string literals of its
+ * workflow expressions (`${{ inputs.gen || 'npx …' }}`) and the text of its command
+ * substitutions (`$(npm bin)`, `` `npm bin` ``), read as command lines. A literal
  * inside the word of an expansion (`${GEN:-${{ … }}}`) is found when that word is read, so each
  * one is read once.
  */
-function expansionCommands(word: ShellWord): ShellCommand[] {
+function expansionCommands(word: ShellWord, depth: number): ShellCommand[] {
   const expansions = wordExpansions(word.raw);
   const literals = expressionLiterals(word.raw).filter(({ start }) =>
     expansions.every((expansion) => start < expansion.start || start >= expansion.expansionEnd),
   );
-  return [...expansions, ...literals].flatMap((part) =>
-    placedCommands(rawText(word, part.start, part.text)),
+  return [...expansions, ...literals, ...wordSubstitutions(word.raw)].flatMap((part) =>
+    placedCommands(rawText(word, part.start, part.text), depth),
   );
 }
 
@@ -238,21 +205,27 @@ function commandLineAssignments(command: ShellCommand): Map<ShellWord, ShellAssi
  * assignment (`GEN="npx openapi-typescript"`), which runs where the variable is expanded, and
  * the word of a parameter expansion (`${GEN:-npx openapi-typescript}`). A text read as commands
  * is read once: its own expansions are found in it. The code of `python3 -c '…'` is no command
- * line.
+ * line, nor are the substitutions in it (`bun --eval "await $\`…\`"` is JavaScript).
  */
-function innerCommands(command: ShellCommand): ShellCommand[] {
+function innerCommands(command: ShellCommand, depth: number): ShellCommand[] {
+  if (depth >= MAX_NESTING) {
+    return [];
+  }
   const assignments = commandLineAssignments(command);
   const code = inlineCode(command)?.code;
   const script = shellScript(command);
   return command.flatMap((word) => {
-    const inner = word === code ? undefined : nestedCommandText(word, script);
+    if (word === code) {
+      return [];
+    }
+    const inner = nestedCommandText(word, script);
     if (inner !== undefined) {
-      return placedCommands(inner);
+      return placedCommands(inner, depth + 1);
     }
     const assignment = assignments.get(word);
     return assignment === undefined
-      ? expansionCommands(word)
-      : placedCommands(assignmentValue(assignment));
+      ? expansionCommands(word, depth + 1)
+      : placedCommands(assignmentValue(assignment), depth + 1);
   });
 }
 
@@ -277,7 +250,7 @@ export function ownCommands(text: string): ShellCommand[] {
  * `indent` is the number of spaces at the start of each line that the shell does not see, such as
  * the indentation of a YAML block scalar: a here-document delimiter line may have them.
  */
-export function shellCommands(text: string, indent = 0): ShellCommand[] {
+export function shellCommands(text: string, indent = 0, depth = 0): ShellCommand[] {
   const top = topLevelCommands(text, indent);
   const commands: ShellCommand[] = [];
   for (const [index, words] of top.commands.entries()) {
@@ -285,9 +258,11 @@ export function shellCommands(text: string, indent = 0): ShellCommand[] {
     if (command.length > 0) {
       commands.push(command);
     }
-    commands.push(...innerCommands(command));
+    commands.push(...innerCommands(command, depth));
     const scripts = scriptsRunBy(top, index, command);
-    commands.push(...scripts.flatMap((body) => shellCommandsAt(body.text, body.start, indent)));
+    commands.push(
+      ...scripts.flatMap((body) => shellCommandsAt(body.text, body.start, indent, depth + 1)),
+    );
   }
   return commands;
 }

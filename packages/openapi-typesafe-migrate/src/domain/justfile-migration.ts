@@ -29,12 +29,8 @@ import {
 import { type ShebangRecipe, shebangRecipes } from "./just-shebang-recipes.js";
 import type { ManualStep } from "./migration-findings.js";
 import { namesOriginalPackage } from "./package-names.js";
-import {
-  type ShellCommand,
-  type ShellWord,
-  shellCommands,
-  shellCommandsAt,
-} from "./shell-words.js";
+import { recipeLineCommands } from "./recipe-lines.js";
+import { type ShellCommand, type ShellWord, shellCommandsAt } from "./shell-words.js";
 import { applyTextEdits } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
 import {
@@ -42,7 +38,7 @@ import {
   type VariableProgram,
   variablePrograms,
 } from "./variable-programs.js";
-import { writtenFinding, writtenText } from "./written-step-words.js";
+import { writtenFinding } from "./written-step-words.js";
 
 /**
  * Justfiles. just puts the value of a variable into a recipe line before the shell runs it, so a
@@ -299,7 +295,7 @@ export function migrateJustfile(text: string, file: string): CommandMigration {
   const shell = shellText(text, [...assignments, ...headers, ...scripts]);
   const concatenations = concatenationsOf(assignments, programs);
   const commands = [
-    ...shellCommands(shell.text),
+    ...recipeLineCommands(shell.text),
     ...literalCommands(commandLiterals(assignments)),
     ...concatenations.commands,
     ...literalCommands(defaults.flatMap((found) => found.literals)),
@@ -307,8 +303,7 @@ export function migrateJustfile(text: string, file: string): CommandMigration {
   ];
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
   const found = commandWordFindingList(commands, locate, variables, concatenations.appended);
-  const writtenSource = writtenText(text);
-  const written = found.map((finding) => writtenFinding(finding, writtenSource));
+  const written = found.map((finding) => writtenFinding(finding, text));
   const { edits, changes, manualSteps } = textFindings(written);
   const steps = [...manualSteps, ...shebangSteps(text, scripts, locate)];
   return { text: applyTextEdits(text, edits), changes, manualSteps: steps };

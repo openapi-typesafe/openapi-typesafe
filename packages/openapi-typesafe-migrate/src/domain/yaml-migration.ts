@@ -1,9 +1,4 @@
-import {
-  type CommandMigration,
-  commandWordFindings,
-  type Locate,
-  type ShellTextFindings,
-} from "./command-migration.js";
+import type { CommandMigration, Locate, ShellTextFindings } from "./command-migration.js";
 import { type CommandPathPattern, isCommandPath } from "./command-paths.js";
 import {
   type DocumentString,
@@ -15,7 +10,7 @@ import type { FileVariables } from "./file-variables.js";
 import { inputValues } from "./input-defaults.js";
 import type { Change } from "./migration-findings.js";
 import { PACKAGE_RENAMES } from "./package-names.js";
-import { ownCommands, type ShellCommand, type ShellWord, shellCommands } from "./shell-words.js";
+import { ownCommands, shellCommands } from "./shell-words.js";
 import { otherShellFindings, stepShells } from "./step-shells.js";
 import { applyTextEdits, type TextEdit } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
@@ -30,6 +25,7 @@ import {
 import { parameterDefaults } from "./yaml-parameters.js";
 import { scopedVariables } from "./yaml-scoped-variables.js";
 import { shellText } from "./yaml-shell-text.js";
+import { withWrittenWords, writtenFindings } from "./yaml-written-words.js";
 
 export { shellText } from "./yaml-shell-text.js";
 
@@ -106,50 +102,13 @@ function escapedValueFindings(
 ): ShellTextFindings {
   const read = withVariableReferences(value.value, references);
   const commands = shellCommands(read);
-  const findings = commandWordFindings(commands, () => locate(value.start), variables);
-  const found = withWrittenWords(findings, commands, { read, written: value.value });
+  const readValue = { read, written: value.value };
+  const findings = writtenFindings(commands, () => locate(value.start), variables, readValue);
+  const found = withWrittenWords(findings, commands, readValue);
   const migrated = applyTextEdits(value.value, found.edits);
   const isChanged = migrated !== value.value;
   const edits = isChanged ? [{ start: value.start, end: value.end, text: encode(migrated) }] : [];
   return { ...found, edits };
-}
-
-/** A value as the shell reads it and as it is written, with the same offsets. */
-interface ReadValue {
-  readonly read: string;
-  readonly written: string;
-}
-
-const PADDING = " ";
-
-/**
- * A word of the read value as written: a reference that the file's tool replaces is read in
- * another form of the same length (`{{.GEN}}` as `$GEN` and blanks), so the word goes on to the
- * last written character over the blanks after it.
- */
-function writtenWord({ read, written }: ReadValue, word: ShellWord): string {
-  let blanks = word.end;
-  while (read[blanks] === PADDING) {
-    blanks += 1;
-  }
-  const covered = written.slice(word.end, blanks).trimEnd();
-  return written.slice(word.start, word.end + covered.length);
-}
-
-/**
- * The findings with the variables they name as written: the shell read a reference that the
- * file's tool replaces (`<< parameters.gen >>`, `${{ env.GEN }}`) in another form.
- */
-function withWrittenWords(
-  found: ShellTextFindings,
-  commands: readonly ShellCommand[],
-  value: ReadValue,
-): ShellTextFindings {
-  const words = new Map(commands.flat().map((word) => [word.raw, writtenWord(value, word)]));
-  const manualSteps = found.manualSteps.map((step) =>
-    "variable" in step ? { ...step, variable: words.get(step.variable) ?? step.variable } : step,
-  );
-  return { ...found, manualSteps };
 }
 
 /** The findings of one value read as shell text, with offsets into the whole text. */
@@ -162,9 +121,11 @@ function valueFindings(value: DocumentString, context: ValueContext): ShellTextF
   const shell = shellText(text, value, references);
   const all = shellCommands(shell, blockIndent(shell));
   const commands = context.isNestedOnly === true ? all.slice(ownCommands(shell).length) : all;
-  const findings = commandWordFindings(commands, (offset) => locate(start + offset), variables);
   const written = text.slice(start, value.content.end);
-  const found = withWrittenWords(findings, commands, { read: shell, written });
+  const locateAt = (offset: number) => locate(start + offset);
+  const readValue = { read: shell, written };
+  const findings = writtenFindings(commands, locateAt, variables, readValue);
+  const found = withWrittenWords(findings, commands, readValue);
   return { ...found, edits: shiftedEdits(found.edits, start) };
 }
 

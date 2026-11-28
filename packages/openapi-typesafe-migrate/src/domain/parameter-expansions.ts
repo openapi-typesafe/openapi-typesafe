@@ -25,7 +25,7 @@ export interface WordExpansion {
 }
 
 /** `${NAME`, then an operator with a word: `-`, `=`, `+`, each also with `:` before it. */
-const EXPANSION_HEAD_RE = /^\$\{([A-Za-z_][A-Za-z0-9_]*):?([-=+])/;
+const EXPANSION_HEAD_RE = /\$\{([A-Za-z_][A-Za-z0-9_]*):?([-=+])/y;
 const USES: Readonly<Record<string, ExpansionUse>> = {
   "-": "default",
   "=": "assign",
@@ -36,7 +36,9 @@ const BACKSLASH = "\\";
 
 /** The expansion with a word at `start` of `text`, or undefined for any other expansion. */
 function expansionAt(text: string, start: number): WordExpansion | undefined {
-  const head = EXPANSION_HEAD_RE.exec(text.slice(start));
+  // A sticky match at `start`: matching a copy of the rest of the text costs its length each time.
+  EXPANSION_HEAD_RE.lastIndex = start;
+  const head = EXPANSION_HEAD_RE.exec(text);
   const end = head === null ? undefined : parameterExpansionEnd(text, start);
   if (head === null || end === undefined) {
     return undefined;

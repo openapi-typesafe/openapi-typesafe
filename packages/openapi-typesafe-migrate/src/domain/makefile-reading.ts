@@ -21,9 +21,10 @@ import type { OffsetIn, SourceRead } from "./make-source-reads.js";
 import { makeValues, replacesCommandLine } from "./make-values.js";
 import { assignmentReadings, exportedProgram, makefileVariables } from "./make-variables.js";
 import type { FileFindings } from "./makefile-reads.js";
-import { type ShellCommand, shellCommands } from "./shell-words.js";
+import { recipeLineCommands } from "./recipe-lines.js";
+import type { ShellCommand } from "./shell-words.js";
 import type { TextEdit } from "./text-edits.js";
-import { type WrittenText, writtenFinding, writtenText } from "./written-step-words.js";
+import { writtenFinding } from "./written-step-words.js";
 
 /**
  * Makefiles. Make expands its variables before a recipe line reaches the shell, so a variable can
@@ -102,7 +103,7 @@ function makeReading(source: MakefileSource): ReadMakefile {
   const { lines, plain, calls, expanded } = allLines(source);
   const { assignments } = lines;
   const shell = maskExpansions(withExpandedEscapes(text, expanded), calls);
-  const commands = shellCommands(shellText(shell, lines));
+  const commands = recipeLineCommands(shellText(shell, lines));
   const functions = functionCommands(plain);
   const pieces = assignmentPieces(commands, assignments);
   const words = assignmentWords(pieces, assignmentPieces(functions, assignments));
@@ -180,8 +181,6 @@ export interface JoinedMakefile {
   readonly unreadCalls: readonly UnreadCall[];
   /** The commands, appended values and unread calls that start in one read, by its number. */
   readonly itemsOf: (read: number) => ReadItems;
-  /** The joined text that steps name their words from, shared by every read of the file. */
-  readonly written: WrittenText;
 }
 
 /** The Makefile at the project path `file`, read from its `source` (make-includes.ts). */
@@ -202,7 +201,7 @@ export function joinedMakefile(
   };
   const itemsOf = itemsByRead(items, source.readAt);
   const variables = makefileVariables(reading);
-  return { reading, source, ...items, variables, itemsOf, written: writtenText(reading.text) };
+  return { reading, source, ...items, variables, itemsOf };
 }
 
 /** One read of the migrated file in a joined Makefile: where its text is, and its path. */
@@ -223,7 +222,7 @@ export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFin
   const own = joined.itemsOf(read.id);
   const found = commandWordFindingList(own.commands, locate, joined.variables, own.appended);
   const findings = found.map((written): Finding => {
-    const { edit, ...finding } = writtenFinding(written, joined.written);
+    const { edit, ...finding } = writtenFinding(written, joined.reading.text);
     const placed = edit === undefined ? undefined : placedEdit(edit, offsetIn);
     const offset = offsetIn(finding.offset) ?? 0;
     return placed === undefined ? { ...finding, offset } : { ...finding, offset, edit: placed };
