@@ -99,6 +99,8 @@ const LINES: readonly (readonly [string, string | undefined])[] = [
   // A quote ends a parameter's name: the variable is X, and the name is glued after it.
   ['foo "$X"openapi-typescript a.yaml -it', '"$X"openapi-typescript'],
   ["foo $X''openapi-typescript a.yaml -it", "$X''openapi-typescript"],
+  // In single quotes `$X` is text, so the program is named, and it is not the generator.
+  ["foo '$X'openapi-typescript a.yaml -it", undefined],
   ["npx openapi-typescript$(V) a.yaml -it", "openapi-typescript$(V)"],
   ["npx openapi-typescript${V} a.yaml -it", "openapi-typescript${V}"],
   ["npx openapi-typescript`v` a.yaml -it", "openapi-typescript`v`"],
