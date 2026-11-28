@@ -302,6 +302,15 @@ const evalCallsOnOneLine = (size: number): Promise<number> =>
     Makefile: `${numbered(size, (index) => `$(eval A${index} := ${index})`).join(" ")}\n${RECIPE_OF_GENERATOR}`,
   });
 
+/**
+ * One eval call that makes many eval calls: each nested call is read and expanded inside the
+ * outer one, whose text was once copied per call.
+ */
+const nestedEvalCalls = (size: number): Promise<number> =>
+  stepsOf({
+    Makefile: `$(eval ${numbered(size, (index) => `$$(eval A${index} := ${index})`).join(" ")})\n${RECIPE_OF_GENERATOR}`,
+  });
+
 const scanScripts = (markup: (size: number) => string) => (size: number) =>
   scriptRegions(markup(size), "App.vue").length;
 
@@ -343,6 +352,7 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "glued eval runs left open on one line": { base: 4000, run: gluedEvalRuns },
   "many eval calls before a generator recipe": { base: 1000, run: manyEvalCalls },
   "many eval calls on one line": { base: 1000, run: evalCallsOnOneLine },
+  "many eval calls in one eval call": { base: 1000, run: nestedEvalCalls },
   "files of a wildcard include with long names": { base: 1000, run: migrateLongWildcardNames },
   "files of one wildcard group that read one name": { base: 2000, run: groupFilesByName },
   "quoted sh -c lines of a Makefile": { base: 500, run: quotedMakefileLines },

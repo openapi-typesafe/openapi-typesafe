@@ -1304,6 +1304,17 @@ each fix is on by default (ADR-021).
   the name (a mutation survivor of round 7 led to it). Command lines
   nested deeper than 16 levels (`$($($(…)))`) are not read as commands, as each level reads its
   text again.
+- **Eval calls in eval text are read.** Make expands eval text before eval reads it, so
+  `$$(eval …)` there is a call that eval makes. `nestedCalls` (`domain/make-evaluations.ts`)
+  finds such calls level by level, up to 16 levels, each in its text as the levels around it
+  and its own expansion leave it (`domain/make-eval-escapes.ts`); their text is read and
+  expanded as other eval text is, an outer range before the ones inside it, and
+  `maskExpansions` reads a call inside the argument of another. A step on a word that eval text
+  starts with an escaped expansion extends over the `$` that the expansion turned into blanks
+  (`overExpandedEscapes`), so it names `$$$$(B)openapi-typescript` as written. Found while
+  killing round-7 mutants: rc.16 read no such call, and the generator in it was silent. Ranges
+  are expanded by a walk over their nesting that copies each level once: copying a group's
+  text per range in it cost the square of an eval call that makes many.
 - **Recipe lines are read one by one.** Make and just give each logical line of a recipe to a
   shell of its own, so the tool reads each one on its own (`domain/recipe-lines.ts`). Reading a
   recipe as one shell text let an unclosed quote in one line (`echo don't`) hide the generator

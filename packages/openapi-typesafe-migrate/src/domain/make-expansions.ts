@@ -70,25 +70,36 @@ export interface FunctionCall extends TextRange {
  * shell reads it as make passes it on. A call of `$(eval …)` (`evaluated`, apart from one
  * another) holds Makefile text, which make reads apart from the text around it and expands to
  * nothing: its head and closing parenthesis become line breaks, so the shell reads its argument
- * apart too, and the argument keeps its text, with its own expansions masked.
+ * apart too, and the argument keeps its text, with its own expansions masked. A call inside
+ * the argument of another (eval text that makes an eval call) is read so inside it.
  */
 export function maskExpansions(text: string, evaluated: readonly FunctionCall[] = []): string {
-  const masked = maskedAll(text);
+  const sorted = [...evaluated].sort((a, b) => a.call.start - b.call.start);
+  return maskedRange(text, { start: 0, end: text.length }, sorted);
+}
+
+/** The text of `range` masked (`maskExpansions`), with the calls inside it, sorted, read. */
+function maskedRange(text: string, range: TextRange, calls: readonly FunctionCall[]): string {
+  const masked = maskedAll(text.slice(range.start, range.end));
   // The pieces are joined once: putting each call into the whole text would copy it per call.
   const parts: string[] = [];
-  let copiedUpTo = 0;
-  for (const { start, end, call } of [...evaluated].sort((a, b) => a.call.start - b.call.start)) {
-    const head = `${LINE_BREAK}${BLANK.repeat(start - call.start - 1)}`;
-    const close = `${LINE_BREAK}${BLANK.repeat(call.end - end - 1)}`;
+  let copiedUpTo = range.start;
+  for (let index = 0; index < calls.length; ) {
+    const { start, end, call } = calls[index] as FunctionCall;
+    let after = index + 1;
+    while (after < calls.length && (calls[after] as FunctionCall).call.start < call.end) {
+      after++;
+    }
     parts.push(
-      masked.slice(copiedUpTo, call.start),
-      head,
-      maskedAll(text.slice(start, end)),
-      close,
+      masked.slice(copiedUpTo - range.start, call.start - range.start),
+      `${LINE_BREAK}${BLANK.repeat(start - call.start - 1)}`,
+      maskedRange(text, { start, end }, calls.slice(index + 1, after)),
+      `${LINE_BREAK}${BLANK.repeat(call.end - end - 1)}`,
     );
     copiedUpTo = call.end;
+    index = after;
   }
-  parts.push(masked.slice(copiedUpTo));
+  parts.push(masked.slice(copiedUpTo - range.start));
   return parts.join("");
 }
 

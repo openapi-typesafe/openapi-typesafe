@@ -3,7 +3,7 @@ import { commandWordFindingList } from "./command-migration.js";
 import type { FileVariables } from "./file-variables.js";
 import { blanked, shellText } from "./make-assignments.js";
 import { type CalledMakefiles, makeCallAppends } from "./make-calls.js";
-import { withExpandedEscapes } from "./make-evaluations.js";
+import { overExpandedEscapes, withExpandedEscapes } from "./make-eval-escapes.js";
 import {
   type FunctionCall,
   functionCommands,
@@ -96,13 +96,16 @@ interface ReadMakefile extends MakeReading {
   readonly functions: readonly ShellCommand[];
   readonly plain: string;
   readonly evaluatedCalls: readonly FunctionCall[];
+  /** The text with each `$$` of eval text as make's expansion leaves it (make-eval-escapes.ts). */
+  readonly escapesExpanded: string;
 }
 
 function makeReading(source: MakefileSource): ReadMakefile {
   const { text } = source;
   const { lines, plain, calls, expanded } = allLines(source);
   const { assignments } = lines;
-  const shell = maskExpansions(withExpandedEscapes(text, expanded), calls);
+  const escapesExpanded = withExpandedEscapes(text, expanded);
+  const shell = maskExpansions(escapesExpanded, calls);
   const commands = recipeLineCommands(shellText(shell, lines));
   const functions = functionCommands(plain);
   const pieces = assignmentPieces(commands, assignments);
@@ -121,6 +124,7 @@ function makeReading(source: MakefileSource): ReadMakefile {
     functions,
     plain,
     evaluatedCalls: calls,
+    escapesExpanded,
   };
 }
 
@@ -221,8 +225,12 @@ export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFin
   const locate = (offset: number): string => `${file}:${lineOf(offsetIn(offset) ?? 0)}`;
   const own = joined.itemsOf(read.id);
   const found = commandWordFindingList(own.commands, locate, joined.variables, own.appended);
+  const { text, escapesExpanded } = joined.reading;
   const findings = found.map((written): Finding => {
-    const { edit, ...finding } = writtenFinding(written, joined.reading.text);
+    const { edit, ...finding } = writtenFinding(
+      overExpandedEscapes(written, text, escapesExpanded),
+      text,
+    );
     const placed = edit === undefined ? undefined : placedEdit(edit, offsetIn);
     const offset = offsetIn(finding.offset) ?? 0;
     return placed === undefined ? { ...finding, offset } : { ...finding, offset, edit: placed };

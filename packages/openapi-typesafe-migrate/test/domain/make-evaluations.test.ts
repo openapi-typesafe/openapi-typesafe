@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { evaluatedAssignments, evaluatedText } from "../../src/domain/make-evaluations.js";
 import { type MakeAssignment, readMakeLines } from "../../src/domain/make-lines.js";
+import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 import { seededRandom } from "../support/seeded-random.js";
 
 /**
@@ -87,10 +89,55 @@ describe("evaluated text", () => {
 
     const { expanded } = evaluatedText(text, readMakeLines(text));
 
+    // By where each range starts, an outer one before the ones inside it.
     expect(expanded.map(({ start, end }) => text.slice(start, end).trim())).toEqual([
+      "X := 1",
       "$(A)",
       "$(value B)",
-      "X := 1",
+    ]);
+  });
+});
+
+describe("eval calls in eval text", () => {
+  // Make expands eval text before eval reads it, so `$$(eval …)` there is a call that eval makes.
+  it.each([
+    ["inline", "$(eval $$(eval gen: ; npx openapi-typescript a.yaml -it))\n"],
+    [
+      "in a template",
+      "define T\n$$(eval gen: ; npx openapi-typescript a.yaml -it)\nendef\n$(eval $(T))\n",
+    ],
+    ["two levels in", "$(eval $$(eval $$$$(eval gen: ; npx openapi-typescript a.yaml -it)))\n"],
+  ])("migrateMakefile renames the generator of an eval call %s", (_, text) => {
+    const migrated = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+
+    expect(migrated.text).toBe(
+      text.replace("openapi-typescript a.yaml -it", "openapi-typesafe a.yaml --immutable"),
+    );
+  });
+
+  it.each([
+    ["$(eval $$(eval gen: ; npx openapi-typescript$$$$$$$$V a.yaml -it))\n", "$$$$$$$$V"],
+    ["$(eval $$(eval gen: ; npx $$$$$$$$(B)openapi-typescript a.yaml -it))\n", "$$$$$$$$(B)"],
+  ])("migrateMakefile names the glued word of a nested eval call as written: %s", (text, glued) => {
+    const migrated = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+
+    const word = glued.endsWith("V") ? `openapi-typescript${glued}` : `${glued}openapi-typescript`;
+    expect(migrated.manualSteps).toEqual([
+      { kind: "old-name-in-command", location: "Makefile:1", word },
+    ]);
+  });
+});
+
+describe("eval text that starts a word with an escaped expansion", () => {
+  // Make's expansion leaves blanks before the `$` that are left; the step still names the run.
+  it.each([
+    "define T\ngen:\n\tnpx $$$$(B)openapi-typescript a.yaml -it\nendef\n$(eval $(T))\n",
+    "$(eval gen: ; npx $$$$(B)openapi-typescript a.yaml -it)\n",
+  ])("migrateMakefile names $$$$(B)openapi-typescript whole: %s", (text) => {
+    const steps = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES).manualSteps;
+
+    expect(steps.map((step) => (step.kind === "old-name-in-command" ? step.word : ""))).toEqual([
+      "$$$$(B)openapi-typescript",
     ]);
   });
 });
