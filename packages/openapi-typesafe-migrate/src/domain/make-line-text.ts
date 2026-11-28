@@ -40,11 +40,14 @@ function isEscaped(text: string, from: number, index: number): boolean {
 
 /** Where the logical line that starts at `start` ends, before `limit`: a `\` continues it. */
 export function logicalLineEnd(text: string, start: number, limit: number): number {
-  let end = text.indexOf(LINE_BREAK, start);
-  while (end !== -1 && end < limit && isEscaped(text, start, end)) {
-    end = text.indexOf(LINE_BREAK, end + 1);
+  // The search stays before `limit`: a search for the next line break ran past it, to the end of
+  // a long line, for each of many eval calls on that line (round 7).
+  for (let at = start; at < limit; at++) {
+    if (text[at] === LINE_BREAK && !isEscaped(text, start, at)) {
+      return at;
+    }
   }
-  return end === -1 || end > limit ? limit : end;
+  return limit;
 }
 
 /** Where the comment of a line starts (a `#` that no backslash escapes), or `end` for none. */
