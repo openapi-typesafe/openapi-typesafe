@@ -1246,12 +1246,24 @@ each fix is on by default (ADR-021).
   of the package, so `$(NM)/openapi-typescript/bin/cli.js`, `./$(NM)/…`, `"$(NM)"/…` and a
   justfile's `{{NM}}/…` give one step of the same kind.
 - **Eval text keeps a glued reference.** Text that `$(eval …)` reads has each `$$` as the `$`
-  make leaves, with blanks that keep the offsets. A run of `$` glued after a name or path
-  character with a closed reference after it becomes one masked unit with it, whatever the
+  make leaves, with blanks that keep the offsets. A run of `$` glued to the text before it (any
+  character but a blank or an operator) becomes one masked unit, with the reference after it
+  when a close of the same kind on its logical line ends one right after it, whatever the
   length of the run (`openapi-typescript$$(V)` is make's `$(V)`, `openapi-typescript$$$$(V)`
-  the recipe's `$$(V)`, which the shell gets as `$(V)`), so the name stays glued and gets the
-  glued-name step instead of a rename. A reference left open masks nothing, so the lines after
-  it are read. A reference that starts a word (`$$(GEN) a.yaml`) is read as before.
+  the recipe's `$$(V)`, `openapi-typescript$$$$V` its `$$V`), so the name stays glued and gets
+  the glued-name step instead of a rename. Make never reads a reference past the end of its
+  logical line, and a close of the other kind or a quoted `)` closes nothing, so a reference
+  left open masks only its run, and the lines after it are read. The closes of all openers are
+  found in one pass per text (`domain/make-reference-closes.ts`), which the make expansions of
+  recipes use too. A reference that starts a word (`$$(GEN) a.yaml`) is read as before.
+  *Regression and fix (round 7).* The first version looked for the close across lines and took
+  any `)` or `}` at the end of the text as one: `echo a$$$$(echo "(")` masked the generator line
+  after it, which then got no rename and no step. It also searched from each run to the end of
+  the text, square work (24.7 s for one line of 32,000 `a$$$$$$$$(V` words). The tests had no
+  open reference before a generator line and no growth case of eval runs; the e5 and e8 forms
+  are tests now, with the growth case "glued eval runs left open on one line". The differential
+  fuzz then found that blanks before a glued run parted `openapi-typescript$$$$V` from its run,
+  so the name was renamed; a glued run is now always masked, and it has tests.
 - **Shell parameters.** A positional parameter is one digit (`$1openapi-typescript` is `$1` and
   then the name) and a special one is one character (`$@`); a variable name runs over name
   characters (`$_openapi` is the variable `_openapi`). A word that starts with a parameter
@@ -1270,6 +1282,47 @@ each fix is on by default (ADR-021).
   report what they name (`commandHoldingWords` in `domain/shell-words.ts`).
   `fileMigrationFor` still keeps each step of one kind, place and text once
   (`domain/unique-steps.ts`), for every reader, as a guard.
+- **One word reader.** Every reader of shell text reads words with one reader
+  (`readWord` in `domain/shell-word-parts.ts`): shell scripts, `package.json` scripts, Makefile
+  and justfile recipes, Dockerfiles, CI files, Compose files and ignored files (with make's
+  operators `=:,{}` as word ends). A command substitution (`$(…)`, `` `…` ``) and a parameter
+  (`${…}`) are part of the word they are written in, with quotes and nested substitutions
+  inside them skipped whole; the commands inside a closed substitution are read on their own
+  (`domain/word-substitutions.ts`). The word decision masks the shell expansions of a word as
+  it masks make's (`maskedWordExpansions`), so `$(X)openapi-typescript`, `${X}…` and
+  `` `X`… `` give the same step, and `openapi-typescript$(V)`, `${V}` and `` `v` `` the same
+  glued step. No reader patches the text of a step: each step is the file's text at the span of
+  its word. A YAML file whose tool replaces a reference (`${{ env.BIN }}`, Compose's `$$BIN`)
+  reads it as `$BIN` padded to the same length (`domain/padded-references.ts`): with blanks
+  where the reference ends its word, and with the expansion mask where text is glued after it,
+  since a blank there parted `${{ env.BIN }}/openapi-typescript` and Compose's
+  `$${X}openapi-typescript` into two words, and the step named the read text. Command lines
+  nested deeper than 16 levels (`$($($(…)))`) are not read as commands, as each level reads its
+  text again.
+- **Recipe lines are read one by one.** Make and just give each logical line of a recipe to a
+  shell of its own, so the tool reads each one on its own (`domain/recipe-lines.ts`). Reading a
+  recipe as one shell text let an unclosed quote in one line (`echo don't`) hide the generator
+  on the lines after it, in rc.16 too.
+- **Work inside built-ins is counted.** The growth test counts, besides blocks and bytes, the
+  code units that string searches scan and copies return and that each regular expression match
+  scans (`test/support/native-work.ts`): a loop that calls `indexOf` to the end of the text at
+  every line runs few blocks, so the block counter did not see it. Each reader has a growth case
+  on adversarial text from a small grammar (unclosed `$(`, `${`, quotes, `$$` runs;
+  `test/support/reader-growth-cases.ts`). They found square scans that the earlier cases missed:
+  `${` heads matched on a copy of the rest of the text, nested quoted substitutions copied at
+  each level, unclosed make references searched to the end of the text, and eval calls joined
+  into the whole text one at a time. A search for `#` by `indexOf` per line, which the block
+  counter passed, now fails on the native count.
+- **Differential fuzz.** `test/support/shell-fuzz.ts` writes seeded generator lines among noise
+  lines into shell scripts, Makefile recipes and eval text, and runs them with real bash and
+  GNU make: make runs each recipe line with a bash whose launchers and substitution commands
+  are functions, with no PATH, so no command of a case runs, and the launchers and missing
+  programs tell what would have run. The tool must report or rename every file that runs the
+  generator, rename only one that runs it by a plain name or path, and name in each step a
+  slice of the file. A seeded run is a test; `shell-fuzz-cli.ts` runs more cases, against a
+  built version too, and compares decisions with an earlier version, where three rules of this
+  amendment make the intended differences (a glued expansion is part of its word, a quoted word
+  is named as written, recipe lines are read one by one).
 - **Known limit: variables are not resolved in paths.** `BIN := node_modules/.bin` with
   `$(BIN)/openapi-typescript` gets a manual step naming the word, not a rename: the tool does
   not substitute a variable's value into a path. Resolving it needs the value at each place,
