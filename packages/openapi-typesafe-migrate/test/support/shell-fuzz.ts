@@ -45,7 +45,7 @@ const NAMES = [GENERATOR, GENERATOR, GENERATOR, "openapi-fetch", ...NEAR_NAMES];
 /** Shell expansions as a shell script writes them; a recipe doubles their `$`. */
 const SHELL_EXPANSIONS = [
   "$(V)",
-  "${V}",
+  `\${V}`,
   "`v`",
   "$(npm bin)",
   "$((1+2))",
@@ -56,7 +56,7 @@ const SHELL_EXPANSIONS = [
   "$V''",
 ];
 /** Make references, written as such in a recipe. */
-const MAKE_REFERENCES = ["$(MV)", "${MV}", "$(call F,x)", "$(strip $(MV))"];
+const MAKE_REFERENCES = ["$(MV)", `\${MV}`, "$(call F,x)", "$(strip $(MV))"];
 const SUFFIXES = ["", "", "", "/x", "@1"];
 const PREFIXES = ["", "", "", "./node_modules/.bin/", "/opt/bin/"];
 const LAUNCHERS = ["npx ", "npx ", "", "pnpm exec ", "chronic npx "];
@@ -69,7 +69,7 @@ const NOISE = [
   "echo $(echo b)",
   "foo `echo x` 'a;b'",
   'sh -c "foo $(echo (x))"',
-  "echo ${V:-(}",
+  `echo \${V:-(}`,
   "x=1; foo \\",
   "  bar",
 ];

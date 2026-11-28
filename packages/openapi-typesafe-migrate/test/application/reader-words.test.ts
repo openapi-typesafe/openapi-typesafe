@@ -94,7 +94,7 @@ const LINES: readonly (readonly [string, string | undefined])[] = [
   ["$(npm bin)/openapi-typescript a.yaml -it", "$(npm bin)/openapi-typescript"],
   ["`npm bin`/openapi-typescript a.yaml -it", "`npm bin`/openapi-typescript"],
   ["foo $(X)openapi-typescript a.yaml -it", "$(X)openapi-typescript"],
-  ["foo ${X}openapi-typescript a.yaml -it", "${X}openapi-typescript"],
+  [`foo \${X}openapi-typescript a.yaml -it`, `\${X}openapi-typescript`],
   ["foo `X`openapi-typescript a.yaml -it", "`X`openapi-typescript"],
   // A quote ends a parameter's name: the variable is X, and the name is glued after it.
   ['foo "$X"openapi-typescript a.yaml -it', '"$X"openapi-typescript'],
@@ -102,7 +102,7 @@ const LINES: readonly (readonly [string, string | undefined])[] = [
   // In single quotes `$X` is text, so the program is named, and it is not the generator.
   ["foo '$X'openapi-typescript a.yaml -it", undefined],
   ["npx openapi-typescript$(V) a.yaml -it", "openapi-typescript$(V)"],
-  ["npx openapi-typescript${V} a.yaml -it", "openapi-typescript${V}"],
+  [`npx openapi-typescript\${V} a.yaml -it`, `openapi-typescript\${V}`],
   ["npx openapi-typescript`v` a.yaml -it", "openapi-typescript`v`"],
   ["foo openapi-fetch$(V)/x", undefined],
   ["foo openapi-fetch`v`/x", undefined],
@@ -126,9 +126,9 @@ describe("a reference that the runner replaces, glued to a name", () => {
 
   // Blanks after the variable the reference is read as once parted it from the name.
   it.each([
-    ["${{ env.BIN }}/openapi-typescript a.yaml -it", "${{ env.BIN }}/openapi-typescript"],
-    ['"${{ env.BIN }}"openapi-typescript a.yaml -it', '"${{ env.BIN }}"openapi-typescript'],
-    ["${{ env.BIN }}openapi-typescript a.yaml -it", "${{ env.BIN }}openapi-typescript"],
+    [`\${{ env.BIN }}/openapi-typescript a.yaml -it`, `\${{ env.BIN }}/openapi-typescript`],
+    [`"\${{ env.BIN }}"openapi-typescript a.yaml -it`, `"\${{ env.BIN }}"openapi-typescript`],
+    [`\${{ env.BIN }}openapi-typescript a.yaml -it`, `\${{ env.BIN }}openapi-typescript`],
   ])("a GitHub workflow names %s whole", (line, word) => {
     expect(migratedLine(workflow, line)).toEqual({ isUnchanged: true, words: [word] });
   });

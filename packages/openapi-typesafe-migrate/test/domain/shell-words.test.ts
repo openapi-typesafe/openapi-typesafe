@@ -60,8 +60,8 @@ describe("shellCommands", () => {
     ['h "$(j k"', [["h", '$(j k"'], ['$(j k"']]],
     // A quote inside a substitution inside a quoted default does not end the default's quotes.
     [
-      'h ${V:-"$(k "}")" a} l',
-      [["h", '${V:-"$(k "}")" a}', "l"], ['$(k "}")', "a"], ['$(k "}")'], ["k", "}"]],
+      `h \${V:-"$(k "}")" a} l`,
+      [["h", `\${V:-"$(k "}")" a}`, "l"], ['$(k "}")', "a"], ['$(k "}")'], ["k", "}"]],
     ],
   ])("shellCommands keeps a substitution in its word and reads its commands: %s", (text, words) => {
     expect(values(text)).toEqual(words);

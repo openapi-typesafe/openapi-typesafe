@@ -25,7 +25,7 @@ const NEAR_MISSES = ["openapi-typescriptx", "xopenapi-typescript", "openapi_type
 const PLAIN = ["foo", "a.yaml", "-it", "--immutable", "x", "node_modules/.bin"];
 const NAMES = [...OLD_NAMES, ...OLD_NAMES, ...NEAR_MISSES, ...PLAIN];
 /** Shell expansions; `{V}` is replaced by a variable name. */
-const SHELL_EXPANSIONS = ["$(V)", "${V}", "`V`", "$(npm bin)", "$((1+2))", "$V", "$1", "$@"];
+const SHELL_EXPANSIONS = ["$(V)", `\${V}`, "`V`", "$(npm bin)", "$((1+2))", "$V", "$1", "$@"];
 const SUFFIXES = ["", "", "/x", "/bin/cli.js", ".cmd", "@1"];
 const PROGRAMS = ["npx", "foo", "chronic", "node", "pnpm exec", "openapi-typescript"];
 const SEPARATORS = [" ; ", " && ", " | ", " || "];
