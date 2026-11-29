@@ -210,6 +210,41 @@ stages, so the first switch and the first deletion are in step 2:
 3. The old code is deleted in the same step.
 4. An independent review round checks the step before the next one starts.
 
+### Step 2 as built
+
+Shell scripts, husky hooks and the command strings of package.json, Deno, Nx, lint-staged and
+simple-git-hooks configs (`migrateCommand`, `migrateCommandLines` in `script-migration.ts`) read
+through the new path:
+
+- `shell-parser/`: a recursive-descent parser for the POSIX subset above. Bash runs nothing of a
+  line with a syntax error, nor after it, so the rest of the text from that line is one
+  `Unread` node; an opener that nothing closes is such an error, and so is nesting past
+  `MAX_PARSE_DEPTH`. Bash parses `$(…)` and `<(…)` with their line, also inside quotes,
+  `${…}` and `$((…))`, so a syntax error there stops that line (`nested-syntax.ts`, each
+  substitution read once); a backquote's script and a here-document body are parsed only when
+  they run. `NAME=(…)` stands only before the command name or after a declaration builtin.
+  `parser-oracles.test.ts` checks the parser against `bash -n` (a syntax error exactly where
+  bash rejects the text) and unbash (every word it finds) on the fuzz scripts.
+- `shell-invocations/`: the InvocationFinder. It visits each simple command and reads the scripts
+  inside its words once, as the old reader did: a substitution's body (the same tokens), a
+  backquote script and an unquoted here-document that a shell runs (derived texts that take
+  escapes off, whose words are named in place), the `-c` word of a shell, a quoted command line
+  that is not the program word, an assignment that holds a command line, and the word of
+  `${NAME:-word}`. Past `MAX_SCRIPT_DEPTH` a script is unread.
+- `shell-policy/`: `decide(word, role)` reads glue on word pieces (text and expansions after
+  quote removal): an expansion glued to the name in the last path segment makes a program that
+  is never renamed and gets a step; single quotes and a backslash keep `$` literal. Each run of
+  unread text that names an original package gets a step. The role tables, the flag findings and
+  the variable reading stay shared with the readers of later steps.
+
+The old decision paths (`programFindings` of command-migration.ts and `unmigratedWordFindings`)
+still serve the YAML, Dockerfile, justfile and make readers, so they stay until step 4; the
+Dockerfile reads its escaped scripts with the old reader until step 3. The shadow test
+(`script-shadow.test.ts`) compares the two paths on the fuzz scripts of two seeds and on the
+fixture scripts and command strings: every changed decision has a step 2 rule of
+`intended-differences.ts`, and bash 5 accepts the new decision. A make recipe prefix (`@npx`) is
+no launcher for the shell; the make reader keeps reading it.
+
 A decision of rc.16 that the tip loses (renamed or reported to nothing) is never an intended
 difference. A loss or a weakened decision (renamed to reported) that the base of the refactor
 already has is a known regression in `test/support/known-regressions.ts`, with its root cause,

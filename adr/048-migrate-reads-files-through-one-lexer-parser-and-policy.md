@@ -142,7 +142,7 @@ the new decision: with the oracles, such a change is a known miss or a bug
 |---|---|---|
 | 0 | this ADR; fuzz grammar with `case`, here-documents and `\| sh`, functions, subshells, `{ }` groups, arrays, `.ONESHELL`, shebang just recipes, nested define and eval, glued forms, escaped `"\$(…)"`, CRLF, unclosed openers; pinned oracles; decision dumps of rc.16 and the tip; one growth case per opener per front-end | the new `${` growth case fails on the tip |
 | 1 | Span, SourceMap, structure index, lexer with part trees, in shadow mode | word boundaries equal the old ones except the listed differences; linear (blocks and native work); mutation-checked |
-| 2 | parser, visitor, policy for `.sh`, `package.json`, deno and nx, husky; decision paths A and B removed | shadow diff equals the list; fuzz against bash 5 and unbash |
+| 2 | parser, visitor, policy for `.sh`, `package.json`, deno and nx, husky; decision paths A and B no longer decide for these readers (their code goes with the last reader that uses it, step 4) | shadow diff equals the list; fuzz against bash 5 and unbash |
 | 3 | YAML, Compose, Dockerfile and just as EmbeddedScript; padding and span repairs deleted | the same, and the CI and Compose fixtures |
 | 4 | make AST, recipes as EmbeddedScript, `.ONESHELL`, eval as expand and parse | GNU make parity, make fuzz, joined sources; memory and growth no worse than now |
 | 5 | ignored files on the same lexer and policy; masks, `decisionValue`, heuristics and JSON deduplication deleted; ADR-015 amended | listed and ignored parity; no dead code |
