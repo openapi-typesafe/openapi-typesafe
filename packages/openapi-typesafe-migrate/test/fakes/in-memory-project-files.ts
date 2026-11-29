@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import type {
   FileProblem,
   FileRead,
@@ -20,6 +21,21 @@ export interface FileProblems {
 }
 
 /**
+ * With RECORD_PROJECTS set to a file, each project a test builds is added to it as a JSON line,
+ * so the decisions of two versions of the tool can be compared on every fixture (ADR-048 step 0,
+ * test/support/fixture-decisions.ts). Tests do not set it.
+ */
+function recordProject(
+  files: Readonly<Record<string, string>>,
+  unlisted: Readonly<Record<string, string>>,
+): void {
+  const record = process.env.RECORD_PROJECTS;
+  if (record !== undefined && record !== "") {
+    appendFileSync(record, `${JSON.stringify({ files, unlisted })}\n`);
+  }
+}
+
+/**
  * A project tree in memory; `written` records every write in order. `unlisted` files are on
  * disk but not in the listing, as a file that `.gitignore` names.
  */
@@ -37,6 +53,7 @@ export class InMemoryProjectFiles implements ProjectFiles {
     unlisted: Readonly<Record<string, string>> = {},
   ) {
     this.files = new Map(Object.entries(files));
+    recordProject(files, unlisted);
     this.#skipped = skipped;
     this.#problems = problems;
     this.#unlisted = new Map(Object.entries(unlisted));

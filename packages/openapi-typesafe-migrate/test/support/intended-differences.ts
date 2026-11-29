@@ -19,10 +19,19 @@ type Rule = `ADR-${string}: ${string}`;
 const DECISION_RULES: readonly (readonly [Rule, RegExp])[] = [
   [
     "ADR-015: an expansion glued to a name is part of its word",
-    /[\w)}`.-](?:\$\$*[({]|`)|[)}`][\w.-]/,
+    /[\w)}`.-](?:\$\$*[({]|`)|[)}`][\w.-]|[\w"'](?:\\?\$+\w|\\\$\()|-typescript["']\$/,
+  ],
+  ["ADR-015: a path that names the folder of an old package is reported", /\/openapi-typescript\//],
+  [
+    "ADR-048: a just recipe with a shell shebang is read line by line until step 3",
+    /#!\/usr\/bin\/env bash/,
   ],
   ["ADR-015: a quoted word is named as written", /["'][^\n]*openapi-/],
   ["ADR-015: recipe lines are read one by one", /\techo don't/],
+  [
+    "ADR-015: the files a Makefile includes, listed or ignored, are read, and their values decide",
+    /^-?include /m,
+  ],
 ];
 
 const UNEXPLAINED = "UNEXPLAINED";
