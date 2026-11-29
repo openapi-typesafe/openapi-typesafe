@@ -1,0 +1,228 @@
+# Migration tool: how files are read
+
+Status: decided on 2026-11-29, being built on the branch `refactor/migrate-parser`.
+Applies to `packages/openapi-typesafe-migrate`. Every change to how this package reads files
+must follow this document. A change that breaks a rule here needs an ADR.
+
+Related decisions: [ADR-015](../../adr/015-migration-tool-parser.md) (what the tool reads and
+changes), [ADR-003](../../adr/003-dependency-policy.md) (dependencies),
+[ADR-034](../../adr/034-what-semver-covers-in-1x.md) (the tool's output is not a 1.x contract).
+
+## Why the design changes
+
+The tool renames the old packages and the `openapi-typescript` command in shell scripts,
+package.json scripts, Makefiles, justfiles, Dockerfiles, CI files, compose files and other files.
+If a change is not safe, it lists a manual step that names the word as written in the file.
+
+Eight review rounds in a row found new regressions in the newest code. The cause was the design,
+not single bugs:
+
+- **No syntax tree.** Make, just, YAML and eval text were turned into text of the same length:
+  references became masks or blanks. Words were then decided by string rules on that masked text.
+- **About 16 scanners.** Each one decided on its own where quotes, brackets and words end. There
+  were 9 bracket matchers, 13 places that rewrote text, and 4 functions that repaired spans
+  afterwards.
+- **Copies of one rule.** "This word names an old package" was written 4 times. One word went
+  through two decision paths that read it in different forms.
+
+Each regression class came straight from one of these choices:
+
+| Regression class | Design cause |
+|---|---|
+| Masks shown in step text | Steps were cut from masked text; each rewrite needed its own span repair |
+| Glued forms missed (`"$BIN"openapi-typescript`, `$(X)openapi-typescript`) | Words had no parts, so glue was guessed with string searches |
+| Quadratic time on unclosed `${`, `$((`, `A=(` | No index of matching closes; each opener scanned to the end of the text |
+| Readers giving different answers | Each reader had its own copy of the word rules |
+| `.ONESHELL` recipes read line by line | No recipe node that could carry the mode |
+| `case x in x)` closing a `$(` | Any `)` closed the innermost opener |
+
+## The design
+
+The tool reads files the way a compiler does. Each layer has one job, and the rules live in one
+place.
+
+```mermaid
+flowchart TD
+    F[File text: Source] --> FE{Front-end per format}
+    FE -->|Makefile| MK[Make parser: AST]
+    FE -->|justfile, Dockerfile, CI YAML, compose, package.json, scripts| EX[Extract embedded shell]
+    MK -->|recipes, line or whole mode; eval expanded with a SourceMap| ES[EmbeddedScript list]
+    EX --> ES
+    ES --> LX[Shell lexer: close index, then words as part trees]
+    LX --> PS[Shell parser: POSIX subset AST]
+    PS --> VI[InvocationFinder: one visitor]
+    VI --> PO[Policy: decide word, role, variables]
+    PO -->|Rename span| PA[Patches keyed by span]
+    PO -->|Step kind, span| ST[Steps: Source.slice span]
+    PO -->|Ignore| X[Nothing]
+    PA --> AP[applyTextEdits, once]
+```
+
+### Model
+
+```mermaid
+classDiagram
+    class Source {
+      text
+      path
+    }
+    class Span {
+      start
+      end
+    }
+    class SourceMap {
+      toSource(offset) Span
+      compose(other) SourceMap
+    }
+    class EmbeddedScript {
+      text
+      map: SourceMap
+      dialect
+      holes: Hole[]
+      mode: line | whole
+    }
+    class Hole {
+      kind: make ref, just, CI expression, compose variable
+      span: Span
+      value?
+    }
+    class Word {
+      span: Span
+      parts: Part[]
+    }
+    class Part {
+      <<union>>
+      Literal
+      SingleQuoted
+      DoubleQuoted
+      Escape
+      Param
+      Subst
+      Arith
+      Backquote
+      Hole
+    }
+    EmbeddedScript --> SourceMap
+    EmbeddedScript --> Hole
+    Word --> Part
+    Word --> Span
+    SourceMap --> Source
+```
+
+- **Source** is the file text. It is the only text that edits and steps are cut from.
+- **Span** is always a pair of offsets into Source.
+- **SourceMap** maps offsets of a derived text back to Source. Maps compose. Quote removal,
+  `$$` unescaping, eval expansion and YAML de-indenting each build one.
+- **EmbeddedScript** is shell text found inside another format, with its map, its holes and its
+  mode: `line` for normal recipes, `whole` under `.ONESHELL` and in shebang just recipes.
+- **Hole** is a construct of the outer format inside the shell text, such as a make reference, a
+  just `{{ }}`, a CI `${{ }}` or a compose variable. It is a part of a word, not a mask.
+
+### Layers
+
+1. **Shell lexer, linear by construction.** The first pass builds a close index with one
+   quote-aware stack. For every `$(`, `${`, `$((`, backquote, quote and `A=(` it records the
+   matching close, or "unclosed". The second pass emits words as part trees. No character is ever
+   replaced.
+2. **Shell parser.** A recursive-descent parser for a POSIX subset: lists, pipelines, simple
+   commands, subshells, `{ }` groups, functions, `if`, `while`, `for`, `case` with parsed
+   patterns, heredocs attached to their command, and arrays. Past a depth limit it returns an
+   `Unread` node. The policy turns that into a step, never into silence. Nested scripts are parsed
+   once, when first needed.
+3. **Make parser.** It builds an AST of logical lines, assignments, rules with recipes,
+   conditionals, `define`, `include` and `.ONESHELL`. Make text is a list of `Literal`,
+   `DollarEscape`, `Ref` and `Call` parts. `$(eval …)` is expanded, then parsed again with a
+   SourceMap. The existing value history, include closure, remade files and wildcard handling stay.
+4. **Front-ends.** One per format. A front-end only returns `EmbeddedScript[]`. The Dockerfile and
+   compose exec forms return words that are already split.
+5. **InvocationFinder.** One visitor over the shell AST. It finds commands through the existing
+   launcher and role tables.
+6. **Policy.** One pure function, `decide(word, role, variables)`. It returns `Rename(span)`,
+   `Step(kind, span)` or `Ignore`. Glue rules are written on word parts, not on strings. This is
+   the only place where rename and step rules live.
+7. **Patches.** Edits are keyed by span; two edits that overlap become a step. They are applied
+   once by `applyTextEdits`. A step's text is always `Source.slice(span)`.
+
+### What becomes impossible by construction
+
+- **A mask in step text.** No masked text exists, and steps are cut only from Source.
+- **Readers that disagree.** All readers share one lexer, one parser and one policy.
+- **Quadratic scans on openers.** Every close is found once, through the close index.
+- **Silent misses past the depth limit.** A text that is not read becomes a step.
+- **Span drift after a rewrite.** All derived text carries a SourceMap.
+
+### Build or reuse
+
+Both parsers are written in this repository. They are about 1,200 to 1,600 lines for shell, and
+about 1,500 for make on top of the make modules that stay. The npm options did not fit (checked on
+2026-11-29):
+
+| Package | Why not as a runtime dependency |
+|---|---|
+| `unbash` | Young (v6 in nine months, one maintainer), stack overflow on 500 nested `"$(`, no holes. Used **only as a test oracle** (devDependency) |
+| `sh-syntax` | 4.4 MB WASM, async: too heavy for a tool run with `npx` |
+| `tree-sitter-bash` | Native addon |
+| `web-tree-sitter` | 4.7 MB, async |
+| `mvdan-sh` | Deprecated |
+| `bash-parser` | No release since 2022 |
+| Make parsers on npm | Not maintained |
+
+A tool that reads every file of a repository should not depend on a young parser from one
+maintainer (ADR-003).
+
+## How the change is made without regressions
+
+The new code grows next to the old code, behind the same public API: `migrateCommand`,
+`migrateCommandLines`, `migrateMakefile`, `migrateJustfile`, `migrateDockerfile`,
+`migrateYamlCommands`, the ignored-file reader and the CLI.
+
+```mermaid
+flowchart LR
+    S0[0. ADR, fuzz grammar, oracles, decision dumps, growth cases] --> S1[1. Span, SourceMap, close index, lexer]
+    S1 --> S2[2. Parser, visitor, policy for scripts and package.json]
+    S2 --> S3[3. YAML, compose, Dockerfile, justfile]
+    S3 --> S4[4. Make AST, .ONESHELL, eval]
+    S4 --> S5[5. Ignored files; delete masks and heuristics]
+```
+
+Each step goes through the same four stages:
+
+1. The new path runs in **shadow mode** in the tests. Its output is compared with the old output,
+   and every difference must be on the list in `test/support/intended-differences.ts`. Each entry
+   on that list names the rule it follows.
+2. The production path switches to the new code.
+3. The old code is deleted in the same step.
+4. An independent review round checks the step before the next one starts.
+
+The oracles are:
+
+- the old implementation, compared in shadow mode;
+- the published 1.0.0-rc.16 and rc.15, through the fuzz command line;
+- bash 5 and GNU make 4.4.1, pinned in Linux CI (macOS `/bin/bash` 3.2 is not used as an oracle);
+- `unbash`, for command boundaries only.
+
+Every step must pass these gates:
+
+- the seeded differential fuzz against the oracles finds no problems;
+- one growth test per opener and per front-end is linear, counting both V8 blocks and the work
+  done inside built-ins such as `indexOf`, `slice` and regular expressions;
+- mutation testing passes: mutants are built, the baseline passes first, and only assertion
+  failures count as kills;
+- the GNU make parity tests pass;
+- coverage of the new domain modules is at least 90%.
+
+## What stays
+
+These parts are sound, and the new design reuses them:
+
+- the ports and adapters: the TypeScript and YAML parsers behind ports, in-place JSON and YAML edits
+  by offset, and the dependency-cruiser rules;
+- file safety: `git ls-files`, `unlisted-files.ts` and `bounded-tasks`;
+- the make semantics: value history, include closure, remade files, wildcards, called makefiles
+  and joined sources;
+- the policy tables: command launchers, command roles, package names, flag renames, argument
+  findings, version specs, and the manifest and catalog migrations;
+- the core lexer rules (`shell-word-parts`, the stack in `substitution-scan`, `here-documents`),
+  `word-places` and `applyTextEdits`;
+- all test infrastructure: the fuzz against bash and make, the growth counters, the regex
+  complexity check, the mutation runner and the GNU make parity tests.
