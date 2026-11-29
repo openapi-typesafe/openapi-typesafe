@@ -124,7 +124,10 @@ with its root cause, a witness and the step that closes it, and that list is emp
 The one exception is a report of rc.16 that GNU make 4 does not confirm: when no goal of the
 Makefile runs the generator, with its included files and remade-file rules, the report was a
 false positive. Such a case is listed by itself (`make-false-positives.json`) and checked with
-make in the oracle job. Of the 135 reports lost after an `include`, make confirms none.
+make in the oracle job. Of the 135 reports lost after an `include`, make confirms none; without
+its include lines rc.16 decided nothing for each of these files too. No rule calls a change
+intended where bash or make rejects the new decision: with the oracles, such a change is a known
+miss or a bug (`test/support/checked-changes.ts`).
 
 | Step | Content | Gate |
 |---|---|---|

@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { DecisionChange } from "./intended-differences.js";
-import { FUZZ_KINDS, fuzzCases } from "./shell-fuzz.js";
+import { FUZZ_KINDS, type FuzzCase, fuzzCases } from "./shell-fuzz.js";
 
 /**
  * The decisions that differ between the dumps of rc.16 and of the tip (ADR-048 step 0), from
@@ -104,7 +104,7 @@ const pair = (old: FileDecision | FuzzLine, current: FileDecision | FuzzLine) =>
 export function fuzzChanges(
   oldPath = join(DUMPS, "fuzz-rc16.jsonl"),
   newPath = join(DUMPS, "fuzz-tip.jsonl"),
-): (DecisionChange & { readonly index: number })[] {
+): (DecisionChange & { readonly index: number; readonly fuzz: FuzzCase })[] {
   const key = (line: FuzzLine): string => `${line.kind}#${line.index}`;
   const oldLines = new Map(linesOf<FuzzLine>(oldPath).map((line) => [key(line), line]));
   const newLines = new Map(linesOf<FuzzLine>(newPath).map((line) => [key(line), line]));
@@ -116,7 +116,7 @@ export function fuzzChanges(
         return [];
       }
       const base = { kind, index, path: fuzz.path, text: fuzz.text, projectText: fuzz.text };
-      return [{ ...base, isOldRunEmpty: false, ...pair(old, current) }];
+      return [{ ...base, fuzz, isOldRunEmpty: false, ...pair(old, current) }];
     }),
   );
 }

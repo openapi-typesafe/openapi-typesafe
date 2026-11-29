@@ -216,7 +216,8 @@ already has is a known regression in `test/support/known-regressions.ts`, with i
 a witness and the step that closes it; that list must be empty when the refactor merges. A lost
 report that GNU make does not confirm (no goal of the Makefile runs the generator) was a false
 positive of rc.16: each such case is listed in `decision-dumps/make-false-positives.json` and
-`make-false-positives.test.ts` checks it with make in the oracle job. The
+`make-false-positives.test.ts` checks it with make in the oracle job. With the oracles, a rule
+never explains a change whose new decision bash or make rejects (`checked-changes.ts`). The
 broken fuzz properties of the current readers are known misses in `test/support/known-misses.ts`,
 each keyed to the generator command or the noise line that shows it.
 

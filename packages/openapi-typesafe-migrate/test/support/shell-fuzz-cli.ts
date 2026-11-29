@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 import { BASH5 } from "./bash-oracle.js";
+import { explainCheckedChange } from "./checked-changes.js";
 import { MAKE } from "./gnu-make.js";
-import { explainDecisionChange } from "./intended-differences.js";
 import { knownOldReaderMiss } from "./known-misses.js";
 import { FUZZ_KINDS, type FuzzCase, fuzzCases } from "./shell-fuzz.js";
 import { brokenProperties, oraclePrograms, type ToolResult } from "./shell-fuzz-oracle.js";
@@ -108,7 +108,7 @@ for (const [index, kind] of FUZZ_KINDS.entries()) {
       const baseline = commandResult(values.baseline, fuzz);
       const [old, current] = [decision(baseline), decision(tool)];
       if (old !== current) {
-        const rule = explainDecisionChange({
+        const change = {
           ...fuzz,
           old,
           new: current,
@@ -116,7 +116,8 @@ for (const [index, kind] of FUZZ_KINDS.entries()) {
           newWords: tool.words,
           projectText: fuzz.text,
           isOldRunEmpty: false,
-        });
+        };
+        const rule = await explainCheckedChange(change, { fuzz, oracle, tool });
         const key = `${old} -> ${current}: ${rule}`;
         differences.set(key, (differences.get(key) ?? 0) + 1);
       }
