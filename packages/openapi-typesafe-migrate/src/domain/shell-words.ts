@@ -234,6 +234,13 @@ export const openHeredocs = (line: string): readonly PendingHeredoc[] =>
   topLevelCommands(line, 0).pending;
 
 /**
+ * The words of the commands that `text` itself holds, as the old reader splits them. The shadow
+ * test of ADR-048 step 1 compares the new lexer's word boundaries with these; step 2 deletes it.
+ */
+export const topLevelWords = (text: string): ShellWord[] =>
+  topLevelCommands(text, 0).commands.flat();
+
+/**
  * The simple commands that `text` itself holds, without those that its words or here-documents
  * hold: whether a text is one command line is a matter of its own operators, so a quoted word
  * with a blank in it (`-o "${{ github.workspace }}/a.ts"`) keeps it one.

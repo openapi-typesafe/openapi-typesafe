@@ -1,0 +1,244 @@
+import { afterWord, endClause, endsPattern, opensPattern } from "./case-clauses.js";
+import { bodiesEnd, delimiterOf } from "./heredoc-lines.js";
+import {
+  type CodeFrame,
+  closeFrame,
+  codeFrame,
+  openExpansion,
+  openFrame,
+  type Scanner,
+} from "./scanner.js";
+import { OPENER } from "./structure-index.js";
+
+/**
+ * The steps of the structure scan where commands are read (POSIX 2.3, 2.4, 2.9): words, the
+ * operators between them, comments, here-documents, subshells, array lists and `case` patterns.
+ * The scan tracks just enough of the words to know a reserved word, an array head and a
+ * here-document delimiter.
+ */
+
+const BLANKS: ReadonlySet<string> = new Set([" ", "\t", "\r"]);
+const BACKSLASH = "\\";
+const LINE_BREAK = "\n";
+const CARRIAGE_RETURN = "\r";
+const COMMENT = "#";
+const DOLLAR = "$";
+const SINGLE_QUOTE = "'";
+const DOUBLE_QUOTE = '"';
+const PAREN_OPEN = "(";
+const PAREN_CLOSE = ")";
+const SEMICOLON = ";";
+const AMPERSAND = "&";
+const HEREDOC = "<<";
+const HERE_STRING = "<<<";
+const STRIP_TABS = "-";
+const LIST_OPERATORS: ReadonlySet<string> = new Set([SEMICOLON, AMPERSAND, "|"]);
+const REDIRECTIONS: ReadonlySet<string> = new Set(["<", ">"]);
+/** The longest reserved word the scan looks for (`while`, `until`). */
+const MAX_RESERVED_LENGTH = 5;
+/** Reserved words after which a command name stands (POSIX 2.4). */
+const COMMAND_PREFIXES: ReadonlySet<string> = new Set([
+  "then",
+  "do",
+  "else",
+  "elif",
+  "if",
+  "while",
+  "until",
+  "!",
+  "{",
+  "time",
+]);
+
+/** Starts or extends the word at `pos`; `isPlainChar` says whether this character is plain. */
+export function extendWord(frame: CodeFrame, pos: number, isPlainChar: boolean): void {
+  if (frame.wordStart === -1) {
+    frame.wordStart = pos;
+    frame.isPlain = isPlainChar;
+  } else {
+    frame.isPlain &&= isPlainChar;
+  }
+}
+
+/** Ends the word being read: a here-document delimiter, a reserved word, or a word. */
+function endWord(scanner: Scanner, frame: CodeFrame): void {
+  const { wordStart } = frame;
+  if (wordStart === -1) {
+    return;
+  }
+  const { text, pos } = scanner;
+  if (frame.delimiter !== undefined) {
+    const delimiter = delimiterOf(text.slice(wordStart, pos));
+    frame.pending.push({ delimiter, isTabStripped: frame.delimiter.isTabStripped });
+    frame.delimiter = undefined;
+  } else {
+    const isShort = frame.isPlain && pos - wordStart <= MAX_RESERVED_LENGTH;
+    const plain = isShort ? text.slice(wordStart, pos) : undefined;
+    afterWord(frame.cases, plain, frame.isCommandStart);
+    frame.isCommandStart = plain !== undefined && COMMAND_PREFIXES.has(plain);
+  }
+  frame.wordStart = -1;
+  frame.isPlain = true;
+}
+
+const isNameStart = (char: string): boolean => /[A-Za-z_]/.test(char);
+const isNameChar = (char: string): boolean => /\w/.test(char);
+
+/** Whether the text from `start` to `end` is `NAME=` or `NAME+=`, the head of an array. */
+function isArrayHead(text: string, start: number, end: number): boolean {
+  if (text[end - 1] !== "=" || !isNameStart(text[start] ?? "")) {
+    return false;
+  }
+  const nameEnd = text[end - 2] === "+" ? end - 2 : end - 1;
+  for (let index = start + 1; index < nameEnd; index++) {
+    if (!isNameChar(text[index] as string)) {
+      return false;
+    }
+  }
+  return nameEnd > start;
+}
+
+/** A backslash: a line continuation, which the shell removes, or an escape in a word. */
+function escapeStep(scanner: Scanner, frame: CodeFrame): void {
+  const { text, pos } = scanner;
+  if (text[pos + 1] === LINE_BREAK) {
+    scanner.pos += 2;
+  } else if (text[pos + 1] === CARRIAGE_RETURN && text[pos + 2] === LINE_BREAK) {
+    scanner.pos += 3;
+  } else {
+    extendWord(frame, pos, false);
+    scanner.pos = Math.min(pos + 2, scanner.end);
+  }
+  scanner.pos = Math.min(scanner.pos, scanner.end);
+}
+
+/** A line break: it ends the word, and the bodies of the line's here-documents follow it. */
+function lineBreakStep(scanner: Scanner, frame: CodeFrame): void {
+  endWord(scanner, frame);
+  frame.delimiter = undefined;
+  frame.isCommandStart = true;
+  const { pos } = scanner;
+  if (frame.pending.length === 0) {
+    scanner.pos++;
+    return;
+  }
+  const bodies = bodiesEnd(scanner.text, pos + 1, scanner.end, frame.pending);
+  scanner.index.record(pos, OPENER.HEREDOC_BODIES);
+  if (bodies.isClosed) {
+    scanner.index.close(pos, bodies.end);
+  }
+  frame.pending.length = 0;
+  scanner.pos = bodies.end;
+}
+
+/** A `(`: a pattern list's opener, an array list, or a subshell. */
+function openParenStep(scanner: Scanner, frame: CodeFrame): void {
+  const { text, pos } = scanner;
+  if (frame.wordStart === -1 && opensPattern(frame.cases)) {
+    scanner.pos++;
+  } else if (frame.wordStart !== -1 && frame.isPlain && isArrayHead(text, frame.wordStart, pos)) {
+    const list = codeFrame(pos, true);
+    list.isCommandStart = false;
+    openFrame(scanner, list, OPENER.ARRAY_LIST, 1);
+  } else {
+    endWord(scanner, frame);
+    openFrame(scanner, codeFrame(pos, true), OPENER.SUBSHELL, 1);
+  }
+}
+
+/** A `)`: the end of a pattern list, or the close of this frame. */
+function closeParenStep(scanner: Scanner, frame: CodeFrame): void {
+  endWord(scanner, frame);
+  if (endsPattern(frame.cases)) {
+    frame.isCommandStart = true;
+    scanner.pos++;
+  } else if (frame.isClosedByParen) {
+    closeFrame(scanner, 1);
+    const outer = scanner.stack.at(-1);
+    if (outer?.type === "code" && scanner.index.kindAt(frame.opener) === OPENER.SUBSHELL) {
+      outer.isCommandStart = false;
+    }
+  } else {
+    scanner.pos++;
+  }
+}
+
+/** `;`, `&`, `|`, and `;;`, `;&`, `;;&`, which end a clause of a `case`. */
+function listOperatorStep(scanner: Scanner, frame: CodeFrame): void {
+  endWord(scanner, frame);
+  const { text, pos } = scanner;
+  frame.isCommandStart = true;
+  if (text[pos] === SEMICOLON && (text[pos + 1] === SEMICOLON || text[pos + 1] === AMPERSAND)) {
+    endClause(frame.cases);
+    const isLong = text[pos + 1] === SEMICOLON && text[pos + 2] === AMPERSAND;
+    scanner.pos = Math.min(pos + (isLong ? 3 : 2), scanner.end);
+  } else {
+    scanner.pos++;
+  }
+}
+
+/** `<`, `>`: a process substitution, a here-document or here-string, or a redirection. */
+function redirectionStep(scanner: Scanner, frame: CodeFrame): void {
+  const { text, pos } = scanner;
+  if (text[pos + 1] === PAREN_OPEN && pos + 1 < scanner.end) {
+    extendWord(frame, pos, false);
+    openFrame(scanner, codeFrame(pos, true), OPENER.PROCESS_SUBST, 2);
+    return;
+  }
+  endWord(scanner, frame);
+  if (text.startsWith(HERE_STRING, pos)) {
+    scanner.pos += HERE_STRING.length;
+  } else if (text.startsWith(HEREDOC, pos)) {
+    const isTabStripped = text[pos + HEREDOC.length] === STRIP_TABS;
+    frame.delimiter = { isTabStripped };
+    scanner.pos += HEREDOC.length + (isTabStripped ? 1 : 0);
+  } else {
+    scanner.pos++;
+  }
+  scanner.pos = Math.min(scanner.pos, scanner.end);
+}
+
+/** A character of a word: a quote, an expansion, or a plain character. */
+function wordStep(scanner: Scanner, frame: CodeFrame): void {
+  const { text, pos } = scanner;
+  const char = text[pos] as string;
+  const next = text[pos + 1];
+  const isQuote = char === SINGLE_QUOTE || char === DOUBLE_QUOTE;
+  extendWord(frame, pos, !isQuote && char !== DOLLAR && char !== "`");
+  if (char === SINGLE_QUOTE) {
+    openFrame(scanner, { type: "single", opener: pos }, OPENER.SINGLE_QUOTE, 1);
+  } else if (char === DOUBLE_QUOTE) {
+    openFrame(scanner, { type: "double", opener: pos }, OPENER.DOUBLE_QUOTE, 1);
+  } else if (char === DOLLAR && next === SINGLE_QUOTE && pos + 1 < scanner.end) {
+    openFrame(scanner, { type: "ansi", opener: pos }, OPENER.ANSI_C_QUOTE, 2);
+  } else if (char === DOLLAR && next === DOUBLE_QUOTE && pos + 1 < scanner.end) {
+    openFrame(scanner, { type: "double", opener: pos }, OPENER.DOUBLE_QUOTE, 2);
+  } else if (!openExpansion(scanner)) {
+    scanner.pos++;
+  }
+}
+
+/** One step where commands are read. */
+export function codeStep(scanner: Scanner, frame: CodeFrame): void {
+  const char = scanner.text[scanner.pos] as string;
+  if (BLANKS.has(char)) {
+    endWord(scanner, frame);
+    scanner.pos++;
+  } else if (char === BACKSLASH) {
+    escapeStep(scanner, frame);
+  } else if (char === LINE_BREAK) {
+    lineBreakStep(scanner, frame);
+  } else if (char === COMMENT && frame.wordStart === -1) {
+    openFrame(scanner, { type: "comment", opener: scanner.pos }, OPENER.COMMENT, 1);
+  } else if (char === PAREN_OPEN) {
+    openParenStep(scanner, frame);
+  } else if (char === PAREN_CLOSE) {
+    closeParenStep(scanner, frame);
+  } else if (LIST_OPERATORS.has(char)) {
+    listOperatorStep(scanner, frame);
+  } else if (REDIRECTIONS.has(char)) {
+    redirectionStep(scanner, frame);
+  } else {
+    wordStep(scanner, frame);
+  }
+}

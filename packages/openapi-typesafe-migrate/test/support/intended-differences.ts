@@ -1,8 +1,12 @@
+import type { WordPart } from "../../src/domain/shell-lexer/word-parts.js";
+import type { BoundaryContext } from "./lexer-shadow.js";
+import { allParts } from "./lexer-shadow.js";
 import type { FuzzCase } from "./shell-fuzz.js";
 
 /**
  * The differences that a rule decides on purpose (ADR-048): each entry names the rule it follows.
  * - `DECISION_RULES`: decisions of the tip that differ from rc.16 (ADR-015 rules).
+ * - `LEXER_BOUNDARY_RULES`: word boundaries of the new lexer that differ from the old reader's.
  * - `KNOWN_OLD_READER_MISSES`: broken fuzz properties of the current readers, each with the
  *   step of ADR-048 that removes it; a listed miss that no fuzz case shows any more fails the
  *   fuzz test, so the list shrinks with each step.
@@ -76,7 +80,7 @@ export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
     property: FALSE_RENAME,
     text: /\$+\{V(?:$| ;)/m,
     kinds: ["script", "oneshell", "just-shebang", "nested"],
-    witness: scriptWitness("echo ${V\nnpx openapi-typescript a.yaml -it\n"),
+    witness: scriptWitness(`echo \${V\nnpx openapi-typescript a.yaml -it\n`),
   },
   {
     rule: "ADR-048: a recipe under .ONESHELL is one EmbeddedScript in whole mode",
@@ -131,3 +135,67 @@ export function knownOldReaderMiss(fuzz: FuzzCase, problem: string): string | un
   );
   return miss === undefined ? undefined : ruleOf(miss);
 }
+
+const HEREDOC_OPERATORS: ReadonlySet<string> = new Set(["<<", "<<-"]);
+const wordText = ({ text, word }: BoundaryContext): string =>
+  word === undefined ? "" : text.slice(word.span.start, word.span.end);
+const partsOf = (context: BoundaryContext): WordPart[] => allParts(context.word?.parts ?? []);
+const bodyText = (context: BoundaryContext, part: WordPart): string =>
+  "body" in part ? context.text.slice(part.body.start, part.body.end) : "";
+
+/** The rules that make a word boundary of the new lexer differ from the old reader's. */
+const LEXER_BOUNDARY_RULES: readonly (readonly [Rule, (context: BoundaryContext) => boolean])[] = [
+  [
+    "ADR-048: an opener that nothing closes runs to the end of its text",
+    (context) => partsOf(context).some((part) => "isClosed" in part && !part.isClosed),
+  ],
+  [
+    "ADR-048: the structure scan reads case patterns, so their ) closes no $(",
+    (context) =>
+      partsOf(context).some(
+        (part) => part.kind === "subst" && /\bcase\b/.test(bodyText(context, part)),
+      ),
+  ],
+  [
+    "ADR-048: a here-document delimiter is a word of its command (POSIX 2.7.4)",
+    ({ previous }) => previous?.kind === "operator" && HEREDOC_OPERATORS.has(previous.operator),
+  ],
+  [
+    "ADR-048: a line continuation inside a word joins it (POSIX 2.2.1)",
+    (context) => /\\\r?\n/.test(wordText(context)),
+  ],
+  [
+    "ADR-048: a # comment inside $(…) ends at its line break, not at a )",
+    (context) =>
+      partsOf(context).some(
+        (part) => part.kind === "subst" && /(?:^|\s)#/.test(bodyText(context, part)),
+      ),
+  ],
+  [
+    "ADR-048: a process substitution <(…) or >(…) is one part of its word",
+    (context) => partsOf(context).some((part) => part.kind === "subst" && part.isProcess),
+  ],
+  [
+    "ADR-048: in $'…' a backslash escapes the quote",
+    ({ earlier }) =>
+      allParts(earlier.flatMap((word) => word.parts)).some(
+        (part) => part.kind === "single-quoted" && part.isAnsiC,
+      ),
+  ],
+  [
+    `ADR-048: quotes inside \${…} pair on their own, also inside double quotes`,
+    (context) =>
+      partsOf(context).some(
+        (part) => part.kind === "param" && /["']/.test(bodyText(context, part)),
+      ),
+  ],
+];
+
+/** The rule that explains a word boundary that differs from the old reader, or UNEXPLAINED. */
+export const lexerBoundaryRule = (context: BoundaryContext): string =>
+  LEXER_BOUNDARY_RULES.find(([, explains]) => explains(context))?.[0] ?? UNEXPLAINED;
+
+/** The names of the rules of `LEXER_BOUNDARY_RULES`. */
+export const LEXER_BOUNDARY_RULE_NAMES: readonly Rule[] = LEXER_BOUNDARY_RULES.map(
+  ([rule]) => rule,
+);

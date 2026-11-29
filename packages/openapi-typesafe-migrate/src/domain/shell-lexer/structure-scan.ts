@@ -1,0 +1,84 @@
+import { MigrationBugError } from "../migration-bug.js";
+import type { Span } from "../source/span.js";
+import { codeStep, extendWord } from "./code-frame.js";
+import { quotedStep } from "./quoted-frames.js";
+import { codeFrame, type Scanner } from "./scanner.js";
+import { OPENER, StructureIndex } from "./structure-index.js";
+
+/**
+ * Pass 1 of the shell lexer (ADR-048): one scan from left to right with one stack of frames
+ * (code, double quotes, single quotes, ANSI-C quotes, backquotes, `${…}`, `$((…))`, comments)
+ * that records, for each opener, where its piece ends. Every step reads at least one character
+ * and never goes back, so the work is linear in the text whatever nests or stays unclosed. An
+ * opener that nothing closes runs to the end of the scan, as the shell reads to the end of its
+ * input looking for the close and runs none of it.
+ */
+
+/** What a scan reads: a span of a text, and the holes in it that another tool fills. */
+export interface ScanInput {
+  readonly text: string;
+  /** The span scanned; the whole text by default. */
+  readonly span?: Span;
+  /** Spans that another tool fills before the shell reads the text, in order, not overlapping. */
+  readonly holes?: readonly Span[];
+}
+
+/** Checks that the holes are in order, apart, and inside the scanned span. */
+function checkHoles(holes: readonly Span[], span: Span): void {
+  let previousEnd = span.start;
+  for (const hole of holes) {
+    if (hole.start < previousEnd || hole.end > span.end || hole.end <= hole.start) {
+      throw new MigrationBugError(
+        `holes overlap or leave the text at [${hole.start}, ${hole.end})`,
+      );
+    }
+    previousEnd = hole.end;
+  }
+}
+
+/** Reads the hole at the scan's place: it is part of the word around it, and opaque. */
+function readHole(scanner: Scanner, hole: Span): void {
+  const frame = scanner.stack.at(-1);
+  if (frame?.type === "code") {
+    extendWord(frame, hole.start, false);
+  }
+  scanner.index.record(hole.start, OPENER.HOLE);
+  scanner.index.close(hole.start, hole.end);
+  scanner.pos = hole.end;
+}
+
+/** The structure index of a shell text (structure-index.ts). */
+export function scanStructure(input: ScanInput): StructureIndex {
+  const span = input.span ?? { start: 0, end: input.text.length };
+  const holes = input.holes ?? [];
+  checkHoles(holes, span);
+  const scanner: Scanner = {
+    text: input.text,
+    end: span.end,
+    pos: span.start,
+    stack: [codeFrame(-1, false)],
+    index: new StructureIndex(input.text, span.start, span.end),
+  };
+  let nextHole = 0;
+  while (scanner.pos < scanner.end) {
+    // A hole inside a piece the scan jumped over (a here-document body) is data of that piece.
+    while ((holes[nextHole]?.start ?? Number.POSITIVE_INFINITY) < scanner.pos) {
+      nextHole++;
+    }
+    const hole = holes[nextHole];
+    const frame = scanner.stack.at(-1) ?? codeFrame(-1, false);
+    if (hole?.start === scanner.pos) {
+      readHole(scanner, hole);
+    } else if (frame.type === "code") {
+      codeStep(scanner, frame);
+    } else {
+      quotedStep(scanner, frame);
+    }
+  }
+  const last = scanner.stack.at(-1);
+  // A comment ends at the end of its text as well as at a line break.
+  if (last?.type === "comment") {
+    scanner.index.close(last.opener, scanner.end);
+  }
+  return scanner.index;
+}
