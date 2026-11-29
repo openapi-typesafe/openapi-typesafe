@@ -213,11 +213,14 @@ stages, so the first switch and the first deletion are in step 2:
 A decision of rc.16 that the tip loses (renamed or reported to nothing) is never an intended
 difference. A loss or a weakened decision (renamed to reported) that the base of the refactor
 already has is a known regression in `test/support/known-regressions.ts`, with its root cause,
-a witness and the step that closes it; that list must be empty when the refactor merges. A lost
-report that GNU make does not confirm (no goal of the Makefile runs the generator) was a false
-positive of rc.16: each such case is listed in `decision-dumps/make-false-positives.json` and
-`make-false-positives.test.ts` checks it with make in the oracle job. With the oracles, a rule
-never explains a change whose new decision bash or make rejects (`checked-changes.ts`). The
+a witness and the step that closes it; that list must be empty when the refactor merges. GNU make
+answers runs, does not run or unknown (a dry run that stops with an error); an unknown answer
+never makes a change intended. A lost report is a false positive of rc.16 only where make reads
+the file and runs no generator, also with every variable set to it in the environment;
+`decision-dumps/make-oracle-cases.json` lists those cases, the environment gaps and the unknown
+losses (known regressions of step 4) and the unverified gains, and `make-oracle-cases.test.ts`
+checks each list with make in the oracle job. With the oracles, a rule never explains a change
+whose new decision bash or make rejects (`checked-changes.ts`). The
 broken fuzz properties of the current readers are known misses in `test/support/known-misses.ts`,
 each keyed to the generator command or the noise line that shows it. Gaps against ADR-015 that
 predate the refactor and that no fuzz property shows are `KNOWN_GAPS` there, each with a witness

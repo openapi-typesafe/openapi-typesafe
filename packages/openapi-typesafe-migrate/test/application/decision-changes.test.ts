@@ -4,14 +4,19 @@ import { explainCheckedChange, ORACLE_REJECTS } from "../support/checked-changes
 import { fixtureChanges, fuzzChanges, recordedProjects } from "../support/decision-changes.js";
 import { makeFor } from "../support/gnu-make.js";
 import {
-  caseKey,
   DECISION_RULE_NAMES,
   explainDecisionChange,
   MAKE_FALSE_POSITIVE_RULE,
-  MAKE_FALSE_POSITIVES,
+  UNVERIFIED_CHANGE,
 } from "../support/intended-differences.js";
 import { KNOWN_GAPS } from "../support/known-misses.js";
 import { KNOWN_REGRESSIONS } from "../support/known-regressions.js";
+import {
+  caseKey,
+  MAKE_FALSE_POSITIVES,
+  MAKE_UNVERIFIED_GAINS,
+} from "../support/make-oracle-cases.js";
+import { caseFile } from "../support/shell-fuzz.js";
 import { decisionOf, fileResult } from "../support/shell-fuzz-tool.js";
 
 /**
@@ -48,6 +53,12 @@ describe("the decisions that differ from rc.16", () => {
       .map(({ key }) => key);
 
     expect(new Set(keys)).toEqual(MAKE_FALSE_POSITIVES);
+  });
+
+  it("call exactly the listed gains on a file make stops on unverified", () => {
+    const keys = explained.filter(({ rule }) => rule === UNVERIFIED_CHANGE).map(({ key }) => key);
+
+    expect(new Set(keys)).toEqual(MAKE_UNVERIFIED_GAINS);
   });
 
   it("keep an unlisted lost report of a fixture a loss", () => {
@@ -109,6 +120,30 @@ describe("the decisions that differ from rc.16, against bash and GNU make", () =
     );
 
     expect(rules.filter(({ rule }) => rule.startsWith(ORACLE_REJECTS))).toEqual([]);
+  });
+
+  it("call a change ORACLE REJECTS where bash rejects it and no known miss explains it", async (context) => {
+    const oracle = oracleOf(context);
+    const generator = "npx openapi-typescript a.yaml -it";
+    const fuzzCase = caseFile("just-shebang", { generator, noise: [] });
+    const change = {
+      kind: "just-shebang" as const,
+      path: fuzzCase.path,
+      old: "nothing",
+      new: "reported",
+      oldWords: [],
+      newWords: [],
+      text: fuzzCase.text,
+      projectText: fuzzCase.text,
+      isOldRunEmpty: false,
+    };
+    // A tool that leaves the file alone, though bash runs the generator: a silent miss.
+    const tool = { isRenamed: false, words: [], stepCount: 0 };
+
+    const rule = await explainCheckedChange(change, { fuzz: fuzzCase, oracle, tool });
+
+    expect(explainDecisionChange(change)).toMatch(/^ADR-048: a just recipe with a shell shebang/);
+    expect(rule).toMatch(/^ORACLE REJECTS: silent miss/);
   });
 
   // Two false renames that rules once called gains: bash runs nothing in either.

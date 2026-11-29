@@ -5,18 +5,36 @@ import type { Project } from "./decision-changes.js";
 import { folderWith } from "./gnu-make.js";
 
 /**
- * Whether GNU make runs the generator for a Makefile of a recorded project: a dry run of the
- * default goal and of every target make knows, with the project's files, ignored ones too, so
- * included files and the rules that remake them count. A decision of rc.16 that make does not
- * confirm was a false positive (ADR-048, loss policy).
+ * What GNU make says about the generator for a Makefile of a recorded project: a dry run of the
+ * default goal and of every target, with the project's files, ignored ones too, so included
+ * files and the rules that remake them count. Make has three answers (ADR-048, loss policy):
+ * - `runs`: a dry run prints the generator;
+ * - `unknown`: no dry run prints it, but one stops with an error (a missing mandatory include,
+ *   `No rule to make target`, a crash): make never read the whole file, so it proves nothing;
+ * - `does not run`: every dry run ends well and none prints it.
+ * With `isEnvironmentSet`, every variable the project's files name holds the generator in the
+ * environment, which shows whether a value from outside the files could run it.
  */
 
+export type MakeVerdict = "runs" | "does not run" | "unknown";
+
+export interface MakeQuery {
+  readonly make: string;
+  readonly project: Project;
+  readonly path: string;
+  readonly isEnvironmentSet?: boolean;
+}
+
 const GENERATOR_RE = /openapi-typescript/;
+const GENERATOR_COMMAND = "npx openapi-typescript";
 const MAKE_TIMEOUT_MS = 10_000;
 /** A rule line of `make -p`: a target name, a colon, and no `=` of an assignment after it. */
 const RULE_LINE_RE = /^([^#\s%.:][^:=]*?):(?![=:])/;
+/** A rule line of the Makefile's own text, for the targets of a file make stops reading. */
+const TEXT_RULE_RE = /^([\w./-]+):(?![=:])/gm;
 /** `make -p` prints this line before a file that is no target. */
 const NOT_A_TARGET = "# Not a target:";
+const REFERENCE_RE = /\$[({]([A-Za-z_]\w*)[)}]/g;
 
 interface MakeRun {
   readonly make: string;
@@ -33,27 +51,50 @@ const runMake = (run: MakeRun, args: readonly string[]) =>
     timeout: MAKE_TIMEOUT_MS,
   });
 
-/** The targets make knows after reading the Makefile, from its database (`make -p`). */
-function targetsOf(run: MakeRun): string[] {
+/** The targets of the Makefile: make's database (`make -p`) and the rule lines of its text. */
+function targetsOf(run: MakeRun, text: string): string[] {
   const lines = runMake(run, ["-pRrq", ":"]).stdout.split("\n");
-  const targets = lines.flatMap((line, at) => {
+  const known = lines.flatMap((line, at) => {
     const names = RULE_LINE_RE.exec(line)?.[1];
     return names === undefined || lines[at - 1]?.startsWith(NOT_A_TARGET) ? [] : names.split(/\s+/);
   });
-  return [...new Set(targets.filter(Boolean))];
+  const written = [...text.matchAll(TEXT_RULE_RE)].map((match) => match[1] ?? "");
+  return [...new Set([...known, ...written].filter(Boolean))];
 }
 
-/** Whether a dry run of any goal of the Makefile at `path` prints the generator. */
-export function doesMakeRunGenerator(make: string, project: Project, path: string): boolean {
+/** The environment of a run: clean, so the machine's variables never decide. */
+function environmentOf(query: MakeQuery, home: string): NodeJS.ProcessEnv {
+  const clean = { PATH: process.env.PATH, HOME: home };
+  if (query.isEnvironmentSet !== true) {
+    return clean;
+  }
+  const texts = Object.values({ ...query.project.files, ...query.project.unlisted });
+  const names = texts.flatMap((text) => [...text.matchAll(REFERENCE_RE)].map((match) => match[1]));
+  return { ...Object.fromEntries(names.map((name) => [name, GENERATOR_COMMAND])), ...clean };
+}
+
+/** The verdict of one dry run. */
+function goalVerdict(run: MakeRun, goal: readonly string[]): MakeVerdict {
+  const result = runMake(run, ["-n", "-s", ...goal]);
+  if (GENERATOR_RE.test(result.stdout)) {
+    return "runs";
+  }
+  return result.status === 0 ? "does not run" : "unknown";
+}
+
+/** What make says about the generator for the Makefile at `query.path`. */
+export function makeVerdict(query: MakeQuery): MakeVerdict {
+  const { project, path } = query;
   const root = folderWith({ ...project.files, ...project.unlisted });
   const home = folderWith({});
-  // A clean environment: a variable of the machine running the test must not decide.
-  const env = { PATH: process.env.PATH, HOME: home };
-  const run = { make, folder: join(root, dirname(path)), file: basename(path), env };
+  const env = environmentOf(query, home);
+  const run = { make: query.make, folder: join(root, dirname(path)), file: basename(path), env };
   try {
-    return [[], ...targetsOf(run).map((goal) => [goal])].some((goal) =>
-      GENERATOR_RE.test(runMake(run, ["-n", "-s", ...goal]).stdout),
-    );
+    const text = { ...project.files, ...project.unlisted }[path] ?? "";
+    const goals = [[], ...targetsOf(run, text).map((goal) => [goal])];
+    const verdicts = goals.map((goal) => goalVerdict(run, goal));
+    const ranked: readonly MakeVerdict[] = ["runs", "unknown", "does not run"];
+    return ranked.find((verdict) => verdicts.includes(verdict)) ?? "does not run";
   } finally {
     rmSync(root, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });

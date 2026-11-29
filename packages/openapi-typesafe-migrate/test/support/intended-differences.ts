@@ -1,9 +1,12 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
 import type { WordPart } from "../../src/domain/shell-lexer/word-parts.js";
 import { knownRegression } from "./known-regressions.js";
 import type { BoundaryContext } from "./lexer-shadow.js";
 import { allParts } from "./lexer-shadow.js";
+import {
+  isListedFixture,
+  MAKE_FALSE_POSITIVES,
+  MAKE_UNVERIFIED_GAINS,
+} from "./make-oracle-cases.js";
 import type { FuzzKind } from "./shell-fuzz.js";
 
 /**
@@ -13,6 +16,7 @@ import type { FuzzKind } from "./shell-fuzz.js";
  *   (renamed or reported to nothing) is never intended: it is a known regression
  *   (known-regressions.ts) or unexplained, unless GNU make confirms that rc.16 was wrong there:
  *   `MAKE_FALSE_POSITIVE_RULE`, keyed to each such case and checked by make in the oracle job.
+ *   Make answers runs, does not run or unknown; an unknown answer never makes a change intended.
  * - `LEXER_BOUNDARY_RULES`: word boundaries of the new lexer that differ from the old reader's.
  * The broken fuzz properties of the current readers are in known-misses.ts.
  */
@@ -123,33 +127,27 @@ const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => bool
 export const MAKE_FALSE_POSITIVE_RULE: Rule =
   "ADR-015: GNU make runs no generator here, so the report of rc.16 was a false positive";
 
-/**
- * The fixture cases, as `index path`, whose lost report make-false-positives.test.ts checks with
- * GNU make 4: no goal of the Makefile runs the generator, with its included files or without.
- */
-export const MAKE_FALSE_POSITIVES: ReadonlySet<string> = new Set(
-  JSON.parse(
-    readFileSync(join(import.meta.dirname, "decision-dumps", "make-false-positives.json"), "utf8"),
-  ) as string[],
-);
-
-export const caseKey = (change: Pick<DecisionChange, "index" | "path">): string =>
-  `${change.index} ${change.path}`;
+/** A new decision on a Makefile that make stops on: make cannot confirm it, so no rule can. */
+export const UNVERIFIED_CHANGE =
+  "unverified change (step 4): GNU make stops on this Makefile, so it cannot confirm the decision";
 
 /** Whether a change is the lost report of a listed fixture case that make does not confirm. */
 const isMakeFalsePositive = (change: DecisionChange): boolean =>
-  change.kind === undefined &&
   change.old === "reported" &&
   change.new === "nothing" &&
-  MAKE_FALSE_POSITIVES.has(caseKey(change));
+  isListedFixture(MAKE_FALSE_POSITIVES, change);
 
 /**
  * The rule that explains a changed decision: a rule of `DECISION_RULES`, the known regression a
- * loss is, UNEXPLAINED LOSS, or UNEXPLAINED.
+ * loss is, UNVERIFIED_CHANGE where make cannot confirm a new decision, UNEXPLAINED LOSS, or
+ * UNEXPLAINED.
  */
 export function explainDecisionChange(change: DecisionChange): string {
   if (isMakeFalsePositive(change)) {
     return MAKE_FALSE_POSITIVE_RULE;
+  }
+  if (!isDecisionLoss(change) && isListedFixture(MAKE_UNVERIFIED_GAINS, change)) {
+    return UNVERIFIED_CHANGE;
   }
   if (isDecisionLoss(change)) {
     return knownRegression(change)?.name ?? UNEXPLAINED_LOSS;

@@ -121,13 +121,19 @@ deleted in the same step, so the first switch and the first deletion are in step
 of rc.16 that is lost (renamed or reported to nothing) is never on that list: when the base of
 the refactor already has it, it is a known regression (`test/support/known-regressions.ts`)
 with its root cause, a witness and the step that closes it, and that list is empty at merge.
-The one exception is a report of rc.16 that GNU make 4 does not confirm: when no goal of the
-Makefile runs the generator, with its included files and remade-file rules, the report was a
-false positive. Such a case is listed by itself (`make-false-positives.json`) and checked with
-make in the oracle job. Of the 135 reports lost after an `include`, make confirms none; without
-its include lines rc.16 decided nothing for each of these files too. No rule calls a change
-intended where bash or make rejects the new decision: with the oracles, such a change is a known
-miss or a bug (`test/support/checked-changes.ts`).
+GNU make 4 answers three ways for a Makefile: it runs the generator, it does not, or it does
+not know, because a dry run stops with an error (a missing mandatory include, no rule for a
+target, a crash). An unknown answer never makes a change intended. The one exception to the loss
+rule is a report of rc.16 that make shows wrong: make reads the file, and no goal runs the
+generator, with its included files and remade-file rules, even with every variable set to the
+generator in the environment. Such a case is listed by itself
+(`decision-dumps/make-oracle-cases.json`) and checked with make in the oracle job. Of the 135
+reports lost after an `include`, 16 are such false positives; in 78 a value from the environment
+or from a file the tool cannot see runs the generator, and in 41 make stops: these are known
+regressions closed by step 4, where the make AST follows ADR-015. A new decision on a file make
+stops on is unverified until step 4. No rule calls a change intended where bash or make rejects
+the new decision: with the oracles, such a change is a known miss or a bug
+(`test/support/checked-changes.ts`).
 
 | Step | Content | Gate |
 |---|---|---|

@@ -1,0 +1,139 @@
+import { describe, expect, it } from "vitest";
+import { fixtureChanges, type Project, recordedProjects } from "../support/decision-changes.js";
+import { makeFor } from "../support/gnu-make.js";
+import { explainDecisionChange } from "../support/intended-differences.js";
+import { makeVerdict } from "../support/make-generator-oracle.js";
+import {
+  MAKE_ENVIRONMENT_GAPS,
+  MAKE_FALSE_POSITIVES,
+  MAKE_UNKNOWN_LOSSES,
+  MAKE_UNVERIFIED_GAINS,
+} from "../support/make-oracle-cases.js";
+import { decisionOf, fileResult } from "../support/shell-fuzz-tool.js";
+
+/**
+ * The fixture Makefile changes as GNU make 4 sorts them (make-oracle-cases.ts, ADR-048 loss
+ * policy), checked with make in the oracle job: make answers runs, does not run or unknown, and
+ * an unknown answer (make stops with an error) never makes a change intended. Controls show that
+ * each answer can come out. Without its include lines rc.16 decided nothing for each false
+ * positive (measured once with the rc.16 binary), and so must the tool.
+ */
+/** About 140 cases, each a few runs of make, slower on a loaded machine. */
+const MAKE_CHECKS_TIMEOUT_MS = 180_000;
+const INCLUDE_LINES_RE = /^[ \t]*(?:-|s)?include(?:[ \t]|\\\r?\n).*$/gm;
+const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
+const MAKEFILE_RE = /(?:^|\/)(?:GNUmakefile|[Mm]akefile)$|\.mk$/;
+const control = (makefile: string, unlisted: Record<string, string> = {}): Project => ({
+  files: { Makefile: makefile },
+  unlisted,
+});
+const CONTROLS = [
+  [
+    "runs",
+    control("-include .env\ngen:\n\t$(GEN) a.yaml\n", {
+      ".env": "GEN := npx openapi-typescript\n",
+    }),
+  ],
+  ["does not run", control("-include .env\ngen:\n\techo hi\n")],
+  ["unknown", control("include .env\ngen:\n\techo openapi\n")],
+  // One goal that stops is enough: make never read what that goal would run.
+  ["unknown", control("all:\n\techo hi\nbad: missing\n\techo x\n")],
+] as const;
+
+const projects = recordedProjects();
+const changes = fixtureChanges(projects).filter((change) => MAKEFILE_RE.test(change.path));
+const listed = (keys: ReadonlySet<string>) =>
+  [...keys].map((key) => {
+    const space = key.indexOf(" ");
+    return { key, project: projects[Number(key.slice(0, space))], path: key.slice(space + 1) };
+  });
+
+/** The answers of make on each listed case, clean and with the environment set, as text. */
+function verdictsOf(make: string, keys: ReadonlySet<string>): string[] {
+  return listed(keys).map(({ key, project, path }) => {
+    if (project === undefined) {
+      return `${key}: no project`;
+    }
+    const clean = makeVerdict({ make, project, path });
+    const environment = makeVerdict({ make, project, path, isEnvironmentSet: true });
+    return `${key}: ${clean} / ${environment}`;
+  });
+}
+
+const withoutIncludes = (files: Readonly<Record<string, string>>) =>
+  Object.fromEntries(
+    Object.entries(files).map(([path, text]) => [path, text.replace(INCLUDE_LINES_RE, "")]),
+  );
+
+describe("the fixture Makefile changes, as GNU make sorts them", () => {
+  it.for(CONTROLS)(
+    "gives the control that should %s that answer",
+    ([verdict, project], context) => {
+      expect(makeVerdict({ make: makeFor(context), project, path: "Makefile" })).toBe(verdict);
+    },
+  );
+
+  it("finds the false positives read by make, with no generator even from the environment", {
+    timeout: MAKE_CHECKS_TIMEOUT_MS,
+  }, (context) => {
+    const verdicts = verdictsOf(makeFor(context), MAKE_FALSE_POSITIVES);
+
+    expect(verdicts.filter((line) => !line.endsWith(": does not run / does not run"))).toEqual([]);
+  });
+
+  it("finds that the environment runs the generator in each environment gap", {
+    timeout: MAKE_CHECKS_TIMEOUT_MS,
+  }, (context) => {
+    const verdicts = verdictsOf(makeFor(context), MAKE_ENVIRONMENT_GAPS);
+
+    expect(verdicts.filter((line) => !/: (?:does not run|unknown) \/ runs$/.test(line))).toEqual(
+      [],
+    );
+  });
+
+  it("finds make stopping on each unknown loss and each unverified gain", {
+    timeout: MAKE_CHECKS_TIMEOUT_MS,
+  }, (context) => {
+    const keys = new Set([...MAKE_UNKNOWN_LOSSES, ...MAKE_UNVERIFIED_GAINS]);
+
+    const verdicts = verdictsOf(makeFor(context), keys);
+
+    expect(verdicts.filter((line) => !line.endsWith(": unknown / unknown"))).toEqual([]);
+  });
+
+  it("finds make running the generator in each rename a rule calls intended", (context) => {
+    const make = makeFor(context);
+    const renames = changes.filter(
+      (change) => change.new === "renamed" && explainDecisionChange(change).startsWith("ADR-"),
+    );
+
+    const verdicts = renames.map((change) => {
+      const project = projects[change.index];
+      const verdict = project && makeVerdict({ make, project, path: change.path });
+      return `${change.index} ${change.path}: ${verdict}`;
+    });
+
+    expect(renames.length).toBeGreaterThan(0);
+    expect(verdicts.filter((line) => !line.endsWith(": runs"))).toEqual([]);
+  });
+
+  it("finds that the false positives come from the include alone", {
+    timeout: MAKE_CHECKS_TIMEOUT_MS,
+  }, async () => {
+    const decide = async ({ files, unlisted }: Project, path: string) =>
+      decisionOf(
+        await fileResult(
+          { files: { "package.json": MANIFEST, ...withoutIncludes(files) }, unlisted },
+          path,
+        ),
+      );
+
+    const decisions = await Promise.all(
+      listed(MAKE_FALSE_POSITIVES).map(async ({ key, project, path }) =>
+        project === undefined ? key : `${key}: ${await decide(project, path)}`,
+      ),
+    );
+
+    expect(decisions.filter((decision) => !decision.endsWith(": nothing"))).toEqual([]);
+  });
+});

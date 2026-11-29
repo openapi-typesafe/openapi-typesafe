@@ -131,7 +131,7 @@ jobs:
         run: >-
           BASH5="$HOME/shell-oracles/bin/bash" GNU_MAKE="$HOME/shell-oracles/bin/make"
           pnpm exec vitest run test/application/shell-fuzz.test.ts
-          test/application/gnu-make-parity.test.ts test/application/make-false-positives.test.ts
+          test/application/gnu-make-parity.test.ts test/application/make-oracle-cases.test.ts
           test/application/decision-changes.test.ts test/domain/shell-lexer
 
   coverage:
