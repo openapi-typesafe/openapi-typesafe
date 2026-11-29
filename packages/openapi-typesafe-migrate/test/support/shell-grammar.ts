@@ -134,8 +134,6 @@ export const NOISE_BLOCKS = [
   'cat <<-EOF\n\techo ")" `\n\tEOF',
   'echo "$(cat <<EOF\n)\nEOF\n)"',
 ];
-/** A `case` in a substitution: bash 3.2 reads its pattern's `)` as the substitution's close. */
-export const BASH5_ONLY_RE = /\$\(case /;
 
 /** The structures around the generator command `CMD` that one line holds. */
 export const LINE_WRAPPERS = [

@@ -1,5 +1,4 @@
 import {
-  BASH5_ONLY_RE,
   BLOCK_WRAPPERS,
   FUZZ_EXPANSIONS,
   FUZZ_NAMES,
@@ -57,8 +56,10 @@ export interface FuzzCase {
   readonly path: string;
   readonly text: string;
   readonly scripts?: readonly string[];
-  /** Whether only bash 5 reads the case right (bash 3.2 reads `case` in `$(…)` wrongly). */
-  readonly needsBash5: boolean;
+  /** The generator command as the grammar wrote it, before the file's dialect escapes it. */
+  readonly generator: string;
+  /** The noise lines written around the generator command, as the grammar wrote them. */
+  readonly noise: readonly string[];
 }
 
 type Random = ReturnType<typeof picker>;
@@ -188,19 +189,25 @@ function justfileCase(kind: FuzzKind, lines: readonly string[]) {
   return { text, scripts: kind === "just" ? filled : [filled.join("\n")] };
 }
 
-/** The file of a case of `kind` with `lines` of shell text. */
-function caseFile(kind: FuzzKind, lines: readonly string[], isCrlf: boolean): FuzzCase {
-  const needsBash5 = lines.some((line) => BASH5_ONLY_RE.test(line));
+/** The generator command and the noise lines around it. */
+interface CaseLines {
+  readonly generator: string;
+  readonly noise: readonly string[];
+}
+
+/** The file of a case of `kind` with the noise written before and after the generator. */
+export function caseFile(kind: FuzzKind, lines: CaseLines, isCrlf = false): FuzzCase {
+  const all = [...lines.noise, lines.generator, ...lines.noise];
   const ends = (text: string): string => (isCrlf ? text.replaceAll("\n", "\r\n") : text);
   if (kind === "script") {
-    const text = lines.map((line) => `${line}\n`).join("");
-    return { kind, path: "gen.sh", text: ends(text), scripts: [text], needsBash5 };
+    const text = all.map((line) => `${line}\n`).join("");
+    return { kind, path: "gen.sh", text: ends(text), scripts: [text], ...lines };
   }
   if (JUST_KINDS.has(kind)) {
-    const { text, scripts } = justfileCase(kind, lines);
-    return { kind, path: "justfile", text: ends(text), scripts, needsBash5 };
+    const { text, scripts } = justfileCase(kind, all);
+    return { kind, path: "justfile", text: ends(text), scripts, ...lines };
   }
-  return { kind, path: "Makefile", text: ends(makefileText(kind, lines)), needsBash5 };
+  return { kind, path: "Makefile", text: ends(makefileText(kind, all)), ...lines };
 }
 
 /** `count` seeded cases of `kind`. */
@@ -208,8 +215,8 @@ export function fuzzCases(kind: FuzzKind, seed: number, count: number): FuzzCase
   const random = picker(seed);
   return Array.from({ length: count }, () => {
     const before = noise(random, kind);
-    const line = generatorCommand(random, kind);
+    const generator = generatorCommand(random, kind);
     const isCrlf = kind !== "nested" && random.chance(CRLF_RATE);
-    return caseFile(kind, [...before, line, ...before], isCrlf);
+    return caseFile(kind, { generator, noise: before }, isCrlf);
   });
 }

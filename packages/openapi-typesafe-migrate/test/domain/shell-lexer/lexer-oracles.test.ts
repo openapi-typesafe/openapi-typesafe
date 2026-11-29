@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { parse } from "unbash";
 import { describe, expect, it } from "vitest";
 import { lexShell, wordsOf } from "../../../src/domain/shell-lexer/shell-lexer.js";
 import type { ShellToken } from "../../../src/domain/shell-lexer/word-parts.js";
-import { BASH5 } from "../../support/bash-oracle.js";
+import { BASH_UNCLOSED_RE, bash5For } from "../../support/bash-oracle.js";
 import { allParts } from "../../support/lexer-shadow.js";
 import { fuzzCases } from "../../support/shell-fuzz.js";
+import { isParserWord, unbashWords } from "../../support/unbash-words.js";
 
 /**
  * Property tests of the shell lexer against two oracles (ADR-048):
@@ -19,15 +19,8 @@ import { fuzzCases } from "../../support/shell-fuzz.js";
 const SEEDS = [11, 12];
 const CASES_PER_SEED = 200;
 const SCRIPT_KINDS = ["script", "just-shebang"] as const;
-/** Words that a parser reads as syntax: reserved words (POSIX 2.4) and the braces of a group. */
-const PARSER_WORDS: ReadonlySet<string> = new Set(
-  "if then else elif fi case in esac do done while until for function select ! { } [[ ]]".split(
-    " ",
-  ),
-);
-const REDIRECTION_RE = /^[<>]/;
-const IO_NUMBER_RE = /^\d+$/;
-const UNCLOSED_RE = /unexpected EOF while looking for matching|here-document at line \d+ delimited/;
+/** About 800 runs of `bash -n`, each a few milliseconds, and slower on a loaded machine. */
+const BASH_CHECKS_TIMEOUT_MS = 60_000;
 
 function corpus(): string[] {
   return SCRIPT_KINDS.flatMap((kind) =>
@@ -35,38 +28,6 @@ function corpus(): string[] {
       fuzzCases(kind, seed, CASES_PER_SEED).flatMap((fuzz) => fuzz.scripts ?? []),
     ),
   );
-}
-
-/** The spans of the words that unbash finds, outside the parts of other words. */
-function unbashWords(text: string): string[] | undefined {
-  let script: ReturnType<typeof parse>;
-  try {
-    script = parse(text);
-  } catch {
-    return undefined;
-  }
-  // A text that unbash cannot parse gives words up to its error only.
-  if ((script.errors ?? []).length > 0) {
-    return undefined;
-  }
-  const spans: string[] = [];
-  const visit = (node: unknown): void => {
-    if (Array.isArray(node)) {
-      node.forEach(visit);
-    } else if (typeof node === "object" && node !== null) {
-      const { type, pos, end } = node as { type?: string; pos?: number; end?: number };
-      if (type === "Word" || type === "Assignment" || type === "HereDocDelimiter") {
-        spans.push(`${pos}:${end}`);
-      }
-      for (const [key, value] of Object.entries(node)) {
-        if (key !== "parts" && type !== "Assignment") {
-          visit(value);
-        }
-      }
-    }
-  };
-  visit(script);
-  return spans;
 }
 
 const slice = (text: string, key: string): string => {
@@ -81,19 +42,6 @@ const isUnclosed = (tokens: readonly ShellToken[]): boolean =>
       (token.kind === "word" &&
         allParts(token.parts).some((part) => "isClosed" in part && !part.isClosed)),
   );
-
-/** Whether the lexer word at `index` of `tokens` is one that only a parser tells apart. */
-function isParserWord(text: string, tokens: readonly ShellToken[], index: number): boolean {
-  const token = tokens[index];
-  const next = tokens[index + 1];
-  const word = token === undefined ? "" : text.slice(token.span.start, token.span.end);
-  const isIoNumber =
-    IO_NUMBER_RE.test(word) &&
-    next?.kind === "operator" &&
-    next.span.start === token?.span.end &&
-    REDIRECTION_RE.test(next.operator);
-  return PARSER_WORDS.has(word) || isIoNumber;
-}
 
 describe("the shell lexer against unbash", () => {
   const texts = corpus().filter((text) => !isUnclosed(lexShell({ text }).tokens));
@@ -132,12 +80,16 @@ describe("the shell lexer against unbash", () => {
   });
 });
 
-describe.skipIf(BASH5 === undefined)("the shell lexer against bash 5", () => {
-  it("leaves an opener unclosed where bash -n looks for a close, and only where bash -n fails", () => {
+describe("the shell lexer against bash 5", () => {
+  it("leaves an opener unclosed where bash -n looks for a close, and only where bash -n fails", {
+    timeout: BASH_CHECKS_TIMEOUT_MS,
+  }, (context) => {
+    const bash = bash5For(context);
+
     const disagreements = corpus().filter((text) => {
-      const check = spawnSync(BASH5 as string, ["-n"], { input: text, encoding: "utf8" });
+      const check = spawnSync(bash, ["-n"], { input: text, encoding: "utf8" });
       const isLexedUnclosed = isUnclosed(lexShell({ text }).tokens);
-      return isLexedUnclosed ? check.status === 0 : UNCLOSED_RE.test(check.stderr);
+      return isLexedUnclosed ? check.status === 0 : BASH_UNCLOSED_RE.test(check.stderr);
     });
 
     expect(disagreements).toEqual([]);

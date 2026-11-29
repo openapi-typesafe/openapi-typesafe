@@ -7,24 +7,27 @@ import { lexerBoundaryRule } from "./intended-differences.js";
 /**
  * The shadow comparison of ADR-048 step 1: the word boundaries of the new lexer against those of
  * the old reader (`topLevelWords`) on one text. Each word that only one of them has is a
- * difference; a listed rule of intended-differences.ts must explain it, by the new word that
- * covers it and the token before that word.
+ * difference; a listed rule of intended-differences.ts must explain it by the words at that
+ * place only: the new token that covers it, the token before that, and the old word there.
  */
 
 /** A word that only one reader has, and the rule that explains it or UNEXPLAINED. */
 export interface BoundaryDifference {
   readonly word: string;
+  readonly span: Span;
   readonly reader: "old" | "new";
   readonly rule: string;
 }
 
-/** What a rule reads: the new word at a difference, its text, and the token before it. */
+/** What a rule reads: the tokens of both readers at the place of one difference. */
 export interface BoundaryContext {
   readonly text: string;
+  /** The new token that covers the place: a word, or the bodies of here-documents. */
+  readonly token: ShellToken | undefined;
   readonly word: LexedWord | undefined;
   readonly previous: ShellToken | undefined;
-  /** The new words up to the difference: an old reader's quote opened there runs on past it. */
-  readonly earlier: readonly LexedWord[];
+  /** The text of the old word at the place, or "" where the old reader has none. */
+  readonly oldWord: string;
 }
 
 const keyOf = ({ start, end }: Span): string => `${start}:${end}`;
@@ -36,14 +39,21 @@ export const allParts = (parts: readonly WordPart[]): WordPart[] =>
     part.kind === "double-quoted" ? [part, ...allParts(part.parts)] : [part],
   );
 
-function contextAt(text: string, tokens: readonly ShellToken[], span: Span): BoundaryContext {
-  const at = tokens.findIndex((token) => token.kind === "word" && overlaps(token.span, span));
-  const word = tokens[at];
+function contextAt(
+  text: string,
+  tokens: readonly ShellToken[],
+  old: readonly Span[],
+  span: Span,
+): BoundaryContext {
+  const at = tokens.findIndex((token) => token.kind !== "operator" && overlaps(token.span, span));
+  const token = tokens[at];
+  const oldSpan = old.find((candidate) => overlaps(candidate, span));
   return {
     text,
-    word: word?.kind === "word" ? word : undefined,
+    token,
+    word: token?.kind === "word" ? token : undefined,
     previous: at > 0 ? tokens[at - 1] : undefined,
-    earlier: wordsOf(tokens).filter((token) => token.span.start < span.end),
+    oldWord: oldSpan === undefined ? "" : text.slice(oldSpan.start, oldSpan.end),
   };
 }
 
@@ -60,7 +70,8 @@ export function boundaryDifferences(text: string): BoundaryDifference[] {
   ];
   return differences.map(([reader, span]) => ({
     word: text.slice(span.start, span.end),
+    span,
     reader,
-    rule: lexerBoundaryRule(contextAt(text, tokens, span)),
+    rule: lexerBoundaryRule(contextAt(text, tokens, old, span)),
   }));
 }

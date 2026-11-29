@@ -1,50 +1,42 @@
 import { describe, expect, it } from "vitest";
-import { BASH5, resolveBash } from "../support/bash-oracle.js";
-import { MAKE } from "../support/gnu-make.js";
-import { KNOWN_OLD_READER_MISSES, knownOldReaderMiss } from "../support/intended-differences.js";
+import { bash5For, type Skipper } from "../support/bash-oracle.js";
+import { makeFor } from "../support/gnu-make.js";
+import { KNOWN_OLD_READER_MISSES, knownOldReaderMiss } from "../support/known-misses.js";
 import { FUZZ_KINDS, type FuzzCase, fuzzCases } from "../support/shell-fuzz.js";
 import { brokenProperties, oraclePrograms } from "../support/shell-fuzz-oracle.js";
 import { toolResult } from "../support/shell-fuzz-tool.js";
 
 /**
  * The seeded run of the differential fuzz of shell-fuzz.ts, small enough for every test run;
- * shell-fuzz-cli.ts runs more cases and compares with an earlier version. The oracle is bash 5
- * (bash-oracle.ts) and GNU make 4 (gnu-make.ts). Without bash 5 the cases that only bash 5 reads
- * right are skipped and the others run on the system bash; Windows has no bash. A broken property
- * must be a known miss of the old readers (intended-differences.ts), and each known miss must
- * still show on its witness: a step of ADR-048 that removes a miss removes its entry too.
+ * shell-fuzz-cli.ts runs more cases and compares with an earlier version. The oracles are bash 5
+ * (bash-oracle.ts) and GNU make 4 (gnu-make.ts); a test without its oracle is skipped with the
+ * reason, never passed (macOS bash 3.2 reads `case` in `$(…)` wrongly, so it is no oracle). A
+ * broken property must be a known miss of the old readers (known-misses.ts), and each known
+ * miss must still show on its witness: a step of ADR-048 that removes a miss removes its entry.
  */
 const SEED = 19;
 const CASES_PER_KIND = 60;
 const MIN_READ_SHARE = 0.5;
 /** Each case starts bash, or make and a bash per recipe line: about 0.15 s. */
 const FUZZ_TIMEOUT_MS = 120_000;
-const SYSTEM_BASH = process.platform === "win32" ? undefined : resolveBash("bash");
-const BASH = BASH5 ?? SYSTEM_BASH;
 
-/** The oracle for a case, or undefined when this machine has none that reads it right. */
-function oracleFor(fuzz: FuzzCase) {
-  const bash = fuzz.needsBash5 ? BASH5 : BASH;
-  const needsMake = fuzz.scripts === undefined;
-  return bash === undefined || (needsMake && MAKE === undefined) ? undefined : { bash, make: MAKE };
+/** The oracles a case needs, or a skip of the test that says which one is missing. */
+function oracleFor(fuzz: FuzzCase, context: Skipper) {
+  const bash = bash5For(context);
+  return { bash, make: fuzz.scripts === undefined ? makeFor(context) : undefined };
 }
 
-if (BASH5 === undefined) {
-  process.stderr.write("shell fuzz: cases that need bash 5 are skipped (see bash-oracle.ts)\n");
-}
-
-describe.skipIf(BASH === undefined)("the readers against bash and GNU make", () => {
-  it.each(FUZZ_KINDS)(
+describe("the readers against bash and GNU make", () => {
+  it.for(FUZZ_KINDS)(
     "the %s cases keep every property but the known misses",
-    async (kind) => {
+    { timeout: FUZZ_TIMEOUT_MS },
+    async (kind, context) => {
+      const cases = fuzzCases(kind, SEED + FUZZ_KINDS.indexOf(kind), CASES_PER_KIND);
       const broken: string[] = [];
       let readCount = 0;
-      let runCount = 0;
 
-      for (const fuzz of fuzzCases(kind, SEED + FUZZ_KINDS.indexOf(kind), CASES_PER_KIND)) {
-        const oracle = oracleFor(fuzz);
-        const programs = oracle === undefined ? undefined : oraclePrograms(fuzz, oracle);
-        runCount += oracle === undefined ? 0 : 1;
+      for (const fuzz of cases) {
+        const programs = oraclePrograms(fuzz, oracleFor(fuzz, context));
         if (programs !== undefined) {
           readCount++;
           const found = brokenProperties(fuzz, programs, await toolResult(fuzz));
@@ -55,26 +47,24 @@ describe.skipIf(BASH === undefined)("the readers against bash and GNU make", () 
         }
       }
 
+      // A case make cannot read is not checked; a run that checks none checked nothing.
+      context.skip(readCount === 0, `make read none of the ${kind} cases`);
       expect(broken).toEqual([]);
-      // A case make cannot read is skipped; most must be read, or the run checks nothing.
-      expect(readCount >= runCount * MIN_READ_SHARE).toBe(true);
+      expect(readCount >= cases.length * MIN_READ_SHARE).toBe(true);
     },
-    FUZZ_TIMEOUT_MS,
   );
 
-  it.each(
-    KNOWN_OLD_READER_MISSES.map((miss) => [`step ${miss.step}: ${miss.rule}`, miss] as const),
-  )("the known miss %s still shows on its witness", async (_name, miss) => {
-    const oracle = oracleFor(miss.witness);
-    if (oracle === undefined) {
-      return;
-    }
+  it.for(KNOWN_OLD_READER_MISSES.map((miss) => [`step ${miss.step}: ${miss.rule}`, miss] as const))(
+    "the known miss %s still shows on its witness",
+    async ([, miss], context) => {
+      const programs = oraclePrograms(miss.witness, oracleFor(miss.witness, context));
 
-    const programs = oraclePrograms(miss.witness, oracle) ?? [];
-    const found = brokenProperties(miss.witness, programs, await toolResult(miss.witness));
+      const found = brokenProperties(miss.witness, programs ?? [], await toolResult(miss.witness));
 
-    expect(found.some((problem) => knownOldReaderMiss(miss.witness, problem) !== undefined)).toBe(
-      true,
-    );
-  });
+      expect(programs).toBeDefined();
+      expect(found.some((problem) => knownOldReaderMiss(miss.witness, problem) !== undefined)).toBe(
+        true,
+      );
+    },
+  );
 });

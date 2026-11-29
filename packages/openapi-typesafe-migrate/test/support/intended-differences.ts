@@ -1,169 +1,160 @@
 import type { WordPart } from "../../src/domain/shell-lexer/word-parts.js";
+import { knownRegression } from "./known-regressions.js";
 import type { BoundaryContext } from "./lexer-shadow.js";
 import { allParts } from "./lexer-shadow.js";
-import type { FuzzCase } from "./shell-fuzz.js";
+import type { FuzzKind } from "./shell-fuzz.js";
 
 /**
- * The differences that a rule decides on purpose (ADR-048): each entry names the rule it follows.
- * - `DECISION_RULES`: decisions of the tip that differ from rc.16 (ADR-015 rules).
+ * The differences that a rule decides on purpose (ADR-048); each entry names the rule it follows
+ * and is keyed to the word or line it explains, never to a whole file.
+ * - `DECISION_RULES`: decisions of the tip that differ from rc.16 (ADR-015 rules). A loss
+ *   (renamed or reported to nothing) is never intended: it is a known regression
+ *   (known-regressions.ts) or unexplained.
  * - `LEXER_BOUNDARY_RULES`: word boundaries of the new lexer that differ from the old reader's.
- * - `KNOWN_OLD_READER_MISSES`: broken fuzz properties of the current readers, each with the
- *   step of ADR-048 that removes it; a listed miss that no fuzz case shows any more fails the
- *   fuzz test, so the list shrinks with each step.
+ * The broken fuzz properties of the current readers are in known-misses.ts.
  */
 
 /** A rule, by the ADR that sets it and its words. */
 type Rule = `ADR-${string}: ${string}`;
 
-/** The rules of ADR-015 that change a decision against rc.16, each by the text it applies to. */
-const DECISION_RULES: readonly (readonly [Rule, RegExp])[] = [
-  [
-    "ADR-015: an expansion glued to a name is part of its word",
-    /[\w)}`.-](?:\$\$*[({]|`)|[)}`][\w.-]|[\w"'](?:\\?\$+\w|\\\$\()|-typescript["']\$/,
-  ],
-  ["ADR-015: a path that names the folder of an old package is reported", /\/openapi-typescript\//],
-  [
-    "ADR-048: a just recipe with a shell shebang is read line by line until step 3",
-    /#!\/usr\/bin\/env bash/,
-  ],
-  ["ADR-015: a quoted word is named as written", /["'][^\n]*openapi-/],
-  ["ADR-015: recipe lines are read one by one", /\techo don't/],
-  [
-    "ADR-015: the files a Makefile includes, listed or ignored, are read, and their values decide",
-    /^-?include /m,
-  ],
-];
-
 const UNEXPLAINED = "UNEXPLAINED";
+const UNEXPLAINED_LOSS = "UNEXPLAINED LOSS";
 
-/** The rule that explains a decision that differs from rc.16 on `text`, or UNEXPLAINED. */
-export const intendedDecisionRule = (text: string): string =>
-  DECISION_RULES.find(([, pattern]) => pattern.test(text))?.[0] ?? UNEXPLAINED;
-
-/** A broken property of the current readers that a later step of ADR-048 removes. */
-export interface KnownMiss {
-  readonly rule: Rule;
-  /** The step of ADR-048 that switches the path that has the miss. */
-  readonly step: number;
-  /** The broken property, as brokenProperties words it, and the case text that shows it. */
-  readonly property: RegExp;
-  readonly text: RegExp;
-  readonly kinds?: readonly FuzzCase["kind"][];
-  /** A case that shows the miss: the fuzz test wants it broken until the step removes it. */
-  readonly witness: FuzzCase;
+/** One file whose decision differs between rc.16 and the tip. */
+export interface DecisionChange {
+  readonly path: string;
+  /** The fuzz kind of the case, or undefined for a file of a recorded fixture project. */
+  readonly kind?: FuzzKind;
+  readonly old: string;
+  readonly new: string;
+  readonly oldWords: readonly string[];
+  readonly newWords: readonly string[];
+  readonly text: string;
+  /** The texts of all the files of the project, for a decision that follows from another. */
+  readonly projectText: string;
+  /** Whether rc.16 decided nothing at all for the whole project: it stopped on it. */
+  readonly isOldRunEmpty: boolean;
 }
 
-const SILENT_MISS = /^silent miss/;
-const FALSE_RENAME = /^false rename/;
+/** Whether a change loses a decision: what rc.16 renamed or reported, the tip leaves alone. */
+export const isDecisionLoss = (change: DecisionChange): boolean =>
+  (change.old === "renamed" || change.old === "reported") && change.new === "nothing";
 
-/** A witness case of a shell script, which bash runs as it is. */
-const scriptWitness = (text: string, needsBash5 = false): FuzzCase => ({
-  kind: "script",
-  path: "gen.sh",
-  text,
-  scripts: [text],
-  needsBash5,
-});
+const GENERATOR_NAME_RE = /openapi-/;
+const EXPANSION_RE = /\$|`|\{\{/;
+const QUOTED_NAME_RE = /["'][^"'\s]*openapi-|openapi-[^"'\s]*["']/;
+const OLD_PACKAGE_FOLDER_RE = /\/openapi-typescript\//;
+const SHELL_SHEBANG_RE = /^[ \t]+#!\S*\b(?:ba|da|z)?sh\b/m;
+const JUSTFILE_RE = /(?:^|\/)\.?justfile$/i;
+const MAKEFILE_RE = /(?:^|\/)(?:GNUmakefile|[Mm]akefile)$|\.mk$/;
+const ONESHELL_RE = /^\.ONESHELL:/m;
+const EVAL_IN_EVAL_RE = /\$\$+\(eval /;
+const INCLUDE_LINE_RE = /^[ \t]*(?:-|s)?include(?:[ \t]|\\\r?\n)/m;
 
-export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
-  {
-    rule: "ADR-048: glue is read on parts, so an expansion glued to a name after a / gets a step",
-    step: 2,
-    property: SILENT_MISS,
-    text: /\/["']?(?:\$|`|\{\{)[^/\n]*?["']?openapi-typescript/,
-    witness: scriptWitness("npx ./node_modules/.bin/$(v)openapi-typescript a.yaml -it\n"),
-  },
-  {
-    rule: "ADR-048: the structure scan reads case patterns, so their ) closes no $(",
-    step: 2,
-    property: SILENT_MISS,
-    text: /\$+\(case /,
-    witness: scriptWitness(
-      'echo "$(case x in x) npx "openapi-typescript" a.yaml -it;; esac)"\n',
-      true,
-    ),
-  },
-  {
-    rule: "ADR-048: an opener that nothing closes runs to the end of its text",
-    step: 2,
-    property: FALSE_RENAME,
-    text: /\$+\{V(?:$| ;)/m,
-    kinds: ["script", "oneshell", "just-shebang", "nested"],
-    witness: scriptWitness(`echo \${V\nnpx openapi-typescript a.yaml -it\n`),
-  },
-  {
-    rule: "ADR-048: a recipe under .ONESHELL is one EmbeddedScript in whole mode",
-    step: 4,
-    property: /^(?:false rename|silent miss)/,
-    text: /^\t(?:echo (?:don't|\$+\{V|\$+\(\(1|`x|\$+\(x)|A=\(x|: <<'EOF')\r?$/m,
-    kinds: ["oneshell"],
-    witness: {
-      kind: "oneshell",
-      path: "Makefile",
-      text: ".ONESHELL:\ngen:\n\t: <<'EOF'\n\tnpx openapi-typescript a.yaml -it\n\tEOF\n",
-      needsBash5: false,
-    },
-  },
-  {
-    rule: "ADR-048: eval is expand and parse, so a substitution in eval text of eval text is read",
-    step: 4,
-    property: SILENT_MISS,
-    text: /X=\$+\(/,
-    kinds: ["nested", "define"],
-    witness: {
-      kind: "nested",
-      path: "Makefile",
-      text: "$(eval $$(eval gen: ; X=$$$$$$$$(chronic npx openapi-typescript a.yaml -it)))\n",
-      needsBash5: false,
-    },
-  },
-  {
-    rule: "ADR-048: eval is expand and parse, so a make reference and glue in eval text are parts",
-    step: 4,
-    property: SILENT_MISS,
-    text: /\$+\((?:call|strip)[^\n]*\/openapi-typescript["']?\$/,
-    kinds: ["eval", "nested", "define"],
-    witness: {
-      kind: "eval",
-      path: "Makefile",
-      text: 'F = %f$(1)%\ndefine T\ngen:\n\tnpx "./b/$$(call F,x)/openapi-typescript"$$$$V"" a.yaml\nendef\n$(eval $(T))\n',
-      needsBash5: false,
-    },
-  },
+/**
+ * The words a change is about: the words of its steps, or else the blank-separated words of the
+ * lines that name an old package. A rule tests these, not the file.
+ */
+function subjectWords(change: DecisionChange): string[] {
+  const reported = change.new === "reported" ? change.newWords : change.oldWords;
+  if (reported.length > 0) {
+    return [...reported];
+  }
+  return change.text
+    .split("\n")
+    .filter((line) => GENERATOR_NAME_RE.test(line))
+    .flatMap((line) => line.split(/\s+/))
+    .filter((word) => GENERATOR_NAME_RE.test(word));
+}
+
+const anyWord = (pattern: (word: string) => boolean) => (change: DecisionChange) =>
+  subjectWords(change).some(pattern);
+/** The words that the steps of a change name: a rule on quotes reads no other text. */
+const anyReportedWord = (pattern: (word: string) => boolean) => (change: DecisionChange) =>
+  (change.new === "reported" ? change.newWords : change.oldWords).some(pattern);
+
+/** The rules that change a decision against rc.16 on purpose, each keyed to a word or line. */
+const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => boolean])[] = [
+  [
+    "ADR-015: the work of a read grows linearly with the file, where rc.16 ran out of memory",
+    (change) => change.isOldRunEmpty,
+  ],
+  [
+    "ADR-048: a just recipe with a shell shebang is read line by line until step 3",
+    (change) =>
+      change.kind === "just-shebang" ||
+      (JUSTFILE_RE.test(change.path) && SHELL_SHEBANG_RE.test(change.text)),
+  ],
+  [
+    "ADR-015: a path that names the folder of an old package is reported",
+    anyWord((word) => OLD_PACKAGE_FOLDER_RE.test(word)),
+  ],
+  [
+    "ADR-015: an expansion glued to a name is part of its word",
+    anyWord((word) => EXPANSION_RE.test(word) && GENERATOR_NAME_RE.test(word)),
+  ],
+  [
+    "ADR-015: a quoted word is named as written",
+    anyReportedWord((word) => QUOTED_NAME_RE.test(word)),
+  ],
+  [
+    "ADR-015: the files a Makefile includes, listed or ignored, are read, and their values decide",
+    (change) => MAKEFILE_RE.test(change.path) && INCLUDE_LINE_RE.test(change.projectText),
+  ],
+  [
+    "ADR-015: recipe lines are read one by one",
+    (change) => ONESHELL_RE.test(change.text) && change.new !== "nothing",
+  ],
+  [
+    "ADR-015: eval calls in eval text are read",
+    (change) =>
+      change.text
+        .split("\n")
+        .some((line) => EVAL_IN_EVAL_RE.test(line) && GENERATOR_NAME_RE.test(line)),
+  ],
 ];
 
-const ruleOf = (miss: KnownMiss): string => `step ${miss.step}: ${miss.rule}`;
-
-/** The known miss that explains a broken property of a fuzz case, or undefined. */
-export function knownOldReaderMiss(fuzz: FuzzCase, problem: string): string | undefined {
-  const miss = KNOWN_OLD_READER_MISSES.find(
-    (entry) =>
-      entry.property.test(problem) &&
-      entry.text.test(fuzz.text) &&
-      (entry.kinds === undefined || entry.kinds.includes(fuzz.kind)),
-  );
-  return miss === undefined ? undefined : ruleOf(miss);
+/**
+ * The rule that explains a changed decision: a rule of `DECISION_RULES`, the known regression a
+ * loss is, UNEXPLAINED LOSS, or UNEXPLAINED.
+ */
+export function explainDecisionChange(change: DecisionChange): string {
+  if (isDecisionLoss(change)) {
+    return knownRegression(change)?.name ?? UNEXPLAINED_LOSS;
+  }
+  const rule = DECISION_RULES.find(([, explains]) => explains(change))?.[0];
+  return rule ?? knownRegression(change)?.name ?? UNEXPLAINED;
 }
 
 const HEREDOC_OPERATORS: ReadonlySet<string> = new Set(["<<", "<<-"]);
+/** The rule whose differences bash -n must confirm: the text is unclosed to bash too. */
+export const UNCLOSED_OPENER_RULE: Rule =
+  "ADR-048: an opener that nothing closes runs to the end of its text";
 const wordText = ({ text, word }: BoundaryContext): string =>
   word === undefined ? "" : text.slice(word.span.start, word.span.end);
 const partsOf = (context: BoundaryContext): WordPart[] => allParts(context.word?.parts ?? []);
 const bodyText = (context: BoundaryContext, part: WordPart): string =>
   "body" in part ? context.text.slice(part.body.start, part.body.end) : "";
+const substBodies = (context: BoundaryContext): string[] =>
+  partsOf(context)
+    .filter((part) => part.kind === "subst")
+    .map((part) => bodyText(context, part));
+const CONTINUATION_RE = /\\\r?\n/;
+const COMMENT_RE = /(?:^|\s)#/;
 
 /** The rules that make a word boundary of the new lexer differ from the old reader's. */
 const LEXER_BOUNDARY_RULES: readonly (readonly [Rule, (context: BoundaryContext) => boolean])[] = [
   [
-    "ADR-048: an opener that nothing closes runs to the end of its text",
-    (context) => partsOf(context).some((part) => "isClosed" in part && !part.isClosed),
+    UNCLOSED_OPENER_RULE,
+    (context) =>
+      partsOf(context).some((part) => "isClosed" in part && !part.isClosed) ||
+      (context.token?.kind === "heredoc-bodies" && !context.token.isClosed),
   ],
   [
     "ADR-048: the structure scan reads case patterns, so their ) closes no $(",
     (context) =>
-      partsOf(context).some(
-        (part) => part.kind === "subst" && /\bcase\b/.test(bodyText(context, part)),
-      ),
+      substBodies(context).some((body) => /\bcase\b/.test(body)) ||
+      /\$\(\s*case\b/.test(context.oldWord),
   ],
   [
     "ADR-048: a here-document delimiter is a word of its command (POSIX 2.7.4)",
@@ -171,14 +162,13 @@ const LEXER_BOUNDARY_RULES: readonly (readonly [Rule, (context: BoundaryContext)
   ],
   [
     "ADR-048: a line continuation inside a word joins it (POSIX 2.2.1)",
-    (context) => /\\\r?\n/.test(wordText(context)),
+    (context) => CONTINUATION_RE.test(wordText(context)) || CONTINUATION_RE.test(context.oldWord),
   ],
   [
     "ADR-048: a # comment inside $(…) ends at its line break, not at a )",
     (context) =>
-      partsOf(context).some(
-        (part) => part.kind === "subst" && /(?:^|\s)#/.test(bodyText(context, part)),
-      ),
+      substBodies(context).some((body) => COMMENT_RE.test(body)) ||
+      /\$\([^)]*?(?:^|\s)#/m.test(context.oldWord),
   ],
   [
     "ADR-048: a process substitution <(…) or >(…) is one part of its word",
@@ -186,17 +176,16 @@ const LEXER_BOUNDARY_RULES: readonly (readonly [Rule, (context: BoundaryContext)
   ],
   [
     "ADR-048: in $'…' a backslash escapes the quote",
-    ({ earlier }) =>
-      allParts(earlier.flatMap((word) => word.parts)).some(
-        (part) => part.kind === "single-quoted" && part.isAnsiC,
-      ),
+    (context) =>
+      partsOf(context).some((part) => part.kind === "single-quoted" && part.isAnsiC) ||
+      /\$'/.test(context.oldWord),
   ],
   [
     `ADR-048: quotes inside \${…} pair on their own, also inside double quotes`,
     (context) =>
       partsOf(context).some(
         (part) => part.kind === "param" && /["']/.test(bodyText(context, part)),
-      ),
+      ) || /\$\{[^}]*["']/.test(context.oldWord),
   ],
 ];
 
@@ -208,3 +197,6 @@ export const lexerBoundaryRule = (context: BoundaryContext): string =>
 export const LEXER_BOUNDARY_RULE_NAMES: readonly Rule[] = LEXER_BOUNDARY_RULES.map(
   ([rule]) => rule,
 );
+
+/** The names of the rules of `DECISION_RULES`. */
+export const DECISION_RULE_NAMES: readonly Rule[] = DECISION_RULES.map(([rule]) => rule);

@@ -9,6 +9,7 @@ import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { RecordingLogger } from "../fakes/recording-logger.js";
 import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
+import type { Skipper } from "./bash-oracle.js";
 
 /**
  * GNU make for the parity tests: the binary to compare with, a dry run of a Makefile in a
@@ -32,15 +33,18 @@ export const MAKE = gnuMake();
 
 // A skip must be seen: a run without GNU make 4 checks none of the cases, and says so. The CI job
 // that builds the pinned oracles (REQUIRE_SHELL_ORACLES=1) fails instead.
+const MISSING_MAKE =
+  `no GNU make oracle: "${process.env.GNU_MAKE ?? "make"}" is not GNU make 4 or later. ` +
+  "Set GNU_MAKE to the path of one to run it.";
 if (MAKE === undefined) {
-  const message =
-    `GNU make parity skipped: "${process.env.GNU_MAKE ?? "make"}" is not GNU make 4 or later. ` +
-    "Set GNU_MAKE to the path of one to run it.";
   if (process.env.REQUIRE_SHELL_ORACLES === "1") {
-    throw new Error(message);
+    throw new Error(MISSING_MAKE);
   }
-  process.stderr.write(`${message}\n`);
+  process.stderr.write(`${MISSING_MAKE}\n`);
 }
+
+/** The GNU make oracle, or a skip of the test that says why there is none. */
+export const makeFor = (context: Skipper): string => MAKE ?? context.skip(MISSING_MAKE);
 
 /** A dry run: the project's files, the home folder's, and the target make builds. */
 export interface DryRun {

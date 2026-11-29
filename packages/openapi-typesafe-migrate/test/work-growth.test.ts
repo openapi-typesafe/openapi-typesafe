@@ -58,14 +58,27 @@ async function countsOf(name: string): Promise<readonly [WorkCount, WorkCount, W
   return JSON.parse(stdout) as [WorkCount, WorkCount, WorkCount];
 }
 
+/**
+ * The growth from N to 4N that marks a reader as square: the square readers that ADR-048 still
+ * has to replace measured 10 to 16 (2026-11-29), linear ones about 4.
+ */
+const SQUARE_GROWTH_THRESHOLD = 9;
+
+/** The growths of blocks, bytes and native work of three counts from N to 4N. */
+const growthsOf = ([small, , large]: readonly [WorkCount, WorkCount, WorkCount]) => ({
+  blocks: large.blocks / small.blocks,
+  bytes: large.bytes / small.bytes,
+  native: (large.native + 1) / (small.native + 1),
+});
+
 /** Checks that the work of the growth case `name` grows linearly. */
 async function expectLinearWork(name: string): Promise<void> {
   const counts = await countsOf(name);
 
-  const [small, , large] = counts;
-  expect(large.blocks / small.blocks, "blocks").toBeLessThan(LINEAR_GROWTH_LIMIT);
-  expect(large.bytes / small.bytes, "bytes").toBeLessThan(LINEAR_GROWTH_LIMIT);
-  expect((large.native + 1) / (small.native + 1), "native work").toBeLessThan(LINEAR_GROWTH_LIMIT);
+  const growths = growthsOf(counts);
+  expect(growths.blocks, "blocks").toBeLessThan(LINEAR_GROWTH_LIMIT);
+  expect(growths.bytes, "bytes").toBeLessThan(LINEAR_GROWTH_LIMIT);
+  expect(growths.native, "native work").toBeLessThan(LINEAR_GROWTH_LIMIT);
   if (GROWTH_CASES[name]?.isCurved === true) {
     expect(curvature(counts.map(({ bytes }) => bytes))).toBeLessThan(CURVATURE_LIMIT);
   }
@@ -80,13 +93,18 @@ describe.concurrent("the work of reading project files", () => {
     CHILD_TIMEOUT_MS,
   );
 
-  // A reader that ADR-048 replaces in a later step still does square work on these; each must
-  // keep failing until its step switches the front-end and removes it from the list.
-  it.fails.each(
-    Object.entries(EXPECTED_GROWTH_FAILURES).map(([name, step]) => `${name} (step ${step})`),
-  )(
-    "the work of %s grows linearly from N to 4N",
-    (title) => expectLinearWork(title.replace(/ \(step \d+\)$/, "")),
+  // A reader that ADR-048 replaces in a later step still does square work on these. Each must
+  // stay square until its step switches the front-end; the step then moves it to the linear
+  // cases above, as this test fails once the work grows less.
+  it.each(Object.entries(EXPECTED_GROWTH_FAILURES))(
+    "the work of %s still grows with the square until step %d",
+    async (name) => {
+      const growths = growthsOf(await countsOf(name));
+
+      expect(Math.max(growths.blocks, growths.bytes, growths.native)).toBeGreaterThan(
+        SQUARE_GROWTH_THRESHOLD,
+      );
+    },
     CHILD_TIMEOUT_MS,
   );
 

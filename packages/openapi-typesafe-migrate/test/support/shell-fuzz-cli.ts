@@ -3,21 +3,25 @@ import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "no
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
-import { intendedDecisionRule, knownOldReaderMiss } from "./intended-differences.js";
+import { BASH5 } from "./bash-oracle.js";
+import { MAKE } from "./gnu-make.js";
+import { explainDecisionChange } from "./intended-differences.js";
+import { knownOldReaderMiss } from "./known-misses.js";
 import { FUZZ_KINDS, type FuzzCase, fuzzCases } from "./shell-fuzz.js";
 import { brokenProperties, oraclePrograms, type ToolResult } from "./shell-fuzz-oracle.js";
-import { toolResult } from "./shell-fuzz-tool.js";
+import { decisionOf as decision, toolResult } from "./shell-fuzz-tool.js";
 
 /**
  * The long run of the differential fuzz (shell-fuzz.ts), for a local check: more cases than the
  * test, and the tool of this source or a built command (`--bin`, such as an earlier version).
  * With `--baseline`, it also compares each decision (renamed, reported, nothing) with another
- * command and lists the differences that no rule names (intended-differences.ts). With `--dump`,
+ * command and names the rule or known regression of each difference (intended-differences.ts,
+ * known-regressions.ts). With `--dump`,
  * it writes the decision of each case as JSON lines (the decision dumps of ADR-048, step 0).
  *
  * Usage: node --import ./test/support/register-typescript-imports.mjs
- *   test/support/shell-fuzz-cli.ts [--count 300] [--seed 1] [--bash <bash 5>]
- *   [--make <GNU make>] [--bin <command>] [--baseline <command>] [--dump <file>]
+ *   test/support/shell-fuzz-cli.ts [--count 300] [--seed 1] [--bash <bash 5, else BASH5>]
+ *   [--make <GNU make, else GNU_MAKE>] [--bin <command>] [--baseline <command>] [--dump <file>]
  */
 
 const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
@@ -55,21 +59,25 @@ function commandResult(command: string, fuzz: FuzzCase): ToolResult {
   }
 }
 
-const decision = ({ isRenamed, stepCount, isFailed }: ToolResult): string =>
-  isFailed === true ? "failed" : isRenamed ? "renamed" : stepCount > 0 ? "reported" : "nothing";
-
 const { values } = parseArgs({
   options: {
     count: { type: "string", default: "300" },
     seed: { type: "string", default: "1" },
-    bash: { type: "string", default: "bash" },
+    bash: { type: "string" },
     make: { type: "string" },
     bin: { type: "string" },
     baseline: { type: "string" },
     dump: { type: "string" },
   },
 });
-const oracle = { bash: values.bash, make: values.make };
+const bash = values.bash ?? BASH5;
+const make = values.make ?? MAKE;
+// A fuzz run without its oracles checks nothing; it must not end as a clean run.
+if (bash === undefined || make === undefined) {
+  process.stderr.write("shell-fuzz-cli needs bash 5 (BASH5 or --bash) and GNU make 4 (--make)\n");
+  process.exit(1);
+}
+const oracle = { bash, make };
 const broken: string[] = [];
 const known = new Map<string, number>();
 const differences = new Map<string, number>();
@@ -97,9 +105,19 @@ for (const [index, kind] of FUZZ_KINDS.entries()) {
       }
     }
     if (values.baseline !== undefined) {
-      const before = decision(commandResult(values.baseline, fuzz));
-      if (before !== decision(tool)) {
-        const key = `${before} -> ${decision(tool)}: ${intendedDecisionRule(fuzz.text)}`;
+      const baseline = commandResult(values.baseline, fuzz);
+      const [old, current] = [decision(baseline), decision(tool)];
+      if (old !== current) {
+        const rule = explainDecisionChange({
+          ...fuzz,
+          old,
+          new: current,
+          oldWords: baseline.words,
+          newWords: tool.words,
+          projectText: fuzz.text,
+          isOldRunEmpty: false,
+        });
+        const key = `${old} -> ${current}: ${rule}`;
         differences.set(key, (differences.get(key) ?? 0) + 1);
       }
     }
