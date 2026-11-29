@@ -36,6 +36,10 @@ shape of the code, not to single mistakes:
 
 ## Decision
 
+The binding design is [docs/architecture/migrate-reader.md](../docs/architecture/migrate-reader.md):
+every change to how the package reads files follows it, and a change that differs from it
+updates it in the same commit. This ADR records the decision and its gates.
+
 The readers are replaced, behind the public API, by one model and seven layers. The old code
 stays the oracle until each step switches its path, and each step deletes the code it replaces.
 
