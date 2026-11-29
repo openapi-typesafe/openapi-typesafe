@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import { fixtureChanges, fuzzChanges, recordedProjects } from "../support/decision-changes.js";
-import { DECISION_RULE_NAMES, explainDecisionChange } from "../support/intended-differences.js";
+import {
+  caseKey,
+  DECISION_RULE_NAMES,
+  explainDecisionChange,
+  MAKE_FALSE_POSITIVE_RULE,
+  MAKE_FALSE_POSITIVES,
+} from "../support/intended-differences.js";
 import { KNOWN_REGRESSIONS } from "../support/known-regressions.js";
 import { decisionOf, fileResult } from "../support/shell-fuzz-tool.js";
 
@@ -15,6 +21,7 @@ const changes = [...fixtureChanges(recordedProjects()), ...fuzzChanges()];
 const explained = changes.map((change) => ({
   where: `${change.kind ?? "fixture"}#${change.index} ${change.path}`,
   change: `${change.old} -> ${change.new}`,
+  key: change.kind === undefined ? caseKey(change) : undefined,
   rule: explainDecisionChange(change),
 }));
 
@@ -25,6 +32,14 @@ describe("the decisions that differ from rc.16", () => {
 
   it.each(DECISION_RULE_NAMES)("need the rule %s", (rule) => {
     expect(explained.some((entry) => entry.rule === rule)).toBe(true);
+  });
+
+  it("call exactly the listed cases false positives of rc.16, each checked by make", () => {
+    const keys = explained
+      .filter(({ rule }) => rule === MAKE_FALSE_POSITIVE_RULE)
+      .map(({ key }) => key);
+
+    expect(new Set(keys)).toEqual(MAKE_FALSE_POSITIVES);
   });
 
   it.each(KNOWN_REGRESSIONS.map((entry) => [entry.name, entry] as const))(

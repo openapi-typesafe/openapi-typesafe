@@ -156,27 +156,6 @@ export const KNOWN_REGRESSIONS: readonly KnownRegression[] = [
       REPORT_LOST,
     ),
   },
-  {
-    name: "known regression (step 4): a recipe after an include is no longer reported",
-    rootCause:
-      "rc.16 reported a recipe whose variables an included file could set; the base reads " +
-      "the files a Makefile includes (ADR-015) and, when none is in the project, decides " +
-      "nothing, though make also reads variables from the environment",
-    step: 4,
-    kinds: ["fixture"],
-    isAbout: (change) => /^[ \t]*(?:-|s)?include(?:[ \t]|\\\r?\n)/m.test(change.projectText),
-    witness: {
-      project: {
-        files: {
-          "package.json": MANIFEST,
-          Makefile: "DC := docker compose\nsinclude .env\nsh:\n\t$(DC) exec -it app sh\n",
-        },
-        unlisted: {},
-      },
-      path: "Makefile",
-      ...REPORT_LOST,
-    },
-  },
 ];
 
 /** Whether a change weakens a decision of rc.16: a loss, or a rename that became a report. */

@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import type { WordPart } from "../../src/domain/shell-lexer/word-parts.js";
 import { knownRegression } from "./known-regressions.js";
 import type { BoundaryContext } from "./lexer-shadow.js";
@@ -9,7 +11,8 @@ import type { FuzzKind } from "./shell-fuzz.js";
  * and is keyed to the word or line it explains, never to a whole file.
  * - `DECISION_RULES`: decisions of the tip that differ from rc.16 (ADR-015 rules). A loss
  *   (renamed or reported to nothing) is never intended: it is a known regression
- *   (known-regressions.ts) or unexplained.
+ *   (known-regressions.ts) or unexplained, unless GNU make confirms that rc.16 was wrong there:
+ *   `MAKE_FALSE_POSITIVE_RULE`, keyed to each such case and checked by make in the oracle job.
  * - `LEXER_BOUNDARY_RULES`: word boundaries of the new lexer that differ from the old reader's.
  * The broken fuzz properties of the current readers are in known-misses.ts.
  */
@@ -23,6 +26,8 @@ const UNEXPLAINED_LOSS = "UNEXPLAINED LOSS";
 /** One file whose decision differs between rc.16 and the tip. */
 export interface DecisionChange {
   readonly path: string;
+  /** The index of the fuzz case, or of the recorded fixture project. */
+  readonly index?: number;
   /** The fuzz kind of the case, or undefined for a file of a recorded fixture project. */
   readonly kind?: FuzzKind;
   readonly old: string;
@@ -114,11 +119,38 @@ const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => bool
   ],
 ];
 
+/** The loss of a report that GNU make shows was a false positive of rc.16. */
+export const MAKE_FALSE_POSITIVE_RULE: Rule =
+  "ADR-015: GNU make runs no generator here, so the report of rc.16 was a false positive";
+
+/**
+ * The fixture cases, as `index path`, whose lost report make-false-positives.test.ts checks with
+ * GNU make 4: no goal of the Makefile runs the generator, with its included files or without.
+ */
+export const MAKE_FALSE_POSITIVES: ReadonlySet<string> = new Set(
+  JSON.parse(
+    readFileSync(join(import.meta.dirname, "decision-dumps", "make-false-positives.json"), "utf8"),
+  ) as string[],
+);
+
+export const caseKey = (change: Pick<DecisionChange, "index" | "path">): string =>
+  `${change.index} ${change.path}`;
+
+/** Whether a change is the lost report of a listed fixture case that make does not confirm. */
+const isMakeFalsePositive = (change: DecisionChange): boolean =>
+  change.kind === undefined &&
+  change.old === "reported" &&
+  change.new === "nothing" &&
+  MAKE_FALSE_POSITIVES.has(caseKey(change));
+
 /**
  * The rule that explains a changed decision: a rule of `DECISION_RULES`, the known regression a
  * loss is, UNEXPLAINED LOSS, or UNEXPLAINED.
  */
 export function explainDecisionChange(change: DecisionChange): string {
+  if (isMakeFalsePositive(change)) {
+    return MAKE_FALSE_POSITIVE_RULE;
+  }
   if (isDecisionLoss(change)) {
     return knownRegression(change)?.name ?? UNEXPLAINED_LOSS;
   }

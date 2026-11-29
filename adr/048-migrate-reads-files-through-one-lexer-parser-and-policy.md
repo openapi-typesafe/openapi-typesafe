@@ -121,6 +121,10 @@ deleted in the same step, so the first switch and the first deletion are in step
 of rc.16 that is lost (renamed or reported to nothing) is never on that list: when the base of
 the refactor already has it, it is a known regression (`test/support/known-regressions.ts`)
 with its root cause, a witness and the step that closes it, and that list is empty at merge.
+The one exception is a report of rc.16 that GNU make 4 does not confirm: when no goal of the
+Makefile runs the generator, with its included files and remade-file rules, the report was a
+false positive. Such a case is listed by itself (`make-false-positives.json`) and checked with
+make in the oracle job. Of the 135 reports lost after an `include`, make confirms none.
 
 | Step | Content | Gate |
 |---|---|---|

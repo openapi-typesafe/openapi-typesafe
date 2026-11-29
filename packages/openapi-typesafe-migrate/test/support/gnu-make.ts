@@ -54,7 +54,7 @@ export interface DryRun {
 }
 
 /** A new folder that holds `files`; the caller removes it. */
-function folderWith(files: Readonly<Record<string, string>>): string {
+export function folderWith(files: Readonly<Record<string, string>>): string {
   const folder = mkdtempSync(join(tmpdir(), "make-parity-"));
   for (const [path, content] of Object.entries(files)) {
     mkdirSync(dirname(join(folder, path)), { recursive: true });
