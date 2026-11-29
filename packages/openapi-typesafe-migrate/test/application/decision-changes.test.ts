@@ -10,6 +10,7 @@ import {
   MAKE_FALSE_POSITIVE_RULE,
   MAKE_FALSE_POSITIVES,
 } from "../support/intended-differences.js";
+import { KNOWN_GAPS } from "../support/known-misses.js";
 import { KNOWN_REGRESSIONS } from "../support/known-regressions.js";
 import { decisionOf, fileResult } from "../support/shell-fuzz-tool.js";
 
@@ -74,6 +75,17 @@ describe("the decisions that differ from rc.16", () => {
 
       expect(explained.some((entry) => entry.rule === regression.name)).toBe(true);
       expect(decisionOf(result)).toBe(witness.now);
+    },
+  );
+});
+
+describe("the known gaps against ADR-015 that predate the refactor", () => {
+  it.each(KNOWN_GAPS.map((gap) => [`step ${gap.step}: ${gap.rule}`, gap] as const))(
+    "still show the gap %s on its witness",
+    async (_name, gap) => {
+      const result = await fileResult(gap.witness.project, gap.witness.path);
+
+      expect(decisionOf(result)).toBe(gap.now);
     },
   );
 });

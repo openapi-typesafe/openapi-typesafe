@@ -219,7 +219,10 @@ positive of rc.16: each such case is listed in `decision-dumps/make-false-positi
 `make-false-positives.test.ts` checks it with make in the oracle job. With the oracles, a rule
 never explains a change whose new decision bash or make rejects (`checked-changes.ts`). The
 broken fuzz properties of the current readers are known misses in `test/support/known-misses.ts`,
-each keyed to the generator command or the noise line that shows it.
+each keyed to the generator command or the noise line that shows it. Gaps against ADR-015 that
+predate the refactor and that no fuzz property shows are `KNOWN_GAPS` there, each with a witness
+and the step that closes it: a make variable that only the environment or `?=` sets gets no
+report of the flags after it until step 4.
 
 The oracles are:
 
