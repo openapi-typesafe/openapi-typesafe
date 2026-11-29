@@ -6,13 +6,19 @@ must follow this document. A change that breaks a rule here needs an ADR.
 
 Related decisions: [ADR-015](../../adr/015-migration-tool-parser.md) (what the tool reads and
 changes), [ADR-003](../../adr/003-dependency-policy.md) (dependencies),
-[ADR-034](../../adr/034-what-semver-covers-in-1x.md) (the tool's output is not a 1.x contract).
+[ADR-034](../../adr/034-what-semver-covers-in-1x.md) (what 1.x promises; the tool's message
+texts and its `--log` format are not part of it).
 
 ## Why the design changes
 
 The tool renames the old packages and the `openapi-typescript` command in shell scripts,
 package.json scripts, Makefiles, justfiles, Dockerfiles, CI files, compose files and other files.
 If a change is not safe, it lists a manual step that names the word as written in the file.
+
+This document covers commands: every place where a file runs, or names, the old command or a
+package binary. Dependency names in manifests and catalogs, and imports in source files, keep
+their structured edits through the JSON, YAML and TypeScript parsers behind ports; they do not
+go through the lexer below.
 
 Eight review rounds found new problems, and the later rounds kept finding regressions in the code
 that the previous round had added. The cause was the design, not single bugs:
@@ -141,8 +147,8 @@ classDiagram
 5. **InvocationFinder.** One visitor over the shell AST. It finds commands through the existing
    launcher and role tables.
 6. **Policy.** One pure function, `decide(word, role, variables)`. It returns `Rename(span)`,
-   `Step(kind, span)` or `Ignore`. Glue rules are written on word parts, not on strings. This is
-   the only place where rename and step rules live.
+   `Step(kind, span)` or `Ignore`. An `Unread` node always gives a step. Glue rules are written
+   on word parts, not on strings. This is the only place where rename and step rules live.
 7. **Patches.** Edits are keyed by span; two edits that overlap become a step. They are applied
    once by `applyTextEdits`. A step's text is always `Source.slice(span)`.
 
@@ -188,7 +194,8 @@ flowchart LR
     S4 --> S5[5. Ignored files; delete masks and heuristics]
 ```
 
-Each step goes through the same four stages:
+Step 0 builds the tests and oracles that the other steps rely on. Steps 1 to 5 each go through
+the same four stages:
 
 1. The new path runs in **shadow mode** in the tests. Its output is compared with the old output,
    and every difference must be on the list in `test/support/intended-differences.ts`. Each entry
@@ -206,7 +213,8 @@ The oracles are:
 
 Every step must pass these gates:
 
-- the seeded differential fuzz against the oracles finds no problems;
+- the seeded differential fuzz against the oracles finds no difference that is not on the list
+  of intended differences;
 - one growth test per opener and per front-end is linear, counting both V8 blocks and the work
   done inside built-ins such as `indexOf`, `slice` and regular expressions;
 - mutation testing passes: mutants are built, the baseline passes first, and only assertion
@@ -225,7 +233,7 @@ These parts are sound, and the new design reuses them:
   and joined sources;
 - the policy tables: command launchers, command roles, package names, flag renames, argument
   findings, version specs, and the manifest and catalog migrations;
-- the core lexer rules (`shell-word-parts`, the stack in `substitution-scan`, `here-documents`),
-  `word-places` and `applyTextEdits`;
+- the rules of the current lexer core (`shell-word-parts`, the stack in `substitution-scan`,
+  `here-documents`), which the new lexer reuses, and `word-places` and `applyTextEdits`;
 - all test infrastructure: the fuzz against bash and make, the growth counters, the regex
   complexity check, the mutation runner and the GNU make parity tests.
