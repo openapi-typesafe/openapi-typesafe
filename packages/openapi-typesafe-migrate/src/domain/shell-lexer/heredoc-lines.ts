@@ -1,3 +1,4 @@
+import type { Span } from "../source/span.js";
 import { CARRIAGE_RETURN, LINE_BREAK } from "./shell-syntax.js";
 /**
  * The bodies of here-documents (POSIX 2.7.4) for the structure scan: after the line break that
@@ -60,4 +61,31 @@ export function bodiesEnd(
     }
   }
   return { end: lineStart, isClosed: true };
+}
+
+/**
+ * The body of each of `pending`, read one after another from `start` up to `limit`, without its
+ * delimiter line. A body that finds no delimiter line runs to `limit`, and the bodies after it
+ * are undefined: the text ends before them.
+ */
+export function heredocBodies(
+  text: string,
+  start: number,
+  limit: number,
+  pending: readonly PendingHeredoc[],
+): (Span | undefined)[] {
+  const bodies: (Span | undefined)[] = [];
+  let lineStart = start;
+  for (const heredoc of pending) {
+    const bodyStart = lineStart;
+    let bodyEnd: number | undefined;
+    while (bodyEnd === undefined && lineStart < limit) {
+      const lineEnd = lineEndOf(text, lineStart, limit);
+      bodyEnd = isDelimiterLine(text, lineStart, lineEnd, heredoc) ? lineStart : undefined;
+      lineStart = Math.min(lineEnd + 1, limit);
+    }
+    const isRead = bodyEnd !== undefined || bodyStart < limit;
+    bodies.push(isRead ? { start: bodyStart, end: bodyEnd ?? limit } : undefined);
+  }
+  return bodies;
 }

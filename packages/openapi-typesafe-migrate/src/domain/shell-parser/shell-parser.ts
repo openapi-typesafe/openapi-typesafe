@@ -1,0 +1,243 @@
+import type { ShellToken } from "../shell-lexer/word-parts.js";
+import {
+  type ListParser,
+  parseCase,
+  parseFor,
+  parseGroup,
+  parseIf,
+  parseLoop,
+} from "./compound-parsers.js";
+import {
+  deeper,
+  expectWord,
+  LINE_BREAK,
+  newParserState,
+  next,
+  nextStart,
+  operatorAt,
+  type ParseOptions,
+  type ParserState,
+  ParseStop,
+  peek,
+  previousEnd,
+  reservedAt,
+  skipLineBreaks,
+} from "./parser-state.js";
+import type {
+  AndOrList,
+  Command,
+  CommandList,
+  FunctionDefinition,
+  Pipeline,
+  ShellScript,
+  Unread,
+} from "./shell-ast.js";
+import { parseSimpleCommand } from "./simple-commands.js";
+
+/**
+ * The recursive-descent shell parser of ADR-048 over the tokens of the lexer. Bash reads a
+ * script one complete command (a line of lists) at a time and runs nothing of a line with a
+ * syntax error, nor anything after it; so the parser reads the same way, and the rest of the
+ * text from the start of such a line is one `Unread` node, which the policy gives a step.
+ */
+
+const LIST_SEPARATORS: ReadonlySet<string> = new Set([";", "&", LINE_BREAK]);
+const AND_OR: ReadonlySet<string> = new Set(["&&", "||"]);
+const PIPES: ReadonlySet<string> = new Set(["|", "|&"]);
+/** The operators that end a list without being part of it: a subshell's `)`, a clause end. */
+const LIST_ENDS: ReadonlySet<string> = new Set([")", ";;", ";&", ";;&"]);
+const COMPOUND_STARTS: ReadonlySet<string> = new Set(["{", "if", "while", "until", "for", "case"]);
+
+/** A function definition `name() body` or `function name [()] body`, the cursor on its name. */
+function parseFunction(state: ParserState, start: number): FunctionDefinition {
+  const name = expectWord(state);
+  if (operatorAt(state) === "(") {
+    next(state);
+    if (operatorAt(state) !== ")") {
+      throw new ParseStop("syntax");
+    }
+    next(state);
+  }
+  skipLineBreaks(state);
+  const body = parseCompound(state);
+  return { kind: "function", span: { start, end: previousEnd(state) }, name, body };
+}
+
+/** The compound command at the cursor, which bash requires as a function body. */
+function parseCompound(state: ParserState): Command {
+  const word = reservedAt(state);
+  if (operatorAt(state) !== "(" && (word === undefined || !COMPOUND_STARTS.has(word))) {
+    throw new ParseStop("syntax");
+  }
+  return parseCommand(state);
+}
+
+/** Whether the cursor is on `name (` of a function definition. */
+function isFunctionName(state: ParserState): boolean {
+  const after = state.tokens[state.pos + 1];
+  return peek(state)?.kind === "word" && after?.kind === "operator" && after.operator === "(";
+}
+
+/** The command at the cursor. */
+function parseCommand(state: ParserState): Command {
+  const word = reservedAt(state);
+  if (operatorAt(state) === "(" || word === "{") {
+    return deeper(state, () => parseGroup(state, parseList));
+  }
+  if (word === "if") {
+    return deeper(state, () => parseIf(state, parseList));
+  }
+  if (word === "while" || word === "until") {
+    return deeper(state, () => parseLoop(state, parseList));
+  }
+  if (word === "for") {
+    return deeper(state, () => parseFor(state, parseList));
+  }
+  if (word === "case") {
+    return deeper(state, () => parseCase(state, parseList));
+  }
+  return parseOtherCommand(state, word);
+}
+
+/** A function definition or a simple command; another reserved word here is a syntax error. */
+function parseOtherCommand(state: ParserState, word: string | undefined): Command {
+  const start = nextStart(state);
+  if (word === "function") {
+    next(state);
+    return deeper(state, () => parseFunction(state, start));
+  }
+  if (word !== undefined) {
+    throw new ParseStop("syntax");
+  }
+  if (isFunctionName(state)) {
+    return deeper(state, () => parseFunction(state, start));
+  }
+  return parseSimpleCommand(state);
+}
+
+/** `[!] command [| command]...`; a lone `!` is an empty pipeline, as bash reads it. */
+function parsePipeline(state: ParserState): Pipeline {
+  if (reservedAt(state) === "!") {
+    next(state);
+    if (peek(state) === undefined || LIST_SEPARATORS.has(operatorAt(state) ?? "")) {
+      return { commands: [] };
+    }
+  }
+  const commands = [parseCommand(state)];
+  while (PIPES.has(operatorAt(state) ?? "")) {
+    next(state);
+    skipLineBreaks(state);
+    commands.push(parseCommand(state));
+  }
+  return { commands };
+}
+
+/** Pipelines joined by `&&` and `||`. */
+function parseAndOr(state: ParserState): AndOrList {
+  const pipelines = [parsePipeline(state)];
+  while (AND_OR.has(operatorAt(state) ?? "")) {
+    next(state);
+    skipLineBreaks(state);
+    pipelines.push(parsePipeline(state));
+  }
+  return { pipelines };
+}
+
+/** Whether the cursor is where a list ends: the end, an end operator or one of `ends`. */
+function isListEnd(state: ParserState, ends: ReadonlySet<string>): boolean {
+  const word = reservedAt(state);
+  const operator = operatorAt(state);
+  return (
+    peek(state) === undefined ||
+    (operator !== undefined && LIST_ENDS.has(operator)) ||
+    (word !== undefined && ends.has(word))
+  );
+}
+
+/** Takes the separator after an and-or list, or stops on any other token. */
+function takeSeparator(state: ParserState, ends: ReadonlySet<string>): void {
+  const operator = operatorAt(state);
+  if (operator !== undefined && LIST_SEPARATORS.has(operator)) {
+    next(state);
+  } else if (!isListEnd(state, ends)) {
+    throw new ParseStop("syntax");
+  }
+}
+
+/** And-or lists up to the end of the text, an end operator, or one of `ends`. */
+const parseList: ListParser = (state, ends) => {
+  const list: AndOrList[] = [];
+  skipLineBreaks(state);
+  while (!isListEnd(state, ends)) {
+    list.push(parseAndOr(state));
+    takeSeparator(state, ends);
+    skipLineBreaks(state);
+  }
+  return list;
+};
+
+/** The rest of the text from `start`, which bash does not run. */
+const unreadFrom = (state: ParserState, start: number, stop: ParseStop): Unread => ({
+  kind: "unread",
+  span: { start, end: state.end },
+  reason: stop.reason,
+});
+
+/**
+ * Where the line whose tokens start at `index` starts: at its first token after line breaks
+ * and here-document bodies. The raw tokens, not `peek`: a word that nothing closes stops there.
+ */
+function lineStart(state: ParserState, index: number): number {
+  let at = index;
+  for (let token = state.tokens[at]; token !== undefined; token = state.tokens[at]) {
+    const isBreak =
+      token.kind === "heredoc-bodies" ||
+      (token.kind === "operator" && token.operator === LINE_BREAK);
+    if (!isBreak) {
+      return token.span.start;
+    }
+    at++;
+  }
+  return state.end;
+}
+
+/** The complete commands of one line: lists up to a line break at the top level. */
+function parseLine(state: ParserState): AndOrList[] {
+  const line: AndOrList[] = [];
+  while (peek(state) !== undefined && operatorAt(state) !== LINE_BREAK) {
+    line.push(parseAndOr(state));
+    const operator = operatorAt(state);
+    if (operator === ";" || operator === "&") {
+      next(state);
+    } else if (peek(state) !== undefined && operator !== LINE_BREAK) {
+      throw new ParseStop("syntax");
+    }
+  }
+  return line;
+}
+
+/** Parses the tokens of a lexed text, or of a part of it that ends at `options.end`. */
+export function parseShell(
+  text: string,
+  tokens: readonly ShellToken[],
+  options: ParseOptions = {},
+): ShellScript {
+  const state = newParserState(text, tokens, options);
+  const body: AndOrList[] = [];
+  let isDone = false;
+  while (!isDone) {
+    const line = state.pos;
+    try {
+      skipLineBreaks(state);
+      body.push(...parseLine(state));
+      isDone = peek(state) === undefined;
+    } catch (error) {
+      if (!(error instanceof ParseStop)) {
+        throw error;
+      }
+      body.push({ pipelines: [{ commands: [unreadFrom(state, lineStart(state, line), error)] }] });
+      isDone = true;
+    }
+  }
+  return { body: body satisfies CommandList };
+}
