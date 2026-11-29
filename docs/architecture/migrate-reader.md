@@ -214,18 +214,23 @@ A decision of rc.16 that the tip loses (renamed or reported to nothing) is never
 difference. A loss or a weakened decision (renamed to reported) that the base of the refactor
 already has is a known regression in `test/support/known-regressions.ts`, with its root cause,
 a witness and the step that closes it; that list must be empty when the refactor merges. GNU make
-answers runs, does not run or unknown (a dry run that stops with an error); an unknown answer
+answers runs (a printed command whose program word is the generator, `printed-commands.ts`),
+does not run or unknown (a dry run that stops with an error); an unknown answer
 never makes a change intended. A lost report is a false positive of rc.16 only where make reads
 the file and runs no generator, also with every variable set to it in the environment;
 `decision-dumps/make-oracle-cases.json` lists those cases, the environment gaps and the unknown
 losses (known regressions of step 4) and the unverified gains, and `make-oracle-cases.test.ts`
-checks each list with make in the oracle job. With the oracles, a rule never explains a change
+checks each list with make in the oracle job. The unverified gains, like the known
+regressions, must be empty at merge: `decision-changes.test.ts` checks that every open entry
+(known regressions, unverified gains, known misses, known gaps) names a step that is not done,
+and that none is left after the last step. With the oracles, a rule never explains a change
 whose new decision bash or make rejects (`checked-changes.ts`). The
 broken fuzz properties of the current readers are known misses in `test/support/known-misses.ts`,
 each keyed to the generator command or the noise line that shows it. Gaps against ADR-015 that
 predate the refactor and that no fuzz property shows are `KNOWN_GAPS` there, each with a witness
 and the step that closes it: a make variable that only the environment or `?=` sets gets no
-report of the flags after it until step 4.
+report of the flags after it until step 4 (fixture 132 is such a case after 187 KB of
+assignments).
 
 The oracles are:
 

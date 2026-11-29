@@ -34,6 +34,16 @@ export interface KnownRegression {
   readonly witness: RegressionWitness;
 }
 
+/**
+ * The last step of ADR-048 that is done. Every list of open entries (known regressions, the
+ * unverified gains of make-oracle-cases.ts, known misses and known gaps) holds only entries of a
+ * later step, and at the last step (5) they are empty: that is the merge gate.
+ */
+export const REFACTOR_STEP_DONE = 1;
+export const LAST_REFACTOR_STEP = 5;
+/** The step that closes an unverified gain: make AST reading decides it. */
+export const UNVERIFIED_GAIN_STEP = 4;
+
 const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
 
 /** A witness of a fuzz case of `kind`, by its generator command and noise lines. */

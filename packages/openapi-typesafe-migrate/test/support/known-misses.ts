@@ -243,13 +243,16 @@ export function knownOldReaderMiss(fuzz: FuzzCase, problem: string): string | un
 export interface KnownGap {
   readonly rule: `ADR-015: ${string}`;
   readonly step: 4;
-  readonly witness: { readonly project: ProjectFiles; readonly path: string };
+  /** A project of its own, or a recorded fixture project by its index. */
+  readonly witness:
+    | { readonly project: ProjectFiles; readonly path: string }
+    | { readonly fixture: number; readonly path: string };
   readonly now: "nothing";
   readonly wanted: "reported";
 }
 
 const GAP_MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
-const makefileGap = (makefile: string): KnownGap["witness"] => ({
+const makefileGap = (makefile: string) => ({
   project: { files: { "package.json": GAP_MANIFEST, Makefile: makefile }, unlisted: {} },
   path: "Makefile",
 });
@@ -269,6 +272,14 @@ export const KNOWN_GAPS: readonly KnownGap[] = [
     rule: `${OUTSIDE_VALUE_RULE} (a ?= value)`,
     step: 4,
     witness: makefileGap("GEN ?= npx foo\ngen:\n\t$(GEN) a.yaml -it\n"),
+    now: "nothing",
+    wanted: "reported",
+  },
+  {
+    // 187 KB of assignments, then `sh:` and `$(DC) exec -it app sh` with DC set by no line.
+    rule: `${OUTSIDE_VALUE_RULE} (fixture 132, after an -include and 18000 assignments)`,
+    step: 4,
+    witness: { fixture: 132, path: "Makefile" },
     now: "nothing",
     wanted: "reported",
   },

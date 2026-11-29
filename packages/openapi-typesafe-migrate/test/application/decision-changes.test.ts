@@ -9,8 +9,13 @@ import {
   MAKE_FALSE_POSITIVE_RULE,
   UNVERIFIED_CHANGE,
 } from "../support/intended-differences.js";
-import { KNOWN_GAPS } from "../support/known-misses.js";
-import { KNOWN_REGRESSIONS } from "../support/known-regressions.js";
+import { KNOWN_GAPS, KNOWN_OLD_READER_MISSES } from "../support/known-misses.js";
+import {
+  KNOWN_REGRESSIONS,
+  LAST_REFACTOR_STEP,
+  REFACTOR_STEP_DONE,
+  UNVERIFIED_GAIN_STEP,
+} from "../support/known-regressions.js";
 import {
   caseKey,
   MAKE_FALSE_POSITIVES,
@@ -28,7 +33,8 @@ import { decisionOf, fileResult } from "../support/shell-fuzz-tool.js";
  * rule never explains a change whose new decision bash or make rejects (checked-changes.ts).
  */
 const fuzz = fuzzChanges();
-const changes = [...fixtureChanges(recordedProjects()), ...fuzz];
+const projects = recordedProjects();
+const changes = [...fixtureChanges(projects), ...fuzz];
 /** Each fuzz change runs bash, or make and bash: about 0.1 s, slower on a loaded machine. */
 const ORACLE_CHECKS_TIMEOUT_MS = 120_000;
 const explained = changes.map((change) => ({
@@ -90,13 +96,35 @@ describe("the decisions that differ from rc.16", () => {
   );
 });
 
+describe("the open entries of the refactor, which must all be closed at merge", () => {
+  const open = [
+    ...KNOWN_REGRESSIONS.map((entry) => [entry.name, entry.step] as const),
+    ...[...MAKE_UNVERIFIED_GAINS].map(
+      (key) => [`unverified ${key}`, UNVERIFIED_GAIN_STEP] as const,
+    ),
+    ...KNOWN_OLD_READER_MISSES.map((entry) => [entry.rule, entry.step] as const),
+    ...KNOWN_GAPS.map((entry) => [entry.rule, entry.step] as const),
+  ];
+
+  it("name only steps that are not done yet", () => {
+    expect(open.filter(([, step]) => step <= REFACTOR_STEP_DONE)).toEqual([]);
+  });
+
+  it("are empty once the last step is done", () => {
+    expect(REFACTOR_STEP_DONE < LAST_REFACTOR_STEP || open.length === 0).toBe(true);
+  });
+});
+
 describe("the known gaps against ADR-015 that predate the refactor", () => {
   it.each(KNOWN_GAPS.map((gap) => [`step ${gap.step}: ${gap.rule}`, gap] as const))(
     "still show the gap %s on its witness",
     async (_name, gap) => {
-      const result = await fileResult(gap.witness.project, gap.witness.path);
+      const { witness } = gap;
+      const project = "fixture" in witness ? projects[witness.fixture] : witness.project;
 
-      expect(decisionOf(result)).toBe(gap.now);
+      const result = project && (await fileResult(project, witness.path));
+
+      expect(result && decisionOf(result)).toBe(gap.now);
     },
   );
 });
