@@ -156,8 +156,8 @@ function step(index: StructureIndex, pos: number, limit: number, list: TokenList
     list.addPart(part);
     return part.span.end;
   }
+  // A comment starts only after a blank or an operator, which ended the word before it.
   if (kind === OPENER.COMMENT) {
-    list.endWord();
     return Math.min(index.endAt(pos), limit);
   }
   if (kind === OPENER.HEREDOC_BODIES) {

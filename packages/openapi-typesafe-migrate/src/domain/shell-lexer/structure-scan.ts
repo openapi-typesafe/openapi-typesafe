@@ -75,10 +75,6 @@ export function scanStructure(input: ScanInput): StructureIndex {
       quotedStep(scanner, frame);
     }
   }
-  const last = scanner.stack.at(-1);
-  // A comment ends at the end of its text as well as at a line break.
-  if (last?.type === "comment") {
-    scanner.index.close(last.opener, scanner.end);
-  }
+  // An open comment runs to the scan's end like any open piece; nothing reads whether it closed.
   return scanner.index;
 }

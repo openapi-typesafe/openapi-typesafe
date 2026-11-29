@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { MigrationBugError } from "../../../src/domain/migration-bug.js";
 import { backquoteScript } from "../../../src/domain/shell-lexer/backquote-scripts.js";
+import { nestedPart } from "../../../src/domain/shell-lexer/nested-parts.js";
 import { lexShell, nestedTokens, wordsOf } from "../../../src/domain/shell-lexer/shell-lexer.js";
 import type { WordPart } from "../../../src/domain/shell-lexer/word-parts.js";
 import { sourceSpan } from "../../../src/domain/source/source-map.js";
@@ -124,6 +125,31 @@ describe("lexShell", () => {
       ],
     ],
     ["echo $(a $(b) `c`)", ["literal[echo]", "subst[$(a $(b) `c`)]"]],
+    // A command starts after `then`, after a line break, and after the `()` of a function.
+    [
+      "echo $(if x; then case y in y) a;; esac; fi) z",
+      ["literal[echo]", "subst[$(if x; then case y in y) a;; esac; fi)]", "literal[z]"],
+    ],
+    [
+      "echo $(echo x\ncase y in y) a;; esac) z",
+      ["literal[echo]", "subst[$(echo x⏎case y in y) a;; esac)]", "literal[z]"],
+    ],
+    [
+      "echo $(f() case x in x) a;; esac; f) z",
+      ["literal[echo]", "subst[$(f() case x in x) a;; esac; f)]", "literal[z]"],
+    ],
+    // An `esac` that is an argument ends no case.
+    [
+      "echo $(case x in x) echo esac;; y) b;; esac) z",
+      ["literal[echo]", "subst[$(case x in x) echo esac;; y) b;; esac)]", "literal[z]"],
+    ],
+    // An extglob pattern (bash -O extglob): its `(` is part of the pattern word.
+    [
+      "echo $(case ab in @(a|b)b) y;; esac) z",
+      ["literal[echo]", "subst[$(case ab in @(a|b)b) y;; esac)]", "literal[z]"],
+    ],
+    // A `#` glued after a process substitution is part of its word, not a comment.
+    ["cat <(a)#b", ["literal[cat]", "subst[<(a)]+literal[#b]"]],
   ])("reads the nested piece of %j whole", (text, tokens) => {
     expect(lexed(text)).toEqual(tokens);
   });
@@ -178,8 +204,19 @@ describe("lexShell", () => {
       "cat <<E\r\nx\r\nE\r\ny",
       ["literal[cat]", "op[<<]", "literal[E]", "op[⏎]", "bodies[x\r⏎E\r⏎]", "literal[y]"],
     ],
-    ["cat <<E\nx\n", ["literal[cat]", "op[<<]", "literal[E]", "op[⏎]", "bodies[x⏎]"]],
-    ["cat <<\\E\nx\nE", ["literal[cat]", "op[<<]", "escape[\\E]", "op[⏎]", "bodies[x⏎E]"]],
+    ["cat <<E\nx\n", ["literal[cat]", "op[<<]", "literal[E]", "op[⏎]", "bodies![x⏎]"]],
+    [
+      "cat <<\\E\nx\nE\ny",
+      ["literal[cat]", "op[<<]", "escape[\\E]", "op[⏎]", "bodies[x⏎E⏎]", "literal[y]"],
+    ],
+    [
+      "cat <<E\n\tE\nE\ny",
+      ["literal[cat]", "op[<<]", "literal[E]", "op[⏎]", "bodies[\tE⏎E⏎]", "literal[y]"],
+    ],
+    [
+      "cat <<E \\\r\n| sh\nx\nE\n",
+      ["literal[cat]", "op[<<]", "literal[E]", "op[|]", "literal[sh]", "op[⏎]", "bodies[x⏎E⏎]"],
+    ],
     ["x=$(cat <<E\n)\nE\n) y", ["literal[x=]+subst[$(cat <<E⏎)⏎E⏎)]", "literal[y]"]],
     ["cat <<< x\ny", ["literal[cat]", "op[<<<]", "literal[x]", "op[⏎]", "literal[y]"]],
   ])("reads the here-document bodies of %j as one token", (text, tokens) => {
@@ -212,6 +249,19 @@ describe("lexShell", () => {
     ]);
   });
 
+  it("reads no reserved word in a word with a hole, so a hole `es` before `ac` ends no case", () => {
+    const text = "echo $(case x in x) a;; esac) b;; esac) z";
+    const hole = { start: 24, end: 26 };
+
+    const { tokens } = lexShell({ text, holes: [hole] });
+
+    expect(renderTokens(text, tokens)).toEqual([
+      "literal[echo]",
+      "subst[$(case x in x) a;; esac) b;; esac)]",
+      "literal[z]",
+    ]);
+  });
+
   it("keeps a hole inside a here-document body as data of the body", () => {
     const text = "cat <<E\n$(X)\nE\n";
 
@@ -237,6 +287,39 @@ describe("lexShell", () => {
     [[{ start: 2, end: 9 }]],
   ])("throws on holes %j that overlap or leave the text", (holes) => {
     expect(() => lexShell({ text: "abcdef", holes })).toThrow(MigrationBugError);
+  });
+});
+
+describe("the structure index of lexShell", () => {
+  it("gives a $((…)) part the body between its three-character opener and two-character close", () => {
+    const text = "echo $((1+2))";
+
+    const part = wordsOf(lexShell({ text }).tokens)[1]?.parts[0];
+
+    expect(part?.kind === "arith" ? text.slice(part.body.start, part.body.end) : "").toBe("1+2");
+  });
+
+  it("ends here-document bodies inside the span it scans", () => {
+    const text = "cat <<E\nx\nE";
+
+    const { index } = lexShell({ text });
+
+    expect([index.endAt(7), index.isClosedAt(7)]).toEqual([text.length, true]);
+  });
+
+  it("throws on a piece cut at its own start, which no reader asks for", () => {
+    const text = "a $(b)";
+    const { index } = lexShell({ text });
+
+    expect(() => nestedPart(index, 2, 2)).toThrow(MigrationBugError);
+  });
+
+  it("reads a span that starts inside the text, with pieces that end in it", () => {
+    const text = "skip 'x y' z";
+
+    const { tokens } = lexShell({ text, span: { start: 5, end: text.length } });
+
+    expect(renderTokens(text, tokens)).toEqual(["single-quoted['x y']", "literal[z]"]);
   });
 });
 

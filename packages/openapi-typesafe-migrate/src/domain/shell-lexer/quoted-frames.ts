@@ -72,10 +72,7 @@ function closeArithmetic(scanner: Scanner, frame: ArithFrame): void {
   index.rekind(frame.opener, OPENER.SUBST);
   index.record(frame.opener + 1, OPENER.SUBSHELL);
   index.close(frame.opener + 1, scanner.pos + 1);
-  // After the subshell's `)` the substitution is between words, past its command's start.
-  const substitution = codeFrame(frame.opener, true);
-  substitution.isCommandStart = false;
-  stack[stack.length - 1] = substitution;
+  stack[stack.length - 1] = codeFrame(frame.opener, true);
   scanner.pos++;
 }
 

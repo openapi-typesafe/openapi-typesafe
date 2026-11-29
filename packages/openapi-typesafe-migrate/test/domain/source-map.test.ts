@@ -101,6 +101,30 @@ describe("sourceOffset and sourceSpan", () => {
     expect(sourceSpan(map, { start: 1, end: 4 })).toEqual({ start: 4, end: 7 });
   });
 
+  it("finds the run of an offset by halving, reading few runs of a long map", () => {
+    const runCount = 1024;
+    const runs = Array.from({ length: runCount }, (_, index) => ({
+      derived: index,
+      source: 2 * index,
+      length: 1,
+    }));
+    let reads = 0;
+    const counted = new Proxy(runs, {
+      get(target, key, receiver) {
+        if (typeof key === "string" && /^\d+$/.test(key)) {
+          reads++;
+        }
+        return Reflect.get(target, key, receiver);
+      },
+    });
+
+    const offset = sourceOffset({ runs: counted, length: runCount }, 1000);
+
+    expect(offset).toBe(2000);
+    // Halving reads about log2(1024) = 10 runs; a scan from the start would read 1000.
+    expect(reads).toBeLessThanOrEqual(12);
+  });
+
   it.each([-1, 12])("throws on the offset %d outside the derived text", (offset) => {
     expect(() => sourceOffset(unquoted().map, offset)).toThrow(MigrationBugError);
   });

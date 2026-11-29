@@ -22,7 +22,6 @@ export const CASE_STATE = {
 export type CaseState = (typeof CASE_STATE)[keyof typeof CASE_STATE];
 
 const CASE = "case";
-const IN = "in";
 const ESAC = "esac";
 
 /**
@@ -39,7 +38,8 @@ export function afterWord(
   if (top === CASE_STATE.SUBJECT) {
     states[states.length - 1] = CASE_STATE.IN;
   } else if (top === CASE_STATE.IN) {
-    states[states.length - 1] = plain === IN ? CASE_STATE.PATTERN_START : CASE_STATE.IN;
+    // The word after the subject is `in` in every case that the shell runs.
+    states[states.length - 1] = CASE_STATE.PATTERN_START;
   } else if (top === CASE_STATE.PATTERN_START) {
     if (plain === ESAC) {
       states.pop();

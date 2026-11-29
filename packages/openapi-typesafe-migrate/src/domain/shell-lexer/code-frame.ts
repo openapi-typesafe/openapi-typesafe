@@ -95,7 +95,7 @@ function isArrayHead(text: string, start: number, end: number): boolean {
       return false;
     }
   }
-  return nameEnd > start;
+  return true;
 }
 
 /** A backslash: a line continuation, which the shell removes, or an escape in a word. */
@@ -154,24 +154,27 @@ function closeParenStep(scanner: Scanner, frame: CodeFrame): void {
     scanner.pos++;
   } else if (frame.isClosedByParen) {
     closeFrame(scanner, 1);
+    // The body of a function follows its `()` (`f() case …`), so a command may start there.
     const outer = scanner.stack.at(-1);
     if (outer?.type === "code" && scanner.index.kindAt(frame.opener) === OPENER.SUBSHELL) {
-      outer.isCommandStart = false;
+      outer.isCommandStart = true;
     }
   } else {
     scanner.pos++;
   }
 }
 
-/** `;`, `&`, `|`, and `;;`, `;&`, `;;&`, which end a clause of a `case`. */
+/**
+ * `;`, `&`, `|`, and `;;`, `;&`, `;;&`, which end a clause of a `case`. The `&` of `;;&` is read
+ * next as a list operator, which changes nothing more.
+ */
 function listOperatorStep(scanner: Scanner, frame: CodeFrame): void {
   endWord(scanner, frame);
   const { text, pos } = scanner;
   frame.isCommandStart = true;
   if (text[pos] === SEMICOLON && (text[pos + 1] === SEMICOLON || text[pos + 1] === AMPERSAND)) {
     endClause(frame.cases);
-    const isLong = text[pos + 1] === SEMICOLON && text[pos + 2] === AMPERSAND;
-    scanner.pos = Math.min(pos + (isLong ? 3 : 2), scanner.end);
+    scanner.pos = Math.min(pos + 2, scanner.end);
   } else {
     scanner.pos++;
   }

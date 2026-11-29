@@ -22,6 +22,9 @@ export function renderTokens(text: string, tokens: readonly ShellToken[]): strin
       return token.parts.map((part) => renderPart(text, part)).join("+");
     }
     const slice = shown(text.slice(token.span.start, token.span.end));
-    return token.kind === "operator" ? `op[${slice}]` : `bodies[${slice}]`;
+    if (token.kind === "operator") {
+      return `op[${slice}]`;
+    }
+    return `bodies${token.isClosed ? "" : "!"}[${slice}]`;
   });
 }

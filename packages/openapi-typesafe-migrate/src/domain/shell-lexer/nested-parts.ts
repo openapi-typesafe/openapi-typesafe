@@ -36,6 +36,9 @@ function pieceOf(index: StructureIndex, start: number, limit: number) {
   const kind = index.kindAt(start);
   const isClosed = index.isClosedAt(start);
   const end = Math.min(index.endAt(start), limit);
+  if (end <= start) {
+    throw new MigrationBugError(`the piece at ${start} has no end after it`);
+  }
   const [open, close] = WIDTHS[kind] ?? [0, 0];
   // `$"…"` opens with two characters.
   const opening = kind === OPENER.DOUBLE_QUOTE && index.text[start] === DOLLAR ? 2 : open;
