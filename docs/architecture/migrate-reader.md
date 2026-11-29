@@ -122,7 +122,8 @@ classDiagram
 - **SourceMap** maps offsets of a derived text back to Source. Maps compose. Quote removal,
   `$$` unescaping, eval expansion and YAML de-indenting each build one.
 - **EmbeddedScript** is shell text found inside another format, with its map, its holes and its
-  mode: `line` for normal recipes, `whole` under `.ONESHELL` and in shebang just recipes.
+  mode: `line` for normal recipes, `whole` under `.ONESHELL` and in just recipes with a shell
+  shebang. A just recipe with a shebang for another program, such as Python, is not shell text.
 - **Hole** is a construct of the outer format inside the shell text, such as a make reference, a
   just `{{ }}`, a CI `${{ }}` or a compose variable. It is a part of a word, not a mask.
 
@@ -208,7 +209,8 @@ The oracles are:
 
 - the old implementation, compared in shadow mode;
 - the published 1.0.0-rc.16 and rc.15, through the fuzz command line;
-- bash 5 and GNU make 4.4.1, pinned in Linux CI (macOS `/bin/bash` 3.2 is not used as an oracle);
+- bash 5 and GNU make 4.4.1, pinned in Linux CI (macOS `/bin/bash` 3.2 is not used as an oracle),
+  and GNU make 4.3 for the make parity tests;
 - `unbash`, for command boundaries only.
 
 Every step must pass these gates:
