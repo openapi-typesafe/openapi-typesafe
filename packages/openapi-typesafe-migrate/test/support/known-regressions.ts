@@ -27,7 +27,7 @@ export interface RegressionWitness {
 export interface KnownRegression {
   readonly name: string;
   readonly rootCause: string;
-  readonly step: 2 | 3 | 4;
+  readonly step: 3 | 4;
   readonly kinds?: readonly (FuzzKind | "fixture")[];
   /** Whether the regression is about this change, by its words or lines. */
   readonly isAbout: (change: DecisionChange) => boolean;
@@ -39,7 +39,7 @@ export interface KnownRegression {
  * unverified gains of make-oracle-cases.ts, known misses and known gaps) holds only entries of a
  * later step, and at the last step (5) they are empty: that is the merge gate.
  */
-export const REFACTOR_STEP_DONE = 1;
+export const REFACTOR_STEP_DONE = 2;
 export const LAST_REFACTOR_STEP = 5;
 /** The step that closes an unverified gain: make AST reading decides it. */
 export const UNVERIFIED_GAIN_STEP = 4;
@@ -77,14 +77,12 @@ const GLUED_BEFORE_RE = new RegExp(`/["']*(?:${EXPANSION_PATTERN}["']*)+openapi-
 const GLUED_FOLDER_RE = new RegExp(`openapi-[\\w-]*${EXPANSION_PATTERN}+/`);
 const LOST = { was: "renamed", now: "nothing" } as const;
 const REPORT_LOST = { was: "reported", now: "nothing" } as const;
-const SHELL_STEP_KINDS: readonly FuzzKind[] = ["script"];
 const MAKE_KINDS: readonly FuzzKind[] = ["recipe", "oneshell", "eval", "nested", "define"];
 const JUST_KINDS: readonly FuzzKind[] = ["just", "just-shebang"];
 
 export const KNOWN_REGRESSIONS: readonly KnownRegression[] = [
   ...(
     [
-      [2, SHELL_STEP_KINDS, "script", "npx ./node_modules/.bin/`v`openapi-typescript a.yaml -it"],
       [3, JUST_KINDS, "just-shebang", 'X=$(pnpm exec "/opt/bin/$(V)openapi-typescript" a.yaml)'],
       [4, MAKE_KINDS, "recipe", 'X=$(chronic npx "/opt/bin/$(V)openapi-typescript" a.yaml -it)'],
     ] as const
@@ -128,24 +126,6 @@ export const KNOWN_REGRESSIONS: readonly KnownRegression[] = [
     witness: fuzzWitness(
       "define",
       { generator: "X=$(pnpm exec openapi-fetch@1 a.yaml -it)" },
-      REPORT_LOST,
-    ),
-  },
-  {
-    name: "known regression (step 2): a generator after an unclosed opener gets no step",
-    rootCause:
-      "the old reader ends an unclosed `$(` at the end of its line, then drops the words of a " +
-      "line that its quotes leave open; ADR-048 runs the opener to the end and gives Unread a " +
-      "step",
-    step: 2,
-    kinds: ["script"],
-    isAbout: (change) => /^echo \$\(x\r?$/m.test(change.text),
-    witness: fuzzWitness(
-      "script",
-      {
-        generator: `A=(chronic npx "\${V}/openapi-typescript" a.yaml -it); "\${A[@]}"`,
-        noise: ["echo $(x"],
-      },
       REPORT_LOST,
     ),
   },

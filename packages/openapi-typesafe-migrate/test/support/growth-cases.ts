@@ -4,12 +4,12 @@ import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js"
 import { planCalledMakefiles } from "../../src/application/called-makefiles.js";
 import { type FileLink, filesLinkedToOldNames } from "../../src/application/linked-files.js";
 import { migrateProject } from "../../src/application/migrate-project.js";
-import { migrateCommandLines } from "../../src/domain/command-migration.js";
 import { withoutDollarEscapes } from "../../src/domain/compose-dollar-escapes.js";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { isGroupOrderFree } from "../../src/domain/make-include-order.js";
 import { readMakeLines } from "../../src/domain/make-lines.js";
 import { makefileMigrator, migrateMakefile } from "../../src/domain/makefile-migration.js";
+import { migrateCommandLines } from "../../src/domain/script-migration.js";
 import { hideUrlCredentials } from "../../src/domain/url-credentials.js";
 import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";

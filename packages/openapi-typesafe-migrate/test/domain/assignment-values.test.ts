@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { migrateCommand, migrateCommandLines } from "../../src/domain/command-migration.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
+import { migrateCommand, migrateCommandLines } from "../../src/domain/script-migration.js";
 import {
   argumentAssignments,
   assignmentValue,

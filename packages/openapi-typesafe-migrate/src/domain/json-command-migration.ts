@@ -1,7 +1,7 @@
-import { migrateCommand } from "./command-migration.js";
 import { type CommandPathPattern, isCommandPath } from "./command-paths.js";
 import type { DocumentString } from "./config-documents.js";
 import type { Change, FileMigration, ManualStep } from "./migration-findings.js";
+import { migrateCommand } from "./script-migration.js";
 import { applyTextEdits, type TextEdit } from "./text-edits.js";
 
 /**

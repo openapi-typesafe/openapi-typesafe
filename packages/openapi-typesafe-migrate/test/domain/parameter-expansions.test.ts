@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { migrateCommand, migrateCommandLines } from "../../src/domain/command-migration.js";
 import { wholeWordExpansion, wordExpansions } from "../../src/domain/parameter-expansions.js";
+import { migrateCommand, migrateCommandLines } from "../../src/domain/script-migration.js";
 import { shellCommands } from "../../src/domain/shell-words.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;

@@ -6,23 +6,23 @@
 {"kind":"script","index":5,"decision":"nothing","words":[]}
 {"kind":"script","index":6,"decision":"nothing","words":[]}
 {"kind":"script","index":7,"decision":"nothing","words":[]}
-{"kind":"script","index":8,"decision":"nothing","words":[]}
+{"kind":"script","index":8,"decision":"reported","words":["\"${V}/openapi-typescript\""]}
 {"kind":"script","index":9,"decision":"reported","words":["${V}openapi-typescript@1"]}
 {"kind":"script","index":10,"decision":"nothing","words":[]}
 {"kind":"script","index":11,"decision":"nothing","words":[]}
 {"kind":"script","index":12,"decision":"nothing","words":[]}
 {"kind":"script","index":13,"decision":"reported","words":["$V''openapi-typescript"]}
 {"kind":"script","index":14,"decision":"nothing","words":[]}
-{"kind":"script","index":15,"decision":"reported","words":["./node_modules/.bin/openapi-typescript\"\\$(V)\""]}
+{"kind":"script","index":15,"decision":"nothing","words":[]}
 {"kind":"script","index":16,"decision":"nothing","words":[]}
 {"kind":"script","index":17,"decision":"nothing","words":[]}
 {"kind":"script","index":18,"decision":"reported","words":["'./node_modules/.bin/openapi-typescript'"]}
 {"kind":"script","index":19,"decision":"nothing","words":[]}
-{"kind":"script","index":20,"decision":"reported","words":["openapi-typescript\"\\$(V)\""]}
+{"kind":"script","index":20,"decision":"nothing","words":[]}
 {"kind":"script","index":21,"decision":"nothing","words":[]}
 {"kind":"script","index":22,"decision":"nothing","words":[]}
 {"kind":"script","index":23,"decision":"nothing","words":[]}
-{"kind":"script","index":24,"decision":"reported","words":["$(V)/openapi-typescript"]}
+{"kind":"script","index":24,"decision":"reported","words":["'$(V)/openapi-typescript'"]}
 {"kind":"script","index":25,"decision":"nothing","words":[]}
 {"kind":"script","index":26,"decision":"nothing","words":[]}
 {"kind":"script","index":27,"decision":"reported","words":["openapi-fetch$V"]}
@@ -49,9 +49,9 @@
 {"kind":"script","index":48,"decision":"nothing","words":[]}
 {"kind":"script","index":49,"decision":"nothing","words":[]}
 {"kind":"script","index":50,"decision":"nothing","words":[]}
-{"kind":"script","index":51,"decision":"nothing","words":[]}
+{"kind":"script","index":51,"decision":"reported","words":["openapi-typescript/x"]}
 {"kind":"script","index":52,"decision":"renamed","words":[]}
-{"kind":"script","index":53,"decision":"nothing","words":[]}
+{"kind":"script","index":53,"decision":"reported","words":["./node_modules/.bin/`v`openapi-typescript"]}
 {"kind":"script","index":54,"decision":"nothing","words":[]}
 {"kind":"script","index":55,"decision":"nothing","words":[]}
 {"kind":"script","index":56,"decision":"nothing","words":[]}
@@ -79,7 +79,7 @@
 {"kind":"script","index":78,"decision":"nothing","words":[]}
 {"kind":"script","index":79,"decision":"reported","words":["./node_modules/.bin/openapi-typescript$(echo b)@1"]}
 {"kind":"script","index":80,"decision":"nothing","words":[]}
-{"kind":"script","index":81,"decision":"reported","words":["openapi-typescript$(V)"]}
+{"kind":"script","index":81,"decision":"reported","words":["\"openapi-typescript$"]}
 {"kind":"script","index":82,"decision":"nothing","words":[]}
 {"kind":"script","index":83,"decision":"nothing","words":[]}
 {"kind":"script","index":84,"decision":"nothing","words":[]}
@@ -97,7 +97,7 @@
 {"kind":"script","index":96,"decision":"nothing","words":[]}
 {"kind":"script","index":97,"decision":"nothing","words":[]}
 {"kind":"script","index":98,"decision":"reported","words":["openapi-fetch"]}
-{"kind":"script","index":99,"decision":"reported","words":["\"\\$(V)\"openapi-fetch"]}
+{"kind":"script","index":99,"decision":"nothing","words":[]}
 {"kind":"recipe","index":0,"decision":"nothing","words":[]}
 {"kind":"recipe","index":1,"decision":"nothing","words":[]}
 {"kind":"recipe","index":2,"decision":"renamed","words":[]}

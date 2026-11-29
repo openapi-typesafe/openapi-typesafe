@@ -3,7 +3,7 @@ import { commandLineItemFindings, commandLineItemsOf } from "./command-line-item
 import {
   type CommandMigration,
   commandWordFindings,
-  migrateCommand,
+  shellTextFindings,
   textFindings,
 } from "./command-migration.js";
 import {
@@ -168,7 +168,9 @@ function execCommands(runs: readonly ShellCommand[], locate: Locate): ExecComman
 /** A command line that the migration would change but cannot edit in place, as a manual step. */
 function escapedScriptSteps(scripts: readonly ShellWord[], lineOf: (offset: number) => number) {
   return scripts.flatMap((script): ManualStep[] => {
-    const migrated = migrateCommand(script.value, "").text;
+    // The Dockerfile reader moves to the parser in step 3 of ADR-048; until then it reads its
+    // escaped scripts with the old reader, as its other commands.
+    const migrated = applyTextEdits(script.value, shellTextFindings(script.value, () => "").edits);
     return migrated === script.value
       ? []
       : [{ kind: "command-string", line: lineOf(script.start), to: migrated }];

@@ -4,9 +4,9 @@ import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js"
 import { fileMigrationFor } from "../../src/application/file-migrations.js";
 import { NO_YAML_REACH } from "../../src/application/yaml-file-reach.js";
 import { NO_CATALOG_PLAN } from "../../src/domain/catalog-plan.js";
-import { migrateCommandLines } from "../../src/domain/command-migration.js";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { makefileMigrator } from "../../src/domain/makefile-migration.js";
+import { migrateCommandLines } from "../../src/domain/script-migration.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { migrateCommand } from "../../src/domain/command-migration.js";
+import { migrateCommand } from "../../src/domain/script-migration.js";
 
 /**
  * Code given to an interpreter on the command line is code of that language: the migration

@@ -1,7 +1,7 @@
-import { migrateCommand } from "../../src/domain/command-migration.js";
 import { migrateJustfile } from "../../src/domain/justfile-migration.js";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
+import { migrateCommand } from "../../src/domain/script-migration.js";
 
 /**
  * Inputs whose steps name words, which a reader that masks expansions names by the text of the

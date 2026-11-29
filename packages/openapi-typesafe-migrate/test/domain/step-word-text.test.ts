@@ -1,11 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { migrateCommand } from "../../src/domain/command-migration.js";
 import { EXPANSION_MASK } from "../../src/domain/expansion-masks.js";
 import { oldPackageMention } from "../../src/domain/ignored-sources.js";
 import { migrateJustfile } from "../../src/domain/justfile-migration.js";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 import type { ManualStep } from "../../src/domain/migration-findings.js";
+import { migrateCommand } from "../../src/domain/script-migration.js";
 
 /**
  * The word a step names is the text the file writes, for every reader and every form: the

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { commandStepMessage } from "../../src/application/command-step-messages.js";
-import { migrateCommandLines } from "../../src/domain/command-migration.js";
+import { migrateCommandLines } from "../../src/domain/script-migration.js";
 import { placedCommands } from "../../src/domain/shell-words.js";
 import {
   movedWord,

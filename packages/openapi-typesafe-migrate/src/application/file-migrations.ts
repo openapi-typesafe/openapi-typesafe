@@ -1,5 +1,4 @@
 import { isApiDescription } from "../domain/api-descriptions.js";
-import { migrateCommandLines } from "../domain/command-migration.js";
 import { DENO_TASK_PATHS, MANIFEST_COMMAND_PATHS } from "../domain/command-paths.js";
 import { commandStringSteps } from "../domain/command-strings.js";
 import { localPackagesFor, undeclaredImportSteps } from "../domain/declared-packages.js";
@@ -11,6 +10,7 @@ import { migrateJustfile } from "../domain/justfile-migration.js";
 import { migratePackageManifest, unreadManifest } from "../domain/manifest-migration.js";
 import { type FileMigration, unchanged } from "../domain/migration-findings.js";
 import { oldPackagePatchSteps, patchedOldPackage } from "../domain/patch-files.js";
+import { migrateCommandLines } from "../domain/script-migration.js";
 import {
   importedSpecifiers,
   migrateModuleSpecifiers,

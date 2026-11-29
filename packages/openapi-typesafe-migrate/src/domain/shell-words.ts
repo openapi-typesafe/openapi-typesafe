@@ -235,7 +235,8 @@ export const openHeredocs = (line: string): readonly PendingHeredoc[] =>
 
 /**
  * The words of the commands that `text` itself holds, as the old reader splits them. The shadow
- * test of ADR-048 step 1 compares the new lexer's word boundaries with these; step 2 deletes it.
+ * test of ADR-048 step 1 compares the new lexer's word boundaries with these while the old
+ * reader still serves the readers of later steps; it goes with the old reader.
  */
 export const topLevelWords = (text: string): ShellWord[] =>
   topLevelCommands(text, 0).commands.flat();

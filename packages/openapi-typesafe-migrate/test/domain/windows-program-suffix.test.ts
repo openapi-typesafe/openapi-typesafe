@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { migrateCommand, migrateCommandLines } from "../../src/domain/command-migration.js";
+import { migrateCommand, migrateCommandLines } from "../../src/domain/script-migration.js";
 
 describe("migrateCommand and Windows program suffixes", () => {
   it.each([

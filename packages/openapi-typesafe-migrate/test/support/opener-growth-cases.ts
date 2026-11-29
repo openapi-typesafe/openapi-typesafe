@@ -1,5 +1,6 @@
 import { lexShell, nestedTokens, wordsOf } from "../../src/domain/shell-lexer/shell-lexer.js";
 import type { GrowthCase } from "./growth-cases.js";
+import { REFACTOR_STEP_DONE } from "./known-regressions.js";
 import { READER_FILES, stepsOf } from "./reader-growth-cases.js";
 
 /**
@@ -76,8 +77,8 @@ const STEP_OF_FRONT_END: Readonly<Record<string, number>> = {
 const ALL_FRONT_ENDS = Object.keys(STEP_OF_FRONT_END);
 
 /**
- * The front-ends whose current reader does square work on an opener (measured on 2026-11-29 at
- * the tip: 10 to 16 times the blocks from N to 4N, where linear work gives 4).
+ * The front-ends whose old reader does square work on an opener (measured on 2026-11-29 at the
+ * tip of step 1: 10 to 16 times the blocks from N to 4N, where linear work gives 4).
  */
 const SQUARE_FRONT_ENDS: Readonly<Partial<Record<Opener, readonly string[]>>> = {
   "${": ALL_FRONT_ENDS,
@@ -88,12 +89,12 @@ const SQUARE_FRONT_ENDS: Readonly<Partial<Record<Opener, readonly string[]>>> = 
   "{{": ["justfile recipes"],
 };
 
+/** The square cases of the front-ends that a step not done yet switches. */
 export const EXPECTED_GROWTH_FAILURES: Readonly<Record<string, number>> = Object.fromEntries(
   Object.entries(SQUARE_FRONT_ENDS).flatMap(([opener, frontEnds]) =>
-    (frontEnds ?? []).map((frontEnd) => [
-      caseName(opener as Opener, frontEnd),
-      STEP_OF_FRONT_END[frontEnd] ?? 0,
-    ]),
+    (frontEnds ?? [])
+      .map((frontEnd) => [caseName(opener as Opener, frontEnd), STEP_OF_FRONT_END[frontEnd] ?? 0])
+      .filter(([, step]) => (step as number) > REFACTOR_STEP_DONE),
   ),
 );
 

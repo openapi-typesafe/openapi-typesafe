@@ -24,8 +24,7 @@ import {
   withWordExpansions,
 } from "./shell-variables.js";
 import { type ShellCommand, type ShellWord, shellCommands } from "./shell-words.js";
-import { applyTextEdits, type TextEdit } from "./text-edits.js";
-import { lineLocator } from "./text-lines.js";
+import type { TextEdit } from "./text-edits.js";
 import { wordSpanOf, writtenSpan } from "./word-places.js";
 import { writtenFinding } from "./written-step-words.js";
 
@@ -236,26 +235,4 @@ export function textFindings(found: readonly Finding[]): ShellTextFindings {
       finding.manualStep === undefined ? [] : [finding.manualStep],
     ),
   };
-}
-
-function migrateShellText(text: string, locate: Locate): CommandMigration {
-  const { edits, changes, manualSteps } = shellTextFindings(text, locate);
-  return { text: applyTextEdits(text, edits), changes, manualSteps };
-}
-
-/**
- * Rename the generator command in one script, the renamed flags of that command only, and the
- * original packages that an install command or `npx -p` names. `location` names the script.
- */
-export function migrateCommand(text: string, location: string): CommandMigration {
-  return migrateShellText(text, () => location);
-}
-
-/**
- * Every command of a shell script, Makefile or Dockerfile, through `migrateCommand`. A command
- * continued with `\` onto the next lines is one command. Each finding names its `file:line`.
- */
-export function migrateCommandLines(text: string, file: string): CommandMigration {
-  const lineOf = lineLocator(text);
-  return migrateShellText(text, (offset) => `${file}:${lineOf(offset)}`);
 }

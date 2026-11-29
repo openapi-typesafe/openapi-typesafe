@@ -1,10 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { migrateCommandLines } from "../../src/domain/command-migration.js";
 import { maskedExpansion } from "../../src/domain/expansion-masks.js";
 import { migrateJustfile } from "../../src/domain/justfile-migration.js";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 import { wordNamesOldPackage } from "../../src/domain/old-package-words.js";
+import { migrateCommandLines } from "../../src/domain/script-migration.js";
 
 /**
  * A path to the generator's binary whose folder is an expansion (`$NODE_BIN/openapi-typescript`)

@@ -1,6 +1,6 @@
-import { migrateCommand } from "./command-migration.js";
 import type { ManualStep } from "./migration-findings.js";
 import { PACKAGE_RENAMES } from "./package-names.js";
+import { migrateCommand } from "./script-migration.js";
 import type { SourceString } from "./source-migration.js";
 import { lineLocator } from "./text-lines.js";
 

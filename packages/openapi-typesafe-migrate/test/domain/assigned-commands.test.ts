@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
-import { migrateCommandLines } from "../../src/domain/command-migration.js";
 import { usedDocumentStrings } from "../../src/domain/config-documents.js";
 import { runsGenerator } from "../../src/domain/file-variables.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
+import { migrateCommandLines } from "../../src/domain/script-migration.js";
 import { shellCommands } from "../../src/domain/shell-words.js";
 import { GITLAB_CI_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";

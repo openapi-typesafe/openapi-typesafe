@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { migrateCommandLines } from "../../src/domain/command-migration.js";
 import { migrateJustfile } from "../../src/domain/justfile-migration.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
+import { migrateCommandLines } from "../../src/domain/script-migration.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
 

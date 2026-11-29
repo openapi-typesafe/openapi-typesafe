@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
-import { migrateCommand } from "../../src/domain/command-migration.js";
 import { type DocumentString, usedDocumentStrings } from "../../src/domain/config-documents.js";
 import { migrateDockerfile } from "../../src/domain/dockerfile-migration.js";
 import { containerCommand } from "../../src/domain/entrypoint-arguments.js";
+import { migrateCommand } from "../../src/domain/script-migration.js";
 import { shellScript } from "../../src/domain/shell-scripts.js";
 import { shellCommands } from "../../src/domain/shell-words.js";
 import { COMPOSE_FILE } from "../../src/domain/yaml-environments.js";

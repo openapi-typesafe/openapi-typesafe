@@ -55,12 +55,12 @@ describe("the readers against bash and GNU make", () => {
   );
 
   it("exempts a case only by the generator and the noise line its entry keys to both", () => {
-    const generator = "case x in x) npx openapi-typescript a.yaml -it;; esac";
-    const alone = caseFile("script", { generator, noise: [] });
-    const continued = caseFile("script", { generator, noise: ["x=1; foo \\"] });
+    const generator = "(npx openapi-typescript a.yaml -it)";
+    const alone = caseFile("oneshell", { generator, noise: [] });
+    const continued = caseFile("oneshell", { generator, noise: ["x=1; foo \\"] });
 
     expect(knownOldReaderMiss(alone, "false rename: runs nothing")).toBeUndefined();
-    expect(knownOldReaderMiss(continued, "false rename: runs nothing")).toMatch(/^step 2: /);
+    expect(knownOldReaderMiss(continued, "false rename: runs nothing")).toMatch(/^step 4: /);
   });
 
   it("exempts no silent miss of a name the generator does not run", () => {

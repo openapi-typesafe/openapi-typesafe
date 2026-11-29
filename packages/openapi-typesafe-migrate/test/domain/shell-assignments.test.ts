@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
-import { migrateCommand, migrateCommandLines } from "../../src/domain/command-migration.js";
 import { type DocumentString, documentStrings } from "../../src/domain/config-documents.js";
+import { migrateCommand, migrateCommandLines } from "../../src/domain/script-migration.js";
 import { shellAssignments } from "../../src/domain/shell-assignments.js";
 import { shellCommands } from "../../src/domain/shell-words.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";

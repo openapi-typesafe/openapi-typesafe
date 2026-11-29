@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { migrateCommand, migrateCommandLines } from "../../src/domain/command-migration.js";
+import { migrateCommand, migrateCommandLines } from "../../src/domain/script-migration.js";
 
 describe("migrateCommand", () => {
   it("migrateCommand renames the generator command after shell punctuation", () => {
@@ -162,8 +162,6 @@ describe("migrateCommand on the words of each command", () => {
     ["dotenv -e .env -- openapi-typescript a", "dotenv -e .env -- openapi-typesafe a"],
     ["A=1 openapi-typescript a", "A=1 openapi-typesafe a"],
     ['"openapi-typescript" a', '"openapi-typesafe" a'],
-    ["@npx openapi-typescript a", "@npx openapi-typesafe a"],
-    ["-@openapi-typescript a -it", "-@openapi-typesafe a --immutable"],
     ["RUN npx openapi-typescript a", "RUN npx openapi-typesafe a"],
     [
       "RUN --mount=type=cache,target=/c npx openapi-typescript a",
@@ -171,6 +169,14 @@ describe("migrateCommand on the words of each command", () => {
     ],
   ])("migrateCommand renames the generator that a launcher runs: %s", (script, migrated) => {
     expect(text(script)).toBe(migrated);
+  });
+
+  it("migrateCommand reads a make recipe prefix as the shell does: `@npx` is no launcher", () => {
+    const script = "@npx openapi-typescript a";
+
+    const migrated = migrateCommand(script, "scripts.gen");
+
+    expect([migrated.text, migrated.manualSteps.length]).toEqual([script, 1]);
   });
 
   it.each([
