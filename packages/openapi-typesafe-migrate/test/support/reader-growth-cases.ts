@@ -30,7 +30,7 @@ function caseLines(size: number): string[] {
 }
 
 /** The manual steps of a dry run over a project, with `unlisted` files that git ignores. */
-async function stepsOf(
+export async function stepsOf(
   project: Readonly<Record<string, string>>,
   unlisted: Readonly<Record<string, string>> = {},
 ): Promise<number> {
@@ -52,9 +52,9 @@ const indented = (lines: readonly string[], indent: string): string =>
   lines.map((line) => `${indent}${line}\n`).join("");
 
 /** A reader's file of a case: its path and text, from the lines of the case. */
-type ReaderFile = (lines: readonly string[]) => Readonly<Record<string, string>>;
+export type ReaderFile = (lines: readonly string[]) => Readonly<Record<string, string>>;
 
-const READER_FILES: Readonly<Record<string, ReaderFile>> = {
+export const READER_FILES: Readonly<Record<string, ReaderFile>> = {
   "a shell script": (lines) => ({ "gen.sh": indented(lines, "") }),
   "package.json scripts": (lines) => ({
     "package.json": JSON.stringify({
