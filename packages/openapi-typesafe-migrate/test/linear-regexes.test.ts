@@ -23,6 +23,8 @@ const UNREAD_REGEXPS: Readonly<Record<string, string>> = {
   // An alternation of variable names whose special characters are escaped, then a fixed
   // ending: no quantifier repeats a part that the names can match.
   "domain/yaml-generator-variables.ts": "escaped names, no repeated part",
+  // An alternation of the escaped package names between two fixed lookarounds of one character.
+  "domain/shell-policy/unread-findings.ts": "escaped names, no repeated part",
 };
 
 const found = sourcesUnder(SOURCE_ROOT).map((path) => regexesOf(path, SOURCE_ROOT));

@@ -1,0 +1,160 @@
+import { describe, expect, it } from "vitest";
+import {
+  bridgedWord,
+  derivedScript,
+  sourceScript,
+  unquotedParts,
+} from "../../../src/domain/shell-invocations/script-text.js";
+import { lexShell, wordsOf } from "../../../src/domain/shell-lexer/shell-lexer.js";
+import { type Decision, decide, decideValue } from "../../../src/domain/shell-policy/decide.js";
+import { scriptFindings } from "../../../src/domain/shell-policy/script-findings.js";
+import { wordPieces } from "../../../src/domain/shell-policy/word-pieces.js";
+
+/** The policy of ADR-048 step 2 on one word in its role. */
+
+function decisionOf(text: string, role: "program" | "argument"): Decision {
+  const script = sourceScript(text);
+  const [lexed] = wordsOf(lexShell({ text }).tokens);
+  if (lexed === undefined) {
+    throw new Error("no word");
+  }
+  return decide({ script, lexed, word: bridgedWord(script, lexed) }, role);
+}
+
+const RENAME = (start: number) => ({ kind: "rename", span: { start, end: start + 18 } });
+const STEP = { kind: "step", step: "old-name-in-command" };
+
+describe("decide", () => {
+  it.for([
+    ["openapi-typescript", RENAME(0)],
+    ['"openapi-typescript"', RENAME(1)],
+    ["./node_modules/.bin/openapi-typescript", RENAME(20)],
+    ["$BIN/.bin/openapi-typescript", RENAME(10)],
+    ["node_modules\\.bin\\openapi-typescript.cmd", RENAME(18)],
+    ["openapi-typescript@7", { kind: "step", step: "versioned-command" }],
+    ["node_modules/openapi-typescript/bin/cli.js", { kind: "step", step: "old-package-file" }],
+    ["/usr/local/bin/openapi-typescript", STEP],
+    ["C:\\tools\\openapi-typescript.cmd", STEP],
+    ["open'api'-typescript", STEP],
+    ["./node_modules/.bin/open'api'-typescript", STEP],
+    ["openapi-typescript$(V)", STEP],
+    ["$(X)openapi-typescript", STEP],
+    ["/opt/$((1))/openapi-typescript`v`", STEP],
+    ["./node_modules/.bin/$(v)openapi-typescript", STEP],
+    ["openapi-fetch", STEP],
+    ["'openapi-typescript$(V)'", { kind: "ignore" }],
+    ["openapi-typescript$(V)/x", { kind: "ignore" }],
+    ["xopenapi-typescript", { kind: "ignore" }],
+    ["$openapi", { kind: "ignore" }],
+    ["openapi\\-typescript", STEP],
+    ["open\\\napi-typescript", STEP],
+    ["/opt/bin/openapi-fetch$(V)", { kind: "ignore" }],
+  ] as const)("decides the program word %j", ([text, expected]) => {
+    expect(decisionOf(text, "program")).toEqual(expected);
+  });
+
+  it.for([
+    ["openapi-typescript", STEP],
+    ['"$BIN"openapi-typescript', STEP],
+    ["a.yaml", { kind: "ignore" }],
+  ] as const)("decides the argument %j", ([text, expected]) => {
+    expect(decisionOf(text, "argument")).toEqual(expected);
+  });
+
+  it("decides the value of a variable passed to a program from its offset", () => {
+    const text = "GEN=openapi-typescript";
+    const script = sourceScript(text);
+    const [lexed] = wordsOf(lexShell({ text }).tokens);
+    const policy = lexed && { script, lexed, word: bridgedWord(script, lexed) };
+
+    expect(policy && [decideValue(policy, 4), decideValue(policy, 22)]).toEqual([
+      STEP,
+      { kind: "ignore" },
+    ]);
+  });
+
+  it("renames a name of a quote-removed script only where it is written in one piece", () => {
+    const text = "'openapi-typescript' a";
+    const outer = sourceScript(text);
+    const [quoted] = wordsOf(lexShell({ text }).tokens);
+    const derived = quoted && unquotedParts(text, quoted.parts, 0);
+    const script = derived && derivedScript(outer, derived, false);
+    const [lexed] = script ? wordsOf(lexShell({ text: script.text }).tokens) : [];
+    const word = script && lexed && bridgedWord(script, lexed);
+
+    expect(script && lexed && word && decide({ script, lexed, word }, "program")).toEqual(
+      RENAME(1),
+    );
+  });
+});
+
+describe("wordPieces", () => {
+  it("leaves out a part that ends where the pieces start", () => {
+    const text = "$X-ab";
+    const [word] = wordsOf(lexShell({ text }).tokens);
+
+    expect(word && wordPieces(text, word.parts, 2)).toEqual([{ kind: "text", text: "-ab" }]);
+  });
+});
+
+describe("scriptFindings", () => {
+  it("renames the flags after a renamed generator and reports text after a syntax error", () => {
+    const found = scriptFindings("npx openapi-typescript a -it\nb )\nnpx openapi-fetch", () => "x");
+
+    expect([found.edits.length, found.manualSteps.map((step) => step.kind)]).toEqual([
+      2,
+      ["old-name-in-command"],
+    ]);
+  });
+
+  it("reports the old flags after a variable that runs the generator", () => {
+    const found = scriptFindings('GEN="npx openapi-typescript"; $GEN a.yaml -it', () => "x");
+
+    expect(found.changes.map((change) => change.kind)).toContain("flag-renamed");
+  });
+
+  it("reports the code of an inline program that names an old package", () => {
+    const found = scriptFindings("node -e 'require(\"openapi-typescript\")'", () => "x");
+
+    expect(found.manualSteps.map((step) => step.kind)).toEqual(["script-not-shell"]);
+  });
+
+  it("renames an installed package and reads text appended to a variable after it", () => {
+    const found = scriptFindings(
+      'npm i openapi-typescript\nG="npx openapi-typescript"\nG+=" -it"\n$G',
+      () => "x",
+    );
+
+    expect(found.changes.map((change) => change.kind)).toEqual([
+      "package-name-renamed",
+      "command-renamed",
+      "flag-renamed",
+    ]);
+  });
+
+  it("places the old flags after a variable that may run another program at the variable", () => {
+    const text = 'if a; then G=foo; else G="npx openapi-typescript"; fi\n  $G a.yaml -it';
+
+    expect(scriptFindings(text, String).manualSteps).toEqual([
+      { kind: "variable-not-only-generator", location: "56", variable: "$G", flags: ["-it"] },
+    ]);
+  });
+
+  it("places a step of unread text at the run that names the old package", () => {
+    expect(scriptFindings("a )\nx openapi-typescript", String).manualSteps).toEqual([
+      { kind: "old-name-in-command", location: "6", word: "openapi-typescript" },
+    ]);
+  });
+
+  it("reports each old name in text that is not read, by its run", () => {
+    const found = scriptFindings(
+      "a )\nx openapi-typescript;openapi-fetch xopenapi-fetch",
+      () => "x",
+    );
+
+    expect(found.manualSteps).toEqual([
+      { kind: "old-name-in-command", location: "x", word: "openapi-typescript" },
+      { kind: "old-name-in-command", location: "x", word: "openapi-fetch" },
+    ]);
+  });
+});

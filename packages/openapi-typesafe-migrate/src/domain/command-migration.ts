@@ -61,7 +61,7 @@ function renameAtEnd(word: ShellWord, name: string, to: string, suffix = ""): Te
 }
 
 /** A word of an install command or a `--package` option that names an original package. */
-function packageFindings(found: PackageWord, locate: Locate): Finding[] {
+export function packageFindings(found: PackageWord, locate: Locate): Finding[] {
   const { name, isPinned } = packageReference(found.value);
   const to = PACKAGE_RENAMES.get(name);
   const offset = found.word.start;
@@ -132,7 +132,7 @@ function commandFindings(
 }
 
 /** Inline code (`python3 -c '…'`) that names an old package: code the tool does not read. */
-function inlineCodeFindings({ code, program }: InlineCode, locate: Locate): Finding[] {
+export function inlineCodeFindings({ code, program }: InlineCode, locate: Locate): Finding[] {
   if (!namesOriginalPackage(code.value)) {
     return [];
   }

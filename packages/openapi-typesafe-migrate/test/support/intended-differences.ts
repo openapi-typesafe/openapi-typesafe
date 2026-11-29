@@ -1,3 +1,4 @@
+import { findInvocations } from "../../src/domain/shell-invocations/invocation-finder.js";
 import type { WordPart } from "../../src/domain/shell-lexer/word-parts.js";
 import { knownRegression } from "./known-regressions.js";
 import type { BoundaryContext } from "./lexer-shadow.js";
@@ -82,11 +83,29 @@ const anyWord = (pattern: (word: string) => boolean) => (change: DecisionChange)
 const anyReportedWord = (pattern: (word: string) => boolean) => (change: DecisionChange) =>
   (change.new === "reported" ? change.newWords : change.oldWords).some(pattern);
 
+const SHELL_SCRIPT_RE = /\.sh$/;
+
+/**
+ * Whether a step word of a shell script is in text that the parser does not read for a syntax
+ * error. The parser is only the key: the oracle check of checked-changes.ts runs bash on it.
+ */
+const isInSyntaxUnread = (change: DecisionChange): boolean =>
+  change.new === "reported" &&
+  (change.kind === "script" || SHELL_SCRIPT_RE.test(change.path)) &&
+  findInvocations(change.text).unread.some(
+    (unread) =>
+      unread.reason === "syntax" && change.newWords.some((word) => unread.text.includes(word)),
+  );
+
 /** The rules that change a decision against rc.16 on purpose, each keyed to a word or line. */
 const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => boolean])[] = [
   [
     "ADR-015: the work of a read grows linearly with the file, where rc.16 ran out of memory",
     (change) => change.isOldRunEmpty,
+  ],
+  [
+    "ADR-048: bash runs nothing of a line with a syntax error, nor after it: Unread gets a step",
+    isInSyntaxUnread,
   ],
   [
     "ADR-048: a just recipe with a shell shebang is read line by line until step 3",
@@ -230,3 +249,42 @@ export const LEXER_BOUNDARY_RULE_NAMES: readonly Rule[] = LEXER_BOUNDARY_RULES.m
 
 /** The names of the rules of `DECISION_RULES`. */
 export const DECISION_RULE_NAMES: readonly Rule[] = DECISION_RULES.map(([rule]) => rule);
+
+/** A change of a step 2 reader, and whether bash 5 rejects its text (`bash -n`). */
+export interface ScriptChange extends DecisionChange {
+  readonly isSyntaxError: boolean;
+}
+
+const CASE_IN_SUBSTITUTION_RE = /\$\(\s*case\s/;
+/** A `$` that a backslash keeps literal, or a single-quoted name with a `$` or backquote. */
+const LITERAL_DOLLAR_RE = /\\\$/;
+const SINGLE_QUOTED_EXPANSION_RE = /'[^']*(?:[$`][^']*openapi-|openapi-[^']*[$`])[^']*'/;
+
+/** The rules that make the parser and policy of step 2 decide a text differently, keyed. */
+const SCRIPT_RULES: readonly (readonly [Rule, (change: ScriptChange) => boolean])[] = [
+  [
+    "ADR-048: bash runs nothing of a line with a syntax error, nor after it: Unread gets a step",
+    (change) => change.isSyntaxError,
+  ],
+  [
+    "ADR-048: the structure scan reads case patterns, so their ) closes no $(",
+    (change) => CASE_IN_SUBSTITUTION_RE.test(change.text),
+  ],
+  [
+    "ADR-048: glue is read on parts, so a name glued to an expansion gets a step",
+    (change) =>
+      change.new === "reported" &&
+      change.newWords.some((word) => EXPANSION_RE.test(word) && GENERATOR_NAME_RE.test(word)),
+  ],
+  [
+    "ADR-048: quotes and escapes keep a $ literal, so no expansion is glued to the name",
+    (change) =>
+      change.new === "nothing" &&
+      (change.oldWords.some((word) => LITERAL_DOLLAR_RE.test(word)) ||
+        SINGLE_QUOTED_EXPANSION_RE.test(change.text)),
+  ],
+];
+
+/** The step 2 rule of a change between the old reader and the parser, or UNEXPLAINED. */
+export const explainScriptChange = (change: ScriptChange): string =>
+  SCRIPT_RULES.find(([, explains]) => explains(change))?.[0] ?? UNEXPLAINED;

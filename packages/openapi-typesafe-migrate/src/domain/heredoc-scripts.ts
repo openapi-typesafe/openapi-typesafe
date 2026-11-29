@@ -23,7 +23,7 @@ const programName = (command: ShellCommand): string =>
 const isOption = (word: ShellWord): boolean => word.value.startsWith(OPTION_PREFIX);
 
 /** Whether a command is a shell with options only, which runs its input as a script. */
-const isScriptShell = (command: ShellCommand): boolean =>
+export const isScriptShell = (command: ShellCommand): boolean =>
   SHELLS.has(programName(command)) && command.slice(1).every(isOption);
 
 /**
@@ -31,7 +31,7 @@ const isScriptShell = (command: ShellCommand): boolean =>
  * (`bash -e <<EOF`), or `RUN` with options only or with such a shell after them (`RUN <<EOT
  * bash`). Any other command reads it as data (`cat`, `bash gen.sh`).
  */
-function readsScript(command: ShellCommand): boolean {
+export function readsScript(command: ShellCommand): boolean {
   if (programName(command) !== DOCKER_RUN) {
     return isScriptShell(command);
   }
@@ -41,7 +41,7 @@ function readsScript(command: ShellCommand): boolean {
 }
 
 /** Whether a command writes its here-document unchanged, so the next command of a pipe reads it. */
-const passesThrough = (command: ShellCommand): boolean =>
+export const passesThrough = (command: ShellCommand): boolean =>
   programName(command) === PASS_THROUGH && command.slice(1).every(isOption);
 
 /**
