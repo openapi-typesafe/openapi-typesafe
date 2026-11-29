@@ -113,6 +113,10 @@ export function oraclePrograms(fuzz: FuzzCase, oracle: Oracle): string[] | undef
   const { folder, shell } = oracleFolder(fuzz, oracle.bash);
   try {
     const runs = oracleRuns(fuzz, oracle, folder, shell);
+    const failed = runs?.find((run) => run.error !== undefined);
+    if (failed?.error !== undefined) {
+      throw new Error(`the oracle could not run: ${failed.error.message}`);
+    }
     if (runs === undefined || runs.some((run) => MAKE_STOP_RE.test(run.stderr))) {
       return undefined;
     }

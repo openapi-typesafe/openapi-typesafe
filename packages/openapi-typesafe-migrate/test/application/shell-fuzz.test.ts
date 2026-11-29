@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { BASH5 } from "../support/bash-oracle.js";
+import { BASH5, resolveBash } from "../support/bash-oracle.js";
 import { MAKE } from "../support/gnu-make.js";
 import { KNOWN_OLD_READER_MISSES, knownOldReaderMiss } from "../support/intended-differences.js";
 import { FUZZ_KINDS, type FuzzCase, fuzzCases } from "../support/shell-fuzz.js";
@@ -19,7 +19,7 @@ const CASES_PER_KIND = 60;
 const MIN_READ_SHARE = 0.5;
 /** Each case starts bash, or make and a bash per recipe line: about 0.15 s. */
 const FUZZ_TIMEOUT_MS = 120_000;
-const SYSTEM_BASH = process.platform === "win32" ? undefined : "bash";
+const SYSTEM_BASH = process.platform === "win32" ? undefined : resolveBash("bash");
 const BASH = BASH5 ?? SYSTEM_BASH;
 
 /** The oracle for a case, or undefined when this machine has none that reads it right. */

@@ -10,11 +10,21 @@ import { spawnSync } from "node:child_process";
 
 const BASH_5_RE = /^GNU bash, version ([5-9]|\d{2,})\./;
 
+/**
+ * The absolute path of a bash, from the `$BASH` it sets, or undefined when it does not run. The
+ * oracle writes it into a `#!` line, which takes no name to look up on the PATH.
+ */
+export function resolveBash(binary: string): string | undefined {
+  const run = spawnSync(binary, ["-c", 'printf %s "$BASH"'], { encoding: "utf8" });
+  return run.status === 0 && run.stdout.startsWith("/") ? run.stdout : undefined;
+}
+
 /** The bash 5 binary to compare with, or undefined when there is none. */
 function bash5(): string | undefined {
-  const binary = process.env.BASH5 ?? "bash";
-  const version = spawnSync(binary, ["--version"], { encoding: "utf8" });
-  return version.status === 0 && BASH_5_RE.test(version.stdout) ? binary : undefined;
+  const binary = resolveBash(process.env.BASH5 ?? "bash");
+  const version =
+    binary === undefined ? undefined : spawnSync(binary, ["--version"], { encoding: "utf8" });
+  return version?.status === 0 && BASH_5_RE.test(version.stdout) ? binary : undefined;
 }
 
 export const BASH5 = bash5();
