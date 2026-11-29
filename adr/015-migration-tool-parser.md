@@ -1378,6 +1378,15 @@ each fix is on by default (ADR-021).
   come from the values; and the slow shapes (many includes and a generator recipe) name the
   generator, so the exit would not fire for them.
 
+## Amendment (2026-11-29): the readers move to one lexer, parser and policy
+
+The readers of shell text that the amendments above describe (masked text, the word decision of
+`decisionValue`, the eval escapes, the padded references, the span repairs) are replaced step by
+step by one lexer, one shell parser, one make parser and one policy, as
+[ADR-047](./047-migrate-reads-files-through-one-lexer-parser-and-policy.md) decides. Each step
+of ADR-047 deletes the code of this ADR that it replaces; until then the rules above describe what
+the tool does, and the old readers are the oracle of the new ones.
+
 ## Review trigger
 
 TypeScript 7 publishes a JavaScript API, or `@typescript/typescript6` stops being published.

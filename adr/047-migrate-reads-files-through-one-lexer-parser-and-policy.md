@@ -1,0 +1,174 @@
+# ADR-047: Migrate reads files through one lexer, parser and policy
+
+- Status: Accepted
+- Date: 2026-11-29
+
+## Context
+
+`openapi-typesafe-migrate` finds the generator and the old packages in shell text of many file
+kinds: shell scripts, `package.json` scripts, Makefile recipes and eval text, justfiles,
+Dockerfiles, CI and Compose files, and ignored files that a Makefile includes. ADR-015 records
+nineteen rounds of review of these readers. Each round fixed the cases it found and the next
+round found new regressions in the newest code. The review of 2026-11-29 traced them to the
+shape of the code, not to single mistakes:
+
+- **Masked text.** A reader rewrites the text into a masked copy of the same length (`$$` runs
+  as blanks, make references as `$` and a private-use character, YAML references padded) and
+  hands it to the next step. Every rewrite that is not one character for one character needs
+  its own span repair afterwards, and each repair missed a form (`writtenFinding`,
+  `overExpandedEscapes`, `overPadding`, `withWrittenWords`, whose key is the raw text, so two
+  equal words collide).
+- **Words without structure.** A word is a string. Glue (`openapi-typescript$(V)`,
+  `$(X)/openapi-typescript`) is found by `indexOf("$")` in a re-masked copy, and two decision
+  paths read two encodings of one word (`programFindings(programPath(word.value))` and
+  `wordNamesOldPackage(decisionValue(raw))`).
+- **No close index.** Each opener (`$(`, `${`, `$((`, `` ` ``, a quote, `A=(`) scans to its close
+  on its own; an unclosed one scans to the end of the text from every opening, so time grows
+  with the square of the text (an unclosed `${` in a 80,000 character script: 78 s).
+- **Copied rules.** "Names an old package" lives in four places, the word grammar in three,
+  nine bracket matchers disagree on what nests (`callArguments` counts `(` and `{` together,
+  `referenceCloses` does not), and six places deduplicate findings by `JSON.stringify`.
+- **No nodes for what spans lines.** Recipes are read line by line, so `.ONESHELL` has no place
+  to live, and a `case` pattern's `)` closes the `$(` around it.
+- **A wrong oracle.** The differential fuzz compares with `/bin/bash`, which is bash 3.2 on
+  macOS and has its own `case`-in-`$(` bug, and its grammar has no `case`, here-document,
+  function or subshell.
+
+## Decision
+
+The readers are replaced, behind the public API, by one model and seven layers. The old code
+stays the oracle until each step switches its path, and each step deletes the code it replaces.
+
+### Model
+
+- **Source**: the text of a file. It is the only text that edits change and the only text that
+  step words are sliced from.
+- **Span**: a half-open range `[start, end)` of offsets, always offsets of the Source.
+- **SourceMap**: a composable map from a derived text to the Source, stored as runs of
+  contiguous characters, not one offset per character. Quote removal, `$$` unescaping, eval
+  expansion and YAML de-indenting each build one; maps compose (`derived2 -> derived1 ->
+  Source`). A derived span maps back to one Source span only when its characters are in one
+  piece; otherwise it has no single place and is reported, never edited.
+- **EmbeddedScript**: `{ text, map, dialect, holes, mode }`, the shell text that a front-end
+  finds in a file, with `mode` `line` (one shell per logical line, as make and just run
+  recipes) or `whole` (`.ONESHELL`, a shebang recipe of just, a script file).
+- **Hole**: a span of an EmbeddedScript that another tool fills before the shell reads it: a
+  make reference, a just `{{ }}`, a CI `${{ }}`, a Compose variable; with its value when the
+  tool knows it. A Hole is a part of a word. No character is replaced, so no mask can leak into
+  a step.
+- **Part trees**: a word is a list of parts: `Literal`, `SingleQuoted` (and ANSI-C `$'…'`),
+  `DoubleQuoted` (with its own parts), `Escape`, `Param` (`$NAME`, `$1`, `${…}`), `Subst`
+  (`$(…)`, and `<(…)` / `>(…)`), `Arith` (`$((…))`), `Backquote`, `ArrayList` (the `(…)` of
+  `NAME=(…)`) and `Hole`. Every part has its Span. Glue is a fact about neighbouring parts,
+  not a search in a string.
+
+### Layers
+
+1. **Shell lexer, linear by construction** (`src/domain/shell-lexer/`). Pass 1, the structure
+   scan, walks the text once with one stack of frames (code, double quotes, single quotes,
+   ANSI-C quotes, backquotes, `${`, `$((`, comment) and records for every opener its close, or
+   that nothing closes it; it also records comments and here-document bodies, and it reads
+   `case` patterns, so a pattern's `)` closes nothing. Pass 2 reads tokens (words as part
+   trees, operators, here-document bodies) and asks the structure index at every opener, so it
+   never scans for a close. A nested script (`$(…)`) is read lazily, once, by the same pass 2
+   over the same index. A backquoted script is a derived text (its `\\`, `` \` `` and `\$`
+   unescaped) with a SourceMap.
+2. **Shell parser**: recursive descent over the tokens for the POSIX subset that the tool
+   needs: lists, pipelines, simple commands, subshells, `{ }` groups, functions,
+   `if`/`while`/`for`/`case` with parsed patterns, here-documents attached to their command,
+   arrays. A depth cap gives an `Unread` node, which the policy turns into a manual step:
+   deep text is never silently skipped.
+3. **Make parser**: logical lines, assignments, rules and recipes, conditionals, `define`,
+   `include`, `.ONESHELL`, and make text as `Literal | DollarEscape | Ref | Call`. Eval is
+   expand and parse with a SourceMap (this removes `make-eval-escapes.ts`). The value history,
+   include closure, remade files, wildcards, `CalledMakefiles` and joined sources stay.
+4. **Front-ends** return only `EmbeddedScript[]`: the exec form of a Dockerfile, Compose or
+   Kubernetes list returns words that are already split; recipes are `line` mode, or `whole`
+   under `.ONESHELL` and for a just recipe with a shebang; ignored files use the same lexer in
+   the make-text dialect.
+5. **One visitor**, `InvocationFinder`, walks the parse trees with the existing tables of
+   launchers and command roles.
+6. **One pure policy**: `decide(word, role, variables)` gives `Rename(span)`,
+   `Step(kind, span)` or `Ignore`. Glue rules read parts, not strings. It is the only place
+   that decides whether a word names an old package.
+7. **Patches keyed by span**: overlapping patches become a step; `applyTextEdits` applies them
+   once; a step's text is always `Source.slice(span)`.
+
+### Strangler steps and their gates
+
+The public API stays: `migrateCommand`, `migrateCommandLines`, `migrateMakefile`,
+`migrateJustfile`, `migrateDockerfile`, `migrateYamlCommands`, the ignored-file reader and the
+CLI. In each step the new path first runs in shadow mode in the tests, next to the old one;
+their differences must equal the list in `test/support/intended-differences.ts`, where each
+entry names the rule of this ADR it follows. Then the path is switched and the old code of that
+path is deleted in the same step.
+
+| Step | Content | Gate |
+|---|---|---|
+| 0 | this ADR; fuzz grammar with `case`, here-documents and `\| sh`, functions, subshells, `{ }` groups, arrays, `.ONESHELL`, shebang just recipes, nested define and eval, glued forms, escaped `"\$(…)"`, CRLF, unclosed openers; pinned oracles; decision dumps of rc.16 and the tip; one growth case per opener per front-end | the new `${` growth case fails on the tip |
+| 1 | Span, SourceMap, structure index, lexer with part trees, in shadow mode | word boundaries equal the old ones except the listed differences; linear (blocks and native work); mutation-checked |
+| 2 | parser, visitor, policy for `.sh`, `package.json`, deno and nx, husky; decision paths A and B removed | shadow diff equals the list; fuzz against bash 5 and unbash |
+| 3 | YAML, Compose, Dockerfile and just as EmbeddedScript; padding and span repairs deleted | the same, and the CI and Compose fixtures |
+| 4 | make AST, recipes as EmbeddedScript, `.ONESHELL`, eval as expand and parse | GNU make parity, make fuzz, joined sources; memory and growth no worse than now |
+| 5 | ignored files on the same lexer and policy; masks, `decisionValue`, heuristics and JSON deduplication deleted; ADR-015 amended | listed and ignored parity; no dead code |
+
+**Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
+`shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by
+`scripts/build-shell-oracles.sh` in the `shell-oracles` CI job; unbash for command and word
+boundaries. A local run without bash 5 skips the bash cases and says so: bash 3.2 is not used
+where it is known to be wrong. `BASH5` and `GNU_MAKE` name the binaries.
+
+### Build or reuse
+
+Both parsers are written in the package (about 1,200 to 1,600 lines for the shell, about 1,500
+for make on top of the kept modules). Checked on npm on 2026-11-29:
+
+| Option | Decision |
+|---|---|
+| unbash 6.0.5 (ISC, no dependencies, linear, reads `case` in `$(` right) | a devDependency only, pinned exactly, as a differential oracle of command and word boundaries. Not a runtime dependency: no holes (make and CI references), a stack overflow at about 500 nested `"$(`, six releases of major version 6 since October 2026, one maintainer. ADR-003 would need a runtime review it does not pass yet. |
+| sh-syntax | rejected: a 4.4 MB WASM build |
+| tree-sitter-bash, web-tree-sitter | rejected: native or WASM runtime, a CST, no holes |
+| mvdan-sh | rejected: deprecated |
+| bash-parser | rejected: last release in 2022 |
+| bash-ast | rejected: too new to judge |
+| make parsers on npm | rejected: unmaintained |
+
+### What becomes impossible by construction
+
+- **A mask in a step.** No text is masked; a step is `Source.slice(span)`.
+- **A span repair that misses a form.** Spans are Source offsets from the start; derived
+  texts carry a SourceMap; there is nothing to repair.
+- **Square time from an unclosed opener.** Every close is found by one pass with one stack;
+  pass 2 never scans for a close; each nested script is read once.
+- **A `case` pattern closing `$(`.** The structure scan reads patterns.
+- **Two decisions for one word.** One policy reads one part tree.
+- **Copied rules drifting.** The word grammar, the bracket matching and "names an old
+  package" each live in one module.
+- **Silence on deep or unread text.** The depth cap gives an `Unread` node and a step.
+- **Equal texts colliding.** Findings are keyed by span, not by text.
+
+## Alternatives
+
+| Option | Pros | Cons |
+|---|---|---|
+| Strangler refactor behind the API, before 1.0 (chosen) | regression classes closed by construction; the old code is the oracle until each switch | 9 to 12 rounds of work and review |
+| More fix rounds on the current readers | no new code | each round found new regressions in the newest code; the causes stay |
+| unbash at runtime | a complete bash parser for free | no holes; a new runtime dependency with one maintainer and a young major version |
+| Refactor after 1.0 | 1.0 sooner | 1.0 would ship the known classes of silent misses and square time |
+
+## Consequences
+
+- Until step 5, two readers live side by side; each step deletes what it replaces, so the
+  package does not grow for long.
+- The fuzz grammar now writes forms that the current readers get wrong; those cases are listed
+  in `test/support/intended-differences.ts` as known misses of the old reader, each with the
+  step that removes it, and a listed case that no longer fails fails the test, so the list
+  shrinks with each step.
+- The growth cases that are square on the current readers are expected failures with the step
+  that fixes them; when a step makes one linear, its expectation must be removed.
+
+## Review trigger
+
+A step's shadow diff is not equal to the list of intended differences; unbash becomes a
+candidate for a runtime dependency (holes or a stable major version); bash or GNU make release
+a version that changes how a pinned case is read.
