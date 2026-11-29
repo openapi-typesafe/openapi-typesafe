@@ -3,12 +3,13 @@ import { rmSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import type { Project } from "./decision-changes.js";
 import { folderWith } from "./gnu-make.js";
+import { printsGenerator } from "./printed-commands.js";
 
 /**
  * What GNU make says about the generator for a Makefile of a recorded project: a dry run of the
  * default goal and of every target, with the project's files, ignored ones too, so included
  * files and the rules that remake them count. Make has three answers (ADR-048, loss policy):
- * - `runs`: a dry run prints the generator;
+ * - `runs`: a dry run prints a command whose program word is the generator (printed-commands.ts);
  * - `unknown`: no dry run prints it, but one stops with an error (a missing mandatory include,
  *   `No rule to make target`, a crash): make never read the whole file, so it proves nothing;
  * - `does not run`: every dry run ends well and none prints it.
@@ -25,7 +26,6 @@ export interface MakeQuery {
   readonly isEnvironmentSet?: boolean;
 }
 
-const GENERATOR_RE = /openapi-typescript/;
 const GENERATOR_COMMAND = "npx openapi-typescript";
 const MAKE_TIMEOUT_MS = 10_000;
 /** A rule line of `make -p`: a target name, a colon, and no `=` of an assignment after it. */
@@ -73,10 +73,24 @@ function environmentOf(query: MakeQuery, home: string): NodeJS.ProcessEnv {
   return { ...Object.fromEntries(names.map((name) => [name, GENERATOR_COMMAND])), ...clean };
 }
 
-/** The verdict of one dry run. */
-function goalVerdict(run: MakeRun, goal: readonly string[]): MakeVerdict {
+/** A goal with no recipe, added with `--eval`: its dry run prints only what reading prints. */
+const READ_ONLY_GOAL = ".ORACLE_READ_ONLY";
+const READ_ONLY_RULE = `--eval=${READ_ONLY_GOAL}: ;`;
+
+/**
+ * What make prints while it reads the Makefile (`$(info …)`, `$(warning …)` on stdout), which
+ * every dry run prints first and which is no command.
+ */
+const readOutputOf = (run: MakeRun): string =>
+  runMake(run, ["-n", "-s", READ_ONLY_RULE, READ_ONLY_GOAL]).stdout;
+
+/** The verdict of one dry run; `readOutput` is what reading the Makefile printed. */
+function goalVerdict(run: MakeRun, goal: readonly string[], readOutput: string): MakeVerdict {
   const result = runMake(run, ["-n", "-s", ...goal]);
-  if (GENERATOR_RE.test(result.stdout)) {
+  const commands = result.stdout.startsWith(readOutput)
+    ? result.stdout.slice(readOutput.length)
+    : result.stdout;
+  if (printsGenerator(commands)) {
     return "runs";
   }
   return result.status === 0 ? "does not run" : "unknown";
@@ -92,7 +106,8 @@ export function makeVerdict(query: MakeQuery): MakeVerdict {
   try {
     const text = { ...project.files, ...project.unlisted }[path] ?? "";
     const goals = [[], ...targetsOf(run, text).map((goal) => [goal])];
-    const verdicts = goals.map((goal) => goalVerdict(run, goal));
+    const readOutput = readOutputOf(run);
+    const verdicts = goals.map((goal) => goalVerdict(run, goal, readOutput));
     const ranked: readonly MakeVerdict[] = ["runs", "unknown", "does not run"];
     return ranked.find((verdict) => verdicts.includes(verdict)) ?? "does not run";
   } finally {

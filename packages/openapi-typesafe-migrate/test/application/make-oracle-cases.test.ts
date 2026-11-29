@@ -9,6 +9,7 @@ import {
   MAKE_UNKNOWN_LOSSES,
   MAKE_UNVERIFIED_GAINS,
 } from "../support/make-oracle-cases.js";
+import { printsGenerator } from "../support/printed-commands.js";
 import { decisionOf, fileResult } from "../support/shell-fuzz-tool.js";
 
 /**
@@ -38,6 +39,20 @@ const CONTROLS = [
   ["unknown", control("include .env\ngen:\n\techo openapi\n")],
   // One goal that stops is enough: make never read what that goal would run.
   ["unknown", control("all:\n\techo hi\nbad: missing\n\techo x\n")],
+  // A name in an argument, a comment, a message or another package's name runs nothing.
+  ["does not run", control("gen:\n\techo 'openapi-typescript is replaced'\n")],
+  ["does not run", control("gen:\n\t# npx openapi-typescript a.yaml\n\techo hi\n")],
+  ["does not run", control("$(info openapi-typescript)\ngen:\n\techo hi\n")],
+  ["does not run", control("gen:\n\tnpx openapi-typescript-codegen a.yaml\n")],
+  ["does not run", control("gen:\n\tcat openapi-typescript.yaml\n")],
+  // Make's database is empty when reading fails for its own goal: the written targets count.
+  [
+    "runs",
+    control(
+      "ifeq ($(MAKECMDGOALS),:)\n$(error no database)\nendif\n" +
+        "all:\n\techo hi\ngen:\n\tnpx openapi-typescript a.yaml\n",
+    ),
+  ],
 ] as const;
 
 const projects = recordedProjects();
@@ -64,6 +79,29 @@ const withoutIncludes = (files: Readonly<Record<string, string>>) =>
   Object.fromEntries(
     Object.entries(files).map(([path, text]) => [path, text.replace(INCLUDE_LINES_RE, "")]),
   );
+
+describe("printsGenerator, which reads the lines a dry run prints", () => {
+  it.for([
+    "npx openapi-typescript a.yaml",
+    "cd api && openapi-typescript a.yaml",
+    "echo x; X=1 pnpm exec openapi-typescript@7 a.yaml",
+    "npm x openapi-typescript a.yaml",
+    "./node_modules/.bin/openapi-typescript a.yaml",
+    "> log.txt openapi-typescript a.yaml",
+  ])("finds the generator run by %j", (line) => {
+    expect(printsGenerator(`echo start\n${line}\n`)).toBe(true);
+  });
+
+  it.for([
+    "echo openapi-typescript",
+    "echo x > openapi-typescript",
+    "npx openapi-typescript-codegen a.yaml",
+    'npx "$GEN" a.yaml',
+    "# openapi-typescript a.yaml",
+  ])("finds no generator run by %j", (line) => {
+    expect(printsGenerator(`${line}\n`)).toBe(false);
+  });
+});
 
 describe("the fixture Makefile changes, as GNU make sorts them", () => {
   it.for(CONTROLS)(
