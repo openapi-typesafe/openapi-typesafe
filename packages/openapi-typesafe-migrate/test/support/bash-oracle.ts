@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 
 /**
- * GNU bash 5 for the differential tests of the shell readers (ADR-047). macOS ships bash 3.2,
+ * GNU bash 5 for the differential tests of the shell readers (ADR-048). macOS ships bash 3.2,
  * which reads a `case` inside `$(…)` wrongly, so it is no oracle: without bash 5 the bash cases
  * are skipped and say why. `BASH5` names the binary (scripts/build-shell-oracles.sh builds the
  * pinned one); otherwise the `bash` on the PATH is used when it is bash 5 or later. With

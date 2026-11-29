@@ -1,4 +1,4 @@
-# ADR-047: Migrate reads files through one lexer, parser and policy
+# ADR-048: Migrate reads files through one lexer, parser and policy
 
 - Status: Accepted
 - Date: 2026-11-29

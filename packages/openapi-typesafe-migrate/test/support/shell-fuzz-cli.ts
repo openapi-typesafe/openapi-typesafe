@@ -13,7 +13,7 @@ import { toolResult } from "./shell-fuzz-tool.js";
  * test, and the tool of this source or a built command (`--bin`, such as an earlier version).
  * With `--baseline`, it also compares each decision (renamed, reported, nothing) with another
  * command and lists the differences that no rule names (intended-differences.ts). With `--dump`,
- * it writes the decision of each case as JSON lines (the decision dumps of ADR-047, step 0).
+ * it writes the decision of each case as JSON lines (the decision dumps of ADR-048, step 0).
  *
  * Usage: node --import ./test/support/register-typescript-imports.mjs
  *   test/support/shell-fuzz-cli.ts [--count 300] [--seed 1] [--bash <bash 5>]

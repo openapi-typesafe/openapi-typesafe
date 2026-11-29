@@ -1,10 +1,10 @@
 import type { FuzzCase } from "./shell-fuzz.js";
 
 /**
- * The differences that a rule decides on purpose (ADR-047): each entry names the rule it follows.
+ * The differences that a rule decides on purpose (ADR-048): each entry names the rule it follows.
  * - `DECISION_RULES`: decisions of the tip that differ from rc.16 (ADR-015 rules).
  * - `KNOWN_OLD_READER_MISSES`: broken fuzz properties of the current readers, each with the
- *   step of ADR-047 that removes it; a listed miss that no fuzz case shows any more fails the
+ *   step of ADR-048 that removes it; a listed miss that no fuzz case shows any more fails the
  *   fuzz test, so the list shrinks with each step.
  */
 
@@ -27,10 +27,10 @@ const UNEXPLAINED = "UNEXPLAINED";
 export const intendedDecisionRule = (text: string): string =>
   DECISION_RULES.find(([, pattern]) => pattern.test(text))?.[0] ?? UNEXPLAINED;
 
-/** A broken property of the current readers that a later step of ADR-047 removes. */
+/** A broken property of the current readers that a later step of ADR-048 removes. */
 export interface KnownMiss {
   readonly rule: Rule;
-  /** The step of ADR-047 that switches the path that has the miss. */
+  /** The step of ADR-048 that switches the path that has the miss. */
   readonly step: number;
   /** The broken property, as brokenProperties words it, and the case text that shows it. */
   readonly property: RegExp;
@@ -54,14 +54,14 @@ const scriptWitness = (text: string, needsBash5 = false): FuzzCase => ({
 
 export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
   {
-    rule: "ADR-047: glue is read on parts, so an expansion glued to a name after a / gets a step",
+    rule: "ADR-048: glue is read on parts, so an expansion glued to a name after a / gets a step",
     step: 2,
     property: SILENT_MISS,
     text: /\/["']?(?:\$|`|\{\{)[^/\n]*?["']?openapi-typescript/,
     witness: scriptWitness("npx ./node_modules/.bin/$(v)openapi-typescript a.yaml -it\n"),
   },
   {
-    rule: "ADR-047: the structure scan reads case patterns, so their ) closes no $(",
+    rule: "ADR-048: the structure scan reads case patterns, so their ) closes no $(",
     step: 2,
     property: SILENT_MISS,
     text: /\$+\(case /,
@@ -71,7 +71,7 @@ export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
     ),
   },
   {
-    rule: "ADR-047: an opener that nothing closes runs to the end of its text",
+    rule: "ADR-048: an opener that nothing closes runs to the end of its text",
     step: 2,
     property: FALSE_RENAME,
     text: /\$+\{V(?:$| ;)/m,
@@ -79,7 +79,7 @@ export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
     witness: scriptWitness("echo ${V\nnpx openapi-typescript a.yaml -it\n"),
   },
   {
-    rule: "ADR-047: a recipe under .ONESHELL is one EmbeddedScript in whole mode",
+    rule: "ADR-048: a recipe under .ONESHELL is one EmbeddedScript in whole mode",
     step: 4,
     property: /^(?:false rename|silent miss)/,
     text: /^\t(?:echo (?:don't|\$+\{V|\$+\(\(1|`x|\$+\(x)|A=\(x|: <<'EOF')\r?$/m,
@@ -92,7 +92,7 @@ export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
     },
   },
   {
-    rule: "ADR-047: eval is expand and parse, so a substitution in eval text of eval text is read",
+    rule: "ADR-048: eval is expand and parse, so a substitution in eval text of eval text is read",
     step: 4,
     property: SILENT_MISS,
     text: /X=\$+\(/,
@@ -105,7 +105,7 @@ export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
     },
   },
   {
-    rule: "ADR-047: eval is expand and parse, so a make reference and glue in eval text are parts",
+    rule: "ADR-048: eval is expand and parse, so a make reference and glue in eval text are parts",
     step: 4,
     property: SILENT_MISS,
     text: /\$+\((?:call|strip)[^\n]*\/openapi-typescript["']?\$/,

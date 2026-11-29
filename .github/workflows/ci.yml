@@ -102,7 +102,7 @@ jobs:
           path: .logs/verify/
           retention-days: 14
 
-  # The migration tool's readers against the real shell and make (ADR-047): GNU bash 5.3 and GNU
+  # The migration tool's readers against the real shell and make (ADR-048): GNU bash 5.3 and GNU
   # make 4.4.1 built from pinned GNU tarballs, so a runner image update cannot change the oracle.
   shell-oracles:
     name: migrate against bash and make

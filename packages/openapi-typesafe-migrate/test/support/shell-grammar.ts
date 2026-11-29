@@ -6,7 +6,7 @@ import { seededRandom } from "./seeded-random.js";
  * quotes of every kind, `$(…)`, `${…}`, backquotes, arithmetic, `$$` runs, `-c` strings, `/`
  * suffixes and the openers left unclosed that once made a reader scan to the end of the text;
  * and for the fuzz the shell structures around a command (`case`, here-documents, functions,
- * subshells, groups, arrays) that the readers must see through (ADR-047, step 0).
+ * subshells, groups, arrays) that the readers must see through (ADR-048, step 0).
  * One seed gives one sequence, so the first N pieces of a run of 4N are the pieces of a run of N.
  */
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the pinned shell oracles of the migration tool's differential tests (ADR-047): GNU bash and
+# Build the pinned shell oracles of the migration tool's differential tests (ADR-048): GNU bash and
 # GNU make, from their GNU release tarballs, checked against pinned SHA-256 sums.
 #
 # Usage: scripts/build-shell-oracles.sh <prefix>

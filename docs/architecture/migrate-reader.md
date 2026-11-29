@@ -4,8 +4,10 @@ Status: decided on 2026-11-29, being built on the branch `refactor/migrate-parse
 Applies to `packages/openapi-typesafe-migrate`. Every change to how this package reads files
 must follow this document. A change that breaks a rule here needs an ADR.
 
-Related decisions: [ADR-015](../../adr/015-migration-tool-parser.md) (what the tool reads and
-changes), [ADR-003](../../adr/003-dependency-policy.md) (dependencies),
+Related decisions:
+[ADR-048](../../adr/048-migrate-reads-files-through-one-lexer-parser-and-policy.md) (this
+redesign and its gates), [ADR-015](../../adr/015-migration-tool-parser.md) (what the tool reads
+and changes), [ADR-003](../../adr/003-dependency-policy.md) (dependencies),
 [ADR-034](../../adr/034-what-semver-covers-in-1x.md) (what 1.x promises; the tool's message
 texts and its `--log` format are not part of it).
 

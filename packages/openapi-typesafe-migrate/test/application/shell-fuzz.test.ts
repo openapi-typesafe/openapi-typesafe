@@ -12,7 +12,7 @@ import { toolResult } from "../support/shell-fuzz-tool.js";
  * (bash-oracle.ts) and GNU make 4 (gnu-make.ts). Without bash 5 the cases that only bash 5 reads
  * right are skipped and the others run on the system bash; Windows has no bash. A broken property
  * must be a known miss of the old readers (intended-differences.ts), and each known miss must
- * still show on its witness: a step of ADR-047 that removes a miss removes its entry too.
+ * still show on its witness: a step of ADR-048 that removes a miss removes its entry too.
  */
 const SEED = 19;
 const CASES_PER_KIND = 60;
