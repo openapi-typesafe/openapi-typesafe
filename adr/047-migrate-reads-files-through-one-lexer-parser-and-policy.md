@@ -40,7 +40,11 @@ The binding design is [docs/architecture/migrate-reader.md](../docs/architecture
 every change to how the package reads files follows it, and a change that differs from it
 updates it in the same commit. This ADR records the decision and its gates.
 
-The readers are replaced, behind the public API, by one model and seven layers. The old code
+The design covers commands: every place where a file runs or names the old command or a package
+binary. Dependency names in manifests and catalogs and imports in source files keep their
+structured edits through the JSON, YAML and TypeScript parsers behind ports.
+
+The readers of commands are replaced, behind the public API, by one model and seven layers. The old code
 stays the oracle until each step switches its path, and each step deletes the code it replaces.
 
 ### Model
@@ -80,7 +84,7 @@ stays the oracle until each step switches its path, and each step deletes the co
 2. **Shell parser**: recursive descent over the tokens for the POSIX subset that the tool
    needs: lists, pipelines, simple commands, subshells, `{ }` groups, functions,
    `if`/`while`/`for`/`case` with parsed patterns, here-documents attached to their command,
-   arrays. A depth cap gives an `Unread` node, which the policy turns into a manual step:
+   arrays. A depth cap gives an `Unread` node, which the policy always turns into a manual step:
    deep text is never silently skipped.
 3. **Make parser**: logical lines, assignments, rules and recipes, conditionals, `define`,
    `include`, `.ONESHELL`, and make text as `Literal | DollarEscape | Ref | Call`. Eval is
@@ -102,9 +106,9 @@ stays the oracle until each step switches its path, and each step deletes the co
 
 The public API stays: `migrateCommand`, `migrateCommandLines`, `migrateMakefile`,
 `migrateJustfile`, `migrateDockerfile`, `migrateYamlCommands`, the ignored-file reader and the
-CLI. In each step the new path first runs in shadow mode in the tests, next to the old one;
-their differences must equal the list in `test/support/intended-differences.ts`, where each
-entry names the rule of this ADR it follows. Then the path is switched and the old code of that
+CLI. Step 0 builds the tests and oracles. In steps 1 to 5 the new path first runs in shadow
+mode in the tests, next to the old one; their differences must equal the list in
+`test/support/intended-differences.ts`, where each entry names the rule of this ADR it follows. Then the path is switched and the old code of that
 path is deleted in the same step.
 
 | Step | Content | Gate |
