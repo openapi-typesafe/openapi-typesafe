@@ -30,12 +30,16 @@ function gnuMake(): string | undefined {
 
 export const MAKE = gnuMake();
 
-// A skip must be seen: a run without GNU make 4 checks none of the cases, and says so.
+// A skip must be seen: a run without GNU make 4 checks none of the cases, and says so. The CI job
+// that builds the pinned oracles (REQUIRE_SHELL_ORACLES=1) fails instead.
 if (MAKE === undefined) {
-  process.stderr.write(
+  const message =
     `GNU make parity skipped: "${process.env.GNU_MAKE ?? "make"}" is not GNU make 4 or later. ` +
-      "Set GNU_MAKE to the path of one to run it.\n",
-  );
+    "Set GNU_MAKE to the path of one to run it.";
+  if (process.env.REQUIRE_SHELL_ORACLES === "1") {
+    throw new Error(message);
+  }
+  process.stderr.write(`${message}\n`);
 }
 
 /** A dry run: the project's files, the home folder's, and the target make builds. */

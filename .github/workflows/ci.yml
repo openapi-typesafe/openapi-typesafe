@@ -102,6 +102,37 @@ jobs:
           path: .logs/verify/
           retention-days: 14
 
+  # The migration tool's readers against the real shell and make (ADR-047): GNU bash 5.3 and GNU
+  # make 4.4.1 built from pinned GNU tarballs, so a runner image update cannot change the oracle.
+  shell-oracles:
+    name: migrate against bash and make
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: cache the oracles
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/shell-oracles
+          key: shell-oracles-${{ runner.os }}-${{ hashFiles('scripts/build-shell-oracles.sh') }}
+      - run: scripts/build-shell-oracles.sh ~/shell-oracles
+      - run: pnpm install --frozen-lockfile
+      - name: test the readers against the oracles
+        working-directory: packages/openapi-typesafe-migrate
+        env:
+          REQUIRE_SHELL_ORACLES: "1"
+        run: >-
+          BASH5="$HOME/shell-oracles/bin/bash" GNU_MAKE="$HOME/shell-oracles/bin/make"
+          pnpm exec vitest run test/application/shell-fuzz.test.ts
+          test/application/gnu-make-parity.test.ts test/domain/shell-lexer
+
   coverage:
     name: coverage gate
     runs-on: ubuntu-latest
