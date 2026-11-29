@@ -23,6 +23,8 @@ export interface CodeFrame {
   isPlain: boolean;
   /** Whether the word being read, or the next one, stands where a command name can. */
   isCommandStart: boolean;
+  /** Whether the last word was a `for` where a command starts: `((` then opens `for ((…))`. */
+  isAfterFor: boolean;
   readonly cases: CaseState[];
   readonly pending: PendingHeredoc[];
   /** After `<<` or `<<-`: the next word is the delimiter of a here-document. */
@@ -70,6 +72,7 @@ export const codeFrame = (
   wordStart: -1,
   isPlain: true,
   isCommandStart: !isWordList,
+  isAfterFor: false,
   cases: [],
   pending: [],
   delimiter: undefined,

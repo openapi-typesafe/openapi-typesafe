@@ -185,6 +185,47 @@ describe("lexShell", () => {
     ],
     // An arithmetic command: its `<<` starts no here-document.
     ["(( x <<= 2\n )); y", ["arith[(( x <<= 2⏎ ))]", "op[;]", "literal[y]"]],
+    // The head of an arithmetic for loop is arithmetic too, and so is `((` after `while`.
+    [
+      "for ((i=1; i<n; i<<=1)); do :; done\nnpx x",
+      [
+        "literal[for]",
+        "arith[((i=1; i<n; i<<=1))]",
+        "op[;]",
+        "literal[do]",
+        "literal[:]",
+        "op[;]",
+        "literal[done]",
+        "op[⏎]",
+        "literal[npx]",
+        "literal[x]",
+      ],
+    ],
+    ["for ((i=0;i<<2;i++)) y", ["literal[for]", "arith[((i=0;i<<2;i++))]", "literal[y]"]],
+    ["for ((i=0;\ni<<2;\ni++)) y", ["literal[for]", "arith[((i=0;⏎i<<2;⏎i++))]", "literal[y]"]],
+    [
+      "echo $(for ((i=0;i<<2;i++)); do :; done) z",
+      ["literal[echo]", "subst[$(for ((i=0;i<<2;i++)); do :; done)]", "literal[z]"],
+    ],
+    [
+      "while (( x<<1 > 0 )); do break; done\nz",
+      [
+        "literal[while]",
+        "arith[(( x<<1 > 0 ))]",
+        "op[;]",
+        "literal[do]",
+        "literal[break]",
+        "op[;]",
+        "literal[done]",
+        "op[⏎]",
+        "literal[z]",
+      ],
+    ],
+    // `for` only heads a loop where a command starts: as an argument its `((` is a subshell.
+    [
+      "echo for ((x))",
+      ["literal[echo]", "literal[for]", "op[(]", "op[(]", "literal[x]", "op[)]", "op[)]"],
+    ],
     [
       "((cd a); b) c",
       [

@@ -43,6 +43,7 @@ const LIST_OPERATORS: ReadonlySet<string> = new Set([SEMICOLON, AMPERSAND, "|"])
 const REDIRECTIONS: ReadonlySet<string> = new Set(["<", ">"]);
 const ARITH_COMMAND_WIDTH = 2;
 /** Reserved words after which a command name stands (POSIX 2.4). */
+const FOR = "for";
 const COMMAND_PREFIXES: ReadonlySet<string> = new Set([
   "then",
   "do",
@@ -86,6 +87,7 @@ function endWord(scanner: Scanner, frame: CodeFrame): void {
     // A line continuation inside a reserved word joins it (`ca\` LF `se`), as in any word.
     const plain = frame.isPlain ? withoutContinuations(text.slice(wordStart, pos)) : undefined;
     afterWord(frame.cases, plain, frame.isCommandStart);
+    frame.isAfterFor = plain === FOR && frame.isCommandStart;
     const isPrefix = plain !== undefined && COMMAND_PREFIXES.has(plain);
     frame.isCommandStart = isPrefix && !frame.isWordList;
   }
@@ -138,10 +140,13 @@ function lineBreakStep(scanner: Scanner, frame: CodeFrame): void {
   scanner.pos = bodies.end;
 }
 
-/** Whether a `((` at the scan's place starts an arithmetic command (`(( x <<= 2 ))`). */
+/**
+ * Whether a `((` at the scan's place starts an arithmetic command (`(( x <<= 2 ))`) or the
+ * head of an arithmetic for loop (`for ((i=0; i<<2; i++))`).
+ */
 const isArithmeticCommand = (scanner: Scanner, frame: CodeFrame): boolean =>
   frame.wordStart === -1 &&
-  frame.isCommandStart &&
+  (frame.isCommandStart || frame.isAfterFor) &&
   scanner.text[scanner.pos + 1] === PAREN_OPEN &&
   fits(scanner, scanner.pos, ARITH_COMMAND_WIDTH);
 
