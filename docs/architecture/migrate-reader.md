@@ -197,22 +197,33 @@ flowchart LR
     S4 --> S5[5. Ignored files; delete masks and heuristics]
 ```
 
-Step 0 builds the tests and oracles that the other steps rely on. Steps 1 to 5 each go through
-the same four stages:
+Step 0 builds the tests and oracles that the other steps rely on. Step 1 builds the lexer in
+shadow mode only: nothing in production calls it yet. Steps 2 to 5 each go through the same four
+stages, so the first switch and the first deletion are in step 2:
 
 1. The new path runs in **shadow mode** in the tests. Its output is compared with the old output,
    and every difference must be on the list in `test/support/intended-differences.ts`. Each entry
-   on that list names the rule it follows.
+   on that list names the rule it follows and is keyed to the word or line it explains, never to
+   a whole file. A rule that says the new output is the shell's is checked by an oracle (unbash
+   for word boundaries, `bash -n` for an unclosed opener).
 2. The production path switches to the new code.
 3. The old code is deleted in the same step.
 4. An independent review round checks the step before the next one starts.
+
+A decision of rc.16 that the tip loses (renamed or reported to nothing) is never an intended
+difference. A loss or a weakened decision (renamed to reported) that the base of the refactor
+already has is a known regression in `test/support/known-regressions.ts`, with its root cause,
+a witness and the step that closes it; that list must be empty when the refactor merges. The
+broken fuzz properties of the current readers are known misses in `test/support/known-misses.ts`,
+each keyed to the generator command or the noise line that shows it.
 
 The oracles are:
 
 - the old implementation, compared in shadow mode;
 - the published 1.0.0-rc.16 and rc.15, through the fuzz command line;
 - bash 5 and GNU make 4.4.1, pinned in Linux CI (macOS `/bin/bash` 3.2 is not used as an oracle),
-  and GNU make 4.3 for the make parity tests;
+  and GNU make 4.3 for the make parity tests. Bash comes only from `BASH5`, never from the
+  PATH; a test without its oracle is skipped with the reason, and the skip is counted;
 - `unbash`, for command boundaries only.
 
 Every step must pass these gates:
@@ -238,6 +249,9 @@ These parts are sound, and the new design reuses them:
 - the policy tables: command launchers, command roles, package names, flag renames, argument
   findings, version specs, and the manifest and catalog migrations;
 - the rules of the current lexer core (`shell-word-parts`, the stack in `substitution-scan`,
-  `here-documents`), which the new lexer reuses, and `word-places` and `applyTextEdits`;
+  `here-documents`) as rules: the new lexer defines them once in `shell-lexer/shell-syntax.ts`
+  (blanks and line ends, operators, line continuations, names, the here-document delimiter),
+  which both of its passes use; the old modules and their copies are deleted with the old path
+  from step 2 on. `word-places` and `applyTextEdits` stay as they are;
 - all test infrastructure: the fuzz against bash and make, the growth counters, the regex
   complexity check, the mutation runner and the GNU make parity tests.

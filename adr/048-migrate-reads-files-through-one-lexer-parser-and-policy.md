@@ -81,7 +81,12 @@ stays the oracle until each step switches its path, and each step deletes the co
    trees, operators, here-document bodies) and asks the structure index at every opener, so it
    never scans for a close. A nested script (`$(…)`) is read lazily, once, by the same pass 2
    over the same index. A backquoted script is a derived text (its `\\`, `` \` `` and `\$`
-   unescaped) with a SourceMap.
+   unescaped, and `\"` too inside double quotes) with a SourceMap. Both passes take blanks,
+   operators, line continuations, names and the here-document delimiter from one module
+   (`shell-syntax.ts`). A Hole is a part wherever it is, in single quotes and here-document
+   bodies too, and no escape, opener or operator reaches into it. A CR LF is a line break in
+   every dialect, so a file written on Windows reads the same; a lone CR is a plain character,
+   as bash reads it.
 2. **Shell parser**: recursive descent over the tokens for the POSIX subset that the tool
    needs: lists, pipelines, simple commands, subshells, `{ }` groups, functions,
    `if`/`while`/`for`/`case` with parsed patterns, here-documents attached to their command,
@@ -107,10 +112,15 @@ stays the oracle until each step switches its path, and each step deletes the co
 
 The public API stays: `migrateCommand`, `migrateCommandLines`, `migrateMakefile`,
 `migrateJustfile`, `migrateDockerfile`, `migrateYamlCommands`, the ignored-file reader and the
-CLI. Step 0 builds the tests and oracles. In steps 1 to 5 the new path first runs in shadow
-mode in the tests, next to the old one; their differences must equal the list in
-`test/support/intended-differences.ts`, where each entry names the rule of this ADR it follows. Then the path is switched and the old code of that
-path is deleted in the same step.
+CLI. Step 0 builds the tests and oracles. Step 1 runs the new lexer in shadow mode only; no
+production path calls it. In steps 2 to 5 the new path first runs in shadow mode in the tests,
+next to the old one; their differences must equal the list in
+`test/support/intended-differences.ts`, where each entry names the rule it follows and is keyed
+to the word or line it explains. Then the path is switched and the old code of that path is
+deleted in the same step, so the first switch and the first deletion are in step 2. A decision
+of rc.16 that is lost (renamed or reported to nothing) is never on that list: when the base of
+the refactor already has it, it is a known regression (`test/support/known-regressions.ts`)
+with its root cause, a witness and the step that closes it, and that list is empty at merge.
 
 | Step | Content | Gate |
 |---|---|---|
@@ -171,9 +181,9 @@ for make on top of the kept modules). Checked on npm on 2026-11-29:
 - Until step 5, two readers live side by side; each step deletes what it replaces, so the
   package does not grow for long.
 - The fuzz grammar now writes forms that the current readers get wrong; those cases are listed
-  in `test/support/intended-differences.ts` as known misses of the old reader, each with the
-  step that removes it, and a listed case that no longer fails fails the test, so the list
-  shrinks with each step.
+  in `test/support/known-misses.ts` as known misses of the old reader, each keyed to the
+  generator command or noise line that shows it and with the step that removes it, and a
+  listed case that no longer fails fails the test, so the list shrinks with each step.
 - The growth cases that are square on the current readers are expected failures with the step
   that fixes them; when a step makes one linear, its expectation must be removed.
 
