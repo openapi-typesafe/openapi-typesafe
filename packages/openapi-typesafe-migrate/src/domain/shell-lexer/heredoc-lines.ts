@@ -1,3 +1,4 @@
+import { CARRIAGE_RETURN, LINE_BREAK } from "./shell-syntax.js";
 /**
  * The bodies of here-documents (POSIX 2.7.4) for the structure scan: after the line break that
  * ends the line of their operators, each body runs to its delimiter line. A body is data, so a
@@ -11,29 +12,7 @@ export interface PendingHeredoc {
   readonly isTabStripped: boolean;
 }
 
-const LINE_BREAK = "\n";
-const CARRIAGE_RETURN = "\r";
 const TAB = "\t";
-const BACKSLASH = "\\";
-const QUOTES: ReadonlySet<string> = new Set(["'", '"']);
-
-/**
- * The delimiter that a delimiter word gives: the word with its quotes and backslashes taken
- * off (`'EOF'`, `"EOF"`, `\EOF` all give `EOF`); its quotes only turn off expansion in the body.
- */
-export function delimiterOf(word: string): string {
-  let delimiter = "";
-  for (let index = 0; index < word.length; index++) {
-    const char = word[index] as string;
-    if (char === BACKSLASH && index + 1 < word.length) {
-      index++;
-      delimiter += word[index];
-    } else if (!QUOTES.has(char)) {
-      delimiter += char;
-    }
-  }
-  return delimiter;
-}
 
 /** Whether the line from `start` to `end` is the delimiter line of `heredoc`. */
 function isDelimiterLine(text: string, start: number, end: number, heredoc: PendingHeredoc) {

@@ -1,13 +1,29 @@
 import { afterWord, endClause, endsPattern, opensPattern } from "./case-clauses.js";
-import { bodiesEnd, delimiterOf } from "./heredoc-lines.js";
+import { bodiesEnd } from "./heredoc-lines.js";
 import {
   type CodeFrame,
   closeFrame,
   codeFrame,
+  fits,
   openExpansion,
   openFrame,
   type Scanner,
 } from "./scanner.js";
+import {
+  BACKSLASH,
+  continuationWidth,
+  DOLLAR,
+  DOUBLE_QUOTE,
+  delimiterOf,
+  isBlankAt,
+  isNameChar,
+  isNameStart,
+  LINE_BREAK,
+  PAREN_CLOSE,
+  PAREN_OPEN,
+  SINGLE_QUOTE,
+  withoutContinuations,
+} from "./shell-syntax.js";
 import { OPENER } from "./structure-index.js";
 
 /**
@@ -17,16 +33,7 @@ import { OPENER } from "./structure-index.js";
  * here-document delimiter.
  */
 
-const BLANKS: ReadonlySet<string> = new Set([" ", "\t", "\r"]);
-const BACKSLASH = "\\";
-const LINE_BREAK = "\n";
-const CARRIAGE_RETURN = "\r";
 const COMMENT = "#";
-const DOLLAR = "$";
-const SINGLE_QUOTE = "'";
-const DOUBLE_QUOTE = '"';
-const PAREN_OPEN = "(";
-const PAREN_CLOSE = ")";
 const SEMICOLON = ";";
 const AMPERSAND = "&";
 const HEREDOC = "<<";
@@ -34,8 +41,7 @@ const HERE_STRING = "<<<";
 const STRIP_TABS = "-";
 const LIST_OPERATORS: ReadonlySet<string> = new Set([SEMICOLON, AMPERSAND, "|"]);
 const REDIRECTIONS: ReadonlySet<string> = new Set(["<", ">"]);
-/** The longest reserved word the scan looks for (`while`, `until`). */
-const MAX_RESERVED_LENGTH = 5;
+const ARITH_COMMAND_WIDTH = 2;
 /** Reserved words after which a command name stands (POSIX 2.4). */
 const COMMAND_PREFIXES: ReadonlySet<string> = new Set([
   "then",
@@ -49,6 +55,11 @@ const COMMAND_PREFIXES: ReadonlySet<string> = new Set([
   "{",
   "time",
 ]);
+
+/** Marks that a command may start next, which never happens inside an array list. */
+function startCommand(frame: CodeFrame): void {
+  frame.isCommandStart = !frame.isWordList;
+}
 
 /** Starts or extends the word at `pos`; `isPlainChar` says whether this character is plain. */
 export function extendWord(frame: CodeFrame, pos: number, isPlainChar: boolean): void {
@@ -72,17 +83,15 @@ function endWord(scanner: Scanner, frame: CodeFrame): void {
     frame.pending.push({ delimiter, isTabStripped: frame.delimiter.isTabStripped });
     frame.delimiter = undefined;
   } else {
-    const isShort = frame.isPlain && pos - wordStart <= MAX_RESERVED_LENGTH;
-    const plain = isShort ? text.slice(wordStart, pos) : undefined;
+    // A line continuation inside a reserved word joins it (`ca\` LF `se`), as in any word.
+    const plain = frame.isPlain ? withoutContinuations(text.slice(wordStart, pos)) : undefined;
     afterWord(frame.cases, plain, frame.isCommandStart);
-    frame.isCommandStart = plain !== undefined && COMMAND_PREFIXES.has(plain);
+    const isPrefix = plain !== undefined && COMMAND_PREFIXES.has(plain);
+    frame.isCommandStart = isPrefix && !frame.isWordList;
   }
   frame.wordStart = -1;
   frame.isPlain = true;
 }
-
-const isNameStart = (char: string): boolean => /[A-Za-z_]/.test(char);
-const isNameChar = (char: string): boolean => /\w/.test(char);
 
 /** Whether the text from `start` to `end` is `NAME=` or `NAME+=`, the head of an array. */
 function isArrayHead(text: string, start: number, end: number): boolean {
@@ -101,22 +110,20 @@ function isArrayHead(text: string, start: number, end: number): boolean {
 /** A backslash: a line continuation, which the shell removes, or an escape in a word. */
 function escapeStep(scanner: Scanner, frame: CodeFrame): void {
   const { text, pos } = scanner;
-  if (text[pos + 1] === LINE_BREAK) {
-    scanner.pos += 2;
-  } else if (text[pos + 1] === CARRIAGE_RETURN && text[pos + 2] === LINE_BREAK) {
-    scanner.pos += 3;
+  const continuation = continuationWidth(text, pos);
+  if (continuation > 0 && fits(scanner, pos, continuation)) {
+    scanner.pos += continuation;
   } else {
     extendWord(frame, pos, false);
-    scanner.pos = Math.min(pos + 2, scanner.end);
+    scanner.pos = Math.min(pos + 2, scanner.stop);
   }
-  scanner.pos = Math.min(scanner.pos, scanner.end);
 }
 
 /** A line break: it ends the word, and the bodies of the line's here-documents follow it. */
 function lineBreakStep(scanner: Scanner, frame: CodeFrame): void {
   endWord(scanner, frame);
   frame.delimiter = undefined;
-  frame.isCommandStart = true;
+  startCommand(frame);
   const { pos } = scanner;
   if (frame.pending.length === 0) {
     scanner.pos++;
@@ -131,15 +138,23 @@ function lineBreakStep(scanner: Scanner, frame: CodeFrame): void {
   scanner.pos = bodies.end;
 }
 
-/** A `(`: a pattern list's opener, an array list, or a subshell. */
+/** Whether a `((` at the scan's place starts an arithmetic command (`(( x <<= 2 ))`). */
+const isArithmeticCommand = (scanner: Scanner, frame: CodeFrame): boolean =>
+  frame.wordStart === -1 &&
+  frame.isCommandStart &&
+  scanner.text[scanner.pos + 1] === PAREN_OPEN &&
+  fits(scanner, scanner.pos, ARITH_COMMAND_WIDTH);
+
+/** A `(`: a pattern list's opener, an arithmetic command, an array list, or a subshell. */
 function openParenStep(scanner: Scanner, frame: CodeFrame): void {
   const { text, pos } = scanner;
-  if (frame.wordStart === -1 && opensPattern(frame.cases)) {
+  if (isArithmeticCommand(scanner, frame)) {
+    const arithmetic = { type: "arith" as const, opener: pos, depth: 0 };
+    openFrame(scanner, arithmetic, OPENER.ARITH, ARITH_COMMAND_WIDTH);
+  } else if (frame.wordStart === -1 && opensPattern(frame.cases)) {
     scanner.pos++;
   } else if (frame.wordStart !== -1 && frame.isPlain && isArrayHead(text, frame.wordStart, pos)) {
-    const list = codeFrame(pos, true);
-    list.isCommandStart = false;
-    openFrame(scanner, list, OPENER.ARRAY_LIST, 1);
+    openFrame(scanner, codeFrame(pos, true, true), OPENER.ARRAY_LIST, 1);
   } else {
     endWord(scanner, frame);
     openFrame(scanner, codeFrame(pos, true), OPENER.SUBSHELL, 1);
@@ -150,14 +165,14 @@ function openParenStep(scanner: Scanner, frame: CodeFrame): void {
 function closeParenStep(scanner: Scanner, frame: CodeFrame): void {
   endWord(scanner, frame);
   if (endsPattern(frame.cases)) {
-    frame.isCommandStart = true;
+    startCommand(frame);
     scanner.pos++;
   } else if (frame.isClosedByParen) {
     closeFrame(scanner, 1);
     // The body of a function follows its `()` (`f() case …`), so a command may start there.
     const outer = scanner.stack.at(-1);
     if (outer?.type === "code" && scanner.index.kindAt(frame.opener) === OPENER.SUBSHELL) {
-      outer.isCommandStart = true;
+      startCommand(outer);
     }
   } else {
     scanner.pos++;
@@ -171,10 +186,12 @@ function closeParenStep(scanner: Scanner, frame: CodeFrame): void {
 function listOperatorStep(scanner: Scanner, frame: CodeFrame): void {
   endWord(scanner, frame);
   const { text, pos } = scanner;
-  frame.isCommandStart = true;
-  if (text[pos] === SEMICOLON && (text[pos + 1] === SEMICOLON || text[pos + 1] === AMPERSAND)) {
+  startCommand(frame);
+  const next = text[pos + 1];
+  const isClauseEnd = next === SEMICOLON || next === AMPERSAND;
+  if (text[pos] === SEMICOLON && isClauseEnd && fits(scanner, pos, 2)) {
     endClause(frame.cases);
-    scanner.pos = Math.min(pos + 2, scanner.end);
+    scanner.pos += 2;
   } else {
     scanner.pos++;
   }
@@ -183,22 +200,22 @@ function listOperatorStep(scanner: Scanner, frame: CodeFrame): void {
 /** `<`, `>`: a process substitution, a here-document or here-string, or a redirection. */
 function redirectionStep(scanner: Scanner, frame: CodeFrame): void {
   const { text, pos } = scanner;
-  if (text[pos + 1] === PAREN_OPEN && pos + 1 < scanner.end) {
+  if (text[pos + 1] === PAREN_OPEN && fits(scanner, pos, 2)) {
     extendWord(frame, pos, false);
     openFrame(scanner, codeFrame(pos, true), OPENER.PROCESS_SUBST, 2);
     return;
   }
   endWord(scanner, frame);
-  if (text.startsWith(HERE_STRING, pos)) {
+  if (text.startsWith(HERE_STRING, pos) && fits(scanner, pos, HERE_STRING.length)) {
     scanner.pos += HERE_STRING.length;
-  } else if (text.startsWith(HEREDOC, pos)) {
-    const isTabStripped = text[pos + HEREDOC.length] === STRIP_TABS;
+  } else if (text.startsWith(HEREDOC, pos) && fits(scanner, pos, HEREDOC.length)) {
+    const isTabStripped =
+      text[pos + HEREDOC.length] === STRIP_TABS && fits(scanner, pos, HEREDOC.length + 1);
     frame.delimiter = { isTabStripped };
     scanner.pos += HEREDOC.length + (isTabStripped ? 1 : 0);
   } else {
     scanner.pos++;
   }
-  scanner.pos = Math.min(scanner.pos, scanner.end);
 }
 
 /** A character of a word: a quote, an expansion, or a plain character. */
@@ -212,9 +229,9 @@ function wordStep(scanner: Scanner, frame: CodeFrame): void {
     openFrame(scanner, { type: "single", opener: pos }, OPENER.SINGLE_QUOTE, 1);
   } else if (char === DOUBLE_QUOTE) {
     openFrame(scanner, { type: "double", opener: pos }, OPENER.DOUBLE_QUOTE, 1);
-  } else if (char === DOLLAR && next === SINGLE_QUOTE && pos + 1 < scanner.end) {
+  } else if (char === DOLLAR && next === SINGLE_QUOTE && fits(scanner, pos, 2)) {
     openFrame(scanner, { type: "ansi", opener: pos }, OPENER.ANSI_C_QUOTE, 2);
-  } else if (char === DOLLAR && next === DOUBLE_QUOTE && pos + 1 < scanner.end) {
+  } else if (char === DOLLAR && next === DOUBLE_QUOTE && fits(scanner, pos, 2)) {
     openFrame(scanner, { type: "double", opener: pos }, OPENER.DOUBLE_QUOTE, 2);
   } else if (!openExpansion(scanner)) {
     scanner.pos++;
@@ -224,7 +241,7 @@ function wordStep(scanner: Scanner, frame: CodeFrame): void {
 /** One step where commands are read. */
 export function codeStep(scanner: Scanner, frame: CodeFrame): void {
   const char = scanner.text[scanner.pos] as string;
-  if (BLANKS.has(char)) {
+  if (isBlankAt(scanner.text, scanner.pos)) {
     endWord(scanner, frame);
     scanner.pos++;
   } else if (char === BACKSLASH) {

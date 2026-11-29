@@ -34,14 +34,19 @@ export const identityMap = (span: Span): SourceMap => ({
   length: spanLength(span),
 });
 
-/** Builds a derived text from pieces of a Source, merging pieces that are contiguous there. */
+/**
+ * Builds a derived text from pieces of a Source, merging pieces that are contiguous there. An
+ * empty text keeps the place `start` it was made at, so an edit or a report can still point there.
+ */
 export class DerivedTextBuilder {
   private readonly source: string;
+  private readonly start: number;
   private text = "";
   private readonly runs: MapRun[] = [];
 
-  constructor(source: string) {
+  constructor(source: string, start: number) {
     this.source = source;
+    this.start = start;
   }
 
   /** Appends the Source from `start` to `end`. */
@@ -60,7 +65,9 @@ export class DerivedTextBuilder {
 
   /** The text built so far and its map. */
   build(): DerivedText {
-    return { text: this.text, map: { runs: [...this.runs], length: this.text.length } };
+    const runs =
+      this.runs.length === 0 ? [{ derived: 0, source: this.start, length: 0 }] : this.runs;
+    return { text: this.text, map: { runs: [...runs], length: this.text.length } };
   }
 }
 

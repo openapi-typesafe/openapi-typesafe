@@ -37,7 +37,7 @@ describe("spanOf", () => {
 
 /** `npx "open"api` without its quotes: `npx open` from 0 and `api` from 10. */
 function unquoted() {
-  const builder = new DerivedTextBuilder('npx "open"api');
+  const builder = new DerivedTextBuilder('npx "open"api', 0);
   builder.copy(0, 4);
   builder.copy(5, 9);
   builder.copy(9, 9);
@@ -47,7 +47,7 @@ function unquoted() {
 
 describe("DerivedTextBuilder", () => {
   it("builds the text and merges pieces that are contiguous in the Source", () => {
-    const builder = new DerivedTextBuilder("abcdef");
+    const builder = new DerivedTextBuilder("abcdef", 0);
     builder.copy(0, 2);
     builder.copy(2, 3);
     builder.copy(4, 6);
@@ -130,9 +130,15 @@ describe("sourceOffset and sourceSpan", () => {
   });
 
   it("throws on any offset of a map with no runs", () => {
-    const empty = new DerivedTextBuilder("abc").build();
+    const empty = { runs: [], length: 0 };
 
-    expect(() => sourceOffset(empty.map, 0)).toThrow(MigrationBugError);
+    expect(() => sourceOffset(empty, 0)).toThrow(MigrationBugError);
+  });
+
+  it("maps the place of an empty built text to where it was made", () => {
+    const empty = new DerivedTextBuilder("abc", 2).build();
+
+    expect(sourceSpan(empty.map, { start: 0, end: 0 })).toEqual({ start: 2, end: 2 });
   });
 
   it("maps the place of an empty identity text", () => {
@@ -146,7 +152,7 @@ describe("sourceOffset and sourceSpan", () => {
 describe("composeMaps", () => {
   it("maps a text derived from a derived text to the Source through both", () => {
     const outer = unquoted();
-    const inner = new DerivedTextBuilder(outer.text);
+    const inner = new DerivedTextBuilder(outer.text, 0);
     inner.copy(4, 11);
 
     const composed = composeMaps(outer.map, inner.build().map);

@@ -36,14 +36,33 @@ function checkHoles(holes: readonly Span[], span: Span): void {
   }
 }
 
-/** Reads the hole at the scan's place: it is part of the word around it, and opaque. */
+/** Records a hole in the index, as an opaque piece. */
+function recordHole(scanner: Scanner, hole: Span): void {
+  scanner.index.record(hole.start, OPENER.HOLE);
+  scanner.index.close(hole.start, hole.end);
+}
+
+/**
+ * Records the holes from `next` on that start inside a piece the scan jumped over (a
+ * here-document body), as parts of that piece. The index of the first hole still ahead.
+ */
+function recordJumpedHoles(scanner: Scanner, holes: readonly Span[], next: number): number {
+  let ahead = next;
+  for (let hole = holes[ahead]; hole !== undefined && hole.start < scanner.pos; ) {
+    recordHole(scanner, hole);
+    ahead++;
+    hole = holes[ahead];
+  }
+  return ahead;
+}
+
+/** Reads the hole at the scan's place: it is part of the word or quotes around it. */
 function readHole(scanner: Scanner, hole: Span): void {
   const frame = scanner.stack.at(-1);
   if (frame?.type === "code") {
     extendWord(frame, hole.start, false);
   }
-  scanner.index.record(hole.start, OPENER.HOLE);
-  scanner.index.close(hole.start, hole.end);
+  recordHole(scanner, hole);
   scanner.pos = hole.end;
 }
 
@@ -55,17 +74,16 @@ export function scanStructure(input: ScanInput): StructureIndex {
   const scanner: Scanner = {
     text: input.text,
     end: span.end,
+    stop: span.end,
     pos: span.start,
     stack: [codeFrame(-1, false)],
     index: new StructureIndex(input.text, span.start, span.end),
   };
   let nextHole = 0;
   while (scanner.pos < scanner.end) {
-    // A hole inside a piece the scan jumped over (a here-document body) is data of that piece.
-    while ((holes[nextHole]?.start ?? Number.POSITIVE_INFINITY) < scanner.pos) {
-      nextHole++;
-    }
+    nextHole = recordJumpedHoles(scanner, holes, nextHole);
     const hole = holes[nextHole];
+    scanner.stop = Math.min(scanner.end, hole?.start ?? scanner.end);
     const frame = scanner.stack.at(-1) ?? codeFrame(-1, false);
     if (hole?.start === scanner.pos) {
       readHole(scanner, hole);
@@ -75,6 +93,7 @@ export function scanStructure(input: ScanInput): StructureIndex {
       quotedStep(scanner, frame);
     }
   }
+  recordJumpedHoles(scanner, holes, nextHole);
   // An open comment runs to the scan's end like any open piece; nothing reads whether it closed.
   return scanner.index;
 }

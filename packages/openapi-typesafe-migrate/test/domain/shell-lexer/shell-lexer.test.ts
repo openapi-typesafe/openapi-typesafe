@@ -3,11 +3,14 @@ import { MigrationBugError } from "../../../src/domain/migration-bug.js";
 import { backquoteScript } from "../../../src/domain/shell-lexer/backquote-scripts.js";
 import { nestedPart } from "../../../src/domain/shell-lexer/nested-parts.js";
 import { lexShell, nestedTokens, wordsOf } from "../../../src/domain/shell-lexer/shell-lexer.js";
+import { OPENER } from "../../../src/domain/shell-lexer/structure-index.js";
 import type { WordPart } from "../../../src/domain/shell-lexer/word-parts.js";
 import { sourceSpan } from "../../../src/domain/source/source-map.js";
 import { renderTokens } from "./render-tokens.js";
 
 const lexed = (text: string): string[] => renderTokens(text, lexShell({ text }).tokens);
+const lexedWithHoles = (text: string, holes: readonly { start: number; end: number }[]): string[] =>
+  renderTokens(text, lexShell({ text, holes }).tokens);
 
 describe("lexShell", () => {
   it.each<[string, string[]]>([
@@ -116,6 +119,7 @@ describe("lexShell", () => {
       'echo "$(a "b")" c',
       ["literal[echo]", 'double-quoted["$(a "b")"]{subst[$(a "b")]}', "literal[c]"],
     ],
+    ['"a\\\nb"', ['double-quoted["a\\⏎b"]{literal[a] escape[\\⏎] literal[b]}']],
     [
       "echo \"a\\$b\\q`c`$1\" '\\'",
       [
@@ -148,6 +152,56 @@ describe("lexShell", () => {
       "echo $(case ab in @(a|b)b) y;; esac) z",
       ["literal[echo]", "subst[$(case ab in @(a|b)b) y;; esac)]", "literal[z]"],
     ],
+    // `time` and `!` stand before a command, so a `case` may follow them.
+    [
+      "echo $(time case x in x) a;; esac) z",
+      ["literal[echo]", "subst[$(time case x in x) a;; esac)]", "literal[z]"],
+    ],
+    [
+      "echo $(! case x in x) a;; esac) z",
+      ["literal[echo]", "subst[$(! case x in x) a;; esac)]", "literal[z]"],
+    ],
+    // An array list holds words, on every line: its `case` starts no case, so `)` closes it.
+    ["A=(case x in y) b", ["literal[A=]+array-list[(case x in y)]", "literal[b]"]],
+    ["A=(\ncase x in y) b", ["literal[A=]+array-list[(⏎case x in y)]", "literal[b]"]],
+    ["A=(time case y in z) b", ["literal[A=]+array-list[(time case y in z)]", "literal[b]"]],
+    ["A+=(x y) b", ["literal[A+=]+array-list[(x y)]", "literal[b]"]],
+    ["A-=(x) b", ["literal[A-=]", "op[(]", "literal[x]", "op[)]", "literal[b]"]],
+    // A `case` in a pattern list is a pattern, not a nested case, also after a `|`.
+    [
+      "echo $(case x in a|case) b;; esac) z",
+      ["literal[echo]", "subst[$(case x in a|case) b;; esac)]", "literal[z]"],
+    ],
+    [
+      "echo $(case x in case) a;; esac) z",
+      ["literal[echo]", "subst[$(case x in case) a;; esac)]", "literal[z]"],
+    ],
+    // Double quotes inside `$((…))` hold a `)`.
+    ['echo $(( ")" )) z', ["literal[echo]", 'arith[$(( ")" ))]', "literal[z]"]],
+    // A reserved word or a delimiter is read with its line continuations joined.
+    [
+      "echo $(ca\\\nse x in x) a;; es\\\nac) z",
+      ["literal[echo]", "subst[$(ca\\⏎se x in x) a;; es\\⏎ac)]", "literal[z]"],
+    ],
+    // An arithmetic command: its `<<` starts no here-document.
+    ["(( x <<= 2\n )); y", ["arith[(( x <<= 2⏎ ))]", "op[;]", "literal[y]"]],
+    [
+      "((cd a); b) c",
+      [
+        "op[(]",
+        "op[(]",
+        "literal[cd]",
+        "literal[a]",
+        "op[)]",
+        "op[;]",
+        "literal[b]",
+        "op[)]",
+        "literal[c]",
+      ],
+    ],
+    ["echo ((x))", ["literal[echo]", "op[(]", "op[(]", "literal[x]", "op[)]", "op[)]"]],
+    // bash reads `$((` text as quoted pairs first, so a quoted `)` closes nothing.
+    ["echo $((echo 'a)'; b) ) z", ["literal[echo]", "subst[$((echo 'a)'; b) )]", "literal[z]"]],
     // A `#` glued after a process substitution is part of its word, not a comment.
     ["cat <(a)#b", ["literal[cat]", "subst[<(a)]+literal[#b]"]],
   ])("reads the nested piece of %j whole", (text, tokens) => {
@@ -219,6 +273,32 @@ describe("lexShell", () => {
     ],
     ["x=$(cat <<E\n)\nE\n) y", ["literal[x=]+subst[$(cat <<E⏎)⏎E⏎)]", "literal[y]"]],
     ["cat <<< x\ny", ["literal[cat]", "op[<<<]", "literal[x]", "op[⏎]", "literal[y]"]],
+    // A here-document whose `$(…)` or `(…)` closes on its line has its body after the line.
+    [
+      "x=$(cat <<EOF)\nit's\nEOF\ny",
+      ["literal[x=]+subst[$(cat <<EOF)]", "op[⏎]", "bodies[it's⏎EOF⏎]", "literal[y]"],
+    ],
+    [
+      "(cat <<EOF)\n$( '\nEOF\ny",
+      [
+        "op[(]",
+        "literal[cat]",
+        "op[<<]",
+        "literal[EOF]",
+        "op[)]",
+        "op[⏎]",
+        "bodies[$( '⏎EOF⏎]",
+        "literal[y]",
+      ],
+    ],
+    [
+      "cat <<EO\\\nF\nx\nEOF\ny",
+      ["literal[cat]", "op[<<]", "literal[EO]+literal[F]", "op[⏎]", "bodies[x⏎EOF⏎]", "literal[y]"],
+    ],
+    // `<<` with no word on its line is an error to bash; the next line is no delimiter.
+    ["cat <<\nE\nx", ["literal[cat]", "op[<<]", "op[⏎]", "literal[E]", "op[⏎]", "literal[x]"]],
+    // A lone CR is a plain character, as bash reads it; a CR LF is a line break.
+    ["a\rb c\r\nd", ["literal[a\rb]", "literal[c]", "op[⏎]", "literal[d]"]],
   ])("reads the here-document bodies of %j as one token", (text, tokens) => {
     expect(lexed(text)).toEqual(tokens);
   });
@@ -245,8 +325,54 @@ describe("lexShell", () => {
       "literal[npx]",
       "hole[$(MAKE_BIN)]+literal[/x]",
       'literal[a]+double-quoted["$(B)"]{hole[$(B)]}',
-      "single-quoted['$(C)']",
+      "single-quoted['$(C)']{hole[$(C)]}",
     ]);
+  });
+
+  it.each<[string, string[], string[]]>([
+    ["echo \\$(V) x", ["$(V)"], ["literal[echo]", "escape[\\]+hole[$(V)]", "literal[x]"]],
+    ["echo \\{{x}}", ["{{x}}"], ["literal[echo]", "escape[\\]+hole[{{x}}]"]],
+    ["echo $'a{{y}}b'", ["{{y}}"], ["literal[echo]", "single-quoted[$'a{{y}}b']{hole[{{y}}]}"]],
+    [
+      'echo "\\$(V)"',
+      ["$(V)"],
+      ["literal[echo]", 'double-quoted["\\$(V)"]{literal[\\] hole[$(V)]}'],
+    ],
+    ["echo $A{{x}}", ["{{x}}"], ["literal[echo]", "param[$A]+hole[{{x}}]"]],
+    ["echo \\\n{{x}}", ["\n{{x}}"], ["literal[echo]", "escape[\\]+hole[⏎{{x}}]"]],
+    ["echo $$(V)", ["$(V)"], ["literal[echo]", "literal[$]+hole[$(V)]"]],
+    ["echo <$(V)", ["$(V)"], ["literal[echo]", "op[<]", "hole[$(V)]"]],
+  ])("never steps from %j into its hole %j", (text, filled, tokens) => {
+    let from = 0;
+    const holes = filled.map((hole) => {
+      const start = text.indexOf(hole, from);
+      from = start + hole.length;
+      return { start, end: from };
+    });
+
+    expect(lexedWithHoles(text, holes)).toEqual(tokens);
+  });
+
+  it.each([
+    ["echo \\", "$(s ',x)", ""],
+    ['echo "\\', "$(s `x)", '"'],
+    ["echo $(", "(s ',x)", ")"],
+    ["echo \\", "\n'x", ""],
+    ["cat <", "<E 'x", ""],
+    ["cat <", "('x)", ""],
+    ["case a in a) b ;", ";'x", ""],
+    ["echo $", "'x' $(a)", ""],
+    ["echo $", "$'x' $(a)", ""],
+    ["echo $((1)", ")'x", ""],
+  ])("records no opener inside a hole after %j", (before, filled, after) => {
+    const text = `${before}${filled}${after}`;
+    const hole = { start: before.length, end: before.length + filled.length };
+
+    const { index } = lexShell({ text, holes: [hole] });
+
+    const inside = Array.from({ length: filled.length - 1 }, (_, at) => hole.start + 1 + at);
+    expect(index.kindAt(hole.start)).toBe(OPENER.HOLE);
+    expect(inside.filter((pos) => index.kindAt(pos) !== OPENER.NONE)).toEqual([]);
   });
 
   it("reads no reserved word in a word with a hole, so a hole `es` before `ac` ends no case", () => {
@@ -262,7 +388,15 @@ describe("lexShell", () => {
     ]);
   });
 
-  it("keeps a hole inside a here-document body as data of the body", () => {
+  it("reads the text after a here-document body with a hole in it", () => {
+    const text = "cat <<E\n$(X)\nE\necho $(a)";
+
+    const { tokens } = lexShell({ text, holes: [{ start: 8, end: 12 }] });
+
+    expect(renderTokens(text, tokens).slice(-2)).toEqual(["literal[echo]", "subst[$(a)]"]);
+  });
+
+  it("reads a hole inside a here-document body as a part of the body", () => {
     const text = "cat <<E\n$(X)\nE\n";
 
     const { tokens } = lexShell({ text, holes: [{ start: 8, end: 12 }] });
@@ -272,7 +406,7 @@ describe("lexShell", () => {
       "op[<<]",
       "literal[E]",
       "op[⏎]",
-      "bodies[$(X)⏎E⏎]",
+      "bodies[$(X)⏎E⏎]{hole[$(X)]}",
     ]);
   });
 
@@ -297,6 +431,28 @@ describe("the structure index of lexShell", () => {
     const part = wordsOf(lexShell({ text }).tokens)[1]?.parts[0];
 
     expect(part?.kind === "arith" ? text.slice(part.body.start, part.body.end) : "").toBe("1+2");
+  });
+
+  it("reads `$$` as the process ID, so its second `$` opens no frame", () => {
+    const text = 'echo $${x "$$(y" $$$(z)';
+
+    const { tokens, index } = lexShell({ text });
+
+    expect(renderTokens(text, tokens)).toEqual([
+      "literal[echo]",
+      "param[$$]+literal[{x]",
+      'double-quoted["$$(y"]{param[$$] literal[(y]}',
+      "param[$$]+subst[$(z)]",
+    ]);
+    expect(index.kindAt(6)).toBe(OPENER.NONE);
+  });
+
+  it("gives an arithmetic command the body between its `((` and `))`", () => {
+    const text = "(( 1+2 ))";
+
+    const part = wordsOf(lexShell({ text }).tokens)[0]?.parts[0];
+
+    expect(part?.kind === "arith" ? text.slice(part.body.start, part.body.end) : "").toBe(" 1+2 ");
   });
 
   it("ends here-document bodies inside the span it scans", () => {
@@ -368,6 +524,18 @@ describe("backquoteScript", () => {
     const span =
       script === undefined ? undefined : sourceSpan(script.map, { start: at, end: at + 2 });
     expect(span === undefined ? "" : text.slice(span.start, span.end)).toBe("$b");
+  });
+
+  it.each([
+    ['echo "`npx \\"a\\" b`"', 'npx "a" b'],
+    ['echo `npx \\"a\\" b`', 'npx \\"a\\" b'],
+  ])('takes the backslash off \\" only inside double quotes in %j', (text, expected) => {
+    const word = wordsOf(lexShell({ text }).tokens)[1]?.parts[0];
+    const part = word?.kind === "double-quoted" ? word.parts[0] : word;
+
+    const script = part?.kind === "backquote" ? backquoteScript(text, part) : undefined;
+
+    expect(script?.text).toBe(expected);
   });
 
   it("keeps a backslash at the end of the body", () => {

@@ -1,5 +1,6 @@
 import type { CaseState } from "./case-clauses.js";
 import type { PendingHeredoc } from "./heredoc-lines.js";
+import { BACKTICK, DOLLAR } from "./shell-syntax.js";
 import { OPENER, type OpenerKind, type StructureIndex } from "./structure-index.js";
 
 /**
@@ -14,6 +15,8 @@ export interface CodeFrame {
   readonly opener: number;
   /** Whether a `)` closes this frame (all but the frame of the whole text). */
   readonly isClosedByParen: boolean;
+  /** An array list holds words only, so no word in it is a reserved word, on any line. */
+  readonly isWordList: boolean;
   /** The start of the word being read, or -1 between words. */
   wordStart: number;
   /** Whether the word so far is plain characters, so it may be a reserved word. */
@@ -44,19 +47,29 @@ export type Frame = CodeFrame | QuoteFrame | ArithFrame;
 export interface Scanner {
   readonly text: string;
   readonly end: number;
+  /**
+   * Where the step at `pos` must stop: the scan's end or the start of the next hole, which no
+   * escape, opener or operator may reach into (structure-scan.ts).
+   */
+  stop: number;
   pos: number;
   readonly stack: Frame[];
   readonly index: StructureIndex;
 }
 
 /** A new code frame opened at `opener`. */
-export const codeFrame = (opener: number, isClosedByParen: boolean): CodeFrame => ({
+export const codeFrame = (
+  opener: number,
+  isClosedByParen: boolean,
+  isWordList = false,
+): CodeFrame => ({
   type: "code",
   opener,
   isClosedByParen,
+  isWordList,
   wordStart: -1,
   isPlain: true,
-  isCommandStart: true,
+  isCommandStart: !isWordList,
   cases: [],
   pending: [],
   delimiter: undefined,
@@ -69,21 +82,33 @@ export function openFrame(scanner: Scanner, frame: Frame, kind: OpenerKind, widt
   scanner.pos += width;
 }
 
-/** Closes the innermost frame with a close `width` characters wide at the scan's place. */
+/** Whether `width` characters from `pos` lie before the step's stop. */
+export const fits = (scanner: Scanner, pos: number, width: number): boolean =>
+  pos + width <= scanner.stop;
+
+/**
+ * Closes the innermost frame with a close `width` characters wide at the scan's place. The
+ * here-documents of a code frame that closes on their line (`x=$(cat <<EOF)`) have their bodies
+ * after its line break, so the nearest code frame around it takes them.
+ */
 export function closeFrame(scanner: Scanner, width: number): Frame | undefined {
   const frame = scanner.stack.pop();
   scanner.pos += width;
-  if (frame !== undefined) {
-    scanner.index.close(frame.opener, scanner.pos);
+  if (frame === undefined) {
+    return frame;
+  }
+  scanner.index.close(frame.opener, scanner.pos);
+  if (frame.type === "code" && frame.pending.length > 0) {
+    const outer = scanner.stack.findLast((found): found is CodeFrame => found.type === "code");
+    outer?.pending.push(...frame.pending);
   }
   return frame;
 }
 
-const DOLLAR = "$";
-const BACKTICK = "`";
 const SUBST_OPEN = "$(";
 const ARITH_OPEN = "$((";
 const PARAM_OPEN = "${";
+const PID_WIDTH = 2;
 
 /**
  * Opens the expansion at the scan's place, if one is there: `$((`, `$(`, `${` or a backquote.
@@ -99,11 +124,14 @@ export function openExpansion(scanner: Scanner): boolean {
   if (char !== DOLLAR) {
     return false;
   }
-  if (text.startsWith(ARITH_OPEN, pos) && pos + ARITH_OPEN.length <= scanner.end) {
+  if (text[pos + 1] === DOLLAR && fits(scanner, pos, PID_WIDTH)) {
+    // `$$` is the shell's process ID, so its second `$` opens nothing: `$${x` is `$$` and `{x`.
+    scanner.pos += PID_WIDTH;
+  } else if (text.startsWith(ARITH_OPEN, pos) && fits(scanner, pos, ARITH_OPEN.length)) {
     openFrame(scanner, { type: "arith", opener: pos, depth: 0 }, OPENER.ARITH, ARITH_OPEN.length);
-  } else if (text.startsWith(SUBST_OPEN, pos) && pos + SUBST_OPEN.length <= scanner.end) {
+  } else if (text.startsWith(SUBST_OPEN, pos) && fits(scanner, pos, SUBST_OPEN.length)) {
     openFrame(scanner, codeFrame(pos, true), OPENER.SUBST, SUBST_OPEN.length);
-  } else if (text.startsWith(PARAM_OPEN, pos) && pos + PARAM_OPEN.length <= scanner.end) {
+  } else if (text.startsWith(PARAM_OPEN, pos) && fits(scanner, pos, PARAM_OPEN.length)) {
     openFrame(scanner, { type: "param", opener: pos }, OPENER.PARAM, PARAM_OPEN.length);
   } else {
     return false;

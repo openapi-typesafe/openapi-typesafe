@@ -2,11 +2,22 @@ import {
   type ArithFrame,
   closeFrame,
   codeFrame,
+  fits,
   openExpansion,
   openFrame,
   type QuoteFrame,
   type Scanner,
 } from "./scanner.js";
+import {
+  BACKSLASH,
+  BACKTICK,
+  DOLLAR,
+  DOUBLE_QUOTE,
+  LINE_BREAK,
+  PAREN_CLOSE,
+  PAREN_OPEN,
+  SINGLE_QUOTE,
+} from "./shell-syntax.js";
 import { OPENER } from "./structure-index.js";
 
 /**
@@ -14,19 +25,17 @@ import { OPENER } from "./structure-index.js";
  * (POSIX 2.2 and 2.6). Each reads one character, one escape, or one opener or close.
  */
 
-const BACKSLASH = "\\";
-const SINGLE_QUOTE = "'";
-const DOUBLE_QUOTE = '"';
-const BACKTICK = "`";
 const PARAM_CLOSE = "}";
-const PAREN_OPEN = "(";
-const PAREN_CLOSE = ")";
-const LINE_BREAK = "\n";
 const ESCAPE_WIDTH = 2;
+/** The width of the `))` that closes `$((…))` and `((…))`. */
+const ARITH_CLOSE_WIDTH = 2;
 
-/** Skips a backslash and the character it escapes, within the scan. */
+/**
+ * Skips a backslash and the character it escapes, within the step's stop: a hole right after the
+ * backslash is read as a hole, as make or just fill it before the shell reads the backslash.
+ */
 function skipEscape(scanner: Scanner): void {
-  scanner.pos = Math.min(scanner.pos + ESCAPE_WIDTH, scanner.end);
+  scanner.pos = Math.min(scanner.pos + ESCAPE_WIDTH, scanner.stop);
 }
 
 /** In double quotes: the closing quote, an escape, or an expansion. */
@@ -59,19 +68,17 @@ function parameterStep(scanner: Scanner): void {
 }
 
 /**
- * At a `)` of `$((…))` with no parenthesis of its own open: `))` closes it, while a `)` and
- * another character show that it was `$(` and a subshell (`$((cd a); b)`), as bash reads it.
- * The text read so far stays read as arithmetic; the rest is read as commands.
+ * At a `)` of `$((…))` or `((…))` with no parenthesis of its own open: `))` closes it, while a
+ * `)` and another character show that it was `$(` or `(` and a subshell (`$((cd a); b)`), as
+ * bash reads it. The text read so far stays read as arithmetic; the rest is read as commands.
  */
 function closeArithmetic(scanner: Scanner, frame: ArithFrame): void {
-  if (scanner.text[scanner.pos + 1] === PAREN_CLOSE && scanner.pos + 1 < scanner.end) {
-    closeFrame(scanner, ESCAPE_WIDTH);
+  const { text, pos, index, stack } = scanner;
+  if (text[pos + 1] === PAREN_CLOSE && fits(scanner, pos, ARITH_CLOSE_WIDTH)) {
+    closeFrame(scanner, ARITH_CLOSE_WIDTH);
     return;
   }
-  const { index, stack } = scanner;
-  index.rekind(frame.opener, OPENER.SUBST);
-  index.record(frame.opener + 1, OPENER.SUBSHELL);
-  index.close(frame.opener + 1, scanner.pos + 1);
+  index.rekind(frame.opener, text[frame.opener] === DOLLAR ? OPENER.SUBST : OPENER.SUBSHELL);
   stack[stack.length - 1] = codeFrame(frame.opener, true);
   scanner.pos++;
 }
@@ -94,6 +101,9 @@ function arithmeticStep(scanner: Scanner, frame: ArithFrame): void {
     skipEscape(scanner);
   } else if (char === DOUBLE_QUOTE) {
     openFrame(scanner, { type: "double", opener: pos }, OPENER.DOUBLE_QUOTE, 1);
+  } else if (char === SINGLE_QUOTE) {
+    // bash reads the text of `$((` as a quoted pair before it knows arithmetic from commands.
+    openFrame(scanner, { type: "single", opener: pos }, OPENER.SINGLE_QUOTE, 1);
   } else if (!openExpansion(scanner)) {
     scanner.pos++;
   }

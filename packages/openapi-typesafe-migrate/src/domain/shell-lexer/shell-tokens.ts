@@ -1,5 +1,14 @@
 import type { Span } from "../source/span.js";
-import { nestedPart, simpleParameterEnd } from "./nested-parts.js";
+import { escapeCut, holesIn, nestedPart, parameterEnd } from "./nested-parts.js";
+import {
+  BACKSLASH,
+  continuationWidth,
+  DOLLAR,
+  isBlankAt,
+  LINE_BREAK,
+  OPERATOR_STARTS,
+  OPERATORS,
+} from "./shell-syntax.js";
 import { OPENER, type OpenerKind, type StructureIndex } from "./structure-index.js";
 import type { ShellToken, WordPart } from "./word-parts.js";
 
@@ -11,41 +20,6 @@ import type { ShellToken, WordPart } from "./word-parts.js";
  * body, once, when a reader needs it.
  */
 
-const BLANKS: ReadonlySet<string> = new Set([" ", "\t", "\r"]);
-const BACKSLASH = "\\";
-const DOLLAR = "$";
-const LINE_BREAK = "\n";
-const CONTINUATION = "\\\n";
-const CRLF_CONTINUATION = "\\\r\n";
-/** Operators, the longer before the shorter that they start with. */
-const OPERATORS = [
-  ";;&",
-  ";;",
-  ";&",
-  "&&",
-  "||",
-  "|&",
-  "&>>",
-  "&>",
-  "<<<",
-  "<<-",
-  "<<",
-  ">>",
-  "<&",
-  ">&",
-  "<>",
-  ">|",
-  ";",
-  "&",
-  "|",
-  "<",
-  ">",
-  "(",
-  ")",
-];
-const OPERATOR_STARTS: ReadonlySet<string> = new Set(
-  OPERATORS.map((operator) => operator.charAt(0)),
-);
 /** The openers whose piece is a part of the word it is written in. */
 const PART_KINDS: ReadonlySet<OpenerKind> = new Set([
   OPENER.SUBST,
@@ -100,7 +74,7 @@ function isPlainChar(index: StructureIndex, pos: number): boolean {
   const char = index.text[pos] as string;
   return (
     index.kindAt(pos) === OPENER.NONE &&
-    !BLANKS.has(char) &&
+    !isBlankAt(index.text, pos) &&
     !OPERATOR_STARTS.has(char) &&
     char !== LINE_BREAK &&
     char !== BACKSLASH &&
@@ -119,21 +93,19 @@ function literalEnd(index: StructureIndex, pos: number, limit: number): number {
 
 /** A backslash in a word: a line continuation (removed) or an escape part. Its end. */
 function backslashAt(index: StructureIndex, pos: number, limit: number, list: TokenList): number {
-  const { text } = index;
-  if (text.startsWith(CONTINUATION, pos) && pos + CONTINUATION.length <= limit) {
-    return pos + CONTINUATION.length;
+  const cut = escapeCut(index, pos, limit);
+  const continuation = continuationWidth(index.text, pos);
+  if (continuation > 0 && pos + continuation <= cut) {
+    return pos + continuation;
   }
-  if (text.startsWith(CRLF_CONTINUATION, pos) && pos + CRLF_CONTINUATION.length <= limit) {
-    return pos + CRLF_CONTINUATION.length;
-  }
-  const end = Math.min(pos + 2, limit);
+  const end = Math.min(pos + 2, cut);
   list.addPart({ kind: "escape", span: { start: pos, end } });
   return end;
 }
 
 /** A `$` with no opener: a parameter without braces, or a plain `$`. Its end. */
 function dollarAt(index: StructureIndex, pos: number, limit: number, list: TokenList): number {
-  const end = simpleParameterEnd(index.text, pos, limit);
+  const end = parameterEnd(index, pos, limit);
   if (end === undefined) {
     list.addPart({ kind: "literal", span: { start: pos, end: pos + 1 } });
     return pos + 1;
@@ -163,10 +135,11 @@ function step(index: StructureIndex, pos: number, limit: number, list: TokenList
   if (kind === OPENER.HEREDOC_BODIES) {
     list.addOperator(LINE_BREAK, pos);
     const span = { start: pos + 1, end: Math.min(index.endAt(pos), limit) };
-    list.tokens.push({ kind: "heredoc-bodies", span, isClosed: index.isClosedAt(pos) });
+    const holes = holesIn(index, span);
+    list.tokens.push({ kind: "heredoc-bodies", span, isClosed: index.isClosedAt(pos), holes });
     return span.end;
   }
-  if (BLANKS.has(char)) {
+  if (isBlankAt(index.text, pos)) {
     list.endWord();
     return pos + 1;
   }

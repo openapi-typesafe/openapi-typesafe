@@ -25,6 +25,8 @@ export interface SingleQuotedPart {
   readonly body: Span;
   readonly isAnsiC: boolean;
   readonly isClosed: boolean;
+  /** The holes in its body: make or just fill them before the shell reads the quotes. */
+  readonly holes: readonly HolePart[];
 }
 
 /** `"…"` (or `$"…"`), with the parts inside it. */
@@ -67,6 +69,8 @@ export interface BackquotePart {
   readonly span: Span;
   readonly body: Span;
   readonly isClosed: boolean;
+  /** Inside double quotes a backslash escapes `"` in its body too (POSIX 2.6.3). */
+  readonly isInDoubleQuotes: boolean;
 }
 
 /** The `(…)` list of an array assignment `NAME=(…)`. */
@@ -114,6 +118,8 @@ export interface HeredocBodiesToken {
   readonly kind: "heredoc-bodies";
   readonly span: Span;
   readonly isClosed: boolean;
+  /** The holes in the bodies, which make or just fill before the shell reads them. */
+  readonly holes: readonly HolePart[];
 }
 
 export type ShellToken = LexedWord | OperatorToken | HeredocBodiesToken;
