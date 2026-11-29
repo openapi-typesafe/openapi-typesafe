@@ -1,270 +1,215 @@
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { EXPANSION_MASK } from "../../src/domain/expansion-masks.js";
-import { picker } from "./shell-grammar.js";
+import {
+  BASH5_ONLY_RE,
+  BLOCK_WRAPPERS,
+  FUZZ_EXPANSIONS,
+  FUZZ_NAMES,
+  FUZZ_PREFIXES,
+  FUZZ_SUFFIXES,
+  GLUE_SEPARATORS,
+  JUST_INTERPOLATIONS,
+  LAUNCHERS,
+  LINE_WRAPPERS,
+  MAKE_REFERENCES,
+  NOISE_BLOCKS,
+  NOISE_LINES,
+  picker,
+  QUOTES,
+} from "./shell-grammar.js";
 
 /**
  * A differential fuzz of the readers of shell text (shell-fuzz.test.ts, shell-fuzz-cli.ts).
- * Seeded cases put one generator line, among noise lines, into a shell script, a Makefile
- * recipe, the text of a Makefile `$(eval …)`, or an eval call in eval text. Real bash, and for a Makefile real GNU make,
- * decide which programs the file runs: make runs each recipe line with a shell that defines the
- * launchers and the commands of substitutions as functions, with no PATH, so no command of the
- * case runs; a launcher or a missing program tells what would have run. The tool must then:
- *
- * - report or rename a file that runs the generator (`openapi-typescript`, by name or by path),
- *   so it misses none silently;
- * - rename only a file that runs the generator by a name or path written plainly: a name with
- *   an expansion glued to it (`$(X)openapi-typescript`) is a different program;
- * - name in each step a word that is a slice of the file, with no mask of its own.
+ * Seeded cases put one generator command, in a structure (`case`, a function, a subshell, a
+ * here-document piped to `sh`, an array, …) and among noise lines, into a shell script, a
+ * Makefile recipe (line by line or under `.ONESHELL`), the text of a Makefile `$(eval …)`, an
+ * eval call in eval text, a `define` inside eval text, or a justfile recipe (line by line or with
+ * a shebang). Real bash 5 and GNU make decide which programs the file runs
+ * (shell-fuzz-oracle.ts), and the tool must agree (`brokenProperties`).
  */
 
 /** Where a generator line is written. */
-export type FuzzKind = "script" | "recipe" | "eval" | "nested";
+export type FuzzKind =
+  | "script"
+  | "recipe"
+  | "oneshell"
+  | "eval"
+  | "nested"
+  | "define"
+  | "just"
+  | "just-shebang";
 
-/** One case: its kind, the files of its project, and the file that holds the lines. */
+export const FUZZ_KINDS: readonly FuzzKind[] = [
+  "script",
+  "recipe",
+  "oneshell",
+  "eval",
+  "nested",
+  "define",
+  "just",
+  "just-shebang",
+];
+
+/**
+ * One case: its kind, the file that holds the lines, and for a case that no make runs, the
+ * scripts that bash runs as the tool that reads the file would give them to it.
+ */
 export interface FuzzCase {
   readonly kind: FuzzKind;
   readonly path: string;
   readonly text: string;
+  readonly scripts?: readonly string[];
+  /** Whether only bash 5 reads the case right (bash 3.2 reads `case` in `$(…)` wrongly). */
+  readonly needsBash5: boolean;
 }
 
-/** What the tool did with the file of a case. */
-export interface ToolResult {
-  readonly isRenamed: boolean;
-  readonly words: readonly string[];
-  readonly stepCount: number;
-  /** Whether the tool stopped with an error instead of migrating the project. */
-  readonly isFailed?: boolean;
-}
+type Random = ReturnType<typeof picker>;
 
-const GENERATOR = "openapi-typescript";
-const NEAR_NAMES = ["openapi-typescriptx", "xopenapi-typescript", "openapi_typescript", "foo"];
-const NAMES = [GENERATOR, GENERATOR, GENERATOR, "openapi-fetch", ...NEAR_NAMES];
-/** Shell expansions as a shell script writes them; a recipe doubles their `$`. */
-const SHELL_EXPANSIONS = [
-  "$(V)",
-  `\${V}`,
-  "`v`",
-  "$(npm bin)",
-  "$((1+2))",
-  "$V",
-  "$(echo b)",
-  // A quote ends a parameter's name: the name glued after it is still part of the program.
-  '"$V"',
-  "$V''",
-];
-/** Make references, written as such in a recipe. */
-const MAKE_REFERENCES = ["$(MV)", `\${MV}`, "$(call F,x)", "$(strip $(MV))"];
-const SUFFIXES = ["", "", "", "/x", "@1"];
-const PREFIXES = ["", "", "", "./node_modules/.bin/", "/opt/bin/"];
-const LAUNCHERS = ["npx ", "npx ", "", "pnpm exec ", "chronic npx "];
-const QUOTES = ["", "", "", "'", '"'];
-/** Lines with no old name that may hide the lines after them from a careless reader. */
-const NOISE = [
-  "echo don't",
-  'echo a$(echo "(")',
-  'echo ")"',
-  "echo $(echo b)",
-  "foo `echo x` 'a;b'",
-  'sh -c "foo $(echo (x))"',
-  `echo \${V:-(}`,
-  "x=1; foo \\",
-  "  bar",
-];
+const MAKE_KINDS: ReadonlySet<FuzzKind> = new Set([
+  "recipe",
+  "oneshell",
+  "eval",
+  "nested",
+  "define",
+]);
+const JUST_KINDS: ReadonlySet<FuzzKind> = new Set(["just", "just-shebang"]);
+/** Kinds whose lines one shell reads whole, so a structure may span lines. */
+const WHOLE_KINDS: ReadonlySet<FuzzKind> = new Set(["script", "oneshell", "just-shebang"]);
+const CRLF_RATE = 0.1;
 
 /** A piece of a word: an expansion of the dialect, or nothing. */
-function expansionPiece(random: ReturnType<typeof picker>, kind: FuzzKind): string {
+function expansionPiece(random: Random, kind: FuzzKind): string {
   if (!random.chance(0.35)) {
     return "";
   }
-  const isMake = kind !== "script" && random.chance(0.4);
-  return isMake ? random.pick(MAKE_REFERENCES) : random.pick(SHELL_EXPANSIONS);
+  if (MAKE_KINDS.has(kind) && random.chance(0.4)) {
+    return random.pick(MAKE_REFERENCES);
+  }
+  if (JUST_KINDS.has(kind) && random.chance(0.4)) {
+    return random.pick(JUST_INTERPOLATIONS);
+  }
+  return random.pick(FUZZ_EXPANSIONS);
 }
 
 /** The generator word of a case, as a shell writes it (make references stay marked). */
-function generatorWord(random: ReturnType<typeof picker>, kind: FuzzKind): string {
+function generatorWord(random: Random, kind: FuzzKind): string {
+  const before = expansionPiece(random, kind);
   const body = [
-    random.pick(PREFIXES),
-    expansionPiece(random, kind),
-    random.pick(NAMES),
+    random.pick(FUZZ_PREFIXES),
+    before,
+    before === "" ? "" : random.pick(GLUE_SEPARATORS),
+    random.pick(FUZZ_NAMES),
     expansionPiece(random, kind),
   ].join("");
   const quote = random.pick(QUOTES);
-  return `${quote}${body}${quote}${random.pick(SUFFIXES)}`;
+  return `${quote}${body}${quote}${random.pick(FUZZ_SUFFIXES)}`;
+}
+
+/** Whether a line has as many `)` as `(`: make ends an eval call at the first one too many. */
+const isBalanced = (line: string): boolean => line.split("(").length === line.split(")").length;
+
+/**
+ * The pieces a kind picks from: the eval call of eval text (`nested`) is one line of make text, so
+ * a piece whose parentheses do not pair would leave make nothing to read.
+ */
+const piecesOf = (kind: FuzzKind, pieces: readonly string[]): readonly string[] =>
+  kind === "nested" ? pieces.filter(isBalanced) : pieces;
+
+/** The generator command in a structure: one of a line, or of several lines for a whole kind. */
+function generatorCommand(random: Random, kind: FuzzKind): string {
+  const command = `${random.pick(LAUNCHERS)}${generatorWord(random, kind)} a.yaml -it`;
+  const isBlock = WHOLE_KINDS.has(kind) && random.chance(0.25);
+  const wrapper = random.pick(piecesOf(kind, isBlock ? BLOCK_WRAPPERS : LINE_WRAPPERS));
+  return wrapper.replace("CMD", () => command);
+}
+
+/** Noise for a case: none or one line, or a block of lines for a whole kind. */
+function noise(random: Random, kind: FuzzKind): string[] {
+  if (!random.chance(0.5)) {
+    return [];
+  }
+  const isBlock = WHOLE_KINDS.has(kind) && random.chance(0.25);
+  return [random.pick(piecesOf(kind, isBlock ? NOISE_BLOCKS : NOISE_LINES))];
 }
 
 /** A replacement function: a replacement string reads `$$` as one `$`. */
 const DOUBLED_DOLLAR = (): string => "$$";
+const MAKE_REFERENCE_RE = /(\$\(MV\)|\$\{MV\}|\$\(call F,x\)|\$\(strip \$\(MV\)\))/;
 
 /** Shell text as a recipe writes it: each shell `$` doubled, make references kept. */
 function asRecipeText(line: string): string {
-  const parts = line.split(/(\$\(MV\)|\$\{MV\}|\$\(call F,x\)|\$\(strip \$\(MV\)\))/);
-  return parts
+  return line
+    .split(MAKE_REFERENCE_RE)
     .map((part, index) => (index % 2 === 1 ? part : part.replaceAll("$", DOUBLED_DOLLAR)))
     .join("");
 }
 
 const MAKE_HEAD = "MV := %mv%\nF = %f$(1)%\n";
+const JUST_HEAD = 'JV := "%jv%"\n';
+const JUST_VALUE_RE = /\{\{JV\}\}/g;
+const SHEBANG = "#!/usr/bin/env bash";
 
-/** The file of a case of `kind` with `lines` of shell text. */
-function caseFile(kind: FuzzKind, lines: readonly string[]): FuzzCase {
-  if (kind === "script") {
-    return { kind, path: "gen.sh", text: lines.map((line) => `${line}\n`).join("") };
-  }
-  const recipe = lines.map((line) => `\t${asRecipeText(line)}\n`).join("");
-  if (kind === "recipe") {
-    return { kind, path: "Makefile", text: `${MAKE_HEAD}gen:\n${recipe}` };
-  }
+const recipeOf = (lines: readonly string[]): string =>
+  lines
+    .flatMap((line) => line.split("\n"))
+    .map((line) => `\t${asRecipeText(line)}\n`)
+    .join("");
+
+/** The Makefile of a case of a make kind. */
+function makefileText(kind: FuzzKind, lines: readonly string[]): string {
+  const recipe = recipeOf(lines);
   const evaluated = recipe.replaceAll("$", DOUBLED_DOLLAR);
+  if (kind === "recipe") {
+    return `${MAKE_HEAD}gen:\n${recipe}`;
+  }
+  if (kind === "oneshell") {
+    return `${MAKE_HEAD}.ONESHELL:\ngen:\n${recipe}`;
+  }
   if (kind === "eval") {
-    return {
-      kind,
-      path: "Makefile",
-      text: `${MAKE_HEAD}define T\ngen:\n${evaluated}endef\n$(eval $(T))\n`,
-    };
+    return `${MAKE_HEAD}define T\ngen:\n${evaluated}endef\n$(eval $(T))\n`;
+  }
+  if (kind === "define") {
+    // Make expands T for the outer eval and U for the inner one: each level doubles every `$`.
+    const twice = evaluated.replaceAll("$", DOUBLED_DOLLAR);
+    return `${MAKE_HEAD}define T\ndefine U\ngen:\n${twice}endef\nendef\n$(eval $(T))\n$(eval $(U))\n`;
   }
   // An eval call that eval text makes: make expands the line twice before the shell gets it.
   const line = lines
     .map(asRecipeText)
     .join(" ; ")
     .replaceAll("$", () => "$$$$");
-  return { kind, path: "Makefile", text: `${MAKE_HEAD}$(eval $$(eval gen: ; ${line}))\n` };
+  return `${MAKE_HEAD}$(eval $$(eval gen: ; ${line}))\n`;
+}
+
+/** The justfile of a case of a just kind, and the scripts just gives to the shell. */
+function justfileCase(kind: FuzzKind, lines: readonly string[]) {
+  const body = lines.flatMap((line) => line.split("\n"));
+  const shebang = kind === "just-shebang" ? [SHEBANG] : [];
+  const text = `${JUST_HEAD}gen:\n${[...shebang, ...body].map((line) => `    ${line}\n`).join("")}`;
+  const filled = body.map((line) => line.replace(JUST_VALUE_RE, "%jv%"));
+  return { text, scripts: kind === "just" ? filled : [filled.join("\n")] };
+}
+
+/** The file of a case of `kind` with `lines` of shell text. */
+function caseFile(kind: FuzzKind, lines: readonly string[], isCrlf: boolean): FuzzCase {
+  const needsBash5 = lines.some((line) => BASH5_ONLY_RE.test(line));
+  const ends = (text: string): string => (isCrlf ? text.replaceAll("\n", "\r\n") : text);
+  if (kind === "script") {
+    const text = lines.map((line) => `${line}\n`).join("");
+    return { kind, path: "gen.sh", text: ends(text), scripts: [text], needsBash5 };
+  }
+  if (JUST_KINDS.has(kind)) {
+    const { text, scripts } = justfileCase(kind, lines);
+    return { kind, path: "justfile", text: ends(text), scripts, needsBash5 };
+  }
+  return { kind, path: "Makefile", text: ends(makefileText(kind, lines)), needsBash5 };
 }
 
 /** `count` seeded cases of `kind`. */
 export function fuzzCases(kind: FuzzKind, seed: number, count: number): FuzzCase[] {
   const random = picker(seed);
   return Array.from({ length: count }, () => {
-    const noise = Array.from({ length: random.chance(0.5) ? 1 : 0 }, () => random.pick(NOISE));
-    const line = `${random.pick(LAUNCHERS)}${generatorWord(random, kind)} a.yaml -it`;
-    return caseFile(kind, [...noise, line, ...noise]);
+    const before = noise(random, kind);
+    const line = generatorCommand(random, kind);
+    const isCrlf = kind !== "nested" && random.chance(CRLF_RATE);
+    return caseFile(kind, [...before, line, ...before], isCrlf);
   });
-}
-
-/**
- * The functions of the oracle's shell: the launchers report the program they would run on fd 3,
- * a `-c` shell runs its text, and the commands that substitutions run, and the variables they
- * read, give a marker between `%`, so an expansion is seen in the program it is part of.
- */
-const PREAMBLE = [
-  'ran() { printf "\\nRAN %s\\n" "$1" >&3; }',
-  'npx() { ran "$1"; }',
-  'pnpm() { [ "$1" = exec ] && shift; ran "$1"; }',
-  'chronic() { "$@"; }',
-  'sh() { [ "$1" = -c ] && eval "$2"; }',
-  'foo() { :; }; bar() { :; }; echo() { printf "%%e%%\\n"; }',
-  "v() { printf %%v%%; }; V() { printf %%V%%; }; npm() { printf %%npm%%; }",
-  "V=%pV%",
-].join("\n");
-const MISSING_RE = /: line \d+: (.*): (?:command not found|No such file or directory)$/;
-const RAN_RE = /^RAN (.*)$/;
-const ORACLE_TIMEOUT_MS = 5000;
-
-/**
- * A launcher's package with its version left out: `npx openapi-typescript@7` runs the generator.
- * A path has no version (`npx ./bin/openapi-typescript@7` names a file).
- */
-const VERSION_RE = /^([^/]+)@[^/@]*$/;
-
-/** The programs that a run reports: launched ones on fd 3, missing ones on stderr. */
-function ranPrograms(output: string, errors: string): string[] {
-  const launched = output
-    .split("\n")
-    .flatMap((line) => RAN_RE.exec(line)?.[1] ?? [])
-    .map((program) => program.replace(VERSION_RE, "$1"));
-  const missing = errors.split("\n").flatMap((line) => MISSING_RE.exec(line)?.[1] ?? []);
-  return [...launched, ...missing];
-}
-
-/** A folder with the case's file and the oracle's shell; the caller removes it. */
-function oracleFolder(fuzz: FuzzCase): { folder: string; shell: string } {
-  const folder = mkdtempSync(join(tmpdir(), "shell-fuzz-"));
-  mkdirSync(dirname(join(folder, fuzz.path)), { recursive: true });
-  writeFileSync(join(folder, fuzz.path), fuzz.text);
-  const shell = join(folder, "oracle-shell");
-  const run = `exec 3>&1; ${PREAMBLE.replaceAll("'", "'\\''")}`;
-  writeFileSync(
-    shell,
-    `#!/bin/bash\nexec /bin/bash --norc --noprofile -c '${run}'$'\\n'"\${@: -1}"\n`,
-  );
-  chmodSync(shell, 0o755);
-  return { folder, shell };
-}
-
-/**
- * Make's message for a file it cannot read (`*** missing separator.  Stop.`): such a file has
- * no programs to compare with, as make runs none of it.
- */
-const MAKE_STOP_RE = /\*\*\* .*Stop\.$/m;
-
-/**
- * The programs the case's file runs, by real bash and GNU make (`make`), or undefined when
- * there is no make or make cannot read the file.
- */
-export function oraclePrograms(fuzz: FuzzCase, make: string | undefined): string[] | undefined {
-  const { folder, shell } = oracleFolder(fuzz);
-  const env = { PATH: "/nonexistent", HOME: folder, LC_ALL: "C" };
-  const options = { cwd: folder, encoding: "utf8" as const, env, timeout: ORACLE_TIMEOUT_MS };
-  try {
-    const run =
-      fuzz.kind === "script"
-        ? spawnSync(shell, ["-c", fuzz.text], options)
-        : make === undefined
-          ? undefined
-          : spawnSync(make, ["-i", "-s", `SHELL=${shell}`, "gen"], options);
-    return run === undefined || MAKE_STOP_RE.test(run.stderr)
-      ? undefined
-      : ranPrograms(run.stdout, run.stderr);
-  } finally {
-    rmSync(folder, { recursive: true, force: true });
-  }
-}
-
-const basename = (program: string): string => program.split("/").at(-1) ?? "";
-/** A program whose name is written plainly: no expansion's marker and no quote. */
-const isPlain = (program: string): boolean => !/[%"']/.test(program);
-
-/** The broken properties of one case, given what the oracle says and what the tool did. */
-export function brokenProperties(
-  fuzz: FuzzCase,
-  programs: readonly string[],
-  tool: ToolResult,
-): string[] {
-  const generators = programs.filter((program) => basename(program) === GENERATOR);
-  const broken: string[] = tool.isFailed === true ? ["the tool failed"] : [];
-  if (generators.length > 0 && !tool.isRenamed && tool.stepCount === 0) {
-    broken.push(`silent miss: runs ${generators.join(", ")}`);
-  }
-  if (tool.isRenamed && !generators.some(isPlain)) {
-    broken.push(`false rename: runs ${programs.join(", ") || "nothing"}`);
-  }
-  for (const word of tool.words) {
-    if (!isWholeWordIn(fuzz.text, word) || word.includes(EXPANSION_MASK)) {
-      broken.push(`step word is no whole word of the file: ${JSON.stringify(word)}`);
-    }
-  }
-  return broken;
-}
-
-/**
- * What may stand before or after a whole word: the text's ends, a blank, an operator, or the
- * quote of a quoted command line whose own words a step names (`npx 'openapi-typescript$(V)'`).
- */
-const WORD_EDGE_RE = /^[\s;&|()'"`]?$/;
-
-/**
- * Whether `word` is written in `text` as a whole word. A part of a word is a substring too
- * (`$$(B)openapi-typescript` of `$$$$(B)openapi-typescript`), which a substring check passed.
- */
-function isWholeWordIn(text: string, word: string): boolean {
-  for (let at = text.indexOf(word); at !== -1; at = text.indexOf(word, at + 1)) {
-    const before = text[at - 1] ?? "";
-    const after = text[at + word.length] ?? "";
-    if (WORD_EDGE_RE.test(before) && WORD_EDGE_RE.test(after)) {
-      return true;
-    }
-  }
-  return false;
 }

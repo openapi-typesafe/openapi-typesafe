@@ -6,7 +6,8 @@ import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { RecordingLogger } from "../fakes/recording-logger.js";
 import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
-import type { FuzzCase, ToolResult } from "./shell-fuzz.js";
+import type { FuzzCase } from "./shell-fuzz.js";
+import type { ToolResult } from "./shell-fuzz-oracle.js";
 
 /** The tool of the fuzz (shell-fuzz.ts) as this source runs it, in memory. */
 

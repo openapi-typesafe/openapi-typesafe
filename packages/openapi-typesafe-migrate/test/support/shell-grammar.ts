@@ -1,10 +1,12 @@
 import { seededRandom } from "./seeded-random.js";
 
 /**
- * A small grammar of shell and Makefile text for the differential fuzz (shell-fuzz.test.ts) and
- * the growth cases of each reader (reader-growth-cases.ts): old package names and near misses,
+ * A small grammar of shell and Makefile text for the differential fuzz (shell-fuzz.ts) and the
+ * growth cases of each reader (reader-growth-cases.ts): old package names and near misses,
  * quotes of every kind, `$(…)`, `${…}`, backquotes, arithmetic, `$$` runs, `-c` strings, `/`
- * suffixes and the openers left unclosed that once made a reader scan to the end of the text.
+ * suffixes and the openers left unclosed that once made a reader scan to the end of the text;
+ * and for the fuzz the shell structures around a command (`case`, here-documents, functions,
+ * subshells, groups, arrays) that the readers must see through (ADR-047, step 0).
  * One seed gives one sequence, so the first N pieces of a run of 4N are the pieces of a run of N.
  */
 
@@ -67,3 +69,95 @@ export function adversarialPieces(seed: number, count: number): string[] {
     random.chance(0.3) ? `${random.pick(NAMES)}${random.pick(OPEN)}` : shellWord(random),
   );
 }
+
+/** The fuzz grammar: the generator, its near misses, and the pieces glued around its name. */
+export const GENERATOR = "openapi-typescript";
+const NEAR_NAMES = ["openapi-typescriptx", "xopenapi-typescript", "openapi_typescript", "foo"];
+export const FUZZ_NAMES = [GENERATOR, GENERATOR, GENERATOR, "openapi-fetch", ...NEAR_NAMES];
+
+/** Shell expansions as a shell script writes them; a recipe doubles their `$`. */
+export const FUZZ_EXPANSIONS = [
+  "$(V)",
+  `\${V}`,
+  "`v`",
+  "$(npm bin)",
+  "$((1+2))",
+  "$V",
+  "$(echo b)",
+  // A quote ends a parameter's name: the name glued after it is still part of the program.
+  '"$V"',
+  "$V''",
+  // An escaped substitution is text: `"\$(V)"` is the six characters `$(V)`.
+  '"\\$(V)"',
+];
+/** Make references, written as such in a recipe. */
+export const MAKE_REFERENCES = ["$(MV)", `\${MV}`, "$(call F,x)", "$(strip $(MV))"];
+/** Just interpolations, which just fills before the shell reads the line. */
+export const JUST_INTERPOLATIONS = ["{{JV}}"];
+/** A `/` between a glued expansion and the name: the expansion is then a folder. */
+export const GLUE_SEPARATORS = ["", "", "", "/"];
+export const FUZZ_SUFFIXES = ["", "", "", "/x", "@1"];
+export const FUZZ_PREFIXES = ["", "", "", "./node_modules/.bin/", "/opt/bin/"];
+export const LAUNCHERS = ["npx ", "npx ", "", "pnpm exec ", "chronic npx "];
+export const QUOTES = ["", "", "", "'", '"'];
+
+/** Noise lines with no old name that may hide the lines after them from a careless reader. */
+export const NOISE_LINES = [
+  "echo don't",
+  'echo a$(echo "(")',
+  'echo ")"',
+  "echo $(echo b)",
+  "foo `echo x` 'a;b'",
+  'sh -c "foo $(echo (x))"',
+  `echo \${V:-(}`,
+  "x=1; foo \\",
+  "  bar",
+  "case x in a) foo;; (b) bar;; esac",
+  'echo "$(case x in a) echo ")";; esac)"',
+  "f() { foo; }",
+  "(foo; bar)",
+  "{ foo; }",
+  'A=(a "b)" c)',
+  'echo "\\$(" x',
+  `echo \${V`,
+  "echo $((1",
+  "A=(x",
+  "echo `x",
+  "echo $(x",
+];
+/**
+ * Noise of several lines, for files that one shell reads whole (scripts, `.ONESHELL` recipes,
+ * shebang recipes of just): a here-document body is data, so its quote opens nothing.
+ */
+export const NOISE_BLOCKS = [
+  "cat <<'EOF'\nDon't ( $(\nEOF",
+  'cat <<-EOF\n\techo ")" `\n\tEOF',
+  'echo "$(cat <<EOF\n)\nEOF\n)"',
+];
+/** A `case` in a substitution: bash 3.2 reads its pattern's `)` as the substitution's close. */
+export const BASH5_ONLY_RE = /\$\(case /;
+
+/** The structures around the generator command `CMD` that one line holds. */
+export const LINE_WRAPPERS = [
+  "CMD",
+  "CMD",
+  "CMD",
+  "CMD",
+  "(CMD)",
+  "{ CMD; }",
+  "if true; then CMD; fi",
+  "f() { CMD; }; f",
+  "case x in x) CMD;; esac",
+  "case x in (x) CMD;; esac",
+  'echo "$(case x in x) CMD;; esac)"',
+  `A=(CMD); "\${A[@]}"`,
+  "X=$(CMD)",
+];
+/** Structures of several lines around the generator command. */
+export const BLOCK_WRAPPERS = [
+  "cat <<EOF | sh\nCMD\nEOF",
+  "case x in\n  x)\n    CMD\n    ;;\nesac",
+  "f() {\n  CMD\n}\nf",
+  // A here-document body is data: a reader that reads line by line runs it.
+  ": <<'EOF'\nCMD\nEOF",
+];
