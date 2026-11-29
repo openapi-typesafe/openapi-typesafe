@@ -14,14 +14,14 @@ The tool renames the old packages and the `openapi-typescript` command in shell 
 package.json scripts, Makefiles, justfiles, Dockerfiles, CI files, compose files and other files.
 If a change is not safe, it lists a manual step that names the word as written in the file.
 
-Eight review rounds in a row found new regressions in the newest code. The cause was the design,
-not single bugs:
+Eight review rounds found new problems, and the later rounds kept finding regressions in the code
+that the previous round had added. The cause was the design, not single bugs:
 
 - **No syntax tree.** Make, just, YAML and eval text were turned into text of the same length:
   references became masks or blanks. Words were then decided by string rules on that masked text.
 - **About 16 scanners.** Each one decided on its own where quotes, brackets and words end. There
-  were 9 bracket matchers, 13 places that rewrote text, and 4 functions that repaired spans
-  afterwards.
+  were 9 bracket matchers, 13 places that rewrote text into text of the same length, and 4
+  functions that repaired spans afterwards.
 - **Copies of one rule.** "This word names an old package" was written 4 times. One word went
   through two decision paths that read it in different forms.
 
@@ -45,11 +45,12 @@ place.
 flowchart TD
     F[File text: Source] --> FE{Front-end per format}
     FE -->|Makefile| MK[Make parser: AST]
-    FE -->|justfile, Dockerfile, CI YAML, compose, package.json, scripts| EX[Extract embedded shell]
+    FE -->|justfile, Dockerfile, CI YAML, compose, package.json, scripts, ignored files| EX[Extract embedded shell]
     MK -->|recipes, line or whole mode; eval expanded with a SourceMap| ES[EmbeddedScript list]
     EX --> ES
     ES --> LX[Shell lexer: close index, then words as part trees]
     LX --> PS[Shell parser: POSIX subset AST]
+    PS -->|text inside Subst, Backquote, sh -c, parsed once when needed| LX
     PS --> VI[InvocationFinder: one visitor]
     VI --> PO[Policy: decide word, role, variables]
     PO -->|Rename span| PA[Patches keyed by span]
@@ -104,6 +105,7 @@ classDiagram
     }
     EmbeddedScript --> SourceMap
     EmbeddedScript --> Hole
+    Part ..> Hole
     Word --> Part
     Word --> Span
     SourceMap --> Source
@@ -134,7 +136,8 @@ classDiagram
    `DollarEscape`, `Ref` and `Call` parts. `$(eval …)` is expanded, then parsed again with a
    SourceMap. The existing value history, include closure, remade files and wildcard handling stay.
 4. **Front-ends.** One per format. A front-end only returns `EmbeddedScript[]`. The Dockerfile and
-   compose exec forms return words that are already split.
+   compose exec forms return words that are already split. Ignored files go through the same lexer
+   in a make-text dialect, so they follow the same word rules as listed files.
 5. **InvocationFinder.** One visitor over the shell AST. It finds commands through the existing
    launcher and role tables.
 6. **Policy.** One pure function, `decide(word, role, variables)`. It returns `Rename(span)`,
