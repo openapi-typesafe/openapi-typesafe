@@ -2,8 +2,8 @@ import { caseFile, type FuzzCase, type FuzzKind } from "./shell-fuzz.js";
 
 /**
  * The broken fuzz properties of the current readers (ADR-048), each with the step that removes
- * it. An entry exempts one property only, and only in a case whose generator command or noise
- * line is the one it names, so the other cases keep every check. A listed miss that its witness
+ * it. An entry exempts one property only, and only in a case whose generator command and noise
+ * line are the ones it names, so the other cases keep every check. A listed miss that its witness
  * no longer shows fails the fuzz test, so the list shrinks with each step.
  */
 
@@ -25,14 +25,37 @@ export interface KnownMiss {
 
 /**
  * One expansion as the grammar writes it: `$(…)` with one level of parentheses inside, `${…}`,
- * `$NAME`, a backquoted command or a just interpolation.
+ * `$NAME` (the whole name: `$Vopenapi` is one variable), a backquoted command or a just
+ * interpolation.
  */
 export const EXPANSION_PATTERN =
-  "(?:\\$+\\((?:[^()]|\\([^()]*\\))*\\)|\\$+\\{[^}]*\\}|\\$+\\w+|`[^`]*`|\\{\\{[^}]*\\}\\})";
+  "(?:\\$+\\((?:[^()]|\\([^()]*\\))*\\)|\\$+\\{[^}]*\\}|\\$+\\w+\\b|`[^`]*`|\\{\\{[^}]*\\}\\})";
+/** Quotes that join the pieces of one word. */
+const QUOTES = "[\"']*";
+/**
+ * The generator's own name as a whole program word: no letter or dot before it, and after it only
+ * quotes, expansions and a version up to the end of the word. A silent miss needs bash to run
+ * the generator, so a name like `xopenapi-typescript`, `openapi-typescriptx`, `openapi-fetch` or
+ * a path through `openapi-typescript/` is no silent miss, and no entry exempts it.
+ */
+const NAME_HEAD = "(?<![\\w.-])openapi-typescript";
+const NAME_TAIL = `(?:["']|${EXPANSION_PATTERN})*(?:@\\d+)?(?=[\\s;)]|$)`;
+const NAME = `${NAME_HEAD}${NAME_TAIL}`;
+/**
+ * An expansion that the shell makes, not make: the eval text keeps it for the shell, where the
+ * current reader masks it. A make reference (`$(MV)`, `${MV}`, `$(call …)`, `$(strip …)`) is
+ * filled before the shell reads the text, so its glue is the plain glue of the other entries.
+ */
+const SHELL_EXPANSION = `(?!\\$[({](?:MV\\b|call |strip ))${EXPANSION_PATTERN}`;
+/**
+ * A command whose program word ends in the generator's own name: launcher words, then one word
+ * that may start with a path, quotes or expansions (`"/opt/bin/openapi-typescript"@1`).
+ */
+const PROGRAM = `(?:\\w+ )*?(?:${EXPANSION_PATTERN}|\\S)*?${NAME}`;
 const SILENT_MISS = /^silent miss/;
 const FALSE_RENAME = /^false rename/;
 const ANY_MISS = /^(?:false rename|silent miss)/;
-/** Noise lines that bash cannot parse, so a shell that reads them with the generator runs nothing. */
+/** Noise lines bash cannot parse: a shell that reads one with the generator runs nothing. */
 const BROKEN_NOISE = [
   `echo \${V`,
   "echo $((1",
@@ -69,6 +92,7 @@ const witness = (kind: FuzzKind, generator: string, noise: readonly string[] = [
 const GLUED_BEFORE = "npx ./node_modules/.bin/$(v)openapi-typescript a.yaml -it";
 const ESCAPED = 'f() { "/opt/bin/"\\$(V)"openapi-typescript" a.yaml -it; }; f';
 const PLAIN = "npx openapi-typescript a.yaml -it";
+const CONTINUED_NOISE = "x=1; foo \\";
 const CASE_IN_SUBSTITUTION = 'echo "$(case x in x) npx "openapi-typescript" a.yaml -it;; esac)"';
 
 export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
@@ -76,7 +100,7 @@ export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
     {
       rule: "ADR-048: glue is read on parts, so a name glued after an expansion gets a step",
       property: SILENT_MISS,
-      generator: new RegExp(`/["']*(?:${EXPANSION_PATTERN}["']*)+openapi-typescript`),
+      generator: new RegExp(`/${QUOTES}(?:${EXPANSION_PATTERN}${QUOTES})+${NAME}`),
     },
     {
       2: witness("script", GLUED_BEFORE),
@@ -88,7 +112,7 @@ export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
     {
       rule: "ADR-048: glue is read on parts, so a name in a path glued to an expansion gets a step",
       property: SILENT_MISS,
-      generator: new RegExp(`/openapi-[\\w-]*["']*${EXPANSION_PATTERN}`),
+      generator: new RegExp(`/${NAME_HEAD}${QUOTES}${EXPANSION_PATTERN}${NAME_TAIL}`),
     },
     {
       2: witness("script", 'npx "/opt/bin/$((1+2))/openapi-typescript$(echo b)" a.yaml -it'),
@@ -99,25 +123,34 @@ export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
   ...perStep(
     {
       rule: "ADR-048: an escaped \\$( is a literal part, so its word is no plain name",
-      property: ANY_MISS,
+      property: FALSE_RENAME,
       generator: /\\\$\(/,
     },
-    {
-      2: witness("script", ESCAPED),
-      3: witness("just", ESCAPED),
-      4: witness(
-        "oneshell",
-        'cat <<EOF | sh\nnpx ./node_modules/.bin/"\\$(V)"openapi-typescript"$V" a.yaml -it\nEOF',
-      ),
-    },
+    { 2: witness("script", ESCAPED), 3: witness("just", ESCAPED) },
   ),
+  {
+    rule: "ADR-048: an escaped \\$( is a literal part, so its word is no plain name",
+    step: 4,
+    // Only a here-document piped to sh unescapes it, so bash runs a glued name the tool misses.
+    property: ANY_MISS,
+    generator: /^cat <<EOF \| sh\n[^\n]*\\\$\(/,
+    kinds: ["oneshell"],
+    witness: witness(
+      "oneshell",
+      'cat <<EOF | sh\nnpx ./node_modules/.bin/"\\$(V)"openapi-typescript"$V" a.yaml -it\nEOF',
+    ),
+  },
   ...perStep(
     {
       rule: "ADR-048: the structure scan reads case patterns, so their ) closes no $(",
       property: SILENT_MISS,
-      generator: /\$\(case /,
+      generator: new RegExp(`\\$\\(case [^)]*\\) ${PROGRAM}`),
     },
-    { 2: witness("script", CASE_IN_SUBSTITUTION), 4: witness("recipe", CASE_IN_SUBSTITUTION) },
+    {
+      2: witness("script", CASE_IN_SUBSTITUTION),
+      3: witness("just", CASE_IN_SUBSTITUTION),
+      4: witness("recipe", CASE_IN_SUBSTITUTION),
+    },
   ),
   ...perStep(
     {
@@ -133,12 +166,34 @@ export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
     },
     ["script", "just-shebang", "oneshell", "nested"],
   ),
+  ...perStep(
+    {
+      rule: "ADR-048: a line continuation joins lines (POSIX 2.2.1): no command starts after one",
+      // Joined to `foo \`, a `case` or a `(` is an argument and a syntax error: bash runs nothing.
+      property: FALSE_RENAME,
+      generator: /^(?:case |\()/,
+      noise: [CONTINUED_NOISE],
+    },
+    {
+      2: witness("script", `case x in x) ${PLAIN};; esac`, [CONTINUED_NOISE]),
+      4: witness("oneshell", `(${PLAIN})`, [CONTINUED_NOISE]),
+    },
+    ["script", "oneshell"],
+  ),
+  {
+    rule: "ADR-048: a just recipe with a shell shebang is one EmbeddedScript in step 3",
+    step: 3,
+    // Read line by line, the body of a here-document that runs nothing looks like a command.
+    property: FALSE_RENAME,
+    generator: new RegExp(`^: <<'EOF'\n${PROGRAM}`),
+    kinds: ["just-shebang"],
+    witness: witness("just-shebang", `: <<'EOF'\n${PLAIN}\nEOF`),
+  },
   {
     rule: "ADR-048: a recipe under .ONESHELL is one EmbeddedScript in whole mode",
     step: 4,
     property: ANY_MISS,
-    generator: /^: <<'EOF'/,
-    noise: BROKEN_NOISE,
+    generator: new RegExp(`^: <<'EOF'\n${PROGRAM}`),
     kinds: ["oneshell"],
     witness: witness("oneshell", `: <<'EOF'\n${PLAIN}\nEOF`),
   },
@@ -146,7 +201,7 @@ export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
     rule: "ADR-048: eval is expand and parse, so a substitution in eval text is read",
     step: 4,
     property: SILENT_MISS,
-    generator: /X=\$\(/,
+    generator: new RegExp(`^X=\\$\\(${PROGRAM}`),
     kinds: ["eval", "nested", "define"],
     witness: witness("nested", "X=$(chronic npx openapi-typescript a.yaml -it)"),
   },
@@ -155,17 +210,18 @@ export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
     step: 4,
     property: SILENT_MISS,
     generator: new RegExp(
-      `${EXPANSION_PATTERN}["']*openapi-|openapi-[\\w-]*["']*${EXPANSION_PATTERN}`,
+      `${SHELL_EXPANSION}${QUOTES}/?${NAME}|${NAME_HEAD}${QUOTES}${SHELL_EXPANSION}${NAME_TAIL}`,
     ),
     kinds: ["eval", "nested", "define"],
     witness: witness("eval", '(chronic npx "$V"openapi-typescript@1 a.yaml -it)'),
   },
 ];
 
-/** Whether `miss` names the generator command or a noise line of `fuzz`. */
+/** Whether `miss` names the generator command and a noise line of `fuzz`, each it keys to. */
 const namesCase = (miss: KnownMiss, fuzz: FuzzCase): boolean =>
-  (miss.generator?.test(fuzz.generator) ?? false) ||
-  fuzz.noise.some((line) => miss.noise?.includes(line) ?? false);
+  (miss.generator !== undefined || miss.noise !== undefined) &&
+  (miss.generator?.test(fuzz.generator) ?? true) &&
+  (miss.noise === undefined || fuzz.noise.some((line) => miss.noise?.includes(line)));
 
 /** The known miss that explains a broken property of a fuzz case, or undefined. */
 export function knownOldReaderMiss(fuzz: FuzzCase, problem: string): string | undefined {

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { bash5For, type Skipper } from "../support/bash-oracle.js";
 import { makeFor } from "../support/gnu-make.js";
 import { KNOWN_OLD_READER_MISSES, knownOldReaderMiss } from "../support/known-misses.js";
-import { FUZZ_KINDS, type FuzzCase, fuzzCases } from "../support/shell-fuzz.js";
+import { caseFile, FUZZ_KINDS, type FuzzCase, fuzzCases } from "../support/shell-fuzz.js";
 import { brokenProperties, oraclePrograms } from "../support/shell-fuzz-oracle.js";
 import { toolResult } from "../support/shell-fuzz-tool.js";
 
@@ -53,6 +53,37 @@ describe("the readers against bash and GNU make", () => {
       expect(readCount >= cases.length * MIN_READ_SHARE).toBe(true);
     },
   );
+
+  it("exempts a case only by the generator and the noise line its entry keys to both", () => {
+    const generator = "case x in x) npx openapi-typescript a.yaml -it;; esac";
+    const alone = caseFile("script", { generator, noise: [] });
+    const continued = caseFile("script", { generator, noise: ["x=1; foo \\"] });
+
+    expect(knownOldReaderMiss(alone, "false rename: runs nothing")).toBeUndefined();
+    expect(knownOldReaderMiss(continued, "false rename: runs nothing")).toMatch(/^step 2: /);
+  });
+
+  it("exempts no silent miss of a name the generator does not run", () => {
+    const names = [
+      "xopenapi-typescript",
+      "openapi-typescriptx",
+      "openapi-fetch",
+      "openapi-typescript/x",
+    ];
+    const cases = names.map((name) =>
+      caseFile("eval", { generator: `X=$(npx "$V"${name} a.yaml -it)`, noise: [] }),
+    );
+
+    expect(cases.map((fuzz) => knownOldReaderMiss(fuzz, "silent miss: x"))).toEqual(
+      names.map(() => undefined),
+    );
+    // A make reference is filled before the shell reads the eval text: plain glue, no step 4 key.
+    const madeRef = caseFile("eval", {
+      generator: "chronic npx $(MV)openapi-typescript a.yaml",
+      noise: [],
+    });
+    expect(knownOldReaderMiss(madeRef, "silent miss: x")).toBeUndefined();
+  });
 
   it.for(KNOWN_OLD_READER_MISSES.map((miss) => [`step ${miss.step}: ${miss.rule}`, miss] as const))(
     "the known miss %s still shows on its witness",
