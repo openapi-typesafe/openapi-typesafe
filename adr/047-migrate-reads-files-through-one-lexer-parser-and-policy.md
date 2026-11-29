@@ -59,7 +59,8 @@ stays the oracle until each step switches its path, and each step deletes the co
   piece; otherwise it has no single place and is reported, never edited.
 - **EmbeddedScript**: `{ text, map, dialect, holes, mode }`, the shell text that a front-end
   finds in a file, with `mode` `line` (one shell per logical line, as make and just run
-  recipes) or `whole` (`.ONESHELL`, a shebang recipe of just, a script file).
+  recipes) or `whole` (`.ONESHELL`, a just recipe with a shell shebang, a script file). A just
+  recipe with a shebang for another program, such as Python, is not shell text.
 - **Hole**: a span of an EmbeddedScript that another tool fills before the shell reads it: a
   make reference, a just `{{ }}`, a CI `${{ }}`, a Compose variable; with its value when the
   tool knows it. A Hole is a part of a word. No character is replaced, so no mask can leak into
@@ -92,7 +93,7 @@ stays the oracle until each step switches its path, and each step deletes the co
    include closure, remade files, wildcards, `CalledMakefiles` and joined sources stay.
 4. **Front-ends** return only `EmbeddedScript[]`: the exec form of a Dockerfile, Compose or
    Kubernetes list returns words that are already split; recipes are `line` mode, or `whole`
-   under `.ONESHELL` and for a just recipe with a shebang; ignored files use the same lexer in
+   under `.ONESHELL` and for a just recipe with a shell shebang; ignored files use the same lexer in
    the make-text dialect.
 5. **One visitor**, `InvocationFinder`, walks the parse trees with the existing tables of
    launchers and command roles.
@@ -122,7 +123,8 @@ path is deleted in the same step.
 
 **Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
 `shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by
-`scripts/build-shell-oracles.sh` in the `shell-oracles` CI job; unbash for command and word
+`scripts/build-shell-oracles.sh` in the `shell-oracles` CI job, and the runner's GNU make 4.3
+for the make parity tests in the test job; unbash for command and word
 boundaries. A local run without bash 5 skips the bash cases and says so: bash 3.2 is not used
 where it is known to be wrong. `BASH5` and `GNU_MAKE` name the binaries.
 
