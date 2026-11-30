@@ -200,27 +200,27 @@ const CASE_IN_SUBSTITUTION_RE = /\$\(\s*case\s/;
 /** A `$` that a backslash keeps literal. */
 const LITERAL_DOLLAR_RE = /\\\$/;
 const QUOTED_EXPANSION_RE = /[$`]/;
+/** A line that runs eval, also through `builtin` or `command`, its text quoted or not. */
+const EVAL_LINE_RE = /^\s*(?:(?:builtin|command)\s+)?eval\s/m;
 /** A line that starts with a command of bash that rc.16 read as a program. */
 const BASH_COMMAND_RE = /^\s*(?:coproc|time|select|function\s+\w+\s*\()/m;
 
 /**
- * Whether single quotes that this shell takes off hold a name with a `$` or backquote in them:
- * no layer outside fills it, so the `$` is literal. A hole in single quotes (an expansion of a
- * shell outside, `sh -c "npx 'a$V'"`) is no such quote.
+ * Whether a word that names the generator has single quotes, which this shell takes off, with a
+ * `$` or backquote in them: no layer outside fills it, so the `$` is literal. A hole in single
+ * quotes (an expansion of a shell outside, `sh -c "npx 'a$V'"`) is no such quote.
  */
 function hasLiteralQuotedExpansion(text: string): boolean {
   return findInvocations(text).invocations.some(({ script, lexed }) =>
-    lexed.some((word) =>
-      allParts(word.parts).some((part) => {
-        const body =
-          part.kind === "single-quoted" ? script.text.slice(part.body.start, part.body.end) : "";
-        return (
-          part.kind === "single-quoted" &&
-          part.holes.length === 0 &&
-          QUOTED_EXPANSION_RE.test(body) &&
-          GENERATOR_NAME_RE.test(body)
-        );
-      }),
+    lexed.some(
+      (word) =>
+        GENERATOR_NAME_RE.test(script.text.slice(word.span.start, word.span.end)) &&
+        allParts(word.parts).some(
+          (part) =>
+            part.kind === "single-quoted" &&
+            part.holes.length === 0 &&
+            QUOTED_EXPANSION_RE.test(script.text.slice(part.body.start, part.body.end)),
+        ),
     ),
   );
 }
@@ -229,7 +229,7 @@ function hasLiteralQuotedExpansion(text: string): boolean {
 const SCRIPT_RULES: readonly (readonly [Rule, (change: ScriptChange) => boolean])[] = [
   [
     "ADR-048: bash runs nothing of a line with a syntax error, nor after it: Unread gets a step",
-    (change) => change.isSyntaxError,
+    (change) => change.isSyntaxError || isInSyntaxUnread(change),
   ],
   [
     "ADR-048: the structure scan reads case patterns, so their ) closes no $(",
@@ -249,6 +249,10 @@ const SCRIPT_RULES: readonly (readonly [Rule, (change: ScriptChange) => boolean]
         hasLiteralQuotedExpansion(change.text)),
   ],
   ["ADR-048: the visitor reads every substitution that bash evaluates", readsEvaluatedSubstitution],
+  [
+    "ADR-048: the words of eval are one script that bash parses again, at every layer",
+    (change) => change.new !== "nothing" && EVAL_LINE_RE.test(change.text),
+  ],
   [
     "ADR-048: the parser reads the commands of bash: coproc, time, select, function f ( … )",
     (change) => change.new === "renamed" && BASH_COMMAND_RE.test(change.text),

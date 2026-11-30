@@ -103,10 +103,17 @@ last of them, and the step table names that step.
    under `.ONESHELL` and for a just recipe with a shell shebang; ignored files use the same lexer in
    the make-text dialect.
 5. **One visitor**, `InvocationFinder`, walks the parse trees with the existing tables of
-   launchers and command roles.
+   launchers and command roles. The words of `eval` are an EmbeddedScript: bash joins them
+   with single spaces after expansion and quote removal, each expansion of the shell outside a
+   Hole, and parses that text again; nested evals repeat it up to the depth cap, past which the
+   text is `Unread`.
 6. **One pure policy**: `decide(word, role, variables)` gives `Rename(span)`,
    `Step(kind, span)` or `Ignore`. Glue rules read parts, not strings. It is the only place
-   that decides whether a word names an old package.
+   that decides whether a shell word names an old package. `Unread` text is never silent:
+   every word in it, every run of a word between characters that no package path holds, and
+   the body of a quote that never closes are decided, and any that names an old package gets
+   a step. Inline code of another language (`python3 -c '…'`, `node -e '…'`) has no shell
+   words, so the policy cannot read it: any mention of an old package in it gets a step.
 7. **Patches keyed by span**: overlapping patches become a step; `applyTextEdits` applies them
    once; a step's text is always `Source.slice(span)`.
 

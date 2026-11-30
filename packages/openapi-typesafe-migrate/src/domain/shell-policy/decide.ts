@@ -2,14 +2,17 @@ import { packageReference } from "../old-package-words.js";
 import { GENERATOR_COMMAND } from "../package-names.js";
 import { programPath } from "../program-paths.js";
 import type { ScriptText } from "../shell-invocations/script-text.js";
-import type { LexedWord, WordPart } from "../shell-lexer/word-parts.js";
+import type { LexedWord } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import {
+  blankSeparated,
+  hasBlank,
   hasExpansion,
   lastSegment,
   piecesNameOldPackage,
+  unreadNamesOldPackage,
   type WordPiece,
   wordPieces,
 } from "./word-pieces.js";
@@ -109,30 +112,19 @@ export function decide(policy: PolicyWord, role: WordRole): Decision {
   if (decided.kind !== "ignore") {
     return decided;
   }
-  return piecesNameOldPackage(pieces) ? OLD_NAME : IGNORE;
-}
-
-/** The parts of a word before its first quote or expansion that never closes. */
-function partsBeforeUnclosed(parts: readonly WordPart[]): readonly WordPart[] {
-  const at = parts.findIndex(
-    (part) =>
-      part.kind !== "literal" && part.kind !== "escape" && part.kind !== "hole" && !part.isClosed,
-  );
-  return at === -1 ? parts : parts.slice(0, at);
+  // A program word with blanks in it is a command line that some layer reads again (a value
+  // that `eval` runs), not a program: its pieces are decided as the words it holds.
+  const words = role === "program" && hasBlank(pieces) ? blankSeparated(pieces) : [];
+  return [pieces, ...words].some(piecesNameOldPackage) ? OLD_NAME : IGNORE;
 }
 
 /**
- * Decides on a word in no role, as `decide` does on an argument: never a rename. A quote that
- * never closes (`openapi-typescript' a`) has no end bash agrees on, so the text before it is
- * decided too: a name glued to it gets a step.
+ * Decides on a word of text that bash does not run, in no role: never a rename. Such text is
+ * never silent, so every blank-separated piece of the word and every segment of a path in one
+ * is read: a quote that never closes (`openapi-typescript' a`) holds the rest of the line.
  */
-export function decideWord(script: ScriptText, lexed: LexedWord): Decision {
-  const before = partsBeforeUnclosed(lexed.parts);
-  const isOld = [lexed.parts, before].some((parts) =>
-    piecesNameOldPackage(wordPieces(script.text, parts)),
-  );
-  return isOld ? OLD_NAME : IGNORE;
-}
+export const decideWord = (script: ScriptText, lexed: LexedWord): Decision =>
+  unreadNamesOldPackage(wordPieces(script.text, lexed.parts)) ? OLD_NAME : IGNORE;
 
 /** Decides on the value of a variable passed to a program (`make GEN=openapi-typescript`). */
 export function decideValue(policy: PolicyWord, from: number): Decision {

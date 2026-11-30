@@ -104,9 +104,15 @@ const LINES: readonly (readonly [string, string | undefined])[] = [
   ["npx openapi-typescript$(V) a.yaml -it", "openapi-typescript$(V)"],
   [`npx openapi-typescript\${V} a.yaml -it`, `openapi-typescript\${V}`],
   ["npx openapi-typescript`v` a.yaml -it", "openapi-typescript`v`"],
-  ["foo openapi-fetch$(V)/x", undefined],
-  ["foo openapi-fetch`v`/x", undefined],
 ];
+
+/**
+ * Paths through a folder whose name is an old package's with an expansion glued to it. The
+ * policy of ADR-048 reports them (ADR-015); the readers that step 3 and step 4 move to it still
+ * miss them, as rc.16 did.
+ */
+const GLUED_FOLDERS = ["foo openapi-fetch$(V)/x", "foo openapi-fetch`v`/x"];
+const POLICY_READERS = new Set(["a shell script", "package.json"]);
 
 const CASES = Object.entries(READERS).flatMap(([name, reader]) =>
   LINES.map(([line, word]) => [name, line, reader, word] as const),
@@ -119,6 +125,19 @@ describe("the word a step names, in every reader", () => {
     const expected = word === undefined ? [] : [reader.written(word)];
     expect(migrated).toEqual({ isUnchanged: true, words: expected });
   });
+});
+
+describe("a path through a glued package folder, in every reader", () => {
+  it.each(Object.keys(READERS).flatMap((name) => GLUED_FOLDERS.map((line) => [name, line])))(
+    "%s: %s",
+    (name, line) => {
+      const reader = READERS[name] as Reader;
+      const migrated = migratedLine(reader, line);
+
+      const words = POLICY_READERS.has(name) ? [reader.written(line.slice("foo ".length))] : [];
+      expect(migrated).toEqual({ isUnchanged: true, words });
+    },
+  );
 });
 
 describe("a reference that the runner replaces, glued to a name", () => {

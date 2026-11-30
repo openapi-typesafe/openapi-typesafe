@@ -151,6 +151,23 @@ export function expandedParts(
   return { derived: expanding.builder.build(), holes: expanding.holes };
 }
 
+/**
+ * The text that `eval` reads: its words after expansion and quote removal, joined by single
+ * spaces, as bash joins them before it parses the result as a new script. Each expansion of
+ * the shell outside is a hole of that text.
+ */
+export function joinedWords(text: string, words: readonly LexedWord[]): ExpandedText {
+  const from = words[0]?.span.start ?? 0;
+  const expanding: ExpandingText = { builder: new DerivedTextBuilder(text, from), holes: [] };
+  words.forEach((word, index) => {
+    if (index > 0) {
+      expanding.builder.space((words[index - 1] as LexedWord).span.end);
+    }
+    copyUnquoted(expanding, text, word.parts);
+  });
+  return { derived: expanding.builder.build(), holes: expanding.holes };
+}
+
 /** The value of a word from `from` on, after quote removal. */
 export const unquotedParts = (
   text: string,

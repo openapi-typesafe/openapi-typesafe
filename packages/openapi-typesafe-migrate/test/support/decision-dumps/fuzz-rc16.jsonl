@@ -22,7 +22,7 @@
 {"kind":"script","index":21,"decision":"nothing","words":[]}
 {"kind":"script","index":22,"decision":"nothing","words":[]}
 {"kind":"script","index":23,"decision":"nothing","words":[]}
-{"kind":"script","index":24,"decision":"nothing","words":[]}
+{"kind":"script","index":24,"decision":"reported","words":["$(V)/openapi-typescript","/openapi-typescript"]}
 {"kind":"script","index":25,"decision":"nothing","words":[]}
 {"kind":"script","index":26,"decision":"nothing","words":[]}
 {"kind":"script","index":27,"decision":"nothing","words":[]}
@@ -89,14 +89,14 @@
 {"kind":"script","index":88,"decision":"nothing","words":[]}
 {"kind":"script","index":89,"decision":"nothing","words":[]}
 {"kind":"script","index":90,"decision":"nothing","words":[]}
-{"kind":"script","index":91,"decision":"nothing","words":[]}
+{"kind":"script","index":91,"decision":"reported","words":[]}
 {"kind":"script","index":92,"decision":"nothing","words":[]}
 {"kind":"script","index":93,"decision":"nothing","words":[]}
 {"kind":"script","index":94,"decision":"nothing","words":[]}
 {"kind":"script","index":95,"decision":"nothing","words":[]}
 {"kind":"script","index":96,"decision":"nothing","words":[]}
 {"kind":"script","index":97,"decision":"nothing","words":[]}
-{"kind":"script","index":98,"decision":"reported","words":["openapi-fetch"]}
+{"kind":"script","index":98,"decision":"nothing","words":[]}
 {"kind":"script","index":99,"decision":"nothing","words":[]}
 {"kind":"recipe","index":0,"decision":"nothing","words":[]}
 {"kind":"recipe","index":1,"decision":"nothing","words":[]}

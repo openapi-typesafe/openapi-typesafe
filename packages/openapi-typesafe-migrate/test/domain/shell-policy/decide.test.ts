@@ -6,7 +6,12 @@ import {
   sourceScript,
 } from "../../../src/domain/shell-invocations/script-text.js";
 import { lexShell, wordsOf } from "../../../src/domain/shell-lexer/shell-lexer.js";
-import { type Decision, decide, decideValue } from "../../../src/domain/shell-policy/decide.js";
+import {
+  type Decision,
+  decide,
+  decideValue,
+  decideWord,
+} from "../../../src/domain/shell-policy/decide.js";
 import { scriptFindings } from "../../../src/domain/shell-policy/script-findings.js";
 import { wordPieces } from "../../../src/domain/shell-policy/word-pieces.js";
 
@@ -43,7 +48,9 @@ describe("decide", () => {
     ["./node_modules/.bin/$(v)openapi-typescript", STEP],
     ["openapi-fetch", STEP],
     ["'openapi-typescript$(V)'", { kind: "ignore" }],
-    ["openapi-typescript$(V)/x", { kind: "ignore" }],
+    ["openapi-typescript$(V)/x", STEP],
+    ["/opt/bin/openapi-typescript/x", { kind: "ignore" }],
+    ["./node_modules/openapi-typescript$V/bin/cli.js", STEP],
     ["xopenapi-typescript", { kind: "ignore" }],
     ["$openapi", { kind: "ignore" }],
     ["openapi\\-typescript", STEP],
@@ -96,6 +103,38 @@ describe("decide", () => {
     expect(script && lexed && word && decide({ script, lexed, word }, "program")).toEqual(
       RENAME(1),
     );
+  });
+});
+
+describe("decide on a program word with blanks", () => {
+  // A program word with blanks is a command line that another layer reads (eval of a value).
+  it.for([
+    ['"npx openapi-typescript a.yaml"', STEP],
+    ['"npx openapi-typescript/x"', { kind: "ignore" }],
+    ['"echo openapi-typescriptx"', { kind: "ignore" }],
+    // The whole word is a path to the bin name, as bash runs it: renamed where it is written.
+    ['"run ./node_modules/.bin/openapi-typescript"', RENAME(25)],
+  ] as const)("decides %j", ([text, decision]) => {
+    expect(decisionOf(text, "program")).toEqual(decision);
+  });
+
+  it("does not split an argument with blanks: a program reads it, not a shell", () => {
+    expect(decisionOf('"npx openapi-typescript a.yaml"', "argument")).toEqual({ kind: "ignore" });
+  });
+});
+
+describe("decideWord on text that bash does not run", () => {
+  it.for([
+    ['"npx openapi-typescript a.yaml', STEP],
+    ["'x=openapi-fetch'", STEP],
+    ["`v`openapi-react-query", STEP],
+    ["openapi-typescript/x", STEP],
+    ['"openapi-typescriptx', { kind: "ignore" }],
+    ["my-openapi-fetch", { kind: "ignore" }],
+  ] as const)("decides %j", ([text, decision]) => {
+    const [lexed] = wordsOf(lexShell({ text }).tokens);
+
+    expect(lexed && decideWord(sourceScript(text), lexed)).toEqual(decision);
   });
 });
 

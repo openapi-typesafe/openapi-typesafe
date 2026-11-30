@@ -161,6 +161,11 @@ export const SCRIPT_LINE_WRAPPERS = [
   "sh -c 'CMD'",
   'eval "CMD"',
   'x="CMD"; eval "$x"',
+  // eval joins its words with spaces and parses them again, at every layer.
+  "eval CMD",
+  'eval eval "CMD"',
+  "eval 'eval \"CMD\"'",
+  "builtin eval CMD",
   "(( x = $(CMD) ))",
   "((x=`CMD`))",
   "echo $(( $(CMD) + 1 ))",

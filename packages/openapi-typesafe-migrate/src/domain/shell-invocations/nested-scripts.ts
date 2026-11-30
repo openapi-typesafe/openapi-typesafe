@@ -18,7 +18,7 @@ import type {
 import { shellScript } from "../shell-scripts.js";
 import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
-import { type ExpandedText, expandedParts, type ScriptText } from "./script-text.js";
+import { type ExpandedText, expandedParts, joinedWords, type ScriptText } from "./script-text.js";
 
 /**
  * The scripts inside the words of a simple command, which the InvocationFinder reads as scripts
@@ -43,14 +43,19 @@ export type NestedScript =
   | { readonly kind: "words"; readonly span: Span }
   | { readonly kind: "derived"; readonly expanded: ExpandedText; readonly isNamedInPlace: boolean };
 
-/** A word whose text is read as a script of its own, and that script. */
+/**
+ * A word whose text is read as a script, and that script. The words of `eval` are one script:
+ * its last word holds it, and the words before have none of their own.
+ */
 export interface HoldingWord {
   readonly word: ShellWord;
-  readonly script: NestedScript;
+  readonly script?: NestedScript;
 }
 
 /** The body of `${NAME-word}`, `${NAME:=word}`, `${NAME:+word}`: the head before the word. */
 const EXPANSION_HEAD_RE = /^[A-Za-z_]\w*:?[-=+]/;
+const EVAL = "eval";
+const END_OF_OPTIONS = "--";
 /** A quoted word with one of these in it may be a command line (`concurrently "a && b"`). */
 const COMMAND_LINE_RE = /[\s;&|()`]/;
 
@@ -110,12 +115,34 @@ function commandLineAssignments(command: ShellCommand): Map<ShellWord, ShellAssi
   return new Map(read.map((assignment) => [assignment.word, assignment]));
 }
 
+/**
+ * The words that `eval` reads as one script, when the program of a command is `eval`: bash
+ * joins them with spaces after expansion and quote removal and parses that text again.
+ */
+function evalWords(script: ScriptText, words: readonly LexedWord[], command: ShellCommand) {
+  const program = commandRoles(command).program;
+  if (program === undefined || command[program]?.value !== EVAL) {
+    return undefined;
+  }
+  const first = command[program + 1]?.value === END_OF_OPTIONS ? program + 2 : program + 1;
+  const held = command.slice(first);
+  const expanded = joinedWords(script.text, words.slice(first));
+  const joined = { kind: "derived", expanded, isNamedInPlace: false } as const;
+  return held.map(
+    (word, index): HoldingWord => (index === held.length - 1 ? { word, script: joined } : { word }),
+  );
+}
+
 /** The words of a simple command whose whole text is read as a script, and those scripts. */
 export function holdingWords(
   script: ScriptText,
   words: readonly LexedWord[],
   command: ShellCommand,
 ): HoldingWord[] {
+  const evaluated = evalWords(script, words, command);
+  if (evaluated !== undefined) {
+    return evaluated;
+  }
   const shell = shellScript(command);
   const assignments = commandLineAssignments(command);
   // The shell runs a program word as the name of a program, however it is quoted.
@@ -151,6 +178,7 @@ export function nestedScripts(
     const held = holding.get(bridged);
     const outside = expansionScripts(script, word.parts);
     // The code of `python3 -c "…"` is no script, but the shell expands its words first.
-    return held === undefined || bridged === code ? outside : [...outside, held.script];
+    const inside = held?.script;
+    return inside === undefined || bridged === code ? outside : [...outside, inside];
   });
 }

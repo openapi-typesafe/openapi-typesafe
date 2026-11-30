@@ -146,6 +146,7 @@ export const LAUNCHERS: readonly Launcher[] = [
   launcher(["env"], NONE, new Set(["-u", "--unset", "-C", "--chdir"])),
   launcher(["exec"], NONE, new Set(["-a"])),
   launcher(["command"]),
+  launcher(["builtin"]),
   launcher(["time"]),
   launcher(["nice"], NONE, new Set(["-n", "--adjustment"])),
   withOperands(["timeout"], 1, new Set(["-s", "--signal", "-k", "--kill-after"])),

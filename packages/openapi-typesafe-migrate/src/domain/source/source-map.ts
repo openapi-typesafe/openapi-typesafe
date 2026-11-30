@@ -63,6 +63,15 @@ export class DerivedTextBuilder {
     this.text += this.source.slice(start, end);
   }
 
+  /**
+   * Appends one space that the shell writes itself (eval joins its arguments with spaces),
+   * placed at `at`: the first character of the blank between the words it joins.
+   */
+  space(at: number): void {
+    this.runs.push({ derived: this.text.length, source: at, length: 1 });
+    this.text += " ";
+  }
+
   /** The length of the text built so far: where the next copy starts in it. */
   get length(): number {
     return this.text.length;

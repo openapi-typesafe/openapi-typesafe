@@ -234,22 +234,33 @@ through the new path:
   of `cat`. It reads the scripts inside words once: a substitution's body (the same tokens), a
   backquote script, an unquoted here-document that a shell runs, the `-c` word of a shell, a
   quoted command line that is not the program word, an assignment that holds a command line,
-  and the word of `${NAME:-word}`. A script that a shell reads after this one expanded and
+  and the word of `${NAME:-word}`. The words of `eval` (also after `command` or `builtin`)
+  are one script: bash joins them with single spaces after expansion and quote removal and
+  parses the result again (`joinedWords`), so `eval eval …` repeats it at each layer, and a
+  value that `eval "$x"` reads is decided where the assignment writes it. A script that a shell reads after this one expanded and
   unquoted it is a derived text (`expandedParts`) whose `holes` are the expansions of the shell
   outside: the inner lexer reads each as a Hole, also inside single quotes, since those quotes
   keep `$` literal only for the shell that takes them off. Past `MAX_SCRIPT_DEPTH` a script is
   unread.
 - `shell-policy/`: `decide(word, role)` reads glue on word pieces (text and expansions after
-  quote removal, a Hole an expansion too) and on their path segments, never on masked text: an
-  expansion glued to the name in the last path segment makes a program that is never renamed
-  and gets a step. Unread text is lexed, without the parser, and every word in it at any depth
-  gets `decideWord`, so a word that names an original package gets a step. A quote that never
-  closes has no end bash agrees on, so `decideWord` also decides the parts before it
-  (`` `openapi-typescript' a` `` gets a step). A word with a step
-  names its nested text too, so steps never overlap. Every step names its word as
-  `Source.slice(span)`, from the word's first character to its last. The variable and append
+  quote removal, a Hole an expansion too) and on their path segments, with one rule
+  (`piecesNameOldPackage`) and never on masked text: an expansion glued to the name in the
+  last path segment makes a program that is never renamed and gets a step, and so does a
+  folder whose name is a package's with an expansion glued to it (`openapi-typescript$V/x`,
+  ADR-015). A program word with blanks in it is a command line that another layer reads (a
+  value that `eval` runs): each blank-separated piece of it is decided. Unread text is lexed,
+  without the parser, and every word in it at any depth gets `decideWord`: a word, or any run
+  of its text between characters that no package path holds, that names an original package
+  or holds one as a path segment gets a step, and the body of a quote or expansion that never
+  closes is lexed again as shell text. Bash runs none of it, so the rule is wide: such text
+  is never silent. A word with a step names its nested text too, so steps never overlap.
+  Every step names its word as `Source.slice(span)`, from the word's first character to its
+  last, widened to whole escape pairs (`\$`, `\"`) and whole `'\''` quotes. The variable and append
   rules take a `CommandReader`: this path passes the parser's (`parsed-commands.ts`), so it
-  never calls the old splitter `shellCommands` nor `unmigratedWordFindings`.
+  never calls the old splitter `shellCommands` nor `unmigratedWordFindings`. The code of
+  `python3 -c '…'` and `node -e '…'` is another language, which the tool does not lex: it has
+  no shell words, so word pieces cannot read it, and any mention of an original package in it
+  gets a step (`inlineCodeFindings`).
 
 Step 2 deleted the old `migrateCommand` and `migrateCommandLines` path (`migrateShellText` of
 command-migration.ts), the run scan of unread text, `topLevelWords` and the boundary shadow of
