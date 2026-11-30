@@ -21,6 +21,8 @@ export interface ScanInput {
   readonly span?: Span;
   /** Spans that another tool fills before the shell reads the text, in order, not overlapping. */
   readonly holes?: readonly Span[];
+  /** Whether the span is the body of an unquoted here-document, not commands. */
+  readonly isHeredocBody?: boolean;
 }
 
 /** Checks that the holes are in order, apart, and inside the scanned span. */
@@ -76,7 +78,9 @@ export function scanStructure(input: ScanInput): StructureIndex {
     end: span.end,
     stop: span.end,
     pos: span.start,
-    stack: [codeFrame(-1, false)],
+    stack: input.isHeredocBody
+      ? [codeFrame(-1, false), { type: "heredoc", opener: -1 }]
+      : [codeFrame(-1, false)],
     index: new StructureIndex(input.text, span.start, span.end),
   };
   let nextHole = 0;

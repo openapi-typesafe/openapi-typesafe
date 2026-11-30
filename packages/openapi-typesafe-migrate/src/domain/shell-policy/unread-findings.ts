@@ -1,53 +1,94 @@
 import type { Finding, Locate } from "../argument-findings.js";
-import { PACKAGE_RENAMES } from "../package-names.js";
 import type { UnreadText } from "../shell-invocations/invocation-finder.js";
+import {
+  derivedScript,
+  holesWithin,
+  placeOf,
+  type ScriptText,
+} from "../shell-invocations/script-text.js";
+import { backquoteScript } from "../shell-lexer/backquote-scripts.js";
+import { type LexedScript, lexShell, spanTokens } from "../shell-lexer/shell-lexer.js";
+import type { ShellToken, WordPart } from "../shell-lexer/word-parts.js";
+import { decideWord } from "./decide.js";
 
 /**
  * Text that bash does not run (after a syntax error) or that the tool does not read (past the
- * depth limit) is never silence (ADR-048): each run of it between blanks and operators that
- * names an original package gets a step, so the user checks it. Nothing in it is renamed.
+ * depth limit) is never silence (ADR-048). The lexer reads it without the parser, which it needs
+ * no structure for, and each word in it, at any depth, gets the policy's decision as an argument:
+ * a word that names an original package gets a step, so the user checks it. Nothing is renamed.
  */
 
-const escapeRegExp = (text: string): string => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-/** A whole name: no name character glued before or after it (`xopenapi-typescript` is none). */
-const OLD_NAME_RE = new RegExp(
-  `(?<![\\w.-])(?:${[...PACKAGE_RENAMES.keys()].map(escapeRegExp).join("|")})(?![\\w-])`,
-  "g",
-);
-/** What ends a run: a blank, or an operator that bash reads between words. */
-const RUN_END_RE = /[\s;&|()<>]/;
-
-/** The run of `text` around `at` between blanks and operators. */
-function runAround(text: string, at: number): { start: number; end: number } {
-  let start = at;
-  let end = at;
-  while (start > 0 && !RUN_END_RE.test(text[start - 1] as string)) {
-    start--;
-  }
-  while (end < text.length && !RUN_END_RE.test(text[end] as string)) {
-    end++;
-  }
-  return { start, end };
+/** Tokens to read: of one lexed text of a script. */
+interface TokenRun {
+  readonly script: ScriptText;
+  readonly lexed: LexedScript;
+  readonly tokens: readonly ShellToken[];
 }
 
-/** The steps of one unread text: one per run that names an original package. */
+/** A run of the tokens of a span of a script, lexed with the script's holes. */
+function spanRun(script: ScriptText, span: { start: number; end: number }): TokenRun {
+  const lexed = lexShell({ text: script.text, span, holes: holesWithin(script, span) });
+  return { script, lexed, tokens: lexed.tokens };
+}
+
+/** The runs of the tokens inside some parts of a word: every nested text, read once. */
+function partRuns(run: TokenRun, parts: readonly WordPart[]): TokenRun[] {
+  return parts.flatMap((part): TokenRun[] => {
+    switch (part.kind) {
+      case "subst":
+      case "array-list":
+      case "param":
+      case "arith":
+        return [{ ...run, tokens: spanTokens(run.lexed, part.body) }];
+      case "double-quoted":
+        return partRuns(run, part.parts);
+      case "backquote": {
+        const derived = backquoteScript(run.script.text, part);
+        const script = derivedScript(run.script, { derived, holes: [] }, true);
+        return [spanRun(script, { start: 0, end: script.text.length })];
+      }
+      default:
+        return [];
+    }
+  });
+}
+
+/** The step of one word of unread text, if the policy gives it one; named by the Source. */
+function wordStep(run: TokenRun, token: ShellToken, locate: Locate): Finding[] {
+  if (token.kind !== "word") {
+    return [];
+  }
+  if (decideWord(run.script, token).kind !== "step") {
+    return [];
+  }
+  const wordSpan = placeOf(run.script, token.span);
+  const location = locate(wordSpan.start);
+  const word = run.script.text.slice(token.span.start, token.span.end);
+  const manualStep = { kind: "old-name-in-command", location, word } as const;
+  return [{ offset: wordSpan.start, manualStep, wordSpan }];
+}
+
+/** The runs nested in one token: the parts of a word, a here-document body read as a script. */
+function nestedRuns(run: TokenRun, token: ShellToken): TokenRun[] {
+  if (token.kind === "word") {
+    return partRuns(run, token.parts);
+  }
+  return token.kind === "heredoc-bodies" ? [spanRun(run.script, token.span)] : [];
+}
+
+/**
+ * The steps of one unread text, its nested texts read with a work list, not recursion. A word
+ * with a step names its nested texts too, so they are not read again: the steps never overlap,
+ * and the text they name together is never longer than the unread text.
+ */
 function unreadSteps(unread: UnreadText, locate: Locate): Finding[] {
-  const { text, span } = unread;
-  // A text read again after quote removal has no offset per character here: such steps name
-  // the place where the unread text starts.
-  const isInPlace = span.end - span.start === text.length;
   const found: Finding[] = [];
-  let runEnd = 0;
-  for (const match of text.matchAll(OLD_NAME_RE)) {
-    if (match.index >= runEnd) {
-      const run = runAround(text, match.index);
-      const offset = isInPlace ? span.start + run.start : span.start;
-      const word = text.slice(run.start, run.end);
-      found.push({
-        offset,
-        manualStep: { kind: "old-name-in-command", location: locate(offset), word },
-      });
-      runEnd = run.end;
+  const pending = [spanRun(unread.script, unread.local)];
+  for (let run = pending.pop(); run !== undefined; run = pending.pop()) {
+    for (const token of run.tokens) {
+      const steps = wordStep(run, token, locate);
+      found.push(...steps);
+      pending.push(...(steps.length === 0 ? nestedRuns(run, token) : []));
     }
   }
   return found;

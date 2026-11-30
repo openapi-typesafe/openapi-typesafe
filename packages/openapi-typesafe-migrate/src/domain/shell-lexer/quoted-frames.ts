@@ -50,6 +50,18 @@ function doubleQuotedStep(scanner: Scanner): void {
   }
 }
 
+/**
+ * In the body of an unquoted here-document: an escape or an expansion. Quotes are text there,
+ * and nothing closes the body; it ends where the scan ends (POSIX 2.7.4).
+ */
+function heredocStep(scanner: Scanner): void {
+  if (scanner.text[scanner.pos] === BACKSLASH) {
+    skipEscape(scanner);
+  } else if (!openExpansion(scanner)) {
+    scanner.pos++;
+  }
+}
+
 /** In `${…}`: the closing brace, a quote, an escape, or an expansion. */
 function parameterStep(scanner: Scanner): void {
   const { text, pos } = scanner;
@@ -113,6 +125,8 @@ function arithmeticStep(scanner: Scanner, frame: ArithFrame): void {
 export function quotedStep(scanner: Scanner, frame: QuoteFrame | ArithFrame): void {
   if (frame.type === "double") {
     doubleQuotedStep(scanner);
+  } else if (frame.type === "heredoc") {
+    heredocStep(scanner);
   } else if (frame.type === "param") {
     parameterStep(scanner);
   } else if (frame.type === "arith") {

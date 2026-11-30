@@ -43,8 +43,15 @@ function pieceOf(index: StructureIndex, start: number, limit: number) {
   return { kind, isClosed, span: { start, end }, body: { start: start + opening, end: bodyEnd } };
 }
 
-/** The parts inside double quotes, from `body`. */
-function doubleQuotedParts(index: StructureIndex, body: Span): WordPart[] {
+/**
+ * The parts inside double quotes, or of an unquoted here-document body, from `body`: a backslash
+ * escapes only the characters of `escapes`.
+ */
+export function quotedParts(
+  index: StructureIndex,
+  body: Span,
+  escapes: ReadonlySet<string> = DOUBLE_QUOTE_ESCAPES,
+): WordPart[] {
   const parts: WordPart[] = [];
   let literalStart = body.start;
   let pos = body.start;
@@ -54,7 +61,7 @@ function doubleQuotedParts(index: StructureIndex, body: Span): WordPart[] {
     }
   };
   while (pos < body.end) {
-    const part = quotedPartAt(index, pos, body.end);
+    const part = quotedPartAt(index, pos, body.end, escapes);
     if (part === undefined) {
       pos++;
       continue;
@@ -102,14 +109,19 @@ export function parameterEnd(
 }
 
 /** The part at `pos` inside double quotes, or undefined for a plain character. */
-function quotedPartAt(index: StructureIndex, pos: number, limit: number): WordPart | undefined {
+function quotedPartAt(
+  index: StructureIndex,
+  pos: number,
+  limit: number,
+  escapes: ReadonlySet<string>,
+): WordPart | undefined {
   const { text } = index;
   if (index.kindAt(pos) !== OPENER.NONE) {
     return nestedPart(index, pos, limit, true);
   }
   const char = text[pos];
   const cut = escapeCut(index, pos, limit);
-  if (char === BACKSLASH && DOUBLE_QUOTE_ESCAPES.has(text[pos + 1] ?? "") && pos + 1 < cut) {
+  if (char === BACKSLASH && escapes.has(text[pos + 1] ?? "") && pos + 1 < cut) {
     return { kind: "escape", span: { start: pos, end: pos + 2 } };
   }
   const end = char === DOLLAR ? parameterEnd(index, pos, limit) : undefined;
@@ -161,7 +173,7 @@ const doubleQuoted = (
   kind: "double-quoted",
   span,
   body,
-  parts: doubleQuotedParts(index, body),
+  parts: quotedParts(index, body),
   isClosed,
 });
 

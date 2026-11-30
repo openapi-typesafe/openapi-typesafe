@@ -1,8 +1,9 @@
+import type { CommandReader } from "./command-readers.js";
 import type { FileVariables, VariableProgramUse } from "./file-variables.js";
 import type { Change, ManualStep } from "./migration-findings.js";
 import { unmigratedWordFindings } from "./old-package-words.js";
 import { FLAG_RENAMES } from "./package-names.js";
-import { type ShellCommand, type ShellWord, shellCommands } from "./shell-words.js";
+import type { ShellCommand, ShellWord } from "./shell-words.js";
 import type { TextEdit } from "./text-edits.js";
 import { placedSpan, unquotedRawText, type WordSpan } from "./word-places.js";
 
@@ -55,8 +56,9 @@ function flagFindings(word: ShellWord, locate: Locate): Finding[] {
 }
 
 /** The flags of a variable's value that the generator renamed, each once. */
-function renamedFlags(value: string): string[] {
-  const flags = shellCommands(value)
+function renamedFlags(value: string, reader: CommandReader): string[] {
+  const flags = reader
+    .commands(value)
     .flat()
     .map((word) => passedFlag(word.value));
   return [...new Set(flags.filter((flag) => FLAG_RENAMES.has(flag)))];
@@ -68,7 +70,7 @@ function argumentFindings(word: ShellWord, locate: Locate, variables: FileVariab
   if (reference === undefined) {
     return flagFindings(word, locate);
   }
-  const flags = renamedFlags(reference.value);
+  const flags = renamedFlags(reference.value, reference.reader);
   if (flags.length === 0) {
     return [];
   }

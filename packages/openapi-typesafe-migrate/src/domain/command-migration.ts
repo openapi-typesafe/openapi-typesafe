@@ -23,7 +23,12 @@ import {
   withUnreadVariables,
   withWordExpansions,
 } from "./shell-variables.js";
-import { type ShellCommand, type ShellWord, shellCommands } from "./shell-words.js";
+import {
+  type ShellCommand,
+  type ShellWord,
+  SPLIT_COMMAND_READER,
+  shellCommands,
+} from "./shell-words.js";
 import type { TextEdit } from "./text-edits.js";
 import { wordSpanOf, writtenSpan } from "./word-places.js";
 import { writtenFinding } from "./written-step-words.js";
@@ -190,8 +195,10 @@ export function commandWordFindingList(
   variables: FileVariables = NO_VARIABLES,
   appended: readonly AppendedValue[] = [],
 ): Finding[] {
-  const known = withUnreadVariables(withWordExpansions(withShellAssignments(commands, variables)));
-  const shell = shellAppends(commands, known);
+  const reader = SPLIT_COMMAND_READER;
+  const assigned = withShellAssignments(commands, variables, reader);
+  const known = withUnreadVariables(withWordExpansions(assigned, reader));
+  const shell = shellAppends(commands, known, reader);
   return [
     ...shell.commands.flatMap((words) => commandFindings(words, locate, known)),
     ...[...appended, ...shell.appended].flatMap((value) =>

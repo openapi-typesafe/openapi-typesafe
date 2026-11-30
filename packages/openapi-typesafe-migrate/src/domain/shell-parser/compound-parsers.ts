@@ -118,9 +118,10 @@ function skipSeparator(state: ParserState): void {
   skipLineBreaks(state);
 }
 
-/** `for name [in words]; do … done`, the cursor on `for`. */
+/** `for name [in words]; do … done`, or `select`, the cursor on the keyword. */
 export function parseFor(state: ParserState, parse: ListParser): ForCommand {
   const start = nextStart(state);
+  const keyword = reservedAt(state) === "select" ? "select" : "for";
   next(state);
   const name = expectWord(state);
   skipSeparator(state);
@@ -132,7 +133,7 @@ export function parseFor(state: ParserState, parse: ListParser): ForCommand {
   }
   const body = doGroup(state, parse);
   const span = { start, end: previousEnd(state) };
-  return { kind: "for", span, name, items, body, redirects: parseRedirects(state) };
+  return { kind: "for", keyword, span, name, items, body, redirects: parseRedirects(state) };
 }
 
 /** The patterns of a case clause and its `)`, the cursor on its first pattern or `(`. */

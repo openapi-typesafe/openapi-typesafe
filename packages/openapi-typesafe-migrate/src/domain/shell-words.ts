@@ -1,3 +1,4 @@
+import type { CommandReader } from "./command-readers.js";
 import { simpleCommand } from "./compound-commands.js";
 import { type HeredocBody, heredocAt, type PendingHeredoc, readBodies } from "./here-documents.js";
 import { scriptsRunBy } from "./heredoc-scripts.js";
@@ -234,14 +235,6 @@ export const openHeredocs = (line: string): readonly PendingHeredoc[] =>
   topLevelCommands(line, 0).pending;
 
 /**
- * The words of the commands that `text` itself holds, as the old reader splits them. The shadow
- * test of ADR-048 step 1 compares the new lexer's word boundaries with these while the old
- * reader still serves the readers of later steps; it goes with the old reader.
- */
-export const topLevelWords = (text: string): ShellWord[] =>
-  topLevelCommands(text, 0).commands.flat();
-
-/**
  * The simple commands that `text` itself holds, without those that its words or here-documents
  * hold: whether a text is one command line is a matter of its own operators, so a quoted word
  * with a blank in it (`-o "${{ github.workspace }}/a.ts"`) keeps it one.
@@ -274,3 +267,9 @@ export function shellCommands(text: string, indent = 0, depth = 0): ShellCommand
   }
   return commands;
 }
+
+/** The reader of the files that ADR-048 has not moved to the parser yet. */
+export const SPLIT_COMMAND_READER: CommandReader = {
+  commands: (text) => shellCommands(text),
+  placedCommands: (placed) => placedCommands(placed),
+};

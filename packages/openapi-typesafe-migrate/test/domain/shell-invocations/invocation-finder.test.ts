@@ -32,6 +32,21 @@ describe("findInvocations", () => {
     ["{ a; } <<E\nb\nE", ["a"]],
     [">o", []],
     ["cat <<E | sh", ["cat", "sh"]],
+    ["coproc n { a; }; coproc b c", ["a", "b c"]],
+    ["select x in $(a); do b; done", ["a", "b"]],
+    [`echo \${X:+a b}`, [`echo \${X:+a b}`, "a b"]],
+    ['"a b" c', ["a b c"]],
+    ["echo $(( $(a) + `b` ))", ["echo $(( $(a) + `b` ))", "a", "b"]],
+    ["((x = $(a)))", ["((x = $(a)))", "a"]],
+    ["for ((i=$(a); i<1; i++)); do b; done", ["a", "b"]],
+    [`echo \${x[$(a)]} \${y#$(b)}`, [`echo \${x[$(a)]} \${y#$(b)}`, "a", "b"]],
+    ["a[$(b)]=1", ["a[$(b)]=1", "b"]],
+    ["cat <<E\n$(a) `b`\nE", ["cat", "a", "b"]],
+    ["cat <<'E'\n$(a)\nE", ["cat"]],
+    ["cat <<E\n$(a 'b c')\nE", ["cat", "a b c", "b c"]],
+    [`sh -c "sh -c 'x $(a) y'"`, ["sh -c sh -c 'x $(a) y'", "a", "sh -c x $(a) y", "x $(a) y"]],
+    ['python3 -c "$(a)"', ["python3 -c $(a)", "a"]],
+    ['sh -c "b $(a)"', ["sh -c b $(a)", "a", "b $(a)"]],
   ] as const)("finds the commands of %j", ([text, expected]) => {
     expect(commandsOf(text)).toEqual(expected);
   });
@@ -79,16 +94,38 @@ describe("findInvocations", () => {
   it("lists text after a syntax error as unread, placed in the Source", () => {
     const { invocations, unread } = findInvocations("a\nb )\nc");
 
-    expect([invocations.length, unread]).toEqual([
+    expect([invocations.length, unread]).toMatchObject([
       1,
-      [{ span: { start: 2, end: 7 }, text: "b )\nc", reason: "syntax" }],
+      [
+        {
+          local: { start: 2, end: 7 },
+          span: { start: 2, end: 7 },
+          text: "b )\nc",
+          reason: "syntax",
+        },
+      ],
     ]);
   });
 
-  it("lists a script nested past the depth limit as unread", () => {
-    const depth = MAX_SCRIPT_DEPTH + 1;
+  // The limit is written out, so a change of MAX_SCRIPT_DEPTH breaks this test.
+  it.for([
+    [16, []],
+    [17, ["depth"]],
+  ] as const)("reads %i nested scripts up to the limit and no deeper", ([depth, reasons]) => {
     const text = `${"$(a ".repeat(depth)}b${")".repeat(depth)}`;
 
-    expect(findInvocations(text).unread.map(({ reason }) => reason)).toEqual(["depth"]);
+    expect([MAX_SCRIPT_DEPTH, findInvocations(text).unread.map(({ reason }) => reason)]).toEqual([
+      16,
+      reasons,
+    ]);
+  });
+
+  it("keeps an expansion of the shell outside as a hole of the script inside", () => {
+    const text = `sh -c "a 'b$V' $(c)"`;
+    const inner = findInvocations(text).invocations.find(({ words }) => words[0]?.value === "a");
+
+    expect(
+      inner?.script.holes.map(({ start, end }) => inner.script.text.slice(start, end)),
+    ).toEqual(["$V", "$(c)"]);
   });
 });

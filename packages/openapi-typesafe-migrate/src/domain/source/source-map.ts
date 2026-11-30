@@ -63,6 +63,11 @@ export class DerivedTextBuilder {
     this.text += this.source.slice(start, end);
   }
 
+  /** The length of the text built so far: where the next copy starts in it. */
+  get length(): number {
+    return this.text.length;
+  }
+
   /** The text built so far and its map. */
   build(): DerivedText {
     const runs =

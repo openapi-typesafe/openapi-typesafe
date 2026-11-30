@@ -33,10 +33,10 @@ describe("migrateCommandLines and nested command lines", () => {
     expect(migrate(text).manualSteps).toEqual([]);
   });
 
-  // The step names the word as the shell that `-c` starts reads it, quotes and all.
+  // The step names the word by the file's text from its first character to its last (ADR-048).
   it.each([
-    ["sh -c 'npx openapi-'\"'\"'typescript'\"'\"' a.yaml'\n", "openapi-'typescript'"],
-    ["sh -c \"npx openapi-\"'typescript a.yaml'\n", "openapi-typescript"],
+    ["sh -c 'npx openapi-'\"'\"'typescript'\"'\"' a.yaml'\n", "openapi-'\"'\"'typescript'\"'"],
+    ["sh -c \"npx openapi-\"'typescript a.yaml'\n", "openapi-\"'typescript"],
   ])("migrateCommandLines reports an old name that quotes split in %s", (text, word) => {
     const migrated = migrate(text);
 

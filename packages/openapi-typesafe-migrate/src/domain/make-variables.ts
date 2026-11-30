@@ -14,6 +14,7 @@ import {
   referencedName,
 } from "./make-programs.js";
 import type { ShellCommand, ShellWord } from "./shell-words.js";
+import { SPLIT_COMMAND_READER } from "./shell-words.js";
 import type { ValueProgram, VariableProgram } from "./variable-programs.js";
 
 /**
@@ -74,7 +75,7 @@ export function makefileVariables(reading: MakeReading): FileVariables {
       const name = nameAt(word);
       const value = name === undefined ? undefined : values.get(name);
       const written = text.slice(word.start, word.end);
-      return value === undefined ? undefined : { written, value };
+      return value === undefined ? undefined : { written, value, reader: SPLIT_COMMAND_READER };
     },
   };
 }

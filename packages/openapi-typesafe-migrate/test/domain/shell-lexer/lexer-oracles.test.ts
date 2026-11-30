@@ -3,9 +3,9 @@ import { describe, expect, it } from "vitest";
 import { lexShell, wordsOf } from "../../../src/domain/shell-lexer/shell-lexer.js";
 import type { ShellToken } from "../../../src/domain/shell-lexer/word-parts.js";
 import { BASH_UNCLOSED_RE, bash5For } from "../../support/bash-oracle.js";
-import { allParts } from "../../support/lexer-shadow.js";
 import { fuzzCases } from "../../support/shell-fuzz.js";
 import { isParserWord, unbashWords } from "../../support/unbash-words.js";
+import { allParts } from "../../support/word-part-lists.js";
 
 /**
  * Property tests of the shell lexer against two oracles (ADR-048):

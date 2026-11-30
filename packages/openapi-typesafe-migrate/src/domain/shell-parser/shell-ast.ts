@@ -60,9 +60,10 @@ export interface LoopCommand {
   readonly redirects: readonly Redirect[];
 }
 
-/** `for name [in words]; do list; done`. */
+/** `for name [in words]; do list; done`, `for ((…)); do list; done`, or bash's `select`. */
 export interface ForCommand {
   readonly kind: "for";
+  readonly keyword: "for" | "select";
   readonly span: Span;
   readonly name: LexedWord;
   readonly items: readonly LexedWord[];
@@ -93,6 +94,14 @@ export interface FunctionDefinition {
   readonly body: Command;
 }
 
+/** bash's `coproc [name] command`: the command runs in the background with a pipe to it. */
+export interface CoprocCommand {
+  readonly kind: "coproc";
+  readonly span: Span;
+  readonly name: LexedWord | undefined;
+  readonly body: Command;
+}
+
 /** Why a part is not read. */
 export type UnreadReason = "depth" | "syntax";
 
@@ -111,6 +120,7 @@ export type Command =
   | ForCommand
   | CaseCommand
   | FunctionDefinition
+  | CoprocCommand
   | Unread;
 
 /** `[!] command [| command]...`. */

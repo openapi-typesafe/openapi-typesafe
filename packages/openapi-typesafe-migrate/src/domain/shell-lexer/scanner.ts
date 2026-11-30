@@ -33,7 +33,7 @@ export interface CodeFrame {
 
 /** A piece read up to one closing character: quotes, backquotes, `${…}`, a comment. */
 export interface QuoteFrame {
-  readonly type: "double" | "single" | "ansi" | "backquote" | "param" | "comment";
+  readonly type: "double" | "single" | "ansi" | "backquote" | "param" | "comment" | "heredoc";
   readonly opener: number;
 }
 

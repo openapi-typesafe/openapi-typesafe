@@ -139,7 +139,7 @@ describe("migrateCommandLines and values of several parts", () => {
 
     expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "gen.sh:1", word: "openapi-typescript" },
+      { kind: "old-name-in-command", location: "gen.sh:1", word: 'open"api-typescript' },
     ]);
   });
 });

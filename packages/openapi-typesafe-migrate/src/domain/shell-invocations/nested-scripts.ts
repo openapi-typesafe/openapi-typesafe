@@ -7,12 +7,18 @@ import {
   shellAssignments,
 } from "../shell-assignments.js";
 import { backquoteScript } from "../shell-lexer/backquote-scripts.js";
-import type { ArrayListPart, LexedWord, SubstPart, WordPart } from "../shell-lexer/word-parts.js";
+import type { LexedScript } from "../shell-lexer/shell-lexer.js";
+import type {
+  ArrayListPart,
+  LexedWord,
+  ParamPart,
+  SubstPart,
+  WordPart,
+} from "../shell-lexer/word-parts.js";
 import { shellScript } from "../shell-scripts.js";
 import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
-import type { DerivedText } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
-import { type ScriptText, unquotedParts } from "./script-text.js";
+import { type ExpandedText, expandedParts, type ScriptText } from "./script-text.js";
 
 /**
  * The scripts inside the words of a simple command, which the InvocationFinder reads as scripts
@@ -21,11 +27,21 @@ import { type ScriptText, unquotedParts } from "./script-text.js";
  * value of an assignment that holds a command line. The code of `python3 -c '…'` is no script.
  */
 
-/** A script in a word: tokens of the same text, a span to lex again, or a derived text. */
+/**
+ * A script in a word: tokens of the same text, a span to lex again, or a derived text. A span of
+ * `words` holds no commands, only words whose expansions the shell evaluates: arithmetic
+ * (`$((…))`, `((…))`) and the body of a parameter expansion (`${a[$(…)]}`, `${x#$(…)}`).
+ */
 export type NestedScript =
-  | { readonly kind: "part"; readonly part: SubstPart | ArrayListPart }
+  | {
+      readonly kind: "part";
+      readonly part: SubstPart | ArrayListPart;
+      /** The lexed text whose index holds the part, when it is not the script's own. */
+      readonly lexed?: LexedScript;
+    }
   | { readonly kind: "span"; readonly span: Span }
-  | { readonly kind: "derived"; readonly derived: DerivedText; readonly isNamedInPlace: boolean };
+  | { readonly kind: "words"; readonly span: Span }
+  | { readonly kind: "derived"; readonly expanded: ExpandedText; readonly isNamedInPlace: boolean };
 
 /** A word whose text is read as a script of its own, and that script. */
 export interface HoldingWord {
@@ -38,25 +54,36 @@ const EXPANSION_HEAD_RE = /^[A-Za-z_]\w*:?[-=+]/;
 /** A quoted word with one of these in it may be a command line (`concurrently "a && b"`). */
 const COMMAND_LINE_RE = /[\s;&|()`]/;
 
-/** The scripts of the expansions in some parts, in order. */
+/**
+ * The script of a parameter expansion: its word read as a command line (`${GEN:-npx …}`), which
+ * a later `$GEN` runs, or else the words of its body, whose expansions the shell evaluates.
+ */
+function parameterScript(script: ScriptText, part: ParamPart): NestedScript {
+  const head = EXPANSION_HEAD_RE.exec(script.text.slice(part.body.start, part.body.end))?.[0];
+  return head === undefined
+    ? { kind: "words", span: part.body }
+    : { kind: "span", span: { start: part.body.start + head.length, end: part.body.end } };
+}
+
+/** The scripts of the expansions in some parts, in order: every one the shell evaluates. */
 export function expansionScripts(script: ScriptText, parts: readonly WordPart[]): NestedScript[] {
   return parts.flatMap((part): NestedScript[] => {
-    if (part.kind === "subst") {
-      return [{ kind: "part", part }];
+    switch (part.kind) {
+      case "subst":
+        return [{ kind: "part", part }];
+      case "backquote": {
+        const expanded = { derived: backquoteScript(script.text, part), holes: [] };
+        return [{ kind: "derived", expanded, isNamedInPlace: true }];
+      }
+      case "double-quoted":
+        return expansionScripts(script, part.parts);
+      case "arith":
+        return [{ kind: "words", span: part.body }];
+      case "param":
+        return [parameterScript(script, part)];
+      default:
+        return [];
     }
-    if (part.kind === "backquote") {
-      const derived = backquoteScript(script.text, part);
-      return [{ kind: "derived", derived, isNamedInPlace: true }];
-    }
-    if (part.kind === "double-quoted") {
-      return expansionScripts(script, part.parts);
-    }
-    const body = part.kind === "param" ? script.text.slice(part.body.start, part.body.end) : "";
-    const head = EXPANSION_HEAD_RE.exec(body)?.[0];
-    if (part.kind !== "param" || head === undefined) {
-      return [];
-    }
-    return [{ kind: "span", span: { start: part.body.start + head.length, end: part.body.end } }];
   });
 }
 
@@ -70,8 +97,8 @@ function isQuotedCommandLine(word: LexedWord, value: string): boolean {
 /** The script that the value of an assignment holds. */
 function assignmentScript(script: ScriptText, word: LexedWord, found: ShellAssignment) {
   const from = word.span.start + found.head;
-  const derived = unquotedParts(script.text, word.parts, from);
-  return { kind: "derived", derived, isNamedInPlace: false } as const;
+  const expanded = expandedParts(script.text, word.parts, from);
+  return { kind: "derived", expanded, isNamedInPlace: false } as const;
 }
 
 /** The assignments of a command whose values are command lines, by word. */
@@ -102,12 +129,16 @@ export function holdingWords(
     if (bridged !== shell && (index === program || !isQuotedCommandLine(word, bridged.value))) {
       return [];
     }
-    const derived = unquotedParts(script.text, word.parts, word.span.start);
-    return [{ word: bridged, script: { kind: "derived", derived, isNamedInPlace: false } }];
+    const expanded = expandedParts(script.text, word.parts, word.span.start);
+    return [{ word: bridged, script: { kind: "derived", expanded, isNamedInPlace: false } }];
   });
 }
 
-/** The scripts in the words of a simple command, in the order of its words. */
+/**
+ * The scripts in the words of a simple command, in the order of its words. The shell evaluates
+ * the expansions of a word before a shell that reads the word as a script runs it, so they come
+ * first, and are holes in that script.
+ */
 export function nestedScripts(
   script: ScriptText,
   words: readonly LexedWord[],
@@ -118,9 +149,8 @@ export function nestedScripts(
   return words.flatMap((word, index) => {
     const bridged = command[index] as ShellWord;
     const held = holding.get(bridged);
-    if (bridged === code) {
-      return [];
-    }
-    return held === undefined ? expansionScripts(script, word.parts) : [held.script];
+    const outside = expansionScripts(script, word.parts);
+    // The code of `python3 -c "…"` is no script, but the shell expands its words first.
+    return held === undefined || bridged === code ? outside : [...outside, held.script];
   });
 }

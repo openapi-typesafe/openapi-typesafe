@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import {
   bridgedWord,
   derivedScript,
+  expandedParts,
   sourceScript,
-  unquotedParts,
 } from "../../../src/domain/shell-invocations/script-text.js";
 import { lexShell, wordsOf } from "../../../src/domain/shell-lexer/shell-lexer.js";
 import { type Decision, decide, decideValue } from "../../../src/domain/shell-policy/decide.js";
@@ -49,6 +49,10 @@ describe("decide", () => {
     ["openapi\\-typescript", STEP],
     ["open\\\napi-typescript", STEP],
     ["/opt/bin/openapi-fetch$(V)", { kind: "ignore" }],
+    ["openapi-typescript@$(V)", STEP],
+    ['openapi-typescript""', RENAME(0)],
+    ['"openapi-typescript".cmd', RENAME(1)],
+    ["a/openapi-typescript/node_modules/.bin/openapi-typescrip\\t", STEP],
   ] as const)("decides the program word %j", ([text, expected]) => {
     expect(decisionOf(text, "program")).toEqual(expected);
   });
@@ -57,6 +61,13 @@ describe("decide", () => {
     ["openapi-typescript", STEP],
     ['"$BIN"openapi-typescript', STEP],
     ["a.yaml", { kind: "ignore" }],
+    ["openapi-\\\ntypescript", STEP],
+    ['"openapi-\\\ntypescript"', STEP],
+    ["$NM/openapi-fetch/x.js", STEP],
+    ["a/node_modules/openapi-fetch", STEP],
+    ["$A/x/openapi-fetch", { kind: "ignore" }],
+    ["$A/node_modules/openapi-fetch/x", STEP],
+    ["$(npm bin)/openapi-typescript$(V)", STEP],
   ] as const)("decides the argument %j", ([text, expected]) => {
     expect(decisionOf(text, "argument")).toEqual(expected);
   });
@@ -77,7 +88,7 @@ describe("decide", () => {
     const text = "'openapi-typescript' a";
     const outer = sourceScript(text);
     const [quoted] = wordsOf(lexShell({ text }).tokens);
-    const derived = quoted && unquotedParts(text, quoted.parts, 0);
+    const derived = quoted && expandedParts(text, quoted.parts, 0);
     const script = derived && derivedScript(outer, derived, false);
     const [lexed] = script ? wordsOf(lexShell({ text: script.text }).tokens) : [];
     const word = script && lexed && bridgedWord(script, lexed);
@@ -146,7 +157,7 @@ describe("scriptFindings", () => {
     ]);
   });
 
-  it("reports each old name in text that is not read, by its run", () => {
+  it("reports each old name in text that is not read, by its word", () => {
     const found = scriptFindings(
       "a )\nx openapi-typescript;openapi-fetch xopenapi-fetch",
       () => "x",

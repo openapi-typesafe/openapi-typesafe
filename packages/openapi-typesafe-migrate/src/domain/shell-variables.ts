@@ -4,11 +4,12 @@ import {
   placedAssignments,
   setsKnownProgram,
 } from "./appended-assignments.js";
+import type { CommandReader } from "./command-readers.js";
 import { commandRoles } from "./command-roles.js";
 import { type FileVariables, runsGenerator, type VariableProgramUse } from "./file-variables.js";
 import { type WordExpansion, wholeWordExpansion, wordExpansions } from "./parameter-expansions.js";
 import { isArrayAssignment } from "./shell-assignments.js";
-import { type ShellCommand, type ShellWord, shellCommands } from "./shell-words.js";
+import type { ShellCommand, ShellWord } from "./shell-words.js";
 import {
   type ProgramDefinition,
   type VariableProgram,
@@ -53,12 +54,12 @@ function runsExpression(command: ShellCommand): boolean {
  * run decides, when a program of it is a workflow expression. The literals of the expression
  * are commands of the text too, so they must not make it the generator alone.
  */
-function textDefinition(name: string, text: string): ProgramDefinition {
+function textDefinition(name: string, text: string, reader: CommandReader): ProgramDefinition {
   const target = expandedName(text.trim());
   if (target !== undefined) {
     return { name, kind: "reference", target };
   }
-  const commands = shellCommands(text);
+  const commands = reader.commands(text);
   return commands.some(runsExpression)
     ? { name, kind: "run-time" }
     : { name, kind: "command", runsGenerator: commands.some(runsGenerator) };
@@ -69,8 +70,12 @@ function textDefinition(name: string, text: string): ProgramDefinition {
  * set: the word, or the variable's own value. The variable's value before the assignment, and
  * the value of an alternative's unset variable, come from outside the text: another program.
  */
-function expansionDefinitions(name: string, expansion: WordExpansion): ProgramDefinition[] {
-  const word = textDefinition(name, expansion.text);
+function expansionDefinitions(
+  name: string,
+  expansion: WordExpansion,
+  reader: CommandReader,
+): ProgramDefinition[] {
+  const word = textDefinition(name, expansion.text, reader);
   const isOutside = expansion.use === "alternative" || expansion.name === name;
   const variable: ProgramDefinition = isOutside
     ? { name, kind: "command", runsGenerator: false }
@@ -79,7 +84,10 @@ function expansionDefinitions(name: string, expansion: WordExpansion): ProgramDe
 }
 
 /** A definition as the programs it can set: references to variables, or commands. */
-function programDefinitions(definition: VariableDefinition): ProgramDefinition[] {
+function programDefinitions(
+  definition: VariableDefinition,
+  reader: CommandReader,
+): ProgramDefinition[] {
   const { name, value } = definition;
   if (definition.isAfterOutside === true) {
     return [{ name, kind: "run-time" }];
@@ -89,8 +97,8 @@ function programDefinitions(definition: VariableDefinition): ProgramDefinition[]
   }
   const expansion = wholeWordExpansion(value.trim());
   return expansion === undefined
-    ? [textDefinition(name, value)]
-    : expansionDefinitions(name, expansion);
+    ? [textDefinition(name, value, reader)]
+    : expansionDefinitions(name, expansion, reader);
 }
 
 /**
@@ -99,12 +107,17 @@ function programDefinitions(definition: VariableDefinition): ProgramDefinition[]
  * values of one name are read as one (a workflow, a job and a step `env`), since any of them can
  * reach a command.
  */
-export function shellVariables(definitions: readonly VariableDefinition[]): FileVariables {
+export function shellVariables(
+  definitions: readonly VariableDefinition[],
+  reader: CommandReader,
+): FileVariables {
   const values = new Map<string, string>();
   for (const { name, value } of definitions) {
     values.set(name, [values.get(name), value].filter((part) => part !== undefined).join(" "));
   }
-  const programs = variablePrograms(definitions.flatMap(programDefinitions));
+  const programs = variablePrograms(
+    definitions.flatMap((definition) => programDefinitions(definition, reader)),
+  );
   // A word that expands no variable has no name, so no definition (not even of "") matches it.
   const nameAt = (word: ShellWord): string | undefined => expandedName(word.raw);
   return {
@@ -116,7 +129,7 @@ export function shellVariables(definitions: readonly VariableDefinition[]): File
     referenceAt: (word) => {
       const name = nameAt(word);
       const value = name === undefined ? undefined : values.get(name);
-      return value === undefined ? undefined : { written: word.raw, value };
+      return value === undefined ? undefined : { written: word.raw, value, reader };
     },
   };
 }
@@ -155,15 +168,16 @@ function assignedByExpansions(commands: readonly ShellCommand[]): VariableDefini
 export function withShellAssignments(
   commands: readonly ShellCommand[],
   file: FileVariables,
+  reader: CommandReader,
 ): FileVariables {
   const placed = placedAssignments(commands);
   const assigned = placed.flatMap((entry): VariableDefinition[] => {
     const { assignment } = entry;
-    if (isArrayAssignment(assignment) || !setsKnownProgram(entry, placed)) {
+    if (isArrayAssignment(assignment) || !setsKnownProgram(entry, placed, reader)) {
       return [];
     }
     const { name, value } = assignment;
-    return appendsOwnGenerator(entry)
+    return appendsOwnGenerator(entry, reader)
       ? [{ name, value, isAfterOutside: true }]
       : [{ name, value, isAppended: isAfterValue(entry) }];
   });
@@ -171,7 +185,7 @@ export function withShellAssignments(
   if (definitions.length === 0) {
     return file;
   }
-  const own = shellVariables(definitions);
+  const own = shellVariables(definitions, reader);
   return {
     programAt: (program) => combinedUse(own.programAt(program), file.programAt(program)),
     referenceAt: (word) => own.referenceAt(word) ?? file.referenceAt(word),
@@ -186,8 +200,8 @@ const joinedProgram = (left: VariableProgram, right: VariableProgram): VariableP
  * What the word of an expansion runs as a command line: a workflow expression in it
  * (`${GEN:-${{ inputs.gen }}}`) is a value that the run decides, so it may be either.
  */
-function wordProgram(text: string): VariableProgram {
-  const commands = shellCommands(text);
+function wordProgram(text: string, reader: CommandReader): VariableProgram {
+  const commands = reader.commands(text);
   if (commands.some(runsExpression)) {
     return "generator-or-other";
   }
@@ -200,7 +214,11 @@ function wordProgram(text: string): VariableProgram {
  * variables of the text know or which comes from outside it. A variable that no definition the
  * tool reads sets may run the generator, as an unread `$GEN` may.
  */
-function expansionUse(word: ShellWord, variables: FileVariables): VariableProgramUse | undefined {
+function expansionUse(
+  word: ShellWord,
+  variables: FileVariables,
+  reader: CommandReader,
+): VariableProgramUse | undefined {
   const expansion = wholeWordExpansion(word.raw);
   if (expansion === undefined) {
     return undefined;
@@ -208,16 +226,17 @@ function expansionUse(word: ShellWord, variables: FileVariables): VariableProgra
   const programOf = (name: string): VariableProgram =>
     variables.programAt({ ...word, raw: `$${name}` })?.program ?? "generator-or-other";
   const target = expandedName(expansion.text.trim());
-  const own = target === undefined ? wordProgram(expansion.text) : programOf(target);
+  const own = target === undefined ? wordProgram(expansion.text, reader) : programOf(target);
   // An alternative gives its word only when the variable is set, and nothing else.
   const variable = expansion.use === "alternative" ? "other" : programOf(expansion.name);
   return { written: word.raw, program: joinedProgram(own, variable) };
 }
 
 /** The variables with the program words that are expansions with a word. */
-export function withWordExpansions(variables: FileVariables): FileVariables {
+export function withWordExpansions(variables: FileVariables, reader: CommandReader): FileVariables {
   return {
-    programAt: (program) => variables.programAt(program) ?? expansionUse(program, variables),
+    programAt: (program) =>
+      variables.programAt(program) ?? expansionUse(program, variables, reader),
     referenceAt: (word) => variables.referenceAt(word),
   };
 }

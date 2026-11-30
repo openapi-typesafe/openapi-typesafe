@@ -1,6 +1,6 @@
 import { shellAppends } from "../appended-assignments.js";
 import {
-  appendedValueFindings,
+  type AppendedValue,
   type Finding,
   type Locate,
   programArgumentFindings,
@@ -26,9 +26,9 @@ import {
   withWordExpansions,
 } from "../shell-variables.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import { wordSpanOf } from "../word-places.js";
 import { writtenFinding } from "../written-step-words.js";
 import { type Decision, decide, decideValue, type PolicyWord, type StepKind } from "./decide.js";
+import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import { unreadFindings } from "./unread-findings.js";
 
 /**
@@ -49,9 +49,9 @@ function decisionFinding(decision: Decision, word: ShellWord, locate: Locate): F
   if (decision.kind === "ignore") {
     return [];
   }
-  return [
-    { offset, manualStep: stepOf(decision.step, location, word), wordSpan: wordSpanOf(word) },
-  ];
+  // A step names the word by the Source from its first character to its last (ADR-048).
+  const wordSpan = { start: word.start, end: word.end };
+  return [{ offset, manualStep: stepOf(decision.step, location, word), wordSpan }];
 }
 
 /** The manual step of a step decision on a word. */
@@ -131,21 +131,46 @@ function invocationFindings(invocation: Invocation, locate: Locate, variables: F
   return [...found, ...otherWordFindings(invocation, handled, locate)];
 }
 
-/** What to migrate in a shell text, through the parser and the policy; `locate` names places. */
-export function scriptFindings(text: string, locate: Locate): ShellTextFindings {
+/**
+ * The flags of text appended to a variable's value, as arguments of the program the value runs.
+ * Its words that name an original package get steps as the words of its command do.
+ */
+function appendedFlagFindings(value: AppendedValue, locate: Locate, variables: FileVariables) {
+  const { words, program } = value;
+  const place = { offset: words[0]?.start ?? 0, use: program };
+  return program.program === "other"
+    ? []
+    : programArgumentFindings(words, place, locate, variables);
+}
+
+/** The findings of a shell text, each step naming its word by the Source. */
+export function scriptStepFindings(text: string, locate: Locate): Finding[] {
   const { invocations, unread } = findInvocations(text);
   const commands = invocations.map((invocation) => invocation.words);
-  const variables = withUnreadVariables(
-    withWordExpansions(withShellAssignments(commands, NO_VARIABLES)),
-  );
-  const shell = shellAppends(commands, variables);
+  const reader = PARSED_COMMAND_READER;
+  const assigned = withShellAssignments(commands, NO_VARIABLES, reader);
+  const variables = withUnreadVariables(withWordExpansions(assigned, reader));
+  const shell = shellAppends(commands, variables, reader);
   const kept = new Set(shell.commands);
+  const appended = shell.appended.flatMap((value) =>
+    appendedFlagFindings(value, locate, variables),
+  );
+  const flags = new Set(appended.map((finding) => finding.offset));
+  // The command of appended text has no program of its own: only its words are decided.
   const found = [
-    ...invocations
-      .filter((invocation) => kept.has(invocation.words))
-      .flatMap((invocation) => invocationFindings(invocation, locate, variables)),
-    ...shell.appended.flatMap((value) => appendedValueFindings(value, locate, variables)),
+    ...invocations.flatMap((invocation) =>
+      kept.has(invocation.words)
+        ? invocationFindings(invocation, locate, variables)
+        : otherWordFindings(invocation, flags, locate),
+    ),
+    ...appended,
     ...unreadFindings(unread, locate),
   ];
-  return textFindings(found.map((finding) => writtenFinding(finding, text)));
+  // Every step's word span runs from the word's first character in the Source to its last, so
+  // the step names the word as the Source writes it (ADR-048), never as a script joins it.
+  return found.map((finding) => writtenFinding(finding, text));
 }
+
+/** What to migrate in a shell text, through the parser and the policy; `locate` names places. */
+export const scriptFindings = (text: string, locate: Locate): ShellTextFindings =>
+  textFindings(scriptStepFindings(text, locate));

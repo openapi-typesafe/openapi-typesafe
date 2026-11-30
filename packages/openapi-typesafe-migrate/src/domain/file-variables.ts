@@ -1,3 +1,4 @@
+import type { CommandReader } from "./command-readers.js";
 import { commandRoles } from "./command-roles.js";
 import { packageReference } from "./old-package-words.js";
 import { GENERATOR_COMMAND } from "./package-names.js";
@@ -41,10 +42,14 @@ export interface VariableProgramUse {
   readonly program: VariableProgram;
 }
 
-/** A whole word that expands one variable the file sets: as written, and the value it gets. */
+/**
+ * A whole word that expands one variable the file sets: as written, the value it gets, and the
+ * reader that splits that value into words as the file's commands are split.
+ */
 export interface VariableReference {
   readonly written: string;
   readonly value: string;
+  readonly reader: CommandReader;
 }
 
 /**

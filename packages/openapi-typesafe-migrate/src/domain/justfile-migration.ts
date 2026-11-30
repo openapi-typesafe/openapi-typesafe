@@ -30,7 +30,12 @@ import { type ShebangRecipe, shebangRecipes } from "./just-shebang-recipes.js";
 import type { ManualStep } from "./migration-findings.js";
 import { namesOriginalPackage } from "./package-names.js";
 import { recipeLineCommands } from "./recipe-lines.js";
-import { type ShellCommand, type ShellWord, shellCommandsAt } from "./shell-words.js";
+import {
+  type ShellCommand,
+  type ShellWord,
+  SPLIT_COMMAND_READER,
+  shellCommandsAt,
+} from "./shell-words.js";
 import { applyTextEdits } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
 import {
@@ -261,7 +266,8 @@ function justfileVariables(
     referenceAt: (word) => {
       const name = nameAt(word);
       const value = name === undefined ? undefined : values.get(name);
-      return value === undefined ? undefined : { written: writtenAt(word), value };
+      const reader = SPLIT_COMMAND_READER;
+      return value === undefined ? undefined : { written: writtenAt(word), value, reader };
     },
   };
 }

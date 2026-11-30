@@ -2,7 +2,7 @@ import { packageReference } from "../old-package-words.js";
 import { GENERATOR_COMMAND } from "../package-names.js";
 import { programPath } from "../program-paths.js";
 import type { ScriptText } from "../shell-invocations/script-text.js";
-import type { LexedWord } from "../shell-lexer/word-parts.js";
+import type { LexedWord, WordPart } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
@@ -44,19 +44,20 @@ const OLD_NAME: Decision = { kind: "step", step: "old-name-in-command" };
 const PATH_SEPARATOR = "/";
 const BIN_FOLDER = "/.bin/";
 const OLD_PACKAGE_FOLDER = `node_modules/${GENERATOR_COMMAND}/`;
-
 const QUOTES: ReadonlySet<string> = new Set(["'", '"']);
 
 /**
- * The rename of the generator's name at the end of a program word, before its Windows suffix
- * and a closing quote, or undefined when quotes split the name: it has no one place to edit.
+ * The rename of the generator's name at the end of a program word, or undefined when quotes or
+ * escapes split it: it has no one place to edit. Only quotes and the Windows suffix may follow
+ * the name where it is written in one piece; else that piece is another part of a path
+ * (`a/openapi-typescript/node_modules/.bin/openapi-typescrip\t`).
  */
 function renameAtEnd(policy: PolicyWord, suffix: string): Decision | undefined {
   const { script, lexed } = policy;
   const raw = script.text.slice(lexed.span.start, lexed.span.end);
   const at = raw.lastIndexOf(GENERATOR_COMMAND);
-  const quote = raw.slice(at + GENERATOR_COMMAND.length + suffix.length);
-  if (at === -1 || (quote !== "" && !QUOTES.has(quote))) {
+  const tail = [...raw.slice(at + GENERATOR_COMMAND.length)].filter((char) => !QUOTES.has(char));
+  if (at === -1 || tail.join("") !== suffix) {
     return undefined;
   }
   const start = lexed.span.start + at;
@@ -109,6 +110,28 @@ export function decide(policy: PolicyWord, role: WordRole): Decision {
     return decided;
   }
   return piecesNameOldPackage(pieces) ? OLD_NAME : IGNORE;
+}
+
+/** The parts of a word before its first quote or expansion that never closes. */
+function partsBeforeUnclosed(parts: readonly WordPart[]): readonly WordPart[] {
+  const at = parts.findIndex(
+    (part) =>
+      part.kind !== "literal" && part.kind !== "escape" && part.kind !== "hole" && !part.isClosed,
+  );
+  return at === -1 ? parts : parts.slice(0, at);
+}
+
+/**
+ * Decides on a word in no role, as `decide` does on an argument: never a rename. A quote that
+ * never closes (`openapi-typescript' a`) has no end bash agrees on, so the text before it is
+ * decided too: a name glued to it gets a step.
+ */
+export function decideWord(script: ScriptText, lexed: LexedWord): Decision {
+  const before = partsBeforeUnclosed(lexed.parts);
+  const isOld = [lexed.parts, before].some((parts) =>
+    piecesNameOldPackage(wordPieces(script.text, parts)),
+  );
+  return isOld ? OLD_NAME : IGNORE;
 }
 
 /** Decides on the value of a variable passed to a program (`make GEN=openapi-typescript`). */

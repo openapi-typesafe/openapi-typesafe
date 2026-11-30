@@ -21,6 +21,12 @@ function shapeOf(text: string, command: Command): string {
       return `unread(${command.reason}) ${JSON.stringify(text.slice(command.span.start, command.span.end))}`;
     case "function":
       return `function ${text.slice(command.name.span.start, command.name.span.end)} { ${shapeOf(text, command.body)} }`;
+    case "for":
+      return command.keyword;
+    case "coproc": {
+      const name = command.name && text.slice(command.name.span.start, command.name.span.end);
+      return `coproc ${name ?? "-"} { ${shapeOf(text, command.body)} }`;
+    }
     default:
       return `${command.kind}`;
   }
@@ -79,6 +85,18 @@ describe("parseShell", () => {
     ["f() { a; }", ["function f { group }", "a"]],
     ["function g { a; }", ["function g { group }", "a"]],
     ["function h() ( a )", ["function h { subshell }", "a"]],
+    ["function h ( a )", ["function h { subshell }", "a"]],
+    ["select x in a b; do c; done", ["select", "c"]],
+    ["select x; do c; done", ["select", "c"]],
+    ["time -p a | b", ["a", "b"]],
+    ["time ! a", ["a"]],
+    ["time", []],
+    ["a | time b", ["a", "time b"]],
+    ["coproc a b", ["coproc - { a b }"]],
+    ["coproc n { a; }", ["coproc n { group }"]],
+    ["coproc n ( a )", ["coproc n { subshell }"]],
+    ["coproc a | b", ["coproc - { a }", "b"]],
+    ["echo time coproc select", ["echo time coproc select"]],
     ["! a | b", ["a", "b"]],
     ["!", []],
     ["X=1 Y=2", ["X=1 Y=2"]],
@@ -100,6 +118,9 @@ describe("parseShell", () => {
     ["case x esac", "case x esac"],
     ["case x in (a b) c;; esac", "case x in (a b) c;; esac"],
     ["function", "function"],
+    ["f(x)", "f(x)"],
+    ["f(\n{ a; }", "f(\n{ a; }"],
+    ["select", "select"],
     ["f() ( a", "f() ( a"],
     ["echo $((1\nnpx x", "echo $((1\nnpx x"],
   ])("gives the rest of %j from the line with the syntax error to Unread", ([text, unread]) => {
@@ -174,11 +195,14 @@ describe("parseShell", () => {
     expect(command?.kind === "simple" && command.redirects[0]?.heredoc?.body).toBeUndefined();
   });
 
-  it("stops past the depth limit and gives the rest to Unread", () => {
-    const depth = MAX_PARSE_DEPTH + 1;
+  // The limit is written out, so a change of MAX_PARSE_DEPTH breaks this test.
+  it.for([
+    [100, "a"],
+    [101, "unread(depth)"],
+  ] as const)("reads %i nested subshells up to the limit and no deeper", ([depth, last]) => {
     const text = `${"( ".repeat(depth)}a${" )".repeat(depth)}`;
 
-    expect(shapesOf(text).at(-1)).toMatch(/^unread\(depth\)/);
+    expect([MAX_PARSE_DEPTH, shapesOf(text).at(-1)?.split(" ")[0]]).toEqual([100, last]);
   });
 
   it("ends the Unread of a substitution's script at the end of its body", () => {

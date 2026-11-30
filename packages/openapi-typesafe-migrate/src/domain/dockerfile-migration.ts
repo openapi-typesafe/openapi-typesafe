@@ -18,13 +18,23 @@ import {
   dockerInstructions,
   escapeCharacter,
 } from "./dockerfile-instructions.js";
-import { dockerVariables, isVariableInstruction } from "./dockerfile-variables.js";
+import {
+  type DockerVariable,
+  dockerVariables,
+  isVariableInstruction,
+} from "./dockerfile-variables.js";
 import { containerCommand } from "./entrypoint-arguments.js";
+import type { FileVariables } from "./file-variables.js";
 import { inlineCode } from "./inline-code.js";
 import type { ManualStep } from "./migration-findings.js";
 import { shellScript } from "./shell-scripts.js";
 import { shellVariables } from "./shell-variables.js";
-import { placedCommands, type ShellCommand, type ShellWord } from "./shell-words.js";
+import {
+  placedCommands,
+  type ShellCommand,
+  type ShellWord,
+  SPLIT_COMMAND_READER,
+} from "./shell-words.js";
 import { applyTextEdits } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
 import { placedWord, rawText } from "./word-places.js";
@@ -188,6 +198,16 @@ const shellFormCommands = (instructions: readonly FormInstruction[]): ShellComma
     .flatMap(({ text }) => placedCommands(text));
 
 /**
+ * The variables of `ARG` and `ENV` as values that `$NAME` runs: a value that runs the generator
+ * is migrated where it is set, its flags where it is used.
+ */
+const variableValues = (variables: readonly DockerVariable[]): FileVariables =>
+  shellVariables(
+    variables.map(({ name, value }) => ({ name, value: value.text })),
+    SPLIT_COMMAND_READER,
+  );
+
+/**
  * Migrate the commands of a Dockerfile: exec-form arrays word by word, everything else as shell
  * text, with the values of `ARG` and `ENV` variables as commands that `$NAME` runs. Each finding
  * names its `file:line`.
@@ -204,12 +224,10 @@ export function migrateDockerfile(text: string, file: string): CommandMigration 
     ),
     locate,
   );
-  // A value that runs the generator is migrated where it is set, its flags where it is used.
   const variables = dockerVariables(instructions, escapeCharacter(text));
-  const definitions = variables.map(({ name, value }) => ({ name, value: value.text }));
   const values = variables.flatMap(({ value }) => placedCommands(value));
   const commands = [...shellFormCommands(instructions), ...values, ...exec.commands];
-  const found = commandWordFindings(commands, locate, shellVariables(definitions));
+  const found = commandWordFindings(commands, locate, variableValues(variables));
   // A shell script entrypoint gets the items of a CMD as arguments, and may pass their flags on.
   const entry = textFindings([
     ...entrypointCommandFindings(pairs, locate),

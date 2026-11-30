@@ -2,6 +2,7 @@ import type { DocumentString } from "./config-documents.js";
 import type { FileVariables } from "./file-variables.js";
 import { withInputDefaults } from "./input-defaults.js";
 import { shellVariables } from "./shell-variables.js";
+import { SPLIT_COMMAND_READER } from "./shell-words.js";
 import { type EnvironmentEntry, isInScope } from "./yaml-environment-entries.js";
 import { type VariableReferences, withVariableReferences } from "./yaml-environments.js";
 import { shellText } from "./yaml-shell-text.js";
@@ -44,6 +45,6 @@ export function scopedVariables({
   });
   return (value) => {
     const reaching = definitions.filter(({ entry }) => isInScope(value.path, entry));
-    return withInputDefaults(shellVariables(reaching), inputs);
+    return withInputDefaults(shellVariables(reaching, SPLIT_COMMAND_READER), inputs);
   };
 }

@@ -12,11 +12,12 @@ import type {
 import { parseShell } from "../shell-parser/shell-parser.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
-import { heredocScripts, type PipedCommand } from "./heredoc-script-texts.js";
+import { heredocExpansions, heredocScripts, type PipedCommand } from "./heredoc-script-texts.js";
 import { expansionScripts, type NestedScript, nestedScripts } from "./nested-scripts.js";
 import {
   bridgedWord,
   derivedScript,
+  holesWithin,
   placeOf,
   type ScriptText,
   sourceScript,
@@ -36,8 +37,13 @@ export interface Invocation {
   readonly words: ShellCommand;
 }
 
-/** Text the shell does not run, or that the tool does not read, placed in the Source. */
+/**
+ * Text the shell does not run, or that the tool does not read: where it is in its script, which
+ * the policy lexes to name its words, and where it is in the Source.
+ */
 export interface UnreadText {
+  readonly script: ScriptText;
+  readonly local: Span;
   readonly span: Span;
   readonly text: string;
   readonly reason: UnreadReason;
@@ -69,21 +75,30 @@ interface Found {
 
 function addUnread(found: Found, reading: Reading, span: Span, reason: UnreadReason): void {
   const text = reading.script.text.slice(span.start, span.end);
-  found.unread.push({ span: placeOf(reading.script, span), text, reason });
+  const { script } = reading;
+  found.unread.push({ script, local: span, span: placeOf(script, span), text, reason });
 }
 
 /** Reads a script inside a word or here-document, one level deeper. */
 function readNested(found: Found, reading: Reading, nested: NestedScript): void {
   const depth = reading.depth + 1;
   if (nested.kind === "part") {
-    const tokens = nestedTokens(reading.lexed, nested.part);
-    readTokens(found, { ...reading, depth }, tokens, nested.part.body);
-  } else if (nested.kind === "span") {
-    const lexed = lexShell({ text: reading.script.text, span: nested.span });
-    readTokens(found, { ...reading, lexed, depth }, lexed.tokens, nested.span);
+    const lexed = nested.lexed ?? reading.lexed;
+    const tokens = nestedTokens(lexed, nested.part);
+    readTokens(found, { ...reading, lexed, depth }, tokens, nested.part.body);
+  } else if (nested.kind === "span" || nested.kind === "words") {
+    const { span } = nested;
+    const holes = holesWithin(reading.script, span);
+    const lexed = lexShell({ text: reading.script.text, span, holes });
+    const deeper = { ...reading, lexed, depth };
+    if (nested.kind === "span") {
+      readTokens(found, deeper, lexed.tokens, span);
+    } else {
+      readWords(found, deeper, lexed.tokens, span);
+    }
   } else {
-    const script = derivedScript(reading.script, nested.derived, nested.isNamedInPlace);
-    const lexed = lexShell({ text: script.text });
+    const script = derivedScript(reading.script, nested.expanded, nested.isNamedInPlace);
+    const lexed = lexShell({ text: script.text, holes: script.holes });
     const syntax = new NestedSyntax(script.text, parseShell);
     readTokens(found, { script, lexed, depth, syntax }, lexed.tokens, {
       start: 0,
@@ -95,6 +110,22 @@ function readNested(found: Found, reading: Reading, nested: NestedScript): void 
 function readAll(found: Found, reading: Reading, scripts: readonly NestedScript[]): void {
   for (const nested of scripts) {
     readNested(found, reading, nested);
+  }
+}
+
+/**
+ * Reads the expansions in the words of a span that holds no commands (arithmetic, the body of a
+ * parameter expansion); past the depth limit, the span is unread.
+ */
+function readWords(found: Found, reading: Reading, tokens: readonly ShellToken[], span: Span) {
+  if (reading.depth > MAX_SCRIPT_DEPTH) {
+    addUnread(found, reading, span, "depth");
+    return;
+  }
+  for (const token of tokens) {
+    if (token.kind === "word") {
+      readAll(found, reading, expansionScripts(reading.script, token.parts));
+    }
   }
 }
 
@@ -119,12 +150,16 @@ function visitSimple(found: Found, reading: Reading, command: SimpleCommand): Sh
 }
 
 /** A command with lists inside it. */
-type CompoundCommand = Exclude<Command, { readonly kind: "simple" | "unread" | "function" }>;
+type CompoundCommand = Exclude<
+  Command,
+  { readonly kind: "simple" | "unread" | "function" | "coproc" }
+>;
 
 /** The scripts in words that a compound command expands: `for` items, `case` words. */
 function compoundWords(command: CompoundCommand): readonly LexedWord[] {
   if (command.kind === "for") {
-    return command.items;
+    // `for ((…))` has its arithmetic where a `for` has its name.
+    return [command.name, ...command.items];
   }
   return command.kind === "case"
     ? [command.subject, ...command.clauses.flatMap((clause) => clause.patterns)]
@@ -160,7 +195,7 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
     addUnread(found, reading, command.span, command.reason);
     return undefined;
   }
-  if (command.kind === "function") {
+  if (command.kind === "function" || command.kind === "coproc") {
     visitCommand(found, reading, command.body);
     return undefined;
   }
@@ -180,9 +215,8 @@ function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void
   let previous: PipedCommand | undefined;
   for (const command of pipeline.commands) {
     const current = { command, words: visitCommand(found, reading, command) };
-    for (const nested of heredocScripts(reading.script.text, current, previous)) {
-      readNested(found, reading, nested);
-    }
+    readAll(found, reading, heredocExpansions(reading.script, command));
+    readAll(found, reading, heredocScripts(reading.script, current, previous));
     previous = current;
   }
 }

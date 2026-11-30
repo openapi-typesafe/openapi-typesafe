@@ -25,6 +25,13 @@ export const DOUBLE_QUOTE_ESCAPES: ReadonlySet<string> = new Set([
   BACKSLASH,
   LINE_BREAK,
 ]);
+/** In the body of an unquoted here-document, a backslash escapes only these (POSIX 2.7.4). */
+export const HEREDOC_ESCAPES: ReadonlySet<string> = new Set([
+  DOLLAR,
+  BACKTICK,
+  BACKSLASH,
+  LINE_BREAK,
+]);
 
 /** Operators, the longer before the shorter that they start with (POSIX 2.10.1, and bash's). */
 export const OPERATORS: readonly string[] = [

@@ -1,4 +1,4 @@
-import type { LexedWord, WordPart } from "../shell-lexer/word-parts.js";
+import type { LexedWord, SingleQuotedPart, WordPart } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import {
   composeMaps,
@@ -25,24 +25,43 @@ export interface ScriptText {
    * the characters the shell joins.
    */
   readonly isNamedInPlace: boolean;
+  /**
+   * The expansions that the shell outside evaluates before this one reads the text, in order:
+   * holes, whose value the tool does not know. Quotes in the text keep a `$` literal only in
+   * the layer that takes them off, so a hole inside single quotes is still a hole.
+   */
+  readonly holes: readonly Span[];
 }
 
 export const sourceScript = (text: string): ScriptText => ({
   text,
   map: identityMap({ start: 0, end: text.length }),
   isNamedInPlace: true,
+  holes: [],
 });
+
+/** A text that a shell reads after the shell outside has expanded and unquoted it. */
+export interface ExpandedText {
+  readonly derived: DerivedText;
+  /** Where the expansions of the shell outside are in the derived text. */
+  readonly holes: readonly Span[];
+}
 
 /** A text derived from `outer`, whose map reads `outer.text`. */
 export const derivedScript = (
   outer: ScriptText,
-  derived: DerivedText,
+  expanded: ExpandedText,
   isNamedInPlace: boolean,
 ): ScriptText => ({
-  text: derived.text,
-  map: composeMaps(outer.map, derived.map),
+  text: expanded.derived.text,
+  map: composeMaps(outer.map, expanded.derived.map),
   isNamedInPlace: isNamedInPlace && outer.isNamedInPlace,
+  holes: expanded.holes,
 });
+
+/** The holes of a script inside `span`, for a lexer that reads only that span. */
+export const holesWithin = (script: ScriptText, span: Span): Span[] =>
+  script.holes.filter((hole) => hole.start >= span.start && hole.end <= span.end);
 
 /** Where a span of a script is in the Source: from its first character to after its last. */
 export function placeOf(script: ScriptText, span: Span): Span {
@@ -64,35 +83,80 @@ function copyEscape(builder: DerivedTextBuilder, text: string, span: Span): void
   }
 }
 
-/** Copies the parts of a word as the shell reads them after quote removal. */
-function copyUnquoted(builder: DerivedTextBuilder, text: string, parts: readonly WordPart[]) {
+/** A derived text being built, and the holes copied into it so far. */
+interface ExpandingText {
+  readonly builder: DerivedTextBuilder;
+  readonly holes: Span[];
+}
+
+/**
+ * Copies an expansion as written, as a hole: the shell outside replaces it with a value the tool
+ * does not know before the shell that reads the derived text sees it.
+ */
+function copyHole(expanding: ExpandingText, span: Span): void {
+  const start = expanding.builder.length;
+  expanding.builder.copy(span.start, span.end);
+  expanding.holes.push({ start, end: expanding.builder.length });
+}
+
+/** Copies the body of single quotes: its text, and the holes that make or just fill in it. */
+function copySingleQuoted(expanding: ExpandingText, part: SingleQuotedPart): void {
+  let copied = part.body.start;
+  for (const hole of part.holes) {
+    expanding.builder.copy(copied, hole.span.start);
+    copyHole(expanding, hole.span);
+    copied = hole.span.end;
+  }
+  expanding.builder.copy(copied, part.body.end);
+}
+
+/** Copies parts as the shell reads them after expansion and quote removal. */
+function copyUnquoted(expanding: ExpandingText, text: string, parts: readonly WordPart[]): void {
   for (const part of parts) {
-    if (part.kind === "escape") {
-      copyEscape(builder, text, part.span);
+    if (part.kind === "literal") {
+      expanding.builder.copy(part.span.start, part.span.end);
+    } else if (part.kind === "escape") {
+      copyEscape(expanding.builder, text, part.span);
     } else if (part.kind === "single-quoted") {
-      builder.copy(part.body.start, part.body.end);
+      copySingleQuoted(expanding, part);
     } else if (part.kind === "double-quoted") {
-      copyUnquoted(builder, text, part.parts);
+      copyUnquoted(expanding, text, part.parts);
+    } else if (part.kind === "array-list") {
+      // The words of an array list are read as a command line, with their own expansions.
+      expanding.builder.copy(part.span.start, part.span.end);
     } else {
-      // An expansion stays as written: the shell that reads the derived text expands it.
-      builder.copy(part.span.start, part.span.end);
+      copyHole(expanding, part.span);
     }
   }
 }
 
-/** The parts of a word from `from` (an offset of the text) on, as the shell reads them. */
-export function unquotedParts(text: string, parts: readonly WordPart[], from: number): DerivedText {
-  const builder = new DerivedTextBuilder(text, from);
+/**
+ * Parts from `from` (an offset of the text) on, as the shell reads them: the value of a word
+ * after quote removal, or the body of an unquoted here-document, with the expansions as holes.
+ */
+export function expandedParts(
+  text: string,
+  parts: readonly WordPart[],
+  from: number,
+): ExpandedText {
+  const expanding: ExpandingText = { builder: new DerivedTextBuilder(text, from), holes: [] };
   const after = parts.filter((part) => part.span.end > from);
   const [first, ...rest] = after;
   if (first?.kind === "literal" && first.span.start < from) {
-    builder.copy(from, first.span.end);
-    copyUnquoted(builder, text, rest);
+    expanding.builder.copy(from, first.span.end);
+    copyUnquoted(expanding, text, rest);
   } else {
-    copyUnquoted(builder, text, after);
+    copyUnquoted(expanding, text, after);
   }
-  return builder.build();
+  return { derived: expanding.builder.build(), holes: expanding.holes };
 }
+
+/** The value of a word from `from` on, after quote removal. */
+export const unquotedParts = (
+  text: string,
+  parts: readonly WordPart[],
+  from: number,
+): DerivedText => expandedParts(text, parts, from).derived;
 
 /**
  * A lexed word as the readers of command roles and variables see it (shell-word-parts.ts): its

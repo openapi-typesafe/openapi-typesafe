@@ -1,7 +1,8 @@
 import type { AppendedValue } from "./argument-findings.js";
+import type { CommandReader } from "./command-readers.js";
 import { type FileVariables, runsGenerator, type VariableProgramUse } from "./file-variables.js";
 import { assignmentValue, type ShellAssignment, shellAssignments } from "./shell-assignments.js";
-import { placedCommands, type ShellCommand } from "./shell-words.js";
+import type { ShellCommand } from "./shell-words.js";
 import { type AppendedPlace, appendedPlace } from "./variable-programs.js";
 
 /**
@@ -45,12 +46,16 @@ interface ShellAppend {
  * The appended text of an assignment, its words placed where they are written, also in a value
  * of several parts (`G+=" -it "$X`), whose characters each have their place in the text.
  */
-function shellAppend(assignment: ShellAssignment, variables: FileVariables): ShellAppend {
+function shellAppend(
+  assignment: ShellAssignment,
+  variables: FileVariables,
+  reader: CommandReader,
+): ShellAppend {
   const at = assignment.word.start;
   const written = `$${assignment.name}`;
   const found = variables.programAt({ raw: written, value: written, start: at, end: at });
   const program: VariableProgramUse = found ?? { written, program: "generator-or-other" };
-  const [command] = appendedText(assignment);
+  const [command] = appendedText(assignment, reader);
   return { value: { words: command ?? [], program }, command };
 }
 
@@ -73,13 +78,15 @@ export const isOwnGeneratorCommand = (
 ): boolean => place === "after-outside" && command !== undefined && runsGenerator(command);
 
 /** The commands that the appended text of an assignment holds, placed where they are written. */
-function appendedText(assignment: ShellAssignment): ShellCommand[] {
-  return placedCommands(assignmentValue(assignment));
+function appendedText(assignment: ShellAssignment, reader: CommandReader): ShellCommand[] {
+  return reader.placedCommands(assignmentValue(assignment));
 }
 
 /** Whether an assignment appends a command that runs the generator to a value from outside. */
-export const appendsOwnGenerator = ({ assignment, place }: PlacedAssignment): boolean =>
-  isOwnGeneratorCommand(place, appendedText(assignment)[0]);
+export const appendsOwnGenerator = (
+  { assignment, place }: PlacedAssignment,
+  reader: CommandReader,
+): boolean => isOwnGeneratorCommand(place, appendedText(assignment, reader)[0]);
 
 /**
  * Whether an assignment says what its variable's program may be: one that sets a value, and any
@@ -91,22 +98,24 @@ export const appendsOwnGenerator = ({ assignment, place }: PlacedAssignment): bo
 export function setsKnownProgram(
   placed: PlacedAssignment,
   all: readonly PlacedAssignment[],
+  reader: CommandReader,
 ): boolean {
   const chain = all
     .slice(0, all.indexOf(placed) + 1)
     .filter((earlier) => earlier.assignment.name === placed.assignment.name);
-  return chain.some((part) => part.place !== "after-outside" || appendsOwnGenerator(part));
+  return chain.some((part) => part.place !== "after-outside" || appendsOwnGenerator(part, reader));
 }
 
 /** The appended values of a shell text, read as the arguments after their variables. */
 export function shellAppends(
   commands: readonly ShellCommand[],
   variables: FileVariables,
+  reader: CommandReader,
 ): ShellAppends {
   const appends = placedAssignments(commands)
     .filter(isAfterValue)
-    .filter((placed) => !appendsOwnGenerator(placed))
-    .map(({ assignment }) => shellAppend(assignment, variables));
+    .filter((placed) => !appendsOwnGenerator(placed, reader))
+    .map(({ assignment }) => shellAppend(assignment, variables, reader));
   const taken = new Set(appends.flatMap(({ command }) => (command === undefined ? [] : [command])));
   const isTaken = (command: ShellCommand): boolean =>
     [...taken].some(
