@@ -10,6 +10,7 @@ import { backquoteScript } from "../shell-lexer/backquote-scripts.js";
 import { type LexedScript, lexShell, spanTokens } from "../shell-lexer/shell-lexer.js";
 import type { ShellToken, WordPart } from "../shell-lexer/word-parts.js";
 import { decideWord } from "./decide.js";
+import { wholeWordSpan } from "./step-words.js";
 
 /**
  * Text that bash does not run (after a syntax error) or that the tool does not read (past the
@@ -53,17 +54,23 @@ function partRuns(run: TokenRun, parts: readonly WordPart[]): TokenRun[] {
   });
 }
 
+/** How a step of unread text is placed: the report's place of an offset, and the Source. */
+interface StepPlace {
+  readonly locate: Locate;
+  readonly source: string;
+}
+
 /** The step of one word of unread text, if the policy gives it one; named by the Source. */
-function wordStep(run: TokenRun, token: ShellToken, locate: Locate): Finding[] {
+function wordStep(run: TokenRun, token: ShellToken, place: StepPlace): Finding[] {
   if (token.kind !== "word") {
     return [];
   }
   if (decideWord(run.script, token).kind !== "step") {
     return [];
   }
-  const wordSpan = placeOf(run.script, token.span);
-  const location = locate(wordSpan.start);
-  const word = run.script.text.slice(token.span.start, token.span.end);
+  const wordSpan = wholeWordSpan(place.source, placeOf(run.script, token.span));
+  const location = place.locate(wordSpan.start);
+  const word = place.source.slice(wordSpan.start, wordSpan.end);
   const manualStep = { kind: "old-name-in-command", location, word } as const;
   return [{ offset: wordSpan.start, manualStep, wordSpan }];
 }
@@ -81,12 +88,12 @@ function nestedRuns(run: TokenRun, token: ShellToken): TokenRun[] {
  * with a step names its nested texts too, so they are not read again: the steps never overlap,
  * and the text they name together is never longer than the unread text.
  */
-function unreadSteps(unread: UnreadText, locate: Locate): Finding[] {
+function unreadSteps(unread: UnreadText, place: StepPlace): Finding[] {
   const found: Finding[] = [];
   const pending = [spanRun(unread.script, unread.local)];
   for (let run = pending.pop(); run !== undefined; run = pending.pop()) {
     for (const token of run.tokens) {
-      const steps = wordStep(run, token, locate);
+      const steps = wordStep(run, token, place);
       found.push(...steps);
       pending.push(...(steps.length === 0 ? nestedRuns(run, token) : []));
     }
@@ -94,6 +101,9 @@ function unreadSteps(unread: UnreadText, locate: Locate): Finding[] {
   return found;
 }
 
-/** The steps of the texts that are not read. */
-export const unreadFindings = (unread: readonly UnreadText[], locate: Locate): Finding[] =>
-  unread.flatMap((text) => unreadSteps(text, locate));
+/** The steps of the texts that are not read, in the Source `source`. */
+export const unreadFindings = (
+  unread: readonly UnreadText[],
+  locate: Locate,
+  source: string,
+): Finding[] => unread.flatMap((text) => unreadSteps(text, { locate, source }));

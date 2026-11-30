@@ -26,9 +26,9 @@ import {
   withWordExpansions,
 } from "../shell-variables.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import { writtenFinding } from "../written-step-words.js";
 import { type Decision, decide, decideValue, type PolicyWord, type StepKind } from "./decide.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
+import { sourceNamedFinding } from "./step-words.js";
 import { unreadFindings } from "./unread-findings.js";
 
 /**
@@ -164,11 +164,9 @@ export function scriptStepFindings(text: string, locate: Locate): Finding[] {
         : otherWordFindings(invocation, flags, locate),
     ),
     ...appended,
-    ...unreadFindings(unread, locate),
+    ...unreadFindings(unread, locate, text),
   ];
-  // Every step's word span runs from the word's first character in the Source to its last, so
-  // the step names the word as the Source writes it (ADR-048), never as a script joins it.
-  return found.map((finding) => writtenFinding(finding, text));
+  return found.map((finding) => sourceNamedFinding(finding, text));
 }
 
 /** What to migrate in a shell text, through the parser and the policy; `locate` names places. */
