@@ -100,6 +100,15 @@ const ignoredCase = (size: number) =>
 const nestedCase = (size: number) =>
   stepsOf({ "gen.sh": `${'"$('.repeat(size)}npx openapi-typescript a.yaml${')"'.repeat(size)}\n` });
 
+/**
+ * Substitutions in the words of parameter expansions nested in one another (`${x:-$(…)}`): the
+ * syntax check reads each substitution once, however many levels look into it.
+ */
+const nestedWordCase = (size: number) =>
+  stepsOf({
+    "gen.sh": `${"${x:-$(".repeat(size)}npx openapi-typescript a.yaml${")}".repeat(size)}\n`,
+  });
+
 /** The growth case of each reader, by its name. */
 export const READER_GROWTH_CASES: Readonly<Record<string, (size: number) => Promise<number>>> = {
   ...Object.fromEntries(
@@ -107,4 +116,5 @@ export const READER_GROWTH_CASES: Readonly<Record<string, (size: number) => Prom
   ),
   "an ignored file": ignoredCase,
   "nested substitutions of a shell script": nestedCase,
+  "substitutions in nested parameter words of a shell script": nestedWordCase,
 };

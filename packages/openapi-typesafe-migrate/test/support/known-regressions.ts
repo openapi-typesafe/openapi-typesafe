@@ -73,8 +73,8 @@ const anyLine = (pattern: RegExp) => (change: DecisionChange) =>
 
 /** An expansion glued before a name, after a `/`: `/opt/bin/$(V)openapi-typescript`. */
 const GLUED_BEFORE_RE = new RegExp(`/["']*(?:${EXPANSION_PATTERN}["']*)+openapi-`);
-/** An expansion glued after a name, before a `/`: the name is then a folder's. */
-const GLUED_FOLDER_RE = new RegExp(`openapi-[\\w-]*${EXPANSION_PATTERN}+/`);
+/** An expansion glued after a name, before a `/` (quotes between): the name is a folder's. */
+const GLUED_FOLDER_RE = new RegExp(`openapi-[\\w-]*(?:${EXPANSION_PATTERN}["']*)+/`);
 const LOST = { was: "renamed", now: "nothing" } as const;
 const REPORT_LOST = { was: "reported", now: "nothing" } as const;
 const MAKE_KINDS: readonly FuzzKind[] = ["recipe", "oneshell", "eval", "nested", "define"];
@@ -102,11 +102,12 @@ export const KNOWN_REGRESSIONS: readonly KnownRegression[] = [
   {
     name: "known regression (step 4): a folder name glued to an expansion is not reported",
     rootCause:
-      "an old package's folder is found as `/openapi-typescript/` in the word's text, so a " +
-      "folder whose name has an expansion glued to it (`openapi-typescript$(MV)/x`) is " +
-      "missed; ADR-015 reports a path through an old package's folder, on parts",
+      "an old package's folder is found as `/openapi-typescript/` in the word's text, and " +
+      "the policy of step 2 reads `openapi-typescript$(MV)/x` as a path under a folder, so a " +
+      "folder whose name has an expansion glued to it is missed in a recipe and in a script; " +
+      "ADR-015 reports a path through an old package's folder, on parts",
     step: 4,
-    kinds: MAKE_KINDS,
+    kinds: [...MAKE_KINDS, "script"],
     isAbout: anyLine(GLUED_FOLDER_RE),
     witness: fuzzWitness(
       "eval",
@@ -130,13 +131,13 @@ export const KNOWN_REGRESSIONS: readonly KnownRegression[] = [
     ),
   },
   {
-    name: "known regression (step 4): a case in a substitution of eval text is only reported",
+    name: "known regression (step 4): a case in a substitution of a recipe is misread",
     rootCause:
-      "the old reader ends a `$(` of eval text at the `)` of a `case` pattern, so the " +
-      "generator after it is outside any command it can rename; the structure scan reads " +
-      "case patterns",
+      "the old reader ends a `$(` of a recipe or eval text at the `)` of a `case` pattern, so " +
+      "the generator after it is outside any command it can rename, and a path in it is " +
+      "lost; the structure scan reads case patterns",
     step: 4,
-    kinds: ["eval", "define"],
+    kinds: MAKE_KINDS,
     isAbout: anyLine(/\$+\(case /),
     witness: fuzzWitness(
       "eval",

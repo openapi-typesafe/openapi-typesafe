@@ -13,6 +13,8 @@ import {
   NOISE_LINES,
   picker,
   QUOTES,
+  SCRIPT_BLOCK_WRAPPERS,
+  SCRIPT_LINE_WRAPPERS,
 } from "./shell-grammar.js";
 
 /**
@@ -114,11 +116,20 @@ const isBalanced = (line: string): boolean => line.split("(").length === line.sp
 const piecesOf = (kind: FuzzKind, pieces: readonly string[]): readonly string[] =>
   kind === "nested" ? pieces.filter(isBalanced) : pieces;
 
+/** The structures a kind puts the generator command in, of one line or of several. */
+function wrappersOf(kind: FuzzKind, isBlock: boolean): readonly string[] {
+  const shared = isBlock ? BLOCK_WRAPPERS : LINE_WRAPPERS;
+  if (kind !== "script") {
+    return shared;
+  }
+  return [...shared, ...(isBlock ? SCRIPT_BLOCK_WRAPPERS : SCRIPT_LINE_WRAPPERS)];
+}
+
 /** The generator command in a structure: one of a line, or of several lines for a whole kind. */
 function generatorCommand(random: Random, kind: FuzzKind): string {
   const command = `${random.pick(LAUNCHERS)}${generatorWord(random, kind)} a.yaml -it`;
   const isBlock = WHOLE_KINDS.has(kind) && random.chance(0.25);
-  const wrapper = random.pick(piecesOf(kind, isBlock ? BLOCK_WRAPPERS : LINE_WRAPPERS));
+  const wrapper = random.pick(piecesOf(kind, wrappersOf(kind, isBlock)));
   return wrapper.replace("CMD", () => command);
 }
 

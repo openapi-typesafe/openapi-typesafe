@@ -10,7 +10,7 @@
 {"kind":"script","index":9,"decision":"reported","words":["${V}openapi-typescript@1"]}
 {"kind":"script","index":10,"decision":"nothing","words":[]}
 {"kind":"script","index":11,"decision":"nothing","words":[]}
-{"kind":"script","index":12,"decision":"nothing","words":[]}
+{"kind":"script","index":12,"decision":"reported","words":["'/opt/bin/$((1+2))openapi-typescript'"]}
 {"kind":"script","index":13,"decision":"reported","words":["$V''openapi-typescript"]}
 {"kind":"script","index":14,"decision":"nothing","words":[]}
 {"kind":"script","index":15,"decision":"nothing","words":[]}
@@ -31,7 +31,7 @@
 {"kind":"script","index":30,"decision":"nothing","words":[]}
 {"kind":"script","index":31,"decision":"nothing","words":[]}
 {"kind":"script","index":32,"decision":"reported","words":["./node_modules/.bin/$(echo b)/openapi-typescript"]}
-{"kind":"script","index":33,"decision":"nothing","words":[]}
+{"kind":"script","index":33,"decision":"reported","words":["'$V''openapi-typescript$(npm bin)'"]}
 {"kind":"script","index":34,"decision":"nothing","words":[]}
 {"kind":"script","index":35,"decision":"reported","words":["openapi-typescript${V}"]}
 {"kind":"script","index":36,"decision":"nothing","words":[]}
@@ -49,7 +49,7 @@
 {"kind":"script","index":48,"decision":"nothing","words":[]}
 {"kind":"script","index":49,"decision":"nothing","words":[]}
 {"kind":"script","index":50,"decision":"nothing","words":[]}
-{"kind":"script","index":51,"decision":"reported","words":["openapi-typescript/x"]}
+{"kind":"script","index":51,"decision":"nothing","words":[]}
 {"kind":"script","index":52,"decision":"renamed","words":[]}
 {"kind":"script","index":53,"decision":"reported","words":["./node_modules/.bin/`v`openapi-typescript"]}
 {"kind":"script","index":54,"decision":"nothing","words":[]}
@@ -79,14 +79,14 @@
 {"kind":"script","index":78,"decision":"nothing","words":[]}
 {"kind":"script","index":79,"decision":"reported","words":["./node_modules/.bin/openapi-typescript$(echo b)@1"]}
 {"kind":"script","index":80,"decision":"nothing","words":[]}
-{"kind":"script","index":81,"decision":"reported","words":["\"openapi-typescript$"]}
+{"kind":"script","index":81,"decision":"reported","words":["\"openapi-typescript$(V)\""]}
 {"kind":"script","index":82,"decision":"nothing","words":[]}
 {"kind":"script","index":83,"decision":"nothing","words":[]}
 {"kind":"script","index":84,"decision":"nothing","words":[]}
 {"kind":"script","index":85,"decision":"nothing","words":[]}
 {"kind":"script","index":86,"decision":"renamed","words":[]}
 {"kind":"script","index":87,"decision":"nothing","words":[]}
-{"kind":"script","index":88,"decision":"nothing","words":[]}
+{"kind":"script","index":88,"decision":"reported","words":["${V}openapi-typescript"]}
 {"kind":"script","index":89,"decision":"nothing","words":[]}
 {"kind":"script","index":90,"decision":"nothing","words":[]}
 {"kind":"script","index":91,"decision":"reported","words":[]}

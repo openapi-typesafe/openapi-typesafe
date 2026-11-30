@@ -1,14 +1,12 @@
 import { findInvocations } from "../../src/domain/shell-invocations/invocation-finder.js";
-import type { WordPart } from "../../src/domain/shell-lexer/word-parts.js";
 import { knownRegression } from "./known-regressions.js";
-import type { BoundaryContext } from "./lexer-shadow.js";
-import { allParts } from "./lexer-shadow.js";
 import {
   isListedFixture,
   MAKE_FALSE_POSITIVES,
   MAKE_UNVERIFIED_GAINS,
 } from "./make-oracle-cases.js";
 import type { FuzzKind } from "./shell-fuzz.js";
+import { allParts } from "./word-part-lists.js";
 
 /**
  * The differences that a rule decides on purpose (ADR-048); each entry names the rule it follows
@@ -18,7 +16,6 @@ import type { FuzzKind } from "./shell-fuzz.js";
  *   (known-regressions.ts) or unexplained, unless GNU make confirms that rc.16 was wrong there:
  *   `MAKE_FALSE_POSITIVE_RULE`, keyed to each such case and checked by make in the oracle job.
  *   Make answers runs, does not run or unknown; an unknown answer never makes a change intended.
- * - `LEXER_BOUNDARY_RULES`: word boundaries of the new lexer that differ from the old reader's.
  * The broken fuzz properties of the current readers are in known-misses.ts.
  */
 
@@ -97,6 +94,21 @@ const isInSyntaxUnread = (change: DecisionChange): boolean =>
       unread.reason === "syntax" && change.newWords.some((word) => unread.text.includes(word)),
   );
 
+/** Where bash evaluates a substitution that rc.16 did not read: arithmetic, subscripts, `select`. */
+const EVALUATED_PLACE_RE = /\(\(|\$\{\w+\[|\bselect\b[^\n]*\$\(/;
+/** An unquoted here-document whose body holds a substitution. */
+const UNQUOTED_HEREDOC_RE = /<<-?[A-Za-z_]\w*\r?\n[\s\S]*?(?:\$\(|`)/;
+
+/**
+ * Whether a shell script gains a decision where bash evaluates a substitution that rc.16 did not
+ * read. The key only: the oracle check runs bash on it.
+ */
+const readsEvaluatedSubstitution = (change: DecisionChange): boolean =>
+  change.old !== "renamed" &&
+  change.new !== "nothing" &&
+  (change.kind === "script" || SHELL_SCRIPT_RE.test(change.path)) &&
+  (EVALUATED_PLACE_RE.test(change.text) || UNQUOTED_HEREDOC_RE.test(change.text));
+
 /** The rules that change a decision against rc.16 on purpose, each keyed to a word or line. */
 const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => boolean])[] = [
   [
@@ -107,6 +119,7 @@ const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => bool
     "ADR-048: bash runs nothing of a line with a syntax error, nor after it: Unread gets a step",
     isInSyntaxUnread,
   ],
+  ["ADR-048: the visitor reads every substitution that bash evaluates", readsEvaluatedSubstitution],
   [
     "ADR-048: a just recipe with a shell shebang is read line by line until step 3",
     (change) =>
@@ -175,78 +188,6 @@ export function explainDecisionChange(change: DecisionChange): string {
   return rule ?? knownRegression(change)?.name ?? UNEXPLAINED;
 }
 
-const HEREDOC_OPERATORS: ReadonlySet<string> = new Set(["<<", "<<-"]);
-/** The rule whose differences bash -n must confirm: the text is unclosed to bash too. */
-export const UNCLOSED_OPENER_RULE: Rule =
-  "ADR-048: an opener that nothing closes runs to the end of its text";
-const wordText = ({ text, word }: BoundaryContext): string =>
-  word === undefined ? "" : text.slice(word.span.start, word.span.end);
-const partsOf = (context: BoundaryContext): WordPart[] => allParts(context.word?.parts ?? []);
-const bodyText = (context: BoundaryContext, part: WordPart): string =>
-  "body" in part ? context.text.slice(part.body.start, part.body.end) : "";
-const substBodies = (context: BoundaryContext): string[] =>
-  partsOf(context)
-    .filter((part) => part.kind === "subst")
-    .map((part) => bodyText(context, part));
-const CONTINUATION_RE = /\\\r?\n/;
-const COMMENT_RE = /(?:^|\s)#/;
-
-/** The rules that make a word boundary of the new lexer differ from the old reader's. */
-const LEXER_BOUNDARY_RULES: readonly (readonly [Rule, (context: BoundaryContext) => boolean])[] = [
-  [
-    UNCLOSED_OPENER_RULE,
-    (context) =>
-      partsOf(context).some((part) => "isClosed" in part && !part.isClosed) ||
-      (context.token?.kind === "heredoc-bodies" && !context.token.isClosed),
-  ],
-  [
-    "ADR-048: the structure scan reads case patterns, so their ) closes no $(",
-    (context) =>
-      substBodies(context).some((body) => /\bcase\b/.test(body)) ||
-      /\$\(\s*case\b/.test(context.oldWord),
-  ],
-  [
-    "ADR-048: a here-document delimiter is a word of its command (POSIX 2.7.4)",
-    ({ previous }) => previous?.kind === "operator" && HEREDOC_OPERATORS.has(previous.operator),
-  ],
-  [
-    "ADR-048: a line continuation inside a word joins it (POSIX 2.2.1)",
-    (context) => CONTINUATION_RE.test(wordText(context)) || CONTINUATION_RE.test(context.oldWord),
-  ],
-  [
-    "ADR-048: a # comment inside $(…) ends at its line break, not at a )",
-    (context) =>
-      substBodies(context).some((body) => COMMENT_RE.test(body)) ||
-      /\$\([^)]*?(?:^|\s)#/m.test(context.oldWord),
-  ],
-  [
-    "ADR-048: a process substitution <(…) or >(…) is one part of its word",
-    (context) => partsOf(context).some((part) => part.kind === "subst" && part.isProcess),
-  ],
-  [
-    "ADR-048: in $'…' a backslash escapes the quote",
-    (context) =>
-      partsOf(context).some((part) => part.kind === "single-quoted" && part.isAnsiC) ||
-      /\$'/.test(context.oldWord),
-  ],
-  [
-    `ADR-048: quotes inside \${…} pair on their own, also inside double quotes`,
-    (context) =>
-      partsOf(context).some(
-        (part) => part.kind === "param" && /["']/.test(bodyText(context, part)),
-      ) || /\$\{[^}]*["']/.test(context.oldWord),
-  ],
-];
-
-/** The rule that explains a word boundary that differs from the old reader, or UNEXPLAINED. */
-export const lexerBoundaryRule = (context: BoundaryContext): string =>
-  LEXER_BOUNDARY_RULES.find(([, explains]) => explains(context))?.[0] ?? UNEXPLAINED;
-
-/** The names of the rules of `LEXER_BOUNDARY_RULES`. */
-export const LEXER_BOUNDARY_RULE_NAMES: readonly Rule[] = LEXER_BOUNDARY_RULES.map(
-  ([rule]) => rule,
-);
-
 /** The names of the rules of `DECISION_RULES`. */
 export const DECISION_RULE_NAMES: readonly Rule[] = DECISION_RULES.map(([rule]) => rule);
 
@@ -256,9 +197,33 @@ export interface ScriptChange extends DecisionChange {
 }
 
 const CASE_IN_SUBSTITUTION_RE = /\$\(\s*case\s/;
-/** A `$` that a backslash keeps literal, or a single-quoted name with a `$` or backquote. */
+/** A `$` that a backslash keeps literal. */
 const LITERAL_DOLLAR_RE = /\\\$/;
-const SINGLE_QUOTED_EXPANSION_RE = /'[^']*(?:[$`][^']*openapi-|openapi-[^']*[$`])[^']*'/;
+const QUOTED_EXPANSION_RE = /[$`]/;
+/** A line that starts with a command of bash that rc.16 read as a program. */
+const BASH_COMMAND_RE = /^\s*(?:coproc|time|select|function\s+\w+\s*\()/m;
+
+/**
+ * Whether single quotes that this shell takes off hold a name with a `$` or backquote in them:
+ * no layer outside fills it, so the `$` is literal. A hole in single quotes (an expansion of a
+ * shell outside, `sh -c "npx 'a$V'"`) is no such quote.
+ */
+function hasLiteralQuotedExpansion(text: string): boolean {
+  return findInvocations(text).invocations.some(({ script, lexed }) =>
+    lexed.some((word) =>
+      allParts(word.parts).some((part) => {
+        const body =
+          part.kind === "single-quoted" ? script.text.slice(part.body.start, part.body.end) : "";
+        return (
+          part.kind === "single-quoted" &&
+          part.holes.length === 0 &&
+          QUOTED_EXPANSION_RE.test(body) &&
+          GENERATOR_NAME_RE.test(body)
+        );
+      }),
+    ),
+  );
+}
 
 /** The rules that make the parser and policy of step 2 decide a text differently, keyed. */
 const SCRIPT_RULES: readonly (readonly [Rule, (change: ScriptChange) => boolean])[] = [
@@ -281,7 +246,12 @@ const SCRIPT_RULES: readonly (readonly [Rule, (change: ScriptChange) => boolean]
     (change) =>
       change.new === "nothing" &&
       (change.oldWords.some((word) => LITERAL_DOLLAR_RE.test(word)) ||
-        SINGLE_QUOTED_EXPANSION_RE.test(change.text)),
+        hasLiteralQuotedExpansion(change.text)),
+  ],
+  ["ADR-048: the visitor reads every substitution that bash evaluates", readsEvaluatedSubstitution],
+  [
+    "ADR-048: the parser reads the commands of bash: coproc, time, select, function f ( … )",
+    (change) => change.new === "renamed" && BASH_COMMAND_RE.test(change.text),
   ],
 ];
 

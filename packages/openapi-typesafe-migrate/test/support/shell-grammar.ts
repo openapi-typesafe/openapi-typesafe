@@ -151,6 +151,34 @@ export const LINE_WRAPPERS = [
   `A=(CMD); "\${A[@]}"`,
   "X=$(CMD)",
 ];
+/**
+ * Structures of a shell script around the generator command (ADR-048 step 2 review): a script
+ * that another shell reads after this one expands it, and every place where bash evaluates a
+ * substitution, arithmetic too. Make and just texts keep the shared lists above.
+ */
+export const SCRIPT_LINE_WRAPPERS = [
+  'sh -c "CMD"',
+  "sh -c 'CMD'",
+  'eval "CMD"',
+  'x="CMD"; eval "$x"',
+  "(( x = $(CMD) ))",
+  "((x=`CMD`))",
+  "echo $(( $(CMD) + 1 ))",
+  "for (( i=$(CMD); i<1; i++ )); do :; done",
+  "if (( $(CMD) )); then :; fi",
+  `echo \${a[$(CMD)]}`,
+  "a[$(CMD)]=1",
+  "select x in $(CMD); do break; done <<< 1",
+  "time -p CMD",
+  "coproc CMD; wait",
+  "function f ( CMD ); f",
+];
+/** Structures of several lines of a shell script around the generator command. */
+export const SCRIPT_BLOCK_WRAPPERS = [
+  "cat <<EOF\n$(CMD)\nEOF",
+  "sh <<EOF\nCMD\nEOF",
+  "cat <<EOF | bash\nCMD\nEOF",
+];
 /** Structures of several lines around the generator command. */
 export const BLOCK_WRAPPERS = [
   "cat <<EOF | sh\nCMD\nEOF",

@@ -8,12 +8,13 @@ import type { ShellToken } from "../../src/domain/shell-lexer/word-parts.js";
 
 /** Words that a parser reads as syntax: reserved words (POSIX 2.4) and the braces of a group. */
 const PARSER_WORDS: ReadonlySet<string> = new Set(
-  "if then else elif fi case in esac do done while until for function select ! { } [[ ]]".split(
+  "if then else elif fi case in esac do done while until for function select ! { } [[ ]] time coproc".split(
     " ",
   ),
 );
 const REDIRECTION_RE = /^[<>]/;
 const IO_NUMBER_RE = /^\d+$/;
+const TIME_POSIX_FORMAT = "-p";
 
 /** The spans (`start:end`) of the words that unbash finds, or undefined when it cannot parse. */
 export function unbashWords(text: string): string[] | undefined {
@@ -57,5 +58,17 @@ export function isParserWord(text: string, tokens: readonly ShellToken[], index:
     next?.kind === "operator" &&
     next.span.start === token?.span.end &&
     REDIRECTION_RE.test(next.operator);
-  return PARSER_WORDS.has(word) || isIoNumber;
+  const previous = tokens[index - 1];
+  const isTimeFormat =
+    word === TIME_POSIX_FORMAT &&
+    previous?.kind === "word" &&
+    text.slice(previous.span.start, previous.span.end) === "time";
+  return PARSER_WORDS.has(word) || isIoNumber || isTimeFormat || isArithmeticCommand(word, token);
 }
+
+/** Whether a word is bash's arithmetic command `((…))`, which a parser reads as no word. */
+const isArithmeticCommand = (word: string, token: ShellToken | undefined): boolean =>
+  word.startsWith("((") &&
+  token?.kind === "word" &&
+  token.parts.length === 1 &&
+  token.parts[0]?.kind === "arith";
