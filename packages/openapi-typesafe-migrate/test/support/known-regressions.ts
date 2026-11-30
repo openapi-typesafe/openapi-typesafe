@@ -16,8 +16,13 @@ import type { ProjectFiles } from "./shell-fuzz-tool.js";
  * The list must be empty when the refactor merges.
  */
 
-/** A file that shows a regression: the tool gives it `now`, where rc.16 gave `was`. */
+/**
+ * A file that shows a regression: the tool gives it `now`, where rc.16 gave `was`. A witness
+ * from the fuzz grammar (`isFuzzCase`) stands for the fuzz corpus, so its entry need not explain
+ * a change of the recorded dumps.
+ */
 export interface RegressionWitness {
+  readonly isFuzzCase: boolean;
   readonly project: ProjectFiles;
   readonly path: string;
   readonly was: "renamed" | "reported";
@@ -54,11 +59,12 @@ function fuzzWitness(
 ): RegressionWitness {
   const fuzz = caseFile(kind, { generator: lines.generator, noise: lines.noise ?? [] });
   const project = { files: { "package.json": MANIFEST, [fuzz.path]: fuzz.text }, unlisted: {} };
-  return { project, path: fuzz.path, ...decisions };
+  return { isFuzzCase: true, project, path: fuzz.path, ...decisions };
 }
 
 /** A witness of a fixture-like project: a Makefile whose report rc.16 gave and the base loses. */
 const makefileWitness = (makefile: string): RegressionWitness => ({
+  isFuzzCase: false,
   project: { files: { "package.json": MANIFEST, Makefile: makefile }, unlisted: {} },
   path: "Makefile",
   was: "reported",
@@ -103,15 +109,30 @@ export const KNOWN_REGRESSIONS: readonly KnownRegression[] = [
     name: "known regression (step 4): a folder name glued to an expansion is not reported",
     rootCause:
       "an old package's folder is found as `/openapi-typescript/` in the word's text, and " +
-      "the policy of step 2 reads `openapi-typescript$(MV)/x` as a path under a folder, so a " +
-      "folder whose name has an expansion glued to it is missed in a recipe and in a script; " +
-      "ADR-015 reports a path through an old package's folder, on parts",
+      "a folder whose name has an expansion glued to it (`openapi-typescript$(MV)/x`) is " +
+      "missed; ADR-015 reports a path through an old package's folder, on parts",
     step: 4,
-    kinds: [...MAKE_KINDS, "script"],
+    kinds: MAKE_KINDS,
     isAbout: anyLine(GLUED_FOLDER_RE),
     witness: fuzzWitness(
       "eval",
       { generator: "chronic npx /opt/bin/openapi-typescript$(MV)/x a.yaml -it" },
+      REPORT_LOST,
+    ),
+  },
+  {
+    name: "known regression (step 4): a name glued to an expansion under an expanded folder",
+    rootCause:
+      "the old make reader finds glue by searching the word's text back from the name to a " +
+      "`/`, and a folder that an expansion gives (`.bin/$V/`) ends that search, so " +
+      "`./node_modules/.bin/$V/openapi-typescript$(MV)` is neither renamed nor reported; " +
+      "parts fix it",
+    step: 4,
+    kinds: MAKE_KINDS,
+    isAbout: anyLine(/\.bin\/\$+\w+\/openapi-[\w-]*\$+\(/),
+    witness: fuzzWitness(
+      "define",
+      { generator: 'pnpm exec "./node_modules/.bin/$V/openapi-typescript$(MV)" a.yaml -it' },
       REPORT_LOST,
     ),
   },

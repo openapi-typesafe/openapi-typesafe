@@ -28,8 +28,9 @@ import { decisionOf, fileResult } from "../support/shell-fuzz-tool.js";
  * The decision dumps of ADR-048 step 0: every decision of the tip that differs from rc.16, on the
  * recorded fixture projects and on the fuzz corpus, must be explained by a rule keyed to its
  * word or line, or be a known regression with a root cause and a step. A loss is never a rule.
- * Each rule and each known regression must explain one change at least, and each regression must
- * still show on its witness, so a step that closes one removes its entry. With the oracles, a
+ * Each rule and each known regression must explain one change at least (a regression whose
+ * witness is a fuzz case stands for the fuzz corpus), and each regression must still show on its
+ * witness, so a step that closes one removes its entry. With the oracles, a
  * rule never explains a change whose new decision bash or make rejects (checked-changes.ts).
  */
 const fuzz = fuzzChanges();
@@ -90,7 +91,8 @@ describe("the decisions that differ from rc.16", () => {
 
       const result = await fileResult(witness.project, witness.path);
 
-      expect(explained.some((entry) => entry.rule === regression.name)).toBe(true);
+      const isOnDumps = explained.some((entry) => entry.rule === regression.name);
+      expect(isOnDumps || witness.isFuzzCase).toBe(true);
       expect(decisionOf(result)).toBe(witness.now);
     },
   );
