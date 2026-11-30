@@ -207,7 +207,8 @@ stages, so the first switch and the first deletion are in step 2:
    a whole file. A rule that says the new output is the shell's is checked by an oracle (unbash
    for word boundaries, `bash -n` for an unclosed opener).
 2. The production path switches to the new code.
-3. The old code is deleted in the same step.
+3. The old code that no later reader uses is deleted in the same step; old code shared with the
+   readers of later steps is deleted with the last of them.
 4. An independent review round checks the step before the next one starts.
 
 ### Step 2 as built
@@ -216,29 +217,47 @@ Shell scripts, husky hooks and the command strings of package.json, Deno, Nx, li
 simple-git-hooks configs (`migrateCommand`, `migrateCommandLines` in `script-migration.ts`) read
 through the new path:
 
-- `shell-parser/`: a recursive-descent parser for the POSIX subset above. Bash runs nothing of a
-  line with a syntax error, nor after it, so the rest of the text from that line is one
-  `Unread` node; an opener that nothing closes is such an error, and so is nesting past
-  `MAX_PARSE_DEPTH`. Bash parses `$(…)` and `<(…)` with their line, also inside quotes,
+- `shell-parser/`: a recursive-descent parser for the POSIX subset above and the commands of
+  bash that run commands: `select`, `time [-p]`, `coproc [name]` and `function f ( … )`. Bash
+  runs nothing of a line with a syntax error, nor after it, so the rest of the text from that
+  line is one `Unread` node; an opener that nothing closes is such an error, and so is nesting
+  past `MAX_PARSE_DEPTH`. Bash parses `$(…)` and `<(…)` with their line, also inside quotes,
   `${…}` and `$((…))`, so a syntax error there stops that line (`nested-syntax.ts`, each
   substitution read once); a backquote's script and a here-document body are parsed only when
   they run. `NAME=(…)` stands only before the command name or after a declaration builtin.
   `parser-oracles.test.ts` checks the parser against `bash -n` (a syntax error exactly where
   bash rejects the text) and unbash (every word it finds) on the fuzz scripts.
-- `shell-invocations/`: the InvocationFinder. It visits each simple command and reads the scripts
-  inside its words once, as the old reader did: a substitution's body (the same tokens), a
-  backquote script and an unquoted here-document that a shell runs (derived texts that take
-  escapes off, whose words are named in place), the `-c` word of a shell, a quoted command line
-  that is not the program word, an assignment that holds a command line, and the word of
-  `${NAME:-word}`. Past `MAX_SCRIPT_DEPTH` a script is unread.
+- `shell-invocations/`: the InvocationFinder. It visits each simple command and every
+  substitution that bash evaluates: in words, assignments, redirection targets, `case` words and
+  patterns, `for` and `select` items, arithmetic (`$((…))`, `((…))`, `for ((…))`), the body of a
+  parameter expansion (`${a[$(…)]}`, `${x#$(…)}`) and every unquoted here-document body, also
+  of `cat`. It reads the scripts inside words once: a substitution's body (the same tokens), a
+  backquote script, an unquoted here-document that a shell runs, the `-c` word of a shell, a
+  quoted command line that is not the program word, an assignment that holds a command line,
+  and the word of `${NAME:-word}`. A script that a shell reads after this one expanded and
+  unquoted it is a derived text (`expandedParts`) whose `holes` are the expansions of the shell
+  outside: the inner lexer reads each as a Hole, also inside single quotes, since those quotes
+  keep `$` literal only for the shell that takes them off. Past `MAX_SCRIPT_DEPTH` a script is
+  unread.
 - `shell-policy/`: `decide(word, role)` reads glue on word pieces (text and expansions after
-  quote removal): an expansion glued to the name in the last path segment makes a program that
-  is never renamed and gets a step; single quotes and a backslash keep `$` literal. Each run of
-  unread text that names an original package gets a step. The role tables, the flag findings and
-  the variable reading stay shared with the readers of later steps.
+  quote removal, a Hole an expansion too) and on their path segments, never on masked text: an
+  expansion glued to the name in the last path segment makes a program that is never renamed
+  and gets a step. Unread text is lexed, without the parser, and every word in it at any depth
+  gets `decideWord`, so a word that names an original package gets a step. A quote that never
+  closes has no end bash agrees on, so `decideWord` also decides the parts before it
+  (`` `openapi-typescript' a` `` gets a step). A word with a step
+  names its nested text too, so steps never overlap. Every step names its word as
+  `Source.slice(span)`, from the word's first character to its last. The variable and append
+  rules take a `CommandReader`: this path passes the parser's (`parsed-commands.ts`), so it
+  never calls the old splitter `shellCommands` nor `unmigratedWordFindings`.
 
-The old decision paths (`programFindings` of command-migration.ts and `unmigratedWordFindings`)
-still serve the YAML, Dockerfile, justfile and make readers, so they stay until step 4; the
+Step 2 deleted the old `migrateCommand` and `migrateCommandLines` path (`migrateShellText` of
+command-migration.ts), the run scan of unread text, `topLevelWords` and the boundary shadow of
+step 1. What the readers of later steps still use stays until the last of them moves: decision
+path A (`shellTextFindings` and `programFindings` of command-migration.ts) and decision path B
+(`unmigratedWordFindings`) serve the YAML, Dockerfile, justfile (step 3) and make (step 4)
+readers and are deleted in step 4; the splitter `shellCommands`, with `placedCommands` and
+`SPLIT_COMMAND_READER`, also serves the ignored-file reader and is deleted in step 5. The
 Dockerfile reads its escaped scripts with the old reader until step 3. The shadow test
 (`script-shadow.test.ts`) compares the two paths on the fuzz scripts of two seeds and on the
 fixture scripts and command strings: every changed decision has a step 2 rule of

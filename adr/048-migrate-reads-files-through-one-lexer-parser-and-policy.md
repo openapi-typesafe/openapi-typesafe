@@ -45,7 +45,9 @@ binary. Dependency names in manifests and catalogs and imports in source files k
 structured edits through the JSON, YAML and TypeScript parsers behind ports.
 
 The readers of commands are replaced, behind the public API, by one model and seven layers. The old code
-stays the oracle until each step switches its path, and each step deletes the code it replaces.
+stays the oracle until each step switches its path. Each step deletes the old code that no
+reader uses after its switch; code that the readers of later steps still use is deleted with the
+last of them, and the step table names that step.
 
 ### Model
 
@@ -116,8 +118,9 @@ CLI. Step 0 builds the tests and oracles. Step 1 runs the new lexer in shadow mo
 production path calls it. In steps 2 to 5 the new path first runs in shadow mode in the tests,
 next to the old one; their differences must equal the list in
 `test/support/intended-differences.ts`, where each entry names the rule it follows and is keyed
-to the word or line it explains. Then the path is switched and the old code of that path is
-deleted in the same step, so the first switch and the first deletion are in step 2. A decision
+to the word or line it explains. Then the path is switched, and the old code that only that path used is
+deleted in the same step, so the first switch and the first deletion are in step 2; old code that
+readers of later steps still use goes with the last of them. A decision
 of rc.16 that is lost (renamed or reported to nothing) is never on that list: when the base of
 the refactor already has it, it is a known regression (`test/support/known-regressions.ts`)
 with its root cause, a witness and the step that closes it, and that list is empty at merge.
@@ -142,7 +145,7 @@ the new decision: with the oracles, such a change is a known miss or a bug
 |---|---|---|
 | 0 | this ADR; fuzz grammar with `case`, here-documents and `\| sh`, functions, subshells, `{ }` groups, arrays, `.ONESHELL`, shebang just recipes, nested define and eval, glued forms, escaped `"\$(…)"`, CRLF, unclosed openers; pinned oracles; decision dumps of rc.16 and the tip; one growth case per opener per front-end | the new `${` growth case fails on the tip |
 | 1 | Span, SourceMap, structure index, lexer with part trees, in shadow mode | word boundaries equal the old ones except the listed differences; linear (blocks and native work); mutation-checked |
-| 2 | parser, visitor, policy for `.sh`, `package.json`, deno and nx, husky; decision paths A and B no longer decide for these readers (their code goes with the last reader that uses it, step 4) | shadow diff equals the list; fuzz against bash 5 and unbash |
+| 2 | parser, visitor, policy for `.sh`, `package.json`, deno and nx, husky. Deleted: the old `migrateCommand` and `migrateCommandLines` path, the run scan of unread text, `topLevelWords` and the step 1 boundary shadow. Decision paths A (`shellTextFindings`, `programFindings`) and B (`unmigratedWordFindings`) no longer decide for these readers and are deleted in step 4 with the make reader, their last user; the splitter `shellCommands` (`placedCommands`, `SPLIT_COMMAND_READER`) is deleted in step 5 with the ignored-file reader | shadow diff equals the list; fuzz against bash 5 and unbash |
 | 3 | YAML, Compose, Dockerfile and just as EmbeddedScript; padding and span repairs deleted | the same, and the CI and Compose fixtures |
 | 4 | make AST, recipes as EmbeddedScript, `.ONESHELL`, eval as expand and parse | GNU make parity, make fuzz, joined sources; memory and growth no worse than now |
 | 5 | ignored files on the same lexer and policy; masks, `decisionValue`, heuristics and JSON deduplication deleted; ADR-015 amended | listed and ignored parity; no dead code |
@@ -194,8 +197,9 @@ for make on top of the kept modules). Checked on npm on 2026-11-29:
 
 ## Consequences
 
-- Until step 5, two readers live side by side; each step deletes what it replaces, so the
-  package does not grow for long.
+- Until step 5, two readers live side by side; each step deletes the old code that no later
+  reader uses, and shared old code goes with its last reader, so the package does not grow for
+  long.
 - The fuzz grammar now writes forms that the current readers get wrong; those cases are listed
   in `test/support/known-misses.ts` as known misses of the old reader, each keyed to the
   generator command or noise line that shows it and with the step that removes it, and a
