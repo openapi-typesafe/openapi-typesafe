@@ -17,8 +17,8 @@
     "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
-    "@tanstack/react-query": "5.106.1",
-    "@types/react": "19.3.0",
+    "@tanstack/react-query": "5.108.4",
+    "@types/react": "19.3.3",
     "openapi-typesafe-fetch": "workspace:*",
     "openapi-typesafe-helpers": "workspace:*",
     "openapi-typesafe-react-query": "workspace:*",
