@@ -154,7 +154,28 @@ last of them, and the step table names that step.
    (`{ …; } > g.sh`, `f() { …; } > g.sh`, `{ …; } | cat > g.sh`); an `exec` anywhere else or
    to a descriptor of its own may send it anywhere, so it may run. A shell
    run whose file word is more than plain text (`sh g*.sh`, `sh "$f"`, `source $n.sh`,
-   `sh $(ls)`, `find -exec sh {}`, `xargs sh`) may run every written file. Every other place in the Source that names the variable, file or function is
+   `sh $(ls)`, `find -exec sh {}`, `xargs sh`) may run every written file.
+   The destination analysis may only conclude "safe" when it is certain. Any uncertainty (a
+   conflict, an unknown, a file that a program may read on its own) means "not proven safe",
+   so a step; each case follows this rule, not a special case of its own:
+   - A file that a program reads on its own as config or hooks runs what is written to it,
+     though no command names it: any path under `.git/`, `.gitattributes`, `.gitconfig`,
+     `.npmrc`, `.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.envrc` (the list and the
+     reason for each are in `data-destinations.ts`). The program reads it as config, not as a
+     script, so every old name written there gets a step. A Makefile or `package.json` that
+     the script writes is read by the readers of those files.
+   - A process substitution is never a plain file: `tee >(sh)` sends its input to `sh`, and
+     the text of `<(writer)` goes where the program that reads it gives its input
+     (`cat <(…) | sh` runs it, `wc -l <(…)` drops it).
+   - After a branch, a loop, a group or `&&`/`||`, an `exec` may or may not have run, so the
+     output after it goes to either place (`exec > g.sh; if …; then exec > /dev/null; fi`
+     still writes to `g.sh`); either of two files, or a file and a program, may run.
+   - Output and error are a table of two descriptors that the redirections of the compounds,
+     functions and commands around a command change in bash's order, from the outside in:
+     `{ echo "$x" >&2; } 2>&1 | sh` and `f 2>&1 | sh` or `f |& sh` (a body that writes to its
+     error) run `$x`, while `{ echo "$x"; } 2>&1 >/dev/null | sh` and
+     `>/dev/null 2>&1 | sh` do not. A descriptor of its own (`>&3`) may lead anywhere.
+   Every other place in the Source that names the variable, file or function is
    not proven safe, so it gives the step: `cd`, `mv` of a folder, a variable program or file
    name (`$g | sh`, `F=g.sh; sh "$F"`), `trap`, `${!n}`, `${y:=…}`, `${x%…}`, an array copy,
    a function argument, `for c in "${a[@]}"`. Exact sinks stay exact where that is cheap:

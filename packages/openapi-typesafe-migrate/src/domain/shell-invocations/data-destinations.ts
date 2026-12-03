@@ -3,7 +3,6 @@ import type { Redirect } from "../shell-parser/shell-ast.js";
 import { SHELLS } from "../shell-scripts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { ConsumerKind } from "./data-sinks.js";
-import { processParts } from "./data-sinks.js";
 
 /**
  * Where the output of a command goes, read from the AST (ADR-048, the second-shell fallback):
@@ -25,75 +24,44 @@ export const OUTPUT: Destination = { kind: "output" };
 
 /** The key of a file, by its name as written, without quotes and a leading `./`. */
 export const fileKey = (name: string): string =>
-  `file:${name.replace(QUOTES_RE, "").replace(HERE_RE, "")}`;
+  `${FILE_PREFIX}${name.replace(QUOTES_RE, "").replace(HERE_RE, "")}`;
+const FILE_PREFIX = "file:";
 /** The key of the output of a function. */
 export const functionKey = (name: string): string => `function:${name}`;
+/** The key of what a function writes to its error, which a caller may send to a program. */
+export const functionErrorKey = (name: string): string => `function-error:${name}`;
 /** The key of a variable's value. */
 export const variableKey = (name: string): string => `variable:${name}`;
 
 const QUOTES_RE = /["']/g;
-const HERE_RE = /^(?:\.\/)+/;
-const OUTPUT_OPERATORS: ReadonlySet<string> = new Set([">", ">>", ">|", "&>", "&>>"]);
-const DUPLICATE = ">&";
-const STDOUT = "1";
-/** The files where output reaches no program, and the output itself. */
-const DROPPED_FILES: ReadonlySet<string> = new Set(["/dev/null", "/dev/stderr", "/dev/tty"]);
-const SAME_FILES: ReadonlySet<string> = new Set(["/dev/stdout", "/dev/fd/1"]);
-/** `>&2` sends output to the error, `>&-` closes it. */
-const DROPPED_DESCRIPTORS: ReadonlySet<string> = new Set(["2", "-"]);
-const BLANK_RE = /[ \t]/;
-const DIGIT_RE = /\d/;
-
+const GIT_FOLDER = ".git";
 /**
- * The descriptor a redirection is for: the digits before its operator (`2>`), else the output.
- * The parser keeps the operator without them, so they are read from the text before it.
+ * Files that a program reads on its own, as config or hooks, without the script naming them to
+ * it: a text written there may run though no command of the script runs the file.
+ * - `.git/…`: hooks run on `git commit`, and `.git/config` sets pagers, diff drivers, aliases.
+ * - `.gitattributes`, `.gitconfig`: diff and merge drivers and filters that git runs.
+ * - `.npmrc`: `script-shell` and `node-options`, which npm uses for every script.
+ * - `.bashrc`, `.bash_profile`, `.profile`, `.zshrc`: what a login or interactive shell sources.
+ * - `.envrc`: what direnv runs when the folder is entered.
+ * A Makefile or package.json that the script writes is read by the readers of those files.
  */
-function descriptorOf(source: string, redirect: Redirect): string {
-  let at = redirect.target.span.start;
-  while (at > 0 && BLANK_RE.test(source[at - 1] ?? "")) {
-    at -= 1;
-  }
-  const end = at - redirect.operator.length;
-  let start = end;
-  while (start > 0 && DIGIT_RE.test(source[start - 1] ?? "")) {
-    start -= 1;
-  }
-  return start === end ? STDOUT : source.slice(start, end);
-}
+const IMPLICIT_FILES: ReadonlySet<string> = new Set([
+  ".gitattributes",
+  ".gitconfig",
+  ".npmrc",
+  ".bashrc",
+  ".bash_profile",
+  ".profile",
+  ".zshrc",
+  ".envrc",
+]);
 
-/** Where one redirection of the output sends it; undefined for one that keeps it where it is. */
-function redirectDestination(source: string, redirect: Redirect): Destination | undefined {
-  const text = source.slice(redirect.target.span.start, redirect.target.span.end);
-  const name = text.replace(QUOTES_RE, "");
-  if (redirect.operator === DUPLICATE) {
-    // A descriptor of its own (`>&3`, `>&"${COPROC[1]}"`) may lead to a shell.
-    return name === STDOUT ? undefined : DROPPED_DESCRIPTORS.has(name) ? NONE : RUN;
-  }
-  if (processParts(redirect.target.parts).length > 0) {
-    return RUN;
-  }
-  if (SAME_FILES.has(name)) {
-    return undefined;
-  }
-  return DROPPED_FILES.has(name) ? NONE : { kind: "key", key: fileKey(text) };
+/** Whether a file key names a file that a program reads on its own, as config or hooks. */
+export function isImplicitlyRead(key: string): boolean {
+  const segments = key.slice(FILE_PREFIX.length).split(PATH_SEPARATOR);
+  return segments.includes(GIT_FOLDER) || IMPLICIT_FILES.has(segments.at(-1) ?? "");
 }
-
-/** Where the redirections of a command send its output; undefined when none does. */
-export function outputDestination(
-  source: string,
-  redirects: readonly Redirect[],
-): Destination | undefined {
-  let destination: Destination | undefined;
-  for (const redirect of redirects) {
-    const isOutput = OUTPUT_OPERATORS.has(redirect.operator) || redirect.operator === DUPLICATE;
-    // `&>` has no descriptor before it, so it reads as the output's, which it sends too.
-    if (isOutput && descriptorOf(source, redirect) === STDOUT) {
-      destination = redirectDestination(source, redirect) ?? destination;
-    }
-  }
-  return destination;
-}
-
+const HERE_RE = /^(?:\.\/)+/;
 /** Where the output of a command goes that a consumer of the kind `kind` reads. */
 export function through(kind: ConsumerKind, after: Destination): Destination {
   switch (kind) {

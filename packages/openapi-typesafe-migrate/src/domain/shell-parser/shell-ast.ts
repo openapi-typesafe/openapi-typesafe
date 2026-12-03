@@ -126,6 +126,8 @@ export type Command =
 /** `[!] command [| command]...`. */
 export interface Pipeline {
   readonly commands: readonly Command[];
+  /** Whether each command is joined to the next by `|&`, which pipes its error too. */
+  readonly errorPipes?: readonly boolean[];
 }
 
 /** Pipelines joined by `&&` and `||`. */

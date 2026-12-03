@@ -147,6 +147,12 @@ describe("the plain parts of a word", () => {
     ["\\$(b)", ["\\$(b)"]],
     ['"\\"$(b)"', ['"\\"', '"']],
     ["$(a)$(b)", ["", "", ""]],
+    // A process substitution is a command, not a file name; in double quotes it is plain text.
+    [">(sh)", ["", ""]],
+    ["a<(b)c", ["a", "c"]],
+    ['"<(b)"', ['"<(b)"']],
+    // An unclosed one runs to the end of the word, as an unclosed `$(` does.
+    ["<(b", ["", ""]],
   ] as const)("finds that %j has the plain parts %j", ([raw, parts]) => {
     const word = { start: 10, end: 10 + raw.length, value: raw, raw };
     const spans = plainParts(word);

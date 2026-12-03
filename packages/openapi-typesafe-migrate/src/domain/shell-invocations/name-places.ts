@@ -1,5 +1,6 @@
 import { BACKSLASH, type ShellWord, substitutionEnd } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
+import { processSubstitutionEnd } from "../substitution-scan.js";
 
 /**
  * The places in a Source that name a variable, a function or a file: every word of the text is
@@ -63,7 +64,7 @@ export function plainParts(word: ShellWord): Span[] {
   const parts: Span[] = [];
   let [from, index, isDouble] = [0, 0, false];
   while (index < raw.length) {
-    const end = substitutionEnd(raw, index);
+    const end = substitutionEnd(raw, index) ?? processEnd(raw, index, isDouble);
     if (end !== undefined) {
       parts.push({ start: word.start + from, end: word.start + index });
       [from, index] = [end, end];
@@ -75,6 +76,10 @@ export function plainParts(word: ShellWord): Span[] {
   parts.push({ start: word.start + from, end: word.start + raw.length });
   return parts;
 }
+
+/** The end of a process substitution at `index` (`<(…)`), a command, not a file name. */
+const processEnd = (raw: string, index: number, isDouble: boolean): number | undefined =>
+  isDouble ? undefined : processSubstitutionEnd(raw, index);
 
 /** The index after the character at `index`, or after a single-quoted part or an escape. */
 function plainStep(raw: string, index: number, isDouble: boolean): number {

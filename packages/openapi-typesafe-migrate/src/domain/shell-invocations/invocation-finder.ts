@@ -13,35 +13,34 @@ import type {
 } from "../shell-parser/shell-ast.js";
 import { parseShell } from "../shell-parser/shell-parser.js";
 import type { ShellCommand } from "../shell-word-parts.js";
-import { sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import { compoundLists, compoundWords } from "./compound-commands.js";
 import { runFileKeys, variableKey } from "./data-destinations.js";
 import { outputTargets } from "./data-safety.js";
 import { dataHoles, inputHoles } from "./data-sinks.js";
 import { pipelineData } from "./data-texts.js";
+import type { Descriptors } from "./descriptors.js";
 import {
+  addFilled,
   emptyFound,
-  expandedVariable,
   type Found,
   type FoundInvocations,
-  flowContext,
   foundInvocations,
-  hasRedirects,
-  ownOutput,
-  pipelineOutputs,
   type Reading,
 } from "./found-invocations.js";
 import { heredocExpansions, heredocScripts, type PipedCommand } from "./heredoc-script-texts.js";
 import { itemValues } from "./literal-words.js";
-import {
-  type DerivedScript,
-  expansionScripts,
-  heldNames,
-  type NestedScript,
-  nestedScripts,
-} from "./nested-scripts.js";
+import { expansionScripts, heldNames, type NestedScript, nestedScripts } from "./nested-scripts.js";
 import { joinedText, setsXpgEcho, textSpan } from "./producer-texts.js";
+import {
+  flowContext,
+  functionBody,
+  hasRedirects,
+  nestedReading,
+  outsideOf,
+  pipelineTables,
+  processInputs,
+} from "./reading-flow.js";
 import { bridgedWord, derivedScript, holesWithin, placeOf, sourceScript } from "./script-text.js";
 import { inputScriptHoles } from "./second-shells.js";
 import { pipelineWritten, retagged } from "./written-texts.js";
@@ -75,37 +74,19 @@ function addUnread(found: Found, reading: Reading, span: Span, reason: UnreadRea
   found.unread.push({ script, local: span, span: placeOf(script, span), text, reason });
 }
 
-/**
- * The holes of a derived text, at their place in the script it is derived from, with what runs
- * that text and the variable each hole expands (`$x`), so an eval of `$x` runs `x`'s value.
- */
-function addFilled(found: Found, reading: Reading, nested: DerivedScript): void {
-  const { expanded, sink } = nested;
-  for (const hole of expanded.holes) {
-    const local = sourceSpan(expanded.derived.map, hole);
-    if (local !== undefined) {
-      const variable = expandedVariable(expanded.derived.text.slice(hole.start, hole.end));
-      found.filled.push({ ...textSpan(reading.script, local), sink, variable });
-    }
-  }
-}
-
-/** A substitution's output fills it, whatever function or array holds it. */
-/** A nested script writes to its substitution, never where its command's output goes. */
-const OUTSIDE = { functionName: undefined, arrayName: undefined, output: undefined };
-
 /** Reads a script inside a word or here-document, one level deeper. */
 function readNested(found: Found, reading: Reading, nested: NestedScript): void {
   const depth = reading.depth + 1;
   if (nested.kind === "part") {
     const lexed = nested.lexed ?? reading.lexed;
     const tokens = nestedTokens(lexed, nested.part);
-    readTokens(found, { ...reading, lexed, depth, ...OUTSIDE }, tokens, nested.part.body);
+    const outside = outsideOf(reading, nested.part);
+    readTokens(found, { ...reading, lexed, depth, ...outside }, tokens, nested.part.body);
   } else if (nested.kind === "span" || nested.kind === "words") {
     const { span } = nested;
     const holes = holesWithin(reading.script, span);
     const lexed = lexShell({ text: reading.script.text, span, holes });
-    const deeper = { ...reading, lexed, depth, ...OUTSIDE };
+    const deeper = { ...reading, lexed, depth, ...outsideOf(reading, undefined) };
     if (nested.kind === "span") {
       readTokens(found, deeper, lexed.tokens, span);
     } else {
@@ -119,8 +100,7 @@ function readNested(found: Found, reading: Reading, nested: NestedScript): void 
     const before = found.outputs.length;
     const { sink } = nested;
     const arrayName = sink?.kind === "variable" && sink.isArray === true ? sink.name : undefined;
-    const held = heldNames(nested);
-    const heldBy = [...(reading.heldBy ?? []), ...held];
+    const heldBy = [...(reading.heldBy ?? []), ...heldNames(nested)];
     readTokens(found, { script, lexed, depth, syntax, arrayName, heldBy }, lexed.tokens, {
       start: 0,
       end: script.text.length,
@@ -169,8 +149,9 @@ function visitSimple(found: Found, reading: Reading, command: SimpleCommand): Sh
     ...nestedScripts(reading.script, command.words, words),
     ...redirectScripts(reading, command.redirects),
   ];
+  const inputs = processInputs(reading.script.text, command);
   for (const nested of scripts) {
-    readNested(found, reading, nested);
+    readNested(found, nestedReading(reading, inputs, nested), nested);
   }
   const run = { kind: "run" } as const;
   const data = { kind: "data" } as const;
@@ -205,9 +186,7 @@ function visitFunction(
   if (name !== undefined && reading.script === found.source) {
     found.uses.functionNames.push(name.span);
   }
-  // The body's redirect sends what the function writes, wherever its callers send it.
-  const output = ownOutput(reading, command.body);
-  visitCommand(found, { ...reading, functionName, output }, command.body);
+  visitCommand(found, functionBody(reading, functionName, command.body), command.body);
 }
 
 /** Visits a command; gives the words of a simple command for the pipe after it. */
@@ -230,8 +209,9 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
   for (const word of compoundWords(command)) {
     readAll(found, reading, expansionScripts(reading.script, word.parts));
   }
+  // The lists of a compound may run or not, so an `exec` in them may change nothing.
   for (const list of compoundLists(command)) {
-    visitList(found, reading, list);
+    visitList(found, { ...reading, isConditional: true }, list);
   }
   readAll(found, reading, redirectScripts(reading, command.redirects));
   // A loop or group may run what it reads (`while read l; do sh -c "$l"; done < <(…)`).
@@ -247,10 +227,12 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
 /** Visits the commands of a pipeline, and the here-documents they run as scripts. */
 function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void {
   const commands: PipedCommand[] = [];
-  const outputs = pipelineOutputs(found, reading, pipeline.commands);
+  const { tables, inputs } = pipelineTables(found, reading, pipeline);
   for (const [index, command] of pipeline.commands.entries()) {
     const isPiped = index < pipeline.commands.length - 1 || hasRedirects(command);
-    const inner = isPiped ? { ...reading, isPiped, output: outputs[index] } : reading;
+    const { out: output, err: errors } = tables[index] as Descriptors;
+    const piped = isPiped ? { ...reading, isPiped, output, errors } : reading;
+    const inner = { ...piped, processInput: inputs[index] };
     const current = { command, words: visitCommand(found, inner, command) };
     readAll(found, reading, heredocExpansions(reading.script, command));
     readAll(found, reading, heredocScripts(reading.script, current, commands.at(-1)));
@@ -261,13 +243,14 @@ function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void
   found.written.push(...written.written);
   const uses = reading.script === found.source ? found.uses : undefined;
   const context = { ...flowContext(found, reading), uses };
-  found.data.push(...pipelineData(reading.script, commands, context));
+  found.data.push(...pipelineData(reading.script, commands, context, pipeline.errorPipes));
 }
 
 function visitList(found: Found, reading: Reading, list: CommandList): void {
   for (const andOr of list) {
-    for (const pipeline of andOr.pipelines) {
-      visitPipeline(found, reading, pipeline);
+    for (const [index, pipeline] of andOr.pipelines.entries()) {
+      // A pipeline after `&&` or `||` may run or not.
+      visitPipeline(found, index === 0 ? reading : { ...reading, isConditional: true }, pipeline);
     }
   }
 }

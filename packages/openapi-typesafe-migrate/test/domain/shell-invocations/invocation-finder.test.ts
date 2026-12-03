@@ -120,6 +120,16 @@ describe("findInvocations", () => {
     ]);
   });
 
+  // The words of a parameter expansion hold no commands, but they are read to the same limit.
+  it.for([
+    [16, []],
+    [17, ["depth"]],
+  ] as const)("reads %i nested parameter expansions up to the limit", ([depth, reasons]) => {
+    const text = `echo ${"${a#".repeat(depth)}x${"}".repeat(depth)}`;
+
+    expect(findInvocations(text).unread.map(({ reason }) => reason)).toEqual(reasons);
+  });
+
   it("keeps an expansion of the shell outside as a hole of the script inside", () => {
     const text = `sh -c "a 'b$V' $(c)"`;
     const inner = findInvocations(text).invocations.find(({ words }) => words[0]?.value === "a");

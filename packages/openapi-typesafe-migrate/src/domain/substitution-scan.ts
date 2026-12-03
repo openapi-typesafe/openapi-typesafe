@@ -115,6 +115,15 @@ export function substitutionScan(text: string, start: number): SubstitutionScan 
 export const substitutionEnd = (text: string, start: number): number | undefined =>
   substitutionScan(text, start)?.end;
 
+/** The end of the process substitution at `start` (`<(…)`, `>(…)`), or undefined for none. */
+export function processSubstitutionEnd(text: string, start: number): number | undefined {
+  const isProcess = PROCESS_OPENERS.has(text[start] ?? "") && text[start + 1] === PAREN_OPEN;
+  return isProcess ? (nestedEnd(text, start + 2, ["code"]) ?? text.length) : undefined;
+}
+
+const PROCESS_OPENERS: ReadonlySet<string> = new Set(["<", ">"]);
+const PAREN_OPEN = "(";
+
 /** The end of a quoted string or an escape at `index`, or undefined for another character. */
 export function quotedOrEscapedEnd(text: string, index: number): number | undefined {
   const char = text[index];

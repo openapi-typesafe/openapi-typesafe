@@ -1,17 +1,19 @@
 import { commandRoles } from "../command-roles.js";
+import type { ShellCommand } from "../shell-word-parts.js";
 import {
   type Destination,
   fileCopy,
   fileKey,
+  functionErrorKey,
   functionKey,
   OUTPUT,
-  outputDestination,
   RUN,
   through,
 } from "./data-destinations.js";
 import type { DataFlow } from "./data-flow.js";
 import type { DataUses } from "./data-safety.js";
 import { catFiles } from "./data-sinks.js";
+import { type Descriptors, eitherTable, redirected } from "./descriptors.js";
 import { heredocsOf, type PipedCommand } from "./heredoc-script-texts.js";
 import { argumentText, textSpan, type WritingCommand, type Written } from "./producer-texts.js";
 import type { ScriptText } from "./script-text.js";
@@ -40,6 +42,10 @@ export interface FlowContext {
   readonly isTop?: boolean | undefined;
   /** Where the output of the commands goes, when a compound's redirect says (`{ …; } > F`). */
   readonly output?: Destination | undefined;
+  /** Where the error of the commands goes, when a redirect around them says (`{ …; } 2>&1`). */
+  readonly errors?: Destination | undefined;
+  /** Whether the commands are in a branch, a loop or a group, which may run them or not. */
+  readonly isConditional?: boolean | undefined;
 }
 
 const ECHO = "echo";
@@ -47,7 +53,10 @@ const PRINTF = "printf";
 const TEE = "tee";
 const EXEC = "exec";
 const OPTION_RE = /^-./;
+const PROCESS_RE = /^[<>]\(/;
 const FUNCTION_NAME_RE = /^[\w.:-]+$/;
+/** Where output goes after an `exec` the tool does not follow: anywhere, so it may run. */
+const ANYWHERE: Descriptors = { out: RUN, err: RUN };
 
 /** The data that a command of a pipe writes: modelled, else its words joined; a heredoc's text. */
 function producedData(script: ScriptText, piped: PipedCommand, isXpgEcho: boolean): Written[] {
@@ -71,35 +80,63 @@ const isHeredocTee = (piped: PipedCommand): boolean =>
   programName(piped.words)?.name === TEE &&
   heredocsOf(piped.command).length > 0;
 
-/** The files a `tee` writes. */
-function teeFiles(piped: PipedCommand | undefined): string[] {
+/** The file words of a `tee`: a process substitution among them (`>(sh)`) runs what it gets. */
+function teeWords(piped: PipedCommand | undefined): ShellCommand {
   const words = piped?.words;
   const program = words === undefined ? undefined : programName(words);
   if (words === undefined || program?.name !== TEE) {
     return [];
   }
-  return words
-    .slice(program.index + 1)
-    .map((word) => word.value)
-    .filter((word) => !OPTION_RE.test(word));
+  return words.slice(program.index + 1).filter((word) => !OPTION_RE.test(word.value));
 }
 
-/** Where the output of each command of a pipe goes: one pass from the last command back. */
+/** The files a `tee` writes. */
+const teeFiles = (piped: PipedCommand | undefined): string[] =>
+  teeWords(piped)
+    .filter((word) => !PROCESS_RE.test(word.raw))
+    .map((word) => word.value);
+
+/** Whether a `tee` writes to a process substitution, whose command gets the text. */
+const teeRuns = (piped: PipedCommand | undefined): boolean =>
+  teeWords(piped).some((word) => PROCESS_RE.test(word.raw));
+
+/**
+ * Where the output and the error of each command of a pipe go: one pass from the last command
+ * back. The pipe takes each command's output; its error goes where the pipeline's goes, or,
+ * after `|&`, to the pipe too, once the command's own redirections are done (bash's order).
+ */
 export function pipeDestinations(
   script: ScriptText,
   commands: readonly PipedCommand[],
-  end: Destination,
-): Destination[] {
-  const found: Destination[] = new Array(commands.length);
-  let after = end;
+  end: Descriptors,
+  errorPipes: readonly boolean[] = [],
+): Descriptors[] {
+  const found: Descriptors[] = new Array(commands.length);
+  let after = end.out;
   for (let index = commands.length - 1; index >= 0; index--) {
     const { command } = commands[index] as PipedCommand;
     const redirects = "redirects" in command ? command.redirects : [];
-    found[index] = outputDestination(script.text, redirects) ?? after;
-    after = through(consumerOf(commands[index]), found[index] as Destination);
+    const own = redirected(script.text, redirects, { out: after, err: end.err });
+    const table = errorPipes[index] === true ? { ...own, err: own.out } : own;
+    found[index] = table;
+    after = through(consumerOf(commands[index]), table.out);
   }
   return found;
 }
+
+/**
+ * Where the text of a key that a command reads goes: the copy of `cp F G` to `G`; what a
+ * function writes to its error to the call's error; else the output.
+ */
+function readerDestination(piped: PipedCommand, table: Descriptors, key: string): Destination {
+  const copy = piped.words === undefined ? undefined : fileCopy(piped.words);
+  if (copy !== undefined) {
+    return { kind: "key", key: fileKey(copy.to) };
+  }
+  return key.startsWith(FUNCTION_ERROR) ? table.err : table.out;
+}
+
+const FUNCTION_ERROR = functionErrorKey("");
 
 /** The keys that a command reads and gives on: the files of `cat`, a function's output. */
 function readKeys(piped: PipedCommand): string[] {
@@ -117,21 +154,27 @@ function readKeys(piped: PipedCommand): string[] {
   if (copy !== undefined) {
     return [fileKey(copy.from)];
   }
-  return FUNCTION_NAME_RE.test(name) ? [functionKey(name)] : [];
+  return FUNCTION_NAME_RE.test(name) ? [functionKey(name), functionErrorKey(name)] : [];
+}
+
+/** Where one command of a pipe is: where what it writes goes, and its descriptors. */
+interface CommandContext {
+  readonly script: ScriptText;
+  readonly isXpgEcho: boolean;
+  readonly to: Destination;
+  readonly table: Descriptors;
 }
 
 /** Adds what one command of a pipe writes, or reads and gives on, to where it goes. */
-function addCommandFlow(
-  flow: DataFlow,
-  piped: PipedCommand,
-  context: { readonly script: ScriptText; readonly isXpgEcho: boolean; readonly to: Destination },
-): Written[] {
+function addCommandFlow(flow: DataFlow, piped: PipedCommand, context: CommandContext): Written[] {
   const { script, to } = context;
   const place = textSpan(script, piped.command.span);
   // A reader whose output goes nowhere that runs makes no key run (data-flow.ts).
-  const copy = piped.words === undefined ? undefined : fileCopy(piped.words);
-  const destination = copy === undefined ? to : { kind: "key" as const, key: fileKey(copy.to) };
-  flow.readers.push(...readKeys(piped).map((key) => ({ key, destination, place })));
+  const readers = readKeys(piped).map((key) => {
+    const destination = readerDestination(piped, context.table, key);
+    return { key, destination, place };
+  });
+  flow.readers.push(...readers);
   const texts = producedData(script, piped, context.isXpgEcho);
   if (texts.length === 0) {
     return [];
@@ -159,38 +202,37 @@ function addSite(piped: PipedCommand, to: Destination, context: SiteContext): vo
 type SiteContext = FlowContext & { readonly teeKeys: readonly string[] };
 
 /**
- * Where the output of a pipeline's last command goes when nothing in the pipeline sends it
- * elsewhere: the target of the redirect of a compound around it, else the output of the
- * function whose body it is, else the script's output.
+ * Where the output and the error of a pipeline go when nothing in it sends them elsewhere: the
+ * redirects of a compound or a function's body around it (reading-flow.ts), else the script's.
  */
-export function pipelineEnd(context: FlowContext & { readonly flow: DataFlow }): Destination {
-  const { functionName, flow } = context;
-  if (context.output !== undefined) {
-    return context.output;
-  }
-  if (functionName !== undefined) {
-    return { kind: "key", key: functionKey(functionName) };
-  }
-  return context.isTop === true ? flow.scriptOutput : OUTPUT;
+export function pipelineEnd(context: FlowContext & { readonly flow: DataFlow }): Descriptors {
+  const script = context.flow.scriptDescriptors;
+  const out = context.isTop === true ? script.out : OUTPUT;
+  return { out: context.output ?? out, err: context.errors ?? script.err };
 }
 
 /**
- * Follows `exec >…`: one of the script's own commands, alone in its pipeline, sends the output
- * of the commands after it to its target (`exec > gen.sh`, `exec >/dev/null`). One anywhere
- * else (in a function, a pipe, a substitution) or to a descriptor of its own (`exec 1>&3`) may
- * send it anywhere, so what follows is not proven safe: it may run.
+ * Follows `exec` redirections: one of the script's own commands, alone in its pipeline, sends
+ * the output and the error of the commands after it to its targets (`exec > gen.sh`,
+ * `exec 2>&1`). One in a branch, a loop or a group may run or not, so the targets after it are
+ * either the old or the new ones. One anywhere else (in a function, a pipe, a substitution) may
+ * send them anywhere, so what follows is not proven safe: it may run.
  */
 function setScriptOutput(
   script: ScriptText,
   commands: readonly PipedCommand[],
   context: FlowContext & { readonly flow: DataFlow },
 ): void {
+  const { flow } = context;
   for (const { command, words } of commands) {
     const isExec = command.kind === "simple" && words?.length === 1 && words[0]?.value === EXEC;
-    const target = isExec ? outputDestination(script.text, command.redirects) : undefined;
-    if (target !== undefined) {
+    if (isExec && command.redirects.length > 0) {
       const isOwn = context.isTop === true && context.functionName === undefined;
-      context.flow.scriptOutput = isOwn && commands.length === 1 ? target : RUN;
+      const old = flow.scriptDescriptors;
+      const next = redirected(script.text, command.redirects, old);
+      const isCertain = context.isConditional !== true;
+      flow.scriptDescriptors =
+        isOwn && commands.length === 1 ? (isCertain ? next : eitherTable(old, next)) : ANYWHERE;
     }
   }
 }
@@ -210,16 +252,18 @@ export function pipelineData(
   script: ScriptText,
   commands: readonly PipedCommand[],
   context: FlowContext & { readonly flow: DataFlow },
+  errorPipes?: readonly boolean[],
 ): Written[] {
   const { flow, isXpgEcho } = context;
-  const found = pipeDestinations(script, commands, pipelineEnd(context));
+  const found = pipeDestinations(script, commands, pipelineEnd(context), errorPipes);
   setScriptOutput(script, commands, context);
   return commands.flatMap((piped, index) => {
-    const to = found[index] as Destination;
+    const table = found[index] as Descriptors;
     // The files of a `tee` are destinations of the writer before it, for every use of data.
     const teeKeys = teeFiles(commands[index + 1]).map(fileKey);
+    const to = teeRuns(commands[index + 1]) ? RUN : table.out;
     addSite(piped, to, { ...context, teeKeys });
-    const data = addCommandFlow(flow, piped, { script, isXpgEcho, to });
+    const data = addCommandFlow(flow, piped, { script, isXpgEcho, to, table });
     const written = teeKeys.length > 0 ? producedData(script, piped, isXpgEcho) : [];
     flow.keyed.push(...teeKeys.map((key) => ({ key, texts: written })));
     return [...heredocData(script, piped), ...data];

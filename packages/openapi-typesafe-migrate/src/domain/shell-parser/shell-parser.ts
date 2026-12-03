@@ -44,7 +44,8 @@ import { parseSimpleCommand } from "./simple-commands.js";
 
 const LIST_SEPARATORS: ReadonlySet<string> = new Set([";", "&", LINE_BREAK]);
 const AND_OR: ReadonlySet<string> = new Set(["&&", "||"]);
-const PIPES: ReadonlySet<string> = new Set(["|", "|&"]);
+const ERROR_PIPE = "|&";
+const PIPES: ReadonlySet<string> = new Set(["|", ERROR_PIPE]);
 /** The operators that end a list without being part of it: a subshell's `)`, a clause end. */
 const LIST_ENDS: ReadonlySet<string> = new Set([")", ";;", ";&", ";;&"]);
 /**
@@ -142,12 +143,14 @@ function parsePipeline(state: ParserState): Pipeline {
     }
   }
   const commands = [parseCommand(state)];
+  const errorPipes: boolean[] = [];
   while (PIPES.has(operatorAt(state) ?? "")) {
+    errorPipes.push(operatorAt(state) === ERROR_PIPE);
     next(state);
     skipLineBreaks(state);
     commands.push(parseCommand(state));
   }
-  return { commands };
+  return { commands, errorPipes };
 }
 
 /** Pipelines joined by `&&` and `||`. */

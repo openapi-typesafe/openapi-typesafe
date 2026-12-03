@@ -87,6 +87,14 @@ const substitutedWord = scriptCase(
   (size) => `x='${COMMAND}'\nrm -f "${"a$(echo b)".repeat(size)}$x"\n`,
 );
 
+/** One argument of a safe program with many process substitutions in it. */
+const processWord = scriptCase((size) => `x='${COMMAND}'\nrm -f ${"a<(echo b)".repeat(size)}$x\n`);
+
+/** Many `exec` redirections in branches, each joined with the one before. */
+const branchExecs = scriptCase(
+  (size) => `x='${COMMAND}'\n${"if a; then exec 2>&1 > g.sh; fi\n".repeat(size)}echo "$x"\n`,
+);
+
 export const DATA_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a long pipe of unknown programs into a shell": { base: BASE, run: unknownPipe },
   "a long pipe of filters into a shell": { base: BASE, run: filterPipe },
@@ -102,4 +110,6 @@ export const DATA_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "one find with many commands it runs": { base: BASE, run: findRuns },
   "many writes that exec sends to files": { base: BASE, run: execWrites },
   "a safe word with many substitutions": { base: BASE, run: substitutedWord },
+  "a safe word with many process substitutions": { base: BASE, run: processWord },
+  "many execs in branches": { base: BASE, run: branchExecs },
 };

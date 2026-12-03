@@ -278,7 +278,8 @@ through the new path:
   that reads `/dev/stdin` as its file, and `. <(…)` or `sh <(…)` are sinks too; a filter
   between producer and sink (`sed`, `rev`, `tr`, `grep`, `head`) makes the text from the
   producer through the filter `Unread`. That is the precise layer. The safe fallback
-  (`data-sinks.ts`, `data-destinations.ts`, `data-texts.ts`, `data-flow.ts`) reads every
+  (`data-sinks.ts`, `data-destinations.ts`, `descriptors.ts`, `reading-flow.ts`,
+  `data-texts.ts`, `data-flow.ts`) reads every
   other text that may run, as data: what `echo` or `printf` writes (modelled, else its words
   joined) or a here-document of `cat` or `tee` holds. Where it goes is read from the AST, in
   one pass back from the end of each pipe: a program the tool does not know (`xargs sh -c`,
@@ -311,7 +312,14 @@ through the new path:
   redirect of a compound or a function's body, or the pipe after a compound, sends it; an
   `exec` elsewhere may send it anywhere), or the value of a plain copy (`y=$x`, not before a program
   nor by `export`) into a safe variable. A shell run whose file word is more than plain text
-  (`sh g*.sh`, `sh "$f"`, `find -exec sh {}`, `xargs sh`) runs every written file. Any other place (`cd`, `mv` of a
+  (`sh g*.sh`, `sh "$f"`, `find -exec sh {}`, `xargs sh`) runs every written file. The
+  analysis concludes "safe" only when it is certain (ADR-048 item 6): a file that a program
+  reads on its own (`.git/…`, `.npmrc`, `.bashrc`, `.envrc`) runs what is written to it, and
+  every old name there gets a step; a process substitution is no plain file (`tee >(sh)`;
+  `cat <(…) | sh` gives on what `<(…)` writes); an `exec` in a branch, loop or group leaves the
+  output going to either place; and output and error are a table of two descriptors
+  (`descriptors.ts`) that the redirections around a command change in bash's order, so
+  `{ echo "$x" >&2; } 2>&1 | sh` runs `$x`. Any other place (`cd`, `mv` of a
   folder, `trap`, `${!n}`, `n=x`, `F=g.sh`, `$g`, a function argument, `for c in "${a[@]}"`,
   an array copy) makes the key run, or the variable's command line be read as code. A command
   line held in a variable whose uses are all proven safe, or quoted in the words of `echo` or

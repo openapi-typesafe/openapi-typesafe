@@ -1,4 +1,11 @@
-import { type Destination, EVERY_FILE, OUTPUT } from "./data-destinations.js";
+import {
+  type Destination,
+  EVERY_FILE,
+  isImplicitlyRead,
+  NONE,
+  OUTPUT,
+} from "./data-destinations.js";
+import type { Descriptors } from "./descriptors.js";
 import type { Written } from "./producer-texts.js";
 import type { ScriptSpan, ScriptText } from "./script-text.js";
 
@@ -31,10 +38,11 @@ export interface DataFlow {
   /** The keys that run: files run as scripts, variables that eval or `sh -c` expands. */
   readonly runKeys: string[];
   /**
-   * Where the output of the script's own commands goes: the script's output, or what the last
-   * `exec >…` named (`exec > gen.sh`). Set by data-texts.ts as the commands are read in order.
+   * Where the output and the error of the script's own commands go: the script's output and the
+   * terminal, or what `exec` redirections named (`exec > gen.sh`). Set by data-texts.ts as the
+   * commands are read in order.
    */
-  scriptOutput: Destination;
+  scriptDescriptors: Descriptors;
 }
 
 const FILE = "file:";
@@ -43,7 +51,7 @@ export const emptyFlow = (): DataFlow => ({
   keyed: [],
   readers: [],
   runKeys: [],
-  scriptOutput: OUTPUT,
+  scriptDescriptors: { out: OUTPUT, err: NONE },
 });
 
 /** Whether a reader's output runs as it is written, before the keys it may reach are known. */
@@ -54,28 +62,46 @@ function runsNow(reader: DataReader, isInRunHole: (place: ScriptSpan) => boolean
 
 /** The keys that run: those run directly, and those a reader sends on to a key that runs. */
 export function liveKeys(flow: DataFlow, isInRunHole: (place: ScriptSpan) => boolean): Set<string> {
-  const byDestination = new Map<string, DataReader[]>();
   const pending = [...flow.runKeys];
-  if (pending.includes(EVERY_FILE)) {
-    pending.push(...fileKeys(flow));
+  // A file that a program reads on its own runs though no command of the script names it.
+  const files = fileKeys(flow);
+  pending.push(...(pending.includes(EVERY_FILE) ? files : files.filter(isImplicitlyRead)));
+  for (const reader of flow.readers) {
+    if (reader.destination.kind !== "key" && runsNow(reader, isInRunHole)) {
+      pending.push(reader.key);
+    }
   }
+  return reachingKeys(flow, pending);
+}
+
+/** The keys given, and those whose readers send them on to one of them. */
+function reachingKeys(flow: DataFlow, pending: string[]): Set<string> {
+  const byDestination = new Map<string, DataReader[]>();
   for (const reader of flow.readers) {
     if (reader.destination.kind === "key") {
       const readers = byDestination.get(reader.destination.key) ?? [];
       readers.push(reader);
       byDestination.set(reader.destination.key, readers);
-    } else if (runsNow(reader, isInRunHole)) {
-      pending.push(reader.key);
     }
   }
-  const live = new Set<string>();
+  const reached = new Set<string>();
   for (let key = pending.pop(); key !== undefined; key = pending.pop()) {
-    if (!live.has(key)) {
-      live.add(key);
+    if (!reached.has(key)) {
+      reached.add(key);
       pending.push(...(byDestination.get(key) ?? []).map((reader) => reader.key));
     }
   }
-  return live;
+  return reached;
+}
+
+/**
+ * The texts written to files that a program reads on its own, as config or hooks (`.git/…`,
+ * `.npmrc`), and to keys sent on to them: no command of the script names them, and the program
+ * reads them as config, not as a script, so every old name in them may run.
+ */
+export function configData(flow: DataFlow): readonly Written[] {
+  const reached = reachingKeys(flow, fileKeys(flow).filter(isImplicitlyRead));
+  return flow.keyed.flatMap((keyed) => (reached.has(keyed.key) ? keyed.texts : []));
 }
 
 /** The keys of the files that a flow writes, which a run of every file runs. */

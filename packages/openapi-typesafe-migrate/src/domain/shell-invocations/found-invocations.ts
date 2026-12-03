@@ -1,17 +1,24 @@
 import type { LexedScript } from "../shell-lexer/shell-lexer.js";
 import type { LexedWord } from "../shell-lexer/word-parts.js";
 import type { NestedSyntax } from "../shell-parser/nested-syntax.js";
-import type { Command, Redirect, UnreadReason } from "../shell-parser/shell-ast.js";
+import type { UnreadReason } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
+import { sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
-import { type Destination, outputDestination, variableKey } from "./data-destinations.js";
-import { containment, type DataFlow, emptyFlow, liveData, liveKeys } from "./data-flow.js";
+import { type Destination, variableKey } from "./data-destinations.js";
+import {
+  configData,
+  containment,
+  type DataFlow,
+  emptyFlow,
+  liveData,
+  liveKeys,
+} from "./data-flow.js";
 import { type DataUses, emptyUses, unsafeKeys, unsafeVariables } from "./data-safety.js";
-import { pipeDestinations, pipelineEnd } from "./data-texts.js";
 import { literalWords } from "./literal-words.js";
-import type { ScriptSink } from "./nested-scripts.js";
-import type { Written } from "./producer-texts.js";
-import { bridgedWord, type ScriptSpan, type ScriptText } from "./script-text.js";
+import type { DerivedScript, ScriptSink } from "./nested-scripts.js";
+import { textSpan, type Written } from "./producer-texts.js";
+import type { ScriptSpan, ScriptText } from "./script-text.js";
 import { type CommandOutput, dataFilled, filledTexts, writtenParts } from "./written-texts.js";
 
 /** What the InvocationFinder of ADR-048 finds in a shell text, for the policy. */
@@ -120,6 +127,12 @@ export interface Reading {
   readonly isPiped?: boolean | undefined;
   /** Where the output of the commands read goes: the target of a compound's redirect. */
   readonly output?: Destination | undefined;
+  /** Where the error of the commands read goes, when a redirect around them says. */
+  readonly errors?: Destination | undefined;
+  /** Where the text that a `<(…)` of the command read writes goes (reading-flow.ts). */
+  readonly processInput?: Destination | undefined;
+  /** Whether the commands read are in a branch, a loop, a group or after `&&` or `||`. */
+  readonly isConditional?: boolean | undefined;
 }
 
 /** What a reading finds so far; the readers of unread text add to it too. */
@@ -201,13 +214,19 @@ function allData(found: Found, runKeys: readonly string[], isInRunHole: InRunHol
   return [...dataFilled(found.filled.filter(isData), found.outputs), ...found.data, ...later];
 }
 
+/** Written texts as unread ones, whose every word that names an old package gets a step. */
+const asUnread = (texts: readonly Written[]): Written[] =>
+  texts.map((text) => ({ kind: "unread", text: text.text }));
+
 /** What a reading found, with the texts that fill scripts as the shell writes them. */
 export function foundInvocations(found: Found): FoundInvocations {
   const scripts = found.filled.filter((hole) => hole.sink?.kind !== "data");
   const running = runningHoles(scripts);
+  // Text written to a file that a program reads as config is no script: unread text.
   const parts = writtenParts([
     ...filledTexts(scripts, found.outputs, running.isRun),
     ...found.written,
+    ...asUnread(configData(found.flow)),
   ]);
   const runs = found.filled.filter((hole) => isData(hole) || running.isRun(hole));
   const isInRunHole = containment(runs);
@@ -231,36 +250,17 @@ export function foundInvocations(found: Found): FoundInvocations {
   };
 }
 
-/** Where a reading's pipelines are, for the data they write. */
-export function flowContext(found: Found, reading: Reading) {
-  const { functionName, output } = reading;
-  const isTop = reading.depth === 0 && reading.isPiped !== true;
-  return { isXpgEcho: found.isXpgEcho, functionName, flow: found.flow, isTop, output };
-}
-
-const redirectsOf = (command: Command): readonly Redirect[] =>
-  "redirects" in command ? command.redirects : [];
-
-/** Whether a command has redirections. */
-export const hasRedirects = (command: Command): boolean => redirectsOf(command).length > 0;
-
 /**
- * Where the output of each command of a pipeline goes, before its commands are visited: the
- * commands in a compound send theirs there (`{ …; } > F`, `{ …; } | cat > F`), by the same pass
- * back along the pipe that the data of the pipeline is read with.
+ * The holes of a derived text, at their place in the script it is derived from, with what runs
+ * that text and the variable each hole expands (`$x`), so an eval of `$x` runs `x`'s value.
  */
-export function pipelineOutputs(found: Found, reading: Reading, commands: readonly Command[]) {
-  const { script } = reading;
-  const piped = commands.map((command) => ({
-    command,
-    words:
-      command.kind === "simple"
-        ? command.words.map((word) => bridgedWord(script, word))
-        : undefined,
-  }));
-  return pipeDestinations(script, piped, pipelineEnd(flowContext(found, reading)));
+export function addFilled(found: Found, reading: Reading, nested: DerivedScript): void {
+  const { expanded, sink } = nested;
+  for (const hole of expanded.holes) {
+    const local = sourceSpan(expanded.derived.map, hole);
+    if (local !== undefined) {
+      const variable = expandedVariable(expanded.derived.text.slice(hole.start, hole.end));
+      found.filled.push({ ...textSpan(reading.script, local), sink, variable });
+    }
+  }
 }
-
-/** Where a command's own redirects send its output; undefined when none does. */
-export const ownOutput = (reading: Reading, command: Command): Destination | undefined =>
-  outputDestination(reading.script.text, redirectsOf(command));
