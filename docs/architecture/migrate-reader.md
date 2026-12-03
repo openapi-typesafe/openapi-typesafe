@@ -314,9 +314,12 @@ through the new path:
   nor by `export`) into a safe variable. A shell run whose file word is more than plain text
   (`sh g*.sh`, `sh "$f"`, `find -exec sh {}`, `xargs sh`) runs every written file. The
   analysis concludes "safe" only when it is certain (ADR-048 item 6): a file that a program
-  reads on its own (`.git/…`, `.husky/…`, a `core.hooksPath` folder, `.npmrc`, `.bashrc`,
-  `.envrc`, `Makefile`, `package.json`, a justfile) runs what is written to it, and
-  every old name there gets a step; a process substitution is no plain file (`tee >(sh)`;
+  reads on its own (`.git/…`, `.husky/…`, `.ssh/…`, a `core.hooksPath` folder, `.npmrc`,
+  `.bashrc`, `.envrc`, `Makefile`, `package.json`, a justfile, a Dockerfile, a compose file,
+  a `Procfile`, a pre-commit or lefthook config) runs what is written to it, and every old
+  name there gets a step; a list of names by a prefix (`${!GEN_@}`, `compgen -v GEN_`) or a
+  dump (`set`, `declare -p`) names every variable it covers (`name-enumerations.ts`);
+  arithmetic (`$((x))`) evaluates a variable as code, so it is no plain part of a word; a process substitution is no plain file (`tee >(sh)`;
   `cat <(…) | sh` gives on what `<(…)` writes); an `exec` in a branch, loop or group leaves the
   output going to either place; and output and error are a table of two descriptors
   (`descriptors.ts`) that the redirections around a command change in bash's order, so

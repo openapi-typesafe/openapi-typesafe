@@ -41,6 +41,23 @@ export interface DataFlow {
 
 const FILE = "file:";
 const ANY = "*";
+const PATH_SEPARATOR = "/";
+
+/**
+ * Whether a file key lies under one of `folders` (`file:` for every file, `file:hooks/`): its
+ * own folders are looked up one by one, so the work grows with its depth, not with `folders`.
+ */
+function isUnder(key: string, folders: ReadonlySet<string>): boolean {
+  if (folders.has(FILE)) {
+    return true;
+  }
+  for (let at = key.indexOf(PATH_SEPARATOR); at !== -1; at = key.indexOf(PATH_SEPARATOR, at + 1)) {
+    if (folders.has(key.slice(0, at + 1))) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export const emptyFlow = (): DataFlow => ({
   keyed: [],
@@ -60,9 +77,10 @@ export function liveKeys(flow: DataFlow, isInRunHole: (place: ScriptSpan) => boo
   const pending = [...flow.runKeys];
   // A file that a program reads on its own runs though no command of the script names it.
   // A key that ends in `*` runs every file under its folder (`file:*` every file written).
-  const folders = flow.runKeys.flatMap((key) => (key.endsWith(ANY) ? [key.slice(0, -1)] : []));
-  const isRun = (key: string): boolean =>
-    isImplicitlyRead(key) || folders.some((folder) => key.startsWith(folder));
+  const folders = new Set(
+    flow.runKeys.flatMap((key) => (key.endsWith(ANY) ? [key.slice(0, -1)] : [])),
+  );
+  const isRun = (key: string): boolean => isImplicitlyRead(key) || isUnder(key, folders);
   pending.push(...fileKeys(flow).filter(isRun));
   for (const reader of flow.readers) {
     if (reader.destination.kind !== "key" && runsNow(reader, isInRunHole)) {

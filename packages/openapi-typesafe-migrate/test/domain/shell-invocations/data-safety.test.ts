@@ -159,6 +159,13 @@ describe("the plain parts of a word", () => {
     ['"<(b)"', ['"<(b)"']],
     // An unclosed one runs to the end of the word, as an unclosed `$(` does.
     ["<(b", ["", ""]],
+    // Arithmetic evaluates the variables named in it as expressions, so it is never plain.
+    ["a$((x))b", ["a", "b"]],
+    ['"$((x + (1)))"', ['"', '"']],
+    ["a$[x[1]]b", ["a", "b"]],
+    ["$[x", ["", ""]],
+    ["$((x", ["", ""]],
+    ["'$((x))'", ["'$((x))'"]],
   ] as const)("finds that %j has the plain parts %j", ([raw, parts]) => {
     const word = { start: 10, end: 10 + raw.length, value: raw, raw };
     const spans = plainParts(word);

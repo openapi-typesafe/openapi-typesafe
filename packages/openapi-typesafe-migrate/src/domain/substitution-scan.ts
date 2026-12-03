@@ -115,6 +115,31 @@ export function substitutionScan(text: string, start: number): SubstitutionScan 
 export const substitutionEnd = (text: string, start: number): number | undefined =>
   substitutionScan(text, start)?.end;
 
+/**
+ * The end of the arithmetic expansion at `start` (`$((…))`, the old `$[…]`), or undefined for
+ * none. One that nothing closes runs to the end of the text.
+ */
+export function arithmeticEnd(text: string, start: number): number | undefined {
+  if (text.startsWith(ARITHMETIC_OPEN, start)) {
+    return nestedEnd(text, start + SUBSTITUTION_OPEN.length, ["code"]) ?? text.length;
+  }
+  if (!text.startsWith(OLD_ARITHMETIC_OPEN, start)) {
+    return undefined;
+  }
+  let depth = 0;
+  for (let index = start + 1; index < text.length; index++) {
+    depth += text[index] === BRACKET_OPEN ? 1 : text[index] === BRACKET_CLOSE ? -1 : 0;
+    if (depth === 0) {
+      return index + 1;
+    }
+  }
+  return text.length;
+}
+
+const OLD_ARITHMETIC_OPEN = "$[";
+const BRACKET_OPEN = "[";
+const BRACKET_CLOSE = "]";
+
 /** The end of the process substitution at `start` (`<(…)`, `>(…)`), or undefined for none. */
 export function processSubstitutionEnd(text: string, start: number): number | undefined {
   const isProcess = PROCESS_OPENERS.has(text[start] ?? "") && text[start + 1] === PAREN_OPEN;

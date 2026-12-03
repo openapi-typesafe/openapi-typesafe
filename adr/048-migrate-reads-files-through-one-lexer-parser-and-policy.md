@@ -159,13 +159,23 @@ last of them, and the step table names that step.
    conflict, an unknown, a file that a program may read on its own) means "not proven safe",
    so a step; each case follows this rule, not a special case of its own:
    - A file that a program reads on its own as config, hooks or recipes runs what is written
-     to it, though no command names it: any path under `.git/` or `.husky/`, `.gitattributes`,
-     `.gitconfig`, `.npmrc`, the startup files of bash and zsh, `.envrc`, `Makefile`,
-     `makefile`, `GNUmakefile`, `package.json`, a justfile and a Taskfile (the list and the
-     reason for each are in `data-destinations.ts`), and every file under a folder that the
-     script sets as `core.hooksPath`. The program reads it as config, not as a script, so
-     every old name written there gets a step. The readers of the Source's own Makefile or
-     `package.json` never see what the script writes there.
+     to it, though no command names it: any path under `.git/`, `.husky/` or `.ssh/`,
+     `.gitattributes`, `.gitconfig`, `.npmrc`, the startup files of bash and zsh, `.envrc`,
+     `Makefile`, `makefile`, `GNUmakefile`, `package.json`, a justfile, a Taskfile, a
+     Dockerfile or Containerfile, a compose file, a `Procfile`, `.pre-commit-config.yaml` and
+     a lefthook config (the list and the reason for each are in `data-destinations.ts`), and
+     every file under a folder that the script sets as `core.hooksPath`. The program reads it
+     as config, not as a script, so every old name written there gets a step. The readers of
+     the Source's own Makefile or `package.json` never see what the script writes there. The
+     list is open-ended by nature: only these names are run on their own, and every other
+     written file is followed by the rules for named runs.
+   - A list of names by a prefix (`${!GEN_@}`, `${!GEN_*}`, `compgen -v GEN_`) names every
+     variable that starts with the prefix, which `${!v}` or `eval` then reads; a dump of every
+     variable (`set`, `declare -p`, `env` alone) names them all. Such a place, unless proven
+     safe (a dump never is), makes those variables not proven safe.
+   - Arithmetic (`$((x))`, `$[x]`) evaluates the value of a variable named in it as an
+     expression, and an index there runs a command (`x='a[$(cmd)]'`), so it is never a plain
+     part of a safe word.
    - A process substitution is never a plain file: `tee >(sh)` sends its input to `sh`, and
      the text of `<(writer)` goes where the program that reads it gives its input
      (`cat <(…) | sh` runs it, `wc -l <(…)` drops it).

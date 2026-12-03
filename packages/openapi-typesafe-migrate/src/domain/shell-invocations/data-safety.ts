@@ -4,6 +4,7 @@ import type { Redirect } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { type Destination, fileCopy } from "./data-destinations.js";
+import { enumeratedNames } from "./name-enumerations.js";
 import {
   nameOccurrences,
   pathOccurrences,
@@ -179,17 +180,31 @@ export function unsafeKeys(
     ...uses.targets,
     ...uses.sites.flatMap((site) => safeWords(site, safety)),
   ]);
+  const placesOf = keyPlaces(source, keys);
+  // Keys that name the same places (`a/Makefile`, `b/Makefile`) are decided once for them all.
+  const verdicts = new Map<string, boolean>();
+  return keys.filter((key) => {
+    const name = placeName(key);
+    const isSafe = verdicts.get(name) ?? isSafeName(placesOf(name), safe);
+    verdicts.set(name, isSafe);
+    return !isSafe;
+  });
+}
+
+/** What names a key in the Source: a file by its last path segment, a function by its name. */
+const placeName = (key: string): string => (key.startsWith(FILE) ? `${FILE}${fileName(key)}` : key);
+
+/** The places in the Source of the names of some keys, by `placeName`. */
+function keyPlaces(source: string, keys: readonly string[]): (name: string) => number[] {
   const files = keys.filter((key) => key.startsWith(FILE));
   const functions = keys.filter((key) => key.startsWith(FUNCTION));
   const filePlaces = pathOccurrences(source, new Set(files.map(fileName)));
   const names = new Set(functions.map((key) => key.slice(FUNCTION.length)));
   const namePlaces = nameOccurrences(source, names);
-  return keys.filter((key) => {
-    const places = key.startsWith(FILE)
-      ? filePlaces.get(fileName(key))
-      : namePlaces.get(key.slice(FUNCTION.length));
-    return !isSafeName(places ?? [], safe);
-  });
+  return (name) =>
+    (name.startsWith(FILE)
+      ? filePlaces.get(name.slice(FILE.length))
+      : namePlaces.get(name.slice(FUNCTION.length))) ?? [];
 }
 
 /** A plain copy of one variable into another: `y=$x`, at the place of its value. */
@@ -253,8 +268,10 @@ export function unsafeVariables({ source, names, uses, isKeyLive }: VariableUses
   const copied = sortedSpans(found.map((copy) => copy.value));
   const all = new Set([...names, ...found.flatMap((copy) => [copy.from, copy.to])]);
   const places = nameOccurrences(source, all);
-  const unsafe = [...all].filter((name) =>
-    (places.get(name) ?? []).some((place) => !safe.holds(place) && !copied.holds(place)),
+  const isUnsafe = (place: number): boolean => !safe.holds(place) && !copied.holds(place);
+  const listed = enumeratedNames(source, all, isUnsafe);
+  const unsafe = [...all].filter(
+    (name) => listed.has(name) || (places.get(name) ?? []).some(isUnsafe),
   );
   return withCopiedFrom(unsafe, found);
 }

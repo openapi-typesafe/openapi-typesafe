@@ -99,6 +99,16 @@ describe("the files that a program reads on its own", () => {
     [".zshenv", true],
     ["Makefile.md", false],
     ["husky/pre-commit", false],
+    ["Dockerfile", true],
+    ["d/Containerfile", true],
+    ["Procfile", true],
+    [".pre-commit-config.yaml", true],
+    [".lefthook.yml", true],
+    ["compose.yaml", true],
+    ["docker-compose.yaml", true],
+    [".ssh/config", true],
+    ["ssh/config", false],
+    ["Dockerfile.md", false],
   ] as const)("finds that %j is read on its own: %j", ([name, isRead]) => {
     expect(isImplicitlyRead(fileKey(name))).toBe(isRead);
   });

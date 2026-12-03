@@ -1,6 +1,6 @@
 import { BACKSLASH, type ShellWord, substitutionEnd } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
-import { processSubstitutionEnd } from "../substitution-scan.js";
+import { arithmeticEnd, processSubstitutionEnd } from "../substitution-scan.js";
 
 /**
  * The places in a Source that name a variable, a function or a file: every word of the text is
@@ -51,10 +51,12 @@ export function pathOccurrences(source: string, files: ReadonlySet<string>): Map
 }
 
 /**
- * The parts of a word outside its command substitutions (`$(…)`, `` `…` ``), as spans of the
- * Source: a substitution runs its own commands, so it is decided by itself, never as a part of
- * a safe word (`rm -f "$(echo "$x" | sh)"`). A word read from other text than the Source
- * (`written`) has no such spans.
+ * The parts of a word outside its command substitutions (`$(…)`, `` `…` ``), its arithmetic
+ * (`$((…))`, `$[…]`) and its process substitutions, as spans of the Source: a substitution runs
+ * its own commands, and arithmetic evaluates the value of a variable named in it as an
+ * expression (`a[$(…)]` runs), so each is decided by itself, never as a part of a safe word
+ * (`rm -f "$(echo "$x" | sh)"`). A word read from other text than the Source (`written`) has
+ * no such spans.
  */
 export function plainParts(word: ShellWord): Span[] {
   if (word.written !== undefined) {
@@ -64,7 +66,9 @@ export function plainParts(word: ShellWord): Span[] {
   const parts: Span[] = [];
   let [from, index, isDouble] = [0, 0, false];
   while (index < raw.length) {
-    const end = substitutionEnd(raw, index) ?? processEnd(raw, index, isDouble);
+    // Arithmetic evaluates a variable named in it as an expression, recursively.
+    const end =
+      substitutionEnd(raw, index) ?? arithmeticEnd(raw, index) ?? processEnd(raw, index, isDouble);
     if (end !== undefined) {
       parts.push({ start: word.start + from, end: word.start + index });
       [from, index] = [end, end];

@@ -36,14 +36,16 @@ export const variableKey = (name: string): string => `variable:${name}`;
 const QUOTES_RE = /["']/g;
 /**
  * Folders whose files a program reads on its own: `.git/…` (hooks run on `git commit`, and
- * `.git/config` sets pagers, diff drivers, aliases) and `.husky/…` (the hooks folder that husky
- * sets as `core.hooksPath`).
+ * `.git/config` sets pagers, diff drivers, aliases), `.husky/…` (the hooks folder that husky
+ * sets as `core.hooksPath`) and `.ssh/…` (`ProxyCommand` and `LocalCommand` in its config).
  */
-const IMPLICIT_FOLDERS: ReadonlySet<string> = new Set([".git", ".husky"]);
+const IMPLICIT_FOLDERS: ReadonlySet<string> = new Set([".git", ".husky", ".ssh"]);
 /**
  * Files that a program reads on its own, as config, hooks or recipes, without the script naming
  * them to it: a text written there may run though no command of the script runs the file. The
  * readers of the Source's own Makefile or package.json never see what the script writes there.
+ * The list is open-ended by nature: any tool may read a file by a fixed name. Only these names
+ * are run on their own; every other written file is followed by the rules for named runs.
  * - `.gitattributes`, `.gitconfig`: diff and merge drivers and filters that git runs.
  * - `.npmrc`: `script-shell` and `node-options`, which npm uses for every script.
  * - `.bashrc`, `.bash_profile`, `.bash_login`, `.profile`, `.zshrc`, `.zshenv`, `.zprofile`:
@@ -53,6 +55,12 @@ const IMPLICIT_FOLDERS: ReadonlySet<string> = new Set([".git", ".husky"]);
  * - `package.json`: the scripts that `npm run`, `npm test` and install hooks run.
  * - `justfile`, `Justfile`, `.justfile`, `Taskfile.yml`, `Taskfile.yaml`: what `just` and
  *   `task` run with no file named.
+ * - `Dockerfile`, `Containerfile`: the `RUN` lines of `docker build .` and `podman build .`.
+ * - `docker-compose.yml`, `docker-compose.yaml`, `compose.yml`, `compose.yaml`: the commands
+ *   and builds of `docker compose up`.
+ * - `Procfile`: the processes that foreman, honcho and platforms start.
+ * - `.pre-commit-config.yaml`, `lefthook.yml`, `.lefthook.yml`: the hook entries that
+ *   pre-commit and lefthook run on `git commit`.
  */
 const IMPLICIT_FILES: ReadonlySet<string> = new Set([
   ".gitattributes",
@@ -75,6 +83,16 @@ const IMPLICIT_FILES: ReadonlySet<string> = new Set([
   ".justfile",
   "Taskfile.yml",
   "Taskfile.yaml",
+  "Dockerfile",
+  "Containerfile",
+  "docker-compose.yml",
+  "docker-compose.yaml",
+  "compose.yml",
+  "compose.yaml",
+  "Procfile",
+  ".pre-commit-config.yaml",
+  "lefthook.yml",
+  ".lefthook.yml",
 ]);
 
 /** Whether a file key names a file that a program reads on its own, as config or hooks. */

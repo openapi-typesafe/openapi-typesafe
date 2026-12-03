@@ -95,6 +95,23 @@ const branchExecs = scriptCase(
   (size) => `x='${COMMAND}'\n${"if a; then exec 2>&1 > g.sh; fi\n".repeat(size)}echo "$x"\n`,
 );
 
+/** Many files of one name in different folders, each a place of all the others. */
+const sameNameFiles = scriptCase((size) =>
+  Array.from({ length: size }, (_, index) => `echo '${COMMAND}' > d${index}/Makefile\n`).join(""),
+);
+
+/** Many hooks folders and many writes, each write looked up among all the folders. */
+const hooksFolders = scriptCase((size) =>
+  Array.from(
+    { length: size },
+    (_, index) => `git config core.hooksPath h${index}; echo '${COMMAND}' > f${index}.sh\n`,
+  ).join(""),
+);
+
+/** Many lists of names by a prefix, each a place of every variable that it starts. */
+const PREFIX_LIST = "for v in $" + "{!x@} $(compgen -v x); do :; done\n";
+const prefixLists = scriptCase((size) => `x='${COMMAND}'\n${PREFIX_LIST.repeat(size)}`);
+
 export const DATA_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a long pipe of unknown programs into a shell": { base: BASE, run: unknownPipe },
   "a long pipe of filters into a shell": { base: BASE, run: filterPipe },
@@ -112,4 +129,7 @@ export const DATA_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a safe word with many substitutions": { base: BASE, run: substitutedWord },
   "a safe word with many process substitutions": { base: BASE, run: processWord },
   "many execs in branches": { base: BASE, run: branchExecs },
+  "many files of one name": { base: BASE, run: sameNameFiles },
+  "many hooks folders and writes": { base: BASE, run: hooksFolders },
+  "many lists of names by a prefix": { base: BASE, run: prefixLists },
 };
