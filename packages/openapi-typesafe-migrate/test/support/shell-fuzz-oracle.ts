@@ -3,7 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { EXPANSION_MASK } from "../../src/domain/expansion-masks.js";
-import { SECOND_SHELL_STUBS } from "./second-shell-oracle.js";
+import { writeOracleBin } from "./oracle-bin.js";
 import type { FuzzCase } from "./shell-fuzz.js";
 import { GENERATOR } from "./shell-grammar.js";
 
@@ -38,21 +38,20 @@ export interface Oracle {
 }
 
 /**
- * The functions of the oracle's shell: the launchers report the program they would run on fd 3,
- * the second shells run their text or input (second-shell-oracle.ts), bash's own `echo` and
- * `printf` write what they write, and the commands that substitutions run, and the variables
- * they read, give a marker between `%`, so an expansion is seen in the program it is part of.
+ * The programs of the oracle's PATH besides those of oracle-bin.ts: the commands that
+ * substitutions run give a marker between `%`, and so does `$V` (an exported variable), so an
+ * expansion is seen in the program it is part of. Each is a process of its own: no case can
+ * change them, and a second shell has them too.
  */
-const PREAMBLE = [
-  'ran() { printf "\\nRAN %s\\n" "$1" >&3; }',
-  'npx() { ran "$1"; }',
-  'pnpm() { [ "$1" = exec ] && shift; ran "$1"; }',
-  'chronic() { "$@"; }',
-  ...SECOND_SHELL_STUBS,
-  "foo() { :; }; bar() { :; }; b() { printf %%b%%; }",
-  "v() { printf %%v%%; }; V() { printf %%V%%; }; npm() { printf %%npm%%; }",
-  "V=%pV%",
-].join("\n");
+const MARKERS = {
+  foo: ":",
+  bar: ":",
+  b: "printf %%b%%",
+  v: "printf %%v%%",
+  V: "printf %%V%%",
+  npm: "printf %%npm%%",
+};
+const MARKED_VARIABLE = "%pV%";
 const MISSING_RE = /: line \d+: (.*): (?:command not found|No such file or directory)$/;
 const RAN_RE = /^RAN (.*)$/;
 const ORACLE_TIMEOUT_MS = 5000;
@@ -75,16 +74,17 @@ function ranPrograms(output: string, errors: string): string[] {
   return [...launched, ...missing].map((program) => program.replace(CARRIAGE_RETURN_RE, ""));
 }
 
-/** A folder with the case's file and the oracle's shell; the caller removes it. */
-function oracleFolder(fuzz: FuzzCase, bash: string): { folder: string; shell: string } {
+/** A folder with the case's file, the oracle's PATH and its shell; the caller removes it. */
+function oracleFolder(fuzz: FuzzCase, bash: string) {
   const folder = mkdtempSync(join(tmpdir(), "shell-fuzz-"));
   mkdirSync(dirname(join(folder, fuzz.path)), { recursive: true });
   writeFileSync(join(folder, fuzz.path), fuzz.text);
+  const bin = writeOracleBin(folder, bash, MARKERS);
   const shell = join(folder, "oracle-shell");
-  const run = `exec 3>&1; ${PREAMBLE.replaceAll("'", "'\\''")}`;
-  writeFileSync(shell, `#!${bash}\nexec ${bash} --norc --noprofile -c '${run}'$'\\n'"\${@: -1}"\n`);
+  // Make runs a recipe line as `$SHELL -c line`, and a script runs as `shell -c text`.
+  writeFileSync(shell, `#!${bash}\nexec 3>&1\nexec ${bash} --norc --noprofile -c "\${@: -1}"\n`);
   chmodSync(shell, 0o755);
-  return { folder, shell };
+  return { folder, shell, bin };
 }
 
 /**
@@ -94,8 +94,9 @@ function oracleFolder(fuzz: FuzzCase, bash: string): { folder: string; shell: st
 const MAKE_STOP_RE = /\*\*\* .*Stop\.$/m;
 
 /** The output of each run of a case: its scripts in bash, or its Makefile in make. */
-function oracleRuns(fuzz: FuzzCase, oracle: Oracle, folder: string, shell: string) {
-  const env = { PATH: "/nonexistent", HOME: folder, LC_ALL: "C" };
+function oracleRuns(fuzz: FuzzCase, oracle: Oracle, place: ReturnType<typeof oracleFolder>) {
+  const { folder, shell, bin } = place;
+  const env = { PATH: bin, HOME: folder, LC_ALL: "C", V: MARKED_VARIABLE };
   const options = { cwd: folder, encoding: "utf8" as const, env, timeout: ORACLE_TIMEOUT_MS };
   if (fuzz.scripts !== undefined) {
     return fuzz.scripts.map((script) => spawnSync(shell, ["-c", script], options));
@@ -110,9 +111,9 @@ function oracleRuns(fuzz: FuzzCase, oracle: Oracle, folder: string, shell: strin
  * make for a Makefile or make cannot read the file.
  */
 export function oraclePrograms(fuzz: FuzzCase, oracle: Oracle): string[] | undefined {
-  const { folder, shell } = oracleFolder(fuzz, oracle.bash);
+  const place = oracleFolder(fuzz, oracle.bash);
   try {
-    const runs = oracleRuns(fuzz, oracle, folder, shell);
+    const runs = oracleRuns(fuzz, oracle, place);
     const failed = runs?.find((run) => run.error !== undefined);
     if (failed?.error !== undefined) {
       throw new Error(`the oracle could not run: ${failed.error.message}`);
@@ -122,7 +123,7 @@ export function oraclePrograms(fuzz: FuzzCase, oracle: Oracle): string[] | undef
     }
     return runs.flatMap((run) => ranPrograms(run.stdout, run.stderr));
   } finally {
-    rmSync(folder, { recursive: true, force: true });
+    rmSync(place.folder, { recursive: true, force: true });
   }
 }
 
