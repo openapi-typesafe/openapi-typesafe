@@ -5,7 +5,11 @@ import {
   MAKE_FALSE_POSITIVES,
   MAKE_UNVERIFIED_GAINS,
 } from "./make-oracle-cases.js";
-import { evaluatesInnerDefine, hasUnclosedQuoteRecipe } from "./make-rule-keys.js";
+import {
+  evaluatesInnerDefine,
+  hasUnclosedQuoteRecipe,
+  JUST_RECIPE_LINE_RE,
+} from "./make-rule-keys.js";
 import { hasLiteralQuotedExpansion, hasQuoteInSingleQuotes } from "./script-word-keys.js";
 import type { FuzzKind } from "./shell-fuzz.js";
 
@@ -146,7 +150,10 @@ const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => bool
   [
     "ADR-015: recipe lines are read one by one",
     (change) =>
-      (ONESHELL_RE.test(change.text) || hasUnclosedQuoteRecipe(change.text)) &&
+      (ONESHELL_RE.test(change.text) ||
+        hasUnclosedQuoteRecipe(change.text) ||
+        (JUSTFILE_RE.test(change.path) &&
+          hasUnclosedQuoteRecipe(change.text, JUST_RECIPE_LINE_RE))) &&
       change.new !== "nothing",
   ],
   [

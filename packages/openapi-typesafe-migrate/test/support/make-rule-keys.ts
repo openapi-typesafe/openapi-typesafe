@@ -15,13 +15,17 @@ const ENDEF_RE = /^endef\b/;
 const isUnclosedQuote = (part: WordPart): boolean =>
   (part.kind === "single-quoted" || part.kind === "double-quoted") && !part.isClosed;
 
+/** A recipe line of a justfile: just takes any indentation, and runs each line on its own. */
+export const JUST_RECIPE_LINE_RE = /^[ \t]+\S/;
+const MAKE_RECIPE_LINE_RE = new RegExp(`^${RECIPE_PREFIX}`);
+
 /**
  * Whether a recipe line has a quote that the shell lexer sees never close (`echo don't`): a
  * quote that a double-quoted word holds (`echo "it's"`) is a character, not a quote.
  */
-export function hasUnclosedQuoteRecipe(text: string): boolean {
+export function hasUnclosedQuoteRecipe(text: string, recipeLine = MAKE_RECIPE_LINE_RE): boolean {
   return text.split("\n").some((line) => {
-    if (!line.startsWith(RECIPE_PREFIX)) {
+    if (!recipeLine.test(line)) {
       return false;
     }
     return lexShell({ text: line }).tokens.some(

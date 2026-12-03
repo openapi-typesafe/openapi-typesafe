@@ -105,21 +105,32 @@ export const KNOWN_REGRESSIONS: readonly KnownRegression[] = [
       witness: fuzzWitness(kind, { generator }, LOST),
     }),
   ),
-  {
-    name: "known regression (step 4): a folder name glued to an expansion is not reported",
-    rootCause:
-      "an old package's folder is found as `/openapi-typescript/` in the word's text, and " +
-      "a folder whose name has an expansion glued to it (`openapi-typescript$(MV)/x`) is " +
-      "missed; ADR-015 reports a path through an old package's folder, on parts",
-    step: 4,
-    kinds: MAKE_KINDS,
-    isAbout: anyLine(GLUED_FOLDER_RE),
-    witness: fuzzWitness(
-      "eval",
-      { generator: "chronic npx /opt/bin/openapi-typescript$(MV)/x a.yaml -it" },
-      REPORT_LOST,
-    ),
-  },
+  ...(
+    [
+      // Fuzz seed 9800 just-shebang#37: rc.16 renames the folder name, the old just reader
+      // that step 3 replaces finds nothing.
+      [3, JUST_KINDS, "just-shebang", 'A=(openapi-typescript`v`/x a.yaml -it); "$A"', LOST],
+      [
+        4,
+        MAKE_KINDS,
+        "eval",
+        "chronic npx /opt/bin/openapi-typescript$(MV)/x a.yaml -it",
+        REPORT_LOST,
+      ],
+    ] as const
+  ).map(
+    ([step, kinds, kind, generator, decisions]): KnownRegression => ({
+      name: `known regression (step ${step}): a folder name glued to an expansion is not reported`,
+      rootCause:
+        "an old package's folder is found as `/openapi-typescript/` in the word's text, and " +
+        "a folder whose name has an expansion glued to it (`openapi-typescript$(MV)/x`) is " +
+        "missed; ADR-015 reports a path through an old package's folder, on parts",
+      step,
+      kinds,
+      isAbout: anyLine(GLUED_FOLDER_RE),
+      witness: fuzzWitness(kind, { generator }, decisions),
+    }),
+  ),
   {
     name: "known regression (step 4): a name glued to an expansion under an expanded folder",
     rootCause:
