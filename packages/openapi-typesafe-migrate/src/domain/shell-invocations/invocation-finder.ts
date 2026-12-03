@@ -1,4 +1,4 @@
-import { type LexedScript, lexShell, nestedTokens } from "../shell-lexer/shell-lexer.js";
+import { lexShell, nestedTokens } from "../shell-lexer/shell-lexer.js";
 import type { ShellToken } from "../shell-lexer/word-parts.js";
 import { NestedSyntax } from "../shell-parser/nested-syntax.js";
 import type {
@@ -23,8 +23,10 @@ import {
   type Found,
   type FoundInvocations,
   foundInvocations,
+  type Reading,
 } from "./found-invocations.js";
 import { heredocExpansions, heredocScripts, type PipedCommand } from "./heredoc-script-texts.js";
+import { itemValues } from "./literal-words.js";
 import {
   type DerivedScript,
   expansionScripts,
@@ -33,14 +35,7 @@ import {
   nestedScripts,
 } from "./nested-scripts.js";
 import { joinedText, setsXpgEcho, textSpan } from "./producer-texts.js";
-import {
-  bridgedWord,
-  derivedScript,
-  holesWithin,
-  placeOf,
-  type ScriptText,
-  sourceScript,
-} from "./script-text.js";
+import { bridgedWord, derivedScript, holesWithin, placeOf, sourceScript } from "./script-text.js";
 import { inputScriptHoles } from "./second-shells.js";
 import { pipelineWritten, retagged } from "./written-texts.js";
 
@@ -48,6 +43,7 @@ export type {
   Found,
   FoundInvocations,
   Invocation,
+  Reading,
   UnreadText,
 } from "./found-invocations.js";
 export { emptyFound, foundInvocations } from "./found-invocations.js";
@@ -65,20 +61,6 @@ export type { ScriptSpan } from "./script-text.js";
  * lexed once, but text nested deeper than real scripts nest is not read: it gets a step.
  */
 export const MAX_SCRIPT_DEPTH = 16;
-
-export interface Reading {
-  readonly script: ScriptText;
-  readonly lexed: LexedScript;
-  readonly depth: number;
-  /** The syntax check of the nested scripts of `script.text`, shared by all its readings. */
-  readonly syntax: NestedSyntax;
-  /** The function whose body is read: its commands write that function's output. */
-  readonly functionName?: string | undefined;
-  /** The array whose list is read (`a=(…)`): its words are that array's values. */
-  readonly arrayName?: string | undefined;
-  /** The variables whose values hold the script read: it runs only where they are evaluated. */
-  readonly heldBy?: readonly string[] | undefined;
-}
 
 function addUnread(found: Found, reading: Reading, span: Span, reason: UnreadReason): void {
   const text = reading.script.text.slice(span.start, span.end);
@@ -192,10 +174,10 @@ function visitSimple(found: Found, reading: Reading, command: SimpleCommand): Sh
     ...dataHoles(command, words).map((span) => ({ ...textSpan(reading.script, span), sink: data })),
   ];
   found.filled.push(...holes);
-  found.flow.runKeys.push(...runFileKeys(words));
+  found.flow.runKeys.push(...runFileKeys(words, command.redirects, reading.script.text));
   if (reading.arrayName !== undefined) {
     const writing = { script: reading.script, span: command.span, lexed: command.words, words };
-    const texts = joinedText(writing, command.words);
+    const texts = joinedText(writing, itemValues(reading.script.text, command.words));
     found.flow.keyed.push({ key: variableKey(reading.arrayName), texts });
   }
   return words;
@@ -217,6 +199,9 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
       command.kind === "function" && name !== undefined
         ? reading.script.text.slice(name.span.start, name.span.end)
         : undefined;
+    if (name !== undefined && reading.script === found.source) {
+      found.uses.functionNames.push(name.span);
+    }
     visitCommand(found, { ...reading, functionName }, command.body);
     return undefined;
   }
@@ -241,8 +226,10 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
 /** Visits the commands of a pipeline, and the here-documents they run as scripts. */
 function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void {
   const commands: PipedCommand[] = [];
-  for (const command of pipeline.commands) {
-    const current = { command, words: visitCommand(found, reading, command) };
+  for (const [index, command] of pipeline.commands.entries()) {
+    const isPiped = index < pipeline.commands.length - 1 || hasRedirects(command);
+    const inner = isPiped ? { ...reading, isPiped } : reading;
+    const current = { command, words: visitCommand(found, inner, command) };
     readAll(found, reading, heredocExpansions(reading.script, command));
     readAll(found, reading, heredocScripts(reading.script, current, commands.at(-1)));
     commands.push(current);
@@ -251,9 +238,15 @@ function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void
   found.outputs.push(...written.outputs);
   found.written.push(...written.written);
   const { functionName } = reading;
-  const context = { isXpgEcho: found.isXpgEcho, functionName, flow: found.flow };
+  const isSource = reading.script === found.source;
+  const isTop = reading.depth === 0 && reading.isPiped !== true;
+  const uses = isSource ? found.uses : undefined;
+  const context = { isXpgEcho: found.isXpgEcho, functionName, flow: found.flow, uses, isTop };
   found.data.push(...pipelineData(reading.script, commands, context));
 }
+
+const hasRedirects = (command: Command): boolean =>
+  "redirects" in command && command.redirects.length > 0;
 
 function visitList(found: Found, reading: Reading, list: CommandList): void {
   for (const andOr of list) {
@@ -281,8 +274,8 @@ export function readTokens(
 
 /** Finds the simple commands of a shell text and the parts of it that are not read. */
 export function findInvocations(text: string): FoundInvocations {
-  const found = emptyFound(setsXpgEcho(text));
   const script = sourceScript(text);
+  const found = emptyFound(setsXpgEcho(text), script);
   const lexed = lexShell({ text });
   const syntax = new NestedSyntax(text, parseShell);
   const reading = { script, lexed, depth: 0, syntax };

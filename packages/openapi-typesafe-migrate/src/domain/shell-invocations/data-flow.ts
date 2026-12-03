@@ -41,7 +41,7 @@ function runsNow(reader: DataReader, isInRunHole: (place: ScriptSpan) => boolean
 }
 
 /** The keys that run: those run directly, and those a reader sends on to a key that runs. */
-function liveKeys(flow: DataFlow, isInRunHole: (place: ScriptSpan) => boolean): Set<string> {
+export function liveKeys(flow: DataFlow, isInRunHole: (place: ScriptSpan) => boolean): Set<string> {
   const byDestination = new Map<string, DataReader[]>();
   const pending = [...flow.runKeys];
   for (const reader of flow.readers) {
@@ -84,6 +84,8 @@ function nestedHoles(holes: ScriptSpan[]): NestedHoles {
   const parents: number[] = [];
   const open: number[] = [];
   sorted.forEach((hole, index) => {
+    // Holes that end together are the same hole found twice (a substitution's closing `)` ends
+    // one hole only), so whether `<` or `<=` pops one of them, the walk out finds the same holes.
     while (
       open.length > 0 &&
       (sorted[open.at(-1) as number] as ScriptSpan).local.end < hole.local.end
@@ -136,6 +138,8 @@ function isContained({ sorted, parents }: NestedHoles, place: ScriptSpan): boole
     index >= 0;
     index = parents[index] ?? -1
   ) {
+    // A command in a hole ends before the hole's closing `)` or backquote, so `>=` and `>` agree;
+    // `>=` says what is meant: the hole reaches at least as far as the command.
     if ((sorted[index] as ScriptSpan).local.end >= place.local.end) {
       return true;
     }

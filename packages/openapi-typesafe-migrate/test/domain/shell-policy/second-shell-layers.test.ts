@@ -79,6 +79,15 @@ const FILE_COMMAND = [
   `tee t.sh <<'EOF' >/dev/null\n${LINE}\nEOF\nsh t.sh\n`,
 ];
 
+/**
+ * Data that nothing runs, but whose file a use the tool does not model names (`sh -c` reads its
+ * operand as a command line): not proven safe, so a step (ADR-048).
+ */
+const UNPROVEN = [
+  `echo ${COMMAND} > t.sh; sh -c t.sh\n`,
+  `echo ${COMMAND} > t.sh; sh -c 'echo t.sh'\n`,
+];
+
 /** Data that no program runs: a program drops it, or it goes to the terminal or a plain file. */
 const NOTHING = [
   `echo ${COMMAND} | pbcopy\n`,
@@ -92,11 +101,9 @@ const NOTHING = [
   `echo ${COMMAND} > t.sh\n`,
   `echo ${COMMAND} > t.sh; git add t.sh; wc -l t.sh\n`,
   `echo ${COMMAND} > /dev/null; sh /dev/null\n`,
-  `echo ${COMMAND} > t.sh; sh -c t.sh\n`,
   `echo ${COMMAND} > ./-; echo hi | cat - | sh\n`,
   `gen() { echo ${COMMAND}; }\neval "$(true)"\ngen\n`,
   `echo ${COMMAND} > log; logger started\n`,
-  `echo ${COMMAND} > t.sh; sh -c 'echo t.sh'\n`,
   `cat <<'EOF' > docs.md\n${LINE}\nEOF\nprettier --write docs.md\n`,
   `f() { echo ${COMMAND}; }\n`,
   `f() { echo ${COMMAND}; }\nf\n`,
@@ -129,6 +136,10 @@ describe("the precise layer and the fallback of the second-shell model", () => {
 
   it.for(FILE_COMMAND)("steps once on the command of the file that %j runs", (text) => {
     expect(stepWords(text)).toEqual(["openapi-typescript$V"]);
+  });
+
+  it.for(UNPROVEN)("steps once on the command of %j, whose file is not proven safe", (text) => {
+    expect(stepWords(text)).toEqual([WORD]);
   });
 
   it.for(NOTHING)("decides nothing for %j, which nothing runs", (text) => {

@@ -25,3 +25,27 @@ function literalPart(part: WordPart): WordPart {
 /** The words with the second shell's expansions read as plain text. */
 export const literalWords = (words: readonly LexedWord[]): LexedWord[] =>
   words.map((word) => ({ ...word, parts: word.parts.map(literalPart) }));
+
+/** The key of an item of an associative array: `[gen]=` in `declare -A m=([gen]='…')`. */
+const KEYED_ITEM_RE = /^\[[^\]]*\]\+?=/;
+
+/**
+ * The values of the items of an array list, without their keys: an eval of `${m[gen]}` runs
+ * the text after `[gen]=`, so the data of the array is its values.
+ */
+export function itemValues(text: string, words: readonly LexedWord[]): LexedWord[] {
+  return words.map((word) => {
+    const [first, ...rest] = word.parts;
+    const key =
+      first?.kind === "literal"
+        ? KEYED_ITEM_RE.exec(text.slice(first.span.start, first.span.end))
+        : null;
+    if (first === undefined || key === null) {
+      return word;
+    }
+    const start = first.span.start + key[0].length;
+    // The literal part is kept even when the key was all of it: an empty literal adds no text.
+    const value = { ...first, span: { start, end: first.span.end } };
+    return { ...word, span: { start, end: word.span.end }, parts: [value, ...rest] };
+  });
+}

@@ -285,7 +285,8 @@ through the new path:
   `foo`), a shell past a filter, a descriptor of its own (`>&3`) or `> >(…)` may run it now;
   a file (`> t.sh`, `tee t.sh`), the output of a function's body, or an array's values
   (`a=(…)`) are keys that may run later. A key runs when a later command runs it: a file as
-  the script of `sh F`, `. F`, `source F` or a program path (`./F`), a function's output or a
+  the script of `sh F`, `bash -o pipefail F`, `bash < F`, `. F`, `source F` or a program
+  path (`./F`), a file that `cp F G` or `mv F G` copies when `G` runs, a function's output or a
   file that `cat F` gives on when that reader's output goes to a program that may run it or
   to another key that runs (`f | sh`, `cat a > b; sh b`, `eval "$(f)"`), an array when eval or
   `sh -c` expands it (`eval "${a[*]}"`). Keys are joined once the whole text is read, in one
@@ -296,9 +297,20 @@ through the new path:
   (`dataFindings`), never a rename, and none to its arguments, so prose and URLs stay quiet.
   A program that drops its input (`pbcopy`, `wc`, `grep -q`, `cat file`) or sends it away
   (`curl`, `gh`, `mail`), the terminal, `/dev/null`, `>&2`, and a known shell end the search.
-  A command line held in a variable that no eval or `sh -c` expands, or quoted in the words of
-  `echo` or `printf`, is read with the second shell's `$` as plain text (`literal-words.ts`):
-  no second shell parses it there, and where its text does reach one the layers above read it. A modelled step names the whole Source words
+  The default fails toward a step (`data-safety.ts`, `name-places.ts`): data text that parses
+  as a command running an old package gets a step unless every use of what holds it is proven
+  safe. Each place in the Source that names the variable, the file (by its last path segment)
+  or the function is looked at, in comments and quotes too; a place is safe only when it is
+  the write itself (`x=…`, `> F`, `f() {…}`), a reader the data flow follows (`cat F`,
+  `cp F G`, a call of `f`), an argument of a program that runs nothing (`git`, `rm`, `wc`,
+  `curl`, `[ … ]`, not `:` with `${y:=…}`), an argument of `echo` or `printf` (not
+  `printf -v`) whose output goes to the terminal, nowhere, or a key that does not run, or the
+  value of a plain copy (`y=$x`) into a safe variable. Any other place (`cd`, `mv` of a
+  folder, `trap`, `${!n}`, `n=x`, `F=g.sh`, `$g`, a function argument, `for c in "${a[@]}"`,
+  an array copy) makes the key run, or the variable's command line be read as code. A command
+  line held in a variable whose uses are all proven safe, or quoted in the words of `echo` or
+  `printf`, is read with the second shell's `$` as plain text (`literal-words.ts`): no second
+  shell parses it there, and where its text does reach one the layers above read it. A modelled step names the whole Source words
   that write it (`'openapi-typescript'\$V`), and a step whose span a decided finding covers is
   dropped, so steps never repeat or overlap. Every step names its word as `Source.slice(span)`, from the
   word's first character to its last, widened to whole escape pairs (`\$`, `\"`) and whole

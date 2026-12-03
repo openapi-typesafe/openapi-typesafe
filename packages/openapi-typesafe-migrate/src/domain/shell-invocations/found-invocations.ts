@@ -1,9 +1,12 @@
+import type { LexedScript } from "../shell-lexer/shell-lexer.js";
 import type { LexedWord } from "../shell-lexer/word-parts.js";
+import type { NestedSyntax } from "../shell-parser/nested-syntax.js";
 import type { UnreadReason } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { variableKey } from "./data-destinations.js";
-import { containment, type DataFlow, emptyFlow, liveData } from "./data-flow.js";
+import { containment, type DataFlow, emptyFlow, liveData, liveKeys } from "./data-flow.js";
+import { type DataUses, emptyUses, unsafeKeys, unsafeVariables } from "./data-safety.js";
 import { literalWords } from "./literal-words.js";
 import type { ScriptSink } from "./nested-scripts.js";
 import type { Written } from "./producer-texts.js";
@@ -99,6 +102,23 @@ function runningHoles(holes: readonly FilledHole[]): {
   return { isRun, evaluated };
 }
 
+/** A script being read, and what the reading knows of where it is. */
+export interface Reading {
+  readonly script: ScriptText;
+  readonly lexed: LexedScript;
+  readonly depth: number;
+  /** The syntax check of the nested scripts of `script.text`, shared by all its readings. */
+  readonly syntax: NestedSyntax;
+  /** The function whose body is read: its commands write that function's output. */
+  readonly functionName?: string | undefined;
+  /** The array whose list is read (`a=(…)`): its words are that array's values. */
+  readonly arrayName?: string | undefined;
+  /** The variables whose values hold the script read: it runs only where they are evaluated. */
+  readonly heldBy?: readonly string[] | undefined;
+  /** Whether the output of the script read goes into a pipe or a file, not to the terminal. */
+  readonly isPiped?: boolean | undefined;
+}
+
 /** What a reading finds so far; the readers of unread text add to it too. */
 export interface Found {
   readonly invocations: Invocation[];
@@ -114,10 +134,13 @@ export interface Found {
   readonly flow: DataFlow;
   /** Whether `echo` reads escapes without `-e` (`shopt -s xpg_echo`). */
   readonly isXpgEcho: boolean;
+  /** The Source script, whose commands are the uses that prove data safe; none when unknown. */
+  readonly source: ScriptText | undefined;
+  readonly uses: DataUses;
 }
 
 /** Nothing found yet, in a text where `echo` reads escapes when `isXpgEcho`. */
-export const emptyFound = (isXpgEcho: boolean): Found => ({
+export const emptyFound = (isXpgEcho: boolean, source?: ScriptText): Found => ({
   invocations: [],
   unread: [],
   filled: [],
@@ -126,17 +149,52 @@ export const emptyFound = (isXpgEcho: boolean): Found => ({
   data: [],
   flow: emptyFlow(),
   isXpgEcho,
+  source,
+  uses: emptyUses(),
 });
+
+/** The variables and keys that may hold code that runs: evaluated, or not proven safe. */
+interface RunningData {
+  readonly runKeys: readonly string[];
+  readonly variables: ReadonlySet<string>;
+}
+
+/**
+ * What runs of the data a reading found: the keys that run or that some use not proven safe
+ * names, then the variables that an unsafe use names, knowing which keys are live (ADR-048).
+ */
+function runningData(found: Found, running: Running, isInRunHole: InRunHole): RunningData {
+  const { flow, uses } = found;
+  const source = found.source?.text;
+  const keys = [...new Set(flow.keyed.map((keyed) => keyed.key))];
+  const unsafe = unsafeKeys(
+    source,
+    keys.filter((key) => !key.startsWith(VARIABLE)),
+    uses,
+  );
+  const runKeys = [...flow.runKeys, ...[...running.evaluated].map(variableKey), ...unsafe];
+  const live = liveKeys({ ...flow, runKeys }, isInRunHole);
+  const held = found.invocations.flatMap((invocation) => invocation.heldBy ?? []);
+  const arrays = keys
+    .filter((key) => key.startsWith(VARIABLE))
+    .map((key) => key.slice(VARIABLE.length));
+  const names = new Set([...held, ...arrays]);
+  const isKeyLive = (key: string): boolean => live.has(key);
+  const variables = unsafeVariables({ source, names, uses, isKeyLive });
+  return { runKeys: [...runKeys, ...[...variables].map(variableKey)], variables };
+}
+
+type Running = ReturnType<typeof runningHoles>;
+type InRunHole = ReturnType<typeof containment>;
+const VARIABLE = variableKey("");
+const isData = (hole: FilledHole): boolean => hole.sink?.kind === "data";
 
 /**
  * The data that may run: what fills data holes, what reaches a program that may run it, and
  * what is written to a file, a function's output or an array that runs later.
  */
-function allData(found: Found, running: ReturnType<typeof runningHoles>): Written[] {
-  const isData = (hole: FilledHole): boolean => hole.sink?.kind === "data";
-  const runs = found.filled.filter((hole) => isData(hole) || running.isRun(hole));
-  const runKeys = [...found.flow.runKeys, ...[...running.evaluated].map(variableKey)];
-  const later = liveData({ ...found.flow, runKeys }, containment(runs));
+function allData(found: Found, runKeys: readonly string[], isInRunHole: InRunHole): Written[] {
+  const later = liveData({ ...found.flow, runKeys: [...runKeys] }, isInRunHole);
   return [...dataFilled(found.filled.filter(isData), found.outputs), ...found.data, ...later];
 }
 
@@ -148,8 +206,14 @@ export function foundInvocations(found: Found): FoundInvocations {
     ...filledTexts(scripts, found.outputs, running.isRun),
     ...found.written,
   ]);
-  const modelled = allData(found, running).flatMap((text) => (text.kind === "text" ? [text] : []));
-  const isRead = (name: string): boolean => running.evaluated.has(name);
+  const runs = found.filled.filter((hole) => isData(hole) || running.isRun(hole));
+  const isInRunHole = containment(runs);
+  const data = runningData(found, running, isInRunHole);
+  const modelled = allData(found, data.runKeys, isInRunHole).flatMap((text) =>
+    text.kind === "text" ? [text] : [],
+  );
+  // A command held by variables is read as code only where each of them may run (ADR-048).
+  const isRead = (name: string): boolean => running.evaluated.has(name) || data.variables.has(name);
   const invocations = found.invocations.map((invocation) =>
     (invocation.heldBy ?? []).every(isRead)
       ? invocation

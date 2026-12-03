@@ -1,6 +1,7 @@
 import { commandRoles } from "../command-roles.js";
 import {
   type Destination,
+  fileCopy,
   fileKey,
   functionKey,
   OUTPUT,
@@ -8,6 +9,7 @@ import {
   through,
 } from "./data-destinations.js";
 import type { DataFlow } from "./data-flow.js";
+import type { DataUses } from "./data-safety.js";
 import { catFiles } from "./data-sinks.js";
 import { heredocsOf, type PipedCommand } from "./heredoc-script-texts.js";
 import { argumentText, textSpan, type WritingCommand, type Written } from "./producer-texts.js";
@@ -31,6 +33,10 @@ export interface FlowContext {
   readonly isXpgEcho: boolean;
   /** The function whose body is read: the output of its commands is that function's output. */
   readonly functionName: string | undefined;
+  /** Where the commands of the Source are kept as uses of data; none for derived scripts. */
+  readonly uses?: DataUses | undefined;
+  /** Whether the script's output reaches the terminal: not piped, nor in a substitution. */
+  readonly isTop?: boolean | undefined;
 }
 
 const ECHO = "echo";
@@ -103,6 +109,10 @@ function readKeys(piped: PipedCommand): string[] {
   if (files.length > 0) {
     return files.map(fileKey);
   }
+  const copy = fileCopy(words);
+  if (copy !== undefined) {
+    return [fileKey(copy.from)];
+  }
   return FUNCTION_NAME_RE.test(name) ? [functionKey(name)] : [];
 }
 
@@ -115,7 +125,9 @@ function addCommandFlow(
   const { script, to } = context;
   const place = textSpan(script, piped.command.span);
   // A reader whose output goes nowhere that runs makes no key run (data-flow.ts).
-  flow.readers.push(...readKeys(piped).map((key) => ({ key, destination: to, place })));
+  const copy = piped.words === undefined ? undefined : fileCopy(piped.words);
+  const destination = copy === undefined ? to : { kind: "key" as const, key: fileKey(copy.to) };
+  flow.readers.push(...readKeys(piped).map((key) => ({ key, destination, place })));
   const texts = producedData(script, piped, context.isXpgEcho);
   if (texts.length === 0) {
     return [];
@@ -127,6 +139,15 @@ function addCommandFlow(
     flow.keyed.push({ key: to.key, texts });
   }
   return to.kind === "run" ? texts : [];
+}
+
+/** Keeps a simple command of the Source as a use of data, with where its output goes. */
+function addSite(piped: PipedCommand, to: Destination, context: FlowContext): void {
+  const { command, words } = piped;
+  if (context.uses !== undefined && command.kind === "simple" && words !== undefined) {
+    const isTop = context.isTop === true;
+    context.uses.sites.push({ words, redirects: command.redirects, to, isTop });
+  }
 }
 
 /** The here-documents of a command that may run them, as data. */
@@ -153,6 +174,7 @@ export function pipelineData(
   const found = destinations(script, commands, end);
   return commands.flatMap((piped, index) => {
     const to = found[index] as Destination;
+    addSite(piped, to, context);
     const data = addCommandFlow(flow, piped, { script, isXpgEcho, to });
     const tee = teeFiles(commands[index + 1]);
     const written = tee.length > 0 ? producedData(script, piped, isXpgEcho) : [];

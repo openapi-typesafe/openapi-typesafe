@@ -133,9 +133,20 @@ last of them, and the step table names that step.
    along each pipe, and one walk over the commands that read a file or a function's output
    once the whole text is read. It is read as a script, and each command in it whose
    program names an old package gets a step, never a rename; its arguments (prose, URLs) get
-   none. Text a known shell reads, a program drops or sends away (`pbcopy`, `grep -q`,
-   `curl`, `gh`, `mail`), the terminal, or a file that no command runs gets is no such data,
-   and a command line held in a variable that nothing evaluates, or quoted for `echo`, has no
+   none. The default fails toward a step: data text (a variable's value, what `echo`,
+   `printf` or a here-document writes, a written file, a function's output, an array) that
+   parses as a command running an old package gets a step unless every use of what holds it
+   is proven safe. The safe uses are a closed, small list: output into a program that drops
+   or sends it away (`pbcopy`, `wc`, `grep -q`, `curl`, `gh`, `mail`), a redirect to a file
+   that no later word names (by its last path segment, so a `cd` changes nothing), stderr,
+   the terminal, and a variable whose only uses are modelled ones that run nothing (`echo` or
+   `printf` into a safe sink, `>> docs.md`, `[ … ]`, a plain copy `y=$x` into a safe
+   variable). Every other place in the Source that names the variable, file or function is
+   not proven safe, so it gives the step: `cd`, `mv` of a folder, a variable program or file
+   name (`$g | sh`, `F=g.sh; sh "$F"`), `trap`, `${!n}`, `${y:=…}`, `${x%…}`, an array copy,
+   a function argument, `for c in "${a[@]}"`. Exact sinks stay exact where that is cheap:
+   `bash < F`, the arguments of `-o`, `-O`, `+o`, and `cp F G` or `mv F G` as a reader of `F`
+   that writes `G`. A command line held in a variable whose uses are all proven safe has no
    second-shell expansions. Steps name whole Source words and never repeat a span. Inline code of another language
    (`python3 -c '…'`, `node -e '…'`) has no shell words, so the policy cannot read it: any
    mention of an old package in it gets a step.

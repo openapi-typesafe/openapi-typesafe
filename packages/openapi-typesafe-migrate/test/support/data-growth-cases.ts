@@ -55,6 +55,22 @@ const writtenLines = scriptCase((size) =>
   'echo "npx openapi-typescript\\$V a.yaml"\n'.repeat(size),
 );
 
+/** Many variables that hold a command line, each written to the terminal: every use is safe. */
+const safeVariables = scriptCase((size) =>
+  numberedLines(size, (index) => `x${index}='${COMMAND}'; echo "$x${index}"`),
+);
+
+/** Many files written and copied, each named by a use that is not proven safe (`cd`). */
+const unprovenFiles = scriptCase((size) =>
+  numberedLines(size, (index) => `echo ${COMMAND} > g${index}.sh; cp g${index}.sh d; cd d`),
+);
+
+/** Many copies of one variable, the last run by trap: each is followed back once. */
+const copiedVariables = scriptCase((size) => {
+  const copies = numberedLines(size, (index) => `x${index + 1}=$x${index}`);
+  return `x0='${COMMAND}'\n${copies}trap "$x${size}" EXIT\n`;
+});
+
 export const DATA_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a long pipe of unknown programs into a shell": { base: BASE, run: unknownPipe },
   "a long pipe of filters into a shell": { base: BASE, run: filterPipe },
@@ -64,4 +80,7 @@ export const DATA_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "many evaluated substitutions of a function": { base: BASE, run: evaluatedCalls },
   "many appends to one evaluated variable": { base: BASE, run: appendsToOneVariable },
   "many command lines that echo writes": { base: BASE, run: writtenLines },
+  "many variables whose every use is safe": { base: BASE, run: safeVariables },
+  "many files that unproven uses name": { base: BASE, run: unprovenFiles },
+  "a chain of copied variables that trap runs": { base: BASE, run: copiedVariables },
 };

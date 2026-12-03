@@ -41,7 +41,7 @@ const FILTERS: ReadonlySet<string> = new Set([
  * Programs that keep their input from any shell: the clipboard, counters, loggers, and the
  * programs that send it over the network (`curl -d @-`, `gh issue comment --body-file -`, mail).
  */
-const DROPS: ReadonlySet<string> = new Set([
+export const DROPS: ReadonlySet<string> = new Set([
   "pbcopy",
   "xclip",
   "xsel",

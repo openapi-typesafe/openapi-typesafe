@@ -115,36 +115,81 @@ const SOURCES: ReadonlySet<string> = new Set(["source", "."]);
 const INPUT_FILES: ReadonlySet<string> = new Set(["/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"]);
 const OPTION_RE = /^[-+]/;
 const COMMAND_OPTION_RE = /^-[A-Za-z]*c/;
+/** Options of a shell that take the next word as their argument: `-o pipefail`, `+O extglob`. */
+const ARGUMENT_OPTIONS: ReadonlySet<string> = new Set(["-o", "+o", "-O", "+O"]);
+const END_OF_OPTIONS = "--";
+const INPUT = "<";
 const PATH_SEPARATOR = "/";
 
-/** The script file that a shell or `source` runs: its first word past the options. */
-function scriptFile(words: ShellCommand, program: number): string | undefined {
-  const name = words[program]?.value.split(PATH_SEPARATOR).at(-1) ?? "";
-  if (!SOURCES.has(name) && !SHELLS.has(name)) {
-    return undefined;
+/** The index of the first word that is no option nor an option's argument; past the end if none. */
+function firstOperand(after: ShellCommand): number {
+  for (let index = 0; index < after.length; index++) {
+    const value = after[index]?.value ?? "";
+    if (value === END_OF_OPTIONS) {
+      return index + 1;
+    }
+    if (!OPTION_RE.test(value)) {
+      return index;
+    }
+    index += ARGUMENT_OPTIONS.has(value) ? 1 : 0;
   }
-  const after = words.slice(program + 1);
-  const file = after.findIndex((word) => !OPTION_RE.test(word.value));
-  const isCommand = after
-    .slice(0, Math.max(file, 0))
-    .some((word) => COMMAND_OPTION_RE.test(word.value));
-  const value = after[file]?.value;
-  return isCommand || value === undefined || INPUT_FILES.has(value) ? undefined : value;
+  return after.length;
+}
+
+/** Whether the program of a command is a shell or `source`. */
+function isScriptRunner(words: ShellCommand, program: number): boolean {
+  const name = words[program]?.value.split(PATH_SEPARATOR).at(-1) ?? "";
+  return SOURCES.has(name) || SHELLS.has(name);
+}
+
+/** The file that a shell reads its script from as input: `bash < gen.sh`. */
+function inputFile(source: string, redirects: readonly Redirect[]): string | undefined {
+  const input = redirects.findLast((redirect) => redirect.operator === INPUT);
+  return input && source.slice(input.target.span.start, input.target.span.end);
 }
 
 /**
- * The keys of the files a command runs as a script: `sh F`, `bash -x F`, `. F`, `source F`, and
- * a program named by a path (`./gen.sh`, `run/gen.sh`).
+ * The script file that a shell or `source` runs: its first word past the options and their
+ * arguments, else its input (`bash < F`, `sh /dev/stdin < F`); none for `-c`, whose operand is
+ * a command line.
  */
-export function runFileKeys(words: ShellCommand): string[] {
+function scriptFile(words: ShellCommand, program: number, input: () => string | undefined) {
+  const after = words.slice(program + 1);
+  const operand = firstOperand(after);
+  const options = after.slice(0, operand);
+  if (options.some((word) => COMMAND_OPTION_RE.test(word.value))) {
+    return undefined;
+  }
+  const value = after[operand]?.value;
+  return value === undefined || INPUT_FILES.has(value) ? input() : value;
+}
+
+/**
+ * The keys of the files a command runs as a script: `sh F`, `bash -o pipefail F`, `. F`,
+ * `source F`, `bash < F`, and a program named by a path (`./gen.sh`, `run/gen.sh`).
+ */
+export function runFileKeys(
+  words: ShellCommand,
+  redirects: readonly Redirect[],
+  source: string,
+): string[] {
   const program = commandRoles(words).program;
   const name = program === undefined ? undefined : words[program]?.value;
   if (program === undefined || name === undefined) {
     return [];
   }
-  const file = scriptFile(words, program);
-  if (file !== undefined) {
-    return [fileKey(file)];
+  if (isScriptRunner(words, program)) {
+    const file = scriptFile(words, program, () => inputFile(source, redirects));
+    return file === undefined ? [] : [fileKey(file)];
   }
   return name.includes(PATH_SEPARATOR) ? [fileKey(name)] : [];
+}
+
+/** A copy or move of one file to another: `cp F G`, `mv F G`; none with options or folders. */
+export function fileCopy(words: ShellCommand): { from: string; to: string } | undefined {
+  const program = commandRoles(words).program;
+  const operands = program === undefined ? [] : words.slice(program + 1);
+  const [from, to] = operands.map((word) => word.value);
+  const isPlain = operands.length === 2 && operands.every((word) => !OPTION_RE.test(word.value));
+  return isPlain && from !== undefined && to !== undefined ? { from, to } : undefined;
 }
