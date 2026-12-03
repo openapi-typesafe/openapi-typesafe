@@ -114,6 +114,31 @@ function nestedLexerCase(size: number): number {
   return count;
 }
 
+/**
+ * One eval line of `size` words before the generator (`eval x x … npx …`): bash joins the words
+ * into one script, which the reader reads once, not once per word.
+ */
+const wideEvalCase =
+  (reader: string) =>
+  (size: number): Promise<number> =>
+    stepsOf(READER_FILES[reader]?.([`eval ${"x ".repeat(size)}${GENERATOR_LINE}`]) ?? {});
+
+/**
+ * `size` lines whose substitution fills a script that a shell reads (`sh -c "x $(…)"`): each
+ * filled text is checked against the commands read once, not against every finding.
+ */
+const filledHoleCase =
+  (reader: string) =>
+  (size: number): Promise<number> =>
+    stepsOf(
+      READER_FILES[reader]?.(
+        Array.from({ length: size }, () => `sh -c "x $(${GENERATOR_LINE}) $(echo openapi-fetch)"`),
+      ) ?? {},
+    );
+
+/** The readers that read eval text as a script since step 2. */
+const EVAL_READERS = ["a shell script", "package.json scripts"];
+
 /** The growth cases of every opener in every front-end and in the new lexer. */
 export const OPENER_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   ...Object.fromEntries(
@@ -127,4 +152,16 @@ export const OPENER_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
     ]),
   ),
   "substitutions nested in the shell lexer": { base: 4 * BASE, run: nestedLexerCase },
+  ...Object.fromEntries(
+    EVAL_READERS.map((reader) => [
+      `a wide eval line in ${reader}`,
+      { base: BASE, run: wideEvalCase(reader) },
+    ]),
+  ),
+  ...Object.fromEntries(
+    EVAL_READERS.map((reader) => [
+      `scripts filled by substitutions in ${reader}`,
+      { base: BASE, run: filledHoleCase(reader) },
+    ]),
+  ),
 };
