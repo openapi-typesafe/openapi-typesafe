@@ -5,6 +5,7 @@ import {
   MAKE_FALSE_POSITIVES,
   MAKE_UNVERIFIED_GAINS,
 } from "./make-oracle-cases.js";
+import { evaluatesInnerDefine, hasUnclosedQuoteRecipe } from "./make-rule-keys.js";
 import { hasLiteralQuotedExpansion, hasQuoteInSingleQuotes } from "./script-word-keys.js";
 import type { FuzzKind } from "./shell-fuzz.js";
 
@@ -56,10 +57,6 @@ const JUSTFILE_RE = /(?:^|\/)\.?justfile$/i;
 const MAKEFILE_RE = /(?:^|\/)(?:GNUmakefile|[Mm]akefile)$|\.mk$/;
 const ONESHELL_RE = /^\.ONESHELL:/m;
 const EVAL_IN_EVAL_RE = /\$\$+\(eval /;
-/** A recipe line with an odd number of single quotes: a quote that the line never closes. */
-const UNCLOSED_QUOTE_RECIPE_RE = /^\t[^'\n]*(?:'[^'\n]*'[^'\n]*)*'[^'\n]*$/m;
-/** A `define` inside another one: eval text that defines a variable when make evaluates it. */
-const DEFINE_IN_DEFINE_RE = /^define [^\n]*\n(?:(?!endef)[^\n]*\n)*?define /m;
 const INCLUDE_LINE_RE = /^[ \t]*(?:-|s)?include(?:[ \t]|\\\r?\n)/m;
 
 /**
@@ -149,12 +146,12 @@ const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => bool
   [
     "ADR-015: recipe lines are read one by one",
     (change) =>
-      (ONESHELL_RE.test(change.text) || UNCLOSED_QUOTE_RECIPE_RE.test(change.text)) &&
+      (ONESHELL_RE.test(change.text) || hasUnclosedQuoteRecipe(change.text)) &&
       change.new !== "nothing",
   ],
   [
     "ADR-015: a define in eval text is read when make evaluates it",
-    (change) => DEFINE_IN_DEFINE_RE.test(change.text) && change.new !== "nothing",
+    (change) => evaluatesInnerDefine(change.text) && change.new !== "nothing",
   ],
   [
     "ADR-015: eval calls in eval text are read",

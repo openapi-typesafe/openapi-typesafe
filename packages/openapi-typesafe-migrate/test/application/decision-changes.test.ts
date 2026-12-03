@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bash5For } from "../support/bash-oracle.js";
-import { explainCheckedChange, ORACLE_REJECTS } from "../support/checked-changes.js";
+import { explainCheckedChange, ORACLE_REJECTS, oracleLabels } from "../support/checked-changes.js";
 import { fixtureChanges, fuzzChanges, recordedProjects } from "../support/decision-changes.js";
 import { makeFor } from "../support/gnu-make.js";
 import {
@@ -22,7 +22,7 @@ import {
   MAKE_UNVERIFIED_GAINS,
 } from "../support/make-oracle-cases.js";
 import { caseFile } from "../support/shell-fuzz.js";
-import { decisionOf, fileResult } from "../support/shell-fuzz-tool.js";
+import { decisionOf, fileResult, toolResult } from "../support/shell-fuzz-tool.js";
 
 /**
  * The decision dumps of ADR-048 step 0: every decision of the tip that differs from rc.16, on the
@@ -122,6 +122,29 @@ describe("the decisions that differ from rc.16", () => {
     };
 
     expect(explainDecisionChange(change)).toMatch(rule);
+  });
+
+  // Negative controls: a quote in double quotes is a character, a define that no eval line
+  // evaluates or whose inner define names no old package defines nothing new.
+  it.for([
+    'gen:\n\techo "it\'s"\n\tnpx openapi-fetch a.yaml -it\n',
+    "gen:\n\tnpx openapi-fetch a.yaml -it # don't\n",
+    "gen:\n\techo 'it'\n\tnpx openapi-fetch a.yaml -it\n",
+    "define T\ndefine U\ngen:\n\tnpx openapi-typescript a.yaml\nendef\nendef\n",
+    "define T\ndefine U\nx\nendef\nendef\ngen:\n\tnpx openapi-typescript a.yaml\n$(eval $(T))\n",
+  ])("explain no gain of %j by a make rule", (text) => {
+    const change = {
+      path: "Makefile",
+      old: "nothing",
+      new: "reported",
+      oldWords: [],
+      newWords: ["openapi-typescript"],
+      text,
+      projectText: text,
+      isOldRunEmpty: false,
+    };
+
+    expect(explainDecisionChange(change)).toBe("UNEXPLAINED");
   });
 
   it.each(KNOWN_REGRESSIONS.map((entry) => [entry.name, entry] as const))(
@@ -228,5 +251,23 @@ describe("the decisions that differ from rc.16, against bash and GNU make", () =
 
     expect(change?.new).toBe("renamed");
     expect(rule).toMatch(/^known miss: step 4: ADR-048: an opener that nothing closes/);
+  });
+
+  // A quote that never closes in a .ONESHELL recipe: make runs nothing, the tool renames until
+  // step 4 reads the recipe as one script.
+  it("call the false rename of a .ONESHELL `echo don't` a step 4 miss", async (context) => {
+    const oracle = oracleOf(context);
+    const fuzz = caseFile("oneshell", {
+      generator: "npx openapi-typescript a.yaml -it",
+      noise: ["echo don't"],
+    });
+    const tool = await toolResult(fuzz);
+
+    const labels = await oracleLabels({ fuzz, oracle, tool });
+
+    expect(decisionOf(tool)).toBe("renamed");
+    expect(labels).toEqual([
+      "known miss: step 4: ADR-048: an opener that nothing closes runs to the end of its text",
+    ]);
   });
 });
