@@ -13,14 +13,7 @@ import { parseShell } from "../shell-parser/shell-parser.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import { sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
-import {
-  type CommandOutput,
-  filledTexts,
-  heredocExpansions,
-  heredocOutputs,
-  heredocScripts,
-  type PipedCommand,
-} from "./heredoc-script-texts.js";
+import { heredocExpansions, heredocScripts, type PipedCommand } from "./heredoc-script-texts.js";
 import { expansionScripts, type NestedScript, nestedScripts } from "./nested-scripts.js";
 import {
   bridgedWord,
@@ -32,6 +25,7 @@ import {
   type ScriptText,
   sourceScript,
 } from "./script-text.js";
+import { type CommandOutput, filledTexts, pipelineTexts } from "./written-texts.js";
 
 export type { ScriptSpan } from "./script-text.js";
 
@@ -246,16 +240,16 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
 
 /** Visits the commands of a pipeline, and the here-documents they run as scripts. */
 function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void {
-  let previous: PipedCommand | undefined;
+  const commands: PipedCommand[] = [];
   for (const command of pipeline.commands) {
     const current = { command, words: visitCommand(found, reading, command) };
     readAll(found, reading, heredocExpansions(reading.script, command));
-    readAll(found, reading, heredocScripts(reading.script, current, previous));
-    previous = current;
+    readAll(found, reading, heredocScripts(reading.script, current, commands.at(-1)));
+    commands.push(current);
   }
-  if (previous !== undefined) {
-    found.outputs.push(...heredocOutputs(reading.script, previous));
-  }
+  const written = pipelineTexts(reading.script, commands);
+  found.outputs.push(...written.outputs);
+  found.filled.push(...written.piped);
 }
 
 function visitList(found: Found, reading: Reading, list: CommandList): void {

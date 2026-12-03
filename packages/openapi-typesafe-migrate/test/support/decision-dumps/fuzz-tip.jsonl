@@ -10,7 +10,7 @@
 {"kind":"script","index":9,"decision":"reported","words":["${V}openapi-typescript@1"]}
 {"kind":"script","index":10,"decision":"nothing","words":[]}
 {"kind":"script","index":11,"decision":"nothing","words":[]}
-{"kind":"script","index":12,"decision":"reported","words":["/opt/bin/$((1+2))openapi-typescript"]}
+{"kind":"script","index":12,"decision":"nothing","words":[]}
 {"kind":"script","index":13,"decision":"reported","words":["$V''openapi-typescript"]}
 {"kind":"script","index":14,"decision":"nothing","words":[]}
 {"kind":"script","index":15,"decision":"nothing","words":[]}
@@ -31,7 +31,7 @@
 {"kind":"script","index":30,"decision":"nothing","words":[]}
 {"kind":"script","index":31,"decision":"nothing","words":[]}
 {"kind":"script","index":32,"decision":"reported","words":["./node_modules/.bin/$(echo b)/openapi-typescript"]}
-{"kind":"script","index":33,"decision":"reported","words":["'$V''openapi-typescript$(npm bin)'"]}
+{"kind":"script","index":33,"decision":"reported","words":["$V''openapi-typescript$(npm bin)"]}
 {"kind":"script","index":34,"decision":"nothing","words":[]}
 {"kind":"script","index":35,"decision":"reported","words":["openapi-typescript${V}"]}
 {"kind":"script","index":36,"decision":"nothing","words":[]}
@@ -66,7 +66,7 @@
 {"kind":"script","index":65,"decision":"nothing","words":[]}
 {"kind":"script","index":66,"decision":"reported","words":["$(echo b)openapi-typescript${V}"]}
 {"kind":"script","index":67,"decision":"nothing","words":[]}
-{"kind":"script","index":68,"decision":"renamed","words":[]}
+{"kind":"script","index":68,"decision":"reported","words":["openapi-typescript"]}
 {"kind":"script","index":69,"decision":"nothing","words":[]}
 {"kind":"script","index":70,"decision":"reported","words":[]}
 {"kind":"script","index":71,"decision":"renamed","words":[]}

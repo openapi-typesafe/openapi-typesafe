@@ -177,6 +177,15 @@ export const SCRIPT_LINE_WRAPPERS = [
   "time -p CMD",
   "coproc CMD; wait",
   "function f ( CMD ); f",
+  // The text that echo or printf writes into a second shell, which parses it again. The fuzz
+  // oracle's `echo` writes a marker, so the printf forms are the ones it checks.
+  "eval \"$(printf '%s ' CMD)\"",
+  "eval $(printf '%s ' CMD)",
+  "sh -c \"$(printf '%s ' CMD)\"",
+  "x=$(printf '%s ' CMD); eval \"$x\"",
+  "printf '%s ' CMD | sh",
+  'eval "$(echo CMD)"',
+  "echo CMD | bash",
 ];
 /** Structures of several lines of a shell script around the generator command. */
 export const SCRIPT_BLOCK_WRAPPERS = [

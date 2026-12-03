@@ -149,6 +149,20 @@ const filledHeredocCase =
       ) ?? {},
     );
 
+/** `size` lines whose echo or printf text a second shell reads, by substitution or pipe. */
+const writtenTextCase =
+  (reader: string) =>
+  (size: number): Promise<number> =>
+    stepsOf(
+      READER_FILES[reader]?.(
+        Array.from({ length: size }, (_, index) =>
+          index % 2 === 0
+            ? `eval "$(echo npx 'openapi-typescript$V' a.yaml -it)"`
+            : `printf '%s ' npx 'openapi-typescript$V' a.yaml -it | sh`,
+        ),
+      ) ?? {},
+    );
+
 /** The readers that read eval text as a script since step 2. */
 const EVAL_READERS = ["a shell script", "package.json scripts"];
 
@@ -181,6 +195,12 @@ export const OPENER_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
     EVAL_READERS.map((reader) => [
       `eval text filled by here-documents in ${reader}`,
       { base: BASE, run: filledHeredocCase(reader) },
+    ]),
+  ),
+  ...Object.fromEntries(
+    EVAL_READERS.map((reader) => [
+      `echo and printf text that a second shell reads in ${reader}`,
+      { base: BASE, run: writtenTextCase(reader) },
     ]),
   ),
 };
