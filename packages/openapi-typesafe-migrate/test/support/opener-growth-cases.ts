@@ -136,6 +136,19 @@ const filledHoleCase =
       ) ?? {},
     );
 
+/**
+ * `size` here-documents that substitutions write into eval text: each is matched to the
+ * substitution that holds it once, not against every substitution.
+ */
+const filledHeredocCase =
+  (reader: string) =>
+  (size: number): Promise<number> =>
+    stepsOf(
+      READER_FILES[reader]?.(
+        Array.from({ length: size }, () => `eval "$(cat <<EOF\n${GENERATOR_LINE}\\$V\nEOF\n)"`),
+      ) ?? {},
+    );
+
 /** The readers that read eval text as a script since step 2. */
 const EVAL_READERS = ["a shell script", "package.json scripts"];
 
@@ -162,6 +175,12 @@ export const OPENER_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
     EVAL_READERS.map((reader) => [
       `scripts filled by substitutions in ${reader}`,
       { base: BASE, run: filledHoleCase(reader) },
+    ]),
+  ),
+  ...Object.fromEntries(
+    EVAL_READERS.map((reader) => [
+      `eval text filled by here-documents in ${reader}`,
+      { base: BASE, run: filledHeredocCase(reader) },
     ]),
   ),
 };

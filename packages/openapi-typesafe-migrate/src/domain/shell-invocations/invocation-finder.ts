@@ -13,7 +13,14 @@ import { parseShell } from "../shell-parser/shell-parser.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import { sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
-import { heredocExpansions, heredocScripts, type PipedCommand } from "./heredoc-script-texts.js";
+import {
+  type CommandOutput,
+  filledTexts,
+  heredocExpansions,
+  heredocOutputs,
+  heredocScripts,
+  type PipedCommand,
+} from "./heredoc-script-texts.js";
 import { expansionScripts, type NestedScript, nestedScripts } from "./nested-scripts.js";
 import {
   bridgedWord,
@@ -21,9 +28,12 @@ import {
   type ExpandedText,
   holesWithin,
   placeOf,
+  type ScriptSpan,
   type ScriptText,
   sourceScript,
 } from "./script-text.js";
+
+export type { ScriptSpan } from "./script-text.js";
 
 /**
  * The InvocationFinder of ADR-048: one visitor over the shell AST that finds every simple command
@@ -37,13 +47,6 @@ export interface Invocation {
   readonly script: ScriptText;
   readonly lexed: readonly LexedWord[];
   readonly words: ShellCommand;
-}
-
-/** A span of a script: where it is in its script, which the policy lexes, and in the Source. */
-export interface ScriptSpan {
-  readonly script: ScriptText;
-  readonly local: Span;
-  readonly span: Span;
 }
 
 /** Text the shell does not run, or that the tool does not read. */
@@ -82,7 +85,16 @@ export interface Found {
   readonly invocations: Invocation[];
   readonly unread: UnreadText[];
   readonly filled: ScriptSpan[];
+  /** The here-documents that commands write, for the expansions that fill scripts. */
+  readonly outputs: CommandOutput[];
 }
+
+/** What a reading found, with the texts that fill scripts as the shell writes them. */
+export const foundInvocations = (found: Found): FoundInvocations => ({
+  invocations: found.invocations,
+  unread: found.unread,
+  filled: filledTexts(found.filled, found.outputs),
+});
 
 function addUnread(found: Found, reading: Reading, span: Span, reason: UnreadReason): void {
   const text = reading.script.text.slice(span.start, span.end);
@@ -241,6 +253,9 @@ function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void
     readAll(found, reading, heredocScripts(reading.script, current, previous));
     previous = current;
   }
+  if (previous !== undefined) {
+    found.outputs.push(...heredocOutputs(reading.script, previous));
+  }
 }
 
 function visitList(found: Found, reading: Reading, list: CommandList): void {
@@ -269,11 +284,11 @@ export function readTokens(
 
 /** Finds the simple commands of a shell text and the parts of it that are not read. */
 export function findInvocations(text: string): FoundInvocations {
-  const found: Found = { invocations: [], unread: [], filled: [] };
+  const found: Found = { invocations: [], unread: [], filled: [], outputs: [] };
   const script = sourceScript(text);
   const lexed = lexShell({ text });
   const syntax = new NestedSyntax(text, parseShell);
   const reading = { script, lexed, depth: 0, syntax };
   readTokens(found, reading, lexed.tokens, { start: 0, end: text.length });
-  return found;
+  return foundInvocations(found);
 }

@@ -7,12 +7,16 @@ import { writtenFinding } from "../written-step-words.js";
  * first character to its last. A word of a nested script may start or end at a character that
  * an escape or a quote of an outer layer writes, so the span is widened to whole escape pairs
  * (`\$`, `\"`) and to the whole `'\''` that writes a single quote inside single quotes: the
- * named text never starts or ends inside one.
+ * named text never starts or ends inside one. A quote that never closes runs to the end of
+ * the text, so its word stops before the line breaks it ends with, a `\` line continuation
+ * too: a step names no line break.
  */
 
 const BACKSLASH = "\\";
 const QUOTE = "'";
 const QUOTE_ESCAPE = "\\'";
+const LINE_FEED = "\n";
+const CARRIAGE_RETURN = "\r";
 
 /** Whether the character at `at` is escaped: an odd run of backslashes is right before it. */
 function isEscaped(text: string, at: number): boolean {
@@ -39,11 +43,33 @@ function wholeEnd(text: string, end: number): number {
   return isQuoteEscape && text[end] === QUOTE ? end + 1 : end;
 }
 
+/** The width of the line break that ends at `end`: `\n`, `\r\n` or a `\` continuation. */
+function lineBreakWidth(text: string, start: number, end: number): number {
+  if (text[end - 1] !== LINE_FEED) {
+    return 0;
+  }
+  const isPrefixed = end - 2 >= start;
+  if (isPrefixed && isEscaped(text, end - 1)) {
+    return 2;
+  }
+  return isPrefixed && text[end - 2] === CARRIAGE_RETURN ? 2 : 1;
+}
+
+/** The end of a word before the line breaks that it ends with. */
+function endBeforeLineBreaks(text: string, start: number, end: number): number {
+  let before = end;
+  for (let width = lineBreakWidth(text, start, before); width > 0; ) {
+    before -= width;
+    width = lineBreakWidth(text, start, before);
+  }
+  return before;
+}
+
 /** A word's span in the Source widened to whole escapes and quote escapes. */
-export const wholeWordSpan = (text: string, span: Span): Span => ({
-  start: wholeStart(text, span.start),
-  end: wholeEnd(text, span.end),
-});
+export function wholeWordSpan(text: string, span: Span): Span {
+  const start = wholeStart(text, span.start);
+  return { start, end: endBeforeLineBreaks(text, start, wholeEnd(text, span.end)) };
+}
 
 /** A finding whose step names its word by the Source, at whole escapes. */
 export function sourceNamedFinding(finding: Finding, text: string): Finding {

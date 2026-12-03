@@ -33,6 +33,13 @@ export interface ScriptText {
   readonly holes: readonly Span[];
 }
 
+/** A span of a script: where it is in its script, which the policy lexes, and in the Source. */
+export interface ScriptSpan {
+  readonly script: ScriptText;
+  readonly local: Span;
+  readonly span: Span;
+}
+
 export const sourceScript = (text: string): ScriptText => ({
   text,
   map: identityMap({ start: 0, end: text.length }),

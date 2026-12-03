@@ -113,7 +113,7 @@ last of them, and the step table names that step.
    lines that parse alone, and then its words in the roles the role tables give them, get the
    policy's decision as a step where the same text would be renamed or reported. The words in
    the text of an expansion that fills an embedded script get a step too, since its value is
-   code the tool cannot read. Inline code of another language (`python3 -c '…'`, `node -e '…'`) has no shell
+   code the tool cannot read; a here-document that it writes is read as the shell writes it. Inline code of another language (`python3 -c '…'`, `node -e '…'`) has no shell
    words, so the policy cannot read it: any mention of an old package in it gets a step.
 7. **Patches keyed by span**: overlapping patches become a step; `applyTextEdits` applies them
    once; a step's text is always `Source.slice(span)`.

@@ -6,6 +6,7 @@ import type { Span } from "../source/span.js";
 import {
   type Found,
   type FoundInvocations,
+  foundInvocations,
   readTokens,
   type UnreadText,
 } from "./invocation-finder.js";
@@ -35,7 +36,7 @@ function lineSpans(tokens: readonly ShellToken[], span: Span): Span[] {
  * text past the depth limit.
  */
 export function rereadUnread(unread: readonly UnreadText[]): FoundInvocations {
-  const found: Found = { invocations: [], unread: [], filled: [] };
+  const found: Found = { invocations: [], unread: [], filled: [], outputs: [] };
   for (const text of unread) {
     if (text.reason !== "syntax") {
       found.unread.push(text);
@@ -49,5 +50,5 @@ export function rereadUnread(unread: readonly UnreadText[]): FoundInvocations {
       readTokens(found, { script, lexed, depth: 0, syntax }, lexed.tokens, line);
     }
   }
-  return found;
+  return foundInvocations(found);
 }

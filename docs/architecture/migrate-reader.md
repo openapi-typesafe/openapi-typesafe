@@ -259,9 +259,12 @@ through the new path:
   renamed or reported, and prose and URLs get none. The expansions that fill the text of a
   script inside a word (`eval "$(cat <<EOF …)"`, `sh -c "$x"`) hold code the tool cannot read:
   each word in their own text that the policy decides gets a step, unless a command that is
-  read decides it already. A word with a step names its nested text too, so steps never overlap.
-  Every step names its word as `Source.slice(span)`, from the word's first character to its
-  last, widened to whole escape pairs (`\$`, `\"`) and whole `'\''` quotes. The variable and append
+  read decides it already. A here-document that a `cat` in such an expansion writes is read as
+  the shell writes it, by the same rule as `cat <<EOF | sh` (`heredocScript`): an unquoted body
+  loses the backslash of `\$`, a quoted one keeps it. A word with a step names its nested text
+  too, so steps never overlap. Every step names its word as `Source.slice(span)`, from the
+  word's first character to its last, widened to whole escape pairs (`\$`, `\"`) and whole
+  `'\''` quotes, and never with the line breaks that a quote that never closes runs over. The variable and append
   rules take a `CommandReader`: this path passes the parser's (`parsed-commands.ts`), so it
   never calls the old splitter `shellCommands` nor `unmigratedWordFindings`. The code of
   `python3 -c '…'` and `node -e '…'` is another language, which the tool does not lex: it has
