@@ -20,6 +20,7 @@ import { MIGRATED_GENERATOR_COMMAND } from "../package-names.js";
 import { argumentAssignments, holdsCommandLine, shellAssignments } from "../shell-assignments.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
 import { holdingWords } from "../shell-invocations/nested-scripts.js";
+import { rereadUnread } from "../shell-invocations/unread-lines.js";
 import {
   withShellAssignments,
   withUnreadVariables,
@@ -143,9 +144,8 @@ function appendedFlagFindings(value: AppendedValue, locate: Locate, variables: F
     : programArgumentFindings(words, place, locate, variables);
 }
 
-/** The findings of a shell text, each step naming its word by the Source. */
-export function scriptStepFindings(text: string, locate: Locate): Finding[] {
-  const { invocations, unread } = findInvocations(text);
+/** The findings of the commands of a text, with the variables they set. */
+function commandFindings(invocations: readonly Invocation[], locate: Locate): Finding[] {
   const commands = invocations.map((invocation) => invocation.words);
   const reader = PARSED_COMMAND_READER;
   const assigned = withShellAssignments(commands, NO_VARIABLES, reader);
@@ -157,16 +157,54 @@ export function scriptStepFindings(text: string, locate: Locate): Finding[] {
   );
   const flags = new Set(appended.map((finding) => finding.offset));
   // The command of appended text has no program of its own: only its words are decided.
-  const found = [
+  return [
     ...invocations.flatMap((invocation) =>
       kept.has(invocation.words)
         ? invocationFindings(invocation, locate, variables)
         : otherWordFindings(invocation, flags, locate),
     ),
     ...appended,
-    ...unreadFindings(unread, locate, text),
   ];
-  return found.map((finding) => sourceNamedFinding(finding, text));
+}
+
+/**
+ * The steps of commands that bash does not run: each word that the policy would rename gets a
+ * step instead, at the whole word; a renamed flag needs none beside its program's step.
+ */
+function unrunFindings(invocations: readonly Invocation[], locate: Locate): Finding[] {
+  const words = invocations.flatMap((invocation) => invocation.words);
+  return commandFindings(invocations, locate).flatMap((finding): Finding[] => {
+    const { edit } = finding;
+    if (edit === undefined) {
+      return [finding];
+    }
+    const word = words.find(({ start, end }) => start <= edit.start && edit.end <= end);
+    if (finding.change?.kind === "flag-renamed" || word === undefined) {
+      return [];
+    }
+    const location = locate(word.start);
+    const manualStep = { kind: "old-name-in-command", location, word: word.raw } as const;
+    return [{ offset: word.start, manualStep, wordSpan: { start: word.start, end: word.end } }];
+  });
+}
+
+/** The findings of a shell text, each step naming its word by the Source. */
+export function scriptStepFindings(text: string, locate: Locate): Finding[] {
+  const { invocations, unread, filled } = findInvocations(text);
+  const reread = rereadUnread(unread);
+  const found = [
+    ...commandFindings(invocations, locate),
+    ...unrunFindings(reread.invocations, locate),
+    ...unreadFindings(reread.unread, locate, text),
+  ];
+  // The words in the text of an expansion that fills a script are code the tool cannot read:
+  // each gets a step, unless a command that is read decides it already.
+  // A command read in the shell outside places its findings at the start of each word.
+  const decided = new Set(found.map((finding) => finding.offset));
+  const holes = unreadFindings([...filled, ...reread.filled], locate, text).filter(
+    (hole) => !decided.has(hole.offset),
+  );
+  return [...found, ...holes].map((finding) => sourceNamedFinding(finding, text));
 }
 
 /** What to migrate in a shell text, through the parser and the policy; `locate` names places. */

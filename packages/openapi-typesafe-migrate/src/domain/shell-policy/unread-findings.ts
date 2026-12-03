@@ -1,22 +1,27 @@
 import type { Finding, Locate } from "../argument-findings.js";
-import type { UnreadText } from "../shell-invocations/invocation-finder.js";
+import { commandRoles } from "../command-roles.js";
+import type { ScriptSpan } from "../shell-invocations/invocation-finder.js";
 import {
   derivedScript,
+  expandedParts,
   holesWithin,
   placeOf,
   type ScriptText,
 } from "../shell-invocations/script-text.js";
 import { backquoteScript } from "../shell-lexer/backquote-scripts.js";
 import { type LexedScript, lexShell, spanTokens } from "../shell-lexer/shell-lexer.js";
-import type { ShellToken, WordPart } from "../shell-lexer/word-parts.js";
-import { decideWord } from "./decide.js";
+import type { LexedWord, ShellToken, WordPart } from "../shell-lexer/word-parts.js";
+import type { ShellWord } from "../shell-word-parts.js";
+import { decideUnread, type PolicyWord, type WordRole } from "./decide.js";
 import { wholeWordSpan } from "./step-words.js";
+import { hasBlank, wordPieces } from "./word-pieces.js";
 
 /**
  * Text that bash does not run (after a syntax error) or that the tool does not read (past the
  * depth limit) is never silence (ADR-048). The lexer reads it without the parser, which it needs
- * no structure for, and each word in it, at any depth, gets the policy's decision as an argument:
- * a word that names an original package gets a step, so the user checks it. Nothing is renamed.
+ * no structure for, and each word in it, at any depth, gets the policy's decision in the role
+ * that the role tables give it: a word that the policy would rename or report gets a step, so
+ * the user checks it. Nothing is renamed, since bash runs none of it.
  */
 
 /** Tokens to read: of one lexed text of a script. */
@@ -54,33 +59,92 @@ function partRuns(run: TokenRun, parts: readonly WordPart[]): TokenRun[] {
   });
 }
 
+/** A word of unread text, with the role that the role tables give it in its command. */
+interface UnreadWord {
+  readonly policy: PolicyWord;
+  readonly role: WordRole;
+}
+
+/** How an expansion reads in the value of an unread word: a value the tool does not know. */
+const EXPANSION_VALUE = "$_";
+
+/**
+ * A word of unread text for the role tables, built from its pieces: an expansion stands as one
+ * mark, not as its text, so a word that holds the rest of the text in a substitution or an
+ * unclosed opener costs its pieces, not its length; the runs of its parts read that text.
+ */
+function unreadShellWord(script: ScriptText, word: LexedWord): ShellWord {
+  const value = wordPieces(script.text, word.parts)
+    .map((piece) => (piece.kind === "text" ? piece.text : EXPANSION_VALUE))
+    .join("");
+  const { start, end } = placeOf(script, word.span);
+  return { start, end, value, raw: value };
+}
+
+/**
+ * The words of one command of unread text in their roles. The parser does not read the text,
+ * but the lexer splits it at operators, so the role tables still find the program: a word is
+ * decided as it would be if bash ran the line.
+ */
+function commandWords(script: ScriptText, lexed: readonly LexedWord[]): UnreadWord[] {
+  const words = lexed.map((word) => unreadShellWord(script, word));
+  const program = commandRoles(words).program;
+  return lexed.map((word, index) => ({
+    policy: { script, lexed: word, word: words[index] as ShellWord },
+    role: index === program ? "program" : "argument",
+  }));
+}
+
 /** How a step of unread text is placed: the report's place of an offset, and the Source. */
 interface StepPlace {
   readonly locate: Locate;
   readonly source: string;
 }
 
-/** The step of one word of unread text, if the policy gives it one; named by the Source. */
-function wordStep(run: TokenRun, token: ShellToken, place: StepPlace): Finding[] {
-  if (token.kind !== "word") {
+/** The step of one word of unread text in its role, if the policy gives it one. */
+function wordStep(run: TokenRun, word: UnreadWord, place: StepPlace): Finding[] {
+  if (decideUnread(word.policy, word.role).kind !== "step") {
     return [];
   }
-  if (decideWord(run.script, token).kind !== "step") {
-    return [];
-  }
-  const wordSpan = wholeWordSpan(place.source, placeOf(run.script, token.span));
+  const wordSpan = wholeWordSpan(place.source, placeOf(run.script, word.policy.lexed.span));
   const location = place.locate(wordSpan.start);
-  const word = place.source.slice(wordSpan.start, wordSpan.end);
-  const manualStep = { kind: "old-name-in-command", location, word } as const;
+  const text = place.source.slice(wordSpan.start, wordSpan.end);
+  const manualStep = { kind: "old-name-in-command", location, word: text } as const;
   return [{ offset: wordSpan.start, manualStep, wordSpan }];
 }
 
-/** The runs nested in one token: the parts of a word, a here-document body read as a script. */
-function nestedRuns(run: TokenRun, token: ShellToken): TokenRun[] {
-  if (token.kind === "word") {
-    return partRuns(run, token.parts);
+/**
+ * The runs nested in a word without a step: its parts, and its value read as a command line
+ * when it has blanks (`echo "npx …"`, a quote that never closes), as the InvocationFinder reads
+ * a quoted command line.
+ */
+function wordRuns(run: TokenRun, word: UnreadWord): TokenRun[] {
+  const { lexed } = word.policy;
+  const parts = partRuns(run, lexed.parts);
+  if (!hasBlank(wordPieces(run.script.text, lexed.parts))) {
+    return parts;
   }
-  return token.kind === "heredoc-bodies" ? [spanRun(run.script, token.span)] : [];
+  const expanded = expandedParts(run.script.text, lexed.parts, lexed.span.start);
+  const script = derivedScript(run.script, expanded, false);
+  return [...parts, spanRun(script, { start: 0, end: script.text.length })];
+}
+
+/** The words of the commands of a run in their roles, and its here-document bodies. */
+function runItems(run: TokenRun): (UnreadWord | TokenRun)[] {
+  const items: (UnreadWord | TokenRun)[] = [];
+  let command: LexedWord[] = [];
+  for (const token of [...run.tokens, undefined]) {
+    if (token?.kind === "word") {
+      command.push(token);
+      continue;
+    }
+    items.push(...commandWords(run.script, command));
+    command = [];
+    if (token?.kind === "heredoc-bodies") {
+      items.push(spanRun(run.script, token.span));
+    }
+  }
+  return items;
 }
 
 /**
@@ -88,14 +152,18 @@ function nestedRuns(run: TokenRun, token: ShellToken): TokenRun[] {
  * with a step names its nested texts too, so they are not read again: the steps never overlap,
  * and the text they name together is never longer than the unread text.
  */
-function unreadSteps(unread: UnreadText, place: StepPlace): Finding[] {
+function unreadSteps(unread: ScriptSpan, place: StepPlace): Finding[] {
   const found: Finding[] = [];
   const pending = [spanRun(unread.script, unread.local)];
   for (let run = pending.pop(); run !== undefined; run = pending.pop()) {
-    for (const token of run.tokens) {
-      const steps = wordStep(run, token, place);
+    for (const item of runItems(run)) {
+      if (!("role" in item)) {
+        pending.push(item);
+        continue;
+      }
+      const steps = wordStep(run, item, place);
       found.push(...steps);
-      pending.push(...(steps.length === 0 ? nestedRuns(run, token) : []));
+      pending.push(...(steps.length === 0 ? wordRuns(run, item) : []));
     }
   }
   return found;
@@ -103,7 +171,7 @@ function unreadSteps(unread: UnreadText, place: StepPlace): Finding[] {
 
 /** The steps of the texts that are not read, in the Source `source`. */
 export const unreadFindings = (
-  unread: readonly UnreadText[],
+  unread: readonly ScriptSpan[],
   locate: Locate,
   source: string,
 ): Finding[] => unread.flatMap((text) => unreadSteps(text, { locate, source }));

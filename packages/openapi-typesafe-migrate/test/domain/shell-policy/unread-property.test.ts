@@ -4,39 +4,75 @@ import { bash5For, isRejectedByBash } from "../../support/bash-oracle.js";
 import { fuzzCases } from "../../support/shell-fuzz.js";
 
 /**
- * Text that bash does not run is never silent (ADR-048): for any script that bash rejects and
- * that holds an old package's name as a piece of a word (between blanks, path separators,
- * quotes or operators), the tool renames or reports something. bash 5 decides which texts
- * it rejects.
+ * Text that bash does not run gets the policy's decision word by word, in the role that the role
+ * tables give each word (ADR-048): a line after a syntax error gets a step where the same line
+ * that bash runs is renamed or reported, and nothing where it gets nothing, so prose and URLs
+ * that name an old package give no step unless a word runs it or is a path to its bin.
+ * bash 5 decides which texts it rejects.
  */
 
 const SEEDS = [41, 42];
 const COUNT = 200;
-const OLD_NAME = "openapi-(?:typescript-helpers|typescript|fetch|react-query)";
-/** The old name as a word piece: after a blank, `/`, `=`, an operator or quotes after them. */
-const NAME_PIECE_RE = new RegExp(`(?:^|[\\s/=;|&(\`])["']*${OLD_NAME}(?=$|[\\s/;|&)\`@.:"'])`, "m");
-const SYNTAX_ERRORS = ["echo )\n", 'echo "\n', "if then\n", "echo $(\n"];
+const SYNTAX_ERRORS = ["echo )\n", 'echo "x\n"\nif then\n', "echo $(\n)\nfi\n"];
+const OLD_NAMES = ["openapi-typescript", "openapi-fetch", "openapi-react-query"];
+/** Prose and addresses around an old name, `@N`. */
+const PROSE = [
+  "see https://openapi-ts.dev/@N/x",
+  "https://github.com/example/@N",
+  "use @N here",
+  "run npx @N to generate",
+  "@N-codegen is another tool",
+  "my-@N wrapper",
+  "@N.dev",
+  "@hey-api/openapi-ts replaces @N",
+];
+/** Lines of prose: `@T` is the text. */
+const LINES = [
+  'echo "@T"',
+  "echo '@T'",
+  "printf '%s\\n' \"@T\"",
+  "# @T",
+  'MSG="@T"',
+  'git commit -m "@T"',
+  "curl -sSL @T",
+  "echo @T",
+];
 
-/** Texts that bash may reject: a fuzz script after a line with a syntax error, or one quote. */
-function rejectedVariants(text: string): string[] {
-  return [
-    ...SYNTAX_ERRORS.map((line) => `${line}${text}`),
-    text.replace("openapi-", "'openapi-"),
-    text.replace("openapi-", '"openapi-'),
-  ];
+/** Whether the tool renames or reports anything in a shell text. */
+function isDecided(text: string): boolean {
+  const found = scriptFindings(text, String);
+  return found.edits.length > 0 || found.manualSteps.length > 0;
+}
+
+const proseLines = (): string[] =>
+  LINES.flatMap((line) =>
+    PROSE.flatMap((prose) =>
+      OLD_NAMES.map((name) => `${line.replace("@T", prose.replaceAll("@N", name))}\n`),
+    ),
+  );
+
+/** The texts whose decision after a syntax error differs from the decision bash runs. */
+function differences(bash: string, texts: readonly string[]): string[] {
+  return texts.flatMap((text) =>
+    SYNTAX_ERRORS.flatMap((error) => {
+      const rejected = `${error}${text}`;
+      const isSame = isDecided(rejected) === isDecided(text);
+      return isSame || !isRejectedByBash(bash, rejected) ? [] : [rejected];
+    }),
+  );
 }
 
 describe("text that bash rejects", () => {
-  it("is never silent where it names an old package as a word piece", (context) => {
+  it("gets a step for a line where the line that bash runs is renamed or reported", (context) => {
     const bash = bash5For(context);
-    const silent = SEEDS.flatMap((seed) => fuzzCases("script", seed, COUNT))
-      .flatMap(({ text }) => rejectedVariants(text))
-      .filter((text) => NAME_PIECE_RE.test(text) && isRejectedByBash(bash, text))
-      .filter((text) => {
-        const found = scriptFindings(text, String);
-        return found.edits.length === 0 && found.manualSteps.length === 0;
-      });
+    const texts = SEEDS.flatMap((seed) => fuzzCases("script", seed, COUNT))
+      .map(({ text }) => text)
+      .filter(isDecided);
 
-    expect(silent).toEqual([]);
+    expect(differences(bash, texts)).toEqual([]);
+  }, 300_000);
+
+  it("gets no step for prose and URLs that bash would not run either", (context) => {
+    expect(differences(bash5For(context), proseLines())).toEqual([]);
   }, 300_000);
 });

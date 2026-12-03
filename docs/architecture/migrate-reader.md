@@ -248,12 +248,18 @@ through the new path:
   last path segment makes a program that is never renamed and gets a step, and so does a
   folder whose name is a package's with an expansion glued to it (`openapi-typescript$V/x`,
   ADR-015). A program word with blanks in it is a command line that another layer reads (a
-  value that `eval` runs): each blank-separated piece of it is decided. Unread text is lexed,
-  without the parser, and every word in it at any depth gets `decideWord`: a word, or any run
-  of its text between characters that no package path holds, that names an original package
-  or holds one as a path segment gets a step, and the body of a quote or expansion that never
-  closes is lexed again as shell text. Bash runs none of it, so the rule is wide: such text
-  is never silent. A word with a step names its nested text too, so steps never overlap.
+  value that `eval` runs): each blank-separated piece of it is decided. A word that starts with
+  a URL scheme (`https://`) is an address, not a path. Text after a syntax error is read again
+  line by line (`unread-lines.ts`): each line that parses alone is decided as if bash ran it,
+  and what the policy would rename gets a step, since bash runs none of it. What still does not
+  parse, and text past the depth limit, is lexed without the parser: the lexer splits it at
+  operators, the role tables find each command's program, and each word gets `decideUnread`,
+  the same policy in that role, at any depth; a word with blanks is read again as a command
+  line, as a quoted command line is. So such text gets a step where the same text would be
+  renamed or reported, and prose and URLs get none. The expansions that fill the text of a
+  script inside a word (`eval "$(cat <<EOF …)"`, `sh -c "$x"`) hold code the tool cannot read:
+  each word in their own text that the policy decides gets a step, unless a command that is
+  read decides it already. A word with a step names its nested text too, so steps never overlap.
   Every step names its word as `Source.slice(span)`, from the word's first character to its
   last, widened to whole escape pairs (`\$`, `\"`) and whole `'\''` quotes. The variable and append
   rules take a `CommandReader`: this path passes the parser's (`parsed-commands.ts`), so it

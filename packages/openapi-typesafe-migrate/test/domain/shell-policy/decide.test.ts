@@ -9,8 +9,8 @@ import { lexShell, wordsOf } from "../../../src/domain/shell-lexer/shell-lexer.j
 import {
   type Decision,
   decide,
+  decideUnread,
   decideValue,
-  decideWord,
 } from "../../../src/domain/shell-policy/decide.js";
 import { scriptFindings } from "../../../src/domain/shell-policy/script-findings.js";
 import { wordPieces } from "../../../src/domain/shell-policy/word-pieces.js";
@@ -123,18 +123,22 @@ describe("decide on a program word with blanks", () => {
   });
 });
 
-describe("decideWord on text that bash does not run", () => {
+describe("decideUnread on text that bash does not run", () => {
   it.for([
-    ['"npx openapi-typescript a.yaml', STEP],
-    ["'x=openapi-fetch'", STEP],
-    ["`v`openapi-react-query", STEP],
-    ["openapi-typescript/x", STEP],
-    ['"openapi-typescriptx', { kind: "ignore" }],
-    ["my-openapi-fetch", { kind: "ignore" }],
-  ] as const)("decides %j", ([text, decision]) => {
+    ["openapi-typescript", "program", STEP],
+    ["./node_modules/.bin/openapi-typescript", "program", STEP],
+    ["openapi-typescript", "argument", STEP],
+    ['"npx openapi-typescript a.yaml', "program", STEP],
+    ["https://openapi-ts.dev/openapi-typescript/x", "argument", { kind: "ignore" }],
+    ["https://x/node_modules/.bin/openapi-typescript", "argument", { kind: "ignore" }],
+    ['"openapi-typescriptx', "program", { kind: "ignore" }],
+    ["my-openapi-fetch", "argument", { kind: "ignore" }],
+  ] as const)("decides %j as the %s", ([text, role, decision]) => {
+    const script = sourceScript(text);
     const [lexed] = wordsOf(lexShell({ text }).tokens);
+    const word = lexed && bridgedWord(script, lexed);
 
-    expect(lexed && decideWord(sourceScript(text), lexed)).toEqual(decision);
+    expect(lexed && word && decideUnread({ script, lexed, word }, role)).toEqual(decision);
   });
 });
 

@@ -17,8 +17,8 @@ const LINE_BREAK = "\n";
 const PATH_SEPARATOR = "/";
 const NODE_MODULES = "node_modules";
 const BLANKS_RE = /[ \t\n]+/;
-/** The characters that no package name or path holds, for text that bash does not run. */
-const NO_NAME_RE = /[\s'"`=;|&<>(){}$\\]+/;
+/** A URL scheme (`https://`): a word that starts with one is an address, not a path. */
+const URL_SCHEME_RE = /^[A-Za-z][\w+.-]*:\/\//;
 
 /**
  * The pieces of single quotes: their text, and the holes in it. The quotes keep a `$` literal
@@ -138,6 +138,10 @@ function pathNamesOldPackage(folders: readonly WordPiece[][], name: string): boo
  * the pieces, so no expansion is ever taken for text.
  */
 export function piecesNameOldPackage(pieces: readonly WordPiece[]): boolean {
+  const [first] = pieces;
+  if (first?.kind === "text" && URL_SCHEME_RE.test(first.text)) {
+    return false;
+  }
   const segments = pathSegments(pieces);
   const folders = segments.slice(0, -1);
   const last = segments.at(-1) as WordPiece[];
@@ -173,25 +177,3 @@ export function blankSeparated(pieces: readonly WordPiece[]): WordPiece[][] {
 /** Whether some pieces hold a blank: a word with a command line in it. */
 export const hasBlank = (pieces: readonly WordPiece[]): boolean =>
   pieces.some((piece) => piece.kind === "text" && BLANKS_RE.test(piece.text));
-
-/**
- * The runs of a word's text between the characters that no package path holds (blanks, quotes,
- * backquotes, `=`, `$`, operators) and its expansions: in text that bash does not run, quotes
- * and operators may be anything, so every such run may be a word of the line.
- */
-function nameRuns(pieces: readonly WordPiece[]): string[] {
-  return pieces.flatMap((piece) => (piece.kind === "text" ? piece.text.split(NO_NAME_RE) : []));
-}
-
-/**
- * Whether text that bash does not run names an original package anywhere in a word: as the
- * policy reads the word, or in any run of it between characters no package path holds, as a
- * name or as any segment of a path (`openapi-typescript/x`). Such text is never silent
- * (ADR-048), so the rule is wide: it decides nothing that bash runs.
- */
-export function unreadNamesOldPackage(pieces: readonly WordPiece[]): boolean {
-  return (
-    piecesNameOldPackage(pieces) ||
-    nameRuns(pieces).some((run) => run.split(PATH_SEPARATOR).some(isPackageName))
-  );
-}

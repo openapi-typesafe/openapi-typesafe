@@ -27,9 +27,16 @@ describe("scriptFindings on text that bash does not run", () => {
     "echo )\nnpx 'openapi-typescript a.yaml -it\n",
     "echo )\nnpx $'openapi-typescript a.yaml -it\n",
     'echo $(\nnpx "openapi-typescript a.yaml -it\n',
-    "echo )\nnpx openapi-typescript/x a.yaml -it\n",
   ])("gives a step to %j", (text) => {
     expect(kindsOf(text)).toEqual(STEP);
+  });
+
+  // Unread words get the policy's decision in their role (review round 3): npx reads
+  // `openapi-typescript/x` as a repository, not the package, so a line bash runs gets nothing,
+  // and so does the same line after a syntax error.
+  it("decides a word after a syntax error as it decides the line bash runs", () => {
+    expect(kindsOf("echo )\nnpx openapi-typescript/x a.yaml -it\n")).toEqual([]);
+    expect(kindsOf("npx openapi-typescript/x a.yaml -it\n")).toEqual([]);
   });
 });
 

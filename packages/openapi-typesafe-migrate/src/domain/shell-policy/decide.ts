@@ -12,7 +12,6 @@ import {
   hasExpansion,
   lastSegment,
   piecesNameOldPackage,
-  unreadNamesOldPackage,
   type WordPiece,
   wordPieces,
 } from "./word-pieces.js";
@@ -123,8 +122,14 @@ export function decide(policy: PolicyWord, role: WordRole): Decision {
  * never silent, so every blank-separated piece of the word and every segment of a path in one
  * is read: a quote that never closes (`openapi-typescript' a`) holds the rest of the line.
  */
-export const decideWord = (script: ScriptText, lexed: LexedWord): Decision =>
-  unreadNamesOldPackage(wordPieces(script.text, lexed.parts)) ? OLD_NAME : IGNORE;
+/**
+ * Decides a word of text that bash does not run, in its role: as `decide`, but a word that the
+ * policy would rename gets a step, since nothing of that text is changed.
+ */
+export function decideUnread(policy: PolicyWord, role: WordRole): Decision {
+  const decided = decide(policy, role);
+  return decided.kind === "rename" ? OLD_NAME : decided;
+}
 
 /** Decides on the value of a variable passed to a program (`make GEN=openapi-typescript`). */
 export function decideValue(policy: PolicyWord, from: number): Decision {

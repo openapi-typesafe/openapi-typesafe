@@ -109,10 +109,11 @@ last of them, and the step table names that step.
    text is `Unread`.
 6. **One pure policy**: `decide(word, role, variables)` gives `Rename(span)`,
    `Step(kind, span)` or `Ignore`. Glue rules read parts, not strings. It is the only place
-   that decides whether a shell word names an old package. `Unread` text is never silent:
-   every word in it, every run of a word between characters that no package path holds, and
-   the body of a quote that never closes are decided, and any that names an old package gets
-   a step. Inline code of another language (`python3 -c '…'`, `node -e '…'`) has no shell
+   that decides whether a shell word names an old package. `Unread` text is never silent: its
+   lines that parse alone, and then its words in the roles the role tables give them, get the
+   policy's decision as a step where the same text would be renamed or reported. The words in
+   the text of an expansion that fills an embedded script get a step too, since its value is
+   code the tool cannot read. Inline code of another language (`python3 -c '…'`, `node -e '…'`) has no shell
    words, so the policy cannot read it: any mention of an old package in it gets a step.
 7. **Patches keyed by span**: overlapping patches become a step; `applyTextEdits` applies them
    once; a step's text is always `Source.slice(span)`.

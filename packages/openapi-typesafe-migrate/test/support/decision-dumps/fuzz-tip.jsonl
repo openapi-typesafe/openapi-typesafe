@@ -49,7 +49,7 @@
 {"kind":"script","index":48,"decision":"nothing","words":[]}
 {"kind":"script","index":49,"decision":"nothing","words":[]}
 {"kind":"script","index":50,"decision":"nothing","words":[]}
-{"kind":"script","index":51,"decision":"reported","words":["openapi-typescript/x"]}
+{"kind":"script","index":51,"decision":"nothing","words":[]}
 {"kind":"script","index":52,"decision":"renamed","words":[]}
 {"kind":"script","index":53,"decision":"reported","words":["./node_modules/.bin/`v`openapi-typescript"]}
 {"kind":"script","index":54,"decision":"nothing","words":[]}
