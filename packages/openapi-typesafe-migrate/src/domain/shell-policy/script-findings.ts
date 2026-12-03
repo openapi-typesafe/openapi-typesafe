@@ -31,7 +31,7 @@ import type { ShellWord } from "../shell-word-parts.js";
 import { type Decision, decide, decideValue, type PolicyWord, type StepKind } from "./decide.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import { sourceNamedFinding } from "./step-words.js";
-import { unreadFindings } from "./unread-findings.js";
+import { dataFindings, unreadFindings } from "./unread-findings.js";
 import { anchoredFindings, freshFindings, writerFindings } from "./written-findings.js";
 
 /**
@@ -203,13 +203,16 @@ export function scriptStepFindings(text: string, locate: Locate): Finding[] {
   // words that names an old package gets a step, unless a finding names its Source word already.
   const place = { locate, source: text };
   const filled = unreadFindings([...first.filled, ...reread.filled], locate, text);
+  const anchors = [...first.anchors, ...reread.anchors];
   const written = [
-    ...anchoredFindings(filled, [...first.anchors, ...reread.anchors], place),
+    ...anchoredFindings(filled, anchors, place),
     ...writerFindings([...first.writers, ...reread.writers], locate, text),
   ];
-  return [...found, ...freshFindings(found, written)].map((finding) =>
-    sourceNamedFinding(finding, text),
-  );
+  const decided = [...found, ...freshFindings(found, written)];
+  // Data that reaches no known shell is the safe fallback: steps that nothing decided yet.
+  const data = dataFindings([...first.data, ...reread.data], locate, text);
+  const fallback = freshFindings(decided, anchoredFindings(data, anchors, place));
+  return [...decided, ...fallback].map((finding) => sourceNamedFinding(finding, text));
 }
 
 /** What to migrate in a shell text, through the parser and the policy; `locate` names places. */

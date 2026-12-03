@@ -274,7 +274,19 @@ through the new path:
   other producer is `Unread`: escapes (`echo -e`, `%b`, `shopt -s xpg_echo`), a directive glued
   to a name, an unknown option or format, `/bin/echo`, a group or subshell, or a program the
   tool does not model. Its words, and glued pieces of them, that name an old package get a
-  step (`written-findings.ts`); never silence. A modelled step names the whole Source words
+  step (`written-findings.ts`); never silence. `source` or `.` of `/dev/stdin`, a shell
+  that reads `/dev/stdin` as its file, and `. <(…)` or `sh <(…)` are sinks too; a filter
+  between producer and sink (`sed`, `rev`, `tr`, `grep`, `head`) makes the text from the
+  producer through the filter `Unread`. That is the precise layer. The safe fallback
+  (`data-sinks.ts`, `data-texts.ts`) reads every other text that may run, as data: what
+  `echo` or `printf` writes (modelled, else its words joined) or a here-document holds, when
+  it goes to a program the tool does not know (`xargs sh -c`, a function, `sh -c`), to a
+  file that the text names again (`> t.sh; sh t.sh`), to a descriptor (`>&"${COPROC[1]}"`),
+  to `> >(…)`, or out of a function's body, and the substitutions that such a program reads
+  (`mapfile < <(…)`, `readarray <<< "$(…)"`). The policy reads data as a script and gives a
+  step to each command whose program names an old package (`dataFindings`), never a rename,
+  and none to its arguments, so prose and URLs stay quiet. A program that drops its input
+  (`pbcopy`, `wc`, `grep -q`, `cat file`) and a known shell end the search. A modelled step names the whole Source words
   that write it (`'openapi-typescript'\$V`), and a step whose span a decided finding covers is
   dropped, so steps never repeat or overlap. Every step names its word as `Source.slice(span)`, from the
   word's first character to its last, widened to whole escape pairs (`\$`, `\"`) and whole

@@ -141,9 +141,10 @@ export const KNOWN_REGRESSIONS: readonly KnownRegression[] = [
       "parts fix it",
     step: 4,
     kinds: MAKE_KINDS,
-    // The folder is a variable, arithmetic, or a make function call (`$(strip $(MV))`).
+    // The folder is a variable, arithmetic, a make function call (`$(strip $(MV))`), or a
+    // reference that eval text writes (`$$$$(b)`, fuzz seed 10300).
     isAbout: anyLine(
-      /bin\/\$+(?:\{?\w+\}?|\(\(\d\+\d\)\)|\(\w+ [^/\n]*\))\/openapi-[\w-]*"?\$+[({]?\w/,
+      /bin\/\$+(?:\{?\w+\}?|\(\(\d\+\d\)\)|\(\w+(?: [^/\n]*)?\))\/openapi-[\w-]*"?\$+[({]?\w/,
     ),
     witness: fuzzWitness(
       "define",

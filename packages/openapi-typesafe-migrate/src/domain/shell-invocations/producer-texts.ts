@@ -42,6 +42,7 @@ const OPTION_RE = /^-./;
 const BACKSLASH = "\\";
 const END_OF_OPTIONS = "--";
 const VARIABLE_OPTION = "-v";
+const PRINTF = "printf";
 /** The pieces of a printf format the tool models: `%s`, a `\n` or `\t`, and plain text. */
 const FORMAT_PIECE_RE = /%s|\\[nt]|[^%\\]+/y;
 const DIRECTIVE = "%s";
@@ -216,4 +217,20 @@ export function printfWritten(command: WritingCommand, program: number): Written
   ).flat();
   const from = format.span.start;
   return [modelled(command, writtenText(script.text, from, written), [format, ...values])];
+}
+
+/**
+ * The words that `echo` or `printf` writes, joined as the shell joins them, for text the tool
+ * does not model exactly (escapes, a format it has not): data that may run, read as a script.
+ * printf's options and format are left out; echo's options are kept, as a leading word of the
+ * text names no program.
+ */
+export function argumentText(command: WritingCommand, program: number): Written[] {
+  const { words, lexed } = command;
+  const isPrintf = words[program]?.value === PRINTF;
+  const format = isPrintf ? (formatIndex(words, program) ?? words.length) : undefined;
+  const written = lexed.slice(format === undefined ? program + 1 : format + 1);
+  return written.length === 0
+    ? []
+    : [modelled(command, joinedWords(command.script.text, written), written)];
 }

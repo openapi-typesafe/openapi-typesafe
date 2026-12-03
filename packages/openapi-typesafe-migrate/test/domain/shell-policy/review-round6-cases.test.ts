@@ -120,6 +120,10 @@ const STILL = [
  * unclosed quote. A step is the safe answer there.
  */
 const STEP = [
+  // Data given to a program that may run it, or through a filter (round 7): a step is safe.
+  "echo npx 'openapi-typescript$V' a.yaml -it | sh script.sh\n",
+  "echo npx 'openapi-typescript$V' a.yaml -it | sh -sc true\n",
+  "y=$(echo npx 'openapi-typescript$V' a.yaml -it | tr a b); eval \"$y\"\n",
   "printf '%q ' npx 'openapi-typescript$V' a.yaml -it | sh\n",
   "echo -- npx 'openapi-typescript$V' a.yaml -it | sh\n",
   "echo -x npx 'openapi-typescript$V' a.yaml -it | sh\n",
@@ -144,8 +148,6 @@ const SINK_EDGES = {
     `x=$(${UNREAD_ECHO}); eval "\${x}"\n`,
   ],
   still: [
-    `echo ${GEN} | sh script.sh\n`,
-    `echo ${GEN} | sh -sc true\n`,
     `echo ${GEN} | cat /dev/null | sh\n`,
     `sh > >(echo ${GEN})\n`,
     "X=$(npx openapi-typescript/x a.yaml -it)\n",

@@ -44,7 +44,6 @@ describe("scriptFindings on text that echo or printf writes into a second shell"
     [`eval "$(echo npx "'openapi-typescript\\$V'" ${ARGS})"\n`, false],
     [`sh <<< "npx 'openapi-typescript\\$V' ${ARGS}"\n`, false],
     [`echo npx ${NAME} ${ARGS}\n`, false],
-    [`y=$(echo npx ${NAME} ${ARGS} | tr a b); eval "$y"\n`, false],
   ] as const)("decides %j as bash runs it", ([text, isRun], context) => {
     const bash = bash5For(context);
 

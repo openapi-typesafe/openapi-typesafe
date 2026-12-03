@@ -1,6 +1,7 @@
 import { commandRoles } from "../command-roles.js";
 import { passesThrough } from "../heredoc-scripts.js";
 import type { Span } from "../source/span.js";
+import { type ConsumerKind, consumerKind } from "./data-sinks.js";
 import { heredocScript, heredocsOf, type PipedCommand } from "./heredoc-script-texts.js";
 import type { NestedScript } from "./nested-scripts.js";
 import {
@@ -41,7 +42,7 @@ const ECHO = "echo";
 const PRINTF = "printf";
 
 /** The here-documents that `cat` writes unchanged, as the shell writes them. */
-function heredocWritten(script: ScriptText, piped: PipedCommand): Written[] {
+export function heredocWritten(script: ScriptText, piped: PipedCommand): Written[] {
   return heredocsOf(piped.command).flatMap((heredoc): Written[] => {
     const [nested] = heredocScript(script, heredoc);
     const text = nested === undefined ? undefined : nestedText(script, nested);
@@ -62,11 +63,11 @@ function nestedText(script: ScriptText, nested: NestedScript): ScriptSpan | unde
 }
 
 /** Whether a command is `cat` with here-documents, which a pipe gives on as they are. */
-const isHeredocCat = (piped: PipedCommand): boolean =>
+export const isHeredocCat = (piped: PipedCommand): boolean =>
   piped.words !== undefined && passesThrough(piped.words) && heredocsOf(piped.command).length > 0;
 
 /** What a command of a pipeline writes on its output. */
-function writtenBy(script: ScriptText, piped: PipedCommand, isXpgEcho: boolean): Written[] {
+export function writtenBy(script: ScriptText, piped: PipedCommand, isXpgEcho: boolean): Written[] {
   const { command, words } = piped;
   if (command.kind === "unread") {
     return [];
@@ -102,17 +103,50 @@ function variableWritten(script: ScriptText, piped: PipedCommand): Written[] {
     : [];
 }
 
-/** Whether a command of a pipe writes what it reads. */
-const passesOn = (piped: PipedCommand | undefined): boolean =>
-  piped?.words !== undefined && passesInput(piped.words, heredocsOf(piped.command).length > 0);
+/** What a command of a pipe does with what it reads. */
+export function consumerOf(piped: PipedCommand | undefined): ConsumerKind {
+  if (piped === undefined || piped.command.kind === "unread") {
+    return "drop";
+  }
+  return piped.words === undefined
+    ? "unknown"
+    : consumerKind(piped.words, heredocsOf(piped.command).length > 0);
+}
 
-/** The command whose output reaches the one at `index`, past the commands that pass it on. */
-function producerOf(commands: readonly PipedCommand[], index: number): PipedCommand | undefined {
+/**
+ * What reaches the command at `index` of a pipe: what its producer writes, past the commands
+ * that pass it on; past a filter (`sed`, `rev`), the text from the producer to the filter is
+ * unread. Nothing for a pipe that starts with `cat` alone, which reads the script's input.
+ */
+function reaching(
+  script: ScriptText,
+  commands: readonly PipedCommand[],
+  index: number,
+  isXpgEcho: boolean,
+): Written[] {
   let at = index;
-  while (at > 0 && passesOn(commands[at])) {
+  let isFiltered = false;
+  for (
+    let kind = consumerOf(commands[at]);
+    at > 0 && (kind === "pass" || kind === "filter");
+    kind = consumerOf(commands[at])
+  ) {
+    isFiltered ||= kind === "filter";
     at -= 1;
   }
-  return passesOn(commands[at]) ? undefined : commands[at];
+  const producer = commands[at] as PipedCommand;
+  if (
+    consumerOf(producer) === "pass" &&
+    producer.words !== undefined &&
+    passesInput(producer.words, false)
+  ) {
+    return [];
+  }
+  if (!isFiltered) {
+    return writtenBy(script, producer, isXpgEcho);
+  }
+  const end = (commands[index] as PipedCommand).command.span.end;
+  return [{ kind: "unread", text: textSpan(script, { start: producer.command.span.start, end }) }];
 }
 
 /**
@@ -127,17 +161,17 @@ export function pipelineWritten(
 ): { readonly outputs: CommandOutput[]; readonly written: Written[] } {
   const written = commands.flatMap((current, index) => {
     const isSink = index > 0 && current.words !== undefined && readsScriptInput(current.words);
-    const producer = isSink ? producerOf(commands, index - 1) : undefined;
-    const piped =
-      producer === undefined || isHeredocCat(producer)
-        ? []
-        : writtenBy(script, producer, isXpgEcho);
+    const previous = commands[index - 1];
+    // `cat <<EOF | sh` is a here-document script already.
+    const isRead = isSink && previous !== undefined && !isHeredocCat(previous);
+    const piped = isRead ? reaching(script, commands, index - 1, isXpgEcho) : [];
     return [...variableWritten(script, current), ...piped];
   });
-  const last = producerOf(commands, commands.length - 1);
-  const outputs = (last === undefined ? [] : writtenBy(script, last, isXpgEcho)).map((text) => ({
+  const last = commands.at(-1);
+  const body = { start: commands[0]?.command.span.start ?? 0, end: last?.command.span.end ?? 0 };
+  const outputs = reaching(script, commands, commands.length - 1, isXpgEcho).map((text) => ({
     script,
-    body: (last as PipedCommand).command.span,
+    body,
     written: text,
   }));
   return { outputs, written };
@@ -169,21 +203,41 @@ export function filledTexts<Hole extends ScriptSpan>(
   outputs: readonly CommandOutput[],
   isRun: (hole: Hole) => boolean,
 ): Written[] {
-  const sorted = [...outputs].sort((left, right) => left.body.start - right.body.start);
+  const sorted = byStart(outputs);
   return filled.flatMap((hole): Written[] => {
-    const inside: Written[] = [];
-    for (let index = firstFrom(sorted, hole.local.start); index < sorted.length; index++) {
-      const output = sorted[index] as CommandOutput;
-      if (output.body.start >= hole.local.end) {
-        break;
-      }
-      const isFilling = output.written.kind === "text" || isRun(hole);
-      if (output.script === hole.script && output.body.end <= hole.local.end && isFilling) {
-        inside.push(output.written);
-      }
-    }
+    const inside = writtenInside(sorted, hole, (written) => written.kind === "text" || isRun(hole));
     return inside.length > 0 ? inside : [{ kind: "text", text: hole, words: [] }];
   });
+}
+
+/** Outputs sorted by the start of their commands. */
+const byStart = (outputs: readonly CommandOutput[]): CommandOutput[] =>
+  [...outputs].sort((left, right) => left.body.start - right.body.start);
+
+/** What the commands inside a hole write, of the outputs sorted by start, that `accepts`. */
+function writtenInside(
+  sorted: readonly CommandOutput[],
+  hole: ScriptSpan,
+  accepts: (written: Written) => boolean,
+): Written[] {
+  const inside: Written[] = [];
+  for (let index = firstFrom(sorted, hole.local.start); index < sorted.length; index++) {
+    const output = sorted[index] as CommandOutput;
+    if (output.body.start >= hole.local.end) {
+      break;
+    }
+    const isInside = output.script === hole.script && output.body.end <= hole.local.end;
+    if (isInside && accepts(output.written)) {
+      inside.push(output.written);
+    }
+  }
+  return inside;
+}
+
+/** The modelled texts that the commands in data holes write: data that may run. */
+export function dataFilled(holes: readonly ScriptSpan[], outputs: readonly CommandOutput[]) {
+  const sorted = byStart(outputs);
+  return holes.flatMap((hole) => writtenInside(sorted, hole, (written) => written.kind === "text"));
 }
 
 /** The written texts split for the policy: modelled texts, unread ones, and their words. */

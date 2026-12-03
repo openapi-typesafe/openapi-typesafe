@@ -122,8 +122,16 @@ last of them, and the step table names that step.
    and `cat <<EOF` are modelled, and their written text is read as a script. Any other
    producer (escapes under `echo -e`, `%b` or `xpg_echo`, a directive glued to a name, an
    unknown option or format, `/bin/echo`, a group or subshell, any other program) is
-   `Unread`: each of its words, or glued pieces, that names an old package gets a step. Steps
-   name whole Source words and never repeat a span. Inline code of another language
+   `Unread`: each of its words, or glued pieces, that names an old package gets a step. A
+   source of `/dev/stdin`, `. <(…)`, `bash /dev/stdin` and a pipe through a filter (`sed`,
+   `rev`, `tr`; then unread) are sinks too. This is the precise layer. A safe fallback, decided
+   by the same policy, covers every other text that may run: what `echo`, `printf` or a
+   here-document writes to a program the tool does not know (`xargs sh -c`, a function,
+   `mapfile < <(…)`), to a file that the text names again, to a descriptor or a process
+   substitution, or out of a function. It is read as a script, and each command in it whose
+   program names an old package gets a step, never a rename; its arguments (prose, URLs) get
+   none. Text a known shell reads, a program drops (`pbcopy`, `grep -q`) or the terminal
+   gets is no such data. Steps name whole Source words and never repeat a span. Inline code of another language
    (`python3 -c '…'`, `node -e '…'`) has no shell words, so the policy cannot read it: any
    mention of an old package in it gets a step.
 7. **Patches keyed by span**: overlapping patches become a step; `applyTextEdits` applies them

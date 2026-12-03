@@ -269,11 +269,12 @@ const SCRIPT_RULES: readonly (readonly [Rule, (change: ScriptChange) => boolean]
     (change) =>
       change.old === "reported" &&
       change.new === "nothing" &&
-      hasSingleQuoteInDoubleQuotes(change.text),
+      hasSingleQuoteInDoubleQuotes(change.text, change.oldWords),
   ],
   [
-    "ADR-048: text that reaches a second shell is read: modelled as a script, else as Unread",
-    (change) => change.new === "reported" && reachesSecondShell(change.text),
+    "ADR-048: text that may reach a second shell is read: exactly, else as Unread or data",
+    (change) =>
+      change.old !== "renamed" && change.new === "reported" && reachesSecondShell(change.text),
   ],
   [
     "ADR-048: the words of eval are one script that bash parses again, at every layer",

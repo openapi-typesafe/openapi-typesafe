@@ -99,11 +99,14 @@ function commandWords(script: ScriptText, lexed: readonly LexedWord[]): UnreadWo
 interface StepPlace {
   readonly locate: Locate;
   readonly source: string;
+  /** Whether only programs get steps: data that may run (the second-shell fallback). */
+  readonly isProgramOnly?: boolean;
 }
 
 /** The step of one word of unread text in its role, if the policy gives it one. */
 function wordStep(run: TokenRun, word: UnreadWord, place: StepPlace): Finding[] {
-  if (decideUnread(word.policy, word.role).kind !== "step") {
+  const isSkipped = place.isProgramOnly === true && word.role !== "program";
+  if (isSkipped || decideUnread(word.policy, word.role).kind !== "step") {
     return [];
   }
   const wordSpan = wholeWordSpan(place.source, placeOf(run.script, word.policy.lexed.span));
@@ -168,6 +171,16 @@ function unreadSteps(unread: ScriptSpan, place: StepPlace): Finding[] {
   }
   return found;
 }
+
+/**
+ * The steps of data that may run (ADR-048, the second-shell fallback): each command in it whose
+ * program names an old package gets a step; its arguments, prose in an `echo`, get none.
+ */
+export const dataFindings = (
+  data: readonly ScriptSpan[],
+  locate: Locate,
+  source: string,
+): Finding[] => data.flatMap((text) => unreadSteps(text, { locate, source, isProgramOnly: true }));
 
 /** The steps of the texts that are not read, in the Source `source`. */
 export const unreadFindings = (

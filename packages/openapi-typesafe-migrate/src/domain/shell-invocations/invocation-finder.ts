@@ -13,6 +13,8 @@ import { parseShell } from "../shell-parser/shell-parser.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import { sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
+import { dataHoles } from "./data-sinks.js";
+import { pipelineData } from "./data-texts.js";
 import {
   emptyFound,
   expandedVariable,
@@ -36,7 +38,7 @@ import {
   type ScriptText,
   sourceScript,
 } from "./script-text.js";
-import { inputScriptHoles, readsScriptInput } from "./second-shells.js";
+import { inputScriptHoles } from "./second-shells.js";
 import { pipelineWritten, retagged } from "./written-texts.js";
 
 export type {
@@ -67,6 +69,8 @@ export interface Reading {
   readonly depth: number;
   /** The syntax check of the nested scripts of `script.text`, shared by all its readings. */
   readonly syntax: NestedSyntax;
+  /** Whether the output of the commands read is data that may run: a function's body. */
+  readonly isDataOutput?: boolean;
 }
 
 function addUnread(found: Found, reading: Reading, span: Span, reason: UnreadReason): void {
@@ -96,12 +100,12 @@ function readNested(found: Found, reading: Reading, nested: NestedScript): void 
   if (nested.kind === "part") {
     const lexed = nested.lexed ?? reading.lexed;
     const tokens = nestedTokens(lexed, nested.part);
-    readTokens(found, { ...reading, lexed, depth }, tokens, nested.part.body);
+    readTokens(found, { ...reading, lexed, depth, isDataOutput: false }, tokens, nested.part.body);
   } else if (nested.kind === "span" || nested.kind === "words") {
     const { span } = nested;
     const holes = holesWithin(reading.script, span);
     const lexed = lexShell({ text: reading.script.text, span, holes });
-    const deeper = { ...reading, lexed, depth };
+    const deeper = { ...reading, lexed, depth, isDataOutput: false };
     if (nested.kind === "span") {
       readTokens(found, deeper, lexed.tokens, span);
     } else {
@@ -163,11 +167,16 @@ function visitSimple(found: Found, reading: Reading, command: SimpleCommand): Sh
   for (const nested of scripts) {
     readNested(found, reading, nested);
   }
-  if (readsScriptInput(words)) {
-    const holes = inputScriptHoles(command);
-    const run = { kind: "run" } as const;
-    found.filled.push(...holes.map((span) => ({ ...textSpan(reading.script, span), sink: run })));
-  }
+  const run = { kind: "run" } as const;
+  const data = { kind: "data" } as const;
+  const holes = [
+    ...inputScriptHoles(command, words).map((span) => ({
+      ...textSpan(reading.script, span),
+      sink: run,
+    })),
+    ...dataHoles(command, words).map((span) => ({ ...textSpan(reading.script, span), sink: data })),
+  ];
+  found.filled.push(...holes);
   return words;
 }
 
@@ -218,7 +227,9 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
     return undefined;
   }
   if (command.kind === "function" || command.kind === "coproc") {
-    visitCommand(found, reading, command.body);
+    // A function's output goes where its callers send it, which may be a shell.
+    const body = { ...reading, isDataOutput: command.kind === "function" };
+    visitCommand(found, body, command.body);
     return undefined;
   }
   // In the order of the text: the words a compound command expands, its lists, its redirections.
@@ -244,6 +255,8 @@ function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void
   const written = pipelineWritten(reading.script, commands, found.isXpgEcho);
   found.outputs.push(...written.outputs);
   found.written.push(...written.written);
+  const place = { isData: reading.isDataOutput === true };
+  found.data.push(...pipelineData(reading.script, commands, { isXpgEcho: found.isXpgEcho, place }));
 }
 
 function visitList(found: Found, reading: Reading, list: CommandList): void {

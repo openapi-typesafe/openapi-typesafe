@@ -5,7 +5,7 @@ import type { Span } from "../source/span.js";
 import type { ScriptSink } from "./nested-scripts.js";
 import type { Written } from "./producer-texts.js";
 import type { ScriptSpan, ScriptText } from "./script-text.js";
-import { type CommandOutput, filledTexts, writtenParts } from "./written-texts.js";
+import { type CommandOutput, dataFilled, filledTexts, writtenParts } from "./written-texts.js";
 
 /** What the InvocationFinder of ADR-048 finds in a shell text, for the policy. */
 
@@ -33,8 +33,13 @@ export interface FoundInvocations {
   readonly filled: readonly ScriptSpan[];
   /** Text that reaches a second shell and that the tool does not model: unread text. */
   readonly writers: readonly ScriptSpan[];
-  /** The Source spans of the words whose values the modelled texts of `filled` are made of. */
+  /** The Source spans of the words whose values the modelled texts are made of. */
   readonly anchors: readonly Span[];
+  /**
+   * Data that may run but reaches no shell the tool knows (the safe fallback): the policy gives
+   * a step to each command in it that runs an old package.
+   */
+  readonly data: readonly ScriptSpan[];
 }
 
 /**
@@ -69,7 +74,9 @@ function runningHoles(holes: readonly FilledHole[]): (hole: FilledHole) => boole
     if (hole.sink?.kind === "run") {
       pending.push(hole.variable);
     } else if (hole.sink?.kind === "variable") {
-      reads.set(hole.sink.name, [...(reads.get(hole.sink.name) ?? []), hole.variable]);
+      const names = reads.get(hole.sink.name) ?? [];
+      names.push(hole.variable);
+      reads.set(hole.sink.name, names);
     }
   }
   const evaluated = new Set<string>();
@@ -92,6 +99,8 @@ export interface Found {
   readonly outputs: CommandOutput[];
   /** What reaches a second shell by a pipe or `printf -v`. */
   readonly written: Written[];
+  /** Data that may run, reaching no shell the tool knows. */
+  readonly data: Written[];
   /** Whether `echo` reads escapes without `-e` (`shopt -s xpg_echo`). */
   readonly isXpgEcho: boolean;
 }
@@ -103,15 +112,25 @@ export const emptyFound = (isXpgEcho: boolean): Found => ({
   filled: [],
   outputs: [],
   written: [],
+  data: [],
   isXpgEcho,
 });
 
 /** What a reading found, with the texts that fill scripts as the shell writes them. */
-export const foundInvocations = (found: Found): FoundInvocations => ({
-  invocations: found.invocations,
-  unread: found.unread,
-  ...writtenParts([
-    ...filledTexts(found.filled, found.outputs, runningHoles(found.filled)),
+export function foundInvocations(found: Found): FoundInvocations {
+  const isData = (hole: FilledHole): boolean => hole.sink?.kind === "data";
+  const scripts = found.filled.filter((hole) => !isData(hole));
+  const parts = writtenParts([
+    ...filledTexts(scripts, found.outputs, runningHoles(scripts)),
     ...found.written,
-  ]),
-});
+  ]);
+  const data = [...dataFilled(found.filled.filter(isData), found.outputs), ...found.data];
+  const modelled = data.flatMap((text) => (text.kind === "text" ? [text] : []));
+  return {
+    invocations: found.invocations,
+    unread: found.unread,
+    ...parts,
+    anchors: [...parts.anchors, ...modelled.flatMap((text) => text.words)],
+    data: modelled.map((text) => text.text),
+  };
+}

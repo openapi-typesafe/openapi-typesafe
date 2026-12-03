@@ -53,11 +53,13 @@ export type NestedScript =
 
 /**
  * What runs a script that a word holds: a second shell now (eval, `sh -c`, a shell's
- * here-document), or a variable's value, which runs where an eval or `sh -c` expands it.
+ * here-document), a variable's value, which runs where an eval or `sh -c` expands it, or a
+ * program the tool does not know, which may run its data (`mapfile < <(…)`).
  */
 export type ScriptSink =
   | { readonly kind: "run" }
-  | { readonly kind: "variable"; readonly name: string };
+  | { readonly kind: "variable"; readonly name: string }
+  | { readonly kind: "data" };
 
 const RUN: ScriptSink = { kind: "run" };
 
