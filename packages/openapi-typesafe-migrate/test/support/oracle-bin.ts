@@ -14,18 +14,32 @@ export type StubBodies = Readonly<Record<string, string>>;
 
 /** The launchers and wrappers that every oracle has. */
 const STUBS: StubBodies = {
-  npx: 'printf "\\nRAN %s\\n" "$1" >&3',
+  // npx's own options come before the package it runs: `-y`, `--yes`, `-p pkg`.
+  npx: [
+    "while [ $# -gt 0 ]; do case $1 in -p|--package) shift 2;; --) shift; break;;",
+    "  -*) shift;; *) break;; esac; done",
+    'printf "\\nRAN %s\\n" "$1" >&3',
+  ].join("\n"),
   pnpm: '[ "$1" = exec ] && shift; printf "\\nRAN %s\\n" "$1" >&3',
   chronic: 'exec "$@"',
+  // An option group ends in at most one option that takes a value (`-iu root`); `A=1` sets the
+  // environment; `-l`, `-v`, `-k`, `-K` and `-V` run nothing; `-i` and `-s` alone run a shell.
   sudo: [
-    "while [ $# -gt 0 ]; do case $1 in -[ugCDhpUrtT]) shift 2;; --) shift; break;;",
-    "  -*) shift;; *) break;; esac; done",
+    "shell=",
+    "while [ $# -gt 0 ]; do case $1 in --) shift; break;;",
+    "  --*) shift;;",
+    "  -*[lvkKV]*) exit 0;;",
+    "  -*[ugCDhpUrtT]) [[ $1 == -*[is]* ]] && shell=1; shift 2;;",
+    "  -*) [[ $1 == -*[is]* ]] && shell=1; shift;;",
+    '  *=*) export "$1"; shift;; *) break;; esac; done',
+    '[ $# -eq 0 ] && [ -n "$shell" ] && exec bash',
     'exec "$@"',
   ].join("\n"),
   // `env -i` keeps the oracle's PATH, as a real env finds programs on a default PATH.
   env: [
     "set=(); clear=",
     'while [ $# -gt 0 ]; do case $1 in -i|-) clear=1; shift;; -u) unset "$2"; shift 2;;',
+    `  -C) cd "$2" || exit 125; shift 2;; --chdir=*) cd "\${1#*=}" || exit 125; shift;;`,
     '  --) shift; break;; -*) shift;; *=*) set+=("$1"); shift;; *) break;; esac; done',
     `if [ -n "$clear" ]; then exec /usr/bin/env -i "PATH=$PATH" "\${set[@]}" "$@"; fi`,
     `for one in "\${set[@]}"; do export "$one"; done`,
@@ -38,7 +52,20 @@ const STUBS: StubBodies = {
 };
 
 /** The system's text tools that a case may pipe through, by the folders they may be in. */
-const SYSTEM_TOOLS = ["cat", "tee", "xargs", "nice", "rev", "sed", "tr", "grep", "head"];
+const SYSTEM_TOOLS = [
+  "cat",
+  "tee",
+  "xargs",
+  "nice",
+  "rev",
+  "sed",
+  "tr",
+  "grep",
+  "head",
+  "tail",
+  "sort",
+  "awk",
+];
 const MORE_TOOLS = ["base64", "xxd"];
 const SYSTEM_FOLDERS = ["/bin", "/usr/bin"];
 

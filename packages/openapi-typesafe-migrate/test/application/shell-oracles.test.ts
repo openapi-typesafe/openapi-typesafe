@@ -32,6 +32,18 @@ describe("the second-shell oracle", () => {
     [`sh -c 'sh() { :; }'; echo ${GEN} | sh\n`, RAN],
     // Wrappers run their command; shells read a script file, /dev/stdin, or their input.
     [`echo ${GEN} | sudo -u root sh\n`, RAN],
+    [`echo ${GEN} | sudo -iu root sh\n`, RAN],
+    [`echo ${GEN} | sudo A=1 sh\n`, RAN],
+    [`echo ${GEN} | sudo -s\n`, RAN],
+    [`echo ${GEN} | env -C / sh\n`, RAN],
+    ["npx -y openapi-typescript a.yaml\n", RAN],
+    ["npx --yes openapi-typescript a.yaml\n", RAN],
+    ["npx -p openapi-typescript openapi-typescript a.yaml\n", RAN],
+    [`echo ${GEN} | awk '{print}' | sh\n`, RAN],
+    [`echo ${GEN} | sort | sh\n`, RAN],
+    [`echo ${GEN} | tail -n 1 | sh\n`, RAN],
+    // `sudo -l` lists what a user may run, and runs none of it.
+    [`echo ${GEN} | sudo -l sh\n`, []],
     [`echo ${GEN} | env -i sh\n`, RAN],
     [`echo ${GEN} | env A=1 sh\n`, RAN],
     [`echo ${GEN} | sh /dev/stdin\n`, RAN],
