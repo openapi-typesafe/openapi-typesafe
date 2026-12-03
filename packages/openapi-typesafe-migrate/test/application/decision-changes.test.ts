@@ -84,6 +84,46 @@ describe("the decisions that differ from rc.16", () => {
     expect(explainDecisionChange(change)).toBe("UNEXPLAINED LOSS");
   });
 
+  // The changes of fuzz seed 9300 against rc.16, each keyed to its rule.
+  it.for([
+    ["gen.sh", "nothing", [], 'eval eval "chronic npx "openapi-typescript" a.yaml -it"\n', /eval/],
+    [
+      "gen.sh",
+      "nothing",
+      ["openapi-fetch@1"],
+      'echo "$(./node_modules/.bin/"\\$(V)"openapi-fetch@1 a.yaml -it)"\n',
+      /keep a \$ literal/,
+    ],
+    [
+      "Makefile",
+      "nothing",
+      [],
+      "gen:\n\techo don't\n\tnpx openapi-fetch a.yaml -it\n",
+      /one by one/,
+    ],
+    [
+      "Makefile",
+      "nothing",
+      [],
+      "define T\ndefine U\ngen:\n\tnpx openapi-typescript a.yaml\nendef\nendef\n$(eval $(T))\n",
+      /a define in eval text/,
+    ],
+  ] as const)("explain %s %s -> %j by its rule", ([path, old, oldWords, text, rule]) => {
+    const isLoss = oldWords.length > 0;
+    const change = {
+      path,
+      old: isLoss ? "reported" : old,
+      new: isLoss ? "nothing" : "reported",
+      oldWords,
+      newWords: isLoss ? [] : ["openapi-typescript"],
+      text,
+      projectText: text,
+      isOldRunEmpty: false,
+    };
+
+    expect(explainDecisionChange(change)).toMatch(rule);
+  });
+
   it.each(KNOWN_REGRESSIONS.map((entry) => [entry.name, entry] as const))(
     "show the %s on the dumps and on its witness",
     async (_name, regression) => {

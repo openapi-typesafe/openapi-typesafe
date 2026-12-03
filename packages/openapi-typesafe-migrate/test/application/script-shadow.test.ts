@@ -11,7 +11,7 @@ import { fuzzCases } from "../support/shell-fuzz.js";
  */
 
 /** The seeds and size of the corpus: each case runs the two readers, a changed one bash too. */
-const SHADOW_SEEDS = [19, 1414];
+const SHADOW_SEEDS = [19, 1414, 4444, 5555];
 const SHADOW_COUNT = 1000;
 const SHADOW_TIMEOUT_MS = 300_000;
 

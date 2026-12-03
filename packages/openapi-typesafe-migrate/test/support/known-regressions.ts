@@ -129,7 +129,7 @@ export const KNOWN_REGRESSIONS: readonly KnownRegression[] = [
       "parts fix it",
     step: 4,
     kinds: MAKE_KINDS,
-    isAbout: anyLine(/\.bin\/\$+\w+\/openapi-[\w-]*\$+\(/),
+    isAbout: anyLine(/\.bin\/\$+\{?\w+\}?\/openapi-[\w-]*"?\$+[({]?\w/),
     witness: fuzzWitness(
       "define",
       { generator: 'pnpm exec "./node_modules/.bin/$V/openapi-typescript$(MV)" a.yaml -it' },

@@ -5,8 +5,8 @@ import {
   MAKE_FALSE_POSITIVES,
   MAKE_UNVERIFIED_GAINS,
 } from "./make-oracle-cases.js";
+import { hasLiteralQuotedExpansion, hasQuoteInSingleQuotes } from "./script-word-keys.js";
 import type { FuzzKind } from "./shell-fuzz.js";
-import { allParts } from "./word-part-lists.js";
 
 /**
  * The differences that a rule decides on purpose (ADR-048); each entry names the rule it follows
@@ -56,6 +56,10 @@ const JUSTFILE_RE = /(?:^|\/)\.?justfile$/i;
 const MAKEFILE_RE = /(?:^|\/)(?:GNUmakefile|[Mm]akefile)$|\.mk$/;
 const ONESHELL_RE = /^\.ONESHELL:/m;
 const EVAL_IN_EVAL_RE = /\$\$+\(eval /;
+/** A recipe line with an odd number of single quotes: a quote that the line never closes. */
+const UNCLOSED_QUOTE_RECIPE_RE = /^\t[^'\n]*(?:'[^'\n]*'[^'\n]*)*'[^'\n]*$/m;
+/** A `define` inside another one: eval text that defines a variable when make evaluates it. */
+const DEFINE_IN_DEFINE_RE = /^define [^\n]*\n(?:(?!endef)[^\n]*\n)*?define /m;
 const INCLUDE_LINE_RE = /^[ \t]*(?:-|s)?include(?:[ \t]|\\\r?\n)/m;
 
 /**
@@ -94,7 +98,7 @@ const isInSyntaxUnread = (change: DecisionChange): boolean =>
       unread.reason === "syntax" && change.newWords.some((word) => unread.text.includes(word)),
   );
 
-/** Where bash evaluates a substitution that rc.16 did not read: arithmetic, subscripts, `select`. */
+/** Where bash evaluates a substitution rc.16 did not read: arithmetic, subscripts, `select`. */
 const EVALUATED_PLACE_RE = /\(\(|\$\{\w+\[|\bselect\b[^\n]*\$\(/;
 /** An unquoted here-document whose body holds a substitution. */
 const UNQUOTED_HEREDOC_RE = /<<-?[A-Za-z_]\w*\r?\n[\s\S]*?(?:\$\(|`)/;
@@ -144,7 +148,13 @@ const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => bool
   ],
   [
     "ADR-015: recipe lines are read one by one",
-    (change) => ONESHELL_RE.test(change.text) && change.new !== "nothing",
+    (change) =>
+      (ONESHELL_RE.test(change.text) || UNCLOSED_QUOTE_RECIPE_RE.test(change.text)) &&
+      change.new !== "nothing",
+  ],
+  [
+    "ADR-015: a define in eval text is read when make evaluates it",
+    (change) => DEFINE_IN_DEFINE_RE.test(change.text) && change.new !== "nothing",
   ],
   [
     "ADR-015: eval calls in eval text are read",
@@ -182,11 +192,21 @@ export function explainDecisionChange(change: DecisionChange): string {
     return UNVERIFIED_CHANGE;
   }
   if (isDecisionLoss(change)) {
-    return knownRegression(change)?.name ?? UNEXPLAINED_LOSS;
+    return knownRegression(change)?.name ?? scriptRule(change) ?? UNEXPLAINED_LOSS;
   }
   const rule = DECISION_RULES.find(([, explains]) => explains(change))?.[0];
-  return rule ?? knownRegression(change)?.name ?? UNEXPLAINED;
+  return rule ?? scriptRule(change) ?? knownRegression(change)?.name ?? UNEXPLAINED;
 }
+
+/**
+ * The step 2 rule of a change of a shell script, which the parser and policy decide since step
+ * 2: the rules of the shadow gate, checked by bash as theirs are. Whether bash rejects the text
+ * is not known here; `isInSyntaxUnread` keys that rule.
+ */
+const scriptRule = (change: DecisionChange): Rule | undefined =>
+  change.kind === "script" || SHELL_SCRIPT_RE.test(change.path)
+    ? SCRIPT_RULES.find(([, explains]) => explains({ ...change, isSyntaxError: false }))?.[0]
+    : undefined;
 
 /** The names of the rules of `DECISION_RULES`. */
 export const DECISION_RULE_NAMES: readonly Rule[] = DECISION_RULES.map(([rule]) => rule);
@@ -199,31 +219,10 @@ export interface ScriptChange extends DecisionChange {
 const CASE_IN_SUBSTITUTION_RE = /\$\(\s*case\s/;
 /** A `$` that a backslash keeps literal. */
 const LITERAL_DOLLAR_RE = /\\\$/;
-const QUOTED_EXPANSION_RE = /[$`]/;
 /** A line that runs eval, also through `builtin` or `command`, its text quoted or not. */
 const EVAL_LINE_RE = /^\s*(?:(?:builtin|command)\s+)?eval\s/m;
 /** A line that starts with a command of bash that rc.16 read as a program. */
 const BASH_COMMAND_RE = /^\s*(?:coproc|time|select|function\s+\w+\s*\()/m;
-
-/**
- * Whether a word that names the generator has single quotes, which this shell takes off, with a
- * `$` or backquote in them: no layer outside fills it, so the `$` is literal. A hole in single
- * quotes (an expansion of a shell outside, `sh -c "npx 'a$V'"`) is no such quote.
- */
-function hasLiteralQuotedExpansion(text: string): boolean {
-  return findInvocations(text).invocations.some(({ script, lexed }) =>
-    lexed.some(
-      (word) =>
-        GENERATOR_NAME_RE.test(script.text.slice(word.span.start, word.span.end)) &&
-        allParts(word.parts).some(
-          (part) =>
-            part.kind === "single-quoted" &&
-            part.holes.length === 0 &&
-            QUOTED_EXPANSION_RE.test(script.text.slice(part.body.start, part.body.end)),
-        ),
-    ),
-  );
-}
 
 /** The rules that make the parser and policy of step 2 decide a text differently, keyed. */
 const SCRIPT_RULES: readonly (readonly [Rule, (change: ScriptChange) => boolean])[] = [
@@ -249,6 +248,11 @@ const SCRIPT_RULES: readonly (readonly [Rule, (change: ScriptChange) => boolean]
         hasLiteralQuotedExpansion(change.text)),
   ],
   ["ADR-048: the visitor reads every substitution that bash evaluates", readsEvaluatedSubstitution],
+  [
+    "ADR-048: a double quote in single quotes is a character of the name, not a quote",
+    (change) =>
+      change.old === "reported" && change.new === "nothing" && hasQuoteInSingleQuotes(change.text),
+  ],
   [
     "ADR-048: the words of eval are one script that bash parses again, at every layer",
     (change) => change.new !== "nothing" && EVAL_LINE_RE.test(change.text),
