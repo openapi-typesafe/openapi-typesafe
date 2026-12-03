@@ -1,3 +1,4 @@
+import { BACKSLASH, type ShellWord, substitutionEnd } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 
 /**
@@ -16,6 +17,8 @@ const DIGIT_RE = /\d/;
 /** A path: the text between blanks, operators, quotes and `=` (`F=g.sh` names `g.sh`). */
 const PATH_RE = /[^\s;&|<>()'"`=]+/g;
 const PATH_SEPARATOR = "/";
+const SINGLE_QUOTE = "'";
+const DOUBLE_QUOTE = '"';
 
 /** The places of each of `names` in `source`, as names. */
 export function nameOccurrences(source: string, names: ReadonlySet<string>): Map<string, number[]> {
@@ -44,6 +47,45 @@ export function pathOccurrences(source: string, files: ReadonlySet<string>): Map
     }
   }
   return places;
+}
+
+/**
+ * The parts of a word outside its command substitutions (`$(…)`, `` `…` ``), as spans of the
+ * Source: a substitution runs its own commands, so it is decided by itself, never as a part of
+ * a safe word (`rm -f "$(echo "$x" | sh)"`). A word read from other text than the Source
+ * (`written`) has no such spans.
+ */
+export function plainParts(word: ShellWord): Span[] {
+  if (word.written !== undefined) {
+    return [];
+  }
+  const { raw } = word;
+  const parts: Span[] = [];
+  let [from, index, isDouble] = [0, 0, false];
+  while (index < raw.length) {
+    const end = substitutionEnd(raw, index);
+    if (end !== undefined) {
+      parts.push({ start: word.start + from, end: word.start + index });
+      [from, index] = [end, end];
+    } else {
+      isDouble = raw[index] === DOUBLE_QUOTE ? !isDouble : isDouble;
+      index = plainStep(raw, index, isDouble);
+    }
+  }
+  parts.push({ start: word.start + from, end: word.start + raw.length });
+  return parts;
+}
+
+/** The index after the character at `index`, or after a single-quoted part or an escape. */
+function plainStep(raw: string, index: number, isDouble: boolean): number {
+  if (raw[index] === BACKSLASH) {
+    return index + 2;
+  }
+  if (raw[index] === SINGLE_QUOTE && !isDouble) {
+    const close = raw.indexOf(SINGLE_QUOTE, index + 1);
+    return close === -1 ? raw.length : close + 1;
+  }
+  return index + 1;
 }
 
 /** Spans sorted and merged, which say in log time whether one holds a place. */

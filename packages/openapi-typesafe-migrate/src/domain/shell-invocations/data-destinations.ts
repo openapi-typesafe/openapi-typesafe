@@ -120,6 +120,17 @@ const ARGUMENT_OPTIONS: ReadonlySet<string> = new Set(["-o", "+o", "-O", "+O"]);
 const END_OF_OPTIONS = "--";
 const INPUT = "<";
 const PATH_SEPARATOR = "/";
+const XARGS = "xargs";
+const FIND = "find";
+/** The options of `find` that run the command after them on each file found. */
+const FIND_RUNS: ReadonlySet<string> = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
+/**
+ * Characters that make a word more than plain text: expansions, globs, braces, a tilde. An
+ * escaped one is plain text, but it counts too, which runs more files, never fewer.
+ */
+const UNPLAIN_RE = /[$`*?[{~]/;
+/** The key that stands for every file written: the file a run names may be any of them. */
+export const EVERY_FILE = "file:*";
 
 /** The index of the first word that is no option nor an option's argument; past the end if none. */
 function firstOperand(after: ShellCommand): number {
@@ -136,37 +147,51 @@ function firstOperand(after: ShellCommand): number {
   return after.length;
 }
 
+/** The last segment of a path. */
+const baseName = (path: string): string => path.split(PATH_SEPARATOR).at(-1) ?? "";
+
 /** Whether the program of a command is a shell or `source`. */
 function isScriptRunner(words: ShellCommand, program: number): boolean {
-  const name = words[program]?.value.split(PATH_SEPARATOR).at(-1) ?? "";
+  const name = baseName(words[program]?.value ?? "");
   return SOURCES.has(name) || SHELLS.has(name);
 }
 
-/** The file that a shell reads its script from as input: `bash < gen.sh`. */
-function inputFile(source: string, redirects: readonly Redirect[]): string | undefined {
+/** The key of the file that a shell reads its script from as input: `bash < gen.sh`. */
+function inputKey(source: string, redirects: readonly Redirect[]): string | undefined {
   const input = redirects.findLast((redirect) => redirect.operator === INPUT);
-  return input && source.slice(input.target.span.start, input.target.span.end);
+  const text = input && source.slice(input.target.span.start, input.target.span.end);
+  return text === undefined ? undefined : runKey(text, text);
 }
+
+/**
+ * The key of a file that a command runs, by its word as written and its value: every file
+ * for a word that is more than plain text (`g*.sh`, `"$f"`, `$(ls)`, `{}`, `~/g.sh`), whose file
+ * the tool does not know.
+ */
+const runKey = (raw: string, value: string): string =>
+  UNPLAIN_RE.test(raw) ? EVERY_FILE : fileKey(value);
 
 /**
  * The script file that a shell or `source` runs: its first word past the options and their
  * arguments, else its input (`bash < F`, `sh /dev/stdin < F`); none for `-c`, whose operand is
  * a command line.
  */
-function scriptFile(words: ShellCommand, program: number, input: () => string | undefined) {
+function scriptKey(words: ShellCommand, program: number, input: () => string | undefined) {
   const after = words.slice(program + 1);
   const operand = firstOperand(after);
   const options = after.slice(0, operand);
   if (options.some((word) => COMMAND_OPTION_RE.test(word.value))) {
     return undefined;
   }
-  const value = after[operand]?.value;
-  return value === undefined || INPUT_FILES.has(value) ? input() : value;
+  const word = after[operand];
+  return word === undefined || INPUT_FILES.has(word.value) ? input() : runKey(word.raw, word.value);
 }
 
 /**
  * The keys of the files a command runs as a script: `sh F`, `bash -o pipefail F`, `. F`,
- * `source F`, `bash < F`, and a program named by a path (`./gen.sh`, `run/gen.sh`).
+ * `source F`, `bash < F`, a program named by a path (`./gen.sh`, `run/gen.sh`, `"$d"/g.sh`), and
+ * a script that `find -exec` runs. A shell that `xargs` starts runs the
+ * files that its input names, which may be any.
  */
 export function runFileKeys(
   words: ShellCommand,
@@ -174,15 +199,24 @@ export function runFileKeys(
   source: string,
 ): string[] {
   const program = commandRoles(words).program;
-  const name = program === undefined ? undefined : words[program]?.value;
-  if (program === undefined || name === undefined) {
+  const word = program === undefined ? undefined : words[program];
+  if (program === undefined || word === undefined) {
     return [];
   }
   if (isScriptRunner(words, program)) {
-    const file = scriptFile(words, program, () => inputFile(source, redirects));
-    return file === undefined ? [] : [fileKey(file)];
+    const isFed = words.slice(0, program).some((before) => baseName(before.value) === XARGS);
+    const input = isFed ? () => EVERY_FILE : () => inputKey(source, redirects);
+    const key = scriptKey(words, program, input);
+    return key === undefined ? [] : [key];
   }
-  return name.includes(PATH_SEPARATOR) ? [fileKey(name)] : [];
+  if (baseName(word.value) === FIND) {
+    // Each command runs up to the next run option, so the words are read once in all.
+    const runs = words.flatMap((run, index) => (FIND_RUNS.has(run.value) ? [index] : []));
+    return runs.flatMap((index, at) =>
+      runFileKeys(words.slice(index + 1, runs[at + 1]), [], source),
+    );
+  }
+  return word.value.includes(PATH_SEPARATOR) ? [runKey(word.raw, word.value)] : [];
 }
 
 /** A copy or move of one file to another: `cp F G`, `mv F G`; none with options or folders. */

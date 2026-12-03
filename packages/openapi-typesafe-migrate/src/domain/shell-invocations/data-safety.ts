@@ -4,8 +4,14 @@ import type { Redirect } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { type Destination, fileCopy } from "./data-destinations.js";
-import { DROPS } from "./data-sinks.js";
-import { nameOccurrences, pathOccurrences, type SortedSpans, sortedSpans } from "./name-places.js";
+import {
+  nameOccurrences,
+  pathOccurrences,
+  plainParts,
+  type SortedSpans,
+  sortedSpans,
+} from "./name-places.js";
+import { isSafeProgram } from "./safe-programs.js";
 
 /**
  * Which data is proven never to run (ADR-048, the second-shell fallback). Data that may run a
@@ -13,10 +19,11 @@ import { nameOccurrences, pathOccurrences, type SortedSpans, sortedSpans } from 
  * Source that names its variable, file or function is a use the tool models as one that runs
  * nothing. The safe uses are a closed list: the write itself (`x=…`, `> F`, `f() {…}`), a
  * reader the data flow follows (`cat F`, `cp F G`, a call of `f`), a program that never runs
- * its arguments (`git`, `rm`, `wc`, `curl`, `[ … ]`), and `echo` or `printf` whose output goes
- * nowhere that runs. A plain copy (`y=$x`) is safe when its own variable is. Any other place is
- * not proven safe, so a word the tool does not model (`cd`, `mv` of a folder, `trap`, `${!n}`,
- * a function argument, `n=x`, `for c in "${a[@]}"`) gives a step.
+ * its arguments (`rm`, `wc`, `git add`, `[ … ]`, safe-programs.ts), and `echo` or `printf` whose
+ * output goes nowhere that runs. Only the plain parts of an argument are safe: a command
+ * substitution in it is decided by itself. A plain copy (`y=$x`) is safe when its own variable
+ * is. Any other place is not proven safe, so a word the tool does not model (`cd`, `mv` of a
+ * folder, `trap`, `${!n}`, a function argument, `n=x`, `for c in "${a[@]}"`) gives a step.
  */
 
 /** A simple command of a pipeline, read in the Source, and where its output goes. */
@@ -24,6 +31,8 @@ export interface DataSite {
   readonly words: ShellCommand;
   readonly redirects: readonly Redirect[];
   readonly to: Destination;
+  /** The keys of the files that `tee` after it also writes its output to. */
+  readonly teeKeys: readonly string[];
   /** Whether output that goes to the script's output reaches the terminal, not a substitution. */
   readonly isTop: boolean;
 }
@@ -32,18 +41,14 @@ export interface DataSite {
 export interface DataUses {
   readonly sites: DataSite[];
   readonly functionNames: Span[];
+  /** The targets of the output redirects of compound commands, which write and run nothing. */
+  readonly targets: Span[];
 }
 
-export const emptyUses = (): DataUses => ({ sites: [], functionNames: [] });
+export const emptyUses = (): DataUses => ({ sites: [], functionNames: [], targets: [] });
 
-/**
- * Programs that never run the files or values they name. An argument that sets a variable as it
- * expands (`: "${y:=$x}"`) is no safe use of any program (`maySet`).
- */
-const SAFE_PROGRAMS: ReadonlySet<string> = new Set([
-  ...DROPS,
-  ...["git", "rm", "ls", "touch", "chmod", "mkdir", "prettier", "test", "[", "cat", "tee"],
-]);
+/** Builtins that set variables no program gets, without options (`local -x` exports). */
+const SHELL_ONLY: ReadonlySet<string> = new Set(["local", "readonly"]);
 const COPIES: ReadonlySet<string> = new Set(["cp", "mv"]);
 const WRITERS: ReadonlySet<string> = new Set(["echo", "printf"]);
 /** `printf -v` writes to a variable, which is not modelled here. */
@@ -61,36 +66,50 @@ const COPY_RE = /^"?\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})"?$/;
 /** Whether output that goes to `to` reaches nothing that runs it. */
 function isQuiet(site: DataSite, isKeyLive: (key: string) => boolean): boolean {
   const { to } = site;
+  if (site.teeKeys.some(isKeyLive)) {
+    return false;
+  }
   if (to.kind === "key") {
     return !isKeyLive(to.key);
   }
   return to.kind === "none" || (to.kind === "output" && site.isTop);
 }
 
-/** Whether the output of a writer (`echo`, `printf`) runs nothing. */
-type WriterSafety = (site: DataSite) => boolean;
+/** What says whether a site's arguments are safe uses. */
+interface Safety {
+  /** Whether the output of a writer (`echo`, `printf`) runs nothing. */
+  readonly isWriterSafe: (site: DataSite) => boolean;
+  /** The functions of the Source, which take the place of a program of the same name. */
+  readonly functions: ReadonlySet<string>;
+}
 
-/** Whether a site's arguments are uses that run nothing. */
-function isArgumentSafe(site: DataSite, program: number, isWriterSafe: WriterSafety) {
+/**
+ * Whether a site's arguments are uses that run nothing. An argument that sets a variable as it
+ * expands (`: "${y:=$x}"`) is no safe use of any program (`maySet`).
+ */
+function isArgumentSafe(site: DataSite, program: number, safety: Safety) {
   const name = site.words[program]?.value ?? "";
-  if (SAFE_PROGRAMS.has(name)) {
+  if (safety.functions.has(name)) {
+    return false;
+  }
+  if (isSafeProgram(site.words, program)) {
     return true;
   }
   if (COPIES.has(name)) {
     return fileCopy(site.words) !== undefined;
   }
   const isWriter = WRITERS.has(name) && site.words[program + 1]?.value !== PRINTF_VARIABLE;
-  return isWriter && isWriterSafe(site);
+  return isWriter && safety.isWriterSafe(site);
 }
 
 /** The words of a site that name things in a use the tool models as safe. */
-function safeWords(site: DataSite, isWriterSafe: WriterSafety): Span[] {
+function safeWords(site: DataSite, safety: Safety): Span[] {
   const { words } = site;
   const spans: Span[] = shellAssignments(words).map(({ word, name: variable }) => ({
     start: word.start,
     end: word.start + variable.length,
   }));
-  spans.push(...site.redirects.filter(isOutput).map((redirect) => redirect.target.span));
+  spans.push(...outputTargets(site.redirects));
   const program = commandRoles(words).program;
   const programWord = program === undefined ? undefined : words[program];
   if (program === undefined || programWord === undefined) {
@@ -100,10 +119,11 @@ function safeWords(site: DataSite, isWriterSafe: WriterSafety): Span[] {
     // A call of a function is a reader that the data flow follows.
     spans.push(programWord);
   }
-  if (!isArgumentSafe(site, program, isWriterSafe)) {
+  if (!isArgumentSafe(site, program, safety)) {
     return spans;
   }
-  return [...spans, ...words.slice(program + 1).filter((word) => !maySet(word.raw))];
+  const safe = words.slice(program + 1).filter((word) => !maySet(word.raw));
+  return [...spans, ...safe.flatMap(plainParts)];
 }
 
 /**
@@ -116,6 +136,14 @@ function maySet(raw: string): boolean {
 }
 
 const isOutput = (redirect: Redirect): boolean => OUTPUT_OPERATORS.has(redirect.operator);
+
+/** The targets of the output redirects among `redirects`. */
+export const outputTargets = (redirects: readonly Redirect[]): Span[] =>
+  redirects.filter(isOutput).map((redirect) => redirect.target.span);
+
+/** The names of the functions of the Source. */
+const functionsOf = (source: string, uses: DataUses): Set<string> =>
+  new Set(uses.functionNames.map((name) => source.slice(name.start, name.end)));
 
 /** Whether every place that names `name` is in a safe span. */
 function isSafeName(places: readonly number[], safe: SortedSpans): boolean {
@@ -142,10 +170,14 @@ export function unsafeKeys(
   }
   // A writer's output that reaches a key may run (`echo g.sh > list; xargs sh < list`), so
   // only one to the terminal or nowhere names a file or a function safely.
-  const isWriterSafe = (writer: DataSite): boolean => isQuiet(writer, () => true);
+  const safety = {
+    isWriterSafe: (writer: DataSite): boolean => isQuiet(writer, () => true),
+    functions: functionsOf(source, uses),
+  };
   const safe = sortedSpans([
     ...uses.functionNames,
-    ...uses.sites.flatMap((site) => safeWords(site, isWriterSafe)),
+    ...uses.targets,
+    ...uses.sites.flatMap((site) => safeWords(site, safety)),
   ]);
   const files = keys.filter((key) => key.startsWith(FILE));
   const functions = keys.filter((key) => key.startsWith(FUNCTION));
@@ -167,9 +199,13 @@ interface Copy {
   readonly value: Span;
 }
 
-/** The plain copies of the sites. */
+/**
+ * The plain copies of the sites: those of an assignment alone or of `local` or `readonly`. One
+ * before a program (`GIT_PAGER=$x git log`) or of `export` gives the value to programs that may
+ * run it, so it is no copy but a use not proven safe.
+ */
 function copies(sites: readonly DataSite[]): Copy[] {
-  return sites.flatMap((site) =>
+  return sites.filter(isOwnAssignment).flatMap((site) =>
     shellAssignments(site.words).flatMap(({ word, name, head }): Copy[] => {
       const match = COPY_RE.exec(word.raw.slice(head));
       const from = match?.[1] ?? match?.[2];
@@ -177,6 +213,16 @@ function copies(sites: readonly DataSite[]): Copy[] {
       return from === undefined ? [] : [{ from, to: name, value }];
     }),
   );
+}
+
+/** Whether a site only sets variables of the shell, which no program gets. */
+function isOwnAssignment(site: DataSite): boolean {
+  const program = commandRoles(site.words).program;
+  if (program === undefined) {
+    return true;
+  }
+  const options = site.words.slice(program + 1).filter((word) => word.value.startsWith("-"));
+  return SHELL_ONLY.has(site.words[program]?.value ?? "") && options.length === 0;
 }
 
 /** What a reading needs to say which variables may hold code that runs. */
@@ -196,9 +242,14 @@ export function unsafeVariables({ source, names, uses, isKeyLive }: VariableUses
     return new Set(names);
   }
   const found = copies(uses.sites);
-  const safe = sortedSpans(
-    uses.sites.flatMap((site) => safeWords(site, (writer) => isQuiet(writer, isKeyLive))),
-  );
+  const safety = {
+    isWriterSafe: (writer: DataSite): boolean => isQuiet(writer, isKeyLive),
+    functions: functionsOf(source, uses),
+  };
+  const safe = sortedSpans([
+    ...uses.targets,
+    ...uses.sites.flatMap((site) => safeWords(site, safety)),
+  ]);
   const copied = sortedSpans(found.map((copy) => copy.value));
   const all = new Set([...names, ...found.flatMap((copy) => [copy.from, copy.to])]);
   const places = nameOccurrences(source, all);

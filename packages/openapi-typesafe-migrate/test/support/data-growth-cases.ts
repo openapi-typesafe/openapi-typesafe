@@ -71,6 +71,22 @@ const copiedVariables = scriptCase((size) => {
   return `x0='${COMMAND}'\n${copies}trap "$x${size}" EXIT\n`;
 });
 
+/** One find with many commands that it runs: each command is read once. */
+const findRuns = scriptCase(
+  (size) => `echo ${COMMAND} > g.sh\nfind . ${"-exec sh {} \\; ".repeat(size)}\n`,
+);
+
+/** Many writes that `exec` sends to files, which a glob runs. */
+const execWrites = scriptCase((size) => {
+  const writes = numberedLines(size, (index) => `exec > g${index}.sh; echo "$x"`);
+  return `x='${COMMAND}'\n${writes}exec >/dev/tty; sh g*.sh\n`;
+});
+
+/** One argument of a safe program with many command substitutions in it. */
+const substitutedWord = scriptCase(
+  (size) => `x='${COMMAND}'\nrm -f "${"a$(echo b)".repeat(size)}$x"\n`,
+);
+
 export const DATA_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a long pipe of unknown programs into a shell": { base: BASE, run: unknownPipe },
   "a long pipe of filters into a shell": { base: BASE, run: filterPipe },
@@ -83,4 +99,7 @@ export const DATA_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "many variables whose every use is safe": { base: BASE, run: safeVariables },
   "many files that unproven uses name": { base: BASE, run: unprovenFiles },
   "a chain of copied variables that trap runs": { base: BASE, run: copiedVariables },
+  "one find with many commands it runs": { base: BASE, run: findRuns },
+  "many writes that exec sends to files": { base: BASE, run: execWrites },
+  "a safe word with many substitutions": { base: BASE, run: substitutedWord },
 };

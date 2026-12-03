@@ -6,6 +6,7 @@ import {
   functionKey,
   OUTPUT,
   outputDestination,
+  RUN,
   through,
 } from "./data-destinations.js";
 import type { DataFlow } from "./data-flow.js";
@@ -37,11 +38,14 @@ export interface FlowContext {
   readonly uses?: DataUses | undefined;
   /** Whether the script's output reaches the terminal: not piped, nor in a substitution. */
   readonly isTop?: boolean | undefined;
+  /** Where the output of the commands goes, when a compound's redirect says (`{ …; } > F`). */
+  readonly output?: Destination | undefined;
 }
 
 const ECHO = "echo";
 const PRINTF = "printf";
 const TEE = "tee";
+const EXEC = "exec";
 const OPTION_RE = /^-./;
 const FUNCTION_NAME_RE = /^[\w.:-]+$/;
 
@@ -81,7 +85,7 @@ function teeFiles(piped: PipedCommand | undefined): string[] {
 }
 
 /** Where the output of each command of a pipe goes: one pass from the last command back. */
-function destinations(
+export function pipeDestinations(
   script: ScriptText,
   commands: readonly PipedCommand[],
   end: Destination,
@@ -142,11 +146,52 @@ function addCommandFlow(
 }
 
 /** Keeps a simple command of the Source as a use of data, with where its output goes. */
-function addSite(piped: PipedCommand, to: Destination, context: FlowContext): void {
+function addSite(piped: PipedCommand, to: Destination, context: SiteContext): void {
   const { command, words } = piped;
   if (context.uses !== undefined && command.kind === "simple" && words !== undefined) {
     const isTop = context.isTop === true;
-    context.uses.sites.push({ words, redirects: command.redirects, to, isTop });
+    const { teeKeys } = context;
+    context.uses.sites.push({ words, redirects: command.redirects, to, teeKeys, isTop });
+  }
+}
+
+/** Where a site is, and the files that a `tee` after it writes its output to. */
+type SiteContext = FlowContext & { readonly teeKeys: readonly string[] };
+
+/**
+ * Where the output of a pipeline's last command goes when nothing in the pipeline sends it
+ * elsewhere: the target of the redirect of a compound around it, else the output of the
+ * function whose body it is, else the script's output.
+ */
+export function pipelineEnd(context: FlowContext & { readonly flow: DataFlow }): Destination {
+  const { functionName, flow } = context;
+  if (context.output !== undefined) {
+    return context.output;
+  }
+  if (functionName !== undefined) {
+    return { kind: "key", key: functionKey(functionName) };
+  }
+  return context.isTop === true ? flow.scriptOutput : OUTPUT;
+}
+
+/**
+ * Follows `exec >…`: one of the script's own commands, alone in its pipeline, sends the output
+ * of the commands after it to its target (`exec > gen.sh`, `exec >/dev/null`). One anywhere
+ * else (in a function, a pipe, a substitution) or to a descriptor of its own (`exec 1>&3`) may
+ * send it anywhere, so what follows is not proven safe: it may run.
+ */
+function setScriptOutput(
+  script: ScriptText,
+  commands: readonly PipedCommand[],
+  context: FlowContext & { readonly flow: DataFlow },
+): void {
+  for (const { command, words } of commands) {
+    const isExec = command.kind === "simple" && words?.length === 1 && words[0]?.value === EXEC;
+    const target = isExec ? outputDestination(script.text, command.redirects) : undefined;
+    if (target !== undefined) {
+      const isOwn = context.isTop === true && context.functionName === undefined;
+      context.flow.scriptOutput = isOwn && commands.length === 1 ? target : RUN;
+    }
   }
 }
 
@@ -166,19 +211,17 @@ export function pipelineData(
   commands: readonly PipedCommand[],
   context: FlowContext & { readonly flow: DataFlow },
 ): Written[] {
-  const { functionName, flow, isXpgEcho } = context;
-  const end =
-    functionName === undefined
-      ? OUTPUT
-      : ({ kind: "key", key: functionKey(functionName) } as const);
-  const found = destinations(script, commands, end);
+  const { flow, isXpgEcho } = context;
+  const found = pipeDestinations(script, commands, pipelineEnd(context));
+  setScriptOutput(script, commands, context);
   return commands.flatMap((piped, index) => {
     const to = found[index] as Destination;
-    addSite(piped, to, context);
+    // The files of a `tee` are destinations of the writer before it, for every use of data.
+    const teeKeys = teeFiles(commands[index + 1]).map(fileKey);
+    addSite(piped, to, { ...context, teeKeys });
     const data = addCommandFlow(flow, piped, { script, isXpgEcho, to });
-    const tee = teeFiles(commands[index + 1]);
-    const written = tee.length > 0 ? producedData(script, piped, isXpgEcho) : [];
-    flow.keyed.push(...tee.map((file) => ({ key: fileKey(file), texts: written })));
+    const written = teeKeys.length > 0 ? producedData(script, piped, isXpgEcho) : [];
+    flow.keyed.push(...teeKeys.map((key) => ({ key, texts: written })));
     return [...heredocData(script, piped), ...data];
   });
 }

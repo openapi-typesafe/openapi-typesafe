@@ -1,16 +1,17 @@
 import type { LexedScript } from "../shell-lexer/shell-lexer.js";
 import type { LexedWord } from "../shell-lexer/word-parts.js";
 import type { NestedSyntax } from "../shell-parser/nested-syntax.js";
-import type { UnreadReason } from "../shell-parser/shell-ast.js";
+import type { Command, Redirect, UnreadReason } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
-import { variableKey } from "./data-destinations.js";
+import { type Destination, outputDestination, variableKey } from "./data-destinations.js";
 import { containment, type DataFlow, emptyFlow, liveData, liveKeys } from "./data-flow.js";
 import { type DataUses, emptyUses, unsafeKeys, unsafeVariables } from "./data-safety.js";
+import { pipeDestinations, pipelineEnd } from "./data-texts.js";
 import { literalWords } from "./literal-words.js";
 import type { ScriptSink } from "./nested-scripts.js";
 import type { Written } from "./producer-texts.js";
-import type { ScriptSpan, ScriptText } from "./script-text.js";
+import { bridgedWord, type ScriptSpan, type ScriptText } from "./script-text.js";
 import { type CommandOutput, dataFilled, filledTexts, writtenParts } from "./written-texts.js";
 
 /** What the InvocationFinder of ADR-048 finds in a shell text, for the policy. */
@@ -117,6 +118,8 @@ export interface Reading {
   readonly heldBy?: readonly string[] | undefined;
   /** Whether the output of the script read goes into a pipe or a file, not to the terminal. */
   readonly isPiped?: boolean | undefined;
+  /** Where the output of the commands read goes: the target of a compound's redirect. */
+  readonly output?: Destination | undefined;
 }
 
 /** What a reading finds so far; the readers of unread text add to it too. */
@@ -227,3 +230,37 @@ export function foundInvocations(found: Found): FoundInvocations {
     data: modelled.map((text) => text.text),
   };
 }
+
+/** Where a reading's pipelines are, for the data they write. */
+export function flowContext(found: Found, reading: Reading) {
+  const { functionName, output } = reading;
+  const isTop = reading.depth === 0 && reading.isPiped !== true;
+  return { isXpgEcho: found.isXpgEcho, functionName, flow: found.flow, isTop, output };
+}
+
+const redirectsOf = (command: Command): readonly Redirect[] =>
+  "redirects" in command ? command.redirects : [];
+
+/** Whether a command has redirections. */
+export const hasRedirects = (command: Command): boolean => redirectsOf(command).length > 0;
+
+/**
+ * Where the output of each command of a pipeline goes, before its commands are visited: the
+ * commands in a compound send theirs there (`{ …; } > F`, `{ …; } | cat > F`), by the same pass
+ * back along the pipe that the data of the pipeline is read with.
+ */
+export function pipelineOutputs(found: Found, reading: Reading, commands: readonly Command[]) {
+  const { script } = reading;
+  const piped = commands.map((command) => ({
+    command,
+    words:
+      command.kind === "simple"
+        ? command.words.map((word) => bridgedWord(script, word))
+        : undefined,
+  }));
+  return pipeDestinations(script, piped, pipelineEnd(flowContext(found, reading)));
+}
+
+/** Where a command's own redirects send its output; undefined when none does. */
+export const ownOutput = (reading: Reading, command: Command): Destination | undefined =>
+  outputDestination(reading.script.text, redirectsOf(command));

@@ -1,5 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { fileCopy, runFileKeys } from "../../../src/domain/shell-invocations/data-destinations.js";
+import {
+  EVERY_FILE,
+  fileCopy,
+  runFileKeys,
+} from "../../../src/domain/shell-invocations/data-destinations.js";
 import {
   emptyUses,
   unsafeKeys,
@@ -8,8 +12,10 @@ import {
 import {
   nameOccurrences,
   pathOccurrences,
+  plainParts,
   sortedSpans,
 } from "../../../src/domain/shell-invocations/name-places.js";
+import { isSafeProgram } from "../../../src/domain/shell-invocations/safe-programs.js";
 import { bridgedWord, sourceScript } from "../../../src/domain/shell-invocations/script-text.js";
 import { lexShell } from "../../../src/domain/shell-lexer/shell-lexer.js";
 import type { SimpleCommand } from "../../../src/domain/shell-parser/shell-ast.js";
@@ -102,6 +108,19 @@ describe("the files a command runs as a script", () => {
     ["./g.sh", ["file:g.sh"]],
     ["cat < g.sh", []],
     ["> g.sh", []],
+    ["sh g*.sh", [EVERY_FILE]],
+    ['sh "$f"', [EVERY_FILE]],
+    ["source ~/g.sh", [EVERY_FILE]],
+    ['bash < "$f"', [EVERY_FILE]],
+    ['"$d"/g.sh', [EVERY_FILE]],
+    ["xargs sh", [EVERY_FILE]],
+    ["xargs -n1 sh g.sh", ["file:g.sh"]],
+    ["xargs -n1 sh < g.sh", [EVERY_FILE]],
+    ["find . -exec sh {} \\;", [EVERY_FILE]],
+    ["find . -execdir sh g.sh \\; -ok sh {} \\;", ["file:g.sh", EVERY_FILE]],
+    ["find . -exec sh -c x \\;", []],
+    ["find . -name g.sh", []],
+    ["/usr/bin/find . -exec ./g.sh \\;", ["file:g.sh"]],
   ] as const)("finds that %j runs %j", ([text, keys]) => {
     expect(runKeysOf(text)).toEqual(keys);
   });
@@ -115,6 +134,49 @@ describe("the files a command runs as a script", () => {
     ["cp -f g.sh", undefined],
   ] as const)("reads %j as a copy of %j", ([text, copy]) => {
     expect(fileCopy(firstCommand(text).words)).toEqual(copy);
+  });
+});
+
+describe("the plain parts of a word", () => {
+  it.for([
+    ['"a$(b)c"', ['"a', 'c"']],
+    ["a`b`c", ["a", "c"]],
+    ["'$(b)'", ["'$(b)'"]],
+    ["a'$(b)", ["a'$(b)"]],
+    ['"it\'s $(b)"', ["\"it's ", '"']],
+    ["\\$(b)", ["\\$(b)"]],
+    ['"\\"$(b)"', ['"\\"', '"']],
+    ["$(a)$(b)", ["", "", ""]],
+  ] as const)("finds that %j has the plain parts %j", ([raw, parts]) => {
+    const word = { start: 10, end: 10 + raw.length, value: raw, raw };
+    const spans = plainParts(word);
+    expect(spans.map((span) => raw.slice(span.start - 10, span.end - 10))).toEqual(parts);
+  });
+
+  it("finds none in a word read from other text than the Source", () => {
+    expect(plainParts({ start: 0, end: 1, value: "a", raw: "a", written: [4] })).toEqual([]);
+  });
+});
+
+describe("the programs that run none of their arguments", () => {
+  it.for([
+    ["git add g.sh", true],
+    ["git log -1", true],
+    ["git -c core.pager=x log", false],
+    ["git config alias.g x", false],
+    ["git", false],
+    ["test -n x", true],
+    ["[ -v x ]", false],
+    ["rm -f x", true],
+    ["gh alias set g x", false],
+    ["mail -s x y", false],
+    ["make", false],
+  ] as const)("finds that %j is safe: %j", ([text, isSafe]) => {
+    expect(isSafeProgram(firstCommand(text).words, 0)).toBe(isSafe);
+  });
+
+  it("finds no program past the words safe", () => {
+    expect(isSafeProgram(firstCommand("rm").words, 1)).toBe(false);
   });
 });
 
@@ -142,6 +204,7 @@ const STEP = [
   `${WRITE}; echo g.sh | xargs sh\n`,
   `${VALUE}; { echo "$x"; } > g.sh; sh g.sh\n`,
   `${VALUE}; eval 'git log "$x"'\n`,
+  `${VALUE}; git config a.b="$x"\n`,
   `declare -A m=([gen]+='npx openapi-typescript$V a.yaml'); eval "\${m[gen]}"\n`,
   `declare -A m=([gen]=openapi-typescript$V); eval "\${m[gen]} a.yaml"\n`,
   // The first shell expands an array's list as it assigns it: its items are read as written.
@@ -158,7 +221,6 @@ const QUIET = [
   `${VALUE}; echo "$x" > /dev/null\n`,
   `${WRITE}; cp g.sh h.sh\n`,
   `${WRITE}; echo "wrote g.sh"\n`,
-  `${VALUE}; git config a.b="$x"\n`,
   `f() { echo npx 'openapi-typescript$V' a.yaml; }; f > /dev/null; git log -1 f\n`,
 ];
 

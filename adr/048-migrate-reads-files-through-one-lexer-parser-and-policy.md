@@ -141,7 +141,20 @@ last of them, and the step table names that step.
    that no later word names (by its last path segment, so a `cd` changes nothing), stderr,
    the terminal, and a variable whose only uses are modelled ones that run nothing (`echo` or
    `printf` into a safe sink, `>> docs.md`, `[ … ]`, a plain copy `y=$x` into a safe
-   variable). Every other place in the Source that names the variable, file or function is
+   variable). A program is safe only when no argument, option or subcommand of it runs
+   anything (`safe-programs.ts`, with the reason per entry): `git` only for `add`, `commit`,
+   `diff`, `status` and `log` with no word before them (`-c alias.g=!…`, `git config`,
+   `rebase --exec`, `bisect run` and `submodule foreach` run text), `[ … ]` not with `-v`,
+   and no program that a function of the Source shadows. Only the plain parts of an argument
+   are safe: a command substitution in it (`rm -f "$(echo "$x" | sh)"`) is decided by
+   itself. A copy before a program or by `export` (`GIT_PAGER=$x git log`) gives the value to
+   a program, so it is no plain copy. Where a writer's output goes includes the files of a
+   `tee` after it, the target of the last top-level `exec >…` (`exec > g.sh`), and the place
+   the redirect of a compound or of a function's body, or the pipe after a compound, sends it
+   (`{ …; } > g.sh`, `f() { …; } > g.sh`, `{ …; } | cat > g.sh`); an `exec` anywhere else or
+   to a descriptor of its own may send it anywhere, so it may run. A shell
+   run whose file word is more than plain text (`sh g*.sh`, `sh "$f"`, `source $n.sh`,
+   `sh $(ls)`, `find -exec sh {}`, `xargs sh`) may run every written file. Every other place in the Source that names the variable, file or function is
    not proven safe, so it gives the step: `cd`, `mv` of a folder, a variable program or file
    name (`$g | sh`, `F=g.sh; sh "$F"`), `trap`, `${!n}`, `${y:=…}`, `${x%…}`, an array copy,
    a function argument, `for c in "${a[@]}"`. Exact sinks stay exact where that is cheap:

@@ -302,10 +302,16 @@ through the new path:
   safe. Each place in the Source that names the variable, the file (by its last path segment)
   or the function is looked at, in comments and quotes too; a place is safe only when it is
   the write itself (`x=…`, `> F`, `f() {…}`), a reader the data flow follows (`cat F`,
-  `cp F G`, a call of `f`), an argument of a program that runs nothing (`git`, `rm`, `wc`,
-  `curl`, `[ … ]`, not `:` with `${y:=…}`), an argument of `echo` or `printf` (not
-  `printf -v`) whose output goes to the terminal, nowhere, or a key that does not run, or the
-  value of a plain copy (`y=$x`) into a safe variable. Any other place (`cd`, `mv` of a
+  `cp F G`, a call of `f`), the plain parts of an argument of a program that runs nothing
+  (`safe-programs.ts`: `rm`, `wc`, `curl`, `git add`, `[ … ]`, not `git -c`, `git config`,
+  `[ -v`, `:` with `${y:=…}`, a program that a function shadows, nor a command substitution
+  in the argument, which is decided by itself), an argument of `echo` or `printf` (not
+  `printf -v`) whose output goes to the terminal, nowhere, or a key that does not run (with
+  the files of a `tee` after it, the target of the last top-level `exec >…`, and where the
+  redirect of a compound or a function's body, or the pipe after a compound, sends it; an
+  `exec` elsewhere may send it anywhere), or the value of a plain copy (`y=$x`, not before a program
+  nor by `export`) into a safe variable. A shell run whose file word is more than plain text
+  (`sh g*.sh`, `sh "$f"`, `find -exec sh {}`, `xargs sh`) runs every written file. Any other place (`cd`, `mv` of a
   folder, `trap`, `${!n}`, `n=x`, `F=g.sh`, `$g`, a function argument, `for c in "${a[@]}"`,
   an array copy) makes the key run, or the variable's command line be read as code. A command
   line held in a variable whose uses are all proven safe, or quoted in the words of `echo` or

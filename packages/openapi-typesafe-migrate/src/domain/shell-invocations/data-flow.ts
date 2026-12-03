@@ -1,4 +1,4 @@
-import type { Destination } from "./data-destinations.js";
+import { type Destination, EVERY_FILE, OUTPUT } from "./data-destinations.js";
 import type { Written } from "./producer-texts.js";
 import type { ScriptSpan, ScriptText } from "./script-text.js";
 
@@ -30,9 +30,21 @@ export interface DataFlow {
   readonly readers: DataReader[];
   /** The keys that run: files run as scripts, variables that eval or `sh -c` expands. */
   readonly runKeys: string[];
+  /**
+   * Where the output of the script's own commands goes: the script's output, or what the last
+   * `exec >…` named (`exec > gen.sh`). Set by data-texts.ts as the commands are read in order.
+   */
+  scriptOutput: Destination;
 }
 
-export const emptyFlow = (): DataFlow => ({ keyed: [], readers: [], runKeys: [] });
+const FILE = "file:";
+
+export const emptyFlow = (): DataFlow => ({
+  keyed: [],
+  readers: [],
+  runKeys: [],
+  scriptOutput: OUTPUT,
+});
 
 /** Whether a reader's output runs as it is written, before the keys it may reach are known. */
 function runsNow(reader: DataReader, isInRunHole: (place: ScriptSpan) => boolean): boolean {
@@ -44,6 +56,9 @@ function runsNow(reader: DataReader, isInRunHole: (place: ScriptSpan) => boolean
 export function liveKeys(flow: DataFlow, isInRunHole: (place: ScriptSpan) => boolean): Set<string> {
   const byDestination = new Map<string, DataReader[]>();
   const pending = [...flow.runKeys];
+  if (pending.includes(EVERY_FILE)) {
+    pending.push(...fileKeys(flow));
+  }
   for (const reader of flow.readers) {
     if (reader.destination.kind === "key") {
       const readers = byDestination.get(reader.destination.key) ?? [];
@@ -61,6 +76,15 @@ export function liveKeys(flow: DataFlow, isInRunHole: (place: ScriptSpan) => boo
     }
   }
   return live;
+}
+
+/** The keys of the files that a flow writes, which a run of every file runs. */
+function fileKeys(flow: DataFlow): string[] {
+  const destinations = flow.readers.map((reader) => reader.destination);
+  return [
+    ...flow.keyed.map((keyed) => keyed.key),
+    ...destinations.flatMap((destination) => (destination.kind === "key" ? [destination.key] : [])),
+  ].filter((key) => key.startsWith(FILE));
 }
 
 /** The texts written to keys that run. */

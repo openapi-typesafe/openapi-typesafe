@@ -4,6 +4,8 @@ import { NestedSyntax } from "../shell-parser/nested-syntax.js";
 import type {
   Command,
   CommandList,
+  CoprocCommand,
+  FunctionDefinition,
   Pipeline,
   Redirect,
   SimpleCommand,
@@ -15,6 +17,7 @@ import { sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import { compoundLists, compoundWords } from "./compound-commands.js";
 import { runFileKeys, variableKey } from "./data-destinations.js";
+import { outputTargets } from "./data-safety.js";
 import { dataHoles, inputHoles } from "./data-sinks.js";
 import { pipelineData } from "./data-texts.js";
 import {
@@ -22,7 +25,11 @@ import {
   expandedVariable,
   type Found,
   type FoundInvocations,
+  flowContext,
   foundInvocations,
+  hasRedirects,
+  ownOutput,
+  pipelineOutputs,
   type Reading,
 } from "./found-invocations.js";
 import { heredocExpansions, heredocScripts, type PipedCommand } from "./heredoc-script-texts.js";
@@ -84,7 +91,8 @@ function addFilled(found: Found, reading: Reading, nested: DerivedScript): void 
 }
 
 /** A substitution's output fills it, whatever function or array holds it. */
-const OUTSIDE = { functionName: undefined, arrayName: undefined };
+/** A nested script writes to its substitution, never where its command's output goes. */
+const OUTSIDE = { functionName: undefined, arrayName: undefined, output: undefined };
 
 /** Reads a script inside a word or here-document, one level deeper. */
 function readNested(found: Found, reading: Reading, nested: NestedScript): void {
@@ -183,6 +191,25 @@ function visitSimple(found: Found, reading: Reading, command: SimpleCommand): Sh
   return words;
 }
 
+/** Visits a function or a coproc: a function's output goes where its callers send it. */
+function visitFunction(
+  found: Found,
+  reading: Reading,
+  command: FunctionDefinition | CoprocCommand,
+): void {
+  const { name } = command;
+  const functionName =
+    command.kind === "function" && name !== undefined
+      ? reading.script.text.slice(name.span.start, name.span.end)
+      : undefined;
+  if (name !== undefined && reading.script === found.source) {
+    found.uses.functionNames.push(name.span);
+  }
+  // The body's redirect sends what the function writes, wherever its callers send it.
+  const output = ownOutput(reading, command.body);
+  visitCommand(found, { ...reading, functionName, output }, command.body);
+}
+
 /** Visits a command; gives the words of a simple command for the pipe after it. */
 function visitCommand(found: Found, reading: Reading, command: Command): ShellCommand | undefined {
   if (command.kind === "simple") {
@@ -193,17 +220,11 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
     return undefined;
   }
   if (command.kind === "function" || command.kind === "coproc") {
-    // A function's output goes where its callers send it, which may be a shell.
-    const { name } = command;
-    const functionName =
-      command.kind === "function" && name !== undefined
-        ? reading.script.text.slice(name.span.start, name.span.end)
-        : undefined;
-    if (name !== undefined && reading.script === found.source) {
-      found.uses.functionNames.push(name.span);
-    }
-    visitCommand(found, { ...reading, functionName }, command.body);
+    visitFunction(found, reading, command);
     return undefined;
+  }
+  if (reading.script === found.source) {
+    found.uses.targets.push(...outputTargets(command.redirects));
   }
   // In the order of the text: the words a compound command expands, its lists, its redirections.
   for (const word of compoundWords(command)) {
@@ -226,9 +247,10 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
 /** Visits the commands of a pipeline, and the here-documents they run as scripts. */
 function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void {
   const commands: PipedCommand[] = [];
+  const outputs = pipelineOutputs(found, reading, pipeline.commands);
   for (const [index, command] of pipeline.commands.entries()) {
     const isPiped = index < pipeline.commands.length - 1 || hasRedirects(command);
-    const inner = isPiped ? { ...reading, isPiped } : reading;
+    const inner = isPiped ? { ...reading, isPiped, output: outputs[index] } : reading;
     const current = { command, words: visitCommand(found, inner, command) };
     readAll(found, reading, heredocExpansions(reading.script, command));
     readAll(found, reading, heredocScripts(reading.script, current, commands.at(-1)));
@@ -237,16 +259,10 @@ function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void
   const written = pipelineWritten(reading.script, commands, found.isXpgEcho);
   found.outputs.push(...written.outputs);
   found.written.push(...written.written);
-  const { functionName } = reading;
-  const isSource = reading.script === found.source;
-  const isTop = reading.depth === 0 && reading.isPiped !== true;
-  const uses = isSource ? found.uses : undefined;
-  const context = { isXpgEcho: found.isXpgEcho, functionName, flow: found.flow, uses, isTop };
+  const uses = reading.script === found.source ? found.uses : undefined;
+  const context = { ...flowContext(found, reading), uses };
   found.data.push(...pipelineData(reading.script, commands, context));
 }
-
-const hasRedirects = (command: Command): boolean =>
-  "redirects" in command && command.redirects.length > 0;
 
 function visitList(found: Found, reading: Reading, list: CommandList): void {
   for (const andOr of list) {
