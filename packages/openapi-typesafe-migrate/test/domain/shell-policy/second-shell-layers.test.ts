@@ -41,7 +41,7 @@ const FALLBACK_PROSE = [
   `echo ${PROSE} | sed s/a/b/ | run\n`,
   `run <(echo ${PROSE})\n`,
   `mapfile L < <(echo ${PROSE})\n`,
-  `f() { echo ${PROSE}; }\n`,
+  `f() { echo ${PROSE}; }\nf | run\n`,
   `run <<EOF\n${PROSE}\nEOF\n`,
 ];
 
@@ -52,17 +52,31 @@ const FALLBACK_COMMAND = [
   `run <(echo ${COMMAND})\n`,
   `mapfile -t L < <(echo ${COMMAND}); eval "\${L[0]}"\n`,
   `readarray -t L <<< "$(echo ${COMMAND})"\n`,
-  `f() { echo ${COMMAND}; }\n`,
-  `f() { echo -e ${COMMAND}; }\n`,
-  `f() { echo -n -e ${COMMAND}; }\n`,
-  `f() { printf -- '%b ' ${COMMAND}; }\n`,
+  `f() { echo ${COMMAND}; }\nf | run\n`,
+  `f() { echo -e ${COMMAND}; }\nf | sh\n`,
+  `f() { echo -n -e ${COMMAND}; }\nx=$(f); eval "$x"\n`,
+  `f() { printf -- '%b ' ${COMMAND}; }\ng() { f; }\ng | sh\n`,
+  `f() { echo ${COMMAND}; }\nf > t.sh; . ./t.sh\n`,
+  `f() { echo ${COMMAND} > t.sh; }\nf; bash -x t.sh\n`,
+  `echo ${COMMAND} | tee t.sh; cat t.sh | sh\n`,
+  `echo ${COMMAND} > t.sh; cat t.sh > u.sh; source u.sh\n`,
   `run <<EOF\n${COMMAND}\nEOF\n`,
   `echo ${COMMAND} > t.sh; sh t.sh\n`,
   `echo ${COMMAND} > "$F"; sh "$F"\n`,
   `echo ${COMMAND} >&3\n`,
+  `echo ${COMMAND} > /dev/stdout | run\n`,
+  `gen() { echo ${COMMAND}; }\neval "$(eval "$(true)"; gen)"\n`,
+  `echo ${COMMAND} 2>/dev/null >&1 | run\n`,
   `echo ${COMMAND} > >(sh)\n`,
   `echo ${COMMAND} | sh | run\n`,
   `echo ${COMMAND} | sed s/a/b/ | sh\n`,
+];
+
+/** Here-documents written to a file that a later command runs: one step for its command. */
+const LINE = "npx openapi-typescript$V a.yaml -it";
+const FILE_COMMAND = [
+  `cat > t.sh <<'EOF'\n${LINE}\nEOF\n./t.sh\n`,
+  `tee t.sh <<'EOF' >/dev/null\n${LINE}\nEOF\nsh t.sh\n`,
 ];
 
 /** Data that no program runs: a program drops it, or it goes to the terminal or a plain file. */
@@ -76,6 +90,21 @@ const NOTHING = [
   `echo ${COMMAND} | grep x\n`,
   `echo ${COMMAND} | cat f | run\n`,
   `echo ${COMMAND} > t.sh\n`,
+  `echo ${COMMAND} > t.sh; git add t.sh; wc -l t.sh\n`,
+  `echo ${COMMAND} > /dev/null; sh /dev/null\n`,
+  `echo ${COMMAND} > t.sh; sh -c t.sh\n`,
+  `echo ${COMMAND} > ./-; echo hi | cat - | sh\n`,
+  `gen() { echo ${COMMAND}; }\neval "$(true)"\ngen\n`,
+  `echo ${COMMAND} > log; logger started\n`,
+  `echo ${COMMAND} > t.sh; sh -c 'echo t.sh'\n`,
+  `cat <<'EOF' > docs.md\n${LINE}\nEOF\nprettier --write docs.md\n`,
+  `f() { echo ${COMMAND}; }\n`,
+  `f() { echo ${COMMAND}; }\nf\n`,
+  `f() { echo ${COMMAND}; }\nf > /dev/null\n`,
+  `echo ${COMMAND} | curl -d @- https://example.com\n`,
+  `echo ${COMMAND} | gh issue comment 1 --body-file -\n`,
+  `echo ${COMMAND} | mailx -s hi a@b\n`,
+  `echo ${COMMAND} 1>&2 | run\n`,
   `echo ${COMMAND} > "$F"\n`,
   `echo ${COMMAND} >&2\n`,
   `echo ${COMMAND} > /dev/null; cat /dev/null\n`,
@@ -96,6 +125,10 @@ describe("the precise layer and the fallback of the second-shell model", () => {
 
   it.for(FALLBACK_COMMAND)("steps once on the command that %j may run", (text) => {
     expect(stepWords(text)).toEqual([WORD]);
+  });
+
+  it.for(FILE_COMMAND)("steps once on the command of the file that %j runs", (text) => {
+    expect(stepWords(text)).toEqual(["openapi-typescript$V"]);
   });
 
   it.for(NOTHING)("decides nothing for %j, which nothing runs", (text) => {

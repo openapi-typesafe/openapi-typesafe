@@ -1,0 +1,67 @@
+import type { GrowthCase } from "./growth-cases.js";
+import { stepsOf } from "./reader-growth-cases.js";
+
+/**
+ * Growth cases of where data goes (ADR-048, the second-shell fallback, review round 8): the
+ * destination of each command of a pipe is found in one pass back from its end, the keys that
+ * run in one walk over the readers, and a `+=` its place in one pass over the assignments. Each
+ * was once a scan per command, per redirection or per assignment.
+ */
+
+const BASE = 1000;
+const COMMAND = "npx 'openapi-typescript$V' a.yaml -it";
+
+/** One script file, in a project. */
+const scriptCase =
+  (text: (size: number) => string) =>
+  (size: number): Promise<number> =>
+    stepsOf({ "gen.sh": text(size) });
+
+/** Lines of `size` copies of a piece, numbered. */
+const numberedLines = (size: number, line: (index: number) => string): string =>
+  Array.from({ length: size }, (_, index) => `${line(index)}\n`).join("");
+
+/** A long pipe of programs the tool does not know: each stage may run what reaches it. */
+const unknownPipe = scriptCase((size) => `echo ${COMMAND}${" | foo".repeat(size)} | sh\n`);
+
+/** A long pipe of filters into a shell: past them, the text is data. */
+const filterPipe = scriptCase((size) => `echo ${COMMAND}${" | sed s/x/x/".repeat(size)} | sh\n`);
+
+/** Many writes to one file, which one command runs: each redirection is read once. */
+const writesToOneFile = scriptCase((size) => `${`echo ${COMMAND} > g.sh\n`.repeat(size)}sh g.sh\n`);
+
+/** A chain of files, each copied from the one before, and the last run. */
+const fileChain = scriptCase((size) => {
+  const copies = numberedLines(size, (index) => `cat g${index}.sh > g${index + 1}.sh`);
+  return `echo ${COMMAND} > g0.sh\n${copies}sh g${size}.sh\n`;
+});
+
+/** A chain of functions, each calling the one before, and the last piped into a shell. */
+const functionChain = scriptCase((size) => {
+  const calls = numberedLines(size, (index) => `f${index + 1}() { f${index}; }`);
+  return `f0() { echo ${COMMAND}; }\n${calls}f${size} | sh\n`;
+});
+
+/** Many substitutions that eval runs, each holding a function call. */
+const evaluatedCalls = scriptCase(
+  (size) => `gen() { echo ${COMMAND}; }\n${'eval "$(gen)"\n'.repeat(size)}`,
+);
+
+/** Many `+=` of one variable, which eval runs: each place is found in one pass. */
+const appendsToOneVariable = scriptCase((size) => `a=npx\n${"a+=' x'\n".repeat(size)}eval "$a"\n`);
+
+/** Many command lines that echo writes to the terminal, read as plain values. */
+const writtenLines = scriptCase((size) =>
+  'echo "npx openapi-typescript\\$V a.yaml"\n'.repeat(size),
+);
+
+export const DATA_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
+  "a long pipe of unknown programs into a shell": { base: BASE, run: unknownPipe },
+  "a long pipe of filters into a shell": { base: BASE, run: filterPipe },
+  "many writes to one file that a shell runs": { base: BASE, run: writesToOneFile },
+  "a chain of copied files that a shell runs": { base: BASE, run: fileChain },
+  "a chain of functions piped into a shell": { base: BASE, run: functionChain },
+  "many evaluated substitutions of a function": { base: BASE, run: evaluatedCalls },
+  "many appends to one evaluated variable": { base: BASE, run: appendsToOneVariable },
+  "many command lines that echo writes": { base: BASE, run: writtenLines },
+};

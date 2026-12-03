@@ -49,6 +49,8 @@ export type NestedScript =
       readonly backquote?: Span;
       /** What runs the text, for a second shell's script; none for a text that may not run. */
       readonly sink?: ScriptSink | undefined;
+      /** A command line that `echo` or `printf` writes: it runs only where the text goes. */
+      readonly isWritten?: boolean;
     };
 
 /**
@@ -58,7 +60,12 @@ export type NestedScript =
  */
 export type ScriptSink =
   | { readonly kind: "run" }
-  | { readonly kind: "variable"; readonly name: string }
+  | {
+      readonly kind: "variable";
+      readonly name: string;
+      /** An array's list (`a=(…)`): its words are the values that `"${a[*]}"` joins. */
+      readonly isArray?: boolean;
+    }
   | { readonly kind: "data" };
 
 const RUN: ScriptSink = { kind: "run" };
@@ -115,6 +122,9 @@ export function expansionScripts(script: ScriptText, parts: readonly WordPart[])
   });
 }
 
+/** The programs that write their words, which second-shell layers follow (ADR-048). */
+const WRITERS: ReadonlySet<string> = new Set(["echo", "printf"]);
+
 /** Whether a word is one quoted string that holds a command line. */
 function isQuotedCommandLine(word: LexedWord, value: string): boolean {
   const [part, ...rest] = word.parts;
@@ -126,7 +136,8 @@ function isQuotedCommandLine(word: LexedWord, value: string): boolean {
 function assignmentScript(script: ScriptText, word: LexedWord, found: ShellAssignment) {
   const from = word.span.start + found.head;
   const expanded = expandedParts(script.text, word.parts, from);
-  const sink: ScriptSink = { kind: "variable", name: found.name };
+  const isArray = word.parts.some((part) => part.kind === "array-list");
+  const sink: ScriptSink = { kind: "variable", name: found.name, isArray };
   return { kind: "derived", expanded, isNamedInPlace: false, sink } as const;
 }
 
@@ -171,6 +182,7 @@ export function holdingWords(
   const assignments = commandLineAssignments(command);
   // The shell runs a program word as the name of a program, however it is quoted.
   const program = commandRoles(command).program;
+  const isWritten = WRITERS.has(command[program ?? -1]?.value ?? "");
   return words.flatMap((word, index): HoldingWord[] => {
     const bridged = command[index] as ShellWord;
     const assignment = assignments.get(bridged);
@@ -183,7 +195,8 @@ export function holdingWords(
     const expanded = expandedParts(script.text, word.parts, word.span.start);
     // A quoted command line may run in some layer (`concurrently "a && b"`), or not at all.
     const sink = bridged === shell ? RUN : undefined;
-    return [{ word: bridged, script: { kind: "derived", expanded, isNamedInPlace: false, sink } }];
+    const held = { kind: "derived", expanded, isNamedInPlace: false, sink, isWritten } as const;
+    return [{ word: bridged, script: held }];
   });
 }
 
@@ -207,4 +220,21 @@ export function nestedScripts(
     const inside = held?.script;
     return inside === undefined || bridged === code ? outside : [...outside, inside];
   });
+}
+
+/**
+ * What holds a command line that `echo` or `printf` writes (`echo "npx …" >> README.md`): the
+ * text is data, which a second shell parses only where the layers of ADR-048 find it runs, so it
+ * is read as a value that no eval runs. No variable has this name.
+ */
+const WRITTEN_LINE = "";
+
+/** The variable that holds a derived script, or the written command line that it is. */
+export function heldNames({ sink, isWritten }: DerivedScript): string[] {
+  if (isWritten === true) {
+    return [WRITTEN_LINE];
+  }
+  // An array's list is expanded by the first shell as it is assigned: its words are read as
+  // they are written, and its values joined (`"${a[*]}"`) are data of their own.
+  return sink?.kind === "variable" && sink.isArray !== true ? [sink.name] : [];
 }

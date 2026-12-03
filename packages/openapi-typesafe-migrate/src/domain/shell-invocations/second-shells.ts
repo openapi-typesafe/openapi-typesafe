@@ -24,6 +24,8 @@ const HERE_STRING = "<<<";
 const INPUT = "<";
 const CAT = "cat";
 const TEE = "tee";
+/** The word that names a program's input among its files. */
+const STDIN_WORD = "-";
 /** `source` and `.` run a file in the shell itself: `/dev/stdin` is its input. */
 const SOURCES: ReadonlySet<string> = new Set(["source", "."]);
 /** The files that are a program's input. */
@@ -63,8 +65,8 @@ export function readsScriptInput(words: ShellCommand): boolean {
 }
 
 /**
- * Whether a command of a pipe writes what it reads: `cat` with options only and no
- * here-document, and `tee`, whatever files it writes too.
+ * Whether a command of a pipe writes what it reads: `cat` with options only, or with `-` or
+ * `/dev/stdin` among its files, and no here-document; and `tee`, whatever files it writes too.
  */
 export function passesInput(words: ShellCommand, hasHeredoc: boolean): boolean {
   const program = programName(words);
@@ -72,9 +74,11 @@ export function passesInput(words: ShellCommand, hasHeredoc: boolean): boolean {
     return true;
   }
   const options = words.slice((program?.index ?? 0) + 1);
-  return (
-    program?.name === CAT && !hasHeredoc && options.every((word) => OPTION_RE.test(word.value))
-  );
+  // `cat gen.sh -` writes its input too, after the file.
+  const isReadingInput =
+    options.every((word) => OPTION_RE.test(word.value)) ||
+    options.some((word) => word.value === STDIN_WORD || INPUT_FILES.has(word.value));
+  return program?.name === CAT && !hasHeredoc && isReadingInput;
 }
 
 /** The spans of the substitutions in some parts, in double quotes too. */

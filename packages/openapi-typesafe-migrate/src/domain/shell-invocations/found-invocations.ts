@@ -2,6 +2,9 @@ import type { LexedWord } from "../shell-lexer/word-parts.js";
 import type { UnreadReason } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
+import { variableKey } from "./data-destinations.js";
+import { containment, type DataFlow, emptyFlow, liveData } from "./data-flow.js";
+import { literalWords } from "./literal-words.js";
 import type { ScriptSink } from "./nested-scripts.js";
 import type { Written } from "./producer-texts.js";
 import type { ScriptSpan, ScriptText } from "./script-text.js";
@@ -14,6 +17,8 @@ export interface Invocation {
   readonly script: ScriptText;
   readonly lexed: readonly LexedWord[];
   readonly words: ShellCommand;
+  /** The variables whose values hold the command: it runs only where they are evaluated. */
+  readonly heldBy?: readonly string[] | undefined;
 }
 
 /** Text the shell does not run, or that the tool does not read. */
@@ -51,8 +56,8 @@ export interface FilledHole extends ScriptSpan {
   readonly variable?: string | undefined;
 }
 
-/** The variable an expansion is: `$x`, `${x}`. */
-const VARIABLE_RE = /^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})$/;
+/** The variable an expansion is: `$x`, `${x}`, and the elements of an array (`${a[*]}`). */
+const VARIABLE_RE = /^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)(?:\[[^\]]*\])?\})$/;
 
 /** The variable an expansion's text reads, if it is one. */
 export function expandedVariable(text: string): string | undefined {
@@ -64,7 +69,10 @@ export function expandedVariable(text: string): string | undefined {
  * Whether the script of each hole runs: an eval's or `sh -c`'s, or a variable's value where an
  * eval or `sh -c` expands that variable, through other variables too (`y=$x; eval "$y"`).
  */
-function runningHoles(holes: readonly FilledHole[]): (hole: FilledHole) => boolean {
+function runningHoles(holes: readonly FilledHole[]): {
+  readonly isRun: (hole: FilledHole) => boolean;
+  readonly evaluated: ReadonlySet<string>;
+} {
   const reads = new Map<string, string[]>();
   const pending: string[] = [];
   for (const hole of holes) {
@@ -86,8 +94,9 @@ function runningHoles(holes: readonly FilledHole[]): (hole: FilledHole) => boole
       pending.push(...(reads.get(name) ?? []));
     }
   }
-  return (hole) =>
+  const isRun = (hole: FilledHole): boolean =>
     hole.sink?.kind === "run" || (hole.sink?.kind === "variable" && evaluated.has(hole.sink.name));
+  return { isRun, evaluated };
 }
 
 /** What a reading finds so far; the readers of unread text add to it too. */
@@ -99,8 +108,10 @@ export interface Found {
   readonly outputs: CommandOutput[];
   /** What reaches a second shell by a pipe or `printf -v`. */
   readonly written: Written[];
-  /** Data that may run, reaching no shell the tool knows. */
+  /** Data that may run now, reaching no shell the tool knows. */
   readonly data: Written[];
+  /** Data that may run later: written to a file, a function's output or an array. */
+  readonly flow: DataFlow;
   /** Whether `echo` reads escapes without `-e` (`shopt -s xpg_echo`). */
   readonly isXpgEcho: boolean;
 }
@@ -113,21 +124,39 @@ export const emptyFound = (isXpgEcho: boolean): Found => ({
   outputs: [],
   written: [],
   data: [],
+  flow: emptyFlow(),
   isXpgEcho,
 });
 
+/**
+ * The data that may run: what fills data holes, what reaches a program that may run it, and
+ * what is written to a file, a function's output or an array that runs later.
+ */
+function allData(found: Found, running: ReturnType<typeof runningHoles>): Written[] {
+  const isData = (hole: FilledHole): boolean => hole.sink?.kind === "data";
+  const runs = found.filled.filter((hole) => isData(hole) || running.isRun(hole));
+  const runKeys = [...found.flow.runKeys, ...[...running.evaluated].map(variableKey)];
+  const later = liveData({ ...found.flow, runKeys }, containment(runs));
+  return [...dataFilled(found.filled.filter(isData), found.outputs), ...found.data, ...later];
+}
+
 /** What a reading found, with the texts that fill scripts as the shell writes them. */
 export function foundInvocations(found: Found): FoundInvocations {
-  const isData = (hole: FilledHole): boolean => hole.sink?.kind === "data";
-  const scripts = found.filled.filter((hole) => !isData(hole));
+  const scripts = found.filled.filter((hole) => hole.sink?.kind !== "data");
+  const running = runningHoles(scripts);
   const parts = writtenParts([
-    ...filledTexts(scripts, found.outputs, runningHoles(scripts)),
+    ...filledTexts(scripts, found.outputs, running.isRun),
     ...found.written,
   ]);
-  const data = [...dataFilled(found.filled.filter(isData), found.outputs), ...found.data];
-  const modelled = data.flatMap((text) => (text.kind === "text" ? [text] : []));
+  const modelled = allData(found, running).flatMap((text) => (text.kind === "text" ? [text] : []));
+  const isRead = (name: string): boolean => running.evaluated.has(name);
+  const invocations = found.invocations.map((invocation) =>
+    (invocation.heldBy ?? []).every(isRead)
+      ? invocation
+      : { ...invocation, lexed: literalWords(invocation.lexed) },
+  );
   return {
-    invocations: found.invocations,
+    invocations,
     unread: found.unread,
     ...parts,
     anchors: [...parts.anchors, ...modelled.flatMap((text) => text.words)],

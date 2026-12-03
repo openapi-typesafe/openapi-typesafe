@@ -1,0 +1,144 @@
+import type { Destination } from "./data-destinations.js";
+import type { Written } from "./producer-texts.js";
+import type { ScriptSpan, ScriptText } from "./script-text.js";
+
+/**
+ * The data of a text that may run later (ADR-048, the second-shell fallback), joined once the
+ * whole text is read: texts written to a key (a file, a function's output, a variable), the
+ * commands that read a key and where they send it (`cat gen.sh | sh`, `gen | sh`), and the keys
+ * that run (`sh gen.sh`). A text written to a key is data that may run only when that key runs,
+ * directly or through readers, so a file of docs that `git add` names stays quiet.
+ */
+
+/** Texts written to a key. */
+export interface KeyedData {
+  readonly key: string;
+  readonly texts: readonly Written[];
+}
+
+/** A command that reads a key (a file, a function's output), and where its output goes. */
+export interface DataReader {
+  readonly key: string;
+  readonly destination: Destination;
+  /** The pipeline of the command, for one whose output fills a substitution. */
+  readonly place: ScriptSpan;
+}
+
+/** What a reading finds of the data that may run later. */
+export interface DataFlow {
+  readonly keyed: KeyedData[];
+  readonly readers: DataReader[];
+  /** The keys that run: files run as scripts, variables that eval or `sh -c` expands. */
+  readonly runKeys: string[];
+}
+
+export const emptyFlow = (): DataFlow => ({ keyed: [], readers: [], runKeys: [] });
+
+/** Whether a reader's output runs as it is written, before the keys it may reach are known. */
+function runsNow(reader: DataReader, isInRunHole: (place: ScriptSpan) => boolean): boolean {
+  const { kind } = reader.destination;
+  return kind === "run" || kind === "shell" || (kind === "output" && isInRunHole(reader.place));
+}
+
+/** The keys that run: those run directly, and those a reader sends on to a key that runs. */
+function liveKeys(flow: DataFlow, isInRunHole: (place: ScriptSpan) => boolean): Set<string> {
+  const byDestination = new Map<string, DataReader[]>();
+  const pending = [...flow.runKeys];
+  for (const reader of flow.readers) {
+    if (reader.destination.kind === "key") {
+      const readers = byDestination.get(reader.destination.key) ?? [];
+      readers.push(reader);
+      byDestination.set(reader.destination.key, readers);
+    } else if (runsNow(reader, isInRunHole)) {
+      pending.push(reader.key);
+    }
+  }
+  const live = new Set<string>();
+  for (let key = pending.pop(); key !== undefined; key = pending.pop()) {
+    if (!live.has(key)) {
+      live.add(key);
+      pending.push(...(byDestination.get(key) ?? []).map((reader) => reader.key));
+    }
+  }
+  return live;
+}
+
+/** The texts written to keys that run. */
+export function liveData(
+  flow: DataFlow,
+  isInRunHole: (place: ScriptSpan) => boolean,
+): readonly Written[] {
+  const live = liveKeys(flow, isInRunHole);
+  return flow.keyed.flatMap((keyed) => (live.has(keyed.key) ? keyed.texts : []));
+}
+
+/** Holes of one script sorted by start, each with the hole that holds it. */
+interface NestedHoles {
+  readonly sorted: readonly ScriptSpan[];
+  readonly parents: readonly number[];
+}
+
+/** The holes sorted by start, and the parent of each: the nearest earlier hole that holds it. */
+function nestedHoles(holes: ScriptSpan[]): NestedHoles {
+  const sorted = holes.sort((left, right) => left.local.start - right.local.start);
+  const parents: number[] = [];
+  const open: number[] = [];
+  sorted.forEach((hole, index) => {
+    while (
+      open.length > 0 &&
+      (sorted[open.at(-1) as number] as ScriptSpan).local.end < hole.local.end
+    ) {
+      open.pop();
+    }
+    parents.push(open.at(-1) ?? -1);
+    open.push(index);
+  });
+  return { sorted, parents };
+}
+
+/**
+ * Whether places lie in holes, for holes of one script that nest or follow each other, as
+ * substitutions do: holes sorted by start, and a walk out from the last that starts before a
+ * place, through the holes that hold it, as deep as substitutions nest.
+ */
+export function containment(holes: readonly ScriptSpan[]): (place: ScriptSpan) => boolean {
+  const byScript = new Map<ScriptText, ScriptSpan[]>();
+  for (const hole of holes) {
+    const list = byScript.get(hole.script) ?? [];
+    list.push(hole);
+    byScript.set(hole.script, list);
+  }
+  const nested = new Map([...byScript].map(([script, list]) => [script, nestedHoles(list)]));
+  return (place) => {
+    const found = nested.get(place.script);
+    return found !== undefined && isContained(found, place);
+  };
+}
+
+/** The index of the last hole that starts at or before `start`, or -1. */
+function lastStartingBy(sorted: readonly ScriptSpan[], start: number): number {
+  let [low, high] = [0, sorted.length];
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((sorted[middle] as ScriptSpan).local.start <= start) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low - 1;
+}
+
+/** Whether a hole holds a place: the last that starts before it, or a hole that holds that one. */
+function isContained({ sorted, parents }: NestedHoles, place: ScriptSpan): boolean {
+  for (
+    let index = lastStartingBy(sorted, place.local.start);
+    index >= 0;
+    index = parents[index] ?? -1
+  ) {
+    if ((sorted[index] as ScriptSpan).local.end >= place.local.end) {
+      return true;
+    }
+  }
+  return false;
+}

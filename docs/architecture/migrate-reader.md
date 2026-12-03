@@ -278,15 +278,27 @@ through the new path:
   that reads `/dev/stdin` as its file, and `. <(…)` or `sh <(…)` are sinks too; a filter
   between producer and sink (`sed`, `rev`, `tr`, `grep`, `head`) makes the text from the
   producer through the filter `Unread`. That is the precise layer. The safe fallback
-  (`data-sinks.ts`, `data-texts.ts`) reads every other text that may run, as data: what
-  `echo` or `printf` writes (modelled, else its words joined) or a here-document holds, when
-  it goes to a program the tool does not know (`xargs sh -c`, a function, `sh -c`), to a
-  file that the text names again (`> t.sh; sh t.sh`), to a descriptor (`>&"${COPROC[1]}"`),
-  to `> >(…)`, or out of a function's body, and the substitutions that such a program reads
-  (`mapfile < <(…)`, `readarray <<< "$(…)"`). The policy reads data as a script and gives a
-  step to each command whose program names an old package (`dataFindings`), never a rename,
-  and none to its arguments, so prose and URLs stay quiet. A program that drops its input
-  (`pbcopy`, `wc`, `grep -q`, `cat file`) and a known shell end the search. A modelled step names the whole Source words
+  (`data-sinks.ts`, `data-destinations.ts`, `data-texts.ts`, `data-flow.ts`) reads every
+  other text that may run, as data: what `echo` or `printf` writes (modelled, else its words
+  joined) or a here-document of `cat` or `tee` holds. Where it goes is read from the AST, in
+  one pass back from the end of each pipe: a program the tool does not know (`xargs sh -c`,
+  `foo`), a shell past a filter, a descriptor of its own (`>&3`) or `> >(…)` may run it now;
+  a file (`> t.sh`, `tee t.sh`), the output of a function's body, or an array's values
+  (`a=(…)`) are keys that may run later. A key runs when a later command runs it: a file as
+  the script of `sh F`, `. F`, `source F` or a program path (`./F`), a function's output or a
+  file that `cat F` gives on when that reader's output goes to a program that may run it or
+  to another key that runs (`f | sh`, `cat a > b; sh b`, `eval "$(f)"`), an array when eval or
+  `sh -c` expands it (`eval "${a[*]}"`). Keys are joined once the whole text is read, in one
+  walk over the readers, so a file of docs that `git add` names and a `help()` function that
+  writes to the terminal stay quiet. The substitutions that a program or a loop reads on its
+  input (`mapfile < <(…)`, `done < <(…)`, `readarray <<< "$(…)"`) are data too. The policy
+  reads data as a script and gives a step to each command whose program names an old package
+  (`dataFindings`), never a rename, and none to its arguments, so prose and URLs stay quiet.
+  A program that drops its input (`pbcopy`, `wc`, `grep -q`, `cat file`) or sends it away
+  (`curl`, `gh`, `mail`), the terminal, `/dev/null`, `>&2`, and a known shell end the search.
+  A command line held in a variable that no eval or `sh -c` expands, or quoted in the words of
+  `echo` or `printf`, is read with the second shell's `$` as plain text (`literal-words.ts`):
+  no second shell parses it there, and where its text does reach one the layers above read it. A modelled step names the whole Source words
   that write it (`'openapi-typescript'\$V`), and a step whose span a decided finding covers is
   dropped, so steps never repeat or overlap. Every step names its word as `Source.slice(span)`, from the
   word's first character to its last, widened to whole escape pairs (`\$`, `\"`) and whole

@@ -1,6 +1,6 @@
 import { commandRoles } from "../command-roles.js";
 import type { LexedWord, WordPart } from "../shell-lexer/word-parts.js";
-import type { Redirect, SimpleCommand } from "../shell-parser/shell-ast.js";
+import type { Redirect } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { passesInput, programName, readsScriptInput } from "./second-shells.js";
@@ -9,8 +9,9 @@ import { passesInput, programName, readsScriptInput } from "./second-shells.js";
  * Where data may go that the tool does not follow (ADR-048, the safe fallback of the second
  * shell model). A command that reads data is a shell that runs it (the precise sinks of
  * second-shells.ts), passes it on (`cat`, `tee`), filters it (`sed`, `grep`, `rev`), drops it
- * (`pbcopy`, `grep -q`), or is any other program, which may run it (`xargs sh -c`, a function).
- * Data that may run is read as a script and decided by the same policy, as steps only.
+ * (`pbcopy`, `grep -q`, `curl -d @-`), or is any other program, which may run it (`xargs sh -c`,
+ * a function). Data that may run is read as a script and decided by the same policy, as steps
+ * only.
  */
 
 /** What a command does with the data it reads. */
@@ -36,7 +37,10 @@ const FILTERS: ReadonlySet<string> = new Set([
   "cat",
   "tee",
 ]);
-/** Programs that keep their input from any shell: the clipboard, counters, loggers. */
+/**
+ * Programs that keep their input from any shell: the clipboard, counters, loggers, and the
+ * programs that send it over the network (`curl -d @-`, `gh issue comment --body-file -`, mail).
+ */
 const DROPS: ReadonlySet<string> = new Set([
   "pbcopy",
   "xclip",
@@ -47,6 +51,10 @@ const DROPS: ReadonlySet<string> = new Set([
   "wc",
   "logger",
   "mail",
+  "mailx",
+  "sendmail",
+  "curl",
+  "gh",
   "true",
   ":",
 ]);
@@ -93,8 +101,18 @@ export function consumerKind(words: ShellCommand, hasHeredoc: boolean): Consumer
   return FILTERS.has(program.name) ? "filter" : "unknown";
 }
 
+/** The files that `cat` writes, past its options: those that are not its input. */
+export function catFiles(words: ShellCommand): string[] {
+  const program = programName(words);
+  if (program?.name !== CAT) {
+    return [];
+  }
+  const options = words.slice(program.index + 1).map((word) => word.value);
+  return options.filter((word) => !isInputWord(word));
+}
+
 /** The process substitutions that a word is (`<(…)`), as data the command reads. */
-function processParts(parts: readonly WordPart[]): Span[] {
+export function processParts(parts: readonly WordPart[]): Span[] {
   const [part, ...rest] = parts;
   return part?.kind === "subst" && part.isProcess && rest.length === 0 ? [part.span] : [];
 }
@@ -113,68 +131,29 @@ const HERE_STRING = "<<<";
 const INPUT = "<";
 
 /**
- * The substitutions whose output a command that is no shell reads as data: its process
- * substitutions (`mapfile < <(…)`, `diff <(…)`) and the substitutions of its here-string
- * (`readarray <<< "$(…)"`), when it may run them.
+ * The substitutions whose output a command reads on its input by its redirections: a process
+ * substitution (`done < <(…)`) and those of a here-string (`readarray <<< "$(…)"`).
  */
-export function dataHoles(command: SimpleCommand, words: ShellCommand): Span[] {
-  if (consumerKind(words, false) !== "unknown") {
-    return [];
-  }
-  const fromRedirects = command.redirects.flatMap((redirect) => {
+export const inputHoles = (redirects: readonly Redirect[]): Span[] =>
+  redirects.flatMap((redirect) => {
     if (redirect.operator === HERE_STRING) {
       return hereStringParts(redirect.target.parts);
     }
     return redirect.operator === INPUT ? processParts(redirect.target.parts) : [];
   });
-  const fromWords = command.words.flatMap((word: LexedWord) => processParts(word.parts));
-  return [...fromWords, ...fromRedirects];
-}
-
-/** The redirections of a command's output. */
-const OUTPUT_OPERATORS: ReadonlySet<string> = new Set([">", ">>", ">|", "&>", "&>>"]);
-const DUPLICATE = ">&";
-/** The files where output goes to no program: the terminal, nothing, the output itself. */
-const PLAIN_FILES: ReadonlySet<string> = new Set([
-  "/dev/null",
-  "/dev/stdout",
-  "/dev/stderr",
-  "/dev/tty",
-]);
-/** The descriptors that are output and error, and `-`, which closes one. */
-const PLAIN_DESCRIPTORS: ReadonlySet<string> = new Set(["1", "2", "-"]);
-
-const QUOTES_RE = /["']/g;
-
-/** The text of a redirection's target without quotes. */
-const targetText = (source: string, target: LexedWord): string =>
-  source.slice(target.span.start, target.span.end).replace(QUOTES_RE, "");
 
 /**
- * Whether the output that redirections send somewhere may run: a file or a variable that the
- * text names again (`> t.sh; sh t.sh`), a descriptor of its own (`>&"${COPROC[1]}"`), a process
- * substitution (`> >(sh)`). The terminal, `/dev/null` and a file never named again do not run.
+ * The substitutions whose output a command that is no shell reads as data: its process
+ * substitutions (`mapfile < <(…)`, `diff <(…)`) and the substitutions of its here-string
+ * (`readarray <<< "$(…)"`), when it may run them.
  */
-export function isRunnableOutput(source: string, redirects: readonly Redirect[]): boolean {
-  return redirects.some((redirect) => {
-    const text = targetText(source, redirect.target);
-    if (redirect.operator === DUPLICATE) {
-      return !PLAIN_DESCRIPTORS.has(text);
-    }
-    if (!OUTPUT_OPERATORS.has(redirect.operator)) {
-      return false;
-    }
-    if (processParts(redirect.target.parts).length > 0) {
-      return true;
-    }
-    // A file or variable (`"$F"`) that the text names again may be run there.
-    const name = text.split(PATH_SEPARATOR).at(-1) ?? text;
-    return !PLAIN_FILES.has(text) && source.split(name).length > 2;
-  });
+export function dataHoles(
+  command: { readonly words: readonly LexedWord[]; readonly redirects: readonly Redirect[] },
+  words: ShellCommand,
+): Span[] {
+  if (consumerKind(words, false) !== "unknown") {
+    return [];
+  }
+  const fromWords = command.words.flatMap((word) => processParts(word.parts));
+  return [...fromWords, ...inputHoles(command.redirects)];
 }
-
-/** Whether a command sends its output somewhere (a file, a descriptor, a substitution). */
-export const redirectsOutput = (redirects: readonly Redirect[]): boolean =>
-  redirects.some(
-    (redirect) => redirect.operator === DUPLICATE || OUTPUT_OPERATORS.has(redirect.operator),
-  );

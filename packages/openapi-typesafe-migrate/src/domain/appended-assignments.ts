@@ -23,12 +23,14 @@ export function placedAssignments(commands: readonly ShellCommand[]): PlacedAssi
   const all = commands.flatMap(shellAssignments).sort((left, right) => {
     return left.word.start - right.word.start;
   });
-  return all.map((assignment, index) => {
-    if (!assignment.isAppend) {
-      return { assignment, place: undefined };
-    }
-    const earlier = all.slice(0, index).filter((found) => found.name === assignment.name);
-    return { assignment, place: appendedPlace(earlier.map((found) => found.value)) };
+  // One pass: what the earlier values of each name say, kept as the place a `+=` would get.
+  const places = new Map<string, AppendedPlace>();
+  return all.map((assignment) => {
+    const earlier = places.get(assignment.name);
+    const placed = assignment.isAppend ? (earlier ?? appendedPlace([])) : undefined;
+    const isBlank = assignment.value.trim() === "";
+    places.set(assignment.name, isBlank && earlier !== "after-value" ? "start" : "after-value");
+    return { assignment, place: placed };
   });
 }
 

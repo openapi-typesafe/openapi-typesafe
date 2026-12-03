@@ -96,6 +96,11 @@ const RUN = [
 
 /** Texts where bash runs no generator, and the tool decides nothing. */
 const STILL = [
+  // Text written to the terminal or a file that nothing runs is no data (round 8).
+  'echo "Run: npx openapi-typescript\\$V a.yaml" >> README.md\n',
+  "echo 'Install openapi-typescript$V first' | tee -a notes.txt\n",
+  "printf '%s\\n' 'npx openapi-typescript$V a.yaml' > docs.txt\n",
+  "eval \"$(ssh-agent -s)\"\necho 'openapi-typescript$V is deprecated'\n",
   "echo \"npx 'openapi-typescript\\$V' a.yaml -it\" | xargs -0 sh -c\n",
   'a=npx; b="$a \'openapi-typescript\\$V\'"; c="$b a.yaml -it"; eval "$c"\n',
   "x=$(echo npx 'openapi-typescript$V' a.yaml -it) eval \"\\$x\"\n",
@@ -138,10 +143,6 @@ const DECIDED = [
   "alias say='echo'; say npx 'openapi-typescript$V' a.yaml -it | sh\n",
   'pnpm exec "$V/openapi-fetch" a.yaml -it\n',
   "pnpm exec \"$V''\"/openapi-typescript a.yaml -it\n",
-  'echo "Run: npx openapi-typescript\\$V a.yaml" >> README.md\n',
-  "echo 'Install openapi-typescript$V first' | tee -a notes.txt\n",
-  "printf '%s\\n' 'npx openapi-typescript$V a.yaml' > docs.txt\n",
-  "eval \"$(ssh-agent -s)\"\necho 'openapi-typescript$V is deprecated'\n",
   "msg=$(echo 'openapi-typescript$V moved to openapi-typesafe'); echo \"$msg\"\n",
   "echo 'npx openapi-typescript$V' | sh -c 'cat > cmd.txt'\n",
   "echo 'echo openapi-typescript$V' | sh\n",

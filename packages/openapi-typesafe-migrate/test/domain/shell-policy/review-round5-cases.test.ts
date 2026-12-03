@@ -79,8 +79,9 @@ describe("scriptFindings on text that echo or printf writes into a second shell"
   it("reports a form that is reported already once", () => {
     const text = `echo 'npx openapi-typescript$V ${ARGS}' | sh\n`;
 
+    // The text that echo writes is decided where it runs, at the Source word that writes it.
     expect(scriptFindings(text, String).manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "10", word: "openapi-typescript$V" },
+      { kind: "old-name-in-command", location: "5", word: `'npx openapi-typescript$V ${ARGS}'` },
     ]);
   });
 });

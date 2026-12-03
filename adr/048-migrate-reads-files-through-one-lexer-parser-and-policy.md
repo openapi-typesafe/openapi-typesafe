@@ -126,12 +126,17 @@ last of them, and the step table names that step.
    source of `/dev/stdin`, `. <(…)`, `bash /dev/stdin` and a pipe through a filter (`sed`,
    `rev`, `tr`; then unread) are sinks too. This is the precise layer. A safe fallback, decided
    by the same policy, covers every other text that may run: what `echo`, `printf` or a
-   here-document writes to a program the tool does not know (`xargs sh -c`, a function,
-   `mapfile < <(…)`), to a file that the text names again, to a descriptor or a process
-   substitution, or out of a function. It is read as a script, and each command in it whose
+   here-document writes to a program the tool does not know (`xargs sh -c`, `mapfile < <(…)`),
+   to a descriptor or a process substitution, or to a file, a function's output or an array
+   that a later command runs (`sh F`, `. F`, `./F`, `cat F | sh`, `f | sh`,
+   `eval "${a[*]}"`). Where text goes is read from the AST, never from raw text: one pass back
+   along each pipe, and one walk over the commands that read a file or a function's output
+   once the whole text is read. It is read as a script, and each command in it whose
    program names an old package gets a step, never a rename; its arguments (prose, URLs) get
-   none. Text a known shell reads, a program drops (`pbcopy`, `grep -q`) or the terminal
-   gets is no such data. Steps name whole Source words and never repeat a span. Inline code of another language
+   none. Text a known shell reads, a program drops or sends away (`pbcopy`, `grep -q`,
+   `curl`, `gh`, `mail`), the terminal, or a file that no command runs gets is no such data,
+   and a command line held in a variable that nothing evaluates, or quoted for `echo`, has no
+   second-shell expansions. Steps name whole Source words and never repeat a span. Inline code of another language
    (`python3 -c '…'`, `node -e '…'`) has no shell words, so the policy cannot read it: any
    mention of an old package in it gets a step.
 7. **Patches keyed by span**: overlapping patches become a step; `applyTextEdits` applies them

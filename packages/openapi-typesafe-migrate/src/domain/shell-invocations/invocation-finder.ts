@@ -1,5 +1,5 @@
 import { type LexedScript, lexShell, nestedTokens } from "../shell-lexer/shell-lexer.js";
-import type { LexedWord, ShellToken } from "../shell-lexer/word-parts.js";
+import type { ShellToken } from "../shell-lexer/word-parts.js";
 import { NestedSyntax } from "../shell-parser/nested-syntax.js";
 import type {
   Command,
@@ -13,7 +13,9 @@ import { parseShell } from "../shell-parser/shell-parser.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import { sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
-import { dataHoles } from "./data-sinks.js";
+import { compoundLists, compoundWords } from "./compound-commands.js";
+import { runFileKeys, variableKey } from "./data-destinations.js";
+import { dataHoles, inputHoles } from "./data-sinks.js";
 import { pipelineData } from "./data-texts.js";
 import {
   emptyFound,
@@ -26,10 +28,11 @@ import { heredocExpansions, heredocScripts, type PipedCommand } from "./heredoc-
 import {
   type DerivedScript,
   expansionScripts,
+  heldNames,
   type NestedScript,
   nestedScripts,
 } from "./nested-scripts.js";
-import { setsXpgEcho, textSpan } from "./producer-texts.js";
+import { joinedText, setsXpgEcho, textSpan } from "./producer-texts.js";
 import {
   bridgedWord,
   derivedScript,
@@ -69,8 +72,12 @@ export interface Reading {
   readonly depth: number;
   /** The syntax check of the nested scripts of `script.text`, shared by all its readings. */
   readonly syntax: NestedSyntax;
-  /** Whether the output of the commands read is data that may run: a function's body. */
-  readonly isDataOutput?: boolean;
+  /** The function whose body is read: its commands write that function's output. */
+  readonly functionName?: string | undefined;
+  /** The array whose list is read (`a=(…)`): its words are that array's values. */
+  readonly arrayName?: string | undefined;
+  /** The variables whose values hold the script read: it runs only where they are evaluated. */
+  readonly heldBy?: readonly string[] | undefined;
 }
 
 function addUnread(found: Found, reading: Reading, span: Span, reason: UnreadReason): void {
@@ -94,18 +101,21 @@ function addFilled(found: Found, reading: Reading, nested: DerivedScript): void 
   }
 }
 
+/** A substitution's output fills it, whatever function or array holds it. */
+const OUTSIDE = { functionName: undefined, arrayName: undefined };
+
 /** Reads a script inside a word or here-document, one level deeper. */
 function readNested(found: Found, reading: Reading, nested: NestedScript): void {
   const depth = reading.depth + 1;
   if (nested.kind === "part") {
     const lexed = nested.lexed ?? reading.lexed;
     const tokens = nestedTokens(lexed, nested.part);
-    readTokens(found, { ...reading, lexed, depth, isDataOutput: false }, tokens, nested.part.body);
+    readTokens(found, { ...reading, lexed, depth, ...OUTSIDE }, tokens, nested.part.body);
   } else if (nested.kind === "span" || nested.kind === "words") {
     const { span } = nested;
     const holes = holesWithin(reading.script, span);
     const lexed = lexShell({ text: reading.script.text, span, holes });
-    const deeper = { ...reading, lexed, depth, isDataOutput: false };
+    const deeper = { ...reading, lexed, depth, ...OUTSIDE };
     if (nested.kind === "span") {
       readTokens(found, deeper, lexed.tokens, span);
     } else {
@@ -117,7 +127,11 @@ function readNested(found: Found, reading: Reading, nested: NestedScript): void 
     const lexed = lexShell({ text: script.text, holes: script.holes });
     const syntax = new NestedSyntax(script.text, parseShell);
     const before = found.outputs.length;
-    readTokens(found, { script, lexed, depth, syntax }, lexed.tokens, {
+    const { sink } = nested;
+    const arrayName = sink?.kind === "variable" && sink.isArray === true ? sink.name : undefined;
+    const held = heldNames(nested);
+    const heldBy = [...(reading.heldBy ?? []), ...held];
+    readTokens(found, { script, lexed, depth, syntax, arrayName, heldBy }, lexed.tokens, {
       start: 0,
       end: script.text.length,
     });
@@ -158,7 +172,8 @@ const redirectScripts = (reading: Reading, redirects: readonly Redirect[]): Nest
 function visitSimple(found: Found, reading: Reading, command: SimpleCommand): ShellCommand {
   const words = command.words.map((word) => bridgedWord(reading.script, word));
   if (words.length > 0) {
-    found.invocations.push({ script: reading.script, lexed: command.words, words });
+    const { script, heldBy } = reading;
+    found.invocations.push({ script, lexed: command.words, words, heldBy });
   }
   const scripts = [
     ...nestedScripts(reading.script, command.words, words),
@@ -177,44 +192,13 @@ function visitSimple(found: Found, reading: Reading, command: SimpleCommand): Sh
     ...dataHoles(command, words).map((span) => ({ ...textSpan(reading.script, span), sink: data })),
   ];
   found.filled.push(...holes);
+  found.flow.runKeys.push(...runFileKeys(words));
+  if (reading.arrayName !== undefined) {
+    const writing = { script: reading.script, span: command.span, lexed: command.words, words };
+    const texts = joinedText(writing, command.words);
+    found.flow.keyed.push({ key: variableKey(reading.arrayName), texts });
+  }
   return words;
-}
-
-/** A command with lists inside it. */
-type CompoundCommand = Exclude<
-  Command,
-  { readonly kind: "simple" | "unread" | "function" | "coproc" }
->;
-
-/** The scripts in words that a compound command expands: `for` items, `case` words. */
-function compoundWords(command: CompoundCommand): readonly LexedWord[] {
-  if (command.kind === "for") {
-    // `for ((…))` has its arithmetic where a `for` has its name.
-    return [command.name, ...command.items];
-  }
-  return command.kind === "case"
-    ? [command.subject, ...command.clauses.flatMap((clause) => clause.patterns)]
-    : [];
-}
-
-/** The lists inside a compound command. */
-function compoundLists(command: CompoundCommand): CommandList[] {
-  switch (command.kind) {
-    case "subshell":
-    case "group":
-      return [command.body];
-    case "if":
-      return [
-        ...command.branches.flatMap((branch) => [branch.condition, branch.body]),
-        ...(command.otherwise === undefined ? [] : [command.otherwise]),
-      ];
-    case "loop":
-      return [command.condition, command.body];
-    case "for":
-      return [command.body];
-    case "case":
-      return command.clauses.map((clause) => clause.body);
-  }
 }
 
 /** Visits a command; gives the words of a simple command for the pipe after it. */
@@ -228,8 +212,12 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
   }
   if (command.kind === "function" || command.kind === "coproc") {
     // A function's output goes where its callers send it, which may be a shell.
-    const body = { ...reading, isDataOutput: command.kind === "function" };
-    visitCommand(found, body, command.body);
+    const { name } = command;
+    const functionName =
+      command.kind === "function" && name !== undefined
+        ? reading.script.text.slice(name.span.start, name.span.end)
+        : undefined;
+    visitCommand(found, { ...reading, functionName }, command.body);
     return undefined;
   }
   // In the order of the text: the words a compound command expands, its lists, its redirections.
@@ -240,6 +228,13 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
     visitList(found, reading, list);
   }
   readAll(found, reading, redirectScripts(reading, command.redirects));
+  // A loop or group may run what it reads (`while read l; do sh -c "$l"; done < <(…)`).
+  const data = { kind: "data" } as const;
+  const holes = inputHoles(command.redirects).map((span) => ({
+    ...textSpan(reading.script, span),
+    sink: data,
+  }));
+  found.filled.push(...holes);
   return undefined;
 }
 
@@ -255,8 +250,9 @@ function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void
   const written = pipelineWritten(reading.script, commands, found.isXpgEcho);
   found.outputs.push(...written.outputs);
   found.written.push(...written.written);
-  const place = { isData: reading.isDataOutput === true };
-  found.data.push(...pipelineData(reading.script, commands, { isXpgEcho: found.isXpgEcho, place }));
+  const { functionName } = reading;
+  const context = { isXpgEcho: found.isXpgEcho, functionName, flow: found.flow };
+  found.data.push(...pipelineData(reading.script, commands, context));
 }
 
 function visitList(found: Found, reading: Reading, list: CommandList): void {

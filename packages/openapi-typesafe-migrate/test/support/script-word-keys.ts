@@ -35,12 +35,20 @@ export function hasLiteralQuotedExpansion(text: string): boolean {
 }
 
 /**
- * Whether a producer writes text into a second shell (a pipe into a shell, a substitution that
- * eval or `sh -c` runs), read as a script or as Unread, or data that may run (the fallback).
+ * Whether each new step word (`words`) is in text that a producer writes into a second shell (a
+ * pipe into a shell, a substitution that eval or `sh -c` runs), read as a script or as Unread,
+ * or in data that may run (the fallback): keyed to the words, so a step on text that reaches no
+ * shell stays unexplained.
  */
-export function reachesSecondShell(text: string): boolean {
+export function reachesSecondShell(text: string, words: readonly string[]): boolean {
   const found = findInvocations(text);
-  return found.writers.length > 0 || found.anchors.length > 0 || found.data.length > 0;
+  const texts = [...found.writers, ...found.data];
+  const spans = [...texts.map((written) => written.span), ...found.anchors];
+  const reached = spans.map(({ start, end }) => text.slice(start, end));
+  return (
+    words.length > 0 &&
+    words.every((word) => reached.some((part) => part.includes(word) || word.includes(part)))
+  );
 }
 
 /**

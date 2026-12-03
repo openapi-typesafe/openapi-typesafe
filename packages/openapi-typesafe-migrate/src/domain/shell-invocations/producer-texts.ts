@@ -229,7 +229,11 @@ export function argumentText(command: WritingCommand, program: number): Written[
   const { words, lexed } = command;
   const isPrintf = words[program]?.value === PRINTF;
   const format = isPrintf ? (formatIndex(words, program) ?? words.length) : undefined;
-  const written = lexed.slice(format === undefined ? program + 1 : format + 1);
+  return joinedText(command, lexed.slice(format === undefined ? program + 1 : format + 1));
+}
+
+/** Words joined as the shell joins them after quote removal (`"${a[*]}"`, echo's words). */
+export function joinedText(command: WritingCommand, written: readonly LexedWord[]): Written[] {
   return written.length === 0
     ? []
     : [modelled(command, joinedWords(command.script.text, written), written)];

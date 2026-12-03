@@ -1,30 +1,45 @@
 import { commandRoles } from "../command-roles.js";
-import { isRunnableOutput, redirectsOutput } from "./data-sinks.js";
+import {
+  type Destination,
+  fileKey,
+  functionKey,
+  OUTPUT,
+  outputDestination,
+  through,
+} from "./data-destinations.js";
+import type { DataFlow } from "./data-flow.js";
+import { catFiles } from "./data-sinks.js";
 import { heredocsOf, type PipedCommand } from "./heredoc-script-texts.js";
-import { argumentText, type WritingCommand, type Written } from "./producer-texts.js";
+import { argumentText, textSpan, type WritingCommand, type Written } from "./producer-texts.js";
 import type { ScriptText } from "./script-text.js";
+import { programName } from "./second-shells.js";
 import { consumerOf, heredocWritten, isHeredocCat, writtenBy } from "./written-texts.js";
 
 /**
- * The safe fallback of the second-shell model (ADR-048): data that a pipeline gives to a
- * program that may run it. The precise model reads text that reaches a known shell; every other
- * text that `echo`, `printf` or a here-document writes is data, and when it goes to a program
- * the tool does not know (`xargs sh -c`, a function, `mapfile`), to a file that the text names
- * again, to a descriptor or a process substitution, or out of a function, it is read as a
- * script whose generator commands get steps. Text that a known shell reads, that a program
- * drops (`pbcopy`, `grep -q`), or that goes to the terminal or a plain file, is no such data.
+ * The safe fallback of the second-shell model (ADR-048): data that a pipeline writes and where
+ * it goes. The precise model reads text that reaches a known shell; every other text that
+ * `echo`, `printf`, or a here-document of `cat` or `tee` writes is data. Data that goes to a
+ * program the tool does not know (`xargs sh -c`, a function, `mapfile`), to a shell past a
+ * filter, to a descriptor or a process substitution, may run now. Data written to a file or by
+ * a function's body may run later, when a command runs that file or that function's output
+ * (data-flow.ts). Text that a program drops, or that goes to the terminal or a file that no
+ * command runs, is no such data.
  */
 
-/** Where a reading's output goes when nothing redirects it. */
-export interface OutputPlace {
-  /** Whether the output is data that may run: the output of a function's body. */
-  readonly isData: boolean;
+/** What a reading knows of where a pipeline is. */
+export interface FlowContext {
+  readonly isXpgEcho: boolean;
+  /** The function whose body is read: the output of its commands is that function's output. */
+  readonly functionName: string | undefined;
 }
 
 const ECHO = "echo";
 const PRINTF = "printf";
+const TEE = "tee";
+const OPTION_RE = /^-./;
+const FUNCTION_NAME_RE = /^[\w.:-]+$/;
 
-/** The data that a command of a pipe writes, or that it reads from its here-documents. */
+/** The data that a command of a pipe writes: modelled, else its words joined; a heredoc's text. */
 function producedData(script: ScriptText, piped: PipedCommand, isXpgEcho: boolean): Written[] {
   const { command, words } = piped;
   if (command.kind !== "simple" || words === undefined) {
@@ -33,64 +48,115 @@ function producedData(script: ScriptText, piped: PipedCommand, isXpgEcho: boolea
   const program = commandRoles(words).program;
   const name = program === undefined ? undefined : words[program]?.value;
   if (program === undefined || (name !== ECHO && name !== PRINTF)) {
-    return isHeredocCat(piped) ? heredocWritten(script, piped) : [];
+    return isHeredocCat(piped) || isHeredocTee(piped) ? heredocWritten(script, piped) : [];
   }
   const writing: WritingCommand = { script, span: command.span, lexed: command.words, words };
   const exact = writtenBy(script, piped, isXpgEcho);
   return exact.every((text) => text.kind === "text") ? exact : argumentText(writing, program);
 }
 
-/** Whether the output of a pipeline's last command may run. */
-function isRunnableEnd(script: ScriptText, last: PipedCommand, place: OutputPlace): boolean {
-  const { command } = last;
-  const redirects = "redirects" in command ? command.redirects : [];
-  if (redirectsOutput(redirects)) {
-    return isRunnableOutput(script.text, redirects);
+/** Whether a command is `tee` with here-documents, which writes them to its files too. */
+const isHeredocTee = (piped: PipedCommand): boolean =>
+  piped.words !== undefined &&
+  programName(piped.words)?.name === TEE &&
+  heredocsOf(piped.command).length > 0;
+
+/** The files a `tee` writes. */
+function teeFiles(piped: PipedCommand | undefined): string[] {
+  const words = piped?.words;
+  const program = words === undefined ? undefined : programName(words);
+  if (words === undefined || program?.name !== TEE) {
+    return [];
   }
-  return place.isData;
+  return words
+    .slice(program.index + 1)
+    .map((word) => word.value)
+    .filter((word) => !OPTION_RE.test(word));
 }
 
-/**
- * Whether data written by the command at `index` of a pipe reaches a program that may run it:
- * one the tool does not know, or a shell past a filter, whose text the precise layer leaves
- * unread (`echo 'npx o''penapi-typescript' | sed … | sh`).
- */
-function mayRun(
+/** Where the output of each command of a pipe goes: one pass from the last command back. */
+function destinations(
   script: ScriptText,
   commands: readonly PipedCommand[],
-  index: number,
-  place: OutputPlace,
-): boolean {
-  let isFiltered = false;
-  for (let at = index + 1; at < commands.length; at++) {
-    const kind = consumerOf(commands[at]);
-    if (kind === "unknown" || (kind === "shell" && isFiltered)) {
-      return true;
-    }
-    if (kind === "shell" || kind === "drop") {
-      return false;
-    }
-    isFiltered ||= kind === "filter";
+  end: Destination,
+): Destination[] {
+  const found: Destination[] = new Array(commands.length);
+  let after = end;
+  for (let index = commands.length - 1; index >= 0; index--) {
+    const { command } = commands[index] as PipedCommand;
+    const redirects = "redirects" in command ? command.redirects : [];
+    found[index] = outputDestination(script.text, redirects) ?? after;
+    after = through(consumerOf(commands[index]), found[index] as Destination);
   }
-  return isRunnableEnd(script, commands.at(-1) as PipedCommand, place);
+  return found;
+}
+
+/** The keys that a command reads and gives on: the files of `cat`, a function's output. */
+function readKeys(piped: PipedCommand): string[] {
+  const { words } = piped;
+  const program = words === undefined ? undefined : commandRoles(words).program;
+  const name = program === undefined ? undefined : words?.[program]?.value;
+  if (words === undefined || name === undefined || piped.command.kind !== "simple") {
+    return [];
+  }
+  const files = catFiles(words);
+  if (files.length > 0) {
+    return files.map(fileKey);
+  }
+  return FUNCTION_NAME_RE.test(name) ? [functionKey(name)] : [];
+}
+
+/** Adds what one command of a pipe writes, or reads and gives on, to where it goes. */
+function addCommandFlow(
+  flow: DataFlow,
+  piped: PipedCommand,
+  context: { readonly script: ScriptText; readonly isXpgEcho: boolean; readonly to: Destination },
+): Written[] {
+  const { script, to } = context;
+  const place = textSpan(script, piped.command.span);
+  // A reader whose output goes nowhere that runs makes no key run (data-flow.ts).
+  flow.readers.push(...readKeys(piped).map((key) => ({ key, destination: to, place })));
+  const texts = producedData(script, piped, context.isXpgEcho);
+  if (texts.length === 0) {
+    return [];
+  }
+  if (isHeredocTee(piped)) {
+    flow.keyed.push(...teeFiles(piped).map((file) => ({ key: fileKey(file), texts })));
+  }
+  if (to.kind === "key") {
+    flow.keyed.push({ key: to.key, texts });
+  }
+  return to.kind === "run" ? texts : [];
 }
 
 /** The here-documents of a command that may run them, as data. */
 function heredocData(script: ScriptText, piped: PipedCommand): Written[] {
-  const isOwn = heredocsOf(piped.command).length > 0 && !isHeredocCat(piped);
+  const isOwn =
+    heredocsOf(piped.command).length > 0 && !isHeredocCat(piped) && !isHeredocTee(piped);
   return isOwn && consumerOf(piped) === "unknown" ? heredocWritten(script, piped) : [];
 }
 
-/** The data of a pipeline that may run: modelled or joined text, decided as steps only. */
+/**
+ * The data of a pipeline that may run now, decided as steps only; what may run later is added
+ * to `flow`, keyed by where it goes.
+ */
 export function pipelineData(
   script: ScriptText,
   commands: readonly PipedCommand[],
-  context: { readonly isXpgEcho: boolean; readonly place: OutputPlace },
+  context: FlowContext & { readonly flow: DataFlow },
 ): Written[] {
-  return commands.flatMap((piped, index) => [
-    ...heredocData(script, piped),
-    ...(mayRun(script, commands, index, context.place)
-      ? producedData(script, piped, context.isXpgEcho)
-      : []),
-  ]);
+  const { functionName, flow, isXpgEcho } = context;
+  const end =
+    functionName === undefined
+      ? OUTPUT
+      : ({ kind: "key", key: functionKey(functionName) } as const);
+  const found = destinations(script, commands, end);
+  return commands.flatMap((piped, index) => {
+    const to = found[index] as Destination;
+    const data = addCommandFlow(flow, piped, { script, isXpgEcho, to });
+    const tee = teeFiles(commands[index + 1]);
+    const written = tee.length > 0 ? producedData(script, piped, isXpgEcho) : [];
+    flow.keyed.push(...tee.map((file) => ({ key: fileKey(file), texts: written })));
+    return [...heredocData(script, piped), ...data];
+  });
 }
