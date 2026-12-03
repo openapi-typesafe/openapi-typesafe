@@ -89,21 +89,26 @@ export const appendsOwnGenerator = (
 ): boolean => isOwnGeneratorCommand(place, appendedText(assignment, reader)[0]);
 
 /**
- * Whether an assignment says what its variable's program may be: one that sets a value, and any
+ * The assignments that say what their variable's program may be: one that sets a value, and any
  * `+=` after it or after an appended command that runs the generator itself
  * (`H+="npx openapi-typescript"`, then `H+=" -it"`), which may start the value. Text appended
  * only to a value from outside the text says nothing of the program, however many times: the
- * environment or the file's own variables give it.
+ * environment or the file's own variables give it. One pass, with a flag per name.
  */
-export function setsKnownProgram(
-  placed: PlacedAssignment,
+export function knownProgramSetters(
   all: readonly PlacedAssignment[],
   reader: CommandReader,
-): boolean {
-  const chain = all
-    .slice(0, all.indexOf(placed) + 1)
-    .filter((earlier) => earlier.assignment.name === placed.assignment.name);
-  return chain.some((part) => part.place !== "after-outside" || appendsOwnGenerator(part, reader));
+): ReadonlySet<PlacedAssignment> {
+  const known = new Set<string>();
+  const setters = new Set<PlacedAssignment>();
+  for (const part of all) {
+    const { name } = part.assignment;
+    if (known.has(name) || part.place !== "after-outside" || appendsOwnGenerator(part, reader)) {
+      known.add(name);
+      setters.add(part);
+    }
+  }
+  return setters;
 }
 
 /** The appended values of a shell text, read as the arguments after their variables. */
@@ -116,11 +121,12 @@ export function shellAppends(
     .filter(isAfterValue)
     .filter((placed) => !appendsOwnGenerator(placed, reader))
     .map(({ assignment }) => shellAppend(assignment, variables, reader));
-  const taken = new Set(appends.flatMap(({ command }) => (command === undefined ? [] : [command])));
-  const isTaken = (command: ShellCommand): boolean =>
-    [...taken].some(
-      (found) => found.length === command.length && found[0]?.start === command[0]?.start,
-    );
+  // A command by where it starts and how many words it has: the same command, read again.
+  const keyOf = (command: ShellCommand): string => `${command[0]?.start}:${command.length}`;
+  const taken = new Set(
+    appends.flatMap(({ command }) => (command === undefined ? [] : [keyOf(command)])),
+  );
+  const isTaken = (command: ShellCommand): boolean => taken.has(keyOf(command));
   return {
     commands: commands.filter((command) => !isTaken(command)),
     appended: appends.map(({ value }) => value),

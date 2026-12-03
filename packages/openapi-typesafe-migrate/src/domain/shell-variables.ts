@@ -1,8 +1,8 @@
 import {
   appendsOwnGenerator,
   isAfterValue,
+  knownProgramSetters,
   placedAssignments,
-  setsKnownProgram,
 } from "./appended-assignments.js";
 import type { CommandReader } from "./command-readers.js";
 import { commandRoles } from "./command-roles.js";
@@ -111,10 +111,14 @@ export function shellVariables(
   definitions: readonly VariableDefinition[],
   reader: CommandReader,
 ): FileVariables {
-  const values = new Map<string, string>();
+  // The values of a name are joined once at the end: joining at each one copied the text so far.
+  const parts = new Map<string, string[]>();
   for (const { name, value } of definitions) {
-    values.set(name, [values.get(name), value].filter((part) => part !== undefined).join(" "));
+    const named = parts.get(name) ?? [];
+    named.push(value);
+    parts.set(name, named);
   }
+  const values = new Map([...parts].map(([name, named]) => [name, named.join(" ")]));
   const programs = variablePrograms(
     definitions.flatMap((definition) => programDefinitions(definition, reader)),
   );
@@ -171,9 +175,10 @@ export function withShellAssignments(
   reader: CommandReader,
 ): FileVariables {
   const placed = placedAssignments(commands);
+  const setters = knownProgramSetters(placed, reader);
   const assigned = placed.flatMap((entry): VariableDefinition[] => {
     const { assignment } = entry;
-    if (isArrayAssignment(assignment) || !setsKnownProgram(entry, placed, reader)) {
+    if (isArrayAssignment(assignment) || !setters.has(entry)) {
       return [];
     }
     const { name, value } = assignment;
