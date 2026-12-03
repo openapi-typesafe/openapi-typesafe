@@ -33,6 +33,20 @@ import { decisionOf, fileResult, toolResult } from "../support/shell-fuzz-tool.j
  * witness, so a step that closes one removes its entry. With the oracles, a
  * rule never explains a change whose new decision bash or make rejects (checked-changes.ts).
  */
+/** A lost report of fuzz seed 11000 (eval#1), where make and bash run no generator. */
+const EVAL_11000 = [
+  "MV := %mv%",
+  "F = %f$(1)%",
+  "define T",
+  "gen:",
+  "\tA=(x",
+  `\tpnpm exec '"$$$$V"/openapi-typescript$$$\${V}' a.yaml -it`,
+  "\tA=(x",
+  "endef",
+  "$(eval $(T))",
+  "",
+].join("\n");
+const EVAL_11000_WORD = `'"$$$$V"/openapi-typescript$$$\${V}'`;
 const fuzz = fuzzChanges();
 const projects = recordedProjects();
 const changes = [...fixtureChanges(projects), ...fuzz];
@@ -108,6 +122,8 @@ describe("the decisions that differ from rc.16", () => {
       "define T\ndefine U\ngen:\n\tnpx openapi-typescript a.yaml\nendef\nendef\n$(eval $(T))\n",
       /a define in eval text/,
     ],
+    // Fuzz seed 11000, eval#1: single quotes keep the `$` of a recipe line literal.
+    ["Makefile", "nothing", [EVAL_11000_WORD], EVAL_11000, /keep a \$ literal/],
   ] as const)("explain %s %s -> %j by its rule", ([path, old, oldWords, text, rule]) => {
     const isLoss = oldWords.length > 0;
     const change = {
@@ -122,6 +138,27 @@ describe("the decisions that differ from rc.16", () => {
     };
 
     expect(explainDecisionChange(change)).toMatch(rule);
+  });
+
+  // Negative controls of the rule that quotes keep a `$` literal in a recipe: a `$` in double
+  // quotes, one outside the recipe lines, and the same recipe in a file that is no Makefile.
+  it.for([
+    ["Makefile", EVAL_11000.replace(`'"$$$$V"/openapi-typescript$$$\${V}'`, '"openapi-$$V"')],
+    ["Makefile", "X := 'openapi-$$V'\ngen:\n\tnpx openapi-typescript a.yaml\n"],
+    ["justfile", EVAL_11000],
+  ] as const)("keep the lost report of %s %j a loss", ([path, text]) => {
+    const change = {
+      path,
+      old: "reported",
+      new: "nothing",
+      oldWords: ["openapi-typescript"],
+      newWords: [],
+      text,
+      projectText: text,
+      isOldRunEmpty: false,
+    };
+
+    expect(explainDecisionChange(change)).toBe("UNEXPLAINED LOSS");
   });
 
   // Negative controls: a quote in double quotes is a character, a define that no eval line

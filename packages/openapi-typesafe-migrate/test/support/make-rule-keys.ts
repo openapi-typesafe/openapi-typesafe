@@ -1,5 +1,6 @@
 import { lexShell } from "../../src/domain/shell-lexer/shell-lexer.js";
 import type { WordPart } from "../../src/domain/shell-lexer/word-parts.js";
+import { keepsDollarLiteral } from "./script-word-keys.js";
 import { allParts } from "./word-part-lists.js";
 
 /**
@@ -8,6 +9,16 @@ import { allParts } from "./word-part-lists.js";
  */
 
 const RECIPE_PREFIX = "\t";
+export const MAKEFILE_RE = /(?:^|\/)(?:GNUmakefile|[Mm]akefile)$|\.mk$/;
+const MAKE_KINDS: ReadonlySet<string | undefined> = new Set([
+  "recipe",
+  "oneshell",
+  "eval",
+  "nested",
+  "define",
+]);
+const RECIPE_LINE_RE = /^\t(.*)$/gm;
+const DOLLARS_RE = /\$+/g;
 const GENERATOR_NAME_RE = /openapi-/;
 const DEFINE_RE = /^define\s+(\S+)/;
 const ENDEF_RE = /^endef\b/;
@@ -65,4 +76,23 @@ export function evaluatesInnerDefine(text: string): boolean {
   const lines = text.split(/\r?\n/);
   const outer = outerDefinesOfNamingDefines(lines);
   return lines.some((line) => [...outer].some((name) => line.startsWith(`$(eval $(${name}))`)));
+}
+
+/**
+ * Whether a lost report of a Makefile keeps a `$` literal in quotes, as `keepsDollarLiteral`
+ * says for a script: tested on each recipe line, which make runs in a shell of its own and step
+ * 2 reads as a script, each run of `$` that make and its evals turn into one `$` written as one.
+ */
+export function keepsRecipeDollarLiteral(
+  change: Parameters<typeof keepsDollarLiteral>[0] & {
+    readonly kind?: string | undefined;
+    readonly path: string;
+  },
+): boolean {
+  const isMakefile =
+    MAKE_KINDS.has(change.kind) || (change.kind === undefined && MAKEFILE_RE.test(change.path));
+  const lines = [...change.text.matchAll(RECIPE_LINE_RE)].map(
+    (line) => `${(line[1] ?? "").replace(DOLLARS_RE, "$")}\n`,
+  );
+  return isMakefile && lines.some((text) => keepsDollarLiteral({ ...change, text }));
 }

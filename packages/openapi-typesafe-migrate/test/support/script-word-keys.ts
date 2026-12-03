@@ -9,6 +9,8 @@ import { allParts } from "./word-part-lists.js";
 const GENERATOR_NAME_RE = /openapi-/;
 const QUOTED_EXPANSION_RE = /[$`]/;
 const ESCAPED_DOLLAR = "\\$";
+/** A `$` that a backslash keeps literal. */
+const LITERAL_DOLLAR_RE = /\\\$/;
 /** A double quote glued to an old name: in single quotes it is a character of the name. */
 const QUOTE_GLUED_NAME_RE = /openapi-[\w-]*"|"openapi-/;
 
@@ -83,3 +85,17 @@ export const hasQuoteInSingleQuotes = (text: string): boolean =>
       ),
     ),
   );
+
+/**
+ * Whether a lost name has a `$` that quotes or an escape keep literal in its shell text: a step
+ * word of rc.16 with `\\$`, or a quoted generator word with a `$` in it (the key of the rule that
+ * quotes keep a `$` literal, for scripts and recipes alike).
+ */
+export const keepsDollarLiteral = (change: {
+  readonly new: string;
+  readonly oldWords: readonly string[];
+  readonly text: string;
+}): boolean =>
+  change.new === "nothing" &&
+  (change.oldWords.some((word) => LITERAL_DOLLAR_RE.test(word)) ||
+    hasLiteralQuotedExpansion(change.text));

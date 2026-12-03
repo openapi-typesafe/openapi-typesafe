@@ -9,11 +9,13 @@ import {
   evaluatesInnerDefine,
   hasUnclosedQuoteRecipe,
   JUST_RECIPE_LINE_RE,
+  keepsRecipeDollarLiteral,
+  MAKEFILE_RE,
 } from "./make-rule-keys.js";
 import {
-  hasLiteralQuotedExpansion,
   hasQuoteInSingleQuotes,
   hasSingleQuoteInDoubleQuotes,
+  keepsDollarLiteral,
   reachesSecondShell,
 } from "./script-word-keys.js";
 import type { FuzzKind } from "./shell-fuzz.js";
@@ -63,7 +65,6 @@ const QUOTED_NAME_RE = /["'][^"'\s]*openapi-|openapi-[^"'\s]*["']/;
 const OLD_PACKAGE_FOLDER_RE = /\/openapi-typescript\//;
 const SHELL_SHEBANG_RE = /^[ \t]+#!\S*\b(?:ba|da|z)?sh\b/m;
 const JUSTFILE_RE = /(?:^|\/)\.?justfile$/i;
-const MAKEFILE_RE = /(?:^|\/)(?:GNUmakefile|[Mm]akefile)$|\.mk$/;
 const ONESHELL_RE = /^\.ONESHELL:/m;
 const EVAL_IN_EVAL_RE = /\$\$+\(eval /;
 const INCLUDE_LINE_RE = /^[ \t]*(?:-|s)?include(?:[ \t]|\\\r?\n)/m;
@@ -203,7 +204,9 @@ export function explainDecisionChange(change: DecisionChange): string {
     return UNVERIFIED_CHANGE;
   }
   if (isDecisionLoss(change)) {
-    return knownRegression(change)?.name ?? scriptRule(change) ?? UNEXPLAINED_LOSS;
+    return (
+      knownRegression(change)?.name ?? scriptRule(change) ?? recipeRule(change) ?? UNEXPLAINED_LOSS
+    );
   }
   const rule = DECISION_RULES.find(([, explains]) => explains(change))?.[0];
   return rule ?? scriptRule(change) ?? knownRegression(change)?.name ?? UNEXPLAINED;
@@ -219,6 +222,10 @@ const scriptRule = (change: DecisionChange): Rule | undefined =>
     ? SCRIPT_RULES.find(([, explains]) => explains({ ...change, isSyntaxError: false }))?.[0]
     : undefined;
 
+/** The step 2 rule of a lost report in a Makefile recipe: quotes keep a `$` literal there too. */
+const recipeRule = (change: DecisionChange): Rule | undefined =>
+  keepsRecipeDollarLiteral(change) ? LITERAL_DOLLAR_RULE : undefined;
+
 /** The names of the rules of `DECISION_RULES`. */
 export const DECISION_RULE_NAMES: readonly Rule[] = DECISION_RULES.map(([rule]) => rule);
 
@@ -228,12 +235,13 @@ export interface ScriptChange extends DecisionChange {
 }
 
 const CASE_IN_SUBSTITUTION_RE = /\$\(\s*case\s/;
-/** A `$` that a backslash keeps literal. */
-const LITERAL_DOLLAR_RE = /\\\$/;
 /** A line that runs eval, also through `builtin` or `command`, its text quoted or not. */
 const EVAL_LINE_RE = /^\s*(?:(?:builtin|command)\s+)?eval\s/m;
 /** A line that starts with a command of bash that rc.16 read as a program. */
 const BASH_COMMAND_RE = /^\s*(?:coproc|time|select|function\s+\w+\s*\()/m;
+
+const LITERAL_DOLLAR_RULE: Rule =
+  "ADR-048: quotes and escapes keep a $ literal, so no expansion is glued to the name";
 
 /** The rules that make the parser and policy of step 2 decide a text differently, keyed. */
 const SCRIPT_RULES: readonly (readonly [Rule, (change: ScriptChange) => boolean])[] = [
@@ -251,13 +259,7 @@ const SCRIPT_RULES: readonly (readonly [Rule, (change: ScriptChange) => boolean]
       change.new === "reported" &&
       change.newWords.some((word) => EXPANSION_RE.test(word) && GENERATOR_NAME_RE.test(word)),
   ],
-  [
-    "ADR-048: quotes and escapes keep a $ literal, so no expansion is glued to the name",
-    (change) =>
-      change.new === "nothing" &&
-      (change.oldWords.some((word) => LITERAL_DOLLAR_RE.test(word)) ||
-        hasLiteralQuotedExpansion(change.text)),
-  ],
+  [LITERAL_DOLLAR_RULE, keepsDollarLiteral],
   ["ADR-048: the visitor reads every substitution that bash evaluates", readsEvaluatedSubstitution],
   [
     "ADR-048: a double quote in single quotes is a character of the name, not a quote",
