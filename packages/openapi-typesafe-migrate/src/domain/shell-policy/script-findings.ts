@@ -20,6 +20,7 @@ import { MIGRATED_GENERATOR_COMMAND } from "../package-names.js";
 import { argumentAssignments, holdsCommandLine, shellAssignments } from "../shell-assignments.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
 import { holdingWords } from "../shell-invocations/nested-scripts.js";
+import { setsXpgEcho } from "../shell-invocations/producer-texts.js";
 import { rereadUnread } from "../shell-invocations/unread-lines.js";
 import {
   withShellAssignments,
@@ -31,6 +32,7 @@ import { type Decision, decide, decideValue, type PolicyWord, type StepKind } fr
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import { sourceNamedFinding } from "./step-words.js";
 import { unreadFindings } from "./unread-findings.js";
+import { anchoredFindings, freshFindings, writerFindings } from "./written-findings.js";
 
 /**
  * The findings of a shell text through the parser, the InvocationFinder and the policy of
@@ -190,21 +192,24 @@ function unrunFindings(invocations: readonly Invocation[], locate: Locate): Find
 
 /** The findings of a shell text, each step naming its word by the Source. */
 export function scriptStepFindings(text: string, locate: Locate): Finding[] {
-  const { invocations, unread, filled } = findInvocations(text);
-  const reread = rereadUnread(unread);
+  const first = findInvocations(text);
+  const reread = rereadUnread(first.unread, setsXpgEcho(text));
   const found = [
-    ...commandFindings(invocations, locate),
+    ...commandFindings(first.invocations, locate),
     ...unrunFindings(reread.invocations, locate),
     ...unreadFindings(reread.unread, locate, text),
   ];
-  // The words in the text of an expansion that fills a script are code the tool cannot read:
-  // each gets a step, unless a command that is read decides it already.
-  // A command read in the shell outside places its findings at the start of each word.
-  const decided = new Set(found.map((finding) => finding.offset));
-  const holes = unreadFindings([...filled, ...reread.filled], locate, text).filter(
-    (hole) => !decided.has(hole.offset),
+  // The texts that reach a second shell are code the tool reads as unread text: each of their
+  // words that names an old package gets a step, unless a finding names its Source word already.
+  const place = { locate, source: text };
+  const filled = unreadFindings([...first.filled, ...reread.filled], locate, text);
+  const written = [
+    ...anchoredFindings(filled, [...first.anchors, ...reread.anchors], place),
+    ...writerFindings([...first.writers, ...reread.writers], locate, text),
+  ];
+  return [...found, ...freshFindings(found, written)].map((finding) =>
+    sourceNamedFinding(finding, text),
   );
-  return [...found, ...holes].map((finding) => sourceNamedFinding(finding, text));
 }
 
 /** What to migrate in a shell text, through the parser and the policy; `locate` names places. */

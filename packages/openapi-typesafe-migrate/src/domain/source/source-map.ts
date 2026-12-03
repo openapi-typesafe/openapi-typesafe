@@ -68,8 +68,16 @@ export class DerivedTextBuilder {
    * placed at `at`: the first character of the blank between the words it joins.
    */
   space(at: number): void {
+    this.write(" ", at);
+  }
+
+  /**
+   * Appends one character that a command writes itself (the line break of printf's `\n`),
+   * placed at `at`: the first character of what the Source writes for it.
+   */
+  write(char: string, at: number): void {
     this.runs.push({ derived: this.text.length, source: at, length: 1 });
-    this.text += " ";
+    this.text += char;
   }
 
   /** The length of the text built so far: where the next copy starts in it. */

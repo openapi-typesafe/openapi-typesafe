@@ -48,7 +48,7 @@ export function heredocScript(script: ScriptText, heredoc: Heredoc): NestedScrip
     return [{ kind: "span", span: body }];
   }
   const expanded = expandedParts(script.text, lexedBody(script, body).parts, body.start);
-  return [{ kind: "derived", expanded, isNamedInPlace: true }];
+  return [{ kind: "derived", expanded, isNamedInPlace: true, sink: { kind: "run" } }];
 }
 
 /** A command of a pipeline, and its words for the role tables when it is a simple command. */

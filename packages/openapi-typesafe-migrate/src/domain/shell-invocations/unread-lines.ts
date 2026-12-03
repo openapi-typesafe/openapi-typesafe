@@ -4,7 +4,7 @@ import { NestedSyntax } from "../shell-parser/nested-syntax.js";
 import { parseShell } from "../shell-parser/shell-parser.js";
 import type { Span } from "../source/span.js";
 import {
-  type Found,
+  emptyFound,
   type FoundInvocations,
   foundInvocations,
   readTokens,
@@ -35,8 +35,8 @@ function lineSpans(tokens: readonly ShellToken[], span: Span): Span[] {
  * steps, since bash runs none of it. A line that does not parse alone stays unread, as does
  * text past the depth limit.
  */
-export function rereadUnread(unread: readonly UnreadText[]): FoundInvocations {
-  const found: Found = { invocations: [], unread: [], filled: [], outputs: [] };
+export function rereadUnread(unread: readonly UnreadText[], isXpgEcho: boolean): FoundInvocations {
+  const found = emptyFound(isXpgEcho);
   for (const text of unread) {
     if (text.reason !== "syntax") {
       found.unread.push(text);

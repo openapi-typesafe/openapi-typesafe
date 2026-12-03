@@ -41,7 +41,28 @@ export type NestedScript =
     }
   | { readonly kind: "span"; readonly span: Span }
   | { readonly kind: "words"; readonly span: Span }
-  | { readonly kind: "derived"; readonly expanded: ExpandedText; readonly isNamedInPlace: boolean };
+  | {
+      readonly kind: "derived";
+      readonly expanded: ExpandedText;
+      readonly isNamedInPlace: boolean;
+      /** The backquote whose script it is: what its commands write is written there. */
+      readonly backquote?: Span;
+      /** What runs the text, for a second shell's script; none for a text that may not run. */
+      readonly sink?: ScriptSink | undefined;
+    };
+
+/**
+ * What runs a script that a word holds: a second shell now (eval, `sh -c`, a shell's
+ * here-document), or a variable's value, which runs where an eval or `sh -c` expands it.
+ */
+export type ScriptSink =
+  | { readonly kind: "run" }
+  | { readonly kind: "variable"; readonly name: string };
+
+const RUN: ScriptSink = { kind: "run" };
+
+/** A script whose text is derived: a word after quote removal, a backquote's script. */
+export type DerivedScript = Extract<NestedScript, { readonly kind: "derived" }>;
 
 /**
  * A word whose text is read as a script, and that script. The words of `eval` are one script:
@@ -78,7 +99,7 @@ export function expansionScripts(script: ScriptText, parts: readonly WordPart[])
         return [{ kind: "part", part }];
       case "backquote": {
         const expanded = { derived: backquoteScript(script.text, part), holes: [] };
-        return [{ kind: "derived", expanded, isNamedInPlace: true }];
+        return [{ kind: "derived", expanded, isNamedInPlace: true, backquote: part.span }];
       }
       case "double-quoted":
         return expansionScripts(script, part.parts);
@@ -103,7 +124,8 @@ function isQuotedCommandLine(word: LexedWord, value: string): boolean {
 function assignmentScript(script: ScriptText, word: LexedWord, found: ShellAssignment) {
   const from = word.span.start + found.head;
   const expanded = expandedParts(script.text, word.parts, from);
-  return { kind: "derived", expanded, isNamedInPlace: false } as const;
+  const sink: ScriptSink = { kind: "variable", name: found.name };
+  return { kind: "derived", expanded, isNamedInPlace: false, sink } as const;
 }
 
 /** The assignments of a command whose values are command lines, by word. */
@@ -127,7 +149,7 @@ function evalWords(script: ScriptText, words: readonly LexedWord[], command: She
   const first = command[program + 1]?.value === END_OF_OPTIONS ? program + 2 : program + 1;
   const held = command.slice(first);
   const expanded = joinedWords(script.text, words.slice(first));
-  const joined = { kind: "derived", expanded, isNamedInPlace: false } as const;
+  const joined = { kind: "derived", expanded, isNamedInPlace: false, sink: RUN } as const;
   return held.map(
     (word, index): HoldingWord => (index === held.length - 1 ? { word, script: joined } : { word }),
   );
@@ -157,7 +179,9 @@ export function holdingWords(
       return [];
     }
     const expanded = expandedParts(script.text, word.parts, word.span.start);
-    return [{ word: bridged, script: { kind: "derived", expanded, isNamedInPlace: false } }];
+    // A quoted command line may run in some layer (`concurrently "a && b"`), or not at all.
+    const sink = bridged === shell ? RUN : undefined;
+    return [{ word: bridged, script: { kind: "derived", expanded, isNamedInPlace: false, sink } }];
   });
 }
 

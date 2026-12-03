@@ -1,173 +1,149 @@
 import { commandRoles } from "../command-roles.js";
-import { isScriptShell, passesThrough } from "../heredoc-scripts.js";
-import type { LexedWord } from "../shell-lexer/word-parts.js";
-import type { ShellCommand } from "../shell-word-parts.js";
+import { passesThrough } from "../heredoc-scripts.js";
 import type { Span } from "../source/span.js";
 import { heredocScript, heredocsOf, type PipedCommand } from "./heredoc-script-texts.js";
 import type { NestedScript } from "./nested-scripts.js";
 import {
-  derivedScript,
-  type ExpandedText,
-  expandedParts,
-  joinedWords,
-  placeOf,
-  type ScriptSpan,
-  type ScriptText,
-} from "./script-text.js";
+  echoWritten,
+  printfWritten,
+  textSpan,
+  unreadOf,
+  type WritingCommand,
+  type Written,
+  writesVariable,
+} from "./producer-texts.js";
+import { derivedScript, type ScriptSpan, type ScriptText } from "./script-text.js";
+import { passesInput, readsScriptInput } from "./second-shells.js";
 
 /**
- * The texts that commands write, which fill a script that a second shell reads (ADR-048): a
- * substitution given to `eval`, `sh -c` or a variable that `eval` reads later, or a pipe into a
- * shell. `cat <<EOF` writes its here-document as the shell writes it (`heredocScript`); `echo`
- * and `printf '%s '` write the values of their words after the first shell's quote removal, so
- * a `$` that quotes kept literal is an expansion of the second shell, and the expansions of the
- * first shell are holes. The policy decides these texts as it decides unread text: a step for
- * each word that names an old package, since the tool does not know the values that fill them.
+ * The texts that reach a second shell (ADR-048), modelled once. The sink: a shell that reads
+ * its input (`… | sh`, through `cat` and `tee`), a substitution whose value is a script (given
+ * to eval, `sh -c` or a variable, or read by `sh <<<` and `sh < <(…)`), and `printf -v`. The
+ * producer: the command whose output reaches it, whose text is modelled (`echo`, `printf`,
+ * `cat <<EOF`) or else unread. A group or subshell is unread as a whole.
  */
 
-/** A text that a command writes: where the words or here-document it writes are, and the text. */
+/**
+ * A text that a command writes, and where that command is in its script: the backquote that
+ * holds it, for a command of a backquote's script (`retagged`), so a hole finds it there.
+ */
 export interface CommandOutput {
   readonly script: ScriptText;
   readonly body: Span;
-  readonly text: ScriptSpan;
+  readonly written: Written;
 }
+
+/** Outputs of a backquote's script, placed at the backquote in the script that holds it. */
+export const retagged = (outputs: readonly CommandOutput[], script: ScriptText, body: Span) =>
+  outputs.map((output) => ({ ...output, script, body }));
 
 const ECHO = "echo";
 const PRINTF = "printf";
-/** The options of bash's `echo`; `-e` escapes the tool does not model are read as written. */
-const ECHO_OPTIONS_RE = /^-[neE]+$/;
-/** A printf format that writes each argument with blanks or line breaks after it. */
-const PLAIN_FORMAT_RE = /^%s(?:[ \t]|\\[nt])*$/;
-const LINE_FORMAT_RE = /\\n/;
-
-/** A nested script as a span of its own text, for the readers of unread text. */
-function scriptSpanOf(script: ScriptText, nested: NestedScript): ScriptSpan | undefined {
-  if (nested.kind === "span") {
-    return { script, local: nested.span, span: placeOf(script, nested.span) };
-  }
-  return nested.kind === "derived"
-    ? derivedSpan(script, nested.expanded, nested.isNamedInPlace)
-    : undefined;
-}
-
-/** A text derived from `script` as a span of its own. */
-function derivedSpan(script: ScriptText, expanded: ExpandedText, isNamedInPlace: boolean) {
-  const derived = derivedScript(script, expanded, isNamedInPlace);
-  const local = { start: 0, end: derived.text.length };
-  return { script: derived, local, span: placeOf(derived, local) };
-}
 
 /** The here-documents that `cat` writes unchanged, as the shell writes them. */
-function heredocOutputs(script: ScriptText, last: PipedCommand): CommandOutput[] {
-  if (last.words === undefined || !passesThrough(last.words)) {
-    return [];
-  }
-  return heredocsOf(last.command).flatMap((heredoc) => {
+function heredocWritten(script: ScriptText, piped: PipedCommand): Written[] {
+  return heredocsOf(piped.command).flatMap((heredoc): Written[] => {
     const [nested] = heredocScript(script, heredoc);
-    const text = nested === undefined ? undefined : scriptSpanOf(script, nested);
-    return text === undefined || heredoc.body === undefined
-      ? []
-      : [{ script, body: heredoc.body, text }];
+    const text = nested === undefined ? undefined : nestedText(script, nested);
+    return text === undefined ? [] : [{ kind: "text", text, words: [] }];
   });
 }
 
-/** A text that some words write, and the span of those words. */
-interface Written {
-  readonly span: Span;
-  readonly expanded: ExpandedText;
-}
-
-/** The text that some words write joined by spaces, as `echo` and `eval` join them. */
-function joined(script: ScriptText, words: readonly LexedWord[]): Written[] {
-  const [first, last] = [words[0], words.at(-1)];
-  return first === undefined || last === undefined
-    ? []
-    : [
-        {
-          span: { start: first.span.start, end: last.span.end },
-          expanded: joinedWords(script.text, words),
-        },
-      ];
-}
-
-/** The words that `echo` writes, after its options. */
-function echoWords(words: ShellCommand, lexed: readonly LexedWord[], program: number) {
-  let first = program + 1;
-  while (first < words.length && ECHO_OPTIONS_RE.test(words[first]?.value ?? "")) {
-    first++;
+/** A here-document's script as a span of its own text. */
+function nestedText(script: ScriptText, nested: NestedScript): ScriptSpan | undefined {
+  if (nested.kind === "span") {
+    return textSpan(script, nested.span);
   }
-  return lexed.slice(first);
-}
-
-/** The value of each word as a text of its own, as `printf '%s\n'` writes each on a line. */
-const eachWord = (script: ScriptText, words: readonly LexedWord[]): Written[] =>
-  words.map((word) => ({
-    span: word.span,
-    expanded: expandedParts(script.text, word.parts, word.span.start),
-  }));
-
-/**
- * The texts that `printf` writes: each argument as a line for a `%s\n` format, the arguments
- * joined for a `%s ` format. A format the tool does not model is unread: the format and each
- * argument are texts of their own, so a word that may name an old package in any of them gets
- * a step, never silence; escapes in such a format are read as written.
- */
-function printfTexts(
-  script: ScriptText,
-  words: ShellCommand,
-  lexed: readonly LexedWord[],
-  program: number,
-): Written[] {
-  const format = words[program + 1]?.value ?? "";
-  if (!PLAIN_FORMAT_RE.test(format)) {
-    return eachWord(script, lexed.slice(program + 1));
+  if (nested.kind !== "derived") {
+    return undefined;
   }
-  const values = lexed.slice(program + 2);
-  return LINE_FORMAT_RE.test(format) ? eachWord(script, values) : joined(script, values);
+  const derived = derivedScript(script, nested.expanded, nested.isNamedInPlace);
+  return textSpan(derived, { start: 0, end: derived.text.length });
 }
 
-/** The texts that `echo` or `printf` writes. */
-function writtenTexts(script: ScriptText, piped: PipedCommand): CommandOutput[] {
+/** Whether a command is `cat` with here-documents, which a pipe gives on as they are. */
+const isHeredocCat = (piped: PipedCommand): boolean =>
+  piped.words !== undefined && passesThrough(piped.words) && heredocsOf(piped.command).length > 0;
+
+/** What a command of a pipeline writes on its output. */
+function writtenBy(script: ScriptText, piped: PipedCommand, isXpgEcho: boolean): Written[] {
+  const { command, words } = piped;
+  if (command.kind === "unread") {
+    return [];
+  }
+  if (command.kind !== "simple") {
+    return [{ kind: "unread", text: textSpan(script, command.span) }];
+  }
+  const program = words === undefined ? undefined : commandRoles(words).program;
+  if (words === undefined || program === undefined || writesVariable(words, program)) {
+    return [];
+  }
+  const writing: WritingCommand = { script, span: command.span, lexed: command.words, words };
+  const name = words[program]?.value;
+  if (name === ECHO) {
+    return echoWritten(writing, program, isXpgEcho);
+  }
+  if (name === PRINTF) {
+    return printfWritten(writing, program);
+  }
+  return isHeredocCat(piped) ? heredocWritten(script, piped) : [unreadOf(writing)];
+}
+
+/** What `printf -v` writes into a variable. */
+function variableWritten(script: ScriptText, piped: PipedCommand): Written[] {
   const { command, words } = piped;
   const program = words === undefined ? undefined : commandRoles(words).program;
   if (command.kind !== "simple" || words === undefined || program === undefined) {
     return [];
   }
-  const name = words[program]?.value;
-  const written =
-    name === ECHO
-      ? joined(script, echoWords(words, command.words, program))
-      : name === PRINTF
-        ? printfTexts(script, words, command.words, program)
-        : [];
-  return written.map(({ span, expanded }) => ({
-    script,
-    body: span,
-    text: derivedSpan(script, expanded, false),
-  }));
+  const writing: WritingCommand = { script, span: command.span, lexed: command.words, words };
+  return words[program]?.value === PRINTF && writesVariable(words, program)
+    ? printfWritten(writing, program)
+    : [];
+}
+
+/** Whether a command of a pipe writes what it reads. */
+const passesOn = (piped: PipedCommand | undefined): boolean =>
+  piped?.words !== undefined && passesInput(piped.words, heredocsOf(piped.command).length > 0);
+
+/** The command whose output reaches the one at `index`, past the commands that pass it on. */
+function producerOf(commands: readonly PipedCommand[], index: number): PipedCommand | undefined {
+  let at = index;
+  while (at > 0 && passesOn(commands[at])) {
+    at -= 1;
+  }
+  return passesOn(commands[at]) ? undefined : commands[at];
 }
 
 /**
- * The texts that the commands of a pipeline write: its last command's, which a substitution
- * that holds it fills a script with, and the texts that `echo` or `printf` pipes into a shell
- * (`echo … | sh`), which fill that shell's script. `cat <<EOF | sh` is read as a script.
+ * The texts of a pipeline: what its output writes, for a substitution that holds it, and what
+ * reaches a second shell in it (a pipe into a shell, `printf -v`). `cat <<EOF | sh` is read as
+ * a script already (`heredocScripts`).
  */
-export function pipelineTexts(
+export function pipelineWritten(
   script: ScriptText,
   commands: readonly PipedCommand[],
-): { readonly outputs: CommandOutput[]; readonly piped: ScriptSpan[] } {
-  const piped = commands.flatMap((current, index) => {
-    const previous = commands[index - 1];
-    const isShell = current.words !== undefined && isScriptShell(current.words);
-    return previous === undefined || !isShell ? [] : writtenTexts(script, previous);
+  isXpgEcho: boolean,
+): { readonly outputs: CommandOutput[]; readonly written: Written[] } {
+  const written = commands.flatMap((current, index) => {
+    const isSink = index > 0 && current.words !== undefined && readsScriptInput(current.words);
+    const producer = isSink ? producerOf(commands, index - 1) : undefined;
+    const piped =
+      producer === undefined || isHeredocCat(producer)
+        ? []
+        : writtenBy(script, producer, isXpgEcho);
+    return [...variableWritten(script, current), ...piped];
   });
-  const last = commands.at(-1);
-  const outputs =
-    last === undefined ? [] : [...heredocOutputs(script, last), ...writtenTexts(script, last)];
-  return { outputs, piped: piped.map((output) => output.text) };
+  const last = producerOf(commands, commands.length - 1);
+  const outputs = (last === undefined ? [] : writtenBy(script, last, isXpgEcho)).map((text) => ({
+    script,
+    body: (last as PipedCommand).command.span,
+    written: text,
+  }));
+  return { outputs, written };
 }
 
-/** The first index of `outputs`, sorted by start, whose words start at `start` on. */
+/** The first index of `outputs`, sorted by start, whose command starts at `start` on. */
 function firstFrom(outputs: readonly CommandOutput[], start: number): number {
   let [low, high] = [0, outputs.length];
   while (low < high) {
@@ -182,27 +158,39 @@ function firstFrom(outputs: readonly CommandOutput[], start: number): number {
 }
 
 /**
- * The texts that fill scripts: for each filling expansion, the texts that commands in it write,
- * or else the expansion's own text. The expansion's text holds a here-document as written,
- * before the shell takes its backslashes off, and words before quote removal, so it is not
- * read where the written text is; the visitor reads the other commands in it.
+ * The texts that fill scripts: for each filling expansion, what the commands in it write, or
+ * else the expansion's own text. The expansion's text holds words before quote removal, so it
+ * is not read where a written text is; the visitor reads the other commands in it. Unread
+ * output fills only a script that runs (`isRun`): the value of a variable that nothing runs,
+ * or of a quoted command line, is read where the tool models it, as before.
  */
-export function filledTexts(
-  filled: readonly ScriptSpan[],
+export function filledTexts<Hole extends ScriptSpan>(
+  filled: readonly Hole[],
   outputs: readonly CommandOutput[],
-): ScriptSpan[] {
+  isRun: (hole: Hole) => boolean,
+): Written[] {
   const sorted = [...outputs].sort((left, right) => left.body.start - right.body.start);
-  return filled.flatMap((hole) => {
-    const inside: ScriptSpan[] = [];
+  return filled.flatMap((hole): Written[] => {
+    const inside: Written[] = [];
     for (let index = firstFrom(sorted, hole.local.start); index < sorted.length; index++) {
       const output = sorted[index] as CommandOutput;
       if (output.body.start >= hole.local.end) {
         break;
       }
-      if (output.script === hole.script && output.body.end <= hole.local.end) {
-        inside.push(output.text);
+      const isFilling = output.written.kind === "text" || isRun(hole);
+      if (output.script === hole.script && output.body.end <= hole.local.end && isFilling) {
+        inside.push(output.written);
       }
     }
-    return inside.length > 0 ? inside : [hole];
+    return inside.length > 0 ? inside : [{ kind: "text", text: hole, words: [] }];
   });
+}
+
+/** The written texts split for the policy: modelled texts, unread ones, and their words. */
+export function writtenParts(texts: readonly Written[]) {
+  return {
+    filled: texts.flatMap((text) => (text.kind === "text" ? [text.text] : [])),
+    writers: texts.flatMap((text) => (text.kind === "unread" ? [text.text] : [])),
+    anchors: texts.flatMap((text) => (text.kind === "text" ? text.words : [])),
+  };
 }

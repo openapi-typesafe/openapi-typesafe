@@ -13,20 +13,39 @@ import { parseShell } from "../shell-parser/shell-parser.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import { sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
+import {
+  emptyFound,
+  expandedVariable,
+  type Found,
+  type FoundInvocations,
+  foundInvocations,
+} from "./found-invocations.js";
 import { heredocExpansions, heredocScripts, type PipedCommand } from "./heredoc-script-texts.js";
-import { expansionScripts, type NestedScript, nestedScripts } from "./nested-scripts.js";
+import {
+  type DerivedScript,
+  expansionScripts,
+  type NestedScript,
+  nestedScripts,
+} from "./nested-scripts.js";
+import { setsXpgEcho, textSpan } from "./producer-texts.js";
 import {
   bridgedWord,
   derivedScript,
-  type ExpandedText,
   holesWithin,
   placeOf,
-  type ScriptSpan,
   type ScriptText,
   sourceScript,
 } from "./script-text.js";
-import { type CommandOutput, filledTexts, pipelineTexts } from "./written-texts.js";
+import { inputScriptHoles, readsScriptInput } from "./second-shells.js";
+import { pipelineWritten, retagged } from "./written-texts.js";
 
+export type {
+  Found,
+  FoundInvocations,
+  Invocation,
+  UnreadText,
+} from "./found-invocations.js";
+export { emptyFound, foundInvocations } from "./found-invocations.js";
 export type { ScriptSpan } from "./script-text.js";
 
 /**
@@ -35,30 +54,6 @@ export type { ScriptSpan } from "./script-text.js";
  * text. A part that is not read (a syntax error, or past the depth limit) is listed as unread,
  * so the policy can give it a step.
  */
-
-/** A simple command: its lexed words, the same words for the role tables, and their text. */
-export interface Invocation {
-  readonly script: ScriptText;
-  readonly lexed: readonly LexedWord[];
-  readonly words: ShellCommand;
-}
-
-/** Text the shell does not run, or that the tool does not read. */
-export interface UnreadText extends ScriptSpan {
-  readonly text: string;
-  readonly reason: UnreadReason;
-}
-
-export interface FoundInvocations {
-  readonly invocations: readonly Invocation[];
-  readonly unread: readonly UnreadText[];
-  /**
-   * The expansions that fill the text of a script inside a word (eval, `sh -c`, a here-document
-   * that a shell runs), in the script around it: their value is code that the tool cannot
-   * read, so the policy decides the words that their own text holds.
-   */
-  readonly filled: readonly ScriptSpan[];
-}
 
 /**
  * How deep scripts inside words are read (`$($($(…)))`, `sh -c "sh -c '…'"`). Each level is
@@ -74,34 +69,23 @@ export interface Reading {
   readonly syntax: NestedSyntax;
 }
 
-/** What a reading finds so far; the readers of unread text add to it too. */
-export interface Found {
-  readonly invocations: Invocation[];
-  readonly unread: UnreadText[];
-  readonly filled: ScriptSpan[];
-  /** The here-documents that commands write, for the expansions that fill scripts. */
-  readonly outputs: CommandOutput[];
-}
-
-/** What a reading found, with the texts that fill scripts as the shell writes them. */
-export const foundInvocations = (found: Found): FoundInvocations => ({
-  invocations: found.invocations,
-  unread: found.unread,
-  filled: filledTexts(found.filled, found.outputs),
-});
-
 function addUnread(found: Found, reading: Reading, span: Span, reason: UnreadReason): void {
   const text = reading.script.text.slice(span.start, span.end);
   const { script } = reading;
   found.unread.push({ script, local: span, span: placeOf(script, span), text, reason });
 }
 
-/** The holes of a derived text, at their place in the script it is derived from. */
-function addFilled(found: Found, reading: Reading, expanded: ExpandedText): void {
+/**
+ * The holes of a derived text, at their place in the script it is derived from, with what runs
+ * that text and the variable each hole expands (`$x`), so an eval of `$x` runs `x`'s value.
+ */
+function addFilled(found: Found, reading: Reading, nested: DerivedScript): void {
+  const { expanded, sink } = nested;
   for (const hole of expanded.holes) {
     const local = sourceSpan(expanded.derived.map, hole);
     if (local !== undefined) {
-      found.filled.push({ script: reading.script, local, span: placeOf(reading.script, local) });
+      const variable = expandedVariable(expanded.derived.text.slice(hole.start, hole.end));
+      found.filled.push({ ...textSpan(reading.script, local), sink, variable });
     }
   }
 }
@@ -124,14 +108,19 @@ function readNested(found: Found, reading: Reading, nested: NestedScript): void 
       readWords(found, deeper, lexed.tokens, span);
     }
   } else {
-    addFilled(found, reading, nested.expanded);
+    addFilled(found, reading, nested);
     const script = derivedScript(reading.script, nested.expanded, nested.isNamedInPlace);
     const lexed = lexShell({ text: script.text, holes: script.holes });
     const syntax = new NestedSyntax(script.text, parseShell);
+    const before = found.outputs.length;
     readTokens(found, { script, lexed, depth, syntax }, lexed.tokens, {
       start: 0,
       end: script.text.length,
     });
+    if (nested.backquote !== undefined) {
+      const inside = found.outputs.splice(before);
+      found.outputs.push(...retagged(inside, reading.script, nested.backquote));
+    }
   }
 }
 
@@ -173,6 +162,11 @@ function visitSimple(found: Found, reading: Reading, command: SimpleCommand): Sh
   ];
   for (const nested of scripts) {
     readNested(found, reading, nested);
+  }
+  if (readsScriptInput(words)) {
+    const holes = inputScriptHoles(command);
+    const run = { kind: "run" } as const;
+    found.filled.push(...holes.map((span) => ({ ...textSpan(reading.script, span), sink: run })));
   }
   return words;
 }
@@ -247,9 +241,9 @@ function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void
     readAll(found, reading, heredocScripts(reading.script, current, commands.at(-1)));
     commands.push(current);
   }
-  const written = pipelineTexts(reading.script, commands);
+  const written = pipelineWritten(reading.script, commands, found.isXpgEcho);
   found.outputs.push(...written.outputs);
-  found.filled.push(...written.piped);
+  found.written.push(...written.written);
 }
 
 function visitList(found: Found, reading: Reading, list: CommandList): void {
@@ -278,7 +272,7 @@ export function readTokens(
 
 /** Finds the simple commands of a shell text and the parts of it that are not read. */
 export function findInvocations(text: string): FoundInvocations {
-  const found: Found = { invocations: [], unread: [], filled: [], outputs: [] };
+  const found = emptyFound(setsXpgEcho(text));
   const script = sourceScript(text);
   const lexed = lexShell({ text });
   const syntax = new NestedSyntax(text, parseShell);

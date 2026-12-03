@@ -175,6 +175,34 @@ export function joinedWords(text: string, words: readonly LexedWord[]): Expanded
   return { derived: expanding.builder.build(), holes: expanding.holes };
 }
 
+/**
+ * A piece of a text that a command writes: the value of a word, the Source at a span as it is,
+ * or one character that the command writes itself, placed at `at`.
+ */
+export type WrittenPiece =
+  | { readonly kind: "word"; readonly word: LexedWord }
+  | { readonly kind: "copy"; readonly span: Span }
+  | { readonly kind: "char"; readonly char: string; readonly at: number };
+
+/** The text that some pieces make, each word's expansions holes of it (`printf`'s output). */
+export function writtenText(
+  text: string,
+  from: number,
+  pieces: readonly WrittenPiece[],
+): ExpandedText {
+  const expanding: ExpandingText = { builder: new DerivedTextBuilder(text, from), holes: [] };
+  for (const piece of pieces) {
+    if (piece.kind === "word") {
+      copyUnquoted(expanding, text, piece.word.parts);
+    } else if (piece.kind === "copy") {
+      expanding.builder.copy(piece.span.start, piece.span.end);
+    } else {
+      expanding.builder.write(piece.char, piece.at);
+    }
+  }
+  return { derived: expanding.builder.build(), holes: expanding.holes };
+}
+
 /** The value of a word from `from` on, after quote removal. */
 export const unquotedParts = (
   text: string,

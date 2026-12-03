@@ -4,18 +4,33 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /**
- * A bash 5 oracle for text that `echo` or `printf` hands to a second shell. The fuzz oracle
- * (shell-fuzz-oracle.ts) replaces `echo` with a marker, so it cannot show what echo writes;
- * this one keeps bash's own `echo` and `printf`, and its launchers report the program they
- * would run. It runs in a fresh folder with no PATH, so no real program runs.
+ * A bash 5 oracle for text that reaches a second shell. It keeps bash's own `echo` and
+ * `printf`, and its launchers report the program they would run. It runs in a fresh folder with
+ * no PATH, so no real program runs.
  */
+
+/**
+ * The second shells of an oracle, as functions of the bash that runs it: a shell runs the text
+ * of `-c` (`-ec` too), or its input (with `-s`, `-xs`, or options only), and no script file;
+ * `sudo` and `env` run their command, `tee` passes its input on, and `cat` its input, or nothing
+ * for files. bash's own `echo` and `printf` write what they write.
+ */
+export const SECOND_SHELL_STUBS = [
+  'sh() { while [ $# -gt 0 ]; do case $1 in -c|-[a-z]*c*) eval "$2"; return;;' +
+    " -s|-[a-z]*s*) break;; -o|+o) shift 2;; [-+]*) shift;; *) return 127;; esac; done;" +
+    ' eval "$(cat)"; }',
+  'bash() { sh "$@"; }',
+  'sudo() { "$@"; }',
+  'env() { "$@"; }',
+  "tee() { cat; }",
+  "cat() { local l; for l; do case $l in -*) ;; *) return 0;; esac; done;" +
+    ' while IFS= read -r l || [ -n "$l" ]; do printf "%s\\n" "$l"; done; }',
+];
 
 const PREAMBLE = [
   'ran() { printf "RAN %s\\n" "$1" >&3; }',
   'npx() { ran "$1"; }',
-  'sh() { if [ "$1" = -c ]; then eval "$2"; else eval "$(cat)"; fi; }',
-  'bash() { sh "$@"; }',
-  'cat() { local l; while IFS= read -r l || [ -n "$l" ]; do printf "%s\\n" "$l"; done; }',
+  ...SECOND_SHELL_STUBS,
   "V=%V%",
 ].join("\n");
 const ORACLE_TIMEOUT_MS = 5000;

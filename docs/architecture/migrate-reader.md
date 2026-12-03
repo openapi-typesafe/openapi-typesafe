@@ -261,13 +261,22 @@ through the new path:
   each word in their own text that the policy decides gets a step, unless a command that is
   read decides it already. A here-document that a `cat` in such an expansion writes is read as
   the shell writes it, by the same rule as `cat <<EOF | sh` (`heredocScript`): an unquoted body
-  loses the backslash of `\$`, a quoted one keeps it. `echo` and `printf '%s '` write the
-  values of their words after the first shell's quote removal (`joinedWords`, as for `eval`),
-  so a `$` that quotes kept literal is an expansion of the second shell; a printf format the
-  tool does not model gives all its words. These written texts (`written-texts.ts`) fill a
-  substitution given to `eval`, `sh -c` or a variable that `eval` reads, and a pipe into a
-  shell (`echo … | sh`), and get steps as unread text. A word with a step names its nested text
-  too, so steps never overlap. Every step names its word as `Source.slice(span)`, from the
+  loses the backslash of `\$`, a quoted one keeps it. Text that reaches a second shell is one
+  sink and producer model. The sink (`second-shells.ts`, `written-texts.ts`): a pipe into a
+  shell program that the role tables find (`sudo sh`, `env sh`, `bash -s`; not `sh -c` or
+  `sh file`), past `cat` and `tee`, which pass input on; a substitution that eval, `sh -c`,
+  `sh <<<` or `sh < <(…)` runs; and a variable that such a sink expands, through other
+  variables (`y=$x; eval "$y"`), with `printf -v`. Backquotes are found where they stand. The
+  producer (`producer-texts.ts`): `echo` with known options and no escape, `printf` whose
+  format is plain text, `\n`, `\t` and word-aligned `%s`, and `cat <<EOF` are modelled: they
+  write the values of their words after the first shell's quote removal, so a `$` that quotes
+  kept literal is an expansion of the second shell, and that text is read as a script. Every
+  other producer is `Unread`: escapes (`echo -e`, `%b`, `shopt -s xpg_echo`), a directive glued
+  to a name, an unknown option or format, `/bin/echo`, a group or subshell, or a program the
+  tool does not model. Its words, and glued pieces of them, that name an old package get a
+  step (`written-findings.ts`); never silence. A modelled step names the whole Source words
+  that write it (`'openapi-typescript'\$V`), and a step whose span a decided finding covers is
+  dropped, so steps never repeat or overlap. Every step names its word as `Source.slice(span)`, from the
   word's first character to its last, widened to whole escape pairs (`\$`, `\"`) and whole
   `'\''` quotes, and never with the line breaks that a quote that never closes runs over. The variable and append
   rules take a `CommandReader`: this path passes the parser's (`parsed-commands.ts`), so it

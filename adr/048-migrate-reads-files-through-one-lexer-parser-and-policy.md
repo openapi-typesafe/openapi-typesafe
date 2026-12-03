@@ -113,9 +113,19 @@ last of them, and the step table names that step.
    lines that parse alone, and then its words in the roles the role tables give them, get the
    policy's decision as a step where the same text would be renamed or reported. The words in
    the text of an expansion that fills an embedded script get a step too, since its value is
-   code the tool cannot read; a here-document that it writes, and the text that `echo` or
-   `printf` writes into a second shell, is read as the shell writes it. Inline code of another language (`python3 -c '…'`, `node -e '…'`) has no shell
-   words, so the policy cannot read it: any mention of an old package in it gets a step.
+   code the tool cannot read; a here-document that it writes is read as the shell writes it.
+   Text that reaches a second shell is one model of a sink and its producer. The sink: a pipe
+   into a shell program (found by the role tables, so `sudo sh`, `env sh`, `bash -s` count;
+   `cat` and `tee` pass input on), a substitution that eval, `sh -c`, `sh <<<` or `sh < <(…)`
+   runs, and a variable that such a sink expands (`printf -v` too). The producer: `echo` with
+   known options and no escape, `printf` with `%s`, `\n`, `\t` formats whose `%s` stand alone,
+   and `cat <<EOF` are modelled, and their written text is read as a script. Any other
+   producer (escapes under `echo -e`, `%b` or `xpg_echo`, a directive glued to a name, an
+   unknown option or format, `/bin/echo`, a group or subshell, any other program) is
+   `Unread`: each of its words, or glued pieces, that names an old package gets a step. Steps
+   name whole Source words and never repeat a span. Inline code of another language
+   (`python3 -c '…'`, `node -e '…'`) has no shell words, so the policy cannot read it: any
+   mention of an old package in it gets a step.
 7. **Patches keyed by span**: overlapping patches become a step; `applyTextEdits` applies them
    once; a step's text is always `Source.slice(span)`.
 
