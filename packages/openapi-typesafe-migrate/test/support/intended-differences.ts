@@ -10,7 +10,12 @@ import {
   hasUnclosedQuoteRecipe,
   JUST_RECIPE_LINE_RE,
 } from "./make-rule-keys.js";
-import { hasLiteralQuotedExpansion, hasQuoteInSingleQuotes } from "./script-word-keys.js";
+import {
+  hasLiteralQuotedExpansion,
+  hasQuoteInSingleQuotes,
+  hasSingleQuoteInDoubleQuotes,
+  reachesSecondShell,
+} from "./script-word-keys.js";
 import type { FuzzKind } from "./shell-fuzz.js";
 
 /**
@@ -152,6 +157,8 @@ const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => bool
     (change) =>
       (ONESHELL_RE.test(change.text) ||
         hasUnclosedQuoteRecipe(change.text) ||
+        // just runs each recipe line in its own shell, so reading `echo don't` per line is
+        // intended; under .ONESHELL make runs one shell, and a lost name there is step 4.
         (JUSTFILE_RE.test(change.path) &&
           hasUnclosedQuoteRecipe(change.text, JUST_RECIPE_LINE_RE))) &&
       change.new !== "nothing",
@@ -256,6 +263,17 @@ const SCRIPT_RULES: readonly (readonly [Rule, (change: ScriptChange) => boolean]
     "ADR-048: a double quote in single quotes is a character of the name, not a quote",
     (change) =>
       change.old === "reported" && change.new === "nothing" && hasQuoteInSingleQuotes(change.text),
+  ],
+  [
+    "ADR-048: a single quote in double quotes is a character of the word, not a quote",
+    (change) =>
+      change.old === "reported" &&
+      change.new === "nothing" &&
+      hasSingleQuoteInDoubleQuotes(change.text),
+  ],
+  [
+    "ADR-048: text that reaches a second shell is read: modelled as a script, else as Unread",
+    (change) => change.new === "reported" && reachesSecondShell(change.text),
   ],
   [
     "ADR-048: the words of eval are one script that bash parses again, at every layer",

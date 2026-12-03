@@ -35,6 +35,32 @@ export function hasLiteralQuotedExpansion(text: string): boolean {
 }
 
 /**
+ * Whether a producer writes text into a second shell (a pipe into a shell, a substitution that
+ * eval or `sh -c` runs): its text is read as a script, or else is Unread.
+ */
+export function reachesSecondShell(text: string): boolean {
+  const found = findInvocations(text);
+  return found.writers.length > 0 || found.anchors.length > 0;
+}
+
+/**
+ * Whether double quotes hold a single quote in a word that names an old package: in double
+ * quotes it is a character (`"$V''/openapi-fetch"`), so the folder is not only an expansion.
+ */
+export const hasSingleQuoteInDoubleQuotes = (text: string): boolean =>
+  findInvocations(text).invocations.some(({ script, lexed }) =>
+    lexed.some(
+      (word) =>
+        GENERATOR_NAME_RE.test(script.text.slice(word.span.start, word.span.end)) &&
+        allParts(word.parts).some(
+          (part) =>
+            part.kind === "double-quoted" &&
+            script.text.slice(part.span.start, part.span.end).slice(1, -1).includes("'"),
+        ),
+    ),
+  );
+
+/**
  * Whether single quotes that this shell takes off hold a double quote glued to the name: the
  * quote is a character of the name there, so the name is no bin name.
  */

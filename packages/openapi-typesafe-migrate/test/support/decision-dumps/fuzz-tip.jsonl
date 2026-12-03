@@ -1,7 +1,7 @@
 {"kind":"script","index":0,"decision":"nothing","words":[]}
 {"kind":"script","index":1,"decision":"reported","words":["openapi-fetch"]}
-{"kind":"script","index":2,"decision":"reported","words":["$(echo b)/openapi-typescript/x"]}
-{"kind":"script","index":3,"decision":"reported","words":["\"\"$V\"openapi-typescript$(echo b)\""]}
+{"kind":"script","index":2,"decision":"reported","words":["$(b)/openapi-typescript/x"]}
+{"kind":"script","index":3,"decision":"reported","words":["\"\"$V\"openapi-typescript$(b)\""]}
 {"kind":"script","index":4,"decision":"nothing","words":[]}
 {"kind":"script","index":5,"decision":"nothing","words":[]}
 {"kind":"script","index":6,"decision":"nothing","words":[]}
@@ -18,11 +18,11 @@
 {"kind":"script","index":17,"decision":"nothing","words":[]}
 {"kind":"script","index":18,"decision":"reported","words":["'./node_modules/.bin/openapi-typescript'"]}
 {"kind":"script","index":19,"decision":"nothing","words":[]}
-{"kind":"script","index":20,"decision":"nothing","words":[]}
+{"kind":"script","index":20,"decision":"reported","words":["openapi-typescript\"\\$(V)"]}
 {"kind":"script","index":21,"decision":"nothing","words":[]}
 {"kind":"script","index":22,"decision":"nothing","words":[]}
 {"kind":"script","index":23,"decision":"nothing","words":[]}
-{"kind":"script","index":24,"decision":"reported","words":["'$(V)/openapi-typescript'"]}
+{"kind":"script","index":24,"decision":"reported","words":["$(V)/openapi-typescript"]}
 {"kind":"script","index":25,"decision":"nothing","words":[]}
 {"kind":"script","index":26,"decision":"nothing","words":[]}
 {"kind":"script","index":27,"decision":"reported","words":["openapi-fetch$V"]}
@@ -30,8 +30,8 @@
 {"kind":"script","index":29,"decision":"nothing","words":[]}
 {"kind":"script","index":30,"decision":"nothing","words":[]}
 {"kind":"script","index":31,"decision":"nothing","words":[]}
-{"kind":"script","index":32,"decision":"reported","words":["./node_modules/.bin/$(echo b)/openapi-typescript"]}
-{"kind":"script","index":33,"decision":"reported","words":["$V''openapi-typescript$(npm bin)"]}
+{"kind":"script","index":32,"decision":"reported","words":["./node_modules/.bin/$(b)/openapi-typescript"]}
+{"kind":"script","index":33,"decision":"nothing","words":[]}
 {"kind":"script","index":34,"decision":"nothing","words":[]}
 {"kind":"script","index":35,"decision":"reported","words":["openapi-typescript${V}"]}
 {"kind":"script","index":36,"decision":"nothing","words":[]}
@@ -57,14 +57,14 @@
 {"kind":"script","index":56,"decision":"nothing","words":[]}
 {"kind":"script","index":57,"decision":"nothing","words":[]}
 {"kind":"script","index":58,"decision":"nothing","words":[]}
-{"kind":"script","index":59,"decision":"nothing","words":[]}
+{"kind":"script","index":59,"decision":"reported","words":["'/opt/bin/openapi-typescript$(npm bin)'/x"]}
 {"kind":"script","index":60,"decision":"nothing","words":[]}
-{"kind":"script","index":61,"decision":"nothing","words":[]}
+{"kind":"script","index":61,"decision":"reported","words":["$((1+2))xopenapi-typescript\"\\$(V)\"@1"]}
 {"kind":"script","index":62,"decision":"nothing","words":[]}
 {"kind":"script","index":63,"decision":"nothing","words":[]}
 {"kind":"script","index":64,"decision":"nothing","words":[]}
 {"kind":"script","index":65,"decision":"nothing","words":[]}
-{"kind":"script","index":66,"decision":"reported","words":["$(echo b)openapi-typescript${V}"]}
+{"kind":"script","index":66,"decision":"reported","words":["$(b)openapi-typescript${V}"]}
 {"kind":"script","index":67,"decision":"nothing","words":[]}
 {"kind":"script","index":68,"decision":"reported","words":["openapi-typescript"]}
 {"kind":"script","index":69,"decision":"nothing","words":[]}
@@ -77,8 +77,8 @@
 {"kind":"script","index":76,"decision":"nothing","words":[]}
 {"kind":"script","index":77,"decision":"nothing","words":[]}
 {"kind":"script","index":78,"decision":"nothing","words":[]}
-{"kind":"script","index":79,"decision":"reported","words":["./node_modules/.bin/openapi-typescript$(echo b)@1"]}
-{"kind":"script","index":80,"decision":"nothing","words":[]}
+{"kind":"script","index":79,"decision":"reported","words":["./node_modules/.bin/openapi-typescript$(b)@1"]}
+{"kind":"script","index":80,"decision":"reported","words":["/opt/bin/\"\\$(V)\"openapi-fetch\"$V\"/x"]}
 {"kind":"script","index":81,"decision":"reported","words":["\"openapi-typescript$(V)\""]}
 {"kind":"script","index":82,"decision":"nothing","words":[]}
 {"kind":"script","index":83,"decision":"nothing","words":[]}
@@ -89,7 +89,7 @@
 {"kind":"script","index":88,"decision":"reported","words":["${V}openapi-typescript"]}
 {"kind":"script","index":89,"decision":"nothing","words":[]}
 {"kind":"script","index":90,"decision":"nothing","words":[]}
-{"kind":"script","index":91,"decision":"reported","words":[]}
+{"kind":"script","index":91,"decision":"reported","words":["openapi-typescript@1"]}
 {"kind":"script","index":92,"decision":"nothing","words":[]}
 {"kind":"script","index":93,"decision":"nothing","words":[]}
 {"kind":"script","index":94,"decision":"nothing","words":[]}
@@ -119,7 +119,7 @@
 {"kind":"recipe","index":18,"decision":"reported","words":["/opt/bin/openapi-typescript$(strip $(MV))"]}
 {"kind":"recipe","index":19,"decision":"reported","words":["'openapi-fetch'"]}
 {"kind":"recipe","index":20,"decision":"nothing","words":[]}
-{"kind":"recipe","index":21,"decision":"reported","words":["$$(echo b)openapi-typescript"]}
+{"kind":"recipe","index":21,"decision":"reported","words":["$$(b)openapi-typescript"]}
 {"kind":"recipe","index":22,"decision":"reported","words":["'/opt/bin/$$V/openapi-typescript'"]}
 {"kind":"recipe","index":23,"decision":"nothing","words":[]}
 {"kind":"recipe","index":24,"decision":"reported","words":["$(call F,x)openapi-fetch"]}
@@ -313,7 +313,7 @@
 {"kind":"eval","index":12,"decision":"reported","words":["openapi-fetch"]}
 {"kind":"eval","index":13,"decision":"nothing","words":[]}
 {"kind":"eval","index":14,"decision":"nothing","words":[]}
-{"kind":"eval","index":15,"decision":"reported","words":["'$$$$(echo b)openapi-typescript'"]}
+{"kind":"eval","index":15,"decision":"reported","words":["'$$$$(b)openapi-typescript'"]}
 {"kind":"eval","index":16,"decision":"nothing","words":[]}
 {"kind":"eval","index":17,"decision":"nothing","words":[]}
 {"kind":"eval","index":18,"decision":"reported","words":["openapi-typescript"]}
@@ -366,11 +366,11 @@
 {"kind":"eval","index":65,"decision":"nothing","words":[]}
 {"kind":"eval","index":66,"decision":"nothing","words":[]}
 {"kind":"eval","index":67,"decision":"nothing","words":[]}
-{"kind":"eval","index":68,"decision":"reported","words":["$$$$(echo b)openapi-fetch"]}
+{"kind":"eval","index":68,"decision":"reported","words":["$$$$(b)openapi-fetch"]}
 {"kind":"eval","index":69,"decision":"nothing","words":[]}
 {"kind":"eval","index":70,"decision":"reported","words":["/opt/bin/openapi-typescript"]}
 {"kind":"eval","index":71,"decision":"reported","words":["openapi-typescript$$$$((1+2))"]}
-{"kind":"eval","index":72,"decision":"reported","words":["'$$$$(echo b)/openapi-typescript'/x"]}
+{"kind":"eval","index":72,"decision":"reported","words":["'$$$$(b)/openapi-typescript'/x"]}
 {"kind":"eval","index":73,"decision":"nothing","words":[]}
 {"kind":"eval","index":74,"decision":"nothing","words":[]}
 {"kind":"eval","index":75,"decision":"nothing","words":[]}
@@ -490,7 +490,7 @@
 {"kind":"nested","index":89,"decision":"nothing","words":[]}
 {"kind":"nested","index":90,"decision":"nothing","words":[]}
 {"kind":"nested","index":91,"decision":"reported","words":["./node_modules/.bin/\"\\$$$$$$$$(V)\"/openapi-typescript"]}
-{"kind":"nested","index":92,"decision":"reported","words":["$$$$$$$$(echo b)openapi-typescript$$$$$$$${V}"]}
+{"kind":"nested","index":92,"decision":"reported","words":["$$$$$$$$(b)openapi-typescript$$$$$$$${V}"]}
 {"kind":"nested","index":93,"decision":"nothing","words":[]}
 {"kind":"nested","index":94,"decision":"nothing","words":[]}
 {"kind":"nested","index":95,"decision":"reported","words":["\"$$$$$$$$V\"/openapi-typescript"]}
@@ -622,7 +622,7 @@
 {"kind":"just","index":21,"decision":"reported","words":["openapi-typescript"]}
 {"kind":"just","index":22,"decision":"renamed","words":[]}
 {"kind":"just","index":23,"decision":"nothing","words":[]}
-{"kind":"just","index":24,"decision":"reported","words":["$(echo b)openapi-typescript"]}
+{"kind":"just","index":24,"decision":"reported","words":["$(b)openapi-typescript"]}
 {"kind":"just","index":25,"decision":"nothing","words":[]}
 {"kind":"just","index":26,"decision":"renamed","words":[]}
 {"kind":"just","index":27,"decision":"nothing","words":[]}
@@ -647,7 +647,7 @@
 {"kind":"just","index":46,"decision":"nothing","words":[]}
 {"kind":"just","index":47,"decision":"nothing","words":[]}
 {"kind":"just","index":48,"decision":"nothing","words":[]}
-{"kind":"just","index":49,"decision":"reported","words":["$(echo b)/openapi-typescript"]}
+{"kind":"just","index":49,"decision":"reported","words":["$(b)/openapi-typescript"]}
 {"kind":"just","index":50,"decision":"nothing","words":[]}
 {"kind":"just","index":51,"decision":"nothing","words":[]}
 {"kind":"just","index":52,"decision":"nothing","words":[]}
@@ -740,7 +740,7 @@
 {"kind":"just-shebang","index":39,"decision":"reported","words":["./node_modules/.bin/openapi-typescript"]}
 {"kind":"just-shebang","index":40,"decision":"nothing","words":[]}
 {"kind":"just-shebang","index":41,"decision":"nothing","words":[]}
-{"kind":"just-shebang","index":42,"decision":"reported","words":["./node_modules/.bin/$(echo b)/openapi-typescript"]}
+{"kind":"just-shebang","index":42,"decision":"reported","words":["./node_modules/.bin/$(b)/openapi-typescript"]}
 {"kind":"just-shebang","index":43,"decision":"reported","words":["openapi-typescript"]}
 {"kind":"just-shebang","index":44,"decision":"reported","words":["openapi-fetch@1"]}
 {"kind":"just-shebang","index":45,"decision":"nothing","words":[]}
@@ -796,5 +796,5 @@
 {"kind":"just-shebang","index":95,"decision":"reported","words":["'openapi-fetch'@1"]}
 {"kind":"just-shebang","index":96,"decision":"nothing","words":[]}
 {"kind":"just-shebang","index":97,"decision":"nothing","words":[]}
-{"kind":"just-shebang","index":98,"decision":"reported","words":["\"$(echo b)/openapi-typescript\"","$(echo b)/openapi-typescript"]}
+{"kind":"just-shebang","index":98,"decision":"reported","words":["\"$(b)/openapi-typescript\"","$(b)/openapi-typescript"]}
 {"kind":"just-shebang","index":99,"decision":"reported","words":["openapi-fetch{{JV}}@1"]}

@@ -83,7 +83,8 @@ export const FUZZ_EXPANSIONS = [
   "$(npm bin)",
   "$((1+2))",
   "$V",
-  "$(echo b)",
+  // The oracle's `b` writes a marker; bash's own `echo` writes what it writes.
+  "$(b)",
   // A quote ends a parameter's name: the name glued after it is still part of the program.
   '"$V"',
   "$V''",
@@ -106,7 +107,7 @@ export const NOISE_LINES = [
   "echo don't",
   'echo a$(echo "(")',
   'echo ")"',
-  "echo $(echo b)",
+  "echo $(b)",
   "foo `echo x` 'a;b'",
   'sh -c "foo $(echo (x))"',
   `echo \${V:-(}`,
@@ -177,8 +178,9 @@ export const SCRIPT_LINE_WRAPPERS = [
   "time -p CMD",
   "coproc CMD; wait",
   "function f ( CMD ); f",
-  // The text that echo or printf writes into a second shell, which parses it again. The fuzz
-  // oracle's `echo` writes a marker, so the printf forms are the ones it checks.
+  // The text that echo or printf writes into a second shell, which parses it again: the
+  // sinks (a pipe into a shell, a substitution that eval or a shell runs, a variable that eval
+  // runs) and the producers, modelled or unread (escapes, a group, a program it does not know).
   "eval \"$(printf '%s ' CMD)\"",
   "eval $(printf '%s ' CMD)",
   "sh -c \"$(printf '%s ' CMD)\"",
@@ -186,6 +188,19 @@ export const SCRIPT_LINE_WRAPPERS = [
   "printf '%s ' CMD | sh",
   'eval "$(echo CMD)"',
   "echo CMD | bash",
+  "printf '%b ' CMD | sh",
+  "printf -v x '%s ' CMD; eval \"$x\"",
+  "{ echo CMD; } | sh",
+  "(echo CMD) | sh",
+  "echo CMD | tee /dev/null | sh",
+  "echo CMD | sudo sh",
+  "echo CMD | env sh -s",
+  "/bin/echo CMD | sh",
+  'eval "$(echo CMD | cat)"',
+  'sh <<< "$(echo CMD)"',
+  "sh < <(echo CMD)",
+  "echo -e CMD | sh",
+  "echo -E CMD | sh",
 ];
 /** Structures of several lines of a shell script around the generator command. */
 export const SCRIPT_BLOCK_WRAPPERS = [

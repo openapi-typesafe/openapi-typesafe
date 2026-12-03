@@ -3,6 +3,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:f
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { EXPANSION_MASK } from "../../src/domain/expansion-masks.js";
+import { SECOND_SHELL_STUBS } from "./second-shell-oracle.js";
 import type { FuzzCase } from "./shell-fuzz.js";
 import { GENERATOR } from "./shell-grammar.js";
 
@@ -38,18 +39,17 @@ export interface Oracle {
 
 /**
  * The functions of the oracle's shell: the launchers report the program they would run on fd 3,
- * a `-c` shell runs its text and a piped `sh` its input, and the commands that substitutions run,
- * and the variables they read, give a marker between `%`, so an expansion is seen in the program
- * it is part of.
+ * the second shells run their text or input (second-shell-oracle.ts), bash's own `echo` and
+ * `printf` write what they write, and the commands that substitutions run, and the variables
+ * they read, give a marker between `%`, so an expansion is seen in the program it is part of.
  */
 const PREAMBLE = [
   'ran() { printf "\\nRAN %s\\n" "$1" >&3; }',
   'npx() { ran "$1"; }',
   'pnpm() { [ "$1" = exec ] && shift; ran "$1"; }',
   'chronic() { "$@"; }',
-  'sh() { if [ "$1" = -c ]; then eval "$2"; else eval "$(cat)"; fi; }',
-  'foo() { :; }; bar() { :; }; echo() { printf "%%e%%\\n"; }',
-  'cat() { local l; while IFS= read -r l || [ -n "$l" ]; do printf "%s\\n" "$l"; done; }',
+  ...SECOND_SHELL_STUBS,
+  "foo() { :; }; bar() { :; }; b() { printf %%b%%; }",
   "v() { printf %%v%%; }; V() { printf %%V%%; }; npm() { printf %%npm%%; }",
   "V=%pV%",
 ].join("\n");

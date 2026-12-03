@@ -135,12 +135,16 @@ export const KNOWN_REGRESSIONS: readonly KnownRegression[] = [
     name: "known regression (step 4): a name glued to an expansion under an expanded folder",
     rootCause:
       "the old make reader finds glue by searching the word's text back from the name to a " +
-      "`/`, and a folder that an expansion gives (`.bin/$V/`, `/opt/bin/$((1+2))/`) ends " +
-      "that search, so `./node_modules/.bin/$V/openapi-typescript$(MV)` is neither renamed " +
-      "nor reported; parts fix it",
+      "`/`, and a folder that an expansion gives (`.bin/$V/`, `/opt/bin/$((1+2))/`, " +
+      "`.bin/$(strip $(MV))/`) ends that search, so " +
+      "`./node_modules/.bin/$V/openapi-typescript$(MV)` is neither renamed nor reported; " +
+      "parts fix it",
     step: 4,
     kinds: MAKE_KINDS,
-    isAbout: anyLine(/bin\/\$+(?:\{?\w+\}?|\(\(\d\+\d\)\))\/openapi-[\w-]*"?\$+[({]?\w/),
+    // The folder is a variable, arithmetic, or a make function call (`$(strip $(MV))`).
+    isAbout: anyLine(
+      /bin\/\$+(?:\{?\w+\}?|\(\(\d\+\d\)\)|\(\w+ [^/\n]*\))\/openapi-[\w-]*"?\$+[({]?\w/,
+    ),
     witness: fuzzWitness(
       "define",
       { generator: 'pnpm exec "./node_modules/.bin/$V/openapi-typescript$(MV)" a.yaml -it' },
