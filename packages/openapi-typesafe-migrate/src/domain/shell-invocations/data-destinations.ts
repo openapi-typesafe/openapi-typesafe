@@ -34,16 +34,25 @@ export const functionErrorKey = (name: string): string => `function-error:${name
 export const variableKey = (name: string): string => `variable:${name}`;
 
 const QUOTES_RE = /["']/g;
-const GIT_FOLDER = ".git";
 /**
- * Files that a program reads on its own, as config or hooks, without the script naming them to
- * it: a text written there may run though no command of the script runs the file.
- * - `.git/…`: hooks run on `git commit`, and `.git/config` sets pagers, diff drivers, aliases.
+ * Folders whose files a program reads on its own: `.git/…` (hooks run on `git commit`, and
+ * `.git/config` sets pagers, diff drivers, aliases) and `.husky/…` (the hooks folder that husky
+ * sets as `core.hooksPath`).
+ */
+const IMPLICIT_FOLDERS: ReadonlySet<string> = new Set([".git", ".husky"]);
+/**
+ * Files that a program reads on its own, as config, hooks or recipes, without the script naming
+ * them to it: a text written there may run though no command of the script runs the file. The
+ * readers of the Source's own Makefile or package.json never see what the script writes there.
  * - `.gitattributes`, `.gitconfig`: diff and merge drivers and filters that git runs.
  * - `.npmrc`: `script-shell` and `node-options`, which npm uses for every script.
- * - `.bashrc`, `.bash_profile`, `.profile`, `.zshrc`: what a login or interactive shell sources.
+ * - `.bashrc`, `.bash_profile`, `.bash_login`, `.profile`, `.zshrc`, `.zshenv`, `.zprofile`:
+ *   what a login, an interactive or any zsh shell sources.
  * - `.envrc`: what direnv runs when the folder is entered.
- * A Makefile or package.json that the script writes is read by the readers of those files.
+ * - `Makefile`, `makefile`, `GNUmakefile`: the recipes that `make` runs with no `-f`.
+ * - `package.json`: the scripts that `npm run`, `npm test` and install hooks run.
+ * - `justfile`, `Justfile`, `.justfile`, `Taskfile.yml`, `Taskfile.yaml`: what `just` and
+ *   `task` run with no file named.
  */
 const IMPLICIT_FILES: ReadonlySet<string> = new Set([
   ".gitattributes",
@@ -51,15 +60,31 @@ const IMPLICIT_FILES: ReadonlySet<string> = new Set([
   ".npmrc",
   ".bashrc",
   ".bash_profile",
+  ".bash_login",
   ".profile",
   ".zshrc",
+  ".zshenv",
+  ".zprofile",
   ".envrc",
+  "Makefile",
+  "makefile",
+  "GNUmakefile",
+  "package.json",
+  "justfile",
+  "Justfile",
+  ".justfile",
+  "Taskfile.yml",
+  "Taskfile.yaml",
 ]);
 
 /** Whether a file key names a file that a program reads on its own, as config or hooks. */
 export function isImplicitlyRead(key: string): boolean {
   const segments = key.slice(FILE_PREFIX.length).split(PATH_SEPARATOR);
-  return segments.includes(GIT_FOLDER) || IMPLICIT_FILES.has(segments.at(-1) ?? "");
+  // A `.git` file names the folder git reads instead (`gitdir: …`), so it counts too.
+  return (
+    segments.some((segment) => IMPLICIT_FOLDERS.has(segment)) ||
+    IMPLICIT_FILES.has(segments.at(-1) ?? "")
+  );
 }
 const HERE_RE = /^(?:\.\/)+/;
 /** Where the output of a command goes that a consumer of the kind `kind` reads. */
@@ -184,8 +209,43 @@ export function runFileKeys(
       runFileKeys(words.slice(index + 1, runs[at + 1]), [], source),
     );
   }
+  if (baseName(word.value) === GIT) {
+    return hooksFolderKeys(words.slice(program + 1));
+  }
   return word.value.includes(PATH_SEPARATOR) ? [runKey(word.raw, word.value)] : [];
 }
+
+/**
+ * The files that git runs as hooks from a folder a command sets (`git config core.hooksPath D`,
+ * `git -c core.hooksPath=D …`): every file under it, as a key that ends in `*`.
+ */
+function hooksFolderKeys(after: ShellCommand): string[] {
+  return after.flatMap((word, index) => {
+    const value = word.value.toLowerCase();
+    const next = after[index + 1];
+    if (value === HOOKS_PATH && next !== undefined) {
+      return [folderKey(next.raw, next.value)];
+    }
+    const isSet = value.startsWith(`${HOOKS_PATH}=`);
+    return isSet ? [folderKey(word.raw, word.value.slice(HOOKS_PATH.length + 1))] : [];
+  });
+}
+
+/** The key of every file under a folder: every file written when the word is not plain. */
+function folderKey(raw: string, value: string): string {
+  if (UNPLAIN_RE.test(raw)) {
+    return EVERY_FILE;
+  }
+  let folder = fileKey(value);
+  while (folder.endsWith(PATH_SEPARATOR)) {
+    folder = folder.slice(0, -1);
+  }
+  return `${folder}${PATH_SEPARATOR}*`;
+}
+
+const GIT = "git";
+/** The config key of git's hooks folder, which git reads in any case. */
+const HOOKS_PATH = "core.hookspath";
 
 /** A copy or move of one file to another: `cp F G`, `mv F G`; none with options or folders. */
 export function fileCopy(words: ShellCommand): { from: string; to: string } | undefined {

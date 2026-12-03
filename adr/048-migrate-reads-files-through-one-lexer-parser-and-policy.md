@@ -158,12 +158,14 @@ last of them, and the step table names that step.
    The destination analysis may only conclude "safe" when it is certain. Any uncertainty (a
    conflict, an unknown, a file that a program may read on its own) means "not proven safe",
    so a step; each case follows this rule, not a special case of its own:
-   - A file that a program reads on its own as config or hooks runs what is written to it,
-     though no command names it: any path under `.git/`, `.gitattributes`, `.gitconfig`,
-     `.npmrc`, `.bashrc`, `.bash_profile`, `.profile`, `.zshrc`, `.envrc` (the list and the
-     reason for each are in `data-destinations.ts`). The program reads it as config, not as a
-     script, so every old name written there gets a step. A Makefile or `package.json` that
-     the script writes is read by the readers of those files.
+   - A file that a program reads on its own as config, hooks or recipes runs what is written
+     to it, though no command names it: any path under `.git/` or `.husky/`, `.gitattributes`,
+     `.gitconfig`, `.npmrc`, the startup files of bash and zsh, `.envrc`, `Makefile`,
+     `makefile`, `GNUmakefile`, `package.json`, a justfile and a Taskfile (the list and the
+     reason for each are in `data-destinations.ts`), and every file under a folder that the
+     script sets as `core.hooksPath`. The program reads it as config, not as a script, so
+     every old name written there gets a step. The readers of the Source's own Makefile or
+     `package.json` never see what the script writes there.
    - A process substitution is never a plain file: `tee >(sh)` sends its input to `sh`, and
      the text of `<(writer)` goes where the program that reads it gives its input
      (`cat <(…) | sh` runs it, `wc -l <(…)` drops it).
@@ -174,7 +176,9 @@ last of them, and the step table names that step.
      functions and commands around a command change in bash's order, from the outside in:
      `{ echo "$x" >&2; } 2>&1 | sh` and `f 2>&1 | sh` or `f |& sh` (a body that writes to its
      error) run `$x`, while `{ echo "$x"; } 2>&1 >/dev/null | sh` and
-     `>/dev/null 2>&1 | sh` do not. A descriptor of its own (`>&3`) may lead anywhere.
+     `>/dev/null 2>&1 | sh` do not. `<>` writes as `>` does (on the input when no number is
+     given), and `{fd}>` opens a new descriptor that leaves the output alone. A descriptor of
+     its own (`>&3`, `> /dev/fd/3`, `> /dev/stdin`) may lead anywhere.
    Every other place in the Source that names the variable, file or function is
    not proven safe, so it gives the step: `cd`, `mv` of a folder, a variable program or file
    name (`$g | sh`, `F=g.sh; sh "$F"`), `trap`, `${!n}`, `${y:=…}`, `${x%…}`, an array copy,

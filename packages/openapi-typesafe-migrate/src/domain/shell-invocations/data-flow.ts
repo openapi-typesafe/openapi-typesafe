@@ -1,10 +1,4 @@
-import {
-  type Destination,
-  EVERY_FILE,
-  isImplicitlyRead,
-  NONE,
-  OUTPUT,
-} from "./data-destinations.js";
+import { type Destination, isImplicitlyRead, NONE, OUTPUT } from "./data-destinations.js";
 import type { Descriptors } from "./descriptors.js";
 import type { Written } from "./producer-texts.js";
 import type { ScriptSpan, ScriptText } from "./script-text.js";
@@ -46,6 +40,7 @@ export interface DataFlow {
 }
 
 const FILE = "file:";
+const ANY = "*";
 
 export const emptyFlow = (): DataFlow => ({
   keyed: [],
@@ -64,8 +59,11 @@ function runsNow(reader: DataReader, isInRunHole: (place: ScriptSpan) => boolean
 export function liveKeys(flow: DataFlow, isInRunHole: (place: ScriptSpan) => boolean): Set<string> {
   const pending = [...flow.runKeys];
   // A file that a program reads on its own runs though no command of the script names it.
-  const files = fileKeys(flow);
-  pending.push(...(pending.includes(EVERY_FILE) ? files : files.filter(isImplicitlyRead)));
+  // A key that ends in `*` runs every file under its folder (`file:*` every file written).
+  const folders = flow.runKeys.flatMap((key) => (key.endsWith(ANY) ? [key.slice(0, -1)] : []));
+  const isRun = (key: string): boolean =>
+    isImplicitlyRead(key) || folders.some((folder) => key.startsWith(folder));
+  pending.push(...fileKeys(flow).filter(isRun));
   for (const reader of flow.readers) {
     if (reader.destination.kind !== "key" && runsNow(reader, isInRunHole)) {
       pending.push(reader.key);

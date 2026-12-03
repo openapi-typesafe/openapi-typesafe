@@ -14,7 +14,14 @@ export interface Descriptors {
   readonly err: Destination;
 }
 
-const OUTPUT_OPERATORS: ReadonlySet<string> = new Set([">", ">>", ">|"]);
+/** The operators that send a descriptor somewhere: `<>` opens a file to read and to write. */
+const READ_WRITE = "<>";
+const OUTPUT_OPERATORS: ReadonlySet<string> = new Set([">", ">>", ">|", READ_WRITE]);
+const INPUT = "0";
+const NAMED = "{}";
+const NAME_CLOSE = "}";
+/** A descriptor by number in `/dev/fd/N`: one other than the output or the error may run. */
+const DESCRIPTOR_FILE_RE = /^\/(?:dev|proc\/self)\/fd\/\d+$/;
 const BOTH_OPERATORS: ReadonlySet<string> = new Set(["&>", "&>>"]);
 const DUPLICATE = ">&";
 const OUT = "1";
@@ -22,8 +29,10 @@ const ERR = "2";
 const CLOSED = "-";
 /** The files where output reaches no program. */
 const DROPPED_FILES: ReadonlySet<string> = new Set(["/dev/null", "/dev/tty"]);
-const OUT_FILES: ReadonlySet<string> = new Set(["/dev/stdout", "/dev/fd/1"]);
-const ERR_FILES: ReadonlySet<string> = new Set(["/dev/stderr", "/dev/fd/2"]);
+const OUT_FILES: ReadonlySet<string> = new Set(["/dev/stdout", "/dev/fd/1", "/proc/self/fd/1"]);
+const ERR_FILES: ReadonlySet<string> = new Set(["/dev/stderr", "/dev/fd/2", "/proc/self/fd/2"]);
+/** The input, which a write may reach when `<>` opened it on a file or a pipe. */
+const STDIN = "/dev/stdin";
 const QUOTES_RE = /["']/g;
 const BLANK_RE = /[ \t]/;
 const DIGIT_RE = /\d/;
@@ -38,11 +47,16 @@ function descriptorOf(source: string, redirect: Redirect): string {
     at -= 1;
   }
   const end = at - redirect.operator.length;
+  if (source[end - 1] === NAME_CLOSE) {
+    // `{fd}>F` opens a new descriptor and names it: neither the output nor the error.
+    return NAMED;
+  }
   let start = end;
   while (start > 0 && DIGIT_RE.test(source[start - 1] ?? "")) {
     start -= 1;
   }
-  return start === end ? OUT : source.slice(start, end);
+  const fallback = redirect.operator === READ_WRITE ? INPUT : OUT;
+  return start === end ? fallback : source.slice(start, end);
 }
 
 /** Where one redirection sends what it gets, given where the two descriptors go before it. */
@@ -61,6 +75,9 @@ function targetOf(source: string, redirect: Redirect, table: Descriptors): Desti
   }
   if (ERR_FILES.has(name)) {
     return table.err;
+  }
+  if (DESCRIPTOR_FILE_RE.test(name) || name === STDIN) {
+    return RUN;
   }
   return DROPPED_FILES.has(name) ? NONE : { kind: "key", key: fileKey(text) };
 }

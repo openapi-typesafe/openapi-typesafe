@@ -43,13 +43,26 @@ interface MakeRun {
   readonly env: NodeJS.ProcessEnv;
 }
 
-const runMake = (run: MakeRun, args: readonly string[]) =>
-  spawnSync(run.make, ["-f", run.file, ...args], {
+/**
+ * One run of make. A run that the timeout stops is a failure of its own, never "unknown": the
+ * machine, not the Makefile, decided it. A crash of make (a signal of its own, as some
+ * recursive fixtures give) is make's answer on the file: it stays "unknown".
+ */
+function runMake(run: MakeRun, args: readonly string[]) {
+  const result = spawnSync(run.make, ["-f", run.file, ...args], {
     cwd: run.folder,
     encoding: "utf8",
     env: run.env,
     timeout: MAKE_TIMEOUT_MS,
   });
+  const code = (result.error as NodeJS.ErrnoException | undefined)?.code;
+  if (code === TIMED_OUT) {
+    throw new Error(`make ${args.join(" ")} on ${run.file} took over ${MAKE_TIMEOUT_MS} ms`);
+  }
+  return result;
+}
+
+const TIMED_OUT = "ETIMEDOUT";
 
 /** The targets of the Makefile: make's database (`make -p`) and the rule lines of its text. */
 function targetsOf(run: MakeRun, text: string): string[] {

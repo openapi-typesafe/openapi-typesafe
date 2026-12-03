@@ -6,6 +6,7 @@ import { makeVerdict } from "../support/make-generator-oracle.js";
 import {
   MAKE_ENVIRONMENT_GAPS,
   MAKE_FALSE_POSITIVES,
+  MAKE_STOPPING_GAPS,
   MAKE_UNKNOWN_LOSSES,
   MAKE_UNVERIFIED_GAINS,
 } from "../support/make-oracle-cases.js";
@@ -124,7 +125,18 @@ describe("the fixture Makefile changes, as GNU make sorts them", () => {
   }, (context) => {
     const verdicts = verdictsOf(makeFor(context), MAKE_ENVIRONMENT_GAPS);
 
-    expect(verdicts.filter((line) => !/: (?:does not run|unknown) \/ runs$/.test(line))).toEqual(
+    // A clean run reads the whole file and runs no generator, but where make stops for a
+    // listed reason (MAKE_STOPPING_GAPS), and only there.
+    const isExpected = (line: string): boolean => {
+      const key = line.slice(0, line.indexOf(":"));
+      const clean = MAKE_STOPPING_GAPS.has(key) ? "unknown" : "does not run";
+      return line === `${key}: ${clean} / runs`;
+    };
+    expect(verdicts.filter((line) => !isExpected(line))).toEqual([]);
+  });
+
+  it("lists as stopping only environment gaps", () => {
+    expect([...MAKE_STOPPING_GAPS.keys()].filter((key) => !MAKE_ENVIRONMENT_GAPS.has(key))).toEqual(
       [],
     );
   });

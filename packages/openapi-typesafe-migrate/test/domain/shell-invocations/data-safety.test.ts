@@ -109,6 +109,12 @@ describe("the files a command runs as a script", () => {
     ["cat < g.sh", []],
     ["> g.sh", []],
     ["sh g*.sh", [EVERY_FILE]],
+    // git runs every file of the folder it is told holds its hooks.
+    ["git config core.hooksPath ./hooks//", ["file:hooks/*"]],
+    ["git -c core.hookspath=.husky commit", ["file:.husky/*"]],
+    ['git config core.hooksPath "$D"', [EVERY_FILE]],
+    ["git config core.hooksPath", []],
+    ["git log core.hooksPath.txt", []],
     ['sh "$f"', [EVERY_FILE]],
     ["source ~/g.sh", [EVERY_FILE]],
     ['bash < "$f"', [EVERY_FILE]],

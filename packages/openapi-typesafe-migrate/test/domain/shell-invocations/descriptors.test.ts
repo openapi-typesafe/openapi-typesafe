@@ -52,6 +52,14 @@ describe("the descriptors after a command's redirections", () => {
     ["a > >(sh)", { out: RUN, err: NONE }],
     ["a 3> g.sh < in.txt", START],
     ["a 2 > g.sh", { out: file("g.sh"), err: NONE }],
+    ["a 1<> g.sh", { out: file("g.sh"), err: NONE }],
+    ["a <> g.sh", START],
+    ["a <> g.sh >&0", { out: RUN, err: NONE }],
+    ["a {fd}>/dev/null", START],
+    ["a {fd}>/dev/null >&$fd", { out: RUN, err: NONE }],
+    ["a > /dev/fd/3", { out: RUN, err: NONE }],
+    ["a > /proc/self/fd/1 2> /proc/self/fd/9", { out: PIPE, err: RUN }],
+    ["a > /dev/stdin", { out: RUN, err: NONE }],
   ] as const)("sends the output and the error of %j to %j", ([text, table]) => {
     expect(tableOf(text)).toEqual(table);
   });
@@ -83,7 +91,14 @@ describe("the files that a program reads on its own", () => {
     [".envrc", true],
     ["notes/.git.txt", false],
     ["gitconfig.md", false],
-    ["Makefile", false],
+    ["Makefile", true],
+    ["sub/GNUmakefile", true],
+    ["package.json", true],
+    ["Taskfile.yml", true],
+    [".husky/pre-commit", true],
+    [".zshenv", true],
+    ["Makefile.md", false],
+    ["husky/pre-commit", false],
   ] as const)("finds that %j is read on its own: %j", ([name, isRead]) => {
     expect(isImplicitlyRead(fileKey(name))).toBe(isRead);
   });
