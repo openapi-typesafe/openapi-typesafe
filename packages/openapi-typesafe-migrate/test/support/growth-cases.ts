@@ -117,6 +117,16 @@ function readOneVariableAtEachAssignment(size: number): number {
   return migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES).manualSteps.length;
 }
 
+/**
+ * Calls nested in each other around a generator (`$(if a,$(if a,…))`). Each level once read its
+ * body again from a copy, a square sum of the body lengths: 4000 levels took 2 s.
+ */
+function migrateNestedCalls(size: number): number {
+  const open = ["$", "(if a,"].join("");
+  const text = `X := ${open.repeat(size)}npx openapi-typescript a.yaml${")".repeat(size)}\n`;
+  return migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES).manualSteps.length;
+}
+
 /** A Makefile without comments: a search for `#` to the end of the text at each line. */
 function readLinesWithoutComments(size: number): number {
   const text = numbered(size, (index) => `B${index} = x\n`).join("");
@@ -350,6 +360,7 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
     run: readOneVariableAtEachAssignment,
   },
   "lines without comments": { base: 10_000, run: readLinesWithoutComments },
+  "make calls nested in each other": { base: 2000, run: migrateNestedCalls },
   "includes after an eval call": { base: 125, run: planEvalIncludes },
   "includes of 200 lines each": { base: 5, run: migrateManyIncludes },
   // V8 counts fewer blocks per link at small sizes (7 at 2,000 links, 11 at 4,000, 13 at

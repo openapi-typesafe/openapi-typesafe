@@ -32,18 +32,27 @@ interface Expansion {
  * all openers in one pass: one left open is no expansion, and it is not scanned again.
  */
 function expansionsOf(text: string): Expansion[] {
-  const closes = referenceCloses(text);
+  return expansionsIn(text, referenceCloses(text), { start: 0, end: text.length });
+}
+
+/**
+ * The expansions directly inside `range` of `text`, by the closes of the whole text. A body of
+ * an expansion holds the closes of its own openers (a close pops the opener pushed last), so
+ * they are the closes that the body alone gives, and each level is scanned once.
+ */
+function expansionsIn(
+  text: string,
+  closes: ReadonlyMap<number, number>,
+  range: Expansion,
+): Expansion[] {
   const found: Expansion[] = [];
-  for (let index = text.indexOf(DOLLAR); index !== -1; index = text.indexOf(DOLLAR, index + 1)) {
-    if (text[index + 1] === DOLLAR) {
-      index++;
-      continue;
-    }
-    const end = closes.get(index + 1);
+  for (let index = text.indexOf(DOLLAR, range.start); index !== -1 && index < range.end; ) {
+    const end = text[index + 1] === DOLLAR ? undefined : closes.get(index + 1);
     if (end !== undefined) {
       found.push({ start: index, end });
-      index = end - 1;
     }
+    const next = end ?? (text[index + 1] === DOLLAR ? index + 2 : index + 1);
+    index = text.indexOf(DOLLAR, next);
   }
   return found;
 }
@@ -109,17 +118,21 @@ function maskedRange(text: string, range: TextRange, calls: readonly FunctionCal
  */
 export function functionArguments(text: string, name: string, offset = 0): FunctionCall[] {
   const found: FunctionCall[] = [];
-  // Calls nest as deep as the text: an explicit stack of the texts to read, not the call stack.
-  const pending = [{ text, offset }];
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const inner: { text: string; offset: number }[] = [];
-    for (const { start, end } of expansionsOf(next.text)) {
-      const head = FUNCTION_HEAD_RE.exec(next.text.slice(start, end));
-      const call = { start: next.offset + start, end: next.offset + end };
-      if (head?.[1] === name) {
-        found.push({ start: call.start + head[0].length, end: call.end - 1, call });
+  const closes = referenceCloses(text);
+  const head = new RegExp(FUNCTION_HEAD_PATTERN, "y");
+  // Calls nest as deep as the text: an explicit stack of the bodies to read, not the call stack,
+  // each read by its place in the text, never copied.
+  const pending: Expansion[] = [{ start: 0, end: text.length }];
+  for (let range = pending.pop(); range !== undefined; range = pending.pop()) {
+    const inner: Expansion[] = [];
+    for (const { start, end } of expansionsIn(text, closes, range)) {
+      head.lastIndex = start;
+      const written = head.exec(text);
+      const call = { start: offset + start, end: offset + end };
+      if (written?.[1] === name && head.lastIndex <= end) {
+        found.push({ start: call.start + written[0].length, end: call.end - 1, call });
       } else {
-        inner.push({ text: next.text.slice(start + 2, end - 1), offset: call.start + 2 });
+        inner.push({ start: start + 2, end: end - 1 });
       }
     }
     pending.push(...inner.reverse());
@@ -144,7 +157,8 @@ const WHOLE_TEXT_FUNCTIONS: ReadonlySet<string> = new Set(["strip"]);
  * The head of a function call: `$(`, the function's name and the blanks after it. GNU make names
  * some functions with a hyphen (`filter-out`).
  */
-const FUNCTION_HEAD_RE = /^\$[({]([a-z]+(?:-[a-z]+)*)[ \t]+/;
+const FUNCTION_HEAD_PATTERN = "\\$[({]([a-z]+(?:-[a-z]+)*)[ \\t]+";
+const FUNCTION_HEAD_RE = new RegExp(`^${FUNCTION_HEAD_PATTERN}`);
 /** The function whose argument make reads as Makefile text (make-evaluations.ts). */
 export const EVAL = "eval";
 const OPENING: ReadonlySet<string> = new Set(["(", "{"]);
