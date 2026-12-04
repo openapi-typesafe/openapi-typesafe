@@ -138,7 +138,7 @@ describe("AZURE_PARAMETERS", () => {
     const text = `./parameters.sh ${dollar("{{ parameters.gen }}")}`;
 
     expect(AZURE_PARAMETERS.asExpressions(text)).toBe(
-      `./parameters.sh ${dollar("{{     inputs.gen }}")}`,
+      `./parameters.sh ${dollar("{{ inputs.gen }}")}`,
     );
   });
 

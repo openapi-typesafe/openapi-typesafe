@@ -10,7 +10,7 @@ import { itemName } from "./yaml-list-items.js";
  * value into a command before the shell runs, so its default is command text, and a reference
  * to it gives the default when the caller passes none. Each kind's references are read as the
  * workflow expressions of input-defaults.ts: `$[[ inputs.gen ]]` and `<< parameters.gen >>` as
- * `${{ inputs.gen }}`, with the offsets kept.
+ * `${{ inputs.gen }}`.
  */
 export interface YamlParameters {
   /** The name of the parameter whose default `strings[index]` is, or undefined. */
@@ -72,10 +72,12 @@ const CIRCLECI_PARAMETER_RE =
   /<<[ \t]*(?:pipeline\.)?parameters\.([A-Za-z_][A-Za-z0-9_-]*)[ \t]*>>/g;
 const EXPRESSION_CLOSE = "}}";
 
-/** A CircleCI parameter reference as `${{ inputs.NAME }}`, padded inside to its length. */
-const asInputExpression = (written: string, name: string): string =>
-  `${EXPRESSION_OPEN} ${INPUTS_KEY}.${name}`.padEnd(written.length - EXPRESSION_CLOSE.length, " ") +
-  EXPRESSION_CLOSE;
+/**
+ * A CircleCI parameter reference as `${{ inputs.NAME }}`. The text is only looked up (a word that
+ * a reference makes, a variable's value), never placed, so it need not keep its length.
+ */
+const asInputExpression = (_written: string, name: string): string =>
+  `${EXPRESSION_OPEN} ${INPUTS_KEY}.${name} ${EXPRESSION_CLOSE}`;
 
 /** CircleCI `parameters` of a job, a command, an executor or the pipeline, with defaults. */
 export const CIRCLECI_PARAMETERS: YamlParameters = {
@@ -90,8 +92,6 @@ export const CIRCLECI_PARAMETERS: YamlParameters = {
 
 /** `parameters` before `.NAME` or `['NAME']` in an expression, not as part of a longer name. */
 const AZURE_PARAMETERS_RE = /(?<![\w.-])parameters(?=\.|\[)/g;
-/** `inputs` padded before to the length of `parameters`, so the name after it keeps its place. */
-const AZURE_AS_INPUTS = INPUTS_KEY.padStart(PARAMETERS_KEY.length, " ");
 
 /** Azure Pipelines template `parameters`: a list of `- name: … / default: …` items. */
 export const AZURE_PARAMETERS: YamlParameters = {
@@ -101,7 +101,7 @@ export const AZURE_PARAMETERS: YamlParameters = {
     return isDefault ? itemName(strings, index) : undefined;
   },
   asExpressions: (text) =>
-    mapExpressions(text, (expression) => expression.replace(AZURE_PARAMETERS_RE, AZURE_AS_INPUTS)),
+    mapExpressions(text, (expression) => expression.replace(AZURE_PARAMETERS_RE, INPUTS_KEY)),
   // Azure writes its parameters in `${{ }}` expressions, which are holes of every file.
   references: NO_REFERENCES,
 };
