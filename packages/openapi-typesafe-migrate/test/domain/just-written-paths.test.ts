@@ -51,6 +51,15 @@ describe("recipeWrittenPaths", () => {
     expect(pathsOf(text, "file:{{d}}{{f}}{{d}}")).toEqual(["file:{{d}}{{f}}{{d}}"]);
   });
 
+  it.each([
+    ["a call on the last line", 'write f:\n    x\nr: (write "a.sh")', ["file:a.sh"]],
+    ["a call that never closes", 'write f:\n    x\nr: (write "a.sh"\n', ["file:a.sh"]],
+    ["a call of an unknown recipe", 'write f:\n    x\nr: (other "a.sh")\n', ["file:{{f}}"]],
+    ["more arguments than parameters", 'write f:\n    x\nr: (write "a" "b")\n', ["file:a"]],
+  ])("recipeWrittenPaths reads %s for the first recipe", (_, text, expected) => {
+    expect(recipeWrittenPaths(text, recipeHeaders(text))(0)("file:{{f}}")).toEqual(expected);
+  });
+
   it("recipeWrittenPaths reads the recipe whose header starts at the offset", () => {
     const text = 'write f="a.sh":\n    x\n';
 

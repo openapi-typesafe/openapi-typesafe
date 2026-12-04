@@ -155,6 +155,7 @@ describe("migrateDockerfile and the paths that a copy from a stage maps", () => 
     ],
     ["the folder that a path with a slash names", "COPY --from=a /w/gen.sh /opt/\nRUN sh /opt\n"],
     ["a copy of one word", "COPY --from=a /w/gen.sh\nRUN sh /w/gen.sh\n"],
+    ["a copy of no paths", "COPY --from=a\nCOPY\nRUN sh /w/gen.sh\n"],
     ["an exec form with a word that is no string", 'COPY --from=a ["/w/gen.sh", 1]\nRUN echo\n'],
     [
       "a file of a stage that a copy of several leaves",
