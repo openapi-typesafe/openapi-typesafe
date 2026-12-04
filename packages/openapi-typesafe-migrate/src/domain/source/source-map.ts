@@ -148,6 +148,11 @@ export function sourceSpan(map: SourceMap, derived: Span): Span | undefined {
 export function composeMaps(outer: SourceMap, inner: SourceMap): SourceMap {
   const runs: MapRun[] = [];
   for (const run of inner.runs) {
+    if (run.length === 0) {
+      // The run of an empty text keeps its place (DerivedTextBuilder), so it keeps it here too.
+      runs.push({ derived: run.derived, source: sourceOffset(outer, run.source), length: 0 });
+      continue;
+    }
     let index = runIndexAt(outer, run.source);
     for (let done = 0; done < run.length; index += 1) {
       const piece = outer.runs[index] as MapRun;

@@ -147,6 +147,8 @@ export const NOISE_BLOCKS = [
   "cat <<'EOF'\nDon't ( $(\nEOF",
   'cat <<-EOF\n\techo ")" `\n\tEOF',
   'echo "$(cat <<EOF\n)\nEOF\n)"',
+  // An empty body is a derived text of no characters; it must still have a place.
+  "cat <<EOF\nEOF",
 ];
 
 /** The structures around the generator command `CMD` that one line holds. */

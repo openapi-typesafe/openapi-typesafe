@@ -233,7 +233,7 @@
 {"kind":"oneshell","index":32,"decision":"reported","words":["openapi-fetch@1"]}
 {"kind":"oneshell","index":33,"decision":"reported","words":["/opt/bin/openapi-typescript"]}
 {"kind":"oneshell","index":34,"decision":"nothing","words":[]}
-{"kind":"oneshell","index":35,"decision":"reported","words":["openapi-fetch"]}
+{"kind":"oneshell","index":35,"decision":"nothing","words":[]}
 {"kind":"oneshell","index":36,"decision":"nothing","words":[]}
 {"kind":"oneshell","index":37,"decision":"nothing","words":[]}
 {"kind":"oneshell","index":38,"decision":"nothing","words":[]}
@@ -724,7 +724,7 @@
 {"kind":"just-shebang","index":23,"decision":"nothing","words":[]}
 {"kind":"just-shebang","index":24,"decision":"nothing","words":[]}
 {"kind":"just-shebang","index":25,"decision":"nothing","words":[]}
-{"kind":"just-shebang","index":26,"decision":"reported","words":["openapi-fetch"]}
+{"kind":"just-shebang","index":26,"decision":"nothing","words":[]}
 {"kind":"just-shebang","index":27,"decision":"renamed","words":[]}
 {"kind":"just-shebang","index":28,"decision":"nothing","words":[]}
 {"kind":"just-shebang","index":29,"decision":"nothing","words":[]}
