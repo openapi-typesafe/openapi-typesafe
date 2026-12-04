@@ -1,6 +1,7 @@
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { usedDocumentValues } from "../../src/domain/config-documents.js";
 import { migrateDockerfile } from "../../src/domain/dockerfile-migration.js";
+import { migrateJustfile } from "../../src/domain/justfile-migration.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 import type { GrowthCase } from "./growth-cases.js";
 
@@ -28,13 +29,11 @@ const runsOfDistinctFiles = (size: number): number =>
   );
 
 /** Pairs of RUN lines: one writes a file, the next runs it. */
-const writesAndRuns = (size: number): number =>
-  stepCount(
-    migrateDockerfile(
-      `FROM x\n${numbered(size, (index) => `RUN echo '${GENERATOR}' > /f${index}.sh\nRUN sh /f${index}.sh\n`)}`,
-      "Dockerfile",
-    ),
-  );
+const writesAndRuns = (size: number): number => {
+  const pair = (index: number): string =>
+    `RUN echo '${GENERATOR}' > /f${index}.sh\nRUN sh /f${index}.sh\n`;
+  return stepCount(migrateDockerfile(`FROM x\n${numbered(size, pair)}`, "Dockerfile"));
+};
 
 /** The steps of one CI job that each run a file of their own. */
 const stepsOfDistinctFiles = (size: number): number => {
@@ -45,8 +44,24 @@ const stepsOfDistinctFiles = (size: number): number => {
   return stepCount(migrateYamlCommands(text, "ci.yml", strings));
 };
 
+/** Stages that each start from the one before, the last one running a written file. */
+const chainedStages = (size: number): number => {
+  const stages = numbered(size, (index) => `FROM s${index} AS s${index + 1}\nWORKDIR d${index}\n`);
+  const text = `FROM node AS s0\nRUN echo '${GENERATOR}' > /g.sh\n${stages}RUN sh /g.sh\n`;
+  return stepCount(migrateDockerfile(text, "Dockerfile"));
+};
+
+/** Recipes that each depend on the next, the last one writing a file the first runs. */
+const chainedRecipes = (size: number): number => {
+  const recipes = numbered(size, (index) => `r${index}: r${index + 1}\n    sh g${index}.sh\n`);
+  const last = `r${size}:\n    echo '${GENERATOR}' > g0.sh\n`;
+  return stepCount(migrateJustfile(`${recipes}${last}`, "justfile"));
+};
+
 export const FILE_SYSTEM_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "RUN lines that each run a file of their own": { base: BASE, run: runsOfDistinctFiles },
   "RUN lines that write a file and run it": { base: BASE, run: writesAndRuns },
   "steps of a CI job that each run a file of their own": { base: BASE, run: stepsOfDistinctFiles },
+  "stages that each start from the one before": { base: BASE, run: chainedStages },
+  "recipes that each depend on the next": { base: BASE, run: chainedRecipes },
 };

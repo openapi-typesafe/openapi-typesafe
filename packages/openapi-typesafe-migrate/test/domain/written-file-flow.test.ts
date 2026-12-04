@@ -1,0 +1,133 @@
+import { describe, expect, it } from "vitest";
+import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
+import { usedDocumentValues } from "../../src/domain/config-documents.js";
+import { migrateDockerfile } from "../../src/domain/dockerfile-migration.js";
+import { migrateJustfile } from "../../src/domain/justfile-migration.js";
+import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
+
+/**
+ * A file that one shell writes and a later shell of the same file system may run gets a step
+ * (shared-file-runs.ts): exec forms, relative paths, stages and the recipes of a justfile.
+ */
+
+const WRITE = "cat <<EOF > PATH\nnpx openapi-typescript api.yaml\nEOF\n";
+const writes = (path: string): string => WRITE.replace("PATH", path);
+const words = (migrated: { readonly manualSteps: readonly unknown[] }): string[] =>
+  migrated.manualSteps.flatMap((step) =>
+    typeof step === "object" && step !== null && "word" in step ? [String(step.word)] : [],
+  );
+const dockerWords = (text: string): string[] => words(migrateDockerfile(text, "Dockerfile"));
+const STEP = ["openapi-typescript"];
+
+describe("migrateDockerfile and the files that later instructions run", () => {
+  it.each([
+    ["CMD in exec form", `FROM node\nRUN ${writes("/gen.sh")}CMD ["sh", "/gen.sh"]\n`],
+    ["ENTRYPOINT in exec form", `FROM node\nRUN ${writes("/gen.sh")}ENTRYPOINT ["/gen.sh"]\n`],
+    ["RUN in exec form", `FROM node\nRUN ${writes("/gen.sh")}RUN ["sh", "/gen.sh"]\n`],
+    [
+      "CMD before the RUN that writes",
+      `FROM node\nCMD ["sh", "/gen.sh"]\nRUN ${writes("/gen.sh")}`,
+    ],
+    [
+      "a relative path in WORKDIR",
+      `FROM node\nWORKDIR /app\nRUN ${writes("gen.sh")}RUN sh /app/gen.sh\n`,
+    ],
+    [
+      "a relative WORKDIR",
+      `FROM node\nWORKDIR /app\nWORKDIR sub\nRUN ${writes("/app/sub/gen.sh")}RUN sh ./gen.sh\n`,
+    ],
+    ["a path of no known WORKDIR", `FROM node\nRUN ${writes("gen.sh")}RUN sh /app/gen.sh\n`],
+    ["a stage from a stage", `FROM node AS a\nRUN ${writes("/gen.sh")}FROM a\nRUN sh /gen.sh\n`],
+    [
+      "a copy from a stage",
+      `FROM node AS a\nRUN ${writes("/gen.sh")}FROM node\n` +
+        "COPY --from=a /gen.sh /gen.sh\nRUN sh /gen.sh\n",
+    ],
+    [
+      "WORKDIR of the stage it starts from",
+      `FROM node AS a\nWORKDIR /app\nFROM a\nRUN ${writes("gen.sh")}RUN sh /app/gen.sh\n`,
+    ],
+  ])("migrateDockerfile gives a step for a written file that runs: %s", (_, text) => {
+    expect(dockerWords(text)).toEqual(STEP);
+  });
+
+  it.each([
+    ["a file that nothing runs", `FROM node\nRUN ${writes("/notes.txt")}RUN echo done\n`],
+    [
+      "another stage without a copy",
+      `FROM node AS a\nRUN ${writes("/gen.sh")}FROM node\nRUN sh /gen.sh\n`,
+    ],
+    ["another absolute path", `FROM node\nWORKDIR /app\nRUN ${writes("gen.sh")}RUN sh /gen.sh\n`],
+    [
+      "a WORKDIR with a variable and another name",
+      `FROM node\nWORKDIR $D\nRUN ${writes("gen.sh")}RUN sh /app/other.sh\n`,
+    ],
+    ["an ONBUILD run", `FROM node\nRUN ${writes("/gen.sh")}ONBUILD RUN sh /gen.sh\n`],
+  ])("migrateDockerfile gives no step for %s", (_, text) => {
+    expect(dockerWords(text)).toEqual([]);
+  });
+});
+
+describe("migrateJustfile and the files that later recipes run", () => {
+  const writer =
+    "write:\n    #!/bin/sh\n    cat <<EOF > gen.sh\n    npx openapi-typescript api.yaml\n    EOF\n";
+
+  it.each([
+    ["a recipe after it in the file", `${writer}run: write\n    sh gen.sh\n`],
+    ["a recipe before it that depends on it", `run: write\n    sh gen.sh\n${writer}`],
+    ["a recipe that runs after it with &&", `run2:\n    sh gen.sh\nmain: write && run2\n${writer}`],
+  ])("migrateJustfile gives a step for a file that %s runs", (_, text) => {
+    expect(words(migrateJustfile(text, "justfile"))).toEqual(STEP);
+  });
+
+  it("migrateJustfile gives no step for a file that a recipe run before it runs", () => {
+    const text = `run:\n    sh gen.sh\n${writer}`;
+
+    expect(words(migrateJustfile(text, "justfile"))).toEqual([]);
+  });
+});
+
+describe("migrateYamlCommands and the working directory of steps", () => {
+  const yaml = createYamlTextReader();
+  /** The step words of a job, whose steps follow `    steps:` unless they hold it. */
+  const stepWords = (steps: string): string[] => {
+    const job = steps.includes("    steps:\n") ? steps : `    steps:\n${steps}`;
+    const text = `jobs:\n  a:\n${job}`;
+    const read = yaml.read(text);
+    const strings = read.kind === "read" ? usedDocumentValues(read.documents) : [];
+    return words(migrateYamlCommands(text, "ci.yml", strings));
+  };
+  const write = [
+    "      - run: |",
+    "          cat <<EOF > gen.sh",
+    "          npx openapi-typescript api.yaml",
+    "          EOF\n",
+  ].join("\n");
+
+  it.each([
+    ["the same directory", `${write}      - run: sh ./gen.sh\n`, STEP],
+    [
+      "a working-directory that holds it",
+      `${write}      - run: sh gen.sh\n        working-directory: .\n`,
+      STEP,
+    ],
+    [
+      "another working-directory",
+      `${write}      - run: sh gen.sh\n        working-directory: sub\n`,
+      [],
+    ],
+    [
+      "a default working-directory",
+      `    defaults:\n      run:\n        working-directory: sub\n    steps:\n${write}` +
+        "      - run: sh sub/gen.sh\n        working-directory: .\n",
+      STEP,
+    ],
+    [
+      "a working-directory with an expression",
+      `${write}      - run: sh other/gen.sh\n        working-directory: \${{ inputs.d }}\n`,
+      STEP,
+    ],
+  ])("migrateYamlCommands reads a file run in %s", (_, steps, expected) => {
+    expect(stepWords(steps)).toEqual(expected);
+  });
+});

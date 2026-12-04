@@ -22,6 +22,7 @@ import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-fin
 import { otherShellFindings, stepShells } from "./step-shells.js";
 import { applyTextEdits, type TextEdit } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
+import { workflowDirectories } from "./workflow-directories.js";
 import { workflowMatrices } from "./workflow-matrix.js";
 import { containerCommands, isContainerListItem } from "./yaml-entrypoints.js";
 import { environmentEntries, environmentItemSteps } from "./yaml-environment-entries.js";
@@ -111,10 +112,17 @@ function sharedValueFindings(
   values: readonly DocumentString[],
   contextOf: (value: DocumentString) => ValueContext,
   { text, locate }: Omit<ValueContext, "variables">,
+  directoryOf: (value: DocumentString) => string | undefined,
 ): ShellTextFindings {
-  const reads = values.flatMap((value) =>
-    valueReads(value, contextOf(value)).map((read) => ({ ...read, ...fileSystemOf(value.path) })),
-  );
+  const reads = values.flatMap((value) => {
+    const directory = directoryOf(value);
+    const place = directory === undefined ? {} : { workingDirectory: directory };
+    return valueReads(value, contextOf(value)).map((read) => ({
+      ...read,
+      ...fileSystemOf(value.path),
+      ...place,
+    }));
+  });
   return textFindings(embeddedFindings(text, reads, locate));
 }
 
@@ -131,6 +139,16 @@ export function appliedFindings(
     manualSteps: found.flatMap((findings) => findings.manualSteps),
   };
 }
+
+/** How the values of a container's command are read: their characters and their variables. */
+const containerTexts = (
+  text: string,
+  references: Parameters<typeof toolCharacters>[2],
+  variablesAt: (value: DocumentString) => FileVariables,
+) => ({
+  characters: (value: DocumentString) => toolCharacters(text, value, references),
+  variablesAt: (value: DocumentString) => holeVariables(variablesAt(value), references),
+});
 
 /**
  * How a YAML file is read: its kind, and the variables that the other YAML files of the project
@@ -185,10 +203,7 @@ export function migrateYamlCommands(
   const references = { environment, names, parameters };
   const inputs = inputValues(defaults);
   const variablesAt = variablesOf(strings, reading, { entries, inputs, references });
-  const texts = {
-    characters: (value: DocumentString) => toolCharacters(text, value, references),
-    variablesAt: (value: DocumentString) => holeVariables(variablesAt(value), references),
-  };
+  const texts = containerTexts(text, references, variablesAt);
   const containers = containerCommands({ text, texts, locate }, documentValues, reading);
   const isOwnCommand = (value: DocumentString): boolean =>
     !isContainerListItem(value) && !containers.commandStrings.has(value.start);
@@ -196,12 +211,13 @@ export function migrateYamlCommands(
   const isShellText = (value: DocumentString): boolean =>
     [commandValues, entries, defaults].some((found) => found.has(value));
   const shellValues = oncePerPlace(strings.filter(isShellText));
+  const place = { text, locate, references };
   const contextOf = (value: DocumentString): ValueContext => ({
-    ...{ text, locate, references },
+    ...place,
     variables: variablesAt(value),
   });
   return appliedFindings(text, [
-    sharedValueFindings(shellValues, contextOf, { text, locate, references }),
+    sharedValueFindings(shellValues, contextOf, place, workflowDirectories(strings)),
     ...containers.findings,
     otherShellFindings(valuesOf(strings, commandKeys), shellOf, locate),
     { edits: [], changes: [], manualSteps: environmentItemSteps(strings, entries, locate) },

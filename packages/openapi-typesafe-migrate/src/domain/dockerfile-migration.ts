@@ -12,6 +12,7 @@ import {
   entrypointPairs,
   type FormInstruction,
 } from "./dockerfile-entrypoints.js";
+import { type InstructionRun, instructionRuns } from "./dockerfile-file-systems.js";
 import {
   type DockerInstruction,
   dockerInstructions,
@@ -123,15 +124,29 @@ function withExecForm(instruction: DockerInstruction): FormInstruction {
  * entrypoint gets as arguments, which is read with it as the container runs them. `SHELL` sets a
  * shell, it runs nothing.
  */
-function execRuns(instructions: readonly FormInstruction[], pairs: readonly ExecPair[]) {
-  const forms = instructions.flatMap(({ keyword, form }) =>
-    form === undefined || keyword === SHELL_INSTRUCTION ? [] : [form],
+function execRuns(instructions: readonly FormInstruction[], pairs: readonly ExecPair[]): ExecRun[] {
+  const formed = instructions.filter(
+    ({ keyword, form }) => form !== undefined && keyword !== SHELL_INSTRUCTION,
   );
+  const byForm = new Map(formed.map((instruction) => [instruction.form, instruction]));
   const paired = new Set(pairs.map((pair) => pair.command));
   return [
-    ...forms.filter((form) => !paired.has(form)).map((form) => form.words),
-    ...pairs.flatMap((pair) => containerCommand(pair.entrypoint.words, pair.command.words)),
+    ...formed
+      .filter(({ form }) => !paired.has(form as ExecForm))
+      .map((instruction) => ({ words: (instruction.form as ExecForm).words, instruction })),
+    ...pairs.flatMap((pair) =>
+      containerCommand(pair.entrypoint.words, pair.command.words).map((words) => ({
+        words,
+        instruction: byForm.get(pair.entrypoint) as FormInstruction,
+      })),
+    ),
   ];
+}
+
+/** A command that an exec form runs, and the instruction that runs it. */
+interface ExecRun {
+  readonly words: ShellCommand;
+  readonly instruction: FormInstruction;
 }
 
 /**
@@ -177,42 +192,36 @@ const otherProgramSteps = (scripts: readonly ShellFormScript[], locate: Locate):
 function dockerfileReads(
   text: string,
   instructions: readonly FormInstruction[],
-  runs: readonly ShellCommand[],
+  runs: readonly ExecRun[],
 ): EmbeddedRead[] {
   const variables = dockerVariables(instructions, escapeCharacter(text));
   const known = variableValues(variables);
   const shellForms = shellFormScripts(text, instructions).filter(
     ({ program }) => program === undefined,
   );
-  const stages = stageFileSystems(instructions);
+  const placeOf = instructionRuns(instructions);
+  // The shells of a stage are read in the order they run, so the facts of written files cross
+  // from each to the later ones.
+  const commands = [
+    ...shellForms.map(({ script, instruction }) => ({ script, instruction })),
+    ...runs.map(({ words, instruction }) => ({ script: execFormScript(text, words), instruction })),
+  ].map(({ script, instruction }) => ({ script, place: placeOf(instruction) }));
+  const ordered = commands.sort((a, b) => (a.place?.order ?? 0) - (b.place?.order ?? 0));
   return [
-    ...shellForms.map(({ script, instruction }) => ({ script, ...stages(instruction) })),
     ...variables.map(({ value }) => ({ script: placedScript(text, value, "whole") })),
-    ...runs.map((words) => ({ script: execFormScript(text, words) })),
+    ...ordered.map(({ script, place }) => ({ script, ...runPlace(place) })),
   ].map((read) => ({ ...read, variables: known }));
 }
 
-const FROM_INSTRUCTION = "FROM";
-
-/**
- * The file system of each instruction: the shell forms of one stage run in its one file system,
- * in order, so a file that a RUN writes is there for the later ones. An `ONBUILD` instruction
- * runs in another image, so it shares none.
- */
-function stageFileSystems(instructions: readonly FormInstruction[]) {
-  const stages = new Map<FormInstruction, string>();
-  let stage = 0;
-  for (const instruction of instructions) {
-    if (instruction.keyword === FROM_INSTRUCTION && !instruction.isTriggered) {
-      stage++;
-    } else if (!instruction.isTriggered) {
-      stages.set(instruction, String(stage));
-    }
+/** The file system and working directory of a read, as far as they are known. */
+function runPlace(
+  place: InstructionRun | undefined,
+): Pick<EmbeddedRead, "fileSystem" | "workingDirectory"> {
+  if (place === undefined) {
+    return {};
   }
-  return (instruction: FormInstruction): { fileSystem?: string } => {
-    const fileSystem = stages.get(instruction);
-    return fileSystem === undefined ? {} : { fileSystem };
-  };
+  const { fileSystem, workingDirectory } = place;
+  return workingDirectory === undefined ? { fileSystem } : { fileSystem, workingDirectory };
 }
 
 /**
@@ -226,7 +235,10 @@ export function migrateDockerfile(text: string, file: string): CommandMigration 
   const instructions = dockerInstructions(text).map(withExecForm);
   const pairs = entrypointPairs(instructions);
   const runs = execRuns(instructions, pairs);
-  const items = commandLineWords(runs, locate);
+  const items = commandLineWords(
+    runs.map(({ words }) => words),
+    locate,
+  );
   const found = embeddedFindings(text, dockerfileReads(text, instructions, runs), locate);
   // A shell script entrypoint gets the items of a CMD as arguments, and may pass their flags on.
   const { edits, changes, manualSteps } = textFindings([
