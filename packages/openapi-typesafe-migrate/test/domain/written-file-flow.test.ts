@@ -231,6 +231,19 @@ describe("migrateJustfile and the files that other recipes run", () => {
       `run:\n    sh x.sh\n${writerOf("write f:", "{{f}}")}`,
     ],
     ["any recipe, for a path with a variable", `run:\n    sh x.sh\n${writerOf("write:", '"$F"')}`],
+    // The user passes any value (`just write x.sh`): a default only adds a value.
+    [
+      "any recipe, for a parameter whose default names another file",
+      `run:\n    sh x.sh\n${writerOf('write f="notes.txt":', "{{f}}")}`,
+    ],
+    [
+      "any recipe, for a parameter that a call fills with another file",
+      `run: (write "a.sh")\n    sh gen.sh\n${writerOf('write f="b.sh":', "{{f}}")}`,
+    ],
+    [
+      "any recipe, for a variable of the justfile",
+      `d := "out"\nrun:\n    sh x.sh\n${writerOf("write:", "{{d}}/gen.sh")}`,
+    ],
   ])("migrateJustfile gives a step for a file that %s runs", (_, text) => {
     expect(words(migrateJustfile(text, "justfile"))).toEqual(STEP);
   });
@@ -238,10 +251,6 @@ describe("migrateJustfile and the files that other recipes run", () => {
   it.each([
     ["no recipe runs", `run:\n    echo done\n${writer}`],
     ["a recipe runs another file", `run:\n    sh other.sh\n${writer}`],
-    [
-      "the known values of a parameter name another file",
-      `run: (write "a.sh")\n    sh gen.sh\n${writerOf('write f="b.sh":', "{{f}}")}`,
-    ],
   ])("migrateJustfile gives no step where %s", (_, text) => {
     expect(words(migrateJustfile(text, "justfile"))).toEqual([]);
   });

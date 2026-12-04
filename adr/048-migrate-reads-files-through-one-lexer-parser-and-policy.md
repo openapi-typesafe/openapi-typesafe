@@ -291,9 +291,12 @@ step 4 or 5.
   directory where the front-end knows it (`WORKDIR`, `working-directory`); a path that cannot
   be resolved for certain matches by its last segment, so a written file that may run gets a
   step. A Dockerfile stage that starts from another stage shares its file system. A copy
-  from another stage (`COPY --from=a`, a bind mount of `RUN --mount=…,from=a`) maps its
+  from another stage (`COPY --from=a`, a bind mount of `RUN --mount=…,from=a` or a cache
+  mount seeded from `a`, its keys and type in any case as BuildKit reads them) maps its
   source paths to its destination: a file of `a` runs where its copy runs, for a file and for
-  the files of a folder. A copy whose paths are not known for certain (a glob, a variable)
+  the files of a folder; `COPY --parents` keeps the source's folders under the destination,
+  from the root or from a `/./`. A chain of copies is searched on an explicit stack
+  (`explicit-stack.ts`), so a stage per copy never overflows the call stack. A copy whose paths are not known for certain (a glob, a variable)
   may bring any file, so a written file of `a` gets a step when the copying stage runs any
   file. A copy that keeps every path (`COPY --from=a / /`) shares the file system, as
   `FROM a` does. Stages are numbered from the first `FROM` (`--from=0`), as Docker numbers
@@ -303,11 +306,11 @@ step 4 or 5.
   The recipes of a justfile share one file system in any order (review round 3, replacing
   the order of dependencies and `&&`): a user runs any recipes in any order (`just write
   run`), so a file that any recipe writes and any recipe runs gets a step. A written path
-  that a recipe parameter fills (`cat > {{f}}`) is read with the parameter's default and the
-  arguments of the recipes that call it (`run: (write "gen.sh")`); with no such value, or
-  one that is no string literal, it is unknown. A written path that is not known (an
-  expansion, a hole, a glob) may be any file: it gets a step when any shell of its file
-  system runs a file.
+  that a recipe parameter or a variable fills (`cat > {{f}}`) is unknown, whatever its
+  default or the arguments of the recipes that call it (review round 4): the user passes
+  any value (`just write x.sh`, `just f=x write`), so a default only adds a value and never
+  limits the set. A written path that is not known (an expansion, a hole, a glob) may be any
+  file: it gets a step when any shell of its file system runs a file.
 - Whether a front-end's program is a shell is one check (`program-shells.ts`) on all the words
   the front-end has. It walks past the launchers that the shell policy knows (now with
   `busybox` and `nix develop`) and takes the last segment of a path with either slash and

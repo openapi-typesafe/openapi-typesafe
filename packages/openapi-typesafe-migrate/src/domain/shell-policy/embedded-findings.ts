@@ -39,11 +39,6 @@ export interface EmbeddedRead {
    * its relative paths resolve; undefined when the front-end does not know it for certain.
    */
   readonly workingDirectory?: PathNode;
-  /**
-   * The keys that a file key the script writes may be, where the front-end knows the values of
-   * a hole of its path (a just recipe parameter); else the key itself.
-   */
-  readonly writtenPaths?: (key: string) => readonly string[];
 }
 
 /** A copy of files from the file system named `from` into the one named `to`. */
@@ -162,10 +157,8 @@ function placedFinding(finding: Finding, run: ShellRun): Finding {
 /** The findings of one run of a script, placed and named in the Source, and its run files. */
 function runReading(run: ShellRun, read: EmbeddedRead, locate: Locate, later: SharedFileRuns) {
   const at = (offset: number): string => locate(sourceOffset(run.map, offset));
-  const { script: _script, fileSystem: _fileSystem, workingDirectory, ...rest } = read;
-  const { writtenPaths = (key: string) => [key], ...known } = rest;
-  const isRunLater = (key: string): boolean =>
-    writtenPaths(key).some((path) => later.runs(path, workingDirectory));
+  const { script: _script, fileSystem: _fileSystem, workingDirectory, ...known } = read;
+  const isRunLater = (key: string): boolean => later.runs(key, workingDirectory);
   const context = { ...known, holes: run.holes, isRunLater };
   const { findings, runFiles } = scriptReading(run.text, at, context);
   const placed = findings.map((finding) =>

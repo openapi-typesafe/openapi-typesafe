@@ -23,7 +23,6 @@ import {
   type RecipeProgram,
   shellScriptBodies,
 } from "./just-shebang-recipes.js";
-import { recipeWrittenPaths } from "./just-written-paths.js";
 import { justfileSystems, recipeScriptReads } from "./justfile-file-system.js";
 import { otherProgramFindings } from "./other-programs.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
@@ -268,10 +267,7 @@ function justReads(text: string, reads: JustReads): EmbeddedRead[] {
     appendedTo: program,
   }));
   return [
-    ...recipeScriptReads(scripts, recipeWrittenPaths(text, headers)).map((read) => ({
-      ...read,
-      variables,
-    })),
+    ...recipeScriptReads(scripts).map((read) => ({ ...read, variables })),
     ...literals.map((literal) => ({ script: literalScript(text, literal), variables })),
     ...appended,
   ];

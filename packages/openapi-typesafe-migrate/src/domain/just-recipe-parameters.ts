@@ -21,10 +21,6 @@ export interface RecipeHeader {
   readonly start: number;
   readonly end: number;
   readonly defaults: readonly ParameterDefault[];
-  /** The recipe's name, without the quiet `@`. */
-  readonly name: string;
-  /** The names of its parameters, in order. */
-  readonly parameters: readonly string[];
 }
 
 /** The recipe name at the start of a line, with the quiet `@` prefix. */
@@ -32,7 +28,6 @@ const RECIPE_NAME_RE = /^@?[A-Za-z_][A-Za-z0-9_-]*(?=[ \t:])/gm;
 /** One parameter: its kind prefix (`+`, `*`, `$`), its name and its default. */
 const PARAMETER_RE = /^([+*$]*)([A-Za-z_][A-Za-z0-9_-]*)(?:=([\s\S]*))?$/;
 const EXPORT_PREFIX = "$";
-const QUIET_PREFIX = "@";
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 const COLON = ":";
 const EQUALS = "=";
@@ -47,7 +42,7 @@ const depthChange = (char: string | undefined): number =>
   char === OPEN_PAREN ? 1 : char === CLOSE_PAREN ? -1 : 0;
 
 /** A word of the parameter list: its place, literals and parentheses kept whole. */
-export interface ParameterWord {
+interface ParameterWord {
   readonly start: number;
   readonly end: number;
 }
@@ -76,7 +71,7 @@ function headerColon(text: string, from: number): number | undefined {
 }
 
 /** The words between `start` and `end`, split at blanks outside literals and parentheses. */
-export function parameterWords(text: string, start: number, end: number): ParameterWord[] {
+function parameterWords(text: string, start: number, end: number): ParameterWord[] {
   const words: ParameterWord[] = [];
   let wordStart: number | undefined;
   let depth = 0;
@@ -117,10 +112,6 @@ export function recipeHeaders(text: string): RecipeHeader[] {
     }
     const words = parameterWords(text, nameEnd, colon);
     const defaults = words.flatMap((word) => parameterDefault(text, word));
-    const parameters = words.flatMap(
-      (word) => PARAMETER_RE.exec(text.slice(word.start, word.end))?.[2] ?? [],
-    );
-    const name = match[0].replace(QUIET_PREFIX, "");
-    return [{ start: match.index, end: colon, defaults, name, parameters }];
+    return [{ start: match.index, end: colon, defaults }];
   });
 }
