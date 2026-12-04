@@ -23,6 +23,13 @@ describe("unreadableConfig", () => {
     });
   });
 
+  // A name with an escape is decoded only by a parser that reads the text, so it may be there.
+  it("unreadableConfig reports a config that names the generator with an escape", () => {
+    expect(unreadableConfig('a: [\n "npx openapi-\\x74ypescript"', 3).manualSteps).toEqual([
+      { kind: "config-unreadable", position: { line: 1, column: 4 } },
+    ]);
+  });
+
   it("unreadableConfig reports a config without a place when the parser gives none", () => {
     expect(unreadableConfig("openapi-fetch", undefined).manualSteps).toEqual([
       { kind: "config-unreadable", position: undefined },
