@@ -2,6 +2,7 @@ import type { Finding, Locate } from "../argument-findings.js";
 import type { FileVariables, VariableProgramUse } from "../file-variables.js";
 import { isContinuedLine } from "../line-continuations.js";
 import type { ManualStep } from "../migration-findings.js";
+import { type SharedFileRuns, sharedFileRuns } from "../shell-invocations/shared-file-runs.js";
 import type { EmbeddedScript } from "../source/embedded-script.js";
 import {
   composeMaps,
@@ -32,6 +33,11 @@ export interface EmbeddedRead {
    * RUNs of a Dockerfile stage, the steps of a CI job), in order; else only its own runs.
    */
   readonly fileSystem?: string;
+  /**
+   * The working directory of the script's shell (`WORKDIR`, `working-directory`), against which
+   * its relative paths resolve; undefined when the front-end does not know it for certain.
+   */
+  readonly workingDirectory?: string;
 }
 
 const LINE_FEED = "\n";
@@ -131,10 +137,11 @@ function placedFinding(finding: Finding, run: ShellRun): Finding {
 }
 
 /** The findings of one run of a script, placed and named in the Source, and its run files. */
-function runReading(run: ShellRun, read: EmbeddedRead, locate: Locate, laterRunFiles: string[]) {
+function runReading(run: ShellRun, read: EmbeddedRead, locate: Locate, later: SharedFileRuns) {
   const at = (offset: number): string => locate(sourceOffset(run.map, offset));
-  const { script: _script, fileSystem: _fileSystem, ...known } = read;
-  const context = { ...known, holes: run.holes, laterRunFiles };
+  const { script: _script, fileSystem: _fileSystem, workingDirectory, ...known } = read;
+  const isRunLater = (key: string): boolean => later.runs(key, workingDirectory);
+  const context = { ...known, holes: run.holes, isRunLater };
   const { findings, runFiles } = scriptReading(run.text, at, context);
   const placed = findings.map((finding) =>
     sourceNamedFinding(placedFinding(finding, run), run.source),
@@ -171,12 +178,14 @@ export function embeddedFindings(
   locate: Locate,
 ): Finding[] {
   const runs = readRuns(source, reads);
-  const laterRunFiles = new Map<string | EmbeddedRead, string[]>();
+  const laterRuns = new Map<string | EmbeddedRead, SharedFileRuns>();
   const found: (readonly Finding[])[] = [];
   for (let at = runs.length - 1; at >= 0; at--) {
     const { run, read, fileSystem } = runs[at] as ReadRun;
-    const reading = runReading(run, read, locate, laterRunFiles.get(fileSystem) ?? []);
-    laterRunFiles.set(fileSystem, [...reading.runFiles]);
+    const later = laterRuns.get(fileSystem) ?? sharedFileRuns();
+    laterRuns.set(fileSystem, later);
+    const reading = runReading(run, read, locate, later);
+    later.add(reading.runFiles, read.workingDirectory);
     found[at] = reading.findings;
   }
   return found.flat();

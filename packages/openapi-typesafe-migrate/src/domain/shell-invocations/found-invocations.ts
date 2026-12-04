@@ -166,14 +166,18 @@ export interface Found {
 }
 
 /** Nothing found yet, in a text where `echo` reads escapes when `isXpgEcho`. */
-export const emptyFound = (isXpgEcho: boolean, source?: ScriptText): Found => ({
+export const emptyFound = (
+  isXpgEcho: boolean,
+  source?: ScriptText,
+  isRunLater?: (key: string) => boolean,
+): Found => ({
   invocations: [],
   unread: [],
   filled: [],
   outputs: [],
   written: [],
   data: [],
-  flow: emptyFlow(),
+  flow: emptyFlow(isRunLater),
   isXpgEcho,
   source,
   uses: emptyUses(),

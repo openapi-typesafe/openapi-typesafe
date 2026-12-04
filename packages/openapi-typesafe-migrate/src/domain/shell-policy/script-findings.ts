@@ -165,8 +165,8 @@ export interface ScriptContext {
   readonly holes?: readonly Span[];
   readonly variables?: FileVariables;
   readonly appendedTo?: VariableProgramUse;
-  /** The file keys that later shells of the same file system run (embedded-findings.ts). */
-  readonly laterRunFiles?: readonly string[];
+  /** Whether a later shell of the same file system runs a file key (embedded-findings.ts). */
+  readonly isRunLater?: (key: string) => boolean;
 }
 
 /** The findings of a shell text, and the files that run once it has run. */
@@ -251,7 +251,7 @@ export function scriptReading(
   locate: Locate,
   context: ScriptContext = {},
 ): ScriptReading {
-  const first = findInvocations(text, context.holes, context.laterRunFiles);
+  const first = findInvocations(text, context.holes, context.isRunLater);
   const reread = rereadUnread(first.unread, setsXpgEcho(text));
   const found = [
     ...commandFindings(first.invocations, locate, context),

@@ -37,7 +37,15 @@ export interface DataFlow {
    * commands are read in order.
    */
   scriptDescriptors: Descriptors;
+  /**
+   * Whether a later shell of the same file system runs a file key (shared-file-runs.ts): such a
+   * file runs as if this text ran it last.
+   */
+  readonly isRunLater: (key: string) => boolean;
 }
+
+/** No later shell runs a file: a text read on its own. */
+export const NO_LATER_RUNS = (): boolean => false;
 
 const FILE = "file:";
 const ANY = "*";
@@ -59,11 +67,12 @@ function isUnder(key: string, folders: ReadonlySet<string>): boolean {
   return false;
 }
 
-export const emptyFlow = (): DataFlow => ({
+export const emptyFlow = (isRunLater: (key: string) => boolean = NO_LATER_RUNS): DataFlow => ({
   keyed: [],
   readers: [],
   runKeys: [],
   scriptDescriptors: { out: OUTPUT, err: NONE },
+  isRunLater,
 });
 
 /** Whether a reader's output runs as it is written, before the keys it may reach are known. */
@@ -80,7 +89,8 @@ export function liveKeys(flow: DataFlow, isInRunHole: (place: ScriptSpan) => boo
   const folders = new Set(
     flow.runKeys.flatMap((key) => (key.endsWith(ANY) ? [key.slice(0, -1)] : [])),
   );
-  const isRun = (key: string): boolean => isImplicitlyRead(key) || isUnder(key, folders);
+  const isRun = (key: string): boolean =>
+    isImplicitlyRead(key) || isUnder(key, folders) || flow.isRunLater(key);
   pending.push(...fileKeys(flow).filter(isRun));
   for (const reader of flow.readers) {
     if (reader.destination.kind !== "key" && runsNow(reader, isInRunHole)) {
