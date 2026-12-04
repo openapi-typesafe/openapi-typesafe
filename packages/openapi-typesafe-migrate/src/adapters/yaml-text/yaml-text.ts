@@ -1,5 +1,6 @@
 import { CST, isAlias, isMap, isNode, isScalar, isSeq, parseAllDocuments, Scalar } from "yaml";
 import type { YamlDocumentReader } from "../../application/ports.js";
+import { excessiveAliasOffset } from "../../domain/alias-expansion.js";
 import type { DocumentRead, TreeNode } from "../../domain/config-documents.js";
 
 /**
@@ -210,7 +211,10 @@ function read(text: string): DocumentRead {
   const roots = documents.flatMap((document) =>
     document.contents === null ? [] : [convert(document.contents, { isFlow: false })],
   );
-  return { kind: "read", documents: roots };
+  const aliasing = roots.map(excessiveAliasOffset).find((offset) => offset !== undefined);
+  return aliasing === undefined
+    ? { kind: "read", documents: roots }
+    : { kind: "unreadable", offset: aliasing };
 }
 
 export function createYamlTextReader(): YamlDocumentReader {

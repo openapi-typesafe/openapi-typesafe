@@ -276,6 +276,17 @@ describe("YamlTextReader tree", () => {
     expect(YAML_PARSE_OPTIONS.uniqueKeys).toBe(false);
   });
 
+  // A chain of anchors that each use the one before holds work cubic in its length.
+  it("read refuses aliases that expand past the budget, at the alias that expands most", () => {
+    const anchors = Array.from(
+      { length: 999 },
+      (_, index) => `x${index + 1}: &a${index + 1} [*a${index}]`,
+    );
+    const text = `x0: &a0 [v]\n${anchors.join("\n")}\n`;
+
+    expect(reader.read(text)).toEqual({ kind: "unreadable", offset: text.lastIndexOf("*a998") });
+  });
+
   it("read refuses nesting deeper than the stack allows, as an error", () => {
     expect(reader.read(`a: ${"[".repeat(20_000)}${"]".repeat(20_000)}\n`).kind).toBe("unreadable");
   });

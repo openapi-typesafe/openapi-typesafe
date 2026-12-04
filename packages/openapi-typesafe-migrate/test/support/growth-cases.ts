@@ -15,6 +15,7 @@ import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { RecordingLogger } from "../fakes/recording-logger.js";
 import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
+import { ALIAS_GROWTH_CASES } from "./alias-growth-cases.js";
 import { DATA_GROWTH_CASES } from "./data-growth-cases.js";
 import { FILE_SYSTEM_GROWTH_CASES } from "./file-system-growth-cases.js";
 import { OPENER_GROWTH_CASES } from "./opener-growth-cases.js";
@@ -412,6 +413,7 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   ...OPENER_GROWTH_CASES,
   ...DATA_GROWTH_CASES,
   ...FILE_SYSTEM_GROWTH_CASES,
+  ...ALIAS_GROWTH_CASES,
   "Compose escapes without a closing brace": {
     base: 50_000,
     run: (size) => withoutDollarEscapes("$${".repeat(size)).length,

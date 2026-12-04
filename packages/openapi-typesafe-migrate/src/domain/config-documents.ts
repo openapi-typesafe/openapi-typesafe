@@ -107,7 +107,7 @@ export function mapsAt(map: TreeMap, key: string): TreeMap[] {
 }
 
 /** The node an alias uses, or undefined for none. */
-type AliasTarget = (alias: TreeOther) => TreeNode | undefined;
+export type AliasTarget = (alias: TreeOther) => TreeNode | undefined;
 
 const NO_ALIASES: AliasTarget = () => undefined;
 
@@ -160,30 +160,48 @@ export function documentStrings(documents: readonly TreeNode[]): DocumentString[
     .filter(isDocumentString);
 }
 
-/** `node` and every node below it, in document order. */
-function nodesBelow(node: TreeNode): TreeNode[] {
-  const children =
-    node.kind === "list"
-      ? node.items
-      : node.kind === "map"
-        ? node.entries.flatMap(({ key, value }) => [key, value])
-        : [];
-  return [node, ...children.flatMap(nodesBelow)];
+/** The nodes directly below `node`: the items of a list, the keys and values of a map. */
+function childrenOf(node: TreeNode): readonly TreeNode[] {
+  if (node.kind === "list") {
+    return node.items;
+  }
+  return node.kind === "map" ? node.entries.flatMap(({ key, value }) => [key, value]) : [];
+}
+
+/** The latest anchored node of each name that has ended, and the target found for each alias. */
+interface AnchorWalk {
+  readonly latest: Map<string, TreeNode>;
+  readonly targets: Map<TreeOther, TreeNode>;
+}
+
+/** Walks `node` in document order, each alias meeting the anchors that end before it. */
+function walkAnchors(node: TreeNode, walk: AnchorWalk): void {
+  if (node.kind === "other") {
+    const target = node.alias === undefined ? undefined : walk.latest.get(node.alias);
+    if (target !== undefined) {
+      walk.targets.set(node, target);
+    }
+    return;
+  }
+  for (const child of childrenOf(node)) {
+    walkAnchors(child, walk);
+  }
+  const earlier = node.anchor === undefined ? undefined : walk.latest.get(node.anchor);
+  // An anchor inside a node with the same anchor is defined later, so it stays the latest.
+  if (node.anchor !== undefined && (earlier === undefined || earlier.start < node.start)) {
+    walk.latest.set(node.anchor, node);
+  }
 }
 
 /**
- * The node each alias of a document uses: the last node before the alias with its anchor that
- * does not hold the alias, as YAML reads it. A target ends before its alias, so the aliases in
- * it come earlier in the text, and following them always ends.
+ * The node each alias of a document uses: the node with its anchor defined last before the
+ * alias that does not hold the alias, as YAML reads it. A target ends before its alias, so the
+ * aliases in it come earlier in the text, and following them always ends. One walk finds all.
  */
-function aliasTargets(document: TreeNode): AliasTarget {
-  const anchored = nodesBelow(document).filter(
-    (node) => node.kind !== "other" && node.anchor !== undefined,
-  );
-  return (alias) =>
-    anchored.findLast(
-      (node) => node.kind !== "other" && node.anchor === alias.alias && node.end <= alias.start,
-    );
+export function aliasTargets(document: TreeNode): AliasTarget {
+  const walk: AnchorWalk = { latest: new Map(), targets: new Map() };
+  walkAnchors(document, walk);
+  return (alias) => walk.targets.get(alias);
 }
 
 /**
