@@ -70,7 +70,7 @@ export function copyFromStage(keyword: string, text: string): WrittenCopy | unde
     return undefined;
   }
   const { flags, rest } = flagsAndRest(text);
-  const from = flags.find((flag) => flag.toLowerCase().startsWith(FROM_FLAG));
+  const from = flags.find((flag) => flag.startsWith(FROM_FLAG));
   const words = copyWords(rest);
   const destination = words.at(-1);
   if (from === undefined || destination === undefined || words.length < 2) {
@@ -106,6 +106,6 @@ export function runMounts(keyword: string, text: string): WrittenCopy[] {
     return [];
   }
   return flagsAndRest(text)
-    .flags.filter((flag) => flag.toLowerCase().startsWith(MOUNT_FLAG))
+    .flags.filter((flag) => flag.startsWith(MOUNT_FLAG))
     .flatMap((flag) => mountCopy(flag.slice(MOUNT_FLAG.length)) ?? []);
 }

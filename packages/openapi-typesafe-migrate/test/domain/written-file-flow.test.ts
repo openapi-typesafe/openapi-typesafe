@@ -127,6 +127,11 @@ describe("migrateDockerfile and the paths that a copy from a stage maps", () => 
     ["a bind mount of the whole stage", "RUN --mount=from=a,target=/m sh /m/w/gen.sh\n"],
     ["a glob, which may be any file", "COPY --from=a /w/*.sh /opt/\nRUN sh /opt/x.sh\n"],
     ["a destination with a variable", "COPY --from=a /w/gen.sh $D/\nRUN sh /opt/gen.sh\n"],
+    ["a bind mount with short keys", "RUN --mount=from=a,src=/w/gen.sh,dst=/run.sh sh /run.sh\n"],
+    ["a mount with its long target key", "RUN --mount=from=a,destination=/m sh /m/w/gen.sh\n"],
+    ["a source with a variable", "COPY --from=a $S /opt/run.sh\nRUN sh /opt/run.sh\n"],
+    ["a quoted source", "COPY --from=a '/w/gen.sh' /opt/run.sh\nRUN sh /opt/run.sh\n"],
+    ["a file to a path that is its own folder", "COPY --from=a /w/gen.sh /w\nRUN sh /w\n"],
     [
       "a copy of a copy",
       "COPY --from=a /w/gen.sh /x.sh\nFROM node AS c\nCOPY --from=1 /x.sh /y.sh\nRUN sh /y.sh\n",
@@ -144,6 +149,17 @@ describe("migrateDockerfile and the paths that a copy from a stage maps", () => 
     ["a copy of another file", "COPY --from=a /w/other.sh /x\nRUN sh /x\n"],
     ["a cache mount", "RUN --mount=type=cache,from=a,target=/m sh /m/w/gen.sh\n"],
     ["a copy from an image", "COPY --from=node:20 /w/gen.sh /x\nRUN sh /x\n"],
+    [
+      "the folder that several files go into",
+      "COPY --from=a /w/gen.sh /w/x.sh /opt\nRUN sh /opt\n",
+    ],
+    ["the folder that a path with a slash names", "COPY --from=a /w/gen.sh /opt/\nRUN sh /opt\n"],
+    ["a copy of one word", "COPY --from=a /w/gen.sh\nRUN sh /w/gen.sh\n"],
+    ["an exec form with a word that is no string", 'COPY --from=a ["/w/gen.sh", 1]\nRUN echo\n'],
+    [
+      "a file of a stage that a copy of several leaves",
+      "COPY --from=a /q/a.sh /w/gen.sh /q/\nRUN sh /w/gen.sh\n",
+    ],
   ])("migrateDockerfile gives no step for %s", (_, rest) => {
     expect(dockerWords(`${stageA}${rest}`)).toEqual([]);
   });
@@ -154,6 +170,13 @@ describe("migrateDockerfile and the paths that a copy from a stage maps", () => 
     const text = `FROM node AS a\nRUN ${writes("/w/gen.sh")}FROM a\n${copy}`;
 
     expect(dockerWords(text)).toEqual([]);
+  });
+
+  it("migrateDockerfile gives a step for a file of no known path that a copy may run", () => {
+    const copy = "COPY --from=a /w /opt\nRUN sh /opt/x.sh\n";
+    const text = `FROM node AS a\nRUN ${writes('"$F"')}FROM node\n${copy}`;
+
+    expect(dockerWords(text)).toEqual(STEP);
   });
 });
 
