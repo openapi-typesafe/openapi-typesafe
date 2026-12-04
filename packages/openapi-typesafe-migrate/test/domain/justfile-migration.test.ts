@@ -4,6 +4,7 @@ import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js"
 import { fileMigrationFor } from "../../src/application/file-migrations.js";
 import { NO_YAML_REACH } from "../../src/application/yaml-file-reach.js";
 import { NO_CATALOG_PLAN } from "../../src/domain/catalog-plan.js";
+import { justScripts } from "../../src/domain/just-scripts.js";
 import { migrateJustfile } from "../../src/domain/justfile-migration.js";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { makefileMigrator } from "../../src/domain/makefile-migration.js";
@@ -397,6 +398,16 @@ describe("migrateJustfile and the prefixes, ends and indent of lines", () => {
           ? "step"
           : "nothing";
     expect(found).toBe(decision);
+  });
+
+  it.each([
+    ["a line break", "a \\\n    b\n", "a b\n"],
+    ["a CR LF", "a \\\r\n\t b\r\n", "a b\r\n"],
+    ["two lines in a row", "a\\\n  b\\\n  c\n", "abc\n"],
+  ])("justScripts gives the shell the line that a `\\` and %s join", (_, body, joined) => {
+    const [script] = justScripts(body, { skipped: [], shellBodies: [], holes: [] });
+
+    expect(script?.text).toBe(joined);
   });
 
   it("migrateJustfile takes the indent off a shebang body, so an indented delimiter closes", () => {

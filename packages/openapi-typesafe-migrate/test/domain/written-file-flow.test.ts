@@ -45,8 +45,17 @@ describe("migrateDockerfile and the files that later instructions run", () => {
         "COPY --from=a /gen.sh /gen.sh\nRUN sh /gen.sh\n",
     ],
     [
+      "a copy from a stage named in another case",
+      `FROM node AS Build\nRUN ${writes("/gen.sh")}FROM node\n` +
+        "COPY --from=build /gen.sh /gen.sh\nRUN sh /gen.sh\n",
+    ],
+    [
       "WORKDIR of the stage it starts from",
       `FROM node AS a\nWORKDIR /app\nFROM a\nRUN ${writes("gen.sh")}RUN sh /app/gen.sh\n`,
+    ],
+    [
+      "a WORKDIR with a variable after a known one",
+      `FROM node\nWORKDIR /app\nRUN ${writes("gen.sh")}WORKDIR $D\nRUN sh gen.sh\n`,
     ],
   ])("migrateDockerfile gives a step for a written file that runs: %s", (_, text) => {
     expect(dockerWords(text)).toEqual(STEP);
@@ -62,6 +71,10 @@ describe("migrateDockerfile and the files that later instructions run", () => {
     [
       "a WORKDIR with a variable and another name",
       `FROM node\nWORKDIR $D\nRUN ${writes("gen.sh")}RUN sh /app/other.sh\n`,
+    ],
+    [
+      "another folder than the WORKDIR of the stage it starts from",
+      `FROM node AS a\nWORKDIR /app\nRUN ${writes("/other/gen.sh")}FROM a\nRUN sh gen.sh\n`,
     ],
     ["an ONBUILD run", `FROM node\nRUN ${writes("/gen.sh")}ONBUILD RUN sh /gen.sh\n`],
   ])("migrateDockerfile gives no step for %s", (_, text) => {
@@ -110,6 +123,12 @@ describe("migrateYamlCommands and the working directory of steps", () => {
     [
       "a working-directory that holds it",
       `${write}      - run: sh gen.sh\n        working-directory: .\n`,
+      STEP,
+    ],
+    [
+      "an absolute working-directory",
+      `${write.replace("> gen.sh", "> /tmp/gen.sh")}      - run: sh gen.sh\n` +
+        "        working-directory: /tmp\n",
       STEP,
     ],
     [
