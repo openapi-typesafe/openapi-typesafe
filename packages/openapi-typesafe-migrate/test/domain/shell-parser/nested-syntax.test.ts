@@ -24,12 +24,18 @@ describe("nested scripts with a syntax error", () => {
     "cat <(a (b))",
     "echo $(echo $(a (b)))",
     "A=($(a (b)))",
-    "A=(a; b)",
-    "A=(a (b))",
     "declare A=(x $(a (b)))",
   ])("make the line of %j unread, as bash -n does", (text) => {
     expect(unreadOf(`ok\n${text}\nnpx x`)).toEqual([`syntax ${text}\nnpx x`]);
   });
+
+  // bash 5 drops the line of an operator in an array list and runs the next lines.
+  it.for(["A=(a; b)", "A=(a (b))"])(
+    "make only the line of %j unread: bash runs the next",
+    (text) => {
+      expect(unreadOf(`ok\n${text}\nnpx x`)).toEqual([`syntax ${text}\n`]);
+    },
+  );
 
   it.for([
     ["echo `a (b)`\nnpx x", ["syntax a (b)"]],

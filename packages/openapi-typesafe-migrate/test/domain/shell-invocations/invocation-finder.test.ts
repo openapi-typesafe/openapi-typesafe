@@ -3,6 +3,7 @@ import {
   findInvocations,
   MAX_SCRIPT_DEPTH,
 } from "../../../src/domain/shell-invocations/invocation-finder.js";
+import { rereadUnread } from "../../../src/domain/shell-invocations/unread-lines.js";
 
 /** The InvocationFinder of ADR-048 step 2: which simple commands a text runs, in order. */
 
@@ -137,5 +138,43 @@ describe("findInvocations", () => {
     expect(
       inner?.script.holes.map(({ start, end }) => inner.script.text.slice(start, end)),
     ).toEqual(["$V", "$(c)"]);
+  });
+});
+
+// bash 5 drops the lines up to an operator in an array list and runs the next lines; any other
+// syntax error, or a list that runs to the end of the text, stops it (array-list-errors.ts).
+describe("findInvocations and an array list with an operator", () => {
+  it.for([
+    ["A=(x && echo\nnpx gen a.yaml\n", ["npx gen a.yaml"], "A=(x && echo\n"],
+    ["A=(x | y\nnpx gen a.yaml\n", ["npx gen a.yaml"], "A=(x | y\n"],
+    ["A=(x\ny ; z\nnpx gen a.yaml\n", ["npx gen a.yaml"], "A=(x\ny ; z\n"],
+    ["A=(x\ncat <<EOF | sh\nnpx gen\nEOF\n", ["npx gen", "EOF"], "A=(x\ncat <<EOF | sh\n"],
+    ["A=(x\nnpx gen a.yaml\n", [], "A=(x\nnpx gen a.yaml\n"],
+    ["A=(x && npx gen a.yaml\n", [], "A=(x && npx gen a.yaml\n"],
+  ] as const)("findInvocations reads %j as bash does", ([text, commands, unread]) => {
+    const found = findInvocations(text);
+
+    expect([commandsOf(text), found.unread.map((part) => part.text)]).toEqual([commands, [unread]]);
+  });
+
+  it("findInvocations reads past a chain of such errors to the depth limit", () => {
+    const text = `${"A=(x &&\n".repeat(MAX_SCRIPT_DEPTH + 2)}npx gen\n`;
+
+    const found = findInvocations(text);
+
+    expect([commandsOf(text), found.unread.at(-1)?.reason]).toEqual([[], "depth"]);
+  });
+});
+
+describe("rereadUnread", () => {
+  // bash runs none of a list that runs to the end; each of its lines is read alone for steps.
+  it("rereadUnread reads each line of an array list that never closes alone", () => {
+    const { unread } = findInvocations("A=(x\nnpx gen a.yaml\nnpx other b\n");
+
+    const commands = rereadUnread(unread, false).invocations.map(({ words }) =>
+      words.map((word) => word.value).join(" "),
+    );
+
+    expect(commands).toEqual(["npx gen a.yaml", "npx other b"]);
   });
 });

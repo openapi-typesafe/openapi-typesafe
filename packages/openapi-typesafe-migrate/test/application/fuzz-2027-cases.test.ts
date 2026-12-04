@@ -2,31 +2,35 @@ import { describe, expect, it } from "vitest";
 import { bash5For } from "../support/bash-oracle.js";
 import { caseFile, type FuzzKind } from "../support/shell-fuzz.js";
 import { brokenProperties, oraclePrograms } from "../support/shell-fuzz-oracle.js";
-import { toolResult } from "../support/shell-fuzz-tool.js";
+import { decisionOf, toolResult } from "../support/shell-fuzz-tool.js";
 
 /**
  * Fuzz seed 2027, ci kind (step 3, review round 4): an array list that never closes (`A=(x`)
  * with an operator on a later line is a syntax error after which bash drops that line, a
  * here-document it opens too, and runs the next lines. The tool read the list as one word to
  * the end, so the generator line after `cat <<EOF | sh` was text for `sh`, where a Windows path
- * (`node_modules\.bin\openapi-typescript`) loses its backslashes: no step, a silent miss.
+ * (`node_modules\.bin\openapi-typescript`) loses its backslashes: no step, a silent miss. Now
+ * the lines after the operator's line are read as the script bash runs (review round 5).
  */
 
 const WINDOWS_GENERATOR = "npx node_modules\\.bin\\openapi-typescript a.yaml -it";
 
 describe("an array list that never closes, with an operator on a later line", () => {
+  // The operator's line is dropped and the generator line after it runs: it is renamed, or
+  // reported where its program word holds an expansion (`$V''`), as anywhere else.
   it.for([
-    ["script", WINDOWS_GENERATOR, ["A=(x", "cat <<EOF | sh"]],
-    ["script", WINDOWS_GENERATOR, ["A=(x", "echo <<EOF; echo y"]],
-    ["script", WINDOWS_GENERATOR, ["A=(x", "y | z"]],
+    ["script", WINDOWS_GENERATOR, ["A=(x", "cat <<EOF | sh"], "renamed"],
+    ["script", WINDOWS_GENERATOR, ["A=(x", "echo <<EOF; echo y"], "renamed"],
+    ["script", WINDOWS_GENERATOR, ["A=(x", "y | z"], "renamed"],
     [
       "ci",
       `chronic ${WINDOWS_GENERATOR.replace(" a.yaml", "$V''.exe a.yaml")}`,
       ["A=(x", "cat <<EOF | sh"],
+      "reported",
     ],
   ] as const)(
-    "gives the generator after it a step: %s %s %j",
-    async ([kind, generator, noise], context) => {
+    "reads the generator after it as bash runs it: %s %s %j",
+    async ([kind, generator, noise, decision], context) => {
       const fuzz = caseFile(kind as FuzzKind, { generator, noise });
       const programs = oraclePrograms(fuzz, { bash: bash5For(context), make: undefined });
 
@@ -34,7 +38,7 @@ describe("an array list that never closes, with an operator on a later line", ()
 
       expect(programs).toBeDefined();
       expect(brokenProperties(fuzz, programs ?? [], tool)).toEqual([]);
-      expect(tool.words).toHaveLength(1);
+      expect(decisionOf(tool)).toBe(decision);
     },
   );
 });
