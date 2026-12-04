@@ -30,9 +30,14 @@ const SHEBANG = "#!";
 const BODY_LINE_RE = /^(?:[ \t][^\n]*|[ \t]*\r?)$/;
 /** The program of `just` when no setting names one: `sh -cu` for lines, `sh -eu` for scripts. */
 const DEFAULT_PROGRAM = "sh";
-/** `set shell := ["python3", "-c"]`: the list of words in group 1. */
-const SHELL_SETTING_RE = /^set[ \t]+shell[ \t]*:=[ \t]*\[([^\]\n]*)\]/m;
-const INTERPRETER_SETTING_RE = /^set[ \t]+script-interpreter[ \t]*:=[ \t]*\[([^\]\n]*)\]/m;
+/**
+ * The start of `set shell := ["python3", "-c"]`, up to the `[` of its list. The list is cut out
+ * in code, up to its `]` or the end of the line: a pattern for the whole setting backtracks
+ * squarely on many settings left open.
+ */
+const SHELL_SETTING_RE = /^set[ \t]+shell[ \t]*:=[ \t]*\[/m;
+const INTERPRETER_SETTING_RE = /^set[ \t]+script-interpreter[ \t]*:=[ \t]*\[/m;
+const LIST_END = "]";
 /** A string of a just list, quoted either way, its text in group 1 or 2. */
 const QUOTED_ITEM_RE = /"([^"]*)"|'([^']*)'/g;
 /** An attribute line above a recipe: `[script]`, `[private, script('python3')]`. */
@@ -127,8 +132,21 @@ interface JustPrograms {
 
 /** The words of a setting's list, or the default program when it sets none. */
 function settingWords(text: string, setting: RegExp): readonly string[] {
-  const words = quotedItems(setting.exec(text)?.[1] ?? "");
+  const words = quotedItems(settingList(text, setting));
   return words.length > 0 ? words : [DEFAULT_PROGRAM];
+}
+
+/** The text of a setting's list, between its `[` and `]`; empty without one on the line. */
+function settingList(text: string, setting: RegExp): string {
+  const found = setting.exec(text);
+  if (found === null) {
+    return "";
+  }
+  const start = found.index + found[0].length;
+  const lineEnd = text.indexOf(LINE_BREAK, start);
+  const line = text.slice(start, lineEnd === -1 ? text.length : lineEnd);
+  const end = line.indexOf(LIST_END);
+  return end === -1 ? "" : line.slice(0, end);
 }
 
 const justPrograms = (text: string): JustPrograms => ({

@@ -25,7 +25,8 @@ const CONTAINER_START: ReadonlySet<string> = new Set(["CMD", "ENTRYPOINT"]);
 /** `FROM [--platform=…] image [AS name]`, the image in group 1 and the name in group 2. */
 const FROM_RE = /^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(\S+)(?:[ \t]+AS[ \t]+(\S+))?/i;
 const COPY_FROM_RE = /[ \t]--from=(\S+)/i;
-const WORKDIR_RE = /^[ \t]*WORKDIR[ \t]+(.*?)[ \t\r]*$/is;
+/** `WORKDIR path`: the path in group 1, with the blanks around it. */
+const WORKDIR_RE = /^[ \t]*WORKDIR[ \t](.*)$/is;
 const QUOTES_RE = /^(["'])(.*)\1$/s;
 const VARIABLE = "$";
 const SEPARATOR = "/";
@@ -65,7 +66,8 @@ class StageSets {
 
 /** The directory that a `WORKDIR` sets after `current`, undefined when it is not known. */
 function nextDirectory(text: string, current: string | undefined): string | undefined {
-  const written = WORKDIR_RE.exec(text)?.[1] ?? "";
+  // The blanks are trimmed in code: a lazy group before trailing blanks backtracks squarely.
+  const written = (WORKDIR_RE.exec(text)?.[1] ?? "").trim();
   const value = QUOTES_RE.exec(written)?.[2] ?? written;
   if (value === "" || value.includes(VARIABLE)) {
     return undefined;
