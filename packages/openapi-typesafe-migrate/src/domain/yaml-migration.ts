@@ -5,6 +5,7 @@ import {
   textFindings,
 } from "./command-migration.js";
 import { type CommandPathPattern, isCommandPath } from "./command-paths.js";
+import { healthCheckTests } from "./compose-healthchecks.js";
 import {
   type DocumentString,
   type DocumentValue,
@@ -120,6 +121,15 @@ export interface YamlFileReading extends YamlCommandFile {
 
 const NO_NAMES: ReadonlySet<string> = new Set();
 
+/** The values the file runs as commands: those of its command keys, and Compose health checks. */
+const commandValuesOf = (
+  strings: readonly DocumentString[],
+  reading: YamlFileReading,
+): DocumentString[] => [
+  ...valuesOf(strings, reading.commandKeys),
+  ...(reading.hasServices === true ? healthCheckTests(strings).shellValues : []),
+];
+
 /**
  * Migrate the commands of a YAML file (CI workflows, Compose files, hook configs). Edits replace
  * words only, never the blanks between them, so they apply to the value as written even where a
@@ -136,7 +146,7 @@ export function migrateYamlCommands(
   const lineOf = lineLocator(text);
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
   const shellOf = stepShells(strings);
-  const values = valuesOf(strings, commandKeys).filter((value) => shellOf(value) === undefined);
+  const values = commandValuesOf(strings, reading).filter((value) => shellOf(value) === undefined);
   const entries = environmentEntries(strings, environment);
   const defaults = parameterDefaults(strings, parameters);
   const names = new Set([...[...entries.values()].map((entry) => entry.name), ...outsideVariables]);

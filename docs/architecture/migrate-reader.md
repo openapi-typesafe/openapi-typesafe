@@ -441,6 +441,10 @@ The canonical decisions of the step:
   `${{ }}` is a script of its own, read whole.
 - **Compose `$$`.** `$$` is one `$` placed at the first of the two signs, so a step word with
   it names both.
+- **Compose health checks.** `healthcheck.test` is a command of the service
+  (`compose-healthchecks.ts`). A string and the second item of `["CMD-SHELL", "…"]` are run by
+  the container's `/bin/sh -c`, so they are command values; the items after `"CMD"` are an exec
+  form, read as an entrypoint list is; `["NONE"]` runs nothing.
 - **Docker `SHELL`.** A shell form after a `SHELL` of a program that is no shell gets a
   `script-not-shell` step; the next stage starts with the default shell again. A bare
   `RUN <<EOF` runs its body as the script.

@@ -5,6 +5,7 @@ import {
   withoutItemSteps,
 } from "./command-line-items.js";
 import { type ShellTextFindings, textFindings } from "./command-migration.js";
+import { HEALTHCHECK_TEST_KEY, healthCheckTests } from "./compose-healthchecks.js";
 import { composeIncludeFindings } from "./compose-includes.js";
 import { type ComposeReading, composeServices } from "./compose-services.js";
 import { type DocumentString, type DocumentValue, isDocumentString } from "./config-documents.js";
@@ -289,9 +290,22 @@ function writtenStrings(values: readonly DocumentValue[]): Set<DocumentString> {
 }
 
 /**
+ * The exec-form health checks of a Compose file (`["CMD", …]`), each read as a container that
+ * runs its words: the same exec-form rule as an entrypoint list (compose-healthchecks.ts).
+ */
+const healthCheckContainers = (values: readonly DocumentValue[]): Container[] =>
+  healthCheckTests(values.filter(isDocumentString)).execForms.map((words) => ({
+    entrypoint: {
+      ...{ map: JSON.stringify(words[0]?.path ?? []), key: HEALTHCHECK_TEST_KEY },
+      ...{ strings: [...words], isMerged: false },
+    },
+    command: undefined,
+  }));
+
+/**
  * The commands of the containers in a YAML file: their findings and their shell scripts. A
- * Compose file (`hasServices`) reads the `extends` of its services and reports the containers
- * that other files complete.
+ * Compose file (`hasServices`) reads the `extends` of its services, its exec-form health checks,
+ * and reports the containers that other files complete.
  */
 export function containerCommands(
   context: CommandContext,
@@ -301,9 +315,11 @@ export function containerCommands(
   const { text, locate } = context;
   const hasServices = reading.hasServices === true;
   const services = hasServices ? composeServices(values, reading) : undefined;
-  const readings = yamlContainers(values, services).map((found) =>
-    containerReading(found, context),
-  );
+  const containers = [
+    ...yamlContainers(values, services),
+    ...(hasServices ? healthCheckContainers(values) : []),
+  ];
+  const readings = containers.map((found) => containerReading(found, context));
   const written = writtenStrings(values);
   return {
     findings: [
