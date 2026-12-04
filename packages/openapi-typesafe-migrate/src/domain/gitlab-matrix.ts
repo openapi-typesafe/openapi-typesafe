@@ -38,7 +38,7 @@ export const GITLAB_MATRIX: MatrixFormat = {
   layout: GITLAB_MATRIX_LAYOUT,
   references: {
     pattern: VARIABLE_RE,
-    keyOf: (match) => match[1] ?? match[2] ?? "",
+    keyOf: (match) => String(match[1] ?? match[2]),
     isUnlistedKept: true,
   },
 };
