@@ -49,6 +49,12 @@ describe("migrateJustfile and the programs of recipes", () => {
       3,
       "/usr/bin/env python3 -c",
     ],
+    [
+      "env -S of python3",
+      `set shell := ["env", "-S", "python3 -u", "-c"]\ngen:\n    ${PYTHON}\n`,
+      3,
+      "env -S python3 -u -c",
+    ],
     ["a first attribute", `[script( "python3" ) , private]\ngen:\n    ${PYTHON}\n`, 3, "python3"],
     [
       "a later item after a broken one",
@@ -75,6 +81,8 @@ describe("migrateJustfile and the programs of recipes", () => {
     ["an attribute that is not [script]", `[private]\ngen:\n    ${GENERATOR}\n`],
     ["env before bash", `set shell := ["/usr/bin/env", "bash", "-c"]\ngen:\n    ${GENERATOR}\n`],
     ["busybox before sh", `set shell := ['busybox', 'sh', '-c']\ngen:\n    ${GENERATOR}\n`],
+    ["env -S of bash", `set shell := ["env", "-S", "bash -e", "-c"]\ngen:\n    ${GENERATOR}\n`],
+    ["a shebang of env -S bash", `gen:\n    #!/usr/bin/env -S "bash" -e\n    ${GENERATOR}\n`],
     [
       "a nix dev shell before bash",
       `set shell := ["nix", "develop", "-c", "bash", "-c"]\ngen:\n    ${GENERATOR}\n`,
@@ -146,6 +154,8 @@ describe("programName", () => {
     [["C:/Program Files/Git/bin/bash.exe", "-c"], "bash"],
     [["C:\\Tools\\pwsh.EXE"], "pwsh"],
     [["/usr/bin/env", "python3"], "python3"],
+    [["env", "-S", "bash -e", "-c"], "bash"],
+    [["env", "--split-string=python3 -u"], "python3"],
     [["env"], "env"],
     [[], ""],
   ])("programName of %j is %s", (words, name) => {
