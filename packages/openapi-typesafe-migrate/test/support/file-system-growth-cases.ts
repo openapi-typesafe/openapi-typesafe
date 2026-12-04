@@ -4,6 +4,7 @@ import { migrateDockerfile } from "../../src/domain/dockerfile-migration.js";
 import { migrateJustfile } from "../../src/domain/justfile-migration.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 import type { GrowthCase } from "./growth-cases.js";
+import { stepsOf } from "./reader-growth-cases.js";
 
 /**
  * Inputs with many shells of one file system (shared-file-runs.ts). The first version copied
@@ -118,6 +119,20 @@ const recipesWithArguments = (size: number): number => {
   return stepCount(migrateJustfile(`${numbered(size, recipe)}r${size} f:\n    true\n`, "justfile"));
 };
 
+/**
+ * Compose files that include each other in one cycle; the first defines a service. Each file
+ * gets the services of the others: once found from each file's list of the others, square work.
+ */
+const composeIncludeCycle = (size: number): Promise<number> => {
+  const name = (index: number): string => (index === 0 ? "compose.yaml" : `c${index}.yaml`);
+  const include = (index: number): string => `include: [${name((index + 1) % size)}]\n`;
+  const files = Object.fromEntries(
+    Array.from({ length: size }, (_, index) => [name(index), include(index)]),
+  );
+  const first = `${include(0)}services:\n  a:\n    command: ${GENERATOR}\n`;
+  return stepsOf({ ...files, "compose.yaml": first });
+};
+
 export const FILE_SYSTEM_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "RUN lines that each run a file of their own": { base: BASE, run: runsOfDistinctFiles },
   "RUN lines that write a file and run it": { base: BASE, run: writesAndRuns },
@@ -129,6 +144,7 @@ export const FILE_SYSTEM_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "stages that each copy the whole stage before": { base: BASE, run: rootCopyChain },
   "stages that each copy the stage before into a folder": { base: BASE, run: folderCopyChain },
   "stages that each copy the folder of the stage before": { base: BASE, run: folderPathChain },
+  "Compose files that include each other in one cycle": { base: BASE, run: composeIncludeCycle },
   "files written in a deep WORKDIR that nothing runs": { base: BASE, run: deepWorkdir("") },
   "files written in a deep WORKDIR, then another file run": {
     base: BASE,

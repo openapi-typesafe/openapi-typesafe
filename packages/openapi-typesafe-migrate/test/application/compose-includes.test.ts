@@ -157,6 +157,25 @@ describe("planYamlReach and Compose includes", () => {
   });
 });
 
+describe("planYamlReach and the services of a cycle", () => {
+  // Both files define `x`: each gets it from the other, but `y` only from the file that has it.
+  it("planYamlReach gives each file of a cycle the services of the others", async () => {
+    const files = {
+      "compose.yaml": lines(
+        "include: [b.yaml]",
+        ...service("x", "    image: node"),
+        "  y:",
+        "    image: node",
+      ),
+      "b.yaml": lines("include: [compose.yaml]", ...service("x", "    image: node")),
+    };
+
+    const readings = [await readingOf(files, "compose.yaml"), await readingOf(files, "b.yaml")];
+
+    expect(readings.map((reading) => [...reading.included].sort())).toEqual([["x"], ["x", "y"]]);
+  });
+});
+
 describe("planYamlReach and a long chain of Compose includes", () => {
   const DEPTH = 5000;
   /** Files that each include the next; the last defines service `last`, or includes the first. */

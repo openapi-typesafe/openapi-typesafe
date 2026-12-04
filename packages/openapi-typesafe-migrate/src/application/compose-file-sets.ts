@@ -192,13 +192,26 @@ function includedServicesOf(found: ReadFiles): Map<string, Set<string>> {
   });
   const result = new Map<string, Set<string>>();
   components.forEach((members, index) => {
+    const counts = memberServiceCounts(members, found);
     for (const path of members) {
-      const others = members.filter((member) => member !== path);
-      const own = others.flatMap((member) => ownServices(member, found));
-      result.set(path, new Set([...(graph.below[index] ?? []), ...own]));
+      const own = new Set(ownServices(path, found));
+      const others = [...counts].filter(([name, count]) => count > (own.has(name) ? 1 : 0));
+      result.set(path, new Set([...(graph.below[index] ?? []), ...others.map(([name]) => name)]));
     }
   });
   return result;
+}
+
+/**
+ * How many members of a component define each service. A member gets the services of the other
+ * members from these counts, so a cycle of many files is not read once per member.
+ */
+function memberServiceCounts(members: readonly string[], found: ReadFiles): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const name of members.flatMap((member) => ownServices(member, found))) {
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  return counts;
 }
 
 /** The files that a file includes, through their own includes too. */
