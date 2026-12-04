@@ -11,12 +11,8 @@ import { type FileVariables, NO_VARIABLES, withoutRecipePrefix } from "./file-va
 import { type InlineCode, inlineCode } from "./inline-code.js";
 import type { Change, ManualStep } from "./migration-findings.js";
 import { packageReference, unmigratedWordFindings } from "./old-package-words.js";
-import {
-  GENERATOR_COMMAND,
-  MIGRATED_GENERATOR_COMMAND,
-  namesOriginalPackage,
-  PACKAGE_RENAMES,
-} from "./package-names.js";
+import { otherProgramFindings } from "./other-programs.js";
+import { GENERATOR_COMMAND, MIGRATED_GENERATOR_COMMAND, PACKAGE_RENAMES } from "./package-names.js";
 import { type ProgramPath, programPath } from "./program-paths.js";
 import {
   withShellAssignments,
@@ -136,14 +132,8 @@ function commandFindings(
 }
 
 /** Inline code (`python3 -c '…'`) that names an old package: code the tool does not read. */
-export function inlineCodeFindings({ code, program }: InlineCode, locate: Locate): Finding[] {
-  if (!namesOriginalPackage(code.value)) {
-    return [];
-  }
-  const location = locate(code.start);
-  const manualStep: ManualStep = { kind: "script-not-shell", location, shell: program.value };
-  return [{ offset: code.start, manualStep }];
-}
+export const inlineCodeFindings = ({ code, program }: InlineCode, locate: Locate): Finding[] =>
+  otherProgramFindings([{ code: code.value, place: code.start, program: program.value }], locate);
 
 /** The findings of the packages, the program and its flags in the roles the tool knows. */
 function knownFindings(words: ShellCommand, locate: Locate, variables: FileVariables): Finding[] {

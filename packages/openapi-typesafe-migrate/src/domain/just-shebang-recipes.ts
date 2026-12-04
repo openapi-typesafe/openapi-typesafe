@@ -2,24 +2,39 @@ import type { RecipeHeader } from "./just-recipe-parameters.js";
 import { isCommandLineShell } from "./step-shells.js";
 
 /**
- * A justfile recipe whose body starts with a shebang (`#!/usr/bin/env python3`) is a script for
- * that program: just writes the body to a file and runs it. A body for a program other than a
- * shell is code of that language, so the migration does not read it as commands.
+ * The program that runs the body of each justfile recipe. A body that starts with a shebang
+ * (`#!/usr/bin/env python3`) and the body of a `[script]` recipe (`[script("python3")]`, else
+ * the `script-interpreter` setting) are scripts that just writes to a file and runs whole; the
+ * lines of any other recipe run one by one with the `shell` setting (`sh -cu` by default). A body
+ * for a program other than a shell is code of that language, so the migration does not read it
+ * as commands (the `script-not-shell` rule of other-programs.ts).
  */
 
-/** The body of a recipe that another program runs, and that program as its shebang names it. */
-export interface ShebangRecipe {
+/** The body of a recipe, and the program that runs it as its file names that program. */
+export interface RecipeProgram {
   readonly start: number;
   readonly end: number;
-  /** The offset of the shebang, after the blank lines that may start the body. */
-  readonly shebang: number;
-  readonly shell: string;
+  /** The offset that a step names: the shebang, else the first line of the body. */
+  readonly place: number;
+  readonly program: string;
+  /** Whether the program runs the body whole (a shebang or `[script]` recipe). */
+  readonly isWhole: boolean;
 }
 
 const LINE_BREAK = "\n";
 const SHEBANG = "#!";
 /** A line of a recipe body: indented, or blank inside the body. */
 const BODY_LINE_RE = /^(?:[ \t][^\n]*|[ \t]*\r?)$/;
+/** The program of `just` when no setting names one: `sh -cu` for lines, `sh -eu` for scripts. */
+const DEFAULT_PROGRAM = "sh";
+/** `set shell := ["python3", "-c"]`: the program in group 1, quoted either way. */
+const SHELL_SETTING_RE = /^set[ \t]+shell[ \t]*:=[ \t]*\[[ \t]*["']([^"']*)["']/m;
+const INTERPRETER_SETTING_RE =
+  /^set[ \t]+script-interpreter[ \t]*:=[ \t]*\[[ \t]*["']([^"']*)["']/m;
+/** An attribute line above a recipe: `[script]`, `[private, script('python3')]`. */
+const ATTRIBUTE_LINE_RE = /^[ \t]*\[[^\n]*\][ \t]*\r?$/;
+/** The `script` attribute of an attribute line, with its program in group 1, if it names one. */
+const SCRIPT_ATTRIBUTE_RE = /[[,][ \t]*script(?:[ \t]*\([ \t]*["']([^"']*)["'][^)]*\))?[ \t]*[\],]/;
 
 /** The offset after the line break that ends the line at `offset`, or the end of the text. */
 function nextLineStart(text: string, offset: number): number {
@@ -40,34 +55,72 @@ function bodyEnd(text: string, start: number): number {
   return end;
 }
 
-/** The body of the recipe of a header, when its first line is a shebang. */
-function shebangRecipe(text: string, header: RecipeHeader): ShebangRecipe[] {
-  const start = nextLineStart(text, header.end);
-  const end = bodyEnd(text, start);
-  const firstLine = text
-    .slice(start, end)
-    .split(LINE_BREAK)
-    .map((line) => line.trim())
-    .find((line) => line.length > 0);
-  if (firstLine === undefined || !firstLine.startsWith(SHEBANG)) {
-    return [];
+/**
+ * The program of the `script` attribute of a recipe, from the attribute lines right above its
+ * header: the one it names, else the interpreter setting; undefined without the attribute.
+ */
+function scriptAttribute(text: string, header: RecipeHeader, interpreter: string) {
+  for (let lineEnd = header.start - 1; text[lineEnd] === LINE_BREAK; ) {
+    const lineStart = text.lastIndexOf(LINE_BREAK, lineEnd - 1) + 1;
+    const line = text.slice(lineStart, lineEnd);
+    if (!ATTRIBUTE_LINE_RE.test(line)) {
+      return undefined;
+    }
+    const attribute = SCRIPT_ATTRIBUTE_RE.exec(line);
+    if (attribute !== null) {
+      return attribute[1] ?? interpreter;
+    }
+    lineEnd = lineStart - 1;
   }
-  const shell = firstLine.slice(SHEBANG.length).trim();
-  const shebang = text.indexOf(SHEBANG, start);
-  return [{ start, end, shebang, shell }];
+  return undefined;
 }
 
-/** The recipes of a justfile that a program other than a shell runs. */
-export const shebangRecipes = (text: string, headers: readonly RecipeHeader[]): ShebangRecipe[] =>
-  headers
-    .flatMap((header) => shebangRecipe(text, header))
-    .filter((recipe) => !isCommandLineShell(recipe.shell));
+/** The settings of a justfile that name the programs of its recipes. */
+interface JustPrograms {
+  readonly shell: string;
+  readonly interpreter: string;
+}
 
-/** The bodies of the recipes of a justfile with a shell shebang: one shell reads each whole. */
-export const shellShebangBodies = (
+const justPrograms = (text: string): JustPrograms => ({
+  shell: SHELL_SETTING_RE.exec(text)?.[1] ?? DEFAULT_PROGRAM,
+  interpreter: INTERPRETER_SETTING_RE.exec(text)?.[1] ?? DEFAULT_PROGRAM,
+});
+
+/** The program of the recipe of a header, and its body. */
+function recipeProgram(text: string, header: RecipeHeader, programs: JustPrograms): RecipeProgram {
+  const start = nextLineStart(text, header.end);
+  const end = bodyEnd(text, start);
+  const body = text.slice(start, end);
+  const firstLine = body.trimStart().split(LINE_BREAK)[0]?.trim() ?? "";
+  const place = start + body.length - body.trimStart().length;
+  const script = scriptAttribute(text, header, programs.interpreter);
+  if (script !== undefined) {
+    return { start, end, place, program: script, isWhole: true };
+  }
+  if (firstLine.startsWith(SHEBANG)) {
+    return { start, end, place, program: firstLine.slice(SHEBANG.length).trim(), isWhole: true };
+  }
+  return { start, end, place, program: programs.shell, isWhole: false };
+}
+
+/** The program of each recipe of a justfile. */
+const recipePrograms = (text: string, headers: readonly RecipeHeader[]): RecipeProgram[] => {
+  const programs = justPrograms(text);
+  return headers.map((header) => recipeProgram(text, header, programs));
+};
+
+/** The recipes of a justfile that a program other than a shell runs. */
+export const otherProgramRecipes = (
   text: string,
   headers: readonly RecipeHeader[],
-): ShebangRecipe[] =>
-  headers
-    .flatMap((header) => shebangRecipe(text, header))
-    .filter((recipe) => isCommandLineShell(recipe.shell));
+): RecipeProgram[] =>
+  recipePrograms(text, headers).filter((recipe) => !isCommandLineShell(recipe.program));
+
+/** The bodies of the recipes of a justfile that one shell reads whole (shebang, `[script]`). */
+export const shellScriptBodies = (
+  text: string,
+  headers: readonly RecipeHeader[],
+): RecipeProgram[] =>
+  recipePrograms(text, headers).filter(
+    (recipe) => recipe.isWhole && isCommandLineShell(recipe.program),
+  );

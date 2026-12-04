@@ -1,6 +1,6 @@
-import type { Locate, ShellTextFindings } from "./command-migration.js";
+import { type Locate, type ShellTextFindings, textFindings } from "./command-migration.js";
 import type { DocumentPath, DocumentString } from "./config-documents.js";
-import { namesOriginalPackage } from "./package-names.js";
+import { otherProgramFindings } from "./other-programs.js";
 
 /**
  * A CI step can name the program that runs its script: GitHub Actions `shell: python` next to
@@ -157,11 +157,9 @@ export function otherShellFindings(
   shellOf: StepShellOf,
   locate: Locate,
 ): ShellTextFindings {
-  const manualSteps = values.flatMap((value) => {
-    const shell = shellOf(value);
-    return shell === undefined || !namesOriginalPackage(value.value)
-      ? []
-      : [{ kind: "script-not-shell", location: locate(value.start), shell } as const];
+  const pieces = values.flatMap((value) => {
+    const program = shellOf(value);
+    return program === undefined ? [] : [{ code: value.value, place: value.start, program }];
   });
-  return { edits: [], changes: [], manualSteps };
+  return textFindings(otherProgramFindings(pieces, locate));
 }

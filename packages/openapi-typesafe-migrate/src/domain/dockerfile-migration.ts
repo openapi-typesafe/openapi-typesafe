@@ -23,7 +23,7 @@ import { containerCommand } from "./entrypoint-arguments.js";
 import { execFormScript } from "./exec-form-scripts.js";
 import type { FileVariables } from "./file-variables.js";
 import { inlineCode } from "./inline-code.js";
-import { namesOriginalPackage } from "./package-names.js";
+import { otherProgramFindings } from "./other-programs.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import { shellScript } from "./shell-scripts.js";
@@ -159,19 +159,16 @@ const variableValues = (variables: readonly DockerVariable[]): FileVariables =>
     PARSED_COMMAND_READER,
   );
 
-/** A shell form that another program runs and that names an old package: code the tool skips. */
+/** The shell forms that another program runs (after a `SHELL` of one), as its code. */
 const otherProgramSteps = (scripts: readonly ShellFormScript[], locate: Locate): Finding[] =>
-  scripts.flatMap(({ script, program }) => {
-    const start = sourceOffset(script.map, 0);
-    return program === undefined || !namesOriginalPackage(script.text)
-      ? []
-      : [
-          {
-            offset: start,
-            manualStep: { kind: "script-not-shell", location: locate(start), shell: program },
-          },
-        ];
-  });
+  otherProgramFindings(
+    scripts.flatMap(({ script, program }) =>
+      program === undefined
+        ? []
+        : [{ code: script.text, place: sourceOffset(script.map, 0), program }],
+    ),
+    locate,
+  );
 
 /**
  * The embedded scripts of a Dockerfile (ADR-048): the shell forms that a shell runs, the values

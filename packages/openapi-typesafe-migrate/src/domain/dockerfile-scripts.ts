@@ -31,6 +31,7 @@ const FROM_INSTRUCTION = "FROM";
 const COMMAND_HEAD_RE = /^[ \t]*\S+(?:[ \t]+--\S+)*[ \t]*/;
 const KEYWORD_HEAD_RE = /^[ \t]*\S+[ \t]*/;
 const LINE_FEED = "\n";
+const SHEBANG = "#!";
 
 /** The part of a placed text from `start` to `end`. */
 const slicePlaced = ({ text, offsets }: PlacedText, start: number, end = text.length) => ({
@@ -64,14 +65,34 @@ function bareHeredocBody(rest: PlacedText): PlacedText | undefined {
   return slicePlaced(rest, rest.text.indexOf(LINE_FEED) + 1, heredoc.body?.end);
 }
 
+/** The shell text of an instruction, and whether it is the body of a bare `RUN <<EOF`. */
+interface InstructionText {
+  readonly text: PlacedText;
+  readonly isBare: boolean;
+}
+
 /** The shell text of a shell-form instruction: after its keyword, or all of it for another one. */
-function shellText({ keyword, text }: FormInstruction): PlacedText {
+function shellText({ keyword, text }: FormInstruction): InstructionText {
   if (!COMMAND_INSTRUCTIONS.has(keyword)) {
-    return text;
+    return { text, isBare: false };
   }
   const head = (keyword === "RUN" ? COMMAND_HEAD_RE : KEYWORD_HEAD_RE).exec(text.text);
   const rest = slicePlaced(text, head?.[0].length ?? 0);
-  return keyword === "RUN" ? (bareHeredocBody(rest) ?? rest) : rest;
+  const body = keyword === "RUN" ? bareHeredocBody(rest) : undefined;
+  return body === undefined ? { text: rest, isBare: false } : { text: body, isBare: true };
+}
+
+/**
+ * The program that runs a script: Docker runs the body of a bare `RUN <<EOF` with the program
+ * its shebang names (`#!/usr/bin/env python3`), else with the stage's shell.
+ */
+function scriptProgram({ text, isBare }: InstructionText, shell: string | undefined) {
+  const firstLine = text.text.split(LINE_FEED, 1)[0]?.trim() ?? "";
+  if (!isBare || !firstLine.startsWith(SHEBANG)) {
+    return shell;
+  }
+  const program = firstLine.slice(SHEBANG.length).trim();
+  return isCommandLineShell(program) ? undefined : program;
 }
 
 /** The program of a `SHELL` instruction's exec form, or undefined without one. */
@@ -105,15 +126,13 @@ export function shellFormScripts(
   instructions: readonly FormInstruction[],
 ): ShellFormScript[] {
   const programs = shellPrograms(instructions);
-  return instructions.flatMap((instruction, index) =>
-    isShellForm(instruction)
-      ? [
-          {
-            instruction,
-            script: placedScript(source, shellText(instruction), "whole"),
-            program: COMMAND_INSTRUCTIONS.has(instruction.keyword) ? programs[index] : undefined,
-          },
-        ]
-      : [],
-  );
+  return instructions.flatMap((instruction, index) => {
+    if (!isShellForm(instruction)) {
+      return [];
+    }
+    const text = shellText(instruction);
+    const shell = COMMAND_INSTRUCTIONS.has(instruction.keyword) ? programs[index] : undefined;
+    const script = placedScript(source, text.text, "whole");
+    return [{ instruction, script, program: scriptProgram(text, shell) }];
+  });
 }

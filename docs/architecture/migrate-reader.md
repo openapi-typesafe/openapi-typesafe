@@ -460,7 +460,14 @@ The canonical decisions of the step:
   form, read as an entrypoint list is; `["NONE"]` runs nothing.
 - **Docker `SHELL`.** A shell form after a `SHELL` of a program that is no shell gets a
   `script-not-shell` step; the next stage starts with the default shell again. A bare
-  `RUN <<EOF` runs its body as the script.
+  `RUN <<EOF` (found by the lexer and parser: a script whose only command is that redirection)
+  runs its body as the script, with the program of its shebang if it has one.
+- **One `script-not-shell` rule.** Code that a program other than a shell runs is never read
+  as commands; when it names an old package, one step names the program at its place
+  (`other-programs.ts`). Its sources: Docker `SHELL` and a bare RUN's shebang, a CI step's
+  `shell`, inline `python3 -c`, and just's `set shell`, `[script("…")]` (or `[script]` with
+  `set script-interpreter`) and a shebang. A just `[script]` recipe of a shell is read whole,
+  as a shell shebang recipe is.
 - **Windows paths.** A program with a Windows suffix (`.cmd`, `.exe`, `.ps1`) or written as a
   Windows path (`node_modules\.bin\openapi-typescript`) is read as cmd.exe reads it. A word in
   no program role that is a Windows path is read both ways, as bash and as cmd.exe would read

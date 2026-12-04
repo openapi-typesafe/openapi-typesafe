@@ -1,3 +1,4 @@
+import type { Finding } from "./argument-findings.js";
 import { type CommandMigration, textFindings } from "./command-migration.js";
 import type { FileVariables } from "./file-variables.js";
 import {
@@ -17,9 +18,12 @@ import {
   recipeHeaders,
 } from "./just-recipe-parameters.js";
 import { justScripts, literalScript } from "./just-scripts.js";
-import { type ShebangRecipe, shebangRecipes, shellShebangBodies } from "./just-shebang-recipes.js";
-import type { ManualStep } from "./migration-findings.js";
-import { namesOriginalPackage } from "./package-names.js";
+import {
+  otherProgramRecipes,
+  type RecipeProgram,
+  shellScriptBodies,
+} from "./just-shebang-recipes.js";
+import { otherProgramFindings } from "./other-programs.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import type { ShellWord } from "./shell-words.js";
@@ -212,15 +216,20 @@ function justfileVariables({ values, programs, exported }: JustVariables): FileV
   };
 }
 
-/** Each recipe that another program runs and that names an old package: code the tool skips. */
-const shebangSteps = (
+/** The recipes that another program runs (just-shebang-recipes.ts), as its code. */
+const otherProgramSteps = (
   text: string,
-  recipes: readonly ShebangRecipe[],
+  recipes: readonly RecipeProgram[],
   locate: (offset: number) => string,
-): ManualStep[] =>
-  recipes
-    .filter((recipe) => namesOriginalPackage(text.slice(recipe.start, recipe.end)))
-    .map(({ shebang, shell }) => ({ kind: "script-not-shell", location: locate(shebang), shell }));
+): Finding[] =>
+  otherProgramFindings(
+    recipes.map(({ start, end, place, program }) => ({
+      code: text.slice(start, end),
+      place,
+      program,
+    })),
+    locate,
+  );
 
 /** What the shell texts of a justfile are read from. */
 interface JustReads {
@@ -242,8 +251,8 @@ function justReads(text: string, reads: JustReads): EmbeddedRead[] {
     kind: "just-interpolation" as const,
     span: { start: found.start, end: found.end },
   }));
-  const skipped = [...assignments, ...headers, ...shebangRecipes(text, headers)];
-  const shellBodies = shellShebangBodies(text, headers);
+  const skipped = [...assignments, ...headers, ...otherProgramRecipes(text, headers)];
+  const shellBodies = shellScriptBodies(text, headers);
   const scripts = justScripts(text, { skipped, shellBodies, holes });
   const recipeLiterals = scripts.length === 0 ? [] : interpolatedLiterals(text, skipped);
   const literals = [
@@ -291,7 +300,9 @@ export function migrateJustfile(text: string, file: string): CommandMigration {
   });
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
   const reads = justReads(text, { assignments, headers, defaults, programs, variables });
-  const { edits, changes, manualSteps } = textFindings(embeddedFindings(text, reads, locate));
-  const steps = [...manualSteps, ...shebangSteps(text, shebangRecipes(text, headers), locate)];
-  return { text: applyTextEdits(text, edits), changes, manualSteps: steps };
+  const { edits, changes, manualSteps } = textFindings([
+    ...embeddedFindings(text, reads, locate),
+    ...otherProgramSteps(text, otherProgramRecipes(text, headers), locate),
+  ]);
+  return { text: applyTextEdits(text, edits), changes, manualSteps };
 }
