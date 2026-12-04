@@ -846,7 +846,7 @@
 {"kind":"dockerfile","index":45,"decision":"nothing","words":[]}
 {"kind":"dockerfile","index":46,"decision":"nothing","words":[]}
 {"kind":"dockerfile","index":47,"decision":"reported","words":["./node_modules/.bin/openapi-typescript.cmd"]}
-{"kind":"dockerfile","index":48,"decision":"nothing","words":[]}
+{"kind":"dockerfile","index":48,"decision":"reported","words":["openapi-typescript.exe"]}
 {"kind":"dockerfile","index":49,"decision":"reported","words":["\"./node_modules/.bin/${V}openapi-typescript$(b)\""]}
 {"kind":"dockerfile","index":50,"decision":"nothing","words":[]}
 {"kind":"dockerfile","index":51,"decision":"nothing","words":[]}
@@ -910,7 +910,7 @@
 {"kind":"ci","index":9,"decision":"nothing","words":[]}
 {"kind":"ci","index":10,"decision":"nothing","words":[]}
 {"kind":"ci","index":11,"decision":"nothing","words":[]}
-{"kind":"ci","index":12,"decision":"nothing","words":[]}
+{"kind":"ci","index":12,"decision":"reported","words":["openapi-typescript.cmd"]}
 {"kind":"ci","index":13,"decision":"nothing","words":[]}
 {"kind":"ci","index":14,"decision":"nothing","words":[]}
 {"kind":"ci","index":15,"decision":"nothing","words":[]}

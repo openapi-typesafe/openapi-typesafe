@@ -33,6 +33,7 @@ import { type Decision, decide, decideValue, type PolicyWord, type StepKind } fr
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import { sourceNamedFinding } from "./step-words.js";
 import { dataFindings, unreadFindings } from "./unread-findings.js";
+import { wrappedWindowsGenerators } from "./wrapped-programs.js";
 import { anchoredFindings, freshFindings, writerFindings } from "./written-findings.js";
 
 /**
@@ -115,13 +116,14 @@ function otherWordFindings(invocation: Invocation, handled: ReadonlySet<number>,
       .filter((assignment) => !holdsCommandLine(assignment))
       .map(({ word, head }) => [word, head]),
   );
+  const wrapped = wrappedWindowsGenerators(words);
   return words.flatMap((word, index) => {
     if (handled.has(word.start) || skipped.has(word)) {
       return [];
     }
     const policy = policyWord(invocation, index);
     const head = values.get(word);
-    const asWord = decide(policy, "argument");
+    const asWord = wrapped.has(word) ? OLD_NAME_STEP : decide(policy, "argument");
     const decision =
       asWord.kind === "ignore" && head !== undefined
         ? decideValue(policy, policy.lexed.span.start + head)
