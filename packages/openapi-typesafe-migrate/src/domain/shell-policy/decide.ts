@@ -42,6 +42,8 @@ export type Decision =
   | { readonly kind: "ignore" };
 
 const IGNORE: Decision = { kind: "ignore" };
+const VERSIONED: Decision = { kind: "step", step: "versioned-command" };
+const PINNED_GENERATOR = `${GENERATOR_COMMAND}@`;
 const OLD_NAME: Decision = { kind: "step", step: "old-name-in-command" };
 const PATH_SEPARATOR = "/";
 const BIN_FOLDER = "/.bin/";
@@ -81,12 +83,23 @@ function decideProgramPath(policy: PolicyWord, path: string, suffix: string): De
 }
 
 /**
+ * Whether a program's last segment pins the generator with a version that an expansion or a
+ * hole gives (`openapi-typescript@$V`, `openapi-typescript@${{ inputs.v }}`): whatever the
+ * value, the word runs a pinned generator, which gets its own step, as a literal version does.
+ */
+function isPinnedByExpansion(segment: readonly WordPiece[]): boolean {
+  const [first] = segment;
+  return first?.kind === "text" && first.text.startsWith(PINNED_GENERATOR);
+}
+
+/**
  * The program word of a command: the generator is renamed, a pinned one or a file of the old
  * package gets its own step. A program made with a glued expansion is never renamed.
  */
 function decideProgram(policy: PolicyWord, pieces: readonly WordPiece[]): Decision {
-  if (hasExpansion(lastSegment(pieces))) {
-    return IGNORE;
+  const segment = lastSegment(pieces);
+  if (hasExpansion(segment)) {
+    return isPinnedByExpansion(segment) ? VERSIONED : IGNORE;
   }
   const { path, suffix } = programPath(policy.word);
   if (path.includes(PATH_SEPARATOR)) {
@@ -96,9 +109,7 @@ function decideProgram(policy: PolicyWord, pieces: readonly WordPiece[]): Decisi
   if (name !== GENERATOR_COMMAND) {
     return IGNORE;
   }
-  return isPinned
-    ? { kind: "step", step: "versioned-command" }
-    : (renameAtEnd(policy, suffix) ?? IGNORE);
+  return isPinned ? VERSIONED : (renameAtEnd(policy, suffix) ?? IGNORE);
 }
 
 /**

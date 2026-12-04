@@ -56,7 +56,8 @@ describe("decide", () => {
     ["openapi\\-typescript", STEP],
     ["open\\\napi-typescript", STEP],
     ["/opt/bin/openapi-fetch$(V)", { kind: "ignore" }],
-    ["openapi-typescript@$(V)", STEP],
+    // A version from an expansion still pins the generator, as a literal version does.
+    ["openapi-typescript@$(V)", { kind: "step", step: "versioned-command" }],
     ['openapi-typescript""', RENAME(0)],
     ['"openapi-typescript".cmd', RENAME(1)],
     ["a/openapi-typescript/node_modules/.bin/openapi-typescrip\\t", STEP],
