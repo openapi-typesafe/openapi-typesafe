@@ -76,9 +76,9 @@ interface ValueContext {
  * the string literals of its expressions.
  */
 function valueReads(value: DocumentString, context: ValueContext): EmbeddedRead[] {
-  const { script, literals, isWritable } = yamlScript(context.text, value, context.references);
+  const { script, literals } = yamlScript(context.text, value, context.references);
   const variables = holeVariables(context.variables ?? NO_VARIABLES, context.references);
-  return [script, ...literals].map((read) => ({ script: read, variables, isWritable }));
+  return [script, ...literals].map((read) => ({ script: read, variables }));
 }
 
 /** The findings of values read as shell text, each with its own context. */

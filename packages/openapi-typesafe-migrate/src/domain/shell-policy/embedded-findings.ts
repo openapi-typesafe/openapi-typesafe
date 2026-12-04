@@ -26,8 +26,6 @@ export interface EmbeddedRead {
   readonly script: EmbeddedScript;
   readonly variables?: FileVariables;
   readonly appendedTo?: VariableProgramUse;
-  /** Whether the outer format can hold a new word in place as it is (a quoted YAML scalar). */
-  readonly isWritable?: (text: string) => boolean;
 }
 
 const LINE_FEED = "\n";
@@ -119,7 +117,7 @@ function splitRename(finding: Finding, span: Span): Finding {
  * A finding of a derived text, placed in the Source. An edit is made only where the Source
  * writes the replaced text as it is, in one piece; else it is a step.
  */
-function placedFinding(finding: Finding, run: ShellRun, read: EmbeddedRead): Finding {
+function placedFinding(finding: Finding, run: ShellRun): Finding {
   const { edit, wordSpan } = finding;
   const { map } = run;
   const offset = sourceOffset(map, finding.offset);
@@ -130,8 +128,7 @@ function placedFinding(finding: Finding, run: ShellRun, read: EmbeddedRead): Fin
   const span = sourceSpan(map, edit);
   const isAsWritten =
     span !== undefined &&
-    run.source.slice(span.start, span.end) === run.text.slice(edit.start, edit.end) &&
-    (read.isWritable?.(edit.text) ?? true);
+    run.source.slice(span.start, span.end) === run.text.slice(edit.start, edit.end);
   return isAsWritten
     ? { ...finding, offset, edit: { ...span, text: edit.text } }
     : splitRename(finding, placedSpan(map, edit));
@@ -140,9 +137,9 @@ function placedFinding(finding: Finding, run: ShellRun, read: EmbeddedRead): Fin
 /** The findings of one run of a script, placed and named in the Source. */
 function runFindings(run: ShellRun, read: EmbeddedRead, locate: Locate) {
   const at = (offset: number): string => locate(sourceOffset(run.map, offset));
-  const { script: _script, isWritable: _isWritable, ...known } = read;
+  const { script: _script, ...known } = read;
   return scriptStepFindings(run.text, at, { ...known, holes: run.holes }).map((finding) =>
-    sourceNamedFinding(placedFinding(finding, run, read), run.source),
+    sourceNamedFinding(placedFinding(finding, run), run.source),
   );
 }
 

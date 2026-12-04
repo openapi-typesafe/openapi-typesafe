@@ -41,12 +41,6 @@ const LINE_BREAKS: ReadonlySet<string | undefined> = new Set(["\n", "\r"]);
 const BLANKS: ReadonlySet<string | undefined> = new Set([" ", "\t"]);
 const NAME_START_RE = /[A-Za-z_]/;
 const NAME_CHARACTER_RE = /[A-Za-z0-9_]/;
-/** What a quoted scalar cannot hold as it is, so a new word with it is no edit in place. */
-const UNWRITABLE: Readonly<Record<Quoting, RegExp | undefined>> = {
-  double: /["\\]/,
-  single: /'/,
-  plain: undefined,
-};
 
 /** How a scalar is quoted, by the characters around its text as written. */
 function quotingOf(text: string, scalar: DocumentString): Quoting {
@@ -239,13 +233,11 @@ function expressionLiteralScripts(
     );
 }
 
-/** The script of a value that holds shell text, read whole, and what quoting it is written in. */
+/** The script of a value that holds shell text, read whole, and the scripts of its literals. */
 export interface YamlScript {
   readonly script: EmbeddedScript;
   /** The string literals of its expressions, each command text of its own. */
   readonly literals: readonly EmbeddedScript[];
-  /** Whether a word can be written into the value in place, as it is. */
-  readonly isWritable: (text: string) => boolean;
 }
 
 /** The script of a YAML value that holds shell text, with the holes its tools fill. */
@@ -263,11 +255,9 @@ export function yamlScript(
     ...holesOf("tool-reference", references ? toolReferenceSpans(placed.text, references) : []),
     ...holesOf("compose-variable", holes),
   ]);
-  const unwritable = UNWRITABLE[quotingOf(text, scalar)];
   return {
     script: placedScript(text, placed, "whole", all),
     literals: expressionLiteralScripts(text, placed, all),
-    isWritable: (written) => unwritable === undefined || !unwritable.test(written),
   };
 }
 
