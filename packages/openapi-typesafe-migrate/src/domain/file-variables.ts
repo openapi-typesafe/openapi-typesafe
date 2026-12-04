@@ -40,6 +40,11 @@ export function withoutRecipePrefix(words: ShellCommand): ShellCommand {
 export interface VariableProgramUse {
   readonly written: string;
   readonly program: VariableProgram;
+  /**
+   * Whether the program is a value that a hole of the script gives (a workflow matrix value),
+   * which the tool does not edit where it is set: the use gets a step instead.
+   */
+  readonly isHoleValue?: boolean;
 }
 
 /**

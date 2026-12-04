@@ -1,0 +1,145 @@
+import { describe, expect, it } from "vitest";
+import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
+import { type DocumentString, documentStrings } from "../../src/domain/config-documents.js";
+import { NO_VARIABLES } from "../../src/domain/file-variables.js";
+import { withMatrixValues, workflowMatrices } from "../../src/domain/workflow-matrix.js";
+import { GITLAB_CI_FILE } from "../../src/domain/yaml-environments.js";
+import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
+
+const yaml = createYamlTextReader();
+function stringsOf(text: string): DocumentString[] {
+  const read = yaml.read(text);
+  return read.kind === "read" ? documentStrings(read.documents) : [];
+}
+
+/** A workflow with one job whose `strategy` is `strategy` and whose step runs `run`. */
+const workflow = (strategy: readonly string[], run: string): string =>
+  [
+    "jobs:",
+    "  gen:",
+    "    runs-on: ubuntu-latest",
+    "    strategy:",
+    ...strategy.map((line) => `      ${line}`),
+    "    steps:",
+    `      - run: ${run}`,
+    "",
+  ].join("\n");
+const migrate = (text: string) => migrateYamlCommands(text, "ci.yml", stringsOf(text));
+const word = (raw: string) => ({ start: 0, end: raw.length, value: raw, raw });
+
+describe("workflowMatrices", () => {
+  it("workflowMatrices gives the list, scalar and include values of the job's keys", () => {
+    const text = workflow(
+      [
+        "matrix:",
+        "  tool: [a, b]",
+        "  one: c",
+        "  include: [{ tool: d }]",
+        "  exclude: [{ tool: a }]",
+        "  dynamic: ${{ fromJSON(x) }}",
+      ],
+      "x",
+    );
+    const matrix = workflowMatrices(stringsOf(text))(["jobs", "gen", "steps", 0, "run"]);
+
+    expect([matrix("tool"), matrix("one"), matrix("dynamic")]).toEqual([
+      ["a", "b", "d"],
+      ["c"],
+      [],
+    ]);
+  });
+
+  it("workflowMatrices gives no values outside a job or for another job", () => {
+    const matrices = workflowMatrices(stringsOf(workflow(["matrix:", "  tool: [a]"], "x")));
+
+    expect(matrices(["jobs", "other", "steps"])("tool")).toEqual([]);
+    expect(matrices(["on", "push"])("tool")).toEqual([]);
+  });
+
+  it("workflowMatrices gives no values for a matrix that is one expression", () => {
+    const text = workflow(["matrix: ${{ fromJSON(needs.a.outputs.m) }}"], "x");
+
+    expect(workflowMatrices(stringsOf(text))(["jobs", "gen"])("tool")).toEqual([]);
+  });
+});
+
+describe("withMatrixValues", () => {
+  it("withMatrixValues leaves a word with no matrix reference to the variables", () => {
+    const variables = withMatrixValues(NO_VARIABLES, () => ["openapi-typescript"]);
+
+    expect(variables.programAt(word("openapi-typescript"))).toBeUndefined();
+    expect(variables.referenceAt(word("x"))).toBeUndefined();
+  });
+
+  it("withMatrixValues reads a key written as an index", () => {
+    const variables = withMatrixValues(NO_VARIABLES, () => ["openapi-typescript"]);
+
+    expect(variables.programAt(word("${{ matrix['tool'] }}"))?.isHoleValue).toBe(true);
+  });
+});
+
+describe("migrateYamlCommands and a matrix value", () => {
+  it("migrateYamlCommands gives a step for a matrix value that runs the generator", () => {
+    const text = workflow(
+      ["matrix:", "  tool: [openapi-typescript]"],
+      "npx ${{ matrix.tool }} a.yaml",
+    );
+
+    const migrated = migrate(text);
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual([
+      { kind: "old-name-in-command", location: "ci.yml:8", word: "${{ matrix.tool }}" },
+    ]);
+  });
+
+  it("migrateYamlCommands gives a step for a name that a matrix value completes", () => {
+    const text = workflow(
+      ["matrix:", "  x: [fetch, typescript]"],
+      "npx openapi-${{ matrix.x }} a.yaml",
+    );
+
+    expect(migrate(text).manualSteps.map(({ kind }) => kind)).toEqual(["old-name-in-command"]);
+  });
+
+  it("migrateYamlCommands leaves the old flags after a matrix program to the user", () => {
+    const text = workflow(
+      ["matrix:", "  tool: [openapi-typescript]"],
+      "npx ${{ matrix.tool }} -it",
+    );
+
+    const migrated = migrate(text);
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toHaveLength(2);
+  });
+
+  it.each([
+    [
+      "a value that is data",
+      ["matrix:", "  pkg: [openapi-typescript]"],
+      "npm view ${{ matrix.pkg }}",
+    ],
+    ["a value that runs no generator", ["matrix:", "  tool: [prettier]"], "npx ${{ matrix.tool }}"],
+    [
+      "a key the job does not set",
+      ["matrix:", "  tool: [openapi-typescript]"],
+      "npx ${{ matrix.x }}",
+    ],
+  ])("migrateYamlCommands changes nothing for %s", (_, strategy, run) => {
+    const text = workflow(strategy, run);
+
+    expect(migrate(text)).toEqual({ text, changes: [], manualSteps: [] });
+  });
+
+  it("migrateYamlCommands reads no matrix in a file kind whose jobs set none", () => {
+    const text = workflow(
+      ["matrix:", "  tool: [openapi-typescript]"],
+      "npx ${{ matrix.tool }} a.yaml",
+    );
+
+    const migrated = migrateYamlCommands(text, "ci.yml", stringsOf(text), GITLAB_CI_FILE);
+
+    expect(migrated.manualSteps).toEqual([]);
+  });
+});

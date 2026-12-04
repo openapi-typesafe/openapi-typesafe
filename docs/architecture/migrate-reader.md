@@ -426,7 +426,12 @@ The canonical decisions of the step:
 - **Holes.** Just `{{ }}`, CI `${{ }}`, CI parameters (`<< parameters.x >>`, GitLab
   `$[[ inputs.x ]]`), Azure `$(x)` tool references and Compose `$VAR`/`${VAR}` are holes of
   the script, never text the shell reads. A word that a hole makes is looked up in the
-  variables the CI file sets (`holeVariables`).
+  variables the CI file sets (`holeVariables`). A GitHub `${{ matrix.KEY }}` hole can be any
+  value that the job's matrix lists (`workflow-matrix.ts`). A matrix value is data that every
+  step and name of the job shares, so it is never edited, and nothing is renamed across the
+  hole: a program word that a matrix value makes the generator (whole, or glued, as in
+  `openapi-${{ matrix.x }}`) gets a step, and the old flags after it are left to the user. A
+  value that is an expression is known only to the run and adds nothing.
 - **Exec forms are pre-split words.** The derived text writes each word with every
   non-plain character escaped by `\`, a line feed in single quotes, a reserved word with a
   leading `\` and an empty word as `''`, so the lexer reads exactly the words the file lists.

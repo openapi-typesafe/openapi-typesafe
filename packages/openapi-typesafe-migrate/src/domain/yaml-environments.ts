@@ -55,6 +55,8 @@ export interface YamlCommandFile {
   readonly includes: YamlIncludes;
   /** Whether the file holds Compose `services`, which `extends` and other files complete. */
   readonly hasServices?: boolean;
+  /** Whether a job can set a matrix that `${{ matrix.KEY }}` reads (workflow-matrix.ts). */
+  readonly hasJobMatrix?: boolean;
 }
 
 export const ENV_KEY = "env";
@@ -76,6 +78,7 @@ export const DEFAULT_YAML_FILE: YamlCommandFile = {
   environment: { ...PLAIN, keys: new Set([ENV_KEY]) },
   parameters: GITHUB_INPUTS,
   includes: NO_INCLUDES,
+  hasJobMatrix: true,
 };
 
 /** GitLab CI `variables` of the file and of a job; a value can be a map with `value`. */

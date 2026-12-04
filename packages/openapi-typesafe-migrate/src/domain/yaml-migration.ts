@@ -21,6 +21,7 @@ import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-fin
 import { otherShellFindings, stepShells } from "./step-shells.js";
 import { applyTextEdits, type TextEdit } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
+import { workflowMatrices } from "./workflow-matrix.js";
 import { containerCommands, isContainerListItem } from "./yaml-entrypoints.js";
 import { environmentEntries, environmentItemSteps } from "./yaml-environment-entries.js";
 import {
@@ -29,7 +30,7 @@ import {
   type YamlCommandFile,
 } from "./yaml-environments.js";
 import { parameterDefaults } from "./yaml-parameters.js";
-import { scopedVariables } from "./yaml-scoped-variables.js";
+import { scopedVariables, type VariableSources } from "./yaml-scoped-variables.js";
 import { holeVariables, toolCharacters, yamlScript } from "./yaml-scripts.js";
 
 /**
@@ -121,6 +122,14 @@ export interface YamlFileReading extends YamlCommandFile {
 
 const NO_NAMES: ReadonlySet<string> = new Set();
 
+/** The variables that reach each value: its maps, the parameter defaults, the job's matrix. */
+const variablesOf = (
+  strings: readonly DocumentString[],
+  reading: YamlFileReading,
+  sources: Omit<VariableSources, "matrices">,
+) =>
+  scopedVariables({ ...sources, matrices: workflowMatrices(reading.hasJobMatrix ? strings : []) });
+
 /** The values the file runs as commands: those of its command keys, and Compose health checks. */
 const commandValuesOf = (
   strings: readonly DocumentString[],
@@ -152,7 +161,7 @@ export function migrateYamlCommands(
   const names = new Set([...[...entries.values()].map((entry) => entry.name), ...outsideVariables]);
   const references = { environment, names, parameters };
   const inputs = inputValues(defaults);
-  const variablesAt = scopedVariables({ entries, inputs, references });
+  const variablesAt = variablesOf(strings, reading, { entries, inputs, references });
   const texts = {
     characters: (value: DocumentString) => toolCharacters(text, value, references),
     variablesAt: (value: DocumentString) => holeVariables(variablesAt(value), references),

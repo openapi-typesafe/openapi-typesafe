@@ -1,8 +1,9 @@
-import type { DocumentString } from "./config-documents.js";
+import type { DocumentPath, DocumentString } from "./config-documents.js";
 import type { FileVariables } from "./file-variables.js";
 import { withInputDefaults } from "./input-defaults.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import { shellVariables } from "./shell-variables.js";
+import { type JobMatrix, withMatrixValues } from "./workflow-matrix.js";
 import { type EnvironmentEntry, isInScope } from "./yaml-environment-entries.js";
 import { readReferences, type VariableReferences } from "./yaml-environments.js";
 
@@ -19,6 +20,8 @@ export interface VariableSources {
   /** The values of the file's parameters by name (input-defaults.ts). */
   readonly inputs: ReadonlyMap<string, string>;
   readonly references: VariableReferences;
+  /** The matrix of the job each value is in (workflow-matrix.ts). */
+  readonly matrices: (path: DocumentPath) => JobMatrix;
 }
 
 /** A variable map's value, with where it is set. */
@@ -33,6 +36,7 @@ export function scopedVariables({
   entries,
   inputs,
   references,
+  matrices,
 }: VariableSources): (value: DocumentString) => FileVariables {
   const definitions = [...entries].map(([value, entry]): ScopedDefinition => {
     const shell = readReferences(value.value.slice(entry.head), references);
@@ -40,6 +44,7 @@ export function scopedVariables({
   });
   return (value) => {
     const reaching = definitions.filter(({ entry }) => isInScope(value.path, entry));
-    return withInputDefaults(shellVariables(reaching, PARSED_COMMAND_READER), inputs);
+    const variables = withInputDefaults(shellVariables(reaching, PARSED_COMMAND_READER), inputs);
+    return withMatrixValues(variables, matrices(value.path));
   };
 }

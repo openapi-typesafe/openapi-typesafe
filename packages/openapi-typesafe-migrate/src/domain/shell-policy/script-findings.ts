@@ -42,6 +42,8 @@ import { anchoredFindings, freshFindings, writerFindings } from "./written-findi
  * gets a step where it names an original package.
  */
 
+const OLD_NAME_STEP: Decision = { kind: "step", step: "old-name-in-command" };
+
 /** The finding of a decision on a word. */
 function decisionFinding(decision: Decision, word: ShellWord, locate: Locate): Finding[] {
   const offset = word.start;
@@ -93,8 +95,12 @@ function programFindings(invocation: Invocation, locate: Locate, variables: File
   if (decision.kind !== "rename" && (variable === undefined || variable.program === "other")) {
     return found;
   }
+  // The tool never renames across a hole: the word gets a step, as an old name does.
+  const holeStep =
+    variable?.isHoleValue === true ? decisionFinding(OLD_NAME_STEP, program, locate) : [];
   const place = { offset: program.start, use: variable };
-  return [...found, ...programArgumentFindings(words.slice(index + 1), place, locate, variables)];
+  const flags = programArgumentFindings(words.slice(index + 1), place, locate, variables);
+  return [...found, ...holeStep, ...flags];
 }
 
 /** The words that no role reads and that the policy still decides on, with their decisions. */
