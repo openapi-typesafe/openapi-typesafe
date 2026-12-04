@@ -1,5 +1,4 @@
 import type { JustLiteral } from "./just-expressions.js";
-import { isContinuedLine } from "./line-continuations.js";
 import {
   type EmbeddedScript,
   EmbeddedScriptBuilder,
@@ -30,6 +29,7 @@ const LINE_FEED = "\n";
 const BLANKS = new Set([" ", "\t"]);
 const RECIPE_PREFIXES = new Set(["@", "-"]);
 const CARRIAGE_RETURN = "\r";
+const BACKSLASH = "\\";
 
 /** The end of the line that starts at `start`, before its line feed, or the end of `end`. */
 function lineEndFrom(text: string, start: number, end: number): number {
@@ -51,19 +51,37 @@ const commandStart = (text: string, start: number, end: number): number =>
   afterAll(text, afterAll(text, start, end, BLANKS), end, RECIPE_PREFIXES);
 
 /**
+ * Whether just continues a recipe line on the next one: its text ends with a `\`, before the
+ * CR of a CR LF. Just checks one `\`, not an odd run as a shell does: `a\\` continues too
+ * (casey/just src/line.rs `is_continuation`).
+ */
+function isJustContinued(text: string, start: number, end: number): boolean {
+  const last = text[end - 1] === CARRIAGE_RETURN ? end - 2 : end - 1;
+  return last >= start && text[last] === BACKSLASH;
+}
+
+/**
  * The script of recipe lines between `start` and `end`, in line mode: each logical line from its
- * command on; a line that a `\` continues is copied whole after it, as the shell joins them.
+ * command on, as just gives it to the shell. Just joins a line that a `\` continues to the next
+ * one itself: it drops the `\` and the line break and takes the blanks off the start of the
+ * next line (casey/just src/recipe.rs `run_shell`, src/evaluator.rs `evaluate_line`). A word
+ * cut by such a join is not in one piece of the file, so it is never edited.
  */
 function recipeLines(text: string, span: Span, holes: readonly SourceHole[]): EmbeddedScript {
   const builder = new EmbeddedScriptBuilder(text, span.start, holes);
   let isLogicalStart = true;
   for (let start = span.start; start <= span.end; ) {
     const end = lineEndFrom(text, start, span.end);
-    builder.copy(isLogicalStart ? commandStart(text, start, end) : start, end);
-    if (end < span.end) {
+    const from = isLogicalStart
+      ? commandStart(text, start, end)
+      : afterAll(text, start, end, BLANKS);
+    const isContinued = end < span.end && isJustContinued(text, start, end);
+    const backslash = text[end - 1] === CARRIAGE_RETURN ? end - 2 : end - 1;
+    builder.copy(from, Math.max(from, isContinued ? backslash : end));
+    if (end < span.end && !isContinued) {
       builder.copy(end, end + 1);
     }
-    isLogicalStart = !isContinuedLine(text, start, end);
+    isLogicalStart = !isContinued;
     start = end + 1;
   }
   return builder.build("line");

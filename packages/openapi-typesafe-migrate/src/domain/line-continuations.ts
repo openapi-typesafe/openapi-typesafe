@@ -1,6 +1,7 @@
 /**
- * A `\` before a line break joins the line to the next one where a shell or just reads it, and
- * `\\` is one escaped `\`: so an odd run of them continues a line, an even one does not.
+ * A `\` before a line break joins the line to the next one where a shell reads it, and `\\` is
+ * one escaped `\`: so an odd run of them continues a line, an even one does not. Just joins its
+ * recipe lines by a rule of its own (just-scripts.ts).
  */
 
 const BACKSLASH = "\\";

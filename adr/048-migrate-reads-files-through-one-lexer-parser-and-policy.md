@@ -283,6 +283,32 @@ step 4 or 5.
   `+` concatenation (`{{ "openapi-" + "typescript" }}`) or that only an interpolation's value
   completes. Just computes such values; the tool reads each literal as written, as rc.16 did.
 
+**Step 3, review round 2.** Decided and recorded here:
+
+- The files that later shells of one file system run are kept in one index per file system
+  (`shared-file-runs.ts`): each shell adds the files it runs and asks only about the files it
+  writes, so the work is linear. A relative path resolves against the shell's working
+  directory where the front-end knows it (`WORKDIR`, `working-directory`); a path that cannot
+  be resolved for certain matches by its last segment, so a written file that may run gets a
+  step. Dockerfile stages that start from or copy from another stage share its file system;
+  exec forms are read with the shell forms in the order they run, `CMD` and `ENTRYPOINT` last.
+  The recipes of a justfile share one file system, read each after its dependencies and
+  before those after `&&`.
+- Whether a front-end's program is a shell is one check (`program-shells.ts`) on all the words
+  the front-end has. It walks past the launchers that the shell policy knows (now with
+  `busybox` and `nix develop`) and takes the last segment of a path with either slash and
+  blanks, without a Windows suffix. Fish and Nushell are not read as shells: their grammar is
+  not the one the parser reads, so their scripts get `script-not-shell`.
+- Just joins a recipe line that ends in `\` with the next one itself, before any shell reads
+  it: it drops the `\` and the line break, and takes the blanks off the start of the next
+  line. It checks one trailing `\`, not an odd run (`a\\` continues too). Checked in the just
+  source on GitHub (casey/just, master, December 2026): `src/line.rs` `Line::is_continuation`
+  (`lexeme().ends_with('\\')` on the last text fragment), `src/recipe.rs` `run_shell` (appends
+  each evaluated line and pops the `\`), and `src/evaluator.rs` `evaluate_line`
+  (`trim_start()` on the first text fragment of a continued line). The just front-end gives the
+  shell that joined text; a word cut by the join is not in one piece of the file, so it gets a
+  step.
+
 **Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
 `shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by
 `scripts/build-shell-oracles.sh` in the `shell-oracles` CI job, and the runner's GNU make 4.3

@@ -377,9 +377,26 @@ describe("migrateJustfile and the prefixes, ends and indent of lines", () => {
   it.each([
     ["a `-` prefix", "    -if true; then npx openapi-typescript a.yaml; fi"],
     ["an `@-` prefix", "    @-if true; then npx openapi-typescript a.yaml; fi"],
-    ["a line after one that ends in `\\\\`", "    echo a\\\\\n    npx openapi-typescript a.yaml"],
   ])("migrateJustfile reads a recipe line after %s", (_, body) => {
     expect(renamedIn(`gen:\n${body}\n`)).toBe(true);
+  });
+
+  // Just joins a line that ends in `\` itself: it drops the `\` and the line break and the
+  // blanks at the start of the next line (casey/just src/recipe.rs, src/evaluator.rs).
+  it.each([
+    ["a word on the next line", "    npx \\\n      openapi-typescript a.yaml", "renamed"],
+    ["a name cut by the join", "    npx openapi-\\\n    typescript a.yaml", "step"],
+    ["a line that ends in two `\\`", "    echo a\\\\\n    npx openapi-typescript a.yaml", "step"],
+  ])("migrateJustfile joins %s as just does", (_, body, decision) => {
+    const migrated = migrateJustfile(`gen:\n${body}\n`, "justfile");
+
+    const found =
+      migrated.changes.length > 0
+        ? "renamed"
+        : migrated.manualSteps.length > 0
+          ? "step"
+          : "nothing";
+    expect(found).toBe(decision);
   });
 
   it("migrateJustfile takes the indent off a shebang body, so an indented delimiter closes", () => {
