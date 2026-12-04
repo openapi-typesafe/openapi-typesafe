@@ -155,7 +155,8 @@ describe("migrateYamlCommands and the working directory of steps", () => {
 describe("migrateYamlCommands and shells of no shared file system", () => {
   // Each GitLab CI job runs on its own runner: a file one job writes is not one another runs.
   it("migrateYamlCommands keeps the files of two GitLab CI jobs apart", () => {
-    const text = `a:\n  script: |\n    ${writes("g.sh").replaceAll("\n", "\n    ")}\nb:\n  script: sh g.sh\n`;
+    const script = writes("g.sh").replaceAll("\n", "\n    ");
+    const text = `a:\n  script: |\n    ${script}\nb:\n  script: sh g.sh\n`;
     const read = createYamlTextReader().read(text);
     const strings = read.kind === "read" ? usedDocumentValues(read.documents) : [];
 

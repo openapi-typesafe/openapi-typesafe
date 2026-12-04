@@ -28,7 +28,7 @@ describe("mayNameGenerator", () => {
 });
 
 describe("migrateProject and a name written with escapes", () => {
-  it("migrateProject reports a Dockerfile exec form that writes the name with a JSON escape", async () => {
+  it("migrateProject reports a Dockerfile exec form with a JSON escape in the name", async () => {
     const text = 'FROM node\nRUN ["npx", "openapi-\\u0074ypescript", "a.yaml"]\n';
 
     const result = await resultOf("Dockerfile", text);
@@ -36,7 +36,7 @@ describe("migrateProject and a name written with escapes", () => {
     expect(result.words).toEqual(["openapi-\\u0074ypescript"]);
   });
 
-  it("migrateProject reads a workflow command that writes the name with a YAML escape", async () => {
+  it("migrateProject reads a workflow command with a YAML escape in the name", async () => {
     const text = 'jobs:\n  a:\n    steps:\n      - run: "npx openapi-\\x74ypescript a.yaml"\n';
 
     const result = await resultOf(".github/workflows/gen.yml", text);

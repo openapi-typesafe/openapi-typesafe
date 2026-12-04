@@ -62,8 +62,9 @@ const quotedItems = (list: string): string[] =>
 
 /**
  * The `script` attribute of an attribute line: the words of its program, none when it names
- * none, undefined without one. Each `)` that closes arguments is looked up once, so the scan stays linear (a
- * single regular expression for the whole item backtracks on `[script(',script(',…`).
+ * none, undefined without one. Each `)` that closes arguments is looked up once, so the scan
+ * stays linear (a single regular expression for the whole item backtracks on
+ * `[script(',script(',…`).
  */
 function scriptAttributeOf(line: string): readonly string[] | undefined {
   SCRIPT_NAME_RE.lastIndex = 0;
