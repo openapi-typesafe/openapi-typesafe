@@ -110,6 +110,8 @@ export interface Unread {
   readonly kind: "unread";
   readonly span: Span;
   readonly reason: UnreadReason;
+  /** Where the malformed word that stopped the parse starts, when one did. */
+  readonly malformedAt?: number;
 }
 
 export type Command =

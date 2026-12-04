@@ -46,10 +46,13 @@ export const MAX_PARSE_DEPTH = 100;
 /** Stops the parse where bash stops reading: at a syntax error or past the depth limit. */
 export class ParseStop extends Error {
   readonly reason: UnreadReason;
+  /** Where the malformed word starts, when the parse stops at one. */
+  readonly malformedAt: number | undefined;
 
-  constructor(reason: UnreadReason) {
+  constructor(reason: UnreadReason, malformedAt?: number) {
     super(`shell parse stopped: ${reason}`);
     this.reason = reason;
+    this.malformedAt = malformedAt;
   }
 }
 
@@ -135,7 +138,7 @@ export function peek(state: ParserState): LexedWord | OperatorToken | undefined 
   // Each word is checked once: the cursor only moves forward, and peek is called often.
   if (token?.kind === "word" && state.pos >= state.checkedTo) {
     if (isMalformed(state, token)) {
-      throw new ParseStop("syntax");
+      throw new ParseStop("syntax", token.span.start);
     }
     state.checkedTo = state.pos + 1;
   }

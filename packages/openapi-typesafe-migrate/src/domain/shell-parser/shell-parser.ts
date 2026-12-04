@@ -202,6 +202,7 @@ const unreadFrom = (state: ParserState, start: number, stop: ParseStop): Unread 
   kind: "unread",
   span: { start, end: state.end },
   reason: stop.reason,
+  ...(stop.malformedAt === undefined ? {} : { malformedAt: stop.malformedAt }),
 });
 
 /**
