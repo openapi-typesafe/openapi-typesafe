@@ -1,4 +1,5 @@
 import type { GrowthCase } from "./growth-cases.js";
+import { REFACTOR_STEP_DONE } from "./known-regressions.js";
 import { stepsOf } from "./reader-growth-cases.js";
 
 /**
@@ -12,6 +13,8 @@ import { stepsOf } from "./reader-growth-cases.js";
 
 const BASE = 1000;
 const STEP_BASE = 200;
+/** Larger: below 2000 levels the linear work of the value chain hides its square work. */
+const CHAIN_BASE = 2000;
 const GENERATOR = "npx openapi-typescript a.yaml -o out.ts";
 
 const numbered = (size: number, line: (index: number) => string): string =>
@@ -123,6 +126,29 @@ const aliasListChain = (size: number): Promise<number> => {
   return stepsOf({ ".gitlab-ci.yml": `.a0: &a0\n  - ${GENERATOR}\n${links}${job}` });
 };
 
+/** Like `aliasListChain`, with a command of its own at each level: N values, N levels deep. */
+const aliasListChainWithValues = (size: number): Promise<number> => {
+  const links = numbered(
+    size,
+    (index) => `.a${index + 1}: &a${index + 1}\n  - *a${index}\n  - echo ${index}\n`,
+  );
+  const job = `job:\n  script: *a${size}\n`;
+  return stepsOf({ ".gitlab-ci.yml": `.a0: &a0\n  - ${GENERATOR}\n${links}${job}` });
+};
+
+/** The step of ADR-048 that gives every value a parent-linked place, not a key path array. */
+const DOCUMENT_PLACES_STEP = 5;
+const VALUE_CHAIN = "a chain of aliased lists with a command at each level";
+
+/**
+ * The alias cases that still grow with the square, by the step that must make them linear. A
+ * value at each level of a chain carries its whole key path as an array, so the values' paths
+ * hold N^2/2 keys (4k, 8k, 16k levels: 1.5, 3.5, 14.9 s at efb5cef5). The
+ * fix is DocumentPath as parent-linked places everywhere (step 5); it must land before merge.
+ */
+export const ALIAS_GROWTH_FAILURES: Readonly<Record<string, number>> =
+  DOCUMENT_PLACES_STEP > REFACTOR_STEP_DONE ? { [VALUE_CHAIN]: DOCUMENT_PLACES_STEP } : {};
+
 export const ALIAS_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "YAML anchors that each hold the one before": { base: BASE, run: aliasChain },
   "YAML anchors that each merge the one before": { base: BASE, run: mergeChain },
@@ -142,6 +168,7 @@ export const ALIAS_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "GitHub jobs that each alias one strategy": { base: STEP_BASE, run: sharedStrategy },
   "GitLab jobs that each reference one command list": { base: BASE, run: sharedReference },
   "a chain of aliased lists that a GitLab script runs": { base: BASE, run: aliasListChain },
+  [VALUE_CHAIN]: { base: CHAIN_BASE, run: aliasListChainWithValues },
   "GitLab references that each use the one before twice": {
     base: BASE,
     run: doublingReferences,
