@@ -393,6 +393,18 @@ the same in every YAML front-end:
   too, untested until now). Such a chain in a command list gives paths as long as the chain,
   as written nesting does; GitLab allows ten levels of `!reference`.
 
+**Step 3, review round 8.** A chain of aliased lists in a command list was quadratic in its
+depth: each level copied its key path and walked it again for its class. A place of the walk
+is now its parent and its key (`DocumentPlace`), the use class scope of a place is made from
+its parent's and its key (`AliasUseClasses.below`), and a key path is built only for a value
+the walk gives. What a value inherits from the maps above it (a step `shell`, a
+`working-directory`, variable groups) is looked up in a trie of key paths
+(`path-prefixes.ts`), once along the path; the Jest config walk shares places the same way. So
+the work is linear in the text and in the key paths of the values given. A value given at each
+level of a chain still carries its whole key path. Two surviving mutants showed dead code: a
+data string given in two classes was deduplicated, which `textFindings` already does by
+offset, and its naming flag is now the one the readers of embedded commands use.
+
 **Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
 `shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by
 `scripts/build-shell-oracles.sh` in the `shell-oracles` CI job, and the runner's GNU make 4.3

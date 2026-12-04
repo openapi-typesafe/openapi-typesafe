@@ -450,7 +450,10 @@ The canonical decisions of the step:
   (`yaml-data-strings.ts`); prose and single words give none. A string under a command key is
   read as a command wherever it is.
 - **Deep chains.** The walk of YAML values keeps its own stack, so a chain of aliases or
-  references deeper than the call stack is read, not thrown.
+  references deeper than the call stack is read, not thrown. A place of the walk is its parent
+  and its key, its use class is made from its parent's, and a key path is built only for a
+  value the walk gives; what a value inherits from the maps above it is looked up once along
+  its path (`path-prefixes.ts`).
 - **Exec forms are pre-split words.** The derived text writes each word with every
   non-plain character escaped by `\`, a line feed in single quotes, a reserved word with a
   leading `\` and an empty word as `''`, so the lexer reads exactly the words the file lists.
