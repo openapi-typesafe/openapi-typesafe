@@ -32,6 +32,14 @@ describe("recipeWrittenPaths", () => {
       ["file:{{f + 'x'}}"],
     ],
     ["a path with no interpolation", "write:\n    x\n", "file:gen.sh", ["file:gen.sh"]],
+    [
+      "an argument with text after its string",
+      'r: (write "a"x)\nwrite f:\n    x\n',
+      "file:{{f}}",
+      ["file:{{f}}"],
+    ],
+    ["a default of two strings", 'write f=("a" + "b"):\n    x\n', "file:{{f}}", ["file:{{f}}"]],
+    ["a call with no name", "r: ()\nwrite f:\n    x\n", "file:{{f}}", ["file:{{f}}"]],
   ])("recipeWrittenPaths reads %s", (_, text, key, expected) => {
     expect(pathsOf(text, key)).toEqual(expected);
   });
@@ -41,6 +49,12 @@ describe("recipeWrittenPaths", () => {
     const text = `r: ${calls.join(" ")}\nwrite d f:\n    x\n`;
 
     expect(pathsOf(text, "file:{{d}}{{f}}{{d}}")).toEqual(["file:{{d}}{{f}}{{d}}"]);
+  });
+
+  it("recipeWrittenPaths reads the recipe whose header starts at the offset", () => {
+    const text = 'write f="a.sh":\n    x\n';
+
+    expect(recipeWrittenPaths(text, recipeHeaders(text))(0)("file:{{f}}")).toEqual(["file:a.sh"]);
   });
 
   it("recipeWrittenPaths gives the key itself before any recipe", () => {

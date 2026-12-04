@@ -39,6 +39,11 @@ describe("withEnvSplitStrings", () => {
     ["-S of the program, not of env", ["env", "bash", "-S", "a b"], ["env", "bash", "-S", "a b"]],
     ["-S of no env", ["xargs", "-S", "a b"], ["xargs", "-S", "a b"]],
     ["-S with no value", ["env", "-S"], ["env", "-S"]],
+    [
+      "a -S of the program after a -S string",
+      ["env", "-S", "bash", "-S", "a b"],
+      ["env", "bash", "-S", "a b"],
+    ],
   ])("withEnvSplitStrings reads %s", (_, words, expected) => {
     expect(withEnvSplitStrings(words)).toEqual(expected);
   });

@@ -144,7 +144,8 @@ function isNodeCopyRun(index: RunIndex, node: PathNode, query: Query): boolean {
 /** Whether a copy of the file runs, or a copy whose paths are unknown may run it. */
 function isCopyRun(index: RunIndex, node: PathNode | undefined, name: string, query: Query) {
   const isNew = (link: CopyLink): boolean => isNewOnWay(link, query);
-  if (index.uncertainCopies.some((link) => isNew(link) && isAnyRun(link.target))) {
+  // This asks the target alone and follows nothing further, so it needs no guard of the way.
+  if (index.uncertainCopies.some((link) => isAnyRun(link.target))) {
     return true;
   }
   if (node !== undefined) {

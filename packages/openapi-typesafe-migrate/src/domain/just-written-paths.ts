@@ -15,8 +15,6 @@ export type WrittenPaths = (key: string) => readonly string[];
 
 /** `{{ name }}`, the name in group 1. */
 const INTERPOLATION_RE = /\{\{[ \t]*([A-Za-z_][A-Za-z0-9_-]*)[ \t]*\}\}/g;
-/** Any interpolation, to tell a path with one that is not a bare parameter. */
-const ANY_INTERPOLATION = "{{";
 /** The most paths one written path is read as; past it, the path is unknown. */
 const MAX_PATHS = 64;
 const OPEN_PAREN = "(";
@@ -93,7 +91,7 @@ function filledPaths(key: string, values: ParameterValues): readonly string[] {
   let copied = 0;
   for (const part of parts) {
     const options = values.get(part[1] as string);
-    if (options === UNKNOWN || options.length === 0) {
+    if (options === UNKNOWN) {
       return [key];
     }
     const before = key.slice(copied, part.index);
@@ -103,8 +101,9 @@ function filledPaths(key: string, values: ParameterValues): readonly string[] {
       return [key];
     }
   }
-  const filled = paths.map((path) => `${path}${key.slice(copied)}`);
-  return filled.some((path) => path.includes(ANY_INTERPOLATION)) ? [key] : filled;
+  // A path that keeps another interpolation (`{{f}}{{g + "x"}}`) is not plain, so it may be any
+  // file (shared-file-runs.ts) whatever the parameters fill.
+  return paths.map((path) => `${path}${key.slice(copied)}`);
 }
 
 /** The index of the last header that starts at or before `offset`, -1 for none: a binary search. */

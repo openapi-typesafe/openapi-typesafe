@@ -105,6 +105,15 @@ describe("SharedFileRuns", () => {
       false,
     ],
     ["a run key that is no file", ["variable:gen"], undefined, "file:gen", "/", false],
+    [
+      "a file of no known path, where only a folder runs",
+      ["file:/opt/*"],
+      undefined,
+      "file:$F",
+      "/",
+      true,
+    ],
+    ["a file of no known path, where nothing runs", [], undefined, "file:$F", "/", false],
   ] as const)("SharedFileRuns matches %s", (_, runs, runIn, written, writtenIn, expected) => {
     expect(isRun(runs, runIn, written, writtenIn)).toBe(expected);
   });
@@ -134,5 +143,82 @@ describe("SharedFileRuns and folders that join later", () => {
     later.add(["file:/other/*"], undefined);
 
     expect([first, later.runs("file:two.sh", deep)]).toEqual([true, true]);
+  });
+});
+
+/** File systems on one tree of paths, and a copy between two of them. */
+function fileSystems(count: number) {
+  const paths = new PathTree();
+  const systems = Array.from({ length: count }, () => new SharedFileRuns(paths));
+  const at = (path: string) => paths.resolve(path, undefined);
+  const copy = (from: number, source: string, to: number, destination: string): void => {
+    const into = { source: at(source), destination: at(destination), isIntoFolder: false };
+    (systems[from] as SharedFileRuns).link(into, systems[to] as SharedFileRuns);
+  };
+  type Four = [SharedFileRuns, SharedFileRuns, SharedFileRuns, SharedFileRuns];
+  return { systems: systems as Four, at, copy };
+}
+
+describe("SharedFileRuns and the copies that a run may come through", () => {
+  it.each([
+    [
+      "a relative run of no known folder",
+      (s: SharedFileRuns[]) => s[1]?.add(["file:gen.sh"], undefined),
+    ],
+    [
+      "a run of a folder above the copy",
+      (s: SharedFileRuns[]) => s[1]?.add(["file:/*"], undefined),
+    ],
+    [
+      "a copy of no known paths from the copy",
+      (s: SharedFileRuns[]) => {
+        s[1]?.link(
+          { source: undefined, destination: undefined, isIntoFolder: false },
+          s[2] as SharedFileRuns,
+        );
+        s[2]?.add(["file:/srv/x.sh"], undefined);
+      },
+    ],
+  ])("SharedFileRuns follows a copy into /opt to %s", (_, setUp) => {
+    const { systems, copy } = fileSystems(3);
+    copy(0, "/w", 1, "/opt");
+    setUp(systems);
+
+    expect(systems[0].runs("file:/w/gen.sh", undefined)).toBe(true);
+  });
+
+  it("SharedFileRuns follows a copy of a folder above the one a copy wrote", () => {
+    const { systems, copy } = fileSystems(3);
+    copy(0, "/w", 1, "/opt/w");
+    copy(1, "/opt", 2, "/srv");
+    systems[2].add(["file:/srv/w/gen.sh"], undefined);
+
+    expect(systems[0].runs("file:/w/gen.sh", undefined)).toBe(true);
+  });
+
+  // A query that meets a link it follows already gets no answer there: what it learns on the
+  // way is kept only when nothing was cut, so a later query from elsewhere asks again.
+  it("SharedFileRuns asks again where an earlier query was cut", () => {
+    const { systems, copy } = fileSystems(2);
+    copy(0, "/x", 1, "/y");
+    copy(1, "/y", 0, "/x/sub");
+    systems[1].add(["file:/y/sub/gen.sh"], undefined);
+    const first = systems[0].runs("file:/x/gen.sh", undefined);
+
+    expect([first, systems[1].runs("file:/y/gen.sh", undefined)]).toEqual([false, true]);
+  });
+
+  // A cut below a sibling link must stay known above it: else the outer link keeps a no.
+  it("SharedFileRuns keeps a cut past a later sibling link", () => {
+    const { systems, copy } = fileSystems(4);
+    copy(3, "/p", 0, "/a");
+    copy(0, "/a", 1, "/b");
+    copy(1, "/b", 3, "/p/sub");
+    copy(1, "/b", 2, "/c");
+    systems[2].add(["file:/c/other.sh"], undefined);
+    systems[0].add(["file:/a/sub/gen.sh"], undefined);
+    const first = systems[3].runs("file:/p/gen.sh", undefined);
+
+    expect([first, systems[0].runs("file:/a/gen.sh", undefined)]).toEqual([false, true]);
   });
 });
