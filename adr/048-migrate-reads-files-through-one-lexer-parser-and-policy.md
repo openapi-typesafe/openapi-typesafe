@@ -241,10 +241,22 @@ the new decision: with the oracles, such a change is a known miss or a bug
 | 4 | make AST, recipes as EmbeddedScript, `.ONESHELL`, eval as expand and parse | GNU make parity, make fuzz, joined sources; memory and growth no worse than now |
 | 5 | ignored files on the same lexer and policy; masks, `decisionValue`, heuristics and JSON deduplication deleted; ADR-015 amended | listed and ignored parity; no dead code |
 
-**Status.** Steps 0 to 2 are done (`REFACTOR_STEP_DONE = 2`): step 2 switched `.sh`, husky,
-`package.json`, Deno and Nx to the parser and policy and deleted the old paths its row names;
-paths A and B and the splitter stay for the readers of steps 3 to 5, as the table says. Every
-open entry (known regressions, known misses, unverified gains) belongs to step 3 or 4.
+**Status.** Steps 0 to 3 are done (`REFACTOR_STEP_DONE = 3`). Step 2 switched `.sh`, husky,
+`package.json`, Deno and Nx to the parser and policy. Step 3 switched justfiles, Dockerfiles,
+CI YAML, Compose and pre-commit hooks: each front-end gives only `EmbeddedScript` values to the
+same InvocationFinder, `decide()` and data-safety rule, and the padding, masks and span repairs
+of these formats are deleted. Its canonical decisions are recorded in
+`docs/architecture/migrate-reader.md` ("Step 3 as built"): one script and map per text; just,
+CI, parameter, tool and Compose references as holes; exec forms as pre-split words escaped
+with `\`; an edit only where the Source slice equals the derived one
+(every new text is plain), else a step; YAML values aligned through quoting, escapes and folding, with
+`${{ }}` literals as scripts of their own; Compose `$$` placed at its first sign; a pre-commit
+`entry` split as `shlex` splits it; a Docker `SHELL` of another program gives
+`script-not-shell`, and a bare `RUN <<EOF` runs its body; a Windows suffix or path is read as
+cmd.exe reads it, and a Windows path in no program role is read both ways. Paths A
+(`commandWordFindingList`) and B (`unmigratedWordFindings`) and the expansion masks now serve
+only the make reader and go in step 4; the splitter goes in step 5. Every open entry belongs to
+step 4 or 5.
 
 **Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
 `shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by

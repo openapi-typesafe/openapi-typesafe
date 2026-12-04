@@ -357,8 +357,8 @@ step 1. What the readers of later steps still use stays until the last of them m
 path A (`shellTextFindings` and `programFindings` of command-migration.ts) and decision path B
 (`unmigratedWordFindings`) serve the YAML, Dockerfile, justfile (step 3) and make (step 4)
 readers and are deleted in step 4; the splitter `shellCommands`, with `placedCommands` and
-`SPLIT_COMMAND_READER`, also serves the ignored-file reader and is deleted in step 5. The
-Dockerfile reads its escaped scripts with the old reader until step 3. The shadow test
+`SPLIT_COMMAND_READER`, also serves the ignored-file reader and is deleted in step 5. Step 3
+moved the Dockerfile, justfile, YAML and Compose readers (see "Step 3 as built"). The shadow test
 (`script-shadow.test.ts`) compares the two paths on the fuzz scripts of two seeds and on the
 fixture scripts and command strings: every changed decision has a step 2 rule of
 `intended-differences.ts`, and bash 5 accepts the new decision. A make recipe prefix (`@npx`) is
@@ -405,6 +405,64 @@ Every step must pass these gates:
   failures count as kills;
 - the GNU make parity tests pass;
 - coverage of the new domain modules is at least 90%.
+
+### Step 3 as built
+
+**Status: done** (`REFACTOR_STEP_DONE = 3`). Switched: justfile recipes (line by line, and a
+shell shebang recipe whole), Dockerfile shell forms, exec forms and here-documents, CI YAML
+(GitHub, GitLab, Azure, CircleCI, Bitbucket and the other step shells), Compose `command` and
+`entrypoint`, and pre-commit hooks. Each front-end only gives `EmbeddedScript` values (text,
+map, dialect, holes, mode) to `embeddedFindings`, which runs the same InvocationFinder,
+`decide()` and data-safety rule as a script file. Deleted: `padded-references.ts`,
+`yaml-written-words.ts`, `yaml-shell-text.ts`, the just masks, the escaped YAML value
+re-encoding (`escapedValueFindings`) and the padding of Compose `$$` and of parameter and tool
+references.
+
+The canonical decisions of the step:
+
+- **One script per text.** A front-end gives one embedded script per text it holds (a recipe
+  line, a `run` value, a RUN instruction), each with its own SourceMap. A finding goes back to
+  the Source through that map, never through offsets that a front-end repairs.
+- **Holes.** Just `{{ }}`, CI `${{ }}`, CI parameters (`<< parameters.x >>`, GitLab
+  `$[[ inputs.x ]]`), Azure `$(x)` tool references and Compose `$VAR`/`${VAR}` are holes of
+  the script, never text the shell reads. A word that a hole makes is looked up in the
+  variables the CI file sets (`holeVariables`).
+- **Exec forms are pre-split words.** The derived text writes each word with every
+  non-plain character escaped by `\`, a line feed in single quotes, a reserved word with a
+  leading `\` and an empty word as `''`, so the lexer reads exactly the words the file lists.
+  A pre-commit `entry` is split as Python's `shlex` splits it, with no operators.
+- **Edits only where the Source writes the word as it is.** An edit is kept when the Source
+  slice equals the derived slice. Every new text (a package name, a flag) is plain, so any
+  scalar or quote can hold it as it is; no further check is needed. Otherwise the edit
+  becomes a step that names the whole Source word (`split-flag` for a flag that a JSON escape
+  writes, `old-name-in-command` for a name).
+- **YAML decoded values.** A scalar's decoded value is aligned with the Source character by
+  character through its quoting, escapes and folding (`scalarCharacters`); a literal inside
+  `${{ }}` is a script of its own, read whole.
+- **Compose `$$`.** `$$` is one `$` placed at the first of the two signs, so a step word with
+  it names both.
+- **Docker `SHELL`.** A shell form after a `SHELL` of a program that is no shell gets a
+  `script-not-shell` step; the next stage starts with the default shell again. A bare
+  `RUN <<EOF` runs its body as the script.
+- **Windows paths.** A program with a Windows suffix (`.cmd`, `.exe`, `.ps1`) or written as a
+  Windows path (`node_modules\.bin\openapi-typescript`) is read as cmd.exe reads it. A word in
+  no program role that is a Windows path is read both ways, as bash and as cmd.exe would read
+  it, and either reading that names an original package gives a step.
+
+Kept by plan for step 4, with make as their only user: `commandWordFindingList` (path A, from
+`makefile-reading.ts`), `unmigratedWordFindings` (path B), the expansion masks
+(`maskExpansions`) of the make reader, and `shellCommands`/`ownCommands`/`openHeredocs` of
+`shell-words.ts`. `dockerfile-instructions.ts` still calls `openHeredocs` to find where the
+here-documents of a line end, only on lines that hold `<<`; `shellTextFindings` is left only
+for the shadow test (`script-shadow.ts`). The splitter and its `placedCommands` also serve the
+ignored-file reader and go in step 5.
+
+The fuzz grammar has a Dockerfile kind (a shell-form RUN per line) and a CI kind (one GitHub
+`run` block), whose generator words may be Windows paths with `\` separators and `.cmd` or
+`.exe` suffixes; the older kinds keep their cases, so the decision dumps stay keyed to them.
+They found one miss that predates the refactor and is listed for step 5: a launcher after an
+unknown wrapper (`chronic npx openapi-typescript.cmd`), whose words the policy reads as data,
+where a Windows suffix form is no name.
 
 ## What stays
 
