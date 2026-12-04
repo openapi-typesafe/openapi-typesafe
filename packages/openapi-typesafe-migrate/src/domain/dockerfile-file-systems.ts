@@ -31,15 +31,28 @@ const WORKDIR_RE = /^[ \t]*WORKDIR[ \t](.*)$/is;
 const QUOTES_RE = /^(["'])(.*)\1$/s;
 const VARIABLE = "$";
 
-/** The stages of a file, joined where one starts from or copies from another. */
+/**
+ * The stages of a file, joined where one starts from or copies from another. Docker numbers the
+ * stages that a `FROM` starts from 0 (`COPY --from=0`); the instructions before the first `FROM`
+ * (`ARG`) are a stage of their own here, with no number.
+ */
 class StageSets {
   readonly #parents: number[] = [];
   readonly #names = new Map<string, number>();
+  #numbered = 0;
 
-  add(name: string | undefined): number {
+  /** The instructions before the first `FROM`. */
+  addPreamble(): number {
     const stage = this.#parents.length;
     this.#parents.push(stage);
-    this.#names.set(String(stage), stage);
+    return stage;
+  }
+
+  /** A stage that a `FROM` starts, named by its number and by its `AS` name. */
+  add(name: string | undefined): number {
+    const stage = this.addPreamble();
+    this.#names.set(String(this.#numbered), stage);
+    this.#numbered += 1;
     if (name !== undefined) {
       this.#names.set(name.toLowerCase(), stage);
     }
@@ -101,7 +114,7 @@ export function instructionRuns(
   const stages = new StageSets();
   const ends = new Map<number, PathNode | undefined>();
   const placed = new Map<DockerInstruction, StageState & { readonly index: number }>();
-  let state: StageState = { stage: stages.add(undefined), directory: undefined };
+  let state: StageState = { stage: stages.addPreamble(), directory: undefined };
   for (const [index, instruction] of instructions.entries()) {
     const { keyword, text, isTriggered } = instruction;
     if (isTriggered) {

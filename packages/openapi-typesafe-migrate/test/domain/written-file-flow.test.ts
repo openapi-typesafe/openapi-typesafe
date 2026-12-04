@@ -45,6 +45,21 @@ describe("migrateDockerfile and the files that later instructions run", () => {
         "COPY --from=a /gen.sh /gen.sh\nRUN sh /gen.sh\n",
     ],
     [
+      "a copy from stage 0, the first FROM",
+      `FROM node\nRUN ${writes("/gen.sh")}FROM node\n` +
+        "COPY --from=0 /gen.sh /gen.sh\nRUN sh /gen.sh\n",
+    ],
+    [
+      "a copy from stage 0 after an ARG before the first FROM",
+      `ARG V=1\nFROM node\nRUN ${writes("/gen.sh")}FROM node\n` +
+        "COPY --from=0 /gen.sh /gen.sh\nRUN sh /gen.sh\n",
+    ],
+    [
+      "a copy from stage 1",
+      `FROM node\nRUN echo a\nFROM node\nRUN ${writes("/gen.sh")}FROM node\n` +
+        "COPY --from=1 /gen.sh /gen.sh\nRUN sh /gen.sh\n",
+    ],
+    [
       "a copy from a stage named in another case",
       `FROM node AS Build\nRUN ${writes("/gen.sh")}FROM node\n` +
         "COPY --from=build /gen.sh /gen.sh\nRUN sh /gen.sh\n",
@@ -75,6 +90,16 @@ describe("migrateDockerfile and the files that later instructions run", () => {
     [
       "another folder than the WORKDIR of the stage it starts from",
       `FROM node AS a\nWORKDIR /app\nRUN ${writes("/other/gen.sh")}FROM a\nRUN sh gen.sh\n`,
+    ],
+    [
+      "a copy from stage 1 of a file that stage 0 writes",
+      `FROM node\nRUN ${writes("/gen.sh")}FROM node\nRUN echo b\nFROM node\n` +
+        "COPY --from=1 /gen.sh /gen.sh\nRUN sh /gen.sh\n",
+    ],
+    [
+      "a copy from stage 0 of a file that stage 1 writes",
+      `FROM node\nRUN echo a\nFROM node\nRUN ${writes("/gen.sh")}FROM node\n` +
+        "COPY --from=0 /gen.sh /gen.sh\nRUN sh /gen.sh\n",
     ],
     ["an ONBUILD run", `FROM node\nRUN ${writes("/gen.sh")}ONBUILD RUN sh /gen.sh\n`],
   ])("migrateDockerfile gives no step for %s", (_, text) => {
