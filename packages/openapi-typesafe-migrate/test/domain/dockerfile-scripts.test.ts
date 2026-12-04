@@ -1,0 +1,68 @@
+import { describe, expect, it } from "vitest";
+import { migrateDockerfile } from "../../src/domain/dockerfile-migration.js";
+
+const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
+const migrate = (text: string) => migrateDockerfile(text, "Dockerfile");
+const renamed = (text: string): string =>
+  text.replace("openapi-typescript", "openapi-typesafe").replace("-it", "--immutable");
+
+describe("migrateDockerfile and the shell text of instructions", () => {
+  it.each([
+    ["a bare here-document", ["RUN <<EOF", "npx openapi-typescript a.yaml -it", "EOF"]],
+    ["a quoted delimiter", ['RUN <<"EOF"', "npx openapi-typescript a.yaml -it", "EOF"]],
+    ["tabs that <<- takes off", ["RUN <<-EOF", "\tnpx openapi-typescript a.yaml -it", "\tEOF"]],
+    ["a body with no delimiter line", ["RUN <<EOF", "npx openapi-typescript a.yaml -it"]],
+    ["RUN flags", ["RUN --mount=type=cache,target=/root/.npm npx openapi-typescript a.yaml -it"]],
+  ])("migrateDockerfile renames the script of %s", (_, instruction) => {
+    const text = lines("FROM node:22", ...instruction);
+
+    expect(migrate(text).text).toBe(renamed(text));
+  });
+
+  it("migrateDockerfile reports a flag that a JSON escape writes, which has no one place", () => {
+    const text = lines("FROM node:22", 'RUN ["sh", "-c", "openapi-typescript a.yaml -\\u0069t"]');
+
+    const migrated = migrate(text);
+
+    expect(migrated.text).toBe(text.replace("openapi-typescript", "openapi-typesafe"));
+    expect(migrated.manualSteps).toEqual([
+      { kind: "split-flag", location: "Dockerfile:2", flag: "-it" },
+    ]);
+  });
+
+  it("migrateDockerfile reports a shell form that a SHELL of another program runs", () => {
+    const text = lines(
+      "FROM node:22",
+      'SHELL ["python3", "-c"]',
+      "RUN import os; os.system('npx openapi-typescript a.yaml')",
+    );
+
+    const migrated = migrate(text);
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual([
+      { kind: "script-not-shell", location: "Dockerfile:3", shell: "python3 -c" },
+    ]);
+  });
+
+  it("migrateDockerfile reads a shell form as shell again in the stage after a SHELL", () => {
+    const text = lines(
+      "FROM node:22",
+      'SHELL ["python3", "-c"]',
+      "FROM node:22",
+      "RUN npx openapi-typescript a.yaml -it",
+    );
+
+    expect(migrate(text).text).toBe(renamed(text));
+  });
+
+  it("migrateDockerfile reads a shell form after a SHELL that is a shell", () => {
+    const text = lines(
+      "FROM node:22",
+      'SHELL ["/bin/bash", "-o", "pipefail", "-c"]',
+      "RUN npx openapi-typescript a.yaml -it",
+    );
+
+    expect(migrate(text).text).toBe(renamed(text));
+  });
+});

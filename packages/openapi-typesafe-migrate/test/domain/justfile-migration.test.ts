@@ -346,6 +346,19 @@ describe("migrateJustfile", () => {
   });
 });
 
+describe("migrateJustfile and recipe lines", () => {
+  it.each([
+    ["a line that a backslash continues", "\n"],
+    ["a CRLF line that a backslash continues", "\r\n"],
+  ])("migrateJustfile reads %s as one command", (_, lineBreak) => {
+    const text = ["gen:", "    npx openapi-typescript \\", "      a.yaml -it", ""].join(lineBreak);
+
+    expect(migrateJustfile(text, "justfile").text).toBe(
+      ["gen:", "    npx openapi-typesafe \\", "      a.yaml --immutable", ""].join(lineBreak),
+    );
+  });
+});
+
 describe("migrateJustfile and holes in nested text", () => {
   const RUN_ARRAY = ["$", "{A[@]}"].join("");
 

@@ -1,6 +1,6 @@
 import type { CommandReader } from "../command-readers.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
-import type { ShellCommand } from "../shell-word-parts.js";
+import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import { placedWord } from "../word-places.js";
 
 /**
@@ -10,6 +10,9 @@ import { placedWord } from "../word-places.js";
 
 const parsedCommands = (text: string): ShellCommand[] =>
   findInvocations(text).invocations.map((invocation) => invocation.words);
+
+/** Where a command of at least one word starts. */
+const startOf = (words: ShellCommand): number => (words[0] as ShellWord).start;
 
 /**
  * The simple commands that `text` itself holds, in order, without those inside its words (a
@@ -21,13 +24,13 @@ export function ownParsedCommands(text: string): ShellCommand[] {
     .invocations.filter((invocation) => invocation.script.text === text)
     .map((invocation) => invocation.words)
     .filter((words) => words.length > 0)
-    .sort((left, right) => (left[0]?.start ?? 0) - (right[0]?.start ?? 0));
+    .sort((left, right) => startOf(left) - startOf(right));
   const kept: ShellCommand[] = [];
   let coveredEnd = 0;
   for (const words of own) {
-    if ((words[0]?.start ?? 0) >= coveredEnd) {
+    if (startOf(words) >= coveredEnd) {
       kept.push(words);
-      coveredEnd = Math.max(coveredEnd, words.at(-1)?.end ?? 0);
+      coveredEnd = Math.max(coveredEnd, (words.at(-1) as ShellWord).end);
     }
   }
   return kept;
