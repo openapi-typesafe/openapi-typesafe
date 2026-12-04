@@ -4,7 +4,7 @@ import { isHealthCheckValue } from "./compose-healthchecks.js";
 import { type DocumentString, ownerKey } from "./config-documents.js";
 import { mayNameGenerator } from "./package-names.js";
 import { PAIRED_KEYS } from "./paired-key-values.js";
-import { placeOf, type ScriptSpan } from "./shell-invocations/script-text.js";
+import { placeOf, type ScriptSpan, sourceScript } from "./shell-invocations/script-text.js";
 import { dataFindings } from "./shell-policy/unread-findings.js";
 import type { VariableReferences, YamlCommandFile } from "./yaml-environments.js";
 import { yamlScript } from "./yaml-scripts.js";
@@ -21,16 +21,15 @@ import { yamlScript } from "./yaml-scripts.js";
 /** A value of more than one word, which can be a command line. */
 const isCommandLine = (value: string): boolean => /\S\s+\S/.test(value);
 
-/** A string as data text: its decoded value, mapped to the Source. */
+/**
+ * A string as data text: its decoded value read as a script of its own, placed in the Source
+ * through its map, as the readers of embedded commands read and place a `run` value.
+ */
 function dataText(text: string, value: DocumentString, references: VariableReferences) {
   const { script } = yamlScript(text, value, references);
   const local = { start: 0, end: script.text.length };
-  const scriptText = {
-    text: script.text,
-    map: script.map,
-    isNamedInPlace: !value.isEscaped,
-    holes: script.holes.map((hole) => hole.span),
-  };
+  const holes = script.holes.map((hole) => hole.span);
+  const scriptText = { ...sourceScript(script.text, holes), map: script.map };
   const span: ScriptSpan = { script: scriptText, local, span: placeOf(scriptText, local) };
   return span;
 }
@@ -68,12 +67,12 @@ export function dataStringFindings(
 ): ShellTextFindings {
   const isRead = (value: DocumentString) => isReadElsewhere(value) || isReadByKind(value, kind);
   const read = new Set(strings.filter(isRead).map((value) => value.start));
-  const starts = new Set<number>();
-  const data = strings.filter((value) => {
-    const isData = !read.has(value.start) && !starts.has(value.start);
-    starts.add(value.start);
-    return isData && isCommandLine(value.value) && mayNameGenerator(value.value);
-  });
+  // A string given at places of two classes is read twice; its steps at one offset are one step
+  // (textFindings), and a file kind has a fixed few classes, so the work stays linear.
+  const data = strings.filter(
+    (value) =>
+      !read.has(value.start) && isCommandLine(value.value) && mayNameGenerator(value.value),
+  );
   const texts = data.map((value) => dataText(text, value, references));
   return textFindings(dataFindings(texts, locate, text));
 }
