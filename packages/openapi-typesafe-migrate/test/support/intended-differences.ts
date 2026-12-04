@@ -70,6 +70,16 @@ const isWindowsGeneratorWord = (word: string): boolean =>
   WINDOWS_SUFFIX_NAME_RE.test(word) || (WINDOWS_PATH_RE.test(word) && GENERATOR_NAME_RE.test(word));
 /** The generator named with a Windows suffix, after its quote if it has one. */
 const WINDOWS_SUFFIX_NAME_RE = /openapi-typescript["']?\.(?:cmd|exe|ps1)\b/i;
+/** A blank-separated word that holds the generator's name. */
+const GENERATOR_WORD_RE = /\S*openapi-typescript\S*/g;
+/**
+ * Whether a rename can only be of a Windows generator word: every word of the text that holds
+ * the generator's name is one, so no other word was there to rename.
+ */
+const isWindowsRenameOnly = (text: string): boolean => {
+  const words = text.match(GENERATOR_WORD_RE) ?? [];
+  return words.length > 0 && words.every(isWindowsGeneratorWord);
+};
 const SHELL_SHEBANG_RE = /^[ \t]+#!\S*\b(?:ba|da|z)?sh\b/m;
 const JUSTFILE_RE = /(?:^|\/)\.?justfile$/i;
 const ONESHELL_RE = /^\.ONESHELL:/m;
@@ -175,7 +185,7 @@ const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => bool
     "ADR-048: a Windows suffix or path names the generator as cmd.exe reads it",
     (change) =>
       change.new === "renamed"
-        ? WINDOWS_SUFFIX_NAME_RE.test(change.text)
+        ? isWindowsRenameOnly(change.text)
         : change.newWords.some(isWindowsGeneratorWord),
   ],
   [
