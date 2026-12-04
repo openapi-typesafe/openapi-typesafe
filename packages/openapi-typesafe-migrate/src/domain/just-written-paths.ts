@@ -51,7 +51,7 @@ function dependencyCalls(text: string, header: RecipeHeader) {
   const lineEnd = text.indexOf(LINE_BREAK, header.end);
   // The search stays on the header's line, so each header costs its own line only.
   const line = text.slice(header.end, lineEnd === -1 ? text.length : lineEnd);
-  const calls: { name: string; words: { start: number; end: number }[] }[] = [];
+  const calls: RecipeCall[] = [];
   for (let open = line.indexOf(OPEN_PAREN); open !== -1; ) {
     const close = line.indexOf(CLOSE_PAREN, open);
     const end = header.end + (close === -1 ? line.length : close);
@@ -64,6 +64,27 @@ function dependencyCalls(text: string, header: RecipeHeader) {
   return calls;
 }
 
+/** A call of a recipe with arguments, from a dependency list. */
+interface RecipeCall {
+  readonly name: string;
+  readonly words: readonly { start: number; end: number }[];
+}
+
+/** Adds the values that the arguments of a call give the parameters of the called recipe. */
+function addCallValues(
+  text: string,
+  called: RecipeHeader | undefined,
+  call: RecipeCall,
+  values: ParameterValues | undefined,
+) {
+  for (const [index, word] of call.words.entries()) {
+    const name = called?.parameters[index];
+    if (name !== undefined && values !== undefined) {
+      addValue(values, name, stringLiteral(text, word.start, word.end));
+    }
+  }
+}
+
 /** The known values of the parameters of each recipe, by recipe name. */
 function recipeValues(text: string, headers: readonly RecipeHeader[]) {
   const byName = new Map(headers.map((header) => [header.name, header]));
@@ -71,14 +92,7 @@ function recipeValues(text: string, headers: readonly RecipeHeader[]) {
   for (const header of headers) {
     defaultValues(header, values.get(header.name) as ParameterValues);
     for (const call of dependencyCalls(text, header)) {
-      const called = byName.get(call.name);
-      for (const [index, word] of call.words.entries()) {
-        const name = called?.parameters[index];
-        const target = values.get(call.name);
-        if (name !== undefined && target !== undefined) {
-          addValue(target, name, stringLiteral(text, word.start, word.end));
-        }
-      }
+      addCallValues(text, byName.get(call.name), call, values.get(call.name));
     }
   }
   return values;
