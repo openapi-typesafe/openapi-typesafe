@@ -85,14 +85,27 @@ describe("migrateDockerfile", () => {
     );
   });
 
-  it("migrateDockerfile reports the command line of a shell that has JSON escapes", () => {
+  // ADR-048: the script of `-c` carries its map through the JSON escapes, so the words that
+  // the file writes as they are are edited in place.
+  it("migrateDockerfile renames the command line of a shell that has JSON escapes", () => {
     const text = lines('RUN ["sh", "-c", "openapi-typescript \\"a b.yaml\\" -it"]');
+
+    const migrated = migrateDockerfile(text, "Dockerfile");
+
+    expect(migrated.text).toBe(
+      lines('RUN ["sh", "-c", "openapi-typesafe \\"a b.yaml\\" --immutable"]'),
+    );
+    expect(migrated.manualSteps).toEqual([]);
+  });
+
+  it("migrateDockerfile reports a name that a JSON escape writes, which has no one place", () => {
+    const text = lines('RUN ["sh", "-c", "openapi\\u002dtypescript a.yaml"]');
 
     const migrated = migrateDockerfile(text, "Dockerfile");
 
     expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([
-      { kind: "command-string", line: 1, to: 'openapi-typesafe "a b.yaml" --immutable' },
+      { kind: "old-name-in-command", location: "Dockerfile:1", word: "openapi\\u002dtypescript" },
     ]);
   });
 

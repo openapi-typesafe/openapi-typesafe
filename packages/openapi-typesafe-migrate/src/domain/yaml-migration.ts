@@ -1,4 +1,9 @@
-import type { CommandMigration, Locate, ShellTextFindings } from "./command-migration.js";
+import {
+  type CommandMigration,
+  type Locate,
+  type ShellTextFindings,
+  textFindings,
+} from "./command-migration.js";
 import { type CommandPathPattern, isCommandPath } from "./command-paths.js";
 import {
   type DocumentString,
@@ -7,10 +12,11 @@ import {
   ownerKey,
 } from "./config-documents.js";
 import type { FileVariables } from "./file-variables.js";
+import { NO_VARIABLES } from "./file-variables.js";
 import { inputValues } from "./input-defaults.js";
 import type { Change } from "./migration-findings.js";
 import { PACKAGE_RENAMES } from "./package-names.js";
-import { ownCommands, shellCommands } from "./shell-words.js";
+import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
 import { otherShellFindings, stepShells } from "./step-shells.js";
 import { applyTextEdits, type TextEdit } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
@@ -19,15 +25,11 @@ import { environmentEntries, environmentItemSteps } from "./yaml-environment-ent
 import {
   DEFAULT_YAML_FILE,
   type VariableReferences,
-  withVariableReferences,
   type YamlCommandFile,
 } from "./yaml-environments.js";
 import { parameterDefaults } from "./yaml-parameters.js";
 import { scopedVariables } from "./yaml-scoped-variables.js";
-import { shellText } from "./yaml-shell-text.js";
-import { withWrittenWords, writtenFindings } from "./yaml-written-words.js";
-
-export { shellText } from "./yaml-shell-text.js";
+import { holeVariables, toolCharacters, yamlScript } from "./yaml-scripts.js";
 
 /**
  * YAML files are migrated only where they hold commands or package names, so the text of other
@@ -40,21 +42,6 @@ export const DEPENDABOT_NAME_KEYS: ReadonlySet<string> = new Set([
   "patterns",
   "exclude-patterns",
 ]);
-
-const LEADING_SPACES_RE = /^ */;
-
-/**
- * The indentation of a block scalar as written: the fewest spaces at the start of its lines after
- * the first, which YAML removes from the value the shell runs. 0 for a value on one line.
- */
-function blockIndent(shell: string): number {
-  const lines = shell
-    .split("\n")
-    .slice(1)
-    .filter((line) => line.trim() !== "");
-  const indents = lines.map((line) => LEADING_SPACES_RE.exec(line)?.[0].length ?? 0);
-  return indents.length === 0 ? 0 : Math.min(...indents);
-}
 
 /**
  * Each place of the text once: a YAML alias gives the strings of its anchor again, at its own
@@ -82,56 +69,29 @@ interface ValueContext {
   readonly locate: Locate;
   readonly variables?: FileVariables;
   readonly references?: VariableReferences;
-  /**
-   * Whether a container reads the value's own words (yaml-entrypoints.ts), so only the command
-   * lines that its quoted words hold (`sh -c "…"`) are read here.
-   */
-  readonly isNestedOnly?: boolean;
 }
 
 /**
- * The findings of a value with an escape (`"echo \"Don't\" && …"`), read as the value the shell
- * gets: its text as written would read `\"` as a quote and `'` as the start of a quoted word.
- * The offsets of the value are not those of the text, so a changed value replaces the whole
- * scalar, quoted as it was, and every finding names the line where the scalar starts.
+ * A value that holds shell text, as the embedded scripts that the policy reads: the value, and
+ * the string literals of its expressions.
  */
-function escapedValueFindings(
-  value: DocumentString,
-  encode: (value: string) => string,
-  { locate, variables, references }: ValueContext,
-): ShellTextFindings {
-  const read = withVariableReferences(value.value, references);
-  const commands = shellCommands(read);
-  const readValue = { read, written: value.value };
-  const findings = writtenFindings(commands, () => locate(value.start), variables, readValue);
-  const found = withWrittenWords(findings, commands, readValue);
-  const migrated = applyTextEdits(value.value, found.edits);
-  const isChanged = migrated !== value.value;
-  const edits = isChanged ? [{ start: value.start, end: value.end, text: encode(migrated) }] : [];
-  return { ...found, edits };
+function valueReads(value: DocumentString, context: ValueContext): EmbeddedRead[] {
+  const { script, literals, isWritable } = yamlScript(context.text, value, context.references);
+  const variables = holeVariables(context.variables ?? NO_VARIABLES, context.references);
+  return [script, ...literals].map((read) => ({ script: read, variables, isWritable }));
 }
 
-/** The findings of one value read as shell text, with offsets into the whole text. */
-function valueFindings(value: DocumentString, context: ValueContext): ShellTextFindings {
-  if (value.isEscaped && value.encode !== undefined) {
-    return escapedValueFindings(value, value.encode, context);
-  }
-  const { text, locate, variables, references } = context;
-  const { start } = value.content;
-  const shell = shellText(text, value, references);
-  const all = shellCommands(shell, blockIndent(shell));
-  const commands = context.isNestedOnly === true ? all.slice(ownCommands(shell).length) : all;
-  const written = text.slice(start, value.content.end);
-  const locateAt = (offset: number) => locate(start + offset);
-  const readValue = { read: shell, written };
-  const findings = writtenFindings(commands, locateAt, variables, readValue);
-  const found = withWrittenWords(findings, commands, readValue);
-  return { ...found, edits: shiftedEdits(found.edits, start) };
-}
-
-/** The edits of shell findings in a value, as offsets into the whole text. */
-const shiftedEdits = (edits: readonly TextEdit[], offset: number): TextEdit[] =>
-  edits.map((edit) => ({ ...edit, start: edit.start + offset, end: edit.end + offset }));
+/** The findings of values read as shell text, each with its own context. */
+const valueFindings = (
+  values: readonly DocumentString[],
+  contextOf: (value: DocumentString) => ValueContext,
+): ShellTextFindings =>
+  textFindings(
+    values.flatMap((value) => {
+      const context = contextOf(value);
+      return embeddedFindings(context.text, valueReads(value, context), context.locate);
+    }),
+  );
 
 export function appliedFindings(
   text: string,
@@ -177,27 +137,29 @@ export function migrateYamlCommands(
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
   const shellOf = stepShells(strings);
   const values = valuesOf(strings, commandKeys).filter((value) => shellOf(value) === undefined);
-  const containers = containerCommands(text, documentValues, locate, reading);
-  const isOwnCommand = (value: DocumentString): boolean =>
-    !isContainerListItem(value) && !containers.commandStrings.has(value.start);
-  const commandValues = new Set(values.filter(isOwnCommand));
   const entries = environmentEntries(strings, environment);
   const defaults = parameterDefaults(strings, parameters);
-  const isShellText = (value: DocumentString): boolean =>
-    [commandValues, containers.scripts, entries, defaults].some((found) => found.has(value)) ||
-    containers.commandStrings.has(value.start);
-  const shellValues = oncePerPlace(strings.filter(isShellText));
   const names = new Set([...[...entries.values()].map((entry) => entry.name), ...outsideVariables]);
   const references = { environment, names, parameters };
   const inputs = inputValues(defaults);
-  const variablesAt = scopedVariables({ text, entries, inputs, references });
+  const variablesAt = scopedVariables({ entries, inputs, references });
+  const texts = {
+    characters: (value: DocumentString) => toolCharacters(text, value, references),
+    variablesAt: (value: DocumentString) => holeVariables(variablesAt(value), references),
+  };
+  const containers = containerCommands({ text, texts, locate }, documentValues, reading);
+  const isOwnCommand = (value: DocumentString): boolean =>
+    !isContainerListItem(value) && !containers.commandStrings.has(value.start);
+  const commandValues = new Set(values.filter(isOwnCommand));
+  const isShellText = (value: DocumentString): boolean =>
+    [commandValues, entries, defaults].some((found) => found.has(value));
+  const shellValues = oncePerPlace(strings.filter(isShellText));
   const contextOf = (value: DocumentString): ValueContext => ({
     ...{ text, locate, references },
     variables: variablesAt(value),
-    isNestedOnly: containers.commandStrings.has(value.start),
   });
   return appliedFindings(text, [
-    ...shellValues.map((value) => valueFindings(value, contextOf(value))),
+    valueFindings(shellValues, contextOf),
     ...containers.findings,
     otherShellFindings(valuesOf(strings, commandKeys), shellOf, locate),
     { edits: [], changes: [], manualSteps: environmentItemSteps(strings, entries, locate) },
@@ -214,12 +176,9 @@ export function migrateYamlPathCommands(
   patterns: readonly CommandPathPattern[],
 ): CommandMigration {
   const commands = strings.filter((string) => isCommandPath(string.path, patterns));
-  return appliedFindings(
-    text,
-    commands.map((command) =>
-      valueFindings(command, { text, locate: () => command.path.join(".") }),
-    ),
-  );
+  return appliedFindings(text, [
+    valueFindings(commands, (command) => ({ text, locate: () => command.path.join(".") })),
+  ]);
 }
 
 /** Rename the original packages that a Dependabot config ignores, allows or groups. */

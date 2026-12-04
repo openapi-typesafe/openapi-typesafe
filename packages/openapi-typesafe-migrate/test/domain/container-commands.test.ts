@@ -134,7 +134,7 @@ describe("migrateDockerfile and init entrypoints", () => {
     expect(migrated.manualSteps).toEqual([]);
   });
 
-  it("migrateDockerfile reports an escaped entrypoint script once for two stages", () => {
+  it("migrateDockerfile renames an escaped entrypoint script once for two stages", () => {
     const text = lines(
       "FROM node:22",
       'ENTRYPOINT ["sh", "-c", "openapi-typescript \\"$@\\"", "--"]',
@@ -145,7 +145,9 @@ describe("migrateDockerfile and init entrypoints", () => {
 
     const migrated = migrateDockerfile(text, "Dockerfile");
 
-    expect(migrated.manualSteps).toHaveLength(1);
+    expect(migrated.text).toBe(text.replace("openapi-typescript", "openapi-typesafe"));
+    expect(migrated.changes).toEqual([{ kind: "command-renamed", location: "Dockerfile:2" }]);
+    expect(migrated.manualSteps).toEqual([]);
   });
 });
 

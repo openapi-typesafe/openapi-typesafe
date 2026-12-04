@@ -156,7 +156,7 @@ export function nestedPart(
     case OPENER.BACKQUOTE:
       return { kind: "backquote", span, body, isClosed, isInDoubleQuotes };
     case OPENER.ARRAY_LIST:
-      return { kind: "array-list", span, body, isClosed };
+      return { kind: "array-list", span, body, isClosed, holes: holesIn(index, body) };
     case OPENER.HOLE:
       return { kind: "hole", span };
     default:
@@ -180,11 +180,12 @@ const doubleQuoted = (
 /** The holes in `body`, found by the index and jumped over whole, so the read stays linear. */
 export function holesIn(index: StructureIndex, body: Span): HolePart[] {
   const holes: HolePart[] = [];
-  for (let pos = body.start; pos < body.end; pos++) {
-    if (index.kindAt(pos) === OPENER.HOLE) {
-      const end = index.endAt(pos);
-      holes.push({ kind: "hole", span: { start: pos, end } });
-      pos = end - 1;
+  let after = body.start;
+  for (const start of index.holeStartsIn(body.start, body.end)) {
+    // A hole is jumped over whole: one inside it is part of it.
+    if (start >= after && index.kindAt(start) === OPENER.HOLE) {
+      after = index.endAt(start);
+      holes.push({ kind: "hole", span: { start, end: after } });
     }
   }
   return holes;

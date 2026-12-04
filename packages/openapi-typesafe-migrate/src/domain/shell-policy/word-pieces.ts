@@ -1,3 +1,4 @@
+import { withoutWindowsSuffix } from "../command-roles.js";
 import { packageReference } from "../old-package-words.js";
 import { GENERATOR_COMMAND, PACKAGE_RENAMES } from "../package-names.js";
 import type { SingleQuotedPart, WordPart } from "../shell-lexer/word-parts.js";
@@ -14,7 +15,12 @@ export type WordPiece =
 
 const BACKSLASH_WIDTH = 1;
 const LINE_BREAK = "\n";
-const PATH_SEPARATOR = "/";
+/**
+ * The separators of path segments: `/`, and a `\` the shell keeps (quoted or escaped), which
+ * separates folders where a Windows shell runs the text (a just `windows-shell`, cmd.exe in a
+ * CI step). A name after either may be the generator, so either ends a folder.
+ */
+const PATH_SEPARATOR_RE = /[/\\]/;
 const NODE_MODULES = "node_modules";
 const BLANKS_RE = /[ \t\n]+/;
 /** A URL scheme (`https://`): a word that starts with one is an address, not a path. */
@@ -70,11 +76,11 @@ function textOf(pieces: readonly WordPiece[]): string | undefined {
     : pieces.map((piece) => (piece.kind === "text" ? piece.text : "")).join("");
 }
 
-/** The pieces split at each `/` of their text: the segments of a path, the name last. */
+/** The pieces split at each separator of their text: the segments of a path, the name last. */
 function pathSegments(pieces: readonly WordPiece[]): WordPiece[][] {
   const segments: WordPiece[][] = [[]];
   for (const piece of pieces) {
-    const parts = piece.kind === "text" ? piece.text.split(PATH_SEPARATOR) : [undefined];
+    const parts = piece.kind === "text" ? piece.text.split(PATH_SEPARATOR_RE) : [undefined];
     parts.forEach((part, index) => {
       if (index > 0) {
         segments.push([]);
@@ -117,7 +123,7 @@ const isGluedPackageFolder = (folder: readonly WordPiece[]): boolean =>
  * ADR-015): the tool cannot tell which folder that is.
  */
 function pathNamesOldPackage(folders: readonly WordPiece[][], name: string): boolean {
-  if (name === GENERATOR_COMMAND || folders.some(isGluedPackageFolder)) {
+  if (withoutWindowsSuffix(name) === GENERATOR_COMMAND || folders.some(isGluedPackageFolder)) {
     return true;
   }
   const texts = [...folders.map(textOf), name];
@@ -152,7 +158,8 @@ export function piecesNameOldPackage(pieces: readonly WordPiece[]): boolean {
   }
   const firstText = last.findIndex((piece) => piece.kind === "text");
   const afterLeading = firstText > 0 ? textBeforeExpansion(last.slice(firstText)) : "";
-  return afterLeading !== "" && isPackageName(afterLeading);
+  // A program glued after an expansion may be the generator also with a Windows suffix.
+  return afterLeading !== "" && isPackageName(withoutWindowsSuffix(afterLeading));
 }
 
 /** The pieces split at each run of blanks in their text: the words a command line holds. */

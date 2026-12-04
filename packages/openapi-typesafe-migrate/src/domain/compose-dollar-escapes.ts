@@ -1,5 +1,4 @@
 import { type ForwardSearch, NOT_FOUND, nextPartSearch } from "./forward-search.js";
-import { paddedReference } from "./padded-references.js";
 
 /**
  * A `$$` before a name or a `{…}`: Compose gives it to the shell as one `$`. A regular expression
@@ -26,7 +25,7 @@ function escapeEnd(text: string, start: number, closes: ForwardSearch): number |
   return close === NOT_FOUND ? undefined : close + 1;
 }
 
-/** `$$GEN` read as `$GEN`, padded so that every offset stays (padded-references.ts). */
+/** `$$GEN` read as `$GEN`, as Compose gives it to the shell: the value of a variable. */
 export function withoutDollarEscapes(text: string): string {
   const closes = nextPartSearch(text, BRACE_CLOSE);
   const parts: string[] = [];
@@ -35,8 +34,7 @@ export function withoutDollarEscapes(text: string): string {
   for (let start = text.indexOf(DOUBLE_DOLLAR); start !== NOT_FOUND; ) {
     const end = escapeEnd(text, start, closes);
     if (end !== undefined) {
-      const escaped = text.slice(start + 1, end);
-      parts.push(text.slice(copied, start), paddedReference(text, start, end, escaped));
+      parts.push(text.slice(copied, start), text.slice(start + 1, end));
       copied = end;
     }
     from = end ?? start + 1;

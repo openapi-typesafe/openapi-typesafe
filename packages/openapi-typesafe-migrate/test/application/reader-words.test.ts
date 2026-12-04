@@ -108,11 +108,12 @@ const LINES: readonly (readonly [string, string | undefined])[] = [
 
 /**
  * Paths through a folder whose name is an old package's with an expansion glued to it. The
- * policy of ADR-048 reports them (ADR-015); the readers that step 3 and step 4 move to it still
- * miss them, as rc.16 did.
+ * policy of ADR-048 reports them (ADR-015); the readers that later steps move to it still miss
+ * them, as rc.16 did.
  */
 const GLUED_FOLDERS = ["foo openapi-fetch$(V)/x", "foo openapi-fetch`v`/x"];
-const POLICY_READERS = new Set(["a shell script", "package.json"]);
+// Every reader but make's (step 4 of ADR-048) decides its words by the policy.
+const POLICY_READERS = new Set(Object.keys(READERS).filter((name) => name !== "Makefile"));
 
 const CASES = Object.entries(READERS).flatMap(([name, reader]) =>
   LINES.map(([line, word]) => [name, line, reader, word] as const),

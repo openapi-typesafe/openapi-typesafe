@@ -1,11 +1,10 @@
-import type { Locate } from "./argument-findings.js";
-import { commandLineItemFindings, commandLineItemsOf } from "./command-line-items.js";
+import type { Finding, Locate } from "./argument-findings.js";
 import {
-  type CommandMigration,
-  commandWordFindings,
-  shellTextFindings,
-  textFindings,
-} from "./command-migration.js";
+  commandLineItemFindings,
+  commandLineItemsOf,
+  withoutItemSteps,
+} from "./command-line-items.js";
+import { type CommandMigration, textFindings } from "./command-migration.js";
 import {
   type ExecForm,
   type ExecPair,
@@ -18,26 +17,23 @@ import {
   dockerInstructions,
   escapeCharacter,
 } from "./dockerfile-instructions.js";
-import {
-  type DockerVariable,
-  dockerVariables,
-  isVariableInstruction,
-} from "./dockerfile-variables.js";
+import { type ShellFormScript, shellFormScripts } from "./dockerfile-scripts.js";
+import { type DockerVariable, dockerVariables } from "./dockerfile-variables.js";
 import { containerCommand } from "./entrypoint-arguments.js";
+import { execFormScript } from "./exec-form-scripts.js";
 import type { FileVariables } from "./file-variables.js";
 import { inlineCode } from "./inline-code.js";
-import type { ManualStep } from "./migration-findings.js";
+import { namesOriginalPackage } from "./package-names.js";
+import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
+import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import { shellScript } from "./shell-scripts.js";
 import { shellVariables } from "./shell-variables.js";
-import {
-  placedCommands,
-  type ShellCommand,
-  type ShellWord,
-  SPLIT_COMMAND_READER,
-} from "./shell-words.js";
+import type { ShellCommand, ShellWord } from "./shell-words.js";
+import { placedScript } from "./source/embedded-script.js";
+import { sourceOffset } from "./source/source-map.js";
 import { applyTextEdits } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
-import { placedWord, rawText } from "./word-places.js";
+import { placedWord } from "./word-places.js";
 
 /**
  * Dockerfiles and Containerfiles, read one instruction at a time with its lines joined
@@ -48,12 +44,13 @@ import { placedWord, rawText } from "./word-places.js";
  */
 
 /**
- * An instruction that takes a command, before its `[`, after the flags of `RUN`
+ * An instruction that takes a command or a shell, before its `[`, after the flags of `RUN`
  * (`--mount=type=cache,target=/root/.npm`, `--network=none`). In capitals: an instruction's text
  * has its keyword in upper case whatever the file writes (dockerfile-instructions.ts), as the
  * launcher table reads the shell form (command-launchers.ts).
  */
-const EXEC_FORM_START_RE = /^[ \t]*(?:RUN|CMD|ENTRYPOINT)(?:[ \t]+--\S+)*[ \t]+\[/;
+const EXEC_FORM_START_RE = /^[ \t]*(?:RUN|CMD|ENTRYPOINT|SHELL)(?:[ \t]+--\S+)*[ \t]+\[/;
+const SHELL_INSTRUCTION = "SHELL";
 /** Blanks between the items of the array, on the one line of the joined instruction. */
 const ARRAY_BLANK_RE = /[ \t]*/y;
 /** A double-quoted string on one line; `JSON.parse` decides whether it is a JSON string. */
@@ -121,20 +118,15 @@ function withExecForm(instruction: DockerInstruction): FormInstruction {
   return { ...instruction, form: words === undefined ? undefined : { words } };
 }
 
-/** What the exec-form arrays run: the arrays, and the command lines of the shells they start. */
-interface ExecCommands {
-  readonly commands: readonly ShellCommand[];
-  /** Command lines with JSON escapes, whose offsets do not map onto the file: reported only. */
-  readonly escaped: readonly ShellWord[];
-  /** The items that hold a whole command line of the generator, which no shell splits. */
-  readonly commandLines: readonly ShellWord[];
-}
-
 /**
  * The commands that the exec-form arrays run: each array, except a `CMD` that an exec-form
- * entrypoint gets as arguments, which is read with it as the container runs them.
+ * entrypoint gets as arguments, which is read with it as the container runs them. `SHELL` sets a
+ * shell, it runs nothing.
  */
-function execRuns(forms: readonly ExecForm[], pairs: readonly ExecPair[]): ShellCommand[] {
+function execRuns(instructions: readonly FormInstruction[], pairs: readonly ExecPair[]) {
+  const forms = instructions.flatMap(({ keyword, form }) =>
+    form === undefined || keyword === SHELL_INSTRUCTION ? [] : [form],
+  );
   const paired = new Set(pairs.map((pair) => pair.command));
   return [
     ...forms.filter((form) => !paired.has(form)).map((form) => form.words),
@@ -157,46 +149,6 @@ function commandLineWords(runs: readonly ShellCommand[], locate: Locate): ShellW
 
 const isWord = (word: ShellWord | undefined): word is ShellWord => word !== undefined;
 
-/** The commands of the exec-form arrays, with the command lines of the shells they start. */
-function execCommands(runs: readonly ShellCommand[], locate: Locate): ExecCommands {
-  const commands: ShellCommand[] = [];
-  const escaped: ShellWord[] = [];
-  for (const words of runs) {
-    commands.push(words);
-    const script = shellScript(words);
-    if (script !== undefined && script.raw === script.value) {
-      commands.push(...placedCommands(rawText(script, 0, script.value)));
-    } else if (script !== undefined) {
-      escaped.push(script);
-    }
-  }
-  // An entrypoint that several commands are read with holds its script once.
-  const scripts = new Map(escaped.map((script) => [script.start, script]));
-  return { commands, escaped: [...scripts.values()], commandLines: commandLineWords(runs, locate) };
-}
-
-/** A command line that the migration would change but cannot edit in place, as a manual step. */
-function escapedScriptSteps(scripts: readonly ShellWord[], lineOf: (offset: number) => number) {
-  return scripts.flatMap((script): ManualStep[] => {
-    // The Dockerfile reader moves to the parser in step 3 of ADR-048; until then it reads its
-    // escaped scripts with the old reader, as its other commands.
-    const migrated = applyTextEdits(script.value, shellTextFindings(script.value, () => "").edits);
-    return migrated === script.value
-      ? []
-      : [{ kind: "command-string", line: lineOf(script.start), to: migrated }];
-  });
-}
-
-/**
- * The shell-form commands of the instructions that are not `ARG` or `ENV`. Docker, not a shell,
- * reads those: their values are read once, as the commands that `$NAME` runs, so no word of them
- * (`ENV GEN=${GEN:-npx openapi-typescript}`) is edited twice.
- */
-const shellFormCommands = (instructions: readonly FormInstruction[]): ShellCommand[] =>
-  instructions
-    .filter(({ keyword, form }) => form === undefined && !isVariableInstruction(keyword))
-    .flatMap(({ text }) => placedCommands(text));
-
 /**
  * The variables of `ARG` and `ENV` as values that `$NAME` runs: a value that runs the generator
  * is migrated where it is set, its flags where it is used.
@@ -204,42 +156,63 @@ const shellFormCommands = (instructions: readonly FormInstruction[]): ShellComma
 const variableValues = (variables: readonly DockerVariable[]): FileVariables =>
   shellVariables(
     variables.map(({ name, value }) => ({ name, value: value.text })),
-    SPLIT_COMMAND_READER,
+    PARSED_COMMAND_READER,
   );
+
+/** A shell form that another program runs and that names an old package: code the tool skips. */
+const otherProgramSteps = (scripts: readonly ShellFormScript[], locate: Locate): Finding[] =>
+  scripts.flatMap(({ script, program }) => {
+    const start = sourceOffset(script.map, 0);
+    return program === undefined || !namesOriginalPackage(script.text)
+      ? []
+      : [
+          {
+            offset: start,
+            manualStep: { kind: "script-not-shell", location: locate(start), shell: program },
+          },
+        ];
+  });
+
+/**
+ * The embedded scripts of a Dockerfile (ADR-048): the shell forms that a shell runs, the values
+ * of `ARG` and `ENV` (Docker reads them, and `$NAME` may run them), and each exec-form run.
+ */
+function dockerfileReads(
+  text: string,
+  instructions: readonly FormInstruction[],
+  runs: readonly ShellCommand[],
+): EmbeddedRead[] {
+  const variables = dockerVariables(instructions, escapeCharacter(text));
+  const known = variableValues(variables);
+  const shellForms = shellFormScripts(text, instructions).filter(
+    ({ program }) => program === undefined,
+  );
+  return [
+    ...shellForms.map(({ script }) => script),
+    ...variables.map(({ value }) => placedScript(text, value, "whole")),
+    ...runs.map((words) => execFormScript(text, words)),
+  ].map((script) => ({ script, variables: known }));
+}
 
 /**
  * Migrate the commands of a Dockerfile: exec-form arrays word by word, everything else as shell
- * text, with the values of `ARG` and `ENV` variables as commands that `$NAME` runs. Each finding
- * names its `file:line`.
+ * text, with the values of `ARG` and `ENV` variables as commands that `$NAME` runs, through the
+ * parser and policy of ADR-048. Each finding names its `file:line`.
  */
 export function migrateDockerfile(text: string, file: string): CommandMigration {
   const lineOf = lineLocator(text);
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
   const instructions = dockerInstructions(text).map(withExecForm);
   const pairs = entrypointPairs(instructions);
-  const exec = execCommands(
-    execRuns(
-      instructions.flatMap(({ form }) => form ?? []),
-      pairs,
-    ),
-    locate,
-  );
-  const variables = dockerVariables(instructions, escapeCharacter(text));
-  const values = variables.flatMap(({ value }) => placedCommands(value));
-  const commands = [...shellFormCommands(instructions), ...values, ...exec.commands];
-  const found = commandWordFindings(commands, locate, variableValues(variables));
+  const runs = execRuns(instructions, pairs);
+  const items = commandLineWords(runs, locate);
+  const found = embeddedFindings(text, dockerfileReads(text, instructions, runs), locate);
   // A shell script entrypoint gets the items of a CMD as arguments, and may pass their flags on.
-  const entry = textFindings([
+  const { edits, changes, manualSteps } = textFindings([
+    ...withoutItemSteps(found, items),
+    ...otherProgramSteps(shellFormScripts(text, instructions), locate),
     ...entrypointCommandFindings(pairs, locate),
-    ...commandLineItemFindings(exec.commandLines, locate),
+    ...commandLineItemFindings(items, locate),
   ]);
-  return {
-    text: applyTextEdits(text, [...found.edits, ...entry.edits]),
-    changes: [...found.changes, ...entry.changes],
-    manualSteps: [
-      ...found.manualSteps,
-      ...entry.manualSteps,
-      ...escapedScriptSteps(exec.escaped, lineOf),
-    ],
-  };
+  return { text: applyTextEdits(text, edits), changes, manualSteps };
 }

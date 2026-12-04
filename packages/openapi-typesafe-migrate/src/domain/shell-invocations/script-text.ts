@@ -1,4 +1,4 @@
-import type { LexedWord, SingleQuotedPart, WordPart } from "../shell-lexer/word-parts.js";
+import type { HolePart, LexedWord, WordPart } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import {
   composeMaps,
@@ -40,11 +40,15 @@ export interface ScriptSpan {
   readonly span: Span;
 }
 
-export const sourceScript = (text: string): ScriptText => ({
+/**
+ * The text a reader starts from, with the holes that another tool fills in it before the shell
+ * reads it (a just `{{ }}`, a CI `${{ }}`): a script file has none.
+ */
+export const sourceScript = (text: string, holes: readonly Span[] = []): ScriptText => ({
   text,
   map: identityMap({ start: 0, end: text.length }),
   isNamedInPlace: true,
-  holes: [],
+  holes,
 });
 
 /** A text that a shell reads after the shell outside has expanded and unquoted it. */
@@ -106,15 +110,18 @@ function copyHole(expanding: ExpandingText, span: Span): void {
   expanding.holes.push({ start, end: expanding.builder.length });
 }
 
-/** Copies the body of single quotes: its text, and the holes that make or just fill in it. */
-function copySingleQuoted(expanding: ExpandingText, part: SingleQuotedPart): void {
-  let copied = part.body.start;
-  for (const hole of part.holes) {
+/**
+ * Copies a span as written with the holes that make or just fill in it: the body of single
+ * quotes, or an array list.
+ */
+function copyWithHoles(expanding: ExpandingText, span: Span, holes: readonly HolePart[]): void {
+  let copied = span.start;
+  for (const hole of holes) {
     expanding.builder.copy(copied, hole.span.start);
     copyHole(expanding, hole.span);
     copied = hole.span.end;
   }
-  expanding.builder.copy(copied, part.body.end);
+  expanding.builder.copy(copied, span.end);
 }
 
 /** Copies parts as the shell reads them after expansion and quote removal. */
@@ -125,12 +132,12 @@ function copyUnquoted(expanding: ExpandingText, text: string, parts: readonly Wo
     } else if (part.kind === "escape") {
       copyEscape(expanding.builder, text, part.span);
     } else if (part.kind === "single-quoted") {
-      copySingleQuoted(expanding, part);
+      copyWithHoles(expanding, part.body, part.holes);
     } else if (part.kind === "double-quoted") {
       copyUnquoted(expanding, text, part.parts);
     } else if (part.kind === "array-list") {
       // The words of an array list are read as a command line, with their own expansions.
-      expanding.builder.copy(part.span.start, part.span.end);
+      copyWithHoles(expanding, part.span, part.holes);
     } else {
       copyHole(expanding, part.span);
     }

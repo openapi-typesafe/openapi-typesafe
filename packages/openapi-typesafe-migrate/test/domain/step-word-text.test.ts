@@ -244,8 +244,13 @@ describe("a name followed by a reference and a slash", () => {
     expect(makefileSteps(recipe("foo openapi-typescript$(X)/x"))).toEqual([]);
   });
 
-  it("migrateJustfile gives openapi-typescript{{X}}/x no step", () => {
-    expect(justfileSteps(justRecipe("foo openapi-typescript{{X}}/x"))).toEqual([]);
+  // ADR-015: the folder may be the old package's when `X` is empty; the policy reads its parts.
+  it("migrateJustfile gives openapi-typescript{{X}}/x a step", () => {
+    const word = "openapi-typescript{{X}}/x";
+
+    const steps = justfileSteps(justRecipe(`foo ${word}`));
+
+    expect(steps).toEqual([{ kind: "old-name-in-command", location: "justfile:2", word }]);
   });
 });
 

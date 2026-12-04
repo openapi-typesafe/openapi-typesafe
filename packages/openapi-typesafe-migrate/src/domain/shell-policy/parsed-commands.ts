@@ -11,6 +11,28 @@ import { placedWord } from "../word-places.js";
 const parsedCommands = (text: string): ShellCommand[] =>
   findInvocations(text).invocations.map((invocation) => invocation.words);
 
+/**
+ * The simple commands that `text` itself holds, in order, without those inside its words (a
+ * substitution, a `sh -c` script): whether a text is one command line is a matter of its own
+ * operators. A command of the text itself starts after the last word of the one before it.
+ */
+export function ownParsedCommands(text: string): ShellCommand[] {
+  const own = findInvocations(text)
+    .invocations.filter((invocation) => invocation.script.text === text)
+    .map((invocation) => invocation.words)
+    .filter((words) => words.length > 0)
+    .sort((left, right) => (left[0]?.start ?? 0) - (right[0]?.start ?? 0));
+  const kept: ShellCommand[] = [];
+  let coveredEnd = 0;
+  for (const words of own) {
+    if ((words[0]?.start ?? 0) >= coveredEnd) {
+      kept.push(words);
+      coveredEnd = Math.max(coveredEnd, words.at(-1)?.end ?? 0);
+    }
+  }
+  return kept;
+}
+
 export const PARSED_COMMAND_READER: CommandReader = {
   commands: parsedCommands,
   placedCommands: (placed) =>

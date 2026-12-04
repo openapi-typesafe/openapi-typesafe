@@ -1,41 +1,28 @@
-import {
-  type CommandMigration,
-  commandWordFindingList,
-  textFindings,
-} from "./command-migration.js";
-import { maskedExpansion } from "./expansion-masks.js";
+import { type CommandMigration, textFindings } from "./command-migration.js";
 import type { FileVariables } from "./file-variables.js";
 import {
+  appendedLiteralsOf,
   commandLiterals,
   concatenationOperands,
-  concatenationsOf,
   concatenationText,
   firstOperandDefinition,
   isFirstPartProgram,
   type JustOperand,
   stringRunsGenerator,
 } from "./just-concatenations.js";
-import {
-  expressionAt,
-  interpolationsOf,
-  type JustInterpolation,
-  type JustLiteral,
-} from "./just-expressions.js";
+import { expressionAt, interpolationsOf, type JustLiteral } from "./just-expressions.js";
 import {
   type ParameterDefault,
   type RecipeHeader,
   recipeHeaders,
 } from "./just-recipe-parameters.js";
-import { type ShebangRecipe, shebangRecipes } from "./just-shebang-recipes.js";
+import { justScripts, literalScript } from "./just-scripts.js";
+import { type ShebangRecipe, shebangRecipes, shellShebangBodies } from "./just-shebang-recipes.js";
 import type { ManualStep } from "./migration-findings.js";
 import { namesOriginalPackage } from "./package-names.js";
-import { recipeLineCommands } from "./recipe-lines.js";
-import {
-  type ShellCommand,
-  type ShellWord,
-  SPLIT_COMMAND_READER,
-  shellCommandsAt,
-} from "./shell-words.js";
+import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
+import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
+import type { ShellWord } from "./shell-words.js";
 import { applyTextEdits } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
 import {
@@ -43,7 +30,6 @@ import {
   type VariableProgram,
   variablePrograms,
 } from "./variable-programs.js";
-import { writtenFinding } from "./written-step-words.js";
 
 /**
  * Justfiles. just puts the value of a variable into a recipe line before the shell runs it, so a
@@ -54,7 +40,8 @@ import { writtenFinding } from "./written-step-words.js";
  * used. A value that just computes (`env_var_or_default("GEN", "npx openapi-typescript")`, an
  * `if`) and a recipe parameter may run another program, so the flags after them are reported.
  * A recipe with a shebang for another program (`#!/usr/bin/env python3`) is code of that
- * language: it is reported when it names an old package. Everything else is shell text.
+ * language: it is reported when it names an old package. Everything else is shell text, read
+ * as the embedded scripts of just-scripts.ts through the parser and policy of ADR-048.
  */
 
 /** An assignment at the start of a line: `gen := …`, also `export gen := …`. */
@@ -65,11 +52,11 @@ const SET_EXPORT_RE = /^set[ \t]+export(?:[ \t]*:=[ \t]*true)?[ \t]*(?:#.*)?$/m;
  * A word that expands one shell variable, after the recipe prefix: an exported variable reaches
  * the shell of a recipe as an environment variable (`$FLAGS`, `${FLAGS}`).
  */
-const SHELL_VARIABLE_RE = /^[@+-]*"?\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})"?$/;
+const SHELL_VARIABLE_RE = /^"?\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})"?$/;
 /** A value that is the name of another variable. */
 const NAME_VALUE_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 /** An interpolation of one variable, after the recipe prefix (`@`, `-`) of the line. */
-const VARIABLE_INTERPOLATION_RE = /^[@+-]*\{\{[ \t]*([A-Za-z_][A-Za-z0-9_-]*)[ \t]*\}\}$/;
+const VARIABLE_INTERPOLATION_RE = /^\{\{[ \t]*([A-Za-z_][A-Za-z0-9_-]*)[ \t]*\}\}$/;
 const BLANK = " ";
 
 /** An assignment of a justfile: the variable, its value as written, and their places. */
@@ -138,48 +125,6 @@ function parameterDefinitions({ name, literals, target }: ParameterDefault): Pro
     ? fromCommandLine
     : [{ name, kind: "reference", target }, ...fromCommandLine];
 }
-
-/** The shell text of a justfile, and the interpolations of its recipe lines. */
-interface ShellText {
-  readonly text: string;
-  readonly interpolations: readonly JustInterpolation[];
-}
-
-/** The text with each interpolation masked, built in one pass (a copy per one is square). */
-function maskedInterpolations(text: string, interpolations: readonly JustInterpolation[]): string {
-  const parts: string[] = [];
-  let copiedUpTo = 0;
-  for (const { start, end } of interpolations) {
-    parts.push(text.slice(copiedUpTo, start), maskedExpansion(end - start));
-    copiedUpTo = end;
-  }
-  parts.push(text.slice(copiedUpTo));
-  return parts.join("");
-}
-
-/**
- * The text as the shell gets it: each interpolation one word of the same length, and each
- * assignment and recipe header blanked, since just reads them and no shell does. Blanks keep
- * every offset, so the interpolations found in it are those of the file's recipe lines. An
- * interpolation is masked as a make expansion is (expansion-masks.ts), so one glued after a name
- * (`openapi-typescript{{V}}`) ends the name (old-package-words.ts) instead of hiding it.
- */
-function shellText(text: string, spans: readonly { start: number; end: number }[]): ShellText {
-  const parts: string[] = [];
-  let copiedUpTo = 0;
-  for (const { start, end } of [...spans].sort((left, right) => left.start - right.start)) {
-    parts.push(text.slice(copiedUpTo, start), BLANK.repeat(end - start));
-    copiedUpTo = end;
-  }
-  parts.push(text.slice(copiedUpTo));
-  const blanked = parts.join("");
-  const interpolations = interpolationsOf(blanked);
-  return { text: maskedInterpolations(blanked, interpolations), interpolations };
-}
-
-/** The commands of literals, read as written: an escape (`\"`) stays two characters. */
-const literalCommands = (literals: readonly JustLiteral[]): ShellCommand[] =>
-  literals.flatMap((literal) => shellCommandsAt(literal.content, literal.contentStart));
 
 /** The text an assignment gives its variable: a string's contents, or the value as written. */
 function assignmentText(assignment: Assignment): string {
@@ -250,24 +195,19 @@ interface JustVariables {
 }
 
 /** The variables of a justfile, read from its assignments and recipe parameters. */
-function justfileVariables(
-  text: string,
-  { values, programs, exported }: JustVariables,
-): FileVariables {
-  const writtenAt = (word: ShellWord): string => text.slice(word.start, word.end);
-  const nameAt = (word: ShellWord) => expandedName(writtenAt(word), exported);
+function justfileVariables({ values, programs, exported }: JustVariables): FileVariables {
+  const nameAt = (word: ShellWord) => expandedName(word.raw, exported);
   return {
     programAt: (word) => {
       const name = nameAt(word);
-      const written = writtenAt(word);
-      const found = name === undefined ? computedProgram(written) : programs.get(name);
-      return found === undefined ? undefined : { written, program: found };
+      const found = name === undefined ? computedProgram(word.raw) : programs.get(name);
+      return found === undefined ? undefined : { written: word.raw, program: found };
     },
     referenceAt: (word) => {
       const name = nameAt(word);
       const value = name === undefined ? undefined : values.get(name);
-      const reader = SPLIT_COMMAND_READER;
-      return value === undefined ? undefined : { written: writtenAt(word), value, reader };
+      const reader = PARSED_COMMAND_READER;
+      return value === undefined ? undefined : { written: word.raw, value, reader };
     },
   };
 }
@@ -282,6 +222,58 @@ const shebangSteps = (
     .filter((recipe) => namesOriginalPackage(text.slice(recipe.start, recipe.end)))
     .map(({ shebang, shell }) => ({ kind: "script-not-shell", location: locate(shebang), shell }));
 
+/** What the shell texts of a justfile are read from. */
+interface JustReads {
+  readonly assignments: readonly Assignment[];
+  readonly headers: readonly RecipeHeader[];
+  readonly defaults: readonly ParameterDefault[];
+  readonly programs: ReadonlyMap<string, VariableProgram>;
+  readonly variables: FileVariables;
+}
+
+/**
+ * The embedded scripts of a justfile: its recipe lines and shell shebang recipes, and the
+ * literals that become command text (values, parameter defaults, interpolations), each with the
+ * file's variables; a string appended to a value gives its words to the value's program.
+ */
+function justReads(text: string, reads: JustReads): EmbeddedRead[] {
+  const { assignments, headers, defaults, programs, variables } = reads;
+  const holes = interpolationsOf(text).map((found) => ({
+    kind: "just-interpolation" as const,
+    span: { start: found.start, end: found.end },
+  }));
+  const skipped = [...assignments, ...headers, ...shebangRecipes(text, headers)];
+  const shellBodies = shellShebangBodies(text, headers);
+  const scripts = justScripts(text, { skipped, shellBodies, holes });
+  const recipeLiterals = scripts.length === 0 ? [] : interpolatedLiterals(text, skipped);
+  const literals = [
+    ...commandLiterals(assignments),
+    ...defaults.flatMap((found) => found.literals),
+    ...recipeLiterals,
+  ];
+  const appended = appendedLiteralsOf(assignments, programs).map(({ literal, program }) => ({
+    script: literalScript(text, literal),
+    variables,
+    appendedTo: program,
+  }));
+  return [
+    ...[...scripts, ...literals.map((literal) => literalScript(text, literal))].map((script) => ({
+      script,
+      variables,
+    })),
+    ...appended,
+  ];
+}
+
+/** The literals of the interpolations of recipe lines: not of the text that just reads. */
+function interpolatedLiterals(text: string, skipped: readonly { start: number; end: number }[]) {
+  const isSkipped = (offset: number): boolean =>
+    skipped.some((span) => span.start <= offset && offset < span.end);
+  return interpolationsOf(text)
+    .filter((found) => !isSkipped(found.start))
+    .flatMap((found) => found.literals);
+}
+
 /** Migrate a justfile; each finding names its `file:line`. */
 export function migrateJustfile(text: string, file: string): CommandMigration {
   const lineOf = lineLocator(text);
@@ -292,25 +284,14 @@ export function migrateJustfile(text: string, file: string): CommandMigration {
     ...assignments.flatMap(assignmentDefinitions),
     ...defaults.flatMap(parameterDefinitions),
   ]);
-  const variables = justfileVariables(text, {
+  const variables = justfileVariables({
     values: variableValues(assignments, defaults),
     programs,
     exported: exportedNames(text, assignments, defaults),
   });
-  const scripts = shebangRecipes(text, headers);
-  const shell = shellText(text, [...assignments, ...headers, ...scripts]);
-  const concatenations = concatenationsOf(assignments, programs);
-  const commands = [
-    ...recipeLineCommands(shell.text),
-    ...literalCommands(commandLiterals(assignments)),
-    ...concatenations.commands,
-    ...literalCommands(defaults.flatMap((found) => found.literals)),
-    ...literalCommands(shell.interpolations.flatMap((found) => found.literals)),
-  ];
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
-  const found = commandWordFindingList(commands, locate, variables, concatenations.appended);
-  const written = found.map((finding) => writtenFinding(finding, text));
-  const { edits, changes, manualSteps } = textFindings(written);
-  const steps = [...manualSteps, ...shebangSteps(text, scripts, locate)];
+  const reads = justReads(text, { assignments, headers, defaults, programs, variables });
+  const { edits, changes, manualSteps } = textFindings(embeddedFindings(text, reads, locate));
+  const steps = [...manualSteps, ...shebangSteps(text, shebangRecipes(text, headers), locate)];
   return { text: applyTextEdits(text, edits), changes, manualSteps: steps };
 }

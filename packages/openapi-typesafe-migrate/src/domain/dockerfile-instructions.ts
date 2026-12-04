@@ -16,6 +16,7 @@ import type { PlacedText } from "./word-places.js";
  */
 
 const DEFAULT_ESCAPE = "\\";
+const HEREDOC_MARK = "<<";
 /** A parser directive: `# name=value` on one of the first lines, before anything else. */
 const DIRECTIVE_RE = /^#[ \t]*([A-Za-z]+)[ \t]*=[ \t]*(\S+)[ \t]*$/;
 const ESCAPE_DIRECTIVE = "escape";
@@ -148,7 +149,9 @@ function instructionOf(keyword: string, { text, offsets }: TextBuilder): DockerI
 /** Adds the here-document bodies that an instruction opens; the index of the line after them. */
 function withBodies(text: string, lines: readonly Line[], read: ReturnType<typeof instructionAt>) {
   const keyword = keywordOf(read.builder.text);
-  const pending = HEREDOC_INSTRUCTIONS.has(keyword) ? openHeredocs(read.builder.text) : [];
+  // Only a line with `<<` can open a here-document: no other line is split into words here.
+  const isOpening = HEREDOC_INSTRUCTIONS.has(keyword) && read.builder.text.includes(HEREDOC_MARK);
+  const pending = isOpening ? openHeredocs(read.builder.text) : [];
   const bodyStart = lines[read.next]?.start;
   if (pending.length === 0 || bodyStart === undefined) {
     return { keyword, next: read.next };

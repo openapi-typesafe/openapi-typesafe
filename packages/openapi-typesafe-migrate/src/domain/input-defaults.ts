@@ -1,6 +1,6 @@
 import type { DocumentString } from "./config-documents.js";
 import type { FileVariables, VariableReference } from "./file-variables.js";
-import { SPLIT_COMMAND_READER } from "./shell-words.js";
+import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import { expressionLiterals, isWholeExpression, mapExpressions } from "./workflow-expressions.js";
 
 /**
@@ -67,7 +67,7 @@ export function withInputDefaults(
       // The quotes around a whole expression (`"${{ inputs.flags }}"`) keep its value one word.
       const unquoted = word.raw.replace(SURROUNDING_QUOTES_RE, "$1");
       const value = isWholeExpression(word.raw) ? expressionsRead(unquoted) : "";
-      const reader = SPLIT_COMMAND_READER;
+      const reader = PARSED_COMMAND_READER;
       return value.trim() === "" ? undefined : { written: word.raw, value, reader };
     },
   };

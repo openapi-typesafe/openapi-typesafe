@@ -1,5 +1,5 @@
 import { withoutDollarEscapes } from "./compose-dollar-escapes.js";
-import { withPaddedReferences } from "./padded-references.js";
+import type { Span } from "./source/span.js";
 import { TASKFILE_COMMAND_KEYS, YAML_COMMAND_KEYS } from "./yaml-command-keys.js";
 import {
   AZURE_TEMPLATES,
@@ -136,6 +136,8 @@ export const TASKFILE: YamlCommandFile = {
   includes: TASKFILE_INCLUDES,
 };
 
+/** How an Azure macro (`$(gen)`) starts, as a command substitution of the shell does. */
+const COMMAND_SUBSTITUTION_OPEN = "$(";
 const AZURE_NAME_SEPARATOR_RE = /\./g;
 const AZURE_SHELL_SEPARATOR = "_";
 
@@ -220,31 +222,42 @@ export interface VariableReferences {
   readonly parameters: YamlParameters;
 }
 
-/** The references of the file's tool in `text` read as `$NAME`, where the tool replaces them. */
-function withToolReferences(text: string, { environment, names }: VariableReferences): string {
+/**
+ * The references of the file's tool in a text, which it fills before the shell runs (holes of
+ * ADR-048). A reference that looks like a command substitution (Azure `$(date)`) is one only
+ * where it names a variable set for the tool: Azure leaves any other as it is, for the shell.
+ */
+export function toolReferenceSpans(text: string, references: VariableReferences): Span[] {
+  const { environment, names } = references;
   const { reference } = environment;
   if (reference === undefined) {
-    return text;
+    return [];
   }
-  return withPaddedReferences(text, reference, (match) => {
-    const name = referencedName(environment, match.slice(1));
-    return names.has(name) ? `$${name}` : undefined;
+  return [...text.matchAll(reference)].flatMap((match) => {
+    const isFilled =
+      !match[0].startsWith(COMMAND_SUBSTITUTION_OPEN) ||
+      names.has(referencedName(environment, match.slice(1)));
+    return isFilled ? [{ start: match.index, end: match.index + match[0].length }] : [];
   });
 }
 
-/** Shell text with the references that a tool replaces before the shell runs read as `$NAME`. */
-export function withVariableReferences(text: string, references?: VariableReferences): string {
+/**
+ * A text with the references that the tool fills read as the shell variable they name, as the
+ * value of a variable or a word that one hole makes: no offsets of it are kept, so nothing pads.
+ */
+export function readReferences(text: string, references?: VariableReferences): string {
   const parameters = references?.parameters.asExpressions(text) ?? text;
-  const expressions = withPaddedReferences(
-    parameters,
-    ENV_EXPRESSION_RE,
-    (match) => `$${match[1] as string}`,
-  );
+  const expressions = parameters.replace(ENV_EXPRESSION_RE, (_, name: string) => `$${name}`);
   if (references === undefined) {
     return expressions;
   }
-  const escaped = references.environment.hasDollarEscapes
-    ? withoutDollarEscapes(expressions)
-    : expressions;
-  return withToolReferences(escaped, references);
+  const { environment, names } = references;
+  const escaped = environment.hasDollarEscapes ? withoutDollarEscapes(expressions) : expressions;
+  const { reference } = environment;
+  return reference === undefined
+    ? escaped
+    : escaped.replace(reference, (written: string, ...groups: unknown[]) => {
+        const name = referencedName(environment, groups);
+        return names.has(name) ? `$${name}` : written;
+      });
 }

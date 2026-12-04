@@ -53,6 +53,7 @@ describe("migrateDockerfile and ENV and ARG values", () => {
     expect(migrate(text).text).toBe(renamed(text));
   });
 
+  // ADR-048: a step names its word as the Source writes it, the continued line too.
   it("migrateDockerfile reports an old name that a continued line splits in a value", () => {
     const text = lines(
       "FROM node:22",
@@ -62,7 +63,7 @@ describe("migrateDockerfile and ENV and ARG values", () => {
     );
 
     expect(migrate(text).manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "Dockerfile:2", word: "openapi-typescript" },
+      { kind: "old-name-in-command", location: "Dockerfile:2", word: "openapi-type\\\nscript" },
     ]);
   });
 
@@ -73,7 +74,7 @@ describe("migrateDockerfile and ENV and ARG values", () => {
 
     expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "Dockerfile:2", word: "openapi-typescript" },
+      { kind: "old-name-in-command", location: "Dockerfile:2", word: "openapi-type\\script" },
     ]);
   });
 });

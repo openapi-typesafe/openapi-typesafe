@@ -1,11 +1,10 @@
 import type { DocumentString } from "./config-documents.js";
 import type { FileVariables } from "./file-variables.js";
 import { withInputDefaults } from "./input-defaults.js";
+import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import { shellVariables } from "./shell-variables.js";
-import { SPLIT_COMMAND_READER } from "./shell-words.js";
 import { type EnvironmentEntry, isInScope } from "./yaml-environment-entries.js";
-import { type VariableReferences, withVariableReferences } from "./yaml-environments.js";
-import { shellText } from "./yaml-shell-text.js";
+import { readReferences, type VariableReferences } from "./yaml-environments.js";
 
 /**
  * The variables of a YAML file as its commands use them (yaml-environment-entries.ts): `$GEN`
@@ -16,7 +15,6 @@ import { shellText } from "./yaml-shell-text.js";
 
 /** What the variables of a file are read from. */
 export interface VariableSources {
-  readonly text: string;
   readonly entries: ReadonlyMap<DocumentString, EnvironmentEntry>;
   /** The values of the file's parameters by name (input-defaults.ts). */
   readonly inputs: ReadonlyMap<string, string>;
@@ -32,19 +30,16 @@ interface ScopedDefinition {
 
 /** The variables that reach each value of a file. */
 export function scopedVariables({
-  text,
   entries,
   inputs,
   references,
 }: VariableSources): (value: DocumentString) => FileVariables {
   const definitions = [...entries].map(([value, entry]): ScopedDefinition => {
-    const shell = value.isEscaped
-      ? withVariableReferences(value.value, references)
-      : shellText(text, value, references);
-    return { entry, name: entry.name, value: shell.slice(entry.head) };
+    const shell = readReferences(value.value.slice(entry.head), references);
+    return { entry, name: entry.name, value: shell };
   });
   return (value) => {
     const reaching = definitions.filter(({ entry }) => isInScope(value.path, entry));
-    return withInputDefaults(shellVariables(reaching, SPLIT_COMMAND_READER), inputs);
+    return withInputDefaults(shellVariables(reaching, PARSED_COMMAND_READER), inputs);
   };
 }

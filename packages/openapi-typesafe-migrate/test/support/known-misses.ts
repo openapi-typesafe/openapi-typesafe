@@ -12,7 +12,7 @@ import type { ProjectFiles } from "./shell-fuzz-tool.js";
 export interface KnownMiss {
   readonly rule: `ADR-048: ${string}`;
   /** The step of ADR-048 that switches the path that has the miss. */
-  readonly step: 3 | 4 | 5;
+  readonly step: 4 | 5;
   /** The broken property, as brokenProperties words it. */
   readonly property: RegExp;
   /** The generator commands that show the miss, as the grammar writes them. */
@@ -67,64 +67,42 @@ const BROKEN_NOISE = [
   'sh -c "foo $(echo (x))"',
 ];
 
-/** The steps of ADR-048 that switch the readers of each kind (shell, just, make). */
-const STEP_KINDS = {
-  3: ["just", "just-shebang"],
-  4: ["recipe", "oneshell", "eval", "nested", "define"],
-} as const satisfies Record<KnownMiss["step"] & (3 | 4), readonly FuzzKind[]>;
+/** The kinds of the make readers, which step 4 of ADR-048 switches. */
+const MAKE_STEP_KINDS: readonly FuzzKind[] = ["recipe", "oneshell", "eval", "nested", "define"];
 
 type MissRule = Omit<KnownMiss, "step" | "kinds" | "witness">;
 
-/** One entry of `rule` per step whose kinds show it, each with its witness. */
-const perStep = (
-  rule: MissRule,
-  witnesses: Partial<Record<3 | 4, FuzzCase>>,
-  kinds?: readonly FuzzKind[],
-): KnownMiss[] =>
-  ([3, 4] as const).flatMap((step) => {
-    const witness = witnesses[step];
-    const stepKinds = STEP_KINDS[step].filter((kind) => kinds?.includes(kind) ?? true);
-    return witness === undefined ? [] : [{ ...rule, step, kinds: stepKinds, witness }];
-  });
+/** The step 4 entry of `rule` for the make kinds that show it, with its witness. */
+const makeStep = (rule: MissRule, witness: FuzzCase, kinds?: readonly FuzzKind[]): KnownMiss => ({
+  ...rule,
+  step: 4,
+  kinds: MAKE_STEP_KINDS.filter((kind) => kinds?.includes(kind) ?? true),
+  witness,
+});
 
 const witness = (kind: FuzzKind, generator: string, noise: readonly string[] = []): FuzzCase =>
   caseFile(kind, { generator, noise });
 const GLUED_BEFORE = "npx ./node_modules/.bin/$(v)openapi-typescript a.yaml -it";
-const ESCAPED = 'f() { "/opt/bin/"\\$(V)"openapi-typescript" a.yaml -it; }; f';
 const PLAIN = "npx openapi-typescript a.yaml -it";
 const CONTINUED_NOISE = "x=1; foo \\";
 const CASE_IN_SUBSTITUTION = 'echo "$(case x in x) npx "openapi-typescript" a.yaml -it;; esac)"';
 
 export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
-  ...perStep(
+  makeStep(
     {
       rule: "ADR-048: glue is read on parts, so a name glued after an expansion gets a step",
       property: SILENT_MISS,
       generator: new RegExp(`/${QUOTES}(?:${EXPANSION_PATTERN}${QUOTES})+${NAME}`),
     },
-    {
-      3: witness("just", GLUED_BEFORE),
-      4: witness("recipe", GLUED_BEFORE),
-    },
+    witness("recipe", GLUED_BEFORE),
   ),
-  ...perStep(
+  makeStep(
     {
       rule: "ADR-048: glue is read on parts, so a name in a path glued to an expansion gets a step",
       property: SILENT_MISS,
       generator: new RegExp(`/${NAME_HEAD}${QUOTES}${EXPANSION_PATTERN}${NAME_TAIL}`),
     },
-    {
-      3: witness("just-shebang", "npx /opt/bin/{{JV}}/openapi-typescript{{JV}} a.yaml -it"),
-      4: witness("oneshell", "npx /opt/bin/$(V)/openapi-typescript$(strip $(MV)) a.yaml -it"),
-    },
-  ),
-  ...perStep(
-    {
-      rule: "ADR-048: an escaped \\$( is a literal part, so its word is no plain name",
-      property: FALSE_RENAME,
-      generator: /\\\$\(/,
-    },
-    { 3: witness("just", ESCAPED) },
+    witness("oneshell", "npx /opt/bin/$(V)/openapi-typescript$(strip $(MV)) a.yaml -it"),
   ),
   {
     rule: "ADR-048: an escaped \\$( is a literal part, so its word is no plain name",
@@ -138,31 +116,25 @@ export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
       'cat <<EOF | sh\nnpx ./node_modules/.bin/"\\$(V)"openapi-typescript"$V" a.yaml -it\nEOF',
     ),
   },
-  ...perStep(
+  makeStep(
     {
       rule: "ADR-048: the structure scan reads case patterns, so their ) closes no $(",
       property: SILENT_MISS,
       generator: new RegExp(`\\$\\(case [^)]*\\) ${PROGRAM}`),
     },
-    {
-      3: witness("just", CASE_IN_SUBSTITUTION),
-      4: witness("recipe", CASE_IN_SUBSTITUTION),
-    },
+    witness("recipe", CASE_IN_SUBSTITUTION),
   ),
-  ...perStep(
+  makeStep(
     {
       rule: "ADR-048: an opener that nothing closes runs to the end of its text",
       property: FALSE_RENAME,
       // Only a shell that reads a noise line and the generator together runs nothing.
       noise: BROKEN_NOISE,
     },
-    {
-      3: witness("just-shebang", PLAIN, ["A=(x"]),
-      4: witness("nested", `(${PLAIN})`, [`echo \${V`]),
-    },
-    ["just-shebang", "oneshell", "nested"],
+    witness("nested", `(${PLAIN})`, [`echo \${V`]),
+    ["oneshell", "nested"],
   ),
-  ...perStep(
+  makeStep(
     {
       rule: "ADR-048: a line continuation joins lines (POSIX 2.2.1): no command starts after one",
       // Joined to `foo \`, a `case` or a `(` is an argument and a syntax error: bash runs nothing.
@@ -170,20 +142,9 @@ export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
       generator: /^(?:case |\()/,
       noise: [CONTINUED_NOISE],
     },
-    {
-      4: witness("oneshell", `(${PLAIN})`, [CONTINUED_NOISE]),
-    },
+    witness("oneshell", `(${PLAIN})`, [CONTINUED_NOISE]),
     ["oneshell"],
   ),
-  {
-    rule: "ADR-048: a just recipe with a shell shebang is one EmbeddedScript in step 3",
-    step: 3,
-    // Read line by line, the body of a here-document that runs nothing looks like a command.
-    property: FALSE_RENAME,
-    generator: new RegExp(`^: <<'EOF'\n${PROGRAM}`),
-    kinds: ["just-shebang"],
-    witness: witness("just-shebang", `: <<'EOF'\n${PLAIN}\nEOF`),
-  },
   {
     rule: "ADR-048: a recipe under .ONESHELL is one EmbeddedScript in whole mode",
     step: 4,

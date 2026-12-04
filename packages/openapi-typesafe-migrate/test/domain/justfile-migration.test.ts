@@ -346,6 +346,23 @@ describe("migrateJustfile", () => {
   });
 });
 
+describe("migrateJustfile and holes in nested text", () => {
+  const RUN_ARRAY = ["$", "{A[@]}"].join("");
+
+  // Regression guard: an array list was copied into its command line without the holes of the
+  // text, so just's `{{JV}}` read as literal braces and the glued name was a silent miss.
+  it.each([
+    [`A=(npx openapi-typescript{{JV}} a.yaml -it); "${RUN_ARRAY}"`, "openapi-typescript{{JV}}"],
+    [`A=(npx "openapi-typescript{{JV}}"@1 a.yaml); "${RUN_ARRAY}"`, '"openapi-typescript{{JV}}"@1'],
+  ])("migrateJustfile reports a name glued to a hole in an array list: %s", (line, word) => {
+    const text = lines('JV := "x"', "gen:", "    #!/usr/bin/env bash", `    ${line}`);
+
+    expect(migrateJustfile(text, "justfile").manualSteps).toEqual([
+      { kind: "old-name-in-command", location: "justfile:4", word },
+    ]);
+  });
+});
+
 describe("fileMigrationFor and justfiles", () => {
   it("fileMigrationFor migrates each justfile name with the justfile migration", () => {
     const text = lines(`gen := "openapi-typescript"`, "gen:", "    {{gen}} a.yaml -it");

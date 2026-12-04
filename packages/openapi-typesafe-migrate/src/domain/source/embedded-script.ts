@@ -1,0 +1,154 @@
+import { DerivedTextBuilder, type SourceMap } from "./source-map.js";
+import type { Span } from "./span.js";
+
+/**
+ * The shell text that a front-end finds inside another format (ADR-048): a just recipe, a
+ * Dockerfile `RUN`, a CI `run:` block, a Compose `command:`. Its text is derived from the Source
+ * (a de-indented block, a line without its recipe prefix, an exec-form list) and carries its map
+ * back, so every edit and step is placed in the Source and named by `Source.slice(span)`.
+ */
+
+/** What fills a hole before the shell reads the text. */
+export type HoleKind =
+  | "just-interpolation"
+  | "ci-expression"
+  | "ci-parameter"
+  | "tool-reference"
+  | "compose-variable";
+
+/**
+ * A construct of the outer format inside the shell text, which its tool fills before the shell
+ * reads it: a just `{{ }}`, a CI `${{ }}`, a Compose `${VAR}`. It is a part of a word, never a
+ * mask: the lexer reads it as an expansion whose value the tool does not know.
+ */
+export interface Hole {
+  readonly kind: HoleKind;
+  /** Where the hole is in the derived text. */
+  readonly span: Span;
+}
+
+/** The shell dialect of an embedded text: the POSIX shell that the outer tool runs. */
+export type EmbeddedDialect = "shell";
+
+/**
+ * `line`: each logical line runs in a shell of its own (just recipe lines). `whole`: one shell
+ * reads the whole text (a shebang recipe, a `RUN`, a `run:` block, a command string).
+ */
+export type ScriptMode = "line" | "whole";
+
+/** A shell text inside another format, with its map to the Source, its holes and its mode. */
+export interface EmbeddedScript {
+  readonly text: string;
+  readonly map: SourceMap;
+  readonly dialect: EmbeddedDialect;
+  readonly holes: readonly Hole[];
+  readonly mode: ScriptMode;
+}
+
+/** A hole of the Source: its kind and where the Source writes it. */
+export interface SourceHole {
+  readonly kind: HoleKind;
+  readonly span: Span;
+}
+
+/** The index of the first hole at or after `start`, from `low` on (a binary search). */
+function firstHoleFrom(holes: readonly SourceHole[], start: number, low: number): number {
+  let from = low;
+  let to = holes.length;
+  while (from < to) {
+    const middle = (from + to) >> 1;
+    if ((holes[middle] as SourceHole).span.start < start) {
+      from = middle + 1;
+    } else {
+      to = middle;
+    }
+  }
+  return from;
+}
+
+/**
+ * Builds an embedded script from pieces of the Source: each piece is copied with the holes in
+ * it, at their place in the derived text. A hole is copied whole or not at all, so a piece must
+ * not cut one.
+ */
+export class EmbeddedScriptBuilder {
+  private readonly builder: DerivedTextBuilder;
+  private readonly sourceHoles: readonly SourceHole[];
+  private readonly holes: Hole[] = [];
+  private nextHole = 0;
+
+  /** `holes` are the holes of the Source, in order; `start` places an empty text. */
+  constructor(source: string, start: number, holes: readonly SourceHole[] = []) {
+    this.builder = new DerivedTextBuilder(source, start);
+    this.sourceHoles = holes;
+  }
+
+  /** Appends the Source from `start` to `end`, with the holes inside it; pieces go in order. */
+  copy(start: number, end: number): void {
+    const from = this.builder.length;
+    this.nextHole = firstHoleFrom(this.sourceHoles, start, this.nextHole);
+    let hole = this.sourceHoles[this.nextHole];
+    while (hole !== undefined && hole.span.end <= end) {
+      const at = from + hole.span.start - start;
+      const span = { start: at, end: at + hole.span.end - hole.span.start };
+      this.holes.push({ kind: hole.kind, span });
+      this.nextHole += 1;
+      hole = this.sourceHoles[this.nextHole];
+    }
+    this.builder.copy(start, end);
+  }
+
+  /** Appends one character that the outer tool writes itself, placed at `at` of the Source. */
+  write(char: string, at: number): void {
+    this.builder.write(char, at);
+  }
+
+  /** The script built so far, in `mode`. */
+  build(mode: ScriptMode): EmbeddedScript {
+    const { text, map } = this.builder.build();
+    return { text, map, dialect: "shell", holes: [...this.holes], mode };
+  }
+}
+
+/** The script that is the Source from `span.start` to `span.end` as written, with its holes. */
+export function sourceSpanScript(
+  source: string,
+  span: Span,
+  mode: ScriptMode,
+  holes: readonly SourceHole[] = [],
+): EmbeddedScript {
+  const builder = new EmbeddedScriptBuilder(source, span.start, holes);
+  builder.copy(span.start, span.end);
+  return builder.build(mode);
+}
+
+/** A text a front-end read, and the Source offset of each of its characters. */
+export interface PlacedCharacters {
+  readonly text: string;
+  readonly offsets: readonly number[];
+}
+
+/**
+ * The script of a text whose characters a front-end placed one by one (the joined lines of a
+ * Dockerfile instruction, a value after Docker's quote removal): a character the Source writes
+ * as it is is copied, so runs of them map as one piece; any other one (the second character of
+ * an escape) is written at its place. `holes` are where the derived text has its holes.
+ */
+export function placedScript(
+  source: string,
+  placed: PlacedCharacters,
+  mode: ScriptMode,
+  holes: readonly Hole[] = [],
+): EmbeddedScript {
+  const builder = new EmbeddedScriptBuilder(source, placed.offsets[0] ?? 0);
+  for (let index = 0; index < placed.text.length; index++) {
+    const char = placed.text[index] as string;
+    const at = placed.offsets[index] as number;
+    if (source[at] === char) {
+      builder.copy(at, at + 1);
+    } else {
+      builder.write(char, at);
+    }
+  }
+  return { ...builder.build(mode), holes };
+}

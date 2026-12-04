@@ -179,7 +179,7 @@ export async function planYamlReach(
     const text = await textOf(path, dependencies);
     if (text !== undefined && isVariableSource(path, text)) {
       const kind = kinds.get(path) ?? namedKindOf(path);
-      for (const name of generatorVariables(text, stringsOf(text, dependencies), kind)) {
+      for (const name of generatorVariables(stringsOf(text, dependencies), kind)) {
         names.add(name);
       }
     }

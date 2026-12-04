@@ -271,11 +271,14 @@ export function readTokens(
   visitList(found, reading, body);
 }
 
-/** Finds the simple commands of a shell text and the parts of it that are not read. */
-export function findInvocations(text: string): FoundInvocations {
-  const script = sourceScript(text);
+/**
+ * Finds the simple commands of a shell text and the parts of it that are not read; `holes` are
+ * the spans of the text that another tool fills before the shell reads it, in order.
+ */
+export function findInvocations(text: string, holes: readonly Span[] = []): FoundInvocations {
+  const script = sourceScript(text, holes);
   const found = emptyFound(setsXpgEcho(text), script);
-  const lexed = lexShell({ text });
+  const lexed = lexShell({ text, holes });
   const syntax = new NestedSyntax(text, parseShell);
   const reading = { script, lexed, depth: 0, syntax };
   readTokens(found, reading, lexed.tokens, { start: 0, end: text.length });

@@ -13,7 +13,7 @@ import {
   textFindings,
 } from "../command-migration.js";
 import { commandRoles } from "../command-roles.js";
-import { type FileVariables, NO_VARIABLES } from "../file-variables.js";
+import { type FileVariables, NO_VARIABLES, type VariableProgramUse } from "../file-variables.js";
 import { inlineCode } from "../inline-code.js";
 import type { ManualStep } from "../migration-findings.js";
 import { MIGRATED_GENERATOR_COMMAND } from "../package-names.js";
@@ -28,6 +28,7 @@ import {
   withWordExpansions,
 } from "../shell-variables.js";
 import type { ShellWord } from "../shell-word-parts.js";
+import type { Span } from "../source/span.js";
 import { type Decision, decide, decideValue, type PolicyWord, type StepKind } from "./decide.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import { sourceNamedFinding } from "./step-words.js";
@@ -146,15 +147,41 @@ function appendedFlagFindings(value: AppendedValue, locate: Locate, variables: F
     : programArgumentFindings(words, place, locate, variables);
 }
 
+/**
+ * What a front-end knows about a shell text it found in a file (ADR-048): the spans that its
+ * tool fills before the shell reads the text (holes), the variables the file sets, and, for text
+ * that the file appends to a variable's value (`gen + " -it"` of a justfile), the program that
+ * the words of its first command are arguments of. A script file has none of them.
+ */
+export interface ScriptContext {
+  readonly holes?: readonly Span[];
+  readonly variables?: FileVariables;
+  readonly appendedTo?: VariableProgramUse;
+}
+
+/** The first command as text appended to a value of the file, when the context says so. */
+function outsideAppended(invocations: readonly Invocation[], context: ScriptContext) {
+  const [first] = invocations;
+  const { appendedTo } = context;
+  return first === undefined || appendedTo === undefined
+    ? []
+    : [{ words: first.words, program: appendedTo }];
+}
+
 /** The findings of the commands of a text, with the variables they set. */
-function commandFindings(invocations: readonly Invocation[], locate: Locate): Finding[] {
+function commandFindings(
+  invocations: readonly Invocation[],
+  locate: Locate,
+  context: ScriptContext,
+): Finding[] {
   const commands = invocations.map((invocation) => invocation.words);
   const reader = PARSED_COMMAND_READER;
-  const assigned = withShellAssignments(commands, NO_VARIABLES, reader);
+  const assigned = withShellAssignments(commands, context.variables ?? NO_VARIABLES, reader);
   const variables = withUnreadVariables(withWordExpansions(assigned, reader));
   const shell = shellAppends(commands, variables, reader);
-  const kept = new Set(shell.commands);
-  const appended = shell.appended.flatMap((value) =>
+  const outside = outsideAppended(invocations, context);
+  const kept = new Set(shell.commands.filter((words) => words !== outside[0]?.words));
+  const appended = [...outside, ...shell.appended].flatMap((value) =>
     appendedFlagFindings(value, locate, variables),
   );
   const flags = new Set(appended.map((finding) => finding.offset));
@@ -173,9 +200,14 @@ function commandFindings(invocations: readonly Invocation[], locate: Locate): Fi
  * The steps of commands that bash does not run: each word that the policy would rename gets a
  * step instead, at the whole word; a renamed flag needs none beside its program's step.
  */
-function unrunFindings(invocations: readonly Invocation[], locate: Locate): Finding[] {
+function unrunFindings(
+  invocations: readonly Invocation[],
+  locate: Locate,
+  context: ScriptContext,
+): Finding[] {
   const words = invocations.flatMap((invocation) => invocation.words);
-  return commandFindings(invocations, locate).flatMap((finding): Finding[] => {
+  const { appendedTo: _appended, ...variables } = context;
+  return commandFindings(invocations, locate, variables).flatMap((finding): Finding[] => {
     const { edit } = finding;
     if (edit === undefined) {
       return [finding];
@@ -191,12 +223,16 @@ function unrunFindings(invocations: readonly Invocation[], locate: Locate): Find
 }
 
 /** The findings of a shell text, each step naming its word by the Source. */
-export function scriptStepFindings(text: string, locate: Locate): Finding[] {
-  const first = findInvocations(text);
+export function scriptStepFindings(
+  text: string,
+  locate: Locate,
+  context: ScriptContext = {},
+): Finding[] {
+  const first = findInvocations(text, context.holes);
   const reread = rereadUnread(first.unread, setsXpgEcho(text));
   const found = [
-    ...commandFindings(first.invocations, locate),
-    ...unrunFindings(reread.invocations, locate),
+    ...commandFindings(first.invocations, locate, context),
+    ...unrunFindings(reread.invocations, locate, context),
     ...unreadFindings(reread.unread, locate, text),
   ];
   // The texts that reach a second shell are code the tool reads as unread text: each of their

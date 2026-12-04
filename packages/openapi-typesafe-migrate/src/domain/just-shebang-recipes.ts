@@ -40,7 +40,7 @@ function bodyEnd(text: string, start: number): number {
   return end;
 }
 
-/** The body of the recipe of a header, when its first line is a shebang for another program. */
+/** The body of the recipe of a header, when its first line is a shebang. */
 function shebangRecipe(text: string, header: RecipeHeader): ShebangRecipe[] {
   const start = nextLineStart(text, header.end);
   const end = bodyEnd(text, start);
@@ -54,9 +54,20 @@ function shebangRecipe(text: string, header: RecipeHeader): ShebangRecipe[] {
   }
   const shell = firstLine.slice(SHEBANG.length).trim();
   const shebang = text.indexOf(SHEBANG, start);
-  return isCommandLineShell(shell) ? [] : [{ start, end, shebang, shell }];
+  return [{ start, end, shebang, shell }];
 }
 
 /** The recipes of a justfile that a program other than a shell runs. */
 export const shebangRecipes = (text: string, headers: readonly RecipeHeader[]): ShebangRecipe[] =>
-  headers.flatMap((header) => shebangRecipe(text, header));
+  headers
+    .flatMap((header) => shebangRecipe(text, header))
+    .filter((recipe) => !isCommandLineShell(recipe.shell));
+
+/** The bodies of the recipes of a justfile with a shell shebang: one shell reads each whole. */
+export const shellShebangBodies = (
+  text: string,
+  headers: readonly RecipeHeader[],
+): ShebangRecipe[] =>
+  headers
+    .flatMap((header) => shebangRecipe(text, header))
+    .filter((recipe) => isCommandLineShell(recipe.shell));

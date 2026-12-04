@@ -1,19 +1,24 @@
 import type { Finding, Locate } from "./argument-findings.js";
-import { commandLineItemFindings, commandLineItems } from "./command-line-items.js";
 import {
-  commandWordFindingList,
-  type ShellTextFindings,
-  textFindings,
-} from "./command-migration.js";
+  commandLineItemFindings,
+  commandLineItems,
+  withoutItemSteps,
+} from "./command-line-items.js";
+import { type ShellTextFindings, textFindings } from "./command-migration.js";
 import { composeIncludeFindings } from "./compose-includes.js";
 import { type ComposeReading, composeServices } from "./compose-services.js";
 import { type DocumentString, type DocumentValue, isDocumentString } from "./config-documents.js";
 import { containerCommand, entrypointArgumentFindings } from "./entrypoint-arguments.js";
+import { encodedWord, joinedCharacters } from "./exec-form-scripts.js";
+import { type FileVariables, NO_VARIABLES } from "./file-variables.js";
 import { inlineCode } from "./inline-code.js";
 import type { ContainerUnknown } from "./migration-findings.js";
 import { type PlaceReading, sharedPlaceFindings } from "./shared-container-places.js";
+import { embeddedFindings } from "./shell-policy/embedded-findings.js";
+import { ownParsedCommands } from "./shell-policy/parsed-commands.js";
 import { shellScript } from "./shell-scripts.js";
-import { ownCommands, type ShellWord } from "./shell-words.js";
+import type { ShellWord } from "./shell-words.js";
+import { type PlacedCharacters, placedScript } from "./source/embedded-script.js";
 import { unknownContainerFindings } from "./unknown-containers.js";
 import { movedWord } from "./word-places.js";
 import {
@@ -43,9 +48,20 @@ const isPlaceable = (string: DocumentString, text: string): boolean =>
   !string.isEscaped &&
   !(string.isFolded && text.slice(string.content.start, string.content.end).includes(LINE_BREAK));
 
-/** A word of a container's command, with the list item that holds it when it is one. */
+/** A word of a container's command, with the list item or the string that holds it. */
 interface ContainerWord extends ShellWord {
   readonly item?: DocumentString;
+  readonly scalar?: DocumentString;
+}
+
+/**
+ * How the values of the file are read (yaml-scripts.ts): the decoded value of a string, each
+ * character at its place, as the tool gives it (Compose `$$` as `$`), and the variables that
+ * reach a value.
+ */
+export interface ContainerTexts {
+  readonly characters: (value: DocumentString) => PlacedCharacters;
+  readonly variablesAt: (value: DocumentString) => FileVariables;
 }
 
 /**
@@ -68,9 +84,11 @@ function scalarWords(scalar: DocumentString, text: string): ValueWords {
   const { start, end } = scalar.content;
   const isPlaced = isPlaceable(scalar, text);
   const read = isPlaced ? text.slice(start, end) : scalar.value;
-  const own = ownCommands(read);
-  const at = (word: ShellWord): ShellWord =>
-    isPlaced ? movedWord(word, start) : { ...word, start: scalar.start, end: scalar.start };
+  const own = ownParsedCommands(read);
+  const at = (word: ShellWord): ContainerWord =>
+    isPlaced
+      ? { ...movedWord(word, start), scalar }
+      : { ...word, start: scalar.start, end: scalar.start };
   return { words: (own[0] ?? []).map(at), isPlaced, isWhole: own.length <= 1 };
 }
 
@@ -138,7 +156,54 @@ interface ContainerReading extends PlaceReading {
   readonly scalars: readonly DocumentString[];
 }
 
-function containerReading(container: Container, text: string, locate: Locate): ContainerReading {
+/**
+ * The characters of one word of a container's command: a list item is one word as it is; a word
+ * of a string is shell text already, as the tool gives it; a word that is not placed (in an
+ * escaped string) is its raw text at the string's start.
+ */
+function wordCharacters(word: ContainerWord, texts: ContainerTexts): PlacedCharacters {
+  if (word.item !== undefined) {
+    return encodedWord(texts.characters(word.item), word.item.content.start);
+  }
+  if (word.scalar === undefined) {
+    return { text: word.raw, offsets: Array.from(word.raw, () => word.start) };
+  }
+  const { text, offsets } = texts.characters(word.scalar);
+  const first = offsets.findIndex((offset) => offset >= word.start);
+  const from = first === -1 ? offsets.length : first;
+  let end = from;
+  while (end < offsets.length && (offsets[end] as number) < word.end) {
+    end++;
+  }
+  return { text: text.slice(from, end), offsets: offsets.slice(from, end) };
+}
+
+/** What a container's commands are read with: the file's text, its reading and where it is. */
+export interface CommandContext {
+  readonly text: string;
+  readonly texts: ContainerTexts;
+  readonly locate: Locate;
+}
+
+/**
+ * The findings of a container's commands: each is an exec-form script (ADR-048) that the policy
+ * reads with the variables of the container, the shell scripts and inline code that its items
+ * hold too.
+ */
+function commandFindings(
+  commands: readonly (readonly ContainerWord[])[],
+  { text, texts, locate }: CommandContext,
+  variables: FileVariables,
+): Finding[] {
+  const reads = commands.map((words) => {
+    const characters = joinedCharacters(words.map((word) => wordCharacters(word, texts)));
+    return { script: placedScript(text, characters, "whole"), variables };
+  });
+  return embeddedFindings(text, reads, locate);
+}
+
+function containerReading(container: Container, context: CommandContext): ContainerReading {
+  const { text, locate } = context;
   const { commands, flags, scalars } = containerRun(container, text, locate);
   const parts = [
     container.entrypoint,
@@ -152,7 +217,11 @@ function containerReading(container: Container, text: string, locate: Locate): C
   const { unknown } = container;
   const reading = {
     findings: [
-      ...commandWordFindingList(commands, locate),
+      ...withoutItemSteps(
+        commandFindings(commands, context, variablesOf(container, context.texts)),
+        // The policy places a step on an item's text, inside its quotes.
+        items.map((item) => ({ value: item.value, start: item.content.start })),
+      ),
       ...flags,
       ...(unknown === undefined ? commandLineItemFindings(items, locate) : []),
     ],
@@ -170,6 +239,12 @@ function containerReading(container: Container, text: string, locate: Locate): C
  * The reading of a container whose program is not known: one step for its renames. Its strings
  * are read here only, so the reading of command values elsewhere does not edit them.
  */
+/** The variables that reach a container: those of the value of its entrypoint. */
+function variablesOf(container: Container, texts: ContainerTexts): FileVariables {
+  const [first] = container.entrypoint.strings;
+  return first === undefined ? NO_VARIABLES : texts.variablesAt(first);
+}
+
 function unknownReading(
   { unknown, parts, reading }: UnknownParts,
   text: string,
@@ -195,8 +270,6 @@ interface UnknownParts {
 export interface ContainerCommands {
   /** The old names and flags of the commands. */
   readonly findings: readonly ShellTextFindings[];
-  /** The items that a shell the commands start reads as command lines (`["sh", "-c", "…"]`). */
-  readonly scripts: ReadonlySet<DocumentString>;
   /**
    * The offsets of the string values whose words the commands read: elsewhere only the command
    * lines that their quoted words hold are read.
@@ -221,15 +294,15 @@ function writtenStrings(values: readonly DocumentValue[]): Set<DocumentString> {
  * that other files complete.
  */
 export function containerCommands(
-  text: string,
+  context: CommandContext,
   values: readonly DocumentValue[],
-  locate: Locate,
   reading: ComposeReading = {},
 ): ContainerCommands {
+  const { text, locate } = context;
   const hasServices = reading.hasServices === true;
   const services = hasServices ? composeServices(values, reading) : undefined;
   const readings = yamlContainers(values, services).map((found) =>
-    containerReading(found, text, locate),
+    containerReading(found, context),
   );
   const written = writtenStrings(values);
   return {
@@ -239,7 +312,6 @@ export function containerCommands(
         ...(hasServices ? composeIncludeFindings(values, reading, locate) : []),
       ]),
     ],
-    scripts: new Set(readings.flatMap((reading) => reading.scripts)),
     commandStrings: new Set(readings.flatMap(({ scalars }) => scalars.map(({ start }) => start))),
   };
 }

@@ -43,6 +43,21 @@ export type OpenerKind = (typeof OPENER)[keyof typeof OPENER];
  * The kinds, ends and closed flags of the openers of one scanned span of a text. Its arrays
  * cover the span only, so scanning each line of a large file costs memory of the line.
  */
+/** The index of the first of the sorted `offsets` at or after `start` (a binary search). */
+function firstAtOrAfter(offsets: readonly number[], start: number): number {
+  let low = 0;
+  let high = offsets.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((offsets[middle] as number) < start) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
+}
+
 export class StructureIndex {
   readonly text: string;
   /** The first offset scanned. */
@@ -52,6 +67,8 @@ export class StructureIndex {
   private readonly kinds: Uint8Array;
   private readonly ends: Int32Array;
   private readonly open: Uint8Array;
+  private readonly holeStarts: number[] = [];
+  private isSorted = true;
 
   constructor(text: string, start: number, end: number) {
     this.text = text;
@@ -82,6 +99,30 @@ export class StructureIndex {
     this.kinds[offset - this.start] = kind;
     this.ends[offset - this.start] = this.end;
     this.open[offset - this.start] = 1;
+    if (kind === OPENER.HOLE) {
+      this.isSorted &&= offset > (this.holeStarts.at(-1) ?? -1);
+      this.holeStarts.push(offset);
+    }
+  }
+
+  /**
+   * The starts of the holes inside `start` to `end`, in order. A search over the starts, not a
+   * walk over the span: many unclosed pieces that each run to the end stay linear.
+   */
+  holeStartsIn(start: number, end: number): number[] {
+    if (!this.isSorted) {
+      this.holeStarts.sort((left, right) => left - right);
+      this.isSorted = true;
+    }
+    const found: number[] = [];
+    for (let at = firstAtOrAfter(this.holeStarts, start); at < this.holeStarts.length; at++) {
+      const offset = this.holeStarts[at] as number;
+      if (offset >= end) {
+        break;
+      }
+      found.push(offset);
+    }
+    return found;
   }
 
   /** Records that the piece at `offset` ends at `end`, after its close. */

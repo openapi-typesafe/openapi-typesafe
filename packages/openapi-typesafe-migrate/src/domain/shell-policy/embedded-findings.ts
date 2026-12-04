@@ -1,0 +1,162 @@
+import type { Finding, Locate } from "../argument-findings.js";
+import type { FileVariables, VariableProgramUse } from "../file-variables.js";
+import type { ManualStep } from "../migration-findings.js";
+import type { EmbeddedScript } from "../source/embedded-script.js";
+import {
+  composeMaps,
+  identityMap,
+  type SourceMap,
+  sourceOffset,
+  sourceSpan,
+} from "../source/source-map.js";
+import type { Span } from "../source/span.js";
+import type { WordSpan } from "../word-places.js";
+import { scriptStepFindings } from "./script-findings.js";
+import { sourceNamedFinding } from "./step-words.js";
+
+/**
+ * The findings of the shell texts that the front-ends of ADR-048 find in other formats (just,
+ * Dockerfile, CI YAML, Compose): each text goes through the same parser, InvocationFinder and
+ * policy as a script file, and each finding is placed in the Source through the text's map, so
+ * an edit changes the Source and a step names `Source.slice(span)`.
+ */
+
+/** An embedded script with what its file knows about it (script-findings.ts `ScriptContext`). */
+export interface EmbeddedRead {
+  readonly script: EmbeddedScript;
+  readonly variables?: FileVariables;
+  readonly appendedTo?: VariableProgramUse;
+  /** Whether the outer format can hold a new word in place as it is (a quoted YAML scalar). */
+  readonly isWritable?: (text: string) => boolean;
+}
+
+const LINE_FEED = "\n";
+const CARRIAGE_RETURN = "\r";
+const BACKSLASH = "\\";
+
+/** The end of the line whose line feed is at `at`: before a CR of a CR LF. */
+const lineEnd = (text: string, at: number): number =>
+  text[at - 1] === CARRIAGE_RETURN ? at - 1 : at;
+
+/** Whether the line feed at `at` ends a logical line: no unescaped `\` continues it. */
+function endsLogicalLine(text: string, at: number): boolean {
+  let count = 0;
+  for (let before = lineEnd(text, at) - 1; before >= 0 && text[before] === BACKSLASH; before--) {
+    count++;
+  }
+  return count % 2 === 0;
+}
+
+/** The spans of the logical lines of a text, without their line breaks. */
+function logicalLines(text: string): Span[] {
+  const lines: Span[] = [];
+  let start = 0;
+  for (let at = text.indexOf(LINE_FEED); at !== -1; at = text.indexOf(LINE_FEED, at + 1)) {
+    if (endsLogicalLine(text, at)) {
+      lines.push({ start, end: lineEnd(text, at) });
+      start = at + 1;
+    }
+  }
+  return [...lines, { start, end: text.length }];
+}
+
+/** A part of an embedded script that one shell reads: its text, holes and map to the Source. */
+interface ShellRun {
+  readonly source: string;
+  readonly text: string;
+  readonly holes: readonly Span[];
+  readonly map: SourceMap;
+}
+
+/** The runs of a script: the whole text, or each logical line in `line` mode. */
+function shellRuns(source: string, script: EmbeddedScript): ShellRun[] {
+  const holes = script.holes.map((hole) => hole.span);
+  if (script.mode === "whole") {
+    return [{ source, text: script.text, holes, map: script.map }];
+  }
+  return logicalLines(script.text).map((line) => ({
+    source,
+    text: script.text.slice(line.start, line.end),
+    holes: holes
+      .filter((hole) => hole.start >= line.start && hole.end <= line.end)
+      .map((hole) => ({ start: hole.start - line.start, end: hole.end - line.start })),
+    map: composeMaps(script.map, identityMap(line)),
+  }));
+}
+
+/** Where a derived span is in the Source: in one piece, else from its first character on. */
+function placedSpan(map: SourceMap, span: Span): Span {
+  const placed = sourceSpan(map, span);
+  if (placed !== undefined) {
+    return placed;
+  }
+  const start = sourceOffset(map, span.start);
+  return { start, end: Math.max(start, sourceOffset(map, span.end - 1) + 1) };
+}
+
+/** A word span of a derived text, placed in the Source. */
+function placedWordSpan(map: SourceMap, wordSpan: WordSpan): WordSpan {
+  const placed = placedSpan(map, wordSpan);
+  const written = wordSpan.written?.map((offset) => sourceOffset(map, offset));
+  return written === undefined ? placed : { ...placed, written };
+}
+
+/**
+ * A rename whose word the outer format does not write in one piece (a JSON escape inside the
+ * name): it has no single place to edit, so it is a step that names the word (ADR-048).
+ */
+function splitRename(finding: Finding, span: Span): Finding {
+  const { change } = finding;
+  const location = change !== undefined && "location" in change ? change.location : "";
+  if (change?.kind === "flag-renamed") {
+    return { offset: span.start, manualStep: { kind: "split-flag", location, flag: change.from } };
+  }
+  const manualStep: ManualStep = { kind: "old-name-in-command", location, word: "" };
+  return { offset: span.start, manualStep, wordSpan: span };
+}
+
+/**
+ * A finding of a derived text, placed in the Source. An edit is made only where the Source
+ * writes the replaced text as it is, in one piece; else it is a step.
+ */
+function placedFinding(finding: Finding, run: ShellRun, read: EmbeddedRead): Finding {
+  const { edit, wordSpan } = finding;
+  const { map } = run;
+  const offset = sourceOffset(map, finding.offset);
+  if (edit === undefined) {
+    const placed = wordSpan === undefined ? undefined : placedWordSpan(map, wordSpan);
+    return placed === undefined ? { ...finding, offset } : { ...finding, offset, wordSpan: placed };
+  }
+  const span = sourceSpan(map, edit);
+  const isAsWritten =
+    span !== undefined &&
+    run.source.slice(span.start, span.end) === run.text.slice(edit.start, edit.end) &&
+    (read.isWritable?.(edit.text) ?? true);
+  return isAsWritten
+    ? { ...finding, offset, edit: { ...span, text: edit.text } }
+    : splitRename(finding, placedSpan(map, edit));
+}
+
+/** The findings of one run of a script, placed and named in the Source. */
+function runFindings(run: ShellRun, read: EmbeddedRead, locate: Locate) {
+  const at = (offset: number): string => locate(sourceOffset(run.map, offset));
+  const { script: _script, isWritable: _isWritable, ...known } = read;
+  return scriptStepFindings(run.text, at, { ...known, holes: run.holes }).map((finding) =>
+    sourceNamedFinding(placedFinding(finding, run, read), run.source),
+  );
+}
+
+/** The findings of the embedded scripts of a file whose text is `source`. */
+export function embeddedFindings(
+  source: string,
+  reads: readonly EmbeddedRead[],
+  locate: Locate,
+): Finding[] {
+  return reads.flatMap((read) =>
+    shellRuns(source, read.script).flatMap((run, index) => {
+      // Only the first command of the text is appended to the value of a program.
+      const { appendedTo: _appended, ...rest } = read;
+      return runFindings(run, index === 0 ? read : rest, locate);
+    }),
+  );
+}

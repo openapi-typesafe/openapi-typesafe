@@ -79,6 +79,8 @@ export interface ArrayListPart {
   readonly span: Span;
   readonly body: Span;
   readonly isClosed: boolean;
+  /** The holes in the list: its words are read as a command line, with them in it. */
+  readonly holes: readonly HolePart[];
 }
 
 /** A span that another tool fills before the shell reads it: a make reference, `{{ }}`. */

@@ -32,7 +32,7 @@ export interface RegressionWitness {
 export interface KnownRegression {
   readonly name: string;
   readonly rootCause: string;
-  readonly step: 3 | 4;
+  readonly step: 4;
   readonly kinds?: readonly (FuzzKind | "fixture")[];
   /** Whether the regression is about this change, by its words or lines. */
   readonly isAbout: (change: DecisionChange) => boolean;
@@ -44,7 +44,7 @@ export interface KnownRegression {
  * unverified gains of make-oracle-cases.ts, known misses and known gaps) holds only entries of a
  * later step, and at the last step (5) they are empty: that is the merge gate.
  */
-export const REFACTOR_STEP_DONE = 2;
+export const REFACTOR_STEP_DONE = 3;
 export const LAST_REFACTOR_STEP = 5;
 /** The step that closes an unverified gain: make AST reading decides it. */
 export const UNVERIFIED_GAIN_STEP = 4;
@@ -84,53 +84,38 @@ const GLUED_FOLDER_RE = new RegExp(`openapi-[\\w-]*(?:${EXPANSION_PATTERN}["']*)
 const LOST = { was: "renamed", now: "nothing" } as const;
 const REPORT_LOST = { was: "reported", now: "nothing" } as const;
 const MAKE_KINDS: readonly FuzzKind[] = ["recipe", "oneshell", "eval", "nested", "define"];
-const JUST_KINDS: readonly FuzzKind[] = ["just", "just-shebang"];
 
 export const KNOWN_REGRESSIONS: readonly KnownRegression[] = [
-  ...(
-    [
-      [3, JUST_KINDS, "just-shebang", 'X=$(pnpm exec "/opt/bin/$(V)openapi-typescript" a.yaml)'],
-      [4, MAKE_KINDS, "recipe", 'X=$(chronic npx "/opt/bin/$(V)openapi-typescript" a.yaml -it)'],
-    ] as const
-  ).map(
-    ([step, kinds, kind, generator]): KnownRegression => ({
-      name: `known regression (step ${step}): a name glued after an expansion in a path is lost`,
-      rootCause:
-        "glue is found by searching the word's text from the name back to a `/`, so an " +
-        "expansion between the `/` and the name (`/opt/bin/$(V)openapi-typescript`) is not " +
-        "seen as glue, and the word is neither renamed nor reported; parts fix it",
-      step,
-      kinds,
-      isAbout: anyLine(GLUED_BEFORE_RE),
-      witness: fuzzWitness(kind, { generator }, LOST),
-    }),
-  ),
-  ...(
-    [
-      // Fuzz seed 9800 just-shebang#37: rc.16 renames the folder name, the old just reader
-      // that step 3 replaces finds nothing.
-      [3, JUST_KINDS, "just-shebang", 'A=(openapi-typescript`v`/x a.yaml -it); "$A"', LOST],
-      [
-        4,
-        MAKE_KINDS,
-        "eval",
-        "chronic npx /opt/bin/openapi-typescript$(MV)/x a.yaml -it",
-        REPORT_LOST,
-      ],
-    ] as const
-  ).map(
-    ([step, kinds, kind, generator, decisions]): KnownRegression => ({
-      name: `known regression (step ${step}): a folder name glued to an expansion is not reported`,
-      rootCause:
-        "an old package's folder is found as `/openapi-typescript/` in the word's text, and " +
-        "a folder whose name has an expansion glued to it (`openapi-typescript$(MV)/x`) is " +
-        "missed; ADR-015 reports a path through an old package's folder, on parts",
-      step,
-      kinds,
-      isAbout: anyLine(GLUED_FOLDER_RE),
-      witness: fuzzWitness(kind, { generator }, decisions),
-    }),
-  ),
+  {
+    name: "known regression (step 4): a name glued after an expansion in a path is lost",
+    rootCause:
+      "glue is found by searching the word's text from the name back to a `/`, so an " +
+      "expansion between the `/` and the name (`/opt/bin/$(V)openapi-typescript`) is not " +
+      "seen as glue, and the word is neither renamed nor reported; parts fix it",
+    step: 4,
+    kinds: MAKE_KINDS,
+    isAbout: anyLine(GLUED_BEFORE_RE),
+    witness: fuzzWitness(
+      "recipe",
+      { generator: 'X=$(chronic npx "/opt/bin/$(V)openapi-typescript" a.yaml -it)' },
+      LOST,
+    ),
+  },
+  {
+    name: "known regression (step 4): a folder name glued to an expansion is not reported",
+    rootCause:
+      "an old package's folder is found as `/openapi-typescript/` in the word's text, and " +
+      "a folder whose name has an expansion glued to it (`openapi-typescript$(MV)/x`) is " +
+      "missed; ADR-015 reports a path through an old package's folder, on parts",
+    step: 4,
+    kinds: MAKE_KINDS,
+    isAbout: anyLine(GLUED_FOLDER_RE),
+    witness: fuzzWitness(
+      "eval",
+      { generator: "chronic npx /opt/bin/openapi-typescript$(MV)/x a.yaml -it" },
+      REPORT_LOST,
+    ),
+  },
   {
     name: "known regression (step 4): a name glued to an expansion under an expanded folder",
     rootCause:
@@ -180,21 +165,6 @@ export const KNOWN_REGRESSIONS: readonly KnownRegression[] = [
       "eval",
       { generator: 'echo "$(case x in x) pnpm exec openapi-typescript a.yaml -it;; esac)"' },
       { was: "renamed", now: "reported" },
-    ),
-  },
-  {
-    name: "known regression (step 3): a generator in a case of a substitution is lost",
-    rootCause:
-      "the old reader ends a `$(` at the `)` of a `case` pattern, so the generator after it " +
-      "is read as a quoted word of another command and dropped; the structure scan reads " +
-      "case patterns",
-    step: 3,
-    kinds: JUST_KINDS,
-    isAbout: anyLine(/\$\(case /),
-    witness: fuzzWitness(
-      "just",
-      { generator: 'echo "$(case x in x) npx "`v`openapi-typescript"@1 a.yaml -it;; esac)"' },
-      REPORT_LOST,
     ),
   },
   {

@@ -1,5 +1,6 @@
 import type { DocumentString } from "./config-documents.js";
-import { asGitlabExpressions } from "./gitlab-interpolations.js";
+import { asGitlabExpressions, gitlabInterpolations } from "./gitlab-interpolations.js";
+import type { Span } from "./source/span.js";
 import { EXPRESSION_OPEN, mapExpressions } from "./workflow-expressions.js";
 import { itemName } from "./yaml-list-items.js";
 
@@ -16,7 +17,14 @@ export interface YamlParameters {
   readonly defaultOf: (strings: readonly DocumentString[], index: number) => string | undefined;
   /** Shell text with the references to parameters written as expressions of `inputs`. */
   readonly asExpressions: (text: string) => string;
+  /**
+   * The references to parameters in shell text that are no `${{ }}` expression (`$[[ ]]`,
+   * `<< parameters.x >>`): the tool fills them before the shell runs, so they are holes.
+   */
+  readonly references: (text: string) => Span[];
 }
+
+const NO_REFERENCES = (): Span[] => [];
 
 const DEFAULT_KEY = "default";
 const INPUTS_KEY = "inputs";
@@ -35,6 +43,7 @@ function defaultUnder(key: string, value: DocumentString | undefined): string | 
 export const NO_PARAMETERS: YamlParameters = {
   defaultOf: () => undefined,
   asExpressions: (text) => text,
+  references: NO_REFERENCES,
 };
 
 /**
@@ -44,6 +53,7 @@ export const NO_PARAMETERS: YamlParameters = {
 export const GITHUB_INPUTS: YamlParameters = {
   defaultOf: (strings, index) => defaultUnder(INPUTS_KEY, strings[index]),
   asExpressions: (text) => text,
+  references: NO_REFERENCES,
 };
 
 /** GitLab CI inputs of the header document of a file (`spec: inputs: gen: default: …`). */
@@ -54,6 +64,7 @@ export const GITLAB_INPUTS: YamlParameters = {
     return isSpec ? defaultUnder(INPUTS_KEY, value) : undefined;
   },
   asExpressions: asGitlabExpressions,
+  references: gitlabInterpolations,
 };
 
 /** `<< parameters.gen >>` and `<< pipeline.parameters.gen >>`, longer than their expressions. */
@@ -70,6 +81,11 @@ const asInputExpression = (written: string, name: string): string =>
 export const CIRCLECI_PARAMETERS: YamlParameters = {
   defaultOf: (strings, index) => defaultUnder(PARAMETERS_KEY, strings[index]),
   asExpressions: (text) => text.replace(CIRCLECI_PARAMETER_RE, asInputExpression),
+  references: (text) =>
+    [...text.matchAll(CIRCLECI_PARAMETER_RE)].map((match) => ({
+      start: match.index,
+      end: match.index + match[0].length,
+    })),
 };
 
 /** `parameters` before `.NAME` or `['NAME']` in an expression, not as part of a longer name. */
@@ -86,6 +102,8 @@ export const AZURE_PARAMETERS: YamlParameters = {
   },
   asExpressions: (text) =>
     mapExpressions(text, (expression) => expression.replace(AZURE_PARAMETERS_RE, AZURE_AS_INPUTS)),
+  // Azure writes its parameters in `${{ }}` expressions, which are holes of every file.
+  references: NO_REFERENCES,
 };
 
 /** The parameter defaults of a file, by value, with the name of the parameter of each. */

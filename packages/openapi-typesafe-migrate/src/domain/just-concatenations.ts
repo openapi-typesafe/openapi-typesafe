@@ -1,8 +1,7 @@
-import type { AppendedValue } from "./argument-findings.js";
 import type { VariableProgramUse } from "./file-variables.js";
 import { runsGenerator } from "./file-variables.js";
 import type { JustLiteral } from "./just-expressions.js";
-import { type ShellCommand, shellCommands, shellCommandsAt } from "./shell-words.js";
+import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import type { ProgramDefinition, VariableProgram } from "./variable-programs.js";
 
 /**
@@ -99,7 +98,7 @@ export function isFirstPartProgram(operands: readonly JustOperand[]): boolean {
 
 /** Whether a literal is a string whose text, read as a command line, runs the generator. */
 export const stringRunsGenerator = (literal: JustLiteral): boolean =>
-  literal.kind === "string" && shellCommands(literal.content).some(runsGenerator);
+  literal.kind === "string" && PARSED_COMMAND_READER.commands(literal.content).some(runsGenerator);
 
 /** What the first part of a concatenation sets the variable to, when it holds the program. */
 export function firstOperandDefinition(name: string, operand: JustOperand): ProgramDefinition {
@@ -140,45 +139,30 @@ export function commandLiterals(values: readonly ConcatenatedValue[]): JustLiter
   return values.flatMap(({ literals }) => literals).filter((found) => !appended.has(found));
 }
 
-/** The text appended in one concatenation, after the program `use` names. */
-function concatenationAppends(operands: readonly JustOperand[], use: VariableProgramUse) {
-  const parts = appendedLiterals(operands).map((literal) =>
-    shellCommandsAt(literal.content, literal.contentStart),
-  );
-  return {
-    appended: parts.map(([words]): AppendedValue => ({ words: words ?? [], program: use })),
-    // A later command (after a `;` in the string) is one of its own in the recipe line.
-    commands: parts.flatMap((commands) => commands.slice(1)),
-  };
-}
-
-/** The appended text of concatenations, and the commands after it. */
-export interface Concatenations {
-  readonly appended: readonly AppendedValue[];
-  readonly commands: readonly ShellCommand[];
+/** A string that a concatenation appends to a value: its words are arguments of `program`. */
+export interface AppendedLiteral {
+  readonly literal: JustLiteral;
+  readonly program: VariableProgramUse;
 }
 
 /**
- * The text appended in concatenations: after the program of the first part when it holds the
- * program, else after the program of the computed variable.
+ * The strings appended in concatenations: after the program of the first part when it holds the
+ * program, else after the program of the computed variable. A later command of such a string
+ * (after a `;`) is a command of its own in the recipe line.
  */
-export function concatenationsOf(
+export function appendedLiteralsOf(
   values: readonly ConcatenatedValue[],
   programs: ReadonlyMap<string, VariableProgram>,
-): Concatenations {
-  const parts = values.flatMap(({ name, operands }) => {
+): AppendedLiteral[] {
+  return values.flatMap(({ name, operands }) => {
     const [first] = operands ?? [];
     if (operands === undefined || first === undefined) {
       return [];
     }
-    const isFirst = isFirstPartProgram(operands);
-    const program = isFirst
+    const program = isFirstPartProgram(operands)
       ? partProgram(first, programs)
       : (programs.get(name) ?? "generator-or-other");
-    return [concatenationAppends(operands, { written: name, program })];
+    const use = { written: name, program };
+    return appendedLiterals(operands).map((literal) => ({ literal, program: use }));
   });
-  return {
-    appended: parts.flatMap((part) => part.appended),
-    commands: parts.flatMap((part) => part.commands),
-  };
 }
