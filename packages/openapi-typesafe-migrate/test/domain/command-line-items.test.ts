@@ -102,6 +102,14 @@ describe("migrateDockerfile and exec-form items that hold a command line", () =>
     expect(migrated.manualSteps).toEqual([itemStep(2)]);
   });
 
+  it("migrateDockerfile reads an item with no command as no command line", () => {
+    const text = lines("FROM node:22", 'ENTRYPOINT ["npx"]', 'CMD ["", ";", "openapi-typescript"]');
+
+    expect(migrateDocker(text).manualSteps.map((step) => step.kind)).not.toContain(
+      "command-line-in-item",
+    );
+  });
+
   it("migrateDockerfile reports an entrypoint item that two stages run once", () => {
     const text = lines(
       "FROM node:22 AS base",

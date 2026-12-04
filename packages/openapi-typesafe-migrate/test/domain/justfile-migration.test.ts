@@ -346,6 +346,16 @@ describe("migrateJustfile", () => {
   });
 });
 
+describe("migrateJustfile and shebang recipes", () => {
+  it("migrateJustfile reads a shebang recipe that ends the file with no line break", () => {
+    const text = "gen:\n    #!/usr/bin/env bash\n    npx openapi-typescript a.yaml -it";
+
+    expect(migrateJustfile(text, "justfile").text).toBe(
+      "gen:\n    #!/usr/bin/env bash\n    npx openapi-typesafe a.yaml --immutable",
+    );
+  });
+});
+
 describe("migrateJustfile and recipe lines", () => {
   it.each([
     ["a line that a backslash continues", "\n"],
