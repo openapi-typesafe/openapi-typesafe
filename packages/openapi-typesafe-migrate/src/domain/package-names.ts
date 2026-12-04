@@ -21,21 +21,27 @@ export function namesOriginalPackage(text: string): boolean {
   return [...PACKAGE_RENAMES.keys()].some((name) => text.includes(name));
 }
 
-const ESCAPE = "\\";
 /**
- * The halves of the generator's name: an escape in one of them (`openapi-\x74ypescript`,
- * `openapi\u002dtypescript`, an escaped YAML line break) leaves the other as written.
+ * What can complete the generator's name where the file writes only part of it: an escape that
+ * a JSON or YAML scalar decodes (`openapi-\x74ypescript`, `openapi\u002dtypescript`, an escaped
+ * YAML line break), or a hole that a tool fills (`openapi-${{ matrix.v }}`, `openapi-{{v}}`).
  */
+const NAME_COMPLETERS = ["\\", "{{"] as const;
+/** The halves of the generator's name, one of which such a file still writes. */
 const GENERATOR_HALVES = ["openapi-", "typescript"] as const;
 
 /**
- * Whether the commands of `text` may name the generator: as written, or with an escape that a
- * JSON or YAML scalar decodes, which leaves one half of the name and a backslash in the text.
- * Both checks are linear. A name with an escape in each half is not found (migrate-reader.md).
+ * Whether the commands of `text` may name the generator: as written, or in part with an escape
+ * or a hole that can complete it, which leaves one half of the name in the text. Each check is
+ * linear. A name with an escape in each half is not found (migrate-reader.md).
  */
 export const mayNameGenerator = (text: string): boolean =>
   namesOriginalPackage(text) ||
-  (text.includes(ESCAPE) && GENERATOR_HALVES.some((half) => text.includes(half)));
+  (NAME_COMPLETERS.some((completer) => text.includes(completer)) && namesGeneratorPart(text));
+
+/** Whether `text` holds a half of the generator's name, which other text can complete. */
+export const namesGeneratorPart = (text: string): boolean =>
+  GENERATOR_HALVES.some((half) => text.includes(half));
 
 /** The generator's command, as package.json scripts and shell lines run it. */
 export const GENERATOR_COMMAND = "openapi-typescript";

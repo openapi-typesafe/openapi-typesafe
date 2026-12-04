@@ -287,6 +287,7 @@ export function holeVariables(
       const found = known.referenceAt(asRead(word));
       return found === undefined ? undefined : { ...found, written: word.raw };
     },
+    holeValuesAt: (word) => known.holeValuesAt?.(word),
   };
 }
 

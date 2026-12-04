@@ -68,6 +68,34 @@ describe("workflowMatrices", () => {
   });
 });
 
+describe("workflowMatrices and keys the matrix writes in other forms", () => {
+  const valuesOf = (strategy: readonly string[], key: string): readonly string[] =>
+    workflowMatrices(stringsOf(workflow(strategy, "x")))(["jobs", "gen"])(key);
+
+  it("workflowMatrices gives a nested key its values", () => {
+    const strategy = ["matrix:", "  cfg:", "    - { tool: a, spec: s.yaml }", "    - { tool: b }"];
+
+    expect(valuesOf(strategy, "cfg.tool")).toEqual(["a", "b"]);
+  });
+
+  it("workflowMatrices reads a key that a literal `fromJSON` text gives", () => {
+    const strategy = ["matrix:", `  tool: ${expression(`fromJSON('["a", "b"]')`)}`];
+
+    expect(valuesOf(strategy, "tool")).toEqual(["a", "b"]);
+  });
+
+  it("workflowMatrices reads a whole matrix that a literal `fromJSON` text gives", () => {
+    // No blank after a `:`, which would end the plain YAML scalar.
+    const json = '{"tool":["a"],"include":[{"tool":"b"}]}';
+
+    expect(valuesOf([`matrix: ${expression(`fromJSON('${json}')`)}`], "tool")).toEqual(["a", "b"]);
+  });
+
+  it("workflowMatrices gives no values for a `fromJSON` text that is no JSON", () => {
+    expect(valuesOf(["matrix:", `  tool: ${expression("fromJSON('[a')")}`], "tool")).toEqual([]);
+  });
+});
+
 describe("withMatrixValues", () => {
   it("withMatrixValues leaves a word with no matrix reference to the variables", () => {
     const variables = withMatrixValues(NO_VARIABLES, () => ["openapi-typescript"]);
@@ -105,6 +133,53 @@ describe("migrateYamlCommands and a matrix value", () => {
     );
 
     expect(migrate(text).manualSteps.map(({ kind }) => kind)).toEqual(["old-name-in-command"]);
+  });
+
+  it.each([
+    ["a nested key", ["matrix:", "  cfg: [{ tool: openapi-typescript }]"], "matrix.cfg.tool"],
+    [
+      "a literal `fromJSON` list",
+      ["matrix:", `  tool: ${expression(`fromJSON('["openapi-typescript"]')`)}`],
+      "matrix.tool",
+    ],
+  ])("migrateYamlCommands gives a step for a generator that %s gives", (_, strategy, key) => {
+    const migrated = migrate(workflow(strategy, `npx ${expression(key)} a.yaml`));
+
+    expect(migrated.manualSteps.map(({ kind }) => kind)).toEqual(["old-name-in-command"]);
+  });
+
+  it("migrateYamlCommands gives a step for a package that a matrix value installs", () => {
+    const text = workflow(
+      ["matrix:", "  pkg: [openapi-typescript]"],
+      `npm install -D ${expression("matrix.pkg")}`,
+    );
+
+    const migrated = migrate(text);
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps.map(({ kind }) => kind)).toEqual(["old-name-in-command"]);
+  });
+
+  it("migrateYamlCommands changes nothing for a package that no matrix value names", () => {
+    const text = workflow(
+      ["matrix:", "  pkg: [prettier]"],
+      `npm install ${expression("matrix.pkg")}`,
+    );
+
+    expect(migrate(text)).toEqual({ text, changes: [], manualSteps: [] });
+  });
+
+  // Past the cut the values not read leave the answer open: a word whose values name part of the
+  // generator gets a step, and one whose values never do stays quiet.
+  it.each([
+    ["values that name part of the generator", "openapi-fetch", ["old-name-in-command"]],
+    ["values that never do", "prettier", []],
+  ])("migrateYamlCommands past the cut of combinations, with %s", (_, value, expected) => {
+    const values = Array.from({ length: 9 }, (_, index) => `${value}${index}`).join(", ");
+    const strategy = ["matrix:", `  a: [${values}]`, `  b: [${values}]`];
+    const run = `npx ${expression("matrix.a")}${expression("matrix.b")}`;
+
+    expect(migrate(workflow(strategy, run)).manualSteps.map(({ kind }) => kind)).toEqual(expected);
   });
 
   it("migrateYamlCommands leaves the old flags after a matrix program to the user", () => {

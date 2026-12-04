@@ -68,6 +68,11 @@ export interface FileVariables {
   /** What a program word runs through a variable, or undefined when it expands none. */
   programAt(program: ShellWord): VariableProgramUse | undefined;
   referenceAt(word: ShellWord): VariableReference | undefined;
+  /**
+   * The texts a word can be once a tool fills its holes with the values it knows (a workflow
+   * matrix), or undefined when no hole of the word has known values.
+   */
+  holeValuesAt?(word: ShellWord): readonly string[] | undefined;
 }
 
 export const NO_VARIABLES: FileVariables = {

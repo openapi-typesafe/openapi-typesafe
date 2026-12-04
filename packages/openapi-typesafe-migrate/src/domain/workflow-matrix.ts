@@ -1,5 +1,6 @@
 import type { DocumentPath, DocumentString } from "./config-documents.js";
 import { type FileVariables, runsGenerator } from "./file-variables.js";
+import { namesGeneratorPart } from "./package-names.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import type { ShellWord } from "./shell-words.js";
 import { EXPRESSION_OPEN } from "./workflow-expressions.js";
@@ -20,14 +21,22 @@ const INCLUDE_KEY = "include";
 const EXCLUDE_KEY = "exclude";
 /** `jobs.<id>.strategy.matrix`: where the keys of a matrix start in a value's path. */
 const MATRIX_DEPTH = 4;
-/** `${{ matrix.KEY }}` or `${{ matrix['KEY'] }}`, the key in group 1 or 2. */
-const MATRIX_REFERENCE_RE =
-  /\$\{\{[ \t]*matrix(?:\.([A-Za-z_][\w-]*)|\[[ \t]*'([^']*)'[ \t]*\])[ \t]*\}\}/g;
 /**
- * The most combinations of values that one word is read with; past it, a word that already named
- * an original package gets its step, and one that did not is left as the hole it is.
+ * `${{ matrix.KEY }}`, `${{ matrix['KEY'] }}` or a nested key (`${{ matrix.cfg.tool }}`): the
+ * properties after `matrix` in group 1.
+ */
+const MATRIX_REFERENCE_RE =
+  /\$\{\{[ \t]*matrix((?:\.[A-Za-z_][\w-]*|\[[ \t]*'[^'\n]*'[ \t]*\])+)[ \t]*\}\}/g;
+/** One property of a matrix reference: `.KEY` in group 1 or `['KEY']` in group 2. */
+const PROPERTY_RE = /\.([A-Za-z_][\w-]*)|\[[ \t]*'([^'\n]*)'[ \t]*\]/g;
+/**
+ * The most combinations of values that one word is read with. Past it the values that are not
+ * read leave the answer unknown, so a word whose values may name the generator gets a step.
  */
 const MAX_COMBINATIONS = 64;
+/** A matrix or key given by a literal JSON text: `${{ fromJSON('["a", "b"]') }}`. */
+const FROM_JSON_RE = /^\$\{\{[ \t]*fromJSON\([ \t]*'([^']*)'[ \t]*\)[ \t]*\}\}$/;
+const KEY_SEPARATOR = ".";
 
 /** The values a matrix key of the job can have; empty for a key the job does not list. */
 export type JobMatrix = (key: string) => readonly string[];
@@ -39,16 +48,53 @@ const isMatrixPath = (path: DocumentPath): boolean =>
   path[0] === JOBS_KEY && path[2] === STRATEGY_KEY && path[3] === MATRIX_KEY;
 
 /**
- * The key a matrix string gives a value: a value or list item of `matrix.KEY`, or a key of an
- * `include` item; undefined for an `exclude`, which only takes combinations away, and for a
- * matrix or `include` that is one expression, whose values only the run knows.
+ * The key a matrix string gives a value: the keys of its path below the matrix, list indexes
+ * left out (`matrix.tool[0]` is `tool`, `matrix.cfg[0].tool` is `cfg.tool`), and below an
+ * `include` item for one of those; undefined for an `exclude`, which only takes combinations
+ * away. The key of the matrix itself is "".
  */
 function keyOf(path: DocumentPath): string | undefined {
-  const [first, , third] = path.slice(MATRIX_DEPTH);
-  if (first === INCLUDE_KEY) {
-    return typeof third === "string" ? third : undefined;
+  const below = path.slice(MATRIX_DEPTH);
+  if (below[0] === EXCLUDE_KEY) {
+    return undefined;
   }
-  return first === undefined || first === EXCLUDE_KEY ? undefined : String(first);
+  const keys = below[0] === INCLUDE_KEY ? below.slice(2) : below;
+  return keys.filter((key) => typeof key === "string").join(KEY_SEPARATOR);
+}
+
+/** A key below another one: `cfg.tool` below `cfg`. */
+const keyBelow = (key: string, below: string): string =>
+  key === "" ? below : `${key}${KEY_SEPARATOR}${below}`;
+
+/** The value of a literal JSON text, else undefined when it is not valid JSON. */
+function parsedJson(text: string): unknown {
+  try {
+    return JSON.parse(text);
+  } catch (error) {
+    // A text that is no JSON gives no values: the run fails on it, so it names no program.
+    if (error instanceof SyntaxError) {
+      return undefined;
+    }
+    throw error;
+  }
+}
+
+/**
+ * The values of a parsed JSON value of a key: the strings it holds, each under the key of its
+ * place, list indexes left out, so a `fromJSON` matrix reads as the same matrix written in YAML.
+ */
+function jsonValues(key: string, value: unknown, add: (key: string, value: string) => void): void {
+  if (typeof value === "string") {
+    add(key, value);
+  } else if (Array.isArray(value)) {
+    for (const item of value) {
+      jsonValues(key, item, add);
+    }
+  } else if (typeof value === "object" && value !== null) {
+    for (const [name, item] of Object.entries(value)) {
+      jsonValues(name === INCLUDE_KEY && key === "" ? key : keyBelow(key, name), item, add);
+    }
+  }
 }
 
 /**
@@ -61,11 +107,18 @@ export function workflowMatrices(
   const jobs = new Map<string, Map<string, string[]>>();
   for (const string of strings.filter(({ path }) => isMatrixPath(path))) {
     const key = keyOf(string.path);
-    if (key !== undefined && !string.value.includes(EXPRESSION_OPEN)) {
-      const job = String(string.path[1]);
-      const keys = jobs.get(job) ?? new Map<string, string[]>();
-      keys.set(key, [...(keys.get(key) ?? []), string.value]);
-      jobs.set(job, keys);
+    const keys = jobs.get(String(string.path[1])) ?? new Map<string, string[]>();
+    jobs.set(String(string.path[1]), keys);
+    const add = (at: string, value: string): void => {
+      const values = keys.get(at) ?? [];
+      values.push(value);
+      keys.set(at, values);
+    };
+    const json = FROM_JSON_RE.exec(string.value)?.[1];
+    if (key !== undefined && json !== undefined) {
+      jsonValues(key, parsedJson(json), add);
+    } else if (key !== undefined && !string.value.includes(EXPRESSION_OPEN)) {
+      add(key, string.value);
     }
   }
   return (path) => {
@@ -74,22 +127,40 @@ export function workflowMatrices(
   };
 }
 
+/** The key that the properties of a matrix reference name: `.cfg.tool` is `cfg.tool`. */
+const referenceKey = (properties: string): string =>
+  [...properties.matchAll(PROPERTY_RE)]
+    .map((property) => property[1] ?? property[2])
+    .join(KEY_SEPARATOR);
+
+/** The texts a word can be, and whether the values were too many to read them all. */
+interface WordTexts {
+  readonly texts: readonly string[];
+  readonly isCut: boolean;
+  /** The values of the keys the word reads. */
+  readonly values: readonly string[];
+}
+
 /** The texts a word can be, with each matrix reference replaced by each value of its key. */
-function wordTexts(raw: string, matrix: JobMatrix): string[] | undefined {
+function wordTexts(raw: string, matrix: JobMatrix): WordTexts | undefined {
   const references = [...raw.matchAll(MATRIX_REFERENCE_RE)];
   if (references.length === 0) {
     return undefined;
   }
   let texts = [""];
   let copied = 0;
+  let isCut = false;
+  const allValues: string[] = [];
   for (const reference of references) {
-    const values = matrix(reference[1] ?? reference[2] ?? "");
+    const values = matrix(referenceKey(reference[1] ?? ""));
+    allValues.push(...values);
     const before = raw.slice(copied, reference.index);
     texts = texts.flatMap((text) => values.map((value) => `${text}${before}${value}`));
+    isCut ||= texts.length > MAX_COMBINATIONS;
     texts = texts.slice(0, MAX_COMBINATIONS);
     copied = reference.index + reference[0].length;
   }
-  return texts.map((text) => `${text}${raw.slice(copied)}`);
+  return { texts: texts.map((text) => `${text}${raw.slice(copied)}`), isCut, values: allValues };
 }
 
 /** Whether a program word that `text` writes runs the generator. */
@@ -106,12 +177,17 @@ const runsAsProgram = (text: string): boolean => {
 export function withMatrixValues(variables: FileVariables, matrix: JobMatrix): FileVariables {
   return {
     programAt: (program: ShellWord) => {
-      const texts = wordTexts(program.raw, matrix);
-      if (texts === undefined || !texts.some(runsAsProgram)) {
+      const read = wordTexts(program.raw, matrix);
+      if (read === undefined || !(read.texts.some(runsAsProgram) || isUncertain(read))) {
         return variables.programAt(program);
       }
       return { written: program.raw, program: "generator-or-other", isHoleValue: true };
     },
     referenceAt: (word) => variables.referenceAt(word),
+    holeValuesAt: (word) => wordTexts(word.raw, matrix)?.texts,
   };
 }
+
+/** Whether values left unread may make the word the generator: some value names part of it. */
+const isUncertain = (read: WordTexts): boolean =>
+  read.isCut && read.values.some(namesGeneratorPart);

@@ -20,6 +20,8 @@ describe("mayNameGenerator", () => {
     ["an escape for the hyphen", "npx openapi\\x2dtypescript", true],
     ["half of the name and no escape", "npx openapi-generator typescript", false],
     ["an escape and no half of the name", "echo a\\tb", false],
+    ["half of the name before a hole", "npx openapi-{{ v }}", true],
+    ["a hole and no half of the name", "npx {{ tool }}", false],
   ])("mayNameGenerator reads %s", (_, text, isPossible) => {
     expect(mayNameGenerator(text)).toBe(isPossible);
   });

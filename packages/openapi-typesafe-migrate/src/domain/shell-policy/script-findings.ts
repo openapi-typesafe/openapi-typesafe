@@ -12,11 +12,11 @@ import {
   type ShellTextFindings,
   textFindings,
 } from "../command-migration.js";
-import { commandRoles } from "../command-roles.js";
+import { commandRoles, type PackageWord } from "../command-roles.js";
 import { type FileVariables, NO_VARIABLES, type VariableProgramUse } from "../file-variables.js";
 import { inlineCode } from "../inline-code.js";
 import type { ManualStep } from "../migration-findings.js";
-import { MIGRATED_GENERATOR_COMMAND } from "../package-names.js";
+import { MIGRATED_GENERATOR_COMMAND, namesOriginalPackage } from "../package-names.js";
 import { argumentAssignments, holdsCommandLine, shellAssignments } from "../shell-assignments.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
 import { holdingWords } from "../shell-invocations/nested-scripts.js";
@@ -133,11 +133,24 @@ function otherWordFindings(invocation: Invocation, handled: ReadonlySet<number>,
   });
 }
 
+/**
+ * The findings of a package argument (`npm install x`). A hole that a value the tool knows fills
+ * (`npm install ${{ matrix.pkg }}`) gets a step when a value names an original package: the
+ * value is shared data, so it is never edited.
+ */
+function packageWordFindings(word: PackageWord, locate: Locate, variables: FileVariables) {
+  const found = packageFindings(word, locate);
+  const texts = found.length === 0 ? variables.holeValuesAt?.(word.word) : undefined;
+  return texts?.some(namesOriginalPackage) === true
+    ? decisionFinding(OLD_NAME_STEP, word.word, locate)
+    : found;
+}
+
 /** The findings of one simple command. */
 function invocationFindings(invocation: Invocation, locate: Locate, variables: FileVariables) {
   const roles = commandRoles(invocation.words);
   const found = [
-    ...roles.packages.flatMap((word) => packageFindings(word, locate)),
+    ...roles.packages.flatMap((word) => packageWordFindings(word, locate, variables)),
     ...programFindings(invocation, locate, variables),
   ];
   const handled = new Set(found.map((finding) => finding.offset));

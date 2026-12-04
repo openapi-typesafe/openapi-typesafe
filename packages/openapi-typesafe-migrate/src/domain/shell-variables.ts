@@ -194,6 +194,7 @@ export function withShellAssignments(
   return {
     programAt: (program) => combinedUse(own.programAt(program), file.programAt(program)),
     referenceAt: (word) => own.referenceAt(word) ?? file.referenceAt(word),
+    holeValuesAt: (word) => file.holeValuesAt?.(word),
   };
 }
 
@@ -243,6 +244,7 @@ export function withWordExpansions(variables: FileVariables, reader: CommandRead
     programAt: (program) =>
       variables.programAt(program) ?? expansionUse(program, variables, reader),
     referenceAt: (word) => variables.referenceAt(word),
+    holeValuesAt: (word) => variables.holeValuesAt?.(word),
   };
 }
 
@@ -269,5 +271,6 @@ export function withUnreadVariables(variables: FileVariables): FileVariables {
         ? { written: program.raw, program: "generator-or-other" }
         : undefined),
     referenceAt: (word) => variables.referenceAt(word),
+    holeValuesAt: (word) => variables.holeValuesAt?.(word),
   };
 }
