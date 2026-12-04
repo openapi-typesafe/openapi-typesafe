@@ -17,6 +17,7 @@ import {
 import type { FileVariables } from "./file-variables.js";
 import { NO_VARIABLES } from "./file-variables.js";
 import { inputValues } from "./input-defaults.js";
+import { matrixVariables } from "./matrix-holes.js";
 import type { Change } from "./migration-findings.js";
 import { PACKAGE_RENAMES } from "./package-names.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
@@ -24,7 +25,6 @@ import { otherShellFindings, stepShells } from "./step-shells.js";
 import { applyTextEdits, type TextEdit } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
 import { type WorkflowDirectories, workflowDirectories } from "./workflow-directories.js";
-import { workflowMatrices } from "./workflow-matrix.js";
 import { containerCommands, isContainerListItem } from "./yaml-entrypoints.js";
 import { environmentEntries, environmentItemSteps } from "./yaml-environment-entries.js";
 import {
@@ -170,9 +170,8 @@ const NO_NAMES: ReadonlySet<string> = new Set();
 const variablesOf = (
   values: readonly DocumentValue[],
   reading: YamlFileReading,
-  sources: Omit<VariableSources, "matrices">,
-) =>
-  scopedVariables({ ...sources, matrices: workflowMatrices(reading.hasJobMatrix ? values : []) });
+  sources: Omit<VariableSources, "withMatrix">,
+) => scopedVariables({ ...sources, withMatrix: matrixVariables(values, reading.jobMatrix) });
 
 /** The values the file runs as commands: those of its command keys, and Compose health checks. */
 const commandValuesOf = (

@@ -1,7 +1,6 @@
 import { HEALTHCHECK_TEST_KEY } from "./compose-healthchecks.js";
 import type { AliasUseClass, DocumentPath } from "./config-documents.js";
 import { PAIRED_KEYS } from "./paired-key-values.js";
-import { MATRIX_KEY, STRATEGY_KEY } from "./workflow-matrix.js";
 import type { YamlCommandFile } from "./yaml-environments.js";
 import { AZURE_TEMPLATE_KEY, GITLAB_INCLUDE_KEY, TASKFILE_INCLUDES_KEY } from "./yaml-includes.js";
 
@@ -17,13 +16,7 @@ const OTHER_CLASS = "";
 const ROOT_CLASS_PREFIX = "root:";
 
 /** The keys that the readers of every YAML file kind read the values of. */
-const READ_KEYS: readonly string[] = [
-  ...PAIRED_KEYS,
-  HEALTHCHECK_TEST_KEY,
-  STRATEGY_KEY,
-  MATRIX_KEY,
-  AZURE_TEMPLATE_KEY,
-];
+const READ_KEYS: readonly string[] = [...PAIRED_KEYS, HEALTHCHECK_TEST_KEY, AZURE_TEMPLATE_KEY];
 
 /** The top-level keys whose whole tree names included files. */
 const INCLUDE_ROOTS: ReadonlySet<string> = new Set([GITLAB_INCLUDE_KEY, TASKFILE_INCLUDES_KEY]);
@@ -53,7 +46,8 @@ function classKey(
 /** The use class of an alias at a path of a file of `kind`. */
 export function aliasUseClass(kind: YamlCommandFile): AliasUseClass {
   const variableMaps = kind.environment.keys;
-  const keys = new Set([...kind.commandKeys, ...variableMaps, ...READ_KEYS]);
+  const matrixKeys = kind.jobMatrix?.layout.keys ?? [];
+  const keys = new Set([...kind.commandKeys, ...variableMaps, ...READ_KEYS, ...matrixKeys]);
   return (path) => {
     const key = classKey(path, keys, variableMaps);
     if (key !== undefined) {
