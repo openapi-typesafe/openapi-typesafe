@@ -351,6 +351,17 @@ step 4 or 5.
   lines; the reader reads them as a script of its own, one level deeper, so a chain of such
   errors stops at the depth limit. Every other syntax error still stops the reading.
 
+**Step 3, review round 6.** The class of an alias is the nearest key of its path that the
+file kind reads, past list indexes and the keys under it; a key right under a variable map is a
+variable's name and never decides a class. So an alias of one variable (`variables: { G: *g }`),
+of a list item or of a matrix entry has the class of the map or list that holds it, as an
+alias of the whole map does. The last key of the path (`G`) decided it before, and the value
+was given nowhere. A guard reads every read place of every front-end with an alias at each
+depth (the whole node, one value or list item, a node that holds an alias) and wants what the
+same file gives with the value written in place. The readings that containers share are keyed
+by exactly what a reading uses: the entrypoint's key and strings, the command's strings, and
+whether the program is known.
+
 **Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
 `shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by
 `scripts/build-shell-oracles.sh` in the `shell-oracles` CI job, and the runner's GNU make 4.3
