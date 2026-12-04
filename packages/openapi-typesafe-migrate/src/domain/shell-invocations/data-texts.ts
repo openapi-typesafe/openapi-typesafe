@@ -46,6 +46,8 @@ export interface FlowContext {
   readonly errors?: Destination | undefined;
   /** Whether the commands are in a branch, a loop or a group, which may run them or not. */
   readonly isConditional?: boolean | undefined;
+  /** Whether the commands are the word of a parameter expansion, which runs nothing there. */
+  readonly isWordText?: boolean | undefined;
 }
 
 const ECHO = "echo";
@@ -193,8 +195,16 @@ function addSite(piped: PipedCommand, to: Destination, context: SiteContext): vo
   const { command, words } = piped;
   if (context.uses !== undefined && command.kind === "simple" && words !== undefined) {
     const isTop = context.isTop === true;
+    const isWordText = context.isWordText === true;
     const { teeKeys } = context;
-    context.uses.sites.push({ words, redirects: command.redirects, to, teeKeys, isTop });
+    context.uses.sites.push({
+      words,
+      redirects: command.redirects,
+      to,
+      teeKeys,
+      isTop,
+      isWordText,
+    });
   }
 }
 

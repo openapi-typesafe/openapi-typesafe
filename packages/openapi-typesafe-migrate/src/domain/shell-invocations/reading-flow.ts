@@ -24,10 +24,10 @@ import { bridgedWord } from "./script-text.js";
 
 /** Where a reading's pipelines are, for the data they write. */
 export function flowContext(found: Found, reading: Reading) {
-  const { functionName, output, errors, isConditional } = reading;
+  const { functionName, output, errors, isConditional, isWordText } = reading;
   const isTop = reading.depth === 0 && reading.isPiped !== true;
   const { isXpgEcho, flow } = found;
-  return { isXpgEcho, functionName, flow, isTop, output, errors, isConditional };
+  return { isXpgEcho, functionName, flow, isTop, output, errors, isConditional, isWordText };
 }
 
 const redirectsOf = (command: Command): readonly Redirect[] =>

@@ -86,7 +86,8 @@ function readNested(found: Found, reading: Reading, nested: NestedScript): void 
     const { span } = nested;
     const holes = holesWithin(reading.script, span);
     const lexed = lexShell({ text: reading.script.text, span, holes });
-    const deeper = { ...reading, lexed, depth, ...outsideOf(reading, undefined) };
+    const isWordText = nested.kind === "span" || reading.isWordText;
+    const deeper = { ...reading, lexed, depth, isWordText, ...outsideOf(reading, undefined) };
     if (nested.kind === "span") {
       readTokens(found, deeper, lexed.tokens, span);
     } else {

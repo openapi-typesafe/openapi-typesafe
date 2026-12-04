@@ -77,15 +77,10 @@ export function plainParts(word: ShellWord): Span[] {
   const parts: Span[] = [];
   let [from, index, isDouble] = [0, 0, false];
   while (index < raw.length) {
-    // Arithmetic evaluates a variable named in it as an expression, recursively.
-    const end =
-      substitutionEnd(raw, index) ??
-      arithmeticEnd(raw, index) ??
-      expansionArithmeticEnd(raw, index) ??
-      processEnd(raw, index, isDouble);
-    if (end !== undefined) {
-      parts.push({ start: word.start + from, end: word.start + index });
-      [from, index] = [end, end];
+    const skipped = evaluatedSpan(raw, index, isDouble);
+    if (skipped !== undefined) {
+      parts.push({ start: word.start + from, end: word.start + skipped.start });
+      [from, index] = [skipped.end, skipped.end];
     } else {
       isDouble = raw[index] === DOUBLE_QUOTE ? !isDouble : isDouble;
       index = plainStep(raw, index, isDouble);
@@ -96,26 +91,66 @@ export function plainParts(word: ShellWord): Span[] {
 }
 
 /**
- * The end of a parameter expansion at `index` that evaluates arithmetic: a subscript
- * (`${a[x]}`, but not `${a[@]}` or `${a[*]}`) or a substring offset (`${x:0:x}`, but not
- * `${x:-…}`, `${x:=…}`, `${x:+…}`, `${x:?…}`). A subscript of an associative array is no
- * arithmetic, but the tool does not know the kind of an array, so it counts as one.
+ * The span of the text at `index` that the shell evaluates as more than text: a substitution,
+ * arithmetic (which evaluates a variable named in it as an expression, recursively), the
+ * evaluated part of a parameter expansion, or a process substitution.
  */
-function expansionArithmeticEnd(raw: string, index: number): number | undefined {
+function evaluatedSpan(raw: string, index: number, isDouble: boolean): Span | undefined {
+  const end = substitutionEnd(raw, index) ?? arithmeticEnd(raw, index);
+  if (end !== undefined) {
+    return { start: index, end };
+  }
+  const evaluated = expansionEvaluatedSpan(raw, index);
+  if (evaluated !== undefined) {
+    return evaluated;
+  }
+  const processEndAt = processEnd(raw, index, isDouble);
+  return processEndAt === undefined ? undefined : { start: index, end: processEndAt };
+}
+
+/**
+ * The part of a parameter expansion at `index` that evaluates its value or arithmetic: all of it
+ * for a subscript (`${a[x]}`, not `${a[@]}`), an indirect expansion (`${!x}`, which reads the
+ * value of `x` as a name such as `a[$(…)]`; not `${!x@}` or `${!a[@]}`) or a prompt expansion
+ * (`${x@P}`), and only the offset and length of a substring (`${x:1:x}`, also after a whole
+ * array: `${a[@]:x}`). An offset of plain numbers (`${x: -5}`, `${x:0:20}`) evaluates nothing.
+ * A subscript of an associative array is no arithmetic, but the tool does not know the kind of
+ * an array, so it counts as one.
+ */
+function expansionEvaluatedSpan(raw: string, index: number): Span | undefined {
   if (!raw.startsWith(PARAMETER_OPEN, index)) {
     return undefined;
   }
-  let after = index + PARAMETER_OPEN.length;
-  if (SPECIAL_PARAMETERS.has(raw[after] ?? "")) {
-    after++;
+  const end = parameterExpansionEnd(raw, index) ?? raw.length;
+  const whole = { start: index, end };
+  const head = index + PARAMETER_OPEN.length;
+  const name = nameEnd(raw, SPECIAL_PARAMETERS.has(raw[head] ?? "") ? head + 1 : head);
+  if (raw[head] === INDIRECT && name > head + 1 && !INDIRECT_LISTS.has(raw[name] ?? "")) {
+    return whole;
   }
-  while (NAME_CHAR_RE.test(raw[after] ?? "")) {
-    after++;
+  const isWholeArray = WHOLE_ARRAY.has(raw.slice(name, name + WHOLE_ARRAY_WIDTH));
+  if (raw[name] === SUBSCRIPT_OPEN && !isWholeArray) {
+    return whole;
   }
-  const isSubscript =
-    raw[after] === SUBSCRIPT_OPEN && !WHOLE_ARRAY.has(raw.slice(after, after + 3));
-  const isOffset = raw[after] === COLON && !DEFAULT_OPERATORS.has(raw[after + 1] ?? "");
-  return isSubscript || isOffset ? (parameterExpansionEnd(raw, index) ?? raw.length) : undefined;
+  const after = isWholeArray ? name + WHOLE_ARRAY_WIDTH : name;
+  if (raw.startsWith(PROMPT_TRANSFORM, after)) {
+    return whole;
+  }
+  if (raw[after] !== COLON || DEFAULT_OPERATORS.has(raw[after + 1] ?? "")) {
+    return undefined;
+  }
+  const close = raw[end - 1] === BRACE_CLOSE ? end - 1 : end;
+  const offset = { start: after + 1, end: close };
+  return NUMBER_OFFSET_RE.test(raw.slice(offset.start, offset.end)) ? undefined : offset;
+}
+
+/** The end of the name that starts at `at`, or `at` for none. */
+function nameEnd(raw: string, at: number): number {
+  let end = at;
+  while (NAME_CHAR_RE.test(raw[end] ?? "")) {
+    end++;
+  }
+  return end;
 }
 
 const NAME_CHAR_RE = /^\w$/;
@@ -127,6 +162,15 @@ const SPECIAL_PARAMETERS: ReadonlySet<string> = new Set(["@", "*", "?", "$", "-"
 const SUBSCRIPT_OPEN = "[";
 const COLON = ":";
 const WHOLE_ARRAY: ReadonlySet<string> = new Set(["[@]", "[*]"]);
+const WHOLE_ARRAY_WIDTH = "[@]".length;
+const INDIRECT = "!";
+/** What after `${!name` lists names or keys instead of reading a value: `${!x@}`, `${!a[@]}`. */
+const INDIRECT_LISTS: ReadonlySet<string> = new Set(["@", "*", "["]);
+/** The prompt transform, which expands the value as a prompt string: `$(…)` in it runs. */
+const PROMPT_TRANSFORM = "@P";
+const BRACE_CLOSE = "}";
+/** A substring offset and length of numbers only, which no name can make run. */
+const NUMBER_OFFSET_RE = /^\s*-?\d+\s*(?::\s*-?\d+\s*)?$/;
 const DEFAULT_OPERATORS: ReadonlySet<string> = new Set(["-", "=", "+", "?"]);
 
 /**

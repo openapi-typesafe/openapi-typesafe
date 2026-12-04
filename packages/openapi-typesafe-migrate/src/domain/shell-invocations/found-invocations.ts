@@ -133,6 +133,11 @@ export interface Reading {
   readonly processInput?: Destination | undefined;
   /** Whether the commands read are in a branch, a loop, a group or after `&&` or `||`. */
   readonly isConditional?: boolean | undefined;
+  /**
+   * Whether the text read is the word of a parameter expansion (`${GEN:-npx …}`): a command line
+   * that a later expansion may run, but that runs nothing where it is written.
+   */
+  readonly isWordText?: boolean | undefined;
 }
 
 /** What a reading finds so far; the readers of unread text add to it too. */

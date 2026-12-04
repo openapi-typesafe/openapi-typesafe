@@ -31,6 +31,8 @@ describe("the variables that a list of names or a dump names", () => {
   it.for([
     [`for v in ${OPEN}!GEN_@}; do :; done`, ["GEN_CMD"]],
     [`echo ${OPEN}!G*}`, ["GEN_CMD"]],
+    // A prefix that a longer prefix extends still names every name that starts with it.
+    [`echo ${OPEN}!G@} ${OPEN}!GX@}`, ["GEN_CMD"]],
     ["compgen -v GEN", ["GEN_CMD"]],
     ['compgen -v "GEN_"', ["GEN_CMD"]],
     ["compgen -v", ["GEN_CMD", "OTHER"]],

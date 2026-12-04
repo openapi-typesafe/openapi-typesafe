@@ -172,15 +172,22 @@ describe("the plain parts of a word", () => {
     expect(spans.map((span) => raw.slice(span.start - 10, span.end - 10))).toEqual(parts);
   });
 
-  // A subscript or an offset of a parameter expansion is arithmetic too; `%{` stands for `${`.
+  // A subscript, an indirect or prompt expansion, and the offset and length of a substring of
+  // a parameter expansion are evaluated too; `%{` stands for `${`.
   it.for([
     ["a%{b[x]}c", ["a", "c"]],
     ['"%{b[$x]}"', ['"', '"']],
     ["%{b[@]}%{b[*]}", ["%{b[@]}%{b[*]}"]],
-    ["%{x:0:x}", ["", ""]],
-    ["%{x: -1}", ["", ""]],
-    ["%{@:x}", ["", ""]],
+    ["%{x:0:x}", ["%{x:", "}"]],
+    ["%{x: -1}%{x:0:20}", ["%{x: -1}%{x:0:20}"]],
+    ["%{@:x}", ["%{@:", "}"]],
+    ["%{b[@]:x}", ["%{b[@]:", "}"]],
     ["%{!b[x]}", ["", ""]],
+    ["%{!x}a", ["", "a"]],
+    ["%{x@P}", ["", ""]],
+    ["%{!x@}%{!b[@]}%{!}", ["%{!x@}%{!b[@]}%{!}"]],
+    ["%{x:1", ["%{x:1"]],
+    ["%{x:y", ["%{x:", ""]],
     ["%{x:-y}%{x:=y}%{x:+y}%{x:?y}", ["%{x:-y}%{x:=y}%{x:+y}%{x:?y}"]],
     ["%{#x}%{x}", ["%{#x}%{x}"]],
     ["%{b[x", ["", ""]],

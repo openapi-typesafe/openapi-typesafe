@@ -37,6 +37,8 @@ export interface DataSite {
   readonly teeKeys: readonly string[];
   /** Whether output that goes to the script's output reaches the terminal, not a substitution. */
   readonly isTop: boolean;
+  /** Whether the command is in the word of a parameter expansion, so it runs nothing there. */
+  readonly isWordText?: boolean;
 }
 
 /** The uses that a reading models: commands of the Source and the names of its functions. */
@@ -270,7 +272,8 @@ export function unsafeVariables({ source, names, uses, isKeyLive }: VariableUses
   const all = new Set([...names, ...found.flatMap((copy) => [copy.from, copy.to])]);
   const places = nameOccurrences(source, all);
   const isUnsafe = (place: number): boolean => !safe.holds(place) && !copied.holds(place);
-  const commands = uses.sites.map((site) => site.words);
+  // A dump in the word of an expansion (`${GEN:+set}`) is text there, which lists nothing.
+  const commands = uses.sites.filter((site) => site.isWordText !== true).map((site) => site.words);
   const listed = enumeratedNames(source, commands, all, isUnsafe);
   const unsafe = [...all].filter(
     (name) => listed.has(name) || (places.get(name) ?? []).some(isUnsafe),
