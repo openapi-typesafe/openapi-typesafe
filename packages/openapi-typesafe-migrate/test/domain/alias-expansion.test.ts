@@ -26,8 +26,10 @@ const usedStrings = (text: string): string[] =>
     .map((value) => `${value.path.join(".")}=${value.value}`);
 
 /** Anchors that each use the one before, `size` of them. */
-const aliasChain = (size: number): string =>
-  `x0: &a0 [v]\n${Array.from({ length: size - 1 }, (_, index) => `x${index + 1}: &a${index + 1} [*a${index}]\n`).join("")}`;
+function aliasChain(size: number): string {
+  const anchor = (index: number): string => `x${index + 1}: &a${index + 1} [*a${index}]\n`;
+  return `x0: &a0 [v]\n${Array.from({ length: size - 1 }, (_, index) => anchor(index)).join("")}`;
+}
 
 describe("usedDocumentValues and the targets of aliases", () => {
   it.each([
@@ -46,7 +48,8 @@ describe("usedDocumentValues and the targets of aliases", () => {
 describe("excessiveAliasOffset", () => {
   it("excessiveAliasOffset lets a block that every job reuses be read", () => {
     const jobs = Array.from({ length: 300 }, (_, index) => `j${index}: {<<: *d, script: [x]}\n`);
-    const text = `.d: &d {image: node, tags: [a, b, c], before_script: [x, y, z]}\n${jobs.join("")}`;
+    const block = "{image: node, tags: [a, b, c], before_script: [x, y, z]}";
+    const text = `.d: &d ${block}\n${jobs.join("")}`;
 
     expect(treesOf(text).map(excessiveAliasOffset)).toEqual([undefined]);
   });

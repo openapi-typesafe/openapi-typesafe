@@ -110,18 +110,49 @@ export interface ComposeServices {
   readonly unknown: ReadonlySet<string>;
 }
 
-/** Whether a service's container keys may come from another file, also through its bases. */
-function isUnknown(name: string, context: UnknownContext, seen: ReadonlySet<string>): boolean {
+/** What one service says of its container: known, not known, or the same as its base's. */
+type UnknownStep = { readonly isUnknown: boolean } | { readonly base: string };
+
+/** Whether a service's container keys may come from another file, before its bases. */
+function unknownStep(name: string, context: UnknownContext): UnknownStep {
   const extension = context.extensions.get(name);
   if (context.outside.has(name) || context.included.has(name)) {
-    return true;
+    return { isUnknown: true };
   }
   if (extension === undefined || context.setsBoth(name)) {
-    return false;
+    return { isUnknown: false };
   }
   const { base, isOtherFile } = extension;
-  const isMissing = base === undefined || !context.services.has(base) || seen.has(base);
-  return isOtherFile || isMissing || isUnknown(base, context, new Set([...seen, name]));
+  const isMissing = base === undefined || !context.services.has(base);
+  return isOtherFile || isMissing ? { isUnknown: true } : { base };
+}
+
+/**
+ * Whether a service's container keys may come from another file, also through its bases; an
+ * `extends` cycle is not known. Each service on the walk gets the answer of its start, which
+ * does not depend on where a walk starts: a chain of `extends` costs one walk, not one per
+ * service.
+ */
+function isUnknown(start: string, context: UnknownContext, answers: Map<string, boolean>): boolean {
+  const walked = new Set<string>();
+  let answer: boolean | undefined;
+  for (let name = start; answer === undefined; ) {
+    const step = answers.has(name)
+      ? { isUnknown: answers.get(name) === true }
+      : unknownStep(name, context);
+    walked.add(name);
+    if ("isUnknown" in step) {
+      answer = step.isUnknown;
+    } else if (walked.has(step.base)) {
+      answer = true;
+    } else {
+      name = step.base;
+    }
+  }
+  for (const name of walked) {
+    answers.set(name, answer);
+  }
+  return answer;
 }
 
 interface UnknownContext {
@@ -168,6 +199,7 @@ export function composeServices(
     services: new Set(services),
     setsBoth: servicesSettingBoth(values),
   };
-  const unknown = [...context.services].filter((name) => isUnknown(name, context, new Set()));
+  const answers = new Map<string, boolean>();
+  const unknown = [...context.services].filter((name) => isUnknown(name, context, answers));
   return { extensions, unknown: new Set(unknown) };
 }

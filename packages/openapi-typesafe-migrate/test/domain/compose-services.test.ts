@@ -93,6 +93,11 @@ describe("migrateYamlCommands and Compose extends", () => {
   it.each([
     ["a service the file does not have", ["  gen:", "    extends: other"]],
     ["itself through another", ["  gen:", "    extends: loop", "  loop:", "    extends: gen"]],
+    ["itself", ["  gen:", "    extends: gen"]],
+    [
+      "a cycle that it does not belong to",
+      ["  a:", "    extends: b", "  b:", "    extends: a", "  gen:", "    extends: a"],
+    ],
   ])("migrateYamlCommands reports a command whose extends names %s", (_, extend) => {
     const text = lines("services:", ...extend, '    command: ["api.yaml", "-it"]');
 

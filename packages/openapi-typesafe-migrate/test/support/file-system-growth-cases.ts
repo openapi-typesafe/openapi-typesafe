@@ -133,6 +133,16 @@ const composeIncludeCycle = (size: number): Promise<number> => {
   return stepsOf({ ...files, "compose.yaml": first });
 };
 
+/**
+ * Compose services that each extend the next; the last runs the generator. Each service once
+ * walked the chain to its end with a copied set of the services seen: cubic work.
+ */
+const composeExtendsChain = (size: number): Promise<number> => {
+  const service = (index: number): string => `  s${index}:\n    extends: s${index + 1}\n`;
+  const last = `  s${size}:\n    image: node\n    command: ${GENERATOR}\n`;
+  return stepsOf({ "compose.yaml": `services:\n${numbered(size, service)}${last}` });
+};
+
 export const FILE_SYSTEM_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "RUN lines that each run a file of their own": { base: BASE, run: runsOfDistinctFiles },
   "RUN lines that write a file and run it": { base: BASE, run: writesAndRuns },
@@ -145,6 +155,7 @@ export const FILE_SYSTEM_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "stages that each copy the stage before into a folder": { base: BASE, run: folderCopyChain },
   "stages that each copy the folder of the stage before": { base: BASE, run: folderPathChain },
   "Compose files that include each other in one cycle": { base: BASE, run: composeIncludeCycle },
+  "Compose services that each extend the next": { base: BASE, run: composeExtendsChain },
   "files written in a deep WORKDIR that nothing runs": { base: BASE, run: deepWorkdir("") },
   "files written in a deep WORKDIR, then another file run": {
     base: BASE,
