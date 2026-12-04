@@ -127,6 +127,12 @@ describe("migrateDockerfile and the paths that a copy from a stage maps", () => 
     ["a bind mount of the whole stage", "RUN --mount=from=a,target=/m sh /m/w/gen.sh\n"],
     ["a glob, which may be any file", "COPY --from=a /w/*.sh /opt/\nRUN sh /opt/x.sh\n"],
     ["a destination with a variable", "COPY --from=a /w/gen.sh $D/\nRUN sh /opt/gen.sh\n"],
+    ["a mount with keys in upper case", "RUN --mount=TYPE=BIND,FROM=a,TARGET=/m sh /m/w/gen.sh\n"],
+    ["a mount type in mixed case", "RUN --mount=type=Bind,from=a,target=/m sh /m/w/gen.sh\n"],
+    [
+      "a cache mount seeded from a stage",
+      "RUN --mount=type=cache,from=a,source=/w,target=/m sh /m/gen.sh\n",
+    ],
     ["a bind mount with short keys", "RUN --mount=from=a,src=/w/gen.sh,dst=/run.sh sh /run.sh\n"],
     ["a mount with its long target key", "RUN --mount=from=a,destination=/m sh /m/w/gen.sh\n"],
     ["a source with a variable", "COPY --from=a $S /opt/run.sh\nRUN sh /opt/run.sh\n"],
@@ -147,7 +153,8 @@ describe("migrateDockerfile and the paths that a copy from a stage maps", () => 
     ],
     ["another file of a copied folder", "COPY --from=a /w /opt\nRUN sh /opt/other.sh\n"],
     ["a copy of another file", "COPY --from=a /w/other.sh /x\nRUN sh /x\n"],
-    ["a cache mount", "RUN --mount=type=cache,from=a,target=/m sh /m/w/gen.sh\n"],
+    ["a cache mount from no stage", "RUN --mount=type=cache,target=/m sh /m/w/gen.sh\n"],
+    ["a tmpfs mount", "RUN --mount=type=tmpfs,from=a,target=/m sh /m/w/gen.sh\n"],
     ["a copy from an image", "COPY --from=node:20 /w/gen.sh /x\nRUN sh /x\n"],
     [
       "the folder that several files go into",

@@ -1,9 +1,9 @@
 /**
  * The copies of files from another stage that a Dockerfile instruction makes, as written:
- * `COPY --from=a <source>... <destination>` in shell or exec form, and the bind mounts of a
- * `RUN --mount=type=bind,from=a,source=…,target=…`, which put a path of stage `a` at the target
- * while the RUN runs. A `--from` that names no stage of the file names an image, which writes
- * none of the file's files: that is left to the caller.
+ * `COPY --from=a <source>... <destination>` in shell or exec form, and the mounts of a
+ * `RUN --mount=type=bind,from=a,source=…,target=…` (or a cache seeded from a stage), which put
+ * a path of stage `a` at the target while the RUN runs. A `--from` that names no stage of the
+ * file names an image, which writes none of the file's files: that is left to the caller.
  */
 
 /** A copy as written: the stage or image it copies from, its sources and destination. */
@@ -23,6 +23,12 @@ const BLANKS_RE = /[ \t\r\n]+/;
 const MOUNT_SEPARATOR = ",";
 const VALUE_SEPARATOR = "=";
 const BIND = "bind";
+/**
+ * The mount types that put files of another stage in place: a bind of a stage, and a cache
+ * seeded from one (`type=cache,from=a,source=/w`). BuildKit reads the type in any case
+ * (commands_runmount.go), as it reads the keys.
+ */
+const STAGE_MOUNT_TYPES: ReadonlySet<string> = new Set([BIND, "cache"]);
 /** The root of the stage, which a mount binds when it names no `source`. */
 const ROOT = "/";
 const MOUNT_KEYS = {
@@ -91,10 +97,10 @@ function mountCopy(value: string): WrittenCopy | undefined {
       return [option.slice(0, at).toLowerCase(), option.slice(at + 1)] as const;
     }),
   );
-  const type = optionOf(options, MOUNT_KEYS.type) ?? BIND;
+  const type = (optionOf(options, MOUNT_KEYS.type) ?? BIND).toLowerCase();
   const from = optionOf(options, MOUNT_KEYS.from);
   const target = optionOf(options, MOUNT_KEYS.target);
-  if (type !== BIND || from === undefined || target === undefined) {
+  if (!STAGE_MOUNT_TYPES.has(type) || from === undefined || target === undefined) {
     return undefined;
   }
   return { from, sources: [optionOf(options, MOUNT_KEYS.source) ?? ROOT], destination: target };
