@@ -15,6 +15,8 @@ describe("wrappedWindowsGenerators", () => {
     ["chronic npx openapi-typescript.exe a.yaml", ["openapi-typescript.exe"]],
     ["chronic openapi-typescript.cmd a.yaml", ["openapi-typescript.cmd"]],
     ["chronic -v pnpm exec openapi-typescript.ps1 a.yaml", ["openapi-typescript.ps1"]],
+    ["npx chronic npx openapi-typescript.cmd a.yaml", ["openapi-typescript.cmd"]],
+    ["chronic npm openapi-typescript.cmd", []],
     ["echo npx openapi-typescript.cmd", []],
     ["printf openapi-typescript.cmd", []],
     ["chronic npx openapi-typescript a.yaml", []],

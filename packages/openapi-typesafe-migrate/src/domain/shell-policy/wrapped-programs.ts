@@ -40,8 +40,9 @@ function wrappedPrograms(words: ShellCommand, program: number): ShellWord[] {
   const launcher = words.findIndex(
     (word, index) => index > program && LAUNCHER_FIRST_WORDS.has(word.value),
   );
+  // A word that only starts a launcher's words (`npm test`) is its own program: no generator.
   const launched = launcher === -1 ? undefined : commandRoles(words.slice(launcher)).program;
-  const runs = launched === undefined || launched === 0 ? [] : [words[launcher + launched]];
+  const runs = launched === undefined ? [] : [words[launcher + launched]];
   return [words[program + 1], ...runs].filter((word): word is ShellWord => word !== undefined);
 }
 

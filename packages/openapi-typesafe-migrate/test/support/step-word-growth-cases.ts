@@ -40,6 +40,16 @@ export const openScriptAttributes = (size: number): number => {
     .manualSteps.length;
 };
 
+/**
+ * Items whose unquoted arguments are closed by one `)` at the end of the line: each item that
+ * looked up that `)` again from its own name scanned the rest of the line.
+ */
+export const farClosedScriptAttributes = (size: number): number => {
+  const attributes = `[${"script(a x, ".repeat(size)})]`;
+  return migrateJustfile(`${attributes}\ngen:\n    npx openapi-typescript a.yaml\n`, "justfile")
+    .manualSteps.length;
+};
+
 /** A Makefile whose every line has a glued name and a quoted `sh -c` line. */
 export const mixedMakefileLines = (size: number): number => {
   const line = 'foo $(B1)/openapi-typescript$(V) a.yaml && sh -c "$(B)/openapi-typescript"';
