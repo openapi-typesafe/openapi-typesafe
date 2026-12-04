@@ -11,7 +11,7 @@ import {
   type YamlCommandFile,
 } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
-import { AZURE_PARAMETERS } from "../../src/domain/yaml-parameters.js";
+import { AZURE_PARAMETERS, CIRCLECI_PARAMETERS } from "../../src/domain/yaml-parameters.js";
 
 const yaml = createYamlTextReader();
 function stringsOf(text: string): DocumentString[] {
@@ -139,6 +139,14 @@ describe("AZURE_PARAMETERS", () => {
 
     expect(AZURE_PARAMETERS.asExpressions(text)).toBe(
       `./parameters.sh ${dollar("{{ inputs.gen }}")}`,
+    );
+  });
+
+  it("CIRCLECI_PARAMETERS reads a parameter reference as an inputs expression", () => {
+    const text = "npx << pipeline.parameters.gen >> a.yaml";
+
+    expect(CIRCLECI_PARAMETERS.asExpressions(text)).toBe(
+      `npx ${dollar("{{ inputs.gen }}")} a.yaml`,
     );
   });
 
