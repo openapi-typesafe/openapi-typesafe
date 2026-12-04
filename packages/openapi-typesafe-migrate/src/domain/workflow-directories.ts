@@ -42,10 +42,9 @@ export function workflowDirectories(strings: readonly DocumentString[]): Workflo
   const directoryOf = (value: string): PathNode | undefined =>
     value.includes(EXPRESSION_OPEN) ? undefined : paths.resolve(value, workspace);
   const values = strings.filter(({ path }) => path.at(-1) === WORKING_DIRECTORY_KEY);
-  // A step's own value goes after a default of the same map, so it wins.
-  const isDefault = (value: DocumentString): boolean => endsWith(value.path, DEFAULT_PATH);
-  const ordered = [...values.filter(isDefault), ...values.filter((value) => !isDefault(value))];
-  const byScope = new Map(ordered.map((value) => [scopeOf(value), directoryOf(value.value)]));
+  // A step's own value and a default are of different maps (a step, a job or the workflow),
+  // as no map of a valid workflow has both, so no order between them is needed.
+  const byScope = new Map(values.map((value) => [scopeOf(value), directoryOf(value.value)]));
   const of = (value: DocumentString): PathNode | undefined => {
     for (let depth = value.path.length - 1; depth >= 0; depth -= 1) {
       const scope = JSON.stringify(value.path.slice(0, depth));
