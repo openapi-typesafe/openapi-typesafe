@@ -108,15 +108,23 @@ function maskedRange(text: string, range: TextRange, calls: readonly FunctionCal
  * in other expansions, but not in the argument of such a call.
  */
 export function functionArguments(text: string, name: string, offset = 0): FunctionCall[] {
-  return expansionsOf(text).flatMap(({ start, end }) => {
-    const head = FUNCTION_HEAD_RE.exec(text.slice(start, end));
-    if (head?.[1] === name) {
-      const call = { start: offset + start, end: offset + end };
-      return [{ start: call.start + head[0].length, end: call.end - 1, call }];
+  const found: FunctionCall[] = [];
+  // Calls nest as deep as the text: an explicit stack of the texts to read, not the call stack.
+  const pending = [{ text, offset }];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const inner: { text: string; offset: number }[] = [];
+    for (const { start, end } of expansionsOf(next.text)) {
+      const head = FUNCTION_HEAD_RE.exec(next.text.slice(start, end));
+      const call = { start: next.offset + start, end: next.offset + end };
+      if (head?.[1] === name) {
+        found.push({ start: call.start + head[0].length, end: call.end - 1, call });
+      } else {
+        inner.push({ text: next.text.slice(start + 2, end - 1), offset: call.start + 2 });
+      }
     }
-    const innerStart = start + 2;
-    return functionArguments(text.slice(innerStart, end - 1), name, offset + innerStart);
-  });
+    pending.push(...inner.reverse());
+  }
+  return found.sort((a, b) => a.call.start - b.call.start);
 }
 
 /**
@@ -183,6 +191,14 @@ function isUnreadCall(text: string, { start, end }: Expansion): boolean {
   return name !== undefined && !isRead;
 }
 
+/**
+ * How deep the value arguments of nested calls are read (`$(if a,$(if b,…))`). A call nested
+ * deeper is not read, like a call of a function whose value the tool does not read: it is
+ * reported when it names an old package. The bound keeps both the stack and the work of a
+ * crafted file of thousands of nested calls small; real Makefiles nest a few levels.
+ */
+const MAX_CALL_DEPTH = 16;
+
 /** A call of a function that computes a new text, as written, and where it starts. */
 export interface UnreadCall {
   readonly written: string;
@@ -193,13 +209,18 @@ export interface UnreadCall {
  * The calls of functions that compute a new text in `text` (which starts at `offset` of the whole
  * text), also in the value arguments of other calls: their arguments are not read.
  */
-function unreadCalls(text: string, offset = 0): UnreadCall[] {
+function unreadCalls(text: string, offset = 0, depth = 0): UnreadCall[] {
   return expansionsOf(text).flatMap((expansion) => {
-    const own = isUnreadCall(text, expansion)
-      ? [{ written: text.slice(expansion.start, expansion.end), start: offset + expansion.start }]
-      : [];
+    const call = {
+      written: text.slice(expansion.start, expansion.end),
+      start: offset + expansion.start,
+    };
+    if (depth >= MAX_CALL_DEPTH) {
+      return [call];
+    }
+    const own = isUnreadCall(text, expansion) ? [call] : [];
     const nested = valueArguments(text, expansion).flatMap((argument) =>
-      unreadCalls(argument.text, offset + argument.start),
+      unreadCalls(argument.text, offset + argument.start, depth + 1),
     );
     return [...own, ...nested];
   });
@@ -210,12 +231,15 @@ function unreadCalls(text: string, offset = 0): UnreadCall[] {
  * of the whole text, also of calls nested in such an argument. Each argument is read as a command
  * line where it is written, with its own expansions as words.
  */
-export function functionCommands(text: string, offset = 0): ShellCommand[] {
+export function functionCommands(text: string, offset = 0, depth = 0): ShellCommand[] {
+  if (depth >= MAX_CALL_DEPTH) {
+    return [];
+  }
   return expansionsOf(text)
     .flatMap((expansion) => valueArguments(text, expansion))
     .flatMap((argument) => [
       ...shellCommandsAt(maskExpansions(argument.text), offset + argument.start),
-      ...functionCommands(argument.text, offset + argument.start),
+      ...functionCommands(argument.text, offset + argument.start, depth + 1),
     ]);
 }
 

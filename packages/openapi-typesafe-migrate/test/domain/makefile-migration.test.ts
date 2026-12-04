@@ -178,3 +178,37 @@ describe("migrateMakefile and computed programs", () => {
     ]);
   });
 });
+
+// Crafted files nest thousands deep; each read stays on a small stack and a bounded depth.
+describe("migrateMakefile and deep input", () => {
+  const DEPTH = 2000;
+
+  it("migrateMakefile reports a generator in calls nested past the depth it reads", () => {
+    const open = ["$", "(if a,"].join("");
+    const text = lines(
+      `X := ${open.repeat(DEPTH)}npx openapi-typescript a.yaml${")".repeat(DEPTH)}`,
+    );
+
+    const migrated = migrateMakefile(text, "Makefile");
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps.map((step) => step.kind)).toEqual(["old-name-in-command"]);
+  });
+
+  it("migrateMakefile reports a generator at the end of a chain of variables past the depth it follows", () => {
+    const assignments = Array.from(
+      { length: DEPTH },
+      (_, index) => `V${index} = ${reference("(", `V${index + 1}`, ")")}`,
+    );
+    const text = lines(
+      ...assignments,
+      `V${DEPTH} = npx openapi-typescript`,
+      "gen:",
+      `\t${reference("(", "V0", ")")} a.yaml -it`,
+    );
+
+    const migrated = migrateMakefile(text, "Makefile");
+
+    expect(migrated.manualSteps.map((step) => step.kind)).toEqual(["variable-not-only-generator"]);
+  });
+});

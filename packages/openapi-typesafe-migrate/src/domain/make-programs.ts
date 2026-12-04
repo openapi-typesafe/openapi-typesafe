@@ -126,6 +126,14 @@ function firstCommand(
 }
 
 /**
+ * How many variables deep a program word is followed (`$(A)` whose value is `$(B)` …). Past it
+ * the program is not known ("run-time"), so its command is reported, never renamed. The bound
+ * keeps the stack and the work small for a crafted chain of thousands of variables, where each
+ * variable would follow the whole chain again; real Makefiles chain a few.
+ */
+const MAX_REFERENCE_DEPTH = 32;
+
+/**
  * What a command of a value runs. A reference as its program word (`$(NPX) openapi-typescript`,
  * `G := $(G) openapi-typescript`) is replaced by the first command of each value the variable
  * has, as make expands it, so the program can come from either side.
@@ -145,6 +153,9 @@ function wordsProgram(
   }
   if (visiting.has(target)) {
     return "other";
+  }
+  if (visiting.size >= MAX_REFERENCE_DEPTH) {
+    return "run-time";
   }
   const inner = new Set([...visiting, target]);
   const programs = lookups.own(target).map((chain): ValueProgram => {
@@ -173,7 +184,7 @@ function expandedCommands(
   const { program = 0 } = commandRoles(words);
   const word = words[program];
   const target = referencedName(word === undefined ? "" : reading.text.slice(word.start, word.end));
-  if (target === undefined || visiting.has(target)) {
+  if (target === undefined || visiting.has(target) || visiting.size >= MAX_REFERENCE_DEPTH) {
     return [words];
   }
   const found = lookups
