@@ -72,6 +72,12 @@ describe("jobMatrices of a GitLab CI file", () => {
     expect([matrices(["a"])("TOOL"), matrices(["b"])("TOOL")]).toEqual([["x"], ["x"]]);
   });
 
+  it("jobMatrices reads no job in a file whose top is a list", () => {
+    const text = lines("- parallel: { matrix: [{ TOOL: [x] }] }");
+
+    expect(jobMatrices(valuesOf(text), GITLAB_MATRIX.layout)([0])("TOOL")).toEqual([]);
+  });
+
   it("jobMatrices reads no matrix outside `parallel`", () => {
     const text = lines("a:", "  matrix: [{ TOOL: [x] }]", "  variables: { matrix: [x] }");
 
