@@ -52,6 +52,20 @@ describe("planYamlReach and included files", () => {
     });
   });
 
+  // An alias gives its value again only under a key that a reader reads (ADR-048, round 6).
+  it.each([
+    ["a template", "stages: [{ template: *t }]", "templates/gen.yml"],
+    ["an include", "include: [{ local: *t }]", "ci/gen.yml"],
+  ])("planYamlReach follows an alias that names %s", async (_, use, included) => {
+    const root = included.startsWith("ci/") ? ".gitlab-ci.yml" : "azure-pipelines.yml";
+    const reach = await reachOf({
+      [root]: lines(`.t: &t ${included}`, use),
+      [included]: lines("steps: []"),
+    });
+
+    expect([...reach.kinds.keys()]).toEqual([included]);
+  });
+
   it("planYamlReach keeps the kind that a file's name gives it, and skips missing files", async () => {
     const reach = await reachOf({
       "azure-pipelines.yml": lines(
