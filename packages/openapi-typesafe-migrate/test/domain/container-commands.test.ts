@@ -6,13 +6,16 @@ import { containerCommand } from "../../src/domain/entrypoint-arguments.js";
 import { migrateCommand } from "../../src/domain/script-migration.js";
 import { shellScript } from "../../src/domain/shell-scripts.js";
 import { shellCommands } from "../../src/domain/shell-words.js";
+import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
 import { COMPOSE_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 
 const yaml = createYamlTextReader();
 function stringsOf(text: string): DocumentString[] {
   const read = yaml.read(text);
-  return read.kind === "read" ? usedDocumentStrings(read.documents) : [];
+  return read.kind === "read"
+    ? usedDocumentStrings(read.documents, aliasUseClass(COMPOSE_FILE))
+    : [];
 }
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;

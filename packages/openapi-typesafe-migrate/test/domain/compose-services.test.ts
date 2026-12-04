@@ -3,13 +3,16 @@ import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js"
 import { containerServices } from "../../src/domain/compose-services.js";
 import { type DocumentValue, usedDocumentValues } from "../../src/domain/config-documents.js";
 import type { WordRename } from "../../src/domain/migration-findings.js";
+import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
 import { COMPOSE_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 
 const yaml = createYamlTextReader();
 function valuesOf(text: string): DocumentValue[] {
   const read = yaml.read(text);
-  return read.kind === "read" ? usedDocumentValues(read.documents) : [];
+  return read.kind === "read"
+    ? usedDocumentValues(read.documents, aliasUseClass(COMPOSE_FILE))
+    : [];
 }
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { usedDocumentStrings } from "../../src/domain/config-documents.js";
+import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
 import {
   COMPOSE_FILE,
   DEFAULT_YAML_FILE,
@@ -14,7 +15,8 @@ const ESCAPED_GEN = ["$$", "GEN"].join("");
 
 function migrated(text: string, file: string, kind: YamlCommandFile = DEFAULT_YAML_FILE) {
   const read = yaml.read(text);
-  const strings = read.kind === "read" ? usedDocumentStrings(read.documents) : [];
+  const strings =
+    read.kind === "read" ? usedDocumentStrings(read.documents, aliasUseClass(COMPOSE_FILE)) : [];
   return migrateYamlCommands(text, file, strings, kind);
 }
 

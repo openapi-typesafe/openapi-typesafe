@@ -3,6 +3,8 @@ import { createYamlTextReader } from "../../../src/adapters/yaml-text/yaml-text.
 import { usedDocumentValues } from "../../../src/domain/config-documents.js";
 import { migrateJustfile } from "../../../src/domain/justfile-migration.js";
 import { migrateCommand } from "../../../src/domain/script-migration.js";
+import { aliasUseClass } from "../../../src/domain/yaml-alias-classes.js";
+import { DEFAULT_YAML_FILE } from "../../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../../src/domain/yaml-migration.js";
 
 /**
@@ -16,7 +18,10 @@ const kinds = (migrated: { readonly manualSteps: readonly { kind: string }[] }):
 const workflow = (run: string, strategy = ""): string[] => {
   const text = `jobs:\n  a:\n${strategy}    steps:\n      - run: ${run}\n`;
   const read = createYamlTextReader().read(text);
-  const strings = read.kind === "read" ? usedDocumentValues(read.documents) : [];
+  const strings =
+    read.kind === "read"
+      ? usedDocumentValues(read.documents, aliasUseClass(DEFAULT_YAML_FILE))
+      : [];
   return kinds(migrateYamlCommands(text, "ci.yml", strings));
 };
 const VERSIONED = ["versioned-command"];

@@ -5,13 +5,15 @@ import { runsGenerator } from "../../src/domain/file-variables.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 import { migrateCommandLines } from "../../src/domain/script-migration.js";
 import { shellCommands } from "../../src/domain/shell-words.js";
+import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
 import { GITLAB_CI_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 
 const yaml = createYamlTextReader();
 function migrateGitlab(text: string) {
   const read = yaml.read(text);
-  const strings = read.kind === "read" ? usedDocumentStrings(read.documents) : [];
+  const strings =
+    read.kind === "read" ? usedDocumentStrings(read.documents, aliasUseClass(GITLAB_CI_FILE)) : [];
   return migrateYamlCommands(text, ".gitlab-ci.yml", strings, GITLAB_CI_FILE);
 }
 

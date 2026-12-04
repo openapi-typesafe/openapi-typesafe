@@ -1,13 +1,16 @@
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { type DocumentValue, usedDocumentValues } from "../../src/domain/config-documents.js";
+import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
 import { COMPOSE_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 
 const yaml = createYamlTextReader();
 function valuesOf(text: string): DocumentValue[] {
   const read = yaml.read(text);
-  return read.kind === "read" ? usedDocumentValues(read.documents) : [];
+  return read.kind === "read"
+    ? usedDocumentValues(read.documents, aliasUseClass(COMPOSE_FILE))
+    : [];
 }
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
@@ -20,6 +23,23 @@ const renamed = (text: string): string =>
   text.replaceAll("openapi-typescript", "openapi-typesafe").replaceAll("-it", "--immutable");
 
 describe("migrateYamlCommands and merge keys", () => {
+  // A later alias of a class refers to the strings where they are given (ADR-048, review round 5).
+  it("migrateYamlCommands reads an aliased item of an entrypoint list in each service", () => {
+    const text = lines(
+      "x-grep: &grep grep",
+      "services:",
+      "  a: { entrypoint: [*grep, other] }",
+      "  b: { entrypoint: [*grep, openapi-typescript, api.yaml, -it] }",
+    );
+
+    const migrated = migrateCompose(text);
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual([
+      { kind: "old-name-in-command", location: "compose.yaml:4", word: "openapi-typescript" },
+    ]);
+  });
+
   it("migrateYamlCommands pairs a merged entrypoint with the service's own command", () => {
     const text = lines(
       "x-gen: &gen",

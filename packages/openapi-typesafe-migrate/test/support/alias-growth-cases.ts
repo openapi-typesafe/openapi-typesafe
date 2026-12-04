@@ -2,36 +2,88 @@ import type { GrowthCase } from "./growth-cases.js";
 import { stepsOf } from "./reader-growth-cases.js";
 
 /**
- * Growth cases of YAML aliases that use each other (step 3, review round 5): each alias gave the
- * values of its node again with longer paths, so a chain of anchors that each use the one before
- * was cubic work (1000 anchors took 8 s). Past a budget linear in the document the reader now
- * refuses the document, as YAML readers refuse excessive aliasing (alias-expansion.ts).
+ * Growth cases of YAML aliases (step 3, review round 5). Each alias gave the values of its node
+ * again with its own paths, so a chain of anchors that each use the one before was cubic work,
+ * one big anchor used at every job was the anchor's size times the jobs, and anchors of two
+ * aliases each doubled at every level. A budget then refused such files, real configs among
+ * them. Now each node is read once per use class (config-documents.ts, ADR-048): the work is
+ * linear in the text and the aliases.
  */
 
 const BASE = 1000;
 const GENERATOR = "npx openapi-typescript a.yaml -o out.ts";
 
+const numbered = (size: number, line: (index: number) => string): string =>
+  Array.from({ length: size }, (_, index) => line(index)).join("");
+
 /** Anchors that each hold a list with the one before: `x2: &a2 [*a1]`. */
 const aliasChain = (size: number): Promise<number> => {
-  const anchors = Array.from(
-    { length: size },
-    (_, index) => `x${index + 1}: &a${index + 1} [*a${index}]\n`,
-  );
+  const anchors = numbered(size, (index) => `x${index + 1}: &a${index + 1} [*a${index}]\n`);
   const steps = `jobs:\n  a:\n    steps:\n      - run: ${GENERATOR}\n`;
-  return stepsOf({ ".github/workflows/x.yml": `x0: &a0 [v]\n${anchors.join("")}${steps}` });
+  return stepsOf({ ".github/workflows/x.yml": `x0: &a0 [v]\n${anchors}${steps}` });
 };
 
 /** Anchors that each merge the one before: `x2: &a2 {<<: *a1}`. */
 const mergeChain = (size: number): Promise<number> => {
-  const anchors = Array.from(
-    { length: size },
-    (_, index) => `x${index + 1}: &a${index + 1}\n  <<: *a${index}\n`,
-  );
+  const anchors = numbered(size, (index) => `x${index + 1}: &a${index + 1}\n  <<: *a${index}\n`);
   const steps = `jobs:\n  a:\n    steps:\n      - <<: *a${size}\n        run: ${GENERATOR}\n`;
-  return stepsOf({ ".github/workflows/x.yml": `x0: &a0 {run: echo}\n${anchors.join("")}${steps}` });
+  return stepsOf({ ".github/workflows/x.yml": `x0: &a0 {run: echo}\n${anchors}${steps}` });
+};
+
+/** Anchors of two aliases of the one before: the values double at each level. */
+const doublingChain = (size: number): Promise<number> => {
+  const anchors = numbered(
+    size,
+    (index) => `a${index + 1}: &a${index + 1}\n  l: *a${index}\n  r: *a${index}\n`,
+  );
+  const job = `job:\n  script:\n    - ${GENERATOR}\n`;
+  return stepsOf({ ".gitlab-ci.yml": `a0: &a0 {script: [echo]}\n${anchors}${job}` });
+};
+
+/** GitLab jobs that each merge one block of `size / 4` lines: the reviewer's `.defaults`. */
+const mergedDefaults = (size: number): Promise<number> => {
+  const lines = numbered(size / 4, (index) => `    - echo step ${index}\n`);
+  const defaults = `.defaults: &defaults\n  image: node:22\n  before_script:\n${lines}`;
+  const jobs = numbered(size, (index) => `job${index}:\n  <<: *defaults\n  stage: test\n`);
+  return stepsOf({ ".gitlab-ci.yml": `${defaults}  script:\n    - ${GENERATOR}\n${jobs}` });
+};
+
+/** Compose services that each merge one block of `size / 4` variables and a command. */
+const mergedServiceBlock = (size: number): Promise<number> => {
+  const variables = numbered(size / 4, (index) => `    V${index}: v${index}\n`);
+  const common = `x-common: &common\n  image: node:22\n  environment:\n${variables}`;
+  const services = numbered(
+    size,
+    (index) => `  s${index}:\n    <<: *common\n    container_name: s${index}\n`,
+  );
+  const text = `${common}  command: ${GENERATOR}\nservices:\n${services}`;
+  return stepsOf({ "compose.yaml": text });
+};
+
+/** One list of `size / 4` scripts that `size` jobs each use as their own script. */
+const sharedScriptList = (size: number): Promise<number> => {
+  const lines = numbered(size / 4, (index) => `  - echo ${index}\n`);
+  const jobs = numbered(size, (index) => `job${index}:\n  script: *setup\n`);
+  return stepsOf({ ".gitlab-ci.yml": `.setup: &setup\n${lines}  - ${GENERATOR}\n${jobs}` });
+};
+
+/** One list that a list holds `size` times as its items. */
+const listOfOneList = (size: number): Promise<number> => {
+  const items = numbered(size / 4, (index) => `  - a${index}\n`);
+  const uses = numbered(size, () => "    - *list\n");
+  const job = `job:\n  script:\n${uses}    - ${GENERATOR}\n`;
+  return stepsOf({ ".gitlab-ci.yml": `.list: &list\n${items}${job}` });
 };
 
 export const ALIAS_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "YAML anchors that each hold the one before": { base: BASE, run: aliasChain },
   "YAML anchors that each merge the one before": { base: BASE, run: mergeChain },
+  "YAML anchors that each use the one before twice": { base: BASE, run: doublingChain },
+  "GitLab jobs that each merge one block of lines": { base: BASE, run: mergedDefaults },
+  "Compose services that each merge one block of variables": {
+    base: BASE,
+    run: mergedServiceBlock,
+  },
+  "GitLab jobs that each use one script list": { base: BASE, run: sharedScriptList },
+  "a list that holds one aliased list many times": { base: BASE, run: listOfOneList },
 };

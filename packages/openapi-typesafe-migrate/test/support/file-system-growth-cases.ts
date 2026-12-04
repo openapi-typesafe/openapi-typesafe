@@ -2,6 +2,8 @@ import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js"
 import { usedDocumentValues } from "../../src/domain/config-documents.js";
 import { migrateDockerfile } from "../../src/domain/dockerfile-migration.js";
 import { migrateJustfile } from "../../src/domain/justfile-migration.js";
+import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
+import { DEFAULT_YAML_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 import type { GrowthCase } from "./growth-cases.js";
 import { stepsOf } from "./reader-growth-cases.js";
@@ -41,7 +43,10 @@ const stepsOfDistinctFiles = (size: number): number => {
   const steps = numbered(size, (index) => `      - run: sh f${index}.sh\n`);
   const text = `jobs:\n  a:\n    steps:\n      - run: echo ${GENERATOR}\n${steps}`;
   const read = createYamlTextReader().read(text);
-  const strings = read.kind === "read" ? usedDocumentValues(read.documents) : [];
+  const strings =
+    read.kind === "read"
+      ? usedDocumentValues(read.documents, aliasUseClass(DEFAULT_YAML_FILE))
+      : [];
   return stepCount(migrateYamlCommands(text, "ci.yml", strings));
 };
 

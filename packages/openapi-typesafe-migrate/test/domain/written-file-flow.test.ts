@@ -3,6 +3,7 @@ import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js"
 import { usedDocumentValues } from "../../src/domain/config-documents.js";
 import { migrateDockerfile } from "../../src/domain/dockerfile-migration.js";
 import { migrateJustfile } from "../../src/domain/justfile-migration.js";
+import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
 import { GITLAB_CI_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 
@@ -263,7 +264,8 @@ describe("migrateYamlCommands and the working directory of steps", () => {
     const job = steps.includes("    steps:\n") ? steps : `    steps:\n${steps}`;
     const text = `jobs:\n  a:\n${job}`;
     const read = yaml.read(text);
-    const strings = read.kind === "read" ? usedDocumentValues(read.documents) : [];
+    const strings =
+      read.kind === "read" ? usedDocumentValues(read.documents, aliasUseClass(GITLAB_CI_FILE)) : [];
     return words(migrateYamlCommands(text, "ci.yml", strings));
   };
   const write = [
@@ -313,7 +315,8 @@ describe("migrateYamlCommands and shells of no shared file system", () => {
     const script = writes("g.sh").replaceAll("\n", "\n    ");
     const text = `a:\n  script: |\n    ${script}\nb:\n  script: sh g.sh\n`;
     const read = createYamlTextReader().read(text);
-    const strings = read.kind === "read" ? usedDocumentValues(read.documents) : [];
+    const strings =
+      read.kind === "read" ? usedDocumentValues(read.documents, aliasUseClass(GITLAB_CI_FILE)) : [];
 
     expect(words(migrateYamlCommands(text, "ci.yml", strings, GITLAB_CI_FILE))).toEqual([]);
   });

@@ -1,15 +1,27 @@
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
-import { type DocumentString, documentStrings } from "../../src/domain/config-documents.js";
+import {
+  type DocumentString,
+  type DocumentValue,
+  documentStrings,
+  usedDocumentValues,
+} from "../../src/domain/config-documents.js";
 import { NO_VARIABLES } from "../../src/domain/file-variables.js";
 import { withMatrixValues, workflowMatrices } from "../../src/domain/workflow-matrix.js";
-import { GITLAB_CI_FILE } from "../../src/domain/yaml-environments.js";
+import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
+import { DEFAULT_YAML_FILE, GITLAB_CI_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 
 /** `${{ body }}`, built so that no template literal holds the text `${`. */
 const expression = (body: string): string => ["$", "{{ ", body, " }}"].join("");
 
 const yaml = createYamlTextReader();
+function usedValuesOf(text: string): DocumentValue[] {
+  const read = yaml.read(text);
+  return read.kind === "read"
+    ? usedDocumentValues(read.documents, aliasUseClass(DEFAULT_YAML_FILE))
+    : [];
+}
 function stringsOf(text: string): DocumentString[] {
   const read = yaml.read(text);
   return read.kind === "read" ? documentStrings(read.documents) : [];
@@ -59,6 +71,36 @@ describe("workflowMatrices", () => {
 
     expect(matrices(["jobs", "other", "steps"])("tool")).toEqual([]);
     expect(matrices(["on", "push"])("tool")).toEqual([]);
+  });
+
+  // A later alias of a class refers to where its values are given (ADR-048, review round 5).
+  it.each([
+    ["matrix", ["      matrix: &m", "        tool: [a, b]"], "      matrix: *m"],
+    ["strategy", ["    strategy: &s", "      matrix:", "        tool: [a, b]"], "    strategy: *s"],
+    ["key", ["      matrix:", "        tool: &t [a, b]"], "      matrix:\n        tool: *t"],
+  ])("workflowMatrices gives a job the values of an aliased %s", (kind, first, alias) => {
+    const strategy = kind === "strategy" ? [] : ["    strategy:"];
+    const text = [
+      "jobs:",
+      "  a:",
+      ...strategy,
+      ...first,
+      "  b:",
+      ...strategy,
+      ...alias.split("\n"),
+      "  c:",
+      ...strategy,
+      ...alias.split("\n"),
+      "",
+    ].join("\n");
+
+    const matrices = workflowMatrices(usedValuesOf(text));
+
+    expect(["a", "b", "c"].map((job) => matrices(["jobs", job])("tool"))).toEqual([
+      ["a", "b"],
+      ["a", "b"],
+      ["a", "b"],
+    ]);
   });
 
   it("workflowMatrices reads no `matrix` key outside the job's strategy", () => {

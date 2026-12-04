@@ -2,13 +2,16 @@ import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { healthCheckTests } from "../../src/domain/compose-healthchecks.js";
 import { type DocumentString, usedDocumentStrings } from "../../src/domain/config-documents.js";
+import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
 import { COMPOSE_FILE, DEFAULT_YAML_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 
 const yaml = createYamlTextReader();
 function stringsOf(text: string): DocumentString[] {
   const read = yaml.read(text);
-  return read.kind === "read" ? usedDocumentStrings(read.documents) : [];
+  return read.kind === "read"
+    ? usedDocumentStrings(read.documents, aliasUseClass(COMPOSE_FILE))
+    : [];
 }
 
 const service = (test: string): string =>
