@@ -1,5 +1,5 @@
 import { type FileMigration, unchanged } from "./migration-findings.js";
-import { namesOriginalPackage } from "./package-names.js";
+import { mayNameGenerator } from "./package-names.js";
 import { columnAt, lineAt } from "./text-lines.js";
 
 /**
@@ -227,11 +227,12 @@ export function ownerKey(path: DocumentPath): string | undefined {
 
 /**
  * The migration of a config that the parser could not read. A broken config that names no
- * original package is not this migration's concern; one that does is left to the user, with the
- * place where it stops being valid.
+ * original package is not this migration's concern; one that may name one, also with an escape
+ * that the parser would decode (`openapi-\x74ypescript`), is left to the user, with the place
+ * where it stops being valid.
  */
 export function unreadableConfig(text: string, offset: number | undefined): FileMigration {
-  if (!namesOriginalPackage(text)) {
+  if (!mayNameGenerator(text)) {
     return unchanged(text);
   }
   const position =
