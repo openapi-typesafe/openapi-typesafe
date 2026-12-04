@@ -1,10 +1,10 @@
 import type { FormInstruction } from "./dockerfile-entrypoints.js";
 import { isVariableInstruction } from "./dockerfile-variables.js";
+import { commandLineWords, isCommandLineShell } from "./program-shells.js";
 import { lexShell } from "./shell-lexer/shell-lexer.js";
 import type { Heredoc } from "./shell-parser/shell-ast.js";
 import { parseShell } from "./shell-parser/shell-parser.js";
 import { type EmbeddedScript, placedScript } from "./source/embedded-script.js";
-import { isCommandLineShell } from "./step-shells.js";
 import type { PlacedText } from "./word-places.js";
 
 /**
@@ -92,12 +92,12 @@ function scriptProgram({ text, isBare }: InstructionText, shell: string | undefi
     return shell;
   }
   const program = firstLine.slice(SHEBANG.length).trim();
-  return isCommandLineShell(program) ? undefined : program;
+  return isCommandLineShell(commandLineWords(program)) ? undefined : program;
 }
 
-/** The program of a `SHELL` instruction's exec form, or undefined without one. */
-const shellProgram = ({ form }: FormInstruction): string | undefined =>
-  form?.words.map((word) => word.value).join(" ");
+/** The words of a `SHELL` instruction's exec form, or undefined without one. */
+const shellWords = ({ form }: FormInstruction): string[] | undefined =>
+  form?.words.map((word) => word.value);
 
 /**
  * The program other than a shell that runs the shell forms of each instruction: what the last
@@ -109,8 +109,8 @@ function shellPrograms(instructions: readonly FormInstruction[]): (string | unde
     if (instruction.keyword === FROM_INSTRUCTION && !instruction.isTriggered) {
       program = undefined;
     } else if (instruction.keyword === SHELL_INSTRUCTION && !instruction.isTriggered) {
-      const shell = shellProgram(instruction);
-      program = shell === undefined || isCommandLineShell(shell) ? undefined : shell;
+      const words = shellWords(instruction);
+      program = words === undefined || isCommandLineShell(words) ? undefined : words.join(" ");
     }
     return program;
   });

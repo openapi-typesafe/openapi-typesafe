@@ -152,6 +152,9 @@ export const LAUNCHERS: readonly Launcher[] = [
   withOperands(["timeout"], 1, new Set(["-s", "--signal", "-k", "--kill-after"])),
   launcher(["xargs"], NONE, XARGS_OPTIONS),
   launcher(["nohup"]),
+  // `busybox sh -c` runs its applet; `nix develop -c bash -c` runs a command in a dev shell.
+  launcher(["busybox"]),
+  launcher(["nix", "develop"]),
   launcher(["sudo"], NONE, new Set(["-u", "-g"])),
   // The init programs of containers run their arguments as the container's command, so an
   // entrypoint `["tini", "--"]` gives the generator the command's flags.

@@ -1,6 +1,7 @@
 import { type Locate, type ShellTextFindings, textFindings } from "./command-migration.js";
 import type { DocumentPath, DocumentString } from "./config-documents.js";
 import { otherProgramFindings } from "./other-programs.js";
+import { commandLineWords, isCommandLineShell } from "./program-shells.js";
 
 /**
  * A CI step can name the program that runs its script: GitHub Actions `shell: python` next to
@@ -14,25 +15,6 @@ import { otherProgramFindings } from "./other-programs.js";
 const STEP_SHELL_KEY = "shell";
 /** GitHub Actions' default shell of a job or a workflow: `defaults.run.shell`. */
 const DEFAULT_SHELL_PATH: readonly string[] = ["defaults", "run", STEP_SHELL_KEY];
-/**
- * Shells whose scripts are command lines as the tool reads them: POSIX shells, PowerShell, cmd,
- * and the wrappers that run bash on Windows (`msys2 {0}` of setup-msys2, `wsl-bash {0}` of
- * setup-wsl).
- */
-const COMMAND_LINE_SHELLS: ReadonlySet<string> = new Set([
-  ...["sh", "bash", "dash", "ash", "zsh", "ksh"],
-  ...["pwsh", "powershell", "cmd"],
-  ...["msys2", "wsl-bash"],
-]);
-/** `env` runs the program after its options and assignments (`/usr/bin/env bash -e {0}`). */
-const ENV_PROGRAM = "env";
-/** The options of `env` that take the next word as their value. */
-const ENV_OPTIONS_WITH_VALUE: ReadonlySet<string> = new Set(["-u", "--unset", "-C", "--chdir"]);
-const OPTION_START = "-";
-const ASSIGNMENT = "=";
-const PATH_SEPARATOR_RE = /[/\\]/;
-const WINDOWS_EXECUTABLE_RE = /\.exe$/i;
-const WHITESPACE_RE = /\s+/;
 /** CircleCI's top-level map of executors, each of which may name a `shell`. */
 const EXECUTORS_KEY = "executors";
 /** The keys of the path of an executor's shell: `executors`, the executor name, `shell`. */
@@ -44,41 +26,6 @@ const EXECUTOR_NAME_KEY = "name";
 
 /** The `shell` of the step that a script belongs to, when it is not a shell. */
 export type StepShellOf = (value: DocumentString) => string | undefined;
-
-/** The name of a program word: `bash` of `/usr/bin/bash` and of `C:\msys64\bin\bash.exe`. */
-const programName = (word: string): string =>
-  (word.split(PATH_SEPARATOR_RE).at(-1) ?? "").replace(WINDOWS_EXECUTABLE_RE, "");
-
-/** The number of words after `env` before its program: options, their values, assignments. */
-function envPrefixLength(words: readonly string[]): number {
-  let index = 0;
-  while (index < words.length) {
-    const word = words[index] ?? "";
-    if (ENV_OPTIONS_WITH_VALUE.has(word)) {
-      index += 2;
-    } else if (word.startsWith(OPTION_START) || word.includes(ASSIGNMENT)) {
-      index += 1;
-    } else {
-      break;
-    }
-  }
-  return index;
-}
-
-/** The program of a `shell` value (`python`, `bash -e {0}`, `/usr/bin/env bash -e {0}`). */
-function shellProgram(shell: string): string {
-  const words = shell.trim().split(WHITESPACE_RE);
-  const first = programName(words[0] ?? "");
-  if (first !== ENV_PROGRAM) {
-    return first;
-  }
-  const rest = words.slice(1);
-  return programName(rest[envPrefixLength(rest)] ?? "");
-}
-
-/** Whether a `shell` value or a shebang runs a shell whose scripts the tool reads as commands. */
-export const isCommandLineShell = (shell: string): boolean =>
-  COMMAND_LINE_SHELLS.has(shellProgram(shell));
 
 /** Whether a document path ends with `keys`. */
 const endsWith = (path: DocumentPath, keys: readonly string[]): boolean =>
@@ -144,7 +91,7 @@ export function stepShells(strings: readonly DocumentString[]): StepShellOf {
     for (let depth = value.path.length - 1; depth >= 0; depth -= 1) {
       const shell = byScope.get(JSON.stringify(value.path.slice(0, depth)));
       if (shell !== undefined) {
-        return isCommandLineShell(shell) ? undefined : shell;
+        return isCommandLineShell(commandLineWords(shell)) ? undefined : shell;
       }
     }
     return undefined;

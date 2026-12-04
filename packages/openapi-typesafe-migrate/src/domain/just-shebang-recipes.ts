@@ -1,5 +1,5 @@
 import type { RecipeHeader } from "./just-recipe-parameters.js";
-import { isCommandLineShell } from "./step-shells.js";
+import { commandLineWords, isCommandLineShell } from "./program-shells.js";
 
 /**
  * The program that runs the body of each justfile recipe. A body that starts with a shebang
@@ -16,6 +16,9 @@ export interface RecipeProgram {
   readonly end: number;
   /** The offset that a step names: the shebang, else the first line of the body. */
   readonly place: number;
+  /** The words of the program, as the setting, attribute or shebang gives them. */
+  readonly words: readonly string[];
+  /** The program as a step names it: its words, joined by blanks. */
   readonly program: string;
   /** Whether the program runs the body whole (a shebang or `[script]` recipe). */
   readonly isWhole: boolean;
@@ -27,16 +30,17 @@ const SHEBANG = "#!";
 const BODY_LINE_RE = /^(?:[ \t][^\n]*|[ \t]*\r?)$/;
 /** The program of `just` when no setting names one: `sh -cu` for lines, `sh -eu` for scripts. */
 const DEFAULT_PROGRAM = "sh";
-/** `set shell := ["python3", "-c"]`: the program in group 1, quoted either way. */
-const SHELL_SETTING_RE = /^set[ \t]+shell[ \t]*:=[ \t]*\[[ \t]*["']([^"']*)["']/m;
-const INTERPRETER_SETTING_RE =
-  /^set[ \t]+script-interpreter[ \t]*:=[ \t]*\[[ \t]*["']([^"']*)["']/m;
+/** `set shell := ["python3", "-c"]`: the list of words in group 1. */
+const SHELL_SETTING_RE = /^set[ \t]+shell[ \t]*:=[ \t]*\[([^\]\n]*)\]/m;
+const INTERPRETER_SETTING_RE = /^set[ \t]+script-interpreter[ \t]*:=[ \t]*\[([^\]\n]*)\]/m;
+/** A string of a just list, quoted either way, its text in group 1 or 2. */
+const QUOTED_ITEM_RE = /"([^"]*)"|'([^']*)'/g;
 /** An attribute line above a recipe: `[script]`, `[private, script('python3')]`. */
 const ATTRIBUTE_LINE_RE = /^[ \t]*\[[^\n]*\][ \t]*\r?$/;
 /** The name of the `script` attribute at the start of an item of an attribute line. */
 const SCRIPT_NAME_RE = /[[,][ \t]*script(?![\w-])/g;
-/** The arguments of an attribute, `("python3", "-u")`, with the program in group 1. */
-const SCRIPT_ARGUMENTS_RE = /^[ \t]*\([ \t]*["']([^"']*)["'][^)]*\)$/;
+/** The arguments of an attribute, `("python3", "-u")`, in group 1. */
+const SCRIPT_ARGUMENTS_RE = /^[ \t]*\(([^)]*)\)$/;
 /** What may end an attribute item: blanks, then the next item or the end of the list. */
 const ITEM_END_RE = /[ \t]*[\],]/y;
 const ARGUMENTS_END = ")";
@@ -47,25 +51,29 @@ function endsItem(line: string, offset: number): boolean {
   return ITEM_END_RE.test(line);
 }
 
+/** The strings of a just list (`"bash", '-c'`), in order. */
+const quotedItems = (list: string): string[] =>
+  [...list.matchAll(QUOTED_ITEM_RE)].map((item) => item[1] ?? item[2] ?? "");
+
 /**
- * The `script` attribute of an attribute line: its program, `""` when it names none, undefined
- * without one. Each `)` that closes arguments is looked up once, so the scan stays linear (a
+ * The `script` attribute of an attribute line: the words of its program, none when it names
+ * none, undefined without one. Each `)` that closes arguments is looked up once, so the scan stays linear (a
  * single regular expression for the whole item backtracks on `[script(',script(',…`).
  */
-function scriptAttributeOf(line: string): string | undefined {
+function scriptAttributeOf(line: string): readonly string[] | undefined {
   SCRIPT_NAME_RE.lastIndex = 0;
   for (let name = SCRIPT_NAME_RE.exec(line); name !== null; name = SCRIPT_NAME_RE.exec(line)) {
     const after = SCRIPT_NAME_RE.lastIndex;
     if (endsItem(line, after)) {
-      return "";
+      return [];
     }
     const close = line.indexOf(ARGUMENTS_END, after);
     if (close === -1) {
       return undefined;
     }
-    const program = SCRIPT_ARGUMENTS_RE.exec(line.slice(after, close + 1))?.[1];
-    if (program !== undefined && endsItem(line, close + 1)) {
-      return program;
+    const words = quotedItems(SCRIPT_ARGUMENTS_RE.exec(line.slice(after, close + 1))?.[1] ?? "");
+    if (words.length > 0 && endsItem(line, close + 1)) {
+      return words;
     }
     SCRIPT_NAME_RE.lastIndex = close + 1;
   }
@@ -95,16 +103,16 @@ function bodyEnd(text: string, start: number): number {
  * The program of the `script` attribute of a recipe, from the attribute lines right above its
  * header: the one it names, else the interpreter setting; undefined without the attribute.
  */
-function scriptAttribute(text: string, header: RecipeHeader, interpreter: string) {
+function scriptAttribute(text: string, header: RecipeHeader, interpreter: readonly string[]) {
   for (let lineEnd = header.start - 1; text[lineEnd] === LINE_BREAK; ) {
     const lineStart = text.lastIndexOf(LINE_BREAK, lineEnd - 1) + 1;
     const line = text.slice(lineStart, lineEnd);
     if (!ATTRIBUTE_LINE_RE.test(line)) {
       return undefined;
     }
-    const program = scriptAttributeOf(line);
-    if (program !== undefined) {
-      return program === "" ? interpreter : program;
+    const words = scriptAttributeOf(line);
+    if (words !== undefined) {
+      return words.length === 0 ? interpreter : words;
     }
     lineEnd = lineStart - 1;
   }
@@ -113,14 +121,39 @@ function scriptAttribute(text: string, header: RecipeHeader, interpreter: string
 
 /** The settings of a justfile that name the programs of its recipes. */
 interface JustPrograms {
-  readonly shell: string;
-  readonly interpreter: string;
+  readonly shell: readonly string[];
+  readonly interpreter: readonly string[];
+}
+
+/** The words of a setting's list, or the default program when it sets none. */
+function settingWords(text: string, setting: RegExp): readonly string[] {
+  const words = quotedItems(setting.exec(text)?.[1] ?? "");
+  return words.length > 0 ? words : [DEFAULT_PROGRAM];
 }
 
 const justPrograms = (text: string): JustPrograms => ({
-  shell: SHELL_SETTING_RE.exec(text)?.[1] ?? DEFAULT_PROGRAM,
-  interpreter: INTERPRETER_SETTING_RE.exec(text)?.[1] ?? DEFAULT_PROGRAM,
+  shell: settingWords(text, SHELL_SETTING_RE),
+  interpreter: settingWords(text, INTERPRETER_SETTING_RE),
 });
+
+/** A recipe body and the words of its program. */
+const bodyProgram = (
+  body: RecipeBody,
+  words: readonly string[],
+  isWhole: boolean,
+): RecipeProgram => ({
+  ...body,
+  words,
+  program: words.join(" "),
+  isWhole,
+});
+
+/** The places of a recipe body: its span, and the offset that a step names. */
+interface RecipeBody {
+  readonly start: number;
+  readonly end: number;
+  readonly place: number;
+}
 
 /** The program of the recipe of a header, and its body. */
 function recipeProgram(text: string, header: RecipeHeader, programs: JustPrograms): RecipeProgram {
@@ -131,12 +164,16 @@ function recipeProgram(text: string, header: RecipeHeader, programs: JustProgram
   const place = start + body.length - body.trimStart().length;
   const script = scriptAttribute(text, header, programs.interpreter);
   if (script !== undefined) {
-    return { start, end, place, program: script, isWhole: true };
+    return bodyProgram({ start, end, place }, script, true);
   }
   if (firstLine.startsWith(SHEBANG)) {
-    return { start, end, place, program: firstLine.slice(SHEBANG.length).trim(), isWhole: true };
+    return bodyProgram(
+      { start, end, place },
+      commandLineWords(firstLine.slice(SHEBANG.length)),
+      true,
+    );
   }
-  return { start, end, place, program: programs.shell, isWhole: false };
+  return bodyProgram({ start, end, place }, programs.shell, false);
 }
 
 /** The program of each recipe of a justfile. */
@@ -150,7 +187,7 @@ export const otherProgramRecipes = (
   text: string,
   headers: readonly RecipeHeader[],
 ): RecipeProgram[] =>
-  recipePrograms(text, headers).filter((recipe) => !isCommandLineShell(recipe.program));
+  recipePrograms(text, headers).filter((recipe) => !isCommandLineShell(recipe.words));
 
 /** The bodies of the recipes of a justfile that one shell reads whole (shebang, `[script]`). */
 export const shellScriptBodies = (
@@ -158,5 +195,5 @@ export const shellScriptBodies = (
   headers: readonly RecipeHeader[],
 ): RecipeProgram[] =>
   recipePrograms(text, headers).filter(
-    (recipe) => recipe.isWhole && isCommandLineShell(recipe.program),
+    (recipe) => recipe.isWhole && isCommandLineShell(recipe.words),
   );
