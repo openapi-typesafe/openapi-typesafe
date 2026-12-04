@@ -6,6 +6,7 @@ import {
 import {
   type DocumentString,
   documentStrings,
+  type TreeList,
   type TreeMap,
   type TreeNode,
   type TreeScalar,
@@ -239,6 +240,15 @@ describe("YamlTextReader tree", () => {
     const root = rootOf("a: &anchor x\nb: *anchor\n") as TreeMap;
 
     expect(root.entries[1]?.value.kind).toBe("other");
+  });
+
+  it("read gives the tag of a list, and none for a list without one", () => {
+    const root = rootOf("a: !reference [.d, cmds]\nb: [x]\n") as TreeMap;
+
+    expect(root.entries.map((entry) => (entry.value as TreeList).tag)).toEqual([
+      "!reference",
+      undefined,
+    ]);
   });
 
   it("read allows a byte order mark", () => {

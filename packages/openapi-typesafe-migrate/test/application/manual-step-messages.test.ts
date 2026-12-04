@@ -30,6 +30,11 @@ const STEPS: readonly ManualStep[] = [
   { kind: "old-name-in-command", location: "ci.yml:4", word: "openapi-typescript" },
   { kind: "ignored-file-names-package", location: ".env:2", word: "openapi-typescript" },
   { kind: "script-not-shell", location: "ci.yml:9", shell: "python" },
+  {
+    kind: "reference-not-read",
+    location: ".gitlab-ci.yml:4",
+    reference: "!reference [.setup, script]",
+  },
   { kind: "flags-in-variable", location: "Makefile:4", variable: "$(FLAGS)", flags: ["-it"] },
   {
     kind: "variable-not-only-generator",

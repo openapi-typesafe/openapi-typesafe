@@ -99,6 +99,23 @@ const sharedStrategy = (size: number): Promise<number> => {
   return stepsOf({ ".github/workflows/x.yml": `${block}jobs:\n${jobs}` });
 };
 
+/** GitLab jobs that each reference one list of `size / 4` commands (`!reference`). */
+const sharedReference = (size: number): Promise<number> => {
+  const lines = numbered(size / 4, (index) => `    - echo ${index}\n`);
+  const jobs = numbered(size, (index) => `job${index}:\n  script: [!reference [.d, cmds]]\n`);
+  return stepsOf({ ".gitlab-ci.yml": `.d:\n  cmds:\n${lines}    - ${GENERATOR}\n${jobs}` });
+};
+
+/** GitLab references that each use the one before twice: the values double at each level. */
+const doublingReferences = (size: number): Promise<number> => {
+  const levels = numbered(
+    size,
+    (index) => `.r${index + 1}:\n  l: !reference [.r${index}]\n  r: !reference [.r${index}]\n`,
+  );
+  const job = `job:\n  script:\n    - ${GENERATOR}\n`;
+  return stepsOf({ ".gitlab-ci.yml": `.r0: {script: [echo]}\n${levels}${job}` });
+};
+
 export const ALIAS_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "YAML anchors that each hold the one before": { base: BASE, run: aliasChain },
   "YAML anchors that each merge the one before": { base: BASE, run: mergeChain },
@@ -116,4 +133,9 @@ export const ALIAS_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
     run: sharedParallelMatrix,
   },
   "GitHub jobs that each alias one strategy": { base: STEP_BASE, run: sharedStrategy },
+  "GitLab jobs that each reference one command list": { base: BASE, run: sharedReference },
+  "GitLab references that each use the one before twice": {
+    base: BASE,
+    run: doublingReferences,
+  },
 };
