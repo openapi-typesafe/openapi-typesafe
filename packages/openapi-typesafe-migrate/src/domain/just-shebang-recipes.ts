@@ -33,8 +33,44 @@ const INTERPRETER_SETTING_RE =
   /^set[ \t]+script-interpreter[ \t]*:=[ \t]*\[[ \t]*["']([^"']*)["']/m;
 /** An attribute line above a recipe: `[script]`, `[private, script('python3')]`. */
 const ATTRIBUTE_LINE_RE = /^[ \t]*\[[^\n]*\][ \t]*\r?$/;
-/** The `script` attribute of an attribute line, with its program in group 1, if it names one. */
-const SCRIPT_ATTRIBUTE_RE = /[[,][ \t]*script(?:[ \t]*\([ \t]*["']([^"']*)["'][^)]*\))?[ \t]*[\],]/;
+/** The name of the `script` attribute at the start of an item of an attribute line. */
+const SCRIPT_NAME_RE = /[[,][ \t]*script(?![\w-])/g;
+/** The arguments of an attribute, `("python3", "-u")`, with the program in group 1. */
+const SCRIPT_ARGUMENTS_RE = /^[ \t]*\([ \t]*["']([^"']*)["'][^)]*\)$/;
+/** What may end an attribute item: blanks, then the next item or the end of the list. */
+const ITEM_END_RE = /[ \t]*[\],]/y;
+const ARGUMENTS_END = ")";
+
+/** Whether an attribute item ends at `offset` of `line`. */
+function endsItem(line: string, offset: number): boolean {
+  ITEM_END_RE.lastIndex = offset;
+  return ITEM_END_RE.test(line);
+}
+
+/**
+ * The `script` attribute of an attribute line: its program, `""` when it names none, undefined
+ * without one. Each `)` that closes arguments is looked up once, so the scan stays linear (a
+ * single regular expression for the whole item backtracks on `[script(',script(',…`).
+ */
+function scriptAttributeOf(line: string): string | undefined {
+  SCRIPT_NAME_RE.lastIndex = 0;
+  for (let name = SCRIPT_NAME_RE.exec(line); name !== null; name = SCRIPT_NAME_RE.exec(line)) {
+    const after = SCRIPT_NAME_RE.lastIndex;
+    if (endsItem(line, after)) {
+      return "";
+    }
+    const close = line.indexOf(ARGUMENTS_END, after);
+    if (close === -1) {
+      return undefined;
+    }
+    const program = SCRIPT_ARGUMENTS_RE.exec(line.slice(after, close + 1))?.[1];
+    if (program !== undefined && endsItem(line, close + 1)) {
+      return program;
+    }
+    SCRIPT_NAME_RE.lastIndex = close + 1;
+  }
+  return undefined;
+}
 
 /** The offset after the line break that ends the line at `offset`, or the end of the text. */
 function nextLineStart(text: string, offset: number): number {
@@ -66,9 +102,9 @@ function scriptAttribute(text: string, header: RecipeHeader, interpreter: string
     if (!ATTRIBUTE_LINE_RE.test(line)) {
       return undefined;
     }
-    const attribute = SCRIPT_ATTRIBUTE_RE.exec(line);
-    if (attribute !== null) {
-      return attribute[1] ?? interpreter;
+    const program = scriptAttributeOf(line);
+    if (program !== undefined) {
+      return program === "" ? interpreter : program;
     }
     lineEnd = lineStart - 1;
   }

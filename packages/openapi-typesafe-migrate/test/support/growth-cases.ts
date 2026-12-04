@@ -20,6 +20,7 @@ import { OPENER_GROWTH_CASES } from "./opener-growth-cases.js";
 import { READER_GROWTH_CASES } from "./reader-growth-cases.js";
 import {
   mixedMakefileLines,
+  openScriptAttributes,
   quotedJustfileLines,
   quotedMakefileLines,
   wordsAfterUnmatchedParentheses,
@@ -373,6 +374,7 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "files of one wildcard group that read one name": { base: 2000, run: groupFilesByName },
   "quoted sh -c lines of a Makefile": { base: 500, run: quotedMakefileLines },
   "quoted sh -c lines of a justfile": { base: 500, run: quotedJustfileLines },
+  "script attributes that never end on one line": { base: 2000, run: openScriptAttributes },
   "lines with a glued name and a quoted sh -c line": { base: 250, run: mixedMakefileLines },
   "words after unmatched parentheses on one line": {
     base: 1000,

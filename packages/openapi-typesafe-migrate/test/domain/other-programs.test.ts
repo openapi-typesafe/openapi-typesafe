@@ -35,6 +35,12 @@ describe("migrateJustfile and the programs of recipes", () => {
       "justfile:4",
     ],
     ["two attributes", `[private, script('python3', '-u')]\ngen:\n    ${PYTHON}\n`, "justfile:3"],
+    ["a first attribute", `[script( "python3" ) , private]\ngen:\n    ${PYTHON}\n`, "justfile:3"],
+    [
+      "a later item after a broken one",
+      `[script('bash') x, script('python3')]\ngen:\n    ${PYTHON}\n`,
+      "justfile:3",
+    ],
   ])(
     "migrateJustfile gives a step for a recipe that %s runs in another program",
     (_, text, line) => {
@@ -48,6 +54,9 @@ describe("migrateJustfile and the programs of recipes", () => {
     ["set shell", `set shell := ["bash", "-uc"]\ngen:\n    ${GENERATOR}\n`],
     ["a [script] attribute", `[script("bash")]\ngen:\n    ${GENERATOR}\n`],
     ["an attribute that is not [script]", `[private]\ngen:\n    ${GENERATOR}\n`],
+    ["an attribute named like script", `[scripts('python3')]\ngen:\n    ${GENERATOR}\n`],
+    ["script arguments that never close", `[script('python3'] \ngen:\n    ${GENERATOR}\n`],
+    ["a quoted ) in the arguments", `[script('python3', ')')]\ngen:\n    ${GENERATOR}\n`],
   ])("migrateJustfile reads a recipe with a shell from %s as commands", (_, text) => {
     expect(just(text).text).toBe(text.replace("openapi-typescript", "openapi-typesafe"));
   });

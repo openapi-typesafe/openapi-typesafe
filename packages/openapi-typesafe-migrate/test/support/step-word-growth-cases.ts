@@ -28,6 +28,18 @@ export const quotedJustfileLines = (size: number): number => {
   return migrateJustfile(`gen:\n${lines.join("")}`, "justfile").manualSteps.length;
 };
 
+/**
+ * A recipe under one attribute line of many `script(` items that never end. One regular
+ * expression for the whole item read the rest of the line from each of them: square work that
+ * only linear-regexes.test.ts sees, as the native count stops at the end of a match. This case
+ * keeps the loop that replaced it from searching or copying the rest of the line per item.
+ */
+export const openScriptAttributes = (size: number): number => {
+  const attributes = `[${"script('a' x, ".repeat(size)}private]`;
+  return migrateJustfile(`${attributes}\ngen:\n    npx openapi-typescript a.yaml\n`, "justfile")
+    .manualSteps.length;
+};
+
 /** A Makefile whose every line has a glued name and a quoted `sh -c` line. */
 export const mixedMakefileLines = (size: number): number => {
   const line = 'foo $(B1)/openapi-typescript$(V) a.yaml && sh -c "$(B)/openapi-typescript"';
