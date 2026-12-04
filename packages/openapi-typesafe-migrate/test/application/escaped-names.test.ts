@@ -8,6 +8,9 @@ import { fileResult } from "../support/shell-fuzz-tool.js";
  * that holds one half of the name and an escape.
  */
 
+/** `${A}`, built so no template string looks like it was meant. */
+const BRACED_A = ["$", "{A}"].join("");
+
 const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
 const resultOf = (path: string, text: string) =>
   fileResult({ files: { "package.json": MANIFEST, [path]: text }, unlisted: {} }, path);
@@ -22,8 +25,35 @@ describe("mayNameGenerator", () => {
     ["an escape and no half of the name", "echo a\\tb", false],
     ["half of the name before a hole", "npx openapi-{{ v }}", true],
     ["a hole and no half of the name", "npx {{ tool }}", false],
+    ["half of the name before a variable", "npx openapi-$KIND", true],
+    ["half of the name after a variable", `npx ${BRACED_A}typescript`, true],
+    ["half of the name split by quotes", "npx 'openapi-'typescript", true],
+    ["a quote inside the other half", 'npx open"api-typescript"', true],
+    ["half of the name and a variable out of reach", `npx openapi-${"x".repeat(40)}$V`, false],
+    ["a variable on the far side of the half", "npx $V/openapi-generator", false],
   ])("mayNameGenerator reads %s", (_, text, isPossible) => {
     expect(mayNameGenerator(text)).toBe(isPossible);
+  });
+});
+
+// Round 9 of step 3: a name that the shell completes was silent everywhere, as the gate let no
+// such file in; the gate now does, and a program that may be completed to the name gets a step.
+describe("migrateProject and a name that the shell completes", () => {
+  it.each([
+    ["gen.sh", "KIND=typescript\nnpx openapi-$KIND a.yaml\n", "openapi-$KIND"],
+    ["gen.sh", `A=openapi-\nnpx ${BRACED_A}typescript a.yaml\n`, `${BRACED_A}typescript`],
+    ["gen.sh", "npx 'openapi-'typescript a.yaml\n", "'openapi-'typescript"],
+    ["gen.sh", "npx $'openapi-\\x74ypescript' a.yaml\n", "$'openapi-\\x74ypescript'"],
+    [
+      ".gitlab-ci.yml",
+      "j:\n  variables: {KIND: typescript}\n  script:\n    - npx openapi-$KIND a.yaml\n",
+      "openapi-$KIND",
+    ],
+    ["ci.yml", "note: \"npx 'openapi-'typescript a.yaml\"\n", "'openapi-'typescript"],
+  ])("migrateProject gives %s a step for %j", async (path, text, word) => {
+    const result = await resultOf(path, text);
+
+    expect(result.words).toEqual([word]);
   });
 });
 

@@ -112,6 +112,26 @@ export const WINDOWS_PREFIXES = [
   "./node_modules/.bin/",
 ];
 export const WINDOWS_SUFFIXES = ["", "", ".cmd", ".exe", "@1"];
+/**
+ * The generator's name in pieces that the shell joins: quotes, a variable's default, an escape,
+ * a line join, ANSI-C quoting. A kind of its own (`split`), so the cases of the other kinds stay
+ * the cases of the decision dumps. The last ones run another program.
+ */
+export const SPLIT_NAMES = [
+  "'openapi-'typescript",
+  '"openapi-"typescript',
+  'open"api-typescript"',
+  `openapi-\${K:-typescript}`,
+  `\${P:-openapi-}typescript`,
+  "openapi-\\typescript",
+  "openapi-\\\ntypescript",
+  "$'openapi-\\x74ypescript'",
+  "$'\\x6fpenapi-typescript'",
+  "openapi-$'typescript'",
+  "'openapi-'typescriptx",
+  `openapi-\${K:-fetch}`,
+  `openapi-\${K:-x}`,
+];
 export const LAUNCHERS = ["npx ", "npx ", "", "pnpm exec ", "chronic npx "];
 export const QUOTES = ["", "", "", "'", '"'];
 

@@ -15,6 +15,7 @@ import {
   QUOTES,
   SCRIPT_BLOCK_WRAPPERS,
   SCRIPT_LINE_WRAPPERS,
+  SPLIT_NAMES,
   WINDOWS_PREFIXES,
   WINDOWS_SUFFIXES,
 } from "./shell-grammar.js";
@@ -40,7 +41,8 @@ export type FuzzKind =
   | "just"
   | "just-shebang"
   | "dockerfile"
-  | "ci";
+  | "ci"
+  | "split";
 
 export const FUZZ_KINDS: readonly FuzzKind[] = [
   "script",
@@ -53,6 +55,7 @@ export const FUZZ_KINDS: readonly FuzzKind[] = [
   "just-shebang",
   "dockerfile",
   "ci",
+  "split",
 ];
 
 /**
@@ -100,8 +103,14 @@ function expansionPiece(random: Random, kind: FuzzKind): string {
   return random.pick(FUZZ_EXPANSIONS);
 }
 
-/** The generator word of a case, as a shell writes it (make references stay marked). */
+/**
+ * The generator word of a case, as a shell writes it (make references stay marked). A `split`
+ * case writes the name in pieces that the shell joins (ADR-048, step 3 review round 9).
+ */
 function generatorWord(random: Random, kind: FuzzKind): string {
+  if (kind === "split") {
+    return `${random.pick(FUZZ_PREFIXES)}${random.pick(SPLIT_NAMES)}${random.pick(FUZZ_SUFFIXES)}`;
+  }
   const before = expansionPiece(random, kind);
   const isWindows = WINDOWS_KINDS.has(kind);
   const body = [
@@ -237,7 +246,7 @@ interface CaseLines {
 export function caseFile(kind: FuzzKind, lines: CaseLines, isCrlf = false): FuzzCase {
   const all = [...lines.noise, lines.generator, ...lines.noise];
   const ends = (text: string): string => (isCrlf ? text.replaceAll("\n", "\r\n") : text);
-  if (kind === "script") {
+  if (kind === "script" || kind === "split") {
     const text = all.map((line) => `${line}\n`).join("");
     return { kind, path: "gen.sh", text: ends(text), scripts: [text], ...lines };
   }

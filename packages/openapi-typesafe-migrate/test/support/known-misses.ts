@@ -145,6 +145,15 @@ export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
     witness("oneshell", `(${PLAIN})`, [CONTINUED_NOISE]),
     ["oneshell"],
   ),
+  makeStep(
+    {
+      rule: "ADR-048: a half of the name glued to an expansion that may complete it gets a step",
+      // The make readers read the program word as written; the policy reads it as a glob (round 9).
+      property: SILENT_MISS,
+      generator: new RegExp(`openapi-${EXPANSION_PATTERN}|${EXPANSION_PATTERN}-?typescript\\b`),
+    },
+    witness("recipe", `npx openapi-\${K:-typescript} a.yaml -it`),
+  ),
   {
     rule: "ADR-048: a recipe under .ONESHELL is one EmbeddedScript in whole mode",
     step: 4,

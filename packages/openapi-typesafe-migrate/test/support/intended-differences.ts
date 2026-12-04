@@ -268,6 +268,7 @@ const POLICY_KINDS: ReadonlySet<string> = new Set([
   "just-shebang",
   "dockerfile",
   "ci",
+  "split",
 ]);
 /** The files of those kinds: shell scripts, justfiles, Dockerfiles and YAML (CI, Compose). */
 const POLICY_FILE_RE = /\.sh$|(?:^|\/)\.?justfile$|(?:^|\/)Dockerfile[^/]*$|\.ya?ml$/i;
