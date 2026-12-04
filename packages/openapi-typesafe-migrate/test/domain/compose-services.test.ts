@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
-import { containerServices } from "../../src/domain/compose-services.js";
+import { containerServices, fileExtensions } from "../../src/domain/compose-services.js";
 import { type DocumentValue, usedDocumentValues } from "../../src/domain/config-documents.js";
 import type { WordRename } from "../../src/domain/migration-findings.js";
 import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
@@ -356,5 +356,39 @@ describe("containerServices", () => {
     );
 
     expect([...containerServices(valuesOf(text))]).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("fileExtensions", () => {
+  it("fileExtensions names the file and the service that each extends of another file names", () => {
+    const text = lines(
+      "services:",
+      "  a: { extends: { file: common.yml, service: base } }",
+      "  b: { extends: { file: other.yml } }",
+      "  c: { extends: { service: a } }",
+      "  d: { extends: a }",
+    );
+
+    expect(fileExtensions(valuesOf(text))).toEqual([
+      { name: "a", file: "common.yml", service: "base" },
+      { name: "b", file: "other.yml", service: undefined },
+    ]);
+  });
+
+  // Only a scalar field names a file or a service; a list or a map in its place names none.
+  it("fileExtensions skips the values nested below a field of extends", () => {
+    const text = lines(
+      "services:",
+      "  a: { extends: { file: [common.yml] } }",
+      "  b: { extends: { file: { path: other.yml } } }",
+    );
+
+    expect(fileExtensions(valuesOf(text))).toEqual([]);
+  });
+
+  it("fileExtensions reads services only", () => {
+    const text = lines("x-tools:", "  a: { extends: { file: common.yml } }");
+
+    expect(fileExtensions(valuesOf(text))).toEqual([]);
   });
 });
