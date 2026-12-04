@@ -11,6 +11,11 @@ export interface WrittenCopy {
   readonly from: string;
   readonly sources: readonly string[];
   readonly destination: string;
+  /**
+   * Whether the copy keeps the folders of each source under the destination (`COPY --parents`),
+   * from the root, or from a `/./` in the source when it has one.
+   */
+  readonly keepsParents?: boolean;
 }
 
 const COPY = "COPY";
@@ -18,6 +23,8 @@ const RUN = "RUN";
 const FLAG_START = "--";
 const FROM_FLAG = "--from=";
 const MOUNT_FLAG = "--mount=";
+/** `--parents`, a boolean flag: BuildKit reads it bare or as `=true` (bflag.go). */
+const PARENTS_FLAGS: ReadonlySet<string> = new Set(["--parents", "--parents=true"]);
 const EXEC_START = "[";
 const BLANKS_RE = /[ \t\r\n]+/;
 const MOUNT_SEPARATOR = ",";
@@ -82,7 +89,13 @@ export function copyFromStage(keyword: string, text: string): WrittenCopy | unde
   if (from === undefined || destination === undefined || words.length < 2) {
     return undefined;
   }
-  return { from: from.slice(FROM_FLAG.length), sources: words.slice(0, -1), destination };
+  const keepsParents = flags.some((flag) => PARENTS_FLAGS.has(flag));
+  return {
+    from: from.slice(FROM_FLAG.length),
+    sources: words.slice(0, -1),
+    destination,
+    keepsParents,
+  };
 }
 
 /** The value of the first of `keys` that a mount's options set. */

@@ -30,6 +30,9 @@ const FROM_RE = /^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(\S+)(?:[ \t]+AS[ \t]+(\S+))?/
 /** What makes a written path not known for certain: a glob, a variable, a quote or escape. */
 const UNCERTAIN_RE = /[*?[$"'\\]/;
 const SEPARATOR = "/";
+/** The marker in a `COPY --parents` source after which its folders are kept: `/w/./a/gen.sh`. */
+const PARENTS_PIVOT = "/./";
+const LEADING_SLASHES_RE = /^\/+/;
 /** `WORKDIR path`: the path in group 1, with the blanks around it. */
 const WORKDIR_RE = /^[ \t]*WORKDIR[ \t](.*)$/is;
 const QUOTES_RE = /^(["'])(.*)\1$/s;
@@ -123,6 +126,38 @@ function certainPath(path: string, directory: PathNode | undefined, paths: PathT
 }
 
 /**
+ * The folders of a source that `COPY --parents` keeps under the destination: those after a
+ * `/./` in it, else all of them from the root (`/w/gen.sh` gives `w/gen.sh`).
+ */
+function keptPath(source: string): string {
+  const pivot = source.indexOf(PARENTS_PIVOT);
+  return pivot === -1
+    ? source.replace(LEADING_SLASHES_RE, "")
+    : source.slice(pivot + PARENTS_PIVOT.length);
+}
+
+/**
+ * One source of a copy: its path in the other stage, from the root, and where it goes. With
+ * `--parents` the source's own path goes under the destination; else the source goes to the
+ * destination, or into it as a folder for several sources or a destination ending in `/`.
+ */
+function fileCopy(
+  source: string,
+  copy: WrittenCopy,
+  destination: PathNode | undefined,
+  paths: PathTree,
+): FileCopy {
+  const sourceNode = certainPath(source, paths.root, paths);
+  if (copy.keepsParents === true) {
+    const kept = keptPath(source);
+    const target = destination === undefined ? undefined : certainPath(kept, destination, paths);
+    return { source: sourceNode, destination: target, isIntoFolder: false };
+  }
+  const isIntoFolder = copy.sources.length > 1 || copy.destination.endsWith(SEPARATOR);
+  return { source: sourceNode, destination, isIntoFolder };
+}
+
+/**
  * The copies of files of other stages that an instruction of the stage of `state` makes. The
  * sources of a copy are paths of the other stage from its root; the destination resolves
  * against the working directory of the copying stage.
@@ -141,12 +176,7 @@ function stageCopies(
       return [];
     }
     const destination = certainPath(copy.destination, state.directory, paths);
-    const isIntoFolder = copy.sources.length > 1 || copy.destination.endsWith(SEPARATOR);
-    const files = copy.sources.map((source) => ({
-      source: certainPath(source, paths.root, paths),
-      destination,
-      isIntoFolder,
-    }));
+    const files = copy.sources.map((source) => fileCopy(source, copy, destination, paths));
     if (files.every(isSamePath)) {
       stages.join(state.stage, from);
       return [];

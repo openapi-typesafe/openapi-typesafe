@@ -127,6 +127,18 @@ describe("migrateDockerfile and the paths that a copy from a stage maps", () => 
     ["a bind mount of the whole stage", "RUN --mount=from=a,target=/m sh /m/w/gen.sh\n"],
     ["a glob, which may be any file", "COPY --from=a /w/*.sh /opt/\nRUN sh /opt/x.sh\n"],
     ["a destination with a variable", "COPY --from=a /w/gen.sh $D/\nRUN sh /opt/gen.sh\n"],
+    [
+      "a copy that keeps its parents",
+      "COPY --parents --from=a /w/gen.sh /opt/\nRUN sh /opt/w/gen.sh\n",
+    ],
+    [
+      "a copy that keeps the parents after /./",
+      "COPY --parents --from=a /w/./gen.sh /opt/\nRUN sh /opt/gen.sh\n",
+    ],
+    [
+      "a folder copy that keeps its parents",
+      "COPY --from=a --parents=true /w /opt\nRUN sh /opt/w/gen.sh\n",
+    ],
     ["a mount with keys in upper case", "RUN --mount=TYPE=BIND,FROM=a,TARGET=/m sh /m/w/gen.sh\n"],
     ["a mount type in mixed case", "RUN --mount=type=Bind,from=a,target=/m sh /m/w/gen.sh\n"],
     [
@@ -160,6 +172,12 @@ describe("migrateDockerfile and the paths that a copy from a stage maps", () => 
       "the folder that several files go into",
       "COPY --from=a /w/gen.sh /w/x.sh /opt\nRUN sh /opt\n",
     ],
+    [
+      "the path without parents of a copy that keeps them",
+      "COPY --parents --from=a /w/gen.sh /opt/\nRUN sh /opt/gen.sh\n",
+    ],
+    ["the parents before /./", "COPY --parents --from=a /w/./gen.sh /opt/\nRUN sh /opt/w/gen.sh\n"],
+    ["parents turned off", "COPY --parents=false --from=a /w/gen.sh /opt/\nRUN sh /opt/w/gen.sh\n"],
     ["the folder that a path with a slash names", "COPY --from=a /w/gen.sh /opt/\nRUN sh /opt\n"],
     ["a copy of one word", "COPY --from=a /w/gen.sh\nRUN sh /w/gen.sh\n"],
     ["a copy of no paths", "COPY --from=a\nCOPY\nRUN sh /w/gen.sh\n"],
