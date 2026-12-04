@@ -1,5 +1,5 @@
 import { HEALTHCHECK_TEST_KEY } from "./compose-healthchecks.js";
-import { type AliasUseClass, ownerKey } from "./config-documents.js";
+import type { AliasUseClass, DocumentPath } from "./config-documents.js";
 import { PAIRED_KEYS } from "./paired-key-values.js";
 import { MATRIX_KEY, STRATEGY_KEY } from "./workflow-matrix.js";
 import type { YamlCommandFile } from "./yaml-environments.js";
@@ -28,12 +28,35 @@ const READ_KEYS: readonly string[] = [
 /** The top-level keys whose whole tree names included files. */
 const INCLUDE_ROOTS: ReadonlySet<string> = new Set([GITLAB_INCLUDE_KEY, TASKFILE_INCLUDES_KEY]);
 
+/**
+ * The key of a path that decides its class: the nearest key, past list indexes and the keys under
+ * it, that the readers read the values of. An alias of one value (`variables: { G: *g }`) or of a
+ * list item has the class of the map or list that holds it. A key right under a variable map is
+ * a variable's name, which never decides a class, even when it is spelled like a read key.
+ */
+function classKey(
+  path: DocumentPath,
+  keys: ReadonlySet<string>,
+  variableMaps: ReadonlySet<string>,
+): string | undefined {
+  for (let index = path.length - 1; index >= 0; index--) {
+    const key = path[index];
+    const parent = path[index - 1];
+    const isVariableName = typeof parent === "string" && variableMaps.has(parent);
+    if (typeof key === "string" && keys.has(key) && !isVariableName) {
+      return key;
+    }
+  }
+  return undefined;
+}
+
 /** The use class of an alias at a path of a file of `kind`. */
 export function aliasUseClass(kind: YamlCommandFile): AliasUseClass {
-  const keys = new Set([...kind.commandKeys, ...kind.environment.keys, ...READ_KEYS]);
+  const variableMaps = kind.environment.keys;
+  const keys = new Set([...kind.commandKeys, ...variableMaps, ...READ_KEYS]);
   return (path) => {
-    const key = ownerKey(path);
-    if (key !== undefined && keys.has(key)) {
+    const key = classKey(path, keys, variableMaps);
+    if (key !== undefined) {
       return key;
     }
     const root = path[0];
