@@ -17,12 +17,8 @@ export function sharedReadings<T>(read: (container: Container) => T): (container
   };
   return (container) => {
     const { entrypoint, command, unknown } = container;
-    const key = JSON.stringify([
-      entrypoint.key,
-      command?.key,
-      commandId(command?.strings),
-      unknown,
-    ]);
+    // The reading uses the entrypoint's key, not the command's (yaml-entrypoints.ts).
+    const key = JSON.stringify([entrypoint.key, commandId(command?.strings), unknown]);
     const readings = found.get(entrypoint.strings) ?? new Map<string, T>();
     found.set(entrypoint.strings, readings);
     const reading = readings.get(key) ?? read(container);
