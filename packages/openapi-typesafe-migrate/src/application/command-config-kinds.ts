@@ -7,7 +7,6 @@ import {
 } from "../domain/command-paths.js";
 import { migrateJsonCommands } from "../domain/json-command-migration.js";
 import { migratePreCommitHooks } from "../domain/pre-commit-migration.js";
-import { aliasUseClass } from "../domain/yaml-alias-classes.js";
 import { TASKFILE } from "../domain/yaml-environments.js";
 import { migrateYamlCommands, migrateYamlPathCommands } from "../domain/yaml-migration.js";
 import {
@@ -68,7 +67,7 @@ export const COMMAND_CONFIG_KINDS: readonly FileKind[] = [
     matches: (path) => TASKFILE_NAMES.has(baseName(path)),
     migrate: whenNamed(
       yamlConfig((context, path) => [
-        usedValuesStep(aliasUseClass(TASKFILE), (text, values) =>
+        usedValuesStep(TASKFILE, (text, values) =>
           migrateYamlCommands(text, path, values, {
             ...TASKFILE,
             outsideVariables: outsideVariablesOf(context.yamlReach, path),

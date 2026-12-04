@@ -52,6 +52,9 @@ const includeNote = (problem: IncludeProblem): string => INCLUDE_NOT_READ_NOTES[
 const SERVICE_CONFLICT_NOTE =
   "is also defined by a file that this Compose file includes, which Compose rejects, so its " +
   "container was kept: keep one of them, then run the tool again";
+const REFERENCE_NOT_READ_NOTE =
+  "runs the commands of a node that the tool cannot read (another file may hold it), so they " +
+  "were not migrated: migrate the old package names in them by hand";
 const SPLIT_FLAG_NOTE =
   "is an old flag of the generator that quotes split where it is written, so it was kept: rename";
 
@@ -136,6 +139,24 @@ function composeStepMessage(
     : `${step.location}: the service ${step.service} ${SERVICE_CONFLICT_NOTE}`;
 }
 
+/** The message of a command written as text: a pinned version, or a string that runs it. */
+function commandTextMessage(
+  step: Extract<ManualStep, { kind: "versioned-command" | "command-string" }>,
+): string {
+  return step.kind === "versioned-command"
+    ? `${step.location} runs a pinned openapi-typescript@<version>: ${PINNED_NOTE}`
+    : `line ${step.line}: ${COMMAND_STRING_NOTE} "${step.to}"`;
+}
+
+/** The message of commands the tool does not read: another program's, or an unread node's. */
+function unreadCommandsMessage(
+  step: Extract<ManualStep, { kind: "script-not-shell" | "reference-not-read" }>,
+): string {
+  return step.kind === "script-not-shell"
+    ? `${step.location}: the script runs with ${step.shell}, ${SCRIPT_NOT_SHELL_NOTE}`
+    : `${step.location}: ${step.reference} ${REFERENCE_NOT_READ_NOTE}`;
+}
+
 /** The manual steps found in commands: scripts, shell files, CI files and command strings. */
 type CommandStep = Extract<
   ManualStep,
@@ -156,6 +177,7 @@ type CommandStep = Extract<
       | "compose-include-not-read"
       | "compose-service-conflict"
       | "script-not-shell"
+      | "reference-not-read"
       | "command-string";
   }
 >;
@@ -176,6 +198,7 @@ const COMMAND_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "compose-include-not-read",
   "compose-service-conflict",
   "script-not-shell",
+  "reference-not-read",
   "command-string",
 ]);
 
@@ -185,7 +208,8 @@ export const isCommandStep = (step: ManualStep): step is CommandStep =>
 export function commandStepMessage(step: CommandStep): string {
   switch (step.kind) {
     case "versioned-command":
-      return `${step.location} runs a pinned openapi-typescript@<version>: ${PINNED_NOTE}`;
+    case "command-string":
+      return commandTextMessage(step);
     case "flags-in-variable":
       return flagsInVariableMessage(step);
     case "variable-not-only-generator":
@@ -208,9 +232,8 @@ export function commandStepMessage(step: CommandStep): string {
     case "compose-service-conflict":
       return composeStepMessage(step);
     case "script-not-shell":
-      return `${step.location}: the script runs with ${step.shell}, ${SCRIPT_NOT_SHELL_NOTE}`;
-    case "command-string":
-      return `line ${step.line}: ${COMMAND_STRING_NOTE} "${step.to}"`;
+    case "reference-not-read":
+      return unreadCommandsMessage(step);
     default:
       return assertNever(step);
   }

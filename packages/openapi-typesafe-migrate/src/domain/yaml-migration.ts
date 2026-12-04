@@ -16,6 +16,7 @@ import {
 } from "./config-documents.js";
 import type { FileVariables } from "./file-variables.js";
 import { NO_VARIABLES } from "./file-variables.js";
+import { unreadReferenceSteps } from "./gitlab-references.js";
 import { inputValues } from "./input-defaults.js";
 import { matrixVariables } from "./matrix-holes.js";
 import type { Change } from "./migration-findings.js";
@@ -28,6 +29,7 @@ import { type WorkflowDirectories, workflowDirectories } from "./workflow-direct
 import { dataStringFindings } from "./yaml-data-strings.js";
 import { containerCommands, isContainerListItem } from "./yaml-entrypoints.js";
 import {
+  type EnvironmentEntry,
   environmentEntries,
   environmentItemSteps,
   isEnvironmentItemValue as isItemValue,
@@ -187,6 +189,29 @@ const commandValuesOf = (
   ...(reading.hasServices === true ? healthCheckTests(strings).shellValues : []),
 ];
 
+/** How the commands of a file name its variables: those its maps set, and those from outside. */
+function variableReferences(
+  entries: ReadonlyMap<DocumentString, EnvironmentEntry>,
+  { environment, parameters, outsideVariables = NO_NAMES }: YamlFileReading,
+): VariableReferences {
+  const names = new Set([...[...entries.values()].map((entry) => entry.name), ...outsideVariables]);
+  return { environment, names, parameters };
+}
+
+/** The steps of a file that no shell text gives: Kubernetes `env` items, unread references. */
+const placeSteps = (
+  values: readonly DocumentValue[],
+  entries: ReadonlyMap<DocumentString, EnvironmentEntry>,
+  place: Parameters<typeof unreadReferenceSteps>[1],
+): ShellTextFindings => ({
+  edits: [],
+  changes: [],
+  manualSteps: [
+    ...environmentItemSteps(values.filter(isDocumentString), entries, place.locate),
+    ...unreadReferenceSteps(values, place),
+  ],
+});
+
 /**
  * Migrate the commands of a YAML file (CI workflows, Compose files, hook configs). Edits replace
  * words only, never the blanks between them, so they apply to the value as written even where a
@@ -199,15 +224,14 @@ export function migrateYamlCommands(
   reading: YamlFileReading = DEFAULT_YAML_FILE,
 ): CommandMigration {
   const strings = documentValues.filter(isDocumentString);
-  const { commandKeys, environment, parameters, outsideVariables = NO_NAMES } = reading;
+  const { commandKeys, environment, parameters } = reading;
   const lineOf = lineLocator(text);
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
   const shellOf = stepShells(strings);
   const values = commandValuesOf(strings, reading).filter((value) => shellOf(value) === undefined);
   const entries = environmentEntries(strings, environment);
   const defaults = parameterDefaults(strings, parameters);
-  const names = new Set([...[...entries.values()].map((entry) => entry.name), ...outsideVariables]);
-  const references = { environment, names, parameters };
+  const references = variableReferences(entries, reading);
   const inputs = inputValues(defaults);
   const links = documentValues.filter(isAliasUse);
   const variablesAt = variablesOf(documentValues, reading, { entries, links, inputs, references });
@@ -227,7 +251,7 @@ export function migrateYamlCommands(
     dataStringFindings(strings, reading, isRead, place),
     ...containers.findings,
     otherShellFindings(valuesOf(strings, commandKeys), shellOf, locate),
-    { edits: [], changes: [], manualSteps: environmentItemSteps(strings, entries, locate) },
+    placeSteps(documentValues, entries, { text, commandKeys, locate }),
   ]);
 }
 

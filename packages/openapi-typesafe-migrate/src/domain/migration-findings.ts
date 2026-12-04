@@ -202,6 +202,11 @@ export type ManualStep =
       readonly location: string;
       readonly service: string;
     }
+  /**
+   * A GitLab `!reference` in a command list whose node the tool cannot read (an included file
+   * may hold it), so the commands it gives are not known.
+   */
+  | { readonly kind: "reference-not-read"; readonly location: string; readonly reference: string }
   /** A CI step whose `shell` is a program the tool does not read (`shell: python`). */
   | { readonly kind: "script-not-shell"; readonly location: string; readonly shell: string }
   | { readonly kind: "command-string"; readonly line: number; readonly to: string }

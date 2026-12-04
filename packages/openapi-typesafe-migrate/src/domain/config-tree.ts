@@ -54,6 +54,8 @@ export interface TreeMap extends Span, Anchorable {
 export interface TreeList extends Span, Anchorable {
   readonly kind: "list";
   readonly items: readonly TreeNode[];
+  /** The YAML tag of the list, as written (`!reference`). */
+  readonly tag?: string;
 }
 
 /** A number, boolean or null in JSON, a YAML alias (with the anchor it names), an empty value. */

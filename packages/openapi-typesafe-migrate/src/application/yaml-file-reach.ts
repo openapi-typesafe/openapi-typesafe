@@ -1,12 +1,8 @@
 import { mayBeApiDescription } from "../domain/api-descriptions.js";
-import {
-  type DocumentString,
-  usedDocumentStrings,
-  usedDocumentValues,
-} from "../domain/config-documents.js";
+import { type DocumentString, isDocumentString } from "../domain/config-documents.js";
 import { gitlabIncludedPaths } from "../domain/gitlab-include-patterns.js";
 import { namesOriginalPackage } from "../domain/package-names.js";
-import { aliasUseClass } from "../domain/yaml-alias-classes.js";
+import { yamlDocumentValues } from "../domain/yaml-alias-classes.js";
 import {
   COMPOSE_FILE,
   DEFAULT_YAML_FILE,
@@ -89,7 +85,8 @@ function stringsOf(
   { readers }: ReachDependencies,
 ): DocumentString[] {
   const parsed = text === undefined ? undefined : readers.yaml.read(text);
-  return parsed?.kind === "read" ? usedDocumentStrings(parsed.documents, aliasUseClass(kind)) : [];
+  const values = parsed?.kind === "read" ? yamlDocumentValues(parsed.documents, kind) : [];
+  return values.filter(isDocumentString);
 }
 
 /** A top-level `include`, or an `extends` of a service, which may name another file. */
@@ -102,8 +99,7 @@ function composeSource(paths: readonly string[], dependencies: ReachDependencies
     valuesOf: async (path) => {
       const text = await textOf(path, dependencies);
       const parsed = text === undefined ? undefined : dependencies.readers.yaml.read(text);
-      const classOf = aliasUseClass(COMPOSE_FILE);
-      return parsed?.kind === "read" ? usedDocumentValues(parsed.documents, classOf) : [];
+      return parsed?.kind === "read" ? yamlDocumentValues(parsed.documents, COMPOSE_FILE) : [];
     },
     mayLink: async (path) => LINK_KEY_RE.test((await textOf(path, dependencies)) ?? ""),
   };

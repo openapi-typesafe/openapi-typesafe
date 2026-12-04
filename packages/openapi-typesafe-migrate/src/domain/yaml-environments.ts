@@ -1,5 +1,7 @@
 import { withoutDollarEscapes } from "./compose-dollar-escapes.js";
+import type { DocumentReferences } from "./config-documents.js";
 import { GITLAB_MATRIX } from "./gitlab-matrix.js";
+import { GITLAB_REFERENCES } from "./gitlab-references.js";
 import type { MatrixFormat } from "./matrix-holes.js";
 import type { Span } from "./source/span.js";
 import { WORKFLOW_MATRIX } from "./workflow-matrix.js";
@@ -60,6 +62,8 @@ export interface YamlCommandFile {
   readonly hasServices?: boolean;
   /** How a job sets a matrix and its commands read the values (job-matrices.ts). */
   readonly jobMatrix?: MatrixFormat;
+  /** The lists that refer to other nodes of the file (GitLab `!reference`). */
+  readonly references?: DocumentReferences;
 }
 
 export const ENV_KEY = "env";
@@ -91,6 +95,7 @@ export const GITLAB_CI_FILE: YamlCommandFile = {
   parameters: GITLAB_INPUTS,
   includes: GITLAB_INCLUDES,
   jobMatrix: GITLAB_MATRIX,
+  references: GITLAB_REFERENCES,
 };
 
 const CI_ENVIRONMENT: YamlEnvironment = { ...PLAIN, keys: new Set([ENV_KEY, ENVIRONMENT_KEY]) };

@@ -1,5 +1,11 @@
 import { HEALTHCHECK_TEST_KEY } from "./compose-healthchecks.js";
-import type { AliasUseClass, DocumentPath } from "./config-documents.js";
+import {
+  type AliasUseClass,
+  type DocumentPath,
+  type DocumentValue,
+  type TreeNode,
+  usedDocumentValues,
+} from "./config-documents.js";
 import { PAIRED_KEYS } from "./paired-key-values.js";
 import type { YamlCommandFile } from "./yaml-environments.js";
 import { AZURE_TEMPLATE_KEY, GITLAB_INCLUDE_KEY, TASKFILE_INCLUDES_KEY } from "./yaml-includes.js";
@@ -59,3 +65,9 @@ export function aliasUseClass(kind: YamlCommandFile): AliasUseClass {
       : OTHER_CLASS;
   };
 }
+
+/** The values of a YAML file of `kind` where they are used, its aliases and references followed. */
+export const yamlDocumentValues = (
+  documents: readonly TreeNode[],
+  kind: YamlCommandFile,
+): DocumentValue[] => usedDocumentValues(documents, aliasUseClass(kind), kind.references);
