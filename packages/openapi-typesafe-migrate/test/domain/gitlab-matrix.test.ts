@@ -111,6 +111,17 @@ describe("migrateYamlCommands and a GitLab matrix variable", () => {
     ]);
   });
 
+  // A variable the matrix does not list is the shell's to expand, so the word keeps it: the
+  // matrix value still makes the program the generator (`openapi-typescript@$VER`).
+  it("migrateYamlCommands keeps a variable the matrix does not list in a matrix word", () => {
+    const word = `${BRACED}@$VER`;
+    const text = job(["- TOOL: [openapi-typescript]"], `npx ${word} a.yaml`);
+
+    expect(migrate(text).manualSteps).toEqual([
+      { kind: OLD_NAME, location: ".gitlab-ci.yml:6", word },
+    ]);
+  });
+
   // A matrix value gives the job the variable, so it is read before a variable of the job.
   it("migrateYamlCommands reads a matrix variable before a job variable of that name", () => {
     const text = lines(

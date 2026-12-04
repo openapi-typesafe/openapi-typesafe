@@ -49,6 +49,12 @@ describe("migrateYamlCommands and data strings", () => {
     expect(migrate(text).manualSteps).toEqual([step(1, "openapi-\\x74ypescript")]);
   });
 
+  it("migrateYamlCommands gives one step for a data string that two places use", () => {
+    const text = lines('.x: &a "npx openapi-typescript a.yaml"', "include:", "  - local: *a");
+
+    expect(migrate(text, GITLAB_CI_FILE).manualSteps).toEqual([step(1)]);
+  });
+
   it.each([
     [
       "a matrix value",
