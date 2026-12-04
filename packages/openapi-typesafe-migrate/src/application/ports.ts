@@ -78,6 +78,15 @@ export interface CallbackRewriter {
 }
 
 /**
+ * A source file that nests deeper than the parser can read (thousands of parentheses), which
+ * the parser of a CallbackRewriter or a SourceStringScanner throws in place of its stack
+ * overflow, so the file gets a manual step and the other files are still migrated.
+ */
+export class SourceTooDeepError extends Error {
+  override readonly name = "SourceTooDeepError";
+}
+
+/**
  * Finds the string literals of a source file and tells which of them are module specifiers, so
  * the migration renames a package where code imports it and nowhere else. Needs a parser.
  */

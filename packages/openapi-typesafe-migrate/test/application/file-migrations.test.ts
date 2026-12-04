@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createJsonTextReader } from "../../src/adapters/json-text/json-text.js";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { fileMigrationFor } from "../../src/application/file-migrations.js";
+import { SourceTooDeepError } from "../../src/application/ports.js";
 import { NO_YAML_REACH } from "../../src/application/yaml-file-reach.js";
 import { NO_CATALOG_PLAN } from "../../src/domain/catalog-plan.js";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
@@ -300,5 +301,40 @@ describe("fileMigrationFor", () => {
     const migrate = fileMigrationFor(path);
 
     expect(migrate?.(text, path, context).text).toContain("npx openapi-typesafe");
+  });
+});
+
+describe("fileMigrationFor and a source file too deep for the parser", () => {
+  const tooDeep = {
+    scan: (): never => {
+      throw new SourceTooDeepError("deep.ts");
+    },
+  };
+
+  it("fileMigrationFor gives a source file that names an old package a step to migrate by hand", () => {
+    const text = 'import "openapi-fetch";';
+
+    const migration = fileMigrationFor("deep.ts")?.(text, "deep.ts", {
+      ...context,
+      scanner: tooDeep,
+    });
+
+    expect(migration).toEqual({
+      text,
+      changes: [],
+      manualSteps: [{ kind: "config-unreadable", position: undefined }],
+    });
+  });
+
+  it("fileMigrationFor keeps another error of the parser", () => {
+    const broken = {
+      scan: (): never => {
+        throw new TypeError("broken");
+      },
+    };
+
+    expect(() => fileMigrationFor("a.ts")?.("x", "a.ts", { ...context, scanner: broken })).toThrow(
+      TypeError,
+    );
   });
 });

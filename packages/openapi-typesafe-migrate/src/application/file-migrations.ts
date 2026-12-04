@@ -1,6 +1,7 @@
 import { isApiDescription } from "../domain/api-descriptions.js";
 import { DENO_TASK_PATHS, MANIFEST_COMMAND_PATHS } from "../domain/command-paths.js";
 import { commandStringSteps } from "../domain/command-strings.js";
+import { unreadableConfig } from "../domain/config-documents.js";
 import { localPackagesFor, undeclaredImportSteps } from "../domain/declared-packages.js";
 import { migrateDockerfile } from "../domain/dockerfile-migration.js";
 import { migrateImportMap } from "../domain/import-map-migration.js";
@@ -44,6 +45,7 @@ import {
   yamlConfig,
 } from "./config-steps.js";
 import { type NamedImportMaps, NO_NAMED_IMPORT_MAPS } from "./named-import-maps.js";
+import { SourceTooDeepError } from "./ports.js";
 import {
   baseName,
   DENO_CONFIG_FILES,
@@ -75,8 +77,20 @@ const isHuskyHook = (path: string): boolean =>
 const isDependabotConfig = (path: string): boolean =>
   [...DEPENDABOT_FILES].some((file) => path === file || path.endsWith(`/${file}`));
 
-/** Module specifiers and `transform` callbacks are migrated; command strings are reported. */
+/** A source file, or a manual step for one that nests too deep for the parser. */
 function migrateSource(text: string, path: string, context: MigrationContext): FileMigration {
+  try {
+    return migrateParsedSource(text, path, context);
+  } catch (error) {
+    if (error instanceof SourceTooDeepError) {
+      return unreadableConfig(text, undefined);
+    }
+    throw error;
+  }
+}
+
+/** Module specifiers and `transform` callbacks are migrated; command strings are reported. */
+function migrateParsedSource(text: string, path: string, context: MigrationContext): FileMigration {
   const strings = context.scanner.scan(text, path);
   const kept = localPackagesFor(context.manifests, path);
   const migrated = chain(migrateModuleSpecifiers(text, strings, context.version, kept), (renamed) =>
