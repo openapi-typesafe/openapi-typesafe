@@ -80,49 +80,58 @@ function dockerStages(instructions: readonly FormInstruction[]): Stage[] {
   return stages;
 }
 
-/** The stage that `FROM` names by name or by number, among the stages before `index`. */
-function baseStage(stages: readonly Stage[], index: number): number {
-  const base = stages[index]?.base.toLowerCase();
-  return stages.findIndex((stage, at) => at < index && (stage.name === base || `${at}` === base));
-}
-
-/** The entrypoint a stage runs: its own, or the one an image built from its base starts with. */
-function entrypointOf(stages: readonly Stage[], index: number): Instruction | undefined {
-  const own = stages[index]?.entrypoint;
-  const base = baseStage(stages, index);
-  return own ?? (base === -1 ? undefined : childStart(stages, base).entrypoint);
-}
-
 /**
- * The command a stage gives its entrypoint anew: its own, or the one a trigger of its base set.
- * The command inherited from the base itself is paired in the base, with the same entrypoint or
- * none (an entrypoint the stage sets drops it).
+ * The index of the stage that each stage's `FROM` names by name or by number among the stages
+ * before it, or -1: one pass, with the names seen so far (the first stage of a name wins).
  */
-function commandOf(stages: readonly Stage[], index: number): Instruction | undefined {
-  const own = stages[index]?.command;
-  const base = baseStage(stages, index);
-  return own ?? (base === -1 ? undefined : childStart(stages, base).command);
+function baseStages(stages: readonly Stage[]): number[] {
+  const seen = new Map<string, number>();
+  return stages.map((stage, index) => {
+    const base = seen.get(stage.base.toLowerCase()) ?? -1;
+    seen.set(`${index}`, index);
+    if (stage.name !== undefined && !seen.has(stage.name)) {
+      seen.set(stage.name, index);
+    }
+    return base;
+  });
 }
 
 /** What an image built from a stage starts with once the stage's triggers ran. */
 interface ChildStart {
   readonly entrypoint: Instruction | undefined;
-  /** The last command a trigger set, which no entrypoint drops (see the comment above). */
+  /** The last command a trigger set, which no entrypoint drops (see `stageStarts`). */
   readonly command: Instruction | undefined;
 }
 
+/** What a stage runs: its entrypoint and the command it gives it anew, and its child's start. */
+interface StageStart {
+  readonly entrypoint: Instruction | undefined;
+  readonly command: Instruction | undefined;
+  readonly child: ChildStart;
+}
+
 /**
- * What an image built from the stage at `index` starts with: the last triggered entrypoint, else
- * the stage's own, and the last triggered command in any order. The stage's own command is
- * paired in the stage, so only a triggered command can pair anew.
+ * What each stage runs, in order, as a base comes before the stages built from it. A stage runs
+ * its own entrypoint, else the one an image built from its base starts with. It gives anew its
+ * own command, or one that a trigger of its base set: the command inherited from the base itself
+ * is paired in the base, with the same entrypoint or none (an entrypoint the stage sets drops
+ * it). An image built from a stage starts with the last triggered entrypoint, else the stage's
+ * own, and the last triggered command.
  */
-function childStart(stages: readonly Stage[], index: number): ChildStart {
-  const triggers = stages[index]?.triggers ?? [];
-  return {
-    entrypoint:
-      triggers.findLast(({ isEntrypoint }) => isEntrypoint) ?? entrypointOf(stages, index),
-    command: triggers.findLast(({ isEntrypoint }) => !isEntrypoint),
-  };
+function stageStarts(stages: readonly Stage[]): StageStart[] {
+  const bases = baseStages(stages);
+  const starts: StageStart[] = [];
+  for (const [index, stage] of stages.entries()) {
+    const base = starts[bases[index] ?? -1]?.child;
+    const entrypoint = stage.entrypoint ?? base?.entrypoint;
+    const triggered = stage.triggers.findLast(({ isEntrypoint }) => isEntrypoint);
+    const child = {
+      entrypoint: triggered ?? entrypoint,
+      command: stage.triggers.findLast(({ isEntrypoint }) => !isEntrypoint),
+    };
+    starts.push({ entrypoint, command: stage.command ?? base?.command, child });
+  }
+  return starts;
 }
 
 /** An exec-form entrypoint of a stage and the exec-form command that it gets as arguments. */
@@ -146,10 +155,9 @@ const execPair = (pair: {
  * that the stage's triggers give an image built from it.
  */
 export function entrypointPairs(instructions: readonly FormInstruction[]): ExecPair[] {
-  const stages = dockerStages(instructions);
-  return stages.flatMap((_, index) => [
-    ...execPair({ entrypoint: entrypointOf(stages, index), command: commandOf(stages, index) }),
-    ...execPair(childStart(stages, index)),
+  return stageStarts(dockerStages(instructions)).flatMap((start) => [
+    ...execPair(start),
+    ...execPair(start.child),
   ]);
 }
 
