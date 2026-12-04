@@ -42,9 +42,11 @@ describe("workflowMatrices", () => {
     );
     const matrix = workflowMatrices(stringsOf(text))(["jobs", "gen", "steps", 0, "run"]);
 
-    expect([matrix("tool"), matrix("one"), matrix("dynamic")]).toEqual([
+    // An `exclude` only takes combinations away: it is no key and adds no value.
+    expect([matrix("tool"), matrix("one"), matrix("dynamic"), matrix("exclude")]).toEqual([
       ["a", "b", "d"],
       ["c"],
+      [],
       [],
     ]);
   });

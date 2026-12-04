@@ -369,6 +369,33 @@ describe("migrateJustfile and recipe lines", () => {
   });
 });
 
+describe("migrateJustfile and the prefixes, ends and indent of lines", () => {
+  const renamedIn = (text: string) =>
+    migrateJustfile(text, "justfile").text ===
+    text.replace("openapi-typescript", "openapi-typesafe");
+
+  it.each([
+    ["a `-` prefix", "    -if true; then npx openapi-typescript a.yaml; fi"],
+    ["an `@-` prefix", "    @-if true; then npx openapi-typescript a.yaml; fi"],
+    ["a line after one that ends in `\\\\`", "    echo a\\\\\n    npx openapi-typescript a.yaml"],
+  ])("migrateJustfile reads a recipe line after %s", (_, body) => {
+    expect(renamedIn(`gen:\n${body}\n`)).toBe(true);
+  });
+
+  it("migrateJustfile takes the indent off a shebang body, so an indented delimiter closes", () => {
+    const text = lines(
+      "gen:",
+      "    #!/usr/bin/env bash",
+      "    cat <<EOF > notes.txt",
+      "    data",
+      "    EOF",
+      "    npx openapi-typescript a.yaml",
+    );
+
+    expect(renamedIn(text)).toBe(true);
+  });
+});
+
 describe("migrateJustfile and holes in nested text", () => {
   const RUN_ARRAY = ["$", "{A[@]}"].join("");
 

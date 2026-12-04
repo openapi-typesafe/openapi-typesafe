@@ -1,4 +1,5 @@
 import type { JustLiteral } from "./just-expressions.js";
+import { isContinuedLine } from "./line-continuations.js";
 import {
   type EmbeddedScript,
   EmbeddedScriptBuilder,
@@ -28,23 +29,12 @@ export interface JustTexts {
 const LINE_FEED = "\n";
 const BLANKS = new Set([" ", "\t"]);
 const RECIPE_PREFIXES = new Set(["@", "-"]);
-const BACKSLASH = "\\";
 const CARRIAGE_RETURN = "\r";
 
 /** The end of the line that starts at `start`, before its line feed, or the end of `end`. */
 function lineEndFrom(text: string, start: number, end: number): number {
   const at = text.indexOf(LINE_FEED, start);
   return at === -1 || at > end ? end : at;
-}
-
-/** Whether a line continues on the next one: an odd run of `\` before its line break. */
-function isContinued(text: string, start: number, end: number): boolean {
-  let count = 0;
-  const last = text[end - 1] === CARRIAGE_RETURN ? end - 2 : end - 1;
-  for (let at = last; at >= start && text[at] === BACKSLASH; at--) {
-    count++;
-  }
-  return count % 2 === 1;
 }
 
 /** The offset after the characters of `set` from `start` on, up to `end`. */
@@ -73,7 +63,7 @@ function recipeLines(text: string, span: Span, holes: readonly SourceHole[]): Em
     if (end < span.end) {
       builder.copy(end, end + 1);
     }
-    isLogicalStart = !isContinued(text, start, end);
+    isLogicalStart = !isContinuedLine(text, start, end);
     start = end + 1;
   }
   return builder.build("line");

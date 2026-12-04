@@ -1,5 +1,8 @@
 import type { FormInstruction } from "./dockerfile-entrypoints.js";
 import { isVariableInstruction } from "./dockerfile-variables.js";
+import { lexShell } from "./shell-lexer/shell-lexer.js";
+import type { Heredoc } from "./shell-parser/shell-ast.js";
+import { parseShell } from "./shell-parser/shell-parser.js";
 import { type EmbeddedScript, placedScript } from "./source/embedded-script.js";
 import { isCommandLineShell } from "./step-shells.js";
 import type { PlacedText } from "./word-places.js";
@@ -27,12 +30,7 @@ const FROM_INSTRUCTION = "FROM";
 /** The keyword and, for `RUN`, its flags (`--mount=type=cache,target=/root/.npm`). */
 const COMMAND_HEAD_RE = /^[ \t]*\S+(?:[ \t]+--\S+)*[ \t]*/;
 const KEYWORD_HEAD_RE = /^[ \t]*\S+[ \t]*/;
-/** A bare here-document: `<<EOF`, `<<-"EOF"`, and nothing else on its line. */
-const BARE_HEREDOC_RE = /^<<-?[ \t]*(["']?)([^\s"'<>|&;()]+)\1[ \t]*\r?\n/;
 const LINE_FEED = "\n";
-const CARRIAGE_RETURN_RE = /\r$/;
-/** The tabs that `<<-` takes off the start of each line, the delimiter's too. */
-const LEADING_TABS_RE = /^\t+/;
 
 /** The part of a placed text from `start` to `end`. */
 const slicePlaced = ({ text, offsets }: PlacedText, start: number, end = text.length) => ({
@@ -41,30 +39,29 @@ const slicePlaced = ({ text, offsets }: PlacedText, start: number, end = text.le
 });
 
 /**
- * The body of a bare here-document that starts `rest`: the lines after its first line up to
- * the line that is its delimiter (with its tabs under `<<-`), or undefined when it is no bare one.
+ * The here-document of a bare `RUN <<EOF`: a script whose only command is a redirection that
+ * opens one, with nothing else on its line (`RUN <<EOF bash` gives the body to `bash`).
+ */
+function bareHeredoc(text: string): Heredoc | undefined {
+  const { body } = parseShell(text, lexShell({ text }).tokens);
+  const [list] = body;
+  const command = list?.pipelines.length === 1 ? list.pipelines[0]?.commands : undefined;
+  const [simple] = body.length === 1 && command?.length === 1 ? command : [];
+  const isBare = simple?.kind === "simple" && simple.words.length === 0;
+  return isBare && simple.redirects.length === 1 ? simple.redirects[0]?.heredoc : undefined;
+}
+
+/**
+ * The body of a bare here-document that starts `rest`, as the lexer finds it (to the end of
+ * the text when no delimiter line closes it), or undefined when it is no bare one.
  */
 function bareHeredocBody(rest: PlacedText): PlacedText | undefined {
-  const match = BARE_HEREDOC_RE.exec(rest.text);
-  if (match === null) {
+  const heredoc = bareHeredoc(rest.text);
+  if (heredoc === undefined) {
     return undefined;
   }
-  const delimiter = match[2] as string;
-  const bodyStart = match[0].length;
-  let end = bodyStart;
-  while (end < rest.text.length) {
-    const lineEnd = rest.text.indexOf(LINE_FEED, end);
-    const stop = lineEnd === -1 ? rest.text.length : lineEnd;
-    const line = rest.text
-      .slice(end, stop)
-      .replace(CARRIAGE_RETURN_RE, "")
-      .replace(LEADING_TABS_RE, "");
-    if (line === delimiter) {
-      break;
-    }
-    end = stop + 1;
-  }
-  return slicePlaced(rest, bodyStart, Math.min(end, rest.text.length));
+  // The body starts on the line after `<<EOF`, the first line of a bare one.
+  return slicePlaced(rest, rest.text.indexOf(LINE_FEED) + 1, heredoc.body?.end);
 }
 
 /** The shell text of a shell-form instruction: after its keyword, or all of it for another one. */

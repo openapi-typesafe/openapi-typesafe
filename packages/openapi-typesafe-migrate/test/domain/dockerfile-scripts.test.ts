@@ -65,4 +65,60 @@ describe("migrateDockerfile and the shell text of instructions", () => {
 
     expect(migrate(text).text).toBe(renamed(text));
   });
+
+  it("migrateDockerfile closes a bare <<- body at its tab-indented delimiter", () => {
+    const text = lines(
+      "FROM node:22",
+      "RUN <<-EOF",
+      "\techo a",
+      "\tEOF",
+      "RUN npx openapi-typescript a.yaml -it",
+    );
+
+    expect(migrate(text).text).toBe(renamed(text));
+  });
+
+  it("migrateDockerfile reads a RUN <<EOF with a command on its line as a shell form", () => {
+    const text = lines(
+      "FROM node:22",
+      "RUN <<EOF bash",
+      "npx openapi-typescript a.yaml -it",
+      "EOF",
+    );
+
+    expect(migrate(text).text).toBe(renamed(text));
+  });
+
+  it("migrateDockerfile gives a step for a body that a program on the RUN line reads", () => {
+    const text = lines("FROM node:22", "RUN <<EOF python3", "npx openapi-typescript a.yaml", "EOF");
+
+    const migrated = migrate(text);
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps.map(({ kind }) => kind)).toEqual(["old-name-in-command"]);
+  });
+
+  it("migrateDockerfile reads a RUN <<EOF with a command after `;` as a shell form", () => {
+    const text = lines(
+      "FROM node:22",
+      "RUN <<EOF; npx openapi-typescript a.yaml -it",
+      "echo x",
+      "EOF",
+    );
+
+    expect(migrate(text).text).toBe(renamed(text));
+  });
+
+  it("migrateDockerfile keeps a bare << body open at a tab-indented delimiter", () => {
+    // Only `<<-` takes tabs off the delimiter line, so `\tEOF` is a body line of `<<`.
+    const text = lines(
+      "FROM node:22",
+      "RUN <<EOF",
+      "\tEOF",
+      "npx openapi-typescript a.yaml -it",
+      "EOF",
+    );
+
+    expect(migrate(text).text).toBe(renamed(text));
+  });
 });

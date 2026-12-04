@@ -1,5 +1,6 @@
 import type { Finding, Locate } from "../argument-findings.js";
 import type { FileVariables, VariableProgramUse } from "../file-variables.js";
+import { isContinuedLine } from "../line-continuations.js";
 import type { ManualStep } from "../migration-findings.js";
 import type { EmbeddedScript } from "../source/embedded-script.js";
 import {
@@ -35,27 +36,17 @@ export interface EmbeddedRead {
 
 const LINE_FEED = "\n";
 const CARRIAGE_RETURN = "\r";
-const BACKSLASH = "\\";
 
 /** The end of the line whose line feed is at `at`: before a CR of a CR LF. */
 const lineEnd = (text: string, at: number): number =>
   text[at - 1] === CARRIAGE_RETURN ? at - 1 : at;
-
-/** Whether the line feed at `at` ends a logical line: no unescaped `\` continues it. */
-function endsLogicalLine(text: string, at: number): boolean {
-  let count = 0;
-  for (let before = lineEnd(text, at) - 1; before >= 0 && text[before] === BACKSLASH; before--) {
-    count++;
-  }
-  return count % 2 === 0;
-}
 
 /** The spans of the logical lines of a text, without their line breaks. */
 function logicalLines(text: string): Span[] {
   const lines: Span[] = [];
   let start = 0;
   for (let at = text.indexOf(LINE_FEED); at !== -1; at = text.indexOf(LINE_FEED, at + 1)) {
-    if (endsLogicalLine(text, at)) {
+    if (!isContinuedLine(text, start, at)) {
       lines.push({ start, end: lineEnd(text, at) });
       start = at + 1;
     }

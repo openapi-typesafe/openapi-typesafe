@@ -99,6 +99,8 @@ describe("splitWordsCharacters", () => {
     ["a $HOME `x` *.ts", ["a", "$HOME", "`x`", "*.ts"]],
     ["a 'b $c' \"d $e\"", ["a", "b $c", "d $e"]],
     ['a b\\ c "d\\"e"', ["a", "b c", 'd"e']],
+    // A `\` in single quotes is a character: the next quote closes them.
+    ["'a\\' ;b", ["a\\", ";b"]],
   ])("splitWordsCharacters splits %s as a shell does, with no operators", (text, words) => {
     expect(split(text)).toEqual(words);
   });
