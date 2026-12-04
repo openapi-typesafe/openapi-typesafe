@@ -23,25 +23,75 @@ export function namesOriginalPackage(text: string): boolean {
 
 /**
  * What can complete the generator's name where the file writes only part of it: an escape that
- * a JSON or YAML scalar decodes (`openapi-\x74ypescript`, `openapi\u002dtypescript`, an escaped
- * YAML line break), or a hole that a tool fills (`openapi-${{ matrix.v }}`, `openapi-{{v}}`).
+ * a JSON or YAML scalar or a shell decodes (`openapi-\x74ypescript`, `$'\x74'`, a line join),
+ * a variable or a hole that a tool fills (`openapi-$KIND`, `${A}typescript`,
+ * `openapi-${{ matrix.v }}`, `openapi-{{v}}`, `openapi-$(V)`), or a quote that the shell
+ * removes (`'openapi-'typescript`, `open"api-typescript"`).
  */
-const NAME_COMPLETERS = ["\\", "{{"] as const;
-/** The halves of the generator's name, one of which such a file still writes. */
-const GENERATOR_HALVES = ["openapi-", "typescript"] as const;
+const NAME_COMPLETERS: ReadonlySet<string> = new Set([
+  "\\",
+  "$",
+  "{",
+  "}",
+  "(",
+  ")",
+  "'",
+  '"',
+  "`",
+]);
+/**
+ * How far from a half of the name a completer may be: the other half, written with an escape
+ * in each of its characters (`\x6f` is four), fits in it. A constant, so the check stays linear.
+ */
+const COMPLETER_REACH = 32;
+
+/** A half of the generator's name, and on which side of it the other half is. */
+interface GeneratorHalf {
+  readonly text: string;
+  readonly isOtherAfter: boolean;
+}
+
+const GENERATOR_HALVES: readonly GeneratorHalf[] = [
+  { text: "openapi-", isOtherAfter: true },
+  { text: "typescript", isOtherAfter: false },
+];
+
+/** Whether `text` holds a completer from `start` to `end`. */
+function holdsCompleter(text: string, start: number, end: number): boolean {
+  for (let at = Math.max(0, start); at < Math.min(text.length, end); at += 1) {
+    if (NAME_COMPLETERS.has(text[at] as string)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Whether a half of the generator's name has a completer within reach on its other side. */
+function namesCompletedHalf(text: string, half: GeneratorHalf): boolean {
+  for (let at = text.indexOf(half.text); at !== -1; at = text.indexOf(half.text, at + 1)) {
+    const end = at + half.text.length;
+    const isNear = half.isOtherAfter
+      ? holdsCompleter(text, end, end + COMPLETER_REACH)
+      : holdsCompleter(text, at - COMPLETER_REACH, at);
+    if (isNear) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
- * Whether the commands of `text` may name the generator: as written, or in part with an escape
- * or a hole that can complete it, which leaves one half of the name in the text. Each check is
- * linear. A name with an escape in each half is not found (migrate-reader.md).
+ * Whether the commands of `text` may name the generator: as written, or as one half of the name
+ * with something that can complete it within reach on the side of the other half. The work is
+ * the length of the text times a constant. A name with an escape in each half is not found
+ * (migrate-reader.md); every file this lets through is read by the normal path, which decides.
  */
 export const mayNameGenerator = (text: string): boolean =>
-  namesOriginalPackage(text) ||
-  (NAME_COMPLETERS.some((completer) => text.includes(completer)) && namesGeneratorPart(text));
+  namesOriginalPackage(text) || GENERATOR_HALVES.some((half) => namesCompletedHalf(text, half));
 
 /** Whether `text` holds a half of the generator's name, which other text can complete. */
 export const namesGeneratorPart = (text: string): boolean =>
-  GENERATOR_HALVES.some((half) => text.includes(half));
+  GENERATOR_HALVES.some((half) => text.includes(half.text));
 
 /** The generator's command, as package.json scripts and shell lines run it. */
 export const GENERATOR_COMMAND = "openapi-typescript";

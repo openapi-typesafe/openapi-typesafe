@@ -1,6 +1,7 @@
 import { withoutWindowsSuffix } from "../command-roles.js";
 import { packageReference } from "../old-package-words.js";
 import { GENERATOR_COMMAND, PACKAGE_RENAMES } from "../package-names.js";
+import { decodeAnsiC } from "../shell-lexer/ansi-c.js";
 import type { SingleQuotedPart, WordPart } from "../shell-lexer/word-parts.js";
 
 /**
@@ -32,13 +33,16 @@ const URL_SCHEME_RE = /^[A-Za-z][\w+.-]*:\/\//;
  * only for the shell that takes them off; a hole is an expansion of a layer outside it.
  */
 function singleQuotedPieces(text: string, part: SingleQuotedPart): WordPiece[] {
+  // Bash decodes the escapes of `$'…'` (ansi-c.ts), so its pieces are the text bash runs.
+  const textOf = (start: number, end: number): string =>
+    part.isAnsiC ? decodeAnsiC(text.slice(start, end)) : text.slice(start, end);
   const pieces: WordPiece[] = [];
   let copied = part.body.start;
   for (const hole of part.holes) {
-    pieces.push({ kind: "text", text: text.slice(copied, hole.span.start) }, { kind: "expansion" });
+    pieces.push({ kind: "text", text: textOf(copied, hole.span.start) }, { kind: "expansion" });
     copied = hole.span.end;
   }
-  pieces.push({ kind: "text", text: text.slice(copied, part.body.end) });
+  pieces.push({ kind: "text", text: textOf(copied, part.body.end) });
   return pieces;
 }
 

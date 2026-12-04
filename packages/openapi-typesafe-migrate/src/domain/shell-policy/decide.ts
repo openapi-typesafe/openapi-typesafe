@@ -1,5 +1,5 @@
 import { packageReference } from "../old-package-words.js";
-import { GENERATOR_COMMAND } from "../package-names.js";
+import { GENERATOR_COMMAND, namesGeneratorPart } from "../package-names.js";
 import { isWindowsPathWord, programPath } from "../program-paths.js";
 import type { ScriptText } from "../shell-invocations/script-text.js";
 import type { LexedWord } from "../shell-lexer/word-parts.js";
@@ -92,14 +92,68 @@ function isPinnedByExpansion(segment: readonly WordPiece[]): boolean {
   return first?.kind === "text" && first.text.startsWith(PINNED_GENERATOR);
 }
 
+/** The texts between the expansions of pieces, each joined across its quotes. */
+function textRuns(pieces: readonly WordPiece[]): string[] {
+  const runs = [""];
+  for (const piece of pieces) {
+    if (piece.kind === "expansion") {
+      runs.push("");
+    } else {
+      runs[runs.length - 1] += piece.text;
+    }
+  }
+  return runs;
+}
+
+/** Where a program's suffix starts: a version or a Windows extension (`@1`, `.cmd`). */
+const SUFFIX_START = /[@.]/;
+
+/**
+ * Whether texts with an expansion between each two can spell the generator's name, each
+ * expansion filled with any text: a glob match, linear in the length of the texts. The last text
+ * may end in a suffix (`openapi-$K@1`, `${A}typescript.cmd`).
+ */
+function maySpellGenerator(runs: readonly string[]): boolean {
+  const first = runs[0] ?? "";
+  const lastRun = runs[runs.length - 1] ?? "";
+  const suffixAt = lastRun.search(SUFFIX_START);
+  const last = suffixAt === -1 ? lastRun : lastRun.slice(0, suffixAt);
+  if (!GENERATOR_COMMAND.startsWith(first)) {
+    return false;
+  }
+  let at = first.length;
+  for (const middle of runs.slice(1, -1)) {
+    const found = GENERATOR_COMMAND.indexOf(middle, at);
+    if (found === -1) {
+      return false;
+    }
+    at = found + middle.length;
+  }
+  return GENERATOR_COMMAND.length - last.length >= at && GENERATOR_COMMAND.endsWith(last);
+}
+
+/**
+ * Whether a program with expansions may be the generator once they are filled: its texts hold
+ * a half of the name (`openapi-$KIND`, `${A}typescript`) and can still spell it.
+ */
+const mayCompleteGenerator = (segment: readonly WordPiece[]): boolean => {
+  const runs = textRuns(segment);
+  return runs.some(namesGeneratorPart) && maySpellGenerator(runs);
+};
+
 /**
  * The program word of a command: the generator is renamed, a pinned one or a file of the old
- * package gets its own step. A program made with a glued expansion is never renamed.
+ * package gets its own step. A program made with a glued expansion is never renamed; one whose
+ * text holds a half of the generator's name (`openapi-$KIND`, `${A}typescript`) may be the
+ * generator once the expansion is filled, so it gets a step: the tool cannot tell.
  */
 function decideProgram(policy: PolicyWord, pieces: readonly WordPiece[]): Decision {
   const segment = lastSegment(pieces);
   if (hasExpansion(segment)) {
-    return isPinnedByExpansion(segment) ? VERSIONED : IGNORE;
+    if (isPinnedByExpansion(segment)) {
+      return VERSIONED;
+    }
+    return mayCompleteGenerator(segment) ? OLD_NAME : IGNORE;
   }
   const { path, suffix } = programPath(policy.word);
   if (path.includes(PATH_SEPARATOR)) {
