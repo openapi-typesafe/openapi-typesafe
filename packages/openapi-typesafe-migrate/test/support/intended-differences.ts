@@ -63,6 +63,13 @@ const GENERATOR_NAME_RE = /openapi-/;
 const EXPANSION_RE = /\$|`|\{\{/;
 const QUOTED_NAME_RE = /["'][^"'\s]*openapi-|openapi-[^"'\s]*["']/;
 const OLD_PACKAGE_FOLDER_RE = /\/openapi-typescript\//;
+/** A backslash between two path segments, as a Windows path writes it (program-paths.ts). */
+const WINDOWS_PATH_RE = /[^\\/\s]\\[^\\/\s]/;
+/** Whether a step word names the generator by a Windows suffix or in a Windows path. */
+const isWindowsGeneratorWord = (word: string): boolean =>
+  WINDOWS_SUFFIX_NAME_RE.test(word) || (WINDOWS_PATH_RE.test(word) && GENERATOR_NAME_RE.test(word));
+/** The generator named with a Windows suffix, after its quote if it has one. */
+const WINDOWS_SUFFIX_NAME_RE = /openapi-typescript["']?\.(?:cmd|exe|ps1)\b/i;
 const SHELL_SHEBANG_RE = /^[ \t]+#!\S*\b(?:ba|da|z)?sh\b/m;
 const JUSTFILE_RE = /(?:^|\/)\.?justfile$/i;
 const ONESHELL_RE = /^\.ONESHELL:/m;
@@ -107,9 +114,18 @@ const isInSyntaxUnread = (change: DecisionChange): boolean =>
     ),
   );
 
+/** The scripts that a fuzz case gives bash, on the change or on its case. */
+const fuzzScripts = (change: DecisionChange): readonly string[] | undefined => {
+  const holder: { readonly scripts?: unknown } =
+    "fuzz" in change && typeof change.fuzz === "object" && change.fuzz !== null
+      ? change.fuzz
+      : change;
+  return Array.isArray(holder.scripts) ? holder.scripts : undefined;
+};
+
 /** The shell texts of a change: the scripts a fuzz case gives bash, else the file's text. */
 const shellTextsOf = (change: DecisionChange): readonly string[] =>
-  "scripts" in change && Array.isArray(change.scripts) ? change.scripts : [change.text];
+  fuzzScripts(change) ?? [change.text];
 
 /** Where bash evaluates a substitution rc.16 did not read: arithmetic, subscripts, `select`. */
 const EVALUATED_PLACE_RE = /\(\(|\$\{\w+\[|\bselect\b[^\n]*\$\(/;
@@ -154,6 +170,13 @@ const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => bool
   [
     "ADR-015: a quoted word is named as written",
     anyReportedWord((word) => QUOTED_NAME_RE.test(word)),
+  ],
+  [
+    "ADR-048: a Windows suffix or path names the generator as cmd.exe reads it",
+    (change) =>
+      change.new === "renamed"
+        ? WINDOWS_SUFFIX_NAME_RE.test(change.text)
+        : change.newWords.some(isWindowsGeneratorWord),
   ],
   [
     "ADR-015: the files a Makefile includes, listed or ignored, are read, and their values decide",
@@ -260,6 +283,8 @@ const CASE_IN_SUBSTITUTION_RE = /\$\(\s*case\s/;
 const EVAL_LINE_RE = /^\s*(?:(?:builtin|command)\s+)?eval\s/m;
 /** A line that starts with a command of bash that rc.16 read as a program. */
 const BASH_COMMAND_RE = /^\s*(?:coproc|time|select|function\s+\w+\s*\()/m;
+/** A group or a subshell that starts a command: `{ a; }`, `( a )`. */
+const GROUP_START_RE = /(?:^|[;&|]\s*)[{(]\s/m;
 
 const LITERAL_DOLLAR_RULE: Rule =
   "ADR-048: quotes and escapes keep a $ literal, so no expansion is glued to the name";
@@ -311,6 +336,11 @@ const SCRIPT_RULES: readonly (readonly [Rule, (change: ScriptChange) => boolean]
   [
     "ADR-048: the parser reads the commands of bash: coproc, time, select, function f ( … )",
     (change) => change.new === "renamed" && BASH_COMMAND_RE.test(change.text),
+  ],
+  [
+    "ADR-048: the parser reads groups and subshells, so the first word in { …; } is a program",
+    (change) =>
+      change.new === "renamed" && shellTextsOf(change).some((text) => GROUP_START_RE.test(text)),
   ],
 ];
 
