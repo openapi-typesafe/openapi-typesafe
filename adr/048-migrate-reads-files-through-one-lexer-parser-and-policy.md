@@ -326,6 +326,31 @@ step 4 or 5.
   shell that joined text; a word cut by the join is not in one piece of the file, so it gets a
   step.
 
+**Step 3, review round 5.** Decided and recorded here, replacing the alias budget of round 4:
+
+- YAML aliases are shared nodes, never copies. Each anchored node is read where it is
+  written, and its findings and edits belong to that span (an edit applies once). An alias
+  gives its node's values again only under a use class that has not read the node yet; the
+  classes are the keys whose values the file kind reads (its command keys, variable maps,
+  container keys, health checks, matrices and includes, `yaml-alias-classes.ts`), a fixed few,
+  and every other place is one class. A later alias of a class is a reference to the place
+  where the values are given (`DocumentAliasUse`). So the work is linear in the text and the
+  aliases: a chain of anchors that use each other, one block that 1000 jobs merge, and anchors
+  that double at each level are read once each. Growth cases hold all of them.
+- Facts that depend on the place of an alias are references to what the node gives where it
+  is read: a map that merges an anchor gets the container keys of the anchor's map (a Compose
+  service, a GitLab job), and `entrypoint: *gen` gets the strings where they are given. The
+  containers that share values are read once. The variables of a file are read once for each
+  set of scopes that reaches a value, so a file of many variables reads each definition once.
+- Nothing is refused for its aliases: no budget, no "cannot be parsed" for valid YAML. The
+  include relationship and the kinds of included files never depend on the aliases of the
+  including file. A config that does not parse gets its step when it may name the generator,
+  also with an escape (`mayNameGenerator`).
+- An operator inside an array list (`A=(x && y`, `A=(x | y`) is a syntax error after which
+  bash 5 drops the line that holds the operator, its here-documents too, and runs the next
+  lines; the reader reads them as a script of its own, one level deeper, so a chain of such
+  errors stops at the depth limit. Every other syntax error still stops the reading.
+
 **Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
 `shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by
 `scripts/build-shell-oracles.sh` in the `shell-oracles` CI job, and the runner's GNU make 4.3
