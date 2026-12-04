@@ -15,7 +15,7 @@ import {
   type ManualStep,
   unchanged,
 } from "../domain/migration-findings.js";
-import { namesOriginalPackage } from "../domain/package-names.js";
+import { mayNameGenerator } from "../domain/package-names.js";
 import type { SuccessorAliases } from "../domain/successor-aliases.js";
 import { usesVariable } from "../domain/yaml-generator-variables.js";
 import type { ApiDescriptionParts } from "./api-description-parts.js";
@@ -141,7 +141,7 @@ export const yamlConfig =
 export const whenNamed =
   (migrate: FileKind["migrate"]): FileKind["migrate"] =>
   (text, path, context) =>
-    namesOriginalPackage(text) ||
+    mayNameGenerator(text) ||
     usesVariable(text, context.yamlReach.generatorVariables) ||
     context.linkedFiles.has(path)
       ? migrate(text, path, context)

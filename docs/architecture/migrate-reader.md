@@ -484,9 +484,21 @@ ignored-file reader and go in step 5.
 The fuzz grammar has a Dockerfile kind (a shell-form RUN per line) and a CI kind (one GitHub
 `run` block), whose generator words may be Windows paths with `\` separators and `.cmd` or
 `.exe` suffixes; the older kinds keep their cases, so the decision dumps stay keyed to them.
-They found one miss that predates the refactor and is listed for step 5: a launcher after an
-unknown wrapper (`chronic npx openapi-typescript.cmd`), whose words the policy reads as data,
-where a Windows suffix form is no name.
+They found one miss that predates the refactor: a launcher after an unknown wrapper
+(`chronic npx openapi-typescript.cmd`), whose words the policy reads as data, where a Windows
+suffix form is no name. Review round 1 closed it (`wrapped-programs.ts`): the generator with a
+Windows suffix as the first argument of an unknown program, or as what a launcher among its
+arguments runs, gets a step. A writer's text (`echo`, `printf`) stays quiet.
+
+Known misses outside the fuzz grammar, each with its reason:
+
+- A generator name with an escape in each half of it (`\x6fpenapi\x2d\x74ypescript`): the
+  command-file gate (`mayNameGenerator`) needs one half as written, to stay a linear check.
+- Escapes that the shell decodes itself (`$'\x74'`, printf `\x74`): the tool does not decode
+  them, as rc.16 did not.
+- A name that a just expression builds (`{{ "openapi-" + "typescript" }}`) or that an
+  interpolation's value completes: just computes it, and each literal is read as written, as
+  in rc.16.
 
 ## What stays
 

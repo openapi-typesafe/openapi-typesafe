@@ -258,6 +258,31 @@ cmd.exe reads it, and a Windows path in no program role is read both ways. Paths
 only the make reader and go in step 4; the splitter goes in step 5. Every open entry belongs to
 step 4 or 5.
 
+**Step 3, review round 1.** Decided and recorded here:
+
+- An empty embedded text is valid: its map keeps its place, also when maps compose.
+- The shells of one file system (the shell forms of a Dockerfile stage, the items of one CI
+  list, the lines of a recipe) carry the facts of written files to later shells, in order;
+  their texts are never joined.
+- A `${{ matrix.KEY }}` hole can be any value its job lists. A matrix value is shared data, so
+  it is never edited, and nothing is renamed across the hole: a program word that a value makes
+  the generator gets a step. Compose `healthcheck.test` is a command of its service.
+- One `script-not-shell` rule (`other-programs.ts`) covers every program that is no shell:
+  Docker `SHELL` and a bare RUN's shebang, a CI `shell`, inline code, and just's `set shell`,
+  `[script(…)]` and shebangs.
+- The generator's name with a Windows suffix (`.cmd`, `.exe`, `.ps1`) as the first argument of
+  an unknown program (`chronic`), or as what a launcher among its arguments runs
+  (`chronic npx openapi-typescript.cmd`), gets a step, never a rename. A writer's text
+  (`echo openapi-typescript.cmd`) stays quiet, as review rounds 3 and 5 decided.
+- The gate of command files (`mayNameGenerator`) also lets in a file that holds one half of the
+  generator's name and a backslash, since a JSON or YAML escape decodes to the name
+  (`openapi-\u0074ypescript`). It stays linear. A name with an escape in each half is a known
+  miss; so are shell-level escapes that the shell decodes itself (`$'\x74'`, printf `\x74`),
+  which the tool does not decode.
+- Known misses kept from rc.16, with their reason: a name that a just expression builds by
+  `+` concatenation (`{{ "openapi-" + "typescript" }}`) or that only an interpolation's value
+  completes. Just computes such values; the tool reads each literal as written, as rc.16 did.
+
 **Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
 `shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by
 `scripts/build-shell-oracles.sh` in the `shell-oracles` CI job, and the runner's GNU make 4.3
