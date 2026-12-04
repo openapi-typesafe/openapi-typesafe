@@ -120,6 +120,23 @@ describe("migrateYamlCommands and init entrypoints", () => {
   });
 });
 
+describe("migrateYamlCommands and Compose dollar escapes", () => {
+  it("migrateYamlCommands names a step word with $$ in it as the file writes it", () => {
+    const text = lines(
+      "services:",
+      "  gen:",
+      "    image: node",
+      "    command: sh -c 'npx $${V}openapi-typescript a.yaml'",
+    );
+
+    const steps = migrateCompose(text).manualSteps;
+
+    expect(steps.map((step) => ("word" in step ? step.word : step.kind))).toEqual([
+      "$${V}openapi-typescript",
+    ]);
+  });
+});
+
 describe("migrateDockerfile and init entrypoints", () => {
   it("migrateDockerfile renames a CMD that runs the generator after an init entrypoint", () => {
     const text = lines(
