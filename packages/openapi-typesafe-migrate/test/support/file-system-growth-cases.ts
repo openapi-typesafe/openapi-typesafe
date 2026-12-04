@@ -98,6 +98,18 @@ const folderCopyChain = (size: number): number => {
   return stepCount(migrateDockerfile(text, "Dockerfile"));
 };
 
+/**
+ * Stages that each copy the folder of the stage before into a folder of their own; the file
+ * that the first writes runs in the last, so a query follows the whole chain.
+ */
+const folderPathChain = (size: number): number => {
+  const stage = (index: number): string =>
+    `FROM x AS s${index + 1}\nCOPY --from=s${index} /p${index}/ /p${index + 1}/\n`;
+  const first = `FROM x AS s0\nRUN echo '${GENERATOR}' > /p0/f.sh\n`;
+  const text = `${first}${numbered(size, stage)}RUN sh /p${size}/f.sh\n`;
+  return stepCount(migrateDockerfile(text, "Dockerfile"));
+};
+
 /** Recipes that each call the next with an argument that fills the path it writes. */
 const recipesWithArguments = (size: number): number => {
   const recipe = (index: number): string =>
@@ -116,6 +128,7 @@ export const FILE_SYSTEM_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "stages that each copy a file of the one before": { base: BASE, run: copyChain },
   "stages that each copy the whole stage before": { base: BASE, run: rootCopyChain },
   "stages that each copy the stage before into a folder": { base: BASE, run: folderCopyChain },
+  "stages that each copy the folder of the stage before": { base: BASE, run: folderPathChain },
   "files written in a deep WORKDIR that nothing runs": { base: BASE, run: deepWorkdir("") },
   "files written in a deep WORKDIR, then another file run": {
     base: BASE,

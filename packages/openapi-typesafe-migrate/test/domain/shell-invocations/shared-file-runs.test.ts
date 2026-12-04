@@ -221,4 +221,23 @@ describe("SharedFileRuns and the copies that a run may come through", () => {
 
     expect([first, systems[0].runs("file:/a/gen.sh", undefined)]).toEqual([false, true]);
   });
+
+  // One copy per stage: a chain as long as the file must not use the call stack.
+  it("SharedFileRuns follows a chain of many copies", () => {
+    const length = 20_000;
+    const paths = new PathTree();
+    const systems = Array.from({ length }, () => new SharedFileRuns(paths));
+    const at = (path: string) => paths.resolve(path, undefined);
+    systems.slice(1).forEach((target, index) => {
+      const copy = {
+        source: at(`/p${index}`),
+        destination: at(`/p${index + 1}`),
+        isIntoFolder: false,
+      };
+      (systems[index] as SharedFileRuns).link(copy, target);
+    });
+    systems.at(-1)?.add([`file:/p${length - 1}/f.sh`], undefined);
+
+    expect(systems[0]?.runs("file:/p0/f.sh", undefined)).toBe(true);
+  });
 });
