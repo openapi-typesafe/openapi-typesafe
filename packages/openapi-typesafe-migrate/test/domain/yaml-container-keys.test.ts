@@ -40,6 +40,21 @@ describe("migrateYamlCommands and merge keys", () => {
     ]);
   });
 
+  // A merge of a map written in place gives its keys as merged ones, which own keys override.
+  it("migrateYamlCommands lets an own key override a merged map written in place", () => {
+    const text = lines(
+      "services:",
+      "  gen:",
+      '    <<: { entrypoint: ["npx", "openapi-typescript"], command: ["api.yaml", "-it"] }',
+      '    command: ["other.yaml"]',
+    );
+
+    const migrated = migrateCompose(text);
+
+    expect(migrated.text).toBe(text.replace("openapi-typescript", "openapi-typesafe"));
+    expect(migrated.manualSteps).toEqual([]);
+  });
+
   it("migrateYamlCommands pairs a merged entrypoint with the service's own command", () => {
     const text = lines(
       "x-gen: &gen",
