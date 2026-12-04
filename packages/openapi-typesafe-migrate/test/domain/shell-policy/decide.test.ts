@@ -75,6 +75,11 @@ describe("decide", () => {
     ["$A/x/openapi-fetch", { kind: "ignore" }],
     ["$A/node_modules/openapi-fetch/x", STEP],
     ["$(npm bin)/openapi-typescript$(V)", STEP],
+    // A Windows path names folders with each `\`, also where bash would read an escape.
+    ["node_modules\\.bin\\openapi-typescript.cmd", STEP],
+    ["node_modules\\.bin\\openapi-typescript$(V).exe", STEP],
+    ["C:\\tools\\openapi-typescript", STEP],
+    ["a\\.b\\c", { kind: "ignore" }],
   ] as const)("decides the argument %j", ([text, expected]) => {
     expect(decisionOf(text, "argument")).toEqual(expected);
   });

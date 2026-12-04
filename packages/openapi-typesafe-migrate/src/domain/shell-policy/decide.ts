@@ -1,6 +1,6 @@
 import { packageReference } from "../old-package-words.js";
 import { GENERATOR_COMMAND } from "../package-names.js";
-import { programPath } from "../program-paths.js";
+import { isWindowsPathWord, programPath } from "../program-paths.js";
 import type { ScriptText } from "../shell-invocations/script-text.js";
 import type { LexedWord } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
@@ -106,7 +106,8 @@ function decideProgram(policy: PolicyWord, pieces: readonly WordPiece[]): Decisi
  * original package gets a step, never silence: the tool cannot tell what runs it.
  */
 export function decide(policy: PolicyWord, role: WordRole): Decision {
-  const pieces = wordPieces(policy.script.text, policy.lexed.parts);
+  const { text } = policy.script;
+  const pieces = wordPieces(text, policy.lexed.parts);
   const decided = role === "program" ? decideProgram(policy, pieces) : IGNORE;
   if (decided.kind !== "ignore") {
     return decided;
@@ -114,7 +115,12 @@ export function decide(policy: PolicyWord, role: WordRole): Decision {
   // A program word with blanks in it is a command line that some layer reads again (a value
   // that `eval` runs), not a program: its pieces are decided as the words it holds.
   const words = role === "program" && hasBlank(pieces) ? blankSeparated(pieces) : [];
-  return [pieces, ...words].some(piecesNameOldPackage) ? OLD_NAME : IGNORE;
+  // A Windows path is read both ways: bash reads each `\` as an escape, cmd.exe as a separator
+  // (`node_modules\.bin\openapi-typescript.cmd`). Either reading may name the generator.
+  const windows = isWindowsPathWord(policy.word.raw)
+    ? [wordPieces(text, policy.lexed.parts, 0, true)]
+    : [];
+  return [pieces, ...words, ...windows].some(piecesNameOldPackage) ? OLD_NAME : IGNORE;
 }
 
 /**

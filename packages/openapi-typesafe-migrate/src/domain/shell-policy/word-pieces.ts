@@ -13,7 +13,8 @@ export type WordPiece =
   | { readonly kind: "text"; readonly text: string }
   | { readonly kind: "expansion" };
 
-const BACKSLASH_WIDTH = 1;
+const BACKSLASH = "\\";
+const BACKSLASH_WIDTH = BACKSLASH.length;
 const LINE_BREAK = "\n";
 /**
  * The separators of path segments: `/`, and a `\` the shell keeps (quoted or escaped), which
@@ -41,8 +42,16 @@ function singleQuotedPieces(text: string, part: SingleQuotedPart): WordPiece[] {
   return pieces;
 }
 
-/** The pieces of some parts of a word, from `from` (an offset of the text) on. */
-export function wordPieces(text: string, parts: readonly WordPart[], from = 0): WordPiece[] {
+/**
+ * The pieces of some parts of a word, from `from` (an offset of the text) on. In a Windows path
+ * (program-paths.ts) an escape keeps its `\`, which separates folders there.
+ */
+export function wordPieces(
+  text: string,
+  parts: readonly WordPart[],
+  from = 0,
+  isWindowsPath = false,
+): WordPiece[] {
   return parts.flatMap((part): WordPiece[] => {
     const start = Math.max(part.span.start, from);
     if (part.span.end <= from) {
@@ -53,12 +62,13 @@ export function wordPieces(text: string, parts: readonly WordPart[], from = 0): 
         return [{ kind: "text", text: text.slice(start, part.span.end) }];
       case "escape": {
         const escaped = text.slice(part.span.start + BACKSLASH_WIDTH, part.span.end);
-        return escaped === LINE_BREAK ? [] : [{ kind: "text", text: escaped }];
+        const kept = isWindowsPath ? `${BACKSLASH}${escaped}` : escaped;
+        return escaped === LINE_BREAK ? [] : [{ kind: "text", text: kept }];
       }
       case "single-quoted":
         return singleQuotedPieces(text, part);
       case "double-quoted":
-        return wordPieces(text, part.parts, from);
+        return wordPieces(text, part.parts, from, isWindowsPath);
       default:
         return [{ kind: "expansion" }];
     }

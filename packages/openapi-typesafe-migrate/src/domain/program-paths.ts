@@ -30,6 +30,9 @@ const WINDOWS_SEPARATOR_BETWEEN_RE = /[^\\/\s]\\[^\\/\s]/;
 const isWindowsPath = (written: string): boolean =>
   !written.includes(PATH_SEPARATOR) && WINDOWS_SEPARATOR_BETWEEN_RE.test(written);
 
+/** Whether a word as written, quotes aside, is a Windows path that cmd.exe reads. */
+export const isWindowsPathWord = (raw: string): boolean => isWindowsPath(raw.replace(QUOTE_RE, ""));
+
 /**
  * The path of a program word. A program with a Windows suffix runs in cmd.exe or PowerShell,
  * where `\` separates folders instead of escaping the next character, so its path is the word
