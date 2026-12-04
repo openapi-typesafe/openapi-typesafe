@@ -151,6 +151,8 @@ describe("findInvocations and an array list with an operator", () => {
     ["A=(x\ncat <<EOF | sh\nnpx gen\nEOF\n", ["npx gen", "EOF"], "A=(x\ncat <<EOF | sh\n"],
     ["A=(x\nnpx gen a.yaml\n", [], "A=(x\nnpx gen a.yaml\n"],
     ["A=(x && npx gen a.yaml\n", [], "A=(x && npx gen a.yaml\n"],
+    ["A=(x &&\n", [], "A=(x &&\n"],
+    ['sh -c "A=(x &&"\nnpx gen a.yaml\n', ["sh -c A=(x &&", "npx gen a.yaml"], "A=(x &&"],
   ] as const)("findInvocations reads %j as bash does", ([text, commands, unread]) => {
     const found = findInvocations(text);
 
@@ -163,6 +165,17 @@ describe("findInvocations and an array list with an operator", () => {
     const found = findInvocations(text);
 
     expect([commandsOf(text), found.unread.at(-1)?.reason]).toEqual([[], "depth"]);
+  });
+
+  // An operator on the last line leaves nothing to read on, so no empty part past the limit.
+  it("findInvocations stops at an operator on the last line, also at the depth limit", () => {
+    const text = "A=(x &&\n".repeat(MAX_SCRIPT_DEPTH + 1);
+
+    const found = findInvocations(text);
+
+    expect(found.unread.map((part) => [part.text, part.reason])).toEqual(
+      Array.from({ length: MAX_SCRIPT_DEPTH + 1 }, () => ["A=(x &&\n", "syntax"]),
+    );
   });
 });
 
