@@ -1,5 +1,5 @@
 import { type LexedScript, nestedTokens } from "../shell-lexer/shell-lexer.js";
-import type { ShellToken } from "../shell-lexer/word-parts.js";
+import type { LexedWord, ShellToken } from "../shell-lexer/word-parts.js";
 import type { Unread } from "../shell-parser/shell-ast.js";
 
 /**
@@ -13,10 +13,7 @@ const LINE_BREAK = "\n";
 const ARRAY_LIST = "array-list";
 
 /** The first operator in the array list of `word`, past line breaks, if the word has one. */
-function listOperatorEnd(lexed: LexedScript, word: ShellToken): number | undefined {
-  if (word.kind !== "word") {
-    return undefined;
-  }
+function listOperatorEnd(lexed: LexedScript, word: LexedWord): number | undefined {
   for (const part of word.parts) {
     if (part.kind === ARRAY_LIST) {
       const operator = nestedTokens(lexed, part).find(
@@ -35,7 +32,10 @@ function listOperatorEnd(lexed: LexedScript, word: ShellToken): number | undefin
  * an operator on the last line.
  */
 export function readOnAfter(text: string, lexed: LexedScript, unread: Unread): number | undefined {
-  const word = lexed.tokens.find((token) => token.span.start === unread.malformedAt);
+  const word = lexed.tokens.find(
+    (token: ShellToken): token is LexedWord =>
+      token.kind === "word" && token.span.start === unread.malformedAt,
+  );
   const operatorEnd = word === undefined ? undefined : listOperatorEnd(lexed, word);
   const lineEnd = operatorEnd === undefined ? -1 : text.indexOf(LINE_BREAK, operatorEnd);
   return lineEnd === -1 || lineEnd + 1 >= unread.span.end ? undefined : lineEnd + 1;
