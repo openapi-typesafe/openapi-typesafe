@@ -1,0 +1,79 @@
+import type { Locate } from "./argument-findings.js";
+import { type ShellTextFindings, textFindings } from "./command-migration.js";
+import { isHealthCheckValue } from "./compose-healthchecks.js";
+import { type DocumentString, ownerKey } from "./config-documents.js";
+import { mayNameGenerator } from "./package-names.js";
+import { PAIRED_KEYS } from "./paired-key-values.js";
+import { placeOf, type ScriptSpan } from "./shell-invocations/script-text.js";
+import { dataFindings } from "./shell-policy/unread-findings.js";
+import type { VariableReferences, YamlCommandFile } from "./yaml-environments.js";
+import { yamlScript } from "./yaml-scripts.js";
+
+/**
+ * The strings of a YAML file that no reader of its kind reads (ADR-048, step 3 review round 7):
+ * a name, a description, a label, the input of an action. They are data, and some program may
+ * read them (an action runs its inputs as it likes), so none is proven safe: each command in
+ * one whose program names an old package gets a step, never a rename, as data in a script does.
+ * Prose (`Run openapi-typescript to …`) names no program, so it gets none, and a single word
+ * is a name (a package, a label, a tool), not a command line, so it gets none either.
+ */
+
+/** A value of more than one word, which can be a command line. */
+const isCommandLine = (value: string): boolean => /\S\s+\S/.test(value);
+
+/** A string as data text: its decoded value, mapped to the Source. */
+function dataText(text: string, value: DocumentString, references: VariableReferences) {
+  const { script } = yamlScript(text, value, references);
+  const local = { start: 0, end: script.text.length };
+  const scriptText = {
+    text: script.text,
+    map: script.map,
+    isNamedInPlace: !value.isEscaped,
+    holes: script.holes.map((hole) => hole.span),
+  };
+  const span: ScriptSpan = { script: scriptText, local, span: placeOf(scriptText, local) };
+  return span;
+}
+
+/**
+ * Whether a reader of the file's kind reads a string: a command, a container's keys, a health
+ * check, a matrix value (whose uses decide, job-matrices.ts).
+ */
+function isReadByKind(value: DocumentString, kind: YamlCommandFile): boolean {
+  const key = ownerKey(value.path) ?? "";
+  return (
+    kind.commandKeys.has(key) ||
+    PAIRED_KEYS.has(key) ||
+    isHealthCheckValue(value.path) ||
+    kind.jobMatrix?.layout.isMatrixPath(value.path) === true
+  );
+}
+
+/** Where a data string is read: the file's text, its variable references, its places. */
+interface DataPlace {
+  readonly text: string;
+  readonly references: VariableReferences;
+  readonly locate: Locate;
+}
+
+/**
+ * The steps of the data strings of a YAML file: those at places that no reader reads. An
+ * anchored string that an alias uses as a command is read there, so its written place is no data.
+ */
+export function dataStringFindings(
+  strings: readonly DocumentString[],
+  kind: YamlCommandFile,
+  isReadElsewhere: (value: DocumentString) => boolean,
+  { text, references, locate }: DataPlace,
+): ShellTextFindings {
+  const isRead = (value: DocumentString) => isReadElsewhere(value) || isReadByKind(value, kind);
+  const read = new Set(strings.filter(isRead).map((value) => value.start));
+  const starts = new Set<number>();
+  const data = strings.filter((value) => {
+    const isData = !read.has(value.start) && !starts.has(value.start);
+    starts.add(value.start);
+    return isData && isCommandLine(value.value) && mayNameGenerator(value.value);
+  });
+  const texts = data.map((value) => dataText(text, value, references));
+  return textFindings(dataFindings(texts, locate, text));
+}

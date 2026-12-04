@@ -25,8 +25,13 @@ import { otherShellFindings, stepShells } from "./step-shells.js";
 import { applyTextEdits, type TextEdit } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
 import { type WorkflowDirectories, workflowDirectories } from "./workflow-directories.js";
+import { dataStringFindings } from "./yaml-data-strings.js";
 import { containerCommands, isContainerListItem } from "./yaml-entrypoints.js";
-import { environmentEntries, environmentItemSteps } from "./yaml-environment-entries.js";
+import {
+  environmentEntries,
+  environmentItemSteps,
+  isEnvironmentItemValue as isItemValue,
+} from "./yaml-environment-entries.js";
 import {
   DEFAULT_YAML_FILE,
   type VariableReferences,
@@ -215,12 +220,11 @@ export function migrateYamlCommands(
     [commandValues, entries, defaults].some((found) => found.has(value));
   const shellValues = oncePerPlace(strings.filter(isShellText));
   const place = { text, locate, references };
-  const contextOf = (value: DocumentString): ValueContext => ({
-    ...place,
-    variables: variablesAt(value),
-  });
+  const contextOf = (value: DocumentString) => ({ ...place, variables: variablesAt(value) });
+  const isRead = (value: DocumentString) => isShellText(value) || isItemValue(value, entries);
   return appliedFindings(text, [
     sharedValueFindings(shellValues, contextOf, place, workflowDirectories(strings)),
+    dataStringFindings(strings, reading, isRead, place),
     ...containers.findings,
     otherShellFindings(valuesOf(strings, commandKeys), shellOf, locate),
     { edits: [], changes: [], manualSteps: environmentItemSteps(strings, entries, locate) },

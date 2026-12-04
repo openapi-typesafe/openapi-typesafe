@@ -109,13 +109,19 @@ const ENV_ITEM_KEYS: ReadonlySet<string> = new Set([ENV_KEY]);
  * an old package. Kubernetes gives such a value to the program as it is and puts it into
  * `command` and `args` for `$(GEN)`, where no shell reads it, so the tool reports it.
  */
+/** Whether a value is an `env` item of a Kubernetes container, read by `environmentItemSteps`. */
+export const isEnvironmentItemValue = (
+  value: DocumentString,
+  entries: ReadonlyMap<DocumentString, EnvironmentEntry>,
+): boolean => isNamedItemValue(value, ENV_ITEM_KEYS) && !entries.has(value);
+
 export function environmentItemSteps(
   strings: readonly DocumentString[],
   entries: ReadonlyMap<DocumentString, EnvironmentEntry>,
   locate: (offset: number) => string,
 ): ManualStep[] {
   return strings
-    .filter((value) => isNamedItemValue(value, ENV_ITEM_KEYS) && !entries.has(value))
+    .filter((value) => isEnvironmentItemValue(value, entries))
     .filter((value) => namesOriginalPackage(value.value))
     .map((value) => ({
       kind: "old-name-in-command",

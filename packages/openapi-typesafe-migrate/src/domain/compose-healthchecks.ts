@@ -24,6 +24,10 @@ export interface HealthCheckTests {
 const isTestPath = (path: readonly unknown[]): boolean =>
   path.at(-1) === HEALTHCHECK_TEST_KEY && path.at(-2) === HEALTHCHECK_KEY;
 
+/** Whether a value is a health check test: the test string, or an item of the test list. */
+export const isHealthCheckValue = (path: readonly unknown[]): boolean =>
+  isTestPath(typeof path.at(-1) === "number" ? path.slice(0, -1) : path);
+
 /** The items of each test list by the path of the list, each place once, in order. */
 function testLists(strings: readonly DocumentString[]): DocumentString[][] {
   const lists = new Map<string, DocumentString[]>();
