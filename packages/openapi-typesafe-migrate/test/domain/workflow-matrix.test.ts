@@ -7,7 +7,8 @@ import {
   usedDocumentValues,
 } from "../../src/domain/config-documents.js";
 import { NO_VARIABLES } from "../../src/domain/file-variables.js";
-import { withMatrixValues, workflowMatrices } from "../../src/domain/workflow-matrix.js";
+import { matrixWords, withMatrixValues } from "../../src/domain/matrix-holes.js";
+import { WORKFLOW_MATRIX, workflowMatrices } from "../../src/domain/workflow-matrix.js";
 import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
 import { DEFAULT_YAML_FILE, GITLAB_CI_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
@@ -148,14 +149,20 @@ describe("workflowMatrices and keys the matrix writes in other forms", () => {
 
 describe("withMatrixValues", () => {
   it("withMatrixValues leaves a word with no matrix reference to the variables", () => {
-    const variables = withMatrixValues(NO_VARIABLES, () => ["openapi-typescript"]);
+    const variables = withMatrixValues(
+      NO_VARIABLES,
+      matrixWords(() => ["openapi-typescript"], WORKFLOW_MATRIX.references),
+    );
 
     expect(variables.programAt(word("openapi-typescript"))).toBeUndefined();
     expect(variables.referenceAt(word("x"))).toBeUndefined();
   });
 
   it("withMatrixValues reads a key written as an index", () => {
-    const variables = withMatrixValues(NO_VARIABLES, () => ["openapi-typescript"]);
+    const variables = withMatrixValues(
+      NO_VARIABLES,
+      matrixWords(() => ["openapi-typescript"], WORKFLOW_MATRIX.references),
+    );
 
     expect(variables.programAt(word(expression("matrix['tool']")))?.isHoleValue).toBe(true);
   });
@@ -277,7 +284,7 @@ describe("migrateYamlCommands and a matrix value", () => {
     expect(migrate(text)).toEqual({ text, changes: [], manualSteps: [] });
   });
 
-  it("migrateYamlCommands reads no matrix in a file kind whose jobs set none", () => {
+  it("migrateYamlCommands reads a strategy matrix in GitHub workflows only", () => {
     const text = workflow(
       ["matrix:", "  tool: [openapi-typescript]"],
       `npx ${expression("matrix.tool")} a.yaml`,

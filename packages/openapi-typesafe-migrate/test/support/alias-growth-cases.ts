@@ -11,6 +11,7 @@ import { stepsOf } from "./reader-growth-cases.js";
  */
 
 const BASE = 1000;
+const STEP_BASE = 200;
 const GENERATOR = "npx openapi-typescript a.yaml -o out.ts";
 
 const numbered = (size: number, line: (index: number) => string): string =>
@@ -75,6 +76,29 @@ const listOfOneList = (size: number): Promise<number> => {
   return stepsOf({ ".gitlab-ci.yml": `.list: &list\n${items}${job}` });
 };
 
+/** GitLab jobs that each alias one `parallel` block of `size / 4` matrix values. */
+const sharedParallelMatrix = (size: number): Promise<number> => {
+  const values = numbered(size / 4, (index) => `        - v${index}\n`);
+  const block = `.p: &p\n  matrix:\n    - TOOL:\n${values}        - openapi-typescript\n`;
+  const jobs = numbered(
+    size,
+    (index) => `job${index}:\n  parallel: *p\n  script: [npx $TOOL a.yaml]\n`,
+  );
+  return stepsOf({ ".gitlab-ci.yml": `${block}${jobs}` });
+};
+
+/** GitHub jobs that each alias one strategy of `size / 4` matrix values. */
+const sharedStrategy = (size: number): Promise<number> => {
+  const values = numbered(size / 4, (index) => `      - v${index}\n`);
+  const block = `x-s: &s\n  matrix:\n    tool:\n${values}      - openapi-typescript\n`;
+  const run = ["npx $", "{{ matrix.tool }} a.yaml"].join("");
+  const jobs = numbered(
+    size,
+    (index) => `  job${index}:\n    strategy: *s\n    steps:\n      - run: ${run}\n`,
+  );
+  return stepsOf({ ".github/workflows/x.yml": `${block}jobs:\n${jobs}` });
+};
+
 export const ALIAS_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "YAML anchors that each hold the one before": { base: BASE, run: aliasChain },
   "YAML anchors that each merge the one before": { base: BASE, run: mergeChain },
@@ -86,4 +110,10 @@ export const ALIAS_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   },
   "GitLab jobs that each use one script list": { base: BASE, run: sharedScriptList },
   "a list that holds one aliased list many times": { base: BASE, run: listOfOneList },
+  // Each job gets a step, which costs far more than a value: a smaller base keeps the run short.
+  "GitLab jobs that each alias one parallel matrix": {
+    base: STEP_BASE,
+    run: sharedParallelMatrix,
+  },
+  "GitHub jobs that each alias one strategy": { base: STEP_BASE, run: sharedStrategy },
 };

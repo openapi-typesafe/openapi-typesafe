@@ -63,6 +63,22 @@ const PLACES: readonly ReadPlace[] = [
     value: COMMAND,
   },
   {
+    name: "a GitLab parallel matrix",
+    path: GITLAB,
+    file: (anchors, node) => `${anchors}a:\n  parallel: ${node}\n  script: [npx $TOOL a.yaml]\n`,
+    node: (value) => `{ matrix: [{ TOOL: [${value}] }] }`,
+    value: TOOL,
+  },
+  {
+    name: "a GitLab matrix variable",
+    path: GITLAB,
+    file: (anchors, node) =>
+      `${anchors}a:\n  parallel:\n    matrix:\n      - TOOL: ${node}\n` +
+      "  script: [npx $TOOL a.yaml]\n",
+    node: item,
+    value: TOOL,
+  },
+  {
     name: "GitHub Actions job env",
     path: WORKFLOW,
     file: (anchors, node) =>
@@ -87,6 +103,15 @@ const PLACES: readonly ReadPlace[] = [
       `on: push\n${anchors}jobs:\n  a:\n    runs-on: u\n    strategy:\n      matrix: ${node}\n` +
       `    steps:\n      - run: npx ${MATRIX_TOOL} a.yaml\n`,
     node: (value) => `{ tool: [${value}] }`,
+    value: TOOL,
+  },
+  {
+    name: "a GitHub Actions strategy",
+    path: WORKFLOW,
+    file: (anchors, node) =>
+      `on: push\n${anchors}jobs:\n  a:\n    runs-on: u\n    strategy: ${node}\n` +
+      `    steps:\n      - run: npx ${MATRIX_TOOL} a.yaml\n`,
+    node: (value) => `{ matrix: { tool: [${value}] } }`,
     value: TOOL,
   },
   {
