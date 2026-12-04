@@ -181,6 +181,7 @@ describe("migrateMakefile and computed programs", () => {
 
 // Crafted files nest thousands deep; each read stays on a small stack and a bounded depth.
 describe("migrateMakefile and deep input", () => {
+  // The recursive readers overflowed the stack at 2000 levels; the work is linear.
   const DEPTH = 2000;
 
   it("migrateMakefile reports a generator in calls nested past the depth it reads", () => {

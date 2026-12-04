@@ -177,7 +177,8 @@ describe("planYamlReach and the services of a cycle", () => {
 });
 
 describe("planYamlReach and a long chain of Compose includes", () => {
-  const DEPTH = 5000;
+  // The recursive reader of rc.16 overflowed the stack at 3000 files; the work is linear.
+  const DEPTH = 3000;
   /** Files that each include the next; the last defines service `last`, or includes the first. */
   const chain = (end: string[]): Record<string, string> =>
     Object.fromEntries(

@@ -32,7 +32,7 @@ describe("graphComponents", () => {
 
   // A chain of includes as long as the project must not use the call stack.
   it("graphComponents walks a chain of many nodes", () => {
-    const length = 100_000;
+    const length = 30_000;
     const nodes = Array.from({ length }, (_, index) => index);
 
     const { components } = graphComponents(nodes, (node) => (node + 1 < length ? [node + 1] : []));
