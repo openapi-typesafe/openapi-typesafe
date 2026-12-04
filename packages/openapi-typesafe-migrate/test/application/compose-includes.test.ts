@@ -157,6 +157,32 @@ describe("planYamlReach and Compose includes", () => {
   });
 });
 
+describe("planYamlReach and a long chain of Compose includes", () => {
+  const DEPTH = 5000;
+  /** Files that each include the next; the last defines service `last`, or includes the first. */
+  const chain = (end: string[]): Record<string, string> =>
+    Object.fromEntries(
+      Array.from({ length: DEPTH }, (_, index) => [
+        index === 0 ? "compose.yaml" : `c${index}.yaml`,
+        index === DEPTH - 1 ? lines(...end) : lines(`include: [c${index + 1}.yaml]`),
+      ]),
+    );
+
+  it("planYamlReach gives the first file the services at the end of the chain", async () => {
+    const reading = await readingOf(chain(service("last", "    image: node")), "compose.yaml");
+
+    expect([reading.included, reading.unread]).toEqual([["last"], {}]);
+  });
+
+  it("planYamlReach records the include that closes a long cycle", async () => {
+    const files = chain(["include: [compose.yaml]"]);
+
+    const reading = await readingOf(files, `c${DEPTH - 1}.yaml`);
+
+    expect(reading.unread).toEqual({ "compose.yaml": "cycle" });
+  });
+});
+
 describe("migrateProject and Compose includes", () => {
   function setUp(files: Readonly<Record<string, string>>) {
     return {

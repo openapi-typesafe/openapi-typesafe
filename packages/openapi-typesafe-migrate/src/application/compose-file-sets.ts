@@ -1,6 +1,7 @@
 import { composeIncludes, serviceValues } from "../domain/compose-includes.js";
 import { containerServices, fileExtensions } from "../domain/compose-services.js";
 import type { DocumentValue } from "../domain/config-documents.js";
+import { graphComponents } from "../domain/graph-components.js";
 import type { IncludeProblem } from "../domain/migration-findings.js";
 import { referencedProjectPath } from "../domain/relative-references.js";
 import type { FileLink } from "./linked-files.js";
@@ -133,19 +134,34 @@ async function readFiles(roots: readonly string[], source: ComposeSource): Promi
   return found;
 }
 
-/**
- * The services that the files a file includes define, through their own includes too. An include
- * that leads back to a file on the way is a cycle, recorded as not read.
- */
-function includedServices(path: string, found: ReadFiles, stack: readonly string[]): Set<string> {
+/** The service names that a Compose file defines. */
+const ownServices = (path: string, found: ReadFiles): string[] => [
+  ...serviceValues(found.values.get(path) ?? []).keys(),
+];
+
+/** The project files that a file's includes name. */
+const includeTargets = (path: string, found: ReadFiles): string[] =>
+  (found.edges.get(path) ?? []).map(({ target }) => target);
+
+/** Records each include between files of one cycle (a file that leads back to itself). */
+function markCycles(found: ReadFiles, componentOf: ReadonlyMap<string, number>): void {
+  for (const [path, edges] of found.edges) {
+    for (const { written, target } of edges) {
+      if (componentOf.get(path) === componentOf.get(target)) {
+        found.unread.get(path)?.set(written, "cycle");
+      }
+    }
+  }
+}
+
+/** The services of the files that a component reaches outside itself, given those of later ones. */
+function servicesBelow(members: readonly string[], index: number, graph: IncludeGraph) {
   const services = new Set<string>();
-  for (const { written, target } of found.edges.get(path) ?? []) {
-    if (stack.includes(target)) {
-      found.unread.get(path)?.set(written, "cycle");
-    } else {
-      const names = serviceValues(found.values.get(target) ?? []).keys();
-      const deeper = includedServices(target, found, [...stack, target]);
-      for (const name of [...names, ...deeper]) {
+  for (const target of members.flatMap((member) => includeTargets(member, graph.found))) {
+    const other = graph.componentOf.get(target) as number;
+    if (other !== index) {
+      const reached = [...ownServices(target, graph.found), ...(graph.below[other] ?? [])];
+      for (const name of reached) {
         services.add(name);
       }
     }
@@ -153,12 +169,49 @@ function includedServices(path: string, found: ReadFiles, stack: readonly string
   return services;
 }
 
+/** The includes as a graph of components, and the services below each component. */
+interface IncludeGraph {
+  readonly found: ReadFiles;
+  readonly componentOf: ReadonlyMap<string, number>;
+  readonly below: Set<string>[];
+}
+
+/**
+ * The services that the files each file includes define, through their own includes too: those
+ * of every file it reaches but itself. An include that leads back to a file on the way is a
+ * cycle, recorded as not read. The files are read as components of the include graph, each
+ * once, so a chain of includes as long as the project costs one walk.
+ */
+function includedServicesOf(found: ReadFiles): Map<string, Set<string>> {
+  const targetsOf = (path: string): string[] => includeTargets(path, found);
+  const { components, componentOf } = graphComponents(found.values.keys(), targetsOf);
+  markCycles(found, componentOf);
+  const graph: IncludeGraph = { found, componentOf, below: [] };
+  components.forEach((members, index) => {
+    graph.below[index] = servicesBelow(members, index, graph);
+  });
+  const result = new Map<string, Set<string>>();
+  components.forEach((members, index) => {
+    for (const path of members) {
+      const others = members.filter((member) => member !== path);
+      const own = others.flatMap((member) => ownServices(member, found));
+      result.set(path, new Set([...(graph.below[index] ?? []), ...own]));
+    }
+  });
+  return result;
+}
+
 /** The files that a file includes, through their own includes too. */
-function includedFiles(path: string, found: ReadFiles, seen: Set<string> = new Set()): Set<string> {
-  for (const { target } of found.edges.get(path) ?? []) {
-    if (!seen.has(target)) {
-      seen.add(target);
-      includedFiles(target, found, seen);
+function includedFiles(path: string, found: ReadFiles): Set<string> {
+  const seen = new Set<string>();
+  const pending: string[] = [];
+  // A chain of includes is as long as the project: an explicit stack, not the call stack.
+  for (let next: string | undefined = path; next !== undefined; next = pending.pop()) {
+    for (const { target } of found.edges.get(next) ?? []) {
+      if (!seen.has(target)) {
+        seen.add(target);
+        pending.push(target);
+      }
     }
   }
   return seen;
@@ -216,11 +269,11 @@ export async function planComposeReach(
   const found = await readFiles(roots, source);
   const sets = mergedSets(composePaths, found);
   const readings = new Map<string, ComposeFileReading>();
+  const included = includedServicesOf(found);
   for (const path of found.values.keys()) {
-    const included = includedServices(path, found, [path]);
     readings.set(path, {
       outsideServices: outsideServices(path, sets, found),
-      includedServices: included,
+      includedServices: included.get(path) ?? new Set(),
       unreadIncludes: found.unread.get(path) ?? new Map(),
     });
   }
