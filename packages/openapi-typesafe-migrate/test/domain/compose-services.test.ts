@@ -270,6 +270,29 @@ describe("migrateYamlCommands and Compose services that another file completes",
     expect(migrated.manualSteps).toEqual(notKnown(3, [NAME]));
   });
 
+  // The two services share one reading of the merged block only where their containers match.
+  it("migrateYamlCommands reads a merged container apart for a service another file completes", () => {
+    const text = lines(
+      "x-gen: &gen",
+      '  entrypoint: ["npx", "openapi-typescript"]',
+      '  command: ["api.yaml", "-it"]',
+      "services:",
+      "  known:",
+      "    <<: *gen",
+      "  completed:",
+      "    <<: *gen",
+    );
+
+    const migrated = migrateCompose(text, new Set(["completed"]));
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual([
+      { kind: "shared-container-text", location: "compose.yaml:2", renames: [NAME] },
+      ...notKnown(3, [NAME, FLAG]),
+      { kind: "shared-container-text", location: "compose.yaml:3", renames: [FLAG] },
+    ]);
+  });
+
   it("migrateYamlCommands reports nothing for an unknown container that renames nothing", () => {
     const text = lines("services:", "  gen:", '    command: ["api.yaml", "-o", "out.ts"]');
 
