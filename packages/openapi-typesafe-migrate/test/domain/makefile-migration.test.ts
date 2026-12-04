@@ -196,7 +196,7 @@ describe("migrateMakefile and deep input", () => {
     expect(migrated.manualSteps.map((step) => step.kind)).toEqual(["old-name-in-command"]);
   });
 
-  it("migrateMakefile reports a generator at the end of a chain of variables past the depth it follows", () => {
+  it("migrateMakefile reports the generator at the end of a long chain of variables", () => {
     const assignments = Array.from(
       { length: DEPTH },
       (_, index) => `V${index} = ${reference("(", `V${index + 1}`, ")")}`,
