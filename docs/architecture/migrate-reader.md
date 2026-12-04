@@ -439,7 +439,18 @@ The canonical decisions of the step:
   step and name of the job shares, so it is never edited, and nothing is renamed across the
   hole: a program word that a matrix value makes the generator (whole, or glued, as in
   `openapi-${{ matrix.x }}`) gets a step, and the old flags after it are left to the user. A
-  value that is an expression is known only to the run and adds nothing.
+  value that is an expression is known only to the run and adds nothing. The variables of a
+  GitLab `parallel: matrix` are read by the same rules (`job-matrices.ts`, `gitlab-matrix.ts`).
+- **GitLab `!reference`.** A reference is read as an alias of the node at its key path
+  (`gitlab-references.ts`), with the class of the place where it is: in a command list its
+  values are commands, whatever key holds them. A path the file does not hold for certain
+  gets a `reference-not-read` step in a command list.
+- **Data strings.** A string that no reader of the file kind reads is data: a command line of
+  an old package in it gets a step, never a rename, in every YAML front-end
+  (`yaml-data-strings.ts`); prose and single words give none. A string under a command key is
+  read as a command wherever it is.
+- **Deep chains.** The walk of YAML values keeps its own stack, so a chain of aliases or
+  references deeper than the call stack is read, not thrown.
 - **Exec forms are pre-split words.** The derived text writes each word with every
   non-plain character escaped by `\`, a line feed in single quotes, a reserved word with a
   leading `\` and an empty word as `''`, so the lexer reads exactly the words the file lists.

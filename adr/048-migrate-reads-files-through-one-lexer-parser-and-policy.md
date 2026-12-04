@@ -362,6 +362,37 @@ same file gives with the value written in place. The readings that containers sh
 by exactly what a reading uses: the entrypoint's key and strings, the command's strings, and
 whether the program is known.
 
+**Step 3, review round 7.** Three silences that rc.16 had too are closed, and one rule is made
+the same in every YAML front-end:
+
+- **GitLab `!reference`.** A list tagged `!reference [.job, key, ...]` is read as an alias of
+  the node at that key path of the file (`gitlab-references.ts`): its values are read at the
+  place of the reference with the class of that place. So a reference in a command list
+  (`script`, `before_script`, `after_script`, the other command keys) runs the referenced
+  values as commands, whatever key holds them (`.d.cmds`, `.d.description`, a top-level list).
+  A path that the file does not hold for certain (a missing key, an empty path, an item that is
+  no plain key, such as an alias) is an unread reference: in a command list it gets a
+  `reference-not-read` step, since an included file may hold the node; elsewhere it runs
+  nothing. A referenced map in a command list is rejected by GitLab, so it adds nothing. The
+  keys of each map on a path are indexed once, so many references read in linear time.
+- **GitLab `parallel: matrix`.** Its variables are job variables with several values, read by
+  the rules of the GitHub matrix (`job-matrices.ts`, `gitlab-matrix.ts`): a literal value that
+  makes the generator gets a step, and nothing is renamed across a matrix variable. Aliases at
+  and below `parallel` are followed, as for a GitHub `strategy`. `STRATEGY_KEY` stays: the
+  strategy place of the alias depth guard needs it.
+- **Data strings.** A string that no reader of the file kind reads (a description, a step
+  name, a label, an action input, a hidden GitLab job's data) is data. Data that parses as a
+  command line of an old package gets one step per such command, never a rename, in every
+  YAML front-end (`yaml-data-strings.ts`), by layer 6 above: no program that may read it is
+  proven safe. Prose and a single word (a name) give none, and a place that a reader reads
+  anywhere, through an alias too, is not data. A string under a command key is read as a
+  command wherever it is (`x-meta.script`, a Compose `labels.command`), by the key-name rule
+  that every front-end shares.
+- **Deep chains.** The walk of the values keeps its own stack: a chain of aliases or
+  references deeper than the call stack threw a `RangeError` (an alias chain did so in rc.16
+  too, untested until now). Such a chain in a command list gives paths as long as the chain,
+  as written nesting does; GitLab allows ten levels of `!reference`.
+
 **Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
 `shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by
 `scripts/build-shell-oracles.sh` in the `shell-oracles` CI job, and the runner's GNU make 4.3
