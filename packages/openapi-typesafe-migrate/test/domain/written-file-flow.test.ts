@@ -3,6 +3,7 @@ import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js"
 import { usedDocumentValues } from "../../src/domain/config-documents.js";
 import { migrateDockerfile } from "../../src/domain/dockerfile-migration.js";
 import { migrateJustfile } from "../../src/domain/justfile-migration.js";
+import { GITLAB_CI_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 
 /**
@@ -129,5 +130,16 @@ describe("migrateYamlCommands and the working directory of steps", () => {
     ],
   ])("migrateYamlCommands reads a file run in %s", (_, steps, expected) => {
     expect(stepWords(steps)).toEqual(expected);
+  });
+});
+
+describe("migrateYamlCommands and shells of no shared file system", () => {
+  // Each GitLab CI job runs on its own runner: a file one job writes is not one another runs.
+  it("migrateYamlCommands keeps the files of two GitLab CI jobs apart", () => {
+    const text = `a:\n  script: |\n    ${writes("g.sh").replaceAll("\n", "\n    ")}\nb:\n  script: sh g.sh\n`;
+    const read = createYamlTextReader().read(text);
+    const strings = read.kind === "read" ? usedDocumentValues(read.documents) : [];
+
+    expect(words(migrateYamlCommands(text, "ci.yml", strings, GITLAB_CI_FILE))).toEqual([]);
   });
 });

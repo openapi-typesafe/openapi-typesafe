@@ -27,6 +27,7 @@ describe("healthCheckTests", () => {
       "  c: { healthcheck: { test: [CMD, npx, z] } }",
       "  d: { healthcheck: { test: [NONE] } }",
       "  e: { command: [CMD, npx] }",
+      "  f: { x-check: { test: npx w } }",
       "",
     ].join("\n");
 
@@ -34,6 +35,15 @@ describe("healthCheckTests", () => {
 
     expect(tests.shellValues.map(({ value }) => value)).toEqual(["npx x", "npx y"]);
     expect(tests.execForms.map((words) => words.map(({ value }) => value))).toEqual([["npx", "z"]]);
+  });
+
+  // Only a `test` under a `healthcheck` is a health check: another `test` key is data.
+  it("healthCheckTests reads no `test` key outside a health check", () => {
+    const text = "services:\n  a: { labels: { test: npx x }, x-ci: { test: [CMD, npx, y] } }\n";
+
+    const tests = healthCheckTests(stringsOf(text));
+
+    expect([tests.shellValues, tests.execForms]).toEqual([[], []]);
   });
 
   it("healthCheckTests reads an aliased list once", () => {

@@ -61,6 +61,14 @@ describe("workflowMatrices", () => {
     expect(matrices(["on", "push"])("tool")).toEqual([]);
   });
 
+  it("workflowMatrices reads no `matrix` key outside the job's strategy", () => {
+    const text = ["jobs:", "  gen:", "    with:", "      matrix:", "        tool: [a]", ""].join(
+      "\n",
+    );
+
+    expect(workflowMatrices(stringsOf(text))(["jobs", "gen"])("tool")).toEqual([]);
+  });
+
   it("workflowMatrices gives no values for a matrix that is one expression", () => {
     const text = workflow([`matrix: ${expression("fromJSON(needs.a.outputs.m)")}`], "x");
 
@@ -180,6 +188,17 @@ describe("migrateYamlCommands and a matrix value", () => {
     const run = `npx ${expression("matrix.a")}${expression("matrix.b")}`;
 
     expect(migrate(workflow(strategy, run)).manualSteps.map(({ kind }) => kind)).toEqual(expected);
+  });
+
+  // Each reference multiplies the combinations: without the cut, 6 keys of 20 values would be
+  // 64 million texts.
+  it("migrateYamlCommands reads a word of many matrix references in bounded time", () => {
+    const keys = ["a", "b", "c", "d", "e", "f"];
+    const values = Array.from({ length: 20 }, (_, index) => `x${index}`).join(", ");
+    const strategy = ["matrix:", ...keys.map((key) => `  ${key}: [${values}]`)];
+    const run = `npx ${keys.map((key) => expression(`matrix.${key}`)).join("")}`;
+
+    expect(migrate(workflow(strategy, run)).manualSteps).toEqual([]);
   });
 
   it("migrateYamlCommands leaves the old flags after a matrix program to the user", () => {
