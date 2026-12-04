@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { parseArgs } from "node:util";
 import { BASH5 } from "./bash-oracle.js";
 import { explainCheckedChange } from "./checked-changes.js";
@@ -26,6 +26,8 @@ import { decisionOf as decision, toolResult } from "./shell-fuzz-tool.js";
 
 const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
 const CLI_TIMEOUT_MS = 60_000;
+/** The start of the rule of a change that no rule explains (intended-differences.ts). */
+const UNEXPLAINED = "UNEXPLAINED";
 
 interface LoggedFile {
   readonly path: string;
@@ -38,6 +40,7 @@ function commandResult(command: string, fuzz: FuzzCase): ToolResult {
   const folder = mkdtempSync(join(tmpdir(), "shell-fuzz-cli-"));
   try {
     writeFileSync(join(folder, "package.json"), MANIFEST);
+    mkdirSync(dirname(join(folder, fuzz.path)), { recursive: true });
     writeFileSync(join(folder, fuzz.path), fuzz.text);
     spawnSync("git", ["init", "-q", "."], { cwd: folder });
     spawnSync("git", ["add", "-A"], { cwd: folder });
@@ -120,6 +123,10 @@ for (const [index, kind] of FUZZ_KINDS.entries()) {
         const rule = await explainCheckedChange(change, { fuzz, oracle, tool });
         const key = `${old} -> ${current}: ${rule}`;
         differences.set(key, (differences.get(key) ?? 0) + 1);
+        if (rule.startsWith(UNEXPLAINED)) {
+          // Each unexplained change is shown in full, so it can be read without a rerun.
+          process.stderr.write(`${kind}: ${key}\n${fuzz.text}\n---\n`);
+        }
       }
     }
   }

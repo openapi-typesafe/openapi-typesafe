@@ -99,11 +99,17 @@ const SHELL_SCRIPT_RE = /\.sh$/;
  */
 const isInSyntaxUnread = (change: DecisionChange): boolean =>
   change.new === "reported" &&
-  (change.kind === "script" || SHELL_SCRIPT_RE.test(change.path)) &&
-  findInvocations(change.text).unread.some(
-    (unread) =>
-      unread.reason === "syntax" && change.newWords.some((word) => unread.text.includes(word)),
+  isPolicyText(change) &&
+  shellTextsOf(change).some((text) =>
+    findInvocations(text).unread.some(
+      (unread) =>
+        unread.reason === "syntax" && change.newWords.some((word) => unread.text.includes(word)),
+    ),
   );
+
+/** The shell texts of a change: the scripts a fuzz case gives bash, else the file's text. */
+const shellTextsOf = (change: DecisionChange): readonly string[] =>
+  "scripts" in change && Array.isArray(change.scripts) ? change.scripts : [change.text];
 
 /** Where bash evaluates a substitution rc.16 did not read: arithmetic, subscripts, `select`. */
 const EVALUATED_PLACE_RE = /\(\(|\$\{\w+\[|\bselect\b[^\n]*\$\(/;
@@ -218,9 +224,24 @@ export function explainDecisionChange(change: DecisionChange): string {
  * is not known here; `isInSyntaxUnread` keys that rule.
  */
 const scriptRule = (change: DecisionChange): Rule | undefined =>
-  change.kind === "script" || SHELL_SCRIPT_RE.test(change.path)
+  isPolicyText(change)
     ? SCRIPT_RULES.find(([, explains]) => explains({ ...change, isSyntaxError: false }))?.[0]
     : undefined;
+
+/** The kinds whose shell text the parser and policy read: scripts since step 2, the rest step 3. */
+const POLICY_KINDS: ReadonlySet<string> = new Set([
+  "script",
+  "just",
+  "just-shebang",
+  "dockerfile",
+  "ci",
+]);
+/** The files of those kinds: shell scripts, justfiles, Dockerfiles and YAML (CI, Compose). */
+const POLICY_FILE_RE = /\.sh$|(?:^|\/)\.?justfile$|(?:^|\/)Dockerfile[^/]*$|\.ya?ml$/i;
+
+/** Whether the parser and policy decide the shell text of a change. */
+const isPolicyText = (change: DecisionChange): boolean =>
+  (change.kind !== undefined && POLICY_KINDS.has(change.kind)) || POLICY_FILE_RE.test(change.path);
 
 /** The step 2 rule of a lost report in a Makefile recipe: quotes keep a `$` literal there too. */
 const recipeRule = (change: DecisionChange): Rule | undefined =>
