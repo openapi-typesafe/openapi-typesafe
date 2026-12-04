@@ -29,6 +29,7 @@ describe("execFormText", () => {
     [["if", "then", "!"]],
     [["printf", "a\nb"]],
     [["x", "", "y"]],
+    [["a;b", "c|d", "e&f", "(g)", "<h>"]],
   ])("execFormText writes words that a shell reads as they are: %j", (values) => {
     expect(wordsOf(execFormText(values))).toEqual(values);
   });

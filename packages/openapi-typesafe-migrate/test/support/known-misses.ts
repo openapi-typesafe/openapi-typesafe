@@ -171,6 +171,16 @@ export const KNOWN_OLD_READER_MISSES: readonly KnownMiss[] = [
     kinds: ["eval", "nested", "define"],
     witness: witness("eval", '(chronic npx "$V"openapi-typescript@1 a.yaml -it)'),
   },
+  {
+    // An unknown wrapper's words are data, and in data a Windows suffix form is no name
+    // (review rounds 3 and 5); a launcher among those words runs it as a program all the same.
+    rule: "ADR-048: a launcher after an unknown wrapper runs a name with a Windows suffix",
+    step: 5,
+    property: SILENT_MISS,
+    generator: /chronic npx [^ ]*openapi-typescript\.(?:cmd|exe) /,
+    kinds: ["dockerfile", "ci"],
+    witness: witness("dockerfile", "chronic npx openapi-typescript.exe a.yaml -it"),
+  },
 ];
 
 /** Whether `miss` names the generator command and a noise line of `fuzz`, each it keys to. */

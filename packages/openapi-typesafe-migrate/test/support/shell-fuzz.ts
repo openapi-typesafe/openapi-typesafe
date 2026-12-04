@@ -15,6 +15,8 @@ import {
   QUOTES,
   SCRIPT_BLOCK_WRAPPERS,
   SCRIPT_LINE_WRAPPERS,
+  WINDOWS_PREFIXES,
+  WINDOWS_SUFFIXES,
 } from "./shell-grammar.js";
 
 /**
@@ -36,7 +38,9 @@ export type FuzzKind =
   | "nested"
   | "define"
   | "just"
-  | "just-shebang";
+  | "just-shebang"
+  | "dockerfile"
+  | "ci";
 
 export const FUZZ_KINDS: readonly FuzzKind[] = [
   "script",
@@ -47,6 +51,8 @@ export const FUZZ_KINDS: readonly FuzzKind[] = [
   "define",
   "just",
   "just-shebang",
+  "dockerfile",
+  "ci",
 ];
 
 /**
@@ -75,7 +81,9 @@ const MAKE_KINDS: ReadonlySet<FuzzKind> = new Set([
 ]);
 const JUST_KINDS: ReadonlySet<FuzzKind> = new Set(["just", "just-shebang"]);
 /** Kinds whose lines one shell reads whole, so a structure may span lines. */
-const WHOLE_KINDS: ReadonlySet<FuzzKind> = new Set(["script", "oneshell", "just-shebang"]);
+const WHOLE_KINDS: ReadonlySet<FuzzKind> = new Set(["script", "oneshell", "just-shebang", "ci"]);
+/** Kinds of step 3 of ADR-048, whose generator words may be Windows paths. */
+const WINDOWS_KINDS: ReadonlySet<FuzzKind> = new Set(["dockerfile", "ci"]);
 const CRLF_RATE = 0.1;
 
 /** A piece of a word: an expansion of the dialect, or nothing. */
@@ -95,15 +103,16 @@ function expansionPiece(random: Random, kind: FuzzKind): string {
 /** The generator word of a case, as a shell writes it (make references stay marked). */
 function generatorWord(random: Random, kind: FuzzKind): string {
   const before = expansionPiece(random, kind);
+  const isWindows = WINDOWS_KINDS.has(kind);
   const body = [
-    random.pick(FUZZ_PREFIXES),
+    random.pick(isWindows ? WINDOWS_PREFIXES : FUZZ_PREFIXES),
     before,
     before === "" ? "" : random.pick(GLUE_SEPARATORS),
     random.pick(FUZZ_NAMES),
     expansionPiece(random, kind),
   ].join("");
   const quote = random.pick(QUOTES);
-  return `${quote}${body}${quote}${random.pick(FUZZ_SUFFIXES)}`;
+  return `${quote}${body}${quote}${random.pick(isWindows ? WINDOWS_SUFFIXES : FUZZ_SUFFIXES)}`;
 }
 
 /** Whether a line has as many `)` as `(`: make ends an eval call at the first one too many. */
@@ -200,6 +209,24 @@ function justfileCase(kind: FuzzKind, lines: readonly string[]) {
   return { text, scripts: kind === "just" ? filled : [filled.join("\n")] };
 }
 
+const DOCKER_HEAD = "FROM node:22\n";
+const WORKFLOW_HEAD = "jobs:\n  gen:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n";
+const BLOCK_INDENT = "          ";
+
+/** The Dockerfile of a case: a shell-form RUN per line, each run by a shell of its own. */
+function dockerfileCase(lines: readonly string[]) {
+  const body = lines.flatMap((line) => line.split("\n")).filter((line) => line.trim() !== "");
+  const text = `${DOCKER_HEAD}${body.map((line) => `RUN ${line}\n`).join("")}`;
+  return { text, scripts: body };
+}
+
+/** The GitHub workflow of a case: one `run` block scalar that one bash reads whole. */
+function workflowCase(lines: readonly string[]) {
+  const body = lines.flatMap((line) => line.split("\n"));
+  const indented = body.map((line) => (line === "" ? "\n" : `${BLOCK_INDENT}${line}\n`));
+  return { text: `${WORKFLOW_HEAD}${indented.join("")}`, scripts: [`${body.join("\n")}\n`] };
+}
+
 /** The generator command and the noise lines around it. */
 interface CaseLines {
   readonly generator: string;
@@ -217,6 +244,11 @@ export function caseFile(kind: FuzzKind, lines: CaseLines, isCrlf = false): Fuzz
   if (JUST_KINDS.has(kind)) {
     const { text, scripts } = justfileCase(kind, all);
     return { kind, path: "justfile", text: ends(text), scripts, ...lines };
+  }
+  if (kind === "dockerfile" || kind === "ci") {
+    const { text, scripts } = kind === "ci" ? workflowCase(all) : dockerfileCase(all);
+    const path = kind === "ci" ? ".github/workflows/gen.yml" : "Dockerfile";
+    return { kind, path, text: ends(text), scripts, ...lines };
   }
   return { kind, path: "Makefile", text: ends(makefileText(kind, all)), ...lines };
 }

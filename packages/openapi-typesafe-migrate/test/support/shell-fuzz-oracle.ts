@@ -60,16 +60,17 @@ const CARRIAGE_RETURN_RE = /\r$/;
 
 /**
  * A launcher's package with its version left out: `npx openapi-typescript@7` runs the generator.
- * A path has no version (`npx ./bin/openapi-typescript@7` names a file).
+ * A path has no version (`npx ./bin/openapi-typescript@7` names a file), nor a Windows one.
  */
-const VERSION_RE = /^([^/]+)@[^/@]*$/;
+const VERSION_RE = /^([^/\\]+)@[^/@\\]*$/;
 
 /** The programs that a run reports: launched ones on fd 3, missing ones on stderr. */
 function ranPrograms(output: string, errors: string): string[] {
   const launched = output
     .split("\n")
     .flatMap((line) => RAN_RE.exec(line)?.[1] ?? [])
-    .map((program) => program.replace(VERSION_RE, "$1"));
+    // A Windows folder is a path first, so its program has no version either.
+    .map((program) => windowsRead(program).replace(VERSION_RE, "$1"));
   const missing = errors.split("\n").flatMap((line) => MISSING_RE.exec(line)?.[1] ?? []);
   return [...launched, ...missing].map((program) => program.replace(CARRIAGE_RETURN_RE, ""));
 }
@@ -127,7 +128,22 @@ export function oraclePrograms(fuzz: FuzzCase, oracle: Oracle): string[] | undef
   }
 }
 
-const basename = (program: string): string => program.split("/").at(-1) ?? "";
+/**
+ * The Windows folders of the grammar (WINDOWS_PREFIXES) as bash gives them: unquoted, bash drops
+ * each `\`; quoted, it keeps them. The tool reads such a word as cmd.exe does (program-paths.ts),
+ * with `\` as a separator, so the oracle reads the program the same way.
+ */
+const WINDOWS_FOLDERS: readonly (readonly [RegExp, string])[] = [
+  [/^node_modules\\?\.bin\\?/, "node_modules/.bin/"],
+  [/^C:\\?tools\\?/, "C:/tools/"],
+];
+/** A Windows suffix, which cmd.exe finds by itself: `openapi-typescript.cmd` is the generator. */
+const WINDOWS_SUFFIX_RE = /\.(?:cmd|exe)$/;
+
+const windowsRead = (program: string): string =>
+  WINDOWS_FOLDERS.reduce((path, [folder, to]) => path.replace(folder, to), program);
+const basename = (program: string): string =>
+  (windowsRead(program).split("/").at(-1) ?? "").replace(WINDOWS_SUFFIX_RE, "");
 /** The markers that the oracle's substitutions and variables print. */
 const MARKER_RE = /%[^%/]*%/g;
 /** A program whose name is written plainly: no expansion's marker and no quote. */

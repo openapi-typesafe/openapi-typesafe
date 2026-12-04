@@ -132,7 +132,7 @@ const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => bool
   ],
   ["ADR-048: the visitor reads every substitution that bash evaluates", readsEvaluatedSubstitution],
   [
-    "ADR-048: a just recipe with a shell shebang is read line by line until step 3",
+    "ADR-048: a just recipe with a shell shebang is one script, which one shell reads whole",
     (change) =>
       change.kind === "just-shebang" ||
       (JUSTFILE_RE.test(change.path) && SHELL_SHEBANG_RE.test(change.text)),

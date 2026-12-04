@@ -99,6 +99,19 @@ export const JUST_INTERPOLATIONS = ["{{JV}}"];
 export const GLUE_SEPARATORS = ["", "", "", "/"];
 export const FUZZ_SUFFIXES = ["", "", "", "/x", "@1"];
 export const FUZZ_PREFIXES = ["", "", "", "./node_modules/.bin/", "/opt/bin/"];
+/**
+ * Windows paths and suffixes, for the kinds added in step 3 of ADR-048 only, so the cases of the
+ * older kinds stay the cases of the decision dumps. cmd.exe reads `\` as a folder separator and
+ * finds a bin's `.cmd` by itself; bash reads the same `\` as an escape (shell-fuzz-oracle.ts).
+ */
+export const WINDOWS_PREFIXES = [
+  "",
+  "",
+  "node_modules\\.bin\\",
+  "C:\\tools\\",
+  "./node_modules/.bin/",
+];
+export const WINDOWS_SUFFIXES = ["", "", ".cmd", ".exe", "@1"];
 export const LAUNCHERS = ["npx ", "npx ", "", "pnpm exec ", "chronic npx "];
 export const QUOTES = ["", "", "", "'", '"'];
 
