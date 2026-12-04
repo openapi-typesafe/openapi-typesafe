@@ -7,6 +7,7 @@ import {
 import { type CommandPathPattern, isCommandPath } from "./command-paths.js";
 import { healthCheckTests } from "./compose-healthchecks.js";
 import {
+  type DocumentPath,
   type DocumentString,
   type DocumentValue,
   isDocumentString,
@@ -95,6 +96,28 @@ const valueFindings = (
     }),
   );
 
+/**
+ * The file system of a CI value: the commands of the items of one list (the steps of a job, the
+ * lines of a `script`) run in order in the file system of what holds the list, so a file that
+ * one writes is there for the later ones. A value in no list has its own.
+ */
+function fileSystemOf(path: DocumentPath): { fileSystem?: string } {
+  const item = path.findLastIndex((part) => typeof part === "number");
+  return item < 1 ? {} : { fileSystem: JSON.stringify(path.slice(0, item - 1)) };
+}
+
+/** The findings of the shell values of a file, those of one file system read in order. */
+function sharedValueFindings(
+  values: readonly DocumentString[],
+  contextOf: (value: DocumentString) => ValueContext,
+  { text, locate }: Omit<ValueContext, "variables">,
+): ShellTextFindings {
+  const reads = values.flatMap((value) =>
+    valueReads(value, contextOf(value)).map((read) => ({ ...read, ...fileSystemOf(value.path) })),
+  );
+  return textFindings(embeddedFindings(text, reads, locate));
+}
+
 export function appliedFindings(
   text: string,
   found: readonly ShellTextFindings[],
@@ -178,7 +201,7 @@ export function migrateYamlCommands(
     variables: variablesAt(value),
   });
   return appliedFindings(text, [
-    valueFindings(shellValues, contextOf),
+    sharedValueFindings(shellValues, contextOf, { text, locate, references }),
     ...containers.findings,
     otherShellFindings(valuesOf(strings, commandKeys), shellOf, locate),
     { edits: [], changes: [], manualSteps: environmentItemSteps(strings, entries, locate) },

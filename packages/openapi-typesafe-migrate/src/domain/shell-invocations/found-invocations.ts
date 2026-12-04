@@ -5,7 +5,7 @@ import type { UnreadReason } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import { sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
-import { type Destination, variableKey } from "./data-destinations.js";
+import { type Destination, isFileKey, variableKey } from "./data-destinations.js";
 import {
   configData,
   containment,
@@ -56,6 +56,11 @@ export interface FoundInvocations {
    * a step to each command in it that runs an old package.
    */
   readonly data: readonly ScriptSpan[];
+  /**
+   * The files that run once the text has run (`sh gen.sh`, `cat gen.sh | sh`): an earlier shell
+   * of the same file system (a RUN of the stage, a step of the job) that writes one wrote code.
+   */
+  readonly runFiles: readonly string[];
 }
 
 /**
@@ -178,6 +183,8 @@ export const emptyFound = (isXpgEcho: boolean, source?: ScriptText): Found => ({
 interface RunningData {
   readonly runKeys: readonly string[];
   readonly variables: ReadonlySet<string>;
+  /** The keys that run, directly or through the readers that send them on. */
+  readonly live: ReadonlySet<string>;
 }
 
 /**
@@ -202,7 +209,7 @@ function runningData(found: Found, running: Running, isInRunHole: InRunHole): Ru
   const names = new Set([...held, ...arrays]);
   const isKeyLive = (key: string): boolean => live.has(key);
   const variables = unsafeVariables({ source, names, uses, isKeyLive });
-  return { runKeys: [...runKeys, ...[...variables].map(variableKey)], variables };
+  return { runKeys: [...runKeys, ...[...variables].map(variableKey)], variables, live };
 }
 
 type Running = ReturnType<typeof runningHoles>;
@@ -252,6 +259,7 @@ export function foundInvocations(found: Found): FoundInvocations {
     ...parts,
     anchors: [...parts.anchors, ...modelled.flatMap((text) => text.words)],
     data: modelled.map((text) => text.text),
+    runFiles: [...data.live].filter(isFileKey),
   };
 }
 

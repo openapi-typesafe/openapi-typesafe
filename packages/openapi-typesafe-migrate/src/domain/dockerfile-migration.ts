@@ -187,11 +187,35 @@ function dockerfileReads(
   const shellForms = shellFormScripts(text, instructions).filter(
     ({ program }) => program === undefined,
   );
+  const stages = stageFileSystems(instructions);
   return [
-    ...shellForms.map(({ script }) => script),
-    ...variables.map(({ value }) => placedScript(text, value, "whole")),
-    ...runs.map((words) => execFormScript(text, words)),
-  ].map((script) => ({ script, variables: known }));
+    ...shellForms.map(({ script, instruction }) => ({ script, ...stages(instruction) })),
+    ...variables.map(({ value }) => ({ script: placedScript(text, value, "whole") })),
+    ...runs.map((words) => ({ script: execFormScript(text, words) })),
+  ].map((read) => ({ ...read, variables: known }));
+}
+
+const FROM_INSTRUCTION = "FROM";
+
+/**
+ * The file system of each instruction: the shell forms of one stage run in its one file system,
+ * in order, so a file that a RUN writes is there for the later ones. An `ONBUILD` instruction
+ * runs in another image, so it shares none.
+ */
+function stageFileSystems(instructions: readonly FormInstruction[]) {
+  const stages = new Map<FormInstruction, string>();
+  let stage = 0;
+  for (const instruction of instructions) {
+    if (instruction.keyword === FROM_INSTRUCTION && !instruction.isTriggered) {
+      stage++;
+    } else if (!instruction.isTriggered) {
+      stages.set(instruction, String(stage));
+    }
+  }
+  return (instruction: FormInstruction): { fileSystem?: string } => {
+    const fileSystem = stages.get(instruction);
+    return fileSystem === undefined ? {} : { fileSystem };
+  };
 }
 
 /**

@@ -163,6 +163,14 @@ export interface ScriptContext {
   readonly holes?: readonly Span[];
   readonly variables?: FileVariables;
   readonly appendedTo?: VariableProgramUse;
+  /** The file keys that later shells of the same file system run (embedded-findings.ts). */
+  readonly laterRunFiles?: readonly string[];
+}
+
+/** The findings of a shell text, and the files that run once it has run. */
+export interface ScriptReading {
+  readonly findings: readonly Finding[];
+  readonly runFiles: readonly string[];
 }
 
 /** The first command as text appended to a value of the file, when the context says so. */
@@ -229,12 +237,19 @@ function unrunFindings(
 }
 
 /** The findings of a shell text, each step naming its word by the Source. */
-export function scriptStepFindings(
+export const scriptStepFindings = (
   text: string,
   locate: Locate,
   context: ScriptContext = {},
-): Finding[] {
-  const first = findInvocations(text, context.holes);
+): Finding[] => [...scriptReading(text, locate, context).findings];
+
+/** The findings of a shell text and the files that run once it has run. */
+export function scriptReading(
+  text: string,
+  locate: Locate,
+  context: ScriptContext = {},
+): ScriptReading {
+  const first = findInvocations(text, context.holes, context.laterRunFiles);
   const reread = rereadUnread(first.unread, setsXpgEcho(text));
   const found = [
     ...commandFindings(first.invocations, locate, context),
@@ -254,7 +269,8 @@ export function scriptStepFindings(
   // Data that reaches no known shell is the safe fallback: steps that nothing decided yet.
   const data = dataFindings([...first.data, ...reread.data], locate, text);
   const fallback = freshFindings(decided, anchoredFindings(data, anchors, place));
-  return [...decided, ...fallback].map((finding) => sourceNamedFinding(finding, text));
+  const findings = [...decided, ...fallback].map((finding) => sourceNamedFinding(finding, text));
+  return { findings, runFiles: first.runFiles };
 }
 
 /** What to migrate in a shell text, through the parser and the policy; `locate` names places. */

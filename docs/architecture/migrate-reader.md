@@ -423,6 +423,14 @@ The canonical decisions of the step:
 - **One script per text.** A front-end gives one embedded script per text it holds (a recipe
   line, a `run` value, a RUN instruction), each with its own SourceMap. A finding goes back to
   the Source through that map, never through offsets that a front-end repairs.
+- **Shared file systems.** The shells of one file system run in order: the shell-form
+  instructions of a Dockerfile stage (not `ONBUILD`), the items of one CI list (the steps of
+  a job, the lines of a `script`), the lines of one recipe. A script names its file system
+  (`EmbeddedRead.fileSystem`), and `embeddedFindings` reads the runs from the last to the
+  first, giving each the files that later ones run (`laterRunFiles`). So
+  `RUN cat <<EOF > gen.sh` and then `RUN sh gen.sh` is read as one script would read it. The
+  texts are never joined; only these facts cross. A change of the working folder between
+  shells (`WORKDIR`, `working-directory`) is not followed.
 - **Holes.** Just `{{ }}`, CI `${{ }}`, CI parameters (`<< parameters.x >>`, GitLab
   `$[[ inputs.x ]]`), Azure `$(x)` tool references and Compose `$VAR`/`${VAR}` are holes of
   the script, never text the shell reads. A word that a hole makes is looked up in the

@@ -11,7 +11,7 @@ import {
 } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import type { WordSpan } from "../word-places.js";
-import { scriptStepFindings } from "./script-findings.js";
+import { scriptReading } from "./script-findings.js";
 import { sourceNamedFinding } from "./step-words.js";
 
 /**
@@ -26,6 +26,11 @@ export interface EmbeddedRead {
   readonly script: EmbeddedScript;
   readonly variables?: FileVariables;
   readonly appendedTo?: VariableProgramUse;
+  /**
+   * The file system that the script's shell shares with the other scripts that name it (the
+   * RUNs of a Dockerfile stage, the steps of a CI job), in order; else only its own runs.
+   */
+  readonly fileSystem?: string;
 }
 
 const LINE_FEED = "\n";
@@ -134,26 +139,54 @@ function placedFinding(finding: Finding, run: ShellRun): Finding {
     : splitRename(finding, placedSpan(map, edit));
 }
 
-/** The findings of one run of a script, placed and named in the Source. */
-function runFindings(run: ShellRun, read: EmbeddedRead, locate: Locate) {
+/** The findings of one run of a script, placed and named in the Source, and its run files. */
+function runReading(run: ShellRun, read: EmbeddedRead, locate: Locate, laterRunFiles: string[]) {
   const at = (offset: number): string => locate(sourceOffset(run.map, offset));
-  const { script: _script, ...known } = read;
-  return scriptStepFindings(run.text, at, { ...known, holes: run.holes }).map((finding) =>
+  const { script: _script, fileSystem: _fileSystem, ...known } = read;
+  const context = { ...known, holes: run.holes, laterRunFiles };
+  const { findings, runFiles } = scriptReading(run.text, at, context);
+  const placed = findings.map((finding) =>
     sourceNamedFinding(placedFinding(finding, run), run.source),
   );
+  return { findings: placed, runFiles };
 }
 
-/** The findings of the embedded scripts of a file whose text is `source`. */
+/** A run of an embedded script, what its file knows about it, and the file system it shares. */
+interface ReadRun {
+  readonly run: ShellRun;
+  readonly read: EmbeddedRead;
+  readonly fileSystem: string | EmbeddedRead;
+}
+
+/** The runs of the embedded scripts of a file, in order. */
+const readRuns = (source: string, reads: readonly EmbeddedRead[]): ReadRun[] =>
+  reads.flatMap((read) =>
+    shellRuns(source, read.script).map((run, index) => {
+      // Only the first command of the text is appended to the value of a program.
+      const { appendedTo: _appended, ...rest } = read;
+      return { run, read: index === 0 ? read : rest, fileSystem: read.fileSystem ?? read };
+    }),
+  );
+
+/**
+ * The findings of the embedded scripts of a file whose text is `source`. The shells of one file
+ * system run in order, so a file that one writes may run in a later one (`RUN cat <<EOF >
+ * gen.sh`, then `RUN sh gen.sh`): the runs are read from the last to the first, each with the
+ * files that the later ones run. The texts stay apart; only those facts cross.
+ */
 export function embeddedFindings(
   source: string,
   reads: readonly EmbeddedRead[],
   locate: Locate,
 ): Finding[] {
-  return reads.flatMap((read) =>
-    shellRuns(source, read.script).flatMap((run, index) => {
-      // Only the first command of the text is appended to the value of a program.
-      const { appendedTo: _appended, ...rest } = read;
-      return runFindings(run, index === 0 ? read : rest, locate);
-    }),
-  );
+  const runs = readRuns(source, reads);
+  const laterRunFiles = new Map<string | EmbeddedRead, string[]>();
+  const found: (readonly Finding[])[] = [];
+  for (let at = runs.length - 1; at >= 0; at--) {
+    const { run, read, fileSystem } = runs[at] as ReadRun;
+    const reading = runReading(run, read, locate, laterRunFiles.get(fileSystem) ?? []);
+    laterRunFiles.set(fileSystem, [...reading.runFiles]);
+    found[at] = reading.findings;
+  }
+  return found.flat();
 }
