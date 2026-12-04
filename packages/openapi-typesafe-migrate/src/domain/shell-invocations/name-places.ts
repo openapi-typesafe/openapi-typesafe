@@ -1,6 +1,17 @@
-import { BACKSLASH, type ShellWord, substitutionEnd } from "../shell-word-parts.js";
+import {
+  BACKSLASH,
+  PARAMETER_OPEN,
+  parameterExpansionEnd,
+  type ShellWord,
+  substitutionEnd,
+} from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
-import { arithmeticEnd, processSubstitutionEnd } from "../substitution-scan.js";
+import {
+  arithmeticEnd,
+  OLD_ARITHMETIC_OPEN,
+  oldArithmeticClose,
+  processSubstitutionEnd,
+} from "../substitution-scan.js";
 
 /**
  * The places in a Source that name a variable, a function or a file: every word of the text is
@@ -68,7 +79,10 @@ export function plainParts(word: ShellWord): Span[] {
   while (index < raw.length) {
     // Arithmetic evaluates a variable named in it as an expression, recursively.
     const end =
-      substitutionEnd(raw, index) ?? arithmeticEnd(raw, index) ?? processEnd(raw, index, isDouble);
+      substitutionEnd(raw, index) ??
+      arithmeticEnd(raw, index) ??
+      expansionArithmeticEnd(raw, index) ??
+      processEnd(raw, index, isDouble);
     if (end !== undefined) {
       parts.push({ start: word.start + from, end: word.start + index });
       [from, index] = [end, end];
@@ -79,6 +93,62 @@ export function plainParts(word: ShellWord): Span[] {
   }
   parts.push({ start: word.start + from, end: word.start + raw.length });
   return parts;
+}
+
+/**
+ * The end of a parameter expansion at `index` that evaluates arithmetic: a subscript
+ * (`${a[x]}`, but not `${a[@]}` or `${a[*]}`) or a substring offset (`${x:0:x}`, but not
+ * `${x:-…}`, `${x:=…}`, `${x:+…}`, `${x:?…}`). A subscript of an associative array is no
+ * arithmetic, but the tool does not know the kind of an array, so it counts as one.
+ */
+function expansionArithmeticEnd(raw: string, index: number): number | undefined {
+  if (!raw.startsWith(PARAMETER_OPEN, index)) {
+    return undefined;
+  }
+  let after = index + PARAMETER_OPEN.length;
+  if (SPECIAL_PARAMETERS.has(raw[after] ?? "")) {
+    after++;
+  }
+  while (NAME_CHAR_RE.test(raw[after] ?? "")) {
+    after++;
+  }
+  const isSubscript =
+    raw[after] === SUBSCRIPT_OPEN && !WHOLE_ARRAY.has(raw.slice(after, after + 3));
+  const isOffset = raw[after] === COLON && !DEFAULT_OPERATORS.has(raw[after + 1] ?? "");
+  return isSubscript || isOffset ? (parameterExpansionEnd(raw, index) ?? raw.length) : undefined;
+}
+
+const NAME_CHAR_RE = /^\w$/;
+/**
+ * The special parameters, whose offsets are arithmetic too (`${@:x}`). The marks `!` and `#`
+ * before a name (`${!a[x]}`, `${#a[x]}`) are among them, so they are skipped the same way.
+ */
+const SPECIAL_PARAMETERS: ReadonlySet<string> = new Set(["@", "*", "?", "$", "-", "!", "#"]);
+const SUBSCRIPT_OPEN = "[";
+const COLON = ":";
+const WHOLE_ARRAY: ReadonlySet<string> = new Set(["[@]", "[*]"]);
+const DEFAULT_OPERATORS: ReadonlySet<string> = new Set(["-", "=", "+", "?"]);
+
+/**
+ * Whether a word opens an old arithmetic `$[` that it does not close: the lexer splits
+ * `$[ x ]` at its blanks, though bash reads it whole, so the words after it are arithmetic too.
+ */
+function opensArithmetic(word: ShellWord): boolean {
+  const { raw } = word;
+  for (let at = raw.indexOf(OLD_ARITHMETIC_OPEN); at !== -1; ) {
+    const close = oldArithmeticClose(raw, at);
+    if (close === undefined) {
+      return true;
+    }
+    at = raw.indexOf(OLD_ARITHMETIC_OPEN, close);
+  }
+  return false;
+}
+
+/** The words before the first that opens an old arithmetic it does not close. */
+export function beforeOpenArithmetic(words: readonly ShellWord[]): readonly ShellWord[] {
+  const open = words.findIndex(opensArithmetic);
+  return open === -1 ? words : words.slice(0, open);
 }
 
 /** The end of a process substitution at `index` (`<(…)`), a command, not a file name. */

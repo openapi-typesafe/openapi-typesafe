@@ -171,9 +171,9 @@ last of them, and the step table names that step.
      written file is followed by the rules for named runs.
    - A list of names by a prefix (`${!GEN_@}`, `${!GEN_*}`, `compgen -v GEN_`) names every
      variable that starts with the prefix, which `${!v}` or `eval` then reads; a dump of every
-     variable (`set`, `declare -p`, `env` alone) names them all. Such a place, unless proven
+     variable (`set`, `declare -p`, `env` alone, found by its program word) names them all. Such a place, unless proven
      safe (a dump never is), makes those variables not proven safe.
-   - Arithmetic (`$((x))`, `$[x]`) evaluates the value of a variable named in it as an
+   - Arithmetic (`$((x))`, `$[x]`, a subscript `${a[x]}`, an offset `${x:0:x}`) evaluates the value of a variable named in it as an
      expression, and an index there runs a command (`x='a[$(cmd)]'`), so it is never a plain
      part of a safe word.
    - A process substitution is never a plain file: `tee >(sh)` sends its input to `sh`, and
@@ -240,6 +240,11 @@ the new decision: with the oracles, such a change is a known miss or a bug
 | 3 | YAML, Compose, Dockerfile and just as EmbeddedScript; padding and span repairs deleted | the same, and the CI and Compose fixtures |
 | 4 | make AST, recipes as EmbeddedScript, `.ONESHELL`, eval as expand and parse | GNU make parity, make fuzz, joined sources; memory and growth no worse than now |
 | 5 | ignored files on the same lexer and policy; masks, `decisionValue`, heuristics and JSON deduplication deleted; ADR-015 amended | listed and ignored parity; no dead code |
+
+**Status.** Steps 0 to 2 are done (`REFACTOR_STEP_DONE = 2`): step 2 switched `.sh`, husky,
+`package.json`, Deno and Nx to the parser and policy and deleted the old paths its row names;
+paths A and B and the splitter stay for the readers of steps 3 to 5, as the table says. Every
+open entry (known regressions, known misses, unverified gains) belongs to step 3 or 4.
 
 **Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
 `shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by

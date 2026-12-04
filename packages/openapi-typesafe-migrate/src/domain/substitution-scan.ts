@@ -126,6 +126,14 @@ export function arithmeticEnd(text: string, start: number): number | undefined {
   if (!text.startsWith(OLD_ARITHMETIC_OPEN, start)) {
     return undefined;
   }
+  return oldArithmeticClose(text, start) ?? text.length;
+}
+
+/**
+ * The index after the `]` that closes the old arithmetic `$[` at `start`, or undefined when the
+ * text closes none: a word of `$[ x ]` split at its blanks (bash reads it whole).
+ */
+export function oldArithmeticClose(text: string, start: number): number | undefined {
   let depth = 0;
   for (let index = start + 1; index < text.length; index++) {
     depth += text[index] === BRACKET_OPEN ? 1 : text[index] === BRACKET_CLOSE ? -1 : 0;
@@ -133,10 +141,10 @@ export function arithmeticEnd(text: string, start: number): number | undefined {
       return index + 1;
     }
   }
-  return text.length;
+  return undefined;
 }
 
-const OLD_ARITHMETIC_OPEN = "$[";
+export const OLD_ARITHMETIC_OPEN = "$[";
 const BRACKET_OPEN = "[";
 const BRACKET_CLOSE = "]";
 

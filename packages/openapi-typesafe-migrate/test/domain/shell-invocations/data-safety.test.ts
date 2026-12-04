@@ -172,6 +172,25 @@ describe("the plain parts of a word", () => {
     expect(spans.map((span) => raw.slice(span.start - 10, span.end - 10))).toEqual(parts);
   });
 
+  // A subscript or an offset of a parameter expansion is arithmetic too; `%{` stands for `${`.
+  it.for([
+    ["a%{b[x]}c", ["a", "c"]],
+    ['"%{b[$x]}"', ['"', '"']],
+    ["%{b[@]}%{b[*]}", ["%{b[@]}%{b[*]}"]],
+    ["%{x:0:x}", ["", ""]],
+    ["%{x: -1}", ["", ""]],
+    ["%{@:x}", ["", ""]],
+    ["%{!b[x]}", ["", ""]],
+    ["%{x:-y}%{x:=y}%{x:+y}%{x:?y}", ["%{x:-y}%{x:=y}%{x:+y}%{x:?y}"]],
+    ["%{#x}%{x}", ["%{#x}%{x}"]],
+    ["%{b[x", ["", ""]],
+  ] as const)("finds that %j has the plain parts %j", ([written, parts]) => {
+    const raw = written.replaceAll("%{", "$" + "{");
+    const spans = plainParts({ start: 0, end: raw.length, value: raw, raw });
+    const expected = parts.map((part) => part.replaceAll("%{", "$" + "{"));
+    expect(spans.map((span) => raw.slice(span.start, span.end))).toEqual(expected);
+  });
+
   it("finds none in a word read from other text than the Source", () => {
     expect(plainParts({ start: 0, end: 1, value: "a", raw: "a", written: [4] })).toEqual([]);
   });

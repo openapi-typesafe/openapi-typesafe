@@ -6,6 +6,7 @@ import type { Span } from "../source/span.js";
 import { type Destination, fileCopy } from "./data-destinations.js";
 import { enumeratedNames } from "./name-enumerations.js";
 import {
+  beforeOpenArithmetic,
   nameOccurrences,
   pathOccurrences,
   plainParts,
@@ -123,7 +124,7 @@ function safeWords(site: DataSite, safety: Safety): Span[] {
   if (!isArgumentSafe(site, program, safety)) {
     return spans;
   }
-  const safe = words.slice(program + 1).filter((word) => !maySet(word.raw));
+  const safe = beforeOpenArithmetic(words.slice(program + 1)).filter((word) => !maySet(word.raw));
   return [...spans, ...safe.flatMap(plainParts)];
 }
 
@@ -269,7 +270,8 @@ export function unsafeVariables({ source, names, uses, isKeyLive }: VariableUses
   const all = new Set([...names, ...found.flatMap((copy) => [copy.from, copy.to])]);
   const places = nameOccurrences(source, all);
   const isUnsafe = (place: number): boolean => !safe.holds(place) && !copied.holds(place);
-  const listed = enumeratedNames(source, all, isUnsafe);
+  const commands = uses.sites.map((site) => site.words);
+  const listed = enumeratedNames(source, commands, all, isUnsafe);
   const unsafe = [...all].filter(
     (name) => listed.has(name) || (places.get(name) ?? []).some(isUnsafe),
   );

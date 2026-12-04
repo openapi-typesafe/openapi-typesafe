@@ -213,6 +213,17 @@ stages, so the first switch and the first deletion are in step 2:
 
 ### Step 2 as built
 
+**Status: done** (`REFACTOR_STEP_DONE = 2`, after 14 review rounds). Switched: `.sh` files,
+husky hooks and the command strings of package.json, Deno, Nx, lint-staged and
+simple-git-hooks read through the parser, the visitor and one policy. Deleted: the old
+`migrateCommand` and `migrateCommandLines` path (both are now thin wrappers over
+`scriptFindings`), the run scan of unread text, `topLevelWords` and the step 1 boundary shadow.
+Kept by plan: decision paths A (`shellTextFindings` and the `programFindings` of
+`command-migration.ts`) and B (`unmigratedWordFindings`) still serve the make, YAML, Compose,
+Dockerfile and just readers and go with steps 3 and 4; the splitter `shellCommands`
+(`placedCommands`, `SPLIT_COMMAND_READER`) goes in step 5 with the ignored-file reader. Every
+open known regression, known miss and unverified gain belongs to step 3 or 4.
+
 Shell scripts, husky hooks and the command strings of package.json, Deno, Nx, lint-staged and
 simple-git-hooks configs (`migrateCommand`, `migrateCommandLines` in `script-migration.ts`) read
 through the new path:
@@ -319,7 +330,8 @@ through the new path:
   a `Procfile`, a pre-commit or lefthook config) runs what is written to it, and every old
   name there gets a step; a list of names by a prefix (`${!GEN_@}`, `compgen -v GEN_`) or a
   dump (`set`, `declare -p`) names every variable it covers (`name-enumerations.ts`);
-  arithmetic (`$((x))`) evaluates a variable as code, so it is no plain part of a word; a process substitution is no plain file (`tee >(sh)`;
+  arithmetic (`$((x))`, `$[ x ]`, a subscript `${a[x]}` or an offset `${x:0:x}`) evaluates a
+  variable as code, so it is no plain part of a word; a dump is found by its program word; a process substitution is no plain file (`tee >(sh)`;
   `cat <(…) | sh` gives on what `<(…)` writes); an `exec` in a branch, loop or group leaves the
   output going to either place; and output and error are a table of two descriptors
   (`descriptors.ts`) that the redirections around a command change in bash's order, so

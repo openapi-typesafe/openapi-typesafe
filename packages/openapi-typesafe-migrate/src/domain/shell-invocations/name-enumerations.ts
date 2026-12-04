@@ -1,3 +1,6 @@
+import { commandRoles } from "../command-roles.js";
+import type { ShellCommand } from "../shell-word-parts.js";
+
 /**
  * The places in a Source that name variables without spelling their names: a list of names by
  * a prefix (`${!GEN_@}`, `${!GEN_*}`, `compgen -v GEN_`), which an indirect `${!v}` or an
@@ -12,34 +15,76 @@
 const INDIRECT_PREFIX_RE = /\$\{!([A-Za-z_]\w*)[@*]\}/g;
 /** A `compgen` command, up to the end of its command: its words say what it lists. */
 const COMPGEN_RE = /\bcompgen([ \t]+)([^\n;&|)]*)/g;
-/** A command alone that prints every variable with its value (`set`, `declare -p`, `env`). */
-const DUMP_RE =
-  /(?:^|[\s;&|(])(?:set|env|printenv|(?:declare|typeset|export)(?:[ \t]+-p)?)[ \t]*(?=$|[;&|)])/m;
+/** Builtins that print every variable they cover, with its value, when given no names. */
+const DUMPERS: ReadonlySet<string> = new Set([
+  "declare",
+  "typeset",
+  "export",
+  "readonly",
+  "local",
+  "printenv",
+]);
+/** `set` prints every variable only with no words at all: `set -e` and `set --` print none. */
+const SET = "set";
+/** `env` prints the environment when it launches no program: `env -u HOME`. */
+const ENV = "env";
+/** The options of `env` that take the next word as their value. */
+const ENV_VALUE_OPTIONS: ReadonlySet<string> = new Set(["-u", "--unset", "-C", "--chdir"]);
+const ASSIGNMENT = "=";
 const BLANKS_RE = /[ \t]+/;
 const QUOTES_RE = /["']/g;
 const NAME_RE = /^[A-Za-z_]\w*$/;
 const OPTION = "-";
-const VARIABLES_OPTION = "-v";
+const END_OF_OPTIONS = "--";
 const ACTION_OPTION = "-A";
-const VARIABLE_ACTION = "variable";
+/** The actions and the option letters of `compgen` that list variable names. */
+const VARIABLE_ACTIONS: ReadonlySet<string> = new Set(["variable", "export", "arrayvar"]);
+const VARIABLE_LETTERS: ReadonlySet<string> = new Set(["v", "e"]);
+/** The option letters that take no value; any other (`-P x`, `-W list`) may hide the prefix. */
+const ACTION_LETTERS: ReadonlySet<string> = new Set([..."abcdefgjksuv"]);
 const EVERY_NAME = "";
+
+/** What the words of a `compgen` say: whether it lists variables, and its operands. */
+interface CompgenWords {
+  isVariables: boolean;
+  isPlain: boolean;
+  readonly operands: string[];
+}
+
+/** Reads the options and operands of a `compgen`, as bash does: `-av`, `-A variable`, `--`. */
+function compgenWords(words: readonly string[]): CompgenWords {
+  const read: CompgenWords = { isVariables: false, isPlain: true, operands: [] };
+  for (let index = 0; index < words.length; index++) {
+    const word = words[index] ?? "";
+    if (word === END_OF_OPTIONS) {
+      read.operands.push(...words.slice(index + 1));
+      break;
+    }
+    if (word === ACTION_OPTION) {
+      read.isVariables ||= VARIABLE_ACTIONS.has(words[++index] ?? "");
+    } else if (word.startsWith(OPTION)) {
+      const letters = [...word.slice(OPTION.length)];
+      read.isVariables ||= letters.some((letter) => VARIABLE_LETTERS.has(letter));
+      read.isPlain &&= letters.every((letter) => ACTION_LETTERS.has(letter));
+    } else {
+      read.operands.push(word);
+    }
+  }
+  return read;
+}
 
 /**
  * The prefix of the variable names that a `compgen` lists, none for one that lists no
- * variables. A prefix that is not a plain name (`"$p"`) may be any, so it stands for every name.
+ * variables. A prefix that is not one plain name (`"$p"`, or one an option with a value may
+ * hide) may be any, so it stands for every name.
  */
 function compgenPrefix(text: string): string | undefined {
-  const words = text.trim().split(BLANKS_RE).filter(Boolean);
-  const actions = words.flatMap((word, index) =>
-    word === ACTION_OPTION ? [words[index + 1] ?? ""] : [],
-  );
-  if (!words.includes(VARIABLES_OPTION) && !actions.includes(VARIABLE_ACTION)) {
+  const read = compgenWords(text.trim().split(BLANKS_RE).filter(Boolean));
+  if (!read.isVariables) {
     return undefined;
   }
-  const operands = words.filter(
-    (word, index) => !word.startsWith(OPTION) && words[index - 1] !== ACTION_OPTION,
-  );
-  const prefix = (operands.at(-1) ?? EVERY_NAME).replace(QUOTES_RE, "");
+  const only = read.operands.length === 1 && read.isPlain ? (read.operands[0] ?? "") : "";
+  const prefix = only.replace(QUOTES_RE, "");
   return NAME_RE.test(prefix) ? prefix : EVERY_NAME;
 }
 
@@ -64,17 +109,56 @@ function prefixPlaces(source: string): Map<string, number[]> {
 }
 
 /**
+ * Whether a simple command prints every variable: `set`, `declare -p`, `export`, `env` alone.
+ * It is found by its program word, so a word `env` or `set` elsewhere (`python3 -m venv env`, a
+ * comment, a case pattern) is none.
+ */
+function isDump(words: ShellCommand): boolean {
+  const { program } = commandRoles(words);
+  if (program === undefined) {
+    return isEnvDump(words);
+  }
+  const name = words[program]?.value ?? "";
+  const operands = words.slice(program + 1);
+  if (name === SET) {
+    return operands.length === 0;
+  }
+  return DUMPERS.has(name) && operands.every((word) => word.value.startsWith(OPTION));
+}
+
+/**
+ * Whether a command with no program is `env` with only options and assignments after it. One
+ * whose program the launchers do not name (`env A=1 node -v`) runs that program instead.
+ */
+function isEnvDump(words: ShellCommand): boolean {
+  const at = words.findIndex((word) => word.value === ENV);
+  if (at === -1) {
+    return false;
+  }
+  for (let index = at + 1; index < words.length; index++) {
+    const value = words[index]?.value ?? "";
+    if (ENV_VALUE_OPTIONS.has(value)) {
+      index++;
+    } else if (!value.startsWith(OPTION) && !value.includes(ASSIGNMENT)) {
+      return false;
+    }
+  }
+  return true;
+}
+
+/**
  * The names of `names` that some place not proven safe (`isUnsafe`) lists by a prefix of the
  * name, or all of them when the Source dumps every variable. Each prefix is decided once and
- * each name looks up its own prefixes, so the work grows with the places and the names'
- * lengths, not with their product.
+ * each name walks a trie of the unsafe prefixes, so the work grows with the places and the
+ * names' lengths, not with their product.
  */
 export function enumeratedNames(
   source: string,
+  commands: readonly ShellCommand[],
   names: ReadonlySet<string>,
   isUnsafe: (place: number) => boolean,
 ): Set<string> {
-  if (DUMP_RE.test(source)) {
+  if (commands.some(isDump)) {
     return new Set(names);
   }
   const unsafePrefixes = new Set<string>();
@@ -83,14 +167,41 @@ export function enumeratedNames(
       unsafePrefixes.add(prefix);
     }
   }
-  const found = new Set<string>();
-  for (const name of unsafePrefixes.size === 0 ? [] : names) {
-    for (let length = 0; length <= name.length; length++) {
-      if (unsafePrefixes.has(name.slice(0, length))) {
-        found.add(name);
-        break;
-      }
+  const root = prefixTrie(unsafePrefixes);
+  return new Set(
+    [...(unsafePrefixes.size === 0 ? [] : names)].filter((name) => hasPrefix(root, name)),
+  );
+}
+
+/** A node of a trie of prefixes: the next characters, and whether a prefix ends here. */
+interface PrefixNode {
+  readonly next: Map<string, PrefixNode>;
+  isEnd: boolean;
+}
+
+/** The trie of `prefixes`, built in time linear in their total length. */
+function prefixTrie(prefixes: Iterable<string>): PrefixNode {
+  const root: PrefixNode = { next: new Map(), isEnd: false };
+  for (const prefix of prefixes) {
+    let node = root;
+    for (const char of prefix) {
+      const child = node.next.get(char) ?? { next: new Map(), isEnd: false };
+      node.next.set(char, child);
+      node = child;
     }
+    node.isEnd = true;
   }
-  return found;
+  return root;
+}
+
+/** Whether some prefix of the trie starts `name`: one walk along it, linear in its length. */
+function hasPrefix(root: PrefixNode, name: string): boolean {
+  let node: PrefixNode | undefined = root;
+  for (let index = 0; node !== undefined; index++) {
+    if (node.isEnd) {
+      return true;
+    }
+    node = index < name.length ? node.next.get(name[index] ?? "") : undefined;
+  }
+  return false;
 }

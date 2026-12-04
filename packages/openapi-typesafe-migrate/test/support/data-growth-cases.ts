@@ -112,6 +112,16 @@ const hooksFolders = scriptCase((size) =>
 const PREFIX_LIST = "for v in $" + "{!x@} $(compgen -v x); do :; done\n";
 const prefixLists = scriptCase((size) => `x='${COMMAND}'\n${PREFIX_LIST.repeat(size)}`);
 
+/** One variable with a long name, listed by a prefix: each name walks the prefixes once. */
+const longListedName = scriptCase((size) => {
+  const name = `x${"y".repeat(size * 8)}`;
+  return `${name}='${COMMAND}'\n${PREFIX_LIST}`;
+});
+
+/** A safe word of many subscripts, each of them arithmetic. */
+const SUBSCRIPT = "$" + "{a[i]}";
+const subscriptWord = scriptCase((size) => `x='${COMMAND}'\nrm -f ${SUBSCRIPT.repeat(size)}$x\n`);
+
 export const DATA_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a long pipe of unknown programs into a shell": { base: BASE, run: unknownPipe },
   "a long pipe of filters into a shell": { base: BASE, run: filterPipe },
@@ -132,4 +142,6 @@ export const DATA_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "many files of one name": { base: BASE, run: sameNameFiles },
   "many hooks folders and writes": { base: BASE, run: hooksFolders },
   "many lists of names by a prefix": { base: BASE, run: prefixLists },
+  "a long name listed by a prefix": { base: BASE, run: longListedName },
+  "a safe word with many subscripts": { base: BASE, run: subscriptWord },
 };
