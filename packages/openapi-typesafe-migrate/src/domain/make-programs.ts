@@ -131,7 +131,7 @@ function firstCommand(
  * keeps the stack and the work small for a crafted chain of thousands of variables, where each
  * variable would follow the whole chain again; real Makefiles chain a few.
  */
-const MAX_REFERENCE_DEPTH = 32;
+const MAX_REFERENCE_DEPTH = 16;
 
 /**
  * What a command of a value runs. A reference as its program word (`$(NPX) openapi-typescript`,
