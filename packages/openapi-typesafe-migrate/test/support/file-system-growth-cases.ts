@@ -58,10 +58,34 @@ const chainedRecipes = (size: number): number => {
   return stepCount(migrateJustfile(`${recipes}${last}`, "justfile"));
 };
 
+/**
+ * A WORKDIR of `size` folders and `size` files written in it, then `last`. Each path resolved
+ * against the deep directory once cost its depth, and the look up of the folders that run
+ * sliced a prefix at every `/`: 59 s at 8000 folders (review round 3).
+ */
+const deepWorkdir =
+  (last: string) =>
+  (size: number): number => {
+    const folder = numbered(size, (index) => `/d${index}`);
+    const writes = numbered(size, (index) => `RUN echo '${GENERATOR}' > f${index}.sh\n`);
+    return stepCount(
+      migrateDockerfile(`FROM x\nWORKDIR ${folder}\n${writes}${last}`, "Dockerfile"),
+    );
+  };
+
 export const FILE_SYSTEM_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "RUN lines that each run a file of their own": { base: BASE, run: runsOfDistinctFiles },
   "RUN lines that write a file and run it": { base: BASE, run: writesAndRuns },
   "steps of a CI job that each run a file of their own": { base: BASE, run: stepsOfDistinctFiles },
   "stages that each start from the one before": { base: BASE, run: chainedStages },
   "recipes that each depend on the next": { base: BASE, run: chainedRecipes },
+  "files written in a deep WORKDIR that nothing runs": { base: BASE, run: deepWorkdir("") },
+  "files written in a deep WORKDIR, then another file run": {
+    base: BASE,
+    run: deepWorkdir("RUN sh /zz/a.sh\n"),
+  },
+  "files written in a deep WORKDIR, then a folder run": {
+    base: BASE,
+    run: deepWorkdir("RUN sh /zz/*\n"),
+  },
 };

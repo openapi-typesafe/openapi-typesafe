@@ -2,6 +2,7 @@ import type { Finding, Locate } from "../argument-findings.js";
 import type { FileVariables, VariableProgramUse } from "../file-variables.js";
 import { isContinuedLine } from "../line-continuations.js";
 import type { ManualStep } from "../migration-findings.js";
+import { type PathNode, PathTree } from "../shell-invocations/path-tree.js";
 import { type SharedFileRuns, sharedFileRuns } from "../shell-invocations/shared-file-runs.js";
 import type { EmbeddedScript } from "../source/embedded-script.js";
 import {
@@ -37,7 +38,7 @@ export interface EmbeddedRead {
    * The working directory of the script's shell (`WORKDIR`, `working-directory`), against which
    * its relative paths resolve; undefined when the front-end does not know it for certain.
    */
-  readonly workingDirectory?: string;
+  readonly workingDirectory?: PathNode;
 }
 
 const LINE_FEED = "\n";
@@ -170,19 +171,21 @@ const readRuns = (source: string, reads: readonly EmbeddedRead[]): ReadRun[] =>
  * The findings of the embedded scripts of a file whose text is `source`. The shells of one file
  * system run in order, so a file that one writes may run in a later one (`RUN cat <<EOF >
  * gen.sh`, then `RUN sh gen.sh`): the runs are read from the last to the first, each with the
- * files that the later ones run. The texts stay apart; only those facts cross.
+ * files that the later ones run. The texts stay apart; only those facts cross. The working
+ * directories of the reads are nodes of `paths`, in which the files of every shell resolve.
  */
 export function embeddedFindings(
   source: string,
   reads: readonly EmbeddedRead[],
   locate: Locate,
+  paths: PathTree = new PathTree(),
 ): Finding[] {
   const runs = readRuns(source, reads);
   const laterRuns = new Map<string | EmbeddedRead, SharedFileRuns>();
   const found: (readonly Finding[])[] = [];
   for (let at = runs.length - 1; at >= 0; at--) {
     const { run, read, fileSystem } = runs[at] as ReadRun;
-    const later = laterRuns.get(fileSystem) ?? sharedFileRuns();
+    const later = laterRuns.get(fileSystem) ?? sharedFileRuns(paths);
     laterRuns.set(fileSystem, later);
     const reading = runReading(run, read, locate, later);
     later.add(reading.runFiles, read.workingDirectory);

@@ -1,4 +1,5 @@
 import type { DockerInstruction } from "./dockerfile-instructions.js";
+import type { PathNode, PathTree } from "./shell-invocations/path-tree.js";
 
 /**
  * Where and when each instruction of a Dockerfile runs, for the files that one shell writes and
@@ -13,7 +14,7 @@ import type { DockerInstruction } from "./dockerfile-instructions.js";
 /** Where an instruction runs: its file system, its working directory, its place in time. */
 export interface InstructionRun {
   readonly fileSystem: string;
-  readonly workingDirectory: string | undefined;
+  readonly workingDirectory: PathNode | undefined;
   /** The order in which the shells of the file system run: later is greater. */
   readonly order: number;
 }
@@ -29,7 +30,6 @@ const COPY_FROM_RE = /[ \t]--from=(\S+)/i;
 const WORKDIR_RE = /^[ \t]*WORKDIR[ \t](.*)$/is;
 const QUOTES_RE = /^(["'])(.*)\1$/s;
 const VARIABLE = "$";
-const SEPARATOR = "/";
 
 /** The stages of a file, joined where one starts from or copies from another. */
 class StageSets {
@@ -65,27 +65,25 @@ class StageSets {
 }
 
 /** The directory that a `WORKDIR` sets after `current`, undefined when it is not known. */
-function nextDirectory(text: string, current: string | undefined): string | undefined {
+function nextDirectory(
+  text: string,
+  current: PathNode | undefined,
+  paths: PathTree,
+): PathNode | undefined {
   // The blanks are trimmed in code: a lazy group before trailing blanks backtracks squarely.
   const written = (WORKDIR_RE.exec(text)?.[1] ?? "").trim();
   const value = QUOTES_RE.exec(written)?.[2] ?? written;
-  if (value === "" || value.includes(VARIABLE)) {
-    return undefined;
-  }
-  if (value.startsWith(SEPARATOR)) {
-    return value;
-  }
-  return current === undefined ? undefined : `${current}${SEPARATOR}${value}`;
+  return value === "" || value.includes(VARIABLE) ? undefined : paths.resolve(value, current);
 }
 
 /** What a stage's instructions share as they are read in order. */
 interface StageState {
   stage: number;
-  directory: string | undefined;
+  directory: PathNode | undefined;
 }
 
 /** Starts a stage: from a stage of the file it shares its files and its directory. */
-function startStage(text: string, stages: StageSets, ends: Map<number, string | undefined>) {
+function startStage(text: string, stages: StageSets, ends: Map<number, PathNode | undefined>) {
   const [, image = "", name] = FROM_RE.exec(text) ?? [];
   const from = stages.named(image);
   const stage = stages.add(name);
@@ -98,9 +96,10 @@ function startStage(text: string, stages: StageSets, ends: Map<number, string | 
 /** Where and when each instruction runs, for those that a stage runs. */
 export function instructionRuns(
   instructions: readonly DockerInstruction[],
+  paths: PathTree,
 ): (instruction: DockerInstruction) => InstructionRun | undefined {
   const stages = new StageSets();
-  const ends = new Map<number, string | undefined>();
+  const ends = new Map<number, PathNode | undefined>();
   const placed = new Map<DockerInstruction, StageState & { readonly index: number }>();
   let state: StageState = { stage: stages.add(undefined), directory: undefined };
   for (const [index, instruction] of instructions.entries()) {
@@ -119,7 +118,7 @@ export function instructionRuns(
       stages.join(state.stage, source);
     }
     state.directory =
-      keyword === WORKDIR ? nextDirectory(text.text, state.directory) : state.directory;
+      keyword === WORKDIR ? nextDirectory(text.text, state.directory, paths) : state.directory;
     placed.set(instruction, { ...state, index });
   }
   return (instruction) => {

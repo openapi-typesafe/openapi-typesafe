@@ -1,13 +1,18 @@
 import { describe, expect, it } from "vitest";
+import { PathTree } from "../../../src/domain/shell-invocations/path-tree.js";
 import { sharedFileRuns } from "../../../src/domain/shell-invocations/shared-file-runs.js";
 
 type Directory = string | undefined;
 
 /** Whether a file written in `writtenIn` runs, after `runs` were added from `runIn`. */
 function isRun(runs: readonly string[], runIn: Directory, written: string, writtenIn: Directory) {
-  const later = sharedFileRuns();
-  later.add(runs, runIn);
-  return later.runs(written, writtenIn);
+  const paths = new PathTree();
+  const later = sharedFileRuns(paths);
+  later.add(runs, runIn === undefined ? undefined : paths.resolve(runIn, undefined));
+  return later.runs(
+    written,
+    writtenIn === undefined ? undefined : paths.resolve(writtenIn, undefined),
+  );
 }
 
 describe("sharedFileRuns", () => {
@@ -102,5 +107,32 @@ describe("sharedFileRuns", () => {
     ["a run key that is no file", ["variable:gen"], undefined, "file:gen", "/", false],
   ] as const)("sharedFileRuns matches %s", (_, runs, runIn, written, writtenIn, expected) => {
     expect(isRun(runs, runIn, written, writtenIn)).toBe(expected);
+  });
+});
+
+describe("sharedFileRuns and folders that join later", () => {
+  // The answer for a folder is kept: a no must be asked again once a folder joins above it.
+  it("sharedFileRuns asks again about a file under a folder that joins after a no", () => {
+    const paths = new PathTree();
+    const later = sharedFileRuns(paths);
+    const deep = paths.resolve("/a/b/c", undefined);
+    later.add(["file:/x/*"], undefined);
+    const before = later.runs("file:gen.sh", deep);
+
+    later.add(["file:/a/*"], undefined);
+
+    expect([before, later.runs("file:gen.sh", deep)]).toEqual([false, true]);
+  });
+
+  it("sharedFileRuns keeps a yes for a file under a folder", () => {
+    const paths = new PathTree();
+    const later = sharedFileRuns(paths);
+    const deep = paths.resolve("/a/b", undefined);
+    later.add(["file:/a/*"], undefined);
+    const first = later.runs("file:one.sh", deep);
+
+    later.add(["file:/other/*"], undefined);
+
+    expect([first, later.runs("file:two.sh", deep)]).toEqual([true, true]);
   });
 });

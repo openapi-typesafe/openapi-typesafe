@@ -22,7 +22,7 @@ import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-fin
 import { otherShellFindings, stepShells } from "./step-shells.js";
 import { applyTextEdits, type TextEdit } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
-import { workflowDirectories } from "./workflow-directories.js";
+import { type WorkflowDirectories, workflowDirectories } from "./workflow-directories.js";
 import { workflowMatrices } from "./workflow-matrix.js";
 import { containerCommands, isContainerListItem } from "./yaml-entrypoints.js";
 import { environmentEntries, environmentItemSteps } from "./yaml-environment-entries.js";
@@ -112,10 +112,10 @@ function sharedValueFindings(
   values: readonly DocumentString[],
   contextOf: (value: DocumentString) => ValueContext,
   { text, locate }: Omit<ValueContext, "variables">,
-  directoryOf: (value: DocumentString) => string | undefined,
+  directories: WorkflowDirectories,
 ): ShellTextFindings {
   const reads = values.flatMap((value) => {
-    const directory = directoryOf(value);
+    const directory = directories.of(value);
     const place = directory === undefined ? {} : { workingDirectory: directory };
     return valueReads(value, contextOf(value)).map((read) => ({
       ...read,
@@ -123,7 +123,7 @@ function sharedValueFindings(
       ...place,
     }));
   });
-  return textFindings(embeddedFindings(text, reads, locate));
+  return textFindings(embeddedFindings(text, reads, locate, directories.paths));
 }
 
 export function appliedFindings(
