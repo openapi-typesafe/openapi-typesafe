@@ -1,4 +1,10 @@
-import type { DocumentPath, DocumentString } from "./config-documents.js";
+import {
+  type DocumentPath,
+  type DocumentString,
+  type DocumentValue,
+  isAliasUse,
+  isDocumentString,
+} from "./config-documents.js";
 import { type FileVariables, runsGenerator } from "./file-variables.js";
 import { namesGeneratorPart } from "./package-names.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
@@ -15,12 +21,14 @@ import { EXPRESSION_OPEN } from "./workflow-expressions.js";
  */
 
 const JOBS_KEY = "jobs";
-const STRATEGY_KEY = "strategy";
-const MATRIX_KEY = "matrix";
+export const STRATEGY_KEY = "strategy";
+export const MATRIX_KEY = "matrix";
 const INCLUDE_KEY = "include";
 const EXCLUDE_KEY = "exclude";
 /** `jobs.<id>.strategy.matrix`: where the keys of a matrix start in a value's path. */
 const MATRIX_DEPTH = 4;
+/** `jobs.<id>.strategy`: the path of a job's strategy. */
+const STRATEGY_DEPTH = 3;
 /**
  * `${{ matrix.KEY }}`, `${{ matrix['KEY'] }}` or a nested key (`${{ matrix.cfg.tool }}`): the
  * properties after `matrix` in group 1.
@@ -97,28 +105,66 @@ function jsonValues(key: string, value: unknown, add: (key: string, value: strin
   }
 }
 
+/** The keys and values that one matrix string gives its job. */
+function matrixPairs(string: DocumentString): [string, string][] {
+  const key = keyOf(string.path);
+  const pairs: [string, string][] = [];
+  const json = FROM_JSON_RE.exec(string.value)?.[1];
+  if (key !== undefined && json !== undefined) {
+    jsonValues(key, parsedJson(json), (at, value) => pairs.push([at, value]));
+  } else if (key !== undefined && !string.value.includes(EXPRESSION_OPEN)) {
+    pairs.push([key, string.value]);
+  }
+  return pairs;
+}
+
+/** `jobs.<id>.strategy`, or a path below its `matrix`: where an alias can give a matrix. */
+const isStrategyPath = (path: DocumentPath): boolean =>
+  path[0] === JOBS_KEY &&
+  path[2] === STRATEGY_KEY &&
+  (path.length === STRATEGY_DEPTH || path[3] === MATRIX_KEY);
+
+/**
+ * The keys and values of the matrix strings below each path of a job's strategy, so a job whose
+ * matrix (or strategy, or one key) is an alias that an earlier job gives gets them by reference
+ * (config-documents.ts, ADR-048).
+ */
+type GivenPairs = Map<string, [string, string][]>;
+
+function notePairs(given: GivenPairs, path: DocumentPath, pairs: readonly [string, string][]) {
+  for (let end = STRATEGY_DEPTH; end <= path.length; end++) {
+    const prefix = JSON.stringify(path.slice(0, end));
+    const known = given.get(prefix) ?? [];
+    known.push(...pairs);
+    given.set(prefix, known);
+  }
+}
+
 /**
  * The matrices of the jobs of a workflow, as the matrix of the job each value is in. A value
  * that is an expression is known only to the run, so it adds no value.
  */
 export function workflowMatrices(
-  strings: readonly DocumentString[],
+  values: readonly DocumentValue[],
 ): (path: DocumentPath) => JobMatrix {
   const jobs = new Map<string, Map<string, string[]>>();
-  for (const string of strings.filter(({ path }) => isMatrixPath(path))) {
-    const key = keyOf(string.path);
-    const keys = jobs.get(String(string.path[1])) ?? new Map<string, string[]>();
-    jobs.set(String(string.path[1]), keys);
-    const add = (at: string, value: string): void => {
-      const values = keys.get(at) ?? [];
-      values.push(value);
-      keys.set(at, values);
-    };
-    const json = FROM_JSON_RE.exec(string.value)?.[1];
-    if (key !== undefined && json !== undefined) {
-      jsonValues(key, parsedJson(json), add);
-    } else if (key !== undefined && !string.value.includes(EXPRESSION_OPEN)) {
-      add(key, string.value);
+  const given: GivenPairs = new Map();
+  const add = (job: string, pairs: readonly [string, string][]): void => {
+    const keys = jobs.get(job) ?? new Map<string, string[]>();
+    jobs.set(job, keys);
+    for (const [key, value] of pairs) {
+      const known = keys.get(key) ?? [];
+      known.push(value);
+      keys.set(key, known);
+    }
+  };
+  for (const value of values) {
+    if (isAliasUse(value) && isStrategyPath(value.path)) {
+      add(String(value.path[1]), given.get(JSON.stringify(value.given)) ?? []);
+    } else if (isDocumentString(value) && isMatrixPath(value.path)) {
+      const pairs = matrixPairs(value);
+      add(String(value.path[1]), pairs);
+      notePairs(given, value.path, pairs);
     }
   }
   return (path) => {

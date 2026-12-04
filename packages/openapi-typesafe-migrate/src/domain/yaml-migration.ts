@@ -10,6 +10,7 @@ import {
   type DocumentPath,
   type DocumentString,
   type DocumentValue,
+  isAliasUse,
   isDocumentString,
   ownerKey,
 } from "./config-documents.js";
@@ -167,11 +168,11 @@ const NO_NAMES: ReadonlySet<string> = new Set();
 
 /** The variables that reach each value: its maps, the parameter defaults, the job's matrix. */
 const variablesOf = (
-  strings: readonly DocumentString[],
+  values: readonly DocumentValue[],
   reading: YamlFileReading,
   sources: Omit<VariableSources, "matrices">,
 ) =>
-  scopedVariables({ ...sources, matrices: workflowMatrices(reading.hasJobMatrix ? strings : []) });
+  scopedVariables({ ...sources, matrices: workflowMatrices(reading.hasJobMatrix ? values : []) });
 
 /** The values the file runs as commands: those of its command keys, and Compose health checks. */
 const commandValuesOf = (
@@ -204,7 +205,8 @@ export function migrateYamlCommands(
   const names = new Set([...[...entries.values()].map((entry) => entry.name), ...outsideVariables]);
   const references = { environment, names, parameters };
   const inputs = inputValues(defaults);
-  const variablesAt = variablesOf(strings, reading, { entries, inputs, references });
+  const links = documentValues.filter(isAliasUse);
+  const variablesAt = variablesOf(documentValues, reading, { entries, links, inputs, references });
   const texts = containerTexts(text, references, variablesAt);
   const containers = containerCommands({ text, texts, locate }, documentValues, reading);
   const isOwnCommand = (value: DocumentString): boolean =>

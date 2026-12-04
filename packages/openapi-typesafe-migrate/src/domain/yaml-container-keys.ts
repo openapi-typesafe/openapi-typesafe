@@ -1,12 +1,13 @@
 import { type ComposeServices, serviceOf } from "./compose-services.js";
-import {
-  type DocumentPath,
-  type DocumentString,
-  type DocumentValue,
-  isDocumentString,
-  ownerKey,
-} from "./config-documents.js";
+import type { DocumentPath, DocumentValue } from "./config-documents.js";
 import type { ContainerUnknown } from "./migration-findings.js";
+import {
+  ARGUMENT_KEYS,
+  isKeyValue,
+  type KeyEvent,
+  type KeyValue,
+  keyEvents,
+} from "./paired-key-values.js";
 
 /**
  * The containers of a YAML file, as their keys pair in one map: Compose, GitLab and CircleCI
@@ -19,100 +20,10 @@ import type { ContainerUnknown } from "./migration-findings.js";
  * name. yaml-entrypoints.ts reads the commands they run.
  */
 
-/** The key of an entrypoint, and the keys of its arguments in the same map, the first one used. */
-const ARGUMENT_KEYS: ReadonlyMap<string, readonly string[]> = new Map([
-  ["entrypoint", ["command", "args"]],
-  ["command", ["args"]],
-]);
-const PAIRED_KEYS: ReadonlySet<string> = new Set([
-  ...ARGUMENT_KEYS.keys(),
-  ...[...ARGUMENT_KEYS.values()].flat(),
-]);
-/** The key of a YAML merge: its alias or list of aliases adds the entries of their maps. */
-const MERGE_KEY = "<<";
 /** The key of the arguments that a container gives the image's own program when it is alone. */
 const IMAGE_ARGUMENTS_KEY = "args";
 /** The keys a Compose service gets from the service it extends. */
 const EXTENDED_KEYS = ["entrypoint", "command"] as const;
-
-/** One value of a paired key: its strings (one scalar, the items of one list, or none). */
-export interface KeyValue {
-  readonly map: string;
-  readonly key: string;
-  readonly strings: DocumentString[];
-  /** Whether a merge key gives the value, which a key of the map itself overrides. */
-  readonly isMerged: boolean;
-}
-
-const isItemPath = (path: DocumentPath): boolean => typeof path.at(-1) === "number";
-
-export const isItem = (string: DocumentString): boolean => isItemPath(string.path);
-
-/** Whether a value is an item of a container's list, which the container commands read. */
-export const isContainerListItem = (string: DocumentString): boolean =>
-  isItem(string) && PAIRED_KEYS.has(String(string.path.at(-2)));
-
-export const isList = (value: KeyValue): boolean =>
-  value.strings[0] !== undefined && isItem(value.strings[0]);
-
-/**
- * The map that holds a value, as text: a value that a merge key gives (`<<: *gen`, `<<: [*a,
- * *b]`) belongs to the map that merges it.
- */
-function mapOf(value: DocumentValue): { readonly map: string; readonly isMerged: boolean } {
-  const path = value.path.slice(0, isItemPath(value.path) ? -2 : -1);
-  let isMerged = false;
-  for (;;) {
-    if (path.at(-1) === MERGE_KEY) {
-      path.pop();
-    } else if (typeof path.at(-1) === "number" && path.at(-2) === MERGE_KEY) {
-      path.splice(-2);
-    } else {
-      return { map: JSON.stringify(path), isMerged };
-    }
-    isMerged = true;
-  }
-}
-
-/** Whether `string` is the next item of the list that `value` holds. */
-function isNextItem(value: KeyValue | undefined, string: DocumentString): boolean {
-  const last = value?.strings.at(-1);
-  return (
-    last !== undefined &&
-    isItem(last) &&
-    isItem(string) &&
-    JSON.stringify(last.path.slice(0, -1)) === JSON.stringify(string.path.slice(0, -1)) &&
-    Number(string.path.at(-1)) > Number(last.path.at(-1))
-  );
-}
-
-/** Whether a value is the whole value of a paired key, or one item of its list. */
-function isPairedValue(value: DocumentValue): boolean {
-  const key = ownerKey(value.path) ?? "";
-  const isValue = isItemPath(value.path) ? value.path.at(-2) === key : value.path.at(-1) === key;
-  // An empty item (`[null]`) holds no word; an empty value of the key itself still sets it.
-  return PAIRED_KEYS.has(key) && isValue && (isDocumentString(value) || !isItemPath(value.path));
-}
-
-/**
- * The values of the paired keys, in the order of the text, also where an alias gives them again.
- * A stream of documents repeats a path, so a scalar, or a list item whose index does not grow,
- * starts another value. An empty value (`entrypoint: []`) is a value with no strings.
- */
-function keyValues(values: readonly DocumentValue[]): KeyValue[] {
-  const found: KeyValue[] = [];
-  for (const value of values.filter(isPairedValue)) {
-    const last = found.at(-1);
-    if (isDocumentString(value) && last !== undefined && isNextItem(last, value)) {
-      last.strings.push(value);
-    } else {
-      const key = ownerKey(value.path) as string;
-      const strings = isDocumentString(value) ? [value] : [];
-      found.push({ ...mapOf(value), key, strings });
-    }
-  }
-  return found;
-}
 
 /** The paired values of one map (its path as text): its own, and those its merge keys give. */
 interface MapValues {
@@ -121,23 +32,43 @@ interface MapValues {
   readonly merged: Map<string, KeyValue>;
 }
 
+/** Gives `map` the paired values of the anchor's map that no earlier merge gave it. */
+function mergeAnchor(map: MapValues, anchor: MapValues | undefined): void {
+  for (const value of [...(anchor?.own.values() ?? []), ...(anchor?.merged.values() ?? [])]) {
+    if (!map.merged.has(value.key)) {
+      map.merged.set(value.key, value);
+    }
+  }
+}
+
+/** The latest map at a path, or a new one when `key` is already its own (another document). */
+function mapAt(maps: MapValues[], latest: Map<string, MapValues>, path: string, key?: string) {
+  const map = latest.get(path);
+  if (map !== undefined && (key === undefined || !map.own.has(key))) {
+    return map;
+  }
+  const created: MapValues = { map: path, own: new Map(), merged: new Map() };
+  maps.push(created);
+  latest.set(path, created);
+  return created;
+}
+
 /**
  * The paired values of each map. A key of its own that the map already has starts another map at
  * the same path, a document of the stream; the first merge that gives a key gives it.
  */
-function mapValues(values: readonly KeyValue[]): MapValues[] {
+function mapValues(events: readonly KeyEvent[]): MapValues[] {
   const maps: MapValues[] = [];
   const latest = new Map<string, MapValues>();
-  for (const value of values) {
-    let map = latest.get(value.map);
-    if (map === undefined || (!value.isMerged && map.own.has(value.key))) {
-      map = { map: value.map, own: new Map(), merged: new Map() };
-      maps.push(map);
-      latest.set(value.map, map);
+  for (const event of events) {
+    if (!isKeyValue(event)) {
+      mergeAnchor(mapAt(maps, latest, event.map), latest.get(event.anchor));
+      continue;
     }
-    const values = value.isMerged ? map.merged : map.own;
-    if (!values.has(value.key)) {
-      values.set(value.key, value);
+    const map = mapAt(maps, latest, event.map, event.isMerged ? undefined : event.key);
+    const values = event.isMerged ? map.merged : map.own;
+    if (!values.has(event.key)) {
+      values.set(event.key, event);
     }
   }
   return maps;
@@ -224,7 +155,7 @@ export function yamlContainers(
   values: readonly DocumentValue[],
   services?: ComposeServices,
 ): Container[] {
-  const maps = mapValues(keyValues(values));
+  const maps = mapValues(keyEvents(values));
   const read = services === undefined ? maps : withExtendedKeys(maps, services);
   return read.flatMap((map) => containerOf(map, services));
 }

@@ -1,5 +1,6 @@
 import type { CatalogPlan } from "../domain/catalog-plan.js";
 import {
+  type AliasUseClass,
   type DocumentRead,
   type DocumentString,
   type DocumentValue,
@@ -104,15 +105,18 @@ export const stringsStep =
       : migrate(text, documentStrings(read.documents));
 
 /**
- * A step that reads the string and empty values where they are used: YAML aliases give theirs
- * again.
+ * A step that reads the string and empty values where they are used: a YAML alias gives its
+ * node's values again once per use class of the file's readers (`classOf`).
  */
 export const usedValuesStep =
-  (migrate: (text: string, values: readonly DocumentValue[]) => FileMigration): ConfigStep =>
+  (
+    classOf: AliasUseClass,
+    migrate: (text: string, values: readonly DocumentValue[]) => FileMigration,
+  ): ConfigStep =>
   (text, read) =>
     read.kind === "unreadable"
       ? unreadableConfig(text, read.offset)
-      : migrate(text, usedDocumentValues(read.documents));
+      : migrate(text, usedDocumentValues(read.documents, classOf));
 
 /** A JSON config migrated by `steps`, which also get its path. */
 export const jsonConfig =

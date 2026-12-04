@@ -33,7 +33,7 @@ export const NO_INCLUDES: YamlIncludes = {
   isFromRoot: () => false,
 };
 
-const TASKFILE_INCLUDES_KEY = "includes";
+export const TASKFILE_INCLUDES_KEY = "includes";
 const TASKFILE_KEY = "taskfile";
 const TASKFILE_VARS_KEY = "vars";
 /** `includes` and the include's name: the start of the key path of all its fields. */
@@ -52,7 +52,7 @@ export const TASKFILE_INCLUDES: YamlIncludes = {
   variablesPath: (path) => [...path.slice(0, INCLUDE_PATH_LENGTH), TASKFILE_VARS_KEY],
 };
 
-const GITLAB_INCLUDE_KEY = "include";
+export const GITLAB_INCLUDE_KEY = "include";
 const GITLAB_LOCAL_KEY = "local";
 
 /**
@@ -68,7 +68,7 @@ export const GITLAB_INCLUDES: YamlIncludes = {
   isFromRoot: () => true,
 };
 
-const AZURE_TEMPLATE_KEY = "template";
+export const AZURE_TEMPLATE_KEY = "template";
 
 /** Azure Pipelines `- template: gen.yml` of any part, from the file's folder or from `/`. */
 export const AZURE_TEMPLATES: YamlIncludes = {

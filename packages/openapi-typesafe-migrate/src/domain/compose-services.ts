@@ -1,5 +1,10 @@
 import type { ComposeIncludeReading } from "./compose-includes.js";
-import { type DocumentPath, type DocumentValue, isDocumentString } from "./config-documents.js";
+import {
+  type DocumentPath,
+  type DocumentValue,
+  isAliasUse,
+  isDocumentString,
+} from "./config-documents.js";
 
 /**
  * The services of a Compose file whose containers it cannot read alone. `docker compose` merges
@@ -27,25 +32,65 @@ export function serviceOf(path: DocumentPath): string | undefined {
   return isService ? String(path[1]) : undefined;
 }
 
-/** The key of a service that a value belongs to, past the merge keys (`<<: *base`). */
-function serviceKey(path: DocumentPath): string | undefined {
-  let index = SERVICE_PATH_LENGTH;
-  while (path[index] === MERGE_KEY) {
-    index += typeof path[index + 1] === "number" ? 2 : 1;
+/** A map path past the merge keys at its end (`<<`, `<<.0`): the map that merges. */
+function mergingMap(path: DocumentPath): DocumentPath {
+  let end = path.length;
+  for (;;) {
+    if (path[end - 1] === MERGE_KEY) {
+      end -= 1;
+    } else if (typeof path[end - 1] === "number" && path[end - 2] === MERGE_KEY) {
+      end -= 2;
+    } else {
+      return path.slice(0, end);
+    }
   }
-  return path[0] === SERVICES_KEY ? String(path[index]) : undefined;
+}
+
+/** The map whose container key a value is (`command: x`, `command: [x]`), past merges. */
+function containerKeyOf(path: DocumentPath): { map: string; key: string } | undefined {
+  const at = typeof path.at(-1) === "number" ? path.length - 2 : path.length - 1;
+  const key = String(path[at]);
+  return CONTAINER_KEYS.has(key)
+    ? { map: JSON.stringify(mergingMap(path.slice(0, at))), key }
+    : undefined;
+}
+
+/**
+ * The container keys that each service sets by any of its maps: a merge key gives a service
+ * those of the anchor's map, also where an alias refers to it (config-documents.ts).
+ */
+function serviceContainerKeys(values: readonly DocumentValue[]): Map<string, Set<string>> {
+  const maps = new Map<string, Set<string>>();
+  const keysOf = (map: string): Set<string> => {
+    const keys = maps.get(map) ?? new Set<string>();
+    maps.set(map, keys);
+    return keys;
+  };
+  for (const value of values) {
+    const found = isAliasUse(value) ? undefined : containerKeyOf(value.path);
+    const anchor = isAliasUse(value) ? maps.get(JSON.stringify(value.anchor)) : undefined;
+    if (found !== undefined) {
+      keysOf(found.map).add(found.key);
+    } else if (isAliasUse(value) && anchor !== undefined) {
+      const merging = keysOf(JSON.stringify(mergingMap(value.path)));
+      for (const key of anchor) {
+        merging.add(key);
+      }
+    }
+  }
+  const services = new Map<string, Set<string>>();
+  for (const [map, keys] of maps) {
+    const service = serviceOf(JSON.parse(map) as DocumentPath);
+    if (service !== undefined) {
+      services.set(service, keys);
+    }
+  }
+  return services;
 }
 
 /** The services of a Compose file that set an entrypoint or a command, by any of their maps. */
-export function containerServices(values: readonly DocumentValue[]): ReadonlySet<string> {
-  const found = new Set<string>();
-  for (const value of values) {
-    if (CONTAINER_KEYS.has(serviceKey(value.path) ?? "")) {
-      found.add(String(value.path[1]));
-    }
-  }
-  return found;
-}
+export const containerServices = (values: readonly DocumentValue[]): ReadonlySet<string> =>
+  new Set(serviceContainerKeys(values).keys());
 
 /** What a service's `extends` names: a service, and whether it is one of another file. */
 export interface ServiceExtension {
@@ -166,14 +211,7 @@ interface UnknownContext {
 
 /** The services of the file whose entrypoint and command are both its own, by its own maps. */
 function servicesSettingBoth(values: readonly DocumentValue[]): (name: string) => boolean {
-  const keys = new Map<string, Set<string>>();
-  for (const value of values) {
-    const key = serviceKey(value.path) ?? "";
-    if (CONTAINER_KEYS.has(key)) {
-      const name = String(value.path[1]);
-      keys.set(name, new Set([...(keys.get(name) ?? []), key]));
-    }
-  }
+  const keys = serviceContainerKeys(values);
   return (name) => keys.get(name)?.size === CONTAINER_KEYS.size;
 }
 

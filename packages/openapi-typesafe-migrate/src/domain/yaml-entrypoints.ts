@@ -14,7 +14,9 @@ import { encodedWord, joinedCharacters } from "./exec-form-scripts.js";
 import { type FileVariables, NO_VARIABLES } from "./file-variables.js";
 import { inlineCode } from "./inline-code.js";
 import type { ContainerUnknown } from "./migration-findings.js";
+import { isItem, isList, type KeyValue } from "./paired-key-values.js";
 import { type PlaceReading, sharedPlaceFindings } from "./shared-container-places.js";
+import { sharedReadings } from "./shared-container-readings.js";
 import { embeddedFindings } from "./shell-policy/embedded-findings.js";
 import { ownParsedCommands } from "./shell-policy/parsed-commands.js";
 import { shellScript } from "./shell-scripts.js";
@@ -22,15 +24,9 @@ import type { ShellWord } from "./shell-words.js";
 import { type PlacedCharacters, placedScript } from "./source/embedded-script.js";
 import { unknownContainerFindings } from "./unknown-containers.js";
 import { movedWord } from "./word-places.js";
-import {
-  type Container,
-  isItem,
-  isList,
-  type KeyValue,
-  yamlContainers,
-} from "./yaml-container-keys.js";
+import { type Container, yamlContainers } from "./yaml-container-keys.js";
 
-export { isContainerListItem } from "./yaml-container-keys.js";
+export { isContainerListItem } from "./paired-key-values.js";
 
 /**
  * The commands of the containers in YAML files (yaml-container-keys.ts pairs their keys). A list
@@ -319,7 +315,8 @@ export function containerCommands(
     ...yamlContainers(values, services),
     ...(hasServices ? healthCheckContainers(values) : []),
   ];
-  const readings = containers.map((found) => containerReading(found, context));
+  const readingOf = sharedReadings((found: Container) => containerReading(found, context));
+  const readings = containers.map(readingOf);
   const written = writtenStrings(values);
   return {
     findings: [

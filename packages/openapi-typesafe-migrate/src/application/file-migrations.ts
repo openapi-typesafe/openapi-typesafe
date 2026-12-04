@@ -25,6 +25,7 @@ import {
   PNPM_WORKSPACE_FILE,
   YARNRC_FILE,
 } from "../domain/workspace-catalog-migration.js";
+import { aliasUseClass } from "../domain/yaml-alias-classes.js";
 import { migrateDependabotConfig, migrateYamlCommands } from "../domain/yaml-migration.js";
 import { isMakefilePath } from "./called-makefiles.js";
 import {
@@ -121,7 +122,7 @@ const yamlCommandsStep =
     const isApi = !isCiFile && read.kind === "read" && isApiDescription(read.documents);
     return apiDescriptionParts.has(path) || isApi
       ? unchanged(text)
-      : usedValuesStep((current, values) =>
+      : usedValuesStep(aliasUseClass(yamlKindOf(yamlReach, path)), (current, values) =>
           migrateYamlCommands(current, path, values, {
             ...yamlKindOf(yamlReach, path),
             outsideVariables: outsideVariablesOf(yamlReach, path),

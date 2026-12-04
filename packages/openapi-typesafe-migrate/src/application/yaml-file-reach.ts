@@ -6,6 +6,7 @@ import {
 } from "../domain/config-documents.js";
 import { gitlabIncludedPaths } from "../domain/gitlab-include-patterns.js";
 import { namesOriginalPackage } from "../domain/package-names.js";
+import { aliasUseClass } from "../domain/yaml-alias-classes.js";
 import {
   COMPOSE_FILE,
   DEFAULT_YAML_FILE,
@@ -81,10 +82,14 @@ async function textOf(path: string, { files }: ReachDependencies): Promise<strin
   return read.kind === "read" ? read.text : undefined;
 }
 
-/** The strings of a YAML text where they are used; none when it does not parse. */
-function stringsOf(text: string | undefined, { readers }: ReachDependencies): DocumentString[] {
+/** The strings of a YAML text of `kind` where they are used; none when it does not parse. */
+function stringsOf(
+  text: string | undefined,
+  kind: YamlCommandFile,
+  { readers }: ReachDependencies,
+): DocumentString[] {
   const parsed = text === undefined ? undefined : readers.yaml.read(text);
-  return parsed?.kind === "read" ? usedDocumentStrings(parsed.documents) : [];
+  return parsed?.kind === "read" ? usedDocumentStrings(parsed.documents, aliasUseClass(kind)) : [];
 }
 
 /** A top-level `include`, or an `extends` of a service, which may name another file. */
@@ -97,7 +102,8 @@ function composeSource(paths: readonly string[], dependencies: ReachDependencies
     valuesOf: async (path) => {
       const text = await textOf(path, dependencies);
       const parsed = text === undefined ? undefined : dependencies.readers.yaml.read(text);
-      return parsed?.kind === "read" ? usedDocumentValues(parsed.documents) : [];
+      const classOf = aliasUseClass(COMPOSE_FILE);
+      return parsed?.kind === "read" ? usedDocumentValues(parsed.documents, classOf) : [];
     },
     mayLink: async (path) => LINK_KEY_RE.test((await textOf(path, dependencies)) ?? ""),
   };
@@ -139,8 +145,8 @@ async function inclusions(
     .map((path) => ({ path, kind: namedKindOf(path) }))
     .filter(({ kind }) => kind.includes !== NO_INCLUDES);
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const strings = stringsOf(await textOf(next.path, dependencies), dependencies);
     const { kind } = next;
+    const strings = stringsOf(await textOf(next.path, dependencies), kind, dependencies);
     for (const { path: pattern, variables } of includedFiles(next.path, strings, kind.includes)) {
       const matched = gitlabIncludedPaths(pattern, paths);
       pending.push(...matched.flatMap((path) => recordInclude(found, { path, variables }, kind)));
@@ -179,7 +185,7 @@ export async function planYamlReach(
     const text = await textOf(path, dependencies);
     if (text !== undefined && isVariableSource(path, text)) {
       const kind = kinds.get(path) ?? namedKindOf(path);
-      for (const name of generatorVariables(stringsOf(text, dependencies), kind)) {
+      for (const name of generatorVariables(stringsOf(text, kind, dependencies), kind)) {
         names.add(name);
       }
     }

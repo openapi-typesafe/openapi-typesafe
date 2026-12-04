@@ -102,10 +102,6 @@ export function environmentEntries(
   );
 }
 
-/** Whether a value at `path` is in the part of the file that gets the variable of `entry`. */
-export const isInScope = (path: DocumentPath, entry: EnvironmentEntry): boolean =>
-  entry.scope.every((part, at) => path[at] === part);
-
 const ENV_ITEM_KEYS: ReadonlySet<string> = new Set([ENV_KEY]);
 
 /**

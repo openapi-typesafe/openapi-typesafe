@@ -1,10 +1,10 @@
 import type { Finding, Locate } from "./argument-findings.js";
 import type { DocumentString } from "./config-documents.js";
 import type { ManualStep, WordRename } from "./migration-findings.js";
+import { isList, type KeyValue } from "./paired-key-values.js";
 import { renamesOf } from "./shared-container-places.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import { scriptFindings } from "./shell-policy/script-findings.js";
-import { isList, type KeyValue } from "./yaml-container-keys.js";
 
 /**
  * An item of an exec-form list is one word that no shell splits: `args: ["npx openapi-typescript

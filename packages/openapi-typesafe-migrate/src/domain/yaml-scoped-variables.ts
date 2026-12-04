@@ -1,10 +1,16 @@
-import type { DocumentPath, DocumentString } from "./config-documents.js";
+import type { DocumentAliasUse, DocumentPath, DocumentString } from "./config-documents.js";
+import {
+  type DefinitionGroup,
+  definitionGroups,
+  type PlacedDefinition,
+  reachingGroups,
+} from "./definition-groups.js";
 import type { FileVariables } from "./file-variables.js";
 import { withInputDefaults } from "./input-defaults.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import { shellVariables } from "./shell-variables.js";
 import { type JobMatrix, withMatrixValues } from "./workflow-matrix.js";
-import { type EnvironmentEntry, isInScope } from "./yaml-environment-entries.js";
+import type { EnvironmentEntry } from "./yaml-environment-entries.js";
 import { readReferences, type VariableReferences } from "./yaml-environments.js";
 
 /**
@@ -17,6 +23,8 @@ import { readReferences, type VariableReferences } from "./yaml-environments.js"
 /** What the variables of a file are read from. */
 export interface VariableSources {
   readonly entries: ReadonlyMap<DocumentString, EnvironmentEntry>;
+  /** The aliases whose nodes an earlier place gives, which reach their own part of the file. */
+  readonly links: readonly DocumentAliasUse[];
   /** The values of the file's parameters by name (input-defaults.ts). */
   readonly inputs: ReadonlyMap<string, string>;
   readonly references: VariableReferences;
@@ -24,27 +32,55 @@ export interface VariableSources {
   readonly matrices: (path: DocumentPath) => JobMatrix;
 }
 
-/** A variable map's value, with where it is set. */
-interface ScopedDefinition {
-  readonly entry: EnvironmentEntry;
+/** A variable map's value, with where it is set and the part of the file it reaches. */
+interface ScopedDefinition extends PlacedDefinition {
   readonly name: string;
   readonly value: string;
 }
 
-/** The variables that reach each value of a file. */
+/** An id per group of definitions, for the key of a set of groups. */
+function groupIds<T>(): (group: DefinitionGroup<T>) => number {
+  const ids = new Map<DefinitionGroup<T>, number>();
+  return (group) => {
+    const id = ids.get(group) ?? ids.size;
+    ids.set(group, id);
+    return id;
+  };
+}
+
+/**
+ * The variables that reach each value of a file: the maps of the scopes its path is in, and
+ * those that alias references give it (definition-groups.ts). The values of one part of the file
+ * get the same groups, so the variables of each set of groups are read once: a file of many
+ * variables reads each definition once, not once per value.
+ */
 export function scopedVariables({
   entries,
+  links,
   inputs,
   references,
   matrices,
 }: VariableSources): (value: DocumentString) => FileVariables {
   const definitions = [...entries].map(([value, entry]): ScopedDefinition => {
     const shell = readReferences(value.value.slice(entry.head), references);
-    return { entry, name: entry.name, value: shell };
+    return {
+      name: entry.name,
+      value: shell,
+      path: value.path,
+      scope: entry.scope,
+      start: value.start,
+    };
   });
+  const byScope = definitionGroups(definitions, links);
+  const idOf = groupIds<ScopedDefinition>();
+  const bySet = new Map<string, FileVariables>();
   return (value) => {
-    const reaching = definitions.filter(({ entry }) => isInScope(value.path, entry));
-    const variables = withInputDefaults(shellVariables(reaching, PARSED_COMMAND_READER), inputs);
+    const groups = reachingGroups(byScope, value.path);
+    const key = groups.map(idOf).join(",");
+    const reaching = groups.flatMap((group) => group.definitions);
+    const variables =
+      bySet.get(key) ?? withInputDefaults(shellVariables(reaching, PARSED_COMMAND_READER), inputs);
+    bySet.set(key, variables);
     return withMatrixValues(variables, matrices(value.path));
   };
 }

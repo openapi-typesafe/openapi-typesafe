@@ -109,7 +109,12 @@ export function mapsAt(map: TreeMap, key: string): TreeMap[] {
 /** The node an alias uses, or undefined for none. */
 export type AliasTarget = (alias: TreeOther) => TreeNode | undefined;
 
-const NO_ALIASES: AliasTarget = () => undefined;
+/**
+ * What the place of an alias makes of the node it uses, as the reader of a file sees it: the
+ * same node read at two places of one class gives the same findings. A reader returns one of a
+ * few classes (the key of a command, of a variable map, or none), so the work stays linear.
+ */
+export type AliasUseClass = (path: DocumentPath) => string;
 
 /**
  * A value that holds no string: an empty list or map, `null`, an empty value (`entrypoint:`). A
@@ -120,43 +125,104 @@ export interface DocumentEmptyValue extends Span {
   readonly path: DocumentPath;
 }
 
-/** A value of a document with its key path: a string, or a value that holds none. */
-export type DocumentValue = DocumentString | DocumentEmptyValue;
+/**
+ * A YAML alias whose node an earlier place of the same use class gives already. Its values are
+ * not given again: each node is read once per class, so the work is linear in the text and the
+ * aliases, also for anchors that use each other (ADR-048). A reader that needs the node at this
+ * place (a container that merges a map) refers to the values where they are given.
+ */
+export interface DocumentAliasUse extends Span {
+  readonly kind: "alias";
+  readonly path: DocumentPath;
+  /** Where the node is written. */
+  readonly anchor: DocumentPath;
+  /** Where the values of the node are given for this class: where it is written, or an alias. */
+  readonly given: DocumentPath;
+}
+
+/** A value of a document with its key path: a string, a value that holds none, an alias. */
+export type DocumentValue = DocumentString | DocumentEmptyValue | DocumentAliasUse;
 
 export const isDocumentString = (value: DocumentValue): value is DocumentString =>
   value.kind === "scalar";
 
+export const isAliasUse = (value: DocumentValue): value is DocumentAliasUse =>
+  value.kind === "alias";
+
+/** How a walk follows aliases: their targets, their classes, and where nodes are given. */
+interface ValueWalk {
+  readonly targetOf: AliasTarget;
+  readonly classOf: AliasUseClass;
+  /** Where each anchored node is written. */
+  readonly written: Map<TreeNode, DocumentPath>;
+  /** Where the values of each node are given, by use class. */
+  readonly given: Map<TreeNode, Map<string, DocumentPath>>;
+}
+
+/** Notes where an anchored node is given: the first time the walk meets it, where it is written. */
+function noteWritten(node: TreeMap | TreeList | TreeScalar, path: DocumentPath, walk: ValueWalk) {
+  if (node.anchor !== undefined && !walk.written.has(node)) {
+    walk.written.set(node, path);
+    walk.given.set(node, new Map([[walk.classOf(path), path]]));
+  }
+}
+
+/** The values an alias gives: its node's the first time a class uses it, else a reference. */
+function aliasValues(alias: TreeOther, path: DocumentPath, walk: ValueWalk): DocumentValue[] {
+  const target = walk.targetOf(alias);
+  if (target === undefined) {
+    return [{ kind: "empty", path, start: alias.start, end: alias.end }];
+  }
+  const useClass = walk.classOf(path);
+  const given = walk.given.get(target) ?? new Map<string, DocumentPath>();
+  const earlier = given.get(useClass);
+  if (earlier !== undefined) {
+    const anchor = walk.written.get(target) ?? earlier;
+    return [{ kind: "alias", path, start: alias.start, end: alias.end, anchor, given: earlier }];
+  }
+  walk.given.set(target, given.set(useClass, path));
+  return valuesBelow(target, path, walk);
+}
+
 /**
  * The string and empty values below `node` in document order; none below a key that is not
  * text. An alias gives the values of the node it uses at its own path, with the offsets where
- * they are written.
+ * they are written, once per use class (`aliasValues`).
  */
-function valuesBelow(node: TreeNode, path: DocumentPath, targetOf: AliasTarget): DocumentValue[] {
+function valuesBelow(node: TreeNode, path: DocumentPath, walk: ValueWalk): DocumentValue[] {
   const empty: DocumentEmptyValue = { kind: "empty", path, start: node.start, end: node.end };
-  switch (node.kind) {
-    case "scalar":
-      return [{ ...node, path }];
-    case "list":
-      return node.items.length === 0
-        ? [empty]
-        : node.items.flatMap((item, index) => valuesBelow(item, [...path, index], targetOf));
-    case "map":
-      return node.entries.length === 0
-        ? [empty]
-        : textEntries(node).flatMap(({ key, value }) =>
-            valuesBelow(value, [...path, key.value], targetOf),
-          );
-    default: {
-      const target = targetOf(node);
-      return target === undefined ? [empty] : valuesBelow(target, path, targetOf);
-    }
+  if (node.kind === "other") {
+    return node.alias === undefined ? [empty] : aliasValues(node, path, walk);
   }
+  noteWritten(node, path, walk);
+  if (node.kind === "scalar") {
+    return [{ ...node, path }];
+  }
+  if (node.kind === "list") {
+    return node.items.length === 0
+      ? [empty]
+      : node.items.flatMap((item, index) => valuesBelow(item, [...path, index], walk));
+  }
+  return node.entries.length === 0
+    ? [empty]
+    : textEntries(node).flatMap(({ key, value }) => valuesBelow(value, [...path, key.value], walk));
 }
+
+/** A walk of `document` that follows its aliases (`aliasTargets`) with `classOf`. */
+const valueWalk = (targetOf: AliasTarget, classOf: AliasUseClass): ValueWalk => ({
+  targetOf,
+  classOf,
+  written: new Map(),
+  given: new Map(),
+});
+
+const NO_ALIASES: AliasTarget = () => undefined;
+const ONE_CLASS: AliasUseClass = () => "";
 
 /** Every string value of the documents (not the keys), with its key path, in document order. */
 export function documentStrings(documents: readonly TreeNode[]): DocumentString[] {
   return documents
-    .flatMap((document) => valuesBelow(document, [], NO_ALIASES))
+    .flatMap((document) => valuesBelow(document, [], valueWalk(NO_ALIASES, ONE_CLASS)))
     .filter(isDocumentString);
 }
 
@@ -205,16 +271,25 @@ export function aliasTargets(document: TreeNode): AliasTarget {
 }
 
 /**
- * Every string and empty value of the documents where it is used: once where it is written, and
- * again at the path of each alias that uses it (`script: [*gen_scripts]`), with the same offsets.
+ * Every string and empty value of the documents where it is used: where it is written, and at
+ * the first alias of each use class that uses it (`script: [*gen_scripts]`), with the same
+ * offsets; a later alias of a class is a `DocumentAliasUse`.
  */
-export function usedDocumentValues(documents: readonly TreeNode[]): DocumentValue[] {
-  return documents.flatMap((document) => valuesBelow(document, [], aliasTargets(document)));
+export function usedDocumentValues(
+  documents: readonly TreeNode[],
+  classOf: AliasUseClass,
+): DocumentValue[] {
+  return documents.flatMap((document) =>
+    valuesBelow(document, [], valueWalk(aliasTargets(document), classOf)),
+  );
 }
 
 /** Every string value of the documents where it is used (`usedDocumentValues`). */
-export function usedDocumentStrings(documents: readonly TreeNode[]): DocumentString[] {
-  return usedDocumentValues(documents).filter(isDocumentString);
+export function usedDocumentStrings(
+  documents: readonly TreeNode[],
+  classOf: AliasUseClass,
+): DocumentString[] {
+  return usedDocumentValues(documents, classOf).filter(isDocumentString);
 }
 
 /**
