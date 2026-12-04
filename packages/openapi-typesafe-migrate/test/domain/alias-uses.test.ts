@@ -1,10 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import {
-  type AliasUseClass,
+  type AliasUseClasses,
   type DocumentValue,
   documentStrings,
-  ownerKey,
   type TreeNode,
   usedDocumentValues,
 } from "../../src/domain/config-documents.js";
@@ -23,7 +22,13 @@ function treesOf(text: string): readonly TreeNode[] {
 }
 
 /** Each key its own use class, so every alias under a new key gives its node's values. */
-const BY_KEY: AliasUseClass = (path) => ownerKey(path) ?? "";
+const BY_KEY: AliasUseClasses<string> = {
+  top: "",
+  below: (owner, key) => (typeof key === "string" ? key : owner),
+  nameOf: (owner) => owner,
+};
+/** One use class for every place. */
+const ONE_CLASS: AliasUseClasses<string> = { top: "", below: () => "", nameOf: () => "" };
 
 /** A value as `path=text`, an alias as `path->given`, an empty value as `path=`. */
 function shown(value: DocumentValue): string {
@@ -34,8 +39,8 @@ function shown(value: DocumentValue): string {
   return value.kind === "scalar" ? `${path}=${value.value}` : `${path}=`;
 }
 
-const usedOf = (text: string, classOf: AliasUseClass = BY_KEY): string[] =>
-  usedDocumentValues(treesOf(text), classOf).map(shown);
+const usedOf = (text: string, classes: AliasUseClasses<string> = BY_KEY): string[] =>
+  usedDocumentValues(treesOf(text), classes).map(shown);
 
 describe("usedDocumentValues and the targets of aliases", () => {
   it.each([
@@ -88,7 +93,7 @@ describe("usedDocumentValues and the use classes of aliases", () => {
   it("usedDocumentValues reads a node used under one class only where it is written", () => {
     const text = lines(".a: &a {k: x}", "b: { <<: *a }", "c: { <<: *a }");
 
-    expect(usedOf(text, () => "")).toEqual([".a.k=x", "b.<<->.a", "c.<<->.a"]);
+    expect(usedOf(text, ONE_CLASS)).toEqual([".a.k=x", "b.<<->.a", "c.<<->.a"]);
   });
 
   it("usedDocumentValues names where an alias's node is written", () => {

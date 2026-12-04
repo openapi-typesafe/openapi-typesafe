@@ -71,7 +71,7 @@ describe("definitionGroups and reachingGroups", () => {
     const merged = definition([".d", "variables", "GEN"], [], 0);
     const links = [1, 2, 3].map((job) => link([`job${job}`, "<<"], [".d"], job * 10));
 
-    const groups = definitionGroups([merged], links).get("[]") ?? [];
+    const groups = definitionGroups([merged], links).along([], 0);
 
     expect(groups.map((group) => group.position)).toEqual([0, 10]);
   });

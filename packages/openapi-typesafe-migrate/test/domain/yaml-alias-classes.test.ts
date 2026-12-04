@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { useClassAt } from "../../src/domain/config-documents.js";
 import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
 import {
   COMPOSE_FILE,
@@ -25,7 +26,7 @@ describe("aliasUseClass", () => {
     [["job", "<<"], ""],
     [["job", "tags"], ""],
   ])("aliasUseClass gives a GitLab alias at %j the class %j", (path, expected) => {
-    expect(aliasUseClass(GITLAB_CI_FILE)(path)).toBe(expected);
+    expect(useClassAt(aliasUseClass(GITLAB_CI_FILE), path)).toBe(expected);
   });
 
   it.each([
@@ -34,10 +35,12 @@ describe("aliasUseClass", () => {
     [["jobs", "a", "steps", 0, "env", "G"], "env"],
     [["jobs", "a", "steps", 0, "env", "run"], "env"],
   ])("aliasUseClass gives a workflow alias at %j the class %j", (path, expected) => {
-    expect(aliasUseClass(DEFAULT_YAML_FILE)(path)).toBe(expected);
+    expect(useClassAt(aliasUseClass(DEFAULT_YAML_FILE), path)).toBe(expected);
   });
 
   it("aliasUseClass gives a Compose alias of a health check test its own class", () => {
-    expect(aliasUseClass(COMPOSE_FILE)(["services", "a", "healthcheck", "test"])).toBe("test");
+    expect(useClassAt(aliasUseClass(COMPOSE_FILE), ["services", "a", "healthcheck", "test"])).toBe(
+      "test",
+    );
   });
 });

@@ -116,6 +116,13 @@ const doublingReferences = (size: number): Promise<number> => {
   return stepsOf({ ".gitlab-ci.yml": `.r0: {script: [echo]}\n${levels}${job}` });
 };
 
+/** A chain of anchored lists that each hold an alias of the one before, run by a script. */
+const aliasListChain = (size: number): Promise<number> => {
+  const links = numbered(size, (index) => `.a${index + 1}: &a${index + 1}\n  - *a${index}\n`);
+  const job = `job:\n  script: *a${size}\n`;
+  return stepsOf({ ".gitlab-ci.yml": `.a0: &a0\n  - ${GENERATOR}\n${links}${job}` });
+};
+
 export const ALIAS_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "YAML anchors that each hold the one before": { base: BASE, run: aliasChain },
   "YAML anchors that each merge the one before": { base: BASE, run: mergeChain },
@@ -134,6 +141,7 @@ export const ALIAS_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   },
   "GitHub jobs that each alias one strategy": { base: STEP_BASE, run: sharedStrategy },
   "GitLab jobs that each reference one command list": { base: BASE, run: sharedReference },
+  "a chain of aliased lists that a GitLab script runs": { base: BASE, run: aliasListChain },
   "GitLab references that each use the one before twice": {
     base: BASE,
     run: doublingReferences,
