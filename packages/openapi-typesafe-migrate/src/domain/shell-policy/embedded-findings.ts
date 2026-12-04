@@ -3,7 +3,7 @@ import type { FileVariables, VariableProgramUse } from "../file-variables.js";
 import { isContinuedLine } from "../line-continuations.js";
 import type { ManualStep } from "../migration-findings.js";
 import { type PathNode, PathTree } from "../shell-invocations/path-tree.js";
-import { type SharedFileRuns, sharedFileRuns } from "../shell-invocations/shared-file-runs.js";
+import { type FileCopy, SharedFileRuns } from "../shell-invocations/shared-file-runs.js";
 import type { EmbeddedScript } from "../source/embedded-script.js";
 import {
   composeMaps,
@@ -39,6 +39,18 @@ export interface EmbeddedRead {
    * its relative paths resolve; undefined when the front-end does not know it for certain.
    */
   readonly workingDirectory?: PathNode;
+}
+
+/** A copy of files from the file system named `from` into the one named `to`. */
+export interface FileSystemCopy extends FileCopy {
+  readonly from: string;
+  readonly to: string;
+}
+
+/** The file systems of a file's reads: the tree of their paths and the copies between them. */
+export interface FileSystems {
+  readonly paths: PathTree;
+  readonly copies: readonly FileSystemCopy[];
 }
 
 const LINE_FEED = "\n";
@@ -172,21 +184,29 @@ const readRuns = (source: string, reads: readonly EmbeddedRead[]): ReadRun[] =>
  * system run in order, so a file that one writes may run in a later one (`RUN cat <<EOF >
  * gen.sh`, then `RUN sh gen.sh`): the runs are read from the last to the first, each with the
  * files that the later ones run. The texts stay apart; only those facts cross. The working
- * directories of the reads are nodes of `paths`, in which the files of every shell resolve.
+ * directories of the reads are nodes of `files.paths`, in which the files of every shell
+ * resolve, and the file systems copy files of each other as `files.copies` say.
  */
 export function embeddedFindings(
   source: string,
   reads: readonly EmbeddedRead[],
   locate: Locate,
-  paths: PathTree = new PathTree(),
+  files: FileSystems = { paths: new PathTree(), copies: [] },
 ): Finding[] {
   const runs = readRuns(source, reads);
   const laterRuns = new Map<string | EmbeddedRead, SharedFileRuns>();
+  const runsOf = (fileSystem: string | EmbeddedRead): SharedFileRuns => {
+    const known = laterRuns.get(fileSystem) ?? new SharedFileRuns(files.paths);
+    laterRuns.set(fileSystem, known);
+    return known;
+  };
+  for (const { from, to, ...copy } of files.copies) {
+    runsOf(from).link(copy, runsOf(to));
+  }
   const found: (readonly Finding[])[] = [];
   for (let at = runs.length - 1; at >= 0; at--) {
     const { run, read, fileSystem } = runs[at] as ReadRun;
-    const later = laterRuns.get(fileSystem) ?? sharedFileRuns(paths);
-    laterRuns.set(fileSystem, later);
+    const later = runsOf(fileSystem);
     const reading = runReading(run, read, locate, later);
     later.add(reading.runFiles, read.workingDirectory);
     found[at] = reading.findings;

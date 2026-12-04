@@ -12,7 +12,11 @@ import {
   entrypointPairs,
   type FormInstruction,
 } from "./dockerfile-entrypoints.js";
-import { type InstructionRun, instructionRuns } from "./dockerfile-file-systems.js";
+import {
+  type DockerFileSystems,
+  type InstructionRun,
+  instructionRuns,
+} from "./dockerfile-file-systems.js";
 import {
   type DockerInstruction,
   dockerInstructions,
@@ -194,14 +198,14 @@ function dockerfileReads(
   text: string,
   instructions: readonly FormInstruction[],
   runs: readonly ExecRun[],
-  paths: PathTree,
+  files: DockerFileSystems,
 ): EmbeddedRead[] {
   const variables = dockerVariables(instructions, escapeCharacter(text));
   const known = variableValues(variables);
   const shellForms = shellFormScripts(text, instructions).filter(
     ({ program }) => program === undefined,
   );
-  const placeOf = instructionRuns(instructions, paths);
+  const { placeOf } = files;
   // The shells of a stage are read in the order they run, so the facts of written files cross
   // from each to the later ones.
   const commands = [
@@ -242,8 +246,9 @@ export function migrateDockerfile(text: string, file: string): CommandMigration 
     locate,
   );
   const paths = new PathTree();
-  const reads = dockerfileReads(text, instructions, runs, paths);
-  const found = embeddedFindings(text, reads, locate, paths);
+  const files = instructionRuns(instructions, paths);
+  const reads = dockerfileReads(text, instructions, runs, files);
+  const found = embeddedFindings(text, reads, locate, { paths, copies: files.copies });
   // A shell script entrypoint gets the items of a CMD as arguments, and may pass their flags on.
   const { edits, changes, manualSteps } = textFindings([
     ...withoutItemSteps(found, items),

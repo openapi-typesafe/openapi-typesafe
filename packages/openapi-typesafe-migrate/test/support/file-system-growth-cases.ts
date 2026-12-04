@@ -73,12 +73,40 @@ const deepWorkdir =
     );
   };
 
+/** Stages that each copy a file of the one before and run it (review round 3, df-copy-chain). */
+const copyChain = (size: number): number => {
+  const stage = (index: number): string =>
+    `FROM x AS s${index + 1}\nCOPY --from=s${index} /f.sh /f.sh\nRUN sh /f.sh\n`;
+  const text = `FROM x AS s0\nRUN echo x > /f.sh\n${numbered(size, stage)}RUN ${GENERATOR}\n`;
+  return stepCount(migrateDockerfile(text, "Dockerfile"));
+};
+
+/** Stages that each write a file and copy the whole stage before; only the last runs one. */
+const rootCopyChain = (size: number): number => {
+  const stage = (index: number): string =>
+    `FROM x AS s${index + 1}\nRUN echo '${GENERATOR}' > /f${index}.sh\nCOPY --from=s${index} / /\n`;
+  const text = `FROM x AS s0\n${numbered(size, stage)}RUN sh /other.sh\n`;
+  return stepCount(migrateDockerfile(text, "Dockerfile"));
+};
+
+/** Stages that each write a file and copy the stage before into a folder; one file runs. */
+const folderCopyChain = (size: number): number => {
+  const stage = (index: number): string =>
+    `FROM x AS s${index + 1}\nRUN echo '${GENERATOR}' > /f${index}.sh\n` +
+    `COPY --from=s${index} / /prev\n`;
+  const text = `FROM x AS s0\n${numbered(size, stage)}RUN sh /other.sh\n`;
+  return stepCount(migrateDockerfile(text, "Dockerfile"));
+};
+
 export const FILE_SYSTEM_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "RUN lines that each run a file of their own": { base: BASE, run: runsOfDistinctFiles },
   "RUN lines that write a file and run it": { base: BASE, run: writesAndRuns },
   "steps of a CI job that each run a file of their own": { base: BASE, run: stepsOfDistinctFiles },
   "stages that each start from the one before": { base: BASE, run: chainedStages },
   "recipes that each depend on the next": { base: BASE, run: chainedRecipes },
+  "stages that each copy a file of the one before": { base: BASE, run: copyChain },
+  "stages that each copy the whole stage before": { base: BASE, run: rootCopyChain },
+  "stages that each copy the stage before into a folder": { base: BASE, run: folderCopyChain },
   "files written in a deep WORKDIR that nothing runs": { base: BASE, run: deepWorkdir("") },
   "files written in a deep WORKDIR, then another file run": {
     base: BASE,

@@ -1,5 +1,8 @@
+import { copyFromStage, runMounts, type WrittenCopy } from "./dockerfile-copies.js";
 import type { DockerInstruction } from "./dockerfile-instructions.js";
 import type { PathNode, PathTree } from "./shell-invocations/path-tree.js";
+import type { FileCopy } from "./shell-invocations/shared-file-runs.js";
+import type { FileSystemCopy } from "./shell-policy/embedded-findings.js";
 
 /**
  * Where and when each instruction of a Dockerfile runs, for the files that one shell writes and
@@ -20,12 +23,13 @@ export interface InstructionRun {
 }
 
 const FROM = "FROM";
-const COPY = "COPY";
 const WORKDIR = "WORKDIR";
 const CONTAINER_START: ReadonlySet<string> = new Set(["CMD", "ENTRYPOINT"]);
 /** `FROM [--platform=…] image [AS name]`, the image in group 1 and the name in group 2. */
 const FROM_RE = /^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(\S+)(?:[ \t]+AS[ \t]+(\S+))?/i;
-const COPY_FROM_RE = /[ \t]--from=(\S+)/i;
+/** What makes a written path not known for certain: a glob, a variable, a quote or escape. */
+const UNCERTAIN_RE = /[*?[$"'\\]/;
+const SEPARATOR = "/";
 /** `WORKDIR path`: the path in group 1, with the blanks around it. */
 const WORKDIR_RE = /^[ \t]*WORKDIR[ \t](.*)$/is;
 const QUOTES_RE = /^(["'])(.*)\1$/s;
@@ -106,14 +110,94 @@ function startStage(text: string, stages: StageSets, ends: Map<number, PathNode 
   return { stage, directory: from === undefined ? undefined : ends.get(from) };
 }
 
+/** A copy between stages of the file, by the numbers of the stages, resolved where it can be. */
+interface StageCopy {
+  readonly from: number;
+  readonly to: number;
+  readonly copy: FileCopy;
+}
+
+/** A written path as a node, undefined when it is not known for certain. */
+function certainPath(path: string, directory: PathNode | undefined, paths: PathTree) {
+  return UNCERTAIN_RE.test(path) ? undefined : paths.resolve(path, directory);
+}
+
+/**
+ * The copies of files of other stages that an instruction of the stage of `state` makes. The
+ * sources of a copy are paths of the other stage from its root; the destination resolves
+ * against the working directory of the copying stage.
+ */
+function stageCopies(
+  instruction: DockerInstruction,
+  stages: StageSets,
+  state: StageState,
+  paths: PathTree,
+): StageCopy[] {
+  const { keyword, text } = instruction;
+  const written = [copyFromStage(keyword, text.text), ...runMounts(keyword, text.text)];
+  return written.flatMap((copy: WrittenCopy | undefined) => {
+    const from = copy === undefined ? undefined : stages.named(copy.from);
+    if (copy === undefined || from === undefined) {
+      return [];
+    }
+    const destination = certainPath(copy.destination, state.directory, paths);
+    const isIntoFolder = copy.sources.length > 1 || copy.destination.endsWith(SEPARATOR);
+    const files = copy.sources.map((source) => ({
+      source: certainPath(source, paths.root, paths),
+      destination,
+      isIntoFolder,
+    }));
+    if (files.every(isSamePath)) {
+      stages.join(state.stage, from);
+      return [];
+    }
+    return files.map((file) => ({ from, to: state.stage, copy: file }));
+  });
+}
+
+/**
+ * Whether a copy puts its source at the same path (`COPY --from=a / /`, `/w /w`). Such copies
+ * join the two stages into one file system, as a `FROM` does: a chain of them then costs one
+ * look up, where following each copy would cost the length of the chain for every file.
+ */
+function isSamePath({ source, destination, isIntoFolder }: FileCopy): boolean {
+  if (source === undefined || destination === undefined) {
+    return false;
+  }
+  // A folder goes into a destination as its files (`COPY / /`); a file goes into a folder.
+  return source === destination || (isIntoFolder && source.parent === destination);
+}
+
+/**
+ * Where an instruction placed in a stage runs: `CMD` and `ENTRYPOINT` after every instruction,
+ * when the container starts.
+ */
+function placeRun(
+  place: StageState & { readonly index: number },
+  fileSystem: string,
+  instruction: DockerInstruction,
+  count: number,
+): InstructionRun {
+  const isAtStart = CONTAINER_START.has(instruction.keyword);
+  const order = isAtStart ? count : place.index;
+  return { fileSystem, workingDirectory: place.directory, order };
+}
+
+/** Where and when each instruction runs, and the copies between the file systems of stages. */
+export interface DockerFileSystems {
+  readonly placeOf: (instruction: DockerInstruction) => InstructionRun | undefined;
+  readonly copies: readonly FileSystemCopy[];
+}
+
 /** Where and when each instruction runs, for those that a stage runs. */
 export function instructionRuns(
   instructions: readonly DockerInstruction[],
   paths: PathTree,
-): (instruction: DockerInstruction) => InstructionRun | undefined {
+): DockerFileSystems {
   const stages = new StageSets();
   const ends = new Map<number, PathNode | undefined>();
   const placed = new Map<DockerInstruction, StageState & { readonly index: number }>();
+  const copies: StageCopy[] = [];
   let state: StageState = { stage: stages.addPreamble(), directory: undefined };
   for (const [index, instruction] of instructions.entries()) {
     const { keyword, text, isTriggered } = instruction;
@@ -125,24 +209,20 @@ export function instructionRuns(
       state = startStage(text.text, stages, ends);
       continue;
     }
-    const copied = keyword === COPY ? COPY_FROM_RE.exec(text.text)?.[1] : undefined;
-    const source = copied === undefined ? undefined : stages.named(copied);
-    if (source !== undefined) {
-      stages.join(state.stage, source);
-    }
+    copies.push(...stageCopies(instruction, stages, state, paths));
     state.directory =
       keyword === WORKDIR ? nextDirectory(text.text, state.directory, paths) : state.directory;
     placed.set(instruction, { ...state, index });
   }
-  return (instruction) => {
+  const fileSystemOf = (stage: number): string => String(stages.root(stage));
+  const placeOf = (instruction: DockerInstruction): InstructionRun | undefined => {
     const place = placed.get(instruction);
-    const isAtStart = CONTAINER_START.has(instruction.keyword);
-    return place === undefined
-      ? undefined
-      : {
-          fileSystem: String(stages.root(place.stage)),
-          workingDirectory: place.directory,
-          order: isAtStart ? instructions.length : place.index,
-        };
+    return place && placeRun(place, fileSystemOf(place.stage), instruction, instructions.length);
   };
+  const named = copies.map(({ from, to, copy }) => ({
+    ...copy,
+    from: fileSystemOf(from),
+    to: fileSystemOf(to),
+  }));
+  return { placeOf, copies: named };
 }

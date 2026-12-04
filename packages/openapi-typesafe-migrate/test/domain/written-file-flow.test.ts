@@ -107,6 +107,56 @@ describe("migrateDockerfile and the files that later instructions run", () => {
   });
 });
 
+describe("migrateDockerfile and the paths that a copy from a stage maps", () => {
+  const stageA = `FROM node AS a\nRUN ${writes("/w/gen.sh")}FROM node\n`;
+
+  it.each([
+    ["a file to another path", "COPY --from=a /w/gen.sh /opt/run.sh\nRUN sh /opt/run.sh\n"],
+    ["a copy of the whole stage", "COPY --from=a / /\nRUN sh /w/gen.sh\n"],
+    ["a file to its own path in a folder", "COPY --from=a /w/gen.sh /w/\nRUN sh /w/gen.sh\n"],
+    ["a folder to another folder", "COPY --from=a /w /opt\nRUN sh /opt/gen.sh\n"],
+    ["a file into a folder", "COPY --from=a /w/gen.sh /opt/\nRUN sh /opt/gen.sh\n"],
+    ["a file to a path that may be a folder", "COPY --from=a /w/gen.sh /opt\nRUN sh /opt/gen.sh\n"],
+    ["the exec form", 'COPY --from=a ["/w/gen.sh", "/run.sh"]\nRUN sh /run.sh\n'],
+    [
+      "a destination in WORKDIR",
+      "WORKDIR /opt\nCOPY --from=a /w/gen.sh run.sh\nRUN sh /opt/run.sh\n",
+    ],
+    ["a source written relative", "COPY --from=a w/gen.sh /run.sh\nRUN sh /run.sh\n"],
+    ["a bind mount", "RUN --mount=type=bind,from=a,source=/w/gen.sh,target=/run.sh sh /run.sh\n"],
+    ["a bind mount of the whole stage", "RUN --mount=from=a,target=/m sh /m/w/gen.sh\n"],
+    ["a glob, which may be any file", "COPY --from=a /w/*.sh /opt/\nRUN sh /opt/x.sh\n"],
+    ["a destination with a variable", "COPY --from=a /w/gen.sh $D/\nRUN sh /opt/gen.sh\n"],
+    [
+      "a copy of a copy",
+      "COPY --from=a /w/gen.sh /x.sh\nFROM node AS c\nCOPY --from=1 /x.sh /y.sh\nRUN sh /y.sh\n",
+    ],
+  ])("migrateDockerfile gives a step for a written file that runs through %s", (_, rest) => {
+    expect(dockerWords(`${stageA}${rest}`)).toEqual(STEP);
+  });
+
+  it.each([
+    [
+      "the old path after a copy to another",
+      "COPY --from=a /w/gen.sh /opt/run.sh\nRUN sh /w/gen.sh\n",
+    ],
+    ["another file of a copied folder", "COPY --from=a /w /opt\nRUN sh /opt/other.sh\n"],
+    ["a copy of another file", "COPY --from=a /w/other.sh /x\nRUN sh /x\n"],
+    ["a cache mount", "RUN --mount=type=cache,from=a,target=/m sh /m/w/gen.sh\n"],
+    ["a copy from an image", "COPY --from=node:20 /w/gen.sh /x\nRUN sh /x\n"],
+  ])("migrateDockerfile gives no step for %s", (_, rest) => {
+    expect(dockerWords(`${stageA}${rest}`)).toEqual([]);
+  });
+
+  // A copy into a folder under its source would map a path to a deeper one without end.
+  it("migrateDockerfile follows each copy once", () => {
+    const text =
+      `FROM node AS a\nRUN ${writes("/w/gen.sh")}FROM a\n` + "COPY --from=a /w /w/sub\nRUN echo\n";
+
+    expect(dockerWords(text)).toEqual([]);
+  });
+});
+
 describe("migrateJustfile and the files that later recipes run", () => {
   const writer =
     "write:\n    #!/bin/sh\n    cat <<EOF > gen.sh\n    npx openapi-typescript api.yaml\n    EOF\n";

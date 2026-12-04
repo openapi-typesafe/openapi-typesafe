@@ -123,7 +123,9 @@ function sharedValueFindings(
       ...place,
     }));
   });
-  return textFindings(embeddedFindings(text, reads, locate, directories.paths));
+  return textFindings(
+    embeddedFindings(text, reads, locate, { paths: directories.paths, copies: [] }),
+  );
 }
 
 export function appliedFindings(

@@ -290,8 +290,16 @@ step 4 or 5.
   writes, so the work is linear. A relative path resolves against the shell's working
   directory where the front-end knows it (`WORKDIR`, `working-directory`); a path that cannot
   be resolved for certain matches by its last segment, so a written file that may run gets a
-  step. Dockerfile stages that start from or copy from another stage share its file system;
-  exec forms are read with the shell forms in the order they run, `CMD` and `ENTRYPOINT` last.
+  step. A Dockerfile stage that starts from another stage shares its file system. A copy
+  from another stage (`COPY --from=a`, a bind mount of `RUN --mount=…,from=a`) maps its
+  source paths to its destination: a file of `a` runs where its copy runs, for a file and for
+  the files of a folder. A copy whose paths are not known for certain (a glob, a variable)
+  may bring any file, so a written file of `a` gets a step when the copying stage runs any
+  file. A copy that keeps every path (`COPY --from=a / /`) shares the file system, as
+  `FROM a` does. Stages are numbered from the first `FROM` (`--from=0`), as Docker numbers
+  them. Paths are nodes of one tree per file, so a path costs its own length, never the depth
+  of its directory. Exec forms are read with the shell forms in the order they run, `CMD` and
+  `ENTRYPOINT` last.
   The recipes of a justfile share one file system, read each after its dependencies and
   before those after `&&`.
 - Whether a front-end's program is a shell is one check (`program-shells.ts`) on all the words
