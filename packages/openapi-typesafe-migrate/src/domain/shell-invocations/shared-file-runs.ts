@@ -1,7 +1,14 @@
 import { addCopy, isRunIn } from "./copy-runs.js";
-import { isFileKey } from "./data-destinations.js";
+import { isFileKey, isUnplainWord } from "./data-destinations.js";
 import type { PathNode, PathTree } from "./path-tree.js";
-import { addKey, FILE_PREFIX, type FileCopy, lastSegment, type RunIndex } from "./run-index.js";
+import {
+  addKey,
+  FILE_PREFIX,
+  type FileCopy,
+  isAnyRun,
+  lastSegment,
+  type RunIndex,
+} from "./run-index.js";
 
 export type { FileCopy } from "./run-index.js";
 
@@ -22,12 +29,22 @@ export type { FileCopy } from "./run-index.js";
  * place, as every shell of the copying file system is read before those of the copied one.
  */
 
+/** Whether the file system, or one it copies into, runs any file at all. */
+function isAnyRunAtAll(index: RunIndex): boolean {
+  const links = [...[...index.copiesBySource.values()].flat(), ...index.uncertainCopies];
+  return isAnyRun(index) || links.some((link) => isAnyRun(link.target));
+}
+
 /** Whether a later shell may run the file of a key written by a shell run in `directory`. */
 function isRun(index: RunIndex, key: string, directory: PathNode | undefined): boolean {
   if (!isFileKey(key)) {
     return false;
   }
   const path = key.slice(FILE_PREFIX.length);
+  if (isUnplainWord(path)) {
+    // A path with an expansion or a hole (`> "$f"`, `> {{f}}`) may be any file.
+    return isAnyRunAtAll(index);
+  }
   const node = index.paths.resolve(path, directory);
   return isRunIn(index, node, lastSegment(path), {
     paths: index.paths,

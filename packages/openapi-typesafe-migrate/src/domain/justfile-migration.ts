@@ -12,7 +12,6 @@ import {
   stringRunsGenerator,
 } from "./just-concatenations.js";
 import { expressionAt, interpolationsOf, type JustLiteral } from "./just-expressions.js";
-import { recipeRanks } from "./just-recipe-order.js";
 import {
   type ParameterDefault,
   type RecipeHeader,
@@ -24,12 +23,12 @@ import {
   type RecipeProgram,
   shellScriptBodies,
 } from "./just-shebang-recipes.js";
+import { recipeWrittenPaths } from "./just-written-paths.js";
+import { justfileSystems, recipeScriptReads } from "./justfile-file-system.js";
 import { otherProgramFindings } from "./other-programs.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import type { ShellWord } from "./shell-words.js";
-import type { EmbeddedScript } from "./source/embedded-script.js";
-import { sourceOffset } from "./source/source-map.js";
 import { applyTextEdits } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
 import {
@@ -269,29 +268,13 @@ function justReads(text: string, reads: JustReads): EmbeddedRead[] {
     appendedTo: program,
   }));
   return [
-    ...recipeScriptReads(text, headers, scripts).map((read) => ({ ...read, variables })),
+    ...recipeScriptReads(scripts, recipeWrittenPaths(text, headers)).map((read) => ({
+      ...read,
+      variables,
+    })),
     ...literals.map((literal) => ({ script: literalScript(text, literal), variables })),
     ...appended,
   ];
-}
-
-/** The one file system that the recipes of a justfile share. */
-const JUSTFILE_FILE_SYSTEM = "justfile";
-
-/**
- * The scripts of the recipes, in the order the recipes run (just-recipe-order.ts), each in the
- * file system of the justfile, so a file that one recipe writes is there for the later ones.
- */
-function recipeScriptReads(
-  text: string,
-  headers: readonly RecipeHeader[],
-  scripts: readonly EmbeddedScript[],
-): EmbeddedRead[] {
-  const rankOf = recipeRanks(text, headers);
-  const ranked = scripts.map((script) => ({ script, rank: rankOf(sourceOffset(script.map, 0)) }));
-  return ranked
-    .sort((left, right) => (left.rank ?? -1) - (right.rank ?? -1))
-    .map(({ script }) => ({ script, fileSystem: JUSTFILE_FILE_SYSTEM }));
 }
 
 /** The literals of the interpolations of recipe lines: not of the text that just reads. */
@@ -321,7 +304,7 @@ export function migrateJustfile(text: string, file: string): CommandMigration {
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
   const reads = justReads(text, { assignments, headers, defaults, programs, variables });
   const { edits, changes, manualSteps } = textFindings([
-    ...embeddedFindings(text, reads, locate),
+    ...embeddedFindings(text, reads, locate, justfileSystems()),
     ...otherProgramSteps(text, otherProgramRecipes(text, headers), locate),
   ]);
   return { text: applyTextEdits(text, edits), changes, manualSteps };

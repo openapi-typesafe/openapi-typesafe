@@ -142,6 +142,8 @@ const FIND_RUNS: ReadonlySet<string> = new Set(["-exec", "-execdir", "-ok", "-ok
  * escaped one is plain text, but it counts too, which runs more files, never fewer.
  */
 const UNPLAIN_RE = /[$`*?[{~]/;
+/** Whether a word as written is more than plain text, so the file it names is not known. */
+export const isUnplainWord = (raw: string): boolean => UNPLAIN_RE.test(raw);
 /** The key that stands for every file written: the file a run names may be any of them. */
 export const EVERY_FILE = "file:*";
 

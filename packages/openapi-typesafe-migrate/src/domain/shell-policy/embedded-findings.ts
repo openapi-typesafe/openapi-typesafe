@@ -39,6 +39,11 @@ export interface EmbeddedRead {
    * its relative paths resolve; undefined when the front-end does not know it for certain.
    */
   readonly workingDirectory?: PathNode;
+  /**
+   * The keys that a file key the script writes may be, where the front-end knows the values of
+   * a hole of its path (a just recipe parameter); else the key itself.
+   */
+  readonly writtenPaths?: (key: string) => readonly string[];
 }
 
 /** A copy of files from the file system named `from` into the one named `to`. */
@@ -51,6 +56,11 @@ export interface FileSystemCopy extends FileCopy {
 export interface FileSystems {
   readonly paths: PathTree;
   readonly copies: readonly FileSystemCopy[];
+  /**
+   * The file systems whose shells may run in any order (the recipes of a justfile, which a
+   * user calls as they like): a file that one writes may run in any other, before or after.
+   */
+  readonly inAnyOrder?: readonly string[];
 }
 
 const LINE_FEED = "\n";
@@ -152,8 +162,10 @@ function placedFinding(finding: Finding, run: ShellRun): Finding {
 /** The findings of one run of a script, placed and named in the Source, and its run files. */
 function runReading(run: ShellRun, read: EmbeddedRead, locate: Locate, later: SharedFileRuns) {
   const at = (offset: number): string => locate(sourceOffset(run.map, offset));
-  const { script: _script, fileSystem: _fileSystem, workingDirectory, ...known } = read;
-  const isRunLater = (key: string): boolean => later.runs(key, workingDirectory);
+  const { script: _script, fileSystem: _fileSystem, workingDirectory, ...rest } = read;
+  const { writtenPaths = (key: string) => [key], ...known } = rest;
+  const isRunLater = (key: string): boolean =>
+    writtenPaths(key).some((path) => later.runs(path, workingDirectory));
   const context = { ...known, holes: run.holes, isRunLater };
   const { findings, runFiles } = scriptReading(run.text, at, context);
   const placed = findings.map((finding) =>
@@ -180,6 +192,25 @@ const readRuns = (source: string, reads: readonly EmbeddedRead[]): ReadRun[] =>
   );
 
 /**
+ * Adds the files that the shells of the file systems in any order run, before any of them is
+ * read for its findings, so each sees the files of all the others.
+ */
+function addRunsInAnyOrder(
+  runs: readonly ReadRun[],
+  files: FileSystems,
+  runsOf: (fileSystem: string | EmbeddedRead) => SharedFileRuns,
+  locate: Locate,
+): void {
+  const isInAnyOrder = (fileSystem: string | EmbeddedRead): boolean =>
+    typeof fileSystem === "string" && (files.inAnyOrder ?? []).includes(fileSystem);
+  for (const { run, read, fileSystem } of runs.filter((each) => isInAnyOrder(each.fileSystem))) {
+    // The files a shell runs do not hang on what later shells run: no file runs later here.
+    const { runFiles } = runReading(run, read, locate, new SharedFileRuns(files.paths));
+    runsOf(fileSystem).add(runFiles, read.workingDirectory);
+  }
+}
+
+/**
  * The findings of the embedded scripts of a file whose text is `source`. The shells of one file
  * system run in order, so a file that one writes may run in a later one (`RUN cat <<EOF >
  * gen.sh`, then `RUN sh gen.sh`): the runs are read from the last to the first, each with the
@@ -203,6 +234,7 @@ export function embeddedFindings(
   for (const { from, to, ...copy } of files.copies) {
     runsOf(from).link(copy, runsOf(to));
   }
+  addRunsInAnyOrder(runs, files, runsOf, locate);
   const found: (readonly Finding[])[] = [];
   for (let at = runs.length - 1; at >= 0; at--) {
     const { run, read, fileSystem } = runs[at] as ReadRun;

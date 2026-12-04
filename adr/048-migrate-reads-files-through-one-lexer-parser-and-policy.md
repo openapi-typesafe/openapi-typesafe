@@ -300,8 +300,14 @@ step 4 or 5.
   them. Paths are nodes of one tree per file, so a path costs its own length, never the depth
   of its directory. Exec forms are read with the shell forms in the order they run, `CMD` and
   `ENTRYPOINT` last.
-  The recipes of a justfile share one file system, read each after its dependencies and
-  before those after `&&`.
+  The recipes of a justfile share one file system in any order (review round 3, replacing
+  the order of dependencies and `&&`): a user runs any recipes in any order (`just write
+  run`), so a file that any recipe writes and any recipe runs gets a step. A written path
+  that a recipe parameter fills (`cat > {{f}}`) is read with the parameter's default and the
+  arguments of the recipes that call it (`run: (write "gen.sh")`); with no such value, or
+  one that is no string literal, it is unknown. A written path that is not known (an
+  expansion, a hole, a glob) may be any file: it gets a step when any shell of its file
+  system runs a file.
 - Whether a front-end's program is a shell is one check (`program-shells.ts`) on all the words
   the front-end has. It walks past the launchers that the shell policy knows (now with
   `busybox` and `nix develop`) and takes the last segment of a path with either slash and

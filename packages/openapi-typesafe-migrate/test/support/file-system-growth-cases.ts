@@ -98,12 +98,21 @@ const folderCopyChain = (size: number): number => {
   return stepCount(migrateDockerfile(text, "Dockerfile"));
 };
 
+/** Recipes that each call the next with an argument that fills the path it writes. */
+const recipesWithArguments = (size: number): number => {
+  const recipe = (index: number): string =>
+    `r${index} f="g${index}.sh": (r${index + 1} "h${index}.sh")\n` +
+    `    #!/bin/sh\n    echo '${GENERATOR}' > {{f}}\n    sh x${index}.sh\n`;
+  return stepCount(migrateJustfile(`${numbered(size, recipe)}r${size} f:\n    true\n`, "justfile"));
+};
+
 export const FILE_SYSTEM_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "RUN lines that each run a file of their own": { base: BASE, run: runsOfDistinctFiles },
   "RUN lines that write a file and run it": { base: BASE, run: writesAndRuns },
   "steps of a CI job that each run a file of their own": { base: BASE, run: stepsOfDistinctFiles },
   "stages that each start from the one before": { base: BASE, run: chainedStages },
   "recipes that each depend on the next": { base: BASE, run: chainedRecipes },
+  "recipes that each call the next with an argument": { base: BASE, run: recipesWithArguments },
   "stages that each copy a file of the one before": { base: BASE, run: copyChain },
   "stages that each copy the whole stage before": { base: BASE, run: rootCopyChain },
   "stages that each copy the stage before into a folder": { base: BASE, run: folderCopyChain },

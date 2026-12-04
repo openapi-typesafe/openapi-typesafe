@@ -150,28 +150,50 @@ describe("migrateDockerfile and the paths that a copy from a stage maps", () => 
 
   // A copy into a folder under its source would map a path to a deeper one without end.
   it("migrateDockerfile follows each copy once", () => {
-    const text =
-      `FROM node AS a\nRUN ${writes("/w/gen.sh")}FROM a\n` + "COPY --from=a /w /w/sub\nRUN echo\n";
+    const copy = "COPY --from=a /w /w/sub\nRUN echo\n";
+    const text = `FROM node AS a\nRUN ${writes("/w/gen.sh")}FROM a\n${copy}`;
 
     expect(dockerWords(text)).toEqual([]);
   });
 });
 
-describe("migrateJustfile and the files that later recipes run", () => {
+describe("migrateJustfile and the files that other recipes run", () => {
   const writer =
     "write:\n    #!/bin/sh\n    cat <<EOF > gen.sh\n    npx openapi-typescript api.yaml\n    EOF\n";
+  const writerOf = (header: string, path: string): string =>
+    writer.replace("write:", header).replace("> gen.sh", `> ${path}`);
 
+  // A user runs any recipes in any order (`just write run`): the order of the file, the
+  // dependencies and `&&` do not limit which recipe runs after which.
   it.each([
-    ["a recipe after it in the file", `${writer}run: write\n    sh gen.sh\n`],
-    ["a recipe before it that depends on it", `run: write\n    sh gen.sh\n${writer}`],
-    ["a recipe that runs after it with &&", `run2:\n    sh gen.sh\nmain: write && run2\n${writer}`],
+    ["a recipe after it in the file", `${writer}run:\n    sh gen.sh\n`],
+    ["a recipe before it in the file", `run:\n    sh gen.sh\n${writer}`],
+    ["a recipe that it depends on", `run:\n    sh gen.sh\n${writerOf("write: run", "gen.sh")}`],
+    [
+      "a recipe whose argument fills the path",
+      `run: (write "gen.sh")\n    sh gen.sh\n${writerOf("write f:", "{{f}}")}`,
+    ],
+    [
+      "a recipe, by the parameter's default",
+      `run:\n    sh gen.sh\n${writerOf('write f="gen.sh":', "{{f}}")}`,
+    ],
+    [
+      "any recipe, for a parameter of no known value",
+      `run:\n    sh x.sh\n${writerOf("write f:", "{{f}}")}`,
+    ],
+    ["any recipe, for a path with a variable", `run:\n    sh x.sh\n${writerOf("write:", '"$F"')}`],
   ])("migrateJustfile gives a step for a file that %s runs", (_, text) => {
     expect(words(migrateJustfile(text, "justfile"))).toEqual(STEP);
   });
 
-  it("migrateJustfile gives no step for a file that a recipe run before it runs", () => {
-    const text = `run:\n    sh gen.sh\n${writer}`;
-
+  it.each([
+    ["no recipe runs", `run:\n    echo done\n${writer}`],
+    ["a recipe runs another file", `run:\n    sh other.sh\n${writer}`],
+    [
+      "the known values of a parameter name another file",
+      `run: (write "a.sh")\n    sh gen.sh\n${writerOf('write f="b.sh":', "{{f}}")}`,
+    ],
+  ])("migrateJustfile gives no step where %s", (_, text) => {
     expect(words(migrateJustfile(text, "justfile"))).toEqual([]);
   });
 });
