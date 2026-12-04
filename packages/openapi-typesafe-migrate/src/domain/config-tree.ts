@@ -150,3 +150,24 @@ export function aliasTargets(document: TreeNode): AliasTarget {
   walkAnchors(document, walk);
   return (alias) => walk.targets.get(alias);
 }
+
+/**
+ * A place in a document: its parent and its key. A place below shares its parent, so a walk
+ * goes a level down at the same cost at any depth and builds a key path only where it needs one.
+ */
+export interface DocumentPlace {
+  readonly parent?: DocumentPlace;
+  readonly key: string | number;
+}
+
+/** The top of a document; its key is no part of any path. */
+export const TOP_PLACE: DocumentPlace = { key: "" };
+
+/** The key path of a place, from the top of its document. */
+export function pathOf(place: DocumentPlace): DocumentPath {
+  const keys: (string | number)[] = [];
+  for (let at: DocumentPlace = place; at.parent !== undefined; at = at.parent) {
+    keys.push(at.key);
+  }
+  return keys.reverse();
+}

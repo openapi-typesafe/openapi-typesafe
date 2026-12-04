@@ -1,4 +1,5 @@
 import type { DocumentAliasUse, DocumentPath } from "./config-documents.js";
+import { type PathPrefixes, pathPrefixes } from "./path-prefixes.js";
 
 /**
  * The variable definitions of a YAML file, grouped by the part of the file they reach (their
@@ -113,25 +114,15 @@ function linkedGroups<T extends PlacedDefinition>(
 export function definitionGroups<T extends PlacedDefinition>(
   definitions: readonly T[],
   links: readonly DocumentAliasUse[],
-): ReadonlyMap<string, readonly DefinitionGroup<T>[]> {
-  const byScope = new Map<string, DefinitionGroup<T>[]>();
-  for (const group of [...ownGroups(definitions), ...linkedGroups(definitions, links)]) {
-    const key = JSON.stringify(group.scope);
-    const groups = byScope.get(key) ?? [];
-    groups.push(group);
-    byScope.set(key, groups);
-  }
-  return byScope;
+): PathPrefixes<DefinitionGroup<T>> {
+  const groups = [...ownGroups(definitions), ...linkedGroups(definitions, links)];
+  return pathPrefixes(groups.map((group) => [group.scope, group] as const));
 }
 
 /** The groups that reach a value at `path`: those of each scope its path starts with. */
 export function reachingGroups<T>(
-  byScope: ReadonlyMap<string, readonly DefinitionGroup<T>[]>,
+  byScope: PathPrefixes<DefinitionGroup<T>>,
   path: DocumentPath,
 ): DefinitionGroup<T>[] {
-  const found: DefinitionGroup<T>[] = [];
-  for (let end = 0; end <= path.length; end++) {
-    found.push(...(byScope.get(JSON.stringify(path.slice(0, end))) ?? []));
-  }
-  return found.sort((first, second) => first.position - second.position);
+  return byScope.along(path, path.length).sort((first, second) => first.position - second.position);
 }

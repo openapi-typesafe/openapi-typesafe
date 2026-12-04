@@ -1,4 +1,5 @@
 import type { DocumentPath, DocumentString } from "./config-documents.js";
+import { pathPrefixes } from "./path-prefixes.js";
 import { type PathNode, PathTree } from "./shell-invocations/path-tree.js";
 import { EXPRESSION_OPEN } from "./workflow-expressions.js";
 
@@ -29,9 +30,9 @@ const endsWith = (path: DocumentPath, keys: readonly string[]): boolean =>
   keys.every((key, index) => path[path.length - keys.length + index] === key);
 
 /** The map that a `working-directory` value is for, as a key: its step, job or workflow. */
-function scopeOf(value: DocumentString): string {
+function scopeOf(value: DocumentString): DocumentPath {
   const keys = endsWith(value.path, DEFAULT_PATH) ? DEFAULT_PATH.length : 1;
-  return JSON.stringify(value.path.slice(0, -keys));
+  return value.path.slice(0, -keys);
 }
 
 /** The working directories of the steps of a workflow whose strings are `strings`. */
@@ -44,15 +45,12 @@ export function workflowDirectories(strings: readonly DocumentString[]): Workflo
   const values = strings.filter(({ path }) => path.at(-1) === WORKING_DIRECTORY_KEY);
   // A step's own value and a default are of different maps (a step, a job or the workflow),
   // as no map of a valid workflow has both, so no order between them is needed.
-  const byScope = new Map(values.map((value) => [scopeOf(value), directoryOf(value.value)]));
+  const byScope = pathPrefixes(
+    values.map((value) => [scopeOf(value), directoryOf(value.value)] as const),
+  );
   const of = (value: DocumentString): PathNode | undefined => {
-    for (let depth = value.path.length - 1; depth >= 0; depth -= 1) {
-      const scope = JSON.stringify(value.path.slice(0, depth));
-      if (byScope.has(scope)) {
-        return byScope.get(scope);
-      }
-    }
-    return workspace;
+    const found = byScope.nearest(value.path, value.path.length - 1);
+    return found === undefined ? workspace : found.entry;
   };
   return { paths, of };
 }

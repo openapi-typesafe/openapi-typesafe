@@ -1,7 +1,6 @@
 import { HEALTHCHECK_TEST_KEY } from "./compose-healthchecks.js";
 import {
-  type AliasUseClass,
-  type DocumentPath,
+  type AliasUseClasses,
   type DocumentValue,
   type TreeNode,
   usedDocumentValues,
@@ -28,42 +27,44 @@ const READ_KEYS: readonly string[] = [...PAIRED_KEYS, HEALTHCHECK_TEST_KEY, AZUR
 const INCLUDE_ROOTS: ReadonlySet<string> = new Set([GITLAB_INCLUDE_KEY, TASKFILE_INCLUDES_KEY]);
 
 /**
- * The key of a path that decides its class: the nearest key, past list indexes and the keys under
- * it, that the readers read the values of. An alias of one value (`variables: { G: *g }`) or of a
- * list item has the class of the map or list that holds it. A key right under a variable map is
- * a variable's name, which never decides a class, even when it is spelled like a read key.
+ * The use class scope of a place: its key, the top-level key above it, and the key that decides
+ * its class. That key is the nearest one, past list indexes and the keys under it, that the
+ * readers read the values of. An alias of one value (`variables: { G: *g }`) or of a list item
+ * has the class of the map or list that holds it. A key right under a variable map is a
+ * variable's name, which never decides a class, even when it is spelled like a read key.
  */
-function classKey(
-  path: DocumentPath,
-  keys: ReadonlySet<string>,
-  variableMaps: ReadonlySet<string>,
-): string | undefined {
-  for (let index = path.length - 1; index >= 0; index--) {
-    const key = path[index];
-    const parent = path[index - 1];
-    const isVariableName = typeof parent === "string" && variableMaps.has(parent);
-    if (typeof key === "string" && keys.has(key) && !isVariableName) {
-      return key;
-    }
-  }
-  return undefined;
+export interface YamlUseScope {
+  readonly key?: string | number | undefined;
+  readonly root?: string | number | undefined;
+  readonly name: string;
+  readonly classKey?: string | undefined;
 }
 
-/** The use class of an alias at a path of a file of `kind`. */
-export function aliasUseClass(kind: YamlCommandFile): AliasUseClass {
+const TOP_SCOPE: YamlUseScope = { name: OTHER_CLASS };
+
+/** The name of a class: its key, else an include root, else none. */
+function classNameOf(classKey: string | undefined, root: string | number | undefined): string {
+  if (classKey !== undefined) {
+    return classKey;
+  }
+  return typeof root === "string" && INCLUDE_ROOTS.has(root)
+    ? `${ROOT_CLASS_PREFIX}${root}`
+    : OTHER_CLASS;
+}
+
+/** The use classes of the aliases of a file of `kind`, one scope per place of the walk. */
+export function aliasUseClass(kind: YamlCommandFile): AliasUseClasses<YamlUseScope> {
   const variableMaps = kind.environment.keys;
   const matrixKeys = kind.jobMatrix?.layout.keys ?? [];
   const keys = new Set([...kind.commandKeys, ...variableMaps, ...READ_KEYS, ...matrixKeys]);
-  return (path) => {
-    const key = classKey(path, keys, variableMaps);
-    if (key !== undefined) {
-      return key;
-    }
-    const root = path[0];
-    return typeof root === "string" && INCLUDE_ROOTS.has(root)
-      ? `${ROOT_CLASS_PREFIX}${root}`
-      : OTHER_CLASS;
+  const below = (scope: YamlUseScope, key: string | number): YamlUseScope => {
+    const isVariableName = typeof scope.key === "string" && variableMaps.has(scope.key);
+    const isClassKey = typeof key === "string" && keys.has(key) && !isVariableName;
+    const classKey = isClassKey ? key : scope.classKey;
+    const root = scope === TOP_SCOPE ? key : scope.root;
+    return { key, root, classKey, name: classNameOf(classKey, root) };
   };
+  return { top: TOP_SCOPE, below, nameOf: (scope) => scope.name };
 }
 
 /** The values of a YAML file of `kind` where they are used, its aliases and references followed. */

@@ -1,6 +1,7 @@
 import { type Locate, type ShellTextFindings, textFindings } from "./command-migration.js";
 import type { DocumentPath, DocumentString } from "./config-documents.js";
 import { otherProgramFindings } from "./other-programs.js";
+import { pathPrefixes } from "./path-prefixes.js";
 import { commandLineWords, isCommandLineShell } from "./program-shells.js";
 
 /**
@@ -37,9 +38,9 @@ const isDefaultShell = (value: DocumentString): boolean => endsWith(value.path, 
  * The map whose scripts a `shell` value is for, as a key: the step or job of a `shell` key, the
  * job or workflow of `defaults.run.shell`.
  */
-function scopeOf(value: DocumentString): string {
+function scopeOf(value: DocumentString): DocumentPath {
   const keys = isDefaultShell(value) ? DEFAULT_SHELL_PATH.length : 1;
-  return JSON.stringify(value.path.slice(0, -keys));
+  return value.path.slice(0, -keys);
 }
 
 /** The `shell` of each CircleCI executor (`executors.py.shell`), by executor name. */
@@ -66,10 +67,10 @@ function executorJob({ path }: DocumentString): DocumentPath | undefined {
  */
 function inheritedShells(strings: readonly DocumentString[], shells: readonly DocumentString[]) {
   const byExecutor = executorShells(shells);
-  return strings.flatMap((value): [string, string][] => {
+  return strings.flatMap((value): [DocumentPath, string][] => {
     const job = executorJob(value);
     const shell = byExecutor.get(value.value);
-    return job === undefined || shell === undefined ? [] : [[JSON.stringify(job), shell]];
+    return job === undefined || shell === undefined ? [] : [[job, shell]];
   });
 }
 
@@ -83,18 +84,13 @@ export function stepShells(strings: readonly DocumentString[]): StepShellOf {
   const isOwnShell = (value: DocumentString): boolean => !isDefaultShell(value);
   // Later entries win: the own `shell` of a map goes after a default of the same map.
   const ordered = [...shells.filter(isDefaultShell), ...shells.filter(isOwnShell)];
-  const byScope = new Map([
+  const byScope = pathPrefixes([
     ...inheritedShells(strings, shells),
-    ...ordered.map((value): [string, string] => [scopeOf(value), value.value]),
+    ...ordered.map((value): [DocumentPath, string] => [scopeOf(value), value.value]),
   ]);
   return (value) => {
-    for (let depth = value.path.length - 1; depth >= 0; depth -= 1) {
-      const shell = byScope.get(JSON.stringify(value.path.slice(0, depth)));
-      if (shell !== undefined) {
-        return isCommandLineShell(commandLineWords(shell)) ? undefined : shell;
-      }
-    }
-    return undefined;
+    const shell = byScope.nearest(value.path, value.path.length - 1)?.entry;
+    return shell === undefined || isCommandLineShell(commandLineWords(shell)) ? undefined : shell;
   };
 }
 
