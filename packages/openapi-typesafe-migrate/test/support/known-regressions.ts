@@ -38,7 +38,7 @@ export interface KnownRegression {
  * known misses) holds only entries of a later step, and at the last step (5) they are empty: that
  * is the merge gate.
  */
-export const REFACTOR_STEP_DONE = 3;
+export const REFACTOR_STEP_DONE = 4;
 export const LAST_REFACTOR_STEP = 5;
 
 /** Step 4 closed every known regression; the list stays for the ones a later step finds. */

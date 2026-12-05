@@ -76,18 +76,31 @@ export function makeText(text: string, opaque: readonly SourceHole[] = []): Make
 const holesByStart = (holes: readonly SourceHole[]): Map<number, SourceHole> =>
   new Map(holes.map((hole) => [hole.span.start, hole]));
 
+/**
+ * The first `$` from `from` before `end`, or -1. The search stops at `end`: an `indexOf` would
+ * scan on to the next `$` of the whole text, which may be far away, at every range.
+ */
+function dollarIn(text: string, from: number, end: number): number {
+  for (let at = from; at < end; at++) {
+    if (text[at] === DOLLAR) {
+      return at;
+    }
+  }
+  return -1;
+}
+
 /** The references of one range of a make text, outermost from its start, ending in it. */
 function rangeHoles(make: MakeText, range: Span): SourceHole[] {
   const { text, closes } = make;
   const holes: SourceHole[] = [];
-  let at = text.indexOf(DOLLAR, range.start);
+  let at = dollarIn(text, range.start, range.end);
   while (at !== -1 && at < range.end) {
     const isEscape = text[at + 1] === DOLLAR;
     const end = isEscape ? undefined : referenceEnd(text, at, closes);
     if (end !== undefined && end <= range.end) {
       holes.push({ kind: MAKE_HOLE, span: { start: at, end } });
     }
-    at = text.indexOf(DOLLAR, end ?? (isEscape ? at + 2 : at + 1));
+    at = dollarIn(text, end ?? (isEscape ? at + 2 : at + 1), range.end);
   }
   return holes;
 }
@@ -113,7 +126,7 @@ export function appendMakeText(builder: EmbeddedScriptBuilder, make: MakeText, r
   const { text, holeAt } = make;
   let at = range.start;
   while (at < range.end) {
-    const dollar = text.indexOf(DOLLAR, at);
+    const dollar = dollarIn(text, at, range.end);
     if (dollar === -1 || dollar >= range.end) {
       builder.copy(at, range.end);
       return;

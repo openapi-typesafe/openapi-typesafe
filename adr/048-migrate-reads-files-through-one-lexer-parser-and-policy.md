@@ -241,7 +241,7 @@ the new decision: with the oracles, such a change is a known miss or a bug
 | 4 | make AST, recipes as EmbeddedScript, `.ONESHELL`, eval as expand and parse | GNU make parity, make fuzz, joined sources; memory and growth no worse than now |
 | 5 | ignored files on the same lexer and policy; masks, `decisionValue`, heuristics and JSON deduplication deleted; ADR-015 amended | listed and ignored parity; no dead code |
 
-**Status.** Steps 0 to 3 are done (`REFACTOR_STEP_DONE = 3`). Step 2 switched `.sh`, husky,
+**Status.** Steps 0 to 4 are done (`REFACTOR_STEP_DONE = 4`; step 4: "Step 4 as built"). Step 2 switched `.sh`, husky,
 `package.json`, Deno and Nx to the parser and policy. Step 3 switched justfiles, Dockerfiles,
 CI YAML, Compose and pre-commit hooks: each front-end gives only `EmbeddedScript` values to the
 same InvocationFinder, `decide()` and data-safety rule, and the padding, masks and span repairs
@@ -485,7 +485,7 @@ and 16k levels.
   `$(eval $(U))`: U's value is read as eval text when a call references it, as one the file
   defines, however deep (`make-evaluations.ts`).
 
-**Step 4 as built, and what is left.** Every recipe, of the file and of the rules that eval
+**Step 4 as built.** Every recipe, of the file and of the rules that eval
 makes, is an EmbeddedScript read by the shared InvocationFinder, policy and data rule; the
 step-4 known misses and the fuzz known regressions are closed, and the include chains are
 linear. The recipe reader now reports `$(GEN) a.yaml -it` with GEN from outside. Decided: the
@@ -494,14 +494,26 @@ ADR-015 says ("Only the files that name an old package are read"); reading every
 would give `$(RUN) exec -it app` a step in the quiet projects of `nothing-to-migrate.test.ts`.
 So the former known gaps and the two fixture regressions of an outside value are the rule
 `UNREAD_MAKEFILE_RULE`, keyed to the listed fixtures, each checked to name no old package.
-The old split reader (`commandWordFindingList`, the masks of
-`makefile-reading.ts`, `recipeLineCommands`) still reads three kinds of make text that are not
-recipes: command lines in assignment values with their value chains (`+=` parts, values after
-one from outside, `assignmentReadings`), command lines in make function arguments
-(`$(shell …)`, `functionCommands`), and the sub-make appends of `make-calls.ts`, which look for
-`$(MAKE) … GEN+=…` in the old commands. Each needs its own embedded script and shadow before the
-old reader goes; until then `placeFindings` gives the split reader only the commands that no
-recipe script reads, and `splitPlaceFindings` stays for the make shadow test.
+The make text that is no recipe moved in the same step, each as an embedded script with its
+map (`command-reads.ts`): the command line of an assignment's value with the parts its chain
+joins (`+=` across lines, a program reference make replaces by another value), whose pieces are
+copied as the Source writes them and joined by make's blank, so each word maps to its own piece
+and a span across two pieces maps to no Source and gives a step; the command of `$(shell …)`
+as a whole script wherever the call is; the text of `$(foreach …)` as a command line where it
+is written, as the value arguments of `$(if …)` are, while a `$(call …)` template is a value
+read where it is set; and text appended to a variable, by the file or on a sub-make's command
+line, read after the program its value runs. A reference inside a call's argument is a hole of
+its own. The make reader finds these command lines with the shared lexer (`make-commands.ts`);
+an assignment that eval text inside a value holds is cut out of it and read as its own range.
+Then the old paths went: decision paths A and B, the make split reader, both shadows (the
+seed gate `fuzz-seeds.test.ts` runs their seeds against bash and make on the new path),
+`recipeLineCommands` and the make use of the masks. Kept: the masks of the eval escapes
+(`make-eval-escapes.ts`), which keep a glued reference one word in the text where values in
+eval text are found, until those values are read through the maps of `evaluated-text.ts`; and
+the splitter and `maskExpansions` for the ignored-file reader of step 5. The two unverified
+gains are on Makefiles GNU make stops on (a self-recursive sub-make, an include it cannot read):
+no make run can confirm them, so an ADR-015 rule decides them and the oracle test checks that
+make stops on each. The include walk runs on an explicit stack, so a chain of any depth reads.
 
 **Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
 `shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by

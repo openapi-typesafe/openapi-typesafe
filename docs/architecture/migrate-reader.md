@@ -358,8 +358,8 @@ path A (`shellTextFindings` and `programFindings` of command-migration.ts) and d
 (`unmigratedWordFindings`) serve the YAML, Dockerfile, justfile (step 3) and make (step 4)
 readers and are deleted in step 4; the splitter `shellCommands`, with `placedCommands` and
 `SPLIT_COMMAND_READER`, also serves the ignored-file reader and is deleted in step 5. Step 3
-moved the Dockerfile, justfile, YAML and Compose readers (see "Step 3 as built"). The shadow test
-(`script-shadow.test.ts`) compares the two paths on the fuzz scripts of two seeds and on the
+moved the Dockerfile, justfile, YAML and Compose readers (see "Step 3 as built"). Until step 4
+deleted the old path, a shadow test compared the two paths on the fuzz scripts and on the
 fixture scripts and command strings: every changed decision has a step 2 rule of
 `intended-differences.ts`, and bash 5 accepts the new decision. A make recipe prefix (`@npx`) is
 no launcher for the shell; the make reader keeps reading it.
@@ -500,15 +500,19 @@ The canonical decisions of the step:
   no program role that is a Windows path is read both ways, as bash and as cmd.exe would read
   it, and either reading that names an original package gives a step.
 
-Recipes are embedded scripts since step 4 (ADR-048, "Step 4 as built"). Still kept, with make as
-their only user, for the make text that is not a recipe (assignment values and their chains, make
-function arguments, sub-make appends): `commandWordFindingList` (path A, from
-`makefile-reading.ts`), `unmigratedWordFindings` (path B), the expansion masks
-(`maskExpansions`) of the make reader, and `shellCommands`/`ownCommands`/`openHeredocs` of
-`shell-words.ts`. `dockerfile-instructions.ts` still calls `openHeredocs` to find where the
-here-documents of a line end, only on lines that hold `<<`; `shellTextFindings` is left only
-for the shadow test (`script-shadow.ts`). The splitter and its `placedCommands` also serve the
-ignored-file reader and go in step 5.
+All make text is read through the shared parser and policy since step 4 (ADR-048, "Step 4 as
+built"): recipes, the values of assignments with their chains, the commands of make functions
+(`$(shell …)` as a whole script, the text of `$(if …)`, `$(or …)`, `$(and …)`,
+`$(foreach …)` and `$(strip …)` as command lines) and the text appended to a variable
+(`command-reads.ts`). The make reader finds those command lines with the shared lexer too
+(`make-commands.ts`). Deleted in step 4: decision paths A and B (`commandWordFindingList`,
+`shellTextFindings`, `unmigratedWordFindings`), the make split reader and its shadow, the step 2
+script shadow, `recipeLineCommands` and the make use of the expansion masks. Kept: the masks
+of the eval escapes (`make-eval-escapes.ts`, which keep a glued reference one word in the text
+that values in eval text are found in) and, for the ignored-file reader of step 5, the splitter
+(`shellCommands`, `placedCommands`) and `maskExpansions`; `dockerfile-instructions.ts` still
+calls `openHeredocs` to find where the here-documents of a line end. The seed gate
+(`fuzz-seeds.test.ts`) runs the shadow seeds against bash and make in place of the shadows.
 
 The `split` fuzz kind writes the generator's name in pieces that bash joins (quotes, a
 parameter default, an escape, a line join, ANSI-C quoting) as a script; it has no dump, so the

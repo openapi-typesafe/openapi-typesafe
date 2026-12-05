@@ -19,15 +19,20 @@ const KIND_COUNTS: readonly (readonly [FuzzKind, number])[] = [
   ["recipe", 250],
   ["oneshell", 250],
 ];
-/** Each case starts bash, or make and a bash per recipe line: about 0.1 s, more under load. */
-const SEED_TIMEOUT_MS = 600_000;
+/** Each case starts bash, or make and a bash per recipe line: about 0.1 s, several under load. */
+const SEED_TIMEOUT_MS = 900_000;
 const MIN_READ_SHARE = 0.5;
 
+/** One test per seed and kind, so each fits its timeout and a failure names its corpus. */
+const CORPORA = SEEDS.flatMap((seed) =>
+  KIND_COUNTS.map(([kind, count]) => [kind, seed, count] as const),
+);
+
 describe("the readers against bash and GNU make, on the shadow seeds", () => {
-  it.for(KIND_COUNTS)(
-    "the %s cases of every seed keep every property",
+  it.for(CORPORA)(
+    "the %s cases of seed %i keep every property",
     { timeout: SEED_TIMEOUT_MS },
-    async ([kind, count], context) => {
+    async ([kind, seed, count], context) => {
       const oracle = {
         bash: bash5For(context),
         make: kind === "script" ? undefined : makeFor(context),
@@ -35,19 +40,17 @@ describe("the readers against bash and GNU make, on the shadow seeds", () => {
       const broken: string[] = [];
       let readCount = 0;
 
-      for (const seed of SEEDS) {
-        for (const [index, fuzz] of fuzzCases(kind, seed, count).entries()) {
-          const programs = oraclePrograms(fuzz, oracle);
-          if (programs !== undefined) {
-            readCount++;
-            const found = brokenProperties(fuzz, programs, await toolResult(fuzz));
-            broken.push(...found.map((problem) => `${seed}#${index} ${problem}\n${fuzz.text}`));
-          }
+      for (const [index, fuzz] of fuzzCases(kind, seed, count).entries()) {
+        const programs = oraclePrograms(fuzz, oracle);
+        if (programs !== undefined) {
+          readCount++;
+          const found = brokenProperties(fuzz, programs, await toolResult(fuzz));
+          broken.push(...found.map((problem) => `${seed}#${index} ${problem}\n${fuzz.text}`));
         }
       }
 
       expect(broken).toEqual([]);
-      expect(readCount >= SEEDS.length * count * MIN_READ_SHARE).toBe(true);
+      expect(readCount >= count * MIN_READ_SHARE).toBe(true);
     },
   );
 });
