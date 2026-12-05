@@ -118,6 +118,22 @@ describe.skipIf(MAKE === undefined)("migrateProject and the last level of eval i
       expect(migrated.steps).toEqual([]);
     },
   );
+
+  // An eval call past the depth read expands to empty text, so make glues the halves of the
+  // name; an earlier version cut the text at the call, and the halves never met: no step.
+  it("migrateProject gives a step for a name an eval call splits past the depth read", async () => {
+    const glued = "npx openapi-$(eval X=1)typescript a.yaml -it";
+    const text = `${"$(eval ".repeat(18)}gen: ; ${glued}${")".repeat(18)}\n`;
+
+    const run = makeDryRun(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
+    const migrated = await migratedMakefile({ Makefile: text }, {});
+
+    expect(run.stdout).toContain(GENERATOR);
+    expect(migrated.text).toBe(text);
+    expect(migrated.steps).toEqual([
+      expect.objectContaining({ word: "openapi-$(eval X=1)typescript" }),
+    ]);
+  });
 });
 
 /** An eval value read as make leaves it: the step names the whole word the Makefile writes. */

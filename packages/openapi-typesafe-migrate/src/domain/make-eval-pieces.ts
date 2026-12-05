@@ -5,9 +5,10 @@ import { referenceCloses } from "./make-reference-closes.js";
 /**
  * Eval text nested deeper than the tool reads it (make-evaluations.ts `MAX_EVAL_NESTING`) is
  * uncertain text. As a whole, each eval call inside it is one make reference, whose text the
- * shell never sees, so it is read in pieces: the text of each nesting level outside the eval
- * calls in it, and the argument of each of those calls the same way. Each character is in one
- * piece, and the closes of the whole text are found once, so the work is linear however deep.
+ * shell never sees, so it is read by levels: the text of each nesting level, where each eval
+ * call in it is a hole (it expands to empty text, so the words around it stay one word), and
+ * the argument of each of those calls the same way. Each character is read in one level,
+ * outside its holes, and the closes of the whole text are found once, so the work is linear.
  */
 
 /** The eval calls inside `range`, also inside other expansions, but not inside an eval call. */
@@ -30,19 +31,23 @@ function evalCallsIn(text: string, closes: ReadonlyMap<number, number>, range: T
   return calls.sort((left, right) => left.call.start - right.call.start);
 }
 
-/** The pieces of the eval texts `ranges` of `text`, each outside the eval calls in it. */
-export function evalTextPieces(text: string, ranges: readonly TextRange[]): TextRange[] {
+/** A nesting level of eval text, with the eval calls in it as holes. */
+export interface EvalTextPiece extends TextRange {
+  readonly holes: readonly TextRange[];
+}
+
+/** The levels of the eval texts `ranges` of `text`, each with the eval calls in it as holes. */
+export function evalTextPieces(text: string, ranges: readonly TextRange[]): EvalTextPiece[] {
   const closes = referenceCloses(text);
-  const pieces: TextRange[] = [];
+  const pieces: EvalTextPiece[] = [];
   const levels: TextRange[] = [...ranges];
   for (let level = levels.pop(); level !== undefined; level = levels.pop()) {
-    let at = level.start;
-    for (const { call, argument } of evalCallsIn(text, closes, level)) {
-      pieces.push({ start: at, end: call.start });
-      levels.push(argument);
-      at = call.end;
-    }
-    pieces.push({ start: at, end: level.end });
+    const calls = evalCallsIn(text, closes, level);
+    levels.push(...calls.map(({ argument }) => argument));
+    pieces.push({
+      ...level,
+      holes: calls.map(({ call }) => ({ start: call.start, end: call.end })),
+    });
   }
   return pieces
     .filter(({ start, end }) => start < end)

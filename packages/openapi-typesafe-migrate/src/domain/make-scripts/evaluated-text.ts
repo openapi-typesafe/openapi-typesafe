@@ -87,22 +87,49 @@ function appendDollars(builder: DerivedTextBuilder, start: number, count: number
   }
 }
 
-/** The text of `range` as make leaves it for eval, with its map to `text`. */
+/**
+ * The text that stands for a hole of a range: an eval call, which expands to empty text, read as
+ * one make reference, so the words on both sides stay one word with a hole in it.
+ */
+const HOLE_TEXT = "$(eval)";
+
+/** Append the text of `segment` of `text` as make leaves it for eval. */
+function appendSegment(
+  builder: DerivedTextBuilder,
+  text: string,
+  segment: TextRange,
+  levels: ExpansionLevels,
+): void {
+  let copied = segment.start;
+  for (let at = dollarIn(text, copied, segment.end); at !== -1; ) {
+    builder.copy(copied, at);
+    const runEnd = dollarRunEnd(text, at, segment.end);
+    appendDollars(builder, at, runEnd - at, expansionsAt(levels, at));
+    copied = runEnd;
+    at = dollarIn(text, copied, segment.end);
+  }
+  builder.copy(copied, segment.end);
+}
+
+/**
+ * The text of `range` as make leaves it for eval, with its map to `text`. Each of its `holes`,
+ * sorted and inside it, is read as one make reference (HOLE_TEXT) placed at the hole's start.
+ */
 export function evaluatedMakeText(
   text: string,
-  range: TextRange,
+  range: TextRange & { readonly holes?: readonly TextRange[] },
   levels: ExpansionLevels,
 ): DerivedText {
   const builder = new DerivedTextBuilder(text, range.start);
-  let copied = range.start;
-  for (let at = dollarIn(text, copied, range.end); at !== -1; ) {
-    builder.copy(copied, at);
-    const runEnd = dollarRunEnd(text, at, range.end);
-    appendDollars(builder, at, runEnd - at, expansionsAt(levels, at));
-    copied = runEnd;
-    at = dollarIn(text, copied, range.end);
+  let at = range.start;
+  for (const hole of range.holes ?? []) {
+    appendSegment(builder, text, { start: at, end: hole.start }, levels);
+    for (const char of HOLE_TEXT) {
+      builder.write(char, hole.start);
+    }
+    at = hole.end;
   }
-  builder.copy(copied, range.end);
+  appendSegment(builder, text, { start: at, end: range.end }, levels);
   return builder.build();
 }
 

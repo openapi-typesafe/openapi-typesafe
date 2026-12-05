@@ -129,4 +129,6 @@ export interface RecipePrefixState {
  */
 export interface UncertainText extends TextRange {
   readonly recipePrefix: string | undefined;
+  /** The eval calls inside the text past the depth read: each expands to empty text. */
+  readonly holes?: readonly TextRange[];
 }
