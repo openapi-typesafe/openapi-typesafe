@@ -14,11 +14,13 @@ export type HoleKind =
   | "ci-expression"
   | "ci-parameter"
   | "tool-reference"
-  | "compose-variable";
+  | "compose-variable"
+  | "make-reference";
 
 /**
  * A construct of the outer format inside the shell text, which its tool fills before the shell
- * reads it: a just `{{ }}`, a CI `${{ }}`, a Compose `${VAR}`. It is a part of a word, never a
+ * reads it: a just `{{ }}`, a CI `${{ }}`, a Compose `${VAR}`, a make `$(VAR)`. It is a part of
+ * a word, never a
  * mask: the lexer reads it as an expansion whose value the tool does not know.
  */
 export interface Hole {

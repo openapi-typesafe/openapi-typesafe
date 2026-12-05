@@ -29,6 +29,12 @@ import { sourceNamedFinding } from "./step-words.js";
 export interface EmbeddedRead {
   readonly script: EmbeddedScript;
   readonly variables?: FileVariables;
+  /**
+   * The variables of a file whose lookups need the place of a word in the Source (a make
+   * reference is told from a shell `$(…)` only by how the Source writes it): given the map of
+   * the text a shell reads, they look each word up where the Source writes it.
+   */
+  readonly variablesIn?: (map: SourceMap) => FileVariables;
   readonly appendedTo?: VariableProgramUse;
   /**
    * The file system that the script's shell shares with the other scripts that name it (the
@@ -148,9 +154,21 @@ function placedFinding(finding: Finding, run: ShellRun): Finding {
 /** The findings of one run of a script, placed and named in the Source, and its run files. */
 function runReading(run: ShellRun, read: EmbeddedRead, locate: Locate, later: SharedFileRuns) {
   const at = (offset: number): string => locate(sourceOffset(run.map, offset));
-  const { script: _script, fileSystem: _fileSystem, workingDirectory, ...known } = read;
+  const {
+    script: _script,
+    fileSystem: _fileSystem,
+    workingDirectory,
+    variablesIn,
+    ...known
+  } = read;
   const isRunLater = (key: string): boolean => later.runs(key, workingDirectory);
-  const context = { ...known, holes: run.holes, isRunLater };
+  const variables = variablesIn?.(run.map) ?? known.variables;
+  const context = {
+    ...known,
+    ...(variables === undefined ? {} : { variables }),
+    holes: run.holes,
+    isRunLater,
+  };
   const { findings, runFiles } = scriptReading(run.text, at, context);
   const placed = findings.map((finding) =>
     sourceNamedFinding(placedFinding(finding, run), run.source),
