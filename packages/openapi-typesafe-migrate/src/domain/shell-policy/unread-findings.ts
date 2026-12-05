@@ -72,14 +72,17 @@ const EXPANSION_VALUE = "$_";
 /**
  * A word of unread text for the role tables, built from its pieces: an expansion stands as one
  * mark, not as its text, so a word that holds the rest of the text in a substitution or an
- * unclosed opener costs its pieces, not its length; the runs of its parts read that text.
+ * unclosed opener costs its pieces, not its length; the runs of its parts read that text. Its
+ * raw text keeps the `\` of each escape, as cmd.exe reads a Windows path
+ * (`node_modules\.bin\openapi-typescript.cmd`, program-paths.ts).
  */
 function unreadShellWord(script: ScriptText, word: LexedWord): ShellWord {
-  const value = wordPieces(script.text, word.parts)
-    .map((piece) => (piece.kind === "text" ? piece.text : EXPANSION_VALUE))
-    .join("");
+  const joined = (isWindowsPath: boolean): string =>
+    wordPieces(script.text, word.parts, 0, isWindowsPath)
+      .map((piece) => (piece.kind === "text" ? piece.text : EXPANSION_VALUE))
+      .join("");
   const { start, end } = placeOf(script, word.span);
-  return { start, end, value, raw: value };
+  return { start, end, value: joined(false), raw: joined(true) };
 }
 
 /**

@@ -4,7 +4,7 @@ import { isWindowsPathWord, programPath } from "../program-paths.js";
 import type { ScriptText } from "../shell-invocations/script-text.js";
 import type { LexedWord } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import { sourceSpan } from "../source/source-map.js";
+import { type SourceMap, sourceEnd, sourceOffset, sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import {
   blankSeparated,
@@ -204,6 +204,30 @@ export function mayBeGeneratorWithValues(
   return (suffixAt === -1 ? name : name.slice(0, suffixAt)) === GENERATOR_COMMAND;
 }
 
+const BACKSLASH = "\\";
+
+/**
+ * Whether a layer outside took Source characters off right before the derived character at
+ * `offset`: the `\` of an escape (`\$` in a here-document body), which that layer removes.
+ */
+const isWrittenEscaped = (map: SourceMap, offset: number): boolean =>
+  offset > 0 && sourceOffset(map, offset) > sourceEnd(map, offset);
+
+/**
+ * The pieces of a Windows path as cmd.exe reads it: an escape keeps its `\`, and so does an
+ * expansion whose `$` a layer outside wrote escaped (`C:\tools\$(npm bin)…` in a here-document
+ * that `sh` reads): the `\` that layer took off separates folders where cmd.exe runs the text.
+ */
+function windowsPieces({ script, lexed }: PolicyWord): WordPiece[] {
+  return wordPieces(script.text, lexed.parts, 0, true).flatMap((piece): WordPiece[] =>
+    piece.kind === "expansion" &&
+    piece.span !== undefined &&
+    isWrittenEscaped(script.map, piece.span.start)
+      ? [{ kind: "text", text: BACKSLASH }, piece]
+      : [piece],
+  );
+}
+
 /**
  * Decides what to do with a word in its role. A word the role rules do not change that names an
  * original package gets a step, never silence: the tool cannot tell what runs it.
@@ -220,9 +244,7 @@ export function decide(policy: PolicyWord, role: WordRole): Decision {
   const words = role === "program" && hasBlank(pieces) ? blankSeparated(pieces) : [];
   // A Windows path is read both ways: bash reads each `\` as an escape, cmd.exe as a separator
   // (`node_modules\.bin\openapi-typescript.cmd`). Either reading may name the generator.
-  const windows = isWindowsPathWord(policy.word.raw)
-    ? [wordPieces(text, policy.lexed.parts, 0, true)]
-    : [];
+  const windows = isWindowsPathWord(policy.word.raw) ? [windowsPieces(policy)] : [];
   // A brace list makes a word of each alternative (`{openapi-typescript,x}`): the name is in no
   // one word of the Source, so an alternative that names an old package gives a step.
   const braces = braceAlternatives(text, policy.lexed.parts);

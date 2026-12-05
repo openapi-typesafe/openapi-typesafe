@@ -1,0 +1,69 @@
+import { describe, expect, it } from "vitest";
+import { bash5For } from "../support/bash-oracle.js";
+import { explainCheckedChange } from "../support/checked-changes.js";
+import { makeFor } from "../support/gnu-make.js";
+import { FUZZ_KINDS, type FuzzKind, fuzzCases } from "../support/shell-fuzz.js";
+import { brokenProperties, oraclePrograms } from "../support/shell-fuzz-oracle.js";
+import { decisionOf, toolResult } from "../support/shell-fuzz-tool.js";
+
+/**
+ * The fuzz cases of the step 5 gate against rc.16 (seeds 19, 1414, 4444 and 5555, 60 cases a
+ * kind): each one broke a fuzz property or changed rc.16's decision with no rule. The base of
+ * step 5 (8007bf3f) decided each the same, so none is a regression of step 5; each is fixed in
+ * the reader or keyed to the rule it follows, and bash or make checks the decision here.
+ */
+
+const COUNT = 60;
+
+/** A case as the fuzz CLI makes it: the seed of a kind is the seed plus its place in FUZZ_KINDS. */
+const caseAt = (kind: FuzzKind, seed: number, index: number) =>
+  fuzzCases(kind, seed + FUZZ_KINDS.indexOf(kind), COUNT)[index];
+
+describe("the fuzz cases of the step 5 gate", () => {
+  it.for([
+    // A here-document fed to `sh` takes the `\` off `\$(npm bin)`; cmd.exe reads it as a folder
+    // separator, so the expansion is glued to the generator's name (ADR-015).
+    ["ci", 4444, 31, "reported"],
+    // The rest of the script after `echo ${V` is unread text; its Windows path keeps its `\`.
+    ["ci", 5555, 51, "reported"],
+  ] as const)(
+    "%s seed %i #%i keeps every property with %s",
+    async ([kind, seed, index, now], context) => {
+      const oracle = { bash: bash5For(context), make: makeFor(context) };
+      const fuzz = caseAt(kind, seed, index);
+      if (fuzz === undefined) {
+        throw new Error(`no fuzz case ${kind} ${seed} #${index}`);
+      }
+      const tool = await toolResult(fuzz);
+
+      const programs = oraclePrograms(fuzz, oracle) ?? [];
+
+      expect([decisionOf(tool), brokenProperties(fuzz, programs, tool)]).toEqual([now, []]);
+    },
+  );
+
+  it("calls the lost rename of a name whose $ single quotes keep literal intended", async (context) => {
+    const oracle = { bash: bash5For(context), make: makeFor(context) };
+    const fuzz = caseAt("dockerfile", 1414, 36);
+    if (fuzz === undefined) {
+      throw new Error("no fuzz case dockerfile 1414 #36");
+    }
+    const tool = await toolResult(fuzz);
+    const change = {
+      ...fuzz,
+      old: "renamed",
+      new: decisionOf(tool),
+      oldWords: [],
+      newWords: tool.words,
+      projectText: fuzz.text,
+      isOldRunEmpty: false,
+    };
+
+    const rule = await explainCheckedChange(change, { fuzz, oracle, tool });
+
+    expect([change.new, rule]).toEqual([
+      "nothing",
+      "ADR-048: quotes and escapes keep a $ literal, so no expansion is glued to the name",
+    ]);
+  });
+});
