@@ -9,7 +9,7 @@ import {
   oldNameCalls,
   SHELL_FUNCTION,
   type UnreadCall,
-  unreadCallSteps,
+  unreadCallFindings,
 } from "./make-expansions.js";
 import { allLines, makeFile } from "./make-file-lines.js";
 import type { MakefileSource } from "./make-includes.js";
@@ -290,9 +290,9 @@ export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFin
   const findings = [
     ...embeddedFindings(text, reads, locate),
     ...uncertainFindings(uncertain, text, locate),
+    ...unreadCallFindings(own.unreadCalls, locate),
   ];
   return {
     findings: findings.map((found) => placedIn(found, place.read.offsetIn)),
-    unread: unreadCallSteps(own.unreadCalls, locate),
   };
 }

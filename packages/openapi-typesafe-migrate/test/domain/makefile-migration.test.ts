@@ -198,6 +198,20 @@ describe("migrateMakefile and deep input", () => {
     expect(migrated.manualSteps.map((step) => step.kind)).toEqual(["old-name-in-command"]);
   });
 
+  // A call nested past the depth read gave a step of its own inside the variable's step: two.
+  it("migrateMakefile gives one step for a program in calls nested past the depth it reads", () => {
+    const open = ["$", "(if x,"].join("");
+    const text = lines(
+      "gen:",
+      `\t${open.repeat(18)}npx openapi-typescript${")".repeat(18)} a.yaml -it`,
+    );
+
+    const migrated = migrateMakefile(text, "Makefile");
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps.map((step) => step.kind)).toEqual(["variable-not-only-generator"]);
+  });
+
   // About 0.3 s alone, but 7.5 s under coverage on a loaded machine: over the default 5 s. Its
   // work is checked to grow linearly in work-growth.test.ts.
   const CHAIN_TIMEOUT_MS = 30_000;

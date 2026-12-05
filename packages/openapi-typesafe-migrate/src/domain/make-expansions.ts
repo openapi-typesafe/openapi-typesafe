@@ -1,9 +1,9 @@
+import type { Finding } from "./argument-findings.js";
 import { maskedExpansion } from "./expansion-masks.js";
 import { dollarIn, type TextRange } from "./make-line-text.js";
 import { referenceCloses } from "./make-reference-closes.js";
 import { makeCommands } from "./make-scripts/make-commands.js";
 import { makeText } from "./make-scripts/make-text.js";
-import type { ManualStep } from "./migration-findings.js";
 import { namesOriginalPackage } from "./package-names.js";
 import type { ShellCommand } from "./shell-word-parts.js";
 
@@ -294,13 +294,12 @@ export const functionCommands = (text: string): ShellCommand[] =>
 export const oldNameCalls = (text: string): UnreadCall[] =>
   unreadCalls(text).filter((call) => namesOriginalPackage(call.written));
 
-/** The steps of the calls that `oldNameCalls` gives. */
-export const unreadCallSteps = (
+/** The steps of the calls that `oldNameCalls` gives, each at the offset of its call. */
+export const unreadCallFindings = (
   calls: readonly UnreadCall[],
   locate: (offset: number) => string,
-): ManualStep[] =>
+): Finding[] =>
   calls.map(({ written, start }) => ({
-    kind: "old-name-in-command",
-    location: locate(start),
-    word: written,
+    offset: start,
+    manualStep: { kind: "old-name-in-command", location: locate(start), word: written },
   }));

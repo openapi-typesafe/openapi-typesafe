@@ -14,8 +14,6 @@ import { applyTextEdits } from "./text-edits.js";
 /** What one Makefile that make runs finds in the migrated file, at the file's own offsets. */
 export interface FileFindings {
   readonly findings: readonly Finding[];
-  /** The function calls the tool does not read, in the file. */
-  readonly unread: readonly ManualStep[];
 }
 
 /** The findings of one read of the migrated file, and the Makefile that reads it. */
@@ -87,6 +85,5 @@ export function agreedMigration(
   const readers = [...new Set(reads.map(({ reader }) => reader))];
   const steps = disputedSteps(disputed, { text, locate, readers });
   const { edits, changes, manualSteps } = textFindings([...agreed, ...others, ...steps]);
-  const unread = uniqueByJson(reads.flatMap((read) => read.unread));
-  return { text: applyTextEdits(text, edits), changes, manualSteps: [...manualSteps, ...unread] };
+  return { text: applyTextEdits(text, edits), changes, manualSteps };
 }

@@ -92,8 +92,20 @@ function oneStepPerWord(found: readonly Finding[]): Finding[] {
       finding.manualStep?.kind === OLD_NAME_STEP ? [finding.offset] : [],
     ),
   );
+  const variables = found.flatMap(({ offset, manualStep }) =>
+    manualStep?.kind === VARIABLE_STEP && !named.has(offset)
+      ? [{ start: offset, end: offset + manualStep.variable.length }]
+      : [],
+  );
+  // A word inside a variable's word that has a step of its own (a call nested past the depth
+  // read, in a `$(if …)` the variable is) is named by the variable's step: one step per place.
+  const isInVariable = ({ offset, manualStep }: Finding): boolean =>
+    manualStep?.kind === OLD_NAME_STEP &&
+    variables.some(({ start, end }) => start < offset && offset + manualStep.word.length <= end);
   return found.filter(
-    (finding) => finding.manualStep?.kind !== VARIABLE_STEP || !named.has(finding.offset),
+    (finding) =>
+      (finding.manualStep?.kind !== VARIABLE_STEP || !named.has(finding.offset)) &&
+      !isInVariable(finding),
   );
 }
 
