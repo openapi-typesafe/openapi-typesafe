@@ -88,6 +88,24 @@ describe("one rule for listed and ignored files", () => {
     expect(oldPackageMention(".env", `${line}\n`)?.word).toBe(word);
   });
 
+  // A pinned package step named no word of its own, so the ignored step showed an empty word.
+  it.each([
+    ["GEN := npm i openapi-typescript@6", "openapi-typescript"],
+    ["GEN := npm i 'openapi-type'\"script@6\"", "openapi-typescript"],
+    ["GEN := npx openapi-typescript@6 a.yaml", "openapi-typescript@6"],
+    ["GEN := npx 'openapi-type'\"script@6\" a.yaml", "'openapi-type'\"script@6\""],
+    // Make rejects a recipe line indented by spaces, so the line is uncertain text.
+    ["gen:\n    npx openapi-typescript a.yaml", "openapi-typescript"],
+  ])("the ignored text %s is reported by %s", (text, word) => {
+    expect(oldPackageMention(".env", `${text}\n`)?.word).toBe(word);
+  });
+
+  it("an uncertain line that renames only flags names no old package", () => {
+    expect(
+      oldPackageMention(".env", "gen:\n    npx openapi-typesafe a.yaml -it\n"),
+    ).toBeUndefined();
+  });
+
   it.each(OTHER_WORDS)("%s is named in neither kind of file", (word) => {
     expect([listedDecision(word), ignoredDecision(word)]).toEqual([undefined, undefined]);
   });

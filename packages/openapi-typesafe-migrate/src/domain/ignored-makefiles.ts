@@ -51,13 +51,19 @@ function namesOldPackage({ change, manualStep }: Finding): boolean {
 const nameRename = (renames: readonly WordRename[]): WordRename | undefined =>
   renames.find((rename) => NEW_NAMES.has(rename.to));
 
-/** The word a step names in a field of its own, or undefined. */
+/**
+ * The word a step names in a field of its own, or undefined: its word, its package file, or
+ * the package it pins (`npm i openapi-typescript@6` names `openapi-typescript`).
+ */
 function stepWord(step: ManualStep | undefined): string | undefined {
   if (step === undefined) {
     return undefined;
   }
   if (step.kind === "uncertain-make-text") {
     return nameRename(step.renames)?.from;
+  }
+  if (step.kind === "pinned-package") {
+    return step.name;
   }
   return "word" in step ? step.word : "path" in step ? step.path : undefined;
 }
