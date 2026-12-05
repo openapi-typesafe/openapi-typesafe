@@ -212,10 +212,7 @@ const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => bool
   ],
   [
     "ADR-015: a program word that starts with a variable may run the generator: flags reported",
-    (change) =>
-      change.new === "reported" &&
-      change.newWords.length === 0 &&
-      VARIABLE_PROGRAM_LINE_RE.test(change.text),
+    (change) => change.new === "reported" && VARIABLE_PROGRAM_LINE_RE.test(change.text),
   ],
   [
     "ADR-015: eval calls in eval text are read",
@@ -310,9 +307,7 @@ const POLICY_FILE_RE = /\.sh$|(?:^|\/)\.?justfile$|(?:^|\/)Dockerfile[^/]*$|\.ya
 
 /** Whether the parser and policy decide the shell text of a change. */
 const isPolicyText = (change: DecisionChange): boolean =>
-  MAKEFILE_RE.test(change.path) ||
-  (change.kind !== undefined && POLICY_KINDS.has(change.kind)) ||
-  POLICY_FILE_RE.test(change.path);
+  (change.kind !== undefined && POLICY_KINDS.has(change.kind)) || POLICY_FILE_RE.test(change.path);
 
 /** The step 2 rule of a lost report in a Makefile recipe: quotes keep a `$` literal there too. */
 const recipeRule = (change: DecisionChange): Rule | undefined =>

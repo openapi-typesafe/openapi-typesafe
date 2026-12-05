@@ -128,8 +128,8 @@ describe("the decisions that differ from rc.16", () => {
       "Makefile",
       "nothing",
       [],
-      "define T\ndefine U\ngen:\n\tnpx openapi-typescript a.yaml\nendef\nendef\n$(eval $(T))\n",
-      /a define in eval text/,
+      "define T\ngen:\n\tif true; then $$$${MV}openapi_typescript@1 a.yaml -it; fi\nendef\n",
+      /a program word that starts with a variable/,
     ],
     // Fuzz seed 11000, eval#1: single quotes keep the `$` of a recipe line literal.
     ["Makefile", "nothing", [EVAL_11000_WORD], EVAL_11000, /keep a \$ literal/],
