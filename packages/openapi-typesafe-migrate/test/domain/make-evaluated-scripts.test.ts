@@ -69,4 +69,29 @@ describe("migrateMakefile and the rules that eval makes", () => {
       },
     ]);
   });
+
+  it("migrateMakefile renames the recipe of a rule that eval makes inside foreach", () => {
+    const text = `${DOLLAR}(foreach t,a b,${DOLLAR}(eval ${dollars(2)}(t): ; npx openapi-typescript a.yaml -it))\n`;
+
+    const result = migrated(text);
+
+    expect(result.text).toBe(
+      text.replace("openapi-typescript a.yaml -it", "openapi-typesafe a.yaml --immutable"),
+    );
+    expect(result.manualSteps).toEqual([]);
+  });
+
+  it("migrateMakefile renames the recipe of a template that eval reads through call", () => {
+    const template = ["define TPL", "$(1): ; npx openapi-typescript a.yaml -it", "endef"].join(
+      "\n",
+    );
+    const text = `${template}\n${DOLLAR}(eval ${DOLLAR}(call TPL,a))\n`;
+
+    const result = migrated(text);
+
+    expect(result.text).toBe(
+      text.replace("openapi-typescript a.yaml -it", "openapi-typesafe a.yaml --immutable"),
+    );
+    expect(result.manualSteps).toEqual([]);
+  });
 });
