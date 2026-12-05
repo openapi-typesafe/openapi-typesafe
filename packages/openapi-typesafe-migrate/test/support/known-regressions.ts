@@ -1,9 +1,4 @@
 import type { DecisionChange } from "./intended-differences.js";
-import {
-  isListedFixture,
-  MAKE_ENVIRONMENT_GAPS,
-  MAKE_UNKNOWN_LOSSES,
-} from "./make-oracle-cases.js";
 import type { FuzzKind } from "./shell-fuzz.js";
 import type { ProjectFiles } from "./shell-fuzz-tool.js";
 
@@ -48,42 +43,8 @@ export const LAST_REFACTOR_STEP = 5;
 /** The step that closes an unverified gain: make AST reading decides it. */
 export const UNVERIFIED_GAIN_STEP = 4;
 
-const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
-
-/** A witness of a fixture-like project: a Makefile whose report rc.16 gave and the base loses. */
-const makefileWitness = (makefile: string): RegressionWitness => ({
-  isFuzzCase: false,
-  project: { files: { "package.json": MANIFEST, Makefile: makefile }, unlisted: {} },
-  path: "Makefile",
-  was: "reported",
-  now: "nothing",
-});
-
-export const KNOWN_REGRESSIONS: readonly KnownRegression[] = [
-  {
-    name: "known regression (step 4): a value from outside the files could run the generator",
-    rootCause:
-      "rc.16 reported a recipe after an include; the base reads the included files and decides " +
-      "nothing, but a variable that only the environment or a file the tool cannot see sets " +
-      "can make make run the generator (KNOWN_GAPS, ADR-015): the make AST reports the flags " +
-      "after such a reference",
-    step: 4,
-    kinds: ["fixture"],
-    isAbout: (change) => isListedFixture(MAKE_ENVIRONMENT_GAPS, change),
-    witness: makefileWitness("-include $(wildcard .env)\ngen:\n\t$(GEN) a.yaml -it\n"),
-  },
-  {
-    name: "known regression (step 4): make stops on the file, so ADR-015's rule must decide",
-    rootCause:
-      "rc.16 reported a recipe after an include; the base decides nothing, while make stops " +
-      "with an error on the file (a missing mandatory include), so it cannot show the report " +
-      "wrong; the make AST gives a value that no line sets a step, as ADR-015 says",
-    step: 4,
-    kinds: ["fixture"],
-    isAbout: (change) => isListedFixture(MAKE_UNKNOWN_LOSSES, change),
-    witness: makefileWitness("include .env\ngen:\n\t$(GEN) a.yaml -it\n"),
-  },
-];
+/** Step 4 closed every known regression; the list stays for the ones a later step finds. */
+export const KNOWN_REGRESSIONS: readonly KnownRegression[] = [];
 
 /** Whether a change weakens a decision of rc.16: a loss, or a rename that became a report. */
 const isWeakened = (change: DecisionChange): boolean =>

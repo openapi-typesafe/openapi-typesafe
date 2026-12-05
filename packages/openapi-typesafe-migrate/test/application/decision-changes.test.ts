@@ -1,4 +1,6 @@
 import { describe, expect, it } from "vitest";
+import { migrateMakefile } from "../../src/domain/makefile-migration.js";
+import { mayNameGenerator } from "../../src/domain/package-names.js";
 import { bash5For } from "../support/bash-oracle.js";
 import { explainCheckedChange, ORACLE_REJECTS, oracleLabels } from "../support/checked-changes.js";
 import {
@@ -13,9 +15,10 @@ import {
   DECISION_RULE_NAMES,
   explainDecisionChange,
   MAKE_FALSE_POSITIVE_RULE,
+  UNREAD_MAKEFILE_RULE,
   UNVERIFIED_CHANGE,
 } from "../support/intended-differences.js";
-import { KNOWN_GAPS, KNOWN_OLD_READER_MISSES } from "../support/known-misses.js";
+import { KNOWN_OLD_READER_MISSES } from "../support/known-misses.js";
 import {
   KNOWN_REGRESSIONS,
   LAST_REFACTOR_STEP,
@@ -211,7 +214,6 @@ describe("the open entries of the refactor, which must all be closed at merge", 
       (key) => [`unverified ${key}`, UNVERIFIED_GAIN_STEP] as const,
     ),
     ...KNOWN_OLD_READER_MISSES.map((entry) => [entry.rule, entry.step] as const),
-    ...KNOWN_GAPS.map((entry) => [entry.rule, entry.step] as const),
   ];
 
   it("name only steps that are not done yet", () => {
@@ -223,18 +225,40 @@ describe("the open entries of the refactor, which must all be closed at merge", 
   });
 });
 
-describe("the known gaps against ADR-015 that predate the refactor", () => {
-  it.each(KNOWN_GAPS.map((gap) => [`step ${gap.step}: ${gap.rule}`, gap] as const))(
-    "still show the gap %s on its witness",
-    async (_name, gap) => {
-      const { witness } = gap;
-      const project = "fixture" in witness ? projects[witness.fixture] : witness.project;
+// ADR-048, "Step 4 as built": a value from outside a Makefile may run the generator, and the
+// reader reports the flags after it; but only files that name an old package are read (ADR-015),
+// so a Makefile that names none, as in the quiet projects, gets no step.
+describe("a Makefile that names no old package, with a value from outside", () => {
+  const outsideValues = [
+    "gen:\n\t$(GEN) a.yaml -it\n",
+    "GEN ?= npx foo\ngen:\n\t$(GEN) a.yaml -it\n",
+    "-include $(wildcard .env)\ngen:\n\t$(GEN) a.yaml -it\n",
+    "include .env\ngen:\n\t$(GEN) a.yaml -it\n",
+  ];
+  const manifest = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
 
-      const result = project && (await fileResult(project, witness.path));
+  it.each(outsideValues)("migrateMakefile reports the flags after the value in %j", (text) => {
+    const steps = migrateMakefile(text, "Makefile").manualSteps;
 
-      expect(result && decisionOf(result)).toBe(gap.now);
-    },
-  );
+    expect(steps.map((step) => step.kind)).toEqual(["variable-not-only-generator"]);
+  });
+
+  it.each(outsideValues)("migrateProject does not read the Makefile %j", async (text) => {
+    const project = { files: { "package.json": manifest, Makefile: text }, unlisted: {} };
+
+    const result = await fileResult(project, "Makefile");
+
+    expect(decisionOf(result)).toBe("nothing");
+  });
+
+  it("explain only the lost reports of Makefiles that name no old package so", () => {
+    const unread = changes.filter(
+      (change) => explainDecisionChange(change) === UNREAD_MAKEFILE_RULE,
+    );
+
+    expect(unread.length).toBeGreaterThan(0);
+    expect(unread.filter((change) => mayNameGenerator(change.text))).toEqual([]);
+  });
 });
 
 describe("the decisions that differ from rc.16, against bash and GNU make", () => {

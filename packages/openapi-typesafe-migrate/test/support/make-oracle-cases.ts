@@ -8,7 +8,8 @@ import { join } from "node:path";
  * - `falsePositives`: lost reports where make reads the file and runs no generator, also with
  *   every variable set to it in the environment: the report of rc.16 was wrong.
  * - `environmentGaps`: lost reports where a value from the environment, or from a file the tool
- *   cannot see, makes make run the generator: known regressions of the KNOWN_GAPS class.
+ *   cannot see, makes make run the generator; the tool does not read these Makefiles, which
+ *   name no old package (UNREAD_MAKEFILE_RULE).
  * - `makeUnknown`: lost reports where make stops with an error and no environment helps.
  * - `unverifiedGains`: new decisions on a file make stops on, so it cannot confirm them.
  */

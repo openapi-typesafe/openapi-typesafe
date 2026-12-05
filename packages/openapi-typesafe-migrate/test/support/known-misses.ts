@@ -1,5 +1,4 @@
 import type { FuzzCase, FuzzKind } from "./shell-fuzz.js";
-import type { ProjectFiles } from "./shell-fuzz-tool.js";
 
 /**
  * The broken fuzz properties of the current readers (ADR-048), each with the step that removes
@@ -46,53 +45,3 @@ export function knownOldReaderMiss(fuzz: FuzzCase, problem: string): string | un
   );
   return miss === undefined ? undefined : `step ${miss.step}: ${miss.rule}`;
 }
-
-/**
- * A gap of the readers against ADR-015 that predates the refactor and that no fuzz property
- * shows, since the oracle sets no make variable from the environment: rc.16 and the base decide
- * the witness the same wrong way. The test wants the witness decided `now` until the step.
- */
-export interface KnownGap {
-  readonly rule: `ADR-015: ${string}`;
-  readonly step: 4;
-  /** A project of its own, or a recorded fixture project by its index. */
-  readonly witness:
-    | { readonly project: ProjectFiles; readonly path: string }
-    | { readonly fixture: number; readonly path: string };
-  readonly now: "nothing";
-  readonly wanted: "reported";
-}
-
-const GAP_MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
-const makefileGap = (makefile: string) => ({
-  project: { files: { "package.json": GAP_MANIFEST, Makefile: makefile }, unlisted: {} },
-  path: "Makefile",
-});
-const OUTSIDE_VALUE_RULE =
-  "ADR-015: a make variable that only the environment or ?= sets may hold the generator, so " +
-  "the flags after it are reported";
-
-export const KNOWN_GAPS: readonly KnownGap[] = [
-  {
-    rule: `${OUTSIDE_VALUE_RULE} (a variable no line sets)`,
-    step: 4,
-    witness: makefileGap("gen:\n\t$(GEN) a.yaml -it\n"),
-    now: "nothing",
-    wanted: "reported",
-  },
-  {
-    rule: `${OUTSIDE_VALUE_RULE} (a ?= value)`,
-    step: 4,
-    witness: makefileGap("GEN ?= npx foo\ngen:\n\t$(GEN) a.yaml -it\n"),
-    now: "nothing",
-    wanted: "reported",
-  },
-  {
-    // 187 KB of assignments, then `sh:` and `$(DC) exec -it app sh` with DC set by no line.
-    rule: `${OUTSIDE_VALUE_RULE} (fixture 132, after an -include and 18000 assignments)`,
-    step: 4,
-    witness: { fixture: 132, path: "Makefile" },
-    now: "nothing",
-    wanted: "reported",
-  },
-];

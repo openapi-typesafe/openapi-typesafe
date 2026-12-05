@@ -380,11 +380,10 @@ regressions, must be empty at merge: `decision-changes.test.ts` checks that ever
 and that none is left after the last step. With the oracles, a rule never explains a change
 whose new decision bash or make rejects (`checked-changes.ts`). The
 broken fuzz properties of the current readers are known misses in `test/support/known-misses.ts`,
-each keyed to the generator command or the noise line that shows it. Gaps against ADR-015 that
-predate the refactor and that no fuzz property shows are `KNOWN_GAPS` there, each with a witness
-and the step that closes it: a make variable that only the environment or `?=` sets gets no
-report of the flags after it in a Makefile the tool does not read (fixture 132 is such a case
-after 187 KB of assignments; ADR-048, "Step 4 as built").
+each keyed to the generator command or the noise line that shows it. A make variable that only
+the environment or `?=` sets, in a Makefile that names no old package, gets no step: the tool
+reads only files that name one (ADR-015), so the quiet projects stay quiet; the lost reports of
+rc.16 there are the rule `UNREAD_MAKEFILE_RULE` (ADR-048, "Step 4 as built").
 
 The oracles are:
 

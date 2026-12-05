@@ -488,11 +488,13 @@ and 16k levels.
 **Step 4 as built, and what is left.** Every recipe, of the file and of the rules that eval
 makes, is an EmbeddedScript read by the shared InvocationFinder, policy and data rule; the
 step-4 known misses and the fuzz known regressions are closed, and the include chains are
-linear. The recipe reader now reports `$(GEN) a.yaml -it` with GEN from outside, but three known
-gaps and two fixture regressions stay open at the project level: the tool reads a Makefile only
-when it names an old package or is linked to one (`whenNamed`), and a missing file that an
-`-include` passes over adds no unread include. Reading every Makefile gives a step to
-`$(RUN) exec -it app` in the quiet projects of `nothing-to-migrate.test.ts`; that trade is open. The old split reader (`commandWordFindingList`, the masks of
+linear. The recipe reader now reports `$(GEN) a.yaml -it` with GEN from outside. Decided: the
+tool still reads a Makefile only when it names an old package or is linked (`whenNamed`), as
+ADR-015 says ("Only the files that name an old package are read"); reading every Makefile
+would give `$(RUN) exec -it app` a step in the quiet projects of `nothing-to-migrate.test.ts`.
+So the former known gaps and the two fixture regressions of an outside value are the rule
+`UNREAD_MAKEFILE_RULE`, keyed to the listed fixtures, each checked to name no old package.
+The old split reader (`commandWordFindingList`, the masks of
 `makefile-reading.ts`, `recipeLineCommands`) still reads three kinds of make text that are not
 recipes: command lines in assignment values with their value chains (`+=` parts, values after
 one from outside, `assignmentReadings`), command lines in make function arguments

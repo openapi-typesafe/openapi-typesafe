@@ -2,7 +2,9 @@ import { findInvocations } from "../../src/domain/shell-invocations/invocation-f
 import { knownRegression } from "./known-regressions.js";
 import {
   isListedFixture,
+  MAKE_ENVIRONMENT_GAPS,
   MAKE_FALSE_POSITIVES,
+  MAKE_UNKNOWN_LOSSES,
   MAKE_UNVERIFIED_GAINS,
 } from "./make-oracle-cases.js";
 import {
@@ -228,6 +230,20 @@ const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => bool
 export const MAKE_FALSE_POSITIVE_RULE: Rule =
   "ADR-015: GNU make runs no generator here, so the report of rc.16 was a false positive";
 
+/**
+ * The loss of a report of rc.16 on a Makefile that names no old package, where only a value from
+ * outside the files could run the generator: the tool reads only files that name one (ADR-015,
+ * "A variable that the tool cannot read"), so quiet projects get no step (ADR-048).
+ */
+export const UNREAD_MAKEFILE_RULE: Rule =
+  "ADR-015: only files that name an old package are read: an outside value there gets no step";
+
+/** Whether a change is the lost report of a listed fixture Makefile that names no old package. */
+const isUnreadMakefileLoss = (change: DecisionChange): boolean =>
+  change.old === "reported" &&
+  change.new === "nothing" &&
+  (isListedFixture(MAKE_ENVIRONMENT_GAPS, change) || isListedFixture(MAKE_UNKNOWN_LOSSES, change));
+
 /** A new decision on a Makefile that make stops on: make cannot confirm it, so no rule can. */
 export const UNVERIFIED_CHANGE =
   "unverified change (step 4): GNU make stops on this Makefile, so it cannot confirm the decision";
@@ -244,6 +260,9 @@ const isMakeFalsePositive = (change: DecisionChange): boolean =>
  * UNEXPLAINED.
  */
 export function explainDecisionChange(change: DecisionChange): string {
+  if (isUnreadMakefileLoss(change)) {
+    return UNREAD_MAKEFILE_RULE;
+  }
   if (isMakeFalsePositive(change)) {
     return MAKE_FALSE_POSITIVE_RULE;
   }
