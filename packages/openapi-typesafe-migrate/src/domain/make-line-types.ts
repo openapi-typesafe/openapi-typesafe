@@ -1,6 +1,5 @@
 import type { MakeAssignmentHead } from "./make-definitions.js";
 import type { MakeWord, TextRange } from "./make-line-text.js";
-import type { RecipePrefixState } from "./make-recipe-prefix.js";
 
 /** What make reads of a Makefile's lines (make-lines.ts), and the state of the reading. */
 
@@ -116,3 +115,10 @@ export type AssignmentFields = Pick<
   MakeAssignment,
   "name" | "operator" | "start" | "valueStart" | "valueEnd" | "targets"
 >;
+
+/** The value make stores for `.RECIPEPREFIX`, or undefined when the tool does not know it. */
+export interface RecipePrefixState {
+  readonly value: string | undefined;
+  /** Whether the value is recursive, so `+=` appends its text unexpanded. */
+  readonly isRecursive: boolean;
+}

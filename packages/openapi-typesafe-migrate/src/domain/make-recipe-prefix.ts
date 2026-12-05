@@ -1,5 +1,5 @@
 import { withContinuationsAsBlanks } from "./make-line-text.js";
-import type { MakeAssignment } from "./make-line-types.js";
+import type { MakeAssignment, RecipePrefixState } from "./make-line-types.js";
 
 /**
  * The recipe prefix of a Makefile as GNU make 4.4 sets it (variable.c `set_special_var`): when
@@ -16,13 +16,6 @@ import type { MakeAssignment } from "./make-line-types.js";
 
 export const RECIPE_PREFIX_NAME = ".RECIPEPREFIX";
 export const DEFAULT_RECIPE_PREFIX = "\t";
-
-/** The value make stores for `.RECIPEPREFIX`, or undefined when the tool does not know it. */
-export interface RecipePrefixState {
-  readonly value: string | undefined;
-  /** Whether the value is recursive, so `+=` appends its text unexpanded. */
-  readonly isRecursive: boolean;
-}
 
 export const DEFAULT_PREFIX_STATE: RecipePrefixState = {
   value: "",
