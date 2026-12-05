@@ -145,12 +145,7 @@ function nestedCommandText(word: ShellWord, script: ShellWord | undefined): Plac
 }
 
 /** The commands of `text`, which starts at `offset` of a larger text, by offsets in that one. */
-export function shellCommandsAt(
-  text: string,
-  offset: number,
-  indent = 0,
-  depth = 0,
-): ShellCommand[] {
+function shellCommandsAt(text: string, offset: number, indent = 0, depth = 0): ShellCommand[] {
   return shellCommands(text, indent, depth).map((words) =>
     words.map((word) => movedWord(word, offset)),
   );
@@ -224,17 +219,6 @@ function innerCommands(command: ShellCommand, depth: number): ShellCommand[] {
 /** The here-documents that a line opens: their bodies follow it (`RUN <<EOF` of a Dockerfile). */
 export const openHeredocs = (line: string): readonly PendingHeredoc[] =>
   topLevelCommands(line, 0).pending;
-
-/**
- * The simple commands that `text` itself holds, without those that its words or here-documents
- * hold: whether a text is one command line is a matter of its own operators, so a quoted word
- * with a blank in it (`-o "${{ github.workspace }}/a.ts"`) keeps it one.
- */
-export function ownCommands(text: string): ShellCommand[] {
-  return topLevelCommands(text, 0)
-    .commands.map(simpleCommand)
-    .filter((command) => command.length > 0);
-}
 
 /**
  * The commands of `text`, in order of their first word. A quoted word that holds a command line

@@ -2,12 +2,10 @@ import { describe, expect, it } from "vitest";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { evaluatedMakeText } from "../../src/domain/make-scripts/evaluated-text.js";
 import { makefileMigrator } from "../../src/domain/makefile-migration.js";
-import { placeFindings } from "../../src/domain/makefile-reading.js";
 import { sourceRange } from "../../src/domain/source/source-map.js";
 
 /** The text a Makefile has once the recipe scripts read it (ADR-048 step 4). */
-const migrated = (text: string) =>
-  makefileMigrator(NO_CALLED_MAKEFILES, placeFindings).migrate(text, "Makefile");
+const migrated = (text: string) => makefileMigrator(NO_CALLED_MAKEFILES).migrate(text, "Makefile");
 
 const DOLLAR = "$";
 /** A run of `count` dollars, which biome would read as a template in a literal. */

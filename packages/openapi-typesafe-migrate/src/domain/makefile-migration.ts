@@ -2,13 +2,7 @@ import type { CommandMigration } from "./command-migration.js";
 import { ignoredSourceStep } from "./ignored-sources.js";
 import { type CalledMakefiles, NO_CALLED_MAKEFILES } from "./make-calls.js";
 import { withIncludedFiles } from "./make-includes.js";
-import {
-  type FilePlace,
-  type JoinedMakefile,
-  joinedMakefile,
-  placeFindings,
-} from "./makefile-reading.js";
-import type { FileFindings } from "./makefile-reads.js";
+import { type JoinedMakefile, joinedMakefile, placeFindings } from "./makefile-reading.js";
 import { agreedMigration, type MakefileRead } from "./makefile-reads.js";
 import { lineLocator } from "./text-lines.js";
 
@@ -30,11 +24,7 @@ interface ReadsContext {
   /** The Makefile at a project path read with its includes, or undefined for none. */
   readonly joinedOf: (path: string) => JoinedMakefile | undefined;
   readonly lineOf: (offset: number) => number;
-  readonly place: PlaceFindings;
 }
-
-/** How a joined Makefile finds what is in one read of the migrated file. */
-export type PlaceFindings = (joined: JoinedMakefile, place: FilePlace) => FileFindings;
 
 /** The reads of the file at `file` in the Makefile `reader` that includes it. */
 function readsBy(reader: string, file: string, context: ReadsContext): MakefileRead[] {
@@ -44,7 +34,7 @@ function readsBy(reader: string, file: string, context: ReadsContext): MakefileR
   }
   return joined.source.readsOf(file).map((read) => ({
     reader,
-    ...context.place(joined, { read, file, lineOf: context.lineOf }),
+    ...placeFindings(joined, { read, file, lineOf: context.lineOf }),
   }));
 }
 
@@ -65,7 +55,7 @@ function readsOfFile(text: string, file: string, context: ReadsContext): Makefil
     (isPlanned ? context.joinedOf(file) : undefined) ??
     joinedMakefile(withIncludedFiles(text, file, context.called), file, context.called);
   const place = { read: joined.source.own, file, lineOf: context.lineOf };
-  return [{ reader: file, ...context.place(joined, place) }, ...reads];
+  return [{ reader: file, ...placeFindings(joined, place) }, ...reads];
 }
 
 /** The Makefile at a project path joined with its includes, as planned or joined now. */
@@ -86,10 +76,7 @@ function ignoredSteps(file: string, called: CalledMakefiles) {
 }
 
 /** The Makefile migration of a project whose Makefiles `called` gives. */
-export function makefileMigrator(
-  called: CalledMakefiles,
-  place: PlaceFindings = placeFindings,
-): MakefileMigrator {
+export function makefileMigrator(called: CalledMakefiles): MakefileMigrator {
   const joined = new Map<string, JoinedMakefile | undefined>();
   const joinedOf = (path: string): JoinedMakefile | undefined => {
     if (!joined.has(path)) {
@@ -101,7 +88,7 @@ export function makefileMigrator(
   return {
     migrate: (text, file) => {
       const lineOf = lineLocator(text);
-      const reads = readsOfFile(text, file, { called, joinedOf, lineOf, place });
+      const reads = readsOfFile(text, file, { called, joinedOf, lineOf });
       const migration = agreedMigration(text, reads, (offset) => `${file}:${lineOf(offset)}`);
       const steps = ignoredSteps(file, called);
       return { ...migration, manualSteps: [...migration.manualSteps, ...steps] };
