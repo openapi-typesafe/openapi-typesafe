@@ -26,19 +26,11 @@ export function namesOriginalPackage(text: string): boolean {
  * a JSON or YAML scalar or a shell decodes (`openapi-\x74ypescript`, `$'\x74'`, a line join),
  * a variable or a hole that a tool fills (`openapi-$KIND`, `${A}typescript`,
  * `openapi-${{ matrix.v }}`, `openapi-{{v}}`, `openapi-$(V)`), or a quote that the shell
- * removes (`'openapi-'typescript`, `open"api-typescript"`).
+ * removes (`'openapi-'typescript`, `open"api-typescript"`), or a backquote that joins
+ * lines where a Dockerfile sets it as its escape. Each such construct opens with one of these
+ * characters (`{{`, `$(`, `${`), and the gate reads the whole file, so its closes need no entry.
  */
-const NAME_COMPLETERS: ReadonlySet<string> = new Set([
-  "\\",
-  "$",
-  "{",
-  "}",
-  "(",
-  ")",
-  "'",
-  '"',
-  "`",
-]);
+const NAME_COMPLETERS: ReadonlySet<string> = new Set(["\\", "$", "{", "'", '"', "`"]);
 /** The halves of the generator's name: either one, completed by other text, can spell it. */
 const GENERATOR_HALVES: readonly string[] = ["openapi-", "typescript"];
 

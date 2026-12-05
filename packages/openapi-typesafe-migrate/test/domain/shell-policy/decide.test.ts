@@ -70,6 +70,9 @@ describe("decide", () => {
     ["op$(K)script", { kind: "ignore" }],
     ["openapi-$(A)type$(B)", STEP],
     ["openapi-$(A)xyz$(B)", { kind: "ignore" }],
+    // The middle text takes the place where the last one must start: no value can spell it.
+    ["openapi-$(A)script$(B)script", { kind: "ignore" }],
+    ["openapi-$(A)type$(B)script", STEP],
     // A version from an expansion still pins the generator, as a literal version does.
     ["openapi-typescript@$(V)", { kind: "step", step: "versioned-command" }],
     ['openapi-typescript""', RENAME(0)],

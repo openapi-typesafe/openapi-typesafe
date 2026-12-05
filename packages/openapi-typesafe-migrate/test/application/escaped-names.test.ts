@@ -33,6 +33,12 @@ describe("mayNameGenerator", () => {
     ["a quote inside the other half", 'npx open"api-typescript"', true],
     ["half of the name and a variable far from it", `npx openapi-${"x".repeat(40)}$V`, true],
     ["a variable on the far side of the half", "npx $V/openapi-generator", true],
+    // Each completer alone lets the file in.
+    ["only a backquote", "# escape=`\nRUN npx openapi-`\ntypescript", true],
+    ["only a double quote", 'npx "openapi-"typescript', true],
+    ["only a brace", "npx openapi-{{ v }}", true],
+    ["only a backslash", "npx openapi-\\\ntypescript", true],
+    ["closes but no opener", "npx openapi-) } x", false],
     ["half of the name and a completer far away", `A=openapi-\n${"#".repeat(4000)}\n$B`, true],
   ])("mayNameGenerator reads %s", (_, text, isPossible) => {
     expect(mayNameGenerator(text)).toBe(isPossible);
@@ -64,6 +70,14 @@ describe("migrateProject and a name that the shell completes", () => {
 });
 
 describe("migrateProject and a name written with escapes", () => {
+  it("migrateProject reads a Dockerfile name that a backquote escape joins", async () => {
+    const text = "# escape=`\nFROM node\nRUN npx openapi-`\ntypescript a.yaml\n";
+
+    const result = await resultOf("Dockerfile", text);
+
+    expect(result.words).toEqual(["openapi-`\ntypescript"]);
+  });
+
   it("migrateProject reports a Dockerfile exec form with a JSON escape in the name", async () => {
     const text = 'FROM node\nRUN ["npx", "openapi-\\u0074ypescript", "a.yaml"]\n';
 
