@@ -14,7 +14,12 @@ import {
   sourceOffset,
   sourceSpan,
 } from "../source/source-map.js";
-import { evaluatedMakeText, type MakeEvaluation, uniqueRanges } from "./evaluated-text.js";
+import {
+  evaluatedMakeText,
+  expansionLevels,
+  type MakeEvaluation,
+  uniqueRanges,
+} from "./evaluated-text.js";
 import { type MakeText, makeText } from "./make-text.js";
 import { type RecipeMode, recipeScript } from "./recipe-scripts.js";
 
@@ -114,8 +119,9 @@ interface ReadContext {
  * as those of the file are.
  */
 function evaluatedReads(text: string, evaluation: MakeEvaluation, context: ReadContext) {
+  const levels = expansionLevels(evaluation.expanded);
   return uniqueRanges(evaluation.read).flatMap((range) => {
-    const derived = evaluatedMakeText(text, range, evaluation.expanded);
+    const derived = evaluatedMakeText(text, range, levels);
     const { rules } = readMakeLines(derived.text, { isEvaluated: true });
     return rulesReads(makeText(derived.text), rules, {
       ...context,

@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
-import { evaluatedMakeText } from "../../src/domain/make-scripts/evaluated-text.js";
+import {
+  evaluatedMakeText,
+  expansionLevels,
+} from "../../src/domain/make-scripts/evaluated-text.js";
 import { makefileMigrator } from "../../src/domain/makefile-migration.js";
 import { sourceRange } from "../../src/domain/source/source-map.js";
 
@@ -24,7 +27,11 @@ describe("evaluatedMakeText", () => {
       const text = `a${dollars(count)}b`;
       const expanded = Array.from({ length: levels }, () => ({ start: 0, end: text.length }));
 
-      const derived = evaluatedMakeText(text, { start: 0, end: text.length }, expanded);
+      const derived = evaluatedMakeText(
+        text,
+        { start: 0, end: text.length },
+        expansionLevels(expanded),
+      );
 
       expect(derived.text).toBe(`a${dollars(left)}b`);
     },
@@ -33,10 +40,12 @@ describe("evaluatedMakeText", () => {
   it("evaluatedMakeText maps each dollar left to the dollars it comes from", () => {
     const text = `x ${dollars(4)}GEN y`;
 
-    const derived = evaluatedMakeText(text, { start: 2, end: text.length }, [
+    const levels = expansionLevels([
       { start: 0, end: text.length },
       { start: 1, end: text.length },
     ]);
+
+    const derived = evaluatedMakeText(text, { start: 2, end: text.length }, levels);
 
     expect(derived.text).toBe(`${DOLLAR}GEN y`);
     expect(sourceRange(derived.map, { start: 0, end: 4 })).toEqual({ start: 2, end: 9 });

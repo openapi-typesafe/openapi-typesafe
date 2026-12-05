@@ -18,9 +18,43 @@ export interface MakeEvaluation {
 
 const DOLLAR = "$";
 
-/** How many times make expands the text at `offset` before eval reads it. */
-const expansionsAt = (expanded: readonly TextRange[], offset: number): number =>
-  expanded.filter(({ start, end }) => start <= offset && offset < end).length;
+/**
+ * How many times make expands the text at each offset before eval reads it: the expanded ranges
+ * by their starts and by their ends, sorted once, so each offset is two binary searches. A
+ * Makefile with an eval call per text eval reads has as many ranges as texts, and a filter
+ * over all of them at each `$` would make the work grow with the square of the calls.
+ */
+export interface ExpansionLevels {
+  readonly starts: readonly number[];
+  readonly ends: readonly number[];
+}
+
+const ascending = (left: number, right: number): number => left - right;
+
+/** The levels of the expanded ranges `expanded`. */
+export const expansionLevels = (expanded: readonly TextRange[]): ExpansionLevels => ({
+  starts: expanded.map(({ start }) => start).sort(ascending),
+  ends: expanded.map(({ end }) => end).sort(ascending),
+});
+
+/** How many of the sorted `values` are at most `offset`. */
+function countUpTo(values: readonly number[], offset: number): number {
+  let low = 0;
+  let high = values.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((values[middle] as number) <= offset) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
+}
+
+/** How many ranges hold `offset`: those that start at or before it and end after it. */
+const expansionsAt = ({ starts, ends }: ExpansionLevels, offset: number): number =>
+  countUpTo(starts, offset) - countUpTo(ends, offset);
 
 /** Where a run of `$` that starts at `start` ends, before `end`. */
 function dollarRunEnd(text: string, start: number, end: number): number {
@@ -53,14 +87,14 @@ function appendDollars(builder: DerivedTextBuilder, start: number, count: number
 export function evaluatedMakeText(
   text: string,
   range: TextRange,
-  expanded: readonly TextRange[],
+  levels: ExpansionLevels,
 ): DerivedText {
   const builder = new DerivedTextBuilder(text, range.start);
   let copied = range.start;
   for (let at = text.indexOf(DOLLAR, copied); at !== -1 && at < range.end; ) {
     builder.copy(copied, at);
     const runEnd = dollarRunEnd(text, at, range.end);
-    appendDollars(builder, at, runEnd - at, expansionsAt(expanded, at));
+    appendDollars(builder, at, runEnd - at, expansionsAt(levels, at));
     copied = runEnd;
     at = text.indexOf(DOLLAR, copied);
   }
