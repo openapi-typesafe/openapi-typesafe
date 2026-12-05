@@ -45,25 +45,14 @@ function referenceEnd(
 
 /**
  * The make text of `text`: its references and calls, outermost only, read from the start, so
- * each `$$` pairs as make pairs it. A span of `opaque` is a hole as it is, and nothing inside it
- * is read. An opener that nothing closes on its logical line is no reference: make stops there.
+ * each `$$` pairs as make pairs it. An opener that nothing closes on its logical line is no
+ * reference: make stops there.
  */
-export function makeText(text: string, opaque: readonly SourceHole[] = []): MakeText {
+export function makeText(text: string): MakeText {
   const closes = referenceCloses(text);
   const holes: SourceHole[] = [];
-  let next = 0;
   let at = text.indexOf(DOLLAR);
   while (at !== -1) {
-    while (next < opaque.length && (opaque[next] as SourceHole).span.end <= at) {
-      next++;
-    }
-    const filled = opaque[next];
-    if (filled !== undefined && filled.span.start <= at) {
-      holes.push(filled);
-      at = text.indexOf(DOLLAR, filled.span.end);
-      next++;
-      continue;
-    }
     const end = text[at + 1] === DOLLAR ? undefined : referenceEnd(text, at, closes);
     if (end !== undefined) {
       holes.push({ kind: MAKE_HOLE, span: { start: at, end } });
