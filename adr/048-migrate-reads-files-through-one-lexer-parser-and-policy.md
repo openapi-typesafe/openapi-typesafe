@@ -219,7 +219,8 @@ deleted in the same step, so the first switch and the first deletion are in step
 readers of later steps still use goes with the last of them. A decision
 of rc.16 that is lost (renamed or reported to nothing) is never on that list: when the base of
 the refactor already has it, it is a known regression (`test/support/known-regressions.ts`)
-with its root cause, a witness and the step that closes it, and that list is empty at merge.
+with its root cause, a witness and the step that closes it; step 5 emptied that list and
+deleted it.
 GNU make 4 answers three ways for a Makefile: it runs the generator (a printed command line
 whose program word, after assignments and launchers, is the generator; a name in an argument,
 a comment, a `$(info …)` message or another package's name runs nothing), it does not, or it
@@ -244,9 +245,10 @@ the new decision: with the oracles, such a change is a known miss or a bug
 | 2 | parser, visitor, policy for `.sh`, `package.json`, deno and nx, husky. Deleted: the old `migrateCommand` and `migrateCommandLines` path, the run scan of unread text, `topLevelWords` and the step 1 boundary shadow. Decision paths A (`shellTextFindings`, `programFindings`) and B (`unmigratedWordFindings`) no longer decide for these readers and are deleted in step 4 with the make reader, their last user; the splitter `shellCommands` (`placedCommands`, `SPLIT_COMMAND_READER`) is deleted in step 5 with the ignored-file reader | shadow diff equals the list; fuzz against bash 5 and unbash |
 | 3 | YAML, Compose, Dockerfile and just as EmbeddedScript; padding and span repairs deleted | the same, and the CI and Compose fixtures |
 | 4 | make AST, recipes as EmbeddedScript, `.ONESHELL`, eval as expand and parse | GNU make parity, make fuzz, joined sources; memory and growth no worse than now |
-| 5 | ignored files on the same lexer and policy; masks, `decisionValue`, heuristics and JSON deduplication deleted; ADR-015 amended | listed and ignored parity; no dead code |
+| 5 | ignored files on the same lexer and policy; masks, `decisionValue`, the splitter and the second word scanner deleted; YAML values with parent-linked places; ADR-015 amended | listed and ignored parity; no dead code; every growth case linear |
 
-**Status.** Steps 0 to 4 are done (`REFACTOR_STEP_DONE = 4`; step 4: "Step 4 as built"). Step 2 switched `.sh`, husky,
+**Status.** Steps 0 to 5 are done (step 5: "Step 5 as built"; the open-entry lists and their
+step counter are deleted with it). Step 2 switched `.sh`, husky,
 `package.json`, Deno and Nx to the parser and policy. Step 3 switched justfiles, Dockerfiles,
 CI YAML, Compose and pre-commit hooks: each front-end gives only `EmbeddedScript` values to the
 same InvocationFinder, `decide()` and data-safety rule, and the padding, masks and span repairs
@@ -520,6 +522,29 @@ gains are on Makefiles GNU make stops on (a self-recursive sub-make, an include 
 no make run can confirm them, so an ADR-015 rule decides them and the oracle test checks that
 make stops on each. The include walk runs on an explicit stack, so a chain of any depth reads.
 
+**Step 5 as built.** An ignored file that a Makefile includes is read alone as a listed
+Makefile is, by the make front-end, the shared lexer, the InvocationFinder, `decide()` and the
+data-safety rule (`ignored-makefiles.ts`): it names an old package when that read renames a name
+or gives a step about one, and the step shows the word the listed reader decides. A condition, a
+prerequisite, a `vpath` and a shell comment in a define name nothing, as make and bash run
+nothing there and a listed file reports nothing (ADR-015 amendment of 2026-12-05). Deleted: the
+ignored-file word reader, the splitter (`shell-words.ts`, `openHeredocs`), `here-documents.ts`,
+`word-substitutions.ts` and `decisionValue`, the expansion masks, and the second word scanner
+(`readWord`, `wordPart`, `parameterExpansionEnd`, `unquoted-text.ts`, `substitution-scan.ts`):
+a Dockerfile line's here-documents come from the lexer's scan (`lineHeredocs`, `bodiesEnd`), a
+value after quote removal from the lexer's word parts, and the plain parts and the parameter
+expansions of a raw word from one structure index of it. Decided too: a program word with an
+unquoted brace list is decided per alternative, glued to the text around it (each alone past 64,
+to stay linear), a gain over rc.16 in every file kind; a backslash that ends a text stays in the
+value, as bash keeps it; a YAML value has a parent-linked place that keeps its last mapping key,
+its list holder and its first five keys, and the inherited values are looked up once per place
+(`placeLookup`), so the per-level value chain is linear (blocks 4.0, bytes 3.9, native 4.1 from N
+to 4N); the `CommandReader` port stays with one implementation, and the JSON key of
+`makefile-reads.ts` stays, as it compares independent reads of one file. Shadow runs on the make
+fuzz kinds (seeds 19, 1414, 4444, 5555) and the fixtures: every loss is a file that bash and make
+show runs no generator, every moved word is the listed reader's word, every gain a real name.
+`known-regressions.ts` and `known-misses.ts` were empty and are deleted.
+
 **Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
 `shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by
 `scripts/build-shell-oracles.sh` in the `shell-oracles` CI job, and the runner's GNU make 4.3
@@ -567,15 +592,12 @@ for make on top of the kept modules). Checked on npm on 2026-11-29:
 
 ## Consequences
 
-- Until step 5, two readers live side by side; each step deletes the old code that no later
-  reader uses, and shared old code goes with its last reader, so the package does not grow for
-  long.
-- The fuzz grammar now writes forms that the current readers get wrong; those cases are listed
-  in `test/support/known-misses.ts` as known misses of the old reader, each keyed to the
-  generator command or noise line that shows it and with the step that removes it, and a
-  listed case that no longer fails fails the test, so the list shrinks with each step.
-- The growth cases that are square on the current readers are expected failures with the step
-  that fixes them; when a step makes one linear, its expectation must be removed.
+- Until step 5, two readers lived side by side; each step deleted the old code that no later
+  reader used, and shared old code went with its last reader. After step 5 one reader is left.
+- Until step 5, the fuzz cases that the old readers got wrong were known misses, each keyed to
+  the generator command or noise line that showed it and with the step that removed it, and the
+  square growth cases were expected failures with their step. Step 5 emptied both and deleted
+  them: a broken property or a square case now always fails.
 
 ## Review trigger
 

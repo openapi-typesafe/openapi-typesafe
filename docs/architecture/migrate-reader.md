@@ -1,6 +1,6 @@
 # Migration tool: how files are read
 
-Status: decided on 2026-11-29, being built on the branch `refactor/migrate-parser`.
+Status: decided on 2026-11-29, built on the branch `refactor/migrate-parser` (steps 0 to 5 done).
 Applies to `packages/openapi-typesafe-migrate`. Every change to how this package reads files
 must follow this document. A change that breaks a rule here needs an ADR.
 
@@ -148,8 +148,9 @@ classDiagram
    every variable that a file of the cycle assigns uncertain from that include on, for good: a
    use of it is a step, never a rename (ADR-048 item 6, `make-include-cycles.ts`).
 4. **Front-ends.** One per format. A front-end only returns `EmbeddedScript[]`. The Dockerfile and
-   compose exec forms return words that are already split. Ignored files go through the same lexer
-   in a make-text dialect, so they follow the same word rules as listed files.
+   compose exec forms return words that are already split. Ignored files go through the make
+   front-end, lexer, InvocationFinder and policy alone, as a listed Makefile does, so they follow
+   the same word rules as listed files (`ignored-makefiles.ts`, "Step 5 as built").
 5. **InvocationFinder.** One visitor over the shell AST. It finds commands through the existing
    launcher and role tables.
 6. **Policy.** One pure function, `decide(word, role, variables)`. It returns `Rename(span)`,
@@ -368,9 +369,9 @@ fixture scripts and command strings: every changed decision has a step 2 rule of
 no launcher for the shell; the make reader keeps reading it.
 
 A decision of rc.16 that the tip loses (renamed or reported to nothing) is never an intended
-difference. A loss or a weakened decision (renamed to reported) that the base of the refactor
-already has is a known regression in `test/support/known-regressions.ts`, with its root cause,
-a witness and the step that closes it; that list must be empty when the refactor merges. GNU make
+difference. Until step 5, a loss or a weakened decision (renamed to reported) that the base of
+the refactor already had was a known regression, with its root cause, a witness and the step that
+closed it; step 5 closed the last one and deleted the list, so such a change now always fails. GNU make
 answers runs (a printed command whose program word is the generator, `printed-commands.ts`),
 does not run or unknown (a dry run that stops with an error); an unknown answer
 never makes a change intended. A lost report is a false positive of rc.16 only where make reads
@@ -381,9 +382,9 @@ checks each list with make in the oracle job. The unverified gains, like the kno
 regressions, must be empty at merge: `decision-changes.test.ts` checks that every open entry
 (known regressions, unverified gains, known misses, known gaps) names a step that is not done,
 and that none is left after the last step. With the oracles, a rule never explains a change
-whose new decision bash or make rejects (`checked-changes.ts`). The
-broken fuzz properties of the current readers are known misses in `test/support/known-misses.ts`,
-each keyed to the generator command or the noise line that shows it. A make variable that only
+whose new decision bash or make rejects (`checked-changes.ts`). Until step 5 the
+broken fuzz properties of the old readers were known misses, each keyed to the generator command
+or the noise line that showed it; that list is deleted too, so no property may break. A make variable that only
 the environment or `?=` sets, in a Makefile that names no old package, gets no step: the tool
 reads only files that name one (ADR-015), so the quiet projects stay quiet; the lost reports of
 rc.16 there are the rule `UNREAD_MAKEFILE_RULE` (ADR-048, "Step 4 as built").
@@ -512,7 +513,7 @@ built"): recipes, the values of assignments with their chains, the commands of m
 `shellTextFindings`, `unmigratedWordFindings`), the make split reader and its shadow, the step 2
 script shadow, `recipeLineCommands`, the make use of the expansion masks and the masks of the
 eval escapes (values in eval text are read in the evaluated text of `evaluated-text.ts`, mapped
-back to the Source). Kept for the ignored-file reader of step 5: the splitter
+back to the Source). Kept for the ignored-file reader of step 5, and deleted there: the splitter
 (`shellCommands`, `placedCommands`) and `maskExpansions`; `dockerfile-instructions.ts` still
 calls `openHeredocs` to find where the here-documents of a line end. The seed gate
 (`test/application/seeds/`, one file per seed and kind) checks the tool on the shadow seeds
@@ -545,6 +546,66 @@ Known misses outside the fuzz grammar, each with its reason:
   interpolation's value completes: just computes it, and each literal is read as written, as
   in rc.16.
 
+### Step 5 as built
+
+**Status: done** (the last step; the open-entry lists are gone). Switched: an ignored file that a
+Makefile includes is read alone as a listed Makefile is, through the make front-end, the shared
+lexer, the InvocationFinder, `decide()` and the data-safety rule (`ignored-makefiles.ts`). It
+names an old package when that read renames a name or gives a step about one (a versioned or
+pinned command, a package file, an old name, a script that no shell reads); a step about the
+flags or the variable around an unknown program does not count, as it names no package. The
+step names the word the listed reader decides: the whole word for a step, the renamed name for
+a rename. Findings of a joined Makefile place their step word span in the read file too, so a
+CRLF file names the right word.
+
+Deleted: the old word reader of ignored files (`ignored-file-words.ts`), the splitter
+(`shell-words.ts`: `shellCommands`, `placedCommands`, `SPLIT_COMMAND_READER`,
+`openHeredocs`), its here-document reader (`here-documents.ts`), the old substitution and
+decision values (`word-substitutions.ts`, `decisionValue`), the expansion masks
+(`expansion-masks.ts`, `maskExpansions`, `EXPANSION_MASK`), the second word scanner
+(`readWord`, `wordPart`, `parameterExpansionEnd` of `shell-word-parts.ts`,
+`unquoted-text.ts`, `substitution-scan.ts`) and the unused `domain/compound-commands.ts`.
+`shell-word-parts.ts` keeps only the `ShellWord` type. A Dockerfile instruction finds the
+here-documents its line opens with the lexer's scan (`lineHeredocs`) and their ends with its
+body reader (`bodiesEnd`). The value of an assignment or a flag after quote removal comes from
+the lexer's word parts; the plain parts of a word (data safety) and the parameter expansions with
+a word come from one structure index of the raw word (`raw-word-structure.ts`), walked once. The
+source holds no mask and no second scanner.
+
+Decided in this step:
+
+- **Ignored and listed files follow one rule.** Make runs nothing in a condition, a prerequisite
+  or a `vpath`, and a listed Makefile reports nothing there; an ignored file no longer names a
+  package there either. A `#` in a define body that the shell runs is a comment there, as bash
+  reads it. The make reader's `$X` is the reference `$(X)`: `$Xopenapi-typescript` and
+  `openapi-typescript$X/x` name the package (a lone or glued expansion before the name or a
+  folder that is the old package's when the value is empty, ADR-015), and `./$NM/…` is the
+  folder `$(N)M`, which names none.
+- **A brace list is several words.** `{openapi-typescript,x}` is two words once bash expands
+  it; each alternative glued to the text around the list is decided, and one that names an old
+  package gives a step. Past 64 alternatives each is decided alone, so the work stays linear.
+  rc.16 was silent on brace lists in every file kind; this is a gain for all readers.
+- **A backslash that ends a text** escapes nothing: bash keeps it in the value.
+- **A YAML value has a parent-linked place.** A value carries its place (parent, key) and builds
+  its key path only when a reader asks; a place keeps its last mapping key, the place that holds
+  its list and its first five keys, and the readers that inherit from the maps above a value
+  (step shell, working directory, scoped variables, regions of aliased matrices) look each place
+  up once from its parent (`placeLookup`). The value chain growth case is linear: blocks 4.0,
+  bytes 3.9 and native work 4.1 from N to 4N.
+- **The open-entry lists are closed.** `known-regressions.ts` and `known-misses.ts` were empty
+  and are deleted with their step counter: a lost decision of rc.16 or a broken fuzz property now
+  always fails, and every growth case must be linear.
+- **Kept:** the `CommandReader` port (one implementation, the parser's; the variable and append
+  rules take it as a dependency), and the JSON key of `makefile-reads.ts`, which compares the
+  findings of different reads of one included file (set semantics, not a repair of duplicates).
+
+Shadow results (make kinds of the fuzz, 60 cases per kind, and the fixture Makefiles), old reader
+against new: seeds 19 and 1414 gave 46 gains, 51 moved words and 20 losses; seeds 4444 and 5555
+gave 42 gains, 75 moved words and 20 losses. Every loss is a file that bash and make show runs no
+generator; every moved word is the word the listed reader names; every gain is a real name the
+old reader missed (`/opt/bin/openapi-typescript`). The fixtures gave no loss and one moved word
+(a continued comment in a CRLF file).
+
 ## What stays
 
 These parts are sound, and the new design reuses them:
@@ -556,10 +617,10 @@ These parts are sound, and the new design reuses them:
   and joined sources;
 - the policy tables: command launchers, command roles, package names, flag renames, argument
   findings, version specs, and the manifest and catalog migrations;
-- the rules of the current lexer core (`shell-word-parts`, the stack in `substitution-scan`,
+- the rules of the old lexer core (`shell-word-parts`, the stack in `substitution-scan`,
   `here-documents`) as rules: the new lexer defines them once in `shell-lexer/shell-syntax.ts`
   (blanks and line ends, operators, line continuations, names, the here-document delimiter),
-  which both of its passes use; the old modules and their copies are deleted with the old path
-  from step 2 on. `word-places` and `applyTextEdits` stay as they are;
+  which both of its passes use; the old modules are deleted (the last in step 5), and
+  `shell-word-parts` keeps only the `ShellWord` type. `word-places` and `applyTextEdits` stay;
 - all test infrastructure: the fuzz against bash and make, the growth counters, the regex
   complexity check, the mutation runner and the GNU make parity tests.

@@ -1388,6 +1388,25 @@ binding design in [docs/architecture/migrate-reader.md](../docs/architecture/mig
 Each step of ADR-048 deletes the code of this ADR that it replaces; until then the rules above describe what
 the tool does, and the old readers are the oracle of the new ones.
 
+## Amendment (2026-12-05): ignored files are read as listed Makefiles
+
+The rule of 2026-11-23 that an ignored file names an old package "by the whole-word rule"
+(`namesOldPackage`, `domain/ignored-sources.ts`) is replaced, as step 5 of
+[ADR-048](./048-migrate-reads-files-through-one-lexer-parser-and-policy.md) decides. An ignored
+file that a Makefile includes is read alone as a listed Makefile is: the make front-end, the shared
+lexer and the same policy. It names an old package when that read renames a name or gives a step
+about one; the `ignored-file-names-package` step names the line of the first such finding and the
+word the listed reader decides. So listed and ignored files follow one rule, and these change:
+
+- A condition (`ifeq ($(T),openapi-fetch)`), a prerequisite (`gen: openapi-typescript`) and a
+  `vpath` name nothing: make runs nothing there, and a listed Makefile reports nothing there.
+- A `#` in a define body that a recipe runs starts a comment, as the shell reads it.
+- `$Xopenapi-typescript` and `openapi-typescript$X/x` name the package (`$X` is a make reference,
+  ADR-015's glued-expansion and folder rules), and an argument such as `$(call F,openapi-fetch)`
+  or a package file under a folder from a shell variable names it as a listed file does.
+- A word with an unquoted brace list (`{openapi-typescript,x}`) is decided per alternative in
+  every file kind, listed or ignored.
+
 ## Review trigger
 
 TypeScript 7 publishes a JavaScript API, or `@typescript/typescript6` stops being published.
