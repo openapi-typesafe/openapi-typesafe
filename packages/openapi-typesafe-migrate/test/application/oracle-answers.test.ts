@@ -4,6 +4,7 @@ import { makeFor } from "../support/gnu-make.js";
 import {
   CORPORA,
   caseKey,
+  codeHash,
   oracleCodeHash,
   oracleVersions,
   recordedAnswers,
@@ -37,6 +38,11 @@ function sampleIndices(count: number, size: number, random: () => number): numbe
 describe(`the recorded oracle answers (sample seed ${SAMPLE_SEED})`, () => {
   it("the dump was recorded with the oracle code of this tree", () => {
     expect(recordedAnswers().oracleCode).toBe(oracleCodeHash());
+  });
+
+  // A checkout with CRLF line endings must give the dump the same hash as one with LF.
+  it("codeHash gives code with CRLF line endings the hash of the same code with LF", () => {
+    expect(codeHash(["a\r\nb\r\n"])).toBe(codeHash(["a\nb\n"]));
   });
 
   it.for(CORPORA.map((corpus, at) => ({ ...corpus, at })))(

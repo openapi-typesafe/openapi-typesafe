@@ -57,14 +57,24 @@ const ORACLE_CODE_FILES = [
   join(SUPPORT, "..", "..", "src", "domain", "expansion-masks.ts"),
 ];
 
-/** A hash of the oracle code, which the dump must have been recorded with. */
-export function oracleCodeHash(): string {
+const CARRIAGE_RETURN_LINE_BREAK_RE = /\r\n/g;
+const LINE_BREAK = "\n";
+
+/**
+ * A hash of the texts of code. Line endings are made LF first: a checkout with
+ * `core.autocrlf` writes CRLF, and the same code must give the same hash there.
+ */
+export function codeHash(texts: readonly string[]): string {
   const hash = createHash("sha256");
-  for (const path of ORACLE_CODE_FILES) {
-    hash.update(readFileSync(path, "utf8"));
+  for (const text of texts) {
+    hash.update(text.replace(CARRIAGE_RETURN_LINE_BREAK_RE, LINE_BREAK));
   }
   return hash.digest("hex").slice(0, 24);
 }
+
+/** A hash of the oracle code, which the dump must have been recorded with. */
+export const oracleCodeHash = (): string =>
+  codeHash(ORACLE_CODE_FILES.map((path) => readFileSync(path, "utf8")));
 
 /** The build platform that bash prints after its version, which the answers do not depend on. */
 const PLATFORM_RE = /\s*\([^()]*\)$/;
