@@ -50,6 +50,20 @@ describe("evaluatedMakeText", () => {
     expect(derived.text).toBe(`${DOLLAR}GEN y`);
     expect(sourceRange(derived.map, { start: 0, end: 4 })).toEqual({ start: 2, end: 9 });
   });
+
+  // An eval argument that starts with `$$` is expanded at its first offset, and not after its end.
+  it("evaluatedMakeText expands a run at the start of an expanded range, not one at its end", () => {
+    const text = `${dollars(2)}G ${dollars(2)}H`;
+    const end = text.indexOf("H") - 2;
+
+    const derived = evaluatedMakeText(
+      text,
+      { start: 0, end: text.length },
+      expansionLevels([{ start: 0, end }]),
+    );
+
+    expect(derived.text).toBe(`${DOLLAR}G ${dollars(2)}H`);
+  });
 });
 
 describe("migrateMakefile and the rules that eval makes", () => {
