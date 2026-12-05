@@ -144,15 +144,6 @@ function nestedCommandText(word: ShellWord, script: ShellWord | undefined): Plac
   return word === script || isQuotedCommandLine(word) ? unquotedRawText(word, 0) : undefined;
 }
 
-/**
- * The words of a command that hold a command line read as commands of their own (the `-c` word
- * of a shell, a quoted command line): those commands name what the words hold.
- */
-export function commandHoldingWords(command: ShellCommand): Set<ShellWord> {
-  const script = shellScript(command);
-  return new Set(command.filter((word) => nestedCommandText(word, script) !== undefined));
-}
-
 /** The commands of `text`, which starts at `offset` of a larger text, by offsets in that one. */
 export function shellCommandsAt(
   text: string,

@@ -241,9 +241,13 @@ const isUnreadMakefileLoss = (change: DecisionChange): boolean =>
   change.new === "nothing" &&
   (isListedFixture(MAKE_ENVIRONMENT_GAPS, change) || isListedFixture(MAKE_UNKNOWN_LOSSES, change));
 
-/** A new decision on a Makefile that make stops on: make cannot confirm it, so no rule can. */
+/**
+ * A new decision on a Makefile that make stops on (a recursion, an include it cannot read): no
+ * make run can confirm it, so it stands on the reader's rules alone; make-oracle-cases.test.ts
+ * checks that make stops on each listed case, and only there.
+ */
 export const UNVERIFIED_CHANGE =
-  "unverified change (step 4): GNU make stops on this Makefile, so it cannot confirm the decision";
+  "ADR-015: GNU make stops on this Makefile, so the reader alone decides it, by the values it reads";
 
 /** Whether a change is the lost report of a listed fixture case that make does not confirm. */
 const isMakeFalsePositive = (change: DecisionChange): boolean =>

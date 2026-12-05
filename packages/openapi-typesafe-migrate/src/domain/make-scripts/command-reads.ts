@@ -20,12 +20,22 @@ import { type MakeScriptRead, placedVariables } from "./makefile-scripts.js";
  * edit.
  */
 
-const BLANKS_RE = /^[ \t]*$/;
+const BLANKS: ReadonlySet<string> = new Set([" ", "\t"]);
 const BLANK = " ";
 
 /** Whether `next` follows `previous` in the same piece of text, with only blanks between. */
-const isSamePiece = (text: string, previous: ShellWord, next: ShellWord): boolean =>
-  next.start >= previous.end && BLANKS_RE.test(text.slice(previous.end, next.start));
+function isSamePiece(text: string, previous: ShellWord, next: ShellWord): boolean {
+  if (next.start < previous.end) {
+    return false;
+  }
+  // Stop at the first other character: two pieces can be far apart in the text.
+  for (let at = previous.end; at < next.start; at++) {
+    if (!BLANKS.has(text[at] as string)) {
+      return false;
+    }
+  }
+  return true;
+}
 
 /** The pieces of a command: runs of words that one stretch of the Source writes. */
 function commandPieces(text: string, command: ShellCommand): ShellWord[][] {

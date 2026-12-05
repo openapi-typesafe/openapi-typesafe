@@ -7,7 +7,7 @@ import {
   scriptStepFindings,
 } from "../../../src/domain/shell-policy/script-findings.js";
 import { recordedProjects } from "../../support/decision-changes.js";
-import { scriptTexts } from "../../support/script-shadow.js";
+import { scriptTexts } from "../../support/fixture-script-texts.js";
 import { fuzzCases } from "../../support/shell-fuzz.js";
 
 /**

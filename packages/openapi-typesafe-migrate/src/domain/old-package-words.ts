@@ -1,12 +1,8 @@
 import { NPM_SPECIFIER_PREFIX } from "./command-launchers.js";
 import { EXPANSION_MASK } from "./expansion-masks.js";
 import { referenceEnd } from "./make-line-text.js";
-import type { ManualStep } from "./migration-findings.js";
 import { GENERATOR_COMMAND, oldPackageInNodeModules, PACKAGE_RENAMES } from "./package-names.js";
-import { argumentAssignments, holdsCommandLine, shellAssignments } from "./shell-assignments.js";
-import { commandHoldingWords, type ShellCommand, type ShellWord } from "./shell-words.js";
-import { type WordSpan, wordSpanOf } from "./word-places.js";
-import { decisionValue, maskedWordExpansions } from "./word-substitutions.js";
+import { maskedWordExpansions } from "./word-substitutions.js";
 
 /** The words of a command that name the original packages, apart from the roles they have. */
 
@@ -131,55 +127,4 @@ export function wordNamesOldPackage(value: string): boolean {
   const word = maskedWordExpansions(value);
   const name = word.slice(0, gluedExpansionStart(word));
   return namesOldPackage(name) || namesOldPackage(name.slice(leadingExpansionsEnd(name)));
-}
-
-/** A manual step at an offset of the text, and where the word it names is written. */
-export interface WordStep {
-  readonly offset: number;
-  readonly manualStep: ManualStep;
-  readonly wordSpan: WordSpan;
-}
-
-/**
- * The values of the words that a command passes as variables (`make GEN=openapi-typescript`) and
- * that are not read as command lines (shell-assignments.ts), by word.
- */
-const unreadArgumentValues = (words: ShellCommand): Map<ShellWord, string> =>
-  new Map(
-    argumentAssignments(words)
-      .filter((assignment) => !holdsCommandLine(assignment))
-      .map(({ word, value }) => [word, value]),
-  );
-
-/**
- * The words that name an original package at offsets no finding renamed or reported: an argument
- * of a program the tool does not know (`chronic openapi-typescript`), a script name of `npm run`,
- * or the one-word value of a variable passed to a program (`make GEN=openapi-typescript`). The
- * tool cannot tell what runs them, so each is a manual step, never silence. The value of an
- * assignment of the shell (`GEN=node_modules/.bin/openapi-typescript`) is read as a command line
- * of its own (shell-words.ts), so its word is none of them; so is a word whose command line is
- * read as commands of their own (`sh -c "…"`), whose findings name what it holds. Each step
- * names the whole word, an expansion glued after the name too (`openapi-typescript$(V)`), as the
- * user writes it.
- */
-export function unmigratedWordFindings(
-  words: ShellCommand,
-  handledOffsets: ReadonlySet<number>,
-  locate: (offset: number) => string,
-): WordStep[] {
-  const values = unreadArgumentValues(words);
-  const assignments = new Set(shellAssignments(words).map(({ word }) => word));
-  const namesOld = (word: ShellWord): boolean =>
-    wordNamesOldPackage(decisionValue(word.raw)) || wordNamesOldPackage(values.get(word) ?? "");
-  const holding = commandHoldingWords(words);
-  const isReported = (word: ShellWord): boolean =>
-    !handledOffsets.has(word.start) &&
-    !assignments.has(word) &&
-    !holding.has(word) &&
-    namesOld(word);
-  return words.filter(isReported).map((word) => ({
-    offset: word.start,
-    manualStep: { kind: "old-name-in-command", location: locate(word.start), word: word.raw },
-    wordSpan: wordSpanOf(word),
-  }));
 }

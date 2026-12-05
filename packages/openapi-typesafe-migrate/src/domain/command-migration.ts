@@ -1,33 +1,13 @@
-import { shellAppends } from "./appended-assignments.js";
-import {
-  type AppendedValue,
-  appendedValueFindings,
-  type Finding,
-  type Locate,
-  programArgumentFindings,
-} from "./argument-findings.js";
-import { commandRoles, type PackageWord } from "./command-roles.js";
-import { type FileVariables, NO_VARIABLES, withoutRecipePrefix } from "./file-variables.js";
-import { type InlineCode, inlineCode } from "./inline-code.js";
+import type { Finding, Locate } from "./argument-findings.js";
+import type { PackageWord } from "./command-roles.js";
+import type { InlineCode } from "./inline-code.js";
 import type { Change, ManualStep } from "./migration-findings.js";
-import { packageReference, unmigratedWordFindings } from "./old-package-words.js";
+import { packageReference } from "./old-package-words.js";
 import { otherProgramFindings } from "./other-programs.js";
-import { GENERATOR_COMMAND, MIGRATED_GENERATOR_COMMAND, PACKAGE_RENAMES } from "./package-names.js";
-import { type ProgramPath, programPath } from "./program-paths.js";
-import {
-  withShellAssignments,
-  withUnreadVariables,
-  withWordExpansions,
-} from "./shell-variables.js";
-import {
-  type ShellCommand,
-  type ShellWord,
-  SPLIT_COMMAND_READER,
-  shellCommands,
-} from "./shell-words.js";
+import { PACKAGE_RENAMES } from "./package-names.js";
+import type { ShellWord } from "./shell-words.js";
 import type { TextEdit } from "./text-edits.js";
-import { wordSpanOf, writtenSpan } from "./word-places.js";
-import { writtenFinding } from "./written-step-words.js";
+import { writtenSpan } from "./word-places.js";
 
 export type { AppendedValue, Locate } from "./argument-findings.js";
 
@@ -39,9 +19,6 @@ export interface CommandMigration {
 }
 
 const QUOTES: ReadonlySet<string> = new Set(["'", '"']);
-const PATH_SEPARATOR = "/";
-const BIN_FOLDER = "/.bin/";
-const OLD_PACKAGE_FOLDER = `node_modules/${GENERATOR_COMMAND}/`;
 
 /**
  * The edit that renames `name` at the end of a word (`x`, `"x"`, `npm:x`, `.bin/x`), before the
@@ -77,134 +54,15 @@ export function packageFindings(found: PackageWord, locate: Locate): Finding[] {
   return edit === undefined ? [] : [{ offset, edit, change }];
 }
 
-/**
- * The program given by a path: `node_modules/.bin/openapi-typescript` is renamed, a file of the
- * package or a generator installed elsewhere (`/usr/local/bin/openapi-typescript`,
- * `C:\tools\openapi-typescript.cmd`) is reported: the new one may not be there.
- */
-function programPathFindings(word: ShellWord, program: ProgramPath, location: string): Finding[] {
-  const { path, suffix } = program;
-  const offset = word.start;
-  const wordSpan = wordSpanOf(word);
-  if (path.includes(OLD_PACKAGE_FOLDER)) {
-    const manualStep: ManualStep = { kind: "old-package-file", location, path: word.raw };
-    return [{ offset, manualStep, wordSpan }];
-  }
-  if (!path.endsWith(`${BIN_FOLDER}${GENERATOR_COMMAND}${suffix}`)) {
-    const manualStep: ManualStep = { kind: "old-name-in-command", location, word: word.raw };
-    const isGenerator = path.endsWith(`${PATH_SEPARATOR}${GENERATOR_COMMAND}${suffix}`);
-    return isGenerator ? [{ offset, manualStep, wordSpan }] : [];
-  }
-  const edit = renameAtEnd(word, GENERATOR_COMMAND, MIGRATED_GENERATOR_COMMAND, suffix);
-  return edit === undefined
-    ? []
-    : [{ offset, edit, change: { kind: "command-renamed", location } }];
-}
-
-/** The findings for the program word of a command; renamed tells whether flags follow. */
-function programFindings(word: ShellWord, location: string): Finding[] {
-  const program = programPath(word);
-  if (program.path.includes(PATH_SEPARATOR)) {
-    return programPathFindings(word, program, location);
-  }
-  const { path, suffix } = program;
-  const { name, isPinned } = packageReference(path.slice(0, path.length - suffix.length));
-  if (name !== GENERATOR_COMMAND) {
-    return [];
-  }
-  if (isPinned) {
-    return [{ offset: word.start, manualStep: { kind: "versioned-command", location } }];
-  }
-  const edit = renameAtEnd(word, GENERATOR_COMMAND, MIGRATED_GENERATOR_COMMAND, suffix);
-  const change: Change = { kind: "command-renamed", location };
-  return edit === undefined ? [] : [{ offset: word.start, edit, change }];
-}
-
-function commandFindings(
-  command: ShellCommand,
-  locate: Locate,
-  variables: FileVariables,
-): Finding[] {
-  const words = withoutRecipePrefix(command);
-  const found = knownFindings(words, locate, variables);
-  const handled = new Set(found.map((finding) => finding.offset));
-  return [...found, ...unmigratedWordFindings(words, handled, locate)];
-}
-
 /** Inline code (`python3 -c '…'`) that names an old package: code the tool does not read. */
 export const inlineCodeFindings = ({ code, program }: InlineCode, locate: Locate): Finding[] =>
   otherProgramFindings([{ code: code.value, place: code.start, program: program.value }], locate);
-
-/** The findings of the packages, the program and its flags in the roles the tool knows. */
-function knownFindings(words: ShellCommand, locate: Locate, variables: FileVariables): Finding[] {
-  const roles = commandRoles(words);
-  const findings = roles.packages.flatMap((found) => packageFindings(found, locate));
-  const program = roles.program === undefined ? undefined : (words[roles.program] as ShellWord);
-  if (program === undefined) {
-    return findings;
-  }
-  const code = inlineCode(words);
-  if (code !== undefined) {
-    return [...findings, ...inlineCodeFindings(code, locate)];
-  }
-  const found = programFindings(program, locate(program.start));
-  findings.push(...found);
-  // Only a renamed command is ours to change; a pinned one still runs the old package.
-  const isRenamed = found.some((finding) => finding.change?.kind === "command-renamed");
-  const variable = variables.programAt(program);
-  if (!isRenamed && (variable === undefined || variable.program === "other")) {
-    return findings;
-  }
-  const flags = words.slice((roles.program as number) + 1);
-  const place = { offset: program.start, use: variable };
-  findings.push(...programArgumentFindings(flags, place, locate, variables));
-  return findings;
-}
 
 /** The findings of a shell text as edits, without applying them. */
 export interface ShellTextFindings {
   readonly edits: readonly TextEdit[];
   readonly changes: readonly Change[];
   readonly manualSteps: readonly ManualStep[];
-}
-
-/** Find what to migrate in every command of a shell text; `locate` names each place. */
-export function shellTextFindings(text: string, locate: Locate): ShellTextFindings {
-  const found = commandWordFindingList(shellCommands(text), locate);
-  return textFindings(found.map((finding) => writtenFinding(finding, text)));
-}
-
-/**
- * What to migrate in commands already split into words, as an exec-form list is, one finding at
- * a time. Text that the file appends to a variable's value (`GEN += -it` of a Makefile) is read
- * after the program of that value, as is the text that a shell text appends itself (`G+=" -it"`).
- */
-export function commandWordFindingList(
-  commands: readonly ShellCommand[],
-  locate: Locate,
-  variables: FileVariables = NO_VARIABLES,
-  appended: readonly AppendedValue[] = [],
-): Finding[] {
-  const reader = SPLIT_COMMAND_READER;
-  const assigned = withShellAssignments(commands, variables, reader);
-  const known = withUnreadVariables(withWordExpansions(assigned, reader));
-  const shell = shellAppends(commands, known, reader);
-  return [
-    ...shell.commands.flatMap((words) => commandFindings(words, locate, known)),
-    ...[...appended, ...shell.appended].flatMap((value) =>
-      appendedValueFindings(value, locate, known),
-    ),
-  ];
-}
-
-/** Find what to migrate in commands already split into words (`commandWordFindingList`). */
-export function commandWordFindings(
-  commands: readonly ShellCommand[],
-  locate: Locate,
-  variables: FileVariables = NO_VARIABLES,
-  appended: readonly AppendedValue[] = [],
-): ShellTextFindings {
-  return textFindings(commandWordFindingList(commands, locate, variables, appended));
 }
 
 /**

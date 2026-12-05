@@ -1,9 +1,8 @@
 import type { AppendedValue, Finding, Locate } from "./argument-findings.js";
-import { commandWordFindingList } from "./command-migration.js";
 import type { FileVariables } from "./file-variables.js";
 import { blanked, shellText } from "./make-assignments.js";
 import { type CalledMakefiles, makeCallAppends } from "./make-calls.js";
-import { overExpandedEscapes, withExpandedEscapes } from "./make-eval-escapes.js";
+import { withExpandedEscapes } from "./make-eval-escapes.js";
 import {
   type FunctionCall,
   functionArguments,
@@ -38,7 +37,6 @@ import { recipeLineCommands } from "./recipe-lines.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
 import type { ShellCommand } from "./shell-words.js";
 import type { TextEdit } from "./text-edits.js";
-import { writtenFinding } from "./written-step-words.js";
 
 /**
  * Makefiles. Make expands its variables before a recipe line reaches the shell, so a variable can
@@ -257,39 +255,11 @@ function placedIn(found: Finding, offsetIn: OffsetIn): Finding {
   return placed === undefined ? { ...finding, offset } : { ...finding, offset, edit: placed };
 }
 
-/** The old reader's findings of some commands, named as the masked text wrote them. */
-function splitFindings(
-  joined: JoinedMakefile,
-  own: ReadItems,
-  commands: readonly ShellCommand[],
-  locate: Locate,
-) {
-  const found = commandWordFindingList(commands, locate, joined.variables, own.appended);
-  const { text, escapesExpanded } = joined.reading;
-  return found.map((written) =>
-    writtenFinding(overExpandedEscapes(written, text, escapesExpanded), text),
-  );
-}
-
 /** Where the findings of one read are named: its file and line. */
 const placeLocator =
   ({ read, file, lineOf }: FilePlace): Locate =>
   (offset) =>
     `${file}:${lineOf(read.offsetIn(offset) ?? 0)}`;
-
-/**
- * What a joined Makefile finds in one read of the migrated file, with the old split reader for
- * every command: the shadow of ADR-048 step 4 compares it with `placeFindings`.
- */
-export function splitPlaceFindings(joined: JoinedMakefile, place: FilePlace): FileFindings {
-  const locate = placeLocator(place);
-  const own = joined.itemsOf(place.read.id);
-  const findings = splitFindings(joined, own, own.commands, locate);
-  return {
-    findings: findings.map((found) => placedIn(found, place.read.offsetIn)),
-    unread: unreadCallSteps(own.unreadCalls, locate),
-  };
-}
 
 /**
  * What a joined Makefile finds in one read of the migrated file: the findings of the commands

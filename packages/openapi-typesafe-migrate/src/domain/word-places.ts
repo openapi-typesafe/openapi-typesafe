@@ -26,10 +26,6 @@ export interface WordSpan {
   readonly written?: readonly number[];
 }
 
-/** The span of a word as written. */
-export const wordSpanOf = ({ start, end, written }: ShellWord): WordSpan =>
-  written === undefined ? { start, end } : { start, end, written };
-
 /** The offset in the file of the character at `index` of a word's raw text. */
 export const writtenOffset = (word: ShellWord, index: number): number =>
   word.written?.[index] ?? word.start + index;

@@ -1,4 +1,3 @@
-import type { Finding } from "./argument-findings.js";
 import { maskedExpansion } from "./expansion-masks.js";
 import type { TextRange } from "./make-line-text.js";
 import { referenceCloses } from "./make-reference-closes.js";
@@ -106,21 +105,4 @@ function expandedRanges(
 export function withExpandedEscapes(text: string, ranges: readonly TextRange[]): string {
   const sorted = [...ranges].sort((left, right) => left.start - right.start);
   return expandedRanges(text, 0, { start: 0, end: text.length }, sorted);
-}
-
-/**
- * A finding whose word starts after `$` that the expansion turned into blanks keeps them in its
- * span: the word as written starts at the run (`$$$$(B)openapi-typescript`, which eval leaves as
- * `  $$(B)openapi-typescript`). Round 7: a step named the read text, a part of the written word.
- */
-export function overExpandedEscapes(finding: Finding, text: string, expanded: string): Finding {
-  const span = finding.wordSpan;
-  if (span === undefined || span.written !== undefined) {
-    return finding;
-  }
-  let start = span.start;
-  while (start > 0 && expanded[start - 1] === BLANK && text[start - 1] === DOLLAR) {
-    start--;
-  }
-  return start === span.start ? finding : { ...finding, wordSpan: { ...span, start } };
 }

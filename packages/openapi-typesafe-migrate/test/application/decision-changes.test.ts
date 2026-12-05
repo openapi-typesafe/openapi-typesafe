@@ -23,7 +23,6 @@ import {
   KNOWN_REGRESSIONS,
   LAST_REFACTOR_STEP,
   REFACTOR_STEP_DONE,
-  UNVERIFIED_GAIN_STEP,
 } from "../support/known-regressions.js";
 import {
   caseKey,
@@ -210,9 +209,6 @@ describe("the decisions that differ from rc.16", () => {
 describe("the open entries of the refactor, which must all be closed at merge", () => {
   const open = [
     ...KNOWN_REGRESSIONS.map((entry) => [entry.name, entry.step] as const),
-    ...[...MAKE_UNVERIFIED_GAINS].map(
-      (key) => [`unverified ${key}`, UNVERIFIED_GAIN_STEP] as const,
-    ),
     ...KNOWN_OLD_READER_MISSES.map((entry) => [entry.rule, entry.step] as const),
   ];
 

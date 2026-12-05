@@ -1,7 +1,6 @@
 import type { CommandReader } from "./command-readers.js";
 import type { FileVariables, VariableProgramUse } from "./file-variables.js";
 import type { Change, ManualStep } from "./migration-findings.js";
-import { unmigratedWordFindings } from "./old-package-words.js";
 import { FLAG_RENAMES } from "./package-names.js";
 import type { ShellCommand, ShellWord } from "./shell-words.js";
 import type { TextEdit } from "./text-edits.js";
@@ -137,17 +136,4 @@ export function programArgumentFindings(
 export interface AppendedValue {
   readonly words: ShellCommand;
   readonly program: VariableProgramUse;
-}
-
-/** The findings of appended text, and of the words in it that name an old package otherwise. */
-export function appendedValueFindings(
-  { words, program }: AppendedValue,
-  locate: Locate,
-  variables: FileVariables,
-): Finding[] {
-  const place: ProgramPlace = { offset: words[0]?.start ?? 0, use: program };
-  const found =
-    program.program === "other" ? [] : programArgumentFindings(words, place, locate, variables);
-  const handled = new Set(found.map((finding) => finding.offset));
-  return [...found, ...unmigratedWordFindings(words, handled, locate)];
 }

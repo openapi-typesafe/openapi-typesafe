@@ -26,7 +26,7 @@ export interface RegressionWitness {
 export interface KnownRegression {
   readonly name: string;
   readonly rootCause: string;
-  readonly step: 4;
+  readonly step: 5;
   readonly kinds?: readonly (FuzzKind | "fixture")[];
   /** Whether the regression is about this change, by its words or lines. */
   readonly isAbout: (change: DecisionChange) => boolean;
@@ -34,14 +34,12 @@ export interface KnownRegression {
 }
 
 /**
- * The last step of ADR-048 that is done. Every list of open entries (known regressions, the
- * unverified gains of make-oracle-cases.ts, known misses and known gaps) holds only entries of a
- * later step, and at the last step (5) they are empty: that is the merge gate.
+ * The last step of ADR-048 that is done. Every list of open entries (known regressions and
+ * known misses) holds only entries of a later step, and at the last step (5) they are empty: that
+ * is the merge gate.
  */
 export const REFACTOR_STEP_DONE = 3;
 export const LAST_REFACTOR_STEP = 5;
-/** The step that closes an unverified gain: make AST reading decides it. */
-export const UNVERIFIED_GAIN_STEP = 4;
 
 /** Step 4 closed every known regression; the list stays for the ones a later step finds. */
 export const KNOWN_REGRESSIONS: readonly KnownRegression[] = [];
