@@ -130,3 +130,55 @@ describe("migrateProject and a program word that known values compose", () => {
     expect(result.words).toEqual(['"$A"typescript']);
   });
 });
+
+// Round 9 review of step 3: what `printf` or `echo -e` writes with escapes was unread, so a name
+// that only the escapes spell (`openapi-\x74ypescript`) was silent where a shell runs the text.
+/** What bash 5 writes for the writer before `| sh` on the first line of a script. */
+const writtenByBash = (bash: string, script: string): string =>
+  spawnSync(bash, ["-c", (script.split("\n")[0] ?? "").replace(/ \| sh$/, "")], {
+    encoding: "utf8",
+  }).stdout;
+
+describe("migrateProject and a name that printf or echo -e escapes write", () => {
+  it.for([
+    "printf 'npx openapi-\\x74ypescript a\\n' | sh\n",
+    "printf 'npx openapi-\\164ypescript a\\n' | sh\n",
+    "printf '%b\\n' 'npx openapi-\\x74ypescript a' | sh\n",
+    "echo -e 'npx openapi-\\x74ypescript a' | sh\n",
+    "echo -e 'npx openapi-\\0164ypescript a\\c' | sh\n",
+    "echo -e 'npx openapi-\\u0074ypescript a' | sh\n",
+  ])("migrateProject gives %j a step, as bash writes the name", async (text, context) => {
+    const bash = bash5For(context);
+
+    const result = await resultOf("gen.sh", text);
+
+    expect(result.words).toHaveLength(1);
+    expect(writtenByBash(bash, text)).toContain("npx openapi-typescript a");
+  });
+
+  it.for([
+    "echo -e 'x\\cnpx openapi-\\x74ypescript a' | sh\n",
+    "echo -e 'npx openapi-typescrip\\qt a' | sh\n",
+    "echo 'npx openapi-\\x74ypescript a' | sh\n",
+    "printf 'npx openapi-\\0164ypescript a\\n' | sh\n",
+  ])("migrateProject keeps %j quiet, as bash writes no such name", async (text, context) => {
+    const bash = bash5For(context);
+
+    const result = await resultOf("gen.sh", text);
+
+    expect(result.words).toEqual([]);
+    expect(writtenByBash(bash, text)).not.toContain("openapi-typescript");
+  });
+
+  it("migrateProject reads printf -v with an escape as the value it sets", async () => {
+    const result = await resultOf("gen.sh", "printf -v G 'openapi-\\x74ypescript'\nnpx \"$G\" a\n");
+
+    expect(result.words).toEqual(["'openapi-\\x74ypescript'"]);
+  });
+
+  it("migrateProject gives a step where a first-shell expansion sits among escapes", async () => {
+    const result = await resultOf("gen.sh", 'echo -e "npx openapi-$X\\x74 a" | sh\n');
+
+    expect(result.words).toHaveLength(1);
+  });
+});

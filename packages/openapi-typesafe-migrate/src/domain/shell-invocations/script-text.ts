@@ -181,27 +181,37 @@ export function joinedWords(text: string, words: readonly LexedWord[]): Expanded
  * or one character that the command writes itself for the Source at `span` (printf's `\n`).
  */
 export type WrittenPiece =
-  | { readonly kind: "word"; readonly word: LexedWord }
+  | { readonly kind: "word"; readonly word: LexedWord; readonly isEscaped?: boolean }
   | { readonly kind: "copy"; readonly span: Span }
   | { readonly kind: "char"; readonly char: string; readonly span: Span };
+
+/** A written text, and where the words whose escapes the command decodes (`%b`) are in it. */
+export interface WrittenText extends ExpandedText {
+  readonly escaped: readonly Span[];
+}
 
 /** The text that some pieces make, each word's expansions holes of it (`printf`'s output). */
 export function writtenText(
   text: string,
   from: number,
   pieces: readonly WrittenPiece[],
-): ExpandedText {
+): WrittenText {
   const expanding: ExpandingText = { builder: new DerivedTextBuilder(text, from), holes: [] };
+  const escaped: Span[] = [];
   for (const piece of pieces) {
     if (piece.kind === "word") {
+      const start = expanding.builder.length;
       copyUnquoted(expanding, text, piece.word.parts);
+      if (piece.isEscaped === true) {
+        escaped.push({ start, end: expanding.builder.length });
+      }
     } else if (piece.kind === "copy") {
       expanding.builder.copy(piece.span.start, piece.span.end);
     } else {
       expanding.builder.write(piece.char, piece.span.start, spanLength(piece.span));
     }
   }
-  return { derived: expanding.builder.build(), holes: expanding.holes };
+  return { derived: expanding.builder.build(), holes: expanding.holes, escaped };
 }
 
 /** The value of a word from `from` on, after quote removal. */

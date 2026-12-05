@@ -2,6 +2,8 @@ import type { LexedWord } from "../shell-lexer/word-parts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import { sourceOffset, sourceRange } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
+import { escapeAt } from "./backslash-escapes.js";
+import { decodedEscapes } from "./escaped-texts.js";
 import {
   derivedScript,
   type ExpandedText,
@@ -43,10 +45,17 @@ const BACKSLASH = "\\";
 const END_OF_OPTIONS = "--";
 const VARIABLE_OPTION = "-v";
 const PRINTF = "printf";
-/** The pieces of a printf format the tool models: `%s`, a `\n` or `\t`, and plain text. */
-const FORMAT_PIECE_RE = /%s|\\[nt]|[^%\\]+/y;
 const DIRECTIVE = "%s";
-const FORMAT_ESCAPES: Readonly<Record<string, string>> = { "\\n": "\n", "\\t": "\t" };
+/** `%b`: the argument is written with its escapes decoded, as `echo -e` decodes them. */
+const ESCAPED_DIRECTIVE = "%b";
+const DIRECTIVES: ReadonlySet<string> = new Set([DIRECTIVE, ESCAPED_DIRECTIVE]);
+const PERCENT = "%";
+const LITERAL_PERCENT = "%%";
+const NUL = "\u0000";
+/** Plain text of a format, up to its next directive or escape. */
+const FORMAT_TEXT_RE = /[^%\\]+/y;
+/** A blank or line break that an escape writes: it parts words as written ones do. */
+const WRITTEN_BLANK_RE = /^[ \t\n]$/;
 const BLANK_RE = /[ \t]/;
 /** `shopt -s xpg_echo`: bash's `echo` then reads escapes without `-e`. */
 const XPG_ECHO = "xpg_echo";
@@ -96,14 +105,18 @@ export function echoWritten(command: WritingCommand, program: number, isXpgEcho:
     word = words[first]?.value;
   }
   const values = words.slice(first);
-  const isEscaped = isEscaping && values.some((word) => word.value.includes(BACKSLASH));
-  if (isEscaped || OPTION_RE.test(values[0]?.value ?? "")) {
+  if (OPTION_RE.test(values[0]?.value ?? "")) {
     return [unreadOf(command)];
   }
   const written = lexed.slice(first);
-  return written.length === 0
-    ? []
-    : [modelled(command, joinedWords(command.script.text, written), written)];
+  if (written.length === 0) {
+    return [];
+  }
+  const joined = joinedWords(command.script.text, written);
+  const isEscaped = isEscaping && values.some((word) => word.value.includes(BACKSLASH));
+  const whole = { start: 0, end: joined.derived.text.length };
+  const text = isEscaped ? decodedEscapes(joined, [whole]) : joined;
+  return text === undefined ? [unreadOf(command)] : [modelled(command, text, written)];
 }
 
 /** Where the format of a printf is, after its options; undefined for an option it has not. */
@@ -127,28 +140,70 @@ export function writesVariable(words: ShellCommand, program: number): boolean {
   return words.slice(program + 1, format).some((word) => word.value === VARIABLE_OPTION);
 }
 
-/** A piece of a printf format: text from `start` to `end` of its value, `%s`, or an escape. */
-type FormatPiece = { readonly start: number; readonly end: number; readonly text: string };
+/**
+ * A piece of a printf format: text from `start` to `end` of its value, `%s`, or an escape or
+ * `%%` with the one character bash writes for it (`decoded`).
+ */
+type FormatPiece = {
+  readonly start: number;
+  readonly end: number;
+  readonly text: string;
+  readonly decoded?: string;
+};
+
+/**
+ * The piece of a format at `at`, or undefined for one the tool does not model: a directive but
+ * `%s`, or an escape that writes a NUL or more than one character.
+ */
+function formatPieceAt(format: string, at: number): FormatPiece | undefined {
+  if (format[at] === PERCENT) {
+    const text = format.slice(at, at + 2);
+    const decoded = text === LITERAL_PERCENT ? PERCENT : undefined;
+    return DIRECTIVES.has(text) || decoded !== undefined
+      ? { start: at, end: at + 2, text, ...(decoded === undefined ? {} : { decoded }) }
+      : undefined;
+  }
+  if (format[at] === BACKSLASH) {
+    const decodedEscape = escapeAt(format, at, "printf-format");
+    const text = format.slice(at, decodedEscape.next);
+    if (decodedEscape.text === text) {
+      return { start: at, end: decodedEscape.next, text };
+    }
+    const isOne = [...decodedEscape.text].length === 1 && decodedEscape.text.length === 1;
+    return isOne && decodedEscape.text !== NUL
+      ? { start: at, end: decodedEscape.next, text, decoded: decodedEscape.text }
+      : undefined;
+  }
+  FORMAT_TEXT_RE.lastIndex = at;
+  FORMAT_TEXT_RE.exec(format);
+  return {
+    start: at,
+    end: FORMAT_TEXT_RE.lastIndex,
+    text: format.slice(at, FORMAT_TEXT_RE.lastIndex),
+  };
+}
 
 /** The pieces of a format, or undefined for a directive or escape the tool does not model. */
 function formatPieces(format: string): FormatPiece[] | undefined {
   const pieces: FormatPiece[] = [];
-  FORMAT_PIECE_RE.lastIndex = 0;
-  while (FORMAT_PIECE_RE.lastIndex < format.length) {
-    const start = FORMAT_PIECE_RE.lastIndex;
-    const match = FORMAT_PIECE_RE.exec(format);
-    if (match === null) {
+  for (let at = 0; at < format.length; ) {
+    const piece = formatPieceAt(format, at);
+    if (piece === undefined) {
       return undefined;
     }
-    pieces.push({ start, end: FORMAT_PIECE_RE.lastIndex, text: match[0] });
+    pieces.push(piece);
+    at = piece.end;
   }
   return pieces;
 }
 
 /** Whether a piece next to a `%s` keeps its value a word of its own: a blank, or nothing. */
 function isSeparator(piece: FormatPiece | undefined, isBefore: boolean): boolean {
-  if (piece === undefined || FORMAT_ESCAPES[piece.text] !== undefined) {
+  if (piece === undefined) {
     return true;
+  }
+  if (piece.decoded !== undefined) {
+    return WRITTEN_BLANK_RE.test(piece.decoded);
   }
   const char = isBefore ? piece.text.at(-1) : piece.text[0];
   return BLANK_RE.test(char ?? "");
@@ -162,7 +217,7 @@ function isSeparator(piece: FormatPiece | undefined, isBefore: boolean): boolean
 function isWordAligned(pieces: readonly FormatPiece[], isRepeated: boolean): boolean {
   const [first, last] = [pieces[0], pieces.at(-1)];
   return pieces.every((piece, index) => {
-    if (piece.text !== DIRECTIVE) {
+    if (!DIRECTIVES.has(piece.text)) {
       return true;
     }
     const before = index > 0 ? pieces[index - 1] : isRepeated ? last : undefined;
@@ -177,13 +232,13 @@ function formatWritten(
   piece: FormatPiece,
   next: () => LexedWord | undefined,
 ): WrittenPiece[] {
-  if (piece.text === DIRECTIVE) {
+  if (DIRECTIVES.has(piece.text)) {
     const word = next();
-    return word === undefined ? [] : [{ kind: "word", word }];
+    const isEscaped = piece.text === ESCAPED_DIRECTIVE;
+    return word === undefined ? [] : [{ kind: "word", word, isEscaped }];
   }
-  const escaped = FORMAT_ESCAPES[piece.text];
-  if (escaped !== undefined) {
-    return [{ kind: "char", char: escaped, span: sourceRange(map, piece) }];
+  if (piece.decoded !== undefined) {
+    return [{ kind: "char", char: piece.decoded, span: sourceRange(map, piece) }];
   }
   return Array.from({ length: piece.end - piece.start }, (_, index) => {
     const at = sourceOffset(map, piece.start + index);
@@ -205,7 +260,7 @@ export function printfWritten(command: WritingCommand, program: number): Written
   const value = expandedParts(script.text, format.parts, format.span.start);
   const pieces = formatPieces(value.derived.text);
   const values = lexed.slice(index + 1);
-  const count = pieces?.filter((piece) => piece.text === DIRECTIVE).length ?? 0;
+  const count = pieces?.filter((piece) => DIRECTIVES.has(piece.text)).length ?? 0;
   const groups = count === 0 ? 1 : Math.max(1, Math.ceil(values.length / count));
   if (pieces === undefined || value.holes.length > 0 || !isWordAligned(pieces, groups > 1)) {
     return [unreadOf(command)];
@@ -216,7 +271,11 @@ export function printfWritten(command: WritingCommand, program: number): Written
     pieces.flatMap((piece) => formatWritten(value.derived.map, piece, next)),
   ).flat();
   const from = format.span.start;
-  return [modelled(command, writtenText(script.text, from, written), [format, ...values])];
+  const text = writtenText(script.text, from, written);
+  const decoded = text.escaped.length === 0 ? text : decodedEscapes(text, text.escaped);
+  return decoded === undefined
+    ? [unreadOf(command)]
+    : [modelled(command, decoded, [format, ...values])];
 }
 
 /**
