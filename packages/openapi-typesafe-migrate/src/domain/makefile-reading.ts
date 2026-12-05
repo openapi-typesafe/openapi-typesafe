@@ -15,7 +15,7 @@ import {
 import { allLines, makeFile } from "./make-file-lines.js";
 import type { MakefileSource } from "./make-includes.js";
 import type { MakeAssignment } from "./make-lines.js";
-import type { MakeReading } from "./make-programs.js";
+import { type MakeReading, valueReach } from "./make-programs.js";
 import { itemsByRead, type ReadItems } from "./make-read-items.js";
 import { appendedReads, commandReads, shellCallReads } from "./make-scripts/command-reads.js";
 import type { MakeEvaluation } from "./make-scripts/evaluated-text.js";
@@ -128,6 +128,7 @@ function makeReading(source: MakefileSource): ReadMakefile {
     text,
     lines,
     assignments,
+    reach: valueReach(assignments),
     pieces,
     words,
     values,

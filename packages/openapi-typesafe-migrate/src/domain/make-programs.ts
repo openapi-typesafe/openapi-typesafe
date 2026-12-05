@@ -50,6 +50,8 @@ export interface MakeReading {
   readonly text: string;
   readonly lines: MakeLines;
   readonly assignments: readonly MakeAssignment[];
+  /** The furthest value end up to each assignment (`valueReach`). */
+  readonly reach: readonly number[];
   /** The commands that start in the value of each assignment, by its index, in order. */
   readonly pieces: ReadonlyMap<number, readonly ShellCommand[]>;
   /**
@@ -245,11 +247,50 @@ export const alternativesProgramOf = (
     alternatives.map((chain) => chainProgram(chain, reading, deferred, new Set(visiting))),
   );
 
-/** The index of the innermost assignment whose value holds `offset`, or -1. */
-const assignmentAt = (reading: MakeReading, offset: number): number =>
-  reading.assignments.findLastIndex(
-    ({ valueStart, valueEnd }) => valueStart <= offset && offset < valueEnd,
-  );
+/**
+ * The furthest value end of the assignments up to each index: the assignments are in order of
+ * their starts, and a value holds those that eval text in it defines, so an assignment before
+ * index `i` can hold an offset only while this reach is past it.
+ */
+export function valueReach(assignments: readonly MakeAssignment[]): number[] {
+  let reach = -1;
+  return assignments.map(({ valueEnd }) => {
+    reach = Math.max(reach, valueEnd);
+    return reach;
+  });
+}
+
+/** The index of the last assignment whose value starts at or before `offset`, or -1. */
+function lastStartedAt(assignments: readonly MakeAssignment[], offset: number): number {
+  let low = 0;
+  let high = assignments.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((assignments[middle] as MakeAssignment).valueStart <= offset) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low - 1;
+}
+
+/**
+ * The index of the innermost assignment whose value holds `offset`, or -1: a binary search, then
+ * a walk back that the reach stops as soon as no earlier value can hold it. A filter over all
+ * assignments at each offset would make the work grow with the square of the file.
+ */
+function assignmentAt({ assignments, reach }: MakeReading, offset: number): number {
+  for (let index = lastStartedAt(assignments, offset); index >= 0; index--) {
+    if ((reach[index] as number) <= offset) {
+      return -1;
+    }
+    if (offset < (assignments[index] as MakeAssignment).valueEnd) {
+      return index;
+    }
+  }
+  return -1;
+}
 
 /**
  * The values of the variables where `offset` is: in a recipe, those of its targets; in the value
