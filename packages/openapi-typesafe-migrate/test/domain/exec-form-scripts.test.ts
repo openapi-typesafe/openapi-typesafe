@@ -77,22 +77,32 @@ describe("execFormScript", () => {
 
 describe("encodedWord and joinedCharacters", () => {
   it("encodedWord writes an empty value as two quotes at its place", () => {
-    expect(encodedWord({ text: "", offsets: [] }, 7)).toEqual({ text: "''", offsets: [7, 7] });
+    expect(encodedWord({ text: "", offsets: [], ends: [] }, 7)).toEqual({
+      text: "''",
+      offsets: [7, 7],
+      ends: [8, 8],
+    });
   });
 
   it("joinedCharacters places the blank before a part where that part starts", () => {
     const joined = joinedCharacters([
-      { text: "a", offsets: [0] },
-      { text: "b", offsets: [5] },
+      { text: "a", offsets: [0], ends: [1] },
+      { text: "b", offsets: [5], ends: [6] },
     ]);
 
-    expect(joined).toEqual({ text: "a b", offsets: [0, 5, 5] });
+    expect(joined).toEqual({ text: "a b", offsets: [0, 5, 5], ends: [1, 6, 6] });
   });
 });
 
 describe("splitWordsCharacters", () => {
   const split = (text: string): string[] =>
-    wordsOf(splitWordsCharacters({ text, offsets: Array.from(text, (_, index) => index) }).text);
+    wordsOf(
+      splitWordsCharacters({
+        text,
+        offsets: Array.from(text, (_, index) => index),
+        ends: Array.from(text, (_, index) => index + 1),
+      }).text,
+    );
 
   it.each([
     ["openapi-typescript a.yaml ; -it", ["openapi-typescript", "a.yaml", ";", "-it"]],
