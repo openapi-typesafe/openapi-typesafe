@@ -24,20 +24,24 @@ describe("wrappedProgramWords", () => {
   });
 });
 
+/** `${K:-typescript}` and `${P:-openapi-}`: parameter defaults that complete half of the name. */
+const TAIL = ["$", "{K:-typescript}"].join("");
+const HEAD = ["$", "{P:-openapi-}"].join("");
+
 describe("scriptFindings and a half of the name a wrapped program may run", () => {
   it.each([
-    ["chronic npx openapi-${K:-typescript} a.yaml -it", "openapi-${K:-typescript}"],
+    [`chronic npx openapi-${TAIL} a.yaml -it`, `openapi-${TAIL}`],
     [
-      "chronic npx ./node_modules/.bin/openapi-${K:-typescript} a.yaml",
-      "./node_modules/.bin/openapi-${K:-typescript}",
+      `chronic npx ./node_modules/.bin/openapi-${TAIL} a.yaml`,
+      `./node_modules/.bin/openapi-${TAIL}`,
     ],
-    ["chronic npx ${P:-openapi-}typescript a.yaml -it", "${P:-openapi-}typescript"],
+    [`chronic npx ${HEAD}typescript a.yaml -it`, `${HEAD}typescript`],
   ])("scriptFindings gives a step for %s", (line, word) => {
     expect(stepWords(line)).toEqual([word]);
   });
 
-  it("scriptFindings leaves the text a writer writes: echo npx openapi-${K:-typescript}", () => {
-    expect(stepWords("echo npx openapi-${K:-typescript}")).toEqual([]);
+  it("scriptFindings leaves the text a writer writes: echo npx and half of the name", () => {
+    expect(stepWords(`echo npx openapi-${TAIL}`)).toEqual([]);
   });
 });
 

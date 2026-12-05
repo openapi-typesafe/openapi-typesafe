@@ -118,7 +118,7 @@ function includedTexts(include: MakeInclude, context: SpliceContext) {
   return isOrderFree ? read : undefined;
 }
 
-/** Put the parts of the text of `origin` (`""`: the Makefile) and its read includes in `context`. */
+/** Put the parts of the text of `origin` (`""`: the Makefile) and its includes in `context`. */
 function spliceParts(written: string, context: SpliceContext, origin: string): void {
   const { text, writtenOffset } = makeText(written);
   const read = origin === "" ? 0 : ++context.reads.count;
