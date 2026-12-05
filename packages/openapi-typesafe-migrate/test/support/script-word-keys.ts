@@ -89,13 +89,15 @@ export const hasQuoteInSingleQuotes = (text: string): boolean =>
 /**
  * Whether a lost name has a `$` that quotes or an escape keep literal in its shell text: a step
  * word of rc.16 with `\\$`, or a quoted generator word with a `$` in it (the key of the rule that
- * quotes keep a `$` literal, for scripts and recipes alike).
+ * quotes keep a `$` literal, for scripts and recipes alike). The scripts of a fuzz case are its
+ * shell texts (the `RUN` lines of a Dockerfile), which the file's text is not.
  */
 export const keepsDollarLiteral = (change: {
   readonly new: string;
   readonly oldWords: readonly string[];
   readonly text: string;
+  readonly scripts?: readonly string[] | undefined;
 }): boolean =>
   change.new === "nothing" &&
   (change.oldWords.some((word) => LITERAL_DOLLAR_RE.test(word)) ||
-    hasLiteralQuotedExpansion(change.text));
+    [change.text, ...(change.scripts ?? [])].some(hasLiteralQuotedExpansion));
