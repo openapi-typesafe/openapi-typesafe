@@ -37,9 +37,11 @@ export function allLines({ text, fileStarts }: MakefileText): AllLines {
     (left, right) => left.start - right.start,
   );
   const hidden = [...lines.hidden, ...evaluated.lines.hidden];
+  // Eval text nested deeper than the tool reads is uncertain: a step for each old name in it.
+  const uncertain = [...lines.uncertain, ...evaluated.unread];
   const { calls, expanded } = evaluated;
   return {
-    lines: { ...lines, assignments, hidden },
+    lines: { ...lines, assignments, hidden, uncertain },
     plain,
     calls,
     expanded,

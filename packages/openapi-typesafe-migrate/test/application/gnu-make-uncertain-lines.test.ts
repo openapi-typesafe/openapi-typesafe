@@ -5,8 +5,9 @@ import { MAKE, makeDryRun, migratedMakefile } from "../support/gnu-make.js";
  * Lines that are no rule as written. An earlier version passed over them in silence: a rule
  * head that only an expansion makes (`$(call head,gen)`) left its recipe unread, and a file make
  * stops on ("missing separator", "recipe commences before first target") kept the old name with
- * no word to the user. Here GNU make (`make -n`) runs or stops on each Makefile, and the tool
- * must give a manual step for the generator in it and never edit it.
+ * no word to the user, and so did eval text nested deeper than the tool reads. Here GNU make
+ * (`make -n`) runs or stops on each Makefile, and the tool must give a manual step for the
+ * generator in it and never edit it.
  */
 
 const GENERATOR = "npx openapi-typescript a.yaml -it";
@@ -22,6 +23,8 @@ const CASES: readonly (readonly [string, string])[] = [
   ["a recipe before a rule", `\t${GENERATOR}\ngen:\n\techo a\n`],
   ["a recipe after vpath", `gen:\n\techo a\nvpath %.c a:b\n\t${GENERATOR}\n`],
   ["a line with no separator", `gen:\n\techo a\n${GENERATOR}\n`],
+  // The tool reads 16 levels of eval: the text of a call deeper than that is not read.
+  ["eval 18 levels deep", `${"$(eval ".repeat(18)}gen: ; ${GENERATOR}${")".repeat(18)}\n`],
 ];
 
 describe.skipIf(MAKE === undefined)("migrateProject and lines that are no rule as written", () => {
