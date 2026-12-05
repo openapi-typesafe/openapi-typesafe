@@ -40,8 +40,10 @@ import {
 } from "./make-variables.js";
 import type { FileFindings } from "./makefile-reads.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
-import type { ShellCommand } from "./shell-words.js";
+import type { ShellCommand } from "./shell-word-parts.js";
+import type { Span } from "./source/span.js";
 import type { TextEdit } from "./text-edits.js";
+import type { WordSpan } from "./word-places.js";
 
 /**
  * Makefiles. Make expands its variables before a recipe line reaches the shell, so a variable can
@@ -169,13 +171,29 @@ function writtenCommands(reading: ReadMakefile, parts: readonly number[]): Shell
   ];
 }
 
-/** An edit of the joined text as an edit of one read file, or undefined for another file. */
-function placedEdit(edit: TextEdit, offsetIn: OffsetIn): TextEdit | undefined {
-  const start = offsetIn(edit.start);
-  const last = offsetIn(Math.max(edit.start, edit.end - 1));
+/** A span of the joined text as a span of one read file, or undefined for another file. */
+function placedSpan(span: Span, offsetIn: OffsetIn): Span | undefined {
+  const start = offsetIn(span.start);
+  const last = offsetIn(Math.max(span.start, span.end - 1));
   return start === undefined || last === undefined
     ? undefined
-    : { start, end: edit.end > edit.start ? last + 1 : start, text: edit.text };
+    : { start, end: span.end > span.start ? last + 1 : start };
+}
+
+/** An edit of the joined text as an edit of one read file, or undefined for another file. */
+function placedEdit(edit: TextEdit, offsetIn: OffsetIn): TextEdit | undefined {
+  const span = placedSpan(edit, offsetIn);
+  return span === undefined ? undefined : { ...span, text: edit.text };
+}
+
+/** Where a step word of the joined text is written in one read file, or undefined. */
+function placedWordSpan(wordSpan: WordSpan, offsetIn: OffsetIn): WordSpan | undefined {
+  const span = placedSpan(wordSpan, offsetIn);
+  const written = wordSpan.written?.map(offsetIn);
+  if (span === undefined || written?.includes(undefined)) {
+    return undefined;
+  }
+  return written === undefined ? span : { ...span, written: written as number[] };
 }
 
 /**
@@ -262,10 +280,16 @@ export interface FilePlace {
 
 /** A finding of the joined text placed in one read of the migrated file. */
 function placedIn(found: Finding, offsetIn: OffsetIn): Finding {
-  const { edit, ...finding } = found;
+  const { edit, wordSpan, ...finding } = found;
   const placed = edit === undefined ? undefined : placedEdit(edit, offsetIn);
+  const word = wordSpan === undefined ? undefined : placedWordSpan(wordSpan, offsetIn);
   const offset = offsetIn(finding.offset) ?? 0;
-  return placed === undefined ? { ...finding, offset } : { ...finding, offset, edit: placed };
+  return {
+    ...finding,
+    offset,
+    ...(placed === undefined ? {} : { edit: placed }),
+    ...(word === undefined ? {} : { wordSpan: word }),
+  };
 }
 
 /** Where the findings of one read are named: its file and line. */

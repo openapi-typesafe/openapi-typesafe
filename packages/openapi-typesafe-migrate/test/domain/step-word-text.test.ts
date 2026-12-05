@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { EXPANSION_MASK } from "../../src/domain/expansion-masks.js";
-import { oldPackageMention } from "../../src/domain/ignored-sources.js";
+import { oldPackageMention } from "../../src/domain/ignored-makefiles.js";
 import { migrateJustfile } from "../../src/domain/justfile-migration.js";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
@@ -331,6 +330,8 @@ const LINE_FORMS = (word: string): string[] => [
   `npx ${word} a.yaml -it`,
 ];
 /** What a masked text leaks: the mask character, or the `$_` and `_____` of an older mask. */
+/** The character the deleted expansion masks wrote (ADR-048 step 5), and the older masks. */
+const EXPANSION_MASK = "\uE000";
 const MASK_LEAK_RE = new RegExp(`${EXPANSION_MASK}|\\$_|_{5}`);
 
 describe("the steps of every reader name no masked text", () => {

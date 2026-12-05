@@ -1,4 +1,5 @@
-import { type IgnoredSource, oldPackageMention } from "../domain/ignored-sources.js";
+import { oldPackageMention } from "../domain/ignored-makefiles.js";
+import type { IgnoredSource } from "../domain/ignored-sources.js";
 import type { MakefileSource } from "../domain/make-includes.js";
 import type { FolderListing } from "../domain/make-wildcards.js";
 import { forEachBounded } from "./bounded-tasks.js";

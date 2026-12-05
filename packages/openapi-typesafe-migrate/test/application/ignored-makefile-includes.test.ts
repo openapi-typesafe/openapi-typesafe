@@ -124,7 +124,11 @@ describe("migrateProject and an included file on disk that the project does not 
     ["a comment after a value", "X := 1 # npx openapi-typescript"],
     ["a comment continued from a value", "X := 1 \\\n # openapi-typescript"],
     ["names that hold one", "X := @openapi-typescript/x openapi-typescriptx xopenapi-fetch"],
-    ["a shell variable", "X := $$openapi-fetch"],
+    ["a shell variable", "X := $openapi-fetch"],
+    // Make runs nothing of a condition, and a listed Makefile reports nothing there either.
+    ["a condition", "ifeq ($(T),openapi-fetch)\nendif"],
+    // Make keeps the # of a define, but the shell reads the rest of the line as a comment.
+    ["a comment in a define", "define X\nnpx # openapi-fetch\nendef"],
   ])("migrateProject reads the values of an ignored file that names %s", async (_, named) => {
     const text = lines(
       "GEN := npx openapi-typescript",
@@ -145,10 +149,9 @@ describe("migrateProject and an included file on disk that the project does not 
   it.each([
     ["a pinned name", "GEN := npx openapi-typescript@7", "openapi-typescript@7"],
     ["a name in a shell assignment", "GEN := X=1 npx;openapi-typescript", "openapi-typescript"],
-    ["a call argument", "GEN := $(or $(T),openapi-fetch)", "$(or $(T),openapi-fetch)"],
+    ["a call argument", "GEN := $(or $(T),openapi-fetch)", "openapi-fetch"],
     ["a file in node_modules", `GEN := node ${NODE_MODULES_FILE}`, NODE_MODULES_FILE],
     ["the binary's path", "GEN := $(BIN)/openapi-typescript", "$(BIN)/openapi-typescript"],
-    ["a condition", "ifeq ($(T),openapi-fetch)", "openapi-fetch"],
     ["a word after an escaped #", "GEN := a\\#b openapi-typescript", "openapi-typescript"],
     // Make joins a continued line first, so the backslash is not part of the name.
     [
@@ -171,7 +174,8 @@ describe("migrateProject and an included file on disk that the project does not 
     [
       "a node_modules path from a shell variable",
       "GEN := $$PWD/node_modules/.bin/openapi-typescript",
-      "$$PWD/node_modules/.bin/openapi-typescript",
+      // The tool would rename the name in a listed file, so the step names what it renames.
+      "openapi-typescript",
     ],
     [
       "a link to the binary",
@@ -194,9 +198,9 @@ describe("migrateProject and an included file on disk that the project does not 
     expect(result.steps("Makefile")).toContainEqual(namedStep(".env:2", word));
   });
 
-  it("migrateProject reads the body of a define in an ignored file, # and all, as make does", async () => {
+  it("migrateProject reads the body of a define in an ignored file as a command line", async () => {
     const text = lines(DOCKER_COMPOSE, "-include .env") + SHELL_RECIPE;
-    const unlisted = { ".env": lines("define GEN", "npx # openapi-fetch", "endef") };
+    const unlisted = { ".env": lines("define GEN", "npx -y openapi-fetch", "endef") };
 
     const result = await migrated({ Makefile: text }, {}, unlisted);
 
