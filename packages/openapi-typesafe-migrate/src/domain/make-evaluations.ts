@@ -176,7 +176,11 @@ function nestedCalls(text: string, ranges: readonly TextRange[]): NestedCalls {
   for (let depth = 0; depth < MAX_EVAL_NESTING && level.length > 0; depth++) {
     level = level.flatMap((outer) => innerLevels(text, outer, found));
   }
-  found.unread.push(...level.map(({ range }) => range));
+  // The texts of the last level are read; the eval calls in them are not.
+  const past: NestedCalls = { calls: [], expanded: [], unread: [] };
+  found.unread.push(
+    ...level.flatMap((outer) => innerLevels(text, outer, past)).map(({ range }) => range),
+  );
   return found;
 }
 

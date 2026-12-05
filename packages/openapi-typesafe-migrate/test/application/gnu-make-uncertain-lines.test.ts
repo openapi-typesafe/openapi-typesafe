@@ -99,6 +99,27 @@ describe.skipIf(MAKE === undefined)("migrateProject and the shapes of uncertain 
   });
 });
 
+/**
+ * The levels of eval the tool reads end at a boundary, where one span must get one outcome: the
+ * text of the last level read is read and renamed, and only the calls inside it are uncertain.
+ * An earlier version also took the last level's text as uncertain: a rename and a step at once.
+ */
+describe.skipIf(MAKE === undefined)("migrateProject and the last level of eval it reads", () => {
+  it.each([16, 17])(
+    "migrateProject renames the generator %i levels of eval deep",
+    async (depth) => {
+      const text = `${"$(eval ".repeat(depth)}gen: ; ${GENERATOR}${")".repeat(depth)}\n`;
+
+      const run = makeDryRun(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
+      const migrated = await migratedMakefile({ Makefile: text }, {});
+
+      expect(run.stdout).toContain(GENERATOR);
+      expect(migrated.text).toContain(`${RENAMED} a.yaml --immutable`);
+      expect(migrated.steps).toEqual([]);
+    },
+  );
+});
+
 /** An eval value read as make leaves it: the step names the whole word the Makefile writes. */
 describe.skipIf(MAKE === undefined)("migrateProject and a word of an eval value", () => {
   it("migrateProject names openapi-typescript$$$$(V) of an eval value whole", async () => {
