@@ -20,7 +20,7 @@ import {
   type MakeEvaluation,
   uniqueRanges,
 } from "./evaluated-text.js";
-import { includedConfig } from "./included-config.js";
+import { type IncludedConfig, includedConfig } from "./included-config.js";
 import { type MakeText, makeText } from "./make-text.js";
 import { type RecipeMode, recipeScript } from "./recipe-scripts.js";
 
@@ -101,7 +101,7 @@ function rulesReads(make: MakeText, rules: readonly MakeRule[], context: ReadCon
         read: {
           script: { ...script, map },
           variablesIn,
-          isReadAsConfig: includedConfig(rule.targets, context.included),
+          isReadAsConfig: context.included(rule.targets),
         },
         start: sourceOffset(context.map, first.start),
         end: sourceEnd(context.map, last.end),
@@ -117,8 +117,8 @@ interface ReadContext {
   readonly map: SourceMap;
   readonly words: MakeWordVariables;
   readonly isEvaluated: boolean;
-  /** The files the Makefile includes, as written from its folder (included-config.ts). */
-  readonly included: ReadonlySet<string>;
+  /** What the recipes of each rule write that make reads as lines (included-config.ts). */
+  readonly included: IncludedConfig;
 }
 
 /**
@@ -159,7 +159,7 @@ export function recipeReads(
     map: identityMap({ start: 0, end: text.length }),
     words,
     isEvaluated: false,
-    included: files.included ?? new Set(),
+    included: includedConfig(files.included ?? new Set()),
   };
   return [
     ...rulesReads(makeText(text), lines.rules, context),

@@ -25,16 +25,21 @@ const DOLLAR = "$";
 /** The ways a recipe names the target it makes. */
 const TARGET_REFERENCES: readonly string[] = [`${DOLLAR}@`, `${DOLLAR}(@)`, `${DOLLAR}{@}`];
 
+const TARGET_KEYS: ReadonlySet<string> = new Set(TARGET_REFERENCES.map(fileKey));
+
+/** Whether the recipe of a rule with some targets writes a file key make reads as lines. */
+export type IncludedConfig = (targets: readonly string[]) => (key: string) => boolean;
+
 /**
- * Whether the recipe of a rule with `targets` writes a file key that make reads as Makefile
- * lines; `included` holds the paths of the included files as written from the Makefile's folder.
+ * The file keys that the recipes of a Makefile write and make reads as Makefile lines, by the
+ * targets of each rule; `included` holds the paths of the included files as written from the
+ * Makefile's folder. The keys are built once, so a Makefile with many rules and includes is
+ * read in linear work.
  */
-export function includedConfig(
-  targets: readonly string[],
-  included: ReadonlySet<string>,
-): (key: string) => boolean {
-  const isMade = targets.some((target) => included.has(target));
-  const names = [...included, ...(isMade ? TARGET_REFERENCES : [])];
-  const keys = new Set(names.map(fileKey));
-  return (key) => keys.has(key);
+export function includedConfig(included: ReadonlySet<string>): IncludedConfig {
+  const keys = new Set([...included].map(fileKey));
+  const isIncluded = (key: string): boolean => keys.has(key);
+  const isIncludedOrTarget = (key: string): boolean => keys.has(key) || TARGET_KEYS.has(key);
+  return (targets) =>
+    targets.some((target) => included.has(target)) ? isIncludedOrTarget : isIncluded;
 }
