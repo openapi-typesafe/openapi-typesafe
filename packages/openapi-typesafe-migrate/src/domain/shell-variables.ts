@@ -119,6 +119,7 @@ export function shellVariables(
     parts.set(name, named);
   }
   const values = new Map([...parts].map(([name, named]) => [name, named.join(" ")]));
+  const single = singleValues(definitions);
   const programs = variablePrograms(
     definitions.flatMap((definition) => programDefinitions(definition, reader)),
   );
@@ -135,7 +136,33 @@ export function shellVariables(
       const value = name === undefined ? undefined : values.get(name);
       return value === undefined ? undefined : { written: word.raw, value, reader };
     },
+    singleValueAt: (word) => {
+      const name = nameAt(word);
+      return name === undefined ? undefined : single.get(name);
+    },
   };
+}
+
+/** An expansion or a command substitution in a value: its text is not known here. */
+const EXPANDING_RE = /[$`]/;
+
+/**
+ * The names that exactly one definition sets, to text with no expansion: the one value each
+ * can have. A name set twice, appended to, or set from outside may have any value.
+ */
+function singleValues(definitions: readonly VariableDefinition[]): Map<string, string> {
+  const counts = new Map<string, number>();
+  for (const { name } of definitions) {
+    counts.set(name, (counts.get(name) ?? 0) + 1);
+  }
+  const plain = definitions.filter(
+    (definition) =>
+      counts.get(definition.name) === 1 &&
+      definition.isAppended !== true &&
+      definition.isAfterOutside !== true &&
+      !EXPANDING_RE.test(definition.value),
+  );
+  return new Map(plain.map(({ name, value }) => [name, value]));
 }
 
 /** What two answers for one program word say together: one program, or not only the generator. */
@@ -195,6 +222,13 @@ export function withShellAssignments(
     programAt: (program) => combinedUse(own.programAt(program), file.programAt(program)),
     referenceAt: (word) => own.referenceAt(word) ?? file.referenceAt(word),
     holeValuesAt: (word) => file.holeValuesAt?.(word),
+    // A name that both the text and the file set has more than one value.
+    singleValueAt: (word) =>
+      file.referenceAt(word) === undefined
+        ? own.singleValueAt?.(word)
+        : own.referenceAt(word) === undefined
+          ? file.singleValueAt?.(word)
+          : undefined,
   };
 }
 
@@ -245,6 +279,7 @@ export function withWordExpansions(variables: FileVariables, reader: CommandRead
       variables.programAt(program) ?? expansionUse(program, variables, reader),
     referenceAt: (word) => variables.referenceAt(word),
     holeValuesAt: (word) => variables.holeValuesAt?.(word),
+    singleValueAt: (word) => variables.singleValueAt?.(word),
   };
 }
 
@@ -272,5 +307,6 @@ export function withUnreadVariables(variables: FileVariables): FileVariables {
         : undefined),
     referenceAt: (word) => variables.referenceAt(word),
     holeValuesAt: (word) => variables.holeValuesAt?.(word),
+    singleValueAt: (word) => variables.singleValueAt?.(word),
   };
 }

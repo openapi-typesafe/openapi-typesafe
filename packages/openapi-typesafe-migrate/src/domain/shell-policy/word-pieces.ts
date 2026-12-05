@@ -3,6 +3,7 @@ import { packageReference } from "../old-package-words.js";
 import { GENERATOR_COMMAND, PACKAGE_RENAMES } from "../package-names.js";
 import { decodeAnsiC } from "../shell-lexer/ansi-c.js";
 import type { SingleQuotedPart, WordPart } from "../shell-lexer/word-parts.js";
+import type { Span } from "../source/span.js";
 
 /**
  * A word as the policy of ADR-048 reads it: the text the shell keeps of its quotes and escapes,
@@ -12,7 +13,7 @@ import type { SingleQuotedPart, WordPart } from "../shell-lexer/word-parts.js";
 
 export type WordPiece =
   | { readonly kind: "text"; readonly text: string }
-  | { readonly kind: "expansion" };
+  | { readonly kind: "expansion"; readonly span?: Span };
 
 const BACKSLASH = "\\";
 const BACKSLASH_WIDTH = BACKSLASH.length;
@@ -74,7 +75,7 @@ export function wordPieces(
       case "double-quoted":
         return wordPieces(text, part.parts, from, isWindowsPath);
       default:
-        return [{ kind: "expansion" }];
+        return [{ kind: "expansion", span: part.span }];
     }
   });
 }

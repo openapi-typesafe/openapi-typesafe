@@ -1,5 +1,7 @@
+import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { mayNameGenerator } from "../../src/domain/package-names.js";
+import { bash5For } from "../support/bash-oracle.js";
 import { fileResult } from "../support/shell-fuzz-tool.js";
 
 /**
@@ -76,5 +78,55 @@ describe("migrateProject and a name written with escapes", () => {
     const result = await resultOf(".github/workflows/gen.yml", text);
 
     expect(result.words).toEqual(["openapi-\\x74ypescript"]);
+  });
+});
+
+// Round 9 review of step 3: a program word that only expansions make (`"$A$B"`) held no half of
+// the name, so it was silent where the script sets each expansion to one plain value.
+/** What bash 5 makes of the program word of the last line of a script. */
+function bashProgramWord(bash: string, script: string): string {
+  const lines = script.trimEnd().split("\n");
+  const word = (lines.at(-1) ?? "").split(" ")[1] ?? "";
+  const shown = [...lines.slice(0, -1), `printf %s ${word}`].join("\n");
+  return spawnSync(bash, ["-c", shown], { encoding: "utf8" }).stdout;
+}
+
+describe("migrateProject and a program word that known values compose", () => {
+  const BRACED_B = ["$", "{B}"].join("");
+  it.for([
+    [`A=openapi-\nB=typescript\nnpx "$A$B" a.yaml\n`, '"$A$B"', ""],
+    [
+      `A=openapi-\nB=typescript\nnpx "${BRACED_A}${BRACED_B}" a.yaml\n`,
+      `"${BRACED_A}${BRACED_B}"`,
+      "",
+    ],
+    [`A='openapi-'\nnpx "$A"typescript@7 a.yaml\n`, '"$A"typescript@7', ""],
+    // B has no value in the file, so it may be any text, `typescript` too.
+    [`A=openapi-\nnpx "$A$B" a.yaml\n`, '"$A$B"', "B=typescript\n"],
+  ] as const)(
+    "migrateProject gives %j a step, and bash runs the generator",
+    async ([text, word, setting], context) => {
+      const bash = bash5For(context);
+
+      const result = await resultOf("gen.sh", text);
+
+      expect(result.words).toEqual([word]);
+      expect(bashProgramWord(bash, `${setting}${text}`)).toMatch(/^openapi-typescript/);
+    },
+  );
+
+  it.for([`A=openapi-\nB=fetch\nnpx "$A$B" a.yaml\n`, `A=foo-\nB=typescript\nnpx "$A$B" a.yaml\n`])(
+    "migrateProject keeps %j quiet: its values spell another name",
+    async (text) => {
+      const result = await resultOf("gen.sh", text);
+
+      expect(result.words).toEqual([]);
+    },
+  );
+
+  it("migrateProject gives a step where one of two values may spell the name", async () => {
+    const result = await resultOf("gen.sh", `A=foo-\nA=openapi-\nnpx "$A"typescript a\n`);
+
+    expect(result.words).toEqual(['"$A"typescript']);
   });
 });

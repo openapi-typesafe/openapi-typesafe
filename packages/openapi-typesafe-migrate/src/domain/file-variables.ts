@@ -73,6 +73,11 @@ export interface FileVariables {
    * matrix), or undefined when no hole of the word has known values.
    */
   holeValuesAt?(word: ShellWord): readonly string[] | undefined;
+  /**
+   * The one value of the variable that a word expands as a whole, when exactly one definition
+   * of the file sets it, to plain text; else undefined, and the value may be any text.
+   */
+  singleValueAt?(word: ShellWord): string | undefined;
 }
 
 export const NO_VARIABLES: FileVariables = {

@@ -29,7 +29,14 @@ import {
 } from "../shell-variables.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
-import { type Decision, decide, decideValue, type PolicyWord, type StepKind } from "./decide.js";
+import {
+  type Decision,
+  decide,
+  decideValue,
+  mayBeGeneratorWithValues,
+  type PolicyWord,
+  type StepKind,
+} from "./decide.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import { sourceNamedFinding } from "./step-words.js";
 import { dataFindings, unreadFindings } from "./unread-findings.js";
@@ -81,6 +88,29 @@ const policyWord = (invocation: Invocation, index: number): PolicyWord => ({
   word: invocation.words[index] as ShellWord,
 });
 
+/**
+ * The decision on a program word, with the expansions in it that the script sets to one plain
+ * value filled: a word that may then be the generator gets a step. A word that expands one
+ * variable as a whole is the variable rules' (`$GEN`): its value is decided where it is set.
+ */
+function composedDecision(policy: PolicyWord, variables: FileVariables): Decision {
+  const decision = decide(policy, "program");
+  const { singleValueAt } = variables;
+  if (
+    decision.kind !== "ignore" ||
+    singleValueAt === undefined ||
+    variables.programAt(policy.word) !== undefined
+  ) {
+    return decision;
+  }
+  const { text } = policy.script;
+  const expansionValue = (span: Span): string | undefined => {
+    const raw = text.slice(span.start, span.end);
+    return singleValueAt({ ...span, raw, value: raw });
+  };
+  return mayBeGeneratorWithValues(policy, expansionValue) ? OLD_NAME_STEP : decision;
+}
+
 /** The findings of the program of a command and of the flags after it. */
 function programFindings(invocation: Invocation, locate: Locate, variables: FileVariables) {
   const { words } = invocation;
@@ -90,7 +120,7 @@ function programFindings(invocation: Invocation, locate: Locate, variables: File
     return code === undefined ? [] : inlineCodeFindings(code, locate);
   }
   const program = words[index] as ShellWord;
-  const decision = decide(policyWord(invocation, index), "program");
+  const decision = composedDecision(policyWord(invocation, index), variables);
   const found = decisionFinding(decision, program, locate);
   const variable = variables.programAt(program);
   if (decision.kind !== "rename" && (variable === undefined || variable.program === "other")) {

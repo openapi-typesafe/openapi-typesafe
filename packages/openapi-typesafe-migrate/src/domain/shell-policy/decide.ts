@@ -168,6 +168,41 @@ function decideProgram(policy: PolicyWord, pieces: readonly WordPiece[]): Decisi
   return isPinned ? VERSIONED : (renameAtEnd(policy, suffix) ?? IGNORE);
 }
 
+/** The known value of an expansion piece of a word, by its span, or undefined for any text. */
+export type ExpansionValue = (span: Span) => string | undefined;
+
+/** The pieces with each expansion whose value is known written as that text. */
+const filledPieces = (pieces: readonly WordPiece[], expansionValue: ExpansionValue): WordPiece[] =>
+  pieces.map((piece) => {
+    const value =
+      piece.kind === "expansion" && piece.span !== undefined
+        ? expansionValue(piece.span)
+        : undefined;
+    return value === undefined ? piece : { kind: "text", text: value };
+  });
+
+/**
+ * Whether a program word with expansions may run the generator once the expansions that the
+ * script sets to one plain value are filled with it (`A=openapi-; B=typescript; "$A$B"`), and
+ * the others with any text. Such a word gets a step, never a rename: its name is in no one place.
+ */
+export function mayBeGeneratorWithValues(
+  policy: PolicyWord,
+  expansionValue: ExpansionValue,
+): boolean {
+  const pieces = wordPieces(policy.script.text, policy.lexed.parts);
+  if (!hasExpansion(lastSegment(pieces))) {
+    return false;
+  }
+  const segment = lastSegment(filledPieces(pieces, expansionValue));
+  if (hasExpansion(segment)) {
+    return mayCompleteGenerator(segment);
+  }
+  const name = textRuns(segment).join("");
+  const suffixAt = name.search(SUFFIX_START);
+  return (suffixAt === -1 ? name : name.slice(0, suffixAt)) === GENERATOR_COMMAND;
+}
+
 /**
  * Decides what to do with a word in its role. A word the role rules do not change that names an
  * original package gets a step, never silence: the tool cannot tell what runs it.
