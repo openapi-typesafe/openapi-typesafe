@@ -22,7 +22,7 @@ export interface RecipeMode {
 }
 
 /** Where the text of a recipe line starts after its tab and prefix characters. */
-function commandStart(text: string, range: TextRange): number {
+export function commandStart(text: string, range: TextRange): number {
   let at = text[range.start] === RECIPE_PREFIX ? range.start + 1 : range.start;
   while (at < range.end && PREFIX_CHARACTERS.has(text[at] as string)) {
     at++;

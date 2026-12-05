@@ -1,13 +1,12 @@
 import type { AppendedValue, Finding, Locate } from "./argument-findings.js";
 import type { FileVariables } from "./file-variables.js";
-import { blanked, shellText } from "./make-assignments.js";
+import { blanked } from "./make-assignments.js";
 import { type CalledMakefiles, makeCallAppends } from "./make-calls.js";
 import { withExpandedEscapes } from "./make-eval-escapes.js";
 import {
   type FunctionCall,
   functionArguments,
   functionCommands,
-  maskExpansions,
   oldNameCalls,
   SHELL_FUNCTION,
   type UnreadCall,
@@ -15,14 +14,17 @@ import {
 } from "./make-expansions.js";
 import { allLines, makeFile } from "./make-file-lines.js";
 import type { MakefileSource } from "./make-includes.js";
-import type { MakeAssignment } from "./make-lines.js";
+import type { TextRange } from "./make-line-text.js";
+import type { MakeAssignment, MakeLines } from "./make-lines.js";
 import type { MakeReading } from "./make-programs.js";
 import { itemsByRead, type ReadItems } from "./make-read-items.js";
 import { appendedReads, commandReads, shellCallReads } from "./make-scripts/command-reads.js";
 import type { MakeEvaluation } from "./make-scripts/evaluated-text.js";
+import { makeCommands } from "./make-scripts/make-commands.js";
 import { type MakeText, makeText } from "./make-scripts/make-text.js";
 import { recipeReads } from "./make-scripts/makefile-scripts.js";
 import { scriptCommands, scriptsByRead } from "./make-scripts/recipe-places.js";
+import { commandStart } from "./make-scripts/recipe-scripts.js";
 import type { OffsetIn, SourceRead } from "./make-source-reads.js";
 import { makeValues, replacesCommandLine } from "./make-values.js";
 import {
@@ -33,7 +35,6 @@ import {
   makeWordVariables,
 } from "./make-variables.js";
 import type { FileFindings } from "./makefile-reads.js";
-import { recipeLineCommands } from "./recipe-lines.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
 import type { ShellCommand } from "./shell-words.js";
 import type { TextEdit } from "./text-edits.js";
@@ -114,13 +115,51 @@ interface ReadMakefile extends MakeReading {
   readonly evaluation: MakeEvaluation;
 }
 
+/**
+ * The value of each assignment (in start order) without the assignments that eval text inside it
+ * holds (`define RULE` and its `GEN := …`): each of those is a line of make, whose own value is
+ * read as its own range. A child is skipped with the assignments inside it.
+ */
+function valueRanges(assignments: readonly MakeAssignment[]): TextRange[] {
+  const ranges: TextRange[] = [];
+  assignments.forEach(({ valueStart, valueEnd }, index) => {
+    let from = valueStart;
+    for (let next = index + 1; next < assignments.length; ) {
+      const child = assignments[next] as MakeAssignment;
+      if (child.start >= valueEnd) {
+        break;
+      }
+      ranges.push({ start: from, end: Math.max(from, child.start) });
+      from = Math.max(from, child.valueEnd);
+      while (next < assignments.length && (assignments[next] as MakeAssignment).start < from) {
+        next++;
+      }
+    }
+    ranges.push({ start: from, end: Math.max(from, valueEnd) });
+  });
+  return ranges.filter(({ start, end }) => end > start);
+}
+
+/**
+ * The make text that a shell reads as command lines: the value of each assignment, also of one
+ * in eval text, and each recipe line of the file's rules after its tab and prefix characters.
+ */
+function commandRanges(text: string, lines: MakeLines): TextRange[] {
+  const values = valueRanges(
+    [...lines.assignments].sort((left, right) => left.start - right.start),
+  );
+  const recipes = lines.rules.flatMap(({ recipes: ranges }) =>
+    ranges.map((range) => ({ start: commandStart(text, range), end: range.end })),
+  );
+  return [...values, ...recipes].sort((left, right) => left.start - right.start);
+}
+
 function makeReading(source: MakefileSource): ReadMakefile {
   const { text } = source;
   const { lines, plain, calls, expanded, evaluated } = allLines(source);
   const { assignments } = lines;
   const escapesExpanded = withExpandedEscapes(text, expanded);
-  const shell = maskExpansions(escapesExpanded, calls);
-  const commands = recipeLineCommands(shellText(shell, lines));
+  const commands = makeCommands(makeText(escapesExpanded), commandRanges(escapesExpanded, lines));
   const functions = functionCommands(plain);
   const pieces = assignmentPieces(commands, assignments);
   const words = assignmentWords(pieces, assignmentPieces(functions, assignments));

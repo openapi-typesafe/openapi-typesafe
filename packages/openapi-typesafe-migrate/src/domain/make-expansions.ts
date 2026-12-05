@@ -1,9 +1,11 @@
 import { maskedExpansion } from "./expansion-masks.js";
 import type { TextRange } from "./make-line-text.js";
 import { referenceCloses } from "./make-reference-closes.js";
+import { makeCommands } from "./make-scripts/make-commands.js";
+import { makeText } from "./make-scripts/make-text.js";
 import type { ManualStep } from "./migration-findings.js";
 import { namesOriginalPackage } from "./package-names.js";
-import { type ShellCommand, shellCommandsAt } from "./shell-words.js";
+import type { ShellCommand } from "./shell-word-parts.js";
 
 /**
  * Make expansions in a Makefile: `$(NAME)`, `${NAME}` and function calls such as `$(or …)`. Make
@@ -262,21 +264,28 @@ function unreadCalls(text: string, offset = 0, depth = 0): UnreadCall[] {
 }
 
 /**
- * The commands in the value arguments of the function calls of `text`, which starts at `offset`
- * of the whole text, also of calls nested in such an argument. Each argument is read as a command
- * line where it is written, with its own expansions as words.
+ * Where the value arguments of the function calls of `text` (which starts at `offset` of the
+ * whole text) are, also those of calls nested in such an argument, as far as they are read.
  */
-export function functionCommands(text: string, offset = 0, depth = 0): ShellCommand[] {
+function valueArgumentRanges(text: string, offset: number, depth: number): TextRange[] {
   if (depth >= MAX_CALL_DEPTH) {
     return [];
   }
   return expansionsOf(text)
     .flatMap((expansion) => valueArguments(text, expansion))
     .flatMap((argument) => [
-      ...shellCommandsAt(maskExpansions(argument.text), offset + argument.start),
-      ...functionCommands(argument.text, offset + argument.start, depth + 1),
+      { start: offset + argument.start, end: offset + argument.start + argument.text.length },
+      ...valueArgumentRanges(argument.text, offset + argument.start, depth + 1),
     ]);
 }
+
+/**
+ * The commands in the value arguments of the function calls of `text`, also of calls nested in
+ * such an argument. Each argument is a command line where it is written, read by the shared
+ * lexer (make-commands.ts), with its own references as holes.
+ */
+export const functionCommands = (text: string): ShellCommand[] =>
+  makeCommands(makeText(text), valueArgumentRanges(text, 0, 0));
 
 /**
  * A call of a function that computes a new text from arguments that name an old package
