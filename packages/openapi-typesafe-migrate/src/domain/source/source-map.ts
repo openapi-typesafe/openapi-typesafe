@@ -224,3 +224,41 @@ function copiedRuns(outer: SourceMap, run: MapRun): MapRun[] {
   }
   return runs;
 }
+
+/** The index of the last run that starts at or before Source offset `offset`. */
+function runIndexAtSource(map: SourceMap, offset: number): number {
+  let low = 0;
+  let high = map.runs.length - 1;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if ((map.runs[middle] as MapRun).source <= offset) {
+      low = middle;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return low;
+}
+
+/** The derived offset of Source offset `offset`; inside a decoded piece, where it starts. */
+function derivedOffset(map: SourceMap, offset: number): number {
+  const run = map.runs[runIndexAtSource(map, offset)] as MapRun;
+  const done = offset - run.source;
+  if (done >= sourceLengthOf(run)) {
+    return run.derived + run.length;
+  }
+  return run.sourceLength === undefined ? run.derived + done : run.derived;
+}
+
+/**
+ * The derived span of a Source span, for a map whose runs read the Source in order (a text
+ * that copies and decodes it, never moves it). A span that ends inside a decoded piece ends
+ * after the piece.
+ */
+export function derivedSpan(map: SourceMap, span: Span): Span {
+  const start = derivedOffset(map, span.start);
+  const run = map.runs[runIndexAtSource(map, Math.max(span.start, span.end - 1))] as MapRun;
+  const isInPiece = run.sourceLength !== undefined && span.end > run.source;
+  const end = isInPiece ? run.derived + run.length : derivedOffset(map, span.end);
+  return { start, end: Math.max(start, end) };
+}

@@ -2,10 +2,12 @@ import type { FileVariables } from "../file-variables.js";
 import type { TextRange } from "../make-line-text.js";
 import type { MakeLines, MakeRule } from "../make-lines.js";
 import { readMakeLines } from "../make-lines.js";
+import type { MakeWordVariables } from "../make-variables.js";
 import type { EmbeddedRead } from "../shell-policy/embedded-findings.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import {
   composeMaps,
+  derivedSpan,
   identityMap,
   type SourceMap,
   sourceEnd,
@@ -30,27 +32,44 @@ export interface MakeScriptRead {
   readonly read: EmbeddedRead;
   readonly start: number;
   readonly end: number;
+  /** Whether the recipe is of a rule that eval makes. */
+  readonly isEvaluated: boolean;
 }
 
 const NO_EVALUATION: MakeEvaluation = { read: [], expanded: [] };
 
+/** A make text and its map to the Source: the joined text, or a text that eval reads. */
+interface PlacedMakeText {
+  readonly text: string;
+  readonly map: SourceMap;
+}
+
 /**
- * The variables of a Makefile, looked up where the Source writes a word: a make reference is
- * told from the shell's `$(…)` (written `$$(…)`) only there.
+ * The variables of a Makefile, looked up by a word as the make text writes it: a make reference
+ * is told from the shell's `$(…)` (written `$$(…)`) only there, and in the text eval reads the
+ * file's `$$(GEN)` is the reference `$(GEN)`. `map` maps the run that holds the word.
  */
-export function placedVariables(variables: FileVariables, map: SourceMap): FileVariables {
-  const placed = (word: ShellWord): ShellWord | undefined => {
+function placedVariables(
+  words: MakeWordVariables,
+  map: SourceMap,
+  make: PlacedMakeText,
+): FileVariables {
+  const written = (word: ShellWord): { text: string; offset: number } | undefined => {
     const span = sourceSpan(map, word);
-    return span === undefined ? undefined : { ...word, start: span.start, end: span.end };
+    if (span === undefined) {
+      return undefined;
+    }
+    const inMake = derivedSpan(make.map, span);
+    return { text: make.text.slice(inMake.start, inMake.end), offset: span.start };
   };
   return {
     programAt: (word) => {
-      const found = placed(word);
-      return found === undefined ? undefined : variables.programAt(found);
+      const found = written(word);
+      return found === undefined ? undefined : words.programOf(found.text, found.offset);
     },
     referenceAt: (word) => {
-      const found = placed(word);
-      return found === undefined ? undefined : variables.referenceAt(found);
+      const found = written(word);
+      return found === undefined ? undefined : words.referenceOf(found.text);
     },
   };
 }
@@ -69,10 +88,13 @@ function rulesReads(make: MakeText, rules: readonly MakeRule[], context: ReadCon
       const map = composeMaps(context.map, script.map);
       const first = recipes[0] as TextRange;
       const last = recipes.at(-1) as TextRange;
+      const placed = { text: make.text, map: context.map };
+      const variablesIn = (runMap: SourceMap) => placedVariables(context.words, runMap, placed);
       return {
-        read: { script: { ...script, map }, variablesIn: context.variablesIn },
+        read: { script: { ...script, map }, variablesIn },
         start: sourceOffset(context.map, first.start),
         end: sourceEnd(context.map, last.end),
+        isEvaluated: context.isEvaluated,
       };
     });
 }
@@ -82,7 +104,8 @@ interface ReadContext {
   readonly mode: RecipeMode;
   /** The map of the make text to the Source. */
   readonly map: SourceMap;
-  readonly variablesIn: (map: SourceMap) => FileVariables;
+  readonly words: MakeWordVariables;
+  readonly isEvaluated: boolean;
 }
 
 /**
@@ -94,7 +117,11 @@ function evaluatedReads(text: string, evaluation: MakeEvaluation, context: ReadC
   return uniqueRanges(evaluation.read).flatMap((range) => {
     const derived = evaluatedMakeText(text, range, evaluation.expanded);
     const { rules } = readMakeLines(derived.text, { isEvaluated: true });
-    return rulesReads(makeText(derived.text), rules, { ...context, map: derived.map });
+    return rulesReads(makeText(derived.text), rules, {
+      ...context,
+      map: derived.map,
+      isEvaluated: true,
+    });
   });
 }
 
@@ -102,13 +129,14 @@ function evaluatedReads(text: string, evaluation: MakeEvaluation, context: ReadC
 export function recipeReads(
   text: string,
   lines: Pick<MakeLines, "rules">,
-  variables: FileVariables,
+  words: MakeWordVariables,
   evaluation: MakeEvaluation = NO_EVALUATION,
 ): MakeScriptRead[] {
   const context: ReadContext = {
     mode: recipeMode(lines.rules),
     map: identityMap({ start: 0, end: text.length }),
-    variablesIn: (map) => placedVariables(variables, map),
+    words,
+    isEvaluated: false,
   };
   return [
     ...rulesReads(makeText(text), lines.rules, context),

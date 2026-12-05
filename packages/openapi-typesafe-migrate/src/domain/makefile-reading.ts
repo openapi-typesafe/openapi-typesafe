@@ -19,10 +19,15 @@ import type { MakeReading } from "./make-programs.js";
 import { itemsByRead, type ReadItems } from "./make-read-items.js";
 import type { MakeEvaluation } from "./make-scripts/evaluated-text.js";
 import { recipeReads } from "./make-scripts/makefile-scripts.js";
-import { recipeHolder, scriptsByRead } from "./make-scripts/recipe-places.js";
+import { scriptCommands, scriptsByRead } from "./make-scripts/recipe-places.js";
 import type { OffsetIn, SourceRead } from "./make-source-reads.js";
 import { makeValues, replacesCommandLine } from "./make-values.js";
-import { assignmentReadings, exportedProgram, makefileVariables } from "./make-variables.js";
+import {
+  assignmentReadings,
+  exportedProgram,
+  makefileVariables,
+  makeWordVariables,
+} from "./make-variables.js";
 import type { FileFindings } from "./makefile-reads.js";
 import { recipeLineCommands } from "./recipe-lines.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
@@ -219,15 +224,11 @@ export function joinedMakefile(
   };
   const itemsOf = itemsByRead(items, source.readAt);
   const variables = makefileVariables(reading);
-  const scripts = recipeReads(source.text, reading.lines, variables, reading.evaluation);
+  const words = makeWordVariables(reading);
+  const scripts = recipeReads(source.text, reading.lines, words, reading.evaluation);
   const scriptsOf = scriptsByRead(scripts, source.readAt);
-  const isInRecipe = recipeHolder(scripts);
-  // A command in the value of an assignment (one that eval reads on a recipe line) belongs to
-  // the assignment readings, which share the command, not to the recipe.
   const inValues = new Set([...reading.pieces.values()].flat());
-  const recipeCommands = new Set(
-    reading.commands.filter((words) => !inValues.has(words) && isInRecipe(startOf(words))),
-  );
+  const recipeCommands = scriptCommands(scripts, reading.commands, inValues);
   return { reading, source, ...items, variables, itemsOf, scriptsOf, recipeCommands };
 }
 

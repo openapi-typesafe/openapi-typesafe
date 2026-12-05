@@ -1,6 +1,6 @@
 import { isOwnGeneratorCommand } from "./appended-assignments.js";
 import type { AppendedValue } from "./argument-findings.js";
-import type { FileVariables } from "./file-variables.js";
+import type { FileVariables, VariableProgramUse, VariableReference } from "./file-variables.js";
 import { isExported } from "./make-assignments.js";
 import type { MakeChain } from "./make-chains.js";
 import {
@@ -58,25 +58,41 @@ export const exportedProgram = (
   isExported(reading.lines, name) ? programIn(reading, name, offset) : undefined;
 
 /** The variables of a Makefile, read from the values its assignments build. */
-export function makefileVariables(reading: MakeReading): FileVariables {
-  const { text } = reading;
+/**
+ * The variables of a Makefile, looked up by a word as a make text writes it and by where the
+ * word is in the joined text. The make text may be one that make derives: in the text eval
+ * reads, `$$(GEN)` of the file is the reference `$(GEN)`.
+ */
+export interface MakeWordVariables {
+  readonly programOf: (written: string, offset: number) => VariableProgramUse | undefined;
+  readonly referenceOf: (written: string) => VariableReference | undefined;
+}
+
+export function makeWordVariables(reading: MakeReading): MakeWordVariables {
   const values = variableValues(reading);
-  const nameAt = (word: ShellWord) => referencedName(text.slice(word.start, word.end));
   return {
-    programAt: (program) => {
-      const written = text.slice(program.start, program.end);
-      const name = nameAt(program);
+    programOf: (written, offset) => {
+      const name = referencedName(written);
       if (name === undefined) {
         return isComputed(written) ? { written, program: "generator-or-other" } : undefined;
       }
-      return { written, program: programIn(reading, name, program.start) };
+      return { written, program: programIn(reading, name, offset) };
     },
-    referenceAt: (word) => {
-      const name = nameAt(word);
+    referenceOf: (written) => {
+      const name = referencedName(written);
       const value = name === undefined ? undefined : values.get(name);
-      const written = text.slice(word.start, word.end);
       return value === undefined ? undefined : { written, value, reader: SPLIT_COMMAND_READER };
     },
+  };
+}
+
+export function makefileVariables(reading: MakeReading): FileVariables {
+  const { text } = reading;
+  const words = makeWordVariables(reading);
+  const writtenOf = (word: ShellWord) => text.slice(word.start, word.end);
+  return {
+    programAt: (program) => words.programOf(writtenOf(program), program.start),
+    referenceAt: (word) => words.referenceOf(writtenOf(word)),
   };
 }
 

@@ -81,6 +81,26 @@ describe("migrateMakefile and the rules that eval makes", () => {
     expect(result.manualSteps).toEqual([]);
   });
 
+  it("migrateMakefile reads $$(GEN) of eval text as the make variable the recipe runs", () => {
+    const text = `GEN := npx openapi-typescript\n${DOLLAR}(eval a: ; ${dollars(2)}(GEN) a.yaml -it)\n`;
+
+    const result = migrated(text);
+
+    expect(result.text).toBe(
+      text.replace("openapi-typescript", "openapi-typesafe").replace("-it", "--immutable"),
+    );
+  });
+
+  it("migrateMakefile reads a $$$$(B) template recipe once, as the recipe eval makes", () => {
+    const text = `define T\ngen:\n\tnpx ${dollars(4)}(B)openapi-typescript a.yaml\nendef\n${DOLLAR}(eval ${DOLLAR}(T))\n`;
+
+    const words = migrated(text).manualSteps.map((step) =>
+      step.kind === "old-name-in-command" ? step.word : step.kind,
+    );
+
+    expect(words).toEqual([`${dollars(4)}(B)openapi-typescript`]);
+  });
+
   it("migrateMakefile renames the recipe of a template that eval reads through call", () => {
     const template = ["define TPL", "$(1): ; npx openapi-typescript a.yaml -it", "endef"].join(
       "\n",
