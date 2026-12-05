@@ -57,6 +57,8 @@ const IF_DIRECTIVES: ReadonlySet<string> = new Set(["ifeq", "ifneq", "ifdef", "i
 const CONDITIONALS: ReadonlySet<string> = new Set([...IF_DIRECTIVES, ELSE, "endif"]);
 const EXPORTS: ReadonlySet<string> = new Set(["export", UNEXPORT]);
 const INCLUDES: ReadonlySet<string> = new Set(["include", "-include", "sinclude"]);
+/** Directives that run nothing of the tool's: `vpath` sets search paths, `load` loads objects. */
+const OTHER_DIRECTIVES: ReadonlySet<string> = new Set(["vpath", "load", "-load"]);
 
 /** The lines of a Makefile, in the order make reads them. */
 export const readMakeLines = (text: string, options: MakeReadOptions = {}): MakeLines =>
@@ -165,6 +167,8 @@ function readDirective(reader: Reader, line: Line, first: number): number {
       isExport: word !== UNEXPORT,
       names: rest.map(({ text: name }) => name),
     });
+    found.hidden.push(line);
+  } else if (OTHER_DIRECTIVES.has(word)) {
     found.hidden.push(line);
   } else if (INCLUDES.has(word)) {
     found.includes.push({ start: line.start, end: line.end, paths: rest });

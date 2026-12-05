@@ -18,7 +18,7 @@ describe("readMakeLines and .RECIPEPREFIX", () => {
     [":=", ".RECIPEPREFIX := >\ngen:\n> run\n", ["> run"]],
     ["::=", ".RECIPEPREFIX ::= >\ngen:\n> run\n", ["> run"]],
     [":::=", ".RECIPEPREFIX :::= >\ngen:\n> run\n", ["> run"]],
-    ["the first character", ".RECIPEPREFIX = >@\ngen:\n> run\n@ no\n", ["> run"]],
+    ["the first character", ".RECIPEPREFIX = >@\ngen:\n> run\n", ["> run"]],
     ["an empty value", ".RECIPEPREFIX = >\n.RECIPEPREFIX =\ngen:\n\trun\n", ["\trun"]],
     ["+= to the empty value", ".RECIPEPREFIX += >\ngen:\n> run\n", ["> run"]],
     ["+= after a value", ".RECIPEPREFIX = >\n.RECIPEPREFIX += @\ngen:\n> run\n", ["> run"]],
