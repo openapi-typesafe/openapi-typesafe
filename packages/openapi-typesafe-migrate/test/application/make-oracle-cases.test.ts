@@ -170,7 +170,9 @@ describe("the fixture Makefile changes, as GNU make sorts them", () => {
 
   // Make answers nothing where it crashes (an include cycle): the tool gives a step there, as
   // rc.16 did, so no changed decision may stand on a file make crashes on (ADR-048 item 6).
-  it("finds make crashing on no file whose decision changed", (context) => {
+  it("finds make crashing on no file whose decision changed", {
+    timeout: MAKE_CHECKS_TIMEOUT_MS,
+  }, (context) => {
     const make = makeFor(context);
 
     const crashing = changes.flatMap((change) => {
