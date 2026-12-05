@@ -1,5 +1,4 @@
 import type { GrowthCase } from "./growth-cases.js";
-import { REFACTOR_STEP_DONE } from "./known-regressions.js";
 import { stepsOf } from "./reader-growth-cases.js";
 
 /**
@@ -136,18 +135,12 @@ const aliasListChainWithValues = (size: number): Promise<number> => {
   return stepsOf({ ".gitlab-ci.yml": `.a0: &a0\n  - ${GENERATOR}\n${links}${job}` });
 };
 
-/** The step of ADR-048 that gives every value a parent-linked place, not a key path array. */
-const DOCUMENT_PLACES_STEP = 5;
-const VALUE_CHAIN = "a chain of aliased lists with a command at each level";
-
 /**
- * The alias cases that still grow with the square, by the step that must make them linear. A
- * value at each level of a chain carries its whole key path as an array, so the values' paths
- * hold N^2/2 keys (4k, 8k, 16k levels: 1.5, 3.5, 14.9 s at efb5cef5). The
- * fix is DocumentPath as parent-linked places everywhere (step 5); it must land before merge.
+ * A value at each level of a chain once carried its whole key path as an array, so the values'
+ * paths held N^2/2 keys. A value now has a parent-linked place, and the readers read its owner,
+ * list and first keys from the place (config-tree.ts, ADR-048 step 5).
  */
-export const ALIAS_GROWTH_FAILURES: Readonly<Record<string, number>> =
-  DOCUMENT_PLACES_STEP > REFACTOR_STEP_DONE ? { [VALUE_CHAIN]: DOCUMENT_PLACES_STEP } : {};
+const VALUE_CHAIN = "a chain of aliased lists with a command at each level";
 
 export const ALIAS_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "YAML anchors that each hold the one before": { base: BASE, run: aliasChain },

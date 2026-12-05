@@ -38,9 +38,10 @@ export interface EmbeddedRead {
   readonly appendedTo?: VariableProgramUse;
   /**
    * The file system that the script's shell shares with the other scripts that name it (the
-   * RUNs of a Dockerfile stage, the steps of a CI job), in order; else only its own runs.
+   * RUNs of a Dockerfile stage, the steps of a CI job), in order; else only its own runs. A
+   * name, or an object that stands for it by identity (the place of a CI job, config-tree.ts).
    */
-  readonly fileSystem?: string;
+  readonly fileSystem?: FileSystemKey;
   /**
    * The working directory of the script's shell (`WORKDIR`, `working-directory`), against which
    * its relative paths resolve; undefined when the front-end does not know it for certain.
@@ -181,11 +182,14 @@ function runReading(run: ShellRun, read: EmbeddedRead, locate: Locate, later: Sh
   return { findings: placed, runFiles };
 }
 
+/** A file system that scripts share: by name, or by the identity of an object. */
+export type FileSystemKey = string | object;
+
 /** A run of an embedded script, what its file knows about it, and the file system it shares. */
 interface ReadRun {
   readonly run: ShellRun;
   readonly read: EmbeddedRead;
-  readonly fileSystem: string | EmbeddedRead;
+  readonly fileSystem: FileSystemKey;
 }
 
 /** The runs of the embedded scripts of a file, in order. */
@@ -205,10 +209,10 @@ const readRuns = (source: string, reads: readonly EmbeddedRead[]): ReadRun[] =>
 function addRunsInAnyOrder(
   runs: readonly ReadRun[],
   files: FileSystems,
-  runsOf: (fileSystem: string | EmbeddedRead) => SharedFileRuns,
+  runsOf: (fileSystem: FileSystemKey) => SharedFileRuns,
   locate: Locate,
 ): void {
-  const isInAnyOrder = (fileSystem: string | EmbeddedRead): boolean =>
+  const isInAnyOrder = (fileSystem: FileSystemKey): boolean =>
     typeof fileSystem === "string" && (files.inAnyOrder ?? []).includes(fileSystem);
   for (const { run, read, fileSystem } of runs.filter((each) => isInAnyOrder(each.fileSystem))) {
     // The files a shell runs do not hang on what later shells run: no file runs later here.
@@ -232,8 +236,8 @@ export function embeddedFindings(
   files: FileSystems = { paths: new PathTree(), copies: [] },
 ): Finding[] {
   const runs = readRuns(source, reads);
-  const laterRuns = new Map<string | EmbeddedRead, SharedFileRuns>();
-  const runsOf = (fileSystem: string | EmbeddedRead): SharedFileRuns => {
+  const laterRuns = new Map<FileSystemKey, SharedFileRuns>();
+  const runsOf = (fileSystem: FileSystemKey): SharedFileRuns => {
     const known = laterRuns.get(fileSystem) ?? new SharedFileRuns(files.paths);
     laterRuns.set(fileSystem, known);
     return known;

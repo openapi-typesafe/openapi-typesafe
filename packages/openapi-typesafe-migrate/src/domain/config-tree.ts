@@ -78,10 +78,18 @@ export type DocumentRead =
 /** A key path: mapping keys and list indexes, from the root of the document. */
 export type DocumentPath = readonly (string | number)[];
 
-/** A string value of a document with its key path. */
-export interface DocumentString extends TreeScalar {
+/**
+ * A value of a document at its place. `path` is built from `place` when it is first read; a
+ * reader that looks at every value reads `place` (`ownerKeyOf`), so a value that is N levels
+ * deep costs no N keys (ADR-048 step 5).
+ */
+export interface PlacedValue {
+  readonly place: DocumentPlace;
   readonly path: DocumentPath;
 }
+
+/** A string value of a document with its place and key path. */
+export interface DocumentString extends TreeScalar, PlacedValue {}
 
 export const isMap = (node: TreeNode | undefined): node is TreeMap => node?.kind === "map";
 
@@ -154,14 +162,64 @@ export function aliasTargets(document: TreeNode): AliasTarget {
 /**
  * A place in a document: its parent and its key. A place below shares its parent, so a walk
  * goes a level down at the same cost at any depth and builds a key path only where it needs one.
+ * `owner` is the last mapping key of the path (`ownerKey`), `listHolder` the place that holds
+ * the list of the last list item of the path, and `head` the first keys of the path, kept so that
+ * no reader walks the whole path.
  */
 export interface DocumentPlace {
   readonly parent?: DocumentPlace;
   readonly key: string | number;
+  readonly owner?: string;
+  readonly listHolder?: DocumentPlace;
+  readonly head: DocumentPath;
 }
 
+/** How many keys from the top a place keeps (`head`): the includes read up to three. */
+const HEAD_KEYS = 4;
+
 /** The top of a document; its key is no part of any path. */
-export const TOP_PLACE: DocumentPlace = { key: "" };
+export const TOP_PLACE: DocumentPlace = { key: "", head: [] };
+
+/**
+ * The key `levels` above a place (0: its own), as `path.at(-1 - levels)` gives it: undefined
+ * above the top. It walks up `levels` parents, whatever the depth of the place.
+ */
+export function keyAbove(place: DocumentPlace, levels: number): string | number | undefined {
+  let at: DocumentPlace | undefined = place;
+  for (let level = 0; level < levels && at !== undefined; level += 1) {
+    at = at.parent;
+  }
+  return at?.parent === undefined ? undefined : at.key;
+}
+
+/** The place of `key` below `parent`. */
+export function placeBelow(parent: DocumentPlace, key: string | number): DocumentPlace {
+  const isItem = typeof key === "number";
+  const owner = isItem ? parent.owner : key;
+  // An item of a list at the top of the document has no holder: the top has no parent.
+  const listHolder = isItem ? parent.parent : parent.listHolder;
+  const head = parent.head.length < HEAD_KEYS ? [...parent.head, key] : parent.head;
+  return {
+    parent,
+    key,
+    head,
+    ...(owner === undefined ? {} : { owner }),
+    ...(listHolder === undefined ? {} : { listHolder }),
+  };
+}
+
+/** A value at `place` whose key path is built only when a reader asks for it. */
+export function placedValue<T extends object>(value: T, place: DocumentPlace): T & PlacedValue {
+  let path: DocumentPath | undefined;
+  return {
+    ...value,
+    place,
+    get path(): DocumentPath {
+      path ??= pathOf(place);
+      return path;
+    },
+  };
+}
 
 /** The key path of a place, from the top of its document. */
 export function pathOf(place: DocumentPlace): DocumentPath {

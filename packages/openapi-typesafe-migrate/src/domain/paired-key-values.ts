@@ -1,10 +1,12 @@
 import {
   type DocumentAliasUse,
   type DocumentPath,
+  type DocumentPlace,
   type DocumentString,
   type DocumentValue,
   isAliasUse,
   isDocumentString,
+  keyAbove,
   ownerKey,
 } from "./config-documents.js";
 
@@ -38,11 +40,13 @@ export interface KeyValue {
 
 const isItemPath = (path: DocumentPath): boolean => typeof path.at(-1) === "number";
 
-export const isItem = (string: DocumentString): boolean => isItemPath(string.path);
+const isItemPlace = (place: DocumentPlace): boolean => typeof place.key === "number";
+
+export const isItem = (string: DocumentString): boolean => isItemPlace(string.place);
 
 /** Whether a value is an item of a container's list, which the container commands read. */
 export const isContainerListItem = (string: DocumentString): boolean =>
-  isItem(string) && PAIRED_KEYS.has(String(string.path.at(-2)));
+  isItem(string) && PAIRED_KEYS.has(String(keyAbove(string.place, 1)));
 
 export const isList = (value: KeyValue): boolean =>
   value.strings[0] !== undefined && isItem(value.strings[0]);
@@ -96,9 +100,9 @@ const cursorAt = (path: DocumentPath, value: KeyValue): ListCursor | undefined =
     : undefined;
 
 /** Whether a value is the whole value of a paired key, or one item of its list. */
-function isPairedPath(path: DocumentPath): boolean {
-  const key = ownerKey(path) ?? "";
-  const isValue = isItemPath(path) ? path.at(-2) === key : path.at(-1) === key;
+function isPairedPlace(place: DocumentPlace): boolean {
+  const key = place.owner ?? "";
+  const isValue = keyAbove(place, isItemPlace(place) ? 1 : 0) === key;
   return PAIRED_KEYS.has(key) && isValue;
 }
 
@@ -106,8 +110,8 @@ function isPairedPath(path: DocumentPath): boolean {
  * of the key itself still sets it. */
 const isPairedValue = (value: DocumentValue): boolean =>
   !isAliasUse(value) &&
-  isPairedPath(value.path) &&
-  (isDocumentString(value) || !isItemPath(value.path));
+  isPairedPlace(value.place) &&
+  (isDocumentString(value) || !isItemPlace(value.place));
 
 /** Whether an alias is a merge key's (`<<: *base`, `<<: [*a, *b]`). */
 const isMergeAlias = ({ path }: DocumentAliasUse): boolean =>
@@ -152,11 +156,11 @@ function aliasEvent(alias: DocumentAliasUse, given: GivenStrings): KeyEvent | un
     const { map } = mapOf({ path: [...alias.path, MERGE_KEY] });
     return { kind: "merge", map, anchor: JSON.stringify(alias.anchor) };
   }
-  if (!isPairedPath(alias.path) || isItemPath(alias.path)) {
+  if (!isPairedPlace(alias.place) || isItemPlace(alias.place)) {
     return undefined;
   }
   const strings = given.get(JSON.stringify(alias.given)) ?? [];
-  return { ...mapOf(alias), key: ownerKey(alias.path) as string, strings };
+  return { ...mapOf(alias), key: alias.place.owner as string, strings };
 }
 
 /** The strings of a paired value, or of an alias item of a paired list, at `path`. */
@@ -168,7 +172,7 @@ interface PairedItem {
 /** A value or an alias item of a paired list, with its strings; undefined for anything else. */
 function pairedItem(value: DocumentValue, given: GivenStrings): PairedItem | undefined {
   if (isAliasUse(value)) {
-    const isItemAlias = isItemPath(value.path) && isPairedPath(value.path);
+    const isItemAlias = isItemPlace(value.place) && isPairedPlace(value.place);
     const strings = isItemAlias ? given.get(JSON.stringify(value.given)) : undefined;
     return strings === undefined ? undefined : { path: value.path, strings };
   }

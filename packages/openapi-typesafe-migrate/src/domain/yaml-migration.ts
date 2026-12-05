@@ -7,12 +7,12 @@ import {
 import { type CommandPathPattern, isCommandPath } from "./command-paths.js";
 import { healthCheckTests } from "./compose-healthchecks.js";
 import {
-  type DocumentPath,
+  type DocumentPlace,
   type DocumentString,
   type DocumentValue,
   isAliasUse,
   isDocumentString,
-  ownerKey,
+  ownerKeyOf,
 } from "./config-documents.js";
 import type { FileVariables } from "./file-variables.js";
 import { NO_VARIABLES } from "./file-variables.js";
@@ -72,8 +72,7 @@ function oncePerPlace(strings: readonly DocumentString[]): DocumentString[] {
 const valuesOf = (
   strings: readonly DocumentString[],
   keys: ReadonlySet<string>,
-): DocumentString[] =>
-  oncePerPlace(strings.filter((string) => keys.has(ownerKey(string.path) ?? "")));
+): DocumentString[] => oncePerPlace(strings.filter((string) => keys.has(ownerKeyOf(string) ?? "")));
 
 /** What the values of one file are read with. */
 interface ValueContext {
@@ -110,9 +109,8 @@ const valueFindings = (
  * lines of a `script`) run in order in the file system of what holds the list, so a file that
  * one writes is there for the later ones. A value in no list has its own.
  */
-function fileSystemOf(path: DocumentPath): { fileSystem?: string } {
-  const item = path.findLastIndex((part) => typeof part === "number");
-  return item < 1 ? {} : { fileSystem: JSON.stringify(path.slice(0, item - 1)) };
+function fileSystemOf({ listHolder }: DocumentPlace): { fileSystem?: DocumentPlace } {
+  return listHolder === undefined ? {} : { fileSystem: listHolder };
 }
 
 /** The findings of the shell values of a file, those of one file system read in order. */
@@ -127,7 +125,7 @@ function sharedValueFindings(
     const place = directory === undefined ? {} : { workingDirectory: directory };
     return valueReads(value, contextOf(value)).map((read) => ({
       ...read,
-      ...fileSystemOf(value.path),
+      ...fileSystemOf(value.place),
       ...place,
     }));
   });

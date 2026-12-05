@@ -1,7 +1,7 @@
 import type { Locate } from "./argument-findings.js";
 import { type ShellTextFindings, textFindings } from "./command-migration.js";
 import { isHealthCheckValue } from "./compose-healthchecks.js";
-import { type DocumentString, ownerKey } from "./config-documents.js";
+import { type DocumentString, ownerKeyOf } from "./config-documents.js";
 import { mayNameGenerator } from "./package-names.js";
 import { PAIRED_KEYS } from "./paired-key-values.js";
 import { placeOf, type ScriptSpan, sourceScript } from "./shell-invocations/script-text.js";
@@ -39,7 +39,7 @@ function dataText(text: string, value: DocumentString, references: VariableRefer
  * check, a matrix value (whose uses decide, job-matrices.ts).
  */
 function isReadByKind(value: DocumentString, kind: YamlCommandFile): boolean {
-  const key = ownerKey(value.path) ?? "";
+  const key = ownerKeyOf(value) ?? "";
   return (
     kind.commandKeys.has(key) ||
     PAIRED_KEYS.has(key) ||

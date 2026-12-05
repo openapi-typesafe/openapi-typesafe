@@ -3,7 +3,7 @@ import {
   type DocumentUnreadReference,
   type DocumentValue,
   isMap,
-  ownerKey,
+  ownerKeyOf,
   type TreeMap,
   type TreeNode,
   textEntries,
@@ -80,7 +80,7 @@ export function unreadReferenceSteps(
 ): ManualStep[] {
   return values
     .filter(isUnreadReference)
-    .filter((value) => commandKeys.has(ownerKey(value.path) ?? ""))
+    .filter((value) => commandKeys.has(ownerKeyOf(value) ?? ""))
     .map((value) => ({
       kind: "reference-not-read",
       location: locate(value.start),

@@ -1,4 +1,4 @@
-import type { DocumentPath, DocumentString } from "./config-documents.js";
+import type { DocumentPath, DocumentPlace, DocumentString } from "./config-documents.js";
 import { referencedProjectPath } from "./relative-references.js";
 
 /**
@@ -8,8 +8,8 @@ import { referencedProjectPath } from "./relative-references.js";
  * its name (application/yaml-file-reach.ts).
  */
 export interface YamlIncludes {
-  /** Whether the value at `path` names an included file. */
-  readonly isIncludeAt: (path: DocumentPath) => boolean;
+  /** Whether the value at `place` names an included file; it reads the place's `head` or key. */
+  readonly isIncludeAt: (place: DocumentPlace) => boolean;
   /** Whether a path as written is from the project root, not from the including file's folder. */
   readonly isFromRoot: (reference: string) => boolean;
   /**
@@ -44,7 +44,7 @@ const INCLUDE_PATH_LENGTH = 2;
  * file's folder. The `vars` of an include are variables of the file it includes there.
  */
 export const TASKFILE_INCLUDES: YamlIncludes = {
-  isIncludeAt: ([key, name, field]) =>
+  isIncludeAt: ({ head: [key, name, field] }) =>
     key === TASKFILE_INCLUDES_KEY &&
     typeof name === "string" &&
     (field === undefined || field === TASKFILE_KEY),
@@ -60,7 +60,7 @@ const GITLAB_LOCAL_KEY = "local";
  * too: a local include names a file from the project root, with or without a leading `/`.
  */
 export const GITLAB_INCLUDES: YamlIncludes = {
-  isIncludeAt: ([key, ...rest]) => {
+  isIncludeAt: ({ head: [key, ...rest] }) => {
     const [first] = typeof rest[0] === "number" ? rest.slice(1) : rest;
     const isLocal = first === undefined || first === GITLAB_LOCAL_KEY;
     return key === GITLAB_INCLUDE_KEY && isLocal;
@@ -72,7 +72,7 @@ export const AZURE_TEMPLATE_KEY = "template";
 
 /** Azure Pipelines `- template: gen.yml` of any part, from the file's folder or from `/`. */
 export const AZURE_TEMPLATES: YamlIncludes = {
-  isIncludeAt: (path) => path.at(-1) === AZURE_TEMPLATE_KEY,
+  isIncludeAt: (place) => place.parent !== undefined && place.key === AZURE_TEMPLATE_KEY,
   isFromRoot: (reference) => reference.startsWith(ROOT_PREFIX),
 };
 
@@ -106,7 +106,7 @@ export function includedFiles(
 ): IncludedFile[] {
   return strings.flatMap((string) => {
     const reference = string.value.trim();
-    if (!includes.isIncludeAt(string.path) || NOT_A_PROJECT_PATH_RE.test(reference)) {
+    if (!includes.isIncludeAt(string.place) || NOT_A_PROJECT_PATH_RE.test(reference)) {
       return [];
     }
     const path = includes.isFromRoot(reference)

@@ -80,7 +80,7 @@ function inheritedShells(strings: readonly DocumentString[], shells: readonly Do
  * a default of the job or the workflow. A step's own `shell` wins over a default of the same map.
  */
 export function stepShells(strings: readonly DocumentString[]): StepShellOf {
-  const shells = strings.filter((value) => value.path.at(-1) === STEP_SHELL_KEY);
+  const shells = strings.filter((value) => value.place.key === STEP_SHELL_KEY);
   const isOwnShell = (value: DocumentString): boolean => !isDefaultShell(value);
   // Later entries win: the own `shell` of a map goes after a default of the same map.
   const ordered = [...shells.filter(isDefaultShell), ...shells.filter(isOwnShell)];

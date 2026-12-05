@@ -1,5 +1,11 @@
 import { describe, expect, it } from "vitest";
-import type { DocumentAliasUse, DocumentPath } from "../../src/domain/config-documents.js";
+import {
+  type DocumentAliasUse,
+  type DocumentPath,
+  type DocumentPlace,
+  placeBelow,
+  TOP_PLACE,
+} from "../../src/domain/config-documents.js";
 import {
   definitionGroups,
   type PlacedDefinition,
@@ -22,6 +28,7 @@ const definition = (
 const link = (path: DocumentPath, given: DocumentPath, start: number): DocumentAliasUse => ({
   kind: "alias",
   path,
+  place: path.reduce<DocumentPlace>(placeBelow, TOP_PLACE),
   anchor: given,
   given,
   start,

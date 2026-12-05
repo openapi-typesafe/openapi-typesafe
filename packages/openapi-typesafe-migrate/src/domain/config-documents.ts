@@ -4,7 +4,10 @@ import {
   type DocumentPath,
   type DocumentPlace,
   type DocumentString,
+  type PlacedValue,
   pathOf,
+  placeBelow,
+  placedValue,
   type Span,
   TOP_PLACE,
   type TreeList,
@@ -46,9 +49,8 @@ export const useClassAt = <Scope>(classes: AliasUseClasses<Scope>, path: Documen
  * A value that holds no string: an empty list or map, `null`, an empty value (`entrypoint:`). A
  * key set to one is still set: Compose `entrypoint: []` clears the entrypoint a merge key gives.
  */
-export interface DocumentEmptyValue extends Span {
+export interface DocumentEmptyValue extends Span, PlacedValue {
   readonly kind: "empty";
-  readonly path: DocumentPath;
 }
 
 /**
@@ -57,9 +59,8 @@ export interface DocumentEmptyValue extends Span {
  * aliases, also for anchors that use each other (ADR-048). A reader that needs the node at this
  * place (a container that merges a map) refers to the values where they are given.
  */
-export interface DocumentAliasUse extends Span {
+export interface DocumentAliasUse extends Span, PlacedValue {
   readonly kind: "alias";
-  readonly path: DocumentPath;
   /** Where the node is written. */
   readonly anchor: DocumentPath;
   /** Where the values of the node are given for this class: where it is written, or an alias. */
@@ -67,9 +68,8 @@ export interface DocumentAliasUse extends Span {
 }
 
 /** A list that refers to a node the reader cannot find: another file may hold it. */
-export interface DocumentUnreadReference extends Span {
+export interface DocumentUnreadReference extends Span, PlacedValue {
   readonly kind: "unread-reference";
-  readonly path: DocumentPath;
 }
 
 /** A value of a document with its key path: a string, none, an alias, an unread reference. */
@@ -136,8 +136,8 @@ function useValues<Scope>(
   }
   const anchor = pathOf(walk.written.get(target) ?? earlier);
   const { start, end } = use;
-  const path = pathOf(visit.place);
-  return { kind: "alias", path, start, end, anchor, given: pathOf(earlier) } as const;
+  const alias = { kind: "alias", start, end, anchor, given: pathOf(earlier) } as const;
+  return placedValue(alias, visit.place);
 }
 
 /** The nodes below a list or map, each with its place and scope. */
@@ -151,7 +151,7 @@ function visitsBelow<Scope>(visit: Visit<Scope>, walk: ValueWalk<Scope>): Visit<
         : [];
   return entries.map(([below, key]) => ({
     node: below,
-    place: { parent: place, key },
+    place: placeBelow(place, key),
     scope: walk.classes.below(scope, key),
   }));
 }
@@ -159,7 +159,7 @@ function visitsBelow<Scope>(visit: Visit<Scope>, walk: ValueWalk<Scope>): Visit<
 /** Reads one node of the walk; aliases and references give the node they use (`useValues`). */
 function stepOf<Scope>(visit: Visit<Scope>, walk: ValueWalk<Scope>): Step<Scope> {
   const { node, place } = visit;
-  const empty = (): DocumentEmptyValue => ({ kind: "empty", path: pathOf(place), ...spanOf(node) });
+  const empty = (): DocumentEmptyValue => placedValue({ kind: "empty", ...spanOf(node) }, place);
   if (node.kind === "other") {
     const target = node.alias === undefined ? undefined : walk.targetOf(node);
     return target === undefined ? empty() : useValues(node, target, visit, walk);
@@ -167,12 +167,12 @@ function stepOf<Scope>(visit: Visit<Scope>, walk: ValueWalk<Scope>): Step<Scope>
   const reference = node.kind === "list" ? walk.referenceOf(node) : undefined;
   if (reference !== undefined) {
     return reference.node === undefined
-      ? { kind: "unread-reference", path: pathOf(place), ...spanOf(node) }
+      ? placedValue({ kind: "unread-reference", ...spanOf(node) }, place)
       : useValues(node, reference.node, visit, walk);
   }
   noteWritten(visit, walk);
   if (node.kind === "scalar") {
-    return { ...node, path: pathOf(place) };
+    return placedValue(node, place);
   }
   const below = visitsBelow(visit, walk);
   return below.length === 0 ? empty() : below;
@@ -261,6 +261,9 @@ export function usedDocumentStrings<Scope>(
 export function ownerKey(path: DocumentPath): string | undefined {
   return path.findLast((part): part is string => typeof part === "string");
 }
+
+/** The key a value belongs to (`ownerKey`), from its place: the same cost at any depth. */
+export const ownerKeyOf = (value: PlacedValue): string | undefined => value.place.owner;
 
 /**
  * The migration of a config that the parser could not read. A broken config that names no

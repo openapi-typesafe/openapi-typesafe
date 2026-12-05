@@ -1,4 +1,4 @@
-import type { DocumentPath, DocumentString } from "./config-documents.js";
+import { type DocumentPath, type DocumentString, keyAbove } from "./config-documents.js";
 import type { ManualStep } from "./migration-findings.js";
 import { namesOriginalPackage } from "./package-names.js";
 import { ENV_KEY, type YamlEnvironment } from "./yaml-environments.js";
@@ -28,14 +28,14 @@ export interface EnvironmentEntry {
 const VALUE_KEY = "value";
 const OPTIONS_KEY = "options";
 const LIST_ITEM_RE = /^([A-Za-z_][A-Za-z0-9_]*)=/;
-/** The last parts of a value's path: its own key or index, its owner's, and the two above. */
-const PATH_TAIL: readonly number[] = [-1, -2, -3, -4];
+/** The last parts of a value's path, by levels up: its own key or index, its owner's, two above. */
+const PATH_TAIL: readonly number[] = [0, 1, 2, 3];
 
 /** Whether a value is the `value` of a list item under one of `keys` (`- name: X / value: Y`). */
-const isNamedItemValue = (value: DocumentString, keys: ReadonlySet<string>): boolean =>
-  value.path.at(-1) === VALUE_KEY &&
-  typeof value.path.at(-2) === "number" &&
-  keys.has(String(value.path.at(-3)));
+const isNamedItemValue = ({ place }: DocumentString, keys: ReadonlySet<string>): boolean =>
+  keyAbove(place, 0) === VALUE_KEY &&
+  typeof keyAbove(place, 1) === "number" &&
+  keys.has(String(keyAbove(place, 2)));
 
 /** Where a value sets a variable: its name as written, and the key of its map. */
 interface EntryPlace {
@@ -51,7 +51,7 @@ function entryPlace(
   { keys, hasValueMaps, hasListItems, hasNamedItems }: YamlEnvironment,
 ): EntryPlace | undefined {
   const value = strings[index] as DocumentString;
-  const [last, owner, outer, optionOf] = PATH_TAIL.map((at) => value.path.at(at));
+  const [last, owner, outer, optionOf] = PATH_TAIL.map((levels) => keyAbove(value.place, levels));
   const isKey = (part: unknown): part is string => keys.has(String(part));
   if (typeof last === "string" && isKey(owner)) {
     return { name: last, key: owner };

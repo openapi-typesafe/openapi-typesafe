@@ -4,6 +4,7 @@ import {
   type DocumentRead,
   isMap,
   pathOf,
+  placeBelow,
   TOP_PLACE,
   type TreeNode,
   textEntries,
@@ -84,11 +85,11 @@ function textsAt(node: TreeNode, place: DocumentPlace): { value: string; place: 
     case "scalar":
       return [{ value: node.value, place }];
     case "list":
-      return node.items.flatMap((item, index) => textsAt(item, { parent: place, key: index }));
+      return node.items.flatMap((item, index) => textsAt(item, placeBelow(place, index)));
     case "map":
       return textEntries(node).flatMap(({ key, value }) => [
         { value: key.value, place },
-        ...textsAt(value, { parent: place, key: key.value }),
+        ...textsAt(value, placeBelow(place, key.value)),
       ]);
     default:
       return [];
@@ -97,7 +98,7 @@ function textsAt(node: TreeNode, place: DocumentPlace): { value: string; place: 
 
 /** The steps for a Jest config in JSON: `node` at `path` (`["jest"]` in package.json). */
 export const jestConfigSteps = (node: TreeNode, path: DocumentPath): ManualStep[] => {
-  const top = path.reduce<DocumentPlace>((parent, key) => ({ parent, key }), TOP_PLACE);
+  const top = path.reduce<DocumentPlace>(placeBelow, TOP_PLACE);
   return textsAt(node, top).flatMap(({ value, place }) =>
     patternSteps(value, () => pathOf(place).join(FIELD_SEPARATOR), false),
   );
