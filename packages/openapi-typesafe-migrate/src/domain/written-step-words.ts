@@ -16,6 +16,8 @@ function namingStep(step: ManualStep, text: string): ManualStep {
   switch (step.kind) {
     case "old-name-in-command":
       return { ...step, word: text };
+    case "variable-not-only-generator":
+      return { ...step, variable: text };
     case "old-package-file":
       return { ...step, path: text };
     default:

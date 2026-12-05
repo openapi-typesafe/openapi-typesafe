@@ -4,7 +4,7 @@ import type { Change, ManualStep } from "./migration-findings.js";
 import { FLAG_RENAMES } from "./package-names.js";
 import type { ShellCommand, ShellWord } from "./shell-words.js";
 import type { TextEdit } from "./text-edits.js";
-import { placedSpan, unquotedRawText, type WordSpan } from "./word-places.js";
+import { placedSpan, unquotedRawText, type WordSpan, wordSpanOf } from "./word-places.js";
 
 /**
  * The findings of the words that a program gets as arguments: renamed flags of the generator, old
@@ -95,7 +95,19 @@ const oldFlagsOf = (findings: readonly Finding[]): string[] =>
 interface ProgramPlace {
   readonly offset: number;
   readonly use: VariableProgramUse | undefined;
+  /** Where the program word is written, so the step names it as the Source writes it. */
+  readonly wordSpan?: WordSpan;
 }
+
+/** The place of a program word, and what its variable may run. */
+export const programPlace = (
+  word: ShellWord,
+  use: VariableProgramUse | undefined,
+): ProgramPlace => ({
+  offset: word.start,
+  use,
+  wordSpan: wordSpanOf(word),
+});
 
 /**
  * The findings of the arguments that a program gets. After a program that may be the generator
@@ -105,7 +117,7 @@ interface ProgramPlace {
  */
 export function programArgumentFindings(
   words: ShellCommand,
-  { offset, use }: ProgramPlace,
+  { offset, use, wordSpan }: ProgramPlace,
   locate: Locate,
   variables: FileVariables,
 ): Finding[] {
@@ -124,7 +136,7 @@ export function programArgumentFindings(
     variable: use.written,
     flags,
   };
-  return [{ offset, manualStep }];
+  return [wordSpan === undefined ? { offset, manualStep } : { offset, manualStep, wordSpan }];
 }
 
 /**

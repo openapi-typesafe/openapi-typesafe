@@ -71,4 +71,15 @@ describe.skipIf(MAKE === undefined)("migrateProject and a word of an eval value"
     expect(run.stdout).toContain("openapi-typescript a.yaml -it");
     expect(migrated.steps).toEqual([expect.objectContaining({ word: "$$(V)openapi-typescript" })]);
   });
+
+  // The step named the variable as the shell gets it (`$GEN`), not as the Makefile writes it.
+  it("migrateProject names the program variable of a recipe as the Makefile writes it", async () => {
+    const text = "export GEN = npx openapi-typescript\ngen:\n\tsh -c '$$GEN a.yaml -it'\n";
+
+    const run = makeDryRun(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
+    const migrated = await migratedMakefile({ Makefile: text }, {});
+
+    expect(run.stdout).toContain("sh -c '$GEN a.yaml -it'");
+    expect(migrated.steps).toEqual([expect.objectContaining({ variable: "$$GEN" })]);
+  });
 });

@@ -4,6 +4,7 @@ import {
   type Finding,
   type Locate,
   programArgumentFindings,
+  programPlace,
 } from "../argument-findings.js";
 import { assertNever } from "../assert-never.js";
 import {
@@ -126,11 +127,10 @@ function programFindings(invocation: Invocation, locate: Locate, variables: File
   if (decision.kind !== "rename" && (variable === undefined || variable.program === "other")) {
     return found;
   }
-  // The tool never renames across a hole: the word gets a step, as an old name does, unless the
-  // policy gave it one already (a version from a hole, `openapi-typescript@${{ matrix.v }}`).
+  // Never a rename across a hole: a step, unless the policy gave one (`pkg@${{ matrix.v }}`).
   const isHoleStep = variable?.isHoleValue === true && found.length === 0;
   const holeStep = isHoleStep ? decisionFinding(OLD_NAME_STEP, program, locate) : [];
-  const place = { offset: program.start, use: variable };
+  const place = programPlace(program, variable);
   const flags = programArgumentFindings(words.slice(index + 1), place, locate, variables);
   return [...found, ...holeStep, ...flags];
 }

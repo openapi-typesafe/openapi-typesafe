@@ -143,6 +143,21 @@ describe("a name glued to a reference in evaluated text", () => {
     expect(namedWords(migrated.manualSteps)).toEqual([word]);
   });
 
+  it("migrateMakefile names a program variable as the Makefile writes it, $$GEN", () => {
+    const text = "export GEN = npx openapi-typescript\ngen:\n\tsh -c '$$GEN a.yaml -it'\n";
+
+    const migrated = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+
+    expect(migrated.manualSteps).toEqual([
+      {
+        kind: "variable-not-only-generator",
+        location: "Makefile:3",
+        variable: "$$GEN",
+        flags: ["-it"],
+      },
+    ]);
+  });
+
   // Blanks before the run once parted it from the name, which was then renamed (round 7, the
   // differential fuzz).
   it.each([
