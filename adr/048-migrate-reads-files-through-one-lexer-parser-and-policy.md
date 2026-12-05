@@ -439,6 +439,22 @@ and 16k levels.
   An escape that writes a NUL or a character outside the basic plane leaves the text unread.
 - **A NUL ends `$'…'`.** Bash keeps C strings, so `$'openapi-typescript\0junk'` is the name.
 
+**Step 4, decisions of the make front-end.**
+
+- **A make reference in a recipe stays a hole for the name check.** `$(VAR)`, `${VAR}` and
+  `$V` are not filled with the value the file sets when the policy checks whether a word may
+  be the generator: `make VAR=x` on the command line replaces any value the file sets without
+  `override` (GNU make manual, "Overriding Variables"). So `/opt/bin/$(MV)openapi-typescript`
+  gets a step even after `MV := x`. Uncertain means a step, never a rename. The file's values
+  are still read where the variable rules already read them (a program variable `$(GEN)`,
+  appended flags). The fuzz models such a value as unknown (`MV := %mv%`), and the old reader
+  read it the same way.
+- **A file that make refuses to parse gives a step, not a rename.** An unterminated reference
+  (`openapi-typescript a.yaml -it $(X -it` in a recipe) makes GNU make 4.4.1 stop before it
+  runs anything: `make -n gen` prints `Makefile:2: *** unterminated variable reference.  Stop.`
+  and exits with 2. Nothing of the recipe runs, so it is Unread text: a step, as for a shell
+  line with a syntax error.
+
 **Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
 `shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by
 `scripts/build-shell-oracles.sh` in the `shell-oracles` CI job, and the runner's GNU make 4.3
