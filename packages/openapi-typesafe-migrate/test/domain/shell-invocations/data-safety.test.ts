@@ -166,6 +166,10 @@ describe("the plain parts of a word", () => {
     ["$[x", ["", ""]],
     ["$((x", ["", ""]],
     ["'$((x))'", ["'$((x))'"]],
+    // Old arithmetic is text in single quotes and after a backslash, as any `$` is.
+    ["'$[x]'", ["'$[x]'"]],
+    ["$'$[x]'", ["$'$[x]'"]],
+    ["\\$[x]", ["\\$[x]"]],
   ] as const)("finds that %j has the plain parts %j", ([raw, parts]) => {
     const word = { start: 10, end: 10 + raw.length, value: raw, raw };
     const spans = plainParts(word);

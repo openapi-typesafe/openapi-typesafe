@@ -90,6 +90,12 @@ describe("word places", () => {
     expect(unquotedRawText(word("a'b'c", 10), 0)).toEqual({ text: "abc", offsets: [10, 12, 14] });
   });
 
+  // A word split from other text than shell (an exec form item) may be one the lexer reads as
+  // no word, such as a comment; its text is then kept as written.
+  it("unquotedRawText keeps a word the lexer reads as a comment as it is written", () => {
+    expect(unquotedRawText(word("#-it", 10), 1)).toEqual({ text: "-it", offsets: [11, 12, 13] });
+  });
+
   it("placedWord of a word read from a placed text keeps the offsets of its characters", () => {
     const placed = unquotedRawText(word("x='a b'c", 0), 2);
     const [, second] = PARSED_COMMAND_READER.placedCommands(placed)[0] ?? [];
