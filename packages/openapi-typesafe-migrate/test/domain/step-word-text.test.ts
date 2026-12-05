@@ -94,8 +94,9 @@ describe("a shell parameter glued before a name", () => {
     ["$1openapi-typescript", ["$1openapi-typescript"]],
     ["$_openapi-typescript", []],
     ["$NAME_openapi-typescript", []],
-  ])("migrateCommand reads foo %s a by the parameter's own end", (word, named) => {
-    const steps = migrateCommand(`foo ${word} a`, "scripts.gen").manualSteps;
+    // The second argument: the first one of an unknown program may run (wrapped-programs.ts).
+  ])("migrateCommand reads foo x %s a by the parameter's own end", (word, named) => {
+    const steps = migrateCommand(`foo x ${word} a`, "scripts.gen").manualSteps;
 
     expect(namedWords(steps)).toEqual(named);
   });

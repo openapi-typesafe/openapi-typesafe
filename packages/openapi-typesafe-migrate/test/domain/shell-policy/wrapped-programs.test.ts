@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { scriptFindings } from "../../../src/domain/shell-policy/script-findings.js";
-import { wrappedWindowsGenerators } from "../../../src/domain/shell-policy/wrapped-programs.js";
+import { wrappedProgramWords } from "../../../src/domain/shell-policy/wrapped-programs.js";
 import { shellCommands } from "../../../src/domain/shell-words.js";
 
 const stepWords = (line: string): string[] =>
@@ -8,23 +8,36 @@ const stepWords = (line: string): string[] =>
     "word" in step ? [step.word] : [],
   );
 const wrappedOf = (line: string): string[] =>
-  [...wrappedWindowsGenerators(shellCommands(line)[0] ?? [])].map((word) => word.value);
+  [...wrappedProgramWords(shellCommands(line)[0] ?? [])].map((word) => word.value);
 
-describe("wrappedWindowsGenerators", () => {
+describe("wrappedProgramWords", () => {
   it.each([
-    ["chronic npx openapi-typescript.exe a.yaml", ["openapi-typescript.exe"]],
+    ["chronic npx openapi-typescript.exe a.yaml", ["npx", "openapi-typescript.exe"]],
     ["chronic openapi-typescript.cmd a.yaml", ["openapi-typescript.cmd"]],
-    ["chronic -v pnpm exec openapi-typescript.ps1 a.yaml", ["openapi-typescript.ps1"]],
-    ["npx chronic npx openapi-typescript.cmd a.yaml", ["openapi-typescript.cmd"]],
-    ["chronic npm openapi-typescript.cmd", []],
+    ["chronic -v pnpm exec openapi-typescript.ps1 a.yaml", ["-v", "openapi-typescript.ps1"]],
+    ["chronic a openapi-typescript.cmd", ["a"]],
     ["echo npx openapi-typescript.cmd", []],
     ["printf openapi-typescript.cmd", []],
-    ["chronic npx openapi-typescript a.yaml", []],
-    ["chronic npx openapi-fetch.cmd", []],
-    ["chronic a openapi-typescript.cmd", []],
-    ["chronic npx", []],
-  ])("wrappedWindowsGenerators finds in %s the words %j", (line, words) => {
+    ["npx openapi-typescript a.yaml", ["a.yaml"]],
+  ])("wrappedProgramWords finds in %s the words %j", (line, words) => {
     expect(wrappedOf(line)).toEqual(words);
+  });
+});
+
+describe("scriptFindings and a half of the name a wrapped program may run", () => {
+  it.each([
+    ["chronic npx openapi-${K:-typescript} a.yaml -it", "openapi-${K:-typescript}"],
+    [
+      "chronic npx ./node_modules/.bin/openapi-${K:-typescript} a.yaml",
+      "./node_modules/.bin/openapi-${K:-typescript}",
+    ],
+    ["chronic npx ${P:-openapi-}typescript a.yaml -it", "${P:-openapi-}typescript"],
+  ])("scriptFindings gives a step for %s", (line, word) => {
+    expect(stepWords(line)).toEqual([word]);
+  });
+
+  it("scriptFindings leaves the text a writer writes: echo npx openapi-${K:-typescript}", () => {
+    expect(stepWords("echo npx openapi-${K:-typescript}")).toEqual([]);
   });
 });
 

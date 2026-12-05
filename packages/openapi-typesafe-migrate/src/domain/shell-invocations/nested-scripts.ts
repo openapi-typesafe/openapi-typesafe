@@ -229,6 +229,10 @@ export function nestedScripts(
  */
 const WRITTEN_LINE = "";
 
+/** Whether a command is in a line that `echo` or `printf` writes, by what holds it. */
+export const isWrittenLine = (heldBy: readonly string[] | undefined): boolean =>
+  heldBy?.includes(WRITTEN_LINE) === true;
+
 /** The variable that holds a derived script, or the written command line that it is. */
 export function heldNames({ sink, isWritten }: DerivedScript): string[] {
   if (isWritten === true) {
