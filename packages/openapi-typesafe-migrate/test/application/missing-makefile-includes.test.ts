@@ -226,8 +226,8 @@ describe("planCalledMakefiles and missing files", () => {
       new InMemoryProjectFiles(project),
     );
 
-    // `mk/a.mk` is read alone too, from its own folder, as make run there would read it.
-    expect([...called.missingPaths].sort()).toEqual([".env", "local.mk", "mk/local.mk"]);
+    // `mk/a.mk` is included, so it is read only through the Makefile (ADR-048, step 4).
+    expect([...called.missingPaths].sort()).toEqual([".env", "local.mk"]);
     expect([...called.unreadIncludes]).toEqual([]);
   });
 });

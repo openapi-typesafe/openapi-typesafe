@@ -59,6 +59,8 @@ interface SpliceContext {
   readonly values: IncludeValues;
   /** The missing files that an `-include` passed over. */
   readonly passedOver: Set<string>;
+  /** The included files being read, nested: one of them included again is a cycle, not read. */
+  readonly open: Set<string>;
 }
 
 /** The joined text of the parts so far, and where the text of another file starts in it. */
@@ -85,7 +87,7 @@ function addPart(context: SpliceContext, part: TextPart): void {
 const isPassedOver = (path: string, files: IncludedFiles): boolean => files.missingPaths.has(path);
 
 /** The texts an include line reads, or undefined when one of its files is not read. */
-function includedTexts(include: MakeInclude, context: SpliceContext, seen: readonly string[]) {
+function includedTexts(include: MakeInclude, context: SpliceContext) {
   const paths = includedProjectPaths(include.paths, {
     folder: context.folder,
     folderEntries: context.files.folderEntries,
@@ -102,7 +104,7 @@ function includedTexts(include: MakeInclude, context: SpliceContext, seen: reado
       context.passedOver.add(path);
       return [];
     }
-    const text = seen.includes(path) ? undefined : context.files.includedText(path);
+    const text = context.open.has(path) ? undefined : context.files.includedText(path);
     return [text === undefined ? undefined : { path, text }];
   });
   if (paths === undefined || found.some((one) => one === undefined)) {
@@ -116,11 +118,10 @@ function includedTexts(include: MakeInclude, context: SpliceContext, seen: reado
   return isOrderFree ? read : undefined;
 }
 
-/** Put the parts of a text, with its read includes, in `context`; `seen` stops a cycle. */
-function spliceParts(written: string, context: SpliceContext, seen: readonly string[]): void {
+/** Put the parts of the text of `origin` (`""`: the Makefile) and its read includes in `context`. */
+function spliceParts(written: string, context: SpliceContext, origin: string): void {
   const { text, writtenOffset } = makeText(written);
-  const origin = seen.at(-1) ?? "";
-  const read = seen.length === 0 ? 0 : ++context.reads.count;
+  const read = origin === "" ? 0 : ++context.reads.count;
   const own = (start: number, end: number, partText = text.slice(start, end)): TextPart => ({
     ...{ text: partText, originStart: start, writtenOffset },
     ...{ origin, read },
@@ -129,7 +130,7 @@ function spliceParts(written: string, context: SpliceContext, seen: readonly str
   for (const include of readMakeLines(text).includes) {
     addPart(context, own(copiedUpTo, include.start));
     copiedUpTo = include.start;
-    const files = includedTexts(include, context, seen);
+    const files = includedTexts(include, context);
     context.unread.hasInclude ||= files === undefined;
     if (files === undefined) {
       continue;
@@ -139,7 +140,9 @@ function spliceParts(written: string, context: SpliceContext, seen: readonly str
     addPart(context, own(include.start, lineEnd, directive));
     for (const file of files) {
       const ended = file.text.endsWith(LINE_BREAK) ? file.text : `${file.text}${LINE_BREAK}`;
-      spliceParts(ended, context, [...seen, file.path]);
+      context.open.add(file.path);
+      spliceParts(ended, context, file.path);
+      context.open.delete(file.path);
     }
     copiedUpTo = lineEnd;
   }
@@ -177,8 +180,9 @@ export function withIncludedFiles(
     ...{ joined: { text: "", fileStarts: new Set() }, requested: new Set() },
     requestedFolders: new Set(),
     ...{ unread: { hasInclude: false }, values: includeValues(), passedOver: new Set() },
+    open: new Set(),
   };
-  spliceParts(text, context, []);
+  spliceParts(text, context, "");
   const remade = remadeFiles(context);
   if (remade.size > 0) {
     const missingPaths = new Set([...files.missingPaths].filter((path) => !remade.has(path)));

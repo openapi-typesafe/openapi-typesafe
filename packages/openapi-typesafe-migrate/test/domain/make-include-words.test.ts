@@ -27,6 +27,10 @@ describe("expandedText and includeValues", () => {
     ["an escaped dollar", lines("D := a$$b"), "a$b"],
     ["a reference in braces", lines("R := x", ["D := $", "{R}"].join("")), "x"],
     ["a value of define", lines("define D", "x.mk", "endef"), "x.mk"],
+    // A replacing assignment ends the history before it: an include or a branch there is gone.
+    ["a value set after an unread include", lines(`include ${use("X")}`, "D := mk"), "mk"],
+    ["a value set after a conditional", lines("ifdef X", "D := a", "endif", "D := mk"), "mk"],
+    ["a value an override set first", lines("override D := mk", "D := b"), "mk"],
   ])("includeValues gives %s", (_, text, value) => {
     expect(textsOf(text)("D")).toBe(value);
   });
@@ -46,6 +50,10 @@ describe("expandedText and includeValues", () => {
     ["text appended to a value from outside", lines("D += mk")],
     ["a value before an include the tool cannot read", lines("D := mk", `include ${use("X")}`)],
     ["a value that eval sets again", lines("D := mk", "$(eval D := b)")],
+    [
+      "a value set in a conditional after a plain one",
+      lines("D := a", "ifdef X", "D := b", "endif"),
+    ],
   ])("includeValues gives no text for %s", (_, text) => {
     expect(textsOf(text)("D")).toBeUndefined();
   });

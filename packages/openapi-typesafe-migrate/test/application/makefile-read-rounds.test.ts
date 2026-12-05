@@ -119,21 +119,14 @@ describe("planCalledMakefiles and the reads of one round", () => {
     expect(reversed.missingPaths.has("gone.mk")).toBe(true);
   });
 
-  // `inc/f39.mk` is planned as a Makefile too, run in its own folder, so it names `inc/…` paths.
+  // `inc/f39.mk` is included, so it is read only through the Makefile, in the project folder.
   it("planCalledMakefiles looks for each file outside the listing once", async () => {
     const { project, unlisted } = wideProject();
     const files = new ReverseEndingFiles(project, [], {}, unlisted);
 
     await planCalledMakefiles(Object.keys(project), files);
 
-    expect(files.unlistedReads.sort()).toEqual([
-      ".env",
-      ".env.local",
-      "gone.mk",
-      "inc/inc/next.mk",
-      "inc/mk/*.mk",
-      "mk/a.mk",
-    ]);
+    expect(files.unlistedReads.sort()).toEqual([".env", ".env.local", "gone.mk", "mk/a.mk"]);
   });
 });
 

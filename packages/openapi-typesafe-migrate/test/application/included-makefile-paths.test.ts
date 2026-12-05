@@ -161,7 +161,8 @@ describe("planCalledMakefiles and the files an include names", () => {
       "api/Makefile": lines("X := 1"),
     });
 
-    expect([...called.unreadIncludes].sort()).toEqual(["Makefile", "tools.mk"]);
+    // tools.mk is read only through the Makefile (ADR-048, step 4), whose include is not known.
+    expect([...called.unreadIncludes].sort()).toEqual(["Makefile"]);
   });
 
   it("planCalledMakefiles reads the file a value names after an earlier file changes it", async () => {
@@ -197,7 +198,20 @@ describe("planCalledMakefiles and the files an include names", () => {
     });
 
     expect(called.readersOf("b.mk")).toEqual(["Makefile"]);
-    expect([...called.unreadIncludes]).toEqual(["a.mk"]);
+    // a.mk is read only through the Makefile, which knows X: no include is unread.
+    expect([...called.unreadIncludes]).toEqual([]);
+  });
+
+  // A recipe can still run make on it (`$(MAKE) -f tools.mk`): it is joined on first use.
+  it("planCalledMakefiles gives the replaced names of an included file not read alone", async () => {
+    const called = await plan({
+      Makefile: lines("include tools.mk"),
+      "tools.mk": lines("override GEN = npx foo", "include more.mk"),
+      "more.mk": lines("override OUT = x"),
+    });
+
+    expect([...(called.replacedNames("tools.mk") ?? [])].sort()).toEqual(["GEN", "OUT"]);
+    expect(called.joinedSource("tools.mk")?.hasUnreadInclude).toBe(false);
   });
 
   it("planCalledMakefiles reads each named file once, also one it cannot read", async () => {

@@ -167,10 +167,10 @@ function readersByFile(reached: ReadonlyMap<string, ReadonlySet<string>>, includ
  * The names that a Makefile replaces by `override` in place of a command-line value, read the
  * first time a recipe calls make on it: most Makefiles are never called so.
  */
-function replacedNamesOf(joined: ReadonlyMap<string, MakefileSource>) {
+function replacedNamesOf(sourceOf: (path: string) => MakefileSource | undefined) {
   const found = new Map<string, ReadonlySet<string>>();
   return (path: string): ReadonlySet<string> | undefined => {
-    const source = joined.get(path);
+    const source = found.has(path) ? undefined : sourceOf(path);
     if (source !== undefined && !found.has(path)) {
       found.set(path, commandLineReplacements(source));
     }
@@ -178,13 +178,26 @@ function replacedNamesOf(joined: ReadonlyMap<string, MakefileSource>) {
   };
 }
 
-/** Each Makefile of `paths` read with its includes: what it reaches, and what is unread. */
+/** Whether make runs a Makefile by its name alone (`Makefile`, `GNUmakefile`), not a `.mk` file. */
+const hasRunName = (path: string): boolean => MAKEFILE_NAMES.has(baseName(path));
+
+/**
+ * Each Makefile of `paths` read with its includes: what it reaches, and what is unread. The
+ * Makefiles with a run name come first; a `.mk` file that one read before includes is not read on
+ * its own, since make reads it only through that one (ADR-048, step 4): reading each file of a
+ * chain of includes on its own would read the rest of the chain again, square work.
+ */
 async function readMakefiles(paths: readonly string[], context: ReadContext) {
   const reached = new Map<string, ReadonlySet<string>>();
   const ignored = new Map<string, readonly IgnoredSource[]>();
   const included = new Set<string>();
   const unreadIncludes = new Set<string>();
-  for (const path of paths.filter(isMakefilePath)) {
+  const makefiles = paths.filter(isMakefilePath);
+  const ordered = [...makefiles.filter(hasRunName), ...makefiles.filter((one) => !hasRunName(one))];
+  for (const path of ordered) {
+    if (!hasRunName(path) && included.has(path)) {
+      continue;
+    }
     const reach = await readWithIncludes(path, context);
     reached.set(path, reach.files);
     ignored.set(path, reach.ignored);
@@ -198,6 +211,32 @@ async function readMakefiles(paths: readonly string[], context: ReadContext) {
   return { reached, ignored, included, unreadIncludes };
 }
 
+/**
+ * The joined source of each Makefile: as planned, or, for an included `.mk` file not read on its
+ * own (readMakefiles), joined on first use with the files read so far. A file not read then is
+ * an unread include, whose values may come from outside (make-values.ts), never an empty one.
+ */
+function laterJoinedSources(context: ReadContext) {
+  const later = new Map<string, MakefileSource | undefined>();
+  const files: IncludedFiles = {
+    includedText: (one) => context.texts.get(one),
+    folderEntries: (folder) => context.folders.get(folder),
+    isListed: (one) => context.project.has(one),
+    missingPaths: context.missing,
+  };
+  return (path: string): MakefileSource | undefined => {
+    const planned = context.joined.get(path);
+    const text = context.texts.get(path);
+    if (planned !== undefined || text === undefined || !isMakefilePath(path)) {
+      return planned;
+    }
+    if (!later.has(path)) {
+      later.set(path, withIncludedFiles(text, path, files));
+    }
+    return later.get(path);
+  };
+}
+
 /** The Makefiles of `paths`, by path, with the names they replace and the files they include. */
 export async function planCalledMakefiles(
   paths: readonly string[],
@@ -208,17 +247,24 @@ export async function planCalledMakefiles(
     ...{ lookedFor: new Set(), missing: new Set(), ignored: new Map() },
     ...{ folders: new Map(), joined: new Map() },
   };
+  // Every listed Makefile is read anyway; reading them all first lets the first round of each
+  // Makefile find a chain of included Makefiles whole, not one file a round (square work).
+  const makefilePaths = paths.filter(isMakefilePath);
+  if (makefilePaths.length > 0) {
+    await readRound({ pending: makefilePaths, unknown: [], folders: [] }, context);
+  }
   const { reached, ignored, included, unreadIncludes } = await readMakefiles(paths, context);
   const readers = readersByFile(reached, included);
+  const joinedSource = laterJoinedSources(context);
   return {
-    replacedNames: replacedNamesOf(context.joined),
+    replacedNames: replacedNamesOf(joinedSource),
     includedText: (path) => context.texts.get(path),
     folderEntries: (folder) => context.folders.get(folder),
     isListed: (one) => context.project.has(one),
     missingPaths: context.missing,
     readersOf: (path) => readers.get(path) ?? [],
     ignoredSources: (path) => ignored.get(path) ?? [],
-    joinedSource: (path) => context.joined.get(path),
+    joinedSource,
     includedFiles: included,
     unreadIncludes,
   };

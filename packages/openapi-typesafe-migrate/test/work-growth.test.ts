@@ -4,7 +4,6 @@ import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
 import { ALIAS_GROWTH_FAILURES } from "./support/alias-growth-cases.js";
 import { GROWTH_CASES } from "./support/growth-cases.js";
-import { MAKE_INCLUDE_GROWTH_FAILURES } from "./support/make-include-growth-cases.js";
 import { EXPECTED_GROWTH_FAILURES as OPENER_FAILURES } from "./support/opener-growth-cases.js";
 
 /**
@@ -89,7 +88,6 @@ async function expectLinearWork(name: string): Promise<void> {
 /** The cases that a step not done yet must make linear, by that step. */
 const EXPECTED_GROWTH_FAILURES = {
   ...OPENER_FAILURES,
-  ...MAKE_INCLUDE_GROWTH_FAILURES,
   ...ALIAS_GROWTH_FAILURES,
 };
 const isExpectedFailure = (name: string): boolean => name in EXPECTED_GROWTH_FAILURES;
