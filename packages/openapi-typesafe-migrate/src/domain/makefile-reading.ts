@@ -1,4 +1,4 @@
-import type { AppendedValue, Finding } from "./argument-findings.js";
+import type { AppendedValue, Finding, Locate } from "./argument-findings.js";
 import { commandWordFindingList } from "./command-migration.js";
 import type { FileVariables } from "./file-variables.js";
 import { blanked, shellText } from "./make-assignments.js";
@@ -14,14 +14,17 @@ import {
 } from "./make-expansions.js";
 import { allLines, makeFile } from "./make-file-lines.js";
 import type { MakefileSource } from "./make-includes.js";
-import type { MakeAssignment } from "./make-lines.js";
+import type { TextRange } from "./make-line-text.js";
+import type { MakeAssignment, MakeLines } from "./make-lines.js";
 import type { MakeReading } from "./make-programs.js";
 import { itemsByRead, type ReadItems } from "./make-read-items.js";
+import { type MakeScriptRead, recipeReads } from "./make-scripts/makefile-scripts.js";
 import type { OffsetIn, SourceRead } from "./make-source-reads.js";
 import { makeValues, replacesCommandLine } from "./make-values.js";
 import { assignmentReadings, exportedProgram, makefileVariables } from "./make-variables.js";
 import type { FileFindings } from "./makefile-reads.js";
 import { recipeLineCommands } from "./recipe-lines.js";
+import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
 import type { ShellCommand } from "./shell-words.js";
 import type { TextEdit } from "./text-edits.js";
 import { writtenFinding } from "./written-step-words.js";
@@ -185,6 +188,44 @@ export interface JoinedMakefile {
   readonly unreadCalls: readonly UnreadCall[];
   /** The commands, appended values and unread calls that start in one read, by its number. */
   readonly itemsOf: (read: number) => ReadItems;
+  /** The recipes that start in one read, by its number, as embedded scripts (ADR-048). */
+  readonly scriptsOf: (read: number) => readonly EmbeddedRead[];
+  /** Whether an offset of the joined text is in a recipe of a rule. */
+  readonly isInRecipe: (offset: number) => boolean;
+}
+
+/** The recipes of a joined Makefile grouped by the read they start in. */
+function scriptsByRead(
+  scripts: readonly MakeScriptRead[],
+  readAt: (offset: number) => number | undefined,
+) {
+  const byRead = new Map<number, EmbeddedRead[]>();
+  for (const { read, start } of scripts) {
+    const id = readAt(start);
+    if (id !== undefined) {
+      byRead.set(id, [...(byRead.get(id) ?? []), read]);
+    }
+  }
+  return (read: number): readonly EmbeddedRead[] => byRead.get(read) ?? [];
+}
+
+/** Whether an offset is in one of the recipe lines of the rules, in order of the text. */
+function recipeHolder(lines: MakeLines): (offset: number) => boolean {
+  const ranges = lines.rules.flatMap(({ recipes }) => recipes).sort((a, b) => a.start - b.start);
+  return (offset) => {
+    let low = 0;
+    let high = ranges.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if ((ranges[middle] as TextRange).start <= offset) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    const range = ranges[low - 1];
+    return range !== undefined && offset < range.end;
+  };
 }
 
 /** The Makefile at the project path `file`, read from its `source` (make-includes.ts). */
@@ -205,7 +246,12 @@ export function joinedMakefile(
   };
   const itemsOf = itemsByRead(items, source.readAt);
   const variables = makefileVariables(reading);
-  return { reading, source, ...items, variables, itemsOf };
+  const scriptsOf = scriptsByRead(
+    recipeReads(source.text, reading.lines, variables),
+    source.readAt,
+  );
+  const isInRecipe = recipeHolder(reading.lines);
+  return { reading, source, ...items, variables, itemsOf, scriptsOf, isInRecipe };
 }
 
 /** One read of the migrated file in a joined Makefile: where its text is, and its path. */
@@ -215,25 +261,61 @@ export interface FilePlace {
   readonly lineOf: (offset: number) => number;
 }
 
+/** A finding of the joined text placed in one read of the migrated file. */
+function placedIn(found: Finding, offsetIn: OffsetIn): Finding {
+  const { edit, ...finding } = found;
+  const placed = edit === undefined ? undefined : placedEdit(edit, offsetIn);
+  const offset = offsetIn(finding.offset) ?? 0;
+  return placed === undefined ? { ...finding, offset } : { ...finding, offset, edit: placed };
+}
+
+/** The old reader's findings of some commands, named as the masked text wrote them. */
+function splitFindings(
+  joined: JoinedMakefile,
+  own: ReadItems,
+  commands: readonly ShellCommand[],
+  locate: Locate,
+) {
+  const found = commandWordFindingList(commands, locate, joined.variables, own.appended);
+  const { text, escapesExpanded } = joined.reading;
+  return found.map((written) =>
+    writtenFinding(overExpandedEscapes(written, text, escapesExpanded), text),
+  );
+}
+
+/** Where the findings of one read are named: its file and line. */
+const placeLocator =
+  ({ read, file, lineOf }: FilePlace): Locate =>
+  (offset) =>
+    `${file}:${lineOf(read.offsetIn(offset) ?? 0)}`;
+
+/**
+ * What a joined Makefile finds in one read of the migrated file, with the old split reader for
+ * every command: the shadow of ADR-048 step 4 compares it with `placeFindings`.
+ */
+export function splitPlaceFindings(joined: JoinedMakefile, place: FilePlace): FileFindings {
+  const locate = placeLocator(place);
+  const own = joined.itemsOf(place.read.id);
+  const findings = splitFindings(joined, own, own.commands, locate);
+  return {
+    findings: findings.map((found) => placedIn(found, place.read.offsetIn)),
+    unread: unreadCallSteps(own.unreadCalls, locate),
+  };
+}
+
 /**
  * What a joined Makefile finds in one read of the migrated file: the findings of the commands
- * and appended values that start there, at the offsets of the file's own text.
+ * and appended values that start there, at the offsets of the file's own text. Recipes are
+ * embedded scripts, read by the same InvocationFinder and policy as every front-end's.
  */
 export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFindings {
-  const { read, file, lineOf } = place;
-  const { offsetIn } = read;
-  const locate = (offset: number): string => `${file}:${lineOf(offsetIn(offset) ?? 0)}`;
-  const own = joined.itemsOf(read.id);
-  const found = commandWordFindingList(own.commands, locate, joined.variables, own.appended);
-  const { text, escapesExpanded } = joined.reading;
-  const findings = found.map((written): Finding => {
-    const { edit, ...finding } = writtenFinding(
-      overExpandedEscapes(written, text, escapesExpanded),
-      text,
-    );
-    const placed = edit === undefined ? undefined : placedEdit(edit, offsetIn);
-    const offset = offsetIn(finding.offset) ?? 0;
-    return placed === undefined ? { ...finding, offset } : { ...finding, offset, edit: placed };
-  });
-  return { findings, unread: unreadCallSteps(own.unreadCalls, locate) };
+  const locate = placeLocator(place);
+  const own = joined.itemsOf(place.read.id);
+  const commands = own.commands.filter((words) => !joined.isInRecipe(startOf(words)));
+  const scripts = embeddedFindings(joined.source.text, joined.scriptsOf(place.read.id), locate);
+  const findings = [...splitFindings(joined, own, commands, locate), ...scripts];
+  return {
+    findings: findings.map((found) => placedIn(found, place.read.offsetIn)),
+    unread: unreadCallSteps(own.unreadCalls, locate),
+  };
 }
