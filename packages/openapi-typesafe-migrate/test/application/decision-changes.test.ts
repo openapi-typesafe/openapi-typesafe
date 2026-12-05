@@ -52,7 +52,12 @@ const EVAL_11000_WORD = `'"$$$$V"/openapi-typescript$$$\${V}'`;
 const fuzz = fuzzChanges();
 const projects = recordedProjects();
 const changes = [...fixtureChanges(projects), ...fuzz];
-/** Each fuzz change runs bash, or make and bash: about 0.1 s, slower on a loaded machine. */
+/**
+ * The limit of the oracle checks of one fuzz corpus. Each change runs bash, or make and bash, in
+ * a fresh folder: about 0.3 s on an idle core and up to 2 s on a loaded machine, and a corpus
+ * holds about 20 changes, so a corpus takes up to about 40 s. The limit is a guard against a
+ * hang, sized at three times that; one test per corpus keeps each run under it.
+ */
 const ORACLE_CHECKS_TIMEOUT_MS = 120_000;
 const explained = changes.map((change) => ({
   where: `${change.kind ?? "fixture"}#${change.index} ${change.path}`,
@@ -229,20 +234,26 @@ describe("the decisions that differ from rc.16, against bash and GNU make", () =
     make: makeFor(context),
   });
 
-  it("are never called intended where the oracle rejects the new decision", {
-    timeout: ORACLE_CHECKS_TIMEOUT_MS,
-  }, async (context) => {
-    const oracle = oracleOf(context);
+  it.for(FUZZ_KINDS)(
+    "are never called intended in the %s corpus where the oracle rejects them",
+    {
+      timeout: ORACLE_CHECKS_TIMEOUT_MS,
+    },
+    async (kind, context) => {
+      const oracle = oracleOf(context);
 
-    const rules = await Promise.all(
-      fuzz.map(async (change) => ({
-        where: `${change.kind}#${change.index}`,
-        rule: await explainCheckedChange(change, { fuzz: change.fuzz, oracle }),
-      })),
-    );
+      const rules = await Promise.all(
+        fuzz
+          .filter((change) => change.kind === kind)
+          .map(async (change) => ({
+            where: `${change.kind}#${change.index}`,
+            rule: await explainCheckedChange(change, { fuzz: change.fuzz, oracle }),
+          })),
+      );
 
-    expect(rules.filter(({ rule }) => rule.startsWith(ORACLE_REJECTS))).toEqual([]);
-  });
+      expect(rules.filter(({ rule }) => rule.startsWith(ORACLE_REJECTS))).toEqual([]);
+    },
+  );
 
   it("call a change ORACLE REJECTS where bash rejects it and no known miss explains it", async (context) => {
     const oracle = oracleOf(context);

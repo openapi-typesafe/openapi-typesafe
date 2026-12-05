@@ -30,8 +30,18 @@ const RUN_CASE = fileURLToPath(new URL("support/run-case.ts", import.meta.url));
 const COUNTING_FLAGS = ["--single-threaded", "--random-seed=1", "--import", REGISTER];
 /** A heap of this many megabytes holds the large cases when their memory stays linear. */
 const HEAP_LIMIT_MB = 256;
-/** A stop for a hung child only: the cases take about a second each. */
-const CHILD_TIMEOUT_MS = 120_000;
+/**
+ * A stop for a hung child only: the counts, not the clock, decide each check. Most cases take a
+ * few seconds, the slowest (GitLab jobs that each alias one parallel matrix, N to 4N) about 55 s
+ * of CPU; on a machine whose ten cores ran a load of 300 it took 17 minutes (2026-12-05), and
+ * 120 s stopped 26 healthy children there. The guard sits above that slowest run.
+ */
+const CHILD_TIMEOUT_MS = 1_200_000;
+/**
+ * A stop for a hung base-size run only: the slowest takes 1 to 3 s at a load of 50 on ten cores
+ * and 15 s at a load of 300, past vitest's default of 5 s (2026-12-05).
+ */
+const BASE_SIZE_TIMEOUT_MS = 60_000;
 
 /** The environment of a child: vitest's own Node options and coverage are left out. */
 function childEnvironment(): NodeJS.ProcessEnv {
@@ -121,24 +131,34 @@ describe.concurrent("the work of reading project files", () => {
     "a script whose every line runs the generator",
     "files of a wildcard include whose order depends on the locale",
     "files of a wildcard include with long names",
-  ])("the case of %s gives the right result at its base size", async (name) => {
-    const found = GROWTH_CASES[name];
+  ])(
+    "the case of %s gives the right result at its base size",
+    async (name) => {
+      const found = GROWTH_CASES[name];
 
-    expect(await found?.run(found.base)).toBe(0);
-  });
+      expect(await found?.run(found.base)).toBe(0);
+    },
+    BASE_SIZE_TIMEOUT_MS,
+  );
 
   it.each([
     ["quoted sh -c lines of a Makefile", 1],
     ["quoted sh -c lines of a justfile", 1],
     ["lines with a glued name and a quoted sh -c line", 2],
     ["words after unmatched parentheses on one line", 1],
-  ])("the case of %s gives %d steps for each line", async (name, perLine) => {
-    const found = GROWTH_CASES[name];
+  ])(
+    "the case of %s gives %d steps for each line",
+    async (name, perLine) => {
+      const found = GROWTH_CASES[name];
 
-    expect(await found?.run(found.base)).toBe((found?.base ?? 0) * perLine);
-  });
+      expect(await found?.run(found.base)).toBe((found?.base ?? 0) * perLine);
+    },
+    BASE_SIZE_TIMEOUT_MS,
+  );
 
-  it("the case of one wildcard group reads the group in any order", async () => {
+  it("the case of one wildcard group reads the group in any order", {
+    timeout: BASE_SIZE_TIMEOUT_MS,
+  }, async () => {
     const found = GROWTH_CASES["files of one wildcard group that read one name"];
 
     expect(await found?.run(found.base)).toBe(true);
