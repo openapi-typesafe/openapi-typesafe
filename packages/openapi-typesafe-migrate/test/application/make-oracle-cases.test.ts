@@ -56,6 +56,19 @@ const CONTROLS = [
   ],
 ] as const;
 
+/**
+ * The files GNU make crashes on (a signal, no answer), each with its reason. Make has no answer
+ * there, so the tool decides by its reader (ADR-015).
+ */
+const KNOWN_MAKE_CRASHES: ReadonlyMap<string, string> = new Map([
+  [
+    "404 Makefile",
+    "mk/a.mk and mk/b.mk include themselves: GNU make 4.4.1 reads them until its stack " +
+      "overflows (exit 139 on macOS)",
+  ],
+]);
+const ADR_015 = "ADR-015";
+
 const projects = recordedProjects();
 const changes = fixtureChanges(projects).filter((change) => MAKEFILE_RE.test(change.path));
 const listed = (keys: ReadonlySet<string>) =>
@@ -157,18 +170,33 @@ describe("the fixture Makefile changes, as GNU make sorts them", () => {
       (change) => change.new === "renamed" && explainDecisionChange(change).startsWith("ADR-"),
     );
 
-    // A make that crashes on the file (a signal: GNU make 4.4.1 on macOS on a self-include)
-    // answers nothing, so its "unknown" is accepted there and only there.
-    const verdicts = renames.map((change) => {
+    const verdicts = renames.flatMap((change) => {
+      const key = `${change.index} ${change.path}`;
       const project = projects[change.index];
-      const query = project && { make, project, path: change.path };
-      const verdict = query && makeVerdict(query);
-      const isAnswered = verdict !== "unknown" || (query !== undefined && !makeCrashes(query));
-      return `${change.index} ${change.path}: ${isAnswered ? verdict : "runs"}`;
+      const verdict = project && makeVerdict({ make, project, path: change.path });
+      return KNOWN_MAKE_CRASHES.has(key) ? [] : [`${key}: ${verdict}`];
     });
 
     expect(renames.length).toBeGreaterThan(0);
     expect(verdicts.filter((line) => !line.endsWith(": runs"))).toEqual([]);
+  });
+
+  // Make answers nothing where it crashes: each such file is listed with its reason, make must
+  // crash on no other, and the tool's decision there is the reader's alone (ADR-015).
+  it("finds make crashing only on the listed files, each decided by ADR-015", (context) => {
+    const make = makeFor(context);
+
+    const crashing = changes.flatMap((change) => {
+      const project = projects[change.index];
+      const query = project && { make, project, path: change.path };
+      return query !== undefined && makeCrashes(query) ? [`${change.index} ${change.path}`] : [];
+    });
+    const listedRules = changes
+      .filter((change) => KNOWN_MAKE_CRASHES.has(`${change.index} ${change.path}`))
+      .map((change) => explainDecisionChange(change).slice(0, ADR_015.length));
+
+    expect([...new Set(crashing)].filter((key) => !KNOWN_MAKE_CRASHES.has(key))).toEqual([]);
+    expect(listedRules).toEqual([...KNOWN_MAKE_CRASHES.keys()].map(() => ADR_015));
   });
 
   it("finds that the false positives come from the include alone", {
