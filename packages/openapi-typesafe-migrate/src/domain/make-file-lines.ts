@@ -44,6 +44,7 @@ export function allLines({ text, fileStarts }: MakefileText): AllLines {
   const unread = evalTextPieces(text, evaluated.unread).map((range) => ({
     ...range,
     recipePrefix: DEFAULT_RECIPE_PREFIX,
+    cause: "deep-eval" as const,
   }));
   const uncertain = [...lines.uncertain, ...unread];
   const { calls, expanded } = evaluated;

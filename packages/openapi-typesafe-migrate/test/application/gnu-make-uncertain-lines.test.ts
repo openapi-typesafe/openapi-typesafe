@@ -176,3 +176,22 @@ describe.skipIf(MAKE === undefined)("migrateProject and a word of an eval value"
     expect(migrated.steps).toEqual([expect.objectContaining({ variable: "$$GEN" })]);
   });
 });
+
+/**
+ * A recipe line indented by spaces: make rejects it ("missing separator") and runs nothing. An
+ * earlier version gave its step the reason of a computed rule head or a recipe prefix.
+ */
+describe.skipIf(MAKE === undefined)("migrateProject and a line make rejects", () => {
+  it("migrateProject names the line make rejects as the cause of its step", async () => {
+    const text = "gen:\n    npx openapi-typescript a.yaml\n";
+
+    const run = makeDryRun(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
+    const migrated = await migratedMakefile({ Makefile: text }, {});
+
+    expect(run.status).not.toBe(0);
+    expect(run.stderr).toContain("missing separator");
+    expect(migrated.steps).toEqual([
+      expect.objectContaining({ kind: "uncertain-make-text", cause: "rejected-line" }),
+    ]);
+  });
+});

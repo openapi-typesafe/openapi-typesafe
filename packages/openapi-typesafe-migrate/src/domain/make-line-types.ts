@@ -124,10 +124,27 @@ export interface RecipePrefixState {
 }
 
 /**
+ * Why the tool does not know the role of make text:
+ * - `rejected-line`: a line that is no rule, assignment or directive and holds no reference;
+ *   make stops on it ("missing separator"), so it runs nothing of the Makefile.
+ * - `recipe-outside-rule`: a line that starts with the recipe prefix outside a rule the tool
+ *   reads; make runs it for a rule head it computes (`$(call head,gen)`) or stops on it.
+ * - `unknown-prefix`: a line of a rule whose recipe prefix (`.RECIPEPREFIX`) the tool does not
+ *   know, which may be a recipe line or not.
+ * - `deep-eval`: eval text nested deeper than the tool reads it.
+ */
+export type UncertainCause =
+  | "rejected-line"
+  | "recipe-outside-rule"
+  | "unknown-prefix"
+  | "deep-eval";
+
+/**
  * Make text whose role the tool does not know: an uncertain line, with the recipe prefix make
  * reads it with (undefined when the tool does not know it), or eval text past the depth read.
  */
 export interface UncertainText extends TextRange {
+  readonly cause: UncertainCause;
   readonly recipePrefix: string | undefined;
   /** The eval calls inside the text past the depth read: each expands to empty text. */
   readonly holes?: readonly TextRange[];

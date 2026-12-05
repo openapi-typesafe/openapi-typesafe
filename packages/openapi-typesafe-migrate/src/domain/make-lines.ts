@@ -123,7 +123,8 @@ function readLine(reader: Reader, line: Line): number {
     // uncertain; one that starts with a tab is read no further, as make would not read it as a
     // line of its own when the prefix is still a tab.
     if (prefix === undefined && first < line.content.end) {
-      found.uncertain.push({ start: line.start, end: line.end, recipePrefix: undefined });
+      const { start, end } = line;
+      found.uncertain.push({ start, end, recipePrefix: undefined, cause: "unknown-prefix" });
       if (text[line.start] === DEFAULT_RECIPE_PREFIX) {
         return line.end;
       }

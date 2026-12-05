@@ -1,5 +1,5 @@
 import type { Finding, Locate } from "../argument-findings.js";
-import type { UncertainText } from "../make-line-types.js";
+import type { UncertainCause, UncertainText } from "../make-line-types.js";
 import { DEFAULT_RECIPE_PREFIX } from "../make-recipe-prefix.js";
 import type { MakeWordVariables } from "../make-variables.js";
 import type { ManualStep } from "../migration-findings.js";
@@ -49,26 +49,43 @@ export function uncertainReads(
   });
 }
 
+/** Where the findings of uncertain reads are placed, and the uncertain texts they come from. */
+export interface UncertainPlace {
+  readonly text: string;
+  readonly locate: Locate;
+  readonly uncertain: readonly UncertainText[];
+}
+
+/** Why the text at an offset is uncertain: the cause of the innermost uncertain text there. */
+function causeAt(uncertain: readonly UncertainText[], at: number): UncertainCause {
+  const holding = uncertain.filter(({ start, end }) => start <= at && at < end);
+  const innermost = holding.sort((left, right) => right.start - left.start)[0];
+  // Each edit comes from the read of one uncertain text, so one always holds it.
+  return innermost?.cause ?? "rejected-line";
+}
+
 /**
  * The findings of uncertain reads as their outcome: the steps stay, and the edits at each line
- * become one step that names their renames.
+ * become one step that names their renames and why the line is uncertain.
  */
-export function uncertainFindings(found: readonly Finding[], text: string, locate: Locate) {
+export function uncertainFindings(found: readonly Finding[], place: UncertainPlace): Finding[] {
   const steps = found.filter(({ edit, manualStep }) => edit === undefined && manualStep);
   const byLocation = new Map<string, Finding[]>();
   for (const finding of found) {
     if (finding.edit !== undefined) {
-      const location = locate(finding.edit.start);
+      const location = place.locate(finding.edit.start);
       byLocation.set(location, [...(byLocation.get(location) ?? []), finding]);
     }
   }
   const renameSteps = [...byLocation].map(([location, edits]): Finding => {
+    const first = edits[0] as Finding;
     const manualStep: ManualStep = {
       kind: "uncertain-make-text",
       location,
-      renames: renamesOf(edits, text),
+      cause: causeAt(place.uncertain, first.edit?.start ?? first.offset),
+      renames: renamesOf(edits, place.text),
     };
-    return { offset: (edits[0] as Finding).offset, manualStep };
+    return { offset: first.offset, manualStep };
   });
   return [...steps, ...renameSteps];
 }

@@ -64,10 +64,12 @@ function readUnruledLine(reader: Reader, line: Line): void {
   const { text, found } = reader;
   const written = text.slice(line.content.start, line.content.end);
   const recipePrefix = recipePrefixOf(reader.prefix);
-  const isUncertain = text[line.start] === recipePrefix || !written.includes(REFERENCE_START);
+  const isRecipeLine = text[line.start] === recipePrefix;
+  const isUncertain = isRecipeLine || !written.includes(REFERENCE_START);
   // A line in a rule after an unknown prefix is uncertain already (make-lines.ts readLine).
   if (isUncertain && found.uncertain.at(-1)?.start !== line.start) {
-    found.uncertain.push({ start: line.start, end: line.end, recipePrefix });
+    const cause = isRecipeLine ? "recipe-outside-rule" : "rejected-line";
+    found.uncertain.push({ start: line.start, end: line.end, recipePrefix, cause });
   }
 }
 

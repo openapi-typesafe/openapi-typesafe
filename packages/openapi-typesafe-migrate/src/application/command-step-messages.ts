@@ -1,4 +1,5 @@
 import { assertNever } from "../domain/assert-never.js";
+import type { UncertainCause } from "../domain/make-line-types.js";
 import type { ContainerUnknown, IncludeProblem, ManualStep } from "../domain/migration-findings.js";
 import { FLAG_RENAMES, PACKAGE_RENAMES } from "../domain/package-names.js";
 
@@ -31,9 +32,21 @@ const INCLUDED_TEXT_DIFFERS_NOTE =
 const COMMAND_LINE_IN_ITEM_NOTE =
   "a list item holds a whole command line, which no shell splits in exec form, so it was kept: " +
   "where a shell runs it, rename";
-const UNCERTAIN_MAKE_TEXT_NOTE =
-  "make decides what this text is from text the tool does not read (a computed rule head, a " +
-  "recipe prefix, eval nested too deep), so it was kept: where it runs the generator, rename";
+/** Why make text was kept, by the cause the reader gives (make-line-types.ts `UncertainCause`). */
+const UNCERTAIN_MAKE_TEXT_NOTES: Readonly<Record<UncertainCause, string>> = {
+  "rejected-line":
+    'GNU make stops on this line ("missing separator"), so it runs nothing of this Makefile ' +
+    "and the line was kept: fix the line (a recipe line starts with a tab), then rename",
+  "recipe-outside-rule":
+    "this line starts with the recipe prefix outside a rule the tool reads: make runs it for " +
+    "a rule head it computes, or stops on it, so it was kept: where it runs the generator, rename",
+  "unknown-prefix":
+    "the tool does not know the recipe prefix (.RECIPEPREFIX) of this rule, so this line may " +
+    "be a recipe line or not and was kept: where it runs the generator, rename",
+  "deep-eval":
+    "this is eval text nested deeper than the tool reads, so it was kept: where it runs the " +
+    "generator, rename",
+};
 const CONTAINER_NOT_KNOWN_NOTES: Readonly<Record<ContainerUnknown, string>> = {
   "image-program":
     "gives these arguments to the program of its image, which the file does not name, so they " +
@@ -92,11 +105,7 @@ function variableFlagsMessage(
 type RenameStep = Extract<
   ManualStep,
   {
-    kind:
-      | "shared-container-text"
-      | "included-text-differs"
-      | "command-line-in-item"
-      | "uncertain-make-text";
+    kind: "shared-container-text" | "included-text-differs" | "command-line-in-item";
   }
 >;
 
@@ -109,8 +118,6 @@ function keptReason(step: RenameStep): string {
       return `the Makefiles ${step.readers.join(", ")} ${INCLUDED_TEXT_DIFFERS_NOTE}`;
     case "command-line-in-item":
       return COMMAND_LINE_IN_ITEM_NOTE;
-    case "uncertain-make-text":
-      return UNCERTAIN_MAKE_TEXT_NOTE;
     default:
       return assertNever(step);
   }
@@ -135,9 +142,23 @@ function oldNameStepMessage(
   }
 }
 
-function renameStepMessage(step: RenameStep): string {
+function renameStepMessage(
+  step: RenameStep | Extract<ManualStep, { kind: "uncertain-make-text" }>,
+): string {
+  if (step.kind === "uncertain-make-text") {
+    return uncertainMakeTextMessage(step);
+  }
   const renames = step.renames.map(({ from, to }) => `${from} to ${to}`).join(", ");
   return `${step.location}: ${keptReason(step)} ${renames}`;
+}
+
+/** A step for make text whose role the tool does not know: the words quoted, then why. */
+function uncertainMakeTextMessage(
+  step: Extract<ManualStep, { kind: "uncertain-make-text" }>,
+): string {
+  const words = step.renames.map(({ from }) => `"${from}"`).join(", ");
+  const renames = step.renames.map(({ from, to }) => `${from} to ${to}`).join(", ");
+  return `${step.location}: ${words}: ${UNCERTAIN_MAKE_TEXT_NOTES[step.cause]} ${renames}`;
 }
 
 function composeStepMessage(

@@ -292,7 +292,7 @@ export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFin
   const uncertain = embeddedFindings(text, joined.uncertainOf(place.read.id), locate);
   const findings = [
     ...embeddedFindings(text, reads, locate),
-    ...uncertainFindings(uncertain, text, locate),
+    ...uncertainFindings(uncertain, { text, locate, uncertain: joined.reading.lines.uncertain }),
     ...unreadCallFindings(own.unreadCalls, locate),
   ];
   return {

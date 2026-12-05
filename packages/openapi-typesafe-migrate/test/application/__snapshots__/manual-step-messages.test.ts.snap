@@ -55,6 +55,10 @@ exports[`manualStepMessage > manualStepMessage describes every kind of manual st
   "compose.yaml:4: the text is shared by containers that run different programs (through a YAML anchor or a Compose extends), so it was kept: where it runs the generator, rename openapi-typescript to openapi-typesafe",
   "mk/gen.mk:2: the Makefiles Makefile, api/Makefile read this line with different values (it may run openapi-typescript in one and another program in another), so it was kept: where it runs the generator, rename -it to --immutable",
   "k8s/job.yaml:7: a list item holds a whole command line, which no shell splits in exec form, so it was kept: where a shell runs it, rename openapi-typescript to openapi-typesafe, -it to --immutable",
+  "Makefile:2: "openapi-typescript": GNU make stops on this line ("missing separator"), so it runs nothing of this Makefile and the line was kept: fix the line (a recipe line starts with a tab), then rename openapi-typescript to openapi-typesafe",
+  "Makefile:2: "openapi-typescript": this line starts with the recipe prefix outside a rule the tool reads: make runs it for a rule head it computes, or stops on it, so it was kept: where it runs the generator, rename openapi-typescript to openapi-typesafe",
+  "Makefile:2: "openapi-typescript": the tool does not know the recipe prefix (.RECIPEPREFIX) of this rule, so this line may be a recipe line or not and was kept: where it runs the generator, rename openapi-typescript to openapi-typesafe",
+  "Makefile:2: "openapi-typescript": this is eval text nested deeper than the tool reads, so it was kept: where it runs the generator, rename openapi-typescript to openapi-typesafe",
   "line 1: no package.json or Deno import map at or above this file lists openapi-typesafe-helpers; openapi-fetch and openapi-react-query installed it, the openapi-typesafe packages do not: add it to the dependencies, or import the types from openapi-typesafe-fetch/helpers",
 ]
 `;

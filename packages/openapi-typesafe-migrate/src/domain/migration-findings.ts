@@ -1,3 +1,5 @@
+import type { UncertainCause } from "./make-line-types.js";
+
 /**
  * What a migration found in one file: changes it made, and steps it leaves to the user. Both are
  * closed sets of facts, not text; the report turns them into messages (application/report.ts).
@@ -187,6 +189,7 @@ export type ManualStep =
   | {
       readonly kind: "uncertain-make-text";
       readonly location: string;
+      readonly cause: UncertainCause;
       readonly renames: readonly WordRename[];
     }
   /**
