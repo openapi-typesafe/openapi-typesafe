@@ -25,6 +25,8 @@ export interface EvaluatedText {
   readonly lines: Pick<MakeLines, "assignments" | "hidden">;
   /** Where make expands the evaluated text before eval reads it. */
   readonly expanded: readonly TextRange[];
+  /** The texts that eval reads as Makefile lines: call arguments and the values they expand. */
+  readonly read: readonly TextRange[];
 }
 
 /** The value of an assignment, with the name it is the value of. */
@@ -169,7 +171,8 @@ const shiftedCall = ({ start, end, call }: FunctionCall, offset: number): Functi
 /** The evaluated text of a Makefile, read whole as one part. */
 export function evaluatedText(text: string, lines: MakeLines): EvaluatedText {
   const { calls, values, expanded } = evaluatedParts()(text, 0, lines);
-  const read = [...calls, ...values].map(({ start, end }) =>
+  const ranges = [...calls, ...values].map(({ start, end }) => ({ start, end }));
+  const read = ranges.map(({ start, end }) =>
     readMakeLines(text, { from: start, to: end, isEvaluated: true }),
   );
   return {
@@ -179,6 +182,7 @@ export function evaluatedText(text: string, lines: MakeLines): EvaluatedText {
       hidden: read.flatMap(({ hidden }) => hidden),
     },
     expanded: expanded.map(({ start, end }) => ({ start, end })),
+    read: ranges,
   };
 }
 

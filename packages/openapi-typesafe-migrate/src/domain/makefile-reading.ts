@@ -14,11 +14,12 @@ import {
 } from "./make-expansions.js";
 import { allLines, makeFile } from "./make-file-lines.js";
 import type { MakefileSource } from "./make-includes.js";
-import type { TextRange } from "./make-line-text.js";
-import type { MakeAssignment, MakeLines } from "./make-lines.js";
+import type { MakeAssignment } from "./make-lines.js";
 import type { MakeReading } from "./make-programs.js";
 import { itemsByRead, type ReadItems } from "./make-read-items.js";
-import { type MakeScriptRead, recipeReads } from "./make-scripts/makefile-scripts.js";
+import type { MakeEvaluation } from "./make-scripts/evaluated-text.js";
+import { recipeReads } from "./make-scripts/makefile-scripts.js";
+import { recipeHolder, scriptsByRead } from "./make-scripts/recipe-places.js";
 import type { OffsetIn, SourceRead } from "./make-source-reads.js";
 import { makeValues, replacesCommandLine } from "./make-values.js";
 import { assignmentReadings, exportedProgram, makefileVariables } from "./make-variables.js";
@@ -101,11 +102,13 @@ interface ReadMakefile extends MakeReading {
   readonly evaluatedCalls: readonly FunctionCall[];
   /** The text with each `$$` of eval text as make's expansion leaves it (make-eval-escapes.ts). */
   readonly escapesExpanded: string;
+  /** The texts that eval reads as Makefile lines, and where make expands text before it. */
+  readonly evaluation: MakeEvaluation;
 }
 
 function makeReading(source: MakefileSource): ReadMakefile {
   const { text } = source;
-  const { lines, plain, calls, expanded } = allLines(source);
+  const { lines, plain, calls, expanded, evaluated } = allLines(source);
   const { assignments } = lines;
   const escapesExpanded = withExpandedEscapes(text, expanded);
   const shell = maskExpansions(escapesExpanded, calls);
@@ -128,6 +131,7 @@ function makeReading(source: MakefileSource): ReadMakefile {
     plain,
     evaluatedCalls: calls,
     escapesExpanded,
+    evaluation: { read: evaluated, expanded },
   };
 }
 
@@ -197,40 +201,6 @@ export interface JoinedMakefile {
   readonly recipeCommands: ReadonlySet<ShellCommand>;
 }
 
-/** The recipes of a joined Makefile grouped by the read they start in. */
-function scriptsByRead(
-  scripts: readonly MakeScriptRead[],
-  readAt: (offset: number) => number | undefined,
-) {
-  const byRead = new Map<number, EmbeddedRead[]>();
-  for (const { read, start } of scripts) {
-    const id = readAt(start);
-    if (id !== undefined) {
-      byRead.set(id, [...(byRead.get(id) ?? []), read]);
-    }
-  }
-  return (read: number): readonly EmbeddedRead[] => byRead.get(read) ?? [];
-}
-
-/** Whether an offset is in one of the recipe lines of the rules, in order of the text. */
-function recipeHolder(lines: MakeLines): (offset: number) => boolean {
-  const ranges = lines.rules.flatMap(({ recipes }) => recipes).sort((a, b) => a.start - b.start);
-  return (offset) => {
-    let low = 0;
-    let high = ranges.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if ((ranges[middle] as TextRange).start <= offset) {
-        low = middle + 1;
-      } else {
-        high = middle;
-      }
-    }
-    const range = ranges[low - 1];
-    return range !== undefined && offset < range.end;
-  };
-}
-
 /** The Makefile at the project path `file`, read from its `source` (make-includes.ts). */
 export function joinedMakefile(
   source: MakefileSource,
@@ -249,12 +219,15 @@ export function joinedMakefile(
   };
   const itemsOf = itemsByRead(items, source.readAt);
   const variables = makefileVariables(reading);
-  const scriptsOf = scriptsByRead(
-    recipeReads(source.text, reading.lines, variables),
-    source.readAt,
+  const scripts = recipeReads(source.text, reading.lines, variables, reading.evaluation);
+  const scriptsOf = scriptsByRead(scripts, source.readAt);
+  const isInRecipe = recipeHolder(scripts);
+  // A command in the value of an assignment (one that eval reads on a recipe line) belongs to
+  // the assignment readings, which share the command, not to the recipe.
+  const inValues = new Set([...reading.pieces.values()].flat());
+  const recipeCommands = new Set(
+    reading.commands.filter((words) => !inValues.has(words) && isInRecipe(startOf(words))),
   );
-  const isInRecipe = recipeHolder(reading.lines);
-  const recipeCommands = new Set(reading.commands.filter((words) => isInRecipe(startOf(words))));
   return { reading, source, ...items, variables, itemsOf, scriptsOf, recipeCommands };
 }
 

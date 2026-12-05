@@ -1,0 +1,72 @@
+import { describe, expect, it } from "vitest";
+import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
+import { evaluatedMakeText } from "../../src/domain/make-scripts/evaluated-text.js";
+import { makefileMigrator } from "../../src/domain/makefile-migration.js";
+import { placeFindings } from "../../src/domain/makefile-reading.js";
+import { sourceRange } from "../../src/domain/source/source-map.js";
+
+/** The text a Makefile has once the recipe scripts read it (ADR-048 step 4). */
+const migrated = (text: string) =>
+  makefileMigrator(NO_CALLED_MAKEFILES, placeFindings).migrate(text, "Makefile");
+
+const DOLLAR = "$";
+/** A run of `count` dollars, which biome would read as a template in a literal. */
+const dollars = (count: number): string => DOLLAR.repeat(count);
+
+describe("evaluatedMakeText", () => {
+  it.for([
+    [1, 2, 1],
+    [1, 3, 2],
+    [2, 4, 1],
+    [2, 2, 1],
+    [0, 2, 2],
+  ] as const)(
+    "evaluatedMakeText expands %i levels of %i dollars to %i",
+    ([levels, count, left]) => {
+      const text = `a${dollars(count)}b`;
+      const expanded = Array.from({ length: levels }, () => ({ start: 0, end: text.length }));
+
+      const derived = evaluatedMakeText(text, { start: 0, end: text.length }, expanded);
+
+      expect(derived.text).toBe(`a${dollars(left)}b`);
+    },
+  );
+
+  it("evaluatedMakeText maps each dollar left to the dollars it comes from", () => {
+    const text = `x ${dollars(4)}GEN y`;
+
+    const derived = evaluatedMakeText(text, { start: 2, end: text.length }, [
+      { start: 0, end: text.length },
+      { start: 1, end: text.length },
+    ]);
+
+    expect(derived.text).toBe(`${DOLLAR}GEN y`);
+    expect(sourceRange(derived.map, { start: 0, end: 4 })).toEqual({ start: 2, end: 9 });
+  });
+});
+
+describe("migrateMakefile and the rules that eval makes", () => {
+  it("migrateMakefile renames the generator in the recipe of a rule a literal eval makes", () => {
+    const text = `${DOLLAR}(eval a: ; npx openapi-typescript a.yaml -it)\n`;
+
+    const result = migrated(text);
+
+    expect(result.text).toBe(`${DOLLAR}(eval a: ; npx openapi-typesafe a.yaml --immutable)\n`);
+    expect(result.manualSteps).toEqual([]);
+  });
+
+  it("migrateMakefile reads $$$$ in eval text as the $$ of the recipe eval makes", () => {
+    const text = `${DOLLAR}(eval a: ; ${dollars(4)}(b)openapi-typescript a.yaml)\n`;
+
+    const result = migrated(text);
+
+    expect(result.text).toBe(text);
+    expect(result.manualSteps).toEqual([
+      {
+        kind: "old-name-in-command",
+        location: "Makefile:1",
+        word: `${dollars(4)}(b)openapi-typescript`,
+      },
+    ]);
+  });
+});

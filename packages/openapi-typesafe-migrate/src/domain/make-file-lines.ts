@@ -24,6 +24,8 @@ export interface AllLines {
   readonly plain: string;
   readonly calls: readonly FunctionCall[];
   readonly expanded: readonly TextRange[];
+  /** The texts that eval reads as Makefile lines (make-evaluations.ts). */
+  readonly evaluated: readonly TextRange[];
 }
 
 /** The lines of a Makefile with the text `$(eval …)` reads, and the text without make's own. */
@@ -36,7 +38,13 @@ export function allLines({ text, fileStarts }: MakefileText): AllLines {
   );
   const hidden = [...lines.hidden, ...evaluated.lines.hidden];
   const { calls, expanded } = evaluated;
-  return { lines: { ...lines, assignments, hidden }, plain, calls, expanded };
+  return {
+    lines: { ...lines, assignments, hidden },
+    plain,
+    calls,
+    expanded,
+    evaluated: evaluated.read,
+  };
 }
 
 /** What make reads of a Makefile's values: the lines become the input of make-values.ts. */
