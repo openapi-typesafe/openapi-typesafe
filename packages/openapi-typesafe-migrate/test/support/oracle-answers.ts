@@ -8,10 +8,11 @@ import type { FuzzCase, FuzzKind } from "./shell-fuzz.js";
 /**
  * The answers of bash 5 and GNU make 4 on the fuzz corpus of the seed gate, recorded once
  * (record-oracle-answers.ts), so CI checks the tool against them without starting a shell per
- * case. Each answer is keyed by the case as the grammar wrote it; the dump names the oracle
- * versions that gave it. A change of the grammar or of an oracle version needs a new dump: a
- * case the dump does not hold fails the gate and says so. One test runs the live oracles on a
- * sample and checks them against the dump (oracle-answers.test.ts).
+ * case. Each answer is keyed by the case as the grammar wrote it. The dump names the oracle
+ * versions that gave it and a hash of the code that turns a run into an answer, and the gate
+ * checks both: a dump of other code, or a case it does not hold, fails the gate and says how to
+ * record it again. A rotating sample is checked against the live oracles
+ * (oracle-answers.test.ts).
  */
 
 /** The seeds and corpora of the seed gate: the cases of each kind per seed. */
@@ -30,17 +31,40 @@ export const CORPORA = SEEDS.flatMap((seed) =>
   KIND_COUNTS.map(([kind, count]) => ({ kind, seed, count })),
 );
 
-/** A dump of the answers: the oracle versions, then each case's answer by its key. */
-export interface OracleAnswers {
+/** What a dump was recorded with: the oracle versions and the hash of the oracle code. */
+export interface OracleSource {
   readonly versions: string;
+  readonly oracleCode: string;
+}
+
+/** A dump of the answers: what it was recorded with, then each case's answer by its key. */
+export interface OracleAnswers extends OracleSource {
   readonly answers: ReadonlyMap<string, OracleAnswer>;
 }
 
-export const ANSWERS_PATH = join(
-  dirname(fileURLToPath(import.meta.url)),
-  "decision-dumps",
-  "oracle-answers.jsonl",
-);
+const SUPPORT = dirname(fileURLToPath(import.meta.url));
+export const ANSWERS_PATH = join(SUPPORT, "decision-dumps", "oracle-answers.jsonl");
+
+/**
+ * The files whose code shapes an answer: the runs and how their output is read
+ * (shell-fuzz-oracle.ts, `ranPrograms`), the programs of the oracle's PATH, the generator's
+ * name, and the mask that the oracle marks expansions with.
+ */
+const ORACLE_CODE_FILES = [
+  join(SUPPORT, "shell-fuzz-oracle.ts"),
+  join(SUPPORT, "oracle-bin.ts"),
+  join(SUPPORT, "shell-grammar.ts"),
+  join(SUPPORT, "..", "..", "src", "domain", "expansion-masks.ts"),
+];
+
+/** A hash of the oracle code, which the dump must have been recorded with. */
+export function oracleCodeHash(): string {
+  const hash = createHash("sha256");
+  for (const path of ORACLE_CODE_FILES) {
+    hash.update(readFileSync(path, "utf8"));
+  }
+  return hash.digest("hex").slice(0, 24);
+}
 
 /** The build platform that bash prints after its version, which the answers do not depend on. */
 const PLATFORM_RE = /\s*\([^()]*\)$/;
@@ -62,14 +86,14 @@ export const caseKey = (fuzz: FuzzCase): string =>
 /** The recorded answers; an empty dump when none is recorded yet. */
 export function recordedAnswers(): OracleAnswers {
   if (!existsSync(ANSWERS_PATH)) {
-    return { versions: "", answers: new Map() };
+    return { versions: "", oracleCode: "", answers: new Map() };
   }
   const [header = "{}", ...lines] = readFileSync(ANSWERS_PATH, "utf8").trim().split("\n");
-  const { versions } = JSON.parse(header) as { versions: string };
+  const { versions = "", oracleCode = "" } = JSON.parse(header) as Partial<OracleSource>;
   const entries = lines.map((line) => JSON.parse(line) as [string, OracleAnswer]);
-  return { versions, answers: new Map(entries) };
+  return { versions, oracleCode, answers: new Map(entries) };
 }
 
 /** The text of a dump, one JSON line per answer after a header line. */
-export const answersText = (versions: string, entries: readonly [string, OracleAnswer][]) =>
-  `${[JSON.stringify({ versions }), ...entries.map((entry) => JSON.stringify(entry))].join("\n")}\n`;
+export const answersText = (source: OracleSource, entries: readonly [string, OracleAnswer][]) =>
+  `${[JSON.stringify(source), ...entries.map((entry) => JSON.stringify(entry))].join("\n")}\n`;

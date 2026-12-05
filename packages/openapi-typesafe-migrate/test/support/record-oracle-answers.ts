@@ -7,6 +7,7 @@ import {
   CORPORA,
   caseKey,
   type OracleAnswer,
+  oracleCodeHash,
   oracleVersions,
   recordedAnswers,
 } from "./oracle-answers.js";
@@ -19,7 +20,7 @@ import { type Oracle, oraclePrograms } from "./shell-fuzz-oracle.js";
  * seed takes a minute or two), with the oracles set:
  * BASH5=… GNU_MAKE=… node --import ./test/support/register-typescript-imports.mjs \
  *   test/support/record-oracle-answers.ts [seed or seed:kind …]
- * The answers of the other corpora stay when the oracle versions are the same.
+ * The answers of the other corpora stay when the oracle versions and code are the same.
  */
 
 /** The answers of the oracles on the corpora that `only` names (`19`, `19:recipe`), or all. */
@@ -39,12 +40,13 @@ function record(): void {
     throw new Error("set BASH5 to bash 5 and GNU_MAKE to GNU make 4 to record the answers");
   }
   const only = new Set(process.argv.slice(2));
-  const versions = oracleVersions(BASH5, MAKE);
+  const source = { versions: oracleVersions(BASH5, MAKE), oracleCode: oracleCodeHash() };
   const recorded = recordedAnswers();
-  const kept = recorded.versions === versions ? recorded.answers : new Map();
+  const isSame = recorded.versions === source.versions && recorded.oracleCode === source.oracleCode;
+  const kept = isSame ? recorded.answers : new Map();
   const answers = new Map([...kept, ...answersOf({ bash: BASH5, make: MAKE }, only)]);
-  writeFileSync(ANSWERS_PATH, answersText(versions, [...answers]));
-  process.stdout.write(`recorded ${answers.size} answers of ${versions}\n`);
+  writeFileSync(ANSWERS_PATH, answersText(source, [...answers]));
+  process.stdout.write(`recorded ${answers.size} answers of ${source.versions}\n`);
 }
 
 record();

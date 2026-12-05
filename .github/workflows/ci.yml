@@ -129,6 +129,7 @@ jobs:
         env:
           REQUIRE_SHELL_ORACLES: "1"
         run: >-
+          ORACLE_SAMPLE_SEED="$(date -u +%Y%m%d)"
           BASH5="$HOME/shell-oracles/bin/bash" GNU_MAKE="$HOME/shell-oracles/bin/make"
           pnpm exec vitest run test/application/shell-fuzz.test.ts
           test/application/gnu-make-parity.test.ts test/application/make-oracle-cases.test.ts

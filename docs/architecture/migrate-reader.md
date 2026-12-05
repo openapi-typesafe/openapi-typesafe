@@ -515,7 +515,8 @@ calls `openHeredocs` to find where the here-documents of a line end. The seed ga
 (`test/application/seeds/`, one file per seed and kind) checks the tool on the shadow seeds
 against the answers of bash and make recorded in `oracle-answers.jsonl`
 (`record-oracle-answers.ts` records them again); `oracle-answers.test.ts` checks a sample of
-them against the live oracles in the oracle job.
+them against the live oracles in the oracle job: a sample of 20 cases per corpus, picked by a
+seed from the date, and the hash of the oracle code the dump was recorded with.
 
 The `split` fuzz kind writes the generator's name in pieces that bash joins (quotes, a
 parameter default, an escape, a line join, ANSI-C quoting) as a script; it has no dump, so the

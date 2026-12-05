@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { caseKey, KIND_COUNTS, recordedAnswers } from "./oracle-answers.js";
+import { caseKey, KIND_COUNTS, oracleCodeHash, recordedAnswers } from "./oracle-answers.js";
 import { type FuzzKind, fuzzCases } from "./shell-fuzz.js";
 import { brokenProperties } from "./shell-fuzz-oracle.js";
 import { toolResult } from "./shell-fuzz-tool.js";
@@ -26,7 +26,8 @@ export function seedGate(kind: FuzzKind, seed: number): void {
     it(`the ${kind} cases of seed ${seed} keep every property`, {
       timeout: SEED_TIMEOUT_MS,
     }, async () => {
-      const { answers } = recordedAnswers();
+      const { answers, oracleCode } = recordedAnswers();
+      expect(oracleCode, `the dump is of other oracle code: ${REGENERATE}`).toBe(oracleCodeHash());
       const broken: string[] = [];
       const unrecorded: number[] = [];
       let readCount = 0;
