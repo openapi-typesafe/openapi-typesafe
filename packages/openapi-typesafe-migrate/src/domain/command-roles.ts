@@ -1,6 +1,6 @@
 import { INSTALLERS, LAUNCHERS, type Launcher } from "./command-launchers.js";
 import { ASSIGNMENT_RE } from "./shell-assignments.js";
-import type { ShellCommand, ShellWord } from "./shell-words.js";
+import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 
 /**
  * What the words of one shell command are: which word is the program it runs, after launchers

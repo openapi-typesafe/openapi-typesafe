@@ -1,5 +1,5 @@
-import { readBodies } from "./here-documents.js";
-import { openHeredocs } from "./shell-words.js";
+import { bodiesEnd } from "./shell-lexer/heredoc-lines.js";
+import { lineHeredocs } from "./shell-lexer/structure-scan.js";
 import { type PlacedCharacters, sliceCharacters } from "./source/embedded-script.js";
 
 /**
@@ -153,12 +153,12 @@ function withBodies(text: string, lines: readonly Line[], read: ReturnType<typeo
   const keyword = keywordOf(read.builder.text);
   // Only a line with `<<` can open a here-document: no other line is split into words here.
   const isOpening = HEREDOC_INSTRUCTIONS.has(keyword) && read.builder.text.includes(HEREDOC_MARK);
-  const pending = isOpening ? openHeredocs(read.builder.text) : [];
+  const pending = isOpening ? lineHeredocs(read.builder.text) : [];
   const bodyStart = lines[read.next]?.start;
   if (pending.length === 0 || bodyStart === undefined) {
     return { keyword, next: read.next };
   }
-  const { end } = readBodies(text, bodyStart, pending);
+  const { end } = bodiesEnd(text, bodyStart, text.length, pending);
   // The line break after the instruction's line belongs to it, so the shell sees the bodies.
   append(read.builder, text, (lines[read.next - 1] as Line).end, end);
   return { keyword, next: lineIndexAt(lines, read.next, end) };

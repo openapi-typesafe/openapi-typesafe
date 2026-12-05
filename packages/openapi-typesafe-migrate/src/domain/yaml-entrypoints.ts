@@ -20,7 +20,7 @@ import { sharedReadings } from "./shared-container-readings.js";
 import { embeddedFindings } from "./shell-policy/embedded-findings.js";
 import { ownParsedCommands } from "./shell-policy/parsed-commands.js";
 import { shellScript } from "./shell-scripts.js";
-import type { ShellWord } from "./shell-words.js";
+import type { ShellWord } from "./shell-word-parts.js";
 import { type PlacedCharacters, placedScript, sliceCharacters } from "./source/embedded-script.js";
 import { unknownContainerFindings } from "./unknown-containers.js";
 import { movedWord } from "./word-places.js";

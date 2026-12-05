@@ -12,7 +12,8 @@ import {
   holdsCommandLine,
   type ShellAssignment,
 } from "./shell-assignments.js";
-import { placedCommands, type ShellCommand } from "./shell-words.js";
+import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
+import type { ShellCommand } from "./shell-word-parts.js";
 import type { VariableProgram } from "./variable-programs.js";
 
 /**
@@ -151,6 +152,10 @@ function calledReplacements(file: string, options: CallOptions, called: CalledMa
     : undefined;
 }
 
+/** The commands of an assignment's value, each word where the Source writes it. */
+const valueCommands = (assignment: ShellAssignment): ShellCommand[] =>
+  PARSED_COMMAND_READER.placedCommands(assignmentValue(assignment));
+
 /** What text appended on the command line runs with, or undefined when no program gets it. */
 function appendedProgram(
   assignment: ShellAssignment,
@@ -161,7 +166,7 @@ function appendedProgram(
     return undefined;
   }
   if (exported === undefined) {
-    const [first] = placedCommands(assignmentValue(assignment));
+    const [first] = valueCommands(assignment);
     return isOwnGeneratorCommand("after-outside", first) ? undefined : "generator-or-other";
   }
   if (replaced === undefined) {
@@ -195,14 +200,14 @@ function makeArgumentsStart(words: ShellCommand, text: string): number | undefin
  */
 function valuesBesideGenerator(assignments: readonly ShellAssignment[]): AppendedValue[] {
   const runsGeneratorLine = (assignment: ShellAssignment) =>
-    holdsCommandLine(assignment) && placedCommands(assignmentValue(assignment)).some(runsGenerator);
+    holdsCommandLine(assignment) && valueCommands(assignment).some(runsGenerator);
   if (!assignments.some(runsGeneratorLine)) {
     return [];
   }
   return assignments
     .filter((assignment) => !assignment.isAppend && !holdsCommandLine(assignment))
     .map((assignment) => ({
-      words: placedCommands(assignmentValue(assignment)).flat(),
+      words: valueCommands(assignment).flat(),
       program: { written: `$(${assignment.name})`, program: "generator-or-other" as const },
     }));
 }
@@ -221,7 +226,7 @@ function callAppends(command: ShellCommand, context: MakeCallContext): AppendedV
     .flatMap((assignment) => {
       const exported = context.exported(assignment.name, assignment.word.start);
       const found = appendedProgram(assignment, replaced, exported);
-      const value = placedCommands(assignmentValue(assignment)).flat();
+      const value = valueCommands(assignment).flat();
       const use = { written: `$(${assignment.name})`, program: found ?? "other" };
       return found === undefined ? [] : [{ words: value, program: use }];
     });

@@ -73,7 +73,7 @@ export function extendWord(frame: CodeFrame, pos: number, isPlainChar: boolean):
 }
 
 /** Ends the word being read: a here-document delimiter, a reserved word, or a word. */
-function endWord(scanner: Scanner, frame: CodeFrame): void {
+export function endWord(scanner: Scanner, frame: CodeFrame): void {
   const { wordStart } = frame;
   if (wordStart === -1) {
     return;

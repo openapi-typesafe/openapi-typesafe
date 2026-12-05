@@ -2,7 +2,7 @@ import type { Finding, Locate } from "./argument-findings.js";
 import type { DockerInstruction } from "./dockerfile-instructions.js";
 import { entrypointArgumentFindings } from "./entrypoint-arguments.js";
 import { shellScript } from "./shell-scripts.js";
-import type { ShellWord } from "./shell-words.js";
+import type { ShellWord } from "./shell-word-parts.js";
 
 /**
  * Which `CMD` of a Dockerfile gives its items to which `ENTRYPOINT` (Docker's rules): within a

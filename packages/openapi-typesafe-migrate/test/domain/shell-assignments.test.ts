@@ -3,7 +3,7 @@ import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js"
 import { type DocumentString, documentStrings } from "../../src/domain/config-documents.js";
 import { migrateCommand, migrateCommandLines } from "../../src/domain/script-migration.js";
 import { shellAssignments } from "../../src/domain/shell-assignments.js";
-import { shellCommands } from "../../src/domain/shell-words.js";
+import { ownParsedCommands } from "../../src/domain/shell-policy/parsed-commands.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 
 const yaml = createYamlTextReader();
@@ -18,7 +18,7 @@ const BRACED_GEN = ["$", "{GEN}"].join("");
 
 /** The assignments of the first command of `text`, as name and value. */
 const assignmentsOf = (text: string) =>
-  shellAssignments(shellCommands(text)[0] ?? []).map(({ name, value }) => ({ name, value }));
+  shellAssignments(ownParsedCommands(text)[0] ?? []).map(({ name, value }) => ({ name, value }));
 
 describe("shellAssignments", () => {
   it("shellAssignments reads assignments before a command and as builtin arguments", () => {

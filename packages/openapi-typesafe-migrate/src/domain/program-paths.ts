@@ -1,5 +1,5 @@
 import { windowsSuffix } from "./command-roles.js";
-import type { ShellWord } from "./shell-words.js";
+import type { ShellWord } from "./shell-word-parts.js";
 
 /**
  * A program word as a path, and its Windows suffix (`.cmd`), or "" for none. A step names the

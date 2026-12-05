@@ -4,7 +4,7 @@ import type { MakeAlternatives, MakeChain, MakeSegment } from "./make-chains.js"
 import type { MakeAssignment, MakeLines } from "./make-lines.js";
 import type { MakeTargets } from "./make-rules.js";
 import type { MakeValues } from "./make-values.js";
-import type { ShellCommand, ShellWord } from "./shell-words.js";
+import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 import {
   alternativesProgram,
   type ValueProgram,

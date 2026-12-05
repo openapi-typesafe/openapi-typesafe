@@ -27,7 +27,7 @@ import { justfileSystems, recipeScriptReads } from "./justfile-file-system.js";
 import { otherProgramFindings } from "./other-programs.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
-import type { ShellWord } from "./shell-words.js";
+import type { ShellWord } from "./shell-word-parts.js";
 import { applyTextEdits } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
 import {

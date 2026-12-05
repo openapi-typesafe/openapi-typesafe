@@ -3,7 +3,7 @@ import { commandRoles } from "./command-roles.js";
 import { packageReference } from "./old-package-words.js";
 import { GENERATOR_COMMAND } from "./package-names.js";
 import { programPath } from "./program-paths.js";
-import type { ShellCommand, ShellWord } from "./shell-words.js";
+import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 import type { VariableProgram } from "./variable-programs.js";
 
 /**

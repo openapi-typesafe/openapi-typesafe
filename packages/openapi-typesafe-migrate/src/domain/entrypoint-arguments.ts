@@ -5,7 +5,7 @@ import { NO_VARIABLES, runsGenerator } from "./file-variables.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import { scriptFindings } from "./shell-policy/script-findings.js";
 import { shellScript } from "./shell-scripts.js";
-import type { ShellCommand, ShellWord } from "./shell-words.js";
+import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 import type { VariableProgram } from "./variable-programs.js";
 
 /**

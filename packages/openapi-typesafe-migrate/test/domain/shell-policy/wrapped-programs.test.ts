@@ -1,14 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { ownParsedCommands } from "../../../src/domain/shell-policy/parsed-commands.js";
 import { scriptFindings } from "../../../src/domain/shell-policy/script-findings.js";
 import { wrappedProgramWords } from "../../../src/domain/shell-policy/wrapped-programs.js";
-import { shellCommands } from "../../../src/domain/shell-words.js";
 
 const stepWords = (line: string): string[] =>
   scriptFindings(`${line}\n`, () => "gen.sh").manualSteps.flatMap((step) =>
     "word" in step ? [step.word] : [],
   );
 const wrappedOf = (line: string): string[] =>
-  [...wrappedProgramWords(shellCommands(line)[0] ?? [])].map((word) => word.value);
+  [...wrappedProgramWords(ownParsedCommands(line)[0] ?? [])].map((word) => word.value);
 
 describe("wrappedProgramWords", () => {
   it.each([

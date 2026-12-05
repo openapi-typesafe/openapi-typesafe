@@ -18,8 +18,8 @@ import {
   firstWordsOf,
   supersededValues,
 } from "./make-superseded-values.js";
-import type { ShellCommand, ShellWord } from "./shell-words.js";
-import { SPLIT_COMMAND_READER } from "./shell-words.js";
+import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
+import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 import type { ValueProgram, VariableProgram } from "./variable-programs.js";
 
 /**
@@ -86,7 +86,7 @@ export function makeWordVariables(reading: MakeReading): MakeWordVariables {
     referenceOf: (written) => {
       const name = referencedName(written);
       const value = name === undefined ? undefined : values.get(name);
-      return value === undefined ? undefined : { written, value, reader: SPLIT_COMMAND_READER };
+      return value === undefined ? undefined : { written, value, reader: PARSED_COMMAND_READER };
     },
   };
 }

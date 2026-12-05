@@ -1,6 +1,6 @@
 import type { AppendedValue } from "./argument-findings.js";
 import type { UnreadCall } from "./make-expansions.js";
-import type { ShellCommand } from "./shell-words.js";
+import type { ShellCommand } from "./shell-word-parts.js";
 
 /**
  * What a joined Makefile runs, grouped by the read of a file it starts in. A file is placed in

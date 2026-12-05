@@ -3,7 +3,7 @@ import { type FileVariables, runsGenerator } from "./file-variables.js";
 import { type JobMatrix, jobMatrices, type MatrixLayout } from "./job-matrices.js";
 import { namesGeneratorPart } from "./package-names.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
-import type { ShellWord } from "./shell-words.js";
+import type { ShellWord } from "./shell-word-parts.js";
 
 /**
  * The uses of a job's matrix values in its commands (job-matrices.ts): a word that reads a value

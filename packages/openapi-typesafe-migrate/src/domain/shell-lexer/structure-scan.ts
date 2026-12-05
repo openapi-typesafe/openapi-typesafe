@@ -1,8 +1,9 @@
 import { MigrationBugError } from "../migration-bug.js";
 import type { Span } from "../source/span.js";
-import { codeStep, extendWord } from "./code-frame.js";
+import { codeStep, endWord, extendWord } from "./code-frame.js";
+import type { PendingHeredoc } from "./heredoc-lines.js";
 import { quotedStep } from "./quoted-frames.js";
-import { codeFrame, type Scanner } from "./scanner.js";
+import { type CodeFrame, codeFrame, type Scanner } from "./scanner.js";
 import { OPENER, StructureIndex } from "./structure-index.js";
 
 /**
@@ -69,7 +70,25 @@ function readHole(scanner: Scanner, hole: Span): void {
 }
 
 /** The structure index of a shell text (structure-index.ts). */
-export function scanStructure(input: ScanInput): StructureIndex {
+export const scanStructure = (input: ScanInput): StructureIndex => scanned(input).index;
+
+/**
+ * The here-documents that a line opens, in order: their bodies follow its line break, as a
+ * Dockerfile `RUN <<EOF` gives them (dockerfile-instructions.ts). The scan of the line is the
+ * one the lexer makes, so the delimiters are the words it reads.
+ */
+export function lineHeredocs(line: string): readonly PendingHeredoc[] {
+  const scanner = scanned({ text: line });
+  const frames = scanner.stack.filter((frame): frame is CodeFrame => frame.type === "code");
+  const innermost = frames.at(-1);
+  if (innermost !== undefined) {
+    endWord(scanner, innermost);
+  }
+  return frames.flatMap((frame) => frame.pending);
+}
+
+/** The scan of a shell text, with the frames still open at its end. */
+function scanned(input: ScanInput): Scanner {
   const span = input.span ?? { start: 0, end: input.text.length };
   const holes = input.holes ?? [];
   checkHoles(holes, span);
@@ -99,5 +118,5 @@ export function scanStructure(input: ScanInput): StructureIndex {
   }
   recordJumpedHoles(scanner, holes, nextHole);
   // An open comment runs to the scan's end like any open piece; nothing reads whether it closed.
-  return scanner.index;
+  return scanner;
 }

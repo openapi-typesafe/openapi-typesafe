@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { maskedExpansion } from "../../src/domain/expansion-masks.js";
+import { oldPackageMention } from "../../src/domain/ignored-makefiles.js";
 import { migrateJustfile } from "../../src/domain/justfile-migration.js";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
-import { wordNamesOldPackage } from "../../src/domain/old-package-words.js";
 import { migrateCommandLines } from "../../src/domain/script-migration.js";
 
 /**
@@ -19,10 +18,11 @@ const use = (name: string): string => ["$(", name, ")"].join("");
 const braced = (name: string): string => ["${", name, "}"].join("");
 const oldNameStep = (word: string) => ({ kind: "old-name-in-command", location: "gen.sh:1", word });
 
-/** A make expansion as the reader masks it (expansion-masks.ts). */
-const masked = (length: number): string => maskedExpansion(length);
+/** Whether a word of make text names an old package, as the policy decides it in a command line. */
+const isNamed = (word: string): boolean =>
+  oldPackageMention(".env", `GEN := foo ${word} a.yaml\n`) !== undefined;
 
-describe("wordNamesOldPackage", () => {
+describe("the policy on a word of make text", () => {
   it.each([
     ["a name with a glued make reference", `openapi-typescript${use("V")}`],
     ["a name with a glued shell variable", "openapi-typescript$V"],
@@ -30,7 +30,6 @@ describe("wordNamesOldPackage", () => {
     ["a path from make's $$", "$$X/openapi-typescript"],
     ["a path from a braced variable", `${braced("X")}/openapi-typescript`],
     ["a path from a make reference", `${use("X")}/openapi-typescript`],
-    ["a path from a masked make reference", `${masked(4)}/openapi-typescript`],
     ["a path whose binary has a glued reference", `$X/openapi-typescript${use("V")}`],
     ["a node_modules path from make's $$", "$$PWD/node_modules/.bin/openapi-typescript"],
     ["two expansions before the path", "$X$Y/openapi-typescript"],
@@ -40,27 +39,29 @@ describe("wordNamesOldPackage", () => {
     ["an automatic variable before a reference", `$@${use("Y")}/openapi-typescript`],
     ["a make reference glued before the name", `${use("X")}openapi-typescript`],
     ["a braced variable glued before the name", `${braced("X")}openapi-typescript`],
-    ["a masked reference glued before the name", `${masked(4)}openapi-typescript`],
     ["a package file in a folder from a reference", `${use("NM")}/openapi-typescript/bin/cli.js`],
-    ["a package file in a folder from a shell variable", "./$NM/openapi-typescript/bin/cli.js"],
-    ["a package folder from a masked reference", `${masked(5)}/openapi-fetch`],
-  ])("wordNamesOldPackage names a package in %s", (_, word) => {
-    expect(wordNamesOldPackage(word)).toBe(true);
+    // In make text `$X` is the reference `$(X)`, glued to the name after it.
+    ["a make reference glued before the name, unbraced", "$Xopenapi-typescript"],
+    // The shell variable may be `openapi`, which spells the generator's name.
+    ["make's $ before a shell variable that may complete the name", "$openapi-typescript"],
+    // The folder is the old package's when the expansion is empty (ADR-015).
+    ["a path under a folder with a glued reference", `openapi-typescript${use("X")}/x`],
+    ["a path under a folder with a glued make variable", "openapi-typescript$X/x"],
+  ])("names a package in %s", (_, word) => {
+    expect(isNamed(word)).toBe(true);
   });
 
   it.each([
     ["a shell variable", "$openapi"],
-    ["make's $$ before a shell variable", "$$openapi-typescript"],
     ["a make reference", use("openapi-typescript")],
-    ["a shell variable whose name runs into the name", "$Xopenapi-typescript"],
     ["a lone dollar", "$"],
-    ["a path under a folder with a glued reference", `openapi-typescript${use("X")}/x`],
-    ["a path under a folder with a glued shell variable", "openapi-typescript$X/x"],
     ["another package after a glued reference", `${use("X")}openapi-typescript-codegen`],
     ["a package file in a folder of two parts", `${use("NM")}x/openapi-typescript/bin/cli.js`],
     ["a package name as a folder of a path", "src/openapi-typescript/x.ts"],
-  ])("wordNamesOldPackage names no package in %s", (_, word) => {
-    expect(wordNamesOldPackage(word)).toBe(false);
+    // In make text `$NM` is `$(N)M`: a folder that ends in M, no lone expansion.
+    ["a package file in a folder of a reference and text", "./$NM/openapi-typescript/bin/cli.js"],
+  ])("names no package in %s", (_, word) => {
+    expect(isNamed(word)).toBe(false);
   });
 });
 

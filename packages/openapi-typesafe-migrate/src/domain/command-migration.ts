@@ -5,7 +5,7 @@ import type { Change, ManualStep } from "./migration-findings.js";
 import { packageReference } from "./old-package-words.js";
 import { otherProgramFindings } from "./other-programs.js";
 import { PACKAGE_RENAMES } from "./package-names.js";
-import type { ShellWord } from "./shell-words.js";
+import type { ShellWord } from "./shell-word-parts.js";
 import type { TextEdit } from "./text-edits.js";
 import { writtenSpan } from "./word-places.js";
 

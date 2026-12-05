@@ -34,7 +34,7 @@ import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-fin
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import { shellScript } from "./shell-scripts.js";
 import { shellVariables } from "./shell-variables.js";
-import type { ShellCommand, ShellWord } from "./shell-words.js";
+import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 import { placedScript } from "./source/embedded-script.js";
 import { sourceOffset } from "./source/source-map.js";
 import { applyTextEdits } from "./text-edits.js";

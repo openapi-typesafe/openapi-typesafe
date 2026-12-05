@@ -2,7 +2,7 @@ import type { CommandReader } from "./command-readers.js";
 import type { FileVariables, VariableProgramUse } from "./file-variables.js";
 import type { Change, ManualStep } from "./migration-findings.js";
 import { FLAG_RENAMES } from "./package-names.js";
-import type { ShellCommand, ShellWord } from "./shell-words.js";
+import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 import type { TextEdit } from "./text-edits.js";
 import { placedSpan, unquotedRawText, type WordSpan, wordSpanOf } from "./word-places.js";
 

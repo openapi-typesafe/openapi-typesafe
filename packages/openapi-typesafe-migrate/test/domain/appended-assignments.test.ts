@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import { placedAssignments, shellAppends } from "../../src/domain/appended-assignments.js";
 import { NO_VARIABLES } from "../../src/domain/file-variables.js";
-import { SPLIT_COMMAND_READER, shellCommands } from "../../src/domain/shell-words.js";
+import {
+  ownParsedCommands,
+  PARSED_COMMAND_READER,
+} from "../../src/domain/shell-policy/parsed-commands.js";
 
 /** The place of each assignment of a text, by its name. */
 const places = (text: string): string[] =>
-  placedAssignments(shellCommands(text)).map(
+  placedAssignments(ownParsedCommands(text)).map(
     ({ assignment, place }) => `${assignment.name}:${place ?? "set"}`,
   );
 
@@ -25,9 +28,9 @@ describe("placedAssignments", () => {
 
 describe("shellAppends", () => {
   it("reads an appended value whose program no variable knows as any program", () => {
-    const commands = shellCommands('H=npx\nH+=" -it"\n');
+    const commands = ownParsedCommands('H=npx\nH+=" -it"\n');
 
-    const found = shellAppends(commands, NO_VARIABLES, SPLIT_COMMAND_READER);
+    const found = shellAppends(commands, NO_VARIABLES, PARSED_COMMAND_READER);
 
     expect(found.appended.map((value) => value.program)).toEqual([
       { written: "$H", program: "generator-or-other" },

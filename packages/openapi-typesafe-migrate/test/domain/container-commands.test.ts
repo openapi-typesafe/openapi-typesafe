@@ -4,8 +4,8 @@ import { type DocumentString, usedDocumentStrings } from "../../src/domain/confi
 import { migrateDockerfile } from "../../src/domain/dockerfile-migration.js";
 import { containerCommand } from "../../src/domain/entrypoint-arguments.js";
 import { migrateCommand } from "../../src/domain/script-migration.js";
+import { ownParsedCommands } from "../../src/domain/shell-policy/parsed-commands.js";
 import { shellScript } from "../../src/domain/shell-scripts.js";
-import { shellCommands } from "../../src/domain/shell-words.js";
 import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
 import { COMPOSE_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
@@ -24,7 +24,7 @@ const migrateCompose = (text: string) =>
 const renamed = (text: string): string =>
   text.replaceAll("openapi-typescript", "openapi-typesafe").replaceAll("-it", "--immutable");
 const BRACED_ARGUMENTS = ["$", "{@}"].join("");
-const wordsOf = (line: string) => shellCommands(line)[0] ?? [];
+const wordsOf = (line: string) => ownParsedCommands(line)[0] ?? [];
 const valuesOf = (commands: readonly (readonly { readonly value: string }[])[]) =>
   commands.map((words) => words.map((word) => word.value));
 

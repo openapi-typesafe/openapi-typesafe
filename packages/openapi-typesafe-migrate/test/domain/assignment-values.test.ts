@@ -7,7 +7,11 @@ import {
   holdsCommandLine,
   shellAssignments,
 } from "../../src/domain/shell-assignments.js";
-import { placedCommands, type ShellWord, shellCommands } from "../../src/domain/shell-words.js";
+import {
+  ownParsedCommands,
+  PARSED_COMMAND_READER,
+} from "../../src/domain/shell-policy/parsed-commands.js";
+import type { ShellWord } from "../../src/domain/shell-word-parts.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
 const shell = (name: string): string => ["$", name].join("");
@@ -15,11 +19,11 @@ const BACKSLASH = "\\";
 
 /** The words of the value of the first assignment of `text`, placed in `text`. */
 function placedWords(text: string): ShellWord[] {
-  const [assignment] = shellAssignments(shellCommands(text)[0] ?? []);
+  const [assignment] = shellAssignments(ownParsedCommands(text)[0] ?? []);
   if (assignment === undefined) {
     return [];
   }
-  return placedCommands(assignmentValue(assignment)).flat();
+  return PARSED_COMMAND_READER.placedCommands(assignmentValue(assignment)).flat();
 }
 
 /** The words of the value of the first assignment of `text`: each value and its text as written. */
@@ -80,7 +84,7 @@ describe("assignmentValue", () => {
 
 describe("argumentAssignments", () => {
   const argumentsOf = (text: string) =>
-    argumentAssignments(shellCommands(text)[0] ?? []).map((found) => [
+    argumentAssignments(ownParsedCommands(text)[0] ?? []).map((found) => [
       found.name,
       found.value,
       holdsCommandLine(found),

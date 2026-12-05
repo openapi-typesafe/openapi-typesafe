@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { commandStepMessage } from "../../src/application/command-step-messages.js";
 import { migrateCommandLines } from "../../src/domain/script-migration.js";
-import { placedCommands } from "../../src/domain/shell-words.js";
+import { PARSED_COMMAND_READER } from "../../src/domain/shell-policy/parsed-commands.js";
 import {
   movedWord,
   placedSpan,
@@ -92,7 +92,7 @@ describe("word places", () => {
 
   it("placedWord of a word read from a placed text keeps the offsets of its characters", () => {
     const placed = unquotedRawText(word("x='a b'c", 0), 2);
-    const [, second] = placedCommands(placed)[0] ?? [];
+    const [, second] = PARSED_COMMAND_READER.placedCommands(placed)[0] ?? [];
 
     expect(second).toMatchObject({ start: 5, end: 8, raw: "bc", written: [5, 7] });
   });

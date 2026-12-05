@@ -2,7 +2,7 @@ import type { AppendedValue } from "./argument-findings.js";
 import type { CommandReader } from "./command-readers.js";
 import { type FileVariables, runsGenerator, type VariableProgramUse } from "./file-variables.js";
 import { assignmentValue, type ShellAssignment, shellAssignments } from "./shell-assignments.js";
-import type { ShellCommand } from "./shell-words.js";
+import type { ShellCommand } from "./shell-word-parts.js";
 import { type AppendedPlace, appendedPlace } from "./variable-programs.js";
 
 /**

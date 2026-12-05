@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { type DocumentString, documentStrings } from "../../src/domain/config-documents.js";
-import { shellCommands } from "../../src/domain/shell-words.js";
 import { expressionLiterals, isWholeExpression } from "../../src/domain/workflow-expressions.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 
@@ -51,46 +50,6 @@ describe("workflow expressions", () => {
     const words = [whole, `"${whole}"`, `${whole}x`, `x${whole}`, literal, unclosed];
 
     expect(words.map(isWholeExpression)).toEqual([true, true, false, false, true, false]);
-  });
-
-  it("shellCommands reads an expression with blanks as one word and its literals as commands", () => {
-    const text = `${expression("inputs.gen || 'npx openapi-typescript'")} a.yaml`;
-
-    const words = shellCommands(text).map((command) => command.map((word) => word.value));
-
-    expect(words).toEqual([
-      [expression("inputs.gen || 'npx openapi-typescript'"), "a.yaml"],
-      ["npx", "openapi-typescript"],
-    ]);
-  });
-
-  it("shellCommands reads an expansion in a literal, as the shell gets it", () => {
-    const text = expression(["format('", "$", "{X:-npx openapi-typescript}')"].join(""));
-
-    const words = shellCommands(text).map((command) => command.map((word) => word.value));
-
-    expect(words.at(-1)).toEqual(["npx", "openapi-typescript"]);
-  });
-
-  it("shellCommands reads a literal of an expression before a shell default", () => {
-    const text = `${expression("inputs.a || 'npx openapi-typescript'")}${["$", "{X:-y}"].join("")}`;
-
-    const words = shellCommands(text).map((command) => command.map((word) => word.value));
-
-    expect(words).toContainEqual(["npx", "openapi-typescript"]);
-  });
-
-  it("shellCommands reads a literal of an expression in a shell default once", () => {
-    const inner = expression("inputs.gen || 'npx openapi-typescript'");
-    const text = `${["$", "{GEN:-"].join("")}${inner}} a.yaml`;
-
-    const words = shellCommands(text).map((command) => command.map((word) => word.raw));
-
-    expect(words).toEqual([
-      [text.replace(" a.yaml", ""), "a.yaml"],
-      [inner],
-      ["npx", "openapi-typescript"],
-    ]);
   });
 });
 

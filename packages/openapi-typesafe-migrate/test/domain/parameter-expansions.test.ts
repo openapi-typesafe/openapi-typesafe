@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { wholeWordExpansion, wordExpansions } from "../../src/domain/parameter-expansions.js";
 import { migrateCommand, migrateCommandLines } from "../../src/domain/script-migration.js";
-import { shellCommands } from "../../src/domain/shell-words.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
 /** Shell text with `$`, kept out of template literals so the linter sees no placeholder. */
@@ -47,18 +46,6 @@ describe("wholeWordExpansion", () => {
     expect(wholeWordExpansion(dollar("@{A:-x}b"))).toBeUndefined();
     expect(wholeWordExpansion(dollar('"@{A:-x}'))).toBeUndefined();
     expect(wholeWordExpansion(dollar("@{A}"))).toBeUndefined();
-  });
-});
-
-describe("shellCommands and parameter expansions", () => {
-  it("shellCommands reads the word of an expansion as a command line where it is written", () => {
-    const commands = shellCommands(dollar("echo @{GEN:-npx openapi-typescript}"));
-
-    expect(commands.map((command) => command.map(({ value }) => value))).toEqual([
-      ["echo", dollar("@{GEN:-npx openapi-typescript}")],
-      ["npx", "openapi-typescript"],
-    ]);
-    expect(commands[1]?.[1]).toMatchObject({ start: 16, end: 34 });
   });
 });
 

@@ -1,14 +1,5 @@
-import { simpleCommand } from "./compound-commands.js";
-import type { HeredocBody } from "./here-documents.js";
 import { SHELLS } from "./shell-scripts.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
-
-/** The commands of a text, the bodies of its here-documents, and the commands a pipe follows. */
-export interface ReadCommands {
-  readonly commands: readonly (readonly ShellWord[])[];
-  readonly heredocs: readonly HeredocBody[];
-  readonly pipes: ReadonlySet<number>;
-}
 
 /** Docker's `RUN <<EOF` runs the here-document, or gives it to the command after its options. */
 const DOCKER_RUN = "RUN";
@@ -43,25 +34,3 @@ export function readsScript(command: ShellCommand): boolean {
 /** Whether a command writes its here-document unchanged, so the next command of a pipe reads it. */
 export const passesThrough = (command: ShellCommand): boolean =>
   programName(command) === PASS_THROUGH && command.slice(1).every(isOption);
-
-/**
- * The here-documents that the command at `index` runs as scripts: its own, when it reads them as
- * a script, and those of a `cat` whose output a pipe gives it, when it is a shell. Each is read
- * after the command that runs it, so the commands stay in the order of the text.
- */
-export function scriptsRunBy(
-  top: ReadCommands,
-  index: number,
-  command: ShellCommand,
-): HeredocBody[] {
-  const previous = index - 1;
-  const isPipedScript =
-    top.pipes.has(previous) &&
-    isScriptShell(command) &&
-    passesThrough(simpleCommand(top.commands[previous] ?? []));
-  return top.heredocs.filter(
-    (body) =>
-      (body.command === index && readsScript(command)) ||
-      (body.command === previous && isPipedScript),
-  );
-}
