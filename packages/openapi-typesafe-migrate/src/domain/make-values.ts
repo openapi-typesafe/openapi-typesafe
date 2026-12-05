@@ -57,6 +57,10 @@ function applyAssignment(
       index,
       applied.filter((chain) => endsWith(chain, index)),
     );
+    // Where make reads the call (here for a call on a line of its own, later in a recipe), the
+    // variable may get a value the tool does not follow: a later `+=` appends to either.
+    const before = history.valuesAt(assignment.name, place);
+    history.set(assignment.name, uniqueChains([...before, COMPUTED_CHAIN]));
     return;
   }
   if (assignment.targets !== undefined) {
