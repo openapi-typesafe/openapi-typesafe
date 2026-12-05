@@ -34,7 +34,8 @@ describe("migrateMakefile and the words its steps name", () => {
     ["make's $$", `$$X/${BINARY} a.yaml`, `$$X/${BINARY}`],
     ["a quoted reference", `"${use("BIN")}"/${BINARY} a.yaml`, `"${use("BIN")}"/${BINARY}`],
     ["an argument", `chronic ${use("BIN")}/${BINARY}`, `${use("BIN")}/${BINARY}`],
-    ["a passed variable", `make GEN=${use("B")}/${BINARY}`, `GEN=${use("B")}/${BINARY}`],
+    // The shared policy reads a value with an expansion as a command line, as in gen.sh.
+    ["a passed variable", `make GEN=${use("B")}/${BINARY}`, `${use("B")}/${BINARY}`],
     ["a glued reference", `${BINARY}${use("V")} a.yaml -it`, `${BINARY}${use("V")}`],
     ["a glued braced reference", `chronic ${BINARY}${braced("V")}`, `${BINARY}${braced("V")}`],
   ])("migrateMakefile names %s as written", (_, command, word) => {

@@ -383,8 +383,8 @@ broken fuzz properties of the current readers are known misses in `test/support/
 each keyed to the generator command or the noise line that shows it. Gaps against ADR-015 that
 predate the refactor and that no fuzz property shows are `KNOWN_GAPS` there, each with a witness
 and the step that closes it: a make variable that only the environment or `?=` sets gets no
-report of the flags after it until step 4 (fixture 132 is such a case after 187 KB of
-assignments).
+report of the flags after it in a Makefile the tool does not read (fixture 132 is such a case
+after 187 KB of assignments; ADR-048, "Step 4 as built").
 
 The oracles are:
 
@@ -501,7 +501,9 @@ The canonical decisions of the step:
   no program role that is a Windows path is read both ways, as bash and as cmd.exe would read
   it, and either reading that names an original package gives a step.
 
-Kept by plan for step 4, with make as their only user: `commandWordFindingList` (path A, from
+Recipes are embedded scripts since step 4 (ADR-048, "Step 4 as built"). Still kept, with make as
+their only user, for the make text that is not a recipe (assignment values and their chains, make
+function arguments, sub-make appends): `commandWordFindingList` (path A, from
 `makefile-reading.ts`), `unmigratedWordFindings` (path B), the expansion masks
 (`maskExpansions`) of the make reader, and `shellCommands`/`ownCommands`/`openHeredocs` of
 `shell-words.ts`. `dockerfile-instructions.ts` still calls `openHeredocs` to find where the
@@ -511,8 +513,8 @@ ignored-file reader and go in step 5.
 
 The `split` fuzz kind writes the generator's name in pieces that bash joins (quotes, a
 parameter default, an escape, a line join, ANSI-C quoting) as a script; it has no dump, so the
-other kinds keep their cases. The make readers still read a glued program word as written: a
-step-4 known miss.
+other kinds keep their cases. A word that a wrapper may run (`chronic npx …`) is decided as a
+program too, with a step in place of a rename (`wrapped-programs.ts`).
 
 The fuzz grammar has a Dockerfile kind (a shell-form RUN per line) and a CI kind (one GitHub
 `run` block), whose generator words may be Windows paths with `\` separators and `.cmd` or

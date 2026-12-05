@@ -1,11 +1,10 @@
 import type { DecisionChange } from "./intended-differences.js";
-import { EXPANSION_PATTERN } from "./known-misses.js";
 import {
   isListedFixture,
   MAKE_ENVIRONMENT_GAPS,
   MAKE_UNKNOWN_LOSSES,
 } from "./make-oracle-cases.js";
-import { caseFile, type FuzzKind } from "./shell-fuzz.js";
+import type { FuzzKind } from "./shell-fuzz.js";
 import type { ProjectFiles } from "./shell-fuzz-tool.js";
 
 /**
@@ -51,17 +50,6 @@ export const UNVERIFIED_GAIN_STEP = 4;
 
 const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
 
-/** A witness of a fuzz case of `kind`, by its generator command and noise lines. */
-function fuzzWitness(
-  kind: FuzzKind,
-  lines: { readonly generator: string; readonly noise?: readonly string[] },
-  decisions: Pick<RegressionWitness, "was" | "now">,
-): RegressionWitness {
-  const fuzz = caseFile(kind, { generator: lines.generator, noise: lines.noise ?? [] });
-  const project = { files: { "package.json": MANIFEST, [fuzz.path]: fuzz.text }, unlisted: {} };
-  return { isFuzzCase: true, project, path: fuzz.path, ...decisions };
-}
-
 /** A witness of a fixture-like project: a Makefile whose report rc.16 gave and the base loses. */
 const makefileWitness = (makefile: string): RegressionWitness => ({
   isFuzzCase: false,
@@ -71,102 +59,7 @@ const makefileWitness = (makefile: string): RegressionWitness => ({
   now: "nothing",
 });
 
-/** The lines of a change's text that name an old package. */
-const namingLines = (change: DecisionChange): string[] =>
-  change.text.split("\n").filter((line) => line.includes("openapi-"));
-const anyLine = (pattern: RegExp) => (change: DecisionChange) =>
-  namingLines(change).some((line) => pattern.test(line));
-
-/** An expansion glued before a name, after a `/`: `/opt/bin/$(V)openapi-typescript`. */
-const GLUED_BEFORE_RE = new RegExp(`/["']*(?:${EXPANSION_PATTERN}["']*)+openapi-`);
-/** An expansion glued after a name, before a `/` (quotes between): the name is a folder's. */
-const GLUED_FOLDER_RE = new RegExp(`openapi-[\\w-]*(?:${EXPANSION_PATTERN}["']*)+/`);
-const LOST = { was: "renamed", now: "nothing" } as const;
-const REPORT_LOST = { was: "reported", now: "nothing" } as const;
-const MAKE_KINDS: readonly FuzzKind[] = ["recipe", "oneshell", "eval", "nested", "define"];
-
 export const KNOWN_REGRESSIONS: readonly KnownRegression[] = [
-  {
-    name: "known regression (step 4): a name glued after an expansion in a path is lost",
-    rootCause:
-      "glue is found by searching the word's text from the name back to a `/`, so an " +
-      "expansion between the `/` and the name (`/opt/bin/$(V)openapi-typescript`) is not " +
-      "seen as glue, and the word is neither renamed nor reported; parts fix it",
-    step: 4,
-    kinds: MAKE_KINDS,
-    isAbout: anyLine(GLUED_BEFORE_RE),
-    witness: fuzzWitness(
-      "recipe",
-      { generator: 'X=$(chronic npx "/opt/bin/$(V)openapi-typescript" a.yaml -it)' },
-      LOST,
-    ),
-  },
-  {
-    name: "known regression (step 4): a folder name glued to an expansion is not reported",
-    rootCause:
-      "an old package's folder is found as `/openapi-typescript/` in the word's text, and " +
-      "a folder whose name has an expansion glued to it (`openapi-typescript$(MV)/x`) is " +
-      "missed; ADR-015 reports a path through an old package's folder, on parts",
-    step: 4,
-    kinds: MAKE_KINDS,
-    isAbout: anyLine(GLUED_FOLDER_RE),
-    witness: fuzzWitness(
-      "eval",
-      { generator: "chronic npx /opt/bin/openapi-typescript$(MV)/x a.yaml -it" },
-      REPORT_LOST,
-    ),
-  },
-  {
-    name: "known regression (step 4): a name glued to an expansion under an expanded folder",
-    rootCause:
-      "the old make reader finds glue by searching the word's text back from the name to a " +
-      "`/`, and a folder that an expansion gives (`.bin/$V/`, `/opt/bin/$((1+2))/`, " +
-      "`.bin/$(strip $(MV))/`) ends that search, so " +
-      "`./node_modules/.bin/$V/openapi-typescript$(MV)` is neither renamed nor reported; " +
-      "parts fix it",
-    step: 4,
-    kinds: MAKE_KINDS,
-    // The folder is a variable, arithmetic, a make function call (`$(strip $(MV))`), or a
-    // reference that eval text writes (`$$$$(b)`, fuzz seed 10300).
-    isAbout: anyLine(
-      /bin\/\$+(?:\{?\w+\}?|\(\(\d\+\d\)\)|\(\w+(?: [^/\n]*)?\))\/openapi-[\w-]*"?\$+[({]?\w/,
-    ),
-    witness: fuzzWitness(
-      "define",
-      { generator: 'pnpm exec "./node_modules/.bin/$V/openapi-typescript$(MV)" a.yaml -it' },
-      REPORT_LOST,
-    ),
-  },
-  {
-    name: "known regression (step 4): a command substitution in eval text is not read",
-    rootCause:
-      "eval text is read by masking its `$$` runs, and a `$(` that eval text writes " +
-      "(`X=$$$$(…)` in a define) is masked with the generator inside it; eval as expand and " +
-      "parse reads it",
-    step: 4,
-    kinds: ["eval", "define"],
-    isAbout: anyLine(/X=\$+\(/),
-    witness: fuzzWitness(
-      "define",
-      { generator: "X=$(pnpm exec openapi-fetch@1 a.yaml -it)" },
-      REPORT_LOST,
-    ),
-  },
-  {
-    name: "known regression (step 4): a case in a substitution of a recipe is misread",
-    rootCause:
-      "the old reader ends a `$(` of a recipe or eval text at the `)` of a `case` pattern, so " +
-      "the generator after it is outside any command it can rename, and a path in it is " +
-      "lost; the structure scan reads case patterns",
-    step: 4,
-    kinds: MAKE_KINDS,
-    isAbout: anyLine(/\$+\(case /),
-    witness: fuzzWitness(
-      "eval",
-      { generator: 'echo "$(case x in x) pnpm exec openapi-typescript a.yaml -it;; esac)"' },
-      { was: "renamed", now: "reported" },
-    ),
-  },
   {
     name: "known regression (step 4): a value from outside the files could run the generator",
     rootCause:

@@ -6,7 +6,6 @@ import {
   MAKE_UNVERIFIED_GAINS,
 } from "./make-oracle-cases.js";
 import {
-  evaluatesInnerDefine,
   hasUnclosedQuoteRecipe,
   JUST_RECIPE_LINE_RE,
   keepsRecipeDollarLiteral,
@@ -61,6 +60,12 @@ export const isDecisionLoss = (change: DecisionChange): boolean =>
 
 const GENERATOR_NAME_RE = /openapi-/;
 const EXPANSION_RE = /\$|`|\{\{/;
+/**
+ * A recipe line whose program word starts with a shell variable glued to text, before the flags
+ * of the generator: split, the value may run it (`${MV}openapi_typescript@1 a.yaml -it`).
+ */
+const VARIABLE_PROGRAM_LINE_RE = /(?:^\t|then |; )\$+\{?\w+\}?\S* a\.yaml -it/m;
+
 const QUOTED_NAME_RE = /["'][^"'\s]*openapi-|openapi-[^"'\s]*["']/;
 const OLD_PACKAGE_FOLDER_RE = /\/openapi-typescript\//;
 /** A backslash between two path segments, as a Windows path writes it (program-paths.ts). */
@@ -204,8 +209,11 @@ const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => bool
       change.new !== "nothing",
   ],
   [
-    "ADR-015: a define in eval text is read when make evaluates it",
-    (change) => evaluatesInnerDefine(change.text) && change.new !== "nothing",
+    "ADR-015: a program word that starts with a variable may run the generator: flags reported",
+    (change) =>
+      change.new === "reported" &&
+      change.newWords.length === 0 &&
+      VARIABLE_PROGRAM_LINE_RE.test(change.text),
   ],
   [
     "ADR-015: eval calls in eval text are read",
@@ -261,7 +269,10 @@ const scriptRule = (change: DecisionChange): Rule | undefined =>
     ? SCRIPT_RULES.find(([, explains]) => explains({ ...change, isSyntaxError: false }))?.[0]
     : undefined;
 
-/** The kinds whose shell text the parser and policy read: scripts since step 2, the rest step 3. */
+/**
+ * The kinds whose shell text the parser and policy read: scripts since step 2, justfiles,
+ * Dockerfiles and CI since step 3, and make recipes since step 4.
+ */
 const POLICY_KINDS: ReadonlySet<string> = new Set([
   "script",
   "just",
@@ -269,13 +280,20 @@ const POLICY_KINDS: ReadonlySet<string> = new Set([
   "dockerfile",
   "ci",
   "split",
+  "recipe",
+  "oneshell",
+  "eval",
+  "nested",
+  "define",
 ]);
 /** The files of those kinds: shell scripts, justfiles, Dockerfiles and YAML (CI, Compose). */
 const POLICY_FILE_RE = /\.sh$|(?:^|\/)\.?justfile$|(?:^|\/)Dockerfile[^/]*$|\.ya?ml$/i;
 
 /** Whether the parser and policy decide the shell text of a change. */
 const isPolicyText = (change: DecisionChange): boolean =>
-  (change.kind !== undefined && POLICY_KINDS.has(change.kind)) || POLICY_FILE_RE.test(change.path);
+  MAKEFILE_RE.test(change.path) ||
+  (change.kind !== undefined && POLICY_KINDS.has(change.kind)) ||
+  POLICY_FILE_RE.test(change.path);
 
 /** The step 2 rule of a lost report in a Makefile recipe: quotes keep a `$` literal there too. */
 const recipeRule = (change: DecisionChange): Rule | undefined =>

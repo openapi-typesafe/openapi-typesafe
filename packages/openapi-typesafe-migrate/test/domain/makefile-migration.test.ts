@@ -140,12 +140,14 @@ describe("migrateMakefile", () => {
     ]);
   });
 
-  it("migrateMakefile leaves an unclosed expansion to the shell, which reads a subshell", () => {
+  // GNU make 4.4.1 stops on the file: "unterminated variable reference" (ADR-048 step 4).
+  it("migrateMakefile reports a recipe with an unclosed expansion, which make stops on", () => {
     const text = "gen:\n\topenapi-typescript a.yaml -it $(X -it\n";
 
-    expect(migrateMakefile(text, "Makefile").text).toBe(
-      "gen:\n\topenapi-typesafe a.yaml --immutable $(X -it\n",
-    );
+    const migrated = migrateMakefile(text, "Makefile");
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps.length).toBeGreaterThan(0);
   });
 });
 

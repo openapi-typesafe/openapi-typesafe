@@ -44,15 +44,23 @@ const NAMING_WORDS = [
 /** Words that name no old package. */
 const OTHER_WORDS = [
   "a$(X)openapi-typescript",
-  "openapi-typescript$(X)/x",
   "openapi-typescriptx",
   "$(X)",
   "$(B)/openapi-typescript-x",
-  "openapi-typescript$$(V)/x",
-  "openapi-typescript`v`/x",
   "a`X`openapi-typescript",
   "'openapi-typescript'x",
   "\\openapi-typescriptx",
+];
+/**
+ * Words that a recipe names since it follows the shell script policy (ADR-048 step 4): the
+ * folder is the old package's when the expansion is empty, as for `foo openapi-typescript$X/x`
+ * of gen.sh. The ignored-file reader still reads words by the old rules; it moves to the policy
+ * in step 5, and then these words join NAMING_WORDS.
+ */
+const LISTED_ONLY_WORDS = [
+  "openapi-typescript$(X)/x",
+  "openapi-typescript$$(V)/x",
+  "openapi-typescript`v`/x",
 ];
 
 const namedWord = (step: ManualStep): string | undefined =>
@@ -90,5 +98,9 @@ describe("one rule for listed and ignored files", () => {
 
   it.each(OTHER_WORDS)("%s is named in neither kind of file", (word) => {
     expect([listedDecision(word), ignoredDecision(word)]).toEqual([undefined, undefined]);
+  });
+
+  it.each(LISTED_ONLY_WORDS)("%s is named in a listed file, until step 5 in both", (word) => {
+    expect([listedDecision(word), ignoredDecision(word)]).toEqual([word, undefined]);
   });
 });

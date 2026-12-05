@@ -419,7 +419,9 @@ describe("migrateMakefile and the escapes in evaluated text", () => {
 
     const found = migrated(text);
 
-    expect(found.text).toBe(text.replace("openapi-typescript", "openapi-typesafe"));
+    // Bash runs `npx openapi-typescript a.yaml -it` there, so the flag is the generator's.
+    expect(found.text).toBe(renamed(text));
+    expect(migrated(recipe).text).toBe(renamed(recipe));
     expect(found.manualSteps).toEqual(migrated(recipe).manualSteps);
   });
 

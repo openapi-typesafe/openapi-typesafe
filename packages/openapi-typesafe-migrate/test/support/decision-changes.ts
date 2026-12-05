@@ -11,8 +11,9 @@ import { FUZZ_KINDS, type FuzzCase, fuzzCases } from "./shell-fuzz.js";
 
 export const DUMPS = join(import.meta.dirname, "decision-dumps");
 /** The fuzz corpus of the dumps: shell-fuzz-cli.ts `--seed 1 --count 100`. */
-const FUZZ_SEED = 1;
-const FUZZ_COUNT = 100;
+/** The seed and the cases per kind of the recorded fuzz dumps. */
+export const DUMP_SEED = 1;
+export const DUMP_COUNT = 100;
 /** A path that would leave the project folder, which fixture-decisions.ts leaves out. */
 const OUTSIDE_RE = /^\/|(?:^|\/)\.\.(?:\/|$)|^[A-Za-z]:/;
 
@@ -109,7 +110,7 @@ export function fuzzChanges(
   const oldLines = new Map(linesOf<FuzzLine>(oldPath).map((line) => [key(line), line]));
   const newLines = new Map(linesOf<FuzzLine>(newPath).map((line) => [key(line), line]));
   return FUZZ_KINDS.flatMap((kind, kindIndex) =>
-    fuzzCases(kind, FUZZ_SEED + kindIndex, FUZZ_COUNT).flatMap((fuzz, index) => {
+    fuzzCases(kind, DUMP_SEED + kindIndex, DUMP_COUNT).flatMap((fuzz, index) => {
       const old = oldLines.get(`${kind}#${index}`);
       const current = newLines.get(`${kind}#${index}`);
       if (old === undefined || current === undefined || old.decision === current.decision) {

@@ -454,6 +454,52 @@ and 16k levels.
   runs anything: `make -n gen` prints `Makefile:2: *** unterminated variable reference.  Stop.`
   and exits with 2. Nothing of the recipe runs, so it is Unread text: a step, as for a shell
   line with a syntax error.
+- **Eval is expand, then parse.** Each text that eval reads (a call argument, a value it
+  expands) is derived as make leaves it: a run of `$` is halved once per expansion around it
+  (`$$$$` two levels in is one `$`), and references stay as written (holes, by the rule above).
+  The derived text is read again as Makefile lines; the recipes of its rules are recipe
+  scripts whose map is composed back to the Source. A word there is looked up in the derived
+  text, so the file's `$$(GEN)` is the reference `$(GEN)`. Eval inside foreach or call, a
+  `define` template and eval on a recipe line are all this one path.
+- **A recipe is a shell script.** After the switch, recipe words follow the shared policy, so
+  make decides as gen.sh does: `GEN="npx openapi-typescript"; $$GEN a.yaml -it` renames `-it`;
+  `foo openapi-typescript$(X)/x` gets a step (the folder is the old package's when the value
+  is empty); `npx 'openapi-typescript$$$$V'` in eval text is left alone, since its `$` ends in
+  single quotes (make 4.4.1 runs `openapi-typescript$V`). The ignored-file reader still reads
+  words by the old rules until step 5: three glued folder words are named in listed files only
+  (`listed-ignored-parity.test.ts`, `LISTED_ONLY_WORDS`).
+- **An included `.mk` file is read through its includer only.** Make reads such a file only
+  where a Makefile includes it, so the plan no longer reads it again on its own (that read the
+  rest of an include chain once per file: square work). Its own includes then count only as the
+  includer reads them (`unreadIncludes`, missing paths). A recipe that runs make on it
+  (`$(MAKE) -f tools.mk`) still gets its replaced names: it is joined on first use, and a file
+  not read then is an unread include, never an empty one. With every listed Makefile read before
+  the first round, an open-include set and a replacing assignment that ends a name's history
+  (`make-include-values.ts`), both include-chain growth cases are linear.
+- **A word a wrapper may run is decided as a program too.** The first argument of an unknown
+  program and the word a launcher among its arguments runs (`chronic npx …`) get the step the
+  policy gives them as programs, never a rename (`wrapped-programs.ts`); a program rename there
+  stays an argument (a URL that ends in the name), but for the Windows suffix form. A line that
+  `echo` writes is text and gets no such reading. Found by the fuzz at seed 1, split kind.
+- **Eval of a variable that eval text defines.** `$(eval $(T))` where T holds `define U`, then
+  `$(eval $(U))`: U's value is read as eval text when a call references it, as one the file
+  defines, however deep (`make-evaluations.ts`).
+
+**Step 4 as built, and what is left.** Every recipe, of the file and of the rules that eval
+makes, is an EmbeddedScript read by the shared InvocationFinder, policy and data rule; the
+step-4 known misses and the fuzz known regressions are closed, and the include chains are
+linear. The recipe reader now reports `$(GEN) a.yaml -it` with GEN from outside, but three known
+gaps and two fixture regressions stay open at the project level: the tool reads a Makefile only
+when it names an old package or is linked to one (`whenNamed`), and a missing file that an
+`-include` passes over adds no unread include. Reading every Makefile gives a step to
+`$(RUN) exec -it app` in the quiet projects of `nothing-to-migrate.test.ts`; that trade is open. The old split reader (`commandWordFindingList`, the masks of
+`makefile-reading.ts`, `recipeLineCommands`) still reads three kinds of make text that are not
+recipes: command lines in assignment values with their value chains (`+=` parts, values after
+one from outside, `assignmentReadings`), command lines in make function arguments
+(`$(shell …)`, `functionCommands`), and the sub-make appends of `make-calls.ts`, which look for
+`$(MAKE) … GEN+=…` in the old commands. Each needs its own embedded script and shadow before the
+old reader goes; until then `placeFindings` gives the split reader only the commands that no
+recipe script reads, and `splitPlaceFindings` stays for the make shadow test.
 
 **Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
 `shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by

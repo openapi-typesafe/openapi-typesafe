@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { bash5For } from "../support/bash-oracle.js";
 import { explainCheckedChange, ORACLE_REJECTS, oracleLabels } from "../support/checked-changes.js";
-import { fixtureChanges, fuzzChanges, recordedProjects } from "../support/decision-changes.js";
+import {
+  DUMP_COUNT,
+  DUMP_SEED,
+  fixtureChanges,
+  fuzzChanges,
+  recordedProjects,
+} from "../support/decision-changes.js";
 import { makeFor } from "../support/gnu-make.js";
 import {
   DECISION_RULE_NAMES,
@@ -21,7 +27,7 @@ import {
   MAKE_FALSE_POSITIVES,
   MAKE_UNVERIFIED_GAINS,
 } from "../support/make-oracle-cases.js";
-import { caseFile } from "../support/shell-fuzz.js";
+import { caseFile, FUZZ_KINDS, fuzzCases } from "../support/shell-fuzz.js";
 import { decisionOf, fileResult, toolResult } from "../support/shell-fuzz-tool.js";
 
 /**
@@ -276,23 +282,21 @@ describe("the decisions that differ from rc.16, against bash and GNU make", () =
     expect(rule).toMatch(/^ORACLE REJECTS: silent miss/);
   });
 
-  // Two false renames that rules once called gains: bash runs nothing in either.
+  // False renames of the old make reader, which bash and make show run nothing: the recipe
+  // scripts of step 4 read a quote or an opener that nothing closes to the end of its script, so
+  // they rename nothing (an Unread name may still get a step, ADR-048).
   it.for([
     ["oneshell", 24],
     ["nested", 50],
-  ] as const)("call the false rename of %s#%i a known miss", async ([kind, index], context) => {
-    const oracle = oracleOf(context);
-    const change = fuzz.find((found) => found.kind === kind && found.index === index);
+  ] as const)("leave %s#%i of the dumps unrenamed, as bash runs nothing", async ([kind, index]) => {
+    const fuzz = fuzzCases(kind, DUMP_SEED + FUZZ_KINDS.indexOf(kind), DUMP_COUNT)[index];
 
-    const rule = change && (await explainCheckedChange(change, { fuzz: change.fuzz, oracle }));
+    const tool = fuzz === undefined ? undefined : await toolResult(fuzz);
 
-    expect(change?.new).toBe("renamed");
-    expect(rule).toMatch(/^known miss: step 4: ADR-048: an opener that nothing closes/);
+    expect(tool?.isRenamed).toBe(false);
   });
 
-  // A quote that never closes in a .ONESHELL recipe: make runs nothing, the tool renames until
-  // step 4 reads the recipe as one script.
-  it("call the false rename of a .ONESHELL `echo don't` a step 4 miss", async (context) => {
+  it("leaves a .ONESHELL recipe with `echo don't` unrenamed, as make runs nothing", async (context) => {
     const oracle = oracleOf(context);
     const fuzz = caseFile("oneshell", {
       generator: "npx openapi-typescript a.yaml -it",
@@ -302,9 +306,7 @@ describe("the decisions that differ from rc.16, against bash and GNU make", () =
 
     const labels = await oracleLabels({ fuzz, oracle, tool });
 
-    expect(decisionOf(tool)).toBe("renamed");
-    expect(labels).toEqual([
-      "known miss: step 4: ADR-048: an opener that nothing closes runs to the end of its text",
-    ]);
+    expect(decisionOf(tool)).toBe("nothing");
+    expect(labels).toEqual([]);
   });
 });

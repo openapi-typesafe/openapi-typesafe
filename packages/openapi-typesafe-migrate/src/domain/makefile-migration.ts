@@ -6,7 +6,7 @@ import {
   type FilePlace,
   type JoinedMakefile,
   joinedMakefile,
-  splitPlaceFindings,
+  placeFindings,
 } from "./makefile-reading.js";
 import type { FileFindings } from "./makefile-reads.js";
 import { agreedMigration, type MakefileRead } from "./makefile-reads.js";
@@ -88,7 +88,7 @@ function ignoredSteps(file: string, called: CalledMakefiles) {
 /** The Makefile migration of a project whose Makefiles `called` gives. */
 export function makefileMigrator(
   called: CalledMakefiles,
-  place: PlaceFindings = splitPlaceFindings,
+  place: PlaceFindings = placeFindings,
 ): MakefileMigrator {
   const joined = new Map<string, JoinedMakefile | undefined>();
   const joinedOf = (path: string): JoinedMakefile | undefined => {

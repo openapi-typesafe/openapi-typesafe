@@ -133,7 +133,6 @@ describe("a name glued to a reference in evaluated text", () => {
   // differential fuzz).
   it.each([
     ["npx openapi-typescript$$$$V a.yaml -it", "openapi-typescript$$$$V"],
-    ["npx 'openapi-typescript$$$$V' a.yaml -it", "'openapi-typescript$$$$V'"],
     ['npx "openapi-typescript"$$$$V a.yaml -it', '"openapi-typescript"$$$$V'],
   ])("migrateMakefile keeps eval text %s, glued to a $$ run, and names it", (line, word) => {
     const text = `define T\ngen:\n\t${line}\nendef\n$(eval $(T))\n`;
@@ -142,6 +141,18 @@ describe("a name glued to a reference in evaluated text", () => {
 
     expect(migrated.text).toBe(text);
     expect(namedWords(migrated.manualSteps)).toEqual([word]);
+  });
+
+  // Eval leaves `$$V`, the recipe gives the shell `'openapi-typescript$V'`, and single quotes
+  // keep the `$`: GNU make 4.4.1 and bash run the program `openapi-typescript$V`.
+  it("migrateMakefile leaves eval text npx 'openapi-typescript$$$$V' alone: its $ is literal", () => {
+    const text =
+      "define T\ngen:\n\tnpx 'openapi-typescript$$$$V' a.yaml -it\nendef\n$(eval $(T))\n";
+
+    const migrated = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+
+    expect(migrated.text).toBe(text);
+    expect(namedWords(migrated.manualSteps)).toEqual([]);
   });
 
   // An escaped line break continues the logical line, so the reference closes on the next one.
@@ -241,8 +252,14 @@ describe("a package file under an expanded folder", () => {
 });
 
 describe("a name followed by a reference and a slash", () => {
-  it("migrateMakefile gives openapi-typescript$(X)/x no step", () => {
-    expect(makefileSteps(recipe("foo openapi-typescript$(X)/x"))).toEqual([]);
+  // A recipe follows the shell script policy (ADR-048 step 4): `foo openapi-typescript$X/x` of
+  // gen.sh gets the same step, since the folder is the old package's when the value is empty.
+  it("migrateMakefile gives openapi-typescript$(X)/x a step, as a shell script does", () => {
+    const word = "openapi-typescript$(X)/x";
+
+    expect(makefileSteps(recipe(`foo ${word}`))).toEqual([
+      { kind: "old-name-in-command", location: "Makefile:2", word },
+    ]);
   });
 
   // ADR-015: the folder may be the old package's when `X` is empty; the policy reads its parts.
