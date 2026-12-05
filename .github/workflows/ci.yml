@@ -133,6 +133,7 @@ jobs:
           pnpm exec vitest run test/application/shell-fuzz.test.ts
           test/application/gnu-make-parity.test.ts test/application/make-oracle-cases.test.ts
           test/application/decision-changes.test.ts test/application/script-shadow.test.ts
+          test/application/oracle-answers.test.ts
           test/domain/shell-lexer test/domain/shell-parser
 
   coverage:

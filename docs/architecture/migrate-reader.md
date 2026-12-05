@@ -507,12 +507,15 @@ built"): recipes, the values of assignments with their chains, the commands of m
 (`command-reads.ts`). The make reader finds those command lines with the shared lexer too
 (`make-commands.ts`). Deleted in step 4: decision paths A and B (`commandWordFindingList`,
 `shellTextFindings`, `unmigratedWordFindings`), the make split reader and its shadow, the step 2
-script shadow, `recipeLineCommands` and the make use of the expansion masks. Kept: the masks
-of the eval escapes (`make-eval-escapes.ts`, which keep a glued reference one word in the text
-that values in eval text are found in) and, for the ignored-file reader of step 5, the splitter
+script shadow, `recipeLineCommands`, the make use of the expansion masks and the masks of the
+eval escapes (values in eval text are read in the evaluated text of `evaluated-text.ts`, mapped
+back to the Source). Kept for the ignored-file reader of step 5: the splitter
 (`shellCommands`, `placedCommands`) and `maskExpansions`; `dockerfile-instructions.ts` still
 calls `openHeredocs` to find where the here-documents of a line end. The seed gate
-(`fuzz-seeds.test.ts`) runs the shadow seeds against bash and make in place of the shadows.
+(`test/application/seeds/`, one file per seed and kind) checks the tool on the shadow seeds
+against the answers of bash and make recorded in `oracle-answers.jsonl`
+(`record-oracle-answers.ts` records them again); `oracle-answers.test.ts` checks a sample of
+them against the live oracles in the oracle job.
 
 The `split` fuzz kind writes the generator's name in pieces that bash joins (quotes, a
 parameter default, an escape, a line join, ANSI-C quoting) as a script; it has no dump, so the
