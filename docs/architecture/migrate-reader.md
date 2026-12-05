@@ -466,8 +466,13 @@ The canonical decisions of the step:
 - **YAML decoded values.** A scalar's decoded value is aligned with the Source character by
   character through its quoting, escapes and folding (`scalarCharacters`); a literal inside
   `${{ }}` is a script of its own, read whole.
-- **Compose `$$`.** `$$` is one `$` placed at the first of the two signs, so a step word with
-  it names both.
+- **A decoded character is its whole escape.** Every front-end that decodes characters (YAML
+  escapes and line joins, JSON `\u`, Dockerfile escapes, printf escapes) gives where each one
+  starts and ends in the Source (`PlacedCharacters.ends`). A map run of a decoded character
+  carries the width of its escape (`MapRun.sourceLength`), so a span ends after the whole
+  escape (`sourceEnd`, `sourceRange`): a step names the name as written, and an edit replaces
+  all of it or none of it. A leading shell `\` stays: cmd.exe reads it as a separator.
+- **Compose `$$`.** `$$` is one `$` written by both signs, so a step word with it names both.
 - **Compose health checks.** `healthcheck.test` is a command of the service
   (`compose-healthchecks.ts`). A string and the second item of `["CMD-SHELL", "…"]` are run by
   the container's `/bin/sh -c`, so they are command values; the items after `"CMD"` are an exec
@@ -482,6 +487,12 @@ The canonical decisions of the step:
   `shell`, inline `python3 -c`, and just's `set shell`, `[script("…")]` (or `[script]` with
   `set script-interpreter`) and a shebang. A just `[script]` recipe of a shell is read whole,
   as a shell shebang recipe is.
+- **Names the shell completes.** The command-file gate (`mayNameGenerator`) lets a file in
+  that holds one half of the generator's name with a completer (a `$`, a brace or parenthesis,
+  a quote, a backquote, a `\`) within a fixed reach on the side of the other half: linear in
+  the text. A program word whose text holds a half of the name and can still spell it once its
+  expansions are filled (`openapi-$KIND`, `${A}typescript`; a glob match) gets a step. The
+  pieces of `$'…'` are decoded as bash decodes them (`shell-lexer/ansi-c.ts`).
 - **Windows paths.** A program with a Windows suffix (`.cmd`, `.exe`, `.ps1`) or written as a
   Windows path (`node_modules\.bin\openapi-typescript`) is read as cmd.exe reads it. A word in
   no program role that is a Windows path is read both ways, as bash and as cmd.exe would read
@@ -494,6 +505,11 @@ Kept by plan for step 4, with make as their only user: `commandWordFindingList` 
 here-documents of a line end, only on lines that hold `<<`; `shellTextFindings` is left only
 for the shadow test (`script-shadow.ts`). The splitter and its `placedCommands` also serve the
 ignored-file reader and go in step 5.
+
+The `split` fuzz kind writes the generator's name in pieces that bash joins (quotes, a
+parameter default, an escape, a line join, ANSI-C quoting) as a script; it has no dump, so the
+other kinds keep their cases. The make readers still read a glued program word as written: a
+step-4 known miss.
 
 The fuzz grammar has a Dockerfile kind (a shell-form RUN per line) and a CI kind (one GitHub
 `run` block), whose generator words may be Windows paths with `\` separators and `.cmd` or
@@ -508,8 +524,7 @@ Known misses outside the fuzz grammar, each with its reason:
 
 - A generator name with an escape in each half of it (`\x6fpenapi\x2d\x74ypescript`): the
   command-file gate (`mayNameGenerator`) needs one half as written, to stay a linear check.
-- Escapes that the shell decodes itself (`$'\x74'`, printf `\x74`): the tool does not decode
-  them, as rc.16 did not.
+- printf `\x74`: the tool does not decode printf's hex escapes, as rc.16 did not.
 - A name that a just expression builds (`{{ "openapi-" + "typescript" }}`) or that an
   interpolation's value completes: just computes it, and each literal is read as written, as
   in rc.16.

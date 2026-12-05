@@ -405,6 +405,21 @@ level of a chain still carries its whole key path. Two surviving mutants showed 
 data string given in two classes was deduplicated, which `textFindings` already does by
 offset, and its naming flag is now the one the readers of embedded commands use.
 
+**Step 3, review round 9.** Two silent or wrong results. A step named a name with an escape at
+its end only up to the escape's first character (`openapi-typescrip\x`): a decoded character
+was mapped to its start alone. A map run of a decoded character now carries the width of its
+piece of the Source, the front-ends that decode characters give where each ends, and every
+placer ends a span after the whole piece. A property over every front-end and escape form
+guards it. A name that the shell completes (`npx openapi-$KIND`, `npx 'openapi-'typescript`)
+was silent: the command-file gate knew only `\` and `{{` as completers. The gate now lets a
+file in when a half of the name has a completer within a fixed reach on the side of the other
+half, a program word whose texts can still spell the name gets a step, and `$'…'` is decoded
+as bash decodes it. A `split` fuzz kind checks such names against bash; the make readers keep
+the miss until step 4. The per-level value chain (`.aN: [*aN-1, echo N]`) stays quadratic,
+since each value given carries its whole key path: an expected growth failure until step 5
+(DocumentPath as parent-linked places everywhere), measured at 1.5, 3.5 and 14.9 s for 4k, 8k
+and 16k levels.
+
 **Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
 `shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by
 `scripts/build-shell-oracles.sh` in the `shell-oracles` CI job, and the runner's GNU make 4.3
