@@ -100,6 +100,31 @@ describe("one rule for listed and ignored files", () => {
     expect(oldPackageMention(".env", `${text}\n`)?.word).toBe(word);
   });
 
+  // A recipe line outside a rule is uncertain; it renames only the flag, as the old name is in
+  // the assignment after it.
+  it("an uncertain line that renames only flags is passed over for the line that names", () => {
+    const text = "$(HEAD)\n\t$(GEN) a.yaml -it\nGEN = npx openapi-typescript\n";
+
+    expect(oldPackageMention(".env", text)).toEqual({
+      path: ".env",
+      line: 3,
+      word: "openapi-typescript",
+    });
+  });
+
+  // The steps of uncertain lines come before their renames; the first mention is by place.
+  it.each([
+    "$(HEAD)\n\tnpx openapi-typescript a.yaml\n\tnpx openapi-typescript@6 a.yaml\n",
+    // The flag of the first command is renamed before the old name of the second.
+    "$(HEAD)\n\t$(GEN) -it; npx openapi-typescript a.yaml\nGEN = npx openapi-typescript\n",
+  ])("the first mention in %j is the old name on line 2", (text) => {
+    expect(oldPackageMention(".env", text)).toEqual({
+      path: ".env",
+      line: 2,
+      word: "openapi-typescript",
+    });
+  });
+
   it("an uncertain line that renames only flags names no old package", () => {
     expect(
       oldPackageMention(".env", "gen:\n    npx openapi-typesafe a.yaml -it\n"),
