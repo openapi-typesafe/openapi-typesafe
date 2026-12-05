@@ -190,8 +190,11 @@ export interface JoinedMakefile {
   readonly itemsOf: (read: number) => ReadItems;
   /** The recipes that start in one read, by its number, as embedded scripts (ADR-048). */
   readonly scriptsOf: (read: number) => readonly EmbeddedRead[];
-  /** Whether an offset of the joined text is in a recipe of a rule. */
-  readonly isInRecipe: (offset: number) => boolean;
+  /**
+   * The commands that the old reader finds in recipes, which the scripts of `scriptsOf` read
+   * in their place. Commands in make functions and evaluated text on a recipe line are not.
+   */
+  readonly recipeCommands: ReadonlySet<ShellCommand>;
 }
 
 /** The recipes of a joined Makefile grouped by the read they start in. */
@@ -251,7 +254,8 @@ export function joinedMakefile(
     source.readAt,
   );
   const isInRecipe = recipeHolder(reading.lines);
-  return { reading, source, ...items, variables, itemsOf, scriptsOf, isInRecipe };
+  const recipeCommands = new Set(reading.commands.filter((words) => isInRecipe(startOf(words))));
+  return { reading, source, ...items, variables, itemsOf, scriptsOf, recipeCommands };
 }
 
 /** One read of the migrated file in a joined Makefile: where its text is, and its path. */
@@ -311,7 +315,7 @@ export function splitPlaceFindings(joined: JoinedMakefile, place: FilePlace): Fi
 export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFindings {
   const locate = placeLocator(place);
   const own = joined.itemsOf(place.read.id);
-  const commands = own.commands.filter((words) => !joined.isInRecipe(startOf(words)));
+  const commands = own.commands.filter((words) => !joined.recipeCommands.has(words));
   const scripts = embeddedFindings(joined.source.text, joined.scriptsOf(place.read.id), locate);
   const findings = [...splitFindings(joined, own, commands, locate), ...scripts];
   return {
