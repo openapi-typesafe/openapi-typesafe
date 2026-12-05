@@ -39,41 +39,13 @@ const NAME_COMPLETERS: ReadonlySet<string> = new Set([
   '"',
   "`",
 ]);
-/**
- * How far from a half of the name a completer may be: the other half, written with an escape
- * in each of its characters (`\x6f` is four), fits in it. A constant, so the check stays linear.
- */
-const COMPLETER_REACH = 32;
+/** The halves of the generator's name: either one, completed by other text, can spell it. */
+const GENERATOR_HALVES: readonly string[] = ["openapi-", "typescript"];
 
-/** A half of the generator's name, and on which side of it the other half is. */
-interface GeneratorHalf {
-  readonly text: string;
-  readonly isOtherAfter: boolean;
-}
-
-const GENERATOR_HALVES: readonly GeneratorHalf[] = [
-  { text: "openapi-", isOtherAfter: true },
-  { text: "typescript", isOtherAfter: false },
-];
-
-/** Whether `text` holds a completer from `start` to `end`. */
-function holdsCompleter(text: string, start: number, end: number): boolean {
-  for (let at = Math.max(0, start); at < Math.min(text.length, end); at += 1) {
-    if (NAME_COMPLETERS.has(text[at] as string)) {
-      return true;
-    }
-  }
-  return false;
-}
-
-/** Whether a half of the generator's name has a completer within reach on its other side. */
-function namesCompletedHalf(text: string, half: GeneratorHalf): boolean {
-  for (let at = text.indexOf(half.text); at !== -1; at = text.indexOf(half.text, at + 1)) {
-    const end = at + half.text.length;
-    const isNear = half.isOtherAfter
-      ? holdsCompleter(text, end, end + COMPLETER_REACH)
-      : holdsCompleter(text, at - COMPLETER_REACH, at);
-    if (isNear) {
+/** Whether `text` holds a completer anywhere: one pass over the text. */
+function holdsCompleter(text: string): boolean {
+  for (const char of text) {
+    if (NAME_COMPLETERS.has(char)) {
       return true;
     }
   }
@@ -82,16 +54,17 @@ function namesCompletedHalf(text: string, half: GeneratorHalf): boolean {
 
 /**
  * Whether the commands of `text` may name the generator: as written, or as one half of the name
- * with something that can complete it within reach on the side of the other half. The work is
- * the length of the text times a constant. A name with an escape in each half is not found
- * (migrate-reader.md); every file this lets through is read by the normal path, which decides.
+ * in a file that holds anything that can complete it, anywhere: an expansion may get its value
+ * far from the word (`A=openapi-` and then `"$A$B"`). Two linear passes; every file this lets
+ * through is read by the normal path, which decides. A name with an escape in each half is not
+ * found (migrate-reader.md).
  */
 export const mayNameGenerator = (text: string): boolean =>
-  namesOriginalPackage(text) || GENERATOR_HALVES.some((half) => namesCompletedHalf(text, half));
+  namesOriginalPackage(text) || (namesGeneratorPart(text) && holdsCompleter(text));
 
 /** Whether `text` holds a half of the generator's name, which other text can complete. */
 export const namesGeneratorPart = (text: string): boolean =>
-  GENERATOR_HALVES.some((half) => text.includes(half.text));
+  GENERATOR_HALVES.some((half) => text.includes(half));
 
 /** The generator's command, as package.json scripts and shell lines run it. */
 export const GENERATOR_COMMAND = "openapi-typescript";

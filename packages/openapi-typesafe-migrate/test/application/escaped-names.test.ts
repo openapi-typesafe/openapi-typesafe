@@ -29,8 +29,9 @@ describe("mayNameGenerator", () => {
     ["half of the name after a variable", `npx ${BRACED_A}typescript`, true],
     ["half of the name split by quotes", "npx 'openapi-'typescript", true],
     ["a quote inside the other half", 'npx open"api-typescript"', true],
-    ["half of the name and a variable out of reach", `npx openapi-${"x".repeat(40)}$V`, false],
-    ["a variable on the far side of the half", "npx $V/openapi-generator", false],
+    ["half of the name and a variable far from it", `npx openapi-${"x".repeat(40)}$V`, true],
+    ["a variable on the far side of the half", "npx $V/openapi-generator", true],
+    ["half of the name and a completer far away", `A=openapi-\n${"#".repeat(4000)}\n$B`, true],
   ])("mayNameGenerator reads %s", (_, text, isPossible) => {
     expect(mayNameGenerator(text)).toBe(isPossible);
   });
