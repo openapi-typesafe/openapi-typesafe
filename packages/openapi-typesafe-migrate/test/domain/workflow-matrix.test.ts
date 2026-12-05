@@ -259,7 +259,8 @@ describe("migrateYamlCommands and a matrix value", () => {
     const migrated = migrate(text);
 
     expect(migrated.text).toBe(text);
-    expect(migrated.manualSteps).toHaveLength(2);
+    // One step per word: the step that names the program points to the line of its flags.
+    expect(migrated.manualSteps.map(({ kind }) => kind)).toEqual(["old-name-in-command"]);
   });
 
   it.each([

@@ -130,17 +130,18 @@ describe("a name glued to a reference in evaluated text", () => {
   });
 
   // A value in eval text was read one level short: the shell's `(` after `$$` cut the step word.
-  it.each([["G = npx openapi-typescript$$$$(V) a.yaml", "openapi-typescript$$$$(V)"]])(
-    "migrateMakefile names the whole word of eval value %s once",
-    (line, word) => {
-      const text = `define T\n${line}\nendef\n$(eval $(T))\ngen:\n\t$(G)\n`;
+  // A word that is also the program of a variable once gave a second step at its place.
+  it.each([
+    ["G = npx openapi-typescript$$$$(V) a.yaml", "openapi-typescript$$$$(V)"],
+    ["G := npx $$(V)openapi-typescript a.yaml -it", "$$(V)openapi-typescript"],
+  ])("migrateMakefile names the whole word of eval value %s once", (line, word) => {
+    const text = `define T\n${line}\nendef\n$(eval $(T))\ngen:\n\t$(G)\n`;
 
-      const migrated = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+    const migrated = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
 
-      expect(migrated.text).toBe(text);
-      expect(namedWords(migrated.manualSteps)).toEqual([word]);
-    },
-  );
+    expect(migrated.text).toBe(text);
+    expect(namedWords(migrated.manualSteps)).toEqual([word]);
+  });
 
   // Blanks before the run once parted it from the name, which was then renamed (round 7, the
   // differential fuzz).

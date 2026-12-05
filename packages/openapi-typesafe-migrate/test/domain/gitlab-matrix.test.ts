@@ -105,10 +105,8 @@ describe("migrateYamlCommands and a GitLab matrix variable", () => {
     const migrated = migrate(text);
 
     expect(migrated.text).toBe(text);
-    expect(migrated.manualSteps.map(({ kind }) => kind)).toEqual([
-      OLD_NAME,
-      "variable-not-only-generator",
-    ]);
+    // One step per word: the step that names the program points to the line of its flags.
+    expect(migrated.manualSteps.map(({ kind }) => kind)).toEqual([OLD_NAME]);
   });
 
   // A variable the matrix does not list is the shell's to expand, so the word keeps it: the

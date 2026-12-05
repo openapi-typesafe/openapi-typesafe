@@ -80,9 +80,31 @@ function uniqueFindings(found: readonly Finding[]): Finding[] {
   });
 }
 
+/**
+ * One step per word: a word that names an old package and is also the program of a variable
+ * that may run another one (`$$(V)openapi-typescript -it` in eval text) gave two steps at one
+ * place. The step that names the word as the Source writes it stays; the flags after it are on
+ * the line it points to.
+ */
+function oneStepPerWord(found: readonly Finding[]): Finding[] {
+  const named = new Set(
+    found.flatMap((finding) =>
+      finding.manualStep?.kind === OLD_NAME_STEP ? [finding.offset] : [],
+    ),
+  );
+  return found.filter(
+    (finding) => finding.manualStep?.kind !== VARIABLE_STEP || !named.has(finding.offset),
+  );
+}
+
+const OLD_NAME_STEP = "old-name-in-command";
+const VARIABLE_STEP = "variable-not-only-generator";
+
 /** Findings as the edits, changes and steps of a text, in the order of their offsets. */
 export function textFindings(found: readonly Finding[]): ShellTextFindings {
-  const findings = uniqueFindings(found).sort((left, right) => left.offset - right.offset);
+  const findings = oneStepPerWord(uniqueFindings(found)).sort(
+    (left, right) => left.offset - right.offset,
+  );
   return {
     edits: findings.flatMap((finding) => (finding.edit === undefined ? [] : [finding.edit])),
     changes: findings.flatMap((finding) => (finding.change === undefined ? [] : [finding.change])),
