@@ -19,9 +19,6 @@ const MAKE_KINDS: ReadonlySet<string | undefined> = new Set([
 ]);
 const RECIPE_LINE_RE = /^\t(.*)$/gm;
 const DOLLARS_RE = /\$+/g;
-const GENERATOR_NAME_RE = /openapi-/;
-const DEFINE_RE = /^define\s+(\S+)/;
-const ENDEF_RE = /^endef\b/;
 
 const isUnclosedQuote = (part: WordPart): boolean =>
   (part.kind === "single-quoted" || part.kind === "double-quoted") && !part.isClosed;
@@ -43,39 +40,6 @@ export function hasUnclosedQuoteRecipe(text: string, recipeLine = MAKE_RECIPE_LI
       (token) => token.kind === "word" && allParts(token.parts).some(isUnclosedQuote),
     );
   });
-}
-
-/** The outer defines of the defines inside them whose body names an old package. */
-function outerDefinesOfNamingDefines(lines: readonly string[]): Set<string> {
-  const outer = new Set<string>();
-  const open: { name: string; isNaming: boolean }[] = [];
-  for (const line of lines) {
-    const name = DEFINE_RE.exec(line)?.[1];
-    if (name !== undefined) {
-      open.push({ name, isNaming: false });
-    } else if (ENDEF_RE.test(line)) {
-      const closed = open.pop();
-      const around = open.at(-1);
-      if (closed?.isNaming === true && around !== undefined) {
-        outer.add(around.name);
-      }
-    } else if (GENERATOR_NAME_RE.test(line)) {
-      for (const entry of open) {
-        entry.isNaming = true;
-      }
-    }
-  }
-  return outer;
-}
-
-/**
- * Whether an eval line evaluates a define that holds another define naming an old package:
- * make defines the inner one only then. Keyed to the define, endef and eval lines.
- */
-export function evaluatesInnerDefine(text: string): boolean {
-  const lines = text.split(/\r?\n/);
-  const outer = outerDefinesOfNamingDefines(lines);
-  return lines.some((line) => [...outer].some((name) => line.startsWith(`$(eval $(${name}))`)));
 }
 
 /**
