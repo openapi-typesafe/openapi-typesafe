@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { rmSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
+import { chmodSync, rmSync } from "node:fs";
+import { basename, delimiter, dirname, join } from "node:path";
 import type { Project } from "./decision-changes.js";
 import { folderWith } from "./gnu-make.js";
 import { printsGenerator } from "./printed-commands.js";
@@ -75,9 +75,31 @@ function targetsOf(run: MakeRun, text: string): string[] {
   return [...new Set([...known, ...written].filter(Boolean))];
 }
 
+/**
+ * The launchers a dry run may start for real: make runs a `$(MAKE)` line even with `-n`, and
+ * with the environment set `MAKE` is `npx openapi-typescript`. The real `npx` fetches the
+ * package from the registry (about 30 s with a clean home), so the stub that comes first in
+ * PATH exits at once: the run never touches the network and takes the same time on every
+ * machine. The verdict reads the commands make prints, not what the launcher does.
+ */
+const LAUNCHER_STUBS = ["npx", "pnpm", "yarn", "bunx"] as const;
+const STUB_FOLDER = "bin";
+const LAUNCHER_STUB = "#!/bin/sh\nexit 0\n";
+const EXECUTABLE_MODE = 0o755;
+
+/** A clean home folder whose `bin` holds the launcher stubs. */
+function homeWithStubs(): string {
+  const stubs = LAUNCHER_STUBS.map((name) => join(STUB_FOLDER, name));
+  const home = folderWith(Object.fromEntries(stubs.map((stub) => [stub, LAUNCHER_STUB])));
+  for (const stub of stubs) {
+    chmodSync(join(home, stub), EXECUTABLE_MODE);
+  }
+  return home;
+}
+
 /** The environment of a run: clean, so the machine's variables never decide. */
 function environmentOf(query: MakeQuery, home: string): NodeJS.ProcessEnv {
-  const clean = { PATH: process.env.PATH, HOME: home };
+  const clean = { PATH: `${join(home, STUB_FOLDER)}${delimiter}${process.env.PATH}`, HOME: home };
   if (query.isEnvironmentSet !== true) {
     return clean;
   }
@@ -135,7 +157,7 @@ export const makeCrashes = (query: MakeQuery): boolean =>
 function withMakeRun<T>(query: MakeQuery, read: (run: MakeRun) => T): T {
   const { project, path } = query;
   const root = folderWith({ ...project.files, ...project.unlisted });
-  const home = folderWith({});
+  const home = homeWithStubs();
   const env = environmentOf(query, home);
   const run = { make: query.make, folder: join(root, dirname(path)), file: basename(path), env };
   try {
