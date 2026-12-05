@@ -1,3 +1,4 @@
+import { answerOf, type Search } from "./explicit-stack.js";
 import type { MakefileText } from "./make-file-lines.js";
 import { type GroupFile, isGroupOrderFree } from "./make-include-order.js";
 import { type IncludeValues, includeValues } from "./make-include-values.js";
@@ -118,8 +119,11 @@ function includedTexts(include: MakeInclude, context: SpliceContext) {
   return isOrderFree ? read : undefined;
 }
 
-/** Put the parts of the text of `origin` (`""`: the Makefile) and its includes in `context`. */
-function spliceParts(written: string, context: SpliceContext, origin: string): void {
+/**
+ * Put the parts of the text of `origin` (`""`: the Makefile) and its includes in `context`: a
+ * search on the explicit stack, since a chain of includes is as deep as the input.
+ */
+function* spliceParts(written: string, context: SpliceContext, origin: string): Search<void> {
   const { text, writtenOffset } = makeText(written);
   const read = origin === "" ? 0 : ++context.reads.count;
   const own = (start: number, end: number, partText = text.slice(start, end)): TextPart => ({
@@ -141,7 +145,7 @@ function spliceParts(written: string, context: SpliceContext, origin: string): v
     for (const file of files) {
       const ended = file.text.endsWith(LINE_BREAK) ? file.text : `${file.text}${LINE_BREAK}`;
       context.open.add(file.path);
-      spliceParts(ended, context, file.path);
+      yield spliceParts(ended, context, file.path);
       context.open.delete(file.path);
     }
     copiedUpTo = lineEnd;
@@ -182,7 +186,7 @@ export function withIncludedFiles(
     ...{ unread: { hasInclude: false }, values: includeValues(), passedOver: new Set() },
     open: new Set(),
   };
-  spliceParts(text, context, "");
+  answerOf(spliceParts(text, context, ""));
   const remade = remadeFiles(context);
   if (remade.size > 0) {
     const missingPaths = new Set([...files.missingPaths].filter((path) => !remade.has(path)));

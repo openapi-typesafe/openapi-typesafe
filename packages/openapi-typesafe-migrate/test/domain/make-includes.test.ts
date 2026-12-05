@@ -68,3 +68,27 @@ describe("withIncludedFiles and the offsets of each read", () => {
     expect(source.readAt(source.text.length)).toBeUndefined();
   });
 });
+
+/** Deeper than the call stack allows for a recursive walk (it overflowed at 3200). */
+const CHAIN_DEPTH = 20_000;
+
+describe("withIncludedFiles and a chain of includes deeper than the call stack", () => {
+  const pathOf = (index: number): string => `mk/${index}.mk`;
+  const textOf = (index: number): string =>
+    index < CHAIN_DEPTH
+      ? lines(`V${index} := ${index}`, `include ${pathOf(index + 1)}`)
+      : "END := 1\n";
+  const files: IncludedFiles = {
+    includedText: (path) => textOf(Number(/^mk\/(\d+)\.mk$/.exec(path)?.[1] ?? -1)),
+    folderEntries: folderEntriesOf([]),
+    isListed: (path) => path.startsWith("mk/"),
+    missingPaths: new Set(),
+  };
+
+  it("withIncludedFiles reads every file of the chain without a stack overflow", () => {
+    const source = withIncludedFiles(lines(`include ${pathOf(1)}`), "Makefile", files);
+
+    expect(source.readsOf(pathOf(CHAIN_DEPTH))).toHaveLength(1);
+    expect(source.text).toContain("END := 1");
+  });
+});
