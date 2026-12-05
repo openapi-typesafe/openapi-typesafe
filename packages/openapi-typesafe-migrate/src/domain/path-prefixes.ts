@@ -38,7 +38,10 @@ interface PlaceLookup<T> {
 
 const emptyNode = <T>(): PrefixNode<T> => ({ entries: [], below: new Map() });
 
-/** The lookup of a place: its prefix node, and that node on top of the nodes above if it holds entries. */
+/**
+ * The lookup of a place: its prefix node, and that node on top of the nodes above when it holds
+ * entries.
+ */
 function lookUpAt<T>(
   node: PrefixNode<T> | undefined,
   above: HeldNodes<T> | undefined,
