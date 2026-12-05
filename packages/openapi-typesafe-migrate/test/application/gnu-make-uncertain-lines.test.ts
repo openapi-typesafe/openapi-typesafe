@@ -42,3 +42,21 @@ describe.skipIf(MAKE === undefined)("migrateProject and lines that are no rule a
     expect(steps).toHaveLength(1);
   });
 });
+
+/** An eval value read as make leaves it: the step names the whole word the Makefile writes. */
+describe.skipIf(MAKE === undefined)("migrateProject and a word of an eval value", () => {
+  it("migrateProject names openapi-typescript$$$$(V) of an eval value whole", async () => {
+    const text =
+      "define T\nG = npx openapi-typescript$$$$(V) a.yaml\nendef\n$(eval $(T))\n" +
+      "gen:\n\t$(G)\n";
+
+    const run = makeDryRun(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
+    const migrated = await migratedMakefile({ Makefile: text }, {});
+
+    expect(run.stdout).toContain("npx openapi-typescript$(V) a.yaml");
+    expect(migrated.text).toBe(text);
+    expect(migrated.steps).toEqual([
+      expect.objectContaining({ word: "openapi-typescript$$$$(V)" }),
+    ]);
+  });
+});

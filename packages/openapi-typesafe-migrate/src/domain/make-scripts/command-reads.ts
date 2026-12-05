@@ -4,8 +4,10 @@ import type { MakeWordVariables } from "../make-variables.js";
 import type { EmbeddedRead } from "../shell-policy/embedded-findings.js";
 import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import { EmbeddedScriptBuilder } from "../source/embedded-script.js";
-import { identityMap } from "../source/source-map.js";
-import { appendMakeText, type MakeText, rangesMakeText } from "./make-text.js";
+import { composeMaps, derivedSpan, identityMap } from "../source/source-map.js";
+import type { Span } from "../source/span.js";
+import { type ExpansionLevels, evaluatedMakeText, isExpandedIn } from "./evaluated-text.js";
+import { appendMakeText, type MakeText, makeText, rangesMakeText } from "./make-text.js";
 import { type MakeScriptRead, placedVariables } from "./makefile-scripts.js";
 
 /**
@@ -52,14 +54,37 @@ function commandPieces(text: string, command: ShellCommand): ShellWord[][] {
   return pieces;
 }
 
+/** What the commands of make text are read with. */
+export interface CommandContext {
+  readonly words: MakeWordVariables;
+  /** Where make expands text before eval reads it (evaluated-text.ts). */
+  readonly levels: ExpansionLevels;
+}
+
+/**
+ * The make text that a command's pieces are read from, with its map to the joined text: the
+ * joined text itself, or, for a command in eval text, that text as make leaves it for eval, so
+ * `openapi-typescript$$$$(V)` is the recipe's `openapi-typescript$$(V)`, one word.
+ */
+function commandText(whole: MakeText, ranges: readonly Span[], levels: ExpansionLevels) {
+  const span = { start: (ranges[0] as Span).start, end: (ranges.at(-1) as Span).end };
+  if (!isExpandedIn(levels, span)) {
+    const map = identityMap({ start: 0, end: whole.text.length });
+    return { make: rangesMakeText(whole, ranges), map, ranges };
+  }
+  const derived = evaluatedMakeText(whole.text, span, levels);
+  const inDerived = ranges.map((range) => derivedSpan(derived.map, range));
+  return { make: makeText(derived.text), map: derived.map, ranges: inDerived };
+}
+
 /** The read of one command of make text that is no recipe, mapped to the joined text. */
-function commandRead(whole: MakeText, command: ShellCommand, words: MakeWordVariables) {
-  const ranges = commandPieces(whole.text, command).map((piece) => ({
+function commandRead(whole: MakeText, command: ShellCommand, context: CommandContext) {
+  const pieces = commandPieces(whole.text, command).map((piece) => ({
     start: (piece[0] as ShellWord).start,
     end: (piece.at(-1) as ShellWord).end,
   }));
-  const make = rangesMakeText(whole, ranges);
-  const builder = new EmbeddedScriptBuilder(make.text, command[0]?.start ?? 0, make.holes);
+  const { make, map, ranges } = commandText(whole, pieces, context.levels);
+  const builder = new EmbeddedScriptBuilder(make.text, (ranges[0] as Span).start, make.holes);
   ranges.forEach((range, index) => {
     if (index > 0) {
       builder.write(BLANK, range.start);
@@ -67,10 +92,10 @@ function commandRead(whole: MakeText, command: ShellCommand, words: MakeWordVari
     appendMakeText(builder, make, range);
   });
   const script = builder.build("line");
-  const placed = { text: make.text, map: identityMap({ start: 0, end: make.text.length }) };
+  const placed = { text: make.text, map };
   const read: EmbeddedRead = {
-    script,
-    variablesIn: (runMap) => placedVariables(words, runMap, placed),
+    script: { ...script, map: composeMaps(map, script.map) },
+    variablesIn: (runMap) => placedVariables(context.words, runMap, placed),
   };
   return read;
 }
@@ -79,11 +104,11 @@ function commandRead(whole: MakeText, command: ShellCommand, words: MakeWordVari
 export const commandReads = (
   make: MakeText,
   commands: readonly ShellCommand[],
-  words: MakeWordVariables,
+  context: CommandContext,
 ): EmbeddedRead[] =>
   commands
     .filter((command) => command.length > 0)
-    .map((command) => commandRead(make, command, words));
+    .map((command) => commandRead(make, command, context));
 
 /**
  * The reads of the commands of `$(shell …)` calls: make gives the argument, expanded, to one
@@ -111,8 +136,8 @@ export function shellCallReads(
 export const appendedReads = (
   make: MakeText,
   appended: readonly AppendedValue[],
-  words: MakeWordVariables,
+  context: CommandContext,
 ): EmbeddedRead[] =>
   appended
     .filter((value) => value.words.length > 0)
-    .map((value) => ({ ...commandRead(make, value.words, words), appendedTo: value.program }));
+    .map((value) => ({ ...commandRead(make, value.words, context), appendedTo: value.program }));

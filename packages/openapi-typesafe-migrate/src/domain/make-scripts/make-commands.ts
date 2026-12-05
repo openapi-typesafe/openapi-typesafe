@@ -3,8 +3,14 @@ import type { MakeAssignment, MakeLines } from "../make-lines.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import { type EmbeddedScript, EmbeddedScriptBuilder } from "../source/embedded-script.js";
-import { sourceOffset, sourceRange, sourceSpan } from "../source/source-map.js";
+import { composeMaps, sourceOffset, sourceRange, sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
+import {
+  type ExpansionLevels,
+  evaluatedMakeText,
+  expansionLevels,
+  isExpandedIn,
+} from "./evaluated-text.js";
 import { appendMakeText, type MakeText, makeText, rangesMakeText } from "./make-text.js";
 import { recipeLineScript } from "./recipe-scripts.js";
 
@@ -83,13 +89,32 @@ function afterInside(assignments: readonly MakeAssignment[], at: number, end: nu
 const firstStart = (command: ShellCommand): number => command[0]?.start ?? 0;
 
 /**
- * The command lines of a Makefile's text, in order: the value of each assignment, also of one in
- * eval text, and each recipe line of its rules as make gives it to the shell (recipe-scripts.ts).
+ * The commands of one value range. A value in eval text is read as make leaves it for eval
+ * (evaluated-text.ts): each word maps back to the whole Source text that writes it, so
+ * `openapi-typescript$$$$(V)` is one word, and a step names all of it.
  */
-export function makefileCommands(text: string, lines: MakeLines): ShellCommand[] {
+function valueCommands(whole: MakeText, range: TextRange, levels: ExpansionLevels): ShellCommand[] {
+  if (!isExpandedIn(levels, range)) {
+    return scriptCommands(rangeScript(whole, range), whole.text);
+  }
+  const derived = evaluatedMakeText(whole.text, range, levels);
+  const script = rangeScript(makeText(derived.text), { start: 0, end: derived.text.length });
+  return scriptCommands({ ...script, map: composeMaps(derived.map, script.map) }, whole.text);
+}
+
+/**
+ * The command lines of a Makefile's text, in order: the value of each assignment, also of one in
+ * eval text (`levels` say where make expands text before eval reads it), and each recipe line
+ * of its rules as make gives it to the shell (recipe-scripts.ts).
+ */
+export function makefileCommands(
+  text: string,
+  lines: MakeLines,
+  levels: ExpansionLevels = expansionLevels([]),
+): ShellCommand[] {
   const make = makeText(text);
   const ordered = [...lines.assignments].sort((left, right) => left.start - right.start);
-  const values = makeCommands(make, valueRanges(ordered));
+  const values = valueRanges(ordered).flatMap((range) => valueCommands(make, range, levels));
   const recipes = lines.rules.flatMap(({ recipes: ranges, recipePrefix }) =>
     ranges.flatMap((range) => scriptCommands(recipeLineScript(make, range, recipePrefix), text)),
   );

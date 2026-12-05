@@ -56,6 +56,10 @@ function countUpTo(values: readonly number[], offset: number): number {
 const expansionsAt = ({ starts, ends }: ExpansionLevels, offset: number): number =>
   countUpTo(starts, offset) - countUpTo(ends, offset);
 
+/** Whether make expands any of `range` before eval reads it: a range starts before its end. */
+export const isExpandedIn = ({ starts, ends }: ExpansionLevels, range: TextRange): boolean =>
+  countUpTo(starts, range.end - 1) > countUpTo(ends, range.start);
+
 /** Where a run of `$` that starts at `start` ends, before `end`. */
 function dollarRunEnd(text: string, start: number, end: number): number {
   let at = start;

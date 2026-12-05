@@ -2,18 +2,22 @@ import { describe, expect, it } from "vitest";
 import { functionArguments } from "../../src/domain/make-expansions.js";
 import {
   appendedReads,
+  type CommandContext,
   commandReads,
   shellCallReads,
 } from "../../src/domain/make-scripts/command-reads.js";
+import { expansionLevels } from "../../src/domain/make-scripts/evaluated-text.js";
 import { makeText } from "../../src/domain/make-scripts/make-text.js";
-import type { MakeWordVariables } from "../../src/domain/make-variables.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 import type { ShellCommand, ShellWord } from "../../src/domain/shell-word-parts.js";
 import { sourceSpan } from "../../src/domain/source/source-map.js";
 
-const NO_WORDS: MakeWordVariables = {
-  programOf: () => undefined,
-  referenceOf: () => undefined,
+const NO_WORDS: CommandContext = {
+  words: {
+    programOf: () => undefined,
+    referenceOf: () => undefined,
+  },
+  levels: expansionLevels([]),
 };
 
 /** The words of `text` at the offsets where each of `values` is first found from `from`. */
@@ -109,7 +113,7 @@ describe("shellCallReads", () => {
   it("shellCallReads gives the argument of $(shell …) to one shell as a whole script", () => {
     const text = "X := $(shell V=npx; $$V openapi-typescript)\n";
 
-    const [call] = shellCallReads(makeText(text), functionArguments(text, "shell"), NO_WORDS);
+    const [call] = shellCallReads(makeText(text), functionArguments(text, "shell"), NO_WORDS.words);
 
     expect(call?.read.script.mode).toBe("whole");
     expect(call?.read.script.text).toBe("V=npx; $V openapi-typescript");

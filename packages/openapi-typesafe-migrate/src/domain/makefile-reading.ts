@@ -2,7 +2,6 @@ import type { AppendedValue, Finding, Locate } from "./argument-findings.js";
 import type { FileVariables } from "./file-variables.js";
 import { blanked } from "./make-assignments.js";
 import { type CalledMakefiles, makeCallAppends } from "./make-calls.js";
-import { withExpandedEscapes } from "./make-eval-escapes.js";
 import {
   type FunctionCall,
   functionArguments,
@@ -17,8 +16,13 @@ import type { MakefileSource } from "./make-includes.js";
 import type { MakeAssignment } from "./make-lines.js";
 import { type MakeReading, valueReach } from "./make-programs.js";
 import { itemsByRead, type ReadItems } from "./make-read-items.js";
-import { appendedReads, commandReads, shellCallReads } from "./make-scripts/command-reads.js";
-import type { MakeEvaluation } from "./make-scripts/evaluated-text.js";
+import {
+  appendedReads,
+  type CommandContext,
+  commandReads,
+  shellCallReads,
+} from "./make-scripts/command-reads.js";
+import { expansionLevels, type MakeEvaluation } from "./make-scripts/evaluated-text.js";
 import { makefileCommands } from "./make-scripts/make-commands.js";
 import { type MakeText, makeText } from "./make-scripts/make-text.js";
 import { recipeReads } from "./make-scripts/makefile-scripts.js";
@@ -108,8 +112,6 @@ interface ReadMakefile extends MakeReading {
   readonly functions: readonly ShellCommand[];
   readonly plain: string;
   readonly evaluatedCalls: readonly FunctionCall[];
-  /** The text with each `$$` of eval text as make's expansion leaves it (make-eval-escapes.ts). */
-  readonly escapesExpanded: string;
   /** The texts that eval reads as Makefile lines, and where make expands text before it. */
   readonly evaluation: MakeEvaluation;
 }
@@ -118,8 +120,7 @@ function makeReading(source: MakefileSource): ReadMakefile {
   const { text } = source;
   const { lines, plain, calls, expanded, evaluated } = allLines(source);
   const { assignments } = lines;
-  const escapesExpanded = withExpandedEscapes(text, expanded);
-  const commands = makefileCommands(escapesExpanded, lines);
+  const commands = makefileCommands(text, lines, expansionLevels(expanded));
   const functions = functionCommands(plain);
   const pieces = assignmentPieces(commands, assignments);
   const words = assignmentWords(pieces, assignmentPieces(functions, assignments));
@@ -138,7 +139,6 @@ function makeReading(source: MakefileSource): ReadMakefile {
     functions,
     plain,
     evaluatedCalls: calls,
-    escapesExpanded,
     evaluation: { read: evaluated, expanded },
   };
 }
@@ -212,6 +212,8 @@ export interface JoinedMakefile {
   /** The joined text with its make references as holes, for the reads of make text. */
   readonly make: MakeText;
   readonly words: MakeWordVariables;
+  /** What the commands of make text that is no recipe are read with. */
+  readonly context: CommandContext;
 }
 
 /** The Makefile at the project path `file`, read from its `source` (make-includes.ts). */
@@ -239,7 +241,11 @@ export function joinedMakefile(
   const scriptsOf = scriptsByRead([...scripts, ...shells], source.readAt);
   const inValues = new Set([...reading.pieces.values()].flat());
   const recipeCommands = scriptCommands(scripts, reading.commands, inValues);
-  return { reading, source, ...items, variables, itemsOf, scriptsOf, recipeCommands, make, words };
+  const context = { words, levels: expansionLevels(reading.evaluation.expanded) };
+  return {
+    ...{ reading, source, ...items, variables, itemsOf, scriptsOf, recipeCommands },
+    ...{ make, words, context },
+  };
 }
 
 /** One read of the migrated file in a joined Makefile: where its text is, and its path. */
@@ -274,8 +280,8 @@ export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFin
   const commands = own.commands.filter((words) => !joined.recipeCommands.has(words));
   const reads = [
     ...joined.scriptsOf(place.read.id),
-    ...commandReads(joined.make, commands, joined.words),
-    ...appendedReads(joined.make, own.appended, joined.words),
+    ...commandReads(joined.make, commands, joined.context),
+    ...appendedReads(joined.make, own.appended, joined.context),
   ];
   const findings = embeddedFindings(joined.source.text, reads, locate);
   return {
