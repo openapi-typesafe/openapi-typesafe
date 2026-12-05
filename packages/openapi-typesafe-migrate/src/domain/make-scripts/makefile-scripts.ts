@@ -88,8 +88,9 @@ const recipeMode = (rules: readonly MakeRule[]): RecipeMode => ({
 function rulesReads(make: MakeText, rules: readonly MakeRule[], context: ReadContext) {
   return rules
     .filter(({ recipes }) => recipes.length > 0)
-    .map(({ recipes }): MakeScriptRead => {
-      const script = recipeScript(make, recipes, context.mode);
+    .map((rule): MakeScriptRead => {
+      const { recipes } = rule;
+      const script = recipeScript(make, rule, context.mode);
       const map = composeMaps(context.map, script.map);
       const first = recipes[0] as TextRange;
       const last = recipes.at(-1) as TextRange;

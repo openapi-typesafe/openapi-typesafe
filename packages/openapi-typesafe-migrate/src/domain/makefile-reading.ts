@@ -24,6 +24,7 @@ import { type MakeText, makeText } from "./make-scripts/make-text.js";
 import { recipeReads } from "./make-scripts/makefile-scripts.js";
 import { scriptCommands, scriptsByRead } from "./make-scripts/recipe-places.js";
 import type { OffsetIn, SourceRead } from "./make-source-reads.js";
+import { uncertainWords } from "./make-uncertain-lines.js";
 import { makeValues, replacesCommandLine } from "./make-values.js";
 import {
   assignmentReadings,
@@ -185,7 +186,9 @@ function unreadCalls(reading: ReadMakefile): UnreadCall[] {
     reading.plain,
     reading.evaluatedCalls.map(({ call }) => call),
   );
-  return oldNameCalls(text);
+  return [...oldNameCalls(text), ...uncertainWords(reading.text, reading.lines.uncertain)].sort(
+    (left, right) => left.start - right.start,
+  );
 }
 
 /** A Makefile read with the files it includes, and what make runs in all of them. */

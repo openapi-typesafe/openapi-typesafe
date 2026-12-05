@@ -12,7 +12,8 @@ import { folderWith, makeFor } from "../support/gnu-make.js";
 function firstRecipe(text: string) {
   const rule = readMakeLines(text).rules.find(({ recipes }) => recipes.length > 0);
   const isOneShell = readMakeLines(text).rules.some(({ targets }) => targets.includes(".ONESHELL"));
-  return recipeScript(makeText(text), rule?.recipes ?? [], { isOneShell });
+  const recipes = rule ?? { recipes: [], recipePrefix: "\t" };
+  return recipeScript(makeText(text), recipes, { isOneShell });
 }
 
 /** The logical lines of a line-mode script that run a shell: not empty. */

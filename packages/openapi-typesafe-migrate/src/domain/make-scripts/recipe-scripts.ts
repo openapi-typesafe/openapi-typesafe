@@ -1,4 +1,5 @@
 import type { TextRange } from "../make-line-text.js";
+import type { MakeRule } from "../make-lines.js";
 import { type EmbeddedScript, EmbeddedScriptBuilder } from "../source/embedded-script.js";
 import { appendMakeText, type MakeText } from "./make-text.js";
 
@@ -11,7 +12,6 @@ import { appendMakeText, type MakeText } from "./make-text.js";
  * characters of its other lines go too.
  */
 
-const RECIPE_PREFIX = "\t";
 const LINE_BREAK = "\n";
 const PREFIX_CHARACTERS: ReadonlySet<string> = new Set(["@", "-", "+", " ", "\t"]);
 
@@ -22,8 +22,8 @@ export interface RecipeMode {
 }
 
 /** Where the text of a recipe line starts after its tab and prefix characters. */
-function commandStart(text: string, range: TextRange): number {
-  let at = text[range.start] === RECIPE_PREFIX ? range.start + 1 : range.start;
+function commandStart(text: string, range: TextRange, prefix: string): number {
+  let at = text[range.start] === prefix ? range.start + 1 : range.start;
   while (at < range.end && PREFIX_CHARACTERS.has(text[at] as string)) {
     at++;
   }
@@ -34,29 +34,34 @@ function commandStart(text: string, range: TextRange): number {
  * Appends one recipe line from `from`: each physical line of it as make keeps it, and after a
  * line break that a `\` continues, the one tab that starts the next line goes.
  */
-function appendLine(builder: EmbeddedScriptBuilder, make: MakeText, from: number, end: number) {
+function appendLine(
+  builder: EmbeddedScriptBuilder,
+  make: MakeText,
+  { start: from, end }: TextRange,
+  prefix: string,
+) {
   const { text } = make;
   let at = from;
   for (let lineBreak = text.indexOf(LINE_BREAK, at); lineBreak !== -1 && lineBreak < end; ) {
     appendMakeText(builder, make, { start: at, end: lineBreak + 1 });
-    at = text[lineBreak + 1] === RECIPE_PREFIX ? lineBreak + 2 : lineBreak + 1;
+    at = text[lineBreak + 1] === prefix ? lineBreak + 2 : lineBreak + 1;
     lineBreak = text.indexOf(LINE_BREAK, at);
   }
   appendMakeText(builder, make, { start: at, end });
 }
 
 /** The script of one recipe line, as the shell that runs it gets it. */
-export function recipeLineScript(make: MakeText, range: TextRange): EmbeddedScript {
-  const start = commandStart(make.text, range);
+export function recipeLineScript(make: MakeText, range: TextRange, prefix: string): EmbeddedScript {
+  const start = commandStart(make.text, range, prefix);
   const builder = new EmbeddedScriptBuilder(make.text, start, make.holes);
-  appendLine(builder, make, start, range.end);
+  appendLine(builder, make, { start, end: range.end }, prefix);
   return builder.build("line");
 }
 
 /** The script of one recipe: its lines joined by the line breaks that end them. */
 export function recipeScript(
   make: MakeText,
-  recipes: readonly TextRange[],
+  { recipes, recipePrefix }: Pick<MakeRule, "recipes" | "recipePrefix">,
   mode: RecipeMode,
 ): EmbeddedScript {
   const { text } = make;
@@ -66,7 +71,8 @@ export function recipeScript(
       const previous = recipes[index - 1] as TextRange;
       builder.copy(previous.end, previous.end + 1);
     }
-    appendLine(builder, make, commandStart(text, range), range.end);
+    const start = commandStart(text, range, recipePrefix);
+    appendLine(builder, make, { start, end: range.end }, recipePrefix);
   });
   return builder.build(mode.isOneShell ? "whole" : "line");
 }

@@ -6,13 +6,13 @@ import {
 } from "./make-definitions.js";
 import { logicalLineEnd } from "./make-line-text.js";
 import { assignmentOf, type Line, type Reader } from "./make-line-types.js";
+import { DEFAULT_RECIPE_PREFIX, recipePrefixOf } from "./make-recipe-prefix.js";
 
 /**
  * The assignment lines of a Makefile: `NAME = value` with its modifiers, `undefine NAME`, and
  * `define NAME [op]`, whose value is the body up to the `endef` that closes it.
  */
 
-const RECIPE_PREFIX = "\t";
 const DEFINE = "define";
 const ENDEF = "endef";
 const UNDEFINE_OPERATOR = "=";
@@ -72,14 +72,15 @@ function readDefine(reader: Reader, { head, line, start }: DefineLine): number {
 
 /**
  * Where the body of a `define` ends: before the `endef` line that closes it, counting the
- * `define` lines in it. Make does not read a tab-started line as either.
+ * `define` lines in it. Make does not read a line that starts with the recipe prefix as either.
  */
 function defineBody(reader: Reader, bodyStart: number) {
   const { text, to } = reader;
+  const prefix = recipePrefixOf(reader.prefix) ?? DEFAULT_RECIPE_PREFIX;
   let depth = 1;
   for (let start = bodyStart; start < to; ) {
     const end = logicalLineEnd(text, start, to);
-    const word = text[start] === RECIPE_PREFIX ? "" : firstToken(text, { start, end });
+    const word = text[start] === prefix ? "" : firstToken(text, { start, end });
     depth += word === DEFINE ? 1 : 0;
     if (word === ENDEF && --depth === 0) {
       return { valueEnd: start - 1, endef: { start, end } };

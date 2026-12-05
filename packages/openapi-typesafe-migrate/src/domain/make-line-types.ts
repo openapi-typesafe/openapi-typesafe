@@ -1,5 +1,6 @@
 import type { MakeAssignmentHead } from "./make-definitions.js";
 import type { MakeWord, TextRange } from "./make-line-text.js";
+import type { RecipePrefixState } from "./make-recipe-prefix.js";
 
 /** What make reads of a Makefile's lines (make-lines.ts), and the state of the reading. */
 
@@ -32,6 +33,8 @@ export interface MakeRule {
   readonly targets: readonly string[];
   readonly prerequisites: readonly string[];
   readonly recipes: readonly TextRange[];
+  /** The character that starts each recipe line of the rule (`.RECIPEPREFIX`, a tab by default). */
+  readonly recipePrefix: string;
 }
 
 /** `export NAME …` or `unexport NAME …` without a value: a list of names, or all variables. */
@@ -54,6 +57,12 @@ export interface MakeLines {
   readonly exports: MakeExportLine[];
   readonly includes: MakeInclude[];
   readonly hidden: TextRange[];
+  /**
+   * Lines whose role make decides from what the tool does not know (an unknown recipe prefix, a
+   * rule head that only an expansion makes one), or where make stops: each name of an old
+   * package in them gets a manual step, never an edit.
+   */
+  readonly uncertain: TextRange[];
 }
 
 /** Which part of a text to read: `fileStarts` are where the text of another file starts. */
@@ -69,8 +78,12 @@ export interface Reader {
   readonly to: number;
   readonly isEvaluated: boolean;
   readonly found: MakeLines;
-  /** The recipe of the rule that the next tab-started line belongs to. */
+  /** The recipe of the rule that the next recipe line belongs to. */
   recipes: TextRange[] | undefined;
+  /** How make reads `.RECIPEPREFIX` so far (make-recipe-prefix.ts). */
+  prefix: RecipePrefixState;
+  /** How many conditional blocks are open where the reading is. */
+  conditionalDepth: number;
 }
 
 /** One logical line, and the part of it before its comment. */

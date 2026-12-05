@@ -1,6 +1,7 @@
 import { assignmentHead, type MakeAssignmentHead } from "./make-definitions.js";
 import { findOutsideReferences, makeWords, type TextRange } from "./make-line-text.js";
 import { assignmentOf, hideComment, type Line, type Reader } from "./make-line-types.js";
+import { DEFAULT_RECIPE_PREFIX, recipePrefixOf } from "./make-recipe-prefix.js";
 
 /**
  * The rule lines of a Makefile: targets, a `:` or `::`, then the prerequisites and an inline
@@ -45,7 +46,8 @@ export function readRule(reader: Reader, line: Line, first: number): void {
     end: semicolon === -1 ? rest.end : semicolon,
   });
   reader.recipes = recipes;
-  found.rules.push({ start: first, end: line.end, targets, prerequisites, recipes });
+  const recipePrefix = recipePrefixOf(reader.prefix) ?? DEFAULT_RECIPE_PREFIX;
+  found.rules.push({ start: first, end: line.end, targets, prerequisites, recipes, recipePrefix });
 }
 
 /** Read an assignment for some targets (`gen: GEN = x`), whose value ends at `range.end`. */

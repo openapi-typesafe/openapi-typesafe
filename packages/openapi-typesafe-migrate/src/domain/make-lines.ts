@@ -10,11 +10,18 @@ import {
 import {
   hideComment,
   type Line,
+  type MakeAssignment,
   type MakeConditional,
   type MakeLines,
   type MakeReadOptions,
   type Reader,
 } from "./make-line-types.js";
+import {
+  DEFAULT_PREFIX_STATE,
+  DEFAULT_RECIPE_PREFIX,
+  nextPrefixState,
+  recipePrefixOf,
+} from "./make-recipe-prefix.js";
 import { readRule } from "./make-rule-lines.js";
 
 export type {
@@ -37,7 +44,13 @@ export type {
  * conditional), is a make line too.
  */
 
-const RECIPE_PREFIX = "\t";
+/** How each conditional directive changes the number of open blocks. */
+const DEPTH_CHANGES: Readonly<Record<MakeConditional["kind"], number>> = {
+  if: 1,
+  else: 0,
+  "else-if": 0,
+  endif: -1,
+};
 const ELSE = "else";
 const UNEXPORT = "unexport";
 const IF_DIRECTIVES: ReadonlySet<string> = new Set(["ifeq", "ifneq", "ifdef", "ifndef"]);
@@ -71,6 +84,7 @@ export function readMakeLinesInRule(
     exports: [],
     includes: [],
     hidden: [],
+    uncertain: [],
   };
   const to = options.to ?? text.length;
   const reader: Reader = {
@@ -79,6 +93,8 @@ export function readMakeLinesInRule(
     isEvaluated: options.isEvaluated ?? false,
     found,
     recipes: options.startsInRule === true ? [] : undefined,
+    prefix: DEFAULT_PREFIX_STATE,
+    conditionalDepth: 0,
   };
   for (let start = options.from ?? 0; start < to; ) {
     if (options.fileStarts?.has(start) === true) {
@@ -94,11 +110,23 @@ export function readMakeLinesInRule(
 /** Read one logical line; the result is where the last line it reads ends. */
 function readLine(reader: Reader, line: Line): number {
   const { text, found } = reader;
-  if (text[line.start] === RECIPE_PREFIX && reader.recipes !== undefined) {
-    reader.recipes.push(line);
-    return line.end;
-  }
   const first = skipBlanks(text, line.content.start, line.content.end);
+  if (reader.recipes !== undefined) {
+    const prefix = recipePrefixOf(reader.prefix);
+    if (text[line.start] === prefix) {
+      reader.recipes.push(line);
+      return line.end;
+    }
+    // A line in a rule whose recipe prefix the tool does not know may be a recipe line: it is
+    // uncertain; one that starts with a tab is read no further, as make would not read it as a
+    // line of its own when the prefix is still a tab.
+    if (prefix === undefined && first < line.content.end) {
+      found.uncertain.push(line);
+      if (text[line.start] === DEFAULT_RECIPE_PREFIX) {
+        return line.end;
+      }
+    }
+  }
   if (first === line.content.end) {
     hideComment(found, line);
     return line.end;
@@ -107,7 +135,13 @@ function readLine(reader: Reader, line: Line): number {
   if (head !== undefined) {
     reader.recipes = undefined;
     hideComment(found, line);
-    return readAssignment(reader, head, line, first);
+    const end = readAssignment(reader, head, line, first);
+    const assignment = found.assignments.at(-1) as MakeAssignment;
+    // GNU make sets the prefix when it defines the variable; `undefine` leaves it as it is.
+    if (head.kind !== "undefine") {
+      reader.prefix = nextPrefixState(reader.prefix, assignment, reader);
+    }
+    return end;
   }
   return readDirective(reader, line, first);
 }
@@ -118,7 +152,9 @@ function readDirective(reader: Reader, line: Line, first: number): number {
   const word = firstToken(text, line.content);
   const rest = makeWords(text, { start: first + word.length, end: line.content.end });
   if (CONDITIONALS.has(word)) {
-    found.conditionals.push({ start: first, kind: conditionalKind(word, rest) });
+    const kind = conditionalKind(word, rest);
+    found.conditionals.push({ start: first, kind });
+    reader.conditionalDepth += DEPTH_CHANGES[kind];
     found.hidden.push(line);
     return line.end;
   }

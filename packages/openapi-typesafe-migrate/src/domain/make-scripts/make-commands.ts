@@ -90,8 +90,8 @@ export function makefileCommands(text: string, lines: MakeLines): ShellCommand[]
   const make = makeText(text);
   const ordered = [...lines.assignments].sort((left, right) => left.start - right.start);
   const values = makeCommands(make, valueRanges(ordered));
-  const recipes = lines.rules.flatMap(({ recipes: ranges }) =>
-    ranges.flatMap((range) => scriptCommands(recipeLineScript(make, range), text)),
+  const recipes = lines.rules.flatMap(({ recipes: ranges, recipePrefix }) =>
+    ranges.flatMap((range) => scriptCommands(recipeLineScript(make, range, recipePrefix), text)),
   );
   return [...values, ...recipes].sort((left, right) => firstStart(left) - firstStart(right));
 }
