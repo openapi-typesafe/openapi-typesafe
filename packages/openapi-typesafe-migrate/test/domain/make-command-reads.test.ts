@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { appendedReads, commandReads } from "../../src/domain/make-scripts/command-reads.js";
+import { functionArguments } from "../../src/domain/make-expansions.js";
+import {
+  appendedReads,
+  commandReads,
+  shellCallReads,
+} from "../../src/domain/make-scripts/command-reads.js";
 import { makeText } from "../../src/domain/make-scripts/make-text.js";
 import type { MakeWordVariables } from "../../src/domain/make-variables.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
@@ -78,6 +83,37 @@ describe("commandReads", () => {
 
   it("commandReads skips a command with no words", () => {
     expect(commandReads(makeText("X :=\n"), [[]], NO_WORDS)).toEqual([]);
+  });
+
+  it("commandReads makes a word that goes back in the Source a piece of its own", () => {
+    const text = lines("A := npx", "B := openapi-typescript");
+    const [earlier] = wordsOf(text, ["npx"]);
+    const [later] = wordsOf(text, ["openapi-typescript"]);
+
+    const [read] = commandReads(makeText(text), [[later, earlier] as ShellCommand], NO_WORDS);
+
+    expect(read?.script.text).toBe("openapi-typescript npx");
+  });
+
+  it("commandReads parts two words that other text of their line stands between", () => {
+    const text = "A := npx | openapi-typescript\n";
+    const command = wordsOf(text, ["npx", "openapi-typescript"]);
+
+    const [read] = commandReads(makeText(text), [command], NO_WORDS);
+
+    expect(read?.script.text).toBe("npx openapi-typescript");
+  });
+});
+
+describe("shellCallReads", () => {
+  it("shellCallReads gives the argument of $(shell …) to one shell as a whole script", () => {
+    const text = "X := $(shell V=npx; $$V openapi-typescript)\n";
+
+    const [call] = shellCallReads(makeText(text), functionArguments(text, "shell"), NO_WORDS);
+
+    expect(call?.read.script.mode).toBe("whole");
+    expect(call?.read.script.text).toBe("V=npx; $V openapi-typescript");
+    expect([call?.start, call?.end]).toEqual([text.indexOf("$(shell"), text.indexOf("\n")]);
   });
 });
 

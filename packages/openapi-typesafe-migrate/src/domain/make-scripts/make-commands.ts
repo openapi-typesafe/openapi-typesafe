@@ -59,20 +59,25 @@ function valueRanges(assignments: readonly MakeAssignment[]): TextRange[] {
   const ranges: TextRange[] = [];
   assignments.forEach(({ valueStart, valueEnd }, index) => {
     let from = valueStart;
-    for (let next = index + 1; next < assignments.length; ) {
+    let next = index + 1;
+    while (next < assignments.length && (assignments[next] as MakeAssignment).start < valueEnd) {
       const child = assignments[next] as MakeAssignment;
-      if (child.start >= valueEnd) {
-        break;
-      }
       ranges.push({ start: from, end: Math.max(from, child.start) });
       from = Math.max(from, child.valueEnd);
-      while (next < assignments.length && (assignments[next] as MakeAssignment).start < from) {
-        next++;
-      }
+      next = afterInside(assignments, next, from);
     }
     ranges.push({ start: from, end: Math.max(from, valueEnd) });
   });
   return ranges.filter(({ start, end }) => end > start);
+}
+
+/** The index of the first assignment after `at` that starts at or after `end`. */
+function afterInside(assignments: readonly MakeAssignment[], at: number, end: number): number {
+  let next = at + 1;
+  while (next < assignments.length && (assignments[next] as MakeAssignment).start < end) {
+    next++;
+  }
+  return next;
 }
 
 const firstStart = (command: ShellCommand): number => command[0]?.start ?? 0;
