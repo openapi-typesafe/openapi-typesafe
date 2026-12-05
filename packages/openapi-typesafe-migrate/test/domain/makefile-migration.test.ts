@@ -185,8 +185,15 @@ describe("migrateMakefile and computed programs", () => {
 describe("migrateMakefile and deep input", () => {
   // The recursive readers overflowed the stack at 2000 levels; the work is linear.
   const DEPTH = 2000;
+  /**
+   * Each case reads about a second of text, several on a loaded machine or under coverage; the
+   * default 5 s is too tight. Their work is checked to grow linearly in work-growth.test.ts.
+   */
+  const DEEP_TIMEOUT_MS = 30_000;
 
-  it("migrateMakefile reports a generator in calls nested past the depth it reads", () => {
+  it("migrateMakefile reports a generator in calls nested past the depth it reads", {
+    timeout: DEEP_TIMEOUT_MS,
+  }, () => {
     const open = ["$", "(if a,"].join("");
     const text = lines(
       `X := ${open.repeat(DEPTH)}npx openapi-typescript a.yaml${")".repeat(DEPTH)}`,
@@ -198,7 +205,9 @@ describe("migrateMakefile and deep input", () => {
     expect(migrated.manualSteps.map((step) => step.kind)).toEqual(["old-name-in-command"]);
   });
 
-  it("migrateMakefile reports the generator at the end of a long chain of variables", () => {
+  it("migrateMakefile reports the generator at the end of a long chain of variables", {
+    timeout: DEEP_TIMEOUT_MS,
+  }, () => {
     const assignments = Array.from(
       { length: DEPTH },
       (_, index) => `V${index} = ${reference("(", `V${index + 1}`, ")")}`,
