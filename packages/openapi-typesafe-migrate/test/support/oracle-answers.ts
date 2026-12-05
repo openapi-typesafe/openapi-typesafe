@@ -47,14 +47,13 @@ export const ANSWERS_PATH = join(SUPPORT, "decision-dumps", "oracle-answers.json
 
 /**
  * The files whose code shapes an answer: the runs and how their output is read
- * (shell-fuzz-oracle.ts, `ranPrograms`), the programs of the oracle's PATH, the generator's
- * name, and the mask that the oracle marks expansions with.
+ * (shell-fuzz-oracle.ts, `ranPrograms`), the programs of the oracle's PATH and the generator's
+ * name.
  */
 const ORACLE_CODE_FILES = [
   join(SUPPORT, "shell-fuzz-oracle.ts"),
   join(SUPPORT, "oracle-bin.ts"),
   join(SUPPORT, "shell-grammar.ts"),
-  join(SUPPORT, "..", "..", "src", "domain", "expansion-masks.ts"),
 ];
 
 const CARRIAGE_RETURN_LINE_BREAK_RE = /\r\n/g;

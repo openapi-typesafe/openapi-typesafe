@@ -2,7 +2,6 @@ import { spawnSync } from "node:child_process";
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
-import { EXPANSION_MASK } from "../../src/domain/expansion-masks.js";
 import { writeOracleBin } from "./oracle-bin.js";
 import type { FuzzCase } from "./shell-fuzz.js";
 import { GENERATOR } from "./shell-grammar.js";
@@ -167,7 +166,7 @@ export function brokenProperties(
     broken.push(`false rename: runs ${programs.join(", ") || "nothing"}`);
   }
   for (const word of tool.words) {
-    if (!isWholeWordIn(fuzz.text, word) || word.includes(EXPANSION_MASK)) {
+    if (!isWholeWordIn(fuzz.text, word)) {
       broken.push(`step word is no whole word of the file: ${JSON.stringify(word)}`);
     }
   }

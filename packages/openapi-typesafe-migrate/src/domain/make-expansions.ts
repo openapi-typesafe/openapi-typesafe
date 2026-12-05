@@ -1,5 +1,4 @@
 import type { Finding } from "./argument-findings.js";
-import { maskedExpansion } from "./expansion-masks.js";
 import { dollarIn, type TextRange } from "./make-line-text.js";
 import { referenceCloses } from "./make-reference-closes.js";
 import { makeCommands } from "./make-scripts/make-commands.js";
@@ -18,8 +17,6 @@ import type { ShellCommand } from "./shell-word-parts.js";
  */
 
 const DOLLAR = "$";
-const BLANK = " ";
-const LINE_BREAK = "\n";
 const ARGUMENT_SEPARATOR = ",";
 
 /** A make expansion: where its `$` is and where it ends. */
@@ -59,59 +56,9 @@ export function expansionsIn(
   return found;
 }
 
-/** The text with each expansion turned into one masked word of the same length. */
-function maskedAll(text: string): string {
-  const parts: string[] = [];
-  let copiedUpTo = 0;
-  for (const { start, end } of expansionsOf(text)) {
-    parts.push(text.slice(copiedUpTo, start), maskedExpansion(end - start));
-    copiedUpTo = end;
-  }
-  parts.push(text.slice(copiedUpTo));
-  return parts.join("");
-}
-
 /** A call of a function: where its argument text is, and where the whole call is. */
 export interface FunctionCall extends TextRange {
   readonly call: TextRange;
-}
-
-/**
- * The text with each `$(…)` and `${…}` expansion turned into one word of the same length, so the
- * shell reads it as make passes it on. A call of `$(eval …)` (`evaluated`, apart from one
- * another) holds Makefile text, which make reads apart from the text around it and expands to
- * nothing: its head and closing parenthesis become line breaks, so the shell reads its argument
- * apart too, and the argument keeps its text, with its own expansions masked. A call inside
- * the argument of another (eval text that makes an eval call) is read so inside it.
- */
-export function maskExpansions(text: string, evaluated: readonly FunctionCall[] = []): string {
-  const sorted = [...evaluated].sort((a, b) => a.call.start - b.call.start);
-  return maskedRange(text, { start: 0, end: text.length }, sorted);
-}
-
-/** The text of `range` masked (`maskExpansions`), with the calls inside it, sorted, read. */
-function maskedRange(text: string, range: TextRange, calls: readonly FunctionCall[]): string {
-  const masked = maskedAll(text.slice(range.start, range.end));
-  // The pieces are joined once: putting each call into the whole text would copy it per call.
-  const parts: string[] = [];
-  let copiedUpTo = range.start;
-  for (let index = 0; index < calls.length; ) {
-    const { start, end, call } = calls[index] as FunctionCall;
-    let after = index + 1;
-    while (after < calls.length && (calls[after] as FunctionCall).call.start < call.end) {
-      after++;
-    }
-    parts.push(
-      masked.slice(copiedUpTo - range.start, call.start - range.start),
-      `${LINE_BREAK}${BLANK.repeat(start - call.start - 1)}`,
-      maskedRange(text, { start, end }, calls.slice(index + 1, after)),
-      `${LINE_BREAK}${BLANK.repeat(call.end - end - 1)}`,
-    );
-    copiedUpTo = call.end;
-    index = after;
-  }
-  parts.push(masked.slice(copiedUpTo - range.start));
-  return parts.join("");
 }
 
 /**

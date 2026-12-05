@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { maskedExpansion } from "../../src/domain/expansion-masks.js";
-import { functionCommands, maskExpansions } from "../../src/domain/make-expansions.js";
+import { functionCommands } from "../../src/domain/make-expansions.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
@@ -48,12 +47,6 @@ describe("functionCommands", () => {
     const text = `${make("shell openapi-typescript")} ${make("or")} $$(or a,b) ${make("GEN")}`;
 
     expect(functionCommands(text)).toEqual([]);
-  });
-
-  it("maskExpansions turns each expansion into one word and keeps a doubled dollar", () => {
-    const text = `${make("or a,b")} $$x \${G} $(open`;
-
-    expect(maskExpansions(text)).toBe(`${maskedExpansion(9)} $$x ${maskedExpansion(4)} $(open`);
   });
 });
 
