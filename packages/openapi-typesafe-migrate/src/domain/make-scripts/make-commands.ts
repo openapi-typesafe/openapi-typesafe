@@ -1,9 +1,12 @@
+import type { TextRange } from "../make-line-text.js";
+import type { MakeAssignment, MakeLines } from "../make-lines.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import { type EmbeddedScript, EmbeddedScriptBuilder } from "../source/embedded-script.js";
 import { sourceOffset, sourceRange, sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
-import { appendMakeText, type MakeText, rangesMakeText } from "./make-text.js";
+import { appendMakeText, type MakeText, makeText, rangesMakeText } from "./make-text.js";
+import { recipeLineScript } from "./recipe-scripts.js";
 
 /**
  * Where the make reader finds the command lines of make text (ADR-048 step 4): each range (a
@@ -18,17 +21,21 @@ import { appendMakeText, type MakeText, rangesMakeText } from "./make-text.js";
 function placedWord(script: EmbeddedScript, text: string, word: ShellWord): ShellWord {
   const span = word.written === undefined ? sourceSpan(script.map, word) : undefined;
   if (span !== undefined) {
-    return {
-      start: span.start,
-      end: span.end,
-      value: word.value,
-      raw: text.slice(span.start, span.end),
-    };
+    const { value } = word;
+    return { start: span.start, end: span.end, value, raw: text.slice(span.start, span.end) };
   }
   const offsets = word.written ?? Array.from(word.raw, (_, index) => word.start + index);
   const written = offsets.map((offset) => sourceOffset(script.map, offset));
   const { start, end } = sourceRange(script.map, word);
   return { start, end, value: word.value, raw: word.raw, written };
+}
+
+/** The simple commands of a script of make text, each word placed in the make text. */
+function scriptCommands(script: EmbeddedScript, text: string): ShellCommand[] {
+  const holes = script.holes.map((hole) => hole.span);
+  return findInvocations(script.text, holes)
+    .invocations.filter((invocation) => invocation.words.length > 0)
+    .map((invocation) => invocation.words.map((word) => placedWord(script, text, word)));
 }
 
 /** The script of one range of make text, as a shell gets it after make. */
@@ -40,12 +47,46 @@ function rangeScript(whole: MakeText, range: Span): EmbeddedScript {
 }
 
 /** The simple commands of some ranges of make text, each word placed in the make text. */
-export function makeCommands(whole: MakeText, ranges: readonly Span[]): ShellCommand[] {
-  return ranges.flatMap((range) => {
-    const script = rangeScript(whole, range);
-    const holes = script.holes.map((hole) => hole.span);
-    return findInvocations(script.text, holes)
-      .invocations.filter((invocation) => invocation.words.length > 0)
-      .map((invocation) => invocation.words.map((word) => placedWord(script, whole.text, word)));
+export const makeCommands = (whole: MakeText, ranges: readonly Span[]): ShellCommand[] =>
+  ranges.flatMap((range) => scriptCommands(rangeScript(whole, range), whole.text));
+
+/**
+ * The value of each assignment (in start order) without the assignments that eval text inside it
+ * holds (`define RULE` and its `GEN := …`): each of those is a line of make, whose own value is
+ * read as its own range. A child is skipped with the assignments inside it.
+ */
+function valueRanges(assignments: readonly MakeAssignment[]): TextRange[] {
+  const ranges: TextRange[] = [];
+  assignments.forEach(({ valueStart, valueEnd }, index) => {
+    let from = valueStart;
+    for (let next = index + 1; next < assignments.length; ) {
+      const child = assignments[next] as MakeAssignment;
+      if (child.start >= valueEnd) {
+        break;
+      }
+      ranges.push({ start: from, end: Math.max(from, child.start) });
+      from = Math.max(from, child.valueEnd);
+      while (next < assignments.length && (assignments[next] as MakeAssignment).start < from) {
+        next++;
+      }
+    }
+    ranges.push({ start: from, end: Math.max(from, valueEnd) });
   });
+  return ranges.filter(({ start, end }) => end > start);
+}
+
+const firstStart = (command: ShellCommand): number => command[0]?.start ?? 0;
+
+/**
+ * The command lines of a Makefile's text, in order: the value of each assignment, also of one in
+ * eval text, and each recipe line of its rules as make gives it to the shell (recipe-scripts.ts).
+ */
+export function makefileCommands(text: string, lines: MakeLines): ShellCommand[] {
+  const make = makeText(text);
+  const ordered = [...lines.assignments].sort((left, right) => left.start - right.start);
+  const values = makeCommands(make, valueRanges(ordered));
+  const recipes = lines.rules.flatMap(({ recipes: ranges }) =>
+    ranges.flatMap((range) => scriptCommands(recipeLineScript(make, range), text)),
+  );
+  return [...values, ...recipes].sort((left, right) => firstStart(left) - firstStart(right));
 }

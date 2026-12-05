@@ -22,7 +22,7 @@ export interface RecipeMode {
 }
 
 /** Where the text of a recipe line starts after its tab and prefix characters. */
-export function commandStart(text: string, range: TextRange): number {
+function commandStart(text: string, range: TextRange): number {
   let at = text[range.start] === RECIPE_PREFIX ? range.start + 1 : range.start;
   while (at < range.end && PREFIX_CHARACTERS.has(text[at] as string)) {
     at++;
@@ -43,6 +43,14 @@ function appendLine(builder: EmbeddedScriptBuilder, make: MakeText, from: number
     lineBreak = text.indexOf(LINE_BREAK, at);
   }
   appendMakeText(builder, make, { start: at, end });
+}
+
+/** The script of one recipe line, as the shell that runs it gets it. */
+export function recipeLineScript(make: MakeText, range: TextRange): EmbeddedScript {
+  const start = commandStart(make.text, range);
+  const builder = new EmbeddedScriptBuilder(make.text, start, make.holes);
+  appendLine(builder, make, start, range.end);
+  return builder.build("line");
 }
 
 /** The script of one recipe: its lines joined by the line breaks that end them. */
