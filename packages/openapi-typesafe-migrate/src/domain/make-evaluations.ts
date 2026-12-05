@@ -74,14 +74,17 @@ function referencedNames(
 function evaluatedParts(): EvaluatedParts {
   const names = new Map<string, boolean>();
   const valuesByName = new Map<string, NamedValue[]>();
-  return (text, from, lines) => {
-    const part = partCalls(text, from, lines);
-    const own = lines.assignments.map(namedValue);
+  const keep = (own: readonly NamedValue[]): void => {
     for (const value of own) {
       const values = valuesByName.get(value.name) ?? [];
       valuesByName.set(value.name, values);
       values.push(value);
     }
+  };
+  return (text, from, lines) => {
+    const part = partCalls(text, from, lines);
+    const own = lines.assignments.map(namedValue);
+    keep(own);
     // The names of nested calls are in the text of the calls around them, so they are read here.
     const referenced = referencedNames(part.plain, part.found, from);
     const values = [
@@ -93,6 +96,7 @@ function evaluatedParts(): EvaluatedParts {
     for (const [name, isExpanded] of referenced) {
       names.set(name, (names.get(name) ?? false) || isExpanded);
     }
+    values.push(...definedValues(text, [...part.found, ...values], { names, keep }));
     const expandedValues = values.filter(({ name }) => names.get(name) === true);
     const nested = nestedCalls(text, [...part.found, ...expandedValues]);
     return {
@@ -105,6 +109,31 @@ function evaluatedParts(): EvaluatedParts {
 
 /** Eval text nested deeper than this is not read, as each level reads its text again. */
 const MAX_EVAL_NESTING = 16;
+
+/**
+ * The values of the variables that evaluated text defines and a call references, read as one the
+ * file defines (`define U` in a template: `$(eval $(T))`, then `$(eval $(U))`), however deep.
+ * `keep` adds each defined value to those a later part may reference.
+ */
+function definedValues(
+  text: string,
+  evaluated: readonly TextRange[],
+  known: {
+    readonly names: ReadonlyMap<string, boolean>;
+    readonly keep: (own: NamedValue[]) => void;
+  },
+): NamedValue[] {
+  const found: NamedValue[] = [];
+  let added = evaluated;
+  for (let depth = 0; depth < MAX_EVAL_NESTING && added.length > 0; depth++) {
+    const defined = evaluatedIn(text, added).map(namedValue);
+    known.keep(defined);
+    const read = defined.filter(({ name }) => known.names.has(name));
+    found.push(...read);
+    added = read;
+  }
+  return found;
+}
 
 /** Eval calls in evaluated text, and those whose argument make expands before eval reads it. */
 interface NestedCalls {

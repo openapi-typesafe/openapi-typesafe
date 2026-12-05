@@ -114,4 +114,30 @@ describe("migrateMakefile and the rules that eval makes", () => {
     );
     expect(result.manualSteps).toEqual([]);
   });
+
+  // GNU make 4.4.1 runs `npx openapi-typescript a.yaml -it` for gen: eval T defines U.
+  it("migrateMakefile renames the recipe of a define that a template's eval defines", () => {
+    const inner = ["define U", "gen:", "\tnpx openapi-typescript a.yaml -it", "endef"];
+    const evals = [`${DOLLAR}(eval ${DOLLAR}(T))`, `${DOLLAR}(eval ${DOLLAR}(U))`];
+    const text = `${["define T", ...inner, "endef", ...evals].join("\n")}\n`;
+
+    const result = migrated(text);
+
+    expect(result.text).toBe(
+      text.replace("openapi-typescript a.yaml -it", "openapi-typesafe a.yaml --immutable"),
+    );
+    expect(result.manualSteps).toEqual([]);
+  });
+
+  it("migrateMakefile gives a step to an old name in a define a template defines", () => {
+    const inner = ["define U", "gen:", `\tX=${dollars(8)}(pnpm exec openapi-fetch a.yaml)`];
+    const evals = [`${DOLLAR}(eval ${DOLLAR}(T))`, `${DOLLAR}(eval ${DOLLAR}(U))`];
+    const text = `${["define T", ...inner, "endef", "endef", ...evals].join("\n")}\n`;
+
+    const words = migrated(text).manualSteps.map((step) =>
+      step.kind === "old-name-in-command" ? step.word : step.kind,
+    );
+
+    expect(words).toEqual(["openapi-fetch"]);
+  });
 });
