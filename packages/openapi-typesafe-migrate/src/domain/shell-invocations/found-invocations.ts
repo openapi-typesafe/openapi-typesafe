@@ -49,6 +49,8 @@ export interface FoundInvocations {
   readonly filled: readonly ScriptSpan[];
   /** Text that reaches a second shell and that the tool does not model: unread text. */
   readonly writers: readonly ScriptSpan[];
+  /** The texts written to files that a program reads on its own, as config: some writers. */
+  readonly config: readonly ScriptSpan[];
   /** The Source spans of the words whose values the modelled texts are made of. */
   readonly anchors: readonly Span[];
   /**
@@ -170,6 +172,7 @@ export const emptyFound = (
   isXpgEcho: boolean,
   source?: ScriptText,
   isRunLater?: (key: string) => boolean,
+  isReadAsConfig?: (key: string) => boolean,
 ): Found => ({
   invocations: [],
   unread: [],
@@ -177,7 +180,7 @@ export const emptyFound = (
   outputs: [],
   written: [],
   data: [],
-  flow: emptyFlow(isRunLater),
+  flow: emptyFlow(isRunLater, isReadAsConfig),
   isXpgEcho,
   source,
   uses: emptyUses(),
@@ -239,10 +242,11 @@ export function foundInvocations(found: Found): FoundInvocations {
   const scripts = found.filled.filter((hole) => hole.sink?.kind !== "data");
   const running = runningHoles(scripts);
   // Text written to a file that a program reads as config is no script: unread text.
+  const config = asUnread(configData(found.flow));
   const parts = writtenParts([
     ...filledTexts(scripts, found.outputs, running.isRun),
     ...found.written,
-    ...asUnread(configData(found.flow)),
+    ...config,
   ]);
   const runs = found.filled.filter((hole) => isData(hole) || running.isRun(hole));
   const isInRunHole = containment(runs);
@@ -264,6 +268,7 @@ export function foundInvocations(found: Found): FoundInvocations {
     anchors: [...parts.anchors, ...modelled.flatMap((text) => text.words)],
     data: modelled.map((text) => text.text),
     runFiles: [...data.live].filter(isFileKey),
+    config: config.map((text) => text.text),
   };
 }
 

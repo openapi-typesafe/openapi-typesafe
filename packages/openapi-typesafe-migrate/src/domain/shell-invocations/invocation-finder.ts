@@ -295,15 +295,17 @@ export function readTokens(
 /**
  * Finds the simple commands of a shell text and the parts of it that are not read; `holes` are
  * the spans of the text that another tool fills before the shell reads it, in order, and
- * `isRunLater` tells whether a later shell of the same file system runs a file key.
+ * `isRunLater` tells whether a later shell of the same file system runs a file key, and
+ * `isReadAsConfig` whether a program reads one on its own as config (data-flow.ts).
  */
 export function findInvocations(
   text: string,
   holes: readonly Span[] = [],
   isRunLater?: (key: string) => boolean,
+  isReadAsConfig?: (key: string) => boolean,
 ): FoundInvocations {
   const script = sourceScript(text, holes);
-  const found = emptyFound(setsXpgEcho(text), script, isRunLater);
+  const found = emptyFound(setsXpgEcho(text), script, isRunLater, isReadAsConfig);
   const lexed = lexShell({ text, holes });
   const syntax = new NestedSyntax(text, parseShell);
   const reading = { script, lexed, depth: 0, syntax };

@@ -45,11 +45,8 @@ function writerSteps(writer: ScriptSpan, place: StepPlace): Finding[] {
 }
 
 /** The steps of unread texts that reach a second shell. */
-export const writerFindings = (
-  writers: readonly ScriptSpan[],
-  locate: Locate,
-  source: string,
-): Finding[] => writers.flatMap((writer) => writerSteps(writer, { locate, source }));
+export const writerFindings = (writers: readonly ScriptSpan[], place: StepPlace): Finding[] =>
+  writers.flatMap((writer) => writerSteps(writer, place));
 
 /** The index of the first span, sorted by start and not overlapping, that ends after `at`. */
 function firstEndingAfter(spans: readonly Span[], at: number): number {

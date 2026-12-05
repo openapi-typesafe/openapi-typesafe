@@ -46,6 +46,11 @@ export interface EmbeddedRead {
    * its relative paths resolve; undefined when the front-end does not know it for certain.
    */
   readonly workingDirectory?: PathNode;
+  /**
+   * Whether a program reads a file key on its own as config: for a recipe, the files its
+   * Makefile includes, which make reads as Makefile lines (makefile-scripts.ts).
+   */
+  readonly isReadAsConfig?: (key: string) => boolean;
 }
 
 /** A copy of files from the file system named `from` into the one named `to`. */

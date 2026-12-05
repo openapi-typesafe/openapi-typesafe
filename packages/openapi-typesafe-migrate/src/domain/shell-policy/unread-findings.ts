@@ -1,5 +1,6 @@
 import type { Finding, Locate } from "../argument-findings.js";
 import { commandRoles } from "../command-roles.js";
+import { namesOriginalPackage } from "../package-names.js";
 import type { ScriptSpan } from "../shell-invocations/invocation-finder.js";
 import {
   derivedScript,
@@ -188,3 +189,22 @@ export const unreadFindings = (
   locate: Locate,
   source: string,
 ): Finding[] => unread.flatMap((text) => unreadSteps(text, { locate, source }));
+
+/**
+ * The findings of `decided` without the edits inside a text written to a file that a program
+ * reads on its own as config, which names an old package: `echo 'npx openapi-typescript -it'`
+ * written to a Makefile or to a file it includes. That text runs later where the tool does not
+ * read it, so its old names get steps (ADR-048 item 6); a rename of a command line inside it
+ * would disagree with them.
+ */
+export function withoutWrittenEdits(
+  decided: readonly Finding[],
+  config: readonly ScriptSpan[],
+  source: string,
+): Finding[] {
+  const places = config
+    .map(({ script, local }) => placeOf(script, local))
+    .filter(({ start, end }) => namesOriginalPackage(source.slice(start, end)));
+  const isInside = (at: number) => places.some(({ start, end }) => at >= start && at < end);
+  return decided.filter(({ edit }) => edit === undefined || !isInside(edit.start));
+}

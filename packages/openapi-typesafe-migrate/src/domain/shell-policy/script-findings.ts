@@ -19,6 +19,7 @@ import { inlineCode } from "../inline-code.js";
 import type { ManualStep } from "../migration-findings.js";
 import { MIGRATED_GENERATOR_COMMAND, namesOriginalPackage } from "../package-names.js";
 import { argumentAssignments, holdsCommandLine, shellAssignments } from "../shell-assignments.js";
+import type { LaterFileReads } from "../shell-invocations/data-flow.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
 import { holdingWords, isWrittenLine } from "../shell-invocations/nested-scripts.js";
 import { setsXpgEcho } from "../shell-invocations/producer-texts.js";
@@ -40,7 +41,7 @@ import {
 } from "./decide.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import { sourceNamedFinding } from "./step-words.js";
-import { dataFindings, unreadFindings } from "./unread-findings.js";
+import { dataFindings, unreadFindings, withoutWrittenEdits } from "./unread-findings.js";
 import { wrappedDecision, wrappedProgramWords } from "./wrapped-programs.js";
 import { anchoredFindings, freshFindings, writerFindings } from "./written-findings.js";
 
@@ -205,12 +206,10 @@ function appendedFlagFindings(value: AppendedValue, locate: Locate, variables: F
  * that the file appends to a variable's value (`gen + " -it"` of a justfile), the program that
  * the words of its first command are arguments of. A script file has none of them.
  */
-export interface ScriptContext {
+export interface ScriptContext extends LaterFileReads {
   readonly holes?: readonly Span[];
   readonly variables?: FileVariables;
   readonly appendedTo?: VariableProgramUse;
-  /** Whether a later shell of the same file system runs a file key (embedded-findings.ts). */
-  readonly isRunLater?: (key: string) => boolean;
 }
 
 /** The findings of a shell text, and the files that run once it has run. */
@@ -295,10 +294,12 @@ export function scriptReading(
   locate: Locate,
   context: ScriptContext = {},
 ): ScriptReading {
-  const first = findInvocations(text, context.holes, context.isRunLater);
+  const { holes, isRunLater, isReadAsConfig } = context;
+  const first = findInvocations(text, holes, isRunLater, isReadAsConfig);
   const reread = rereadUnread(first.unread, setsXpgEcho(text));
+  const writers = [...first.writers, ...reread.writers];
   const found = [
-    ...commandFindings(first.invocations, locate, context),
+    ...withoutWrittenEdits(commandFindings(first.invocations, locate, context), first.config, text),
     ...unrunFindings(reread.invocations, locate, context),
     ...unreadFindings(reread.unread, locate, text),
   ];
@@ -307,10 +308,7 @@ export function scriptReading(
   const place = { locate, source: text };
   const filled = unreadFindings([...first.filled, ...reread.filled], locate, text);
   const anchors = [...first.anchors, ...reread.anchors];
-  const written = [
-    ...anchoredFindings(filled, anchors, place),
-    ...writerFindings([...first.writers, ...reread.writers], locate, text),
-  ];
+  const written = [...anchoredFindings(filled, anchors, place), ...writerFindings(writers, place)];
   const decided = [...found, ...freshFindings(found, written)];
   // Data that reaches no known shell is the safe fallback: steps that nothing decided yet.
   const data = dataFindings([...first.data, ...reread.data], locate, text);

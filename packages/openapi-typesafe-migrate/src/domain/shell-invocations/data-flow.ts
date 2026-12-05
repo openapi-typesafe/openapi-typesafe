@@ -42,6 +42,19 @@ export interface DataFlow {
    * file runs as if this text ran it last.
    */
   readonly isRunLater: (key: string) => boolean;
+  /**
+   * Whether a program reads a file key on its own as config, besides the names of
+   * data-destinations.ts: the files a Makefile includes, for its recipes (makefile-scripts.ts).
+   */
+  readonly isReadAsConfig: (key: string) => boolean;
+}
+
+/** What reads the files of a script later, which its front-end knows (embedded-findings.ts). */
+export interface LaterFileReads {
+  /** Whether a later shell of the same file system runs a file key. */
+  readonly isRunLater?: (key: string) => boolean;
+  /** Whether a program reads a file key on its own as config (`DataFlow.isReadAsConfig`). */
+  readonly isReadAsConfig?: (key: string) => boolean;
 }
 
 /** No later shell runs a file: a text read on its own. */
@@ -67,13 +80,21 @@ function isUnder(key: string, folders: ReadonlySet<string>): boolean {
   return false;
 }
 
-export const emptyFlow = (isRunLater: (key: string) => boolean = NO_LATER_RUNS): DataFlow => ({
+export const emptyFlow = (
+  isRunLater: (key: string) => boolean = NO_LATER_RUNS,
+  isReadAsConfig: (key: string) => boolean = NO_LATER_RUNS,
+): DataFlow => ({
   keyed: [],
   readers: [],
   runKeys: [],
   scriptDescriptors: { out: OUTPUT, err: NONE },
   isRunLater,
+  isReadAsConfig,
 });
+
+/** Whether a program reads a file key on its own, as config, hooks or Makefile lines. */
+const isConfig = (flow: DataFlow, key: string): boolean =>
+  isImplicitlyRead(key) || flow.isReadAsConfig(key);
 
 /** Whether a reader's output runs as it is written, before the keys it may reach are known. */
 function runsNow(reader: DataReader, isInRunHole: (place: ScriptSpan) => boolean): boolean {
@@ -90,7 +111,7 @@ export function liveKeys(flow: DataFlow, isInRunHole: (place: ScriptSpan) => boo
     flow.runKeys.flatMap((key) => (key.endsWith(ANY) ? [key.slice(0, -1)] : [])),
   );
   const isRun = (key: string): boolean =>
-    isImplicitlyRead(key) || isUnder(key, folders) || flow.isRunLater(key);
+    isConfig(flow, key) || isUnder(key, folders) || flow.isRunLater(key);
   pending.push(...fileKeys(flow).filter(isRun));
   for (const reader of flow.readers) {
     if (reader.destination.kind !== "key" && runsNow(reader, isInRunHole)) {
@@ -126,7 +147,10 @@ function reachingKeys(flow: DataFlow, pending: string[]): Set<string> {
  * reads them as config, not as a script, so every old name in them may run.
  */
 export function configData(flow: DataFlow): readonly Written[] {
-  const reached = reachingKeys(flow, fileKeys(flow).filter(isImplicitlyRead));
+  const reached = reachingKeys(
+    flow,
+    fileKeys(flow).filter((key) => isConfig(flow, key)),
+  );
   return flow.keyed.flatMap((keyed) => (reached.has(keyed.key) ? keyed.texts : []));
 }
 

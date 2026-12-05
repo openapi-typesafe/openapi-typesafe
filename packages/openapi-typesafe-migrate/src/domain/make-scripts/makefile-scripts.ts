@@ -20,6 +20,7 @@ import {
   type MakeEvaluation,
   uniqueRanges,
 } from "./evaluated-text.js";
+import { includedConfig } from "./included-config.js";
 import { type MakeText, makeText } from "./make-text.js";
 import { type RecipeMode, recipeScript } from "./recipe-scripts.js";
 
@@ -97,7 +98,11 @@ function rulesReads(make: MakeText, rules: readonly MakeRule[], context: ReadCon
       const placed = { text: make.text, map: context.map };
       const variablesIn = (runMap: SourceMap) => placedVariables(context.words, runMap, placed);
       return {
-        read: { script: { ...script, map }, variablesIn },
+        read: {
+          script: { ...script, map },
+          variablesIn,
+          isReadAsConfig: includedConfig(rule.targets, context.included),
+        },
         start: sourceOffset(context.map, first.start),
         end: sourceEnd(context.map, last.end),
         isEvaluated: context.isEvaluated,
@@ -112,6 +117,8 @@ interface ReadContext {
   readonly map: SourceMap;
   readonly words: MakeWordVariables;
   readonly isEvaluated: boolean;
+  /** The files the Makefile includes, as written from its folder (included-config.ts). */
+  readonly included: ReadonlySet<string>;
 }
 
 /**
@@ -132,21 +139,30 @@ function evaluatedReads(text: string, evaluation: MakeEvaluation, context: ReadC
   });
 }
 
+/** What the recipes of a Makefile are read with besides its lines. */
+export interface RecipeFiles {
+  /** The texts that eval reads, and where make expands text before it. */
+  readonly evaluation?: MakeEvaluation;
+  /** The files the Makefile includes, as written from its folder. */
+  readonly included?: ReadonlySet<string>;
+}
+
 /** The recipes of the rules of a Makefile's joined text and of the rules eval makes. */
 export function recipeReads(
   text: string,
   lines: Pick<MakeLines, "rules">,
   words: MakeWordVariables,
-  evaluation: MakeEvaluation = NO_EVALUATION,
+  files: RecipeFiles = {},
 ): MakeScriptRead[] {
   const context: ReadContext = {
     mode: recipeMode(lines.rules),
     map: identityMap({ start: 0, end: text.length }),
     words,
     isEvaluated: false,
+    included: files.included ?? new Set(),
   };
   return [
     ...rulesReads(makeText(text), lines.rules, context),
-    ...evaluatedReads(text, evaluation, context),
+    ...evaluatedReads(text, files.evaluation ?? NO_EVALUATION, context),
   ];
 }

@@ -12,7 +12,7 @@ import {
   unreadCallFindings,
 } from "./make-expansions.js";
 import { allLines, makeFile } from "./make-file-lines.js";
-import type { MakefileSource } from "./make-includes.js";
+import { folderOf, type MakefileSource } from "./make-includes.js";
 import type { MakeAssignment } from "./make-lines.js";
 import { type MakeReading, valueReach } from "./make-programs.js";
 import { itemsByRead, type ReadItems } from "./make-read-items.js";
@@ -23,6 +23,7 @@ import {
   shellCallReads,
 } from "./make-scripts/command-reads.js";
 import { expansionLevels, type MakeEvaluation } from "./make-scripts/evaluated-text.js";
+import { includedNames } from "./make-scripts/included-config.js";
 import { makefileCommands } from "./make-scripts/make-commands.js";
 import { type MakeText, makeText } from "./make-scripts/make-text.js";
 import { recipeReads } from "./make-scripts/makefile-scripts.js";
@@ -235,7 +236,9 @@ export function joinedMakefile(
   const itemsOf = itemsByRead(items, source.readAt);
   const variables = makefileVariables(reading);
   const words = makeWordVariables(reading);
-  const scripts = recipeReads(source.text, reading.lines, words, reading.evaluation);
+  const included = includedNames(source.requestedPaths, folderOf(file));
+  const files = { evaluation: reading.evaluation, included };
+  const scripts = recipeReads(source.text, reading.lines, words, files);
   const make = makeText(source.text);
   const shells = shellCallReads(make, functionArguments(reading.plain, SHELL_FUNCTION), words);
   const scriptsOf = scriptsByRead([...scripts, ...shells], source.readAt);
