@@ -66,7 +66,11 @@ export function wordPieces(
       case "literal":
         return [{ kind: "text", text: text.slice(start, part.span.end) }];
       case "escape": {
-        const escaped = text.slice(part.span.start + BACKSLASH_WIDTH, part.span.end);
+        // A backslash that ends the text escapes nothing: bash keeps it.
+        const isLone = part.span.end - part.span.start === BACKSLASH_WIDTH;
+        const escaped = isLone
+          ? BACKSLASH
+          : text.slice(part.span.start + BACKSLASH_WIDTH, part.span.end);
         const kept = isWindowsPath ? `${BACKSLASH}${escaped}` : escaped;
         return escaped === LINE_BREAK ? [] : [{ kind: "text", text: kept }];
       }
@@ -175,6 +179,83 @@ export function piecesNameOldPackage(pieces: readonly WordPiece[]): boolean {
   const afterLeading = firstText > 0 ? textBeforeExpansion(last.slice(firstText)) : "";
   // A program glued after an expansion may be the generator also with a Windows suffix.
   return afterLeading !== "" && isPackageName(withoutWindowsSuffix(afterLeading));
+}
+
+const BRACE_OPEN = "{";
+const BRACE_CLOSE = "}";
+const BRACE_SEPARATOR = ",";
+/**
+ * How many alternatives of a brace list are read glued to the rest of their word. Each such word
+ * is as long as the whole word, so a bound keeps the work linear; past it, each alternative is
+ * read alone.
+ */
+const MAX_GLUED_ALTERNATIVES = 64;
+
+/** An unquoted brace list in a literal part: the part, where it is, and its alternatives. */
+interface BraceList {
+  readonly part: number;
+  readonly span: Span;
+  readonly alternatives: readonly Span[];
+}
+
+/** The first brace list of a literal part (`{a,b}`, its top-level commas), or undefined. */
+function partBraceList(text: string, part: WordPart, index: number): BraceList | undefined {
+  let open = part.span.start;
+  while (open < part.span.end && text[open] !== BRACE_OPEN) {
+    open++;
+  }
+  if (open >= part.span.end) {
+    return undefined;
+  }
+  const alternatives: Span[] = [];
+  let depth = 0;
+  let from = open + 1;
+  for (let at = open + 1; at < part.span.end; at++) {
+    const char = text[at];
+    depth += char === BRACE_OPEN ? 1 : 0;
+    if (depth === 0 && (char === BRACE_SEPARATOR || char === BRACE_CLOSE)) {
+      alternatives.push({ start: from, end: at });
+      from = at + 1;
+    }
+    if (depth === 0 && char === BRACE_CLOSE) {
+      const span = { start: open, end: at + 1 };
+      return alternatives.length > 1 ? { part: index, span, alternatives } : undefined;
+    }
+    depth -= char === BRACE_CLOSE ? 1 : 0;
+  }
+  return undefined;
+}
+
+/**
+ * The words that bash makes of a word with an unquoted brace list (`{openapi-typescript,x}`):
+ * one per alternative of its first list, glued to the text around the list. Bash expands the
+ * list before it runs the command, so the first is the program and the others its arguments.
+ */
+export function braceAlternatives(text: string, parts: readonly WordPart[]): WordPiece[][] {
+  const lists = parts.map((part, index) =>
+    part.kind === "literal" ? partBraceList(text, part, index) : undefined,
+  );
+  const list = lists.find((found): found is BraceList => found !== undefined);
+  if (list === undefined) {
+    return [];
+  }
+  const piece = (start: number, end: number): WordPiece => ({
+    kind: "text",
+    text: text.slice(start, end),
+  });
+  if (list.alternatives.length > MAX_GLUED_ALTERNATIVES) {
+    return list.alternatives.map(({ start, end }) => [piece(start, end)]);
+  }
+  const part = parts[list.part] as WordPart;
+  const before = [
+    ...wordPieces(text, parts.slice(0, list.part)),
+    piece(part.span.start, list.span.start),
+  ];
+  const after = [
+    piece(list.span.end, part.span.end),
+    ...wordPieces(text, parts.slice(list.part + 1)),
+  ];
+  return list.alternatives.map(({ start, end }) => [...before, piece(start, end), ...after]);
 }
 
 /** The pieces split at each run of blanks in their text: the words a command line holds. */

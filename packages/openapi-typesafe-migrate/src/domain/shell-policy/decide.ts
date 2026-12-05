@@ -8,6 +8,7 @@ import { sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import {
   blankSeparated,
+  braceAlternatives,
   hasBlank,
   hasExpansion,
   lastSegment,
@@ -222,7 +223,10 @@ export function decide(policy: PolicyWord, role: WordRole): Decision {
   const windows = isWindowsPathWord(policy.word.raw)
     ? [wordPieces(text, policy.lexed.parts, 0, true)]
     : [];
-  return [pieces, ...words, ...windows].some(piecesNameOldPackage) ? OLD_NAME : IGNORE;
+  // A brace list makes a word of each alternative (`{openapi-typescript,x}`): the name is in no
+  // one word of the Source, so an alternative that names an old package gives a step.
+  const braces = braceAlternatives(text, policy.lexed.parts);
+  return [pieces, ...words, ...windows, ...braces].some(piecesNameOldPackage) ? OLD_NAME : IGNORE;
 }
 
 /**

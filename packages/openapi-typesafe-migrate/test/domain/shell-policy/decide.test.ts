@@ -146,6 +146,30 @@ describe("decide on a program word with blanks", () => {
   });
 });
 
+describe("decide on a word with a brace list", () => {
+  // Bash makes a word of each alternative, glued to the text around the list.
+  it.for([
+    ["{openapi-typescript,x}", "program", STEP],
+    ["{x,./node_modules/.bin/openapi-typescript}", "program", STEP],
+    ["{x,openapi-fetch}", "argument", STEP],
+    ["./node_modules/.bin/{openapi-typescript,x}", "program", STEP],
+    ["$X{openapi-typescript,x}", "program", STEP],
+    ["{openapi-typescript,x}y", "program", { kind: "ignore" }],
+    ["x{openapi-typescript,y}", "argument", { kind: "ignore" }],
+    ["{openapi-typescript}", "program", { kind: "ignore" }],
+    ["'{openapi-typescript,x}'", "program", { kind: "ignore" }],
+  ] as const)("decides %j as %s", ([text, role, decision]) => {
+    expect(decisionOf(text, role)).toEqual(decision);
+  });
+
+  it("reads each alternative of a long list alone, so the work stays linear: a step if one names", () => {
+    const alternatives = Array.from({ length: 100 }, (_, index) => `x${index}`);
+    const text = `y{${[...alternatives, "openapi-fetch"].join(",")}}z`;
+
+    expect(decisionOf(text, "argument")).toEqual(STEP);
+  });
+});
+
 describe("decideUnread on text that bash does not run", () => {
   it.for([
     ["openapi-typescript", "program", STEP],
