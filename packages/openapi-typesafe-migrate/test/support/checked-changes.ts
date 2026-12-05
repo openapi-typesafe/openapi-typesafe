@@ -1,5 +1,4 @@
 import { type DecisionChange, explainDecisionChange } from "./intended-differences.js";
-import { knownOldReaderMiss } from "./known-misses.js";
 import type { FuzzCase } from "./shell-fuzz.js";
 import {
   brokenProperties,
@@ -12,7 +11,7 @@ import { toolResult } from "./shell-fuzz-tool.js";
 /**
  * A decision rule says why the tip decides a file differently from rc.16, but only an oracle
  * says the new decision is right. A change whose new decision breaks a fuzz property is never
- * intended: it is a known miss of the current readers (known-misses.ts) or a bug.
+ * intended: it is a bug.
  */
 
 export const ORACLE_REJECTS = "ORACLE REJECTS";
@@ -28,9 +27,8 @@ export interface OracleCheck {
 }
 
 /**
- * The broken properties of the tool's decision on a fuzz case as labels: each known miss, or
- * ORACLE REJECTS for one that no entry explains; empty when the oracle keeps every property or
- * cannot read the case.
+ * The broken properties of the tool's decision on a fuzz case as labels (ORACLE REJECTS); empty
+ * when the oracle keeps every property or cannot read the case.
  */
 export async function oracleLabels({ fuzz, oracle, tool }: OracleCheck): Promise<string[]> {
   const programs = oraclePrograms(fuzz, oracle);
@@ -38,10 +36,7 @@ export async function oracleLabels({ fuzz, oracle, tool }: OracleCheck): Promise
     return [];
   }
   const broken = brokenProperties(fuzz, programs, tool ?? (await toolResult(fuzz)));
-  return broken.map((problem) => {
-    const miss = knownOldReaderMiss(fuzz, problem);
-    return miss === undefined ? `${ORACLE_REJECTS}: ${problem}` : `known miss: ${miss}`;
-  });
+  return broken.map((problem) => `${ORACLE_REJECTS}: ${problem}`);
 }
 
 /**

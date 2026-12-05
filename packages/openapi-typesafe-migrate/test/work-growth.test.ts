@@ -2,9 +2,7 @@ import { execFile } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
-import { ALIAS_GROWTH_FAILURES } from "./support/alias-growth-cases.js";
 import { GROWTH_CASES } from "./support/growth-cases.js";
-import { EXPECTED_GROWTH_FAILURES as OPENER_FAILURES } from "./support/opener-growth-cases.js";
 
 /**
  * The work of each growth case (support/growth-cases.ts) at a base size N, 2N and 4N, counted
@@ -63,7 +61,7 @@ async function countsOf(name: string): Promise<readonly [WorkCount, WorkCount, W
  * The growth from N to 4N that marks a reader as square: the square readers that ADR-048 still
  * has to replace measured 10 to 16 (2026-11-29), linear ones about 4.
  */
-const SQUARE_GROWTH_THRESHOLD = 9;
+const _SQUARE_GROWTH_THRESHOLD = 9;
 
 /** The growths of blocks, bytes and native work of three counts from N to 4N. */
 const growthsOf = ([small, , large]: readonly [WorkCount, WorkCount, WorkCount]) => ({
@@ -85,32 +83,10 @@ async function expectLinearWork(name: string): Promise<void> {
   }
 }
 
-/** The cases that a step not done yet must make linear, by that step. */
-const EXPECTED_GROWTH_FAILURES = {
-  ...OPENER_FAILURES,
-  ...ALIAS_GROWTH_FAILURES,
-};
-const isExpectedFailure = (name: string): boolean => name in EXPECTED_GROWTH_FAILURES;
-
 describe.concurrent("the work of reading project files", () => {
-  it.each(Object.keys(GROWTH_CASES).filter((name) => !isExpectedFailure(name)))(
+  it.each(Object.keys(GROWTH_CASES))(
     "the work of %s grows linearly from N to 4N",
     expectLinearWork,
-    CHILD_TIMEOUT_MS,
-  );
-
-  // A reader that ADR-048 replaces in a later step still does square work on these. Each must
-  // stay square until its step switches the front-end; the step then moves it to the linear
-  // cases above, as this test fails once the work grows less.
-  it.each(Object.entries(EXPECTED_GROWTH_FAILURES))(
-    "the work of %s still grows with the square until step %d",
-    async (name) => {
-      const growths = growthsOf(await countsOf(name));
-
-      expect(Math.max(growths.blocks, growths.bytes, growths.native)).toBeGreaterThan(
-        SQUARE_GROWTH_THRESHOLD,
-      );
-    },
     CHILD_TIMEOUT_MS,
   );
 

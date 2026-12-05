@@ -18,12 +18,6 @@ import {
   UNREAD_MAKEFILE_RULE,
   UNVERIFIED_CHANGE,
 } from "../support/intended-differences.js";
-import { KNOWN_OLD_READER_MISSES } from "../support/known-misses.js";
-import {
-  KNOWN_REGRESSIONS,
-  LAST_REFACTOR_STEP,
-  REFACTOR_STEP_DONE,
-} from "../support/known-regressions.js";
 import {
   caseKey,
   MAKE_FALSE_POSITIVES,
@@ -190,34 +184,6 @@ describe("the decisions that differ from rc.16", () => {
     };
 
     expect(explainDecisionChange(change)).toBe("UNEXPLAINED");
-  });
-
-  it.each(KNOWN_REGRESSIONS.map((entry) => [entry.name, entry] as const))(
-    "show the %s on the dumps and on its witness",
-    async (_name, regression) => {
-      const { witness } = regression;
-
-      const result = await fileResult(witness.project, witness.path);
-
-      const isOnDumps = explained.some((entry) => entry.rule === regression.name);
-      expect(isOnDumps || witness.isFuzzCase).toBe(true);
-      expect(decisionOf(result)).toBe(witness.now);
-    },
-  );
-});
-
-describe("the open entries of the refactor, which must all be closed at merge", () => {
-  const open = [
-    ...KNOWN_REGRESSIONS.map((entry) => [entry.name, entry.step] as const),
-    ...KNOWN_OLD_READER_MISSES.map((entry) => [entry.rule, entry.step] as const),
-  ];
-
-  it("name only steps that are not done yet", () => {
-    expect(open.filter(([, step]) => step <= REFACTOR_STEP_DONE)).toEqual([]);
-  });
-
-  it("are empty once the last step is done", () => {
-    expect(REFACTOR_STEP_DONE < LAST_REFACTOR_STEP || open.length === 0).toBe(true);
   });
 });
 

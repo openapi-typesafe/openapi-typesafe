@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { bash5For, type Skipper } from "../support/bash-oracle.js";
 import { makeFor } from "../support/gnu-make.js";
-import { KNOWN_OLD_READER_MISSES, knownOldReaderMiss } from "../support/known-misses.js";
 import { FUZZ_KINDS, type FuzzCase, fuzzCases } from "../support/shell-fuzz.js";
 import { brokenProperties, oraclePrograms } from "../support/shell-fuzz-oracle.js";
 import { toolResult } from "../support/shell-fuzz-tool.js";
@@ -10,9 +9,8 @@ import { toolResult } from "../support/shell-fuzz-tool.js";
  * The seeded run of the differential fuzz of shell-fuzz.ts, small enough for every test run;
  * shell-fuzz-cli.ts runs more cases and compares with an earlier version. The oracles are bash 5
  * (bash-oracle.ts) and GNU make 4 (gnu-make.ts); a test without its oracle is skipped with the
- * reason, never passed (macOS bash 3.2 reads `case` in `$(…)` wrongly, so it is no oracle). A
- * broken property must be a known miss of the old readers (known-misses.ts), and each known
- * miss must still show on its witness: a step of ADR-048 that removes a miss removes its entry.
+ * reason, never passed (macOS bash 3.2 reads `case` in `$(…)` wrongly, so it is no oracle). No
+ * property may break (ADR-048 step 5 closed the last known miss).
  */
 const SEED = 19;
 const CASES_PER_KIND = 60;
@@ -28,7 +26,7 @@ function oracleFor(fuzz: FuzzCase, context: Skipper) {
 
 describe("the readers against bash and GNU make", () => {
   it.for(FUZZ_KINDS)(
-    "the %s cases keep every property but the known misses",
+    "the %s cases keep every property",
     { timeout: FUZZ_TIMEOUT_MS },
     async (kind, context) => {
       const cases = fuzzCases(kind, SEED + FUZZ_KINDS.indexOf(kind), CASES_PER_KIND);
@@ -40,10 +38,7 @@ describe("the readers against bash and GNU make", () => {
         if (programs !== undefined) {
           readCount++;
           const found = brokenProperties(fuzz, programs, await toolResult(fuzz));
-          const unknown = found.filter(
-            (problem) => knownOldReaderMiss(fuzz, problem) === undefined,
-          );
-          broken.push(...unknown.map((problem) => `${problem}\n${fuzz.text}`));
+          broken.push(...found.map((problem) => `${problem}\n${fuzz.text}`));
         }
       }
 
@@ -51,20 +46,6 @@ describe("the readers against bash and GNU make", () => {
       context.skip(readCount === 0, `make read none of the ${kind} cases`);
       expect(broken).toEqual([]);
       expect(readCount >= cases.length * MIN_READ_SHARE).toBe(true);
-    },
-  );
-
-  it.for(KNOWN_OLD_READER_MISSES.map((miss) => [`step ${miss.step}: ${miss.rule}`, miss] as const))(
-    "the known miss %s still shows on its witness",
-    async ([, miss], context) => {
-      const programs = oraclePrograms(miss.witness, oracleFor(miss.witness, context));
-
-      const found = brokenProperties(miss.witness, programs ?? [], await toolResult(miss.witness));
-
-      expect(programs).toBeDefined();
-      expect(found.some((problem) => knownOldReaderMiss(miss.witness, problem) !== undefined)).toBe(
-        true,
-      );
     },
   );
 });

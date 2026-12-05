@@ -1,5 +1,4 @@
 import { findInvocations } from "../../src/domain/shell-invocations/invocation-finder.js";
-import { knownRegression } from "./known-regressions.js";
 import {
   isListedFixture,
   MAKE_ENVIRONMENT_GAPS,
@@ -25,11 +24,10 @@ import type { FuzzKind } from "./shell-fuzz.js";
  * The differences that a rule decides on purpose (ADR-048); each entry names the rule it follows
  * and is keyed to the word or line it explains, never to a whole file.
  * - `DECISION_RULES`: decisions of the tip that differ from rc.16 (ADR-015 rules). A loss
- *   (renamed or reported to nothing) is never intended: it is a known regression
- *   (known-regressions.ts) or unexplained, unless GNU make confirms that rc.16 was wrong there:
+ *   (renamed or reported to nothing) is never intended: it is unexplained, unless GNU make
+ *   confirms that rc.16 was wrong there:
  *   `MAKE_FALSE_POSITIVE_RULE`, keyed to each such case and checked by make in the oracle job.
  *   Make answers runs, does not run or unknown; an unknown answer never makes a change intended.
- * The broken fuzz properties of the current readers are in known-misses.ts.
  */
 
 /** A rule, by the ADR that sets it and its words. */
@@ -271,12 +269,10 @@ export function explainDecisionChange(change: DecisionChange): string {
     return UNVERIFIED_CHANGE;
   }
   if (isDecisionLoss(change)) {
-    return (
-      knownRegression(change)?.name ?? scriptRule(change) ?? recipeRule(change) ?? UNEXPLAINED_LOSS
-    );
+    return scriptRule(change) ?? recipeRule(change) ?? UNEXPLAINED_LOSS;
   }
   const rule = DECISION_RULES.find(([, explains]) => explains(change))?.[0];
-  return rule ?? scriptRule(change) ?? knownRegression(change)?.name ?? UNEXPLAINED;
+  return rule ?? scriptRule(change) ?? UNEXPLAINED;
 }
 
 /**

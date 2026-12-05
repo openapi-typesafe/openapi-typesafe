@@ -1,6 +1,5 @@
 import { lexShell, nestedTokens, wordsOf } from "../../src/domain/shell-lexer/shell-lexer.js";
 import type { GrowthCase } from "./growth-cases.js";
-import { REFACTOR_STEP_DONE } from "./known-regressions.js";
 import { READER_FILES, stepsOf } from "./reader-growth-cases.js";
 
 /**
@@ -53,50 +52,9 @@ const lexerCase =
   (size: number): number =>
     lexShell({ text: openerLines(opener, size).join("\n") }).tokens.length;
 
-/**
- * The cases the current readers fail, each with the step of ADR-048 that switches its front-end
- * to the lexer; the key is the case name of `OPENER_GROWTH_CASES`.
- */
+/** The name of the growth case of `opener` left open in `frontEnd`. */
 const caseName = (opener: Opener, frontEnd: string): string =>
   `the opener ${opener} left open in ${frontEnd}`;
-
-/** The step of ADR-048 that moves each front-end to the lexer. */
-const STEP_OF_FRONT_END: Readonly<Record<string, number>> = {
-  "a shell script": 2,
-  "package.json scripts": 2,
-  "justfile recipes": 3,
-  "Dockerfile RUN lines": 3,
-  "GitHub workflow steps": 3,
-  "GitLab CI scripts": 3,
-  "compose commands": 3,
-  "Makefile recipes": 4,
-  "Makefile eval text": 4,
-  "an ignored file": 5,
-};
-
-const ALL_FRONT_ENDS = Object.keys(STEP_OF_FRONT_END);
-
-/**
- * The front-ends whose old reader does square work on an opener (measured on 2026-11-29 at the
- * tip of step 1: 10 to 16 times the blocks from N to 4N, where linear work gives 4).
- */
-const SQUARE_FRONT_ENDS: Readonly<Partial<Record<Opener, readonly string[]>>> = {
-  "${": ALL_FRONT_ENDS,
-  "$((": ALL_FRONT_ENDS,
-  "A=(": ALL_FRONT_ENDS.filter((frontEnd) => frontEnd !== "an ignored file"),
-  "${{": ALL_FRONT_ENDS,
-  "$${": ALL_FRONT_ENDS,
-  "{{": ["justfile recipes"],
-};
-
-/** The square cases of the front-ends that a step not done yet switches. */
-export const EXPECTED_GROWTH_FAILURES: Readonly<Record<string, number>> = Object.fromEntries(
-  Object.entries(SQUARE_FRONT_ENDS).flatMap(([opener, frontEnds]) =>
-    (frontEnds ?? [])
-      .map((frontEnd) => [caseName(opener as Opener, frontEnd), STEP_OF_FRONT_END[frontEnd] ?? 0])
-      .filter(([, step]) => (step as number) > REFACTOR_STEP_DONE),
-  ),
-);
 
 /** Substitutions nested `size` deep, each level's script read by the lexer once. */
 function nestedLexerCase(size: number): number {

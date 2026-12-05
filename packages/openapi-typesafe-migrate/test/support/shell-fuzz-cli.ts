@@ -6,7 +6,6 @@ import { parseArgs } from "node:util";
 import { BASH5 } from "./bash-oracle.js";
 import { explainCheckedChange } from "./checked-changes.js";
 import { MAKE } from "./gnu-make.js";
-import { knownOldReaderMiss } from "./known-misses.js";
 import { FUZZ_KINDS, type FuzzCase, fuzzCases } from "./shell-fuzz.js";
 import { brokenProperties, oraclePrograms, type ToolResult } from "./shell-fuzz-oracle.js";
 import { decisionOf as decision, toolResult } from "./shell-fuzz-tool.js";
@@ -15,8 +14,7 @@ import { decisionOf as decision, toolResult } from "./shell-fuzz-tool.js";
  * The long run of the differential fuzz (shell-fuzz.ts), for a local check: more cases than the
  * test, and the tool of this source or a built command (`--bin`, such as an earlier version).
  * With `--baseline`, it also compares each decision (renamed, reported, nothing) with another
- * command and names the rule or known regression of each difference (intended-differences.ts,
- * known-regressions.ts). With `--dump`,
+ * command and names the rule of each difference (intended-differences.ts). With `--dump`,
  * it writes the decision of each case as JSON lines (the decision dumps of ADR-048, step 0).
  *
  * Usage: node --import ./test/support/register-typescript-imports.mjs
@@ -82,7 +80,6 @@ if (bash === undefined || make === undefined) {
 }
 const oracle = { bash, make };
 const broken: string[] = [];
-const known = new Map<string, number>();
 const differences = new Map<string, number>();
 const dump: string[] = [];
 const unread = new Map<string, number>();
@@ -100,12 +97,7 @@ for (const [index, kind] of FUZZ_KINDS.entries()) {
       continue;
     }
     for (const problem of brokenProperties(fuzz, programs, tool)) {
-      const miss = knownOldReaderMiss(fuzz, problem);
-      if (miss === undefined) {
-        broken.push(`${kind}: ${problem}\n${fuzz.text}`);
-      } else {
-        known.set(miss, (known.get(miss) ?? 0) + 1);
-      }
+      broken.push(`${kind}: ${problem}\n${fuzz.text}`);
     }
     if (values.baseline !== undefined) {
       const baseline = commandResult(values.baseline, fuzz);
@@ -138,5 +130,4 @@ process.stdout.write(`${broken.join("\n---\n")}\n`);
 process.stdout.write(
   `broken: ${broken.length}, not read by make: ${JSON.stringify([...unread])}\n`,
 );
-process.stdout.write(`known misses of the old reader: ${JSON.stringify([...known], null, 1)}\n`);
 process.stdout.write(`differences: ${JSON.stringify([...differences], null, 1)}\n`);

@@ -6,8 +6,7 @@ import { explainDecisionChange } from "./intended-differences.js";
 /**
  * Compares two fixture decision dumps (fixture-decisions.ts) of the same recorded projects and
  * writes each file whose decision differs, with its text and the rule of intended-differences.ts
- * or the known regression (known-regressions.ts) that explains it, or UNEXPLAINED, as one JSON
- * line.
+ * that explains it, or UNEXPLAINED, as one JSON line.
  *
  * Usage: node --import ./test/support/register-typescript-imports.mjs
  *   test/support/decision-diff.ts --projects <recorded.jsonl> --old <dump> --new <dump> --out <file>
