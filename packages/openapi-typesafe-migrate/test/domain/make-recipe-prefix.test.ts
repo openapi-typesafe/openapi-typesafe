@@ -62,4 +62,22 @@ describe("readMakeLines and .RECIPEPREFIX", () => {
 
     expect(recipesOf(text).recipes).toEqual(["> a \\\n>b"]);
   });
+
+  // A prefix line after a line that only an expansion may make a rule head: make runs it for
+  // that rule or stops on it, whatever the line holds, a reference too.
+  it.each([
+    ["a reference", "$(call head,gen)\n\t$(G) a.yaml\n", "\t$(G) a.yaml", "\t"],
+    ["no reference", "$(call head,gen)\n\tnpx a\n", "\tnpx a", "\t"],
+    ["a set prefix", ".RECIPEPREFIX = >\n$(H)\n> $(G)\n", "> $(G)", ">"],
+  ])(
+    "readMakeLines takes a prefix line with %s outside a rule as uncertain",
+    (_, text, line, prefix) => {
+      expect(
+        readMakeLines(text).uncertain.map(({ start, end, recipePrefix }) => [
+          text.slice(start, end),
+          recipePrefix,
+        ]),
+      ).toEqual([[line, prefix]]);
+    },
+  );
 });

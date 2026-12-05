@@ -139,6 +139,16 @@ function migrateNestedCalls(size: number): number {
 }
 
 /**
+ * Eval calls nested far past the depth the tool reads, around a generator: the text past it is
+ * read in pieces (make-eval-pieces.ts), each character once, not once per level.
+ */
+function migrateDeepEvals(size: number): number {
+  const open = ["$", "(eval "].join("");
+  const text = `${open.repeat(size)}gen: ; npx openapi-typescript a.yaml${")".repeat(size)}\n`;
+  return migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES).manualSteps.length;
+}
+
+/**
  * A chain of variables, each the value of the next (`V0 = $(V1)` …), run by a recipe. Each value
  * asked for the assignment that holds it with a search over all of them: 8000 took 8.7 s.
  */
@@ -384,6 +394,7 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   },
   "lines without comments": { base: 10_000, run: readLinesWithoutComments },
   "make calls nested in each other": { base: 2000, run: migrateNestedCalls },
+  "eval calls nested past the depth read": { base: 1000, run: migrateDeepEvals },
   "a chain of variables run by a recipe": { base: 500, run: migrateVariableChain },
   "includes after an eval call": { base: 125, run: planEvalIncludes },
   "includes of 200 lines each": { base: 5, run: migrateManyIncludes },

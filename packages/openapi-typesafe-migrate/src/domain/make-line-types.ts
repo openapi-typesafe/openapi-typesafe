@@ -58,10 +58,10 @@ export interface MakeLines {
   readonly hidden: TextRange[];
   /**
    * Lines whose role make decides from what the tool does not know (an unknown recipe prefix, a
-   * rule head that only an expansion makes one), or where make stops: each name of an old
-   * package in them gets a manual step, never an edit.
+   * rule head that only an expansion makes one), or where make stops: read as shell text, each
+   * rename there becomes a manual step, never an edit (makefile-scripts.ts `uncertainReads`).
    */
-  readonly uncertain: TextRange[];
+  readonly uncertain: UncertainText[];
 }
 
 /** Which part of a text to read: `fileStarts` are where the text of another file starts. */
@@ -121,4 +121,12 @@ export interface RecipePrefixState {
   readonly value: string | undefined;
   /** Whether the value is recursive, so `+=` appends its text unexpanded. */
   readonly isRecursive: boolean;
+}
+
+/**
+ * Make text whose role the tool does not know: an uncertain line, with the recipe prefix make
+ * reads it with (undefined when the tool does not know it), or eval text past the depth read.
+ */
+export interface UncertainText extends TextRange {
+  readonly recipePrefix: string | undefined;
 }

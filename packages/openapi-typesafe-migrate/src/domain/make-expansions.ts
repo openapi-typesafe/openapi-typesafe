@@ -1,5 +1,5 @@
 import { maskedExpansion } from "./expansion-masks.js";
-import type { TextRange } from "./make-line-text.js";
+import { dollarIn, type TextRange } from "./make-line-text.js";
 import { referenceCloses } from "./make-reference-closes.js";
 import { makeCommands } from "./make-scripts/make-commands.js";
 import { makeText } from "./make-scripts/make-text.js";
@@ -23,7 +23,7 @@ const LINE_BREAK = "\n";
 const ARGUMENT_SEPARATOR = ",";
 
 /** A make expansion: where its `$` is and where it ends. */
-interface Expansion {
+export interface Expansion {
   readonly start: number;
   readonly end: number;
 }
@@ -42,19 +42,19 @@ function expansionsOf(text: string): Expansion[] {
  * an expansion holds the closes of its own openers (a close pops the opener pushed last), so
  * they are the closes that the body alone gives, and each level is scanned once.
  */
-function expansionsIn(
+export function expansionsIn(
   text: string,
   closes: ReadonlyMap<number, number>,
   range: Expansion,
 ): Expansion[] {
   const found: Expansion[] = [];
-  for (let index = text.indexOf(DOLLAR, range.start); index !== -1 && index < range.end; ) {
+  for (let index = dollarIn(text, range.start, range.end); index !== -1; ) {
     const end = text[index + 1] === DOLLAR ? undefined : closes.get(index + 1);
     if (end !== undefined) {
       found.push({ start: index, end });
     }
     const next = end ?? (text[index + 1] === DOLLAR ? index + 2 : index + 1);
-    index = text.indexOf(DOLLAR, next);
+    index = dollarIn(text, next, range.end);
   }
   return found;
 }
@@ -162,7 +162,7 @@ const WHOLE_TEXT_FUNCTIONS: ReadonlySet<string> = new Set(["strip"]);
  * The head of a function call: `$(`, the function's name and the blanks after it. GNU make names
  * some functions with a hyphen (`filter-out`).
  */
-const FUNCTION_HEAD_PATTERN = "\\$[({]([a-z]+(?:-[a-z]+)*)[ \\t]+";
+export const FUNCTION_HEAD_PATTERN = "\\$[({]([a-z]+(?:-[a-z]+)*)[ \\t]+";
 const FUNCTION_HEAD_RE = new RegExp(`^${FUNCTION_HEAD_PATTERN}`);
 /** The function whose argument make reads as Makefile text (make-evaluations.ts). */
 export const EVAL = "eval";

@@ -31,6 +31,9 @@ const INCLUDED_TEXT_DIFFERS_NOTE =
 const COMMAND_LINE_IN_ITEM_NOTE =
   "a list item holds a whole command line, which no shell splits in exec form, so it was kept: " +
   "where a shell runs it, rename";
+const UNCERTAIN_MAKE_TEXT_NOTE =
+  "make decides what this text is from text the tool does not read (a computed rule head, a " +
+  "recipe prefix, eval nested too deep), so it was kept: where it runs the generator, rename";
 const CONTAINER_NOT_KNOWN_NOTES: Readonly<Record<ContainerUnknown, string>> = {
   "image-program":
     "gives these arguments to the program of its image, which the file does not name, so they " +
@@ -77,20 +80,24 @@ function containerNotKnownMessage(
   return `${step.location}: the container ${CONTAINER_NOT_KNOWN_NOTES[step.unknown]} ${renames}`;
 }
 
-function flagsInVariableMessage(step: Extract<ManualStep, { kind: "flags-in-variable" }>) {
-  return `${step.location}: ${step.variable} ${FLAGS_IN_VARIABLE_NOTE} ${flagRenames(step.flags)}`;
-}
-
-function notOnlyGeneratorMessage(
-  step: Extract<ManualStep, { kind: "variable-not-only-generator" }>,
+/** A step about the old flags that a variable holds or that follow it. */
+function variableFlagsMessage(
+  step: Extract<ManualStep, { kind: "flags-in-variable" | "variable-not-only-generator" }>,
 ): string {
-  return `${step.location}: ${step.variable} ${NOT_ONLY_GENERATOR_NOTE} ${flagRenames(step.flags)}`;
+  const note = step.kind === "flags-in-variable" ? FLAGS_IN_VARIABLE_NOTE : NOT_ONLY_GENERATOR_NOTE;
+  return `${step.location}: ${step.variable} ${note} ${flagRenames(step.flags)}`;
 }
 
 /** The steps that keep a text which some of its readers run as the generator, with renames. */
 type RenameStep = Extract<
   ManualStep,
-  { kind: "shared-container-text" | "included-text-differs" | "command-line-in-item" }
+  {
+    kind:
+      | "shared-container-text"
+      | "included-text-differs"
+      | "command-line-in-item"
+      | "uncertain-make-text";
+  }
 >;
 
 /** Why a rename step's text was kept. */
@@ -102,6 +109,8 @@ function keptReason(step: RenameStep): string {
       return `the Makefiles ${step.readers.join(", ")} ${INCLUDED_TEXT_DIFFERS_NOTE}`;
     case "command-line-in-item":
       return COMMAND_LINE_IN_ITEM_NOTE;
+    case "uncertain-make-text":
+      return UNCERTAIN_MAKE_TEXT_NOTE;
     default:
       return assertNever(step);
   }
@@ -173,6 +182,7 @@ type CommandStep = Extract<
       | "shared-container-text"
       | "included-text-differs"
       | "command-line-in-item"
+      | "uncertain-make-text"
       | "container-not-known"
       | "compose-include-not-read"
       | "compose-service-conflict"
@@ -194,6 +204,7 @@ const COMMAND_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "shared-container-text",
   "included-text-differs",
   "command-line-in-item",
+  "uncertain-make-text",
   "container-not-known",
   "compose-include-not-read",
   "compose-service-conflict",
@@ -211,9 +222,8 @@ export function commandStepMessage(step: CommandStep): string {
     case "command-string":
       return commandTextMessage(step);
     case "flags-in-variable":
-      return flagsInVariableMessage(step);
     case "variable-not-only-generator":
-      return notOnlyGeneratorMessage(step);
+      return variableFlagsMessage(step);
     case "pinned-package":
       return pinnedPackageMessage(step);
     case "old-package-file":
@@ -225,6 +235,7 @@ export function commandStepMessage(step: CommandStep): string {
     case "shared-container-text":
     case "included-text-differs":
     case "command-line-in-item":
+    case "uncertain-make-text":
       return renameStepMessage(step);
     case "container-not-known":
       return containerNotKnownMessage(step);

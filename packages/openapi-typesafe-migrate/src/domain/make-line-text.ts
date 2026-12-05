@@ -192,3 +192,17 @@ export function withContinuationsAsBlanks(text: string): string {
     })
     .join(JOINED_BLANK);
 }
+
+/**
+ * The first `$` from `from` before `end`, or -1. A search of the whole text (`indexOf`) scans past
+ * `end` to the next `$`: over many short ranges of a long text (the pieces of deep eval text,
+ * make-eval-pieces.ts), each scanned to the end of the text, a square sum.
+ */
+export function dollarIn(text: string, from: number, end: number): number {
+  for (let at = from; at < end; at++) {
+    if (text[at] === DOLLAR) {
+      return at;
+    }
+  }
+  return -1;
+}

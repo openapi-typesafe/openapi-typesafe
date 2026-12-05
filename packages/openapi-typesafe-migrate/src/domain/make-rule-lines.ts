@@ -25,7 +25,7 @@ export function readRule(reader: Reader, line: Line, first: number): void {
   const colon = findOutsideReferences(text, { start: first, end: line.content.end }, COLON);
   if (colon === -1 || text[line.start] === recipePrefixOf(reader.prefix)) {
     hideComment(found, line);
-    readUnruledLine(reader, line, colon);
+    readUnruledLine(reader, line);
     return;
   }
   const targetsEnd = text[colon - 1] === GROUPED_TARGETS ? colon - 1 : colon;
@@ -60,13 +60,14 @@ export function readRule(reader: Reader, line: Line, first: number): void {
  * with the prefix outside a rule and is uncertain too: whatever the expansion, make runs it for
  * that rule or stops on it, and either way the tool cannot edit it.
  */
-function readUnruledLine(reader: Reader, line: Line, colon: number): void {
+function readUnruledLine(reader: Reader, line: Line): void {
   const { text, found } = reader;
   const written = text.slice(line.content.start, line.content.end);
-  const isUncertain = colon !== -1 || !written.includes(REFERENCE_START);
+  const recipePrefix = recipePrefixOf(reader.prefix);
+  const isUncertain = text[line.start] === recipePrefix || !written.includes(REFERENCE_START);
   // A line in a rule after an unknown prefix is uncertain already (make-lines.ts readLine).
   if (isUncertain && found.uncertain.at(-1)?.start !== line.start) {
-    found.uncertain.push(line);
+    found.uncertain.push({ start: line.start, end: line.end, recipePrefix });
   }
 }
 

@@ -180,6 +180,16 @@ export type ManualStep =
       readonly renames: readonly WordRename[];
     }
   /**
+   * Make text whose role depends on what the tool does not read (a line after a computed rule
+   * head, a recipe prefix it does not know, eval text past the depth it reads), with the
+   * renames that reading it as shell text would make.
+   */
+  | {
+      readonly kind: "uncertain-make-text";
+      readonly location: string;
+      readonly renames: readonly WordRename[];
+    }
+  /**
    * A container whose program the tool cannot see, with the renames that reading it as written
    * would make.
    */

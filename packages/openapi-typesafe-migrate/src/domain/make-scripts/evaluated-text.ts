@@ -1,4 +1,4 @@
-import type { TextRange } from "../make-line-text.js";
+import { dollarIn, type TextRange } from "../make-line-text.js";
 import { type DerivedText, DerivedTextBuilder } from "../source/source-map.js";
 
 /**
@@ -95,12 +95,12 @@ export function evaluatedMakeText(
 ): DerivedText {
   const builder = new DerivedTextBuilder(text, range.start);
   let copied = range.start;
-  for (let at = text.indexOf(DOLLAR, copied); at !== -1 && at < range.end; ) {
+  for (let at = dollarIn(text, copied, range.end); at !== -1; ) {
     builder.copy(copied, at);
     const runEnd = dollarRunEnd(text, at, range.end);
     appendDollars(builder, at, runEnd - at, expansionsAt(levels, at));
     copied = runEnd;
-    at = text.indexOf(DOLLAR, copied);
+    at = dollarIn(text, copied, range.end);
   }
   builder.copy(copied, range.end);
   return builder.build();

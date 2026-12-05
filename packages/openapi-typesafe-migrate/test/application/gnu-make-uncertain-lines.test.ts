@@ -7,7 +7,7 @@ import { MAKE, makeDryRun, migratedMakefile } from "../support/gnu-make.js";
  * stops on ("missing separator", "recipe commences before first target") kept the old name with
  * no word to the user, and so did eval text nested deeper than the tool reads. Here GNU make
  * (`make -n`) runs or stops on each Makefile, and the tool must give a manual step for the
- * generator in it and never edit it.
+ * generator in it and never edit it: the step names the renames that reading it would make.
  */
 
 const GENERATOR = "npx openapi-typescript a.yaml -it";
@@ -34,12 +34,68 @@ describe.skipIf(MAKE === undefined)("migrateProject and lines that are no rule a
 
     const isRun = run.status === 0 && run.stdout.includes(GENERATOR);
     const isStopped = run.status !== 0;
-    const steps = migrated.steps.filter(({ kind }) => kind === "old-name-in-command");
+    const steps = migrated.steps.filter(({ kind }) => kind === "uncertain-make-text");
     expect({ isKnown: isRun || isStopped, isRenamed: migrated.text.includes(RENAMED) }).toEqual({
       isKnown: true,
       isRenamed: false,
     });
-    expect(steps).toHaveLength(1);
+    expect(steps).toEqual([
+      expect.objectContaining({
+        renames: [
+          { from: "openapi-typescript", to: RENAMED },
+          { from: "-it", to: "--immutable" },
+        ],
+      }),
+    ]);
+  });
+});
+
+/**
+ * Uncertain text is read by the shared shell path, so what it decides elsewhere it decides there,
+ * only as a step: a variable's flag, a name split by a reference or by a line join. An earlier
+ * version looked only for whole old names there, and lost these in silence.
+ */
+const HEAD = "head = $(1):\n$(call head,gen)\n";
+const DEEP = 18;
+const deep = (recipe: string): string =>
+  `${"$(eval ".repeat(DEEP)}gen: ; ${recipe}${")".repeat(DEEP)}\n`;
+const SHAPES: readonly (readonly [string, string, string])[] = [
+  [
+    "a variable's flag after a call",
+    `G = npx openapi-typescript\n${HEAD}\t$(G) a.yaml -it\n`,
+    "-it",
+  ],
+  [
+    "a variable's flag after an unknown prefix",
+    "G = npx openapi-typescript\nP = >\n.RECIPEPREFIX := $(P)\ngen:\n> $(G) a.yaml -it\n",
+    "-it",
+  ],
+  ["a split name after a call", `A = openapi\n${HEAD}\tnpx $(A)-typescript a.yaml\n`, "$(A)"],
+  ["a joined name after a call", `${HEAD}\tnpx openapi-types\\\n\tcript a.yaml\n`, "types"],
+  [
+    "a split name past the eval depth",
+    `A = openapi\n${deep("npx $(A)-typescript a.yaml")}`,
+    "$(A)",
+  ],
+  [
+    "a variable's flag past the eval depth",
+    `G = npx openapi-typescript\n${deep("$(G) a.yaml -it")}`,
+    "-it",
+  ],
+];
+
+describe.skipIf(MAKE === undefined)("migrateProject and the shapes of uncertain text", () => {
+  it.each(SHAPES)("migrateProject gives a step for %s", async (_, text, named) => {
+    const run = makeDryRun(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
+    const migrated = await migratedMakefile({ Makefile: text }, {});
+
+    const last = text.trimEnd().split("\n").at(-1) ?? "";
+    expect({ status: run.status, isRun: run.stdout.includes("npx openapi-types") }).toEqual({
+      status: 0,
+      isRun: true,
+    });
+    expect(migrated.text).toContain(last);
+    expect(JSON.stringify(migrated.steps)).toContain(JSON.stringify(named).slice(1, -1));
   });
 });
 

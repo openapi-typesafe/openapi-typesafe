@@ -58,11 +58,12 @@ describe.skipIf(MAKE === undefined)("migrateProject and .RECIPEPREFIX", () => {
 
       const isRun = run.status === 0 && run.stdout.includes(GENERATOR);
       const isRenamed = migrated.text.includes(RENAMED);
-      const hasStep = migrated.steps.some(({ kind }) => kind === "old-name-in-command");
+      const hasStep = migrated.steps.some(({ kind }) => kind === "uncertain-make-text");
       expect({ isRun, isRenamed, hasStep }).toEqual({
         isRun: outcome === "renamed" || (outcome === "step" && isRun),
         isRenamed: outcome === "renamed",
-        hasStep: outcome === "step",
+        // Where make stops on a kept line, it is uncertain text: a step, never silent.
+        hasStep: outcome === "step" || (outcome === "kept" && run.status !== 0),
       });
     },
   );

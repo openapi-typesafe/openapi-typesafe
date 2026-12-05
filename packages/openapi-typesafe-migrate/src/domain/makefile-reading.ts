@@ -27,8 +27,8 @@ import { makefileCommands } from "./make-scripts/make-commands.js";
 import { type MakeText, makeText } from "./make-scripts/make-text.js";
 import { recipeReads } from "./make-scripts/makefile-scripts.js";
 import { scriptCommands, scriptsByRead } from "./make-scripts/recipe-places.js";
+import { uncertainFindings, uncertainReads } from "./make-scripts/uncertain-scripts.js";
 import type { OffsetIn, SourceRead } from "./make-source-reads.js";
-import { uncertainWords } from "./make-uncertain-lines.js";
 import { makeValues, replacesCommandLine } from "./make-values.js";
 import {
   assignmentReadings,
@@ -186,9 +186,7 @@ function unreadCalls(reading: ReadMakefile): UnreadCall[] {
     reading.plain,
     reading.evaluatedCalls.map(({ call }) => call),
   );
-  return [...oldNameCalls(text), ...uncertainWords(reading.text, reading.lines.uncertain)].sort(
-    (left, right) => left.start - right.start,
-  );
+  return oldNameCalls(text);
 }
 
 /** A Makefile read with the files it includes, and what make runs in all of them. */
@@ -204,6 +202,8 @@ export interface JoinedMakefile {
   readonly itemsOf: (read: number) => ReadItems;
   /** The recipes that start in one read, by its number, as embedded scripts (ADR-048). */
   readonly scriptsOf: (read: number) => readonly EmbeddedRead[];
+  /** The uncertain texts that start in one read, read as recipe lines: steps only. */
+  readonly uncertainOf: (read: number) => readonly EmbeddedRead[];
   /**
    * The commands that the old reader finds in recipes, which the scripts of `scriptsOf` read
    * in their place. Commands in make functions and evaluated text on a recipe line are not.
@@ -242,9 +242,11 @@ export function joinedMakefile(
   const inValues = new Set([...reading.pieces.values()].flat());
   const recipeCommands = scriptCommands(scripts, reading.commands, inValues);
   const context = { words, levels: expansionLevels(reading.evaluation.expanded) };
+  const uncertain = uncertainReads(source.text, reading.lines.uncertain, words, context.levels);
+  const uncertainOf = scriptsByRead(uncertain, source.readAt);
   return {
     ...{ reading, source, ...items, variables, itemsOf, scriptsOf, recipeCommands },
-    ...{ make, words, context },
+    ...{ make, words, context, uncertainOf },
   };
 }
 
@@ -283,7 +285,12 @@ export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFin
     ...commandReads(joined.make, commands, joined.context),
     ...appendedReads(joined.make, own.appended, joined.context),
   ];
-  const findings = embeddedFindings(joined.source.text, reads, locate);
+  const { text } = joined.source;
+  const uncertain = embeddedFindings(text, joined.uncertainOf(place.read.id), locate);
+  const findings = [
+    ...embeddedFindings(text, reads, locate),
+    ...uncertainFindings(uncertain, text, locate),
+  ];
   return {
     findings: findings.map((found) => placedIn(found, place.read.offsetIn)),
     unread: unreadCallSteps(own.unreadCalls, locate),
