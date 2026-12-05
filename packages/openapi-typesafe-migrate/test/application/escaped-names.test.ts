@@ -45,6 +45,9 @@ describe("migrateProject and a name that the shell completes", () => {
     ["gen.sh", `A=openapi-\nnpx ${BRACED_A}typescript a.yaml\n`, `${BRACED_A}typescript`],
     ["gen.sh", "npx 'openapi-'typescript a.yaml\n", "'openapi-'typescript"],
     ["gen.sh", "npx $'openapi-\\x74ypescript' a.yaml\n", "$'openapi-\\x74ypescript'"],
+    // Bash cuts the text of `$'…'` at a NUL, so it runs the generator.
+    ["gen.sh", "npx $'openapi-typescript\\x00junk' a.yaml\n", "$'openapi-typescript\\x00junk'"],
+    ["gen.sh", "npx $'openapi-typescript\\0' a.yaml\n", "$'openapi-typescript\\0'"],
     [
       ".gitlab-ci.yml",
       "j:\n  variables: {KIND: typescript}\n  script:\n    - npx openapi-$KIND a.yaml\n",

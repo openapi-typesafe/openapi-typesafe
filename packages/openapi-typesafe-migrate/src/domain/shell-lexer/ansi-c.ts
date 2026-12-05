@@ -1,8 +1,12 @@
 /**
  * Bash's ANSI-C quoting (`$'…'`): the escapes it decodes inside the quotes, so a name written
  * with them (`$'openapi-\x74ypescript'`) is read as the program bash runs. An escape bash does
- * not know keeps its backslash, as bash keeps it.
+ * not know keeps its backslash, as bash keeps it. A NUL ends the text of the quotes: bash keeps
+ * C strings, so `$'openapi-typescript\0junk'` is `openapi-typescript`, and the word goes on
+ * after the closing quote.
  */
+
+const NUL = "\u0000";
 
 const SIMPLE_ESCAPES: Readonly<Record<string, string>> = {
   a: "\u0007",
@@ -80,6 +84,9 @@ export function decodeAnsiC(body: string): string {
   let copied = 0;
   for (let at = body.indexOf("\\"); at !== -1; at = body.indexOf("\\", copied)) {
     const decodedEscape = escapeAt(body, at);
+    if (decodedEscape.text === NUL) {
+      return decoded + body.slice(copied, at);
+    }
     decoded += body.slice(copied, at) + decodedEscape.text;
     copied = decodedEscape.next;
   }
