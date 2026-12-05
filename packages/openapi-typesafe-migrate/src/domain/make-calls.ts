@@ -1,12 +1,17 @@
 import { isOwnGeneratorCommand } from "./appended-assignments.js";
 import type { AppendedValue } from "./argument-findings.js";
 import { commandRoles } from "./command-roles.js";
-import { withoutRecipePrefix } from "./file-variables.js";
+import { runsGenerator, withoutRecipePrefix } from "./file-variables.js";
 import type { IgnoredSource } from "./ignored-sources.js";
 import type { IncludedFiles, MakefileSource } from "./make-includes.js";
 import { referencedName } from "./make-programs.js";
 import { projectPathFrom } from "./relative-references.js";
-import { argumentAssignments, assignmentValue, type ShellAssignment } from "./shell-assignments.js";
+import {
+  argumentAssignments,
+  assignmentValue,
+  holdsCommandLine,
+  type ShellAssignment,
+} from "./shell-assignments.js";
 import { placedCommands, type ShellCommand } from "./shell-words.js";
 import type { VariableProgram } from "./variable-programs.js";
 
@@ -182,6 +187,26 @@ function makeArgumentsStart(words: ShellCommand, text: string): number | undefin
   return isMake ? program + 1 : undefined;
 }
 
+/**
+ * The values that a sub-make gets on its command line next to a generator command line
+ * (`$(MAKE) run GEN='npx openapi-typescript' FLAGS=-it`). The sub-make reads them as values, and
+ * where it puts them after `$(GEN)` they are arguments of the generator; the tool does not follow
+ * where, so their old flags are reported (ADR-048 item 6), never renamed.
+ */
+function valuesBesideGenerator(assignments: readonly ShellAssignment[]): AppendedValue[] {
+  const runsGeneratorLine = (assignment: ShellAssignment) =>
+    holdsCommandLine(assignment) && placedCommands(assignmentValue(assignment)).some(runsGenerator);
+  if (!assignments.some(runsGeneratorLine)) {
+    return [];
+  }
+  return assignments
+    .filter((assignment) => !assignment.isAppend && !holdsCommandLine(assignment))
+    .map((assignment) => ({
+      words: placedCommands(assignmentValue(assignment)).flat(),
+      program: { written: `$(${assignment.name})`, program: "generator-or-other" as const },
+    }));
+}
+
 /** The text that one recipe command appends on a sub-make's command line, as arguments. */
 function callAppends(command: ShellCommand, context: MakeCallContext): AppendedValue[] {
   const words = withoutRecipePrefix(command);
@@ -190,7 +215,8 @@ function callAppends(command: ShellCommand, context: MakeCallContext): AppendedV
     return [];
   }
   const replaced = calledReplacements(context.file, callOptions(words, start), context.called);
-  return argumentAssignments(words)
+  const assignments = argumentAssignments(words);
+  const appended = assignments
     .filter(({ isAppend }) => isAppend)
     .flatMap((assignment) => {
       const exported = context.exported(assignment.name, assignment.word.start);
@@ -199,6 +225,7 @@ function callAppends(command: ShellCommand, context: MakeCallContext): AppendedV
       const use = { written: `$(${assignment.name})`, program: found ?? "other" };
       return found === undefined ? [] : [{ words: value, program: use }];
     });
+  return [...appended, ...valuesBesideGenerator(assignments)];
 }
 
 /** The text that the recipes of a Makefile append on the command lines of sub-makes. */

@@ -43,3 +43,25 @@ describe.skipIf(MAKE === undefined)("migrateProject and an eval that sets the va
     expect(migrated.steps.map(({ kind }) => kind)).toEqual(["variable-not-only-generator"]);
   });
 });
+
+/**
+ * A sub-make gets a generator command line and a flag in two command-line variables: it reads
+ * both as values, and runs the flag after the generator. An earlier version renamed the generator
+ * and read the flag's variable as nothing: `-it` stayed, silent. The tool does not follow where
+ * the sub-make puts it, so it is a step.
+ */
+describe.skipIf(MAKE === undefined)("migrateProject and sub-make command-line values", () => {
+  it("migrateProject gives a step for a flag a sub-make gets beside the generator", async () => {
+    const text =
+      "gen:\n\t$(MAKE) run GEN='npx openapi-typescript' FLAGS=-it\nrun:\n\t$(GEN) a.yaml $(FLAGS)\n";
+
+    const run = makeDryRun(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
+    const migrated = await migratedMakefile({ Makefile: text }, {});
+
+    expect(run.stdout).toContain("npx openapi-typescript a.yaml -it");
+    expect(migrated.text).toContain("FLAGS=-it");
+    expect(migrated.steps).toEqual([
+      expect.objectContaining({ kind: "variable-not-only-generator", flags: ["-it"] }),
+    ]);
+  });
+});
