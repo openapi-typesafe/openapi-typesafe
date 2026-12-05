@@ -15,10 +15,12 @@ import {
 import {
   hasQuoteInSingleQuotes,
   hasSingleQuoteInDoubleQuotes,
+  joinsGeneratorName,
   keepsDollarLiteral,
   reachesSecondShell,
 } from "./script-word-keys.js";
 import type { FuzzKind } from "./shell-fuzz.js";
+import { LAUNCHERS } from "./shell-grammar.js";
 
 /**
  * The differences that a rule decides on purpose (ADR-048); each entry names the rule it follows
@@ -60,11 +62,20 @@ export const isDecisionLoss = (change: DecisionChange): boolean =>
 
 const GENERATOR_NAME_RE = /openapi-/;
 const EXPANSION_RE = /\$|`|\{\{/;
+/** A launcher of the fuzz grammar before a program word, or none. */
+const LAUNCHER_PREFIX = `(?:${[...new Set(LAUNCHERS)].filter((launcher) => launcher !== "").join("|")})?`;
 /**
- * A recipe line whose program word starts with a shell variable glued to text, before the flags
- * of the generator: split, the value may run it (`${MV}openapi_typescript@1 a.yaml -it`).
+ * A recipe line whose program word, after a launcher or none, starts with a shell or make
+ * variable or function glued to text, before the flags of the generator: split at its blanks,
+ * the value may run it (`${MV}openapi_typescript@1 a.yaml -it`,
+ * `pnpm exec $$$$(MV)openapi_typescript …`). The command starts a recipe line, follows `then`,
+ * `;` or a case pattern, or is the command of a substitution (`X=$$$$(…)`); a function call
+ * may hold one blank (`$$(strip $$(MV))openapi_typescript`).
  */
-const VARIABLE_PROGRAM_LINE_RE = /(?:^\t|then |; )\$+\{?\w+\}?\S* a\.yaml -it/m;
+const VARIABLE_PROGRAM_LINE_RE = new RegExp(
+  `(?:^\\t|then |; |\\) |=\\$+\\()${LAUNCHER_PREFIX}\\$+[({]?\\w\\S*(?: \\S*\\)\\S*)? a\\.yaml -it`,
+  "m",
+);
 
 const QUOTED_NAME_RE = /["'][^"'\s]*openapi-|openapi-[^"'\s]*["']/;
 const OLD_PACKAGE_FOLDER_RE = /\/openapi-typescript\//;
@@ -124,10 +135,40 @@ const isInSyntaxUnread = (change: DecisionChange): boolean =>
   isPolicyText(change) &&
   shellTextsOf(change).some((text) =>
     findInvocations(text).unread.some(
-      (unread) =>
-        unread.reason === "syntax" && change.newWords.some((word) => unread.text.includes(word)),
+      (unread) => unread.reason === "syntax" && namesNewStepIn(change, unread.text),
     ),
   );
+
+/**
+ * Whether a text holds a new step word of a change; a step without a word (a pinned generator)
+ * is keyed to the old name in the text, where that text is the shell text bash runs: a script
+ * file or the scripts of a fuzz case, not a Makefile read as one script.
+ */
+const namesNewStepIn = (change: DecisionChange, text: string): boolean =>
+  change.newWords.length === 0
+    ? isShellText(change) && GENERATOR_NAME_RE.test(text)
+    : change.newWords.some((word) => text.includes(word));
+
+/** Whether the shell texts of a change are the text bash runs. */
+const isShellText = (change: DecisionChange): boolean =>
+  fuzzScripts(change) !== undefined || SHELL_SCRIPT_RE.test(change.path);
+
+/**
+ * Whether a change gains a step on a name that the shell joins from pieces: a step word that
+ * joins it, or, for a step without a word (a pinned generator), a word of its shell text.
+ */
+const gainsJoinedName = (change: DecisionChange): boolean =>
+  change.new === "reported" &&
+  (change.newWords.length === 0
+    ? isShellText(change) &&
+      shellTextsOf(change).some((text) =>
+        findInvocations(text).invocations.some(({ script, lexed }) =>
+          lexed.some((word) =>
+            joinsGeneratorName(script.text.slice(word.span.start, word.span.end)),
+          ),
+        ),
+      )
+    : change.newWords.some(joinsGeneratorName));
 
 /** The scripts that a fuzz case gives bash, on the change or on its case. */
 const fuzzScripts = (change: DecisionChange): readonly string[] | undefined => {
@@ -349,6 +390,10 @@ const SCRIPT_RULES: readonly (readonly [Rule, (change: ScriptChange) => boolean]
       change.newWords.some((word) => EXPANSION_RE.test(word) && GENERATOR_NAME_RE.test(word)),
   ],
   [LITERAL_DOLLAR_RULE, keepsDollarLiteral],
+  [
+    "ADR-048: a name the shell joins from quoted or escaped pieces is read by its value: a step",
+    gainsJoinedName,
+  ],
   ["ADR-048: the visitor reads every substitution that bash evaluates", readsEvaluatedSubstitution],
   [
     "ADR-048: a double quote in single quotes is a character of the name, not a quote",

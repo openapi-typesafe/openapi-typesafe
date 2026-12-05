@@ -1,4 +1,7 @@
+import { GENERATOR_COMMAND } from "../../src/domain/package-names.js";
 import { findInvocations } from "../../src/domain/shell-invocations/invocation-finder.js";
+import { lexShell, wordsOf } from "../../src/domain/shell-lexer/shell-lexer.js";
+import { wordPieces } from "../../src/domain/shell-policy/word-pieces.js";
 import { allParts } from "./word-part-lists.js";
 
 /**
@@ -101,3 +104,24 @@ export const keepsDollarLiteral = (change: {
   change.new === "nothing" &&
   (change.oldWords.some((word) => LITERAL_DOLLAR_RE.test(word)) ||
     [change.text, ...(change.scripts ?? [])].some(hasLiteralQuotedExpansion));
+
+const CARRIAGE_RETURN_RE = /\r/g;
+
+/**
+ * Whether a step word writes the generator's name in pieces that the shell joins: quotes, an
+ * escape, a line continuation or the escapes of `$'…'` (`open"api-typescript"`, a `\` before
+ * a line break inside the name). No run of its text holds the name, and no expansion
+ * fills a piece: the joined value is the name.
+ */
+export function joinsGeneratorName(word: string): boolean {
+  if (word.includes(GENERATOR_COMMAND)) {
+    return false;
+  }
+  const [lexed] = wordsOf(lexShell({ text: word }).tokens);
+  const pieces = lexed === undefined ? [] : wordPieces(word, lexed.parts);
+  const value = pieces.map((piece) => (piece.kind === "text" ? piece.text : "")).join("");
+  return (
+    pieces.every((piece) => piece.kind === "text") &&
+    value.replace(CARRIAGE_RETURN_RE, "").includes(GENERATOR_COMMAND)
+  );
+}
