@@ -1,5 +1,5 @@
 import type { DockerInstruction } from "./dockerfile-instructions.js";
-import type { PlacedText } from "./word-places.js";
+import { type PlacedCharacters, sliceCharacters } from "./source/embedded-script.js";
 
 /**
  * The variables that `ARG` and `ENV` instructions of a Dockerfile set. Docker, not a shell, reads
@@ -26,11 +26,14 @@ const KEYWORD_RE = /^[ \t]*\S+/;
 interface WordBuilder {
   value: string;
   readonly offsets: number[];
+  readonly ends: number[];
 }
 
-const add = (word: WordBuilder, text: string, index: number): void => {
+/** Adds the character at `index`, which the text writes from `start` (its escape) on. */
+const add = (word: WordBuilder, text: string, index: number, start = index): void => {
   word.value += text[index];
-  word.offsets.push(index);
+  word.offsets.push(start);
+  word.ends.push(index + 1);
 };
 
 /** Whether the character at `index` of a double-quoted part escapes the next one. */
@@ -44,8 +47,9 @@ function readQuoted(text: string, index: number, word: WordBuilder, escapeMark: 
   const quote = text[index];
   let at = index + 1;
   for (; at < text.length && text[at] !== quote; at++) {
+    const start = at;
     at += quote === DOUBLE_QUOTE && isQuotedEscape(text, at, escapeMark) ? 1 : 0;
-    add(word, text, at);
+    add(word, text, at, start);
   }
   return at + 1;
 }
@@ -62,17 +66,17 @@ function readPart(text: string, index: number, word: WordBuilder, escapeMark: st
     return readQuoted(text, index, word, escapeMark);
   }
   const end = index + (char === escapeMark && index + 1 < text.length ? 2 : 1);
-  add(word, text, end - 1);
+  add(word, text, end - 1, index);
   return end;
 }
 
 /** A word that ends, given to `words` when it has characters; a new word to read. */
-function endWord(word: WordBuilder, words: PlacedText[]): WordBuilder {
+function endWord(word: WordBuilder, words: PlacedCharacters[]): WordBuilder {
   const value = word.value.trimEnd();
   if (value !== "") {
-    words.push({ text: value, offsets: word.offsets.slice(0, value.length) });
+    words.push(sliceCharacters({ ...word, text: word.value }, 0, value.length));
   }
-  return { value: "", offsets: [] };
+  return { value: "", offsets: [], ends: [] };
 }
 
 /**
@@ -80,9 +84,9 @@ function endWord(word: WordBuilder, words: PlacedText[]): WordBuilder {
  * from the first character that is not a blank to the end, blanks kept but the last ones.
  */
 function dockerWords(text: string, range: TextRange, escapeMark: string, isWhole = false) {
-  const words: PlacedText[] = [];
+  const words: PlacedCharacters[] = [];
   const instruction = text.slice(0, range.end);
-  let word: WordBuilder = { value: "", offsets: [] };
+  let word: WordBuilder = { value: "", offsets: [], ends: [] };
   for (let index = range.start; index < range.end; ) {
     if (BLANKS.has(text[index] as string) && (!isWhole || word.value === "")) {
       word = endWord(word, words);
@@ -103,21 +107,16 @@ interface TextRange {
 /** A variable that `ARG` or `ENV` sets: its name, and its value placed where it is written. */
 export interface DockerVariable {
   readonly name: string;
-  readonly value: PlacedText;
+  readonly value: PlacedCharacters;
 }
 
 /** The variable of one `NAME=value` word, or none: `ARG NAME` sets no value. */
-function assignedVariable({ text, offsets }: PlacedText): DockerVariable[] {
-  const at = text.indexOf(ASSIGNMENT);
+function assignedVariable(word: PlacedCharacters): DockerVariable[] {
+  const at = word.text.indexOf(ASSIGNMENT);
   if (at <= 0) {
     return [];
   }
-  return [
-    {
-      name: text.slice(0, at),
-      value: { text: text.slice(at + 1), offsets: offsets.slice(at + 1) },
-    },
-  ];
+  return [{ name: word.text.slice(0, at), value: sliceCharacters(word, at + 1) }];
 }
 
 /**
@@ -132,7 +131,7 @@ function instructionVariables(text: string, keyword: string, range: TextRange, e
   if (keyword === LEGACY_ENV_INSTRUCTION && !first.text.includes(ASSIGNMENT)) {
     const valueStart = rest[0]?.offsets[0] ?? range.end;
     const [value] = dockerWords(text, { start: valueStart, end: range.end }, escapeMark, true);
-    return [{ name: first.text, value: value ?? { text: "", offsets: [] } }];
+    return [{ name: first.text, value: value ?? { text: "", offsets: [], ends: [] } }];
   }
   return [first, ...rest].flatMap(assignedVariable);
 }
@@ -156,7 +155,12 @@ export function dockerVariables(
     const range = { start: KEYWORD_RE.exec(text.text)?.[0].length ?? 0, end: text.text.length };
     return instructionVariables(text.text, keyword, range, escapeMark).map(({ name, value }) => ({
       name,
-      value: { text: value.text, offsets: value.offsets.map((at) => text.offsets[at] as number) },
+      value: {
+        text: value.text,
+        offsets: value.offsets.map((at) => text.offsets[at] as number),
+        // An end is past the last character of the instruction text that writes the character.
+        ends: value.ends.map((end) => text.ends[end - 1] as number),
+      },
     }));
   });
 }

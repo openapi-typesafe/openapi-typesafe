@@ -10,6 +10,7 @@ import {
   identityMap,
   type SourceMap,
   sourceOffset,
+  sourceRange,
   sourceSpan,
 } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
@@ -102,19 +103,9 @@ function shellRuns(source: string, script: EmbeddedScript): ShellRun[] {
   }));
 }
 
-/** Where a derived span is in the Source: in one piece, else from its first character on. */
-function placedSpan(map: SourceMap, span: Span): Span {
-  const placed = sourceSpan(map, span);
-  if (placed !== undefined) {
-    return placed;
-  }
-  const start = sourceOffset(map, span.start);
-  return { start, end: Math.max(start, sourceOffset(map, span.end - 1) + 1) };
-}
-
 /** A word span of a derived text, placed in the Source. */
 function placedWordSpan(map: SourceMap, wordSpan: WordSpan): WordSpan {
-  const placed = placedSpan(map, wordSpan);
+  const placed = sourceRange(map, wordSpan);
   const written = wordSpan.written?.map((offset) => sourceOffset(map, offset));
   return written === undefined ? placed : { ...placed, written };
 }
@@ -151,7 +142,7 @@ function placedFinding(finding: Finding, run: ShellRun): Finding {
     run.source.slice(span.start, span.end) === run.text.slice(edit.start, edit.end);
   return isAsWritten
     ? { ...finding, offset, edit: { ...span, text: edit.text } }
-    : splitRename(finding, placedSpan(map, edit));
+    : splitRename(finding, sourceRange(map, edit));
 }
 
 /** The findings of one run of a script, placed and named in the Source, and its run files. */

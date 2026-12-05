@@ -64,6 +64,8 @@ function renameAtEnd(policy: PolicyWord, suffix: string): Decision | undefined {
   if (at === -1 || tail.join("") !== suffix) {
     return undefined;
   }
+  // A first character written with a `\` (`\openapi-typescript`) keeps it: bash reads it as
+  // the character, cmd.exe as a folder separator (windows-program-suffix.test.ts).
   const start = lexed.span.start + at;
   const span = sourceSpan(script.map, { start, end: start + GENERATOR_COMMAND.length });
   return span === undefined ? undefined : { kind: "rename", span };

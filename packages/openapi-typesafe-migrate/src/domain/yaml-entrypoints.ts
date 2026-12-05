@@ -21,7 +21,7 @@ import { embeddedFindings } from "./shell-policy/embedded-findings.js";
 import { ownParsedCommands } from "./shell-policy/parsed-commands.js";
 import { shellScript } from "./shell-scripts.js";
 import type { ShellWord } from "./shell-words.js";
-import { type PlacedCharacters, placedScript } from "./source/embedded-script.js";
+import { type PlacedCharacters, placedScript, sliceCharacters } from "./source/embedded-script.js";
 import { unknownContainerFindings } from "./unknown-containers.js";
 import { movedWord } from "./word-places.js";
 import { type Container, yamlContainers } from "./yaml-container-keys.js";
@@ -163,16 +163,18 @@ function wordCharacters(word: ContainerWord, texts: ContainerTexts): PlacedChara
     return encodedWord(texts.characters(word.item), word.item.content.start);
   }
   if (word.scalar === undefined) {
-    return { text: word.raw, offsets: Array.from(word.raw, () => word.start) };
+    const at = Array.from(word.raw, () => word.start);
+    return { text: word.raw, offsets: at, ends: Array.from(word.raw, () => word.end) };
   }
-  const { text, offsets } = texts.characters(word.scalar);
+  const characters = texts.characters(word.scalar);
+  const { offsets } = characters;
   const first = offsets.findIndex((offset) => offset >= word.start);
   const from = first === -1 ? offsets.length : first;
   let end = from;
   while (end < offsets.length && (offsets[end] as number) < word.end) {
     end++;
   }
-  return { text: text.slice(from, end), offsets: offsets.slice(from, end) };
+  return sliceCharacters(characters, from, end);
 }
 
 /** What a container's commands are read with: the file's text, its reading and where it is. */

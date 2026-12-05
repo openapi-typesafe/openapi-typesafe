@@ -4,8 +4,12 @@ import { commandLineWords, isCommandLineShell } from "./program-shells.js";
 import { lexShell } from "./shell-lexer/shell-lexer.js";
 import type { Heredoc } from "./shell-parser/shell-ast.js";
 import { parseShell } from "./shell-parser/shell-parser.js";
-import { type EmbeddedScript, placedScript } from "./source/embedded-script.js";
-import type { PlacedText } from "./word-places.js";
+import {
+  type EmbeddedScript,
+  type PlacedCharacters,
+  placedScript,
+  sliceCharacters,
+} from "./source/embedded-script.js";
 
 /**
  * The front-end of Dockerfiles for ADR-048: the shell text of each instruction in shell form as
@@ -33,12 +37,6 @@ const KEYWORD_HEAD_RE = /^[ \t]*\S+[ \t]*/;
 const LINE_FEED = "\n";
 const SHEBANG = "#!";
 
-/** The part of a placed text from `start` to `end`. */
-const slicePlaced = ({ text, offsets }: PlacedText, start: number, end = text.length) => ({
-  text: text.slice(start, end),
-  offsets: offsets.slice(start, end),
-});
-
 /**
  * The here-document of a bare `RUN <<EOF`: a script whose only command is a redirection that
  * opens one, with nothing else on its line (`RUN <<EOF bash` gives the body to `bash`).
@@ -56,18 +54,18 @@ function bareHeredoc(text: string): Heredoc | undefined {
  * The body of a bare here-document that starts `rest`, as the lexer finds it (to the end of
  * the text when no delimiter line closes it), or undefined when it is no bare one.
  */
-function bareHeredocBody(rest: PlacedText): PlacedText | undefined {
+function bareHeredocBody(rest: PlacedCharacters): PlacedCharacters | undefined {
   const heredoc = bareHeredoc(rest.text);
   if (heredoc === undefined) {
     return undefined;
   }
   // The body starts on the line after `<<EOF`, the first line of a bare one.
-  return slicePlaced(rest, rest.text.indexOf(LINE_FEED) + 1, heredoc.body?.end);
+  return sliceCharacters(rest, rest.text.indexOf(LINE_FEED) + 1, heredoc.body?.end);
 }
 
 /** The shell text of an instruction, and whether it is the body of a bare `RUN <<EOF`. */
 interface InstructionText {
-  readonly text: PlacedText;
+  readonly text: PlacedCharacters;
   readonly isBare: boolean;
 }
 
@@ -77,7 +75,7 @@ function shellText({ keyword, text }: FormInstruction): InstructionText {
     return { text, isBare: false };
   }
   const head = (keyword === "RUN" ? COMMAND_HEAD_RE : KEYWORD_HEAD_RE).exec(text.text);
-  const rest = slicePlaced(text, head?.[0].length ?? 0);
+  const rest = sliceCharacters(text, head?.[0].length ?? 0);
   const body = keyword === "RUN" ? bareHeredocBody(rest) : undefined;
   return body === undefined ? { text: rest, isBare: false } : { text: body, isBare: true };
 }

@@ -9,12 +9,25 @@ import { type Span, spanLength } from "./span.js";
  * maps compose: a text derived from a derived text maps to the Source through both.
  */
 
-/** `length` characters at `derived` of the derived text, copied from `source` of the Source. */
+/**
+ * `length` characters at `derived` of the derived text, copied from `source` of the Source; or
+ * one character that a tool decodes from a wider piece of the Source (`\x74`, `$'\t'`, a folded
+ * YAML line break), whose piece is `sourceLength` long. A step names that piece whole and an edit
+ * replaces it whole, never a part of it.
+ */
 export interface MapRun {
   readonly derived: number;
   readonly source: number;
   readonly length: number;
+  readonly sourceLength?: number;
 }
+
+/** How long the Source of a run is: as the run, unless it is one decoded character. */
+const sourceLengthOf = (run: MapRun): number => run.sourceLength ?? run.length;
+
+/** The Source offset where `done` characters of a run end. */
+const sourceAfter = (run: MapRun, done: number): number =>
+  done >= run.length ? run.source + sourceLengthOf(run) : run.source + done;
 
 /** The runs of a derived text of `length` characters, in order, covering it without gaps. */
 export interface SourceMap {
@@ -72,11 +85,13 @@ export class DerivedTextBuilder {
   }
 
   /**
-   * Appends one character that a command writes itself (the line break of printf's `\n`),
-   * placed at `at`: the first character of what the Source writes for it.
+   * Appends one character that a tool decodes or writes itself (the line break of printf's
+   * `\n`, the `t` of YAML's `\x74`), placed at `at`, where the Source writes it in `width`
+   * characters; a character the tool adds on its own (a space eval joins with) has width 1.
    */
-  write(char: string, at: number): void {
-    this.runs.push({ derived: this.text.length, source: at, length: 1 });
+  write(char: string, at: number, width = 1): void {
+    const run = { derived: this.text.length, source: at, length: 1 };
+    this.runs.push(width === 1 ? run : { ...run, sourceLength: width });
     this.text += char;
   }
 
@@ -114,7 +129,32 @@ function runIndexAt(map: SourceMap, offset: number): number {
 /** The Source offset of derived offset `offset`; the end of the text maps after its last run. */
 export function sourceOffset(map: SourceMap, offset: number): number {
   const run = map.runs[runIndexAt(map, offset)] as MapRun;
-  return run.source + offset - run.derived;
+  return sourceAfter(run, offset - run.derived);
+}
+
+/**
+ * Where the Source of the derived characters before `offset` ends: after the whole piece that
+ * writes the last of them (`\x74`, not its `\`). The empty start maps where the text starts.
+ */
+export function sourceEnd(map: SourceMap, offset: number): number {
+  if (offset === 0) {
+    return sourceOffset(map, 0);
+  }
+  const run = map.runs[runIndexAt(map, offset - 1)] as MapRun;
+  return sourceAfter(run, offset - run.derived);
+}
+
+/**
+ * Where a derived span is in the Source: in one piece (`sourceSpan`), else from its first
+ * character to after the piece that writes its last one, so a step names it as written.
+ */
+export function sourceRange(map: SourceMap, derived: Span): Span {
+  const placed = sourceSpan(map, derived);
+  if (placed !== undefined) {
+    return placed;
+  }
+  const start = sourceOffset(map, derived.start);
+  return { start, end: Math.max(start, sourceEnd(map, derived.end)) };
 }
 
 /**
@@ -132,13 +172,13 @@ export function sourceSpan(map: SourceMap, derived: Span): Span | undefined {
   const start = run.source + derived.start - run.derived;
   while (run.derived + run.length < derived.end) {
     const next = map.runs[index + 1];
-    if (next === undefined || next.source !== run.source + run.length) {
+    if (next === undefined || next.source !== run.source + sourceLengthOf(run)) {
       return undefined;
     }
     index += 1;
     run = next;
   }
-  return { start, end: run.source + derived.end - run.derived };
+  return { start, end: sourceAfter(run, derived.end - run.derived) };
 }
 
 /**
@@ -151,16 +191,36 @@ export function composeMaps(outer: SourceMap, inner: SourceMap): SourceMap {
     if (run.length === 0) {
       // The run of an empty text keeps its place (DerivedTextBuilder), so it keeps it here too.
       runs.push({ derived: run.derived, source: sourceOffset(outer, run.source), length: 0 });
-      continue;
-    }
-    let index = runIndexAt(outer, run.source);
-    for (let done = 0; done < run.length; index += 1) {
-      const piece = outer.runs[index] as MapRun;
-      const from = run.source + done - piece.derived;
-      const length = Math.min(piece.length - from, run.length - done);
-      runs.push({ derived: run.derived + done, source: piece.source + from, length });
-      done += length;
+    } else if (run.sourceLength !== undefined) {
+      runs.push(decodedRun(outer, run));
+    } else {
+      runs.push(...copiedRuns(outer, run));
     }
   }
   return { runs, length: inner.length };
+}
+
+/** A decoded character of an inner text: its piece of the outer text, placed in the Source. */
+function decodedRun(outer: SourceMap, run: MapRun): MapRun {
+  const source = sourceOffset(outer, run.source);
+  const end = sourceEnd(outer, run.source + sourceLengthOf(run));
+  return { derived: run.derived, source, length: run.length, sourceLength: end - source };
+}
+
+/** A copied run of an inner text, cut where the runs of the outer text it reads are cut. */
+function copiedRuns(outer: SourceMap, run: MapRun): MapRun[] {
+  const runs: MapRun[] = [];
+  let index = runIndexAt(outer, run.source);
+  for (let done = 0; done < run.length; index += 1) {
+    const piece = outer.runs[index] as MapRun;
+    const from = run.source + done - piece.derived;
+    const length = Math.min(piece.length - from, run.length - done);
+    const copied = { derived: run.derived + done, source: piece.source + from, length };
+    // A decoded character of the outer text is read whole, so its piece of the Source goes too.
+    runs.push(
+      piece.sourceLength === undefined ? copied : { ...copied, sourceLength: piece.sourceLength },
+    );
+    done += length;
+  }
+  return runs;
 }

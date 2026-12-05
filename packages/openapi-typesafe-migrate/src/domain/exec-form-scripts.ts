@@ -52,18 +52,23 @@ export function escapeWidth(raw: string, at: number): number {
 
 /**
  * Where each character of a word's value is written: its raw text with the escapes of the file
- * (JSON, YAML) taken off. A character the file writes as an escape is placed at the escape.
+ * (JSON, YAML) taken off. A character the file writes as an escape is placed at the escape and
+ * ends after it, so a step names the whole escape.
  */
-function valueOffsets(word: ShellWord): number[] {
+function valueCharacters(word: ShellWord): PlacedCharacters {
   const { raw, value } = word;
   const offsets: number[] = [];
+  const ends: number[] = [];
   let at = 0;
   for (let index = 0; index < value.length; index++) {
     const place = Math.min(at, Math.max(raw.length - 1, 0));
+    const width = raw[at] === value[index] ? 1 : escapeWidth(raw, at);
+    const last = Math.min(at + width, raw.length) - 1;
     offsets.push(writtenOffset(word, place));
-    at += raw[at] === value[index] ? 1 : escapeWidth(raw, at);
+    ends.push(Math.max(writtenOffset(word, Math.max(last, place)) + 1, offsets.at(-1) as number));
+    at += width;
   }
-  return offsets;
+  return { text: value, offsets, ends };
 }
 
 /** Whether a word is reserved and starts with a character that no escape marks already. */
@@ -82,12 +87,14 @@ function encodedCharacter(char: string): string {
 class PlacedBuilder {
   private readonly characters: string[] = [];
   private readonly offsets: number[] = [];
+  private readonly ends: number[] = [];
 
-  /** Appends `text`, each of its characters placed at `at`. */
-  write(text: string, at: number): void {
+  /** Appends `text`, each of its characters written by the Source from `at` to `end`. */
+  write(text: string, at: number, end = at + 1): void {
     for (const char of text) {
       this.characters.push(char);
       this.offsets.push(at);
+      this.ends.push(end);
     }
   }
 
@@ -95,10 +102,11 @@ class PlacedBuilder {
   append(placed: PlacedCharacters): void {
     this.characters.push(...placed.text);
     this.offsets.push(...placed.offsets);
+    this.ends.push(...placed.ends);
   }
 
   build(): PlacedCharacters {
-    return { text: this.characters.join(""), offsets: [...this.offsets] };
+    return { text: this.characters.join(""), offsets: [...this.offsets], ends: [...this.ends] };
   }
 }
 
@@ -112,17 +120,18 @@ export function encodedWord(placed: PlacedCharacters, at: number): PlacedCharact
     builder.write(`${QUOTE}${QUOTE}`, at);
     return builder.build();
   }
-  builder.write(isReservedPlain(placed.text) ? BACKSLASH : "", placed.offsets[0] as number);
+  const first = placed.offsets[0] as number;
+  builder.write(isReservedPlain(placed.text) ? BACKSLASH : "", first, placed.ends[0]);
   for (let index = 0; index < placed.text.length; index++) {
     const char = placed.text[index] as string;
-    builder.write(encodedCharacter(char), placed.offsets[index] as number);
+    builder.write(encodedCharacter(char), placed.offsets[index] as number, placed.ends[index]);
   }
   return builder.build();
 }
 
 /** Writes one word so that the shell reads its value as it is, each character at its place. */
 const writeWord = (builder: PlacedBuilder, word: ShellWord): void =>
-  builder.append(encodedWord({ text: word.value, offsets: valueOffsets(word) }, word.start));
+  builder.append(encodedWord(valueCharacters(word), word.start));
 
 /**
  * Writes a word that is shell text already (a word of a Compose command string): as the Source
@@ -130,7 +139,7 @@ const writeWord = (builder: PlacedBuilder, word: ShellWord): void =>
  */
 function writeShellWord(builder: PlacedBuilder, source: string, word: ShellWord): void {
   if (source.slice(word.start, word.end) !== word.raw) {
-    builder.write(word.raw, word.start);
+    builder.write(word.raw, word.start, word.end);
     return;
   }
   for (let at = word.start; at < word.end; at++) {
@@ -198,15 +207,16 @@ export function splitWordsCharacters(placed: PlacedCharacters): PlacedCharacters
   for (let index = 0; index < placed.text.length; index++) {
     const char = placed.text[index] as string;
     const at = placed.offsets[index] as number;
+    const end = placed.ends[index] as number;
     const special = state === "plain" ? SHELL_SPECIAL_RE : DOUBLE_QUOTED_SPECIAL_RE;
     if (char === BACKSLASH && state !== "single") {
-      builder.write(char, at);
+      builder.write(char, at, end);
       index++;
-      builder.write(placed.text[index] ?? "", placed.offsets[index] ?? at);
+      builder.write(placed.text[index] ?? "", placed.offsets[index] ?? at, placed.ends[index]);
       continue;
     }
-    builder.write(state !== "single" && special.test(char) ? BACKSLASH : "", at);
-    builder.write(char, at);
+    builder.write(state !== "single" && special.test(char) ? BACKSLASH : "", at, end);
+    builder.write(char, at, end);
     state = nextState(state, char);
   }
   return builder.build();

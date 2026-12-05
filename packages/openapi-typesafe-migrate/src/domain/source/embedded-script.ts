@@ -98,9 +98,12 @@ export class EmbeddedScriptBuilder {
     this.builder.copy(start, end);
   }
 
-  /** Appends one character that the outer tool writes itself, placed at `at` of the Source. */
-  write(char: string, at: number): void {
-    this.builder.write(char, at);
+  /**
+   * Appends one character that the outer tool decodes or writes itself, placed at `at` of the
+   * Source, which writes it in `width` characters.
+   */
+  write(char: string, at: number, width = 1): void {
+    this.builder.write(char, at, width);
   }
 
   /** The script built so far, in `mode`. */
@@ -122,11 +125,26 @@ export function sourceSpanScript(
   return builder.build(mode);
 }
 
-/** A text a front-end read, and the Source offset of each of its characters. */
+/**
+ * A text a front-end read, and where the Source writes each of its characters: from its offset
+ * to its end, which is past the whole escape that writes a decoded one (`\x74`).
+ */
 export interface PlacedCharacters {
   readonly text: string;
   readonly offsets: readonly number[];
+  readonly ends: readonly number[];
 }
+
+/** The characters of `placed` from `start` to `end`, each with its place. */
+export const sliceCharacters = (
+  placed: PlacedCharacters,
+  start: number,
+  end = placed.text.length,
+): PlacedCharacters => ({
+  text: placed.text.slice(start, end),
+  offsets: placed.offsets.slice(start, end),
+  ends: placed.ends.slice(start, end),
+});
 
 /**
  * The script of a text whose characters a front-end placed one by one (the joined lines of a
@@ -144,10 +162,11 @@ export function placedScript(
   for (let index = 0; index < placed.text.length; index++) {
     const char = placed.text[index] as string;
     const at = placed.offsets[index] as number;
-    if (source[at] === char) {
-      builder.copy(at, at + 1);
+    const end = placed.ends[index] as number;
+    if (source[at] === char && end === at + 1) {
+      builder.copy(at, end);
     } else {
-      builder.write(char, at);
+      builder.write(char, at, Math.max(end - at, 1));
     }
   }
   return { ...builder.build(mode), holes };

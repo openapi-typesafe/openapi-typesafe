@@ -10,6 +10,7 @@ import {
   type HoleKind,
   type PlacedCharacters,
   placedScript,
+  sliceCharacters,
 } from "./source/embedded-script.js";
 import type { Span } from "./source/span.js";
 import { EXPRESSION_OPEN, expressionEnd, expressionLiterals } from "./workflow-expressions.js";
@@ -116,13 +117,16 @@ function placeCharacter(text: string, cursor: Cursor, char: string): Placed {
 export function scalarCharacters(text: string, scalar: DocumentString): PlacedCharacters {
   const quoting = quotingOf(text, scalar);
   const offsets: number[] = [];
+  const ends: number[] = [];
   let cursor: Cursor = { at: scalar.content.start, end: scalar.content.end, quoting };
   for (let index = 0; index < scalar.value.length; index++) {
     const placed = placeCharacter(text, cursor, scalar.value[index] as string);
     offsets.push(placed.offset);
+    // The whole escape or folded break that writes the character, so a step names it whole.
+    ends.push(Math.max(placed.next, placed.offset + 1));
     cursor = { ...cursor, at: placed.next };
   }
-  return { text: scalar.value, offsets };
+  return { text: scalar.value, offsets, ends };
 }
 
 /** The end of a Compose variable that starts at `at` (`$NAME`, `${…}`), or undefined. */
@@ -145,19 +149,22 @@ interface ComposeRead {
 }
 
 /** What Compose gives the shell: `$$` as one `$`, each `$NAME` and `${…}` a hole it fills. */
-function composeRead({ text, offsets }: PlacedCharacters): ComposeRead {
+function composeRead({ text, offsets, ends }: PlacedCharacters): ComposeRead {
   const closes = nextPartSearch(text, BRACE_CLOSE);
-  const read = { characters: [] as string[], offsets: [] as number[] };
+  const read = { characters: [] as string[], offsets: [] as number[], ends: [] as number[] };
   const holes: Span[] = [];
   const copy = (start: number, end: number): void => {
     read.characters.push(...text.slice(start, end));
     read.offsets.push(...offsets.slice(start, end));
+    read.ends.push(...ends.slice(start, end));
   };
   for (let at = 0; at < text.length; ) {
     const end = text[at] === DOLLAR ? composeVariableEnd(text, at, closes) : undefined;
     if (text[at] === DOLLAR && text[at + 1] === DOLLAR) {
-      // The `$` is placed at the first of the two, so a word with it names both.
-      copy(at, at + 1);
+      // The `$` is written as both, so a word with it names both.
+      read.characters.push(DOLLAR);
+      read.offsets.push(offsets[at] as number);
+      read.ends.push(ends[at + 1] as number);
       at += 2;
     } else if (end !== undefined) {
       holes.push({ start: read.characters.length, end: read.characters.length + end - at });
@@ -168,7 +175,8 @@ function composeRead({ text, offsets }: PlacedCharacters): ComposeRead {
       at += 1;
     }
   }
-  return { placed: { text: read.characters.join(""), offsets: read.offsets }, holes };
+  const placed = { text: read.characters.join(""), offsets: read.offsets, ends: read.ends };
+  return { placed, holes };
 }
 
 /** The decoded value of a scalar as the file's tool gives it to a shell (Compose `$$` as `$`). */
@@ -227,8 +235,7 @@ function expressionLiteralScripts(
       expressionLiterals(placed.text.slice(span.start, span.end)).map((literal) => {
         const start = span.start + literal.start;
         const end = start + literal.text.length;
-        const characters = { text: literal.text, offsets: placed.offsets.slice(start, end) };
-        return placedScript(text, characters, "whole");
+        return placedScript(text, sliceCharacters(placed, start, end), "whole");
       }),
     );
 }

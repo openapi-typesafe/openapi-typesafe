@@ -1,6 +1,6 @@
 import type { LexedWord } from "../shell-lexer/word-parts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
-import { sourceOffset } from "../source/source-map.js";
+import { sourceOffset, sourceRange } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import {
   derivedScript,
@@ -183,7 +183,7 @@ function formatWritten(
   }
   const escaped = FORMAT_ESCAPES[piece.text];
   if (escaped !== undefined) {
-    return [{ kind: "char", char: escaped, at: sourceOffset(map, piece.start) }];
+    return [{ kind: "char", char: escaped, span: sourceRange(map, piece) }];
   }
   return Array.from({ length: piece.end - piece.start }, (_, index) => {
     const at = sourceOffset(map, piece.start + index);

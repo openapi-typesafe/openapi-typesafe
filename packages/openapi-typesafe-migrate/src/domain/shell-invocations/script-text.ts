@@ -7,9 +7,10 @@ import {
   identityMap,
   type SourceMap,
   sourceOffset,
+  sourceRange,
   sourceSpan,
 } from "../source/source-map.js";
-import type { Span } from "../source/span.js";
+import { type Span, spanLength } from "../source/span.js";
 
 /**
  * A shell text the InvocationFinder reads (ADR-048): the Source itself, or a text derived from
@@ -75,14 +76,7 @@ export const holesWithin = (script: ScriptText, span: Span): Span[] =>
   script.holes.filter((hole) => hole.start >= span.start && hole.end <= span.end);
 
 /** Where a span of a script is in the Source: from its first character to after its last. */
-export function placeOf(script: ScriptText, span: Span): Span {
-  const placed = sourceSpan(script.map, span);
-  if (placed !== undefined) {
-    return placed;
-  }
-  const start = sourceOffset(script.map, span.start);
-  return { start, end: Math.max(start, sourceOffset(script.map, span.end - 1) + 1) };
-}
+export const placeOf = (script: ScriptText, span: Span): Span => sourceRange(script.map, span);
 
 const BACKSLASH_WIDTH = 1;
 const LINE_BREAK = "\n";
@@ -184,12 +178,12 @@ export function joinedWords(text: string, words: readonly LexedWord[]): Expanded
 
 /**
  * A piece of a text that a command writes: the value of a word, the Source at a span as it is,
- * or one character that the command writes itself, placed at `at`.
+ * or one character that the command writes itself for the Source at `span` (printf's `\n`).
  */
 export type WrittenPiece =
   | { readonly kind: "word"; readonly word: LexedWord }
   | { readonly kind: "copy"; readonly span: Span }
-  | { readonly kind: "char"; readonly char: string; readonly at: number };
+  | { readonly kind: "char"; readonly char: string; readonly span: Span };
 
 /** The text that some pieces make, each word's expansions holes of it (`printf`'s output). */
 export function writtenText(
@@ -204,7 +198,7 @@ export function writtenText(
     } else if (piece.kind === "copy") {
       expanding.builder.copy(piece.span.start, piece.span.end);
     } else {
-      expanding.builder.write(piece.char, piece.at);
+      expanding.builder.write(piece.char, piece.span.start, spanLength(piece.span));
     }
   }
   return { derived: expanding.builder.build(), holes: expanding.holes };
@@ -231,6 +225,6 @@ export function bridgedWord(script: ScriptText, word: LexedWord): ShellWord {
     return { start: placed.start, end: placed.end, value, raw };
   }
   const written = Array.from(raw, (_, index) => sourceOffset(script.map, span.start + index));
-  const start = sourceOffset(script.map, span.start);
-  return { start, end: (written.at(-1) ?? start) + 1, value, raw, written };
+  const { start, end } = sourceRange(script.map, span);
+  return { start, end, value, raw, written };
 }

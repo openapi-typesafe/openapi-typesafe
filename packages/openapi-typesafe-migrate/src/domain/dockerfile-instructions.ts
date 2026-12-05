@@ -1,6 +1,6 @@
 import { readBodies } from "./here-documents.js";
 import { openHeredocs } from "./shell-words.js";
-import type { PlacedText } from "./word-places.js";
+import { type PlacedCharacters, sliceCharacters } from "./source/embedded-script.js";
 
 /**
  * The instructions of a Dockerfile as Docker's parser reads them, before any instruction reads its
@@ -50,7 +50,7 @@ export function escapeCharacter(text: string): string {
  */
 export interface DockerInstruction {
   readonly keyword: string;
-  readonly text: PlacedText;
+  readonly text: PlacedCharacters;
   readonly isTriggered: boolean;
 }
 
@@ -91,18 +91,20 @@ function continuationAt(
 interface TextBuilder {
   text: string;
   readonly offsets: number[];
+  readonly ends: number[];
 }
 
 function append(builder: TextBuilder, text: string, start: number, end: number): void {
   builder.text += text.slice(start, end);
   for (let at = start; at < end; at++) {
     builder.offsets.push(at);
+    builder.ends.push(at + 1);
   }
 }
 
 /** The instruction that starts at line `first`, and the index of the line after it. */
 function instructionAt(text: string, lines: readonly Line[], first: number, escapeMark: string) {
-  const builder: TextBuilder = { text: "", offsets: [] };
+  const builder: TextBuilder = { text: "", offsets: [], ends: [] };
   let index = first;
   for (;;) {
     const line = lines[index] as Line;
@@ -139,11 +141,11 @@ const keywordOf = (text: string): string =>
  * An instruction read, its text without the `ONBUILD` that holds it. The keyword is put in upper
  * case in the text too, of the same length, so a shell-form `run npx …` reads as `RUN npx …`.
  */
-function instructionOf(keyword: string, { text, offsets }: TextBuilder): DockerInstruction {
-  const start = triggerLength(text);
-  const rest = text.slice(start);
-  const upper = rest.replace(KEYWORD_RE, (written) => written.toUpperCase());
-  return { keyword, text: { text: upper, offsets: offsets.slice(start) }, isTriggered: start > 0 };
+function instructionOf(keyword: string, built: TextBuilder): DockerInstruction {
+  const start = triggerLength(built.text);
+  const rest = sliceCharacters(built, start);
+  const upper = rest.text.replace(KEYWORD_RE, (written) => written.toUpperCase());
+  return { keyword, text: { ...rest, text: upper }, isTriggered: start > 0 };
 }
 
 /** Adds the here-document bodies that an instruction opens; the index of the line after them. */
