@@ -277,8 +277,8 @@ step 4 or 5.
 - The gate of command files (`mayNameGenerator`) also lets in a file that holds one half of the
   generator's name and a backslash, since a JSON or YAML escape decodes to the name
   (`openapi-\u0074ypescript`). It stays linear. A name with an escape in each half is a known
-  miss; so are shell-level escapes that the shell decodes itself (`$'\x74'`, printf `\x74`),
-  which the tool does not decode.
+  miss. Shell-level escapes (`$'\x74'`, printf `\x74`) are decoded since the step 3 review
+  follow-ups below.
 - Known misses kept from rc.16, with their reason: a name that a just expression builds by
   `+` concatenation (`{{ "openapi-" + "typescript" }}`) or that only an interpolation's value
   completes. Just computes such values; the tool reads each literal as written, as rc.16 did.
@@ -419,6 +419,25 @@ the miss until step 4. The per-level value chain (`.aN: [*aN-1, echo N]`) stays 
 since each value given carries its whole key path: an expected growth failure until step 5
 (DocumentPath as parent-linked places everywhere), measured at 1.5, 3.5 and 14.9 s for 4k, 8k
 and 16k levels.
+
+**Step 3, closing review follow-ups.** Silences that rc.16 had too, closed before step 4 goes on:
+
+- **The file gate is exact.** A command file is read when it holds a half of the generator's
+  name and any completer anywhere (`\`, `$`, `{`, a quote, a backquote): two linear passes, no
+  window. A close (`}`, `)`) needs no entry, since each construct that completes a name opens
+  with one of these. A name split so that no half is written anywhere (`A=openapi`,
+  `"$A-$B"`) is not let in: the same limit as an escape in each half.
+- **Known values compose.** A program word made of expansions is read with each expansion that
+  the script sets by exactly one definition to plain text filled with that text, and the others
+  as any text (`A=openapi-; B=typescript; npx "$A$B"`). When the result can be the generator,
+  the word gets a step, never a rename. A word that expands one variable as a whole stays with
+  the variable rules.
+- **printf and `echo -e` escapes are decoded as bash 5 decodes them** (`backslash-escapes.ts`,
+  `escaped-texts.ts`): a printf format's `\NNN`, `\xHH`, `\uHHHH`, `\"`, `\?`, `\'`, and the
+  text of `echo -e` and `%b` with `\0NNN` and a `\c` that ends the output. The decoded text is
+  read as the second shell reads it; an expansion of the first shell keeps its place as a hole.
+  An escape that writes a NUL or a character outside the basic plane leaves the text unread.
+- **A NUL ends `$'…'`.** Bash keeps C strings, so `$'openapi-typescript\0junk'` is the name.
 
 **Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
 `shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by

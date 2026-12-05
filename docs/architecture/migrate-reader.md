@@ -488,11 +488,14 @@ The canonical decisions of the step:
   `set script-interpreter`) and a shebang. A just `[script]` recipe of a shell is read whole,
   as a shell shebang recipe is.
 - **Names the shell completes.** The command-file gate (`mayNameGenerator`) lets a file in
-  that holds one half of the generator's name with a completer (a `$`, a brace or parenthesis,
-  a quote, a backquote, a `\`) within a fixed reach on the side of the other half: linear in
-  the text. A program word whose text holds a half of the name and can still spell it once its
-  expansions are filled (`openapi-$KIND`, `${A}typescript`; a glob match) gets a step. The
-  pieces of `$'…'` are decoded as bash decodes them (`shell-lexer/ansi-c.ts`).
+  that holds one half of the generator's name and a completer (a `$`, a `{`, a quote, a
+  backquote, a `\`) anywhere: two linear passes. A program word whose text holds a half of the
+  name and can still spell it once its expansions are filled (`openapi-$KIND`,
+  `${A}typescript`; a glob match) gets a step, and so does one whose expansions the script sets
+  to one plain value each that spells it (`A=openapi-; B=typescript; "$A$B"`). The pieces of
+  `$'…'` are decoded as bash decodes them, cut at a NUL (`shell-lexer/ansi-c.ts`), and so are
+  the escapes of a printf format and of `echo -e` and `%b` text before the second shell reads
+  it (`backslash-escapes.ts`, `escaped-texts.ts`).
 - **Windows paths.** A program with a Windows suffix (`.cmd`, `.exe`, `.ps1`) or written as a
   Windows path (`node_modules\.bin\openapi-typescript`) is read as cmd.exe reads it. A word in
   no program role that is a Windows path is read both ways, as bash and as cmd.exe would read
@@ -524,7 +527,8 @@ Known misses outside the fuzz grammar, each with its reason:
 
 - A generator name with an escape in each half of it (`\x6fpenapi\x2d\x74ypescript`): the
   command-file gate (`mayNameGenerator`) needs one half as written, to stay a linear check.
-- printf `\x74`: the tool does not decode printf's hex escapes, as rc.16 did not.
+- A name split so that no half of it is written anywhere (`A=openapi`, then `"$A-$B"`): the
+  gate needs one half as written, as for an escape in each half.
 - A name that a just expression builds (`{{ "openapi-" + "typescript" }}`) or that an
   interpolation's value completes: just computes it, and each literal is read as written, as
   in rc.16.
