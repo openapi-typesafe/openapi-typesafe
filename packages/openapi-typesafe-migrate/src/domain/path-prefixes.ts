@@ -1,4 +1,4 @@
-import type { DocumentPath } from "./config-tree.js";
+import { type DocumentPath, type DocumentPlace, placeLookup } from "./config-tree.js";
 
 /**
  * Entries keyed by a document key path, looked up along the prefixes of another path: what a
@@ -12,25 +12,48 @@ interface PrefixNode<T> {
 }
 
 export interface PathPrefixes<T> {
-  /** The entries at each prefix of `path`, from the top, up to `length` keys, in order added. */
-  readonly along: (path: DocumentPath, length: number) => T[];
-  /** The last entry added at the longest prefix of `path` of at most `length` keys with one. */
-  readonly nearest: (path: DocumentPath, length: number) => { readonly entry: T } | undefined;
+  /**
+   * The entries at the path of `place` and at each prefix of it, from the top, in the order
+   * added. A place is looked up once by its parents, so it costs the entries it gets.
+   */
+  readonly alongPlace: (place: DocumentPlace) => T[];
+  /**
+   * The last entry added at the longest prefix of the path of `place` above it, by its parents:
+   * each place is looked up once, so the values of a deep chain cost no square work.
+   */
+  readonly nearestAbove: (place: DocumentPlace) => { readonly entry: T } | undefined;
+}
+
+/** The prefix nodes with entries at a place and above it, the nearest first. */
+interface HeldNodes<T> {
+  readonly node: PrefixNode<T>;
+  readonly above: HeldNodes<T> | undefined;
+}
+
+/** What a place finds: its prefix node, if the entries have one, and the nodes that hold it. */
+interface PlaceLookup<T> {
+  readonly node: PrefixNode<T> | undefined;
+  readonly held: HeldNodes<T> | undefined;
 }
 
 const emptyNode = <T>(): PrefixNode<T> => ({ entries: [], below: new Map() });
 
-/** The prefix nodes of `path` that hold a node, from the top, up to `length` keys. */
-function nodesAlong<T>(top: PrefixNode<T>, path: DocumentPath, length: number): PrefixNode<T>[] {
-  const nodes = [top];
-  for (let index = 0; index < Math.min(length, path.length); index += 1) {
-    const next = nodes.at(-1)?.below.get(path[index] as string | number);
-    if (next === undefined) {
-      break;
-    }
-    nodes.push(next);
+/** The lookup of a place: its prefix node, and that node on top of the nodes above if it holds entries. */
+function lookUpAt<T>(
+  node: PrefixNode<T> | undefined,
+  above: HeldNodes<T> | undefined,
+): PlaceLookup<T> {
+  const isHolding = node !== undefined && node.entries.length > 0;
+  return { node, held: isHolding ? { node, above } : above };
+}
+
+/** The entries of held nodes, from the top. */
+function heldEntries<T>(held: HeldNodes<T> | undefined): T[] {
+  const nodes: PrefixNode<T>[] = [];
+  for (let at = held; at !== undefined; at = at.above) {
+    nodes.push(at.node);
   }
-  return nodes;
+  return nodes.reverse().flatMap((node) => node.entries);
 }
 
 /** The entries of `pairs`, each at its path, in the order given. */
@@ -45,11 +68,17 @@ export function pathPrefixes<T>(pairs: Iterable<readonly [DocumentPath, T]>): Pa
     }
     node.entries.push(entry);
   }
+  const lookUp = placeLookup<PlaceLookup<T>>(lookUpAt(top, undefined), (above, place) =>
+    lookUpAt(above.node?.below.get(place.key), above.held),
+  );
+  // An entry may be undefined itself (a working directory known only to the run): a held node
+  // always has one, so its last entry is the answer whatever its value.
+  const nearestAt = (place: DocumentPlace) => {
+    const held = lookUp(place).held;
+    return held === undefined ? undefined : { entry: held.node.entries.at(-1) as T };
+  };
   return {
-    along: (path, length) => nodesAlong(top, path, length).flatMap((node) => node.entries),
-    nearest: (path, length) => {
-      const node = nodesAlong(top, path, length).findLast((found) => found.entries.length > 0);
-      return node === undefined ? undefined : { entry: node.entries.at(-1) as T };
-    },
+    nearestAbove: (place) => (place.parent === undefined ? undefined : nearestAt(place.parent)),
+    alongPlace: (place) => heldEntries(lookUp(place).held),
   };
 }

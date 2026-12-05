@@ -42,14 +42,14 @@ export function workflowDirectories(strings: readonly DocumentString[]): Workflo
   // A value with an expression (`${{ inputs.dir }}`) is known only to the run.
   const directoryOf = (value: string): PathNode | undefined =>
     value.includes(EXPRESSION_OPEN) ? undefined : paths.resolve(value, workspace);
-  const values = strings.filter(({ path }) => path.at(-1) === WORKING_DIRECTORY_KEY);
+  const values = strings.filter(({ place }) => place.key === WORKING_DIRECTORY_KEY);
   // A step's own value and a default are of different maps (a step, a job or the workflow),
   // as no map of a valid workflow has both, so no order between them is needed.
   const byScope = pathPrefixes(
     values.map((value) => [scopeOf(value), directoryOf(value.value)] as const),
   );
   const of = (value: DocumentString): PathNode | undefined => {
-    const found = byScope.nearest(value.path, value.path.length - 1);
+    const found = byScope.nearestAbove(value.place);
     return found === undefined ? workspace : found.entry;
   };
   return { paths, of };

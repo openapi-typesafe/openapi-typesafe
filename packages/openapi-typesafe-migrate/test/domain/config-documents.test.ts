@@ -48,8 +48,8 @@ describe("document places", () => {
     expect(keyAbove(placeOf(path), levels)).toBe(key);
   });
 
-  it("a place keeps the first four keys of its path", () => {
-    expect(placeOf(["a", 0, "b", 1, "c", 2]).head).toEqual(["a", 0, "b", 1]);
+  it("a place keeps the first keys of its path", () => {
+    expect(placeOf(["a", 0, "b", 1, "c", 2]).head).toEqual(["a", 0, "b", 1, "c"]);
     expect(placeOf(["a", 0]).head).toEqual(["a", 0]);
   });
 

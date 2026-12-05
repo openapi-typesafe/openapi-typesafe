@@ -1,4 +1,4 @@
-import type { DocumentString } from "./config-documents.js";
+import { type DocumentString, keyAbove } from "./config-documents.js";
 import { asGitlabExpressions, gitlabInterpolations } from "./gitlab-interpolations.js";
 import type { Span } from "./source/span.js";
 import { EXPRESSION_OPEN, mapExpressions } from "./workflow-expressions.js";
@@ -30,13 +30,14 @@ const DEFAULT_KEY = "default";
 const INPUTS_KEY = "inputs";
 const PARAMETERS_KEY = "parameters";
 const SPEC_KEY = "spec";
-/** `spec.inputs.NAME.default`: the parts of a GitLab input default's path. */
-const SPEC_INPUT_DEPTH = 4;
-const PATH_TAIL: readonly number[] = [-1, -2, -3];
+/** `spec.inputs.NAME.default`: the levels from a GitLab input default up to `spec`. */
+const SPEC_LEVELS = 3;
+/** The last parts of a value's path, by levels up: its own key, its owner's and the one above. */
+const PATH_TAIL: readonly number[] = [0, 1, 2];
 
 /** The name of a `KEY.NAME.default` value under `key`, or undefined. */
 function defaultUnder(key: string, value: DocumentString | undefined): string | undefined {
-  const [last, name, owner] = PATH_TAIL.map((at) => value?.path.at(at));
+  const [last, name, owner] = PATH_TAIL.map((levels) => value && keyAbove(value.place, levels));
   return last === DEFAULT_KEY && owner === key && typeof name === "string" ? name : undefined;
 }
 
@@ -60,7 +61,11 @@ export const GITHUB_INPUTS: YamlParameters = {
 export const GITLAB_INPUTS: YamlParameters = {
   defaultOf: (strings, index) => {
     const value = strings[index];
-    const isSpec = value?.path.length === SPEC_INPUT_DEPTH && value.path[0] === SPEC_KEY;
+    // `spec` is the top key: nothing is above it.
+    const isSpec =
+      value !== undefined &&
+      keyAbove(value.place, SPEC_LEVELS) === SPEC_KEY &&
+      keyAbove(value.place, SPEC_LEVELS + 1) === undefined;
     return isSpec ? defaultUnder(INPUTS_KEY, value) : undefined;
   },
   asExpressions: asGitlabExpressions,
@@ -96,7 +101,8 @@ const AZURE_PARAMETERS_RE = /(?<![\w.-])parameters(?=\.|\[)/g;
 /** Azure Pipelines template `parameters`: a list of `- name: … / default: …` items. */
 export const AZURE_PARAMETERS: YamlParameters = {
   defaultOf: (strings, index) => {
-    const [last, item, owner] = PATH_TAIL.map((at) => strings[index]?.path.at(at));
+    const value = strings[index];
+    const [last, item, owner] = PATH_TAIL.map((levels) => value && keyAbove(value.place, levels));
     const isDefault = last === DEFAULT_KEY && typeof item === "number" && owner === PARAMETERS_KEY;
     return isDefault ? itemName(strings, index) : undefined;
   },

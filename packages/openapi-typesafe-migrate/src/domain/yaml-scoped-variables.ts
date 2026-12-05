@@ -28,7 +28,8 @@ export interface VariableSources {
   readonly inputs: ReadonlyMap<string, string>;
   readonly references: VariableReferences;
   /** The variables at a path with the matrix of its job (matrix-holes.ts). */
-  readonly withMatrix: (variables: FileVariables, path: DocumentPath) => FileVariables;
+  /** The variables with the matrix of the job of a value, found by the first keys of its path. */
+  readonly withMatrix: (variables: FileVariables, head: DocumentPath) => FileVariables;
 }
 
 /** A variable map's value, with where it is set and the part of the file it reaches. */
@@ -74,12 +75,12 @@ export function scopedVariables({
   const idOf = groupIds<ScopedDefinition>();
   const bySet = new Map<string, FileVariables>();
   return (value) => {
-    const groups = reachingGroups(byScope, value.path);
+    const groups = reachingGroups(byScope, value.place);
     const key = groups.map(idOf).join(",");
     const reaching = groups.flatMap((group) => group.definitions);
     const variables =
       bySet.get(key) ?? withInputDefaults(shellVariables(reaching, PARSED_COMMAND_READER), inputs);
     bySet.set(key, variables);
-    return withMatrix(variables, value.path);
+    return withMatrix(variables, value.place.head);
   };
 }

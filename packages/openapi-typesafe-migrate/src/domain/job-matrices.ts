@@ -1,10 +1,12 @@
 import {
   type DocumentAliasUse,
   type DocumentPath,
+  type DocumentPlace,
   type DocumentString,
   type DocumentValue,
   isAliasUse,
   isDocumentString,
+  placeLookup,
 } from "./config-documents.js";
 
 /**
@@ -19,6 +21,11 @@ import {
 export type JobMatrix = (key: string) => readonly string[];
 
 /** Where a CI file kind writes the matrix of a job, and what one of its strings gives. */
+/**
+ * Where a job and its matrix are, by the first keys of a path: `jobOf`, `isMatrixPath` and
+ * `isAliasPath` read at most `HEAD_KEYS` keys (config-tree.ts), so a value's `head` serves
+ * as its path, at the same cost at any depth.
+ */
 export interface MatrixLayout {
   /** The keys of the path to a matrix, which decide the class of an alias of one. */
   readonly keys: readonly string[];
@@ -48,9 +55,28 @@ interface PlaceNode {
 
 const placeNode = (): PlaceNode => ({ children: new Map() });
 
+/** The regions that hold a place: of the place itself and of the places above it. */
+interface HeldRegions {
+  readonly region: DocumentValue[];
+  readonly above: HeldRegions | undefined;
+}
+
+/** A place in the tree of given places, and the regions that hold it. */
+interface RegionLookup {
+  readonly node: PlaceNode | undefined;
+  readonly held: HeldRegions | undefined;
+}
+
+const regionBelow = (above: RegionLookup, place: DocumentPlace): RegionLookup => {
+  const node = above.node?.children.get(place.key);
+  const region = node?.region;
+  return { node, held: region === undefined ? above.held : { region, above: above.held } };
+};
+
 /**
  * The values at and below each place where an alias gives its node, in document order. A value
- * walks the tree of those places along its path, so it costs the depth of the places, no more.
+ * finds the regions that hold it from its place (`placeLookup`), so it costs the regions above
+ * it, not the depth of its path.
  */
 function givenRegions(values: readonly DocumentValue[]): Map<string, DocumentValue[]> {
   const root = placeNode();
@@ -65,13 +91,12 @@ function givenRegions(values: readonly DocumentValue[]): Map<string, DocumentVal
     node.region ??= [];
     regions.set(JSON.stringify(value.given), node.region);
   }
+  const top = root.region === undefined ? undefined : { region: root.region, above: undefined };
+  const lookUp = placeLookup<RegionLookup>({ node: root, held: top }, regionBelow);
   for (const value of values) {
-    let node: PlaceNode | undefined = root;
-    // The node itself too: a scalar's value is at the place where it is given.
-    for (let at = 0; node !== undefined; at++) {
-      node.region?.push(value);
-      node =
-        at < value.path.length ? node.children.get(value.path[at] as string | number) : undefined;
+    // The place itself too: a scalar's value is at the place where it is given.
+    for (let held = lookUp(value.place).held; held !== undefined; held = held.above) {
+      held.region.push(value);
     }
   }
   return regions;
@@ -142,10 +167,11 @@ export function jobMatrices(
   };
   const pairsOfAlias = aliasPairs(givenRegions(values), layout);
   for (const value of values) {
-    const job = layout.jobOf(value.path);
-    if (job !== undefined && isAliasUse(value) && layout.isAliasPath(value.path)) {
+    const { head } = value.place;
+    const job = layout.jobOf(head);
+    if (job !== undefined && isAliasUse(value) && layout.isAliasPath(head)) {
       add(job, pairsOfAlias(value));
-    } else if (job !== undefined && isDocumentString(value) && layout.isMatrixPath(value.path)) {
+    } else if (job !== undefined && isDocumentString(value) && layout.isMatrixPath(head)) {
       const written = own.get(job) ?? [];
       if (!own.has(job)) {
         own.set(job, written);

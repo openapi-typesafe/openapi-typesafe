@@ -1,5 +1,5 @@
 import { type Locate, type ShellTextFindings, textFindings } from "./command-migration.js";
-import type { DocumentPath, DocumentString } from "./config-documents.js";
+import { type DocumentPath, type DocumentString, keyAbove, pathOf } from "./config-documents.js";
 import { otherProgramFindings } from "./other-programs.js";
 import { pathPrefixes } from "./path-prefixes.js";
 import { commandLineWords, isCommandLineShell } from "./program-shells.js";
@@ -52,13 +52,15 @@ function executorShells(shells: readonly DocumentString[]): ReadonlyMap<string, 
   );
 }
 
-/** The path of the job that a CircleCI `executor` value belongs to, or undefined. */
-function executorJob({ path }: DocumentString): DocumentPath | undefined {
-  if (path.at(-1) === EXECUTOR_KEY) {
-    return path.slice(0, -1);
-  }
-  const isNamed = path.at(-1) === EXECUTOR_NAME_KEY && path.at(-2) === EXECUTOR_KEY;
-  return isNamed ? path.slice(0, -2) : undefined;
+/**
+ * The path of the job that a CircleCI `executor` value belongs to, or undefined. It reads the
+ * keys of the place and builds a path only for an executor, as it looks at every value.
+ */
+function executorJob({ place }: DocumentString): DocumentPath | undefined {
+  const isNamed = keyAbove(place, 0) === EXECUTOR_NAME_KEY && keyAbove(place, 1) === EXECUTOR_KEY;
+  const job =
+    keyAbove(place, 0) === EXECUTOR_KEY ? place.parent : isNamed ? place.parent?.parent : undefined;
+  return job === undefined ? undefined : pathOf(job);
 }
 
 /**
@@ -89,7 +91,7 @@ export function stepShells(strings: readonly DocumentString[]): StepShellOf {
     ...ordered.map((value): [DocumentPath, string] => [scopeOf(value), value.value]),
   ]);
   return (value) => {
-    const shell = byScope.nearest(value.path, value.path.length - 1)?.entry;
+    const shell = byScope.nearestAbove(value.place)?.entry;
     return shell === undefined || isCommandLineShell(commandLineWords(shell)) ? undefined : shell;
   };
 }

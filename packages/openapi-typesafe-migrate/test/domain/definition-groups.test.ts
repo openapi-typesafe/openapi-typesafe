@@ -12,6 +12,9 @@ import {
   reachingGroups,
 } from "../../src/domain/definition-groups.js";
 
+const placeOf = (path: DocumentPath): DocumentPlace =>
+  path.reduce<DocumentPlace>(placeBelow, TOP_PLACE);
+
 /** A definition named by its path, reaching `scope`, written at `start`. */
 const definition = (
   path: DocumentPath,
@@ -28,7 +31,7 @@ const definition = (
 const link = (path: DocumentPath, given: DocumentPath, start: number): DocumentAliasUse => ({
   kind: "alias",
   path,
-  place: path.reduce<DocumentPlace>(placeBelow, TOP_PLACE),
+  place: placeOf(path),
   anchor: given,
   given,
   start,
@@ -41,7 +44,7 @@ function reachingNames(
   links: readonly DocumentAliasUse[],
   path: DocumentPath,
 ): string[] {
-  const groups = reachingGroups(definitionGroups(definitions, links), path);
+  const groups = reachingGroups(definitionGroups(definitions, links), placeOf(path));
   return groups.flatMap((group) => group.definitions.map((found) => found.name));
 }
 
@@ -78,7 +81,7 @@ describe("definitionGroups and reachingGroups", () => {
     const merged = definition([".d", "variables", "GEN"], [], 0);
     const links = [1, 2, 3].map((job) => link([`job${job}`, "<<"], [".d"], job * 10));
 
-    const groups = definitionGroups([merged], links).along([], 0);
+    const groups = definitionGroups([merged], links).alongPlace(TOP_PLACE);
 
     expect(groups.map((group) => group.position)).toEqual([0, 10]);
   });

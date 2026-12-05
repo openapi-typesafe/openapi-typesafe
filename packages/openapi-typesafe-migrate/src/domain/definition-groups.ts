@@ -1,4 +1,4 @@
-import type { DocumentAliasUse, DocumentPath } from "./config-documents.js";
+import type { DocumentAliasUse, DocumentPath, DocumentPlace } from "./config-documents.js";
 import { type PathPrefixes, pathPrefixes } from "./path-prefixes.js";
 
 /**
@@ -119,10 +119,10 @@ export function definitionGroups<T extends PlacedDefinition>(
   return pathPrefixes(groups.map((group) => [group.scope, group] as const));
 }
 
-/** The groups that reach a value at `path`: those of each scope its path starts with. */
+/** The groups that reach a value at `place`: those of each scope its path starts with. */
 export function reachingGroups<T>(
   byScope: PathPrefixes<DefinitionGroup<T>>,
-  path: DocumentPath,
+  place: DocumentPlace,
 ): DefinitionGroup<T>[] {
-  return byScope.along(path, path.length).sort((first, second) => first.position - second.position);
+  return byScope.alongPlace(place).sort((first, second) => first.position - second.position);
 }

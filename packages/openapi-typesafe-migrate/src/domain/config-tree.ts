@@ -174,8 +174,11 @@ export interface DocumentPlace {
   readonly head: DocumentPath;
 }
 
-/** How many keys from the top a place keeps (`head`): the includes read up to three. */
-const HEAD_KEYS = 4;
+/**
+ * How many keys from the top a place keeps (`head`): the includes read up to three, the matrix
+ * layouts up to five (job-matrices.ts). A head shorter than this is the whole path.
+ */
+export const HEAD_KEYS = 5;
 
 /** The top of a document; its key is no part of any path. */
 export const TOP_PLACE: DocumentPlace = { key: "", head: [] };
@@ -218,6 +221,31 @@ export function placedValue<T extends object>(value: T, place: DocumentPlace): T
       path ??= pathOf(place);
       return path;
     },
+  };
+}
+
+/**
+ * A lookup of a value for each place, made from its parent's value (`below`), or `atTop` for
+ * the top. Each place is looked up once: the parents of a place not known yet are walked up to a
+ * known one, then looked up from the top down, so a deep chain of places costs no square work.
+ */
+export function placeLookup<V>(
+  atTop: V,
+  below: (above: V, place: DocumentPlace) => V,
+): (place: DocumentPlace) => V {
+  const known = new Map<DocumentPlace, V>();
+  return (place) => {
+    const pending: DocumentPlace[] = [];
+    let at: DocumentPlace | undefined = place;
+    for (; at?.parent !== undefined && !known.has(at); at = at.parent) {
+      pending.push(at);
+    }
+    let value = at === undefined || at.parent === undefined ? atTop : (known.get(at) as V);
+    for (const next of pending.reverse()) {
+      value = below(value, next);
+      known.set(next, value);
+    }
+    return value;
   };
 }
 
