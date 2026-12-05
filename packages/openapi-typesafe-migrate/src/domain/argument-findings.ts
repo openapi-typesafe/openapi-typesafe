@@ -23,7 +23,7 @@ export interface Finding {
   readonly manualStep?: ManualStep;
   /**
    * Where the word that the step names is written, from its first character to after its last:
-   * a reader that masks expansions names it by the text of the file there (written-step-words.ts).
+   * the step names it by the text of the file there (written-step-words.ts).
    */
   readonly wordSpan?: WordSpan;
 }

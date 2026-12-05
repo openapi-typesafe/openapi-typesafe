@@ -1,17 +1,7 @@
-import {
-  BACKSLASH,
-  PARAMETER_OPEN,
-  parameterExpansionEnd,
-  type ShellWord,
-  substitutionEnd,
-} from "../shell-word-parts.js";
+import { rawStructure } from "../raw-word-structure.js";
+import { OPENER, type StructureIndex } from "../shell-lexer/structure-index.js";
+import type { ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
-import {
-  arithmeticEnd,
-  OLD_ARITHMETIC_OPEN,
-  oldArithmeticClose,
-  processSubstitutionEnd,
-} from "../substitution-scan.js";
 
 /**
  * The places in a Source that name a variable, a function or a file: every word of the text is
@@ -29,8 +19,6 @@ const DIGIT_RE = /\d/;
 /** A path: the text between blanks, operators, quotes and `=` (`F=g.sh` names `g.sh`). */
 const PATH_RE = /[^\s;&|<>()'"`=]+/g;
 const PATH_SEPARATOR = "/";
-const SINGLE_QUOTE = "'";
-const DOUBLE_QUOTE = '"';
 
 /** The places of each of `names` in `source`, as names. */
 export function nameOccurrences(source: string, names: ReadonlySet<string>): Map<string, number[]> {
@@ -75,37 +63,91 @@ export function plainParts(word: ShellWord): Span[] {
   }
   const { raw } = word;
   const parts: Span[] = [];
-  let [from, index, isDouble] = [0, 0, false];
-  while (index < raw.length) {
-    const skipped = evaluatedSpan(raw, index, isDouble);
-    if (skipped !== undefined) {
-      parts.push({ start: word.start + from, end: word.start + skipped.start });
-      [from, index] = [skipped.end, skipped.end];
-    } else {
-      isDouble = raw[index] === DOUBLE_QUOTE ? !isDouble : isDouble;
-      index = plainStep(raw, index, isDouble);
-    }
+  let from = 0;
+  for (const skipped of evaluatedSpans(raw)) {
+    parts.push({ start: word.start + from, end: word.start + skipped.start });
+    from = skipped.end;
   }
   parts.push({ start: word.start + from, end: word.start + raw.length });
   return parts;
 }
 
 /**
- * The span of the text at `index` that the shell evaluates as more than text: a substitution,
- * arithmetic (which evaluates a variable named in it as an expression, recursively), the
- * evaluated part of a parameter expansion, or a process substitution.
+ * The spans of a raw word that the shell evaluates as more than text, in order: a substitution
+ * (also of a process), arithmetic (which evaluates a variable named in it as an expression,
+ * recursively), the evaluated part of a parameter expansion, or an old arithmetic `$[…]`, which
+ * the lexer reads as text. One walk over the structure index: the word of an expansion that
+ * evaluates no part of itself is walked on, so what it holds is found too.
  */
-function evaluatedSpan(raw: string, index: number, isDouble: boolean): Span | undefined {
-  const end = substitutionEnd(raw, index) ?? arithmeticEnd(raw, index);
-  if (end !== undefined) {
-    return { start: index, end };
+function evaluatedSpans(raw: string): Span[] {
+  const index = rawStructure(raw);
+  const spans: Span[] = [];
+  for (let at = 0; at < raw.length; ) {
+    const evaluated = evaluatedAt(raw, index, at);
+    if (evaluated !== undefined) {
+      spans.push(evaluated);
+    }
+    at = evaluated?.end ?? nextPlace(raw, index, at);
   }
-  const evaluated = expansionEvaluatedSpan(raw, index);
-  if (evaluated !== undefined) {
-    return evaluated;
+  return spans;
+}
+
+/** The evaluated span that starts at `at`, or undefined. */
+function evaluatedAt(raw: string, index: StructureIndex, at: number): Span | undefined {
+  const kind = index.kindAt(at);
+  if (EVALUATED.has(kind)) {
+    return { start: at, end: index.endAt(at) };
   }
-  const processEndAt = processEnd(raw, index, isDouble);
-  return processEndAt === undefined ? undefined : { start: index, end: processEndAt };
+  if (kind === OPENER.PARAM && raw.startsWith(PARAMETER_OPEN, at)) {
+    return expansionEvaluatedSpan(raw, { start: at, end: index.endAt(at) });
+  }
+  const isOldArithmetic = kind === OPENER.NONE && raw.startsWith(OLD_ARITHMETIC_OPEN, at);
+  return isOldArithmetic
+    ? { start: at, end: oldArithmeticClose(raw, at) ?? raw.length }
+    : undefined;
+}
+
+/** The place after `at` to look at: past a quote of literal text, a hole or an escape. */
+function nextPlace(raw: string, index: StructureIndex, at: number): number {
+  if (SKIPPED.has(index.kindAt(at))) {
+    return index.endAt(at);
+  }
+  return raw[at] === BACKSLASH ? at + ESCAPE_WIDTH : at + 1;
+}
+
+/** The pieces that the shell evaluates whole. */
+const EVALUATED: ReadonlySet<number> = new Set([
+  OPENER.SUBST,
+  OPENER.ARITH,
+  OPENER.BACKQUOTE,
+  OPENER.PROCESS_SUBST,
+]);
+/** The pieces whose text is literal: no substitution in them runs. */
+const SKIPPED: ReadonlySet<number> = new Set([
+  OPENER.SINGLE_QUOTE,
+  OPENER.ANSI_C_QUOTE,
+  OPENER.HOLE,
+]);
+const BACKSLASH = "\\";
+const ESCAPE_WIDTH = 2;
+const PARAMETER_OPEN = "${";
+const OLD_ARITHMETIC_OPEN = "$[";
+const BRACKET_OPEN = "[";
+const BRACKET_CLOSE = "]";
+
+/**
+ * The index after the `]` that closes the old arithmetic `$[` at `start`, or undefined when the
+ * text closes none: a word of `$[ x ]` split at its blanks (bash reads it whole).
+ */
+function oldArithmeticClose(text: string, start: number): number | undefined {
+  let depth = 0;
+  for (let index = start + 1; index < text.length; index++) {
+    depth += text[index] === BRACKET_OPEN ? 1 : text[index] === BRACKET_CLOSE ? -1 : 0;
+    if (depth === 0) {
+      return index + 1;
+    }
+  }
+  return undefined;
 }
 
 /**
@@ -117,11 +159,7 @@ function evaluatedSpan(raw: string, index: number, isDouble: boolean): Span | un
  * A subscript of an associative array is no arithmetic, but the tool does not know the kind of
  * an array, so it counts as one.
  */
-function expansionEvaluatedSpan(raw: string, index: number): Span | undefined {
-  if (!raw.startsWith(PARAMETER_OPEN, index)) {
-    return undefined;
-  }
-  const end = parameterExpansionEnd(raw, index) ?? raw.length;
+function expansionEvaluatedSpan(raw: string, { start: index, end }: Span): Span | undefined {
   const whole = { start: index, end };
   const head = index + PARAMETER_OPEN.length;
   const name = nameEnd(raw, SPECIAL_PARAMETERS.has(raw[head] ?? "") ? head + 1 : head);
@@ -193,22 +231,6 @@ function opensArithmetic(word: ShellWord): boolean {
 export function beforeOpenArithmetic(words: readonly ShellWord[]): readonly ShellWord[] {
   const open = words.findIndex(opensArithmetic);
   return open === -1 ? words : words.slice(0, open);
-}
-
-/** The end of a process substitution at `index` (`<(…)`), a command, not a file name. */
-const processEnd = (raw: string, index: number, isDouble: boolean): number | undefined =>
-  isDouble ? undefined : processSubstitutionEnd(raw, index);
-
-/** The index after the character at `index`, or after a single-quoted part or an escape. */
-function plainStep(raw: string, index: number, isDouble: boolean): number {
-  if (raw[index] === BACKSLASH) {
-    return index + 2;
-  }
-  if (raw[index] === SINGLE_QUOTE && !isDouble) {
-    const close = raw.indexOf(SINGLE_QUOTE, index + 1);
-    return close === -1 ? raw.length : close + 1;
-  }
-  return index + 1;
 }
 
 /** Spans sorted and merged, which say in log time whether one holds a place. */

@@ -1,3 +1,4 @@
+import type { Span } from "./source/span.js";
 /**
  * GitHub Actions expressions in shell text (`${{ inputs.gen || 'npx openapi-typescript' }}`).
  * The runner puts the value of an expression into the script before the shell runs, so a string
@@ -33,6 +34,20 @@ export function expressionEnd(text: string, start: number): number | undefined {
     index = close === -1 ? text.length : close + 1;
   }
   return undefined;
+}
+
+/** The `${{ }}` expressions of a text that close, in order: every CI tool fills them. */
+export function expressionSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  for (let open = text.indexOf(EXPRESSION_OPEN); open !== -1; ) {
+    const end = expressionEnd(text, open);
+    if (end === undefined) {
+      break;
+    }
+    spans.push({ start: open, end });
+    open = text.indexOf(EXPRESSION_OPEN, end);
+  }
+  return spans;
 }
 
 const INDEX_OPEN = "[";

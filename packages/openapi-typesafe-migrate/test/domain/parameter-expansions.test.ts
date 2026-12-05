@@ -33,6 +33,15 @@ describe("wordExpansions", () => {
   it("wordExpansions reads nothing of an expansion without its closing brace", () => {
     expect(wordExpansions(dollar("@{A:-x"))).toEqual([]);
   });
+
+  it("wordExpansions reads a CI expression in the word whole, and an expansion in a substitution", () => {
+    const found = wordExpansions(dollar("@{A-@{{ inputs.gen }}} $(echo @{B:=y}) '@{C:=z}'"));
+
+    expect(found.map(({ name, text }) => [name, text])).toEqual([
+      ["A", dollar("@{{ inputs.gen }}")],
+      ["B", "y"],
+    ]);
+  });
 });
 
 describe("wholeWordExpansion", () => {

@@ -13,7 +13,7 @@ import {
   sliceCharacters,
 } from "./source/embedded-script.js";
 import type { Span } from "./source/span.js";
-import { EXPRESSION_OPEN, expressionEnd, expressionLiterals } from "./workflow-expressions.js";
+import { expressionLiterals, expressionSpans } from "./workflow-expressions.js";
 import {
   readReferences,
   toolReferenceSpans,
@@ -187,20 +187,6 @@ export function toolCharacters(
 ): PlacedCharacters {
   const decoded = scalarCharacters(text, scalar);
   return references?.environment.hasDollarEscapes === true ? composeRead(decoded).placed : decoded;
-}
-
-/** The `${{ }}` expressions of a text that close: every CI tool fills them. */
-function expressionSpans(text: string): Span[] {
-  const spans: Span[] = [];
-  for (let open = text.indexOf(EXPRESSION_OPEN); open !== NOT_FOUND; ) {
-    const end = expressionEnd(text, open);
-    if (end === undefined) {
-      break;
-    }
-    spans.push({ start: open, end });
-    open = text.indexOf(EXPRESSION_OPEN, end);
-  }
-  return spans;
 }
 
 /** Holes sorted by start, without one that starts inside an earlier one. */

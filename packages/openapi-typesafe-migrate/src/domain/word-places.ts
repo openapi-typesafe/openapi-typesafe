@@ -1,5 +1,7 @@
+import { unquotedParts } from "./shell-invocations/script-text.js";
+import { lexShell, wordsOf } from "./shell-lexer/shell-lexer.js";
 import type { ShellWord } from "./shell-word-parts.js";
-import { unquotedText } from "./unquoted-text.js";
+import { sourceOffset } from "./source/source-map.js";
 
 /**
  * Where the words of a text read again as a command line are written. A shell reads the value
@@ -44,8 +46,13 @@ export function rawText(word: ShellWord, from: number, text: string): PlacedText
  * each character that the quotes and escapes keep is written.
  */
 export function unquotedRawText(word: ShellWord, from: number): PlacedText {
-  const { value, offsets } = unquotedText(word.raw.slice(from));
-  return { text: value, offsets: offsets.map((index) => writtenOffset(word, from + index)) };
+  const [lexed] = wordsOf(lexShell({ text: word.raw }).tokens);
+  if (lexed === undefined) {
+    return rawText(word, from, word.raw.slice(from));
+  }
+  const { text, map } = unquotedParts(word.raw, lexed.parts, from);
+  const offsets = Array.from(text, (_, index) => writtenOffset(word, sourceOffset(map, index)));
+  return { text, offsets };
 }
 
 /** A word read from a placed text, placed in the file. */
