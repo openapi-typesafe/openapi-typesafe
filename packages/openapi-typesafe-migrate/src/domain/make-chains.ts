@@ -24,6 +24,59 @@ export interface MakeChain {
   readonly isProtected: boolean;
 }
 
+/**
+ * A value that `+=` makes: the value it appends to, and its own text last. The parts are listed
+ * only when they are read, and then once, so many `+=` to one variable do not copy its growing
+ * list at each append (the work would grow with the square of the appends).
+ */
+class AppendedChain implements MakeChain {
+  #segments: readonly MakeSegment[] | undefined;
+  #key: string | undefined;
+
+  readonly previous: MakeChain;
+  readonly last: MakeSegment;
+  readonly isProtected: boolean;
+
+  constructor(previous: MakeChain, last: MakeSegment, isProtected: boolean) {
+    this.previous = previous;
+    this.last = last;
+    this.isProtected = isProtected;
+  }
+
+  get segments(): readonly MakeSegment[] {
+    if (this.#segments === undefined) {
+      // A loop, not a call per part: a chain is as long as the appends to one variable.
+      const lasts: MakeSegment[] = [];
+      let chain: MakeChain = this;
+      for (; chain instanceof AppendedChain; chain = chain.previous) {
+        lasts.push(chain.last);
+      }
+      this.#segments = [...chain.segments, ...lasts.reverse()];
+    }
+    return this.#segments;
+  }
+
+  /** The key of the parts, built on the key of the value it appends to. */
+  get partsKey(): string {
+    this.#key ??= `${partsKeyOf(this.previous)},${segmentKey(this.last)}`;
+    return this.#key;
+  }
+}
+
+const segmentKey = (segment: MakeSegment): string =>
+  segment.kind === "piece" ? String(segment.index) : segment.kind;
+
+const partsKeyOf = (chain: MakeChain): string =>
+  chain instanceof AppendedChain ? chain.partsKey : chain.segments.map(segmentKey).join(",");
+
+/** The last part of a value, read without listing its parts. */
+export const lastSegment = (chain: MakeChain): MakeSegment | undefined =>
+  chain instanceof AppendedChain ? chain.last : chain.segments.at(-1);
+
+/** The value that `+=` appended to, to make `chain`; undefined for a value set otherwise. */
+export const previousOf = (chain: MakeChain): MakeChain | undefined =>
+  chain instanceof AppendedChain ? chain.previous : undefined;
+
 export type MakeAlternatives = readonly MakeChain[];
 export type MakeState = ReadonlyMap<string, MakeAlternatives>;
 
@@ -60,7 +113,7 @@ export function appliedChain(
   const piece: MakeSegment = { kind: "piece", index };
   switch (assignment.operator) {
     case APPEND:
-      return [{ segments: [...chain.segments, piece], isProtected }];
+      return [new AppendedChain(chain, piece, isProtected)];
     case CONDITIONAL:
       return chain === UNSET_CHAIN ? [{ segments: [piece], isProtected }, chain] : [chain];
     case SHELL:
@@ -70,13 +123,21 @@ export function appliedChain(
   }
 }
 
-export const uniqueChains = (chains: readonly MakeChain[]): MakeChain[] => [
-  ...new Map(chains.map((chain) => [JSON.stringify(chain), chain])).values(),
-];
+/**
+ * The values, each once by its parts. One value is unique as it is: its key is not built, so a
+ * long chain of `+=` to one variable is never listed to be compared.
+ */
+export function uniqueChains(chains: readonly MakeChain[]): MakeChain[] {
+  if (chains.length <= 1) {
+    return [...chains];
+  }
+  const key = (chain: MakeChain): string => `${chain.isProtected}|${partsKeyOf(chain)}`;
+  return [...new Map(chains.map((chain) => [key(chain), chain])).values()];
+}
 
 /** Whether a value ends with the text of the assignment at `index`. */
-export function endsWith({ segments }: MakeChain, index: number): boolean {
-  const last = segments.at(-1);
+export function endsWith(chain: MakeChain, index: number): boolean {
+  const last = lastSegment(chain);
   return last?.kind === "piece" && last.index === index;
 }
 

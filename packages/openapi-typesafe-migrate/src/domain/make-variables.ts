@@ -7,12 +7,17 @@ import {
   alternativesProgramOf,
   chainCommands,
   chainProgram,
-  hasWords,
   isComputed,
   lookupAt,
   type MakeReading,
   referencedName,
 } from "./make-programs.js";
+import {
+  type FirstWords,
+  firstWordsBefore,
+  firstWordsOf,
+  supersededValues,
+} from "./make-superseded-values.js";
 import type { ShellCommand, ShellWord } from "./shell-words.js";
 import { SPLIT_COMMAND_READER } from "./shell-words.js";
 import type { ValueProgram, VariableProgram } from "./variable-programs.js";
@@ -103,6 +108,7 @@ export function makefileVariables(reading: MakeReading): FileVariables {
  * generator itself, `GEN += npx openapi-typescript`).
  */
 type ChainReading =
+  | { readonly kind: "superseded"; readonly isPart: boolean }
   | { readonly kind: "outside" }
   | {
       readonly kind: "commands";
@@ -111,13 +117,16 @@ type ChainReading =
       readonly isPart: boolean;
     };
 
-function chainReading(chain: MakeChain, index: number, reading: MakeReading): ChainReading {
+function chainReading(chain: MakeChain, index: number, context: ReadingContext): ChainReading {
+  const { reading } = context;
   const own = reading.pieces.get(index) ?? [];
-  const before = chain.segments.slice(0, -1);
-  const first = before.find((segment) => hasWords(segment, reading.pieces));
+  const first = firstWordsBefore(context.firstWords, chain);
   const isAfterOutside = first !== undefined && first.kind !== "piece";
   if (isAfterOutside && !isOwnGeneratorCommand("after-outside", own[0])) {
     return { kind: "outside" };
+  }
+  if (context.superseded.has(chain)) {
+    return { kind: "superseded", isPart: first?.kind === "piece" };
   }
   const assignment = reading.assignments[index];
   const deferred =
@@ -140,6 +149,13 @@ export interface AssignmentReadings {
   readonly parts: readonly number[];
 }
 
+/** What the assignments of a Makefile are read with: the values a later `+=` replaces too. */
+interface ReadingContext {
+  readonly reading: MakeReading;
+  readonly superseded: ReadonlySet<MakeChain>;
+  readonly firstWords: FirstWords;
+}
+
 /** The text of an assignment as arguments of a program that may be another one. */
 function appendedToOther(index: number, reading: MakeReading): AppendedValue {
   const words = reading.words.get(index) ?? [];
@@ -154,25 +170,33 @@ function appendedToOther(index: number, reading: MakeReading): AppendedValue {
  * ends no value (a `!=` command, which make runs where it reads it, or a plain assignment that
  * an override leaves) is read as the command it is.
  */
-function assignmentReading(index: number, reading: MakeReading): AssignmentReadings {
+function assignmentReading(index: number, context: ReadingContext): AssignmentReadings {
+  const { reading } = context;
   const own = reading.pieces.get(index) ?? [];
   const chains = reading.values.ending(index);
   if (chains.length === 0) {
     return { commands: own, appended: [], parts: [] };
   }
-  const readings = chains.map((chain) => chainReading(chain, index, reading));
-  const joined = readings.flatMap((found) => (found.kind === "commands" ? [found] : []));
+  const readings = chains.map((chain) => chainReading(chain, index, context));
+  const read = readings.filter(({ kind }) => kind !== "superseded");
+  const joined = read.flatMap((found) => (found.kind === "commands" ? [found] : []));
   const programs = new Set(joined.map(({ program }) => program));
-  if (joined.length < readings.length || programs.size > 1) {
+  if (joined.length < read.length || programs.size > 1) {
     return { commands: [], appended: [appendedToOther(index, reading)], parts: [index] };
   }
   const commands = joined.flatMap((found) => found.commands);
-  return { commands, appended: [], parts: joined.some(({ isPart }) => isPart) ? [index] : [] };
+  const isPart = readings.some((found) => found.kind !== "outside" && found.isPart);
+  return { commands, appended: [], parts: isPart ? [index] : [] };
 }
 
 /** How the text of every assignment of a Makefile is read. */
 export function assignmentReadings(reading: MakeReading): AssignmentReadings {
-  const all = reading.assignments.map((_, index) => assignmentReading(index, reading));
+  const context: ReadingContext = {
+    reading,
+    superseded: supersededValues(reading),
+    firstWords: firstWordsOf(reading),
+  };
+  const all = reading.assignments.map((_, index) => assignmentReading(index, context));
   return {
     commands: all.flatMap(({ commands }) => commands),
     appended: all.flatMap(({ appended }) => appended),

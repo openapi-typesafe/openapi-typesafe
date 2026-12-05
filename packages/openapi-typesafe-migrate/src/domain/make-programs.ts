@@ -4,7 +4,7 @@ import type { MakeAlternatives, MakeChain, MakeSegment } from "./make-chains.js"
 import type { MakeAssignment, MakeLines } from "./make-lines.js";
 import type { MakeTargets } from "./make-rules.js";
 import type { MakeValues } from "./make-values.js";
-import type { ShellCommand } from "./shell-words.js";
+import type { ShellCommand, ShellWord } from "./shell-words.js";
 import {
   alternativesProgram,
   type ValueProgram,
@@ -71,16 +71,21 @@ export function joinedCommands(
   segments: readonly MakeSegment[],
   { pieces, words }: Pick<MakeReading, "pieces" | "words">,
 ): ShellCommand[] {
+  // A command of a piece stays the same object while nothing joins it (callers know commands by
+  // identity); the last one is copied once when a part joins it, then grows in place: a copy per
+  // part would cost the square of the parts.
   const joined: ShellCommand[] = [];
+  let growing: ShellWord[] | undefined;
   for (const segment of segments) {
-    const last = joined.at(-1);
     if (segment.kind !== "piece") {
       continue;
     }
-    if (last === undefined) {
+    if (joined.length === 0) {
       joined.push(...(pieces.get(segment.index) ?? []));
     } else {
-      joined[joined.length - 1] = [...last, ...(words.get(segment.index) ?? [])];
+      growing ??= [...(joined.at(-1) as ShellCommand)];
+      growing.push(...(words.get(segment.index) ?? []));
+      joined[joined.length - 1] = growing;
     }
   }
   return joined;

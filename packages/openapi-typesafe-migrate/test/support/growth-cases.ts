@@ -91,6 +91,17 @@ function migrateGeneratorMakefile(size: number): number {
   return migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES).manualSteps.length;
 }
 
+/** Many `+=` to one variable: its value is joined once, not again at each append. */
+function appendToOneVariable(size: number): number {
+  const text = lines(
+    "GEN = npx openapi-typescript",
+    ...numbered(size, (index) => `GEN += --x${index}`),
+    "gen:",
+    `\t${use("GEN")} a.yaml -it`,
+  );
+  return migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES).manualSteps.length;
+}
+
 /** A Makefile that sets one variable many times: each value is found in a growing history. */
 function migrateOneVariable(size: number): number {
   const text = lines(
@@ -355,6 +366,7 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   },
   "assignments before a generator command": { base: 500, run: migrateGeneratorMakefile },
   "assignments to one variable": { base: 1000, run: migrateOneVariable, isCurved: true },
+  "appends to one variable": { base: 500, run: appendToOneVariable },
   "reads of one variable after each of its assignments": {
     base: 1000,
     run: readOneVariableAtEachAssignment,
