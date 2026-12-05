@@ -110,19 +110,36 @@ function goalVerdict(run: MakeRun, goal: readonly string[], readOutput: string):
 }
 
 /** What make says about the generator for the Makefile at `query.path`. */
-export function makeVerdict(query: MakeQuery): MakeVerdict {
+export const makeVerdict = (query: MakeQuery): MakeVerdict =>
+  withMakeRun(query, (run) => {
+    const text = { ...query.project.files, ...query.project.unlisted }[query.path] ?? "";
+    const goals = [[], ...targetsOf(run, text).map((goal) => [goal])];
+    const readOutput = readOutputOf(run);
+    const verdicts = goals.map((goal) => goalVerdict(run, goal, readOutput));
+    const ranked: readonly MakeVerdict[] = ["runs", "unknown", "does not run"];
+    return ranked.find((verdict) => verdicts.includes(verdict)) ?? "does not run";
+  });
+
+/**
+ * Whether make crashes on a signal of its own while it reads the Makefile (GNU make 4.4.1 on
+ * macOS overflows its stack on a file that includes itself: exit 139). Make answers nothing
+ * there, so its "unknown" says nothing of the tool's decision.
+ */
+export const makeCrashes = (query: MakeQuery): boolean =>
+  withMakeRun(query, (run) => {
+    const result = runMake(run, ["-n", "-s", READ_ONLY_RULE, READ_ONLY_GOAL]);
+    return result.signal !== null;
+  });
+
+/** Runs `read` on the project of `query` in a fresh folder, with a clean home folder. */
+function withMakeRun<T>(query: MakeQuery, read: (run: MakeRun) => T): T {
   const { project, path } = query;
   const root = folderWith({ ...project.files, ...project.unlisted });
   const home = folderWith({});
   const env = environmentOf(query, home);
   const run = { make: query.make, folder: join(root, dirname(path)), file: basename(path), env };
   try {
-    const text = { ...project.files, ...project.unlisted }[path] ?? "";
-    const goals = [[], ...targetsOf(run, text).map((goal) => [goal])];
-    const readOutput = readOutputOf(run);
-    const verdicts = goals.map((goal) => goalVerdict(run, goal, readOutput));
-    const ranked: readonly MakeVerdict[] = ["runs", "unknown", "does not run"];
-    return ranked.find((verdict) => verdicts.includes(verdict)) ?? "does not run";
+    return read(run);
   } finally {
     rmSync(root, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });

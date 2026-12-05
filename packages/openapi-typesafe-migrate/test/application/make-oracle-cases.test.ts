@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { fixtureChanges, type Project, recordedProjects } from "../support/decision-changes.js";
 import { makeFor } from "../support/gnu-make.js";
 import { explainDecisionChange } from "../support/intended-differences.js";
-import { makeVerdict } from "../support/make-generator-oracle.js";
+import { makeCrashes, makeVerdict } from "../support/make-generator-oracle.js";
 import {
   MAKE_ENVIRONMENT_GAPS,
   MAKE_FALSE_POSITIVES,
@@ -157,10 +157,14 @@ describe("the fixture Makefile changes, as GNU make sorts them", () => {
       (change) => change.new === "renamed" && explainDecisionChange(change).startsWith("ADR-"),
     );
 
+    // A make that crashes on the file (a signal: GNU make 4.4.1 on macOS on a self-include)
+    // answers nothing, so its "unknown" is accepted there and only there.
     const verdicts = renames.map((change) => {
       const project = projects[change.index];
-      const verdict = project && makeVerdict({ make, project, path: change.path });
-      return `${change.index} ${change.path}: ${verdict}`;
+      const query = project && { make, project, path: change.path };
+      const verdict = query && makeVerdict(query);
+      const isAnswered = verdict !== "unknown" || (query !== undefined && !makeCrashes(query));
+      return `${change.index} ${change.path}: ${isAnswered ? verdict : "runs"}`;
     });
 
     expect(renames.length).toBeGreaterThan(0);
