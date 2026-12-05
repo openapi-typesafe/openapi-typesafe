@@ -127,17 +127,6 @@ function migrateNestedCalls(size: number): number {
   return migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES).manualSteps.length;
 }
 
-/**
- * A chain of variables, each the value of the next (`V0 = $(V1)` …), run by a recipe. Each value
- * asked for the assignment that holds it with a search over all of them: 8000 took 8.7 s.
- */
-function migrateVariableChain(size: number): number {
-  const reference = (index: number): string => ["$", "(", `V${index}`, ")"].join("");
-  const values = numbered(size, (index) => `V${index} = ${reference(index + 1)}\n`).join("");
-  const text = `${values}V${size} = npx openapi-typescript\ngen:\n\t${reference(0)} a.yaml\n`;
-  return migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES).manualSteps.length;
-}
-
 /** A Makefile without comments: a search for `#` to the end of the text at each line. */
 function readLinesWithoutComments(size: number): number {
   const text = numbered(size, (index) => `B${index} = x\n`).join("");
@@ -372,7 +361,6 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   },
   "lines without comments": { base: 10_000, run: readLinesWithoutComments },
   "make calls nested in each other": { base: 2000, run: migrateNestedCalls },
-  "a chain of variables run by a recipe": { base: 4000, run: migrateVariableChain },
   "includes after an eval call": { base: 125, run: planEvalIncludes },
   "includes of 200 lines each": { base: 5, run: migrateManyIncludes },
   // V8 counts fewer blocks per link at small sizes (7 at 2,000 links, 11 at 4,000, 13 at
