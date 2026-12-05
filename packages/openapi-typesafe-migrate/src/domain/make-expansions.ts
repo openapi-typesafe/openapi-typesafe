@@ -144,13 +144,16 @@ export function functionArguments(text: string, name: string, offset = 0): Funct
  * The functions whose value is one of their arguments, by the first argument that can be it:
  * `$(if COND,THEN,ELSE)` gives THEN or ELSE, `$(or A,B)` the first that is not empty, `$(and A,B)`
  * the last. `$(strip TEXT)` gives its one argument (commas included) with the blanks between
- * words made one, which the shell splits the same way. Any other function (`$(shell …)`,
- * `$(subst …)`) computes a new text.
+ * words made one, which the shell splits the same way. `$(foreach VAR,LIST,TEXT)` gives TEXT once
+ * per item, so TEXT is a command line where it is written, as each copy is. The command of
+ * `$(shell …)` is a script of its own (command-reads.ts); any other function (`$(call …)`,
+ * `$(subst …)`) computes a new text: its template is a value read where it is set.
  */
 const VALUE_ARGUMENTS: ReadonlyMap<string, number> = new Map([
   ["if", 1],
   ["or", 0],
   ["and", 0],
+  ["foreach", 2],
 ]);
 const WHOLE_TEXT_FUNCTIONS: ReadonlySet<string> = new Set(["strip"]);
 /**
@@ -161,6 +164,8 @@ const FUNCTION_HEAD_PATTERN = "\\$[({]([a-z]+(?:-[a-z]+)*)[ \\t]+";
 const FUNCTION_HEAD_RE = new RegExp(`^${FUNCTION_HEAD_PATTERN}`);
 /** The function whose argument make reads as Makefile text (make-evaluations.ts). */
 export const EVAL = "eval";
+/** The function whose argument make runs in a shell: an embedded script (command-reads.ts). */
+export const SHELL_FUNCTION = "shell";
 const OPENING: ReadonlySet<string> = new Set(["(", "{"]);
 const CLOSINGS: ReadonlySet<string> = new Set([")", "}"]);
 
@@ -198,10 +203,26 @@ function valueArguments(text: string, { start, end }: Expansion): Argument[] {
   return first === undefined ? [] : callArguments(text, argumentStart, end - 1).slice(first);
 }
 
+/**
+ * The arguments of an expansion that the tool reads: the value arguments, and the command of
+ * `$(shell …)`, whose script holds calls of its own.
+ */
+function readArguments(text: string, expansion: Expansion): Argument[] {
+  const head = FUNCTION_HEAD_RE.exec(text.slice(expansion.start, expansion.end));
+  if (head?.[1] !== SHELL_FUNCTION) {
+    return valueArguments(text, expansion);
+  }
+  const start = expansion.start + head[0].length;
+  return [{ text: text.slice(start, expansion.end - 1), start }];
+}
+
 /** Whether an expansion calls a function whose value the tool does not read. */
 function isUnreadCall(text: string, { start, end }: Expansion): boolean {
   const name = FUNCTION_HEAD_RE.exec(text.slice(start, end))?.[1];
-  const isRead = VALUE_ARGUMENTS.has(name ?? "") || WHOLE_TEXT_FUNCTIONS.has(name ?? "");
+  const isRead =
+    VALUE_ARGUMENTS.has(name ?? "") ||
+    WHOLE_TEXT_FUNCTIONS.has(name ?? "") ||
+    name === SHELL_FUNCTION;
   return name !== undefined && !isRead;
 }
 
@@ -233,7 +254,7 @@ function unreadCalls(text: string, offset = 0, depth = 0): UnreadCall[] {
       return [call];
     }
     const own = isUnreadCall(text, expansion) ? [call] : [];
-    const nested = valueArguments(text, expansion).flatMap((argument) =>
+    const nested = readArguments(text, expansion).flatMap((argument) =>
       unreadCalls(argument.text, offset + argument.start, depth + 1),
     );
     return [...own, ...nested];

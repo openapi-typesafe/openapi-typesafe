@@ -6,9 +6,11 @@ import { type CalledMakefiles, makeCallAppends } from "./make-calls.js";
 import { overExpandedEscapes, withExpandedEscapes } from "./make-eval-escapes.js";
 import {
   type FunctionCall,
+  functionArguments,
   functionCommands,
   maskExpansions,
   oldNameCalls,
+  SHELL_FUNCTION,
   type UnreadCall,
   unreadCallSteps,
 } from "./make-expansions.js";
@@ -17,7 +19,9 @@ import type { MakefileSource } from "./make-includes.js";
 import type { MakeAssignment } from "./make-lines.js";
 import type { MakeReading } from "./make-programs.js";
 import { itemsByRead, type ReadItems } from "./make-read-items.js";
+import { appendedReads, commandReads, shellCallReads } from "./make-scripts/command-reads.js";
 import type { MakeEvaluation } from "./make-scripts/evaluated-text.js";
+import { type MakeText, makeText } from "./make-scripts/make-text.js";
 import { recipeReads } from "./make-scripts/makefile-scripts.js";
 import { scriptCommands, scriptsByRead } from "./make-scripts/recipe-places.js";
 import type { OffsetIn, SourceRead } from "./make-source-reads.js";
@@ -25,6 +29,7 @@ import { makeValues, replacesCommandLine } from "./make-values.js";
 import {
   assignmentReadings,
   exportedProgram,
+  type MakeWordVariables,
   makefileVariables,
   makeWordVariables,
 } from "./make-variables.js";
@@ -204,6 +209,9 @@ export interface JoinedMakefile {
    * in their place. Commands in make functions and evaluated text on a recipe line are not.
    */
   readonly recipeCommands: ReadonlySet<ShellCommand>;
+  /** The joined text with its make references as holes, for the reads of make text. */
+  readonly make: MakeText;
+  readonly words: MakeWordVariables;
 }
 
 /** The Makefile at the project path `file`, read from its `source` (make-includes.ts). */
@@ -226,10 +234,12 @@ export function joinedMakefile(
   const variables = makefileVariables(reading);
   const words = makeWordVariables(reading);
   const scripts = recipeReads(source.text, reading.lines, words, reading.evaluation);
-  const scriptsOf = scriptsByRead(scripts, source.readAt);
+  const make = makeText(source.text);
+  const shells = shellCallReads(make, functionArguments(reading.plain, SHELL_FUNCTION), words);
+  const scriptsOf = scriptsByRead([...scripts, ...shells], source.readAt);
   const inValues = new Set([...reading.pieces.values()].flat());
   const recipeCommands = scriptCommands(scripts, reading.commands, inValues);
-  return { reading, source, ...items, variables, itemsOf, scriptsOf, recipeCommands };
+  return { reading, source, ...items, variables, itemsOf, scriptsOf, recipeCommands, make, words };
 }
 
 /** One read of the migrated file in a joined Makefile: where its text is, and its path. */
@@ -290,8 +300,12 @@ export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFin
   const locate = placeLocator(place);
   const own = joined.itemsOf(place.read.id);
   const commands = own.commands.filter((words) => !joined.recipeCommands.has(words));
-  const scripts = embeddedFindings(joined.source.text, joined.scriptsOf(place.read.id), locate);
-  const findings = [...splitFindings(joined, own, commands, locate), ...scripts];
+  const reads = [
+    ...joined.scriptsOf(place.read.id),
+    ...commandReads(joined.make, commands, joined.words),
+    ...appendedReads(joined.make, own.appended, joined.words),
+  ];
+  const findings = embeddedFindings(joined.source.text, reads, locate);
   return {
     findings: findings.map((found) => placedIn(found, place.read.offsetIn)),
     unread: unreadCallSteps(own.unreadCalls, locate),

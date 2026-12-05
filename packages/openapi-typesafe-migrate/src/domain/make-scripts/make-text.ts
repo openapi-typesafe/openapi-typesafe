@@ -26,6 +26,8 @@ export interface MakeText {
   readonly holes: readonly SourceHole[];
   /** The hole that starts at each offset, for the walk over a range. */
   readonly holeAt: ReadonlyMap<number, SourceHole>;
+  /** Where the reference that each opener starts closes, by the opener's offset. */
+  readonly closes: ReadonlyMap<number, number>;
 }
 
 /** The end of the reference whose `$` is at `at`, or undefined when it is no reference. */
@@ -68,7 +70,38 @@ export function makeText(text: string, opaque: readonly SourceHole[] = []): Make
     }
     at = text.indexOf(DOLLAR, end ?? (text[at + 1] === DOLLAR ? at + 2 : at + 1));
   }
-  return { text, holes, holeAt: new Map(holes.map((hole) => [hole.span.start, hole])) };
+  return { text, holes, holeAt: holesByStart(holes), closes };
+}
+
+const holesByStart = (holes: readonly SourceHole[]): Map<number, SourceHole> =>
+  new Map(holes.map((hole) => [hole.span.start, hole]));
+
+/** The references of one range of a make text, outermost from its start, ending in it. */
+function rangeHoles(make: MakeText, range: Span): SourceHole[] {
+  const { text, closes } = make;
+  const holes: SourceHole[] = [];
+  let at = text.indexOf(DOLLAR, range.start);
+  while (at !== -1 && at < range.end) {
+    const isEscape = text[at + 1] === DOLLAR;
+    const end = isEscape ? undefined : referenceEnd(text, at, closes);
+    if (end !== undefined && end <= range.end) {
+      holes.push({ kind: MAKE_HOLE, span: { start: at, end } });
+    }
+    at = text.indexOf(DOLLAR, end ?? (isEscape ? at + 2 : at + 1));
+  }
+  return holes;
+}
+
+/**
+ * The make text of some ranges of `make`, each read from its own start: a range inside a call
+ * (an argument of `$(if …)`, the command of `$(shell …)`) has the references in it as holes of
+ * its own, which the whole text hides inside the call's hole. The ranges must not overlap.
+ */
+export function rangesMakeText(make: MakeText, ranges: readonly Span[]): MakeText {
+  const holes = ranges
+    .flatMap((range) => rangeHoles(make, range))
+    .sort((left, right) => left.span.start - right.span.start);
+  return { text: make.text, holes, holeAt: holesByStart(holes), closes: make.closes };
 }
 
 /**

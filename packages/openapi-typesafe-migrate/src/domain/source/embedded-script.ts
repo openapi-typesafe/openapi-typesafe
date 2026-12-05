@@ -78,6 +78,7 @@ export class EmbeddedScriptBuilder {
   private readonly sourceHoles: readonly SourceHole[];
   private readonly holes: Hole[] = [];
   private nextHole = 0;
+  private copiedUpTo = 0;
 
   /** `holes` are the holes of the Source, in order; `start` places an empty text. */
   constructor(source: string, start: number, holes: readonly SourceHole[] = []) {
@@ -85,10 +86,15 @@ export class EmbeddedScriptBuilder {
     this.sourceHoles = holes;
   }
 
-  /** Appends the Source from `start` to `end`, with the holes inside it; pieces go in order. */
+  /**
+   * Appends the Source from `start` to `end`, with the holes inside it. Pieces may go back in the
+   * Source (a make value joined from assignments in another order); the map keeps each run.
+   */
   copy(start: number, end: number): void {
     const from = this.builder.length;
-    this.nextHole = firstHoleFrom(this.sourceHoles, start, this.nextHole);
+    const isBack = start < this.copiedUpTo;
+    this.copiedUpTo = end;
+    this.nextHole = firstHoleFrom(this.sourceHoles, start, isBack ? 0 : this.nextHole);
     let hole = this.sourceHoles[this.nextHole];
     while (hole !== undefined && hole.span.end <= end) {
       const at = from + hole.span.start - start;

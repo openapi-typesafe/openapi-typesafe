@@ -49,7 +49,7 @@ interface PlacedMakeText {
  * is told from the shell's `$(…)` (written `$$(…)`) only there, and in the text eval reads the
  * file's `$$(GEN)` is the reference `$(GEN)`. `map` maps the run that holds the word.
  */
-function placedVariables(
+export function placedVariables(
   words: MakeWordVariables,
   map: SourceMap,
   make: PlacedMakeText,
