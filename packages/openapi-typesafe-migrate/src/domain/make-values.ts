@@ -12,6 +12,7 @@ import {
   UNSET_VALUE,
   uniqueChains,
 } from "./make-chains.js";
+import type { IncludeCycle } from "./make-include-cycles.js";
 import type { MakeAssignment, MakeConditional } from "./make-lines.js";
 import { type MakeTargets, ruleTargetName, targetMatches } from "./make-rules.js";
 import { type MakePlace, MakeValueHistory } from "./make-value-history.js";
@@ -39,7 +40,8 @@ interface ReadFile {
 type MakeEvent =
   | { readonly start: number; readonly conditional: MakeConditional }
   | { readonly start: number; readonly index: number }
-  | { readonly start: number; readonly include: true };
+  | { readonly start: number; readonly include: true }
+  | { readonly start: number; readonly cycle: IncludeCycle };
 
 /**
  * Apply an assignment for all targets to the history. One for some targets leaves it, and so
@@ -77,7 +79,24 @@ const fileEvents = (file: MakeFile): MakeEvent[] =>
     ...file.conditionals.map((conditional) => ({ start: conditional.start, conditional })),
     ...file.assignments.map((assignment, index) => ({ start: assignment.start, index })),
     ...file.unreadIncludes.map(({ start }) => ({ start, include: true as const })),
+    ...(file.cycles ?? []).map((cycle) => ({ start: cycle.start, cycle })),
   ].sort((left, right) => left.start - right.start);
+
+/**
+ * Make the variables `names` uncertain from now on: each keeps a value the tool does not follow
+ * besides its own, also after a later assignment (an include cycle, make-include-cycles.ts).
+ */
+function addUncertain(
+  history: MakeValueHistory,
+  names: Iterable<string>,
+  uncertain: Set<string>,
+): void {
+  for (const name of names) {
+    uncertain.add(name);
+    const now = history.valuesAt(name, history.place());
+    history.set(name, uniqueChains([...now, COMPUTED_CHAIN]));
+  }
+}
 
 /** Read the assignments for all targets in order, through the conditional blocks. */
 function readFile(file: MakeFile, initial: MakeState): ReadFile {
@@ -85,11 +104,14 @@ function readFile(file: MakeFile, initial: MakeState): ReadFile {
   const places = new Map<number, MakePlace>();
   const endings = new Map<number, MakeChain[]>();
   const conditional = new Set<number>();
+  const uncertain = new Set<string>();
   for (const event of fileEvents(file)) {
     if ("conditional" in event) {
       history.addConditional(event.conditional);
     } else if ("include" in event) {
       history.addUnreadInclude();
+    } else if ("cycle" in event) {
+      addUncertain(history, event.cycle.names, uncertain);
     } else {
       const { index } = event;
       const place = history.place();
@@ -99,6 +121,11 @@ function readFile(file: MakeFile, initial: MakeState): ReadFile {
       }
       const assignment = file.assignments[index] as MakeAssignment;
       applyAssignment(history, { assignment, index, place }, endings);
+      addUncertain(
+        history,
+        [assignment.name].filter((name) => uncertain.has(name)),
+        uncertain,
+      );
     }
   }
   history.closeAll();
@@ -123,6 +150,8 @@ export interface MakeFile {
   readonly conditionals: readonly MakeConditional[];
   /** The `include` lines whose files the tool cannot read. */
   readonly unreadIncludes: readonly { readonly start: number }[];
+  /** The include cycles that make follows: their variables are uncertain from there on. */
+  readonly cycles?: readonly IncludeCycle[];
   readonly targets: MakeTargets;
 }
 

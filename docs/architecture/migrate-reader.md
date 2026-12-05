@@ -144,6 +144,9 @@ classDiagram
    conditionals, `define`, `include` and `.ONESHELL`. Make text is a list of `Literal`,
    `DollarEscape`, `Ref` and `Call` parts. `$(eval …)` is expanded, then parsed again with a
    SourceMap. The existing value history, include closure, remade files and wildcard handling stay.
+   An include cycle (a file included again while it is read, directly or through a glob) makes
+   every variable that a file of the cycle assigns uncertain from that include on, for good: a
+   use of it is a step, never a rename (ADR-048 item 6, `make-include-cycles.ts`).
 4. **Front-ends.** One per format. A front-end only returns `EmbeddedScript[]`. The Dockerfile and
    compose exec forms return words that are already split. Ignored files go through the same lexer
    in a make-text dialect, so they follow the same word rules as listed files.

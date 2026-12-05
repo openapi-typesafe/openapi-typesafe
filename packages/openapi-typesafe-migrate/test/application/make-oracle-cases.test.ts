@@ -56,19 +56,6 @@ const CONTROLS = [
   ],
 ] as const;
 
-/**
- * The files GNU make crashes on (a signal, no answer), each with its reason. Make has no answer
- * there, so the tool decides by its reader (ADR-015).
- */
-const KNOWN_MAKE_CRASHES: ReadonlyMap<string, string> = new Map([
-  [
-    "404 Makefile",
-    "mk/a.mk and mk/b.mk include themselves: GNU make 4.4.1 reads them until its stack " +
-      "overflows (exit 139 on macOS)",
-  ],
-]);
-const ADR_015 = "ADR-015";
-
 const projects = recordedProjects();
 const changes = fixtureChanges(projects).filter((change) => MAKEFILE_RE.test(change.path));
 const listed = (keys: ReadonlySet<string>) =>
@@ -174,16 +161,16 @@ describe("the fixture Makefile changes, as GNU make sorts them", () => {
       const key = `${change.index} ${change.path}`;
       const project = projects[change.index];
       const verdict = project && makeVerdict({ make, project, path: change.path });
-      return KNOWN_MAKE_CRASHES.has(key) ? [] : [`${key}: ${verdict}`];
+      return [`${key}: ${verdict}`];
     });
 
     expect(renames.length).toBeGreaterThan(0);
     expect(verdicts.filter((line) => !line.endsWith(": runs"))).toEqual([]);
   });
 
-  // Make answers nothing where it crashes: each such file is listed with its reason, make must
-  // crash on no other, and the tool's decision there is the reader's alone (ADR-015).
-  it("finds make crashing only on the listed files, each decided by ADR-015", (context) => {
+  // Make answers nothing where it crashes (an include cycle): the tool gives a step there, as
+  // rc.16 did, so no changed decision may stand on a file make crashes on (ADR-048 item 6).
+  it("finds make crashing on no file whose decision changed", (context) => {
     const make = makeFor(context);
 
     const crashing = changes.flatMap((change) => {
@@ -191,12 +178,8 @@ describe("the fixture Makefile changes, as GNU make sorts them", () => {
       const query = project && { make, project, path: change.path };
       return query !== undefined && makeCrashes(query) ? [`${change.index} ${change.path}`] : [];
     });
-    const listedRules = changes
-      .filter((change) => KNOWN_MAKE_CRASHES.has(`${change.index} ${change.path}`))
-      .map((change) => explainDecisionChange(change).slice(0, ADR_015.length));
 
-    expect([...new Set(crashing)].filter((key) => !KNOWN_MAKE_CRASHES.has(key))).toEqual([]);
-    expect(listedRules).toEqual([...KNOWN_MAKE_CRASHES.keys()].map(() => ADR_015));
+    expect(crashing).toEqual([]);
   });
 
   it("finds that the false positives come from the include alone", {

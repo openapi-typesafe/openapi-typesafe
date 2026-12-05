@@ -189,6 +189,11 @@ last of them, and the step table names that step.
      `>/dev/null 2>&1 | sh` do not. `<>` writes as `>` does (on the input when no number is
      given), and `{fd}>` opens a new descriptor that leaves the output alone. A descriptor of
      its own (`>&3`, `> /dev/fd/3`, `> /dev/stdin`) may lead anywhere.
+   - An include cycle that make follows (a file that includes itself, directly, through other
+     files or through a glob) makes make crash or read in an order the tool cannot prove. So
+     every variable that a file of the cycle assigns (`=`, `:=`, `+=`, `?=`, `override`) is
+     uncertain from the include that closes the cycle on, also after a later assignment, and a
+     use of it is a step, never a rename (`make-include-cycles.ts`, fixture 404).
    Every other place in the Source that names the variable, file or function is
    not proven safe, so it gives the step: `cd`, `mv` of a folder, a variable program or file
    name (`$g | sh`, `F=g.sh; sh "$F"`), `trap`, `${!n}`, `${y:=…}`, `${x%…}`, an array copy,

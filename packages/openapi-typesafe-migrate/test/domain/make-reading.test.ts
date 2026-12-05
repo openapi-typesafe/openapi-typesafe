@@ -305,7 +305,9 @@ describe("migrateMakefile and included files", () => {
     expect(result.manualSteps).toEqual([]);
   });
 
-  it("migrateMakefile reads nested includes from the folder of the Makefile, once each", () => {
+  // mk/a.mk and mk/b.mk include each other: make reads them until it crashes, so the GEN that
+  // b.mk sets is uncertain (ADR-048 item 6), and the flags after $(GEN) are a step.
+  it("migrateMakefile reads nested includes from the folder of the Makefile, a cycle uncertain", () => {
     const called = projectFiles({
       "mk/a.mk": lines("include mk/b.mk"),
       "mk/b.mk": lines("include mk/a.mk", "GEN = grep"),
@@ -315,7 +317,7 @@ describe("migrateMakefile and included files", () => {
     const result = migrated(text, called);
 
     expect(result.text).toBe(text.replace("npx openapi-typescript", "npx openapi-typesafe"));
-    expect(result.manualSteps).toEqual([]);
+    expect(result.manualSteps.map((step) => step.kind)).toEqual(["variable-not-only-generator"]);
   });
 
   it("migrateMakefile leaves the text of an included file to that file's own migration", () => {

@@ -1,5 +1,6 @@
 import { answerOf, type Search } from "./explicit-stack.js";
 import type { MakefileText } from "./make-file-lines.js";
+import { type IncludeCycle, includeCycle } from "./make-include-cycles.js";
 import { type GroupFile, isGroupOrderFree } from "./make-include-order.js";
 import { type IncludeValues, includeValues } from "./make-include-values.js";
 import { includedProjectPaths } from "./make-include-words.js";
@@ -62,6 +63,8 @@ interface SpliceContext {
   readonly passedOver: Set<string>;
   /** The included files being read, nested: one of them included again is a cycle, not read. */
   readonly open: Set<string>;
+  /** The include cycles that make follows (make-include-cycles.ts). */
+  readonly cycles: IncludeCycle[];
 }
 
 /** The joined text of the parts so far, and where the text of another file starts in it. */
@@ -105,7 +108,12 @@ function includedTexts(include: MakeInclude, context: SpliceContext) {
       context.passedOver.add(path);
       return [];
     }
-    const text = context.open.has(path) ? undefined : context.files.includedText(path);
+    if (context.open.has(path)) {
+      const textOf = (file: string) => context.files.includedText(file);
+      context.cycles.push(includeCycle(context.open, path, textOf, context.joined.text.length));
+      return [undefined];
+    }
+    const text = context.files.includedText(path);
     return [text === undefined ? undefined : { path, text }];
   });
   if (paths === undefined || found.some((one) => one === undefined)) {
@@ -167,6 +175,8 @@ export interface MakefileSource extends MakefileText {
   readonly requestedFolders: ReadonlySet<string>;
   /** Whether an include line names a file the tool does not read, or one it cannot know. */
   readonly hasUnreadInclude: boolean;
+  /** The include cycles that make follows: their variables are uncertain. */
+  readonly cycles: readonly IncludeCycle[];
 }
 
 /**
@@ -185,6 +195,7 @@ export function withIncludedFiles(
     requestedFolders: new Set(),
     ...{ unread: { hasInclude: false }, values: includeValues(), passedOver: new Set() },
     open: new Set(),
+    cycles: [],
   };
   answerOf(spliceParts(text, context, ""));
   const remade = remadeFiles(context);
@@ -216,5 +227,6 @@ function sourceOf(context: SpliceContext): MakefileSource {
     requestedPaths: context.requested,
     requestedFolders: context.requestedFolders,
     hasUnreadInclude: context.unread.hasInclude,
+    cycles: context.cycles,
   };
 }

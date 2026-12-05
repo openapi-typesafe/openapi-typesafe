@@ -124,7 +124,7 @@ function makeReading(source: MakefileSource): ReadMakefile {
   const functions = functionCommands(plain);
   const pieces = assignmentPieces(commands, assignments);
   const words = assignmentWords(pieces, assignmentPieces(functions, assignments));
-  const file = makeFile(lines);
+  const file = makeFile(lines, source.cycles);
   const values = makeValues(file);
   return {
     text,
@@ -149,7 +149,7 @@ export function commandLineReplacements(source: MakefileSource): Set<string> {
   const names = new Set(
     lines.assignments.filter(({ isOverride }) => isOverride).map(({ name }) => name),
   );
-  const file = makeFile(lines);
+  const file = makeFile(lines, source.cycles);
   return new Set([...names].filter((name) => replacesCommandLine(file, name)));
 }
 

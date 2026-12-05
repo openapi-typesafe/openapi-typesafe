@@ -402,7 +402,7 @@
 {"index":401,"decisions":[{"path":"Makefile","decision":"renamed","words":[]}]}
 {"index":402,"decisions":[{"path":"api/Makefile","decision":"reported","words":[]},{"path":"mk/a.mk","decision":"renamed","words":[]}]}
 {"index":403,"decisions":[{"path":"Makefile","decision":"reported","words":["openapi-typescript"]}]}
-{"index":404,"decisions":[{"path":"api/Makefile","decision":"reported","words":[]},{"path":"Makefile","decision":"renamed","words":["openapi-typescript"]},{"path":"mk/a.mk","decision":"reported","words":[]},{"path":"mk/b.mk","decision":"renamed","words":[]}]}
+{"index":404,"decisions":[{"path":"api/Makefile","decision":"reported","words":[]},{"path":"Makefile","decision":"reported","words":["openapi-typescript"]},{"path":"mk/a.mk","decision":"reported","words":[]},{"path":"mk/b.mk","decision":"renamed","words":[]}]}
 {"index":405,"decisions":[{"path":"Makefile","decision":"reported","words":[]},{"path":"mk/a.mk","decision":"reported","words":[]},{"path":"mk/b.mk","decision":"renamed","words":[]}]}
 {"index":406,"decisions":[{"path":"Makefile","decision":"reported","words":["openapi-typescript"]},{"path":"mk/b.mk","decision":"reported","words":[]}]}
 {"index":407,"decisions":[{"path":"Makefile","decision":"reported","words":[]},{"path":"mk/a.mk","decision":"reported","words":[]}]}

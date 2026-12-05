@@ -2,6 +2,7 @@ import { withoutMakeText } from "./make-assignments.js";
 import { evalTextPieces } from "./make-eval-pieces.js";
 import { evaluatedText } from "./make-evaluations.js";
 import type { FunctionCall } from "./make-expansions.js";
+import type { IncludeCycle } from "./make-include-cycles.js";
 import type { TextRange } from "./make-line-text.js";
 import { type MakeLines, readMakeLines } from "./make-lines.js";
 import { DEFAULT_RECIPE_PREFIX } from "./make-recipe-prefix.js";
@@ -56,9 +57,10 @@ export function allLines({ text, fileStarts }: MakefileText): AllLines {
 }
 
 /** What make reads of a Makefile's values: the lines become the input of make-values.ts. */
-export const makeFile = (lines: MakeLines): MakeFile => ({
+export const makeFile = (lines: MakeLines, cycles: readonly IncludeCycle[] = []): MakeFile => ({
   assignments: lines.assignments,
   conditionals: lines.conditionals,
   unreadIncludes: lines.includes,
+  cycles,
   targets: makeTargets(lines.rules),
 });
