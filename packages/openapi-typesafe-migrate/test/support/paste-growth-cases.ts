@@ -16,6 +16,9 @@ const DOUBLING_LEVELS = 15;
 const DEEP_DOUBLING_LEVELS = 40;
 /** As deep as a value is pasted (`MAX_PASTE_DEPTH` levels of reference below the line). */
 const CHAIN_DEPTH = 15;
+/** A command of no effect that no list of programs names (step 5 review round 4). */
+const UNLISTED = "grep -q x f ; ";
+const UNSHARED_LEVELS = 12;
 const use = (name: string): string => ["$(", name, ")"].join("");
 
 /** Values that double at each of `levels` levels, the last run on each of `size` lines. */
@@ -61,6 +64,43 @@ function chainUses(size: number): number {
   );
 }
 
+/** A value of `size` greps, which no list of programs names, run on each of `size` lines. */
+function longUnsharedUses(size: number): number {
+  const line = `\t${use("GEN")} a.yaml -it\n`;
+  return changesOf(
+    `GEN = ${UNLISTED.repeat(size)}npx openapi-typescript\ngen:\n${line.repeat(size)}`,
+  );
+}
+
+/** The same value run once in each of `size` rules. */
+function unsharedRules(size: number): number {
+  const rules = Array.from(
+    { length: size },
+    (_, index) => `t${index}:\n\t${use("GEN")} a.yaml -it\n`,
+  );
+  return changesOf(`GEN = ${UNLISTED.repeat(size)}npx openapi-typescript\n${rules.join("")}`);
+}
+
+/** Values of greps that double 12 levels, the last run on each of `size` lines. */
+function unsharedDoublingUses(size: number): number {
+  const lines = Array.from(
+    { length: UNSHARED_LEVELS },
+    (_, index) => `V${index + 1} = ${use(`V${index}`)} ; ${use(`V${index}`)}\n`,
+  );
+  const line = `\t${use(`V${UNSHARED_LEVELS}`)} a.yaml -it\n`;
+  return changesOf(
+    `V0 = ${UNLISTED}npx openapi-typescript\n${lines.join("")}gen:\n${line.repeat(size)}`,
+  );
+}
+
+/** A value of `size` commands in a `sh -c` line, run on each of `size` lines. */
+function quotedUses(size: number): number {
+  const line = `\tsh -c "${use("GEN")} a.yaml -it"\n`;
+  return changesOf(
+    `GEN = ${"cd . ; ".repeat(size)}npx openapi-typescript\ngen:\n${line.repeat(size)}`,
+  );
+}
+
 export const PASTE_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "paste-doubling-uses": { base: 500, run: (size) => changesOf(doubling(DOUBLING_LEVELS, size)) },
   "paste-deep-doubling-uses": {
@@ -72,4 +112,8 @@ export const PASTE_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "paste-long-value": { base: 300, run: longValueUses },
   "paste-long-list-uses": { base: 300, run: longListUses },
   "paste-chain-uses": { base: 500, run: chainUses },
+  "paste-long-unshared": { base: 300, run: longUnsharedUses },
+  "paste-unshared-rules": { base: 300, run: unsharedRules },
+  "paste-unshared-doubling-uses": { base: 500, run: unsharedDoublingUses },
+  "paste-quoted-uses": { base: 300, run: quotedUses },
 };
