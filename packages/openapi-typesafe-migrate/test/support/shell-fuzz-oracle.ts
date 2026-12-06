@@ -53,7 +53,11 @@ const MARKERS = {
 const MARKED_VARIABLE = "%pV%";
 const MISSING_RE = /: line \d+: (.*): (?:command not found|No such file or directory)$/;
 const RAN_RE = /^RAN (.*)$/;
-const ORACLE_TIMEOUT_MS = 5000;
+/**
+ * A stop for a hung oracle run only: a case runs in well under a second on an idle machine, but
+ * at a load of 40 on ten cores (2026-12-05) one passed 5 s and stopped the whole seed 19 gate.
+ */
+const ORACLE_TIMEOUT_MS = 60_000;
 /** A CR before a line end: the tool reads CR LF as a line end, as make and Windows editors do. */
 const CARRIAGE_RETURN_RE = /\r$/;
 
