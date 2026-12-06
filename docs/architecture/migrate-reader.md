@@ -621,9 +621,11 @@ Decided in this step:
   run (`shared-lists.ts`, `shell-parser/command-effects.ts`, `shell-invocations/script-effects.ts`;
   the only fixed list is the language's state builtins, `shell-parser/state-builtins.ts`). Each
   shell that reads a use (a logical line, or the recipe under `.ONESHELL`) is checked, else that
-  use pastes the whole value. So the work is linear, with no bound per file or recipe; only one
-  use, one reference, is bounded (16 values deep, 64 KiB pasted in full), with a `deep-paste`
-  step past it (ADR-048, step 5 review rounds 3 and 4). rc.16 read only the value's first command,
+  use pastes the whole value. What the shared pipelines run or may copy is their flow, read once
+  (`shared-flows.ts`): a use joins only the groups of the files its shell reads or writes, and
+  the reader seeds them at the stub (`EmbeddedScript.flows`). So the work is linear, with no
+  bound per file or recipe; only one use, one reference, is bounded (16 values deep, 64 KiB
+  pasted in full), with a `deep-paste` step past it (ADR-048, step 5 review rounds 3 to 5). rc.16 read only the value's first command,
   and 8080ce15 read its commands apart from the line; both were silent where a quote or a
   compound command crossed the two.
 - **A computed line is uncertain.** A line that is no rule, assignment or directive as written

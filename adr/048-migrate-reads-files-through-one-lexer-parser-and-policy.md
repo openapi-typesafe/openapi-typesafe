@@ -545,7 +545,7 @@ fuzz kinds (seeds 19, 1414, 4444, 5555) and the fixtures: every loss is a file t
 show runs no generator, every moved word is the listed reader's word, every gain a real name.
 `known-regressions.ts` and `known-misses.ts` were empty and are deleted.
 
-**Step 5, review rounds 1 to 4: make pastes values.** Make pastes the value of each reference
+**Step 5, review rounds 1 to 5: make pastes values.** Make pastes the value of each reference
 into a recipe line before the shell reads it, so a value of shell syntax (a quote, an operator,
 a bracket, a line break, a backslash, a comment or a reserved word) changes how the line splits.
 Decided: such a value, where the tool knows it for certain, is pasted into the derived text of
@@ -571,9 +571,10 @@ Decided instead: shared value reads (`value-nodes.ts`, `shared-lists.ts`).
   from a file). Of the reader (`shell-invocations/script-effects.ts`): read alone, they write
   no file, run no text and send no output to another command. What they read or run (`cat f`,
   `sh gen.sh`) and the files a program the reader does not know may copy into (`foo a b`) are
-  kept with the value and checked at each use. The one fixed list is
-  `STATE_BUILTINS`: the POSIX special built-ins (XCU 2.14) that change state, with `read`,
-  `getopts`, `alias`, `unalias` and the bash builtins of the same kind; it is a property of
+  kept with the value as its flow (`make-scripts/shared-flows.ts`, round 5). The one fixed
+  list is `STATE_BUILTINS`: the POSIX special built-ins (XCU 2.14) that change state, with
+  `read`, `getopts`, `hash`, `alias`, `unalias` and the bash builtins of the same kind; it
+  is a property of
   the language, not a list of programs. The value as a whole must change no name, code or
   descriptor (`eval`, `.`, `alias`, `exec`, a function) and hold no here-document.
 - A middle that reads a variable is not shared: `SETUP = G=openapi-typescript; echo a; npx $$G
@@ -586,11 +587,20 @@ Decided instead: shared value reads (`value-nodes.ts`, `shared-lists.ts`).
 - The seams are checked in each shell that reads a use: each logical line of a recipe, or the
   whole recipe under `.ONESHELL`. The stub must be a top-level pipeline of its own, or one in
   the line of a `sh -c` that is quoted whole and that the outer shell does not expand; the
-  shell must hold no here-document and change no name, code or descriptor; nothing it
-  writes may be a file or a function that the shared pipelines read, and nothing it reads a
-  file that they may write (a file whose name is not known as written may be any of them).
-  Where that is not certain (the stub is in a group, a pipe, `$( )`), that use pastes the whole
-  value.
+  shell must hold no here-document and change no name, code or descriptor, and define no
+  function of a name the shared pipelines run. Where that is not certain (the stub is in a
+  group, a pipe, `$( )`), that use pastes the whole value.
+- The data the shell of a use reads or writes meets the shared pipelines through their flow
+  (round 5). Round 4 pasted the whole value at each use that read a file the middle may copy
+  into (`GEN = cp a.yaml b.yaml ; … ; npx …`, `cat b.yaml` in each rule): 2000 copies in 2000
+  rules took 73 s. Decided: the flow of the middle is read once per node, as groups of the files
+  it runs and the copies it may make, joined by the keys they share (a file whose name is not
+  known as written meets every group). A use takes only the groups of the keys its shell reads or
+  writes, and the reader adds them to its data flow at the stub, as if read there; a repeated
+  copy counts once. Data flows join as sets, so a read before the stub and one after give what a
+  flat read gives (that is the order rule: a read before the stub is no worse than a flat read,
+  which also joins it). No conflict pastes a value whole any more. paste-cp-rules at N=2000 now
+  takes 1.3 s.
 - Only recipe lines paste stubs: the output of `$(shell)` is text make reads again, and an
   uncertain line may not run, so they paste each value whole.
 
@@ -606,11 +616,17 @@ that bound to the whole recipe, so one rule of 2000 lines that each paste a long
 with the reference as one word would make (item 6: never silence). Ordinary files reach none of
 these: the GNU make cases in `gnu-make-shared-values.test.ts` (200 uses of a 20-line value)
 get no step and the right rename. So do the 30 cases of round 4 in
-`gnu-make-shared-pipelines.test.ts`, run by GNU make before and after the migration. Review
+`gnu-make-shared-pipelines.test.ts` and the 20 of round 5 in `gnu-make-shared-flows.test.ts`
+(a middle that copies `x.sh` into the script a later command runs, sets a variable from input,
+or hashes a name), run by GNU make before and after the migration with every migrated file.
+Round 5 also reads a here-string of a command that may run its input (`read -r G <<< …`,
+`foo <<< …`, `sh <<< …`) as data, as a here-document is, and the variables that `read`,
+`mapfile`, `readarray` and `getopts` set as values the run decides: rc.16 gave those steps,
+step 5 had lost them. Review
 trigger: a real project that gets the `deep-paste` step. Growth cases: `paste-doubling-uses`,
 `paste-deep-doubling-uses`, `paste-long-value`, `paste-long-list-uses`, `paste-chain-uses`,
 `paste-long-unshared`, `paste-unshared-rules`, `paste-unshared-doubling-uses`,
-`paste-quoted-uses`.
+`paste-quoted-uses`, `paste-cp-rules`, `paste-cp-readafter`, `paste-cp-1k-uses`.
 
 A value of shell syntax set in the branches of a conditional (`ifdef`, `ifeq`, a later `=` in
 one branch) has no single value, and make runs one branch the tool cannot know. Decided: each
