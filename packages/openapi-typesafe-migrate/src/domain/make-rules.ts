@@ -110,14 +110,47 @@ function dependentsOf(rules: readonly MakeRule[], target: string): ReadonlySet<s
   return found;
 }
 
-const holds = ({ start, end }: { start: number; end: number }, offset: number): boolean =>
-  start <= offset && offset <= end;
+/** A rule head or a recipe line of a rule, and the rule's targets. */
+interface RuleSpan {
+  readonly start: number;
+  readonly end: number;
+  readonly targets: readonly string[];
+}
+
+/** The heads and recipe lines of the rules, by where they start. */
+function ruleSpans(rules: readonly MakeRule[]): RuleSpan[] {
+  const spans = rules.flatMap((rule) =>
+    [rule, ...rule.recipes].map(({ start, end }) => ({ start, end, targets: rule.targets })),
+  );
+  return spans.sort((left, right) => left.start - right.start);
+}
+
+/**
+ * The targets of the rule whose head or recipe line holds `offset`: a binary search over the
+ * spans, which make lines never overlap, so a Makefile of many lines reads each in log time.
+ */
+function targetsAt(spans: readonly RuleSpan[], offset: number): readonly string[] | undefined {
+  let low = 0;
+  let high = spans.length - 1;
+  while (low < high) {
+    const middle = (low + high + 1) >> 1;
+    if ((spans[middle] as RuleSpan).start <= offset) {
+      low = middle;
+    } else {
+      high = middle - 1;
+    }
+  }
+  const span = spans[low];
+  return span !== undefined && span.start <= offset && offset <= span.end
+    ? span.targets
+    : undefined;
+}
 
 /** The targets of a Makefile, from its rules. */
 export function makeTargets(rules: readonly MakeRule[]): MakeTargets {
-  const recipeTargets = (offset: number): readonly string[] | undefined =>
-    rules.find(
-      (rule) => holds(rule, offset) || rule.recipes.some((recipe) => holds(recipe, offset)),
-    )?.targets;
-  return { recipeTargets, dependents: (target) => dependentsOf(rules, target) };
+  const spans = ruleSpans(rules);
+  return {
+    recipeTargets: (offset) => targetsAt(spans, offset),
+    dependents: (target) => dependentsOf(rules, target),
+  };
 }

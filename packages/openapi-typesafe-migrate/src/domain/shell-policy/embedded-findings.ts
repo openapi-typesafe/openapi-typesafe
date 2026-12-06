@@ -106,18 +106,41 @@ function shellRuns(source: string, script: EmbeddedScript): ShellRun[] {
   if (script.mode === "whole") {
     return [{ source, text: script.text, holes, map: script.map, seams: script.seams ?? [] }];
   }
-  const seams = script.seams ?? [];
-  return logicalLines(script.text).map((line) => ({
+  const lines = logicalLines(script.text);
+  const holesOf = inLines(lines, holes, (hole) => hole);
+  const seamsOf = inLines(lines, script.seams ?? [], (seam) => ({ start: seam, end: seam }));
+  return lines.map((line, index) => ({
     source,
     text: script.text.slice(line.start, line.end),
-    holes: holes
-      .filter((hole) => hole.start >= line.start && hole.end <= line.end)
-      .map((hole) => ({ start: hole.start - line.start, end: hole.end - line.start })),
+    holes: (holesOf[index] ?? []).map((hole) => ({
+      start: hole.start - line.start,
+      end: hole.end - line.start,
+    })),
     map: composeMaps(script.map, identityMap(line)),
-    seams: seams
+    seams: (seamsOf[index] ?? [])
       .filter((seam) => seam > line.start && seam < line.end)
       .map((seam) => seam - line.start),
   }));
+}
+
+/**
+ * The items of a text that each of its `lines` holds whole, by line: both are in order, so one
+ * walk over them does it and the work stays linear in the lines and the items.
+ */
+function inLines<T>(lines: readonly Span[], items: readonly T[], spanOf: (item: T) => Span): T[][] {
+  const found: T[][] = lines.map(() => []);
+  let line = 0;
+  for (const item of items) {
+    const span = spanOf(item);
+    while (line < lines.length && (lines[line] as Span).end < span.start) {
+      line += 1;
+    }
+    const current = lines[line];
+    if (current !== undefined && span.start >= current.start && span.end <= current.end) {
+      found[line]?.push(item);
+    }
+  }
+  return found;
 }
 
 /**

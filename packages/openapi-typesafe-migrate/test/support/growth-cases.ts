@@ -380,7 +380,39 @@ const scanScripts = (markup: (size: number) => string) => (size: number) =>
 const READER_BASE = 400;
 
 /** Every case, by what it reads. */
+/**
+ * A recipe of many lines with a make reference each, then the generator: each line took the
+ * holes of the whole recipe to find its own (embedded-findings.ts `shellRuns`).
+ */
+function migrateHoleLines(size: number): number {
+  const line = ["\techo $@ $", "(X)\n"].join("");
+  const text = `gen:\n${line.repeat(size)}\tnpx openapi-typescript a.yaml\n`;
+  return migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES).manualSteps.length;
+}
+
+/**
+ * One value run by many recipe lines: each line asked for the rule that holds it with a search
+ * over all the lines of all rules (make-rules.ts `makeTargets`). With `value` of shell syntax
+ * each line pastes it (pasted-values.ts), a text the size of make's expansion.
+ */
+function migrateValueUses(value: string): (size: number) => number {
+  return (size) => {
+    const line = ["\t$", "(GEN) a.yaml -it\n"].join("");
+    const text = `GEN = ${value}\ngen:\n${line.repeat(size)}`;
+    return migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES).changes.length;
+  };
+}
+
 export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
+  "recipe lines with a make reference each": { base: 1000, run: migrateHoleLines },
+  "recipe lines that run one value": {
+    base: 1000,
+    run: migrateValueUses("npx openapi-typescript"),
+  },
+  "recipe lines that paste one value": {
+    base: 1000,
+    run: migrateValueUses("cd . ; npx openapi-typescript"),
+  },
   "assignments after a missing -include in a quiet project": {
     base: 1000,
     run: migrateQuietProject,
