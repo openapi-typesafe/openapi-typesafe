@@ -30,8 +30,8 @@ export function writtenFinding(finding: Finding, written: string): Finding {
     return finding;
   }
   const text =
-    wordSpan.written === undefined
-      ? written.slice(wordSpan.start, wordSpan.end)
-      : wordSpan.written.map((offset) => written[offset]).join("");
+    wordSpan.pieces?.map((piece) => written.slice(piece.start, piece.end)).join("") ??
+    wordSpan.written?.map((offset) => written[offset]).join("") ??
+    written.slice(wordSpan.start, wordSpan.end);
   return { ...finding, manualStep: namingStep(manualStep, text) };
 }

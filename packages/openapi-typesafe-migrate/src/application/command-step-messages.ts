@@ -2,6 +2,7 @@ import { assertNever } from "../domain/assert-never.js";
 import type { ContainerUnknown, IncludeProblem, ManualStep } from "../domain/migration-findings.js";
 import { FLAG_RENAMES, PACKAGE_RENAMES } from "../domain/package-names.js";
 import { UNCERTAIN_MAKE_TEXT_NOTES } from "./uncertain-make-notes.js";
+import { namedWord, splitFlagNote } from "./written-pieces-text.js";
 
 /** The user-facing text of the manual steps found in commands (CODING_PRINCIPLES 7.8). */
 
@@ -59,8 +60,6 @@ const REFERENCE_NOT_READ_NOTE =
 const UNLISTED_FILE_TEXT_NOTE =
   "a Makefile includes this file and runs the generator with words of it, but the project " +
   "does not list it (git ignores it), so the tool did not edit it: rename";
-const SPLIT_FLAG_NOTE =
-  "is an old flag of the generator that quotes split where it is written, so it was kept: rename";
 
 function pinnedPackageMessage(step: Extract<ManualStep, { kind: "pinned-package" }>): string {
   const successor = PACKAGE_RENAMES.get(step.name) ?? step.name;
@@ -129,7 +128,7 @@ function oldNameStepMessage(
     case "old-package-file":
       return `${step.location}: ${step.path} ${OLD_FILE_NOTE}`;
     case "old-name-in-command":
-      return `${step.location}: "${step.word}" ${OLD_NAME_IN_COMMAND_NOTE}`;
+      return `${step.location}: ${namedWord(step)} ${OLD_NAME_IN_COMMAND_NOTE}`;
     case "ignored-file-names-package":
       return `${step.location}: names "${step.word}"; ${IGNORED_FILE_NOTE}`;
     default:
@@ -246,7 +245,7 @@ function flagStepMessage(
   >,
 ): string {
   return step.kind === "split-flag"
-    ? `${step.location}: ${step.flag} ${SPLIT_FLAG_NOTE} ${flagRenames([step.flag])}`
+    ? `${step.location}: ${step.flag} ${splitFlagNote(step.pieces)} ${flagRenames([step.flag])}`
     : variableFlagsMessage(step);
 }
 

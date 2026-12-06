@@ -13,6 +13,12 @@ export interface TextPosition {
   readonly column: number;
 }
 
+/** A piece of a word (or flag) that make builds from text written in different places. */
+export interface WrittenPiece {
+  readonly text: string;
+  readonly location: string;
+}
+
 /** A word as written and the word it would become. */
 export interface WordRename {
   readonly from: string;
@@ -149,9 +155,19 @@ export type ManualStep =
     }
   | { readonly kind: "pinned-package"; readonly location: string; readonly name: string }
   | { readonly kind: "old-package-file"; readonly location: string; readonly path: string }
-  | { readonly kind: OldNameStepKind; readonly location: string; readonly word: string }
+  | {
+      readonly kind: OldNameStepKind;
+      readonly location: string;
+      readonly word: string;
+      readonly pieces?: readonly WrittenPiece[];
+    }
   /** An old flag of the generator whose characters quotes split where it is written. */
-  | { readonly kind: "split-flag"; readonly location: string; readonly flag: string }
+  | {
+      readonly kind: "split-flag";
+      readonly location: string;
+      readonly flag: string;
+      readonly pieces?: readonly WrittenPiece[];
+    }
   /**
    * Text that a YAML anchor gives to containers that run it differently (one runs the generator,
    * another a program of its own), with the renames the generator's reading would make.

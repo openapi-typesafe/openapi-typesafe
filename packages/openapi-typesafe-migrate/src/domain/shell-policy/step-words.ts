@@ -76,7 +76,7 @@ export function sourceNamedFinding(finding: Finding, text: string): Finding {
   const { wordSpan } = finding;
   // A word named by the offset of each character (one across pieces) is named as it is.
   const whole =
-    wordSpan === undefined || wordSpan.written !== undefined
+    wordSpan === undefined || wordSpan.written !== undefined || wordSpan.pieces !== undefined
       ? finding
       : { ...finding, wordSpan: wholeWordSpan(text, wordSpan) };
   return writtenFinding(whole, text);

@@ -135,11 +135,9 @@ export interface RecipePrefixState {
  * - `unknown-prefix`: a line of a rule whose recipe prefix (`.RECIPEPREFIX`) the tool does not
  *   know, which may be a recipe line or not.
  * - `deep-eval`: eval text nested deeper than the tool reads it.
- * - `large-paste`: a line with a value of shell syntax that make pastes into much more text
- *   than the file holds, or nested deeper than the tool pastes (pasted-values.ts), so the line
- *   is read with the reference as one word.
- * - `conditional-value`: a line that make pastes a value of shell syntax into, which differs by
- *   the branch of a conditional, and whose branches do not agree on a rename there.
+ * - `large-paste`: a value of shell syntax pasted past the bound (pasted-values.ts), so the
+ *   line is read with the reference as one word.
+ * - `conditional-value`: a value of shell syntax whose conditional branches disagree here.
  */
 export type UncertainCause =
   | "rejected-line"

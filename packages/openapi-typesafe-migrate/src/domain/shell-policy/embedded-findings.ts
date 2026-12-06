@@ -10,11 +10,11 @@ import {
   identityMap,
   type SourceMap,
   sourceOffset,
-  sourceRange,
   sourceSpan,
 } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import type { WordSpan } from "../word-places.js";
+import { piecedFinding, placedWordSpan } from "./placed-word-spans.js";
 import { scriptReading } from "./script-findings.js";
 import { sourceNamedFinding } from "./step-words.js";
 
@@ -149,37 +149,6 @@ function inLines<T>(lines: readonly Span[], items: readonly T[], spanOf: (item: 
 }
 
 /**
- * A word span of a derived text, placed in the Source. A word across a seam of the run is named
- * by its pieces, each as the Source writes it, not by the Source between them.
- */
-function placedWordSpan(run: ShellRun, wordSpan: WordSpan): WordSpan {
-  const { map } = run;
-  const placed = sourceRange(map, wordSpan);
-  const written = wordSpan.written?.map((offset) => sourceOffset(map, offset));
-  if (written !== undefined) {
-    return { ...placed, written };
-  }
-  const cuts = run.seams.filter((seam) => seam > wordSpan.start && seam < wordSpan.end);
-  return cuts.length === 0 ? placed : piecesWordSpan(map, [wordSpan.start, ...cuts, wordSpan.end]);
-}
-
-/** A word span named by the Source of each piece between `cuts` of the derived text. */
-function piecesWordSpan(map: SourceMap, cuts: readonly number[]): WordSpan {
-  const written: number[] = [];
-  for (let index = 1; index < cuts.length; index++) {
-    const piece = sourceRange(map, {
-      start: cuts[index - 1] as number,
-      end: cuts[index] as number,
-    });
-    for (let offset = piece.start; offset < piece.end; offset++) {
-      written.push(offset);
-    }
-  }
-  const start = written[0] ?? sourceOffset(map, cuts[0] as number);
-  return { start, end: (written.at(-1) ?? start - 1) + 1, written };
-}
-
-/**
  * A rename whose word the outer format does not write in one piece (a JSON escape inside the
  * name): it has no single place to edit, so it is a step that names the word (ADR-048).
  */
@@ -187,7 +156,11 @@ function splitRename(finding: Finding, span: WordSpan): Finding {
   const { change } = finding;
   const location = change !== undefined && "location" in change ? change.location : "";
   if (change?.kind === "flag-renamed") {
-    return { offset: span.start, manualStep: { kind: "split-flag", location, flag: change.from } };
+    const manualStep: ManualStep = { kind: "split-flag", location, flag: change.from };
+    // The span goes with a flag made of pieces only, so piecedFinding names each piece.
+    return span.pieces === undefined
+      ? { offset: span.start, manualStep }
+      : { offset: span.start, manualStep, wordSpan: span };
   }
   const manualStep: ManualStep = { kind: "old-name-in-command", location, word: "" };
   return { offset: span.start, manualStep, wordSpan: span };
@@ -234,7 +207,7 @@ function runReading(run: ShellRun, read: EmbeddedRead, locate: Locate, later: Sh
   };
   const { findings, runFiles } = scriptReading(run.text, at, context);
   const placed = findings.map((finding) =>
-    sourceNamedFinding(placedFinding(finding, run), run.source),
+    piecedFinding(sourceNamedFinding(placedFinding(finding, run), run.source), run.source, locate),
   );
   return { findings: placed, runFiles };
 }

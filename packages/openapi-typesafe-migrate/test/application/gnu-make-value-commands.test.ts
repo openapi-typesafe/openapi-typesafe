@@ -105,7 +105,15 @@ describe.skipIf(MAKE === undefined)("migrateProject and a value that writes shel
     expect(before.stdout).toContain(OLD_RUN);
     expect(migrated.text).toBe(text.replace("-it", "--immutable"));
     expect(migrated.steps).toEqual([
-      { kind: "old-name-in-command", location: "Makefile:1", word: "openapi-typescript" },
+      {
+        kind: "old-name-in-command",
+        location: "Makefile:1",
+        word: "openapi-typescript",
+        pieces: [
+          { text: "open", location: "Makefile:1" },
+          { text: "api-typescript", location: "Makefile:3" },
+        ],
+      },
     ]);
   });
 

@@ -68,9 +68,11 @@ function stepWord(step: ManualStep | undefined): string | undefined {
   return "word" in step ? step.word : "path" in step ? step.path : undefined;
 }
 
-/** The text of a word span: one stretch, or the characters it is written in. */
-const spanText = (text: string, { start, end, written }: WordSpan): string =>
-  written === undefined ? text.slice(start, end) : written.map((at) => text[at]).join("");
+/** The text of a word span: one stretch, its pieces, or the characters it is written in. */
+const spanText = (text: string, { start, end, written, pieces }: WordSpan): string =>
+  pieces?.map((piece) => text.slice(piece.start, piece.end)).join("") ??
+  written?.map((at) => text[at]).join("") ??
+  text.slice(start, end);
 
 /**
  * The word a finding is about, as the file writes it: the step's word, or the edited text. Code

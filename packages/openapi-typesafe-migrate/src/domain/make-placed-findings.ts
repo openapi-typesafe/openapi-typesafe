@@ -28,10 +28,15 @@ function placedEdit(edit: TextEdit, offsetIn: OffsetIn): TextEdit | undefined {
 function placedWordSpan(wordSpan: WordSpan, offsetIn: OffsetIn): WordSpan | undefined {
   const span = placedSpan(wordSpan, offsetIn);
   const written = wordSpan.written?.map(offsetIn);
-  if (span === undefined || written?.includes(undefined)) {
+  const pieces = wordSpan.pieces?.map((piece) => placedSpan(piece, offsetIn));
+  if (span === undefined || written?.includes(undefined) || pieces?.includes(undefined)) {
     return undefined;
   }
-  return written === undefined ? span : { ...span, written: written as number[] };
+  return {
+    ...span,
+    ...(written === undefined ? {} : { written: written as number[] }),
+    ...(pieces === undefined ? {} : { pieces: pieces as Span[] }),
+  };
 }
 
 /** A finding of the joined text placed in one read of the migrated file. */

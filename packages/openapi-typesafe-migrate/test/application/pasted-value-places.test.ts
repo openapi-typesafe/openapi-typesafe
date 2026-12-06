@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { manualStepMessage } from "../../src/application/manual-step-messages.js";
 import { MAKE, makeArguments, migratedMakefile } from "../support/gnu-make.js";
 
 /**
@@ -21,6 +22,36 @@ describe("migrateProject and the places of pasted values", () => {
     expect(migrated.text).toContain("GEN += openapi-typesafe\n");
     expect(migrated.text).toContain("\t$(GEN) a.yaml --immutable\n");
     expect(migrated.steps).toEqual([]);
+  });
+
+  it("migrateProject names each piece of a word a value and a recipe write together", async () => {
+    const text = "GEN = npx 'openapi-\ngen:\n\t$(GEN)typescript' a.yaml -it\n";
+
+    const migrated = await migratedMakefile({ Makefile: text }, {});
+
+    expect(migrated.steps).toEqual([
+      expect.objectContaining({
+        kind: "old-name-in-command",
+        location: "Makefile:1",
+        pieces: [
+          { text: "'openapi-", location: "Makefile:1" },
+          { text: "typescript'", location: "Makefile:3" },
+        ],
+      }),
+    ]);
+  });
+
+  it("manualStepMessage names each piece of a flag a value and a recipe write together", async () => {
+    const text = "F = cd . ; npx openapi-typescript a.yaml -\ngen:\n\t$(F)it\n";
+
+    const migrated = await migratedMakefile({ Makefile: text }, {});
+
+    expect(migrated.text).toContain("\t$(F)it\n");
+    expect(migrated.steps.map(manualStepMessage)).toEqual([
+      'Makefile:1: -it is an old flag of the generator, built of "-" (Makefile:1) and "it" ' +
+        "(Makefile:3), which make joins from text written in different places, so it was kept: " +
+        "rename -it to --immutable",
+    ]);
   });
 
   it("migrateProject reports a flag renamed after a value's escape on the recipe line", async () => {

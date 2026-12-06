@@ -2,6 +2,7 @@ import { unquotedParts } from "./shell-invocations/script-text.js";
 import { lexShell, wordsOf } from "./shell-lexer/shell-lexer.js";
 import type { ShellWord } from "./shell-word-parts.js";
 import { sourceOffset } from "./source/source-map.js";
+import type { Span } from "./source/span.js";
 
 /**
  * Where the words of a text read again as a command line are written. A shell reads the value
@@ -20,12 +21,15 @@ export interface PlacedText {
 
 /**
  * Where a word is written: from its first character to after its last, and for a word whose
- * characters are not in one piece of the text (`sh -c 'a'"'"'b'`), the offset of each.
+ * characters are not in one piece of the text (`sh -c 'a'"'"'b'`), the offset of each. A word
+ * that make builds from pieces written in different places (a pasted value ends inside it) has
+ * the span of each piece as `pieces`, so a step names each where it is written.
  */
 export interface WordSpan {
   readonly start: number;
   readonly end: number;
   readonly written?: readonly number[];
+  readonly pieces?: readonly Span[];
 }
 
 /** Where a word is written: its span, and the offset of each character when it is not one piece. */
