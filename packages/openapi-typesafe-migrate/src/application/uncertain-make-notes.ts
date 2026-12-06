@@ -1,0 +1,23 @@
+import type { UncertainCause } from "../domain/make-line-types.js";
+
+/** Why make text was kept, by the cause the reader gives (make-line-types.ts `UncertainCause`). */
+export const UNCERTAIN_MAKE_TEXT_NOTES: Readonly<Record<UncertainCause, string>> = {
+  "rejected-line":
+    'GNU make stops on this line ("missing separator"), so it runs nothing of this Makefile ' +
+    "and the line was kept: fix the line (a recipe line starts with a tab), then rename",
+  "computed-line":
+    "this line is no rule as written: make expands it and may read the value as a rule with " +
+    "a recipe, or stop on it, so it was kept: where it runs the generator, rename",
+  "recipe-outside-rule":
+    "this line starts with the recipe prefix outside a rule the tool reads: make runs it for " +
+    "a rule head it computes, or stops on it, so it was kept: where it runs the generator, rename",
+  "unknown-prefix":
+    "the tool does not know the recipe prefix (.RECIPEPREFIX) of this rule, so this line may " +
+    "be a recipe line or not and was kept: where it runs the generator, rename",
+  "large-paste":
+    "make pastes a value here that grows into much more text than the Makefile holds, or " +
+    "nests deeper than the tool reads, so the line was kept: where it runs the generator, rename",
+  "deep-eval":
+    "this is eval text nested deeper than the tool reads, so it was kept: where it runs the " +
+    "generator, rename",
+};

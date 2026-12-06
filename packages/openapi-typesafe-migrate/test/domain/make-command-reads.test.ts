@@ -8,6 +8,7 @@ import {
 } from "../../src/domain/make-scripts/command-reads.js";
 import { expansionLevels } from "../../src/domain/make-scripts/evaluated-text.js";
 import { makeText } from "../../src/domain/make-scripts/make-text.js";
+import { valuePaster } from "../../src/domain/make-scripts/pasted-values.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 import type { ShellCommand, ShellWord } from "../../src/domain/shell-word-parts.js";
 import { sourceSpan } from "../../src/domain/source/source-map.js";
@@ -114,7 +115,11 @@ describe("shellCallReads", () => {
   it("shellCallReads gives the argument of $(shell …) to one shell as a whole script", () => {
     const text = "X := $(shell V=npx; $$V openapi-typescript)\n";
 
-    const [call] = shellCallReads(makeText(text), functionArguments(text, "shell"), NO_WORDS.words);
+    const [call] = shellCallReads(
+      makeText(text),
+      functionArguments(text, "shell"),
+      valuePaster(makeText(text), NO_WORDS.words),
+    );
 
     expect(call?.read.script.mode).toBe("whole");
     expect(call?.read.script.text).toBe("V=npx; $V openapi-typescript");

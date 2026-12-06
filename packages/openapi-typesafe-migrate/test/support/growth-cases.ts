@@ -20,6 +20,7 @@ import { DATA_GROWTH_CASES } from "./data-growth-cases.js";
 import { FILE_SYSTEM_GROWTH_CASES } from "./file-system-growth-cases.js";
 import { MAKE_INCLUDE_GROWTH_CASES } from "./make-include-growth-cases.js";
 import { OPENER_GROWTH_CASES } from "./opener-growth-cases.js";
+import { PASTE_GROWTH_CASES } from "./paste-growth-cases.js";
 import { READER_GROWTH_CASES } from "./reader-growth-cases.js";
 import {
   farClosedScriptAttributes,
@@ -490,6 +491,7 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
     ]),
   ),
   ...OPENER_GROWTH_CASES,
+  ...PASTE_GROWTH_CASES,
   ...DATA_GROWTH_CASES,
   ...FILE_SYSTEM_GROWTH_CASES,
   ...ALIAS_GROWTH_CASES,

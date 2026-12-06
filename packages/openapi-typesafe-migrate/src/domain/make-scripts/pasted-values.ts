@@ -3,6 +3,7 @@ import type { EmbeddedScript, Hole } from "../source/embedded-script.js";
 import { DerivedTextBuilder, type MapRun, sourceOffset } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import type { MakeText } from "./make-text.js";
+import { isEscapeAt, PasteSizes, referenceAt } from "./paste-sizes.js";
 
 /**
  * Make pastes the value of each reference into a recipe line before the shell reads it (GNU make
@@ -22,13 +23,23 @@ import type { MakeText } from "./make-text.js";
  * reference stays a hole. A value's own
  * references are pasted as make expands them, up to `MAX_PASTE_DEPTH` deep and never into
  * themselves; in a value, `$$` is one `$` and `\#` one `#`, as make stores them.
+ *
+ * The work stays linear (ADR-048, step 5 review round 2): all pasted text of a joined file
+ * together is at most `PASTE_SIZE_FACTOR` times the file, and a value nests at most
+ * `MAX_PASTE_DEPTH` values deep. A reference past either is not pasted: it stays a hole and
+ * its place is named in `unpasted`, which gives a step there (make-large-pastes.ts), never
+ * silence. Its size is known before it is pasted (paste-sizes.ts), so nothing past the bound is
+ * built: `V2 = $(V1) ; $(V1)` fifteen levels deep would be 2^15 copies of V0.
  */
 
 /** How many references deep a value is pasted, as make-programs.ts follows program words. */
 const MAX_PASTE_DEPTH = 16;
-const DOLLAR = "$";
-const BACKSLASH = "\\";
-const HASH = "#";
+/**
+ * How many times the joined text all pasted text may be. Real Makefiles paste a few short
+ * values of shell syntax a few times each, far below it; past it make builds text that grows
+ * faster than the file (doubling values, a long value on each of many lines).
+ */
+const PASTE_SIZE_FACTOR = 16;
 const ESCAPE_WIDTH = 2;
 const VALUE_JOIN = " ";
 
@@ -61,6 +72,11 @@ export interface ValuePaster {
   readonly words: MakeWordVariables;
   /** Whether each value, by the start of its first range, writes shell syntax: read once. */
   readonly syntax: Map<number, boolean>;
+  readonly sizes: PasteSizes;
+  /** How much more text may be pasted into this joined text (`PASTE_SIZE_FACTOR`). */
+  remaining: number;
+  /** The joined offsets of the references not pasted for their size or depth (above). */
+  readonly unpasted: number[];
 }
 
 /** What pastes the values of the joined text whose make text is `make`. */
@@ -68,7 +84,24 @@ export const valuePaster = (make: MakeText, words: MakeWordVariables): ValuePast
   make,
   words,
   syntax: new Map(),
+  sizes: new PasteSizes(make, words),
+  remaining: PASTE_SIZE_FACTOR * make.text.length,
+  unpasted: [],
 });
+
+/**
+ * Whether a value fits the bounds of the paste (above): if it does, its size is taken from what
+ * may still be pasted; if not, its reference at `offset` is named in `unpasted`.
+ */
+function fitsPaste(paster: ValuePaster, ranges: readonly Span[], offset: number): boolean {
+  const { length, depth } = paster.sizes.sizeOf(ranges);
+  if (depth > MAX_PASTE_DEPTH || length > paster.remaining) {
+    paster.unpasted.push(offset);
+    return false;
+  }
+  paster.remaining -= length;
+  return true;
+}
 
 /** Whether a value writes shell syntax, read once per value of the file (above). */
 function isPastedSyntax(paster: ValuePaster, ranges: readonly Span[]): boolean {
@@ -136,20 +169,36 @@ class PastedText {
   }
 }
 
-/** The value ranges of the reference written as `span` of the joined text, if it is pasted. */
+/**
+ * The value ranges of a reference of the script, written as `written` at `offset` of the
+ * joined text, if it is pasted: a known value of shell syntax within the bounds.
+ */
+function pastedScriptValue(
+  paster: ValuePaster,
+  written: string,
+  offset: number,
+): readonly Span[] | undefined {
+  const value = paster.words.valueAt(written, offset);
+  if (value === undefined || !isPastedSyntax(paster, value)) {
+    return undefined;
+  }
+  return fitsPaste(paster, value, offset) ? value : undefined;
+}
+
+/**
+ * The value ranges of a pasted value's own reference, if known. Every known one is pasted, as the
+ * shell reads the value as text; its size and depth were counted with the value it is in. The
+ * guard against a name inside itself only keeps a value make refuses from being pasted forever.
+ */
 function pastedValue(
   text: PastedText,
   written: string,
   offset: number,
   visiting: ReadonlySet<string>,
 ): readonly Span[] | undefined {
-  if (visiting.size >= MAX_PASTE_DEPTH || visiting.has(written)) {
-    return undefined;
-  }
-  const value = text.paster.words.valueAt(written, offset);
-  // In a pasted value every known reference is pasted: the shell reads the value as text.
-  const isPasted = visiting.size > 0 || (value !== undefined && isPastedSyntax(text.paster, value));
-  return isPasted ? value : undefined;
+  return visiting.size >= MAX_PASTE_DEPTH || visiting.has(written)
+    ? undefined
+    : text.paster.words.valueAt(written, offset);
 }
 
 /** Appends the ranges of a value, joined with a space as make joins appended parts. */
@@ -172,25 +221,19 @@ function appendValueRange(text: PastedText, range: Span, visiting: ReadonlySet<s
 /** Appends the text of one range of a value (above). */
 function appendValueText(text: PastedText, range: Span, visiting: ReadonlySet<string>): void {
   const source = text.paster.make.text;
-  const { holeAt } = text.paster.make;
   let copied = range.start;
   for (let at = range.start; at < range.end; at++) {
-    const char = source[at];
-    const found = char === DOLLAR ? holeAt.get(at) : undefined;
-    const hole = found !== undefined && found.span.end <= range.end ? found : undefined;
-    const isEscape =
-      (char === DOLLAR && source[at + 1] === DOLLAR) ||
-      (char === BACKSLASH && source[at + 1] === HASH);
-    if (hole === undefined && !isEscape) {
+    const reference = referenceAt(text.paster.make, range, at);
+    if (reference === undefined && !isEscapeAt(source, at)) {
       continue;
     }
     text.builder.copy(copied, at);
-    if (hole === undefined) {
+    if (reference === undefined) {
       text.builder.write(source[at + 1] as string, at, ESCAPE_WIDTH);
       copied = at + ESCAPE_WIDTH;
     } else {
-      appendReference(text, hole.span, visiting);
-      copied = hole.span.end;
+      appendReference(text, reference, visiting);
+      copied = reference.end;
     }
     at = copied - 1;
   }
@@ -225,7 +268,7 @@ export function pastedScript(paster: ValuePaster, script: EmbeddedScript): Embed
     const written = script.text.slice(hole.span.start, hole.span.end);
     const offset = sourceOffset(script.map, hole.span.start);
     const value =
-      hole.kind === "make-reference" ? pastedValue(text, written, offset, new Set()) : undefined;
+      hole.kind === "make-reference" ? pastedScriptValue(paster, written, offset) : undefined;
     if (value === undefined) {
       text.keepScriptHole(hole);
     } else {

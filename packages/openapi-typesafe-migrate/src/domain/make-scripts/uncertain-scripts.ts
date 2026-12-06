@@ -1,14 +1,13 @@
 import type { Finding, Locate } from "../argument-findings.js";
 import type { UncertainCause, UncertainText } from "../make-line-types.js";
 import { DEFAULT_RECIPE_PREFIX } from "../make-recipe-prefix.js";
-import type { MakeWordVariables } from "../make-variables.js";
 import type { ManualStep } from "../migration-findings.js";
 import { renamesOf } from "../shared-container-places.js";
 import { composeMaps, type SourceMap } from "../source/source-map.js";
 import { type ExpansionLevels, evaluatedMakeText } from "./evaluated-text.js";
 import { makeText } from "./make-text.js";
 import { type MakeScriptRead, placedVariables } from "./makefile-scripts.js";
-import { pastedScript, valuePaster } from "./pasted-values.js";
+import { pastedScript, type ValuePaster } from "./pasted-values.js";
 import { recipeLineScript } from "./recipe-scripts.js";
 
 /**
@@ -33,10 +32,10 @@ function prefixesOf(uncertain: UncertainText, text: string): string[] {
 export function uncertainReads(
   text: string,
   uncertain: readonly UncertainText[],
-  words: MakeWordVariables,
+  paster: ValuePaster,
   levels: ExpansionLevels,
 ): MakeScriptRead[] {
-  const paster = valuePaster(makeText(text), words);
+  const { words } = paster;
   return uncertain.flatMap((range) => {
     const derived = evaluatedMakeText(text, range, levels);
     const make = makeText(derived.text);

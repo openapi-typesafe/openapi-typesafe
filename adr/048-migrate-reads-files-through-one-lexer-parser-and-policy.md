@@ -545,6 +545,28 @@ fuzz kinds (seeds 19, 1414, 4444, 5555) and the fixtures: every loss is a file t
 show runs no generator, every moved word is the listed reader's word, every gain a real name.
 `known-regressions.ts` and `known-misses.ts` were empty and are deleted.
 
+**Step 5, review rounds 1 and 2: make pastes values.** Make pastes the value of each reference
+into a recipe line before the shell reads it, so a value of shell syntax (a quote, an operator,
+a bracket, a line break, a backslash, a comment or a reserved word) changes how the line splits.
+Decided: such a value, where the tool knows it for certain, is pasted into the derived text of
+the line (`pasted-values.ts`), each piece mapped to where it is written; a value of plain words
+stays a hole. The paste is bounded so the work stays linear on every input, which a full paste
+is not: `Vi = $(Vi-1) ; $(Vi-1)` builds 2^15 copies from 15 lines (49 s, rc.16 0.34 s), and a
+long value on each of many lines grows with their product. Bound: all pasted text of a joined
+file together is at most 16 times the file (`PASTE_SIZE_FACTOR`), and a value nests at most 16
+values deep (`MAX_PASTE_DEPTH`, the depth the program reader follows). The size of each value
+is read once (`paste-sizes.ts`, an explicit stack, a value that reaches itself has no size)
+before anything is built. A reference past the bound is not pasted: its line gets a step,
+`uncertain-make-text` with the cause `large-paste`, which names the renames a read of the line
+with the reference as one word would make, and no rename there (item 6: never silence). Real
+Makefiles paste a few short values a few times, far below the bound. Rejected: lexing a value
+once as a shared node and reusing its findings at each use, relexing only the seams. A value's
+words read differently by where it is pasted (after `case … in`, in a pending here-document, as
+the first command of a pipe into `sh`, before a file a later command runs), so a correct reuse
+needs the lexer and visitor state at each seam; its gain over the bound is fewer steps on files
+that paste more than 16 times their size. Review trigger: a real project that gets the
+`large-paste` step. Growth cases: `paste-doubling-uses`, `paste-long-value`.
+
 **Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
 `shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by
 `scripts/build-shell-oracles.sh` in the `shell-oracles` CI job, and the runner's GNU make 4.3

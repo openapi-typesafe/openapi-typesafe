@@ -23,7 +23,7 @@ import {
 } from "./evaluated-text.js";
 import { type IncludedConfig, includedConfig } from "./included-config.js";
 import { type MakeText, makeText } from "./make-text.js";
-import { pastedScript, type ValuePaster, valuePaster } from "./pasted-values.js";
+import { pastedScript, type ValuePaster } from "./pasted-values.js";
 import { type RecipeMode, recipeScript } from "./recipe-scripts.js";
 
 /**
@@ -183,15 +183,15 @@ export interface RecipeFiles {
 export function recipeReads(
   text: string,
   lines: Pick<MakeLines, "rules">,
-  words: MakeWordVariables,
+  paster: ValuePaster,
   files: RecipeFiles = {},
 ): MakeScriptRead[] {
-  const joined = makeText(text);
+  const joined = paster.make;
   const context: ReadContext = {
     mode: recipeMode(lines.rules),
     map: identityMap({ start: 0, end: text.length }),
-    words,
-    paster: valuePaster(joined, words),
+    words: paster.words,
+    paster,
     isEvaluated: false,
     included: includedConfig(files.included ?? new Set()),
   };

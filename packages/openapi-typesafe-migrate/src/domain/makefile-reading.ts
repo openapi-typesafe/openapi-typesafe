@@ -5,27 +5,26 @@ import { type CalledMakefiles, makeCallAppends } from "./make-calls.js";
 import { type CrossReads, crossReads, readFindings } from "./make-cross-reads.js";
 import {
   type FunctionCall,
-  functionArguments,
   functionCommands,
   oldNameCalls,
-  SHELL_FUNCTION,
   type UnreadCall,
   unreadCallFindings,
 } from "./make-expansions.js";
 import { allLines, makeFile } from "./make-file-lines.js";
-import { folderOf, type MakefileSource } from "./make-includes.js";
+import type { MakefileSource } from "./make-includes.js";
+import { largePasteFindings } from "./make-large-pastes.js";
 import type { MakeAssignment } from "./make-lines.js";
 import { placedIn } from "./make-placed-findings.js";
 import { type MakeReading, valueReach } from "./make-programs.js";
 import { itemsByRead, type ReadItems } from "./make-read-items.js";
-import { type CommandContext, shellCallReads } from "./make-scripts/command-reads.js";
+import { scriptReads } from "./make-script-reads.js";
+import type { CommandContext } from "./make-scripts/command-reads.js";
 import { expansionLevels, type MakeEvaluation } from "./make-scripts/evaluated-text.js";
-import { includedNames } from "./make-scripts/included-config.js";
 import { makefileCommands } from "./make-scripts/make-commands.js";
 import { type MakeText, makeText } from "./make-scripts/make-text.js";
-import { recipeReads } from "./make-scripts/makefile-scripts.js";
-import { scriptCommands, scriptsByRead } from "./make-scripts/recipe-places.js";
-import { uncertainFindings, uncertainReads } from "./make-scripts/uncertain-scripts.js";
+import { valuePaster } from "./make-scripts/pasted-values.js";
+import { scriptCommands } from "./make-scripts/recipe-places.js";
+import { uncertainFindings } from "./make-scripts/uncertain-scripts.js";
 import type { SourceRead } from "./make-source-reads.js";
 import { makeValues, replacesCommandLine } from "./make-values.js";
 import {
@@ -202,6 +201,8 @@ export interface JoinedMakefile {
   readonly words: MakeWordVariables;
   /** What the commands of make text that is no recipe are read with. */
   readonly context: CommandContext;
+  /** The references not pasted for their size (pasted-values.ts), by their joined offset. */
+  readonly unpasted: readonly number[];
   /** The findings whose edit is in another read than their command, read once (below). */
   readonly crossReads: () => CrossReads;
 }
@@ -225,21 +226,14 @@ export function joinedMakefile(
   const itemsOf = itemsByRead(items, source.readAt);
   const variables = makefileVariables(reading);
   const words = makeWordVariables(reading);
-  const included = includedNames(source.requestedPaths, folderOf(file));
-  const files = { evaluation: reading.evaluation, included };
-  const scripts = recipeReads(source.text, reading.lines, words, files);
   const make = makeText(source.text);
-  const shells = shellCallReads(make, functionArguments(reading.plain, SHELL_FUNCTION), words);
-  const scriptsOf = scriptsByRead([...scripts, ...shells], source.readAt);
+  const reads = scriptReads({ reading, source, file }, valuePaster(make, words));
   const inValues = new Set([...reading.pieces.values()].flat());
-  const recipeCommands = scriptCommands(scripts, reading.commands, inValues);
-  const context = { words, levels: expansionLevels(reading.evaluation.expanded) };
-  const uncertain = uncertainReads(source.text, reading.lines.uncertain, words, context.levels);
-  const uncertainOf = scriptsByRead(uncertain, source.readAt);
+  const recipeCommands = scriptCommands(reads.recipes, reading.commands, inValues);
   return withCrossReads(
     {
-      ...{ reading, source, ...items, variables, itemsOf, scriptsOf, recipeCommands },
-      ...{ make, words, context, uncertainOf },
+      ...{ reading, source, ...items, variables, itemsOf, recipeCommands },
+      ...{ make, words, context: reads.context, ...reads.byRead, unpasted: reads.unpasted },
     },
     file,
     called,
@@ -289,8 +283,10 @@ export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFin
     edit === undefined || (joined.source.readAt(edit.start) ?? id) === id;
   const cross = joined.crossReads();
   const uncertain = embeddedFindings(text, joined.uncertainOf(id), locate);
+  const unpasted = joined.unpasted.filter((offset) => joined.source.readAt(offset) === id);
+  const own = readFindings(joined, id, locate).filter(isHere);
   const findings = [
-    ...readFindings(joined, id, locate).filter(isHere),
+    ...largePasteFindings(own, unpasted, { text, locate }),
     // The cross reads name each finding by its file and line already (make-cross-reads.ts).
     ...(cross.byRead.get(id) ?? []),
     ...(id === joined.source.own.id ? cross.unlisted : []),

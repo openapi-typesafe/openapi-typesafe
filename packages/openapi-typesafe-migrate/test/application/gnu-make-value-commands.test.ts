@@ -38,6 +38,10 @@ const RENAMED: readonly (readonly [string, string])[] = [
     "A = cd . ; $(B)\nB = npx openapi-typescript\ngen:\n\t$(A) a.yaml -it\n",
   ],
   [
+    "values that double, within the bound of the paste",
+    "V0 = cd . ; npx openapi-typescript\nV1 = $(V0) ; $(V0)\nV2 = $(V1) ; $(V1)\ngen:\n\t$(V2) a.yaml -it\n",
+  ],
+  [
     "a reserved word only",
     "GEN = then npx openapi-typescript\ngen:\n\tif true; $(GEN) a.yaml -it; fi\n",
   ],

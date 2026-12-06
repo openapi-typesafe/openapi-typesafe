@@ -1,7 +1,7 @@
 import { assertNever } from "../domain/assert-never.js";
-import type { UncertainCause } from "../domain/make-line-types.js";
 import type { ContainerUnknown, IncludeProblem, ManualStep } from "../domain/migration-findings.js";
 import { FLAG_RENAMES, PACKAGE_RENAMES } from "../domain/package-names.js";
+import { UNCERTAIN_MAKE_TEXT_NOTES } from "./uncertain-make-notes.js";
 
 /** The user-facing text of the manual steps found in commands (CODING_PRINCIPLES 7.8). */
 
@@ -32,24 +32,6 @@ const INCLUDED_TEXT_DIFFERS_NOTE =
 const COMMAND_LINE_IN_ITEM_NOTE =
   "a list item holds a whole command line, which no shell splits in exec form, so it was kept: " +
   "where a shell runs it, rename";
-/** Why make text was kept, by the cause the reader gives (make-line-types.ts `UncertainCause`). */
-const UNCERTAIN_MAKE_TEXT_NOTES: Readonly<Record<UncertainCause, string>> = {
-  "rejected-line":
-    'GNU make stops on this line ("missing separator"), so it runs nothing of this Makefile ' +
-    "and the line was kept: fix the line (a recipe line starts with a tab), then rename",
-  "computed-line":
-    "this line is no rule as written: make expands it and may read the value as a rule with " +
-    "a recipe, or stop on it, so it was kept: where it runs the generator, rename",
-  "recipe-outside-rule":
-    "this line starts with the recipe prefix outside a rule the tool reads: make runs it for " +
-    "a rule head it computes, or stops on it, so it was kept: where it runs the generator, rename",
-  "unknown-prefix":
-    "the tool does not know the recipe prefix (.RECIPEPREFIX) of this rule, so this line may " +
-    "be a recipe line or not and was kept: where it runs the generator, rename",
-  "deep-eval":
-    "this is eval text nested deeper than the tool reads, so it was kept: where it runs the " +
-    "generator, rename",
-};
 const CONTAINER_NOT_KNOWN_NOTES: Readonly<Record<ContainerUnknown, string>> = {
   "image-program":
     "gives these arguments to the program of its image, which the file does not name, so they " +
@@ -171,7 +153,11 @@ function uncertainMakeTextMessage(
 ): string {
   const words = step.renames.map(({ from }) => `"${from}"`).join(", ");
   const renames = step.renames.map(({ from, to }) => `${from} to ${to}`).join(", ");
-  return `${step.location}: ${words}: ${UNCERTAIN_MAKE_TEXT_NOTES[step.cause]} ${renames}`;
+  const note = UNCERTAIN_MAKE_TEXT_NOTES[step.cause];
+  // A line too large to paste may find no word to rename: the step names the line alone.
+  return step.renames.length === 0
+    ? `${step.location}: ${note}`
+    : `${step.location}: ${words}: ${note} ${renames}`;
 }
 
 function composeStepMessage(

@@ -9,7 +9,7 @@ import type { Span } from "../source/span.js";
 import { type ExpansionLevels, evaluatedMakeText, isExpandedIn } from "./evaluated-text.js";
 import { appendMakeText, type MakeText, makeText, rangesMakeText } from "./make-text.js";
 import { type MakeScriptRead, placedVariables } from "./makefile-scripts.js";
-import { pastedScript, valuePaster } from "./pasted-values.js";
+import { pastedScript, type ValuePaster } from "./pasted-values.js";
 
 /**
  * The make text that is no recipe, as embedded scripts (ADR-048 step 4): the command line of an
@@ -118,14 +118,14 @@ export const commandReads = (
 export function shellCallReads(
   whole: MakeText,
   calls: readonly FunctionCall[],
-  words: MakeWordVariables,
+  paster: ValuePaster,
 ): MakeScriptRead[] {
+  const { words } = paster;
   const placed = {
     text: whole.text,
     map: identityMap({ start: 0, end: whole.text.length }),
     joined: whole.text,
   };
-  const paster = valuePaster(whole, words);
   return calls.map((call): MakeScriptRead => {
     const make = rangesMakeText(whole, [call]);
     const builder = new EmbeddedScriptBuilder(make.text, call.start, make.holes);

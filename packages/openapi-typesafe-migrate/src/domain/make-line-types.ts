@@ -135,13 +135,17 @@ export interface RecipePrefixState {
  * - `unknown-prefix`: a line of a rule whose recipe prefix (`.RECIPEPREFIX`) the tool does not
  *   know, which may be a recipe line or not.
  * - `deep-eval`: eval text nested deeper than the tool reads it.
+ * - `large-paste`: a line with a value of shell syntax that make pastes into much more text
+ *   than the file holds, or nested deeper than the tool pastes (pasted-values.ts), so the line
+ *   is read with the reference as one word.
  */
 export type UncertainCause =
   | "rejected-line"
   | "computed-line"
   | "recipe-outside-rule"
   | "unknown-prefix"
-  | "deep-eval";
+  | "deep-eval"
+  | "large-paste";
 
 /**
  * Make text whose role the tool does not know: an uncertain line, with the recipe prefix make
