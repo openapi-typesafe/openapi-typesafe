@@ -133,8 +133,10 @@ export function oraclePrograms(fuzz: FuzzCase, oracle: Oracle): string[] | undef
 
 /**
  * The Windows folders of the grammar (WINDOWS_PREFIXES) as bash gives them: unquoted, bash drops
- * each `\`; quoted, it keeps them. The tool reads such a word as cmd.exe does (program-paths.ts),
- * with `\` as a separator, so the oracle reads the program the same way.
+ * each `\`; quoted, it keeps them. Where cmd.exe or PowerShell runs the text the tool reads such
+ * a word with `\` as a separator and renames it; elsewhere it gives a step (program-paths.ts).
+ * The oracle reads the program as the generator either way, so a missed name is caught, and a
+ * step, which is never wrong, keeps every property.
  */
 const WINDOWS_FOLDERS: readonly (readonly [RegExp, string])[] = [
   [/^node_modules\\?\.bin\\?/, "node_modules/.bin/"],
