@@ -54,6 +54,7 @@ describe("commandEffects", () => {
     ["a case on a variable", `case ${DOLLAR}a in b) echo c;; esac`, "R"],
     ["a condition", "if test -f a; then echo b; elif true; then :; else echo c; fi", ""],
     ["a while loop", "while false; do echo a; done", ""],
+    ["a hash of a name", "hash -p /bin/echo npx", "WS"],
     ["a group with a redirect", "{ echo a; } > f", "W"],
     ["a subshell with an assignment", "( a=1 )", "W"],
     ["unread text", "echo a; case", "WRS"],
