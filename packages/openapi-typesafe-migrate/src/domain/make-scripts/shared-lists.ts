@@ -94,7 +94,7 @@ export function sharedPipelines(text: string, holes: readonly Span[]): SharedPip
   }
   const shared = commandsOf(pipelines.slice(1, -1));
   const effects = commandEffects(text, shared);
-  if (effects.isWriting) {
+  if (effects.isWriting || effects.isReading) {
     return undefined;
   }
   const span = {

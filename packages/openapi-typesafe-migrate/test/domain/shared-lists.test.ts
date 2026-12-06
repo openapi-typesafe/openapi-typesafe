@@ -5,6 +5,10 @@ import {
   type UseStub,
 } from "../../src/domain/make-scripts/shared-lists.js";
 
+/** Parameter expansions, written apart so they read as no template. */
+const PARAMETER = ["$", "{B:-c}"].join("");
+const VARIABLE = ["$", "G"].join("");
+
 /** The text of the shared pipelines of a value, or undefined. */
 function sharedText(text: string): string | undefined {
   const span = sharedPipelines(text, [])?.span;
@@ -42,6 +46,8 @@ describe("sharedPipelines", () => {
 
   it.each([
     ["two pipelines", "cd a ; npx x"],
+    ["a variable", `G=x ; npx ${VARIABLE} a ; echo b`],
+    ["a parameter", `cd a ; echo ${PARAMETER} ; cd d`],
     ["an assignment", "cd a ; B=1 ; npx x"],
     ["an assignment before a program", "cd a ; B=1 npx b ; npx x"],
     ["an export", "cd a ; export B=1 ; npx x"],
@@ -51,6 +57,7 @@ describe("sharedPipelines", () => {
     ["a command substitution", "cd a ; echo $(b) ; npx x"],
     ["a backquote", "cd a ; echo `b` ; npx x"],
     ["a redirect to a file", "cd a ; echo b > c ; npx x"],
+    ["a redirect from a file", "cd a ; grep x < c ; npx x"],
     ["a pipe into a program that may run it", "cd a ; ls | sleep 1 ; npx x"],
     ["a pipe into a shell", "cd a ; cat gen.sh | sh ; npx x"],
     ["a file tee writes", "cd a ; echo b | tee c ; npx x"],
