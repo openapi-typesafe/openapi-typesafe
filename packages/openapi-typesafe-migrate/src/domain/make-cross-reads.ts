@@ -8,6 +8,7 @@ import type { MakeText } from "./make-scripts/make-text.js";
 import { makeScriptFindings } from "./make-variant-findings.js";
 import type { WordRename } from "./migration-findings.js";
 import type { EmbeddedRead } from "./shell-policy/embedded-findings.js";
+import { freshFindings } from "./shell-policy/written-findings.js";
 import type { ShellCommand } from "./shell-word-parts.js";
 import type { TextEdit } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
@@ -34,16 +35,29 @@ export interface ReadSources {
   readonly context: CommandContext;
 }
 
-/** The findings of the commands, recipes and appended values that start in one read. */
+/**
+ * The findings of the commands, recipes and appended values that start in one read. A command
+ * or an appended value (`GEN += openapi-typescript`) read on its own gives no step on a word
+ * that a recipe renames: the recipe that make pastes the value into reads it as make runs it,
+ * so the word keeps one outcome, never a rename and a step that says it was kept.
+ */
 export function readFindings(joined: ReadSources, read: number, locate: Locate): Finding[] {
   const own = joined.itemsOf(read);
   const commands = own.commands.filter((words) => !joined.recipeCommands.has(words));
-  const reads = [
-    ...joined.scriptsOf(read),
+  const { text } = joined.source;
+  const decided = makeScriptFindings(text, joined.scriptsOf(read), locate);
+  const words = [
     ...commandReads(joined.make, commands, joined.context),
     ...appendedReads(joined.make, own.appended, joined.context),
   ];
-  return makeScriptFindings(joined.source.text, reads, locate);
+  const alone = makeScriptFindings(text, words, locate);
+  const edits = decided.filter(({ edit }) => edit !== undefined);
+  const steps = alone.filter(({ edit }) => edit === undefined);
+  return [
+    ...decided,
+    ...alone.filter(({ edit }) => edit !== undefined),
+    ...freshFindings(edits, steps),
+  ];
 }
 
 /** Where an offset of the joined text is: the file of its read and the line there. */
