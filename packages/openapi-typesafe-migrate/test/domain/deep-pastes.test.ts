@@ -84,6 +84,33 @@ describe("migrateMakefile with a value past the bounds of one use", () => {
   });
 });
 
+/** Many uses on the lines of one rule, of a value that pastes 1400 characters each. */
+const GREPS = "grep -q x f ; ".repeat(100);
+const LINES = 100;
+const longRule = (value: string): string =>
+  `${value}gen:\n${`\t${use("GEN")} a.yaml -it\n`.repeat(LINES)}`;
+
+describe("migrateMakefile with a rule longer than one use pastes", () => {
+  it.each([
+    ["a value", `GEN = ${GREPS}npx openapi-typescript\n`],
+    [
+      "a value of each branch",
+      `ifdef CI\nGEN = ${GREPS}npx openapi-typescript\nelse\nGEN = ${GREPS}cd . ; npx openapi-typescript\nendif\n`,
+    ],
+  ])("migrateMakefile pastes %s on each line within its own bound", (_, value) => {
+    const result = migrated(longRule(value));
+    const last = `Makefile:${value.split("\n").length - 1 + LINES + 1}`;
+
+    expect(result.manualSteps).toEqual([]);
+    expect(result.changes).toContainEqual({
+      kind: "flag-renamed",
+      location: last,
+      from: "-it",
+      to: "--immutable",
+    });
+  });
+});
+
 describe("migrateMakefile with the shared pipelines of a value", () => {
   // An unknown program with two words may copy one file into the other (`cd cd .`): the
   // reader keeps that as a possible write, which the shared pipelines may hold (round 4).
@@ -106,6 +133,11 @@ describe("migrateMakefile with the shared pipelines of a value", () => {
     [
       "a value that pastes it in a group",
       `${value}W = cd . ; ( ${use("V")} ) ; cd .\ngen:\n\t${use("W")}\n`,
+    ],
+    [
+      "a value of each branch after a line with none",
+      `ifdef CI\n${value}else\nV = cd b ; npx openapi-typescript b.yaml -it ; cd .\nendif\n` +
+        `gen:\n\techo ${use("CI")}\n\t${use("V")}\n`,
     ],
   ])("migrateMakefile renames the generator of %s", (_, text) => {
     const result = migrated(text);
