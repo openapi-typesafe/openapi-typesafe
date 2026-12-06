@@ -19,6 +19,7 @@ const CHAIN_DEPTH = 15;
 /** A command of no effect that no list of programs names (step 5 review round 4). */
 const UNLISTED = "grep -q x f ; ";
 const UNSHARED_LEVELS = 12;
+const CONFIG_COPIES = 40;
 const use = (name: string): string => ["$(", name, ")"].join("");
 
 /** Values that double at each of `levels` levels, the last run on each of `size` lines. */
@@ -101,6 +102,33 @@ function quotedUses(size: number): number {
   );
 }
 
+/**
+ * A value of `size` copies run in `size` rules, each of which reads the file the copies write,
+ * `before` or after the value (step 5 review round 5): each use joins the copy once.
+ */
+function copyRules(size: number, before: boolean): number {
+  const value = `GEN = ${"cp a.yaml b.yaml ; ".repeat(size)}npx openapi-typescript\n`;
+  const line = before
+    ? `cat b.yaml; ${use("GEN")} a.yaml -it`
+    : `${use("GEN")} a.yaml -it; cat b.yaml`;
+  const rules = Array.from({ length: size }, (_, index) => `t${index}:\n\t${line}\n`);
+  return changesOf(`${value}${rules.join("")}`);
+}
+
+/** A `define` of 40 config copies, used in `size` rules that each read one of the copies. */
+function configCopyUses(size: number): number {
+  const copies = Array.from(
+    { length: CONFIG_COPIES },
+    (_, index) => `cp cfg${index}.example cfg${index} ; \\`,
+  );
+  const value = `define GEN\n${copies.join("\n")}\nnpx openapi-typescript\nendef\n`;
+  const rules = Array.from(
+    { length: size },
+    (_, index) => `t${index}:\n\t${use("GEN")} a.yaml -it; cat cfg1\n`,
+  );
+  return changesOf(`${value}${rules.join("")}`);
+}
+
 export const PASTE_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "paste-doubling-uses": { base: 500, run: (size) => changesOf(doubling(DOUBLING_LEVELS, size)) },
   "paste-deep-doubling-uses": {
@@ -116,4 +144,7 @@ export const PASTE_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "paste-unshared-rules": { base: 300, run: unsharedRules },
   "paste-unshared-doubling-uses": { base: 500, run: unsharedDoublingUses },
   "paste-quoted-uses": { base: 300, run: quotedUses },
+  "paste-cp-rules": { base: 300, run: (size) => copyRules(size, true) },
+  "paste-cp-readafter": { base: 300, run: (size) => copyRules(size, false) },
+  "paste-cp-1k-uses": { base: 500, run: configCopyUses },
 };

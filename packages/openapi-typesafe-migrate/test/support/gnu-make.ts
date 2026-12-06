@@ -140,6 +140,8 @@ export async function migratedMakefile(
   const report = migration.files.find(({ path }) => path === "Makefile");
   return {
     text: project.files.get("Makefile") ?? "",
+    /** Every file of the project after the migration. */
+    files: Object.fromEntries(project.files) as Record<string, string>,
     steps: report?.manualSteps ?? [],
     changes: report?.changes ?? [],
   };
