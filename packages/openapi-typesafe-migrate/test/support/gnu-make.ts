@@ -135,5 +135,9 @@ export async function migratedMakefile(
     { version: "1.0.0", isWrite: true },
   );
   const report = migration.files.find(({ path }) => path === "Makefile");
-  return { text: project.files.get("Makefile") ?? "", steps: report?.manualSteps ?? [] };
+  return {
+    text: project.files.get("Makefile") ?? "",
+    steps: report?.manualSteps ?? [],
+    changes: report?.changes ?? [],
+  };
 }

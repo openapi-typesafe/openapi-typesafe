@@ -51,7 +51,10 @@ function flagFindings(word: ShellWord, locate: Locate): Finding[] {
     return [{ offset, manualStep }];
   }
   const edit: TextEdit = { ...span, text: to };
-  return [{ offset, edit, change: { kind: "flag-renamed", location, from: flag, to } }];
+  // The report names the line of the edit: the word may start in a value make pastes before it
+  // (`\` at the end of the value, `-it` in the recipe), which is not where the flag changes.
+  const change: Change = { kind: "flag-renamed", location: locate(span.start), from: flag, to };
+  return [{ offset, edit, change }];
 }
 
 /** The flags of a variable's value that the generator renamed, each once. */
