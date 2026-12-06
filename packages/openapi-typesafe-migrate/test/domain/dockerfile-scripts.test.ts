@@ -66,6 +66,40 @@ describe("migrateDockerfile and the shell text of instructions", () => {
     expect(migrate(text).text).toBe(renamed(text));
   });
 
+  const WINDOWS_RUN = "RUN node_modules\\.bin\\openapi-typescript a.yaml -it";
+
+  it.each([
+    ["PowerShell", ['SHELL ["pwsh", "-c"]']],
+    ["cmd.exe", ['SHELL ["cmd", "/S", "/C"]']],
+    [
+      "a later SHELL of PowerShell",
+      ['SHELL ["/bin/sh", "-c"]', 'SHELL ["powershell", "-Command"]'],
+    ],
+  ])("migrateDockerfile renames a Windows path after a SHELL of %s", (_, shells) => {
+    const text = lines("FROM node:22", ...shells, WINDOWS_RUN);
+
+    expect(migrate(text).text).toBe(renamed(text));
+  });
+
+  it.each([
+    [
+      "after a later SHELL of a POSIX shell",
+      ['SHELL ["pwsh", "-c"]', 'SHELL ["/bin/sh", "-c"]', WINDOWS_RUN],
+    ],
+    ["in the next stage", ['SHELL ["pwsh", "-c"]', "FROM node:22", WINDOWS_RUN]],
+    [
+      "in a body whose shebang names bash",
+      ['SHELL ["pwsh", "-c"]', "RUN <<EOF", "#!/bin/bash", WINDOWS_RUN.slice(4), "EOF"],
+    ],
+  ])("migrateDockerfile reads a Windows path %s as POSIX, with a step", (_, instructions) => {
+    const text = lines("FROM node:22", ...instructions);
+
+    const migrated = migrate(text);
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps.map((step) => step.kind)).toEqual(["old-name-in-command"]);
+  });
+
   it("migrateDockerfile closes a bare <<- body at its tab-indented delimiter", () => {
     const text = lines(
       "FROM node:22",

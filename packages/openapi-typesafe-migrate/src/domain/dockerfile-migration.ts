@@ -209,13 +209,21 @@ function dockerfileReads(
   // The shells of a stage are read in the order they run, so the facts of written files cross
   // from each to the later ones.
   const commands = [
-    ...shellForms.map(({ script, instruction }) => ({ script, instruction })),
-    ...runs.map(({ words, instruction }) => ({ script: execFormScript(text, words), instruction })),
-  ].map(({ script, instruction }) => ({ script, place: placeOf(instruction) }));
+    ...shellForms.map(({ script, instruction, isWindowsShell }) => ({
+      script,
+      instruction,
+      shell: isWindowsShell ? { isWindowsShell } : {},
+    })),
+    ...runs.map(({ words, instruction }) => ({
+      script: execFormScript(text, words),
+      instruction,
+      shell: {},
+    })),
+  ].map(({ script, instruction, shell }) => ({ script, shell, place: placeOf(instruction) }));
   const ordered = commands.sort((a, b) => (a.place?.order ?? 0) - (b.place?.order ?? 0));
   return [
     ...variables.map(({ value }) => ({ script: placedScript(text, value, "whole") })),
-    ...ordered.map(({ script, place }) => ({ script, ...runPlace(place) })),
+    ...ordered.map(({ script, shell, place }) => ({ script, ...shell, ...runPlace(place) })),
   ].map((read) => ({ ...read, variables: known }));
 }
 

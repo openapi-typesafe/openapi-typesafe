@@ -10,6 +10,7 @@ import {
   placedScript,
   sliceCharacters,
 } from "./source/embedded-script.js";
+import { isWindowsShellProgram } from "./windows-shells.js";
 
 /**
  * The front-end of Dockerfiles for ADR-048: the shell text of each instruction in shell form as
@@ -18,7 +19,9 @@ import {
  * script. Another instruction (`COPY`, `LABEL`) holds no command, but a word of it may name an
  * old package's file, so its whole text is read in no command's place: its keyword is its
  * program. `SHELL` sets the program of the shell forms that follow it in its stage; a program
- * that is no shell (`python3`) gets them as code of its language, which the tool does not read.
+ * that is no shell (`python3`) gets them as code of its language, which the tool does not read,
+ * and cmd.exe or PowerShell (`SHELL ["pwsh", "-c"]`) reads them with its own quotes and paths,
+ * by the rule of the CI front-ends (windows-shells.ts).
  */
 
 /** A shell-form instruction, and the program other than a shell that runs it, if any. */
@@ -26,7 +29,17 @@ export interface ShellFormScript {
   readonly instruction: FormInstruction;
   readonly script: EmbeddedScript;
   readonly program: string | undefined;
+  /** Whether cmd.exe or PowerShell runs it, as the last `SHELL` of its stage sets. */
+  readonly isWindowsShell: boolean;
 }
+
+/** The shell of a stage, as its last `SHELL` sets it: another program, or a Windows shell. */
+interface StageShell {
+  readonly program: string | undefined;
+  readonly isWindowsShell: boolean;
+}
+
+const DEFAULT_SHELL: StageShell = { program: undefined, isWindowsShell: false };
 
 const COMMAND_INSTRUCTIONS: ReadonlySet<string> = new Set(["RUN", "CMD", "ENTRYPOINT"]);
 const SHELL_INSTRUCTION = "SHELL";
@@ -80,16 +93,22 @@ function shellText({ keyword, text }: FormInstruction): InstructionText {
   return body === undefined ? { text: rest, isBare: false } : { text: body, isBare: true };
 }
 
+/** The shebang line of the body of a bare `RUN <<EOF`, if it has one. */
+function shebangOf({ text, isBare }: InstructionText): string | undefined {
+  const firstLine = text.text.split(LINE_FEED, 1)[0]?.trim() ?? "";
+  return isBare && firstLine.startsWith(SHEBANG) ? firstLine : undefined;
+}
+
 /**
  * The program that runs a script: Docker runs the body of a bare `RUN <<EOF` with the program
  * its shebang names (`#!/usr/bin/env python3`), else with the stage's shell.
  */
-function scriptProgram({ text, isBare }: InstructionText, shell: string | undefined) {
-  const firstLine = text.text.split(LINE_FEED, 1)[0]?.trim() ?? "";
-  if (!isBare || !firstLine.startsWith(SHEBANG)) {
+function scriptProgram(text: InstructionText, shell: string | undefined) {
+  const shebang = shebangOf(text);
+  if (shebang === undefined) {
     return shell;
   }
-  const program = firstLine.slice(SHEBANG.length).trim();
+  const program = shebang.slice(SHEBANG.length).trim();
   return isCommandLineShell(commandLineWords(program)) ? undefined : program;
 }
 
@@ -97,20 +116,28 @@ function scriptProgram({ text, isBare }: InstructionText, shell: string | undefi
 const shellWords = ({ form }: FormInstruction): string[] | undefined =>
   form?.words.map((word) => word.value);
 
+/** The shell that a `SHELL` instruction's words set. */
+function shellOf(words: readonly string[] | undefined): StageShell {
+  if (words === undefined) {
+    return DEFAULT_SHELL;
+  }
+  const program = isCommandLineShell(words) ? undefined : words.join(" ");
+  return { program, isWindowsShell: isWindowsShellProgram(words) };
+}
+
 /**
- * The program other than a shell that runs the shell forms of each instruction: what the last
- * `SHELL` of its stage sets, when that is no shell. A stage starts with the default shell.
+ * The shell that runs the shell forms of each instruction: what the last `SHELL` of its stage
+ * sets. A stage starts with the default shell.
  */
-function shellPrograms(instructions: readonly FormInstruction[]): (string | undefined)[] {
-  let program: string | undefined;
+function stageShells(instructions: readonly FormInstruction[]): StageShell[] {
+  let shell = DEFAULT_SHELL;
   return instructions.map((instruction) => {
     if (instruction.keyword === FROM_INSTRUCTION && !instruction.isTriggered) {
-      program = undefined;
+      shell = DEFAULT_SHELL;
     } else if (instruction.keyword === SHELL_INSTRUCTION && !instruction.isTriggered) {
-      const words = shellWords(instruction);
-      program = words === undefined || isCommandLineShell(words) ? undefined : words.join(" ");
+      shell = shellOf(shellWords(instruction));
     }
-    return program;
+    return shell;
   });
 }
 
@@ -123,14 +150,18 @@ export function shellFormScripts(
   source: string,
   instructions: readonly FormInstruction[],
 ): ShellFormScript[] {
-  const programs = shellPrograms(instructions);
+  const shells = stageShells(instructions);
   return instructions.flatMap((instruction, index) => {
     if (!isShellForm(instruction)) {
       return [];
     }
     const text = shellText(instruction);
-    const shell = COMMAND_INSTRUCTIONS.has(instruction.keyword) ? programs[index] : undefined;
+    const isCommand = COMMAND_INSTRUCTIONS.has(instruction.keyword);
+    const shell = isCommand ? (shells[index] ?? DEFAULT_SHELL) : DEFAULT_SHELL;
     const script = placedScript(source, text.text, "whole");
-    return [{ instruction, script, program: scriptProgram(text, shell) }];
+    const program = scriptProgram(text, shell.program);
+    // A bare `RUN <<EOF` with a shebang runs its own program, not the stage's shell.
+    const isWindowsShell = shell.isWindowsShell && shebangOf(text) === undefined;
+    return [{ instruction, script, program, isWindowsShell }];
   });
 }
