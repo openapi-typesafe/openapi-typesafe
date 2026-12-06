@@ -4,6 +4,8 @@ import type { SimpleCommand } from "../shell-parser/shell-ast.js";
 import { SHELLS } from "../shell-scripts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
+import type { NestedScript } from "./nested-scripts.js";
+import { expandedParts, type ScriptText } from "./script-text.js";
 
 /**
  * Where text reaches a second shell that parses it again (ADR-048), apart from the scripts that
@@ -94,10 +96,10 @@ function substitutionSpans(parts: readonly WordPart[]): Span[] {
 }
 
 /**
- * The substitutions whose output a shell runs as its script: those in a here-string
- * (`sh <<< "$(…)"`), a process substitution it reads (`sh < <(…)`), and one that `source`,
- * `.` or a shell runs as a file (`. <(…)`). The rest of a here-string is the second shell's
- * own text, which is not read.
+ * The substitutions whose output a shell runs as its script: a process substitution it reads
+ * (`sh < <(…)`), and one that `source`, `.` or a shell runs as a file (`. <(…)`). A
+ * here-string it reads is its script as a whole (`hereStringScripts`), whose substitutions are
+ * holes there.
  */
 export function inputScriptHoles(command: SimpleCommand, words: ShellCommand): Span[] {
   const input = readsScriptInput(words) ? redirectHoles(command) : [];
@@ -118,14 +120,31 @@ function scriptFileHoles(command: SimpleCommand, words: ShellCommand): Span[] {
     : [];
 }
 
-/** The substitutions of a here-string and of a process substitution read as input. */
+/** The process substitutions read as input. */
 function redirectHoles(command: SimpleCommand): Span[] {
   return command.redirects.flatMap((redirect) => {
-    if (redirect.operator === HERE_STRING) {
-      return substitutionSpans(redirect.target.parts);
-    }
     const [part, ...rest] = redirect.target.parts;
     const isProcess = part?.kind === "subst" && part.isProcess && rest.length === 0;
     return redirect.operator === INPUT && isProcess ? [part.span] : [];
   });
+}
+
+/**
+ * The here-strings that a shell runs as its script (`sh <<< "npx …"`, `bash -s <<< …`): read as
+ * the `-c` word of a shell is, after the expansions in them, which the outer shell runs first.
+ */
+export function hereStringScripts(
+  script: ScriptText,
+  command: SimpleCommand,
+  words: ShellCommand,
+): NestedScript[] {
+  if (!readsScriptInput(words)) {
+    return [];
+  }
+  return command.redirects
+    .filter((redirect) => redirect.operator === HERE_STRING)
+    .map(({ target }) => {
+      const expanded = expandedParts(script.text, target.parts, target.span.start);
+      return { kind: "derived", expanded, isNamedInPlace: false, sink: { kind: "run" } } as const;
+    });
 }

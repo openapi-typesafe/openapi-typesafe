@@ -45,7 +45,7 @@ import {
   processInputs,
 } from "./reading-flow.js";
 import { bridgedWord, derivedScript, holesWithin, placeOf, sourceScript } from "./script-text.js";
-import { inputScriptHoles } from "./second-shells.js";
+import { hereStringScripts, inputScriptHoles } from "./second-shells.js";
 import { pipelineWritten, retagged } from "./written-texts.js";
 
 export type {
@@ -170,6 +170,7 @@ function visitSimple(found: Found, reading: Reading, command: SimpleCommand): Sh
   const scripts = [
     ...nestedScripts(reading.script, command.words, words),
     ...redirectScripts(reading, command.redirects),
+    ...hereStringScripts(reading.script, command, words),
   ];
   const inputs = processInputs(reading.script.text, command);
   for (const nested of scripts) {

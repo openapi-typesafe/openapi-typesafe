@@ -12,7 +12,7 @@ import {
 } from "./data-destinations.js";
 import type { DataFlow } from "./data-flow.js";
 import type { DataUses } from "./data-safety.js";
-import { type ConsumerKind, catFiles, inputHoles } from "./data-sinks.js";
+import { catFiles, inputHoles } from "./data-sinks.js";
 import { type Descriptors, eitherTable, redirected } from "./descriptors.js";
 import { heredocsOf, type PipedCommand } from "./heredoc-script-texts.js";
 import {
@@ -261,15 +261,15 @@ function heredocData(script: ScriptText, piped: PipedCommand): Written[] {
 }
 
 const HERE_STRING = "<<<";
-const RUNS_INPUT: ReadonlySet<ConsumerKind> = new Set(["unknown", "shell"]);
 
 /**
- * The here-strings of a command that may run them (`read -r G <<< …`, `foo <<< …`, `sh <<< …`),
- * as data: the word as the shell writes it, as a here-document is (`heredocData`).
+ * The here-strings of a command that may run them (`read -r G <<< …`, `foo <<< …`), as data:
+ * the word as the shell writes it, as a here-document is (`heredocData`). A shell runs its
+ * here-string as a script (`hereStringScripts`).
  */
 function hereStringData(script: ScriptText, piped: PipedCommand): Written[] {
   const { command, words } = piped;
-  if (command.kind !== "simple" || words === undefined || !RUNS_INPUT.has(consumerOf(piped))) {
+  if (command.kind !== "simple" || words === undefined || consumerOf(piped) !== "unknown") {
     return [];
   }
   const writing: WritingCommand = { script, span: command.span, lexed: command.words, words };

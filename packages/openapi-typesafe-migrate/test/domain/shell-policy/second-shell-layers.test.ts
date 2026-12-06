@@ -23,6 +23,8 @@ function stepWords(text: string): readonly string[] {
 
 /** Texts that reach a known shell: the precise layer reads them, prose included. */
 const PRECISE = [
+  `sh <<< "${PROSE}"\n`,
+  `bash -x <<< "${PROSE}"\n`,
   `echo ${PROSE} | source /dev/stdin\n`,
   `echo ${PROSE} | . /dev/stdin\n`,
   `echo ${PROSE} | bash /dev/stdin\n`,
@@ -46,12 +48,8 @@ const FALLBACK_PROSE = [
   `cat <<< "${PROSE}"\n`,
 ];
 
-/** A here-string that a program may run: one step on the here-string word as written. */
-const HERE_STRING_COMMAND = [
-  `read -r L <<< "${COMMAND}"; $L\n`,
-  `run <<< "${COMMAND}"\n`,
-  `sh <<< "${COMMAND}"\n`,
-];
+/** A here-string that a program other than a shell may run: one step on its word as written. */
+const HERE_STRING_COMMAND = [`read -r L <<< "${COMMAND}"; $L\n`, `run <<< "${COMMAND}"\n`];
 
 /** Data that may run, holding a command that runs an old package: one step for it. */
 const FALLBACK_COMMAND = [
@@ -156,6 +154,12 @@ describe("the precise layer and the fallback of the second-shell model", () => {
 
   it.for(NOTHING)("decides nothing for %j, which nothing runs", (text) => {
     expect(stepWords(text)).toEqual([]);
+  });
+
+  it("renames the command of a here-string that a shell runs as its script", () => {
+    const text = "sh <<< 'npx openapi-typescript a.yaml -it'\n";
+
+    expect(stepWords(text)).toEqual(["rename:openapi-typescript", "rename:-it"]);
   });
 
   it("steps on a glued name that a filter passes to a shell", () => {
