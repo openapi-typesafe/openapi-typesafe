@@ -11,6 +11,8 @@ import { migrated } from "../support/makefile-projects.js";
  * of one file name, so it gets a step (step 5 review round 2: 46c1a3d3 gave a step everywhere).
  */
 
+/** A runner named by an expression, which the file does not resolve. */
+const MATRIX_OS = ["$", "{{ matrix.os }}"].join("");
 const BIN = "node_modules\\.bin\\openapi-typescript";
 const workflow = (step: string): string =>
   `on: push\njobs:\n  a:\n    runs-on: windows-latest\n    steps:\n${step}`;
@@ -62,7 +64,7 @@ const REPORTED: readonly (readonly [string, string, string])[] = [
   [
     "a step on a runner named by an expression",
     ".github/workflows/a.yml",
-    linuxWorkflow(`      - run: ${BIN} a.yaml -it\n`).replace("ubuntu-latest", "${{ matrix.os }}"),
+    linuxWorkflow(`      - run: ${BIN} a.yaml -it\n`).replace("ubuntu-latest", MATRIX_OS),
   ],
   [
     "a step on a Linux runner",
