@@ -18,6 +18,7 @@ import type { Span } from "../source/span.js";
 import { readOnAfter } from "./array-list-errors.js";
 import { compoundLists, compoundWords } from "./compound-commands.js";
 import { runFileKeys, variableKey } from "./data-destinations.js";
+import type { InvocationReads } from "./data-flow.js";
 import { outputTargets } from "./data-safety.js";
 import { dataHoles, inputHoles } from "./data-sinks.js";
 import { pipelineData } from "./data-texts.js";
@@ -295,16 +296,16 @@ export function readTokens(
 /**
  * Finds the simple commands of a shell text and the parts of it that are not read; `holes` are
  * the spans of the text that another tool fills before the shell reads it, in order, and
- * `isRunLater` tells whether a later shell of the same file system runs a file key, and
- * `isReadAsConfig` whether a program reads one on its own as config (data-flow.ts).
+ * `reads` tells whether a later shell of the same file system runs a file key, whether a
+ * program reads one on its own as config (data-flow.ts), and whether cmd.exe may read the text.
  */
 export function findInvocations(
   text: string,
   holes: readonly Span[] = [],
-  isRunLater?: (key: string) => boolean,
-  isReadAsConfig?: (key: string) => boolean,
+  reads: InvocationReads = {},
 ): FoundInvocations {
-  const script = sourceScript(text, holes);
+  const { isRunLater, isReadAsConfig, isWindowsShell } = reads;
+  const script = sourceScript(text, holes, isWindowsShell);
   const found = emptyFound(setsXpgEcho(text), script, isRunLater, isReadAsConfig);
   const lexed = lexShell({ text, holes });
   const syntax = new NestedSyntax(text, parseShell);

@@ -17,8 +17,8 @@ import { wordPieces } from "../../../src/domain/shell-policy/word-pieces.js";
 
 /** The policy of ADR-048 step 2 on one word in its role. */
 
-function decisionOf(text: string, role: "program" | "argument"): Decision {
-  const script = sourceScript(text);
+function decisionOf(text: string, role: "program" | "argument", isWindowsShell = false): Decision {
+  const script = sourceScript(text, [], isWindowsShell);
   const [lexed] = wordsOf(lexShell({ text }).tokens);
   if (lexed === undefined) {
     throw new Error("no word");
@@ -29,13 +29,27 @@ function decisionOf(text: string, role: "program" | "argument"): Decision {
 const RENAME = (start: number) => ({ kind: "rename", span: { start, end: start + 18 } });
 const STEP = { kind: "step", step: "old-name-in-command" };
 
+describe("decide in a text that cmd.exe may read", () => {
+  it.for([
+    ["node_modules\\.bin\\openapi-typescript.cmd", RENAME(18)],
+    ["node_modules\\.bin\\openapi-typescript", RENAME(18)],
+    ["C:\\tools\\openapi-typescript.cmd", STEP],
+  ] as const)("decides the program word %j as cmd.exe reads it", ([text, expected]) => {
+    expect(decisionOf(text, "program", true)).toEqual(expected);
+  });
+});
+
 describe("decide", () => {
   it.for([
     ["openapi-typescript", RENAME(0)],
     ['"openapi-typescript"', RENAME(1)],
     ["./node_modules/.bin/openapi-typescript", RENAME(20)],
     ["$BIN/.bin/openapi-typescript", RENAME(10)],
-    ["node_modules\\.bin\\openapi-typescript.cmd", RENAME(18)],
+    // A POSIX shell takes the unquoted `\` off: only cmd.exe runs the bin (below).
+    ["node_modules\\.bin\\openapi-typescript.cmd", STEP],
+    ["node_modules\\.bin\\openapi-typescript", STEP],
+    // Double quotes keep a `\` before a letter or a dot, so the word is a Windows path there.
+    ['"node_modules\\.bin\\openapi-typescript"', RENAME(19)],
     ["openapi-typescript@7", { kind: "step", step: "versioned-command" }],
     ["node_modules/openapi-typescript/bin/cli.js", { kind: "step", step: "old-package-file" }],
     ["/usr/local/bin/openapi-typescript", STEP],

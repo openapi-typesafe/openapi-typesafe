@@ -32,6 +32,12 @@ export interface ScriptText {
    * the layer that takes them off, so a hole inside single quotes is still a hole.
    */
   readonly holes: readonly Span[];
+  /**
+   * Whether cmd.exe may read the text (a command string of package.json, which npm runs in cmd
+   * on Windows): there `\` separates folders. A POSIX shell reads it as an escape, and so does
+   * every script derived from this one (`sh -c`, a backquote), which is never set.
+   */
+  readonly isWindowsShell?: boolean;
 }
 
 /** A span of a script: where it is in its script, which the policy lexes, and in the Source. */
@@ -45,11 +51,16 @@ export interface ScriptSpan {
  * The text a reader starts from, with the holes that another tool fills in it before the shell
  * reads it (a just `{{ }}`, a CI `${{ }}`): a script file has none.
  */
-export const sourceScript = (text: string, holes: readonly Span[] = []): ScriptText => ({
+export const sourceScript = (
+  text: string,
+  holes: readonly Span[] = [],
+  isWindowsShell = false,
+): ScriptText => ({
   text,
   map: identityMap({ start: 0, end: text.length }),
   isNamedInPlace: true,
   holes,
+  ...(isWindowsShell ? { isWindowsShell } : {}),
 });
 
 /** A text that a shell reads after the shell outside has expanded and unquoted it. */

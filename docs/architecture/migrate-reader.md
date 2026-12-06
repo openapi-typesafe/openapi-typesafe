@@ -500,9 +500,13 @@ The canonical decisions of the step:
   the escapes of a printf format and of `echo -e` and `%b` text before the second shell reads
   it (`backslash-escapes.ts`, `escaped-texts.ts`).
 - **Windows paths.** A program with a Windows suffix (`.cmd`, `.exe`, `.ps1`) or written as a
-  Windows path (`node_modules\.bin\openapi-typescript`) is read as cmd.exe reads it. A word in
-  no program role that is a Windows path is read both ways, as bash and as cmd.exe would read
-  it, and either reading that names an original package gives a step.
+  Windows path (`node_modules\.bin\openapi-typescript`) is read as cmd.exe reads it only where
+  cmd.exe may read the text (a command string of package.json, `ScriptText.isWindowsShell`), or
+  where the shell's quote removal keeps the `\` (`"node_modules\.bin\openapi-typescript"`).
+  Elsewhere a POSIX shell takes each unquoted `\` off, so the word is read both ways, and a
+  Windows reading that alone names the generator gives a step, not a rename (review 1 of step
+  5). A word in no program role that is a Windows path is read both ways too, and either
+  reading that names an original package gives a step.
 
 All make text is read through the shared parser and policy since step 4 (ADR-048, "Step 4 as
 built"): recipes, the values of assignments with their chains, the commands of make functions

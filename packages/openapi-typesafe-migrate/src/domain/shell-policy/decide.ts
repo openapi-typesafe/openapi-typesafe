@@ -158,7 +158,7 @@ function decideProgram(policy: PolicyWord, pieces: readonly WordPiece[]): Decisi
     }
     return mayCompleteGenerator(segment) ? OLD_NAME : IGNORE;
   }
-  const { path, suffix } = programPath(policy.word);
+  const { path, suffix } = programPath(policy.word, policy.script.isWindowsShell === true);
   if (path.includes(PATH_SEPARATOR)) {
     return decideProgramPath(policy, path, suffix);
   }

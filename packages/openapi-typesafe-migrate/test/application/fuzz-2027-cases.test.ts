@@ -16,12 +16,13 @@ import { decisionOf, toolResult } from "../support/shell-fuzz-tool.js";
 const WINDOWS_GENERATOR = "npx node_modules\\.bin\\openapi-typescript a.yaml -it";
 
 describe("an array list that never closes, with an operator on a later line", () => {
-  // The operator's line is dropped and the generator line after it runs: it is renamed, or
-  // reported where its program word holds an expansion (`$V''`), as anywhere else.
+  // The operator's line is dropped and the generator line after it runs: it is read as anywhere
+  // else. A shell script runs in bash, which takes each unquoted `\` of the Windows path off, so
+  // only cmd.exe would run that bin: a step, not a rename (program-paths.ts, review 1 of step 5).
   it.for([
-    ["script", WINDOWS_GENERATOR, ["A=(x", "cat <<EOF | sh"], "renamed"],
-    ["script", WINDOWS_GENERATOR, ["A=(x", "echo <<EOF; echo y"], "renamed"],
-    ["script", WINDOWS_GENERATOR, ["A=(x", "y | z"], "renamed"],
+    ["script", WINDOWS_GENERATOR, ["A=(x", "cat <<EOF | sh"], "reported"],
+    ["script", WINDOWS_GENERATOR, ["A=(x", "echo <<EOF; echo y"], "reported"],
+    ["script", WINDOWS_GENERATOR, ["A=(x", "y | z"], "reported"],
     [
       "ci",
       `chronic ${WINDOWS_GENERATOR.replace(" a.yaml", "$V''.exe a.yaml")}`,

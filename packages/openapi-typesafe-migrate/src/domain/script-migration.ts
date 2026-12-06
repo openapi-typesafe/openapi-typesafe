@@ -8,8 +8,12 @@ import { lineLocator } from "./text-lines.js";
  * through the parser, the InvocationFinder and the policy of ADR-048 (step 2).
  */
 
-function migrateScriptText(text: string, locate: Locate): CommandMigration {
-  const { edits, changes, manualSteps } = scriptFindings(text, locate);
+function migrateScriptText(
+  text: string,
+  locate: Locate,
+  isWindowsShell: boolean,
+): CommandMigration {
+  const { edits, changes, manualSteps } = scriptFindings(text, locate, { isWindowsShell });
   return { text: applyTextEdits(text, edits), changes, manualSteps };
 }
 
@@ -18,7 +22,8 @@ function migrateScriptText(text: string, locate: Locate): CommandMigration {
  * original packages that an install command or `npx -p` names. `location` names the script.
  */
 export function migrateCommand(text: string, location: string): CommandMigration {
-  return migrateScriptText(text, () => location);
+  // npm runs a script in cmd.exe on Windows, so a Windows path in it is one (program-paths.ts).
+  return migrateScriptText(text, () => location, true);
 }
 
 /**
@@ -27,5 +32,5 @@ export function migrateCommand(text: string, location: string): CommandMigration
  */
 export function migrateCommandLines(text: string, file: string): CommandMigration {
   const lineOf = lineLocator(text);
-  return migrateScriptText(text, (offset) => `${file}:${lineOf(offset)}`);
+  return migrateScriptText(text, (offset) => `${file}:${lineOf(offset)}`, false);
 }

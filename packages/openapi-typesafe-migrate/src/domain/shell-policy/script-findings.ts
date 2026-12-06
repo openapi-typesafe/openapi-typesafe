@@ -19,7 +19,7 @@ import { inlineCode } from "../inline-code.js";
 import type { ManualStep } from "../migration-findings.js";
 import { MIGRATED_GENERATOR_COMMAND, namesOriginalPackage } from "../package-names.js";
 import { argumentAssignments, holdsCommandLine, shellAssignments } from "../shell-assignments.js";
-import type { LaterFileReads } from "../shell-invocations/data-flow.js";
+import type { InvocationReads } from "../shell-invocations/data-flow.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
 import { holdingWords, isWrittenLine } from "../shell-invocations/nested-scripts.js";
 import { setsXpgEcho } from "../shell-invocations/producer-texts.js";
@@ -206,7 +206,7 @@ function appendedFlagFindings(value: AppendedValue, locate: Locate, variables: F
  * that the file appends to a variable's value (`gen + " -it"` of a justfile), the program that
  * the words of its first command are arguments of. A script file has none of them.
  */
-export interface ScriptContext extends LaterFileReads {
+export interface ScriptContext extends InvocationReads {
   readonly holes?: readonly Span[];
   readonly variables?: FileVariables;
   readonly appendedTo?: VariableProgramUse;
@@ -294,8 +294,7 @@ export function scriptReading(
   locate: Locate,
   context: ScriptContext = {},
 ): ScriptReading {
-  const { holes, isRunLater, isReadAsConfig } = context;
-  const first = findInvocations(text, holes, isRunLater, isReadAsConfig);
+  const first = findInvocations(text, context.holes, context);
   const reread = rereadUnread(first.unread, setsXpgEcho(text));
   const writers = [...first.writers, ...reread.writers];
   const found = [
@@ -318,5 +317,8 @@ export function scriptReading(
 }
 
 /** What to migrate in a shell text, through the parser and the policy; `locate` names places. */
-export const scriptFindings = (text: string, locate: Locate): ShellTextFindings =>
-  textFindings(scriptStepFindings(text, locate));
+export const scriptFindings = (
+  text: string,
+  locate: Locate,
+  context: ScriptContext = {},
+): ShellTextFindings => textFindings(scriptStepFindings(text, locate, context));

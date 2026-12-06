@@ -57,6 +57,12 @@ export interface LaterFileReads {
   readonly isReadAsConfig?: (key: string) => boolean;
 }
 
+/** What the reads of a text depend on outside it (invocation-finder.ts `findInvocations`). */
+export interface InvocationReads extends LaterFileReads {
+  /** Whether cmd.exe may read the text (script-text.ts `ScriptText.isWindowsShell`). */
+  readonly isWindowsShell?: boolean;
+}
+
 /** No later shell runs a file: a text read on its own. */
 export const NO_LATER_RUNS = (): boolean => false;
 

@@ -38,7 +38,9 @@ pre-commit hooks (`entry` with its `args`), and the `simple-git-hooks`, `lint-st
 generator is found behind the usual wrappers too (`npx`, `pnpm exec`, `yarn workspace <name>`,
 `dotenvx run`, `nx exec`, `tsx`, `timeout`, `xargs`, …), and under its Windows names
 (`openapi-typescript.cmd`, `.ps1`, `.exe`, `node_modules\.bin\openapi-typescript.cmd`, and the
-cmd.exe path `node_modules\.bin\openapi-typescript`). A here-document is data, except the one a
+cmd.exe path `node_modules\.bin\openapi-typescript` in a package.json script, which npm runs in
+cmd.exe on Windows; in a shell script bash takes such a `\` off, so it is a manual step there
+unless quotes keep it). A here-document is data, except the one a
 shell runs (`bash <<EOF`, `cat <<EOF | sh`). They are read word by word, the way the shell splits
 them (quotes, `\` line continuations, comments, `&&`, `|`,
 `sh -c "…"`, and the commands inside `if`, `while`, `for` and `{ … }`), so only the generator's
