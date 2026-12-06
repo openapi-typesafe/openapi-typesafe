@@ -20,6 +20,7 @@ import { decisionOf as decision, toolResult } from "./shell-fuzz-tool.js";
  * Usage: node --import ./test/support/register-typescript-imports.mjs
  *   test/support/shell-fuzz-cli.ts [--count 300] [--seed 1] [--bash <bash 5, else BASH5>]
  *   [--make <GNU make, else GNU_MAKE>] [--bin <command>] [--baseline <command>] [--dump <file>]
+ *   [--kind <kind>]... (the kinds of shell-fuzz.ts FUZZ_KINDS to run; all by default)
  */
 
 const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
@@ -69,8 +70,12 @@ const { values } = parseArgs({
     bin: { type: "string" },
     baseline: { type: "string" },
     dump: { type: "string" },
+    kind: { type: "string", multiple: true },
   },
 });
+// A kind keeps its seed (the seed plus its index) when others are left out, so runs of some
+// kinds each, side by side or one after another, check the same cases as one run of all.
+const kinds = new Set(values.kind ?? FUZZ_KINDS);
 const bash = values.bash ?? BASH5;
 const make = values.make ?? MAKE;
 // A fuzz run without its oracles checks nothing; it must not end as a clean run.
@@ -84,6 +89,9 @@ const differences = new Map<string, number>();
 const dump: string[] = [];
 const unread = new Map<string, number>();
 for (const [index, kind] of FUZZ_KINDS.entries()) {
+  if (!kinds.has(kind)) {
+    continue;
+  }
   const cases = fuzzCases(kind, Number(values.seed) + index, Number(values.count));
   for (const [caseIndex, fuzz] of cases.entries()) {
     const tool =
