@@ -101,10 +101,36 @@ describe("migrateProject reports a rename only where it patches", () => {
     }
   });
 
+  it("migrateProject patches the flag of a listed include where the include writes it", async () => {
+    const [, project] = PROJECTS[0] as readonly [string, Project];
+
+    const result = await migrated(project.listed, {}, project.unlisted);
+
+    expect(result.files.get("local.mk")).toBe(`GEN = ${REFERENCE("TOOL")} a.yaml --immutable\n`);
+    expect(result.reports.find(({ path }) => path === "local.mk")?.changes).toEqual([
+      { kind: "flag-renamed", location: "local.mk:1", from: "-it", to: "--immutable" },
+    ]);
+  });
+
   it("migrateProject names the flag of an ignored include as a step on the Makefile", async () => {
     const [, project] = PROJECTS[2] as readonly [string, Project];
 
     const result = await migrated(project.listed, {}, project.unlisted);
+
+    expect(result.steps("Makefile")).toEqual([
+      {
+        kind: "unlisted-file-text",
+        location: "local.mk:2",
+        renames: [{ from: "-it", to: "--immutable" }],
+      },
+    ]);
+  });
+
+  it("migrateProject names each rename of a line of an ignored include once", async () => {
+    const recipe = `\t${REFERENCE("TOOL")} a.yaml -it && ${REFERENCE("TOOL")} b.yaml -it\n`;
+    const listed = { Makefile: `${TOOL}-include local.mk\n` };
+
+    const result = await migrated(listed, {}, { "local.mk": `gen:\n${recipe}` });
 
     expect(result.steps("Makefile")).toEqual([
       {

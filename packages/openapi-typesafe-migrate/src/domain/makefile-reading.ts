@@ -15,7 +15,7 @@ import {
 import { allLines, makeFile } from "./make-file-lines.js";
 import { folderOf, type MakefileSource } from "./make-includes.js";
 import type { MakeAssignment } from "./make-lines.js";
-import { placedIn, relocated } from "./make-placed-findings.js";
+import { placedIn } from "./make-placed-findings.js";
 import { type MakeReading, valueReach } from "./make-programs.js";
 import { itemsByRead, type ReadItems } from "./make-read-items.js";
 import { type CommandContext, shellCallReads } from "./make-scripts/command-reads.js";
@@ -58,9 +58,6 @@ const startOf = (command: ShellCommand): number => command[0]?.start ?? -1;
 const isInValue = (command: ShellCommand, { valueStart, valueEnd }: MakeAssignment): boolean =>
   valueStart <= startOf(command) && startOf(command) < valueEnd;
 
-const valueStartOf = (assignments: readonly MakeAssignment[], index: number): number =>
-  assignments[index]?.valueStart ?? Number.POSITIVE_INFINITY;
-
 /**
  * The commands that start in the value of each assignment, by its index, in order. A command in
  * evaluated text inside a value (`define RULE`, its `GEN := …`) is the inner assignment's.
@@ -72,19 +69,24 @@ function assignmentPieces(
   const pieces = new Map(assignments.map((_, index): [number, ShellCommand[]] => [index, []]));
   // One pass over both lists in the order of the text: `open` holds the values that start before
   // the command, the innermost last, so the value that holds it is the last one not ended yet.
-  const open: number[] = [];
+  const ordered = assignments.map((assignment, index) => ({ assignment, index }));
+  const open: (typeof ordered)[number][] = [];
   let next = 0;
   for (const command of [...commands].sort((left, right) => startOf(left) - startOf(right))) {
-    for (; next < assignments.length && valueStartOf(assignments, next) <= startOf(command); ) {
-      open.push(next++);
+    for (let entry = ordered[next]; entry !== undefined; entry = ordered[next]) {
+      if (entry.assignment.valueStart > startOf(command)) {
+        break;
+      }
+      open.push(entry);
+      next += 1;
     }
-    while (
-      open.length > 0 &&
-      !isInValue(command, assignments[open.at(-1) ?? 0] as MakeAssignment)
-    ) {
+    for (let top = open.at(-1); top !== undefined; top = open.at(-1)) {
+      if (isInValue(command, top.assignment)) {
+        break;
+      }
       open.pop();
     }
-    pieces.get(open.at(-1) ?? -1)?.push(command);
+    pieces.get(open.at(-1)?.index ?? -1)?.push(command);
   }
   return pieces;
 }
@@ -92,14 +94,11 @@ function assignmentPieces(
 /** The words of each assignment's value, also those of its make functions, in order. */
 const assignmentWords = (
   pieces: ReadonlyMap<number, readonly ShellCommand[]>,
-  functions: ReadonlyMap<number, readonly ShellCommand[]>,
 ): Map<number, ShellCommand> =>
   new Map(
     [...pieces].map(([index, commands]) => [
       index,
-      [...commands, ...(functions.get(index) ?? [])]
-        .flat()
-        .sort((left, right) => left.start - right.start),
+      commands.flat().sort((left, right) => left.start - right.start),
     ]),
   );
 
@@ -120,7 +119,7 @@ function makeReading(source: MakefileSource): ReadMakefile {
   const commands = makefileCommands(text, lines, expansionLevels(expanded));
   const functions = functionCommands(plain);
   const pieces = assignmentPieces(commands, assignments);
-  const words = assignmentWords(pieces, assignmentPieces(functions, assignments));
+  const words = assignmentWords(assignmentPieces([...commands, ...functions], assignments));
   const file = makeFile(lines, source.cycles);
   const values = makeValues(file);
   return {
@@ -156,7 +155,8 @@ export function commandLineReplacements(source: MakefileSource): Set<string> {
  */
 function writtenCommands(reading: ReadMakefile, parts: readonly number[]): ShellCommand[] {
   const inValues = new Set([...reading.pieces.values()].flat());
-  const partAssignments = parts.flatMap((index) => reading.assignments[index] ?? []);
+  const partSet = new Set(parts);
+  const partAssignments = reading.assignments.filter((_, index) => partSet.has(index));
   const isInPart = (command: ShellCommand): boolean =>
     partAssignments.some((assignment) => isInValue(command, assignment));
   return [
@@ -291,7 +291,8 @@ export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFin
   const uncertain = embeddedFindings(text, joined.uncertainOf(id), locate);
   const findings = [
     ...readFindings(joined, id, locate).filter(isHere),
-    ...(cross.byRead.get(id) ?? []).map((found) => relocated(found, locate)),
+    // The cross reads name each finding by its file and line already (make-cross-reads.ts).
+    ...(cross.byRead.get(id) ?? []),
     ...(id === joined.source.own.id ? cross.unlisted : []),
     ...uncertainFindings(uncertain, { text, locate, uncertain: joined.reading.lines.uncertain }),
     ...unreadCallFindings(joined.itemsOf(id).unreadCalls, locate),

@@ -1,4 +1,4 @@
-import type { Finding, Locate } from "./argument-findings.js";
+import type { Finding } from "./argument-findings.js";
 import type { OffsetIn } from "./make-source-reads.js";
 import type { Span } from "./source/span.js";
 import type { TextEdit } from "./text-edits.js";
@@ -46,12 +46,4 @@ export function placedIn(found: Finding, offsetIn: OffsetIn): Finding {
     ...(placed === undefined ? {} : { edit: placed }),
     ...(word === undefined ? {} : { wordSpan: word }),
   };
-}
-
-/** A finding of another read's command, named by the place of its word in this read. */
-export function relocated(found: Finding, locate: Locate): Finding {
-  const { change } = found;
-  return change !== undefined && "location" in change
-    ? { ...found, change: { ...change, location: locate(found.offset) } }
-    : found;
 }
