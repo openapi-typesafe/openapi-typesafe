@@ -3,6 +3,7 @@ import type { FileVariables } from "./file-variables.js";
 import { blanked } from "./make-assignments.js";
 import { type CalledMakefiles, makeCallAppends } from "./make-calls.js";
 import { type CrossReads, crossReads, readFindings } from "./make-cross-reads.js";
+import { deepPasteFindings } from "./make-deep-pastes.js";
 import {
   type FunctionCall,
   functionCommands,
@@ -12,7 +13,6 @@ import {
 } from "./make-expansions.js";
 import { allLines, makeFile } from "./make-file-lines.js";
 import type { MakefileSource } from "./make-includes.js";
-import { largePasteFindings } from "./make-large-pastes.js";
 import type { MakeAssignment } from "./make-lines.js";
 import { placedIn } from "./make-placed-findings.js";
 import { type MakeReading, valueReach } from "./make-programs.js";
@@ -287,7 +287,7 @@ export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFin
   const unpasted = joined.unpasted.filter((offset) => joined.source.readAt(offset) === id);
   const own = readFindings(joined, id, locate).filter(isHere);
   const findings = [
-    ...largePasteFindings(own, unpasted, { text, locate }),
+    ...deepPasteFindings(own, unpasted, { text, locate }),
     // The cross reads name each finding by its file and line already (make-cross-reads.ts).
     ...(cross.byRead.get(id) ?? []),
     ...(id === joined.source.own.id ? cross.unlisted : []),

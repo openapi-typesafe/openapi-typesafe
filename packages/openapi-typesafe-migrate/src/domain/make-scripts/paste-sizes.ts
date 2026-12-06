@@ -75,7 +75,7 @@ interface Frame {
 }
 
 /** The value a set of ranges writes, as one key: no two values share their first range. */
-const keyOf = (ranges: readonly Span[]): string =>
+export const keyOf = (ranges: readonly Span[]): string =>
   `${ranges[0]?.start}:${ranges.at(-1)?.end}:${ranges.length}`;
 
 /** The sizes of the values of one joined text, each read once (above). */

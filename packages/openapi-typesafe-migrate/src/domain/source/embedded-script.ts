@@ -55,6 +55,11 @@ export interface EmbeddedScript {
    * value (make-scripts/pasted-values.ts); each is read, and a rename kept only where all agree.
    */
   readonly variants?: readonly EmbeddedScript[];
+  /**
+   * The shared lists of the make values this script pastes the stub of (value-nodes.ts), each
+   * a script read on its own, once for all its uses.
+   */
+  readonly shared?: readonly EmbeddedScript[];
 }
 
 /** A hole of the Source: its kind and where the Source writes it. */

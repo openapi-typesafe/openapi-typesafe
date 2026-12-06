@@ -545,27 +545,49 @@ fuzz kinds (seeds 19, 1414, 4444, 5555) and the fixtures: every loss is a file t
 show runs no generator, every moved word is the listed reader's word, every gain a real name.
 `known-regressions.ts` and `known-misses.ts` were empty and are deleted.
 
-**Step 5, review rounds 1 and 2: make pastes values.** Make pastes the value of each reference
+**Step 5, review rounds 1 to 3: make pastes values.** Make pastes the value of each reference
 into a recipe line before the shell reads it, so a value of shell syntax (a quote, an operator,
 a bracket, a line break, a backslash, a comment or a reserved word) changes how the line splits.
 Decided: such a value, where the tool knows it for certain, is pasted into the derived text of
 the line (`pasted-values.ts`), each piece mapped to where it is written; a value of plain words
-stays a hole. The paste is bounded so the work stays linear on every input, which a full paste
-is not: `Vi = $(Vi-1) ; $(Vi-1)` builds 2^15 copies from 15 lines (49 s, rc.16 0.34 s), and a
-long value on each of many lines grows with their product. Bound: all pasted text of a joined
-file together is at most 16 times the file (`PASTE_SIZE_FACTOR`), and a value nests at most 16
-values deep (`MAX_PASTE_DEPTH`, the depth the program reader follows). The size of each value
-is read once (`paste-sizes.ts`, an explicit stack, a value that reaches itself has no size)
-before anything is built. A reference past the bound is not pasted: its line gets a step,
-`uncertain-make-text` with the cause `large-paste`, which names the renames a read of the line
-with the reference as one word would make, and no rename there (item 6: never silence). Real
-Makefiles paste a few short values a few times, far below the bound. Rejected: lexing a value
-once as a shared node and reusing its findings at each use, relexing only the seams. A value's
-words read differently by where it is pasted (after `case … in`, in a pending here-document, as
-the first command of a pipe into `sh`, before a file a later command runs), so a correct reuse
-needs the lexer and visitor state at each seam; its gain over the bound is fewer steps on files
-that paste more than 16 times their size. Review trigger: a real project that gets the
-`large-paste` step. Growth cases: `paste-doubling-uses`, `paste-long-value`.
+stays a hole. A full paste at each use is not linear: `Vi = $(Vi-1) ; $(Vi-1)` builds 2^15
+copies from 15 lines (49 s, rc.16 0.34 s), and a long value on each of many lines grows with
+their product.
+
+Round 2 bounded all pasted text of a file to 16 times the file. Round 3 rejected that: a bound
+per file is the wrong tool. One `define SETUP` of 20 lines used in 50 to 200 rules gave 18 to
+114 false steps, and a generator line after those uses lost its rename (rc.16 renamed it).
+Decided instead: shared value reads (`value-nodes.ts`, `shared-lists.ts`).
+- Each value is read once per joined file, as a node: its text with its own references pasted,
+  each a node too. A doubling chain is a graph of shared nodes, not copies.
+- The text around a use joins only the first and the last top-level pipeline of a value (split
+  by `;`, `&`, `&&`, `||`, a line break). The pipelines between them are shared when the
+  value parses whole, defines no function or alias, has no `exec` and no here-document, and
+  each of them is a pipeline of simple commands whose program is a plain name on a short list
+  (`test`, `echo`, `cd`, `npx` without `-c`, ...), with no command substitution and no
+  redirection but to a descriptor or /dev/null. Such commands write no file, define nothing
+  and run no text, so nothing the reader follows can make them read otherwise at another use.
+- A use pastes the first pipeline, a stub (`:`) and the last pipeline. The shared pipelines are
+  one script, read once for all uses; a rename there is made once, at the value.
+- The seams are checked at each use: the text of the use is parsed, and each stub must be a
+  top-level pipeline of its own, in a text that defines no function or alias, has no `exec` and
+  opens no here-document (whose body could begin inside the shared pipelines). Where that state
+  is not certain (the stub is in quotes, a group, a pipe), that use pastes the whole value.
+- Only recipe lines paste stubs: the output of `$(shell)` is text make reads again, and an
+  uncertain line may not run, so they paste each value whole.
+
+The work of a file is then linear: each value is lexed and parsed once, and each use reads its
+own text with the two ends of what it pastes. A residual bound stays, per use only: a value
+nests at most 16 values deep (`MAX_PASTE_DEPTH`, the depth the program reader follows), and one
+use pastes at most 64 KiB in full (`MAX_PASTED_TEXT`), which only a single pipeline of that size
+or a value whose pipelines are not shared reaches. A value that reaches itself is not pasted
+(make stops on it). Past these, the reference stays a hole and the line gets the step
+`uncertain-make-text` with the cause `deep-paste`, which names the renames a read of the line
+with the reference as one word would make (item 6: never silence). Ordinary files reach none of
+these: the GNU make cases in `gnu-make-shared-values.test.ts` (200 uses of a 20-line value)
+get no step and the right rename. Review trigger: a real project that gets the `deep-paste`
+step. Growth cases: `paste-doubling-uses`, `paste-deep-doubling-uses`, `paste-long-value`,
+`paste-long-list-uses`, `paste-chain-uses`.
 
 A value of shell syntax set in the branches of a conditional (`ifdef`, `ifeq`, a later `=` in
 one branch) has no single value, and make runs one branch the tool cannot know. Decided: each

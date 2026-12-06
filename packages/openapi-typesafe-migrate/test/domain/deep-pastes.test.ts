@@ -1,16 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { makeText } from "../../src/domain/make-scripts/make-text.js";
+import { MAX_PASTED_TEXT } from "../../src/domain/make-scripts/paste-choices.js";
 import { PasteSizes } from "../../src/domain/make-scripts/paste-sizes.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 import type { Span } from "../../src/domain/source/span.js";
 
 /**
- * Make pastes the values of shell syntax into a recipe line (pasted-values.ts), and the text it
- * builds may grow faster than the file: values that double at each level, a value nested deeper
- * than the tool pastes, a value that reaches itself. Such a reference is not pasted; the line
- * gets a step that names it, and no rename on the line is made from a read of the reference as
- * one word (ADR-048, step 5 review round 2).
+ * Make pastes the values of shell syntax into a recipe line (pasted-values.ts). Each value is
+ * read once, and a use pastes only its first and last pipeline (value-nodes.ts), so values that
+ * double at each level paste in linear work and are renamed (ADR-048, step 5 review round 3).
+ * Past the bounds of one use (a value nested deeper than the tool pastes, a value that reaches
+ * itself, a line longer than `MAX_PASTED_TEXT`) the reference is not pasted: the line gets a
+ * step that names it, and no rename on the line is made from a read of it as one word.
  */
 
 const use = (name: string): string => ["$(", name, ")"].join("");
@@ -33,36 +35,44 @@ function chain(depth: number): string {
   return `${lines.join("")}A${depth} = npx openapi-typescript\ngen:\n\t${use("A0")} a.yaml -it\n`;
 }
 
-const LARGE_PASTE_STEP = { kind: "uncertain-make-text", cause: "large-paste" };
+/** A value longer than one use may paste: a long quoted word, then the generator. */
+const LONG_VALUE =
+  `GEN = cp '${"x".repeat(MAX_PASTED_TEXT)}' . && npx openapi-typescript\n` +
+  `gen:\n\t${use("GEN")} -it\n`;
 
-describe("migrateMakefile with a value too large to paste", () => {
+const DEEP_PASTE_STEP = { kind: "uncertain-make-text", cause: "deep-paste" };
+const migrated = (text: string) => migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+const locations = (text: string) =>
+  migrated(text).changes.map((change) => "location" in change && change.location);
+
+describe("migrateMakefile with a value past the bounds of one use", () => {
   it.each([
-    ["values that double 15 levels", doubling(15), "Makefile:18"],
+    ["values that double 40 levels", doubling(40), "Makefile:43"],
     ["a chain of values 17 deep", chain(17), "Makefile:20"],
     [
       "values that reach each other",
       `A = cd . ; ${use("B")}\nB = npx ; ${use("A")}\ngen:\n\t${use("A")} -it\n`,
       "Makefile:4",
     ],
+    ["a value longer than one use pastes", LONG_VALUE, "Makefile:3"],
   ])(
     "migrateMakefile names the line of %s in a step and renames nothing there",
     (_, text, line) => {
-      const result = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+      const result = migrated(text);
 
       expect(result.manualSteps).toContainEqual(
-        expect.objectContaining({ ...LARGE_PASTE_STEP, location: line }),
+        expect.objectContaining({ ...DEEP_PASTE_STEP, location: line }),
       );
-      expect(result.changes.map((change) => "location" in change && change.location)).not.toContain(
-        line,
-      );
+      expect(locations(text)).not.toContain(line);
     },
   );
 
   it.each([
     ["values that double 3 levels", doubling(3), "Makefile:6"],
+    ["values that double 15 levels", doubling(15), "Makefile:18"],
     ["a chain of values 15 deep", chain(15), "Makefile:18"],
   ])("migrateMakefile pastes %s and renames the flag there", (_, text, line) => {
-    const result = migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES);
+    const result = migrated(text);
 
     expect(result.changes).toContainEqual({
       kind: "flag-renamed",
@@ -70,7 +80,20 @@ describe("migrateMakefile with a value too large to paste", () => {
       from: "-it",
       to: "--immutable",
     });
-    expect(result.manualSteps).not.toContainEqual(expect.objectContaining(LARGE_PASTE_STEP));
+    expect(result.manualSteps).toEqual([]);
+  });
+});
+
+describe("migrateMakefile with the shared pipelines of a value", () => {
+  const value = "V = cd . ; npx openapi-typescript b.yaml -it ; cd .\n";
+
+  it("migrateMakefile renames a generator in the shared pipelines once for all uses", () => {
+    const result = migrated(`${value}a:\n\t${use("V")}\nb:\n\t${use("V")} && echo b\n`);
+
+    expect(result.changes.filter((change) => change.kind === "flag-renamed")).toEqual([
+      { kind: "flag-renamed", location: "Makefile:1", from: "-it", to: "--immutable" },
+    ]);
+    expect(result.manualSteps).toEqual([]);
   });
 });
 

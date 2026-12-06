@@ -18,9 +18,10 @@ export const UNCERTAIN_MAKE_TEXT_NOTES: Readonly<Record<UncertainCause, string>>
     "make pastes a value here that differs by the branch of a conditional (ifdef, ifeq), and " +
     "the branches run different programs, so the line was kept: where it runs the generator, " +
     "rename",
-  "large-paste":
-    "make pastes a value here that grows into much more text than the Makefile holds, or " +
-    "nests deeper than the tool reads, so the line was kept: where it runs the generator, rename",
+  "deep-paste":
+    "make pastes a value here that nests deeper than the tool reads, pastes itself, or makes " +
+    "the line longer than the tool reads, so the line was kept: where it runs the generator, " +
+    "rename",
   "deep-eval":
     "this is eval text nested deeper than the tool reads, so it was kept: where it runs the " +
     "generator, rename",

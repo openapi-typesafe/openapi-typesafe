@@ -130,7 +130,7 @@ function rulesReads(make: MakeText, rules: readonly MakeRule[], context: ReadCon
       const variablesIn = (runMap: SourceMap) => placedVariables(context.words, runMap, placed);
       return {
         read: {
-          script: pastedScript(context.paster, { ...script, map }),
+          script: pastedScript(context.paster, { ...script, map }, true),
           variablesIn,
           isReadAsConfig: context.included(rule.targets),
         },

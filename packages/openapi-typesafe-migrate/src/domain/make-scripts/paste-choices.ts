@@ -1,6 +1,6 @@
 import type { MakeWordVariables } from "../make-variables.js";
-import type { EmbeddedScript } from "../source/embedded-script.js";
-import { sourceOffset } from "../source/source-map.js";
+import type { EmbeddedScript, Hole } from "../source/embedded-script.js";
+import { type SourceMap, sourceOffset } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import type { MakeText } from "./make-text.js";
 import { PasteSizes } from "./paste-sizes.js";
@@ -13,22 +13,24 @@ import { PasteSizes } from "./paste-sizes.js";
  * which change how the shell splits the line around it. Values of plain words split as a
  * variable does, so the reference stays a hole, read as one.
  *
- * The work stays linear (ADR-048, step 5 review round 2): all text pasted into a joined file,
- * with the copies of a script that each further branch of a value is read in, is at most
- * `PASTE_SIZE_FACTOR` times the file, and a value nests at most `MAX_PASTE_DEPTH` values deep.
- * A reference past either is not pasted: it stays a hole and its place is named in `unpasted`,
- * which gives a step there (make-large-pastes.ts), never silence. The size is known before
- * anything is built (paste-sizes.ts).
+ * The work stays linear (ADR-048, step 5 review round 3): each value is read once as a shared
+ * node (value-nodes.ts), and a use pastes its first and last command lists, not the lists in
+ * between, which are read once for all uses (shared-lists.ts). What a use pastes in full is
+ * bounded per use, never per file: at most `MAX_PASTED_TEXT` characters and `MAX_PASTE_DEPTH`
+ * values deep. A reference past either stays a hole and its place is named in `unpasted`,
+ * which gives a step there (make-deep-pastes.ts), never silence.
  */
 
 /** How many references deep a value is pasted, as make-programs.ts follows program words. */
 export const MAX_PASTE_DEPTH = 16;
 /**
- * How many times the joined text all pasted text may be. Real Makefiles paste a few short
- * values of shell syntax a few times each, far below it; past it make builds text that grows
- * faster than the file (doubling values, a long value on each of many lines).
+ * How much text one use (a script, or a value with its own references) may paste in full. A
+ * use pastes the first and last lists of a shared value, so only a value of one long command
+ * list, or a value whose lists are not shared (shared-lists.ts), pastes all its text: real
+ * Makefiles paste a few hundred characters at a use, far below it. The bound keeps the work of
+ * a file with many such uses linear: at most this much per use.
  */
-const PASTE_SIZE_FACTOR = 16;
+export const MAX_PASTED_TEXT = 64 * 1024;
 
 /** The characters that make the shell read a value as more than plain words. */
 const SHELL_SYNTAX_RE = /["'`\\;&|<>(){}\n#]/;
@@ -60,10 +62,39 @@ export interface ValuePaster {
   /** Whether each value, by the start of its first range, writes shell syntax: read once. */
   readonly syntax: Map<number, boolean>;
   readonly sizes: PasteSizes;
-  /** How much more text may be pasted into this joined text (`PASTE_SIZE_FACTOR`). */
-  remaining: number;
+  /** Each value read as a node, by its ranges; `OPEN` while it is read (a value in itself). */
+  readonly nodes: Map<string, ValueNode | typeof OPEN>;
   /** The joined offsets of the references not pasted for their size or depth (above). */
   readonly unpasted: number[];
+}
+
+/** A node with pipelines that its uses share. */
+export interface SharedNode extends ValueNode {
+  readonly shared: Span;
+}
+
+/** Whether a node has pipelines that its uses share. */
+export const isSharedNode = (node: ValueNode): node is SharedNode => node.shared !== undefined;
+
+/** The mark of a value whose node is being read: a reference to it is a value in itself. */
+export const OPEN = "open";
+
+/**
+ * A value read once (value-nodes.ts): its text with its own references pasted, mapped to the
+ * joined text, and the span of its lists that every use shares, if any.
+ */
+export interface ValueNode {
+  readonly text: string;
+  readonly map: SourceMap;
+  readonly holes: readonly Hole[];
+  readonly seams: readonly number[];
+  /** Where the text holds the stub of a shared value it pastes (shared-lists.ts `STUB`). */
+  readonly stubs: readonly number[];
+  readonly shared: Span | undefined;
+  /** The nodes whose shared lists this text leaves out, to be read on their own. */
+  readonly bodies: ReadonlySet<SharedNode>;
+  /** The script of the shared pipelines, by the mode and dialect of the script that reads it. */
+  readonly bodyScripts: Map<string, EmbeddedScript>;
 }
 
 /** What pastes the values of the joined text whose make text is `make`. */
@@ -72,7 +103,7 @@ export const valuePaster = (make: MakeText, words: MakeWordVariables): ValuePast
   words,
   syntax: new Map(),
   sizes: new PasteSizes(make, words),
-  remaining: PASTE_SIZE_FACTOR * make.text.length,
+  nodes: new Map(),
   unpasted: [],
 });
 
@@ -86,28 +117,6 @@ function isPastedSyntax(paster: ValuePaster, ranges: readonly Span[]): boolean {
   const found = isShellSyntax(paster.make, ranges);
   paster.syntax.set(key, found);
   return found;
-}
-
-/**
- * Whether the values of a reference fit the bounds (above), with `copies` more copies of a
- * script of length `scriptLength` to read the further ones in: if they do, their size is taken
- * from what may still be pasted; if not, the reference at `offset` is named in `unpasted`.
- */
-function fitsPaste(
-  paster: ValuePaster,
-  values: readonly (readonly Span[])[],
-  scriptLength: number,
-  offset: number,
-): boolean {
-  const sizes = values.map((ranges) => paster.sizes.sizeOf(ranges));
-  const length = sizes.reduce((sum, size) => sum + size.length, 0);
-  const total = length + (values.length - 1) * scriptLength;
-  if (sizes.some(({ depth }) => depth > MAX_PASTE_DEPTH) || total > paster.remaining) {
-    paster.unpasted.push(offset);
-    return false;
-  }
-  paster.remaining -= total;
-  return true;
 }
 
 /** The values a hole of a script is pasted with, one per branch, or undefined if it stays. */
@@ -125,6 +134,6 @@ export function scriptChoices(paster: ValuePaster, script: EmbeddedScript): Hole
     if (values === undefined || !values.some((ranges) => isPastedSyntax(paster, ranges))) {
       return undefined;
     }
-    return fitsPaste(paster, values, script.text.length, offset) ? values : undefined;
+    return values;
   });
 }

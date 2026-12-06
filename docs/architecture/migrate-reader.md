@@ -615,7 +615,12 @@ Decided in this step:
   A value is pasted only when the tool knows it for certain (one value, all from the file, no
   `!=`, no eval) and it writes shell syntax: a value of plain words splits like a variable, so it
   stays a hole, and a flag in it that other commands share gets a step, not a rename for all of
-  them. The work is the size of make's expansion. rc.16 read only the value's first command,
+  them. Each value is read once per file (`value-nodes.ts`): a use pastes its first and last
+  top-level pipeline and a stub for the pipelines between them, which are read once on their own
+  when they can read the same at every use (`shared-lists.ts`; checked at each use, else that use
+  pastes the whole value). So the work is linear, with no bound per file; only one use is
+  bounded (16 values deep, 64 KiB pasted in full), with a `deep-paste` step past it (ADR-048,
+  step 5 review round 3). rc.16 read only the value's first command,
   and 8080ce15 read its commands apart from the line; both were silent where a quote or a
   compound command crossed the two.
 - **A computed line is uncertain.** A line that is no rule, assignment or directive as written
