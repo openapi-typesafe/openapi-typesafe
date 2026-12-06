@@ -38,6 +38,18 @@ const RENAMED: readonly (readonly [string, string])[] = [
     "A = cd . ; $(B)\nB = npx openapi-typescript\ngen:\n\t$(A) a.yaml -it\n",
   ],
   [
+    "a reserved word only",
+    "GEN = then npx openapi-typescript\ngen:\n\tif true; $(GEN) a.yaml -it; fi\n",
+  ],
+  [
+    "a part appended with +=",
+    "GEN = sh -c 'npx\nGEN += openapi-typescript\ngen:\n\t$(GEN) a.yaml -it'\n",
+  ],
+  [
+    "an escape before an empty reference",
+    "E :=\nGEN = cd . ; npx openapi-typescript a.yaml \\$(E)\ngen:\n\t$(GEN)-it\n",
+  ],
+  [
     "eval text",
     "GEN = cd . ; npx openapi-typescript\ndefine T\ngen:\n\t$$(GEN) a.yaml -it\nendef\n$(eval $(T))\n",
   ],

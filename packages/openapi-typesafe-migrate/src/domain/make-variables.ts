@@ -3,6 +3,7 @@ import type { AppendedValue } from "./argument-findings.js";
 import type { FileVariables, VariableProgramUse, VariableReference } from "./file-variables.js";
 import { isExported } from "./make-assignments.js";
 import type { MakeChain } from "./make-chains.js";
+import type { MakeAssignment } from "./make-line-types.js";
 import {
   alternativesProgramOf,
   chainCommands,
@@ -98,9 +99,18 @@ function valueRanges(reading: MakeReading, name: string, offset: number): Span[]
     ) {
       return undefined;
     }
-    ranges.push({ start: assignment.valueStart, end: assignment.valueEnd });
+    ranges.push({ start: valueTextStart(reading.text, assignment), end: assignment.valueEnd });
   }
   return ranges;
+}
+
+/** Where the text of a value starts: make drops the blanks after the operator. */
+function valueTextStart(text: string, { valueStart, valueEnd }: MakeAssignment): number {
+  let start = valueStart;
+  while (start < valueEnd && (text[start] === " " || text[start] === "\t")) {
+    start += 1;
+  }
+  return start;
 }
 
 /** The operator whose value is the output of a shell command, not text make pastes. */
