@@ -72,10 +72,27 @@ function stepWord(step: ManualStep | undefined): string | undefined {
 const spanText = (text: string, { start, end, written }: WordSpan): string =>
   written === undefined ? text.slice(start, end) : written.map((at) => text[at]).join("");
 
-/** The word a finding is about, as the file writes it: the step's word, or the edited text. */
-function foundWord(text: string, { manualStep, edit, wordSpan }: Finding): string {
+/**
+ * The word a finding is about, as the file writes it: the step's word, or the edited text. Code
+ * of another program (`script-not-shell`) has no word of its own: the old package its line
+ * names stands for it.
+ */
+function foundWord(text: string, finding: Finding): string {
+  const { manualStep, edit, wordSpan } = finding;
   const span = edit ?? wordSpan;
-  return stepWord(manualStep) ?? (span === undefined ? "" : spanText(text, span));
+  const word = stepWord(manualStep) ?? (span === undefined ? undefined : spanText(text, span));
+  return word ?? namedPackage(lineText(text, finding.offset)) ?? "";
+}
+
+/** The first old package that a text names, or undefined. */
+const namedPackage = (text: string): string | undefined =>
+  [...PACKAGE_RENAMES.keys()].find((name) => text.includes(name));
+
+/** The text of the line that holds `offset`. */
+function lineText(text: string, offset: number): string {
+  const start = text.lastIndexOf("\n", offset - 1) + 1;
+  const end = text.indexOf("\n", offset);
+  return text.slice(start, end === -1 ? text.length : end);
 }
 
 /** The findings of an ignored file read alone as a listed Makefile, in the order of their place. */
