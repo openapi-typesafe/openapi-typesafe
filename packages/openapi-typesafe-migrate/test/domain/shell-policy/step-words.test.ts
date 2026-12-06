@@ -39,7 +39,11 @@ function misnamedSteps(text: string): string[] {
 }
 
 describe("the steps of a shell script", () => {
-  it("name each word as the Source writes it, over the fuzz corpus and the fixtures", () => {
+  // A stop for a hung run only: it takes 1 to 2 s on an idle machine and 5 to 10 s, past vitest's
+  // default of 5 s, at a load of 30 to 45 on ten cores (2026-12-05).
+  it("name each word as the Source writes it, over the fuzz corpus and the fixtures", {
+    timeout: 60_000,
+  }, () => {
     const fuzzTexts = FUZZ_SEEDS.flatMap((seed) =>
       fuzzCases("script", seed, FUZZ_COUNT).map(({ text }) => text),
     );

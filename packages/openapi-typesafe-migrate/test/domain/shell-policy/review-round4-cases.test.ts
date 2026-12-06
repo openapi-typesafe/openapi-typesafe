@@ -99,7 +99,9 @@ describe("the step word of a quote that never closes", () => {
     expect(stepWords(text)).toEqual([word]);
   });
 
-  it("is never a word that ends with a line break", () => {
+  // A stop for a hung run only: it takes 1 to 2 s on an idle machine and 5 to 10 s, past vitest's
+  // default of 5 s, at a load of 30 to 45 on ten cores (2026-12-05).
+  it("is never a word that ends with a line break", { timeout: 60_000 }, () => {
     const openers = ['npx "', "npx '", 'echo "$(npx "'];
     const texts = fuzzCases("script", 43, 200).flatMap(({ text }) =>
       openers.map((opener) => `echo )\n${opener}${text}`),
