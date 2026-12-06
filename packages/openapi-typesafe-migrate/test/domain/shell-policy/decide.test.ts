@@ -48,8 +48,9 @@ describe("decide", () => {
     // A POSIX shell takes the unquoted `\` off: only cmd.exe runs the bin (below).
     ["node_modules\\.bin\\openapi-typescript.cmd", STEP],
     ["node_modules\\.bin\\openapi-typescript", STEP],
-    // Double quotes keep a `\` before a letter or a dot, so the word is a Windows path there.
-    ['"node_modules\\.bin\\openapi-typescript"', RENAME(19)],
+    // Double quotes keep the `\`, but a POSIX shell never reads it as a folder separator: the
+    // word is one file name on Linux, and only its Windows reading names the generator.
+    ['"node_modules\\.bin\\openapi-typescript"', STEP],
     ["openapi-typescript@7", { kind: "step", step: "versioned-command" }],
     ["node_modules/openapi-typescript/bin/cli.js", { kind: "step", step: "old-package-file" }],
     ["/usr/local/bin/openapi-typescript", STEP],

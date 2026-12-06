@@ -1,7 +1,7 @@
 import { type Locate, type ShellTextFindings, textFindings } from "./command-migration.js";
 import { type DocumentPath, type DocumentString, keyAbove, pathOf } from "./config-documents.js";
 import { otherProgramFindings } from "./other-programs.js";
-import { pathPrefixes } from "./path-prefixes.js";
+import { type PathPrefixes, pathPrefixes } from "./path-prefixes.js";
 import { commandLineWords, isCommandLineShell } from "./program-shells.js";
 
 /**
@@ -77,19 +77,26 @@ function inheritedShells(strings: readonly DocumentString[], shells: readonly Do
 }
 
 /**
- * The shell that a command value runs with, when it is a program other than a shell
- * (`shell: python`): the nearest `shell` above the value, of its step, its job, its executor, or
- * a default of the job or the workflow. A step's own `shell` wins over a default of the same map.
+ * The `shell` of each scope of a file: the nearest above a value is the one it runs with, of its
+ * step, its job, its executor, or a default of the job or the workflow. A step's own `shell`
+ * wins over a default of the same map.
  */
-export function stepShells(strings: readonly DocumentString[]): StepShellOf {
+export function shellScopes(strings: readonly DocumentString[]): PathPrefixes<string> {
   const shells = strings.filter((value) => value.place.key === STEP_SHELL_KEY);
   const isOwnShell = (value: DocumentString): boolean => !isDefaultShell(value);
   // Later entries win: the own `shell` of a map goes after a default of the same map.
   const ordered = [...shells.filter(isDefaultShell), ...shells.filter(isOwnShell)];
-  const byScope = pathPrefixes([
+  return pathPrefixes([
     ...inheritedShells(strings, shells),
     ...ordered.map((value): [DocumentPath, string] => [scopeOf(value), value.value]),
   ]);
+}
+
+/**
+ * The shell that a command value runs with, when it is a program other than a shell
+ * (`shell: python`): the nearest `shell` above the value (`shellScopes`).
+ */
+export function stepShells(byScope: PathPrefixes<string>): StepShellOf {
   return (value) => {
     const shell = byScope.nearestAbove(value.place)?.entry;
     return shell === undefined || isCommandLineShell(commandLineWords(shell)) ? undefined : shell;

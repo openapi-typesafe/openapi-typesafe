@@ -22,9 +22,10 @@ import { matrixVariables } from "./matrix-holes.js";
 import type { Change } from "./migration-findings.js";
 import { PACKAGE_RENAMES } from "./package-names.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
-import { otherShellFindings, stepShells } from "./step-shells.js";
+import { otherShellFindings } from "./step-shells.js";
 import { applyTextEdits, type TextEdit } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
+import { commandShells, type WindowsShellOf } from "./windows-shells.js";
 import { type WorkflowDirectories, workflowDirectories } from "./workflow-directories.js";
 import { dataStringFindings } from "./yaml-data-strings.js";
 import { containerCommands, isContainerListItem } from "./yaml-entrypoints.js";
@@ -113,20 +114,27 @@ function fileSystemOf({ listHolder }: DocumentPlace): { fileSystem?: DocumentPla
   return listHolder === undefined ? {} : { fileSystem: listHolder };
 }
 
+/** Where the shell values of a file are, and whether cmd.exe or PowerShell runs each. */
+interface SharedPlace extends Omit<ValueContext, "variables"> {
+  readonly isWindowsShell: WindowsShellOf;
+}
+
 /** The findings of the shell values of a file, those of one file system read in order. */
 function sharedValueFindings(
   values: readonly DocumentString[],
   contextOf: (value: DocumentString) => ValueContext,
-  { text, locate }: Omit<ValueContext, "variables">,
+  { text, locate, isWindowsShell }: SharedPlace,
   directories: WorkflowDirectories,
 ): ShellTextFindings {
   const reads = values.flatMap((value) => {
     const directory = directories.of(value);
     const place = directory === undefined ? {} : { workingDirectory: directory };
+    const shell = isWindowsShell(value) ? { isWindowsShell: true } : {};
     return valueReads(value, contextOf(value)).map((read) => ({
       ...read,
       ...fileSystemOf(value.place),
       ...place,
+      ...shell,
     }));
   });
   return textFindings(
@@ -225,7 +233,7 @@ export function migrateYamlCommands(
   const { commandKeys, environment, parameters } = reading;
   const lineOf = lineLocator(text);
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
-  const shellOf = stepShells(strings);
+  const { shellOf, isWindowsShell } = commandShells(strings);
   const values = commandValuesOf(strings, reading).filter((value) => shellOf(value) === undefined);
   const entries = environmentEntries(strings, environment);
   const defaults = parameterDefaults(strings, parameters);
@@ -241,7 +249,7 @@ export function migrateYamlCommands(
   const isShellText = (value: DocumentString): boolean =>
     [commandValues, entries, defaults].some((found) => found.has(value));
   const shellValues = oncePerPlace(strings.filter(isShellText));
-  const place = { text, locate, references };
+  const place = { text, locate, references, isWindowsShell };
   const contextOf = (value: DocumentString) => ({ ...place, variables: variablesAt(value) });
   const isRead = (value: DocumentString) => isShellText(value) || isItemValue(value, entries);
   return appliedFindings(text, [

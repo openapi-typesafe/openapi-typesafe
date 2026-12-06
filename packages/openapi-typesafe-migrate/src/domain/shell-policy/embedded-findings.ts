@@ -52,6 +52,11 @@ export interface EmbeddedRead {
    * Makefile includes, which make reads as Makefile lines (makefile-scripts.ts).
    */
   readonly isReadAsConfig?: (key: string) => boolean;
+  /**
+   * Whether cmd.exe or PowerShell runs the script (script-text.ts `ScriptText.isWindowsShell`):
+   * the front-end sets it where it knows the shell, as a CI step's `shell` or runner does.
+   */
+  readonly isWindowsShell?: boolean;
 }
 
 /** A copy of files from the file system named `from` into the one named `to`. */

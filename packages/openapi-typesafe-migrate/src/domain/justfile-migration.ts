@@ -19,6 +19,7 @@ import {
 } from "./just-recipe-parameters.js";
 import { justScripts, literalScript } from "./just-scripts.js";
 import {
+  isWindowsRecipeShell,
   otherProgramRecipes,
   type RecipeProgram,
   shellScriptBodies,
@@ -28,6 +29,7 @@ import { otherProgramFindings } from "./other-programs.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import type { ShellWord } from "./shell-word-parts.js";
+import type { EmbeddedScript } from "./source/embedded-script.js";
 import { applyTextEdits } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
 import {
@@ -266,9 +268,16 @@ function justReads(text: string, reads: JustReads): EmbeddedRead[] {
     variables,
     appendedTo: program,
   }));
+  // cmd.exe or PowerShell runs the recipe lines and command literals on Windows, if set so.
+  const shell = isWindowsRecipeShell(text) ? { isWindowsShell: true } : {};
+  const lineShell = (script: EmbeddedScript) => (script.mode === "line" ? shell : {});
   return [
-    ...recipeScriptReads(scripts).map((read) => ({ ...read, variables })),
-    ...literals.map((literal) => ({ script: literalScript(text, literal), variables })),
+    ...recipeScriptReads(scripts).map((read) => ({
+      ...read,
+      variables,
+      ...lineShell(read.script),
+    })),
+    ...literals.map((literal) => ({ script: literalScript(text, literal), variables, ...shell })),
     ...appended,
   ];
 }

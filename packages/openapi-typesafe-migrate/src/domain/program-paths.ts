@@ -34,17 +34,18 @@ const isWindowsPath = (written: string): boolean =>
 export const isWindowsPathWord = (raw: string): boolean => isWindowsPath(raw.replace(QUOTE_RE, ""));
 
 /**
- * The path of a program word. In cmd.exe or PowerShell (`isWindowsShell`) `\` separates
- * folders instead of escaping the next character, so the path is the word as written, with `/`
- * for each `\` (`node_modules\.bin\openapi-typescript.cmd`). A POSIX shell takes each unquoted
- * `\` off as an escape (`node_modules.binopenapi-typescript`): there only a `\` that its quote
- * removal keeps (`"node_modules\.bin\openapi-typescript"`) separates folders, and a word whose
- * Windows reading alone names the generator gets a step (decide.ts), not a rename.
+ * The path of a program word. In cmd.exe or PowerShell (`isWindowsShell`, set where the
+ * front-end knows one of them runs the text) `\` separates folders instead of escaping the next
+ * character, so the path is the word as written, quotes aside, with `/` for each `\`
+ * (`node_modules\.bin\openapi-typescript.cmd`). In a POSIX shell `\` never separates folders:
+ * it escapes the next character, or stays in the name (`"node_modules\.bin\x"` is one file
+ * name on Linux), so the path is the word's value, and a word whose Windows reading alone names
+ * the generator gets a step (decide.ts), not a rename.
  */
 export function programPath(word: ShellWord, isWindowsShell = false): ProgramPath {
   const suffix = windowsSuffix(word.value);
-  const written = isWindowsShell ? word.raw.replace(QUOTE_RE, "") : word.value;
-  if (suffix === "" && !isWindowsPath(written)) {
+  const written = word.raw.replace(QUOTE_RE, "");
+  if (!isWindowsShell || (suffix === "" && !isWindowsPath(written))) {
     return { path: word.value, suffix };
   }
   return { path: written.replace(WINDOWS_SEPARATOR_RE, PATH_SEPARATOR), suffix };

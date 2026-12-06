@@ -79,14 +79,16 @@ describe("a Windows path in a shell script and in an npm script", () => {
     expect(migrated.manualSteps).toMatchObject([{ kind: "old-name-in-command" }]);
   });
 
-  it("migrateCommandLines renames a double-quoted one, whose \\ bash keeps", (context) => {
+  it("migrateCommandLines reports a double-quoted one, whose \\ bash keeps in the name", (context) => {
     const bash = bash5For(context);
 
     const run = spawnSync(bash, ["-c", `printf "[%s]" ${QUOTED}`], { encoding: "utf8" });
     const migrated = migrateCommandLines(QUOTED, "gen.sh");
 
     expect(run.stdout).toBe("[node_modules\\.bin\\openapi-typescript][a.yaml][-it]");
-    expect(migrated.text).toBe('"node_modules\\.bin\\openapi-typesafe" a.yaml --immutable\n');
+    // On Linux the word names one file, `node_modules\\.bin\\openapi-typescript`, no bin.
+    expect(migrated.text).toBe(QUOTED);
+    expect(migrated.manualSteps).toMatchObject([{ kind: "old-name-in-command" }]);
   });
 
   it("migrateCommand renames an unquoted one in an npm script, which cmd.exe may run", () => {

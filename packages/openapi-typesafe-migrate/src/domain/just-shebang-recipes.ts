@@ -1,5 +1,6 @@
 import type { RecipeHeader } from "./just-recipe-parameters.js";
 import { commandLineWords, isCommandLineShell } from "./program-shells.js";
+import { isWindowsShellProgram } from "./windows-shells.js";
 
 /**
  * The program that runs the body of each justfile recipe. A body that starts with a shebang
@@ -37,6 +38,10 @@ const DEFAULT_PROGRAM = "sh";
  */
 const SHELL_SETTING_RE = /^set[ \t]+shell[ \t]*:=[ \t]*\[/m;
 const INTERPRETER_SETTING_RE = /^set[ \t]+script-interpreter[ \t]*:=[ \t]*\[/m;
+/** The shell of the recipe lines on Windows: `set windows-shell := ["cmd.exe", "/c"]`. */
+const WINDOWS_SHELL_SETTING_RE = /^set[ \t]+windows-shell[ \t]*:=[ \t]*\[/m;
+/** `set windows-powershell` (also `:= true`): PowerShell runs the recipe lines on Windows. */
+const WINDOWS_POWERSHELL_RE = /^set[ \t]+windows-powershell(?:[ \t]*:=[ \t]*true)?[ \t]*$/m;
 const LIST_END = "]";
 /** A string of a just list, quoted either way, its text in group 1 or 2. */
 const QUOTED_ITEM_RE = /"([^"]*)"|'([^']*)'/g;
@@ -148,6 +153,21 @@ function settingList(text: string, setting: RegExp): string {
   const line = text.slice(start, lineEnd === -1 ? text.length : lineEnd);
   const end = line.indexOf(LIST_END);
   return end === -1 ? "" : line.slice(0, end);
+}
+
+/**
+ * Whether cmd.exe or PowerShell runs the recipe lines of a justfile where it runs at all: its
+ * `windows-shell` or `windows-powershell` setting, else a `shell` setting that names one. A
+ * Windows path in such a line is written for Windows, where that shell reads it.
+ */
+export function isWindowsRecipeShell(text: string): boolean {
+  if (WINDOWS_POWERSHELL_RE.test(text)) {
+    return true;
+  }
+  const windows = quotedItems(settingList(text, WINDOWS_SHELL_SETTING_RE));
+  return isWindowsShellProgram(
+    windows.length > 0 ? windows : quotedItems(settingList(text, SHELL_SETTING_RE)),
+  );
 }
 
 const justPrograms = (text: string): JustPrograms => ({
