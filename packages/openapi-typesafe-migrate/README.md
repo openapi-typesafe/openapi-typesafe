@@ -161,14 +161,20 @@ stops before any recipe runs. A file on disk that the project does not list (an 
 `.env`) is read for the values it sets, as make reads it, when it is a regular file in the
 project folder of at most 1 MB, and is not migrated. A pipe (a secrets manager may mount `.env`
 as one), a socket, a device, a folder or a link out of the project is not read, so the tool
-never waits on it. An ignored file that names an old package (a whole word, as in a command:
-`openapi-typescript-codegen` or a comment does not) is not read for its values either: the
-generator it may run is each developer's own, so the flags after a variable it may
-set are kept in the committed files, and a manual step names the file and line to migrate by
-hand. Such files, a file that may be made, a path in a home folder (`~/.local.mk`) or outside
-the project, or one named by a variable whose value comes from outside the file (the
-environment, a `$(shell …)`, a branch of a conditional) may set any variable: the flags after a
-variable are reported then unless the variable is set again after that include, and such a
+never waits on it. An ignored file is read as the tool reads a listed Makefile, and it names an
+old package when that reading would rename or report an old name there: the generator or a
+package in a command, a pinned or versioned name, a path into the package, or code of another
+program that names it. Text that a listed Makefile would leave alone (a condition, a
+prerequisite, a comment of the shell, `openapi-typescript-codegen`) names nothing. Such a file
+is not read for its values either: the generator it may run is each developer's own, so the
+flags after a variable it may set are kept in the committed files, and a manual step names the
+file and line to migrate by hand. When a Makefile runs the generator with words of an ignored
+file that names no old package (`GEN = $(TOOL) a.yaml -it` with `TOOL` from the Makefile), the
+tool does not edit that file: a manual step names its line and the renames it needs. An
+ignored file that names an old package, a file that may be made, a path in a home folder
+(`~/.local.mk`) or outside the project, or one named by a variable whose value comes from
+outside the file (the environment, a `$(shell …)`, a branch of a conditional) may set any
+variable: the flags after a variable are reported then unless the variable is set again after that include, and such a
 Makefile is read even when it names no old package. A file that a Makefile includes
 is migrated as a Makefile whatever its name (`config.make`, `.env`), with the values of each
 Makefile that includes it: `$(GEN) api.yaml -it` in `mk/gen.mk` is renamed when the including
