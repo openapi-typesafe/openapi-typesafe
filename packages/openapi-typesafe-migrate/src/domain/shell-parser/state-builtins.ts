@@ -5,7 +5,8 @@
  * `read`, `getopts`) or define aliases (`alias`, `unalias`), and the bash built-ins that do the
  * same (`source`, `declare`, `typeset`, `local`, `let`, `mapfile`, `readarray`, `shopt`,
  * `enable`). The POSIX regular built-in `hash` is here too: `hash -p /bin/echo npx` makes a
- * name run another program. Two POSIX special built-ins change nothing and are left out: `:` and `times`.
+ * name run another program. Two POSIX special built-ins change nothing and are left out: `:`
+ * and `times`.
  * `cd`, `pushd` and `popd` change only the working directory, which the reader does not follow
  * within a script (ADR-048), so they are left out too.
  */

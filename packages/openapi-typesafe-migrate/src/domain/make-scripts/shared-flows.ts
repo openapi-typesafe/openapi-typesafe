@@ -22,7 +22,7 @@ export interface SharedFlow {
   readonly groups: ReadonlyMap<string, FlowGroup>;
   /** Every group, each once. */
   readonly all: readonly FlowGroup[];
-  /** The groups with a key that may be any file (`isAnyFile`): any file a use touches meets them. */
+  /** The groups with a key that may be any file (`isAnyFile`): a use meets them on any file. */
   readonly anyFile: readonly FlowGroup[];
 }
 
@@ -72,7 +72,7 @@ export function sharedFlow(runs: readonly string[], copies: readonly KeyCopy[]):
   for (const key of new Set(runs)) {
     groupOf(key).runs.push(key);
   }
-  // A value that repeats a copy (`cp a b ; … ; cp a b`) joins it once: a use pays per distinct copy.
+  // A value that repeats a copy (`cp a b ; … ; cp a b`) joins it once: a use pays per new copy.
   const distinct = new Map(copies.map((copy) => [JSON.stringify([copy.from, copy.to]), copy]));
   for (const copy of distinct.values()) {
     groupOf(copy.from).copies.push(copy);

@@ -31,20 +31,25 @@ const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const OPTION = "-";
 const END_OF_OPTIONS = "--";
 
-/** The names an option word gives, and whether it takes the next word as its argument. */
-function optionNames(word: string, setter: InputSetter): { names: string[]; takesNext: boolean } {
-  const names: string[] = [];
+/**
+ * The names an option word gives (its argument, or the `next` word, for the name option), and
+ * whether it takes the next word as its argument.
+ */
+function optionNames(
+  word: string,
+  next: string | undefined,
+  setter: InputSetter,
+): { names: string[]; takesNext: boolean } {
   for (let at = 1; at < word.length; at++) {
     const letter = word[at] as string;
     if (setter.withArgument.includes(letter)) {
       const rest = word.slice(at + 1);
-      if (letter === setter.nameOption && rest !== "") {
-        names.push(rest);
-      }
-      return { names, takesNext: rest === "" };
+      const argument = rest === "" ? next : rest;
+      const isName = letter === setter.nameOption && argument !== undefined;
+      return { names: isName ? [argument] : [], takesNext: rest === "" };
     }
   }
-  return { names, takesNext: false };
+  return { names: [], takesNext: false };
 }
 
 /** The variables one input builtin sets, from its words after the program. */
@@ -60,15 +65,9 @@ function setNames(setter: InputSetter, words: readonly string[]): string[] {
     } else if (word === END_OF_OPTIONS) {
       isOperand = true;
     } else {
-      const option = optionNames(word, setter);
+      const option = optionNames(word, words[index + 1], setter);
       names.push(...option.names);
-      if (option.takesNext) {
-        index += 1;
-        const letter = word.at(-1);
-        if (letter === setter.nameOption && words[index] !== undefined) {
-          names.push(words[index] as string);
-        }
-      }
+      index += option.takesNext ? 1 : 0;
     }
   }
   const named = { all: operands, second: operands.slice(1, 2), last: operands.slice(-1) }[
