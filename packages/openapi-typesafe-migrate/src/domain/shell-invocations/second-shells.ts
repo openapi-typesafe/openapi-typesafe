@@ -1,5 +1,4 @@
 import { commandRoles } from "../command-roles.js";
-import type { WordPart } from "../shell-lexer/word-parts.js";
 import type { SimpleCommand } from "../shell-parser/shell-ast.js";
 import { SHELLS } from "../shell-scripts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
@@ -81,18 +80,6 @@ export function passesInput(words: ShellCommand, hasHeredoc: boolean): boolean {
     options.every((word) => OPTION_RE.test(word.value)) ||
     options.some((word) => word.value === STDIN_WORD || INPUT_FILES.has(word.value));
   return program?.name === CAT && !hasHeredoc && isReadingInput;
-}
-
-/** The spans of the substitutions in some parts, in double quotes too. */
-function substitutionSpans(parts: readonly WordPart[]): Span[] {
-  return parts.flatMap((part): Span[] => {
-    if (part.kind === "double-quoted") {
-      return substitutionSpans(part.parts);
-    }
-    return part.kind === "backquote" || (part.kind === "subst" && !part.isProcess)
-      ? [part.span]
-      : [];
-  });
 }
 
 /**
