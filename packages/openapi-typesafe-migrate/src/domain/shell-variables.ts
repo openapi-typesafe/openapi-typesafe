@@ -7,6 +7,7 @@ import {
 import type { CommandReader } from "./command-readers.js";
 import { commandRoles } from "./command-roles.js";
 import { type FileVariables, runsGenerator, type VariableProgramUse } from "./file-variables.js";
+import { inputAssignments } from "./input-assignments.js";
 import { type WordExpansion, wholeWordExpansion, wordExpansions } from "./parameter-expansions.js";
 import { isArrayAssignment } from "./shell-assignments.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
@@ -213,7 +214,13 @@ export function withShellAssignments(
       ? [{ name, value, isAfterOutside: true }]
       : [{ name, value, isAppended: isAfterValue(entry) }];
   });
-  const definitions = [...assigned, ...assignedByExpansions(commands)];
+  // A variable a builtin reads from input (`read -r G <<< …`) gets its value at run time.
+  const fromInput = commands.flatMap(inputAssignments).map((name) => ({
+    name,
+    value: "",
+    isAfterOutside: true,
+  }));
+  const definitions = [...assigned, ...assignedByExpansions(commands), ...fromInput];
   if (definitions.length === 0) {
     return file;
   }

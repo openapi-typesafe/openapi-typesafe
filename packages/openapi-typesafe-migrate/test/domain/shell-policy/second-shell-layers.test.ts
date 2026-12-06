@@ -43,6 +43,14 @@ const FALLBACK_PROSE = [
   `mapfile L < <(echo ${PROSE})\n`,
   `f() { echo ${PROSE}; }\nf | run\n`,
   `run <<EOF\n${PROSE}\nEOF\n`,
+  `cat <<< "${PROSE}"\n`,
+];
+
+/** A here-string that a program may run: one step on the here-string word as written. */
+const HERE_STRING_COMMAND = [
+  `read -r L <<< "${COMMAND}"; $L\n`,
+  `run <<< "${COMMAND}"\n`,
+  `sh <<< "${COMMAND}"\n`,
 ];
 
 /** Data that may run, holding a command that runs an old package: one step for it. */
@@ -132,6 +140,10 @@ describe("the precise layer and the fallback of the second-shell model", () => {
 
   it.for(FALLBACK_COMMAND)("steps once on the command that %j may run", (text) => {
     expect(stepWords(text)).toEqual([WORD]);
+  });
+
+  it.for(HERE_STRING_COMMAND)("steps once on the here-string that %j may run", (text) => {
+    expect(stepWords(text)).toEqual([`"${COMMAND}"`]);
   });
 
   it.for(FILE_COMMAND)("steps once on the command of the file that %j runs", (text) => {

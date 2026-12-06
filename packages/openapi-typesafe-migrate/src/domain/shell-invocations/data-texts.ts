@@ -12,10 +12,16 @@ import {
 } from "./data-destinations.js";
 import type { DataFlow } from "./data-flow.js";
 import type { DataUses } from "./data-safety.js";
-import { catFiles } from "./data-sinks.js";
+import { type ConsumerKind, catFiles, inputHoles } from "./data-sinks.js";
 import { type Descriptors, eitherTable, redirected } from "./descriptors.js";
 import { heredocsOf, type PipedCommand } from "./heredoc-script-texts.js";
-import { argumentText, textSpan, type WritingCommand, type Written } from "./producer-texts.js";
+import {
+  argumentText,
+  joinedText,
+  textSpan,
+  type WritingCommand,
+  type Written,
+} from "./producer-texts.js";
 import type { ScriptText } from "./script-text.js";
 import { programName } from "./second-shells.js";
 import { consumerOf, heredocWritten, isHeredocCat, writtenBy } from "./written-texts.js";
@@ -254,6 +260,29 @@ function heredocData(script: ScriptText, piped: PipedCommand): Written[] {
   return isOwn && consumerOf(piped) === "unknown" ? heredocWritten(script, piped) : [];
 }
 
+const HERE_STRING = "<<<";
+const RUNS_INPUT: ReadonlySet<ConsumerKind> = new Set(["unknown", "shell"]);
+
+/**
+ * The here-strings of a command that may run them (`read -r G <<< …`, `foo <<< …`, `sh <<< …`),
+ * as data: the word as the shell writes it, as a here-document is (`heredocData`).
+ */
+function hereStringData(script: ScriptText, piped: PipedCommand): Written[] {
+  const { command, words } = piped;
+  if (command.kind !== "simple" || words === undefined || !RUNS_INPUT.has(consumerOf(piped))) {
+    return [];
+  }
+  const writing: WritingCommand = { script, span: command.span, lexed: command.words, words };
+  return (
+    command.redirects
+      // A here-string with a substitution is data where its output is (`inputHoles`), read once.
+      .filter(
+        (redirect) => redirect.operator === HERE_STRING && inputHoles([redirect]).length === 0,
+      )
+      .flatMap((redirect) => joinedText(writing, [redirect.target]))
+  );
+}
+
 /**
  * The data of a pipeline that may run now, decided as steps only; what may run later is added
  * to `flow`, keyed by where it goes.
@@ -276,6 +305,6 @@ export function pipelineData(
     const data = addCommandFlow(flow, piped, { script, isXpgEcho, to, table });
     const written = teeKeys.length > 0 ? producedData(script, piped, isXpgEcho) : [];
     flow.keyed.push(...teeKeys.map((key) => ({ key, texts: written })));
-    return [...heredocData(script, piped), ...data];
+    return [...heredocData(script, piped), ...hereStringData(script, piped), ...data];
   });
 }
