@@ -20,6 +20,7 @@ import {
 } from "./make-superseded-values.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
+import type { Span } from "./source/span.js";
 import type { ValueProgram, VariableProgram } from "./variable-programs.js";
 
 /**
@@ -71,7 +72,39 @@ export const exportedProgram = (
 export interface MakeWordVariables {
   readonly programOf: (written: string, offset: number) => VariableProgramUse | undefined;
   readonly referenceOf: (written: string) => VariableReference | undefined;
+  /**
+   * The text that make pastes for a reference (`$(GEN)`) where `offset` is, as the ranges of
+   * the joined text whose values it joins with a space, or undefined when the tool does not know
+   * it for certain: a value from outside the file, a computed one, one of several (a
+   * conditional), a `!=` command, or one that eval text sets.
+   */
+  readonly valueAt: (written: string, offset: number) => readonly Span[] | undefined;
 }
+
+/** The ranges of the one value a variable has where `offset` is, or undefined (above). */
+function valueRanges(reading: MakeReading, name: string, offset: number): Span[] | undefined {
+  const alternatives = lookupAt(reading, offset)(name);
+  const [chain] = alternatives;
+  if (chain === undefined || alternatives.length > 1) {
+    return undefined;
+  }
+  const ranges: Span[] = [];
+  for (const segment of chain.segments) {
+    const assignment = segment.kind === "piece" ? reading.assignments[segment.index] : undefined;
+    if (
+      assignment === undefined ||
+      assignment.isEvaluated ||
+      assignment.operator === SHELL_ASSIGNMENT
+    ) {
+      return undefined;
+    }
+    ranges.push({ start: assignment.valueStart, end: assignment.valueEnd });
+  }
+  return ranges;
+}
+
+/** The operator whose value is the output of a shell command, not text make pastes. */
+const SHELL_ASSIGNMENT = "!=";
 
 export function makeWordVariables(reading: MakeReading): MakeWordVariables {
   const values = variableValues(reading);
@@ -87,6 +120,10 @@ export function makeWordVariables(reading: MakeReading): MakeWordVariables {
       const name = referencedName(written);
       const value = name === undefined ? undefined : values.get(name);
       return value === undefined ? undefined : { written, value, reader: PARSED_COMMAND_READER };
+    },
+    valueAt: (written, offset) => {
+      const name = referencedName(written);
+      return name === undefined ? undefined : valueRanges(reading, name, offset);
     },
   };
 }

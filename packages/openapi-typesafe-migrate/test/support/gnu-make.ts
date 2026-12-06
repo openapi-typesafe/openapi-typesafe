@@ -1,7 +1,7 @@
 import { type SpawnSyncReturns, spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { delimiter, dirname, join } from "node:path";
 import { createJsonTextReader } from "../../src/adapters/json-text/json-text.js";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { migrateProject } from "../../src/application/migrate-project.js";
@@ -19,6 +19,7 @@ import type { Skipper } from "./bash-oracle.js";
  */
 
 const MAKE_TIMEOUT_MS = 5000;
+const EXECUTABLE_MODE = 0o755;
 const GNU_MAKE_4_RE = /^GNU Make [4-9]/;
 const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
 
@@ -77,6 +78,38 @@ export function makeDryRun(binary: string, run: DryRun): SpawnSyncReturns<string
   } finally {
     rmSync(folder, { recursive: true, force: true });
     rmSync(home, { recursive: true, force: true });
+  }
+}
+
+/** The programs a real run may start; each stub prints its name and arguments, one per bracket. */
+const ARGV_STUBS = ["npx", "openapi-typescript", "openapi-typesafe"];
+const argvStub = (name: string): string =>
+  `#!/bin/sh\nprintf "RUN ${name}"; for a in "$@"; do printf " [%s]" "$a"; done; echo\n`;
+
+/**
+ * What a real run of make prints for a project whose programs are stubs that print their
+ * arguments (`RUN npx [openapi-typescript] [a.yaml] [-it]`): the arguments the generator gets
+ * after the shell has read the line, not only the line make prints. `BASH5` is the shell when
+ * set. The folders are removed after.
+ */
+export function makeArguments(binary: string, run: DryRun): SpawnSyncReturns<string> {
+  const folder = folderWith(run.files);
+  const stubs = folderWith(Object.fromEntries(ARGV_STUBS.map((name) => [name, argvStub(name)])));
+  for (const name of ARGV_STUBS) {
+    chmodSync(join(stubs, name), EXECUTABLE_MODE);
+  }
+  const shell = process.env.BASH5 === undefined ? [] : [`SHELL=${process.env.BASH5}`];
+  try {
+    return spawnSync(binary, ["-s", ...shell, run.goal], {
+      cwd: folder,
+      encoding: "utf8",
+      input: "",
+      env: { ...process.env, PATH: `${stubs}${delimiter}${process.env.PATH ?? ""}` },
+      timeout: MAKE_TIMEOUT_MS,
+    });
+  } finally {
+    rmSync(folder, { recursive: true, force: true });
+    rmSync(stubs, { recursive: true, force: true });
   }
 }
 

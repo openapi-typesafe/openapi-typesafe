@@ -74,7 +74,10 @@ export function wholeWordSpan(text: string, span: Span): Span {
 /** A finding whose step names its word by the Source, at whole escapes. */
 export function sourceNamedFinding(finding: Finding, text: string): Finding {
   const { wordSpan } = finding;
+  // A word named by the offset of each character (one across pieces) is named as it is.
   const whole =
-    wordSpan === undefined ? finding : { ...finding, wordSpan: wholeWordSpan(text, wordSpan) };
+    wordSpan === undefined || wordSpan.written !== undefined
+      ? finding
+      : { ...finding, wordSpan: wholeWordSpan(text, wordSpan) };
   return writtenFinding(whole, text);
 }

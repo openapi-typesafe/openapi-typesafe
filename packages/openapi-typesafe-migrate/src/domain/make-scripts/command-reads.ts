@@ -9,6 +9,7 @@ import type { Span } from "../source/span.js";
 import { type ExpansionLevels, evaluatedMakeText, isExpandedIn } from "./evaluated-text.js";
 import { appendMakeText, type MakeText, makeText, rangesMakeText } from "./make-text.js";
 import { type MakeScriptRead, placedVariables } from "./makefile-scripts.js";
+import { pastedScript, valuePaster } from "./pasted-values.js";
 
 /**
  * The make text that is no recipe, as embedded scripts (ADR-048 step 4): the command line of an
@@ -92,7 +93,7 @@ function commandRead(whole: MakeText, command: ShellCommand, context: CommandCon
     appendMakeText(builder, make, range);
   });
   const script = builder.build("line");
-  const placed = { text: make.text, map };
+  const placed = { text: make.text, map, joined: make.text };
   const read: EmbeddedRead = {
     script: { ...script, map: composeMaps(map, script.map) },
     variablesIn: (runMap) => placedVariables(context.words, runMap, placed),
@@ -119,13 +120,18 @@ export function shellCallReads(
   calls: readonly FunctionCall[],
   words: MakeWordVariables,
 ): MakeScriptRead[] {
-  const placed = { text: whole.text, map: identityMap({ start: 0, end: whole.text.length }) };
+  const placed = {
+    text: whole.text,
+    map: identityMap({ start: 0, end: whole.text.length }),
+    joined: whole.text,
+  };
+  const paster = valuePaster(whole, words);
   return calls.map((call): MakeScriptRead => {
     const make = rangesMakeText(whole, [call]);
     const builder = new EmbeddedScriptBuilder(make.text, call.start, make.holes);
     appendMakeText(builder, make, call);
     const read: EmbeddedRead = {
-      script: builder.build("whole"),
+      script: pastedScript(paster, builder.build("whole")),
       variablesIn: (runMap) => placedVariables(words, runMap, placed),
     };
     return { read, start: call.call.start, end: call.call.end, isEvaluated: false };

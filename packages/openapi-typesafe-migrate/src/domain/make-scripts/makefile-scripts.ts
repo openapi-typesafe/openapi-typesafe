@@ -14,6 +14,7 @@ import {
   sourceOffset,
   sourceSpan,
 } from "../source/source-map.js";
+import type { Span } from "../source/span.js";
 import {
   evaluatedMakeText,
   expansionLevels,
@@ -22,6 +23,7 @@ import {
 } from "./evaluated-text.js";
 import { type IncludedConfig, includedConfig } from "./included-config.js";
 import { type MakeText, makeText } from "./make-text.js";
+import { pastedScript, type ValuePaster, valuePaster } from "./pasted-values.js";
 import { type RecipeMode, recipeScript } from "./recipe-scripts.js";
 
 /**
@@ -44,10 +46,33 @@ export interface MakeScriptRead {
 
 const NO_EVALUATION: MakeEvaluation = { read: [], expanded: [] };
 
-/** A make text and its map to the Source: the joined text, or a text that eval reads. */
-interface PlacedMakeText {
+/**
+ * A make text and its map to the joined text: the joined text itself, or a text that eval reads.
+ * `joined` is the joined text, which writes the words of a pasted value (pasted-values.ts).
+ */
+export interface PlacedMakeText {
   readonly text: string;
   readonly map: SourceMap;
+  readonly joined: string;
+}
+
+/**
+ * Where the make text writes `span` of the joined text, or undefined when it does not write it
+ * as one piece there (a word of a value that a recipe of eval text pastes).
+ */
+function spanInMake(make: PlacedMakeText, span: Span): Span | undefined {
+  const { runs } = make.map;
+  const first = runs[0];
+  const last = runs.at(-1);
+  if (first === undefined || last === undefined || span.start < first.source) {
+    return undefined;
+  }
+  if (span.end > last.source + (last.sourceLength ?? last.length)) {
+    return undefined;
+  }
+  const inMake = derivedSpan(make.map, span);
+  const back = sourceSpan(make.map, inMake);
+  return back?.start === span.start && back.end === span.end ? inMake : undefined;
 }
 
 /**
@@ -65,8 +90,13 @@ export function placedVariables(
     if (span === undefined) {
       return undefined;
     }
-    const inMake = derivedSpan(make.map, span);
-    return { text: make.text.slice(inMake.start, inMake.end), offset: span.start };
+    // A word of a pasted value is written by its assignment, which may be outside the make text.
+    const inMake = spanInMake(make, span);
+    const text =
+      inMake === undefined
+        ? make.joined.slice(span.start, span.end)
+        : make.text.slice(inMake.start, inMake.end);
+    return { text, offset: span.start };
   };
   return {
     programAt: (word) => {
@@ -95,11 +125,11 @@ function rulesReads(make: MakeText, rules: readonly MakeRule[], context: ReadCon
       const map = composeMaps(context.map, script.map);
       const first = recipes[0] as TextRange;
       const last = recipes.at(-1) as TextRange;
-      const placed = { text: make.text, map: context.map };
+      const placed = { text: make.text, map: context.map, joined: context.paster.make.text };
       const variablesIn = (runMap: SourceMap) => placedVariables(context.words, runMap, placed);
       return {
         read: {
-          script: { ...script, map },
+          script: pastedScript(context.paster, { ...script, map }),
           variablesIn,
           isReadAsConfig: context.included(rule.targets),
         },
@@ -116,6 +146,8 @@ interface ReadContext {
   /** The map of the make text to the Source. */
   readonly map: SourceMap;
   readonly words: MakeWordVariables;
+  /** What pastes the values make knows into a recipe (pasted-values.ts). */
+  readonly paster: ValuePaster;
   readonly isEvaluated: boolean;
   /** What the recipes of each rule write that make reads as lines (included-config.ts). */
   readonly included: IncludedConfig;
@@ -154,15 +186,17 @@ export function recipeReads(
   words: MakeWordVariables,
   files: RecipeFiles = {},
 ): MakeScriptRead[] {
+  const joined = makeText(text);
   const context: ReadContext = {
     mode: recipeMode(lines.rules),
     map: identityMap({ start: 0, end: text.length }),
     words,
+    paster: valuePaster(joined, words),
     isEvaluated: false,
     included: includedConfig(files.included ?? new Set()),
   };
   return [
-    ...rulesReads(makeText(text), lines.rules, context),
+    ...rulesReads(joined, lines.rules, context),
     ...evaluatedReads(text, files.evaluation ?? NO_EVALUATION, context),
   ];
 }

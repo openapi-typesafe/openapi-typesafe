@@ -45,6 +45,11 @@ export interface EmbeddedScript {
   readonly dialect: EmbeddedDialect;
   readonly holes: readonly Hole[];
   readonly mode: ScriptMode;
+  /**
+   * The offsets of the text where a piece pasted from elsewhere in the Source starts or ends (a
+   * make value in a recipe, pasted-values.ts): a word across one is named by its pieces.
+   */
+  readonly seams?: readonly number[];
 }
 
 /** A hole of the Source: its kind and where the Source writes it. */

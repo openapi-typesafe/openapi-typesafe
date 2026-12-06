@@ -1,46 +1,104 @@
 import { describe, expect, it } from "vitest";
-import { MAKE, makeDryRun, migratedMakefile } from "../support/gnu-make.js";
+import { MAKE, makeArguments, migratedMakefile } from "../support/gnu-make.js";
 
 /**
- * A variable whose value holds several commands (`GEN = cd api && npx openapi-typescript`). Make
- * pastes the value into the line before the shell reads it, so the words after `$(GEN)` are the
- * arguments of the value's last command. An earlier version read only the first command of the
- * value: `foo` ran no generator, so it renamed the value and kept `-it` after `$(GEN)` with no
- * word to the user, while make ran the generator with it.
+ * A variable whose value writes shell syntax (`GEN = cd api && npx openapi-typescript`, `GEN = sh
+ * -c 'npx openapi-typescript`). Make pastes the value into the line before the shell reads it,
+ * so the shell reads value and line as one text: a quote, a bracket or a compound command that
+ * the value opens is closed by the line, and the words after `$(GEN)` belong to the command the
+ * value ends in. An earlier version read the value's commands apart from the line: it kept `-it`
+ * after `sh -c 'npx openapi-typescript` with no word to the user, while make ran the generator
+ * with it. Each case runs make for real with stub programs that print their arguments.
  */
 
-const RENAMED_FLAGS = "$(GEN) a.yaml --immutable";
+const OLD_RUN = "RUN npx [openapi-typescript] [a.yaml] [-it]";
+const NEW_RUN = "RUN npx [openapi-typesafe] [a.yaml] [--immutable]";
 
-const RECIPES: readonly (readonly [string, string])[] = [
+const RENAMED: readonly (readonly [string, string])[] = [
   ["a ;", "GEN = cd . ; npx openapi-typescript\ngen:\n\t$(GEN) a.yaml -it\n"],
   ["a &&", "GEN = cd . && npx openapi-typescript\ngen:\n\t$(GEN) a.yaml -it\n"],
   ["a pipe", "GEN = true | npx openapi-typescript\ngen:\n\t$(GEN) a.yaml -it\n"],
   ["a line break", "define GEN\ncd .\nnpx openapi-typescript\nendef\ngen:\n\t$(GEN) a.yaml -it\n"],
+  ["an open single quote", "GEN = sh -c 'npx openapi-typescript\ngen:\n\t$(GEN) a.yaml -it'\n"],
+  ["an open double quote", 'GEN = sh -c "npx openapi-typescript\ngen:\n\t$(GEN) a.yaml -it"\n'],
+  ["an open subshell", "GEN = (cd . && npx openapi-typescript\ngen:\n\t$(GEN) a.yaml -it)\n"],
+  ["an open group", "GEN = { cd . ; npx openapi-typescript\ngen:\n\t$(GEN) a.yaml -it ; }\n"],
+  ["an open if", "GEN = if true; then npx openapi-typescript\ngen:\n\t$(GEN) a.yaml -it; fi\n"],
+  [
+    "an open for",
+    "GEN = for f in a; do npx openapi-typescript\ngen:\n\t$(GEN) $$f.yaml -it; done\n",
+  ],
+  [
+    "an open case",
+    "GEN = case x in x) npx openapi-typescript\ngen:\n\t$(GEN) a.yaml -it ;; esac\n",
+  ],
+  ["a trailing &&", "GEN = cd . &&\ngen:\n\t$(GEN) npx openapi-typescript a.yaml -it\n"],
+  [
+    "a value it references",
+    "A = cd . ; $(B)\nB = npx openapi-typescript\ngen:\n\t$(A) a.yaml -it\n",
+  ],
   [
     "eval text",
     "GEN = cd . ; npx openapi-typescript\ndefine T\ngen:\n\t$$(GEN) a.yaml -it\nendef\n$(eval $(T))\n",
   ],
 ];
 
-describe.skipIf(MAKE === undefined)("migrateProject and a value of several commands", () => {
-  it.each(RECIPES)(
+// Each value ends the generator's command before the line goes on: make passes `-it` to another
+// command (or to none), so it stays.
+const KEPT: readonly (readonly [string, string])[] = [
+  ["a trailing ;", "GEN = npx openapi-typescript a.yaml;\ngen:\n\t$(GEN) -it\n"],
+  ["a trailing &", "GEN = npx openapi-typescript a.yaml &\ngen:\n\t$(GEN) -it\n"],
+  ["an escaped #, a comment", "GEN = cd . ; npx openapi-typescript \\# x\ngen:\n\t$(GEN) a -it\n"],
+  [
+    "an empty last line",
+    "define GEN\nnpx openapi-typescript a.yaml\n\nendef\ngen:\n\t$(GEN) -it\n",
+  ],
+];
+
+describe.skipIf(MAKE === undefined)("migrateProject and a value that writes shell syntax", () => {
+  it.each(RENAMED)(
     "migrateProject renames the flags after a value with %s, as make runs them",
     async (_, text) => {
-      const run = makeDryRun(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
+      const before = makeArguments(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
       const migrated = await migratedMakefile({ Makefile: text }, {});
+      const after = makeArguments(MAKE ?? "", { files: { Makefile: migrated.text }, goal: "gen" });
 
-      expect(run.stdout).toContain("npx openapi-typescript a.yaml -it");
-      expect(migrated.text).toContain(RENAMED_FLAGS);
+      expect(before.stdout).toContain(OLD_RUN);
+      expect(after.stdout).toContain(NEW_RUN);
+      expect(after.stdout).not.toContain("openapi-typescript");
       expect(migrated.steps).toEqual([]);
     },
   );
+
+  it.each(KEPT)("migrateProject keeps the flag after a value with %s", async (_, text) => {
+    const before = makeArguments(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
+    const migrated = await migratedMakefile({ Makefile: text }, {});
+    const after = makeArguments(MAKE ?? "", { files: { Makefile: migrated.text }, goal: "gen" });
+
+    expect(before.stdout).not.toContain("[-it]");
+    expect(migrated.text).toContain("-it");
+    expect(after.stdout.replaceAll("openapi-typesafe", "openapi-typescript")).toBe(before.stdout);
+  });
+
+  it("migrateProject names a word that a value and the line write together by its pieces", async () => {
+    const text = "GEN = cd . ; npx open\ngen:\n\t$(GEN)api-typescript a.yaml -it\n";
+
+    const before = makeArguments(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
+    const migrated = await migratedMakefile({ Makefile: text }, {});
+
+    expect(before.stdout).toContain(OLD_RUN);
+    expect(migrated.text).toBe(text.replace("-it", "--immutable"));
+    expect(migrated.steps).toEqual([
+      { kind: "old-name-in-command", location: "Makefile:1", word: "openapi-typescript" },
+    ]);
+  });
 
   it("migrateProject renames the flags after such a value in a $(shell) call", async () => {
     const text = "GEN = cd . ; npx openapi-typescript\nX := $(shell $(GEN) a.yaml -it)\n";
 
     const migrated = await migratedMakefile({ Makefile: text }, {});
 
-    expect(migrated.text).toContain(`$(shell ${RENAMED_FLAGS})`);
+    expect(migrated.text).toContain("$(shell $(GEN) a.yaml --immutable)");
     expect(migrated.steps).toEqual([]);
   });
 
@@ -49,10 +107,11 @@ describe.skipIf(MAKE === undefined)("migrateProject and a value of several comma
   it("migrateProject keeps the words after a value whose last command is another", async () => {
     const text = "GEN = npx openapi-typescript a.yaml -it ; echo\ngen:\n\t$(GEN) b.yaml -it\n";
 
-    const run = makeDryRun(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
     const migrated = await migratedMakefile({ Makefile: text }, {});
+    const after = makeArguments(MAKE ?? "", { files: { Makefile: migrated.text }, goal: "gen" });
 
-    expect(run.stdout).toContain("; echo b.yaml -it");
+    expect(after.stdout).toContain(NEW_RUN);
+    expect(after.stdout).toContain("b.yaml -it");
     expect(migrated.text).toBe(
       "GEN = npx openapi-typesafe a.yaml --immutable ; echo\ngen:\n\t$(GEN) b.yaml -it\n",
     );

@@ -8,6 +8,7 @@ import { composeMaps, type SourceMap } from "../source/source-map.js";
 import { type ExpansionLevels, evaluatedMakeText } from "./evaluated-text.js";
 import { makeText } from "./make-text.js";
 import { type MakeScriptRead, placedVariables } from "./makefile-scripts.js";
+import { pastedScript, valuePaster } from "./pasted-values.js";
 import { recipeLineScript } from "./recipe-scripts.js";
 
 /**
@@ -35,15 +36,16 @@ export function uncertainReads(
   words: MakeWordVariables,
   levels: ExpansionLevels,
 ): MakeScriptRead[] {
+  const paster = valuePaster(makeText(text), words);
   return uncertain.flatMap((range) => {
     const derived = evaluatedMakeText(text, range, levels);
     const make = makeText(derived.text);
-    const placed = { text: derived.text, map: derived.map };
+    const placed = { text: derived.text, map: derived.map, joined: text };
     const variablesIn = (runMap: SourceMap) => placedVariables(words, runMap, placed);
     return prefixesOf(range, derived.text).map((prefix): MakeScriptRead => {
       const script = recipeLineScript(make, { start: 0, end: derived.text.length }, prefix);
       const map = composeMaps(derived.map, script.map);
-      const read = { script: { ...script, map }, variablesIn };
+      const read = { script: pastedScript(paster, { ...script, map }), variablesIn };
       return { read, start: range.start, end: range.end, isEvaluated: false };
     });
   });

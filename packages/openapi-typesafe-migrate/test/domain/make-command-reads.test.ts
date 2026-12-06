@@ -16,6 +16,7 @@ const NO_WORDS: CommandContext = {
   words: {
     programOf: () => undefined,
     referenceOf: () => undefined,
+    valueAt: () => undefined,
   },
   levels: expansionLevels([]),
 };

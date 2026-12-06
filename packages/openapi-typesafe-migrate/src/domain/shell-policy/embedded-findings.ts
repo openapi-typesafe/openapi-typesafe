@@ -97,14 +97,16 @@ interface ShellRun {
   readonly text: string;
   readonly holes: readonly Span[];
   readonly map: SourceMap;
+  readonly seams: readonly number[];
 }
 
 /** The runs of a script: the whole text, or each logical line in `line` mode. */
 function shellRuns(source: string, script: EmbeddedScript): ShellRun[] {
   const holes = script.holes.map((hole) => hole.span);
   if (script.mode === "whole") {
-    return [{ source, text: script.text, holes, map: script.map }];
+    return [{ source, text: script.text, holes, map: script.map, seams: script.seams ?? [] }];
   }
+  const seams = script.seams ?? [];
   return logicalLines(script.text).map((line) => ({
     source,
     text: script.text.slice(line.start, line.end),
@@ -112,21 +114,48 @@ function shellRuns(source: string, script: EmbeddedScript): ShellRun[] {
       .filter((hole) => hole.start >= line.start && hole.end <= line.end)
       .map((hole) => ({ start: hole.start - line.start, end: hole.end - line.start })),
     map: composeMaps(script.map, identityMap(line)),
+    seams: seams
+      .filter((seam) => seam > line.start && seam < line.end)
+      .map((seam) => seam - line.start),
   }));
 }
 
-/** A word span of a derived text, placed in the Source. */
-function placedWordSpan(map: SourceMap, wordSpan: WordSpan): WordSpan {
+/**
+ * A word span of a derived text, placed in the Source. A word across a seam of the run is named
+ * by its pieces, each as the Source writes it, not by the Source between them.
+ */
+function placedWordSpan(run: ShellRun, wordSpan: WordSpan): WordSpan {
+  const { map } = run;
   const placed = sourceRange(map, wordSpan);
   const written = wordSpan.written?.map((offset) => sourceOffset(map, offset));
-  return written === undefined ? placed : { ...placed, written };
+  if (written !== undefined) {
+    return { ...placed, written };
+  }
+  const cuts = run.seams.filter((seam) => seam > wordSpan.start && seam < wordSpan.end);
+  return cuts.length === 0 ? placed : piecesWordSpan(map, [wordSpan.start, ...cuts, wordSpan.end]);
+}
+
+/** A word span named by the Source of each piece between `cuts` of the derived text. */
+function piecesWordSpan(map: SourceMap, cuts: readonly number[]): WordSpan {
+  const written: number[] = [];
+  for (let index = 1; index < cuts.length; index++) {
+    const piece = sourceRange(map, {
+      start: cuts[index - 1] as number,
+      end: cuts[index] as number,
+    });
+    for (let offset = piece.start; offset < piece.end; offset++) {
+      written.push(offset);
+    }
+  }
+  const start = written[0] ?? sourceOffset(map, cuts[0] as number);
+  return { start, end: (written.at(-1) ?? start - 1) + 1, written };
 }
 
 /**
  * A rename whose word the outer format does not write in one piece (a JSON escape inside the
  * name): it has no single place to edit, so it is a step that names the word (ADR-048).
  */
-function splitRename(finding: Finding, span: Span): Finding {
+function splitRename(finding: Finding, span: WordSpan): Finding {
   const { change } = finding;
   const location = change !== undefined && "location" in change ? change.location : "";
   if (change?.kind === "flag-renamed") {
@@ -145,7 +174,7 @@ function placedFinding(finding: Finding, run: ShellRun): Finding {
   const { map } = run;
   const offset = sourceOffset(map, finding.offset);
   if (edit === undefined) {
-    const placed = wordSpan === undefined ? undefined : placedWordSpan(map, wordSpan);
+    const placed = wordSpan === undefined ? undefined : placedWordSpan(run, wordSpan);
     return placed === undefined ? { ...finding, offset } : { ...finding, offset, wordSpan: placed };
   }
   const span = sourceSpan(map, edit);
@@ -154,7 +183,7 @@ function placedFinding(finding: Finding, run: ShellRun): Finding {
     run.source.slice(span.start, span.end) === run.text.slice(edit.start, edit.end);
   return isAsWritten
     ? { ...finding, offset, edit: { ...span, text: edit.text } }
-    : splitRename(finding, sourceRange(map, edit));
+    : splitRename(finding, placedWordSpan(run, edit));
 }
 
 /** The findings of one run of a script, placed and named in the Source, and its run files. */

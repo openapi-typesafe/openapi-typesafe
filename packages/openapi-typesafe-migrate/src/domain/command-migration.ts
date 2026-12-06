@@ -109,12 +109,28 @@ function oneStepPerWord(found: readonly Finding[]): Finding[] {
   );
 }
 
+/**
+ * One old-name step per place: a make value that a recipe pastes (pasted-values.ts) is read
+ * alone and in the recipe, which may name its word in two ways; the first step stays.
+ */
+function oneOldNameStepPerPlace(found: readonly Finding[]): Finding[] {
+  const named = new Set<number>();
+  return found.filter(({ offset, manualStep }) => {
+    if (manualStep?.kind !== OLD_NAME_STEP) {
+      return true;
+    }
+    const isNew = !named.has(offset);
+    named.add(offset);
+    return isNew;
+  });
+}
+
 const OLD_NAME_STEP = "old-name-in-command";
 const VARIABLE_STEP = "variable-not-only-generator";
 
 /** Findings as the edits, changes and steps of a text, in the order of their offsets. */
 export function textFindings(found: readonly Finding[]): ShellTextFindings {
-  const findings = oneStepPerWord(uniqueFindings(found)).sort(
+  const findings = oneOldNameStepPerPlace(oneStepPerWord(uniqueFindings(found))).sort(
     (left, right) => left.offset - right.offset,
   );
   return {

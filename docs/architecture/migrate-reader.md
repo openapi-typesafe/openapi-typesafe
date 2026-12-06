@@ -595,16 +595,22 @@ Decided in this step:
 - **The open-entry lists are closed.** `known-regressions.ts` and `known-misses.ts` were empty
   and are deleted with their step counter: a lost decision of rc.16 or a broken fuzz property now
   always fails, and every growth case must be linear.
-- **A make value of several commands gives its arguments to the last one.** Make pastes a value
-  into the line before the shell reads it, so `$(GEN) a.yaml -it` with
-  `GEN = cd api && npx openapi-typescript` (or `;`, `|`, a line break of a `define`) runs
-  `-it` with the generator: the words before the reference go with the value's first command,
-  the words after it with its last (`pastedCommands` in `make-programs.ts`), in recipes,
-  `$(shell)` calls and eval text alike. The value's commands are already parsed, with their
-  spans, at the assignment, and the words after the reference keep theirs in the line, so this
-  reads what a pasted text with a composed SourceMap would, with no derived text: no word
-  crosses the two spans. A reference glued to text (`$(GEN)x`) is computed, so it gives a step.
-  rc.16 read only the first command, and was silent where make ran the generator.
+- **Make pastes a value of shell syntax into the line (`pasted-values.ts`).** Make expands a
+  reference before the shell reads the line, so `GEN = sh -c 'npx openapi-typescript` and
+  `$(GEN) a.yaml -it'` run `-it` with the generator; so do `;`, `&&`, `|`, a `define` line
+  break, an open `(`, `{`, `if`, `for` or `case` that the line closes, and a value ending in
+  `;`, `&` or an empty line ends the command before the line goes on. The recipe (and a
+  `$(shell)` call, and eval text) becomes DERIVED text: the pieces of the line map to the line,
+  the pieces of each value to its assignment, as make pastes them (`$$` is `$`, `\#` is `#`,
+  the value's own references pasted in turn, at most 16 deep and never into themselves). The
+  shared lexer and parser read that text once. A word in one piece is renamed there; a word
+  that pieces of both write gets a step that names each piece as written (`EmbeddedScript.seams`).
+  A value is pasted only when the tool knows it for certain (one value, all from the file, no
+  `!=`, no eval) and it writes shell syntax: a value of plain words splits like a variable, so it
+  stays a hole, and a flag in it that other commands share gets a step, not a rename for all of
+  them. The work is the size of make's expansion. rc.16 read only the value's first command,
+  and 8080ce15 read its commands apart from the line; both were silent where a quote or a
+  compound command crossed the two.
 - **A computed line is uncertain.** A line that is no rule, assignment or directive as written
   but holds a reference (`$(GEN) a.yaml -it` indented with spaces) may expand to a rule head
   with a recipe after `;`, or make stops on it: it is uncertain text (`computed-line`) and gives
