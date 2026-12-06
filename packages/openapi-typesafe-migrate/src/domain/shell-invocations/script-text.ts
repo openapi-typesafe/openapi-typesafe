@@ -84,7 +84,8 @@ const LINE_BREAK = "\n";
 /** Copies what the shell keeps of an escape: the escaped character, nothing of a `\` LF. */
 function copyEscape(builder: DerivedTextBuilder, text: string, span: Span): void {
   // A backslash that ends the text escapes nothing, so bash keeps it (`echo a\` prints `a\`).
-  if (span.end - span.start === BACKSLASH_WIDTH) {
+  // One cut before a hole escapes the first character of the hole's value: it is dropped.
+  if (span.end - span.start === BACKSLASH_WIDTH && span.end >= text.length) {
     builder.copy(span.start, span.end);
   } else if (text[span.start + BACKSLASH_WIDTH] !== LINE_BREAK) {
     builder.copy(span.start + BACKSLASH_WIDTH, span.end);

@@ -66,8 +66,10 @@ export function wordPieces(
       case "literal":
         return [{ kind: "text", text: text.slice(start, part.span.end) }];
       case "escape": {
-        // A backslash that ends the text escapes nothing: bash keeps it.
-        const isLone = part.span.end - part.span.start === BACKSLASH_WIDTH;
+        // A backslash that ends the text escapes nothing: bash keeps it. One that the lexer cut
+        // before a hole escapes the first character of the hole's value, which is no text here.
+        const isLone =
+          part.span.end - part.span.start === BACKSLASH_WIDTH && part.span.end >= text.length;
         const escaped = isLone
           ? BACKSLASH
           : text.slice(part.span.start + BACKSLASH_WIDTH, part.span.end);
