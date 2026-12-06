@@ -14,6 +14,9 @@ export const UNCERTAIN_MAKE_TEXT_NOTES: Readonly<Record<UncertainCause, string>>
   "unknown-prefix":
     "the tool does not know the recipe prefix (.RECIPEPREFIX) of this rule, so this line may " +
     "be a recipe line or not and was kept: where it runs the generator, rename",
+  "conditional-value":
+    "make pastes a value here that differs by the branch of a conditional (ifdef, ifeq), and " +
+    "the branches run different programs, so the line was kept: where it runs the generator, rename",
   "large-paste":
     "make pastes a value here that grows into much more text than the Makefile holds, or " +
     "nests deeper than the tool reads, so the line was kept: where it runs the generator, rename",

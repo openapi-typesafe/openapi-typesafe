@@ -567,6 +567,16 @@ needs the lexer and visitor state at each seam; its gain over the bound is fewer
 that paste more than 16 times their size. Review trigger: a real project that gets the
 `large-paste` step. Growth cases: `paste-doubling-uses`, `paste-long-value`.
 
+A value of shell syntax set in the branches of a conditional (`ifdef`, `ifeq`, a later `=` in
+one branch) has no single value, and make runs one branch the tool cannot know. Decided: each
+branch is pasted (`variants` of the script, `make-variant-findings.ts`) and read on its own. A
+step of any branch stays. A rename stays only where every branch whose text reaches its place
+makes it; else the line gets one `uncertain-make-text` step with the cause `conditional-value`
+that names the renames (item 6). The paste bound charges each extra branch a whole copy of the
+line, so the work stays linear. Rejected: pasting the first branch only (silent where the other
+branch runs another program) and a hole for every conditional value (silent where `;` in the
+value ends the generator before the flag).
+
 **Oracles.** The tip before each switch (shadow mode); rc.16 and rc.15 through
 `shell-fuzz-cli.ts`; GNU bash 5.3 and GNU make 4.4.1, built from pinned GNU tarballs by
 `scripts/build-shell-oracles.sh` in the `shell-oracles` CI job, and the runner's GNU make 4.3

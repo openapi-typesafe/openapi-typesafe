@@ -22,7 +22,7 @@ import type { CommandContext } from "./make-scripts/command-reads.js";
 import { expansionLevels, type MakeEvaluation } from "./make-scripts/evaluated-text.js";
 import { makefileCommands } from "./make-scripts/make-commands.js";
 import { type MakeText, makeText } from "./make-scripts/make-text.js";
-import { valuePaster } from "./make-scripts/pasted-values.js";
+import { valuePaster } from "./make-scripts/paste-choices.js";
 import { scriptCommands } from "./make-scripts/recipe-places.js";
 import { uncertainFindings } from "./make-scripts/uncertain-scripts.js";
 import type { SourceRead } from "./make-source-reads.js";
@@ -34,8 +34,9 @@ import {
   makefileVariables,
   makeWordVariables,
 } from "./make-variables.js";
+import { makeScriptFindings } from "./make-variant-findings.js";
 import type { FileFindings } from "./makefile-reads.js";
-import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
+import type { EmbeddedRead } from "./shell-policy/embedded-findings.js";
 import type { ShellCommand } from "./shell-word-parts.js";
 
 /**
@@ -282,7 +283,7 @@ export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFin
   const isHere = ({ edit }: Finding): boolean =>
     edit === undefined || (joined.source.readAt(edit.start) ?? id) === id;
   const cross = joined.crossReads();
-  const uncertain = embeddedFindings(text, joined.uncertainOf(id), locate);
+  const uncertain = makeScriptFindings(text, joined.uncertainOf(id), locate);
   const unpasted = joined.unpasted.filter((offset) => joined.source.readAt(offset) === id);
   const own = readFindings(joined, id, locate).filter(isHere);
   const findings = [

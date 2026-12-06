@@ -1,9 +1,13 @@
-import type { MakeWordVariables } from "../make-variables.js";
 import type { EmbeddedScript, Hole } from "../source/embedded-script.js";
 import { DerivedTextBuilder, type MapRun, sourceOffset } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
-import type { MakeText } from "./make-text.js";
-import { isEscapeAt, PasteSizes, referenceAt } from "./paste-sizes.js";
+import {
+  type HoleValues,
+  MAX_PASTE_DEPTH,
+  scriptChoices,
+  type ValuePaster,
+} from "./paste-choices.js";
+import { isEscapeAt, referenceAt } from "./paste-sizes.js";
 
 /**
  * Make pastes the value of each reference into a recipe line before the shell reads it (GNU make
@@ -14,106 +18,20 @@ import { isEscapeAt, PasteSizes, referenceAt } from "./paste-sizes.js";
  * writes is renamed there, and a word that pieces of both write gets a step
  * (embedded-findings.ts `placedFinding`).
  *
- * A reference is pasted only when the tool knows its value for certain (make-variables.ts
- * `valueAt`) and the value writes shell syntax: a quote, an operator, a bracket, a line break, a
- * backslash, a comment or a reserved word, which change how the shell splits the line around it.
- * A value of plain words splits the same as a variable, so it stays a hole, read as one: a word
- * of a value that other commands share is then named by a step, not renamed for all of them.
- * The references of a pasted value are all pasted where the tool knows them. Any other
- * reference stays a hole. A value's own
- * references are pasted as make expands them, up to `MAX_PASTE_DEPTH` deep and never into
- * themselves; in a value, `$$` is one `$` and `\#` one `#`, as make stores them.
+ * Which references are pasted, and the bounds that keep the work linear, are paste-choices.ts's.
+ * A value of plain words stays a hole, read as one: a word of a value that other commands share
+ * is then named by a step, not renamed for all of them. The references of a pasted value are
+ * all pasted where the tool knows them, as make expands them, never into themselves; in a value,
+ * `$$` is one `$` and `\#` one `#`, as make stores them.
  *
- * The work stays linear (ADR-048, step 5 review round 2): all pasted text of a joined file
- * together is at most `PASTE_SIZE_FACTOR` times the file, and a value nests at most
- * `MAX_PASTE_DEPTH` values deep. A reference past either is not pasted: it stays a hole and
- * its place is named in `unpasted`, which gives a step there (make-large-pastes.ts), never
- * silence. Its size is known before it is pasted (paste-sizes.ts), so nothing past the bound is
- * built: `V2 = $(V1) ; $(V1)` fifteen levels deep would be 2^15 copies of V0.
+ * A reference with one value per branch of a conditional (`ifdef CI`) is pasted with each: the
+ * script holds the first branch's, and `variants` one copy for each further branch of each such
+ * reference, the others at their first. make-variant-findings.ts reads them all and keeps a
+ * rename only where every copy that reads its text makes it.
  */
 
-/** How many references deep a value is pasted, as make-programs.ts follows program words. */
-const MAX_PASTE_DEPTH = 16;
-/**
- * How many times the joined text all pasted text may be. Real Makefiles paste a few short
- * values of shell syntax a few times each, far below it; past it make builds text that grows
- * faster than the file (doubling values, a long value on each of many lines).
- */
-const PASTE_SIZE_FACTOR = 16;
 const ESCAPE_WIDTH = 2;
 const VALUE_JOIN = " ";
-
-/** The characters that make the shell read a value as more than plain words. */
-const SHELL_SYNTAX_RE = /["'`\\;&|<>(){}\n#]/;
-/** The reserved words that open or close a compound command (POSIX 2.4). */
-const RESERVED_WORD_RE =
-  /(?:^|[ \t])(?:if|then|else|elif|fi|do|done|case|esac|while|until|for|in|!)(?=$|[ \t])/;
-
-/** Whether a value, outside its own make references, writes shell syntax (above). */
-function isShellSyntax(make: MakeText, ranges: readonly Span[]): boolean {
-  return ranges.some((range) => {
-    let plain = "";
-    for (let at = range.start; at < range.end; at++) {
-      const hole = make.holeAt.get(at);
-      if (hole !== undefined && hole.span.end <= range.end) {
-        plain += " ";
-        at = hole.span.end - 1;
-      } else {
-        plain += make.text[at];
-      }
-    }
-    return SHELL_SYNTAX_RE.test(plain) || RESERVED_WORD_RE.test(plain);
-  });
-}
-
-/** What pastes values: the joined text, its make text and its variables. */
-export interface ValuePaster {
-  readonly make: MakeText;
-  readonly words: MakeWordVariables;
-  /** Whether each value, by the start of its first range, writes shell syntax: read once. */
-  readonly syntax: Map<number, boolean>;
-  readonly sizes: PasteSizes;
-  /** How much more text may be pasted into this joined text (`PASTE_SIZE_FACTOR`). */
-  remaining: number;
-  /** The joined offsets of the references not pasted for their size or depth (above). */
-  readonly unpasted: number[];
-}
-
-/** What pastes the values of the joined text whose make text is `make`. */
-export const valuePaster = (make: MakeText, words: MakeWordVariables): ValuePaster => ({
-  make,
-  words,
-  syntax: new Map(),
-  sizes: new PasteSizes(make, words),
-  remaining: PASTE_SIZE_FACTOR * make.text.length,
-  unpasted: [],
-});
-
-/**
- * Whether a value fits the bounds of the paste (above): if it does, its size is taken from what
- * may still be pasted; if not, its reference at `offset` is named in `unpasted`.
- */
-function fitsPaste(paster: ValuePaster, ranges: readonly Span[], offset: number): boolean {
-  const { length, depth } = paster.sizes.sizeOf(ranges);
-  if (depth > MAX_PASTE_DEPTH || length > paster.remaining) {
-    paster.unpasted.push(offset);
-    return false;
-  }
-  paster.remaining -= length;
-  return true;
-}
-
-/** Whether a value writes shell syntax, read once per value of the file (above). */
-function isPastedSyntax(paster: ValuePaster, ranges: readonly Span[]): boolean {
-  const key = ranges[0]?.start ?? -1;
-  const known = paster.syntax.get(key);
-  if (known !== undefined) {
-    return known;
-  }
-  const found = isShellSyntax(paster.make, ranges);
-  paster.syntax.set(key, found);
-  return found;
-}
 
 /** A script being derived from a script whose map points into the joined text. */
 class PastedText {
@@ -167,22 +85,6 @@ class PastedText {
     this.builder.copy(span.start, span.end);
     this.holes.push({ kind: "make-reference", span: { start, end: this.builder.length } });
   }
-}
-
-/**
- * The value ranges of a reference of the script, written as `written` at `offset` of the
- * joined text, if it is pasted: a known value of shell syntax within the bounds.
- */
-function pastedScriptValue(
-  paster: ValuePaster,
-  written: string,
-  offset: number,
-): readonly Span[] | undefined {
-  const value = paster.words.valueAt(written, offset);
-  if (value === undefined || !isPastedSyntax(paster, value)) {
-    return undefined;
-  }
-  return fitsPaste(paster, value, offset) ? value : undefined;
 }
 
 /**
@@ -251,32 +153,46 @@ function appendReference(text: PastedText, span: Span, visiting: ReadonlySet<str
   }
 }
 
-/**
- * The script that the shell reads once make has pasted the values it knows into `script`, whose
- * map points into the joined text; the script itself when it has no make reference. The map of
- * the result points into the joined text too.
- */
-export function pastedScript(paster: ValuePaster, script: EmbeddedScript): EmbeddedScript {
-  const references = script.holes.filter((hole) => hole.kind === "make-reference");
-  if (references.length === 0) {
-    return script;
-  }
+/** The script with each hole pasted with the value `pick` chooses of its `choices`. */
+function builtScript(
+  paster: ValuePaster,
+  script: EmbeddedScript,
+  choices: readonly HoleValues[],
+  pick: (hole: number) => number,
+): EmbeddedScript {
   const text = new PastedText(paster, script);
   let copied = 0;
-  for (const hole of script.holes) {
+  script.holes.forEach((hole, index) => {
     text.copyScript(copied, hole.span.start);
-    const written = script.text.slice(hole.span.start, hole.span.end);
-    const offset = sourceOffset(script.map, hole.span.start);
-    const value =
-      hole.kind === "make-reference" ? pastedScriptValue(paster, written, offset) : undefined;
+    const value = choices[index]?.[pick(index)];
     if (value === undefined) {
       text.keepScriptHole(hole);
     } else {
-      appendValue(text, value, new Set([written]));
+      appendValue(text, value, new Set([script.text.slice(hole.span.start, hole.span.end)]));
     }
     copied = hole.span.end;
-  }
+  });
   text.copyScript(copied, script.text.length);
   const { text: derived, map } = text.builder.build();
   return { ...script, text: derived, map, holes: text.holes, seams: text.seams };
+}
+
+/**
+ * The script that the shell reads once make has pasted the values it knows into `script`, whose
+ * map points into the joined text; the script itself when it has no make reference. The map of
+ * the result points into the joined text too, and so do those of its `variants` (above).
+ */
+export function pastedScript(paster: ValuePaster, script: EmbeddedScript): EmbeddedScript {
+  if (!script.holes.some((hole) => hole.kind === "make-reference")) {
+    return script;
+  }
+  const choices = scriptChoices(paster, script);
+  const base = builtScript(paster, script, choices, () => 0);
+  const variants = choices.flatMap((values, hole) =>
+    (values ?? []).slice(1).map((_, index) => {
+      const pick = (at: number): number => (at === hole ? index + 1 : 0);
+      return builtScript(paster, script, choices, pick);
+    }),
+  );
+  return variants.length === 0 ? base : { ...base, variants };
 }

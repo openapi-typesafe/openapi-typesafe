@@ -5,7 +5,7 @@ import { type CommandContext, shellCallReads } from "./make-scripts/command-read
 import { expansionLevels, type MakeEvaluation } from "./make-scripts/evaluated-text.js";
 import { includedNames } from "./make-scripts/included-config.js";
 import { recipeReads } from "./make-scripts/makefile-scripts.js";
-import type { ValuePaster } from "./make-scripts/pasted-values.js";
+import type { ValuePaster } from "./make-scripts/paste-choices.js";
 import { scriptsByRead } from "./make-scripts/recipe-places.js";
 import { uncertainReads } from "./make-scripts/uncertain-scripts.js";
 import type { EmbeddedRead } from "./shell-policy/embedded-findings.js";

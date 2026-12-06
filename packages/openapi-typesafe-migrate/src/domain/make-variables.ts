@@ -80,15 +80,23 @@ export interface MakeWordVariables {
    * conditional), a `!=` command, or one that eval text sets.
    */
   readonly valueAt: (written: string, offset: number) => readonly Span[] | undefined;
+  /**
+   * Each value make may paste for a reference where `offset` is (one per branch of the
+   * conditionals that set it), as `valueAt` gives one; undefined when any is not known.
+   */
+  readonly valuesAt: (written: string, offset: number) => readonly (readonly Span[])[] | undefined;
 }
 
-/** The ranges of the one value a variable has where `offset` is, or undefined (above). */
-function valueRanges(reading: MakeReading, name: string, offset: number): Span[] | undefined {
-  const alternatives = lookupAt(reading, offset)(name);
-  const [chain] = alternatives;
-  if (chain === undefined || alternatives.length > 1) {
-    return undefined;
-  }
+/** The ranges of each value a variable may have where `offset` is, or undefined (above). */
+function valueAlternatives(reading: MakeReading, name: string, offset: number) {
+  const alternatives = lookupAt(reading, offset)(name).map((chain) => chainRanges(reading, chain));
+  return alternatives.length === 0 || alternatives.includes(undefined)
+    ? undefined
+    : (alternatives as Span[][]);
+}
+
+/** The ranges of the value of one chain of assignments, or undefined when not known. */
+function chainRanges(reading: MakeReading, chain: MakeChain): Span[] | undefined {
   const ranges: Span[] = [];
   for (const segment of chain.segments) {
     const assignment = segment.kind === "piece" ? reading.assignments[segment.index] : undefined;
@@ -133,7 +141,12 @@ export function makeWordVariables(reading: MakeReading): MakeWordVariables {
     },
     valueAt: (written, offset) => {
       const name = referencedName(written);
-      return name === undefined ? undefined : valueRanges(reading, name, offset);
+      const values = name === undefined ? undefined : valueAlternatives(reading, name, offset);
+      return values?.length === 1 ? values[0] : undefined;
+    },
+    valuesAt: (written, offset) => {
+      const name = referencedName(written);
+      return name === undefined ? undefined : valueAlternatives(reading, name, offset);
     },
   };
 }

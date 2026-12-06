@@ -8,7 +8,7 @@ import {
 } from "../../src/domain/make-scripts/command-reads.js";
 import { expansionLevels } from "../../src/domain/make-scripts/evaluated-text.js";
 import { makeText } from "../../src/domain/make-scripts/make-text.js";
-import { valuePaster } from "../../src/domain/make-scripts/pasted-values.js";
+import { valuePaster } from "../../src/domain/make-scripts/paste-choices.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 import type { ShellCommand, ShellWord } from "../../src/domain/shell-word-parts.js";
 import { sourceSpan } from "../../src/domain/source/source-map.js";
@@ -18,6 +18,7 @@ const NO_WORDS: CommandContext = {
     programOf: () => undefined,
     referenceOf: () => undefined,
     valueAt: () => undefined,
+    valuesAt: () => undefined,
   },
   levels: expansionLevels([]),
 };

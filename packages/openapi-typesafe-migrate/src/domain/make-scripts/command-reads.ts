@@ -9,7 +9,8 @@ import type { Span } from "../source/span.js";
 import { type ExpansionLevels, evaluatedMakeText, isExpandedIn } from "./evaluated-text.js";
 import { appendMakeText, type MakeText, makeText, rangesMakeText } from "./make-text.js";
 import { type MakeScriptRead, placedVariables } from "./makefile-scripts.js";
-import { pastedScript, type ValuePaster } from "./pasted-values.js";
+import type { ValuePaster } from "./paste-choices.js";
+import { pastedScript } from "./pasted-values.js";
 
 /**
  * The make text that is no recipe, as embedded scripts (ADR-048 step 4): the command line of an

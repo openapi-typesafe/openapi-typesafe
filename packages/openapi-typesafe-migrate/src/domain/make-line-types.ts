@@ -138,6 +138,8 @@ export interface RecipePrefixState {
  * - `large-paste`: a line with a value of shell syntax that make pastes into much more text
  *   than the file holds, or nested deeper than the tool pastes (pasted-values.ts), so the line
  *   is read with the reference as one word.
+ * - `conditional-value`: a line that make pastes a value of shell syntax into, which differs by
+ *   the branch of a conditional, and whose branches do not agree on a rename there.
  */
 export type UncertainCause =
   | "rejected-line"
@@ -145,7 +147,8 @@ export type UncertainCause =
   | "recipe-outside-rule"
   | "unknown-prefix"
   | "deep-eval"
-  | "large-paste";
+  | "large-paste"
+  | "conditional-value";
 
 /**
  * Make text whose role the tool does not know: an uncertain line, with the recipe prefix make

@@ -5,9 +5,9 @@ import type { ReadItems } from "./make-read-items.js";
 import type { CommandContext } from "./make-scripts/command-reads.js";
 import { appendedReads, commandReads } from "./make-scripts/command-reads.js";
 import type { MakeText } from "./make-scripts/make-text.js";
+import { makeScriptFindings } from "./make-variant-findings.js";
 import type { WordRename } from "./migration-findings.js";
 import type { EmbeddedRead } from "./shell-policy/embedded-findings.js";
-import { embeddedFindings } from "./shell-policy/embedded-findings.js";
 import type { ShellCommand } from "./shell-word-parts.js";
 import type { TextEdit } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
@@ -43,7 +43,7 @@ export function readFindings(joined: ReadSources, read: number, locate: Locate):
     ...commandReads(joined.make, commands, joined.context),
     ...appendedReads(joined.make, own.appended, joined.context),
   ];
-  return embeddedFindings(joined.source.text, reads, locate);
+  return makeScriptFindings(joined.source.text, reads, locate);
 }
 
 /** Where an offset of the joined text is: the file of its read and the line there. */

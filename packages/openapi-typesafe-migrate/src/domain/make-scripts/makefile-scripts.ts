@@ -23,7 +23,8 @@ import {
 } from "./evaluated-text.js";
 import { type IncludedConfig, includedConfig } from "./included-config.js";
 import { type MakeText, makeText } from "./make-text.js";
-import { pastedScript, type ValuePaster } from "./pasted-values.js";
+import type { ValuePaster } from "./paste-choices.js";
+import { pastedScript } from "./pasted-values.js";
 import { type RecipeMode, recipeScript } from "./recipe-scripts.js";
 
 /**

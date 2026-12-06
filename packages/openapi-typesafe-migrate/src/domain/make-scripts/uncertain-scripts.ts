@@ -7,7 +7,8 @@ import { composeMaps, type SourceMap } from "../source/source-map.js";
 import { type ExpansionLevels, evaluatedMakeText } from "./evaluated-text.js";
 import { makeText } from "./make-text.js";
 import { type MakeScriptRead, placedVariables } from "./makefile-scripts.js";
-import { pastedScript, type ValuePaster } from "./pasted-values.js";
+import type { ValuePaster } from "./paste-choices.js";
+import { pastedScript } from "./pasted-values.js";
 import { recipeLineScript } from "./recipe-scripts.js";
 
 /**
