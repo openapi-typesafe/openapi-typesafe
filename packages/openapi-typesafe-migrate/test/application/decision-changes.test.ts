@@ -126,7 +126,8 @@ describe("the decisions that differ from rc.16", () => {
       "Makefile",
       "nothing",
       [],
-      "define T\ngen:\n\tif true; then $$$${MV}openapi_typescript@1 a.yaml -it; fi\nendef\n",
+      // The rule is keyed to the line of the step word, so the line writes the word it names.
+      "define T\ngen:\n\tif true; then $$$${MV}openapi-typescript@1 a.yaml -it; fi\nendef\n",
       /a program word that starts with a variable/,
     ],
     // Fuzz seed 11000, eval#1: single quotes keep the `$` of a recipe line literal.
@@ -183,6 +184,27 @@ describe("the decisions that differ from rc.16", () => {
       new: "reported",
       oldWords: [],
       newWords: ["openapi-typescript"],
+      text,
+      projectText: text,
+      isOldRunEmpty: false,
+    };
+
+    expect(explainDecisionChange(change)).toBe("UNEXPLAINED");
+  });
+
+  // Negative controls of the keys: a step word on another line than the recipe whose program
+  // starts with a variable, and a step without a word in a script whose joined name is not the
+  // pinned generator it is about. Each rule reads the word or line of the step, not the file.
+  it.for([
+    ["Makefile", ["openapi-fetch"], "gen:\n\t$(MV)x a.yaml -it\n\tnpx openapi-fetch b.yaml\n"],
+    ["gen.sh", [], "npx open''api-typescript a.yaml\nnpx openapi-typescript@1 b.yaml\n"],
+  ] as const)("explain no gain of %s %j by the rule of another word", ([path, words, text]) => {
+    const change = {
+      path,
+      old: "nothing",
+      new: "reported",
+      oldWords: [],
+      newWords: words,
       text,
       projectText: text,
       isOldRunEmpty: false,

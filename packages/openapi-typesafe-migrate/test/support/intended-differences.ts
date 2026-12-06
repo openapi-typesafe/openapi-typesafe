@@ -155,9 +155,13 @@ const namesNewStepIn = (change: DecisionChange, text: string): boolean =>
 const isShellText = (change: DecisionChange): boolean =>
   fuzzScripts(change) !== undefined || SHELL_SCRIPT_RE.test(change.path);
 
+/** A version after the generator's name: a step without a word is about a pinned generator. */
+const PINNED_RE = /openapi[\s\S]*@/;
+
 /**
  * Whether a change gains a step on a name that the shell joins from pieces: a step word that
- * joins it, or, for a step without a word (a pinned generator), a word of its shell text.
+ * joins it, or, for a step without a word (a pinned generator), a pinned word of its shell text
+ * that joins it, so the key is that word, not any joined word of the text.
  */
 const gainsJoinedName = (change: DecisionChange): boolean =>
   change.new === "reported" &&
@@ -165,12 +169,28 @@ const gainsJoinedName = (change: DecisionChange): boolean =>
     ? isShellText(change) &&
       shellTextsOf(change).some((text) =>
         findInvocations(text).invocations.some(({ script, lexed }) =>
-          lexed.some((word) =>
-            joinsGeneratorName(script.text.slice(word.span.start, word.span.end)),
-          ),
+          lexed.some((word) => {
+            const written = script.text.slice(word.span.start, word.span.end);
+            return PINNED_RE.test(written) && joinsGeneratorName(written);
+          }),
         ),
       )
     : change.newWords.some(joinsGeneratorName));
+
+/**
+ * Whether a line of the text holds a recipe whose program starts with a variable
+ * (`VARIABLE_PROGRAM_LINE_RE`, which ends in the generator's flags) and the word of the step of
+ * the change, when the step has one. The key is that line, not the whole file.
+ */
+const reportsVariableProgramLine = (change: DecisionChange): boolean =>
+  change.new === "reported" &&
+  change.text
+    .split("\n")
+    .some(
+      (line) =>
+        VARIABLE_PROGRAM_LINE_RE.test(line) &&
+        (change.newWords.length === 0 || change.newWords.some((word) => line.includes(word))),
+    );
 
 /** The scripts that a fuzz case gives bash, on the change or on its case. */
 const fuzzScripts = (change: DecisionChange): readonly string[] | undefined => {
@@ -267,7 +287,7 @@ const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => bool
   ],
   [
     "ADR-015: a program word that starts with a variable may run the generator: flags reported",
-    (change) => change.new === "reported" && VARIABLE_PROGRAM_LINE_RE.test(change.text),
+    reportsVariableProgramLine,
   ],
   [
     "ADR-015: eval calls in eval text are read",
