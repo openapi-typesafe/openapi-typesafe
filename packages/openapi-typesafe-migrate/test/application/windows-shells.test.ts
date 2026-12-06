@@ -69,6 +69,16 @@ const RENAMED: readonly (readonly [string, string, string])[] = [
     "justfile",
     `set windows-powershell := true\ngen:\n    ${BIN} a.yaml -it\n`,
   ],
+  [
+    "a GitLab job on a hosted Windows runner",
+    ".gitlab-ci.yml",
+    `gen:\n  tags: [saas-windows-medium-amd64]\n  script:\n    - ${BIN} a.yaml -it\n`,
+  ],
+  [
+    "a GitLab job on a hosted Windows runner, tags as a block list",
+    ".gitlab-ci.yml",
+    `gen:\n  tags:\n    - saas-windows-medium-amd64\n  script:\n    - ${BIN} a.yaml -it\n`,
+  ],
 ];
 
 const REPORTED: readonly (readonly [string, string, string])[] = [
@@ -88,6 +98,16 @@ const REPORTED: readonly (readonly [string, string, string])[] = [
     linuxWorkflow(`      - run: ${BIN} a.yaml -it\n`),
   ],
   ["a justfile with no Windows shell", "justfile", `gen:\n    ${BIN}.cmd a.yaml -it\n`],
+  [
+    "a GitLab job on a runner of its own tag",
+    ".gitlab-ci.yml",
+    `gen:\n  tags: [windows]\n  script:\n    - ${BIN} a.yaml -it\n`,
+  ],
+  [
+    "a GitLab job with a hosted Windows tag as a variable",
+    ".gitlab-ci.yml",
+    `variables:\n  tags: saas-windows-medium-amd64\ngen:\n  script:\n    - ${BIN} a.yaml -it\n`,
+  ],
   [
     "a shebang recipe of bash in a justfile whose windows-shell is cmd",
     "justfile",

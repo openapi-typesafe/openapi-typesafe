@@ -17,6 +17,15 @@ const WINDOWS_SHELLS: ReadonlySet<string> = new Set(["cmd", "pwsh", "powershell"
 const RUNS_ON_KEY = "runs-on";
 /** A runner label of Windows: GitHub's `windows-latest`, `windows-2025`, a self-hosted label. */
 const WINDOWS_RUNNER_RE = /windows/i;
+/** The key of a GitLab CI job that picks its runner by the tags of the runner. */
+const TAGS_KEY = "tags";
+/**
+ * The tags of GitLab's hosted Windows runners, whose shell is PowerShell: "Hosted runners on
+ * Windows" (https://docs.gitlab.com/ci/runners/hosted_runners/windows/) lists the machine
+ * type `saas-windows-medium-amd64` and says the runners use PowerShell as their shell. A tag of
+ * a project's own runner says nothing of its shell, so such a job is read as POSIX (a step).
+ */
+const GITLAB_WINDOWS_TAGS: ReadonlySet<string> = new Set(["saas-windows-medium-amd64"]);
 
 /** Whether the words of a shell setting run cmd.exe or PowerShell (`["cmd.exe", "/c"]`). */
 export const isWindowsShellProgram = (words: readonly string[]): boolean =>
@@ -45,12 +54,29 @@ function runsOnLevel(value: DocumentString): number | undefined {
   return undefined;
 }
 
-/** The jobs whose `runs-on` names a Windows runner, by the path of the job. */
+/**
+ * The levels between a string that names a Windows runner and its job's key for the runner
+ * (`runs-on` above, or a GitLab tag of a hosted Windows runner), or undefined.
+ */
+function windowsRunnerLevel(value: DocumentString): number | undefined {
+  const level = runsOnLevel(value);
+  if (level !== undefined) {
+    return WINDOWS_RUNNER_RE.test(value.value) ? level : undefined;
+  }
+  // GitLab writes `tags` as a list; one tag of a hosted Windows runner picks it.
+  const isTag = keyAbove(value.place, 1) === TAGS_KEY || keyAbove(value.place, 0) === TAGS_KEY;
+  if (!isTag || !GITLAB_WINDOWS_TAGS.has(value.value)) {
+    return undefined;
+  }
+  return keyAbove(value.place, 0) === TAGS_KEY ? 0 : 1;
+}
+
+/** The jobs whose runner is a Windows runner, by the path of the job. */
 function windowsRunners(strings: readonly DocumentString[]): PathPrefixes<true> {
   return pathPrefixes(
     strings.flatMap((value): [DocumentPath, true][] => {
-      const level = runsOnLevel(value);
-      if (level === undefined || !WINDOWS_RUNNER_RE.test(value.value)) {
+      const level = windowsRunnerLevel(value);
+      if (level === undefined) {
         return [];
       }
       const job = value.path.slice(0, value.path.length - 1 - level);
