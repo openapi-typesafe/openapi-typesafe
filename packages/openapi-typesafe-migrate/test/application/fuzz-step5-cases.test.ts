@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { bash5For } from "../support/bash-oracle.js";
 import { explainCheckedChange } from "../support/checked-changes.js";
 import { makeFor } from "../support/gnu-make.js";
+import { UNREADABLE_YAML_RULE } from "../support/intended-differences.js";
 import { FUZZ_KINDS, type FuzzKind, fuzzCases } from "../support/shell-fuzz.js";
 import { brokenProperties, oraclePrograms } from "../support/shell-fuzz-oracle.js";
 import { decisionOf, toolResult } from "../support/shell-fuzz-tool.js";
@@ -66,6 +67,8 @@ describe("the fuzz cases of the step 5 gate", () => {
     ["eval", 1414, 44, "nothing", "reported", VARIABLE_PROGRAM],
     ["define", 4444, 48, "nothing", "reported", VARIABLE_PROGRAM],
     ["define", 5555, 28, "nothing", "reported", VARIABLE_PROGRAM],
+    // A workflow whose block scalar loses its indentation: no valid YAML, so nothing runs.
+    ["ci", 19, 41, "nothing", "reported", UNREADABLE_YAML_RULE],
   ] as const)(
     "%s seed %i #%i: %s -> %s follows %s",
     async ([kind, seed, index, old, now, expected], context) => {

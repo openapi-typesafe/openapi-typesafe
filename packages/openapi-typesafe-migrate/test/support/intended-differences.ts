@@ -1,3 +1,5 @@
+import { parseAllDocuments } from "yaml";
+import { YAML_PARSE_OPTIONS } from "../../src/adapters/yaml-text/yaml-text.js";
 import { findInvocations } from "../../src/domain/shell-invocations/invocation-finder.js";
 import {
   isListedFixture,
@@ -199,6 +201,20 @@ const readsEvaluatedSubstitution = (change: DecisionChange): boolean =>
   (EVALUATED_PLACE_RE.test(change.text) || UNQUOTED_HEREDOC_RE.test(change.text));
 
 /** The rules that change a decision against rc.16 on purpose, each keyed to a word or line. */
+const YAML_PATH_RE = /\.ya?ml$/;
+
+/**
+ * Whether a change gains a step on a YAML file that is no valid YAML: the CI service or compose
+ * rejects it and runs none of it, and the tool, which cannot read it, says so
+ * (`config-unreadable`); rc.16 read the scripts out of it, and a fuzz oracle runs them anyway.
+ */
+export const UNREADABLE_YAML_RULE =
+  "ADR-048: a YAML file that is no valid YAML runs nothing: one unreadable step";
+const isUnreadableYaml = (change: DecisionChange): boolean =>
+  change.new === "reported" &&
+  YAML_PATH_RE.test(change.path) &&
+  parseAllDocuments(change.text, YAML_PARSE_OPTIONS).some(({ errors }) => errors.length > 0);
+
 const DECISION_RULES: readonly (readonly [Rule, (change: DecisionChange) => boolean])[] = [
   [
     "ADR-015: the work of a read grows linearly with the file, where rc.16 ran out of memory",
@@ -305,6 +321,11 @@ export function explainDecisionChange(change: DecisionChange): string {
   }
   if (isMakeFalsePositive(change)) {
     return MAKE_FALSE_POSITIVE_RULE;
+  }
+  // Kept out of DECISION_RULES, each of which a dumped corpus must use: no dumped case is invalid
+  // YAML; fuzz-step5-cases.test.ts pins the case that is.
+  if (isUnreadableYaml(change)) {
+    return UNREADABLE_YAML_RULE;
   }
   if (!isDecisionLoss(change) && isListedFixture(MAKE_UNVERIFIED_GAINS, change)) {
     return UNVERIFIED_CHANGE;
