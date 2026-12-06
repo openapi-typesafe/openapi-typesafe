@@ -100,6 +100,34 @@ describe.skipIf(MAKE === undefined)("migrateProject and the shapes of uncertain 
 });
 
 /**
+ * A line indented with spaces after a rule is no recipe line: make expands it as a line of the
+ * Makefile and reads the value as a rule head with a recipe after `;`, or stops on it. An earlier
+ * version read such a line only when it held no reference: it renamed the variable's value and
+ * kept `-it` after `$(GEN)` with no word to the user, while the tab recipe line renames both.
+ */
+describe.skipIf(MAKE === undefined)(
+  "migrateProject and a computed line indented with spaces",
+  () => {
+    it("migrateProject gives a step for the flags after a variable there", async () => {
+      const text = "GEN = npx openapi-typescript\ngen:\n    $(GEN) a.yaml -it\n";
+
+      const run = makeDryRun(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
+      const migrated = await migratedMakefile({ Makefile: text }, {});
+
+      expect(run.stderr).toContain("missing separator");
+      expect(migrated.text).toContain("    $(GEN) a.yaml -it\n");
+      expect(migrated.steps).toEqual([
+        expect.objectContaining({
+          kind: "uncertain-make-text",
+          cause: "computed-line",
+          renames: [{ from: "-it", to: "--immutable" }],
+        }),
+      ]);
+    });
+  },
+);
+
+/**
  * The levels of eval the tool reads end at a boundary, where one span must get one outcome: the
  * text of the last level read is read and renamed, and only the calls inside it are uncertain.
  * An earlier version also took the last level's text as uncertain: a rename and a step at once.

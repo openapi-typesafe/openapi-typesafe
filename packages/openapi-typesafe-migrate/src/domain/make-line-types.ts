@@ -127,6 +127,9 @@ export interface RecipePrefixState {
  * Why the tool does not know the role of make text:
  * - `rejected-line`: a line that is no rule, assignment or directive and holds no reference;
  *   make stops on it ("missing separator"), so it runs nothing of the Makefile.
+ * - `computed-line`: a line that is no rule, assignment or directive as written but holds a
+ *   reference: make expands it, and may read the value as a rule head whose recipe follows `;`,
+ *   or stop on it.
  * - `recipe-outside-rule`: a line that starts with the recipe prefix outside a rule the tool
  *   reads; make runs it for a rule head it computes (`$(call head,gen)`) or stops on it.
  * - `unknown-prefix`: a line of a rule whose recipe prefix (`.RECIPEPREFIX`) the tool does not
@@ -135,6 +138,7 @@ export interface RecipePrefixState {
  */
 export type UncertainCause =
   | "rejected-line"
+  | "computed-line"
   | "recipe-outside-rule"
   | "unknown-prefix"
   | "deep-eval";

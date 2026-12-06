@@ -55,20 +55,25 @@ export function readRule(reader: Reader, line: Line, first: number): void {
 /**
  * A line that is no rule as written (GNU make read.c `eval`). Make stops on one that starts with
  * the recipe prefix ("recipe commences before first target") or that holds no reference
- * ("missing separator"): it is uncertain. One with a reference may expand to a rule head
- * (`$(call head,gen)`); the tool does not read it as one, so each recipe line after it starts
- * with the prefix outside a rule and is uncertain too: whatever the expansion, make runs it for
- * that rule or stops on it, and either way the tool cannot edit it.
+ * ("missing separator"): it is uncertain. One with a reference may expand to a rule head with
+ * a recipe after `;` (`$(GEN) a.yaml` with `GEN = gen: ; npx openapi-typescript`), or stops on
+ * its expansion: it is uncertain too (`computed-line`). The tool does not read it as a rule head,
+ * so each recipe line after it starts with the prefix outside a rule and is uncertain as well:
+ * whatever the expansion, make runs it for that rule or stops on it, and either way the tool
+ * cannot edit it.
  */
 function readUnruledLine(reader: Reader, line: Line): void {
   const { text, found } = reader;
   const written = text.slice(line.content.start, line.content.end);
   const recipePrefix = recipePrefixOf(reader.prefix);
   const isRecipeLine = text[line.start] === recipePrefix;
-  const isUncertain = isRecipeLine || !written.includes(REFERENCE_START);
   // A line in a rule after an unknown prefix is uncertain already (make-lines.ts readLine).
-  if (isUncertain && found.uncertain.at(-1)?.start !== line.start) {
-    const cause = isRecipeLine ? "recipe-outside-rule" : "rejected-line";
+  if (found.uncertain.at(-1)?.start !== line.start) {
+    const cause = isRecipeLine
+      ? "recipe-outside-rule"
+      : written.includes(REFERENCE_START)
+        ? "computed-line"
+        : "rejected-line";
     found.uncertain.push({ start: line.start, end: line.end, recipePrefix, cause });
   }
 }

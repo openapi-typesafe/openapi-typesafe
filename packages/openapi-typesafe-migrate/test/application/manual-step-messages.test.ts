@@ -5,6 +5,7 @@ import type { ManualStep } from "../../src/domain/migration-findings.js";
 
 const UNCERTAIN_CAUSES: readonly UncertainCause[] = [
   "rejected-line",
+  "computed-line",
   "recipe-outside-rule",
   "unknown-prefix",
   "deep-eval",

@@ -37,6 +37,9 @@ const UNCERTAIN_MAKE_TEXT_NOTES: Readonly<Record<UncertainCause, string>> = {
   "rejected-line":
     'GNU make stops on this line ("missing separator"), so it runs nothing of this Makefile ' +
     "and the line was kept: fix the line (a recipe line starts with a tab), then rename",
+  "computed-line":
+    "this line is no rule as written: make expands it and may read the value as a rule with " +
+    "a recipe, or stop on it, so it was kept: where it runs the generator, rename",
   "recipe-outside-rule":
     "this line starts with the recipe prefix outside a rule the tool reads: make runs it for " +
     "a rule head it computes, or stops on it, so it was kept: where it runs the generator, rename",

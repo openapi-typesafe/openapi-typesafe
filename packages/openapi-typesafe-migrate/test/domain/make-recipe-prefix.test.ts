@@ -64,7 +64,8 @@ describe("readMakeLines and .RECIPEPREFIX", () => {
   });
 
   // A prefix line after a line that only an expansion may make a rule head: make runs it for
-  // that rule or stops on it, whatever the line holds, a reference too.
+  // that rule or stops on it, whatever the line holds, a reference too. The head line itself is
+  // computed text, uncertain as well.
   it.each([
     ["a reference", "$(call head,gen)\n\t$(G) a.yaml\n", "\t$(G) a.yaml", "\t"],
     ["no reference", "$(call head,gen)\n\tnpx a\n", "\tnpx a", "\t"],
@@ -77,7 +78,10 @@ describe("readMakeLines and .RECIPEPREFIX", () => {
           text.slice(start, end),
           recipePrefix,
         ]),
-      ).toEqual([[line, prefix]]);
+      ).toEqual([
+        [text.split("\n").at(-3), prefix],
+        [line, prefix],
+      ]);
     },
   );
 });
