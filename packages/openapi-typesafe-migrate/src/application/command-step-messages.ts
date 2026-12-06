@@ -74,6 +74,9 @@ const SERVICE_CONFLICT_NOTE =
 const REFERENCE_NOT_READ_NOTE =
   "runs the commands of a node that the tool cannot read (another file may hold it), so they " +
   "were not migrated: migrate the old package names in them by hand";
+const UNLISTED_FILE_TEXT_NOTE =
+  "a Makefile includes this file and runs the generator with words of it, but the project " +
+  "does not list it (git ignores it), so the tool did not edit it: rename";
 const SPLIT_FLAG_NOTE =
   "is an old flag of the generator that quotes split where it is written, so it was kept: rename";
 
@@ -108,7 +111,12 @@ function variableFlagsMessage(
 type RenameStep = Extract<
   ManualStep,
   {
-    kind: "shared-container-text" | "included-text-differs" | "command-line-in-item";
+    kind:
+      | "shared-container-text"
+      | "included-text-differs"
+      | "command-line-in-item"
+      | "unlisted-file-text"
+      | "unlisted-file-text";
   }
 >;
 
@@ -121,6 +129,8 @@ function keptReason(step: RenameStep): string {
       return `the Makefiles ${step.readers.join(", ")} ${INCLUDED_TEXT_DIFFERS_NOTE}`;
     case "command-line-in-item":
       return COMMAND_LINE_IN_ITEM_NOTE;
+    case "unlisted-file-text":
+      return UNLISTED_FILE_TEXT_NOTE;
     default:
       return assertNever(step);
   }
@@ -206,6 +216,7 @@ type CommandStep = Extract<
       | "shared-container-text"
       | "included-text-differs"
       | "command-line-in-item"
+      | "unlisted-file-text"
       | "uncertain-make-text"
       | "container-not-known"
       | "compose-include-not-read"
@@ -228,6 +239,7 @@ const COMMAND_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "shared-container-text",
   "included-text-differs",
   "command-line-in-item",
+  "unlisted-file-text",
   "uncertain-make-text",
   "container-not-known",
   "compose-include-not-read",
@@ -240,6 +252,18 @@ const COMMAND_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
 export const isCommandStep = (step: ManualStep): step is CommandStep =>
   COMMAND_STEP_KINDS.has(step.kind);
 
+/** A step about old flags the tool kept: in a variable, or split by quotes. */
+function flagStepMessage(
+  step: Extract<
+    ManualStep,
+    { kind: "flags-in-variable" | "variable-not-only-generator" | "split-flag" }
+  >,
+): string {
+  return step.kind === "split-flag"
+    ? `${step.location}: ${step.flag} ${SPLIT_FLAG_NOTE} ${flagRenames([step.flag])}`
+    : variableFlagsMessage(step);
+}
+
 export function commandStepMessage(step: CommandStep): string {
   switch (step.kind) {
     case "versioned-command":
@@ -247,18 +271,18 @@ export function commandStepMessage(step: CommandStep): string {
       return commandTextMessage(step);
     case "flags-in-variable":
     case "variable-not-only-generator":
-      return variableFlagsMessage(step);
+    case "split-flag":
+      return flagStepMessage(step);
     case "pinned-package":
       return pinnedPackageMessage(step);
     case "old-package-file":
     case "old-name-in-command":
     case "ignored-file-names-package":
       return oldNameStepMessage(step);
-    case "split-flag":
-      return `${step.location}: ${step.flag} ${SPLIT_FLAG_NOTE} ${flagRenames([step.flag])}`;
     case "shared-container-text":
     case "included-text-differs":
     case "command-line-in-item":
+    case "unlisted-file-text":
     case "uncertain-make-text":
       return renameStepMessage(step);
     case "container-not-known":

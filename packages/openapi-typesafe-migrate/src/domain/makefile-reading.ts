@@ -2,6 +2,7 @@ import type { AppendedValue, Finding, Locate } from "./argument-findings.js";
 import type { FileVariables } from "./file-variables.js";
 import { blanked } from "./make-assignments.js";
 import { type CalledMakefiles, makeCallAppends } from "./make-calls.js";
+import { type CrossReads, crossReads, readFindings } from "./make-cross-reads.js";
 import {
   type FunctionCall,
   functionArguments,
@@ -14,14 +15,10 @@ import {
 import { allLines, makeFile } from "./make-file-lines.js";
 import { folderOf, type MakefileSource } from "./make-includes.js";
 import type { MakeAssignment } from "./make-lines.js";
+import { placedIn, relocated } from "./make-placed-findings.js";
 import { type MakeReading, valueReach } from "./make-programs.js";
 import { itemsByRead, type ReadItems } from "./make-read-items.js";
-import {
-  appendedReads,
-  type CommandContext,
-  commandReads,
-  shellCallReads,
-} from "./make-scripts/command-reads.js";
+import { type CommandContext, shellCallReads } from "./make-scripts/command-reads.js";
 import { expansionLevels, type MakeEvaluation } from "./make-scripts/evaluated-text.js";
 import { includedNames } from "./make-scripts/included-config.js";
 import { makefileCommands } from "./make-scripts/make-commands.js";
@@ -29,7 +26,7 @@ import { type MakeText, makeText } from "./make-scripts/make-text.js";
 import { recipeReads } from "./make-scripts/makefile-scripts.js";
 import { scriptCommands, scriptsByRead } from "./make-scripts/recipe-places.js";
 import { uncertainFindings, uncertainReads } from "./make-scripts/uncertain-scripts.js";
-import type { OffsetIn, SourceRead } from "./make-source-reads.js";
+import type { SourceRead } from "./make-source-reads.js";
 import { makeValues, replacesCommandLine } from "./make-values.js";
 import {
   assignmentReadings,
@@ -41,9 +38,6 @@ import {
 import type { FileFindings } from "./makefile-reads.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
 import type { ShellCommand } from "./shell-word-parts.js";
-import type { Span } from "./source/span.js";
-import type { TextEdit } from "./text-edits.js";
-import type { WordSpan } from "./word-places.js";
 
 /**
  * Makefiles. Make expands its variables before a recipe line reaches the shell, so a variable can
@@ -171,31 +165,6 @@ function writtenCommands(reading: ReadMakefile, parts: readonly number[]): Shell
   ];
 }
 
-/** A span of the joined text as a span of one read file, or undefined for another file. */
-function placedSpan(span: Span, offsetIn: OffsetIn): Span | undefined {
-  const start = offsetIn(span.start);
-  const last = offsetIn(Math.max(span.start, span.end - 1));
-  return start === undefined || last === undefined
-    ? undefined
-    : { start, end: span.end > span.start ? last + 1 : start };
-}
-
-/** An edit of the joined text as an edit of one read file, or undefined for another file. */
-function placedEdit(edit: TextEdit, offsetIn: OffsetIn): TextEdit | undefined {
-  const span = placedSpan(edit, offsetIn);
-  return span === undefined ? undefined : { ...span, text: edit.text };
-}
-
-/** Where a step word of the joined text is written in one read file, or undefined. */
-function placedWordSpan(wordSpan: WordSpan, offsetIn: OffsetIn): WordSpan | undefined {
-  const span = placedSpan(wordSpan, offsetIn);
-  const written = wordSpan.written?.map(offsetIn);
-  if (span === undefined || written?.includes(undefined)) {
-    return undefined;
-  }
-  return written === undefined ? span : { ...span, written: written as number[] };
-}
-
 /**
  * The calls of functions whose value the tool does not read, in one read file. The text of an
  * eval call is read as Makefile text, so the calls around it do not hide it.
@@ -233,6 +202,8 @@ export interface JoinedMakefile {
   readonly words: MakeWordVariables;
   /** What the commands of make text that is no recipe are read with. */
   readonly context: CommandContext;
+  /** The findings whose edit is in another read than their command, read once (below). */
+  readonly crossReads: () => CrossReads;
 }
 
 /** The Makefile at the project path `file`, read from its `source` (make-includes.ts). */
@@ -265,10 +236,31 @@ export function joinedMakefile(
   const context = { words, levels: expansionLevels(reading.evaluation.expanded) };
   const uncertain = uncertainReads(source.text, reading.lines.uncertain, words, context.levels);
   const uncertainOf = scriptsByRead(uncertain, source.readAt);
-  return {
-    ...{ reading, source, ...items, variables, itemsOf, scriptsOf, recipeCommands },
-    ...{ make, words, context, uncertainOf },
+  return withCrossReads(
+    {
+      ...{ reading, source, ...items, variables, itemsOf, scriptsOf, recipeCommands },
+      ...{ make, words, context, uncertainOf },
+    },
+    file,
+    called,
+  );
+}
+
+/** A joined Makefile whose cross reads (make-cross-reads.ts) are read once, when first asked. */
+function withCrossReads(
+  core: Omit<JoinedMakefile, "crossReads">,
+  file: string,
+  called: CalledMakefiles,
+): JoinedMakefile {
+  let cross: CrossReads | undefined;
+  const joined: JoinedMakefile = {
+    ...core,
+    crossReads: () => {
+      cross ??= crossReads(joined, file, called);
+      return cross;
+    },
   };
+  return joined;
 }
 
 /** One read of the migrated file in a joined Makefile: where its text is, and its path. */
@@ -276,20 +268,6 @@ export interface FilePlace {
   readonly read: SourceRead;
   readonly file: string;
   readonly lineOf: (offset: number) => number;
-}
-
-/** A finding of the joined text placed in one read of the migrated file. */
-function placedIn(found: Finding, offsetIn: OffsetIn): Finding {
-  const { edit, wordSpan, ...finding } = found;
-  const placed = edit === undefined ? undefined : placedEdit(edit, offsetIn);
-  const word = wordSpan === undefined ? undefined : placedWordSpan(wordSpan, offsetIn);
-  const offset = offsetIn(finding.offset) ?? 0;
-  return {
-    ...finding,
-    offset,
-    ...(placed === undefined ? {} : { edit: placed }),
-    ...(word === undefined ? {} : { wordSpan: word }),
-  };
 }
 
 /** Where the findings of one read are named: its file and line. */
@@ -305,19 +283,18 @@ const placeLocator =
  */
 export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFindings {
   const locate = placeLocator(place);
-  const own = joined.itemsOf(place.read.id);
-  const commands = own.commands.filter((words) => !joined.recipeCommands.has(words));
-  const reads = [
-    ...joined.scriptsOf(place.read.id),
-    ...commandReads(joined.make, commands, joined.context),
-    ...appendedReads(joined.make, own.appended, joined.context),
-  ];
+  const { id } = place.read;
   const { text } = joined.source;
-  const uncertain = embeddedFindings(text, joined.uncertainOf(place.read.id), locate);
+  const isHere = ({ edit }: Finding): boolean =>
+    edit === undefined || (joined.source.readAt(edit.start) ?? id) === id;
+  const cross = joined.crossReads();
+  const uncertain = embeddedFindings(text, joined.uncertainOf(id), locate);
   const findings = [
-    ...embeddedFindings(text, reads, locate),
+    ...readFindings(joined, id, locate).filter(isHere),
+    ...(cross.byRead.get(id) ?? []).map((found) => relocated(found, locate)),
+    ...(id === joined.source.own.id ? cross.unlisted : []),
     ...uncertainFindings(uncertain, { text, locate, uncertain: joined.reading.lines.uncertain }),
-    ...unreadCallFindings(own.unreadCalls, locate),
+    ...unreadCallFindings(joined.itemsOf(id).unreadCalls, locate),
   ];
   return {
     findings: findings.map((found) => placedIn(found, place.read.offsetIn)),

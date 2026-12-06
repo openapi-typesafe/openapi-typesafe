@@ -99,5 +99,7 @@ export function sourceReads(parts: readonly TextPart[]) {
     ),
     readsOf: (path: string) => readsOf(path).map(([id, ofRead]) => sourceRead(id, ofRead)),
     readAt: (at: number) => segmentHolding(segments, at)?.part.read,
+    originAt: (at: number) => segmentHolding(segments, at)?.part.origin,
+    readIds: [...new Set(parts.map((part) => part.read))],
   };
 }

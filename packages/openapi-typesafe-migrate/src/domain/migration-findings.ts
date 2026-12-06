@@ -182,6 +182,16 @@ export type ManualStep =
       readonly renames: readonly WordRename[];
     }
   /**
+   * Words of a generator command that a Makefile runs, written in a file it includes that the
+   * project does not list (git ignores it): the tool does not edit that file, so it names the
+   * renames the command needs there.
+   */
+  | {
+      readonly kind: "unlisted-file-text";
+      readonly location: string;
+      readonly renames: readonly WordRename[];
+    }
+  /**
    * Make text whose role depends on what the tool does not read (a line after a computed rule
    * head, a recipe prefix it does not know, eval text past the depth it reads), with the
    * renames that reading it as shell text would make.

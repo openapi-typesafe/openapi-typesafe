@@ -38,5 +38,5 @@ export async function migrated(
     result.files.find((file) => file.path === path)?.manualSteps.map((step) => step.kind) ?? [];
   const steps = (path: string) =>
     result.files.find((file) => file.path === path)?.manualSteps ?? [];
-  return { files: files.files, stepsOf, steps };
+  return { files: files.files, stepsOf, steps, reports: result.files };
 }

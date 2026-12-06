@@ -169,6 +169,10 @@ export interface MakefileSource extends MakefileText {
   readonly readsOf: (path: string) => readonly SourceRead[];
   /** The number of the read whose text holds an offset of the joined text, or undefined. */
   readonly readAt: (offset: number) => number | undefined;
+  /** The project path of the file whose text holds an offset: "" for the Makefile itself. */
+  readonly originAt: (offset: number) => string | undefined;
+  /** The numbers of all reads, the Makefile's own (0) first. */
+  readonly readIds: readonly number[];
   /** The project paths that the include lines read name, whether the project has them or not. */
   readonly requestedPaths: ReadonlySet<string>;
   /** The folders whose entries a wildcard of a line needs, which the included files lack. */
