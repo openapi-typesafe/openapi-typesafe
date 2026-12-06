@@ -1,5 +1,5 @@
 import type { DocumentString } from "./config-documents.js";
-import type { DocumentPath } from "./config-tree.js";
+import { type DocumentPath, keyAbove } from "./config-tree.js";
 import { type PathPrefixes, pathPrefixes } from "./path-prefixes.js";
 import { commandLineWords, programName } from "./program-shells.js";
 import { type StepShellOf, shellScopes, stepShells } from "./step-shells.js";
@@ -25,12 +25,37 @@ export const isWindowsShellProgram = (words: readonly string[]): boolean =>
 /** Whether a CI command value runs in cmd.exe or PowerShell (above). */
 export type WindowsShellOf = (value: DocumentString) => boolean;
 
+/**
+ * How many levels above a runner label its `runs-on` key may be: the string itself, an item of
+ * its list, or an item of the `labels` list of its map (`runs-on: { labels: [windows] }`).
+ */
+const RUNNER_LABEL_DEPTH = 3;
+
+/**
+ * The levels between a string and the `runs-on` key above it, or undefined. Only these few
+ * parents are walked: a key path is built only for a runner label, never for every string (a
+ * deep chain of aliases would cost square work; config-tree.ts).
+ */
+function runsOnLevel(value: DocumentString): number | undefined {
+  for (let level = 0; level < RUNNER_LABEL_DEPTH; level += 1) {
+    if (keyAbove(value.place, level) === RUNS_ON_KEY) {
+      return level;
+    }
+  }
+  return undefined;
+}
+
 /** The jobs whose `runs-on` names a Windows runner, by the path of the job. */
 function windowsRunners(strings: readonly DocumentString[]): PathPrefixes<true> {
   return pathPrefixes(
     strings.flatMap((value): [DocumentPath, true][] => {
-      const at = value.path.indexOf(RUNS_ON_KEY);
-      return at > 0 && WINDOWS_RUNNER_RE.test(value.value) ? [[value.path.slice(0, at), true]] : [];
+      const level = runsOnLevel(value);
+      if (level === undefined || !WINDOWS_RUNNER_RE.test(value.value)) {
+        return [];
+      }
+      const job = value.path.slice(0, value.path.length - 1 - level);
+      // A `runs-on` at the top of the file belongs to no job.
+      return job.length === 0 ? [] : [[job, true]];
     }),
   );
 }

@@ -44,6 +44,22 @@ const RENAMED: readonly (readonly [string, string, string])[] = [
     ),
   ],
   [
+    "a step on a Windows runner named in a list of labels",
+    ".github/workflows/a.yml",
+    workflow(`      - run: ${BIN} a.yaml -it\n`).replace(
+      "runs-on: windows-latest",
+      "runs-on: [self-hosted, windows]",
+    ),
+  ],
+  [
+    "a step on a Windows runner named in the labels of a runner group",
+    ".github/workflows/a.yml",
+    workflow(`      - run: ${BIN} a.yaml -it\n`).replace(
+      "runs-on: windows-latest",
+      "runs-on:\n      group: builders\n      labels: [windows-2025]",
+    ),
+  ],
+  [
     "a justfile whose windows-shell is cmd",
     "justfile",
     `set windows-shell := ["cmd.exe", "/c"]\ngen:\n    ${BIN}.cmd a.yaml -it\n`,
