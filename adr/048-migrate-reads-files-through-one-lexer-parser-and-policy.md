@@ -545,7 +545,7 @@ fuzz kinds (seeds 19, 1414, 4444, 5555) and the fixtures: every loss is a file t
 show runs no generator, every moved word is the listed reader's word, every gain a real name.
 `known-regressions.ts` and `known-misses.ts` were empty and are deleted.
 
-**Step 5, review rounds 1 to 3: make pastes values.** Make pastes the value of each reference
+**Step 5, review rounds 1 to 4: make pastes values.** Make pastes the value of each reference
 into a recipe line before the shell reads it, so a value of shell syntax (a quote, an operator,
 a bracket, a line break, a backslash, a comment or a reserved word) changes how the line splits.
 Decided: such a value, where the tool knows it for certain, is pasted into the derived text of
@@ -561,41 +561,65 @@ Decided instead: shared value reads (`value-nodes.ts`, `shared-lists.ts`).
 - Each value is read once per joined file, as a node: its text with its own references pasted,
   each a node too. A doubling chain is a graph of shared nodes, not copies.
 - The text around a use joins only the first and the last top-level pipeline of a value (split
-  by `;`, `&`, `&&`, `||`, a line break). The pipelines between them are shared when the
-  value parses whole, defines no function or alias, has no `exec` and no here-document, and
-  each of them is a pipeline of simple commands whose program is a plain name on a short list
-  (`test`, `echo`, `cd`, `npx` without `-c`, ...), with no command substitution and no
-  redirection but to a descriptor or /dev/null. Such commands write no file, define nothing
-  and run no text, so nothing the reader follows can make them read otherwise at another use.
+  by `;`, `&`, `&&`, `||`, a line break). The pipelines between them are shared when their
+  effect summary is empty, whatever programs they run (round 4; round 3's list of programs made
+  `grep`, `node` or `git` in a middle quadratic again: 2000 uses took 65 s). The summary has
+  two halves. Of the language (`shell-parser/command-effects.ts`): the pipelines write no state
+  the reader tracks (an assignment, a loop variable, `printf -v`, a builtin of
+  `shell-parser/state-builtins.ts`, a function, a redirection to a file, a here-document, a
+  command substitution) and read none (`$var`, a positional parameter, `$?`, a redirection
+  from a file). Of the reader (`shell-invocations/script-effects.ts`): read alone, they write
+  no file, run no text and send no output to another command. What they read or run (`cat f`,
+  `sh gen.sh`) and the files a program the reader does not know may copy into (`foo a b`) are
+  kept with the value and checked at each use. The one fixed list is
+  `STATE_BUILTINS`: the POSIX special built-ins (XCU 2.14) that change state, with `read`,
+  `getopts`, `alias`, `unalias` and the bash builtins of the same kind; it is a property of
+  the language, not a list of programs. The value as a whole must change no name, code or
+  descriptor (`eval`, `.`, `alias`, `exec`, a function) and hold no here-document.
+- A middle that reads a variable is not shared: `SETUP = G=openapi-typescript; echo a; npx $$G
+  a.yaml -it; echo b` reads `$G` in its use's text, so each use pastes it whole and `-it` is
+  renamed there (round 3 lost that rename). Carrying the bindings into a shared read was
+  rejected: a binding can come from the use's line, from another value or from the environment,
+  and the paste reads all of them as the shell does.
 - A use pastes the first pipeline, a stub (`:`) and the last pipeline. The shared pipelines are
   one script, read once for all uses; a rename there is made once, at the value.
-- The seams are checked at each use: the text of the use is parsed, and each stub must be a
-  top-level pipeline of its own, in a text that defines no function or alias, has no `exec` and
-  opens no here-document (whose body could begin inside the shared pipelines). Where that state
-  is not certain (the stub is in quotes, a group, a pipe), that use pastes the whole value.
+- The seams are checked in each shell that reads a use: each logical line of a recipe, or the
+  whole recipe under `.ONESHELL`. The stub must be a top-level pipeline of its own, or one in
+  the line of a `sh -c` that is quoted whole and that the outer shell does not expand; the
+  shell must hold no here-document and change no name, code or descriptor; nothing it
+  writes may be a file or a function that the shared pipelines read, and nothing it reads a
+  file that they may write (a file whose name is not known as written may be any of them).
+  Where that is not certain (the stub is in a group, a pipe, `$( )`), that use pastes the whole
+  value.
 - Only recipe lines paste stubs: the output of `$(shell)` is text make reads again, and an
   uncertain line may not run, so they paste each value whole.
 
 The work of a file is then linear: each value is lexed and parsed once, and each use reads its
 own text with the two ends of what it pastes. A residual bound stays, per use only: a value
 nests at most 16 values deep (`MAX_PASTE_DEPTH`, the depth the program reader follows), and one
-use pastes at most 64 KiB in full (`MAX_PASTED_TEXT`), which only a single pipeline of that size
-or a value whose pipelines are not shared reaches. A value that reaches itself is not pasted
+use, one reference of a recipe, pastes at most 64 KiB in full (`MAX_PASTED_TEXT`), which only a
+single pipeline of that size or a value whose pipelines are not shared reaches. Round 3 charged
+that bound to the whole recipe, so one rule of 2000 lines that each paste a long value got
+`deep-paste` steps; round 4 charges each reference. A value that reaches itself is not pasted
 (make stops on it). Past these, the reference stays a hole and the line gets the step
 `uncertain-make-text` with the cause `deep-paste`, which names the renames a read of the line
 with the reference as one word would make (item 6: never silence). Ordinary files reach none of
 these: the GNU make cases in `gnu-make-shared-values.test.ts` (200 uses of a 20-line value)
-get no step and the right rename. Review trigger: a real project that gets the `deep-paste`
-step. Growth cases: `paste-doubling-uses`, `paste-deep-doubling-uses`, `paste-long-value`,
-`paste-long-list-uses`, `paste-chain-uses`.
+get no step and the right rename. So do the 30 cases of round 4 in
+`gnu-make-shared-pipelines.test.ts`, run by GNU make before and after the migration. Review
+trigger: a real project that gets the `deep-paste` step. Growth cases: `paste-doubling-uses`,
+`paste-deep-doubling-uses`, `paste-long-value`, `paste-long-list-uses`, `paste-chain-uses`,
+`paste-long-unshared`, `paste-unshared-rules`, `paste-unshared-doubling-uses`,
+`paste-quoted-uses`.
 
 A value of shell syntax set in the branches of a conditional (`ifdef`, `ifeq`, a later `=` in
 one branch) has no single value, and make runs one branch the tool cannot know. Decided: each
 branch is pasted (`variants` of the script, `make-variant-findings.ts`) and read on its own. A
 step of any branch stays. A rename stays only where every branch whose text reaches its place
 makes it; else the line gets one `uncertain-make-text` step with the cause `conditional-value`
-that names the renames (item 6). The paste bound charges each extra branch a whole copy of the
-line, so the work stays linear. Rejected: pasting the first branch only (silent where the other
+that names the renames (item 6). Each extra branch is a copy of the shell that reads the
+reference: its logical line, or the whole recipe under `.ONESHELL`; the copies of one shell
+share the paste bound of a use, so the work stays linear. Rejected: pasting the first branch only (silent where the other
 branch runs another program) and a hole for every conditional value (silent where `;` in the
 value ends the generator before the flag).
 
