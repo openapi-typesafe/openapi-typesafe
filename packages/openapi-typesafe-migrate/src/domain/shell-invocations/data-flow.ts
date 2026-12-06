@@ -1,3 +1,4 @@
+import type { StubFlow } from "../source/embedded-script.js";
 import { type Destination, isImplicitlyRead, NONE, OUTPUT } from "./data-destinations.js";
 import type { Descriptors } from "./descriptors.js";
 import type { Written } from "./producer-texts.js";
@@ -61,6 +62,25 @@ export interface LaterFileReads {
 export interface InvocationReads extends LaterFileReads {
   /** Whether cmd.exe may read the text (script-text.ts `ScriptText.isWindowsShell`). */
   readonly isWindowsShell?: boolean;
+  /** What text read elsewhere does to the data of this text (embedded-script.ts `StubFlow`). */
+  readonly flows?: readonly StubFlow[];
+}
+
+/**
+ * Adds to a flow what text read elsewhere does to its data (embedded-script.ts `StubFlow`): the
+ * keys it runs, and its possible copies as readers that send one key into another, placed where
+ * the text stands in for it. Data flows join as sets, so the result is the same as a read of that
+ * text in place.
+ */
+export function seedFlows(flow: DataFlow, script: ScriptText, flows: readonly StubFlow[]): void {
+  for (const { at, runs, copies } of flows) {
+    flow.runKeys.push(...runs);
+    const span = { start: at, end: at + 1 };
+    for (const { from, to } of copies) {
+      const destination: Destination = { kind: "key", key: to };
+      flow.readers.push({ key: from, destination, place: { script, local: span, span } });
+    }
+  }
 }
 
 /** No later shell runs a file: a text read on its own. */

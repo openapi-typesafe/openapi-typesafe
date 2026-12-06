@@ -4,7 +4,7 @@ import { logicalLines } from "../line-continuations.js";
 import type { ManualStep } from "../migration-findings.js";
 import { type PathNode, PathTree } from "../shell-invocations/path-tree.js";
 import { type FileCopy, SharedFileRuns } from "../shell-invocations/shared-file-runs.js";
-import type { EmbeddedScript } from "../source/embedded-script.js";
+import type { EmbeddedScript, StubFlow } from "../source/embedded-script.js";
 import {
   composeMaps,
   identityMap,
@@ -83,17 +83,21 @@ interface ShellRun {
   readonly holes: readonly Span[];
   readonly map: SourceMap;
   readonly seams: readonly number[];
+  /** What text read elsewhere does to the data of this run (embedded-script.ts `StubFlow`). */
+  readonly flows: readonly StubFlow[];
 }
 
 /** The runs of a script: the whole text, or each logical line in `line` mode. */
 function shellRuns(source: string, script: EmbeddedScript): ShellRun[] {
   const holes = script.holes.map((hole) => hole.span);
   if (script.mode === "whole") {
-    return [{ source, text: script.text, holes, map: script.map, seams: script.seams ?? [] }];
+    const { text, map, seams = [], flows = [] } = script;
+    return [{ source, text, holes, map, seams, flows }];
   }
   const lines = logicalLines(script.text);
   const holesOf = inLines(lines, holes, (hole) => hole);
   const seamsOf = inLines(lines, script.seams ?? [], (seam) => ({ start: seam, end: seam }));
+  const flowsOf = inLines(lines, script.flows ?? [], ({ at }) => ({ start: at, end: at }));
   return lines.map((line, index) => ({
     source,
     text: script.text.slice(line.start, line.end),
@@ -105,6 +109,7 @@ function shellRuns(source: string, script: EmbeddedScript): ShellRun[] {
     seams: (seamsOf[index] ?? [])
       .filter((seam) => seam > line.start && seam < line.end)
       .map((seam) => seam - line.start),
+    flows: (flowsOf[index] ?? []).map((flow) => ({ ...flow, at: flow.at - line.start })),
   }));
 }
 
@@ -184,6 +189,7 @@ function runReading(run: ShellRun, read: EmbeddedRead, locate: Locate, later: Sh
     ...(variables === undefined ? {} : { variables }),
     holes: run.holes,
     isRunLater,
+    flows: run.flows,
   };
   const { findings, runFiles } = scriptReading(run.text, at, context);
   const placed = findings.map((finding) =>

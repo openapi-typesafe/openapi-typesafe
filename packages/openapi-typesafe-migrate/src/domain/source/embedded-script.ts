@@ -38,6 +38,24 @@ export type EmbeddedDialect = "shell";
  */
 export type ScriptMode = "line" | "whole";
 
+/** A possible copy of the data of one key into another (`cp a b`, data-destinations.ts keys). */
+export interface KeyCopy {
+  readonly from: string;
+  readonly to: string;
+}
+
+/**
+ * What text read elsewhere does to the data that a script's reader follows, at offset `at` of
+ * the script: the keys it runs and the keys it may copy one into another. A make value whose
+ * shared pipelines are read once on their own leaves this in each use (shared-lists.ts), so
+ * the use's reader joins them as if it had read the pipelines there.
+ */
+export interface StubFlow {
+  readonly at: number;
+  readonly runs: readonly string[];
+  readonly copies: readonly KeyCopy[];
+}
+
 /** A shell text inside another format, with its map to the Source, its holes and its mode. */
 export interface EmbeddedScript {
   readonly text: string;
@@ -60,6 +78,8 @@ export interface EmbeddedScript {
    * a script read on its own, once for all its uses.
    */
   readonly shared?: readonly EmbeddedScript[];
+  /** What the shared pipelines of those values do to the data the script touches (`StubFlow`). */
+  readonly flows?: readonly StubFlow[];
 }
 
 /** A hole of the Source: its kind and where the Source writes it. */

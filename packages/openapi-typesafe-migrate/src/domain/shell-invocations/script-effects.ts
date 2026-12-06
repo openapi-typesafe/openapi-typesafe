@@ -1,6 +1,7 @@
 import { lexShell } from "../shell-lexer/shell-lexer.js";
 import { NestedSyntax } from "../shell-parser/nested-syntax.js";
 import { parseShell } from "../shell-parser/shell-parser.js";
+import type { KeyCopy } from "../source/embedded-script.js";
 import type { Span } from "../source/span.js";
 import type { Destination } from "./data-destinations.js";
 import { emptyFound, type Found } from "./found-invocations.js";
@@ -28,6 +29,10 @@ export interface ReaderEffects {
   readonly writtenKeys: ReadonlySet<string>;
   /** The keys of the data the text reads or runs: files, the functions of its programs. */
   readonly readKeys: ReadonlySet<string>;
+  /** The keys the text runs (`sh gen.sh`). */
+  readonly runKeys: readonly string[];
+  /** The keys whose data the text may copy into another key (`cp a b`, `foo a b`). */
+  readonly copies: readonly KeyCopy[];
   /** The names of the functions the text defines. */
   readonly functions: ReadonlySet<string>;
 }
@@ -81,6 +86,10 @@ export function readerEffects(text: string, holes: readonly Span[]): ReaderEffec
       ),
     ]),
     readKeys: new Set([...found.flow.readers.map((reader) => reader.key), ...found.flow.runKeys]),
+    runKeys: [...found.flow.runKeys],
+    copies: found.flow.readers.flatMap(({ key, destination }) =>
+      destination.kind === KEY_KIND ? [{ from: key, to: destination.key }] : [],
+    ),
     functions: new Set(found.uses.functionNames.map((name) => text.slice(name.start, name.end))),
   };
 }

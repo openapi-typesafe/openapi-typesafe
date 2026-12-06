@@ -1,5 +1,5 @@
 import { logicalLines } from "../line-continuations.js";
-import type { EmbeddedScript, ScriptMode } from "../source/embedded-script.js";
+import type { EmbeddedScript, ScriptMode, StubFlow } from "../source/embedded-script.js";
 import { sourceOffset } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import {
@@ -130,8 +130,19 @@ export function appendValue(
   return true;
 }
 
+/** A stub that its shell holds, and what its shared pipelines do to the data the shell touches. */
+interface HeldStub {
+  readonly stub: PastedStub;
+  readonly flow: StubFlow;
+}
+
 /** The stubs of a text that one shell of it (a line, or all of it) holds (`heldStubs`). */
-function heldIn(text: string, holes: readonly Span[], stubs: readonly PastedStub[], shell: Span) {
+function heldIn(
+  text: string,
+  holes: readonly Span[],
+  stubs: readonly PastedStub[],
+  shell: Span,
+): HeldStub[] {
   const inside = (at: number): boolean => at >= shell.start && at <= shell.end;
   const own = stubs.filter((stub) => inside(stub.at));
   if (own.length === 0) {
@@ -142,7 +153,31 @@ function heldIn(text: string, holes: readonly Span[], stubs: readonly PastedStub
     .filter((hole) => inside(hole.start) && inside(hole.end))
     .map((hole) => ({ start: hole.start - shell.start, end: hole.end - shell.start }));
   const held = heldStubs(text.slice(shell.start, shell.end), spans, shifted);
-  return own.filter((stub) => held.has(stub.at - shell.start));
+  return own.flatMap((stub) => {
+    const group = held.get(stub.at - shell.start);
+    return group === undefined ? [] : [{ stub, flow: { ...group, at: stub.at } }];
+  });
+}
+
+/** The stubs of a text that its shells hold (above), each logical line in `line` mode. */
+function heldInShells(text: PastedText, mode: ScriptMode): HeldStub[] {
+  if (text.stubs.length === 0) {
+    return [];
+  }
+  const { text: built } = text.builder.build();
+  const holes = text.holes.map((hole) => hole.span);
+  const shells = mode === LINE_MODE ? logicalLines(built) : [{ start: 0, end: built.length }];
+  return shells.flatMap((shell) => heldIn(built, holes, text.stubs, shell));
+}
+
+/**
+ * The flows of the stubs a text holds that reach data (`heldStubs`): kept with the text, so
+ * its reader joins them where a stub stands (embedded-script.ts `StubFlow`).
+ */
+export function heldFlows(text: PastedText, mode: ScriptMode): StubFlow[] {
+  return heldInShells(text, mode)
+    .map(({ flow }) => flow)
+    .filter((flow) => flow.runs.length > 0 || flow.copies.length > 0);
 }
 
 /**
@@ -151,13 +186,7 @@ function heldIn(text: string, holes: readonly Span[], stubs: readonly PastedStub
  * as the reader reads a recipe (embedded-findings.ts), or the whole text.
  */
 export function flatReferences(text: PastedText, mode: ScriptMode): ReadonlySet<number> {
-  if (text.stubs.length === 0) {
-    return new Set();
-  }
-  const { text: built } = text.builder.build();
-  const holes = text.holes.map((hole) => hole.span);
-  const shells = mode === LINE_MODE ? logicalLines(built) : [{ start: 0, end: built.length }];
-  const held = new Set(shells.flatMap((shell) => heldIn(built, holes, text.stubs, shell)));
+  const held = new Set(heldInShells(text, mode).map(({ stub }) => stub));
   return new Set(text.stubs.filter((stub) => !held.has(stub)).map((stub) => stub.reference));
 }
 
@@ -205,7 +234,8 @@ export function valueNode(paster: ValuePaster, ranges: readonly Span[]): ValueNo
     map,
     holes: text.holes,
     seams: text.seams,
-    stubs: text.stubs.map(({ at, names, writes }) => ({ at, names, writes })),
+    stubs: text.stubs.map(({ at, flow }) => ({ at, flow })),
+    flows: heldFlows(text, WHOLE_MODE),
     shared: sharedPipelines(
       built,
       text.holes.map((hole) => hole.span),
@@ -230,7 +260,7 @@ export function bodyScript(
   }
   const { start, end } = node.shared.span;
   const text = new PastedText(paster, sourceOffset(node.map, start));
-  text.copyNode(node, start, end, 0);
+  text.copyBody(node, start, end);
   const { text: derived, map } = text.builder.build();
   const script: EmbeddedScript = {
     ...like,
@@ -238,6 +268,7 @@ export function bodyScript(
     map,
     holes: text.holes,
     seams: text.seams,
+    flows: text.flows,
   };
   const { variants: _variants, shared: _shared, ...body } = script;
   node.bodyScripts.set(key, body);

@@ -1,5 +1,5 @@
 import type { MakeWordVariables } from "../make-variables.js";
-import type { EmbeddedScript, Hole } from "../source/embedded-script.js";
+import type { EmbeddedScript, Hole, StubFlow } from "../source/embedded-script.js";
 import { type SourceMap, sourceOffset } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import type { MakeText } from "./make-text.js";
@@ -91,6 +91,8 @@ export interface ValueNode {
   readonly seams: readonly number[];
   /** The stubs of the shared values it pastes (shared-lists.ts `STUB`). */
   readonly stubs: readonly UseStub[];
+  /** What the shared pipelines of those stubs do to the data its text touches. */
+  readonly flows: readonly StubFlow[];
   readonly shared: SharedPipelines | undefined;
   /** The nodes whose shared pipelines this text leaves out, to be read on their own. */
   readonly bodies: ReadonlySet<SharedNode>;

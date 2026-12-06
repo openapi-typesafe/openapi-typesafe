@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { sharedFlow } from "../../src/domain/make-scripts/shared-flows.js";
 import {
   heldStubs,
   sharedPipelines,
@@ -74,15 +75,15 @@ describe("sharedPipelines", () => {
     expect(sharedText(text)).toBeUndefined();
   });
 
-  it("sharedPipelines names what the shared pipelines read and may write, as the reader reads", () => {
-    const shared = sharedPipelines("cd a ; sh gen.sh ; cat b ; foo c d ; npx x", []);
+  it("sharedPipelines keeps what the shared pipelines run and may copy, as the reader reads", () => {
+    const flow = sharedPipelines("cd a ; sh gen.sh ; cat b ; foo c d ; npx x", [])?.flow;
 
     expect({
-      names: [...(shared?.names ?? [])].sort(),
-      writes: [...(shared?.writes ?? [])],
+      runs: flow?.all.flatMap((group) => group.runs),
+      copies: flow?.all.flatMap((group) => group.copies),
     }).toEqual({
-      names: ["file:b", "file:c", "file:gen.sh", "function-error:sh", "function:sh"],
-      writes: ["file:d"],
+      runs: ["file:gen.sh"],
+      copies: [{ from: "file:c", to: "file:d" }],
     });
   });
 
@@ -92,16 +93,16 @@ describe("sharedPipelines", () => {
 });
 
 describe("heldStubs", () => {
-  const NAMES: ReadonlySet<string> = new Set(["file:f", "function:grep"]);
-  const WRITES: ReadonlySet<string> = new Set(["file:out"]);
-  const stubsOf = (text: string): number[] => {
+  /** A middle that copies `a` into `b` and runs `gen.sh`. */
+  const FLOW = sharedFlow(["file:gen.sh"], [{ from: "file:a", to: "file:b" }]);
+  const heldOf = (text: string) => {
     const stubs: UseStub[] = [...text.matchAll(/:/g)].map((match) => ({
       at: match.index,
-      names: NAMES,
-      writes: WRITES,
+      flow: FLOW,
     }));
-    return [...heldStubs(text, [], stubs)];
+    return heldStubs(text, [], stubs);
   };
+  const stubsOf = (text: string): number[] => [...heldOf(text).keys()];
 
   it("heldStubs keeps a stub that is a pipeline of its own", () => {
     expect(stubsOf("cd a && : && npx x | tee b ; :")).toEqual([8, 29]);
@@ -128,21 +129,33 @@ describe("heldStubs", () => {
     ["after a function", "f() { cd; } ; :"],
     ["after an alias", "alias grep=rm ; :"],
     ["after exec", "exec > out ; :"],
-    ["after a write of a file it reads", "echo b > f ; :"],
-    ["after a copy into a file it reads", "foo b f ; :"],
-    ["before a run of a file it may write", ": ; sh out"],
-    ["before a read of any file", ': ; cat "$in"'],
-    ["after a write of any file", 'echo b > "$out" ; :'],
     ["after a function of a name it runs, in its sh -c line", "sh -c 'grep() { :; } ; :'"],
   ])("heldStubs drops a stub %s", (_, text) => {
     expect(stubsOf(text)).toEqual([]);
   });
 
-  it("heldStubs keeps a stub after a write of a file it does not name", () => {
-    expect(stubsOf("echo b > g ; :")).toEqual([13]);
+  it.each([
+    ["no key of the flow", "echo b > g ; : ; cat c", { runs: [], copies: [] }],
+    [
+      "a key the flow copies into",
+      ": ; sh b",
+      { runs: [], copies: [{ from: "file:a", to: "file:b" }] },
+    ],
+    [
+      "a key read before the stub",
+      "cat a ; :",
+      { runs: [], copies: [{ from: "file:a", to: "file:b" }] },
+    ],
+    [
+      "any file",
+      'echo x > "$out" ; :',
+      { runs: ["file:gen.sh"], copies: [{ from: "file:a", to: "file:b" }] },
+    ],
+  ])("heldStubs joins the flow of a held stub with %s", (_, text, flow) => {
+    expect([...heldOf(text).values()]).toEqual([flow]);
   });
 
   it("heldStubs reads nothing without stubs", () => {
-    expect([...heldStubs("cd a", [], [])]).toEqual([]);
+    expect([...heldStubs("cd a", [], []).keys()]).toEqual([]);
   });
 });

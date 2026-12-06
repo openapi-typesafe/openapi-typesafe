@@ -1,4 +1,4 @@
-import type { Hole } from "../source/embedded-script.js";
+import type { Hole, StubFlow } from "../source/embedded-script.js";
 import {
   DerivedTextBuilder,
   type MapRun,
@@ -27,7 +27,7 @@ export interface DerivedPiece {
   readonly map: SourceMap;
 }
 
-/** A stub in the text, what its shared pipelines read and write, and its reference. */
+/** A stub in the text, what its shared pipelines do to data, and its reference. */
 export interface PastedStub extends UseStub {
   readonly reference: number;
 }
@@ -89,6 +89,8 @@ export class PastedText {
   readonly holes: Hole[] = [];
   readonly seams: number[] = [];
   readonly stubs: PastedStub[] = [];
+  /** What the shared pipelines of held stubs do to the data the text touches. */
+  readonly flows: StubFlow[] = [];
   readonly bodies = new Set<SharedNode>();
   readonly paster: ValuePaster;
   /** How many references of its own the text has pasted or kept: the index of the next. */
@@ -125,9 +127,22 @@ export class PastedText {
 
   /** Appends the stub of a shared value, placed where its shared pipelines start. */
   writeStub(node: SharedNode, reference: number): void {
-    const { names, writes } = node.shared;
-    this.stubs.push({ at: this.builder.length, names, writes, reference });
+    this.stubs.push({ at: this.builder.length, flow: node.shared.flow, reference });
     this.builder.write(STUB, sourceOffset(node.map, node.shared.span.start));
+  }
+
+  /**
+   * Appends a piece of a node's text as a script of its own reads it (value-nodes.ts
+   * `bodyScript`): with what the shared pipelines of its stubs do to the data it touches.
+   */
+  copyBody(node: ValueNode, start: number, end: number): void {
+    const shift = this.builder.length - start;
+    this.copyNode(node, start, end, 0);
+    for (const flow of node.flows) {
+      if (flow.at >= start && flow.at < end) {
+        this.flows.push({ ...flow, at: flow.at + shift });
+      }
+    }
   }
 
   /** Appends a reference of the joined text that stays a hole. */

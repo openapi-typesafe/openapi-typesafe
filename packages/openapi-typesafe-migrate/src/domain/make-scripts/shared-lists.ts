@@ -1,9 +1,3 @@
-import {
-  EVERY_FILE,
-  functionKey,
-  isFileKey,
-  isUnplainWord,
-} from "../shell-invocations/data-destinations.js";
 import { readerEffects } from "../shell-invocations/script-effects.js";
 import { lexShell } from "../shell-lexer/shell-lexer.js";
 import type { LexedWord } from "../shell-lexer/word-parts.js";
@@ -12,6 +6,7 @@ import type { Command, CommandList, Pipeline, SimpleCommand } from "../shell-par
 import { parseShell } from "../shell-parser/shell-parser.js";
 import { shellScript } from "../shell-scripts.js";
 import type { Span } from "../source/span.js";
+import { type FlowGroup, joinedFlow, type SharedFlow, sharedFlow } from "./shared-flows.js";
 
 /**
  * Which pipelines of a pasted make value are read once for all its uses (ADR-048, step 5 review
@@ -23,7 +18,8 @@ import type { Span } from "../source/span.js";
  * pastes the first pipeline, `STUB` in place of the shared ones and the last pipeline; the
  * shared pipelines are read once, alone. Each use is checked (`heldStubs`): the stub must be a
  * command of its own, in a text that changes no name, function, code or output the shared
- * pipelines depend on.
+ * pipelines depend on. What they do to files (runs, possible copies) reaches the use's reader as
+ * a summary of the keys it touches (shared-flows.ts), so no use pastes them again for it.
  */
 
 /** The command a use reads in place of the shared pipelines: it does nothing. */
@@ -33,22 +29,16 @@ export const STUB = ":";
 const MIN_SHARED_PIPELINES = 3;
 const HEREDOC_BODIES = "heredoc-bodies";
 
-/** What shared pipelines read and may write, as the reader reads them (script-effects.ts). */
-export interface SharedKeys {
-  /** The keys they read or run: files, and the functions of their programs. */
-  readonly names: ReadonlySet<string>;
-  /** The keys of the files they may copy into. */
-  readonly writes: ReadonlySet<string>;
-}
-
-/** The shared pipelines of a value: their span, and what they read and may write. */
-export interface SharedPipelines extends SharedKeys {
+/** The shared pipelines of a value: their span, and what they do to data (shared-flows.ts). */
+export interface SharedPipelines {
   readonly span: Span;
+  readonly flow: SharedFlow;
 }
 
-/** A stub in a use's text, with what the shared pipelines it stands for read and write. */
-export interface UseStub extends SharedKeys {
+/** A stub in a use's text, with what the shared pipelines it stands for do to data. */
+export interface UseStub {
   readonly at: number;
+  readonly flow: SharedFlow;
 }
 
 /** The span of a pipeline, from its first command to the end of its last. */
@@ -102,9 +92,7 @@ export function sharedPipelines(text: string, holes: readonly Span[]): SharedPip
     end: pipelineSpan(pipelines.at(-2) as Pipeline).end,
   };
   const reader = readerEffects(text.slice(span.start, span.end), holesIn(holes, span));
-  return reader.isWriting
-    ? undefined
-    : { span, names: reader.readKeys, writes: reader.writtenKeys };
+  return reader.isWriting ? undefined : { span, flow: sharedFlow(reader.runKeys, reader.copies) };
 }
 
 /** Whether a pipeline is the stub alone, at `at` of the text. */
@@ -158,50 +146,29 @@ function stubPlaces(text: string, holes: readonly Span[]): Pipeline[] | undefine
   return commandEffects(text, commandsOf(all)).isReshaping ? undefined : all;
 }
 
-/** Whether a key may be any file: every file, or a file whose name is not known as written. */
-const isAnyFile = (key: string): boolean =>
-  key === EVERY_FILE || (isFileKey(key) && isUnplainWord(key));
-
 /**
- * Whether two sets of keys may meet: a key in both, or a file whose name is not known as
- * written (`> "$out"`, data-destinations.ts `isUnplainWord`) on one side and a file on the other.
- */
-function isMeeting(first: ReadonlySet<string>, second: ReadonlySet<string>): boolean {
-  const holdsFile = (keys: ReadonlySet<string>): boolean => [...keys].some(isFileKey);
-  return (
-    [...first].some((key) => second.has(key) || (isAnyFile(key) && holdsFile(second))) ||
-    [...second].some((key) => isAnyFile(key) && holdsFile(first))
-  );
-}
-
-/**
- * The stubs of a use's text (by their offset) that stand for their shared pipelines (above): a
- * pipeline of its own at the top level, or in a `sh -c` line the shell runs as written, in a
- * text with no here-document, nothing that changes how later commands read, no function or file
- * written that the shared pipelines read, and no file read that they may write. Any other stub,
- * in quotes, a group or a pipe, stands where the shared pipelines would not run alone: that use
- * pastes the whole value.
+ * The stubs of a use's text (by their offset) that stand for their shared pipelines (above), each
+ * with the part of their flow that meets the keys the text touches (shared-flows.ts): a pipeline
+ * of its own at the top level, or in a `sh -c` line the shell runs as written, in a text with no
+ * here-document and nothing that changes how later commands read. Any other stub, in quotes, a
+ * group or a pipe, stands where the shared pipelines would not run alone: that use pastes the
+ * whole value.
  */
 export function heldStubs(
   text: string,
   holes: readonly Span[],
   stubs: readonly UseStub[],
-): ReadonlySet<number> {
+): ReadonlyMap<number, FlowGroup> {
   const places = stubs.length === 0 ? undefined : stubPlaces(text, holes);
   if (places === undefined) {
-    return new Set();
+    return new Map();
   }
   const starts = new Map(places.map((pipeline) => [pipelineSpan(pipeline).start, pipeline]));
   const reader = readerEffects(text, holes);
-  const written = new Set([...reader.writtenKeys, ...[...reader.functions].map(functionKey)]);
-  const isTouched = (stub: UseStub): boolean =>
-    isMeeting(stub.names, written) || isMeeting(stub.writes, reader.readKeys);
-  return new Set(
-    stubs
-      .filter((stub) => {
-        const pipeline = starts.get(stub.at);
-        return pipeline !== undefined && isStubAt(text, pipeline, stub.at) && !isTouched(stub);
-      })
-      .map(({ at }) => at),
-  );
+  const touched = new Set([...reader.readKeys, ...reader.writtenKeys]);
+  const held = stubs.filter((stub) => {
+    const pipeline = starts.get(stub.at);
+    return pipeline !== undefined && isStubAt(text, pipeline, stub.at);
+  });
+  return new Map(held.map((stub) => [stub.at, joinedFlow(stub.flow, touched)]));
 }

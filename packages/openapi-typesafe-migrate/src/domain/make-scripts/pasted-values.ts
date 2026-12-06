@@ -9,7 +9,7 @@ import {
   type ValuePaster,
 } from "./paste-choices.js";
 import { copyRuns, PastedText } from "./pasted-text.js";
-import { appendValue, bodyScript, flatReferences } from "./value-nodes.js";
+import { appendValue, bodyScript, flatReferences, heldFlows } from "./value-nodes.js";
 
 /**
  * Make pastes the value of each reference into a recipe line before the shell reads it (GNU make
@@ -84,7 +84,8 @@ function builtScript(
     text = pasteText(paster, script, { ...paste, flat });
   }
   const { text: derived, map } = text.builder.build();
-  const built = { ...script, text: derived, map, holes: text.holes, seams: text.seams };
+  const flows = isShared ? heldFlows(text, script.mode) : [];
+  const built = { ...script, text: derived, map, holes: text.holes, seams: text.seams, flows };
   const shared = [...text.bodies].map((node) => bodyScript(paster, node, built));
   return shared.length === 0 ? built : { ...built, shared };
 }

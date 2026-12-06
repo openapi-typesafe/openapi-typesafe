@@ -18,7 +18,7 @@ import type { Span } from "../source/span.js";
 import { readOnAfter } from "./array-list-errors.js";
 import { compoundLists, compoundWords } from "./compound-commands.js";
 import { runFileKeys, variableKey } from "./data-destinations.js";
-import type { InvocationReads } from "./data-flow.js";
+import { type InvocationReads, seedFlows } from "./data-flow.js";
 import { outputTargets } from "./data-safety.js";
 import { dataHoles, inputHoles } from "./data-sinks.js";
 import { pipelineData } from "./data-texts.js";
@@ -307,6 +307,7 @@ export function findInvocations(
   const { isRunLater, isReadAsConfig, isWindowsShell } = reads;
   const script = sourceScript(text, holes, isWindowsShell);
   const found = emptyFound(setsXpgEcho(text), script, isRunLater, isReadAsConfig);
+  seedFlows(found.flow, script, reads.flows ?? []);
   const lexed = lexShell({ text, holes });
   const syntax = new NestedSyntax(text, parseShell);
   const reading = { script, lexed, depth: 0, syntax };
