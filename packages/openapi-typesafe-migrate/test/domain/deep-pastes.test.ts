@@ -85,7 +85,36 @@ describe("migrateMakefile with a value past the bounds of one use", () => {
 });
 
 describe("migrateMakefile with the shared pipelines of a value", () => {
+  // An unknown program with two words may copy one file into the other (`cd cd .`): the
+  // reader keeps that as a possible write, which the shared pipelines may hold (round 4).
+  it("migrateMakefile shares the pipelines of values that each paste the next twice", () => {
+    const lines = Array.from(
+      { length: 15 },
+      (_, index) => `A${index} = cd . ; ${use(`A${index + 1}`)} ; cd ${use(`A${index + 1}`)}\n`,
+    );
+    const text = `${lines.join("")}A15 = npx openapi-typescript\ngen:\n${`\t${use("A0")} -it\n`.repeat(3)}`;
+
+    expect(
+      migrated(text).manualSteps.map((step) => step.kind === "uncertain-make-text" && step.cause),
+    ).not.toContain("deep-paste");
+  });
+
   const value = "V = cd . ; npx openapi-typescript b.yaml -it ; cd .\n";
+
+  it.each([
+    ["a line with no reference before the use", `${value}gen:\n\techo a\n\t${use("V")}\n`],
+    [
+      "a value that pastes it in a group",
+      `${value}W = cd . ; ( ${use("V")} ) ; cd .\ngen:\n\t${use("W")}\n`,
+    ],
+  ])("migrateMakefile renames the generator of %s", (_, text) => {
+    const result = migrated(text);
+
+    expect(result.changes).toContainEqual(
+      expect.objectContaining({ kind: "flag-renamed", from: "-it", to: "--immutable" }),
+    );
+    expect(result.manualSteps).toEqual([]);
+  });
 
   it("migrateMakefile renames a generator in the shared pipelines once for all uses", () => {
     const result = migrated(`${value}a:\n\t${use("V")}\nb:\n\t${use("V")} && echo b\n`);

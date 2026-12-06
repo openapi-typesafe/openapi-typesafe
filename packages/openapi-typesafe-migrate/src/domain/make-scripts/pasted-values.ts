@@ -71,7 +71,7 @@ function builtScript(
   isShared: boolean,
 ): EmbeddedScript {
   let text = pasteText(paster, script, { ...paste, flat: isShared ? new Set() : "all" });
-  const flat = isShared ? flatReferences(text) : new Set<number>();
+  const flat = isShared ? flatReferences(text, script.mode) : new Set<number>();
   if (flat.size > 0) {
     text = pasteText(paster, script, { ...paste, flat });
   }

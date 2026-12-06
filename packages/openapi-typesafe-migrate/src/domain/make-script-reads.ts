@@ -35,7 +35,7 @@ export interface ScriptReads {
 }
 
 /**
- * The reads of the shared lists of the values that recipes paste the stub of (value-nodes.ts),
+ * The reads of the shared pipelines of the values that recipes paste the stub of (value-nodes.ts),
  * each once, as the first recipe that pastes it reads its text.
  */
 function sharedReads(recipes: readonly MakeScriptRead[]): MakeScriptRead[] {

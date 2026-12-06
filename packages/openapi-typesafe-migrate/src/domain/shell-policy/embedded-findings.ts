@@ -1,6 +1,6 @@
 import type { Finding, Locate } from "../argument-findings.js";
 import type { FileVariables, VariableProgramUse } from "../file-variables.js";
-import { isContinuedLine } from "../line-continuations.js";
+import { logicalLines } from "../line-continuations.js";
 import type { ManualStep } from "../migration-findings.js";
 import { type PathNode, PathTree } from "../shell-invocations/path-tree.js";
 import { type FileCopy, SharedFileRuns } from "../shell-invocations/shared-file-runs.js";
@@ -74,26 +74,6 @@ export interface FileSystems {
    * user calls as they like): a file that one writes may run in any other, before or after.
    */
   readonly inAnyOrder?: readonly string[];
-}
-
-const LINE_FEED = "\n";
-const CARRIAGE_RETURN = "\r";
-
-/** The end of the line whose line feed is at `at`: before a CR of a CR LF. */
-const lineEnd = (text: string, at: number): number =>
-  text[at - 1] === CARRIAGE_RETURN ? at - 1 : at;
-
-/** The spans of the logical lines of a text, without their line breaks. */
-function logicalLines(text: string): Span[] {
-  const lines: Span[] = [];
-  let start = 0;
-  for (let at = text.indexOf(LINE_FEED); at !== -1; at = text.indexOf(LINE_FEED, at + 1)) {
-    if (!isContinuedLine(text, start, at)) {
-      lines.push({ start, end: lineEnd(text, at) });
-      start = at + 1;
-    }
-  }
-  return [...lines, { start, end: text.length }];
 }
 
 /** A part of an embedded script that one shell reads: its text, holes and map to the Source. */

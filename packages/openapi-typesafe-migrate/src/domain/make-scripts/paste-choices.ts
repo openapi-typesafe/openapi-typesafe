@@ -4,6 +4,7 @@ import { type SourceMap, sourceOffset } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import type { MakeText } from "./make-text.js";
 import { PasteSizes } from "./paste-sizes.js";
+import type { SharedPipelines, UseStub } from "./shared-lists.js";
 
 /**
  * Which values make pastes into a script (pasted-values.ts), and within which bounds. A
@@ -13,20 +14,20 @@ import { PasteSizes } from "./paste-sizes.js";
  * which change how the shell splits the line around it. Values of plain words split as a
  * variable does, so the reference stays a hole, read as one.
  *
- * The work stays linear (ADR-048, step 5 review round 3): each value is read once as a shared
- * node (value-nodes.ts), and a use pastes its first and last command lists, not the lists in
+ * The work stays linear (ADR-048, step 5 review rounds 3 and 4): each value is read once as a
+ * shared node (value-nodes.ts), and a use pastes its first and last pipelines, not those in
  * between, which are read once for all uses (shared-lists.ts). What a use pastes in full is
- * bounded per use, never per file: at most `MAX_PASTED_TEXT` characters and `MAX_PASTE_DEPTH`
- * values deep. A reference past either stays a hole and its place is named in `unpasted`,
- * which gives a step there (make-deep-pastes.ts), never silence.
+ * bounded per use (one reference), never per recipe or file: at most `MAX_PASTED_TEXT`
+ * characters and `MAX_PASTE_DEPTH` values deep. A reference past either stays a hole and its
+ * place is named in `unpasted`, which gives a step there (make-deep-pastes.ts), never silence.
  */
 
 /** How many references deep a value is pasted, as make-programs.ts follows program words. */
 export const MAX_PASTE_DEPTH = 16;
 /**
- * How much text one use (a script, or a value with its own references) may paste in full. A
- * use pastes the first and last lists of a shared value, so only a value of one long command
- * list, or a value whose lists are not shared (shared-lists.ts), pastes all its text: real
+ * How much text one use (a reference of a script, or of a value) may paste in full. A use
+ * pastes the first and last pipelines of a shared value, so only a value of one long pipeline,
+ * or a value whose pipelines are not shared (shared-lists.ts), pastes all its text: real
  * Makefiles paste a few hundred characters at a use, far below it. The bound keeps the work of
  * a file with many such uses linear: at most this much per use.
  */
@@ -70,7 +71,7 @@ export interface ValuePaster {
 
 /** A node with pipelines that its uses share. */
 export interface SharedNode extends ValueNode {
-  readonly shared: Span;
+  readonly shared: SharedPipelines;
 }
 
 /** Whether a node has pipelines that its uses share. */
@@ -81,17 +82,17 @@ export const OPEN = "open";
 
 /**
  * A value read once (value-nodes.ts): its text with its own references pasted, mapped to the
- * joined text, and the span of its lists that every use shares, if any.
+ * joined text, and the pipelines that every use shares, if any.
  */
 export interface ValueNode {
   readonly text: string;
   readonly map: SourceMap;
   readonly holes: readonly Hole[];
   readonly seams: readonly number[];
-  /** Where the text holds the stub of a shared value it pastes (shared-lists.ts `STUB`). */
-  readonly stubs: readonly number[];
-  readonly shared: Span | undefined;
-  /** The nodes whose shared lists this text leaves out, to be read on their own. */
+  /** The stubs of the shared values it pastes (shared-lists.ts `STUB`). */
+  readonly stubs: readonly UseStub[];
+  readonly shared: SharedPipelines | undefined;
+  /** The nodes whose shared pipelines this text leaves out, to be read on their own. */
   readonly bodies: ReadonlySet<SharedNode>;
   /** The script of the shared pipelines, by the mode and dialect of the script that reads it. */
   readonly bodyScripts: Map<string, EmbeddedScript>;

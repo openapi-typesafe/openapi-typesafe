@@ -1,4 +1,5 @@
-import type { EmbeddedScript } from "../source/embedded-script.js";
+import { logicalLines } from "../line-continuations.js";
+import type { EmbeddedScript, ScriptMode } from "../source/embedded-script.js";
 import { sourceOffset } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import {
@@ -10,36 +11,40 @@ import {
   type ValuePaster,
 } from "./paste-choices.js";
 import { isEscapeAt, keyOf, referenceAt } from "./paste-sizes.js";
-import { PastedText } from "./pasted-text.js";
-import { sharedSpan, topLevelStubs } from "./shared-lists.js";
+import { type PastedStub, PastedText } from "./pasted-text.js";
+import { heldStubs, sharedPipelines } from "./shared-lists.js";
 
 /**
- * Each make value of shell syntax is read once, as a node (ADR-048, step 5 review round 3): its
- * text with its own references pasted, each a node too, so a value that pastes another twice
- * holds two short copies of it, not two whole ones. A value whose middle command lists are
- * shared (shared-lists.ts) is pasted at a use as its first list, a stub and its last list; the
- * shared lists are a script of their own, read once (`bodyScript`). A stub that a use does not
- * read as a command of its own (in quotes, in a group) makes that use paste the whole value
- * (`flatValue`), within the bound of one use (paste-choices.ts). The work of a file is then
- * linear: each value is lexed and parsed once, and each use reads its own text, the two ends
- * of what it pastes, and at most `MAX_PASTED_TEXT` more.
+ * Each make value of shell syntax is read once, as a node (ADR-048, step 5 review rounds 3 and
+ * 4): its text with its own references pasted, each a node too, so a value that pastes another
+ * twice holds two short copies of it, not two whole ones. A value whose middle pipelines are
+ * shared (shared-lists.ts) is pasted at a use as its first pipeline, a stub and its last one;
+ * the shared pipelines are a script of their own, read once (`bodyScript`). A stub that the
+ * shell of a use does not read as a command of its own, or whose shared pipelines it may change
+ * (shared-lists.ts `heldStubs`), makes that use paste the whole value, within the bound of one
+ * use (paste-choices.ts). The work of a file is then linear: each value is lexed and parsed
+ * once, and each use reads its own text, the two ends of what it pastes, and at most
+ * `MAX_PASTED_TEXT` more.
  */
 
 const ESCAPE_WIDTH = 2;
+const LINE_MODE: ScriptMode = "line";
+/** A value is read as one text; a use that splits it in lines is checked again. */
+const WHOLE_MODE: ScriptMode = "whole";
 const VALUE_JOIN = " ";
 
-/** The length of what a use pastes of a node: its text, with the stub for its shared lists. */
+/** The length of what a use pastes of a node: its text, with the stub for its shared pipelines. */
 const pastedLength = (node: ValueNode): number =>
   node.shared === undefined
     ? node.text.length
-    : node.text.length - (node.shared.end - node.shared.start) + 1;
+    : node.text.length - (node.shared.span.end - node.shared.span.start) + 1;
 
-/** Appends a node at reference `reference` of a text: the stub for its shared lists. */
+/** Appends a node at reference `reference` of a text: the stub for its shared pipelines. */
 function appendNode(text: PastedText, node: ValueNode, reference: number): void {
   if (isSharedNode(node)) {
-    text.copyNode(node, 0, node.shared.start, reference);
-    text.writeStub(sourceOffset(node.map, node.shared.start), reference);
-    text.copyNode(node, node.shared.end, node.text.length, reference);
+    text.copyNode(node, 0, node.shared.span.start, reference);
+    text.writeStub(node, reference);
+    text.copyNode(node, node.shared.span.end, node.text.length, reference);
     text.bodies.add(node);
   } else {
     text.copyNode(node, 0, node.text.length, reference);
@@ -125,16 +130,35 @@ export function appendValue(
   return true;
 }
 
-/** The references of a text whose stubs it does not read as commands of their own. */
-export function flatReferences(text: PastedText): ReadonlySet<number> {
+/** The stubs of a text that one shell of it (a line, or all of it) holds (`heldStubs`). */
+function heldIn(text: string, holes: readonly Span[], stubs: readonly PastedStub[], shell: Span) {
+  const inside = (at: number): boolean => at >= shell.start && at <= shell.end;
+  const own = stubs.filter((stub) => inside(stub.at));
+  if (own.length === 0) {
+    return [];
+  }
+  const shifted = own.map((stub) => ({ ...stub, at: stub.at - shell.start }));
+  const spans = holes
+    .filter((hole) => inside(hole.start) && inside(hole.end))
+    .map((hole) => ({ start: hole.start - shell.start, end: hole.end - shell.start }));
+  const held = heldStubs(text.slice(shell.start, shell.end), spans, shifted);
+  return own.filter((stub) => held.has(stub.at - shell.start));
+}
+
+/**
+ * The references of a text whose stubs do not stand for their shared pipelines (shared-lists.ts
+ * `heldStubs`), checked in each shell that reads the text: each logical line in `line` mode,
+ * as the reader reads a recipe (embedded-findings.ts), or the whole text.
+ */
+export function flatReferences(text: PastedText, mode: ScriptMode): ReadonlySet<number> {
+  if (text.stubs.length === 0) {
+    return new Set();
+  }
   const { text: built } = text.builder.build();
-  const spans = text.holes.map((hole) => hole.span);
-  const top = topLevelStubs(
-    built,
-    spans,
-    text.stubs.map((stub) => stub.at),
-  );
-  return new Set(text.stubs.filter((stub) => !top.has(stub.at)).map((stub) => stub.reference));
+  const holes = text.holes.map((hole) => hole.span);
+  const shells = mode === LINE_MODE ? logicalLines(built) : [{ start: 0, end: built.length }];
+  const held = new Set(shells.flatMap((shell) => heldIn(built, holes, text.stubs, shell)));
+  return new Set(text.stubs.filter((stub) => !held.has(stub)).map((stub) => stub.reference));
 }
 
 /** The text of a value with its own references pasted, those in `flat` in full. */
@@ -171,7 +195,7 @@ export function valueNode(paster: ValuePaster, ranges: readonly Span[]): ValueNo
   }
   paster.nodes.set(key, OPEN);
   let text = nodeText(paster, ranges, new Set());
-  const flat = flatReferences(text);
+  const flat = flatReferences(text, WHOLE_MODE);
   if (flat.size > 0) {
     text = nodeText(paster, ranges, flat);
   }
@@ -181,8 +205,8 @@ export function valueNode(paster: ValuePaster, ranges: readonly Span[]): ValueNo
     map,
     holes: text.holes,
     seams: text.seams,
-    stubs: text.stubs.map((stub) => stub.at),
-    shared: sharedSpan(
+    stubs: text.stubs.map(({ at, names, writes }) => ({ at, names, writes })),
+    shared: sharedPipelines(
       built,
       text.holes.map((hole) => hole.span),
     ),
@@ -193,7 +217,7 @@ export function valueNode(paster: ValuePaster, ranges: readonly Span[]): ValueNo
   return node;
 }
 
-/** The script of a node's shared lists, read as `like` reads its text (mode, dialect). */
+/** The script of a node's shared pipelines, read as `like` reads its text (mode, dialect). */
 export function bodyScript(
   paster: ValuePaster,
   node: SharedNode,
@@ -204,7 +228,7 @@ export function bodyScript(
   if (known !== undefined) {
     return known;
   }
-  const { start, end } = node.shared;
+  const { start, end } = node.shared.span;
   const text = new PastedText(paster, sourceOffset(node.map, start));
   text.copyNode(node, start, end, 0);
   const { text: derived, map } = text.builder.build();

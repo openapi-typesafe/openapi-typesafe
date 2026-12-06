@@ -52,6 +52,8 @@ export interface DryRun {
   readonly files: Readonly<Record<string, string>>;
   readonly home?: Readonly<Record<string, string>>;
   readonly goal: string;
+  /** More programs that a real run (`makeArguments`) starts as stubs, to keep it fast. */
+  readonly stubs?: readonly string[];
 }
 
 /** A new folder that holds `files`; the caller removes it. */
@@ -94,8 +96,9 @@ const argvStub = (name: string): string =>
  */
 export function makeArguments(binary: string, run: DryRun): SpawnSyncReturns<string> {
   const folder = folderWith(run.files);
-  const stubs = folderWith(Object.fromEntries(ARGV_STUBS.map((name) => [name, argvStub(name)])));
-  for (const name of ARGV_STUBS) {
+  const names = [...ARGV_STUBS, ...(run.stubs ?? [])];
+  const stubs = folderWith(Object.fromEntries(names.map((name) => [name, argvStub(name)])));
+  for (const name of names) {
     chmodSync(join(stubs, name), EXECUTABLE_MODE);
   }
   const shell = process.env.BASH5 === undefined ? [] : [`SHELL=${process.env.BASH5}`];

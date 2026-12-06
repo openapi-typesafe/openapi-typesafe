@@ -1,5 +1,10 @@
 import type { Hole } from "../source/embedded-script.js";
-import { DerivedTextBuilder, type MapRun, type SourceMap } from "../source/source-map.js";
+import {
+  DerivedTextBuilder,
+  type MapRun,
+  type SourceMap,
+  sourceOffset,
+} from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import {
   MAX_PASTED_TEXT,
@@ -7,7 +12,7 @@ import {
   type ValueNode,
   type ValuePaster,
 } from "./paste-choices.js";
-import { STUB } from "./shared-lists.js";
+import { STUB, type UseStub } from "./shared-lists.js";
 
 /**
  * A text being built by pasting make values (pasted-values.ts, value-nodes.ts): the derived
@@ -22,9 +27,8 @@ export interface DerivedPiece {
   readonly map: SourceMap;
 }
 
-/** A stub in the text, and the reference whose paste wrote it. */
-export interface PastedStub {
-  readonly at: number;
+/** A stub in the text, what its shared pipelines read and write, and its reference. */
+export interface PastedStub extends UseStub {
   readonly reference: number;
 }
 
@@ -113,16 +117,17 @@ export class PastedText {
       }
     }
     for (const stub of node.stubs) {
-      if (stub >= start && stub < end) {
-        this.stubs.push({ at: stub + shift, reference });
+      if (stub.at >= start && stub.at < end) {
+        this.stubs.push({ ...stub, at: stub.at + shift, reference });
       }
     }
   }
 
-  /** Appends the stub of a shared value, placed where its shared lists start in the file. */
-  writeStub(at: number, reference: number): void {
-    this.stubs.push({ at: this.builder.length, reference });
-    this.builder.write(STUB, at);
+  /** Appends the stub of a shared value, placed where its shared pipelines start. */
+  writeStub(node: SharedNode, reference: number): void {
+    const { names, writes } = node.shared;
+    this.stubs.push({ at: this.builder.length, names, writes, reference });
+    this.builder.write(STUB, sourceOffset(node.map, node.shared.span.start));
   }
 
   /** Appends a reference of the joined text that stays a hole. */

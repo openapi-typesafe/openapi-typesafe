@@ -1,59 +1,55 @@
+import {
+  EVERY_FILE,
+  functionKey,
+  isFileKey,
+  isUnplainWord,
+} from "../shell-invocations/data-destinations.js";
+import { readerEffects } from "../shell-invocations/script-effects.js";
 import { lexShell } from "../shell-lexer/shell-lexer.js";
-import type { LexedWord, WordPart } from "../shell-lexer/word-parts.js";
-import type { Pipeline, SimpleCommand } from "../shell-parser/shell-ast.js";
+import type { LexedWord } from "../shell-lexer/word-parts.js";
+import { commandEffects, plainValue } from "../shell-parser/command-effects.js";
+import type { Command, CommandList, Pipeline, SimpleCommand } from "../shell-parser/shell-ast.js";
 import { parseShell } from "../shell-parser/shell-parser.js";
+import { shellScript } from "../shell-scripts.js";
 import type { Span } from "../source/span.js";
 
 /**
- * Which commands of a pasted make value are read once for all its uses (ADR-048, step 5 review
- * round 3). A value is lexed and parsed once. The text around a use joins only the first and the
- * last pipeline of its top level (split by `;`, `&`, `&&`, `||` or a line break): the pipelines
- * between them read the same at every use, if they change nothing the reader follows elsewhere.
- * So they are shared when each is a pipeline of simple commands whose program is a plain name
- * on `SHARED_PROGRAMS`, with no command substitution, no here-document and no redirection but to
- * a file descriptor or /dev/null, in a value that defines no function or alias: such commands
- * write no file, define nothing and run no text. A use pastes the first pipeline, `STUB` in
- * place of the shared ones, and the last pipeline; the shared pipelines are read once, alone.
+ * Which pipelines of a pasted make value are read once for all its uses (ADR-048, step 5 review
+ * rounds 3 and 4). The text around a use joins only the first and the last top-level pipeline
+ * of a value (split by `;`, `&`, `&&`, `||` or a line break). The pipelines between them read
+ * the same at every use when they neither change nor read the state of the shell: their effect
+ * summary, of the language (shell-parser/command-effects.ts) and of the programs the reader
+ * knows (shell-invocations/script-effects.ts), is empty, whatever programs they run. A use
+ * pastes the first pipeline, `STUB` in place of the shared ones and the last pipeline; the
+ * shared pipelines are read once, alone. Each use is checked (`heldStubs`): the stub must be a
+ * command of its own, in a text that changes no name, function, code or output the shared
+ * pipelines depend on.
  */
 
 /** The command a use reads in place of the shared pipelines: it does nothing. */
 export const STUB = ":";
 
-/**
- * Programs that read no file the script writes and write none that it reads, define nothing,
- * and run no argument as a command (`npx -c` is turned away below). `cd` changes only the
- * folder, which the reader does not follow within a script.
- */
-const SHARED_PROGRAMS: ReadonlySet<string> = new Set([
-  STUB,
-  "true",
-  "false",
-  "test",
-  "[",
-  "echo",
-  "printf",
-  "cd",
-  "mkdir",
-  "rm",
-  "touch",
-  "chmod",
-  "ls",
-  "sleep",
-  "npx",
-]);
 /** The fewest pipelines a value has when it has one to share: a first, a shared, a last. */
 const MIN_SHARED_PIPELINES = 3;
-/** `npx -c <command>` and `npx --call <command>` run their argument as a shell command. */
-const NPX_CALL_RE = /^(?:-c|--call(?:=.*)?)$/;
-/** A redirection target that is no file of the script: a descriptor, `-`, or /dev/null. */
-const NO_FILE_TARGET_RE = /^(?:\d+|-|\/dev\/null)$/;
-/** Text of a parameter expansion that runs a command (`${x:-$(cmd)}`). */
-const COMMAND_IN_PARAMETER_RE = /\$\(|`/;
-/**
- * Text that defines a function or an alias, redirects the whole script with `exec`, or opens a
- * here-document, whose body may begin inside the shared pipelines: then they may read otherwise.
- */
-const SCRIPT_STATE_RE = /\(\s*\)|<<(?!<)|(?:^|[\s;&|({])(?:function|alias|exec)(?=[\s;&|)]|$)/;
+const HEREDOC_BODIES = "heredoc-bodies";
+
+/** What shared pipelines read and may write, as the reader reads them (script-effects.ts). */
+export interface SharedKeys {
+  /** The keys they read or run: files, and the functions of their programs. */
+  readonly names: ReadonlySet<string>;
+  /** The keys of the files they may copy into. */
+  readonly writes: ReadonlySet<string>;
+}
+
+/** The shared pipelines of a value: their span, and what they read and may write. */
+export interface SharedPipelines extends SharedKeys {
+  readonly span: Span;
+}
+
+/** A stub in a use's text, with what the shared pipelines it stands for read and write. */
+export interface UseStub extends SharedKeys {
+  readonly at: number;
+}
 
 /** The span of a pipeline, from its first command to the end of its last. */
 function pipelineSpan(pipeline: Pipeline): Span {
@@ -62,83 +58,53 @@ function pipelineSpan(pipeline: Pipeline): Span {
   return { start: first?.span.start ?? 0, end: last?.span.end ?? 0 };
 }
 
-/** Whether word parts run no command: no substitution, no arithmetic, no backquote. */
-function runsNothing(text: string, parts: readonly WordPart[]): boolean {
-  return parts.every((part) => {
-    switch (part.kind) {
-      case "literal":
-      case "escape":
-      case "single-quoted":
-      case "hole":
-        return true;
-      case "double-quoted":
-        return runsNothing(text, part.parts);
-      case "param":
-        return !COMMAND_IN_PARAMETER_RE.test(text.slice(part.body.start, part.body.end));
-      default:
-        return false;
-    }
-  });
-}
+const commandsOf = (pipelines: readonly Pipeline[]): Command[] =>
+  pipelines.flatMap((pipeline) => [...pipeline.commands]);
 
-const wordText = (text: string, word: LexedWord): string =>
-  text.slice(word.span.start, word.span.end);
-
-/** Whether a simple command is one a use may read in another text (above). */
-function isSharedCommand(text: string, command: SimpleCommand): boolean {
-  const [program, ...rest] = command.words;
-  const isPlain = program?.parts.every((part) => part.kind === "literal") === true;
-  const name = program === undefined ? "" : wordText(text, program);
-  if (!isPlain || !SHARED_PROGRAMS.has(name)) {
-    return false;
-  }
-  if (name === "npx" && rest.some((word) => NPX_CALL_RE.test(wordText(text, word)))) {
-    return false;
-  }
-  return (
-    command.words.every((word) => runsNothing(text, word.parts)) &&
-    command.redirects.every(
-      (redirect) =>
-        redirect.heredoc === undefined && NO_FILE_TARGET_RE.test(wordText(text, redirect.target)),
-    )
-  );
-}
-
-/** Whether every command of a pipeline is a shared simple command (above). */
-const isSharedPipeline = (text: string, pipeline: Pipeline): boolean =>
-  pipeline.commands.every((command) => command.kind === "simple" && isSharedCommand(text, command));
-
-/** The top-level pipelines of a text in order, or undefined when its state is not sure. */
-function topPipelines(text: string, holes: readonly Span[]): readonly Pipeline[] | undefined {
-  if (SCRIPT_STATE_RE.test(text)) {
+/** The parsed top level of a text, or undefined when it holds a here-document. */
+function parsedText(text: string, holes: readonly Span[], span?: Span): CommandList | undefined {
+  const { tokens } = lexShell(span === undefined ? { text, holes } : { text, holes, span });
+  if (tokens.some((token) => token.kind === HEREDOC_BODIES)) {
     return undefined;
   }
-  const { tokens } = lexShell({ text, holes });
-  const pipelines = parseShell(text, tokens).body.flatMap((list) => list.pipelines);
-  const isRead = pipelines.every((pipeline) =>
-    pipeline.commands.every((command) => command.kind !== "unread"),
-  );
-  return isRead ? pipelines : undefined;
+  const options = span === undefined ? undefined : { end: span.end };
+  return parseShell(text, tokens, options).body;
 }
+
+/** The holes of a text within a span, from the span's start. */
+const holesIn = (holes: readonly Span[], span: Span): Span[] =>
+  holes
+    .filter((hole) => hole.start >= span.start && hole.end <= span.end)
+    .map((hole) => ({ start: hole.start - span.start, end: hole.end - span.start }));
 
 /**
- * The span of the pipelines of a value's text that its uses share (above): from the start of
- * the second top-level pipeline to the end of the one before the last; undefined when they are
- * fewer than three, the text does not parse whole, or one of them is not shared.
+ * The pipelines of a value's text that its uses share (above): from the start of the second
+ * top-level pipeline to the end of the one before the last; undefined when they are fewer than
+ * three, the text holds a here-document or changes how later commands read, or one of them
+ * has an effect.
  */
-export function sharedSpan(text: string, holes: readonly Span[]): Span | undefined {
-  const pipelines = topPipelines(text, holes);
-  if (pipelines === undefined || pipelines.length < MIN_SHARED_PIPELINES) {
+export function sharedPipelines(text: string, holes: readonly Span[]): SharedPipelines | undefined {
+  const list = parsedText(text, holes);
+  const pipelines = list?.flatMap((andOr) => [...andOr.pipelines]) ?? [];
+  if (
+    pipelines.length < MIN_SHARED_PIPELINES ||
+    commandEffects(text, commandsOf(pipelines)).isReshaping
+  ) {
     return undefined;
   }
-  const shared = pipelines.slice(1, -1);
-  if (!shared.every((pipeline) => isSharedPipeline(text, pipeline))) {
+  const shared = commandsOf(pipelines.slice(1, -1));
+  const effects = commandEffects(text, shared);
+  if (effects.isWriting) {
     return undefined;
   }
-  return {
-    start: pipelineSpan(shared[0] as Pipeline).start,
-    end: pipelineSpan(shared.at(-1) as Pipeline).end,
+  const span = {
+    start: pipelineSpan(pipelines[1] as Pipeline).start,
+    end: pipelineSpan(pipelines.at(-2) as Pipeline).end,
   };
+  const reader = readerEffects(text.slice(span.start, span.end), holesIn(holes, span));
+  return reader.isWriting
+    ? undefined
+    : { span, names: reader.readKeys, writes: reader.writtenKeys };
 }
 
 /** Whether a pipeline is the stub alone, at `at` of the text. */
@@ -156,25 +122,86 @@ function isStubAt(text: string, pipeline: Pipeline, at: number): boolean {
 }
 
 /**
- * The stubs of a use's text (by their offset) that are a top-level pipeline of their own. A
- * stub elsewhere (in quotes, in a group, in a function) stands where the shared pipelines are no
- * commands the shell runs alone, and so is every stub of a text whose state is not sure (it
- * defines a function or an alias, redirects itself with `exec`, opens a here-document).
+ * The body of the command line that a top-level `sh -c` runs, when the shell reads it as
+ * written: quoted whole, with nothing in it that the outer shell expands or unescapes first.
  */
-export function topLevelStubs(
+function shellLineBody(text: string, command: SimpleCommand): Span | undefined {
+  const words = command.words.map((word) => ({ word, value: plainValue(text, word) ?? "" }));
+  const script = shellScript(words)?.word;
+  const [part, ...more] = script?.parts ?? [];
+  const isQuoted = part?.kind === "single-quoted" || part?.kind === "double-quoted";
+  return isQuoted && more.length === 0 && plainValue(text, script as LexedWord) !== undefined
+    ? part.body
+    : undefined;
+}
+
+/**
+ * The top-level pipelines of a text, and those of each `sh -c` line it runs as written. Such a
+ * line counts only when its shell is a pipeline of its own with no redirection: what the line's
+ * commands print is then the script's own output, as at the top level.
+ */
+function stubPlaces(text: string, holes: readonly Span[]): Pipeline[] | undefined {
+  const list = parsedText(text, holes);
+  if (list === undefined) {
+    return undefined;
+  }
+  const pipelines = list.flatMap((andOr) => [...andOr.pipelines]);
+  const nested = pipelines.flatMap((pipeline) => {
+    const [command, ...more] = pipeline.commands;
+    const isAlone = command?.kind === "simple" && more.length === 0;
+    const body =
+      isAlone && command.redirects.length === 0 ? shellLineBody(text, command) : undefined;
+    const inner = body === undefined ? undefined : parsedText(text, holes, body);
+    return inner?.flatMap((andOr) => [...andOr.pipelines]) ?? [];
+  });
+  const all = [...pipelines, ...nested];
+  return commandEffects(text, commandsOf(all)).isReshaping ? undefined : all;
+}
+
+/** Whether a key may be any file: every file, or a file whose name is not known as written. */
+const isAnyFile = (key: string): boolean =>
+  key === EVERY_FILE || (isFileKey(key) && isUnplainWord(key));
+
+/**
+ * Whether two sets of keys may meet: a key in both, or a file whose name is not known as
+ * written (`> "$out"`, data-destinations.ts `isUnplainWord`) on one side and a file on the other.
+ */
+function isMeeting(first: ReadonlySet<string>, second: ReadonlySet<string>): boolean {
+  const holdsFile = (keys: ReadonlySet<string>): boolean => [...keys].some(isFileKey);
+  return (
+    [...first].some((key) => second.has(key) || (isAnyFile(key) && holdsFile(second))) ||
+    [...second].some((key) => isAnyFile(key) && holdsFile(first))
+  );
+}
+
+/**
+ * The stubs of a use's text (by their offset) that stand for their shared pipelines (above): a
+ * pipeline of its own at the top level, or in a `sh -c` line the shell runs as written, in a
+ * text with no here-document, nothing that changes how later commands read, no function or file
+ * written that the shared pipelines read, and no file read that they may write. Any other stub,
+ * in quotes, a group or a pipe, stands where the shared pipelines would not run alone: that use
+ * pastes the whole value.
+ */
+export function heldStubs(
   text: string,
   holes: readonly Span[],
-  stubs: readonly number[],
+  stubs: readonly UseStub[],
 ): ReadonlySet<number> {
-  const pipelines = stubs.length === 0 ? undefined : topPipelines(text, holes);
-  if (pipelines === undefined) {
+  const places = stubs.length === 0 ? undefined : stubPlaces(text, holes);
+  if (places === undefined) {
     return new Set();
   }
-  const starts = new Map(pipelines.map((pipeline) => [pipelineSpan(pipeline).start, pipeline]));
+  const starts = new Map(places.map((pipeline) => [pipelineSpan(pipeline).start, pipeline]));
+  const reader = readerEffects(text, holes);
+  const written = new Set([...reader.writtenKeys, ...[...reader.functions].map(functionKey)]);
+  const isTouched = (stub: UseStub): boolean =>
+    isMeeting(stub.names, written) || isMeeting(stub.writes, reader.readKeys);
   return new Set(
-    stubs.filter((stub) => {
-      const pipeline = starts.get(stub);
-      return pipeline !== undefined && isStubAt(text, pipeline, stub);
-    }),
+    stubs
+      .filter((stub) => {
+        const pipeline = starts.get(stub.at);
+        return pipeline !== undefined && isStubAt(text, pipeline, stub.at) && !isTouched(stub);
+      })
+      .map(({ at }) => at),
   );
 }
