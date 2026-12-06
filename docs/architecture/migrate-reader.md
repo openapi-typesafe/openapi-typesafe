@@ -595,6 +595,20 @@ Decided in this step:
 - **The open-entry lists are closed.** `known-regressions.ts` and `known-misses.ts` were empty
   and are deleted with their step counter: a lost decision of rc.16 or a broken fuzz property now
   always fails, and every growth case must be linear.
+- **A make value of several commands gives its arguments to the last one.** Make pastes a value
+  into the line before the shell reads it, so `$(GEN) a.yaml -it` with
+  `GEN = cd api && npx openapi-typescript` (or `;`, `|`, a line break of a `define`) runs
+  `-it` with the generator: the words before the reference go with the value's first command,
+  the words after it with its last (`pastedCommands` in `make-programs.ts`), in recipes,
+  `$(shell)` calls and eval text alike. The value's commands are already parsed, with their
+  spans, at the assignment, and the words after the reference keep theirs in the line, so this
+  reads what a pasted text with a composed SourceMap would, with no derived text: no word
+  crosses the two spans. A reference glued to text (`$(GEN)x`) is computed, so it gives a step.
+  rc.16 read only the first command, and was silent where make ran the generator.
+- **A computed line is uncertain.** A line that is no rule, assignment or directive as written
+  but holds a reference (`$(GEN) a.yaml -it` indented with spaces) may expand to a rule head
+  with a recipe after `;`, or make stops on it: it is uncertain text (`computed-line`) and gives
+  a step, never a silent half rename.
 - **Kept:** the `CommandReader` port (one implementation, the parser's; the variable and append
   rules take it as a dependency), and the JSON key of `makefile-reads.ts`, which compares the
   findings of different reads of one included file (set semantics, not a repair of duplicates).

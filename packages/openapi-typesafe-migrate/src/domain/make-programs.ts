@@ -104,33 +104,59 @@ interface Lookups {
   readonly deferred: ValueLookup;
 }
 
-/** The first command of a value, and where its names are looked up. */
-interface FirstCommand {
-  readonly words: ShellCommand;
+/** The commands of a value, and where their names are looked up. */
+interface ValueCommands {
+  readonly commands: readonly ShellCommand[];
   readonly lookups: Lookups;
 }
 
 /**
- * The first command of a value, from its first part with words: undefined for an empty value,
+ * The commands of a value, from its first part with words: undefined for an empty value,
  * "run-time" for one from outside the file or computed, whose words the tool does not know.
  */
-function firstCommand(
+function valueCommands(
   chain: MakeChain,
   reading: MakeReading,
   deferred: ValueLookup,
-): FirstCommand | "run-time" | undefined {
+): ValueCommands | "run-time" | undefined {
   const start = chain.segments.findIndex((segment) => hasWords(segment, reading.pieces));
   const first = chain.segments[start];
   if (first === undefined || first.kind !== "piece") {
     return first === undefined ? undefined : "run-time";
   }
-  const [words = []] = joinedCommands(chain.segments.slice(start), reading);
+  const commands = joinedCommands(chain.segments.slice(start), reading);
   const operator = reading.assignments[first.index]?.operator ?? "";
   const own = IMMEDIATE_OPERATORS.has(operator)
     ? (name: string) => reading.values.before(first.index, name)
     : deferred;
-  return { words, lookups: { own, deferred } };
+  return { commands, lookups: { own, deferred } };
 }
+
+/**
+ * The commands that a command whose program word is a reference becomes when make expands it to
+ * a value of several commands (`GEN = cd api && npx openapi-typescript`): make pastes the value
+ * into the line before the shell reads it, so the words before the reference (assignments) go
+ * with the first command of the value, and the words after it, the arguments, with the last
+ * one, the command that runs them. A value of one command is the command with the reference
+ * replaced. Each word keeps its own span, in the value or in the line, so no word crosses them.
+ */
+function pastedCommands(
+  words: ShellCommand,
+  program: number,
+  value: readonly ShellCommand[],
+): ShellCommand[] {
+  const before = words.slice(0, program);
+  const after = words.slice(program + 1);
+  if (value.length <= 1) {
+    return [[...before, ...(value[0] ?? []), ...after]];
+  }
+  const first = value[0] as ShellCommand;
+  const last = value.at(-1) as ShellCommand;
+  return [[...before, ...first], ...value.slice(1, -1), [...last, ...after]];
+}
+
+/** The command of pasted commands that runs the arguments after the reference: the last. */
+const argumentCommand = (commands: readonly ShellCommand[]): ShellCommand => commands.at(-1) ?? [];
 
 /**
  * How many variables deep a program word is followed (`$(A)` whose value is `$(B)` …). Past it
@@ -166,11 +192,11 @@ function wordsProgram(
   }
   const inner = new Set([...visiting, target]);
   const programs = lookups.own(target).map((chain): ValueProgram => {
-    const found = firstCommand(chain, reading, lookups.deferred) ?? { words: [], lookups };
+    const found = valueCommands(chain, reading, lookups.deferred) ?? { commands: [], lookups };
     if (found === "run-time") {
       return found;
     }
-    const joined = [...words.slice(0, program), ...found.words, ...words.slice(program + 1)];
+    const joined = argumentCommand(pastedCommands(words, program, found.commands));
     return wordsProgram(joined, reading, found.lookups, inner);
   });
   return asValueProgram(alternativesProgram(programs));
@@ -196,20 +222,23 @@ function expandedCommands(
   }
   const found = lookups
     .own(target)
-    .map((chain) => firstCommand(chain, reading, lookups.deferred) ?? { words: [], lookups });
+    .map((chain) => valueCommands(chain, reading, lookups.deferred) ?? { commands: [], lookups });
   const known = found.flatMap((variant) => (variant === "run-time" ? [] : [variant]));
   const joined = known.map((variant) => ({
-    words: [...words.slice(0, program), ...variant.words, ...words.slice(program + 1)],
+    commands: pastedCommands(words, program, variant.commands),
     lookups: variant.lookups,
   }));
   const inner = new Set([...visiting, target]);
   const programs = new Set(
-    joined.map((one) => wordsProgram(one.words, reading, one.lookups, inner)),
+    joined.map((one) => wordsProgram(argumentCommand(one.commands), reading, one.lookups, inner)),
   );
   if (known.length < found.length || programs.size !== 1) {
     return [words];
   }
-  return joined.flatMap((one) => expandedCommands(one.words, reading, one.lookups, inner));
+  return joined.flatMap((one) => [
+    ...one.commands.slice(0, -1),
+    ...expandedCommands(argumentCommand(one.commands), reading, one.lookups, inner),
+  ]);
 }
 
 /** The commands of a value, its first one with a leading reference expanded. */
@@ -220,25 +249,32 @@ export function chainCommands(
 ): ShellCommand[] {
   const joined = joinedCommands(chain.segments, reading);
   const [first, ...rest] = joined;
-  const found = firstCommand(chain, reading, deferred);
+  const found = valueCommands(chain, reading, deferred);
   if (first === undefined || found === undefined || found === "run-time") {
     return joined;
   }
   return [...expandedCommands(first, reading, found.lookups, new Set()), ...rest];
 }
 
-/** What a value runs; `deferred` gives the values of the variables a recursive value uses. */
+/**
+ * What a value runs where it is used as a command: the program of its last command, which gets
+ * the words after it (`$(GEN) a.yaml -it`, `GEN += -it`); `deferred` gives the values of the
+ * variables a recursive value uses.
+ */
 export function chainProgram(
   chain: MakeChain,
   reading: MakeReading,
   deferred: ValueLookup,
   visiting: ReadonlySet<string> = new Set(),
 ): ValueProgram {
-  const found = firstCommand(chain, reading, deferred);
+  const found = valueCommands(chain, reading, deferred);
   if (found === undefined) {
     return "other";
   }
-  return found === "run-time" ? found : wordsProgram(found.words, reading, found.lookups, visiting);
+  if (found === "run-time") {
+    return found;
+  }
+  return wordsProgram(argumentCommand(found.commands), reading, found.lookups, visiting);
 }
 
 /** What a variable runs from its values. */
