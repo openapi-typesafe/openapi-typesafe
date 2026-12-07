@@ -1,6 +1,11 @@
-import type { Finding } from "../argument-findings.js";
+import {
+  type Finding,
+  type Locate,
+  type ProgramPlace,
+  programArgumentFindings,
+} from "../argument-findings.js";
 import type { FileVariables } from "../file-variables.js";
-import { GENERATOR_VALUE_OPTIONS } from "../package-names.js";
+import { FLAG_RENAMES, GENERATOR_VALUE_OPTIONS } from "../package-names.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { writtenSpanOf } from "../word-places.js";
 
@@ -15,6 +20,8 @@ const WHOLE_VARIABLE_RE =
   /^"?(?:\$[A-Za-z_]\w*|\$\{[A-Za-z_][^}]*\}|\$\((?!\d+\))[^()]*\)|\$?\{\{[^}]*\}\})"?$/;
 
 const OPTION_PREFIX = "-";
+const WORD_SEPARATOR_RE = /\s+/;
+const VALUE_SEPARATOR = "=";
 
 /** An expansion in a variable's value: its text comes from elsewhere (`FLAGS="$1"`). */
 const EXPANSION_RE = /\$|\{\{/;
@@ -25,7 +32,7 @@ function isUnknown(word: ShellWord, variables: FileVariables): boolean {
     return false;
   }
   const reference = variables.referenceAt(word);
-  return reference === undefined || EXPANSION_RE.test(reference.value);
+  return reference === undefined || reference.isOpen === true || EXPANSION_RE.test(reference.value);
 }
 
 /**
@@ -33,7 +40,11 @@ function isUnknown(word: ShellWord, variables: FileVariables): boolean {
  * unknown variable that is neither the value of an option that takes one (`-o $OUT`) nor the
  * first word that is no option, the spec (`openapi-typescript $SPEC -o x.ts`).
  */
-function unknownFlagWords(argumentWords: readonly ShellWord[], variables: FileVariables) {
+function unknownFlagWords(
+  argumentWords: readonly ShellWord[],
+  variables: FileVariables,
+  locate: Locate,
+) {
   let isValue = false;
   let isSpecSeen = false;
   const found: Finding[] = [];
@@ -43,18 +54,53 @@ function unknownFlagWords(argumentWords: readonly ShellWord[], variables: FileVa
     if (isFree && WHOLE_VARIABLE_RE.test(word.raw) && isUnknown(word, variables)) {
       found.push({ offset: word.start, blockerSpan: writtenSpanOf(word) });
     }
+    if (!isValue) {
+      found.push(...matrixFlagWords(word, variables, locate));
+    }
     isSpecSeen ||= !isValue && !isOption;
     isValue = GENERATOR_VALUE_OPTIONS.has(word.value);
   }
   return found;
 }
 
-/** The findings of the generator's arguments with the unknown words that block, in text order. */
-export const withUnknownFlagWords = (
-  found: readonly Finding[],
+/** The old flags of the texts that a CI matrix can put in a word. */
+const matrixFlags = (texts: readonly string[]): string[] => [
+  ...new Set(
+    texts
+      .flatMap((text) => text.split(WORD_SEPARATOR_RE))
+      .map((word) => word.split(VALUE_SEPARATOR, 1)[0] as string)
+      .filter((flag) => FLAG_RENAMES.has(flag)),
+  ),
+];
+
+/**
+ * A word that a CI matrix fills with an old flag (`${{ matrix.flags }}` with `-it` among the
+ * values): the matrix entry is data the job shares, so it is not renamed, and the flag blocks
+ * the rename of its invocation. The step names the word as the file writes it.
+ */
+function matrixFlagWords(word: ShellWord, variables: FileVariables, locate: Locate): Finding[] {
+  const flags = matrixFlags(variables.holeValuesAt?.(word) ?? []);
+  if (flags.length === 0) {
+    return [];
+  }
+  const blockerSpan = writtenSpanOf(word);
+  const location = locate(word.start);
+  const manualStep = { kind: "flags-in-variable", location, variable: word.raw, flags } as const;
+  return [{ offset: word.start, manualStep, blockerSpan }];
+}
+
+/**
+ * The findings of the generator's arguments (argument-findings.ts) with the words that may
+ * hold old flags and block its rename, in the order of the text.
+ */
+export function generatorArgumentFindings(
   argumentWords: readonly ShellWord[],
+  place: ProgramPlace,
+  locate: Locate,
   variables: FileVariables,
-): Finding[] =>
-  [...found, ...unknownFlagWords(argumentWords, variables)].sort(
+): Finding[] {
+  const found = programArgumentFindings(argumentWords, place, locate, variables);
+  return [...found, ...unknownFlagWords(argumentWords, variables, locate)].sort(
     (one, other) => one.offset - other.offset,
   );
+}

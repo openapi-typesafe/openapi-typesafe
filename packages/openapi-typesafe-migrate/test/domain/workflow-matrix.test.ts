@@ -264,6 +264,23 @@ describe("migrateYamlCommands and a matrix value", () => {
   });
 
   it.each([
+    ["a list", ["matrix:", "  flags: [-it, --alphabetize]"]],
+    ["a list of the old flag only", ["matrix:", "  flags: [-it]"]],
+    ["an include", ["matrix:", "  os: [a]", "  include: [{ flags: -it }]"]],
+  ])("migrateYamlCommands blocks the rename on a flags word of %s", (_, strategy) => {
+    const flags = expression("matrix.flags");
+    const text = workflow(strategy, `npx openapi-typescript a.yaml ${flags}`);
+
+    const migrated = migrate(text);
+
+    // A job of each value runs: one of them passes the old flag, which no edit of the word fixes.
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual([
+      expect.objectContaining({ kind: "old-name-in-command", blockedBy: flags }),
+    ]);
+  });
+
+  it.each([
     [
       "a value that is data",
       ["matrix:", "  pkg: [openapi-typescript]"],

@@ -4,11 +4,17 @@ import {
   knownProgramSetters,
   placedAssignments,
 } from "./appended-assignments.js";
-import type { CommandReader } from "./command-readers.js";
+import { type CommandReader, memoizedReader } from "./command-readers.js";
 import { commandRoles } from "./command-roles.js";
-import { type FileVariables, runsGenerator, type VariableProgramUse } from "./file-variables.js";
+import {
+  type FileVariables,
+  type ReachingSets,
+  runsGenerator,
+  type VariableProgramUse,
+} from "./file-variables.js";
 import { inputAssignments } from "./input-assignments.js";
 import { type WordExpansion, wholeWordExpansion, wordExpansions } from "./parameter-expansions.js";
+import { expandedName, reachedVariables } from "./reached-variables.js";
 import { isArrayAssignment } from "./shell-assignments.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 import {
@@ -29,15 +35,6 @@ export interface VariableDefinition {
   readonly value: string;
   readonly isAppended?: boolean;
   readonly isAfterOutside?: boolean;
-}
-
-/** A whole word that expands one shell variable: `$NAME`, `${NAME}`, also in double quotes. */
-const SHELL_VARIABLE_RE = /^"?\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})"?$/;
-
-/** The variable that `text` expands as a whole, or undefined. */
-function expandedName(text: string): string | undefined {
-  const match = SHELL_VARIABLE_RE.exec(text);
-  return match === null ? undefined : (match[1] ?? match[2]);
 }
 
 /**
@@ -201,6 +198,7 @@ export function withShellAssignments(
   commands: readonly ShellCommand[],
   file: FileVariables,
   reader: CommandReader,
+  reaching?: ReachingSets,
 ): FileVariables {
   const placed = placedAssignments(commands);
   const setters = knownProgramSetters(placed, reader);
@@ -215,16 +213,15 @@ export function withShellAssignments(
       : [{ name, value, isAppended: isAfterValue(entry) }];
   });
   // A variable a builtin reads from input (`read -r G <<< …`) gets its value at run time.
-  const fromInput = commands.flatMap(inputAssignments).map((name) => ({
-    name,
-    value: "",
-    isAfterOutside: true,
-  }));
+  const fromInput = commands
+    .flatMap(inputAssignments)
+    .map((name) => ({ name, value: "", isAfterOutside: true }));
   const definitions = [...assigned, ...assignedByExpansions(commands), ...fromInput];
   if (definitions.length === 0) {
     return file;
   }
-  const own = shellVariables(definitions, reader);
+  const all = shellVariables(definitions, memoizedReader(reader));
+  const own = reaching === undefined ? all : reachedVariables(all, placed, reaching, reader);
   return {
     programAt: (program) => combinedUse(own.programAt(program), file.programAt(program)),
     referenceAt: (word) => own.referenceAt(word) ?? file.referenceAt(word),

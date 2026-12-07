@@ -26,6 +26,7 @@ import { pipelineData } from "./data-texts.js";
 import type { Descriptors } from "./descriptors.js";
 import {
   addFilled,
+  addInvocation,
   emptyFound,
   type Found,
   type FoundInvocations,
@@ -165,8 +166,7 @@ const redirectScripts = (reading: Reading, redirects: readonly Redirect[]): Nest
 function visitSimple(found: Found, reading: Reading, command: SimpleCommand): ShellCommand {
   const words = command.words.map((word) => bridgedWord(reading.script, word));
   if (words.length > 0) {
-    const { script, heldBy, functionName } = reading;
-    found.invocations.push({ script, lexed: command.words, words, heldBy, functionName });
+    addInvocation(found, reading, command.words, words);
   }
   const scripts = [
     ...nestedScripts(reading.script, command.words, words),
@@ -256,7 +256,8 @@ function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void
     const isPiped = index < pipeline.commands.length - 1 || hasRedirects(command);
     const { out: output, err: errors } = tables[index] as Descriptors;
     const piped = isPiped ? { ...reading, isPiped, output, errors } : reading;
-    const inner = { ...piped, processInput: inputs[index] };
+    const isSubshell = pipeline.commands.length > 1 || reading.isSubshell === true;
+    const inner = { ...piped, processInput: inputs[index], isSubshell };
     const current = { command, words: visitCommand(found, inner, command) };
     readAll(found, reading, heredocExpansions(reading.script, command));
     readAll(found, reading, heredocScripts(reading.script, current, commands.at(-1)));

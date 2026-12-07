@@ -57,6 +57,12 @@ export interface VariableReference {
   readonly written: string;
   readonly value: string;
   readonly reader: CommandReader;
+  /**
+   * Whether the run may give the variable other text than `value`: a workflow expression in it
+   * reads an input, a matrix or a secret, whose value `value` holds only as a default or not at
+   * all. Such a value may hold old flags (shell-policy/unknown-flag-words.ts).
+   */
+  readonly isOpen?: boolean;
 }
 
 /**
@@ -113,3 +119,9 @@ export function runsGenerator(command: ShellCommand): boolean {
   const word = program === undefined ? undefined : words[program];
   return word !== undefined && namesGenerator(word);
 }
+
+/**
+ * The offsets of the sets of a variable that may give its value at an offset of a text
+ * (shell-policy/variable-reach.ts), or undefined where the text does not know it.
+ */
+export type ReachingSets = (name: string, offset: number) => readonly number[] | undefined;

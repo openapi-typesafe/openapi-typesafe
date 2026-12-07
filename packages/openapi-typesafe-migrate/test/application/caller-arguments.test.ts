@@ -265,8 +265,17 @@ describe("scriptCalls", () => {
 
   it.each([
     [["npm", "run", "g", "--", "-it"], [["g", ["-it"], false]]],
-    [["npm", "--silent", "run", "g", "-it"], [["g", ["-it"], false]]],
-    [["npm", "t", "-it"], [["test", ["-it"], false]]],
+    // The argv that npm 11 gives the script: it reads every option before `--` itself.
+    [["npm", "--silent", "run", "g", "-it"], [["g", [], false]]],
+    [["npm", "t", "-it"], [["test", [], false]]],
+    [["npm", "run", "g", "-w", "a", "-it"], [["g", [], true]]],
+    [["npm", "run", "g", "-w", "a", "x"], [["g", ["x"], true]]],
+    [["npm", "-w", "a", "run", "g", "--", "-it"], [["g", ["-it"], true]]],
+    [["npm", "run", "g", "foo", "-it", "bar"], [["g", ["foo", "bar"], false]]],
+    [["npm", "run", "g", "x", "--", "-it"], [["g", ["x", "-it"], false]]],
+    [["bun", "run", "--filter", "a", "g", "-it"], [["g", ["-it"], true]]],
+    [["nx", "run", "a:g", "-it"], [["g", ["-it"], true]]],
+    [["nx", "run-many", "-t", "g", "--projects", "a", "-it"], [["g", ["-it"], true]]],
     [["pnpm", "g", "-it"], [["g", ["-it"], false]]],
     [["pnpm", "--filter", "x", "run", "g", "-it"], [["g", ["-it"], true]]],
     [["pnpm", "-r", "g"], [["g", [], true]]],

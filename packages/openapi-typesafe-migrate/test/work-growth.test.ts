@@ -129,6 +129,7 @@ describe.concurrent("the work of reading project files", () => {
     "generator commands between includes, placed",
     "a chain of includes by a variable",
     "a script whose every line runs the generator",
+    "uses of a flag variable after each of its sets",
     "files of a wildcard include whose order depends on the locale",
     "files of a wildcard include with long names",
   ])(

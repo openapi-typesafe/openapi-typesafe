@@ -109,6 +109,17 @@ describe("migrateYamlCommands and a GitLab matrix variable", () => {
     expect(migrated.manualSteps.map(({ kind }) => kind)).toEqual([OLD_NAME]);
   });
 
+  it("migrateYamlCommands blocks the rename on a flags variable of the matrix", () => {
+    const text = job(["- FLAGS: [-it, --alphabetize]"], "npx openapi-typescript a.yaml $FLAGS");
+
+    const migrated = migrate(text);
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual([
+      expect.objectContaining({ kind: OLD_NAME, blockedBy: "$FLAGS" }),
+    ]);
+  });
+
   // A variable the matrix does not list is the shell's to expand, so the word keeps it: the
   // matrix value still makes the program the generator (`openapi-typescript@$VER`).
   it("migrateYamlCommands keeps a variable the matrix does not list in a matrix word", () => {

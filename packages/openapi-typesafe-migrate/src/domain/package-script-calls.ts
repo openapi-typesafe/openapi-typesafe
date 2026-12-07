@@ -3,7 +3,9 @@ import { PACKAGE_MANAGER_OPTIONS } from "./command-launchers.js";
 /**
  * The package.json scripts that a command runs, with the words it passes on to each: the package
  * manager appends them to the script's command (npm docs, `npm run-script`; pnpm, yarn, bun,
- * turbo, nx and lerna do the same). A call in the same package (`npm run gen -- -it`, `pnpm gen
+ * turbo, nx and lerna do the same), each by its own rule of which words are its own options
+ * (npm keeps them all, nx only those it knows, turbo and lerna all before `--`). A call in the
+ * same package (`npm run gen -- -it`, `pnpm gen
  * -it`, `run-s "gen -- -it"`) names a script of its own manifest; a call across a workspace
  * (`pnpm -r gen`, `pnpm --filter a gen`, `yarn workspace a gen`, `yarn workspaces foreach run
  * gen`, `npm run gen --workspaces`, `turbo run gen`, `nx run a:gen`, `lerna run gen`) names a
@@ -35,15 +37,12 @@ const NPM_SCRIPT_COMMANDS: ReadonlyMap<string, string> = new Map([
 ]);
 const MANAGERS: ReadonlySet<string> = new Set(["npm", "pnpm", "yarn", "bun"]);
 const TASK_RUNNERS: ReadonlySet<string> = new Set(["run-s", "run-p", "npm-run-all"]);
-/** pnpm options that run a script in other packages of the workspace. */
-const PNPM_WORKSPACE_OPTIONS: ReadonlySet<string> = new Set([
-  "-r",
-  "--recursive",
-  "--filter",
-  "-F",
-]);
+/** pnpm and bun options that run a script in other packages of the workspace. */
+const FILTER_OPTIONS: ReadonlySet<string> = new Set(["-r", "--recursive", "--filter", "-F"]);
 /** npm options that run a script in the packages of the workspace (`--workspace=a`, `-w a`). */
 const NPM_WORKSPACE_RE = /^(?:--workspaces?(?:=.*)?|-w|--include-workspace-root)$/;
+/** npm options whose value is the next word (`-w a`). */
+const NPM_VALUE_OPTIONS: ReadonlySet<string> = new Set([...PACKAGE_MANAGER_OPTIONS, "-w"]);
 /** Options of `yarn workspaces foreach`, `turbo`, `nx` and `lerna` whose value is the next word. */
 const RUNNER_VALUE_OPTIONS: ReadonlySet<string> = new Set([
   "--include",
@@ -93,23 +92,56 @@ const call = (name: string, passed: readonly string[], isWorkspace: boolean): Sc
   { name, passed: passedOn(passed), isWorkspace },
 ];
 
+/**
+ * The words before `--` that are not options of the program nor the values of its value options,
+ * then every word after `--`: what npm passes on (checked with npm 11: `npm run gen -w a x -it`
+ * gives the script `x`; `npm run gen -- -it` gives `-it`).
+ */
+function positionalWords(words: readonly string[], valueOptions: ReadonlySet<string>): string[] {
+  const kept: string[] = [];
+  for (let at = 0; at < words.length; at += 1) {
+    const word = words[at] as string;
+    if (word === END_OF_OPTIONS) {
+      return [...kept, ...words.slice(at + 1)];
+    }
+    if (word.startsWith(OPTION_PREFIX)) {
+      at += valueOptions.has(word) ? 1 : 0;
+    } else {
+      kept.push(word);
+    }
+  }
+  return kept;
+}
+
+/** The words a manager passes on: npm reads all options itself, pnpm, yarn and bun pass all. */
+const managerPassed = (manager: string, words: readonly string[]): readonly string[] =>
+  manager === "npm" ? positionalWords(words, NPM_VALUE_OPTIONS) : words;
+
+/** Whether a manager's options run the script in other packages (`pnpm -r`, `bun --filter`). */
+const isWorkspaceCall = (manager: string, options: readonly string[]): boolean =>
+  manager === "npm"
+    ? options.some((option) => NPM_WORKSPACE_RE.test(option))
+    : (manager === "pnpm" || manager === "bun") && options.some((o) => FILTER_OPTIONS.has(o));
+
 /** The script that `<manager> [run] <name>` runs, of the package or the workspace. */
 function managerCall(manager: string, words: readonly string[], scripts: CallableScripts) {
-  const { options, rest } = afterOptions(words);
+  const valueOptions = manager === "npm" ? NPM_VALUE_OPTIONS : PACKAGE_MANAGER_OPTIONS;
+  const { options, rest } = afterOptions(words, valueOptions);
   const [command, ...after] = rest;
-  const isPnpmWorkspace = manager === "pnpm" && options.some((o) => PNPM_WORKSPACE_OPTIONS.has(o));
-  const isWorkspace =
-    isPnpmWorkspace || (manager === "npm" && words.some((w) => NPM_WORKSPACE_RE.test(w)));
-  const names = isWorkspace ? scripts.workspace : scripts.own;
   if (command === undefined) {
     return [];
   }
-  if (RUN_SUBCOMMANDS.has(command)) {
-    const [name, ...passed] = afterOptions(after).rest;
-    return name !== undefined && names.has(name) ? call(name, passed, isWorkspace) : [];
-  }
-  const own = manager === "npm" ? NPM_SCRIPT_COMMANDS.get(command) : command;
-  return own !== undefined && names.has(own) ? call(own, after, isWorkspace) : [];
+  const isRun = RUN_SUBCOMMANDS.has(command);
+  const named = isRun
+    ? afterOptions(after, valueOptions)
+    : { options: [], rest: [command, ...after] };
+  const [first = "", ...passed] = named.rest;
+  const isWorkspace = isWorkspaceCall(manager, [...options, ...named.options, ...passed]);
+  const name = isRun || manager !== "npm" ? first : NPM_SCRIPT_COMMANDS.get(first);
+  const names = isWorkspace ? scripts.workspace : scripts.own;
+  return name !== undefined && names.has(name)
+    ? call(name, managerPassed(manager, passed), isWorkspace)
+    : [];
 }
 
 /** `yarn workspace <package> [run] <name>`, `yarn workspaces foreach … run <name>`. */
@@ -153,11 +185,30 @@ function nxCall(words: readonly string[], scripts: CallableScripts): ScriptCall[
   } else if (!NX_COMMANDS.has(command) && !command.startsWith(OPTION_PREFIX)) {
     names = [command];
   }
-  // nx passes on to the target only the words after `--`; the others are its own options.
-  const passed = words.includes(END_OF_OPTIONS) ? afterEnd(words) : [];
   return names
     .filter((name) => scripts.workspace.has(name))
-    .flatMap((name) => call(name, passed, true));
+    .flatMap((name) => call(name, nxPassed(command, rest), true));
+}
+
+/**
+ * The words nx passes on to a target: the options it does not know, with or without `--`
+ * (`nx run a:gen -it`), not its own options, their values, nor the project word.
+ */
+function nxPassed(command: string, rest: readonly string[]): string[] {
+  // `nx run a:gen` and `nx gen a` name the project first; `run-many` and `affected` take -t.
+  const isMany = command === "run-many" || command === "affected";
+  const hasProject = !isMany && rest[0] !== undefined && !rest[0].startsWith(OPTION_PREFIX);
+  const words = hasProject ? rest.slice(1) : rest;
+  const passed: string[] = [];
+  for (let at = 0; at < words.length; at += 1) {
+    const word = words[at] as string;
+    if (NX_TARGET_OPTIONS.has(word) || RUNNER_VALUE_OPTIONS.has(word)) {
+      at += 1;
+    } else if (word !== END_OF_OPTIONS) {
+      passed.push(word);
+    }
+  }
+  return passed;
 }
 
 /** The scripts that the tasks of `run-s` / `run-p` / `npm-run-all` run (`"gen -- -it"`). */

@@ -41,8 +41,9 @@ import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import { aliasFindings, callerFindings } from "./shell-callers.js";
 import { sourceNamedFinding } from "./step-words.js";
-import { withUnknownFlagWords } from "./unknown-flag-words.js";
+import { generatorArgumentFindings } from "./unknown-flag-words.js";
 import { dataFindings, unreadFindings, withoutWrittenEdits } from "./unread-findings.js";
+import { variableReach } from "./variable-reach.js";
 import { wrappedDecision, wrappedProgramWords } from "./wrapped-programs.js";
 import { anchoredFindings, freshFindings, writerFindings } from "./written-findings.js";
 
@@ -111,9 +112,7 @@ function programFindings(
   const isHoleStep = variable?.isHoleValue === true && found.length === 0;
   const holeStep = isHoleStep ? decisionFinding(OLD_NAME_STEP, program, locate) : [];
   const place = programPlace(program, variable);
-  const argumentWords = words.slice(index + 1);
-  const argumentFindings = programArgumentFindings(argumentWords, place, locate, variables);
-  const flags = withUnknownFlagWords(argumentFindings, argumentWords, variables);
+  const flags = generatorArgumentFindings(words.slice(index + 1), place, locate, variables);
   return atomicProgramFindings([...found, ...holeStep], flags, isWrittenAsIs);
 }
 
@@ -229,7 +228,8 @@ function commandFindings(
 ): Finding[] {
   const commands = invocations.map((invocation) => invocation.words);
   const reader = PARSED_COMMAND_READER;
-  const assigned = withShellAssignments(commands, context.variables ?? NO_VARIABLES, reader);
+  const file = context.variables ?? NO_VARIABLES;
+  const assigned = withShellAssignments(commands, file, reader, variableReach(invocations));
   const variables = withUnreadVariables(withWordExpansions(assigned, reader));
   const shell = shellAppends(commands, variables, reader);
   const outside = outsideAppended(invocations, context);

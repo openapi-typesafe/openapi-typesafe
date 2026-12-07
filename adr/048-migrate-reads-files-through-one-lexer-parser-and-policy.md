@@ -735,6 +735,24 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   `npm --workspace(s)`, `turbo run`, `nx run`/`run-many`/`affected` and `lerna run` call a
   script of any workspace package.json (`nx g` is nx's own command). Each format reuses its own
   reader; no new scanner.
+- **Where a variable is known (fourth review):** a shell variable is known at a use only when
+  every path from the start of the script to the use sets it in the same shell, with no unknown
+  code in between. One module holds the rule (`shell-policy/variable-reach.ts`): a set counts
+  when it runs on every path (not in a branch, a subshell, a pipeline of more than one command,
+  a function body or a held text); a `read` of the name or a `source`/`.` ends what is known;
+  a set after the use says nothing. The value at a use is read only from the sets that reach
+  it (the last sure set and the sets after it), found by binary search, so a script that sets
+  and uses one name N times is linear (it was quadratic: each use read all N values). A
+  workflow input, a `vars` expression and a matrix value are open: a run may give any value,
+  so a whole word of one blocks the rename as an unknown variable, and a matrix word whose
+  values hold an old flag blocks it with the word as written (`${{ matrix.flags }}`, `$FLAGS`
+  of a GitLab `parallel: matrix`); the step names that word, not the matrix lines, since the
+  values may be on many lines. Make's `?=` and command-line overrides stay as before (make
+  values are read by the make reader, not this rule).
+- **Caller words follow each CLI (fourth review):** npm reads every option before `--` itself
+  and passes only the other words and those after `--` (checked with npm 11: `npm run gen -w a
+  -it` gives the script nothing); nx passes the options it does not know with or without
+  `--`; `bun run --filter a gen` calls a script of the workspace.
 - **Future work: renaming caller words.** Where the caller's words are literal and the link is
   certain (a script of the same package.json, an alias used in its own file), the tool could
   rename `-it` there. The trade-off: a script may be called by several callers, and a
@@ -744,7 +762,8 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   the new reading, not copies: atomic renames, the per-line prefixes of pasted make lines,
   the caller words and the package script calls (about 0.6k with their comments). The third
   review adds 0.5k (40.8k): the two-sided atomic rule, unknown variables that block, the
-  caller model and the workspace script calls.
+  caller model and the workspace script calls. The fourth review adds 0.3k (41.1k): the one
+  module of variable reach, open inputs and matrix blockers, and the CLI argument rules.
 
 ### Build or reuse
 

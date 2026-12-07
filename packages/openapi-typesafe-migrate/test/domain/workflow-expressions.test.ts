@@ -148,6 +148,13 @@ describe("migrateYamlCommands and workflow expressions", () => {
     expect(migrated.manualSteps).toEqual([
       keptNameStep("action.yml:7", expression("inputs.flags"), ["--immutable-types"]),
       keptNameStep("action.yml:8", `"${expression("inputs.more")}"`, ["-it"]),
+      // A caller may pass any value for an input, so an input without old flags blocks too.
+      {
+        kind: "old-name-in-command",
+        location: "action.yml:9",
+        word: "openapi-typescript",
+        blockedBy: expression("inputs.other"),
+      },
     ]);
   });
 

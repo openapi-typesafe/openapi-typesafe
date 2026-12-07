@@ -106,7 +106,7 @@ const oldFlagsOf = (findings: readonly Finding[]): string[] =>
   });
 
 /** Where the program of some arguments is: the offset its one step names. */
-interface ProgramPlace {
+export interface ProgramPlace {
   readonly offset: number;
   readonly use: VariableProgramUse | undefined;
   /** Where the program word is written, so the step names it as the Source writes it. */
