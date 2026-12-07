@@ -1,6 +1,6 @@
 import type { Finding } from "../argument-findings.js";
+import type { ManualStep } from "../migration-findings.js";
 import type { Span } from "../source/span.js";
-import { writtenFinding } from "../written-step-words.js";
 
 /**
  * A step names its word as the Source writes it (ADR-048): `Source.slice(span)` from the word's
@@ -69,6 +69,37 @@ function endBeforeLineBreaks(text: string, start: number, end: number): number {
 export function wholeWordSpan(text: string, span: Span): Span {
   const start = wholeStart(text, span.start);
   return { start, end: endBeforeLineBreaks(text, start, wholeEnd(text, span.end)) };
+}
+
+/** A step with the word it names as `text`. Only these kinds name a word of a command. */
+function namingStep(step: ManualStep, text: string): ManualStep {
+  switch (step.kind) {
+    case "old-name-in-command":
+      return { ...step, word: text };
+    case "variable-not-only-generator":
+      return { ...step, variable: text };
+    case "old-package-file":
+      return { ...step, path: text };
+    default:
+      return step;
+  }
+}
+
+/**
+ * A finding whose step names its word as `written`, the text it was read from, writes it. A word
+ * whose characters quotes part (`sh -c 'a'"'"'b'`) is named by the text at the offset of each, as
+ * the shell that reads it again gets it.
+ */
+function writtenFinding(finding: Finding, written: string): Finding {
+  const { manualStep, wordSpan } = finding;
+  if (manualStep === undefined || wordSpan === undefined) {
+    return finding;
+  }
+  const text =
+    wordSpan.pieces?.map((piece) => written.slice(piece.start, piece.end)).join("") ??
+    wordSpan.written?.map((offset) => written[offset]).join("") ??
+    written.slice(wordSpan.start, wordSpan.end);
+  return { ...finding, manualStep: namingStep(manualStep, text) };
 }
 
 /** A finding whose step names its word by the Source, at whole escapes. */
