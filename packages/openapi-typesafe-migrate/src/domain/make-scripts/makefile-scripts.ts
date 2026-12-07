@@ -107,7 +107,7 @@ export function placedVariables(
     },
     referenceAt: (word) => {
       const found = written(word);
-      return found === undefined ? undefined : words.referenceOf(found.text);
+      return found === undefined ? undefined : words.referenceOf(found.text, found.offset);
     },
   };
 }

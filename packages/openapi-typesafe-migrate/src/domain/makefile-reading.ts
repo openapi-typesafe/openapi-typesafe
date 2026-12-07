@@ -2,6 +2,7 @@ import type { AppendedValue, Finding, Locate } from "./argument-findings.js";
 import type { FileVariables } from "./file-variables.js";
 import { blanked } from "./make-assignments.js";
 import { type CalledMakefiles, makeCallAppends } from "./make-calls.js";
+import { calledState } from "./make-chains.js";
 import { type CrossReads, crossReads, readFindings } from "./make-cross-reads.js";
 import { deepPasteFindings } from "./make-deep-pastes.js";
 import {
@@ -112,7 +113,7 @@ interface ReadMakefile extends MakeReading {
   readonly evaluation: MakeEvaluation;
 }
 
-function makeReading(source: MakefileSource): ReadMakefile {
+function makeReading(source: MakefileSource, called: ReadonlySet<string>): ReadMakefile {
   const { text } = source;
   const { lines, plain, calls, expanded, evaluated } = allLines(source);
   const { assignments } = lines;
@@ -121,7 +122,7 @@ function makeReading(source: MakefileSource): ReadMakefile {
   const pieces = assignmentPieces(commands, assignments);
   const words = assignmentWords(assignmentPieces([...commands, ...functions], assignments));
   const file = makeFile(lines, source.cycles);
-  const values = makeValues(file);
+  const values = makeValues(file, calledState(called));
   return {
     text,
     lines,
@@ -214,7 +215,7 @@ export function joinedMakefile(
   file: string,
   called: CalledMakefiles,
 ): JoinedMakefile {
-  const reading = makeReading(source);
+  const reading = makeReading(source, called.commandLineNames(file));
   const readings = assignmentReadings(reading);
   const written = writtenCommands(reading, readings.parts);
   const exported = (name: string, offset: number) => exportedProgram(reading, name, offset);

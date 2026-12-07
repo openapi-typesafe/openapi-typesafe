@@ -747,8 +747,25 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   so a whole word of one blocks the rename as an unknown variable, and a matrix word whose
   values hold an old flag blocks it with the word as written (`${{ matrix.flags }}`, `$FLAGS`
   of a GitLab `parallel: matrix`); the step names that word, not the matrix lines, since the
-  values may be on many lines. Make's `?=` and command-line overrides stay as before (make
-  values are read by the make reader, not this rule).
+  values may be on many lines. The step has no list of the matrix values that hold the flag
+  (`heldBy`): the matrix reader gives a job its values as shared data, without places (pairs
+  of jobs that alias one matrix are read once, and a `fromJSON` text gives values with no
+  span of their own), and a step's places are in the script's coordinates, mapped through the
+  embedded Source, while matrix values are in the document's; listing them needs spans in the
+  matrix pairs, a second locator and a new field through findings and the report. Review it
+  when a user asks where the value is.
+- **One notion of an open value (fourth review, second part):** a value is open when a run may
+  give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
+  it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are
+  open. Shell: a set that does not reach the use (above), a workflow input, a `vars` or matrix
+  expression. Make: a value at the use whose chain (make-chains.ts) has a part the file does
+  not write: the environment that `?=` keeps (also `override ?=`, a `?=` then `+=`, a set under
+  a test of `$(origin …)`), an unread include, a computed part (`!=`, `$(shell …)`), or a
+  caller's command line. A recipe of any Makefile of the project that runs `$(MAKE) [-C dir]
+  [-f file] NAME=…` (or `+=`) gives the called file the name as a command-line value, which
+  plain assignments leave (`make-call-names.ts`, read from commands only, before any file is
+  migrated); `override` replaces it, so the name is known again. A parent's `export` reaches a
+  sub-make as its environment, so only a `?=` of the sub-make keeps it, as above.
 - **Caller words follow each CLI (fourth review):** npm reads every option before `--` itself
   and passes only the other words and those after `--` (checked with npm 11: `npm run gen -w a
   -it` gives the script nothing); nx passes the options it does not know with or without

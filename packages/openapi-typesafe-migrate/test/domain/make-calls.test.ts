@@ -15,6 +15,7 @@ const calledFiles = (files: Readonly<Record<string, readonly string[]>>): Called
     const names = files[path];
     return names === undefined ? undefined : new Set(names);
   },
+  commandLineNames: () => new Set(),
   includedText: () => undefined,
   isListed: () => false,
   missingPaths: new Set(),

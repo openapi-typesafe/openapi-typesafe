@@ -93,6 +93,22 @@ export const COMMAND_LINE_VALUE: MakeAlternatives = [
   { segments: [{ kind: "command-line" }], isProtected: true },
 ];
 
+/**
+ * The values of the names that callers set on the command line of a sub-make that reads the
+ * file (`$(MAKE) gen FLAGS=-it`): the command-line value, or the file's own when make runs the
+ * file without that caller.
+ */
+export const calledState = (names: Iterable<string>): MakeState =>
+  new Map([...names].map((name) => [name, [...COMMAND_LINE_VALUE, UNSET_CHAIN]]));
+
+/**
+ * Whether a run may give a value text that the file does not write (file-variables.ts
+ * `isOpen`): a part from the environment, an unread include, a caller's command line, or a
+ * computed one (`!=`, `$(shell …)`). `?=` keeps the value from outside, so its values hold one.
+ */
+export const isOpenChain = (chain: MakeChain): boolean =>
+  chain.segments.some(({ kind }) => kind !== "piece");
+
 const APPEND = "+=";
 const CONDITIONAL = "?=";
 const SHELL = "!=";

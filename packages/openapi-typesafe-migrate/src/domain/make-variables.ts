@@ -2,7 +2,7 @@ import { isOwnGeneratorCommand } from "./appended-assignments.js";
 import type { AppendedValue } from "./argument-findings.js";
 import type { FileVariables, VariableProgramUse, VariableReference } from "./file-variables.js";
 import { isExported } from "./make-assignments.js";
-import type { MakeChain } from "./make-chains.js";
+import { isOpenChain, type MakeChain } from "./make-chains.js";
 import type { MakeAssignment } from "./make-line-types.js";
 import {
   alternativesProgramOf,
@@ -72,7 +72,8 @@ export const exportedProgram = (
  */
 export interface MakeWordVariables {
   readonly programOf: (written: string, offset: number) => VariableProgramUse | undefined;
-  readonly referenceOf: (written: string) => VariableReference | undefined;
+  /** The value of a reference where `offset` is, open when a run may give another. */
+  readonly referenceOf: (written: string, offset: number) => VariableReference | undefined;
   /**
    * The text that make pastes for a reference (`$(GEN)`) where `offset` is, as the ranges of
    * the joined text whose values it joins with a space, or undefined when the tool does not know
@@ -134,10 +135,14 @@ export function makeWordVariables(reading: MakeReading): MakeWordVariables {
       }
       return { written, program: programIn(reading, name, offset) };
     },
-    referenceOf: (written) => {
+    referenceOf: (written, offset) => {
       const name = referencedName(written);
       const value = name === undefined ? undefined : values.get(name);
-      return value === undefined ? undefined : { written, value, reader: PARSED_COMMAND_READER };
+      if (name === undefined || value === undefined) {
+        return undefined;
+      }
+      const isOpen = lookupAt(reading, offset)(name).some(isOpenChain);
+      return { written, value, reader: PARSED_COMMAND_READER, isOpen };
     },
     valueAt: (written, offset) => {
       const name = referencedName(written);
@@ -157,7 +162,7 @@ export function makefileVariables(reading: MakeReading): FileVariables {
   const writtenOf = (word: ShellWord) => text.slice(word.start, word.end);
   return {
     programAt: (program) => words.programOf(writtenOf(program), program.start),
-    referenceAt: (word) => words.referenceOf(writtenOf(word)),
+    referenceAt: (word) => words.referenceOf(writtenOf(word), word.start),
   };
 }
 

@@ -58,9 +58,11 @@ export interface VariableReference {
   readonly value: string;
   readonly reader: CommandReader;
   /**
-   * Whether the run may give the variable other text than `value`: a workflow expression in it
-   * reads an input, a matrix or a secret, whose value `value` holds only as a default or not at
-   * all. Such a value may hold old flags (shell-policy/unknown-flag-words.ts).
+   * Whether the run may give the variable other text than `value` (open): a workflow expression
+   * in it reads an input, a matrix or a secret, whose value `value` holds only as a default or
+   * not at all; a Makefile value keeps one from the environment (`?=`), a caller's command line
+   * or a computed part (make-chains.ts `isOpenChain`). Such a value may hold old flags, which
+   * the policy decides in one place (shell-policy/unknown-flag-words.ts).
    */
   readonly isOpen?: boolean;
 }

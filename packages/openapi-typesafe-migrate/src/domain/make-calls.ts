@@ -32,6 +32,8 @@ export interface CalledMakefiles extends IncludedFiles {
    * from the command line, or undefined when the project has no file there.
    */
   readonly replacedNames: (path: string) => ReadonlySet<string> | undefined;
+  /** The names that recipes of the project set on the command line of a make that reads it. */
+  readonly commandLineNames: (path: string) => ReadonlySet<string>;
   /**
    * The Makefiles that make runs and that read the file at a project path: the file itself when
    * make runs it, and those that include it, however deep. Empty when no Makefile includes it.
@@ -52,6 +54,7 @@ export interface CalledMakefiles extends IncludedFiles {
 
 export const NO_CALLED_MAKEFILES: CalledMakefiles = {
   replacedNames: () => undefined,
+  commandLineNames: () => new Set(),
   includedText: () => undefined,
   folderEntries: () => undefined,
   isListed: () => false,
@@ -131,6 +134,21 @@ const joinedPath = (folder: string, name: string): string =>
  * file of the project (a computed or absolute path, or a file the project does not have).
  */
 function calledReplacements(file: string, options: CallOptions, called: CalledMakefiles) {
+  const paths = calledPaths(file, options, (path) => called.replacedNames(path) !== undefined);
+  return paths === undefined
+    ? undefined
+    : new Set(paths.flatMap((path) => [...(called.replacedNames(path) ?? [])]));
+}
+
+/**
+ * The project paths of the Makefiles that a call reads, or undefined when one of them is not a
+ * Makefile of the project (`isMakefile`): the first default name in its folder, or each `-f`.
+ */
+function calledPaths(
+  file: string,
+  options: CallOptions,
+  isMakefile: (path: string) => boolean,
+): string[] | undefined {
   let folder: string | undefined = file.split(SEPARATOR).slice(0, -1).join(SEPARATOR);
   for (const reference of options.folders) {
     folder = placed(folder, reference);
@@ -140,14 +158,39 @@ function calledReplacements(file: string, options: CallOptions, called: CalledMa
   }
   const inFolder = folder;
   if (options.files.length === 0) {
-    const found = DEFAULT_MAKEFILES.map((name) => called.replacedNames(joinedPath(inFolder, name)));
-    return found.find((names) => names !== undefined);
+    const found = DEFAULT_MAKEFILES.map((name) => joinedPath(inFolder, name)).find(isMakefile);
+    return found === undefined ? undefined : [found];
   }
   const named = options.files.map((reference) => placed(inFolder, reference));
-  const found = named.map((path) => (path === undefined ? undefined : called.replacedNames(path)));
-  return found.every((names) => names !== undefined)
-    ? new Set(found.flatMap((names) => [...(names ?? [])]))
+  return named.every((path) => path !== undefined && isMakefile(path))
+    ? (named as string[])
     : undefined;
+}
+
+/**
+ * The names that the recipe commands of the Makefile at `file` set on the command line of a
+ * sub-make (`$(MAKE) -C api gen FLAGS=-it`), by the project path of each Makefile it reads.
+ * Make gives such a value in place of the called file's plain assignments of the name.
+ */
+export function calledCommandLineNames(
+  commands: readonly ShellCommand[],
+  text: string,
+  file: string,
+  isMakefile: (path: string) => boolean,
+): Map<string, Set<string>> {
+  const found = new Map<string, Set<string>>();
+  for (const command of commands) {
+    const words = withoutRecipePrefix(command);
+    const start = makeArgumentsStart(words, text);
+    const names = start === undefined ? [] : argumentAssignments(words).map(({ name }) => name);
+    const paths =
+      names.length === 0 ? [] : calledPaths(file, callOptions(words, start ?? 0), isMakefile);
+    for (const path of paths ?? []) {
+      const named = found.get(path) ?? new Set<string>();
+      found.set(path, new Set([...named, ...names]));
+    }
+  }
+  return found;
 }
 
 /** The commands of an assignment's value, each word where the Source writes it. */

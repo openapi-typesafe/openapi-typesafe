@@ -1,4 +1,5 @@
 import type { IgnoredSource } from "../domain/ignored-sources.js";
+import { commandLineNamesByFile } from "../domain/make-call-names.js";
 import type { CalledMakefiles } from "../domain/make-calls.js";
 import {
   folderOf,
@@ -224,6 +225,14 @@ function laterJoinedSources(context: ReadContext) {
   };
 }
 
+const NO_NAMES: ReadonlySet<string> = new Set();
+
+/** A Makefile with its joined source, or nothing when it was not read. */
+function sourceEntry(path: string, sourceOf: (path: string) => MakefileSource | undefined) {
+  const source = sourceOf(path);
+  return source === undefined ? [] : [[path, source] as const];
+}
+
 /** The Makefiles of `paths`, by path, with the names they replace and the files they include. */
 export async function planCalledMakefiles(
   paths: readonly string[],
@@ -243,8 +252,13 @@ export async function planCalledMakefiles(
   const { reached, ignored, included, unreadIncludes } = await readMakefiles(paths, context);
   const readers = readersByFile(reached, included);
   const joinedSource = laterJoinedSources(context);
+  const callNames = commandLineNamesByFile(
+    [...reached.keys()].flatMap((path) => sourceEntry(path, joinedSource)),
+    (path) => isMakefilePath(path) && joinedSource(path) !== undefined,
+  );
   return {
     replacedNames: replacedNamesOf(joinedSource),
+    commandLineNames: (path) => callNames.get(path) ?? NO_NAMES,
     includedText: (path) => context.texts.get(path),
     folderEntries: (folder) => context.folders.get(folder),
     isListed: (one) => context.project.has(one),
