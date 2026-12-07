@@ -9,12 +9,13 @@ import {
   RUN,
   through,
 } from "./data-destinations.js";
-import { type ConsumerKind, consumerKind, inputHoles, processParts } from "./data-sinks.js";
+import { type ConsumerKind, consumerKind, inputHoles } from "./data-sinks.js";
 import { pipeDestinations, pipelineEnd } from "./data-texts.js";
 import { type Descriptors, redirected } from "./descriptors.js";
 import type { Found, Reading } from "./found-invocations.js";
 import type { NestedScript } from "./nested-scripts.js";
 import { bridgedWord } from "./script-text.js";
+import { processParts } from "./second-shells.js";
 
 /**
  * Where the commands that a reading visits send their output and their error (ADR-048, the

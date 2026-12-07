@@ -3,7 +3,7 @@ import type { LexedWord, WordPart } from "../shell-lexer/word-parts.js";
 import type { Redirect } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
-import { passesInput, programName, readsScriptInput } from "./second-shells.js";
+import { passesInput, processParts, programName, readsScriptInput } from "./second-shells.js";
 
 /**
  * Where data may go that the tool does not follow (ADR-048, the safe fallback of the second
@@ -109,12 +109,6 @@ export function catFiles(words: ShellCommand): string[] {
   }
   const options = words.slice(program.index + 1).map((word) => word.value);
   return options.filter((word) => !isInputWord(word));
-}
-
-/** The process substitutions that a word is (`<(…)`), as data the command reads. */
-export function processParts(parts: readonly WordPart[]): Span[] {
-  const [part, ...rest] = parts;
-  return part?.kind === "subst" && part.isProcess && rest.length === 0 ? [part.span] : [];
 }
 
 /** The substitutions of a here-string, in double quotes too. */

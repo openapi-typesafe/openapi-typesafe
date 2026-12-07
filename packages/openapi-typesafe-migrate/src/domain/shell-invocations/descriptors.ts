@@ -1,6 +1,6 @@
 import type { Redirect } from "../shell-parser/shell-ast.js";
 import { type Destination, fileKey, NONE, RUN } from "./data-destinations.js";
-import { processParts } from "./data-sinks.js";
+import { processParts } from "./second-shells.js";
 
 /**
  * Where a command's output and its error go (ADR-048, the second-shell fallback): a small table

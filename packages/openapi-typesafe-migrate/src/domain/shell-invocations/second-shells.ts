@@ -1,4 +1,5 @@
 import { commandRoles } from "../command-roles.js";
+import type { WordPart } from "../shell-lexer/word-parts.js";
 import type { SimpleCommand } from "../shell-parser/shell-ast.js";
 import { SHELLS } from "../shell-scripts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
@@ -31,6 +32,12 @@ const STDIN_WORD = "-";
 const SOURCES: ReadonlySet<string> = new Set(["source", "."]);
 /** The files that are a program's input. */
 const INPUT_FILES: ReadonlySet<string> = new Set(["/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"]);
+
+/** The process substitution that a word is as a whole (`<(…)`), or nothing. */
+export function processParts(parts: readonly WordPart[]): Span[] {
+  const [part, ...rest] = parts;
+  return part?.kind === "subst" && part.isProcess && rest.length === 0 ? [part.span] : [];
+}
 
 /** The name of the program of a command after its launchers (`sh` of `sudo /bin/sh`). */
 export function programName(words: ShellCommand): { name: string; index: number } | undefined {
@@ -101,19 +108,14 @@ function scriptFileHoles(command: SimpleCommand, words: ShellCommand): Span[] {
   }
   // After `-c` the first word is a command line, whose substitutions are run holes already.
   const file = words.slice(program.index + 1).findIndex((word) => !OPTION_RE.test(word.value));
-  const [part, ...rest] = command.words[program.index + 1 + file]?.parts ?? [];
-  return file >= 0 && part?.kind === "subst" && part.isProcess && rest.length === 0
-    ? [part.span]
-    : [];
+  return file >= 0 ? processParts(command.words[program.index + 1 + file]?.parts ?? []) : [];
 }
 
 /** The process substitutions read as input. */
 function redirectHoles(command: SimpleCommand): Span[] {
-  return command.redirects.flatMap((redirect) => {
-    const [part, ...rest] = redirect.target.parts;
-    const isProcess = part?.kind === "subst" && part.isProcess && rest.length === 0;
-    return redirect.operator === INPUT && isProcess ? [part.span] : [];
-  });
+  return command.redirects.flatMap((redirect) =>
+    redirect.operator === INPUT ? processParts(redirect.target.parts) : [],
+  );
 }
 
 /**
