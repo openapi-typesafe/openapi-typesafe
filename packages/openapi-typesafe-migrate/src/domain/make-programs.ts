@@ -29,8 +29,7 @@ const VARIABLE_REFERENCE_RE =
 const RECIPE_PREFIX_RE = /^[@+-]+/;
 
 /** A word of a recipe line without the prefix characters that make reads (above). */
-export const withoutPrefixCharacters = (written: string): string =>
-  written.replace(RECIPE_PREFIX_RE, "");
+const withoutPrefixCharacters = (written: string): string => written.replace(RECIPE_PREFIX_RE, "");
 /** A make expansion at the start of a word: a reference or a function call such as `$(or …)`. */
 const COMPUTED_RE = /^\$[({]/;
 /** The operators that expand their value where make reads the assignment. */

@@ -4,7 +4,7 @@ import { commandRoles } from "./command-roles.js";
 import { runsGenerator, withoutRecipePrefix } from "./file-variables.js";
 import type { IgnoredSource } from "./ignored-sources.js";
 import type { IncludedFiles, MakefileSource } from "./make-includes.js";
-import { referencedName, withoutPrefixCharacters } from "./make-programs.js";
+import { referencedName } from "./make-programs.js";
 import { projectPathFrom } from "./relative-references.js";
 import {
   argumentAssignments,
@@ -183,7 +183,7 @@ function makeArgumentsStart(words: ShellCommand, text: string): number | undefin
   if (program === undefined || word === undefined) {
     return undefined;
   }
-  const written = withoutPrefixCharacters(text.slice(word.start, word.end));
+  const written = text.slice(word.start, word.end);
   const isMake =
     referencedName(written) === MAKE_VARIABLE ||
     MAKE_PROGRAMS.has(written.split(SEPARATOR).at(-1) ?? "");
