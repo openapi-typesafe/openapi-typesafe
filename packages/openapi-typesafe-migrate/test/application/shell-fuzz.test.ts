@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import { bash5For, type Skipper } from "../support/bash-oracle.js";
 import { makeFor } from "../support/gnu-make.js";
 import { FUZZ_KINDS, type FuzzCase, fuzzCases } from "../support/shell-fuzz.js";
-import { brokenProperties, oraclePrograms } from "../support/shell-fuzz-oracle.js";
-import { toolResult } from "../support/shell-fuzz-tool.js";
+import { oraclePrograms } from "../support/shell-fuzz-oracle.js";
+import { checkedProperties, toolResult } from "../support/shell-fuzz-tool.js";
 
 /**
  * The seeded run of the differential fuzz of shell-fuzz.ts, small enough for every test run;
@@ -37,7 +37,7 @@ describe("the readers against bash and GNU make", () => {
         const programs = oraclePrograms(fuzz, oracleFor(fuzz, context));
         if (programs !== undefined) {
           readCount++;
-          const found = brokenProperties(fuzz, programs, await toolResult(fuzz));
+          const found = checkedProperties(fuzz, programs, await toolResult(fuzz));
           broken.push(...found.map((problem) => `${problem}\n${fuzz.text}`));
         }
       }

@@ -59,6 +59,11 @@ const RENAMED: readonly (readonly [string, string])[] = [
   ],
   // Make reads `@`, `-` and `+` at the start of the pasted line too (make-programs.ts).
   ["a silent prefix", "GEN = npx openapi-typescript\nX = @$(GEN) a.yaml -it\ngen:\n\t$(X)\n"],
+  // Make reads the prefix of each line that a value of many lines pastes into the recipe.
+  [
+    "a define of two prefixed lines",
+    "define GEN\n@echo a\n@npx openapi-typescript a.yaml -it\nendef\ngen:\n\t$(GEN)\n",
+  ],
   ["a prefix before the program", "GEN = @npx openapi-typescript\ngen:\n\t$(GEN) a.yaml -it\n"],
   ["an ignore prefix", "GEN = npx openapi-typescript\nX = -$(GEN) a.yaml\ngen:\n\t$(X) -it\n"],
   [
@@ -70,6 +75,8 @@ const RENAMED: readonly (readonly [string, string])[] = [
 // Each value ends the generator's command before the line goes on: make passes `-it` to another
 // command (or to none), so it stays.
 const KEPT: readonly (readonly [string, string])[] = [
+  // `@` after `&&` is no prefix: the shell runs `@npx`, which is not found.
+  ["a prefix in mid-line", "GEN = cd . && @npx openapi-typescript\ngen:\n\t$(GEN) a.yaml -it\n"],
   ["a trailing ;", "GEN = npx openapi-typescript a.yaml;\ngen:\n\t$(GEN) -it\n"],
   ["a trailing &", "GEN = npx openapi-typescript a.yaml &\ngen:\n\t$(GEN) -it\n"],
   ["an escaped #, a comment", "GEN = cd . ; npx openapi-typescript \\# x\ngen:\n\t$(GEN) a -it\n"],
@@ -104,14 +111,18 @@ describe.skipIf(MAKE === undefined)("migrateProject and a value that writes shel
     expect(after.stdout.replaceAll("openapi-typesafe", "openapi-typescript")).toBe(before.stdout);
   });
 
-  it("migrateProject names a word that a value and the line write together by its pieces", async () => {
+  // The renames of one invocation are atomic (atomic-renames.ts): the name has no one place to
+  // edit, so its flag is kept too, and the old generator never gets `--immutable`.
+  it("migrateProject names a word that a value and the line write together by its pieces, and keeps its flag", async () => {
     const text = "GEN = cd . ; npx open\ngen:\n\t$(GEN)api-typescript a.yaml -it\n";
 
     const before = makeArguments(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
     const migrated = await migratedMakefile({ Makefile: text }, {});
+    const after = makeArguments(MAKE ?? "", { files: { Makefile: migrated.text }, goal: "gen" });
 
     expect(before.stdout).toContain(OLD_RUN);
-    expect(migrated.text).toBe(text.replace("-it", "--immutable"));
+    expect(after.stdout).toBe(before.stdout);
+    expect(migrated.text).toBe(text);
     expect(migrated.steps).toEqual([
       {
         kind: "old-name-in-command",
@@ -121,6 +132,7 @@ describe.skipIf(MAKE === undefined)("migrateProject and a value that writes shel
           { text: "open", location: "Makefile:1" },
           { text: "api-typescript", location: "Makefile:3" },
         ],
+        keptFlags: ["-it"],
       },
     ]);
   });

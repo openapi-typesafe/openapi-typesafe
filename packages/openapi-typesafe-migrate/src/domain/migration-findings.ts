@@ -87,7 +87,10 @@ export type Change =
   | { readonly kind: "transform-rewritten"; readonly line: number }
   | { readonly kind: "declaration-removed"; readonly line: number; readonly name: string };
 
-/** An old package name the tool does not migrate: in a command, or in an ignored file. */
+/**
+ * An old package name the tool does not migrate: in a command (with `keptFlags`, the old flags
+ * after it kept with it, so the old program gets no new flag), or in an ignored file.
+ */
 type OldNameStepKind = "old-name-in-command" | "ignored-file-names-package";
 
 export type ManualStep =
@@ -160,6 +163,7 @@ export type ManualStep =
       readonly location: string;
       readonly word: string;
       readonly pieces?: readonly WrittenPiece[];
+      readonly keptFlags?: readonly string[];
     }
   /** An old flag of the generator whose characters quotes split where it is written. */
   | {

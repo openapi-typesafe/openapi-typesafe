@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { bash5For } from "../support/bash-oracle.js";
 import { caseFile, type FuzzKind } from "../support/shell-fuzz.js";
-import { brokenProperties, oraclePrograms } from "../support/shell-fuzz-oracle.js";
-import { decisionOf, toolResult } from "../support/shell-fuzz-tool.js";
+import { oraclePrograms } from "../support/shell-fuzz-oracle.js";
+import { checkedProperties, decisionOf, toolResult } from "../support/shell-fuzz-tool.js";
 
 /**
  * Fuzz seed 2027, ci kind (step 3, review round 4): an array list that never closes (`A=(x`)
@@ -38,7 +38,7 @@ describe("an array list that never closes, with an operator on a later line", ()
       const tool = await toolResult(fuzz);
 
       expect(programs).toBeDefined();
-      expect(brokenProperties(fuzz, programs ?? [], tool)).toEqual([]);
+      expect(checkedProperties(fuzz, programs ?? [], tool)).toEqual([]);
       expect(decisionOf(tool)).toBe(decision);
     },
   );

@@ -4,8 +4,8 @@ import { explainCheckedChange } from "../support/checked-changes.js";
 import { makeFor } from "../support/gnu-make.js";
 import { UNREADABLE_YAML_RULE } from "../support/intended-differences.js";
 import { FUZZ_KINDS, type FuzzKind, fuzzCases } from "../support/shell-fuzz.js";
-import { brokenProperties, oraclePrograms } from "../support/shell-fuzz-oracle.js";
-import { decisionOf, toolResult } from "../support/shell-fuzz-tool.js";
+import { oraclePrograms } from "../support/shell-fuzz-oracle.js";
+import { checkedProperties, decisionOf, toolResult } from "../support/shell-fuzz-tool.js";
 
 /**
  * The fuzz cases of the step 5 gate against rc.16 (seeds 19, 1414, 4444 and 5555, 60 cases a
@@ -47,7 +47,7 @@ describe("the fuzz cases of the step 5 gate", () => {
 
       const programs = oraclePrograms(fuzz, oracle) ?? [];
 
-      expect([decisionOf(tool), brokenProperties(fuzz, programs, tool)]).toEqual([now, []]);
+      expect([decisionOf(tool), checkedProperties(fuzz, programs, tool)]).toEqual([now, []]);
     },
   );
 

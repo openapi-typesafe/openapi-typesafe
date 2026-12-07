@@ -17,6 +17,9 @@ const NOT_ONLY_GENERATOR_NOTE =
 const OLD_NAME_IN_COMMAND_NOTE =
   "names an old package where the tool cannot tell what runs it (a script name, an argument of " +
   "a program it does not know), so it was kept: migrate it by hand";
+const KEPT_FLAGS_NOTE =
+  "the flags after it were kept with it, so the old program gets no new flag: " +
+  "with the name, rename";
 const IGNORED_FILE_NOTE =
   "a Makefile includes this file, which the project does not list (git ignores it), so the tool " +
   "did not migrate it or use the values it sets, and kept the flags after a variable it may " +
@@ -73,6 +76,14 @@ function pinnedPackageMessage(step: Extract<ManualStep, { kind: "pinned-package"
 const flagRenames = (flags: readonly string[]): string =>
   flags.map((flag) => `${flag} to ${FLAG_RENAMES.get(flag) ?? flag}`).join(", ");
 
+/** Why an old name was kept, and the flags kept with it. */
+const oldNameNote = (step: { keptFlags?: readonly string[] }): string =>
+  `${OLD_NAME_IN_COMMAND_NOTE}${keptFlagsNote(step)}`;
+
+/** The flags kept with an old name, so the old generator gets no new flag. */
+const keptFlagsNote = ({ keptFlags }: { keptFlags?: readonly string[] }): string =>
+  keptFlags === undefined ? "" : `; ${KEPT_FLAGS_NOTE} ${flagRenames(keptFlags)}`;
+
 function containerNotKnownMessage(
   step: Extract<ManualStep, { kind: "container-not-known" }>,
 ): string {
@@ -128,7 +139,7 @@ function oldNameStepMessage(
     case "old-package-file":
       return `${step.location}: ${step.path} ${OLD_FILE_NOTE}`;
     case "old-name-in-command":
-      return `${step.location}: ${namedWord(step)} ${OLD_NAME_IN_COMMAND_NOTE}`;
+      return `${step.location}: ${namedWord(step)} ${oldNameNote(step)}`;
     case "ignored-file-names-package":
       return `${step.location}: names "${step.word}"; ${IGNORED_FILE_NOTE}`;
     default:

@@ -1,8 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { caseKey, KIND_COUNTS, oracleCodeHash, recordedAnswers } from "./oracle-answers.js";
 import { type FuzzKind, fuzzCases } from "./shell-fuzz.js";
-import { brokenProperties } from "./shell-fuzz-oracle.js";
-import { toolResult } from "./shell-fuzz-tool.js";
+import { checkedProperties, toolResult } from "./shell-fuzz-tool.js";
 
 /**
  * The seed gate of ADR-048, which took the place of the shadow gates of steps 2 and 4 when step 4
@@ -37,7 +36,7 @@ export function seedGate(kind: FuzzKind, seed: number): void {
           unrecorded.push(index);
         } else if (programs !== null) {
           readCount++;
-          const found = brokenProperties(fuzz, programs, await toolResult(fuzz));
+          const found = checkedProperties(fuzz, programs, await toolResult(fuzz));
           broken.push(...found.map((problem) => `${seed}#${index} ${problem}\n${fuzz.text}`));
         }
       }

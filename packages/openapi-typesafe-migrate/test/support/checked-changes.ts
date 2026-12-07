@@ -1,12 +1,7 @@
 import { type DecisionChange, explainDecisionChange } from "./intended-differences.js";
 import type { FuzzCase } from "./shell-fuzz.js";
-import {
-  brokenProperties,
-  type Oracle,
-  oraclePrograms,
-  type ToolResult,
-} from "./shell-fuzz-oracle.js";
-import { toolResult } from "./shell-fuzz-tool.js";
+import { type Oracle, oraclePrograms, type ToolResult } from "./shell-fuzz-oracle.js";
+import { checkedProperties, toolResult } from "./shell-fuzz-tool.js";
 
 /**
  * A decision rule says why the tip decides a file differently from rc.16, but only an oracle
@@ -35,7 +30,7 @@ export async function oracleLabels({ fuzz, oracle, tool }: OracleCheck): Promise
   if (programs === undefined) {
     return [];
   }
-  const broken = brokenProperties(fuzz, programs, tool ?? (await toolResult(fuzz)));
+  const broken = checkedProperties(fuzz, programs, tool ?? (await toolResult(fuzz)));
   return broken.map((problem) => `${ORACLE_REJECTS}: ${problem}`);
 }
 

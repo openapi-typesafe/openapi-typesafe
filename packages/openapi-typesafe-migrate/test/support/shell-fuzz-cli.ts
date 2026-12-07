@@ -7,8 +7,8 @@ import { BASH5 } from "./bash-oracle.js";
 import { explainCheckedChange } from "./checked-changes.js";
 import { MAKE } from "./gnu-make.js";
 import { FUZZ_KINDS, type FuzzCase, fuzzCases } from "./shell-fuzz.js";
-import { brokenProperties, oraclePrograms, type ToolResult } from "./shell-fuzz-oracle.js";
-import { decisionOf as decision, toolResult } from "./shell-fuzz-tool.js";
+import { oraclePrograms, type ToolResult } from "./shell-fuzz-oracle.js";
+import { checkedProperties, decisionOf as decision, toolResult } from "./shell-fuzz-tool.js";
 
 /**
  * The long run of the differential fuzz (shell-fuzz.ts), for a local check: more cases than the
@@ -104,7 +104,7 @@ for (const [index, kind] of FUZZ_KINDS.entries()) {
       unread.set(kind, (unread.get(kind) ?? 0) + 1);
       continue;
     }
-    for (const problem of brokenProperties(fuzz, programs, tool)) {
+    for (const problem of checkedProperties(fuzz, programs, tool)) {
       broken.push(`${kind}: ${problem}\n${fuzz.text}`);
     }
     if (values.baseline !== undefined) {

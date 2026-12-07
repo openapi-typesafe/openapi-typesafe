@@ -6,7 +6,6 @@ import {
   programArgumentFindings,
   programPlace,
 } from "../argument-findings.js";
-import { assertNever } from "../assert-never.js";
 import {
   inlineCodeFindings,
   packageFindings,
@@ -16,8 +15,7 @@ import {
 import { commandRoles, type PackageWord } from "../command-roles.js";
 import { type FileVariables, NO_VARIABLES, type VariableProgramUse } from "../file-variables.js";
 import { inlineCode } from "../inline-code.js";
-import type { ManualStep } from "../migration-findings.js";
-import { MIGRATED_GENERATOR_COMMAND, namesOriginalPackage } from "../package-names.js";
+import { namesOriginalPackage } from "../package-names.js";
 import { argumentAssignments, holdsCommandLine, shellAssignments } from "../shell-assignments.js";
 import type { InvocationReads } from "../shell-invocations/data-flow.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
@@ -31,14 +29,15 @@ import {
 } from "../shell-variables.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
+import { atomicProgramFindings, type IsWrittenAsIs, WRITTEN_AS_IS } from "./atomic-renames.js";
 import {
   type Decision,
   decide,
   decideValue,
   mayBeGeneratorWithValues,
   type PolicyWord,
-  type StepKind,
 } from "./decide.js";
+import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import { sourceNamedFinding } from "./step-words.js";
 import { dataFindings, unreadFindings, withoutWrittenEdits } from "./unread-findings.js";
@@ -51,38 +50,6 @@ import { anchoredFindings, freshFindings, writerFindings } from "./written-findi
  * install and the flags after the generator are found by their roles, and text that is not read
  * gets a step where it names an original package.
  */
-
-const OLD_NAME_STEP: Decision = { kind: "step", step: "old-name-in-command" };
-
-/** The finding of a decision on a word. */
-function decisionFinding(decision: Decision, word: ShellWord, locate: Locate): Finding[] {
-  const offset = word.start;
-  const location = locate(offset);
-  if (decision.kind === "rename") {
-    const edit = { ...decision.span, text: MIGRATED_GENERATOR_COMMAND };
-    return [{ offset, edit, change: { kind: "command-renamed", location } }];
-  }
-  if (decision.kind === "ignore") {
-    return [];
-  }
-  // A step names the word by the Source from its first character to its last (ADR-048).
-  const wordSpan = { start: word.start, end: word.end };
-  return [{ offset, manualStep: stepOf(decision.step, location, word), wordSpan }];
-}
-
-/** The manual step of a step decision on a word. */
-function stepOf(step: StepKind, location: string, word: ShellWord): ManualStep {
-  switch (step) {
-    case "versioned-command":
-      return { kind: step, location };
-    case "old-package-file":
-      return { kind: step, location, path: word.raw };
-    case "old-name-in-command":
-      return { kind: step, location, word: word.raw };
-    default:
-      return assertNever(step);
-  }
-}
 
 const policyWord = (invocation: Invocation, index: number): PolicyWord => ({
   script: invocation.script,
@@ -113,8 +80,18 @@ function composedDecision(policy: PolicyWord, variables: FileVariables): Decisio
   return mayBeGeneratorWithValues(policy, expansionValue) ? OLD_NAME_STEP : decision;
 }
 
-/** The findings of the program of a command and of the flags after it. */
-function programFindings(invocation: Invocation, locate: Locate, variables: FileVariables) {
+/** What the findings of a command are read with: places, variables, and the Source's pieces. */
+interface CommandContext {
+  readonly locate: Locate;
+  readonly variables: FileVariables;
+  readonly isWrittenAsIs: IsWrittenAsIs;
+}
+
+/** The findings of the program of a command and of the flags after it, atomic. */
+function programFindings(
+  invocation: Invocation,
+  { locate, variables, isWrittenAsIs }: CommandContext,
+) {
   const { words } = invocation;
   const index = commandRoles(words).program;
   const code = inlineCode(words);
@@ -133,7 +110,7 @@ function programFindings(invocation: Invocation, locate: Locate, variables: File
   const holeStep = isHoleStep ? decisionFinding(OLD_NAME_STEP, program, locate) : [];
   const place = programPlace(program, variable);
   const flags = programArgumentFindings(words.slice(index + 1), place, locate, variables);
-  return [...found, ...holeStep, ...flags];
+  return atomicProgramFindings([...found, ...holeStep], flags, isWrittenAsIs);
 }
 
 /** The words that no role reads and that the policy still decides on, with their decisions. */
@@ -178,11 +155,12 @@ function packageWordFindings(word: PackageWord, locate: Locate, variables: FileV
 }
 
 /** The findings of one simple command. */
-function invocationFindings(invocation: Invocation, locate: Locate, variables: FileVariables) {
+function invocationFindings(invocation: Invocation, context: CommandContext) {
+  const { locate, variables } = context;
   const roles = commandRoles(invocation.words);
   const found = [
     ...roles.packages.flatMap((word) => packageWordFindings(word, locate, variables)),
-    ...programFindings(invocation, locate, variables),
+    ...programFindings(invocation, context),
   ];
   const handled = new Set(found.map((finding) => finding.offset));
   return [...found, ...otherWordFindings(invocation, handled, locate)];
@@ -210,6 +188,8 @@ export interface ScriptContext extends InvocationReads {
   readonly holes?: readonly Span[];
   readonly variables?: FileVariables;
   readonly appendedTo?: VariableProgramUse;
+  /** Whether the Source writes a span of the text as it is (atomic-renames.ts); all by default. */
+  readonly isWrittenAsIs?: IsWrittenAsIs;
 }
 
 /** The findings of a shell text, and the files that run once it has run. */
@@ -248,7 +228,11 @@ function commandFindings(
   return [
     ...invocations.flatMap((invocation) =>
       kept.has(invocation.words)
-        ? invocationFindings(invocation, locate, variables)
+        ? invocationFindings(invocation, {
+            locate,
+            variables,
+            isWrittenAsIs: context.isWrittenAsIs ?? WRITTEN_AS_IS,
+          })
         : otherWordFindings(invocation, flags, locate),
     ),
     ...appended,

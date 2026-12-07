@@ -151,6 +151,15 @@ function splitRename(finding: Finding, span: WordSpan): Finding {
   return { offset: span.start, manualStep, wordSpan: span };
 }
 
+/** Whether the Source writes the text of a span of a run as it is, in one piece. */
+function isWrittenAsIs(run: ShellRun, span: Span): boolean {
+  const placed = sourceSpan(run.map, span);
+  return (
+    placed !== undefined &&
+    run.source.slice(placed.start, placed.end) === run.text.slice(span.start, span.end)
+  );
+}
+
 /**
  * A finding of a derived text, placed in the Source. An edit is made only where the Source
  * writes the replaced text as it is, in one piece; else it is a step.
@@ -164,10 +173,7 @@ function placedFinding(finding: Finding, run: ShellRun): Finding {
     return placed === undefined ? { ...finding, offset } : { ...finding, offset, wordSpan: placed };
   }
   const span = sourceSpan(map, edit);
-  const isAsWritten =
-    span !== undefined &&
-    run.source.slice(span.start, span.end) === run.text.slice(edit.start, edit.end);
-  return isAsWritten
+  return span !== undefined && isWrittenAsIs(run, edit)
     ? { ...finding, offset, edit: { ...span, text: edit.text } }
     : splitRename(finding, placedWordSpan(run, edit));
 }
@@ -190,6 +196,7 @@ function runReading(run: ShellRun, read: EmbeddedRead, locate: Locate, later: Sh
     holes: run.holes,
     isRunLater,
     flows: run.flows,
+    isWrittenAsIs: (span: Span) => isWrittenAsIs(run, span),
   };
   const { findings, runFiles } = scriptReading(run.text, at, context);
   const placed = findings.map((finding) =>
