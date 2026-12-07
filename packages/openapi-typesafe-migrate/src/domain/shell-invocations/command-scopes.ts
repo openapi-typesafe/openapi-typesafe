@@ -12,8 +12,10 @@ import type { Span } from "../source/span.js";
  * - `loop`: the condition or body of a loop: it may run again, so a set later in it may reach a
  *   use before it, up to `end`.
  * - `subshell`: `( … )`, a part of a pipeline, `$(…)`: its sets stay in it.
- * - `shell`: a second shell's script (`sh -c`, a script a shell reads from a pipe): its sets
- *   stay in it, and it starts with the exported variables only.
+ * - `shell`: a second shell's script (`sh -c '…'`, a here-document a shell runs): its sets
+ *   stay in it. A name its command gives it (`FLAGS=x sh -c …`) has that value there; any
+ *   other has the value it has where the shell starts, or none: bash passes a name on when it
+ *   is exported or came from the environment, and an assignment changes what it passes.
  * - `function`: a function's body, which runs where the function is called, with what holds
  *   there; its sets reach the callers' uses after the call.
  *
@@ -21,7 +23,13 @@ import type { Span } from "../source/span.js";
  */
 export type CommandScope =
   | { readonly kind: "script" }
-  | { readonly kind: "branch" | "subshell" | "shell"; readonly parent: CommandScope }
+  | { readonly kind: "branch" | "subshell"; readonly parent: CommandScope }
+  | {
+      readonly kind: "shell";
+      readonly parent: CommandScope;
+      /** The names the command gives the shell, each with the offset of its assignment. */
+      readonly environment: ShellEnvironment;
+    }
   | { readonly kind: "loop"; readonly parent: CommandScope; readonly end: number }
   | {
       readonly kind: "function";
@@ -30,6 +38,13 @@ export type CommandScope =
       /** The body in the Source. */
       readonly span: Span;
     };
+
+/**
+ * The names a command gives a second shell it starts (`FLAGS=x sh -c …`, `env FLAGS=x sh`),
+ * each with the offset of the assignment that gives its value, or undefined for an append,
+ * whose value the tool does not read there.
+ */
+export type ShellEnvironment = ReadonlyMap<string, number | undefined>;
 
 /** The scope that holds a scope, or none for a script's own. */
 export const parentOf = (scope: CommandScope): CommandScope | undefined =>
@@ -41,6 +56,15 @@ export const parentOf = (scope: CommandScope): CommandScope | undefined =>
  */
 export interface LoopVariable {
   readonly name: string;
+  readonly offset: number;
+  readonly scope: CommandScope;
+}
+
+/**
+ * A hole of a second shell's text that the shell around it fills before that shell starts
+ * (`sh -c "… $FLAGS"`, an unquoted here-document): its value is read in the outer scope.
+ */
+export interface HoleScope {
   readonly offset: number;
   readonly scope: CommandScope;
 }

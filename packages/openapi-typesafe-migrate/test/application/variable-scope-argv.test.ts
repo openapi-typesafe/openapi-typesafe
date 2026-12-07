@@ -6,8 +6,11 @@ import { argvRunner, renamedArgument, type ShellRun } from "../support/shell-arg
 /**
  * A set reaches a use when it runs on every path from the start of the use's own scope (a
  * function body, a subshell, a part of a pipe, a branch, a loop body, a second shell's script)
- * to the use, or reaches that scope's start the same way (review round 5 of the simplification,
- * shell-policy/variable-reach.ts). Bash 5 runs each script with a `npx` that prints its argv,
+ * to the use, or reaches that scope's start the same way (review rounds 5 and 6 of the
+ * simplification, shell-policy/variable-reach.ts). A second shell gets the value a name has
+ * where it starts or none (bash passes a name the environment gave with the value it has now),
+ * and a hole of its text has the outer shell's value. Bash 5 runs each script with a `npx` that
+ * prints its argv,
  * in an environment and with parameters that give `$FLAGS` an old flag where the text does not
  * set it: where the tool renames, bash runs the renamed argv; where it blocks, bash gives the
  * generator the old flag.
@@ -93,6 +96,34 @@ const KNOWN: readonly ScriptCase[] = [
   {
     name: "an exported set that sh -c gets",
     text: `export FLAGS=--alphabetize\nsh -c '${USE} -it'\n`,
+  },
+  {
+    name: "a set that sh -c gets as it is or not at all",
+    text: `FLAGS=--alphabetize\nsh -c '${USE} -it'\n`,
+  },
+  {
+    name: "an exported old flag that unset empties before sh -c",
+    text: `export FLAGS=-it\nunset FLAGS\nsh -c '${USE} -it'\n`,
+  },
+  {
+    name: "an export that export -n ends before sh -c",
+    text: `export FLAGS=--alphabetize\nexport -n FLAGS\nsh -c '${USE} -it'\n`,
+  },
+  {
+    name: "a value that the command gives sh -c",
+    text: `FLAGS=--alphabetize sh -c '${USE} -it'\n`,
+  },
+  {
+    name: "a value that env gives sh -c",
+    text: `env FLAGS=--alphabetize sh -c '${USE} -it'\n`,
+  },
+  {
+    name: "a set in a quoted here-document that bash runs",
+    text: `FLAGS=-it\nbash <<'EOF'\nFLAGS=--alphabetize\n${USE} -it\nEOF\n`,
+  },
+  {
+    name: "a recursive function that sets no flags",
+    text: `FLAGS=--alphabetize\ngen() { [ "$1" ] || return; ${USE} -it; shift; gen "$@"; }\ngen a b\n`,
   },
 ];
 
@@ -195,13 +226,23 @@ const OPEN: readonly ScriptCase[] = [
     name: "an exported set that the environment of sh -c replaces",
     text: `export FLAGS=--alphabetize\nFLAGS=-it sh -c '${USE}'\n`,
   },
+  {
+    name: "a hole of an unquoted here-document that the outer shell fills",
+    text: `FLAGS=-it\nbash <<EOF\nFLAGS=--alphabetize\n${USE}\nEOF\n`,
+  },
+  {
+    name: "a hole of a double-quoted sh -c text that the outer shell fills",
+    text: `FLAGS=-it\nsh -c "FLAGS=--alphabetize; ${USE}"\n`,
+  },
+  {
+    name: "a recursive call after a set of the old flag",
+    text: `FLAGS=--alphabetize\ngen() { [ "$1" ] || return; ${USE}; FLAGS=-it; shift; gen "$@"; }\ngen a b\n`,
+  },
 ];
 
 /**
  * Uses the tool cannot prove safe, though these runs give no old flag: eval's text and the
- * name that `getopts` sets are code and input the tool does not follow, and a second shell
- * gets a parent's value only when the text exports it (bash exports a name that its own
- * environment gives, so these runs give `--alphabetize` or nothing).
+ * name that `getopts` sets are code and input the tool does not follow.
  */
 const UNPROVEN: readonly ScriptCase[] = [
   { name: "an eval of a set", text: `eval FLAGS=--alphabetize\n${USE}\n` },
@@ -209,7 +250,6 @@ const UNPROVEN: readonly ScriptCase[] = [
     name: "a getopts of the name",
     text: `FLAGS=--alphabetize\nwhile getopts f: FLAGS; do :; done\n${USE}\n`,
   },
-  { name: "a set that sh -c gets only if exported", text: `FLAGS=--alphabetize\nsh -c '${USE}'\n` },
 ];
 
 const blockedStep = ({ blocker }: ScriptCase) =>

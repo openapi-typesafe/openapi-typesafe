@@ -40,7 +40,12 @@ export type NestedScript =
       /** The lexed text whose index holds the part, when it is not the script's own. */
       readonly lexed?: LexedScript;
     }
-  | { readonly kind: "span"; readonly span: Span }
+  | {
+      readonly kind: "span";
+      readonly span: Span;
+      /** Whether a second shell runs the text (a quoted here-document): else it is a word's. */
+      readonly isShellScript?: boolean;
+    }
   | { readonly kind: "words"; readonly span: Span }
   | {
       readonly kind: "derived";
@@ -176,10 +181,11 @@ export function holdingWords(
   if (evaluated !== undefined) {
     return evaluated;
   }
-  const shell = shellScript(command);
-  const assignments = commandLineAssignments(command);
   // The shell runs a program word as the name of a program, however it is quoted.
   const program = commandRoles(command).program;
+  // `FLAGS=x sh -c …` and `env FLAGS=x sh -c …` start the shell as `sh -c …` does.
+  const shell = program === undefined ? undefined : shellScript(command.slice(program));
+  const assignments = commandLineAssignments(command);
   const isWritten = WRITERS.has(command[program ?? -1]?.value ?? "");
   return words.flatMap((word, index): HoldingWord[] => {
     const bridged = command[index] as ShellWord;

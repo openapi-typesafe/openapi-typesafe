@@ -35,6 +35,10 @@ export function argvRunner(bash: string, files: Readonly<Record<string, string>>
   chmodSync(stub, 0o755);
   symlinkSync(bash, join(folder, "bash"));
   symlinkSync(bash, join(folder, "sh"));
+  // `env NAME=value program …`, the one form the scripts use, without the host's `env`.
+  const env = join(folder, "env");
+  writeFileSync(env, `#!${bash}\nwhile [[ $1 == *=* ]]; do export "$1"; shift; done\nexec "$@"\n`);
+  chmodSync(env, 0o755);
   for (const [name, text] of Object.entries(files)) {
     writeFileSync(join(folder, name), text);
   }

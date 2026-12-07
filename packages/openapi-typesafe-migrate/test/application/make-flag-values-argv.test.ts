@@ -3,14 +3,17 @@ import { makeArguments, makeFor, migratedMakefile } from "../support/gnu-make.js
 import { renamedArgument } from "../support/shell-argv.js";
 
 /**
- * The flag values of Makefiles from review round 5 of the simplification, against GNU make: a
- * real run with stubs prints the argv the generator gets (`RUN npx [a.yaml] [-it]`). Where the
- * tool renames, make runs the renamed argv; where it blocks, the run gives the generator an old
- * flag, from the file's own text the tool cannot rename or from outside it.
+ * The flag values of Makefiles from review rounds 5 and 6 of the simplification, against GNU
+ * make: a real run with stubs prints the argv the generator gets (`RUN npx [a.yaml] [-it]`).
+ * Where the tool renames, make runs the renamed argv; where it blocks, the run gives the
+ * generator an old flag, from the file's own text the tool cannot rename or from outside it. A
+ * shell variable of a recipe (`$$FLAGS`) that the recipe does not set reads make's value as
+ * `$(FLAGS)` does: make exports it, or a value the environment gave, with the file's value.
  */
 
 const OLD_ARGUMENT = "[-it]";
 const GEN = "\tnpx openapi-typescript a.yaml $(FLAGS)\n";
+const SHELL_GEN = "\tnpx openapi-typescript a.yaml $$FLAGS -it\n";
 const EXTRA = { EXTRA: "-it" };
 const OUTSIDE = { FLAGS: "-it" };
 
@@ -43,6 +46,27 @@ const KNOWN: readonly MakeCase[] = [
       "api/Makefile": `FLAGS = --alphabetize\ngen:\n${GEN}`,
     },
     goal: "all",
+  },
+  {
+    name: "a plain set that the recipe's shell reads",
+    files: { Makefile: `FLAGS = --alphabetize\ngen:\n${SHELL_GEN}` },
+    environment: OUTSIDE,
+  },
+  {
+    name: "an exported set that the recipe's shell reads",
+    files: { Makefile: `export FLAGS = --alphabetize\ngen:\n${SHELL_GEN}` },
+  },
+  {
+    name: "an unexported set that the recipe's shell reads",
+    files: { Makefile: `export FLAGS = --alphabetize\nunexport FLAGS\ngen:\n${SHELL_GEN}` },
+    environment: OUTSIDE,
+  },
+  {
+    name: "an exported set that sh -c in a recipe reads",
+    files: {
+      Makefile:
+        "export FLAGS = --alphabetize\ngen:\n\tsh -c 'npx openapi-typescript a.yaml $$FLAGS -it'\n",
+    },
   },
 ];
 
@@ -119,17 +143,21 @@ const OPEN: readonly MakeCase[] = [
     },
     environment: OUTSIDE,
   },
-];
-
-/**
- * A shell variable that the recipe does not set: make exports its own value of a name that the
- * environment gives, so only make's command line (`make gen FLAGS=-it`) gives the old flag, a
- * run these tests do not make. The tool does not follow make's exports into the recipe's shell.
- */
-const UNPROVEN: readonly MakeCase[] = [
   {
-    name: "a shell variable the recipe does not set",
-    files: { Makefile: "FLAGS = --alphabetize\ngen:\n\tnpx openapi-typescript a.yaml $$FLAGS\n" },
+    name: "?= that the recipe's shell reads",
+    files: { Makefile: `FLAGS ?= --alphabetize\ngen:\n${SHELL_GEN}` },
+    environment: OUTSIDE,
+    blocker: "$$FLAGS",
+  },
+  {
+    name: "an exported old flag that the recipe's shell reads",
+    files: { Makefile: `export FLAGS = -it\ngen:\n${SHELL_GEN}` },
+    blocker: "$$FLAGS",
+  },
+  {
+    name: "a recipe's shell variable that the file does not set",
+    files: { Makefile: `gen:\n${SHELL_GEN}` },
+    environment: OUTSIDE,
     blocker: "$$FLAGS",
   },
 ];
@@ -161,7 +189,7 @@ describe("Makefile flag values, against GNU make", () => {
     expect(runOf(makeFor(context), project, project.files)).toContain(OLD_ARGUMENT);
   });
 
-  it.each([...OPEN, ...UNPROVEN])("$name blocks the rename with a step", async (project) => {
+  it.each(OPEN)("$name blocks the rename with a step", async (project) => {
     const migrated = await migratedMakefile(project.files, {});
 
     const file = project.file ?? "Makefile";

@@ -17,6 +17,9 @@ const UNSEEN_VALUE_NOTES: Readonly<Record<UnseenValue, string>> = {
   unknown: "",
   "make-command-line-or-environment":
     " (make may take its value from its command line or the environment)",
+  "npm-config-or-environment":
+    " (npm takes its value from the config of package.json, which npm config or the " +
+    "environment may replace)",
 };
 const UNSEEN_RENAME_NOTE =
   ", so the new generator could get one: rename the name together with the old flags it holds";

@@ -7,6 +7,7 @@ import {
 import type { FileVariables } from "../file-variables.js";
 import type { UnseenValue } from "../migration-findings.js";
 import { FLAG_RENAMES, GENERATOR_VALUE_OPTIONS } from "../package-names.js";
+import { expandedName } from "../reached-variables.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { writtenSpanOf } from "../word-places.js";
 
@@ -26,6 +27,8 @@ const VALUE_SEPARATOR = "=";
 
 /** An expansion in a variable's value: its text comes from elsewhere (`FLAGS="$1"`). */
 const EXPANSION_RE = /\$|\{\{/;
+/** The variables npm gives a script from the `config` of package.json (`config.flags`). */
+const NPM_CONFIG_PREFIX = "npm_package_config_";
 
 /**
  * Why a word's variable may hold flags the tool cannot see: the file gives it no value that the
@@ -41,7 +44,11 @@ function unseenValue(word: ShellWord, variables: FileVariables): UnseenValue | u
   }
   const isUnknown =
     reference === undefined || reference.isOpen === true || EXPANSION_RE.test(reference.value);
-  return isUnknown ? "unknown" : undefined;
+  if (!isUnknown) {
+    return undefined;
+  }
+  const isNpmConfig = expandedName(word.raw)?.startsWith(NPM_CONFIG_PREFIX) === true;
+  return isNpmConfig ? "npm-config-or-environment" : "unknown";
 }
 
 /**

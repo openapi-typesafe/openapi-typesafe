@@ -1,7 +1,9 @@
 import { commandRoles } from "../command-roles.js";
+import { ASSIGNMENT_RE, argumentAssignments, shellAssignments } from "../shell-assignments.js";
 import type { Command, CompoundCommand } from "../shell-parser/shell-ast.js";
+import { SHELLS } from "../shell-scripts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
-import type { CommandScope } from "./command-scopes.js";
+import type { CommandScope, ShellEnvironment } from "./command-scopes.js";
 import type { Found, Reading } from "./found-invocations.js";
 import type { NestedScript } from "./nested-scripts.js";
 import { functionBody } from "./reading-flow.js";
@@ -19,11 +21,40 @@ const scopeOf = (found: Found, reading: Reading): CommandScope => reading.scope 
 
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const EVAL = "eval";
+const PATH_SEPARATOR = "/";
 
-/** Whether a command is `eval`, whose text runs in the same shell. */
-export function isEvalCommand(words: ShellCommand): boolean {
+/** What the command whose words hold a script says of how it runs that script. */
+export interface NestedCommand {
+  /** Whether it is `eval`, whose text runs in the same shell. */
+  readonly isEval: boolean;
+  /** The names it gives a second shell it starts (command-scopes.ts). */
+  readonly environment: ShellEnvironment;
+}
+
+export const NO_COMMAND: NestedCommand = { isEval: false, environment: new Map() };
+
+/** The names a command gives the shell it starts: its own assignments and `env`'s. */
+function shellEnvironment(words: ShellCommand, program: number | undefined): ShellEnvironment {
+  const shell = program === undefined ? "" : words[program]?.value.split(PATH_SEPARATOR).at(-1);
+  if (program === undefined || !SHELLS.has(shell ?? "")) {
+    return NO_COMMAND.environment;
+  }
+  const before = words.slice(0, program);
+  const assignments = [...shellAssignments(before), ...argumentAssignments(before)];
+  const environment = new Map<string, number | undefined>();
+  for (const { name, word, isAppend } of assignments) {
+    if (ASSIGNMENT_RE.test(word.raw)) {
+      environment.set(name, isAppend ? undefined : word.start);
+    }
+  }
+  return environment;
+}
+
+/** What a command says of the scripts its words hold. */
+export function nestedCommand(words: ShellCommand): NestedCommand {
   const { program } = commandRoles(words);
-  return program !== undefined && words[program]?.value === EVAL;
+  const isEval = program !== undefined && words[program]?.value === EVAL;
+  return { isEval, environment: shellEnvironment(words, program) };
 }
 
 /** The scope of one list of a compound command: a group runs where it is, in its scope. */
@@ -72,9 +103,13 @@ export function nestedScope(
   found: Found,
   reading: Reading,
   nested: NestedScript,
-  isEval: boolean,
+  command: NestedCommand,
 ): ScopeStart {
   const parent = scopeOf(found, reading);
+  const { environment } = command;
+  if (nested.kind === "span" && nested.isShellScript === true) {
+    return { scope: { kind: "shell", parent, environment }, isGuarded: false };
+  }
   if (nested.kind === "part") {
     return nested.part.kind === "subst"
       ? { scope: { kind: "subshell", parent }, isGuarded: false }
@@ -84,9 +119,14 @@ export function nestedScope(
     return {};
   }
   const isOwnText = nested.backquote === undefined;
-  const isShell = isOwnText && nested.sink?.kind === "run";
-  const kind = isEval && isOwnText ? "branch" : isShell ? "shell" : "subshell";
-  return { scope: { kind, parent }, isGuarded: false };
+  if (command.isEval && isOwnText) {
+    return { scope: { kind: "branch", parent }, isGuarded: false };
+  }
+  const scope: CommandScope =
+    isOwnText && nested.sink?.kind === "run"
+      ? { kind: "shell", parent, environment }
+      : { kind: "subshell", parent };
+  return { scope, isGuarded: false };
 }
 
 /** Adds the name a `for` or `select` loop sets, from words only the run knows. */

@@ -11,19 +11,16 @@ import {
   type Pipeline,
   type Redirect,
   type SimpleCommand,
-  type Unread,
-  type UnreadReason,
 } from "../shell-parser/shell-ast.js";
 import { parseShell } from "../shell-parser/shell-parser.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
-import { readOnAfter } from "./array-list-errors.js";
 import { runFileKeys, variableKey } from "./data-destinations.js";
 import { type InvocationReads, seedFlows } from "./data-flow.js";
 import { outputTargets } from "./data-safety.js";
 import { dataHoles, inputHoles } from "./data-sinks.js";
 import { pipelineData } from "./data-texts.js";
-import { readDerived } from "./derived-readings.js";
+import { addFilled, readDerived } from "./derived-readings.js";
 import type { Descriptors } from "./descriptors.js";
 import {
   addInvocation,
@@ -48,13 +45,16 @@ import {
 import {
   addLoopVariable,
   functionReading,
-  isEvalCommand,
   listScope,
+  type NestedCommand,
+  NO_COMMAND,
+  nestedCommand,
   nestedScope,
   stageScope,
 } from "./reading-scopes.js";
-import { bridgedWord, holesWithin, placeOf, sourceScript } from "./script-text.js";
+import { bridgedWord, holesWithin, sourceScript } from "./script-text.js";
 import { hereStringScripts, inputScriptHoles } from "./second-shells.js";
+import { addUnread, visitUnread } from "./unread-readings.js";
 import { pipelineWritten } from "./written-texts.js";
 
 export type {
@@ -80,33 +80,14 @@ export type { ScriptSpan } from "./script-text.js";
  */
 export const MAX_SCRIPT_DEPTH = 16;
 
-function addUnread(found: Found, reading: Reading, span: Span, reason: UnreadReason): void {
-  const text = reading.script.text.slice(span.start, span.end);
-  const { script } = reading;
-  found.unread.push({ script, local: span, span: placeOf(script, span), text, reason });
-}
-
-/**
- * Lists the text bash does not run as unread. After an operator in an array list bash runs the
- * next lines (array-list-errors.ts): they are lexed again and read as a script of their own,
- * one level deeper, so a chain of such errors is bounded by the depth limit.
- */
-function visitUnread(found: Found, reading: Reading, unread: Unread): void {
-  const resume = readOnAfter(reading.script.text, reading.lexed, unread);
-  if (resume === undefined) {
-    addUnread(found, reading, unread.span, unread.reason);
-    return;
-  }
-  addUnread(found, reading, { start: unread.span.start, end: resume }, unread.reason);
-  const rest = { start: resume, end: unread.span.end };
-  const holes = holesWithin(reading.script, rest);
-  const lexed = lexShell({ text: reading.script.text, span: rest, holes });
-  readTokens(found, { ...reading, lexed, depth: reading.depth + 1 }, lexed.tokens, rest);
-}
-
-/** Reads a script inside a word or here-document, one level deeper; `isEval` for eval's text. */
-function readNested(found: Found, outer: Reading, nested: NestedScript, isEval = false): void {
-  const reading = { ...outer, ...nestedScope(found, outer, nested, isEval) };
+/** Reads a script inside a word or here-document, one level deeper, as its command runs it. */
+function readNested(
+  found: Found,
+  outer: Reading,
+  nested: NestedScript,
+  command: NestedCommand = NO_COMMAND,
+): void {
+  const reading = { ...outer, ...nestedScope(found, outer, nested, command) };
   const depth = reading.depth + 1;
   if (nested.kind === "part") {
     const lexed = nested.lexed ?? reading.lexed;
@@ -117,7 +98,8 @@ function readNested(found: Found, outer: Reading, nested: NestedScript, isEval =
     const { span } = nested;
     const holes = holesWithin(reading.script, span);
     const lexed = lexShell({ text: reading.script.text, span, holes });
-    const isWordText = nested.kind === "span" || reading.isWordText;
+    const isWordText =
+      (nested.kind === "span" && nested.isShellScript !== true) || reading.isWordText;
     const deeper = { ...reading, lexed, depth, isWordText, ...outsideOf(reading, undefined) };
     if (nested.kind === "span") {
       readTokens(found, deeper, lexed.tokens, span);
@@ -125,6 +107,8 @@ function readNested(found: Found, outer: Reading, nested: NestedScript, isEval =
       readWords(found, deeper, lexed.tokens, span);
     }
   } else {
+    // The outer shell fills the holes before the text runs: they read the outer scope.
+    addFilled(found, outer, nested);
     readDerived(found, reading, nested, readTokens);
   }
 }
@@ -167,9 +151,9 @@ function visitSimple(found: Found, reading: Reading, command: SimpleCommand): Sh
     ...hereStringScripts(reading.script, command, words),
   ];
   const inputs = processInputs(reading.script.text, command);
-  const isEval = isEvalCommand(words);
+  const runner = nestedCommand(words);
   for (const nested of scripts) {
-    readNested(found, nestedReading(reading, inputs, nested), nested, isEval);
+    readNested(found, nestedReading(reading, inputs, nested), nested, runner);
   }
   const run = { kind: "run" } as const;
   const data = { kind: "data" } as const;
@@ -213,7 +197,7 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
     return visitSimple(found, reading, command);
   }
   if (command.kind === "unread") {
-    visitUnread(found, reading, command);
+    visitUnread(found, reading, command, readTokens);
     return undefined;
   }
   if (command.kind === "function" || command.kind === "coproc") {
@@ -258,7 +242,10 @@ function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void
     const inner = { ...piped, processInput: inputs[index], isSubshell, ...stage };
     const current = { command, words: visitCommand(found, inner, command) };
     readAll(found, reading, heredocExpansions(reading.script, command));
-    readAll(found, reading, heredocScripts(reading.script, current, commands.at(-1)));
+    const runner = nestedCommand(current.words ?? []);
+    for (const nested of heredocScripts(reading.script, current, commands.at(-1))) {
+      readNested(found, reading, nested, runner);
+    }
     commands.push(current);
   }
   const written = pipelineWritten(reading.script, commands, found.isXpgEcho);

@@ -3,9 +3,8 @@ import type { LexedWord } from "../shell-lexer/word-parts.js";
 import type { NestedSyntax } from "../shell-parser/nested-syntax.js";
 import type { UnreadReason } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
-import { sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
-import type { CommandScope, LoopVariable } from "./command-scopes.js";
+import type { CommandScope, HoleScope, LoopVariable } from "./command-scopes.js";
 import { type Destination, isFileKey, variableKey } from "./data-destinations.js";
 import {
   configData,
@@ -17,8 +16,8 @@ import {
 } from "./data-flow.js";
 import { type DataUses, emptyUses, unsafeKeys, unsafeVariables } from "./data-safety.js";
 import { literalWords } from "./literal-words.js";
-import type { DerivedScript, ScriptSink } from "./nested-scripts.js";
-import { textSpan, type Written } from "./producer-texts.js";
+import type { ScriptSink } from "./nested-scripts.js";
+import type { Written } from "./producer-texts.js";
 import type { ScriptSpan, ScriptText } from "./script-text.js";
 import { type CommandOutput, dataFilled, filledTexts, writtenParts } from "./written-texts.js";
 
@@ -75,6 +74,8 @@ export interface FoundInvocations {
   readonly runFiles: readonly string[];
   /** The names that `for` and `select` loops set, from words only the run knows. */
   readonly loopVariables: readonly LoopVariable[];
+  /** The holes of second shells' texts, each in the scope that fills it. */
+  readonly holeScopes: readonly HoleScope[];
 }
 
 /**
@@ -186,6 +187,7 @@ export interface Found {
   /** The scope of the text read: that of each command whose reading names none. */
   readonly scope: CommandScope;
   readonly loopVariables: LoopVariable[];
+  readonly holeScopes: HoleScope[];
 }
 
 /** Nothing found yet, in a text where `echo` reads escapes when `isXpgEcho`. */
@@ -207,6 +209,7 @@ export const emptyFound = (
   uses: emptyUses(),
   scope: { kind: "script" },
   loopVariables: [],
+  holeScopes: [],
 });
 
 /** The variables and keys that may hold code that runs: evaluated, or not proven safe. */
@@ -290,22 +293,8 @@ export function foundInvocations(found: Found): FoundInvocations {
     runFiles: [...data.live].filter(isFileKey),
     config: config.map((text) => text.text),
     loopVariables: found.loopVariables,
+    holeScopes: found.holeScopes,
   };
-}
-
-/**
- * The holes of a derived text, at their place in the script it is derived from, with what runs
- * that text and the variable each hole expands (`$x`), so an eval of `$x` runs `x`'s value.
- */
-export function addFilled(found: Found, reading: Reading, nested: DerivedScript): void {
-  const { expanded, sink } = nested;
-  for (const hole of expanded.holes) {
-    const local = sourceSpan(expanded.derived.map, hole);
-    if (local !== undefined) {
-      const variable = expandedVariable(expanded.derived.text.slice(hole.start, hole.end));
-      found.filled.push({ ...textSpan(reading.script, local), sink, variable });
-    }
-  }
 }
 
 /**

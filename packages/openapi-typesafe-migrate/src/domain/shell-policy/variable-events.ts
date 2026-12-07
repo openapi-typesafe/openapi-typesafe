@@ -1,9 +1,9 @@
 import { commandRoles } from "../command-roles.js";
 import { inputAssignments } from "../input-assignments.js";
-import { ASSIGNMENT_RE, DECLARATION_BUILTINS, shellAssignments } from "../shell-assignments.js";
+import { wordExpansions } from "../parameter-expansions.js";
+import { DECLARATION_BUILTINS, shellAssignments } from "../shell-assignments.js";
 import type { CommandScope, LoopVariable } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
-import { SHELLS } from "../shell-scripts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 
 /**
@@ -47,19 +47,7 @@ export interface CallEvent {
   readonly isSure: boolean;
 }
 
-/** An export of a name (`export F`, `declare -x F`), or its end (`export -n F`, `unset F`). */
-interface ExportFields {
-  readonly name: string;
-  readonly at: number;
-  readonly scope: CommandScope;
-  readonly isSure: boolean;
-}
-
-export type ExportEvent =
-  | (ExportFields & { readonly kind: "export" })
-  | (ExportFields & { readonly kind: "unexport" });
-
-export type VariableEvent = SetEvent | EndEvent | SourceEvent | CallEvent | ExportEvent;
+export type VariableEvent = SetEvent | EndEvent | SourceEvent | CallEvent;
 
 /** Programs that run another file in the same shell, so it may set any variable. */
 const SOURCE_PROGRAMS: ReadonlySet<string> = new Set(["source", "."]);
@@ -70,15 +58,21 @@ const OPEN_TEXT_RE = /[$`]/;
 const LOCAL_BUILTINS: ReadonlySet<string> = new Set(["local", "declare", "typeset"]);
 const GLOBAL_OPTION_RE = /^-[A-Za-z]*g/;
 const PRINTF = "printf";
-const EXPORT = "export";
 const UNSET = "unset";
-const EXPORT_BUILTINS: ReadonlySet<string> = new Set(["declare", "typeset", "local"]);
-const UNEXPORT_OPTION = "-n";
-const EXPORT_OPTION_RE = /^-[A-Za-z]*x/;
-const NOT_EXPORT_OPTION_RE = /^\+[A-Za-z]*x/;
-const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*/;
-const OPTION_RE = /^[-+]/;
+/** `unset -f` removes functions, `unset -n` a name reference: neither a variable's value. */
+const UNSET_FUNCTION_RE = /^-[A-Za-z]*f/;
+const UNSET_REFERENCE_RE = /^-[A-Za-z]*n/;
+const OPTION_PREFIX = "-";
+const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const PRINTF_NAME_OPTION = "-v";
+const ASSIGNING_USE = "assign";
+
+/** The names `${F:=x}` and `${F=x}` set when the run left them unset or empty. */
+const expansionAssignments = (words: ShellCommand): string[] =>
+  words
+    .flatMap((word) => wordExpansions(word.raw))
+    .filter((expansion) => expansion.use === ASSIGNING_USE)
+    .map((expansion) => expansion.name);
 
 /** The name `printf -v NAME` or `printf -vNAME` sets from text it formats at run time. */
 function printfNames(words: ShellCommand, program: number): string[] {
@@ -90,52 +84,6 @@ function printfNames(words: ShellCommand, program: number): string[] {
     return [words[program + 2]?.value ?? ""].filter(Boolean);
   }
   return option.startsWith(PRINTF_NAME_OPTION) ? [option.slice(PRINTF_NAME_OPTION.length)] : [];
-}
-
-/** Whether a command exports its names, ends their export, or neither. */
-function exportKind(words: ShellCommand, program: number): ExportEvent["kind"] | undefined {
-  const value = words[program]?.value ?? "";
-  const options = words.slice(program + 1).map((word) => word.value);
-  if (value === UNSET || (value === EXPORT && options.includes(UNEXPORT_OPTION))) {
-    return "unexport";
-  }
-  if (
-    value === EXPORT ||
-    (EXPORT_BUILTINS.has(value) && options.some((option) => EXPORT_OPTION_RE.test(option)))
-  ) {
-    return "export";
-  }
-  return EXPORT_BUILTINS.has(value) && options.some((option) => NOT_EXPORT_OPTION_RE.test(option))
-    ? "unexport"
-    : undefined;
-}
-
-/** The exports a command gives its names, each at the command. */
-function exportEvents(invocation: Invocation, program: number | undefined): ExportEvent[] {
-  const { words, scope, isOnEveryPath } = invocation;
-  const kind = program === undefined ? undefined : exportKind(words, program);
-  if (kind === undefined || program === undefined) {
-    return [];
-  }
-  const at = words[0]?.start ?? 0;
-  return words
-    .slice(program + 1)
-    .filter((word) => !OPTION_RE.test(word.value))
-    .flatMap((word) => NAME_RE.exec(word.value)?.[0] ?? [])
-    .map((name) => ({ kind, name, at, scope, isSure: isOnEveryPath }));
-}
-
-/**
- * The names a command gives a second shell it starts in its environment only
- * (`FLAGS=-it sh -c …`, `env FLAGS=-it bash -c …`): the tool does not read them as values of
- * the shell's variables, so they end what is known of the names.
- */
-function shellEnvironmentNames(words: ShellCommand, program: number | undefined): string[] {
-  const shell = program === undefined ? "" : (words[program]?.value.split("/").at(-1) ?? "");
-  if (!SHELLS.has(shell)) {
-    return [];
-  }
-  return words.slice(0, program).flatMap((word) => ASSIGNMENT_RE.exec(word.raw)?.[1] ?? []);
 }
 
 /** Whether a command is eval of text the run gives, which may set any name. */
@@ -162,6 +110,32 @@ function setEvents(invocation: Invocation, program: number | undefined): SetEven
   });
 }
 
+/**
+ * The names `unset` empties, as sets of no value: a second shell started after it gets none
+ * of them either. A name reference's target is not known, so `unset -n` ends what is known.
+ */
+function unsetEvents(invocation: Invocation, program: number | undefined): VariableEvent[] {
+  const { words, scope, isOnEveryPath } = invocation;
+  if (program === undefined || words[program]?.value !== UNSET) {
+    return [];
+  }
+  const after = words.slice(program + 1);
+  const options = after.filter((word) => word.value.startsWith(OPTION_PREFIX));
+  if (options.some((word) => UNSET_FUNCTION_RE.test(word.value))) {
+    return [];
+  }
+  const isReference = options.some((word) => UNSET_REFERENCE_RE.test(word.value));
+  const at = words[program]?.start ?? 0;
+  return after
+    .filter((word) => NAME_RE.test(word.value))
+    .map((word): VariableEvent => {
+      const { value: name } = word;
+      return isReference
+        ? { kind: "end", name, at, scope }
+        : { kind: "set", name, at, scope, isSure: isOnEveryPath, values: [], isLocal: false };
+    });
+}
+
 /** What one command says of the variables, given the functions the text defines. */
 export function commandEvents(
   invocation: Invocation,
@@ -177,14 +151,14 @@ export function commandEvents(
   const ends = [
     ...inputAssignments(words),
     ...printfNames(words, program ?? -1),
-    ...shellEnvironmentNames(words, program),
+    ...expansionAssignments(words),
   ];
   events.push(...ends.map((name) => ({ kind: "end", name, at, scope }) as const));
   const callee = program === undefined ? undefined : words[program]?.value;
   if (callee !== undefined && functions.has(callee)) {
     events.push({ kind: "call", callee, at, scope, isSure: invocation.isOnEveryPath });
   }
-  events.push(...setEvents(invocation, program), ...exportEvents(invocation, program));
+  events.push(...setEvents(invocation, program), ...unsetEvents(invocation, program));
   return events;
 }
 

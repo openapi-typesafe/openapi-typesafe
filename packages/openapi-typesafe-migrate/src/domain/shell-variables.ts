@@ -15,7 +15,7 @@ import {
 import { inputAssignments } from "./input-assignments.js";
 import { type WordExpansion, wholeWordExpansion, wordExpansions } from "./parameter-expansions.js";
 import { expandedName, reachedVariables } from "./reached-variables.js";
-import { isArrayAssignment } from "./shell-assignments.js";
+import { argumentAssignments, isArrayAssignment } from "./shell-assignments.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 import {
   type ProgramDefinition,
@@ -192,13 +192,14 @@ function assignedByExpansions(commands: readonly ShellCommand[]): VariableDefini
 /**
  * The variables of a file (a workflow `env`, a Makefile) and those that its shell commands set
  * themselves (`GEN="npx openapi-typescript"; $GEN a.yaml -it`), read as one: a name both set
- * runs the generator only when both say so, as for the definitions of one file.
+ * runs the generator only when both say so, as for the definitions of one file. A use reads the
+ * sets that reach it, and the file's value where that reaches it too (reached-variables.ts).
  */
 export function withShellAssignments(
   commands: readonly ShellCommand[],
   file: FileVariables,
   reader: CommandReader,
-  reaching?: ReachingSets,
+  reaching: ReachingSets,
 ): FileVariables {
   const placed = placedAssignments(commands);
   const setters = knownProgramSetters(placed, reader);
@@ -217,22 +218,17 @@ export function withShellAssignments(
     .flatMap(inputAssignments)
     .map((name) => ({ name, value: "", isAfterOutside: true }));
   const definitions = [...assigned, ...assignedByExpansions(commands), ...fromInput];
-  if (definitions.length === 0) {
-    return file;
-  }
   const all = shellVariables(definitions, memoizedReader(reader));
-  const own = reaching === undefined ? all : reachedVariables(all, placed, reaching, reader);
+  // `env FLAGS=x sh -c …` gives the second shell a value that only its reach reads.
+  const given = commands
+    .flatMap(argumentAssignments)
+    .map((assignment) => ({ assignment, place: undefined }));
+  const own = reachedVariables(all, [...placed, ...given], { reaching, reader, outside: file });
   return {
-    programAt: (program) => combinedUse(own.programAt(program), file.programAt(program)),
-    referenceAt: (word) => own.referenceAt(word) ?? file.referenceAt(word),
+    programAt: (program) => combinedUse(all.programAt(program), file.programAt(program)),
+    referenceAt: (word) => own.referenceAt(word),
     holeValuesAt: (word) => file.holeValuesAt?.(word),
-    // A name that both the text and the file set has more than one value.
-    singleValueAt: (word) =>
-      file.referenceAt(word) === undefined
-        ? own.singleValueAt?.(word)
-        : own.referenceAt(word) === undefined
-          ? file.singleValueAt?.(word)
-          : undefined,
+    singleValueAt: (word) => own.singleValueAt?.(word),
   };
 }
 

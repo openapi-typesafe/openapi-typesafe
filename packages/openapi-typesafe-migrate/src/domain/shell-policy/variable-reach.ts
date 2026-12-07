@@ -1,114 +1,58 @@
-import type { ReachingSets } from "../file-variables.js";
+import { OUTSIDE_VALUE, type ReachingSets } from "../file-variables.js";
 import {
   type CommandScope,
+  type HoleScope,
   type LoopVariable,
   parentOf,
 } from "../shell-invocations/command-scopes.js";
-import type { Invocation } from "../shell-invocations/found-invocations.js";
-import { functionDefinitions, type ResolvedEvent, resolvedEvents } from "./function-effects.js";
-import { type CallEvent, commandEvents, loopEvent, type SetEvent } from "./variable-events.js";
+import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
+import {
+  functionDefinitions,
+  nearestScope,
+  type ResolvedEvent,
+  resolvedEvents,
+} from "./function-effects.js";
+import {
+  fromEnvironment,
+  indexed,
+  lastBefore,
+  NO_EVENTS,
+  NO_OFFSETS,
+  type Owner,
+  type ScriptIndex,
+  type Timeline,
+  valuesBetween,
+} from "./reach-timelines.js";
+import { type CallEvent, commandEvents, loopEvent } from "./variable-events.js";
 
 /**
- * Where a shell variable of a script is known (ADR-048, item 6): at a use only when a set of it
- * is on every path from the start of the use's own scope to the use (command-scopes.ts), or else
- * reaches that scope's start the same way, with no code the tool cannot read in between. Else
- * its value comes from the environment or from code the tool does not see, so it may hold old
- * flags. This is the one place of that rule.
+ * Where a shell variable of a script is known (ADR-048, item 6): at a use, the sets of it that
+ * may give its value are the last one on every path from the start of the use's own scope to the
+ * use (command-scopes.ts), or else the one that reaches that scope's start the same way, and the
+ * sets after it. With none, the value from outside the text (the file's variables, the
+ * environment) reaches the use too. Code the tool cannot read in between makes it unknown, so
+ * it may hold old flags. This is the one place of that rule.
  *
- * - A set after `&&` or `||` may run or not; one in a branch, a loop or a subshell counts only
- *   for the uses inside it. A loop may run again: the sets later in it reach a use before them.
+ * - A set after `&&` or `||` may run or not; one in a branch, a loop or a subshell is sure only
+ *   for the uses inside it, and one in a subshell reaches no use outside it. A loop may run
+ *   again: the sets later in it reach a use before them.
  * - A function's body runs where it is called: a use there that its own sets do not give is
- *   known only from what reaches every call. A call gives its caller the sets of the body.
+ *   known only from what reaches every call. A call gives its caller the sets of the body. A
+ *   call in the body itself gets what reaches the other calls and the body's sets before it.
+ * - A second shell starts with the names its command gives it, or else with the value each has
+ *   at its start, or none: both are what reaches its start.
+ * - `unset` sets no value.
  * - A `read`, `printf -v`, a `for` loop's name (the value comes from the run), a `source` or `.`
  *   of another file and an eval of text the run gives (they may set any name) end what the sets
  *   before them say.
  *
  * The value at a use is read from the sets that reach it only, found by binary search in the
- * sets of its name: each use reads a few values, not all the sets of the text.
+ * sets of its name: each use reads a few values, not all the sets of the text. The events in a
+ * function's body count for the uses in that body only: a call gives the others what it does.
  */
 
-/** What a script says of one name, each list in the order of the text. */
-interface NameEvents {
-  readonly sets: SetEvent[];
-  readonly offsets: number[];
-  /** The offsets of the sure sets, by the scope they are sure in. */
-  readonly sure: Map<CommandScope, number[]>;
-  readonly ends: number[];
-  /** The offsets of the sure exports, by the scope they are sure in, and of every unexport. */
-  readonly exports: Map<CommandScope, number[]>;
-  readonly unexports: number[];
-}
-
-/** How many offsets of a sorted list come before `offset`. */
-function countBefore(offsets: readonly number[], offset: number): number {
-  let low = 0;
-  let high = offsets.length;
-  while (low < high) {
-    const middle = (low + high) >> 1;
-    if ((offsets[middle] as number) < offset) {
-      low = middle + 1;
-    } else {
-      high = middle;
-    }
-  }
-  return low;
-}
-
-/** The last offset of a sorted list before `offset`, or -1. */
-const lastBefore = (offsets: readonly number[], offset: number): number =>
-  offsets[countBefore(offsets, offset) - 1] ?? -1;
-
-const NO_OFFSETS: readonly number[] = [];
-
-const addOffset = (byScope: Map<CommandScope, number[]>, scope: CommandScope, at: number) => {
-  const inScope = byScope.get(scope) ?? [];
-  inScope.push(at);
-  byScope.set(scope, inScope);
-};
-
-/** The events of a script by name, and its sources, each in the order of the text. */
-interface ScriptIndex {
-  readonly names: ReadonlyMap<string, NameEvents>;
-  readonly sources: readonly number[];
-}
-
-function indexed(events: readonly ResolvedEvent[]): ScriptIndex {
-  const names = new Map<string, NameEvents>();
-  const sources: number[] = [];
-  const named = (name: string): NameEvents => {
-    const found = names.get(name) ?? {
-      sets: [],
-      offsets: [],
-      sure: new Map(),
-      ends: [],
-      exports: new Map(),
-      unexports: [],
-    };
-    names.set(name, found);
-    return found;
-  };
-  for (const event of events) {
-    if (event.kind === "source") {
-      sources.push(event.at);
-    } else if (event.kind === "end") {
-      named(event.name).ends.push(event.at);
-    } else if (event.kind === "unexport") {
-      named(event.name).unexports.push(event.at);
-    } else if (event.kind === "export") {
-      if (event.isSure) {
-        addOffset(named(event.name).exports, event.scope, event.at);
-      }
-    } else {
-      const { sets, offsets, sure } = named(event.name);
-      sets.push(event);
-      offsets.push(event.at);
-      if (event.isSure) {
-        addOffset(sure, event.scope, event.at);
-      }
-    }
-  }
-  return { names, sources };
-}
+const OUTSIDE: readonly number[] = [OUTSIDE_VALUE];
+const SCRIPT_START = 0;
 
 /** The events of all commands in the order of the text, with the calls resolved. */
 function scriptEvents(
@@ -128,16 +72,20 @@ function scriptEvents(
 /**
  * The scope at an offset of the commands' words: that of the word that starts last at or before
  * it, a use of a part of a word (`"$A$B"`) too, and the innermost where words of two commands
- * start at one place (`eval "$X"`).
+ * start at one place (`eval "$X"`). A hole of a second shell's text is the outer shell's.
  */
 function wordScopes(
   invocations: readonly Invocation[],
+  holes: readonly HoleScope[],
 ): (offset: number) => CommandScope | undefined {
   const scopes = new Map<number, CommandScope>();
   for (const { words, scope } of invocations) {
     for (const word of words) {
       scopes.set(word.start, scope);
     }
+  }
+  for (const { offset, scope } of holes) {
+    scopes.set(offset, scope);
   }
   const starts = [...scopes.keys()].sort((left, right) => left - right);
   return (offset) => scopes.get(offset) ?? scopes.get(lastBefore(starts, offset));
@@ -149,59 +97,77 @@ const PENDING = "pending";
 /** Where the variables of one script are known, read at each use (above). */
 class VariableReach {
   private readonly atCalls = new Map<string, readonly number[] | undefined | typeof PENDING>();
-  private readonly names: ReadonlyMap<string, NameEvents>;
-  private readonly sources: readonly number[];
+  private readonly ownerOf = nearestScope((scope) => scope.kind === "function");
+  /** The scope whose shell runs a scope: a branch and a loop run in the shell around them. */
+  private readonly shellOf = nearestScope(
+    (scope) => scope.kind !== "branch" && scope.kind !== "loop",
+  );
+  private readonly owners: ReadonlyMap<Owner, ScriptIndex>;
   private readonly scopeAt: (offset: number) => CommandScope | undefined;
   private readonly calls: ReadonlyMap<string, readonly number[]>;
 
   constructor(
-    events: ScriptIndex,
+    events: readonly ResolvedEvent[],
     scopeAt: (offset: number) => CommandScope | undefined,
     calls: Map<string, number[]>,
   ) {
-    this.names = events.names;
-    this.sources = events.sources;
+    this.owners = indexed(events, this.ownerOf);
     this.scopeAt = scopeAt;
     this.calls = calls;
   }
 
+  /** What the body that holds a use's scope says of a name, read in the use's shell. */
+  private timelineOf(name: string, start: CommandScope | undefined): Timeline {
+    const index = this.owners.get(start === undefined ? undefined : this.ownerOf(start));
+    const around = new Set<CommandScope>();
+    for (let scope = start; scope !== undefined; scope = parentOf(scope)) {
+      around.add(scope);
+    }
+    return {
+      events: index?.names.get(name) ?? NO_EVENTS,
+      sources: index?.sources ?? NO_OFFSETS,
+      isInUseShell: (scope) => around.has(this.shellOf(scope) ?? scope),
+    };
+  }
+
   /** The sets that may give a name's value at a use, or undefined where it is not known. */
   reach(name: string, offset: number): readonly number[] | undefined {
-    const events = this.names.get(name);
+    return this.walk(name, offset, undefined);
+  }
+
+  /**
+   * The sets that reach an offset, from its scope out. For a call of a function in its own body,
+   * `body` stops the walk at the body's start, where what reaches the other calls holds.
+   */
+  private walk(name: string, offset: number, body: FunctionScope | undefined) {
+    const start = this.scopeAt(offset);
+    const timeline = this.timelineOf(name, start);
     let until = offset;
-    let scope = this.scopeAt(offset);
-    // Past a second shell's start, only an exported value reaches the use.
-    let shellParent: CommandScope | undefined;
-    for (; scope !== undefined && events !== undefined; scope = parentOf(scope)) {
-      const sure = lastBefore(events.sure.get(scope) ?? NO_OFFSETS, offset);
+    for (let scope = start; scope !== undefined; scope = parentOf(scope)) {
+      const sure = lastBefore(timeline.events.sure.get(scope) ?? NO_OFFSETS, offset);
       if (sure >= 0) {
-        const isPassed = shellParent === undefined || isExported(events, shellParent, offset);
-        return isPassed ? this.valuesBetween(events, sure, until) : undefined;
+        return valuesBetween(timeline, sure, until);
       }
       if (scope.kind === "loop") {
         until = Math.max(until, scope.end);
       }
-      if (scope.kind === "function") {
-        return shellParent === undefined ? this.inFunction(name, events, scope, until) : undefined;
+      if (scope.kind === "function" && body === undefined) {
+        return this.inFunction(name, timeline, scope, until);
       }
-      shellParent = scope.kind === "shell" ? (shellParent ?? scope.parent) : shellParent;
+      if (scope.kind === "function") {
+        return scope === body ? valuesBetween(timeline, body.span.start, until) : undefined;
+      }
+      if (scope.kind === "shell" && scope.environment.has(name)) {
+        return fromEnvironment(timeline, scope.environment.get(name), until);
+      }
     }
-    return undefined;
-  }
-
-  /** The values of the sets from `from` up to `until`, unless something ends them there. */
-  private valuesBetween(events: NameEvents, from: number, until: number) {
-    const end = Math.max(lastBefore(events.ends, until), lastBefore(this.sources, until));
-    if (end >= from) {
-      return undefined;
-    }
-    const first = countBefore(events.offsets, from);
-    return events.sets.slice(first, countBefore(events.offsets, until)).flatMap(setValues);
+    const own = valuesBetween(timeline, SCRIPT_START, until);
+    return own === undefined ? undefined : [...OUTSIDE, ...own];
   }
 
   /** A use in a body that its own sets do not give: what reaches every call, then those sets. */
-  private inFunction(name: string, events: NameEvents, body: FunctionScope, until: number) {
-    const own = this.valuesBetween(events, body.span.start, until);
+  private inFunction(name: string, timeline: Timeline, body: FunctionScope, until: number) {
+    const own = valuesBetween(timeline, body.span.start, until);
     const callers = own === undefined ? undefined : this.valuesAtCalls(name, body);
     return callers === undefined || own === undefined ? undefined : [...callers, ...own];
   }
@@ -217,7 +183,8 @@ class VariableReach {
     const calls = this.calls.get(body.name) ?? NO_OFFSETS;
     let values: number[] | undefined = calls.length === 0 ? undefined : [];
     for (const call of calls) {
-      const reached = this.reach(name, call);
+      const isOwn = call >= body.span.start && call < body.span.end;
+      const reached = this.walk(name, call, isOwn ? body : undefined);
       if (reached === undefined) {
         values = undefined;
         break;
@@ -227,22 +194,6 @@ class VariableReach {
     this.atCalls.set(key, values);
     return values;
   }
-}
-
-const setValues = (set: SetEvent): readonly number[] => set.values;
-
-/**
- * Whether a name is exported at an offset, as a second shell started there gets it: a sure
- * export in the scope that starts the shell or one around it, with no unexport since.
- */
-function isExported(events: NameEvents, from: CommandScope, offset: number): boolean {
-  for (let scope: CommandScope | undefined = from; scope !== undefined; scope = parentOf(scope)) {
-    const exported = lastBefore(events.exports.get(scope) ?? NO_OFFSETS, offset);
-    if (exported >= 0) {
-      return lastBefore(events.unexports, offset) < exported;
-    }
-  }
-  return false;
 }
 
 /** The offsets of the calls of each function of the text. */
@@ -261,10 +212,11 @@ function callOffsets(calls: readonly CallEvent[]): Map<string, number[]> {
  * at a use, the sets that may give the value are the last sure set and every set after it.
  */
 export function variableReach(
-  invocations: readonly Invocation[],
-  loopVariables: readonly LoopVariable[] = [],
+  read: Pick<FoundInvocations, "invocations" | "loopVariables" | "holeScopes">,
 ): ReachingSets {
+  const { invocations, loopVariables, holeScopes } = read;
   const { events, calls } = scriptEvents(invocations, loopVariables);
-  const reach = new VariableReach(indexed(events), wordScopes(invocations), callOffsets(calls));
+  const scopes = wordScopes(invocations, holeScopes);
+  const reach = new VariableReach(events, scopes, callOffsets(calls));
   return (name, offset) => reach.reach(name, offset);
 }

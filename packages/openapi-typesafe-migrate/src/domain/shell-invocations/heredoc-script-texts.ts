@@ -50,7 +50,7 @@ export function heredocScript(script: ScriptText, heredoc: Heredoc): NestedScrip
     return [];
   }
   if (heredoc.isQuoted) {
-    return [{ kind: "span", span: body }];
+    return [{ kind: "span", span: body, isShellScript: true }];
   }
   const expanded = expandedParts(script.text, lexedBody(script, body).parts, body.start);
   return [{ kind: "derived", expanded, isNamedInPlace: true, sink: { kind: "run" } }];

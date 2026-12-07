@@ -1,6 +1,11 @@
 import type { PlacedAssignment } from "./appended-assignments.js";
 import type { CommandReader } from "./command-readers.js";
-import type { FileVariables, ReachingSets } from "./file-variables.js";
+import {
+  type FileVariables,
+  OUTSIDE_VALUE,
+  type ReachingSets,
+  type VariableReference,
+} from "./file-variables.js";
 import type { ShellWord } from "./shell-word-parts.js";
 
 /** A whole word that expands one shell variable: `$NAME`, `${NAME}`, also in double quotes. */
@@ -12,33 +17,86 @@ export function expandedName(text: string): string | undefined {
   return match === null ? undefined : (match[1] ?? match[2]);
 }
 
+/** What the variables of a text are read with: where its sets reach, and the outside values. */
+export interface ReachContext {
+  readonly reaching: ReachingSets;
+  readonly reader: CommandReader;
+  /** The variables from outside the text: its file's. */
+  readonly outside: FileVariables;
+}
+
+/** The sets that reach a use, split into the text's own and whether the outside value does. */
+interface ReachedSets {
+  readonly own: readonly number[];
+  readonly hasOutside: boolean;
+}
+
 /**
- * The variables a text sets, each known only where its sets reach the use, with the value of
- * those sets (shell-policy/variable-reach.ts). A program word keeps every value of its name.
+ * The sets that reach a word: null for a word that expands no single variable, which the text
+ * does not read, and undefined where code the tool does not read may give the value.
+ */
+function reachedAt(reaching: ReachingSets, word: ShellWord): ReachedSets | undefined | null {
+  const name = expandedName(word.raw);
+  const sets = name === undefined ? null : reaching(name, word.start);
+  if (sets === undefined || sets === null) {
+    return sets;
+  }
+  const own = sets.filter((offset) => offset !== OUTSIDE_VALUE);
+  return { own, hasOutside: own.length < sets.length };
+}
+
+/**
+ * The variables of a text at each use, from the sets of it that reach the use
+ * (shell-policy/variable-reach.ts): their values, and the value from outside the text where it
+ * reaches too. A use that code the tool does not read may give is open. A program word keeps
+ * every value of its name (`all`).
  */
 export function reachedVariables(
   all: FileVariables,
   placed: readonly PlacedAssignment[],
-  reaching: ReachingSets,
-  reader: CommandReader,
+  context: ReachContext,
 ): FileVariables {
+  const { reaching, reader, outside } = context;
   const valueAt = new Map(
     placed.map(({ assignment }) => [assignment.word.start, assignment.value]),
   );
-  const reachedAt = (word: ShellWord): readonly number[] | undefined => {
-    const name = expandedName(word.raw);
-    return name === undefined ? undefined : reaching(name, word.start);
-  };
   return {
     programAt: (program) => all.programAt(program),
     referenceAt: (word) => {
-      const sets = reachedAt(word);
-      const values = sets?.flatMap((offset) => valueAt.get(offset) ?? []);
-      return values === undefined
-        ? undefined
-        : { written: word.raw, value: values.join(" "), reader };
+      const reached = reachedAt(reaching, word);
+      if (reached === null) {
+        return outside.referenceAt(word);
+      }
+      const values = reached?.own.map((offset) => valueAt.get(offset));
+      if (reached === undefined || values === undefined || values.includes(undefined)) {
+        return { written: word.raw, value: "", reader, isOpen: true };
+      }
+      const own = { written: word.raw, value: values.join(" "), reader };
+      if (!reached.hasOutside) {
+        return own;
+      }
+      return withOutside(values.length === 0 ? undefined : own, outside.referenceAt(word));
     },
-    singleValueAt: (word) =>
-      reachedAt(word) === undefined ? undefined : all.singleValueAt?.(word),
+    singleValueAt: (word) => {
+      const reached = reachedAt(reaching, word);
+      if (reached === null || (reached?.own.length === 0 && reached.hasOutside)) {
+        return outside.singleValueAt?.(word);
+      }
+      return reached === undefined || reached.hasOutside ? undefined : all.singleValueAt?.(word);
+    },
   };
+}
+
+/**
+ * The value of a use that the text's sets or the value from outside may give: unknown when the
+ * outside value is, and open as the outside value is.
+ */
+function withOutside(
+  own: VariableReference | undefined,
+  from: VariableReference | undefined,
+): VariableReference | undefined {
+  if (own === undefined || from === undefined) {
+    return own === undefined ? from : { ...own, isOpen: true };
+  }
+  return { ...from, written: own.written, value: `${own.value} ${from.value}` };
 }

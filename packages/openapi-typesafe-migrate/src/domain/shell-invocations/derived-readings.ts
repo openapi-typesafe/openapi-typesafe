@@ -2,9 +2,11 @@ import { lexShell } from "../shell-lexer/shell-lexer.js";
 import type { ShellToken } from "../shell-lexer/word-parts.js";
 import { NestedSyntax } from "../shell-parser/nested-syntax.js";
 import { parseShell } from "../shell-parser/shell-parser.js";
+import { sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
-import { addFilled, type Found, type Reading } from "./found-invocations.js";
+import { expandedVariable, type Found, type Reading } from "./found-invocations.js";
 import { type DerivedScript, heldNames } from "./nested-scripts.js";
+import { textSpan } from "./producer-texts.js";
 import { derivedScript } from "./script-text.js";
 import { retagged } from "./written-texts.js";
 
@@ -17,8 +19,8 @@ export type ReadTokens = (
 ) => void;
 
 /**
- * Reads a derived script one level deeper, in the scope its reading gives: its holes are filled
- * where it is written, its commands are held by the variables that hold it, and what a
+ * Reads a derived script one level deeper, in the scope its reading gives (its holes are
+ * filled where it is written): its commands are held by the variables that hold it, and what a
  * backquote's commands write goes into the backquote.
  */
 export function readDerived(
@@ -27,7 +29,6 @@ export function readDerived(
   nested: DerivedScript,
   readTokens: ReadTokens,
 ): void {
-  addFilled(found, reading, nested);
   const script = derivedScript(reading.script, nested.expanded, nested.isNamedInPlace);
   const lexed = lexShell({ text: script.text, holes: script.holes });
   const syntax = new NestedSyntax(script.text, parseShell);
@@ -41,5 +42,22 @@ export function readDerived(
   if (nested.backquote !== undefined) {
     const inside = found.outputs.splice(before);
     found.outputs.push(...retagged(inside, reading.script, nested.backquote));
+  }
+}
+
+/**
+ * The holes of a derived text, at their place in the script it is derived from, with what runs
+ * that text and the variable each hole expands (`$x`), so an eval of `$x` runs `x`'s value.
+ */
+export function addFilled(found: Found, reading: Reading, nested: DerivedScript): void {
+  const { expanded, sink } = nested;
+  for (const hole of expanded.holes) {
+    const local = sourceSpan(expanded.derived.map, hole);
+    if (local !== undefined) {
+      const variable = expandedVariable(expanded.derived.text.slice(hole.start, hole.end));
+      const filled = textSpan(reading.script, local);
+      found.filled.push({ ...filled, sink, variable });
+      found.holeScopes.push({ offset: filled.span.start, scope: reading.scope ?? found.scope });
+    }
   }
 }

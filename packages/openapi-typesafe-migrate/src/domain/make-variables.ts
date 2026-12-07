@@ -125,6 +125,19 @@ function valueTextStart(text: string, { valueStart, valueEnd }: MakeAssignment):
 /** The operator whose value is the output of a shell command, not text make pastes. */
 const SHELL_ASSIGNMENT = "!=";
 
+/** A whole recipe word that the shell reads as one variable: `$FLAGS`, `"${FLAGS}"`. */
+const SHELL_REFERENCE_RE = /^"?\$\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})"?$/;
+
+/**
+ * The make variable a word reads: a make reference, or a shell variable of the recipe's shell.
+ * make gives that shell its value as `$(FLAGS)` reads it: an exported one, or one the
+ * environment gave, which make exports with the file's value; else the shell has none.
+ */
+function namedVariable(written: string): string | undefined {
+  const shell = SHELL_REFERENCE_RE.exec(written);
+  return shell === null ? referencedName(written) : (shell[1] ?? shell[2]);
+}
+
 export function makeWordVariables(reading: MakeReading): MakeWordVariables {
   const values = variableValues(reading);
   return {
@@ -136,7 +149,7 @@ export function makeWordVariables(reading: MakeReading): MakeWordVariables {
       return { written, program: programIn(reading, name, offset) };
     },
     referenceOf: (written, offset) => {
-      const name = referencedName(written);
+      const name = namedVariable(written);
       const value = name === undefined ? undefined : values.get(name);
       if (name === undefined || value === undefined) {
         return undefined;

@@ -96,9 +96,14 @@ type OldNameStepKind = "old-name-in-command" | "ignored-file-names-package";
 
 /**
  * Why a word after the generator may hold old flags that the tool cannot see: its value is not
- * known, or make may take it from its command line or the environment (`FLAGS ?= …`).
+ * known, make may take it from its command line or the environment (`FLAGS ?= …`), or npm
+ * gives it from the `config` of package.json, which `npm config` or the environment may
+ * replace (`$npm_package_config_flags`).
  */
-export type UnseenValue = "unknown" | "make-command-line-or-environment";
+export type UnseenValue =
+  | "unknown"
+  | "make-command-line-or-environment"
+  | "npm-config-or-environment";
 
 export type ManualStep =
   | { readonly kind: "entry-not-edited"; readonly field: string; readonly name: string }

@@ -65,8 +65,7 @@ export function functionDefinitions(scopes: Iterable<CommandScope>): Map<string,
 
 /** Adds one event of a function's body to what a call of the function does. */
 function addEffect(names: Map<string, NameEffect>, event: ResolvedEvent, isOwn: boolean): void {
-  // An export in a body says nothing that the caller's uses read in their own shell.
-  if (event.kind === "source" || event.kind === "export" || event.kind === "unexport") {
+  if (event.kind === "source") {
     return;
   }
   const effect = names.get(event.name) ?? { values: [], isSure: false, hasEnd: false };

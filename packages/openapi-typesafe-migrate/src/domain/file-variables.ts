@@ -126,6 +126,11 @@ export function runsGenerator(command: ShellCommand): boolean {
 
 /**
  * The offsets of the sets of a variable that may give its value at an offset of a text
- * (shell-policy/variable-reach.ts), or undefined where the text does not know it.
+ * (shell-policy/variable-reach.ts), with `OUTSIDE_VALUE` where the value it has from outside the
+ * text (the file's variables, the environment) may reach, or undefined where code the tool does
+ * not read may give it.
  */
 export type ReachingSets = (name: string, offset: number) => readonly number[] | undefined;
+
+/** The offset that stands for the value from outside the text among the reaching sets. */
+export const OUTSIDE_VALUE = -1;

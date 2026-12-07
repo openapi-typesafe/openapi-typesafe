@@ -771,13 +771,23 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   A word that blocks the rename because it may hold flags the tool cannot see carries why
   (`blockerValue`), so a Makefile `?=` step says that make may take the value from its command
   line or the environment.
-- **A second shell gets the exported names only (sixth review):** a script that a second shell
-  runs (`sh -c '…'`, a heredoc to a shell) has its own scope kind, `shell`. A use there that
-  its own sets do not give takes the parent's value only when the parent exported the name for
-  sure before the call (`export`, `declare -x`) and did not end the export since (`export -n`,
-  `unset`, `declare +x`). Otherwise the child gets the name from an environment that the tool
-  does not see (the caller's or the CI runner's), so the value is open. A name that the
-  command gives the shell in its own environment (`FLAGS=-it sh -c …`) ends what is known.
+- **A second shell and the value from outside (sixth review):** a script that a second shell
+  runs (`sh -c '…'`, a here-document a shell runs, `FLAGS=x sh -c`, `env FLAGS=x sh -c`) has
+  its own scope kind, `shell`. Bash passes a name on when it is exported or came from the
+  environment, and an assignment changes the value it passes, so a use there that its own sets
+  do not give has the value that reaches the shell's start, or none: both are known when that
+  value is. A name the command gives the shell has that value there; `unset` sets no value. A
+  hole of the shell's text (`sh -c "… $FLAGS"`, an unquoted here-document) is filled by the
+  outer shell, so it reads the outer scope. Where no set of the text is sure before a use, the
+  value from outside the text (a workflow's `env`, a Makefile's variable, the environment)
+  reaches it with the sets after the text's start (`OUTSIDE_VALUE`): a set after `&&`, a set
+  later in a loop, a `read` or a `source` there keep the file's value from being the known
+  one. A set in a subshell beside the use gives it nothing. The events in a function's body
+  count for the uses in that body only: a call gives the others what it does, and a call of a
+  function in its own body gets what reaches the other calls. A recipe's `$$FLAGS` reads make's
+  value as `$(FLAGS)` does. `$npm_package_config_*` stays open, and its step says that npm
+  takes it from package.json's `config`, which `npm config` or the environment may replace.
+  A `source` of a file stays open: the tool does not read the file.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are
