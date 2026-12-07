@@ -4,7 +4,13 @@ import type { Change, ManualStep } from "./migration-findings.js";
 import { FLAG_RENAMES } from "./package-names.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 import type { TextEdit } from "./text-edits.js";
-import { placedSpan, unquotedRawText, type WordSpan, wordSpanOf } from "./word-places.js";
+import {
+  placedSpan,
+  unquotedRawText,
+  type WordSpan,
+  wordSpanOf,
+  writtenSpanOf,
+} from "./word-places.js";
 
 /**
  * The findings of the words that a program gets as arguments: renamed flags of the generator, old
@@ -26,6 +32,11 @@ export interface Finding {
    * the step names it by the text of the file there (shell-policy/step-words.ts).
    */
   readonly wordSpan?: WordSpan;
+  /**
+   * Where a word is written that blocks the rename of its invocation (atomic-renames.ts): a flag
+   * that quotes split, or a variable that holds or may hold flags. A kept name's step names it.
+   */
+  readonly blockerSpan?: WordSpan;
 }
 
 /** The flag that a word passes before any `=`, as the program gets it: `"-it"` passes `-it`. */
@@ -48,7 +59,7 @@ function flagFindings(word: ShellWord, locate: Locate): Finding[] {
   const span = placedSpan(passed, flag.length);
   if (span === undefined) {
     const manualStep: ManualStep = { kind: "split-flag", location, flag };
-    return [{ offset, manualStep }];
+    return [{ offset, manualStep, blockerSpan: writtenSpanOf(word) }];
   }
   const edit: TextEdit = { ...span, text: to };
   // The report names the line of the edit: the word may start in a value make pastes before it
@@ -82,7 +93,7 @@ function argumentFindings(word: ShellWord, locate: Locate, variables: FileVariab
     variable: reference.written,
     flags,
   };
-  return [{ offset: word.start, manualStep }];
+  return [{ offset: word.start, manualStep, blockerSpan: writtenSpanOf(word) }];
 }
 
 /** The old flags that findings rename, or report in a variable's value. */

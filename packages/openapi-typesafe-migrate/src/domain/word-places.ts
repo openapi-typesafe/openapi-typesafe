@@ -48,6 +48,15 @@ export const writtenOffset = (word: ShellWord, index: number): number =>
 export const writtenEnd = (word: ShellWord, index: number): number =>
   word.writtenEnds?.[index] ?? writtenOffset(word, index) + 1;
 
+/**
+ * Where a word is written, from its first character to past the escape of its last: a step
+ * names it by that text of the file (`$'\x2dit'`, not the characters it decodes to).
+ */
+export const writtenSpanOf = (word: ShellWord): WordSpan =>
+  word.written === undefined
+    ? { start: word.start, end: word.end }
+    : { start: writtenOffset(word, 0), end: writtenEnd(word, word.raw.length - 1) };
+
 /** The text of a word's raw characters from `from`, placed where they are written. */
 export function rawText(word: ShellWord, from: number, text: string): PlacedText {
   const offsets = Array.from(text, (_, index) => writtenOffset(word, from + index));

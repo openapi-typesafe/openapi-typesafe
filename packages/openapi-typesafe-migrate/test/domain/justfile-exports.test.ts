@@ -22,6 +22,15 @@ const keptNameStep = (line: number, blockedBy: string) => ({
   blockedBy,
 });
 
+// A variable that just does not export may still come from the environment of the recipe:
+// unknown to the tool, it may hold old flags, so it blocks the rename too.
+const unknownStep = (line: number, blockedBy: string) => ({
+  kind: "old-name-in-command",
+  location: `justfile:${line}`,
+  word: "openapi-typescript",
+  blockedBy,
+});
+
 describe("migrateJustfile and exported variables", () => {
   it("migrateJustfile reports the old flags of an exported variable used as a shell variable", () => {
     const text = lines(
@@ -38,6 +47,7 @@ describe("migrateJustfile and exported variables", () => {
     expect(migrated.manualSteps).toEqual([
       keptNameStep(4, "$FLAGS"),
       keptNameStep(5, BRACED_FLAGS),
+      unknownStep(6, "$LOCAL"),
     ]);
   });
 
@@ -50,7 +60,7 @@ describe("migrateJustfile and exported variables", () => {
 
     const migrated = migrateJustfile(text, "justfile");
 
-    expect(migrated.manualSteps).toEqual([keptNameStep(2, "$OPTS")]);
+    expect(migrated.manualSteps).toEqual([keptNameStep(2, "$OPTS"), unknownStep(3, "$other")]);
   });
 
   it("migrateJustfile reads every variable as exported with set export", () => {

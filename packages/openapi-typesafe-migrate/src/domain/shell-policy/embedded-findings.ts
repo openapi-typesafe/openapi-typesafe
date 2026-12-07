@@ -165,6 +165,15 @@ function isWrittenAsIs(run: ShellRun, span: Span): boolean {
  * writes the replaced text as it is, in one piece; else it is a step.
  */
 function placedFinding(finding: Finding, run: ShellRun): Finding {
+  const { blockerSpan } = finding;
+  const placed = placedWordFinding(finding, run);
+  return blockerSpan === undefined
+    ? placed
+    : { ...placed, blockerSpan: placedWordSpan(run, blockerSpan) };
+}
+
+/** A finding of a run, its offset, edit and named word placed in the Source. */
+function placedWordFinding(finding: Finding, run: ShellRun): Finding {
   const { edit, wordSpan } = finding;
   const { map } = run;
   const offset = sourceOffset(map, finding.offset);

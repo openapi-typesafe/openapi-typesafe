@@ -29,20 +29,22 @@ const oldFlags = (flags: readonly Finding[]): string[] =>
     return manualStep?.kind === "flags-in-variable" ? manualStep.flags : [];
   });
 
-/** The word of a flag finding that the tool cannot rename where it is written, if it is one. */
-function blockingWord({ manualStep }: Finding): string | undefined {
-  if (manualStep?.kind === "split-flag") {
-    return manualStep.flag;
-  }
-  return manualStep?.kind === "flags-in-variable" ? manualStep.variable : undefined;
-}
+/** Whether a finding blocks the rename of its invocation: a word that cannot be renamed. */
+const isBlocking = (finding: Finding): boolean => finding.blockerSpan !== undefined;
 
 /** Whether a finding renames a flag or blocks: what a kept name keeps too. */
 const isFlagFinding = (finding: Finding): boolean =>
-  finding.change?.kind === "flag-renamed" || blockingWord(finding) !== undefined;
+  finding.change?.kind === "flag-renamed" || isBlocking(finding);
 
-/** The one step of a kept invocation, at its name, with the kept flags and what blocked it. */
-function keptNameStep(renamed: Finding, flags: readonly Finding[], blockedBy: string | undefined) {
+/** Whether a finding only blocks: an unknown variable, with no step of its own. */
+const isOnlyBlocking = ({ blockerSpan, manualStep, change }: Finding): boolean =>
+  blockerSpan !== undefined && manualStep === undefined && change === undefined;
+
+/**
+ * The one step of a kept invocation, at its name, with the kept flags and the word that blocked
+ * it: step-words.ts names both as the Source writes them.
+ */
+function keptNameStep(renamed: Finding, flags: readonly Finding[], blocker: Finding | undefined) {
   const { change, edit } = renamed;
   const location = change !== undefined && "location" in change ? change.location : "";
   const kept = [...new Set(oldFlags(flags))];
@@ -51,10 +53,16 @@ function keptNameStep(renamed: Finding, flags: readonly Finding[], blockedBy: st
     location,
     word: "",
     ...(kept.length === 0 ? {} : { keptFlags: kept }),
-    ...(blockedBy === undefined ? {} : { blockedBy }),
+    ...(blocker === undefined ? {} : { blockedBy: "" }),
   };
   const wordSpan = edit === undefined ? undefined : { start: edit.start, end: edit.end };
-  return { offset: renamed.offset, manualStep, ...(wordSpan === undefined ? {} : { wordSpan }) };
+  const blockerSpan = blocker?.blockerSpan;
+  return {
+    offset: renamed.offset,
+    manualStep,
+    ...(wordSpan === undefined ? {} : { wordSpan }),
+    ...(blockerSpan === undefined ? {} : { blockerSpan }),
+  };
 }
 
 /**
@@ -68,12 +76,12 @@ export function atomicProgramFindings(
   isWrittenAsIs: IsWrittenAsIs,
 ): Finding[] {
   const renamed = program.find(({ change, edit }) => change?.kind === "command-renamed" && edit);
-  const blockedBy = flags.map(blockingWord).find((word) => word !== undefined);
+  const blocker = flags.find(isBlocking);
   const isNameWritten = renamed?.edit === undefined || isWrittenAsIs(renamed.edit);
-  if (renamed === undefined || (isNameWritten && blockedBy === undefined)) {
-    return [...program, ...flags];
+  if (renamed === undefined || (isNameWritten && blocker === undefined)) {
+    return [...program, ...flags.filter((finding) => !isOnlyBlocking(finding))];
   }
-  const step: Finding = keptNameStep(renamed, flags, isNameWritten ? blockedBy : undefined);
+  const step: Finding = keptNameStep(renamed, flags, isNameWritten ? blocker : undefined);
   const others = program.filter((finding) => finding !== renamed);
   return [...others, step, ...flags.filter((finding) => !isFlagFinding(finding))];
 }

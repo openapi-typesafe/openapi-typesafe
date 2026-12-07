@@ -109,7 +109,7 @@ describe("the steps of a shell script", () => {
         location: at,
         word: "openapi-typescript",
         keptFlags: ["-it"],
-        blockedBy: "-it",
+        blockedBy: '-i\'"t"',
       },
     ]);
   });

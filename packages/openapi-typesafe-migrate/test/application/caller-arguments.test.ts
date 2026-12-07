@@ -185,38 +185,78 @@ describe("a workspace runner that passes words to a package's script that runs t
   );
 });
 
-describe("a generator word that the command line of make, just or Task fills", () => {
+/**
+ * A whole variable after the generator that the file gives no value may hold old flags
+ * (coordinator answer on at-lit-plus-unknown; ADR-048, item 6: a step unless proven safe). It
+ * blocks the rename like `$F` of known flags; the step names it as the file writes it.
+ */
+describe("a generator word that the file gives no value", () => {
+  const BRACED_FLAGS = "{FLAGS}";
+  const keptStep = (blockedBy: string) => [
+    expect.objectContaining({ kind: "old-name-in-command", blockedBy }),
+  ];
+
   it.each([
-    ["Makefile", "gen:\n\tnpx openapi-typescript a.yaml $(ARGS)\nci:\n\t$(MAKE) gen ARGS=-it\n"],
-    ["justfile", "gen *args:\n    npx openapi-typescript a.yaml {{args}}\n"],
+    [
+      "Makefile",
+      "gen:\n\tnpx openapi-typescript a.yaml $(ARGS)\nci:\n\t$(MAKE) gen ARGS=-it\n",
+      "$(ARGS)",
+    ],
+    ["justfile", "gen *args:\n    npx openapi-typescript a.yaml {{args}}\n", "{{args}}"],
     [
       "Taskfile.yml",
       "version: '3'\ntasks:\n  gen:\n    cmds:\n      - npx openapi-typescript a.yaml {{.CLI_ARGS}}\n",
+      "{{.CLI_ARGS}}",
     ],
+    ["gen.sh", `npx openapi-typescript a.yaml -it "$${BRACED_FLAGS}"\n`, `"$${BRACED_FLAGS}"`],
   ])(
-    "migrateProject gives a short step for the words that a call of %s passes",
-    async (path, text) => {
+    "migrateProject keeps the name and flags of %s and names the word",
+    async (path, text, word) => {
       const migrated = await migratedMakefile({ [path]: text }, {});
 
-      expect(callerSteps(migrated.allSteps)).toEqual([expect.objectContaining({ flags: [] })]);
+      expect(migrated.files[path]).toBe(text);
+      expect(migrated.allSteps).toEqual(keptStep(word));
     },
   );
 
-  it("migrateProject gives no step for a make variable that the file sets", async () => {
-    const text = "SPEC = a.yaml\ngen:\n\tnpx openapi-typescript $(SPEC)\n";
+  it.each([
+    ["the spec", "npx openapi-typescript $SPEC -it\n"],
+    ["the value of -o", "npx openapi-typescript a.yaml -o $OUT -it\n"],
+    ["the value of --output=", "npx openapi-typescript a.yaml --output=$OUT -it\n"],
+    ["a variable the file sets", "OUT=x.ts\nnpx openapi-typescript a.yaml $OUT -it\n"],
+  ])("migrateProject renames the generator with %s as a variable", async (_, text) => {
+    const migrated = await migratedMakefile({ "gen.sh": text }, {});
 
-    const migrated = await migratedMakefile({ Makefile: text }, {});
-
-    expect(callerSteps(migrated.allSteps)).toEqual([]);
+    expect(migrated.files["gen.sh"]).toContain("openapi-typesafe");
+    expect(migrated.files["gen.sh"]).toContain("--immutable");
+    expect(migrated.allSteps).toEqual([]);
   });
+
+  it.skipIf(BASH5 === undefined)(
+    "bash runs the kept generator with the flags of FLAGS",
+    async () => {
+      const text = 'FLAGS="$1"\nnpx openapi-typescript a.yaml $FLAGS\n';
+      const before = run({ "gen.sh": text }, [BASH5 ?? "", "gen.sh", "-it"]);
+
+      const migrated = await migratedMakefile({ "gen.sh": text }, {});
+      const after = run({ "gen.sh": migrated.files["gen.sh"] ?? text }, [
+        BASH5 ?? "",
+        "gen.sh",
+        "-it",
+      ]);
+
+      expect(before).toContain("[openapi-typescript] [a.yaml] [-it]");
+      expect(after).toBe(before);
+    },
+  );
 
   it.skipIf(MAKE === undefined)("GNU make gives the sub-make's ARGS=-it to the generator", () => {
     const text =
       "gen:\n\t@npx openapi-typescript a.yaml $(ARGS)\nci:\n\t@$(MAKE) -s gen ARGS=-it\n";
 
-    const run = makeArguments(MAKE ?? "", { files: { Makefile: text }, goal: "ci" });
+    const made = makeArguments(MAKE ?? "", { files: { Makefile: text }, goal: "ci" });
 
-    expect(run.stdout).toContain("[openapi-typescript] [a.yaml] [-it]");
+    expect(made.stdout).toContain("[openapi-typescript] [a.yaml] [-it]");
   });
 });
 

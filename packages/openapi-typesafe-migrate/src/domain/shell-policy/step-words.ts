@@ -1,6 +1,7 @@
 import type { Finding } from "../argument-findings.js";
 import type { ManualStep } from "../migration-findings.js";
 import type { Span } from "../source/span.js";
+import type { WordSpan } from "../word-places.js";
 
 /**
  * A step names its word as the Source writes it (ADR-048): `Source.slice(span)` from the word's
@@ -91,24 +92,57 @@ function namingStep(step: ManualStep, text: string): ManualStep {
  * the shell that reads it again gets it.
  */
 function writtenFinding(finding: Finding, written: string): Finding {
-  const { manualStep, wordSpan } = finding;
-  if (manualStep === undefined || wordSpan === undefined) {
+  const { manualStep, wordSpan, blockerSpan } = finding;
+  if (manualStep === undefined) {
     return finding;
   }
-  const text =
-    wordSpan.pieces?.map((piece) => written.slice(piece.start, piece.end)).join("") ??
-    wordSpan.written?.map((offset) => written[offset]).join("") ??
-    written.slice(wordSpan.start, wordSpan.end);
-  return { ...finding, manualStep: namingStep(manualStep, text) };
+  const named =
+    wordSpan === undefined ? manualStep : namingStep(manualStep, textAt(wordSpan, written));
+  // Only a kept name's step names the word that blocked it.
+  const isBlocked = named.kind === "old-name-in-command" && named.blockedBy !== undefined;
+  if (named.kind !== "old-name-in-command" || !isBlocked || blockerSpan === undefined) {
+    return { ...finding, manualStep: named };
+  }
+  const blockedBy = textAt(closedSpan(written, blockerSpan), written);
+  return { ...finding, manualStep: { ...named, blockedBy } };
 }
 
-/** A finding whose step names its word by the Source, at whole escapes. */
+const QUOTE_CHARACTERS = ["'", '"'];
+
+/**
+ * A blocking word's span moved on over the quotes that close the ones it opens: a flag that an
+ * outer layer's quotes split (`sh -c "… -"'it'`) is named with its closing quote (`-"'it'`).
+ */
+function closedSpan(text: string, span: WordSpan): WordSpan {
+  if (span.written !== undefined || span.pieces !== undefined) {
+    return span;
+  }
+  let { end } = span;
+  const isOpen = (quote: string): boolean =>
+    text.slice(span.start, end).split(quote).length % 2 === 0 && text[end] === quote;
+  while (QUOTE_CHARACTERS.some(isOpen)) {
+    end += 1;
+  }
+  return { ...span, end };
+}
+
+/** The text that a word span names, as `written` writes it. */
+const textAt = (span: WordSpan, written: string): string =>
+  span.pieces?.map((piece) => written.slice(piece.start, piece.end)).join("") ??
+  span.written?.map((offset) => written[offset]).join("") ??
+  written.slice(span.start, span.end);
+
+/** A span widened to whole escapes; one named by the offset of each character is as it is. */
+const wholeSpan = (text: string, span: WordSpan): WordSpan =>
+  span.written !== undefined || span.pieces !== undefined ? span : wholeWordSpan(text, span);
+
+/** A finding whose step names its words by the Source, at whole escapes. */
 export function sourceNamedFinding(finding: Finding, text: string): Finding {
-  const { wordSpan } = finding;
-  // A word named by the offset of each character (one across pieces) is named as it is.
-  const whole =
-    wordSpan === undefined || wordSpan.written !== undefined || wordSpan.pieces !== undefined
-      ? finding
-      : { ...finding, wordSpan: wholeWordSpan(text, wordSpan) };
+  const { wordSpan, blockerSpan } = finding;
+  const whole = {
+    ...finding,
+    ...(wordSpan === undefined ? {} : { wordSpan: wholeSpan(text, wordSpan) }),
+    ...(blockerSpan === undefined ? {} : { blockerSpan: wholeSpan(text, blockerSpan) }),
+  };
   return writtenFinding(whole, text);
 }

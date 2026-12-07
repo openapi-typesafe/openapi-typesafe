@@ -120,6 +120,8 @@ describe("migrateYamlCommands and GitLab inputs", () => {
 describe("migrateYamlCommands and Azure template parameters", () => {
   it("migrateYamlCommands renames a parameter default and keeps the uses of old flags", () => {
     const kept = `  - script: npx openapi-typescript c.yaml ${dollar("{{ parameters['flags'] }}")}`;
+    // Not a parameter of the template: unknown, it may hold old flags and blocks the rename.
+    const unknown = `  - script: npx openapi-typescript d.yaml ${dollar("{{ x.parameters.flags }}")}`;
     const text = lines(
       "parameters:",
       "  - { name: gen, type: string, default: npx openapi-typescript }",
@@ -128,15 +130,21 @@ describe("migrateYamlCommands and Azure template parameters", () => {
       "steps:",
       `  - script: ${dollar("{{ parameters.gen }}")} b.yaml -it`,
       kept,
-      `  - script: npx openapi-typescript d.yaml ${dollar("{{ x.parameters.flags }}")}`,
+      unknown,
     );
 
     const result = migrated(text, "templates/gen.yml", AZURE_PIPELINES_FILE);
 
-    expect(result.text).toBe(renamedBut(text, kept));
+    expect(result.text).toBe(renamedBut(text, kept).replace(generatorRenamed(unknown), unknown));
     expect(result.manualSteps).toEqual([
       mayRunOther("templates/gen.yml:6", dollar("{{ parameters.gen }}")),
       keptName("templates/gen.yml:7", dollar("{{ parameters['flags'] }}")),
+      {
+        kind: "old-name-in-command",
+        location: "templates/gen.yml:8",
+        word: "openapi-typescript",
+        blockedBy: dollar("{{ x.parameters.flags }}"),
+      },
     ]);
   });
 });

@@ -39,8 +39,9 @@ import {
 } from "./decide.js";
 import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
-import { aliasFindings, callerFindings, unsetIn } from "./shell-callers.js";
+import { aliasFindings, callerFindings } from "./shell-callers.js";
 import { sourceNamedFinding } from "./step-words.js";
+import { withUnknownFlagWords } from "./unknown-flag-words.js";
 import { dataFindings, unreadFindings, withoutWrittenEdits } from "./unread-findings.js";
 import { wrappedDecision, wrappedProgramWords } from "./wrapped-programs.js";
 import { anchoredFindings, freshFindings, writerFindings } from "./written-findings.js";
@@ -110,7 +111,9 @@ function programFindings(
   const isHoleStep = variable?.isHoleValue === true && found.length === 0;
   const holeStep = isHoleStep ? decisionFinding(OLD_NAME_STEP, program, locate) : [];
   const place = programPlace(program, variable);
-  const flags = programArgumentFindings(words.slice(index + 1), place, locate, variables);
+  const argumentWords = words.slice(index + 1);
+  const argumentFindings = programArgumentFindings(argumentWords, place, locate, variables);
+  const flags = withUnknownFlagWords(argumentFindings, argumentWords, variables);
   return atomicProgramFindings([...found, ...holeStep], flags, isWrittenAsIs);
 }
 
@@ -238,7 +241,7 @@ function commandFindings(
   // The command of appended text has no program of its own: only its words are decided.
   return [
     ...aliasFindings(invocations, runsGenerator, locate),
-    ...callerFindings(invocations, generatorIndex, { locate, isUnset: unsetIn(variables) }),
+    ...callerFindings(invocations, generatorIndex, locate),
     ...invocations.flatMap((invocation) =>
       kept.has(invocation.words)
         ? invocationFindings(invocation, {

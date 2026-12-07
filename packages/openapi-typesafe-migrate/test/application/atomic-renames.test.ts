@@ -62,23 +62,27 @@ describe("a generator name with no one place to edit", () => {
  */
 describe.skipIf(MAKE === undefined)("a generator flag that cannot be renamed", () => {
   it.each([
-    ["a flag split by quotes", 'gen:\n\t@npx openapi-typescript a.yaml -"i"t -it\n'],
-    ["a flag in a variable", "F = -it\ngen:\n\t@npx openapi-typescript a.yaml -it $(F)\n"],
-  ])("migrateProject keeps the name and the flags of %s, as make runs them", async (_, text) => {
-    const before = makeArguments(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
-    const migrated = await migratedMakefile({ Makefile: text }, {});
-    const after = makeArguments(MAKE ?? "", { files: { Makefile: migrated.text }, goal: "gen" });
+    ["a flag split by quotes", 'gen:\n\t@npx openapi-typescript a.yaml -"i"t -it\n', '-"i"t'],
+    ["a flag in a variable", "F = -it\ngen:\n\t@npx openapi-typescript a.yaml -it $(F)\n", "$(F)"],
+  ])(
+    "migrateProject keeps the name and the flags of %s, as make runs them",
+    async (_, text, word) => {
+      const before = makeArguments(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
+      const migrated = await migratedMakefile({ Makefile: text }, {});
+      const after = makeArguments(MAKE ?? "", { files: { Makefile: migrated.text }, goal: "gen" });
 
-    expect(before.stdout).toContain("RUN npx [openapi-typescript] [a.yaml] [-it] [-it]");
-    expect(after.stdout).toBe(before.stdout);
-    expect(migrated.steps).toEqual([
-      expect.objectContaining({
-        kind: "old-name-in-command",
-        keptFlags: ["-it"],
-        blockedBy: expect.any(String),
-      }),
-    ]);
-  });
+      expect(before.stdout).toContain("RUN npx [openapi-typescript] [a.yaml] [-it] [-it]");
+      expect(after.stdout).toBe(before.stdout);
+      expect(migrated.steps).toEqual([
+        expect.objectContaining({
+          kind: "old-name-in-command",
+          keptFlags: ["-it"],
+          // The step names the blocking word as the file writes it (Source.slice).
+          blockedBy: word,
+        }),
+      ]);
+    },
+  );
 
   it("manualStepMessage names the word that blocks the rename", () => {
     const step = {

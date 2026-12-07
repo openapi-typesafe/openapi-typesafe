@@ -714,15 +714,23 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   `$'\x2dit'`) or a variable holds (`$FLAGS`) cannot be renamed where it is written, yet the
   name was renamed, so the new generator got `-it`. Now such a flag blocks the invocation as a
   name does: it keeps its name and every flag, and one `old-name-in-command` step lists the
-  kept flags and the blocking word. The shell fuzz checks both directions: no old name with a
-  new flag, and no new name with an old flag of its own command unless a step covers it.
+  kept flags and the blocking word, as the Source writes it (`-"i"t`, `$'\x2dit'`: step text is
+  Source slices). A whole variable after the generator that the file gives no value, or one
+  whose value expands another (`FLAGS="$1"`), may hold old flags too (item 6: a step unless
+  proven safe), so it blocks the same way: `$FLAGS`, `$(OPENAPI_FLAGS)`, `{{args}}`,
+  `{{.CLI_ARGS}}`, `${{ env.FLAGS }}`. A variable that is the value of an option that takes
+  one (`-o $OUT`, `--output=$OUT`) or the spec (the first word that is no option) blocks
+  nothing; positional parameters stay with the caller model. The shell fuzz checks both
+  directions: no old name with a new flag, and no new name with an old flag of its own command
+  unless a step covers it.
 - **Caller model (third review):** a step is given only where an old flag can reach the new
   generator. When every caller is in the file (function callers, `sh -c 'script' sh args`)
   and none passes an old flag, there is no step; a caller that passes one gets a step that
-  lists only the flags it passes. Callers the tool cannot see (`"$@"` of an entrypoint, an
-  unquoted make or just variable that the file never sets, such as `$(ARGS)` filled by
-  `$(MAKE) gen ARGS=-it`, a just `*args` parameter, Task's `{{.CLI_ARGS}}`) give one short
-  step at the generator; a lone `$1` of an unseen caller is most often a value and gives none.
+  lists only the flags it passes. Callers the tool cannot see (`"$@"` of an entrypoint) give
+  one short step at the generator; a lone `$1` of an unseen caller is most often a value and
+  gives none. Words that the command line of make, just or Task fills (`$(ARGS)` of
+  `$(MAKE) gen ARGS=-it`, a just `*args` parameter, `{{.CLI_ARGS}}`) are unknown variables:
+  they block the rename, as above.
   Package scripts are read across the workspace: `pnpm -r`/`--filter`, `yarn workspace(s)`,
   `npm --workspace(s)`, `turbo run`, `nx run`/`run-many`/`affected` and `lerna run` call a
   script of any workspace package.json (`nx g` is nx's own command). Each format reuses its own
@@ -735,8 +743,8 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
 - **Size:** src is 40.3k lines after the second review (39.7k after the audit). The growth is
   the new reading, not copies: atomic renames, the per-line prefixes of pasted make lines,
   the caller words and the package script calls (about 0.6k with their comments). The third
-  review adds 0.4k (40.7k): the two-sided atomic rule, the caller model and the workspace
-  script calls.
+  review adds 0.5k (40.8k): the two-sided atomic rule, unknown variables that block, the
+  caller model and the workspace script calls.
 
 ### Build or reuse
 

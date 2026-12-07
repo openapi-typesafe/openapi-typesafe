@@ -63,18 +63,17 @@ describe("migrateCommandLines and quoted flags", () => {
     expect(migrate(text).text).toBe(migrated);
   });
 
-  // Atomic renames: the split flag blocks the rename, so the name is kept too.
+  // Atomic renames: the split flag blocks the rename, so the name is kept too. The step names
+  // the flag as the file writes it, with the quotes of the outer layer.
   it.each([
-    ["npx openapi-typescript a.yaml -i't'\n"],
-    ["sh -c \"npx openapi-typescript a.yaml -\"'it'\n"],
-    ["sh -c 'npx openapi-typescript a.yaml -'\"'\"'i'\"'\"'t'\n"],
-  ])("migrateCommandLines keeps the name and the split flag of %s", (text) => {
+    ["npx openapi-typescript a.yaml -i't'\n", "-i't'"],
+    ["sh -c \"npx openapi-typescript a.yaml -\"'it'\n", "-\"'it'"],
+    ["sh -c 'npx openapi-typescript a.yaml -'\"'\"'i'\"'\"'t'\n", "-'\"'\"'i'\"'\"'t"],
+  ])("migrateCommandLines keeps the name and the split flag of %s", (text, blockedBy) => {
     const migrated = migrate(text);
 
     expect(migrated.text).toBe(text);
-    expect(migrated.manualSteps).toEqual([
-      { ...KEPT_NAME_STEP, keptFlags: ["-it"], blockedBy: "-it" },
-    ]);
+    expect(migrated.manualSteps).toEqual([{ ...KEPT_NAME_STEP, keptFlags: ["-it"], blockedBy }]);
   });
 
   // Atomic renames: the variable's flags block the rename, so the name is kept too.
