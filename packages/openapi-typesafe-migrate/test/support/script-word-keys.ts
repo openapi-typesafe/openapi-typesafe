@@ -117,11 +117,22 @@ export function joinsGeneratorName(word: string): boolean {
   if (word.includes(GENERATOR_COMMAND)) {
     return false;
   }
+  return joinedValue(word)?.includes(GENERATOR_COMMAND) === true;
+}
+
+/**
+ * The value the shell joins from a word's pieces after quote removal and the escapes of `$'…'`
+ * (`$'\x6fpenapi-typescript'@1` is `openapi-typescript@1`), or undefined when an expansion
+ * fills a piece.
+ */
+export function joinedValue(word: string): string | undefined {
   const [lexed] = wordsOf(lexShell({ text: word }).tokens);
   const pieces = lexed === undefined ? [] : wordPieces(word, lexed.parts);
-  const value = pieces.map((piece) => (piece.kind === "text" ? piece.text : "")).join("");
-  return (
-    pieces.every((piece) => piece.kind === "text") &&
-    value.replace(CARRIAGE_RETURN_RE, "").includes(GENERATOR_COMMAND)
-  );
+  if (!pieces.every((piece) => piece.kind === "text")) {
+    return undefined;
+  }
+  return pieces
+    .map((piece) => (piece.kind === "text" ? piece.text : ""))
+    .join("")
+    .replace(CARRIAGE_RETURN_RE, "");
 }

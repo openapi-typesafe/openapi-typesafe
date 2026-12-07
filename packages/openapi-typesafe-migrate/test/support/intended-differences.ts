@@ -17,6 +17,7 @@ import {
 import {
   hasQuoteInSingleQuotes,
   hasSingleQuoteInDoubleQuotes,
+  joinedValue,
   joinsGeneratorName,
   keepsDollarLiteral,
   reachesSecondShell,
@@ -159,6 +160,16 @@ const isShellText = (change: DecisionChange): boolean =>
 const PINNED_RE = /openapi[\s\S]*@/;
 
 /**
+ * Whether a word pins a generator whose name the shell joins from pieces. The version is looked
+ * for in the joined value too: in `$'\x6fpenapi-typescript'@1` the written word holds no
+ * `openapi`, but bash decodes `$'…'` and runs `openapi-typescript@1`, which gets the pinned
+ * step (ADR-048, step 5 review rounds 6 and 7: `$'…'` is decoded as bash decodes it).
+ */
+const pinsJoinedName = (written: string): boolean =>
+  joinsGeneratorName(written) &&
+  (PINNED_RE.test(written) || PINNED_RE.test(joinedValue(written) ?? ""));
+
+/**
  * Whether a change gains a step on a name that the shell joins from pieces: a step word that
  * joins it, or, for a step without a word (a pinned generator), a pinned word of its shell text
  * that joins it, so the key is that word, not any joined word of the text.
@@ -171,7 +182,7 @@ const gainsJoinedName = (change: DecisionChange): boolean =>
         findInvocations(text).invocations.some(({ script, lexed }) =>
           lexed.some((word) => {
             const written = script.text.slice(word.span.start, word.span.end);
-            return PINNED_RE.test(written) && joinsGeneratorName(written);
+            return pinsJoinedName(written);
           }),
         ),
       )
