@@ -5,6 +5,8 @@
 
 /** Shells whose `-c` option takes a command line and that run a script given as input. */
 export const SHELLS: ReadonlySet<string> = new Set(["sh", "bash", "dash", "ash", "zsh", "ksh"]);
+/** The shells of Windows, which read a command line with their own quotes and paths. */
+export const WINDOWS_SHELLS: ReadonlySet<string> = new Set(["cmd", "pwsh", "powershell"]);
 const OPTION_PREFIXES: readonly string[] = ["-", "+"];
 const SHORT_OPTION_PREFIX = "-";
 const LONG_OPTION_PREFIX = "--";

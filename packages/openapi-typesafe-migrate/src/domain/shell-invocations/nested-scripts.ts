@@ -18,6 +18,7 @@ import type {
 import { shellScript } from "../shell-scripts.js";
 import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
+import { WRITERS } from "./producer-texts.js";
 import { type ExpandedText, expandedParts, joinedWords, type ScriptText } from "./script-text.js";
 
 /**
@@ -121,9 +122,6 @@ export function expansionScripts(script: ScriptText, parts: readonly WordPart[])
     }
   });
 }
-
-/** The programs that write their words, which second-shell layers follow (ADR-048). */
-const WRITERS: ReadonlySet<string> = new Set(["echo", "printf"]);
 
 /** Whether a word is one quoted string that holds a command line. */
 function isQuotedCommandLine(word: LexedWord, value: string): boolean {

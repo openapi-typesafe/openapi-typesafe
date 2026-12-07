@@ -3,6 +3,7 @@ import { commandRoles } from "../command-roles.js";
 import { packageReference } from "../old-package-words.js";
 import { GENERATOR_COMMAND } from "../package-names.js";
 import { programPath } from "../program-paths.js";
+import { WRITERS } from "../shell-invocations/producer-texts.js";
 import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import { type Decision, decide, type PolicyWord } from "./decide.js";
 
@@ -16,8 +17,6 @@ import { type Decision, decide, type PolicyWord } from "./decide.js";
  * runs (ADR-048, step 3 review and step 4 fuzz).
  */
 
-/** The programs whose arguments are text they write, never a program they run. */
-const WRITERS: ReadonlySet<string> = new Set(["echo", "printf"]);
 const LAUNCHER_FIRST_WORDS: ReadonlySet<string> = new Set(
   LAUNCHERS.map((launcher) => launcher.words[0] as string),
 );

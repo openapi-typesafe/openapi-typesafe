@@ -13,6 +13,7 @@ import {
   type SortedSpans,
   sortedSpans,
 } from "./name-places.js";
+import { WRITERS } from "./producer-texts.js";
 import { isSafeProgram } from "./safe-programs.js";
 
 /**
@@ -54,7 +55,6 @@ export const emptyUses = (): DataUses => ({ sites: [], functionNames: [], target
 /** Builtins that set variables no program gets, without options (`local -x` exports). */
 const SHELL_ONLY: ReadonlySet<string> = new Set(["local", "readonly"]);
 const COPIES: ReadonlySet<string> = new Set(["cp", "mv"]);
-const WRITERS: ReadonlySet<string> = new Set(["echo", "printf"]);
 /** `printf -v` writes to a variable, which is not modelled here. */
 const PRINTF_VARIABLE = "-v";
 const FILE = "file:";

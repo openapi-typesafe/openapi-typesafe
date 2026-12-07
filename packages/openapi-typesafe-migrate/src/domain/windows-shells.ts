@@ -2,6 +2,7 @@ import type { DocumentString } from "./config-documents.js";
 import { type DocumentPath, keyAbove } from "./config-tree.js";
 import { type PathPrefixes, pathPrefixes } from "./path-prefixes.js";
 import { commandLineWords, programName } from "./program-shells.js";
+import { WINDOWS_SHELLS } from "./shell-scripts.js";
 import { type StepShellOf, shellScopes, stepShells } from "./step-shells.js";
 
 /**
@@ -12,7 +13,6 @@ import { type StepShellOf, shellScopes, stepShells } from "./step-shells.js";
  * read as a POSIX shell reads them, and a Windows path there gets a step (program-paths.ts).
  */
 
-const WINDOWS_SHELLS: ReadonlySet<string> = new Set(["cmd", "pwsh", "powershell"]);
 /** The key of a GitHub Actions job that names its runner, a string or a list of labels. */
 const RUNS_ON_KEY = "runs-on";
 /** A runner label of Windows: GitHub's `windows-latest`, `windows-2025`, a self-hosted label. */

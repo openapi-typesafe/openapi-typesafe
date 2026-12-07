@@ -1,5 +1,6 @@
 import { commandRoles, withoutWindowsSuffix } from "./command-roles.js";
 import { envSplitWords, withEnvSplitStrings } from "./env-split-strings.js";
+import { SHELLS, WINDOWS_SHELLS } from "./shell-scripts.js";
 import type { ShellWord } from "./shell-word-parts.js";
 
 /**
@@ -18,8 +19,8 @@ import type { ShellWord } from "./shell-word-parts.js";
  * read, so their scripts are code of another language.
  */
 const COMMAND_LINE_SHELLS: ReadonlySet<string> = new Set([
-  ...["sh", "bash", "dash", "ash", "zsh", "ksh"],
-  ...["pwsh", "powershell", "cmd"],
+  ...SHELLS,
+  ...WINDOWS_SHELLS,
   ...["msys2", "wsl-bash"],
 ]);
 const FOLDERS_RE = /^.*[/\\]/;

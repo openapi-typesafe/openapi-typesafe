@@ -37,6 +37,8 @@ export interface WritingCommand {
   readonly words: ShellCommand;
 }
 
+/** The programs whose words are text they write, never a program they run. */
+export const WRITERS: ReadonlySet<string> = new Set(["echo", "printf"]);
 const ECHO_OPTIONS_RE = /^-[neE]+$/;
 const ESCAPES_ON = "e";
 const ESCAPES_OFF = "E";
