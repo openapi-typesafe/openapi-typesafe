@@ -771,6 +771,13 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   A word that blocks the rename because it may hold flags the tool cannot see carries why
   (`blockerValue`), so a Makefile `?=` step says that make may take the value from its command
   line or the environment.
+- **A second shell gets the exported names only (sixth review):** a script that a second shell
+  runs (`sh -c '…'`, a heredoc to a shell) has its own scope kind, `shell`. A use there that
+  its own sets do not give takes the parent's value only when the parent exported the name for
+  sure before the call (`export`, `declare -x`) and did not end the export since (`export -n`,
+  `unset`, `declare +x`). Otherwise the child gets the name from an environment that the tool
+  does not see (the caller's or the CI runner's), so the value is open. A name that the
+  command gives the shell in its own environment (`FLAGS=-it sh -c …`) ends what is known.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

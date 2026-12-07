@@ -90,6 +90,10 @@ const KNOWN: readonly ScriptCase[] = [
     name: "a set of a function that the call gives",
     text: `setup() { FLAGS=--alphabetize; }\nsetup\n${USE} -it\n`,
   },
+  {
+    name: "an exported set that sh -c gets",
+    text: `export FLAGS=--alphabetize\nsh -c '${USE} -it'\n`,
+  },
 ];
 
 /** Uses that a set may not reach: the run gives the old flag, which the text does not show. */
@@ -187,11 +191,17 @@ const OPEN: readonly ScriptCase[] = [
     text: `FLAGS=--alphabetize\ngen() { ${USE}; }\nFLAGS=$1\ngen\n`,
     run: { parameters: [OLD_FLAG] },
   },
+  {
+    name: "an exported set that the environment of sh -c replaces",
+    text: `export FLAGS=--alphabetize\nFLAGS=-it sh -c '${USE}'\n`,
+  },
 ];
 
 /**
  * Uses the tool cannot prove safe, though these runs give no old flag: eval's text and the
- * name that `getopts` sets are code and input the tool does not follow.
+ * name that `getopts` sets are code and input the tool does not follow, and a second shell
+ * gets a parent's value only when the text exports it (bash exports a name that its own
+ * environment gives, so these runs give `--alphabetize` or nothing).
  */
 const UNPROVEN: readonly ScriptCase[] = [
   { name: "an eval of a set", text: `eval FLAGS=--alphabetize\n${USE}\n` },
@@ -199,6 +209,7 @@ const UNPROVEN: readonly ScriptCase[] = [
     name: "a getopts of the name",
     text: `FLAGS=--alphabetize\nwhile getopts f: FLAGS; do :; done\n${USE}\n`,
   },
+  { name: "a set that sh -c gets only if exported", text: `FLAGS=--alphabetize\nsh -c '${USE}'\n` },
 ];
 
 const blockedStep = ({ blocker }: ScriptCase) =>

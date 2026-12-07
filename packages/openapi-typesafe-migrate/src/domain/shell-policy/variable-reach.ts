@@ -34,6 +34,9 @@ interface NameEvents {
   /** The offsets of the sure sets, by the scope they are sure in. */
   readonly sure: Map<CommandScope, number[]>;
   readonly ends: number[];
+  /** The offsets of the sure exports, by the scope they are sure in, and of every unexport. */
+  readonly exports: Map<CommandScope, number[]>;
+  readonly unexports: number[];
 }
 
 /** How many offsets of a sorted list come before `offset`. */
@@ -57,6 +60,12 @@ const lastBefore = (offsets: readonly number[], offset: number): number =>
 
 const NO_OFFSETS: readonly number[] = [];
 
+const addOffset = (byScope: Map<CommandScope, number[]>, scope: CommandScope, at: number) => {
+  const inScope = byScope.get(scope) ?? [];
+  inScope.push(at);
+  byScope.set(scope, inScope);
+};
+
 /** The events of a script by name, and its sources, each in the order of the text. */
 interface ScriptIndex {
   readonly names: ReadonlyMap<string, NameEvents>;
@@ -67,7 +76,14 @@ function indexed(events: readonly ResolvedEvent[]): ScriptIndex {
   const names = new Map<string, NameEvents>();
   const sources: number[] = [];
   const named = (name: string): NameEvents => {
-    const found = names.get(name) ?? { sets: [], offsets: [], sure: new Map(), ends: [] };
+    const found = names.get(name) ?? {
+      sets: [],
+      offsets: [],
+      sure: new Map(),
+      ends: [],
+      exports: new Map(),
+      unexports: [],
+    };
     names.set(name, found);
     return found;
   };
@@ -76,14 +92,18 @@ function indexed(events: readonly ResolvedEvent[]): ScriptIndex {
       sources.push(event.at);
     } else if (event.kind === "end") {
       named(event.name).ends.push(event.at);
+    } else if (event.kind === "unexport") {
+      named(event.name).unexports.push(event.at);
+    } else if (event.kind === "export") {
+      if (event.isSure) {
+        addOffset(named(event.name).exports, event.scope, event.at);
+      }
     } else {
       const { sets, offsets, sure } = named(event.name);
       sets.push(event);
       offsets.push(event.at);
       if (event.isSure) {
-        const inScope = sure.get(event.scope) ?? [];
-        inScope.push(event.at);
-        sure.set(event.scope, inScope);
+        addOffset(sure, event.scope, event.at);
       }
     }
   }
@@ -150,17 +170,21 @@ class VariableReach {
     const events = this.names.get(name);
     let until = offset;
     let scope = this.scopeAt(offset);
+    // Past a second shell's start, only an exported value reaches the use.
+    let shellParent: CommandScope | undefined;
     for (; scope !== undefined && events !== undefined; scope = parentOf(scope)) {
       const sure = lastBefore(events.sure.get(scope) ?? NO_OFFSETS, offset);
       if (sure >= 0) {
-        return this.valuesBetween(events, sure, until);
+        const isPassed = shellParent === undefined || isExported(events, shellParent, offset);
+        return isPassed ? this.valuesBetween(events, sure, until) : undefined;
       }
       if (scope.kind === "loop") {
         until = Math.max(until, scope.end);
       }
       if (scope.kind === "function") {
-        return this.inFunction(name, events, scope, until);
+        return shellParent === undefined ? this.inFunction(name, events, scope, until) : undefined;
       }
+      shellParent = scope.kind === "shell" ? (shellParent ?? scope.parent) : shellParent;
     }
     return undefined;
   }
@@ -206,6 +230,20 @@ class VariableReach {
 }
 
 const setValues = (set: SetEvent): readonly number[] => set.values;
+
+/**
+ * Whether a name is exported at an offset, as a second shell started there gets it: a sure
+ * export in the scope that starts the shell or one around it, with no unexport since.
+ */
+function isExported(events: NameEvents, from: CommandScope, offset: number): boolean {
+  for (let scope: CommandScope | undefined = from; scope !== undefined; scope = parentOf(scope)) {
+    const exported = lastBefore(events.exports.get(scope) ?? NO_OFFSETS, offset);
+    if (exported >= 0) {
+      return lastBefore(events.unexports, offset) < exported;
+    }
+  }
+  return false;
+}
 
 /** The offsets of the calls of each function of the text. */
 function callOffsets(calls: readonly CallEvent[]): Map<string, number[]> {

@@ -11,8 +11,9 @@ import type { Span } from "../source/span.js";
  *   sets may reach the uses after it.
  * - `loop`: the condition or body of a loop: it may run again, so a set later in it may reach a
  *   use before it, up to `end`.
- * - `subshell`: `( … )`, a part of a pipeline, `$(…)`, a second shell's script: its sets stay
- *   in it.
+ * - `subshell`: `( … )`, a part of a pipeline, `$(…)`: its sets stay in it.
+ * - `shell`: a second shell's script (`sh -c`, a script a shell reads from a pipe): its sets
+ *   stay in it, and it starts with the exported variables only.
  * - `function`: a function's body, which runs where the function is called, with what holds
  *   there; its sets reach the callers' uses after the call.
  *
@@ -20,7 +21,7 @@ import type { Span } from "../source/span.js";
  */
 export type CommandScope =
   | { readonly kind: "script" }
-  | { readonly kind: "branch" | "subshell"; readonly parent: CommandScope }
+  | { readonly kind: "branch" | "subshell" | "shell"; readonly parent: CommandScope }
   | { readonly kind: "loop"; readonly parent: CommandScope; readonly end: number }
   | {
       readonly kind: "function";

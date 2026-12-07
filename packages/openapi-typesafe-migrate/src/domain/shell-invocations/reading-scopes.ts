@@ -63,9 +63,10 @@ export function functionReading(
 }
 
 /**
- * The scope of a script inside a word: `$(…)`, `<(…)`, a backquote and a second shell's script
- * run in a subshell, eval's text in the same shell, as a branch: it may set any name, and runs
- * or not as its words say. The words of an expansion stay in the scope of their command.
+ * The scope of a script inside a word: `$(…)`, `<(…)` and a backquote run in a subshell, a
+ * second shell's script in a shell of its own, eval's text in the same shell, as a branch: it
+ * may set any name, and runs or not as its words say. A variable's value runs where it is
+ * expanded, in a subshell at most. The words of an expansion stay in the scope of their command.
  */
 export function nestedScope(
   found: Found,
@@ -82,7 +83,9 @@ export function nestedScope(
   if (nested.kind !== "derived") {
     return {};
   }
-  const kind = isEval && nested.backquote === undefined ? "branch" : "subshell";
+  const isOwnText = nested.backquote === undefined;
+  const isShell = isOwnText && nested.sink?.kind === "run";
+  const kind = isEval && isOwnText ? "branch" : isShell ? "shell" : "subshell";
   return { scope: { kind, parent }, isGuarded: false };
 }
 
