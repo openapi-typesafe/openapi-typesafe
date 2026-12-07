@@ -136,6 +136,10 @@ describe.concurrent("the work of reading project files", () => {
     "sources of one file in one script",
     "scripts that each source one file",
     "a sourced file of many sets",
+    "sources of one large file in one script",
+    "a GitLab job of many items",
+    "GitLab jobs that run one default before_script",
+    "GitHub steps that each write $GITHUB_ENV",
   ])(
     "the case of %s gives the right result at its base size",
     async (name) => {

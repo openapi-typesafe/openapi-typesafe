@@ -49,13 +49,48 @@ export interface CallEvent {
   readonly isSure: boolean;
 }
 
-export type VariableEvent = SetEvent | EndEvent | SourceEvent | CallEvent;
+/** Where a sourced file's names take effect: the source, or a call of a function holding it. */
+export interface SourcedPlace {
+  readonly at: number;
+  readonly scope: CommandScope;
+  /** Whether the place runs on every path from its scope's start. */
+  readonly isSure: boolean;
+}
+
+/**
+ * What a file the tool reads leaves (sourced-scripts.ts), one object per file and text. A
+ * source refers to it and does not copy its names: a use reads only its own name of it, so N
+ * sources of a file of M names cost N + M, not N × M.
+ */
+export interface SourcedEffect {
+  readonly has: (name: string) => boolean;
+  readonly names: () => Iterable<string>;
+  /** The event a name the file leaves gives at a place. */
+  readonly eventAt: (name: string, place: SourcedPlace) => SetEvent | EndEvent;
+}
+
+/** A source of a file the tool reads. */
+export interface SourcedEvent extends SourcedPlace {
+  readonly kind: "sourced";
+  readonly effect: SourcedEffect;
+}
+
+export type VariableEvent = SetEvent | EndEvent | SourceEvent | SourcedEvent | CallEvent;
 
 /**
  * What a source of a file the tool reads does to the variables at the source, or undefined
  * when the tool does not read the file (sourced-scripts.ts).
  */
 export type SourcedEvents = (invocation: Invocation) => VariableEvent[] | undefined;
+
+/**
+ * What a text's sources and its shell's earlier texts give (shell-effects.ts): the events of
+ * each source, and those at the text's start.
+ */
+export interface SourceReading {
+  readonly eventsAt: SourcedEvents;
+  readonly startEvents: readonly VariableEvent[];
+}
 
 const NO_SOURCED_EVENTS: SourcedEvents = () => undefined;
 const EVAL = "eval";

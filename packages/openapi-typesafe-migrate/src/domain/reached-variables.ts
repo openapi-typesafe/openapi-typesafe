@@ -65,10 +65,13 @@ export function reachedVariables(
   context: ReachContext,
 ): FileVariables {
   const { reaching, reader, outside } = context;
-  const valueAt = new Map([
-    ...placed.map(({ assignment }) => [assignment.word.start, assignment.value] as const),
-    ...(context.sourcedValues ?? []),
-  ]);
+  const placedAt = new Map(
+    placed.map(({ assignment }) => [assignment.word.start, assignment.value] as const),
+  );
+  // A sourced file's values get their offsets when a use first reads them: look them up then.
+  const valueAt = {
+    get: (offset: number) => placedAt.get(offset) ?? context.sourcedValues?.get(offset),
+  };
   return {
     programAt: (program) => all.programAt(program),
     referenceAt: (word) => {

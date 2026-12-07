@@ -807,7 +807,39 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   files read sourced files: in package.json scripts, CI steps and recipes the current folder is
   the front-end's, which they do not pass yet, so a source there stays open. A path with a
   known expansion (`. "$DIR/env"`) stays open too: its value comes from the reach the source
-  itself feeds.
+  itself feeds. A source refers to the file's one effect and does not copy its names: a name's
+  events at a source are made when a use reads that name (`reach-timelines.ts`
+  `eventsOfName`), so N sources of a file of M names cost N + M, not N × M (review round 7:
+  8,000 sources of a file of 8,000 names ran out of memory). A value that is one other name the
+  file sets (`FLAGS=${BASE}`) is read through the file's own reach, 16 deep; one the file does
+  not set is open. A file that defines a function stays open: the function-call rule is not
+  applied across a source yet, so a call in the script after it does not see the file's later
+  sets (safe: a step, not a wrong rename).
+- **Shells that CI values share (seventh review):** the items of a GitLab job's
+  `before_script` and `script` run in one shell, and `after_script` in another
+  (`gitlab-job-shells.ts`). Each item is read on its own, with what the items before it leave at
+  its start (`shell-effects.ts` `priorShellAfter`): a `read FLAGS < f` or `FLAGS=$EXTRA` in an
+  earlier item makes the name open in the later ones. A job without its own `before_script` runs
+  that of the last job it `extends` that has one, else `default`'s (or the old top-level key);
+  one it extends from another file is unknown: open. A job that `needs` or depends on a job with
+  `artifacts: reports: dotenv`, or lists neither while such a job exists (an earlier stage,
+  whose order is not read), starts open: the report's names come from the run. A GitHub Actions
+  step that writes `$GITHUB_ENV` passes names to the later steps of its job
+  (`github-step-shells.ts`): an `echo NAME=value` redirected there sets NAME, known when the
+  value is literal, else open; any other write (`cat file`, `tee`, `printf`, a heredoc) may set
+  any name. Those names may stand beside the step's own `env`, so a name may have either value.
+  Each item adds only the names it sets as a layer over the earlier ones (`prior-names.ts`), so a
+  job of N items costs N layers, not N copies. A value two shells run (an alias, a `!reference`)
+  is read once: where its shells leave different things, it starts open. Not modelled, as in
+  scripts: a `PATH` change (`$GITHUB_PATH`, `export PATH=…`), which may change which program
+  runs; the renamed program name is still the package's bin.
+- **A rename inside a variable's value:** a rename in a command that a variable holds
+  (`GEN_CMD="npx openapi-typescript …"` in a `.env` migrated as a script) rewrites that value's
+  text; the report says so (`… (value of GEN_CMD rewritten)`), as nothing may run the value.
+- **Compose `env_file` and `$$NAME`:** Compose passes `$$FLAGS` to the container as `$FLAGS`;
+  the container's shell, where one runs the command, reads it from the environment that
+  `env_file` and `environment` give. The tool does not read `env_file` files yet, so such a name
+  stays open there (a step), as a Docker `ENV` from a file the tool does not read is.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

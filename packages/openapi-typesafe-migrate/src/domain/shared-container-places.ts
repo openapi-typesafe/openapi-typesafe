@@ -1,4 +1,4 @@
-import type { Finding, Locate } from "./argument-findings.js";
+import { type Finding, type Locate, withoutValue } from "./argument-findings.js";
 import type { DocumentString } from "./config-documents.js";
 import type { ManualStep, WordRename } from "./migration-findings.js";
 
@@ -46,7 +46,9 @@ function sharedPlaces(readings: readonly PlaceReading[]): PlaceReaders[] {
 const readingKey = (findings: readonly Finding[]): string =>
   JSON.stringify(
     findings
-      .map(({ edit, change, manualStep }) => JSON.stringify({ edit, change, manualStep }))
+      .map(({ edit, change, manualStep }) =>
+        JSON.stringify({ edit, change: withoutValue(change), manualStep }),
+      )
       .sort(),
   );
 

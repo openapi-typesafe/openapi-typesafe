@@ -38,6 +38,8 @@ export type ContainerUnknown = "image-program" | "other-file";
  */
 export type IncludeProblem = "not-in-project" | "cycle";
 
+/** A rename in a command that a variable's value holds: the value text is what was rewritten. */
+type InValue = { readonly inValueOf?: string };
 export type Change =
   | {
       readonly kind: "dependency-renamed";
@@ -66,19 +68,19 @@ export type Change =
       readonly name: string;
       readonly spec: string;
     }
-  | { readonly kind: "command-renamed"; readonly location: string }
+  | ({ readonly kind: "command-renamed"; readonly location: string } & InValue)
   | {
       readonly kind: "package-name-renamed";
       readonly location: string;
       readonly from: string;
       readonly to: string;
     }
-  | {
+  | ({
       readonly kind: "flag-renamed";
       readonly location: string;
       readonly from: string;
       readonly to: string;
-    }
+    } & InValue)
   | {
       readonly kind: "specifier-renamed";
       readonly line: number;

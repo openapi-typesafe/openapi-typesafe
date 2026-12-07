@@ -41,6 +41,18 @@ export interface Finding {
   readonly blockerValue?: UnseenValue;
 }
 
+/**
+ * A change without the variable whose value holds its command: two readings of one place, one
+ * of which sees that variable, make the same change of the text.
+ */
+export function withoutValue(change: Change | undefined): Change | undefined {
+  if (change?.kind !== "command-renamed" && change?.kind !== "flag-renamed") {
+    return change;
+  }
+  const { inValueOf: _inValueOf, ...rest } = change;
+  return rest;
+}
+
 /** The flag that a word passes before any `=`, as the program gets it: `"-it"` passes `-it`. */
 const passedFlag = (text: string): string => text.split("=", 1)[0] as string;
 

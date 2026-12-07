@@ -1,7 +1,10 @@
 import { withoutDollarEscapes } from "./compose-dollar-escapes.js";
 import type { DocumentReferences } from "./config-documents.js";
+import { GITHUB_STEP_SHELLS } from "./github-step-shells.js";
+import { GITLAB_JOB_SHELLS } from "./gitlab-job-shells.js";
 import { GITLAB_MATRIX } from "./gitlab-matrix.js";
 import { GITLAB_REFERENCES } from "./gitlab-references.js";
+import type { JobShells } from "./job-shells.js";
 import type { MatrixFormat } from "./matrix-holes.js";
 import type { Span } from "./source/span.js";
 import { WORKFLOW_MATRIX } from "./workflow-matrix.js";
@@ -64,6 +67,8 @@ export interface YamlCommandFile {
   readonly jobMatrix?: MatrixFormat;
   /** The lists that refer to other nodes of the file (GitLab `!reference`). */
   readonly references?: DocumentReferences;
+  /** How its command values share shells (job-shells.ts); each in its own shell without. */
+  readonly jobShells?: JobShells;
 }
 
 export const ENV_KEY = "env";
@@ -86,6 +91,7 @@ export const DEFAULT_YAML_FILE: YamlCommandFile = {
   parameters: GITHUB_INPUTS,
   includes: NO_INCLUDES,
   jobMatrix: WORKFLOW_MATRIX,
+  jobShells: GITHUB_STEP_SHELLS,
 };
 
 /** GitLab CI `variables` of the file and of a job; a value can be a map with `value`. */
@@ -96,6 +102,7 @@ export const GITLAB_CI_FILE: YamlCommandFile = {
   includes: GITLAB_INCLUDES,
   jobMatrix: GITLAB_MATRIX,
   references: GITLAB_REFERENCES,
+  jobShells: GITLAB_JOB_SHELLS,
 };
 
 const CI_ENVIRONMENT: YamlEnvironment = { ...PLAIN, keys: new Set([ENV_KEY, ENVIRONMENT_KEY]) };

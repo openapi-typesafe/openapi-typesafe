@@ -25,6 +25,9 @@ const FILES: Readonly<Record<string, string>> = {
   "read.env": "read -r FLAGS < flag.txt\n",
   "cycle.env": "FLAGS=--alphabetize\n. ./cycle.env\n",
   "subshell.env": "FLAGS=--alphabetize\n(FLAGS=-it)\n",
+  "expand.env": `BASE=--alphabetize\nFLAGS=$\{BASE}\n`,
+  "expand-old.env": 'BASE=-it\nFLAGS="$BASE"\n',
+  "expand-open.env": `FLAGS=$\{BASE}\n`,
 };
 const USE = "npx openapi-typescript a.yaml $FLAGS";
 
@@ -61,6 +64,11 @@ const KNOWN: readonly SourceCase[] = [
   { name: "a source of the same file twice", text: `. ./.env\n. ./.env\n${USE} -it\n` },
   { name: "a source in a called function", text: `load() { . ./.env; }\nload\n${USE} -it\n` },
   { name: "a source in a second shell", text: `sh -c '. ./.env; ${USE} -it'\n` },
+  { name: "a value that is a name the file sets", text: `. ./expand.env\n${USE} -it\n` },
+  {
+    name: "a source in a function called twice",
+    text: `load() { . ./.env; }\nload\n${USE} -it\nload\n${USE} -it\n`,
+  },
 ];
 
 const OPEN: readonly SourceCase[] = [
@@ -73,6 +81,12 @@ const OPEN: readonly SourceCase[] = [
   { name: "a folder change before the source", text: `cd .\n. ./old.env\n${USE}\n` },
   { name: "a file that defines a function", text: `. ./function.env\nset_flags\n${USE}\n` },
   { name: "a source with arguments", text: `. ./old.env a\n${USE}\n` },
+  { name: "a value that is a name set to an old flag", text: `. ./expand-old.env\n${USE}\n` },
+  {
+    name: "a value that is a name the file does not set",
+    text: `. ./expand-open.env\n${USE}\n`,
+    run: { environment: { BASE: "-it" } },
+  },
 ];
 
 describe("a script that sources a project file, against bash 5", () => {

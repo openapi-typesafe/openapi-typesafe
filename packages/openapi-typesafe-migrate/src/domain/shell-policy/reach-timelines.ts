@@ -1,6 +1,6 @@
 import type { CommandScope } from "../shell-invocations/command-scopes.js";
 import type { ResolvedEvent } from "./function-effects.js";
-import type { SetEvent } from "./variable-events.js";
+import type { EndEvent, SetEvent, SourcedEffect, SourcedEvent } from "./variable-events.js";
 
 /**
  * The events of a script in the order of the text, by the function body that holds them, for
@@ -16,10 +16,19 @@ export interface NameEvents {
   readonly ends: number[];
 }
 
-/** The events of one function's body (or of the script outside them) by name, and its sources. */
+/** A set or an end of one name. */
+type NamedEvent = SetEvent | EndEvent;
+
+/**
+ * The events of one function's body (or of the script outside them): its own by name, the
+ * places of each file it sources by the file's effect, and its sources of code the tool does
+ * not read. `built` keeps the lists of each name read so far (eventsOfName).
+ */
 export interface ScriptIndex {
-  readonly names: Map<string, NameEvents>;
+  readonly named: Map<string, NamedEvent[]>;
+  readonly sourced: Map<SourcedEffect, SourcedEvent[]>;
   readonly sources: number[];
+  readonly built: Map<string, NameEvents>;
 }
 
 /**
@@ -65,23 +74,61 @@ const addOffset = (byScope: Map<CommandScope, number[]>, scope: CommandScope, at
   byScope.set(scope, inScope);
 };
 
+/** The events of one name, in the order of the text, as the lists that binary search reads. */
+function nameEventsOf(events: readonly NamedEvent[]): NameEvents {
+  const named = emptyEvents();
+  for (const event of events) {
+    if (event.kind === "end") {
+      named.ends.push(event.at);
+      continue;
+    }
+    named.sets.push(event);
+    named.offsets.push(event.at);
+    if (event.isSure) {
+      addOffset(named.sure, event.scope, event.at);
+    }
+  }
+  return named;
+}
+
+/**
+ * What a body says of a name: its own sets and ends, and those of the files it sources that
+ * leave the name, made when a use first reads the name. A source refers to its file's effect,
+ * so a file's other names cost nothing here.
+ */
+export function eventsOfName(index: ScriptIndex, name: string): NameEvents {
+  const known = index.built.get(name);
+  if (known !== undefined) {
+    return known;
+  }
+  const own = index.named.get(name) ?? [];
+  const sourced: NamedEvent[] = [];
+  for (const [effect, places] of index.sourced) {
+    if (effect.has(name)) {
+      sourced.push(...places.map((place) => effect.eventAt(name, place)));
+    }
+  }
+  const all = sourced.length === 0 ? own : [...own, ...sourced].sort((a, b) => a.at - b.at);
+  const events = nameEventsOf(all);
+  index.built.set(name, events);
+  return events;
+}
+
 /** Adds one event to the index of its body. */
 function addEvent(index: ScriptIndex, event: ResolvedEvent): void {
   if (event.kind === "source") {
     index.sources.push(event.at);
     return;
   }
-  const named = index.names.get(event.name) ?? emptyEvents();
-  index.names.set(event.name, named);
-  if (event.kind === "end") {
-    named.ends.push(event.at);
+  if (event.kind === "sourced") {
+    const places = index.sourced.get(event.effect) ?? [];
+    places.push(event);
+    index.sourced.set(event.effect, places);
     return;
   }
-  named.sets.push(event);
-  named.offsets.push(event.at);
-  if (event.isSure) {
-    addOffset(named.sure, event.scope, event.at);
-  }
+  const named = index.named.get(event.name) ?? [];
+  named.push(event);
+  index.named.set(event.name, named);
 }
 
 /** The events of a script by the body that holds them (`ownerOf`), in the order of the text. */
@@ -92,7 +139,10 @@ export function indexed(
   const owners = new Map<Owner, ScriptIndex>();
   for (const event of events) {
     const owner = ownerOf(event.scope);
-    const index = owners.get(owner) ?? { names: new Map(), sources: [] };
+    const index = owners.get(owner) ?? {
+      ...{ named: new Map(), sourced: new Map(), sources: [] },
+      built: new Map(),
+    };
     owners.set(owner, index);
     addEvent(index, event);
   }

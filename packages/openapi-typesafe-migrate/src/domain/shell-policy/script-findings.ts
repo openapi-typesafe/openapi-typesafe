@@ -36,7 +36,7 @@ import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import { type ReadCommands, scriptVariables } from "./script-variables.js";
 import { aliasFindings, callerFindings } from "./shell-callers.js";
-import type { SourceSite } from "./sourced-scripts.js";
+import type { PriorShell, SourceSite } from "./shell-effects.js";
 import { sourceNamedFinding } from "./step-words.js";
 import { generatorArgumentFindings } from "./unknown-flag-words.js";
 import { dataFindings, unreadFindings, withoutWrittenEdits } from "./unread-findings.js";
@@ -163,6 +163,13 @@ function packageWordFindings(word: PackageWord, locate: Locate, variables: FileV
     : found;
 }
 
+/** A rename in a command that a variable's value holds, which rewrites that value's text. */
+function inValueOf(finding: Finding, name: string): Finding {
+  const { change } = finding;
+  const isRename = change?.kind === "command-renamed" || change?.kind === "flag-renamed";
+  return isRename ? { ...finding, change: { ...change, inValueOf: name } } : finding;
+}
+
 /** The findings of one simple command. */
 function invocationFindings(invocation: Invocation, context: CommandContext) {
   const { locate, variables } = context;
@@ -172,7 +179,9 @@ function invocationFindings(invocation: Invocation, context: CommandContext) {
     ...programFindings(invocation, context),
   ];
   const handled = new Set(found.map((finding) => finding.offset));
-  return [...found, ...otherWordFindings(invocation, handled, locate)];
+  const all = [...found, ...otherWordFindings(invocation, handled, locate)];
+  const holder = invocation.heldBy?.find((name) => name !== "");
+  return holder === undefined ? all : all.map((finding) => inValueOf(finding, holder));
 }
 
 /**
@@ -201,6 +210,8 @@ export interface ScriptContext extends InvocationReads {
   readonly isWrittenAsIs?: IsWrittenAsIs;
   /** The project files the text may source, and its folders; none are read without it. */
   readonly sourced?: SourceSite;
+  /** What the earlier texts of the text's shell leave at its start (the items of a CI job). */
+  readonly prior?: PriorShell;
 }
 
 /** The findings of a shell text, and the files that run once it has run. */
@@ -222,7 +233,8 @@ function outsideAppended(invocations: readonly Invocation[], context: ScriptCont
 function commandFindings(read: ReadCommands, locate: Locate, context: ScriptContext): Finding[] {
   const { invocations } = read;
   const commands = invocations.map((invocation) => invocation.words);
-  const variables = scriptVariables(read, context.variables ?? NO_VARIABLES, context.sourced);
+  const surroundings = { site: context.sourced, prior: context.prior };
+  const variables = scriptVariables(read, context.variables ?? NO_VARIABLES, surroundings);
   const shell = shellAppends(commands, variables, PARSED_COMMAND_READER);
   const outside = outsideAppended(invocations, context);
   const kept = new Set(shell.commands.filter((words) => words !== outside[0]?.words));

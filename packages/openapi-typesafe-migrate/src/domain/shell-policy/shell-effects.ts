@@ -1,0 +1,227 @@
+import { placedAssignments } from "../appended-assignments.js";
+import { commandRoles } from "../command-roles.js";
+import { OUTSIDE_VALUE } from "../file-variables.js";
+import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
+import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
+import { findInvocations } from "../shell-invocations/invocation-finder.js";
+import { type LeftName, PriorNames, type PriorShell } from "./prior-names.js";
+import { changesFolder, sourcedCandidates, sourcedPathWord } from "./source-paths.js";
+import { TextValues } from "./text-values.js";
+import type {
+  EndEvent,
+  SetEvent,
+  SourcedEffect,
+  SourcedPlace,
+  VariableEvent,
+} from "./variable-events.js";
+import { endReach } from "./variable-reach.js";
+
+/**
+ * What a shell text leaves for the code that runs after it in the same shell: a sourced file
+ * for the script that sources it (sourced-scripts.ts), and the earlier items of a CI job for
+ * the later ones (GitLab `before_script` and `script`). Each name keeps the value texts the
+ * sets that reach the text's end give, read as a use there would read them.
+ */
+
+export type { LeftName, PriorShell } from "./prior-names.js";
+
+/**
+ * What a text leaves, by name, or undefined when it may set any name (code the tool does not
+ * read). One map per text, which every place that runs the text after refers to.
+ */
+export type TextEffect = ReadonlyMap<string, LeftName> | undefined;
+
+/** A file's effect, and whether the depth limit cut a source in it, so it holds only there. */
+export interface Summary {
+  readonly effect: TextEffect;
+  readonly isCut: boolean;
+}
+
+export const OPEN: Summary = { effect: undefined, isCut: false };
+
+/** The project files a script may source, and what each leaves (sourced-scripts.ts). */
+export interface SourceFiles {
+  fileOf(candidates: readonly string[]): string | undefined;
+  summaryOf(path: string, folders: readonly string[], depth: number): Summary;
+}
+
+/** Where a script runs: the project's sourced files, and the folders it may run from. */
+export interface SourceSite {
+  readonly scripts: SourceFiles;
+  readonly folders: readonly string[];
+}
+
+/**
+ * Commands that change more of the shell than its variables for the code after the text: a
+ * function, which a later call runs, and the end of the text or the shell (`return`, `exit`,
+ * `exec`). A sourced file adds the declarations (sourced-scripts.ts).
+ */
+const SHELL_ENDING_PROGRAMS: ReadonlySet<string> = new Set(["return", "exit", "exec"]);
+
+/** Whether a text changes more of the shell than its variables, by the programs `others` adds. */
+export const changesShell = (
+  invocations: readonly Invocation[],
+  others: ReadonlySet<string> = SHELL_ENDING_PROGRAMS,
+): boolean =>
+  invocations.some(({ words, functionName }) => {
+    const program = words[commandRoles(words).program ?? -1]?.value ?? "";
+    return functionName !== undefined || SHELL_ENDING_PROGRAMS.has(program) || others.has(program);
+  });
+
+/** What a parsed text leaves at its end, its sources read through `values`. */
+export function textEffect(found: FoundInvocations, values: SourcedValues): Summary {
+  const reach = endReach(found, values);
+  if (reach === undefined) {
+    return { effect: undefined, isCut: values.isCut };
+  }
+  const commands = found.invocations.map(({ words }) => words);
+  const placed = new Map(
+    placedAssignments(commands).map(({ assignment }) => {
+      return [assignment.word.start, assignment.value] as const;
+    }),
+  );
+  const text = new TextValues(reach, (offset) => placed.get(offset) ?? values.values.get(offset));
+  const effect = new Map<string, LeftName>();
+  for (const name of reach.names) {
+    const left = text.nameAtEnd(name);
+    if (left !== undefined) {
+      effect.set(name, left);
+    }
+  }
+  return { effect, isCut: values.isCut };
+}
+
+/**
+ * What the earlier texts of a shell and then `text` leave (the items of a CI job, in order):
+ * each item is read once, with what the items before it leave at its start.
+ */
+export function priorShellAfter(text: string, prior: PriorShell | undefined): PriorShell {
+  const found = findInvocations(text);
+  const isFolderChanged = prior?.isFolderChanged === true || found.invocations.some(changesFolder);
+  const values = new SourcedValues(undefined, 0, found.invocations, prior);
+  const own = changesShell(found.invocations) ? undefined : textEffect(found, values).effect;
+  const names = own === undefined ? undefined : PriorNames.after(own, prior?.names);
+  return { names, isFolderChanged };
+}
+
+/** The scope a text's commands start in: the root of the first command's scopes. */
+function rootScope(invocations: readonly Invocation[]): CommandScope | undefined {
+  let root = invocations[0]?.scope;
+  for (let scope = root && parentOf(root); scope !== undefined; scope = parentOf(scope)) {
+    root = scope;
+  }
+  return root;
+}
+
+/**
+ * The sources of one text, and what the earlier texts of its shell leave at its start: the
+ * effect each gives, one object per text however many times it runs, and the value texts of
+ * the names a use reads, by offsets below OUTSIDE_VALUE, which no place of the text has. A
+ * name's offsets are made when a use first reads it, so the other names cost the text nothing.
+ */
+export class SourcedValues {
+  readonly values = new Map<number, string>();
+  /** What the earlier texts of the shell leave, as events at the text's start. */
+  readonly startEvents: readonly VariableEvent[];
+  /** Whether the depth limit cut a source of a file this text sources. */
+  isCut = false;
+  private readonly effects = new Map<object, SourcedEffect>();
+  private readonly offsets = new Map<LeftName, number[]>();
+  private next = OUTSIDE_VALUE - 1;
+  private readonly site: SourceSite | undefined;
+  private readonly depth: number;
+  /** Whether the shell keeps its folder, so a relative path names one file. */
+  private readonly isFolderKept: boolean;
+
+  constructor(
+    site: SourceSite | undefined,
+    depth: number,
+    invocations: readonly Invocation[],
+    prior?: PriorShell,
+  ) {
+    this.site = site;
+    this.depth = depth;
+    this.isFolderKept = prior?.isFolderChanged !== true && !invocations.some(changesFolder);
+    this.startEvents = this.priorEvents(prior, rootScope(invocations));
+  }
+
+  /** The events of a source of a file the tool reads, or undefined for any other command. */
+  readonly eventsAt = (invocation: Invocation): VariableEvent[] | undefined => {
+    const { site } = this;
+    const word = sourcedPathWord(invocation.words);
+    const candidates = word && site && sourcedCandidates(word, site.folders);
+    const path = this.isFolderKept && candidates ? site?.scripts.fileOf(candidates) : undefined;
+    if (site === undefined || path === undefined) {
+      return undefined;
+    }
+    const summary = site.scripts.summaryOf(path, site.folders, this.depth + 1);
+    this.isCut ||= summary.isCut;
+    if (summary.effect === undefined) {
+      return undefined;
+    }
+    const { words, scope, isOnEveryPath } = invocation;
+    const names = summary.effect;
+    const effect = this.effectOf(names, () => names.keys());
+    const at = words[0]?.start ?? 0;
+    return [{ kind: "sourced", at, scope, isSure: isOnEveryPath, effect }];
+  };
+
+  /** What the earlier texts leave, at the start of the text's own scope. */
+  private priorEvents(prior: PriorShell | undefined, scope: CommandScope | undefined) {
+    if (prior === undefined || scope === undefined) {
+      return [];
+    }
+    const at = 0;
+    const isSure = prior.isSure !== false;
+    const { names } = prior;
+    // The earlier texts' names stay in their layers: the text's end reports only its own.
+    return names === undefined
+      ? [{ kind: "source", at, scope } satisfies VariableEvent]
+      : [{ kind: "sourced", at, scope, isSure, effect: this.effectOf(names, () => []) } as const];
+  }
+
+  /** The effect of a text's names in this text, made once per text. */
+  private effectOf(
+    names: Pick<PriorNames, "get">,
+    namesSet: () => Iterable<string>,
+  ): SourcedEffect {
+    const known = this.effects.get(names);
+    if (known !== undefined) {
+      return known;
+    }
+    const effect: SourcedEffect = {
+      has: (name) => names.get(name) !== undefined,
+      names: namesSet,
+      eventAt: (name, place) => this.eventOf(names.get(name), name, place),
+    };
+    this.effects.set(names, effect);
+    return effect;
+  }
+
+  /** The event a name the text leaves gives at a place; a name it does not leave ends there. */
+  private eventOf(left: LeftName | undefined, name: string, place: SourcedPlace) {
+    const { at, scope } = place;
+    if (left?.values === undefined) {
+      return { kind: "end", name, at, scope } satisfies EndEvent;
+    }
+    const isSure = place.isSure && left.isWhole;
+    const values = this.offsetsOf(left, left.values);
+    return { kind: "set", name, at, scope, isSure, values, isLocal: false } satisfies SetEvent;
+  }
+
+  /** The offsets that stand for a name's value texts in this text. */
+  private offsetsOf(left: LeftName, texts: readonly string[]): number[] {
+    const known = this.offsets.get(left);
+    if (known !== undefined) {
+      return known;
+    }
+    const offsets = texts.map((text) => {
+      const offset = this.next;
+      this.next -= 1;
+      this.values.set(offset, text);
+      return offset;
+    });
+    this.offsets.set(left, offsets);
+    return offsets;
+  }
+}

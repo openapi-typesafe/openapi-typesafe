@@ -1,4 +1,4 @@
-import type { Finding, Locate } from "./argument-findings.js";
+import { type Finding, type Locate, withoutValue } from "./argument-findings.js";
 import type { PackageWord } from "./command-roles.js";
 import type { InlineCode } from "./inline-code.js";
 import { literalFinding } from "./literal-edits.js";
@@ -69,17 +69,23 @@ export interface ShellTextFindings {
 /**
  * Each finding once. A place that two commands hold is read in both: the entrypoint of a
  * container that several commands (Dockerfile stages, YAML merge keys) are joined to gives the
- * same finding for each, which is one change of the text.
+ * same finding for each, which is one change of the text. A reading that sees the variable
+ * whose value holds the command names it (`inValueOf`); that one is kept.
  */
 function uniqueFindings(found: readonly Finding[]): Finding[] {
-  const seen = new Set<string>();
-  return found.filter((finding) => {
-    const key = JSON.stringify(finding);
-    const isNew = !seen.has(key);
-    seen.add(key);
-    return isNew;
-  });
+  const kept = new Map<string, Finding>();
+  for (const finding of found) {
+    const key = JSON.stringify({ ...finding, change: withoutValue(finding.change) });
+    const known = kept.get(key);
+    if (known === undefined || (!hasValue(known) && hasValue(finding))) {
+      kept.set(key, finding);
+    }
+  }
+  return [...kept.values()];
 }
+
+const hasValue = ({ change }: Finding): boolean =>
+  change !== undefined && "inValueOf" in change && change.inValueOf !== undefined;
 
 /**
  * One step per word: a word that names an old package and is also the program of a variable

@@ -8,6 +8,10 @@ import type { FileProblem } from "./ports.js";
  * manual steps have their own module, manual-step-messages.ts.
  */
 
+/** For a rename inside a variable's value: that the value text was rewritten, not a command. */
+const valueNote = ({ inValueOf }: { readonly inValueOf?: string }): string =>
+  inValueOf === undefined ? "" : ` (value of ${inValueOf} rewritten)`;
+
 export function changeMessage(change: Change): string {
   switch (change.kind) {
     case "dependency-renamed":
@@ -19,8 +23,9 @@ export function changeMessage(change: Change): string {
     case "alias-renamed":
       return `${change.field}: ${change.name} → ${change.spec}`;
     case "command-renamed":
-      return `${change.location}: openapi-typescript → openapi-typesafe`;
+      return `${change.location}: openapi-typescript → openapi-typesafe${valueNote(change)}`;
     case "flag-renamed":
+      return `${change.location}: ${change.from} → ${change.to}${valueNote(change)}`;
     case "package-name-renamed":
       return `${change.location}: ${change.from} → ${change.to}`;
     case "specifier-renamed":

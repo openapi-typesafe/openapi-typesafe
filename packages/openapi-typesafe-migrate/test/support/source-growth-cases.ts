@@ -49,7 +49,28 @@ const sourceChain = (size: number) => {
   return stepsOf({ "gen.sh": `. ./c0.env\n${USE}\n`, ...files, [`c${size}.env`]: "FLAGS=-x\n" });
 };
 
+/** A file of `size` names and the flags, as the review's growth forms write it. */
+const namesFile = (size: number) => `${numbered(size, (index) => `V${index}=x${index}`)}FLAGS=-x\n`;
+
+/**
+ * `size` sources of a file of `size` names, each with a use: a source that copied the file's
+ * names into the script cost sources × names and ran out of memory at 8,000 (review round 7).
+ */
+const sourcesOfLargeFile = (size: number) =>
+  stepsOf({ "gen.sh": numbered(size, () => `. ./.env\n${USE}`) }, { ".env": namesFile(size) });
+
+/** `size` scripts that each source one file of `size` names (49 s at 8,000 before). */
+const scriptsOfLargeFile = (size: number) =>
+  stepsOf(
+    Object.fromEntries(
+      Array.from({ length: size }, (_, index) => [`s${index}.sh`, `. ./.env\n${USE}\n`]),
+    ),
+    { ".env": namesFile(size) },
+  );
+
 export const SOURCE_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
+  "sources of one large file in one script": { base: 500, run: sourcesOfLargeFile },
+  "scripts that each source one large file": { base: 250, run: scriptsOfLargeFile },
   "sources of one file in one script": { base: 500, run: sourcesOfOneFile },
   "scripts that each source one file": { base: 250, run: scriptsOfOneFile },
   "a sourced file of many sets": { base: 2000, run: largeSourcedFile },

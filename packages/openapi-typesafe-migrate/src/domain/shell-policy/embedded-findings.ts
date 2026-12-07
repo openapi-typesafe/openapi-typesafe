@@ -16,6 +16,7 @@ import type { Span } from "../source/span.js";
 import type { WordSpan } from "../word-places.js";
 import { piecedFinding, placedWordSpan } from "./placed-word-spans.js";
 import { scriptReading } from "./script-findings.js";
+import type { PriorShell } from "./shell-effects.js";
 import { sourceNamedFinding } from "./step-words.js";
 
 /**
@@ -57,6 +58,8 @@ export interface EmbeddedRead {
    * the front-end sets it where it knows the shell, as a CI step's `shell` or runner does.
    */
   readonly isWindowsShell?: boolean;
+  /** What the earlier texts of the script's shell leave at its start (job-shells.ts). */
+  readonly prior?: PriorShell;
 }
 
 /** A copy of files from the file system named `from` into the one named `to`. */

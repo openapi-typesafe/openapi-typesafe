@@ -25,6 +25,24 @@ describe("changeMessage", () => {
   it("changeMessage describes every kind of change", () => {
     expect(CHANGES.map(changeMessage)).toMatchSnapshot();
   });
+
+  it("changeMessage says a rename inside a variable's value rewrote that value", () => {
+    const changes: readonly Change[] = [
+      { kind: "command-renamed", location: ".env:1", inValueOf: "GEN" },
+      {
+        kind: "flag-renamed",
+        location: ".env:1",
+        from: "-it",
+        to: "--immutable",
+        inValueOf: "GEN",
+      },
+    ];
+
+    expect(changes.map(changeMessage)).toEqual([
+      ".env:1: openapi-typescript → openapi-typesafe (value of GEN rewritten)",
+      ".env:1: -it → --immutable (value of GEN rewritten)",
+    ]);
+  });
 });
 
 const PROBLEMS: readonly FileProblem[] = [

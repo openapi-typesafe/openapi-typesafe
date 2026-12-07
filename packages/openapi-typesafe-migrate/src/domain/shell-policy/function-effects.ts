@@ -1,5 +1,5 @@
 import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
-import type { CallEvent, VariableEvent } from "./variable-events.js";
+import type { CallEvent, SourcedEvent, VariableEvent } from "./variable-events.js";
 
 /**
  * What a call of a function of the text does to its caller's variables (variable-reach.ts): the
@@ -20,10 +20,15 @@ interface NameEffect {
 
 interface FunctionEffect {
   readonly names: ReadonlyMap<string, NameEffect>;
+  /**
+   * The sources of files the tool reads in the body's own shell, each sure only where it runs
+   * on every path of the body: a call refers to their effects again, it does not copy them.
+   */
+  readonly sourced: readonly SourcedEvent[];
   readonly hasSource: boolean;
 }
 
-const OPEN_EFFECT: FunctionEffect = { names: new Map(), hasSource: true };
+const OPEN_EFFECT: FunctionEffect = { names: new Map(), sourced: [], hasSource: true };
 const PENDING = "pending";
 
 /** The nearest scope up from a scope that `isTarget` takes, read once per scope. */
@@ -65,7 +70,7 @@ export function functionDefinitions(scopes: Iterable<CommandScope>): Map<string,
 
 /** Adds one event of a function's body to what a call of the function does. */
 function addEffect(names: Map<string, NameEffect>, event: ResolvedEvent, isOwn: boolean): void {
-  if (event.kind === "source") {
+  if (event.kind === "source" || event.kind === "sourced") {
     return;
   }
   const effect = names.get(event.name) ?? { values: [], isSure: false, hasEnd: false };
@@ -88,15 +93,19 @@ function calledEvents(call: CallEvent, effects: readonly FunctionEffect[]): Reso
   }
   // A name defined twice runs one of its bodies: neither gives a sure value.
   const isOnly = effects.length === 1;
-  return effects.flatMap((effect) =>
-    [...effect.names].map(([name, { values, isSure, hasEnd }]): ResolvedEvent => {
+  return effects.flatMap((effect) => [
+    ...[...effect.names].map(([name, { values, isSure, hasEnd }]): ResolvedEvent => {
       if (hasEnd) {
         return { kind: "end", name, at, scope };
       }
       const isWhole = call.isSure && isSure && isOnly;
       return { kind: "set", name, at, scope, isSure: isWhole, values, isLocal: false };
     }),
-  );
+    ...effect.sourced.map((place): ResolvedEvent => {
+      const isSure = call.isSure && place.isSure && isOnly;
+      return { kind: "sourced", at, scope, isSure, effect: place.effect };
+    }),
+  ]);
 }
 
 /** The events of a text, grouped by the function whose body holds them. */
@@ -145,18 +154,22 @@ class FunctionEffects {
   /** Reads the events of a body: a local set or a set or call in a subshell stays inside. */
   private readEffect(body: CommandScope): FunctionEffect {
     const names = new Map<string, NameEffect>();
+    const sourced: SourcedEvent[] = [];
     let hasSource = false;
     for (const event of this.byFunction.get(body) ?? []) {
       const isOwnShell = this.frameOf(event.scope) === body;
       const resolved = event.kind !== "call" ? [event] : isOwnShell ? this.callEvents(event) : [];
       for (const inner of resolved) {
         hasSource ||= inner.kind === "source";
+        if (inner.kind === "sourced" && isOwnShell) {
+          sourced.push({ ...inner, isSure: inner.isSure && inner.scope === body });
+        }
         if (inner.kind !== "set" || (isOwnShell && !inner.isLocal)) {
           addEffect(names, inner, inner.scope === body);
         }
       }
     }
-    return { names, hasSource };
+    return { names, sourced, hasSource };
   }
 }
 

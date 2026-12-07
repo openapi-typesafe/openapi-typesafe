@@ -18,6 +18,7 @@ import type { FileVariables } from "./file-variables.js";
 import { NO_VARIABLES } from "./file-variables.js";
 import { unreadReferenceSteps } from "./gitlab-references.js";
 import { inputValues } from "./input-defaults.js";
+import type { ValuePriors } from "./job-shells.js";
 import { matrixVariables } from "./matrix-holes.js";
 import type { Change } from "./migration-findings.js";
 import { PACKAGE_RENAMES } from "./package-names.js";
@@ -75,6 +76,21 @@ const valuesOf = (
   keys: ReadonlySet<string>,
 ): DocumentString[] => oncePerPlace(strings.filter((string) => keys.has(ownerKeyOf(string) ?? "")));
 
+/** What the earlier values of each command value's shell leave at its start. */
+function jobPriors(
+  values: readonly DocumentValue[],
+  { jobShells }: YamlFileReading,
+  { text, references }: Omit<ValueContext, "locate">,
+): ValuePriors {
+  const shellTextOf = (value: DocumentString) => {
+    const { script } = yamlScript(text, value, references);
+    return { text: script.text, holes: script.holes.map((hole) => hole.span) };
+  };
+  return jobShells?.priorsOf(values, shellTextOf) ?? NO_PRIORS;
+}
+
+const NO_PRIORS: ValuePriors = new Map();
+
 /** What the values of one file are read with. */
 interface ValueContext {
   readonly text: string;
@@ -116,24 +132,31 @@ function fileSystemOf({ listHolder }: DocumentPlace): { fileSystem?: DocumentPla
   return listHolder === undefined ? {} : { fileSystem: listHolder };
 }
 
-/** Where the shell values of a file are, and whether cmd.exe or PowerShell runs each. */
+/**
+ * Where the shell values of a file are, whether cmd.exe or PowerShell runs each, and what the
+ * earlier values of its shell leave at the start of each (job-shells.ts).
+ */
 interface SharedPlace extends Omit<ValueContext, "variables"> {
   readonly isWindowsShell: WindowsShellOf;
+  readonly priors: ValuePriors;
 }
 
 /** The findings of the shell values of a file, those of one file system read in order. */
 function sharedValueFindings(
   values: readonly DocumentString[],
   contextOf: (value: DocumentString) => ValueContext,
-  { text, locate, isWindowsShell }: SharedPlace,
+  { text, locate, isWindowsShell, priors }: SharedPlace,
   directories: WorkflowDirectories,
 ): ShellTextFindings {
   const reads = values.flatMap((value) => {
     const directory = directories.of(value);
     const place = directory === undefined ? {} : { workingDirectory: directory };
     const shell = isWindowsShell(value) ? { isWindowsShell: true } : {};
-    return valueReads(value, contextOf(value)).map((read) => ({
+    const prior = priors.get(value.start);
+    return valueReads(value, contextOf(value)).map((read, index) => ({
       ...read,
+      // Only the value runs in the job's shell; the literals of its expressions are texts apart.
+      ...(prior === undefined || index > 0 ? {} : { prior }),
       ...fileSystemOf(value.place),
       ...place,
       ...shell,
@@ -233,13 +256,12 @@ export function migrateYamlCommands(
   reading: YamlFileReading = DEFAULT_YAML_FILE,
 ): CommandMigration {
   const strings = documentValues.filter(isDocumentString);
-  const { commandKeys, environment, parameters } = reading;
   const lineOf = lineLocator(text);
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
   const { shellOf, isWindowsShell } = commandShells(strings);
   const values = commandValuesOf(strings, reading).filter((value) => shellOf(value) === undefined);
-  const entries = environmentEntries(strings, environment);
-  const defaults = parameterDefaults(strings, parameters);
+  const entries = environmentEntries(strings, reading.environment);
+  const defaults = parameterDefaults(strings, reading.parameters);
   const references = variableReferences(entries, reading);
   const inputs = inputValues(defaults);
   const links = documentValues.filter(isAliasUse);
@@ -252,15 +274,16 @@ export function migrateYamlCommands(
   const isShellText = (value: DocumentString): boolean =>
     [commandValues, entries, defaults].some((found) => found.has(value));
   const shellValues = oncePerPlace(strings.filter(isShellText));
-  const place = { text, locate, references, isWindowsShell };
+  const priors = jobPriors(documentValues, reading, { text, references });
+  const place = { text, locate, references, isWindowsShell, priors };
   const contextOf = (value: DocumentString) => ({ ...place, variables: variablesAt(value) });
   const isRead = (value: DocumentString) => isShellText(value) || isItemValue(value, entries);
   return appliedFindings(text, [
     sharedValueFindings(shellValues, contextOf, place, workflowDirectories(strings)),
     dataStringFindings(strings, reading, isRead, place),
     ...containers.findings,
-    otherShellFindings(valuesOf(strings, commandKeys), shellOf, { text, locate }),
-    placeSteps(documentValues, entries, { text, commandKeys, locate }),
+    otherShellFindings(valuesOf(strings, reading.commandKeys), shellOf, { text, locate }),
+    placeSteps(documentValues, entries, { text, commandKeys: reading.commandKeys, locate }),
   ]);
 }
 
