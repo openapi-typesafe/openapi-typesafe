@@ -72,13 +72,15 @@ export function readsScriptInput(words: ShellCommand): boolean {
 }
 
 /**
- * Whether a command of a pipe writes what it reads: `cat` with options only, or with `-` or
- * `/dev/stdin` among its files, and no here-document; and `tee`, whatever files it writes too.
+ * Whether a command writes what it reads: `cat` with options only, or with `-` or `/dev/stdin`
+ * among its files, and `tee`, whatever files it writes too. With a here-document (`hasHeredoc`)
+ * the command reads that and not the pipe; `passesInput(words, false)` says it writes the
+ * here-document as it is.
  */
 export function passesInput(words: ShellCommand, hasHeredoc: boolean): boolean {
   const program = programName(words);
   if (program?.name === TEE) {
-    return true;
+    return !hasHeredoc;
   }
   const options = words.slice((program?.index ?? 0) + 1);
   // `cat gen.sh -` writes its input too, after the file.

@@ -682,12 +682,14 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   models (5.1k in `shell-invocations/`) and the pasted make values (2.3k in `make-scripts/`).
   The lint rules of this package (300 lines per file, 30 per function) keep modules small, so
   merging a small module into its only user mostly breaks the file limit and saves only imports.
-- **Open, not changed here (it changes behaviour):** two rules decide whether a shell reads a
-  here-document as its script. `heredoc-scripts.ts` reads only the first word (`sh`, options
-  only) and `cat` without `-`; `second-shells.ts` reads past launchers with the role tables.
-  So `sudo sh <<EOF`, `env sh <<EOF`, `bash -s a b <<EOF`, `cat <<EOF | sudo sh` and
-  `tee <<EOF | sh` are silent (rc.16 is silent too). The fix is one rule, the one of
-  `second-shells.ts`, with its own tests and review.
+- **Fixed after the audit (`fix(migrate)`):** two rules decided whether a shell reads a
+  here-document as its script. `heredoc-scripts.ts` read only the first word (`sh` with options
+  only) and `cat`; `second-shells.ts` reads past launchers with the role tables. So
+  `sudo sh <<EOF`, `env sh <<EOF`, `bash -s a b <<EOF`, `cat <<EOF | sudo sh` and
+  `tee <<EOF | sh` were silent (rc.16 too). Now one rule decides, the one of
+  `second-shells.ts` (`readsScriptInput`, `passesInput`), and `heredoc-scripts.ts` is gone; a
+  `tee` or `cat` with a here-document writes that, not the pipe. `heredoc-shell-argv.test.ts`
+  checks the forms against bash 5.
 
 ### Build or reuse
 

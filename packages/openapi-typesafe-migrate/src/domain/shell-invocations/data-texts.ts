@@ -15,7 +15,7 @@ import type { DataFlow } from "./data-flow.js";
 import type { DataUses } from "./data-safety.js";
 import { catFiles, inputHoles } from "./data-sinks.js";
 import { type Descriptors, eitherTable, redirected } from "./descriptors.js";
-import { heredocsOf, type PipedCommand } from "./heredoc-script-texts.js";
+import { heredocsOf, type PipedCommand, writesHeredocs } from "./heredoc-script-texts.js";
 import {
   argumentText,
   joinedText,
@@ -25,7 +25,7 @@ import {
 } from "./producer-texts.js";
 import type { ScriptText } from "./script-text.js";
 import { programName } from "./second-shells.js";
-import { consumerOf, heredocWritten, isHeredocCat, writtenBy } from "./written-texts.js";
+import { consumerOf, heredocWritten, writtenBy } from "./written-texts.js";
 
 /**
  * The safe fallback of the second-shell model (ADR-048): data that a pipeline writes and where
@@ -76,7 +76,7 @@ function producedData(script: ScriptText, piped: PipedCommand, isXpgEcho: boolea
   const program = commandRoles(words).program;
   const name = program === undefined ? undefined : words[program]?.value;
   if (program === undefined || (name !== ECHO && name !== PRINTF)) {
-    return isHeredocCat(piped) || isHeredocTee(piped) ? heredocWritten(script, piped) : [];
+    return writesHeredocs(piped) ? heredocWritten(script, piped) : [];
   }
   const writing: WritingCommand = { script, span: command.span, lexed: command.words, words };
   const exact = writtenBy(script, piped, isXpgEcho);
@@ -256,8 +256,7 @@ function setScriptOutput(
 
 /** The here-documents of a command that may run them, as data. */
 function heredocData(script: ScriptText, piped: PipedCommand): Written[] {
-  const isOwn =
-    heredocsOf(piped.command).length > 0 && !isHeredocCat(piped) && !isHeredocTee(piped);
+  const isOwn = heredocsOf(piped.command).length > 0 && !writesHeredocs(piped);
   return isOwn && consumerOf(piped) === "unknown" ? heredocWritten(script, piped) : [];
 }
 

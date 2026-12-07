@@ -1,8 +1,12 @@
 import { commandRoles } from "../command-roles.js";
-import { passesThrough } from "../heredoc-scripts.js";
 import type { Span } from "../source/span.js";
 import { type ConsumerKind, consumerKind } from "./data-sinks.js";
-import { heredocScript, heredocsOf, type PipedCommand } from "./heredoc-script-texts.js";
+import {
+  heredocScript,
+  heredocsOf,
+  type PipedCommand,
+  writesHeredocs,
+} from "./heredoc-script-texts.js";
 import type { NestedScript } from "./nested-scripts.js";
 import {
   echoWritten,
@@ -62,10 +66,6 @@ function nestedText(script: ScriptText, nested: NestedScript): ScriptSpan | unde
   return textSpan(derived, { start: 0, end: derived.text.length });
 }
 
-/** Whether a command is `cat` with here-documents, which a pipe gives on as they are. */
-export const isHeredocCat = (piped: PipedCommand): boolean =>
-  piped.words !== undefined && passesThrough(piped.words) && heredocsOf(piped.command).length > 0;
-
 /** What a command of a pipeline writes on its output. */
 export function writtenBy(script: ScriptText, piped: PipedCommand, isXpgEcho: boolean): Written[] {
   const { command, words } = piped;
@@ -87,7 +87,7 @@ export function writtenBy(script: ScriptText, piped: PipedCommand, isXpgEcho: bo
   if (name === PRINTF) {
     return printfWritten(writing, program);
   }
-  return isHeredocCat(piped) ? heredocWritten(script, piped) : [unreadOf(writing)];
+  return writesHeredocs(piped) ? heredocWritten(script, piped) : [unreadOf(writing)];
 }
 
 /** What `printf -v` writes into a variable. */
@@ -163,7 +163,7 @@ export function pipelineWritten(
     const isSink = index > 0 && current.words !== undefined && readsScriptInput(current.words);
     const previous = commands[index - 1];
     // `cat <<EOF | sh` is a here-document script already.
-    const isRead = isSink && previous !== undefined && !isHeredocCat(previous);
+    const isRead = isSink && previous !== undefined && !writesHeredocs(previous);
     const piped = isRead ? reaching(script, commands, index - 1, isXpgEcho) : [];
     return [...variableWritten(script, current), ...piped];
   });
