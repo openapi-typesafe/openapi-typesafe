@@ -54,6 +54,7 @@ function keptNameStep(renamed: Finding, flags: readonly Finding[], blocker: Find
     word: "",
     ...(kept.length === 0 ? {} : { keptFlags: kept }),
     ...(blocker === undefined ? {} : { blockedBy: "" }),
+    ...(blocker?.blockerValue === undefined ? {} : { blockerValue: blocker.blockerValue }),
   };
   const wordSpan = edit === undefined ? undefined : { start: edit.start, end: edit.end };
   const blockerSpan = blocker?.blockerSpan;

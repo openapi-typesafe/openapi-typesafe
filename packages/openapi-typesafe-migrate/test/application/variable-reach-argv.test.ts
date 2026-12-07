@@ -1,15 +1,8 @@
-import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
-import {
-  FLAG_RENAMES,
-  GENERATOR_COMMAND,
-  MIGRATED_GENERATOR_COMMAND,
-} from "../../src/domain/package-names.js";
+import { GENERATOR_COMMAND } from "../../src/domain/package-names.js";
 import { migrateCommandLines } from "../../src/domain/script-migration.js";
 import { BASH5, bash5For } from "../support/bash-oracle.js";
+import { argvRunner, renamedArgument } from "../support/shell-argv.js";
 
 /**
  * A shell variable is known at a use only when every path from the start of the script to the
@@ -19,29 +12,9 @@ import { BASH5, bash5For } from "../support/bash-oracle.js";
  * before the use does not show; where it renames, bash runs the renamed argv.
  */
 
-const FIELD = "\u001f";
 const OLD_FLAG = "-it";
-
-/** Runs scripts in a folder with a `npx` that prints its arguments. */
-function argvRunner(bash: string) {
-  const folder = mkdtempSync(join(tmpdir(), "variable-reach-argv-"));
-  const stub = join(folder, "npx");
-  writeFileSync(stub, `#!${bash}\nprintf '%s\\037' "$@"\n`);
-  chmodSync(stub, 0o755);
-  symlinkSync(bash, join(folder, "bash"));
-  // A file that a script sources: it sets the flags in the shell of the script.
-  writeFileSync(join(folder, "more.sh"), `FLAGS=${OLD_FLAG}\n`);
-  const run = (text: string, environment: Readonly<Record<string, string>> = {}) => {
-    const result = spawnSync(bash, ["-s"], {
-      input: text,
-      encoding: "utf8",
-      cwd: folder,
-      env: { PATH: folder, ...environment },
-    });
-    return result.stdout.split(FIELD).slice(0, -1);
-  };
-  return { run, close: () => rmSync(folder, { recursive: true, force: true }) };
-}
+/** A file that a script sources: it sets the flags in the shell of the script. */
+const FILES = { "more.sh": `FLAGS=${OLD_FLAG}\n` };
 
 const USE = `npx ${GENERATOR_COMMAND} a.yaml $FLAGS`;
 
@@ -55,15 +28,10 @@ const UNKNOWN: readonly (readonly [string, string, Readonly<Record<string, strin
 ];
 
 /** The environment that gives `$FLAGS` the old flag where the script does not set it. */
-const OLD_ENVIRONMENT = { FLAGS: OLD_FLAG };
-
-const renamed = (argument: string): string =>
-  argument === GENERATOR_COMMAND
-    ? MIGRATED_GENERATOR_COMMAND
-    : (FLAG_RENAMES.get(argument) ?? argument);
+const OLD_ENVIRONMENT = { environment: { FLAGS: OLD_FLAG } };
 
 describe("shell variables known at a use, against bash 5", () => {
-  const runner = BASH5 === undefined ? undefined : argvRunner(BASH5);
+  const runner = BASH5 === undefined ? undefined : argvRunner(BASH5, FILES);
   afterAll(() => runner?.close());
 
   it.for(UNKNOWN)("%s gives the generator a flag the text does not show", ([, text], context) => {
@@ -92,6 +60,6 @@ describe("shell variables known at a use, against bash 5", () => {
     const migrated = migrateCommandLines(text, "gen.sh");
 
     expect(migrated.manualSteps).toEqual([]);
-    expect(runner?.run(migrated.text, OLD_ENVIRONMENT)).toEqual(before.map(renamed));
+    expect(runner?.run(migrated.text, OLD_ENVIRONMENT)).toEqual(before.map(renamedArgument));
   });
 });

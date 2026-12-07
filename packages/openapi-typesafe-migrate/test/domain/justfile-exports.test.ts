@@ -29,6 +29,7 @@ const unknownStep = (line: number, blockedBy: string) => ({
   location: `justfile:${line}`,
   word: "openapi-typescript",
   blockedBy,
+  blockerValue: "unknown",
 });
 
 describe("migrateJustfile and exported variables", () => {

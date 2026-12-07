@@ -754,6 +754,23 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   embedded Source, while matrix values are in the document's; listing them needs spans in the
   matrix pairs, a second locator and a new field through findings and the report. Review it
   when a user asks where the value is.
+- **Reach per scope (fifth review):** "every path from the start of the script" blocked a set
+  and a use in one function body, branch, loop body, subshell, pipe part or `sh -c` script.
+  The InvocationFinder now gives each command its scope (`command-scopes.ts`: script, branch,
+  loop, subshell, function; a `{ …; }` group is none, it runs where it is) and whether it runs
+  on every path from that scope's start (not after `&&`/`||`, not held by a variable). A set
+  reaches a use when it is sure in the use's scope or in one around it; a set in a scope inside
+  says nothing outside (a branch's set may still give the value, as one of the sets after the
+  last sure one). A loop may run again, so the sets later in it reach a use before them. A
+  function body is read where it is called: a use that its own sets do not give takes what
+  reaches every call (none called: unknown), and a call gives its caller the sets of the body's
+  own shell at the call (`function-effects.ts`, each body read once, `local` and subshell sets
+  kept inside; a recursive call is unknown code). A `for` loop's name, `printf -v`, `read`,
+  `source` and an eval of text the run gives end what is known. Each use walks its scopes up
+  and stops at the first sure set, a binary search per scope, so the work stays linear.
+  A word that blocks the rename because it may hold flags the tool cannot see carries why
+  (`blockerValue`), so a Makefile `?=` step says that make may take the value from its command
+  line or the environment.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

@@ -1,6 +1,6 @@
 import type { CommandReader } from "./command-readers.js";
 import type { FileVariables, VariableProgramUse } from "./file-variables.js";
-import type { Change, ManualStep } from "./migration-findings.js";
+import type { Change, ManualStep, UnseenValue } from "./migration-findings.js";
 import { FLAG_RENAMES } from "./package-names.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 import type { TextEdit } from "./text-edits.js";
@@ -37,6 +37,8 @@ export interface Finding {
    * that quotes split, or a variable that holds or may hold flags. A kept name's step names it.
    */
   readonly blockerSpan?: WordSpan;
+  /** Why the blocking word may hold old flags, when it is a value the tool cannot see. */
+  readonly blockerValue?: UnseenValue;
 }
 
 /** The flag that a word passes before any `=`, as the program gets it: `"-it"` passes `-it`. */

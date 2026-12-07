@@ -1,7 +1,8 @@
 import { assertNever } from "../domain/assert-never.js";
 import type { ContainerUnknown, IncludeProblem, ManualStep } from "../domain/migration-findings.js";
 import { PACKAGE_RENAMES } from "../domain/package-names.js";
-import { flagRenames, flagStepMessage, isFlagStep } from "./flag-step-messages.js";
+import { flagStepMessage, isFlagStep } from "./flag-step-messages.js";
+import { oldNameNote } from "./kept-name-messages.js";
 import { UNCERTAIN_MAKE_TEXT_NOTES } from "./uncertain-make-notes.js";
 import { namedWord } from "./written-pieces-text.js";
 
@@ -10,18 +11,6 @@ import { namedWord } from "./written-pieces-text.js";
 const PINNED_NOTE = "change it to openapi-typesafe@<version>";
 const OLD_FILE_NOTE =
   "is a file of openapi-typescript, which is no longer installed: run openapi-typesafe instead";
-const OLD_NAME_IN_COMMAND_NOTE =
-  "names an old package where the tool cannot tell what runs it (a script name, an argument of " +
-  "a program it does not know), so it was kept: migrate it by hand";
-const KEPT_FLAGS_NOTE =
-  "the flags after it were kept with it, so the old program gets no new flag: " +
-  "with the name, rename";
-const BLOCKED_NOTE =
-  "cannot be renamed where it is written, so the new generator would get an old flag: " +
-  "rename the name and the flags together, with";
-const UNKNOWN_BLOCKED_NOTE =
-  "may hold old flags that the tool cannot see, so the new generator could get one: rename " +
-  "the name together with the old flags it holds (such as -it to --immutable)";
 const IGNORED_FILE_NOTE =
   "a Makefile includes this file, which the project does not list (git ignores it), so the tool " +
   "did not migrate it or use the values it sets, and kept the flags after a variable it may " +
@@ -73,20 +62,6 @@ function pinnedPackageMessage(step: Extract<ManualStep, { kind: "pinned-package"
     `change it to ${successor}@<version>`
   );
 }
-
-/** Why an old name was kept, and the flags kept with it. */
-function oldNameNote(step: { keptFlags?: readonly string[]; blockedBy?: string }): string {
-  if (step.blockedBy === undefined) {
-    return `${OLD_NAME_IN_COMMAND_NOTE}${keptFlagsNote(step)}`;
-  }
-  const kept = step.keptFlags ?? [];
-  const note = kept.length === 0 ? UNKNOWN_BLOCKED_NOTE : `${BLOCKED_NOTE} ${flagRenames(kept)}`;
-  return `was kept with its flags: ${step.blockedBy} after it ${note}`;
-}
-
-/** The flags kept with an old name, so the old generator gets no new flag. */
-const keptFlagsNote = ({ keptFlags }: { keptFlags?: readonly string[] }): string =>
-  keptFlags === undefined ? "" : `; ${KEPT_FLAGS_NOTE} ${flagRenames(keptFlags)}`;
 
 function containerNotKnownMessage(
   step: Extract<ManualStep, { kind: "container-not-known" }>,

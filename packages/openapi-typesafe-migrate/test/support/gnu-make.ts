@@ -54,6 +54,8 @@ export interface DryRun {
   readonly goal: string;
   /** More programs that a real run (`makeArguments`) starts as stubs, to keep it fast. */
   readonly stubs?: readonly string[];
+  /** Variables of the environment that a real run (`makeArguments`) adds to its own. */
+  readonly environment?: Readonly<Record<string, string>>;
 }
 
 /** A new folder that holds `files`; the caller removes it. */
@@ -107,7 +109,11 @@ export function makeArguments(binary: string, run: DryRun): SpawnSyncReturns<str
       cwd: folder,
       encoding: "utf8",
       input: "",
-      env: { ...process.env, PATH: `${stubs}${delimiter}${process.env.PATH ?? ""}` },
+      env: {
+        ...process.env,
+        ...run.environment,
+        PATH: `${stubs}${delimiter}${process.env.PATH ?? ""}`,
+      },
       timeout: MAKE_TIMEOUT_MS,
     });
   } finally {

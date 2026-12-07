@@ -1,0 +1,50 @@
+import type { UnseenValue } from "../domain/migration-findings.js";
+import { flagRenames } from "./flag-step-messages.js";
+
+/** The text of a step that kept an old name in a command (CODING_PRINCIPLES 7.8). */
+
+const OLD_NAME_IN_COMMAND_NOTE =
+  "names an old package where the tool cannot tell what runs it (a script name, an argument of " +
+  "a program it does not know), so it was kept: migrate it by hand";
+const KEPT_FLAGS_NOTE =
+  "the flags after it were kept with it, so the old program gets no new flag: " +
+  "with the name, rename";
+const BLOCKED_NOTE =
+  "cannot be renamed where it is written, so the new generator would get an old flag: " +
+  "rename the name and the flags together, with";
+const UNSEEN_FLAGS_NOTE = "may hold old flags that the tool cannot see";
+const UNSEEN_VALUE_NOTES: Readonly<Record<UnseenValue, string>> = {
+  unknown: "",
+  "make-command-line-or-environment":
+    " (make may take its value from its command line or the environment)",
+};
+const UNSEEN_RENAME_NOTE =
+  ", so the new generator could get one: rename the name together with the old flags it holds";
+const HELD_FLAG_EXAMPLE = " (such as -it to --immutable)";
+
+/** Why an old name was kept, and the flags kept with it. */
+export function oldNameNote(step: {
+  keptFlags?: readonly string[];
+  blockedBy?: string;
+  blockerValue?: UnseenValue;
+}): string {
+  if (step.blockedBy === undefined) {
+    return `${OLD_NAME_IN_COMMAND_NOTE}${keptFlagsNote(step)}`;
+  }
+  return `was kept with its flags: ${step.blockedBy} after it ${blockedNote(step)}`;
+}
+
+/** Why a word kept the name: it may hold flags the tool cannot see, or it cannot be renamed. */
+function blockedNote(step: { keptFlags?: readonly string[]; blockerValue?: UnseenValue }) {
+  const kept = step.keptFlags ?? [];
+  if (step.blockerValue === undefined && kept.length > 0) {
+    return `${BLOCKED_NOTE} ${flagRenames(kept)}`;
+  }
+  const source = UNSEEN_VALUE_NOTES[step.blockerValue ?? "unknown"];
+  const held = kept.length === 0 ? HELD_FLAG_EXAMPLE : `, and ${flagRenames(kept)}`;
+  return `${UNSEEN_FLAGS_NOTE}${source}${UNSEEN_RENAME_NOTE}${held}`;
+}
+
+/** The flags kept with an old name, so the old generator gets no new flag. */
+const keptFlagsNote = ({ keptFlags }: { keptFlags?: readonly string[] }): string =>
+  keptFlags === undefined ? "" : `; ${KEPT_FLAGS_NOTE} ${flagRenames(keptFlags)}`;

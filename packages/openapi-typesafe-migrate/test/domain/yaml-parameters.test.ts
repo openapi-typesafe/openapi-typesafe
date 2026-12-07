@@ -144,6 +144,7 @@ describe("migrateYamlCommands and Azure template parameters", () => {
         location: "templates/gen.yml:8",
         word: "openapi-typescript",
         blockedBy: dollar("{{ x.parameters.flags }}"),
+        blockerValue: "unknown",
       },
     ]);
   });

@@ -94,6 +94,12 @@ export type Change =
  */
 type OldNameStepKind = "old-name-in-command" | "ignored-file-names-package";
 
+/**
+ * Why a word after the generator may hold old flags that the tool cannot see: its value is not
+ * known, or make may take it from its command line or the environment (`FLAGS ?= …`).
+ */
+export type UnseenValue = "unknown" | "make-command-line-or-environment";
+
 export type ManualStep =
   | { readonly kind: "entry-not-edited"; readonly field: string; readonly name: string }
   | {
@@ -154,6 +160,8 @@ export type ManualStep =
       readonly keptFlags?: readonly string[];
       /** The word after the name that cannot be renamed, so the invocation kept its name. */
       readonly blockedBy?: string;
+      /** Why `blockedBy` may hold old flags, when it is a value the tool cannot see. */
+      readonly blockerValue?: UnseenValue;
     }
   /** An old flag of the generator whose characters quotes split where it is written. */
   | {

@@ -23,9 +23,9 @@ import { type InvocationReads, seedFlows } from "./data-flow.js";
 import { outputTargets } from "./data-safety.js";
 import { dataHoles, inputHoles } from "./data-sinks.js";
 import { pipelineData } from "./data-texts.js";
+import { readDerived } from "./derived-readings.js";
 import type { Descriptors } from "./descriptors.js";
 import {
-  addFilled,
   addInvocation,
   emptyFound,
   type Found,
@@ -35,20 +35,27 @@ import {
 } from "./found-invocations.js";
 import { heredocExpansions, heredocScripts, type PipedCommand } from "./heredoc-script-texts.js";
 import { itemValues } from "./literal-words.js";
-import { expansionScripts, heldNames, type NestedScript, nestedScripts } from "./nested-scripts.js";
+import { expansionScripts, type NestedScript, nestedScripts } from "./nested-scripts.js";
 import { joinedText, setsXpgEcho, textSpan } from "./producer-texts.js";
 import {
   flowContext,
-  functionBody,
   hasRedirects,
   nestedReading,
   outsideOf,
   pipelineTables,
   processInputs,
 } from "./reading-flow.js";
-import { bridgedWord, derivedScript, holesWithin, placeOf, sourceScript } from "./script-text.js";
+import {
+  addLoopVariable,
+  functionReading,
+  isEvalCommand,
+  listScope,
+  nestedScope,
+  stageScope,
+} from "./reading-scopes.js";
+import { bridgedWord, holesWithin, placeOf, sourceScript } from "./script-text.js";
 import { hereStringScripts, inputScriptHoles } from "./second-shells.js";
-import { pipelineWritten, retagged } from "./written-texts.js";
+import { pipelineWritten } from "./written-texts.js";
 
 export type {
   Found,
@@ -97,8 +104,9 @@ function visitUnread(found: Found, reading: Reading, unread: Unread): void {
   readTokens(found, { ...reading, lexed, depth: reading.depth + 1 }, lexed.tokens, rest);
 }
 
-/** Reads a script inside a word or here-document, one level deeper. */
-function readNested(found: Found, reading: Reading, nested: NestedScript): void {
+/** Reads a script inside a word or here-document, one level deeper; `isEval` for eval's text. */
+function readNested(found: Found, outer: Reading, nested: NestedScript, isEval = false): void {
+  const reading = { ...outer, ...nestedScope(found, outer, nested, isEval) };
   const depth = reading.depth + 1;
   if (nested.kind === "part") {
     const lexed = nested.lexed ?? reading.lexed;
@@ -117,22 +125,7 @@ function readNested(found: Found, reading: Reading, nested: NestedScript): void 
       readWords(found, deeper, lexed.tokens, span);
     }
   } else {
-    addFilled(found, reading, nested);
-    const script = derivedScript(reading.script, nested.expanded, nested.isNamedInPlace);
-    const lexed = lexShell({ text: script.text, holes: script.holes });
-    const syntax = new NestedSyntax(script.text, parseShell);
-    const before = found.outputs.length;
-    const { sink } = nested;
-    const arrayName = sink?.kind === "variable" && sink.isArray === true ? sink.name : undefined;
-    const heldBy = [...(reading.heldBy ?? []), ...heldNames(nested)];
-    readTokens(found, { script, lexed, depth, syntax, arrayName, heldBy }, lexed.tokens, {
-      start: 0,
-      end: script.text.length,
-    });
-    if (nested.backquote !== undefined) {
-      const inside = found.outputs.splice(before);
-      found.outputs.push(...retagged(inside, reading.script, nested.backquote));
-    }
+    readDerived(found, reading, nested, readTokens);
   }
 }
 
@@ -174,8 +167,9 @@ function visitSimple(found: Found, reading: Reading, command: SimpleCommand): Sh
     ...hereStringScripts(reading.script, command, words),
   ];
   const inputs = processInputs(reading.script.text, command);
+  const isEval = isEvalCommand(words);
   for (const nested of scripts) {
-    readNested(found, nestedReading(reading, inputs, nested), nested);
+    readNested(found, nestedReading(reading, inputs, nested), nested, isEval);
   }
   const run = { kind: "run" } as const;
   const data = { kind: "data" } as const;
@@ -210,7 +204,7 @@ function visitFunction(
   if (name !== undefined && reading.script === found.source) {
     found.uses.functionNames.push(name.span);
   }
-  visitCommand(found, functionBody(reading, functionName, command.body), command.body);
+  visitCommand(found, functionReading(found, reading, functionName, command.body), command.body);
 }
 
 /** Visits a command; gives the words of a simple command for the pipe after it. */
@@ -234,8 +228,10 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
     readAll(found, reading, expansionScripts(reading.script, word.parts));
   }
   // The lists of a compound may run or not, so an `exec` in them may change nothing.
+  addLoopVariable(found, reading, command);
   for (const list of compoundLists(command)) {
-    visitList(found, { ...reading, isConditional: true }, list);
+    const inList = { ...reading, isConditional: true, ...listScope(found, reading, command) };
+    visitList(found, inList, list);
   }
   readAll(found, reading, redirectScripts(reading, command.redirects));
   // A loop or group may run what it reads (`while read l; do sh -c "$l"; done < <(…)`).
@@ -256,8 +252,10 @@ function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void
     const isPiped = index < pipeline.commands.length - 1 || hasRedirects(command);
     const { out: output, err: errors } = tables[index] as Descriptors;
     const piped = isPiped ? { ...reading, isPiped, output, errors } : reading;
-    const isSubshell = pipeline.commands.length > 1 || reading.isSubshell === true;
-    const inner = { ...piped, processInput: inputs[index], isSubshell };
+    const isStage = pipeline.commands.length > 1;
+    const isSubshell = isStage || reading.isSubshell === true;
+    const stage = isStage ? stageScope(found, reading) : {};
+    const inner = { ...piped, processInput: inputs[index], isSubshell, ...stage };
     const current = { command, words: visitCommand(found, inner, command) };
     readAll(found, reading, heredocExpansions(reading.script, command));
     readAll(found, reading, heredocScripts(reading.script, current, commands.at(-1)));
@@ -275,7 +273,8 @@ function visitList(found: Found, reading: Reading, list: CommandList): void {
   for (const andOr of list) {
     for (const [index, pipeline] of andOr.pipelines.entries()) {
       // A pipeline after `&&` or `||` may run or not.
-      visitPipeline(found, index === 0 ? reading : { ...reading, isConditional: true }, pipeline);
+      const guarded = index === 0 ? reading : { ...reading, isConditional: true, isGuarded: true };
+      visitPipeline(found, guarded, pipeline);
     }
   }
 }

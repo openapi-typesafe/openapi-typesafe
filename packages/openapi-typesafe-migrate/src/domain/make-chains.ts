@@ -109,6 +109,10 @@ export const calledState = (names: Iterable<string>): MakeState =>
 export const isOpenChain = (chain: MakeChain): boolean =>
   chain.segments.some(({ kind }) => kind !== "piece");
 
+/** Whether a run may give a value from make's command line or the environment. */
+export const isSetOutsideChain = (chain: MakeChain): boolean =>
+  chain.segments.some(({ kind }) => kind === "outside" || kind === "command-line");
+
 const APPEND = "+=";
 const CONDITIONAL = "?=";
 const SHELL = "!=";

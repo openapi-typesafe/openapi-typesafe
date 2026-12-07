@@ -2,7 +2,7 @@ import { isOwnGeneratorCommand } from "./appended-assignments.js";
 import type { AppendedValue } from "./argument-findings.js";
 import type { FileVariables, VariableProgramUse, VariableReference } from "./file-variables.js";
 import { isExported } from "./make-assignments.js";
-import { isOpenChain, type MakeChain } from "./make-chains.js";
+import { isOpenChain, isSetOutsideChain, type MakeChain } from "./make-chains.js";
 import type { MakeAssignment } from "./make-line-types.js";
 import {
   alternativesProgramOf,
@@ -141,8 +141,10 @@ export function makeWordVariables(reading: MakeReading): MakeWordVariables {
       if (name === undefined || value === undefined) {
         return undefined;
       }
-      const isOpen = lookupAt(reading, offset)(name).some(isOpenChain);
-      return { written, value, reader: PARSED_COMMAND_READER, isOpen };
+      const chains = lookupAt(reading, offset)(name);
+      const isOpen = chains.some(isOpenChain);
+      const isSetOutside = chains.some(isSetOutsideChain);
+      return { written, value, reader: PARSED_COMMAND_READER, isOpen, isSetOutside };
     },
     valueAt: (written, offset) => {
       const name = referencedName(written);

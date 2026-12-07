@@ -5,6 +5,7 @@ import {
   programArgumentFindings,
 } from "../argument-findings.js";
 import type { FileVariables } from "../file-variables.js";
+import type { UnseenValue } from "../migration-findings.js";
 import { FLAG_RENAMES, GENERATOR_VALUE_OPTIONS } from "../package-names.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { writtenSpanOf } from "../word-places.js";
@@ -26,13 +27,21 @@ const VALUE_SEPARATOR = "=";
 /** An expansion in a variable's value: its text comes from elsewhere (`FLAGS="$1"`). */
 const EXPANSION_RE = /\$|\{\{/;
 
-/** Whether the file gives a word's variable no value that the tool reads, or one it fills later. */
-function isUnknown(word: ShellWord, variables: FileVariables): boolean {
+/**
+ * Why a word's variable may hold flags the tool cannot see: the file gives it no value that the
+ * tool reads, or one that the run may replace; none when it does, or fills it later.
+ */
+function unseenValue(word: ShellWord, variables: FileVariables): UnseenValue | undefined {
   if (variables.holeValuesAt?.(word) !== undefined) {
-    return false;
+    return undefined;
   }
   const reference = variables.referenceAt(word);
-  return reference === undefined || reference.isOpen === true || EXPANSION_RE.test(reference.value);
+  if (reference?.isSetOutside === true) {
+    return "make-command-line-or-environment";
+  }
+  const isUnknown =
+    reference === undefined || reference.isOpen === true || EXPANSION_RE.test(reference.value);
+  return isUnknown ? "unknown" : undefined;
 }
 
 /**
@@ -51,8 +60,9 @@ function unknownFlagWords(
   for (const word of argumentWords) {
     const isOption = word.value.startsWith(OPTION_PREFIX);
     const isFree = !isValue && !isOption && isSpecSeen;
-    if (isFree && WHOLE_VARIABLE_RE.test(word.raw) && isUnknown(word, variables)) {
-      found.push({ offset: word.start, blockerSpan: writtenSpanOf(word) });
+    const blockerValue = isFree && WHOLE_VARIABLE_RE.test(word.raw) && unseenValue(word, variables);
+    if (blockerValue) {
+      found.push({ offset: word.start, blockerSpan: writtenSpanOf(word), blockerValue });
     }
     if (!isValue) {
       found.push(...matrixFlagWords(word, variables, locate));

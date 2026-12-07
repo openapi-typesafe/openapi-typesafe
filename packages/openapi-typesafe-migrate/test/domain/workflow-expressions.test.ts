@@ -154,6 +154,7 @@ describe("migrateYamlCommands and workflow expressions", () => {
         location: "action.yml:9",
         word: "openapi-typescript",
         blockedBy: expression("inputs.other"),
+        blockerValue: "unknown",
       },
     ]);
   });

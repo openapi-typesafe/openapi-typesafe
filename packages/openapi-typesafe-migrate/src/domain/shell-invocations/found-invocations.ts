@@ -5,6 +5,7 @@ import type { UnreadReason } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import { sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
+import type { CommandScope, LoopVariable } from "./command-scopes.js";
 import { type Destination, isFileKey, variableKey } from "./data-destinations.js";
 import {
   configData,
@@ -32,11 +33,13 @@ export interface Invocation {
   readonly heldBy?: readonly string[] | undefined;
   /** The function whose body holds the command: its callers' words are its `$1`, `$@`. */
   readonly functionName?: string | undefined;
+  /** The scope of the command, for what the shell knows of its variables (command-scopes.ts). */
+  readonly scope: CommandScope;
   /**
-   * Whether the command runs on every path of the script, in its own shell: not in a branch, a
-   * loop, a group, a pipeline, a function body or a nested script (variable-reach.ts).
+   * Whether the command runs on every path from the start of its scope: not after `&&` or
+   * `||` there, nor held by a variable or a parameter expansion (variable-reach.ts).
    */
-  readonly isOnEveryPath?: boolean | undefined;
+  readonly isOnEveryPath: boolean;
 }
 
 /** Text the shell does not run, or that the tool does not read. */
@@ -70,6 +73,8 @@ export interface FoundInvocations {
    * of the same file system (a RUN of the stage, a step of the job) that writes one wrote code.
    */
   readonly runFiles: readonly string[];
+  /** The names that `for` and `select` loops set, from words only the run knows. */
+  readonly loopVariables: readonly LoopVariable[];
 }
 
 /**
@@ -147,6 +152,10 @@ export interface Reading {
   readonly processInput?: Destination | undefined;
   /** Whether the commands read are in a branch, a loop, a group or after `&&` or `||`. */
   readonly isConditional?: boolean | undefined;
+  /** The scope of the commands read; the text's own when none is given. */
+  readonly scope?: CommandScope | undefined;
+  /** Whether the commands read run after `&&` or `||` in their scope, so they may not run. */
+  readonly isGuarded?: boolean | undefined;
   /** Whether the commands read are a part of a pipeline, which bash runs in a subshell. */
   readonly isSubshell?: boolean | undefined;
   /**
@@ -174,6 +183,9 @@ export interface Found {
   /** The Source script, whose commands are the uses that prove data safe; none when unknown. */
   readonly source: ScriptText | undefined;
   readonly uses: DataUses;
+  /** The scope of the text read: that of each command whose reading names none. */
+  readonly scope: CommandScope;
+  readonly loopVariables: LoopVariable[];
 }
 
 /** Nothing found yet, in a text where `echo` reads escapes when `isXpgEcho`. */
@@ -193,6 +205,8 @@ export const emptyFound = (
   isXpgEcho,
   source,
   uses: emptyUses(),
+  scope: { kind: "script" },
+  loopVariables: [],
 });
 
 /** The variables and keys that may hold code that runs: evaluated, or not proven safe. */
@@ -252,11 +266,8 @@ export function foundInvocations(found: Found): FoundInvocations {
   const running = runningHoles(scripts);
   // Text written to a file that a program reads as config is no script: unread text.
   const config = asUnread(configData(found.flow));
-  const parts = writtenParts([
-    ...filledTexts(scripts, found.outputs, running.isRun),
-    ...found.written,
-    ...config,
-  ]);
+  const filled = filledTexts(scripts, found.outputs, running.isRun);
+  const parts = writtenParts([...filled, ...found.written, ...config]);
   const runs = found.filled.filter((hole) => isData(hole) || running.isRun(hole));
   const isInRunHole = containment(runs);
   const data = runningData(found, running, isInRunHole);
@@ -278,6 +289,7 @@ export function foundInvocations(found: Found): FoundInvocations {
     data: modelled.map((text) => text.text),
     runFiles: [...data.live].filter(isFileKey),
     config: config.map((text) => text.text),
+    loopVariables: found.loopVariables,
   };
 }
 
@@ -296,13 +308,12 @@ export function addFilled(found: Found, reading: Reading, nested: DerivedScript)
   }
 }
 
-/** Whether the commands of a reading run on every path of the source text, in its shell. */
-const isOnEveryPathOf = (found: Found, reading: Reading): boolean =>
-  reading.script === found.source &&
-  reading.isConditional !== true &&
-  reading.isSubshell !== true &&
-  reading.functionName === undefined &&
-  reading.heldBy === undefined;
+/**
+ * Whether the commands of a reading run on every path from the start of their scope: a command
+ * that a variable holds or a parameter expansion's word runs elsewhere, if at all.
+ */
+const isOnEveryPathOf = (reading: Reading): boolean =>
+  reading.isGuarded !== true && (reading.heldBy ?? []).length === 0 && reading.isWordText !== true;
 
 /** Adds the simple command a reading finds, with what the reading knows of where it runs. */
 export function addInvocation(
@@ -312,6 +323,7 @@ export function addInvocation(
   words: ShellCommand,
 ): void {
   const { script, heldBy, functionName } = reading;
-  const isOnEveryPath = isOnEveryPathOf(found, reading);
-  found.invocations.push({ script, lexed, words, heldBy, functionName, isOnEveryPath });
+  const scope = reading.scope ?? found.scope;
+  const isOnEveryPath = isOnEveryPathOf(reading);
+  found.invocations.push({ script, lexed, words, heldBy, functionName, scope, isOnEveryPath });
 }

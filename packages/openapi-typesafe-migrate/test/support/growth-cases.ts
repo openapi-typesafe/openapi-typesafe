@@ -295,6 +295,22 @@ function migrateFlagVariableUses(size: number): number {
   return migrateCommandLines(script, "gen.sh").changes.length - 2 * size;
 }
 
+/**
+ * A shell script of many functions, each called once: one sets a flag variable of its own and a
+ * global one and runs the generator, the next runs it with the global one, which only its call
+ * gives. Each function is read once, and each use reads what reaches its call only.
+ */
+function migrateFunctionSets(size: number): number {
+  const functions = (index: number) => [
+    `set${index}() { local F=--alphabetize; G=-x; npx openapi-typescript a.yaml $F -it; }`,
+    `set${index}`,
+    `use${index}() { npx openapi-typescript b.yaml $G -it; }`,
+    `use${index}`,
+  ];
+  const script = lines(...numbered(size, functions).flat());
+  return migrateCommandLines(script, "gen.sh").changes.length - 4 * size;
+}
+
 /** A case: the size it runs at first, and the run at a size. */
 export interface GrowthCase {
   readonly base: number;
@@ -453,6 +469,7 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a chain of includes by a variable": { base: 75, run: planIncludeChain },
   "a script whose every line runs the generator": { base: 2000, run: migrateLongScript },
   "uses of a flag variable after each of its sets": { base: 1000, run: migrateFlagVariableUses },
+  "sets inside many functions": { base: 500, run: migrateFunctionSets },
   "a shell script of many assignments": { base: 2000, run: migrateShellAssignments },
   // A small base: a match that rebuilds its steps per entry is cubic, and at 250 files it ran
   // past the child's time limit under the profiler instead of failing the growth check.

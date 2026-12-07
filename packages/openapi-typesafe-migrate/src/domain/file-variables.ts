@@ -65,6 +65,8 @@ export interface VariableReference {
    * the policy decides in one place (shell-policy/unknown-flag-words.ts).
    */
   readonly isOpen?: boolean;
+  /** Whether make may take the value from its command line or the environment (`?=`). */
+  readonly isSetOutside?: boolean;
 }
 
 /**

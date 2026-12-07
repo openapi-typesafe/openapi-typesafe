@@ -1,36 +1,38 @@
-import { commandRoles } from "../command-roles.js";
 import type { ReachingSets } from "../file-variables.js";
-import { inputAssignments } from "../input-assignments.js";
-import { DECLARATION_BUILTINS, shellAssignments } from "../shell-assignments.js";
+import {
+  type CommandScope,
+  type LoopVariable,
+  parentOf,
+} from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
+import { functionDefinitions, type ResolvedEvent, resolvedEvents } from "./function-effects.js";
+import { type CallEvent, commandEvents, loopEvent, type SetEvent } from "./variable-events.js";
 
 /**
- * Where a shell variable of a script is known (ADR-048, item 6): at a use only when every path
- * from the start of the script to the use sets it in the same shell, with no code the tool
- * cannot read in between. Else its value comes from the environment or from code the tool does
- * not see, so it may hold old flags. This is the one place of that rule.
+ * Where a shell variable of a script is known (ADR-048, item 6): at a use only when a set of it
+ * is on every path from the start of the use's own scope to the use (command-scopes.ts), or else
+ * reaches that scope's start the same way, with no code the tool cannot read in between. Else
+ * its value comes from the environment or from code the tool does not see, so it may hold old
+ * flags. This is the one place of that rule.
  *
- * - A set counts only where it runs on every path: not in a branch, a loop, a group, after
- *   `&&` or `||`, in a pipeline (bash runs each part in a subshell), a function body or a
- *   nested script (another shell).
- * - A `read` of the name (its value is input) and a `source` or `.` of another file (it may set
- *   any name) end what the sets before them say.
- * - A set that comes only after the use says nothing at the use.
+ * - A set after `&&` or `||` may run or not; one in a branch, a loop or a subshell counts only
+ *   for the uses inside it. A loop may run again: the sets later in it reach a use before them.
+ * - A function's body runs where it is called: a use there that its own sets do not give is
+ *   known only from what reaches every call. A call gives its caller the sets of the body.
+ * - A `read`, `printf -v`, a `for` loop's name (the value comes from the run), a `source` or `.`
+ *   of another file and an eval of text the run gives (they may set any name) end what the sets
+ *   before them say.
  *
  * The value at a use is read from the sets that reach it only, found by binary search in the
  * sets of its name: each use reads a few values, not all the sets of the text.
  */
 
-/** Programs that run another file in the same shell, so it may set any variable. */
-const SOURCE_PROGRAMS: ReadonlySet<string> = new Set(["source", "."]);
-
-/**
- * The offsets of what a script says of one name, each list in the order of the text: every set,
- * the sets that run on every path and give the whole value, and the ends.
- */
+/** What a script says of one name, each list in the order of the text. */
 interface NameEvents {
-  readonly sets: number[];
-  readonly sure: number[];
+  readonly sets: SetEvent[];
+  readonly offsets: number[];
+  /** The offsets of the sure sets, by the scope they are sure in. */
+  readonly sure: Map<CommandScope, number[]>;
   readonly ends: number[];
 }
 
@@ -53,65 +55,178 @@ function countBefore(offsets: readonly number[], offset: number): number {
 const lastBefore = (offsets: readonly number[], offset: number): number =>
   offsets[countBefore(offsets, offset) - 1] ?? -1;
 
-const eventsOf = (events: Map<string, NameEvents>, name: string): NameEvents => {
-  const found = events.get(name) ?? { sets: [], sure: [], ends: [] };
-  events.set(name, found);
-  return found;
-};
+const NO_OFFSETS: readonly number[] = [];
 
-/** Whether a command sets variables of its shell: `F=x`, `export F=x`; not `F=x program`. */
-function setsShellVariables({ words }: Invocation): boolean {
-  const { program } = commandRoles(words);
-  return program === undefined || DECLARATION_BUILTINS.has(words[program]?.value ?? "");
+/** The events of a script by name, and its sources, each in the order of the text. */
+interface ScriptIndex {
+  readonly names: ReadonlyMap<string, NameEvents>;
+  readonly sources: readonly number[];
 }
 
-/** Adds what one command says to the events: sets, reads of input, sources. */
-function addEvents(invocation: Invocation, events: Map<string, NameEvents>, sources: number[]) {
-  const at = invocation.words[0]?.start ?? 0;
-  if (SOURCE_PROGRAMS.has(invocation.words[0]?.value ?? "")) {
-    sources.push(at);
-  }
-  for (const name of inputAssignments(invocation.words)) {
-    eventsOf(events, name).ends.push(at);
-  }
-  if (!setsShellVariables(invocation)) {
-    return;
-  }
-  for (const { name, word, isAppend } of shellAssignments(invocation.words)) {
-    const named = eventsOf(events, name);
-    named.sets.push(word.start);
-    // A set in a branch or another shell may run or not; an append keeps the value before it.
-    if (invocation.isOnEveryPath === true && !isAppend) {
-      named.sure.push(word.start);
+function indexed(events: readonly ResolvedEvent[]): ScriptIndex {
+  const names = new Map<string, NameEvents>();
+  const sources: number[] = [];
+  const named = (name: string): NameEvents => {
+    const found = names.get(name) ?? { sets: [], offsets: [], sure: new Map(), ends: [] };
+    names.set(name, found);
+    return found;
+  };
+  for (const event of events) {
+    if (event.kind === "source") {
+      sources.push(event.at);
+    } else if (event.kind === "end") {
+      named(event.name).ends.push(event.at);
+    } else {
+      const { sets, offsets, sure } = named(event.name);
+      sets.push(event);
+      offsets.push(event.at);
+      if (event.isSure) {
+        const inScope = sure.get(event.scope) ?? [];
+        inScope.push(event.at);
+        sure.set(event.scope, inScope);
+      }
     }
   }
+  return { names, sources };
 }
 
-const order = (offsets: number[]): number[] => offsets.sort((left, right) => left - right);
+/** The events of all commands in the order of the text, with the calls resolved. */
+function scriptEvents(
+  invocations: readonly Invocation[],
+  loopVariables: readonly LoopVariable[],
+): { events: ResolvedEvent[]; calls: CallEvent[] } {
+  const definitions = functionDefinitions(invocations.map(({ scope }) => scope));
+  const functions = new Set(definitions.keys());
+  const raw = [
+    ...invocations.flatMap((invocation) => commandEvents(invocation, functions)),
+    ...loopVariables.map(loopEvent),
+  ].sort((left, right) => left.at - right.at);
+  const calls = raw.flatMap((event) => (event.kind === "call" ? [event] : []));
+  return { events: resolvedEvents(raw, definitions), calls };
+}
+
+/**
+ * The scope at an offset of the commands' words: that of the word that starts last at or before
+ * it, a use of a part of a word (`"$A$B"`) too, and the innermost where words of two commands
+ * start at one place (`eval "$X"`).
+ */
+function wordScopes(
+  invocations: readonly Invocation[],
+): (offset: number) => CommandScope | undefined {
+  const scopes = new Map<number, CommandScope>();
+  for (const { words, scope } of invocations) {
+    for (const word of words) {
+      scopes.set(word.start, scope);
+    }
+  }
+  const starts = [...scopes.keys()].sort((left, right) => left - right);
+  return (offset) => scopes.get(offset) ?? scopes.get(lastBefore(starts, offset));
+}
+
+type FunctionScope = Extract<CommandScope, { readonly kind: "function" }>;
+const PENDING = "pending";
+
+/** Where the variables of one script are known, read at each use (above). */
+class VariableReach {
+  private readonly atCalls = new Map<string, readonly number[] | undefined | typeof PENDING>();
+  private readonly names: ReadonlyMap<string, NameEvents>;
+  private readonly sources: readonly number[];
+  private readonly scopeAt: (offset: number) => CommandScope | undefined;
+  private readonly calls: ReadonlyMap<string, readonly number[]>;
+
+  constructor(
+    events: ScriptIndex,
+    scopeAt: (offset: number) => CommandScope | undefined,
+    calls: Map<string, number[]>,
+  ) {
+    this.names = events.names;
+    this.sources = events.sources;
+    this.scopeAt = scopeAt;
+    this.calls = calls;
+  }
+
+  /** The sets that may give a name's value at a use, or undefined where it is not known. */
+  reach(name: string, offset: number): readonly number[] | undefined {
+    const events = this.names.get(name);
+    let until = offset;
+    let scope = this.scopeAt(offset);
+    for (; scope !== undefined && events !== undefined; scope = parentOf(scope)) {
+      const sure = lastBefore(events.sure.get(scope) ?? NO_OFFSETS, offset);
+      if (sure >= 0) {
+        return this.valuesBetween(events, sure, until);
+      }
+      if (scope.kind === "loop") {
+        until = Math.max(until, scope.end);
+      }
+      if (scope.kind === "function") {
+        return this.inFunction(name, events, scope, until);
+      }
+    }
+    return undefined;
+  }
+
+  /** The values of the sets from `from` up to `until`, unless something ends them there. */
+  private valuesBetween(events: NameEvents, from: number, until: number) {
+    const end = Math.max(lastBefore(events.ends, until), lastBefore(this.sources, until));
+    if (end >= from) {
+      return undefined;
+    }
+    const first = countBefore(events.offsets, from);
+    return events.sets.slice(first, countBefore(events.offsets, until)).flatMap(setValues);
+  }
+
+  /** A use in a body that its own sets do not give: what reaches every call, then those sets. */
+  private inFunction(name: string, events: NameEvents, body: FunctionScope, until: number) {
+    const own = this.valuesBetween(events, body.span.start, until);
+    const callers = own === undefined ? undefined : this.valuesAtCalls(name, body);
+    return callers === undefined || own === undefined ? undefined : [...callers, ...own];
+  }
+
+  /** What reaches every call of a function, read once per function and name. */
+  private valuesAtCalls(name: string, body: FunctionScope): readonly number[] | undefined {
+    const key = `${body.span.start}:${name}`;
+    const known = this.atCalls.get(key);
+    if (known !== undefined || this.atCalls.has(key)) {
+      return known === PENDING ? undefined : known;
+    }
+    this.atCalls.set(key, PENDING);
+    const calls = this.calls.get(body.name) ?? NO_OFFSETS;
+    let values: number[] | undefined = calls.length === 0 ? undefined : [];
+    for (const call of calls) {
+      const reached = this.reach(name, call);
+      if (reached === undefined) {
+        values = undefined;
+        break;
+      }
+      values?.push(...reached);
+    }
+    this.atCalls.set(key, values);
+    return values;
+  }
+}
+
+const setValues = (set: SetEvent): readonly number[] => set.values;
+
+/** The offsets of the calls of each function of the text. */
+function callOffsets(calls: readonly CallEvent[]): Map<string, number[]> {
+  const offsets = new Map<string, number[]>();
+  for (const { callee, at } of calls) {
+    const named = offsets.get(callee) ?? [];
+    named.push(at);
+    offsets.set(callee, named);
+  }
+  return offsets;
+}
 
 /**
  * Where the variables of a script's commands are known, read once, in the order of the text:
  * at a use, the sets that may give the value are the last sure set and every set after it.
  */
-export function variableReach(invocations: readonly Invocation[]): ReachingSets {
-  const events = new Map<string, NameEvents>();
-  const sources: number[] = [];
-  for (const invocation of invocations) {
-    addEvents(invocation, events, sources);
-  }
-  for (const { sets, sure, ends } of events.values()) {
-    order(sets);
-    order(sure);
-    order(ends);
-  }
-  order(sources);
-  return (name, offset) => {
-    const found = events.get(name);
-    const sure = found === undefined ? -1 : lastBefore(found.sure, offset);
-    const end = Math.max(lastBefore(found?.ends ?? [], offset), lastBefore(sources, offset));
-    if (found === undefined || sure < 0 || sure <= end) {
-      return undefined;
-    }
-    return found.sets.slice(countBefore(found.sets, sure), countBefore(found.sets, offset));
-  };
+export function variableReach(
+  invocations: readonly Invocation[],
+  loopVariables: readonly LoopVariable[] = [],
+): ReachingSets {
+  const { events, calls } = scriptEvents(invocations, loopVariables);
+  const reach = new VariableReach(indexed(events), wordScopes(invocations), callOffsets(calls));
+  return (name, offset) => reach.reach(name, offset);
 }

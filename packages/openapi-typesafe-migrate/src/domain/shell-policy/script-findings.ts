@@ -22,11 +22,6 @@ import { findInvocations, type Invocation } from "../shell-invocations/invocatio
 import { holdingWords, isWrittenLine } from "../shell-invocations/nested-scripts.js";
 import { setsXpgEcho } from "../shell-invocations/producer-texts.js";
 import { rereadUnread } from "../shell-invocations/unread-lines.js";
-import {
-  withShellAssignments,
-  withUnreadVariables,
-  withWordExpansions,
-} from "../shell-variables.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { atomicProgramFindings, type IsWrittenAsIs, WRITTEN_AS_IS } from "./atomic-renames.js";
@@ -39,11 +34,11 @@ import {
 } from "./decide.js";
 import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
+import { type ReadCommands, scriptVariables } from "./script-variables.js";
 import { aliasFindings, callerFindings } from "./shell-callers.js";
 import { sourceNamedFinding } from "./step-words.js";
 import { generatorArgumentFindings } from "./unknown-flag-words.js";
 import { dataFindings, unreadFindings, withoutWrittenEdits } from "./unread-findings.js";
-import { variableReach } from "./variable-reach.js";
 import { wrappedDecision, wrappedProgramWords } from "./wrapped-programs.js";
 import { anchoredFindings, freshFindings, writerFindings } from "./written-findings.js";
 
@@ -221,17 +216,11 @@ function outsideAppended(invocations: readonly Invocation[], context: ScriptCont
 }
 
 /** The findings of the commands of a text, with the variables they set. */
-function commandFindings(
-  invocations: readonly Invocation[],
-  locate: Locate,
-  context: ScriptContext,
-): Finding[] {
+function commandFindings(read: ReadCommands, locate: Locate, context: ScriptContext): Finding[] {
+  const { invocations } = read;
   const commands = invocations.map((invocation) => invocation.words);
-  const reader = PARSED_COMMAND_READER;
-  const file = context.variables ?? NO_VARIABLES;
-  const assigned = withShellAssignments(commands, file, reader, variableReach(invocations));
-  const variables = withUnreadVariables(withWordExpansions(assigned, reader));
-  const shell = shellAppends(commands, variables, reader);
+  const variables = scriptVariables(read, context.variables ?? NO_VARIABLES);
+  const shell = shellAppends(commands, variables, PARSED_COMMAND_READER);
   const outside = outsideAppended(invocations, context);
   const kept = new Set(shell.commands.filter((words) => words !== outside[0]?.words));
   const appended = [...outside, ...shell.appended].flatMap((value) =>
@@ -259,14 +248,10 @@ function commandFindings(
  * The steps of commands that bash does not run: each word that the policy would rename gets a
  * step instead, at the whole word; a renamed flag needs none beside its program's step.
  */
-function unrunFindings(
-  invocations: readonly Invocation[],
-  locate: Locate,
-  context: ScriptContext,
-): Finding[] {
-  const words = invocations.flatMap((invocation) => invocation.words);
+function unrunFindings(found: ReadCommands, locate: Locate, context: ScriptContext): Finding[] {
+  const words = found.invocations.flatMap((invocation) => invocation.words);
   const { appendedTo: _appended, ...variables } = context;
-  return commandFindings(invocations, locate, variables).flatMap((finding): Finding[] => {
+  return commandFindings(found, locate, variables).flatMap((finding): Finding[] => {
     const { edit } = finding;
     if (edit === undefined) {
       return [finding];
@@ -298,8 +283,8 @@ export function scriptReading(
   const reread = rereadUnread(first.unread, setsXpgEcho(text));
   const writers = [...first.writers, ...reread.writers];
   const found = [
-    ...withoutWrittenEdits(commandFindings(first.invocations, locate, context), first.config, text),
-    ...unrunFindings(reread.invocations, locate, context),
+    ...withoutWrittenEdits(commandFindings(first, locate, context), first.config, text),
+    ...unrunFindings(reread, locate, context),
     ...unreadFindings(reread.unread, locate, text),
   ];
   // The texts that reach a second shell are code the tool reads as unread text: each of their
