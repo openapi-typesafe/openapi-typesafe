@@ -689,7 +689,11 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   `tee <<EOF | sh` were silent (rc.16 too). Now one rule decides, the one of
   `second-shells.ts` (`readsScriptInput`, `passesInput`), and `heredoc-scripts.ts` is gone; a
   `tee` or `cat` with a here-document writes that, not the pipe. `heredoc-shell-argv.test.ts`
-  checks the forms against bash 5.
+  checks the forms against bash 5. The review after it narrowed the pass-through: `cat` passes
+  its input only with `-u` or `--`, `tee` only with `-a` or `-i`, and each also passes a
+  here-string. Any other program that reads a here-document or a here-string and feeds a shell
+  (`sed`, `tr`, `cat -n`, an unknown one) writes that input unread, so a step; `sudo -s` and
+  `sudo -i` with no command are shells that read their input.
 
 ### Build or reuse
 

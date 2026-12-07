@@ -1,7 +1,7 @@
 import { commandRoles } from "../command-roles.js";
 import { HERE_STRING, INPUT_REDIRECT } from "../shell-lexer/shell-syntax.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
-import type { SimpleCommand } from "../shell-parser/shell-ast.js";
+import type { Redirect, SimpleCommand } from "../shell-parser/shell-ast.js";
 import { SHELLS } from "../shell-scripts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
@@ -29,6 +29,12 @@ const TEE = "tee";
 const STDIN_WORD = "-";
 /** `source` and `.` run a file in the shell itself: `/dev/stdin` is its input. */
 const SOURCES: ReadonlySet<string> = new Set(["source", "."]);
+/** `sudo -s` and `sudo -i` with no command run a shell, which reads its input as a script. */
+const SUDO = "sudo";
+const SUDO_SHELL_RE = /^-[A-Za-z]*[is]$|^--(?:shell|login)$/;
+/** The options of `cat` and `tee` that write the input byte for byte (`cat -n` does not). */
+const CAT_KEEPS_RE = /^-u+$|^--$/;
+const TEE_KEEPS_RE = /^-[ai]+$|^--(?:append|ignore-interrupts)?$/;
 /** The files that are a program's input. */
 const INPUT_FILES: ReadonlySet<string> = new Set(["/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"]);
 
@@ -52,10 +58,13 @@ export function programName(words: ShellCommand): { name: string; index: number 
  */
 export function readsScriptInput(words: ShellCommand): boolean {
   const program = programName(words);
-  if (program !== undefined && SOURCES.has(program.name)) {
+  if (program === undefined) {
+    return isSudoShell(words);
+  }
+  if (SOURCES.has(program.name)) {
     return INPUT_FILES.has(words[program.index + 1]?.value ?? "");
   }
-  if (program === undefined || !SHELLS.has(program.name)) {
+  if (!SHELLS.has(program.name)) {
     return false;
   }
   let index = program.index + 1;
@@ -71,23 +80,32 @@ export function readsScriptInput(words: ShellCommand): boolean {
   return true;
 }
 
+/** Whether a command is `sudo -s` or `sudo -i` with no command: a shell that reads its input. */
+function isSudoShell(words: ShellCommand): boolean {
+  const sudo = words.findIndex((word) => word.value.split(PATH_SEPARATOR).at(-1) === SUDO);
+  return sudo >= 0 && words.slice(sudo + 1).some((word) => SUDO_SHELL_RE.test(word.value));
+}
+
 /**
- * Whether a command writes what it reads: `cat` with options only, or with `-` or `/dev/stdin`
- * among its files, and `tee`, whatever files it writes too. With a here-document (`hasHeredoc`)
- * the command reads that and not the pipe; `passesInput(words, false)` says it writes the
- * here-document as it is.
+ * Whether a command writes what it reads unchanged: `cat` with no files, or with `-` or
+ * `/dev/stdin` among them, and `tee`, whatever files it writes too; each only with options that
+ * keep the bytes (`cat -u`, `tee -a`). With a here-document (`hasHeredoc`) the command reads
+ * that and not the pipe; `passesInput(words, false)` says it writes the here-document as it is.
+ * Another command that writes its input is a filter (data-sinks.ts): what it writes is a step.
  */
 export function passesInput(words: ShellCommand, hasHeredoc: boolean): boolean {
   const program = programName(words);
+  const options = words.slice((program?.index ?? 0) + 1).map((word) => word.value);
+  const flags = options.filter((word) => OPTION_RE.test(word) && word !== STDIN_WORD);
   if (program?.name === TEE) {
-    return !hasHeredoc;
+    return !hasHeredoc && flags.every((flag) => TEE_KEEPS_RE.test(flag));
   }
-  const options = words.slice((program?.index ?? 0) + 1);
   // `cat gen.sh -` writes its input too, after the file.
   const isReadingInput =
-    options.every((word) => OPTION_RE.test(word.value)) ||
-    options.some((word) => word.value === STDIN_WORD || INPUT_FILES.has(word.value));
-  return program?.name === CAT && !hasHeredoc && isReadingInput;
+    options.every((word) => OPTION_RE.test(word)) ||
+    options.some((word) => word === STDIN_WORD || INPUT_FILES.has(word));
+  const keepsBytes = flags.every((flag) => CAT_KEEPS_RE.test(flag));
+  return program?.name === CAT && !hasHeredoc && isReadingInput && keepsBytes;
 }
 
 /**
@@ -128,13 +146,19 @@ export function hereStringScripts(
   command: SimpleCommand,
   words: ShellCommand,
 ): NestedScript[] {
-  if (!readsScriptInput(words)) {
-    return [];
-  }
-  return command.redirects
-    .filter((redirect) => redirect.operator === HERE_STRING)
-    .map(({ target }) => {
-      const expanded = expandedParts(script.text, target.parts, target.span.start);
-      return { kind: "derived", expanded, isNamedInPlace: false, sink: { kind: "run" } } as const;
-    });
+  return readsScriptInput(words) ? hereStringsAsScripts(script, command.redirects) : [];
 }
+
+/** Here-strings that a shell runs, by itself or after `cat <<< …` in a pipe, as scripts. */
+export const hereStringsAsScripts = (
+  script: ScriptText,
+  redirects: readonly Redirect[],
+): NestedScript[] =>
+  hereStringsOf(redirects).map(({ target }) => {
+    const expanded = expandedParts(script.text, target.parts, target.span.start);
+    return { kind: "derived", expanded, isNamedInPlace: false, sink: { kind: "run" } } as const;
+  });
+
+/** The here-strings among redirections (`<<< …`). */
+export const hereStringsOf = (redirects: readonly Redirect[]): Redirect[] =>
+  redirects.filter((redirect) => redirect.operator === HERE_STRING);

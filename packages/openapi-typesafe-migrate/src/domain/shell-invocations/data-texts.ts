@@ -1,5 +1,4 @@
 import { commandRoles } from "../command-roles.js";
-import { HERE_STRING } from "../shell-lexer/shell-syntax.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import {
   type Destination,
@@ -13,19 +12,19 @@ import {
 } from "./data-destinations.js";
 import type { DataFlow } from "./data-flow.js";
 import type { DataUses } from "./data-safety.js";
-import { catFiles, inputHoles } from "./data-sinks.js";
+import { catFiles } from "./data-sinks.js";
 import { type Descriptors, eitherTable, redirected } from "./descriptors.js";
-import { heredocsOf, type PipedCommand, writesHeredocs } from "./heredoc-script-texts.js";
-import {
-  argumentText,
-  joinedText,
-  textSpan,
-  type WritingCommand,
-  type Written,
-} from "./producer-texts.js";
+import { heredocsOf, type PipedCommand, writesInput } from "./heredoc-script-texts.js";
+import { argumentText, textSpan, type WritingCommand, type Written } from "./producer-texts.js";
 import type { ScriptText } from "./script-text.js";
 import { programName } from "./second-shells.js";
-import { consumerOf, heredocWritten, writtenBy } from "./written-texts.js";
+import {
+  consumerOf,
+  heredocWritten,
+  hereStringWritten,
+  inputWritten,
+  writtenBy,
+} from "./written-texts.js";
 
 /**
  * The safe fallback of the second-shell model (ADR-048): data that a pipeline writes and where
@@ -67,7 +66,11 @@ const FUNCTION_NAME_RE = /^[\w.:-]+$/;
 /** Where output goes after an `exec` the tool does not follow: anywhere, so it may run. */
 const ANYWHERE: Descriptors = { out: RUN, err: RUN };
 
-/** The data that a command of a pipe writes: modelled, else its words joined; a heredoc's text. */
+/**
+ * The data that a command of a pipe writes: modelled, else its words joined; a heredoc's text,
+ * and for a filter (`sed … <<EOF`, `cat -n <<EOF`) the input it changes, so a shell after it
+ * gives a step.
+ */
 function producedData(script: ScriptText, piped: PipedCommand, isXpgEcho: boolean): Written[] {
   const { command, words } = piped;
   if (command.kind !== "simple" || words === undefined) {
@@ -76,7 +79,8 @@ function producedData(script: ScriptText, piped: PipedCommand, isXpgEcho: boolea
   const program = commandRoles(words).program;
   const name = program === undefined ? undefined : words[program]?.value;
   if (program === undefined || (name !== ECHO && name !== PRINTF)) {
-    return writesHeredocs(piped) ? heredocWritten(script, piped) : [];
+    const isInput = consumerOf(piped) === "filter" || writesInput(piped);
+    return isInput ? inputWritten(script, piped) : [];
   }
   const writing: WritingCommand = { script, span: command.span, lexed: command.words, words };
   const exact = writtenBy(script, piped, isXpgEcho);
@@ -256,7 +260,7 @@ function setScriptOutput(
 
 /** The here-documents of a command that may run them, as data. */
 function heredocData(script: ScriptText, piped: PipedCommand): Written[] {
-  const isOwn = heredocsOf(piped.command).length > 0 && !writesHeredocs(piped);
+  const isOwn = heredocsOf(piped.command).length > 0 && !writesInput(piped);
   return isOwn && consumerOf(piped) === "unknown" ? heredocWritten(script, piped) : [];
 }
 
@@ -266,19 +270,7 @@ function heredocData(script: ScriptText, piped: PipedCommand): Written[] {
  * here-string as a script (`hereStringScripts`).
  */
 function hereStringData(script: ScriptText, piped: PipedCommand): Written[] {
-  const { command, words } = piped;
-  if (command.kind !== "simple" || words === undefined || consumerOf(piped) !== "unknown") {
-    return [];
-  }
-  const writing: WritingCommand = { script, span: command.span, lexed: command.words, words };
-  return (
-    command.redirects
-      // A here-string with a substitution is data where its output is (`inputHoles`), read once.
-      .filter(
-        (redirect) => redirect.operator === HERE_STRING && inputHoles([redirect]).length === 0,
-      )
-      .flatMap((redirect) => joinedText(writing, [redirect.target]))
-  );
+  return consumerOf(piped) === "unknown" ? hereStringWritten(script, piped) : [];
 }
 
 /**

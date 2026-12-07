@@ -1,15 +1,18 @@
 import { commandRoles } from "../command-roles.js";
+import { HERE_STRING } from "../shell-lexer/shell-syntax.js";
 import type { Span } from "../source/span.js";
-import { type ConsumerKind, consumerKind } from "./data-sinks.js";
+import { type ConsumerKind, consumerKind, inputHoles } from "./data-sinks.js";
 import {
   heredocScript,
   heredocsOf,
   type PipedCommand,
-  writesHeredocs,
+  readsOwnInput,
+  writesInput,
 } from "./heredoc-script-texts.js";
 import type { NestedScript } from "./nested-scripts.js";
 import {
   echoWritten,
+  joinedText,
   printfWritten,
   textSpan,
   unreadOf,
@@ -54,6 +57,29 @@ export function heredocWritten(script: ScriptText, piped: PipedCommand): Written
   });
 }
 
+/** The here-strings of a command as the shell writes them. */
+export function hereStringWritten(script: ScriptText, piped: PipedCommand): Written[] {
+  const { command, words } = piped;
+  if (command.kind !== "simple" || words === undefined) {
+    return [];
+  }
+  const writing: WritingCommand = { script, span: command.span, lexed: command.words, words };
+  return (
+    command.redirects
+      // A here-string with a substitution is data where its output is (`inputHoles`), read once.
+      .filter(
+        (redirect) => redirect.operator === HERE_STRING && inputHoles([redirect]).length === 0,
+      )
+      .flatMap((redirect) => joinedText(writing, [redirect.target]))
+  );
+}
+
+/** What a command reads by its redirections: its here-documents and here-strings, as written. */
+export const inputWritten = (script: ScriptText, piped: PipedCommand): Written[] => [
+  ...heredocWritten(script, piped),
+  ...hereStringWritten(script, piped),
+];
+
 /** A here-document's script as a span of its own text. */
 function nestedText(script: ScriptText, nested: NestedScript): ScriptSpan | undefined {
   if (nested.kind === "span") {
@@ -87,7 +113,15 @@ export function writtenBy(script: ScriptText, piped: PipedCommand, isXpgEcho: bo
   if (name === PRINTF) {
     return printfWritten(writing, program);
   }
-  return writesHeredocs(piped) ? heredocWritten(script, piped) : [unreadOf(writing)];
+  if (writesInput(piped)) {
+    return inputWritten(script, piped);
+  }
+  // A program that changes what it reads (`sed … <<EOF`, `cat -n <<< …`) writes a text the
+  // tool does not model: its input, unread.
+  const input = inputWritten(script, piped).flatMap((written): Written[] =>
+    written.kind === "text" ? [{ kind: "unread", text: written.text }] : [written],
+  );
+  return [unreadOf(writing), ...input];
 }
 
 /** What `printf -v` writes into a variable. */
@@ -110,7 +144,7 @@ export function consumerOf(piped: PipedCommand | undefined): ConsumerKind {
   }
   return piped.words === undefined
     ? "unknown"
-    : consumerKind(piped.words, heredocsOf(piped.command).length > 0);
+    : consumerKind(piped.words, readsOwnInput(piped.command));
 }
 
 /**
@@ -163,7 +197,7 @@ export function pipelineWritten(
     const isSink = index > 0 && current.words !== undefined && readsScriptInput(current.words);
     const previous = commands[index - 1];
     // `cat <<EOF | sh` is a here-document script already.
-    const isRead = isSink && previous !== undefined && !writesHeredocs(previous);
+    const isRead = isSink && previous !== undefined && !writesInput(previous);
     const piped = isRead ? reaching(script, commands, index - 1, isXpgEcho) : [];
     return [...variableWritten(script, current), ...piped];
   });

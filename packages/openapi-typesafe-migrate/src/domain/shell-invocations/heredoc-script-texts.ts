@@ -1,10 +1,15 @@
 import { lexHeredocBody } from "../shell-lexer/shell-lexer.js";
-import type { Command, Heredoc } from "../shell-parser/shell-ast.js";
+import type { Command, Heredoc, Redirect } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { expansionScripts, type NestedScript } from "./nested-scripts.js";
 import { expandedParts, holesWithin, type ScriptText } from "./script-text.js";
-import { passesInput, readsScriptInput } from "./second-shells.js";
+import {
+  hereStringsAsScripts,
+  hereStringsOf,
+  passesInput,
+  readsScriptInput,
+} from "./second-shells.js";
 
 /**
  * The here-documents of a pipeline. The shell expands the body of an unquoted one for whatever
@@ -75,13 +80,22 @@ function readsHeredocScript(words: ShellCommand): boolean {
   return after.every((word) => word.value.startsWith(OPTION_PREFIX)) || readsScriptInput(command);
 }
 
-/** Whether a command writes its here-documents as they are on its output (`cat`, `tee`). */
-export const writesHeredocs = (piped: PipedCommand): boolean =>
-  piped.words !== undefined &&
-  passesInput(piped.words, false) &&
-  heredocsOf(piped.command).length > 0;
+/** The redirections of a command. */
+export const redirectsOf = (command: Command | undefined): readonly Redirect[] =>
+  command !== undefined && "redirects" in command ? command.redirects : [];
 
-/** The here-documents that the command `current` of a pipeline runs as scripts. */
+/** Whether a command reads a here-document or a here-string, and not the pipe. */
+export const readsOwnInput = (command: Command | undefined): boolean =>
+  heredocsOf(command).length > 0 || hereStringsOf(redirectsOf(command)).length > 0;
+
+/** Whether a command writes its here-documents and here-strings as they are (`cat`, `tee`). */
+export const writesInput = (piped: PipedCommand): boolean =>
+  piped.words !== undefined && passesInput(piped.words, false) && readsOwnInput(piped.command);
+
+/**
+ * The here-documents that the command `current` of a pipeline runs as scripts, and the
+ * here-strings that a `cat` or `tee` before it writes (`cat <<< "npx …" | sh`).
+ */
 export function heredocScripts(
   script: ScriptText,
   current: PipedCommand,
@@ -92,9 +106,11 @@ export function heredocScripts(
     previous !== undefined &&
     current.words !== undefined &&
     readsScriptInput(current.words) &&
-    writesHeredocs(previous);
-  return [
+    writesInput(previous);
+  const heredocs = [
     ...(own ? heredocsOf(current.command) : []),
     ...(isPiped ? heredocsOf(previous?.command) : []),
-  ].flatMap((heredoc) => heredocScript(script, heredoc));
+  ];
+  const strings = isPiped ? hereStringsAsScripts(script, redirectsOf(previous?.command)) : [];
+  return [...heredocs.flatMap((heredoc) => heredocScript(script, heredoc)), ...strings];
 }
