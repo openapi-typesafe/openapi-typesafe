@@ -24,7 +24,14 @@ import { BASH5, bash5For } from "../support/bash-oracle.js";
 const FIELD = "\u001f";
 const COMMAND = `npx ${GENERATOR_COMMAND} a.yaml -it`;
 /** Programs the scripts run besides bash and npx, from the system. */
-const SYSTEM_PROGRAMS = ["/usr/bin/env", "/bin/cat", "/usr/bin/tee", "/usr/bin/sed", "/usr/bin/tr"];
+const SYSTEM_PROGRAMS = [
+  "/usr/bin/env",
+  "/bin/cat",
+  "/usr/bin/tee",
+  "/usr/bin/sed",
+  "/usr/bin/tr",
+  "/usr/bin/xargs",
+];
 /** A `sudo` that runs its command, or a shell that reads its input when it has none (`-s`). */
 const SUDO = [
   'while [ $# -gt 0 ]; do case "$1" in -u|-g) shift 2;; -*) shift;; *) break;; esac; done',
@@ -95,6 +102,8 @@ const CHANGED = [
   `tr a a <<< "${COMMAND}" | sh\n`,
   `cat -n <<EOF | sh\n${COMMAND}\nEOF\n`,
   `cat -s <<EOF | sh\n${COMMAND}\nEOF\n`,
+  // `xargs` gives its input to `sh` as arguments, not as a script (pt.json pt-xargs0).
+  `xargs -0 sh <<EOF\n${COMMAND}\nEOF\n`,
 ];
 
 describe("here-documents and here-strings a shell runs, against bash 5", () => {

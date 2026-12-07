@@ -58,6 +58,9 @@ export function programName(words: ShellCommand): { name: string; index: number 
  */
 export function readsScriptInput(words: ShellCommand): boolean {
   const program = programName(words);
+  if (isLaunchedByXargs(words)) {
+    return false;
+  }
   if (program === undefined) {
     return isSudoShell(words);
   }
@@ -78,6 +81,15 @@ export function readsScriptInput(words: ShellCommand): boolean {
     index += SET_OPTIONS.has(word) ? 2 : 1;
   }
   return true;
+}
+
+/** `xargs` gives its input to the program as arguments: the program reads no script from it. */
+const XARGS = "xargs";
+
+/** Whether a launcher before the program is `xargs` (`xargs -0 sh`). */
+export function isLaunchedByXargs(words: ShellCommand): boolean {
+  const launchers = words.slice(0, commandRoles(words).program ?? 0);
+  return launchers.some((word) => word.value.split(PATH_SEPARATOR).at(-1) === XARGS);
 }
 
 /** Whether a command is `sudo -s` or `sudo -i` with no command: a shell that reads its input. */

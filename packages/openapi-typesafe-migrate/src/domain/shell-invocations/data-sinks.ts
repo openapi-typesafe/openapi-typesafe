@@ -1,10 +1,15 @@
-import { commandRoles } from "../command-roles.js";
 import { HERE_STRING, INPUT_REDIRECT } from "../shell-lexer/shell-syntax.js";
 import type { LexedWord, WordPart } from "../shell-lexer/word-parts.js";
 import type { Redirect } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
-import { passesInput, processParts, programName, readsScriptInput } from "./second-shells.js";
+import {
+  isLaunchedByXargs,
+  passesInput,
+  processParts,
+  programName,
+  readsScriptInput,
+} from "./second-shells.js";
 
 /**
  * Where data may go that the tool does not follow (ADR-048, the safe fallback of the second
@@ -66,9 +71,7 @@ const SHORT_OPTIONS_RE = /^-[A-Za-z]+$/;
 const QUIET_LETTERS_RE = /[qclL]/;
 const isQuietGrepOption = (word: string): boolean =>
   QUIET_GREP_LONG.has(word) || (SHORT_OPTIONS_RE.test(word) && QUIET_LETTERS_RE.test(word));
-/** Launchers that turn their input into arguments of the program they run. */
-const XARGS = "xargs";
-const PATH_SEPARATOR = "/";
+const _PATH_SEPARATOR = "/";
 const CAT = "cat";
 const OPTION_RE = /^-./;
 /** The words of `cat` that read its input: options, `-` and `/dev/stdin`. */
@@ -77,12 +80,11 @@ const isInputWord = (word: string): boolean =>
 
 /** The kind of a command that reads data on its input. */
 export function consumerKind(words: ShellCommand, hasHeredoc: boolean): ConsumerKind {
+  if (isLaunchedByXargs(words)) {
+    return "unknown";
+  }
   if (readsScriptInput(words)) {
     return "shell";
-  }
-  const launchers = words.slice(0, commandRoles(words).program ?? 0);
-  if (launchers.some((word) => word.value.split(PATH_SEPARATOR).at(-1) === XARGS)) {
-    return "unknown";
   }
   const program = programName(words);
   if (program === undefined || DROPS.has(program.name)) {

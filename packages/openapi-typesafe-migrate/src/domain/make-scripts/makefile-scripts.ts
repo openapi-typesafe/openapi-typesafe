@@ -24,6 +24,7 @@ import {
 import { type IncludedConfig, includedConfig } from "./included-config.js";
 import { type MakeText, makeText } from "./make-text.js";
 import type { ValuePaster } from "./paste-choices.js";
+import { withoutPastedPrefixes } from "./pasted-prefixes.js";
 import { pastedScript } from "./pasted-values.js";
 import { type RecipeMode, recipeScript } from "./recipe-scripts.js";
 
@@ -130,7 +131,7 @@ function rulesReads(make: MakeText, rules: readonly MakeRule[], context: ReadCon
       const variablesIn = (runMap: SourceMap) => placedVariables(context.words, runMap, placed);
       return {
         read: {
-          script: pastedScript(context.paster, { ...script, map }, true),
+          script: withoutPastedPrefixes(pastedScript(context.paster, { ...script, map }, true)),
           variablesIn,
           isReadAsConfig: context.included(rule.targets),
         },

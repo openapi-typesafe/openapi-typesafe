@@ -103,11 +103,26 @@ function commandRead(whole: MakeText, command: ShellCommand, context: CommandCon
   return read;
 }
 
+/** The characters that end the text before a value or a line of it: an operator or a break. */
+const LINE_STARTS: ReadonlySet<string> = new Set(["=", "\n"]);
+
 /**
- * The reads of the commands of make text that is no recipe. A value that starts with the recipe
- * prefix characters (`GEN = @npx openapi-typescript`) is read after them: make reads them as a
- * prefix where it pastes the value at the start of a recipe line, and the program of the value
- * is read past them too (file-variables.ts `runsGenerator`).
+ * Whether a command starts a value (`GEN = @npx …`) or a line of it (`define`): where make
+ * pastes it at the start of a recipe line, it reads `@`, `-` and `+` there as the prefix.
+ * After `&&` or `;` they are part of the word (`cd api && @npx` runs no `npx`).
+ */
+function startsLine(text: string, command: ShellCommand): boolean {
+  let at = command[0]?.start ?? 0;
+  while (at > 0 && BLANKS.has(text[at - 1] as string)) {
+    at -= 1;
+  }
+  return at === 0 || LINE_STARTS.has(text[at - 1] as string);
+}
+
+/**
+ * The reads of the commands of make text that is no recipe. A command that starts a value or a
+ * line of it (above) is read after the recipe prefix characters (`GEN = @npx openapi-typescript`),
+ * as the program of the value is (file-variables.ts `runsGenerator`).
  */
 export const commandReads = (
   make: MakeText,
@@ -116,7 +131,10 @@ export const commandReads = (
 ): EmbeddedRead[] =>
   commands
     .filter((command) => command.length > 0)
-    .map((command) => commandRead(make, withoutRecipePrefix(command), context));
+    .map((command) => {
+      const read = startsLine(make.text, command) ? withoutRecipePrefix(command) : command;
+      return commandRead(make, read, context);
+    });
 
 /**
  * The reads of the commands of `$(shell …)` calls: make gives the argument, expanded, to one
