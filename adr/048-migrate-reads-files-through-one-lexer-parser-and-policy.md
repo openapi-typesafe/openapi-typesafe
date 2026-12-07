@@ -694,6 +694,14 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   here-string. Any other program that reads a here-document or a here-string and feeds a shell
   (`sed`, `tr`, `cat -n`, an unknown one) writes that input unread, so a step; `sudo -s` and
   `sudo -i` with no command are shells that read their input.
+- **Atomic renames (second review):** a flag of the generator was renamed where its name could
+  not be (a YAML escape in the name, a make value pasted into it), so the old program got
+  `--immutable`. Now the invocation policy (`atomic-renames.ts`) renames the flags only with
+  the name; otherwise one step names the name and the flags kept with it. The shell fuzz checks
+  that no output gives a renamed flag to an old generator name. The same review fixed three
+  reads: `xargs` gives its input as arguments, so `xargs sh <<EOF` reads no script; `@` after
+  `&&` in a make value is no recipe prefix; and make takes the prefix off each line that a
+  `define` of many lines pastes into a recipe.
 
 ### Build or reuse
 
