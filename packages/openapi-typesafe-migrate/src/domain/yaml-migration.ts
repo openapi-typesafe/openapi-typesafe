@@ -95,6 +95,7 @@ function valueReads(value: DocumentString, context: ValueContext): EmbeddedRead[
 
 /** The findings of values read as shell text, each with its own context. */
 const valueFindings = (
+  text: string,
   values: readonly DocumentString[],
   contextOf: (value: DocumentString) => ValueContext,
 ): ShellTextFindings =>
@@ -103,6 +104,7 @@ const valueFindings = (
       const context = contextOf(value);
       return embeddedFindings(context.text, valueReads(value, context), context.locate);
     }),
+    text,
   );
 
 /**
@@ -139,6 +141,7 @@ function sharedValueFindings(
   });
   return textFindings(
     embeddedFindings(text, reads, locate, { paths: directories.paths, copies: [] }),
+    text,
   );
 }
 
@@ -256,7 +259,7 @@ export function migrateYamlCommands(
     sharedValueFindings(shellValues, contextOf, place, workflowDirectories(strings)),
     dataStringFindings(strings, reading, isRead, place),
     ...containers.findings,
-    otherShellFindings(valuesOf(strings, commandKeys), shellOf, locate),
+    otherShellFindings(valuesOf(strings, commandKeys), shellOf, { text, locate }),
     placeSteps(documentValues, entries, { text, commandKeys, locate }),
   ]);
 }
@@ -272,7 +275,7 @@ export function migrateYamlPathCommands(
 ): CommandMigration {
   const commands = strings.filter((string) => isCommandPath(string.path, patterns));
   return appliedFindings(text, [
-    valueFindings(commands, (command) => ({ text, locate: () => command.path.join(".") })),
+    valueFindings(text, commands, (command) => ({ text, locate: () => command.path.join(".") })),
   ]);
 }
 

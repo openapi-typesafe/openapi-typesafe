@@ -1,6 +1,7 @@
 import type { Finding, Locate } from "./argument-findings.js";
 import type { PackageWord } from "./command-roles.js";
 import type { InlineCode } from "./inline-code.js";
+import { literalFinding } from "./literal-edits.js";
 import type { Change, ManualStep } from "./migration-findings.js";
 import { packageReference } from "./old-package-words.js";
 import { otherProgramFindings } from "./other-programs.js";
@@ -128,9 +129,13 @@ function oneOldNameStepPerPlace(found: readonly Finding[]): Finding[] {
 const OLD_NAME_STEP = "old-name-in-command";
 const VARIABLE_STEP = "variable-not-only-generator";
 
-/** Findings as the edits, changes and steps of a text, in the order of their offsets. */
-export function textFindings(found: readonly Finding[]): ShellTextFindings {
-  const findings = oneOldNameStepPerPlace(oneStepPerWord(uniqueFindings(found))).sort(
+/**
+ * Findings as the edits, changes and steps of `source`, in the order of their offsets. Each
+ * rename passes the one guard of literal-edits.ts: it is made only where it is written.
+ */
+export function textFindings(found: readonly Finding[], source: string): ShellTextFindings {
+  const literal = found.map((finding) => literalFinding(finding, source));
+  const findings = oneOldNameStepPerPlace(oneStepPerWord(uniqueFindings(literal))).sort(
     (left, right) => left.offset - right.offset,
   );
   return {

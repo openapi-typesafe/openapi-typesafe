@@ -91,7 +91,7 @@ export function migratePreCommitHooks(
   const lineOf = lineLocator(text);
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
   return appliedFindings(text, [
-    textFindings(embeddedFindings(text, hookScripts(text, strings), locate)),
+    textFindings(embeddedFindings(text, hookScripts(text, strings), locate), text),
     dependencyFindings(strings, locate),
   ]);
 }

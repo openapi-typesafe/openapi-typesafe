@@ -308,9 +308,12 @@ export function migrateJustfile(text: string, file: string): CommandMigration {
   });
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
   const reads = justReads(text, { assignments, headers, defaults, programs, variables });
-  const { edits, changes, manualSteps } = textFindings([
-    ...embeddedFindings(text, reads, locate, justfileSystems()),
-    ...otherProgramSteps(text, otherProgramRecipes(text, headers), locate),
-  ]);
+  const { edits, changes, manualSteps } = textFindings(
+    [
+      ...embeddedFindings(text, reads, locate, justfileSystems()),
+      ...otherProgramSteps(text, otherProgramRecipes(text, headers), locate),
+    ],
+    text,
+  );
   return { text: applyTextEdits(text, edits), changes, manualSteps };
 }

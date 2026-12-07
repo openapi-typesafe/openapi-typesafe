@@ -322,10 +322,13 @@ export function containerCommands(
   const written = writtenStrings(values);
   return {
     findings: [
-      textFindings([
-        ...sharedPlaceFindings(readings, { text, locate, written }),
-        ...(hasServices ? composeIncludeFindings(values, reading, locate) : []),
-      ]),
+      textFindings(
+        [
+          ...sharedPlaceFindings(readings, { text, locate, written }),
+          ...(hasServices ? composeIncludeFindings(values, reading, locate) : []),
+        ],
+        text,
+      ),
     ],
     commandStrings: new Set(readings.flatMap(({ scalars }) => scalars.map(({ start }) => start))),
   };

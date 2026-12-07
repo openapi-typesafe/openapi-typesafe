@@ -74,5 +74,5 @@ export function dataStringFindings(
       !read.has(value.start) && isCommandLine(value.value) && mayNameGenerator(value.value),
   );
   const texts = data.map((value) => dataText(text, value, references));
-  return textFindings(dataFindings(texts, locate, text));
+  return textFindings(dataFindings(texts, locate, text), text);
 }

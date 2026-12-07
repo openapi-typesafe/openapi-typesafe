@@ -84,6 +84,6 @@ export function agreedMigration(
   const others = reads.flatMap(({ findings }) => findings.filter(({ edit }) => !edit));
   const readers = [...new Set(reads.map(({ reader }) => reader))];
   const steps = disputedSteps(disputed, { text, locate, readers });
-  const { edits, changes, manualSteps } = textFindings([...agreed, ...others, ...steps]);
+  const { edits, changes, manualSteps } = textFindings([...agreed, ...others, ...steps], text);
   return { text: applyTextEdits(text, edits), changes, manualSteps };
 }

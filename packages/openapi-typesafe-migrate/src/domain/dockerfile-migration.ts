@@ -258,11 +258,14 @@ export function migrateDockerfile(text: string, file: string): CommandMigration 
   const reads = dockerfileReads(text, instructions, runs, files);
   const found = embeddedFindings(text, reads, locate, { paths, copies: files.copies });
   // A shell script entrypoint gets the items of a CMD as arguments, and may pass their flags on.
-  const { edits, changes, manualSteps } = textFindings([
-    ...withoutItemSteps(found, items),
-    ...otherProgramSteps(shellFormScripts(text, instructions), locate),
-    ...entrypointCommandFindings(pairs, locate),
-    ...commandLineItemFindings(items, locate),
-  ]);
+  const { edits, changes, manualSteps } = textFindings(
+    [
+      ...withoutItemSteps(found, items),
+      ...otherProgramSteps(shellFormScripts(text, instructions), locate),
+      ...entrypointCommandFindings(pairs, locate),
+      ...commandLineItemFindings(items, locate),
+    ],
+    text,
+  );
   return { text: applyTextEdits(text, edits), changes, manualSteps };
 }

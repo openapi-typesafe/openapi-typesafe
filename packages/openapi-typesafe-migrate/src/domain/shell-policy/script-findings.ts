@@ -321,4 +321,4 @@ export const scriptFindings = (
   text: string,
   locate: Locate,
   context: ScriptContext = {},
-): ShellTextFindings => textFindings(scriptStepFindings(text, locate, context));
+): ShellTextFindings => textFindings(scriptStepFindings(text, locate, context), text);

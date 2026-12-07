@@ -107,11 +107,11 @@ export function stepShells(byScope: PathPrefixes<string>): StepShellOf {
 export function otherShellFindings(
   values: readonly DocumentString[],
   shellOf: StepShellOf,
-  locate: Locate,
+  { text, locate }: { readonly text: string; readonly locate: Locate },
 ): ShellTextFindings {
   const pieces = values.flatMap((value) => {
     const program = shellOf(value);
     return program === undefined ? [] : [{ code: value.value, place: value.start, program }];
   });
-  return textFindings(otherProgramFindings(pieces, locate));
+  return textFindings(otherProgramFindings(pieces, locate), text);
 }
