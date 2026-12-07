@@ -165,8 +165,8 @@ const redirectScripts = (reading: Reading, redirects: readonly Redirect[]): Nest
 function visitSimple(found: Found, reading: Reading, command: SimpleCommand): ShellCommand {
   const words = command.words.map((word) => bridgedWord(reading.script, word));
   if (words.length > 0) {
-    const { script, heldBy } = reading;
-    found.invocations.push({ script, lexed: command.words, words, heldBy });
+    const { script, heldBy, functionName } = reading;
+    found.invocations.push({ script, lexed: command.words, words, heldBy, functionName });
   }
   const scripts = [
     ...nestedScripts(reading.script, command.words, words),

@@ -152,6 +152,8 @@ export type ManualStep =
       readonly word: string;
       readonly pieces?: readonly WrittenPiece[];
       readonly keptFlags?: readonly string[];
+      /** The word after the name that cannot be renamed, so the invocation kept its name. */
+      readonly blockedBy?: string;
     }
   /** An old flag of the generator whose characters quotes split where it is written. */
   | {

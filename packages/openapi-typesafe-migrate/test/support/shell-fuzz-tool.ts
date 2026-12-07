@@ -62,7 +62,10 @@ export async function fileResult(project: ProjectFiles, path: string): Promise<C
   const steps = migration.files.find((file) => file.path === path)?.manualSteps ?? [];
   const words = steps.flatMap((step) => namedWord(step) ?? []);
   const isRenamed = files.files.get(path) !== project.files[path];
-  const isMixed = isMixedRename(project.files, files.files);
+  const after = files.files.get(path) ?? "";
+  const isMixed =
+    isMixedRename(project.files, files.files) ||
+    (steps.length === 0 && hasNewNameWithOldFlag(after));
   // Only a mixed rename is marked, so a result without one keeps its old shape.
   return { isRenamed, words, stepCount: steps.length, ...(isMixed ? { isMixed } : {}) };
 }
@@ -89,6 +92,24 @@ function isMixedRename(
   }
   return addsFlag && !renamesName;
 }
+
+/** An old flag as a word of its own: blanks or quotes around it. */
+const OLD_FLAG_WORD_RE = new RegExp(
+  `(?:^|[\\s'"])(?:${[...FLAG_RENAMES.keys()].join("|")})(?=$|[\\s'"=])`,
+);
+
+/** The end of the words of one command: an old flag after it belongs to another command. */
+const COMMAND_END_RE = /[;|&`)\n]/;
+
+/**
+ * Whether the new generator runs with an old flag as a word of its own command: the other
+ * direction of a mixed rename, which only a step may leave (atomic-renames.ts).
+ */
+const hasNewNameWithOldFlag = (text: string): boolean =>
+  text
+    .split(MIGRATED_GENERATOR_COMMAND)
+    .slice(1)
+    .some((after) => OLD_FLAG_WORD_RE.test(after.split(COMMAND_END_RE)[0] ?? ""));
 
 /** What the tool does with the file of a case, beside a manifest that lists the old package. */
 export const toolResult = (fuzz: FuzzCase): Promise<CheckedResult> =>

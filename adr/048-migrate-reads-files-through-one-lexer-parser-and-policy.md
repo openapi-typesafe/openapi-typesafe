@@ -710,6 +710,23 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   alias when the text has no use), and at a package.json script that passes words to a
   script that runs the generator (`npm run gen -- -it`, `pnpm gen -it`, `run-s "gen -- -it"`;
   `package-script-calls.ts`). Literal words with no old flag give no step.
+- **Atomic renames in both directions (third review):** a flag that quotes split (`-"i"t`,
+  `$'\x2dit'`) or a variable holds (`$FLAGS`) cannot be renamed where it is written, yet the
+  name was renamed, so the new generator got `-it`. Now such a flag blocks the invocation as a
+  name does: it keeps its name and every flag, and one `old-name-in-command` step lists the
+  kept flags and the blocking word. The shell fuzz checks both directions: no old name with a
+  new flag, and no new name with an old flag of its own command unless a step covers it.
+- **Caller model (third review):** a step is given only where an old flag can reach the new
+  generator. When every caller is in the file (function callers, `sh -c 'script' sh args`)
+  and none passes an old flag, there is no step; a caller that passes one gets a step that
+  lists only the flags it passes. Callers the tool cannot see (`"$@"` of an entrypoint, an
+  unquoted make or just variable that the file never sets, such as `$(ARGS)` filled by
+  `$(MAKE) gen ARGS=-it`, a just `*args` parameter, Task's `{{.CLI_ARGS}}`) give one short
+  step at the generator; a lone `$1` of an unseen caller is most often a value and gives none.
+  Package scripts are read across the workspace: `pnpm -r`/`--filter`, `yarn workspace(s)`,
+  `npm --workspace(s)`, `turbo run`, `nx run`/`run-many`/`affected` and `lerna run` call a
+  script of any workspace package.json (`nx g` is nx's own command). Each format reuses its own
+  reader; no new scanner.
 - **Future work: renaming caller words.** Where the caller's words are literal and the link is
   certain (a script of the same package.json, an alias used in its own file), the tool could
   rename `-it` there. The trade-off: a script may be called by several callers, and a
@@ -717,7 +734,9 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   rename needs the full call graph; a step needs none and costs one line of the report.
 - **Size:** src is 40.3k lines after the second review (39.7k after the audit). The growth is
   the new reading, not copies: atomic renames, the per-line prefixes of pasted make lines,
-  the caller words and the package script calls (about 0.6k with their comments).
+  the caller words and the package script calls (about 0.6k with their comments). The third
+  review adds 0.4k (40.7k): the two-sided atomic rule, the caller model and the workspace
+  script calls.
 
 ### Build or reuse
 

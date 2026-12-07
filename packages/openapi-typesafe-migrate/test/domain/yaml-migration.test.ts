@@ -70,11 +70,18 @@ describe("migrateYamlCommands", () => {
         "  a:",
         "    steps:",
         `      - run: npx ${gen} a.yaml --immutable`,
-        `      - run: openapi-typesafe b.yaml ${flags}`,
+        // Atomic renames: the variable's flags block the rename, so the name is kept too.
+        `      - run: openapi-typescript b.yaml ${flags}`,
       ),
     );
     expect(migrated.manualSteps).toEqual([
-      { kind: "flags-in-variable", location: "ci.yml:8", variable: flags, flags: ["-it"] },
+      {
+        kind: "old-name-in-command",
+        location: "ci.yml:8",
+        word: "openapi-typescript",
+        keptFlags: ["-it"],
+        blockedBy: flags,
+      },
     ]);
   });
 

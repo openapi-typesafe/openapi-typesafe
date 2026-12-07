@@ -30,7 +30,6 @@ import {
 import type { ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { atomicProgramFindings, type IsWrittenAsIs, WRITTEN_AS_IS } from "./atomic-renames.js";
-import { aliasFindings, callerArgumentsStep, readsCallerArguments } from "./caller-arguments.js";
 import {
   type Decision,
   decide,
@@ -40,6 +39,7 @@ import {
 } from "./decide.js";
 import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
+import { aliasFindings, callerFindings, unsetIn } from "./shell-callers.js";
 import { sourceNamedFinding } from "./step-words.js";
 import { dataFindings, unreadFindings, withoutWrittenEdits } from "./unread-findings.js";
 import { wrappedDecision, wrappedProgramWords } from "./wrapped-programs.js";
@@ -111,16 +111,18 @@ function programFindings(
   const holeStep = isHoleStep ? decisionFinding(OLD_NAME_STEP, program, locate) : [];
   const place = programPlace(program, variable);
   const flags = programArgumentFindings(words.slice(index + 1), place, locate, variables);
-  const called = decision.kind === "rename" && readsCallerArguments(invocation, index + 1);
-  const callerStep = called ? [callerArgumentsStep(program.start, locate)] : [];
-  return [...atomicProgramFindings([...found, ...holeStep], flags, isWrittenAsIs), ...callerStep];
+  return atomicProgramFindings([...found, ...holeStep], flags, isWrittenAsIs);
 }
 
-/** Whether an invocation runs the generator by name, as the policy decides its program. */
-function runsGenerator(invocation: Invocation): boolean {
+/** The index of the generator in an invocation that runs it by name, as the policy decides. */
+function generatorIndex(invocation: Invocation): number | undefined {
   const index = commandRoles(invocation.words).program;
-  return index !== undefined && decide(policyWord(invocation, index), "program").kind === "rename";
+  const isGenerator =
+    index !== undefined && decide(policyWord(invocation, index), "program").kind === "rename";
+  return isGenerator ? index : undefined;
 }
+
+const runsGenerator = (invocation: Invocation): boolean => generatorIndex(invocation) !== undefined;
 
 /** The words that no role reads and that the policy still decides on, with their decisions. */
 function otherWordFindings(invocation: Invocation, handled: ReadonlySet<number>, locate: Locate) {
@@ -236,6 +238,7 @@ function commandFindings(
   // The command of appended text has no program of its own: only its words are decided.
   return [
     ...aliasFindings(invocations, runsGenerator, locate),
+    ...callerFindings(invocations, generatorIndex, { locate, isUnset: unsetIn(variables) }),
     ...invocations.flatMap((invocation) =>
       kept.has(invocation.words)
         ? invocationFindings(invocation, {

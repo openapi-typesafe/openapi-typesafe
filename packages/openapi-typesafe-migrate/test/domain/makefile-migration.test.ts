@@ -117,7 +117,8 @@ describe("migrateMakefile", () => {
     );
   });
 
-  it("migrateMakefile reports a variable of old flags that the generator gets", () => {
+  // Atomic renames: the variable's flags block the rename, so the name is kept too.
+  it("migrateMakefile keeps the name before a variable of old flags", () => {
     const [flags, spec] = ["FLAGS", "SPEC"].map((name) => reference("(", name, ")"));
     const text = lines(
       "FLAGS := -it --redoc r.yaml",
@@ -129,13 +130,14 @@ describe("migrateMakefile", () => {
 
     const migrated = migrateMakefile(text, "Makefile");
 
-    expect(migrated.text).toBe(text.replace("\topenapi-typescript", "\topenapi-typesafe"));
+    expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([
       {
-        kind: "flags-in-variable",
+        kind: "old-name-in-command",
         location: "Makefile:4",
-        variable: flags,
-        flags: ["-it", "--redoc"],
+        word: "openapi-typescript",
+        keptFlags: ["-it", "--redoc"],
+        blockedBy: flags,
       },
     ]);
   });

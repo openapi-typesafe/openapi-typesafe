@@ -62,11 +62,21 @@ describe("migrateCommandLines and shell variables", () => {
     expect(migrated.manualSteps).toEqual([]);
   });
 
-  it("migrateCommandLines reports old flags in a variable that the generator gets", () => {
+  // Atomic renames: the variable's flags block the rename, so the name is kept too.
+  it("migrateCommandLines keeps the name before a variable of old flags", () => {
     const text = lines("FLAGS=-it", "openapi-typescript a.yaml $FLAGS");
 
-    expect(migrateCommandLines(text, "gen.sh").manualSteps).toEqual([
-      { kind: "flags-in-variable", location: "gen.sh:2", variable: "$FLAGS", flags: ["-it"] },
+    const migrated = migrateCommandLines(text, "gen.sh");
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual([
+      {
+        kind: "old-name-in-command",
+        location: "gen.sh:2",
+        word: "openapi-typescript",
+        keptFlags: ["-it"],
+        blockedBy: "$FLAGS",
+      },
     ]);
   });
 

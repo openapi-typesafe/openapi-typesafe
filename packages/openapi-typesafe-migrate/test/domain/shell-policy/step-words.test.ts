@@ -97,12 +97,20 @@ describe("the steps of a shell script", () => {
     ]);
   });
 
+  // Atomic renames: the split flag blocks the rename, so the name is kept too; the one step
+  // is at the name.
   it.for([
-    ["X='npx openapi-typescript a.yaml -i'\"t\"\n", "33"],
-    ["sh -c 'npx openapi-typescript a.yaml -i'\"t\"\n", "37"],
-  ] as const)("report a flag that the quotes of the shell outside split in %j", ([text, at]) => {
+    ["X='npx openapi-typescript a.yaml -i'\"t\"\n", "7"],
+    ["sh -c 'npx openapi-typescript a.yaml -i'\"t\"\n", "11"],
+  ] as const)("keep the name before a flag that outside quotes split in %j", ([text, at]) => {
     expect(scriptFindings(text, String).manualSteps).toEqual([
-      { kind: "split-flag", location: at, flag: "-it" },
+      {
+        kind: "old-name-in-command",
+        location: at,
+        word: "openapi-typescript",
+        keptFlags: ["-it"],
+        blockedBy: "-it",
+      },
     ]);
   });
 

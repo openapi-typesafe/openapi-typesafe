@@ -32,10 +32,11 @@ describe("scripts in ANSI-C quotes", () => {
     expect(findingsOf(text)).toEqual(RENAMED);
   });
 
-  it("scriptFindings steps on a flag written with an escape (hs-ansi-esc-flag)", () => {
+  // Atomic renames: the split flag blocks the rename, so the name is kept too.
+  it("scriptFindings keeps the name before a flag written with an escape (hs-ansi-esc-flag)", () => {
     const text = "bash <<< $'npx openapi-typescript a.yaml \\x2dit'\n";
 
-    expect(findingsOf(text)).toEqual(["openapi-typescript→openapi-typesafe", "split-flag"]);
+    expect(findingsOf(text)).toEqual(["old-name-in-command"]);
   });
 
   it("scriptFindings steps on a name written with an escape", () => {

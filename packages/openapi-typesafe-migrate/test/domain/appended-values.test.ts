@@ -240,12 +240,14 @@ describe("migrateJustfile and concatenated values", () => {
   it("migrateJustfile reads a joined value as the text of its variable", () => {
     const text = lines(`flags := "-o x -i" + "t"`, "d:", "    openapi-typescript a.yaml {{flags}}");
 
+    // Atomic renames: the variable's flags block the rename, so the name is kept too.
     expect(migrateJustfile(text, "justfile").manualSteps).toEqual([
       {
-        kind: "flags-in-variable",
+        kind: "old-name-in-command",
         location: "justfile:3",
-        variable: "{{flags}}",
-        flags: ["-it"],
+        word: "openapi-typescript",
+        keptFlags: ["-it"],
+        blockedBy: "{{flags}}",
       },
     ]);
   });

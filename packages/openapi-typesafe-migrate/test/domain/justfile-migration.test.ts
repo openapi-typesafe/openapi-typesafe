@@ -73,11 +73,21 @@ describe("migrateJustfile", () => {
     );
   });
 
-  it("migrateJustfile reports old flags in a variable that the generator gets", () => {
+  // Atomic renames: the variable's flags block the rename, so the name is kept too.
+  it("migrateJustfile keeps the name before a variable of old flags", () => {
     const text = lines("flags := '-it'", "gen:", "    openapi-typescript a.yaml {{flags}}");
 
-    expect(migrateJustfile(text, "justfile").manualSteps).toEqual([
-      { kind: "flags-in-variable", location: "justfile:3", variable: "{{flags}}", flags: ["-it"] },
+    const migrated = migrateJustfile(text, "justfile");
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual([
+      {
+        kind: "old-name-in-command",
+        location: "justfile:3",
+        word: "openapi-typescript",
+        keptFlags: ["-it"],
+        blockedBy: "{{flags}}",
+      },
     ]);
   });
 
@@ -167,11 +177,13 @@ describe("migrateJustfile", () => {
         variable: "{{gen}}",
         flags: ["-it"],
       },
+      // Atomic renames: the flags of {{out}} block the rename, so the name is kept too.
       {
-        kind: "flags-in-variable",
+        kind: "old-name-in-command",
         location: "justfile:3",
-        variable: "{{out}}",
-        flags: ["--redoc"],
+        word: "openapi-typescript",
+        keptFlags: ["--redoc"],
+        blockedBy: "{{out}}",
       },
     ]);
   });

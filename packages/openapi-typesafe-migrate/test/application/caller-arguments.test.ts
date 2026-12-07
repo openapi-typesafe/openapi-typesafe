@@ -81,6 +81,12 @@ describe.skipIf(BASH5 === undefined)("a shell body that passes its caller's word
     ["a function that passes no word on", "gen() { npx openapi-typescript a.yaml; }\ngen\n"],
     ["a script that uses $1 in a file name", 'npx openapi-typescript "$1.yaml" -o "$1.ts"\n'],
     ["an alias used with no old flag", "alias gen='npx openapi-typescript'\ngen a.yaml\n"],
+    // Review of the simplification, round 3 (caller.json): every caller is known, none passes.
+    [
+      "a function whose callers pass no old flag",
+      'gen() { npx openapi-typescript "$@"; }\ngen a.yaml\n',
+    ],
+    ['a script whose "$1" is the spec', '#!/bin/sh\nnpx openapi-typescript "$1" -o out.ts\n'],
   ])("migrateProject gives no caller step for %s", async (_, text) => {
     const migrated = await migratedMakefile({ "gen.sh": text }, {});
 
@@ -142,28 +148,114 @@ describe("a package.json script that passes words to a script that runs the gene
   });
 });
 
-describe("scriptCalls", () => {
-  const scripts = new Set(["g", "test"]);
+describe("a workspace runner that passes words to a package's script that runs the generator", () => {
+  const PACKAGE = JSON.stringify({
+    name: "a",
+    devDependencies: { "openapi-typescript": "^7" },
+    scripts: { gen: "openapi-typescript a.yaml -o x.ts", test: "vitest" },
+  });
+  const root = (gen: string) => JSON.stringify({ workspaces: ["packages/*"], scripts: { gen } });
 
   it.each([
-    [["npm", "run", "g", "--", "-it"], [{ name: "g", passed: ["-it"] }]],
-    [["npm", "--silent", "run", "g", "-it"], [{ name: "g", passed: ["-it"] }]],
-    [["npm", "t", "-it"], [{ name: "test", passed: ["-it"] }]],
-    [["pnpm", "g", "-it"], [{ name: "g", passed: ["-it"] }]],
-    [["pnpm", "--filter", "x", "run", "g", "-it"], [{ name: "g", passed: ["-it"] }]],
-    [["yarn", "g", "-it"], [{ name: "g", passed: ["-it"] }]],
-    [["bun", "run", "g", "-it"], [{ name: "g", passed: ["-it"] }]],
+    ["pnpm --filter a gen -- -it"],
+    ["yarn workspace a gen -it"],
+    ["npm run gen --workspaces -- -it"],
+    ["turbo run gen -- -it"],
+    ["nx run a:gen -- -it"],
+    ["lerna run gen -- -it"],
+  ])("migrateProject gives a step at the root script %j", async (gen) => {
+    const files = { "package.json": root(gen), "packages/a/package.json": PACKAGE };
+
+    const migrated = await migratedMakefile(files, {});
+
+    expect(callerSteps(migrated.allSteps)).toEqual([
+      { kind: "caller-arguments", location: "scripts.gen", flags: ["-it"] },
+    ]);
+  });
+
+  it.each([["pnpm -r gen"], ["turbo run gen"], ["lerna run gen"], ["pnpm -r test -- --run"]])(
+    "migrateProject gives no step for %j, which passes no old flag",
+    async (gen) => {
+      const files = { "package.json": root(gen), "packages/a/package.json": PACKAGE };
+
+      const migrated = await migratedMakefile(files, {});
+
+      expect(callerSteps(migrated.allSteps)).toEqual([]);
+    },
+  );
+});
+
+describe("a generator word that the command line of make, just or Task fills", () => {
+  it.each([
+    ["Makefile", "gen:\n\tnpx openapi-typescript a.yaml $(ARGS)\nci:\n\t$(MAKE) gen ARGS=-it\n"],
+    ["justfile", "gen *args:\n    npx openapi-typescript a.yaml {{args}}\n"],
+    [
+      "Taskfile.yml",
+      "version: '3'\ntasks:\n  gen:\n    cmds:\n      - npx openapi-typescript a.yaml {{.CLI_ARGS}}\n",
+    ],
+  ])(
+    "migrateProject gives a short step for the words that a call of %s passes",
+    async (path, text) => {
+      const migrated = await migratedMakefile({ [path]: text }, {});
+
+      expect(callerSteps(migrated.allSteps)).toEqual([expect.objectContaining({ flags: [] })]);
+    },
+  );
+
+  it("migrateProject gives no step for a make variable that the file sets", async () => {
+    const text = "SPEC = a.yaml\ngen:\n\tnpx openapi-typescript $(SPEC)\n";
+
+    const migrated = await migratedMakefile({ Makefile: text }, {});
+
+    expect(callerSteps(migrated.allSteps)).toEqual([]);
+  });
+
+  it.skipIf(MAKE === undefined)("GNU make gives the sub-make's ARGS=-it to the generator", () => {
+    const text =
+      "gen:\n\t@npx openapi-typescript a.yaml $(ARGS)\nci:\n\t@$(MAKE) -s gen ARGS=-it\n";
+
+    const run = makeArguments(MAKE ?? "", { files: { Makefile: text }, goal: "ci" });
+
+    expect(run.stdout).toContain("[openapi-typescript] [a.yaml] [-it]");
+  });
+});
+
+describe("scriptCalls", () => {
+  const scripts = { own: new Set(["g", "test"]), workspace: new Set(["g", "test"]) };
+
+  it.each([
+    [["npm", "run", "g", "--", "-it"], [["g", ["-it"], false]]],
+    [["npm", "--silent", "run", "g", "-it"], [["g", ["-it"], false]]],
+    [["npm", "t", "-it"], [["test", ["-it"], false]]],
+    [["pnpm", "g", "-it"], [["g", ["-it"], false]]],
+    [["pnpm", "--filter", "x", "run", "g", "-it"], [["g", ["-it"], true]]],
+    [["pnpm", "-r", "g"], [["g", [], true]]],
+    [["yarn", "g", "-it"], [["g", ["-it"], false]]],
+    [["yarn", "workspace", "a", "g", "-it"], [["g", ["-it"], true]]],
+    [["yarn", "workspaces", "foreach", "-A", "run", "g", "-it"], [["g", ["-it"], true]]],
+    [["npm", "run", "g", "--workspaces", "--", "-it"], [["g", ["-it"], true]]],
+    [["bun", "run", "g", "-it"], [["g", ["-it"], false]]],
+    [["turbo", "run", "g", "--", "-it"], [["g", ["-it"], true]]],
+    [["nx", "run", "a:g", "--", "-it"], [["g", ["-it"], true]]],
+    [["nx", "g", "a", "--", "-it"], []],
+    [["lerna", "run", "g", "--", "-it"], [["g", ["-it"], true]]],
     [
       ["run-s", "g -- -it", "test"],
       [
-        { name: "g", passed: ["-it"] },
-        { name: "test", passed: [] },
+        ["g", ["-it"], false],
+        ["test", [], false],
       ],
     ],
-    [["CI=1", "npm", "run", "g"], [{ name: "g", passed: [] }]],
+    [["CI=1", "npm", "run", "g"], [["g", [], false]]],
     [["npm", "g", "-it"], []],
     [["npx", "g", "-it"], []],
-  ])("scriptCalls of %j is %j", (values, expected) => {
-    expect(scriptCalls(values, scripts)).toEqual(expected);
+  ] as const)("scriptCalls of %j is %j", (values, expected) => {
+    const calls = scriptCalls(values, scripts).map(({ name, passed, isWorkspace }) => [
+      name,
+      passed,
+      isWorkspace,
+    ]);
+
+    expect(calls).toEqual(expected);
   });
 });

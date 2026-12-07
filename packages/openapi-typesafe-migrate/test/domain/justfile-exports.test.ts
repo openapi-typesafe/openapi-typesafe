@@ -13,6 +13,15 @@ const flagsStep = (line: number, variable: string) => ({
   flags: ["-it"],
 });
 
+// Atomic renames: the variable's flags block the rename, so the name is kept too.
+const keptNameStep = (line: number, blockedBy: string) => ({
+  kind: "old-name-in-command",
+  location: `justfile:${line}`,
+  word: "openapi-typescript",
+  keptFlags: ["-it"],
+  blockedBy,
+});
+
 describe("migrateJustfile and exported variables", () => {
   it("migrateJustfile reports the old flags of an exported variable used as a shell variable", () => {
     const text = lines(
@@ -26,7 +35,10 @@ describe("migrateJustfile and exported variables", () => {
 
     const migrated = migrateJustfile(text, "justfile");
 
-    expect(migrated.manualSteps).toEqual([flagsStep(4, "$FLAGS"), flagsStep(5, BRACED_FLAGS)]);
+    expect(migrated.manualSteps).toEqual([
+      keptNameStep(4, "$FLAGS"),
+      keptNameStep(5, BRACED_FLAGS),
+    ]);
   });
 
   it("migrateJustfile reports the old flags of an exported recipe parameter", () => {
@@ -38,7 +50,7 @@ describe("migrateJustfile and exported variables", () => {
 
     const migrated = migrateJustfile(text, "justfile");
 
-    expect(migrated.manualSteps).toEqual([flagsStep(2, "$OPTS")]);
+    expect(migrated.manualSteps).toEqual([keptNameStep(2, "$OPTS")]);
   });
 
   it("migrateJustfile reads every variable as exported with set export", () => {
@@ -59,6 +71,6 @@ describe("migrateJustfile and exported variables", () => {
   it("migrateJustfile reads set export with a comment after it", () => {
     const text = lines("set export # all", `FLAGS := "-it"`, "t:", "    openapi-typescript $FLAGS");
 
-    expect(migrateJustfile(text, "justfile").manualSteps).toEqual([flagsStep(4, "$FLAGS")]);
+    expect(migrateJustfile(text, "justfile").manualSteps).toEqual([keptNameStep(4, "$FLAGS")]);
   });
 });

@@ -30,6 +30,8 @@ export interface Invocation {
   readonly words: ShellCommand;
   /** The variables whose values hold the command: it runs only where they are evaluated. */
   readonly heldBy?: readonly string[] | undefined;
+  /** The function whose body holds the command: its callers' words are its `$1`, `$@`. */
+  readonly functionName?: string | undefined;
 }
 
 /** Text the shell does not run, or that the tool does not read. */

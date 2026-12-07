@@ -12,6 +12,11 @@ import {
 
 const migrate = (text: string) => migrateCommandLines(text, "gen.sh");
 const SPLIT_STEP = { kind: "split-flag", location: "gen.sh:1", flag: "-it" } as const;
+const KEPT_NAME_STEP = {
+  kind: "old-name-in-command",
+  location: "gen.sh:1",
+  word: "openapi-typescript",
+} as const;
 const word = (raw: string, start: number) => ({ raw, value: raw, start, end: start + raw.length });
 
 describe("migrateCommandLines and nested command lines", () => {
@@ -58,22 +63,26 @@ describe("migrateCommandLines and quoted flags", () => {
     expect(migrate(text).text).toBe(migrated);
   });
 
+  // Atomic renames: the split flag blocks the rename, so the name is kept too.
   it.each([
     ["npx openapi-typescript a.yaml -i't'\n"],
     ["sh -c \"npx openapi-typescript a.yaml -\"'it'\n"],
     ["sh -c 'npx openapi-typescript a.yaml -'\"'\"'i'\"'\"'t'\n"],
-  ])("migrateCommandLines reports the split flag of %s and keeps it", (text) => {
+  ])("migrateCommandLines keeps the name and the split flag of %s", (text) => {
     const migrated = migrate(text);
 
-    expect(migrated.text).toBe(text.replace("openapi-typescript", "openapi-typesafe"));
-    expect(migrated.manualSteps).toEqual([SPLIT_STEP]);
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual([
+      { ...KEPT_NAME_STEP, keptFlags: ["-it"], blockedBy: "-it" },
+    ]);
   });
 
-  it("migrateCommandLines reports the quoted flag of a variable after the generator", () => {
+  // Atomic renames: the variable's flags block the rename, so the name is kept too.
+  it("migrateCommandLines keeps the name before the quoted flag of a variable", () => {
     const text = "F=\"'-it'\"; npx openapi-typescript a.yaml $F\n";
 
     expect(migrate(text).manualSteps).toEqual([
-      { kind: "flags-in-variable", location: "gen.sh:1", variable: "$F", flags: ["-it"] },
+      { ...KEPT_NAME_STEP, keptFlags: ["-it"], blockedBy: "$F" },
     ]);
   });
 

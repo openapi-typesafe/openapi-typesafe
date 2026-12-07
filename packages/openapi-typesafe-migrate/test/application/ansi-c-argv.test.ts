@@ -191,24 +191,23 @@ async function migratedFile(path: string, text: string) {
 
 const FLAG_WORD = "$'-i\\x74'";
 const COMMAND = `npx ${GENERATOR_COMMAND} a.yaml ${FLAG_WORD}`;
-const MIGRATED = `npx ${MIGRATED_GENERATOR_COMMAND} a.yaml ${FLAG_WORD}`;
 /** A shell line as a Makefile writes it: each `$` doubled. */
 const makeText = (line: string): string => line.split("$").join("$$");
 
 describe("a flag that ends with an escape, in each format (r8 cases/ansi-fmt.json)", () => {
+  // Atomic renames: the split flag blocks the rename, so the name is kept too.
   it.each([
-    ["Makefile", `gen:\n\t${makeText(COMMAND)}\n`, makeText(MIGRATED)],
+    ["Makefile", `gen:\n\t${makeText(COMMAND)}\n`],
     [
       ".github/workflows/a.yml",
       `on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: ${COMMAND}\n`,
-      MIGRATED,
     ],
-    ["Dockerfile", `FROM node\nRUN ${COMMAND}\n`, MIGRATED],
-    ["justfile", `gen:\n    ${COMMAND}\n`, MIGRATED],
-  ])("migrateProject keeps the flag of %s and gives a step", async (path, text, line) => {
+    ["Dockerfile", `FROM node\nRUN ${COMMAND}\n`],
+    ["justfile", `gen:\n    ${COMMAND}\n`],
+  ])("migrateProject keeps the name and the flag of %s and gives a step", async (path, text) => {
     const migrated = await migratedFile(path, text);
 
-    expect(migrated.text).toContain(line);
-    expect(migrated.steps).toEqual(["split-flag"]);
+    expect(migrated.text).toBe(text);
+    expect(migrated.steps).toEqual(["old-name-in-command"]);
   });
 });

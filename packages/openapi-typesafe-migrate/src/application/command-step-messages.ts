@@ -16,6 +16,9 @@ const OLD_NAME_IN_COMMAND_NOTE =
 const KEPT_FLAGS_NOTE =
   "the flags after it were kept with it, so the old program gets no new flag: " +
   "with the name, rename";
+const BLOCKED_NOTE =
+  "cannot be renamed where it is written, so the new generator would get an old flag: " +
+  "rename the name and the flags together, with";
 const IGNORED_FILE_NOTE =
   "a Makefile includes this file, which the project does not list (git ignores it), so the tool " +
   "did not migrate it or use the values it sets, and kept the flags after a variable it may " +
@@ -69,8 +72,11 @@ function pinnedPackageMessage(step: Extract<ManualStep, { kind: "pinned-package"
 }
 
 /** Why an old name was kept, and the flags kept with it. */
-const oldNameNote = (step: { keptFlags?: readonly string[] }): string =>
-  `${OLD_NAME_IN_COMMAND_NOTE}${keptFlagsNote(step)}`;
+const oldNameNote = (step: { keptFlags?: readonly string[]; blockedBy?: string }): string =>
+  step.blockedBy === undefined
+    ? `${OLD_NAME_IN_COMMAND_NOTE}${keptFlagsNote(step)}`
+    : `was kept with its flags: ${step.blockedBy} after it ${BLOCKED_NOTE} ` +
+      flagRenames(step.keptFlags ?? []);
 
 /** The flags kept with an old name, so the old generator gets no new flag. */
 const keptFlagsNote = ({ keptFlags }: { keptFlags?: readonly string[] }): string =>

@@ -10,6 +10,7 @@ import {
 import { importMapNames } from "../domain/import-map-migration.js";
 import { type MakefileMigrator, makefileMigrator } from "../domain/makefile-migration.js";
 import { namesOriginalPackage, WORKSPACES_FIELD } from "../domain/package-names.js";
+import { manifestScripts, mergedScripts } from "../domain/package-scripts.js";
 import { type SuccessorAliases, successorAliasedPackages } from "../domain/successor-aliases.js";
 import { type ApiDescriptionParts, apiDescriptionParts } from "./api-description-parts.js";
 import { type ProjectMakefiles, planCalledMakefiles } from "./called-makefiles.js";
@@ -116,8 +117,11 @@ function declarationsOf(
   if (names === undefined) {
     return [];
   }
-  const local = role === "manifest" ? (roots ?? []).flatMap(localPackageNames) : [];
-  return [{ path, names: roots && new Set(roots.flatMap(names)), localPackages: new Set(local) }];
+  const isManifest = role === "manifest";
+  const local = isManifest ? (roots ?? []).flatMap(localPackageNames) : [];
+  const scripts = isManifest ? { scripts: mergedScripts((roots ?? []).map(manifestScripts)) } : {};
+  const declared = roots && new Set(roots.flatMap(names));
+  return [{ path, names: declared, localPackages: new Set(local), ...scripts }];
 }
 
 /** The successor aliases in the overrides of a manifest or a workspace file. */

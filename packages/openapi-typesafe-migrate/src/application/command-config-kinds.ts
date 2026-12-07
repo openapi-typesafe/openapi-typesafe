@@ -6,6 +6,7 @@ import {
   SIMPLE_GIT_HOOKS_COMMAND_PATHS,
 } from "../domain/command-paths.js";
 import { migrateJsonCommands } from "../domain/json-command-migration.js";
+import type { PackageScripts } from "../domain/package-scripts.js";
 import { migratePreCommitHooks } from "../domain/pre-commit-migration.js";
 import { TASKFILE } from "../domain/yaml-environments.js";
 import { migrateYamlCommands, migrateYamlPathCommands } from "../domain/yaml-migration.js";
@@ -30,9 +31,15 @@ import {
 } from "./project-file-names.js";
 import { outsideVariablesOf } from "./yaml-file-reach.js";
 
-/** The commands of a JSON config at the paths of `patterns`. */
-export const jsonCommandsStep = (patterns: readonly CommandPathPattern[]): ConfigStep =>
-  stringsStep((text, strings) => migrateJsonCommands(text, strings, patterns));
+/**
+ * The commands of a JSON config at the paths of `patterns`; a script that calls scripts across
+ * a workspace resolves them in `workspace`.
+ */
+export const jsonCommandsStep = (
+  patterns: readonly CommandPathPattern[],
+  workspace?: PackageScripts,
+): ConfigStep =>
+  stringsStep((text, strings) => migrateJsonCommands(text, strings, patterns, workspace));
 
 /** A YAML config whose commands are at the paths of `patterns`. */
 export const yamlPathCommands = (patterns: readonly CommandPathPattern[]): ConfigStep =>

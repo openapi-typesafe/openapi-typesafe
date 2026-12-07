@@ -13,6 +13,9 @@ const NOT_ONLY_GENERATOR_NOTE =
 const CALLER_ARGUMENTS_NOTE =
   "args from the caller reach the generator here (a script, a function, a make call or an " +
   "alias passes them on), so the tool did not rename them: where the caller writes them, rename";
+const UNKNOWN_CALLERS_NOTE =
+  "args from callers the tool cannot see reach the generator here: where a caller passes an " +
+  "old flag (such as -it), rename it to its new name";
 
 type FlagStep = VariableFlagStep | Extract<ManualStep, { kind: "split-flag" }>;
 
@@ -32,7 +35,9 @@ export const flagRenames = (flags: readonly string[]): string =>
 /** A step about the old flags that a variable holds, that follow it, or that a caller passes. */
 function variableFlagsMessage(step: VariableFlagStep): string {
   if (step.kind === "caller-arguments") {
-    return `${step.location}: ${CALLER_ARGUMENTS_NOTE} ${flagRenames(step.flags)}`;
+    return step.flags.length === 0
+      ? `${step.location}: ${UNKNOWN_CALLERS_NOTE}`
+      : `${step.location}: ${CALLER_ARGUMENTS_NOTE} ${flagRenames(step.flags)}`;
   }
   const note = step.kind === "flags-in-variable" ? FLAGS_IN_VARIABLE_NOTE : NOT_ONLY_GENERATOR_NOTE;
   return `${step.location}: ${step.variable} ${note} ${flagRenames(step.flags)}`;
