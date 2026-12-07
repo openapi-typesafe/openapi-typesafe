@@ -12,6 +12,7 @@ import {
   isPending,
   isUnknown,
   keepText,
+  projectReadContext,
   type ReadContext,
   readRound,
 } from "./makefile-read-context.js";
@@ -237,12 +238,8 @@ function sourceEntry(path: string, sourceOf: (path: string) => MakefileSource | 
 export async function planCalledMakefiles(
   paths: readonly string[],
   files: ProjectFiles,
+  context: ReadContext = projectReadContext(paths, files),
 ): Promise<ProjectMakefiles> {
-  const context: ReadContext = {
-    ...{ project: new Set(paths), files, texts: new Map(), tried: new Set() },
-    ...{ lookedFor: new Set(), missing: new Set(), ignored: new Map() },
-    ...{ folders: new Map(), joined: new Map() },
-  };
   // Every listed Makefile is read anyway; reading them all first lets the first round of each
   // Makefile find a chain of included Makefiles whole, not one file a round (square work).
   const makefilePaths = paths.filter(isMakefilePath);

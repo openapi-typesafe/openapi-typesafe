@@ -22,6 +22,7 @@ import { MAKE_INCLUDE_GROWTH_CASES } from "./make-include-growth-cases.js";
 import { OPENER_GROWTH_CASES } from "./opener-growth-cases.js";
 import { PASTE_GROWTH_CASES } from "./paste-growth-cases.js";
 import { READER_GROWTH_CASES } from "./reader-growth-cases.js";
+import { SOURCE_GROWTH_CASES } from "./source-growth-cases.js";
 import {
   farClosedScriptAttributes,
   mixedMakefileLines,
@@ -524,6 +525,7 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   ...FILE_SYSTEM_GROWTH_CASES,
   ...ALIAS_GROWTH_CASES,
   ...MAKE_INCLUDE_GROWTH_CASES,
+  ...SOURCE_GROWTH_CASES,
   "Compose escapes without a closing brace": {
     base: 50_000,
     run: (size) => withoutDollarEscapes("$${".repeat(size)).length,

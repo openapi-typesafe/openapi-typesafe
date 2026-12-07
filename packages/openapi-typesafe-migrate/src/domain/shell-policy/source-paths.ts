@@ -1,0 +1,84 @@
+import { commandRoles } from "../command-roles.js";
+import { folderOf } from "../make-includes.js";
+import { projectPathFrom } from "../relative-references.js";
+import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
+import type { Invocation } from "../shell-invocations/found-invocations.js";
+import { findInvocations } from "../shell-invocations/invocation-finder.js";
+import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
+
+/**
+ * The project files that a script runs in its own shell (`source ./env.sh`, `. ./.env`), by
+ * their paths. Bash reads a path with a `/` from the current folder; a path without one is
+ * looked for on `PATH` first, so the tool does not know that file.
+ */
+
+/** Programs that run another file in the same shell, so it may set any variable. */
+export const SOURCE_PROGRAMS: ReadonlySet<string> = new Set(["source", "."]);
+/** Programs that change the current folder, from which a later source path starts. */
+const FOLDER_PROGRAMS: ReadonlySet<string> = new Set(["cd", "pushd", "popd"]);
+const SEPARATOR = "/";
+/** A path word with an expansion, a glob, a brace, a tilde or an escape is not plain text. */
+const NOT_PLAIN_RE = /[$`*?[\]{}~\\]/;
+/** A word `source` or `.` on its own: a text without one runs no other file. */
+const SOURCE_TEXT_RE = /(?:^|[\s;&|(){}`])(?:source|\.)[ \t]/m;
+
+/** Whether a command runs another file in its shell, by its first word or its program. */
+export function isSourceCommand(words: ShellCommand): boolean {
+  const { program } = commandRoles(words);
+  const first = words[0]?.value ?? "";
+  return SOURCE_PROGRAMS.has(first) || SOURCE_PROGRAMS.has(words[program ?? -1]?.value ?? "");
+}
+
+/**
+ * The path word of a source that the tool may read: `source FILE` or `. FILE` with no other
+ * word, so no assignment before it and no arguments for the file.
+ */
+export function sourcedPathWord(words: ShellCommand): ShellWord | undefined {
+  const [program, path] = words;
+  return words.length === 2 && SOURCE_PROGRAMS.has(program?.value ?? "") ? path : undefined;
+}
+
+/** The folders that a script file's current folder may be: its own folder, or the project's. */
+export const runFolders = (path: string): readonly string[] => [...new Set([folderOf(path), ""])];
+
+/**
+ * The project paths a plain relative path names from each folder, or undefined for a path bash
+ * does not read from the current folder, one that is not plain text, or one outside the project.
+ */
+export function sourcedCandidates(
+  word: ShellWord,
+  folders: readonly string[],
+): readonly string[] | undefined {
+  const { raw, value } = word;
+  if (NOT_PLAIN_RE.test(raw) || !value.includes(SEPARATOR) || value.startsWith(SEPARATOR)) {
+    return undefined;
+  }
+  const paths = folders.map((folder) => projectPathFrom(folder, value));
+  return paths.some((path) => path === undefined || path === "")
+    ? undefined
+    : [...new Set(paths as string[])];
+}
+
+/** Whether a scope runs in a shell of its own, so a folder change there stays in it. */
+function isOwnShell(scope: CommandScope): boolean {
+  for (let current: CommandScope | undefined = scope; current; current = parentOf(current)) {
+    if (current.kind === "subshell" || current.kind === "shell") {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** Whether a command may change the folder of the script's shell (`cd`, not `(cd x && …)`). */
+export function changesFolder({ words, scope }: Invocation): boolean {
+  const { program } = commandRoles(words);
+  return FOLDER_PROGRAMS.has(words[program ?? -1]?.value ?? "") && !isOwnShell(scope);
+}
+
+/** The path words of the sources of a text that the tool may read, before any folder. */
+export function sourcedPathWords(text: string): readonly ShellWord[] {
+  if (!SOURCE_TEXT_RE.test(text)) {
+    return [];
+  }
+  return findInvocations(text).invocations.flatMap(({ words }) => sourcedPathWord(words) ?? []);
+}

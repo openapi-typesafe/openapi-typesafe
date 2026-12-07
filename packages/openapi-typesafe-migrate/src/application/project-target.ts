@@ -15,10 +15,12 @@ import { type SuccessorAliases, successorAliasedPackages } from "../domain/succe
 import { type ApiDescriptionParts, apiDescriptionParts } from "./api-description-parts.js";
 import { type ProjectMakefiles, planCalledMakefiles } from "./called-makefiles.js";
 import { filesLinkedToOldNames, makefileLinks } from "./linked-files.js";
+import { projectReadContext } from "./makefile-read-context.js";
 import { type NamedImportMaps, namedImportMaps, withNamedImportMaps } from "./named-import-maps.js";
 import { type PlanSource, planSourceOf } from "./plan-sources.js";
 import type { DocumentReaders, ProjectFiles } from "./ports.js";
 import { MANIFEST_FILE, WORKSPACE_FILE, YARNRC_FILE_NAME } from "./project-file-names.js";
+import { type ProjectSourcedScripts, planSourcedScripts } from "./sourced-scripts.js";
 import { planYamlReach, type YamlReach } from "./yaml-file-reach.js";
 
 /**
@@ -54,6 +56,8 @@ export interface ProjectTarget {
   readonly makefiles: MakefileMigrator;
   /** The files linked to a file that names an old package (linked-files.ts). */
   readonly linkedFiles: ReadonlySet<string>;
+  /** The files that the shell scripts source, read where they source them. */
+  readonly sourcedScripts: ProjectSourcedScripts;
 }
 
 /**
@@ -175,11 +179,22 @@ export async function planProjectTarget(
   const declarations = withNamedImportMaps(manifests, importMaps);
   const parts = await apiDescriptionParts(paths, dependencies);
   const yamlReach = await planYamlReach(paths, dependencies);
-  const calledMakefiles = await planCalledMakefiles(paths, dependencies.files);
+  const { calledMakefiles, sourcedScripts } = await planReferencedFiles(paths, dependencies.files);
   const linkedFiles = await linkedFilesOf(calledMakefiles, yamlReach, dependencies.files);
   return {
     ...{ version, catalogs, manifests: declarations, aliases, importMaps },
-    ...{ apiDescriptionParts: parts, yamlReach, calledMakefiles, linkedFiles },
+    ...{ apiDescriptionParts: parts, yamlReach, calledMakefiles, linkedFiles, sourcedScripts },
     makefiles: makefileMigrator(calledMakefiles),
   };
+}
+
+/**
+ * The files that Makefiles include and scripts source, through one read context: a file that
+ * both name is read once.
+ */
+async function planReferencedFiles(paths: readonly string[], files: ProjectFiles) {
+  const reads = projectReadContext(paths, files);
+  const calledMakefiles = await planCalledMakefiles(paths, files, reads);
+  const sourcedScripts = await planSourcedScripts(paths, reads);
+  return { calledMakefiles, sourcedScripts };
 }

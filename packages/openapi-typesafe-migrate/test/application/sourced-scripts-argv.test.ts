@@ -1,0 +1,132 @@
+import { afterAll, describe, expect, it } from "vitest";
+import { scriptFindings } from "../../src/domain/shell-policy/script-findings.js";
+import { type SourcedRead, SourcedScripts } from "../../src/domain/shell-policy/sourced-scripts.js";
+import { applyTextEdits } from "../../src/domain/text-edits.js";
+import { BASH5, bash5For } from "../support/bash-oracle.js";
+import { argvRunner, renamedArgument, type ShellRun } from "../support/shell-argv.js";
+
+/**
+ * A script that sources a project file (`set -a; . ./.env`), as the seventh review round of the
+ * simplification asked: the file runs in the script's shell, so the sets it leaves are sets at
+ * the source. Bash 5 runs each script in a folder that holds the files.
+ */
+
+const FILES: Readonly<Record<string, string>> = {
+  ".env": "# The generator's flags.\nFLAGS=--alphabetize\n",
+  "quoted.env": 'export FLAGS="--alphabetize"\n',
+  "old.env": "FLAGS=-it\n",
+  "outer.env": ". ./.env\n",
+  "chain-1.env": "FLAGS=-it\n. ./chain-2.env\n",
+  "chain-2.env": "OTHER=1\n. ./.env\n",
+  "maybe.env": '[ -n "$X" ] && FLAGS=--alphabetize\n',
+  "unset.env": "FLAGS=--alphabetize\nunset FLAGS\n",
+  "function.env": "set_flags() { FLAGS=-it; }\nFLAGS=--alphabetize\n",
+  "flag.txt": "-it\n",
+  "read.env": "read -r FLAGS < flag.txt\n",
+  "cycle.env": "FLAGS=--alphabetize\n. ./cycle.env\n",
+  "subshell.env": "FLAGS=--alphabetize\n(FLAGS=-it)\n",
+};
+const USE = "npx openapi-typescript a.yaml $FLAGS";
+
+/** A site that reads the files above, from the project folder. */
+const siteOf = () => {
+  const readOf = (path: string): SourcedRead => {
+    const text = FILES[path];
+    return text === undefined ? { kind: "missing" } : { kind: "read", text };
+  };
+  return { scripts: new SourcedScripts(readOf), folders: [""] };
+};
+
+const migrated = (text: string) => scriptFindings(text, () => "s.sh", { sourced: siteOf() });
+
+interface SourceCase {
+  readonly name: string;
+  readonly text: string;
+  readonly run?: ShellRun;
+}
+
+const KNOWN: readonly SourceCase[] = [
+  { name: "a .env under set -a", text: `set -a; . ./.env; set +a\n${USE} -it\n` },
+  { name: "source of an exporting file", text: `source ./quoted.env\n${USE} -it\n` },
+  { name: "a source over a set before it", text: `FLAGS=-it\n. ./.env\n${USE} -it\n` },
+  { name: "a source of a source", text: `. ./outer.env\n${USE} -it\n` },
+  { name: "a chain whose last set wins", text: `. ./chain-1.env\n${USE} -it\n` },
+  { name: "a file that unsets the name", text: `FLAGS=-it\n. ./unset.env\n${USE} -it\n` },
+  { name: "a set in the file's subshell", text: `. ./subshell.env\n${USE} -it\n` },
+  {
+    name: "a source in a branch over a known value",
+    text: `FLAGS=--alphabetize\n[ -n "$X" ] && . ./.env\n${USE} -it\n`,
+    run: { environment: { X: "1" } },
+  },
+  { name: "a source of the same file twice", text: `. ./.env\n. ./.env\n${USE} -it\n` },
+  { name: "a source in a called function", text: `load() { . ./.env; }\nload\n${USE} -it\n` },
+  { name: "a source in a second shell", text: `sh -c '. ./.env; ${USE} -it'\n` },
+];
+
+const OPEN: readonly SourceCase[] = [
+  { name: "a file that sets an old flag", text: `. ./old.env\n${USE}\n` },
+  { name: "a file that sets the flag maybe", text: `. ./maybe.env\n${USE}\n` },
+  { name: "a file that reads the name", text: `. ./read.env\n${USE}\n` },
+  { name: "a missing file", text: `. ./none.env\n${USE}\n` },
+  { name: "a path bash looks for on PATH", text: `. old.env\n${USE}\n` },
+  { name: "a path the run gives", text: `N=old\n. "./$N.env"\n${USE}\n` },
+  { name: "a folder change before the source", text: `cd .\n. ./old.env\n${USE}\n` },
+  { name: "a file that defines a function", text: `. ./function.env\nset_flags\n${USE}\n` },
+  { name: "a source with arguments", text: `. ./old.env a\n${USE}\n` },
+];
+
+describe("a script that sources a project file, against bash 5", () => {
+  const runner = BASH5 === undefined ? undefined : argvRunner(BASH5, FILES);
+  afterAll(() => runner?.close());
+  const runOf = (text: string, run: ShellRun = {}) =>
+    runner?.run(text, { ...run, environment: { FLAGS: "-it", ...run.environment } });
+
+  it.for(KNOWN)("$name renames, and bash runs the renamed argv", (known, context) => {
+    bash5For(context);
+    const before = runOf(known.text, known.run) ?? [];
+
+    const found = migrated(known.text);
+
+    expect(found.manualSteps).toEqual([]);
+    const after = runOf(applyTextEdits(known.text, found.edits), known.run);
+    expect(after).toEqual(before.map(renamedArgument));
+  });
+
+  it.for(OPEN)("$name may give the generator an old flag", (open, context) => {
+    bash5For(context);
+
+    expect(runOf(open.text, open.run)).toContain("-it");
+  });
+
+  it.each(OPEN)("$name blocks the rename with a step", (open) => {
+    const found = migrated(open.text);
+
+    expect(found.changes).toEqual([]);
+    expect(found.manualSteps).toEqual([
+      expect.objectContaining({ kind: "old-name-in-command", blockedBy: "$FLAGS" }),
+    ]);
+  });
+
+  it("a source cycle blocks the rename with a step", () => {
+    const found = migrated(`. ./cycle.env\n${USE}\n`);
+
+    expect(found.changes).toEqual([]);
+    expect(found.manualSteps).toEqual([
+      expect.objectContaining({ kind: "old-name-in-command", blockedBy: "$FLAGS" }),
+    ]);
+  });
+
+  it("a source in eval's text reads as the file's sets written there", () => {
+    const sourced = migrated(`eval '. ./.env'\n${USE} -it\n`);
+    const written = migrated(`eval 'FLAGS=--alphabetize'\n${USE} -it\n`);
+
+    expect(sourced.changes).toEqual(written.changes);
+    expect(sourced.manualSteps).toEqual(written.manualSteps);
+  });
+
+  it("without a site a source stays code the tool does not read", () => {
+    const found = scriptFindings(`. ./.env\n${USE} -it\n`, () => "s.sh");
+
+    expect(found.changes).toEqual([]);
+  });
+});

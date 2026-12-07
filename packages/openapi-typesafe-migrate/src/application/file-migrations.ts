@@ -53,27 +53,21 @@ import {
   DEPENDABOT_FILES,
   DOCKERFILE_NAMES,
   extensionOf,
-  HUSKY_FOLDER,
-  HUSKY_INTERNALS,
   IMPORT_MAP_FILE,
   isCiConfigFile,
+  isShellScriptPath,
   JEST_JSON_CONFIG_FILE,
   JSON5_MANIFEST_FILE,
   JUSTFILE_NAMES,
   LOCK_FILES,
   MANIFEST_FILE,
   PROJECT_CONFIG_NAME,
-  SHELL_EXTENSIONS,
   WORKSPACE_FILE,
   YAML_EXTENSIONS,
   YAML_MANIFEST_FILES,
   YARNRC_FILE_NAME,
 } from "./project-file-names.js";
 import { composeReadingOf, outsideVariablesOf, yamlKindOf } from "./yaml-file-reach.js";
-
-const isHuskyHook = (path: string): boolean =>
-  (path.startsWith(HUSKY_FOLDER) || path.includes(`/${HUSKY_FOLDER}`)) &&
-  !path.includes(HUSKY_INTERNALS);
 
 const isDependabotConfig = (path: string): boolean =>
   [...DEPENDABOT_FILES].some((file) => path === file || path.endsWith(`/${file}`));
@@ -145,6 +139,11 @@ const workspaceScripts = ({ manifests }: MigrationContext) =>
 /** A Makefile, read with the Makefiles that include it and the files it includes. */
 const makefile: FileKind["migrate"] = whenNamed((text, path, context) =>
   context.makefiles.migrate(text, path),
+);
+
+/** A shell script, read with the project files it sources. */
+const shellScript: FileKind["migrate"] = whenNamed((text, path, context) =>
+  migrateCommandLines(text, path, context.sourcedScripts.siteOf(path)),
 );
 
 /** The kinds in order; the first that matches a path migrates it. */
@@ -234,8 +233,8 @@ const FILE_KINDS: readonly FileKind[] = [
     migrate: whenNamed((text, path) => migrateJustfile(text, path)),
   },
   {
-    matches: (path) => SHELL_EXTENSIONS.has(extensionOf(path)) || isHuskyHook(path),
-    migrate: whenNamed((text, path) => migrateCommandLines(text, path)),
+    matches: isShellScriptPath,
+    migrate: shellScript,
   },
 ];
 
@@ -245,6 +244,8 @@ export interface NamedKinds {
   readonly importMaps: NamedImportMaps;
   /** The files that a Makefile includes (`include config.make`), which make reads as Makefiles. */
   readonly includedMakefiles: ReadonlySet<string>;
+  /** The files that a script sources (`. ./env`), which bash runs as shell scripts. */
+  readonly sourcedScripts?: ReadonlySet<string>;
 }
 
 export const NO_NAMED_KINDS: NamedKinds = {
@@ -263,7 +264,9 @@ function kindMigration(path: string, named: NamedKinds): FileKind["migrate"] | u
   if (named.includedMakefiles.has(path)) {
     return makefile;
   }
-  return FILE_KINDS.find((kind) => kind.matches(path))?.migrate;
+  // A sourced file that no kind reads by its name (`.env`, `scripts/env`) is a shell script.
+  const kind = FILE_KINDS.find((one) => one.matches(path))?.migrate;
+  return kind ?? (named.sourcedScripts?.has(path) === true ? shellScript : undefined);
 }
 
 /**

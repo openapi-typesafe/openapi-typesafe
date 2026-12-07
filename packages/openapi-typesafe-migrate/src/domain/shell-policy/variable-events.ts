@@ -5,12 +5,14 @@ import { DECLARATION_BUILTINS, shellAssignments } from "../shell-assignments.js"
 import type { CommandScope, LoopVariable } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import type { ShellCommand } from "../shell-word-parts.js";
+import { isSourceCommand } from "./source-paths.js";
 
 /**
  * What each command of a script says of its variables (variable-reach.ts), at its offset in the
  * Source, in its scope: a set and the values it may give, an end of what is known of a name (its
  * value comes from the run), a source of code the tool does not read (it may set any name), and
- * a call of a function of the text.
+ * a call of a function of the text. A source of a file the tool reads gives the sets and ends
+ * that the file leaves, at the source.
  */
 
 /** A set of a name, the offsets of the assignments whose values it may give. */
@@ -49,8 +51,13 @@ export interface CallEvent {
 
 export type VariableEvent = SetEvent | EndEvent | SourceEvent | CallEvent;
 
-/** Programs that run another file in the same shell, so it may set any variable. */
-const SOURCE_PROGRAMS: ReadonlySet<string> = new Set(["source", "."]);
+/**
+ * What a source of a file the tool reads does to the variables at the source, or undefined
+ * when the tool does not read the file (sourced-scripts.ts).
+ */
+export type SourcedEvents = (invocation: Invocation) => VariableEvent[] | undefined;
+
+const NO_SOURCED_EVENTS: SourcedEvents = () => undefined;
 const EVAL = "eval";
 /** Text an eval reads that the run gives: an expansion or a backquote. */
 const OPEN_TEXT_RE = /[$`]/;
@@ -136,18 +143,32 @@ function unsetEvents(invocation: Invocation, program: number | undefined): Varia
     });
 }
 
+/**
+ * What a source or an eval does: the events of a file the tool reads, or else a source of code
+ * the tool does not read.
+ */
+function sourceEvents(invocation: Invocation, sourced: SourcedEvents): VariableEvent[] {
+  const { words, scope } = invocation;
+  const { program } = commandRoles(words);
+  if (isOpenEval(words, program ?? -1)) {
+    return [{ kind: "source", at: words[0]?.start ?? 0, scope }];
+  }
+  if (!isSourceCommand(words)) {
+    return [];
+  }
+  return sourced(invocation) ?? [{ kind: "source", at: words[0]?.start ?? 0, scope }];
+}
+
 /** What one command says of the variables, given the functions the text defines. */
 export function commandEvents(
   invocation: Invocation,
   functions: ReadonlySet<string>,
+  sourced: SourcedEvents = NO_SOURCED_EVENTS,
 ): VariableEvent[] {
   const { words, scope } = invocation;
   const at = words[0]?.start ?? 0;
   const { program } = commandRoles(words);
-  const events: VariableEvent[] = [];
-  if (SOURCE_PROGRAMS.has(words[0]?.value ?? "") || isOpenEval(words, program ?? -1)) {
-    events.push({ kind: "source", at, scope });
-  }
+  const events: VariableEvent[] = sourceEvents(invocation, sourced);
   const ends = [
     ...inputAssignments(words),
     ...printfNames(words, program ?? -1),

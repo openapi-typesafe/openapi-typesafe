@@ -787,7 +787,27 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   function in its own body gets what reaches the other calls. A recipe's `$$FLAGS` reads make's
   value as `$(FLAGS)` does. `$npm_package_config_*` stays open, and its step says that npm
   takes it from package.json's `config`, which `npm config` or the environment may replace.
-  A `source` of a file stays open: the tool does not read the file.
+- **A sourced file (seventh review):** a shell script's `source FILE` or `. FILE` with one plain
+  path word that holds a `/` (`set -a; . ./.env`) runs the file in the script's own shell, so
+  the tool reads it (`shell-policy/sourced-scripts.ts`): the sets the file leaves at its end, as
+  a use there reads them, are sets at the source, sure where the source is on every path and
+  the file's sets give the whole value. A `.env` is shell assignments and is read as a script;
+  `set -a` changes nothing here, as a second shell already gets the value or none. The path
+  starts from the script's folder or the project's; it names a file only when exactly one of
+  them holds one and none is unknown. The plan reads the sourced files through the read context
+  of the files Makefiles include (`makefile-read-context.ts`), so a file both name is read once,
+  an ignored `.env` too; a listed file that no kind reads by its name is migrated as a shell
+  script. Each file's effect is kept per folder list, so N sources of one file read it once.
+  Stays open, as before: a missing or unreadable file, a path with an expansion, a glob or no
+  `/` (bash looks for it on `PATH`), a path outside the project, a source with arguments or
+  assignments before it, a source after a `cd` of the script's shell, and a file that defines a
+  function, runs `cd`, `return`, `exit`, `exec` or a declaration builtin, or sources what the
+  tool does not read. A file sourced again while it is read is a cycle: open. Sources are read
+  16 deep: a chain then costs at most 16 times its length; deeper is open. Only shell script
+  files read sourced files: in package.json scripts, CI steps and recipes the current folder is
+  the front-end's, which they do not pass yet, so a source there stays open. A path with a
+  known expansion (`. "$DIR/env"`) stays open too: its value comes from the reach the source
+  itself feeds.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

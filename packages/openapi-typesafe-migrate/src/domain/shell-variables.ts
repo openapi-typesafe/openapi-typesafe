@@ -6,15 +6,10 @@ import {
 } from "./appended-assignments.js";
 import { type CommandReader, memoizedReader } from "./command-readers.js";
 import { commandRoles } from "./command-roles.js";
-import {
-  type FileVariables,
-  type ReachingSets,
-  runsGenerator,
-  type VariableProgramUse,
-} from "./file-variables.js";
+import { type FileVariables, runsGenerator, type VariableProgramUse } from "./file-variables.js";
 import { inputAssignments } from "./input-assignments.js";
 import { type WordExpansion, wholeWordExpansion, wordExpansions } from "./parameter-expansions.js";
-import { expandedName, reachedVariables } from "./reached-variables.js";
+import { expandedName, reachedVariables, type TextReach } from "./reached-variables.js";
 import { argumentAssignments, isArrayAssignment } from "./shell-assignments.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 import {
@@ -199,7 +194,7 @@ export function withShellAssignments(
   commands: readonly ShellCommand[],
   file: FileVariables,
   reader: CommandReader,
-  reaching: ReachingSets,
+  reach: TextReach,
 ): FileVariables {
   const placed = placedAssignments(commands);
   const setters = knownProgramSetters(placed, reader);
@@ -223,7 +218,7 @@ export function withShellAssignments(
   const given = commands
     .flatMap(argumentAssignments)
     .map((assignment) => ({ assignment, place: undefined }));
-  const own = reachedVariables(all, [...placed, ...given], { reaching, reader, outside: file });
+  const own = reachedVariables(all, [...placed, ...given], { ...reach, reader, outside: file });
   return {
     programAt: (program) => combinedUse(all.programAt(program), file.programAt(program)),
     referenceAt: (word) => own.referenceAt(word),

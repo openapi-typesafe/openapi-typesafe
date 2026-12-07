@@ -21,6 +21,7 @@ import type { YamlCommandFile } from "../domain/yaml-environments.js";
 import { usesVariable } from "../domain/yaml-generator-variables.js";
 import type { ApiDescriptionParts } from "./api-description-parts.js";
 import type { CallbackRewriter, DocumentReaders, SourceStringScanner } from "./ports.js";
+import type { ProjectSourcedScripts } from "./sourced-scripts.js";
 import type { YamlReach } from "./yaml-file-reach.js";
 
 /**
@@ -45,6 +46,8 @@ export interface MigrationContext {
   readonly makefiles: MakefileMigrator;
   /** The files linked to a file that names an old package, read whatever they name. */
   readonly linkedFiles: ReadonlySet<string>;
+  /** The files that the shell scripts source, read where they source them. */
+  readonly sourcedScripts: ProjectSourcedScripts;
   readonly rewriter: CallbackRewriter;
   readonly scanner: SourceStringScanner;
   readonly readers: DocumentReaders;

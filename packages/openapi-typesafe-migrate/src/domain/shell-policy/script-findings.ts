@@ -36,6 +36,7 @@ import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import { type ReadCommands, scriptVariables } from "./script-variables.js";
 import { aliasFindings, callerFindings } from "./shell-callers.js";
+import type { SourceSite } from "./sourced-scripts.js";
 import { sourceNamedFinding } from "./step-words.js";
 import { generatorArgumentFindings } from "./unknown-flag-words.js";
 import { dataFindings, unreadFindings, withoutWrittenEdits } from "./unread-findings.js";
@@ -198,6 +199,8 @@ export interface ScriptContext extends InvocationReads {
   readonly appendedTo?: VariableProgramUse;
   /** Whether the Source writes a span of the text as it is (atomic-renames.ts); all by default. */
   readonly isWrittenAsIs?: IsWrittenAsIs;
+  /** The project files the text may source, and its folders; none are read without it. */
+  readonly sourced?: SourceSite;
 }
 
 /** The findings of a shell text, and the files that run once it has run. */
@@ -219,7 +222,7 @@ function outsideAppended(invocations: readonly Invocation[], context: ScriptCont
 function commandFindings(read: ReadCommands, locate: Locate, context: ScriptContext): Finding[] {
   const { invocations } = read;
   const commands = invocations.map((invocation) => invocation.words);
-  const variables = scriptVariables(read, context.variables ?? NO_VARIABLES);
+  const variables = scriptVariables(read, context.variables ?? NO_VARIABLES, context.sourced);
   const shell = shellAppends(commands, variables, PARSED_COMMAND_READER);
   const outside = outsideAppended(invocations, context);
   const kept = new Set(shell.commands.filter((words) => words !== outside[0]?.words));

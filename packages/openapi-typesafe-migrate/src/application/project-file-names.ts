@@ -148,3 +148,11 @@ export function extensionOf(path: string): string {
   const dot = name.lastIndexOf(".");
   return dot <= 0 ? "" : name.slice(dot);
 }
+
+const isHuskyHook = (path: string): boolean =>
+  (path.startsWith(HUSKY_FOLDER) || path.includes(`/${HUSKY_FOLDER}`)) &&
+  !path.includes(HUSKY_INTERNALS);
+
+/** Whether a path is a shell script by its name: a `.sh` file or a git hook that husky runs. */
+export const isShellScriptPath = (path: string): boolean =>
+  SHELL_EXTENSIONS.has(extensionOf(path)) || isHuskyHook(path);

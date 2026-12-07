@@ -5,7 +5,11 @@ import type { FolderListing } from "../domain/make-wildcards.js";
 import { forEachBounded } from "./bounded-tasks.js";
 import type { FileRead, ProjectFiles, UnlistedRead } from "./ports.js";
 
-/** What reading a project's Makefiles has found so far, and one round of reads. */
+/**
+ * What reading the files that a project's files name has found so far, and one round of reads:
+ * the files Makefiles include and the files scripts source are read through one context, so
+ * each file is read once per project.
+ */
 
 /**
  * How many files or folders one round of reading opens at a time: the reads of a round wait on
@@ -37,6 +41,13 @@ export interface ReadContext {
   /** Each Makefile joined with its includes once every file it names is read. */
   readonly joined: Map<string, MakefileSource>;
 }
+
+/** A context that has read nothing yet, for the files of `paths`. */
+export const projectReadContext = (paths: readonly string[], files: ProjectFiles): ReadContext => ({
+  ...{ project: new Set(paths), files, texts: new Map(), tried: new Set() },
+  ...{ lookedFor: new Set(), missing: new Set(), ignored: new Map() },
+  ...{ folders: new Map(), joined: new Map() },
+});
 
 /** Put the read of a project file in the context. */
 export function keepText(path: string, read: FileRead, context: ReadContext): void {

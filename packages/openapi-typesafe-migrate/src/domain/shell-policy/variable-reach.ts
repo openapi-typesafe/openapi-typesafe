@@ -2,7 +2,6 @@ import { OUTSIDE_VALUE, type ReachingSets } from "../file-variables.js";
 import {
   type CommandScope,
   type HoleScope,
-  type LoopVariable,
   parentOf,
 } from "../shell-invocations/command-scopes.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
@@ -23,7 +22,10 @@ import {
   type Timeline,
   valuesBetween,
 } from "./reach-timelines.js";
-import { type CallEvent, commandEvents, loopEvent } from "./variable-events.js";
+import { type CallEvent, commandEvents, loopEvent, type SourcedEvents } from "./variable-events.js";
+
+/** What reach reads of a text: its commands, the names its loops set, the scopes of its holes. */
+type ReachRead = Pick<FoundInvocations, "invocations" | "loopVariables" | "holeScopes">;
 
 /**
  * Where a shell variable of a script is known (ADR-048, item 6): at a use, the sets of it that
@@ -43,8 +45,9 @@ import { type CallEvent, commandEvents, loopEvent } from "./variable-events.js";
  *   at its start, or none: both are what reaches its start.
  * - `unset` sets no value.
  * - A `read`, `printf -v`, a `for` loop's name (the value comes from the run), a `source` or `.`
- *   of another file and an eval of text the run gives (they may set any name) end what the sets
- *   before them say.
+ *   of a file the tool does not read and an eval of text the run gives (they may set any name)
+ *   end what the sets before them say. A source of a file it reads gives the sets the file
+ *   leaves (sourced-scripts.ts).
  *
  * The value at a use is read from the sets that reach it only, found by binary search in the
  * sets of its name: each use reads a few values, not all the sets of the text. The events in a
@@ -56,13 +59,13 @@ const SCRIPT_START = 0;
 
 /** The events of all commands in the order of the text, with the calls resolved. */
 function scriptEvents(
-  invocations: readonly Invocation[],
-  loopVariables: readonly LoopVariable[],
+  { invocations, loopVariables }: ReachRead,
+  sourced: SourcedEvents | undefined,
 ): { events: ResolvedEvent[]; calls: CallEvent[] } {
   const definitions = functionDefinitions(invocations.map(({ scope }) => scope));
   const functions = new Set(definitions.keys());
   const raw = [
-    ...invocations.flatMap((invocation) => commandEvents(invocation, functions)),
+    ...invocations.flatMap((invocation) => commandEvents(invocation, functions, sourced)),
     ...loopVariables.map(loopEvent),
   ].sort((left, right) => left.at - right.at);
   const calls = raw.flatMap((event) => (event.kind === "call" ? [event] : []));
@@ -211,12 +214,35 @@ function callOffsets(calls: readonly CallEvent[]): Map<string, number[]> {
  * Where the variables of a script's commands are known, read once, in the order of the text:
  * at a use, the sets that may give the value are the last sure set and every set after it.
  */
-export function variableReach(
-  read: Pick<FoundInvocations, "invocations" | "loopVariables" | "holeScopes">,
-): ReachingSets {
-  const { invocations, loopVariables, holeScopes } = read;
-  const { events, calls } = scriptEvents(invocations, loopVariables);
-  const scopes = wordScopes(invocations, holeScopes);
+export function variableReach(read: ReachRead, sourced?: SourcedEvents): ReachingSets {
+  const { events, calls } = scriptEvents(read, sourced);
+  const scopes = wordScopes(read.invocations, read.holeScopes);
   const reach = new VariableReach(events, scopes, callOffsets(calls));
   return (name, offset) => reach.reach(name, offset);
+}
+
+/** Past every offset of a text: where a script's own shell ends. */
+const SCRIPT_END = Number.MAX_SAFE_INTEGER;
+
+/**
+ * The sets of each name of a script that reach the end of its own shell, as variableReach reads
+ * a use there (OUTSIDE_VALUE for the value before the script, undefined where the run gives it),
+ * or undefined when code the tool does not read runs in the script and may set any name.
+ */
+export function endReach(
+  read: ReachRead,
+  sourced: SourcedEvents,
+): ReadonlyMap<string, readonly number[] | undefined> | undefined {
+  const { events, calls } = scriptEvents(read, sourced);
+  const [first] = read.invocations;
+  if (events.some((event) => event.kind === "source") || first === undefined) {
+    return first === undefined ? new Map() : undefined;
+  }
+  let root = first.scope;
+  for (let scope = parentOf(root); scope !== undefined; scope = parentOf(scope)) {
+    root = scope;
+  }
+  const reach = new VariableReach(events, () => root, callOffsets(calls));
+  const names = new Set(events.flatMap((event) => (event.kind === "source" ? [] : [event.name])));
+  return new Map([...names].map((name) => [name, reach.reach(name, SCRIPT_END)]));
 }

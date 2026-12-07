@@ -133,6 +133,9 @@ describe.concurrent("the work of reading project files", () => {
     "sets inside many functions",
     "files of a wildcard include whose order depends on the locale",
     "files of a wildcard include with long names",
+    "sources of one file in one script",
+    "scripts that each source one file",
+    "a sourced file of many sets",
   ])(
     "the case of %s gives the right result at its base size",
     async (name) => {

@@ -3,6 +3,7 @@ import { createJsonTextReader } from "../../src/adapters/json-text/json-text.js"
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { fileMigrationFor } from "../../src/application/file-migrations.js";
 import { SourceTooDeepError } from "../../src/application/ports.js";
+import { NO_SOURCED_SCRIPTS } from "../../src/application/sourced-scripts.js";
 import { NO_YAML_REACH } from "../../src/application/yaml-file-reach.js";
 import { NO_CATALOG_PLAN } from "../../src/domain/catalog-plan.js";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
@@ -23,6 +24,7 @@ const context = {
   yamlReach: NO_YAML_REACH,
   makefiles: makefileMigrator(NO_CALLED_MAKEFILES),
   linkedFiles: new Set<string>(),
+  sourcedScripts: NO_SOURCED_SCRIPTS,
   rewriter: new StubCallbackRewriter(),
   scanner,
   readers,

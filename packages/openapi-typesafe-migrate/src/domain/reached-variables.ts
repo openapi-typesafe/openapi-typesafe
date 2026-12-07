@@ -17,9 +17,17 @@ export function expandedName(text: string): string | undefined {
   return match === null ? undefined : (match[1] ?? match[2]);
 }
 
-/** What the variables of a text are read with: where its sets reach, and the outside values. */
-export interface ReachContext {
+/**
+ * Where the sets of a text reach, and the value texts that the files it sources give, by the
+ * offsets below OUTSIDE_VALUE that stand for them (shell-policy/sourced-scripts.ts).
+ */
+export interface TextReach {
   readonly reaching: ReachingSets;
+  readonly sourcedValues?: ReadonlyMap<number, string>;
+}
+
+/** What the variables of a text are read with: where its sets reach, and the outside values. */
+export interface ReachContext extends TextReach {
   readonly reader: CommandReader;
   /** The variables from outside the text: its file's. */
   readonly outside: FileVariables;
@@ -57,9 +65,10 @@ export function reachedVariables(
   context: ReachContext,
 ): FileVariables {
   const { reaching, reader, outside } = context;
-  const valueAt = new Map(
-    placed.map(({ assignment }) => [assignment.word.start, assignment.value]),
-  );
+  const valueAt = new Map([
+    ...placed.map(({ assignment }) => [assignment.word.start, assignment.value] as const),
+    ...(context.sourcedValues ?? []),
+  ]);
   return {
     programAt: (program) => all.programAt(program),
     referenceAt: (word) => {
@@ -82,7 +91,11 @@ export function reachedVariables(
       if (reached === null || (reached?.own.length === 0 && reached.hasOutside)) {
         return outside.singleValueAt?.(word);
       }
-      return reached === undefined || reached.hasOutside ? undefined : all.singleValueAt?.(word);
+      // A sourced file's set is not one of the text's, whose single values `all` knows.
+      const isSourced = reached?.own.some((offset) => offset < OUTSIDE_VALUE) === true;
+      return reached === undefined || reached.hasOutside || isSourced
+        ? undefined
+        : all.singleValueAt?.(word);
     },
   };
 }
