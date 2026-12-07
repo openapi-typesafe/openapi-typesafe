@@ -3,7 +3,13 @@ import type { MakeAssignment, MakeLines } from "../make-lines.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import { type EmbeddedScript, EmbeddedScriptBuilder } from "../source/embedded-script.js";
-import { composeMaps, sourceOffset, sourceRange, sourceSpan } from "../source/source-map.js";
+import {
+  composeMaps,
+  sourceEnd,
+  sourceOffset,
+  sourceRange,
+  sourceSpan,
+} from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import {
   type ExpansionLevels,
@@ -32,8 +38,10 @@ function placedWord(script: EmbeddedScript, text: string, word: ShellWord): Shel
   }
   const offsets = word.written ?? Array.from(word.raw, (_, index) => word.start + index);
   const written = offsets.map((offset) => sourceOffset(script.map, offset));
+  const ends = word.writtenEnds ?? offsets.map((offset) => offset + 1);
+  const writtenEnds = ends.map((offset) => sourceEnd(script.map, offset));
   const { start, end } = sourceRange(script.map, word);
-  return { start, end, value: word.value, raw: word.raw, written };
+  return { start, end, value: word.value, raw: word.raw, written, writtenEnds };
 }
 
 /** The simple commands of a script of make text, each word placed in the make text. */

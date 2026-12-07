@@ -35,7 +35,7 @@ describe("PARSED_COMMAND_READER", () => {
   });
 
   it("PARSED_COMMAND_READER places the words of a placed text where the text is", () => {
-    const placed = { text: "a b", offsets: [10, 11, 12] };
+    const placed = { text: "a b", offsets: [10, 11, 12], ends: [11, 12, 13] };
 
     const [command] = PARSED_COMMAND_READER.placedCommands(placed);
 

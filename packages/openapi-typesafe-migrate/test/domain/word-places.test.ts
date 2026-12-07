@@ -87,13 +87,21 @@ describe("migrateCommandLines and quoted flags", () => {
 
 describe("word places", () => {
   it("unquotedRawText places each kept character where it is written", () => {
-    expect(unquotedRawText(word("a'b'c", 10), 0)).toEqual({ text: "abc", offsets: [10, 12, 14] });
+    expect(unquotedRawText(word("a'b'c", 10), 0)).toEqual({
+      text: "abc",
+      offsets: [10, 12, 14],
+      ends: [11, 13, 15],
+    });
   });
 
   // A word split from other text than shell (an exec form item) may be one the lexer reads as
   // no word, such as a comment; its text is then kept as written.
   it("unquotedRawText keeps a word the lexer reads as a comment as it is written", () => {
-    expect(unquotedRawText(word("#-it", 10), 1)).toEqual({ text: "-it", offsets: [11, 12, 13] });
+    expect(unquotedRawText(word("#-it", 10), 1)).toEqual({
+      text: "-it",
+      offsets: [11, 12, 13],
+      ends: [12, 13, 14],
+    });
   });
 
   it("placedWord of a word read from a placed text keeps the offsets of its characters", () => {
@@ -104,7 +112,7 @@ describe("word places", () => {
   });
 
   it("placedWord of a word in one piece has no written offsets", () => {
-    const placed = { text: "ab", offsets: [5, 6] };
+    const placed = { text: "ab", offsets: [5, 6], ends: [6, 7] };
 
     expect(placedWord(word("ab", 0), placed)).toEqual(word("ab", 5));
   });
@@ -121,7 +129,32 @@ describe("word places", () => {
     [[4, 5, 7], 2, { start: 4, end: 6 }],
     [[], 1, undefined],
   ])("placedSpan of %j and %i is %j", (offsets, length, span) => {
-    expect(placedSpan({ text: "abc".slice(0, offsets.length), offsets }, length)).toEqual(span);
+    const ends = offsets.map((offset) => offset + 1);
+    const placed = { text: "abc".slice(0, offsets.length), offsets, ends };
+
+    expect(placedSpan(placed, length)).toEqual(span);
+  });
+
+  it.each([
+    ["at the end", [0, 1, 2], [1, 2, 6]],
+    ["at the start", [0, 4, 5], [4, 5, 6]],
+    ["in the middle", [0, 1, 5], [1, 5, 6]],
+  ])("placedSpan of a decoded character %s is undefined", (_where, offsets, ends) => {
+    expect(placedSpan({ text: "-it", offsets, ends }, 3)).toBeUndefined();
+  });
+
+  it("unquotedRawText of an escape at the end of a flag ends past the escape", () => {
+    const placed = unquotedRawText(word("$'-i\\x74'", 10), 0);
+
+    expect(placed).toEqual({ text: "-it", offsets: [12, 13, 14], ends: [13, 14, 18] });
+    expect(placedSpan(placed, 3)).toBeUndefined();
+  });
+
+  it("writtenSpan of a word whose last character is decoded is undefined", () => {
+    const decoded = { ...word("-it", 0), written: [2, 3, 4], writtenEnds: [3, 4, 8] };
+
+    expect(writtenSpan(decoded, 0, 3)).toBeUndefined();
+    expect(writtenSpan(decoded, 0, 2)).toEqual({ start: 2, end: 4 });
   });
 
   it("writtenSpan of split characters is undefined and of characters in one piece is their span", () => {

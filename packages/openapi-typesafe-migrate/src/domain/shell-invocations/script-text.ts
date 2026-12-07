@@ -7,6 +7,7 @@ import {
   DerivedTextBuilder,
   identityMap,
   type SourceMap,
+  sourceEnd,
   sourceOffset,
   sourceRange,
   sourceSpan,
@@ -279,6 +280,7 @@ export function bridgedWord(script: ScriptText, word: LexedWord): ShellWord {
     return { start: placed.start, end: placed.end, value, raw };
   }
   const written = Array.from(raw, (_, index) => sourceOffset(script.map, span.start + index));
+  const writtenEnds = Array.from(raw, (_, index) => sourceEnd(script.map, span.start + index + 1));
   const { start, end } = sourceRange(script.map, span);
-  return { start, end, value, raw, written };
+  return { start, end, value, raw, written, writtenEnds };
 }

@@ -27,13 +27,15 @@ export function withoutRecipePrefix(words: ShellCommand): ShellCommand {
   }
   const { length } = prefix;
   const written = first.written?.slice(length);
+  const writtenEnds = first.writtenEnds?.slice(length);
   const word = {
     start: first.written?.[length] ?? first.start + length,
     end: first.end,
     value: first.value.slice(length),
     raw: first.raw.slice(length),
   };
-  return [written === undefined ? word : { ...word, written }, ...rest];
+  const placed = writtenEnds === undefined ? { written } : { written, writtenEnds };
+  return [written === undefined ? word : { ...word, ...placed }, ...rest];
 }
 
 /** A program word that expands one variable the file sets: as written, and what it runs. */

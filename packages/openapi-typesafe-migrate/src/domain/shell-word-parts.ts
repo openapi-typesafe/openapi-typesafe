@@ -18,6 +18,11 @@ export interface ShellWord {
    * Otherwise `raw` is the text from `start` to `end` (word-places.ts).
    */
   readonly written?: readonly number[];
+  /**
+   * With `written`: where each character of `raw` ends in the file, past the whole escape that
+   * writes a decoded one (`$'\x74'`). Omitted, each character ends one after its offset.
+   */
+  readonly writtenEnds?: readonly number[];
 }
 
 /** A simple command: the words between two control operators. */
