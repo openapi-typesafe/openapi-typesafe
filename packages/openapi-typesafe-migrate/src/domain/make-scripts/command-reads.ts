@@ -1,4 +1,5 @@
 import type { AppendedValue } from "../argument-findings.js";
+import { withoutRecipePrefix } from "../file-variables.js";
 import type { FunctionCall } from "../make-expansions.js";
 import type { MakeWordVariables } from "../make-variables.js";
 import type { EmbeddedRead } from "../shell-policy/embedded-findings.js";
@@ -102,7 +103,12 @@ function commandRead(whole: MakeText, command: ShellCommand, context: CommandCon
   return read;
 }
 
-/** The reads of the commands of make text that is no recipe. */
+/**
+ * The reads of the commands of make text that is no recipe. A value that starts with the recipe
+ * prefix characters (`GEN = @npx openapi-typescript`) is read after them: make reads them as a
+ * prefix where it pastes the value at the start of a recipe line, and the program of the value
+ * is read past them too (file-variables.ts `runsGenerator`).
+ */
 export const commandReads = (
   make: MakeText,
   commands: readonly ShellCommand[],
@@ -110,7 +116,7 @@ export const commandReads = (
 ): EmbeddedRead[] =>
   commands
     .filter((command) => command.length > 0)
-    .map((command) => commandRead(make, command, context));
+    .map((command) => commandRead(make, withoutRecipePrefix(command), context));
 
 /**
  * The reads of the commands of `$(shell …)` calls: make gives the argument, expanded, to one

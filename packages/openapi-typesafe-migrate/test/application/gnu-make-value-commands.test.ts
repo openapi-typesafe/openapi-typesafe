@@ -59,6 +59,7 @@ const RENAMED: readonly (readonly [string, string])[] = [
   ],
   // Make reads `@`, `-` and `+` at the start of the pasted line too (make-programs.ts).
   ["a silent prefix", "GEN = npx openapi-typescript\nX = @$(GEN) a.yaml -it\ngen:\n\t$(X)\n"],
+  ["a prefix before the program", "GEN = @npx openapi-typescript\ngen:\n\t$(GEN) a.yaml -it\n"],
   ["an ignore prefix", "GEN = npx openapi-typescript\nX = -$(GEN) a.yaml\ngen:\n\t$(X) -it\n"],
   [
     "prefixes, := values",
