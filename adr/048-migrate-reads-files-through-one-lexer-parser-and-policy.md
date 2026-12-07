@@ -664,6 +664,31 @@ for the make parity tests in the test job; unbash for command and word
 boundaries. A local run without bash 5 skips the bash cases and says so: bash 3.2 is not used
 where it is known to be wrong. `BASH5` and `GNU_MAKE` name the binaries.
 
+### Simplification audit after step 5
+
+Done on 2026-12-07 at 46600320, with no change of behaviour: the output (patches and steps) of
+13,017 projects (the fuzz of 4 seeds and 11 kinds, the fixture projects and the review cases of
+step 5) is the same before and after. src went from 39,774 lines in 297 files to 39,718 lines in
+295 files; 8,345 lines are comments.
+
+- **Merged copies of one rule:** the POSIX and Windows shell names (`shell-scripts.ts`), the
+  writers `echo` and `printf` (`producer-texts.ts`), the start of a command
+  (`shell-word-parts.ts`), the make recipe prefix (`make-programs.ts`), a lone process
+  substitution (`second-shells.ts`), the lists inside a compound command (`shell-ast.ts`), and
+  the operators `<` and `<<<` (`shell-syntax.ts`).
+- **Removed:** exports that no reader used, or only their own test.
+- **Why the size stays near 40k:** no other copied rule was found. The growth from rc.16
+  (19.4k) is new reading: the shell parser and lexer (3.3k), the second-shell and data-flow
+  models (5.1k in `shell-invocations/`) and the pasted make values (2.3k in `make-scripts/`).
+  The lint rules of this package (300 lines per file, 30 per function) keep modules small, so
+  merging a small module into its only user mostly breaks the file limit and saves only imports.
+- **Open, not changed here (it changes behaviour):** two rules decide whether a shell reads a
+  here-document as its script. `heredoc-scripts.ts` reads only the first word (`sh`, options
+  only) and `cat` without `-`; `second-shells.ts` reads past launchers with the role tables.
+  So `sudo sh <<EOF`, `env sh <<EOF`, `bash -s a b <<EOF`, `cat <<EOF | sudo sh` and
+  `tee <<EOF | sh` are silent (rc.16 is silent too). The fix is one rule, the one of
+  `second-shells.ts`, with its own tests and review.
+
 ### Build or reuse
 
 Both parsers are written in the package (about 1,200 to 1,600 lines for the shell, about 1,500
