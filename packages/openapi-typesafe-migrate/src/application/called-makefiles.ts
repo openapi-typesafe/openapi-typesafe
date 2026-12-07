@@ -41,19 +41,6 @@ export interface ProjectMakefiles extends CalledMakefiles {
   readonly unreadIncludes: ReadonlySet<string>;
 }
 
-export const NO_PROJECT_MAKEFILES: ProjectMakefiles = {
-  replacedNames: () => undefined,
-  includedText: () => undefined,
-  folderEntries: () => undefined,
-  isListed: () => false,
-  missingPaths: new Set(),
-  readersOf: () => [],
-  ignoredSources: () => [],
-  joinedSource: () => undefined,
-  includedFiles: new Set(),
-  unreadIncludes: new Set(),
-};
-
 /** Whether a path names a Makefile: `Makefile`, `makefile`, `GNUmakefile` or a `.mk` file. */
 export const isMakefilePath = (path: string): boolean =>
   MAKEFILE_NAMES.has(baseName(path)) || extensionOf(path) === MAKEFILE_EXTENSION;

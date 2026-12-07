@@ -41,10 +41,6 @@ export interface AliasUseClasses<Scope> {
   readonly nameOf: (scope: Scope) => string;
 }
 
-/** The use class of a whole key path, for a reader that holds a path and not a walk. */
-export const useClassAt = <Scope>(classes: AliasUseClasses<Scope>, path: DocumentPath): string =>
-  classes.nameOf(path.reduce<Scope>((scope, key) => classes.below(scope, key), classes.top));
-
 /**
  * A value that holds no string: an empty list or map, `null`, an empty value (`entrypoint:`). A
  * key set to one is still set: Compose `entrypoint: []` clears the entrypoint a merge key gives.

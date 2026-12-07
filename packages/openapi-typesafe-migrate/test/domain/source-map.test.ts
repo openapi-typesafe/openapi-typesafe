@@ -7,31 +7,11 @@ import {
   sourceOffset,
   sourceSpan,
 } from "../../src/domain/source/source-map.js";
-import { isWithin, spanLength, spanOf, spanText } from "../../src/domain/source/span.js";
+import { spanLength } from "../../src/domain/source/span.js";
 
-describe("spanOf", () => {
-  it("makes a span and its length and text", () => {
-    const span = spanOf(2, 5);
-
-    expect([spanLength(span), spanText("abcdefg", span)]).toEqual([3, "cde"]);
-  });
-
-  it.each([
-    [3, 2],
-    [-1, 2],
-    [0.5, 2],
-    [0, Number.NaN],
-  ])("throws on the reversed, negative or broken range [%d, %d)", (start, end) => {
-    expect(() => spanOf(start, end)).toThrow(MigrationBugError);
-  });
-
-  it.each([
-    [{ start: 2, end: 4 }, true],
-    [{ start: 1, end: 4 }, false],
-    [{ start: 2, end: 6 }, false],
-    [{ start: 5, end: 5 }, true],
-  ])("tells whether %j is within [2, 5)", (inner, isInside) => {
-    expect(isWithin(inner, { start: 2, end: 5 })).toBe(isInside);
+describe("spanLength", () => {
+  it("counts the characters of a span", () => {
+    expect(spanLength({ start: 2, end: 5 })).toBe(3);
   });
 });
 

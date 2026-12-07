@@ -82,8 +82,6 @@ export const DEPENDENCY_FIELDS = [
   "optionalDependencies",
 ] as const;
 
-export type DependencyField = (typeof DEPENDENCY_FIELDS)[number];
-
 /**
  * Fields keyed by the name of a dependency: `peerDependenciesMeta` (npm, its `optional` flag),
  * `dependenciesMeta` (pnpm and Yarn). A key left with the old name loses its meaning: an optional

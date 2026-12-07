@@ -1,11 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { useClassAt } from "../../src/domain/config-documents.js";
+import type { AliasUseClasses } from "../../src/domain/config-documents.js";
+import type { DocumentPath } from "../../src/domain/config-tree.js";
 import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
 import {
   COMPOSE_FILE,
   DEFAULT_YAML_FILE,
   GITLAB_CI_FILE,
 } from "../../src/domain/yaml-environments.js";
+
+/** The use class of a whole key path, as the walk of the values finds it key by key. */
+const useClassAt = <Scope>(classes: AliasUseClasses<Scope>, path: DocumentPath): string =>
+  classes.nameOf(path.reduce<Scope>((scope, key) => classes.below(scope, key), classes.top));
 
 // A few classes per file kind keep the reading of aliases linear (ADR-048, review round 5).
 describe("aliasUseClass", () => {
