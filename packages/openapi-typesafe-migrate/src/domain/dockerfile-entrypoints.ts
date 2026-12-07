@@ -35,6 +35,12 @@ export interface FormInstruction extends DockerInstruction {
 /** `FROM [--platform=…] image [AS name]`; a stage name is matched without regard to case. */
 const FROM_RE = /^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(\S+)(?:[ \t]+AS[ \t]+(\S+))?/i;
 const FROM = "FROM";
+
+/** What a `FROM` names: its image (or the stage it starts from) and its own stage name. */
+export function fromParts(text: string): { readonly image: string; readonly name?: string } {
+  const [, image = "", name] = FROM_RE.exec(text) ?? [];
+  return name === undefined ? { image } : { image, name: name.toLowerCase() };
+}
 const CMD = "CMD";
 const ENTRYPOINT = "ENTRYPOINT";
 /** How the report names an entrypoint whose script may pass its arguments on. */
@@ -67,9 +73,7 @@ function dockerStages(instructions: readonly FormInstruction[]): Stage[] {
     const isContainer = keyword === CMD || keyword === ENTRYPOINT;
     // Docker refuses `ONBUILD FROM`, so only an instruction of this image starts a stage.
     if (keyword === FROM && !isTriggered) {
-      const from = FROM_RE.exec(text.text);
-      const name = from?.[2]?.toLowerCase();
-      const base = from?.[1] ?? "";
+      const { image: base, name } = fromParts(text.text);
       stages.push({ base, name, entrypoint: undefined, command: undefined, triggers: [] });
     } else if (stage !== undefined && isContainer && isTriggered) {
       stage.triggers.push({ form, isEntrypoint: keyword === ENTRYPOINT });

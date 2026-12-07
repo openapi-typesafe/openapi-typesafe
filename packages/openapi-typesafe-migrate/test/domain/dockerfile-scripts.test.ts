@@ -82,6 +82,26 @@ describe("migrateDockerfile and the shell text of instructions", () => {
   });
 
   it.each([
+    ["by its name (d-from-stage)", ["FROM node:22 AS base", 'SHELL ["pwsh", "-c"]', "FROM base"]],
+    ["by a name in other case", ["FROM node:22 AS Base", 'SHELL ["pwsh", "-c"]', "FROM BASE"]],
+    ["by its number", ["FROM node:22", 'SHELL ["pwsh", "-c"]', "FROM 0"]],
+    [
+      "through a chain of stages",
+      ["FROM node:22 AS a", 'SHELL ["pwsh", "-c"]', "FROM a AS b", "FROM b"],
+    ],
+  ])("migrateDockerfile keeps the SHELL of a stage that a FROM names %s", (_, stages) => {
+    const text = lines(...stages, WINDOWS_RUN);
+
+    expect(migrate(text).text).toBe(renamed(text));
+  });
+
+  it("migrateDockerfile starts a FROM of an image with the default shell (d-from-other)", () => {
+    const text = lines("FROM node:22 AS base", 'SHELL ["pwsh", "-c"]', "FROM node:22", WINDOWS_RUN);
+
+    expect(migrate(text).manualSteps.map((step) => step.kind)).toEqual(["old-name-in-command"]);
+  });
+
+  it.each([
     [
       "after a later SHELL of a POSIX shell",
       ['SHELL ["pwsh", "-c"]', 'SHELL ["/bin/sh", "-c"]', WINDOWS_RUN],

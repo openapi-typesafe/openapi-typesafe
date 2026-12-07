@@ -1,4 +1,5 @@
 import { copyFromStage, runMounts, type WrittenCopy } from "./dockerfile-copies.js";
+import { fromParts } from "./dockerfile-entrypoints.js";
 import type { DockerInstruction } from "./dockerfile-instructions.js";
 import type { PathNode, PathTree } from "./shell-invocations/path-tree.js";
 import type { FileCopy } from "./shell-invocations/shared-file-runs.js";
@@ -25,8 +26,6 @@ export interface InstructionRun {
 const FROM = "FROM";
 const WORKDIR = "WORKDIR";
 const CONTAINER_START: ReadonlySet<string> = new Set(["CMD", "ENTRYPOINT"]);
-/** `FROM [--platform=…] image [AS name]`, the image in group 1 and the name in group 2. */
-const FROM_RE = /^[ \t]*FROM[ \t]+(?:--\S+[ \t]+)*(\S+)(?:[ \t]+AS[ \t]+(\S+))?/i;
 /** What makes a written path not known for certain: a glob, a variable, a quote or escape. */
 const UNCERTAIN_RE = /[*?[$"'\\]/;
 const SEPARATOR = "/";
@@ -104,7 +103,7 @@ interface StageState {
 
 /** Starts a stage: from a stage of the file it shares its files and its directory. */
 function startStage(text: string, stages: StageSets, ends: Map<number, PathNode | undefined>) {
-  const [, image = "", name] = FROM_RE.exec(text) ?? [];
+  const { image, name } = fromParts(text);
   const from = stages.named(image);
   const stage = stages.add(name);
   if (from !== undefined) {

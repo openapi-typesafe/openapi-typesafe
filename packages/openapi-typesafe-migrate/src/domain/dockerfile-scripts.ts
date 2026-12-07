@@ -1,4 +1,4 @@
-import type { FormInstruction } from "./dockerfile-entrypoints.js";
+import { type FormInstruction, fromParts } from "./dockerfile-entrypoints.js";
 import { isVariableInstruction } from "./dockerfile-variables.js";
 import { commandLineWords, isCommandLineShell } from "./program-shells.js";
 import { lexShell } from "./shell-lexer/shell-lexer.js";
@@ -127,15 +127,27 @@ function shellOf(words: readonly string[] | undefined): StageShell {
 
 /**
  * The shell that runs the shell forms of each instruction: what the last `SHELL` of its stage
- * sets. A stage starts with the default shell.
+ * sets. A stage starts with the default shell, or with the shell of the stage of the file that
+ * its `FROM` names (`FROM base`, `FROM 0`), as that stage ends: the image keeps it.
  */
 function stageShells(instructions: readonly FormInstruction[]): StageShell[] {
+  const ends = new Map<string, StageShell>();
+  let stage: { readonly names: string[] } = { names: [] };
   let shell = DEFAULT_SHELL;
+  let count = 0;
   return instructions.map((instruction) => {
     if (instruction.keyword === FROM_INSTRUCTION && !instruction.isTriggered) {
-      shell = DEFAULT_SHELL;
+      const { image, name } = fromParts(instruction.text.text);
+      shell = ends.get(image.toLowerCase()) ?? DEFAULT_SHELL;
+      // The first stage of a name wins, as Docker resolves it.
+      const names = [String(count), ...(name === undefined || ends.has(name) ? [] : [name])];
+      stage = { names };
+      count += 1;
     } else if (instruction.keyword === SHELL_INSTRUCTION && !instruction.isTriggered) {
       shell = shellOf(shellWords(instruction));
+    }
+    for (const name of stage.names) {
+      ends.set(name, shell);
     }
     return shell;
   });
