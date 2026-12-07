@@ -702,6 +702,22 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   reads: `xargs` gives its input as arguments, so `xargs sh <<EOF` reads no script; `@` after
   `&&` in a make value is no recipe prefix; and make takes the prefix off each line that a
   `define` of many lines pastes into a recipe.
+- **Caller words (second review):** words a caller passes on to a body that runs the generator
+  reach the generator, so the renamed generator got the caller's `-it`. Now the policy gives a
+  `caller-arguments` step (item 6: a step unless proven safe) where the words come from: at
+  the generator when a whole word of its argv is a positional parameter (`"$@"`, `$1`,
+  `$(1)`; not `$(1).yaml`), at each use of an alias whose value ends in the generator (at the
+  alias when the text has no use), and at a package.json script that passes words to a
+  script that runs the generator (`npm run gen -- -it`, `pnpm gen -it`, `run-s "gen -- -it"`;
+  `package-script-calls.ts`). Literal words with no old flag give no step.
+- **Future work: renaming caller words.** Where the caller's words are literal and the link is
+  certain (a script of the same package.json, an alias used in its own file), the tool could
+  rename `-it` there. The trade-off: a script may be called by several callers, and a
+  caller may run another package's script of the same name (workspaces, `--filter`), so a
+  rename needs the full call graph; a step needs none and costs one line of the report.
+- **Size:** src is 40.3k lines after the second review (39.7k after the audit). The growth is
+  the new reading, not copies: atomic renames, the per-line prefixes of pasted make lines,
+  the caller words and the package script calls (about 0.6k with their comments).
 
 ### Build or reuse
 

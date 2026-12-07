@@ -1,4 +1,5 @@
 import type { UncertainCause } from "./make-line-types.js";
+import type { VariableFlagStep } from "./variable-flag-steps.js";
 
 /**
  * What a migration found in one file: changes it made, and steps it leaves to the user. Both are
@@ -142,20 +143,7 @@ export type ManualStep =
   /** A package manager setting (not an override) that names an old package. */
   | { readonly kind: "setting-names-package"; readonly field: string; readonly name: string }
   | { readonly kind: "versioned-command"; readonly location: string }
-  | {
-      readonly kind: "flags-in-variable";
-      readonly location: string;
-      readonly variable: string;
-      /** The old flags in the variable's value. */
-      readonly flags: readonly string[];
-    }
-  | {
-      readonly kind: "variable-not-only-generator";
-      readonly location: string;
-      readonly variable: string;
-      /** The old flags of the generator after the variable, or in a variable's value there. */
-      readonly flags: readonly string[];
-    }
+  | VariableFlagStep
   | { readonly kind: "pinned-package"; readonly location: string; readonly name: string }
   | { readonly kind: "old-package-file"; readonly location: string; readonly path: string }
   | {

@@ -167,7 +167,8 @@ describe("migrateDockerfile and init entrypoints", () => {
 
     expect(migrated.text).toBe(text.replace("openapi-typescript", "openapi-typesafe"));
     expect(migrated.changes).toEqual([{ kind: "command-renamed", location: "Dockerfile:2" }]);
-    expect(migrated.manualSteps).toEqual([]);
+    // `"$@"` gets the words of `docker run <image> …` too, which no file of the project shows.
+    expect(migrated.manualSteps.map(({ kind }) => kind)).toEqual(["caller-arguments"]);
   });
 });
 

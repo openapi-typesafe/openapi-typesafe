@@ -20,7 +20,7 @@ const NONE: ReadonlySet<string> = new Set();
 /** `npx -p`, `pnpm dlx --package`, `yarn dlx -p`, `bunx -p`. */
 const PACKAGE_OPTIONS: ReadonlySet<string> = new Set(["-p", "--package"]);
 /** Options of npm, pnpm and yarn that take a value and may come before the subcommand. */
-const PACKAGE_MANAGER_OPTIONS: ReadonlySet<string> = new Set([
+export const PACKAGE_MANAGER_OPTIONS: ReadonlySet<string> = new Set([
   "--filter",
   "-F",
   "--dir",

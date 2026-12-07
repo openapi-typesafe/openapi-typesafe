@@ -144,5 +144,7 @@ export async function migratedMakefile(
     files: Object.fromEntries(project.files) as Record<string, string>,
     steps: report?.manualSteps ?? [],
     changes: report?.changes ?? [],
+    /** The steps of every file of the project. */
+    allSteps: migration.files.flatMap(({ manualSteps }) => manualSteps),
   };
 }

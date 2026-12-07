@@ -105,7 +105,8 @@ describe("scriptFindings on every expansion that bash evaluates", () => {
     ["export X=$(@G)\n", RENAMED],
     ["readonly GEN='npx openapi-typescript'; $GEN a.yaml -it\n", RENAMED],
     ["trap '@G' EXIT\n", RENAMED],
-    ["alias gen='npx openapi-typescript'\n", ["command-renamed"]],
+    // No use in the text: the words of uses elsewhere reach the generator (caller-arguments.ts).
+    ["alias gen='npx openapi-typescript'\n", ["command-renamed", "caller-arguments"]],
     [`echo "\${x/a/$(@G)}"\n`, RENAMED],
     [`echo \${#x}; @G\n`, RENAMED],
     [`echo \${x#\\}}; @G\n`, RENAMED],

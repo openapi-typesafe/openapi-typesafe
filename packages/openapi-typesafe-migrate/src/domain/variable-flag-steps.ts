@@ -1,0 +1,25 @@
+/**
+ * The steps about old flags of the generator that the tool cannot rename where they are
+ * written: in a variable, after one, or in words a caller passes on to the generator.
+ */
+export type VariableFlagStep =
+  | {
+      readonly kind: "flags-in-variable";
+      readonly location: string;
+      readonly variable: string;
+      /** The old flags in the variable's value. */
+      readonly flags: readonly string[];
+    }
+  | {
+      readonly kind: "variable-not-only-generator";
+      readonly location: string;
+      readonly variable: string;
+      /** The old flags of the generator after the variable, or in a variable's value there. */
+      readonly flags: readonly string[];
+    }
+  /** Words a caller passes on to the generator (`"$@"`, `$(1)`, an alias, a script): old flags. */
+  | {
+      readonly kind: "caller-arguments";
+      readonly location: string;
+      readonly flags: readonly string[];
+    };

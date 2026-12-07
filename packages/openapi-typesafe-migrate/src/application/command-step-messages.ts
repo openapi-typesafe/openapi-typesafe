@@ -1,19 +1,15 @@
 import { assertNever } from "../domain/assert-never.js";
 import type { ContainerUnknown, IncludeProblem, ManualStep } from "../domain/migration-findings.js";
-import { FLAG_RENAMES, PACKAGE_RENAMES } from "../domain/package-names.js";
+import { PACKAGE_RENAMES } from "../domain/package-names.js";
+import { flagRenames, flagStepMessage, isFlagStep } from "./flag-step-messages.js";
 import { UNCERTAIN_MAKE_TEXT_NOTES } from "./uncertain-make-notes.js";
-import { namedWord, splitFlagNote } from "./written-pieces-text.js";
+import { namedWord } from "./written-pieces-text.js";
 
 /** The user-facing text of the manual steps found in commands (CODING_PRINCIPLES 7.8). */
 
 const PINNED_NOTE = "change it to openapi-typesafe@<version>";
 const OLD_FILE_NOTE =
   "is a file of openapi-typescript, which is no longer installed: run openapi-typesafe instead";
-const FLAGS_IN_VARIABLE_NOTE =
-  "holds old flags of the generator and may serve other commands, so it was kept: rename";
-const NOT_ONLY_GENERATOR_NOTE =
-  "may run openapi-typescript or another program (set elsewhere in the file, in another " +
-  "step or outside it), so the flags after it were kept; where it runs the generator, rename";
 const OLD_NAME_IN_COMMAND_NOTE =
   "names an old package where the tool cannot tell what runs it (a script name, an argument of " +
   "a program it does not know), so it was kept: migrate it by hand";
@@ -72,10 +68,6 @@ function pinnedPackageMessage(step: Extract<ManualStep, { kind: "pinned-package"
   );
 }
 
-/** `-it to --immutable, …`: each old flag with its new name. */
-const flagRenames = (flags: readonly string[]): string =>
-  flags.map((flag) => `${flag} to ${FLAG_RENAMES.get(flag) ?? flag}`).join(", ");
-
 /** Why an old name was kept, and the flags kept with it. */
 const oldNameNote = (step: { keptFlags?: readonly string[] }): string =>
   `${OLD_NAME_IN_COMMAND_NOTE}${keptFlagsNote(step)}`;
@@ -89,14 +81,6 @@ function containerNotKnownMessage(
 ): string {
   const renames = step.renames.map(({ from, to }) => `${from} to ${to}`).join(", ");
   return `${step.location}: the container ${CONTAINER_NOT_KNOWN_NOTES[step.unknown]} ${renames}`;
-}
-
-/** A step about the old flags that a variable holds or that follow it. */
-function variableFlagsMessage(
-  step: Extract<ManualStep, { kind: "flags-in-variable" | "variable-not-only-generator" }>,
-): string {
-  const note = step.kind === "flags-in-variable" ? FLAGS_IN_VARIABLE_NOTE : NOT_ONLY_GENERATOR_NOTE;
-  return `${step.location}: ${step.variable} ${note} ${flagRenames(step.flags)}`;
 }
 
 /** The steps that keep a text which some of its readers run as the generator, with renames. */
@@ -204,6 +188,7 @@ type CommandStep = Extract<
       | "versioned-command"
       | "flags-in-variable"
       | "variable-not-only-generator"
+      | "caller-arguments"
       | "pinned-package"
       | "old-package-file"
       | "old-name-in-command"
@@ -227,6 +212,7 @@ const COMMAND_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "versioned-command",
   "flags-in-variable",
   "variable-not-only-generator",
+  "caller-arguments",
   "pinned-package",
   "old-package-file",
   "old-name-in-command",
@@ -248,27 +234,14 @@ const COMMAND_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
 export const isCommandStep = (step: ManualStep): step is CommandStep =>
   COMMAND_STEP_KINDS.has(step.kind);
 
-/** A step about old flags the tool kept: in a variable, or split by quotes. */
-function flagStepMessage(
-  step: Extract<
-    ManualStep,
-    { kind: "flags-in-variable" | "variable-not-only-generator" | "split-flag" }
-  >,
-): string {
-  return step.kind === "split-flag"
-    ? `${step.location}: ${step.flag} ${splitFlagNote(step.pieces)} ${flagRenames([step.flag])}`
-    : variableFlagsMessage(step);
-}
-
 export function commandStepMessage(step: CommandStep): string {
+  if (isFlagStep(step)) {
+    return flagStepMessage(step);
+  }
   switch (step.kind) {
     case "versioned-command":
     case "command-string":
       return commandTextMessage(step);
-    case "flags-in-variable":
-    case "variable-not-only-generator":
-    case "split-flag":
-      return flagStepMessage(step);
     case "pinned-package":
       return pinnedPackageMessage(step);
     case "old-package-file":

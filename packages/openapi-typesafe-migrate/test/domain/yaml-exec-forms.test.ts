@@ -105,7 +105,9 @@ describe("migrateYamlCommands and exec-form shells", () => {
       "compose.yaml:4",
       "compose.yaml:6",
     ]);
+    // `"$@"` also gets the words of `docker compose run script …`: a step at the entrypoint.
     expect(result.manualSteps.map((step) => [step.kind, locationOf(step)])).toEqual([
+      ["caller-arguments", "compose.yaml:6"],
       ["variable-not-only-generator", "compose.yaml:7"],
     ]);
   });

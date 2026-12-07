@@ -1,0 +1,46 @@
+import type { ManualStep } from "../domain/migration-findings.js";
+import { FLAG_RENAMES } from "../domain/package-names.js";
+import type { VariableFlagStep } from "../domain/variable-flag-steps.js";
+import { splitFlagNote } from "./written-pieces-text.js";
+
+/** The messages of the steps about old flags that the tool kept where they are written. */
+
+const FLAGS_IN_VARIABLE_NOTE =
+  "holds old flags of the generator and may serve other commands, so it was kept: rename";
+const NOT_ONLY_GENERATOR_NOTE =
+  "may run openapi-typescript or another program (set elsewhere in the file, in another " +
+  "step or outside it), so the flags after it were kept; where it runs the generator, rename";
+const CALLER_ARGUMENTS_NOTE =
+  "args from the caller reach the generator here (a script, a function, a make call or an " +
+  "alias passes them on), so the tool did not rename them: where the caller writes them, rename";
+
+type FlagStep = VariableFlagStep | Extract<ManualStep, { kind: "split-flag" }>;
+
+const FLAG_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
+  "flags-in-variable",
+  "variable-not-only-generator",
+  "caller-arguments",
+  "split-flag",
+]);
+
+export const isFlagStep = (step: ManualStep): step is FlagStep => FLAG_STEP_KINDS.has(step.kind);
+
+/** `-it to --immutable, …`: each old flag with its new name. */
+export const flagRenames = (flags: readonly string[]): string =>
+  flags.map((flag) => `${flag} to ${FLAG_RENAMES.get(flag) ?? flag}`).join(", ");
+
+/** A step about the old flags that a variable holds, that follow it, or that a caller passes. */
+function variableFlagsMessage(step: VariableFlagStep): string {
+  if (step.kind === "caller-arguments") {
+    return `${step.location}: ${CALLER_ARGUMENTS_NOTE} ${flagRenames(step.flags)}`;
+  }
+  const note = step.kind === "flags-in-variable" ? FLAGS_IN_VARIABLE_NOTE : NOT_ONLY_GENERATOR_NOTE;
+  return `${step.location}: ${step.variable} ${note} ${flagRenames(step.flags)}`;
+}
+
+/** A step about old flags the tool kept: in a variable, or split by quotes. */
+export function flagStepMessage(step: FlagStep): string {
+  return step.kind === "split-flag"
+    ? `${step.location}: ${step.flag} ${splitFlagNote(step.pieces)} ${flagRenames([step.flag])}`
+    : variableFlagsMessage(step);
+}

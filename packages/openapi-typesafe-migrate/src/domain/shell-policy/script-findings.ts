@@ -30,6 +30,7 @@ import {
 import type { ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { atomicProgramFindings, type IsWrittenAsIs, WRITTEN_AS_IS } from "./atomic-renames.js";
+import { aliasFindings, callerArgumentsStep, readsCallerArguments } from "./caller-arguments.js";
 import {
   type Decision,
   decide,
@@ -110,7 +111,15 @@ function programFindings(
   const holeStep = isHoleStep ? decisionFinding(OLD_NAME_STEP, program, locate) : [];
   const place = programPlace(program, variable);
   const flags = programArgumentFindings(words.slice(index + 1), place, locate, variables);
-  return atomicProgramFindings([...found, ...holeStep], flags, isWrittenAsIs);
+  const called = decision.kind === "rename" && readsCallerArguments(invocation, index + 1);
+  const callerStep = called ? [callerArgumentsStep(program.start, locate)] : [];
+  return [...atomicProgramFindings([...found, ...holeStep], flags, isWrittenAsIs), ...callerStep];
+}
+
+/** Whether an invocation runs the generator by name, as the policy decides its program. */
+function runsGenerator(invocation: Invocation): boolean {
+  const index = commandRoles(invocation.words).program;
+  return index !== undefined && decide(policyWord(invocation, index), "program").kind === "rename";
 }
 
 /** The words that no role reads and that the policy still decides on, with their decisions. */
@@ -226,6 +235,7 @@ function commandFindings(
   const flags = new Set(appended.map((finding) => finding.offset));
   // The command of appended text has no program of its own: only its words are decided.
   return [
+    ...aliasFindings(invocations, runsGenerator, locate),
     ...invocations.flatMap((invocation) =>
       kept.has(invocation.words)
         ? invocationFindings(invocation, {
