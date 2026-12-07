@@ -1,22 +1,23 @@
 import { lexShell, nestedTokens } from "../shell-lexer/shell-lexer.js";
 import type { ShellToken } from "../shell-lexer/word-parts.js";
 import { NestedSyntax } from "../shell-parser/nested-syntax.js";
-import type {
-  Command,
-  CommandList,
-  CoprocCommand,
-  FunctionDefinition,
-  Pipeline,
-  Redirect,
-  SimpleCommand,
-  Unread,
-  UnreadReason,
+import {
+  type Command,
+  type CommandList,
+  type CoprocCommand,
+  compoundLists,
+  compoundWords,
+  type FunctionDefinition,
+  type Pipeline,
+  type Redirect,
+  type SimpleCommand,
+  type Unread,
+  type UnreadReason,
 } from "../shell-parser/shell-ast.js";
 import { parseShell } from "../shell-parser/shell-parser.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { readOnAfter } from "./array-list-errors.js";
-import { compoundLists, compoundWords } from "./compound-commands.js";
 import { runFileKeys, variableKey } from "./data-destinations.js";
 import { type InvocationReads, seedFlows } from "./data-flow.js";
 import { outputTargets } from "./data-safety.js";

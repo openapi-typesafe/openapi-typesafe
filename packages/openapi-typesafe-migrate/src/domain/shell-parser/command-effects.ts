@@ -1,5 +1,11 @@
 import type { LexedWord, WordPart } from "../shell-lexer/word-parts.js";
-import type { Command, CommandList, Redirect, SimpleCommand } from "./shell-ast.js";
+import {
+  type Command,
+  type CommandList,
+  compoundLists,
+  type Redirect,
+  type SimpleCommand,
+} from "./shell-ast.js";
 import { READING_CHANGES, STATE_BUILTINS } from "./state-builtins.js";
 
 /**
@@ -139,28 +145,6 @@ function sumSimple(sum: Summing, text: string, command: SimpleCommand): void {
   sumRedirects(sum, text, command.redirects);
 }
 
-/** The command lists directly inside a compound command. */
-function innerLists(command: Command): readonly CommandList[] {
-  switch (command.kind) {
-    case "subshell":
-    case "group":
-      return [command.body];
-    case "if":
-      return [
-        ...command.branches.flatMap((branch) => [branch.condition, branch.body]),
-        ...(command.otherwise === undefined ? [] : [command.otherwise]),
-      ];
-    case "loop":
-      return [command.condition, command.body];
-    case "for":
-      return [command.body];
-    case "case":
-      return command.clauses.map((clause) => clause.body);
-    default:
-      return [];
-  }
-}
-
 /** The effects of a command of any kind, the commands inside it too. */
 function sumCommand(sum: Summing, text: string, command: Command): void {
   if (command.kind === "simple") {
@@ -183,7 +167,7 @@ function sumCommand(sum: Summing, text: string, command: Command): void {
   if (command.kind === "case") {
     sumParts(sum, command.subject.parts);
   }
-  for (const list of innerLists(command)) {
+  for (const list of compoundLists(command)) {
     sumList(sum, text, list);
   }
   sumRedirects(sum, text, command.redirects);
