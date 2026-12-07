@@ -628,6 +628,24 @@ trigger: a real project that gets the `deep-paste` step. Growth cases: `paste-do
 `paste-long-unshared`, `paste-unshared-rules`, `paste-unshared-doubling-uses`,
 `paste-quoted-uses`, `paste-cp-rules`, `paste-cp-readafter`, `paste-cp-1k-uses`.
 
+**Step 5, review rounds 6 and 7: second shells and Dockerfile shells.**
+- A shell that reads its script from its input (`sh`, `bash -s`, no `-c`, no script file)
+  runs its here-string as a script: `sh <<< 'npx openapi-typescript a.yaml -it'` is read as
+  the `-c` word of a shell is, and renamed, as rc.16 did. A here-string of another program
+  stays data that may run, with a step; a here-document of a shell was a script already.
+- The body of `$'…'` that becomes script text (a here-string, `sh -c`, eval, any copy of a
+  word after quote removal) is decoded as bash decodes it (`shell-lexer/ansi-c.ts`
+  `ansiCPieces`): each escape is one character of the derived text, placed at its escape with
+  the SourceMap `write` that printf and YAML escapes use, and a NUL ends the text. So `\n`
+  and `\t` split commands and words as they run (`-it\n` was silent before, `\t` in rc.16
+  too). A word or a generator name that holds a decoded character is longer in the Source than
+  in the text: it is not written as it is, so it gets a step, never a patch (`\x2dit`).
+- A Dockerfile `SHELL` of cmd.exe or PowerShell sets the RUN, CMD and ENTRYPOINT shell forms
+  after it to the Windows reading, by the rule the CI front-ends use (`windows-shells.ts`
+  `isWindowsShellProgram`). A later `SHELL` changes it, a bare `RUN <<EOF` with a shebang
+  runs its own program, and a `FROM` starts with the shell of the stage it names (by `AS`
+  name or number, as the image keeps it) or, for an image, with the default.
+
 A value of shell syntax set in the branches of a conditional (`ifdef`, `ifeq`, a later `=` in
 one branch) has no single value, and make runs one branch the tool cannot know. Decided: each
 branch is pasted (`variants` of the script, `make-variant-findings.ts`) and read on its own. A
