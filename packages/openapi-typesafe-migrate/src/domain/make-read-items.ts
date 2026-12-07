@@ -1,6 +1,6 @@
 import type { AppendedValue } from "./argument-findings.js";
 import type { UnreadCall } from "./make-expansions.js";
-import type { ShellCommand } from "./shell-word-parts.js";
+import { commandStart, type ShellCommand } from "./shell-word-parts.js";
 
 /**
  * What a joined Makefile runs, grouped by the read of a file it starts in. A file is placed in
@@ -22,8 +22,6 @@ interface GroupedItems {
 }
 
 const NO_ITEMS: ReadItems = { commands: [], appended: [], unreadCalls: [] };
-
-const startOf = (command: ShellCommand): number => command[0]?.start ?? -1;
 
 /**
  * The items of each read, by its number, built on the first call. `readAt` gives the read whose
@@ -47,10 +45,10 @@ export function itemsByRead(
     if (groups === undefined) {
       groups = new Map();
       for (const command of items.commands) {
-        groupOf(startOf(command))?.commands.push(command);
+        groupOf(commandStart(command))?.commands.push(command);
       }
       for (const value of items.appended) {
-        groupOf(startOf(value.words))?.appended.push(value);
+        groupOf(commandStart(value.words))?.appended.push(value);
       }
       for (const call of items.unreadCalls) {
         groupOf(call.start)?.unreadCalls.push(call);

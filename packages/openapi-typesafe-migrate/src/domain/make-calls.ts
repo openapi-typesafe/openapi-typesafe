@@ -4,7 +4,7 @@ import { commandRoles } from "./command-roles.js";
 import { runsGenerator, withoutRecipePrefix } from "./file-variables.js";
 import type { IgnoredSource } from "./ignored-sources.js";
 import type { IncludedFiles, MakefileSource } from "./make-includes.js";
-import { referencedName } from "./make-programs.js";
+import { referencedName, withoutPrefixCharacters } from "./make-programs.js";
 import { projectPathFrom } from "./relative-references.js";
 import {
   argumentAssignments,
@@ -74,8 +74,6 @@ export interface MakeCallContext {
 /** The programs of make, and the variable make sets to the command that runs it. */
 const MAKE_PROGRAMS: ReadonlySet<string> = new Set(["make", "gmake"]);
 const MAKE_VARIABLE = "MAKE";
-/** `@`, `-` and `+` before a recipe line: silent, ignore errors, always run. */
-const RECIPE_PREFIX_RE = /^[@+-]+/;
 /** The names GNU make looks for, in its order, when no `-f` names the Makefile. */
 const DEFAULT_MAKEFILES = ["GNUmakefile", "makefile", "Makefile"];
 const SEPARATOR = "/";
@@ -185,7 +183,7 @@ function makeArgumentsStart(words: ShellCommand, text: string): number | undefin
   if (program === undefined || word === undefined) {
     return undefined;
   }
-  const written = text.slice(word.start, word.end).replace(RECIPE_PREFIX_RE, "");
+  const written = withoutPrefixCharacters(text.slice(word.start, word.end));
   const isMake =
     referencedName(written) === MAKE_VARIABLE ||
     MAKE_PROGRAMS.has(written.split(SEPARATOR).at(-1) ?? "");

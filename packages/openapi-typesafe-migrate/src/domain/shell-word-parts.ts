@@ -27,3 +27,6 @@ export interface ShellWord {
 
 /** A simple command: the words between two control operators. */
 export type ShellCommand = readonly ShellWord[];
+
+/** Where a command starts in its text; -1 for a command of no words. */
+export const commandStart = (command: ShellCommand): number => command[0]?.start ?? -1;

@@ -37,7 +37,7 @@ import {
 import { makeScriptFindings } from "./make-variant-findings.js";
 import type { FileFindings } from "./makefile-reads.js";
 import type { EmbeddedRead } from "./shell-policy/embedded-findings.js";
-import type { ShellCommand } from "./shell-word-parts.js";
+import { commandStart, type ShellCommand } from "./shell-word-parts.js";
 
 /**
  * Makefiles. Make expands its variables before a recipe line reaches the shell, so a variable can
@@ -53,10 +53,8 @@ import type { ShellCommand } from "./shell-word-parts.js";
  * values of assignments are shell text; comments and directives are make's own.
  */
 
-const startOf = (command: ShellCommand): number => command[0]?.start ?? -1;
-
 const isInValue = (command: ShellCommand, { valueStart, valueEnd }: MakeAssignment): boolean =>
-  valueStart <= startOf(command) && startOf(command) < valueEnd;
+  valueStart <= commandStart(command) && commandStart(command) < valueEnd;
 
 /**
  * The commands that start in the value of each assignment, by its index, in order. A command in
@@ -72,9 +70,11 @@ function assignmentPieces(
   const ordered = assignments.map((assignment, index) => ({ assignment, index }));
   const open: (typeof ordered)[number][] = [];
   let next = 0;
-  for (const command of [...commands].sort((left, right) => startOf(left) - startOf(right))) {
+  for (const command of [...commands].sort(
+    (left, right) => commandStart(left) - commandStart(right),
+  )) {
     for (let entry = ordered[next]; entry !== undefined; entry = ordered[next]) {
-      if (entry.assignment.valueStart > startOf(command)) {
+      if (entry.assignment.valueStart > commandStart(command)) {
         break;
       }
       open.push(entry);

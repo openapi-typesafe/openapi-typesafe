@@ -1,6 +1,6 @@
 import type { TextRange } from "../make-line-text.js";
 import type { EmbeddedRead } from "../shell-policy/embedded-findings.js";
-import type { ShellCommand } from "../shell-word-parts.js";
+import { commandStart, type ShellCommand } from "../shell-word-parts.js";
 import type { MakeScriptRead } from "./makefile-scripts.js";
 
 /**
@@ -56,8 +56,6 @@ function recipeHolder(scripts: readonly MakeScriptRead[]): (offset: number) => b
   };
 }
 
-const startOf = (command: ShellCommand): number => command[0]?.start ?? -1;
-
 /**
  * The commands of the old reader that the scripts read in their place. In a recipe of the file,
  * a command in the value of an assignment (one that eval reads on a recipe line) stays with the
@@ -72,6 +70,7 @@ export function scriptCommands(
   const isInRecipe = recipeHolder(scripts.filter(({ isEvaluated }) => !isEvaluated));
   const isInEvaluatedRecipe = recipeHolder(scripts.filter(({ isEvaluated }) => isEvaluated));
   const isScriptCommand = (words: ShellCommand): boolean =>
-    isInEvaluatedRecipe(startOf(words)) || (!inValues.has(words) && isInRecipe(startOf(words)));
+    isInEvaluatedRecipe(commandStart(words)) ||
+    (!inValues.has(words) && isInRecipe(commandStart(words)));
   return new Set(commands.filter(isScriptCommand));
 }

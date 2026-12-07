@@ -27,6 +27,10 @@ const VARIABLE_REFERENCE_RE =
   /^\$(?:\(([A-Za-z_][A-Za-z0-9_.-]*)\)|\{([A-Za-z_][A-Za-z0-9_.-]*)\}|([A-Za-z_]))$/;
 /** `@`, `-` and `+` before a recipe line: silent, ignore errors, always run. */
 const RECIPE_PREFIX_RE = /^[@+-]+/;
+
+/** A word of a recipe line without the prefix characters that make reads (above). */
+export const withoutPrefixCharacters = (written: string): string =>
+  written.replace(RECIPE_PREFIX_RE, "");
 /** A make expansion at the start of a word: a reference or a function call such as `$(or …)`. */
 const COMPUTED_RE = /^\$[({]/;
 /** The operators that expand their value where make reads the assignment. */
@@ -34,7 +38,7 @@ const IMMEDIATE_OPERATORS: ReadonlySet<string> = new Set([":=", "::=", ":::="]);
 
 /** The variable that `written` references as a whole, after the recipe prefix, or undefined. */
 export function referencedName(written: string): string | undefined {
-  const match = VARIABLE_REFERENCE_RE.exec(written.trim().replace(RECIPE_PREFIX_RE, ""));
+  const match = VARIABLE_REFERENCE_RE.exec(withoutPrefixCharacters(written.trim()));
   return match === null ? undefined : (match[1] ?? match[2] ?? match[3]);
 }
 
@@ -43,7 +47,7 @@ export function referencedName(written: string): string | undefined {
  * openapi-typescript)`, `$(shell …)`): make computes the program, which may be the generator.
  */
 export const isComputed = (written: string): boolean =>
-  COMPUTED_RE.test(written.trim().replace(RECIPE_PREFIX_RE, ""));
+  COMPUTED_RE.test(withoutPrefixCharacters(written.trim()));
 
 /** What a Makefile's values are read with: the file, its assignments and their commands. */
 export interface MakeReading {
