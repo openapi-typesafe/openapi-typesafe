@@ -1,3 +1,4 @@
+import { HERE_STRING } from "../shell-lexer/shell-syntax.js";
 import type { LexedWord, WordPart } from "../shell-lexer/word-parts.js";
 import {
   type Command,
@@ -39,7 +40,6 @@ const ASSIGNMENT_RE = /^[A-Za-z_]\w*(?:\[[^\]]*\])?\+?=/;
 const DESCRIPTOR_TARGET_RE = /^(?:\d+|-)$/;
 const NULL_DEVICE = "/dev/null";
 const INPUT_OPERATORS: ReadonlySet<string> = new Set(["<", "<&"]);
-const HERE_STRING = "<<<";
 /** Builtins that run the command in their next words (`command eval …`). */
 const PREFIX_BUILTINS: ReadonlySet<string> = new Set(["command", "builtin"]);
 const OPTION_PREFIX = "-";

@@ -1,4 +1,5 @@
 import { commandRoles } from "../command-roles.js";
+import { HERE_STRING } from "../shell-lexer/shell-syntax.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import {
   type Destination,
@@ -259,8 +260,6 @@ function heredocData(script: ScriptText, piped: PipedCommand): Written[] {
     heredocsOf(piped.command).length > 0 && !isHeredocCat(piped) && !isHeredocTee(piped);
   return isOwn && consumerOf(piped) === "unknown" ? heredocWritten(script, piped) : [];
 }
-
-const HERE_STRING = "<<<";
 
 /**
  * The here-strings of a command that may run them (`read -r G <<< …`, `foo <<< …`), as data:

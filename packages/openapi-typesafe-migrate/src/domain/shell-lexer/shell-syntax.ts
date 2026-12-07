@@ -33,6 +33,11 @@ export const HEREDOC_ESCAPES: ReadonlySet<string> = new Set([
   LINE_BREAK,
 ]);
 
+/** The redirection that reads a file, or a process substitution, as the command's input. */
+export const INPUT_REDIRECT = "<";
+/** The redirection that gives a word as the command's input (`<<<`). */
+export const HERE_STRING = "<<<";
+
 /** Operators, the longer before the shorter that they start with (POSIX 2.10.1, and bash's). */
 export const OPERATORS: readonly string[] = [
   ";;&",

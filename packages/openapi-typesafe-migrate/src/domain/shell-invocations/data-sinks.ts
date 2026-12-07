@@ -1,4 +1,5 @@
 import { commandRoles } from "../command-roles.js";
+import { HERE_STRING, INPUT_REDIRECT } from "../shell-lexer/shell-syntax.js";
 import type { LexedWord, WordPart } from "../shell-lexer/word-parts.js";
 import type { Redirect } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
@@ -121,9 +122,6 @@ function hereStringParts(parts: readonly WordPart[]): Span[] {
   });
 }
 
-const HERE_STRING = "<<<";
-const INPUT = "<";
-
 /**
  * The substitutions whose output a command reads on its input by its redirections: a process
  * substitution (`done < <(…)`) and those of a here-string (`readarray <<< "$(…)"`).
@@ -133,7 +131,7 @@ export const inputHoles = (redirects: readonly Redirect[]): Span[] =>
     if (redirect.operator === HERE_STRING) {
       return hereStringParts(redirect.target.parts);
     }
-    return redirect.operator === INPUT ? processParts(redirect.target.parts) : [];
+    return redirect.operator === INPUT_REDIRECT ? processParts(redirect.target.parts) : [];
   });
 
 /**

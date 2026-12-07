@@ -15,6 +15,7 @@ import {
   DOLLAR,
   DOUBLE_QUOTE,
   delimiterOf,
+  HERE_STRING,
   isBlankAt,
   isNameChar,
   isNameStart,
@@ -37,7 +38,6 @@ const COMMENT = "#";
 const SEMICOLON = ";";
 const AMPERSAND = "&";
 const HEREDOC = "<<";
-const HERE_STRING = "<<<";
 const STRIP_TABS = "-";
 const LIST_OPERATORS: ReadonlySet<string> = new Set([SEMICOLON, AMPERSAND, "|"]);
 const REDIRECTIONS: ReadonlySet<string> = new Set(["<", ">"]);

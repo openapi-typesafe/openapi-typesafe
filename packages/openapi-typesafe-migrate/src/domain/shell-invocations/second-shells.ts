@@ -1,4 +1,5 @@
 import { commandRoles } from "../command-roles.js";
+import { HERE_STRING, INPUT_REDIRECT } from "../shell-lexer/shell-syntax.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
 import type { SimpleCommand } from "../shell-parser/shell-ast.js";
 import { SHELLS } from "../shell-scripts.js";
@@ -22,8 +23,6 @@ const INPUT_OPTION_RE = /^-[A-Za-z]*s/;
 const COMMAND_OPTION_RE = /^-[A-Za-z]*c/;
 /** `-o pipefail` and `+o posix` name a shell option in the next word. */
 const SET_OPTIONS: ReadonlySet<string> = new Set(["-o", "+o"]);
-const HERE_STRING = "<<<";
-const INPUT = "<";
 const CAT = "cat";
 const TEE = "tee";
 /** The word that names a program's input among its files. */
@@ -114,7 +113,7 @@ function scriptFileHoles(command: SimpleCommand, words: ShellCommand): Span[] {
 /** The process substitutions read as input. */
 function redirectHoles(command: SimpleCommand): Span[] {
   return command.redirects.flatMap((redirect) =>
-    redirect.operator === INPUT ? processParts(redirect.target.parts) : [],
+    redirect.operator === INPUT_REDIRECT ? processParts(redirect.target.parts) : [],
   );
 }
 

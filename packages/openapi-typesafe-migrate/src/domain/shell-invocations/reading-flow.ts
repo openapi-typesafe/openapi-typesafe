@@ -1,4 +1,5 @@
 import { commandRoles } from "../command-roles.js";
+import { INPUT_REDIRECT } from "../shell-lexer/shell-syntax.js";
 import type { ArrayListPart, SubstPart } from "../shell-lexer/word-parts.js";
 import type { Command, Pipeline, Redirect, SimpleCommand } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
@@ -88,7 +89,9 @@ function fileReader(words: ShellCommand | undefined): ConsumerKind {
 export function processInputs(source: string, command: SimpleCommand): ReadonlySet<number> {
   const words = command.words.flatMap((word) => processParts(word.parts));
   const spans = [...words, ...inputHoles(command.redirects)];
-  return new Set(spans.filter((span) => source[span.start] === INPUT).map((span) => span.start));
+  return new Set(
+    spans.filter((span) => source[span.start] === INPUT_REDIRECT).map((span) => span.start),
+  );
 }
 
 /** The reading of a script in a simple command's word: a file it reads keeps its destination. */
@@ -100,8 +103,6 @@ export const nestedReading = (
   nested.kind === "part" && inputs.has(nested.part.span.start)
     ? reading
     : { ...reading, processInput: undefined };
-
-const INPUT = "<";
 
 /**
  * Where a script in a word writes: into its substitution, never where its command's output goes,

@@ -1,4 +1,5 @@
 import { commandRoles } from "../command-roles.js";
+import { INPUT_REDIRECT } from "../shell-lexer/shell-syntax.js";
 import type { Redirect } from "../shell-parser/shell-ast.js";
 import { SHELLS } from "../shell-scripts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
@@ -131,7 +132,6 @@ const COMMAND_OPTION_RE = /^-[A-Za-z]*c/;
 /** Options of a shell that take the next word as their argument: `-o pipefail`, `+O extglob`. */
 const ARGUMENT_OPTIONS: ReadonlySet<string> = new Set(["-o", "+o", "-O", "+O"]);
 const END_OF_OPTIONS = "--";
-const INPUT = "<";
 const PATH_SEPARATOR = "/";
 const XARGS = "xargs";
 const FIND = "find";
@@ -173,7 +173,7 @@ function isScriptRunner(words: ShellCommand, program: number): boolean {
 
 /** The key of the file that a shell reads its script from as input: `bash < gen.sh`. */
 function inputKey(source: string, redirects: readonly Redirect[]): string | undefined {
-  const input = redirects.findLast((redirect) => redirect.operator === INPUT);
+  const input = redirects.findLast((redirect) => redirect.operator === INPUT_REDIRECT);
   const text = input && source.slice(input.target.span.start, input.target.span.end);
   return text === undefined ? undefined : runKey(text, text);
 }
