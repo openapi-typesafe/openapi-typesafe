@@ -57,6 +57,13 @@ const RENAMED: readonly (readonly [string, string])[] = [
     "eval text",
     "GEN = cd . ; npx openapi-typescript\ndefine T\ngen:\n\t$$(GEN) a.yaml -it\nendef\n$(eval $(T))\n",
   ],
+  // Make reads `@`, `-` and `+` at the start of the pasted line too (make-programs.ts).
+  ["a silent prefix", "GEN = npx openapi-typescript\nX = @$(GEN) a.yaml -it\ngen:\n\t$(X)\n"],
+  ["an ignore prefix", "GEN = npx openapi-typescript\nX = -$(GEN) a.yaml\ngen:\n\t$(X) -it\n"],
+  [
+    "prefixes, := values",
+    "GEN := npx openapi-typescript\nX := +@$(GEN)\ngen:\n\t$(X) a.yaml -it\n",
+  ],
 ];
 
 // Each value ends the generator's command before the line goes on: make passes `-it` to another
