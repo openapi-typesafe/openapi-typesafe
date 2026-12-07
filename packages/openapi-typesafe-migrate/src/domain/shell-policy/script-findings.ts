@@ -25,16 +25,17 @@ import { rereadUnread } from "../shell-invocations/unread-lines.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { atomicProgramFindings, type IsWrittenAsIs, WRITTEN_AS_IS } from "./atomic-renames.js";
-import {
-  type Decision,
-  decide,
-  decideValue,
-  mayBeGeneratorWithValues,
-  type PolicyWord,
-} from "./decide.js";
+import { decide, decideValue } from "./decide.js";
 import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
+import { composedDecision, policyWord } from "./program-decisions.js";
 import { type ReadCommands, scriptVariables } from "./script-variables.js";
+import {
+  type PathContext,
+  type ProgramFolders,
+  pathContext,
+  searchPathStep,
+} from "./search-path.js";
 import { aliasFindings, callerFindings } from "./shell-callers.js";
 import type { PriorShell, SourceSite } from "./shell-effects.js";
 import { sourceNamedFinding } from "./step-words.js";
@@ -50,46 +51,18 @@ import { anchoredFindings, freshFindings, writerFindings } from "./written-findi
  * gets a step where it names an original package.
  */
 
-const policyWord = (invocation: Invocation, index: number): PolicyWord => ({
-  script: invocation.script,
-  lexed: invocation.lexed[index] as PolicyWord["lexed"],
-  word: invocation.words[index] as ShellWord,
-});
-
-/**
- * The decision on a program word, with the expansions in it that the script sets to one plain
- * value filled: a word that may then be the generator gets a step. A word that expands one
- * variable as a whole is the variable rules' (`$GEN`): its value is decided where it is set.
- */
-function composedDecision(policy: PolicyWord, variables: FileVariables): Decision {
-  const decision = decide(policy, "program");
-  const { singleValueAt } = variables;
-  if (
-    decision.kind !== "ignore" ||
-    singleValueAt === undefined ||
-    variables.programAt(policy.word) !== undefined
-  ) {
-    return decision;
-  }
-  const { text } = policy.script;
-  const expansionValue = (span: Span): string | undefined => {
-    const raw = text.slice(span.start, span.end);
-    return singleValueAt({ ...span, raw, value: raw });
-  };
-  return mayBeGeneratorWithValues(policy, expansionValue) ? OLD_NAME_STEP : decision;
-}
-
 /** What the findings of a command are read with: places, variables, and the Source's pieces. */
 interface CommandContext {
   readonly locate: Locate;
   readonly variables: FileVariables;
   readonly isWrittenAsIs: IsWrittenAsIs;
+  readonly path: PathContext;
 }
 
 /** The findings of the program of a command and of the flags after it, atomic. */
 function programFindings(
   invocation: Invocation,
-  { locate, variables, isWrittenAsIs }: CommandContext,
+  { locate, variables, isWrittenAsIs, path }: CommandContext,
 ) {
   const { words } = invocation;
   const index = commandRoles(words).program;
@@ -99,8 +72,15 @@ function programFindings(
   }
   const program = words[index] as ShellWord;
   const decision = composedDecision(policyWord(invocation, index), variables);
-  const found = decisionFinding(decision, program, locate);
   const variable = variables.programAt(program);
+  const isRename = decision.kind === "rename";
+  const pathStep = isRename
+    ? searchPathStep(words, index, { variables, locate, ...path })
+    : undefined;
+  if (pathStep !== undefined) {
+    return pathStep;
+  }
+  const found = decisionFinding(decision, program, locate);
   if (decision.kind !== "rename" && (variable === undefined || variable.program === "other")) {
     return found;
   }
@@ -212,6 +192,8 @@ export interface ScriptContext extends InvocationReads {
   readonly sourced?: SourceSite;
   /** What the earlier texts of the text's shell leave at its start (the items of a CI job). */
   readonly prior?: PriorShell;
+  /** The project's files the shell may run for the generator's name (search-path.ts). */
+  readonly programs?: ProgramFolders | undefined;
 }
 
 /** The findings of a shell text, and the files that run once it has run. */
@@ -242,17 +224,15 @@ function commandFindings(read: ReadCommands, locate: Locate, context: ScriptCont
     appendedFlagFindings(value, locate, variables),
   );
   const flags = new Set(appended.map((finding) => finding.offset));
+  const isWrittenAsIs = context.isWrittenAsIs ?? WRITTEN_AS_IS;
+  const path = pathContext(commands, variables, context);
   // The command of appended text has no program of its own: only its words are decided.
   return [
     ...aliasFindings(invocations, runsGenerator, locate),
     ...callerFindings(invocations, generatorIndex, locate),
     ...invocations.flatMap((invocation) =>
       kept.has(invocation.words)
-        ? invocationFindings(invocation, {
-            locate,
-            variables,
-            isWrittenAsIs: context.isWrittenAsIs ?? WRITTEN_AS_IS,
-          })
+        ? invocationFindings(invocation, { locate, variables, isWrittenAsIs, path })
         : otherWordFindings(invocation, flags, locate),
     ),
     ...appended,

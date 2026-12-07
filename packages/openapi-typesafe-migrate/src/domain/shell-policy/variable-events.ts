@@ -213,6 +213,9 @@ export function commandEvents(
   const callee = program === undefined ? undefined : words[program]?.value;
   if (callee !== undefined && functions.has(callee)) {
     events.push({ kind: "call", callee, at, scope, isSure: invocation.isOnEveryPath });
+  } else if (!isSourceCommand(words)) {
+    // A call of a function that a sourced file defines (shell-effects.ts).
+    events.push(...(sourced(invocation) ?? []));
   }
   events.push(...setEvents(invocation, program), ...unsetEvents(invocation, program));
   return events;

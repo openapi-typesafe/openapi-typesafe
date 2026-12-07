@@ -1,4 +1,5 @@
 import { withoutDollarEscapes } from "./compose-dollar-escapes.js";
+import { COMPOSE_ENV_FILE_SHELLS } from "./compose-env-files.js";
 import type { DocumentReferences } from "./config-documents.js";
 import { GITHUB_STEP_SHELLS } from "./github-step-shells.js";
 import { GITLAB_JOB_SHELLS } from "./gitlab-job-shells.js";
@@ -138,6 +139,7 @@ export const COMPOSE_FILE: YamlCommandFile = {
   parameters: NO_PARAMETERS,
   includes: NO_INCLUDES,
   hasServices: true,
+  jobShells: COMPOSE_ENV_FILE_SHELLS,
 };
 
 /**

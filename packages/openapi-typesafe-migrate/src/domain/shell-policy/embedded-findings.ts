@@ -16,6 +16,7 @@ import type { Span } from "../source/span.js";
 import type { WordSpan } from "../word-places.js";
 import { piecedFinding, placedWordSpan } from "./placed-word-spans.js";
 import { scriptReading } from "./script-findings.js";
+import type { ProgramFolders } from "./search-path.js";
 import type { PriorShell } from "./shell-effects.js";
 import { sourceNamedFinding } from "./step-words.js";
 
@@ -60,6 +61,8 @@ export interface EmbeddedRead {
   readonly isWindowsShell?: boolean;
   /** What the earlier texts of the script's shell leave at its start (job-shells.ts). */
   readonly prior?: PriorShell;
+  /** The project's files the shell may run for the generator's name (search-path.ts). */
+  readonly programs?: ProgramFolders | undefined;
 }
 
 /** A copy of files from the file system named `from` into the one named `to`. */

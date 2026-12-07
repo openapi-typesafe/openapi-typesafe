@@ -67,7 +67,7 @@ import {
   YAML_MANIFEST_FILES,
   YARNRC_FILE_NAME,
 } from "./project-file-names.js";
-import { composeReadingOf, outsideVariablesOf, yamlKindOf } from "./yaml-file-reach.js";
+import { composeReadingOf, envFilesOf, outsideVariablesOf, yamlKindOf } from "./yaml-file-reach.js";
 
 const isDependabotConfig = (path: string): boolean =>
   [...DEPENDABOT_FILES].some((file) => path === file || path.endsWith(`/${file}`));
@@ -110,7 +110,10 @@ const importMapFile = jsonConfig(({ version }) => [importMapStep(version)]);
  * by `$ref` are data and stay. A CI config is never one (project-file-names.ts).
  */
 const yamlCommandsStep =
-  (path: string, { apiDescriptionParts, yamlReach }: MigrationContext): ConfigStep =>
+  (
+    path: string,
+    { apiDescriptionParts, yamlReach, sourcedScripts }: MigrationContext,
+  ): ConfigStep =>
   (text, read) => {
     const isCiFile = isCiConfigFile(path) || yamlReach.kinds.has(path);
     const isApi = !isCiFile && read.kind === "read" && isApiDescription(read.documents);
@@ -120,6 +123,8 @@ const yamlCommandsStep =
           migrateYamlCommands(current, path, values, {
             ...yamlKindOf(yamlReach, path),
             outsideVariables: outsideVariablesOf(yamlReach, path),
+            ...envFilesOf(yamlReach, path),
+            programs: sourcedScripts.programs,
             ...composeReadingOf(yamlReach, path),
           }),
         )(text, read);

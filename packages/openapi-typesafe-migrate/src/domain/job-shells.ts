@@ -1,5 +1,6 @@
 import type { DocumentString, DocumentValue } from "./config-documents.js";
 import { PriorNames, type PriorShell } from "./shell-policy/prior-names.js";
+import type { SourcedRead } from "./shell-policy/sourced-scripts.js";
 import type { Span } from "./source/span.js";
 
 /**
@@ -20,9 +21,19 @@ export type ShellTextOf = (value: DocumentString) => ShellText;
 /** What the earlier values of each value's shell leave at its start, by the value's start. */
 export type ValuePriors = ReadonlyMap<number, PriorShell>;
 
+/**
+ * A file that the YAML file names (a Compose `env_file`), by the path as written: what reading
+ * it gave, or undefined where the plan did not read it.
+ */
+export type ReadFile = (written: string) => SourcedRead | undefined;
+
 /** How a CI file kind shares shells between its command values. */
 export interface JobShells {
-  priorsOf(values: readonly DocumentValue[], shellTextOf: ShellTextOf): ValuePriors;
+  priorsOf(
+    values: readonly DocumentValue[],
+    shellTextOf: ShellTextOf,
+    readFile: ReadFile,
+  ): ValuePriors;
 }
 
 /** A shell whose start the tool cannot know: any name may be set there. */

@@ -9,6 +9,7 @@ import {
   textEffect,
 } from "./shell-effects.js";
 import { changesFolder } from "./source-paths.js";
+import { sourcedFunctions } from "./sourced-functions.js";
 
 export type { SourceSite } from "./shell-effects.js";
 
@@ -98,11 +99,14 @@ export class SourcedScripts implements SourceFiles {
   private summarized(path: string, folders: readonly string[], depth: number): Summary {
     const found = this.commandsOf(path);
     const invocations = found?.invocations ?? [];
-    const isChanging =
-      changesShell(invocations, DECLARATION_PROGRAMS) || invocations.some(changesFolder);
+    // A function's body runs where a call stands (sourced-functions.ts), not at the source.
+    const topLevel = invocations.filter(({ functionName }) => functionName === undefined);
+    const isChanging = changesShell(topLevel, DECLARATION_PROGRAMS) || topLevel.some(changesFolder);
     if (found === undefined || isChanging) {
       return OPEN;
     }
-    return textEffect(found, new SourcedValues({ scripts: this, folders }, depth, invocations));
+    const values = new SourcedValues({ scripts: this, folders }, depth, invocations);
+    const functions = new Map([...values.functions, ...sourcedFunctions(found, values.functions)]);
+    return { ...textEffect(found, values), functions };
   }
 }

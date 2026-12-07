@@ -29,7 +29,7 @@ import {
   SIMPLE_GIT_HOOKS_FILES,
   TASKFILE_NAMES,
 } from "./project-file-names.js";
-import { outsideVariablesOf } from "./yaml-file-reach.js";
+import { envFilesOf, outsideVariablesOf } from "./yaml-file-reach.js";
 
 /**
  * The commands of a JSON config at the paths of `patterns`; a script that calls scripts across
@@ -78,6 +78,7 @@ export const COMMAND_CONFIG_KINDS: readonly FileKind[] = [
           migrateYamlCommands(text, path, values, {
             ...TASKFILE,
             outsideVariables: outsideVariablesOf(context.yamlReach, path),
+            ...envFilesOf(context.yamlReach, path),
           }),
         ),
       ]),

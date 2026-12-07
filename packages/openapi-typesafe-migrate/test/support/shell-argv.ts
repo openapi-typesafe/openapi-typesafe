@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   FLAG_RENAMES,
   GENERATOR_COMMAND,
@@ -11,7 +11,8 @@ import {
 /**
  * A bash that runs scripts in a folder whose `npx` prints its arguments, so a test compares the
  * argv the generator gets before and after the migration. The folder holds `files` too: a file
- * that a script sources or reads.
+ * that a script sources or reads, in its own folder where the name has one; a file that starts
+ * with `#!` runs (a program the folder, which is PATH, gives).
  */
 
 const FIELD = "\u001f";
@@ -40,7 +41,13 @@ export function argvRunner(bash: string, files: Readonly<Record<string, string>>
   writeFileSync(env, `#!${bash}\nwhile [[ $1 == *=* ]]; do export "$1"; shift; done\nexec "$@"\n`);
   chmodSync(env, 0o755);
   for (const [name, text] of Object.entries(files)) {
+    if (name.includes("/")) {
+      mkdirSync(dirname(join(folder, name)), { recursive: true });
+    }
     writeFileSync(join(folder, name), text);
+    if (text.startsWith("#!")) {
+      chmodSync(join(folder, name), 0o755);
+    }
   }
   const run = (text: string, given: ShellRun = {}) => {
     const result = spawnSync(bash, ["-s", "--", ...(given.parameters ?? [])], {

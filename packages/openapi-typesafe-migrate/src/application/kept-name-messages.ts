@@ -1,4 +1,5 @@
 import type { UnseenValue } from "../domain/migration-findings.js";
+import type { SearchPathChange } from "../domain/shell-policy/search-path.js";
 import { flagRenames } from "./flag-step-messages.js";
 
 /** The text of a step that kept an old name in a command (CODING_PRINCIPLES 7.8). */
@@ -24,13 +25,25 @@ const UNSEEN_VALUE_NOTES: Readonly<Record<UnseenValue, string>> = {
 const UNSEEN_RENAME_NOTE =
   ", so the new generator could get one: rename the name together with the old flags it holds";
 const HELD_FLAG_EXAMPLE = " (such as -it to --immutable)";
+const SEARCH_PATH_NOTES: Readonly<Record<SearchPathChange, string>> = {
+  wrapper:
+    "was kept: a PATH change before it adds a project folder that holds a file of this name, " +
+    "so the shell runs that file, not the package: migrate the file and the command together",
+  open:
+    "was kept: a PATH change before it adds a folder the tool cannot read, which may hold a " +
+    "file of this name that the shell runs instead of the package: check it and migrate by hand",
+};
 
 /** Why an old name was kept, and the flags kept with it. */
 export function oldNameNote(step: {
   keptFlags?: readonly string[];
   blockedBy?: string;
   blockerValue?: UnseenValue;
+  searchPath?: SearchPathChange;
 }): string {
+  if (step.searchPath !== undefined) {
+    return SEARCH_PATH_NOTES[step.searchPath];
+  }
   if (step.blockedBy === undefined) {
     return `${OLD_NAME_IN_COMMAND_NOTE}${keptFlagsNote(step)}`;
   }

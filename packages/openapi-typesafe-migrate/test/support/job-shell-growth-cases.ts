@@ -39,7 +39,40 @@ const githubSteps = (size: number) =>
       items(size, (index) => `run: echo V${index}=x >> $GITHUB_ENV; ${USE}`, "      "),
   });
 
+const BARE_USE = "openapi-typescript a.yaml -it";
+
+/** One GitHub job whose steps each add a folder to `$GITHUB_PATH` and run a bare name. */
+const githubPathSteps = (size: number) =>
+  stepsOf({
+    ".github/workflows/a.yml":
+      "on: push\njobs:\n  a:\n    steps:\n" +
+      items(size, (index) => `run: echo "$PWD/d${index}" >> $GITHUB_PATH; ${BARE_USE}`, "      "),
+  });
+
+/** One GitLab job whose items each add to PATH and run a bare name. */
+const gitlabPathItems = (size: number) =>
+  stepsOf({
+    ".gitlab-ci.yml": `job:\n  script:\n${items(size, (index) => `export PATH="$PWD/d${index}:$PATH"; ${BARE_USE}`, "    ")}`,
+  });
+
+/** `size` Compose services that each read one env file of `size` lines. */
+const composeEnvFile = (size: number) => {
+  const services = Array.from(
+    { length: size },
+    (_, index) =>
+      `  s${index}:\n    image: node\n    env_file: app.env\n    command: sh -c '${USE.replace("$", () => "$$")}'\n`,
+  );
+  const lines = Array.from({ length: size }, (_, index) => `V${index}=x${index}\n`).join("");
+  return stepsOf({
+    "compose.yaml": `services:\n${services.join("")}`,
+    "app.env": `${lines}FLAGS=--alphabetize\n`,
+  });
+};
+
 export const JOB_SHELL_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
+  "GitHub steps that each add to $GITHUB_PATH": { base: 500, run: githubPathSteps },
+  "GitLab items that each add to PATH": { base: 500, run: gitlabPathItems },
+  "Compose services that share one large env file": { base: 250, run: composeEnvFile },
   "a GitLab job of many items": { base: 500, run: gitlabJob },
   "GitLab jobs that run one default before_script": { base: 250, run: gitlabJobsOfDefault },
   "GitHub steps that each write $GITHUB_ENV": { base: 500, run: githubSteps },

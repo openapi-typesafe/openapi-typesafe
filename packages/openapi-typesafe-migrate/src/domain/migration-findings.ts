@@ -21,10 +21,7 @@ export interface WrittenPiece {
 }
 
 /** A word as written and the word it would become. */
-export interface WordRename {
-  readonly from: string;
-  readonly to: string;
-}
+export type WordRename = { readonly from: string; readonly to: string };
 
 /**
  * Why the program of a container is not known: the image's own program runs its arguments, or
@@ -91,8 +88,8 @@ export type Change =
   | { readonly kind: "declaration-removed"; readonly line: number; readonly name: string };
 
 /**
- * An old package name the tool does not migrate: in a command (with `keptFlags`, the old flags
- * after it kept with it, so the old program gets no new flag), or in an ignored file.
+ * An old package name the tool does not migrate: in a command (`keptFlags`: the old flags kept
+ * with it; `searchPath`: a PATH change before it, search-path.ts), or in an ignored file.
  */
 type OldNameStepKind = "old-name-in-command" | "ignored-file-names-package";
 
@@ -169,6 +166,7 @@ export type ManualStep =
       readonly blockedBy?: string;
       /** Why `blockedBy` may hold old flags, when it is a value the tool cannot see. */
       readonly blockerValue?: UnseenValue;
+      readonly searchPath?: "wrapper" | "open";
     }
   /** An old flag of the generator whose characters quotes split where it is written. */
   | {

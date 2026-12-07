@@ -5,7 +5,14 @@ import { type CommandScope, parentOf } from "../shell-invocations/command-scopes
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import { type LeftName, PriorNames, type PriorShell } from "./prior-names.js";
-import { changesFolder, sourcedCandidates, sourcedPathWord } from "./source-paths.js";
+import type { ProgramFolders } from "./search-path.js";
+import {
+  changesFolder,
+  isSourceCommand,
+  sourcedCandidates,
+  sourcedPathWord,
+} from "./source-paths.js";
+import type { FunctionNames, FunctionTable } from "./sourced-functions.js";
 import { TextValues } from "./text-values.js";
 import type {
   EndEvent,
@@ -35,6 +42,8 @@ export type TextEffect = ReadonlyMap<string, LeftName> | undefined;
 export interface Summary {
   readonly effect: TextEffect;
   readonly isCut: boolean;
+  /** The functions the file defines, its sourced files' too (sourced-functions.ts). */
+  readonly functions?: FunctionTable;
 }
 
 export const OPEN: Summary = { effect: undefined, isCut: false };
@@ -49,6 +58,8 @@ export interface SourceFiles {
 export interface SourceSite {
   readonly scripts: SourceFiles;
   readonly folders: readonly string[];
+  /** The project's files the shell may run for the generator's name (search-path.ts). */
+  readonly programs?: ProgramFolders;
 }
 
 /**
@@ -130,6 +141,8 @@ export class SourcedValues {
   private next = OUTSIDE_VALUE - 1;
   private readonly site: SourceSite | undefined;
   private readonly depth: number;
+  /** The functions that the text's sources define, by name. */
+  readonly functions: ReadonlyMap<string, FunctionNames>;
   /** Whether the shell keeps its folder, so a relative path names one file. */
   private readonly isFolderKept: boolean;
 
@@ -143,10 +156,30 @@ export class SourcedValues {
     this.depth = depth;
     this.isFolderKept = prior?.isFolderChanged !== true && !invocations.some(changesFolder);
     this.startEvents = this.priorEvents(prior, rootScope(invocations));
+    this.functions = this.sourcedFunctions(invocations);
   }
 
-  /** The events of a source of a file the tool reads, or undefined for any other command. */
+  /**
+   * The events of a source of a file the tool reads, and of a call of a function such a file
+   * defines; undefined for any other command.
+   */
   readonly eventsAt = (invocation: Invocation): VariableEvent[] | undefined => {
+    if (!isSourceCommand(invocation.words)) {
+      return this.callEvents(invocation);
+    }
+    const summary = this.summaryAt(invocation);
+    if (summary?.effect === undefined) {
+      return undefined;
+    }
+    const { words, scope, isOnEveryPath } = invocation;
+    const names = summary.effect;
+    const effect = this.effectOf(names, () => names.keys());
+    const at = words[0]?.start ?? 0;
+    return [{ kind: "sourced", at, scope, isSure: isOnEveryPath, effect }];
+  };
+
+  /** What the file a source reads leaves, or undefined for a path that names no one file. */
+  private summaryAt(invocation: Invocation): Summary | undefined {
     const { site } = this;
     const word = sourcedPathWord(invocation.words);
     const candidates = word && site && sourcedCandidates(word, site.folders);
@@ -156,15 +189,39 @@ export class SourcedValues {
     }
     const summary = site.scripts.summaryOf(path, site.folders, this.depth + 1);
     this.isCut ||= summary.isCut;
-    if (summary.effect === undefined) {
+    return summary;
+  }
+
+  /**
+   * The functions that the text's sources define, wherever a call stands: a name two files
+   * define differently may set any name.
+   */
+  private sourcedFunctions(invocations: readonly Invocation[]): Map<string, FunctionNames> {
+    const functions = new Map<string, FunctionNames>();
+    for (const invocation of invocations.filter(({ words }) => isSourceCommand(words))) {
+      for (const [name, names] of this.summaryAt(invocation)?.functions ?? []) {
+        const isOther = functions.has(name) && functions.get(name) !== names;
+        functions.set(name, isOther ? undefined : names);
+      }
+    }
+    return functions;
+  }
+
+  /** The events of a call of a sourced file's function: the names its body may set. */
+  private callEvents(invocation: Invocation): VariableEvent[] | undefined {
+    const { words, scope } = invocation;
+    const callee = words[commandRoles(words).program ?? -1]?.value;
+    if (callee === undefined || !this.functions.has(callee)) {
       return undefined;
     }
-    const { words, scope, isOnEveryPath } = invocation;
-    const names = summary.effect;
-    const effect = this.effectOf(names, () => names.keys());
+    const names = this.functions.get(callee);
     const at = words[0]?.start ?? 0;
-    return [{ kind: "sourced", at, scope, isSure: isOnEveryPath, effect }];
-  };
+    if (names === undefined) {
+      return [{ kind: "source", at, scope }];
+    }
+    const effect = this.effectOf(names, () => names.keys());
+    return [{ kind: "sourced", at, scope, isSure: invocation.isOnEveryPath, effect }];
+  }
 
   /** What the earlier texts leave, at the start of the text's own scope. */
   private priorEvents(prior: PriorShell | undefined, scope: CommandScope | undefined) {

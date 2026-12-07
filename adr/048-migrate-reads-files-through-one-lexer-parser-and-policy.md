@@ -800,8 +800,8 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   script. Each file's effect is kept per folder list, so N sources of one file read it once.
   Stays open, as before: a missing or unreadable file, a path with an expansion, a glob or no
   `/` (bash looks for it on `PATH`), a path outside the project, a source with arguments or
-  assignments before it, a source after a `cd` of the script's shell, and a file that defines a
-  function, runs `cd`, `return`, `exit`, `exec` or a declaration builtin, or sources what the
+  assignments before it, a source after a `cd` of the script's shell, and a file that runs
+  `cd`, `return`, `exit`, `exec` or a declaration builtin at its top level, or sources what the
   tool does not read. A file sourced again while it is read is a cycle: open. Sources are read
   16 deep: a chain then costs at most 16 times its length; deeper is open. Only shell script
   files read sourced files: in package.json scripts, CI steps and recipes the current folder is
@@ -812,9 +812,12 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   `eventsOfName`), so N sources of a file of M names cost N + M, not N × M (review round 7:
   8,000 sources of a file of 8,000 names ran out of memory). A value that is one other name the
   file sets (`FLAGS=${BASE}`) is read through the file's own reach, 16 deep; one the file does
-  not set is open. A file that defines a function stays open: the function-call rule is not
-  applied across a source yet, so a call in the script after it does not see the file's later
-  sets (safe: a step, not a wrong rename).
+  not set is open. A function a sourced file defines is part of the file's summary: its body's
+  sets, as the function-call rule reads them (`sourced-functions.ts`), so a call in the script
+  after the source applies them; a body that sets a name with a value the tool cannot read,
+  reads it, changes the folder, sources a file or calls itself makes the call open. A `local`
+  name stays in the body. A function's own body is still read with unknown callers, so a body
+  in the sourced file that uses a flag a caller sets stays a step.
 - **Shells that CI values share (seventh review):** the items of a GitLab job's
   `before_script` and `script` run in one shell, and `after_script` in another
   (`gitlab-job-shells.ts`). Each item is read on its own, with what the items before it leave at
@@ -830,16 +833,37 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   any name. Those names may stand beside the step's own `env`, so a name may have either value.
   Each item adds only the names it sets as a layer over the earlier ones (`prior-names.ts`), so a
   job of N items costs N layers, not N copies. A value two shells run (an alias, a `!reference`)
-  is read once: where its shells leave different things, it starts open. Not modelled, as in
-  scripts: a `PATH` change (`$GITHUB_PATH`, `export PATH=…`), which may change which program
-  runs; the renamed program name is still the package's bin.
+  is read once: where its shells leave different things, it starts open. A folder written to
+  `$GITHUB_PATH` comes first in PATH in the later steps; it is read by the PATH rule below.
+- **A bare generator name after a PATH change (eighth review):** `openapi-typescript …` without
+  a runner is found through PATH (`search-path.ts`, in the program rule of
+  `script-findings.ts`). The PATH that reaches it is read with the one reach machinery: the
+  command's `PATH=…` prefix (or `env PATH=…`), the text's own sets, a sourced file's sets, the
+  earlier items of a CI job, `$GITHUB_PATH`, a GitLab `variables` or Dockerfile `ENV` value.
+  An added folder that the project holds with a file `openapi-typescript` (`.cmd`, `.ps1`)
+  makes the name run that file, a wrapper the migration does not rename: a step. An added folder
+  the tool cannot read (an unknown expansion, an absolute folder that is not the system's, any
+  project folder where the project's files are not given) is a step too. `node_modules/.bin`,
+  `$HOME`, system folders and folders out of the project change nothing; neither does a
+  runner (`npx`, `pnpm exec`, `yarn`), which finds the package itself. Every shell-level
+  PATH set of a text counts, also one after the use (an over-approximation: a step, never a
+  wrong rename); a prefix of another command does not. A set whose value expands the name
+  itself (`PATH=./bin:$PATH`, `FLAGS="$FLAGS -x"`) keeps the value before it, as an append
+  does (`variable-events.ts`), so the folders that earlier texts, sourced files and CI items
+  added still reach the use. The rule reads a name written as the program; a name a variable
+  holds (`GEN=openapi-typescript`, `$GEN …`) is renamed where it is set, by the variable rules,
+  which do not read PATH.
 - **A rename inside a variable's value:** a rename in a command that a variable holds
   (`GEN_CMD="npx openapi-typescript …"` in a `.env` migrated as a script) rewrites that value's
   text; the report says so (`… (value of GEN_CMD rewritten)`), as nothing may run the value.
 - **Compose `env_file` and `$$NAME`:** Compose passes `$$FLAGS` to the container as `$FLAGS`;
   the container's shell, where one runs the command, reads it from the environment that
-  `env_file` and `environment` give. The tool does not read `env_file` files yet, so such a name
-  stays open there (a step), as a Docker `ENV` from a file the tool does not read is.
+  `env_file` and `environment` give (`compose-env-files.ts`). The plan reads each service's
+  env files (a string, a list, `path` items) from the Compose file's folder, an ignored one
+  too; their `NAME=value` lines are sets at the start of the service's command values, as a
+  Dockerfile `ENV` is for a `RUN`, under the service's own `environment`, which wins. A plain
+  or quoted value is known; one with `$` or `\` (Compose interpolates it), a line that is not
+  `NAME=value`, and a file that is missing or out of the project make the names open.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

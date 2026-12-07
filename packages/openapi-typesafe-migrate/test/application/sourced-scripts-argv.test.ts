@@ -28,6 +28,13 @@ const FILES: Readonly<Record<string, string>> = {
   "expand.env": `BASE=--alphabetize\nFLAGS=$\{BASE}\n`,
   "expand-old.env": 'BASE=-it\nFLAGS="$BASE"\n',
   "expand-open.env": `FLAGS=$\{BASE}\n`,
+  "func-new.env": "set_flags() { FLAGS=--alphabetize; }\n",
+  "func-other.env": "set_other() { OTHER=-it; }\n",
+  "func-local.env": "set_flags() { local FLAGS=-it; }\n",
+  "func-open.env": "set_flags() { FLAGS=$EXTRA; }\n",
+  "func-read.env": "set_flags() { read -r FLAGS < flag.txt; }\n",
+  "func-chain.env": ". ./func-open.env\nload() { set_flags; }\n",
+  "func-maybe.env": 'set_flags() { [ -n "$X" ] && FLAGS=--alphabetize; }\n',
 };
 const USE = "npx openapi-typescript a.yaml $FLAGS";
 
@@ -49,6 +56,22 @@ interface SourceCase {
 }
 
 const KNOWN: readonly SourceCase[] = [
+  {
+    name: "a sourced function that sets a new flag over a known one",
+    text: `FLAGS=--alphabetize\n. ./func-new.env\nset_flags\n${USE} -it\n`,
+  },
+  {
+    name: "a sourced function that sets a new flag over an old one",
+    text: `. ./old.env\n. ./func-new.env\nset_flags\n${USE} -it\n`,
+  },
+  {
+    name: "a sourced function that sets another name",
+    text: `. ./.env\n. ./func-other.env\nset_other\n${USE} -it\n`,
+  },
+  {
+    name: "a sourced function that sets the name locally",
+    text: `. ./.env\n. ./func-local.env\nset_flags\n${USE} -it\n`,
+  },
   { name: "a .env under set -a", text: `set -a; . ./.env; set +a\n${USE} -it\n` },
   { name: "source of an exporting file", text: `source ./quoted.env\n${USE} -it\n` },
   { name: "a source over a set before it", text: `FLAGS=-it\n. ./.env\n${USE} -it\n` },
@@ -71,7 +94,32 @@ const KNOWN: readonly SourceCase[] = [
   },
 ];
 
+const OUTSIDE = { environment: { EXTRA: "-it" } };
+
 const OPEN: readonly SourceCase[] = [
+  {
+    name: "a sourced function that sets the flag from outside",
+    text: `. ./.env\n. ./func-open.env\nset_flags\n${USE}\n`,
+    run: OUTSIDE,
+  },
+  {
+    name: "a sourced function that sets the flag on one path only",
+    text: `. ./old.env\n. ./func-maybe.env\nset_flags\n${USE}\n`,
+  },
+  {
+    name: "a sourced function that reads the flag",
+    text: `. ./.env\n. ./func-read.env\nset_flags\n${USE}\n`,
+  },
+  {
+    name: "a sourced function called in a function",
+    text: `. ./.env\n. ./func-open.env\nrun() { set_flags; }\nrun\n${USE}\n`,
+    run: OUTSIDE,
+  },
+  {
+    name: "a function of a sourced file that calls one it sources",
+    text: `. ./.env\n. ./func-chain.env\nload\n${USE}\n`,
+    run: OUTSIDE,
+  },
   { name: "a file that sets an old flag", text: `. ./old.env\n${USE}\n` },
   { name: "a file that sets the flag maybe", text: `. ./maybe.env\n${USE}\n` },
   { name: "a file that reads the name", text: `. ./read.env\n${USE}\n` },

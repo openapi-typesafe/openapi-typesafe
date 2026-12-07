@@ -68,7 +68,33 @@ const scriptsOfLargeFile = (size: number) =>
     { ".env": namesFile(size) },
   );
 
+/** A bare generator name, which PATH finds (search-path.ts). */
+const BARE_USE = "openapi-typescript a.yaml -it";
+
+/** One script whose PATH sets each add a folder before a bare generator name. */
+const pathSets = (size: number) =>
+  stepsOf({
+    "gen.sh": numbered(size, (index) => `export PATH="$PWD/d${index}:$PATH"\n${BARE_USE}`),
+  });
+
+/** One script that sources a file adding to PATH `size` times, each before a bare name. */
+const pathSources = (size: number) =>
+  stepsOf(
+    { "gen.sh": numbered(size, () => `. ./path.env\n${BARE_USE}`) },
+    { "path.env": "PATH=./bin:$PATH\nPATH=./tools:$PATH\n" },
+  );
+
+/** One script that calls a sourced file's function `size` times, each before a use. */
+const sourcedFunctionCalls = (size: number) =>
+  stepsOf(
+    { "gen.sh": `. ./f.env\n${numbered(size, () => `set_flags\n${USE}`)}` },
+    { "f.env": `set_flags() {\n${SHARED_ENV}}\n` },
+  );
+
 export const SOURCE_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
+  "PATH sets each before a bare generator name": { base: 500, run: pathSets },
+  "sources of a file that adds to PATH": { base: 500, run: pathSources },
+  "calls of a sourced file's function": { base: 500, run: sourcedFunctionCalls },
   "sources of one large file in one script": { base: 500, run: sourcesOfLargeFile },
   "scripts that each source one large file": { base: 250, run: scriptsOfLargeFile },
   "sources of one file in one script": { base: 500, run: sourcesOfOneFile },

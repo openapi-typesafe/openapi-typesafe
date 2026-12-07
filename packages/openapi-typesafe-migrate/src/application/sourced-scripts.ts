@@ -1,3 +1,5 @@
+import { GENERATOR_COMMAND } from "../domain/package-names.js";
+import type { ProgramFolders } from "../domain/shell-policy/search-path.js";
 import {
   runFolders,
   sourcedCandidates,
@@ -29,6 +31,8 @@ export interface ProjectSourcedScripts {
   siteOf(path: string): SourceSite | undefined;
   /** The listed files that a script sources. */
   readonly sourcedFiles: ReadonlySet<string>;
+  /** The project's files the shell may run for the generator's name; unknown without. */
+  readonly programs?: ProgramFolders;
 }
 
 /** No sourced file read: each source stays code the tool does not read. */
@@ -123,6 +127,15 @@ async function readSourcedFiles(scripts: readonly string[], context: ReadContext
   return sourced;
 }
 
+/** The names of the generator a shell runs from a folder: its bin, and the Windows wrappers. */
+const GENERATOR_FILES = [GENERATOR_COMMAND, `${GENERATOR_COMMAND}.cmd`, `${GENERATOR_COMMAND}.ps1`];
+
+/** The project's listed files that the shell may run for the generator's name. */
+export const programFolders = (listed: ReadonlySet<string>): ProgramFolders => ({
+  holdsGenerator: (folder) =>
+    GENERATOR_FILES.some((name) => listed.has(folder === "" ? name : `${folder}/${name}`)),
+});
+
 /** The files that the shell scripts of `paths` source, read through `context`. */
 export async function planSourcedScripts(
   paths: readonly string[],
@@ -132,8 +145,10 @@ export async function planSourcedScripts(
   await readPaths(scripts, context);
   const sourcedFiles = await readSourcedFiles(scripts, context);
   const shared = new SourcedScripts((path) => readOf(path, context));
+  const programs = programFolders(context.project);
   return {
-    siteOf: (path) => ({ scripts: shared, folders: runFolders(path) }),
+    siteOf: (path) => ({ scripts: shared, folders: runFolders(path), programs }),
     sourcedFiles,
+    programs,
   };
 }
