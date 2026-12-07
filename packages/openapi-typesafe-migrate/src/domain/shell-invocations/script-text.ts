@@ -1,3 +1,4 @@
+import { ansiCPieces } from "../shell-lexer/ansi-c.js";
 import type { HolePart, LexedWord, WordPart } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import {
@@ -120,17 +121,42 @@ function copyHole(expanding: ExpandingText, span: Span): void {
 }
 
 /**
- * Copies a span as written with the holes that make or just fill in it: the body of single
- * quotes, or an array list.
+ * Copies a span of the body of `$'…'` as bash decodes it: each character an escape writes is
+ * placed at the escape, so a rename that would touch it is a step (source-map.ts `write`).
  */
-function copyWithHoles(expanding: ExpandingText, span: Span, holes: readonly HolePart[]): void {
+function copyDecoded(builder: DerivedTextBuilder, source: string, span: Span): void {
+  for (const piece of ansiCPieces(source, span.start, span.end)) {
+    if (piece.kind === "copy") {
+      builder.copy(piece.start, piece.end);
+    } else {
+      for (const char of piece.text) {
+        builder.write(char, piece.at, piece.width);
+      }
+    }
+  }
+}
+
+/**
+ * Copies a span as written with the holes that make or just fill in it: the body of single
+ * quotes, or an array list. The body of `$'…'` is decoded (`isAnsiC`).
+ */
+function copyWithHoles(
+  expanding: ExpandingText,
+  span: Span,
+  holes: readonly HolePart[],
+  ansiC?: string,
+): void {
+  const copy = (start: number, end: number): void =>
+    ansiC === undefined
+      ? expanding.builder.copy(start, end)
+      : copyDecoded(expanding.builder, ansiC, { start, end });
   let copied = span.start;
   for (const hole of holes) {
-    expanding.builder.copy(copied, hole.span.start);
+    copy(copied, hole.span.start);
     copyHole(expanding, hole.span);
     copied = hole.span.end;
   }
-  expanding.builder.copy(copied, span.end);
+  copy(copied, span.end);
 }
 
 /** Copies parts as the shell reads them after expansion and quote removal. */
@@ -141,7 +167,7 @@ function copyUnquoted(expanding: ExpandingText, text: string, parts: readonly Wo
     } else if (part.kind === "escape") {
       copyEscape(expanding.builder, text, part.span);
     } else if (part.kind === "single-quoted") {
-      copyWithHoles(expanding, part.body, part.holes);
+      copyWithHoles(expanding, part.body, part.holes, part.isAnsiC ? text : undefined);
     } else if (part.kind === "double-quoted") {
       copyUnquoted(expanding, text, part.parts);
     } else if (part.kind === "array-list") {
@@ -245,7 +271,10 @@ export function bridgedWord(script: ScriptText, word: LexedWord): ShellWord {
   const { span } = word;
   const raw = script.text.slice(span.start, span.end);
   const value = unquotedParts(script.text, word.parts, span.start).text;
-  const placed = script.isNamedInPlace ? placeOf(script, span) : sourceSpan(script.map, span);
+  // A word with a decoded character (`$'\x2dit'`) is longer in the Source: not written there.
+  const copied = sourceSpan(script.map, span);
+  const isCopied = copied !== undefined && spanLength(copied) === spanLength(span);
+  const placed = script.isNamedInPlace ? placeOf(script, span) : isCopied ? copied : undefined;
   if (placed !== undefined) {
     return { start: placed.start, end: placed.end, value, raw };
   }

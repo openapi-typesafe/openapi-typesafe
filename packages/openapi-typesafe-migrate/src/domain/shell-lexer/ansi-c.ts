@@ -78,6 +78,39 @@ function escapeAt(body: string, at: number): { readonly text: string; readonly n
   return { text: `\\${letter}`, next: at + 1 + letter.length };
 }
 
+/**
+ * A piece of the body of `$'…'` as bash reads it: Source text that stays as written, or the
+ * text that one escape writes, at the escape's place and width in the Source.
+ */
+export type AnsiCPiece =
+  | { readonly kind: "copy"; readonly start: number; readonly end: number }
+  | { readonly kind: "write"; readonly text: string; readonly at: number; readonly width: number };
+
+/**
+ * The body of `$'…'` in `source` from `start` to `end` as pieces, up to a NUL, which ends
+ * the text. An escape bash does not know stays as written.
+ */
+export function ansiCPieces(source: string, start: number, end: number): AnsiCPiece[] {
+  const body = source.slice(start, end);
+  const pieces: AnsiCPiece[] = [];
+  let copied = 0;
+  for (let at = body.indexOf("\\"); at !== -1; ) {
+    const { text, next } = escapeAt(body, at);
+    if (text === NUL) {
+      pieces.push({ kind: "copy", start: start + copied, end: start + at });
+      return pieces;
+    }
+    if (text !== body.slice(at, next)) {
+      pieces.push({ kind: "copy", start: start + copied, end: start + at });
+      pieces.push({ kind: "write", text, at: start + at, width: next - at });
+      copied = next;
+    }
+    at = body.indexOf("\\", next);
+  }
+  pieces.push({ kind: "copy", start: start + copied, end });
+  return pieces;
+}
+
 /** The text bash makes of the body of `$'…'`. */
 export function decodeAnsiC(body: string): string {
   let decoded = "";

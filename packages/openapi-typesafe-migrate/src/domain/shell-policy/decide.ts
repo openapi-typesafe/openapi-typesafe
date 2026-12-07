@@ -5,7 +5,7 @@ import type { ScriptText } from "../shell-invocations/script-text.js";
 import type { LexedWord } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { type SourceMap, sourceEnd, sourceOffset, sourceSpan } from "../source/source-map.js";
-import type { Span } from "../source/span.js";
+import { type Span, spanLength } from "../source/span.js";
 import {
   blankSeparated,
   braceAlternatives,
@@ -69,7 +69,9 @@ function renameAtEnd(policy: PolicyWord, suffix: string): Decision | undefined {
   // the character, cmd.exe as a folder separator (windows-program-suffix.test.ts).
   const start = lexed.span.start + at;
   const span = sourceSpan(script.map, { start, end: start + GENERATOR_COMMAND.length });
-  return span === undefined ? undefined : { kind: "rename", span };
+  // A name with a decoded character (`openapi-\x74ypescript` in `$'…'`) is not written there.
+  const isAsWritten = span !== undefined && spanLength(span) === GENERATOR_COMMAND.length;
+  return isAsWritten ? { kind: "rename", span } : undefined;
 }
 
 /** A program given by a path without expansions in its name (`node_modules/.bin/…`). */
