@@ -1,4 +1,5 @@
 import type { DocumentString, DocumentValue } from "./config-documents.js";
+import type { ReadScript } from "./github-env-scripts.js";
 import type { JobShells, ValuePriors } from "./job-shells.js";
 import type { ProgramFolders } from "./shell-policy/search-path.js";
 import type { SourcedRead } from "./shell-policy/sourced-scripts.js";
@@ -12,6 +13,8 @@ export interface ShellSources {
   readonly envFiles?: ReadonlyMap<string, SourcedRead>;
   /** The project's files the shell may run for the generator's name (search-path.ts). */
   readonly programs?: ProgramFolders | undefined;
+  /** The project's scripts, which a CI step may run (github-env-scripts.ts). */
+  readonly readScript?: ReadScript | undefined;
 }
 
 /** What the shells of the command values share. */
@@ -26,7 +29,7 @@ const NO_PRIORS: ValuePriors = new Map();
 /** What the shells of the command values of a file share, read from its text. */
 export function valueShells(
   values: readonly DocumentValue[],
-  { jobShells, envFiles, programs }: ShellSources,
+  { jobShells, envFiles, programs, readScript }: ShellSources,
   { text, references }: { text: string; references?: VariableReferences | undefined },
 ): ValueShells {
   const shellTextOf = (value: DocumentString) => {
@@ -34,5 +37,6 @@ export function valueShells(
     return { text: script.text, holes: script.holes.map((hole) => hole.span) };
   };
   const readFile = (written: string) => envFiles?.get(written);
-  return { priors: jobShells?.priorsOf(values, shellTextOf, readFile) ?? NO_PRIORS, programs };
+  const priors = jobShells?.priorsOf(values, shellTextOf, readFile, readScript);
+  return { priors: priors ?? NO_PRIORS, programs };
 }

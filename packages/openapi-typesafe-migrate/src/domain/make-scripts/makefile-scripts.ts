@@ -82,6 +82,15 @@ function spanInMake(make: PlacedMakeText, span: Span): Span | undefined {
  * is told from the shell's `$(…)` (written `$$(…)`) only there, and in the text eval reads the
  * file's `$$(GEN)` is the reference `$(GEN)`. `map` maps the run that holds the word.
  */
+const SHELL_USE_RE = /^\$[A-Za-z_][A-Za-z0-9_]*$/;
+
+/**
+ * A use the shell policy places itself, of no width in the Source (the `$PATH` a program finds,
+ * search-path.ts), as a recipe writes it: `$$PATH`, which reads what make gives the shell.
+ */
+const placedShellUse = (word: ShellWord): string =>
+  SHELL_USE_RE.test(word.raw) ? `$${word.raw}` : "";
+
 export function placedVariables(
   words: MakeWordVariables,
   map: SourceMap,
@@ -98,7 +107,7 @@ export function placedVariables(
       inMake === undefined
         ? make.joined.slice(span.start, span.end)
         : make.text.slice(inMake.start, inMake.end);
-    return { text, offset: span.start };
+    return { text: text === "" ? placedShellUse(word) : text, offset: span.start };
   };
   return {
     programAt: (word) => {

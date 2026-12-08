@@ -10,7 +10,7 @@ import { composeIncludeFindings } from "./compose-includes.js";
 import { type ComposeReading, composeServices } from "./compose-services.js";
 import { type DocumentString, type DocumentValue, isDocumentString } from "./config-documents.js";
 import { containerCommand, entrypointArgumentFindings } from "./entrypoint-arguments.js";
-import { encodedWord, joinedCharacters } from "./exec-form-scripts.js";
+import { encodedWord, filledWord, joinedCharacters } from "./exec-form-scripts.js";
 import { type FileVariables, NO_VARIABLES } from "./file-variables.js";
 import { inlineCode } from "./inline-code.js";
 import type { ContainerUnknown } from "./migration-findings.js";
@@ -19,6 +19,7 @@ import { type PlaceReading, sharedPlaceFindings } from "./shared-container-place
 import { sharedReadings } from "./shared-container-readings.js";
 import { embeddedFindings } from "./shell-policy/embedded-findings.js";
 import { ownParsedCommands } from "./shell-policy/parsed-commands.js";
+import type { PriorShell } from "./shell-policy/prior-names.js";
 import { shellScript } from "./shell-scripts.js";
 import type { ShellWord } from "./shell-word-parts.js";
 import { type PlacedCharacters, placedScript, sliceCharacters } from "./source/embedded-script.js";
@@ -59,6 +60,13 @@ interface ContainerWord extends ShellWord {
 export interface ContainerTexts {
   readonly characters: (value: DocumentString) => PlacedCharacters;
   readonly variablesAt: (value: DocumentString) => FileVariables;
+  /**
+   * What the shell of a command of these values has at its start: a Compose `env_file`
+   * (compose-env-files.ts), and the values Compose fills its references with.
+   */
+  readonly priorAt?: (values: readonly DocumentString[]) => PriorShell | undefined;
+  /** Whether an exec-form item is one reference its tool fills (compose-interpolation.ts). */
+  readonly isFilled?: (value: DocumentString) => boolean;
 }
 
 /**
@@ -160,7 +168,10 @@ interface ContainerReading extends PlaceReading {
  */
 function wordCharacters(word: ContainerWord, texts: ContainerTexts): PlacedCharacters {
   if (word.item !== undefined) {
-    return encodedWord(texts.characters(word.item), word.item.content.start);
+    const characters = texts.characters(word.item);
+    return texts.isFilled?.(word.item) === true
+      ? filledWord(characters)
+      : encodedWord(characters, word.item.content.start);
   }
   if (word.scalar === undefined) {
     const at = Array.from(word.raw, () => word.start);
@@ -196,7 +207,10 @@ function commandFindings(
 ): Finding[] {
   const reads = commands.map((words) => {
     const characters = joinedCharacters(words.map((word) => wordCharacters(word, texts)));
-    return { script: placedScript(text, characters, "whole"), variables };
+    const values = words.flatMap((word) => word.item ?? word.scalar ?? []);
+    const prior = texts.priorAt?.([...new Set(values)]);
+    const script = placedScript(text, characters, "whole");
+    return prior === undefined ? { script, variables } : { script, variables, prior };
   });
   return embeddedFindings(text, reads, locate);
 }

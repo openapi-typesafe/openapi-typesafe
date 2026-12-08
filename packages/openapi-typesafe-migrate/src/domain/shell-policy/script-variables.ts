@@ -1,10 +1,12 @@
-import type { FileVariables } from "../file-variables.js";
+import { type FileVariables, NO_VARIABLES } from "../file-variables.js";
 import type { FoundInvocations } from "../shell-invocations/invocation-finder.js";
 import {
   withShellAssignments,
   withUnreadVariables,
   withWordExpansions,
 } from "../shell-variables.js";
+import type { Span } from "../source/span.js";
+import { withFilledWords } from "./filled-words.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import { type PriorShell, SourcedValues, type SourceSite } from "./shell-effects.js";
 import { variableReach } from "./variable-reach.js";
@@ -37,4 +39,21 @@ export function scriptVariables(
   const reach = { reaching, sourcedValues: sourced.values };
   const assigned = withShellAssignments(commands, file, reader, reach);
   return withUnreadVariables(withWordExpansions(assigned, reader));
+}
+
+/** What a text's variables are read with: its file's, its tool's holes, its shell's start. */
+export interface TextVariablesContext {
+  readonly variables?: FileVariables;
+  readonly filled?: FileVariables | undefined;
+  readonly holes?: readonly Span[];
+  readonly sourced?: SourceSite;
+  readonly prior?: PriorShell;
+}
+
+/** The variables at a text's commands: its shell's, and those its tool fills its holes with. */
+export function textVariables(read: ReadCommands, context: TextVariablesContext): FileVariables {
+  const surroundings = { site: context.sourced, prior: context.prior };
+  const shell = scriptVariables(read, context.variables ?? NO_VARIABLES, surroundings);
+  const { filled, holes = [] } = context;
+  return filled === undefined ? shell : withFilledWords(shell, withUnreadVariables(filled), holes);
 }

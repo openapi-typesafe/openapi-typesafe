@@ -6,19 +6,18 @@ import {
 } from "./command-migration.js";
 import { type CommandPathPattern, isCommandPath } from "./command-paths.js";
 import { healthCheckTests } from "./compose-healthchecks.js";
+import { ComposeInterpolation, isWholeReference } from "./compose-interpolation.js";
 import {
   type DocumentPlace,
   type DocumentString,
   type DocumentValue,
-  isAliasUse,
   isDocumentString,
   ownerKeyOf,
 } from "./config-documents.js";
 import type { FileVariables } from "./file-variables.js";
 import { NO_VARIABLES } from "./file-variables.js";
 import { unreadReferenceSteps } from "./gitlab-references.js";
-import { inputValues } from "./input-defaults.js";
-import { matrixVariables } from "./matrix-holes.js";
+import type { ValuePriors } from "./job-shells.js";
 import type { Change } from "./migration-findings.js";
 import { PACKAGE_RENAMES } from "./package-names.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
@@ -31,19 +30,13 @@ import { dataStringFindings } from "./yaml-data-strings.js";
 import { containerCommands, isContainerListItem } from "./yaml-entrypoints.js";
 import {
   type EnvironmentEntry,
-  environmentEntries,
   environmentItemSteps,
   isEnvironmentItemValue as isItemValue,
 } from "./yaml-environment-entries.js";
-import {
-  DEFAULT_YAML_FILE,
-  type VariableReferences,
-  type YamlCommandFile,
-} from "./yaml-environments.js";
-import { parameterDefaults } from "./yaml-parameters.js";
-import { scopedVariables, type VariableSources } from "./yaml-scoped-variables.js";
+import { DEFAULT_YAML_FILE, type VariableReferences } from "./yaml-environments.js";
 import { holeVariables, toolCharacters, yamlScript } from "./yaml-scripts.js";
 import { type ShellSources, type ValueShells, valueShells } from "./yaml-value-shells.js";
+import { type ValueVariablesReading, valueVariables } from "./yaml-value-variables.js";
 
 /**
  * YAML files are migrated only where they hold commands or package names, so the text of other
@@ -82,6 +75,8 @@ interface ValueContext {
   readonly locate: Locate;
   readonly variables?: FileVariables;
   readonly references?: VariableReferences;
+  /** The variables the file's tool fills its references with (a Compose `$FLAGS`). */
+  readonly filled?: FileVariables | undefined;
   /** The variables that values set (`env: GEN: …`): each runs where its variable is used. */
   readonly entries?: ReadonlyMap<DocumentString, EnvironmentEntry>;
 }
@@ -94,7 +89,11 @@ function valueReads(value: DocumentString, context: ValueContext): EmbeddedRead[
   const { script, literals } = yamlScript(context.text, value, context.references);
   const variables = holeVariables(context.variables ?? NO_VARIABLES, context.references);
   const holds = context.entries?.get(value)?.name;
-  return [{ script, variables, holds }, ...literals.map((read) => ({ script: read, variables }))];
+  const { filled } = context;
+  return [
+    { script, variables, holds, filled },
+    ...literals.map((read) => ({ script: read, variables, filled })),
+  ];
 }
 
 /** The findings of values read as shell text, each with its own context. */
@@ -176,30 +175,34 @@ const containerTexts = (
   text: string,
   references: Parameters<typeof toolCharacters>[2],
   variablesAt: (value: DocumentString) => FileVariables,
+  starts: ContainerStarts,
 ) => ({
   characters: (value: DocumentString) => toolCharacters(text, value, references),
   variablesAt: (value: DocumentString) => holeVariables(variablesAt(value), references),
+  priorAt: (values: readonly DocumentString[]) => {
+    const start = starts.priors.get(values[0]?.start ?? -1);
+    const texts = values.map((value) => value.value);
+    return starts.interpolation === undefined ? start : starts.interpolation.startOf(start, texts);
+  },
+  isFilled: (value: DocumentString) =>
+    starts.interpolation !== undefined && isWholeReference(value.value),
 });
+
+/** What a container's shell starts with: its file's priors, and what Compose fills. */
+interface ContainerStarts {
+  readonly priors: ValuePriors;
+  readonly interpolation: ComposeInterpolation | undefined;
+}
 
 /**
  * How a YAML file is read: its kind, and the variables that the other YAML files of the project
  * set to the generator, which reach the files they include (a Taskfile include, an Azure
  * template), so a reference to one there (`{{.GEN}}`, `$(gen)`) is read as `$GEN`.
  */
-export interface YamlFileReading extends YamlCommandFile, ShellSources {
-  readonly outsideVariables?: ReadonlySet<string>;
+export interface YamlFileReading extends ValueVariablesReading, ShellSources {
   /** The Compose services whose entrypoint or command another file of the folder sets. */
   readonly outsideServices?: ReadonlySet<string>;
 }
-
-const NO_NAMES: ReadonlySet<string> = new Set();
-
-/** The variables that reach each value: its maps, the parameter defaults, the job's matrix. */
-const variablesOf = (
-  values: readonly DocumentValue[],
-  reading: YamlFileReading,
-  sources: Omit<VariableSources, "withMatrix">,
-) => scopedVariables({ ...sources, withMatrix: matrixVariables(values, reading.jobMatrix) });
 
 /** The values the file runs as commands: those of its command keys, and Compose health checks. */
 const commandValuesOf = (
@@ -209,15 +212,6 @@ const commandValuesOf = (
   ...valuesOf(strings, reading.commandKeys),
   ...(reading.hasServices === true ? healthCheckTests(strings).shellValues : []),
 ];
-
-/** How the commands of a file name its variables: those its maps set, and those from outside. */
-function variableReferences(
-  entries: ReadonlyMap<DocumentString, EnvironmentEntry>,
-  { environment, parameters, outsideVariables = NO_NAMES }: YamlFileReading,
-): VariableReferences {
-  const names = new Set([...[...entries.values()].map((entry) => entry.name), ...outsideVariables]);
-  return { environment, names, parameters };
-}
 
 /** The steps of a file that no shell text gives: Kubernetes `env` items, unread references. */
 const placeSteps = (
@@ -249,13 +243,12 @@ export function migrateYamlCommands(
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
   const { shellOf, isWindowsShell } = commandShells(strings);
   const values = commandValuesOf(strings, reading).filter((value) => shellOf(value) === undefined);
-  const entries = environmentEntries(strings, reading.environment);
-  const defaults = parameterDefaults(strings, reading.parameters);
-  const references = variableReferences(entries, reading);
-  const inputs = inputValues(defaults);
-  const links = documentValues.filter(isAliasUse);
-  const variablesAt = variablesOf(documentValues, reading, { entries, links, inputs, references });
-  const texts = containerTexts(text, references, variablesAt);
+  const { entries, defaults, references, variablesAt } = valueVariables(documentValues, reading);
+  const shells = valueShells(documentValues, reading, { text, references });
+  const interpolation = reading.hasServices
+    ? new ComposeInterpolation(reading.envFiles)
+    : undefined;
+  const texts = containerTexts(text, references, variablesAt, { ...shells, interpolation });
   const containers = containerCommands({ text, texts, locate }, documentValues, reading);
   const isOwnCommand = (value: DocumentString): boolean =>
     !isContainerListItem(value) && !containers.commandStrings.has(value.start);
@@ -263,8 +256,8 @@ export function migrateYamlCommands(
   const isShellText = (value: DocumentString): boolean =>
     [commandValues, entries, defaults].some((found) => found.has(value));
   const shellValues = oncePerPlace(strings.filter(isShellText));
-  const shells = valueShells(documentValues, reading, { text, references });
-  const place = { text, locate, references, isWindowsShell, shells, entries };
+  const filled = interpolation?.variables();
+  const place = { text, locate, references, isWindowsShell, shells, entries, filled };
   const contextOf = (value: DocumentString) => ({ ...place, variables: variablesAt(value) });
   const isRead = (value: DocumentString) => isShellText(value) || isItemValue(value, entries);
   return appliedFindings(text, [

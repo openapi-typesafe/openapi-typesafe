@@ -17,6 +17,7 @@ import { writtenOffset } from "./word-places.js";
  */
 
 const QUOTE = "'";
+const DOUBLE_QUOTE = '"';
 const SEPARATOR = " ";
 const BACKSLASH = "\\";
 const LINE_FEED = "\n";
@@ -129,6 +130,20 @@ export function encodedWord(placed: PlacedCharacters, at: number): PlacedCharact
   return builder.build();
 }
 
+/**
+ * A value that one variable fills as a whole, in double quotes (`"$FLAGS"`): the shell reads it
+ * as the variable's value in one word, as an exec form gives a value that its tool fills.
+ */
+export function filledWord(placed: PlacedCharacters): PlacedCharacters {
+  const builder = new PlacedBuilder();
+  const first = placed.offsets[0] ?? 0;
+  const last = placed.ends.at(-1) ?? first;
+  builder.write(DOUBLE_QUOTE, first, first + 1);
+  builder.append(placed);
+  builder.write(DOUBLE_QUOTE, last - 1, last);
+  return builder.build();
+}
+
 /** Writes one word so that the shell reads its value as it is, each character at its place. */
 const writeWord = (builder: PlacedBuilder, word: ShellWord): void =>
   builder.append(encodedWord(valueCharacters(word), word.start));
@@ -182,7 +197,6 @@ export function joinedCharacters(parts: readonly PlacedCharacters[]): PlacedChar
 const SHELL_SPECIAL_RE = /[;|&<>()$`#*?[\]~!{}]/;
 /** What a shell expands inside double quotes, which a split without a shell keeps. */
 const DOUBLE_QUOTED_SPECIAL_RE = /[$`]/;
-const DOUBLE_QUOTE = '"';
 
 /** Where a split text is: outside quotes, or inside single or double ones. */
 type SplitState = "plain" | "single" | "double";

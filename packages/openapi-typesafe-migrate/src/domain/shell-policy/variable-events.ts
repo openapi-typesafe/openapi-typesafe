@@ -140,6 +140,20 @@ const isLocalDeclaration = (words: ShellCommand, program: number): boolean =>
   LOCAL_BUILTINS.has(words[program]?.value ?? "") &&
   !words.slice(program + 1).some((word) => GLOBAL_OPTION_RE.test(word.value));
 
+const NAME_CHARACTER_RE = /[A-Za-z0-9_]/;
+
+/** Whether a value's text expands a name (`$NAME`, `${NAME}`, `${NAME:-x}`), not a longer one. */
+function expandsName(raw: string, name: string): boolean {
+  for (const written of [`$${name}`, `\${${name}`]) {
+    for (let at = raw.indexOf(written); at >= 0; at = raw.indexOf(written, at + 1)) {
+      if (!NAME_CHARACTER_RE.test(raw[at + written.length] ?? "")) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
 /** The sets of a command that sets variables of its shell: `F=x`, `export F=x`. */
 function setEvents(invocation: Invocation, program: number | undefined): SetEvent[] {
   const { words, scope, isOnEveryPath } = invocation;
@@ -147,9 +161,10 @@ function setEvents(invocation: Invocation, program: number | undefined): SetEven
     return [];
   }
   const isLocal = program !== undefined && isLocalDeclaration(words, program);
-  // An append keeps the value before it, so it gives no whole value.
-  return shellAssignments(words).map(({ name, word, isAppend }) => {
-    const isSure = isOnEveryPath && !isAppend;
+  // An append keeps the value before it, so it gives no whole value; so does a set whose value
+  // expands the name itself (`PATH=./bin:$PATH`, `FLAGS="$FLAGS -x"`).
+  return shellAssignments(words).map(({ name, word, isAppend, head }) => {
+    const isSure = isOnEveryPath && !isAppend && !expandsName(word.raw.slice(head), name);
     return { kind: "set", name, at: word.start, scope, isSure, values: [word.start], isLocal };
   });
 }

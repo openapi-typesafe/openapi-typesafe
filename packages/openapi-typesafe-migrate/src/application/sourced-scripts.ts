@@ -16,6 +16,8 @@ import type { ShellWord } from "../domain/shell-word-parts.js";
 import { isPending, isUnknown, type ReadContext, readRound } from "./makefile-read-context.js";
 import { isShellScriptPath } from "./project-file-names.js";
 import { type SourcingGraph, sourcedFunctionCallers } from "./sourced-function-callers.js";
+import { sourcerExpansions } from "./sourcer-expansions.js";
+import type { CiCallers } from "./yaml-callers-reach.js";
 
 /**
  * The files that the project's shell scripts source (`. ./.env`), read before any file is
@@ -35,6 +37,8 @@ export interface ProjectSourcedScripts {
   readonly sourcedFiles: ReadonlySet<string>;
   /** The project's files the shell may run for the generator's name; unknown without. */
   readonly programs?: ProgramFolders;
+  /** A shell script of the project, by its path, as the plan read it; none without. */
+  readonly readScript?: (path: string) => SourcedRead | undefined;
 }
 
 /** No sourced file read: each source stays code the tool does not read. */
@@ -151,6 +155,7 @@ export const programFolders = (listed: ReadonlySet<string>): ProgramFolders => (
 export async function planSourcedScripts(
   paths: readonly string[],
   context: ReadContext,
+  ciCallers?: CiCallers,
 ): Promise<ProjectSourcedScripts> {
   const scripts = paths.filter(isShellScriptPath);
   await readPaths(scripts, context);
@@ -158,9 +163,15 @@ export async function planSourcedScripts(
   const sourcedFiles = await readSourcedFiles(scripts, context, levels);
   const shared = new SourcedScripts((path) => readOf(path, context));
   const programs = programFolders(context.project);
-  const plainSite = (path: string) => ({ scripts: shared, folders: runFolders(path), programs });
-  const graph = await sourcingGraph(sourcedFiles, levels, context);
-  const callers = sourcedFunctionCallers(sourcedFiles, graph, plainSite);
+  const ciFiles = await ciSourcedFiles(paths, context, ciCallers);
+  const isExpanded = sourcerExpansions({ scripts: levels.sourcers, ciFiles }, context.texts);
+  const plainSite = (path: string) => ({
+    ...{ scripts: shared, folders: runFolders(path), programs },
+    isUsedBySourcers: (name: string) => isExpanded(path, name),
+  });
+  const withCi = new Set([...sourcedFiles, ...ciFiles.keys()]);
+  const graph = await sourcingGraph(withCi, levels, context, ciCallers);
+  const callers = sourcedFunctionCallers(withCi, graph, plainSite);
   return {
     siteOf: (path) => {
       const known = callers.get(path);
@@ -168,7 +179,31 @@ export async function planSourcedScripts(
     },
     sourcedFiles,
     programs,
+    readScript: (path) => (isShellScriptPath(path) ? readOf(path, context) : undefined),
   };
+}
+
+/**
+ * The project's shell scripts that the commands of its YAML files source (`. ./lib.sh` in a CI
+ * step), read, each with those files: their functions' callers are read as those of the files
+ * scripts source.
+ */
+async function ciSourcedFiles(
+  paths: readonly string[],
+  context: ReadContext,
+  ciCallers: CiCallers | undefined,
+): Promise<Map<string, string[]>> {
+  const byScript = new Map<string, string[]>();
+  const files = ciCallers === undefined ? [] : paths.filter(ciCallers.isCiFile);
+  await readPaths(files, context);
+  for (const file of files) {
+    const named = ciCallers?.sourced(file, context.texts.get(file) ?? "") ?? [];
+    for (const path of named.filter((one) => context.project.has(one) && isShellScriptPath(one))) {
+      byScript.set(path, [...(byScript.get(path) ?? []), file]);
+    }
+  }
+  await readPaths([...byScript.keys()], context);
+  return new Map([...byScript].filter(([path]) => context.texts.has(path)));
 }
 
 /**
@@ -179,6 +214,7 @@ async function sourcingGraph(
   sourced: ReadonlySet<string>,
   levels: SourcedLevels,
   context: ReadContext,
+  ciCallers: CiCallers | undefined,
 ): Promise<SourcingGraph> {
   const isNeeded = [...sourced].some((path) => definesFunction(context.texts.get(path) ?? ""));
   if (isNeeded) {
@@ -186,8 +222,13 @@ async function sourcingGraph(
   }
   const { texts } = context;
   let index: SegmentIndex | undefined;
+  const textOf = (file: string) => texts.get(file);
   return {
     texts,
+    ciCallers: (file, segment) => {
+      const text = textOf(file);
+      return text === undefined ? undefined : ciCallers?.callers(file, text, segment);
+    },
     sourcersOf: (path) => levels.sourcers.get(path) ?? new Set(),
     namingFiles: (segment) => {
       index ??= segmentIndex([...context.project], texts);

@@ -13,6 +13,7 @@ import {
   type ShellAssignment,
 } from "./shell-assignments.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
+import type { ProgramFolders } from "./shell-policy/search-path.js";
 import type { ShellCommand } from "./shell-word-parts.js";
 import type { VariableProgram } from "./variable-programs.js";
 
@@ -27,6 +28,8 @@ import type { VariableProgram } from "./variable-programs.js";
 
 /** The Makefiles of the project that a recipe can run, and the files a Makefile can include. */
 export interface CalledMakefiles extends IncludedFiles {
+  /** The project's files a recipe's shell may run for the generator's name (search-path.ts). */
+  readonly programs?: ProgramFolders | undefined;
   /**
    * The variables that the Makefile at a project path sets by `override` in place of a value
    * from the command line, or undefined when the project has no file there.

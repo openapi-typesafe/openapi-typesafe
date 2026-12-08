@@ -1,13 +1,17 @@
+import { type ServiceDockerfile, serviceDockerfiles } from "./compose-builds.js";
 import type { DocumentString, DocumentValue } from "./config-documents.js";
+import { imageEnvironment } from "./dockerfile-image-env.js";
 import { type JobShells, PriorsByValue, type ReadFile, type ValuePriors } from "./job-shells.js";
 import { type LeftName, PriorNames, type PriorShell } from "./shell-policy/prior-names.js";
 
 /**
  * Docker Compose `env_file` of a service: each file's `NAME=value` lines reach the container's
- * environment, under the service's own `environment`, which wins. The container's shell reads
- * `$$FLAGS` as `$FLAGS` (compose-dollar-escapes.ts), so the files' names are sets at the start of
- * the service's commands, as a Dockerfile `ENV` is for a `RUN`. A file the project does not hold,
- * or whose lines the tool does not read, may set any name.
+ * environment, over the `ENV` of the image the service builds (dockerfile-image-env.ts) and under
+ * the service's own `environment`, which wins. The container's shell reads `$$FLAGS` as `$FLAGS`
+ * (compose-dollar-escapes.ts), so the files' names are sets at the start of the service's
+ * commands, as a Dockerfile `ENV` is for a `RUN`. A file the project does not hold, or whose
+ * lines the tool does not read, may set any name. A single `$FLAGS` is no such name: Compose
+ * fills it when it reads the file (compose-interpolation.ts).
  */
 
 const SERVICES_KEY = "services";
@@ -21,7 +25,6 @@ const COMMENT_LINE = /^\s*(#.*)?$/;
 const COMPUTED = /[$\\]/;
 /** The same for an unquoted value, where a quote (`"a" # c`) is one the tool does not read. */
 const UNQUOTED_COMPUTED = /[$\\"']/;
-const QUOTED = /^(["'])(.*)\1$/;
 /** The start of an unquoted value's comment: a `#` after a blank. */
 const COMMENT_START = /\s#/;
 
@@ -45,20 +48,35 @@ export function envFileWrites(values: readonly DocumentValue[]): EnvFileWrite[] 
   });
 }
 
+/**
+ * A quoted value: its quote and text, up to the first closing quote, after which only a comment
+ * may follow (`"--alphabetize" # c`); null for one that is not quoted, undefined for one that the
+ * tool does not read. An escaped quote leaves a `\` in the text, which COMPUTED rejects.
+ */
+function quotedValue(trimmed: string): { quote: string; text: string } | null | undefined {
+  const quote = trimmed.charAt(0);
+  if (quote !== '"' && quote !== "'") {
+    return null;
+  }
+  const close = trimmed.indexOf(quote, 1);
+  const rest = close < 0 ? undefined : trimmed.slice(close + 1);
+  const isEnd = rest === "" || (rest !== undefined && rest.search(COMMENT_START) === 0);
+  return isEnd ? { quote, text: trimmed.slice(1, close) } : undefined;
+}
+
 /** The value of one line as Compose reads it, or undefined where it computes it. */
 function lineValue(written: string): string | undefined {
   const trimmed = written.trim();
-  const quoted = QUOTED.exec(trimmed);
-  if (quoted?.[1] === "'") {
-    return quoted[2];
-  }
+  const quoted = quotedValue(trimmed);
   if (quoted === null) {
     const comment = trimmed.search(COMMENT_START);
     const unquoted = comment < 0 ? trimmed : trimmed.slice(0, comment).trimEnd();
     return UNQUOTED_COMPUTED.test(unquoted) ? undefined : unquoted;
   }
-  const text = quoted[2] ?? "";
-  return COMPUTED.test(text) ? undefined : text;
+  if (quoted === undefined || quoted.quote === "'") {
+    return quoted?.text;
+  }
+  return COMPUTED.test(quoted.text) ? undefined : quoted.text;
 }
 
 /** The names an env file sets, or undefined for a line the tool does not read. */
@@ -105,6 +123,12 @@ function servicesOf(values: readonly DocumentValue[]): Map<string, ServiceValues
   return services;
 }
 
+/** What sets a service's environment: the `env_file`s it writes, and its image's Dockerfile. */
+interface ServiceStart {
+  readonly writes: readonly string[];
+  readonly image?: ServiceDockerfile;
+}
+
 /**
  * What the services' env files leave at the start of their commands. Each file is read once,
  * and services with the same files and `environment` names share one start, so many services
@@ -121,19 +145,19 @@ class EnvFileStarts {
   }
 
   /** The start of a service with `writes` and `environment`; any name for a file not read. */
-  startOf(writes: readonly string[], environment: ReadonlySet<string>): PriorShell {
-    const key = JSON.stringify([writes, [...environment].sort()]);
+  startOf(service: ServiceStart, environment: ReadonlySet<string>): PriorShell {
+    const key = JSON.stringify([service, [...environment].sort()]);
     const known = this.starts.get(key);
     if (known !== undefined) {
       return known;
     }
-    const start = this.read(writes, environment);
+    const start = this.read(service, environment);
     this.starts.set(key, start);
     return start;
   }
 
-  private read(writes: readonly string[], environment: ReadonlySet<string>): PriorShell {
-    const own = new Map<string, LeftName>();
+  private read({ writes, image }: ServiceStart, environment: ReadonlySet<string>): PriorShell {
+    const own = new Map(image === undefined ? [] : this.imageNamesOf(image));
     for (const written of writes) {
       const names = this.namesOf(written);
       if (names === undefined) {
@@ -145,6 +169,15 @@ class EnvFileStarts {
     }
     const kept = new Map([...own].filter(([name]) => !environment.has(name)));
     return { names: PriorNames.after(kept), isFolderChanged: false };
+  }
+
+  /** The `ENV` names of a service's image; none for a Dockerfile the tool does not read. */
+  private imageNamesOf(image: ServiceDockerfile): Map<string, LeftName> {
+    if (image.kind === "inline") {
+      return imageEnvironment(image.text, image.target);
+    }
+    const read = this.readFile(image.written);
+    return read?.kind === "read" ? imageEnvironment(read.text, image.target) : new Map();
   }
 
   private namesOf(written: string): Map<string, LeftName> | undefined {
@@ -165,9 +198,13 @@ export const COMPOSE_ENV_FILE_SHELLS: JobShells = {
       writes.set(service, [...(writes.get(service) ?? []), written]);
     }
     const starts = new EnvFileStarts(readFile);
+    const images = serviceDockerfiles(values);
     for (const [service, own] of servicesOf(values)) {
       const files = writes.get(service);
-      const start = files === undefined ? undefined : starts.startOf(files, own.environment);
+      const image = images.get(service);
+      const parts = { writes: files ?? [], ...(image === undefined ? {} : { image }) };
+      const isSet = files !== undefined || image !== undefined;
+      const start = isSet ? starts.startOf(parts, own.environment) : undefined;
       for (const value of start === undefined ? [] : own.values) {
         priors.add(value, start);
       }

@@ -2,6 +2,7 @@ import type { FunctionCallers } from "../domain/shell-policy/function-caller-eve
 import { CallerReading, functionCallers } from "../domain/shell-policy/function-callers.js";
 import type { SourceSite } from "../domain/shell-policy/shell-effects.js";
 import { definesFunction } from "../domain/shell-policy/sourced-functions.js";
+import type { YamlCaller } from "../domain/yaml-callers.js";
 
 /**
  * The callers of the functions of the project's sourced files (ADR-048): a function of a
@@ -9,9 +10,23 @@ import { definesFunction } from "../domain/shell-policy/sourced-functions.js";
  * reaches those calls, when the tool sees every caller. It does where each project file that
  * names the sourced file (by its last path segment) is a script that sources it and that the
  * plan reads, and the same holds for those scripts, up their chain of sources: then no other
- * file can bring the function into a shell. A file the plan does not read that names one (a CI
- * step's `. ./lib.sh`, a package.json script) leaves the callers unknown, as before.
+ * file can bring the function into a shell. A CI file whose commands are all that name it (a
+ * step's `. ./lib.sh && gen`) gives those commands as callers (yaml-callers.ts); any other file
+ * that names one (a package.json script) leaves the callers unknown, as before.
  */
+
+/**
+ * Documents, which no shell runs: a README that names `. ./lib.sh` shows a user a command, and
+ * brings no function into a shell the tool does not read.
+ */
+const DOCUMENT_EXTENSIONS = [".md", ".markdown", ".mdx", ".rst", ".adoc", ".txt"];
+
+const isDocument = (path: string): boolean =>
+  DOCUMENT_EXTENSIONS.some((extension) => path.toLowerCase().endsWith(extension));
+
+const NONE: Callers = { paths: [], commands: [] };
+/** A file at the project's root: a CI command runs there, so its folders are the root's. */
+const PROJECT_ROOT_FILE = "";
 
 /** The last segment of a path: what any reference to the file must write. */
 const lastSegment = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
@@ -23,18 +38,35 @@ export interface SourcingGraph {
   readonly sourcersOf: (path: string) => ReadonlySet<string>;
   /** The project files whose text holds a segment, read once all are read. */
   readonly namingFiles: (segment: string) => readonly string[];
+  /** The commands of a CI file that name a segment, or undefined where it names it otherwise. */
+  readonly ciCallers?: (file: string, segment: string) => readonly YamlCaller[] | undefined;
 }
 
-/** The scripts that are all the callers of a file's functions, or undefined. */
-function callerPaths(path: string, graph: SourcingGraph): string[] | undefined {
+/** The callers of a file's functions: the scripts that source it, and the CI commands. */
+interface Callers {
+  readonly paths: readonly string[];
+  readonly commands: readonly YamlCaller[];
+}
+
+/** The commands of a naming file that is a CI file, or undefined for another file. */
+const commandsOf = (graph: SourcingGraph, file: string, segment: string) =>
+  graph.ciCallers?.(file, segment);
+
+/** The scripts and CI commands that are all the callers of a file's functions, or undefined. */
+function callersOf(path: string, graph: SourcingGraph): Callers | undefined {
   const callers = new Set<string>();
+  const commands: YamlCaller[] = [];
   const queue = [path];
   for (let next = queue.pop(); next !== undefined; next = queue.pop()) {
     const sourcers = graph.sourcersOf(next);
-    const naming = graph.namingFiles(lastSegment(next)).filter((file) => file !== next);
-    if (naming.some((file) => !sourcers.has(file) || !graph.texts.has(file))) {
+    const segment = lastSegment(next);
+    const naming = graph.namingFiles(segment).filter((file) => file !== next && !isDocument(file));
+    const others = naming.filter((file) => !sourcers.has(file) || !graph.texts.has(file));
+    const found = others.map((file) => commandsOf(graph, file, segment));
+    if (found.some((one) => one === undefined)) {
       return undefined;
     }
+    commands.push(...found.flatMap((one) => one ?? []));
     for (const sourcer of sourcers) {
       if (!callers.has(sourcer) && sourcer !== path) {
         callers.add(sourcer);
@@ -42,7 +74,7 @@ function callerPaths(path: string, graph: SourcingGraph): string[] | undefined {
       }
     }
   }
-  return [...callers];
+  return { paths: [...callers], commands };
 }
 
 /**
@@ -70,11 +102,16 @@ export function sourcedFunctionCallers(
   };
   for (const path of sourced) {
     const text = graph.texts.get(path);
-    const paths = text !== undefined && definesFunction(text) ? callerPaths(path, graph) : [];
-    if (paths !== undefined && paths.length > 0) {
+    const found = text !== undefined && definesFunction(text) ? callersOf(path, graph) : NONE;
+    if (found !== undefined && found.paths.length + found.commands.length > 0) {
+      const commandReading = (command: YamlCaller) =>
+        new CallerReading({ ...command, site: siteOf(PROJECT_ROOT_FILE) });
       callers.set(
         path,
-        functionCallers(() => paths.map(readingOf)),
+        functionCallers(() => [
+          ...found.paths.map(readingOf),
+          ...found.commands.map(commandReading),
+        ]),
       );
     }
   }

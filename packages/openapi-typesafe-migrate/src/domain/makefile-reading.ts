@@ -38,6 +38,7 @@ import {
 import { makeScriptFindings } from "./make-variant-findings.js";
 import type { FileFindings } from "./makefile-reads.js";
 import type { EmbeddedRead } from "./shell-policy/embedded-findings.js";
+import type { ProgramFolders } from "./shell-policy/search-path.js";
 import { commandStart, type ShellCommand } from "./shell-word-parts.js";
 
 /**
@@ -205,6 +206,8 @@ export interface JoinedMakefile {
   readonly context: CommandContext;
   /** The references not pasted for their size (pasted-values.ts), by their joined offset. */
   readonly unpasted: readonly number[];
+  /** The project's files a recipe's shell may run for the generator's name (search-path.ts). */
+  readonly programs?: ProgramFolders | undefined;
   /** The findings whose edit is in another read than their command, read once (below). */
   readonly crossReads: () => CrossReads;
 }
@@ -236,6 +239,7 @@ export function joinedMakefile(
     {
       ...{ reading, source, ...items, variables, itemsOf, recipeCommands },
       ...{ make, words, context: reads.context, ...reads.byRead, unpasted: reads.unpasted },
+      programs: called.programs,
     },
     file,
     called,

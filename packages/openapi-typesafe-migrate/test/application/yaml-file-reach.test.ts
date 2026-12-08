@@ -282,7 +282,7 @@ describe("migrateProject and the YAML files that reach others", () => {
 });
 
 describe("planYamlReach and Compose env files", () => {
-  it("planYamlReach reads each env file a Compose file names, from its folder", async () => {
+  it("planYamlReach reads each env file a Compose file names, and its .env, from its folder", async () => {
     const files = {
       "app/compose.yaml": lines(
         "services:",
@@ -301,6 +301,7 @@ describe("planYamlReach and Compose env files", () => {
       "../none.env": { kind: "missing" },
       "../../out.env": { kind: "unknown" },
       "secret.env": { kind: "read", text: lines("FLAGS=-it") },
+      ".env": { kind: "missing" },
     });
   });
 

@@ -69,7 +69,41 @@ const composeEnvFile = (size: number) => {
   });
 };
 
+/**
+ * One GitLab job whose `section` items each set one name again and use it: each item's prior is
+ * what the item before it left, not a chain back to the first (review round 8: 65 s at 8,000).
+ */
+const gitlabSameName = (size: number, section: "script" | "before_script") => {
+  const sets = items(size, (index) => `FLAGS=--a${index}\n    - ${USE}`, "    ");
+  const tail = section === "before_script" ? `  script:\n    - ${USE}\n` : "";
+  return stepsOf({ ".gitlab-ci.yml": `job:\n  ${section}:\n${sets}${tail}` });
+};
+
+/** One GitHub job whose steps each write one name again to `$GITHUB_ENV` and use it. */
+const githubSameName = (size: number) =>
+  stepsOf({
+    ".github/workflows/a.yml":
+      "on: push\njobs:\n  a:\n    steps:\n" +
+      items(
+        size,
+        (index) => `run: echo "FLAGS=--a${index}" >> $GITHUB_ENV\n      - run: ${USE}`,
+        "      ",
+      ),
+  });
+
 export const JOB_SHELL_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
+  "GitLab script items that each set one name again": {
+    base: 500,
+    run: (size) => gitlabSameName(size, "script"),
+  },
+  "GitLab before_script items that each set one name again": {
+    base: 500,
+    run: (size) => gitlabSameName(size, "before_script"),
+  },
+  "GitHub steps that each write one name again to $GITHUB_ENV": {
+    base: 500,
+    run: githubSameName,
+  },
   "GitHub steps that each add to $GITHUB_PATH": { base: 500, run: githubPathSteps },
   "GitLab items that each add to PATH": { base: 500, run: gitlabPathItems },
   "Compose services that share one large env file": { base: 250, run: composeEnvFile },

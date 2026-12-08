@@ -13,7 +13,7 @@ import {
   textFindings,
 } from "../command-migration.js";
 import { commandRoles, type PackageWord } from "../command-roles.js";
-import { type FileVariables, NO_VARIABLES, type VariableProgramUse } from "../file-variables.js";
+import type { FileVariables, VariableProgramUse } from "../file-variables.js";
 import { inlineCode } from "../inline-code.js";
 import { namesOriginalPackage } from "../package-names.js";
 import { argumentAssignments, holdsCommandLine, shellAssignments } from "../shell-assignments.js";
@@ -36,7 +36,7 @@ import {
 } from "./held-path-uses.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import { composedDecision, policyWord } from "./program-decisions.js";
-import { type ReadCommands, scriptVariables } from "./script-variables.js";
+import { type ReadCommands, textVariables } from "./script-variables.js";
 import { type PathContext, type ProgramFolders, pathContext } from "./search-path.js";
 import { aliasFindings, callerFindings } from "./shell-callers.js";
 import type { PriorShell, SourceSite } from "./shell-effects.js";
@@ -187,6 +187,8 @@ function appendedFlagFindings(value: AppendedValue, locate: Locate, variables: F
 export interface ScriptContext extends InvocationReads {
   readonly holes?: readonly Span[];
   readonly variables?: FileVariables;
+  /** The variables the file's tool fills the holes with, which no set of the shell reaches. */
+  readonly filled?: FileVariables | undefined;
   readonly appendedTo?: VariableProgramUse;
   /** Whether the Source writes a span of the text as it is (atomic-renames.ts); all by default. */
   readonly isWrittenAsIs?: IsWrittenAsIs;
@@ -219,8 +221,7 @@ function outsideAppended(invocations: readonly Invocation[], context: ScriptCont
 function commandFindings(read: ReadCommands, locate: Locate, context: ScriptContext): Finding[] {
   const { invocations } = read;
   const commands = invocations.map((invocation) => invocation.words);
-  const surroundings = { site: context.sourced, prior: context.prior };
-  const variables = scriptVariables(read, context.variables ?? NO_VARIABLES, surroundings);
+  const variables = textVariables(read, context);
   const shell = shellAppends(commands, variables, PARSED_COMMAND_READER);
   const outside = outsideAppended(invocations, context);
   const kept = new Set(shell.commands.filter((words) => words !== outside[0]?.words));
@@ -229,7 +230,7 @@ function commandFindings(read: ReadCommands, locate: Locate, context: ScriptCont
   );
   const flags = new Set(appended.map((finding) => finding.offset));
   const isWrittenAsIs = context.isWrittenAsIs ?? WRITTEN_AS_IS;
-  const path = pathContext(commands, variables, context);
+  const path = pathContext(context);
   // The command of appended text has no program of its own: only its words are decided.
   return [
     ...aliasFindings(invocations, runsGenerator, locate),

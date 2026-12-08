@@ -9,6 +9,7 @@ import { makeScriptFindings } from "./make-variant-findings.js";
 import type { WordRename } from "./migration-findings.js";
 import type { EmbeddedRead } from "./shell-policy/embedded-findings.js";
 import { heldPathFindings } from "./shell-policy/held-path-uses.js";
+import type { ProgramFolders } from "./shell-policy/search-path.js";
 import { freshFindings } from "./shell-policy/written-findings.js";
 import type { ShellCommand } from "./shell-word-parts.js";
 import type { TextEdit } from "./text-edits.js";
@@ -34,6 +35,8 @@ export interface ReadSources {
   readonly recipeCommands: ReadonlySet<ShellCommand>;
   readonly make: MakeText;
   readonly context: CommandContext;
+  /** The project's files a recipe's shell may run for the generator's name (search-path.ts). */
+  readonly programs?: ProgramFolders | undefined;
 }
 
 /**
@@ -46,12 +49,15 @@ export function readFindings(joined: ReadSources, read: number, locate: Locate):
   const own = joined.itemsOf(read);
   const commands = own.commands.filter((words) => !joined.recipeCommands.has(words));
   const { text } = joined.source;
-  const decided = makeScriptFindings(text, joined.scriptsOf(read), locate);
+  const { programs } = joined;
+  const withPrograms = (reads: readonly EmbeddedRead[]) =>
+    programs === undefined ? reads : reads.map((one) => ({ ...one, programs }));
+  const decided = makeScriptFindings(text, withPrograms(joined.scriptsOf(read)), locate);
   const words = [
     ...commandReads(joined.make, commands, joined.context),
     ...appendedReads(joined.make, own.appended, joined.context),
   ];
-  const alone = makeScriptFindings(text, words, locate);
+  const alone = makeScriptFindings(text, withPrograms(words), locate);
   const edits = decided.filter(({ edit }) => edit !== undefined);
   const steps = alone.filter(({ edit }) => edit === undefined);
   const found = [

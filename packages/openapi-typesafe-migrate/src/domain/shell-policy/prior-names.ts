@@ -5,6 +5,8 @@
  * each copy the names of all the items before.
  */
 
+const NO_NAMES: ReadonlySet<string> = new Set();
+
 /** One name as a text leaves it at its end. */
 export interface LeftName {
   readonly name: string;
@@ -20,18 +22,33 @@ export class PriorNames {
   readonly isEmpty: boolean;
   private readonly own: ReadonlyMap<string, LeftName>;
   private readonly before: PriorNames | undefined;
+  /** Names the layers before do not give here: the shell's own start sets them, which wins. */
+  private readonly hidden: ReadonlySet<string>;
   /** Names looked up from this layer, with what the layers before it gave. */
   private readonly found = new Map<string, LeftName | undefined>();
 
-  private constructor(own: ReadonlyMap<string, LeftName>, before: PriorNames | undefined) {
+  private constructor(
+    own: ReadonlyMap<string, LeftName>,
+    before: PriorNames | undefined,
+    hidden: ReadonlySet<string> = NO_NAMES,
+  ) {
     this.own = own;
     this.before = before;
+    this.hidden = hidden;
     this.isEmpty = own.size === 0 && (before === undefined || before.isEmpty);
   }
 
   /** The names after a text that leaves `own`, over those `before` holds. */
   static after(own: ReadonlyMap<string, LeftName>, before?: PriorNames): PriorNames {
     return own.size === 0 && before !== undefined ? before : new PriorNames(own, before);
+  }
+
+  /**
+   * The names of `before` but `hidden`, which the shell's own start sets (a GitHub step's
+   * `env`, which wins over what `$GITHUB_ENV` passed it).
+   */
+  static without(before: PriorNames, hidden: ReadonlySet<string>): PriorNames {
+    return hidden.size === 0 ? before : new PriorNames(new Map(), before, hidden);
   }
 
   /**
@@ -42,6 +59,9 @@ export class PriorNames {
     let found: LeftName | undefined;
     for (let layer: PriorNames | undefined = this; layer !== undefined; layer = layer.before) {
       found = layer.own.get(name);
+      if (layer.hidden.has(name)) {
+        break;
+      }
       if (found !== undefined || layer.found.has(name)) {
         found ??= layer.found.get(name);
         break;

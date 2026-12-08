@@ -111,11 +111,20 @@ interface Blocker {
   readonly use: string | undefined;
 }
 
+/** Whether a finding is a PATH step (search-path.ts): a bare name kept for a PATH change. */
+const isPathStep = ({ manualStep }: Finding): boolean =>
+  manualStep?.kind === "old-name-in-command" && manualStep.searchPath !== undefined;
+
 /** Whether a finding is the PATH step of a value, read where the value is set. */
-const isValuePathStep = ({ held, manualStep }: Finding): boolean =>
-  held?.role === "value" &&
-  manualStep?.kind === "old-name-in-command" &&
-  manualStep.searchPath !== undefined;
+const isValuePathStep = (finding: Finding): boolean =>
+  finding.held?.role === "value" && isPathStep(finding);
+
+/**
+ * Where a finding that no reading tagged changes or keeps a word: its edit, or the word of a
+ * PATH step, which a reading of a value that does not know its variable gives (make).
+ */
+const untaggedSpan = (finding: Finding): WordSpan | undefined =>
+  finding.edit ?? (isPathStep(finding) ? finding.wordSpan : undefined);
 
 /**
  * The variables to keep whole, each with why: the first use that runs it after a PATH change,
@@ -212,8 +221,10 @@ function keptVariables(findings: readonly Finding[]): KeptVariables {
   const byName = blockers(findings);
   const spans = byName.size === 0 ? [] : keptSpans(findings, byName);
   const values = new Set<string>();
-  for (const { held, edit } of findings) {
-    const name = held?.role === "value" ? held.name : keptValueAt(spans, edit)?.name;
+  for (const finding of findings) {
+    const { held } = finding;
+    const name =
+      held?.role === "value" ? held.name : keptValueAt(spans, untaggedSpan(finding))?.name;
     if (name !== undefined && held?.role !== "path-use") {
       values.add(name);
     }
@@ -223,8 +234,8 @@ function keptVariables(findings: readonly Finding[]): KeptVariables {
 
 /** A finding that no reading tagged, in a kept value: its renames are kept too. */
 function untaggedFinding(finding: Finding, kept: KeptVariables, source: string): Finding[] {
-  const { change, edit } = finding;
-  const value = keptValueAt(kept.spans, edit);
+  const { change } = finding;
+  const value = keptValueAt(kept.spans, untaggedSpan(finding));
   if (value === undefined) {
     return [finding];
   }
@@ -232,7 +243,7 @@ function untaggedFinding(finding: Finding, kept: KeptVariables, source: string):
     return [];
   }
   const tagged = { ...finding, held: { role: "value", name: value.name } } as const;
-  return change?.kind === "command-renamed"
+  return change?.kind === "command-renamed" || isPathStep(finding)
     ? [keptValueStep(tagged, value.blocker, source)]
     : [finding];
 }

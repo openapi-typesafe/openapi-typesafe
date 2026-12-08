@@ -46,6 +46,14 @@ export type Owner = CommandScope | undefined;
 
 export const NO_OFFSETS: readonly number[] = [];
 
+/**
+ * How many sets one use reads at most. A set that is not sure (`PATH=./d1:$PATH`, a set in a
+ * branch) keeps the sets before it, so a text of N such sets, each before a use, would read N
+ * sets at each use: square work. Past the cap the use is open (a step, never a wrong rename);
+ * real texts reach a handful of sets.
+ */
+const MAX_REACHING_SETS = 128;
+
 /** How many offsets of a sorted list come before `offset`. */
 function countBefore(offsets: readonly number[], offset: number): number {
   let low = 0;
@@ -108,7 +116,10 @@ export function eventsOfName(index: ScriptIndex, name: string): NameEvents {
       sourced.push(...places.map((place) => effect.eventAt(name, place)));
     }
   }
-  const all = sourced.length === 0 ? own : [...own, ...sourced].sort((a, b) => a.at - b.at);
+  // At one offset the sourced events come first: what the earlier texts of a shell leave sits
+  // at the text's start, before its first command's set, which replaces it (`FLAGS=--a1` after
+  // an item that set `--a0`), so a job of such items reads one value at each use, not all.
+  const all = sourced.length === 0 ? own : [...sourced, ...own].sort((a, b) => a.at - b.at);
   const events = nameEventsOf(all);
   index.built.set(name, events);
   return events;
@@ -152,8 +163,23 @@ export function indexed(
 const setValues = (set: SetEvent): readonly number[] => set.values;
 
 /**
+ * The first set to read from an offset: the last sure one there, if any, as a later sure set at
+ * one place replaces the ones before it (the earlier texts' names, eventsOfName).
+ */
+function firstFrom(events: NameEvents, from: number): number {
+  const first = countBefore(events.offsets, from);
+  for (let at = countBefore(events.offsets, from + 1) - 1; at > first; at--) {
+    if (events.sets[at]?.isSure === true) {
+      return at;
+    }
+  }
+  return first;
+}
+
+/**
  * The values of the sets from `from` up to `until` that run in the shell of the use, unless
- * something ends them there: a set in a subshell beside the use gives it nothing.
+ * something ends them there: a set in a subshell beside the use gives it nothing. Open (undefined)
+ * past MAX_REACHING_SETS.
  */
 export function valuesBetween(timeline: Timeline, from: number, until: number) {
   const { events, sources, isInUseShell } = timeline;
@@ -161,9 +187,13 @@ export function valuesBetween(timeline: Timeline, from: number, until: number) {
   if (end >= from) {
     return undefined;
   }
-  const first = countBefore(events.offsets, from);
+  const first = firstFrom(events, from);
+  const last = countBefore(events.offsets, until);
+  if (last - first > MAX_REACHING_SETS) {
+    return undefined;
+  }
   return events.sets
-    .slice(first, countBefore(events.offsets, until))
+    .slice(first, last)
     .filter((set) => isInUseShell(set.scope))
     .flatMap(setValues);
 }

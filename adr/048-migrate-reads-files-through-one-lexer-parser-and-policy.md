@@ -853,9 +853,12 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   the tool cannot read (an unknown expansion, an absolute folder that is not the system's, any
   project folder where the project's files are not given) is a step too. `node_modules/.bin`,
   `$HOME`, system folders and folders out of the project change nothing; neither does a
-  runner (`npx`, `pnpm exec`, `yarn`), which finds the package itself. Every shell-level
-  PATH set of a text counts, also one after the use (an over-approximation: a step, never a
-  wrong rename); a prefix of another command does not. A set whose value expands the name
+  runner (`npx`, `pnpm exec`, `yarn`), which finds the package itself. Only a PATH set
+  that reaches the use counts (tenth review): one after the use, in a subshell, in a function
+  that is never called, or a `local PATH` leaves the use running the package, so it is renamed;
+  the rule reads the same reach as every variable, so it stays linear. A prefix of another
+  command does not count. In make, `PATH := …` and `export PATH := …` reach the recipe
+  shells, for a bare name and for a `$(GEN)` that holds it. A set whose value expands the name
   itself (`PATH=./bin:$PATH`, `FLAGS="$FLAGS -x"`) keeps the value before it, as an append
   does (`variable-events.ts`), so the folders that earlier texts, sourced files and CI items
   added still reach the use. A name a variable holds (`GEN=openapi-typescript`, `$GEN …`)
@@ -871,15 +874,49 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   PATH step still blocks its name (an over-approximation: a step, never a wrong rename).
 - **A rename inside a variable's value:** a rename in a command that a variable holds
   (`GEN_CMD="npx openapi-typescript …"` in a `.env` migrated as a script) rewrites that value's
-  text; the report says so (`… (value of GEN_CMD rewritten)`), as nothing may run the value.
+  text; the report says so (`… (value of GEN_CMD rewritten)`). Only where a shell the tool
+  reads uses the variable (tenth review, `unrun-values.ts`): the text or a file that sources
+  it expands it or exports all it sets (`set -a`), or a program gets the set (`export`,
+  `cross-env GEN=… node x.js`). A plain set that no such shell uses is data that a reader the
+  tool does not see may take (`dotenv` in Node): its old name gets a step, not an edit.
 - **Compose `env_file` and `$$NAME`:** Compose passes `$$FLAGS` to the container as `$FLAGS`;
   the container's shell, where one runs the command, reads it from the environment that
   `env_file` and `environment` give (`compose-env-files.ts`). The plan reads each service's
   env files (a string, a list, `path` items) from the Compose file's folder, an ignored one
   too; their `NAME=value` lines are sets at the start of the service's command values, as a
   Dockerfile `ENV` is for a `RUN`, under the service's own `environment`, which wins. A plain
-  or quoted value is known; one with `$` or `\` (Compose interpolates it), a line that is not
-  `NAME=value`, and a file that is missing or out of the project make the names open.
+  or quoted value is known (a quoted one may end in ` # comment`); one with `$` or `\` (Compose
+  interpolates it), a line that is not `NAME=value`, and a file that is missing or out of the
+  project make the names open. The `ENV` of the image a service builds (`build`: context,
+  `dockerfile`, `dockerfile_inline`, `target`) comes first and `env_file` wins over it; an
+  `ENV` value with `$`, or one in an `ONBUILD`, is open (tenth review).
+- **Compose interpolation (tenth review):** a single `$FLAGS` (or `${FLAGS}`) in a Compose
+  file is filled when Compose reads the file, from the host's environment and the project
+  `.env`, not from `env_file` (`compose-interpolation.ts`). Such a word is read from those
+  values: open, unless the project's `.env` gives it and the host may not (a name the tool
+  cannot see is open). `$$FLAGS` stays the container's, as above; in an exec form
+  (`["sh", "-c", "… $$FLAGS"]`) the same holds.
+- **Workflow environment (tenth review):** the runner merges the job's global environment,
+  `$GITHUB_ENV` writes included, first and the step's `env` after it (actions/runner,
+  `StepsRunner.cs`), so a step's own `env` wins over an earlier write. A literal write
+  (`echo "FLAGS=--alphabetize" >> $GITHUB_ENV`) is a known value. A step that runs a project
+  script (`./setup.sh`, `bash setup.sh`) has the script's writes read as its own
+  (`github-env-scripts.ts`, at most 64 reads a step); an expression `env:` makes every name
+  open.
+- **GitLab `inherit` (tenth review):** `inherit: default: false`, or a list without
+  `before_script` (through `extends` too), drops the default `before_script` from the job.
+- **Callers of a sourced file's functions (tenth review):** a CI file whose commands are all
+  that name the file (`. ./lib.sh && gen` in a step) gives those commands as callers, with the
+  step's variables (`yaml-callers.ts`); a document (`.md`, `.rst`, `.txt`, …) that names it
+  is no caller. A source of `"$(dirname "$0")/lib.sh"` or `${BASH_SOURCE[0]}` resolves from
+  the script's own folder, and is no computed call.
+- **A value that joins names (tenth review):** `FLAGS="${BASE} --redocly r.yaml"` reads as
+  each plain text of `BASE` there, joined with the rest (`text-values.ts`, at most 16 texts);
+  any other expansion, quote or escape in it leaves it open.
+- **Linear time for redefined names (tenth review):** a GitLab job that sets one name and reads
+  it across many items was square: each read walked every earlier set. A sure set at the same
+  offset as the earlier start events now replaces them (`reach-timelines.ts`), and a growth
+  guard keeps such jobs linear.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

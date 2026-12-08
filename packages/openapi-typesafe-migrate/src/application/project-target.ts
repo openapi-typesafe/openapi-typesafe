@@ -21,6 +21,7 @@ import { type PlanSource, planSourceOf } from "./plan-sources.js";
 import type { DocumentReaders, ProjectFiles } from "./ports.js";
 import { MANIFEST_FILE, WORKSPACE_FILE, YARNRC_FILE_NAME } from "./project-file-names.js";
 import { type ProjectSourcedScripts, planSourcedScripts } from "./sourced-scripts.js";
+import { type CiCallers, ciCallersOf } from "./yaml-callers-reach.js";
 import { planYamlReach, type YamlReach } from "./yaml-file-reach.js";
 
 /**
@@ -179,12 +180,14 @@ export async function planProjectTarget(
   const declarations = withNamedImportMaps(manifests, importMaps);
   const parts = await apiDescriptionParts(paths, dependencies);
   const yamlReach = await planYamlReach(paths, dependencies);
-  const { calledMakefiles, sourcedScripts } = await planReferencedFiles(paths, dependencies.files);
+  const ciCallers = ciCallersOf(yamlReach, dependencies.readers);
+  const referenced = await planReferencedFiles(paths, dependencies.files, ciCallers);
+  const { calledMakefiles, sourcedScripts } = referenced;
   const linkedFiles = await linkedFilesOf(calledMakefiles, yamlReach, dependencies.files);
   return {
     ...{ version, catalogs, manifests: declarations, aliases, importMaps },
     ...{ apiDescriptionParts: parts, yamlReach, calledMakefiles, linkedFiles, sourcedScripts },
-    makefiles: makefileMigrator(calledMakefiles),
+    makefiles: makefileMigrator({ ...calledMakefiles, programs: sourcedScripts.programs }),
   };
 }
 
@@ -192,9 +195,13 @@ export async function planProjectTarget(
  * The files that Makefiles include and scripts source, through one read context: a file that
  * both name is read once.
  */
-async function planReferencedFiles(paths: readonly string[], files: ProjectFiles) {
+async function planReferencedFiles(
+  paths: readonly string[],
+  files: ProjectFiles,
+  ciCallers: CiCallers,
+) {
   const reads = projectReadContext(paths, files);
   const calledMakefiles = await planCalledMakefiles(paths, files, reads);
-  const sourcedScripts = await planSourcedScripts(paths, reads);
+  const sourcedScripts = await planSourcedScripts(paths, reads, ciCallers);
   return { calledMakefiles, sourcedScripts };
 }

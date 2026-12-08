@@ -6,9 +6,10 @@ import {
   type Invocation,
 } from "../shell-invocations/invocation-finder.js";
 import type { CallerNames, FunctionCallers } from "./function-caller-events.js";
-import type { LeftName } from "./prior-names.js";
+import type { LeftName, PriorShell } from "./prior-names.js";
 import { scriptVariables } from "./script-variables.js";
 import type { SourceSite } from "./shell-effects.js";
+import { sourcedCandidates, sourcedPathWord } from "./source-paths.js";
 
 /**
  * What reaches the calls of a sourced file's functions in the scripts that call them: a use in
@@ -19,10 +20,15 @@ import type { SourceSite } from "./shell-effects.js";
  * gives at some call (the environment, a prefix `NAME=… f`, an open value) is open.
  */
 
-/** A script of the project that sources the file: its text, and where it runs. */
+/**
+ * A script of the project that sources the file: its text, and where it runs; for a command of
+ * a CI file, the variables its file sets and what its shell starts with (yaml-callers.ts).
+ */
 export interface CallerScript {
   readonly text: string;
   readonly site: SourceSite | undefined;
+  readonly variables?: FileVariables;
+  readonly prior?: PriorShell;
 }
 
 /** A program word the shell finds by text it computes: it may name any function. */
@@ -45,15 +51,35 @@ interface CallIndex {
   readonly isComputed: boolean;
 }
 
-function callIndex(found: FoundInvocations): CallIndex {
+/**
+ * The offsets of the path words of the sources of files the tool finds (`. "$(dirname "$0")/x"`):
+ * such a word is computed, but it names a file, not a function, also where the reader reads the
+ * source's path again as the program it runs.
+ */
+function foundSourcePaths(found: FoundInvocations, site: SourceSite | undefined): Set<number> {
+  const offsets = new Set<number>();
+  for (const { words } of found.invocations) {
+    const path = sourcedPathWord(words);
+    if (path !== undefined && site !== undefined && sourcedCandidates(path, site.folders)) {
+      for (let at = path.start; at < path.end; at++) {
+        offsets.add(at);
+      }
+    }
+  }
+  return offsets;
+}
+
+function callIndex(found: FoundInvocations, site: SourceSite | undefined): CallIndex {
   const calls = new Map<string, Invocation[]>();
   const mentioned = new Set(found.unread.flatMap(({ text }) => wordsOf(text)));
   let isComputed = false;
+  const sources = foundSourcePaths(found, site);
   for (const invocation of found.invocations) {
     const { words } = invocation;
     const index = commandRoles(words).program;
     const program = index === undefined ? undefined : words[index];
-    isComputed ||= program !== undefined && COMPUTED_RE.test(program.raw);
+    const isComputedProgram = program !== undefined && COMPUTED_RE.test(program.raw);
+    isComputed ||= isComputedProgram && !sources.has(program.start);
     for (const word of words.filter((other) => other !== program)) {
       for (const name of wordsOf(word.value)) {
         mentioned.add(name);
@@ -73,16 +99,18 @@ function callIndex(found: FoundInvocations): CallIndex {
 export class CallerReading {
   private readonly found: FoundInvocations;
   private readonly variables: FileVariables;
+  private readonly site: SourceSite | undefined;
   private index: CallIndex | undefined;
 
-  constructor({ text, site }: CallerScript) {
+  constructor({ text, site, variables, prior }: CallerScript) {
+    this.site = site;
     this.found = findInvocations(text);
-    this.variables = scriptVariables(this.found, NO_VARIABLES, { site });
+    this.variables = scriptVariables(this.found, variables ?? NO_VARIABLES, { site, prior });
   }
 
   /** The calls of a function, or undefined where the script may call it in another way. */
   callsOf(name: string): readonly Invocation[] | undefined {
-    this.index ??= callIndex(this.found);
+    this.index ??= callIndex(this.found, this.site);
     const { calls, mentioned, isComputed } = this.index;
     return isComputed || mentioned.has(name) ? undefined : (calls.get(name) ?? []);
   }

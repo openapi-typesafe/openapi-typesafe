@@ -1,5 +1,7 @@
 import { mayBeApiDescription } from "../domain/api-descriptions.js";
+import { serviceDockerfiles } from "../domain/compose-builds.js";
 import { ENV_FILE_KEY, envFileWrites } from "../domain/compose-env-files.js";
+import { COMPOSE_DOTENV } from "../domain/compose-interpolation.js";
 import { type DocumentString, isDocumentString } from "../domain/config-documents.js";
 import { gitlabIncludedPaths } from "../domain/gitlab-include-patterns.js";
 import { namesOriginalPackage } from "../domain/package-names.js";
@@ -104,6 +106,8 @@ function stringsOf(
   return values.filter(isDocumentString);
 }
 
+/** Words of a Compose file whose services may take values from other files. */
+const VALUE_SOURCE_MARKS = [ENV_FILE_KEY, "$", "build"];
 /** A top-level `include`, or an `extends` of a service, which may name another file. */
 const LINK_KEY_RE = /^include\s*:|\bextends\b/m;
 
@@ -239,15 +243,32 @@ async function composeEnvFiles(
     YAML_EXTENSIONS.has(extensionOf(path)) && (kinds.get(path) ?? namedKindOf(path)).hasServices;
   for (const path of paths.filter(isCompose)) {
     const text = await textOf(path, dependencies);
-    if (text === undefined || !text.includes(ENV_FILE_KEY)) {
-      continue;
+    if (text !== undefined && VALUE_SOURCE_MARKS.some((mark) => text.includes(mark))) {
+      found.set(path, await composeFileReads(path, text, listed, dependencies));
     }
-    const reads = new Map<string, SourcedRead>();
-    const writes = envFileWrites(stringsOf(text, COMPOSE_FILE, dependencies));
-    for (const written of new Set(writes.map((write) => write.written))) {
-      reads.set(written, await namedFileRead(path, written, listed, dependencies));
-    }
-    found.set(path, reads);
   }
   return found;
+}
+
+/**
+ * The files of a Compose file that give values: its `env_file`s, its images' Dockerfiles, and
+ * the project's `.env`, which fills the references of the file itself (compose-interpolation.ts).
+ */
+async function composeFileReads(
+  path: string,
+  text: string,
+  listed: ReadonlySet<string>,
+  dependencies: ReachDependencies,
+): Promise<Map<string, SourcedRead>> {
+  const reads = new Map<string, SourcedRead>();
+  const strings = stringsOf(text, COMPOSE_FILE, dependencies);
+  const writes = envFileWrites(strings).map((write) => write.written);
+  const images = [...serviceDockerfiles(strings).values()].flatMap((image) =>
+    image.kind === "file" ? [image.written] : [],
+  );
+  const written = new Set([...writes, ...images, COMPOSE_DOTENV]);
+  for (const file of written) {
+    reads.set(file, await namedFileRead(path, file, listed, dependencies));
+  }
+  return reads;
 }

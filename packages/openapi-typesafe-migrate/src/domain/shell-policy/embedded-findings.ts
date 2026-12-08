@@ -32,6 +32,8 @@ import { sourceNamedFinding } from "./step-words.js";
 export interface EmbeddedRead {
   readonly script: EmbeddedScript;
   readonly variables?: FileVariables;
+  /** The variables the file's tool fills the script's holes with (script-findings.ts). */
+  readonly filled?: FileVariables | undefined;
   /**
    * The variables of a file whose lookups need the place of a word in the Source (a make
    * reference is told from a shell `$(…)` only by how the Source writes it): given the map of

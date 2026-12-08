@@ -5,7 +5,6 @@ import { GENERATOR_COMMAND } from "../package-names.js";
 import { projectPathFrom } from "../relative-references.js";
 import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
-import type { PriorShell } from "./prior-names.js";
 
 /**
  * How the shell finds a program it runs by a bare name (`openapi-typescript …`): through the
@@ -41,21 +40,16 @@ const PATH_NAME = "PATH";
 /** A use of PATH, placed where the PATH that reaches a word is read. */
 const PATH_USE = { value: "$PATH", raw: "$PATH" };
 const PATH_ASSIGNMENT = `${PATH_NAME}=`;
-/** The programs whose assignment arguments set names in the shell. */
-const SETTING_PROGRAMS: ReadonlySet<string> = new Set([
-  "export",
-  "declare",
-  "typeset",
-  "readonly",
-  "local",
-]);
 /** The words before a program that keep it a bare name: assignments and plain wrappers. */
 const BARE_WRAPPERS: ReadonlySet<string> = new Set(["env", "exec", "command", "nohup"]);
 const ASSIGNMENT_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
-const OLD_PATH_RE = /^\$(?:PATH|\{PATH\})$/;
+/** The PATH before a set, as a shell (`$PATH`, `${PATH}`) or make (`$(PATH)`) writes it. */
+const OLD_PATH_RE = /^\$(?:PATH|\{PATH\}|\(PATH\))$/;
 const PACKAGE_BIN_RE = /(?:^|\/)node_modules\/\.bin$/;
-const HOME_RE = /^(?:~|\$HOME\b|\$\{HOME\})/;
-const CURRENT_RE = /^(?:\$PWD\b|\$\{PWD\}|\$\(pwd\)|`pwd`)/;
+const HOME_RE = /^(?:~|\$HOME\b|\$\{HOME\}|\$\(HOME\))/;
+/** The folder a shell runs in, or make's own (`$(CURDIR)`), which runs its recipes there. */
+const CURRENT_RE =
+  /^(?:\$PWD\b|\$\{PWD\}|\$\(pwd\)|`pwd`|\$\(CURDIR\)|\$\{CURDIR\}|\$\(shell pwd\))/;
 const ROOT_RE =
   /^(?:\$GITHUB_WORKSPACE\b|\$\{GITHUB_WORKSPACE\}|\$CI_PROJECT_DIR\b|\$\{CI_PROJECT_DIR\})/;
 /** Absolute folders of the system or a user, which no project is copied to. */
@@ -116,58 +110,6 @@ const ownPathSets = (words: readonly ShellWord[]): string[] =>
 const pathWords = (words: readonly ShellWord[]): ShellWord[] =>
   words.filter(({ value }) => value.startsWith(PATH_ASSIGNMENT));
 
-/** The words that set PATH in a text's shell; a command's prefix (`PATH=… make`) does not. */
-function shellPathSets(commands: readonly ShellCommand[]): ShellWord[] {
-  return commands.flatMap((words) => {
-    const index = commandRoles(words).program;
-    const isShellSet = index === undefined || SETTING_PROGRAMS.has(words[index]?.value ?? "");
-    return isShellSet ? pathWords(words) : [];
-  });
-}
-
-/** What a text's PATH may hold anywhere in its shell, and whether unread code may set it. */
-interface TextPaths {
-  readonly values: string[];
-  readonly isOpen: boolean;
-}
-
-/**
- * What PATH may hold anywhere in a text's shell, beyond what reaches one use: every shell-level
- * set of the text, the PATH that reaches each (what the earlier texts, sourced files and sets
- * before it left), and the earlier texts' PATH. A set's `$PATH` keeps the folders before it,
- * so all of them stand for what it may add; the reach of a use holds only the last set.
- */
-function textPaths(
-  commands: readonly ShellCommand[],
-  variables: FileVariables,
-  prior: PriorShell | undefined,
-): TextPaths {
-  const sets = shellPathSets(commands);
-  const reaching = sets.map((word) =>
-    variables.referenceAt({ ...PATH_USE, start: word.start, end: word.start }),
-  );
-  const earlier = priorPath(prior);
-  const isOpen = earlier === undefined || reaching.some((reference) => isUnread(reference));
-  const values = [
-    ...sets.map(({ value }) => value.slice(PATH_ASSIGNMENT.length)),
-    ...reaching.flatMap((reference) => (reference === undefined ? [] : [reference.value])),
-    ...(earlier ?? []),
-  ];
-  return { values, isOpen };
-}
-
-/** The PATH values the earlier texts of the shell left; undefined where they may set any. */
-function priorPath(prior: PriorShell | undefined): readonly string[] | undefined {
-  if (prior === undefined) {
-    return [];
-  }
-  if (prior.names === undefined) {
-    return undefined;
-  }
-  const left = prior.names.get(PATH_NAME);
-  return left === undefined ? [] : left.values;
-}
-
 /** Whether a reference has no value of its own: code the tool does not read may give it. */
 const isUnread = (reference: VariableReference | undefined): boolean =>
   reference?.isOpen === true && reference.value.trim() === "";
@@ -179,45 +121,22 @@ function referencedPath(program: ShellWord, variables: FileVariables) {
   return variables.referenceAt({ ...PATH_USE, start: program.end, end: program.end });
 }
 
-/** What a text's commands find through PATH with: where it runs, what its own sets do. */
+/** What a text's commands find through PATH with: where it runs, the project's files. */
 export interface PathContext {
   readonly site: ProgramSite;
-  /** What the text's shell-level PATH sets do, read once, at its first bare generator name. */
-  readonly textChange: () => PathChange;
 }
 
-/** The PATH context of a text: its sets, its run folders and the project's program files. */
-export function pathContext(
-  commands: readonly ShellCommand[],
-  variables: FileVariables,
-  where: PathWhere,
-): PathContext {
+/** The PATH context of a text: its run folders and the project's program files. */
+export function pathContext(where: PathWhere): PathContext {
   const folders = where.sourced?.folders ?? [""];
-  const site = { folders, programs: where.programs ?? where.sourced?.programs };
-  let textChange: PathChange | undefined;
-  return {
-    site,
-    textChange: () => {
-      if (textChange === undefined) {
-        const paths = textPaths(commands, variables, where.prior);
-        textChange = pathChange(paths.values, paths.isOpen, site);
-      }
-      return textChange;
-    },
-  };
+  return { site: { folders, programs: where.programs ?? where.sourced?.programs } };
 }
 
-/** Where a text runs, for its PATH: its site, the project's program files, the earlier texts. */
+/** Where a text runs, for its PATH: its site and the project's program files. */
 interface PathWhere {
   readonly sourced?: ProgramSite | undefined;
   readonly programs?: ProgramFolders | undefined;
-  readonly prior?: PriorShell | undefined;
 }
-
-/** The change of two that does more: a wrapper, else a folder the tool cannot read. */
-const CHANGE_ORDER: readonly PathChange[] = ["none", "open", "wrapper"];
-const strongerChange = (one: PathChange, other: PathChange): PathChange =>
-  CHANGE_ORDER.indexOf(one) >= CHANGE_ORDER.indexOf(other) ? one : other;
 
 /**
  * What a PATH change does to the bare generator name at `index`: it may make it run a file of
@@ -279,7 +198,7 @@ function pathChangeAt(
   const values = [...ownPathSets(words.slice(0, index)), ...reached];
   // A use that code the tool does not read may set has no value; a known one keeps its own.
   const isOpen = isUnread(reference);
-  const change = strongerChange(pathChange(values, isOpen, context.site), context.textChange());
+  const change = pathChange(values, isOpen, context.site);
   return change === "none" ? undefined : change;
 }
 

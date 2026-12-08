@@ -12,7 +12,8 @@ import { type PriorShell, priorShellAfter } from "./shell-policy/shell-effects.j
 /**
  * GitLab CI runs a job's `before_script` and then its `script` in one shell, and its
  * `after_script` in another. A job without its own `before_script` takes it from the jobs it
- * `extends`, the last of them first, and else from `default` (or the old top-level key).
+ * `extends`, the last of them first, and else from `default` (or the old top-level key),
+ * unless its `inherit: default` is `false` or a list without `before_script`.
  */
 
 const BEFORE_KEY = "before_script";
@@ -20,6 +21,8 @@ const SCRIPT_KEY = "script";
 const AFTER_KEY = "after_script";
 const EXTENDS_KEY = "extends";
 const DEFAULT_KEY = "default";
+const INHERIT_KEY = "inherit";
+const FALSE = "false";
 const NEEDS_KEY = "needs";
 const DEPENDENCIES_KEY = "dependencies";
 const ARTIFACTS_KEY = "artifacts";
@@ -136,7 +139,38 @@ class JobReading {
     if (found !== NOT_SET) {
       return found;
     }
+    if (this.inheritedDefault(name, new Set()) === false) {
+      return undefined;
+    }
     return [DEFAULT_KEY, TOP_LEVEL].find((job) => this.jobs.get(job)?.has(BEFORE_KEY));
+  }
+
+  /**
+   * Whether a job takes `default: before_script` by its `inherit: default`, or that of the
+   * jobs it extends, the last of them first; undefined where none says.
+   */
+  private inheritedDefault(name: string, seen: Set<string>): boolean | undefined {
+    const keys = this.jobs.get(name);
+    if (keys === undefined || seen.has(name)) {
+      return undefined;
+    }
+    seen.add(name);
+    const said = (keys.get(INHERIT_KEY) ?? []).filter(
+      (value): value is DocumentString =>
+        value.kind === "scalar" && value.place.head[2] === DEFAULT_KEY,
+    );
+    if (said.length > 0) {
+      const isList = said.some((value) => typeof value.place.head[3] === "number");
+      const texts = said.map((value) => value.value);
+      return isList ? texts.includes(BEFORE_KEY) : texts[0] !== FALSE;
+    }
+    for (const parent of textsAt(keys, EXTENDS_KEY).reverse()) {
+      const found = this.inheritedDefault(parent, seen);
+      if (found !== undefined) {
+        return found;
+      }
+    }
+    return undefined;
   }
 
   /** The job of the `before_script` a job or the jobs it extends have; unknown off the file. */

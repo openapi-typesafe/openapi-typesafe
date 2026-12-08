@@ -19,6 +19,13 @@ const FOLDER_PROGRAMS: ReadonlySet<string> = new Set(["cd", "pushd", "popd"]);
 const SEPARATOR = "/";
 /** A path word with an expansion, a glob, a brace, a tilde or an escape is not plain text. */
 const NOT_PLAIN_RE = /[$`*?[\]{}~\\]/;
+/**
+ * A path from the script's own folder, its quotes taken off: `"$(dirname "$0")/lib.sh"`, also
+ * with `${BASH_SOURCE[0]}`; the rest of the path after the `/`.
+ */
+const SCRIPT_FOLDER_RE = /^\$\(dirname \$(?:0|\{0\}|\{BASH_SOURCE(?:\[0\])?\})\)\/(.+)$/;
+const QUOTE_RE = /"/g;
+const SINGLE_QUOTE = "'";
 /** A word `source` or `.` on its own: a text without one runs no other file. */
 const SOURCE_TEXT_RE = /(?:^|[\s;&|(){}`])(?:source|\.)[ \t]/m;
 
@@ -50,7 +57,20 @@ export function sourcedCandidates(
   folders: readonly string[],
 ): readonly string[] | undefined {
   const { raw, value } = word;
+  const fromScript = SCRIPT_FOLDER_RE.exec(raw.replace(QUOTE_RE, ""))?.[1];
+  if (fromScript !== undefined) {
+    // The script's own folder is the first of its run folders (`runFolders`).
+    return plainCandidates(fromScript, folders.slice(0, 1));
+  }
   if (NOT_PLAIN_RE.test(raw) || !value.includes(SEPARATOR) || value.startsWith(SEPARATOR)) {
+    return undefined;
+  }
+  return plainCandidates(value, folders);
+}
+
+/** The project paths a plain relative path names from each folder, or undefined. */
+function plainCandidates(value: string, folders: readonly string[]): string[] | undefined {
+  if (NOT_PLAIN_RE.test(value) || value.includes(SINGLE_QUOTE) || value.startsWith(SEPARATOR)) {
     return undefined;
   }
   const paths = folders.map((folder) => projectPathFrom(folder, value));

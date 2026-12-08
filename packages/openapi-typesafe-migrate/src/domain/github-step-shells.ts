@@ -1,9 +1,9 @@
 import { commandRoles } from "./command-roles.js";
-import type { DocumentString } from "./config-documents.js";
+import type { DocumentString, DocumentValue } from "./config-documents.js";
+import { type ReadScript, runScripts } from "./github-env-scripts.js";
 import {
   type JobShells,
   PriorsByValue,
-  priorsAlong,
   type ShellText,
   type ShellTextOf,
   type ValuePriors,
@@ -16,7 +16,10 @@ import { type LeftName, PriorNames, type PriorShell } from "./shell-policy/prior
  * GitHub Actions runs each step in a shell of its own, but a step that writes `NAME=value` to
  * the file `$GITHUB_ENV` sets NAME for the later steps of its job. A write of one literal
  * `NAME=value` by `echo` is read; any other write to the file may set any name. A folder that a
- * step writes to `$GITHUB_PATH` comes first in PATH in the later steps (search-path.ts).
+ * step writes to `$GITHUB_PATH` comes first in PATH in the later steps (search-path.ts). The
+ * runner puts the names `$GITHUB_ENV` passes over the workflow's and the job's `env`, and a
+ * step's own `env` over them (actions/runner StepsRunner.cs: the global environment, then the
+ * step's), so a step reads a passed name, unless its own `env` sets the name.
  */
 
 const ENVIRONMENT_FILE = "GITHUB_ENV";
@@ -30,10 +33,53 @@ const ECHO = "echo";
 const JOBS_KEY = "jobs";
 const STEPS_KEY = "steps";
 const RUN_KEY = "run";
+const ENV_KEY = "env";
+/** Stands for any name, which no name of a shell is (a name has no blank). */
+const ANY_NAME = " ";
 /** A `NAME=value` line, as `$GITHUB_ENV` reads it. */
 const ENVIRONMENT_LINE = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/s;
 /** Characters of a written word whose value the shell computes. */
 const EXPANDING = /[$`\\]/;
+
+/**
+ * How many project scripts one step reads, nested ones too; past them a script may write any
+ * name, so a step whose scripts run each other many times stays linear.
+ */
+const MAX_SCRIPT_READS = 64;
+
+/** A step's place: its job and its index. */
+const stepKey = (job: string, index: number): string => JSON.stringify([job, index]);
+
+/** The names that the own `env` of each step sets (`jobs.<job>.steps[n].env.<NAME>`). */
+function stepEnvironments(values: readonly DocumentValue[]): Map<string, Set<string>> {
+  const steps = new Map<string, Set<string>>();
+  for (const value of values) {
+    const [top, job, list, index, key] = value.place.head;
+    const isEnv = top === JOBS_KEY && list === STEPS_KEY && key === ENV_KEY;
+    // An `env` that one expression gives (`env: ${{ fromJSON(…) }}`) may set any name.
+    const name = value.place.parent?.key === ENV_KEY ? String(value.place.key) : ANY_NAME;
+    if (isEnv && typeof job === "string" && typeof index === "number") {
+      const names = steps.get(stepKey(job, index)) ?? new Set<string>();
+      steps.set(stepKey(job, index), names);
+      names.add(name);
+    }
+  }
+  return steps;
+}
+
+/** What a step starts with: what `$GITHUB_ENV` passed it, but the names its own `env` sets. */
+function stepStart(prior: PriorShell, step: DocumentString, own: StepEnvironments): PriorShell {
+  const [, job, , index] = step.place.head;
+  const hidden = own.get(stepKey(String(job), Number(index)));
+  if (hidden?.has(ANY_NAME) === true) {
+    return OPEN_ENVIRONMENT;
+  }
+  return hidden === undefined || prior.names === undefined
+    ? prior
+    : { ...prior, names: PriorNames.without(prior.names, hidden) };
+}
+
+type StepEnvironments = ReadonlyMap<string, ReadonlySet<string>>;
 
 /** The `run` steps of each job, in order: the values at `jobs.<job>.steps[n].run`. */
 function jobSteps(values: readonly DocumentString[]): Map<string, DocumentString[]> {
@@ -108,27 +154,69 @@ function placesOf(text: string, file: string): number[] {
   return places;
 }
 
-/** What `$GITHUB_ENV` and `$GITHUB_PATH` hold after a step's text, from what they held. */
-function environmentAfter(shell: ShellText, prior: PriorShell): PriorShell {
+/** A part of a text, from `from` up to `until`. */
+interface TextPart {
+  readonly from: number;
+  readonly until: number;
+}
+
+const isInPart = (at: number, { from, until }: TextPart): boolean => at >= from && at < until;
+
+/** What `$GITHUB_ENV` and `$GITHUB_PATH` hold after the writes of a part of a text. */
+function writesAfter(shell: ShellText, invocations: readonly Invocation[], prior: PriorShell) {
+  return (part: TextPart): PriorShell => {
+    const { text } = shell;
+    if (prior.names === undefined) {
+      return prior;
+    }
+    const own = new Map<string, LeftName>();
+    for (const at of placesOf(text, ENVIRONMENT_FILE).filter((one) => isInPart(one, part))) {
+      const written = writtenName(shell, invocations, at);
+      if (written === undefined) {
+        return OPEN_ENVIRONMENT;
+      }
+      own.set(written.name, written);
+    }
+    for (const at of placesOf(text, PATH_FILE).filter((one) => isInPart(one, part))) {
+      const before = own.get(PATH_NAME) ?? prior.names.get(PATH_NAME);
+      own.set(PATH_NAME, writtenPath(shell, invocations, at, before));
+    }
+    return own.size === 0
+      ? prior
+      : { names: PriorNames.after(own, prior.names), isFolderChanged: false };
+  };
+}
+
+/** How the scripts a step runs are read, and how many reads its job has left. */
+interface ScriptReads {
+  readonly read: ReadScript | undefined;
+  left: number;
+}
+
+/**
+ * What `$GITHUB_ENV` and `$GITHUB_PATH` hold after a step's text, from what they held: its own
+ * writes, and those of the project scripts it runs, in order (github-env-scripts.ts).
+ */
+function environmentAfter(shell: ShellText, prior: PriorShell, reads: ScriptReads): PriorShell {
   const { text } = shell;
   const isWritten = text.includes(ENVIRONMENT_FILE) || text.includes(PATH_FILE);
-  if (!isWritten || prior.names === undefined) {
+  if (prior.names === undefined || (!isWritten && reads.read === undefined)) {
     return prior;
   }
   const { invocations } = findInvocations(text);
-  const own = new Map<string, LeftName>();
-  for (const at of placesOf(text, ENVIRONMENT_FILE)) {
-    const written = writtenName(shell, invocations, at);
-    if (written === undefined) {
-      return OPEN_ENVIRONMENT;
-    }
-    own.set(written.name, written);
+  const scripts = reads.read === undefined ? [] : runScripts(invocations, reads.read);
+  let state = prior;
+  let from = 0;
+  for (const script of scripts) {
+    state = writesAfter(shell, invocations, state)({ from, until: script.at });
+    reads.left -= 1;
+    const isRead = reads.left >= 0 && state.names !== undefined;
+    state = isRead
+      ? environmentAfter({ text: script.text, holes: [] }, state, reads)
+      : OPEN_ENVIRONMENT;
+    from = script.at;
   }
-  for (const at of placesOf(text, PATH_FILE)) {
-    const before = own.get(PATH_NAME) ?? prior.names.get(PATH_NAME);
-    own.set(PATH_NAME, writtenPath(shell, invocations, at, before));
-  }
-  return { names: PriorNames.after(own, prior.names), isFolderChanged: false, isSure: false };
+  return writesAfter(shell, invocations, state)({ from, until: Number.POSITIVE_INFINITY });
 }
 
 /** An environment file that holds what the tool cannot read: any name may be set. */
@@ -137,13 +225,17 @@ const EMPTY: PriorShell = { names: PriorNames.after(new Map()), isFolderChanged:
 
 /** The steps of GitHub Actions jobs, which pass names on through `$GITHUB_ENV`. */
 export const GITHUB_STEP_SHELLS: JobShells = {
-  priorsOf: (values, shellTextOf: ShellTextOf): ValuePriors => {
+  priorsOf: (values, shellTextOf: ShellTextOf, _readFile, readScript): ValuePriors => {
     const priors = new PriorsByValue();
     const strings = values.filter((value): value is DocumentString => value.kind === "scalar");
-    const after = (value: DocumentString, prior: PriorShell | undefined) =>
-      environmentAfter(shellTextOf(value), prior ?? EMPTY);
+    const own = stepEnvironments(values);
     for (const steps of jobSteps(strings).values()) {
-      priorsAlong(steps, EMPTY, after, priors);
+      let prior = EMPTY;
+      for (const step of steps) {
+        priors.add(step, stepStart(prior, step, own));
+        const reads = { read: readScript, left: MAX_SCRIPT_READS };
+        prior = environmentAfter(shellTextOf(step), prior, reads);
+      }
     }
     return priors.found();
   },

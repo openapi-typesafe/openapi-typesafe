@@ -9,12 +9,21 @@ import { type EndReach, SCRIPT_END } from "./variable-reach.js";
  */
 const MAX_REFERENCE_DEPTH = 16;
 const NAME_CHARACTER = /[A-Za-z0-9_]/;
+/** A reference to one name in a value: `$BASE` or `${BASE}`. */
+const REFERENCE_RE = /\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})/g;
+/** What a value with references may hold besides them: no other expansion, escape or quote. */
+const OTHER_SPECIAL_RE = /[`'\\]/;
+/** A text that a reference gives, which reads the same inside double quotes as outside. */
+const PLAIN_TEXT_RE = /^[A-Za-z0-9_.,:=/@%+ -]*$/;
+/** How many texts the references of one value are read into; past them it is open. */
+const MAX_JOINED_TEXTS = 16;
 
 /**
- * Whether a value text may expand the name it is set to (`PATH=./bin:$PATH`), so the value
- * before it stays in it. A `$` in single quotes counts too: it keeps more values, which is safe.
+ * Whether a text may expand a name (`$PATH`, `${PATH}`): a value that expands the name it is set
+ * to (`PATH=./bin:$PATH`) keeps the value before it. A `$` in single quotes counts too: it keeps
+ * more values, and more uses, which is safe.
  */
-function expandsOwnName(name: string, text: string): boolean {
+export function expandsName(name: string, text: string): boolean {
   for (let at = text.indexOf("$"); at >= 0; at = text.indexOf("$", at + 1)) {
     const start = text[at + 1] === "{" ? at + 2 : at + 1;
     if (text.startsWith(name, start) && !NAME_CHARACTER.test(text[start + name.length] ?? "")) {
@@ -69,17 +78,58 @@ export class TextValues {
     if (text === undefined || offset < 0) {
       return text === undefined ? undefined : [text];
     }
-    if (expandsOwnName(name, text)) {
+    if (expandsName(name, text)) {
       return this.withEarlier(name, text, offset, depth);
     }
     const target = expandedName(text.trim());
     if (target === undefined) {
-      return [text];
+      return this.joinedTexts(text, offset, depth);
     }
     const inner = depth < MAX_REFERENCE_DEPTH ? this.reach.reach(target, offset) : undefined;
     return inner === undefined || inner.includes(OUTSIDE_VALUE)
       ? undefined
       : this.texts(target, inner, depth + 1);
+  }
+
+  /**
+   * The texts of a value that joins references with text (`"${BASE} --redocly r.yaml"`): each
+   * reference replaced by each plain text its name has where the value is set; undefined where
+   * one is open, holds other text, or the texts grow past the limit. Plain text has no reference.
+   */
+  private joinedTexts(text: string, offset: number, depth: number): string[] | undefined {
+    const references = [...text.matchAll(REFERENCE_RE)];
+    if (references.length === 0) {
+      return [text];
+    }
+    const rest = text.replace(REFERENCE_RE, "");
+    if (rest.includes("$") || OTHER_SPECIAL_RE.test(rest)) {
+      return undefined;
+    }
+    let texts = [""];
+    let copied = 0;
+    for (const reference of references) {
+      const values = this.plainTextsOf(reference[1] ?? reference[2] ?? "", offset, depth);
+      const before = text.slice(copied, reference.index);
+      texts =
+        values === undefined
+          ? []
+          : texts.flatMap((one) => values.map((value) => `${one}${before}${value}`));
+      if (values === undefined || texts.length > MAX_JOINED_TEXTS) {
+        return undefined;
+      }
+      copied = reference.index + reference[0].length;
+    }
+    return texts.map((one) => `${one}${text.slice(copied)}`);
+  }
+
+  /** The plain texts of a name where a value that refers to it is set, or undefined. */
+  private plainTextsOf(name: string, offset: number, depth: number): string[] | undefined {
+    const inner = depth < MAX_REFERENCE_DEPTH ? this.reach.reach(name, offset) : undefined;
+    const texts =
+      inner === undefined || inner.includes(OUTSIDE_VALUE)
+        ? undefined
+        : this.texts(name, inner, depth + 1);
+    return texts?.every((one) => PLAIN_TEXT_RE.test(one)) === true ? texts : undefined;
   }
 
   /**

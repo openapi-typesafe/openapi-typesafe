@@ -63,6 +63,8 @@ export interface SourceSite {
   readonly programs?: ProgramFolders;
   /** What reaches the calls of the script's functions, where all callers are known. */
   readonly callers?: FunctionCallers;
+  /** Whether a file that sources the script, up its chain, or a CI file that does, uses a name. */
+  readonly isUsedBySourcers?: (name: string) => boolean;
 }
 
 /**

@@ -72,7 +72,7 @@ const OPEN: readonly [string, Readonly<Record<string, string>>, Record<string, u
   ["a caller that gives the run's flags", { "gen.sh": caller("") }, { blockedBy: "$FLAGS" }],
   [
     "a file the migration does not read as a caller",
-    { "gen.sh": caller("FLAGS=--alphabetize\n"), "notes.txt": `see ${LIBRARY}\n` },
+    { "gen.sh": caller("FLAGS=--alphabetize\n"), "run.py": `os.system(". ./${LIBRARY} && gen")\n` },
     { blockedBy: "$FLAGS", blockerValue: "unknown" },
   ],
   [

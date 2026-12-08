@@ -125,6 +125,7 @@ const yamlCommandsStep =
             outsideVariables: outsideVariablesOf(yamlReach, path),
             ...envFilesOf(yamlReach, path),
             programs: sourcedScripts.programs,
+            readScript: sourcedScripts.readScript,
             ...composeReadingOf(yamlReach, path),
           }),
         )(text, read);
