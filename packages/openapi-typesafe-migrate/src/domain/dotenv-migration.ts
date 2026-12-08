@@ -57,6 +57,9 @@ export function dotenvDataFindings(text: string, locate: Locate): Finding[] {
   return dotenvEntries(text).flatMap((entry) => entryFindings(entry, text, entry.valueEnd, locate));
 }
 
+const isOldNameStep = (finding: Finding): boolean =>
+  finding.manualStep?.kind === "old-name-in-command";
+
 /** Where the lines of an entry end: at the end of the line its value ends on. */
 function linesEnd(entry: DotenvEntry, text: string): number {
   const end = text.indexOf(NEWLINE, entry.valueEnd);
@@ -86,28 +89,46 @@ function entryAt(entries: readonly DotenvEntry[], text: string, offset: number) 
 /**
  * The findings of the shell's reading of a dotenv file that a shell sources: an edit in an
  * entry that dotenv reads otherwise (`GEN=openapi-typescript a.yaml`, `-it#x`, a `\r` before
- * the newline) is dropped, and that entry gets the data steps instead, for all its lines. An
+ * the newline) is dropped, with every other edit of the entry, and that entry gets the data
+ * steps instead, for all its lines. An entry whose edits are all after its value, in text
+ * dotenv drops (`A=1#; npx …`), keeps them: dotenv reads it the same. An
  * entry the shell's reading finds nothing in (a line of a here-document, which the shell does
  * not run) gets the data steps too: dotenv still reads it.
  */
-export function dotenvFindings(found: readonly Finding[], text: string, locate: Locate): Finding[] {
+export function dotenvFindings(
+  found: readonly Finding[],
+  text: string,
+  locate: Locate,
+  isUsedBySourcers: (name: string) => boolean = () => false,
+): Finding[] {
   const entries = dotenvEntries(text);
   const differing = new Set<DotenvEntry>();
   const seen = new Set<DotenvEntry | undefined>();
-  const kept = found.filter((finding) => {
+  const placed = found.map((finding) => {
     const entry = entryAt(entries, text, finding.edit?.start ?? finding.offset);
     seen.add(entry);
-    if (finding.edit === undefined || entry === undefined || entry.isShellAlike) {
-      return true;
+    // An edit after the value (`A=1#; npx …`) is in text dotenv drops: it reads the same.
+    const isRead = finding.edit !== undefined && finding.edit.start < (entry?.valueEnd ?? 0);
+    if (entry !== undefined && !entry.isShellAlike && isRead) {
+      differing.add(entry);
     }
-    differing.add(entry);
-    return false;
+    return { finding, entry };
   });
+  const kept = placed.flatMap(({ finding, entry }) =>
+    finding.edit !== undefined && entry !== undefined && differing.has(entry) ? [] : [finding],
+  );
   const steps = entries.flatMap((entry) => {
     if (differing.has(entry)) {
       return entryFindings(entry, text, linesEnd(entry, text), locate);
     }
-    return seen.has(entry) ? [] : entryFindings(entry, text, entry.valueEnd, locate);
+    if (seen.has(entry)) {
+      return [];
+    }
+    // A shell sets the name to the same text, and a script that sources the file uses it: that
+    // use of a value with old flags gets its step there, so one at the entry is a second one.
+    const data = entryFindings(entry, text, entry.valueEnd, locate);
+    const isStepped = entry.isShellAlike && isUsedBySourcers(entry.name);
+    return isStepped ? data.filter(isOldNameStep) : data;
   });
   return [...kept, ...steps];
 }

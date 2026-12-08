@@ -7,6 +7,7 @@ import {
   usedDocumentValues,
 } from "../../src/domain/config-documents.js";
 import { NO_VARIABLES } from "../../src/domain/file-variables.js";
+import { OPEN_MATRIX_VALUE } from "../../src/domain/job-matrices.js";
 import { matrixWords, withMatrixValues } from "../../src/domain/matrix-holes.js";
 import { WORKFLOW_MATRIX, workflowMatrices } from "../../src/domain/workflow-matrix.js";
 import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
@@ -58,11 +59,12 @@ describe("workflowMatrices", () => {
     );
     const matrix = workflowMatrices(stringsOf(text))(["jobs", "gen", "steps", 0, "run"]);
 
-    // An `exclude` only takes combinations away: it is no key and adds no value.
+    // An `exclude` only takes combinations away: it is no key and adds no value. An expression
+    // may give any value: the open mark, which its readers read as "may hold anything".
     expect([matrix("tool"), matrix("one"), matrix("dynamic"), matrix("exclude")]).toEqual([
       ["a", "b", "d"],
       ["c"],
-      [],
+      [OPEN_MATRIX_VALUE],
       [],
     ]);
   });
@@ -112,10 +114,10 @@ describe("workflowMatrices", () => {
     expect(workflowMatrices(stringsOf(text))(["jobs", "gen"])("tool")).toEqual([]);
   });
 
-  it("workflowMatrices gives no values for a matrix that is one expression", () => {
+  it("workflowMatrices gives each key of a matrix that is one expression the open mark", () => {
     const text = workflow([`matrix: ${expression("fromJSON(needs.a.outputs.m)")}`], "x");
 
-    expect(workflowMatrices(stringsOf(text))(["jobs", "gen"])("tool")).toEqual([]);
+    expect(workflowMatrices(stringsOf(text))(["jobs", "gen"])("tool")).toEqual([OPEN_MATRIX_VALUE]);
   });
 });
 

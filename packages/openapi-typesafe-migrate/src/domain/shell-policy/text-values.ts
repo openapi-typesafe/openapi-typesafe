@@ -1,7 +1,10 @@
 import { OUTSIDE_VALUE } from "../file-variables.js";
+import { referencesAreWords } from "../joined-values.js";
 import { expandedName } from "../reached-variables.js";
 import { ResolvedValues } from "../resolved-values.js";
 import type { LeftName } from "./prior-names.js";
+import type { ProgramSite } from "./search-path.js";
+import { valueClass } from "./value-classes.js";
 import { type EndReach, SCRIPT_END } from "./variable-reach.js";
 
 const NAME_CHARACTER = /[A-Za-z0-9_]/;
@@ -12,13 +15,7 @@ const OTHER_SPECIAL_RE = /[`'\\]/;
 /** A text that a reference gives, which reads the same inside double quotes as outside. */
 const PLAIN_TEXT_RE = /^[A-Za-z0-9_.,:=/@%+ -]*$/;
 const WORD_SEPARATOR = " ";
-/**
- * How many distinct texts a name that each text adds to (`export PATH="$PWD/d:$PATH"` in each
- * CI script item) keeps. Each text holds every folder before it, so the texts and the PATH
- * searches over them grow with the square of the chain (ADR-048); past the bound the value is
- * open, which gives a step (an open search), never a rename or a block.
- */
-const MAX_EARLIER_TEXTS = 16;
+const PATH_NAME = "PATH";
 
 /**
  * Whether a text may expand a name (`$PATH`, `${PATH}`): a value that expands the name it is set
@@ -50,16 +47,24 @@ type ValueOf = (offset: number) => readonly string[] | undefined;
 export class TextValues {
   private readonly reach: EndReach;
   private readonly valueAt: (offset: number) => string | undefined;
+  /** Where the text runs, which the class of a PATH value depends on (value-classes.ts). */
+  private readonly site: ProgramSite;
   /** The name of each set met so far: the one whose reach gave it. */
   private readonly names = new Map<number, string>();
   private readonly resolved = new ResolvedValues<readonly string[]>({
     dependencies: (offset) => this.dependencies(offset),
     compute: (offset, resolvedOf) => this.textsOf(offset, resolvedOf),
+    cycles: {
+      joinsWords: (offset) => this.joinsWords(offset),
+      empty: [],
+      join: (values) => [...new Set(values.flat())],
+    },
   });
 
-  constructor(reach: EndReach, valueAt: (offset: number) => string | undefined) {
+  constructor(reach: EndReach, valueAt: (offset: number) => string | undefined, site: ProgramSite) {
     this.reach = reach;
     this.valueAt = valueAt;
+    this.site = site;
   }
 
   /** A name as the sets that reach the text's end leave it; nothing where they say nothing. */
@@ -72,7 +77,10 @@ export class TextValues {
     if (sets === undefined || values === undefined) {
       return { name, values: undefined, isWhole: false };
     }
-    return isWhole || own.length > 0 ? { name, values, isWhole } : undefined;
+    // The values of several sets (the text's own, and those the earlier texts left) are read by
+    // class as one set's are: the texts a name leaves stay few however many texts set it.
+    const kept = this.byClass(name, values);
+    return isWhole || own.length > 0 ? { name, values: kept, isWhole } : undefined;
   }
 
   private named(read: NameRead): readonly number[] {
@@ -105,6 +113,12 @@ export class TextValues {
       const sets = this.innerSets(one, offset);
       return sets === undefined ? [] : [{ name: one, sets }];
     });
+  }
+
+  /** Whether the set's text keeps the texts it reads whole (resolved-values.ts `CycleJoin`). */
+  private joinsWords(offset: number): boolean {
+    const text = this.valueAt(offset) ?? "";
+    return expandsName(this.names.get(offset) ?? "", text) || referencesAreWords(text);
   }
 
   private dependencies(offset: number): readonly number[] {
@@ -164,14 +178,34 @@ export class TextValues {
   /**
    * The texts of a set that expands its own name (`PATH=./bin:$PATH`): its text, beside the
    * texts of the sets of the name that reach it, which stay in the value; the value before the
-   * text stays as its text writes it. Open past MAX_EARLIER_TEXTS texts.
+   * text stays as its text writes it. For PATH the first text of each class stands for the
+   * others (`byClass`): a chain of any length keeps a few texts, and decides as all would.
    */
   private withEarlier(name: string, text: string, offset: number, resolvedOf: ValueOf) {
     const inner = this.reach.reach(name, offset);
     const own = inner?.filter((set) => set !== OUTSIDE_VALUE && set !== offset);
     const earlier = own === undefined ? undefined : gathered(own, resolvedOf);
-    const texts = earlier === undefined ? undefined : [...new Set([text, ...earlier])];
-    return texts !== undefined && texts.length <= MAX_EARLIER_TEXTS ? texts : undefined;
+    if (earlier === undefined) {
+      return undefined;
+    }
+    return this.byClass(name, [text, ...earlier]);
+  }
+
+  /**
+   * The texts that stand for a name's texts. For PATH, the first of each class: its readers
+   * decide by the class only (search-path.ts: none, open, or a folder that may hold a wrapper).
+   * Any other name keeps each distinct text: a program word reads its text, not its class.
+   */
+  private byClass(name: string, texts: readonly string[]): string[] {
+    if (name !== PATH_NAME) {
+      return [...new Set(texts)];
+    }
+    const firsts = new Map<string, string>();
+    for (const one of texts) {
+      const key = valueClass(name, one, this.site);
+      firsts.set(key, firsts.get(key) ?? one);
+    }
+    return [...firsts.values()];
   }
 }
 

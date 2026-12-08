@@ -54,6 +54,19 @@ function reachedAt(reaching: ReachingSets, word: ShellWord): ReachedSets | undef
   return { own, hasOutside: own.length < sets.length };
 }
 
+/** The reference of the text's own values at a use: one alternative each, or open. */
+function ownReference(
+  written: string,
+  values: readonly (string | undefined)[] | undefined,
+  reader: CommandReader,
+): VariableReference {
+  if (values === undefined || values.includes(undefined)) {
+    return { written, value: "", reader, isOpen: true };
+  }
+  const known = values as readonly string[];
+  return { written, value: known.join(" "), alternatives: known, reader };
+}
+
 /**
  * The variables of a text at each use, from the sets of it that reach the use
  * (shell-policy/variable-reach.ts): their values, and the value from outside the text where it
@@ -81,14 +94,11 @@ export function reachedVariables(
         return outside.referenceAt(word);
       }
       const values = reached?.own.map((offset) => joined.at(offset));
-      if (reached === undefined || values === undefined || values.includes(undefined)) {
-        return { written: word.raw, value: "", reader, isOpen: true };
-      }
-      const own = { written: word.raw, value: values.join(" "), reader };
-      if (!reached.hasOutside) {
+      const own = ownReference(word.raw, values, reader);
+      if (reached === undefined || own.isOpen === true || !reached.hasOutside) {
         return own;
       }
-      return withOutside(values.length === 0 ? undefined : own, outside.referenceAt(word));
+      return withOutside(values?.length === 0 ? undefined : own, outside.referenceAt(word));
     },
     singleValueAt: (word) => {
       const reached = reachedAt(reaching, word);
@@ -124,5 +134,9 @@ function withOutside(
   if (own === undefined || from === undefined) {
     return own === undefined ? from : { ...own, isOpen: true };
   }
-  return { ...from, written: own.written, value: `${own.value} ${from.value}` };
+  const alternatives = [
+    ...(own.alternatives ?? [own.value]),
+    ...(from.alternatives ?? [from.value]),
+  ];
+  return { ...from, written: own.written, value: `${own.value} ${from.value}`, alternatives };
 }

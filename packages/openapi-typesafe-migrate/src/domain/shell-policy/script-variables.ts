@@ -39,7 +39,7 @@ export function scriptVariables(
 ): FileVariables {
   const commands = read.invocations.map((invocation) => invocation.words);
   const { site, prior } = surroundings;
-  const sourced = new SourcedValues(site, 0, read.invocations, prior);
+  const sourced = new SourcedValues(site, read.invocations, prior);
   const reaching = variableReach(read, sourced, setClasses(read, commands, sourced, site));
   const reader = PARSED_COMMAND_READER;
   const reach = { reaching, sourcedValues: sourced.values };

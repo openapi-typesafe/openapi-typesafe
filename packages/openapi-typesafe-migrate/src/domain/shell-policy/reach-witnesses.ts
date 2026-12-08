@@ -8,18 +8,17 @@ import type { SetEvent } from "./variable-events.js";
  *
  * A use that many sets reach (`[ -n "$C" ] && PATH=./d1:$PATH` many times before it) reads
  * witnesses only: the first and last set of each of its shells, and the first set of each class.
- * The readers of a value decide by these classes only (an open value, an old flag, a PATH folder
- * that may hold the generator), so the witnesses give each decision that all the sets give, and
- * the step names the set found. Without classes every set is read.
+ * The readers of a value decide by its class only (an open value, an old flag, the flags it
+ * spells glued to other text, a PATH folder that may hold the generator), so the witnesses give
+ * each decision that all the sets give, and the step names the set found. Without classes every
+ * set is read.
  */
 
-/** The classes of the value at an offset of a name's sets, as bits (value-classes.ts). */
-export type SetClassOf = (name: string, value: number) => number;
+/** The class of the value at an offset of a name's sets, as a key (value-classes.ts). */
+export type SetClassOf = (name: string, value: number) => string;
 
 /** Up to this many sets a use reads them all, in the order of the text. */
 const WITNESS_LIMIT = 16;
-/** The number of class bits (value-classes.ts). */
-export const CLASS_BITS = 5;
 
 /** How many entries of a sorted list are below `value`. */
 export function countBelow(sorted: readonly number[], value: number): number {
@@ -39,7 +38,7 @@ export function countBelow(sorted: readonly number[], value: number): number {
 /** The sets of one shell: their indices, and those of each class. */
 interface ShellGroup {
   readonly indices: number[];
-  readonly byClass: number[][];
+  readonly byClass: Map<string, number[]>;
 }
 
 /** One shell's sets between two indices. */
@@ -65,12 +64,11 @@ export class ShellGroups {
       const group = this.groups.get(key) ?? newGroup();
       this.groups.set(key, group);
       group.indices.push(index);
-      const mask = classOf === undefined ? 0 : classesOf(set, classOf);
-      group.byClass.forEach((list, bit) => {
-        if ((mask & (1 << bit)) !== 0) {
-          list.push(index);
-        }
-      });
+      for (const key of classOf === undefined ? [] : classesOf(set, classOf)) {
+        const list = group.byClass.get(key) ?? [];
+        group.byClass.set(key, list);
+        list.push(index);
+      }
     });
   }
 
@@ -95,24 +93,16 @@ export class ShellGroups {
   }
 }
 
-const newGroup = (): ShellGroup => ({
-  indices: [],
-  byClass: Array.from({ length: CLASS_BITS }, () => []),
-});
+const newGroup = (): ShellGroup => ({ indices: [], byClass: new Map() });
 
 /** The classes of a set: those of each value it may give. */
-function classesOf(set: SetEvent, classOf: SetClassOf): number {
-  let mask = 0;
-  for (const value of set.values) {
-    mask |= classOf(set.name, value);
-  }
-  return mask;
-}
+const classesOf = (set: SetEvent, classOf: SetClassOf): Set<string> =>
+  new Set(set.values.map((value) => classOf(set.name, value)));
 
 /** The first and last set of a shell's range, and its first set of each class. */
 function witnessesOf({ group, low, high }: GroupRange, first: number, last: number): number[] {
   const found = [group.indices[low], group.indices[high - 1]];
-  for (const list of group.byClass) {
+  for (const list of group.byClass.values()) {
     const at = list[countBelow(list, first)];
     if (at !== undefined && at < last) {
       found.push(at);

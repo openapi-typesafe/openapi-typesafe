@@ -2,6 +2,7 @@ import type { AppendedValue, Finding, Locate } from "./argument-findings.js";
 import type { FileVariables } from "./file-variables.js";
 import { blanked } from "./make-assignments.js";
 import { type CalledMakefiles, makeCallAppends } from "./make-calls.js";
+import { ChainPrograms } from "./make-chain-programs.js";
 import { calledState } from "./make-chains.js";
 import { type CrossReads, crossReads, readFindings } from "./make-cross-reads.js";
 import { deepPasteFindings } from "./make-deep-pastes.js";
@@ -133,6 +134,7 @@ function makeReading(source: MakefileSource, called: ReadonlySet<string>): ReadM
     words,
     values,
     targets: file.targets,
+    programs: new ChainPrograms(),
     commands,
     functions,
     plain,

@@ -1,8 +1,8 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { createJsonTextReader } from "../../src/adapters/json-text/json-text.js";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
+import { programFolders } from "../../src/application/direnv-start-paths.js";
 import { migrateProject } from "../../src/application/migrate-project.js";
-import { programFolders } from "../../src/application/sourced-scripts.js";
 import { GENERATOR_COMMAND, MIGRATED_GENERATOR_COMMAND } from "../../src/domain/package-names.js";
 import { scriptFindings } from "../../src/domain/shell-policy/script-findings.js";
 import { type SourcedRead, SourcedScripts } from "../../src/domain/shell-policy/sourced-scripts.js";

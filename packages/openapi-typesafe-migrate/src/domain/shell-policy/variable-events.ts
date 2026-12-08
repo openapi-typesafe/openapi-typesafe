@@ -5,6 +5,7 @@ import { DECLARATION_BUILTINS, shellAssignments } from "../shell-assignments.js"
 import type { CommandScope, LoopVariable } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import type { ShellCommand } from "../shell-word-parts.js";
+import type { EffectNames } from "./prior-names.js";
 import { isSourceCommand } from "./source-paths.js";
 
 /**
@@ -67,6 +68,8 @@ export interface SourcedEffect {
   readonly names: () => Iterable<string>;
   /** The event a name the file leaves gives at a place. */
   readonly eventAt: (name: string, place: SourcedPlace) => SetEvent | EndEvent;
+  /** The names the file leaves, where the effect is a file's (shell-effects.ts `LayeredEffect`). */
+  readonly left?: EffectNames;
 }
 
 /** A source of a file the tool reads. */

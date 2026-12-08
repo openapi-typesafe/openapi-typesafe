@@ -1,6 +1,7 @@
 import { fromParts } from "./dockerfile-entrypoints.js";
 import type { DockerInstruction } from "./dockerfile-instructions.js";
 import { NameChains, namesIn } from "./dockerfile-name-chains.js";
+import { baseFinals } from "./dockerfile-stage-finals.js";
 import { type DockerVariable, dockerVariables } from "./dockerfile-variables.js";
 
 /**
@@ -11,8 +12,9 @@ import { type DockerVariable, dockerVariables } from "./dockerfile-variables.js"
  * another stage). Each name has the last set before the place, and a value that names a
  * variable (`ENV PATH=/app/bin:$PATH`) brings the set of that name before it. An `ARG` value is
  * a default that `--build-arg` or compose `args` may replace, so it is open, as the shell reads
- * `${FLAGS:-default}`. A name is looked up only where an instruction names it, each stage's last
- * `ENV` of a name is found once, and a chain of sets that each add to the one before is read as
+ * `${FLAGS:-default}`. A name is looked up only where an instruction names it, the last `ENV`
+ * of each name a stage reads is found by one walk of the stages (dockerfile-stage-finals.ts),
+ * and a chain of sets that each add to the one before is read as
  * one set of each kind (dockerfile-name-chains.ts), so a long chain of stages stays linear.
  */
 
@@ -48,12 +50,38 @@ const KNOWN_IMAGES: ReadonlySet<string> = new Set([
   ...["amazoncorretto", "gradle", "maven", "nginx", "httpd", "caddy", "docker"],
 ]);
 /** The registry and library prefix, and the tag or digest, around an official image name. */
-const IMAGE_NAME_RE = /^(?:(?:docker\.io\/)?library\/)?([^:@/]+)(?::[^@/]*)?(?:@\S*)?$/;
+const IMAGE_NAME_RE = /^(?:(?:docker\.io\/)?library\/)?([^:@/]+)(?::([^@/]*))?(?:@\S*)?$/;
+/**
+ * The words of the tags Docker Hub publishes for the official images: versions, release names
+ * and variants (`20-alpine`, `lts-bookworm-slim`, `21-jdk-jammy`). Any other tag
+ * (`node:custom`) may name an image the project builds itself, which may set any name.
+ */
+const TAG_WORDS: ReadonlySet<string> = new Set([
+  ...["latest", "lts", "current", "stable", "alpine", "slim", "bookworm", "bullseye"],
+  ...["buster", "stretch", "trixie", "jammy", "focal", "noble", "bionic", "xenial"],
+  ...["jdk", "jre", "windowsservercore", "nanoserver", "ltsc", "ubi", "minimal", "edge"],
+  ...["iron", "hydrogen", "gallium", "fermium", "jod", "krypton", "cli", "fpm", "zts"],
+  ...["apache", "dind", "rootless", "git", "mainline", "perl", "otel", "builder", "al"],
+  ...["oraclelinux", "temurin", "corretto", "graal", "rc", "beta", "alpha"],
+]);
+const TAG_SEPARATOR_RE = /[-._]/;
+const VERSION_WORD_RE = /^v?\d+(?:[a-z]+\d*)?$/;
+/** A variant and the release digits it may carry (`alpine3`, `ltsc2022`, `ubi9`, `al2023`). */
+const VARIANT_WORD_RE = /^([a-z]+)\d*$/;
+
+/** Whether a tag is one Docker Hub publishes for an official image; no tag is `latest`. */
+const isPublishedTag = (tag: string | undefined): boolean =>
+  tag === undefined ||
+  tag
+    .split(TAG_SEPARATOR_RE)
+    .every(
+      (word) => VERSION_WORD_RE.test(word) || TAG_WORDS.has(VARIANT_WORD_RE.exec(word)?.[1] ?? ""),
+    );
 
 /** Whether an image is one the tool knows sets no other names. */
 function isKnownImage(image: string): boolean {
-  const [, name] = IMAGE_NAME_RE.exec(image) ?? [];
-  return name !== undefined && KNOWN_IMAGES.has(name);
+  const [, name, tag] = IMAGE_NAME_RE.exec(image) ?? [];
+  return name !== undefined && KNOWN_IMAGES.has(name) && isPublishedTag(tag);
 }
 const BLANKS_RE = /\s+/;
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
@@ -80,6 +108,8 @@ interface VariableStage {
   readonly own: Map<string, PlacedSet[]>;
   readonly env: Map<string, PlacedSet[]>;
   readonly declared: Map<string, number>;
+  /** The names its instructions and sets read, which its base's last `ENV` is found for. */
+  readonly read: Set<string>;
 }
 
 /** Where an instruction is: its stage, and its index. */
@@ -122,8 +152,8 @@ export class StageVariables {
   private readonly global = new Map<string, PlacedSet[]>();
   private readonly places = new Map<DockerInstruction, Place>();
   private readonly named = new Map<string, number>();
-  /** The last `ENV` of a name at the end of each stage, through its bases; null for none. */
-  private readonly finals = new Map<string, PlacedSet | null>();
+  /** For each stage, the last `ENV` of each name it reads that its base ends with. */
+  private finals: Map<string, PlacedSet>[] | undefined;
   private readonly chains = new NameChains<PlacedSet>((set) => this.setBefore(set.name, set));
 
   constructor(instructions: readonly DockerInstruction[], escapeMark: string) {
@@ -135,6 +165,7 @@ export class StageVariables {
         this.addSets(instruction, at, escapeMark);
       } else {
         this.places.set(instruction, { stage: this.stages.length - 1, at });
+        this.addRead([PATH_NAME, ...namesIn(instruction.text.text)]);
       }
     });
   }
@@ -150,7 +181,16 @@ export class StageVariables {
     const isKnownChain =
       base === GLOBAL ? isKnownImage(image) : this.stages[base]?.isKnownChain === true;
     const declared = new Map<string, number>();
-    this.stages.push({ base, isKnownChain, own: new Map(), env: new Map(), declared });
+    const read = new Set<string>();
+    this.stages.push({ base, isKnownChain, own: new Map(), env: new Map(), declared, read });
+  }
+
+  /** Names the current stage reads. */
+  private addRead(names: readonly string[]): void {
+    const read = this.stages.at(-1)?.read;
+    for (const name of names) {
+      read?.add(name);
+    }
   }
 
   private addSets(instruction: DockerInstruction, at: number, escapeMark: string): void {
@@ -162,6 +202,7 @@ export class StageVariables {
     }
     for (const variable of dockerVariables([instruction], escapeMark)) {
       const set = { name: variable.name, text: variable.value.text, variable, stage, at, isOpen };
+      this.addRead([set.name, ...namesIn(set.text)]);
       added(owner?.own ?? this.global, set);
       if (!isOpen && owner !== undefined) {
         added(owner.env, set);
@@ -217,28 +258,29 @@ export class StageVariables {
     if (owner === undefined) {
       return lastBefore(this.global.get(name), at);
     }
-    const own = lastBefore(owner.own.get(name), at) ?? this.finalOf(owner.base, name);
+    const own = lastBefore(owner.own.get(name), at) ?? this.baseFinalOf(stage, name);
     const declaredAt = owner.declared.get(name);
     const isDeclared = declaredAt !== undefined && declaredAt < at;
     return own ?? (isDeclared ? this.global.get(name)?.at(-1) : undefined);
   }
 
-  /** The last `ENV` of a name that a stage ends with, through its bases. */
-  private finalOf(stage: number, name: string): PlacedSet | undefined {
-    const walked: string[] = [];
-    let result: PlacedSet | null | undefined;
-    for (let current = stage; current !== GLOBAL && result === undefined; ) {
-      const key = `${current}\n${name}`;
-      const owner = this.stages[current];
-      // A stage read before gives its answer, null included: the walk stops there.
-      result = this.finals.has(key) ? this.finals.get(key) : owner?.env.get(name)?.at(-1);
-      walked.push(key);
-      current = owner?.base ?? GLOBAL;
-    }
-    const final = result ?? null;
-    for (const key of walked) {
-      this.finals.set(key, final);
-    }
-    return final ?? undefined;
+  /** The last `ENV` of a name, which the stage reads, that the stage's base ends with. */
+  private baseFinalOf(stage: number, name: string): PlacedSet | undefined {
+    this.finals ??= baseFinals(
+      this.stages.map(({ base, env, read }) => ({ base, read, lastEnv: lastSets(env) })),
+    );
+    return this.finals[stage]?.get(name);
   }
+}
+
+/** The last set of each name. */
+function lastSets(sets: ReadonlyMap<string, readonly PlacedSet[]>): Map<string, PlacedSet> {
+  const last = new Map<string, PlacedSet>();
+  for (const [name, list] of sets) {
+    const set = list.at(-1);
+    if (set !== undefined) {
+      last.set(name, set);
+    }
+  }
+  return last;
 }

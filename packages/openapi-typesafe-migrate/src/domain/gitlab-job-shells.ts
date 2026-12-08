@@ -7,6 +7,7 @@ import {
   UNKNOWN_PRIOR,
   type ValuePriors,
 } from "./job-shells.js";
+import type { ProgramFolders } from "./shell-policy/search-path.js";
 import { type PriorShell, priorShellAfter } from "./shell-policy/shell-effects.js";
 
 /**
@@ -79,13 +80,17 @@ class JobReading {
   /** What each job's own `before_script` leaves, read once for all the jobs that run it. */
   private readonly befores = new Map<string, PriorShell | undefined>();
 
-  constructor(values: readonly DocumentValue[], shellTextOf: ShellTextOf) {
+  constructor(
+    values: readonly DocumentValue[],
+    shellTextOf: ShellTextOf,
+    programs: ProgramFolders | undefined,
+  ) {
     this.jobs = jobValues(values);
     this.dotenv = dotenvJobs(values);
     this.after = (value, prior) => {
       // A hole (a CI input) is text the run gives, which may set any name.
       const { text, holes } = shellTextOf(value);
-      return holes.length > 0 ? UNKNOWN_PRIOR : priorShellAfter(text, prior);
+      return holes.length > 0 ? UNKNOWN_PRIOR : priorShellAfter(text, prior, programs);
     };
   }
 
@@ -199,5 +204,6 @@ const UNKNOWN_JOB = "\n unknown";
 
 /** The shells of GitLab CI jobs. */
 export const GITLAB_JOB_SHELLS: JobShells = {
-  priorsOf: (values, shellTextOf) => new JobReading(values, shellTextOf).readAll(),
+  priorsOf: (values, shellTextOf, _readFile, stepFiles) =>
+    new JobReading(values, shellTextOf, stepFiles?.programs).readAll(),
 };

@@ -1,9 +1,12 @@
 import { projectPathFrom } from "../relative-references.js";
+import type { CommandScope } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { type FolderStack, type StackFolders, stackAfter } from "./folder-stack.js";
 import {
   changesFolder,
+  movesFolder,
+  ownShellOf,
   type SourceFolders,
   scriptFolderTargets,
   sourcedCandidates,
@@ -17,8 +20,10 @@ import {
  * directory stack as bash does (folder-stack.ts: `pushd +1` turns it, `popd -n` keeps the
  * folder). Any other folder change (a `cd` in a branch, a loop or a function, one to a computed
  * folder) leaves the folder unknown from there on, and so does a shell whose earlier texts
- * change it. A relative source path or PATH entry is read from
- * these folders (shell-effects.ts, search-path.ts).
+ * change it. A folder change in a shell of its own (`(cd web && npm run x)`) leaves the folder
+ * unknown in that shell, from the change to its last command; the script's shell keeps its own.
+ * A relative source path or PATH entry is read from these folders (shell-effects.ts,
+ * search-path.ts).
  */
 
 /** The folders at an offset, or undefined where the tool does not know them. */
@@ -143,6 +148,50 @@ export function textSources(invocations: readonly Invocation[], from: SourceFold
 const ownFolderOf = ({ ownFolder }: SourceFolders) =>
   ownFolder === undefined ? {} : { ownFolder };
 
+/** A part of a text where the folder is unknown: from a folder change in a shell of its own. */
+interface UnknownPart {
+  readonly start: number;
+  readonly end: number;
+}
+
+/**
+ * The parts of a text where a shell of its own has changed its folder: from the first change in
+ * the shell to the end of its last command, in order of start.
+ */
+function ownShellMoves(invocations: readonly Invocation[]): UnknownPart[] {
+  const ends = new Map<CommandScope, number>();
+  const starts = new Map<CommandScope, number>();
+  for (const invocation of invocations) {
+    const shell = ownShellOf(invocation.scope);
+    const start = invocation.words[0]?.start ?? 0;
+    if (shell !== undefined) {
+      ends.set(shell, Math.max(ends.get(shell) ?? 0, invocation.words.at(-1)?.end ?? start));
+    }
+    if (shell !== undefined && movesFolder(invocation)) {
+      starts.set(shell, Math.min(starts.get(shell) ?? start, start));
+    }
+  }
+  return [...starts]
+    .map(([shell, start]) => ({ start, end: ends.get(shell) ?? start }))
+    .sort((left, right) => left.start - right.start);
+}
+
+/** Whether an offset is in one of the parts, which are in order of start. */
+function isInPart(parts: readonly UnknownPart[], offset: number): boolean {
+  let low = 0;
+  let high = parts.length;
+  while (low < high) {
+    const middle = (low + high) >>> 1;
+    if ((parts[middle]?.start ?? 0) < offset) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  // The parts are of outermost shells, which never overlap: the last that starts before it.
+  return (parts[low - 1]?.end ?? -1) >= offset;
+}
+
 /** The folders at each command of a text that starts in `from`, moved before it or not. */
 export function folderTimeline(
   invocations: readonly Invocation[],
@@ -153,7 +202,11 @@ export function folderTimeline(
     return () => undefined;
   }
   const changes = folderChanges(invocations, from);
+  const unknown = ownShellMoves(invocations);
   return (offset) => {
+    if (isInPart(unknown, offset)) {
+      return undefined;
+    }
     const index = lastChangeBefore(changes, offset);
     return index < 0 ? from.folders : changes[index]?.folders;
   };

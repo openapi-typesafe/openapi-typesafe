@@ -5,6 +5,7 @@ import type { MakeAssignment } from "./make-line-types.js";
 import { lookupAt, type MakeReading } from "./make-programs.js";
 import { expandedText } from "./make-value-texts.js";
 import { FLAG_RENAMES, GENERATOR_COMMAND, namesOriginalPackage } from "./package-names.js";
+import { ResolvedValues } from "./resolved-values.js";
 import { SHELLS } from "./shell-scripts.js";
 import type { Span } from "./source/span.js";
 
@@ -52,31 +53,138 @@ const SHELL_ASSIGNMENT = "!=";
 /** The `$(strip …)` call of a reference's name, which gives its argument's words. */
 const STRIP_HEAD = "strip ";
 const REFERENCE_MARK = "$";
+/** The operator of a value make expands where it is used, not where it is set. */
+const RECURSIVE_ASSIGNMENT = "=";
 /** A value with a reference or a blank, which this reading leaves to the run. */
 const UNREAD_VALUE_RE = /[$\s]/;
 const BLANKS_RE = /\s+/;
 const WORD_SEPARATOR = " ";
 
-/**
- * The text of a word that glues references to text (`$(MV)openapi_typescript@1`), where each
- * has one plain value the file sets, not one the run may give, and `$(strip …)` of such text;
- * undefined where one is not known.
- */
-function knownWordText(reading: MakeReading, written: string, offset: number) {
-  const textOf = (name: string): string | undefined => {
+/** The plain value of a name at a place, and where make expands the references it holds. */
+interface NameValue {
+  readonly value: string;
+  /** Where the value's references are read, or undefined where it holds none the tool reads. */
+  readonly expandAt: number | undefined;
+}
+
+/** The texts of the names a text references, expanded by `textOf` (`$(strip …)` read inside). */
+function referencedText(written: string, textOf: (name: string) => string | undefined) {
+  const nameText = (name: string): string | undefined => {
     if (name.startsWith(STRIP_HEAD)) {
-      const inner = expandedText(name.slice(STRIP_HEAD.length), textOf);
+      const inner = expandedText(name.slice(STRIP_HEAD.length), nameText);
       return inner?.trim().split(BLANKS_RE).join(WORD_SEPARATOR);
     }
-    const values = valueAlternatives(reading, name, offset);
-    const chains = lookupAt(reading, offset)(name);
-    const [ranges] = values ?? [];
-    const isKnown = values?.length === 1 && chains.length > 0 && !chains.some(isOpenChain);
-    const value = ranges?.map(({ start, end }) => reading.text.slice(start, end)).join("");
-    // A value with blanks may keep a trailing one that splits the glued word: not read here.
-    return isKnown && value !== undefined && !UNREAD_VALUE_RE.test(value) ? value : undefined;
+    return textOf(name);
   };
-  return expandedText(written, textOf);
+  return expandedText(written, nameText);
+}
+
+/** The names a text references, `$(strip …)` read inside. */
+function referencedNames(written: string): string[] {
+  const names: string[] = [];
+  referencedText(written, (name) => {
+    names.push(name);
+    return "";
+  });
+  return names;
+}
+
+/**
+ * The known texts of references, each read once by its name and place, bottom-up on a stack of
+ * its own (resolved-values.ts), so a chain of references (`V2 = $(V1)`, `V1 := $(V0)`) of any
+ * length is read whole at the cost of its length; a reference that reaches itself is not known.
+ */
+export class KnownTexts {
+  readonly reading: MakeReading;
+  private readonly keys = new Map<string, number>();
+  private readonly places: { readonly name: string; readonly offset: number }[] = [];
+  private readonly values = new Map<number, NameValue | undefined>();
+  private readonly resolved = new ResolvedValues<string>({
+    dependencies: (key) => this.dependencies(key),
+    compute: (key, resolvedOf) => this.computed(key, resolvedOf),
+  });
+
+  /** Whether a value with references is read through them (above), or only as written. */
+  private readonly isDeep: boolean;
+
+  constructor(reading: MakeReading, isDeep: boolean) {
+    this.reading = reading;
+    this.isDeep = isDeep;
+  }
+
+  /**
+   * The text of a word that glues references to text (`$(MV)openapi_typescript@1`), where each
+   * has one plain value the file sets, not one the run may give, and `$(strip …)` of such text;
+   * undefined where one is not known.
+   */
+  textAt(written: string, offset: number): string | undefined {
+    return referencedText(written, (name) => this.resolved.at(this.keyOf(name, offset)));
+  }
+
+  private keyOf(name: string, offset: number): number {
+    const id = `${offset}|${name}`;
+    const found = this.keys.get(id);
+    if (found !== undefined) {
+      return found;
+    }
+    this.keys.set(id, this.places.length);
+    this.places.push({ name, offset });
+    return this.places.length - 1;
+  }
+
+  private valueOf(key: number): NameValue | undefined {
+    if (!this.values.has(key)) {
+      const { name, offset } = this.places[key] ?? { name: "", offset: 0 };
+      const found = nameValue(this.reading, name, offset);
+      this.values.set(
+        key,
+        this.isDeep || found === undefined ? found : { ...found, expandAt: undefined },
+      );
+    }
+    return this.values.get(key);
+  }
+
+  private dependencies(key: number): number[] {
+    const found = this.valueOf(key);
+    const { expandAt } = found ?? {};
+    if (found === undefined || expandAt === undefined) {
+      return [];
+    }
+    return referencedNames(found.value).map((name) => this.keyOf(name, expandAt));
+  }
+
+  private computed(key: number, resolvedOf: (key: number) => string | undefined) {
+    const found = this.valueOf(key);
+    const { expandAt } = found ?? {};
+    const expanded =
+      found === undefined || expandAt === undefined
+        ? found?.value
+        : referencedText(found.value, (name) => resolvedOf(this.keyOf(name, expandAt)));
+    // A value with blanks may keep a trailing one that splits the glued word: not read here.
+    return expanded !== undefined && !UNREAD_VALUE_RE.test(expanded) ? expanded : undefined;
+  }
+}
+
+/**
+ * The one plain value of a name where `offset` is: a value with references is read where make
+ * expands them, at the use for `=` and at the assignment for `:=`.
+ */
+function nameValue(reading: MakeReading, name: string, offset: number): NameValue | undefined {
+  const values = valueAlternatives(reading, name, offset);
+  const chains = lookupAt(reading, offset)(name);
+  const [ranges] = values ?? [];
+  const isKnown = values?.length === 1 && chains.length > 0 && !chains.some(isOpenChain);
+  const value = ranges?.map(({ start, end }) => reading.text.slice(start, end)).join("");
+  if (!isKnown || value === undefined) {
+    return undefined;
+  }
+  const [segment, ...rest] = chains[0]?.segments ?? [];
+  const assignment = segment?.kind === "piece" ? reading.assignments[segment.index] : undefined;
+  if (rest.length > 0 || assignment === undefined || !value.includes(REFERENCE_MARK)) {
+    return { value, expandAt: undefined };
+  }
+  const isRecursive = assignment.operator === RECURSIVE_ASSIGNMENT;
+  return { value, expandAt: isRecursive ? offset : assignment.start };
 }
 
 /** `@`, `-` and `+` before a recipe line, which make takes off before the shell runs it. */
@@ -104,11 +212,11 @@ function mayRunGenerator(known: string): boolean {
  * `MV := %mv%`), else a program the run decides, whose flags get a step.
  */
 export function gluedProgram(
-  reading: MakeReading,
+  texts: KnownTexts,
   written: string,
   offset: number,
 ): VariableProgramUse {
-  const known = knownWordText(reading, written, offset);
+  const known = texts.textAt(written, offset);
   const mayBeGenerator = known === undefined || mayRunGenerator(known);
   return { written, program: mayBeGenerator ? "generator-or-other" : "other" };
 }
@@ -125,13 +233,16 @@ const isUnsafeWord = (word: string): boolean =>
  * The text of a value of one assignment whose references the tool knows (`FLAGS2 := $(FLAGS)`),
  * expanded where make expands them (make-programs.ts `lookupAt`), when it is plain words that are
  * no flag and no generator; undefined otherwise, so the reference stays a value the tool does
- * not know. Only such a value replaces the written one: an edit inside it is never needed.
+ * not know. Only such a value replaces the written one: an edit inside it is never needed. A
+ * recursive value (`=`) is expanded where it is used (`useOffset`), as make does.
  */
 export function harmlessExpansion(
-  reading: MakeReading,
+  texts: KnownTexts,
   chains: readonly MakeChain[],
   text: string,
+  useOffset: number,
 ) {
+  const { reading } = texts;
   const [chain, ...others] = chains;
   const [segment, ...rest] = chain?.segments ?? [];
   const isOnePiece = others.length === 0 && rest.length === 0 && segment?.kind === "piece";
@@ -139,7 +250,8 @@ export function harmlessExpansion(
   if (assignment === undefined || !text.includes(REFERENCE_MARK)) {
     return undefined;
   }
-  const expanded = knownWordText(reading, text, assignment.valueStart);
+  const isRecursive = assignment.operator === RECURSIVE_ASSIGNMENT;
+  const expanded = texts.textAt(text, isRecursive ? useOffset : assignment.valueStart);
   const words = expanded?.split(BLANKS_RE).filter((word) => word !== "") ?? [];
   const isHarmless =
     expanded !== undefined &&

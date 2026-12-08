@@ -1,16 +1,24 @@
+import { graphComponents } from "./graph-components.js";
+
 /**
  * Values that depend on other values of the same kind (a set whose value names other sets),
- * each worked out once. The values a key depends on are worked out first, on a stack of its own
- * rather than the call stack, so a chain of any length is read whole and nothing deeper than a
- * fixed count is cut. A key met again while it is still being worked out depends on itself (a
- * cycle, `A=$B` and `B=$A` in a loop): it gives undefined there, which its readers take as open.
+ * each worked out once. The keys a key depends on are read as a graph, whose strongly connected
+ * components are worked out bottom-up (graph-components.ts), on a stack of their own rather than
+ * the call stack, so a chain of any length is read whole and nothing deeper than a fixed count is
+ * cut. A cycle (`A=$B` and `B=$A` in a loop) gives its least value where each of its keys joins
+ * whole words of the others (`joinsWords`): the values that reach it from outside, joined
+ * (`CycleJoin`), as the loop can only pass them round. Any other cycle gives undefined, which
+ * its readers take as open.
  */
 
-/** One key being worked out: the keys it depends on, and the next of them to look at. */
-interface Frame {
-  readonly key: number;
-  readonly dependencies: readonly number[];
-  next: number;
+/** How the keys of a cycle that pass words round are worked out. */
+export interface CycleJoin<Value> {
+  /** Whether the value of `key` holds the values it reads as whole words only. */
+  readonly joinsWords: (key: number) => boolean;
+  /** The value that adds nothing: what a key of the cycle reads of the others at first. */
+  readonly empty: Value;
+  /** The values joined, as one value that holds the words of each. */
+  readonly join: (values: readonly Value[]) => Value;
 }
 
 /** How the value of a key is worked out from the values of the keys it depends on. */
@@ -22,6 +30,8 @@ export interface Dependent<Value> {
     key: number,
     resolvedOf: (key: number) => Value | undefined,
   ) => Value | undefined;
+  /** How a cycle of keys that pass words round is read; without it any cycle is open. */
+  readonly cycles?: CycleJoin<Value>;
 }
 
 /** The values of keys, each worked out once from those it depends on. */
@@ -42,34 +52,45 @@ export class ResolvedValues<Value> {
   }
 
   private resolve(key: number): void {
-    const active = new Set([key]);
-    const stack: Frame[] = [this.frame(key)];
-    const resolvedOf = (one: number) => this.values.get(one);
-    for (let top = stack.at(-1); top !== undefined; top = stack.at(-1)) {
-      const pending = this.nextPending(top, active);
-      if (pending !== undefined) {
-        active.add(pending);
-        stack.push(this.frame(pending));
-        continue;
+    const dependencies = new Map<number, readonly number[]>();
+    const targetsOf = (one: number): readonly number[] => {
+      if (this.values.has(one)) {
+        return [];
       }
-      this.values.set(top.key, this.dependent.compute(top.key, resolvedOf));
-      active.delete(top.key);
-      stack.pop();
+      const found = dependencies.get(one) ?? this.dependent.dependencies(one);
+      dependencies.set(one, found);
+      return found;
+    };
+    for (const component of graphComponents([key], targetsOf).components) {
+      const [first] = component;
+      if (first !== undefined && !this.values.has(first)) {
+        this.resolveComponent(component, targetsOf);
+      }
     }
   }
 
-  private frame(key: number): Frame {
-    return { key, dependencies: this.dependent.dependencies(key), next: 0 };
-  }
-
-  /** The next key a frame depends on that is neither worked out nor being worked out. */
-  private nextPending(frame: Frame, active: ReadonlySet<number>): number | undefined {
-    while (frame.next < frame.dependencies.length) {
-      const key = frame.dependencies[frame.next++] ?? 0;
-      if (!this.values.has(key) && !active.has(key)) {
-        return key;
-      }
+  /** Works out the keys of one component, whose dependencies outside it are worked out. */
+  private resolveComponent(
+    component: readonly number[],
+    targetsOf: (key: number) => readonly number[],
+  ) {
+    const [first] = component;
+    const isCycle = component.length > 1 || targetsOf(first ?? 0).includes(first ?? 0);
+    if (!isCycle) {
+      const resolvedOf = (one: number) => this.values.get(one);
+      this.values.set(first ?? 0, this.dependent.compute(first ?? 0, resolvedOf));
+      return;
     }
-    return undefined;
+    const members = new Set(component);
+    const { cycles } = this.dependent;
+    const isJoin = cycles !== undefined && component.every((one) => cycles.joinsWords(one));
+    const inside = isJoin ? cycles.empty : undefined;
+    const resolvedOf = (one: number) => (members.has(one) ? inside : this.values.get(one));
+    const computed = component.map((one) => this.dependent.compute(one, resolvedOf));
+    const joined =
+      !isJoin || computed.includes(undefined) ? undefined : cycles.join(computed as Value[]);
+    for (const one of component) {
+      this.values.set(one, joined);
+    }
   }
 }

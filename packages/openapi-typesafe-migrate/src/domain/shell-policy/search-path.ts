@@ -25,6 +25,11 @@ import type { SourceFolders } from "./source-paths.js";
 export interface ProgramFolders {
   /** Whether the project folder (`""` for its root) holds `openapi-typescript`, `.cmd`, `.ps1`. */
   holdsGenerator(folder: string): boolean;
+  /**
+   * What the PATH a user's shell starts with in a folder does to the generator's name (direnv,
+   * direnv-path.ts); none for a shell the runner starts (a CI step, a container).
+   */
+  startPathIn?(folder: string): SearchPathChange | undefined;
 }
 
 /** Where a text runs, for the folders its PATH names: the folders it may run from, its files. */
@@ -48,7 +53,7 @@ export interface ProgramSite {
  * of the name, or a folder the tool cannot read.
  */
 export type SearchPathChange = "wrapper" | "open";
-type PathChange = SearchPathChange | "none";
+export type PathChange = SearchPathChange | "none";
 
 const PATH_NAME = "PATH";
 /** A use of PATH, placed where the PATH that reaches a word is read. */
@@ -143,6 +148,12 @@ function referencedPath(program: ShellWord, variables: FileVariables) {
   return variables.referenceAt({ ...PATH_USE, start: program.end, end: program.end });
 }
 
+/** The start PATH of a user's shell in any of the folders: a wrapper first, else any change. */
+function userStartPath(folders: readonly string[], programs: ProgramFolders | undefined) {
+  const found = folders.map((folder) => programs?.startPathIn?.(folder));
+  return found.includes("wrapper") ? "wrapper" : found.find((change) => change !== undefined);
+}
+
 /** What a text's commands find through PATH with: where it runs, the project's files. */
 export interface PathContext {
   readonly site: ProgramSite;
@@ -152,7 +163,7 @@ export interface PathContext {
 export function pathContext(where: PathWhere, invocations?: readonly Invocation[]): PathContext {
   const folders = where.sourced?.folders ?? [""];
   const programs = where.programs ?? where.sourced?.programs;
-  const startPath = where.sourced?.startPath;
+  const startPath = where.sourced?.startPath ?? userStartPath(folders, programs);
   if (invocations === undefined) {
     return { site: { folders, programs, startPath } };
   }

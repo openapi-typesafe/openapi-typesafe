@@ -66,6 +66,12 @@ export interface VariableReference {
    * the policy decides in one place (shell-policy/unknown-flag-words.ts).
    */
   readonly isOpen?: boolean;
+  /**
+   * The values the word may get, one for each definition that may reach it, where the reader
+   * knows them apart; `value` joins them. A word that glues the variable to other text
+   * (`${F}t`) reads each on its own (shell-policy/glued-flag-words.ts).
+   */
+  readonly alternatives?: readonly string[];
   /** Whether make may take the value from its command line or the environment (`?=`). */
   readonly isSetOutside?: boolean;
   /**
@@ -91,6 +97,11 @@ export interface FileVariables {
    * matrix), or undefined when no hole of the word has known values.
    */
   holeValuesAt?(word: ShellWord): readonly string[] | undefined;
+  /**
+   * Whether a hole of the word reads a value the run decides (`fromJSON` of a job output, an
+   * input): the word may hold any text there.
+   */
+  isOpenHoleAt?(word: ShellWord): boolean;
   /**
    * The one value of the variable that a word expands as a whole, when exactly one definition
    * of the file sets it, to plain text; else undefined, and the value may be any text.

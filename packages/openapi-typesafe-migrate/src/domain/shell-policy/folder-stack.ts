@@ -5,8 +5,9 @@ import type { ShellWord } from "../shell-word-parts.js";
  * "Directory Stack Builtins"): the current folder first, then the folders `pushd` kept. `pushd
  * dir` puts a folder on top, `pushd` swaps the top two, `pushd +N` (`-N` from the end) turns the
  * stack until entry N is on top, `pushd -n dir` adds a folder under the top; `popd` takes the
- * top off, `popd +N` (`-N`) takes entry N off, and `-n` keeps the current folder. A command bash
- * refuses (an index past the stack, a `popd` of the last entry) changes nothing.
+ * top off, `popd +N` (`-N`) takes entry N off, and `-n` keeps the current folder; `dirs -c`
+ * clears all but the current folder. A command bash refuses (an index past the stack, a `popd`
+ * of the last entry) changes nothing.
  */
 
 /** The folders one entry may be, or undefined where the tool does not know them. */
@@ -21,6 +22,9 @@ export type TargetOf = (word: ShellWord, current: StackFolders) => StackFolders;
 const CD = "cd";
 const PUSHD = "pushd";
 const POPD = "popd";
+const DIRS = "dirs";
+/** The option of `dirs` that clears the stack but for the current folder. */
+const CLEAR = "-c";
 const NO_CHANGE = "-n";
 const INDEX_RE = /^[+-]\d+$/;
 const FROM_END = "-";
@@ -86,6 +90,9 @@ export function stackAfter(
   }
   if (program?.value === POPD) {
     return popped(args, stack);
+  }
+  if (program?.value === DIRS) {
+    return args.some(({ value }) => value === CLEAR) ? stack.slice(0, 1) : stack;
   }
   if (program?.value !== CD) {
     return undefined;

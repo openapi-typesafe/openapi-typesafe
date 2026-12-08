@@ -13,20 +13,35 @@ export interface Automaton {
   readonly isFound: (state: number) => boolean;
 }
 
+/**
+ * An automaton that finds a whole word: its states are `0..states - 1`; `other` is a word that
+ * is not the target, and `found` has found it. Both stay until a blank (`found` for good), so a
+ * run from any state settles within the target's length.
+ */
+export interface WordAutomaton extends Automaton {
+  readonly states: number;
+  readonly other: number;
+  readonly found: number;
+}
+
 const BLANK_RE = /\s/;
 const VALUE_SEPARATOR = "=";
+/** Quotes, which the shell removes: `"-it"` and `'-i't` are the word `-it`. */
+const QUOTES: ReadonlySet<string> = new Set(['"', "'"]);
 
 /**
  * An automaton that finds `target` as a whole word: blanks part words, and a word may go on with
  * `=` and a value (`--redoc=x`), as the readers of old flags read it (unknown-flag-words.ts).
- * State `n` is a word whose first `n` characters match the target.
+ * Quotes are read as quoting, which the shell removes, not as characters of the word; a blank
+ * in quotes still parts words here, which can only find more. State `n` is a word whose first
+ * `n` characters match the target.
  */
-export function wordAutomaton(target: string): Automaton {
+export function wordAutomaton(target: string): WordAutomaton {
   const other = target.length + 1;
   const found = target.length + 2;
   const step = (state: number, char: string): number => {
-    if (state === found) {
-      return found;
+    if (state === found || QUOTES.has(char)) {
+      return state;
     }
     if (BLANK_RE.test(char)) {
       return state === target.length ? found : 0;
@@ -36,7 +51,8 @@ export function wordAutomaton(target: string): Automaton {
     }
     return state < target.length && target[state] === char ? state + 1 : other;
   };
-  return { start: 0, step, isFound: (state) => state === found || state === target.length };
+  const isFound = (state: number) => state === found || state === target.length;
+  return { start: 0, step, isFound, states: target.length + 3, other, found };
 }
 
 /** The failure links of the Knuth-Morris-Pratt search for a target. */

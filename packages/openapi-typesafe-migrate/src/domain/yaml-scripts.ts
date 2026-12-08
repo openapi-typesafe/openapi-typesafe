@@ -281,6 +281,7 @@ export function holeVariables(
       return found === undefined ? undefined : { ...found, written: word.raw };
     },
     holeValuesAt: (word) => known.holeValuesAt?.(word),
+    isOpenHoleAt: (word) => known.isOpenHoleAt?.(word) === true,
   };
 }
 

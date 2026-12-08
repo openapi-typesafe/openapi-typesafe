@@ -188,7 +188,7 @@ export async function planProjectTarget(
   return {
     ...{ version, catalogs, manifests: declarations, aliases, importMaps },
     ...{ apiDescriptionParts: parts, yamlReach, calledMakefiles, linkedFiles, sourcedScripts },
-    makefiles: makefileMigrator({ ...calledMakefiles, programs: sourcedScripts.programs }),
+    makefiles: makefileMigrator({ ...calledMakefiles, programs: sourcedScripts.userPrograms }),
   };
 }
 

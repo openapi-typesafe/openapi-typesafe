@@ -15,7 +15,7 @@ import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 /** Programs that run another file in the same shell, so it may set any variable. */
 export const SOURCE_PROGRAMS: ReadonlySet<string> = new Set(["source", "."]);
 /** Programs that change the current folder, from which a later source path starts. */
-const FOLDER_PROGRAMS: ReadonlySet<string> = new Set(["cd", "pushd", "popd"]);
+const FOLDER_PROGRAMS: ReadonlySet<string> = new Set(["cd", "pushd", "popd", "dirs"]);
 const SEPARATOR = "/";
 const TRAILING_SEPARATOR_RE = /\/$/;
 /** A path word with an expansion, a glob, a brace, a tilde or an escape is not plain text. */
@@ -146,21 +146,27 @@ function plainCandidates(value: string, folders: readonly string[]): string[] | 
     : [...new Set(paths as string[])];
 }
 
-/** Whether a scope runs in a shell of its own, so a folder change there stays in it. */
-function isOwnShell(scope: CommandScope): boolean {
+/**
+ * The outermost scope that runs in a shell of its own (`( … )`, `sh -c`), so a folder change
+ * there stays in it; undefined for a scope in the script's own shell.
+ */
+export function ownShellOf(scope: CommandScope): CommandScope | undefined {
+  let found: CommandScope | undefined;
   for (let current: CommandScope | undefined = scope; current; current = parentOf(current)) {
     if (current.kind === "subshell" || current.kind === "shell") {
-      return true;
+      found = current;
     }
   }
-  return false;
+  return found;
 }
 
+/** Whether a command runs `cd`, `pushd` or `popd`, in any shell. */
+export const movesFolder = ({ words }: Invocation): boolean =>
+  FOLDER_PROGRAMS.has(words[commandRoles(words).program ?? -1]?.value ?? "");
+
 /** Whether a command may change the folder of the script's shell (`cd`, not `(cd x && …)`). */
-export function changesFolder({ words, scope }: Invocation): boolean {
-  const { program } = commandRoles(words);
-  return FOLDER_PROGRAMS.has(words[program ?? -1]?.value ?? "") && !isOwnShell(scope);
-}
+export const changesFolder = (invocation: Invocation): boolean =>
+  movesFolder(invocation) && ownShellOf(invocation.scope) === undefined;
 
 /** The commands of a text, where it may source a file; none for a text with no source. */
 export const sourcingInvocations = (text: string): readonly Invocation[] =>

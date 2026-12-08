@@ -3,15 +3,9 @@ import type { AppendedValue } from "./argument-findings.js";
 import type { FileVariables, VariableProgramUse, VariableReference } from "./file-variables.js";
 import { isExported } from "./make-assignments.js";
 import { isOpenChain, isSetOutsideChain, type MakeChain } from "./make-chains.js";
-import {
-  alternativesProgramOf,
-  chainCommands,
-  chainProgram,
-  isComputed,
-  lookupAt,
-  type MakeReading,
-  referencedName,
-} from "./make-programs.js";
+import { chainCommands } from "./make-command-expansion.js";
+import { alternativesProgramOf, chainProgram } from "./make-program-walk.js";
+import { isComputed, lookupAt, type MakeReading, referencedName } from "./make-programs.js";
 import {
   type FirstWords,
   firstWordsBefore,
@@ -22,6 +16,7 @@ import {
   chainRanges,
   gluedProgram,
   harmlessExpansion,
+  KnownTexts,
   valueAlternatives,
 } from "./make-value-ranges.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
@@ -138,34 +133,71 @@ function namedVariable(written: string): string | undefined {
   return shell === null ? referencedName(written) : (shell[1] ?? shell[2]);
 }
 
-export function makeWordVariables(reading: MakeReading): MakeWordVariables {
+/** Whether an offset is in the value of an assignment, by binary search over their spans. */
+function valueSpansOf({ assignments }: MakeReading): (offset: number) => boolean {
+  const spans = assignments
+    .map(({ valueStart, valueEnd }) => [valueStart, valueEnd] as const)
+    .sort(([left], [right]) => left - right);
+  return (offset) => {
+    let low = 0;
+    let high = spans.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if ((spans[middle]?.[0] ?? 0) <= offset) {
+        low = middle + 1;
+      } else {
+        high = middle;
+      }
+    }
+    const span = spans[low - 1];
+    return span !== undefined && offset < span[1];
+  };
+}
+
+/** Where a word reads its known texts: deep at a use, plain inside an assignment value. */
+type TextsAt = (offset: number) => KnownTexts;
+
+/** The reference of a written variable at a place, with its value as make gives it there. */
+function referenceReader(reading: MakeReading, textsAt: TextsAt): MakeWordVariables["referenceOf"] {
   const names = new Set(reading.assignments.map(({ name }) => name));
   const evaluated = evaluatedSets(reading);
+  return (written, offset) => {
+    const name = namedVariable(written);
+    if (name === undefined || !names.has(name)) {
+      return undefined;
+    }
+    const chains = lookupAt(reading, offset)(name);
+    // No assignment reaches the place (one for another target only): the value is the run's.
+    if (chains.every(({ segments }) => segments.every(({ kind }) => kind === "outside"))) {
+      return undefined;
+    }
+    const writtenValue = chainsText(reading, chains, evaluated.get(name) ?? []);
+    const expanded = harmlessExpansion(textsAt(offset), chains, writtenValue, offset);
+    const value = expanded ?? writtenValue;
+    const isOpen = chains.some(isOpenChain);
+    const isSetOutside = chains.some(isSetOutsideChain);
+    const valueSpans = chains.flatMap((chain) => chainRanges(reading, chain) ?? []);
+    return { written, value, reader: PARSED_COMMAND_READER, isOpen, isSetOutside, valueSpans };
+  };
+}
+
+export function makeWordVariables(reading: MakeReading): MakeWordVariables {
+  // One reading of known texts for the file: each reference is read once by name and place.
+  // A word in a value is read where the value is set, which is no place make expands it: its
+  // references are read as written there, so a chain of n values costs n, not n squared.
+  const deepTexts = new KnownTexts(reading, true);
+  const plainTexts = new KnownTexts(reading, false);
+  const isInValue = valueSpansOf(reading);
+  const textsAt: TextsAt = (offset) => (isInValue(offset) ? plainTexts : deepTexts);
   return {
     programOf: (written, offset) => {
       const name = referencedName(written);
       if (name === undefined) {
-        return isComputed(written) ? gluedProgram(reading, written, offset) : undefined;
+        return isComputed(written) ? gluedProgram(textsAt(offset), written, offset) : undefined;
       }
       return { written, program: programIn(reading, name, offset) };
     },
-    referenceOf: (written, offset) => {
-      const name = namedVariable(written);
-      if (name === undefined || !names.has(name)) {
-        return undefined;
-      }
-      const chains = lookupAt(reading, offset)(name);
-      // No assignment reaches the place (one for another target only): the value is the run's.
-      if (chains.every(({ segments }) => segments.every(({ kind }) => kind === "outside"))) {
-        return undefined;
-      }
-      const writtenValue = chainsText(reading, chains, evaluated.get(name) ?? []);
-      const value = harmlessExpansion(reading, chains, writtenValue) ?? writtenValue;
-      const isOpen = chains.some(isOpenChain);
-      const isSetOutside = chains.some(isSetOutsideChain);
-      const valueSpans = chains.flatMap((chain) => chainRanges(reading, chain) ?? []);
-      return { written, value, reader: PARSED_COMMAND_READER, isOpen, isSetOutside, valueSpans };
-    },
+    referenceOf: referenceReader(reading, textsAt),
     valueAt: (written, offset) => {
       const name = referencedName(written);
       const values = name === undefined ? undefined : valueAlternatives(reading, name, offset);

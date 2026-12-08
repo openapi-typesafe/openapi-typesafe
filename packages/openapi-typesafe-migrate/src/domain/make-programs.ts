@@ -1,15 +1,9 @@
-import { commandRoles } from "./command-roles.js";
-import { runsGenerator } from "./file-variables.js";
-import type { MakeAlternatives, MakeChain, MakeSegment } from "./make-chains.js";
+import type { ChainPrograms } from "./make-chain-programs.js";
+import type { MakeAlternatives, MakeSegment } from "./make-chains.js";
 import type { MakeAssignment, MakeLines } from "./make-lines.js";
 import type { MakeTargets } from "./make-rules.js";
 import type { MakeValues } from "./make-values.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
-import {
-  alternativesProgram,
-  type ValueProgram,
-  type VariableProgram,
-} from "./variable-programs.js";
 
 /**
  * Which program a value of a Makefile variable runs. Its parts are joined as make joins them, so
@@ -33,7 +27,7 @@ const withoutPrefixCharacters = (written: string): string => written.replace(REC
 /** A make expansion at the start of a word: a reference or a function call such as `$(or …)`. */
 const COMPUTED_RE = /^\$[({]/;
 /** The operators that expand their value where make reads the assignment. */
-const IMMEDIATE_OPERATORS: ReadonlySet<string> = new Set([":=", "::=", ":::="]);
+export const IMMEDIATE_OPERATORS: ReadonlySet<string> = new Set([":=", "::=", ":::="]);
 
 /** The variable that `written` references as a whole, after the recipe prefix, or undefined. */
 export function referencedName(written: string): string | undefined {
@@ -64,6 +58,8 @@ export interface MakeReading {
   readonly words: ReadonlyMap<number, ShellCommand>;
   readonly values: MakeValues;
   readonly targets: MakeTargets;
+  /** What each value runs, read once (make-chain-programs.ts). */
+  readonly programs: ChainPrograms;
 }
 
 /** The values of a variable, by its name, in one place of the file. */
@@ -97,163 +93,6 @@ export function joinedCommands(
 /** Whether a part of a value has words: a value from outside or a computed one may have any. */
 export const hasWords = (segment: MakeSegment, pieces: MakeReading["pieces"]): boolean =>
   segment.kind !== "piece" || (pieces.get(segment.index) ?? []).length > 0;
-
-const asValueProgram = (program: VariableProgram): ValueProgram =>
-  program === "generator-or-other" ? "run-time" : program;
-
-/** Where the names of a value are looked up: its own, and those of a recursive value. */
-interface Lookups {
-  readonly own: ValueLookup;
-  readonly deferred: ValueLookup;
-}
-
-/** The first command of a value, and where its names are looked up. */
-interface FirstCommand {
-  readonly words: ShellCommand;
-  readonly lookups: Lookups;
-}
-
-/**
- * The first command of a value, from its first part with words: undefined for an empty value,
- * "run-time" for one from outside the file or computed, whose words the tool does not know.
- */
-function firstCommand(
-  chain: MakeChain,
-  reading: MakeReading,
-  deferred: ValueLookup,
-): FirstCommand | "run-time" | undefined {
-  const start = chain.segments.findIndex((segment) => hasWords(segment, reading.pieces));
-  const first = chain.segments[start];
-  if (first === undefined || first.kind !== "piece") {
-    return first === undefined ? undefined : "run-time";
-  }
-  const [words = []] = joinedCommands(chain.segments.slice(start), reading);
-  const operator = reading.assignments[first.index]?.operator ?? "";
-  const own = IMMEDIATE_OPERATORS.has(operator)
-    ? (name: string) => reading.values.before(first.index, name)
-    : deferred;
-  return { words, lookups: { own, deferred } };
-}
-
-/**
- * How many variables deep a program word is followed (`$(A)` whose value is `$(B)` …). Past it
- * the program is not known ("run-time"), so its command is reported, never renamed. The bound
- * keeps the stack and the work small for a crafted chain of thousands of variables, where each
- * variable would follow the whole chain again; real Makefiles chain a few.
- */
-const MAX_REFERENCE_DEPTH = 16;
-
-/**
- * What a command of a value runs. A reference as its program word (`$(NPX) openapi-typescript`,
- * `G := $(G) openapi-typescript`) is replaced by the first command of each value the variable
- * has, as make expands it, so the program can come from either side.
- */
-function wordsProgram(
-  words: ShellCommand,
-  reading: MakeReading,
-  lookups: Lookups,
-  visiting: ReadonlySet<string>,
-): ValueProgram {
-  const { program = 0 } = commandRoles(words);
-  const word = words[program];
-  const written = word === undefined ? "" : reading.text.slice(word.start, word.end);
-  const target = referencedName(written);
-  if (target === undefined) {
-    return isComputed(written) ? "run-time" : runsGenerator(words) ? "generator" : "other";
-  }
-  if (visiting.has(target)) {
-    return "other";
-  }
-  if (visiting.size >= MAX_REFERENCE_DEPTH) {
-    return "run-time";
-  }
-  const inner = new Set([...visiting, target]);
-  const programs = lookups.own(target).map((chain): ValueProgram => {
-    const found = firstCommand(chain, reading, lookups.deferred) ?? { words: [], lookups };
-    if (found === "run-time") {
-      return found;
-    }
-    const joined = [...words.slice(0, program), ...found.words, ...words.slice(program + 1)];
-    return wordsProgram(joined, reading, found.lookups, inner);
-  });
-  return asValueProgram(alternativesProgram(programs));
-}
-
-/**
- * A command of a value with the reference that is its program word replaced as make expands it
- * (`G := $(G) openapi-typescript` after `G := npx`), so its words are read with the program they
- * run. When the variable's values run different programs, or one the tool cannot read, the
- * command stays as written, and the reference says which program it may be.
- */
-function expandedCommands(
-  words: ShellCommand,
-  reading: MakeReading,
-  lookups: Lookups,
-  visiting: ReadonlySet<string>,
-): ShellCommand[] {
-  const { program = 0 } = commandRoles(words);
-  const word = words[program];
-  const target = referencedName(word === undefined ? "" : reading.text.slice(word.start, word.end));
-  if (target === undefined || visiting.has(target) || visiting.size >= MAX_REFERENCE_DEPTH) {
-    return [words];
-  }
-  const found = lookups
-    .own(target)
-    .map((chain) => firstCommand(chain, reading, lookups.deferred) ?? { words: [], lookups });
-  const known = found.flatMap((variant) => (variant === "run-time" ? [] : [variant]));
-  const joined = known.map((variant) => ({
-    words: [...words.slice(0, program), ...variant.words, ...words.slice(program + 1)],
-    lookups: variant.lookups,
-  }));
-  const inner = new Set([...visiting, target]);
-  const programs = new Set(
-    joined.map((one) => wordsProgram(one.words, reading, one.lookups, inner)),
-  );
-  if (known.length < found.length || programs.size !== 1) {
-    return [words];
-  }
-  return joined.flatMap((one) => expandedCommands(one.words, reading, one.lookups, inner));
-}
-
-/** The commands of a value, its first one with a leading reference expanded. */
-export function chainCommands(
-  chain: MakeChain,
-  reading: MakeReading,
-  deferred: ValueLookup,
-): ShellCommand[] {
-  const joined = joinedCommands(chain.segments, reading);
-  const [first, ...rest] = joined;
-  const found = firstCommand(chain, reading, deferred);
-  if (first === undefined || found === undefined || found === "run-time") {
-    return joined;
-  }
-  return [...expandedCommands(first, reading, found.lookups, new Set()), ...rest];
-}
-
-/** What a value runs; `deferred` gives the values of the variables a recursive value uses. */
-export function chainProgram(
-  chain: MakeChain,
-  reading: MakeReading,
-  deferred: ValueLookup,
-  visiting: ReadonlySet<string> = new Set(),
-): ValueProgram {
-  const found = firstCommand(chain, reading, deferred);
-  if (found === undefined) {
-    return "other";
-  }
-  return found === "run-time" ? found : wordsProgram(found.words, reading, found.lookups, visiting);
-}
-
-/** What a variable runs from its values. */
-export const alternativesProgramOf = (
-  alternatives: MakeAlternatives,
-  reading: MakeReading,
-  deferred: ValueLookup,
-  visiting: readonly string[] = [],
-): VariableProgram =>
-  alternativesProgram(
-    alternatives.map((chain) => chainProgram(chain, reading, deferred, new Set(visiting))),
-  );
 
 /**
  * The furthest value end of the assignments up to each index: the assignments are in order of

@@ -66,7 +66,8 @@ class AppendedChain implements MakeChain {
 const segmentKey = (segment: MakeSegment): string =>
   segment.kind === "piece" ? String(segment.index) : segment.kind;
 
-const partsKeyOf = (chain: MakeChain): string =>
+/** The parts of a value as a key: equal for two values of the same parts. */
+export const partsKeyOf = (chain: MakeChain): string =>
   chain instanceof AppendedChain ? chain.partsKey : chain.segments.map(segmentKey).join(",");
 
 /** The last part of a value, read without listing its parts. */

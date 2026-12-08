@@ -6,15 +6,17 @@ import type { FoundInvocations, Invocation } from "../shell-invocations/found-in
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import { type FoldersAt, folderTimeline } from "./folder-timeline.js";
 import { callerEvents, type FunctionCallers } from "./function-caller-events.js";
-import { type LeftName, PriorNames, type PriorShell } from "./prior-names.js";
-import type { ProgramFolders, SearchPathChange } from "./search-path.js";
 import {
-  changesFolder,
-  isSourceCommand,
-  type SourceFolders,
-  sourcedCandidates,
-  sourcedPathWord,
-} from "./source-paths.js";
+  type EffectNames,
+  effectMap,
+  LayeredEffect,
+  type LeftName,
+  PriorNames,
+  type PriorShell,
+} from "./prior-names.js";
+import type { ProgramFolders, ProgramSite, SearchPathChange } from "./search-path.js";
+import { changesFolder, isSourceCommand, type SourceFolders } from "./source-paths.js";
+import { sourceTarget } from "./source-targets.js";
 import type { FunctionNames, FunctionTable } from "./sourced-functions.js";
 import { TextValues } from "./text-values.js";
 import type {
@@ -39,22 +41,21 @@ export type { LeftName, PriorShell } from "./prior-names.js";
  * What a text leaves, by name, or undefined when it may set any name (code the tool does not
  * read). One map per text, which every place that runs the text after refers to.
  */
-export type TextEffect = ReadonlyMap<string, LeftName> | undefined;
+export type TextEffect = EffectNames | undefined;
 
-/** A file's effect, and whether the depth limit cut a source in it, so it holds only there. */
+/** What a file leaves at its end. */
 export interface Summary {
   readonly effect: TextEffect;
-  readonly isCut: boolean;
   /** The functions the file defines, its sourced files' too (sourced-functions.ts). */
   readonly functions?: FunctionTable;
 }
 
-export const OPEN: Summary = { effect: undefined, isCut: false };
+export const OPEN: Summary = { effect: undefined };
 
 /** The project files a script may source, and what each leaves (sourced-scripts.ts). */
 export interface SourceFiles {
   fileOf(candidates: readonly string[]): string | undefined;
-  summaryOf(path: string, from: SourceFolders, depth: number): Summary;
+  summaryOf(path: string, from: SourceFolders): Summary;
 }
 
 /** Where a script runs: the project's sourced files, and the folders it may run from. */
@@ -88,10 +89,14 @@ export const changesShell = (
   });
 
 /** What a parsed text leaves at its end, its sources read through `values`. */
-export function textEffect(found: FoundInvocations, values: SourcedValues): Summary {
+export function textEffect(
+  found: FoundInvocations,
+  values: SourcedValues,
+  site: ProgramSite,
+): Summary {
   const reach = endReach(found, values);
   if (reach === undefined) {
-    return { effect: undefined, isCut: values.isCut };
+    return OPEN;
   }
   const commands = found.invocations.map(({ words }) => words);
   const placed = new Map(
@@ -99,7 +104,8 @@ export function textEffect(found: FoundInvocations, values: SourcedValues): Summ
       return [assignment.word.start, assignment.value] as const;
     }),
   );
-  const text = new TextValues(reach, (offset) => placed.get(offset) ?? values.values.get(offset));
+  const valueAt = (offset: number) => placed.get(offset) ?? values.values.get(offset);
+  const text = new TextValues(reach, valueAt, site);
   const effect = new Map<string, LeftName>();
   for (const name of reach.names) {
     const left = text.nameAtEnd(name);
@@ -107,24 +113,30 @@ export function textEffect(found: FoundInvocations, values: SourcedValues): Summ
       effect.set(name, left);
     }
   }
-  return { effect, isCut: values.isCut };
+  const { layer } = reach;
+  return {
+    effect: layer === undefined ? effect : new LayeredEffect(effect, new Set(reach.names), layer),
+  };
 }
 
 /**
  * What the earlier texts of a shell and then `text` leave (the items of a CI job, in order):
- * each item is read once, with what the items before it leave at its start.
+ * each item is read once, with what the items before it leave at its start. The job runs in the
+ * project's root, where `programs` are the project's files a PATH folder may hold.
  */
-export function priorShellAfter(text: string, prior: PriorShell | undefined): PriorShell {
+export function priorShellAfter(
+  text: string,
+  prior: PriorShell | undefined,
+  programs: ProgramFolders | undefined,
+): PriorShell {
   const found = findInvocations(text);
   const isFolderChanged = prior?.isFolderChanged === true || found.invocations.some(changesFolder);
-  const values = new SourcedValues(undefined, 0, found.invocations, prior);
-  const own = changesShell(found.invocations) ? undefined : textEffect(found, values).effect;
-  const names = own === undefined ? undefined : PriorNames.after(own, prior?.names);
+  const values = new SourcedValues(undefined, found.invocations, prior);
+  const site = { folders: NO_SITE_FOLDERS.folders, programs };
+  const own = changesShell(found.invocations) ? undefined : textEffect(found, values, site).effect;
+  const names = own === undefined ? undefined : PriorNames.after(effectMap(own), prior?.names);
   return { names, isFolderChanged };
 }
-
-/** The folder that `BASH_SOURCE` names in a site, where it has one of its own. */
-const ownFolderOf = ({ ownFolder }: SourceSite) => (ownFolder === undefined ? {} : { ownFolder });
 
 /** The folders of a text read without a site: the project's root. */
 const NO_SITE_FOLDERS = { folders: [""] };
@@ -150,13 +162,10 @@ export class SourcedValues {
   readonly startEvents: readonly VariableEvent[];
   /** Whether the project's scripts are the known callers of a function of the text. */
   readonly isCalledOutside: (functionName: string) => boolean;
-  /** Whether the depth limit cut a source of a file this text sources. */
-  isCut = false;
   private readonly effects = new Map<object, SourcedEffect>();
   private readonly offsets = new Map<LeftName, number[]>();
   private next = OUTSIDE_VALUE - 1;
   private readonly site: SourceSite | undefined;
-  private readonly depth: number;
   /** The functions that the text's sources define, by name. */
   readonly functions: ReadonlyMap<string, FunctionNames>;
   /** The folders the shell may be in at each command, where a relative path starts. */
@@ -164,12 +173,10 @@ export class SourcedValues {
 
   constructor(
     site: SourceSite | undefined,
-    depth: number,
     invocations: readonly Invocation[],
     prior?: PriorShell,
   ) {
     this.site = site;
-    this.depth = depth;
     const isMoved = prior?.isFolderChanged === true;
     this.foldersAt = folderTimeline(invocations, site ?? NO_SITE_FOLDERS, isMoved);
     this.isCalledOutside = (name) => site?.callers?.(name) !== undefined;
@@ -194,7 +201,7 @@ export class SourcedValues {
     }
     const { words, scope, isOnEveryPath } = invocation;
     const names = summary.effect;
-    const effect = this.effectOf(names, () => names.keys());
+    const effect = this.effectOf(names, () => names.keys(), names);
     const at = words[0]?.start ?? 0;
     return [{ kind: "sourced", at, scope, isSure: isOnEveryPath, effect }];
   };
@@ -202,23 +209,12 @@ export class SourcedValues {
   /** What the file a source reads leaves, or undefined for a path that names no one file. */
   private summaryAt(invocation: Invocation): Summary | undefined {
     const { site } = this;
-    const word = sourcedPathWord(invocation.words);
-    const folders = this.foldersAt(word?.start ?? 0);
-    if (site === undefined || word === undefined || folders === undefined) {
+    if (site === undefined) {
       return undefined;
     }
-    const { zeroFolders } = site;
-    const isMoved = site.isMoved === true || folders !== site.folders;
-    const from =
-      zeroFolders === undefined ? { folders, isMoved } : { folders, zeroFolders, isMoved };
-    const candidates = sourcedCandidates(word, { ...from, ...ownFolderOf(site) });
-    const path = candidates === undefined ? undefined : site.scripts.fileOf(candidates);
-    if (path === undefined) {
-      return undefined;
-    }
-    const summary = site.scripts.summaryOf(path, from, this.depth + 1);
-    this.isCut ||= summary.isCut;
-    return summary;
+    const fileOf = (candidates: readonly string[]) => site.scripts.fileOf(candidates);
+    const target = sourceTarget(invocation, { ...site, fileOf }, this.foldersAt);
+    return target === undefined ? undefined : site.scripts.summaryOf(target.path, target.from);
   }
 
   /**
@@ -270,6 +266,7 @@ export class SourcedValues {
   private effectOf(
     names: Pick<PriorNames, "get">,
     namesSet: () => Iterable<string>,
+    left?: EffectNames,
   ): SourcedEffect {
     const known = this.effects.get(names);
     if (known !== undefined) {
@@ -279,6 +276,7 @@ export class SourcedValues {
       has: (name) => names.get(name) !== undefined,
       names: namesSet,
       eventAt: (name, place) => this.eventOf(names.get(name), name, place),
+      ...(left === undefined ? {} : { left }),
     };
     this.effects.set(names, effect);
     return effect;

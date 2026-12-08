@@ -986,7 +986,8 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   `text-values.ts`), as a use joins the values that reach it: it holds every word any
   combination holds (`MAX_JOINED_TEXTS` is gone). A value that adds to its own name keeps
   the name, which the PATH search reads.
-- **Bounds that stay, each step-only (twelfth review, rechecked in the thirteenth):** where the
+- **Bounds that stay, each step-only (twelfth review, rechecked in the thirteenth and
+  fourteenth):** where the
   exact reading grows faster than linear, a bound stays, and past it the answer is a step,
   never a rename or a block that the whole reading would not give. Each one below was checked
   for what its overflow returns. `MAX_COMBINATIONS` (64, `matrix-holes.ts`): only the list of
@@ -995,22 +996,17 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   overflow adds a step and never removes one. `MAX_GLUED_ALTERNATIVES` (64,
   `word-pieces.ts`): each glued alternative of a brace list is as long as the word; past it a
   word whose text holds part of the generator's name is a step (brace flags are exact, above).
-  `MAX_EARLIER_TEXTS` (16, `text-values.ts`): a name that each of many texts adds to (`export
-  PATH="$PWD/d:$PATH"` in each CI script item) holds every text before it, so the texts and
-  searches grow with the square of the chain; past 16 distinct texts the value is undefined,
-  which every reader takes as open: a PATH search gives `open`, a flag reader `unknown`, both
-  a step. It stays because an exact summary must carry the folders and the program files of
-  each use into the value reader, which the PATH search owns; distinct texts are counted after
-  deduplication, so a loop that repeats one text never reaches it. `MAX_FOLDER_LENGTH` (1,024,
+  `MAX_FOLDER_LENGTH` (1,024,
   `folder-timeline.ts`): a longer path is a folder the tool does not know, an open search, a
   step. Depth bounds against crafted nesting, each giving an unread node or an unknown value,
-  so a step: `MAX_SOURCE_DEPTH` (16 levels of sourced files, deeper sources unknown),
-  `MAX_SCRIPT_DEPTH` and `MAX_LEXED_DEPTH` (16 levels of scripts in words), `MAX_PARSE_DEPTH`
-  and `MAX_SUBST_DEPTH` (100), `MAX_EVAL_NESTING` (16 levels of eval text, reported unread),
-  `MAX_CALL_DEPTH` (16 nested make calls, reported unread), make-programs'
-  `MAX_REFERENCE_DEPTH` (16 variables of a program word, past it "run-time": reported, never
-  renamed), `MAX_PASTE_DEPTH` and `MAX_PASTED_TEXT` (a use not pasted is named in `unpasted`,
-  a step), and `MAX_UNLISTED_FILE_BYTES` (an ignored file over 1 MiB is unknown).
+  so a step: `MAX_SCRIPT_DEPTH` and `MAX_LEXED_DEPTH` (16 levels of scripts in words),
+  `MAX_PARSE_DEPTH` and `MAX_SUBST_DEPTH` (100), `MAX_EVAL_NESTING` (16 levels of eval text,
+  reported unread), `MAX_CALL_DEPTH` (16 nested make calls, reported unread),
+  `MAX_PASTE_DEPTH` and `MAX_PASTED_TEXT` (a use not pasted is named in `unpasted`, a step),
+  and `MAX_UNLISTED_FILE_BYTES` (an ignored file over 1 MiB is unknown). These bound the
+  nesting of written syntax, not the length of a chain of values. The fourteenth review removed
+  the three that cut a chain of values: `MAX_EARLIER_TEXTS`, `MAX_SOURCE_DEPTH` and
+  make-programs' `MAX_REFERENCE_DEPTH` (below).
 - **Places the reach reads (twelfth review):** `pushd d` is a `cd d` that keeps the folders
   before it, and `popd` goes back to them. A group after `||` or `&&` that ends with `exit` or
   `return` (`[ -z "$1" ] || { FLAGS=$1; exit 0; }`) is a branch that ends. After `set -e` (or
@@ -1062,6 +1058,45 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   it. A program word that glues known values to text (`$(MV)openapi_typescript@1`,
   `MV := %mv%`) runs that text: it is another program unless it names an old package, a path,
   a shell or a launcher.
+- **No count changes a decision (fourteenth review):** the last bounds on chains of values are
+  gone, each replaced by an exact reading in linear work, with a growth case for each.
+  `MAX_SOURCE_DEPTH`: sourced files are read by strongly connected groups of the source graph,
+  bottom up, each once, as `$0` folders are; a text that sources one file on every path at
+  root scope keeps its own names over that file's effect (`LayeredEffect`,
+  `prior-names.ts`), so a chain of sources stays linear. `MAX_EARLIER_TEXTS`: a PATH value keeps
+  the first text of each class (`none < open < wrapper`, what a search finds there) instead
+  of every earlier text (`byClass`, `text-values.ts`); other names keep their distinct texts.
+  Values that name each other are resolved by strongly connected groups
+  (`resolved-values.ts`): a cycle that only passes words keeps its least value, any other is
+  open. Make: a reference's known text is read once per name and place (`KnownTexts`,
+  `make-value-ranges.ts`), deep at a use and plain inside an assignment value, so `:=` and `=`
+  chains of any depth answer alike. A program word that names a variable
+  (`P1 := $(P0)`) is walked on an explicit stack of frames (`make-reference-walk.ts`), with a
+  memo per value and lookup that a cycle cut does not fill (`make-chain-programs.ts`), and
+  branches that expand to the same words joined (`make-command-expansion.ts`), so a chain of
+  any length, order or branching is read exactly (make-programs' `MAX_REFERENCE_DEPTH` is
+  gone). A Dockerfile stage chain finds the last `ENV` of each name a stage reads by one walk
+  of the stage tree with a stack per name (`baseFinals`), so 8,000 stages no longer overflow
+  a map.
+- **Glued values (fourteenth review):** a variable glued to text, or two glued variables, can
+  spell an old flag together (`F=-i; … ${F}t`, `-$F`, `"${F}t"`, `-$1`, make `$(F)t`, GitHub
+  `env`, Docker `ENV`, npm config). This was a silence rc.16 had too; it is no longer kept. Each
+  glued word is read with the flag automaton over its pieces, a known value's text carried as
+  states and an open one as any text (`glued-flag-words.ts`): a word that may spell an old flag
+  is a `flags-in-variable` step. Quotes are quoting, not word characters: `"${{ matrix.f }}"`,
+  `'…'` and GitLab `"$F"` are the value. A dynamic matrix (`fromJSON(…)`, a whole-matrix
+  expression) and `inputs.*` may hold any text, so they are open. The same matrix key used
+  twice in a word takes one value.
+- **Places and dialects (fourteenth review):** `$GITHUB_ENV` writes are read through `(cd web
+  && npm run …)`, `make setup-env`, `make -C web`, a composite action's `working-directory`
+  and `npx turbo run`. direnv's `PATH_add` reaches make recipes, `source_env .envrc.local` and
+  `dotenv` files that set PATH. A Docker image is one the tool knows only with a published tag
+  (`node:20-alpine`, `node:lts`); `FROM node:custom`, which a project Dockerfile may build, may
+  set any name. `dirs -c` clears the folder stack. Brace lists are read only in shells that
+  expand them: `#!/bin/dash`, `ash` and `posh` do not, `#!/bin/sh` may be bash (macOS) and
+  does. Make `$(eval F := $$(X))` is read. A dotenv line `A=1#; npx …` renames again, since the
+  edit is after the value's end. A sourced `.env` entry whose value a sourcing script uses gets
+  its step there, once; an entry no sourcing script uses keeps its own data step.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

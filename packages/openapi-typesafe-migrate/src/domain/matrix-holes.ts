@@ -1,6 +1,11 @@
 import type { DocumentPath, DocumentValue } from "./config-documents.js";
 import { type FileVariables, runsGenerator } from "./file-variables.js";
-import { type JobMatrix, jobMatrices, type MatrixLayout } from "./job-matrices.js";
+import {
+  type JobMatrix,
+  jobMatrices,
+  type MatrixLayout,
+  OPEN_MATRIX_VALUE,
+} from "./job-matrices.js";
 import { decidingWitnesses, mayHoldGenerator, type WordPart } from "./matrix-witnesses.js";
 import { namesGeneratorPart } from "./package-names.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
@@ -48,13 +53,60 @@ interface WordTexts {
   readonly isCut: boolean;
   /** Whether combinations left unread may make the word the generator. */
   readonly isGenerator: boolean;
+  /** Whether a hole reads a value the run decides (job-matrices.ts `OPEN_MATRIX_VALUE`). */
+  readonly isOpen: boolean;
+}
+
+/** A reference of a word that the matrix fills: where it is, its key and its values. */
+interface FilledReference {
+  readonly start: number;
+  readonly end: number;
+  readonly key: string;
+  readonly values: readonly string[];
 }
 
 /** The references of a word that the matrix fills, with the values of each. */
 function filledReferences(raw: string, matrix: JobMatrix, references: MatrixReferences) {
   return [...raw.matchAll(references.pattern)]
-    .map((match) => ({ match, values: matrix(references.keyOf(match)) }))
+    .map((match): FilledReference => {
+      const key = references.keyOf(match);
+      const end = match.index + match[0].length;
+      return { start: match.index, end, key, values: matrix(key) };
+    })
     .filter(({ values }) => !references.isUnlistedKept || values.length > 0);
+}
+
+/**
+ * The values of each key of a word, one choice for all of its holes, at most MAX_COMBINATIONS
+ * choices; and whether more were left out.
+ */
+function keyChoices(filled: readonly FilledReference[]) {
+  const keys = new Map(filled.map(({ key, values }) => [key, values]));
+  let choices: ReadonlyMap<string, string>[] = [new Map()];
+  let isCut = false;
+  for (const [key, values] of keys) {
+    choices = choices.flatMap((chosen) =>
+      values.map((value) => new Map([...chosen, [key, value]])),
+    );
+    isCut ||= choices.length > MAX_COMBINATIONS;
+    choices = choices.slice(0, MAX_COMBINATIONS);
+  }
+  return { choices, isCut };
+}
+
+/** The text of a word with each filled reference replaced by its key's chosen value. */
+function filledText(
+  raw: string,
+  filled: readonly FilledReference[],
+  chosen: ReadonlyMap<string, string>,
+) {
+  let text = "";
+  let copied = 0;
+  for (const { start, end, key } of filled) {
+    text += `${raw.slice(copied, start)}${chosen.get(key) ?? ""}`;
+    copied = end;
+  }
+  return `${text}${raw.slice(copied)}`;
 }
 
 /** The texts a word can be, with each reference that the matrix fills replaced by each value. */
@@ -67,31 +119,25 @@ function wordTexts(
   if (filled.length === 0) {
     return undefined;
   }
-  const parts = wordParts(raw, filled);
-  let texts = [""];
-  let copied = 0;
-  let isCut = false;
-  for (const { match, values } of filled) {
-    const before = raw.slice(copied, match.index);
-    texts = texts.flatMap((text) => values.map((value) => `${text}${before}${value}`));
-    isCut ||= texts.length > MAX_COMBINATIONS;
-    texts = texts.slice(0, MAX_COMBINATIONS);
-    copied = match.index + match[0].length;
+  if (filled.some(({ values }) => values.includes(OPEN_MATRIX_VALUE))) {
+    return { texts: [], isCut: false, isGenerator: true, isOpen: true };
   }
+  const parts = wordParts(raw, filled);
+  const { choices, isCut } = keyChoices(filled);
+  const read = choices.map((chosen) => filledText(raw, filled, chosen));
   const values = filled.flatMap((reference) => reference.values);
-  const read = texts.map((text) => `${text}${raw.slice(copied)}`);
   const witnesses = isCut ? decidingWitnesses(parts) : [];
   const isGenerator = isCut && (mayHoldGenerator(parts) || values.some(namesGeneratorPart));
-  return { texts: [...new Set([...read, ...witnesses])], isCut, isGenerator };
+  return { texts: [...new Set([...read, ...witnesses])], isCut, isGenerator, isOpen: false };
 }
 
 /** A word as plain text and the holes the matrix fills. */
-function wordParts(raw: string, filled: ReturnType<typeof filledReferences>): WordPart[] {
+function wordParts(raw: string, filled: readonly FilledReference[]): WordPart[] {
   const parts: WordPart[] = [];
   let copied = 0;
-  for (const { match, values } of filled) {
-    parts.push({ kind: "text", text: raw.slice(copied, match.index) }, { kind: "hole", values });
-    copied = match.index + match[0].length;
+  for (const { start, end, key, values } of filled) {
+    parts.push({ kind: "text", text: raw.slice(copied, start) }, { kind: "hole", key, values });
+    copied = end;
   }
   parts.push({ kind: "text", text: raw.slice(copied) });
   return parts;
@@ -131,7 +177,12 @@ export function withMatrixValues(variables: FileVariables, words: MatrixWords): 
       return { written: program.raw, program: "generator-or-other", isHoleValue: true };
     },
     referenceAt: (word) => variables.referenceAt(word),
-    holeValuesAt: (word) => words(word.raw)?.texts,
+    // An open hole has no list of values: the word is read as a variable the run gives.
+    holeValuesAt: (word) => {
+      const read = words(word.raw);
+      return read?.isOpen === true ? undefined : read?.texts;
+    },
+    isOpenHoleAt: (word) => words(word.raw)?.isOpen === true,
   };
 }
 

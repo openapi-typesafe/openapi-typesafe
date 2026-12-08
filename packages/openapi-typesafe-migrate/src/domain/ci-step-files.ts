@@ -16,9 +16,18 @@ import type { SourcedRead } from "./shell-policy/sourced-scripts.js";
  * they write to `$GITHUB_ENV` reaches the later steps (github-step-shells.ts).
  */
 
-/** What a local action runs: the `run` texts of a composite action, in order. */
+/**
+ * A `run` step of a composite action: its text, and its `working-directory` as written, which
+ * is read from the workspace's root, as the caller's steps are.
+ */
+export interface ActionRun {
+  readonly text: string;
+  readonly directory: string | undefined;
+}
+
+/** What a local action runs: the `run` steps of a composite action, in order. */
 export type ActionRead =
-  | { readonly kind: "read"; readonly runs: readonly string[] }
+  | { readonly kind: "read"; readonly runs: readonly ActionRun[] }
   | { readonly kind: "missing" }
   | { readonly kind: "unknown" };
 
@@ -54,6 +63,7 @@ const RUNS_KEY = "runs";
 const USING_KEY = "using";
 const STEPS_KEY = "steps";
 const RUN_KEY = "run";
+const DIRECTORY_KEY = "working-directory";
 const USES_KEY = "uses";
 const COMPOSITE = "composite";
 const LOCAL_PREFIX = "./";
@@ -91,9 +101,9 @@ export function actionRuns(document: TreeNode | undefined): ActionRead {
   if (steps.some((step) => scalarAt(step, USES_KEY)?.startsWith(LOCAL_PREFIX) === true)) {
     return UNKNOWN;
   }
-  const texts = steps.flatMap((step) => {
-    const run = scalarAt(step, RUN_KEY);
-    return run === undefined ? [] : [run];
+  const found = steps.flatMap((step): ActionRun[] => {
+    const text = scalarAt(step, RUN_KEY);
+    return text === undefined ? [] : [{ text, directory: scalarAt(step, DIRECTORY_KEY) }];
   });
-  return { kind: "read", runs: texts };
+  return { kind: "read", runs: found };
 }

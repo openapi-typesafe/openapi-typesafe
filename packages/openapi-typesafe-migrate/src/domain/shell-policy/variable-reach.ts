@@ -11,6 +11,7 @@ import {
   type ResolvedEvent,
   resolvedEvents,
 } from "./function-effects.js";
+import type { EffectNames } from "./prior-names.js";
 import {
   eventsOfName,
   fromEnvironment,
@@ -276,12 +277,17 @@ export const SCRIPT_END = Number.MAX_SAFE_INTEGER;
 export interface EndReach {
   readonly names: Iterable<string>;
   readonly reach: ReachingSets;
+  /**
+   * The one file the script sources, on every path in its own shell, where it sources no other
+   * and reads no other effect: `names` are then the script's own only (prior-names.ts).
+   */
+  readonly layer?: EffectNames | undefined;
 }
 
 const NOTHING_SET: EndReach = { names: [], reach: () => [] };
 
-/** The names that the events of a script may set, its sourced files' too. */
-function namesOf(events: readonly ResolvedEvent[]): Set<string> {
+/** The names that the events of a script may set; its sourced files' too, but for `layer`. */
+function namesOf(events: readonly ResolvedEvent[], layer?: EffectNames): Set<string> {
   const names = new Set<string>();
   const effects = new Set<SourcedEffect>();
   for (const event of events) {
@@ -291,7 +297,7 @@ function namesOf(events: readonly ResolvedEvent[]): Set<string> {
       names.add(event.name);
     }
   }
-  for (const effect of effects) {
+  for (const effect of layer === undefined ? effects : []) {
     for (const name of effect.names()) {
       names.add(name);
     }
@@ -318,5 +324,14 @@ export function endReach(read: ReachRead, sourced: SourceReading): EndReach | un
   const scopes = wordScopes(read.invocations, read.holeScopes);
   const scopeAt = (offset: number) => (offset === SCRIPT_END ? root : scopes(offset));
   const reach = new VariableReach(events, scopeAt, { own: calls, sourced });
-  return { names: namesOf(events), reach: (name, offset) => reach.reach(name, offset) };
+  const layer = layerOf(events, root);
+  const names = namesOf(events, layer);
+  return { names, reach: (name, offset) => reach.reach(name, offset), layer };
+}
+
+/** The one file a script sources on every path of its own shell, where it reads no other. */
+function layerOf(events: readonly ResolvedEvent[], root: CommandScope): EffectNames | undefined {
+  const [only, ...others] = events.filter((event) => event.kind === "sourced");
+  const isLayer = only !== undefined && others.length === 0 && only.isSure;
+  return isLayer && only.scope === root ? only.effect.left : undefined;
 }

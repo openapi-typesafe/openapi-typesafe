@@ -133,7 +133,8 @@ export function shellVariables(
       if (value === undefined) {
         return undefined;
       }
-      const reference = { written: word.raw, value, reader };
+      const alternatives = parts.get(name ?? "") ?? [value];
+      const reference = { written: word.raw, value, alternatives, reader };
       return name !== undefined && open.has(name) ? { ...reference, isOpen: true } : reference;
     },
     singleValueAt: (word) => {
@@ -230,6 +231,7 @@ export function withShellAssignments(
     programAt: (program) => combinedUse(all.programAt(program), file.programAt(program)),
     referenceAt: (word) => own.referenceAt(word),
     holeValuesAt: (word) => file.holeValuesAt?.(word),
+    isOpenHoleAt: (word) => file.isOpenHoleAt?.(word) === true,
     singleValueAt: (word) => own.singleValueAt?.(word),
   };
 }
@@ -281,6 +283,7 @@ export function withWordExpansions(variables: FileVariables, reader: CommandRead
       variables.programAt(program) ?? expansionUse(program, variables, reader),
     referenceAt: (word) => variables.referenceAt(word),
     holeValuesAt: (word) => variables.holeValuesAt?.(word),
+    isOpenHoleAt: (word) => variables.isOpenHoleAt?.(word) === true,
     singleValueAt: (word) => variables.singleValueAt?.(word),
   };
 }
@@ -309,6 +312,7 @@ export function withUnreadVariables(variables: FileVariables): FileVariables {
         : undefined),
     referenceAt: (word) => variables.referenceAt(word),
     holeValuesAt: (word) => variables.holeValuesAt?.(word),
+    isOpenHoleAt: (word) => variables.isOpenHoleAt?.(word) === true,
     singleValueAt: (word) => variables.singleValueAt?.(word),
   };
 }

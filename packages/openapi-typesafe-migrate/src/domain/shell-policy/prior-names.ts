@@ -16,6 +16,50 @@ export interface LeftName {
   readonly isWhole: boolean;
 }
 
+/** The names a text leaves at its end: a map, or layers over a file it sources. */
+export interface EffectNames {
+  get(name: string): LeftName | undefined;
+  keys(): Iterable<string>;
+}
+
+/**
+ * What a text leaves that sources one file on every path in its own shell: the names the text
+ * itself sets, worked out by its reach (`own`, which may leave a name out), over the names of the
+ * file, which nothing in the text changes. So a chain of files that each source the next keeps
+ * one layer per file, not a map per file that copies the names of all the files below.
+ */
+export class LayeredEffect implements EffectNames {
+  private readonly own: ReadonlyMap<string, LeftName>;
+  /** The names the text sets, whose ends `own` gives, also where it leaves them out. */
+  private readonly read: ReadonlySet<string>;
+  private readonly below: EffectNames;
+  private allKeys: ReadonlySet<string> | undefined;
+
+  constructor(own: ReadonlyMap<string, LeftName>, read: ReadonlySet<string>, below: EffectNames) {
+    this.own = own;
+    this.read = read;
+    this.below = below;
+  }
+
+  get(name: string): LeftName | undefined {
+    return this.read.has(name) ? this.own.get(name) : this.below.get(name);
+  }
+
+  keys(): Iterable<string> {
+    this.allKeys ??= new Set([...this.own.keys(), ...this.below.keys()]);
+    return this.allKeys;
+  }
+}
+
+/** The names of an effect as one map (a CI item's layer of PriorNames). */
+export const effectMap = (effect: EffectNames): ReadonlyMap<string, LeftName> =>
+  new Map(
+    [...effect.keys()].flatMap((name) => {
+      const left = effect.get(name);
+      return left === undefined ? [] : [[name, left] as const];
+    }),
+  );
+
 /** The names the texts of a shell left, up to one of them. */
 export class PriorNames {
   /** Whether no text of the shell left a name. */

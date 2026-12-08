@@ -1,5 +1,10 @@
 import type { DocumentPath, DocumentString, DocumentValue } from "./config-documents.js";
-import { type JobMatrix, jobMatrices, type MatrixLayout } from "./job-matrices.js";
+import {
+  type JobMatrix,
+  jobMatrices,
+  type MatrixLayout,
+  OPEN_MATRIX_VALUE,
+} from "./job-matrices.js";
 import type { MatrixFormat } from "./matrix-holes.js";
 import { EXPRESSION_OPEN } from "./workflow-expressions.js";
 
@@ -93,8 +98,10 @@ function matrixPairs(string: DocumentString): [string, string][] {
   const json = FROM_JSON_RE.exec(string.value)?.[1];
   if (key !== undefined && json !== undefined) {
     jsonValues(key, parsedJson(json), (at, value) => pairs.push([at, value]));
-  } else if (key !== undefined && !string.value.includes(EXPRESSION_OPEN)) {
-    pairs.push([key, string.value]);
+  } else if (key !== undefined) {
+    // An expression gives a value the run decides: the key may hold any text.
+    const isOpen = string.value.includes(EXPRESSION_OPEN);
+    pairs.push([key, isOpen ? OPEN_MATRIX_VALUE : string.value]);
   }
   return pairs;
 }

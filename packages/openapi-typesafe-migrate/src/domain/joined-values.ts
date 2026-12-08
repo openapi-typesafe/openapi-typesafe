@@ -9,8 +9,9 @@ import { ResolvedValues } from "./resolved-values.js";
  * and no count of values or references changes the answer. A value with any other expansion,
  * a quote or an escape, or a reference to an open value, stays as written, which the readers
  * take as open. A value from outside the text is read as a use reads it (withOutside). Each set
- * is read once, however long the chain of references (resolved-values.ts); a set whose value
- * reaches itself again (a loop) stays as written, which is open.
+ * is read once, however long the chain of references (resolved-values.ts); sets that read each
+ * other in a loop hold the words that reach the loop, where each reference is whole words, and
+ * stay as written otherwise, which is open.
  */
 
 /** A reference to one name in a value: `$BASE` or `${BASE}`. */
@@ -24,6 +25,23 @@ const WORD_SEPARATOR = " ";
  * nothing outside sets it, undefined where it is open.
  */
 export type OutsideValue = (name: string, offset: number) => string | undefined;
+
+const BLANK_RE = /\s/;
+
+/**
+ * Whether each reference of a value stands as whole words (`$B`, `x ${B} y`), not glued to
+ * other text: such values pass words round a loop, and never make new ones.
+ */
+export function referencesAreWords(text: string): boolean {
+  return [...text.matchAll(REFERENCE_RE)].every((match) => {
+    const before = text[match.index - 1];
+    const after = text[match.index + match[0].length];
+    return (
+      (before === undefined || BLANK_RE.test(before)) &&
+      (after === undefined || BLANK_RE.test(after))
+    );
+  });
+}
 
 /** A reference of a value: the name, and where it is in the text. */
 interface Reference {
@@ -41,6 +59,11 @@ export class JoinedValues {
   private readonly resolved = new ResolvedValues<string>({
     dependencies: (offset) => this.dependencies(offset),
     compute: (offset, resolvedOf) => this.computedAt(offset, resolvedOf),
+    cycles: {
+      joinsWords: (offset) => referencesAreWords(this.valueAt(offset) ?? ""),
+      empty: "",
+      join: (values) => values.join(WORD_SEPARATOR),
+    },
   });
 
   constructor(

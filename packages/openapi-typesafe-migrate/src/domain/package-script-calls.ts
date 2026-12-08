@@ -37,6 +37,7 @@ const NPM_SCRIPT_COMMANDS: ReadonlyMap<string, string> = new Map([
 ]);
 const MANAGERS: ReadonlySet<string> = new Set(["npm", "pnpm", "yarn", "bun"]);
 const TASK_RUNNERS: ReadonlySet<string> = new Set(["run-s", "run-p", "npm-run-all"]);
+const WORKSPACE_RUNNERS: ReadonlySet<string> = new Set(["turbo", "nx", "lerna"]);
 /** pnpm and bun options that run a script in other packages of the workspace. */
 const FILTER_OPTIONS: ReadonlySet<string> = new Set(["-r", "--recursive", "--filter", "-F"]);
 /** npm options that run a script in the packages of the workspace (`--workspace=a`, `-w a`). */
@@ -226,6 +227,16 @@ const taskRunnerCalls = (words: readonly string[], scripts: CallableScripts): Sc
 export function runsPackageManager(values: readonly string[]): boolean {
   const program = values.find((value) => !ASSIGNMENT_RE.test(value)) ?? "";
   return MANAGERS.has(program.split(PATH_SEPARATOR).at(-1) ?? "");
+}
+
+/**
+ * Whether a command (its word values) runs scripts by name: a package manager, a runner of the
+ * workspace's scripts (`turbo`, `nx`, `lerna`) or of the manifest's (`run-s`).
+ */
+export function runsScriptsByName(values: readonly string[]): boolean {
+  const program = values.find((value) => !ASSIGNMENT_RE.test(value)) ?? "";
+  const name = program.split(PATH_SEPARATOR).at(-1) ?? "";
+  return MANAGERS.has(name) || WORKSPACE_RUNNERS.has(name) || TASK_RUNNERS.has(name);
 }
 
 /** The scripts that a command (its word values) runs, with the words it passes on. */

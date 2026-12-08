@@ -30,6 +30,9 @@ const LOCAL_ACTION_PREFIX = "./";
 const ENV_KEY = "env";
 /** Stands for any name, which no name of a shell is (a name has no blank). */
 const ANY_NAME = " ";
+/** A folder with an expansion, an expression, a glob, a tilde or an absolute path. */
+const NOT_PLAIN_FOLDER_RE = /^\/|[$`*?[\]{}~\\]/;
+const TRAILING_SEPARATOR_RE = /\/$/;
 
 /** A step's place: its job and its index. */
 const stepKey = (job: string, index: number): string => JSON.stringify([job, index]);
@@ -93,8 +96,25 @@ function actionAfter(step: DocumentString, prior: PriorShell, reads: EnvReads): 
     return OPEN_ENVIRONMENT;
   }
   const runs = action.kind === "read" ? action.runs : [];
-  const ops = runs.flatMap((text) => textOps({ text, holes: [] }, reads, PROJECT_ROOT));
+  const ops = runs.flatMap(({ text, directory }) =>
+    textOps({ text, holes: [] }, reads, actionStepFolder(directory)),
+  );
   return applyOps(ops, prior, reads);
+}
+
+/**
+ * The project folder a `run` step of a composite action runs in: its plain relative
+ * `working-directory`, the root without one; undefined for any other (an expression, an
+ * absolute path), which the tool does not know.
+ */
+function actionStepFolder(directory: string | undefined): string | undefined {
+  if (directory === undefined) {
+    return PROJECT_ROOT;
+  }
+  if (NOT_PLAIN_FOLDER_RE.test(directory)) {
+    return undefined;
+  }
+  return projectPathFrom(PROJECT_ROOT, `${directory}/`)?.replace(TRAILING_SEPARATOR_RE, "");
 }
 
 /**

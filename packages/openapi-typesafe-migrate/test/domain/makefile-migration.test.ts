@@ -218,7 +218,7 @@ describe("migrateMakefile and deep input", () => {
   // work is checked to grow linearly in work-growth.test.ts.
   const CHAIN_TIMEOUT_MS = 30_000;
 
-  it("migrateMakefile reports the generator at the end of a long chain of variables", {
+  it("migrateMakefile renames the generator at the end of a long chain of variables", {
     timeout: CHAIN_TIMEOUT_MS,
   }, () => {
     const assignments = Array.from(
@@ -234,6 +234,12 @@ describe("migrateMakefile and deep input", () => {
 
     const migrated = migrateMakefile(text, "Makefile");
 
-    expect(migrated.manualSteps.map((step) => step.kind)).toEqual(["variable-not-only-generator"]);
+    // No depth bound: the program word is followed to its last value, as make expands it.
+    expect(migrated.manualSteps).toEqual([]);
+    expect(migrated.text).toBe(
+      text
+        .replace("npx openapi-typescript", "npx openapi-typesafe")
+        .replace("a.yaml -it", "a.yaml --immutable"),
+    );
   });
 });

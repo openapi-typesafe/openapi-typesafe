@@ -1,15 +1,18 @@
 import type { StepFiles } from "../domain/ci-step-files.js";
-import { GENERATOR_COMMAND } from "../domain/package-names.js";
-import { envrcPathChange } from "../domain/shell-policy/direnv-path.js";
-import type { ProgramFolders, SearchPathChange } from "../domain/shell-policy/search-path.js";
+import type { ProgramFolders } from "../domain/shell-policy/search-path.js";
 import { runFolders } from "../domain/shell-policy/source-paths.js";
 import { definesFunction } from "../domain/shell-policy/sourced-functions.js";
 import {
-  MAX_SOURCE_DEPTH,
   type SourcedRead,
   SourcedScripts,
   type SourceSite,
 } from "../domain/shell-policy/sourced-scripts.js";
+import {
+  envrcStartPathIn,
+  envrcStartPaths,
+  programFolders,
+  readEnvrcLoads,
+} from "./direnv-start-paths.js";
 import { isPending, isUnknown, type ReadContext, readRound } from "./makefile-read-context.js";
 import { isShellScriptPath } from "./project-file-names.js";
 import { type SourcingGraph, sourcedFunctionCallers } from "./sourced-function-callers.js";
@@ -36,6 +39,11 @@ export interface ProjectSourcedScripts {
   readonly sourcedFiles: ReadonlySet<string>;
   /** The project's files the shell may run for the generator's name; unknown without. */
   readonly programs?: ProgramFolders;
+  /**
+   * The same, for a shell a user starts in a folder of the project (a recipe make runs): with
+   * the PATH direnv gives it there (direnv-path.ts).
+   */
+  readonly userPrograms?: ProgramFolders;
   /** A shell script of the project, by its path, as the plan read it; none without. */
   readonly readScript?: (path: string) => SourcedRead | undefined;
   /** The project files a CI step may run (ci-step-files.ts); none without. */
@@ -68,8 +76,8 @@ async function readPaths(paths: readonly string[], context: ReadContext): Promis
 }
 
 /**
- * Read the files that the scripts source, a level of sources a round, as deep as the domain
- * reads them; each file with its folders is read for its sources once, so a cycle ends. Gives
+ * Read the files that the scripts source, a level of sources a round, as deep as they
+ * go; each file with its folders is read for its sources once, so a cycle ends. Gives
  * the listed files that are sourced.
  */
 async function readSourcedFiles(
@@ -82,7 +90,7 @@ async function readSourcedFiles(
     path,
     from: { folders: runFolders(path) },
   }));
-  for (let depth = 0; depth <= MAX_SOURCE_DEPTH && level.length > 0; depth += 1) {
+  while (level.length > 0) {
     const named = levels.next(level);
     await readPaths(
       named.map(({ path }) => path),
@@ -96,54 +104,6 @@ async function readSourcedFiles(
   return sourced;
 }
 
-const PATH_SEPARATOR = "/";
-/** The file direnv loads in a folder and those below it. */
-const DIRENV_FILE = ".envrc";
-
-/** The names of the generator a shell runs from a folder: its bin, and the Windows wrappers. */
-const GENERATOR_FILES = [GENERATOR_COMMAND, `${GENERATOR_COMMAND}.cmd`, `${GENERATOR_COMMAND}.ps1`];
-
-/** The project's listed files that the shell may run for the generator's name. */
-export const programFolders = (listed: ReadonlySet<string>): ProgramFolders => ({
-  holdsGenerator: (folder) =>
-    GENERATOR_FILES.some((name) => listed.has(folder === "" ? name : `${folder}/${name}`)),
-});
-
-/** The folder above a project folder, or undefined for the root. */
-const parentOf = (folder: string): string | undefined =>
-  folder === "" ? undefined : folder.slice(0, Math.max(folder.lastIndexOf(PATH_SEPARATOR), 0));
-
-/**
- * What the PATH a script starts with does to the generator's name, where direnv loads the
- * nearest `.envrc` at or above a folder it runs from (direnv-path.ts); each `.envrc` is read
- * once. An `.envrc` itself runs with the PATH from before it.
- */
-function envrcStartPaths(context: ReadContext, programs: ProgramFolders) {
-  const changes = new Map<string, SearchPathChange | undefined>();
-  const changeIn = (folder: string): SearchPathChange | undefined => {
-    for (let at: string | undefined = folder; at !== undefined; at = parentOf(at)) {
-      const path = at === "" ? DIRENV_FILE : `${at}${PATH_SEPARATOR}${DIRENV_FILE}`;
-      const text = context.texts.get(path);
-      if (text !== undefined) {
-        const found = changes.has(path) ? changes.get(path) : envrcPathChange(text, at, programs);
-        changes.set(path, found);
-        return found;
-      }
-    }
-    return undefined;
-  };
-  return (path: string): { startPath?: SearchPathChange } => {
-    const found = baseNameOf(path) === DIRENV_FILE ? [] : runFolders(path).map(changeIn);
-    const startPath = found.includes("wrapper") ? "wrapper" : found.find(isChange);
-    return startPath === undefined ? {} : { startPath };
-  };
-}
-
-const isChange = (change: SearchPathChange | undefined): change is SearchPathChange =>
-  change !== undefined;
-
-const baseNameOf = (path: string): string => path.slice(path.lastIndexOf(PATH_SEPARATOR) + 1);
-
 /** The files that the shell scripts of `paths` source, read through `context`. */
 export async function planSourcedScripts(
   paths: readonly string[],
@@ -154,15 +114,17 @@ export async function planSourcedScripts(
   await readPaths(scripts, context);
   const levels = new SourcedLevels(context);
   const sourcedFiles = await readSourcedFiles(scripts, context, levels);
-  const shared = new SourcedScripts((path) => readOf(path, context));
   const programs = programFolders(context.project);
+  const shared = new SourcedScripts((path) => readOf(path, context), programs);
   const ciFiles = await ciSourcedFiles(paths, context, ciCallers);
   const isExpanded = sourcerExpansions({ scripts: levels.sourcers, ciFiles }, context.texts);
   const zeroOf = zeroFolders({
     sourcersOf: (path) => levels.sourcers.get(path),
     isCiSourced: (path) => ciFiles.has(path),
   });
-  const startPathOf = envrcStartPaths(context, programs);
+  await readEnvrcLoads(context, readPaths);
+  const startPathIn = envrcStartPathIn(context, programs, (path) => readOf(path, context));
+  const startPathOf = envrcStartPaths(startPathIn);
   const plainSite = (path: string) => ({
     ...{ scripts: shared, folders: runFolders(path), zeroFolders: zeroOf(path), programs },
     isUsedBySourcers: (name: string) => isExpanded(path, name),
@@ -178,6 +140,7 @@ export async function planSourcedScripts(
     },
     sourcedFiles,
     programs,
+    userPrograms: { ...programs, startPathIn },
     readScript: (path) => (isShellScriptPath(path) ? readOf(path, context) : undefined),
   };
 }

@@ -1,6 +1,6 @@
 import { afterAll, describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
-import { programFolders } from "../../src/application/sourced-scripts.js";
+import { programFolders } from "../../src/application/direnv-start-paths.js";
 import { documentStrings } from "../../src/domain/config-documents.js";
 import { GENERATOR_COMMAND, MIGRATED_GENERATOR_COMMAND } from "../../src/domain/package-names.js";
 import { scriptFindings } from "../../src/domain/shell-policy/script-findings.js";

@@ -19,16 +19,28 @@ import { lineLocator } from "./text-lines.js";
  */
 interface ScriptRun {
   readonly isWindowsShell: boolean;
+  /** Whether the shell expands brace lists: not a POSIX `sh` that the shebang names. */
+  readonly isBraceShell?: boolean;
   readonly sourced?: SourceSite | undefined;
   readonly isDotenv?: boolean;
 }
 
+/**
+ * A shebang that names a shell without brace expansion (`#!/bin/dash`, `#!/usr/bin/env ash`):
+ * `-{x,it}` is one word there. `#!/bin/sh` is not one: it is bash on macOS and on some Linux
+ * systems, and bash expands braces in POSIX mode too. Any other script is read as bash.
+ */
+const POSIX_SHEBANG_RE =
+  /^#![ \t]*(?:\/usr\/bin\/env[ \t]+)?(?:\/usr)?(?:\/bin\/)?(?:dash|ash|posh)(?=[ \t\r\n]|$)/;
+
 function migrateScriptText(text: string, locate: Locate, run: ScriptRun): CommandMigration {
   const sourced = run.sourced === undefined ? {} : { sourced: run.sourced };
-  const context = { isWindowsShell: run.isWindowsShell, ...sourced };
+  const isBraceShell = run.isBraceShell !== false;
+  const context = { isWindowsShell: run.isWindowsShell, isBraceShell, ...sourced };
   const found = unrunValueFindings(scriptStepFindings(text, locate, context), text, run.sourced);
   const held = heldPathFindings(found, text);
-  const read = run.isDotenv === true ? dotenvFindings(held, text, locate) : held;
+  const isUsed = (name: string) => run.sourced?.isUsedBySourcers?.(name) === true;
+  const read = run.isDotenv === true ? dotenvFindings(held, text, locate, isUsed) : held;
   const { edits, changes, manualSteps } = textFindings(read, text);
   return { text: applyTextEdits(text, edits), changes, manualSteps };
 }
@@ -54,7 +66,8 @@ export function migrateCommandLines(
 ): CommandMigration {
   const lineOf = lineLocator(text);
   const locate = (offset: number) => `${file}:${lineOf(offset)}`;
-  return migrateScriptText(text, locate, { isWindowsShell: false, sourced });
+  const isBraceShell = !POSIX_SHEBANG_RE.test(text);
+  return migrateScriptText(text, locate, { isWindowsShell: false, sourced, isBraceShell });
 }
 
 /** The locator of `file:line` for the offsets of a text. */

@@ -59,6 +59,8 @@ interface CommandContext {
   readonly variables: FileVariables;
   readonly isWrittenAsIs: IsWrittenAsIs;
   readonly path: PathContext;
+  /** Whether the shell expands brace lists (`-{x,it}`): bash does, a POSIX `sh` does not. */
+  readonly isBraceShell: boolean;
 }
 
 /** The findings of the program of a command and of the flags after it, atomic. */
@@ -85,7 +87,7 @@ function programFindings(invocation: Invocation, context: CommandContext) {
   const isHoleStep = variable?.isHoleValue === true && found.length === 0;
   const holeStep = isHoleStep ? decisionFinding(OLD_NAME_STEP, program, locate) : [];
   const place = programPlace(program, variable);
-  const flags = generatorArgumentFindings(words.slice(index + 1), place, locate, variables);
+  const flags = generatorArgumentFindings(words.slice(index + 1), place, locate, context);
   const atomic = atomicProgramFindings([...found, ...holeStep], flags, isWrittenAsIs);
   return variable === undefined
     ? atomic
@@ -192,6 +194,8 @@ export interface ScriptContext extends InvocationReads {
   readonly appendedTo?: VariableProgramUse;
   /** Whether the Source writes a span of the text as it is (atomic-renames.ts); all by default. */
   readonly isWrittenAsIs?: IsWrittenAsIs;
+  /** Whether the shell expands brace lists; bash, which expands them, by default. */
+  readonly isBraceShell?: boolean;
   /** The project files the text may source, and its folders; none are read without it. */
   readonly sourced?: SourceSite;
   /** What the earlier texts of the text's shell leave at its start (the items of a CI job). */
@@ -231,13 +235,14 @@ function commandFindings(read: ReadCommands, locate: Locate, context: ScriptCont
   const flags = new Set(appended.map((finding) => finding.offset));
   const isWrittenAsIs = context.isWrittenAsIs ?? WRITTEN_AS_IS;
   const path = pathContext(context, invocations);
+  const isBraceShell = context.isBraceShell !== false;
   // The command of appended text has no program of its own: only its words are decided.
   return [
     ...aliasFindings(invocations, runsGenerator, locate),
     ...callerFindings(invocations, generatorIndex, locate),
     ...invocations.flatMap((invocation) =>
       kept.has(invocation.words)
-        ? invocationFindings(invocation, { locate, variables, isWrittenAsIs, path })
+        ? invocationFindings(invocation, { locate, variables, isWrittenAsIs, path, isBraceShell })
         : otherWordFindings(invocation, flags, locate),
     ),
     ...appended,

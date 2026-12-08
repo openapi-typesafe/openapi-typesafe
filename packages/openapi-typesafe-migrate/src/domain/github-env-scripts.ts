@@ -1,6 +1,6 @@
 import type { StepFiles } from "./ci-step-files.js";
 import { commandRoles } from "./command-roles.js";
-import { runsPackageManager, scriptCalls } from "./package-script-calls.js";
+import { runsPackageManager, runsScriptsByName, scriptCalls } from "./package-script-calls.js";
 import { projectPathFrom } from "./relative-references.js";
 import type { Invocation } from "./shell-invocations/found-invocations.js";
 import { folderTimeline } from "./shell-policy/folder-timeline.js";
@@ -40,6 +40,11 @@ const ASSIGNMENT_RE = /^[A-Za-z_]\w*=/;
 /** A path with an expansion, a glob, a brace, a tilde or an escape is not plain text. */
 const NOT_PLAIN_RE = /[$`*?[\]{}~\\]/;
 const TRAILING_SEPARATOR_RE = /\/$/;
+/**
+ * Programs that run the recipes of a Makefile, which the tool does not read for the writes of
+ * a step: a recipe may write any name (`make setup-env`, `make -C web`).
+ */
+const RECIPE_RUNNERS: ReadonlySet<string> = new Set(["make", "gmake"]);
 
 /** The file a command runs as a script, as written, or undefined for none. */
 function scriptWord(program: string, rest: readonly string[]): string | undefined {
@@ -60,7 +65,7 @@ function packageScriptTexts(values: readonly string[], files: StepFiles, folder:
   const at = folder === undefined ? undefined : managerFolder(values, folder);
   const found = at === undefined ? undefined : files.packageIn(at);
   if (found === undefined) {
-    return runsPackageManager(values) ? [undefined] : undefined;
+    return runsScriptsByName(values) ? [undefined] : undefined;
   }
   const calls = scriptCalls(values, found.scripts);
   if (calls.length === 0) {
@@ -136,12 +141,19 @@ function commandScripts(invocation: Invocation, files: StepFiles, folder: Folder
   // The words as written: command-roles.ts reads `pnpm x` and `yarn x` as launchers of `x`,
   // where a script of that name runs first (package-script-calls.ts).
   const values = words.map((word) => word.value);
-  const packaged = packageScriptTexts(values, files, folder);
+  const index = commandRoles(words).program;
+  // A runner that a launcher starts (`npx turbo run x`) runs scripts as it would alone.
+  const launched = index === undefined || index === 0 ? undefined : values.slice(index);
+  const packaged =
+    packageScriptTexts(values, files, folder) ??
+    (launched === undefined ? undefined : packageScriptTexts(launched, files, folder));
   if (packaged !== undefined) {
     return packaged;
   }
-  const index = commandRoles(words).program;
   const program = index === undefined ? undefined : words[index]?.value;
+  if (RECIPE_RUNNERS.has(program?.split(PATH_SEPARATOR).at(-1) ?? "")) {
+    return [undefined];
+  }
   const rest = values.slice((index ?? 0) + 1);
   const written = program === undefined ? undefined : scriptWord(program, rest);
   if (written === undefined || folder === undefined) {

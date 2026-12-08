@@ -45,6 +45,22 @@ type Pairs = readonly (readonly [string, string])[];
 
 const NO_VALUES: readonly string[] = [];
 const NO_MATRIX: JobMatrix = () => NO_VALUES;
+/**
+ * The value of a key that an expression gives (`${{ fromJSON(needs.p.outputs.flags) }}`,
+ * `${{ inputs.flags }}`): the run decides it, so it may be any text. A whole matrix given so
+ * makes every key open. It is never a text of a word: matrix-holes.ts reads it as an open hole.
+ */
+export const OPEN_MATRIX_VALUE = "\u0000open";
+const KEY_SEPARATOR = ".";
+
+/** The key and the keys above it: `cfg.tool`, `cfg` and the matrix itself (""). */
+function keysAbove(key: string): string[] {
+  const keys = ["", key];
+  for (let at = key.indexOf(KEY_SEPARATOR); at !== -1; at = key.indexOf(KEY_SEPARATOR, at + 1)) {
+    keys.push(key.slice(0, at));
+  }
+  return keys;
+}
 
 /** A tree of the places where aliases give their nodes, by path part. */
 interface PlaceNode {
@@ -138,15 +154,28 @@ function aliasPairs(
   return (alias) => pairsAt(alias.given, alias.path);
 }
 
-/** The keys and values of pairs, as a matrix. */
+/**
+ * The keys and values of pairs, as a matrix. A key under an open one (the matrix, or `cfg` for
+ * `cfg.tool`) is open too.
+ */
 function matrixOf(chunks: readonly Pairs[]): JobMatrix {
   const keys = new Map<string, string[]>();
+  const open = new Set<string>();
   for (const [key, value] of chunks.flat()) {
+    if (value === OPEN_MATRIX_VALUE) {
+      open.add(key);
+      continue;
+    }
     const known = keys.get(key) ?? [];
     known.push(value);
     keys.set(key, known);
   }
-  return (key) => keys.get(key) ?? NO_VALUES;
+  return (key) => {
+    const values = keys.get(key) ?? NO_VALUES;
+    return keysAbove(key).some((above) => open.has(above))
+      ? [...values, OPEN_MATRIX_VALUE]
+      : values;
+  };
 }
 
 /**

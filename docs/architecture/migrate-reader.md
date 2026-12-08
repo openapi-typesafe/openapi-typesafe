@@ -643,6 +643,29 @@ generator; every moved word is the word the listed reader names; every gain is a
 old reader missed (`/opt/bin/openapi-typescript`). The fixtures gave no loss and one moved word
 (a continued comment in a CRLF file).
 
+### Chains of values without bounds
+
+No count may change a decision (ADR-048, fourteenth review). A chain of values is read exactly,
+in linear work, by one of these, each with a growth case:
+
+- **Strongly connected groups.** Values that name each other (`resolved-values.ts`) and
+  sourced files (as `$0` folders, `zero-folders.ts`) are read bottom up, each group once. A
+  cycle that only passes words keeps its least value; any other cycle is open.
+- **One witness per class.** A PATH value keeps the first text of each class of what a search
+  finds there (`none < open < wrapper`, `byClass`), not every earlier text. Glued words are
+  read with the flag automaton over their pieces (`glued-flag-words.ts`), one witness per state.
+- **Layered effects.** A text that sources one file on every path keeps its own names over that
+  file's effect (`LayeredEffect`), so a chain of sources is not copied at each level.
+- **Make.** Known texts are read once per name and place (`KnownTexts`), deep at a use and
+  plain inside an assignment value. Program words that name variables are walked on an explicit
+  stack (`make-reference-walk.ts`) with a memo per value and lookup that a cycle cut does not
+  fill (`make-chain-programs.ts`); branches that expand alike are joined.
+- **Dockerfile.** One walk of the stage tree with a stack per name gives each stage the last
+  `ENV` of each name it reads (`baseFinals`).
+
+The bounds that stay limit the nesting of written syntax (scripts in words, eval text, make
+calls, pastes), and each gives a step past it.
+
 ## What stays
 
 These parts are sound, and the new design reuses them:
