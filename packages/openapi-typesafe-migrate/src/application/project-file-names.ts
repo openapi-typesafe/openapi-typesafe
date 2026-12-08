@@ -153,17 +153,23 @@ const isHuskyHook = (path: string): boolean =>
   (path.startsWith(HUSKY_FOLDER) || path.includes(`/${HUSKY_FOLDER}`)) &&
   !path.includes(HUSKY_INTERNALS);
 
-/** Whether a path is a shell script by its name: a `.sh` file or a git hook that husky runs. */
+/** The file direnv sources into the shell of a folder: a shell script whatever its name. */
+const DIRENV_FILE = ".envrc";
+
+/**
+ * Whether a path is a shell script by its name: a `.sh` file, a git hook that husky runs, or
+ * a direnv `.envrc`.
+ */
 export const isShellScriptPath = (path: string): boolean =>
-  SHELL_EXTENSIONS.has(extensionOf(path)) || isHuskyHook(path);
+  SHELL_EXTENSIONS.has(extensionOf(path)) || isHuskyHook(path) || baseName(path) === DIRENV_FILE;
 
 /** The name of a dotenv file, and the start of the names of its variants (`.env.local`). */
 const DOTENV_FILE = ".env";
 const DOTENV_VARIANT_PREFIX = ".env.";
 
 /**
- * Whether a path is a dotenv file (`.env`, `.env.local`): its `NAME=value` lines are read as
- * shell sets, so an old name in a value that no shell the tool reads uses gets a step.
+ * Whether a path is a dotenv file (`.env`, `.env.local`): data that dotenv, Docker or Compose
+ * read whole, read as shell only where a shell sources it (dotenv-migration.ts).
  */
 export const isDotenvPath = (path: string): boolean =>
   baseName(path) === DOTENV_FILE || baseName(path).startsWith(DOTENV_VARIANT_PREFIX);

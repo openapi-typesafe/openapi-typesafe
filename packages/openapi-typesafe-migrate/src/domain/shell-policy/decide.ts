@@ -250,7 +250,8 @@ export function decide(policy: PolicyWord, role: WordRole): Decision {
   // A brace list makes a word of each alternative (`{openapi-typescript,x}`): the name is in no
   // one word of the Source, so an alternative that names an old package gives a step.
   const braces = braceAlternatives(text, policy.lexed.parts);
-  return [pieces, ...words, ...windows, ...braces].some(piecesNameOldPackage) ? OLD_NAME : IGNORE;
+  const all = [pieces, ...words, ...windows, ...braces.words];
+  return braces.isUncertain || all.some(piecesNameOldPackage) ? OLD_NAME : IGNORE;
 }
 
 /**

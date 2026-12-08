@@ -1,6 +1,6 @@
 import { commandRoles } from "../command-roles.js";
 import { ASSIGNMENT_RE, argumentAssignments, shellAssignments } from "../shell-assignments.js";
-import type { Command, CommandList, CompoundCommand } from "../shell-parser/shell-ast.js";
+import type { Command, CommandList, CompoundCommand, Pipeline } from "../shell-parser/shell-ast.js";
 import { SHELLS } from "../shell-scripts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { CommandScope, ShellEnvironment } from "./command-scopes.js";
@@ -60,8 +60,39 @@ export function nestedCommand(words: ShellCommand): NestedCommand {
 /** The programs that end the shell or the function there, so no command after them runs. */
 const ENDING_PROGRAMS: ReadonlySet<string> = new Set(["exit", "return"]);
 
-/** Whether a list ends with `exit` or `return` on every path through it. */
-function isEndingList(text: string, list: CommandList): boolean {
+/** A program that fails, which ends the shell where `set -e` is on. */
+const FAILING_PROGRAM = "false";
+const SET = "set";
+const ERREXIT = "errexit";
+const SHORT_ON_RE = /^-[A-Za-z]*e/;
+const SHORT_OFF_RE = /^\+[A-Za-z]*e/;
+const LONG_ON = "-o";
+const LONG_OFF = "+o";
+
+/**
+ * Whether `set -e` is on after a command: `set -e`, `set -eu` or `set -o errexit` turn it
+ * on, the same with `+` turn it off; any other command keeps it as it was.
+ */
+export function errexitAfter(text: string, command: Command, isOn: boolean): boolean {
+  const words = command.kind === "simple" ? command.words : [];
+  const values = words.map((word) => text.slice(word.span.start, word.span.end));
+  if (values[0] !== SET) {
+    return isOn;
+  }
+  let state = isOn;
+  values.slice(1).forEach((value, index) => {
+    const isLong = values[index + 2] === ERREXIT;
+    state = SHORT_ON_RE.test(value) || (value === LONG_ON && isLong) ? true : state;
+    state = SHORT_OFF_RE.test(value) || (value === LONG_OFF && isLong) ? false : state;
+  });
+  return state;
+}
+
+/**
+ * Whether a list ends with `exit` or `return` on every path through it, or with `false`
+ * where `set -e` is on (`isErrexit`).
+ */
+function isEndingList(text: string, list: CommandList, isErrexit = false): boolean {
   const [pipeline, ...others] = list.at(-1)?.pipelines ?? [];
   const [command, ...piped] = pipeline?.commands ?? [];
   if (others.length > 0 || piped.length > 0 || command?.kind !== "simple") {
@@ -69,7 +100,24 @@ function isEndingList(text: string, list: CommandList): boolean {
   }
   const first = command.words[0];
   const program = first === undefined ? "" : text.slice(first.span.start, first.span.end);
-  return ENDING_PROGRAMS.has(program);
+  return ENDING_PROGRAMS.has(program) || (isErrexit && program === FAILING_PROGRAM);
+}
+
+/**
+ * The reading of a pipeline after `&&` or `||`, which may run or not. A group that ends with
+ * `exit` or `return` (`[ -z "$1" ] || { FLAGS=$1; exit 0; }`) is a branch that ends: the code
+ * after it runs only where the group did not.
+ */
+export function guardedReading(found: Found, reading: Reading, pipeline: Pipeline): Reading {
+  const guarded = { ...reading, isConditional: true, isGuarded: true };
+  const [command, ...piped] = pipeline.commands;
+  if (command?.kind !== "group" || piped.length > 0) {
+    return guarded;
+  }
+  if (!isEndingList(reading.script.text, command.body)) {
+    return guarded;
+  }
+  return { ...guarded, scope: { kind: "branch", parent: scopeOf(found, reading), isEnding: true } };
 }
 
 /** The scope of one list of a compound command: a group runs where it is, in its scope. */
@@ -90,7 +138,10 @@ export function listScope(
     const { end } = placeOf(reading.script, command.span);
     return { scope: { kind: "loop", parent, end }, isGuarded: false };
   }
-  const isEnding = isEndingList(reading.script.text, list);
+  // `set -e` does not end the shell where the condition of an `if` fails.
+  const isCondition =
+    command.kind === "if" && command.branches.some((one) => one.condition === list);
+  const isEnding = isEndingList(reading.script.text, list, reading.isErrexit && !isCondition);
   return { scope: isEnding ? { kind: "branch", parent, isEnding } : { kind: "branch", parent } };
 }
 

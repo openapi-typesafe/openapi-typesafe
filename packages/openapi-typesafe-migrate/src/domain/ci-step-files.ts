@@ -6,6 +6,8 @@ import {
   textEntries,
   valuesAt,
 } from "./config-documents.js";
+import type { CallableScripts } from "./package-script-calls.js";
+import type { ProgramFolders } from "./shell-policy/search-path.js";
 import type { SourcedRead } from "./shell-policy/sourced-scripts.js";
 
 /**
@@ -26,8 +28,16 @@ export interface StepFiles {
   readonly readScript: (path: string) => SourcedRead | undefined;
   /** The text of a script of the root `package.json`; missing where it has none. */
   readonly packageScript: (name: string) => SourcedRead;
+  /**
+   * The script names a package manager may run (package-script-calls.ts): the root
+   * `package.json`'s, and those of every manifest for a call across the workspace; undefined
+   * where the root manifest is not read, so any manager call may run any script.
+   */
+  readonly scripts: CallableScripts | undefined;
   /** What the local action in a project folder runs. */
   readonly localAction: (folder: string) => ActionRead;
+  /** The project's files a bare generator name may run (search-path.ts). */
+  readonly programs?: ProgramFolders | undefined;
 }
 
 const SCRIPTS_FIELD = "scripts";

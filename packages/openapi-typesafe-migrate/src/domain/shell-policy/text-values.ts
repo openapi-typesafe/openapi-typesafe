@@ -15,8 +15,14 @@ const REFERENCE_RE = /\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\}
 const OTHER_SPECIAL_RE = /[`'\\]/;
 /** A text that a reference gives, which reads the same inside double quotes as outside. */
 const PLAIN_TEXT_RE = /^[A-Za-z0-9_.,:=/@%+ -]*$/;
-/** How many texts the references of one value are read into; past them it is open. */
-const MAX_JOINED_TEXTS = 16;
+const WORD_SEPARATOR = " ";
+/**
+ * How many distinct texts a name that each text adds to (`export PATH="$PWD/d:$PATH"` in each
+ * CI script item) keeps. Each text holds every folder before it, so the texts and the PATH
+ * searches over them grow with the square of the chain (ADR-048); past the bound the value is
+ * open, which gives a step (an open search), never a rename or a block.
+ */
+const MAX_EARLIER_TEXTS = 16;
 
 /**
  * Whether a text may expand a name (`$PATH`, `${PATH}`): a value that expands the name it is set
@@ -92,9 +98,11 @@ export class TextValues {
   }
 
   /**
-   * The texts of a value that joins references with text (`"${BASE} --redocly r.yaml"`): each
-   * reference replaced by each plain text its name has where the value is set; undefined where
-   * one is open, holds other text, or the texts grow past the limit. Plain text has no reference.
+   * The text of a value that joins references with text (`"${BASE} --redocly r.yaml"`): each
+   * reference replaced by the plain texts its name has where the value is set, joined as a use
+   * joins the values of the sets that reach it (joined-values.ts), so it holds every word any of
+   * its values holds and no count changes the answer; undefined where one is open or holds other
+   * text. Plain text has no reference.
    */
   private joinedTexts(text: string, offset: number, depth: number): string[] | undefined {
     const references = [...text.matchAll(REFERENCE_RE)];
@@ -105,21 +113,18 @@ export class TextValues {
     if (rest.includes("$") || OTHER_SPECIAL_RE.test(rest)) {
       return undefined;
     }
-    let texts = [""];
+    let joined = "";
     let copied = 0;
     for (const reference of references) {
       const values = this.plainTextsOf(reference[1] ?? reference[2] ?? "", offset, depth);
-      const before = text.slice(copied, reference.index);
-      texts =
-        values === undefined
-          ? []
-          : texts.flatMap((one) => values.map((value) => `${one}${before}${value}`));
-      if (values === undefined || texts.length > MAX_JOINED_TEXTS) {
+      if (values === undefined) {
         return undefined;
       }
+      const words = [...new Set(values)].join(WORD_SEPARATOR);
+      joined += `${text.slice(copied, reference.index)}${words}`;
       copied = reference.index + reference[0].length;
     }
-    return texts.map((one) => `${one}${text.slice(copied)}`);
+    return [`${joined}${text.slice(copied)}`];
   }
 
   /** The plain texts of a name where a value that refers to it is set, or undefined. */
@@ -135,13 +140,13 @@ export class TextValues {
   /**
    * The texts of a set that expands its own name (`PATH=./bin:$PATH`): its text, beside the
    * texts of the sets of the name that reach it, which stay in the value; the value before the
-   * text stays as its text writes it. Open past the depth or the count of texts kept.
+   * text stays as its text writes it. Open past the depth or past MAX_EARLIER_TEXTS texts.
    */
   private withEarlier(name: string, text: string, offset: number, depth: number) {
     const inner = depth < MAX_REFERENCE_DEPTH ? this.reach.reach(name, offset) : undefined;
     const own = inner?.filter((set) => set !== OUTSIDE_VALUE && set !== offset);
     const earlier = own === undefined ? undefined : this.texts(name, own, depth + 1);
-    const texts = earlier === undefined ? undefined : [text, ...earlier];
-    return texts !== undefined && texts.length <= MAX_REFERENCE_DEPTH ? texts : undefined;
+    const texts = earlier === undefined ? undefined : [...new Set([text, ...earlier])];
+    return texts !== undefined && texts.length <= MAX_EARLIER_TEXTS ? texts : undefined;
   }
 }

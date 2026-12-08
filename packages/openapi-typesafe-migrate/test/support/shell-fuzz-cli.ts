@@ -61,6 +61,10 @@ function commandResult(command: string, fuzz: FuzzCase): ToolResult {
   }
 }
 
+/** Whether a command runs: `--help` exits with 0. */
+const isRunnable = (command: string): boolean =>
+  spawnSync(command, ["--help"], { timeout: CLI_TIMEOUT_MS }).status === 0;
+
 const { values } = parseArgs({
   options: {
     count: { type: "string", default: "300" },
@@ -82,6 +86,14 @@ const make = values.make ?? MAKE;
 if (bash === undefined || make === undefined) {
   process.stderr.write("shell-fuzz-cli needs bash 5 (BASH5 or --bash) and GNU make 4 (--make)\n");
   process.exit(1);
+}
+// A command that cannot start fails every case, and each difference against it would read as a
+// change of the tool: the run stops before any case when a command cannot print its help.
+for (const command of [values.bin, values.baseline]) {
+  if (command !== undefined && !isRunnable(command)) {
+    process.stderr.write(`shell-fuzz-cli: ${command} --help does not run\n`);
+    process.exit(1);
+  }
 }
 const oracle = { bash, make };
 const broken: string[] = [];

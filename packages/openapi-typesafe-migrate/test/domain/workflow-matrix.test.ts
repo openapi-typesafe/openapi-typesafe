@@ -250,6 +250,23 @@ describe("migrateYamlCommands and a matrix value", () => {
     expect(migrate(workflow(strategy, run)).manualSteps).toEqual([]);
   });
 
+  // Past the cut the word is also read as all its values: an old flag that only a combination
+  // past the cut makes blocks the rename, as it would with every combination read.
+  it("migrateYamlCommands blocks the rename on an old flag that a combination past the cut makes", () => {
+    const first = [...Array.from({ length: 8 }, (_, index) => `x${index}`), "''"].join(", ");
+    const second = [...Array.from({ length: 8 }, (_, index) => `y${index}`), "-it"].join(", ");
+    const strategy = ["matrix:", `  a: [${first}]`, `  b: [${second}]`];
+    const flags = `${expression("matrix.a")}${expression("matrix.b")}`;
+    const text = workflow(strategy, `npx openapi-typescript a.yaml ${flags}`);
+
+    const migrated = migrate(text);
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual([
+      expect.objectContaining({ kind: "old-name-in-command", blockedBy: flags }),
+    ]);
+  });
+
   it("migrateYamlCommands leaves the old flags after a matrix program to the user", () => {
     const text = workflow(
       ["matrix:", "  tool: [openapi-typescript]"],

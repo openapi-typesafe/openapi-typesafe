@@ -31,6 +31,9 @@ describe("expandedText and includeValues", () => {
     ["a value set after an unread include", lines(`include ${use("X")}`, "D := mk"), "mk"],
     ["a value set after a conditional", lines("ifdef X", "D := a", "endif", "D := mk"), "mk"],
     ["a value an override set first", lines("override D := mk", "D := b"), "mk"],
+    // An eval call that is a plain line of its own runs in order, as the line it holds.
+    ["a value of an eval line", lines("$(eval D := mk)"), "mk"],
+    ["a value that an eval line sets again", lines("D := mk", "$(eval D := b)"), "b"],
   ])("includeValues gives %s", (_, text, value) => {
     expect(textsOf(text)("D")).toBe(value);
   });
@@ -44,12 +47,13 @@ describe("expandedText and includeValues", () => {
     ["a substitution", lines("R := a.c", "D := $(R:.c=.mk)")],
     ["a variable that references itself", lines("D = $(D) x")],
     ["a computed name", lines("N := R", "R := x", `D := $(${use("N")})`)],
-    ["a value of eval", lines("$(eval D := mk)")],
+    ["a value of eval", lines(`$(eval D := ${use("X")})`)],
     ["an immediate recursive value", lines("D :::= mk")],
     ["an unclosed reference", lines("R := x", "D := $(RR")],
     ["text appended to a value from outside", lines("D += mk")],
     ["a value before an include the tool cannot read", lines("D := mk", `include ${use("X")}`)],
-    ["a value that eval sets again", lines("D := mk", "$(eval D := b)")],
+    ["a value that eval sets again", lines("D := mk", `$(eval D := ${use("X")})`)],
+    ["a value that eval sets in a recipe", lines("D := mk", "a:", "\t$(eval D := b)")],
     [
       "a value set in a conditional after a plain one",
       lines("D := a", "ifdef X", "D := b", "endif"),

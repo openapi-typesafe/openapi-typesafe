@@ -28,10 +28,10 @@ const LARGE_INPUT_TIMEOUT_MS = 60_000;
 
 describe("planCalledMakefiles and the text that eval reads", () => {
   it.each([
-    ["an eval call", ["D := mk", "$(eval D := other)", INCLUDE_D]],
+    ["an eval call", ["D := mk", `$(eval D := ${use("O")})`, INCLUDE_D]],
     [
       "an eval call after an include",
-      [...EARLY_INCLUDE, "D := mk", "$(eval D := other)", INCLUDE_D],
+      [...EARLY_INCLUDE, "D := mk", `$(eval D := ${use("O")})`, INCLUDE_D],
     ],
     [
       "a template that a later call reads",
@@ -57,6 +57,20 @@ describe("planCalledMakefiles and the text that eval reads", () => {
       expect([...called.unreadIncludes]).toEqual(["Makefile"]);
     },
   );
+
+  // A call that is a plain line of its own runs where it is, as the line it holds.
+  it.each([
+    ["an eval line", ["D := mk", "$(eval D := other)", INCLUDE_D]],
+    [
+      "an eval line after an include",
+      [...EARLY_INCLUDE, "D := mk", "$(eval D := other)", INCLUDE_D],
+    ],
+  ])("planCalledMakefiles reads an include after %s with the value it sets", async (_, text) => {
+    const called = await plan({ Makefile: lines(...text), ...FILES });
+
+    expect([...called.unreadIncludes]).toEqual([]);
+    expect(called.readersOf("other/a.mk")).toEqual(["Makefile"]);
+  });
 
   it("planCalledMakefiles reads an include after an eval call in a comment", async () => {
     const text = lines(...EARLY_INCLUDE, "# $(eval D := other)", "D := mk", INCLUDE_D);

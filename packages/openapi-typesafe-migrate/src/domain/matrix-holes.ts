@@ -1,7 +1,7 @@
 import type { DocumentPath, DocumentValue } from "./config-documents.js";
 import { type FileVariables, runsGenerator } from "./file-variables.js";
 import { type JobMatrix, jobMatrices, type MatrixLayout } from "./job-matrices.js";
-import { namesGeneratorPart } from "./package-names.js";
+import { FLAG_RENAMES, namesGeneratorPart, namesOriginalPackage } from "./package-names.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import type { ShellWord } from "./shell-word-parts.js";
 
@@ -32,8 +32,11 @@ export interface MatrixFormat {
 }
 
 /**
- * The most combinations of values that one word is read with. Past it the values that are not
- * read leave the answer unknown, so a word whose values may name the generator gets a step.
+ * The most combinations of values that one word is read with: the count grows as the product of
+ * the value counts of its references, which is exponential in their number (ADR-048). Past it
+ * the word is also read as one text that holds all values (summaryText), so the flags and
+ * folders decide as all combinations would, and a word whose values may name the generator
+ * gets a step: the cut never gives a rename or a block that the whole reading would not.
  */
 const MAX_COMBINATIONS = 64;
 
@@ -73,7 +76,36 @@ function wordTexts(
     copied = match.index + match[0].length;
   }
   const values = filled.flatMap((reference) => reference.values);
-  return { texts: texts.map((text) => `${text}${raw.slice(copied)}`), isCut, values };
+  const read = texts.map((text) => `${text}${raw.slice(copied)}`);
+  const summary = isCut ? summaryText(filled) : "";
+  return { texts: summary === "" ? read : [...read, summary], isCut, values };
+}
+
+const BLANKS_RE = /\s+/;
+const VALUE_SEPARATOR = "=";
+const WORD_SEPARATOR = " ";
+
+/** Whether a word of a value is one that the readers of hole values decide by. */
+const isDecidingWord = (word: string): boolean =>
+  FLAG_RENAMES.has(word.split(VALUE_SEPARATOR, 1)[0] ?? "") || namesOriginalPackage(word);
+
+/**
+ * The words of the values of the references that the readers of hole values decide by (an old
+ * flag, an original package), each once: where the combinations are cut, they decide as all
+ * combinations would (unknown-flag-words.ts, script-findings.ts), and a name glued from parts
+ * gets a step (isUncertain). Each word is kept once, so the text stays as short as the set of
+ * such words, whatever the count of values.
+ */
+function summaryText(filled: ReturnType<typeof filledReferences>): string {
+  const words = new Set<string>();
+  for (const { values } of filled) {
+    for (const value of values) {
+      for (const word of value.split(BLANKS_RE).filter(isDecidingWord)) {
+        words.add(word);
+      }
+    }
+  }
+  return [...words].join(WORD_SEPARATOR);
 }
 
 /** Whether a program word that `text` writes runs the generator. */

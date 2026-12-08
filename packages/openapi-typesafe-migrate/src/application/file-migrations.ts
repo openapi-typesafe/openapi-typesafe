@@ -45,6 +45,7 @@ import {
   withSteps,
   yamlConfig,
 } from "./config-steps.js";
+import { dotenvData, sourcedDotenv } from "./dotenv-kinds.js";
 import { type NamedImportMaps, NO_NAMED_IMPORT_MAPS } from "./named-import-maps.js";
 import { SourceTooDeepError } from "./ports.js";
 import {
@@ -240,8 +241,12 @@ const FILE_KINDS: readonly FileKind[] = [
     migrate: whenNamed((text, path) => migrateJustfile(text, path)),
   },
   {
-    matches: (path) => isShellScriptPath(path) || isDotenvPath(path),
+    matches: isShellScriptPath,
     migrate: shellScript,
+  },
+  {
+    matches: isDotenvPath,
+    migrate: dotenvData,
   },
 ];
 
@@ -271,9 +276,14 @@ function kindMigration(path: string, named: NamedKinds): FileKind["migrate"] | u
   if (named.includedMakefiles.has(path)) {
     return makefile;
   }
-  // A sourced file that no kind reads by its name (`.env`, `scripts/env`) is a shell script.
+  // A sourced file that no kind reads by its name (`scripts/env`) is a shell script, and a
+  // sourced dotenv file is read as the shell reads it, where dotenv reads it alike.
   const kind = FILE_KINDS.find((one) => one.matches(path))?.migrate;
-  return kind ?? (named.sourcedScripts?.has(path) === true ? shellScript : undefined);
+  const isSourced = named.sourcedScripts?.has(path) === true;
+  if (kind === dotenvData) {
+    return isSourced ? sourcedDotenv : dotenvData;
+  }
+  return kind ?? (isSourced ? shellScript : undefined);
 }
 
 /**

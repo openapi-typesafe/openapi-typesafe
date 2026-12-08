@@ -4,6 +4,8 @@ import {
   packageScriptTexts,
   type StepFiles,
 } from "../domain/ci-step-files.js";
+import type { CallableScripts } from "../domain/package-script-calls.js";
+import type { ProgramFolders } from "../domain/shell-policy/search-path.js";
 import type { SourcedRead } from "../domain/shell-policy/sourced-scripts.js";
 import { isPending, type ReadContext, readRound } from "./makefile-read-context.js";
 import type { DocumentReaders } from "./ports.js";
@@ -11,7 +13,8 @@ import { MANIFEST_FILE } from "./project-file-names.js";
 
 /**
  * The project files that CI steps run besides shell scripts, read in one round before any file
- * is migrated: the root `package.json`, whose scripts `npm run NAME` runs, and the listed
+ * is migrated: the root `package.json`, whose scripts a package manager runs, the other
+ * manifests, whose script names a call across the workspace may run, and the listed
  * `action.yml` files of local actions (ci-step-files.ts).
  */
 
@@ -24,14 +27,39 @@ const UNKNOWN: SourcedRead = { kind: "unknown" };
 const isActionFile = (path: string): boolean =>
   ACTION_FILES.some((name) => path === name || path.endsWith(`${PATH_SEPARATOR}${name}`));
 
-/** The scripts of the root `package.json`: missing for no such file, unknown for one unread. */
-function packageScripts(context: ReadContext, readers: DocumentReaders) {
-  const text = context.texts.get(MANIFEST_FILE);
+/** The scripts of a `package.json`: none for no such file, undefined for one unread. */
+function packageScripts(path: string, context: ReadContext, readers: DocumentReaders) {
+  const text = context.texts.get(path);
   if (text === undefined) {
-    return context.project.has(MANIFEST_FILE) ? undefined : new Map<string, string>();
+    return context.project.has(path) ? undefined : new Map<string, string>();
   }
   const read = readers.json.read(text);
   return read.kind === "read" ? packageScriptTexts(read.documents[0]) : undefined;
+}
+
+/** Whether a listed path is a `package.json`. */
+const isManifest = (path: string): boolean =>
+  path === MANIFEST_FILE || path.endsWith(`${PATH_SEPARATOR}${MANIFEST_FILE}`);
+
+/**
+ * The script names a manager may run: the root's own, and every manifest's for a call across
+ * the workspace; undefined where the root manifest is not read.
+ */
+function callableScripts(
+  root: ReadonlyMap<string, string> | undefined,
+  manifests: readonly string[],
+  read: (path: string) => ReadonlyMap<string, string> | undefined,
+): CallableScripts | undefined {
+  if (root === undefined) {
+    return undefined;
+  }
+  const workspace = new Set(root.keys());
+  for (const path of manifests) {
+    for (const name of read(path)?.keys() ?? []) {
+      workspace.add(name);
+    }
+  }
+  return { own: new Set(root.keys()), workspace };
 }
 
 /** What the local action in a folder runs, by its listed `action.yml`. */
@@ -53,16 +81,21 @@ export async function planStepFiles(
   context: ReadContext,
   readers: DocumentReaders,
   readScript: StepFiles["readScript"],
+  programs?: ProgramFolders,
 ): Promise<StepFiles> {
-  const wanted = [MANIFEST_FILE, ...[...context.project].filter(isActionFile)];
+  const manifests = [...context.project].filter(isManifest);
+  const wanted = [MANIFEST_FILE, ...manifests, ...[...context.project].filter(isActionFile)];
   const pending = wanted.filter((path) => isPending(path, context));
   if (pending.length > 0) {
     await readRound({ pending, unknown: [], folders: [] }, context);
   }
-  const scripts = packageScripts(context, readers);
+  const scripts = packageScripts(MANIFEST_FILE, context, readers);
   const actions = new Map<string, ActionRead>();
+  const read = (path: string) => packageScripts(path, context, readers);
   return {
     readScript,
+    programs,
+    scripts: callableScripts(scripts, manifests, read),
     packageScript: (name) => {
       const text = scripts?.get(name);
       if (scripts === undefined) {

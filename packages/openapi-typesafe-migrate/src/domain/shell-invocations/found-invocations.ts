@@ -157,6 +157,11 @@ export interface Reading {
   readonly scope?: CommandScope | undefined;
   /** Whether the commands read run after `&&` or `||` in their scope, so they may not run. */
   readonly isGuarded?: boolean | undefined;
+  /**
+   * Whether `set -e` is on where the commands are read, so a list that ends with `false` ends
+   * the shell (reading-scopes.ts).
+   */
+  readonly isErrexit?: boolean | undefined;
   /** Whether the commands read are a part of a pipeline, which bash runs in a subshell. */
   readonly isSubshell?: boolean | undefined;
   /**

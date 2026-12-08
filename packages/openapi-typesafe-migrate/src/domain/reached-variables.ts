@@ -6,6 +6,7 @@ import {
   type ReachingSets,
   type VariableReference,
 } from "./file-variables.js";
+import { JoinedValues, type OutsideValue } from "./joined-values.js";
 import type { ShellWord } from "./shell-word-parts.js";
 
 /** A whole word that expands one shell variable: `$NAME`, `${NAME}`, also in double quotes. */
@@ -65,13 +66,13 @@ export function reachedVariables(
   context: ReachContext,
 ): FileVariables {
   const { reaching, reader, outside } = context;
-  const placedAt = new Map(
-    placed.map(({ assignment }) => [assignment.word.start, assignment.value] as const),
-  );
+  const placedAt = new Map(placed.map(({ assignment }) => [assignment.word.start, assignment]));
   // A sourced file's values get their offsets when a use first reads them: look them up then.
-  const valueAt = {
-    get: (offset: number) => placedAt.get(offset) ?? context.sourcedValues?.get(offset),
-  };
+  const valueAt = (offset: number) =>
+    placedAt.get(offset)?.value ?? context.sourcedValues?.get(offset);
+  // A value that joins references is read with the values its references have there.
+  const nameAt = (offset: number) => placedAt.get(offset)?.name;
+  const joined = new JoinedValues(reaching, valueAt, outsideValue(outside), nameAt);
   return {
     programAt: (program) => all.programAt(program),
     referenceAt: (word) => {
@@ -79,7 +80,7 @@ export function reachedVariables(
       if (reached === null) {
         return outside.referenceAt(word);
       }
-      const values = reached?.own.map((offset) => valueAt.get(offset));
+      const values = reached?.own.map((offset) => joined.at(offset));
       if (reached === undefined || values === undefined || values.includes(undefined)) {
         return { written: word.raw, value: "", reader, isOpen: true };
       }
@@ -102,6 +103,15 @@ export function reachedVariables(
     },
   };
 }
+
+/** The value a name has from outside the text, read as a use of `$NAME` there reads it. */
+const outsideValue =
+  (outside: FileVariables): OutsideValue =>
+  (name, offset) => {
+    const raw = `$${name}`;
+    const from = outside.referenceAt({ start: offset, end: offset, value: raw, raw });
+    return from === undefined || from.isOpen === true ? undefined : from.value;
+  };
 
 /**
  * The value of a use that the text's sets or the value from outside may give: unknown when the

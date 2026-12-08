@@ -183,6 +183,20 @@ describe("decide on a word with a brace list", () => {
 
     expect(decisionOf(text, "argument")).toEqual(STEP);
   });
+
+  it("gives a step past the bound where the word holds part of the generator's name", () => {
+    const alternatives = Array.from({ length: 100 }, (_, index) => `x${index}`);
+    const text = `openapi-{${[...alternatives, "typescript"].join(",")}}`;
+
+    expect(decisionOf(text, "program")).toEqual(STEP);
+  });
+
+  it("stays quiet past the bound where no part of the word names the generator", () => {
+    const alternatives = Array.from({ length: 100 }, (_, index) => `x${index}`);
+    const text = `prettier-{${alternatives.join(",")}}`;
+
+    expect(decisionOf(text, "program")).toEqual({ kind: "ignore" });
+  });
 });
 
 describe("decideUnread on text that bash does not run", () => {

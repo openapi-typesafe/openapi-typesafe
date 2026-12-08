@@ -28,8 +28,16 @@ const NOT_PLAIN_RE = /[$`*?[\]{}~\\]/;
 const SCRIPT_FOLDER_RE = /^\$\(dirname \$(?:(0|\{0\})|\{BASH_SOURCE(?:\[0\])?\})\)\/(.+)$/;
 /** A script's folder alone, as `cd` names it: `$(dirname "$0")`, quotes taken off. */
 const SCRIPT_FOLDER_ONLY_RE = /^\$\(dirname \$(?:(0|\{0\})|\{BASH_SOURCE(?:\[0\])?\})\)$/;
+/**
+ * The script's folder made absolute, quotes taken off: `$(cd "$(dirname "$0")" && pwd)`, which
+ * names the folder that `$(dirname "$0")` names (the first group).
+ */
+const ABSOLUTE_FOLDER_RE = /^\$\(cd (?:-- )?(\$\(dirname [^()]*\)) && pwd(?: -P)?\)/;
 const QUOTE_RE = /"/g;
 const SINGLE_QUOTE = "'";
+
+/** A script-folder text with its absolute form (`$(cd … && pwd)`) read as `$(dirname …)`. */
+const plainFolderForm = (text: string): string => text.replace(ABSOLUTE_FOLDER_RE, "$1");
 /** A word `source` or `.` on its own: a text without one runs no other file. */
 const SOURCE_TEXT_RE = /(?:^|[\s;&|(){}`])(?:source|\.)[ \t]/m;
 
@@ -88,8 +96,9 @@ function scriptFolders(isZero: boolean, from: SourceFolders): readonly string[] 
  * quotes taken off; undefined for any other target, or one whose folder the tool does not know.
  */
 export function scriptFolderTargets(target: string, from: SourceFolders): string[] | undefined {
-  const alone = SCRIPT_FOLDER_ONLY_RE.exec(target);
-  const withPath = alone === null ? SCRIPT_FOLDER_RE.exec(target) : null;
+  const plain = plainFolderForm(target);
+  const alone = SCRIPT_FOLDER_ONLY_RE.exec(plain);
+  const withPath = alone === null ? SCRIPT_FOLDER_RE.exec(plain) : null;
   const match = alone ?? withPath;
   if (match === null) {
     return undefined;
@@ -115,7 +124,7 @@ export function sourcedCandidates(
   from: SourceFolders,
 ): readonly string[] | undefined {
   const { raw, value } = word;
-  const fromScript = SCRIPT_FOLDER_RE.exec(raw.replace(QUOTE_RE, ""));
+  const fromScript = SCRIPT_FOLDER_RE.exec(plainFolderForm(raw.replace(QUOTE_RE, "")));
   if (fromScript !== null) {
     const folders = scriptFolders(fromScript[1] !== undefined, from);
     return folders.length === 0 ? undefined : plainCandidates(fromScript[2] ?? "", folders);

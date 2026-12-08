@@ -207,6 +207,7 @@ async function planReferencedFiles(
   const reads = projectReadContext(paths, files);
   const calledMakefiles = await planCalledMakefiles(paths, files, reads);
   const sourced = await planSourcedScripts(paths, reads, ciCallers);
-  const stepFiles = await planStepFiles(reads, readers, sourced.readScript ?? noScript);
+  const readScript = sourced.readScript ?? noScript;
+  const stepFiles = await planStepFiles(reads, readers, readScript, sourced.programs);
   return { calledMakefiles, sourcedScripts: { ...sourced, stepFiles } };
 }

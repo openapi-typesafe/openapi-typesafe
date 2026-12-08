@@ -1,6 +1,6 @@
 import { withoutWindowsSuffix } from "../command-roles.js";
 import { packageReference } from "../old-package-words.js";
-import { GENERATOR_COMMAND, PACKAGE_RENAMES } from "../package-names.js";
+import { GENERATOR_COMMAND, namesGeneratorPart, PACKAGE_RENAMES } from "../package-names.js";
 import { decodeAnsiC } from "../shell-lexer/ansi-c.js";
 import type { SingleQuotedPart, WordPart } from "../shell-lexer/word-parts.js";
 import type { Span } from "../source/span.js";
@@ -188,10 +188,17 @@ const BRACE_CLOSE = "}";
 const BRACE_SEPARATOR = ",";
 /**
  * How many alternatives of a brace list are read glued to the rest of their word. Each such word
- * is as long as the whole word, so a bound keeps the work linear; past it, each alternative is
- * read alone.
+ * is as long as the whole word, so the work grows as their count times the word's length
+ * (ADR-048); past the bound each alternative is read alone, and a word whose text holds a part
+ * of the generator's name is uncertain: it gets a step, never a rename or silence.
  */
 const MAX_GLUED_ALTERNATIVES = 64;
+
+/** The words a brace list makes, and whether past the bound they may name the generator. */
+export interface BraceWords {
+  readonly words: WordPiece[][];
+  readonly isUncertain: boolean;
+}
 
 /** An unquoted brace list in a literal part: the part, where it is, and its alternatives. */
 interface BraceList {
@@ -233,20 +240,24 @@ function partBraceList(text: string, part: WordPart, index: number): BraceList |
  * one per alternative of its first list, glued to the text around the list. Bash expands the
  * list before it runs the command, so the first is the program and the others its arguments.
  */
-export function braceAlternatives(text: string, parts: readonly WordPart[]): WordPiece[][] {
+export function braceAlternatives(text: string, parts: readonly WordPart[]): BraceWords {
   const lists = parts.map((part, index) =>
     part.kind === "literal" ? partBraceList(text, part, index) : undefined,
   );
   const list = lists.find((found): found is BraceList => found !== undefined);
   if (list === undefined) {
-    return [];
+    return { words: [], isUncertain: false };
   }
   const piece = (start: number, end: number): WordPiece => ({
     kind: "text",
     text: text.slice(start, end),
   });
   if (list.alternatives.length > MAX_GLUED_ALTERNATIVES) {
-    return list.alternatives.map(({ start, end }) => [piece(start, end)]);
+    const words = list.alternatives.map(({ start, end }) => [piece(start, end)]);
+    return {
+      words,
+      isUncertain: namesGeneratorPart(text.slice(parts[0]?.span.start, parts.at(-1)?.span.end)),
+    };
   }
   const part = parts[list.part] as WordPart;
   const before = [
@@ -257,7 +268,8 @@ export function braceAlternatives(text: string, parts: readonly WordPart[]): Wor
     piece(list.span.end, part.span.end),
     ...wordPieces(text, parts.slice(list.part + 1)),
   ];
-  return list.alternatives.map(({ start, end }) => [...before, piece(start, end), ...after]);
+  const words = list.alternatives.map(({ start, end }) => [...before, piece(start, end), ...after]);
+  return { words, isUncertain: false };
 }
 
 /** The pieces split at each run of blanks in their text: the words a command line holds. */

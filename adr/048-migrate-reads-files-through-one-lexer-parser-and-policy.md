@@ -946,8 +946,8 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   instruction the `ARG`/`ENV` sets that reach it: its stage's earlier sets, the last `ENV` of
   the stages it starts from, and the sets before the first `FROM`. A set after the `RUN` or in
   another stage does not reach it. Each stage's last `ENV` of a name is found once, and a value
-  that names another variable is followed at most 16 times per name, so long stage chains stay
-  linear.
+  that names another variable is followed through the chain summaries of the twelfth review,
+  so long stage chains stay linear.
 - **GitLab `inherit: variables` (eleventh review):** `false`, or a list without the name
   (through `extends` too), drops the top-level `variables` from the job, so the name comes from
   the CI settings: open (`gitlab-variable-inheritance.ts`).
@@ -958,7 +958,62 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
 - **Dotenv files (eleventh review):** `.env` and `.env.*` are migrated as shell scripts, so a
   command they hold (`GEN_CMD=…`) gets a rename or a step even when nothing the tool reads uses
   it (`dotenv -e .env.local -- sh -c '$GEN_CMD'`). A Compose env file line whose value is only
-  `$NAME`, `${NAME}` or `"${NAME}"` takes an earlier value of that file.
+  `$NAME`, `${NAME}` or `"${NAME}"` takes an earlier value of that file. (Replaced in the
+  twelfth review: dotenv files are data.)
+- **Dotenv files are data (twelfth review):** Node (`util.parseEnv`, `--env-file`), `dotenv`,
+  Docker and Compose take a dotenv value whole, to the end of its line: `GEN=npx
+  openapi-typescript a.yaml -it` is one value, `#` cuts only an unquoted value, and a quote may
+  hold several lines. `dotenv-entries.ts` ports Node's parser with offsets (checked against
+  `util.parseEnv` on 4,000 texts, and in `dotenv-entries.test.ts`). A `.env` or `.env.*` that no
+  shell the tool reads sources is data (`dotenv-migration.ts`): an old name gets a step at the
+  word, a value with old flags (`OPENAPI_FLAGS=-it`) one `flags-in-variable` step, never an
+  edit. A dotenv file that a shell sources is also read as that shell reads it, and an edit
+  stays only in an entry that sh and dotenv read alike (one line, a plain or simply quoted
+  value: `isShellAlike`); any other entry gets the data steps. `.envrc` is shell (direnv
+  sources it). Searches of a long file read it once (`nextFinder`).
+- **Package-manager runners (twelfth review):** `pnpm x`, `pnpm run x`, `yarn x` and `bun run
+  x` that write `$GITHUB_ENV` are read as `npm run x` is: the call words go to
+  `package-script-calls.ts` before command roles take `pnpm` and `yarn` for launchers.
+- **Counts that changed the answer (twelfth review):** removed. `$GITHUB_PATH` and
+  `$GITHUB_ENV` writes are operations applied once per step (`github-env-ops.ts`): a called
+  script's operations are read once and memoized, a cycle is open, and a PATH keeps one value
+  per kind of what a search finds there (wrapper, open, none), so 16 or 17 writes, 60 or 70
+  called scripts, answer alike (`MAX_PATH_VALUES`, `MAX_SCRIPT_READS` are gone). Dockerfile
+  stage chains keep, per set, one set of each kind of its chain (expansion, old flags, PATH
+  search; `dockerfile-name-chains.ts`), built from the set before it (`MAX_NAME_SETS` is gone).
+  A shell value that joins references (`FLAGS="${B0} ${B1} --redocly"`) is read as one text
+  where each reference is replaced by the words of all its values (`joined-values.ts`,
+  `text-values.ts`), as a use joins the values that reach it: it holds every word any
+  combination holds (`MAX_JOINED_TEXTS` is gone). A value that adds to its own name keeps
+  the name, which the PATH search reads.
+- **Bounds that stay, each step-only (twelfth review):** where the exact reading grows faster
+  than linear, a bound stays, and past it the answer is a step, never a rename or a block that
+  the whole reading would not give. `MAX_COMBINATIONS` (64, `matrix-holes.ts`): the
+  combinations of a word's matrix references grow as the product of their value counts
+  (exponential in the references); past it the word is also read as the old flags and
+  original packages any value holds, each once, and a value that names part of the generator
+  gives a step. `MAX_GLUED_ALTERNATIVES` (64, `word-pieces.ts`): each glued alternative of a
+  brace list is as long as the word, so the work is their count times the word's length; past
+  it a word whose text holds part of the generator's name is a step. `MAX_EARLIER_TEXTS` (16,
+  `text-values.ts`): a name that each of many texts adds to (`export PATH="$PWD/d:$PATH"` in
+  each CI script item) holds every folder before it, so the texts and searches grow with the
+  square of the chain; past it the value is open, a step. `MAX_REFERENCE_DEPTH` (16,
+  `text-values.ts`, `joined-values.ts`): a value that names a value that names another; past
+  it the value is open, a step. `MAX_FOLDER_LENGTH` (1,024, `folder-timeline.ts`): a chain of
+  `cd d` builds paths that grow with the chain; a longer path is a folder the tool does not
+  know, an open search, a step.
+- **Places the reach reads (twelfth review):** `pushd d` is a `cd d` that keeps the folders
+  before it, and `popd` goes back to them. A group after `||` or `&&` that ends with `exit` or
+  `return` (`[ -z "$1" ] || { FLAGS=$1; exit 0; }`) is a branch that ends. After `set -e` (or
+  `-o errexit`, until `set +e`), a branch that ends with `false` ends the shell; an `if`
+  condition does not. `$(cd "$(dirname "$0")" && pwd)` names the script's folder as
+  `$(dirname "$0")` does. A Makefile `$(eval …)` call that is a line of its own, outside any
+  recipe, value or conditional block, with no reference in its text, runs in order as the line
+  it holds (`make-own-line-evals.ts`). A Dockerfile name that no `ARG` or `ENV` of the stage
+  chain sets is unset in the `RUN` (a base image sets no generator flags), except the names the
+  runtime gives (`PATH`, `HOME`, …) and a name an `ARG` declares without a value, which
+  `--build-arg` gives. `$0` folders are read by strongly connected groups of the sourcing
+  graph (`zero-folders.ts`), each once, so a chain of sourced scripts stays linear.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

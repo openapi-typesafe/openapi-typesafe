@@ -1,4 +1,5 @@
 import { type CommandMigration, type Locate, textFindings } from "./command-migration.js";
+import { dotenvDataFindings, dotenvFindings } from "./dotenv-migration.js";
 import { heldPathFindings } from "./shell-policy/held-path-uses.js";
 import { scriptStepFindings } from "./shell-policy/script-findings.js";
 import type { SourceSite } from "./shell-policy/sourced-scripts.js";
@@ -12,17 +13,23 @@ import { lineLocator } from "./text-lines.js";
  * variable's value is kept only where a shell the tool reads expands it (unrun-values.ts).
  */
 
-/** How a script is read: whether a Windows shell runs it, and the files it may source. */
+/**
+ * How a script is read: whether a Windows shell runs it, the files it may source, and whether
+ * it is a dotenv file that a shell sources (dotenv-migration.ts).
+ */
 interface ScriptRun {
   readonly isWindowsShell: boolean;
   readonly sourced?: SourceSite | undefined;
+  readonly isDotenv?: boolean;
 }
 
 function migrateScriptText(text: string, locate: Locate, run: ScriptRun): CommandMigration {
   const sourced = run.sourced === undefined ? {} : { sourced: run.sourced };
   const context = { isWindowsShell: run.isWindowsShell, ...sourced };
   const found = unrunValueFindings(scriptStepFindings(text, locate, context), text, run.sourced);
-  const { edits, changes, manualSteps } = textFindings(heldPathFindings(found, text), text);
+  const held = heldPathFindings(found, text);
+  const read = run.isDotenv === true ? dotenvFindings(held, text, locate) : held;
+  const { edits, changes, manualSteps } = textFindings(read, text);
   return { text: applyTextEdits(text, edits), changes, manualSteps };
 }
 
@@ -48,4 +55,32 @@ export function migrateCommandLines(
   const lineOf = lineLocator(text);
   const locate = (offset: number) => `${file}:${lineOf(offset)}`;
   return migrateScriptText(text, locate, { isWindowsShell: false, sourced });
+}
+
+/** The locator of `file:line` for the offsets of a text. */
+function fileLocator(text: string, file: string): Locate {
+  const lineOf = lineLocator(text);
+  return (offset) => `${file}:${lineOf(offset)}`;
+}
+
+/**
+ * A dotenv file that a shell sources: read as that shell reads it, where dotenv reads each
+ * entry alike; any other entry keeps its text and gets the data steps (dotenv-migration.ts).
+ */
+export function migrateSourcedDotenv(
+  text: string,
+  file: string,
+  sourced?: SourceSite,
+): CommandMigration {
+  const run = { isWindowsShell: false, sourced, isDotenv: true };
+  return migrateScriptText(text, fileLocator(text, file), run);
+}
+
+/** A dotenv file that no shell the tool reads sources: data, so steps and no edits. */
+export function migrateDotenvData(text: string, file: string): CommandMigration {
+  const { changes, manualSteps } = textFindings(
+    dotenvDataFindings(text, fileLocator(text, file)),
+    text,
+  );
+  return { text, changes, manualSteps };
 }

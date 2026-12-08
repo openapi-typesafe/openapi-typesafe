@@ -44,7 +44,9 @@ import {
 } from "./reading-flow.js";
 import {
   addLoopVariable,
+  errexitAfter,
   functionReading,
+  guardedReading,
   listScope,
   type NestedCommand,
   NO_COMMAND,
@@ -257,12 +259,19 @@ function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void
 }
 
 function visitList(found: Found, reading: Reading, list: CommandList): void {
+  let current = reading;
   for (const andOr of list) {
     for (const [index, pipeline] of andOr.pipelines.entries()) {
       // A pipeline after `&&` or `||` may run or not.
-      const guarded = index === 0 ? reading : { ...reading, isConditional: true, isGuarded: true };
+      const guarded = index === 0 ? current : guardedReading(found, current, pipeline);
       visitPipeline(found, guarded, pipeline);
     }
+    // `set -e` on every path of the list holds for the commands after it.
+    const [only] = andOr.pipelines.length === 1 ? (andOr.pipelines[0]?.commands ?? []) : [];
+    const isErrexit = current.isErrexit === true;
+    const after =
+      only === undefined ? isErrexit : errexitAfter(current.script.text, only, isErrexit);
+    current = after === isErrexit ? current : { ...current, isErrexit: after };
   }
 }
 

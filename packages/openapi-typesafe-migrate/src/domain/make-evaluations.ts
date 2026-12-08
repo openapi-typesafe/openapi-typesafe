@@ -2,6 +2,7 @@ import { blanked } from "./make-assignments.js";
 import { EVAL, type FunctionCall, functionArguments } from "./make-expansions.js";
 import type { TextRange } from "./make-line-text.js";
 import { type MakeAssignment, type MakeLines, readMakeLines } from "./make-lines.js";
+import { ownLineEvals } from "./make-own-line-evals.js";
 import { evaluatedMakeText } from "./make-scripts/evaluated-text.js";
 import { type DerivedText, sourceEnd, sourceOffset } from "./source/source-map.js";
 
@@ -131,7 +132,8 @@ function definedValues(
   const found: NamedValue[] = [];
   let added = evaluated;
   for (let depth = 0; depth < MAX_EVAL_NESTING && added.length > 0; depth++) {
-    const defined = evaluatedIn(text, added).map(namedValue);
+    const lines = readRanges(text, added, new Set()).flatMap(({ assignments }) => assignments);
+    const defined = lines.map(namedValue);
     known.keep(defined);
     const read = defined.filter(({ name }) => known.names.has(name));
     found.push(...read);
@@ -225,9 +227,7 @@ function innerLevels(text: string, outer: EvalLevel, found: NestedCalls): EvalLe
 export function evaluatedText(text: string, lines: MakeLines): EvaluatedText {
   const { calls, values, expanded, unread } = evaluatedParts()(text, 0, lines);
   const ranges = [...calls, ...values].map(({ start, end }) => ({ start, end }));
-  const read = ranges.map(({ start, end }) =>
-    readMakeLines(text, { from: start, to: end, isEvaluated: true }),
-  );
+  const read = readRanges(text, ranges, ownLineStarts(text, calls, lines));
   return {
     calls,
     lines: {
@@ -240,11 +240,17 @@ export function evaluatedText(text: string, lines: MakeLines): EvaluatedText {
   };
 }
 
-/** The assignments of the Makefile lines in the text ranges, read as evaluated text. */
-const evaluatedIn = (text: string, ranges: readonly TextRange[]): MakeAssignment[] =>
-  ranges.flatMap(
-    ({ start, end }) =>
-      readMakeLines(text, { from: start, to: end, isEvaluated: true }).assignments,
+/** Where the eval calls start that are plain lines of their own (make-own-line-evals.ts). */
+const ownLineStarts = (text: string, calls: readonly FunctionCall[], lines: MakeLines) =>
+  new Set(calls.filter(ownLineEvals(text, lines)).map(({ start }) => start));
+
+/**
+ * The Makefile lines in the text ranges, read as evaluated text, but those of a call that is a
+ * plain line of its own (`own`), which make reads in order.
+ */
+const readRanges = (text: string, ranges: readonly TextRange[], own: ReadonlySet<number>) =>
+  ranges.map(({ start, end }) =>
+    readMakeLines(text, { from: start, to: end, isEvaluated: !own.has(start) }),
   );
 
 /** The assignments of evaluated text, read part by part as the text of a Makefile grows. */
@@ -263,7 +269,8 @@ export function evaluatedAssignments(): EvaluatedAssignments {
   const partOf = evaluatedParts();
   return (text, from, lines) => {
     const { calls, values } = partOf(text, from, lines);
-    return evaluatedIn(text, [...calls, ...values]);
+    const own = ownLineStarts(text, calls, lines);
+    return readRanges(text, [...calls, ...values], own).flatMap(({ assignments }) => assignments);
   };
 }
 

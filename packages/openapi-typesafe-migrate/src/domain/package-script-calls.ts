@@ -219,6 +219,15 @@ const taskRunnerCalls = (words: readonly string[], scripts: CallableScripts): Sc
     .filter(([name]) => name !== undefined && scripts.own.has(name))
     .flatMap(([name, ...passed]) => call(name as string, passed, false));
 
+/**
+ * Whether a command (its word values) runs a package manager that runs scripts by name
+ * (`pnpm x`, `NODE_ENV=ci ./bin/yarn x`).
+ */
+export function runsPackageManager(values: readonly string[]): boolean {
+  const program = values.find((value) => !ASSIGNMENT_RE.test(value)) ?? "";
+  return MANAGERS.has(program.split(PATH_SEPARATOR).at(-1) ?? "");
+}
+
 /** The scripts that a command (its word values) runs, with the words it passes on. */
 export function scriptCalls(values: readonly string[], scripts: CallableScripts): ScriptCall[] {
   const start = values.findIndex((value) => !ASSIGNMENT_RE.test(value));

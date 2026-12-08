@@ -1,12 +1,15 @@
 import type { StepFiles } from "./ci-step-files.js";
 import { commandRoles } from "./command-roles.js";
+import { runsPackageManager, scriptCalls } from "./package-script-calls.js";
 import { projectPathFrom } from "./relative-references.js";
 import type { Invocation } from "./shell-invocations/found-invocations.js";
 import type { SourcedRead } from "./shell-policy/sourced-scripts.js";
 
 /**
  * The project's scripts that a GitHub step runs (`./setup.sh`, `bash scripts/env.sh`, a
- * `package.json` script by `npm run setup`): a script runs in a process of its own, but what it
+ * `package.json` script that a package manager or a task runner runs, as package-script-calls.ts
+ * reads them: `npm run setup`, `pnpm setup-env`, `yarn x`, `bun run x`, with the `pre` and
+ * `post` scripts a manager may run around it): a script runs in a process of its own, but what it
  * writes to `$GITHUB_ENV` reaches the later steps as the step's own writes do
  * (github-step-shells.ts). A step runs in the project's root, and so does each script it runs.
  */
@@ -21,11 +24,7 @@ const SCRIPT_RUNNERS: ReadonlySet<string> = new Set([
   ".",
   "source",
 ]);
-/** The package managers that run a `package.json` script by `run NAME`. */
-const PACKAGE_RUNNERS: ReadonlySet<string> = new Set(["npm", "pnpm", "yarn", "bun"]);
-const RUN_COMMANDS: ReadonlySet<string> = new Set(["run", "run-script"]);
-/** npm runs `preNAME` before a script and `postNAME` after it. */
-const NPM = "npm";
+/** npm runs `preNAME` before a script and `postNAME` after it; other managers may. */
 const PRE_SCRIPT = "pre";
 const POST_SCRIPT = "post";
 const OPTION_PREFIX = "-";
@@ -43,16 +42,26 @@ function scriptWord(program: string, rest: readonly string[]): string | undefine
   return rest.includes(CODE_OPTION) ? undefined : file;
 }
 
-/** The `package.json` scripts a package manager runs for `run NAME`, in order, or none. */
-function packageScriptNames(program: string, rest: readonly string[]): string[] {
-  const [command, name] = rest.filter((word) => !word.startsWith(OPTION_PREFIX));
-  if (!PACKAGE_RUNNERS.has(program) || command === undefined || name === undefined) {
-    return [];
+/**
+ * The texts of the `package.json` scripts a command runs, in order, with their `pre` and
+ * `post` scripts; one unknown text for a call across the workspace, or for a manager call where
+ * the root manifest is not read. Undefined for a command that runs no script.
+ */
+function packageScriptTexts(values: readonly string[], files: StepFiles) {
+  if (files.scripts === undefined) {
+    return runsPackageManager(values) ? [undefined] : undefined;
   }
-  if (!RUN_COMMANDS.has(command)) {
-    return [];
+  const calls = scriptCalls(values, files.scripts);
+  if (calls.length === 0) {
+    return undefined;
   }
-  return program === NPM ? [`${PRE_SCRIPT}${name}`, name, `${POST_SCRIPT}${name}`] : [name];
+  return calls.flatMap(({ name, isWorkspace }) =>
+    isWorkspace
+      ? [undefined]
+      : [`${PRE_SCRIPT}${name}`, name, `${POST_SCRIPT}${name}`].flatMap((one) =>
+          textsOf(files.packageScript(one)),
+        ),
+  );
 }
 
 /**
@@ -75,16 +84,21 @@ const textsOf = (found: SourcedRead | undefined): (string | undefined)[] => {
 /** The texts of the scripts one command runs, in order. */
 function commandScripts(invocation: Invocation, files: StepFiles): (string | undefined)[] {
   const { words } = invocation;
+  // The words as written: command-roles.ts reads `pnpm x` and `yarn x` as launchers of `x`,
+  // where a script of that name runs first (package-script-calls.ts).
+  const packaged = packageScriptTexts(
+    words.map((word) => word.value),
+    files,
+  );
+  if (packaged !== undefined) {
+    return packaged;
+  }
   const index = commandRoles(words).program;
   const program = index === undefined ? undefined : words[index]?.value;
   if (program === undefined || index === undefined) {
     return [];
   }
   const rest = words.slice(index + 1).map((word) => word.value);
-  const packaged = packageScriptNames(program, rest);
-  if (packaged.length > 0) {
-    return packaged.flatMap((name) => textsOf(files.packageScript(name)));
-  }
   const written = scriptWord(program, rest);
   const path = written === undefined ? undefined : projectPathFrom(PROJECT_ROOT, written);
   return path === undefined ? [] : textsOf(files.readScript(path)).filter(isText);

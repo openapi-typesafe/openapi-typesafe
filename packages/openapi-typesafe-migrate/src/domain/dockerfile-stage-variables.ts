@@ -1,5 +1,6 @@
 import { fromParts } from "./dockerfile-entrypoints.js";
 import type { DockerInstruction } from "./dockerfile-instructions.js";
+import { NameChains, namesIn } from "./dockerfile-name-chains.js";
 import { type DockerVariable, dockerVariables } from "./dockerfile-variables.js";
 
 /**
@@ -8,8 +9,10 @@ import { type DockerVariable, dockerVariables } from "./dockerfile-variables.js"
  * first `FROM`. A set after the instruction, or in a stage that is not one it starts from, does
  * not reach it (`ENV PATH` after a `RUN`, in another stage). Each name has the last set before
  * the place, and a value that names a variable (`ENV PATH=/app/bin:$PATH`) brings the set of
- * that name before it. A name is looked up only where an instruction names it, and each stage's
- * last `ENV` of a name is found once, so a long chain of stages stays linear.
+ * that name before it. A name is looked up only where an instruction names it, each stage's
+ * last `ENV` of a name is found once, and a chain of sets that each add to the one before is
+ * read as one set of each kind (dockerfile-name-chains.ts), so a long chain of stages stays
+ * linear.
  */
 
 /** A variable's value as the instruction reads it. */
@@ -23,20 +26,23 @@ const ENV = "ENV";
 const ARG = "ARG";
 /** The variable a search for a program reads, which no text of the instruction names. */
 const PATH_NAME = "PATH";
-const REFERENCE_RE = /\$\{?([A-Za-z_][A-Za-z0-9_]*)/g;
 /**
- * How many sets of one name an instruction reads through values that name it; past them the
- * value is text the tool does not read, so a chain of many stages that each add to PATH stays
- * linear.
+ * The names the image or the runtime give a RUN (`PATH`, `HOME`). Any other name that no `ARG`
+ * or `ENV` of the stage chain sets is unset there, as a base image sets no generator flags: it
+ * is read as empty, as rc.16 read it, not as a value from outside.
  */
-const MAX_NAME_SETS = 16;
-/** A value the tool does not read: an expansion, which leaves the name open. */
-const UNREAD_VALUE = "$(…)";
+const RUNTIME_NAMES: ReadonlySet<string> = new Set([
+  ...["PATH", "HOME", "PWD", "OLDPWD", "HOSTNAME", "USER", "SHELL", "TERM", "UID"],
+]);
+const BLANKS_RE = /\s+/;
+const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** The place of the sets before the first `FROM`. */
 const GLOBAL = -1;
 
 /** A set of a variable, at its index among the instructions. */
 interface PlacedSet {
+  readonly name: string;
+  readonly text: string;
   readonly variable: DockerVariable;
   readonly stage: number;
   readonly at: number;
@@ -76,9 +82,12 @@ function lastBefore(sets: readonly PlacedSet[] | undefined, at: number): PlacedS
   return sets?.[low - 1];
 }
 
-/** The names that `$NAME` and `${NAME}` of a text name. */
-const namesIn = (text: string): string[] =>
-  [...text.matchAll(REFERENCE_RE)].map((match) => match[1] ?? "");
+/** The names of the words of an `ARG` instruction with no value (`ARG FLAGS`). */
+const declaredNames = (text: string): string[] =>
+  text
+    .split(BLANKS_RE)
+    .slice(1)
+    .filter((word) => NAME_RE.test(word));
 
 /** The `ARG` and `ENV` sets of a Dockerfile, by stage, read where instructions use them. */
 export class StageVariables {
@@ -88,6 +97,9 @@ export class StageVariables {
   private readonly named = new Map<string, number>();
   /** The last `ENV` of a name at the end of each stage, through its bases; null for none. */
   private readonly finals = new Map<string, PlacedSet | null>();
+  private readonly chains = new NameChains<PlacedSet>((set) => this.setBefore(set.name, set));
+  /** The names an `ARG` declares without a value: `--build-arg` gives them, so they stay open. */
+  private readonly declared = new Set<string>();
 
   constructor(instructions: readonly DockerInstruction[], escapeMark: string) {
     instructions.forEach((instruction, at) => {
@@ -96,8 +108,13 @@ export class StageVariables {
       if (keyword === FROM && !instruction.isTriggered) {
         this.addStage(instruction);
       } else if (keyword === ENV || keyword === ARG) {
+        if (keyword === ARG) {
+          for (const name of declaredNames(instruction.text.text)) {
+            this.declared.add(name);
+          }
+        }
         for (const variable of dockerVariables([instruction], escapeMark)) {
-          const set = { variable, stage, at };
+          const set = { name: variable.name, text: variable.value.text, variable, stage, at };
           const owner = this.stages[stage];
           added(owner?.own ?? this.global, set);
           if (keyword === ENV && owner !== undefined) {
@@ -131,23 +148,24 @@ export class StageVariables {
       return undefined;
     }
     const names = new Set([PATH_NAME, ...namesIn(instruction.text.text)]);
-    const found: ReachingVariable[] = [];
-    const counts = new Map<string, number>();
-    const pending = [...names].map((name) => ({ name, place }));
+    const found = new Map<PlacedSet, ReachingVariable>();
+    const pending = [...names].map((name): { name: string; place: Place } => ({ name, place }));
     for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-      const { name } = next;
-      const count = counts.get(name) ?? 0;
-      counts.set(name, count + 1);
-      const set = count < MAX_NAME_SETS ? this.setBefore(name, next.place) : undefined;
-      if (count === MAX_NAME_SETS) {
-        found.push({ name, value: UNREAD_VALUE });
-      } else if (set !== undefined) {
-        const { text } = set.variable.value;
-        found.push({ name, value: text });
-        pending.push(...namesIn(text).map((named) => ({ name: named, place: set })));
+      const set = this.setBefore(next.name, next.place);
+      const chain = set === undefined || found.has(set) ? [] : this.chains.summaryOf(set);
+      for (const one of chain.filter((each) => !found.has(each))) {
+        found.set(one, { name: one.name, value: one.text });
+        const others = namesIn(one.text).filter((name) => name !== one.name);
+        pending.push(...others.map((name) => ({ name, place: one })));
       }
     }
-    return found;
+    const unset = [...names].filter(
+      (name) =>
+        !RUNTIME_NAMES.has(name) &&
+        !this.declared.has(name) &&
+        ![...found.values()].some((one) => one.name === name),
+    );
+    return [...found.values(), ...unset.map((name) => ({ name, value: "" }))];
   }
 
   /** The last set of a name before a place: of its stage, its bases' `ENV`, or the global. */
