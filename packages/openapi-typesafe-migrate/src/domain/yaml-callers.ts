@@ -43,7 +43,7 @@ export function yamlSourcedPaths(
   return strings
     .filter(isCommand)
     .flatMap((value) => sourcedPathWords(value.value))
-    .flatMap((word) => sourcedCandidates(word, ROOT_FOLDERS) ?? []);
+    .flatMap((word) => sourcedCandidates(word, { folders: ROOT_FOLDERS }) ?? []);
 }
 
 const ROOT_FOLDERS: readonly string[] = [""];

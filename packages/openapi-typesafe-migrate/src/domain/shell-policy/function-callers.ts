@@ -5,11 +5,12 @@ import {
   findInvocations,
   type Invocation,
 } from "../shell-invocations/invocation-finder.js";
+import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import type { CallerNames, FunctionCallers } from "./function-caller-events.js";
 import type { LeftName, PriorShell } from "./prior-names.js";
 import { scriptVariables } from "./script-variables.js";
 import type { SourceSite } from "./shell-effects.js";
-import { sourcedCandidates, sourcedPathWord } from "./source-paths.js";
+import { scriptFolderTargets, sourcedCandidates, sourcedPathWord } from "./source-paths.js";
 
 /**
  * What reaches the calls of a sourced file's functions in the scripts that call them: a use in
@@ -33,6 +34,8 @@ export interface CallerScript {
 
 /** A program word the shell finds by text it computes: it may name any function. */
 const COMPUTED_RE = /[$`]/;
+const CD = "cd";
+const QUOTE_RE = /"/g;
 const ASSIGNMENT_RE = /^[A-Za-z_][A-Za-z0-9_]*=/;
 /** What separates the words a shell may read in a text: `eval "f x"`, `f;g`, `$(f)`. */
 const SEPARATORS_RE = /[\s;&|()`'"$={}<>]+/;
@@ -51,16 +54,26 @@ interface CallIndex {
   readonly isComputed: boolean;
 }
 
+/** The word of a `cd` to a script's folder (`cd "$(dirname "$0")"`) that the tool reads. */
+function scriptFolderWord(words: ShellCommand, site: SourceSite): ShellWord | undefined {
+  const [program, target, ...rest] = words;
+  const isCd = program?.value === CD && target !== undefined && rest.length === 0;
+  const raw = target?.raw.replace(QUOTE_RE, "") ?? "";
+  return isCd && scriptFolderTargets(raw, site) !== undefined ? target : undefined;
+}
+
 /**
- * The offsets of the path words of the sources of files the tool finds (`. "$(dirname "$0")/x"`):
- * such a word is computed, but it names a file, not a function, also where the reader reads the
- * source's path again as the program it runs.
+ * The offsets of the path words of the sources of files the tool finds (`. "$(dirname "$0")/x"`)
+ * and of the `cd` to a script's folder: such a word is computed, but it names a file or a
+ * folder, not a function, also where the reader reads it again as the program it runs.
  */
 function foundSourcePaths(found: FoundInvocations, site: SourceSite | undefined): Set<number> {
   const offsets = new Set<number>();
   for (const { words } of found.invocations) {
-    const path = sourcedPathWord(words);
-    if (path !== undefined && site !== undefined && sourcedCandidates(path, site.folders)) {
+    const source = sourcedPathWord(words);
+    const isSource = source !== undefined && site !== undefined && sourcedCandidates(source, site);
+    const path = isSource ? source : site && scriptFolderWord(words, site);
+    if (path !== undefined) {
       for (let at = path.start; at < path.end; at++) {
         offsets.add(at);
       }

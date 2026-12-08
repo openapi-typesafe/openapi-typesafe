@@ -3,8 +3,12 @@ import { commandRoles } from "../command-roles.js";
 import type { FileVariables, VariableReference } from "../file-variables.js";
 import { GENERATOR_COMMAND } from "../package-names.js";
 import { projectPathFrom } from "../relative-references.js";
+import type { Invocation } from "../shell-invocations/found-invocations.js";
 import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
+import { type FoldersAt, folderTimeline } from "./folder-timeline.js";
+import type { PriorShell } from "./prior-names.js";
+import type { SourceFolders } from "./source-paths.js";
 
 /**
  * How the shell finds a program it runs by a bare name (`openapi-typescript …`): through the
@@ -27,6 +31,11 @@ export interface ProgramFolders {
 export interface ProgramSite {
   readonly folders: readonly string[];
   readonly programs?: ProgramFolders | undefined;
+  /**
+   * The folders at each command, after the text's `cd` commands (folder-timeline.ts); the run
+   * folders everywhere without. A relative PATH entry is read from them where the program runs.
+   */
+  readonly foldersAt?: FoldersAt;
 }
 
 /**
@@ -82,6 +91,10 @@ function entryFolders(entry: string, site: ProgramSite): readonly string[] | "sk
   if (COMPUTED_RE.test(current)) {
     return "open";
   }
+  // A folder the tool does not know (after a `cd` it cannot read) may hold any file.
+  if (site.folders.length === 0) {
+    return "open";
+  }
   return site.folders.flatMap((folder) => projectPathFrom(folder, current || ".") ?? []);
 }
 
@@ -102,6 +115,10 @@ function pathChange(values: readonly string[], isOpen: boolean, site: ProgramSit
   }
   return change;
 }
+
+/** What one PATH value does to a bare program: as a reader of all the values decides it. */
+export const pathValueChange = (value: string, site: ProgramSite): PathChange =>
+  pathChange([value], false, site);
 
 /** The values that the PATH assignments among `words` write. */
 const ownPathSets = (words: readonly ShellWord[]): string[] =>
@@ -127,15 +144,22 @@ export interface PathContext {
 }
 
 /** The PATH context of a text: its run folders and the project's program files. */
-export function pathContext(where: PathWhere): PathContext {
+export function pathContext(where: PathWhere, invocations?: readonly Invocation[]): PathContext {
   const folders = where.sourced?.folders ?? [""];
-  return { site: { folders, programs: where.programs ?? where.sourced?.programs } };
+  const programs = where.programs ?? where.sourced?.programs;
+  if (invocations === undefined) {
+    return { site: { folders, programs } };
+  }
+  const from = where.sourced ?? { folders };
+  const foldersAt = folderTimeline(invocations, from, where.prior?.isFolderChanged === true);
+  return { site: { folders, programs, foldersAt } };
 }
 
-/** Where a text runs, for its PATH: its site and the project's program files. */
+/** Where a text runs, for its PATH: its site, the project's program files, the earlier texts. */
 interface PathWhere {
-  readonly sourced?: ProgramSite | undefined;
+  readonly sourced?: (ProgramSite & SourceFolders) | undefined;
   readonly programs?: ProgramFolders | undefined;
+  readonly prior?: PriorShell | undefined;
 }
 
 /**
@@ -198,7 +222,9 @@ function pathChangeAt(
   const values = [...ownPathSets(words.slice(0, index)), ...reached];
   // A use that code the tool does not read may set has no value; a known one keeps its own.
   const isOpen = isUnread(reference);
-  const change = pathChange(values, isOpen, context.site);
+  const { site } = context;
+  const folders = site.foldersAt === undefined ? site.folders : site.foldersAt(program.start);
+  const change = pathChange(values, isOpen, { ...site, folders: folders ?? [] });
   return change === "none" ? undefined : change;
 }
 

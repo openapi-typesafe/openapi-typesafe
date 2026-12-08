@@ -23,6 +23,7 @@ import {
   escapeCharacter,
 } from "./dockerfile-instructions.js";
 import { type ShellFormScript, shellFormScripts } from "./dockerfile-scripts.js";
+import { StageVariables } from "./dockerfile-stage-variables.js";
 import { type DockerVariable, dockerVariables } from "./dockerfile-variables.js";
 import { containerCommand } from "./entrypoint-arguments.js";
 import { execFormScript } from "./exec-form-scripts.js";
@@ -179,6 +180,22 @@ const variableValues = (variables: readonly DockerVariable[]): FileVariables =>
     PARSED_COMMAND_READER,
   );
 
+/**
+ * The variables at each instruction: the `ARG` and `ENV` sets that reach it in its stage chain
+ * (dockerfile-stage-variables.ts); `known`, all of the file's, for any other.
+ */
+function reachingVariables(
+  instructions: readonly FormInstruction[],
+  escapeMark: string,
+  known: FileVariables,
+): (instruction: FormInstruction) => FileVariables {
+  const stages = new StageVariables(instructions, escapeMark);
+  return (instruction) => {
+    const reaching = stages.at(instruction);
+    return reaching === undefined ? known : shellVariables(reaching, PARSED_COMMAND_READER);
+  };
+}
+
 /** The shell forms that another program runs (after a `SHELL` of one), as its code. */
 const otherProgramSteps = (scripts: readonly ShellFormScript[], locate: Locate): Finding[] =>
   otherProgramFindings(
@@ -190,25 +207,16 @@ const otherProgramSteps = (scripts: readonly ShellFormScript[], locate: Locate):
     locate,
   );
 
-/**
- * The embedded scripts of a Dockerfile (ADR-048): the shell forms that a shell runs, the values
- * of `ARG` and `ENV` (Docker reads them, and `$NAME` may run them), and each exec-form run.
- */
-function dockerfileReads(
+/** The shell forms that a shell runs and the exec-form runs, with their instructions. */
+function shellCommands(
   text: string,
   instructions: readonly FormInstruction[],
   runs: readonly ExecRun[],
-  files: DockerFileSystems,
-): EmbeddedRead[] {
-  const variables = dockerVariables(instructions, escapeCharacter(text));
-  const known = variableValues(variables);
+) {
   const shellForms = shellFormScripts(text, instructions).filter(
     ({ program }) => program === undefined,
   );
-  const { placeOf } = files;
-  // The shells of a stage are read in the order they run, so the facts of written files cross
-  // from each to the later ones.
-  const commands = [
+  return [
     ...shellForms.map(({ script, instruction, isWindowsShell }) => ({
       script,
       instruction,
@@ -219,15 +227,46 @@ function dockerfileReads(
       instruction,
       shell: {},
     })),
-  ].map(({ script, instruction, shell }) => ({ script, shell, place: placeOf(instruction) }));
+  ];
+}
+
+/**
+ * The embedded scripts of a Dockerfile (ADR-048): the shell forms that a shell runs, the values
+ * of `ARG` and `ENV` (Docker reads them, and `$NAME` may run them), and each exec-form run.
+ */
+function dockerfileReads(
+  text: string,
+  instructions: readonly FormInstruction[],
+  runs: readonly ExecRun[],
+  files: DockerFileSystems,
+): EmbeddedRead[] {
+  const escapeMark = escapeCharacter(text);
+  const variables = dockerVariables(instructions, escapeMark);
+  const known = variableValues(variables);
+  const variablesAt = reachingVariables(instructions, escapeMark, known);
+  const { placeOf } = files;
+  // The shells of a stage are read in the order they run, so the facts of written files cross
+  // from each to the later ones.
+  const commands = shellCommands(text, instructions, runs).map(
+    ({ script, instruction, shell }) => ({
+      ...{ script, shell, place: placeOf(instruction) },
+      variables: variablesAt(instruction),
+    }),
+  );
   const ordered = commands.sort((a, b) => (a.place?.order ?? 0) - (b.place?.order ?? 0));
   return [
     ...variables.map(({ name, value }) => ({
       script: placedScript(text, value, "whole"),
       holds: name,
+      variables: known,
     })),
-    ...ordered.map(({ script, shell, place }) => ({ script, ...shell, ...runPlace(place) })),
-  ].map((read) => ({ ...read, variables: known }));
+    ...ordered.map(({ script, shell, place, variables: reached }) => ({
+      script,
+      ...shell,
+      ...runPlace(place),
+      variables: reached,
+    })),
+  ];
 }
 
 /** The file system and working directory of a read, as far as they are known. */

@@ -1,0 +1,80 @@
+import {
+  isMap,
+  isScalar,
+  mapsAt,
+  type TreeNode,
+  textEntries,
+  valuesAt,
+} from "./config-documents.js";
+import type { SourcedRead } from "./shell-policy/sourced-scripts.js";
+
+/**
+ * The project files that a CI step runs besides shell scripts: a script of the project's
+ * `package.json` (`npm run setup`), and a local action (`uses: ./.github/actions/setup`). What
+ * they write to `$GITHUB_ENV` reaches the later steps (github-step-shells.ts).
+ */
+
+/** What a local action runs: the `run` texts of a composite action, in order. */
+export type ActionRead =
+  | { readonly kind: "read"; readonly runs: readonly string[] }
+  | { readonly kind: "missing" }
+  | { readonly kind: "unknown" };
+
+/** The project files a step may run, as the plan read them. */
+export interface StepFiles {
+  /** A shell script of the project, by its path; undefined where the plan did not read it. */
+  readonly readScript: (path: string) => SourcedRead | undefined;
+  /** The text of a script of the root `package.json`; missing where it has none. */
+  readonly packageScript: (name: string) => SourcedRead;
+  /** What the local action in a project folder runs. */
+  readonly localAction: (folder: string) => ActionRead;
+}
+
+const SCRIPTS_FIELD = "scripts";
+const RUNS_KEY = "runs";
+const USING_KEY = "using";
+const STEPS_KEY = "steps";
+const RUN_KEY = "run";
+const USES_KEY = "uses";
+const COMPOSITE = "composite";
+const LOCAL_PREFIX = "./";
+const UNKNOWN: ActionRead = { kind: "unknown" };
+
+/** The scripts of a `package.json`, by name. */
+export function packageScriptTexts(manifest: TreeNode | undefined): Map<string, string> {
+  if (manifest === undefined || !isMap(manifest)) {
+    return new Map();
+  }
+  const entries = valuesAt(manifest, SCRIPTS_FIELD).filter(isMap).flatMap(textEntries);
+  return new Map(
+    entries.flatMap(({ key, value }) => (isScalar(value) ? [[key.value, value.value]] : [])),
+  );
+}
+
+/** The scalar text under `key` of a map, or undefined. */
+function scalarAt(node: TreeNode, key: string): string | undefined {
+  const [value] = isMap(node) ? valuesAt(node, key) : [];
+  return value !== undefined && isScalar(value) ? value.value : undefined;
+}
+
+/**
+ * What an action's `action.yml` runs: the `run` texts of a composite action. Any other action
+ * (JavaScript, Docker), or a step that runs another local action, may write any name.
+ */
+export function actionRuns(document: TreeNode | undefined): ActionRead {
+  const [runs] = document !== undefined && isMap(document) ? mapsAt(document, RUNS_KEY) : [];
+  if (runs === undefined || scalarAt(runs, USING_KEY) !== COMPOSITE) {
+    return UNKNOWN;
+  }
+  const steps = valuesAt(runs, STEPS_KEY).flatMap((list) =>
+    list.kind === "list" ? list.items : [],
+  );
+  if (steps.some((step) => scalarAt(step, USES_KEY)?.startsWith(LOCAL_PREFIX) === true)) {
+    return UNKNOWN;
+  }
+  const texts = steps.flatMap((step) => {
+    const run = scalarAt(step, RUN_KEY);
+    return run === undefined ? [] : [run];
+  });
+  return { kind: "read", runs: texts };
+}

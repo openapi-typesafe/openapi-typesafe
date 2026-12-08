@@ -4,12 +4,14 @@ import { OUTSIDE_VALUE } from "../file-variables.js";
 import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
+import { type FoldersAt, folderTimeline } from "./folder-timeline.js";
 import { callerEvents, type FunctionCallers } from "./function-caller-events.js";
 import { type LeftName, PriorNames, type PriorShell } from "./prior-names.js";
 import type { ProgramFolders } from "./search-path.js";
 import {
   changesFolder,
   isSourceCommand,
+  type SourceFolders,
   sourcedCandidates,
   sourcedPathWord,
 } from "./source-paths.js";
@@ -52,13 +54,12 @@ export const OPEN: Summary = { effect: undefined, isCut: false };
 /** The project files a script may source, and what each leaves (sourced-scripts.ts). */
 export interface SourceFiles {
   fileOf(candidates: readonly string[]): string | undefined;
-  summaryOf(path: string, folders: readonly string[], depth: number): Summary;
+  summaryOf(path: string, from: SourceFolders, depth: number): Summary;
 }
 
 /** Where a script runs: the project's sourced files, and the folders it may run from. */
-export interface SourceSite {
+export interface SourceSite extends SourceFolders {
   readonly scripts: SourceFiles;
-  readonly folders: readonly string[];
   /** The project's files the shell may run for the generator's name (search-path.ts). */
   readonly programs?: ProgramFolders;
   /** What reaches the calls of the script's functions, where all callers are known. */
@@ -120,6 +121,12 @@ export function priorShellAfter(text: string, prior: PriorShell | undefined): Pr
   return { names, isFolderChanged };
 }
 
+/** The folder that `BASH_SOURCE` names in a site, where it has one of its own. */
+const ownFolderOf = ({ ownFolder }: SourceSite) => (ownFolder === undefined ? {} : { ownFolder });
+
+/** The folders of a text read without a site: the project's root. */
+const NO_SITE_FOLDERS = { folders: [""] };
+
 /** The scope a text's commands start in: the root of the first command's scopes. */
 function rootScope(invocations: readonly Invocation[]): CommandScope | undefined {
   let root = invocations[0]?.scope;
@@ -150,8 +157,8 @@ export class SourcedValues {
   private readonly depth: number;
   /** The functions that the text's sources define, by name. */
   readonly functions: ReadonlyMap<string, FunctionNames>;
-  /** Whether the shell keeps its folder, so a relative path names one file. */
-  private readonly isFolderKept: boolean;
+  /** The folders the shell may be in at each command, where a relative path starts. */
+  private readonly foldersAt: FoldersAt;
 
   constructor(
     site: SourceSite | undefined,
@@ -161,7 +168,8 @@ export class SourcedValues {
   ) {
     this.site = site;
     this.depth = depth;
-    this.isFolderKept = prior?.isFolderChanged !== true && !invocations.some(changesFolder);
+    const isMoved = prior?.isFolderChanged === true;
+    this.foldersAt = folderTimeline(invocations, site ?? NO_SITE_FOLDERS, isMoved);
     this.isCalledOutside = (name) => site?.callers?.(name) !== undefined;
     this.startEvents = [
       ...this.priorEvents(prior, rootScope(invocations)),
@@ -193,12 +201,20 @@ export class SourcedValues {
   private summaryAt(invocation: Invocation): Summary | undefined {
     const { site } = this;
     const word = sourcedPathWord(invocation.words);
-    const candidates = word && site && sourcedCandidates(word, site.folders);
-    const path = this.isFolderKept && candidates ? site?.scripts.fileOf(candidates) : undefined;
-    if (site === undefined || path === undefined) {
+    const folders = this.foldersAt(word?.start ?? 0);
+    if (site === undefined || word === undefined || folders === undefined) {
       return undefined;
     }
-    const summary = site.scripts.summaryOf(path, site.folders, this.depth + 1);
+    const { zeroFolders } = site;
+    const isMoved = site.isMoved === true || folders !== site.folders;
+    const from =
+      zeroFolders === undefined ? { folders, isMoved } : { folders, zeroFolders, isMoved };
+    const candidates = sourcedCandidates(word, { ...from, ...ownFolderOf(site) });
+    const path = candidates === undefined ? undefined : site.scripts.fileOf(candidates);
+    if (path === undefined) {
+      return undefined;
+    }
+    const summary = site.scripts.summaryOf(path, from, this.depth + 1);
     this.isCut ||= summary.isCut;
     return summary;
   }

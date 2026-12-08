@@ -64,6 +64,8 @@ describe("fileMigrationFor", () => {
     "Taskfile.dist.yaml",
     ".pre-commit-config.yaml",
     "docs/guide.mdx",
+    ".env",
+    "app/.env.local",
   ])("fileMigrationFor has a migration for %s", (path) => {
     expect(fileMigrationFor(path)).toBeTypeOf("function");
   });
@@ -71,7 +73,6 @@ describe("fileMigrationFor", () => {
   it.each([
     "README.md",
     "src/a.json",
-    ".env",
     "LICENSE",
     "a.d",
     "pnpm-lock.yaml",

@@ -143,7 +143,42 @@ const heldMakeVariables = (size: number) =>
     )}`,
   });
 
+/** A held generator name used in `size` subshells that each add to PATH (no reach cap). */
+const pathSubshells = (size: number) =>
+  stepsOf({
+    "gen.sh": `GEN=openapi-typescript\n${numbered(size, (index) => `( PATH=./d${index}:$PATH; $GEN a.yaml -it )`)}`,
+  });
+
+/** A held generator name used after each of `size` guarded PATH sets (reach witnesses). */
+const pathBranchUses = (size: number) =>
+  stepsOf({
+    "gen.sh": `GEN=openapi-typescript\n${numbered(size, (index) => `[ -n "$C${index}" ] && PATH=./d${index}:$PATH\n$GEN a.yaml -it`)}`,
+  });
+
+/** `size` targets that each export their own PATH (63.8 s at 8,000 before). */
+const makePathTargets = (size: number) =>
+  stepsOf({
+    Makefile: numbered(
+      size,
+      (index) =>
+        `t${index}: export PATH := ./d${index}:$(PATH)\nt${index}:\n\topenapi-typescript a${index}.yaml -it`,
+    ),
+  });
+
+/** `size` Dockerfile stages that each set PATH before a bare generator name. */
+const dockerPathStages = (size: number) =>
+  stepsOf({
+    Dockerfile: numbered(
+      size,
+      (index) => `FROM node AS s${index}\nENV PATH=/d${index}:$PATH\nRUN ${BARE_USE}`,
+    ),
+  });
+
 export const SOURCE_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
+  "subshells that each add to PATH before a held name": { base: 500, run: pathSubshells },
+  "guarded PATH sets each before a held name": { base: 500, run: pathBranchUses },
+  "make targets that each export their own PATH": { base: 500, run: makePathTargets },
+  "Dockerfile stages that each set PATH": { base: 500, run: dockerPathStages },
   "make variables that each hold the generator name": { base: 500, run: heldMakeVariables },
   "scripts that each source their own file of a function": {
     base: 250,

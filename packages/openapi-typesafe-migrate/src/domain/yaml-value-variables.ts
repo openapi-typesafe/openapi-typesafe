@@ -53,6 +53,10 @@ export function valueVariables(
   const inputs = inputValues(defaults);
   const links = values.filter(isAliasUse);
   const withMatrix = matrixVariables(values, reading.jobMatrix);
-  const variablesAt = scopedVariables({ entries, links, inputs, references, withMatrix });
+  const inheritance = reading.variableInheritance?.(values);
+  const variablesAt = scopedVariables({
+    ...{ entries, links, inputs, references, withMatrix },
+    ...(inheritance === undefined ? {} : { inheritance }),
+  });
   return { entries, defaults, references, variablesAt };
 }

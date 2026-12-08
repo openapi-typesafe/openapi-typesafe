@@ -6,6 +6,7 @@ import {
   reachingGroups,
 } from "./definition-groups.js";
 import type { FileVariables } from "./file-variables.js";
+import type { VariableFilter, VariableInheritance } from "./gitlab-variable-inheritance.js";
 import { withInputDefaults } from "./input-defaults.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import { shellVariables } from "./shell-variables.js";
@@ -30,7 +31,23 @@ export interface VariableSources {
   /** The variables at a path with the matrix of its job (matrix-holes.ts). */
   /** The variables with the matrix of the job of a value, found by the first keys of its path. */
   readonly withMatrix: (variables: FileVariables, head: DocumentPath) => FileVariables;
+  /** Which top-level variables the job of a value inherits (gitlab-variable-inheritance.ts). */
+  readonly inheritance?: VariableInheritance;
 }
+
+/** Where the top-level variables of a file are: a map that no job holds. */
+const TOP_LEVEL_VARIABLES = "variables";
+
+/** The definitions without the top-level ones that a job's filter does not keep. */
+const inheritedOnly = (
+  definitions: readonly ScopedDefinition[],
+  filter: VariableFilter | undefined,
+): readonly ScopedDefinition[] =>
+  filter === undefined
+    ? definitions
+    : definitions.filter(
+        ({ path, name }) => path[0] !== TOP_LEVEL_VARIABLES || filter.isInherited(name),
+      );
 
 /** A variable map's value, with where it is set and the part of the file it reaches. */
 interface ScopedDefinition extends PlacedDefinition {
@@ -60,6 +77,7 @@ export function scopedVariables({
   inputs,
   references,
   withMatrix,
+  inheritance,
 }: VariableSources): (value: DocumentString) => FileVariables {
   const definitions = [...entries].map(([value, entry]): ScopedDefinition => {
     const shell = readReferences(value.value.slice(entry.head), references);
@@ -76,8 +94,12 @@ export function scopedVariables({
   const bySet = new Map<string, FileVariables>();
   return (value) => {
     const groups = reachingGroups(byScope, value.place);
-    const key = groups.map(idOf).join(",");
-    const reaching = groups.flatMap((group) => group.definitions);
+    const filter = inheritance?.(value.place.head);
+    const key = [...groups.map(idOf), filter?.key ?? ""].join(",");
+    const reaching = inheritedOnly(
+      groups.flatMap((group) => group.definitions),
+      filter,
+    );
     const variables =
       bySet.get(key) ?? withInputDefaults(shellVariables(reaching, PARSED_COMMAND_READER), inputs);
     bySet.set(key, variables);

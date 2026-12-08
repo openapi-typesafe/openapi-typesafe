@@ -171,7 +171,7 @@ describe("migrateDockerfile and variables", () => {
     expect(migrated.manualSteps).toEqual([]);
   });
 
-  it("migrateDockerfile reports the flags after a variable that another stage sets to another tool", () => {
+  it("migrateDockerfile reads a variable of its own stage only, not one another stage sets", () => {
     const text = lines(
       "FROM node AS gen",
       "ENV GEN=openapi-typescript",
@@ -183,15 +183,12 @@ describe("migrateDockerfile and variables", () => {
 
     const migrated = migrateDockerfile(text, "Dockerfile");
 
-    expect(migrated.text).toBe(text.replace("GEN=openapi-typescript", "GEN=openapi-typesafe"));
-    expect(migrated.manualSteps).toEqual(
-      [3, 6].map((line) => ({
-        kind: "variable-not-only-generator",
-        location: `Dockerfile:${line}`,
-        variable: "$GEN",
-        flags: ["-it"],
-      })),
+    expect(migrated.text).toBe(
+      text
+        .replace("GEN=openapi-typescript", "GEN=openapi-typesafe")
+        .replace("a.yaml -it", "a.yaml --immutable"),
     );
+    expect(migrated.manualSteps).toEqual([]);
   });
 
   it("migrateDockerfile renames the default word of an ARG or ENV value once", () => {

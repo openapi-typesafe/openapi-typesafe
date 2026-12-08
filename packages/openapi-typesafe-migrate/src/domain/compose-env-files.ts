@@ -27,6 +27,8 @@ const COMPUTED = /[$\\]/;
 const UNQUOTED_COMPUTED = /[$\\"']/;
 /** The start of an unquoted value's comment: a `#` after a blank. */
 const COMMENT_START = /\s#/;
+/** A value that is one reference: `$NAME` or `${NAME}`. */
+const WHOLE_REFERENCE_RE = /^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})$/;
 
 /** One `env_file` of a service, as written. */
 export interface EnvFileWrite {
@@ -79,6 +81,18 @@ function lineValue(written: string): string | undefined {
   return COMPUTED.test(quoted.text) ? undefined : quoted.text;
 }
 
+/**
+ * The value of a line that is one reference to a name an earlier line sets (`FLAGS=${BASE}`,
+ * `FLAGS="$BASE"`): Compose fills it from that line's value. Undefined for any other line.
+ */
+function referencedValue(written: string, names: ReadonlyMap<string, LeftName>) {
+  const trimmed = written.trim();
+  const isQuoted = trimmed.length > 1 && trimmed.startsWith('"') && trimmed.endsWith('"');
+  const inner = isQuoted ? trimmed.slice(1, -1) : trimmed;
+  const name = WHOLE_REFERENCE_RE.exec(inner)?.[1] ?? WHOLE_REFERENCE_RE.exec(inner)?.[2];
+  return name === undefined ? undefined : names.get(name)?.values;
+}
+
 /** The names an env file sets, or undefined for a line the tool does not read. */
 export function envFileNames(text: string): Map<string, LeftName> | undefined {
   const names = new Map<string, LeftName>();
@@ -92,7 +106,8 @@ export function envFileNames(text: string): Map<string, LeftName> | undefined {
     }
     const [, name = "", written = ""] = match;
     const value = lineValue(written);
-    names.set(name, { name, values: value === undefined ? undefined : [value], isWhole: true });
+    const values = value === undefined ? referencedValue(written, names) : [value];
+    names.set(name, { name, values, isWhole: true });
   }
   return names;
 }

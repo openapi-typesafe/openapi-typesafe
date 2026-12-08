@@ -1,10 +1,14 @@
 import { withoutDollarEscapes } from "./compose-dollar-escapes.js";
 import { COMPOSE_ENV_FILE_SHELLS } from "./compose-env-files.js";
-import type { DocumentReferences } from "./config-documents.js";
+import type { DocumentReferences, DocumentValue } from "./config-documents.js";
 import { GITHUB_STEP_SHELLS } from "./github-step-shells.js";
 import { GITLAB_JOB_SHELLS } from "./gitlab-job-shells.js";
 import { GITLAB_MATRIX } from "./gitlab-matrix.js";
 import { GITLAB_REFERENCES } from "./gitlab-references.js";
+import {
+  gitlabVariableInheritance,
+  type VariableInheritance,
+} from "./gitlab-variable-inheritance.js";
 import type { JobShells } from "./job-shells.js";
 import type { MatrixFormat } from "./matrix-holes.js";
 import type { Span } from "./source/span.js";
@@ -70,6 +74,8 @@ export interface YamlCommandFile {
   readonly references?: DocumentReferences;
   /** How its command values share shells (job-shells.ts); each in its own shell without. */
   readonly jobShells?: JobShells;
+  /** Which top-level variables each job inherits (GitLab `inherit: variables`); all without. */
+  readonly variableInheritance?: (values: readonly DocumentValue[]) => VariableInheritance;
 }
 
 export const ENV_KEY = "env";
@@ -104,6 +110,7 @@ export const GITLAB_CI_FILE: YamlCommandFile = {
   jobMatrix: GITLAB_MATRIX,
   references: GITLAB_REFERENCES,
   jobShells: GITLAB_JOB_SHELLS,
+  variableInheritance: gitlabVariableInheritance,
 };
 
 const CI_ENVIRONMENT: YamlEnvironment = { ...PLAIN, keys: new Set([ENV_KEY, ENVIRONMENT_KEY]) };

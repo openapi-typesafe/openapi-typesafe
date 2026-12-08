@@ -917,6 +917,48 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   it across many items was square: each read walked every earlier set. A sure set at the same
   offset as the earlier start events now replaces them (`reach-timelines.ts`), and a growth
   guard keeps such jobs linear.
+- **Reach without a cap (eleventh review):** a use no longer reads at most 128 reaching sets.
+  `reach-witnesses.ts` keeps, per name, function body and shell, a sorted list of the offsets of
+  the sets of each class a use asks about (`value-classes.ts`: open, holds the old flag, puts a
+  wrapper folder first or last in PATH, adds a folder the tool cannot read). A use walks its
+  ancestor shells and binary-searches each list in `[from, until)`, where `from` is the sure set
+  before it: O(depth × log N). There is no value list: the found set is the blocker and the
+  step's example. 400 subshells or guards that each set PATH give the same answer as 100.
+- **`$0` and `BASH_SOURCE` (eleventh review):** in a sourced file `$0` is the outer script, so
+  `$(dirname "$0")` resolves from the folders of the scripts that source it, through the whole
+  chain (`zero-folders.ts`); a chain the tool cannot close (a CI file sources one of them) makes
+  it open. `${BASH_SOURCE[0]}` stays the file's own folder. A file that a project file only runs
+  as a program (`bash scripts/b.sh`) is its own `$0` and has no unknown caller (`file-runs.ts`).
+- **The folder after `cd` (eleventh review):** `folder-timeline.ts` gives the folders after each
+  `cd` that runs on every path of the script's shell, to a plain relative folder or to
+  `$(dirname "$0")`; any other change makes the folder unknown from there on. Sources and
+  relative PATH folders resolve from it, and an unknown folder makes a relative PATH folder
+  open. A folder path longer than 1024 characters is unknown, so a chain of `cd d` stays linear.
+- **A branch that ends (eleventh review):** an `if` or `case` branch whose list ends in `exit` or
+  `return` is a shell of its own for reach (`variable-reach.ts`): its sets do not reach a use
+  after the branch.
+- **Make targets (eleventh review):** a target-specific value reaches only its target's recipe
+  (`make-target-assignments.ts` indexes them by plain target name; a pattern or a reference
+  reads all). A reference's value is the text of the chains that reach it (`lookupAt`), each
+  assignment once, with the `$(eval …)` sets of the name where a chain has a computed part.
+  8,000 targets that each export PATH now take 3 s, not 64.
+- **Dockerfile stages (eleventh review):** `dockerfile-stage-variables.ts` gives each
+  instruction the `ARG`/`ENV` sets that reach it: its stage's earlier sets, the last `ENV` of
+  the stages it starts from, and the sets before the first `FROM`. A set after the `RUN` or in
+  another stage does not reach it. Each stage's last `ENV` of a name is found once, and a value
+  that names another variable is followed at most 16 times per name, so long stage chains stay
+  linear.
+- **GitLab `inherit: variables` (eleventh review):** `false`, or a list without the name
+  (through `extends` too), drops the top-level `variables` from the job, so the name comes from
+  the CI settings: open (`gitlab-variable-inheritance.ts`).
+- **Files a CI step runs (eleventh review):** `npm|pnpm|yarn|bun run X` reads the root
+  package.json script X (npm also its `pre` and `post` scripts), and `uses: ./path` reads the
+  `run` texts of a local composite action (`ci-step-files.ts`); their `$GITHUB_ENV` writes are
+  the step's. A script or action the tool cannot read makes the environment open.
+- **Dotenv files (eleventh review):** `.env` and `.env.*` are migrated as shell scripts, so a
+  command they hold (`GEN_CMD=…`) gets a rename or a step even when nothing the tool reads uses
+  it (`dotenv -e .env.local -- sh -c '$GEN_CMD'`). A Compose env file line whose value is only
+  `$NAME`, `${NAME}` or `"${NAME}"` takes an earlier value of that file.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

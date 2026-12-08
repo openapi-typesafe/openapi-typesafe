@@ -8,7 +8,8 @@ import type { Span } from "../source/span.js";
  *
  * - `script`: a text the reader starts at.
  * - `branch`: a list of `if`, `case` or `eval`'s text, which runs or not, in the same shell: its
- *   sets may reach the uses after it.
+ *   sets may reach the uses after it, unless the list ends with `exit` or `return`
+ *   (`isEnding`): the code after it runs only where the list did not.
  * - `loop`: the condition or body of a loop: it may run again, so a set later in it may reach a
  *   use before it, up to `end`.
  * - `subshell`: `( … )`, a part of a pipeline, `$(…)`: its sets stay in it.
@@ -23,7 +24,8 @@ import type { Span } from "../source/span.js";
  */
 export type CommandScope =
   | { readonly kind: "script" }
-  | { readonly kind: "branch" | "subshell"; readonly parent: CommandScope }
+  | { readonly kind: "branch"; readonly parent: CommandScope; readonly isEnding?: boolean }
+  | { readonly kind: "subshell"; readonly parent: CommandScope }
   | {
       readonly kind: "shell";
       readonly parent: CommandScope;

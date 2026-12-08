@@ -55,6 +55,7 @@ import {
   extensionOf,
   IMPORT_MAP_FILE,
   isCiConfigFile,
+  isDotenvPath,
   isShellScriptPath,
   JEST_JSON_CONFIG_FILE,
   JSON5_MANIFEST_FILE,
@@ -125,7 +126,7 @@ const yamlCommandsStep =
             outsideVariables: outsideVariablesOf(yamlReach, path),
             ...envFilesOf(yamlReach, path),
             programs: sourcedScripts.programs,
-            readScript: sourcedScripts.readScript,
+            stepFiles: sourcedScripts.stepFiles,
             ...composeReadingOf(yamlReach, path),
           }),
         )(text, read);
@@ -239,7 +240,7 @@ const FILE_KINDS: readonly FileKind[] = [
     migrate: whenNamed((text, path) => migrateJustfile(text, path)),
   },
   {
-    matches: isShellScriptPath,
+    matches: (path) => isShellScriptPath(path) || isDotenvPath(path),
     migrate: shellScript,
   },
 ];

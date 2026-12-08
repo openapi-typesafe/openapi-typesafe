@@ -230,7 +230,7 @@ function commandFindings(read: ReadCommands, locate: Locate, context: ScriptCont
   );
   const flags = new Set(appended.map((finding) => finding.offset));
   const isWrittenAsIs = context.isWrittenAsIs ?? WRITTEN_AS_IS;
-  const path = pathContext(context);
+  const path = pathContext(context, invocations);
   // The command of appended text has no program of its own: only its words are decided.
   return [
     ...aliasFindings(invocations, runsGenerator, locate),

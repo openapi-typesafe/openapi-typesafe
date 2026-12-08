@@ -15,6 +15,7 @@ import {
 import type { IncludeCycle } from "./make-include-cycles.js";
 import type { MakeAssignment, MakeConditional } from "./make-lines.js";
 import { type MakeTargets, ruleTargetName, targetMatches } from "./make-rules.js";
+import { TargetAssignments } from "./make-target-assignments.js";
 import { type MakePlace, MakeValueHistory } from "./make-value-history.js";
 
 /**
@@ -189,20 +190,21 @@ function assignmentsFor(
  */
 function targetValues(file: MakeFile, read: ReadFile, final: (name: string) => MakeAlternatives) {
   // Only an assignment for some targets applies in their recipes, so only those are looked up.
-  const byName = new Map<string, IndexedAssignment[]>();
+  const byName = new Map<string, TargetAssignments>();
   file.assignments.forEach((assignment, index) => {
     if (assignment.targets !== undefined) {
       const entry = { assignment, index, isConditional: read.conditional.has(index) };
-      const ofName = byName.get(assignment.name) ?? [];
+      const ofName = byName.get(assignment.name) ?? new TargetAssignments();
       byName.set(assignment.name, ofName);
-      ofName.push(entry);
+      ofName.add(entry);
     }
   });
   const inTarget: TargetValues = (target, name) => {
-    const ofName = byName.get(name) ?? [];
-    const own = assignmentsFor(ofName, target, false);
+    const ofName = byName.get(name);
+    const candidates = (one: string) => ofName?.candidates(one) ?? [];
+    const own = assignmentsFor(candidates(target), target, false);
     const inherited = [...file.targets.dependents(target)].map((dependent) => [
-      ...assignmentsFor(ofName, dependent, true),
+      ...assignmentsFor(candidates(dependent), dependent, true),
       ...own,
     ]);
     return uniqueChains(

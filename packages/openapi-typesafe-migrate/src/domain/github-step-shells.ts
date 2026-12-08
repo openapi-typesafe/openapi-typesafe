@@ -1,6 +1,7 @@
+import type { StepFiles } from "./ci-step-files.js";
 import { commandRoles } from "./command-roles.js";
 import type { DocumentString, DocumentValue } from "./config-documents.js";
-import { type ReadScript, runScripts } from "./github-env-scripts.js";
+import { runScripts } from "./github-env-scripts.js";
 import {
   type JobShells,
   PriorsByValue,
@@ -8,6 +9,7 @@ import {
   type ShellTextOf,
   type ValuePriors,
 } from "./job-shells.js";
+import { projectPathFrom } from "./relative-references.js";
 import type { Invocation } from "./shell-invocations/found-invocations.js";
 import { findInvocations } from "./shell-invocations/invocation-finder.js";
 import { type LeftName, PriorNames, type PriorShell } from "./shell-policy/prior-names.js";
@@ -30,9 +32,13 @@ const MAX_PATH_VALUES = 16;
 /** The PATH before the job's writes, as a value that adds to it writes it. */
 const OLD_PATH = "$PATH";
 const ECHO = "echo";
+const PROJECT_ROOT = "";
 const JOBS_KEY = "jobs";
 const STEPS_KEY = "steps";
 const RUN_KEY = "run";
+const USES_KEY = "uses";
+/** How a step names an action in a folder of the project. */
+const LOCAL_ACTION_PREFIX = "./";
 const ENV_KEY = "env";
 /** Stands for any name, which no name of a shell is (a name has no blank). */
 const ANY_NAME = " ";
@@ -81,12 +87,16 @@ function stepStart(prior: PriorShell, step: DocumentString, own: StepEnvironment
 
 type StepEnvironments = ReadonlyMap<string, ReadonlySet<string>>;
 
-/** The `run` steps of each job, in order: the values at `jobs.<job>.steps[n].run`. */
+/**
+ * The `run` steps of each job and those that run a local action, in order: the values at
+ * `jobs.<job>.steps[n].run` and `jobs.<job>.steps[n].uses` (`./.github/actions/setup`).
+ */
 function jobSteps(values: readonly DocumentString[]): Map<string, DocumentString[]> {
   const jobs = new Map<string, DocumentString[]>();
   for (const value of values) {
     const [top, job, steps, , key] = value.place.head;
-    const isStep = top === JOBS_KEY && steps === STEPS_KEY && key === RUN_KEY;
+    const isLocal = key === USES_KEY && value.value.startsWith(LOCAL_ACTION_PREFIX);
+    const isStep = top === JOBS_KEY && steps === STEPS_KEY && (key === RUN_KEY || isLocal);
     if (isStep && typeof job === "string" && value.place.head.length === 5) {
       jobs.set(job, [...(jobs.get(job) ?? []), value]);
     }
@@ -189,7 +199,7 @@ function writesAfter(shell: ShellText, invocations: readonly Invocation[], prior
 
 /** How the scripts a step runs are read, and how many reads its job has left. */
 interface ScriptReads {
-  readonly read: ReadScript | undefined;
+  readonly read: StepFiles | undefined;
   left: number;
 }
 
@@ -210,13 +220,27 @@ function environmentAfter(shell: ShellText, prior: PriorShell, reads: ScriptRead
   for (const script of scripts) {
     state = writesAfter(shell, invocations, state)({ from, until: script.at });
     reads.left -= 1;
-    const isRead = reads.left >= 0 && state.names !== undefined;
+    const isRead = reads.left >= 0 && state.names !== undefined && script.text !== undefined;
     state = isRead
-      ? environmentAfter({ text: script.text, holes: [] }, state, reads)
+      ? environmentAfter({ text: script.text ?? "", holes: [] }, state, reads)
       : OPEN_ENVIRONMENT;
     from = script.at;
   }
   return writesAfter(shell, invocations, state)({ from, until: Number.POSITIVE_INFINITY });
+}
+
+/**
+ * What the environment files hold after a step that runs a local action: the writes of the
+ * `run` steps of a composite action, in order; any name for an action the tool cannot read.
+ */
+function actionAfter(step: DocumentString, prior: PriorShell, reads: ScriptReads): PriorShell {
+  const folder = projectPathFrom(PROJECT_ROOT, step.value);
+  const action = folder === undefined ? undefined : reads.read?.localAction(folder);
+  if (action === undefined || action.kind === "unknown") {
+    return OPEN_ENVIRONMENT;
+  }
+  const runs = action.kind === "read" ? action.runs : [];
+  return runs.reduce((state, text) => environmentAfter({ text, holes: [] }, state, reads), prior);
 }
 
 /** An environment file that holds what the tool cannot read: any name may be set. */
@@ -225,15 +249,19 @@ const EMPTY: PriorShell = { names: PriorNames.after(new Map()), isFolderChanged:
 
 /** The steps of GitHub Actions jobs, which pass names on through `$GITHUB_ENV`. */
 export const GITHUB_STEP_SHELLS: JobShells = {
-  priorsOf: (values, shellTextOf: ShellTextOf, _readFile, readScript): ValuePriors => {
+  priorsOf: (values, shellTextOf: ShellTextOf, _readFile, stepFiles): ValuePriors => {
     const priors = new PriorsByValue();
     const strings = values.filter((value): value is DocumentString => value.kind === "scalar");
     const own = stepEnvironments(values);
     for (const steps of jobSteps(strings).values()) {
       let prior = EMPTY;
       for (const step of steps) {
+        const reads = { read: stepFiles, left: MAX_SCRIPT_READS };
+        if (step.place.key === USES_KEY) {
+          prior = actionAfter(step, prior, reads);
+          continue;
+        }
         priors.add(step, stepStart(prior, step, own));
-        const reads = { read: readScript, left: MAX_SCRIPT_READS };
         prior = environmentAfter(shellTextOf(step), prior, reads);
       }
     }

@@ -1,5 +1,5 @@
+import type { StepFiles } from "./ci-step-files.js";
 import type { DocumentString, DocumentValue } from "./config-documents.js";
-import type { ReadScript } from "./github-env-scripts.js";
 import { PriorNames, type PriorShell } from "./shell-policy/prior-names.js";
 import type { SourcedRead } from "./shell-policy/sourced-scripts.js";
 import type { Span } from "./source/span.js";
@@ -34,7 +34,7 @@ export interface JobShells {
     values: readonly DocumentValue[],
     shellTextOf: ShellTextOf,
     readFile: ReadFile,
-    readScript?: ReadScript,
+    stepFiles?: StepFiles,
   ): ValuePriors;
 }
 

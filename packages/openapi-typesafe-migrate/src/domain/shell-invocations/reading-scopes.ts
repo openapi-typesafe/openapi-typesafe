@@ -1,6 +1,6 @@
 import { commandRoles } from "../command-roles.js";
 import { ASSIGNMENT_RE, argumentAssignments, shellAssignments } from "../shell-assignments.js";
-import type { Command, CompoundCommand } from "../shell-parser/shell-ast.js";
+import type { Command, CommandList, CompoundCommand } from "../shell-parser/shell-ast.js";
 import { SHELLS } from "../shell-scripts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { CommandScope, ShellEnvironment } from "./command-scopes.js";
@@ -57,8 +57,28 @@ export function nestedCommand(words: ShellCommand): NestedCommand {
   return { isEval, environment: shellEnvironment(words, program) };
 }
 
+/** The programs that end the shell or the function there, so no command after them runs. */
+const ENDING_PROGRAMS: ReadonlySet<string> = new Set(["exit", "return"]);
+
+/** Whether a list ends with `exit` or `return` on every path through it. */
+function isEndingList(text: string, list: CommandList): boolean {
+  const [pipeline, ...others] = list.at(-1)?.pipelines ?? [];
+  const [command, ...piped] = pipeline?.commands ?? [];
+  if (others.length > 0 || piped.length > 0 || command?.kind !== "simple") {
+    return false;
+  }
+  const first = command.words[0];
+  const program = first === undefined ? "" : text.slice(first.span.start, first.span.end);
+  return ENDING_PROGRAMS.has(program);
+}
+
 /** The scope of one list of a compound command: a group runs where it is, in its scope. */
-export function listScope(found: Found, reading: Reading, command: CompoundCommand): ScopeStart {
+export function listScope(
+  found: Found,
+  reading: Reading,
+  command: CompoundCommand,
+  list: CommandList,
+): ScopeStart {
   if (command.kind === "group") {
     return {};
   }
@@ -70,7 +90,8 @@ export function listScope(found: Found, reading: Reading, command: CompoundComma
     const { end } = placeOf(reading.script, command.span);
     return { scope: { kind: "loop", parent, end }, isGuarded: false };
   }
-  return { scope: { kind: "branch", parent }, isGuarded: false };
+  const isEnding = isEndingList(reading.script.text, list);
+  return { scope: isEnding ? { kind: "branch", parent, isEnding } : { kind: "branch", parent } };
 }
 
 /** The scope of each part of a pipeline of several commands: bash runs each in a subshell. */

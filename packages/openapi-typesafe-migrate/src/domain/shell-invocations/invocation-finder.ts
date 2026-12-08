@@ -214,7 +214,7 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
   // The lists of a compound may run or not, so an `exec` in them may change nothing.
   addLoopVariable(found, reading, command);
   for (const list of compoundLists(command)) {
-    const inList = { ...reading, isConditional: true, ...listScope(found, reading, command) };
+    const inList = { ...reading, isConditional: true, ...listScope(found, reading, command, list) };
     visitList(found, inList, list);
   }
   readAll(found, reading, redirectScripts(reading, command.redirects));

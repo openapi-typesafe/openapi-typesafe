@@ -16,6 +16,7 @@ import {
   fromEnvironment,
   indexed,
   lastBefore,
+  type NameEvents,
   NO_EVENTS,
   NO_OFFSETS,
   type Owner,
@@ -23,6 +24,7 @@ import {
   type Timeline,
   valuesBetween,
 } from "./reach-timelines.js";
+import { type SetClassOf, ShellGroups } from "./reach-witnesses.js";
 import {
   type CallEvent,
   commandEvents,
@@ -106,32 +108,57 @@ function wordScopes(
 }
 
 type FunctionScope = Extract<CommandScope, { readonly kind: "function" }>;
+
+/** The calls of a text, the reading of its sources, and the classes of its values. */
+interface ReachCalls {
+  readonly own: readonly CallEvent[];
+  readonly sourced: SourceReading | undefined;
+  readonly classOf?: SetClassOf | undefined;
+}
 const PENDING = "pending";
 
 /** Where the variables of one script are known, read at each use (above). */
 class VariableReach {
   private readonly atCalls = new Map<string, readonly number[] | undefined | typeof PENDING>();
   private readonly ownerOf = nearestScope((scope) => scope.kind === "function");
-  /** The scope whose shell runs a scope: a branch and a loop run in the shell around them. */
-  private readonly shellOf = nearestScope(
-    (scope) => scope.kind !== "branch" && scope.kind !== "loop",
+  /**
+   * The scope whose sets a scope shares: a branch and a loop run in the shell around them, but
+   * the sets of a branch that ends the shell (`exit`) reach no use after it.
+   */
+  private readonly shellOf = nearestScope((scope) =>
+    scope.kind === "branch" ? scope.isEnding === true : scope.kind !== "loop",
   );
   private readonly owners: ReadonlyMap<Owner, ScriptIndex>;
   private readonly scopeAt: (offset: number) => CommandScope | undefined;
   private readonly calls: ReadonlyMap<string, readonly number[]>;
   /** Whether the project's scripts call a function from outside the text, as known callers. */
   private readonly isCalledOutside: (name: string) => boolean;
+  private readonly groups = new WeakMap<NameEvents, ShellGroups>();
+  private readonly classOf: SetClassOf | undefined;
 
   constructor(
     events: readonly ResolvedEvent[],
     scopeAt: (offset: number) => CommandScope | undefined,
-    calls: { readonly own: readonly CallEvent[]; readonly sourced: SourceReading | undefined },
+    calls: ReachCalls,
   ) {
     this.owners = indexed(events, this.ownerOf);
     this.scopeAt = scopeAt;
     this.calls = callOffsets(calls.own);
     this.isCalledOutside = calls.sourced?.isCalledOutside ?? NOT_CALLED;
+    this.classOf = calls.classOf;
   }
+
+  /** The sets of a name by shell and class, built when a use first reads the name. */
+  private readonly groupsOf = (events: NameEvents): ShellGroups => {
+    const known = this.groups.get(events);
+    if (known !== undefined) {
+      return known;
+    }
+    const keyOf = (scope: CommandScope) => this.shellOf(scope) ?? scope;
+    const built = new ShellGroups(events.sets, keyOf, this.classOf);
+    this.groups.set(events, built);
+    return built;
+  };
 
   /** What the body that holds a use's scope says of a name, read in the use's shell. */
   private timelineOf(name: string, start: CommandScope | undefined): Timeline {
@@ -143,7 +170,8 @@ class VariableReach {
     return {
       events: index === undefined ? NO_EVENTS : eventsOfName(index, name),
       sources: index?.sources ?? NO_OFFSETS,
-      isInUseShell: (scope) => around.has(this.shellOf(scope) ?? scope),
+      shells: around,
+      groups: this.groupsOf,
     };
   }
 
@@ -230,10 +258,14 @@ function callOffsets(calls: readonly CallEvent[]): Map<string, number[]> {
  * Where the variables of a script's commands are known, read once, in the order of the text:
  * at a use, the sets that may give the value are the last sure set and every set after it.
  */
-export function variableReach(read: ReachRead, sourced?: SourceReading): ReachingSets {
+export function variableReach(
+  read: ReachRead,
+  sourced?: SourceReading,
+  classOf?: SetClassOf,
+): ReachingSets {
   const { events, calls } = scriptEvents(read, sourced);
   const scopes = wordScopes(read.invocations, read.holeScopes);
-  const reach = new VariableReach(events, scopes, { own: calls, sourced });
+  const reach = new VariableReach(events, scopes, { own: calls, sourced, classOf });
   return (name, offset) => reach.reach(name, offset);
 }
 

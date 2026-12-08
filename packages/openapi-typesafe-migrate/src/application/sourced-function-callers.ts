@@ -1,8 +1,10 @@
+import { onlyRunsFile } from "../domain/shell-policy/file-runs.js";
 import type { FunctionCallers } from "../domain/shell-policy/function-caller-events.js";
 import { CallerReading, functionCallers } from "../domain/shell-policy/function-callers.js";
 import type { SourceSite } from "../domain/shell-policy/shell-effects.js";
 import { definesFunction } from "../domain/shell-policy/sourced-functions.js";
 import type { YamlCaller } from "../domain/yaml-callers.js";
+import { isShellScriptPath } from "./project-file-names.js";
 
 /**
  * The callers of the functions of the project's sourced files (ADR-048): a function of a
@@ -11,7 +13,9 @@ import type { YamlCaller } from "../domain/yaml-callers.js";
  * names the sourced file (by its last path segment) is a script that sources it and that the
  * plan reads, and the same holds for those scripts, up their chain of sources: then no other
  * file can bring the function into a shell. A CI file whose commands are all that name it (a
- * step's `. ./lib.sh && gen`) gives those commands as callers (yaml-callers.ts); any other file
+ * step's `. ./lib.sh && gen`) gives those commands as callers (yaml-callers.ts); a script that
+ * only runs a file of the chain (`bash scripts/b.sh`) starts a shell of its own, so it calls
+ * none of its functions (file-runs.ts); any other file
  * that names one (a package.json script) leaves the callers unknown, as before.
  */
 
@@ -52,6 +56,12 @@ interface Callers {
 const commandsOf = (graph: SourcingGraph, file: string, segment: string) =>
   graph.ciCallers?.(file, segment);
 
+/** Whether a naming file is a script that only runs the file in a shell of its own. */
+function isRunOnly(graph: SourcingGraph, file: string, segment: string): boolean {
+  const text = graph.texts.get(file);
+  return text !== undefined && isShellScriptPath(file) && onlyRunsFile(text, segment);
+}
+
 /** The scripts and CI commands that are all the callers of a file's functions, or undefined. */
 function callersOf(path: string, graph: SourcingGraph): Callers | undefined {
   const callers = new Set<string>();
@@ -61,7 +71,9 @@ function callersOf(path: string, graph: SourcingGraph): Callers | undefined {
     const sourcers = graph.sourcersOf(next);
     const segment = lastSegment(next);
     const naming = graph.namingFiles(segment).filter((file) => file !== next && !isDocument(file));
-    const others = naming.filter((file) => !sourcers.has(file) || !graph.texts.has(file));
+    const others = naming.filter(
+      (file) => (!sourcers.has(file) || !graph.texts.has(file)) && !isRunOnly(graph, file, segment),
+    );
     const found = others.map((file) => commandsOf(graph, file, segment));
     if (found.some((one) => one === undefined)) {
       return undefined;

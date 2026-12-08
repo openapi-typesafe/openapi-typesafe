@@ -1,10 +1,7 @@
+import type { StepFiles } from "../domain/ci-step-files.js";
 import { GENERATOR_COMMAND } from "../domain/package-names.js";
 import type { ProgramFolders } from "../domain/shell-policy/search-path.js";
-import {
-  runFolders,
-  sourcedCandidates,
-  sourcedPathWords,
-} from "../domain/shell-policy/source-paths.js";
+import { runFolders } from "../domain/shell-policy/source-paths.js";
 import { definesFunction } from "../domain/shell-policy/sourced-functions.js";
 import {
   MAX_SOURCE_DEPTH,
@@ -12,12 +9,13 @@ import {
   SourcedScripts,
   type SourceSite,
 } from "../domain/shell-policy/sourced-scripts.js";
-import type { ShellWord } from "../domain/shell-word-parts.js";
 import { isPending, isUnknown, type ReadContext, readRound } from "./makefile-read-context.js";
 import { isShellScriptPath } from "./project-file-names.js";
 import { type SourcingGraph, sourcedFunctionCallers } from "./sourced-function-callers.js";
+import { SourcedLevels, type SourcingFile } from "./sourced-levels.js";
 import { sourcerExpansions } from "./sourcer-expansions.js";
 import type { CiCallers } from "./yaml-callers-reach.js";
+import { zeroFolders } from "./zero-folders.js";
 
 /**
  * The files that the project's shell scripts source (`. ./.env`), read before any file is
@@ -39,6 +37,8 @@ export interface ProjectSourcedScripts {
   readonly programs?: ProgramFolders;
   /** A shell script of the project, by its path, as the plan read it; none without. */
   readonly readScript?: (path: string) => SourcedRead | undefined;
+  /** The project files a CI step may run (ci-step-files.ts); none without. */
+  readonly stepFiles?: StepFiles;
 }
 
 /** No sourced file read: each source stays code the tool does not read. */
@@ -46,12 +46,6 @@ export const NO_SOURCED_SCRIPTS: ProjectSourcedScripts = {
   siteOf: () => undefined,
   sourcedFiles: new Set(),
 };
-
-/** A file to read for its sources, with the folders that its source paths start from. */
-interface SourcingFile {
-  readonly path: string;
-  readonly folders: readonly string[];
-}
 
 /** What reading a path gave, as the domain reads it. */
 function readOf(path: string, context: ReadContext): SourcedRead {
@@ -72,50 +66,6 @@ async function readPaths(paths: readonly string[], context: ReadContext): Promis
   }
 }
 
-/** The files that a level of files sources, each with its folders once over all levels. */
-class SourcedLevels {
-  private readonly words = new Map<string, readonly ShellWord[]>();
-  private readonly seen = new Set<string>();
-  private readonly context: ReadContext;
-  /** The files whose sources may name each file. */
-  readonly sourcers = new Map<string, Set<string>>();
-
-  constructor(context: ReadContext) {
-    this.context = context;
-  }
-
-  /** The files the level names that no level named before, with the folders of their reader. */
-  next(level: readonly SourcingFile[]): SourcingFile[] {
-    const fresh: SourcingFile[] = [];
-    for (const { path, folders } of level) {
-      for (const word of this.wordsOf(path)) {
-        const candidates = sourcedCandidates(word, folders) ?? [];
-        for (const candidate of candidates) {
-          this.sourcers.set(candidate, (this.sourcers.get(candidate) ?? new Set()).add(path));
-        }
-        fresh.push(...this.unseen(candidates, folders));
-      }
-    }
-    return fresh;
-  }
-
-  private unseen(paths: readonly string[], folders: readonly string[]): SourcingFile[] {
-    return paths.flatMap((path) => {
-      const key = [...folders, path].join("\n");
-      const isSeen = this.seen.has(key);
-      this.seen.add(key);
-      return isSeen ? [] : [{ path, folders }];
-    });
-  }
-
-  /** The source paths of a file, read from its text once. */
-  private wordsOf(path: string): readonly ShellWord[] {
-    const known = this.words.get(path) ?? sourcedPathWords(this.context.texts.get(path) ?? "");
-    this.words.set(path, known);
-    return known;
-  }
-}
-
 /**
  * Read the files that the scripts source, a level of sources a round, as deep as the domain
  * reads them; each file with its folders is read for its sources once, so a cycle ends. Gives
@@ -127,7 +77,10 @@ async function readSourcedFiles(
   levels: SourcedLevels,
 ) {
   const sourced = new Set<string>();
-  let level: SourcingFile[] = scripts.map((path) => ({ path, folders: runFolders(path) }));
+  let level: SourcingFile[] = scripts.map((path) => ({
+    path,
+    from: { folders: runFolders(path) },
+  }));
   for (let depth = 0; depth <= MAX_SOURCE_DEPTH && level.length > 0; depth += 1) {
     const named = levels.next(level);
     await readPaths(
@@ -165,8 +118,12 @@ export async function planSourcedScripts(
   const programs = programFolders(context.project);
   const ciFiles = await ciSourcedFiles(paths, context, ciCallers);
   const isExpanded = sourcerExpansions({ scripts: levels.sourcers, ciFiles }, context.texts);
+  const zeroOf = zeroFolders({
+    sourcersOf: (path) => levels.sourcers.get(path),
+    isCiSourced: (path) => ciFiles.has(path),
+  });
   const plainSite = (path: string) => ({
-    ...{ scripts: shared, folders: runFolders(path), programs },
+    ...{ scripts: shared, folders: runFolders(path), zeroFolders: zeroOf(path), programs },
     isUsedBySourcers: (name: string) => isExpanded(path, name),
   });
   const withCi = new Set([...sourcedFiles, ...ciFiles.keys()]);

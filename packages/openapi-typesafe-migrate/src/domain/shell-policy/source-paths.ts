@@ -17,13 +17,17 @@ export const SOURCE_PROGRAMS: ReadonlySet<string> = new Set(["source", "."]);
 /** Programs that change the current folder, from which a later source path starts. */
 const FOLDER_PROGRAMS: ReadonlySet<string> = new Set(["cd", "pushd", "popd"]);
 const SEPARATOR = "/";
+const TRAILING_SEPARATOR_RE = /\/$/;
 /** A path word with an expansion, a glob, a brace, a tilde or an escape is not plain text. */
 const NOT_PLAIN_RE = /[$`*?[\]{}~\\]/;
 /**
- * A path from the script's own folder, its quotes taken off: `"$(dirname "$0")/lib.sh"`, also
- * with `${BASH_SOURCE[0]}`; the rest of the path after the `/`.
+ * A path from a script's folder, its quotes taken off: `"$(dirname "$0")/lib.sh"`, the folder of
+ * the script that started the shell (the first group), or `${BASH_SOURCE[0]}`, the folder of
+ * the file itself; the rest of the path after the `/` (the second group).
  */
-const SCRIPT_FOLDER_RE = /^\$\(dirname \$(?:0|\{0\}|\{BASH_SOURCE(?:\[0\])?\})\)\/(.+)$/;
+const SCRIPT_FOLDER_RE = /^\$\(dirname \$(?:(0|\{0\})|\{BASH_SOURCE(?:\[0\])?\})\)\/(.+)$/;
+/** A script's folder alone, as `cd` names it: `$(dirname "$0")`, quotes taken off. */
+const SCRIPT_FOLDER_ONLY_RE = /^\$\(dirname \$(?:(0|\{0\})|\{BASH_SOURCE(?:\[0\])?\})\)$/;
 const QUOTE_RE = /"/g;
 const SINGLE_QUOTE = "'";
 /** A word `source` or `.` on its own: a text without one runs no other file. */
@@ -48,24 +52,78 @@ export function sourcedPathWord(words: ShellCommand): ShellWord | undefined {
 /** The folders that a script file's current folder may be: its own folder, or the project's. */
 export const runFolders = (path: string): readonly string[] => [...new Set([folderOf(path), ""])];
 
+/** Where the source paths of a script start from. */
+export interface SourceFolders {
+  /** The folders the script's current folder may be, its own first (`runFolders`). */
+  readonly folders: readonly string[];
+  /**
+   * The folders of the scripts that may start its shell, which `$0` names: its own, run
+   * directly, and those of the scripts that source it, up their chains; none where the tool
+   * does not know them (a CI file sources it). The first folder without.
+   */
+  readonly zeroFolders?: readonly string[];
+  /** The folder of the file itself, which `${BASH_SOURCE[0]}` names; the first folder without. */
+  readonly ownFolder?: string;
+  /**
+   * Whether the shell left the folder it started in (`cd sub`): `$0` and `BASH_SOURCE` may be
+   * paths from that folder, so a script-folder path names no folder the tool knows.
+   */
+  readonly isMoved?: boolean;
+}
+
+/** The folders a script-folder path starts from: `$0`'s, or the file's own. */
+function scriptFolders(isZero: boolean, from: SourceFolders): readonly string[] {
+  const own = from.ownFolder ?? from.folders[0];
+  if (from.isMoved === true) {
+    return [];
+  }
+  if (isZero) {
+    return from.zeroFolders ?? from.folders.slice(0, 1);
+  }
+  return own === undefined ? [] : [own];
+}
+
+/**
+ * The folders a script-folder target names (`$(dirname "$0")`, `$(dirname "$0")/..`), its
+ * quotes taken off; undefined for any other target, or one whose folder the tool does not know.
+ */
+export function scriptFolderTargets(target: string, from: SourceFolders): string[] | undefined {
+  const alone = SCRIPT_FOLDER_ONLY_RE.exec(target);
+  const withPath = alone === null ? SCRIPT_FOLDER_RE.exec(target) : null;
+  const match = alone ?? withPath;
+  if (match === null) {
+    return undefined;
+  }
+  const folders = scriptFolders(match[1] !== undefined, from);
+  const rest = withPath?.[2];
+  if (folders.length === 0 || rest === undefined) {
+    return folders.length === 0 ? undefined : [...folders];
+  }
+  const paths = folders.map((folder) => projectPathFrom(folder, `${rest}${SEPARATOR}`));
+  return paths.some((path) => path === undefined)
+    ? undefined
+    : paths.map((path) => (path ?? "").replace(TRAILING_SEPARATOR_RE, ""));
+}
+
 /**
  * The project paths a plain relative path names from each folder, or undefined for a path bash
- * does not read from the current folder, one that is not plain text, or one outside the project.
+ * does not read from the current folder, one that is not plain text, one outside the project, or
+ * a script-folder path whose folder the tool does not know.
  */
 export function sourcedCandidates(
   word: ShellWord,
-  folders: readonly string[],
+  from: SourceFolders,
 ): readonly string[] | undefined {
   const { raw, value } = word;
-  const fromScript = SCRIPT_FOLDER_RE.exec(raw.replace(QUOTE_RE, ""))?.[1];
-  if (fromScript !== undefined) {
-    // The script's own folder is the first of its run folders (`runFolders`).
-    return plainCandidates(fromScript, folders.slice(0, 1));
+  const fromScript = SCRIPT_FOLDER_RE.exec(raw.replace(QUOTE_RE, ""));
+  if (fromScript !== null) {
+    const folders = scriptFolders(fromScript[1] !== undefined, from);
+    return folders.length === 0 ? undefined : plainCandidates(fromScript[2] ?? "", folders);
   }
   if (NOT_PLAIN_RE.test(raw) || !value.includes(SEPARATOR) || value.startsWith(SEPARATOR)) {
     return undefined;
   }
-  return plainCandidates(value, folders);
+  return plainCandidates(value, from.folders);
 }
 
 /** The project paths a plain relative path names from each folder, or undefined. */
@@ -95,10 +153,11 @@ export function changesFolder({ words, scope }: Invocation): boolean {
   return FOLDER_PROGRAMS.has(words[program ?? -1]?.value ?? "") && !isOwnShell(scope);
 }
 
+/** The commands of a text, where it may source a file; none for a text with no source. */
+export const sourcingInvocations = (text: string): readonly Invocation[] =>
+  SOURCE_TEXT_RE.test(text) ? findInvocations(text).invocations : [];
+
 /** The path words of the sources of a text that the tool may read, before any folder. */
 export function sourcedPathWords(text: string): readonly ShellWord[] {
-  if (!SOURCE_TEXT_RE.test(text)) {
-    return [];
-  }
-  return findInvocations(text).invocations.flatMap(({ words }) => sourcedPathWord(words) ?? []);
+  return sourcingInvocations(text).flatMap(({ words }) => sourcedPathWord(words) ?? []);
 }

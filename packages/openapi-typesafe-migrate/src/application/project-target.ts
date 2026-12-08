@@ -14,6 +14,7 @@ import { manifestScripts, mergedScripts } from "../domain/package-scripts.js";
 import { type SuccessorAliases, successorAliasedPackages } from "../domain/successor-aliases.js";
 import { type ApiDescriptionParts, apiDescriptionParts } from "./api-description-parts.js";
 import { type ProjectMakefiles, planCalledMakefiles } from "./called-makefiles.js";
+import { planStepFiles } from "./ci-step-file-reads.js";
 import { filesLinkedToOldNames, makefileLinks } from "./linked-files.js";
 import { projectReadContext } from "./makefile-read-context.js";
 import { type NamedImportMaps, namedImportMaps, withNamedImportMaps } from "./named-import-maps.js";
@@ -181,7 +182,7 @@ export async function planProjectTarget(
   const parts = await apiDescriptionParts(paths, dependencies);
   const yamlReach = await planYamlReach(paths, dependencies);
   const ciCallers = ciCallersOf(yamlReach, dependencies.readers);
-  const referenced = await planReferencedFiles(paths, dependencies.files, ciCallers);
+  const referenced = await planReferencedFiles(paths, dependencies, ciCallers);
   const { calledMakefiles, sourcedScripts } = referenced;
   const linkedFiles = await linkedFilesOf(calledMakefiles, yamlReach, dependencies.files);
   return {
@@ -191,17 +192,21 @@ export async function planProjectTarget(
   };
 }
 
+/** No shell script read. */
+const noScript = (): undefined => undefined;
+
 /**
- * The files that Makefiles include and scripts source, through one read context: a file that
- * both name is read once.
+ * The files that Makefiles include, scripts source and CI steps run, through one read context:
+ * a file that two of them name is read once.
  */
 async function planReferencedFiles(
   paths: readonly string[],
-  files: ProjectFiles,
+  { files, readers }: PlanDependencies,
   ciCallers: CiCallers,
 ) {
   const reads = projectReadContext(paths, files);
   const calledMakefiles = await planCalledMakefiles(paths, files, reads);
-  const sourcedScripts = await planSourcedScripts(paths, reads, ciCallers);
-  return { calledMakefiles, sourcedScripts };
+  const sourced = await planSourcedScripts(paths, reads, ciCallers);
+  const stepFiles = await planStepFiles(reads, readers, sourced.readScript ?? noScript);
+  return { calledMakefiles, sourcedScripts: { ...sourced, stepFiles } };
 }

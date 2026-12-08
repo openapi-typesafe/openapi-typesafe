@@ -32,19 +32,51 @@ import type { ValueProgram, VariableProgram } from "./variable-programs.js";
  * holds arguments of a program the tool does not know.
  */
 
+/** The evaluated assignments of each name (`$(eval FLAGS = -it)`), by index. */
+function evaluatedSets({ assignments }: MakeReading): Map<string, number[]> {
+  const byName = new Map<string, number[]>();
+  assignments.forEach(({ name, isEvaluated }, index) => {
+    if (isEvaluated) {
+      const indexes = byName.get(name) ?? [];
+      indexes.push(index);
+      byName.set(name, indexes);
+    }
+  });
+  return byName;
+}
+
 /**
- * The values each variable gets in the file, joined: any of them can reach a command. The values
- * of a name are joined once, at the end: joining them again at each assignment built texts that
- * grew with the square of the assignments to one name.
+ * The texts of the values a variable may have at a place, joined, each assignment once: those
+ * of the chains of its assignments that reach it there (`lookupAt`), so an assignment for
+ * another target (`other: export PATH := …`) is not read in the recipe of `gen`. A computed
+ * part may be what evaluated text sets, so those sets (`evaluated`) are read too.
  */
-function variableValues({ text, assignments }: MakeReading): Map<string, string> {
-  const valuesByName = new Map<string, string[]>();
-  for (const { name, valueStart, valueEnd } of assignments) {
-    const values = valuesByName.get(name) ?? [];
-    values.push(text.slice(valueStart, valueEnd));
-    valuesByName.set(name, values);
+function chainsText(
+  { text, assignments }: MakeReading,
+  chains: readonly MakeChain[],
+  evaluated: readonly number[],
+): string {
+  const indexes = new Set<number>();
+  for (const { segments } of chains) {
+    for (const segment of segments) {
+      if (segment.kind === "piece") {
+        indexes.add(segment.index);
+      }
+    }
   }
-  return new Map([...valuesByName].map(([name, values]) => [name, values.join(" ")]));
+  const isComputed = chains.some(({ segments }) =>
+    segments.some(({ kind }) => kind === "computed"),
+  );
+  const all = isComputed ? [...indexes, ...evaluated] : [...indexes];
+  return [...new Set(all)]
+    .sort((left, right) => left - right)
+    .flatMap((index) => {
+      const assignment = assignments[index];
+      return assignment === undefined
+        ? []
+        : [text.slice(assignment.valueStart, assignment.valueEnd)];
+    })
+    .join(" ");
 }
 
 /** What `name` runs where `offset` is. */
@@ -139,7 +171,8 @@ function namedVariable(written: string): string | undefined {
 }
 
 export function makeWordVariables(reading: MakeReading): MakeWordVariables {
-  const values = variableValues(reading);
+  const names = new Set(reading.assignments.map(({ name }) => name));
+  const evaluated = evaluatedSets(reading);
   return {
     programOf: (written, offset) => {
       const name = referencedName(written);
@@ -150,11 +183,15 @@ export function makeWordVariables(reading: MakeReading): MakeWordVariables {
     },
     referenceOf: (written, offset) => {
       const name = namedVariable(written);
-      const value = name === undefined ? undefined : values.get(name);
-      if (name === undefined || value === undefined) {
+      if (name === undefined || !names.has(name)) {
         return undefined;
       }
       const chains = lookupAt(reading, offset)(name);
+      // No assignment reaches the place (one for another target only): the value is the run's.
+      if (chains.every(({ segments }) => segments.every(({ kind }) => kind === "outside"))) {
+        return undefined;
+      }
+      const value = chainsText(reading, chains, evaluated.get(name) ?? []);
       const isOpen = chains.some(isOpenChain);
       const isSetOutside = chains.some(isSetOutsideChain);
       const valueSpans = chains.flatMap((chain) => chainRanges(reading, chain) ?? []);
