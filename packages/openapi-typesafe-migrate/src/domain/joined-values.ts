@@ -1,4 +1,5 @@
 import { OUTSIDE_VALUE, type ReachingSets } from "./file-variables.js";
+import { ResolvedValues } from "./resolved-values.js";
 
 /**
  * The value of a set that joins references with text (`FLAGS="${B0} ${B1} --redocly r.yaml"`):
@@ -7,16 +8,15 @@ import { OUTSIDE_VALUE, type ReachingSets } from "./file-variables.js";
  * every word any of its values holds, which is all a reader of flags and folders decides by,
  * and no count of values or references changes the answer. A value with any other expansion,
  * a quote or an escape, or a reference to an open value, stays as written, which the readers
- * take as open. A value from outside the text is read as a use reads it (withOutside). A
- * reference is followed 16 deep, as a sourced file's values are (text-values.ts); deeper it
- * stays as written, which is open: a step, never a rename or a block (ADR-048).
+ * take as open. A value from outside the text is read as a use reads it (withOutside). Each set
+ * is read once, however long the chain of references (resolved-values.ts); a set whose value
+ * reaches itself again (a loop) stays as written, which is open.
  */
 
 /** A reference to one name in a value: `$BASE` or `${BASE}`. */
 const REFERENCE_RE = /\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})/g;
 /** What a value with references may hold besides them: no other expansion, escape or quote. */
 const OTHER_SPECIAL_RE = /[$`'\\]/;
-const MAX_REFERENCE_DEPTH = 16;
 const WORD_SEPARATOR = " ";
 
 /**
@@ -25,13 +25,23 @@ const WORD_SEPARATOR = " ";
  */
 export type OutsideValue = (name: string, offset: number) => string | undefined;
 
+/** A reference of a value: the name, and where it is in the text. */
+interface Reference {
+  readonly name: string;
+  readonly start: number;
+  readonly end: number;
+}
+
 /** The values of the sets of a text, by offset, read with their references replaced. */
 export class JoinedValues {
   private readonly reaching: ReachingSets;
   private readonly valueAt: (offset: number) => string | undefined;
   private readonly outside: OutsideValue;
   private readonly nameAt: (offset: number) => string | undefined;
-  private readonly resolved = new Map<number, string | undefined>();
+  private readonly resolved = new ResolvedValues<string>({
+    dependencies: (offset) => this.dependencies(offset),
+    compute: (offset, resolvedOf) => this.computedAt(offset, resolvedOf),
+  });
 
   constructor(
     reaching: ReachingSets,
@@ -46,48 +56,61 @@ export class JoinedValues {
   }
 
   /** The value of the set at `offset`, its references replaced where all are known. */
-  at(offset: number, depth = 0): string | undefined {
-    if (this.resolved.has(offset)) {
-      return this.resolved.get(offset);
-    }
-    const text = this.valueAt(offset);
-    // A value that another text left (a sourced file) is read by that text's reach.
-    const value =
-      text === undefined || offset < 0 || !text.includes("$")
-        ? text
-        : (this.joined(text, offset, depth) ?? text);
-    this.resolved.set(offset, value);
-    return value;
+  at(offset: number): string | undefined {
+    return this.resolved.at(offset);
   }
 
-  /** The text with each reference replaced by the words its sets give, or undefined. */
-  private joined(text: string, offset: number, depth: number): string | undefined {
-    if (depth >= MAX_REFERENCE_DEPTH || OTHER_SPECIAL_RE.test(text.replace(REFERENCE_RE, ""))) {
+  /** The references of a value that can be replaced, or undefined where it stays as written. */
+  private references(offset: number): Reference[] | undefined {
+    const text = this.valueAt(offset);
+    // A value that another text left (a sourced file) is read by that text's reach.
+    if (text === undefined || offset < 0 || !text.includes("$")) {
       return undefined;
+    }
+    if (OTHER_SPECIAL_RE.test(text.replace(REFERENCE_RE, ""))) {
+      return undefined;
+    }
+    const found = [...text.matchAll(REFERENCE_RE)].map((match) => ({
+      name: match[1] ?? match[2] ?? "",
+      start: match.index,
+      end: match.index + match[0].length,
+    }));
+    // A value that adds to its own name (`PATH=./bin:$PATH`) keeps it: its readers read the
+    // sets before it (search-path.ts), and each set holding all before it would grow squared.
+    return found.some(({ name }) => name === this.nameAt(offset)) ? undefined : found;
+  }
+
+  /** The text's own sets that the references of the set at `offset` read. */
+  private ownSets(name: string, offset: number): number[] {
+    const sets = this.reaching(name, offset) ?? [];
+    return sets.filter((set) => set !== offset && set !== OUTSIDE_VALUE);
+  }
+
+  private dependencies(offset: number): number[] {
+    const references = this.references(offset) ?? [];
+    return references.flatMap(({ name }) => this.ownSets(name, offset));
+  }
+
+  /** The text with each reference replaced by the words its sets give, or as written. */
+  private computedAt(offset: number, resolvedOf: (offset: number) => string | undefined) {
+    const text = this.valueAt(offset);
+    const references = this.references(offset);
+    if (text === undefined || references === undefined) {
+      return text;
     }
     let joined = "";
     let copied = 0;
-    for (const reference of text.matchAll(REFERENCE_RE)) {
-      const name = reference[1] ?? reference[2] ?? "";
-      // A value that adds to its own name (`PATH=./bin:$PATH`) keeps it: its readers read the
-      // sets before it (search-path.ts), and each set holding all before it would grow squared.
-      if (name === this.nameAt(offset)) {
-        return undefined;
-      }
+    for (const { name, start, end } of references) {
       const sets = this.reaching(name, offset);
-      const own = sets?.filter((set) => set !== offset && set !== OUTSIDE_VALUE) ?? [];
-      const values = own.map((set) => this.at(set, depth + 1));
+      const values = this.ownSets(name, offset).map(resolvedOf);
       if (sets?.includes(OUTSIDE_VALUE)) {
         values.push(this.outside(name, offset));
       }
-      if (
-        sets === undefined ||
-        values.some((value) => value === undefined || value.includes("$"))
-      ) {
-        return undefined;
+      if (sets === undefined || values.some((one) => one === undefined || one.includes("$"))) {
+        return text;
       }
-      joined += `${text.slice(copied, reference.index)}${values.join(WORD_SEPARATOR)}`;
-      copied = reference.index + reference[0].length;
+      joined += `${text.slice(copied, start)}${values.join(WORD_SEPARATOR)}`;
+      copied = end;
     }
     return `${joined}${text.slice(copied)}`;
   }

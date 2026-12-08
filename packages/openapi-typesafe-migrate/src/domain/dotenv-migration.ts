@@ -16,10 +16,14 @@ import { FLAG_RENAMES, GENERATOR_COMMAND } from "./package-names.js";
 const OLD_NAME_RE = new RegExp(`(?<![\\w-])${GENERATOR_COMMAND}(?![\\w-])`, "g");
 /** The blanks and quotes that split a value into the words a command line would have. */
 const WORD_SPLIT_RE = /[\s"'`]+/;
+const NEWLINE = "\n";
 
-/** The steps for one entry: an old name at each word, else one for its old flags. */
-function entryFindings(entry: DotenvEntry, text: string, locate: Locate): Finding[] {
-  const written = text.slice(entry.lineStart, entry.valueEnd);
+/**
+ * The steps for one entry: an old name at each word of its text up to `end`, else one for its
+ * old flags.
+ */
+function entryFindings(entry: DotenvEntry, text: string, end: number, locate: Locate): Finding[] {
+  const written = text.slice(entry.lineStart, end);
   const names = [...written.matchAll(OLD_NAME_RE)].map((match) => {
     const start = entry.lineStart + match.index;
     const end = start + GENERATOR_COMMAND.length;
@@ -50,11 +54,21 @@ function entryFindings(entry: DotenvEntry, text: string, locate: Locate): Findin
 
 /** The steps of a dotenv file that no shell the tool reads sources: data only. */
 export function dotenvDataFindings(text: string, locate: Locate): Finding[] {
-  return dotenvEntries(text).flatMap((entry) => entryFindings(entry, text, locate));
+  return dotenvEntries(text).flatMap((entry) => entryFindings(entry, text, entry.valueEnd, locate));
 }
 
-/** The entry whose line or value holds an offset, by binary search over the sorted entries. */
-function entryAt(entries: readonly DotenvEntry[], offset: number): DotenvEntry | undefined {
+/** Where the lines of an entry end: at the end of the line its value ends on. */
+function linesEnd(entry: DotenvEntry, text: string): number {
+  const end = text.indexOf(NEWLINE, entry.valueEnd);
+  return end < 0 ? text.length : end;
+}
+
+/**
+ * The entry whose lines hold an offset, by binary search over the sorted entries: from its line's
+ * start to the end of the line its value ends on, so the text after a value that dotenv cuts
+ * (`a.yaml#x -it`, which a shell still reads) is the entry's too.
+ */
+function entryAt(entries: readonly DotenvEntry[], text: string, offset: number) {
   let low = 0;
   let high = entries.length;
   while (low < high) {
@@ -66,26 +80,34 @@ function entryAt(entries: readonly DotenvEntry[], offset: number): DotenvEntry |
     }
   }
   const entry = entries[low - 1];
-  return entry !== undefined && offset < Math.max(entry.valueEnd, entry.lineStart + 1)
-    ? entry
-    : undefined;
+  return entry !== undefined && offset < linesEnd(entry, text) ? entry : undefined;
 }
 
 /**
  * The findings of the shell's reading of a dotenv file that a shell sources: an edit in an
  * entry that dotenv reads otherwise (`GEN=openapi-typescript a.yaml`, `-it#x`, a `\r` before
- * the newline) is dropped, and that entry gets the data steps instead.
+ * the newline) is dropped, and that entry gets the data steps instead, for all its lines. An
+ * entry the shell's reading finds nothing in (a line of a here-document, which the shell does
+ * not run) gets the data steps too: dotenv still reads it.
  */
 export function dotenvFindings(found: readonly Finding[], text: string, locate: Locate): Finding[] {
   const entries = dotenvEntries(text);
   const differing = new Set<DotenvEntry>();
+  const seen = new Set<DotenvEntry | undefined>();
   const kept = found.filter((finding) => {
-    const entry = finding.edit === undefined ? undefined : entryAt(entries, finding.edit.start);
-    if (entry === undefined || entry.isShellAlike) {
+    const entry = entryAt(entries, text, finding.edit?.start ?? finding.offset);
+    seen.add(entry);
+    if (finding.edit === undefined || entry === undefined || entry.isShellAlike) {
       return true;
     }
     differing.add(entry);
     return false;
   });
-  return [...kept, ...[...differing].flatMap((entry) => entryFindings(entry, text, locate))];
+  const steps = entries.flatMap((entry) => {
+    if (differing.has(entry)) {
+      return entryFindings(entry, text, linesEnd(entry, text), locate);
+    }
+    return seen.has(entry) ? [] : entryFindings(entry, text, entry.valueEnd, locate);
+  });
+  return [...kept, ...steps];
 }

@@ -22,18 +22,27 @@ export type ActionRead =
   | { readonly kind: "missing" }
   | { readonly kind: "unknown" };
 
+/** The scripts of one `package.json`, as a package manager in its folder reads them. */
+export interface FolderPackage {
+  /**
+   * The script names a manager may run (package-script-calls.ts): the manifest's own, and
+   * those of every manifest for a call across the workspace.
+   */
+  readonly scripts: CallableScripts;
+  /** The text of a script of the manifest; missing where it has none. */
+  readonly script: (name: string) => SourcedRead;
+}
+
 /** The project files a step may run, as the plan read them. */
 export interface StepFiles {
   /** A shell script of the project, by its path; undefined where the plan did not read it. */
   readonly readScript: (path: string) => SourcedRead | undefined;
-  /** The text of a script of the root `package.json`; missing where it has none. */
-  readonly packageScript: (name: string) => SourcedRead;
   /**
-   * The script names a package manager may run (package-script-calls.ts): the root
-   * `package.json`'s, and those of every manifest for a call across the workspace; undefined
-   * where the root manifest is not read, so any manager call may run any script.
+   * The `package.json` a package manager reads in a project folder (`""` for the root): the
+   * nearest one at or above it. Undefined where it or the root manifest is not read, so any
+   * manager call there may run any script.
    */
-  readonly scripts: CallableScripts | undefined;
+  readonly packageIn: (folder: string) => FolderPackage | undefined;
   /** What the local action in a project folder runs. */
   readonly localAction: (folder: string) => ActionRead;
   /** The project's files a bare generator name may run (search-path.ts). */

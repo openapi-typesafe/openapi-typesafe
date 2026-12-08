@@ -30,6 +30,8 @@ export interface VariableDefinition {
   readonly value: string;
   readonly isAppended?: boolean;
   readonly isAfterOutside?: boolean;
+  /** Whether the run may give the name other text (a Docker `ARG` default `--build-arg` sets). */
+  readonly isOpen?: boolean;
 }
 
 /**
@@ -112,7 +114,8 @@ export function shellVariables(
     parts.set(name, named);
   }
   const values = new Map([...parts].map(([name, named]) => [name, named.join(" ")]));
-  const single = singleValues(definitions);
+  const open = new Set(definitions.filter(({ isOpen }) => isOpen === true).map(({ name }) => name));
+  const single = singleValues(definitions.filter(({ name }) => !open.has(name)));
   const programs = variablePrograms(
     definitions.flatMap((definition) => programDefinitions(definition, reader)),
   );
@@ -127,7 +130,11 @@ export function shellVariables(
     referenceAt: (word) => {
       const name = nameAt(word);
       const value = name === undefined ? undefined : values.get(name);
-      return value === undefined ? undefined : { written: word.raw, value, reader };
+      if (value === undefined) {
+        return undefined;
+      }
+      const reference = { written: word.raw, value, reader };
+      return name !== undefined && open.has(name) ? { ...reference, isOpen: true } : reference;
     },
     singleValueAt: (word) => {
       const name = nameAt(word);

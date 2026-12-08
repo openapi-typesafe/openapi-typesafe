@@ -28,6 +28,8 @@ const EQUALS = "=";
 const DOUBLE_QUOTE = '"';
 const QUOTES = new Set(["'", DOUBLE_QUOTE, "`"]);
 const EXPORT_PREFIX = "export ";
+/** The start of a `KEY: value` line as the `dotenv` package reads it. */
+const COLON_KEY_RE = /(?:export[ \t]+)?([\w.-]+):[ \t]+/y;
 const ESCAPED_NEWLINE_RE = /\\n/g;
 /**
  * A line that sh and dotenv read alike: a shell name, `=` with no blank around it, and a value
@@ -106,11 +108,15 @@ function nextFinder(text: string): FindNext {
   };
 }
 
-/** A value read at `at`: where its text is in the stripped text, its value, and where next. */
-interface ReadValue {
+/** A value: where its text is in the stripped text, and the value. */
+interface PlacedValue {
   readonly start: number;
   readonly end: number;
   readonly value: string;
+}
+
+/** A value read at `at`, and where the next line to read starts. */
+interface ReadValue extends PlacedValue {
   readonly next: number;
 }
 
@@ -168,33 +174,66 @@ function isShellAlikeLine(
   return match?.[1] === entry.name && body === entry.value;
 }
 
-/** The entries of a dotenv text, in order; a later entry of a name wins where dotenv reads it. */
+/** A dotenv text without `\r`, where each index of it is written, and the searches of it. */
+interface Reading {
+  readonly written: string;
+  readonly text: string;
+  readonly at: (index: number) => number;
+  readonly find: FindNext;
+  /** The searches of the `KEY: value` lines, which go forward on their own. */
+  readonly colonFind: FindNext;
+}
+
+/** The entry of a value read after a key, placed in the written text. */
+function placedEntry(reading: Reading, name: string, lineStart: number, read: PlacedValue) {
+  const { at, written } = reading;
+  const { value } = read;
+  const span = { valueStart: at(read.start), valueEnd: at(read.end) };
+  const isShellAlike = isShellAlikeLine(written, lineStart, { name, value });
+  return { name, lineStart, ...span, value, isShellAlike };
+}
+
+/**
+ * The entry of a `KEY: value` line at `index`, which the `dotenv` package reads (its `LINE`
+ * pattern takes `:` and a blank for `=`) and Node does not; undefined for any other line.
+ */
+function colonEntry(reading: Reading, index: number): DotenvEntry | undefined {
+  COLON_KEY_RE.lastIndex = index;
+  const match = COLON_KEY_RE.exec(reading.text);
+  const name = match?.[1];
+  if (match === null || name === undefined) {
+    return undefined;
+  }
+  const start = index + match[0].length;
+  const read = valueAt(reading.text, start, reading.colonFind) ?? { start, end: start, value: "" };
+  return { ...placedEntry(reading, name, reading.at(index), read), isShellAlike: false };
+}
+
+/**
+ * The entries of a dotenv text, in order; a later entry of a name wins where dotenv reads it. A
+ * line with no key before its `=` is skipped, as Node skips it: its quote holds no lines.
+ */
 export function dotenvEntries(written: string): DotenvEntry[] {
   const { text, offsets } = stripReturns(written);
   const at = (index: number) => offsets[index] ?? written.length;
+  const reading = { written, text, at, find: nextFinder(text), colonFind: nextFinder(text) };
   const entries: DotenvEntry[] = [];
-  const find = nextFinder(text);
   let index = skipIn(text, 0, BLANKS);
   while (index < text.length) {
-    const front = text.charAt(index);
-    const equals = find(EQUALS, index);
+    const colon = colonEntry(reading, index);
+    entries.push(...(colon === undefined ? [] : [colon]));
+    const equals = reading.find(EQUALS, index);
     const newline = text.indexOf(NEWLINE, index);
-    if (front === COMMENT || equals < 0 || (newline >= 0 && newline < equals)) {
+    const isEntry =
+      text.charAt(index) !== COMMENT && equals >= 0 && (newline < 0 || newline > equals);
+    const name = isEntry ? keyOf(text, index, equals) : "";
+    if (name === "") {
       index = skipIn(text, nextLine(text, index), BLANKS);
       continue;
     }
-    const name = keyOf(text, index, equals);
-    const read = valueAt(text, equals + 1, find);
-    const lineStart = at(index);
-    if (name !== "") {
-      const value = read?.value ?? "";
-      const span = {
-        valueStart: at(read?.start ?? equals + 1),
-        valueEnd: at(read?.end ?? equals + 1),
-      };
-      const isShellAlike = isShellAlikeLine(written, lineStart, { name, value });
-      entries.push({ name, lineStart, ...span, value, isShellAlike });
-    }
+    const read = valueAt(text, equals + 1, reading.find);
+    const empty = { start: equals + 1, end: equals + 1, value: "" };
+    entries.push(placedEntry(reading, name, at(index), read ?? empty));
     index = skipIn(text, read?.next ?? equals + 1, BLANKS);
   }
   return entries;

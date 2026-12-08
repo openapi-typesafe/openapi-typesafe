@@ -100,7 +100,9 @@ function isEndingList(text: string, list: CommandList, isErrexit = false): boole
   }
   const first = command.words[0];
   const program = first === undefined ? "" : text.slice(first.span.start, first.span.end);
-  return ENDING_PROGRAMS.has(program) || (isErrexit && program === FAILING_PROGRAM);
+  // `! false` succeeds, so `set -e` goes on past it.
+  const isFailing = program === FAILING_PROGRAM && pipeline?.isNegated !== true;
+  return ENDING_PROGRAMS.has(program) || (isErrexit && isFailing);
 }
 
 /**

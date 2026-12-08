@@ -32,20 +32,25 @@ function gnuMake(): string | undefined {
 
 export const MAKE = gnuMake();
 
-// A skip must be seen: a run without GNU make 4 checks none of the cases, and says so. The CI job
-// that builds the pinned oracles (REQUIRE_SHELL_ORACLES=1) fails instead.
+// A skip must be seen: a run without GNU make 4 checks none of the cases, and says so when a test
+// needs it (a command line that names its own make prints nothing). The CI job that builds the
+// pinned oracles (REQUIRE_SHELL_ORACLES=1) fails instead.
 const MISSING_MAKE =
   `no GNU make oracle: "${process.env.GNU_MAKE ?? "make"}" is not GNU make 4 or later. ` +
   "Set GNU_MAKE to the path of one to run it.";
-if (MAKE === undefined) {
-  if (process.env.REQUIRE_SHELL_ORACLES === "1") {
-    throw new Error(MISSING_MAKE);
-  }
-  process.stderr.write(`${MISSING_MAKE}\n`);
+if (MAKE === undefined && process.env.REQUIRE_SHELL_ORACLES === "1") {
+  throw new Error(MISSING_MAKE);
 }
+let isMissingTold = false;
 
-/** The GNU make oracle, or a skip of the test that says why there is none. */
-export const makeFor = (context: Skipper): string => MAKE ?? context.skip(MISSING_MAKE);
+/** The GNU make oracle, or a skip of the test that says why there is none (printed once). */
+export function makeFor(context: Skipper): string {
+  if (MAKE === undefined && !isMissingTold) {
+    isMissingTold = true;
+    process.stderr.write(`${MISSING_MAKE}\n`);
+  }
+  return MAKE ?? context.skip(MISSING_MAKE);
+}
 
 /** A dry run: the project's files, the home folder's, and the target make builds. */
 export interface DryRun {

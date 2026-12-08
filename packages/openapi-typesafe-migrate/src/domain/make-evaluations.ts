@@ -242,7 +242,7 @@ export function evaluatedText(text: string, lines: MakeLines): EvaluatedText {
 
 /** Where the eval calls start that are plain lines of their own (make-own-line-evals.ts). */
 const ownLineStarts = (text: string, calls: readonly FunctionCall[], lines: MakeLines) =>
-  new Set(calls.filter(ownLineEvals(text, lines)).map(({ start }) => start));
+  new Set(calls.filter(ownLineEvals(text, lines, calls)).map(({ start }) => start));
 
 /**
  * The Makefile lines in the text ranges, read as evaluated text, but those of a call that is a

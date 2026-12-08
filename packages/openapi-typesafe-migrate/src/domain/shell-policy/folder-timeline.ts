@@ -1,5 +1,7 @@
 import { projectPathFrom } from "../relative-references.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
+import type { ShellWord } from "../shell-word-parts.js";
+import { type FolderStack, type StackFolders, stackAfter } from "./folder-stack.js";
 import {
   changesFolder,
   type SourceFolders,
@@ -11,10 +13,10 @@ import {
 /**
  * The folders the current folder of a text's shell may be at each of its commands: those it
  * starts in, then the target of each `cd` that runs on every path of the text's own scope
- * (`cd sub`, `cd "$(dirname "$0")"`), with `pushd sub` read as such a `cd` that keeps the
- * folders before it, and `popd` going back to them. Any other folder change (a `cd` in a
- * branch, a loop or a function, one to a computed folder, `pushd` with no folder or with a
- * stack index) leaves the folder unknown from there on, and so does a shell whose earlier texts
+ * (`cd sub`, `cd "$(dirname "$0")"`), and of each `pushd` and `popd`, which change the
+ * directory stack as bash does (folder-stack.ts: `pushd +1` turns it, `popd -n` keeps the
+ * folder). Any other folder change (a `cd` in a branch, a loop or a function, one to a computed
+ * folder) leaves the folder unknown from there on, and so does a shell whose earlier texts
  * change it. A relative source path or PATH entry is read from
  * these folders (shell-effects.ts, search-path.ts).
  */
@@ -22,9 +24,6 @@ import {
 /** The folders at an offset, or undefined where the tool does not know them. */
 export type FoldersAt = (offset: number) => readonly string[] | undefined;
 
-const CD = "cd";
-const PUSHD = "pushd";
-const POPD = "popd";
 /** A target with an expansion, a glob, a brace, a tilde or an escape is not plain text. */
 const NOT_PLAIN_RE = /[$`*?[\]{}~\\]/;
 const QUOTE_RE = /"/g;
@@ -56,52 +55,49 @@ function plainTargets(target: string, folders: readonly string[]): string[] | un
 }
 
 /**
- * The folders after one `cd`, from those before it; undefined for a change the tool cannot
- * read. A script-folder target (`$(dirname "$0")`) is read only before any move: `$0` may be a
- * path from the folder the shell started in.
+ * The folders a target of `cd` or `pushd` names from the current folders; undefined for one the
+ * tool cannot read. A script-folder target (`$(dirname "$0")`) is read only before any move:
+ * `$0` may be a path from the folder the shell started in.
  */
-function cdTargets(invocation: Invocation, before: FolderChange | undefined, from: SourceFolders) {
+function targetFolders(word: ShellWord, current: StackFolders, from: FromFolders) {
+  const raw = word.raw.replace(QUOTE_RE, "");
+  const fromScript = from.isMoved ? undefined : scriptFolderTargets(raw, from.folders);
+  return fromScript ?? (current === undefined ? undefined : plainTargets(raw, current));
+}
+
+/** Where a text starts, and whether a command before has moved it. */
+interface FromFolders {
+  readonly folders: SourceFolders;
+  readonly isMoved: boolean;
+}
+
+/**
+ * The directory stack after a command that changes the folder (folder-stack.ts); undefined,
+ * the whole stack unknown, for one that does not run on every path of the text's own scope.
+ */
+function movedStack(invocation: Invocation, stack: FolderStack | undefined, from: FromFolders) {
   const { words, scope, isOnEveryPath } = invocation;
-  const [program, target, ...rest] = words;
-  const isMove = program?.value === CD || program?.value === PUSHD;
-  const isRead = isMove && target !== undefined && rest.length === 0;
-  const folders = before === undefined ? from.folders : before.folders;
-  if (!isRead || scope.kind !== "script" || !isOnEveryPath || folders === undefined) {
+  if (stack === undefined || scope.kind !== "script" || !isOnEveryPath) {
     return undefined;
   }
-  const raw = target.raw.replace(QUOTE_RE, "");
-  const fromScript = before === undefined ? scriptFolderTargets(raw, from) : undefined;
-  return fromScript ?? plainTargets(raw, folders);
+  return stackAfter(words, stack, (word, current) => targetFolders(word, current, from));
 }
 
 /** The changes of the folder in a text, in order. */
 function folderChanges(invocations: readonly Invocation[], from: SourceFolders): FolderChange[] {
   const changes: FolderChange[] = [];
-  const pushed: (FolderChange | undefined)[] = [];
   const moves = invocations.filter(changesFolder);
   const ordered = moves.sort(
     (left, right) => (left.words[0]?.start ?? 0) - (right.words[0]?.start ?? 0),
   );
+  let stack: FolderStack | undefined = [from.folders];
   for (const invocation of ordered) {
-    const before = changes.at(-1);
     const at = invocation.words[0]?.start ?? 0;
-    if (isPlainPopd(invocation) && pushed.length > 0) {
-      const back = pushed.pop();
-      changes.push({ at, folders: back === undefined ? from.folders : back.folders });
-      continue;
-    }
-    const folders = cdTargets(invocation, before, from);
-    if (invocation.words[0]?.value === PUSHD && folders !== undefined) {
-      pushed.push(before);
-    }
-    changes.push({ at, folders });
+    stack = movedStack(invocation, stack, { folders: from, isMoved: changes.length > 0 });
+    changes.push({ at, folders: stack?.[0] });
   }
   return changes;
 }
-
-/** Whether a command is a `popd` with no arguments that runs on every path of the text. */
-const isPlainPopd = ({ words, scope, isOnEveryPath }: Invocation): boolean =>
-  words.length === 1 && words[0]?.value === POPD && scope.kind === "script" && isOnEveryPath;
 
 /** The index of the last change before `offset`, or -1. */
 function lastChangeBefore(changes: readonly FolderChange[], offset: number): number {

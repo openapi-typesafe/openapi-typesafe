@@ -1,7 +1,8 @@
 import type { DocumentPath, DocumentValue } from "./config-documents.js";
 import { type FileVariables, runsGenerator } from "./file-variables.js";
 import { type JobMatrix, jobMatrices, type MatrixLayout } from "./job-matrices.js";
-import { FLAG_RENAMES, namesGeneratorPart, namesOriginalPackage } from "./package-names.js";
+import { decidingWitnesses, mayHoldGenerator, type WordPart } from "./matrix-witnesses.js";
+import { namesGeneratorPart } from "./package-names.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import type { ShellWord } from "./shell-word-parts.js";
 
@@ -32,11 +33,12 @@ export interface MatrixFormat {
 }
 
 /**
- * The most combinations of values that one word is read with: the count grows as the product of
- * the value counts of its references, which is exponential in their number (ADR-048). Past it
- * the word is also read as one text that holds all values (summaryText), so the flags and
- * folders decide as all combinations would, and a word whose values may name the generator
- * gets a step: the cut never gives a rename or a block that the whole reading would not.
+ * The most combinations of values that one word is read with as texts: the count grows as the
+ * product of the value counts of its references, which is exponential in their number
+ * (ADR-048). Past it the word is also read with one combination for each old flag and original
+ * package that any combination holds (matrix-witnesses.ts), so those readers decide exactly as
+ * all combinations would; a program word that any combination may make the generator gets a
+ * step, which is the one thing the cut changes.
  */
 const MAX_COMBINATIONS = 64;
 
@@ -44,8 +46,8 @@ const MAX_COMBINATIONS = 64;
 interface WordTexts {
   readonly texts: readonly string[];
   readonly isCut: boolean;
-  /** The values of the keys the word reads. */
-  readonly values: readonly string[];
+  /** Whether combinations left unread may make the word the generator. */
+  readonly isGenerator: boolean;
 }
 
 /** The references of a word that the matrix fills, with the values of each. */
@@ -65,6 +67,7 @@ function wordTexts(
   if (filled.length === 0) {
     return undefined;
   }
+  const parts = wordParts(raw, filled);
   let texts = [""];
   let copied = 0;
   let isCut = false;
@@ -77,35 +80,21 @@ function wordTexts(
   }
   const values = filled.flatMap((reference) => reference.values);
   const read = texts.map((text) => `${text}${raw.slice(copied)}`);
-  const summary = isCut ? summaryText(filled) : "";
-  return { texts: summary === "" ? read : [...read, summary], isCut, values };
+  const witnesses = isCut ? decidingWitnesses(parts) : [];
+  const isGenerator = isCut && (mayHoldGenerator(parts) || values.some(namesGeneratorPart));
+  return { texts: [...new Set([...read, ...witnesses])], isCut, isGenerator };
 }
 
-const BLANKS_RE = /\s+/;
-const VALUE_SEPARATOR = "=";
-const WORD_SEPARATOR = " ";
-
-/** Whether a word of a value is one that the readers of hole values decide by. */
-const isDecidingWord = (word: string): boolean =>
-  FLAG_RENAMES.has(word.split(VALUE_SEPARATOR, 1)[0] ?? "") || namesOriginalPackage(word);
-
-/**
- * The words of the values of the references that the readers of hole values decide by (an old
- * flag, an original package), each once: where the combinations are cut, they decide as all
- * combinations would (unknown-flag-words.ts, script-findings.ts), and a name glued from parts
- * gets a step (isUncertain). Each word is kept once, so the text stays as short as the set of
- * such words, whatever the count of values.
- */
-function summaryText(filled: ReturnType<typeof filledReferences>): string {
-  const words = new Set<string>();
-  for (const { values } of filled) {
-    for (const value of values) {
-      for (const word of value.split(BLANKS_RE).filter(isDecidingWord)) {
-        words.add(word);
-      }
-    }
+/** A word as plain text and the holes the matrix fills. */
+function wordParts(raw: string, filled: ReturnType<typeof filledReferences>): WordPart[] {
+  const parts: WordPart[] = [];
+  let copied = 0;
+  for (const { match, values } of filled) {
+    parts.push({ kind: "text", text: raw.slice(copied, match.index) }, { kind: "hole", values });
+    copied = match.index + match[0].length;
   }
-  return [...words].join(WORD_SEPARATOR);
+  parts.push({ kind: "text", text: raw.slice(copied) });
+  return parts;
 }
 
 /** Whether a program word that `text` writes runs the generator. */
@@ -113,10 +102,6 @@ const runsAsProgram = (text: string): boolean => {
   const [command] = PARSED_COMMAND_READER.commands(text);
   return command !== undefined && runsGenerator(command);
 };
-
-/** Whether values left unread may make the word the generator: some value names part of it. */
-const isUncertain = (read: WordTexts): boolean =>
-  read.isCut && read.values.some(namesGeneratorPart);
 
 /** The texts each word can be with the values of one matrix, read once per word. */
 export type MatrixWords = (raw: string) => WordTexts | undefined;
@@ -140,7 +125,7 @@ export function withMatrixValues(variables: FileVariables, words: MatrixWords): 
   return {
     programAt: (program: ShellWord) => {
       const read = words(program.raw);
-      if (read === undefined || !(read.texts.some(runsAsProgram) || isUncertain(read))) {
+      if (read === undefined || !(read.texts.some(runsAsProgram) || read.isGenerator)) {
         return variables.programAt(program);
       }
       return { written: program.raw, program: "generator-or-other", isHoleValue: true };

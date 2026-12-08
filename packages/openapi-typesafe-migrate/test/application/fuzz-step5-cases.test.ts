@@ -35,6 +35,11 @@ describe("the fuzz cases of the step 5 gate", () => {
     ["ci", 4444, 31, "reported"],
     // The rest of the script after `echo ${V` is unread text; its Windows path keeps its `\`.
     ["ci", 5555, 51, "reported"],
+    // Program words that glue a known make value to text that is no generator's name
+    // (`$(MV)openapi_typescript$(strip $(MV))` with `MV := %mv%`): no program may be it.
+    ["define", 19, 21, "nothing"],
+    ["eval", 1414, 44, "nothing"],
+    ["define", 5555, 28, "nothing"],
   ] as const)(
     "%s seed %i #%i keeps every property with %s",
     async ([kind, seed, index, now], context) => {
@@ -63,10 +68,7 @@ describe("the fuzz cases of the step 5 gate", () => {
     ["split", 1414, 36, "nothing", "reported", SYNTAX_UNREAD],
     // Program words that start with a variable or a make function, after a launcher or in a
     // substitution, at each eval layer.
-    ["define", 19, 21, "nothing", "reported", VARIABLE_PROGRAM],
-    ["eval", 1414, 44, "nothing", "reported", VARIABLE_PROGRAM],
     ["define", 4444, 48, "nothing", "reported", VARIABLE_PROGRAM],
-    ["define", 5555, 28, "nothing", "reported", VARIABLE_PROGRAM],
     // A workflow whose block scalar loses its indentation: no valid YAML, so nothing runs.
     ["ci", 19, 41, "nothing", "reported", UNREADABLE_YAML_RULE],
   ] as const)(

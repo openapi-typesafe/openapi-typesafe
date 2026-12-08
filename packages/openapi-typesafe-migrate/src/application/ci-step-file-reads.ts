@@ -1,10 +1,10 @@
 import {
   type ActionRead,
   actionRuns,
+  type FolderPackage,
   packageScriptTexts,
   type StepFiles,
 } from "../domain/ci-step-files.js";
-import type { CallableScripts } from "../domain/package-script-calls.js";
 import type { ProgramFolders } from "../domain/shell-policy/search-path.js";
 import type { SourcedRead } from "../domain/shell-policy/sourced-scripts.js";
 import { isPending, type ReadContext, readRound } from "./makefile-read-context.js";
@@ -21,7 +21,6 @@ import { MANIFEST_FILE } from "./project-file-names.js";
 const ACTION_FILES: readonly string[] = ["action.yml", "action.yaml"];
 const PATH_SEPARATOR = "/";
 const MISSING: SourcedRead = { kind: "missing" };
-const UNKNOWN: SourcedRead = { kind: "unknown" };
 
 /** Whether a listed path is the `action.yml` of an action folder. */
 const isActionFile = (path: string): boolean =>
@@ -41,25 +40,42 @@ function packageScripts(path: string, context: ReadContext, readers: DocumentRea
 const isManifest = (path: string): boolean =>
   path === MANIFEST_FILE || path.endsWith(`${PATH_SEPARATOR}${MANIFEST_FILE}`);
 
-/**
- * The script names a manager may run: the root's own, and every manifest's for a call across
- * the workspace; undefined where the root manifest is not read.
- */
-function callableScripts(
-  root: ReadonlyMap<string, string> | undefined,
+/** The script names of every manifest, which a call across the workspace may run. */
+function workspaceScripts(
   manifests: readonly string[],
   read: (path: string) => ReadonlyMap<string, string> | undefined,
-): CallableScripts | undefined {
-  if (root === undefined) {
-    return undefined;
-  }
-  const workspace = new Set(root.keys());
+): Set<string> {
+  const workspace = new Set<string>();
   for (const path of manifests) {
     for (const name of read(path)?.keys() ?? []) {
       workspace.add(name);
     }
   }
-  return { own: new Set(root.keys()), workspace };
+  return workspace;
+}
+
+/** The folder above a project folder, or undefined for the root. */
+const parentOf = (folder: string): string | undefined =>
+  folder === "" ? undefined : folder.slice(0, Math.max(folder.lastIndexOf(PATH_SEPARATOR), 0));
+
+/** The nearest `package.json` at or above a folder, as a manager there finds it. */
+function nearestManifest(folder: string, context: ReadContext): string {
+  for (let at: string | undefined = folder; at !== undefined; at = parentOf(at)) {
+    const path = at === "" ? MANIFEST_FILE : `${at}${PATH_SEPARATOR}${MANIFEST_FILE}`;
+    if (context.project.has(path)) {
+      return path;
+    }
+  }
+  return MANIFEST_FILE;
+}
+
+/** The scripts of one manifest: its own names, the workspace's, and its texts. */
+function folderPackage(scripts: ReadonlyMap<string, string>, workspace: ReadonlySet<string>) {
+  const script = (name: string): SourcedRead => {
+    const text = scripts.get(name);
+    return text === undefined ? MISSING : { kind: "read", text };
+  };
+  return { scripts: { own: new Set(scripts.keys()), workspace }, script } satisfies FolderPackage;
 }
 
 /** What the local action in a folder runs, by its listed `action.yml`. */
@@ -76,6 +92,21 @@ function actionOf(folder: string, context: ReadContext, readers: DocumentReaders
   return read.kind === "read" ? actionRuns(read.documents[0]) : { kind: "unknown" };
 }
 
+/**
+ * The scripts of a manifest by its path, each manifest read once: each step of a long workflow
+ * asks for its scripts again.
+ */
+function manifestReader(context: ReadContext, readers: DocumentReaders) {
+  const scriptsOf = new Map<string, ReadonlyMap<string, string> | undefined>();
+  return (path: string): ReadonlyMap<string, string> | undefined => {
+    const found = scriptsOf.has(path)
+      ? scriptsOf.get(path)
+      : packageScripts(path, context, readers);
+    scriptsOf.set(path, found);
+    return found;
+  };
+}
+
 /** Read the files that CI steps may run, and give them to the steps. */
 export async function planStepFiles(
   context: ReadContext,
@@ -89,19 +120,23 @@ export async function planStepFiles(
   if (pending.length > 0) {
     await readRound({ pending, unknown: [], folders: [] }, context);
   }
-  const scripts = packageScripts(MANIFEST_FILE, context, readers);
   const actions = new Map<string, ActionRead>();
-  const read = (path: string) => packageScripts(path, context, readers);
+  const packages = new Map<string, FolderPackage>();
+  const read = manifestReader(context, readers);
+  const root = read(MANIFEST_FILE);
+  const workspace = workspaceScripts([MANIFEST_FILE, ...manifests], read);
   return {
     readScript,
     programs,
-    scripts: callableScripts(scripts, manifests, read),
-    packageScript: (name) => {
-      const text = scripts?.get(name);
-      if (scripts === undefined) {
-        return UNKNOWN;
+    packageIn: (folder) => {
+      const path = nearestManifest(folder, context);
+      const scripts = read(path);
+      if (root === undefined || scripts === undefined) {
+        return undefined;
       }
-      return text === undefined ? MISSING : { kind: "read", text };
+      const found = packages.get(path) ?? folderPackage(scripts, workspace);
+      packages.set(path, found);
+      return found;
     },
     localAction: (folder) => {
       const found = actions.get(folder) ?? actionOf(folder, context, readers);

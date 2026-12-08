@@ -20,6 +20,8 @@ const IMAGE_SITE = { folders: [""] };
 export interface ChainSet {
   readonly name: string;
   readonly text: string;
+  /** Whether the build may give the name another value (an `ARG` default). */
+  readonly isOpen?: boolean;
 }
 
 /** The names that `$NAME` and `${NAME}` of a text name. */
@@ -27,10 +29,10 @@ export const namesIn = (text: string): string[] =>
   [...text.matchAll(REFERENCE_RE)].map((match) => match[1] ?? "");
 
 /** The kind of a value that the readers of a use decide by. */
-function kindOf({ name, text }: ChainSet): string {
+function kindOf({ name, text, isOpen }: ChainSet): string {
   const flags = [...new Set(text.split(WORD_SPLIT_RE).filter((word) => FLAG_RENAMES.has(word)))];
   const search = name === PATH_NAME ? pathValueChange(text, IMAGE_SITE) : "";
-  return JSON.stringify([EXPANSION_RE.test(text), flags.sort(), search]);
+  return JSON.stringify([EXPANSION_RE.test(text), flags.sort(), search, isOpen === true]);
 }
 
 /** The summaries of the chains of sets, kept per set. */

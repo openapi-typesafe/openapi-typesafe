@@ -130,6 +130,8 @@ export interface Pipeline {
   readonly commands: readonly Command[];
   /** Whether each command is joined to the next by `|&`, which pipes its error too. */
   readonly errorPipes?: readonly boolean[];
+  /** Whether `!` inverts its status, so a failing command in it does not end a `set -e` shell. */
+  readonly isNegated?: boolean;
 }
 
 /** Pipelines joined by `&&` and `||`. */

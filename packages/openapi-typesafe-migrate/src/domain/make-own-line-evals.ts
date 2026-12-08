@@ -18,22 +18,56 @@ const COMMENT = "#";
 const SPACE = " ";
 const TAB = "\t";
 
-/** Whether only spaces are between the start of the line and `at`. */
-function startsLine(text: string, at: number): boolean {
-  let index = at - 1;
-  while (index >= 0 && text[index] === SPACE) {
-    index -= 1;
-  }
-  return index < 0 || text[index] === NEWLINE;
+/**
+ * Whether what comes before each plain call, in order, is the start of a line: only spaces (a
+ * tab there starts a recipe line), or only blanks after a plain call that is. Make expands a line
+ * of several (`$(eval A := 1) $(eval B := 2)`) left to right, each as the plain line its text
+ * is, and the line itself expands to blanks. Each gap is read once, so the work is linear.
+ */
+function startsLines(text: string, plain: readonly FunctionCall[]): boolean[] {
+  const found: boolean[] = [];
+  plain.forEach((call, index) => {
+    let at = call.call.start - 1;
+    let hasTab = false;
+    while (at >= 0 && (text[at] === SPACE || text[at] === TAB)) {
+      hasTab ||= text[at] === TAB;
+      at -= 1;
+    }
+    const before = plain[index - 1];
+    if (before !== undefined && before.call.end === at + 1) {
+      found.push(found[index - 1] === true);
+    } else {
+      found.push(!hasTab && (at < 0 || text[at] === NEWLINE));
+    }
+  });
+  return found;
 }
 
-/** Whether only blanks, then a comment or the end of the line, follow `at`. */
-function endsLine(text: string, at: number): boolean {
-  let index = at;
-  while (text[index] === SPACE || text[index] === TAB) {
-    index += 1;
+/** Whether only blanks, plain calls, then a comment or the line's end follow each plain call. */
+function endsLines(text: string, plain: readonly FunctionCall[]): boolean[] {
+  const found: boolean[] = new Array<boolean>(plain.length).fill(false);
+  for (let index = plain.length - 1; index >= 0; index -= 1) {
+    let at = plain[index]?.call.end ?? 0;
+    while (text[at] === SPACE || text[at] === TAB) {
+      at += 1;
+    }
+    const next = plain[index + 1];
+    found[index] =
+      next !== undefined && next.call.start === at
+        ? found[index + 1] === true
+        : at >= text.length || text[at] === NEWLINE || text[at] === COMMENT;
   }
-  return index >= text.length || text[index] === NEWLINE || text[index] === COMMENT;
+  return found;
+}
+
+/** The plain calls (whose argument is one plain line) that are lines of their own. */
+function lineCalls(text: string, calls: readonly FunctionCall[]): Set<FunctionCall> {
+  const plain = calls
+    .filter((call) => !NOT_PLAIN_RE.test(text.slice(call.start, call.end)))
+    .sort((left, right) => left.call.start - right.call.start);
+  const starts = startsLines(text, plain);
+  const ends = endsLines(text, plain);
+  return new Set(plain.filter((_, index) => starts[index] === true && ends[index] === true));
 }
 
 /** The index of the last of the sorted values at or before `at`, or -1. */
@@ -80,12 +114,16 @@ function placesOf(lines: MakeLines) {
 }
 
 /** Whether each eval call of the lines' text is a plain Makefile line that make reads in order. */
-export function ownLineEvals(text: string, lines: MakeLines): (call: FunctionCall) => boolean {
+export function ownLineEvals(
+  text: string,
+  lines: MakeLines,
+  calls: readonly FunctionCall[],
+): (call: FunctionCall) => boolean {
   // Sorted only when a call passes the line test: a part with no such call costs nothing more.
   let places: { holders: TextRange[]; starts: number[]; blocks: number[]; depths: number[] };
+  const own = lineCalls(text, calls);
   return (call) => {
-    const isLine = startsLine(text, call.call.start) && endsLine(text, call.call.end);
-    if (!isLine || NOT_PLAIN_RE.test(text.slice(call.start, call.end))) {
+    if (!own.has(call)) {
       return false;
     }
     places ??= placesOf(lines);

@@ -5,20 +5,22 @@ import { type DockerVariable, dockerVariables } from "./dockerfile-variables.js"
 
 /**
  * The `ARG` and `ENV` variables that reach each instruction of a Dockerfile: its own stage's
- * sets before it, the `ENV` of the stages it starts from (`FROM base`), and those set before the
- * first `FROM`. A set after the instruction, or in a stage that is not one it starts from, does
- * not reach it (`ENV PATH` after a `RUN`, in another stage). Each name has the last set before
- * the place, and a value that names a variable (`ENV PATH=/app/bin:$PATH`) brings the set of
- * that name before it. A name is looked up only where an instruction names it, each stage's
- * last `ENV` of a name is found once, and a chain of sets that each add to the one before is
- * read as one set of each kind (dockerfile-name-chains.ts), so a long chain of stages stays
- * linear.
+ * sets before it, the `ENV` of the stages it starts from (`FROM base`), and, for a name an `ARG`
+ * of the stage declares, the default set before the first `FROM`. A set after the instruction,
+ * or in a stage that is not one it starts from, does not reach it (`ENV PATH` after a `RUN`, in
+ * another stage). Each name has the last set before the place, and a value that names a
+ * variable (`ENV PATH=/app/bin:$PATH`) brings the set of that name before it. An `ARG` value is
+ * a default that `--build-arg` or compose `args` may replace, so it is open, as the shell reads
+ * `${FLAGS:-default}`. A name is looked up only where an instruction names it, each stage's last
+ * `ENV` of a name is found once, and a chain of sets that each add to the one before is read as
+ * one set of each kind (dockerfile-name-chains.ts), so a long chain of stages stays linear.
  */
 
-/** A variable's value as the instruction reads it. */
+/** A variable's value as the instruction reads it; open where the build may give another. */
 export interface ReachingVariable {
   readonly name: string;
   readonly value: string;
+  readonly isOpen?: boolean;
 }
 
 const FROM = "FROM";
@@ -27,32 +29,57 @@ const ARG = "ARG";
 /** The variable a search for a program reads, which no text of the instruction names. */
 const PATH_NAME = "PATH";
 /**
- * The names the image or the runtime give a RUN (`PATH`, `HOME`). Any other name that no `ARG`
- * or `ENV` of the stage chain sets is unset there, as a base image sets no generator flags: it
- * is read as empty, as rc.16 read it, not as a value from outside.
+ * The names the image or the runtime give a RUN (`PATH`, `HOME`): open in any image. Any other
+ * name that no `ARG` or `ENV` of the stage chain sets is unset where every image of the chain is
+ * an official one the tool knows (`node`, `library/alpine`), which sets only its own runtime
+ * names; any other image (`mybase`, `myorg/base`, `$BASE`) may set it, so it is open there.
  */
 const RUNTIME_NAMES: ReadonlySet<string> = new Set([
   ...["PATH", "HOME", "PWD", "OLDPWD", "HOSTNAME", "USER", "SHELL", "TERM", "UID"],
 ]);
+/**
+ * The official Docker Hub images the tool knows: each sets only its own runtime names
+ * (`NODE_VERSION`, `PYTHON_VERSION`), none that a generator command reads.
+ */
+const KNOWN_IMAGES: ReadonlySet<string> = new Set([
+  ...["scratch", "alpine", "busybox", "debian", "ubuntu", "fedora", "centos", "amazonlinux"],
+  ...["rockylinux", "almalinux", "archlinux", "oraclelinux", "buildpack-deps", "bash"],
+  ...["node", "python", "golang", "ruby", "php", "rust", "openjdk", "eclipse-temurin"],
+  ...["amazoncorretto", "gradle", "maven", "nginx", "httpd", "caddy", "docker"],
+]);
+/** The registry and library prefix, and the tag or digest, around an official image name. */
+const IMAGE_NAME_RE = /^(?:(?:docker\.io\/)?library\/)?([^:@/]+)(?::[^@/]*)?(?:@\S*)?$/;
+
+/** Whether an image is one the tool knows sets no other names. */
+function isKnownImage(image: string): boolean {
+  const [, name] = IMAGE_NAME_RE.exec(image) ?? [];
+  return name !== undefined && KNOWN_IMAGES.has(name);
+}
 const BLANKS_RE = /\s+/;
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
-/** The place of the sets before the first `FROM`. */
+/** The place of the sets before the first `FROM`, and the base of a stage of an image. */
 const GLOBAL = -1;
 
-/** A set of a variable, at its index among the instructions. */
+/** A set of a variable, at its index among the instructions; an `ARG` default is open. */
 interface PlacedSet {
   readonly name: string;
   readonly text: string;
   readonly variable: DockerVariable;
   readonly stage: number;
   readonly at: number;
+  readonly isOpen: boolean;
 }
 
-/** One stage: the stage it starts from, by index, or -1; its sets, and its `ENV` sets. */
+/**
+ * One stage: the stage it starts from, by index, or -1; whether every image of its chain is
+ * known to the tool; its sets, its `ENV` sets and where its `ARG` declares a name with no value.
+ */
 interface VariableStage {
   readonly base: number;
+  readonly isKnownChain: boolean;
   readonly own: Map<string, PlacedSet[]>;
   readonly env: Map<string, PlacedSet[]>;
+  readonly declared: Map<string, number>;
 }
 
 /** Where an instruction is: its stage, and its index. */
@@ -98,31 +125,16 @@ export class StageVariables {
   /** The last `ENV` of a name at the end of each stage, through its bases; null for none. */
   private readonly finals = new Map<string, PlacedSet | null>();
   private readonly chains = new NameChains<PlacedSet>((set) => this.setBefore(set.name, set));
-  /** The names an `ARG` declares without a value: `--build-arg` gives them, so they stay open. */
-  private readonly declared = new Set<string>();
 
   constructor(instructions: readonly DockerInstruction[], escapeMark: string) {
     instructions.forEach((instruction, at) => {
       const { keyword } = instruction;
-      const stage = this.stages.length - 1;
       if (keyword === FROM && !instruction.isTriggered) {
         this.addStage(instruction);
       } else if (keyword === ENV || keyword === ARG) {
-        if (keyword === ARG) {
-          for (const name of declaredNames(instruction.text.text)) {
-            this.declared.add(name);
-          }
-        }
-        for (const variable of dockerVariables([instruction], escapeMark)) {
-          const set = { name: variable.name, text: variable.value.text, variable, stage, at };
-          const owner = this.stages[stage];
-          added(owner?.own ?? this.global, set);
-          if (keyword === ENV && owner !== undefined) {
-            added(owner.env, set);
-          }
-        }
+        this.addSets(instruction, at, escapeMark);
       } else {
-        this.places.set(instruction, { stage, at });
+        this.places.set(instruction, { stage: this.stages.length - 1, at });
       }
     });
   }
@@ -135,12 +147,32 @@ export class StageVariables {
     if (name !== undefined && !this.named.has(name)) {
       this.named.set(name, index);
     }
-    this.stages.push({ base, own: new Map(), env: new Map() });
+    const isKnownChain =
+      base === GLOBAL ? isKnownImage(image) : this.stages[base]?.isKnownChain === true;
+    const declared = new Map<string, number>();
+    this.stages.push({ base, isKnownChain, own: new Map(), env: new Map(), declared });
+  }
+
+  private addSets(instruction: DockerInstruction, at: number, escapeMark: string): void {
+    const stage = this.stages.length - 1;
+    const owner = this.stages[stage];
+    const isOpen = instruction.keyword === ARG;
+    for (const name of isOpen ? declaredNames(instruction.text.text) : []) {
+      owner?.declared.set(name, owner.declared.get(name) ?? at);
+    }
+    for (const variable of dockerVariables([instruction], escapeMark)) {
+      const set = { name: variable.name, text: variable.value.text, variable, stage, at, isOpen };
+      added(owner?.own ?? this.global, set);
+      if (!isOpen && owner !== undefined) {
+        added(owner.env, set);
+      }
+    }
   }
 
   /**
    * The sets that reach an instruction for the names its text names, and PATH, with the sets
-   * their values name in turn; undefined for an instruction no stage holds.
+   * their values name in turn; undefined for an instruction no stage holds. A name no set
+   * reaches is empty where the stage chain holds known images only, and open elsewhere.
    */
   at(instruction: DockerInstruction): ReachingVariable[] | undefined {
     const place = this.places.get(instruction);
@@ -154,30 +186,44 @@ export class StageVariables {
       const set = this.setBefore(next.name, next.place);
       const chain = set === undefined || found.has(set) ? [] : this.chains.summaryOf(set);
       for (const one of chain.filter((each) => !found.has(each))) {
-        found.set(one, { name: one.name, value: one.text });
+        found.set(one, {
+          name: one.name,
+          value: one.text,
+          ...(one.isOpen ? { isOpen: true } : {}),
+        });
         const others = namesIn(one.text).filter((name) => name !== one.name);
         pending.push(...others.map((name) => ({ name, place: one })));
       }
     }
-    const unset = [...names].filter(
-      (name) =>
-        !RUNTIME_NAMES.has(name) &&
-        !this.declared.has(name) &&
-        ![...found.values()].some((one) => one.name === name),
-    );
+    const reached = new Set([...found.values()].map(({ name }) => name));
+    const unset = [...names].filter((name) => !reached.has(name) && this.isUnset(name, place));
     return [...found.values(), ...unset.map((name) => ({ name, value: "" }))];
   }
 
-  /** The last set of a name before a place: of its stage, its bases' `ENV`, or the global. */
+  /** Whether no image and no build argument may give a name a set does not reach. */
+  private isUnset(name: string, { stage, at }: Place): boolean {
+    const owner = this.stages[stage];
+    const declaredAt = owner?.declared.get(name);
+    const isDeclared = declaredAt !== undefined && declaredAt < at;
+    return owner?.isKnownChain === true && !RUNTIME_NAMES.has(name) && !isDeclared;
+  }
+
+  /**
+   * The last set of a name before a place: of its stage, its bases' `ENV`, or, for a name the
+   * stage's `ARG` declares, the default before the first `FROM`.
+   */
   private setBefore(name: string, { stage, at }: Place): PlacedSet | undefined {
     const owner = this.stages[stage];
     if (owner === undefined) {
       return lastBefore(this.global.get(name), at);
     }
-    return lastBefore(owner.own.get(name), at) ?? this.finalOf(owner.base, name);
+    const own = lastBefore(owner.own.get(name), at) ?? this.finalOf(owner.base, name);
+    const declaredAt = owner.declared.get(name);
+    const isDeclared = declaredAt !== undefined && declaredAt < at;
+    return own ?? (isDeclared ? this.global.get(name)?.at(-1) : undefined);
   }
 
-  /** The last `ENV` of a name that a stage ends with, through its bases, then the global. */
+  /** The last `ENV` of a name that a stage ends with, through its bases. */
   private finalOf(stage: number, name: string): PlacedSet | undefined {
     const walked: string[] = [];
     let result: PlacedSet | null | undefined;
@@ -189,7 +235,7 @@ export class StageVariables {
       walked.push(key);
       current = owner?.base ?? GLOBAL;
     }
-    const final = result === undefined ? (this.global.get(name)?.at(-1) ?? null) : result;
+    const final = result ?? null;
     for (const key of walked) {
       this.finals.set(key, final);
     }

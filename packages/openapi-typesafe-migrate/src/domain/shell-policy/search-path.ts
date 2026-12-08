@@ -36,6 +36,11 @@ export interface ProgramSite {
    * folders everywhere without. A relative PATH entry is read from them where the program runs.
    */
   readonly foldersAt?: FoldersAt;
+  /**
+   * What the PATH the shell starts with does to the generator's name: a direnv `.envrc` above
+   * the run folder that adds a folder (direnv-path.ts); undefined for the runner's own PATH.
+   */
+  readonly startPath?: SearchPathChange | undefined;
 }
 
 /**
@@ -147,12 +152,13 @@ export interface PathContext {
 export function pathContext(where: PathWhere, invocations?: readonly Invocation[]): PathContext {
   const folders = where.sourced?.folders ?? [""];
   const programs = where.programs ?? where.sourced?.programs;
+  const startPath = where.sourced?.startPath;
   if (invocations === undefined) {
-    return { site: { folders, programs } };
+    return { site: { folders, programs, startPath } };
   }
   const from = where.sourced ?? { folders };
   const foldersAt = folderTimeline(invocations, from, where.prior?.isFolderChanged === true);
-  return { site: { folders, programs, foldersAt } };
+  return { site: { folders, programs, foldersAt, startPath } };
 }
 
 /** Where a text runs, for its PATH: its site, the project's program files, the earlier texts. */
@@ -225,7 +231,12 @@ function pathChangeAt(
   const { site } = context;
   const folders = site.foldersAt === undefined ? site.folders : site.foldersAt(program.start);
   const change = pathChange(values, isOpen, { ...site, folders: folders ?? [] });
-  return change === "none" ? undefined : change;
+  // The PATH the shell started with stays after the text's own folders: either may decide.
+  const changes = [change, site.startPath];
+  if (changes.includes("wrapper")) {
+    return "wrapper";
+  }
+  return changes.includes("open") ? "open" : undefined;
 }
 
 /**

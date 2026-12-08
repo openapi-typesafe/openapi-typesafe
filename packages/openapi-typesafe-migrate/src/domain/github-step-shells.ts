@@ -2,7 +2,9 @@ import type { DocumentString, DocumentValue } from "./config-documents.js";
 import { applyOps, type EnvReads, textOps } from "./github-env-ops.js";
 import { type JobShells, PriorsByValue, type ValuePriors } from "./job-shells.js";
 import { projectPathFrom } from "./relative-references.js";
+import { pathText } from "./shell-invocations/path-tree.js";
 import { PriorNames, type PriorShell } from "./shell-policy/prior-names.js";
+import { workflowDirectories } from "./workflow-directories.js";
 
 /**
  * GitHub Actions runs each step in a shell of its own, but a step that writes `NAME=value` to
@@ -16,6 +18,9 @@ import { PriorNames, type PriorShell } from "./shell-policy/prior-names.js";
  */
 
 const PROJECT_ROOT = "";
+/** The folder the project is checked out to, which workflow-directories.ts reads paths from. */
+const WORKSPACE = "/github/workspace";
+const WORKSPACE_PREFIX = `${WORKSPACE}/`;
 const JOBS_KEY = "jobs";
 const STEPS_KEY = "steps";
 const RUN_KEY = "run";
@@ -88,8 +93,27 @@ function actionAfter(step: DocumentString, prior: PriorShell, reads: EnvReads): 
     return OPEN_ENVIRONMENT;
   }
   const runs = action.kind === "read" ? action.runs : [];
-  const ops = runs.flatMap((text) => textOps({ text, holes: [] }, reads));
+  const ops = runs.flatMap((text) => textOps({ text, holes: [] }, reads, PROJECT_ROOT));
   return applyOps(ops, prior, reads);
+}
+
+/**
+ * The project folder each step runs in: its `working-directory`, its job's or the workflow's
+ * default (workflow-directories.ts), the root without one; undefined for one outside the
+ * workspace or with an expression.
+ */
+function stepFolders(strings: readonly DocumentString[]) {
+  const directories = workflowDirectories(strings);
+  return (step: DocumentString): string | undefined => {
+    const node = directories.of(step);
+    const path = node === undefined ? undefined : pathText(node);
+    if (path === WORKSPACE) {
+      return PROJECT_ROOT;
+    }
+    return path?.startsWith(WORKSPACE_PREFIX) === true
+      ? path.slice(WORKSPACE_PREFIX.length)
+      : undefined;
+  };
 }
 
 /** An environment file that holds what the tool cannot read: any name may be set. */
@@ -103,6 +127,7 @@ export const GITHUB_STEP_SHELLS: JobShells = {
     const strings = values.filter((value): value is DocumentString => value.kind === "scalar");
     const own = stepEnvironments(values);
     const reads: EnvReads = { files: stepFiles, ops: new Map() };
+    const folderOf = stepFolders(strings);
     for (const steps of jobSteps(strings).values()) {
       let prior = EMPTY;
       for (const step of steps) {
@@ -114,7 +139,7 @@ export const GITHUB_STEP_SHELLS: JobShells = {
         prior =
           prior.names === undefined
             ? prior
-            : applyOps(textOps(shellTextOf(step), reads), prior, reads);
+            : applyOps(textOps(shellTextOf(step), reads, folderOf(step)), prior, reads);
       }
     }
     return priors.found();

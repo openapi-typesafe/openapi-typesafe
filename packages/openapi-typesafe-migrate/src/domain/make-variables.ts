@@ -3,7 +3,6 @@ import type { AppendedValue } from "./argument-findings.js";
 import type { FileVariables, VariableProgramUse, VariableReference } from "./file-variables.js";
 import { isExported } from "./make-assignments.js";
 import { isOpenChain, isSetOutsideChain, type MakeChain } from "./make-chains.js";
-import type { MakeAssignment } from "./make-line-types.js";
 import {
   alternativesProgramOf,
   chainCommands,
@@ -19,6 +18,12 @@ import {
   firstWordsOf,
   supersededValues,
 } from "./make-superseded-values.js";
+import {
+  chainRanges,
+  gluedProgram,
+  harmlessExpansion,
+  valueAlternatives,
+} from "./make-value-ranges.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 import type { Span } from "./source/span.js";
@@ -120,43 +125,6 @@ export interface MakeWordVariables {
   readonly valuesAt: (written: string, offset: number) => readonly (readonly Span[])[] | undefined;
 }
 
-/** The ranges of each value a variable may have where `offset` is, or undefined (above). */
-function valueAlternatives(reading: MakeReading, name: string, offset: number) {
-  const alternatives = lookupAt(reading, offset)(name).map((chain) => chainRanges(reading, chain));
-  return alternatives.length === 0 || alternatives.includes(undefined)
-    ? undefined
-    : (alternatives as Span[][]);
-}
-
-/** The ranges of the value of one chain of assignments, or undefined when not known. */
-function chainRanges(reading: MakeReading, chain: MakeChain): Span[] | undefined {
-  const ranges: Span[] = [];
-  for (const segment of chain.segments) {
-    const assignment = segment.kind === "piece" ? reading.assignments[segment.index] : undefined;
-    if (
-      assignment === undefined ||
-      assignment.isEvaluated ||
-      assignment.operator === SHELL_ASSIGNMENT
-    ) {
-      return undefined;
-    }
-    ranges.push({ start: valueTextStart(reading.text, assignment), end: assignment.valueEnd });
-  }
-  return ranges;
-}
-
-/** Where the text of a value starts: make drops the blanks after the operator. */
-function valueTextStart(text: string, { valueStart, valueEnd }: MakeAssignment): number {
-  let start = valueStart;
-  while (start < valueEnd && (text[start] === " " || text[start] === "\t")) {
-    start += 1;
-  }
-  return start;
-}
-
-/** The operator whose value is the output of a shell command, not text make pastes. */
-const SHELL_ASSIGNMENT = "!=";
-
 /** A whole recipe word that the shell reads as one variable: `$FLAGS`, `"${FLAGS}"`. */
 const SHELL_REFERENCE_RE = /^"?\$\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})"?$/;
 
@@ -177,7 +145,7 @@ export function makeWordVariables(reading: MakeReading): MakeWordVariables {
     programOf: (written, offset) => {
       const name = referencedName(written);
       if (name === undefined) {
-        return isComputed(written) ? { written, program: "generator-or-other" } : undefined;
+        return isComputed(written) ? gluedProgram(reading, written, offset) : undefined;
       }
       return { written, program: programIn(reading, name, offset) };
     },
@@ -191,7 +159,8 @@ export function makeWordVariables(reading: MakeReading): MakeWordVariables {
       if (chains.every(({ segments }) => segments.every(({ kind }) => kind === "outside"))) {
         return undefined;
       }
-      const value = chainsText(reading, chains, evaluated.get(name) ?? []);
+      const writtenValue = chainsText(reading, chains, evaluated.get(name) ?? []);
+      const value = harmlessExpansion(reading, chains, writtenValue) ?? writtenValue;
       const isOpen = chains.some(isOpenChain);
       const isSetOutside = chains.some(isSetOutsideChain);
       const valueSpans = chains.flatMap((chain) => chainRanges(reading, chain) ?? []);

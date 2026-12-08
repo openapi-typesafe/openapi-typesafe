@@ -79,6 +79,26 @@ const gitlabSameName = (size: number, section: "script" | "before_script") => {
   return stepsOf({ ".gitlab-ci.yml": `job:\n  ${section}:\n${sets}${tail}` });
 };
 
+/**
+ * One GitHub job whose steps each run a package script that writes `$GITHUB_ENV`, then use the
+ * flags: each step asks for the manifest's scripts, which are read once.
+ */
+const githubScriptSteps = (size: number) =>
+  stepsOf({
+    "package.json": JSON.stringify({
+      devDependencies: { "openapi-typescript": "^7.0.0" },
+      scripts: Object.fromEntries(
+        Array.from({ length: size }, (_, index) => [
+          `s${index}`,
+          `echo FLAGS=--a${index} >> $GITHUB_ENV`,
+        ]),
+      ),
+    }),
+    ".github/workflows/a.yml":
+      "on: push\njobs:\n  a:\n    steps:\n" +
+      items(size, (index) => `run: npm run s${index}\n      - run: ${USE}`, "      "),
+  });
+
 /** One GitHub job whose steps each write one name again to `$GITHUB_ENV` and use it. */
 const githubSameName = (size: number) =>
   stepsOf({
@@ -110,4 +130,8 @@ export const JOB_SHELL_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a GitLab job of many items": { base: 500, run: gitlabJob },
   "GitLab jobs that run one default before_script": { base: 250, run: gitlabJobsOfDefault },
   "GitHub steps that each write $GITHUB_ENV": { base: 500, run: githubSteps },
+  "GitHub steps that each run a package script that writes $GITHUB_ENV": {
+    base: 250,
+    run: githubScriptSteps,
+  },
 };

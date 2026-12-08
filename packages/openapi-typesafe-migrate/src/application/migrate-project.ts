@@ -105,6 +105,7 @@ async function planFile(
     importMaps: target.importMaps,
     includedMakefiles: target.calledMakefiles.includedFiles,
     sourcedScripts: target.sourcedScripts.sourcedFiles,
+    dotenvFiles: target.yamlReach.envFilePaths,
   };
   const migrate = fileMigrationFor(path, named);
   if (migrate === undefined) {

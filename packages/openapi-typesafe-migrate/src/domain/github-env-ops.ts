@@ -35,7 +35,7 @@ const EXPANDING = /[$`\\]/;
 export type EnvOp =
   | { readonly kind: "names"; readonly own: ReadonlyMap<string, LeftName> }
   | { readonly kind: "path"; readonly folder: string | undefined }
-  | { readonly kind: "script"; readonly text: string }
+  | { readonly kind: "script"; readonly text: string; readonly folder: string }
   | { readonly kind: "open" };
 
 const OPEN_OP: EnvOp = { kind: "open" };
@@ -112,30 +112,40 @@ function partOps(shell: ShellText, invocations: readonly Invocation[], part: Tex
   return [...(own.size === 0 ? [] : [{ kind: "names", own } as const]), ...paths];
 }
 
-/** The ops of a text: its own writes, and the scripts it runs where it runs them. */
-export function textOps(shell: ShellText, reads: EnvReads): EnvOp[] {
+/**
+ * The ops of a text that runs in `folder` (`""` for the project's root, undefined for one the
+ * tool does not know): its own writes, and the scripts it runs where it runs them.
+ */
+export function textOps(shell: ShellText, reads: EnvReads, folder: string | undefined): EnvOp[] {
   const { text } = shell;
   const isWritten = text.includes(ENVIRONMENT_FILE) || text.includes(PATH_FILE);
   if (!isWritten && reads.files === undefined) {
     return [];
   }
   const { invocations } = findInvocations(text);
-  const scripts = reads.files === undefined ? [] : runScripts(invocations, reads.files);
+  const scripts = reads.files === undefined ? [] : runScripts(invocations, reads.files, folder);
   const ops: EnvOp[] = [];
   let from = 0;
   for (const script of scripts) {
     ops.push(...partOps(shell, invocations, { from, until: script.at }));
-    ops.push(script.text === undefined ? OPEN_OP : { kind: "script", text: script.text });
+    const { text: run, folder: runFolder = "" } = script;
+    ops.push(run === undefined ? OPEN_OP : { kind: "script", text: run, folder: runFolder });
     from = script.at;
   }
   ops.push(...partOps(shell, invocations, { from, until: Number.POSITIVE_INFINITY }));
   return ops;
 }
 
-/** The ops of a script text, read once. */
-function scriptOps(text: string, reads: EnvReads): readonly EnvOp[] {
-  const found = reads.ops.get(text) ?? textOps({ text, holes: [] }, reads);
-  reads.ops.set(text, found);
+/** A script text and the folder it runs in, as one key. */
+const scriptKey = ({ text, folder }: { text: string; folder: string }): string =>
+  `${folder}\n${text}`;
+
+/** The ops of a script text in a folder, read once. */
+function scriptOps(script: { text: string; folder: string }, reads: EnvReads): readonly EnvOp[] {
+  const key = scriptKey(script);
+  const found =
+    reads.ops.get(key) ?? textOps({ text: script.text, holes: [] }, reads, script.folder);
+  reads.ops.set(key, found);
   return found;
 }
 
@@ -187,9 +197,9 @@ export function applyOps(ops: readonly EnvOp[], prior: PriorShell, reads: EnvRea
     if (op === undefined || state.names === undefined) {
       stack.pop();
       active.delete(frame.text ?? "");
-    } else if (op.kind === "script" && !active.has(op.text)) {
-      active.add(op.text);
-      stack.push({ ops: scriptOps(op.text, reads), index: 0, text: op.text });
+    } else if (op.kind === "script" && !active.has(scriptKey(op))) {
+      active.add(scriptKey(op));
+      stack.push({ ops: scriptOps(op, reads), index: 0, text: scriptKey(op) });
     } else {
       state = applyOp(op.kind === "script" ? OPEN_OP : op, state.names, site);
     }

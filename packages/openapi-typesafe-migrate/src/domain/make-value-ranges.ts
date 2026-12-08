@@ -1,0 +1,150 @@
+import { LAUNCHERS } from "./command-launchers.js";
+import type { VariableProgramUse } from "./file-variables.js";
+import { isOpenChain, type MakeChain } from "./make-chains.js";
+import type { MakeAssignment } from "./make-line-types.js";
+import { lookupAt, type MakeReading } from "./make-programs.js";
+import { expandedText } from "./make-value-texts.js";
+import { FLAG_RENAMES, GENERATOR_COMMAND, namesOriginalPackage } from "./package-names.js";
+import { SHELLS } from "./shell-scripts.js";
+import type { Span } from "./source/span.js";
+
+/**
+ * The text make pastes for a variable where a place is: the ranges of each value it may have, and
+ * the text of a word or value whose references the tool knows (make-variables.ts).
+ */
+
+/** The ranges of each value a variable may have where `offset` is, or undefined (above). */
+export function valueAlternatives(reading: MakeReading, name: string, offset: number) {
+  const alternatives = lookupAt(reading, offset)(name).map((chain) => chainRanges(reading, chain));
+  return alternatives.length === 0 || alternatives.includes(undefined)
+    ? undefined
+    : (alternatives as Span[][]);
+}
+
+/** The ranges of the value of one chain of assignments, or undefined when not known. */
+export function chainRanges(reading: MakeReading, chain: MakeChain): Span[] | undefined {
+  const ranges: Span[] = [];
+  for (const segment of chain.segments) {
+    const assignment = segment.kind === "piece" ? reading.assignments[segment.index] : undefined;
+    if (
+      assignment === undefined ||
+      assignment.isEvaluated ||
+      assignment.operator === SHELL_ASSIGNMENT
+    ) {
+      return undefined;
+    }
+    ranges.push({ start: valueTextStart(reading.text, assignment), end: assignment.valueEnd });
+  }
+  return ranges;
+}
+
+/** Where the text of a value starts: make drops the blanks after the operator. */
+function valueTextStart(text: string, { valueStart, valueEnd }: MakeAssignment): number {
+  let start = valueStart;
+  while (start < valueEnd && (text[start] === " " || text[start] === "\t")) {
+    start += 1;
+  }
+  return start;
+}
+
+/** The operator whose value is the output of a shell command, not text make pastes. */
+const SHELL_ASSIGNMENT = "!=";
+/** The `$(strip …)` call of a reference's name, which gives its argument's words. */
+const STRIP_HEAD = "strip ";
+const REFERENCE_MARK = "$";
+/** A value with a reference or a blank, which this reading leaves to the run. */
+const UNREAD_VALUE_RE = /[$\s]/;
+const BLANKS_RE = /\s+/;
+const WORD_SEPARATOR = " ";
+
+/**
+ * The text of a word that glues references to text (`$(MV)openapi_typescript@1`), where each
+ * has one plain value the file sets, not one the run may give, and `$(strip …)` of such text;
+ * undefined where one is not known.
+ */
+function knownWordText(reading: MakeReading, written: string, offset: number) {
+  const textOf = (name: string): string | undefined => {
+    if (name.startsWith(STRIP_HEAD)) {
+      const inner = expandedText(name.slice(STRIP_HEAD.length), textOf);
+      return inner?.trim().split(BLANKS_RE).join(WORD_SEPARATOR);
+    }
+    const values = valueAlternatives(reading, name, offset);
+    const chains = lookupAt(reading, offset)(name);
+    const [ranges] = values ?? [];
+    const isKnown = values?.length === 1 && chains.length > 0 && !chains.some(isOpenChain);
+    const value = ranges?.map(({ start, end }) => reading.text.slice(start, end)).join("");
+    // A value with blanks may keep a trailing one that splits the glued word: not read here.
+    return isKnown && value !== undefined && !UNREAD_VALUE_RE.test(value) ? value : undefined;
+  };
+  return expandedText(written, textOf);
+}
+
+/** `@`, `-` and `+` before a recipe line, which make takes off before the shell runs it. */
+const RECIPE_PREFIX_RE = /^[@+-]+/;
+const PATH_SEPARATOR = "/";
+
+/**
+ * Whether a known program text may run the generator: it names it, it starts another program
+ * (a launcher or a wrapper such as `npx` or `env`, a shell), or it is a path to a file, which
+ * the tool reads where the word is written, not here.
+ */
+function mayRunGenerator(known: string): boolean {
+  const name = known.replace(RECIPE_PREFIX_RE, "");
+  return (
+    namesOriginalPackage(name) ||
+    name.includes(PATH_SEPARATOR) ||
+    SHELLS.has(name) ||
+    LAUNCHERS.some(({ words }) => words[0] === name)
+  );
+}
+
+/**
+ * What a word that glues make expansions to text runs: the program of its text where the tool
+ * knows each expansion and it may not run the generator (`$(MV)openapi_typescript@1` with
+ * `MV := %mv%`), else a program the run decides, whose flags get a step.
+ */
+export function gluedProgram(
+  reading: MakeReading,
+  written: string,
+  offset: number,
+): VariableProgramUse {
+  const known = knownWordText(reading, written, offset);
+  const mayBeGenerator = known === undefined || mayRunGenerator(known);
+  return { written, program: mayBeGenerator ? "generator-or-other" : "other" };
+}
+
+/** A word of an expanded value that the shell reads as more than a plain word. */
+const SHELL_WORD_RE = /[$"'\\`]/;
+const VALUE_SEPARATOR = "=";
+
+/** Whether a word of an expanded value is an old flag, also with its `=value`, or shell syntax. */
+const isUnsafeWord = (word: string): boolean =>
+  SHELL_WORD_RE.test(word) || FLAG_RENAMES.has(word.split(VALUE_SEPARATOR, 1)[0] ?? word);
+
+/**
+ * The text of a value of one assignment whose references the tool knows (`FLAGS2 := $(FLAGS)`),
+ * expanded where make expands them (make-programs.ts `lookupAt`), when it is plain words that are
+ * no flag and no generator; undefined otherwise, so the reference stays a value the tool does
+ * not know. Only such a value replaces the written one: an edit inside it is never needed.
+ */
+export function harmlessExpansion(
+  reading: MakeReading,
+  chains: readonly MakeChain[],
+  text: string,
+) {
+  const [chain, ...others] = chains;
+  const [segment, ...rest] = chain?.segments ?? [];
+  const isOnePiece = others.length === 0 && rest.length === 0 && segment?.kind === "piece";
+  const assignment = isOnePiece ? reading.assignments[segment.index] : undefined;
+  if (assignment === undefined || !text.includes(REFERENCE_MARK)) {
+    return undefined;
+  }
+  const expanded = knownWordText(reading, text, assignment.valueStart);
+  const words = expanded?.split(BLANKS_RE).filter((word) => word !== "") ?? [];
+  const isHarmless =
+    expanded !== undefined &&
+    !namesOriginalPackage(expanded) &&
+    !expanded.includes(GENERATOR_COMMAND) &&
+    !words.some(isUnsafeWord);
+  return isHarmless ? expanded : undefined;
+}

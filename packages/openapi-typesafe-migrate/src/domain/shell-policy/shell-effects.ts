@@ -7,7 +7,7 @@ import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import { type FoldersAt, folderTimeline } from "./folder-timeline.js";
 import { callerEvents, type FunctionCallers } from "./function-caller-events.js";
 import { type LeftName, PriorNames, type PriorShell } from "./prior-names.js";
-import type { ProgramFolders } from "./search-path.js";
+import type { ProgramFolders, SearchPathChange } from "./search-path.js";
 import {
   changesFolder,
   isSourceCommand,
@@ -62,6 +62,8 @@ export interface SourceSite extends SourceFolders {
   readonly scripts: SourceFiles;
   /** The project's files the shell may run for the generator's name (search-path.ts). */
   readonly programs?: ProgramFolders;
+  /** What the PATH the shell starts with does to the generator's name (direnv-path.ts). */
+  readonly startPath?: SearchPathChange | undefined;
   /** What reaches the calls of the script's functions, where all callers are known. */
   readonly callers?: FunctionCallers;
   /** Whether a file that sources the script, up its chain, or a CI file that does, uses a name. */

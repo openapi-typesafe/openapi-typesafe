@@ -10,6 +10,7 @@ import { FLAG_RENAMES, GENERATOR_VALUE_OPTIONS } from "../package-names.js";
 import { expandedName } from "../reached-variables.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { writtenSpanOf } from "../word-places.js";
+import { braceOldFlags } from "./brace-flags.js";
 
 /**
  * A word of the generator's argv that is one variable as a whole (`$FLAGS`, `"${FLAGS}"`,
@@ -72,7 +73,7 @@ function unknownFlagWords(
       found.push({ offset: word.start, blockerSpan: writtenSpanOf(word), blockerValue });
     }
     if (!isValue) {
-      found.push(...matrixFlagWords(word, variables, locate));
+      found.push(...matrixFlagWords(word, variables, locate), ...braceFlagWords(word, locate));
     }
     isSpecSeen ||= !isValue && !isOption;
     isValue = GENERATOR_VALUE_OPTIONS.has(word.value);
@@ -104,6 +105,21 @@ function matrixFlagWords(word: ShellWord, variables: FileVariables, locate: Loca
   const location = locate(word.start);
   const manualStep = { kind: "flags-in-variable", location, variable: word.raw, flags } as const;
   return [{ offset: word.start, manualStep, blockerSpan }];
+}
+
+/**
+ * A word whose brace lists make an old flag (`-{x,it}`): bash gives the generator each word the
+ * lists make, and the list is the user's text to rewrite, so the flag blocks the rename of its
+ * invocation as a matrix flag does.
+ */
+function braceFlagWords(word: ShellWord, locate: Locate): Finding[] {
+  const flags = braceOldFlags(word.raw);
+  if (flags.length === 0) {
+    return [];
+  }
+  const location = locate(word.start);
+  const manualStep = { kind: "flags-in-variable", location, variable: word.raw, flags } as const;
+  return [{ offset: word.start, manualStep, blockerSpan: writtenSpanOf(word) }];
 }
 
 /**

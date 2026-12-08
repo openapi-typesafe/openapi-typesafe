@@ -1,6 +1,7 @@
 import type { StepFiles } from "../domain/ci-step-files.js";
 import { GENERATOR_COMMAND } from "../domain/package-names.js";
-import type { ProgramFolders } from "../domain/shell-policy/search-path.js";
+import { envrcPathChange } from "../domain/shell-policy/direnv-path.js";
+import type { ProgramFolders, SearchPathChange } from "../domain/shell-policy/search-path.js";
 import { runFolders } from "../domain/shell-policy/source-paths.js";
 import { definesFunction } from "../domain/shell-policy/sourced-functions.js";
 import {
@@ -95,6 +96,10 @@ async function readSourcedFiles(
   return sourced;
 }
 
+const PATH_SEPARATOR = "/";
+/** The file direnv loads in a folder and those below it. */
+const DIRENV_FILE = ".envrc";
+
 /** The names of the generator a shell runs from a folder: its bin, and the Windows wrappers. */
 const GENERATOR_FILES = [GENERATOR_COMMAND, `${GENERATOR_COMMAND}.cmd`, `${GENERATOR_COMMAND}.ps1`];
 
@@ -103,6 +108,41 @@ export const programFolders = (listed: ReadonlySet<string>): ProgramFolders => (
   holdsGenerator: (folder) =>
     GENERATOR_FILES.some((name) => listed.has(folder === "" ? name : `${folder}/${name}`)),
 });
+
+/** The folder above a project folder, or undefined for the root. */
+const parentOf = (folder: string): string | undefined =>
+  folder === "" ? undefined : folder.slice(0, Math.max(folder.lastIndexOf(PATH_SEPARATOR), 0));
+
+/**
+ * What the PATH a script starts with does to the generator's name, where direnv loads the
+ * nearest `.envrc` at or above a folder it runs from (direnv-path.ts); each `.envrc` is read
+ * once. An `.envrc` itself runs with the PATH from before it.
+ */
+function envrcStartPaths(context: ReadContext, programs: ProgramFolders) {
+  const changes = new Map<string, SearchPathChange | undefined>();
+  const changeIn = (folder: string): SearchPathChange | undefined => {
+    for (let at: string | undefined = folder; at !== undefined; at = parentOf(at)) {
+      const path = at === "" ? DIRENV_FILE : `${at}${PATH_SEPARATOR}${DIRENV_FILE}`;
+      const text = context.texts.get(path);
+      if (text !== undefined) {
+        const found = changes.has(path) ? changes.get(path) : envrcPathChange(text, at, programs);
+        changes.set(path, found);
+        return found;
+      }
+    }
+    return undefined;
+  };
+  return (path: string): { startPath?: SearchPathChange } => {
+    const found = baseNameOf(path) === DIRENV_FILE ? [] : runFolders(path).map(changeIn);
+    const startPath = found.includes("wrapper") ? "wrapper" : found.find(isChange);
+    return startPath === undefined ? {} : { startPath };
+  };
+}
+
+const isChange = (change: SearchPathChange | undefined): change is SearchPathChange =>
+  change !== undefined;
+
+const baseNameOf = (path: string): string => path.slice(path.lastIndexOf(PATH_SEPARATOR) + 1);
 
 /** The files that the shell scripts of `paths` source, read through `context`. */
 export async function planSourcedScripts(
@@ -122,9 +162,11 @@ export async function planSourcedScripts(
     sourcersOf: (path) => levels.sourcers.get(path),
     isCiSourced: (path) => ciFiles.has(path),
   });
+  const startPathOf = envrcStartPaths(context, programs);
   const plainSite = (path: string) => ({
     ...{ scripts: shared, folders: runFolders(path), zeroFolders: zeroOf(path), programs },
     isUsedBySourcers: (name: string) => isExpanded(path, name),
+    ...startPathOf(path),
   });
   const withCi = new Set([...sourcedFiles, ...ciFiles.keys()]);
   const graph = await sourcingGraph(withCi, levels, context, ciCallers);

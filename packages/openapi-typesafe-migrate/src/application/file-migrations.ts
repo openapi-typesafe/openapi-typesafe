@@ -258,6 +258,8 @@ export interface NamedKinds {
   readonly includedMakefiles: ReadonlySet<string>;
   /** The files that a script sources (`. ./env`), which bash runs as shell scripts. */
   readonly sourcedScripts?: ReadonlySet<string>;
+  /** The files that a Compose `env_file` names (`config/app.env`), which it reads as dotenv. */
+  readonly dotenvFiles?: ReadonlySet<string>;
 }
 
 export const NO_NAMED_KINDS: NamedKinds = {
@@ -278,7 +280,8 @@ function kindMigration(path: string, named: NamedKinds): FileKind["migrate"] | u
   }
   // A sourced file that no kind reads by its name (`scripts/env`) is a shell script, and a
   // sourced dotenv file is read as the shell reads it, where dotenv reads it alike.
-  const kind = FILE_KINDS.find((one) => one.matches(path))?.migrate;
+  const isEnvFile = named.dotenvFiles?.has(path) === true;
+  const kind = isEnvFile ? dotenvData : FILE_KINDS.find((one) => one.matches(path))?.migrate;
   const isSourced = named.sourcedScripts?.has(path) === true;
   if (kind === dotenvData) {
     return isSourced ? sourcedDotenv : dotenvData;

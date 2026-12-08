@@ -1,13 +1,9 @@
 import { OUTSIDE_VALUE } from "../file-variables.js";
 import { expandedName } from "../reached-variables.js";
+import { ResolvedValues } from "../resolved-values.js";
 import type { LeftName } from "./prior-names.js";
 import { type EndReach, SCRIPT_END } from "./variable-reach.js";
 
-/**
- * How deep a value that is one other name (`FLAGS=${BASE}`) is followed to the values that
- * name has there; a deeper chain is open.
- */
-const MAX_REFERENCE_DEPTH = 16;
 const NAME_CHARACTER = /[A-Za-z0-9_]/;
 /** A reference to one name in a value: `$BASE` or `${BASE}`. */
 const REFERENCE_RE = /\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})/g;
@@ -39,10 +35,27 @@ export function expandsName(name: string, text: string): boolean {
   return false;
 }
 
-/** The values of a text's names, read by its own reach. */
+/** The sets of one name that a value reads. */
+interface NameRead {
+  readonly name: string;
+  readonly sets: readonly number[];
+}
+
+type ValueOf = (offset: number) => readonly string[] | undefined;
+
+/**
+ * The values of a text's names, read by its own reach. Each set is read once, however long the
+ * chain of sets that name others (resolved-values.ts); a loop of them is open.
+ */
 export class TextValues {
   private readonly reach: EndReach;
   private readonly valueAt: (offset: number) => string | undefined;
+  /** The name of each set met so far: the one whose reach gave it. */
+  private readonly names = new Map<number, string>();
+  private readonly resolved = new ResolvedValues<readonly string[]>({
+    dependencies: (offset) => this.dependencies(offset),
+    compute: (offset, resolvedOf) => this.textsOf(offset, resolvedOf),
+  });
 
   constructor(reach: EndReach, valueAt: (offset: number) => string | undefined) {
     this.reach = reach;
@@ -53,7 +66,8 @@ export class TextValues {
   nameAtEnd(name: string): LeftName | undefined {
     const sets = this.reach.reach(name, SCRIPT_END);
     const own = sets?.filter((offset) => offset !== OUTSIDE_VALUE) ?? [];
-    const values = this.texts(name, own, 0);
+    this.named({ name, sets: own });
+    const values = gathered(own, (offset) => this.resolved.at(offset));
     const isWhole = sets !== undefined && own.length === sets.length;
     if (sets === undefined || values === undefined) {
       return { name, values: undefined, isWhole: false };
@@ -61,40 +75,59 @@ export class TextValues {
     return isWhole || own.length > 0 ? { name, values, isWhole } : undefined;
   }
 
-  /**
-   * The value texts of sets, a value that is one other name (`${BASE}`) replaced by the texts
-   * of the sets of that name that reach it in the text; undefined where one is not known there.
-   */
-  private texts(name: string, sets: readonly number[], depth: number): string[] | undefined {
-    const texts: string[] = [];
-    for (const offset of sets) {
-      const values = this.textsOf(name, offset, depth);
-      if (values === undefined) {
-        return undefined;
-      }
-      texts.push(...values);
+  private named(read: NameRead): readonly number[] {
+    for (const offset of read.sets) {
+      this.names.set(offset, read.name);
     }
-    return texts;
+    return read.sets;
   }
 
-  /** The texts one set of `name` gives: its own, or those of the one name it is. */
-  private textsOf(name: string, offset: number, depth: number): readonly string[] | undefined {
+  /** The sets of `name` that reach `offset`, or undefined where one is from outside. */
+  private innerSets(name: string, offset: number): readonly number[] | undefined {
+    const inner = this.reach.reach(name, offset);
+    return inner === undefined || inner.includes(OUTSIDE_VALUE) ? undefined : inner;
+  }
+
+  /** The sets of other names, or of its own before it, that the set at `offset` reads. */
+  private reads(offset: number): NameRead[] {
+    const name = this.names.get(offset) ?? "";
+    const text = this.valueAt(offset);
+    if (text === undefined || offset < 0) {
+      return [];
+    }
+    if (expandsName(name, text)) {
+      const own = this.reach.reach(name, offset) ?? [];
+      return [{ name, sets: own.filter((set) => set !== OUTSIDE_VALUE && set !== offset) }];
+    }
+    const target = expandedName(text.trim());
+    const names = target === undefined ? referencedNames(text) : [target];
+    return names.flatMap((one) => {
+      const sets = this.innerSets(one, offset);
+      return sets === undefined ? [] : [{ name: one, sets }];
+    });
+  }
+
+  private dependencies(offset: number): readonly number[] {
+    return this.reads(offset).flatMap((read) => this.named(read));
+  }
+
+  /** The texts one set gives: its own, or those of the one name it is. */
+  private textsOf(offset: number, resolvedOf: ValueOf): readonly string[] | undefined {
+    const name = this.names.get(offset) ?? "";
     const text = this.valueAt(offset);
     // A value that another text left is read already, by that text's reach.
     if (text === undefined || offset < 0) {
       return text === undefined ? undefined : [text];
     }
     if (expandsName(name, text)) {
-      return this.withEarlier(name, text, offset, depth);
+      return this.withEarlier(name, text, offset, resolvedOf);
     }
     const target = expandedName(text.trim());
     if (target === undefined) {
-      return this.joinedTexts(text, offset, depth);
+      return this.joinedTexts(text, offset, resolvedOf);
     }
-    const inner = depth < MAX_REFERENCE_DEPTH ? this.reach.reach(target, offset) : undefined;
-    return inner === undefined || inner.includes(OUTSIDE_VALUE)
-      ? undefined
-      : this.texts(target, inner, depth + 1);
+    const inner = this.innerSets(target, offset);
+    return inner === undefined ? undefined : gathered(inner, resolvedOf);
   }
 
   /**
@@ -104,7 +137,7 @@ export class TextValues {
    * its values holds and no count changes the answer; undefined where one is open or holds other
    * text. Plain text has no reference.
    */
-  private joinedTexts(text: string, offset: number, depth: number): string[] | undefined {
+  private joinedTexts(text: string, offset: number, resolvedOf: ValueOf): string[] | undefined {
     const references = [...text.matchAll(REFERENCE_RE)];
     if (references.length === 0) {
       return [text];
@@ -116,8 +149,9 @@ export class TextValues {
     let joined = "";
     let copied = 0;
     for (const reference of references) {
-      const values = this.plainTextsOf(reference[1] ?? reference[2] ?? "", offset, depth);
-      if (values === undefined) {
+      const inner = this.innerSets(reference[1] ?? reference[2] ?? "", offset);
+      const values = inner === undefined ? undefined : gathered(inner, resolvedOf);
+      if (values?.every((one) => PLAIN_TEXT_RE.test(one)) !== true) {
         return undefined;
       }
       const words = [...new Set(values)].join(WORD_SEPARATOR);
@@ -127,26 +161,33 @@ export class TextValues {
     return [`${joined}${text.slice(copied)}`];
   }
 
-  /** The plain texts of a name where a value that refers to it is set, or undefined. */
-  private plainTextsOf(name: string, offset: number, depth: number): string[] | undefined {
-    const inner = depth < MAX_REFERENCE_DEPTH ? this.reach.reach(name, offset) : undefined;
-    const texts =
-      inner === undefined || inner.includes(OUTSIDE_VALUE)
-        ? undefined
-        : this.texts(name, inner, depth + 1);
-    return texts?.every((one) => PLAIN_TEXT_RE.test(one)) === true ? texts : undefined;
-  }
-
   /**
    * The texts of a set that expands its own name (`PATH=./bin:$PATH`): its text, beside the
    * texts of the sets of the name that reach it, which stay in the value; the value before the
-   * text stays as its text writes it. Open past the depth or past MAX_EARLIER_TEXTS texts.
+   * text stays as its text writes it. Open past MAX_EARLIER_TEXTS texts.
    */
-  private withEarlier(name: string, text: string, offset: number, depth: number) {
-    const inner = depth < MAX_REFERENCE_DEPTH ? this.reach.reach(name, offset) : undefined;
+  private withEarlier(name: string, text: string, offset: number, resolvedOf: ValueOf) {
+    const inner = this.reach.reach(name, offset);
     const own = inner?.filter((set) => set !== OUTSIDE_VALUE && set !== offset);
-    const earlier = own === undefined ? undefined : this.texts(name, own, depth + 1);
+    const earlier = own === undefined ? undefined : gathered(own, resolvedOf);
     const texts = earlier === undefined ? undefined : [...new Set([text, ...earlier])];
     return texts !== undefined && texts.length <= MAX_EARLIER_TEXTS ? texts : undefined;
   }
+}
+
+/** The names a value refers to. */
+const referencedNames = (text: string): string[] =>
+  [...text.matchAll(REFERENCE_RE)].map((reference) => reference[1] ?? reference[2] ?? "");
+
+/** The texts of sets, joined; undefined where one is not known. */
+function gathered(sets: readonly number[], resolvedOf: ValueOf): string[] | undefined {
+  const texts: string[] = [];
+  for (const offset of sets) {
+    const values = resolvedOf(offset);
+    if (values === undefined) {
+      return undefined;
+    }
+    texts.push(...values);
+  }
+  return texts;
 }

@@ -136,7 +136,8 @@ function parsePipeline(state: ParserState): Pipeline {
   if (skipTime(state) && isPipelineEnd(state)) {
     return { commands: [] };
   }
-  if (reservedAt(state) === "!") {
+  const isNegated = reservedAt(state) === "!";
+  if (isNegated) {
     next(state);
     if (isPipelineEnd(state)) {
       return { commands: [] };
@@ -150,7 +151,7 @@ function parsePipeline(state: ParserState): Pipeline {
     skipLineBreaks(state);
     commands.push(parseCommand(state));
   }
-  return { commands, errorPipes };
+  return isNegated ? { commands, errorPipes, isNegated } : { commands, errorPipes };
 }
 
 /** Pipelines joined by `&&` and `||`. */

@@ -27,12 +27,13 @@ describe.skipIf(MAKE === undefined)("migrateProject and many appends to one vari
 });
 
 /**
- * An eval call that sets the variable before a `+=`: make may run another program with the
- * appended text (`docker run -it`). An earlier version read the `+=` as appended to the
- * generator only and renamed the flag; the tool does not follow the eval value, so it is a step.
+ * An own-line eval call that sets the variable before a `+=`: make runs another program with
+ * the appended text (`docker run -it`). An earlier version read the `+=` as appended to the
+ * generator only and renamed the flag. The tool reads the eval as the assignment it is, so the
+ * generator never runs with the flag and the line stays as written.
  */
 describe.skipIf(MAKE === undefined)("migrateProject and an eval that sets the variable", () => {
-  it("migrateProject gives a step for a flag appended after an eval sets the variable", async () => {
+  it("migrateProject keeps a flag appended after an eval sets the variable", async () => {
     const text = `G = npx openapi-typescript\n$(eval G = docker run)\nG += -it\n${RECIPE}`;
 
     const run = makeDryRun(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
@@ -40,7 +41,7 @@ describe.skipIf(MAKE === undefined)("migrateProject and an eval that sets the va
 
     expect(run.stdout).toContain("docker run -it a.yaml");
     expect(migrated.text).toContain("G += -it");
-    expect(migrated.steps.map(({ kind }) => kind)).toEqual(["variable-not-only-generator"]);
+    expect(migrated.steps).toEqual([]);
   });
 });
 
