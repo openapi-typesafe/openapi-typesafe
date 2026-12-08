@@ -4,6 +4,7 @@ import { OUTSIDE_VALUE } from "../file-variables.js";
 import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
+import { callerEvents, type FunctionCallers } from "./function-caller-events.js";
 import { type LeftName, PriorNames, type PriorShell } from "./prior-names.js";
 import type { ProgramFolders } from "./search-path.js";
 import {
@@ -60,6 +61,8 @@ export interface SourceSite {
   readonly folders: readonly string[];
   /** The project's files the shell may run for the generator's name (search-path.ts). */
   readonly programs?: ProgramFolders;
+  /** What reaches the calls of the script's functions, where all callers are known. */
+  readonly callers?: FunctionCallers;
 }
 
 /**
@@ -134,6 +137,8 @@ export class SourcedValues {
   readonly values = new Map<number, string>();
   /** What the earlier texts of the shell leave, as events at the text's start. */
   readonly startEvents: readonly VariableEvent[];
+  /** Whether the project's scripts are the known callers of a function of the text. */
+  readonly isCalledOutside: (functionName: string) => boolean;
   /** Whether the depth limit cut a source of a file this text sources. */
   isCut = false;
   private readonly effects = new Map<object, SourcedEffect>();
@@ -155,7 +160,11 @@ export class SourcedValues {
     this.site = site;
     this.depth = depth;
     this.isFolderKept = prior?.isFolderChanged !== true && !invocations.some(changesFolder);
-    this.startEvents = this.priorEvents(prior, rootScope(invocations));
+    this.isCalledOutside = (name) => site?.callers?.(name) !== undefined;
+    this.startEvents = [
+      ...this.priorEvents(prior, rootScope(invocations)),
+      ...callerEvents(invocations, site?.callers, (names) => this.effectOf(names, () => [])),
+    ];
     this.functions = this.sourcedFunctions(invocations);
   }
 

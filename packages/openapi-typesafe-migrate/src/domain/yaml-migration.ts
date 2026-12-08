@@ -82,6 +82,8 @@ interface ValueContext {
   readonly locate: Locate;
   readonly variables?: FileVariables;
   readonly references?: VariableReferences;
+  /** The variables that values set (`env: GEN: …`): each runs where its variable is used. */
+  readonly entries?: ReadonlyMap<DocumentString, EnvironmentEntry>;
 }
 
 /**
@@ -91,7 +93,8 @@ interface ValueContext {
 function valueReads(value: DocumentString, context: ValueContext): EmbeddedRead[] {
   const { script, literals } = yamlScript(context.text, value, context.references);
   const variables = holeVariables(context.variables ?? NO_VARIABLES, context.references);
-  return [script, ...literals].map((read) => ({ script: read, variables }));
+  const holds = context.entries?.get(value)?.name;
+  return [{ script, variables, holds }, ...literals.map((read) => ({ script: read, variables }))];
 }
 
 /** The findings of values read as shell text, each with its own context. */
@@ -261,7 +264,7 @@ export function migrateYamlCommands(
     [commandValues, entries, defaults].some((found) => found.has(value));
   const shellValues = oncePerPlace(strings.filter(isShellText));
   const shells = valueShells(documentValues, reading, { text, references });
-  const place = { text, locate, references, isWindowsShell, shells };
+  const place = { text, locate, references, isWindowsShell, shells, entries };
   const contextOf = (value: DocumentString) => ({ ...place, variables: variablesAt(value) });
   const isRead = (value: DocumentString) => isShellText(value) || isItemValue(value, entries);
   return appliedFindings(text, [

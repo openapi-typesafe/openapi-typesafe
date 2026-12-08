@@ -91,7 +91,68 @@ const sourcedFunctionCalls = (size: number) =>
     { "f.env": `set_flags() {\n${SHARED_ENV}}\n` },
   );
 
+/** A function `name` whose body runs the generator with the flags its callers set. */
+const flagFunction = (name: string) => `${name}() {\n  ${USE}\n}\n`;
+
+/** `size` files, by `entry`; all listed, so the plan reads them for a function's callers. */
+const filesOf = (size: number, entry: (index: number) => [string, string]) =>
+  Object.fromEntries(Array.from({ length: size }, (_, index) => entry(index)));
+
+/**
+ * `size` scripts that each source their own file of a function and call it: each file's
+ * callers are the files that name it (sourced-function-callers.ts), found in one index.
+ */
+const scriptsOfOwnFunctions = (size: number) =>
+  stepsOf({
+    ...filesOf(size, (index) => [`s${index}.sh`, `. ./l${index}.sh\nFLAGS=-x\nf\n`]),
+    ...filesOf(size, (index) => [`l${index}.sh`, flagFunction("f")]),
+  });
+
+/** One script that sources `size` files of a function each, and calls each function. */
+const sourcesOfFunctionFiles = (size: number) =>
+  stepsOf({
+    "gen.sh": `FLAGS=-x\n${numbered(size, (index) => `. ./l${index}.sh\nf${index}`)}`,
+    ...filesOf(size, (index) => [`l${index}.sh`, flagFunction(`f${index}`)]),
+  });
+
+/** One script that calls each of the `size` functions of one sourced file. */
+const callsOfManyFunctions = (size: number) =>
+  stepsOf({
+    "gen.sh": `. ./l.sh\nFLAGS=-x\n${numbered(size, (index) => `f${index}`)}`,
+    "l.sh": numbered(size, (index) => flagFunction(`f${index}`)),
+  });
+
+/** One variable that holds the bare generator name, used after each of `size` open PATH sets. */
+const heldPathUses = (size: number) =>
+  stepsOf({
+    "gen.sh": `GEN=openapi-typescript\n${numbered(size, (index) => `export PATH="$D${index}:$PATH"\n$GEN a.yaml -it`)}`,
+  });
+
+/** `size` variables that each hold the bare generator name, each used after an open PATH. */
+const heldVariables = (size: number) =>
+  stepsOf({
+    "gen.sh": `export PATH="$D:$PATH"\n${numbered(size, (index) => `G${index}=openapi-typescript\n$G${index} a.yaml -it`)}`,
+  });
+
+/** `size` make variables that each hold the generator name, each used after a PATH set. */
+const heldMakeVariables = (size: number) =>
+  stepsOf({
+    Makefile: `${numbered(size, (index) => `G${index} := openapi-typescript`)}gen:\n${numbered(
+      size,
+      (index) => `\tPATH=./d${index}:$$PATH; $(G${index}) a.yaml -it`,
+    )}`,
+  });
+
 export const SOURCE_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
+  "make variables that each hold the generator name": { base: 500, run: heldMakeVariables },
+  "scripts that each source their own file of a function": {
+    base: 250,
+    run: scriptsOfOwnFunctions,
+  },
+  "sources of many files of a function in one script": { base: 250, run: sourcesOfFunctionFiles },
+  "calls of each function of one sourced file": { base: 250, run: callsOfManyFunctions },
+  "uses of a held generator name after each PATH set": { base: 500, run: heldPathUses },
+  "variables that each hold the generator name": { base: 500, run: heldVariables },
   "PATH sets each before a bare generator name": { base: 500, run: pathSets },
   "sources of a file that adds to PATH": { base: 500, run: pathSources },
   "calls of a sourced file's function": { base: 500, run: sourcedFunctionCalls },

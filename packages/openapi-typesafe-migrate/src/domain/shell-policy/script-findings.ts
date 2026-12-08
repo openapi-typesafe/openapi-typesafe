@@ -27,15 +27,17 @@ import type { Span } from "../source/span.js";
 import { atomicProgramFindings, type IsWrittenAsIs, WRITTEN_AS_IS } from "./atomic-renames.js";
 import { decide, decideValue } from "./decide.js";
 import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
+import {
+  expandedName,
+  heldPathFindings,
+  programPathFindings,
+  variableUseFindings,
+  withHeld,
+} from "./held-path-uses.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import { composedDecision, policyWord } from "./program-decisions.js";
 import { type ReadCommands, scriptVariables } from "./script-variables.js";
-import {
-  type PathContext,
-  type ProgramFolders,
-  pathContext,
-  searchPathStep,
-} from "./search-path.js";
+import { type PathContext, type ProgramFolders, pathContext } from "./search-path.js";
 import { aliasFindings, callerFindings } from "./shell-callers.js";
 import type { PriorShell, SourceSite } from "./shell-effects.js";
 import { sourceNamedFinding } from "./step-words.js";
@@ -60,10 +62,8 @@ interface CommandContext {
 }
 
 /** The findings of the program of a command and of the flags after it, atomic. */
-function programFindings(
-  invocation: Invocation,
-  { locate, variables, isWrittenAsIs, path }: CommandContext,
-) {
+function programFindings(invocation: Invocation, context: CommandContext) {
+  const { locate, variables, isWrittenAsIs } = context;
   const { words } = invocation;
   const index = commandRoles(words).program;
   const code = inlineCode(words);
@@ -73,10 +73,7 @@ function programFindings(
   const program = words[index] as ShellWord;
   const decision = composedDecision(policyWord(invocation, index), variables);
   const variable = variables.programAt(program);
-  const isRename = decision.kind === "rename";
-  const pathStep = isRename
-    ? searchPathStep(words, index, { variables, locate, ...path })
-    : undefined;
+  const pathStep = programPathFindings(invocation, index, { decision, variable }, context);
   if (pathStep !== undefined) {
     return pathStep;
   }
@@ -89,7 +86,10 @@ function programFindings(
   const holeStep = isHoleStep ? decisionFinding(OLD_NAME_STEP, program, locate) : [];
   const place = programPlace(program, variable);
   const flags = generatorArgumentFindings(words.slice(index + 1), place, locate, variables);
-  return atomicProgramFindings([...found, ...holeStep], flags, isWrittenAsIs);
+  const atomic = atomicProgramFindings([...found, ...holeStep], flags, isWrittenAsIs);
+  return variable === undefined
+    ? atomic
+    : variableUseFindings(atomic, expandedName(variable.written));
 }
 
 /** The index of the generator in an invocation that runs it by name, as the policy decides. */
@@ -161,7 +161,9 @@ function invocationFindings(invocation: Invocation, context: CommandContext) {
   const handled = new Set(found.map((finding) => finding.offset));
   const all = [...found, ...otherWordFindings(invocation, handled, locate)];
   const holder = invocation.heldBy?.find((name) => name !== "");
-  return holder === undefined ? all : all.map((finding) => inValueOf(finding, holder));
+  return holder === undefined
+    ? all
+    : all.map((finding) => withHeld(inValueOf(finding, holder), { role: "value", name: holder }));
 }
 
 /**
@@ -194,6 +196,8 @@ export interface ScriptContext extends InvocationReads {
   readonly prior?: PriorShell;
   /** The project's files the shell may run for the generator's name (search-path.ts). */
   readonly programs?: ProgramFolders | undefined;
+  /** The variable whose value the text is (`ENV GEN=…`, a CI `env`), run where it is used. */
+  readonly holds?: string | undefined;
 }
 
 /** The findings of a shell text, and the files that run once it has run. */
@@ -292,7 +296,12 @@ export function scriptReading(
   // Data that reaches no known shell is the safe fallback: steps that nothing decided yet.
   const data = dataFindings([...first.data, ...reread.data], locate, text);
   const fallback = freshFindings(decided, anchoredFindings(data, anchors, place));
-  const findings = [...decided, ...fallback].map((finding) => sourceNamedFinding(finding, text));
+  const { holds } = context;
+  const named = [...decided, ...fallback].map((finding) => sourceNamedFinding(finding, text));
+  const findings =
+    holds === undefined
+      ? named
+      : named.map((finding) => withHeld(finding, { role: "value", name: holds }));
   return { findings, runFiles: first.runFiles };
 }
 
@@ -301,4 +310,5 @@ export const scriptFindings = (
   text: string,
   locate: Locate,
   context: ScriptContext = {},
-): ShellTextFindings => textFindings(scriptStepFindings(text, locate, context), text);
+): ShellTextFindings =>
+  textFindings(heldPathFindings(scriptStepFindings(text, locate, context), text), text);

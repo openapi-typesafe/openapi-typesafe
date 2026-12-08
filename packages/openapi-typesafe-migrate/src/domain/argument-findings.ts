@@ -39,7 +39,26 @@ export interface Finding {
   readonly blockerSpan?: WordSpan;
   /** Why the blocking word may hold old flags, when it is a value the tool cannot see. */
   readonly blockerValue?: UnseenValue;
+  /** Where the finding is for a variable that holds a command (shell-policy/held-path-uses.ts). */
+  readonly held?: HeldProgram;
 }
+
+/**
+ * A finding's part in a variable that holds a command: in its `value` (a rename of the program,
+ * a flag), after a `use` of it as the program (a flag), or a use that runs it after a PATH change
+ * (`path-use`), which keeps every rename of the value and its uses.
+ */
+export type HeldProgram =
+  | { readonly role: "value" | "use"; readonly name: string }
+  | {
+      readonly role: "path-use";
+      readonly name: string;
+      readonly searchPath: "wrapper" | "open";
+      /** The use as the step names it: its word and place (`$GEN` at gen.sh:3). */
+      readonly use: string;
+      /** Where the file writes the values of the variable, where its reader knows them. */
+      readonly valueSpans?: readonly WordSpan[] | undefined;
+    };
 
 /**
  * A change without the variable whose value holds its command: two readings of one place, one

@@ -222,7 +222,10 @@ function dockerfileReads(
   ].map(({ script, instruction, shell }) => ({ script, shell, place: placeOf(instruction) }));
   const ordered = commands.sort((a, b) => (a.place?.order ?? 0) - (b.place?.order ?? 0));
   return [
-    ...variables.map(({ value }) => ({ script: placedScript(text, value, "whole") })),
+    ...variables.map(({ name, value }) => ({
+      script: placedScript(text, value, "whole"),
+      holds: name,
+    })),
     ...ordered.map(({ script, shell, place }) => ({ script, ...shell, ...runPlace(place) })),
   ].map((read) => ({ ...read, variables: known }));
 }

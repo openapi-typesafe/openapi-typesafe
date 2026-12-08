@@ -157,7 +157,8 @@ export function makeWordVariables(reading: MakeReading): MakeWordVariables {
       const chains = lookupAt(reading, offset)(name);
       const isOpen = chains.some(isOpenChain);
       const isSetOutside = chains.some(isSetOutsideChain);
-      return { written, value, reader: PARSED_COMMAND_READER, isOpen, isSetOutside };
+      const valueSpans = chains.flatMap((chain) => chainRanges(reading, chain) ?? []);
+      return { written, value, reader: PARSED_COMMAND_READER, isOpen, isSetOutside, valueSpans };
     },
     valueAt: (written, offset) => {
       const name = referencedName(written);

@@ -5,6 +5,7 @@ import {
   sourcedCandidates,
   sourcedPathWords,
 } from "../domain/shell-policy/source-paths.js";
+import { definesFunction } from "../domain/shell-policy/sourced-functions.js";
 import {
   MAX_SOURCE_DEPTH,
   type SourcedRead,
@@ -14,6 +15,7 @@ import {
 import type { ShellWord } from "../domain/shell-word-parts.js";
 import { isPending, isUnknown, type ReadContext, readRound } from "./makefile-read-context.js";
 import { isShellScriptPath } from "./project-file-names.js";
+import { type SourcingGraph, sourcedFunctionCallers } from "./sourced-function-callers.js";
 
 /**
  * The files that the project's shell scripts source (`. ./.env`), read before any file is
@@ -71,6 +73,8 @@ class SourcedLevels {
   private readonly words = new Map<string, readonly ShellWord[]>();
   private readonly seen = new Set<string>();
   private readonly context: ReadContext;
+  /** The files whose sources may name each file. */
+  readonly sourcers = new Map<string, Set<string>>();
 
   constructor(context: ReadContext) {
     this.context = context;
@@ -81,7 +85,11 @@ class SourcedLevels {
     const fresh: SourcingFile[] = [];
     for (const { path, folders } of level) {
       for (const word of this.wordsOf(path)) {
-        fresh.push(...this.unseen(sourcedCandidates(word, folders) ?? [], folders));
+        const candidates = sourcedCandidates(word, folders) ?? [];
+        for (const candidate of candidates) {
+          this.sourcers.set(candidate, (this.sourcers.get(candidate) ?? new Set()).add(path));
+        }
+        fresh.push(...this.unseen(candidates, folders));
       }
     }
     return fresh;
@@ -109,8 +117,11 @@ class SourcedLevels {
  * reads them; each file with its folders is read for its sources once, so a cycle ends. Gives
  * the listed files that are sourced.
  */
-async function readSourcedFiles(scripts: readonly string[], context: ReadContext) {
-  const levels = new SourcedLevels(context);
+async function readSourcedFiles(
+  scripts: readonly string[],
+  context: ReadContext,
+  levels: SourcedLevels,
+) {
   const sourced = new Set<string>();
   let level: SourcingFile[] = scripts.map((path) => ({ path, folders: runFolders(path) }));
   for (let depth = 0; depth <= MAX_SOURCE_DEPTH && level.length > 0; depth += 1) {
@@ -143,12 +154,98 @@ export async function planSourcedScripts(
 ): Promise<ProjectSourcedScripts> {
   const scripts = paths.filter(isShellScriptPath);
   await readPaths(scripts, context);
-  const sourcedFiles = await readSourcedFiles(scripts, context);
+  const levels = new SourcedLevels(context);
+  const sourcedFiles = await readSourcedFiles(scripts, context, levels);
   const shared = new SourcedScripts((path) => readOf(path, context));
   const programs = programFolders(context.project);
+  const plainSite = (path: string) => ({ scripts: shared, folders: runFolders(path), programs });
+  const graph = await sourcingGraph(sourcedFiles, levels, context);
+  const callers = sourcedFunctionCallers(sourcedFiles, graph, plainSite);
   return {
-    siteOf: (path) => ({ scripts: shared, folders: runFolders(path), programs }),
+    siteOf: (path) => {
+      const known = callers.get(path);
+      return known === undefined ? plainSite(path) : { ...plainSite(path), callers: known };
+    },
     sourcedFiles,
     programs,
   };
+}
+
+/**
+ * What the plan read of which file sources which; every listed file is read to find the files
+ * that name a sourced file only where a sourced file defines a function, which needs them.
+ */
+async function sourcingGraph(
+  sourced: ReadonlySet<string>,
+  levels: SourcedLevels,
+  context: ReadContext,
+): Promise<SourcingGraph> {
+  const isNeeded = [...sourced].some((path) => definesFunction(context.texts.get(path) ?? ""));
+  if (isNeeded) {
+    await readPaths([...context.project], context);
+  }
+  const { texts } = context;
+  let index: SegmentIndex | undefined;
+  return {
+    texts,
+    sourcersOf: (path) => levels.sourcers.get(path) ?? new Set(),
+    namingFiles: (segment) => {
+      index ??= segmentIndex([...context.project], texts);
+      return index.namingFiles(segment);
+    },
+  };
+}
+
+/** The files that name each path segment, found in one pass over the project's texts. */
+interface SegmentIndex {
+  readonly namingFiles: (segment: string) => readonly string[];
+}
+
+/**
+ * The project's files by the whole names they hold, so a segment's files cost one lookup, not
+ * a pass over every text per sourced file. A file the plan could not read may name any segment.
+ */
+function segmentIndex(files: readonly string[], texts: ReadonlyMap<string, string>): SegmentIndex {
+  const unread = files.filter((file) => !texts.has(file));
+  const byName = new Map<string, string[]>();
+  for (const file of files) {
+    for (const name of new Set(texts.get(file)?.match(NAME_RUN_RE) ?? [])) {
+      const known = byName.get(name);
+      if (known === undefined) {
+        byName.set(name, [file]);
+      } else {
+        known.push(file);
+      }
+    }
+  }
+  const scan = (segment: string) =>
+    files.filter((file) => namesSegment(texts.get(file) ?? "", segment));
+  return {
+    // One unread file is enough to leave the callers unknown (sourced-function-callers.ts).
+    namingFiles: (segment) =>
+      unread.length > 0
+        ? unread
+        : WHOLE_NAME_RE.test(segment)
+          ? (byName.get(segment) ?? [])
+          : scan(segment),
+  };
+}
+
+/** The characters of a file name, which a name that only ends with a segment has before it. */
+const NAME_CHARACTER_RE = /[A-Za-z0-9._-]/;
+/** The whole names of a text: runs of the characters of a file name. */
+const NAME_RUN_RE = /[A-Za-z0-9._-]+/g;
+/** A segment of only those characters, which the index finds as one whole name. */
+const WHOLE_NAME_RE = /^[A-Za-z0-9._-]+$/;
+
+/** Whether a text names a path segment whole: `lib.sh` names `b.sh` nowhere. */
+function namesSegment(text: string, segment: string): boolean {
+  for (let at = text.indexOf(segment); at >= 0; at = text.indexOf(segment, at + 1)) {
+    const before = at === 0 ? "" : (text[at - 1] as string);
+    const after = text[at + segment.length] ?? "";
+    if (!NAME_CHARACTER_RE.test(before) && !NAME_CHARACTER_RE.test(after)) {
+      return true;
+    }
+  }
+  return false;
 }

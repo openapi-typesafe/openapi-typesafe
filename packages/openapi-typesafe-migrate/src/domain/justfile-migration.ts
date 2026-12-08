@@ -3,10 +3,10 @@ import { type CommandMigration, textFindings } from "./command-migration.js";
 import type { FileVariables } from "./file-variables.js";
 import {
   appendedLiteralsOf,
-  commandLiterals,
   concatenationOperands,
   concatenationText,
   firstOperandDefinition,
+  heldLiterals,
   isFirstPartProgram,
   type JustOperand,
   stringRunsGenerator,
@@ -258,11 +258,8 @@ function justReads(text: string, reads: JustReads): EmbeddedRead[] {
   const shellBodies = shellScriptBodies(text, headers);
   const scripts = justScripts(text, { skipped, shellBodies, holes });
   const recipeLiterals = scripts.length === 0 ? [] : interpolatedLiterals(text, skipped);
-  const literals = [
-    ...commandLiterals(assignments),
-    ...defaults.flatMap((found) => found.literals),
-    ...recipeLiterals,
-  ];
+  const others = [...defaults.flatMap((found) => found.literals), ...recipeLiterals];
+  const literals = heldLiterals(assignments, others);
   const appended = appendedLiteralsOf(assignments, programs).map(({ literal, program }) => ({
     script: literalScript(text, literal),
     variables,
@@ -277,7 +274,12 @@ function justReads(text: string, reads: JustReads): EmbeddedRead[] {
       variables,
       ...lineShell(read.script),
     })),
-    ...literals.map((literal) => ({ script: literalScript(text, literal), variables, ...shell })),
+    ...literals.map(({ literal, holds }) => ({
+      script: literalScript(text, literal),
+      variables,
+      holds,
+      ...shell,
+    })),
     ...appended,
   ];
 }

@@ -8,6 +8,7 @@ import type { MakeText } from "./make-scripts/make-text.js";
 import { makeScriptFindings } from "./make-variant-findings.js";
 import type { WordRename } from "./migration-findings.js";
 import type { EmbeddedRead } from "./shell-policy/embedded-findings.js";
+import { heldPathFindings } from "./shell-policy/held-path-uses.js";
 import { freshFindings } from "./shell-policy/written-findings.js";
 import type { ShellCommand } from "./shell-word-parts.js";
 import type { TextEdit } from "./text-edits.js";
@@ -53,11 +54,12 @@ export function readFindings(joined: ReadSources, read: number, locate: Locate):
   const alone = makeScriptFindings(text, words, locate);
   const edits = decided.filter(({ edit }) => edit !== undefined);
   const steps = alone.filter(({ edit }) => edit === undefined);
-  return [
+  const found = [
     ...decided,
     ...alone.filter(({ edit }) => edit !== undefined),
     ...freshFindings(edits, steps),
   ];
+  return heldPathFindings(found, text);
 }
 
 /** Where an offset of the joined text is: the file of its read and the line there. */

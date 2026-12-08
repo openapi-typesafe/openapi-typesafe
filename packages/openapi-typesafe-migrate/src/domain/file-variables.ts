@@ -4,6 +4,7 @@ import { packageReference } from "./old-package-words.js";
 import { GENERATOR_COMMAND } from "./package-names.js";
 import { programPath } from "./program-paths.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
+import type { Span } from "./source/span.js";
 import type { VariableProgram } from "./variable-programs.js";
 
 /**
@@ -67,6 +68,11 @@ export interface VariableReference {
   readonly isOpen?: boolean;
   /** Whether make may take the value from its command line or the environment (`?=`). */
   readonly isSetOutside?: boolean;
+  /**
+   * Where the file writes the values that may reach the word, where the reader knows them (a
+   * Makefile's assignments), so a rule that keeps a value whole finds its renames there.
+   */
+  readonly valueSpans?: readonly Span[];
 }
 
 /**

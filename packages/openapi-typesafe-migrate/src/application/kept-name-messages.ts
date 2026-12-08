@@ -27,12 +27,19 @@ const UNSEEN_RENAME_NOTE =
 const HELD_FLAG_EXAMPLE = " (such as -it to --immutable)";
 const SEARCH_PATH_NOTES: Readonly<Record<SearchPathChange, string>> = {
   wrapper:
-    "was kept: a PATH change before it adds a project folder that holds a file of this name, " +
-    "so the shell runs that file, not the package: migrate the file and the command together",
+    "adds a project folder that holds a file of this name, so the shell runs that file, not " +
+    "the package: migrate the file and the command together",
   open:
-    "was kept: a PATH change before it adds a folder the tool cannot read, which may hold a " +
-    "file of this name that the shell runs instead of the package: check it and migrate by hand",
+    "adds a folder the tool cannot read, which may hold a file of this name that the shell " +
+    "runs instead of the package: check it and migrate by hand",
 };
+
+/** Why a name was kept for a PATH change: before it, or before a use of its variable. */
+const searchPathNote = (searchPath: SearchPathChange, pathUse: string | undefined): string =>
+  pathUse === undefined
+    ? `was kept: a PATH change before it ${SEARCH_PATH_NOTES[searchPath]}`
+    : `was kept, with the flags of its uses: its variable runs as ${pathUse} after a PATH ` +
+      `change that ${SEARCH_PATH_NOTES[searchPath]}`;
 
 /** Why an old name was kept, and the flags kept with it. */
 export function oldNameNote(step: {
@@ -40,9 +47,10 @@ export function oldNameNote(step: {
   blockedBy?: string;
   blockerValue?: UnseenValue;
   searchPath?: SearchPathChange;
+  pathUse?: string;
 }): string {
   if (step.searchPath !== undefined) {
-    return SEARCH_PATH_NOTES[step.searchPath];
+    return searchPathNote(step.searchPath, step.pathUse);
   }
   if (step.blockedBy === undefined) {
     return `${OLD_NAME_IN_COMMAND_NOTE}${keptFlagsNote(step)}`;

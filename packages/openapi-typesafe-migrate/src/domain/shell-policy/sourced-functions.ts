@@ -1,6 +1,7 @@
 import { placedAssignments } from "../appended-assignments.js";
 import { commandRoles } from "../command-roles.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
+import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import type { LeftName } from "./prior-names.js";
 import { changesFolder } from "./source-paths.js";
 import { commandEvents, type VariableEvent } from "./variable-events.js";
@@ -151,6 +152,10 @@ class FunctionReading {
 }
 
 const PENDING = "pending";
+
+/** Whether a shell text defines a function. */
+export const definesFunction = (text: string): boolean =>
+  findInvocations(text).invocations.some(({ functionName }) => functionName !== undefined);
 
 /** The functions a parsed file defines, each with what a call of it leaves. */
 export const sourcedFunctions = (found: FoundInvocations, sourced: FunctionTable): FunctionTable =>

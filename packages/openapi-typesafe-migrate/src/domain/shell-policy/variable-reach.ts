@@ -62,6 +62,7 @@ type ReachRead = Pick<FoundInvocations, "invocations" | "loopVariables" | "holeS
  */
 
 const OUTSIDE: readonly number[] = [OUTSIDE_VALUE];
+const NOT_CALLED = (): boolean => false;
 const SCRIPT_START = 0;
 
 /** The events of all commands in the order of the text, with the calls resolved. */
@@ -118,15 +119,18 @@ class VariableReach {
   private readonly owners: ReadonlyMap<Owner, ScriptIndex>;
   private readonly scopeAt: (offset: number) => CommandScope | undefined;
   private readonly calls: ReadonlyMap<string, readonly number[]>;
+  /** Whether the project's scripts call a function from outside the text, as known callers. */
+  private readonly isCalledOutside: (name: string) => boolean;
 
   constructor(
     events: readonly ResolvedEvent[],
     scopeAt: (offset: number) => CommandScope | undefined,
-    calls: Map<string, number[]>,
+    calls: { readonly own: readonly CallEvent[]; readonly sourced: SourceReading | undefined },
   ) {
     this.owners = indexed(events, this.ownerOf);
     this.scopeAt = scopeAt;
-    this.calls = calls;
+    this.calls = callOffsets(calls.own);
+    this.isCalledOutside = calls.sourced?.isCalledOutside ?? NOT_CALLED;
   }
 
   /** What the body that holds a use's scope says of a name, read in the use's shell. */
@@ -194,7 +198,9 @@ class VariableReach {
     }
     this.atCalls.set(key, PENDING);
     const calls = this.calls.get(body.name) ?? NO_OFFSETS;
-    let values: number[] | undefined = calls.length === 0 ? undefined : [];
+    // Known callers outside the text give their values at the body's start; else the outside.
+    const outside = this.isCalledOutside(body.name) ? [...OUTSIDE] : undefined;
+    let values: number[] | undefined = calls.length === 0 ? outside : [...(outside ?? [])];
     for (const call of calls) {
       const isOwn = call >= body.span.start && call < body.span.end;
       const reached = this.walk(name, call, isOwn ? body : undefined);
@@ -227,7 +233,7 @@ function callOffsets(calls: readonly CallEvent[]): Map<string, number[]> {
 export function variableReach(read: ReachRead, sourced?: SourceReading): ReachingSets {
   const { events, calls } = scriptEvents(read, sourced);
   const scopes = wordScopes(read.invocations, read.holeScopes);
-  const reach = new VariableReach(events, scopes, callOffsets(calls));
+  const reach = new VariableReach(events, scopes, { own: calls, sourced });
   return (name, offset) => reach.reach(name, offset);
 }
 
@@ -279,6 +285,6 @@ export function endReach(read: ReachRead, sourced: SourceReading): EndReach | un
   }
   const scopes = wordScopes(read.invocations, read.holeScopes);
   const scopeAt = (offset: number) => (offset === SCRIPT_END ? root : scopes(offset));
-  const reach = new VariableReach(events, scopeAt, callOffsets(calls));
+  const reach = new VariableReach(events, scopeAt, { own: calls, sourced });
   return { names: namesOf(events), reach: (name, offset) => reach.reach(name, offset) };
 }

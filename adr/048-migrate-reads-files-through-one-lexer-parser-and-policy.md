@@ -816,8 +816,16 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   sets, as the function-call rule reads them (`sourced-functions.ts`), so a call in the script
   after the source applies them; a body that sets a name with a value the tool cannot read,
   reads it, changes the folder, sources a file or calls itself makes the call open. A `local`
-  name stays in the body. A function's own body is still read with unknown callers, so a body
-  in the sourced file that uses a flag a caller sets stays a step.
+  name stays in the body. A function's own body sees what its callers leave at their calls
+  (ninth round, `sourced-function-callers.ts`): the callers are known when every file of the
+  project that names the sourced file (or a file in its chain of sourcers) by its last path
+  segment is a script the plan reads and sources it. Each caller's calls of the function then
+  give a value per name: a known text, the run's own value (no set before the call), or open
+  (a prefix assignment, an unread value); the body is read with the join of them all
+  (`function-caller-events.ts`), and the run's PATH where a caller gives none. A program word
+  the tool cannot read (`eval gen`, `$CMD`), another word naming the function, or a file it
+  does not read that names the sourced file make the callers unknown: the body is read as
+  before, with open values, and a flag a caller sets stays a step.
 - **Shells that CI values share (seventh review):** the items of a GitLab job's
   `before_script` and `script` run in one shell, and `after_script` in another
   (`gitlab-job-shells.ts`). Each item is read on its own, with what the items before it leave at
@@ -850,9 +858,17 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   wrong rename); a prefix of another command does not. A set whose value expands the name
   itself (`PATH=./bin:$PATH`, `FLAGS="$FLAGS -x"`) keeps the value before it, as an append
   does (`variable-events.ts`), so the folders that earlier texts, sourced files and CI items
-  added still reach the use. The rule reads a name written as the program; a name a variable
-  holds (`GEN=openapi-typescript`, `$GEN …`) is renamed where it is set, by the variable rules,
-  which do not read PATH.
+  added still reach the use. A name a variable holds (`GEN=openapi-typescript`, `$GEN …`)
+  runs where the variable is used as the program, so the rule reads the PATH at each use
+  (ninth round, `held-path-uses.ts`). If any use runs after a PATH change that leads to a
+  wrapper or a folder the tool cannot read, the definition is not renamed: its value and every
+  use keep their names and flags, and one step at the value names the use (`$GEN at
+  gen.sh:3`). The decision is atomic across the definition and its uses, as a rename in a
+  value is: each reading tags what it finds with the variable (`Finding.held`), and one pass
+  over the file's findings keeps or drops them together. Every format that sets a variable
+  takes part: shell sets, YAML `env`/`variables`, Dockerfile `ENV`/`ARG`, just assignments and
+  make values (linked by the spans of the value, as make pastes it at the use). A value's own
+  PATH step still blocks its name (an over-approximation: a step, never a wrong rename).
 - **A rename inside a variable's value:** a rename in a command that a variable holds
   (`GEN_CMD="npx openapi-typescript …"` in a `.env` migrated as a script) rewrites that value's
   text; the report says so (`… (value of GEN_CMD rewritten)`), as nothing may run the value.

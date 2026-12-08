@@ -139,6 +139,29 @@ export function commandLiterals(values: readonly ConcatenatedValue[]): JustLiter
   return values.flatMap(({ literals }) => literals).filter((found) => !appended.has(found));
 }
 
+/** A literal read as commands, with the variable whose value it is, if any. */
+export interface HeldLiteral {
+  readonly literal: JustLiteral;
+  readonly holds?: string;
+}
+
+/**
+ * The literals read as commands: those of the values, each with its variable, as the command
+ * runs where the variable is used (shell-policy/held-path-uses.ts), then `others`.
+ */
+export function heldLiterals(
+  values: readonly ConcatenatedValue[],
+  others: readonly JustLiteral[],
+): HeldLiteral[] {
+  const commands = new Set(commandLiterals(values));
+  const held = values.flatMap(({ name, literals }) =>
+    literals
+      .filter((literal) => commands.has(literal))
+      .map((literal) => ({ literal, holds: name })),
+  );
+  return [...held, ...others.map((literal) => ({ literal }))];
+}
+
 /** A string that a concatenation appends to a value: its words are arguments of `program`. */
 export interface AppendedLiteral {
   readonly literal: JustLiteral;

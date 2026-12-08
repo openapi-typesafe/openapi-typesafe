@@ -14,6 +14,7 @@ import {
 } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import type { WordSpan } from "../word-places.js";
+import { heldPathFindings } from "./held-path-uses.js";
 import { piecedFinding, placedWordSpan } from "./placed-word-spans.js";
 import { scriptReading } from "./script-findings.js";
 import type { ProgramFolders } from "./search-path.js";
@@ -63,6 +64,8 @@ export interface EmbeddedRead {
   readonly prior?: PriorShell;
   /** The project's files the shell may run for the generator's name (search-path.ts). */
   readonly programs?: ProgramFolders | undefined;
+  /** The variable whose value the script is (held-path-uses.ts). */
+  readonly holds?: string | undefined;
 }
 
 /** A copy of files from the file system named `from` into the one named `to`. */
@@ -292,5 +295,5 @@ export function embeddedFindings(
     later.add(reading.runFiles, read.workingDirectory);
     found[at] = reading.findings;
   }
-  return found.flat();
+  return heldPathFindings(found.flat(), source);
 }

@@ -90,6 +90,8 @@ export type SourcedEvents = (invocation: Invocation) => VariableEvent[] | undefi
 export interface SourceReading {
   readonly eventsAt: SourcedEvents;
   readonly startEvents: readonly VariableEvent[];
+  /** Whether the project's scripts call a function of the text (function-caller-events.ts). */
+  readonly isCalledOutside?: (functionName: string) => boolean;
 }
 
 const NO_SOURCED_EVENTS: SourcedEvents = () => undefined;

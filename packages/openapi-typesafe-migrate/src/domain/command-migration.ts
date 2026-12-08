@@ -75,7 +75,12 @@ export interface ShellTextFindings {
 function uniqueFindings(found: readonly Finding[]): Finding[] {
   const kept = new Map<string, Finding>();
   for (const finding of found) {
-    const key = JSON.stringify({ ...finding, change: withoutValue(finding.change) });
+    // Which variable a reading saw the finding in (`held`) is no part of what it changes.
+    const key = JSON.stringify({
+      ...finding,
+      held: undefined,
+      change: withoutValue(finding.change),
+    });
     const known = kept.get(key);
     if (known === undefined || (!hasValue(known) && hasValue(finding))) {
       kept.set(key, finding);

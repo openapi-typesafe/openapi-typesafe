@@ -89,7 +89,8 @@ export type Change =
 
 /**
  * An old package name the tool does not migrate: in a command (`keptFlags`: the old flags kept
- * with it; `searchPath`: a PATH change before it, search-path.ts), or in an ignored file.
+ * with it; `searchPath`: a PATH change before it or before `pathUse`, where a variable that
+ * holds it runs, search-path.ts), or in an ignored file.
  */
 type OldNameStepKind = "old-name-in-command" | "ignored-file-names-package";
 
@@ -167,6 +168,8 @@ export type ManualStep =
       /** Why `blockedBy` may hold old flags, when it is a value the tool cannot see. */
       readonly blockerValue?: UnseenValue;
       readonly searchPath?: "wrapper" | "open";
+      /** Where a variable whose value the step keeps runs it after that PATH change. */
+      readonly pathUse?: string;
     }
   /** An old flag of the generator whose characters quotes split where it is written. */
   | {

@@ -230,8 +230,48 @@ function searchPathChange(
   index: number,
   context: PathContext & { variables: FileVariables },
 ): SearchPathChange | undefined {
+  return words[index]?.value === GENERATOR_COMMAND
+    ? pathChangeAt(words, index, context)
+    : undefined;
+}
+
+/**
+ * What a PATH change does where a variable that holds the bare generator name runs as the
+ * program (`GEN=openapi-typescript`, then `$GEN …`): the value runs there, so the rule reads the
+ * PATH of the use, not of the set (held-path-uses.ts).
+ */
+export function heldPathChange(
+  words: ShellCommand,
+  index: number,
+  context: PathContext & { variables: FileVariables },
+): SearchPathChange | undefined {
   const program = words[index];
-  if (program?.value !== GENERATOR_COMMAND || !isBareProgram(words, index)) {
+  const reference = program === undefined ? undefined : context.variables.referenceAt(program);
+  return reference !== undefined && holdsBareGenerator(reference)
+    ? pathChangeAt(words, index, context)
+    : undefined;
+}
+
+/** Whether a variable's value runs the generator by its bare name, found through PATH. */
+function holdsBareGenerator({ reader, value }: VariableReference): boolean {
+  const [command] = reader.commands(value);
+  const index = command === undefined ? undefined : commandRoles(command).program;
+  return (
+    command !== undefined &&
+    index !== undefined &&
+    command[index]?.value === GENERATOR_COMMAND &&
+    isBareProgram(command, index)
+  );
+}
+
+/** What a PATH change does to the program at `index`, which the shell finds through PATH. */
+function pathChangeAt(
+  words: ShellCommand,
+  index: number,
+  context: PathContext & { variables: FileVariables },
+): SearchPathChange | undefined {
+  const program = words[index];
+  if (program === undefined || !isBareProgram(words, index)) {
     return undefined;
   }
   const reference = referencedPath(program, context.variables);
