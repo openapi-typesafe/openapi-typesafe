@@ -1,4 +1,4 @@
-import { shellAppends } from "../appended-assignments.js";
+import { outsideAppended, shellAppends } from "../appended-assignments.js";
 import {
   type AppendedValue,
   type Finding,
@@ -212,22 +212,13 @@ export interface ScriptReading {
   readonly runFiles: readonly string[];
 }
 
-/** The first command as text appended to a value of the file, when the context says so. */
-function outsideAppended(invocations: readonly Invocation[], context: ScriptContext) {
-  const [first] = invocations;
-  const { appendedTo } = context;
-  return first === undefined || appendedTo === undefined
-    ? []
-    : [{ words: first.words, program: appendedTo }];
-}
-
 /** The findings of the commands of a text, with the variables they set. */
 function commandFindings(read: ReadCommands, locate: Locate, context: ScriptContext): Finding[] {
   const { invocations } = read;
   const commands = invocations.map((invocation) => invocation.words);
   const variables = textVariables(read, context);
   const shell = shellAppends(commands, variables, PARSED_COMMAND_READER);
-  const outside = outsideAppended(invocations, context);
+  const outside = outsideAppended(commands, context.appendedTo);
   const kept = new Set(shell.commands.filter((words) => words !== outside[0]?.words));
   const appended = [...outside, ...shell.appended].flatMap((value) =>
     appendedFlagFindings(value, locate, variables),
@@ -237,14 +228,19 @@ function commandFindings(read: ReadCommands, locate: Locate, context: ScriptCont
   const path = pathContext(context, invocations);
   const isBraceShell = context.isBraceShell !== false;
   // The command of appended text has no program of its own: only its words are decided.
-  return [
-    ...aliasFindings(invocations, runsGenerator, locate),
-    ...callerFindings(invocations, generatorIndex, locate),
-    ...invocations.flatMap((invocation) =>
+  const own = new Map(
+    invocations.map((invocation) => [
+      invocation,
       kept.has(invocation.words)
         ? invocationFindings(invocation, { locate, variables, isWrittenAsIs, path, isBraceShell })
         : otherWordFindings(invocation, flags, locate),
-    ),
+    ]),
+  );
+  const runFlags = context.sourced?.runFlags;
+  return [
+    ...aliasFindings(invocations, runsGenerator, locate),
+    ...callerFindings({ invocations, locate, runFlags, findings: own }, generatorIndex),
+    ...[...own.values()].flat(),
     ...appended,
   ];
 }

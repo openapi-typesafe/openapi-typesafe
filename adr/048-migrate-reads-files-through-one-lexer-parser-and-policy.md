@@ -1123,7 +1123,8 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   `eval` and computed targets are unknown), and turbo tasks by the `dependsOn` of
   `turbo.json`. A remote action (`uses: acme/x@v1`) may write `$GITHUB_ENV`, so the values
   after it are open; `actions/checkout` does not. A sourced file whose sources form a cycle is
-  read to a fixed point of its effect (`sourced-cycles.ts`, 8 rounds, past them open), and a
+  read to a fixed point of its effect (`sourced-cycles.ts`; the 8-round bound of then is gone
+  since the sixteenth review), and a
   `return` at file scope ends what the file sets on that path (`sourced-returns.ts`).
 - **Work (fifteenth review):** the texts of any name keep the first text of each class, with
   the program word and whether it names the old package in the class (`byClass`), so a GitLab
@@ -1131,6 +1132,55 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   items before). Make lookups are shared by place (`lookupKeyAt`), so the known texts and the
   program walks of a chain are read once for all the recipe lines that see the same values
   (35 s at 2,000 lines of a 2,000-deep chain before). Each has a growth case.
+- **CI values and goals (sixteenth review):** `${{ env.FLAGS }}` reads what earlier steps wrote
+  to `$GITHUB_ENV` (a prior step, a `make` step, a remote action) exactly as `$FLAGS` does, and
+  a step's own `env:` wins over such a write. A computed `make` goal (`make $TARGET`, `make
+  $(echo env)`, `make ${{ inputs.target }}`) is a call the tool does not read; `.DEFAULT_GOAL`
+  counts only when its value is plain text. `turbo --filter=api` runs the tasks of the named
+  packages only (`turbo-filters.ts`; paths, globs, `...` walks and git ranges stay every
+  package). The official actions (`actions/setup-*`, `cache`, `checkout`, `upload-artifact`,
+  `download-artifact`, `pnpm/action-setup` and the like) have a table of the names each writes,
+  read from their sources (`github-official-actions.ts`, a link per entry); every other remote
+  action still opens every name.
+- **Make readings (sixteenth review):** a use in a Makefile is decided over every reading that
+  reaches its line: `ifdef` branches, target-specific and pattern values (`make-use-words.ts`,
+  one paster per reading). A reference whose values differ by branch, one of them shell syntax,
+  is a step at the use (`conditional-value`). A flag is renamed in a shared value only where
+  every read of that value makes the same edit; else each read keeps it and gets a step
+  (`shared-value`), so `--immutable` never reaches another program through a shared value.
+  `$(if COND,…)` whose condition is plain text gives the argument make picks, and only `if` is
+  decided so: `or`, `and` and `strip` still give each argument or nothing.
+- **Callers and parameters (sixteenth review):** a function has parameters of its own: its
+  `set --` and `shift` decide its `"$@"` (`positional-sets.ts`). A function's callers in the
+  script (also through `f() { g "$@"; }`) that give it only literal words, where each function of
+  the chain reads its parameters in that one command, get their old flags renamed with the
+  generator's name (`script-function-callers.ts`), in the same atomic decision. Every other step
+  of `$1` or `"$@"` names the old flags the tool sees: past a `shift` or a `set` in a branch,
+  those of the earlier sets and of the callers, and for a script the flags its runs in the
+  project pass after its path (`sh gen.sh -it` in package.json, a recipe or a CI step,
+  `script-run-callers.ts`). These runs are not renamed: anyone may run the script with other
+  words.
+- **Sourced programs (sixteenth review):** a program a sourced file sets (`lib.sh`
+  `CMD="npx openapi-typescript"`, then `$CMD a.yaml -it` in `gen.sh`) is decided with the flags
+  at the use, as one the script sets itself (`sourced-programs.ts`): every value runs the
+  generator, so the flags are renamed with the value; some may run another program, so a step
+  names them. A script that sources, up its chain, a file that names the old package is read
+  even when it names none itself (`namingSourcers`); other sourced files are not read for it.
+- **Exact forms for the caps (sixteenth review):** a cycle of sourced files is read by a
+  worklist to its fixed point (`sourced-cycles.ts`): a file is read again only when a file it
+  sources changes, and a file whose summary changes more times than the cycle has files makes
+  the cycle open (a step); `MAX_CYCLE_ROUNDS` is gone. A file that returns and sources another is
+  read without layers, so a `return` guard no longer opens a cycle. Three caps stay, each only a
+  step: `MAX_VALUE_CHOICES` (64 texts of one make value) and `MAX_CHOICE_DEPTH` (16 nested
+  function calls) make the value open, and `MAX_CALL_DEPTH` (16 nested `$(call …)`) reports the
+  call unread. No exact form exists for them: the choices of a value grow as the product of its
+  calls, so a bound is the only way to keep the read linear; past it nothing is renamed.
+- **Work (sixteenth review):** a make step or a turbo step of a workflow reads the Makefile's
+  parse and target map once per file, and the recipes reached from a target once per (file,
+  target), by a walk with a memo per target; turbo tasks are memoized per (`turbo.json`, task).
+  Growth cases cover many make steps, many default goals and long turbo dependencies.
+- **Reports (sixteenth review):** the Skipped text no longer says "flags kept" where flags were
+  renamed.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

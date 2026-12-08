@@ -139,6 +139,7 @@ export interface RecipePrefixState {
  *   nests too deep, pastes itself, or makes the line too long; the line is read with the
  *   reference as one word.
  * - `conditional-value`: a value of shell syntax whose conditional branches disagree here.
+ * - `shared-value`: value text that recipes read with different programs (target values).
  */
 export type UncertainCause =
   | "rejected-line"
@@ -147,7 +148,8 @@ export type UncertainCause =
   | "unknown-prefix"
   | "deep-eval"
   | "deep-paste"
-  | "conditional-value";
+  | "conditional-value"
+  | "shared-value";
 
 /**
  * Make text whose role the tool does not know: an uncertain line, with the recipe prefix make

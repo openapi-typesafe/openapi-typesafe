@@ -1,3 +1,5 @@
+import type { UncertainCause } from "../make-line-types.js";
+import type { UseReading } from "../make-use-words.js";
 import type { MakeWordVariables } from "../make-variables.js";
 import type { EmbeddedScript, Hole, StubFlow } from "../source/embedded-script.js";
 import { type SourceMap, sourceOffset } from "../source/source-map.js";
@@ -32,6 +34,16 @@ import type { SharedPipelines, UseStub } from "./shared-lists.js";
  * a file with many such uses linear: at most this much per use.
  */
 export const MAX_PASTED_TEXT = 64 * 1024;
+const CONDITIONAL_CAUSE = "conditional-value";
+
+/**
+ * A reference that is not pasted, at its joined offset: past the bounds of one use, or with a
+ * value per branch of a conditional nested in what it pastes (paste-sizes.ts `isBranched`).
+ */
+export interface UnpastedReference {
+  readonly offset: number;
+  readonly cause: Extract<UncertainCause, "deep-paste" | "conditional-value">;
+}
 
 /** What pastes values: the joined text, its make text and its variables. */
 export interface ValuePaster {
@@ -41,8 +53,17 @@ export interface ValuePaster {
   readonly sizes: PasteSizes;
   /** Each value read as a node, by its ranges; `OPEN` while it is read (a value in itself). */
   readonly nodes: Map<string, ValueNode | typeof OPEN>;
-  /** The joined offsets of the references not pasted for their size or a cycle (above). */
-  readonly unpasted: number[];
+  /** The references not pasted (above), shared by the pasters of all uses. */
+  readonly unpasted: UnpastedReference[];
+  /** The paster of a script at a joined offset: of the values make reads there (make-use-words). */
+  readonly at: (offset: number) => ValuePaster;
+}
+
+/** Names a reference as not pasted, once. */
+export function markUnpasted(paster: ValuePaster, unpasted: UnpastedReference): void {
+  if (!paster.unpasted.some(({ offset }) => offset === unpasted.offset)) {
+    paster.unpasted.push(unpasted);
+  }
 }
 
 /** A node with pipelines that its uses share. */
@@ -77,13 +98,29 @@ export interface ValueNode {
 }
 
 /** What pastes the values of the joined text whose make text is `make`. */
-export const valuePaster = (make: MakeText, words: MakeWordVariables): ValuePaster => ({
-  make,
-  words,
-  sizes: new PasteSizes(make, words),
-  nodes: new Map(),
-  unpasted: [],
-});
+export function valuePaster(
+  make: MakeText,
+  words: MakeWordVariables,
+  readingAt?: (offset: number) => UseReading,
+): ValuePaster {
+  const unpasted: UnpastedReference[] = [];
+  const byKey = new Map<string, ValuePaster>();
+  const pasterOf = (own: MakeWordVariables): ValuePaster => {
+    const sizes = new PasteSizes(make, own);
+    return { make, words: own, sizes, nodes: new Map(), unpasted, at };
+  };
+  const root = pasterOf(words);
+  function at(offset: number): ValuePaster {
+    const reading = readingAt?.(offset);
+    if (reading === undefined) {
+      return root;
+    }
+    const known = byKey.get(reading.key) ?? pasterOf(reading.words);
+    byKey.set(reading.key, known);
+    return known;
+  }
+  return root;
+}
 
 /** Whether a value writes shell syntax, itself or through what it pastes (above). */
 const isPastedSyntax = (paster: ValuePaster, ranges: readonly Span[]): boolean =>
@@ -101,6 +138,10 @@ export function scriptChoices(paster: ValuePaster, script: EmbeddedScript): Hole
     const written = script.text.slice(hole.span.start, hole.span.end);
     const offset = sourceOffset(script.map, hole.span.start);
     const values = paster.words.valuesAt(written, offset);
+    if (values?.some((ranges) => paster.sizes.sizeOf(ranges).isBranched)) {
+      markUnpasted(paster, { offset, cause: CONDITIONAL_CAUSE });
+      return undefined;
+    }
     if (values === undefined || !values.some((ranges) => isPastedSyntax(paster, ranges))) {
       return undefined;
     }

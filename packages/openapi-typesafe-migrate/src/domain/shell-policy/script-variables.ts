@@ -1,4 +1,5 @@
 import { type FileVariables, NO_VARIABLES } from "../file-variables.js";
+import { ownReference, withOutside } from "../reached-variables.js";
 import { argumentAssignments, shellAssignments } from "../shell-assignments.js";
 import type { FoundInvocations } from "../shell-invocations/invocation-finder.js";
 import {
@@ -6,8 +7,9 @@ import {
   withUnreadVariables,
   withWordExpansions,
 } from "../shell-variables.js";
-import type { ShellCommand } from "../shell-word-parts.js";
+import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
+import type { VariableProgram } from "../variable-programs.js";
 import { withFilledWords } from "./filled-words.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import type { SetClassOf } from "./reach-witnesses.js";
@@ -16,6 +18,8 @@ import { type PriorShell, SourcedValues, type SourceSite } from "./shell-effects
 import { changesFolder } from "./source-paths.js";
 import { valueClasses } from "./value-classes.js";
 import { variableReach } from "./variable-reach.js";
+
+const GENERATOR_OR_OTHER: VariableProgram = "generator-or-other";
 
 /** The commands a reading found, with the names their loops set. */
 export type ReadCommands = Pick<FoundInvocations, "invocations" | "loopVariables" | "holeScopes">;
@@ -85,7 +89,49 @@ export interface TextVariablesContext {
 /** The variables at a text's commands: its shell's, and those its tool fills its holes with. */
 export function textVariables(read: ReadCommands, context: TextVariablesContext): FileVariables {
   const surroundings = { site: context.sourced, prior: context.prior };
-  const shell = scriptVariables(read, context.variables ?? NO_VARIABLES, surroundings);
+  const file = context.variables ?? NO_VARIABLES;
+  const shell = scriptVariables(read, file, surroundings);
+  const started = context.prior === undefined ? shell : withStartWords(shell, file, context.prior);
   const { filled, holes = [] } = context;
-  return filled === undefined ? shell : withFilledWords(shell, withUnreadVariables(filled), holes);
+  return filled === undefined
+    ? started
+    : withFilledWords(started, withUnreadVariables(filled), holes);
+}
+
+/**
+ * The variables of a text with the words the CI tool fills before the shell runs
+ * (`${{ env.FLAGS }}`) read as the shell starts: what the earlier steps wrote to `$GITHUB_ENV`
+ * over the file's value, as `$FLAGS` reads them before the text sets it.
+ */
+function withStartWords(shell: FileVariables, file: FileVariables, prior: PriorShell) {
+  // A program an earlier step may have changed is the generator or another program.
+  const isChanged = (name: string) =>
+    prior.names === undefined || prior.names.get(name) !== undefined;
+  return {
+    programAt: (word: ShellWord) => {
+      const name = file.startNameAt?.(word);
+      return name !== undefined && isChanged(name)
+        ? { written: word.raw, program: GENERATOR_OR_OTHER }
+        : shell.programAt(word);
+    },
+    referenceAt: (word: ShellWord) => {
+      const name = file.startNameAt?.(word);
+      return name === undefined ? shell.referenceAt(word) : startReference(word, name, prior);
+    },
+    holeValuesAt: (word: ShellWord) => shell.holeValuesAt?.(word),
+    isOpenHoleAt: (word: ShellWord) => shell.isOpenHoleAt?.(word) === true,
+    singleValueAt: (word: ShellWord) =>
+      file.startNameAt?.(word) === undefined ? shell.singleValueAt?.(word) : undefined,
+  } satisfies FileVariables;
+
+  /** The value a name has as the shell starts: the earlier steps' over the file's. */
+  function startReference(word: ShellWord, name: string, start: PriorShell) {
+    const left = start.names?.get(name);
+    if (start.names !== undefined && left === undefined) {
+      return shell.referenceAt(word);
+    }
+    const own = ownReference(word.raw, left?.values, PARSED_COMMAND_READER);
+    const isOnly = left?.isWhole === true && start.isSure !== false;
+    return isOnly || own.isOpen === true ? own : withOutside(own, shell.referenceAt(word));
+  }
 }

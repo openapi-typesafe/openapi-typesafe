@@ -3,40 +3,57 @@ import { OPEN, type Summary } from "./shell-effects.js";
 /**
  * What the files of a cycle of sources leave (`a.sh` sources `b.sh`, which sources `a.sh` back
  * behind a guard). bash runs the cycle only as deep as its guards let it, so each source in the
- * cycle leaves what the file it reads leaves at some depth. The files are read in rounds: first
- * with each source in the cycle leaving nothing, then with what the round before found, until a
- * round finds what the one before did. Each round carries a value one source further along the
- * cycle; a cycle that has not settled after MAX_CYCLE_ROUNDS is open, as a value that grows each
- * time round (`F="$F -x"`) never settles.
+ * cycle leaves what the file it reads leaves at some depth. The files are read to a fixpoint
+ * (ADR-048, sixteenth review): first with each source in the cycle leaving nothing, then each
+ * file again when a file it sources leaves something new, until none does. A ring of n files
+ * whose guards pass a value round settles after each file is read a few times, with no bound
+ * on the size of the ring; each read keeps the names of the files the ring reaches, so a ring
+ * of n files that each set a name of its own holds n names per file (include guards between two
+ * or three files hold a few). A value that grows each time round (`F="$F -x"`) never settles: a
+ * file whose summary changes more often than the cycle has files is open, and so is the cycle,
+ * which gives a step wherever its names are used, never a rename.
  */
 
-/**
- * The most rounds a cycle is read in. Real cycles are include guards between two or three
- * files, which settle in as many rounds; the bound keeps a ring of thousands of files that pass
- * names round linear in its size.
- */
-const MAX_CYCLE_ROUNDS = 8;
 /** What a source leaves before its file is read: nothing, so every name keeps its value. */
 const NOTHING_LEFT: Summary = { effect: new Map() };
 const OPEN_KEY = "\u0000open";
 
-/** What each file of a cycle of `size` files leaves, by `round`, which reads them all once. */
-export function cycleSummaries(
-  size: number,
-  round: (summaries: readonly Summary[]) => Summary[],
-): Summary[] {
-  let summaries: Summary[] = Array.from({ length: size }, () => NOTHING_LEFT);
-  let keys = summaries.map(summaryKey);
-  for (let count = 0; count < MAX_CYCLE_ROUNDS; count += 1) {
-    const next = round(summaries);
-    const nextKeys = next.map(summaryKey);
-    if (nextKeys.every((key, index) => key === keys[index])) {
-      return next;
+/** The files of one cycle: how many, which sources each, and how to read one. */
+export interface CycleFiles {
+  readonly size: number;
+  /** The files of the cycle that source the file at `index`. */
+  readonly sourcersOf: (index: number) => readonly number[];
+  /** What the file at `index` leaves when the files it sources leave `summaries`. */
+  readonly read: (index: number, summaries: readonly Summary[]) => Summary;
+}
+
+/** What each file of a cycle leaves, read to a fixpoint (above). */
+export function cycleSummaries(files: CycleFiles): Summary[] {
+  const summaries: Summary[] = Array.from({ length: files.size }, () => NOTHING_LEFT);
+  const keys = summaries.map(summaryKey);
+  const changes = new Array<number>(files.size).fill(0);
+  const queue = Array.from({ length: files.size }, (_, index) => index);
+  const isQueued = new Array<boolean>(files.size).fill(true);
+  for (let head = 0; head < queue.length; head += 1) {
+    const next = queue[head] as number;
+    isQueued[next] = false;
+    const summary = files.read(next, summaries);
+    const key = summaryKey(summary);
+    if (key === keys[next]) {
+      continue;
     }
-    summaries = next;
-    keys = nextKeys;
+    changes[next] = (changes[next] ?? 0) + 1;
+    if ((changes[next] ?? 0) > files.size) {
+      return summaries.map(() => OPEN);
+    }
+    summaries[next] = summary;
+    keys[next] = key;
+    for (const sourcer of files.sourcersOf(next).filter((index) => !isQueued[index])) {
+      isQueued[sourcer] = true;
+      queue.push(sourcer);
+    }
   }
-  return summaries.map(() => OPEN);
+  return summaries;
 }
 
 /** What a summary leaves as one text: each name, whether it is whole, and its value texts. */

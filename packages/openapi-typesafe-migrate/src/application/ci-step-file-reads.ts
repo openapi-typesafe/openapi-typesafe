@@ -2,11 +2,15 @@ import {
   type ActionRead,
   actionRuns,
   type FolderPackage,
+  type MakefileRead,
+  packageName,
   packageScriptTexts,
   type StepFiles,
+  type TurboTasks,
   turboDependencies,
   type WorkspaceScript,
 } from "../domain/ci-step-files.js";
+import { MakefileRecipes } from "../domain/make-step-recipes.js";
 import type { ProgramFolders } from "../domain/shell-policy/search-path.js";
 import type { SourcedRead } from "../domain/shell-policy/sourced-scripts.js";
 import { isPending, type ReadContext, readRound } from "./makefile-read-context.js";
@@ -39,6 +43,13 @@ function packageScripts(path: string, context: ReadContext, readers: DocumentRea
   }
   const read = readers.json.read(text);
   return read.kind === "read" ? packageScriptTexts(read.documents[0]) : undefined;
+}
+
+/** The `name` of a read `package.json`, or undefined. */
+function manifestName(path: string, context: ReadContext, readers: DocumentReaders) {
+  const text = context.texts.get(path);
+  const read = text === undefined ? undefined : readers.json.read(text);
+  return read?.kind === "read" ? packageName(read.documents[0]) : undefined;
 }
 
 /** Whether a listed path is a `package.json`. */
@@ -125,20 +136,31 @@ const folderOfPath = (path: string): string =>
   path.slice(0, Math.max(path.lastIndexOf(PATH_SEPARATOR), 0));
 
 /** The Makefile make reads in a folder: the first of its names there, read or unknown. */
-function makefileOf(folder: string, context: ReadContext): SourcedRead {
+function makefileOf(folder: string, context: ReadContext): MakefileRead {
   const path = MAKEFILE_NAMES.map((name) => pathIn(folder, name)).find((one) =>
     context.project.has(one),
   );
   const text = path === undefined ? undefined : context.texts.get(path);
   if (path === undefined || text === undefined) {
-    return path === undefined ? MISSING : { kind: "unknown" };
+    return path === undefined ? { kind: "missing" } : { kind: "unknown" };
   }
-  return { kind: "read", text };
+  return { kind: "read", recipes: MakefileRecipes.of(text) };
+}
+
+/** The Makefile of each folder, read once: each step that runs `make` asks for it again. */
+function makefileReader(context: ReadContext) {
+  const makefiles = new Map<string, MakefileRead>();
+  return (folder: string): MakefileRead => {
+    const found = makefiles.get(folder) ?? makefileOf(folder, context);
+    makefiles.set(folder, found);
+    return found;
+  };
 }
 
 /** The tasks every `turbo.json` makes a task run with; undefined where one is not read. */
 function turboTasksOf(paths: readonly string[], context: ReadContext, readers: DocumentReaders) {
-  const tasks = new Set<string>();
+  const names = new Set<string>();
+  let isElsewhere = false;
   for (const path of paths) {
     const text = context.texts.get(path);
     const read = text === undefined ? undefined : readers.json.read(text);
@@ -146,10 +168,21 @@ function turboTasksOf(paths: readonly string[], context: ReadContext, readers: D
       return undefined;
     }
     for (const task of read.documents.flatMap(turboDependencies)) {
-      tasks.add(task);
+      names.add(task.name);
+      isElsewhere ||= task.isElsewhere;
     }
   }
-  return tasks;
+  return { names, isElsewhere } satisfies TurboTasks;
+}
+
+/** The `name` of each manifest by its path, read once. */
+function nameReader(context: ReadContext, readers: DocumentReaders) {
+  const names = new Map<string, string | undefined>();
+  return (path: string): string | undefined => {
+    const found = names.has(path) ? names.get(path) : manifestName(path, context, readers);
+    names.set(path, found);
+    return found;
+  };
 }
 
 /** The files CI steps may run, which the plan reads before it gives them to the steps. */
@@ -180,6 +213,7 @@ export async function planStepFiles(
   const packages = packagesOf(read, workspaceScripts(manifests, read));
   const actions = new Map<string, ActionRead>();
   const turbo = [...context.project].filter((path) => isNamed(path, TURBO_FILES));
+  const workspace = { manifests, packages, names: nameReader(context, readers) };
   return {
     readScript,
     programs,
@@ -190,9 +224,10 @@ export async function planStepFiles(
       actions.set(folder, found);
       return found;
     },
-    makefileIn: (folder) => makefileOf(folder, context),
-    workspaceScripts: (name) => workspacePackages(manifests, packages, name),
+    makefileIn: makefileReader(context),
+    workspaceScripts: (name) => workspacePackages(workspace, name),
     turboTasks: turboTasksOf(turbo, context, readers),
+    workspaceRuns: new Map(),
   };
 }
 
@@ -214,20 +249,23 @@ function packagesOf(
 }
 
 /** The packages that have a script of `name`; undefined where a manifest is not read. */
-function workspacePackages(
-  manifests: readonly string[],
-  packages: (path: string) => FolderPackage | undefined,
-  name: string,
-): WorkspaceScript[] | undefined {
+function workspacePackages(workspace: Workspace, name: string): WorkspaceScript[] | undefined {
   const found: WorkspaceScript[] = [];
-  for (const path of manifests) {
-    const scripts = packages(path);
+  for (const path of workspace.manifests) {
+    const scripts = workspace.packages(path);
     if (scripts === undefined) {
       return undefined;
     }
     if (scripts.scripts.own.has(name)) {
-      found.push({ folder: folderOfPath(path), scripts });
+      found.push({ folder: folderOfPath(path), name: workspace.names(path), scripts });
     }
   }
   return found;
+}
+
+/** The manifests of the workspace, with their scripts and names by path. */
+interface Workspace {
+  readonly manifests: readonly string[];
+  readonly packages: (path: string) => FolderPackage | undefined;
+  readonly names: (path: string) => string | undefined;
 }

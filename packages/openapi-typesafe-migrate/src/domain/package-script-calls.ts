@@ -1,4 +1,5 @@
 import { PACKAGE_MANAGER_OPTIONS } from "./command-launchers.js";
+import { turboFilteredPackages } from "./turbo-filters.js";
 
 /**
  * The package.json scripts that a command runs, with the words it passes on to each: the package
@@ -17,6 +18,8 @@ export interface ScriptCall {
   readonly name: string;
   readonly passed: readonly string[];
   readonly isWorkspace: boolean;
+  /** The packages a call across the workspace runs in, by name; undefined for every package. */
+  readonly packages?: readonly string[] | undefined;
 }
 
 /** The script names a command may call: its own package's, and those of the workspace. */
@@ -169,9 +172,10 @@ function runnerCall(words: readonly string[], scripts: CallableScripts, isLerna:
   const passed = body.includes(END_OF_OPTIONS) ? afterEnd(body) : [];
   const names = afterOptions(before, RUNNER_VALUE_OPTIONS).rest.filter((w) => !w.startsWith("-"));
   const called = isLerna ? names.slice(0, 1) : names;
+  const packages = isLerna ? undefined : turboFilteredPackages(before);
   return called
     .filter((name) => scripts.workspace.has(name))
-    .flatMap((name) => call(name, passed, true));
+    .map((name) => ({ name, passed: passedOn(passed), isWorkspace: true, packages }));
 }
 
 /** `nx run <project>:<target> …`, `nx run-many -t <targets> …`, `nx <target> <project> …`. */

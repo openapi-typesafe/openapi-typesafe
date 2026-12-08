@@ -22,6 +22,12 @@ const ESCAPE_WIDTH = 2;
 export interface PasteSize {
   readonly length: number;
   readonly isSyntax: boolean;
+  /**
+   * Whether the value pastes, at any depth, a reference with one value per branch of a
+   * conditional of which one writes shell syntax: a pasted text holds one branch only, so a use
+   * of it is a step (paste-choices.ts `scriptChoices`).
+   */
+  readonly isBranched: boolean;
 }
 
 /** The characters that make the shell read a value as more than plain words. */
@@ -96,6 +102,9 @@ interface Frame {
   next: number;
   length: number;
   isSyntax: boolean;
+  isBranched: boolean;
+  /** Whether the value is one branch of a reference with several (above). */
+  readonly isBranch: boolean;
 }
 
 /** The value a set of ranges writes, as one key: no two values share their first range. */
@@ -122,41 +131,55 @@ export class PasteSizes {
     if (known !== undefined) {
       return known;
     }
-    const stack = [this.frame(key, ranges)];
+    const stack = [this.frame(key, ranges, false)];
     const open = new Set([key]);
     for (let top = stack.at(-1); top !== undefined; top = stack.at(-1)) {
       const reference = top.parts.references[top.next];
       if (reference === undefined) {
         stack.pop();
         open.delete(top.key);
-        const size = { length: top.parts.literal + top.length, isSyntax: top.isSyntax };
+        const { isSyntax, isBranched } = top;
+        const size = { length: top.parts.literal + top.length, isSyntax, isBranched };
         this.known.set(top.key, size);
-        added(stack.at(-1), size);
+        added(stack.at(-1), size, top.isBranch);
         continue;
       }
       top.next += 1;
-      const value = this.words.valueAt(reference.written, reference.span.start);
-      const childKey = value === undefined ? undefined : keyOf(value);
-      if (value === undefined || childKey === undefined) {
-        top.length += reference.written.length;
-      } else if (open.has(childKey)) {
-        added(top, { length: Number.POSITIVE_INFINITY, isSyntax: false });
-      } else {
-        this.nested.get(top.key)?.push(value);
-        this.follow(stack, open, childKey, value);
-      }
+      this.followReference(stack, open, reference);
     }
     return this.known.get(key) as PasteSize;
   }
 
-  /** Adds the size of a known value to its user, or puts an unknown one on the stack. */
-  private follow(stack: Frame[], open: Set<string>, key: string, ranges: readonly Span[]) {
-    const found = this.known.get(key);
-    if (found === undefined) {
-      open.add(key);
-      stack.push(this.frame(key, ranges));
+  /**
+   * Follows a reference of the value on top: its value is pasted, so it is put on the stack; a
+   * value per branch is not, but each is read for whether it writes shell syntax.
+   */
+  private followReference(stack: Frame[], open: Set<string>, reference: ValueReference): void {
+    const top = stack.at(-1) as Frame;
+    const value = this.words.valueAt(reference.written, reference.span.start);
+    if (value === undefined) {
+      top.length += reference.written.length;
+      const branches = this.words.valuesAt(reference.written, reference.span.start) ?? [];
+      for (const branch of branches.length > 1 ? branches : []) {
+        this.follow(stack, open, branch, true);
+      }
+    } else if (open.has(keyOf(value))) {
+      added(top, { length: Number.POSITIVE_INFINITY, isSyntax: false, isBranched: false }, false);
     } else {
-      added(stack.at(-1), found);
+      this.nested.get(top.key)?.push(value);
+      this.follow(stack, open, value, false);
+    }
+  }
+
+  /** Adds the size of a known value to its user, or puts an unknown one on the stack. */
+  private follow(stack: Frame[], open: Set<string>, ranges: readonly Span[], isBranch: boolean) {
+    const key = keyOf(ranges);
+    const found = this.known.get(key);
+    if (found !== undefined) {
+      added(stack.at(-1), found, isBranch);
+    } else if (!open.has(key)) {
+      open.add(key);
+      stack.push(this.frame(key, ranges, isBranch));
     }
   }
 
@@ -166,16 +189,24 @@ export class PasteSizes {
     return this.nested.get(keyOf(ranges)) ?? [];
   }
 
-  private frame(key: string, ranges: readonly Span[]): Frame {
+  private frame(key: string, ranges: readonly Span[], isBranch: boolean): Frame {
     this.nested.set(key, []);
     const parts = valueParts(this.make, ranges);
-    return { key, parts, next: 0, length: 0, isSyntax: isShellSyntax(this.make, ranges) };
+    const isSyntax = isShellSyntax(this.make, ranges);
+    return { key, parts, next: 0, length: 0, isSyntax, isBranched: false, isBranch };
   }
 }
 
-/** Adds a pasted value's size and syntax to the value that pastes it. */
-function added(frame: Frame | undefined, size: PasteSize): void {
-  if (frame !== undefined) {
+/**
+ * Adds a pasted value's size and syntax to the value that pastes it; a branch (above) adds
+ * none of its text, and its syntax makes the user branched.
+ */
+function added(frame: Frame | undefined, size: PasteSize, isBranch: boolean): void {
+  if (frame === undefined) {
+    return;
+  }
+  frame.isBranched ||= size.isBranched || (isBranch && size.isSyntax);
+  if (!isBranch) {
     frame.length += size.length;
     frame.isSyntax ||= size.isSyntax;
   }

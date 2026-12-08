@@ -11,7 +11,23 @@ import { argvRunner, renamedArgument, type ShellRun } from "../support/shell-arg
  * the source. Bash 5 runs each script in a folder that holds the files.
  */
 
+/** More files in a ring than a cycle was once read in rounds (ADR-048, sixteenth review). */
+const RING_SIZE = 12;
+
+/** A ring of files that each source the next behind a `return` guard; the last sets FLAGS. */
+function guardRing(size: number): Record<string, string> {
+  return Object.fromEntries(
+    Array.from({ length: size }, (_, index) => {
+      const last = index === size - 1 ? "FLAGS=--alphabetize\n" : "";
+      const guard = `[ -n "$V${index}" ] && return\nV${index}=1\n`;
+      return [`ring${index}.env`, `${guard}${last}. ./ring${(index + 1) % size}.env\n`];
+    }),
+  );
+}
+
 const FILES: Readonly<Record<string, string>> = {
+  ...guardRing(RING_SIZE),
+  "guard-self.env": '[ -n "$L" ] && return\nL=1\nFLAGS=--alphabetize\n. ./guard-self.env\n',
   ".env": "# The generator's flags.\nFLAGS=--alphabetize\n",
   "quoted.env": 'export FLAGS="--alphabetize"\n',
   "old.env": "FLAGS=-it\n",
@@ -97,6 +113,14 @@ const KNOWN: readonly SourceCase[] = [
   },
   { name: "a source cycle behind a guard", text: `. ./cycle.env\n${USE} -it\n` },
   { name: "a file that returns before an old flag", text: `. ./returned.env\n${USE} -it\n` },
+  {
+    name: "a source cycle behind a return guard",
+    text: `FLAGS=--alphabetize\n. ./guard-self.env\n${USE} -it\n`,
+  },
+  {
+    name: "a ring of sources behind return guards",
+    text: `FLAGS=--alphabetize\n. ./ring0.env\n${USE} -it\n`,
+  },
 ];
 
 const OUTSIDE = { environment: { EXTRA: "-it" } };

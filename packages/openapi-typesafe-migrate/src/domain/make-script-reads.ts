@@ -5,7 +5,7 @@ import { type CommandContext, shellCallReads } from "./make-scripts/command-read
 import { expansionLevels, type MakeEvaluation } from "./make-scripts/evaluated-text.js";
 import { includedNames } from "./make-scripts/included-config.js";
 import { type MakeScriptRead, recipeReads } from "./make-scripts/makefile-scripts.js";
-import type { ValuePaster } from "./make-scripts/paste-choices.js";
+import type { UnpastedReference, ValuePaster } from "./make-scripts/paste-choices.js";
 import { scriptsByRead } from "./make-scripts/recipe-places.js";
 import { uncertainReads } from "./make-scripts/uncertain-scripts.js";
 import type { EmbeddedRead } from "./shell-policy/embedded-findings.js";
@@ -31,7 +31,7 @@ export interface ScriptReads {
     readonly scriptsOf: (read: number) => readonly EmbeddedRead[];
     readonly uncertainOf: (read: number) => readonly EmbeddedRead[];
   };
-  readonly unpasted: readonly number[];
+  readonly unpasted: readonly UnpastedReference[];
 }
 
 /**

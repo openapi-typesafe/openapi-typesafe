@@ -14,7 +14,7 @@ import {
 } from "./shell-effects.js";
 import { changesFolder, isSourceCommand, type SourceFolders } from "./source-paths.js";
 import { sourceTarget } from "./source-targets.js";
-import { cycleSummaries } from "./sourced-cycles.js";
+import { type CycleFiles, cycleSummaries } from "./sourced-cycles.js";
 import { sourcedFunctions } from "./sourced-functions.js";
 import { isFileReturn, returnEnds } from "./sourced-returns.js";
 
@@ -138,15 +138,38 @@ export class SourcedScripts implements SourceFiles {
       }
       return;
     }
-    const found = cycleSummaries(nodes.length, (summaries) => {
-      for (const [index, node] of nodes.entries()) {
-        this.known.set(node.key, summaries[index] ?? OPEN);
-      }
-      return nodes.map((node) => this.summarized(node));
-    });
+    const targets = nodes.map((node) => [...new Set(targetsOf(node.key))]);
+    const found = cycleSummaries(this.cycleFiles(nodes, targets));
     for (const [index, node] of nodes.entries()) {
       this.known.set(node.key, found[index] ?? OPEN);
     }
+  }
+
+  /**
+   * The files of a cycle as sourced-cycles.ts reads them: a file is read with what the files of
+   * the cycle it sources leave so far, set as their summaries, and those of other files known.
+   */
+  private cycleFiles(nodes: readonly SourcedNode[], targets: readonly string[][]): CycleFiles {
+    const indexOf = new Map(nodes.map((node, index) => [node.key, index]));
+    const sourcers = nodes.map((): number[] => []);
+    targets.forEach((keys, index) => {
+      for (const key of keys) {
+        sourcers[indexOf.get(key) ?? -1]?.push(index);
+      }
+    });
+    return {
+      size: nodes.length,
+      sourcersOf: (index) => sourcers[index] ?? [],
+      read: (index, summaries) => {
+        for (const key of targets[index] ?? []) {
+          const at = indexOf.get(key);
+          if (at !== undefined) {
+            this.known.set(key, summaries[at] ?? OPEN);
+          }
+        }
+        return this.summarized(nodes[index] as SourcedNode);
+      },
+    };
   }
 
   /** The files a file's source commands read, from the folders it runs in there. */

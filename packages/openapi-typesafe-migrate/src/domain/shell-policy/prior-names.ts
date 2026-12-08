@@ -6,6 +6,7 @@
  */
 
 const NO_NAMES: ReadonlySet<string> = new Set();
+const NO_RULE = (_name: string): boolean => false;
 
 /** One name as a text leaves it at its end. */
 export interface LeftName {
@@ -70,21 +71,35 @@ export class PriorNames {
   private readonly hidden: ReadonlySet<string>;
   /** Names looked up from this layer, with what the layers before it gave. */
   private readonly found = new Map<string, LeftName | undefined>();
+  /** The names besides `own` this layer sets to a value the run gives, by a rule. */
+  private readonly isWritten: (name: string) => boolean;
 
   private constructor(
     own: ReadonlyMap<string, LeftName>,
     before: PriorNames | undefined,
     hidden: ReadonlySet<string> = NO_NAMES,
+    isWritten: (name: string) => boolean = NO_RULE,
   ) {
     this.own = own;
     this.before = before;
     this.hidden = hidden;
-    this.isEmpty = own.size === 0 && (before === undefined || before.isEmpty);
+    this.isWritten = isWritten;
+    const isOwnEmpty = own.size === 0 && isWritten === NO_RULE;
+    this.isEmpty = isOwnEmpty && (before === undefined || before.isEmpty);
   }
 
   /** The names after a text that leaves `own`, over those `before` holds. */
   static after(own: ReadonlyMap<string, LeftName>, before?: PriorNames): PriorNames {
     return own.size === 0 && before !== undefined ? before : new PriorNames(own, before);
+  }
+
+  /**
+   * The names after code that sets the names a rule matches to values the run gives (an action
+   * that writes `JAVA_HOME_<major>_<arch>`, code the tool does not read that may set any name),
+   * over those `before` holds.
+   */
+  static afterRule(isWritten: (name: string) => boolean, before?: PriorNames): PriorNames {
+    return new PriorNames(new Map(), before, NO_NAMES, isWritten);
   }
 
   /**
@@ -102,7 +117,9 @@ export class PriorNames {
   get(name: string): LeftName | undefined {
     let found: LeftName | undefined;
     for (let layer: PriorNames | undefined = this; layer !== undefined; layer = layer.before) {
-      found = layer.own.get(name);
+      found =
+        layer.own.get(name) ??
+        (layer.isWritten(name) ? { name, values: undefined, isWhole: true } : undefined);
       if (layer.hidden.has(name)) {
         break;
       }

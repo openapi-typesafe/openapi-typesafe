@@ -4,11 +4,12 @@ import { FLAG_RENAMES } from "../package-names.js";
 /**
  * Words that a caller passes on to a body that runs the generator are arguments of the generator:
  * `gen() { npx openapi-typescript "$@"; }` then `gen a.yaml -it`, a make `$(call run,-it)`
- * with `$(1)` in the body, or `alias gen='npx openapi-typescript'` then `gen a.yaml -it`. The
- * tool renames the generator's name but not the caller's words (ADR-048: a step unless proven
- * safe; renaming them is future work). Where every caller is known and none passes an old flag,
- * there is no step; a caller that passes one gets a step that names it; where the callers are not
- * known (a script's or an entrypoint's `"$@"`), the generator gets a step.
+ * with `$(1)` in the body, or `alias gen='npx openapi-typescript'` then `gen a.yaml -it`. Where a
+ * function's callers in the script give it only literal words that reach the generator alone,
+ * their old flags are renamed with the generator's name (script-function-callers.ts). Else, where
+ * every caller is known and none passes an old flag, there is no step; otherwise a step names the
+ * old flags the tool sees passed (ADR-048, sixteenth review), also where the callers are not all
+ * known (a script's or an entrypoint's `"$@"`, with the flags of the runs the project shows).
  */
 
 const ASSIGN = "=";
@@ -24,24 +25,28 @@ export interface PassedFlags {
 /** The callers of a body that the tool does not see. */
 export const UNKNOWN_CALLERS: PassedFlags = { flags: [], isKnown: false };
 
-/** The old flags in the words a caller passes, unknown when a word expands. */
+/**
+ * The old flags in the words a caller passes, each written whole; unknown when a word expands
+ * (`set -- "$@" -it` passes `-it` and words the tool does not see).
+ */
 export function passedFlags(words: readonly string[]): PassedFlags {
-  if (words.some((word) => EXPANSION_RE.test(word))) {
-    return UNKNOWN_CALLERS;
-  }
-  const flags = words.filter((word) => FLAG_RENAMES.has(word.split(ASSIGN)[0] as string));
-  return { flags: [...new Set(flags)], isKnown: true };
+  const flags = words.filter(
+    (word) => !EXPANSION_RE.test(word) && FLAG_RENAMES.has(word.split(ASSIGN)[0] as string),
+  );
+  const isKnown = !words.some((word) => EXPANSION_RE.test(word));
+  return { flags: [...new Set(flags)], isKnown };
 }
 
 /**
  * The step at a place whose caller's words reach the generator: none when the words are known
- * and pass no old flag; the flags passed when known; no flags (a generic step) when unknown.
+ * and pass no old flag; else one that names the old flags the tool sees passed (ADR-048,
+ * sixteenth review), which is a generic step when it sees none.
  */
 export function callerArgumentsSteps(offset: number, passed: PassedFlags, locate: Locate) {
   if (passed.isKnown && passed.flags.length === 0) {
     return [];
   }
   const location = locate(offset);
-  const flags = passed.isKnown ? passed.flags : [];
+  const { flags } = passed;
   return [{ offset, manualStep: { kind: "caller-arguments", location, flags } } as Finding];
 }

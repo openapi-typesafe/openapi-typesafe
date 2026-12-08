@@ -1,6 +1,7 @@
-import { isQuietAction } from "./ci-step-files.js";
 import type { DocumentString, DocumentValue } from "./config-documents.js";
-import { applyOps, type EnvReads, textOps } from "./github-env-ops.js";
+import type { DocumentPlace } from "./config-tree.js";
+import { applyOps, type EnvOp, type EnvReads, textOps } from "./github-env-ops.js";
+import { ANY_INPUT, officialActionWrites } from "./github-official-actions.js";
 import { type JobShells, PriorsByValue, type ValuePriors } from "./job-shells.js";
 import { projectPathFrom } from "./relative-references.js";
 import { pathText } from "./shell-invocations/path-tree.js";
@@ -29,6 +30,7 @@ const USES_KEY = "uses";
 /** How a step names an action in a folder of the project. */
 const LOCAL_ACTION_PREFIX = "./";
 const ENV_KEY = "env";
+const WITH_KEY = "with";
 /** Stands for any name, which no name of a shell is (a name has no blank). */
 const ANY_NAME = " ";
 /** A folder with an expansion, an expression, a glob, a tilde or an absolute path. */
@@ -62,10 +64,15 @@ function stepStart(prior: PriorShell, step: DocumentString, own: StepEnvironment
   if (hidden?.has(ANY_NAME) === true) {
     return OPEN_ENVIRONMENT;
   }
-  return hidden === undefined || prior.names === undefined
-    ? prior
-    : { ...prior, names: PriorNames.without(prior.names, hidden) };
+  if (hidden === undefined) {
+    return prior;
+  }
+  // After code that may set any name, the step's own `env` still sets its names.
+  const names = prior.names ?? PriorNames.afterRule(ANY_NAME_RULE);
+  return { ...prior, names: PriorNames.without(names, hidden) };
 }
+
+const ANY_NAME_RULE = (_name: string): boolean => true;
 
 type StepEnvironments = ReadonlyMap<string, ReadonlySet<string>>;
 
@@ -90,9 +97,12 @@ function jobSteps(values: readonly DocumentString[]): Map<string, DocumentString
  * steps of a local composite action, in order; nothing new after a quiet remote action
  * (ci-step-files.ts); any name for an action the tool cannot read, as any other remote one.
  */
-function actionAfter(step: DocumentString, prior: PriorShell, reads: EnvReads): PriorShell {
+function actionAfter(step: DocumentString, prior: PriorShell, reads: EnvReads, inputs: Inputs) {
   if (!step.value.startsWith(LOCAL_ACTION_PREFIX)) {
-    return isQuietAction(step.value) ? prior : OPEN_ENVIRONMENT;
+    const written = officialActionWrites(step.value, inputs.get(stepKeyOf(step)) ?? NO_INPUTS);
+    return written === undefined
+      ? OPEN_ENVIRONMENT
+      : applyOps([{ kind: "rule", written }], prior, reads);
   }
   const folder = projectPathFrom(PROJECT_ROOT, step.value);
   const action = folder === undefined ? undefined : reads.files?.localAction(folder);
@@ -100,10 +110,55 @@ function actionAfter(step: DocumentString, prior: PriorShell, reads: EnvReads): 
     return OPEN_ENVIRONMENT;
   }
   const runs = action.kind === "read" ? action.runs : [];
-  const ops = runs.flatMap(({ text, directory }) =>
-    textOps({ text, holes: [] }, reads, actionStepFolder(directory)),
+  const ops = runs.flatMap((run): EnvOp[] =>
+    run.kind === "action"
+      ? [{ kind: "rule", written: run.written }]
+      : textOps({ text: run.text, holes: [] }, reads, actionStepFolder(run.directory)),
   );
   return applyOps(ops, prior, reads);
+}
+
+const NO_INPUTS: ReadonlyMap<string, string | undefined> = new Map();
+/** The inputs of the steps by their place, each by its name. */
+type Inputs = ReadonlyMap<string, ReadonlyMap<string, string | undefined>>;
+
+/** The place key of a step value (`jobs.<job>.steps[n].uses`). */
+const stepKeyOf = (step: DocumentString): string => {
+  const [, job, , index] = step.place.head;
+  return stepKey(String(job), Number(index));
+};
+
+/**
+ * The input of a step a value is in (`jobs.<job>.steps[n].with.<input>`, or deeper in a list or
+ * a map), and its value: its text, `""` for none (`run_install:`), undefined for a list or map.
+ */
+function inputOf(value: DocumentValue): { name: string | number; value: string | undefined } {
+  let input = value.place;
+  for (let place: DocumentPlace | undefined = value.place; place; place = place.parent) {
+    // The step's own `with` is the topmost one above the value.
+    input = place.parent?.key === WITH_KEY ? place : input;
+  }
+  if (input !== value.place || input.key === WITH_KEY) {
+    return { name: input.key === WITH_KEY ? ANY_INPUT : input.key, value: undefined };
+  }
+  const text = value.kind === "scalar" ? value.value : value.kind === "empty" ? "" : undefined;
+  return { name: input.key, value: text };
+}
+
+/** The inputs of each step (`jobs.<job>.steps[n].with.<input>`), by the step's place. */
+function stepInputs(values: readonly DocumentValue[]) {
+  const steps = new Map<string, Map<string, string | undefined>>();
+  for (const value of values) {
+    const [top, job, list, index, key] = value.place.head;
+    const isInput = top === JOBS_KEY && list === STEPS_KEY && key === WITH_KEY;
+    if (isInput && typeof job === "string" && typeof index === "number") {
+      const inputs = steps.get(stepKey(job, index)) ?? new Map<string, string | undefined>();
+      steps.set(stepKey(job, index), inputs);
+      const input = inputOf(value);
+      inputs.set(String(input.name), input.value);
+    }
+  }
+  return steps;
 }
 
 /**
@@ -150,13 +205,14 @@ export const GITHUB_STEP_SHELLS: JobShells = {
     const priors = new PriorsByValue();
     const strings = values.filter((value): value is DocumentString => value.kind === "scalar");
     const own = stepEnvironments(values);
+    const inputs = stepInputs(values);
     const reads: EnvReads = { files: stepFiles, ops: new Map() };
     const folderOf = stepFolders(strings);
     for (const steps of jobSteps(strings).values()) {
       let prior = EMPTY;
       for (const step of steps) {
         if (step.place.key === USES_KEY) {
-          prior = actionAfter(step, prior, reads);
+          prior = actionAfter(step, prior, reads, inputs);
           continue;
         }
         priors.add(step, stepStart(prior, step, own));

@@ -198,3 +198,22 @@ export function lookupAt(reading: MakeReading, offset: number): ValueLookup {
   reading.lookups.set(key, lookup);
   return lookup;
 }
+
+/** Whether `offset` is in the value of a recursive assignment, which make expands at a use. */
+export function isDeferredAt(reading: MakeReading, offset: number): boolean {
+  const assignment = reading.assignments[assignmentAt(reading, offset)];
+  return assignment !== undefined && !IMMEDIATE_OPERATORS.has(assignment.operator);
+}
+
+/**
+ * A key of the values that references at `offset` read of `names`: two offsets with one key
+ * read the same values of them. A place before an immediate assignment is a key of its own.
+ */
+export function namesKeyAt(reading: MakeReading, offset: number, names: readonly string[]) {
+  const place = lookupPlace(reading, offset);
+  if (place.kind === "before") {
+    return `${IMMEDIATE_KEY}${place.index}`;
+  }
+  const lookup = lookupAt(reading, offset);
+  return JSON.stringify(names.map((name) => lookup(name).map(({ segments }) => segments)));
+}

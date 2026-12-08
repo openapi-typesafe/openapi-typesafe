@@ -1,12 +1,11 @@
-import type { FolderPackage, StepFiles } from "./ci-step-files.js";
+import type { StepFiles } from "./ci-step-files.js";
 import { commandRoles } from "./command-roles.js";
 import { makeCall } from "./make-step-calls.js";
-import { reachedRecipes } from "./make-step-recipes.js";
 import { runsPackageManager, runsScriptsByName, scriptCalls } from "./package-script-calls.js";
 import { projectPathFrom } from "./relative-references.js";
 import type { Invocation } from "./shell-invocations/found-invocations.js";
 import { folderTimeline } from "./shell-policy/folder-timeline.js";
-import type { SourcedRead } from "./shell-policy/sourced-scripts.js";
+import { namedTexts, textsOf, workspaceRuns } from "./workspace-step-runs.js";
 
 /**
  * The project's scripts that a GitHub step runs (`./setup.sh`, `bash scripts/env.sh`, a
@@ -28,9 +27,6 @@ const SCRIPT_RUNNERS: ReadonlySet<string> = new Set([
   ".",
   "source",
 ]);
-/** npm runs `preNAME` before a script and `postNAME` after it; other managers may. */
-const PRE_SCRIPT = "pre";
-const POST_SCRIPT = "post";
 const OPTION_PREFIX = "-";
 /** The option that gives a shell its code as a word, not as a file. */
 const CODE_OPTION = "-c";
@@ -73,39 +69,11 @@ function packageScripts(values: readonly string[], files: StepFiles, folder: Fol
     return undefined;
   }
   const runner = programName(values);
-  return calls.flatMap(({ name, isWorkspace }) =>
-    isWorkspace
-      ? workspaceRuns(name, runner, files)
-      : namedTexts(found, name).map((text) => ({ text, folder: at })),
+  return calls.flatMap((call) =>
+    call.isWorkspace
+      ? workspaceRuns(call, runner, files)
+      : namedTexts(found, call.name).map((text) => ({ text, folder: at })),
   );
-}
-
-/** The texts of a script of a package and of its `pre` and `post` scripts, in order. */
-const namedTexts = (found: FolderPackage, name: string): (string | undefined)[] =>
-  [`${PRE_SCRIPT}${name}`, name, `${POST_SCRIPT}${name}`].flatMap((one) =>
-    textsOf(found.script(one)),
-  );
-
-/** The scripts a call of `name` across the workspace runs, by the runner that calls it. */
-function workspaceRuns(name: string, runner: string, files: StepFiles): ScriptRun[] {
-  if (runner === NX) {
-    return [UNKNOWN_RUN];
-  }
-  const tasks = runner === TURBO ? files.turboTasks : NO_TASKS;
-  if (tasks === undefined) {
-    return [UNKNOWN_RUN];
-  }
-  const runs: ScriptRun[] = [];
-  for (const task of new Set([name, ...tasks])) {
-    const packages = files.workspaceScripts?.(task);
-    if (packages === undefined) {
-      return [UNKNOWN_RUN];
-    }
-    for (const { folder, scripts } of packages) {
-      runs.push(...namedTexts(scripts, task).map((text) => ({ text, folder })));
-    }
-  }
-  return runs;
 }
 
 /**
@@ -122,7 +90,7 @@ function makeRuns(words: readonly string[], files: StepFiles, folder: Folder): S
   if (call.kind === "unknown" || read === undefined || read.kind === "unknown") {
     return [UNKNOWN_RUN];
   }
-  const texts = read.kind === "read" ? reachedRecipes(read.text, call.goals) : [];
+  const texts = read.kind === "read" ? read.recipes.reached(call.goals) : [];
   return texts.map((text) => ({ text, folder: at }));
 }
 
@@ -176,14 +144,6 @@ export interface RunScript {
   readonly folder: Folder;
 }
 
-/** The texts a read gives: its own, none for a missing file, unknown text otherwise. */
-const textsOf = (found: SourcedRead | undefined): (string | undefined)[] => {
-  if (found === undefined || found.kind === "missing") {
-    return [];
-  }
-  return [found.kind === "read" ? found.text : undefined];
-};
-
 /**
  * The scripts one command runs in a folder, in order; an unknown text for a script file in a
  * folder the tool does not know.
@@ -225,9 +185,6 @@ interface ScriptRun {
 }
 
 const UNKNOWN_RUN: ScriptRun = { text: undefined, folder: undefined };
-const NO_TASKS: ReadonlySet<string> = new Set();
-const TURBO = "turbo";
-const NX = "nx";
 
 /**
  * The project scripts that the commands of a step run, in order, each from the folder it runs

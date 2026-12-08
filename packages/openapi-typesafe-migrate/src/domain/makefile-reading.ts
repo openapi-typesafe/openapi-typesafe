@@ -24,10 +24,11 @@ import type { CommandContext } from "./make-scripts/command-reads.js";
 import { expansionLevels, type MakeEvaluation } from "./make-scripts/evaluated-text.js";
 import { makefileCommands } from "./make-scripts/make-commands.js";
 import { type MakeText, makeText } from "./make-scripts/make-text.js";
-import { valuePaster } from "./make-scripts/paste-choices.js";
+import { type UnpastedReference, valuePaster } from "./make-scripts/paste-choices.js";
 import { scriptCommands } from "./make-scripts/recipe-places.js";
 import { uncertainFindings } from "./make-scripts/uncertain-scripts.js";
 import type { SourceRead } from "./make-source-reads.js";
+import { useReadings } from "./make-use-words.js";
 import { makeValues, replacesCommandLine } from "./make-values.js";
 import {
   assignmentReadings,
@@ -208,7 +209,7 @@ export interface JoinedMakefile {
   /** What the commands of make text that is no recipe are read with. */
   readonly context: CommandContext;
   /** The references not pasted for their size (pasted-values.ts), by their joined offset. */
-  readonly unpasted: readonly number[];
+  readonly unpasted: readonly UnpastedReference[];
   /** The project's files a recipe's shell may run for the generator's name (search-path.ts). */
   readonly programs?: ProgramFolders | undefined;
   /** The findings whose edit is in another read than their command, read once (below). */
@@ -235,7 +236,8 @@ export function joinedMakefile(
   const variables = makefileVariables(reading);
   const words = makeWordVariables(reading);
   const make = makeText(source.text);
-  const reads = scriptReads({ reading, source, file }, valuePaster(make, words));
+  const paster = valuePaster(make, words, useReadings(reading, words));
+  const reads = scriptReads({ reading, source, file }, paster);
   const inValues = new Set([...reading.pieces.values()].flat());
   const recipeCommands = scriptCommands(reads.recipes, reading.commands, inValues);
   return withCrossReads(
@@ -292,7 +294,7 @@ export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFin
     edit === undefined || (joined.source.readAt(edit.start) ?? id) === id;
   const cross = joined.crossReads();
   const uncertain = makeScriptFindings(text, joined.uncertainOf(id), locate);
-  const unpasted = joined.unpasted.filter((offset) => joined.source.readAt(offset) === id);
+  const unpasted = joined.unpasted.filter(({ offset }) => joined.source.readAt(offset) === id);
   const own = readFindings(joined, id, locate).filter(isHere);
   const findings = [
     ...deepPasteFindings(own, unpasted, { text, locate }),

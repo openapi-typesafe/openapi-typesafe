@@ -12,6 +12,7 @@ import { type WordExpansion, wholeWordExpansion, wordExpansions } from "./parame
 import { expandedName, reachedVariables, type TextReach } from "./reached-variables.js";
 import { argumentAssignments, isArrayAssignment } from "./shell-assignments.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
+import { sourcedUse } from "./sourced-programs.js";
 import {
   type ProgramDefinition,
   type VariableProgram,
@@ -228,7 +229,9 @@ export function withShellAssignments(
     .map((assignment) => ({ assignment, place: undefined }));
   const own = reachedVariables(all, [...placed, ...given], { ...reach, reader, outside: file });
   return {
-    programAt: (program) => combinedUse(all.programAt(program), file.programAt(program)),
+    programAt: (program) =>
+      combinedUse(all.programAt(program), file.programAt(program)) ??
+      sourcedUse(program, own, reach.reaching, (text) => wordProgram(text, reader)),
     referenceAt: (word) => own.referenceAt(word),
     holeValuesAt: (word) => file.holeValuesAt?.(word),
     isOpenHoleAt: (word) => file.isOpenHoleAt?.(word) === true,

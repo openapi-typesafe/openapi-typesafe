@@ -9,10 +9,10 @@ import { MAKE, makeArguments, migratedMakefile } from "../support/gnu-make.js";
 
 /**
  * Words a caller passes on to a body that runs the generator reach the generator, which the tool
- * renames: the caller's `-it` then goes to the new generator. The tool does not rename the
- * caller's words (ADR-048: a step unless proven safe), so it gives a step there (review of the
- * simplification, round 2: mixed.json). Bash, GNU make and an npm stub run each case before
- * and after the migration: the new generator gets `-it`, and the step says so.
+ * renames: the caller's `-it` then goes to the new generator. Where the tool sees every caller
+ * and the words reach the generator alone, it renames them (round 14); else it gives a step that
+ * names them (review of the simplification, round 2: mixed.json). Bash, GNU make and an npm stub
+ * run each case before and after the migration: the new generator gets the new flag or a step.
  */
 
 const folders: string[] = [];
@@ -59,8 +59,40 @@ const callerSteps = (steps: readonly { kind: string }[]) =>
   steps.filter(({ kind }) => kind === "caller-arguments");
 
 describe.skipIf(BASH5 === undefined)("a shell body that passes its caller's words on", () => {
+  // Review of the simplification, round 14: a function's callers in the script are all seen, so
+  // the old flags they pass are renamed there, with the generator's name.
   it.each([
     ['a function with "$@"', 'gen() { npx openapi-typescript "$@"; }\ngen a.yaml -it\n'],
+    [
+      "a function that passes on to another",
+      'g() { npx openapi-typescript a.yaml "$@"; }\nf() { g "$@"; }\nf -it\n',
+    ],
+    ['a function with "$1"', 'f() { npx openapi-typescript a.yaml "$1"; }\nf -it\n'],
+  ])("migrateProject renames the old flags at the callers of %s", async (_, text) => {
+    const migrated = await migratedMakefile({ "gen.sh": text }, {});
+    const after = run({ "gen.sh": migrated.files["gen.sh"] ?? "" }, [BASH5 ?? "", "gen.sh"]);
+
+    expect(after).toContain("[openapi-typesafe] [a.yaml] [--immutable]");
+    expect(callerSteps(migrated.allSteps)).toEqual([]);
+  });
+
+  it.each([
+    [
+      "a function that also reads its words elsewhere",
+      'gen() { echo "$1"; npx openapi-typescript "$@"; }\ngen a.yaml -it\n',
+    ],
+    [
+      "a function that glues a parameter into a word",
+      'gen() { npx openapi-typescript "$1.yaml" "$2"; }\ngen a -it\n',
+    ],
+    [
+      "a function after a shift",
+      'gen() { shift; npx openapi-typescript "$@"; }\ngen x a.yaml -it\n',
+    ],
+    [
+      'a function with its own "set --"',
+      'gen() { set -- a.yaml -it; npx openapi-typescript "$@"; }\ngen\n',
+    ],
     ["an alias", "shopt -s expand_aliases\nalias gen='npx openapi-typescript'\ngen a.yaml -it\n"],
   ])(
     "migrateProject gives a step for %s, whose caller's -it reaches the generator",
@@ -306,5 +338,69 @@ describe("scriptCalls", () => {
     ]);
 
     expect(calls).toEqual(expected);
+  });
+});
+
+/** A manifest with the generator and one script. */
+const manifestWith = (script: string) =>
+  JSON.stringify({ devDependencies: { "openapi-typescript": "^7" }, scripts: { gen: script } });
+
+// Review of the simplification, round 14: the steps of `$1` and `"$@"` name the old flags.
+describe.skipIf(BASH5 === undefined)("the old flags a script's step names", () => {
+  it.each([
+    ["a package.json script", { "package.json": manifestWith("sh gen.sh a.yaml -it") }],
+    ["a recipe", { Makefile: "gen:\n\tsh gen.sh a.yaml -it\n" }],
+    [
+      "a CI step",
+      {
+        ".github/workflows/a.yml":
+          "on: push\njobs:\n  a:\n    steps:\n      - run: sh gen.sh -it\n",
+      },
+    ],
+  ])('migrateProject names the -it that %s passes to the script\'s "$@"', async (_, runs) => {
+    const text = 'npx openapi-typescript "$@"\n';
+
+    const migrated = await migratedMakefile({ "gen.sh": text, ...runs }, {});
+
+    expect(callerSteps(migrated.allSteps)).toEqual([
+      expect.objectContaining({ location: "gen.sh:1", flags: ["-it"] }),
+    ]);
+  });
+
+  it.each([
+    ['a function\'s "set --"', 'f() { set -- a.yaml -it; npx openapi-typescript "$@"; }\nf\n'],
+    ['a "set --" that appends', 'set -- "$@" -it\nnpx openapi-typescript a.yaml "$@"\n'],
+  ])("migrateProject names the -it of %s", async (_, text) => {
+    const migrated = await migratedMakefile({ "gen.sh": text }, {});
+
+    expect(callerSteps(migrated.allSteps)).toEqual([
+      expect.objectContaining({ location: "gen.sh:1", flags: ["-it"] }),
+    ]);
+  });
+});
+
+// Review of the simplification, round 14: a program that a sourced file sets is decided with its
+// flags at the use, as one the script sets itself.
+describe.skipIf(BASH5 === undefined)("a program from a sourced file", () => {
+  const GEN = ". ./lib.sh\n$CMD a.yaml -it\n";
+
+  it("migrateProject renames the flags of a sourced value that runs the generator", async () => {
+    const files = { "gen.sh": GEN, "lib.sh": 'CMD="npx openapi-typescript"\n' };
+
+    const migrated = await migratedMakefile(files, {});
+    const after = run({ ...files, ...migrated.files }, [BASH5 ?? "", "gen.sh"]);
+
+    expect(after).toContain("[openapi-typesafe] [a.yaml] [--immutable]");
+  });
+
+  it("migrateProject names the flags where another value may run", async () => {
+    const lib = 'CMD="npx other"\n[ -n "$X" ] || CMD="npx openapi-typescript"\n';
+
+    const migrated = await migratedMakefile({ "gen.sh": GEN, "lib.sh": lib }, {});
+
+    expect(migrated.files["gen.sh"] ?? GEN).toBe(GEN);
+    expect(migrated.allSteps).toContainEqual(
+      expect.objectContaining({ kind: "variable-not-only-generator", flags: ["-it"] }),
+    );
   });
 });

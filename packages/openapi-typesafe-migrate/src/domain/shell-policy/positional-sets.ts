@@ -1,14 +1,16 @@
 import { commandRoles } from "../command-roles.js";
 import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
-import { type PassedFlags, passedFlags, UNKNOWN_CALLERS } from "./caller-arguments.js";
+import { type PassedFlags, passedFlags } from "./caller-arguments.js";
 
 /**
- * What a script's own commands make its positional parameters (`$1`, `"$@"`) where a command
- * of the script itself (not a function's) reads them: `set -- -it` or `set a b` gives them, and
- * `shift` drops some. The last such command before the use decides: a `set` on every path of the
- * script gives its words; any other (`shift`, a `set` in a branch) leaves words the tool does
- * not know. With none, the script's callers give them.
+ * What a script's or a function's own commands make its positional parameters (`$1`, `"$@"`)
+ * where a command of the same body reads them: `set -- -it` or `set a b` gives them, and
+ * `shift` drops some. The last such command before the use decides: a `set` on every path of
+ * the body gives its words; any other (`shift`, a `set` in a branch) leaves words the tool does
+ * not know, with the old flags it sees named. With none, the body's callers give them. A
+ * function has parameters of its own (ADR-048, sixteenth review): `f() { set -- -it; gen "$@"; }`
+ * reads the `set` of `f`, not the script's.
  */
 
 const SET = "set";
@@ -18,8 +20,10 @@ const SINGLE_DASH = "-";
 /** `set -o name` and `set +o name`: the option names a shell option, not a parameter. */
 const NAMED_OPTIONS: ReadonlySet<string> = new Set(["-o", "+o"]);
 const OPTION_RE = /^[-+]/;
-/** The scopes that run in the script's own shell (command-scopes.ts). */
-const SAME_SHELL_SCOPES: ReadonlySet<CommandScope["kind"]> = new Set(["script", "branch", "loop"]);
+/** The scopes that run in the shell of the body they are written in (command-scopes.ts). */
+const SAME_SHELL_SCOPES: ReadonlySet<CommandScope["kind"]> = new Set(["branch", "loop"]);
+/** The scopes whose parameters are their own: the script's, and a function's. */
+const OWNER_SCOPES: ReadonlySet<CommandScope["kind"]> = new Set(["script", "function"]);
 
 /** The words a `set` command gives the positional parameters, or undefined if it gives none. */
 function setWords(values: readonly string[]): string[] | undefined {
@@ -36,33 +40,59 @@ function setWords(values: readonly string[]): string[] | undefined {
   return undefined;
 }
 
-/** Whether a command runs in the script's own shell, not a subshell nor a function. */
-function isOwnShell({ scope, functionName }: Invocation): boolean {
-  if (functionName !== undefined) {
-    return false;
-  }
+/**
+ * The body whose parameters a command changes: the script or the function it runs in, through
+ * branches and loops only; undefined in a subshell or a second shell, whose changes stay there.
+ */
+function changedOwner({ scope }: Invocation): CommandScope | undefined {
   for (let at: CommandScope | undefined = scope; at !== undefined; at = parentOf(at)) {
+    if (OWNER_SCOPES.has(at.kind)) {
+      return at;
+    }
     if (!SAME_SHELL_SCOPES.has(at.kind)) {
-      return false;
+      return undefined;
     }
   }
-  return true;
+  return undefined;
 }
 
-/** What a command does to the positional parameters: gives words, or changes them unknown. */
-function positionalChange(invocation: Invocation): PassedFlags | undefined {
+/**
+ * The body whose parameters a use reads: the script or the function it runs in, also from a
+ * subshell, which has its parent's; undefined in a second shell, which has its own.
+ */
+function readOwner({ scope }: Invocation): CommandScope | undefined {
+  for (let at: CommandScope | undefined = scope; at !== undefined; at = parentOf(at)) {
+    if (OWNER_SCOPES.has(at.kind)) {
+      return at;
+    }
+    if (at.kind === "shell") {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+/** Whether two scopes are the same body: the script, or one function's body. */
+const isSameOwner = (left: CommandScope, right: CommandScope): boolean =>
+  left.kind === right.kind &&
+  (left.kind !== "function" || (right.kind === "function" && left.span.start === right.span.start));
+
+/** What a command does to the parameters of `owner`: gives words, or changes them unknown. */
+function positionalChange(invocation: Invocation, owner: CommandScope): PassedFlags | undefined {
   const { words } = invocation;
   const program = commandRoles(words).program;
   const name = words[program ?? -1]?.value;
-  if (program === undefined || (name !== SET && name !== SHIFT) || !isOwnShell(invocation)) {
+  const changed = changedOwner(invocation);
+  if (program === undefined || (name !== SET && name !== SHIFT) || changed === undefined) {
     return undefined;
   }
   const given = name === SET ? setWords(words.slice(program + 1).map((w) => w.value)) : [];
-  if (given === undefined) {
+  if (given === undefined || !isSameOwner(changed, owner)) {
     return undefined;
   }
-  const isSure = name === SET && invocation.isOnEveryPath && invocation.scope.kind === "script";
-  return isSure ? passedFlags(given) : UNKNOWN_CALLERS;
+  const isSure = name === SET && invocation.isOnEveryPath && invocation.scope === changed;
+  const passed = passedFlags(given);
+  return isSure ? passed : { ...passed, isKnown: false };
 }
 
 /** Whether a command is in a loop, which may run it again before an earlier command. */
@@ -75,34 +105,45 @@ function isInLoop({ scope }: Invocation): boolean {
   return false;
 }
 
-/** Whether a use reads the script's own parameters: not a function's, nor a second shell's. */
-function readsScriptParameters({ scope, functionName }: Invocation): boolean {
-  for (let at: CommandScope | undefined = scope; at !== undefined; at = parentOf(at)) {
-    if (at.kind === "shell" || at.kind === "function") {
-      return false;
-    }
-  }
-  return functionName === undefined;
+/** What a body's own commands make the parameters a use reads (below). */
+export interface PositionalSet {
+  /** Where the last change before the use is. */
+  readonly at: number;
+  /** The words it gives, or the old flags of every change since the last sure `set`. */
+  readonly passed: PassedFlags;
+  /** Whether no sure `set` comes before: the callers' words may still reach the use. */
+  readonly keepsCallerWords: boolean;
+}
+
+/** The changes of the parameters of the use's body before it, in the order they are written. */
+function changesBefore(use: Invocation, owner: CommandScope, invocations: readonly Invocation[]) {
+  const at = use.words[0]?.start ?? 0;
+  return invocations
+    .map((invocation) => ({ invocation, start: invocation.words[0]?.start ?? 0 }))
+    .filter(({ invocation, start }) => start < at || isInLoop(invocation))
+    .flatMap(({ invocation, start }) => {
+      const passed = positionalChange(invocation, owner);
+      return passed === undefined ? [] : [{ at: start, passed }];
+    })
+    .sort((left, right) => left.at - right.at);
 }
 
 /**
- * What the script's commands before `use` make its positional parameters, and where; undefined
- * where none changes them, so the callers decide. A change in a loop may come before the use
- * on a later round, wherever it is written.
+ * What the commands of its body before `use` make the parameters it reads, and where;
+ * undefined where none changes them, so the callers decide. A change in a loop may come before
+ * the use on a later round, wherever it is written. Past a `shift` or a `set` in a branch, the
+ * words of the earlier changes may still reach the use, so their old flags are named too.
  */
 export function positionalSet(use: Invocation, invocations: readonly Invocation[]) {
-  if (!readsScriptParameters(use)) {
-    return undefined;
+  const owner = readOwner(use);
+  const changes = owner === undefined ? [] : changesBefore(use, owner, invocations);
+  const last = changes.at(-1);
+  if (last === undefined || last.passed.isKnown) {
+    return last === undefined ? undefined : { ...last, keepsCallerWords: false };
   }
-  const at = use.words[0]?.start ?? 0;
-  let found: { readonly at: number; readonly passed: PassedFlags } | undefined;
-  for (const invocation of invocations) {
-    const start = invocation.words[0]?.start ?? 0;
-    const isBefore = start < at || isInLoop(invocation);
-    const passed = isBefore ? positionalChange(invocation) : undefined;
-    if (passed !== undefined && (found === undefined || start > found.at)) {
-      found = { at: start, passed };
-    }
-  }
-  return found;
+  const sure = changes.findLastIndex(({ passed }) => passed.isKnown);
+  const since = changes.slice(Math.max(sure, 0));
+  const flags = [...new Set(since.flatMap(({ passed }) => passed.flags))];
+  const passed = { flags, isKnown: false };
+  return { at: last.at, passed, keepsCallerWords: sure < 0 } satisfies PositionalSet;
 }

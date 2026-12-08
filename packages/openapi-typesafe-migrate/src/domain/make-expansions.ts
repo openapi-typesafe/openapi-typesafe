@@ -144,23 +144,52 @@ function callArguments(text: string, start: number, end: number): Argument[] {
  * The functions whose value is one of their arguments as make gives it, not a text built from
  * them: `$(foreach …)` repeats its text, so it is not one of them.
  */
-const CHOICE_FUNCTIONS: ReadonlySet<string> = new Set(["if", "or", "and", "strip"]);
+const IF_FUNCTION = "if";
+const CHOICE_FUNCTIONS: ReadonlySet<string> = new Set([IF_FUNCTION, "or", "and", "strip"]);
 
 /**
  * Where the arguments that can be the value of a call of a function in CHOICE_FUNCTIONS are in
  * `text`, or undefined for another expansion.
  */
-export function choiceArguments(text: string, expansion: Expansion): Expansion[] | undefined {
+export function choiceArguments(text: string, expansion: Expansion): CallChoices | undefined {
   const head = new RegExp(FUNCTION_HEAD_PATTERN, "y");
   head.lastIndex = expansion.start;
   const name = head.exec(text)?.[1];
   if (name === undefined || head.lastIndex > expansion.end || !CHOICE_FUNCTIONS.has(name)) {
     return undefined;
   }
-  return valueArguments(text, expansion).map(({ text: written, start }) => ({
+  const asExpansion = ({ text: written, start }: Argument): Expansion => ({
     start,
     end: start + written.length,
-  }));
+  });
+  const decided =
+    name === IF_FUNCTION ? decidedIf(text, head.lastIndex, expansion.end - 1) : undefined;
+  return decided === undefined
+    ? { found: valueArguments(text, expansion).map(asExpansion), isDecided: false }
+    : { found: decided.map(asExpansion), isDecided: true };
+}
+
+/**
+ * The arguments a call may give: `found`, or nothing unless `isDecided`, when make gives one
+ * of them for certain (`decidedIf`).
+ */
+export interface CallChoices {
+  readonly found: readonly Expansion[];
+  readonly isDecided: boolean;
+}
+
+/**
+ * The argument an `$(if …)` whose condition is plain text gives, which make decides without a
+ * run (GNU make 4.4, 8.4: the condition is stripped, and true when not empty): the second
+ * argument, or the third (none when it has no third); undefined for a computed condition.
+ */
+function decidedIf(text: string, start: number, end: number): Argument[] | undefined {
+  const [condition, then, otherwise] = callArguments(text, start, end);
+  if (condition === undefined || condition.text.includes(DOLLAR)) {
+    return undefined;
+  }
+  const chosen = condition.text.trim() === "" ? otherwise : then;
+  return chosen === undefined ? [] : [chosen];
 }
 
 /** The arguments of the expansion that can be its value, or none for another expansion. */

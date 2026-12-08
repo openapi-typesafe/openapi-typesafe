@@ -55,7 +55,7 @@ function reachedAt(reaching: ReachingSets, word: ShellWord): ReachedSets | undef
 }
 
 /** The reference of the text's own values at a use: one alternative each, or open. */
-function ownReference(
+export function ownReference(
   written: string,
   values: readonly (string | undefined)[] | undefined,
   reader: CommandReader,
@@ -127,7 +127,7 @@ const outsideValue =
  * The value of a use that the text's sets or the value from outside may give: unknown when the
  * outside value is, and open as the outside value is.
  */
-function withOutside(
+export function withOutside(
   own: VariableReference | undefined,
   from: VariableReference | undefined,
 ): VariableReference | undefined {
@@ -139,4 +139,13 @@ function withOutside(
     ...(from.alternatives ?? [from.value]),
   ];
   return { ...from, written: own.written, value: `${own.value} ${from.value}`, alternatives };
+}
+
+/**
+ * Whether a sourced file's set reaches a use (`. ./lib.sh` that sets `CMD`, then `$CMD`): the
+ * text's own sets of the name are its definitions, which `all` reads; a sourced value is not.
+ */
+export function isSourcedAt(reaching: ReachingSets, word: ShellWord): boolean {
+  const reached = reachedAt(reaching, word);
+  return reached?.own.some((offset) => offset < OUTSIDE_VALUE) === true;
 }

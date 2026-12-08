@@ -8,11 +8,14 @@ import {
 import type { Span } from "../source/span.js";
 import {
   MAX_PASTED_TEXT,
+  markUnpasted,
   type SharedNode,
   type ValueNode,
   type ValuePaster,
 } from "./paste-choices.js";
 import { STUB, type UseStub } from "./shared-lists.js";
+
+const DEEP_PASTE = "deep-paste";
 
 /**
  * A text being built by pasting make values (pasted-values.ts, value-nodes.ts): the derived
@@ -92,6 +95,8 @@ export class PastedText {
   /** What the shared pipelines of held stubs do to the data the text touches. */
   readonly flows: StubFlow[] = [];
   readonly bodies = new Set<SharedNode>();
+  /** The ranges of the values of the make references kept as holes (`heldRanges`). */
+  readonly held: Span[] = [];
   readonly paster: ValuePaster;
   /** How many references of its own the text has pasted or kept: the index of the next. */
   references = 0;
@@ -154,8 +159,6 @@ export class PastedText {
 
   /** The joined offset of a reference not pasted for its size or depth, named once. */
   unpasted(offset: number): void {
-    if (!this.paster.unpasted.includes(offset)) {
-      this.paster.unpasted.push(offset);
-    }
+    markUnpasted(this.paster, { offset, cause: DEEP_PASTE });
   }
 }

@@ -1,4 +1,5 @@
 import type { StepFiles } from "../domain/ci-step-files.js";
+import { namesOriginalPackage } from "../domain/package-names.js";
 import type { ProgramFolders } from "../domain/shell-policy/search-path.js";
 import { runFolders } from "../domain/shell-policy/source-paths.js";
 import { definesFunction } from "../domain/shell-policy/sourced-functions.js";
@@ -15,6 +16,8 @@ import {
 } from "./direnv-start-paths.js";
 import { isPending, isUnknown, type ReadContext, readRound } from "./makefile-read-context.js";
 import { isShellScriptPath } from "./project-file-names.js";
+import { type RunCallerFiles, scriptRunFlags } from "./script-run-callers.js";
+import { type SegmentIndex, segmentIndex } from "./segment-index.js";
 import { type SourcingGraph, sourcedFunctionCallers } from "./sourced-function-callers.js";
 import { SourcedLevels, type SourcingFile } from "./sourced-levels.js";
 import { sourcerExpansions } from "./sourcer-expansions.js";
@@ -46,6 +49,11 @@ export interface ProjectSourcedScripts {
   readonly userPrograms?: ProgramFolders;
   /** A shell script of the project, by its path, as the plan read it; none without. */
   readonly readScript?: (path: string) => SourcedRead | undefined;
+  /**
+   * The scripts that source, up a chain of sources, a file that names an old package: read
+   * whatever they name, since the program that file sets runs at their uses (`$CMD -it`).
+   */
+  readonly namingSourcers?: ReadonlySet<string>;
   /** The project files a CI step may run (ci-step-files.ts); none without. */
   readonly stepFiles?: StepFiles;
 }
@@ -104,6 +112,38 @@ async function readSourcedFiles(
   return sourced;
 }
 
+/**
+ * The scripts that source, up their chains of sources, a file that names an old package (above):
+ * one walk up from the naming files, each script once.
+ */
+function namingSourcersOf(levels: SourcedLevels, texts: ReadonlyMap<string, string>) {
+  const found = new Set<string>();
+  const named = [...levels.sourcers.keys()].filter((path) =>
+    namesOriginalPackage(texts.get(path) ?? ""),
+  );
+  for (let path = named.pop(); path !== undefined; path = named.pop()) {
+    for (const sourcer of levels.sourcers.get(path) ?? []) {
+      if (!found.has(sourcer)) {
+        found.add(sourcer);
+        named.push(sourcer);
+      }
+    }
+  }
+  return found;
+}
+
+/** Who sources each file: the scripts of its level, and the CI files that source it. */
+const zeroSources = (levels: SourcedLevels, ciFiles: ReadonlyMap<string, string[]>) => ({
+  sourcersOf: (path: string) => levels.sourcers.get(path),
+  isCiSourced: (path: string) => ciFiles.has(path),
+});
+
+/** The project's files, read through `context`, for the runs of its scripts. */
+const runCallerFiles = (context: ReadContext): RunCallerFiles => ({
+  ...{ project: context.project, texts: context.texts },
+  read: (paths) => readPaths(paths, context),
+});
+
 /** The files that the shell scripts of `paths` source, read through `context`. */
 export async function planSourcedScripts(
   paths: readonly string[],
@@ -118,16 +158,15 @@ export async function planSourcedScripts(
   const shared = new SourcedScripts((path) => readOf(path, context), programs);
   const ciFiles = await ciSourcedFiles(paths, context, ciCallers);
   const isExpanded = sourcerExpansions({ scripts: levels.sourcers, ciFiles }, context.texts);
-  const zeroOf = zeroFolders({
-    sourcersOf: (path) => levels.sourcers.get(path),
-    isCiSourced: (path) => ciFiles.has(path),
-  });
+  const zeroOf = zeroFolders(zeroSources(levels, ciFiles));
   await readEnvrcLoads(context, readPaths);
   const startPathIn = envrcStartPathIn(context, programs, (path) => readOf(path, context));
   const startPathOf = envrcStartPaths(startPathIn);
+  const runFlagsOf = await scriptRunFlags(scripts, runCallerFiles(context));
   const plainSite = (path: string) => ({
     ...{ scripts: shared, folders: runFolders(path), zeroFolders: zeroOf(path), programs },
     isUsedBySourcers: (name: string) => isExpanded(path, name),
+    runFlags: runFlagsOf(path),
     ...startPathOf(path),
   });
   const withCi = new Set([...sourcedFiles, ...ciFiles.keys()]);
@@ -139,6 +178,7 @@ export async function planSourcedScripts(
       return known === undefined ? plainSite(path) : { ...plainSite(path), callers: known };
     },
     sourcedFiles,
+    namingSourcers: namingSourcersOf(levels, context.texts),
     programs,
     userPrograms: { ...programs, startPathIn },
     readScript: (path) => (isShellScriptPath(path) ? readOf(path, context) : undefined),
@@ -197,58 +237,4 @@ async function sourcingGraph(
       return index.namingFiles(segment);
     },
   };
-}
-
-/** The files that name each path segment, found in one pass over the project's texts. */
-interface SegmentIndex {
-  readonly namingFiles: (segment: string) => readonly string[];
-}
-
-/**
- * The project's files by the whole names they hold, so a segment's files cost one lookup, not
- * a pass over every text per sourced file. A file the plan could not read may name any segment.
- */
-function segmentIndex(files: readonly string[], texts: ReadonlyMap<string, string>): SegmentIndex {
-  const unread = files.filter((file) => !texts.has(file));
-  const byName = new Map<string, string[]>();
-  for (const file of files) {
-    for (const name of new Set(texts.get(file)?.match(NAME_RUN_RE) ?? [])) {
-      const known = byName.get(name);
-      if (known === undefined) {
-        byName.set(name, [file]);
-      } else {
-        known.push(file);
-      }
-    }
-  }
-  const scan = (segment: string) =>
-    files.filter((file) => namesSegment(texts.get(file) ?? "", segment));
-  return {
-    // One unread file is enough to leave the callers unknown (sourced-function-callers.ts).
-    namingFiles: (segment) =>
-      unread.length > 0
-        ? unread
-        : WHOLE_NAME_RE.test(segment)
-          ? (byName.get(segment) ?? [])
-          : scan(segment),
-  };
-}
-
-/** The characters of a file name, which a name that only ends with a segment has before it. */
-const NAME_CHARACTER_RE = /[A-Za-z0-9._-]/;
-/** The whole names of a text: runs of the characters of a file name. */
-const NAME_RUN_RE = /[A-Za-z0-9._-]+/g;
-/** A segment of only those characters, which the index finds as one whole name. */
-const WHOLE_NAME_RE = /^[A-Za-z0-9._-]+$/;
-
-/** Whether a text names a path segment whole: `lib.sh` names `b.sh` nowhere. */
-function namesSegment(text: string, segment: string): boolean {
-  for (let at = text.indexOf(segment); at >= 0; at = text.indexOf(segment, at + 1)) {
-    const before = at === 0 ? "" : (text[at - 1] as string);
-    const after = text[at + segment.length] ?? "";
-    if (!NAME_CHARACTER_RE.test(before) && !NAME_CHARACTER_RE.test(after)) {
-      return true;
-    }
-  }
-  return false;
 }

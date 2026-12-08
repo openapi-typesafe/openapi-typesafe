@@ -137,12 +137,18 @@ function aliasesOf(path: string, roots: readonly TreeMap[] | undefined): Success
 }
 
 /**
- * The files that make or Compose reads with a file that names an old package, or that a
- * Makefile reads with files the tool does not read (linked-files.ts).
+ * The files that make, Compose or a sourcing shell reads with a file that names an old package,
+ * or that a Makefile reads with files the tool does not read (linked-files.ts).
  */
-async function linkedFilesOf(called: ProjectMakefiles, yaml: YamlReach, files: ProjectFiles) {
+async function linkedFilesOf(
+  referenced: { calledMakefiles: ProjectMakefiles; sourcedScripts: ProjectSourcedScripts },
+  yaml: YamlReach,
+  files: ProjectFiles,
+) {
+  const { calledMakefiles: called, sourcedScripts: sourced } = referenced;
   const links = [...makefileLinks(called), ...yaml.compose.links];
-  return filesLinkedToOldNames(links, files, called.unreadIncludes);
+  const linked = await filesLinkedToOldNames(links, files, called.unreadIncludes);
+  return new Set([...linked, ...(sourced.namingSourcers ?? [])]);
 }
 
 /**
@@ -184,7 +190,7 @@ export async function planProjectTarget(
   const ciCallers = ciCallersOf(yamlReach, dependencies.readers);
   const referenced = await planReferencedFiles(paths, dependencies, ciCallers);
   const { calledMakefiles, sourcedScripts } = referenced;
-  const linkedFiles = await linkedFilesOf(calledMakefiles, yamlReach, dependencies.files);
+  const linkedFiles = await linkedFilesOf(referenced, yamlReach, dependencies.files);
   return {
     ...{ version, catalogs, manifests: declarations, aliases, importMaps },
     ...{ apiDescriptionParts: parts, yamlReach, calledMakefiles, linkedFiles, sourcedScripts },

@@ -69,6 +69,12 @@ export interface SourceSite extends SourceFolders {
   readonly callers?: FunctionCallers;
   /** Whether a file that sources the script, up its chain, or a CI file that does, uses a name. */
   readonly isUsedBySourcers?: (name: string) => boolean;
+  /**
+   * The old flags that the runs of the script the project shows pass after its path
+   * (`sh gen.sh -it` in a package.json script, a recipe or a CI step): shell-callers.ts names
+   * them in the step of a `$1` or `"$@"` the generator reads.
+   */
+  readonly runFlags?: readonly string[];
 }
 
 /**
@@ -91,7 +97,8 @@ export const changesShell = (
 /**
  * What a parsed text leaves at its ends, its sources read through `values`: its end, or where a
  * sourced file returns (sourced-scripts.ts). A file that sources one other file on every path
- * leaves that file's names under its own (`LayeredEffect`), which holds only at its end.
+ * leaves that file's names under its own (`LayeredEffect`), which holds only at its end: a
+ * text that also returns earlier leaves each name as it is at each end, the file's too.
  */
 export function textEffect(
   found: FoundInvocations,
@@ -99,8 +106,8 @@ export function textEffect(
   site: ProgramSite,
   ends: readonly number[] = TEXT_END,
 ): Summary {
-  const reach = endReach(found, values);
-  if (reach === undefined || (ends !== TEXT_END && reach.layer !== undefined)) {
+  const reach = endReach(found, values, ends === TEXT_END);
+  if (reach === undefined) {
     return OPEN;
   }
   const commands = found.invocations.map(({ words }) => words);

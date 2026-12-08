@@ -134,3 +134,17 @@ export function shellAppends(
     appended: appends.map(({ value }) => value),
   };
 }
+
+/**
+ * The first command of a text as text appended to a value of its file (`gen + " -it"` of a
+ * justfile), when the file says which program that value runs; none otherwise.
+ */
+export function outsideAppended(
+  commands: readonly ShellCommand[],
+  appendedTo: VariableProgramUse | undefined,
+): AppendedValue[] {
+  const [first] = commands;
+  return first === undefined || appendedTo === undefined
+    ? []
+    : [{ words: first, program: appendedTo }];
+}

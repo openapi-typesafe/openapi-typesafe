@@ -11,6 +11,7 @@ import {
 } from "./gitlab-variable-inheritance.js";
 import type { JobShells } from "./job-shells.js";
 import type { MatrixFormat } from "./matrix-holes.js";
+import { expandedName } from "./reached-variables.js";
 import type { Span } from "./source/span.js";
 import { WORKFLOW_MATRIX } from "./workflow-matrix.js";
 import { TASKFILE_COMMAND_KEYS, YAML_COMMAND_KEYS } from "./yaml-command-keys.js";
@@ -199,6 +200,15 @@ export const AZURE_PIPELINES_FILE: YamlCommandFile = {
  * reads it.
  */
 const ENV_EXPRESSION_RE = /\$\{\{[ \t]*env\.([A-Za-z_][A-Za-z0-9_]*)[ \t]*\}\}/g;
+/**
+ * The variable a word reads whole through one `${{ env.NAME }}` expression (`"${{ env.X }}"`),
+ * or undefined.
+ */
+export function envExpressionName(raw: string): string | undefined {
+  const read = raw.replace(ENV_EXPRESSION_RE, (_, name: string) => `$${name}`);
+  return read === raw ? undefined : expandedName(read);
+}
+
 const WORKFLOW_ENVIRONMENT: YamlEnvironment = {
   ...PLAIN,
   keys: new Set(),

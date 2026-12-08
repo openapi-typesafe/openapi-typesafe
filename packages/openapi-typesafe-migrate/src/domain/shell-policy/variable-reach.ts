@@ -309,9 +309,15 @@ function namesOf(events: readonly ResolvedEvent[], layer?: EffectNames): Set<str
  * The names of a script and where its sets reach, as variableReach reads a use, and at
  * SCRIPT_END in its own shell (OUTSIDE_VALUE for the value before the script, undefined where
  * the run gives it); undefined when code the tool does not read runs in the script and may set
- * any name.
+ * any name. A script read at more ends than its own (a `return` of a sourced file) is not
+ * `isLayered`: the names of a file it sources hold only at its end, so it leaves them as names
+ * of its own.
  */
-export function endReach(read: ReachRead, sourced: SourceReading): EndReach | undefined {
+export function endReach(
+  read: ReachRead,
+  sourced: SourceReading,
+  isLayered = true,
+): EndReach | undefined {
   const { events, calls } = scriptEvents(read, sourced);
   const [first] = read.invocations;
   if (first === undefined || events.some((event) => event.kind === "source")) {
@@ -324,7 +330,7 @@ export function endReach(read: ReachRead, sourced: SourceReading): EndReach | un
   const scopes = wordScopes(read.invocations, read.holeScopes);
   const scopeAt = (offset: number) => (offset === SCRIPT_END ? root : scopes(offset));
   const reach = new VariableReach(events, scopeAt, { own: calls, sourced });
-  const layer = layerOf(events, root);
+  const layer = isLayered ? layerOf(events, root) : undefined;
   const names = namesOf(events, layer);
   return { names, reach: (name, offset) => reach.reach(name, offset), layer };
 }

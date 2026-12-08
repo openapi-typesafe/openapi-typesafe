@@ -107,6 +107,11 @@ export interface FileVariables {
    * of the file sets it, to plain text; else undefined, and the value may be any text.
    */
   singleValueAt?(word: ShellWord): string | undefined;
+  /**
+   * The variable a word reads as the shell starts, where the CI tool fills it before the shell
+   * runs (`${{ env.FLAGS }}`): what the earlier steps left, not what the text sets.
+   */
+  startNameAt?(word: ShellWord): string | undefined;
 }
 
 export const NO_VARIABLES: FileVariables = {

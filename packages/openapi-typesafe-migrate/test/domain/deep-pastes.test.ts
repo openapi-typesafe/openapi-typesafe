@@ -168,23 +168,63 @@ describe("PasteSizes", () => {
   const words = {
     valueAt: (written: string): readonly Span[] | undefined =>
       written === use("A") ? [rangeOf("x$$y \\# z")] : undefined,
+    valuesAt: (): undefined => undefined,
   };
-  // Only valueAt is read by PasteSizes.
+  // Only valueAt and valuesAt are read by PasteSizes.
   const sizes = new PasteSizes(make, words as never);
 
   it("sizeOf counts an escape as one character and a value it pastes in full", () => {
-    expect(sizes.sizeOf([rangeOf("x$$y \\# z")])).toEqual({ length: 7, isSyntax: true });
+    expect(sizes.sizeOf([rangeOf("x$$y \\# z")])).toEqual({
+      length: 7,
+      isSyntax: true,
+      isBranched: false,
+    });
   });
 
   it("sizeOf adds each pasted value, an unknown reference as written, and its syntax", () => {
-    expect(sizes.sizeOf([rangeOf("$(A) $(A) $(C)")])).toEqual({ length: 20, isSyntax: true });
+    expect(sizes.sizeOf([rangeOf("$(A) $(A) $(C)")])).toEqual({
+      length: 20,
+      isSyntax: true,
+      isBranched: false,
+    });
   });
 
   it("sizeOf joins the ranges of a value with one blank each", () => {
-    expect(sizes.sizeOf([rangeOf("x$$y"), rangeOf("z\n")])).toEqual({ length: 6, isSyntax: true });
+    expect(sizes.sizeOf([rangeOf("x$$y"), rangeOf("z\n")])).toEqual({
+      length: 6,
+      isSyntax: true,
+      isBranched: false,
+    });
   });
 
   it("sizeOf finds no shell syntax in plain words", () => {
-    expect(sizes.sizeOf([rangeOf("z")])).toEqual({ length: 1, isSyntax: false });
+    expect(sizes.sizeOf([rangeOf("z")])).toEqual({ length: 1, isSyntax: false, isBranched: false });
+  });
+});
+
+describe("PasteSizes and values per branch", () => {
+  const text = "A = x ; y\nA2 = z\nB = $(A) w\n";
+  const make = makeText(text);
+  const rangeOf = (value: string): Span => {
+    const start = text.indexOf(value);
+    return { start, end: start + value.length };
+  };
+  const words = {
+    valueAt: (): undefined => undefined,
+    valuesAt: (written: string): Span[][] | undefined =>
+      written === use("A") ? [[rangeOf("x ; y")], [rangeOf("z")]] : undefined,
+  };
+  const sizes = new PasteSizes(make, words as never);
+
+  it("sizeOf marks a value branched when a branch of a reference writes shell syntax", () => {
+    expect(sizes.sizeOf([rangeOf("$(A) w")])).toEqual({
+      length: 6,
+      isSyntax: false,
+      isBranched: true,
+    });
+  });
+
+  it("sizeOf keeps the size of each branch as a value of its own", () => {
+    expect(sizes.sizeOf([rangeOf("z")])).toEqual({ length: 1, isSyntax: false, isBranched: false });
   });
 });

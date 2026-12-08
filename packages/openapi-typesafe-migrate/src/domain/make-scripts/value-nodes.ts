@@ -294,7 +294,7 @@ export function bodyScript(
     seams: text.seams,
     flows: text.flows,
   };
-  const { variants: _variants, shared: _shared, ...body } = script;
+  const { variants: _variants, shared: _shared, valueRanges: _ranges, ...body } = script;
   node.bodyScripts.set(key, body);
   return body;
 }

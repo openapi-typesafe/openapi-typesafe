@@ -68,8 +68,9 @@ function expansionChoices(
   if (depth >= MAX_CHOICE_DEPTH) {
     return undefined;
   }
-  const choices = new Set([NOTHING]);
-  for (const argument of found) {
+  // A call that make decides gives one argument for certain; any other may give nothing.
+  const choices = new Set(found.isDecided && found.found.length > 0 ? [] : [NOTHING]);
+  for (const argument of found.found) {
     const inner = choicesIn(text, closes, argument, depth + 1);
     if (inner === undefined) {
       return undefined;

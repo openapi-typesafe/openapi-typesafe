@@ -36,6 +36,8 @@ export type EnvOp =
   | { readonly kind: "names"; readonly own: ReadonlyMap<string, LeftName> }
   | { readonly kind: "path"; readonly folder: string | undefined }
   | { readonly kind: "script"; readonly text: string; readonly folder: string }
+  /** An official action, which writes the names a rule matches (github-official-actions.ts). */
+  | { readonly kind: "rule"; readonly written: (name: string) => boolean }
   | { readonly kind: "open" };
 
 const OPEN_OP: EnvOp = { kind: "open" };
@@ -177,6 +179,9 @@ interface Frame {
 function applyOp(op: EnvOp, names: PriorNames, site: ProgramSite): PriorShell {
   if (op.kind === "names") {
     return { names: PriorNames.after(op.own, names), isFolderChanged: false };
+  }
+  if (op.kind === "rule") {
+    return { names: PriorNames.afterRule(op.written, names), isFolderChanged: false };
   }
   if (op.kind === "path") {
     const path = pathAfter(op.folder, names.get(PATH_NAME), site);

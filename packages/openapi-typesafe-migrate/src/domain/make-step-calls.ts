@@ -31,14 +31,25 @@ const LONG_VALUE_OPTIONS: ReadonlySet<string> = new Set([
 /** Long options whose value is optional: after `=`, or a next word of digits. */
 const LONG_OPTIONAL_OPTIONS: ReadonlySet<string> = new Set(["--jobs", "--load-average"]);
 const DIGITS_RE = /^\d+(?:\.\d+)?$/;
-const ASSIGNMENT_RE = /^[A-Za-z_][\w.-]*\s*[:+?!]?=/;
+/** make reads a word with `=` as a variable it sets, not a goal. */
+const ASSIGNMENT_RE = /^[^=\s]+=/;
+/** A goal set on the command line (`make .DEFAULT_GOAL=x`): the goal is one the run gives. */
+const DEFAULT_GOAL_SET_RE = /^\.DEFAULT_GOAL\s*[:+?!]*=/;
+/** Text the run fills (`$TARGET`, `$(echo env)`, `` `x` ``, `${{ inputs.target }}`). */
+const COMPUTED_RE = /[$`]|\{\{/;
 
-/** What a call with these words after `make` asks for. */
+/**
+ * What a call with these words after `make` asks for. A goal or folder the run computes may be
+ * any target, so the call is one the tool does not read.
+ */
 export function makeCall(words: readonly string[]): MakeCall {
   const directories: string[] = [];
   const goals: string[] = [];
   for (let at = 0; at < words.length; at += 1) {
     const word = words[at] as string;
+    if (DEFAULT_GOAL_SET_RE.test(word)) {
+      return UNKNOWN;
+    }
     if (!word.startsWith(OPTION_PREFIX) || word === OPTION_PREFIX) {
       if (!ASSIGNMENT_RE.test(word)) {
         goals.push(word);
@@ -56,7 +67,8 @@ export function makeCall(words: readonly string[]): MakeCall {
     }
     at += read.isNextUsed ? 1 : 0;
   }
-  return { kind: "read", directories, goals };
+  const isComputed = [...directories, ...goals].some((word) => COMPUTED_RE.test(word));
+  return isComputed ? UNKNOWN : { kind: "read", directories, goals };
 }
 
 /** What one option word gives: a folder, and whether it took the next word as its value. */

@@ -5,6 +5,7 @@ import type { SourceSite } from "../domain/shell-policy/shell-effects.js";
 import { definesFunction } from "../domain/shell-policy/sourced-functions.js";
 import type { YamlCaller } from "../domain/yaml-callers.js";
 import { isShellScriptPath } from "./project-file-names.js";
+import { lastSegment } from "./segment-index.js";
 
 /**
  * The callers of the functions of the project's sourced files (ADR-048): a function of a
@@ -33,7 +34,6 @@ const NONE: Callers = { paths: [], commands: [] };
 const PROJECT_ROOT_FILE = "";
 
 /** The last segment of a path: what any reference to the file must write. */
-const lastSegment = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
 
 /** What the plan read: the texts, which file sources which, and the files that name a file. */
 export interface SourcingGraph {

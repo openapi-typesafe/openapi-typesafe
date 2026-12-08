@@ -80,6 +80,12 @@ export interface EmbeddedScript {
   readonly shared?: readonly EmbeddedScript[];
   /** What the shared pipelines of those values do to the data the script touches (`StubFlow`). */
   readonly flows?: readonly StubFlow[];
+  /**
+   * The Source ranges of the make values the script reads: those it pastes, outside its own
+   * text, and those of the references it keeps as holes. A rename there stays only where each
+   * script that reads the text makes it (make-variant-findings.ts).
+   */
+  readonly valueRanges?: readonly Span[];
 }
 
 /** A hole of the Source: its kind and where the Source writes it. */

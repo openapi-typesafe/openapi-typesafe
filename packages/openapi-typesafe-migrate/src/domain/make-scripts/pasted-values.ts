@@ -1,10 +1,12 @@
 import { logicalLines } from "../line-continuations.js";
 import type { EmbeddedScript, Hole, ScriptMode } from "../source/embedded-script.js";
-import { composeMaps, identityMap, sourceOffset } from "../source/source-map.js";
+import { composeMaps, identityMap, type SourceMap, sourceOffset } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import {
   type HoleValues,
   MAX_PASTED_TEXT,
+  markUnpasted,
+  type SharedNode,
   scriptChoices,
   type ValuePaster,
 } from "./paste-choices.js";
@@ -43,12 +45,42 @@ interface Paste {
 }
 
 const LINE_MODE: ScriptMode = "line";
+const DEEP_PASTE = "deep-paste";
 
 /** Appends a hole of the script that stays: its text as the script writes it, and the hole. */
 function keepScriptHole(text: PastedText, script: EmbeddedScript, hole: Hole): void {
   const start = text.builder.length;
   copyRuns(text, script, hole.span.start, hole.span.end);
   text.holes.push({ kind: hole.kind, span: { start, end: text.builder.length } });
+}
+
+/** The ranges of each value a kept make reference of a script may have, where make reads it. */
+function heldRanges(paster: ValuePaster, script: EmbeddedScript, hole: Hole): readonly Span[] {
+  if (hole.kind !== "make-reference") {
+    return [];
+  }
+  const written = script.text.slice(hole.span.start, hole.span.end);
+  return paster.words.valuesAt(written, sourceOffset(script.map, hole.span.start))?.flat() ?? [];
+}
+
+/** The Source ranges of the pasted text `map` reads outside the script's own text. */
+function pastedRanges(script: EmbeddedScript, map: SourceMap): Span[] {
+  const start = sourceOffset(script.map, 0);
+  const end = sourceOffset(script.map, script.text.length);
+  return map.runs
+    .filter((run) => run.source < start || run.source >= end)
+    .map((run) => ({ start: run.source, end: run.source + (run.sourceLength ?? run.length) }));
+}
+
+/** The Source ranges of the shared pipelines that the stubs a script pastes stand for. */
+function bodyRanges(bodies: ReadonlySet<SharedNode>): Span[] {
+  return [...bodies].flatMap(({ map, shared }) =>
+    map.runs
+      .filter(
+        (run) => run.derived < shared.span.end && run.derived + run.length > shared.span.start,
+      )
+      .map((run) => ({ start: run.source, end: run.source + (run.sourceLength ?? run.length) })),
+  );
 }
 
 /** The text of a script with each hole pasted as `paste` says, each within its own bound. */
@@ -64,6 +96,7 @@ function pasteText(paster: ValuePaster, script: EmbeddedScript, paste: Paste): P
     text.budget = MAX_PASTED_TEXT;
     if (value === undefined || !appendValue(text, value, place)) {
       keepScriptHole(text, script, hole);
+      text.held.push(...heldRanges(paster, script, hole));
     }
     copied = hole.span.end;
   });
@@ -85,7 +118,10 @@ function builtScript(
   }
   const { text: derived, map } = text.builder.build();
   const flows = isShared ? heldFlows(text, script.mode) : [];
-  const built = { ...script, text: derived, map, holes: text.holes, seams: text.seams, flows };
+  const built = {
+    ...{ ...script, text: derived, map, holes: text.holes, seams: text.seams, flows },
+    valueRanges: [...text.held, ...pastedRanges(script, map), ...bodyRanges(text.bodies)],
+  };
   const shared = [...text.bodies].map((node) => bodyScript(paster, node, built));
   return shared.length === 0 ? built : { ...built, shared };
 }
@@ -133,7 +169,8 @@ function shellVariants(
   }
   if ((copies + 1) * script.text.length > MAX_PASTED_TEXT) {
     for (const hole of branched) {
-      paster.unpasted.push(sourceOffset(script.map, script.holes[hole]?.span.start ?? 0));
+      const offset = sourceOffset(script.map, script.holes[hole]?.span.start ?? 0);
+      markUnpasted(paster, { offset, cause: DEEP_PASTE });
     }
     return [];
   }
@@ -166,7 +203,7 @@ function scriptVariants(
 
 /** The choices of a script without the further branches of the holes named in `unpasted`. */
 function keptChoices(paster: ValuePaster, script: EmbeddedScript, choices: readonly HoleValues[]) {
-  const dropped = new Set(paster.unpasted);
+  const dropped = new Set(paster.unpasted.map(({ offset }) => offset));
   return choices.map((values, index) => {
     const hole = script.holes[index];
     const isDropped = hole !== undefined && dropped.has(sourceOffset(script.map, hole.span.start));
@@ -180,13 +217,14 @@ function keptChoices(paster: ValuePaster, script: EmbeddedScript, choices: reado
  * the result points into the joined text too, and so do those of its `variants` and `shared`.
  */
 export function pastedScript(
-  paster: ValuePaster,
+  pasters: ValuePaster,
   script: EmbeddedScript,
   isShared = false,
 ): EmbeddedScript {
   if (!script.holes.some((hole) => hole.kind === "make-reference")) {
     return script;
   }
+  const paster = pasters.at(sourceOffset(script.map, 0));
   const choices = scriptChoices(paster, script);
   const variants = scriptVariants(paster, script, choices, isShared);
   const base = builtScript(

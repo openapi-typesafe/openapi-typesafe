@@ -80,7 +80,7 @@ const passedFlag = (text: string): string => text.split("=", 1)[0] as string;
  * program gets it after quote removal (`"-it"`). A flag whose characters quotes split where the
  * file writes it (`-i't'`, word-places.ts) has no place to edit, so it is a step that names it.
  */
-function flagFindings(word: ShellWord, locate: Locate): Finding[] {
+export function flagFindings(word: ShellWord, locate: Locate): Finding[] {
   const passed = unquotedRawText(word, 0);
   const flag = passedFlag(passed.text);
   const to = FLAG_RENAMES.get(flag);

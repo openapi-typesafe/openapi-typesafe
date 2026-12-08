@@ -15,6 +15,7 @@ import {
 import type { Span } from "./source/span.js";
 import { expressionLiterals, expressionSpans } from "./workflow-expressions.js";
 import {
+  envExpressionName,
   readReferences,
   toolReferenceSpans,
   type VariableReferences,
@@ -282,6 +283,7 @@ export function holeVariables(
     },
     holeValuesAt: (word) => known.holeValuesAt?.(word),
     isOpenHoleAt: (word) => known.isOpenHoleAt?.(word) === true,
+    startNameAt: (word) => envExpressionName(word.raw),
   };
 }
 

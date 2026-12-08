@@ -667,9 +667,31 @@ in linear work, by one of these, each with a growth case:
   (`value-nodes.ts`), with no depth bound.
 - **Dockerfile.** One walk of the stage tree with a stack per name gives each stage the last
   `ENV` of each name it reads (`baseFinals`).
+- **Cycles of sources.** A cycle of sourced files is read by a worklist to its fixed point
+  (`sourced-cycles.ts`): a file is read again only when a file it sources changes; a summary
+  that changes more times than the cycle has files makes the cycle open. No round count.
+- **CI steps that run make or turbo.** The parse and target map of a Makefile are read once
+  per file, the recipes a target reaches once per (file, target), and turbo tasks once per
+  (`turbo.json`, task).
 
 The bounds that stay limit the nesting of written syntax (scripts in words, eval text, make
-calls, the size of one paste), and each gives a step past it. A file the project does not
+calls, the size of one paste) and the texts of one make value (64 choices, 16 calls deep:
+they grow as the product of its calls), and each gives a step past it.
+
+### One decision per use, across files and readings (sixteenth review)
+
+A rename is decided where the program and its flags meet, whichever file holds each part:
+
+- **Make readings.** A use is decided over every reading that reaches its line (`ifdef`
+  branches, target-specific and pattern values, `make-use-words.ts`). A flag in a value that
+  several reads share is renamed only where every read makes the same edit.
+- **Sourced programs.** A program value a sourced file sets is decided with the flags at the
+  use (`sourced-programs.ts`); a script that sources a file naming the old package is read too.
+- **Callers.** A function's parameters are its own (`positional-sets.ts`). Old flags that all
+  the visible callers of a function pass literally are renamed at the callers with the
+  generator's name (`script-function-callers.ts`); any other `$1` or `"$@"` gets a step that
+  names the old flags seen, also those of the project's runs of a script
+  (`script-run-callers.ts`). A file the project does not
 list that a reader needs but that is larger than the tool reads is unknown to the reader and
 named among the skipped paths of the report (`unlisted-reads.ts`): no file is left out
 without a word.

@@ -18,6 +18,10 @@ export const UNCERTAIN_MAKE_TEXT_NOTES: Readonly<Record<UncertainCause, string>>
     "make pastes a value here that differs by the branch of a conditional (ifdef, ifeq), and " +
     "the branches run different programs, so the line was kept: where it runs the generator, " +
     "rename",
+  "shared-value":
+    "make pastes this value into recipes that run different programs with it (a value set for " +
+    "some targets differs between them), so the line was kept: rename only where the value " +
+    "runs the generator, for example by giving those recipes a value of their own",
   "deep-paste":
     "make pastes a value here that nests deeper than the tool reads, pastes itself, or makes " +
     "the line longer than the tool reads, so the line was kept: where it runs the generator, " +
