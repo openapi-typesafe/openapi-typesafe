@@ -61,15 +61,18 @@ describe("migrateMakefile with branches that copy a long line", () => {
     );
   });
 
-  it("migrateMakefile names a deep reference once on a line read in each branch", () => {
+  it("migrateMakefile names a reference over the size bound once on a line read in each branch", () => {
+    // A chain of any depth is pasted; one whose text is over the bound is not.
     const chain = Array.from(
       { length: 17 },
       (_, index) => `A${index} = cd . ; ${use(`A${index + 1}`)}\n`,
     );
-    const text = `${branches}${chain.join("")}A17 = npx x\ngen:\n\t${use("G")} ; ${use("A0")} -it\n`;
+    const last = `A17 = echo ${"x".repeat(MAX_PASTED_TEXT)} ; npx openapi-typescript\n`;
+    const text = `${branches}${chain.join("")}${last}gen:\n\t${use("G")} ; ${use("A0")} -it\n`;
 
     const steps = migrated(text).manualSteps.filter(
-      (step) => "location" in step && step.location === "Makefile:25",
+      // The reference whose text is over the bound: `A16 = cd . ; $(A17)`.
+      (step) => "location" in step && step.location === "Makefile:22",
     );
     expect(steps).toEqual([expect.objectContaining({ cause: "deep-paste" })]);
   });

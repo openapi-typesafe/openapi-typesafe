@@ -129,6 +129,18 @@ const makeProgramChain = (size: number) =>
       `gen:\n\tnpx $(P${size}) a.yaml -it\n\t$(P${size}) b.yaml -it\n`,
   });
 
+/**
+ * A chain of `size` recursive program variables, used by `size` recipe lines: each value is read
+ * once for all the lines that see the same values, not once per line (review round 13: 35 s at
+ * 2,000 lines of a chain 2,000 deep).
+ */
+const makeRecursiveProgramUses = (size: number) =>
+  stepsOf({
+    Makefile:
+      `P0 = npx openapi-typescript\n${numbered(size, (index) => `P${index + 1} = $(P${index})`)}` +
+      `gen:\n${numbered(size, (index) => `\t$(P${size}) a${index}.yaml -it`)}`,
+  });
+
 /** The same chain with each variable set in both branches of a conditional. */
 const makeBranchingChain = (size: number) =>
   stepsOf({
@@ -180,6 +192,10 @@ export const CHAIN_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a chain of Dockerfile stages from a known image": { base: 500, run: dockerKnownChain },
   "a Makefile chain of recursive values": { base: 250, run: makeRecursiveChain },
   "a Makefile chain of program variables": { base: 250, run: makeProgramChain },
+  "a Makefile chain of recursive program variables used by many lines": {
+    base: 250,
+    run: makeRecursiveProgramUses,
+  },
   "a Makefile chain of program variables in conditionals": { base: 250, run: makeBranchingChain },
   "a Makefile chain of program variables set before use": { base: 250, run: makeReverseChain },
   "a Makefile chain of conditional program variables set before use": {

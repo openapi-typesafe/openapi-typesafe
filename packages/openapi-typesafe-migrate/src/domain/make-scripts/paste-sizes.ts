@@ -3,12 +3,13 @@ import type { Span } from "../source/span.js";
 import type { MakeText } from "./make-text.js";
 
 /**
- * How much text make builds when it pastes a value, and how deep its references nest, read
- * once per value of the file. A value whose references double it at each level
- * (`V2 = $(V1) ; $(V1)`) builds 2^n copies from n lines, so pasted-values.ts asks the size
- * before it pastes, and the work to know it stays linear: each value is scanned once, its
- * references are followed with an explicit stack (no recursion), and a value that reaches
- * itself has no size (`Infinity`), as make refuses to expand it.
+ * How much text make builds when it pastes a value, and whether it writes shell syntax, its own
+ * or through the values it pastes, read once per value of the file. A value whose references
+ * double it at each level (`V2 = $(V1) ; $(V1)`) builds 2^n copies from n lines, so
+ * pasted-values.ts asks the size before it pastes, and the work to know it stays linear: each
+ * value is scanned once, its references are followed with an explicit stack (no recursion),
+ * and a value that reaches itself has no size (`Infinity`), as make refuses to expand it. A
+ * value that only names another (`V1 = $(V0)`) writes the syntax of that one: make pastes it.
  */
 
 const DOLLAR = "$";
@@ -17,10 +18,33 @@ const HASH = "#";
 /** `$$` and `\#` are two characters of the value that make stores as one. */
 const ESCAPE_WIDTH = 2;
 
-/** The text a value builds when pasted and how many values deep its references nest. */
+/** The text a value builds when pasted, and whether that text writes shell syntax. */
 export interface PasteSize {
   readonly length: number;
-  readonly depth: number;
+  readonly isSyntax: boolean;
+}
+
+/** The characters that make the shell read a value as more than plain words. */
+const SHELL_SYNTAX_RE = /["'`\\;&|<>(){}\n#]/;
+/** The reserved words that open or close a compound command (POSIX 2.4). */
+const RESERVED_WORD_RE =
+  /(?:^|[ \t])(?:if|then|else|elif|fi|do|done|case|esac|while|until|for|in|!)(?=$|[ \t])/;
+
+/** Whether a value, outside its own make references, writes shell syntax (above). */
+function isShellSyntax(make: MakeText, ranges: readonly Span[]): boolean {
+  return ranges.some((range) => {
+    let plain = "";
+    for (let at = range.start; at < range.end; at++) {
+      const hole = make.holeAt.get(at);
+      if (hole !== undefined && hole.span.end <= range.end) {
+        plain += " ";
+        at = hole.span.end - 1;
+      } else {
+        plain += make.text[at];
+      }
+    }
+    return SHELL_SYNTAX_RE.test(plain) || RESERVED_WORD_RE.test(plain);
+  });
 }
 
 /** A value's own reference: its text and where the joined text writes it. */
@@ -71,7 +95,7 @@ interface Frame {
   readonly parts: ValueParts;
   next: number;
   length: number;
-  depth: number;
+  isSyntax: boolean;
 }
 
 /** The value a set of ranges writes, as one key: no two values share their first range. */
@@ -81,6 +105,8 @@ export const keyOf = (ranges: readonly Span[]): string =>
 /** The sizes of the values of one joined text, each read once (above). */
 export class PasteSizes {
   private readonly known = new Map<string, PasteSize>();
+  /** The values each value's references paste, by its key. */
+  private readonly nested = new Map<string, (readonly Span[])[]>();
   private readonly make: MakeText;
   private readonly words: MakeWordVariables;
 
@@ -103,7 +129,7 @@ export class PasteSizes {
       if (reference === undefined) {
         stack.pop();
         open.delete(top.key);
-        const size = { length: top.parts.literal + top.length, depth: top.depth };
+        const size = { length: top.parts.literal + top.length, isSyntax: top.isSyntax };
         this.known.set(top.key, size);
         added(stack.at(-1), size);
         continue;
@@ -114,8 +140,9 @@ export class PasteSizes {
       if (value === undefined || childKey === undefined) {
         top.length += reference.written.length;
       } else if (open.has(childKey)) {
-        added(top, { length: Number.POSITIVE_INFINITY, depth: Number.POSITIVE_INFINITY });
+        added(top, { length: Number.POSITIVE_INFINITY, isSyntax: false });
       } else {
+        this.nested.get(top.key)?.push(value);
         this.follow(stack, open, childKey, value);
       }
     }
@@ -133,15 +160,23 @@ export class PasteSizes {
     }
   }
 
+  /** The values the references of a value paste, each a value of the file. */
+  nestedOf(ranges: readonly Span[]): readonly (readonly Span[])[] {
+    this.sizeOf(ranges);
+    return this.nested.get(keyOf(ranges)) ?? [];
+  }
+
   private frame(key: string, ranges: readonly Span[]): Frame {
-    return { key, parts: valueParts(this.make, ranges), next: 0, length: 0, depth: 1 };
+    this.nested.set(key, []);
+    const parts = valueParts(this.make, ranges);
+    return { key, parts, next: 0, length: 0, isSyntax: isShellSyntax(this.make, ranges) };
   }
 }
 
-/** Adds a pasted value's size to the value that pastes it, one level deeper. */
+/** Adds a pasted value's size and syntax to the value that pastes it. */
 function added(frame: Frame | undefined, size: PasteSize): void {
   if (frame !== undefined) {
     frame.length += size.length;
-    frame.depth = Math.max(frame.depth, size.depth + 1);
+    frame.isSyntax ||= size.isSyntax;
   }
 }

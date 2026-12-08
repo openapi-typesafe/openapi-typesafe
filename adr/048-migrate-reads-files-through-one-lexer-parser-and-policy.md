@@ -605,13 +605,15 @@ Decided instead: shared value reads (`value-nodes.ts`, `shared-lists.ts`).
   uncertain line may not run, so they paste each value whole.
 
 The work of a file is then linear: each value is lexed and parsed once, and each use reads its
-own text with the two ends of what it pastes. A residual bound stays, per use only: a value
-nests at most 16 values deep (`MAX_PASTE_DEPTH`, the depth the program reader follows), and one
+own text with the two ends of what it pastes. A residual bound stays, per use only: one
 use, one reference of a recipe, pastes at most 64 KiB in full (`MAX_PASTED_TEXT`), which only a
 single pipeline of that size or a value whose pipelines are not shared reaches. Round 3 charged
 that bound to the whole recipe, so one rule of 2000 lines that each paste a long value got
 `deep-paste` steps; round 4 charges each reference. A value that reaches itself is not pasted
-(make stops on it). Past these, the reference stays a hole and the line gets the step
+(make stops on it). The depth bound `MAX_PASTE_DEPTH` (16 values) is gone since the fifteenth
+review: the values a value pastes are read first, deepest first, on a stack of their own with
+a guard against cycles and a node per value, so a chain of any depth pastes in linear work.
+Past these, the reference stays a hole and the line gets the step
 `uncertain-make-text` with the cause `deep-paste`, which names the renames a read of the line
 with the reference as one word would make (item 6: never silence). Ordinary files reach none of
 these: the GNU make cases in `gnu-make-shared-values.test.ts` (200 uses of a 20-line value)
@@ -986,8 +988,8 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   `text-values.ts`), as a use joins the values that reach it: it holds every word any
   combination holds (`MAX_JOINED_TEXTS` is gone). A value that adds to its own name keeps
   the name, which the PATH search reads.
-- **Bounds that stay, each step-only (twelfth review, rechecked in the thirteenth and
-  fourteenth):** where the
+- **Bounds that stay, each step-only (twelfth review, rechecked in the thirteenth to
+  fifteenth):** where the
   exact reading grows faster than linear, a bound stays, and past it the answer is a step,
   never a rename or a block that the whole reading would not give. Each one below was checked
   for what its overflow returns. `MAX_COMBINATIONS` (64, `matrix-holes.ts`): only the list of
@@ -1002,11 +1004,13 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   so a step: `MAX_SCRIPT_DEPTH` and `MAX_LEXED_DEPTH` (16 levels of scripts in words),
   `MAX_PARSE_DEPTH` and `MAX_SUBST_DEPTH` (100), `MAX_EVAL_NESTING` (16 levels of eval text,
   reported unread), `MAX_CALL_DEPTH` (16 nested make calls, reported unread),
-  `MAX_PASTE_DEPTH` and `MAX_PASTED_TEXT` (a use not pasted is named in `unpasted`, a step),
-  and `MAX_UNLISTED_FILE_BYTES` (an ignored file over 1 MiB is unknown). These bound the
-  nesting of written syntax, not the length of a chain of values. The fourteenth review removed
-  the three that cut a chain of values: `MAX_EARLIER_TEXTS`, `MAX_SOURCE_DEPTH` and
-  make-programs' `MAX_REFERENCE_DEPTH` (below).
+  `MAX_PASTED_TEXT` (a use not pasted is named in `unpasted`, a step), and
+  `MAX_UNLISTED_FILE_BYTES` (an ignored file over 1 MiB that a Makefile includes or a Compose
+  file names is unknown to its reader, and the report names it among the skipped paths,
+  `unlisted-reads.ts`, since the fifteenth review). These bound the nesting of written syntax,
+  not the length of a chain of values. The fourteenth review removed the three that cut a chain
+  of values: `MAX_EARLIER_TEXTS`, `MAX_SOURCE_DEPTH` and make-programs' `MAX_REFERENCE_DEPTH`
+  (below); the fifteenth removed `MAX_PASTE_DEPTH`.
 - **Places the reach reads (twelfth review):** `pushd d` is a `cd d` that keeps the folders
   before it, and `popd` goes back to them. A group after `||` or `&&` that ends with `exit` or
   `return` (`[ -z "$1" ] || { FLAGS=$1; exit 0; }`) is a branch that ends. After `set -e` (or
@@ -1097,6 +1101,36 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   does. Make `$(eval F := $$(X))` is read. A dotenv line `A=1#; npx …` renames again, since the
   edit is after the value's end. A sourced `.env` entry whose value a sourcing script uses gets
   its step there, once; an entry no sourcing script uses keeps its own data step.
+- **Words the run fills (fifteenth review):** these were silences of rc.16 too, and are no
+  longer kept. A positional parameter as a flag word (`$1`, `"$1"`, `${1}`, `$2`) is open
+  unless the script sets the parameters itself: a `set -- …` on every path before the use
+  gives its words, any other change (`shift`, a `set` in a branch or a loop) leaves them open
+  (`positional-sets.ts`), and otherwise the callers decide, as for `"$@"`
+  (`caller-arguments`). A command substitution as a word, in backquotes or nested in another
+  (`$(echo $(printf %s -it))`), is read as `$(…)` is: a word the run fills.
+- **Make values decided together (fifteenth review):** a program reached through a reference
+  (`V0 = cd . && npx openapi-typescript`, `V1 = $(V0)`, recipe `$(V1) a.yaml -it`) is pasted
+  through a chain of any depth, so the rename in `V0` is decided with the flags at each use and
+  never leaves the old flag beside the new name. A make function that gives one of its
+  arguments (`$(if x,--alphabetize)`, `$(or …)`, `$(and …)`, `$(strip …)`) gives each argument
+  or nothing (`make-value-choices.ts`, at most 64 choices, 16 calls deep, past them open). A
+  value make reads from the environment until the file sets it (`$(X)` before `X := -it`) is
+  open, as GNU make reads it; this was checked with GNU make 4.4.
+- **Steps that change the environment (fifteenth review):** a `make` or `npx turbo run` step
+  of a workflow opens the values after it only if a target or task it reaches writes
+  `$GITHUB_ENV` or runs code the tool cannot read: the reached targets are read from the
+  Makefile (`make-step-recipes.ts`, `-C` folders and goals by `make-step-calls.ts`; includes,
+  `eval` and computed targets are unknown), and turbo tasks by the `dependsOn` of
+  `turbo.json`. A remote action (`uses: acme/x@v1`) may write `$GITHUB_ENV`, so the values
+  after it are open; `actions/checkout` does not. A sourced file whose sources form a cycle is
+  read to a fixed point of its effect (`sourced-cycles.ts`, 8 rounds, past them open), and a
+  `return` at file scope ends what the file sets on that path (`sourced-returns.ts`).
+- **Work (fifteenth review):** the texts of any name keep the first text of each class, with
+  the program word and whether it names the old package in the class (`byClass`), so a GitLab
+  job whose items each add to the flags (`FLAGS="$FLAGS --a1"`) is linear (105 s at 4,000
+  items before). Make lookups are shared by place (`lookupKeyAt`), so the known texts and the
+  program walks of a chain are read once for all the recipe lines that see the same values
+  (35 s at 2,000 lines of a 2,000-deep chain before). Each has a growth case.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

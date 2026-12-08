@@ -2,7 +2,8 @@ import { LAUNCHERS } from "./command-launchers.js";
 import type { VariableProgramUse } from "./file-variables.js";
 import { isOpenChain, type MakeChain } from "./make-chains.js";
 import type { MakeAssignment } from "./make-line-types.js";
-import { lookupAt, type MakeReading } from "./make-programs.js";
+import { lookupAt, lookupKeyAt, type MakeReading } from "./make-programs.js";
+import { valueChoices } from "./make-value-choices.js";
 import { expandedText } from "./make-value-texts.js";
 import { FLAG_RENAMES, GENERATOR_COMMAND, namesOriginalPackage } from "./package-names.js";
 import { ResolvedValues } from "./resolved-values.js";
@@ -121,8 +122,9 @@ export class KnownTexts {
     return referencedText(written, (name) => this.resolved.at(this.keyOf(name, offset)));
   }
 
+  /** The key of a name where `offset` is: offsets that see the same values share it. */
   private keyOf(name: string, offset: number): number {
-    const id = `${offset}|${name}`;
+    const id = `${lookupKeyAt(this.reading, offset)}\n${name}`;
     const found = this.keys.get(id);
     if (found !== undefined) {
       return found;
@@ -230,6 +232,19 @@ const isUnsafeWord = (word: string): boolean =>
   SHELL_WORD_RE.test(word) || FLAG_RENAMES.has(word.split(VALUE_SEPARATOR, 1)[0] ?? word);
 
 /**
+ * The texts a value may give where `offset` is (make-value-choices.ts), each expanded, joined by a
+ * blank as the values of a conditional's branches are (make-variables.ts): every word any of
+ * them has. Undefined when one is not known.
+ */
+function choicesText(texts: KnownTexts, text: string, offset: number): string | undefined {
+  const expanded = valueChoices(text)?.map((choice) => texts.textAt(choice, offset));
+  if (expanded === undefined || expanded.includes(undefined)) {
+    return undefined;
+  }
+  return [...new Set(expanded)].filter((choice) => choice !== "").join(WORD_SEPARATOR);
+}
+
+/**
  * The text of a value of one assignment whose references the tool knows (`FLAGS2 := $(FLAGS)`),
  * expanded where make expands them (make-programs.ts `lookupAt`), when it is plain words that are
  * no flag and no generator; undefined otherwise, so the reference stays a value the tool does
@@ -251,7 +266,7 @@ export function harmlessExpansion(
     return undefined;
   }
   const isRecursive = assignment.operator === RECURSIVE_ASSIGNMENT;
-  const expanded = texts.textAt(text, isRecursive ? useOffset : assignment.valueStart);
+  const expanded = choicesText(texts, text, isRecursive ? useOffset : assignment.valueStart);
   const words = expanded?.split(BLANKS_RE).filter((word) => word !== "") ?? [];
   const isHarmless =
     expanded !== undefined &&

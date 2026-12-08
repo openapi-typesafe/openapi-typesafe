@@ -55,10 +55,20 @@ export function skippedMessage(reason: SkipReason): string {
         `the tool could not migrate it (${reason.message}), a bug of the tool: it was not ` +
         "changed, so migrate it by hand, and please report the bug"
       );
+    case "unlisted-too-large":
+      return unlistedTooLargeMessage(reason.limitBytes);
     default:
       return assertNever(reason);
   }
 }
+
+const BYTES_PER_KIB = 1024;
+
+/** Why an unlisted file a reader needs was not read: its size, past the limit in KiB. */
+const unlistedTooLargeMessage = (limitBytes: number): string =>
+  "the project does not list it (git ignores it), and it is larger than the tool reads " +
+  `(${Math.floor(limitBytes / BYTES_PER_KIB)} KiB), so the values it sets were not read and ` +
+  "the flags after a variable it may set were kept: migrate it by hand, then rename those flags";
 
 function writeProblemMessage(reason: FileProblem): string {
   switch (reason.kind) {

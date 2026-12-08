@@ -111,7 +111,25 @@ const githubSameName = (size: number) =>
       ),
   });
 
+/**
+ * One GitLab job whose items each add to the flags and use them (`FLAGS="$FLAGS --a1"`): the
+ * texts of the name keep one per class, not one per set before it (review round 13: 105 s at
+ * 4,000 items, each use read every earlier text).
+ */
+const gitlabGrowingFlags = (size: number) =>
+  stepsOf({
+    ".gitlab-ci.yml": `job:\n  script:\n${items(
+      size,
+      (index) => `export FLAGS="$FLAGS --a${index}"\n    - ${USE}`,
+      "    ",
+    )}`,
+  });
+
 export const JOB_SHELL_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
+  "GitLab items that each add to the flags and use them": {
+    base: 500,
+    run: gitlabGrowingFlags,
+  },
   "GitLab script items that each set one name again": {
     base: 500,
     run: (size) => gitlabSameName(size, "script"),

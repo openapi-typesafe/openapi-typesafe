@@ -162,7 +162,8 @@ project file, can make it: after `-include .env`, `-include $(wildcard .env)` or
 `ifneq (,$(wildcard ./.env))` guard make reads nothing, and after a plain `include .env` it
 stops before any recipe runs. A file on disk that the project does not list (an ignored
 `.env`) is read for the values it sets, as make reads it, when it is a regular file in the
-project folder of at most 1 MB, and is not migrated. A pipe (a secrets manager may mount `.env`
+project folder of at most 1 MB, and is not migrated. A larger one is not read: the flags
+after a variable it may set are kept, and the report lists the file under "Skipped". A pipe (a secrets manager may mount `.env`
 as one), a socket, a device, a folder or a link out of the project is not read, so the tool
 never waits on it. An ignored file is read as the tool reads a listed Makefile, and it names an
 old package when that reading would rename or report an old name there: the generator or a

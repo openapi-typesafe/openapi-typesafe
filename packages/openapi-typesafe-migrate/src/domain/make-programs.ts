@@ -60,6 +60,8 @@ export interface MakeReading {
   readonly targets: MakeTargets;
   /** What each value runs, read once (make-chain-programs.ts). */
   readonly programs: ChainPrograms;
+  /** The lookup of each place, by its key (`lookupAt`). */
+  readonly lookups: Map<string, ValueLookup>;
 }
 
 /** The values of a variable, by its name, in one place of the file. */
@@ -139,19 +141,60 @@ function assignmentAt({ assignments, reach }: MakeReading, offset: number): numb
   return -1;
 }
 
-/**
- * The values of the variables where `offset` is: in a recipe, those of its targets; in the value
- * of an immediate assignment, those where make reads it; in the value of another assignment for
- * some targets, those of the targets; elsewhere those of the whole file.
- */
-export function lookupAt(reading: MakeReading, offset: number): ValueLookup {
-  const { values } = reading;
+/** Where the names at an offset are looked up: before an immediate assignment, or for targets. */
+type LookupPlace =
+  | { readonly kind: "before"; readonly index: number }
+  | { readonly kind: "targets"; readonly targets: readonly string[] | undefined };
+
+const IMMEDIATE_KEY = "#";
+const FINAL_KEY = "";
+
+function lookupPlace(reading: MakeReading, offset: number): LookupPlace {
   const index = assignmentAt(reading, offset);
   const assignment = reading.assignments[index];
   if (assignment !== undefined && IMMEDIATE_OPERATORS.has(assignment.operator)) {
-    return (name) => values.before(index, name);
+    return { kind: "before", index };
   }
   const targets =
     assignment === undefined ? reading.targets.recipeTargets(offset) : assignment.targets;
-  return targets === undefined ? values.final : (name) => values.inTargets(targets, name);
+  return { kind: "targets", targets };
+}
+
+/**
+ * A key of the values `lookupAt` gives where `offset` is: two offsets with one key see the same
+ * values, so a reader reads a name once for all of them (make-value-ranges.ts `KnownTexts`), not
+ * once for each recipe line that uses it.
+ */
+export function lookupKeyAt(reading: MakeReading, offset: number): string {
+  const place = lookupPlace(reading, offset);
+  if (place.kind === "before") {
+    return `${IMMEDIATE_KEY}${place.index}`;
+  }
+  return place.targets === undefined ? FINAL_KEY : JSON.stringify(place.targets);
+}
+
+/**
+ * The values of the variables where `offset` is: in a recipe, those of its targets; in the value
+ * of an immediate assignment, those where make reads it; in the value of another assignment for
+ * some targets, those of the targets; elsewhere those of the whole file. Offsets with one key get
+ * the same function, so the walks that remember what a value runs by its lookup
+ * (make-chain-programs.ts) read a value once for all the uses that see it.
+ */
+export function lookupAt(reading: MakeReading, offset: number): ValueLookup {
+  const key = lookupKeyAt(reading, offset);
+  const known = reading.lookups.get(key);
+  if (known !== undefined) {
+    return known;
+  }
+  const { values } = reading;
+  const place = lookupPlace(reading, offset);
+  const { targets } = place.kind === "targets" ? place : { targets: undefined };
+  const lookup: ValueLookup =
+    place.kind === "before"
+      ? (name) => values.before(place.index, name)
+      : targets === undefined
+        ? values.final
+        : (name) => values.inTargets(targets, name);
+  reading.lookups.set(key, lookup);
+  return lookup;
 }

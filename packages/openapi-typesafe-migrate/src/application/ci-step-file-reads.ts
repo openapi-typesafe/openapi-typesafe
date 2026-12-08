@@ -4,6 +4,8 @@ import {
   type FolderPackage,
   packageScriptTexts,
   type StepFiles,
+  turboDependencies,
+  type WorkspaceScript,
 } from "../domain/ci-step-files.js";
 import type { ProgramFolders } from "../domain/shell-policy/search-path.js";
 import type { SourcedRead } from "../domain/shell-policy/sourced-scripts.js";
@@ -19,6 +21,9 @@ import { MANIFEST_FILE } from "./project-file-names.js";
  */
 
 const ACTION_FILES: readonly string[] = ["action.yml", "action.yaml"];
+/** The names GNU make looks for a Makefile under, in its order. */
+const MAKEFILE_NAMES: readonly string[] = ["GNUmakefile", "makefile", "Makefile"];
+const TURBO_FILES: readonly string[] = ["turbo.json", "turbo.jsonc"];
 const PATH_SEPARATOR = "/";
 const MISSING: SourcedRead = { kind: "missing" };
 
@@ -107,6 +112,58 @@ function manifestReader(context: ReadContext, readers: DocumentReaders) {
   };
 }
 
+/** Whether a listed path's file name is one of `names`. */
+const isNamed = (path: string, names: readonly string[]): boolean =>
+  names.includes(path.slice(path.lastIndexOf(PATH_SEPARATOR) + 1));
+
+/** The path of a file in a project folder (`""` for the root). */
+const pathIn = (folder: string, name: string): string =>
+  folder === "" ? name : `${folder}${PATH_SEPARATOR}${name}`;
+
+/** The folder of a project path, `""` for the root. */
+const folderOfPath = (path: string): string =>
+  path.slice(0, Math.max(path.lastIndexOf(PATH_SEPARATOR), 0));
+
+/** The Makefile make reads in a folder: the first of its names there, read or unknown. */
+function makefileOf(folder: string, context: ReadContext): SourcedRead {
+  const path = MAKEFILE_NAMES.map((name) => pathIn(folder, name)).find((one) =>
+    context.project.has(one),
+  );
+  const text = path === undefined ? undefined : context.texts.get(path);
+  if (path === undefined || text === undefined) {
+    return path === undefined ? MISSING : { kind: "unknown" };
+  }
+  return { kind: "read", text };
+}
+
+/** The tasks every `turbo.json` makes a task run with; undefined where one is not read. */
+function turboTasksOf(paths: readonly string[], context: ReadContext, readers: DocumentReaders) {
+  const tasks = new Set<string>();
+  for (const path of paths) {
+    const text = context.texts.get(path);
+    const read = text === undefined ? undefined : readers.json.read(text);
+    if (read?.kind !== "read") {
+      return undefined;
+    }
+    for (const task of read.documents.flatMap(turboDependencies)) {
+      tasks.add(task);
+    }
+  }
+  return tasks;
+}
+
+/** The files CI steps may run, which the plan reads before it gives them to the steps. */
+function stepFilePaths(context: ReadContext): string[] {
+  const listed = [...context.project];
+  return [
+    MANIFEST_FILE,
+    ...listed.filter(isManifest),
+    ...listed.filter(isActionFile),
+    ...listed.filter((path) => isNamed(path, MAKEFILE_NAMES)),
+    ...listed.filter((path) => isNamed(path, TURBO_FILES)),
+  ];
+}
+
 /** Read the files that CI steps may run, and give them to the steps. */
 export async function planStepFiles(
   context: ReadContext,
@@ -114,34 +171,63 @@ export async function planStepFiles(
   readScript: StepFiles["readScript"],
   programs?: ProgramFolders,
 ): Promise<StepFiles> {
-  const manifests = [...context.project].filter(isManifest);
-  const wanted = [MANIFEST_FILE, ...manifests, ...[...context.project].filter(isActionFile)];
-  const pending = wanted.filter((path) => isPending(path, context));
+  const pending = stepFilePaths(context).filter((path) => isPending(path, context));
   if (pending.length > 0) {
     await readRound({ pending, unknown: [], folders: [] }, context);
   }
-  const actions = new Map<string, ActionRead>();
-  const packages = new Map<string, FolderPackage>();
+  const manifests = [...new Set([MANIFEST_FILE, ...[...context.project].filter(isManifest)])];
   const read = manifestReader(context, readers);
-  const root = read(MANIFEST_FILE);
-  const workspace = workspaceScripts([MANIFEST_FILE, ...manifests], read);
+  const packages = packagesOf(read, workspaceScripts(manifests, read));
+  const actions = new Map<string, ActionRead>();
+  const turbo = [...context.project].filter((path) => isNamed(path, TURBO_FILES));
   return {
     readScript,
     programs,
-    packageIn: (folder) => {
-      const path = nearestManifest(folder, context);
-      const scripts = read(path);
-      if (root === undefined || scripts === undefined) {
-        return undefined;
-      }
-      const found = packages.get(path) ?? folderPackage(scripts, workspace);
-      packages.set(path, found);
-      return found;
-    },
+    packageIn: (folder) =>
+      read(MANIFEST_FILE) === undefined ? undefined : packages(nearestManifest(folder, context)),
     localAction: (folder) => {
       const found = actions.get(folder) ?? actionOf(folder, context, readers);
       actions.set(folder, found);
       return found;
     },
+    makefileIn: (folder) => makefileOf(folder, context),
+    workspaceScripts: (name) => workspacePackages(manifests, packages, name),
+    turboTasks: turboTasksOf(turbo, context, readers),
   };
+}
+
+/** The scripts of a manifest by its path, each made once; undefined for one not read. */
+function packagesOf(
+  read: (path: string) => ReadonlyMap<string, string> | undefined,
+  workspace: ReadonlySet<string>,
+) {
+  const packages = new Map<string, FolderPackage>();
+  return (path: string): FolderPackage | undefined => {
+    const scripts = read(path);
+    if (scripts === undefined) {
+      return undefined;
+    }
+    const found = packages.get(path) ?? folderPackage(scripts, workspace);
+    packages.set(path, found);
+    return found;
+  };
+}
+
+/** The packages that have a script of `name`; undefined where a manifest is not read. */
+function workspacePackages(
+  manifests: readonly string[],
+  packages: (path: string) => FolderPackage | undefined,
+  name: string,
+): WorkspaceScript[] | undefined {
+  const found: WorkspaceScript[] = [];
+  for (const path of manifests) {
+    const scripts = packages(path);
+    if (scripts === undefined) {
+      return undefined;
+    }
+    if (scripts.scripts.own.has(name)) {
+      found.push({ folder: folderOfPath(path), scripts });
+    }
+  }
+  return found;
 }

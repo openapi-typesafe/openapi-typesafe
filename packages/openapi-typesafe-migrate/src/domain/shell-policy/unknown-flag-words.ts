@@ -23,13 +23,79 @@ import { type FlagWordContext, gluedFlagWords } from "./glued-flag-words.js";
 const WHOLE_VARIABLE_RE =
   /^"?(?:\$[A-Za-z_]\w*|\$\{[A-Za-z_][^}]*\}|\$\((?!\d+\))[^()]*\)|\$?\{\{[^}]*\}\})"?$/;
 
+const SUBSTITUTION_OPEN = "$(";
+const ARITHMETIC_OPEN = "$((";
+const BACKQUOTE = "`";
+const ESCAPE = "\\";
+const DOUBLE_QUOTE = '"';
+const OPENING = "(";
+const CLOSING = ")";
+/** `$(1)`: a positional parameter of a make `$(call …)`, which shell-callers.ts reads. */
+const POSITIONAL_CALL_RE = /^\$\(\d+\)$/;
+
+/**
+ * Whether a word is one command substitution as a whole, which the shell splits into any words:
+ * `$(cat flags)`, `$(echo $(printf %s -it))` of any depth, or `` `cat flags` ``, in double quotes
+ * or not. Arithmetic (`$((1 + 2))`) gives a number.
+ */
+function isWholeSubstitution(raw: string): boolean {
+  const isQuoted = raw.length > 1 && raw.startsWith(DOUBLE_QUOTE) && raw.endsWith(DOUBLE_QUOTE);
+  const text = isQuoted ? raw.slice(1, -1) : raw;
+  if (text.startsWith(BACKQUOTE)) {
+    return (
+      text.length > 1 && text.endsWith(BACKQUOTE) && closingBackquote(text) === text.length - 1
+    );
+  }
+  if (!text.startsWith(SUBSTITUTION_OPEN) || text.startsWith(ARITHMETIC_OPEN)) {
+    return false;
+  }
+  return !POSITIONAL_CALL_RE.test(text) && closingParenthesis(text) === text.length - 1;
+}
+
+/** Where the backquote that closes the one at 0 is, past escaped ones; -1 for none. */
+function closingBackquote(text: string): number {
+  for (let at = 1; at < text.length; at += 1) {
+    if (text[at] === ESCAPE) {
+      at += 1;
+    } else if (text[at] === BACKQUOTE) {
+      return at;
+    }
+  }
+  return -1;
+}
+
+/** Where the parenthesis that closes the `$(` at 0 is, by depth; -1 for none. */
+function closingParenthesis(text: string): number {
+  let depth = 0;
+  for (let at = 1; at < text.length; at += 1) {
+    if (text[at] === ESCAPE) {
+      at += 1;
+    } else if (text[at] === OPENING) {
+      depth += 1;
+    } else if (text[at] === CLOSING) {
+      depth -= 1;
+      if (depth === 0) {
+        return at;
+      }
+    }
+  }
+  return -1;
+}
+
+/** Whether a word is one variable or one command substitution as a whole. */
+const isWholeVariable = (raw: string): boolean =>
+  WHOLE_VARIABLE_RE.test(raw) || isWholeSubstitution(raw);
+
 const OPTION_PREFIX = "-";
 const QUOTES_RE = /["']/g;
 const WORD_SEPARATOR_RE = /\s+/;
 const VALUE_SEPARATOR = "=";
 
-/** An expansion in a variable's value: its text comes from elsewhere (`FLAGS="$1"`). */
-const EXPANSION_RE = /\$|\{\{/;
+/**
+ * An expansion in a variable's value: its text comes from elsewhere (`FLAGS="$1"`,
+ * ``FLAGS=`cat flags` ``).
+ */
+const EXPANSION_RE = /[$`]|\{\{/;
 /** The variables npm gives a script from the `config` of package.json (`config.flags`). */
 const NPM_CONFIG_PREFIX = "npm_package_config_";
 
@@ -73,7 +139,7 @@ function unknownFlagWords(
   for (const word of argumentWords) {
     const isOption = word.value.startsWith(OPTION_PREFIX);
     const isFree = !isValue && !isOption && isSpecSeen;
-    const blockerValue = isFree && WHOLE_VARIABLE_RE.test(word.raw) && unseenValue(word, variables);
+    const blockerValue = isFree && isWholeVariable(word.raw) && unseenValue(word, variables);
     if (blockerValue) {
       found.push({ offset: word.start, blockerSpan: writtenSpanOf(word), blockerValue });
     }

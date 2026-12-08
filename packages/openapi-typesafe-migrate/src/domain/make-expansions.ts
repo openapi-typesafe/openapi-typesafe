@@ -140,6 +140,29 @@ function callArguments(text: string, start: number, end: number): Argument[] {
   return [...found, { text: text.slice(argumentStart, end), start: argumentStart }];
 }
 
+/**
+ * The functions whose value is one of their arguments as make gives it, not a text built from
+ * them: `$(foreach …)` repeats its text, so it is not one of them.
+ */
+const CHOICE_FUNCTIONS: ReadonlySet<string> = new Set(["if", "or", "and", "strip"]);
+
+/**
+ * Where the arguments that can be the value of a call of a function in CHOICE_FUNCTIONS are in
+ * `text`, or undefined for another expansion.
+ */
+export function choiceArguments(text: string, expansion: Expansion): Expansion[] | undefined {
+  const head = new RegExp(FUNCTION_HEAD_PATTERN, "y");
+  head.lastIndex = expansion.start;
+  const name = head.exec(text)?.[1];
+  if (name === undefined || head.lastIndex > expansion.end || !CHOICE_FUNCTIONS.has(name)) {
+    return undefined;
+  }
+  return valueArguments(text, expansion).map(({ text: written, start }) => ({
+    start,
+    end: start + written.length,
+  }));
+}
+
 /** The arguments of the expansion that can be its value, or none for another expansion. */
 function valueArguments(text: string, { start, end }: Expansion): Argument[] {
   const head = FUNCTION_HEAD_RE.exec(text.slice(start, end));

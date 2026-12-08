@@ -20,9 +20,11 @@ import { realPathInRoot } from "./paths-in-root.js";
 
 /**
  * An ignored settings file or Makefile fragment holds a few lines. A larger file is not read:
- * it stays unknown, which keeps the flags it may affect, so no value is guessed.
+ * it stays unknown, which keeps the flags it may affect, so no value is guessed, and the report
+ * names it.
  */
 const MAX_UNLISTED_FILE_BYTES = 1_048_576;
+const TOO_LARGE: UnlistedRead = { kind: "too-large", limitBytes: MAX_UNLISTED_FILE_BYTES };
 /** The error codes that say no file is at a path: none there, or a file where a folder is. */
 const MISSING_PATH_CODES: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
 /**
@@ -42,8 +44,11 @@ async function regularFileText(target: string): Promise<UnlistedRead> {
   const handle = await open(target, constants.O_RDONLY | NON_BLOCKING);
   try {
     const stats = await handle.stat();
-    if (!stats.isFile() || stats.size > MAX_UNLISTED_FILE_BYTES) {
+    if (!stats.isFile()) {
       return UNKNOWN;
+    }
+    if (stats.size > MAX_UNLISTED_FILE_BYTES) {
+      return TOO_LARGE;
     }
     const read = decodeUtf8(await handle.readFile());
     return read.kind === "read" ? read : UNKNOWN;

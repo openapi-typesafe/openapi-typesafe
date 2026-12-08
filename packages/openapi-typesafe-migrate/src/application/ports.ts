@@ -32,13 +32,15 @@ export type FileRead =
 
 /**
  * What is on disk at a path that the project's listing leaves out (an ignored `.env`): no file,
- * the text of a regular file in the project folder, or "unknown" for anything else: a pipe, a
- * socket, a device or a folder, a link out of the project, a file too large, or text that is
- * not UTF-8.
+ * the text of a regular file in the project folder, a regular file larger than the tool reads
+ * ("too-large", with that limit in bytes), or "unknown" for anything else: a pipe, a socket, a
+ * device or a folder, a link out of the project, or text that is not UTF-8. A file too large is
+ * read as an unknown one, and the report names it (unlisted-reads.ts).
  */
 export type UnlistedRead =
   | { readonly kind: "missing" }
   | { readonly kind: "read"; readonly text: string }
+  | { readonly kind: "too-large"; readonly limitBytes: number }
   | { readonly kind: "unknown" };
 
 /** Whether a file was written, or why not. */

@@ -1,4 +1,5 @@
 import {
+  documentStrings,
   isMap,
   isScalar,
   mapsAt,
@@ -56,6 +57,27 @@ export interface StepFiles {
   readonly localAction: (folder: string) => ActionRead;
   /** The project's files a bare generator name may run (search-path.ts). */
   readonly programs?: ProgramFolders | undefined;
+  /**
+   * The Makefile `make` reads in a project folder (`GNUmakefile`, `makefile`, `Makefile`, the
+   * first there is); missing with none. Without it, any `make` may write any name.
+   */
+  readonly makefileIn?: (folder: string) => SourcedRead;
+  /**
+   * The packages of the workspace that have a script of a name, each with its folder, which a
+   * call across the workspace runs; undefined where a manifest is not read.
+   */
+  readonly workspaceScripts?: (name: string) => readonly WorkspaceScript[] | undefined;
+  /**
+   * The tasks the project's `turbo.json` files make a task depend on (`dependsOn`), which
+   * `turbo run` runs too; undefined where one is not read.
+   */
+  readonly turboTasks?: ReadonlySet<string> | undefined;
+}
+
+/** A package of the workspace: its folder, and its scripts. */
+export interface WorkspaceScript {
+  readonly folder: string;
+  readonly scripts: FolderPackage;
 }
 
 const SCRIPTS_FIELD = "scripts";
@@ -68,6 +90,19 @@ const USES_KEY = "uses";
 const COMPOSITE = "composite";
 const LOCAL_PREFIX = "./";
 const UNKNOWN: ActionRead = { kind: "unknown" };
+/**
+ * The remote actions that write nothing to `$GITHUB_ENV` or `$GITHUB_PATH`: checking out a
+ * repository exports no variable (actions/checkout action.yml and its source). Any other remote
+ * action runs code the tool cannot read (`core.exportVariable`), so it may set any name.
+ */
+const QUIET_ACTIONS: ReadonlySet<string> = new Set(["actions/checkout"]);
+const VERSION_SEPARATOR = "@";
+
+/** Whether a `uses` value names a remote action that sets no name for the later steps. */
+export function isQuietAction(uses: string): boolean {
+  const [name = ""] = uses.split(VERSION_SEPARATOR, 1);
+  return QUIET_ACTIONS.has(name.toLowerCase());
+}
 
 /** The scripts of a `package.json`, by name. */
 export function packageScriptTexts(manifest: TreeNode | undefined): Map<string, string> {
@@ -80,6 +115,20 @@ export function packageScriptTexts(manifest: TreeNode | undefined): Map<string, 
   );
 }
 
+/** The lists of tasks that turbo runs with a task: before it, or beside it (turbo docs). */
+const TASK_LIST_KEYS: ReadonlySet<string | number | undefined> = new Set(["dependsOn", "with"]);
+/** `^build` names the `build` task of the packages a package depends on. */
+const UPSTREAM_RE = /^\^/;
+/** `web#build` names the `build` task of the package `web`. */
+const PACKAGE_TASK = "#";
+
+/** The task names a `turbo.json` makes a task run with: its `dependsOn` and `with` lists. */
+export function turboDependencies(document: TreeNode | undefined): string[] {
+  return documentStrings(document === undefined ? [] : [document])
+    .filter(({ place }) => TASK_LIST_KEYS.has(place.parent?.key))
+    .map(({ value }) => value.replace(UPSTREAM_RE, "").split(PACKAGE_TASK).at(-1) ?? "");
+}
+
 /** The scalar text under `key` of a map, or undefined. */
 function scalarAt(node: TreeNode, key: string): string | undefined {
   const [value] = isMap(node) ? valuesAt(node, key) : [];
@@ -88,7 +137,8 @@ function scalarAt(node: TreeNode, key: string): string | undefined {
 
 /**
  * What an action's `action.yml` runs: the `run` texts of a composite action. Any other action
- * (JavaScript, Docker), or a step that runs another local action, may write any name.
+ * (JavaScript, Docker), or a step that runs another action, local or remote but a quiet one,
+ * may write any name.
  */
 export function actionRuns(document: TreeNode | undefined): ActionRead {
   const [runs] = document !== undefined && isMap(document) ? mapsAt(document, RUNS_KEY) : [];
@@ -98,7 +148,9 @@ export function actionRuns(document: TreeNode | undefined): ActionRead {
   const steps = valuesAt(runs, STEPS_KEY).flatMap((list) =>
     list.kind === "list" ? list.items : [],
   );
-  if (steps.some((step) => scalarAt(step, USES_KEY)?.startsWith(LOCAL_PREFIX) === true)) {
+  const isWriting = (uses: string | undefined): boolean =>
+    uses !== undefined && (uses.startsWith(LOCAL_PREFIX) || !isQuietAction(uses));
+  if (steps.some((step) => isWriting(scalarAt(step, USES_KEY)))) {
     return UNKNOWN;
   }
   const found = steps.flatMap((step): ActionRun[] => {

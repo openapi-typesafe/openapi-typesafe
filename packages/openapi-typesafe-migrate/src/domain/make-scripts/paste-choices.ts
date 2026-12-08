@@ -7,23 +7,23 @@ import { PasteSizes } from "./paste-sizes.js";
 import type { SharedPipelines, UseStub } from "./shared-lists.js";
 
 /**
- * Which values make pastes into a script (pasted-values.ts), and within which bounds. A
+ * Which values make pastes into a script (pasted-values.ts), and within which bound. A
  * reference is pasted when the tool knows each value it may have (make-variables.ts `valuesAt`:
- * one, or one per branch of the conditionals that set it) and one of them writes shell syntax:
- * a quote, an operator, a bracket, a line break, a backslash, a comment or a reserved word,
- * which change how the shell splits the line around it. Values of plain words split as a
- * variable does, so the reference stays a hole, read as one.
+ * one, or one per branch of the conditionals that set it) and one of them writes shell syntax,
+ * itself or through a value it pastes (paste-sizes.ts): a quote, an operator, a bracket, a line
+ * break, a backslash, a comment or a reserved word, which change how the shell splits the line
+ * around it. Values of plain words split as a variable does, so the reference stays a hole,
+ * read as one.
  *
  * The work stays linear (ADR-048, step 5 review rounds 3 and 4): each value is read once as a
  * shared node (value-nodes.ts), and a use pastes its first and last pipelines, not those in
  * between, which are read once for all uses (shared-lists.ts). What a use pastes in full is
  * bounded per use (one reference), never per recipe or file: at most `MAX_PASTED_TEXT`
- * characters and `MAX_PASTE_DEPTH` values deep. A reference past either stays a hole and its
- * place is named in `unpasted`, which gives a step there (make-deep-pastes.ts), never silence.
+ * characters. A chain of values of any depth is pasted, each value read once; a value that
+ * pastes itself, which make refuses to expand, or a reference past the bound stays a hole and
+ * its place is named in `unpasted`, which gives a step there (make-deep-pastes.ts), never
+ * silence.
  */
-
-/** How many references deep a value is pasted, as make-programs.ts follows program words. */
-export const MAX_PASTE_DEPTH = 16;
 /**
  * How much text one use (a reference of a script, or of a value) may paste in full. A use
  * pastes the first and last pipelines of a shared value, so only a value of one long pipeline,
@@ -33,39 +33,15 @@ export const MAX_PASTE_DEPTH = 16;
  */
 export const MAX_PASTED_TEXT = 64 * 1024;
 
-/** The characters that make the shell read a value as more than plain words. */
-const SHELL_SYNTAX_RE = /["'`\\;&|<>(){}\n#]/;
-/** The reserved words that open or close a compound command (POSIX 2.4). */
-const RESERVED_WORD_RE =
-  /(?:^|[ \t])(?:if|then|else|elif|fi|do|done|case|esac|while|until|for|in|!)(?=$|[ \t])/;
-
-/** Whether a value, outside its own make references, writes shell syntax (above). */
-function isShellSyntax(make: MakeText, ranges: readonly Span[]): boolean {
-  return ranges.some((range) => {
-    let plain = "";
-    for (let at = range.start; at < range.end; at++) {
-      const hole = make.holeAt.get(at);
-      if (hole !== undefined && hole.span.end <= range.end) {
-        plain += " ";
-        at = hole.span.end - 1;
-      } else {
-        plain += make.text[at];
-      }
-    }
-    return SHELL_SYNTAX_RE.test(plain) || RESERVED_WORD_RE.test(plain);
-  });
-}
-
 /** What pastes values: the joined text, its make text and its variables. */
 export interface ValuePaster {
   readonly make: MakeText;
   readonly words: MakeWordVariables;
-  /** Whether each value, by the start of its first range, writes shell syntax: read once. */
-  readonly syntax: Map<number, boolean>;
+  /** The size and syntax of each value, read once. */
   readonly sizes: PasteSizes;
   /** Each value read as a node, by its ranges; `OPEN` while it is read (a value in itself). */
   readonly nodes: Map<string, ValueNode | typeof OPEN>;
-  /** The joined offsets of the references not pasted for their size or depth (above). */
+  /** The joined offsets of the references not pasted for their size or a cycle (above). */
   readonly unpasted: number[];
 }
 
@@ -104,23 +80,14 @@ export interface ValueNode {
 export const valuePaster = (make: MakeText, words: MakeWordVariables): ValuePaster => ({
   make,
   words,
-  syntax: new Map(),
   sizes: new PasteSizes(make, words),
   nodes: new Map(),
   unpasted: [],
 });
 
-/** Whether a value writes shell syntax, read once per value of the file (above). */
-function isPastedSyntax(paster: ValuePaster, ranges: readonly Span[]): boolean {
-  const key = ranges[0]?.start ?? -1;
-  const known = paster.syntax.get(key);
-  if (known !== undefined) {
-    return known;
-  }
-  const found = isShellSyntax(paster.make, ranges);
-  paster.syntax.set(key, found);
-  return found;
-}
+/** Whether a value writes shell syntax, itself or through what it pastes (above). */
+const isPastedSyntax = (paster: ValuePaster, ranges: readonly Span[]): boolean =>
+  paster.sizes.sizeOf(ranges).isSyntax;
 
 /** The values a hole of a script is pasted with, one per branch, or undefined if it stays. */
 export type HoleValues = readonly (readonly Span[])[] | undefined;

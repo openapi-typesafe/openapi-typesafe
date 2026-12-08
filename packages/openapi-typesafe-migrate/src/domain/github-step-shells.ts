@@ -1,3 +1,4 @@
+import { isQuietAction } from "./ci-step-files.js";
 import type { DocumentString, DocumentValue } from "./config-documents.js";
 import { applyOps, type EnvReads, textOps } from "./github-env-ops.js";
 import { type JobShells, PriorsByValue, type ValuePriors } from "./job-shells.js";
@@ -69,15 +70,14 @@ function stepStart(prior: PriorShell, step: DocumentString, own: StepEnvironment
 type StepEnvironments = ReadonlyMap<string, ReadonlySet<string>>;
 
 /**
- * The `run` steps of each job and those that run a local action, in order: the values at
+ * The `run` steps of each job and those that run an action, in order: the values at
  * `jobs.<job>.steps[n].run` and `jobs.<job>.steps[n].uses` (`./.github/actions/setup`).
  */
 function jobSteps(values: readonly DocumentString[]): Map<string, DocumentString[]> {
   const jobs = new Map<string, DocumentString[]>();
   for (const value of values) {
     const [top, job, steps, , key] = value.place.head;
-    const isLocal = key === USES_KEY && value.value.startsWith(LOCAL_ACTION_PREFIX);
-    const isStep = top === JOBS_KEY && steps === STEPS_KEY && (key === RUN_KEY || isLocal);
+    const isStep = top === JOBS_KEY && steps === STEPS_KEY && (key === RUN_KEY || key === USES_KEY);
     if (isStep && typeof job === "string" && value.place.head.length === 5) {
       jobs.set(job, [...(jobs.get(job) ?? []), value]);
     }
@@ -86,10 +86,14 @@ function jobSteps(values: readonly DocumentString[]): Map<string, DocumentString
 }
 
 /**
- * What the environment files hold after a step that runs a local action: the writes of the
- * `run` steps of a composite action, in order; any name for an action the tool cannot read.
+ * What the environment files hold after a step that runs an action: the writes of the `run`
+ * steps of a local composite action, in order; nothing new after a quiet remote action
+ * (ci-step-files.ts); any name for an action the tool cannot read, as any other remote one.
  */
 function actionAfter(step: DocumentString, prior: PriorShell, reads: EnvReads): PriorShell {
+  if (!step.value.startsWith(LOCAL_ACTION_PREFIX)) {
+    return isQuietAction(step.value) ? prior : OPEN_ENVIRONMENT;
+  }
   const folder = projectPathFrom(PROJECT_ROOT, step.value);
   const action = folder === undefined ? undefined : reads.files?.localAction(folder);
   if (action === undefined || action.kind === "unknown") {

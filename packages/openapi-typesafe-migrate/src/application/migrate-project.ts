@@ -12,6 +12,7 @@ import type {
   SourceStringScanner,
 } from "./ports.js";
 import { type ProjectTarget, planProjectTarget } from "./project-target.js";
+import { UnlistedReads } from "./unlisted-reads.js";
 
 export interface MigrateProjectDependencies {
   readonly files: ProjectFiles;
@@ -43,7 +44,11 @@ export type WriteOutcome =
     };
 
 /** Why a file was left as it was: it was not read, or a bug of the tool would corrupt it. */
-export type SkipReason = FileProblem | { readonly kind: "migration-bug"; readonly message: string };
+export type SkipReason =
+  | FileProblem
+  | { readonly kind: "migration-bug"; readonly message: string }
+  /** A file the project does not list that a reader needed, larger than the tool reads. */
+  | { readonly kind: "unlisted-too-large"; readonly limitBytes: number };
 
 /** A listed file that the migration left as it was, and why. */
 export interface SkippedPath {
@@ -202,8 +207,14 @@ export async function migrateProject(
   const listing = await dependencies.files.listFiles();
   const paths = [...listing.files].sort();
   dependencies.logger.info("migration_started", { fileCount: paths.length, ...input });
-  const plan = await planProject(paths, dependencies, input.version);
-  const skipped = [...listing.skipped, ...plan.skipped];
+  const files = new UnlistedReads(dependencies.files);
+  const plan = await planProject(paths, { ...dependencies, files }, input.version);
+  const unread = files.tooLargeFiles().map(({ path, limitBytes }) => {
+    const reason: SkipReason = { kind: "unlisted-too-large", limitBytes };
+    dependencies.logger.warn("unlisted_file_too_large", { path, limitBytes });
+    return { path, reason };
+  });
+  const skipped = [...listing.skipped, ...plan.skipped, ...unread];
   const write: WriteOutcome = input.isWrite
     ? await writeFiles(plan.files, dependencies)
     : { kind: "dry-run" };

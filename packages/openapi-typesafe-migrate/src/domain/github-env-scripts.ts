@@ -1,5 +1,7 @@
-import type { StepFiles } from "./ci-step-files.js";
+import type { FolderPackage, StepFiles } from "./ci-step-files.js";
 import { commandRoles } from "./command-roles.js";
+import { makeCall } from "./make-step-calls.js";
+import { reachedRecipes } from "./make-step-recipes.js";
 import { runsPackageManager, runsScriptsByName, scriptCalls } from "./package-script-calls.js";
 import { projectPathFrom } from "./relative-references.js";
 import type { Invocation } from "./shell-invocations/found-invocations.js";
@@ -40,10 +42,7 @@ const ASSIGNMENT_RE = /^[A-Za-z_]\w*=/;
 /** A path with an expansion, a glob, a brace, a tilde or an escape is not plain text. */
 const NOT_PLAIN_RE = /[$`*?[\]{}~\\]/;
 const TRAILING_SEPARATOR_RE = /\/$/;
-/**
- * Programs that run the recipes of a Makefile, which the tool does not read for the writes of
- * a step: a recipe may write any name (`make setup-env`, `make -C web`).
- */
+/** Programs that run the recipes of a Makefile (`make setup-env`, `make -C web`). */
 const RECIPE_RUNNERS: ReadonlySet<string> = new Set(["make", "gmake"]);
 
 /** The file a command runs as a script, as written, or undefined for none. */
@@ -56,28 +55,81 @@ function scriptWord(program: string, rest: readonly string[]): string | undefine
 }
 
 /**
- * The texts of the `package.json` scripts a command runs in a folder, in order, with their `pre`
- * and `post` scripts; one unknown text for a call across the workspace, or for a manager call
- * where the folder (`pnpm -C x`, `yarn --cwd x`, `npm --prefix x`) or its manifest is not known.
+ * The `package.json` scripts a command runs in a folder, in order, with their `pre` and `post`
+ * scripts, each in its package's folder: a call across the workspace runs the script of that
+ * name of each package (and `turbo run` the tasks its tasks depend on too). One unknown text
+ * for a manager call where the folder (`pnpm -C x`, `yarn --cwd x`, `npm --prefix x`) or a
+ * manifest is not known, or an nx target, which may run a command of nx's own config.
  * Undefined for a command that runs no script.
  */
-function packageScriptTexts(values: readonly string[], files: StepFiles, folder: Folder) {
+function packageScripts(values: readonly string[], files: StepFiles, folder: Folder) {
   const at = folder === undefined ? undefined : managerFolder(values, folder);
   const found = at === undefined ? undefined : files.packageIn(at);
-  if (found === undefined) {
-    return runsScriptsByName(values) ? [undefined] : undefined;
+  if (found === undefined || at === undefined) {
+    return runsScriptsByName(values) ? [UNKNOWN_RUN] : undefined;
   }
   const calls = scriptCalls(values, found.scripts);
   if (calls.length === 0) {
     return undefined;
   }
+  const runner = programName(values);
   return calls.flatMap(({ name, isWorkspace }) =>
     isWorkspace
-      ? [undefined]
-      : [`${PRE_SCRIPT}${name}`, name, `${POST_SCRIPT}${name}`].flatMap((one) =>
-          textsOf(found.script(one)),
-        ),
+      ? workspaceRuns(name, runner, files)
+      : namedTexts(found, name).map((text) => ({ text, folder: at })),
   );
+}
+
+/** The texts of a script of a package and of its `pre` and `post` scripts, in order. */
+const namedTexts = (found: FolderPackage, name: string): (string | undefined)[] =>
+  [`${PRE_SCRIPT}${name}`, name, `${POST_SCRIPT}${name}`].flatMap((one) =>
+    textsOf(found.script(one)),
+  );
+
+/** The scripts a call of `name` across the workspace runs, by the runner that calls it. */
+function workspaceRuns(name: string, runner: string, files: StepFiles): ScriptRun[] {
+  if (runner === NX) {
+    return [UNKNOWN_RUN];
+  }
+  const tasks = runner === TURBO ? files.turboTasks : NO_TASKS;
+  if (tasks === undefined) {
+    return [UNKNOWN_RUN];
+  }
+  const runs: ScriptRun[] = [];
+  for (const task of new Set([name, ...tasks])) {
+    const packages = files.workspaceScripts?.(task);
+    if (packages === undefined) {
+      return [UNKNOWN_RUN];
+    }
+    for (const { folder, scripts } of packages) {
+      runs.push(...namedTexts(scripts, task).map((text) => ({ text, folder })));
+    }
+  }
+  return runs;
+}
+
+/**
+ * The recipes a `make` command runs (make-step-calls.ts, make-step-recipes.ts), in the folder
+ * its `-C` options name; none without a Makefile there, as make stops before any recipe.
+ */
+function makeRuns(words: readonly string[], files: StepFiles, folder: Folder): ScriptRun[] {
+  const call = makeCall(words);
+  let at = folder;
+  for (const directory of call.kind === "read" ? call.directories : []) {
+    at = at === undefined ? undefined : folderFrom(at, directory);
+  }
+  const read = at === undefined ? undefined : files.makefileIn?.(at);
+  if (call.kind === "unknown" || read === undefined || read.kind === "unknown") {
+    return [UNKNOWN_RUN];
+  }
+  const texts = read.kind === "read" ? reachedRecipes(read.text, call.goals) : [];
+  return texts.map((text) => ({ text, folder: at }));
+}
+
+/** The program a command runs by name, without its folder. */
+function programName(values: readonly string[]): string {
+  const program = values.find((value) => !ASSIGNMENT_RE.test(value)) ?? "";
+  return program.split(PATH_SEPARATOR).at(-1) ?? "";
 }
 
 /** A project folder (`""` for the root), or undefined for one the tool does not know. */
@@ -133,10 +185,10 @@ const textsOf = (found: SourcedRead | undefined): (string | undefined)[] => {
 };
 
 /**
- * The texts of the scripts one command runs in a folder, in order; an unknown text for a script
- * file in a folder the tool does not know.
+ * The scripts one command runs in a folder, in order; an unknown text for a script file in a
+ * folder the tool does not know.
  */
-function commandScripts(invocation: Invocation, files: StepFiles, folder: Folder) {
+function commandScripts(invocation: Invocation, files: StepFiles, folder: Folder): ScriptRun[] {
   const { words } = invocation;
   // The words as written: command-roles.ts reads `pnpm x` and `yarn x` as launchers of `x`,
   // where a script of that name runs first (package-script-calls.ts).
@@ -145,25 +197,37 @@ function commandScripts(invocation: Invocation, files: StepFiles, folder: Folder
   // A runner that a launcher starts (`npx turbo run x`) runs scripts as it would alone.
   const launched = index === undefined || index === 0 ? undefined : values.slice(index);
   const packaged =
-    packageScriptTexts(values, files, folder) ??
-    (launched === undefined ? undefined : packageScriptTexts(launched, files, folder));
+    packageScripts(values, files, folder) ??
+    (launched === undefined ? undefined : packageScripts(launched, files, folder));
   if (packaged !== undefined) {
     return packaged;
   }
   const program = index === undefined ? undefined : words[index]?.value;
-  if (RECIPE_RUNNERS.has(program?.split(PATH_SEPARATOR).at(-1) ?? "")) {
-    return [undefined];
-  }
   const rest = values.slice((index ?? 0) + 1);
+  if (RECIPE_RUNNERS.has(program?.split(PATH_SEPARATOR).at(-1) ?? "")) {
+    return makeRuns(rest, files, folder);
+  }
   const written = program === undefined ? undefined : scriptWord(program, rest);
   if (written === undefined || folder === undefined) {
-    return written === undefined ? [] : [undefined];
+    return written === undefined ? [] : [UNKNOWN_RUN];
   }
   const path = projectPathFrom(folder, written);
-  return path === undefined ? [] : textsOf(files.readScript(path)).filter(isText);
+  const texts = path === undefined ? [] : textsOf(files.readScript(path)).filter(isText);
+  return texts.map((text) => ({ text, folder }));
 }
 
 const isText = (text: string | undefined): text is string => text !== undefined;
+
+/** A script a command runs: its text (undefined where unknown) and the folder it runs in. */
+interface ScriptRun {
+  readonly text: string | undefined;
+  readonly folder: Folder;
+}
+
+const UNKNOWN_RUN: ScriptRun = { text: undefined, folder: undefined };
+const NO_TASKS: ReadonlySet<string> = new Set();
+const TURBO = "turbo";
+const NX = "nx";
 
 /**
  * The project scripts that the commands of a step run, in order, each from the folder it runs
@@ -182,8 +246,6 @@ export function runScripts(
     const at = invocation.words[0]?.start ?? 0;
     const [here, ...others] = foldersAt(at) ?? [];
     const current = others.length === 0 ? here : undefined;
-    const values = invocation.words.map((word) => word.value);
-    const runs = current === undefined ? undefined : managerFolder(values, current);
-    return commandScripts(invocation, files, current).map((text) => ({ at, text, folder: runs }));
+    return commandScripts(invocation, files, current).map((run) => ({ at, ...run }));
   });
 }

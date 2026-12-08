@@ -1,9 +1,11 @@
 import type { Finding, Locate } from "../argument-findings.js";
 import { commandRoles } from "../command-roles.js";
+import { GENERATOR_VALUE_OPTIONS } from "../package-names.js";
 import type { Invocation } from "../shell-invocations/invocation-finder.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { callerArgumentsSteps, passedFlags, UNKNOWN_CALLERS } from "./caller-arguments.js";
+import { positionalSet } from "./positional-sets.js";
 
 /**
  * The callers of a body in the same script, as the InvocationFinder reads it: the commands that
@@ -26,6 +28,7 @@ const NUMBERED_RE = /^\$\{?[1-9]\d*(?:[:}][^}]*)?\}?$/;
 /** An argument of a make `$(call …)`: `$(1)`, `${2}`, `$1`. */
 const MAKE_ARGUMENT_RE = /^\$(?:[1-9]|[({][1-9]\d*[)}])$/;
 const ALIAS = "alias";
+const OPTION_PREFIX = "-";
 const ASSIGN = "=";
 /** `-c`, or options with `c` among them (`-ec`): the next word is the script. */
 const SCRIPT_OPTION_RE = /^-[a-bd-z]*c[a-z]*$/;
@@ -159,11 +162,31 @@ function positionalOf(text: string, parts: readonly WordPart[]): Positional | un
   return NUMBERED_RE.test(written) ? "numbered" : undefined;
 }
 
-/** The ways the words after the generator pass the caller's words on. */
-const positionals = (invocation: Invocation, from: number): Positional[] =>
-  invocation.lexed
-    .slice(from)
-    .flatMap((word) => positionalOf(invocation.script.text, word.parts) ?? []);
+/**
+ * The ways the words after the generator pass the caller's words on. For words the tool does
+ * not see (`isUnseen`), a numbered parameter is a flag only where a flag can stand: not the
+ * value of an option that takes one (`-o "$2"`), nor the first word that is no option, the spec
+ * (`openapi-typescript "$1"`), as unknown-flag-words.ts reads a variable.
+ */
+function positionals(invocation: Invocation, from: number, isUnseen: boolean): Positional[] {
+  const found: Positional[] = [];
+  let isValue = false;
+  let isSpecSeen = false;
+  for (const [index, word] of invocation.lexed.entries()) {
+    const value = invocation.words[index]?.value ?? "";
+    const kind = index < from ? undefined : positionalOf(invocation.script.text, word.parts);
+    const isOption = value.startsWith(OPTION_PREFIX);
+    const isFlagPlace = !isUnseen || (!isValue && isSpecSeen);
+    if (kind !== undefined && (kind !== "numbered" || isFlagPlace)) {
+      found.push(kind);
+    }
+    if (index >= from) {
+      isSpecSeen ||= !isValue && !isOption;
+      isValue = GENERATOR_VALUE_OPTIONS.has(value);
+    }
+  }
+  return found;
+}
 
 /** The steps of one generator invocation whose words pass its caller's words on. */
 function generatorSteps(
@@ -172,9 +195,13 @@ function generatorSteps(
   invocations: readonly Invocation[],
   locate: Locate,
 ): Finding[] {
-  const kinds = positionals(invocation, program + 1);
-  if (kinds.length === 0) {
+  if (positionals(invocation, program + 1, false).length === 0) {
     return [];
+  }
+  // The script's own `set -- …` gives its parameters (positional-sets.ts).
+  const set = positionalSet(invocation, invocations);
+  if (set !== undefined) {
+    return callerArgumentsSteps(set.at, set.passed, locate);
   }
   const callers = shellCallers(invocation, invocations);
   if (callers.length > 0) {
@@ -184,9 +211,9 @@ function generatorSteps(
       return callerArgumentsSteps(at, isSeen ? passed : UNKNOWN_CALLERS, locate);
     });
   }
-  // A numbered parameter of a caller the tool does not see is most often a value (a file).
-  const isPassedOn = kinds.some((kind) => kind !== "numbered");
+  // The callers of a script are not all in the project: anyone may run it with any words.
   const start = (invocation.words[program] as ShellWord).start;
+  const isPassedOn = positionals(invocation, program + 1, true).length > 0;
   return isPassedOn ? callerArgumentsSteps(start, UNKNOWN_CALLERS, locate) : [];
 }
 

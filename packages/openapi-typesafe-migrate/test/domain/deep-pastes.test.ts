@@ -9,10 +9,10 @@ import type { Span } from "../../src/domain/source/span.js";
 /**
  * Make pastes the values of shell syntax into a recipe line (pasted-values.ts). Each value is
  * read once, and a use pastes only its first and last pipeline (value-nodes.ts), so values that
- * double at each level paste in linear work and are renamed (ADR-048, step 5 review round 3).
- * Past the bounds of one use (a value nested deeper than the tool pastes, a value that reaches
- * itself, a line longer than `MAX_PASTED_TEXT`) the reference is not pasted: the line gets a
- * step that names it, and no rename on the line is made from a read of it as one word.
+ * double at each level paste in linear work and are renamed (ADR-048, step 5 review round 3),
+ * through any depth (review round 13). Past the bounds of one use (a value that reaches itself,
+ * a line longer than `MAX_PASTED_TEXT`) the reference is not pasted: the line of the reference
+ * gets a step that names it, and no rename on the line is made from a read of it as one word.
  */
 
 const use = (name: string): string => ["$(", name, ")"].join("");
@@ -47,12 +47,10 @@ const locations = (text: string) =>
 
 describe("migrateMakefile with a value past the bounds of one use", () => {
   it.each([
-    ["values that double 40 levels", doubling(40), "Makefile:43"],
-    ["a chain of values 17 deep", chain(17), "Makefile:20"],
     [
       "values that reach each other",
       `A = cd . ; ${use("B")}\nB = npx ; ${use("A")}\ngen:\n\t${use("A")} -it\n`,
-      "Makefile:4",
+      "Makefile:1",
     ],
     ["a value longer than one use pastes", LONG_VALUE, "Makefile:3"],
   ])(
@@ -70,7 +68,9 @@ describe("migrateMakefile with a value past the bounds of one use", () => {
   it.each([
     ["values that double 3 levels", doubling(3), "Makefile:6"],
     ["values that double 15 levels", doubling(15), "Makefile:18"],
+    ["values that double 40 levels", doubling(40), "Makefile:43"],
     ["a chain of values 15 deep", chain(15), "Makefile:18"],
+    ["a chain of values 17 deep", chain(17), "Makefile:20"],
   ])("migrateMakefile pastes %s and renames the flag there", (_, text, line) => {
     const result = migrated(text);
 
@@ -173,14 +173,18 @@ describe("PasteSizes", () => {
   const sizes = new PasteSizes(make, words as never);
 
   it("sizeOf counts an escape as one character and a value it pastes in full", () => {
-    expect(sizes.sizeOf([rangeOf("x$$y \\# z")])).toEqual({ length: 7, depth: 1 });
+    expect(sizes.sizeOf([rangeOf("x$$y \\# z")])).toEqual({ length: 7, isSyntax: true });
   });
 
-  it("sizeOf adds each pasted value, an unknown reference as written, and one level deeper", () => {
-    expect(sizes.sizeOf([rangeOf("$(A) $(A) $(C)")])).toEqual({ length: 20, depth: 2 });
+  it("sizeOf adds each pasted value, an unknown reference as written, and its syntax", () => {
+    expect(sizes.sizeOf([rangeOf("$(A) $(A) $(C)")])).toEqual({ length: 20, isSyntax: true });
   });
 
   it("sizeOf joins the ranges of a value with one blank each", () => {
-    expect(sizes.sizeOf([rangeOf("x$$y"), rangeOf("z\n")])).toEqual({ length: 6, depth: 1 });
+    expect(sizes.sizeOf([rangeOf("x$$y"), rangeOf("z\n")])).toEqual({ length: 6, isSyntax: true });
+  });
+
+  it("sizeOf finds no shell syntax in plain words", () => {
+    expect(sizes.sizeOf([rangeOf("z")])).toEqual({ length: 1, isSyntax: false });
   });
 });

@@ -429,7 +429,7 @@ describe("NodeProjectFiles", () => {
     expect(await files.readUnlisted("../outside.mk")).toEqual({ kind: "unknown" });
   });
 
-  it("readUnlisted leaves a link out of the project and a too large file unknown", async () => {
+  it("readUnlisted leaves a link out of the project unknown and names a too large file", async () => {
     const outside = await mkdtemp(join(tmpdir(), "migrate-outside-"));
     await writeFile(join(outside, "x.mk"), "GEN := grep\n");
     await symlink(join(outside, "x.mk"), join(root, "out.mk"));
@@ -438,7 +438,10 @@ describe("NodeProjectFiles", () => {
     const { files } = filesWith({ kind: "listed", paths: [] });
 
     expect(await files.readUnlisted("out.mk")).toEqual({ kind: "unknown" });
-    expect(await files.readUnlisted("big.mk")).toEqual({ kind: "unknown" });
+    expect(await files.readUnlisted("big.mk")).toEqual({
+      kind: "too-large",
+      limitBytes: 1_048_576,
+    });
     expect((await files.readUnlisted("edge.mk")).kind).toBe("read");
     await rm(outside, { recursive: true, force: true });
   });

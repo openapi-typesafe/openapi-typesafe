@@ -1,6 +1,6 @@
 import { graphComponents } from "../graph-components.js";
 import { folderOf } from "../make-includes.js";
-import type { FoundInvocations } from "../shell-invocations/found-invocations.js";
+import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import { folderTimeline } from "./folder-timeline.js";
 import type { ProgramFolders } from "./search-path.js";
@@ -14,7 +14,9 @@ import {
 } from "./shell-effects.js";
 import { changesFolder, isSourceCommand, type SourceFolders } from "./source-paths.js";
 import { sourceTarget } from "./source-targets.js";
+import { cycleSummaries } from "./sourced-cycles.js";
 import { sourcedFunctions } from "./sourced-functions.js";
+import { isFileReturn, returnEnds } from "./sourced-returns.js";
 
 export type { SourceSite } from "./shell-effects.js";
 
@@ -46,6 +48,9 @@ const MOVED_MARK = "\ncd";
  * a folder change of the file is checked on its own (source-paths.ts).
  */
 const DECLARATION_PROGRAMS: ReadonlySet<string> = new Set(["local", "declare", "typeset"]);
+
+const byStart = (left: Invocation, right: Invocation): number =>
+  (left.words[0]?.start ?? 0) - (right.words[0]?.start ?? 0);
 
 /** The key of a file sourced from some folders. */
 function nodeOf(path: string, from: SourceFolders): SourcedNode {
@@ -118,19 +123,29 @@ export class SourcedScripts implements SourceFiles {
   }
 
   /**
-   * Read the files of one component, whose sources outside it are read: in a cycle, each
-   * source of a file of the component is open while it is read.
+   * Read the files of one component, whose sources outside it are read. A cycle runs only as
+   * long as a guard lets it (`[ -n "$X" ] || . ./b.sh`), so its files are read again until what
+   * each leaves no longer changes (sourced-cycles.ts): first with each source in the cycle
+   * leaving nothing, then with what the round before found.
    */
   private readComponent(nodes: readonly SourcedNode[], targetsOf: (key: string) => string[]) {
     const [first] = nodes;
     const isCycle =
       nodes.length > 1 || (first !== undefined && targetsOf(first.key).includes(first.key));
-    for (const node of isCycle ? nodes : []) {
-      this.known.set(node.key, OPEN);
+    if (!isCycle) {
+      for (const node of nodes) {
+        this.known.set(node.key, this.summarized(node));
+      }
+      return;
     }
-    const summaries = nodes.map((node) => this.summarized(node));
+    const found = cycleSummaries(nodes.length, (summaries) => {
+      for (const [index, node] of nodes.entries()) {
+        this.known.set(node.key, summaries[index] ?? OPEN);
+      }
+      return nodes.map((node) => this.summarized(node));
+    });
     for (const [index, node] of nodes.entries()) {
-      this.known.set(node.key, summaries[index] ?? OPEN);
+      this.known.set(node.key, found[index] ?? OPEN);
     }
   }
 
@@ -159,7 +174,10 @@ export class SourcedScripts implements SourceFiles {
     const invocations = found?.invocations ?? [];
     // A function's body runs where a call stands (sourced-functions.ts), not at the source.
     const topLevel = invocations.filter(({ functionName }) => functionName === undefined);
-    const isChanging = changesShell(topLevel, DECLARATION_PROGRAMS) || topLevel.some(changesFolder);
+    // A `return` of the file gives control back with the names it has there (sourced-returns.ts).
+    const returns = topLevel.filter(isFileReturn).sort(byStart);
+    const others = topLevel.filter((invocation) => !isFileReturn(invocation));
+    const isChanging = changesShell(others, DECLARATION_PROGRAMS) || topLevel.some(changesFolder);
     if (found === undefined || isChanging) {
       return OPEN;
     }
@@ -168,6 +186,6 @@ export class SourcedScripts implements SourceFiles {
     const values = new SourcedValues(site, invocations);
     const functions = new Map([...values.functions, ...sourcedFunctions(found, values.functions)]);
     const pathSite = { folders: from.folders, programs: this.programs };
-    return { ...textEffect(found, values, pathSite), functions };
+    return { ...textEffect(found, values, pathSite, returnEnds(returns)), functions };
   }
 }

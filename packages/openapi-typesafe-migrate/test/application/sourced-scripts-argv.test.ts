@@ -23,7 +23,10 @@ const FILES: Readonly<Record<string, string>> = {
   "function.env": "set_flags() { FLAGS=-it; }\nFLAGS=--alphabetize\n",
   "flag.txt": "-it\n",
   "read.env": "read -r FLAGS < flag.txt\n",
-  "cycle.env": "FLAGS=--alphabetize\n. ./cycle.env\n",
+  "cycle.env": 'FLAGS=--alphabetize\n[ -n "$C" ] || { C=1; . ./cycle.env; }\n',
+  "cycle-old.env": 'FLAGS=--alphabetize\n[ -n "$C" ] || { C=1; . ./cycle-old.env; FLAGS=-it; }\n',
+  "returned.env": "FLAGS=--alphabetize\nreturn 0\nFLAGS=-it\n",
+  "returned-old.env": 'FLAGS=--alphabetize\n[ -n "$R" ] || return 0\nFLAGS=-it\n',
   "subshell.env": "FLAGS=--alphabetize\n(FLAGS=-it)\n",
   "expand.env": `BASE=--alphabetize\nFLAGS=$\{BASE}\n`,
   "expand-old.env": 'BASE=-it\nFLAGS="$BASE"\n',
@@ -92,6 +95,8 @@ const KNOWN: readonly SourceCase[] = [
     name: "a source in a function called twice",
     text: `load() { . ./.env; }\nload\n${USE} -it\nload\n${USE} -it\n`,
   },
+  { name: "a source cycle behind a guard", text: `. ./cycle.env\n${USE} -it\n` },
+  { name: "a file that returns before an old flag", text: `. ./returned.env\n${USE} -it\n` },
 ];
 
 const OUTSIDE = { environment: { EXTRA: "-it" } };
@@ -121,6 +126,12 @@ const OPEN: readonly SourceCase[] = [
     run: OUTSIDE,
   },
   { name: "a file that sets an old flag", text: `. ./old.env\n${USE}\n` },
+  { name: "a source cycle that sets an old flag", text: `. ./cycle-old.env\n${USE}\n` },
+  {
+    name: "a file that may return before an old flag",
+    text: `. ./returned-old.env\n${USE}\n`,
+    run: { environment: { R: "1" } },
+  },
   { name: "a file that sets the flag maybe", text: `. ./maybe.env\n${USE}\n` },
   { name: "a file that reads the name", text: `. ./read.env\n${USE}\n` },
   { name: "a missing file", text: `. ./none.env\n${USE}\n` },
@@ -162,15 +173,6 @@ describe("a script that sources a project file, against bash 5", () => {
 
   it.each(OPEN)("$name blocks the rename with a step", (open) => {
     const found = migrated(open.text);
-
-    expect(found.changes).toEqual([]);
-    expect(found.manualSteps).toEqual([
-      expect.objectContaining({ kind: "old-name-in-command", blockedBy: "$FLAGS" }),
-    ]);
-  });
-
-  it("a source cycle blocks the rename with a step", () => {
-    const found = migrated(`. ./cycle.env\n${USE}\n`);
 
     expect(found.changes).toEqual([]);
     expect(found.manualSteps).toEqual([

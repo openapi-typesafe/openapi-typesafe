@@ -12,13 +12,18 @@ import { type FolderListing, folderEntriesOf } from "../../src/domain/make-wildc
 
 /**
  * Files the fake cannot read or write, each with the problem it gives; `special` paths are on
- * disk but are no regular file (a pipe, a link), so a read outside the listing is "unknown".
+ * disk but are no regular file (a pipe, a link), so a read outside the listing is "unknown";
+ * `tooLarge` paths are regular files past the size a read outside the listing takes.
  */
 export interface FileProblems {
   readonly unreadable?: Readonly<Record<string, FileProblem>>;
   readonly unwritable?: Readonly<Record<string, FileProblem>>;
   readonly special?: readonly string[];
+  readonly tooLarge?: readonly string[];
 }
+
+/** The size limit the fake gives for a `tooLarge` file, as the Node adapter's. */
+export const FAKE_UNLISTED_LIMIT_BYTES = 1_048_576;
 
 /**
  * With RECORD_PROJECTS set to a file, each project a test builds is added to it as a JSON line,
@@ -81,6 +86,9 @@ export class InMemoryProjectFiles implements ProjectFiles {
     const isSpecial = this.#problems.special?.includes(path) === true;
     if (isSpecial || this.#problems.unreadable?.[path] !== undefined) {
       return Promise.resolve({ kind: "unknown" });
+    }
+    if (this.#problems.tooLarge?.includes(path) === true) {
+      return Promise.resolve({ kind: "too-large", limitBytes: FAKE_UNLISTED_LIMIT_BYTES });
     }
     return Promise.resolve(text === undefined ? { kind: "missing" } : { kind: "read", text });
   }

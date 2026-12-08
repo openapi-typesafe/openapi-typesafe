@@ -651,20 +651,28 @@ in linear work, by one of these, each with a growth case:
 - **Strongly connected groups.** Values that name each other (`resolved-values.ts`) and
   sourced files (as `$0` folders, `zero-folders.ts`) are read bottom up, each group once. A
   cycle that only passes words keeps its least value; any other cycle is open.
-- **One witness per class.** A PATH value keeps the first text of each class of what a search
-  finds there (`none < open < wrapper`, `byClass`), not every earlier text. Glued words are
-  read with the flag automaton over their pieces (`glued-flag-words.ts`), one witness per state.
+- **One witness per class.** A name keeps the first text of each class (`byClass`): for PATH
+  what a search finds there (`none < open < wrapper`), for any other name the class a flag
+  reader decides by with the program word, not every earlier text, so `FLAGS="$FLAGS --a"`
+  in each of many items stays linear. Glued words are read with the flag automaton over their
+  pieces (`glued-flag-words.ts`), one witness per state.
 - **Layered effects.** A text that sources one file on every path keeps its own names over that
   file's effect (`LayeredEffect`), so a chain of sources is not copied at each level.
 - **Make.** Known texts are read once per name and place (`KnownTexts`), deep at a use and
   plain inside an assignment value. Program words that name variables are walked on an explicit
   stack (`make-reference-walk.ts`) with a memo per value and lookup that a cycle cut does not
-  fill (`make-chain-programs.ts`); branches that expand alike are joined.
+  fill (`make-chain-programs.ts`); branches that expand alike are joined. Places that see the
+  same values share one lookup (`lookupKeyAt`), so these memos serve every recipe line of a
+  rule at once. Pasted values are read deepest first with a cycle guard and a node per value
+  (`value-nodes.ts`), with no depth bound.
 - **Dockerfile.** One walk of the stage tree with a stack per name gives each stage the last
   `ENV` of each name it reads (`baseFinals`).
 
 The bounds that stay limit the nesting of written syntax (scripts in words, eval text, make
-calls, pastes), and each gives a step past it.
+calls, the size of one paste), and each gives a step past it. A file the project does not
+list that a reader needs but that is larger than the tool reads is unknown to the reader and
+named among the skipped paths of the report (`unlisted-reads.ts`): no file is left out
+without a word.
 
 ## What stays
 

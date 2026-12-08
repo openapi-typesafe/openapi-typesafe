@@ -1,5 +1,6 @@
 import { OUTSIDE_VALUE } from "../file-variables.js";
 import { referencesAreWords } from "../joined-values.js";
+import { namesOriginalPackage } from "../package-names.js";
 import { expandedName } from "../reached-variables.js";
 import { ResolvedValues } from "../resolved-values.js";
 import type { LeftName } from "./prior-names.js";
@@ -40,6 +41,24 @@ interface NameRead {
 
 type ValueOf = (offset: number) => readonly string[] | undefined;
 
+/** The one end of a text that only runs to its end. */
+export const TEXT_END: readonly number[] = [SCRIPT_END];
+
+/** The sets of a name that reach any of `ends`, or undefined where the run gives one. */
+function setsAtEnds(reach: EndReach, name: string, ends: readonly number[]) {
+  const found = new Set<number>();
+  for (const end of ends) {
+    const sets = reach.reach(name, end);
+    if (sets === undefined) {
+      return undefined;
+    }
+    for (const set of sets) {
+      found.add(set);
+    }
+  }
+  return [...found];
+}
+
 /**
  * The values of a text's names, read by its own reach. Each set is read once, however long the
  * chain of sets that name others (resolved-values.ts); a loop of them is open.
@@ -67,9 +86,12 @@ export class TextValues {
     this.site = site;
   }
 
-  /** A name as the sets that reach the text's end leave it; nothing where they say nothing. */
-  nameAtEnd(name: string): LeftName | undefined {
-    const sets = this.reach.reach(name, SCRIPT_END);
+  /**
+   * A name as the sets that reach the text's ends leave it (its end, or each `return` of a
+   * sourced file); nothing where they say nothing.
+   */
+  nameAtEnd(name: string, ends: readonly number[] = TEXT_END): LeftName | undefined {
+    const sets = setsAtEnds(this.reach, name, ends);
     const own = sets?.filter((offset) => offset !== OUTSIDE_VALUE) ?? [];
     this.named({ name, sets: own });
     const values = gathered(own, (offset) => this.resolved.at(offset));
@@ -192,21 +214,31 @@ export class TextValues {
   }
 
   /**
-   * The texts that stand for a name's texts. For PATH, the first of each class: its readers
-   * decide by the class only (search-path.ts: none, open, or a folder that may hold a wrapper).
-   * Any other name keeps each distinct text: a program word reads its text, not its class.
+   * The texts that stand for a name's texts: the first of each class. The readers of a value
+   * decide by its class (value-classes.ts: open, an old flag, the flags it spells glued, for PATH
+   * a folder that may hold a wrapper); a program word reads which program the text runs too, so
+   * for any other name the class holds its first word and whether it names the old package. So a
+   * chain of sets that each add to the name (`FLAGS="$FLAGS --a"`) keeps a few texts, not one per
+   * set, and decides as all would.
    */
   private byClass(name: string, texts: readonly string[]): string[] {
-    if (name !== PATH_NAME) {
-      return [...new Set(texts)];
-    }
     const firsts = new Map<string, string>();
     for (const one of texts) {
-      const key = valueClass(name, one, this.site);
+      const program = name === PATH_NAME ? "" : programKey(one);
+      const key = `${valueClass(name, one, this.site)}${CLASS_SEPARATOR}${program}`;
       firsts.set(key, firsts.get(key) ?? one);
     }
     return [...firsts.values()];
   }
+}
+
+const CLASS_SEPARATOR = "\n";
+const BLANKS_RE = /\s+/;
+
+/** The program a value runs as a program word: its first word, and if it names the old package. */
+function programKey(text: string): string {
+  const [first = ""] = text.trimStart().split(BLANKS_RE, 1);
+  return `${namesOriginalPackage(text) ? 1 : 0}${first}`;
 }
 
 /** The names a value refers to. */

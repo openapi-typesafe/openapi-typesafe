@@ -4,7 +4,6 @@ import { sourceOffset } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import {
   isSharedNode,
-  MAX_PASTE_DEPTH,
   OPEN,
   type SharedNode,
   type ValueNode,
@@ -104,9 +103,9 @@ function appendRangeText(text: PastedText, range: Span, onReference: (span: Span
 
 /**
  * Pastes the value `ranges` at reference `reference` of a text, whose place in the joined text
- * is `offset`: its node, or the whole value when `isFlat`, within what the text may still paste
- * and `MAX_PASTE_DEPTH`. False when it is not pasted: the reference is then named in
- * `unpasted`, and the caller keeps it as a hole.
+ * is `offset`: its node, or the whole value when `isFlat`, within what the text may still paste.
+ * False when it is not pasted (too long, or a value that pastes itself): the reference is then
+ * named in `unpasted`, and the caller keeps it as a hole.
  */
 export function appendValue(
   text: PastedText,
@@ -114,14 +113,13 @@ export function appendValue(
   place: { readonly offset: number; readonly reference: number; readonly isFlat: boolean },
 ): boolean {
   const size = text.paster.sizes.sizeOf(ranges);
-  const node =
-    place.isFlat || size.depth > MAX_PASTE_DEPTH ? undefined : valueNode(text.paster, ranges);
+  const node = place.isFlat ? undefined : valueNode(text.paster, ranges);
   if (node !== undefined && pastedLength(node) <= text.budget) {
     text.budget -= pastedLength(node);
     appendNode(text, node, place.reference);
     return true;
   }
-  if (size.depth > MAX_PASTE_DEPTH || size.length > text.budget) {
+  if (size.length > text.budget) {
     text.unpasted(place.offset);
     return false;
   }
@@ -214,9 +212,35 @@ function nodeText(paster: ValuePaster, ranges: readonly Span[], flat: ReadonlySe
 
 /**
  * The node of the value `ranges`, read once per joined file; undefined for a value that pastes
- * itself, which make refuses to expand.
+ * itself, which make refuses to expand. The values it pastes are read first, deepest first, so
+ * reading a node of a chain of any depth goes one value deep, not one call per value.
  */
 export function valueNode(paster: ValuePaster, ranges: readonly Span[]): ValueNode | undefined {
+  readNestedFirst(paster, ranges);
+  return readNode(paster, ranges);
+}
+
+/** Reads the nodes of the values that `ranges` pastes, through any depth, deepest first. */
+function readNestedFirst(paster: ValuePaster, ranges: readonly Span[]): void {
+  const stack = [{ ranges, next: 0 }];
+  const seen = new Set([keyOf(ranges)]);
+  for (let top = stack.at(-1); top !== undefined; top = stack.at(-1)) {
+    const nested = paster.sizes.nestedOf(top.ranges)[top.next];
+    top.next += 1;
+    if (nested === undefined) {
+      stack.pop();
+      if (stack.length > 0) {
+        readNode(paster, top.ranges);
+      }
+    } else if (!paster.nodes.has(keyOf(nested)) && !seen.has(keyOf(nested))) {
+      seen.add(keyOf(nested));
+      stack.push({ ranges: nested, next: 0 });
+    }
+  }
+}
+
+/** The node of a value whose nested values are read (above). */
+function readNode(paster: ValuePaster, ranges: readonly Span[]): ValueNode | undefined {
   const key = keyOf(ranges);
   const known = paster.nodes.get(key);
   if (known !== undefined) {

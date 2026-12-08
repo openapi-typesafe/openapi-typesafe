@@ -18,7 +18,7 @@ import type { ProgramFolders, ProgramSite, SearchPathChange } from "./search-pat
 import { changesFolder, isSourceCommand, type SourceFolders } from "./source-paths.js";
 import { sourceTarget } from "./source-targets.js";
 import type { FunctionNames, FunctionTable } from "./sourced-functions.js";
-import { TextValues } from "./text-values.js";
+import { TEXT_END, TextValues } from "./text-values.js";
 import type {
   EndEvent,
   SetEvent,
@@ -88,14 +88,19 @@ export const changesShell = (
     return functionName !== undefined || SHELL_ENDING_PROGRAMS.has(program) || others.has(program);
   });
 
-/** What a parsed text leaves at its end, its sources read through `values`. */
+/**
+ * What a parsed text leaves at its ends, its sources read through `values`: its end, or where a
+ * sourced file returns (sourced-scripts.ts). A file that sources one other file on every path
+ * leaves that file's names under its own (`LayeredEffect`), which holds only at its end.
+ */
 export function textEffect(
   found: FoundInvocations,
   values: SourcedValues,
   site: ProgramSite,
+  ends: readonly number[] = TEXT_END,
 ): Summary {
   const reach = endReach(found, values);
-  if (reach === undefined) {
+  if (reach === undefined || (ends !== TEXT_END && reach.layer !== undefined)) {
     return OPEN;
   }
   const commands = found.invocations.map(({ words }) => words);
@@ -108,7 +113,7 @@ export function textEffect(
   const text = new TextValues(reach, valueAt, site);
   const effect = new Map<string, LeftName>();
   for (const name of reach.names) {
-    const left = text.nameAtEnd(name);
+    const left = text.nameAtEnd(name, ends);
     if (left !== undefined) {
       effect.set(name, left);
     }

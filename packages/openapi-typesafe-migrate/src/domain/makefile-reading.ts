@@ -135,6 +135,7 @@ function makeReading(source: MakefileSource, called: ReadonlySet<string>): ReadM
     values,
     targets: file.targets,
     programs: new ChainPrograms(),
+    lookups: new Map(),
     commands,
     functions,
     plain,
