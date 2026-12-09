@@ -269,6 +269,18 @@ export const readsSplitParameters = (words: readonly ShellWord[]): boolean =>
 
 const hasBlank = (word: ShellWord): boolean => BLANK_RE.test(word.value);
 
+/** An assignment of the shell's field separators, in any command (`IFS=,`, `local IFS=:`). */
+const FIELD_SEPARATOR_ASSIGNMENT_RE = /^IFS\+?=/;
+
+/**
+ * Whether a script sets IFS (ADR-048, nineteenth review): an unquoted `$@` then splits the
+ * caller's words at separators the tool does not follow, so their fields are not known.
+ */
+export const setsFieldSeparator = (invocations: readonly Invocation[]): boolean =>
+  invocations.some(({ words }) =>
+    words.some((word) => FIELD_SEPARATOR_ASSIGNMENT_RE.test(word.value)),
+  );
+
 /**
  * The renames of the old flags that the callers of the generator's function pass, or undefined
  * where one of them is not sure to reach the generator alone (above).
@@ -289,7 +301,9 @@ export function callerRenames(
   );
   // A split word gives the generator its fields, which a rename of the whole word misses.
   const isSplit = callers.isSplit || readsSplitParameters(generator.words);
-  const isWhole = !isSplit || callers.sites.every(({ words }) => !words.some(hasBlank));
+  const isWhole =
+    !isSplit ||
+    (!setsFieldSeparator(invocations) && callers.sites.every(({ words }) => !words.some(hasBlank)));
   if (!isAlone || !callers.isSure || !isKnown || !isWhole) {
     return undefined;
   }

@@ -3,46 +3,81 @@ import type { Invocation } from "../shell-invocations/found-invocations.js";
 import type { ShellWord } from "../shell-word-parts.js";
 
 /**
- * The names a command runs when its program word is a variable (ADR-048, eighteenth review):
- * `c=f; $c -it` calls the function `f`, since the shell looks a function up by the expanded name.
- * Where every assignment of the variable in the script is a literal word, the call runs one of
- * those names; else (an assignment from an expansion, or none the script shows) it may run any
- * function, and its words are not known to reach one alone.
+ * The names a command runs when its program word is a variable (ADR-048, eighteenth and
+ * nineteenth reviews): `c=f; $c -it` calls the function `f`, since the shell looks a function up
+ * by the expanded name, and `n=f; c=n; ${!c} -it` calls it through the variable `c` names. Where
+ * every assignment of the variables in the script is a literal word, the call runs one of those
+ * names; else (an assignment from an expansion, none the script shows, or a program word with
+ * any other expansion) it may run any function, and its words are not known to reach one alone.
  */
 
 /** A program word that is one variable: `$c`, `${c}`, `"$c"`. */
 const VARIABLE_PROGRAM_RE = /^\$\{?([A-Za-z_]\w*)\}?$/;
-/** Text that an assignment value expands: a parameter or a command substitution. */
+/** A program word that names a variable by another one's value: `${!c}`. */
+const INDIRECT_PROGRAM_RE = /^\$\{!([A-Za-z_]\w*)\}$/;
+/** Text that an assignment value expands. */
 const EXPANSION_RE = /[$`]/;
+/**
+ * A program word that is one other expansion as a whole (`${c:-f}`, `$(pick)`): it may expand to
+ * any name. A word with text around an expansion (`$HOME/bin/x`) is a path, no function's name.
+ */
+const WHOLE_EXPANSION_RE = /^(?:\$\{[^}]*\}|\$\([^)]*\)|`[^`]*`)$/;
 
 /** The names a variable's assignments give it, or undefined where one of them is not literal. */
-export type VariableNames = ReadonlyMap<string, readonly string[] | undefined>;
+export type VariableNames = ReadonlyMap<string, ReadonlySet<string> | undefined>;
 
-/** The literal values each variable of a script is assigned, read once per script. */
+/**
+ * The literal values each variable of a script is assigned, read once per script. Each
+ * variable keeps one set that grows in place, so a script that assigns a variable N times does
+ * N steps of work, not N copies of a growing list.
+ */
 export function variableNames(invocations: readonly Invocation[]): VariableNames {
-  const names = new Map<string, string[] | undefined>();
+  const names = new Map<string, Set<string> | undefined>();
   for (const { words } of invocations) {
     for (const { name, value, word, isAppend } of shellAssignments(words)) {
       const raw = word.raw.slice(word.raw.indexOf("=") + 1);
-      const known = names.has(name) ? names.get(name) : [];
+      const known = names.has(name) ? names.get(name) : new Set<string>();
       const isLiteral = !isAppend && !EXPANSION_RE.test(raw) && known !== undefined;
-      names.set(name, isLiteral ? [...known, value] : undefined);
+      names.set(name, isLiteral ? known.add(value) : undefined);
     }
   }
   return names;
 }
 
+/** The names that the variables named by the values of `variable` hold, or undefined. */
+function indirectNames(variable: string, names: VariableNames): string[] | undefined {
+  const named = names.get(variable);
+  if (named === undefined) {
+    return undefined;
+  }
+  const found: string[] = [];
+  for (const one of named) {
+    const values = names.get(one);
+    if (values === undefined) {
+      return undefined;
+    }
+    found.push(...values);
+  }
+  return found;
+}
+
 /**
- * What a program word calls: its own name; the names of the variable it expands; or undefined
- * where that variable may hold any name (above).
+ * What a program word calls: its own name; the names of the variable it expands, also through
+ * `${!c}`; or undefined where that variable may hold any name, or the word expands otherwise.
  */
 export function calledNames(
   program: ShellWord,
   names: VariableNames,
 ): readonly string[] | undefined {
-  const variable = VARIABLE_PROGRAM_RE.exec(program.value)?.[1];
-  if (variable === undefined) {
-    return [program.value];
+  const { value } = program;
+  const variable = VARIABLE_PROGRAM_RE.exec(value)?.[1];
+  if (variable !== undefined) {
+    const held = names.get(variable);
+    return held === undefined ? undefined : [...held];
   }
-  return names.get(variable);
+  const indirect = INDIRECT_PROGRAM_RE.exec(value)?.[1];
+  if (indirect !== undefined) {
+    return indirectNames(indirect, names);
+  }
+  return WHOLE_EXPANSION_RE.test(value) ? undefined : [value];
 }

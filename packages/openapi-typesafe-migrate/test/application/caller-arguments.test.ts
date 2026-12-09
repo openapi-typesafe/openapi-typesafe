@@ -153,7 +153,8 @@ describe("a package.json script that passes words to a script that runs the gene
   const manifest = (scripts: Record<string, string>) =>
     JSON.stringify({ devDependencies: { "openapi-typescript": "^7" }, scripts });
 
-  it("migrateProject gives a step at the caller of npm run, as npm appends -it", async () => {
+  // The caller is in the same manifest and passes literal words, so it changes with the script.
+  it("migrateProject renames the -it the caller of npm run passes, as npm appends it", async () => {
     const text = manifest({ gen: "openapi-typescript a.yaml", ci: "npm run gen -- -it" });
 
     const before = run({ "package.json": text }, ["npm", "run", "ci"]);
@@ -165,7 +166,15 @@ describe("a package.json script that passes words to a script that runs the gene
     ]);
 
     expect(before).toContain("RUN openapi-typescript [a.yaml] [-it]");
-    expect(after).toContain("RUN openapi-typesafe [a.yaml] [-it]");
+    expect(after).toContain("RUN openapi-typesafe [a.yaml] [--immutable]");
+    expect(callerSteps(migrated.allSteps)).toEqual([]);
+  });
+
+  it("migrateProject gives a step at a caller of npm run whose words are not literal", async () => {
+    const text = manifest({ gen: "openapi-typescript a.yaml", ci: "npm run gen -- -it $X" });
+
+    const migrated = await migratedMakefile({ "package.json": text }, {});
+
     expect(callerSteps(migrated.allSteps)).toEqual([
       { kind: "caller-arguments", location: "scripts.ci", flags: ["-it"] },
     ]);

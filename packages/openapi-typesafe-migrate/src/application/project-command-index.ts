@@ -2,6 +2,7 @@ import type { DocumentString } from "../domain/config-documents.js";
 import { HEAD_KEYS, isMap, isScalar, textEntries, valuesAt } from "../domain/config-tree.js";
 import {
   dockerfileCommandTexts,
+  execWordsLine,
   justfileRecipeTexts,
   makefileRecipeTexts,
 } from "../domain/file-command-texts.js";
@@ -12,6 +13,11 @@ import {
   type PlacedCommandText,
   type ProjectCommand,
 } from "../domain/project-commands.js";
+import {
+  runFolders,
+  sourcedCandidates,
+  sourcedPathWords,
+} from "../domain/shell-policy/source-paths.js";
 import { isPending, type ReadContext, readRound } from "./makefile-read-context.js";
 import type { DocumentReaders } from "./ports.js";
 import {
@@ -22,6 +28,7 @@ import {
   isShellScriptPath,
   JUSTFILE_NAMES,
   MANIFEST_FILE,
+  TASKFILE_NAMES,
 } from "./project-file-names.js";
 import type { CiCallers } from "./yaml-callers-reach.js";
 import { isComposeFile } from "./yaml-file-kinds.js";
@@ -61,7 +68,9 @@ const folderOf = (path: string): string =>
   path.slice(0, Math.max(path.lastIndexOf(PATH_SEPARATOR), 0));
 
 const isManifest = (path: string): boolean => baseName(path) === MANIFEST_FILE;
-const isYamlCommandFile = (path: string): boolean => isCiConfigFile(path) || isComposeFile(path);
+const isTaskfile = (path: string): boolean => TASKFILE_NAMES.has(baseName(path));
+const isYamlCommandFile = (path: string): boolean =>
+  isCiConfigFile(path) || isComposeFile(path) || isTaskfile(path);
 
 /** Whether a project file may hold commands the index reads. */
 const holdsCommands = (path: string): boolean =>
@@ -112,6 +121,45 @@ function yamlFolders(strings: readonly DocumentString[]) {
 
 const keyOf = (keys: readonly (string | number)[]): string => keys.join(PATH_KEY_SEPARATOR);
 
+/**
+ * The command strings of a Compose file, the items of one exec-form list together (ADR-048,
+ * nineteenth review): `command: ["make", "gen", "V0=x"]` runs one command of those words, not a
+ * command per item. A string that is no list item is a command of its own.
+ */
+function execFormGroups(commands: readonly DocumentString[]) {
+  const groups = new Map<object, { items: DocumentString[]; isList: boolean }>();
+  for (const one of commands) {
+    const list = typeof one.place.key === "number" ? one.place.parent : undefined;
+    const key: object = list ?? one;
+    const group = groups.get(key) ?? { items: [], isList: list !== undefined };
+    groups.set(key, group);
+    group.items.push(one);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * The shell texts of a CI, Compose or Task file: its command strings, each in the folder its
+ * step or job names; a Taskfile's in its own folder, where task runs them.
+ */
+function yamlTexts(path: string, text: string, reading: CommandIndexReading): PlacedCommandText[] {
+  const found = reading.ciCallers?.commandStrings(path, text);
+  const named = yamlFolders(found?.strings ?? []);
+  const folderAt = isTaskfile(path) ? () => folderOf(path) : named;
+  const commands = found?.commands ?? [];
+  const groups = isComposeFile(path)
+    ? execFormGroups(commands)
+    : commands.map((one) => ({ items: [one], isList: false }));
+  return groups.flatMap(({ items, isList }) => {
+    const [first] = items;
+    const words = items.map((one) => one.value);
+    const line = isList ? execWordsLine(words) : first?.value;
+    return first === undefined || line === undefined
+      ? []
+      : [{ offset: first.content.start, text: line, folder: folderAt(first) }];
+  });
+}
+
 /** The shell texts of one file, by its kind. */
 function textsOf(path: string, text: string, reading: CommandIndexReading): PlacedCommandText[] {
   const folder = folderOf(path);
@@ -121,11 +169,7 @@ function textsOf(path: string, text: string, reading: CommandIndexReading): Plac
     }));
   }
   if (isYamlCommandFile(path)) {
-    const found = reading.ciCallers?.commandStrings(path, text);
-    const folderAt = yamlFolders(found?.strings ?? []);
-    return (found?.commands ?? []).map((value) => ({
-      ...{ offset: value.content.start, text: value.value, folder: folderAt(value) },
-    }));
+    return yamlTexts(path, text, reading);
   }
   const placed = (texts: { offset: number; text: string }[], at: string | undefined) =>
     texts.map((one) => ({ ...one, folder: at }));
@@ -141,6 +185,18 @@ function textsOf(path: string, text: string, reading: CommandIndexReading): Plac
   return [{ offset: 0, text, folder: "" }];
 }
 
+/** The folders that hold the project's files, however deep, the top one ("") too. */
+function projectFolders(project: Iterable<string>): ReadonlySet<string> {
+  const folders = new Set<string>([""]);
+  for (const path of project) {
+    for (let folder = folderOf(path); folder !== "" && !folders.has(folder); ) {
+      folders.add(folder);
+      folder = folderOf(folder);
+    }
+  }
+  return folders;
+}
+
 /** Reads the index (above) once every file that may hold commands is read. */
 async function readIndex(reading: CommandIndexReading): Promise<ProjectCommandIndex> {
   const { context } = reading;
@@ -151,17 +207,48 @@ async function readIndex(reading: CommandIndexReading): Promise<ProjectCommandIn
   }
   const manifests = new Map<string, ReadonlyMap<string, string>>();
   const commands: ProjectCommand[] = [];
+  const folders = projectFolders(context.project);
   for (const path of paths) {
     const text = context.texts.get(path) ?? "";
     if (isManifest(path)) {
       const scripts = manifestScripts(text, reading.readers);
       manifests.set(path, new Map(scripts.map(({ name, value }) => [name, value.value])));
     }
-    commands.push(...fileCommands(path, text, textsOf(path, text, reading)));
+    const texts = textsOf(path, text, reading);
+    commands.push(...fileCommands({ path, text, texts }, (folder) => folders.has(folder)));
   }
   const names = new Map([...manifests].map(([path, scripts]) => [path, new Set(scripts.keys())]));
-  const setsMakeFlags = memoizedByPath((path) => MAKE_FLAGS_RE.test(context.texts.get(path) ?? ""));
+  const setsMakeFlags = memoizedByPath((path) => namesMakeFlags(path, context));
   return { commands, calls: new ScriptCallIndex(commands, names), manifests, setsMakeFlags };
+}
+
+/** The project files a shell script sources, as far as their paths are plain. */
+function sourcedFiles(path: string, context: ReadContext): string[] {
+  const text = context.texts.get(path) ?? "";
+  const from = { folders: runFolders(path) };
+  return sourcedPathWords(text)
+    .flatMap((word) => sourcedCandidates(word, from) ?? [])
+    .filter((one) => context.texts.has(one));
+}
+
+/**
+ * Whether a file names MAKEFLAGS, or a shell script sources a file that does, however deep
+ * (ADR-048, nineteenth review): `. ./env.sh` with `export MAKEFLAGS=V0=x` reaches its make calls.
+ */
+function namesMakeFlags(path: string, context: ReadContext): boolean {
+  const seen = new Set([path]);
+  const stack = [path];
+  for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
+    if (MAKE_FLAGS_RE.test(context.texts.get(next) ?? "")) {
+      return true;
+    }
+    const sourced = isShellScriptPath(path) ? sourcedFiles(next, context) : [];
+    for (const one of sourced.filter((file) => !seen.has(file))) {
+      seen.add(one);
+      stack.push(one);
+    }
+  }
+  return false;
 }
 
 /** A test of a file, run once per path: each make call of a file asks it again. */

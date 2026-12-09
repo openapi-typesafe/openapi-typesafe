@@ -161,10 +161,22 @@ interface PrerequisiteIndex {
   readonly anyNeeding: readonly string[];
 }
 
-/** The targets that list `target` by a literal or a pattern; a name with a reference, by any. */
+/**
+ * The targets that list `target` by a literal or a pattern; a name with a reference, by any. A
+ * pattern rule's target (`%.gen`) is built for each literal prerequisite it matches (`top:
+ * x.gen`), so the rules that list those need it too (ADR-048, nineteenth review).
+ */
 function needingOf({ literal, patterns }: PrerequisiteIndex, target: string): string[] {
   const fromPatterns = patterns.filter(({ written }) => targetMatches(written, target) !== "never");
-  return [...(literal.get(target) ?? []), ...fromPatterns.flatMap(({ targets }) => targets)];
+  const isPattern = readTarget(target).suffix !== undefined;
+  const matched = isPattern
+    ? [...literal].filter(([written]) => targetMatches(target, written) === "always")
+    : [];
+  return [
+    ...(literal.get(target) ?? []),
+    ...matched.flatMap(([, targets]) => targets),
+    ...fromPatterns.flatMap(({ targets }) => targets),
+  ];
 }
 
 function prerequisiteIndex(rules: readonly MakeRule[]): PrerequisiteIndex {

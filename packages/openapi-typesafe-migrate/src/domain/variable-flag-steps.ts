@@ -22,4 +22,15 @@ export type VariableFlagStep =
       readonly kind: "caller-arguments";
       readonly location: string;
       readonly flags: readonly string[];
+    }
+  /**
+   * A place outside a Makefile that gives its variables values (`make gen V0=x`, `MAKEFLAGS`,
+   * the environment with `-e`), for which the Makefile kept the generator's flags.
+   */
+  | {
+      readonly kind: "outside-make-value";
+      readonly location: string;
+      readonly makefile: string;
+      /** The names it sets; none where it may set any. */
+      readonly names: readonly string[];
     };

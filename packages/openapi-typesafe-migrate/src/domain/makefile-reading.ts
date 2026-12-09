@@ -4,6 +4,7 @@ import { blanked } from "./make-assignments.js";
 import { type CalledMakefiles, makeCallAppends } from "./make-calls.js";
 import { ChainPrograms } from "./make-chain-programs.js";
 import { calledState } from "./make-chains.js";
+import { setsEnvironmentOverrides } from "./make-command-line-overrides.js";
 import { type CrossReads, crossReads, readFindings } from "./make-cross-reads.js";
 import { deepPasteFindings } from "./make-deep-pastes.js";
 import { type FunctionCall, functionCommands } from "./make-expansions.js";
@@ -227,7 +228,9 @@ export function joinedMakefile(
   called: CalledMakefiles,
 ): JoinedMakefile {
   const names = called.commandLineNames(file);
-  const reading = makeReading(source, { names, isAny: called.isAnyOnCommandLine === true });
+  // `MAKEFLAGS += -e` in the file lets the environment win over every assignment of it.
+  const isAny = called.isAnyOnCommandLine?.(file) === true || setsEnvironmentOverrides(source.text);
+  const reading = makeReading(source, { names, isAny });
   const readings = assignmentReadings(reading);
   const written = writtenCommands(reading, readings.parts);
   const exported = (name: string, offset: number) => exportedProgram(reading, name, offset);

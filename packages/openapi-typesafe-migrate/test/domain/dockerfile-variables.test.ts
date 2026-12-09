@@ -15,7 +15,7 @@ const dollar = (text: string): string => ["$", text].join("");
 describe("migrateDockerfile and ENV and ARG values", () => {
   it.each([
     ["ENV GEN=node_modules/.bin/openapi-typescript\\ --redoc\\ r.yaml", "RUN $GEN api.yaml"],
-    ['ARG G2="npx "openapi-typescript', "RUN $G2 api.yaml -it"],
+    ['ENV G2="npx "openapi-typescript', "RUN $G2 api.yaml -it"],
     ["ENV GEN='npx openapi-typescript -it'", "RUN $GEN api.yaml"],
     ['ENV GEN "npx openapi-typescript"', "RUN $GEN api.yaml -it"],
     ["ENV A=1 GEN=npx\\ openapi-typescript", "RUN $GEN api.yaml -it"],

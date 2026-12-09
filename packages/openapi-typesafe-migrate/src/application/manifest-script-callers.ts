@@ -4,7 +4,7 @@ import { scriptCaller } from "../domain/package-script-sites.js";
 import type { CallerSite } from "../domain/shell-policy/script-run-flags.js";
 import { isPending, type ReadContext, readRound } from "./makefile-read-context.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
-import { baseName, isMakefilePath, MANIFEST_FILE } from "./project-file-names.js";
+import { baseName, MANIFEST_FILE } from "./project-file-names.js";
 
 /**
  * The places of the project's other files that run a script of a manifest (ADR-048, eighteenth
@@ -49,13 +49,8 @@ export async function manifestScriptCallers(
   if (!manifests.some((path) => namesOriginalPackage(context.texts.get(path) ?? ""))) {
     return NO_CALLS;
   }
-  const { commands, calls, setsMakeFlags } = await commandIndex();
-  const passing = namePassingScripts({
-    commands,
-    calls,
-    isMakefile: isMakefilePath,
-    setsMakeFlags,
-  });
+  const { commands, calls } = await commandIndex();
+  const passing = namePassingScripts({ commands, calls });
   return {
     scriptCallers: (manifest, name) =>
       calls

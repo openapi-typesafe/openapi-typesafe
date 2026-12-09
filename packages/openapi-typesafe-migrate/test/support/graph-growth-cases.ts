@@ -120,7 +120,32 @@ const recipeNest = (size: number): Promise<number> =>
     Makefile: `gen:\n\tnpx openapi-typescript a.yaml ${"$(if $(X),".repeat(size)}-it${",)".repeat(size)}\n`,
   });
 
+/** Round 17: one variable set again and again to the name of a function, then run. */
+const variableReassigned = (size: number): Promise<number> =>
+  stepsOf({
+    "gen.sh": `f() { npx openapi-typescript a.yaml "$@"; }\n${lines(size, (index) => `c=f\n$c -it --x${index}\n`)}`,
+  });
+
+/** Round 17: many scripts of one manifest that each pass an old flag to the generator script. */
+const scriptCallers = (size: number): Promise<number> =>
+  stepsOf({
+    "package.json": JSON.stringify({
+      devDependencies: { "openapi-typescript": "^7" },
+      scripts: {
+        gen: "npx openapi-typescript a.yaml",
+        ...Object.fromEntries(
+          Array.from({ length: size }, (_, index) => [`c${index}`, "npm run gen -- -it"]),
+        ),
+      },
+    }),
+  });
+
 export const GRAPH_GROWTH_CASES: Record<string, GrowthCase> = {
+  "one variable set to a function name again and again": { base: 500, run: variableReassigned },
+  "many scripts that pass an old flag to the generator script": {
+    base: 500,
+    run: scriptCallers,
+  },
   "a chain of forwarders written before the generator": { base: 1000, run: forwardChain },
   "a chain of shell functions with calls back": { base: 500, run: backRing },
   "prerequisites written as references, with a target-specific value": {

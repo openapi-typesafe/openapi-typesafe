@@ -1,5 +1,8 @@
 import type { CommandText } from "./file-command-texts.js";
+import { projectPathFrom } from "./relative-references.js";
+import { findInvocations } from "./shell-invocations/invocation-finder.js";
 import { ownParsedCommands, PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
+import { changesFolder } from "./shell-policy/source-paths.js";
 import type { ShellWord } from "./shell-word-parts.js";
 
 /**
@@ -34,6 +37,11 @@ const ASSIGNMENT_RE = /^[A-Za-z_]\w*=/;
 const PATH_SEPARATOR = "/";
 /** The builtins that change the folder of the commands after them. */
 const FOLDER_CHANGES: ReadonlySet<string> = new Set(["cd", "pushd", "popd"]);
+const CHANGE_FOLDER = "cd";
+/** Text that may hold a folder change, before the commands are read for one. */
+const FOLDER_CHANGE_TEXT_RE = /\b(?:cd|pushd|popd)\b/;
+/** A `cd` target that is no plain relative path: an expansion, `-`, `~`, an absolute path. */
+const NOT_PLAIN_FOLDER_RE = /[$`~*?[]|^-|^\//;
 
 /** The line starts of a text, for the line of an offset. */
 function lineStarts(text: string): number[] {
@@ -63,11 +71,45 @@ function lineOf(starts: readonly number[], offset: number): number {
 export const programName = (values: readonly string[]): string =>
   (values.find((value) => !ASSIGNMENT_RE.test(value)) ?? "").split(PATH_SEPARATOR).at(-1) ?? "";
 
-/** The commands of the shell texts of one file. */
+/** The starts of the `cd` commands of a text that change the folder of its own shell. */
+function ownFolderChanges(text: string): ReadonlySet<number> {
+  if (!FOLDER_CHANGE_TEXT_RE.test(text)) {
+    return new Set();
+  }
+  const changes = findInvocations(text).invocations.filter(changesFolder);
+  return new Set(changes.map(({ words }) => (words[0] as ShellWord).start));
+}
+
+/**
+ * The folder after a command (ADR-048, nineteenth review): `cd web` in the text's own shell moves
+ * it to that project folder; any other folder change (`cd "$D"`, `pushd`, a `cd` in a subshell,
+ * whose end the reader does not follow) leaves it unknown.
+ */
+function folderAfter(at: string | undefined, values: readonly string[], isOwn: boolean) {
+  if (!FOLDER_CHANGES.has(programName(values))) {
+    return at;
+  }
+  const [program, target, ...rest] = values;
+  const isPlain = target !== undefined && !NOT_PLAIN_FOLDER_RE.test(target);
+  const isCd = program === CHANGE_FOLDER && rest.length === 0 && isPlain && isOwn;
+  return at === undefined || !isCd ? undefined : projectPathFrom(at, target);
+}
+
+/** One file of the project and the shell texts it holds. */
+export interface CommandFile {
+  readonly path: string;
+  readonly text: string;
+  readonly texts: readonly PlacedCommandText[];
+}
+
+/**
+ * The commands of the shell texts of one file. A `cd` to a folder that holds no project file
+ * leaves the folder unknown: no script of the project runs there, and a chain of `cd d` would
+ * otherwise give each command a longer path.
+ */
 export function fileCommands(
-  path: string,
-  fileText: string,
-  texts: readonly PlacedCommandText[],
+  { path, text: fileText, texts }: CommandFile,
+  isFolder: (folder: string) => boolean,
 ): ProjectCommand[] {
   const starts = lineStarts(fileText);
   return texts.flatMap(({ offset, text, folder, script }) => {
@@ -75,6 +117,7 @@ export function fileCommands(
     const lastStart = (ownParsedCommands(text).at(-1)?.[0] as ShellWord | undefined)?.start;
     const firstLine = lineOf(starts, offset);
     const textStarts = lineStarts(text);
+    const ownChanges = ownFolderChanges(text);
     let at = folder;
     return commands.map((words) => {
       const values = words.map((word) => word.value);
@@ -82,7 +125,8 @@ export function fileCommands(
       const line = firstLine + lineOf(textStarts, start) - 1;
       const isLast = start === lastStart;
       const command = { path, line, folder: at, values, script, isLast };
-      at = FOLDER_CHANGES.has(programName(values)) ? undefined : at;
+      const next = folderAfter(at, values, ownChanges.has(start));
+      at = next === undefined || isFolder(next) ? next : undefined;
       return command;
     });
   });

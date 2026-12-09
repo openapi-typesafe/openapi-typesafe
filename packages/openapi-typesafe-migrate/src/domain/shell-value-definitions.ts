@@ -117,7 +117,16 @@ export function programDefinitions(
     return [{ name, kind: "no-program" }];
   }
   const expansion = wholeWordExpansion(value.trim());
-  return expansion === undefined
-    ? [textDefinition(name, value, reader)]
-    : expansionDefinitions(name, expansion, reader);
+  const own =
+    expansion === undefined
+      ? [textDefinition(name, value, reader)]
+      : expansionDefinitions(name, expansion, reader);
+  // An open value (a Dockerfile `ARG` default that `--build-arg` replaces) may run any program
+  // at the run, as a make `?=` may (ADR-048, nineteenth review). It matters only where the
+  // default runs the generator: renamed with its flags, a build that sets another program would
+  // get the new flags. A default of another program is read as any value from outside is.
+  const isGenerator = own.some(
+    (one) => one.kind === "command" && (one.runsGenerator || one.runsGeneratorAsWords === true),
+  );
+  return definition.isOpen === true && isGenerator ? [...own, { name, kind: "run-time" }] : own;
 }

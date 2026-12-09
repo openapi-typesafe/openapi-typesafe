@@ -3,6 +3,7 @@ import type { AppendedValue } from "./argument-findings.js";
 import { commandRoles } from "./command-roles.js";
 import { runsGenerator, withoutRecipePrefix } from "./file-variables.js";
 import type { IgnoredSource } from "./ignored-sources.js";
+import type { OutsideMakeCall } from "./make-command-line-overrides.js";
 import type { IncludedFiles, MakefileSource } from "./make-includes.js";
 import { referencedName } from "./make-programs.js";
 import { projectPathFrom } from "./relative-references.js";
@@ -38,11 +39,13 @@ export interface CalledMakefiles extends IncludedFiles {
   /** The names that recipes of the project set on the command line of a make that reads it. */
   readonly commandLineNames: (path: string) => ReadonlySet<string>;
   /**
-   * Whether a make call outside the Makefiles may set any name on its command line (`make gen
-   * $ARGS`; make-command-line-overrides.ts): every variable the file assigns may then have a
-   * value from there.
+   * Whether a make call outside the Makefiles that reads the Makefile at a project path may set
+   * any name on its command line (`make gen $ARGS`; make-command-line-overrides.ts): every
+   * variable the file assigns may then have a value from there.
    */
-  readonly isAnyOnCommandLine?: boolean;
+  readonly isAnyOnCommandLine?: (path: string) => boolean;
+  /** The make calls outside the Makefiles that set names of the Makefile at a project path. */
+  readonly outsideCalls?: (path: string) => readonly OutsideMakeCall[];
   /**
    * The Makefiles that make runs and that read the file at a project path: the file itself when
    * make runs it, and those that include it, however deep. Empty when no Makefile includes it.

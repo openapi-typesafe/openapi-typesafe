@@ -5,7 +5,11 @@ import type { Change, FileMigration, ManualStep } from "./migration-findings.js"
 import { NO_SCRIPTS, type PackageScripts, scriptsOf } from "./package-scripts.js";
 import { migrateCommand } from "./script-migration.js";
 import { callerArgumentsSteps } from "./shell-policy/caller-arguments.js";
-import { type ScriptScopes, scriptCallSteps } from "./shell-policy/script-call-findings.js";
+import {
+  type ScriptScopes,
+  scriptCallRenames,
+  scriptCallSteps,
+} from "./shell-policy/script-call-findings.js";
 import type { CallerSite } from "./shell-policy/script-run-flags.js";
 import { applyTextEdits, type TextEdit } from "./text-edits.js";
 
@@ -22,12 +26,12 @@ const SCRIPT_PATH_LENGTH = 2;
 const scriptName = ({ path }: DocumentString): string | undefined =>
   path.length === SCRIPT_PATH_LENGTH && path[0] === SCRIPTS_KEY ? String(path[1]) : undefined;
 
-/** The scripts of the file, and those whose commands run the generator. */
+/** The scripts of the file, and those whose appended words reach the generator. */
 const ownScripts = (migrated: ReadonlyMap<DocumentString, CommandMigration>): PackageScripts =>
   scriptsOf(
     [...migrated].flatMap(([found, migration]) => {
       const name = scriptName(found);
-      return name === undefined ? [] : [{ name, migration }];
+      return name === undefined ? [] : [{ name, text: found.value, migration }];
     }),
   );
 
@@ -61,7 +65,7 @@ function outsideCallSteps(
   around: ScriptSurroundings,
 ) {
   const own = around.passesMakeNames?.(name) === true ? callerSteps(location, UNSEEN_WORDS) : [];
-  if (!scopes.own.generators.has(name)) {
+  if (!scopes.own.receivers.has(name)) {
     return own;
   }
   const callers = around.outsideCallers?.(name) ?? [];
@@ -89,17 +93,21 @@ export function migrateJsonCommands(
   const changes: Change[] = [];
   const manualSteps: ManualStep[] = [];
   const edits: TextEdit[] = [];
-  for (const [found, migration] of migrated) {
+  for (const [found, original] of migrated) {
     const location = found.path.join(".");
     const name = scriptName(found);
+    const renamed =
+      name === undefined ? undefined : scriptCallRenames(found.value, location, scopes);
+    const value = renamed?.text ?? found.value;
+    const migration = value === found.value ? original : migrateCommand(value, location);
     const calls =
       name === undefined
         ? []
         : [
-            ...scriptCallSteps(found.value, location, scopes),
+            ...scriptCallSteps(value, location, scopes),
             ...outsideCallSteps(name, location, scopes, around),
           ];
-    changes.push(...migration.changes);
+    changes.push(...(renamed?.changes ?? []), ...migration.changes);
     manualSteps.push(...migration.manualSteps, ...calls);
     if (migration.text !== found.value) {
       edits.push({ start: found.start, end: found.end, text: JSON.stringify(migration.text) });

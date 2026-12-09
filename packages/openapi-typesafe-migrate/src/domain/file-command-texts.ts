@@ -25,6 +25,11 @@ const MAKE = "make";
 /** A Dockerfile instruction that runs a shell command, and its text. */
 const DOCKERFILE_COMMAND_RE = /^[ \t]*(?:RUN|CMD|ENTRYPOINT)[ \t]+(?:--\S+[ \t]+)*/i;
 const EXEC_FORM_RE = /^\[.*\]$/s;
+/** A `RUN` whose command is a heredoc: its delimiter, and the program after it, if any. */
+const HEREDOC_RUN_RE = /^[ \t]*RUN[ \t]+(?:--\S+[ \t]+)*<<(-?)["']?([A-Za-z_][\w-]*)["']?(.*)/i;
+/** The shells that run a heredoc as their script. */
+const HEREDOC_SHELLS: ReadonlySet<string> = new Set(["sh", "bash", "/bin/sh", "/bin/bash"]);
+const LEADING_TABS_RE = /^\t+/;
 const SINGLE_QUOTE = "'";
 
 /** The lines of a text, each with where it starts. */
@@ -90,7 +95,7 @@ function execFormLine(form: string): string | undefined {
     if (!Array.isArray(words) || !words.every((word) => typeof word === "string")) {
       return undefined;
     }
-    return words.map((word: string) => quoted(word)).join(" ");
+    return execWordsLine(words);
   } catch {
     // Not JSON: Docker runs such a text in a shell, as a shell form.
     return undefined;
@@ -101,6 +106,10 @@ function execFormLine(form: string): string | undefined {
 const quoted = (word: string): string =>
   `${SINGLE_QUOTE}${word.replaceAll(SINGLE_QUOTE, `'\\''`)}${SINGLE_QUOTE}`;
 
+/** The words of an exec form (a Dockerfile JSON array, a Compose list) as one shell line. */
+export const execWordsLine = (words: readonly string[]): string =>
+  words.map((word) => quoted(word)).join(" ");
+
 /** The command of a Dockerfile instruction: its shell form, or its exec form's words. */
 function instructionText(line: string): string {
   const rest = line.replace(DOCKERFILE_COMMAND_RE, "");
@@ -108,6 +117,40 @@ function instructionText(line: string): string {
   return EXEC_FORM_RE.test(trimmed) ? (execFormLine(trimmed) ?? rest) : rest;
 }
 
+/**
+ * The bodies of the heredocs of `RUN` instructions that a shell runs (ADR-048, nineteenth
+ * review): `RUN <<EOF` alone, or with a shell after it (`RUN <<EOF bash`), runs the lines up to
+ * the line that is the delimiter. A heredoc that another program reads (`RUN python3 <<EOF`) is
+ * its input, not shell text.
+ */
+function heredocBodies(text: string): CommandText[] {
+  const found: CommandText[] = [];
+  const lines = linesOf(text);
+  for (let at = 0; at < lines.length; at += 1) {
+    const match = HEREDOC_RUN_RE.exec(lines[at]?.line ?? "");
+    const program = match?.[3]?.trim() ?? "";
+    if (match === null || !(program === "" || HEREDOC_SHELLS.has(program))) {
+      continue;
+    }
+    const delimiter = match[2] as string;
+    // `<<-` takes the leading tabs off each line, the delimiter's too.
+    const bare = (line: string) => (match[1] === "" ? line : line.replace(LEADING_TABS_RE, ""));
+    let end = at + 1;
+    while (end < lines.length && bare(lines[end]?.line ?? "") !== delimiter) {
+      end += 1;
+    }
+    const body = lines.slice(at + 1, end);
+    const start = body[0]?.start;
+    if (start !== undefined) {
+      found.push({ offset: start, text: body.map(({ line }) => line).join(NEWLINE) });
+    }
+    at = end;
+  }
+  return found;
+}
+
 /** The commands of the `RUN`, `CMD` and `ENTRYPOINT` instructions of a Dockerfile. */
-export const dockerfileCommandTexts = (text: string): CommandText[] =>
-  continuedTexts(text, (line) => DOCKERFILE_COMMAND_RE.test(line), instructionText);
+export const dockerfileCommandTexts = (text: string): CommandText[] => [
+  ...continuedTexts(text, (line) => DOCKERFILE_COMMAND_RE.test(line), instructionText),
+  ...heredocBodies(text),
+];

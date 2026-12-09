@@ -16,6 +16,7 @@ import {
   definedAt,
   functionCallers,
   readsSplitParameters,
+  setsFieldSeparator,
 } from "./script-function-callers.js";
 import type { CallerSite } from "./script-run-flags.js";
 import type { ScriptCallerSites } from "./shell-effects.js";
@@ -75,11 +76,16 @@ export function shellCallers(inner: Invocation, invocations: readonly Invocation
   }
   const callers = functionCallers(functionName, invocations, definedAt(inner));
   const isSplit = callers.isSplit || readsSplitParameters(inner.words);
+  // With IFS set, the fields of a split word are not known (setsFieldSeparator).
+  const isKnownSplit = !isSplit || !setsFieldSeparator(invocations);
   return callers.sites.map(({ at, words, passed }) => {
     if (passed !== undefined) {
       return { at, words: passed.flags, isComplete: passed.isKnown };
     }
     const values = words.map((word) => word.value);
+    if (!isKnownSplit) {
+      return { at, words: [], isComplete: false };
+    }
     return { at, words: isSplit ? splitFields(values) : values, isComplete: true };
   });
 }

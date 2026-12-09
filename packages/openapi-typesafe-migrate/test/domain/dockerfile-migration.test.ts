@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { migrateDockerfile } from "../../src/domain/dockerfile-migration.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
+const locationOf = (step: object): unknown => ("location" in step ? step.location : undefined);
 
 describe("migrateDockerfile", () => {
   it("migrateDockerfile skips a here-document body and migrates a RUN here-document script", () => {
@@ -138,11 +139,15 @@ describe("migrateDockerfile and variables", () => {
         "ARG GEN=openapi-typesafe",
         'ENV TOOL="npx openapi-typesafe" OTHER=x',
         "ENV LEGACY openapi-typesafe",
-        "RUN npx $GEN a.yaml --immutable",
+        // A build may set the ARG to another program (`--build-arg`), so its flags stay.
+        "RUN npx $GEN a.yaml -it",
         `RUN ${braced("TOOL")} b.yaml --immutable && $LEGACY c.yaml --redocly`,
         "RUN $OTHER d.yaml -it",
       ),
     );
+    expect(
+      migrated.manualSteps.map((step) => ({ kind: step.kind, location: locationOf(step) })),
+    ).toEqual([{ kind: "variable-not-only-generator", location: "Dockerfile:4" }]);
   });
 
   it("migrateDockerfile leaves a variable that is not set to the generator alone", () => {
@@ -223,9 +228,21 @@ describe("migrateDockerfile and variables", () => {
 
     const migrated = migrateDockerfile(text, "Dockerfile");
 
+    // The ENV takes the ARG's value, which a build may set to another program.
     expect(migrated.text).toBe(
-      lines("ARG GEN=openapi-typesafe", "ENV GEN=$GEN", "RUN $GEN a.yaml --immutable"),
+      lines("ARG GEN=openapi-typesafe", "ENV GEN=$GEN", "RUN $GEN a.yaml -it"),
     );
+    expect(
+      migrated.manualSteps.map((step) => ({ kind: step.kind, location: locationOf(step) })),
+    ).toEqual([{ kind: "variable-not-only-generator", location: "Dockerfile:3" }]);
+  });
+
+  it("migrateDockerfile renames the flags an ENV generator gets", () => {
+    const text = lines("ENV GEN=openapi-typescript", "RUN $GEN a.yaml -it");
+
+    const migrated = migrateDockerfile(text, "Dockerfile");
+
+    expect(migrated.text).toBe(lines("ENV GEN=openapi-typesafe", "RUN $GEN a.yaml --immutable"));
     expect(migrated.manualSteps).toEqual([]);
   });
 });

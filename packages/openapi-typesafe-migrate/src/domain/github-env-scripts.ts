@@ -1,7 +1,12 @@
 import type { StepFiles } from "./ci-step-files.js";
 import { commandRoles } from "./command-roles.js";
 import { makeCall } from "./make-step-calls.js";
-import { runsPackageManager, runsScriptsByName, scriptCalls } from "./package-script-calls.js";
+import {
+  launchedWords,
+  runsPackageManager,
+  runsScriptsByName,
+  scriptCalls,
+} from "./package-script-calls.js";
 import { projectPathFrom } from "./relative-references.js";
 import type { Invocation } from "./shell-invocations/found-invocations.js";
 import { folderTimeline } from "./shell-policy/folder-timeline.js";
@@ -58,7 +63,9 @@ function scriptWord(program: string, rest: readonly string[]): string | undefine
  * manifest is not known, or an nx target, which may run a command of nx's own config.
  * Undefined for a command that runs no script.
  */
-function packageScripts(values: readonly string[], files: StepFiles, folder: Folder) {
+function packageScripts(written: readonly string[], files: StepFiles, folder: Folder) {
+  // `npx turbo run`, `corepack pnpm` run the program after the launcher with its words.
+  const values = launchedWords(written);
   const at = folder === undefined ? undefined : managerFolder(values, folder);
   const found = at === undefined ? undefined : files.packageIn(at);
   if (found === undefined || at === undefined) {

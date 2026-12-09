@@ -1285,6 +1285,50 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   `X=1`, runs GitHub `run:` blocks and GitLab jobs (with `!reference` expanded), and stubs any
   other program and npm, pnpm and yarn; it is a permanent gate on every case set, with the
   round's cases added.
+- **Make names set from outside (nineteenth review):** a `MAKEFLAGS` exported by a file a shell
+  script sources (followed transitively) reaches its make calls. `MAKEFLAGS += -e` in the
+  Makefile itself lets the environment win for every run, so a CI `env:` name is a command-line
+  name. A Compose exec-form list (`command: ["make", "gen", "V0=x"]`) is one command of its
+  quoted items; the body of a Dockerfile `RUN <<EOF` heredoc run by a shell is shell text; a
+  Taskfile's `cmds` are commands in the Taskfile's folder. Each outside call that may set a name
+  a Makefile assigns gives the step `outside-make-value` at the outside call's own line, named
+  with the Makefile and the names, since the mixed-rename check and a reader look there first.
+  `make -C dir` and `-f file` select the Makefile the call reads (`make-call-targets.ts`), so a
+  call of another folder's Makefile sets nothing in this one.
+- **Pattern rules and passed-on calls (nineteenth review):** a pattern rule's target (`%.gen`)
+  is built for each literal prerequisite it matches (`top: x.gen`), so the target-specific
+  values of `top` reach its recipe. Passed-on script calls are found by a post-order walk with a
+  memo of ends per command (`passed-on-calls.ts`), not a visited set per call, which lost the
+  second path of a call reached with other words.
+- **Callers through names and splitting (nineteenth review):** `${!c}` names the function that
+  `c`'s value names (two levels). An assignment to `IFS` anywhere in a script makes the split of
+  an unquoted `$@` unknown, so its callers get a step. The names of a variable are one set per
+  variable, added in place, which fixed an out-of-memory read of many reassignments.
+- **Launchers and where words go (nineteenth review):** `corepack`, `npx`, `env`, `time`,
+  `sudo` and the other pass-through launchers run the package manager after them with the same
+  words, so `corepack pnpm a -it` and `npx npm run a -- -it` are calls of script `a`
+  (`launchedWords`). Whether a caller's words reach the generator is read by the one policy: the
+  script is migrated again with an old flag appended, as the manager appends it. Where the flag
+  is renamed the script is `renaming`; where the migration gives a step more it is a receiver;
+  else the words go to a comment, an `&& echo` or a pipe, and callers need nothing.
+- **Atomic same-manifest callers (nineteenth review):** a script of a package.json that calls a
+  `renaming` script of the same manifest with literal words, whose old flags all go to that
+  script, has them renamed with the script (`scriptCallRenames`): both change in one file, so
+  the pair stays right. A caller in another file stays a step: a file's plan edits only that
+  file, so a rename split across two plans could be applied half.
+- **Open Dockerfile ARGs (nineteenth review):** an `ARG` default is open, since `--build-arg`
+  replaces it; where the default runs the generator its flags stay and the use gets a step. A
+  default of another program is read as any outside value is.
+- **Regressions of this round and their guards (nineteenth review):** the folder after a `cd` in
+  a script grew with each `cd d` (quadratic text in a chain): a `cd` to a folder that holds no
+  project file now leaves the folder unknown, guarded by the growth case of many files named by
+  unproven uses. A Dockerfile heredoc regex was polynomial; it no longer anchors its tail,
+  guarded by the linear-regex test. New growth cases: one variable reassigned many times, and
+  many scripts that pass an old flag to the generator script.
+- **Gates (nineteenth review):** the mixed-rename check (`mixcheck3`) also runs package.json
+  scripts through npm, pnpm, yarn and bun stubs, stubs any other program, expands GitLab
+  `!reference`, and runs justfile, Dockerfile, Compose and shell script runs; it is the
+  permanent gate on every case set, with r17 and r17b added. The shell fuzz runs in three groups.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

@@ -144,12 +144,14 @@ describe("migrateProject and package scripts in round 16", () => {
     expect(steps).toContainEqual({ kind: "caller-arguments", location: "Makefile:2" });
   });
 
-  it("migrateProject gives a step at a script that passes -it to another script", async () => {
-    const { steps } = await migrated({
+  // Round 17: a caller in the same manifest changes with the script (ADR-048, nineteenth review).
+  it("migrateProject renames the -it a script passes to another script", async () => {
+    const { files, steps } = await migrated({
       "package.json": manifest({ a: "openapi-typescript a.yaml", b: "npm run a -- -it" }),
     });
 
-    expect(steps).toContainEqual({ kind: "caller-arguments", location: "scripts.b" });
+    expect(files["package.json"]).toContain('"b":"npm run a -- --immutable"');
+    expect(steps).toEqual([]);
   });
 
   it("migrateProject gives no step where npm passes no words to the script", async () => {

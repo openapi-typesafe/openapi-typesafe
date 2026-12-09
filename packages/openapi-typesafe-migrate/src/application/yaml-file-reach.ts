@@ -86,7 +86,7 @@ interface ReachDependencies {
 
 /** The YAML command file kind of a path: the kind of the file that includes it, or its own. */
 export const yamlKindOf = (reach: YamlReach, path: string): YamlCommandFile =>
-  reach.kinds.get(path) ?? yamlCommandFileFor(path);
+  reach.kinds.get(path) ?? namedKindOf(path);
 
 /** The kind of a path by its name, Taskfiles included. */
 const namedKindOf = (path: string): YamlCommandFile =>

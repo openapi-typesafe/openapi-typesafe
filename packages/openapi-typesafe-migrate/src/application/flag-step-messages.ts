@@ -17,12 +17,19 @@ const UNKNOWN_CALLERS_NOTE =
   "args from callers the tool cannot see reach the generator here: where a caller passes an " +
   "old flag (such as -it), rename it to its new name";
 
+const OUTSIDE_MAKE_VALUE_NOTE =
+  "(on make's command line, in MAKEFLAGS or in the environment with -e), so the tool kept the " +
+  "generator flags that follow those values in that file: where such a value runs the generator, " +
+  "rename them there";
+const ANY_NAMES = "values it may give any variable";
+
 type FlagStep = VariableFlagStep | Extract<ManualStep, { kind: "split-flag" }>;
 
 const FLAG_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "flags-in-variable",
   "variable-not-only-generator",
   "caller-arguments",
+  "outside-make-value",
   "split-flag",
 ]);
 
@@ -38,6 +45,10 @@ function variableFlagsMessage(step: VariableFlagStep): string {
     return step.flags.length === 0
       ? `${step.location}: ${UNKNOWN_CALLERS_NOTE}`
       : `${step.location}: ${CALLER_ARGUMENTS_NOTE} ${flagRenames(step.flags)}`;
+  }
+  if (step.kind === "outside-make-value") {
+    const names = step.names.length === 0 ? ANY_NAMES : step.names.join(", ");
+    return `${step.location}: sets ${names} of ${step.makefile} ${OUTSIDE_MAKE_VALUE_NOTE}`;
   }
   const note = step.kind === "flags-in-variable" ? FLAGS_IN_VARIABLE_NOTE : NOT_ONLY_GENERATOR_NOTE;
   return `${step.location}: ${step.variable} ${note} ${flagRenames(step.flags)}`;

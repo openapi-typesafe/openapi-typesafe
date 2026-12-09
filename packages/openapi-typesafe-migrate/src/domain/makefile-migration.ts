@@ -4,6 +4,7 @@ import { type CalledMakefiles, NO_CALLED_MAKEFILES } from "./make-calls.js";
 import { withIncludedFiles } from "./make-includes.js";
 import { type JoinedMakefile, joinedMakefile, placeFindings } from "./makefile-reading.js";
 import { agreedMigration, type MakefileRead } from "./makefile-reads.js";
+import type { ManualStep } from "./migration-findings.js";
 import { lineLocator } from "./text-lines.js";
 
 /**
@@ -75,6 +76,41 @@ function ignoredSteps(file: string, called: CalledMakefiles) {
   return isRun ? called.ignoredSources(file).map(ignoredSourceStep) : [];
 }
 
+/** The steps of a Makefile that keep the generator's flags where a value may change. */
+const KEPT_FLAG_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
+  "variable-not-only-generator",
+  "flags-in-variable",
+  "uncertain-make-text",
+  "old-name-in-command",
+]);
+
+/**
+ * The steps at the places outside the Makefiles that give a Makefile's variables values, where
+ * the file kept generator flags (ADR-048, nineteenth review): `make gen V0=x` in a CI step, a
+ * `MAKEFLAGS` a Dockerfile, justfile or Compose service sets. Each names the place and the names
+ * it sets that the file assigns, so the reader sees where the other value comes from.
+ */
+function outsideValueSteps(
+  file: string,
+  steps: readonly ManualStep[],
+  context: Pick<ReadsContext, "called" | "joinedOf">,
+): ManualStep[] {
+  if (!steps.some(({ kind }) => KEPT_FLAG_KINDS.has(kind))) {
+    return [];
+  }
+  return context.called.readersOf(file).flatMap((reader) => {
+    const assigned = new Set(
+      (context.joinedOf(reader)?.reading.assignments ?? []).map(({ name }) => name),
+    );
+    return (context.called.outsideCalls?.(reader) ?? []).flatMap(({ location, names, isAny }) => {
+      const set = [...names].filter((name) => assigned.has(name));
+      return isAny || set.length > 0
+        ? [{ kind: "outside-make-value" as const, location, makefile: reader, names: set }]
+        : [];
+    });
+  });
+}
+
 /** The Makefile migration of a project whose Makefiles `called` gives. */
 export function makefileMigrator(called: CalledMakefiles): MakefileMigrator {
   const joined = new Map<string, JoinedMakefile | undefined>();
@@ -90,7 +126,10 @@ export function makefileMigrator(called: CalledMakefiles): MakefileMigrator {
       const lineOf = lineLocator(text);
       const reads = readsOfFile(text, file, { called, joinedOf, lineOf });
       const migration = agreedMigration(text, reads, (offset) => `${file}:${lineOf(offset)}`);
-      const steps = ignoredSteps(file, called);
+      const steps = [
+        ...ignoredSteps(file, called),
+        ...outsideValueSteps(file, migration.manualSteps, { called, joinedOf }),
+      ];
       return { ...migration, manualSteps: [...migration.manualSteps, ...steps] };
     },
   };

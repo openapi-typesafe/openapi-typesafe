@@ -226,6 +226,8 @@ function laterJoinedSources(context: ReadContext) {
   };
 }
 
+const NONE: ReadonlySet<string> = new Set();
+
 /** The names a Makefile's sub-make callers set, with those its other callers set. */
 const withOutside = (own: ReadonlySet<string> | undefined, outside: ReadonlySet<string>) =>
   own === undefined ? outside : new Set([...own, ...outside]);
@@ -251,7 +253,8 @@ export async function planCalledMakefiles(
   }
   const { reached, ignored, included, unreadIncludes } = await readMakefiles(paths, context);
   const readers = readersByFile(reached, included);
-  const outside = await outsideCommandLineNames(reached.size > 0, commandIndex);
+  const runMakefiles = reached.size > 0 ? new Set([...makefilePaths, ...reached.keys()]) : NONE;
+  const outside = await outsideCommandLineNames(runMakefiles, commandIndex);
   const joinedSource = laterJoinedSources(context);
   const callNames = commandLineNamesByFile(
     [...reached.keys()].flatMap((path) => sourceEntry(path, joinedSource)),
@@ -259,8 +262,9 @@ export async function planCalledMakefiles(
   );
   return {
     replacedNames: replacedNamesOf(joinedSource),
-    commandLineNames: (path) => withOutside(callNames.get(path), outside.names),
-    isAnyOnCommandLine: outside.isAny,
+    commandLineNames: (path) => withOutside(callNames.get(path), outside.namesOf(path).names),
+    isAnyOnCommandLine: (path) => outside.namesOf(path).isAny,
+    outsideCalls: outside.callsOf,
     includedText: (path) => context.texts.get(path),
     folderEntries: (folder) => context.folders.get(folder),
     isListed: (one) => context.project.has(one),

@@ -1,5 +1,5 @@
 import { managerFolder } from "./github-env-scripts.js";
-import { type CallableScripts, scriptCalls } from "./package-script-calls.js";
+import { type CallableScripts, launchedWords, scriptCalls } from "./package-script-calls.js";
 import type { ProjectCommand } from "./project-commands.js";
 import { passedFlags } from "./shell-policy/caller-arguments.js";
 import type { CallerSite } from "./shell-policy/script-run-flags.js";
@@ -67,7 +67,9 @@ function callSitesOf(
   workspace: ReadonlySet<string>,
 ): ScriptCallSite[] {
   const folder =
-    command.folder === undefined ? undefined : managerFolder(command.values, command.folder);
+    command.folder === undefined
+      ? undefined
+      : managerFolder(launchedWords(command.values), command.folder);
   const own = folder === undefined ? undefined : nearestManifest(folder, manifests);
   const scripts: CallableScripts = {
     own: own === undefined ? workspace : (manifests.get(own) ?? workspace),

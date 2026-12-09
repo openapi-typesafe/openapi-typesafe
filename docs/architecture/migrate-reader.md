@@ -688,6 +688,10 @@ in linear work, by one of these, each with a growth case:
   parts (`make-dependent-values.ts`). Ring summaries compare values when hashes are equal, and a
   short hole is a side table by position, not a sentinel character. The words of a make value
   with choices are a set of shapes (`make-value-shapes.ts`), open past `MANY_SHAPES`.
+- **Nineteenth review.** Passed-on script calls are found by a post-order walk with a memo of
+  ends per command (`passed-on-calls.ts`); the names of a variable are one set per variable; a
+  `cd` to a folder that holds no project file leaves the folder unknown, so a chain of `cd d`
+  gives no growing paths.
 
 The bounds that stay limit the nesting of written syntax (scripts in words, eval text, the size
 of one paste), and each gives a step past it. Make calls and the choices of a make value have no
@@ -723,6 +727,14 @@ without a word.
   any name. A command that runs a package script is a caller of it like a function call (npm
   passes the words after `--`, pnpm, yarn and bun every word after the name), and a script whose
   make call gets names from its callers' words gets a step at its own line.
+- **Nineteenth review.** Make names set outside (a sourced `MAKEFLAGS`, `MAKEFLAGS += -e`, a
+  Compose list, a Dockerfile heredoc, a Taskfile) give `outside-make-value` at the outside line;
+  `-C` and `-f` pick the Makefile a call reads. A pattern rule gets the values of the targets
+  whose literal prerequisites it builds. `${!c}`, an assigned `IFS` and launchers (`corepack`,
+  `npx npm`) are read as what they run. Whether a caller's words reach the generator is read by
+  migrating the script with an old flag appended; a same-manifest caller of literal words is
+  renamed with the script, a caller in another file gets a step. A Dockerfile `ARG` default
+  that runs the generator is open.
 
 ## What stays
 
