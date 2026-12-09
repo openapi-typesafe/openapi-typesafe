@@ -1450,8 +1450,24 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   text whose sourced or earlier texts leave a value of IFS. Test gap: the round's IFS case had no
   function chain, and the growth tests ran after the change. Guard: the question is asked only
   where those texts leave IFS (`SourcedValues.leavesValue`), with a test of a sourced IFS and the
-  growth cases. A chain of about 4000 functions through which a variable reaches overflows the
-  stack before this round too (the walk is recursive); that is recorded for the next round.
+  growth cases.
+- **Walks over chains use an explicit stack (after the twenty-first review):** a chain of
+  about 4000 shell functions through which a variable reaches overflowed the stack, and so did
+  other walks that called themselves once per link: a chain of sourced-file functions, GitLab
+  `extends` (to a `before_script` and to an `inherit: default`), Compose `extends`, a make
+  include named by a chain of recursive or simple references, and the climb to the nearest
+  scope over nested subshells. Cause: each walk was written as a recursive function, so its
+  depth was the depth of the input. Test gap: the growth cases used chains of at most 1000
+  links, below the stack limit. Guard: every such walk keeps its own stack of frames
+  (`shell-policy/reach-call-frames.ts`, `gitlab-extends-walk.ts`, the generator search of
+  `explicit-stack.ts` for make texts, loops for Compose and the scope climb) and keeps each
+  answer once (GitLab answers are kept only off a cycle, where a plain walk decides instead);
+  `deep-chains.test.ts` runs each of the eight shapes at 8000 links, and the same shapes are
+  work-growth cases. The output on every deep shape at 5 links is the same as before. Gates:
+  tests 1–8 with the oracles, all work-growth cases (two slow cases timed out under a machine
+  load of about 80 and were checked by work counts: linear and equal to the round's commit),
+  mixcheck3 on r17–r19f with MIXLEFT (456 cases, 0 silent), tsc, biome, depcruise and the size
+  rules.
 - **Gates (twenty-first review):** tests 1–8 with the bash and GNU make oracles required; the
   work-growth cases in chunks; mixcheck3 on all 3243 cases with MIXLEFT: 0 silent mixes and no
   left name without a step (the left check now uses the bounds of `OLD_NAME_RE` and skips

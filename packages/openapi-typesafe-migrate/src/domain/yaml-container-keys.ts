@@ -100,28 +100,58 @@ function containerOf(map: MapValues, services: ComposeServices | undefined): Con
     : [{ entrypoint: imageArguments, command: undefined, unknown: "image-program" }];
 }
 
-/** The value of a key that a service gets from the services it extends in the same file. */
+/**
+ * The value of a key that a service gets from the services it extends in the same file: the
+ * first base on the walk that has it; none at a base in another file, or at a base the walk
+ * passed (a cycle). The walk is a loop. The services it passes get the same answer: a found
+ * value is merged into their maps, and an end with none (not a cycle) is kept in `none`, so a
+ * chain of `extends` is walked once per key, not once per service.
+ */
 function inheritedValue(
   service: string,
   key: string,
   context: ExtendContext,
 ): KeyValue | undefined {
-  const extension = context.services.extensions.get(service);
-  const base = extension?.isOtherFile === false ? extension.base : undefined;
-  if (base === undefined || context.seen.has(base)) {
-    return undefined;
+  const passed = new Set<string>();
+  const none = context.none.get(key) ?? new Set<string>();
+  context.none.set(key, none);
+  for (let current = service; ; ) {
+    const extension = context.services.extensions.get(current);
+    const base = extension?.isOtherFile === false ? extension.base : undefined;
+    if (base === undefined || passed.has(base)) {
+      return keptNone(base === undefined, passed, none);
+    }
+    passed.add(current);
+    const map = context.byService.get(base);
+    const value = map?.own.get(key) ?? map?.merged.get(key);
+    if (value !== undefined) {
+      for (const name of [...passed].slice(1)) {
+        context.byService.get(name)?.merged.set(key, value);
+      }
+      return value;
+    }
+    if (none.has(base)) {
+      return keptNone(true, passed, none);
+    }
+    current = base;
   }
-  const map = context.byService.get(base);
-  const seen = new Set([...context.seen, service]);
-  return (
-    map?.own.get(key) ?? map?.merged.get(key) ?? inheritedValue(base, key, { ...context, seen })
-  );
+}
+
+/** No value: kept for the services passed where the walk ended off a cycle. */
+function keptNone(isEnd: boolean, passed: ReadonlySet<string>, none: Set<string>): undefined {
+  if (isEnd) {
+    for (const name of passed) {
+      none.add(name);
+    }
+  }
+  return undefined;
 }
 
 interface ExtendContext {
   readonly byService: ReadonlyMap<string, MapValues>;
   readonly services: ComposeServices;
-  readonly seen: ReadonlySet<string>;
+  /** By key, the services that get no value of it from their bases. */
+  readonly none: Map<string, Set<string>>;
 }
 
 /** The maps with the keys that each service gets from the service it extends in the file. */
@@ -133,7 +163,7 @@ function withExtendedKeys(maps: readonly MapValues[], services: ComposeServices)
       byService.set(service, map);
     }
   }
-  const context: ExtendContext = { byService, services, seen: new Set() };
+  const context: ExtendContext = { byService, services, none: new Map() };
   for (const [service, map] of byService) {
     // A key of the map's own wins over a merged one when the container is read (containerOf).
     const missing = EXTENDED_KEYS.filter((key) => !map.merged.has(key));

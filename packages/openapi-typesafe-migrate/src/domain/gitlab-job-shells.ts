@@ -1,4 +1,5 @@
 import type { DocumentString, DocumentValue } from "./config-documents.js";
+import { ExtendsAnswers, type ExtendsStep, NO_PARENTS } from "./gitlab-extends-walk.js";
 import {
   type JobShells,
   PriorsByValue,
@@ -140,11 +141,11 @@ class JobReading {
 
   /** The job whose `before_script` a job runs: one it extends, else the default. */
   private beforeOwner(name: string): string | undefined {
-    const found = this.inheritedOwner(name, new Set());
+    const found = this.inheritedOwner.answerOf(name);
     if (found !== NOT_SET) {
       return found;
     }
-    if (this.inheritedDefault(name, new Set()) === false) {
+    if (this.inheritedDefault.answerOf(name) === false) {
       return undefined;
     }
     return [DEFAULT_KEY, TOP_LEVEL].find((job) => this.jobs.get(job)?.has(BEFORE_KEY));
@@ -154,48 +155,37 @@ class JobReading {
    * Whether a job takes `default: before_script` by its `inherit: default`, or that of the
    * jobs it extends, the last of them first; undefined where none says.
    */
-  private inheritedDefault(name: string, seen: Set<string>): boolean | undefined {
-    const keys = this.jobs.get(name);
-    if (keys === undefined || seen.has(name)) {
-      return undefined;
-    }
-    seen.add(name);
-    const said = (keys.get(INHERIT_KEY) ?? []).filter(
-      (value): value is DocumentString =>
-        value.kind === "scalar" && value.place.head[2] === DEFAULT_KEY,
-    );
-    if (said.length > 0) {
+  private readonly inheritedDefault = new ExtendsAnswers<boolean | undefined>(
+    undefined,
+    (job): ExtendsStep<boolean | undefined> => {
+      const keys = this.jobs.get(job);
+      if (keys === undefined) {
+        return NO_PARENTS;
+      }
+      const said = (keys.get(INHERIT_KEY) ?? []).filter(
+        (value): value is DocumentString =>
+          value.kind === "scalar" && value.place.head[2] === DEFAULT_KEY,
+      );
+      if (said.length === 0) {
+        return { parents: textsAt(keys, EXTENDS_KEY) };
+      }
       const isList = said.some((value) => typeof value.place.head[3] === "number");
       const texts = said.map((value) => value.value);
-      return isList ? texts.includes(BEFORE_KEY) : texts[0] !== FALSE;
-    }
-    for (const parent of textsAt(keys, EXTENDS_KEY).reverse()) {
-      const found = this.inheritedDefault(parent, seen);
-      if (found !== undefined) {
-        return found;
-      }
-    }
-    return undefined;
-  }
+      return { answer: isList ? texts.includes(BEFORE_KEY) : texts[0] !== FALSE };
+    },
+  );
 
   /** The job of the `before_script` a job or the jobs it extends have; unknown off the file. */
-  private inheritedOwner(name: string, seen: Set<string>): string | typeof NOT_SET {
-    const keys = this.jobs.get(name);
-    if (keys === undefined || seen.has(name)) {
-      return keys === undefined ? UNKNOWN_JOB : NOT_SET;
-    }
-    seen.add(name);
-    if (keys.has(BEFORE_KEY)) {
-      return name;
-    }
-    for (const parent of textsAt(keys, EXTENDS_KEY).reverse()) {
-      const found = this.inheritedOwner(parent, seen);
-      if (found !== NOT_SET) {
-        return found;
+  private readonly inheritedOwner = new ExtendsAnswers<string | typeof NOT_SET>(
+    NOT_SET,
+    (job): ExtendsStep<string | typeof NOT_SET> => {
+      const keys = this.jobs.get(job);
+      if (keys === undefined) {
+        return { answer: UNKNOWN_JOB };
       }
-    }
-    return NOT_SET;
-  }
+      return keys.has(BEFORE_KEY) ? { answer: job } : { parents: textsAt(keys, EXTENDS_KEY) };
+    },
+  );
 }
 
 const NOT_SET = Symbol("not set");

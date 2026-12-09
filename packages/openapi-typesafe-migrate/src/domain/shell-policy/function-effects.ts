@@ -31,20 +31,32 @@ interface FunctionEffect {
 const OPEN_EFFECT: FunctionEffect = { names: new Map(), sourced: [], hasSource: true };
 const PENDING = "pending";
 
-/** The nearest scope up from a scope that `isTarget` takes, read once per scope. */
+/**
+ * The nearest scope up from a scope that `isTarget` takes, read once per scope. The climb is a
+ * loop, and every scope it passes gets the answer, so nesting of any depth reads each scope once.
+ */
 export function nearestScope(isTarget: (scope: CommandScope) => boolean) {
   const found = new Map<CommandScope, CommandScope | undefined>();
-  const nearest = (scope: CommandScope): CommandScope | undefined => {
-    if (isTarget(scope)) {
-      return scope;
+  return (start: CommandScope): CommandScope | undefined => {
+    const passed: CommandScope[] = [];
+    let answer: CommandScope | undefined;
+    for (let scope: CommandScope | undefined = start; scope !== undefined; ) {
+      if (isTarget(scope)) {
+        answer = scope;
+        break;
+      }
+      if (found.has(scope)) {
+        answer = found.get(scope);
+        break;
+      }
+      passed.push(scope);
+      scope = parentOf(scope);
     }
-    if (!found.has(scope)) {
-      const parent = parentOf(scope);
-      found.set(scope, parent === undefined ? undefined : nearest(parent));
+    for (const scope of passed) {
+      found.set(scope, answer);
     }
-    return found.get(scope);
+    return answer;
   };
-  return nearest;
 }
 
 /** The functions the text defines, by name, from the scopes of its commands. */

@@ -18,6 +18,7 @@ import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
 import { ALIAS_GROWTH_CASES } from "./alias-growth-cases.js";
 import { CHAIN_GROWTH_CASES } from "./chain-growth-cases.js";
 import { DATA_GROWTH_CASES } from "./data-growth-cases.js";
+import { DEEP_CHAIN_GROWTH_CASES } from "./deep-chain-growth-cases.js";
 import { FILE_SYSTEM_GROWTH_CASES } from "./file-system-growth-cases.js";
 import { GRAPH_GROWTH_CASES } from "./graph-growth-cases.js";
 import { JOB_SHELL_GROWTH_CASES } from "./job-shell-growth-cases.js";
@@ -534,6 +535,7 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   ...JOB_SHELL_GROWTH_CASES,
   ...STEP_RUN_GROWTH_CASES,
   ...GRAPH_GROWTH_CASES,
+  ...DEEP_CHAIN_GROWTH_CASES,
   "Compose escapes without a closing brace": {
     base: 50_000,
     run: (size) => withoutDollarEscapes("$${".repeat(size)).length,

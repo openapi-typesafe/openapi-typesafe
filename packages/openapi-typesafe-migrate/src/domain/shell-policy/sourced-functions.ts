@@ -72,7 +72,30 @@ function addEvent(found: Map<string, LeftName>, event: VariableEvent, valueAt: V
   return true;
 }
 
-/** Reads the bodies of a file's functions once each, following the calls between them. */
+/**
+ * One step of a body, in the order the shell runs them: a folder change (the body's names are
+ * unknown from there), a call of a function of a sourced file, a call of a function of this
+ * file, or another event.
+ */
+type BodyStep =
+  | { readonly kind: "moved" }
+  | { readonly kind: "sourced"; readonly names: FunctionNames }
+  | { readonly kind: "own"; readonly callee: string }
+  | { readonly kind: "event"; readonly event: VariableEvent };
+
+/** A body being read, on the explicit stack of the reading: its steps and the names so far. */
+interface BodyFrame {
+  readonly name: string;
+  readonly steps: readonly BodyStep[];
+  index: number;
+  readonly found: Map<string, LeftName>;
+}
+
+/**
+ * Reads the bodies of a file's functions once each, following the calls between them. A call of
+ * a body not read yet reads that body first, on an explicit stack: a chain of calls of any
+ * length does not grow the call stack, and the bodies are read in the order of the recursion.
+ */
 class FunctionReading {
   private readonly bodies = new Map<string, Invocation[]>();
   private readonly read = new Map<string, FunctionNames | typeof PENDING>();
@@ -85,7 +108,9 @@ class FunctionReading {
     for (const invocation of found.invocations) {
       const { functionName } = invocation;
       if (functionName !== undefined) {
-        this.bodies.set(functionName, [...(this.bodies.get(functionName) ?? []), invocation]);
+        const body = this.bodies.get(functionName) ?? [];
+        body.push(invocation);
+        this.bodies.set(functionName, body);
       }
     }
     const commands = found.invocations.map(({ words }) => words);
@@ -99,45 +124,93 @@ class FunctionReading {
   }
 
   table(): FunctionTable {
-    return new Map([...this.bodies.keys()].map((name) => [name, this.namesOf(name)]));
+    const functions = new Set(this.bodies.keys());
+    return new Map([...functions].map((name) => [name, this.namesOf(name, functions)]));
   }
 
   /** What a call of `name` leaves; a call back into a function being read may set any name. */
-  private namesOf(name: string): FunctionNames {
-    const known = this.read.get(name);
-    if (known !== undefined || this.read.has(name)) {
-      return known === PENDING ? undefined : known;
+  private namesOf(name: string, functions: ReadonlySet<string>): FunctionNames {
+    if (this.read.has(name)) {
+      return this.knownNames(name);
     }
-    this.read.set(name, PENDING);
-    const names = this.bodyNames(this.bodies.get(name) ?? []);
-    this.read.set(name, names);
-    return names;
+    const stack = [this.openFrame(name, functions)];
+    for (let frame = stack.at(-1); frame !== undefined; frame = stack.at(-1)) {
+      const callee = this.readSteps(frame);
+      if (callee !== undefined) {
+        stack.push(this.openFrame(callee, functions));
+        continue;
+      }
+      stack.pop();
+    }
+    return this.knownNames(name);
   }
 
-  private bodyNames(body: readonly Invocation[]): FunctionNames {
-    const functions = new Set(this.bodies.keys());
-    const found = new Map<string, LeftName>();
+  /** The names of a body read or being read (unknown: a call back into it). */
+  private knownNames(name: string): FunctionNames {
+    const known = this.read.get(name);
+    return known === PENDING ? undefined : known;
+  }
+
+  private openFrame(name: string, functions: ReadonlySet<string>): BodyFrame {
+    this.read.set(name, PENDING);
+    const steps = this.bodySteps(this.bodies.get(name) ?? [], functions);
+    return { name, steps, index: 0, found: new Map() };
+  }
+
+  /**
+   * Reads a frame's steps until its end, where its names are kept, or until a call of a body
+   * not read yet: that body's name, read first, and the frame resumes at the same call.
+   */
+  private readSteps(frame: BodyFrame): string | undefined {
+    const { found, steps } = frame;
+    for (let step = steps[frame.index]; step !== undefined; step = steps[frame.index]) {
+      if (step.kind === "own" && !this.read.has(step.callee)) {
+        return step.callee;
+      }
+      if (!this.addStep(found, step)) {
+        this.read.set(frame.name, undefined);
+        return undefined;
+      }
+      frame.index += 1;
+    }
+    this.read.set(frame.name, new Map([...found].filter(([, left]) => left !== LOCAL)));
+    return undefined;
+  }
+
+  /** Adds what one step leaves; false where the body may set any name from there. */
+  private addStep(found: Map<string, LeftName>, step: BodyStep): boolean {
+    switch (step.kind) {
+      case "moved":
+        return false;
+      case "sourced":
+        return this.addCall(found, step.names);
+      case "own":
+        return this.addCall(found, this.knownNames(step.callee));
+      case "event":
+        return addEvent(found, step.event, this.valueAt);
+    }
+  }
+
+  /** The steps of a body, up to its first folder change. */
+  private bodySteps(body: readonly Invocation[], functions: ReadonlySet<string>): BodyStep[] {
+    const steps: BodyStep[] = [];
     for (const invocation of body) {
       if (changesFolder(invocation)) {
-        return undefined;
+        steps.push({ kind: "moved" });
+        return steps;
       }
       const { words } = invocation;
       const callee = words[commandRoles(words).program ?? -1]?.value ?? "";
-      const isSourcedCall = !functions.has(callee) && this.sourced.has(callee);
-      if (isSourcedCall && !this.addCall(found, this.sourced.get(callee))) {
-        return undefined;
+      if (!functions.has(callee) && this.sourced.has(callee)) {
+        steps.push({ kind: "sourced", names: this.sourced.get(callee) });
       }
       for (const event of commandEvents(invocation, functions)) {
-        const isKnown =
-          event.kind === "call"
-            ? this.addCall(found, this.namesOf(event.callee))
-            : addEvent(found, event, this.valueAt);
-        if (!isKnown) {
-          return undefined;
-        }
+        steps.push(
+          event.kind === "call" ? { kind: "own", callee: event.callee } : { kind: "event", event },
+        );
       }
     }
-    return new Map([...found].filter(([, left]) => left !== LOCAL));
+    return steps;
   }
 
   /** Adds what a call in a body leaves; false where it may set any name. */

@@ -14,6 +14,14 @@ import {
 } from "./function-effects.js";
 import { referenceNames } from "./open-names.js";
 import {
+  CallsReach,
+  type FunctionScope,
+  inFunction,
+  joined,
+  type Reached,
+  type WalkStep,
+} from "./reach-call-frames.js";
+import {
   eventsOfName,
   fromEnvironment,
   indexed,
@@ -113,19 +121,15 @@ function wordScopes(
   return (offset) => scopes.get(offset) ?? scopes.get(lastBefore(starts, offset));
 }
 
-type FunctionScope = Extract<CommandScope, { readonly kind: "function" }>;
-
 /** The calls of a text, the reading of its sources, and the classes of its values. */
 interface ReachCalls {
   readonly own: readonly CallEvent[];
   readonly sourced: SourceReading | undefined;
   readonly classOf?: SetClassOf | undefined;
 }
-const PENDING = "pending";
 
 /** Where the variables of one script are known, read at each use (above). */
 class VariableReach {
-  private readonly atCalls = new Map<string, readonly number[] | undefined | typeof PENDING>();
   private readonly ownerOf = nearestScope((scope) => scope.kind === "function");
   /**
    * The scope whose sets a scope shares: a branch and a loop run in the shell around them, but
@@ -136,9 +140,8 @@ class VariableReach {
   );
   private readonly owners: ReadonlyMap<Owner, ScriptIndex>;
   private readonly scopeAt: (offset: number) => CommandScope | undefined;
-  private readonly calls: ReadonlyMap<string, readonly number[]>;
-  /** Whether the project's scripts call a function from outside the text, as known callers. */
-  private readonly isCalledOutside: (name: string) => boolean;
+  /** What reaches the calls of each function (reach-call-frames.ts). */
+  private readonly callsReach: CallsReach;
   private readonly groups = new WeakMap<NameEvents, ShellGroups>();
   private readonly classOf: SetClassOf | undefined;
 
@@ -149,8 +152,12 @@ class VariableReach {
   ) {
     this.owners = indexed(events, this.ownerOf);
     this.scopeAt = scopeAt;
-    this.calls = callOffsets(calls.own);
-    this.isCalledOutside = calls.sourced?.isCalledOutside ?? NOT_CALLED;
+    this.callsReach = new CallsReach({
+      calls: callOffsets(calls.own),
+      isCalledOutside: calls.sourced?.isCalledOutside ?? NOT_CALLED,
+      outside: OUTSIDE,
+      walk: (name, offset, body) => this.walk(name, offset, body),
+    });
     this.classOf = calls.classOf;
   }
 
@@ -183,69 +190,42 @@ class VariableReach {
 
   /** The sets that may give a name's value at a use, or undefined where it is not known. */
   reach(name: string, offset: number): readonly number[] | undefined {
-    return this.walk(name, offset, undefined);
+    const step = this.walk(name, offset, undefined);
+    if (step.kind === "done") {
+      return step.values;
+    }
+    return joined(this.callsReach.valuesAtCalls(name, step.body), step.own);
   }
 
   /**
    * The sets that reach an offset, from its scope out. For a call of a function in its own body,
    * `body` stops the walk at the body's start, where what reaches the other calls holds.
    */
-  private walk(name: string, offset: number, body: FunctionScope | undefined) {
+  private walk(name: string, offset: number, body: FunctionScope | undefined): WalkStep {
     const start = this.scopeAt(offset);
     const timeline = this.timelineOf(name, start);
+    const done = (values: Reached): WalkStep => ({ kind: "done", values });
     let until = offset;
     for (let scope = start; scope !== undefined; scope = parentOf(scope)) {
       const sure = lastBefore(timeline.events.sure.get(scope) ?? NO_OFFSETS, offset);
       if (sure >= 0) {
-        return valuesBetween(timeline, sure, until);
+        return done(valuesBetween(timeline, sure, until));
       }
       if (scope.kind === "loop") {
         until = Math.max(until, scope.end);
       }
       if (scope.kind === "function" && body === undefined) {
-        return this.inFunction(name, timeline, scope, until);
+        return inFunction(timeline, scope, until);
       }
       if (scope.kind === "function") {
-        return scope === body ? valuesBetween(timeline, body.span.start, until) : undefined;
+        return done(scope === body ? valuesBetween(timeline, body.span.start, until) : undefined);
       }
       if (scope.kind === "shell" && scope.environment.has(name)) {
-        return fromEnvironment(timeline, scope.environment.get(name), until);
+        return done(fromEnvironment(timeline, scope.environment.get(name), until));
       }
     }
     const own = valuesBetween(timeline, SCRIPT_START, until);
-    return own === undefined ? undefined : [...OUTSIDE, ...own];
-  }
-
-  /** A use in a body that its own sets do not give: what reaches every call, then those sets. */
-  private inFunction(name: string, timeline: Timeline, body: FunctionScope, until: number) {
-    const own = valuesBetween(timeline, body.span.start, until);
-    const callers = own === undefined ? undefined : this.valuesAtCalls(name, body);
-    return callers === undefined || own === undefined ? undefined : [...callers, ...own];
-  }
-
-  /** What reaches every call of a function, read once per function and name. */
-  private valuesAtCalls(name: string, body: FunctionScope): readonly number[] | undefined {
-    const key = `${body.span.start}:${name}`;
-    const known = this.atCalls.get(key);
-    if (known !== undefined || this.atCalls.has(key)) {
-      return known === PENDING ? undefined : known;
-    }
-    this.atCalls.set(key, PENDING);
-    const calls = this.calls.get(body.name) ?? NO_OFFSETS;
-    // Known callers outside the text give their values at the body's start; else the outside.
-    const outside = this.isCalledOutside(body.name) ? [...OUTSIDE] : undefined;
-    let values: number[] | undefined = calls.length === 0 ? outside : [...(outside ?? [])];
-    for (const call of calls) {
-      const isOwn = call >= body.span.start && call < body.span.end;
-      const reached = this.walk(name, call, isOwn ? body : undefined);
-      if (reached === undefined) {
-        values = undefined;
-        break;
-      }
-      values?.push(...reached);
-    }
-    this.atCalls.set(key, values);
-    return values;
+    return done(own === undefined ? undefined : [...OUTSIDE, ...own]);
   }
 }
 

@@ -1,3 +1,4 @@
+import { answerOf, type Search } from "./explicit-stack.js";
 import type { MakeAlternatives } from "./make-chains.js";
 import { referenceEnd, withContinuationsAsBlanks } from "./make-line-text.js";
 import type { MakeAssignment } from "./make-lines.js";
@@ -50,8 +51,22 @@ function referenceAt(text: string, start: number): { name: string; end: number }
   return { name, end };
 }
 
-/** The text with its references expanded by `valueOf`, or undefined when one is not known. */
+/** A search for a text, run on an explicit stack (explicit-stack.ts). */
+type TextSearch = Search<string | undefined>;
+
+/** The text of a name, or the search that finds it. */
+type NameText = (name: string) => TextSearch | string | undefined;
+
+/** The text with its references expanded by `textOfName`, or undefined when one is not known. */
 export function expandedText(text: string, textOfName: ValueText): string | undefined {
+  return answerOf(expandedSearch(text, textOfName));
+}
+
+/**
+ * The search of a text with its references expanded: a reference's text that is not known yet
+ * is a search of its own, so a chain of references of any length does not grow the call stack.
+ */
+function* expandedSearch(text: string, textOfName: NameText): TextSearch {
   const parts: string[] = [];
   let index = 0;
   for (let at = text.indexOf(DOLLAR); at !== -1; at = text.indexOf(DOLLAR, index)) {
@@ -62,7 +77,8 @@ export function expandedText(text: string, textOfName: ValueText): string | unde
       continue;
     }
     const reference = referenceAt(text, at);
-    const value = reference === undefined ? undefined : textOfName(reference.name);
+    const named = reference === undefined ? undefined : textOfName(reference.name);
+    const value = typeof named === "object" ? yield named : named;
     if (reference === undefined || value === undefined) {
       return undefined;
     }
@@ -208,32 +224,34 @@ const joinedTexts = (parts: readonly (string | undefined)[]): string | undefined
  * The text of `name` with the values `valuesAt` gives where it is used. `seen` holds the
  * recursive variables being expanded: one that references itself has no text, as make stops on
  * it. A simple variable's parts are expanded with the values before each of them, which are
- * earlier in the text, so their expansion ends.
+ * earlier in the text, so their expansion ends. `seen` is one set per expansion, with a name
+ * in it while its text is read: a chain of references is a search on an explicit stack.
  */
-function textOf(
+function* textOf(
   reading: ValueReading,
   name: string,
   valuesAt: ValuesAt,
-  seen: ReadonlySet<string>,
-): string | undefined {
+  seen: Set<string>,
+): TextSearch {
   const pieces = seen.has(name) ? undefined : soleValuePieces(valuesAt(name));
   const operator = reading.assignments[pieces?.[0] ?? -1]?.operator ?? "";
   if (pieces !== undefined && SIMPLE_OPERATORS.has(operator)) {
-    return joinedTexts(
-      pieces.map((index) =>
-        expandedText(pieceText(reading, index), (other) =>
-          textOf(reading, other, reading.before(index), new Set()),
-        ),
-      ),
-    );
+    const texts: (string | undefined)[] = [];
+    for (const index of pieces) {
+      const before = reading.before(index);
+      const textOfOther = (other: string) => textOf(reading, other, before, new Set());
+      texts.push(yield expandedSearch(pieceText(reading, index), textOfOther));
+    }
+    return joinedTexts(texts);
   }
   if (pieces === undefined || !RECURSIVE_OPERATORS.has(operator)) {
     return undefined;
   }
-  const inner = new Set([...seen, name]);
-  return expandedText(pieces.map((index) => pieceText(reading, index)).join(BLANK), (other) =>
-    textOf(reading, other, valuesAt, inner),
-  );
+  const whole = pieces.map((index) => pieceText(reading, index)).join(BLANK);
+  seen.add(name);
+  const text = yield expandedSearch(whole, (other) => textOf(reading, other, valuesAt, seen));
+  seen.delete(name);
+  return text;
 }
 
 /** The names that the references of a text read, each once, in order. */
@@ -258,5 +276,5 @@ export function valueTextsOf(text: string, file: MakeFile): ValueText {
     assignments: file.assignments,
     before: (index) => (name) => values.before(index, name),
   };
-  return (name) => textOf(reading, name, values.final, new Set());
+  return (name) => answerOf(textOf(reading, name, values.final, new Set()));
 }

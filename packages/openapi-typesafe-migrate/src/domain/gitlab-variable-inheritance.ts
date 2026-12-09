@@ -1,4 +1,5 @@
 import type { DocumentPath, DocumentValue } from "./config-documents.js";
+import { ExtendsAnswers, type ExtendsStep, NO_PARENTS } from "./gitlab-extends-walk.js";
 
 /**
  * GitLab `inherit: variables` of a job: `false` keeps the file's top-level `variables` from
@@ -48,39 +49,32 @@ function jobSettings(values: readonly DocumentValue[]): Map<string, JobInheritan
   return jobs;
 }
 
-/** The setting a job has, its own or that of the jobs it extends; undefined where none says. */
-function settingOf(
+type Setting = string[] | boolean | undefined;
+
+/** What a job says of the setting: its own, else the jobs it extends (none for no job). */
+function settingStep(
   jobs: ReadonlyMap<string, JobInheritance>,
   name: string,
-  seen: Set<string>,
-): string[] | boolean | undefined {
+): ExtendsStep<Setting> {
   const job = jobs.get(name);
-  if (job === undefined || seen.has(name)) {
-    return undefined;
+  if (job === undefined) {
+    return NO_PARENTS;
   }
-  seen.add(name);
-  if (job.said !== undefined) {
-    return job.said;
-  }
-  for (const parent of [...job.parents].reverse()) {
-    const found = settingOf(jobs, parent, seen);
-    if (found !== undefined) {
-      return found;
-    }
-  }
-  return undefined;
+  return job.said === undefined ? { parents: job.parents } : { answer: job.said };
 }
 
 /** The top-level variables each job of a GitLab CI file inherits. */
 export function gitlabVariableInheritance(values: readonly DocumentValue[]): VariableInheritance {
   const jobs = jobSettings(values);
+  // The setting a job has, its own or that of the jobs it extends; undefined where none says.
+  const settings = new ExtendsAnswers<Setting>(undefined, (name) => settingStep(jobs, name));
   const filters = new Map<string, VariableFilter | undefined>();
   return ([job]) => {
     if (typeof job !== "string") {
       return undefined;
     }
     if (!filters.has(job)) {
-      const setting = settingOf(jobs, job, new Set());
+      const setting = settings.answerOf(job);
       const kept = new Set(Array.isArray(setting) ? setting : []);
       const isInherited = (name: string) => setting === true || kept.has(name);
       filters.set(
