@@ -166,6 +166,22 @@ export function entrypointPairs(instructions: readonly FormInstruction[]): ExecP
 }
 
 /**
+ * The entrypoint that the image of a Dockerfile runs: the last stage's, or the stage `target`
+ * names (matched without regard to case). Undefined when the stages set none; a shell-form one
+ * has no exec form.
+ */
+export function imageEntrypoint(
+  instructions: readonly FormInstruction[],
+  target?: string,
+): { readonly form: ExecForm | undefined } | undefined {
+  const stages = dockerStages(instructions);
+  const starts = stageStarts(stages);
+  const wanted = target?.toLowerCase();
+  const index = wanted === undefined ? -1 : stages.findIndex(({ name }) => name === wanted);
+  return (index < 0 ? starts.at(-1) : starts[index])?.entrypoint;
+}
+
+/**
  * The old flags in the exec-form `CMD` of each stage whose entrypoint is a shell script that may
  * pass them on (`ENTRYPOINT ["sh", "-c", "npx openapi-typescript \"$@\"", "--"]`). The command
  * that the items of both make is read as one (entrypoint-arguments.ts), so the flags after an

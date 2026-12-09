@@ -1,4 +1,6 @@
 import { type CallableScripts, type ScriptCall, scriptCalls } from "../package-script-calls.js";
+import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
+import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { definedAt } from "./script-function-callers.js";
@@ -30,8 +32,11 @@ export interface TextScriptCall extends ScriptCall {
 
 const ASSIGNMENT_RE = /^[A-Za-z_]\w*=/;
 const ASSIGN = "=";
-/** A word the shell expands or substitutes, whose value the tool does not read here. */
-const EXPANDED_RE = /[$`]/;
+/**
+ * A word the shell expands or substitutes, whose value the tool does not read here, or a pattern
+ * of script names (`concurrently "npm:gen-*"` runs each script it matches).
+ */
+const EXPANDED_RE = /[$`*]/;
 
 /** Whether a script name is an expansion (`npm run $S`): the call may run any script. */
 const isExpanded = (name: string): boolean => EXPANDED_RE.test(name);
@@ -53,13 +58,35 @@ const anyNames = (names: CallableScripts): CallableScripts => ({
 /** Whether a call is proved to run in its manifest's folder (manager-invocations.ts). */
 const isHere = (call: ScriptCall): boolean => (call.place?.kind ?? "here") === "here";
 
+/** The names of the functions a text defines, from the scopes of its commands. */
+function definedFunctions(invocations: readonly Invocation[]): Set<string> {
+  const defined = new Set<string>();
+  for (const { scope } of invocations) {
+    for (let current: CommandScope | undefined = scope; current; current = parentOf(current)) {
+      if (current.kind === "function") {
+        defined.add(current.name);
+      }
+    }
+  }
+  return defined;
+}
+
+/**
+ * Whether a command runs a function of the text in place of the program its name names (`npm()
+ * { … }; npm run g`): the function may run the manager anywhere. `command npm` skips functions.
+ */
+function isShadowed(values: readonly string[], functions: ReadonlySet<string>): boolean {
+  return functions.has(values[assignedNames(values).length] ?? "");
+}
+
 /** The script calls of a text (above). */
 export function textScriptCalls(text: string, names: CallableScripts): TextScriptCall[] {
   const { invocations } = findInvocations(text);
   const changedBefore = stateChangedBefore(invocations);
+  const functions = definedFunctions(invocations);
   return invocations.flatMap((invocation, index) => {
     const values = invocation.words.map((word) => word.value);
-    const isChanged = changedBefore[index] === true;
+    const isChanged = changedBefore[index] === true || isShadowed(values, functions);
     return scriptCalls(values, anyNames(names)).map((call) => ({
       ...call,
       words: invocation.words,

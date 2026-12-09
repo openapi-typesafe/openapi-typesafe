@@ -120,7 +120,7 @@ function execFormAt(text: string, start: number): ExecForm | undefined {
 }
 
 /** An instruction with its exec-form array, each word placed where the file writes it. */
-function withExecForm(instruction: DockerInstruction): FormInstruction {
+export function withExecForm(instruction: DockerInstruction): FormInstruction {
   const { text } = instruction;
   const start = EXEC_FORM_START_RE.exec(text.text)?.[0].length;
   const form = start === undefined ? undefined : execFormAt(text.text, start - 1);

@@ -17,6 +17,8 @@ export type ExpansionUse = "default" | "assign" | "alternative";
 export interface WordExpansion {
   readonly name: string;
   readonly use: ExpansionUse;
+  /** Whether a `:` makes the word count for an empty variable too (`${GEN:-x}`). */
+  readonly isNullTest: boolean;
   /** The word as written, between the operator and the closing brace. */
   readonly text: string;
   /** The offset of `text` in the text that was scanned. */
@@ -46,6 +48,7 @@ function expansionAt(text: string, { start, end }: Span): WordExpansion | undefi
   return {
     name: head[1] as string,
     use: USES[head[2] as string] as ExpansionUse,
+    isNullTest: head[0].endsWith(`:${head[2]}`),
     text: text.slice(wordStart, end - 1),
     start: wordStart,
     expansionStart: start,

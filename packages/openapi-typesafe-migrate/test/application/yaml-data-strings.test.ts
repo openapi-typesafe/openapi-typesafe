@@ -69,17 +69,17 @@ describe("migrateProject and data strings of YAML files", () => {
     expect(results.every((result) => !result.isRenamed && result.stepCount === 0)).toBe(true);
   });
 
-  // Round 21: the migration removes the package, so a text that still names it gets the one
-  // old-name step (application/left-old-names.ts), prose too; it is never renamed.
+  // Round 20 of the simplification: an old name left in a file the tool reads gets a step only
+  // in a command position (application/left-old-names.ts); prose and names in data do not.
   it.each([
     ["prose", '"Run openapi-typescript to make the types"'],
     ["a single word", "openapi-typescript"],
-  ])("migrateProject gives one old-name step for %s in every data place", async (_, value) => {
+  ])("migrateProject keeps quiet about %s in every data place", async (_, value) => {
     const results = await Promise.all(
       DATA_PLACES.map(([, path, file]) => resultOf(path, file(value))),
     );
 
-    expect(results.every((result) => !result.isRenamed && result.stepCount === 1)).toBe(true);
+    expect(results.every((result) => !result.isRenamed && result.stepCount === 0)).toBe(true);
   });
 
   // The anchor's place is read as a command where the alias uses it, so it is no data.

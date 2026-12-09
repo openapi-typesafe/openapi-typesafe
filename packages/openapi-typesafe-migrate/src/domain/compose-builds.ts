@@ -1,4 +1,6 @@
+import { type ServiceString, serviceStringGroups } from "./compose-service-strings.js";
 import type { DocumentValue } from "./config-documents.js";
+import type { DocumentPath } from "./config-tree.js";
 
 /**
  * The `build` of a Compose service: the Dockerfile of its image, whose `ENV` reaches the
@@ -32,11 +34,12 @@ interface BuildParts {
   target?: string;
 }
 
-/** The key of a `build` part that a value gives, or undefined for none the tool reads. */
-function buildPart(value: DocumentValue): keyof BuildParts | undefined {
-  const [, , , part] = value.place.head;
-  const { length } = value.place.head;
-  if (length === 3) {
+/** The `build` part that a value at `key` below its service gives, or undefined for none read. */
+function buildPart([build, part, ...rest]: DocumentPath): keyof BuildParts | undefined {
+  if (build !== BUILD_KEY) {
+    return undefined;
+  }
+  if (part === undefined) {
     return CONTEXT_KEY;
   }
   const parts: Record<string, keyof BuildParts> = {
@@ -45,22 +48,40 @@ function buildPart(value: DocumentValue): keyof BuildParts | undefined {
     [INLINE_KEY]: "inline",
     [TARGET_KEY]: "target",
   };
-  return length === 4 && typeof part === "string" ? parts[part] : undefined;
+  return rest.length === 0 && typeof part === "string" ? parts[part] : undefined;
 }
 
-/** The `build` parts of each service that has one. */
+/** The `build` parts that one group of service strings gives, or undefined for none. */
+function groupBuildParts(strings: readonly ServiceString[]): BuildParts | undefined {
+  let parts: BuildParts | undefined;
+  for (const { value, key } of strings) {
+    const part = buildPart(key);
+    if (part !== undefined) {
+      parts ??= {};
+      parts[part] = value.value;
+    }
+  }
+  return parts;
+}
+
+/**
+ * The `build` parts of each service that has one, also where an alias gives them (`build: *b`;
+ * compose-service-strings.ts), each group read once. A `build` that holds no string
+ * (`build: {}`) builds from `.`.
+ */
 function buildParts(values: readonly DocumentValue[]): Map<string, BuildParts> {
   const builds = new Map<string, BuildParts>();
   for (const value of values) {
     const [top, service, key] = value.place.head;
-    if (top !== SERVICES_KEY || key !== BUILD_KEY || typeof service !== "string") {
-      continue;
+    const isBuild = top === SERVICES_KEY && key === BUILD_KEY && typeof service === "string";
+    if (isBuild && !builds.has(service)) {
+      builds.set(service, {});
     }
-    const parts = builds.get(service) ?? {};
-    builds.set(service, parts);
-    const part = buildPart(value);
-    if (part !== undefined && value.kind === "scalar") {
-      parts[part] = value.value;
+  }
+  for (const { services, strings } of serviceStringGroups(values)) {
+    const parts = groupBuildParts(strings);
+    for (const service of parts === undefined ? [] : services) {
+      builds.set(service, { ...builds.get(service), ...parts });
     }
   }
   return builds;

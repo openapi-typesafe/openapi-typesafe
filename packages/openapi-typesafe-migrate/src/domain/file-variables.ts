@@ -74,6 +74,11 @@ export interface VariableReference {
    */
   readonly isOpen?: boolean;
   /**
+   * Whether the variable is set wherever the word runs, perhaps to "": `${NAME-word}` then never
+   * gives its word (a Dockerfile `ARG GEN=`, round 20).
+   */
+  readonly isAlwaysSet?: boolean;
+  /**
    * The values the word may get, one for each definition that may reach it, where the reader
    * knows them apart; `value` joins them. A word that glues the variable to other text
    * (`${F}t`) reads each on its own (shell-policy/glued-flag-words.ts).

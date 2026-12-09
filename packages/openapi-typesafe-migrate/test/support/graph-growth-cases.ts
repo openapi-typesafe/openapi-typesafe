@@ -173,7 +173,22 @@ const patternChain = (size: number): Promise<number> =>
     )}`,
   });
 
+/**
+ * Round 20: many pattern rules and targets with an escaped `%` (`x\%0.o`), which GNU make matches
+ * by their written and their unquoted names: each was once matched against every assignment.
+ */
+const escapedPatterns = (size: number): Promise<number> =>
+  stepsOf({
+    Makefile: `Q = $(P) a.yaml -it\nP = npx other\n${lines(
+      size,
+      (index) =>
+        `t${index}: P = cd . && npx openapi-typescript\nt${index}: x\\%${index}.o\n` +
+        `%\\%${index}.o:\n\t$(Q)\nx\\%${index}.c: P = npx other\n`,
+    )}`,
+  });
+
 export const GRAPH_GROWTH_CASES: Record<string, GrowthCase> = {
+  "many escaped percent targets and patterns": { base: 100, run: escapedPatterns },
   "a root script that runs the generator script of many packages": {
     base: 200,
     run: manyPackages,

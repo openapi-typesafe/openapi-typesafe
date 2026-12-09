@@ -11,8 +11,9 @@ const NOT_ONLY_GENERATOR_NOTE =
   "may run openapi-typescript or another program (set elsewhere in the file, in another " +
   "step or outside it), so the flags after it were kept; where it runs the generator, rename";
 const CALLER_ARGUMENTS_NOTE =
-  "args from the caller reach the generator here (a script, a function, a make call or an " +
-  "alias passes them on), so the tool did not rename them: where the caller writes them, rename";
+  "args from the caller reach the generator here (a script, a function, a make call, an alias " +
+  "or an image's entrypoint passes them on), so the tool did not rename them: where the caller " +
+  "writes them, rename";
 const UNKNOWN_CALLERS_NOTE =
   "args from callers the tool cannot see reach the generator here: where a caller passes an " +
   "old flag (such as -it), rename it to its new name";

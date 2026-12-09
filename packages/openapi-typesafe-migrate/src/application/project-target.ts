@@ -9,6 +9,7 @@ import {
 } from "../domain/declared-packages.js";
 import { importMapNames } from "../domain/import-map-migration.js";
 import { type MakefileMigrator, makefileMigrator } from "../domain/makefile-migration.js";
+import type { ManualStep } from "../domain/migration-findings.js";
 import {
   mayNameGenerator,
   namesOriginalPackage,
@@ -19,6 +20,7 @@ import { type SuccessorAliases, successorAliasedPackages } from "../domain/succe
 import { type ApiDescriptionParts, apiDescriptionParts } from "./api-description-parts.js";
 import { type ProjectMakefiles, planCalledMakefiles } from "./called-makefiles.js";
 import { planStepFiles } from "./ci-step-file-reads.js";
+import { imageRunSteps } from "./image-run-callers.js";
 import { filesLinkedToOldNames, makefileLinks } from "./linked-files.js";
 import { projectReadContext } from "./makefile-read-context.js";
 import { type NamedImportMaps, namedImportMaps, withNamedImportMaps } from "./named-import-maps.js";
@@ -65,6 +67,8 @@ export interface ProjectTarget {
   readonly linkedFiles: ReadonlySet<string>;
   /** The files that the shell scripts source, read where they source them. */
   readonly sourcedScripts: ProjectSourcedScripts;
+  /** The steps at the places that run a generator image, by file (image-run-callers.ts). */
+  readonly imageRuns: ReadonlyMap<string, readonly ManualStep[]>;
 }
 
 /**
@@ -205,11 +209,11 @@ export async function planProjectTarget(
   const parts = await apiDescriptionParts(paths, dependencies);
   const yamlReach = await planYamlReach(paths, dependencies);
   const ciCallers = ciCallersOf(yamlReach, dependencies.readers);
-  const referenced = await planReferencedFiles(paths, dependencies, ciCallers);
-  const { calledMakefiles, sourcedScripts } = referenced;
+  const referenced = await planReferencedFiles(paths, dependencies, { ciCallers, yamlReach });
+  const { calledMakefiles, sourcedScripts, imageRuns } = referenced;
   const linkedFiles = await linkedFilesOf(referenced, yamlReach, dependencies.files);
   return {
-    ...{ version, catalogs, manifests: declarations, aliases, importMaps },
+    ...{ version, catalogs, manifests: declarations, aliases, importMaps, imageRuns },
     ...{ apiDescriptionParts: parts, yamlReach, calledMakefiles, linkedFiles, sourcedScripts },
     makefiles: makefileMigrator({ ...calledMakefiles, programs: sourcedScripts.userPrograms }),
   };
@@ -225,7 +229,7 @@ const noScript = (): undefined => undefined;
 async function planReferencedFiles(
   paths: readonly string[],
   { files, readers }: PlanDependencies,
-  ciCallers: CiCallers,
+  { ciCallers, yamlReach }: { ciCallers: CiCallers; yamlReach: YamlReach },
 ) {
   const reads = projectReadContext(paths, files);
   const commandIndex = lazyCommandIndex({ context: reads, readers, ciCallers });
@@ -233,5 +237,6 @@ async function planReferencedFiles(
   const sourced = await planSourcedScripts(paths, reads, ciCallers, commandIndex);
   const readScript = sourced.readScript ?? noScript;
   const stepFiles = await planStepFiles(reads, readers, readScript, sourced.programs);
-  return { calledMakefiles, sourcedScripts: { ...sourced, stepFiles } };
+  const imageRuns = await imageRunSteps({ paths, files, readers, yamlReach, commandIndex });
+  return { calledMakefiles, sourcedScripts: { ...sourced, stepFiles }, imageRuns };
 }

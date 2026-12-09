@@ -43,10 +43,10 @@ import {
   baseName,
   DENO_CONFIG_FILES,
   DEPENDABOT_FILES,
-  DOCKERFILE_NAMES,
   extensionOf,
   IMPORT_MAP_FILE,
   isCiConfigFile,
+  isDockerfileName,
   isDotenvPath,
   isShellScriptPath,
   JEST_JSON_CONFIG_FILE,
@@ -116,6 +116,11 @@ const workspaceScripts = ({ manifests }: MigrationContext) =>
 const makefile: FileKind["migrate"] = whenNamed((text, path, context) =>
   context.makefiles.migrate(text, path),
 );
+
+const justfile: FileKind["migrate"] = whenNamed((text, path) => migrateJustfile(text, path));
+
+/** A Dockerfile, by its name or as a Compose `build` names it. */
+const dockerfile: FileKind["migrate"] = whenNamed((text, path) => migrateDockerfile(text, path));
 
 /** A shell script, read with the project files it sources. */
 const shellScript: FileKind["migrate"] = whenNamed((text, path, context) =>
@@ -201,8 +206,8 @@ const FILE_KINDS: readonly FileKind[] = [
     migrate: whenNamed(yamlConfig((context, path) => [yamlCommandsStep(path, context)])),
   },
   {
-    matches: (path) => DOCKERFILE_NAMES.has(baseName(path)),
-    migrate: whenNamed((text, path) => migrateDockerfile(text, path)),
+    matches: (path) => isDockerfileName(baseName(path)),
+    migrate: dockerfile,
   },
   {
     matches: isMakefilePath,
@@ -210,7 +215,7 @@ const FILE_KINDS: readonly FileKind[] = [
   },
   {
     matches: (path) => JUSTFILE_NAMES.has(baseName(path)),
-    migrate: whenNamed((text, path) => migrateJustfile(text, path)),
+    migrate: justfile,
   },
   {
     matches: isShellScriptPath,
@@ -232,6 +237,8 @@ export interface NamedKinds {
   readonly sourcedScripts?: ReadonlySet<string>;
   /** The files that a Compose `env_file` names (`config/app.env`), which it reads as dotenv. */
   readonly dotenvFiles?: ReadonlySet<string>;
+  /** The files that a Compose `build` names (`dockerfile: docker/gen.df`): Dockerfiles. */
+  readonly dockerfiles?: ReadonlySet<string>;
 }
 
 export const NO_NAMED_KINDS: NamedKinds = {
@@ -250,6 +257,9 @@ function kindMigration(path: string, named: NamedKinds): FileKind["migrate"] | u
   if (named.includedMakefiles.has(path)) {
     return makefile;
   }
+  if (named.dockerfiles?.has(path) === true) {
+    return dockerfile;
+  }
   // A sourced file that no kind reads by its name (`scripts/env`) is a shell script, and a
   // sourced dotenv file is read as the shell reads it, where dotenv reads it alike.
   const isEnvFile = named.dotenvFiles?.has(path) === true;
@@ -259,6 +269,21 @@ function kindMigration(path: string, named: NamedKinds): FileKind["migrate"] | u
     return isSourced ? sourcedDotenv : dotenvData;
   }
   return kind ?? (isSourced ? shellScript : undefined);
+}
+
+/** The file kinds whose commands are shell text, which the lexer reads (left-old-names.ts). */
+export type ShellTextKind = "script" | "makefile" | "justfile" | "dockerfile";
+
+/** The kind of shell text that the migration reads a file as, or undefined for another kind. */
+export function shellTextKindOf(path: string, named: NamedKinds): ShellTextKind | undefined {
+  const kinds = new Map<FileKind["migrate"], ShellTextKind>([
+    [shellScript, "script"],
+    [makefile, "makefile"],
+    [justfile, "justfile"],
+    [dockerfile, "dockerfile"],
+  ]);
+  const migrate = kindMigration(path, named);
+  return migrate === undefined ? undefined : kinds.get(migrate);
 }
 
 /**

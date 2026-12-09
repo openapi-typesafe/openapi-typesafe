@@ -49,6 +49,20 @@ function generatorIndex(invocation: Invocation): number | undefined {
 
 const runsGenerator = (invocation: Invocation): boolean => generatorIndex(invocation) !== undefined;
 
+/**
+ * The index of the generator in an invocation, also where its program is a variable that may run
+ * it (`run() { npx $GEN "$@"; }`): the callers' words reach the generator there too.
+ */
+const runIndexWith =
+  (variables: FileVariables) =>
+  (invocation: Invocation): number | undefined => {
+    const index = commandRoles(invocation.words).program;
+    const word = invocation.words[index ?? -1];
+    const use = word === undefined ? undefined : variables.programAt(word);
+    const isVariable = use !== undefined && use.program !== "other";
+    return isVariable ? index : generatorIndex(invocation);
+  };
+
 /** The words that no role reads and that the policy still decides on, with their decisions. */
 function otherWordFindings(invocation: Invocation, handled: ReadonlySet<number>, locate: Locate) {
   const { words, script, lexed } = invocation;
@@ -97,16 +111,24 @@ function inValueOf(finding: Finding, name: string): Finding {
   return isRename ? { ...finding, change: { ...change, inValueOf: name } } : finding;
 }
 
+/**
+ * Whether a launcher installs a pinned old package for its program (`npx -p
+ * openapi-typescript@7 openapi-typescript`): the program is that version's, kept with its flags
+ * as a pinned generator is, under the package's step (round 20).
+ */
+const isPinnedLaunch = (packages: readonly Finding[]): boolean =>
+  packages.some(({ manualStep }) => manualStep?.kind === "pinned-package");
+
 /** The findings of one simple command. */
 function invocationFindings(invocation: Invocation, context: CommandContext) {
   const { locate, variables } = context;
   const roles = commandRoles(invocation.words);
-  const found = [
-    ...roles.packages.flatMap((word) => packageWordFindings(word, locate, variables)),
-    ...programFindings(invocation, context),
-  ];
+  const packages = roles.packages.flatMap((word) => packageWordFindings(word, locate, variables));
+  const isPinned = roles.program !== undefined && isPinnedLaunch(packages);
+  const found = [...packages, ...programFindings(invocation, context)];
   const handled = new Set(found.map((finding) => finding.offset));
-  const all = [...found, ...otherWordFindings(invocation, handled, locate)];
+  // The words of a pinned launch are that version's: the package's step names them all.
+  const all = isPinned ? packages : [...found, ...otherWordFindings(invocation, handled, locate)];
   const holder = invocation.heldBy?.find((name) => name !== "");
   return holder === undefined
     ? all
@@ -184,7 +206,7 @@ function commandFindings(read: ReadCommands, locate: Locate, context: ScriptCont
   const sites = context.sourced?.callerSites;
   return [
     ...aliasFindings(invocations, runsGenerator, locate),
-    ...callerFindings({ invocations, locate, sites, findings: own }, generatorIndex),
+    ...callerFindings({ invocations, locate, sites, findings: own }, runIndexWith(variables)),
     ...[...own.values()].flat(),
     ...appended,
   ];

@@ -25,8 +25,18 @@ export interface VariableDefinition {
   readonly value: string;
   readonly isAppended?: boolean;
   readonly isAfterOutside?: boolean;
+  /** Whether every run sets the name, perhaps to "": a Dockerfile `ARG` default or `ENV` does. */
+  readonly isAlwaysSet?: boolean;
   /** Whether the run may give the name other text (a Docker `ARG` default `--build-arg` sets). */
   readonly isOpen?: boolean;
+}
+
+/** The names that every definition sets in every run (`isAlwaysSet`). */
+export function alwaysSetNames(definitions: readonly VariableDefinition[]): Set<string> {
+  const notSet = new Set(
+    definitions.filter((one) => one.isAlwaysSet !== true).map((one) => one.name),
+  );
+  return new Set(definitions.map(({ name }) => name).filter((name) => !notSet.has(name)));
 }
 
 /**

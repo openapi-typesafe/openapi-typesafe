@@ -8,7 +8,10 @@ import type { MakeRule } from "./make-lines.js";
  * the patterns by their suffix, which a name looks up by each of its own suffixes, and the
  * literal names sorted from their end, where the names that end with a suffix are one range.
  * A Makefile of many pattern rules then reads each in about log time, not against all the others
- * (the twentieth review found that quadratic).
+ * (the twentieth review found that quadratic). Make unquotes `\%` only where it looks for a
+ * pattern: a prerequisite of a rule with no pattern target keeps its backslash (GNU make 4.4.1
+ * builds `t: x\%0.o` with `%\%0.o:`, stem `x`), while a pattern rule's prerequisites and a
+ * rule's targets are read with `readTarget` (round 20).
  */
 
 const PATTERN = "%";
@@ -110,6 +113,7 @@ export function prerequisiteIndex(rules: readonly MakeRule[]): PrerequisiteIndex
   const patterns: PatternPrerequisite[] = [];
   const anyNeeding: string[] = [];
   for (const { prerequisites, targets } of rules) {
+    const isPatternRule = targets.some((target) => readTarget(target).suffix !== undefined);
     for (const written of new Set(prerequisites)) {
       const read = readTarget(written);
       if (written.includes(REFERENCE)) {
@@ -119,7 +123,7 @@ export function prerequisiteIndex(rules: readonly MakeRule[]): PrerequisiteIndex
         patterns.push(pattern);
         appendTo(patternsBySuffix, read.suffix, [pattern]);
       } else {
-        appendTo(literal, read.prefix, targets);
+        appendTo(literal, isPatternRule ? read.prefix : written, targets);
       }
     }
   }

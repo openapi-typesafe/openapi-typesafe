@@ -17,6 +17,7 @@ import { expandedName, reachedVariables, type TextReach } from "./reached-variab
 import { argumentAssignments, isArrayAssignment } from "./shell-assignments.js";
 import { commandsSetFieldSeparator } from "./shell-policy/open-names.js";
 import {
+  alwaysSetNames,
   programDefinitions,
   runsExpression,
   type VariableDefinition,
@@ -46,6 +47,7 @@ function referenceReader(
   { parts, values }: ReturnType<typeof namedValues>,
   open: ReadonlySet<string>,
   reader: CommandReader,
+  alwaysSet: ReadonlySet<string>,
 ): FileVariables["referenceAt"] {
   return (word) => {
     // A word that expands no variable has no name, so no definition (not even of "") matches it.
@@ -56,7 +58,8 @@ function referenceReader(
     }
     const alternatives = parts.get(name) ?? [value];
     const reference = { written: word.raw, value, alternatives, reader };
-    return open.has(name) ? { ...reference, isOpen: true } : reference;
+    const isSet = alwaysSet.has(name) ? { isAlwaysSet: true } : {};
+    return open.has(name) ? { ...reference, ...isSet, isOpen: true } : { ...reference, ...isSet };
   };
 }
 
@@ -85,7 +88,12 @@ export function shellVariables(
         ? undefined
         : withWords({ written: program.raw, program: found }, asWords.get(name ?? ""));
     },
-    referenceAt: referenceReader(namedValues(definitions), open, reader),
+    referenceAt: referenceReader(
+      namedValues(definitions),
+      open,
+      reader,
+      alwaysSetNames(definitions),
+    ),
     singleValueAt: (word) => {
       const name = nameAt(word);
       return name === undefined ? undefined : single.get(name);
@@ -271,6 +279,12 @@ function expansionUse(
   // twenty-first review) is its word alone; an alternative gives its word only when it is set.
   const reference = variables.referenceAt({ ...word, raw: `$${expansion.name}` });
   const isEmpty = reference !== undefined && reference.isOpen !== true && reference.value === "";
+  // A variable that every run sets never gives `${GEN-x}` its word (round 20): `ARG GEN=`.
+  const isWordUnused =
+    reference?.isAlwaysSet === true && !expansion.isNullTest && expansion.use !== "alternative";
+  if (isWordUnused) {
+    return { written: word.raw, program: programOf(expansion.name) };
+  }
   if (isEmpty && expansion.use !== "alternative") {
     return { written: word.raw, program: own };
   }

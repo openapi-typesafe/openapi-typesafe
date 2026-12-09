@@ -43,17 +43,34 @@ export interface ScriptNames {
   has(name: string): boolean;
 }
 
+const RESTART = "restart";
 /** The npm commands that run the script of their own name (`npm t` runs `test`). */
 const NPM_SCRIPT_COMMANDS: ReadonlyMap<string, string> = new Map([
   ["start", "start"],
   ["stop", "stop"],
-  ["restart", "restart"],
+  [RESTART, RESTART],
   ["test", "test"],
   ["t", "test"],
   ["tst", "test"],
 ]);
+/** The pnpm commands that are another name of a script command (`pnpm t` runs `test`). */
+const PNPM_ALIASES: ReadonlyMap<string, string> = new Map([
+  ["t", "test"],
+  ["tst", "test"],
+]);
+/**
+ * The scripts a restart runs: npm runs `restart`, or, without one, `stop` then `start` (npm docs,
+ * `npm restart`); pnpm runs `stop`, `restart` and `start`, each that the manifest has.
+ */
+const NPM_RESTART = ["stop", "start"];
+const PNPM_RESTART = ["stop", RESTART, "start"];
 const MANAGERS: ReadonlySet<string> = new Set(["npm", "pnpm", "yarn", "bun"]);
 const TASK_RUNNERS: ReadonlySet<string> = new Set(["run-s", "run-p", "npm-run-all"]);
+/** `concurrently` and its short name. */
+const CONCURRENT_RUNNERS: ReadonlySet<string> = new Set(["concurrently", "conc"]);
+/** A shortcut of `concurrently`: a manager, a script name, and the words after it. */
+const CONCURRENT_SHORTCUT_RE = /^(npm|pnpm|yarn|bun):(\S+)(\s[\s\S]*)?$/;
+const RUN = "run";
 const WORKSPACE_RUNNERS: ReadonlySet<string> = new Set(["turbo", "nx", "lerna"]);
 /** Options of `yarn workspaces foreach`, `turbo`, `nx` and `lerna` whose value is the next word. */
 const RUNNER_VALUE_OPTIONS: ReadonlySet<string> = new Set([
@@ -106,15 +123,34 @@ const call = (name: string, passed: readonly string[], isWorkspace: boolean): Sc
  * manager reader reads the call (manager-invocations.ts).
  */
 function managerCall(invocation: ManagerInvocation, scripts: CallableScripts): ScriptCall[] {
-  const { manager, isRun, name: first = "", passed, place, scope } = invocation;
+  const { passed, place, scope } = invocation;
   const isWorkspace = scope.kind !== "own";
-  const name = isRun || manager !== "npm" ? first : NPM_SCRIPT_COMMANDS.get(first);
   const names = isWorkspace ? scripts.workspace : scripts.own;
-  if (name === undefined || !names.has(name)) {
-    return [];
-  }
   const folders = scope.kind === "named" ? scope.names : undefined;
-  return [{ name, passed: [...passed], isWorkspace, folders, place }];
+  return calledNames(invocation, names).map((name) => ({
+    name,
+    passed: [...passed],
+    isWorkspace,
+    folders,
+    place,
+  }));
+}
+
+/** The scripts of the manifest that a manager call runs, by its command or aliases (above). */
+function calledNames(invocation: ManagerInvocation, names: ScriptNames): string[] {
+  const { manager, isRun, name: first = "" } = invocation;
+  if (isRun || (manager !== "npm" && manager !== "pnpm")) {
+    return names.has(first) ? [first] : [];
+  }
+  if (manager === "pnpm") {
+    const named = first === RESTART ? PNPM_RESTART : [PNPM_ALIASES.get(first) ?? first];
+    return named.filter((name) => names.has(name));
+  }
+  const name = NPM_SCRIPT_COMMANDS.get(first);
+  if (name === RESTART && !names.has(RESTART)) {
+    return NPM_RESTART.filter((one) => names.has(one));
+  }
+  return name !== undefined && names.has(name) ? [name] : [];
 }
 
 /** `yarn workspace <package> [run] <name>`, `yarn workspaces foreach … run <name>`. */
@@ -185,6 +221,23 @@ function nxPassed(command: string, rest: readonly string[]): string[] {
   return passed;
 }
 
+/**
+ * The scripts that the shortcuts of `concurrently` run: `"npm:gen -- -it"` runs `npm run gen --
+ * -it` (concurrently docs, "Shortcuts"; also `pnpm:`, `yarn:` and `bun:`). Its other commands
+ * are command lines, which the shell reader reads as scripts (nested-scripts.ts).
+ */
+function concurrentCalls(words: readonly string[], scripts: CallableScripts): ScriptCall[] {
+  return words.flatMap((word) => {
+    const shortcut = CONCURRENT_SHORTCUT_RE.exec(word.trim());
+    if (shortcut === null) {
+      return [];
+    }
+    const [, manager = "", name = "", rest = ""] = shortcut;
+    const passed = rest.trim() === "" ? [] : rest.trim().split(BLANKS_RE);
+    return scriptCalls([manager, RUN, name, ...passed], scripts);
+  });
+}
+
 /** The scripts that the tasks of `run-s` / `run-p` / `npm-run-all` run (`"gen -- -it"`). */
 const taskRunnerCalls = (words: readonly string[], scripts: CallableScripts): ScriptCall[] =>
   words
@@ -200,7 +253,12 @@ const taskRunnerCalls = (words: readonly string[], scripts: CallableScripts): Sc
 export function runsScriptsByName(values: readonly string[]): boolean {
   const program = launchedWords(values)[0] ?? "";
   const name = baseNameOf(program);
-  return MANAGERS.has(name) || WORKSPACE_RUNNERS.has(name) || TASK_RUNNERS.has(name);
+  return (
+    MANAGERS.has(name) ||
+    WORKSPACE_RUNNERS.has(name) ||
+    TASK_RUNNERS.has(name) ||
+    CONCURRENT_RUNNERS.has(name)
+  );
 }
 
 /** The scripts that a command (its word values) runs, with the words it passes on. */
@@ -219,6 +277,9 @@ export function scriptCalls(values: readonly string[], scripts: CallableScripts)
   }
   if (name === "nx") {
     return nxCall(words, scripts);
+  }
+  if (CONCURRENT_RUNNERS.has(name)) {
+    return concurrentCalls(words, scripts);
   }
   return TASK_RUNNERS.has(name) ? taskRunnerCalls(words, scripts) : [];
 }

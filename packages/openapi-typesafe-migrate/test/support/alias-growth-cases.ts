@@ -142,6 +142,23 @@ const aliasListChainWithValues = (size: number): Promise<number> => {
  */
 const VALUE_CHAIN = "a chain of aliased lists with a command at each level";
 
+/** An image whose entrypoint runs the generator, so a service's command reaches it. */
+const GENERATOR_IMAGE = 'FROM node:22\nENTRYPOINT ["npx", "openapi-typescript"]\n';
+
+/**
+ * Round 20: Compose services that each use one build of `size / 4` arguments, or one command of
+ * `size / 4` words: each alias once gave the node's strings again at its service.
+ */
+const sharedComposeNode = (node: string, use: string) => (size: number) => {
+  const words = numbered(
+    size / 4,
+    (index) => `    - ${index % 2 === 0 ? "-it" : `A${index}=-it`}\n`,
+  );
+  const services = numbered(size, (index) => `  s${index}:\n    image: i${index}\n${use}`);
+  const text = `x-node: &node\n${node}${words}services:\n${services}`;
+  return stepsOf({ "compose.yaml": text, Dockerfile: GENERATOR_IMAGE });
+};
+
 export const ALIAS_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "YAML anchors that each hold the one before": { base: BASE, run: aliasChain },
   "YAML anchors that each merge the one before": { base: BASE, run: mergeChain },
@@ -150,6 +167,14 @@ export const ALIAS_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "Compose services that each merge one block of variables": {
     base: BASE,
     run: mergedServiceBlock,
+  },
+  "Compose services that each use one build with many arguments": {
+    base: BASE,
+    run: sharedComposeNode("  context: .\n  args:\n", "    build: *node\n"),
+  },
+  "Compose services that each use one long command": {
+    base: BASE,
+    run: sharedComposeNode("  build: .\n  command:\n", "    <<: *node\n"),
   },
   "GitLab jobs that each use one script list": { base: BASE, run: sharedScriptList },
   "a list that holds one aliased list many times": { base: BASE, run: listOfOneList },

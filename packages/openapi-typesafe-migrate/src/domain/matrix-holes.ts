@@ -149,15 +149,34 @@ const runsAsProgram = (text: string): boolean => {
   return command !== undefined && runsGenerator(command);
 };
 
-/** The texts each word can be with the values of one matrix, read once per word. */
-export type MatrixWords = (raw: string) => WordTexts | undefined;
+/** The texts a word can be, and whether one of them, as a program word, runs the generator. */
+interface MatrixWord extends WordTexts {
+  readonly runsGenerator: () => boolean;
+}
 
-/** The words of one matrix: each is read once, however many commands of its jobs hold it. */
+/** The texts each word can be with the values of one matrix, read once per word. */
+export type MatrixWords = (raw: string) => MatrixWord | undefined;
+
+/** A word's texts, with the question whether they run the generator answered once. */
+function withRunAnswer(read: WordTexts): MatrixWord {
+  let isRun: boolean | undefined;
+  const runsGenerator = () => {
+    isRun ??= read.isGenerator || read.texts.some(runsAsProgram);
+    return isRun;
+  };
+  return { ...read, runsGenerator };
+}
+
+/**
+ * The words of one matrix: each is read once, however many commands of its jobs hold it, and
+ * whether it runs the generator is asked once (each job's commands ask it again).
+ */
 export function matrixWords(matrix: JobMatrix, references: MatrixReferences): MatrixWords {
-  const known = new Map<string, WordTexts | undefined>();
+  const known = new Map<string, MatrixWord | undefined>();
   return (raw) => {
     if (!known.has(raw)) {
-      known.set(raw, wordTexts(raw, matrix, references));
+      const read = wordTexts(raw, matrix, references);
+      known.set(raw, read === undefined ? undefined : withRunAnswer(read));
     }
     return known.get(raw);
   };
@@ -171,7 +190,7 @@ export function withMatrixValues(variables: FileVariables, words: MatrixWords): 
   return {
     programAt: (program: ShellWord) => {
       const read = words(program.raw);
-      if (read === undefined || !(read.texts.some(runsAsProgram) || read.isGenerator)) {
+      if (read === undefined || !read.runsGenerator()) {
         return variables.programAt(program);
       }
       return { written: program.raw, program: "generator-or-other", isHoleValue: true };

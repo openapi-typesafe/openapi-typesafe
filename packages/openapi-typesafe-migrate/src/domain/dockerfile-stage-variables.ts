@@ -24,6 +24,8 @@ export interface ReachingVariable {
   readonly name: string;
   readonly value: string;
   readonly isOpen?: boolean;
+  /** Whether an `ARG` default or an `ENV` sets it: every build does, perhaps to "". */
+  readonly isAlwaysSet?: boolean;
 }
 
 const FROM = "FROM";
@@ -245,7 +247,7 @@ export class StageVariables {
       const set = this.setBefore(next.name, next.place);
       const chain = set === undefined || found.has(set) ? [] : this.chains.summaryOf(set);
       for (const one of chain.filter((each) => !found.has(each))) {
-        found.set(one, { name: one.name, value: one.text });
+        found.set(one, { name: one.name, value: one.text, isAlwaysSet: true });
         const others = namesIn(one.text).filter((name) => name !== one.name);
         pending.push(...others.map((name) => ({ name, place: one })));
       }

@@ -1475,6 +1475,83 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   case) with 0 thrown, where 9 fixture projects gain an `old-name-left` step, each on a line that
   names the generator as a command or a value; writecheck with only the 12 known flags of the
   fuzz sets; the fuzz in three groups; tsc, biome, depcruise and the size rules.
+- **An old name is left only in a command position (twenty-second review, narrows the step
+  above):** the class check fired on every mention (lockfiles, changelogs, `name:` and
+  `description` keys, `pnpm.overrides`, URLs, comments), so its steps were noise and hid the real
+  ones. Cause: the check matched the whole text of every file. Test gap: the fixtures counted
+  steps, not whether each named a command. Rule, by role:
+  - a file the tool reads as shell text (a script, the recipes of a Makefile or a justfile, the
+    `RUN`, `CMD` and `ENTRYPOINT` texts of a Dockerfile) counts a name only in a word token of
+    the shared lexer, its redirections and here-documents included (a here-string may be split
+    and run: `read -a A <<< "npx,openapi-typescript"; "${A[@]}"`), never in a comment; config
+    readers (YAML, package.json) give their own step for every command string that names it,
+    so their data (`name:`, `description`, labels, keys) gets none;
+  - a file the tool does not read counts only when its role is to run commands: an executable
+    or shebang script, or a run config listed as data (`run-config-files.ts`: `.vscode/tasks.json`
+    and `launch.json`, `.devcontainer/*.json`, `netlify.toml`, `vercel.json`, `Procfile`,
+    `Jenkinsfile`, `Earthfile`, `Tiltfile`, `mise.toml`, `flake.nix`, `nodemon.json`, `.replit`),
+    outside its comment lines and URLs;
+  - never: lockfiles, generated headers, docs and prose, issue templates, `.gitignore`,
+    tsconfig, cspell, CODEOWNERS, snapshots, `.sql`, `.py`, `.env.example`.
+  Non-standard Dockerfiles (`*.Dockerfile`, `Dockerfile.*`, and a Compose `build.dockerfile`
+  path) are read as Dockerfiles, and `LABEL` / `MAINTAINER` are metadata, never commands. Guard:
+  the role rule lives in one module (`left-old-names.ts`); `review-round20-cases.test.ts` checks
+  the noise kinds and the run configs; the MIXLEFT gate checks run files only, by the same role.
+- **The same-folder proof fails past a state change it cannot follow (twenty-second review):**
+  a `trap` (any signal, `DEBUG` runs before each command), a `cd` later in a loop body, a
+  function called after a `cd`, and a function that shadows the package manager (`npm() {
+  command npm --prefix web "$@"; }`) each may move a script call to another folder or target.
+  Cause: the proof read `cd` only on the straight path to the call. Guard: these are state
+  changes of `shell-state-changes.ts` and `script-call-targets.ts`, so the call keeps its words
+  with a caller step.
+- **Lifecycle aliases and runner strings are script calls (twenty-second review):** `npm
+  restart` runs `restart` or else `stop` and `start`; `t` and `tst` run `test`; `concurrently
+  "npm:g -- -it"`, `npm-run-all`, `run-p` and `run-s` name scripts in their arguments. Each is
+  read by the one package-manager reader as a call of that script (`package-script-calls.ts`).
+- **A held generator value keeps every use (twenty-second review):** where one use of `GEN` holds
+  the old name, every command that runs `$GEN` keeps its old flags, also through a function's
+  `"$@"` and through `export GEN=…` to the scripts that a later `npm run` reads
+  (`held-program-blocks.ts`). An `ARG` or `ENV` default is always set, so `${GEN-word}` never
+  uses its word (`isAlwaysSet`). A pinned launch (`npx -p openapi-typescript@7
+  openapi-typescript`) keeps the program and its flags under the pinned step.
+- **GNU make's escaped percent (twenty-second review):** a `\%` in a target or prerequisite is
+  matched as GNU make does: a prerequisite keeps its backslash, so `x\%0.o` matches the pattern
+  `%\%0.o` with its own text; a target written `x\%0.o` is the file `x%0.o`. Checked against
+  GNU make in `review-round20-cases.test.ts`; the matching is one pass per name, with a growth
+  case of many escaped targets and patterns.
+- **Callers of a generator image (twenty-second review):** a run passes its words to the image's
+  exec `ENTRYPOINT` when that names the generator (`image-entrypoint-kinds.ts`); a shell-form
+  entrypoint, a `CMD` only, another program and `entrypoint: []` pass none. A Compose service
+  that uses another service's built image through `image`, a `docker compose run <service> …`,
+  and a `docker run <tag> …` of a tag that `docker build -t` builds from such a Dockerfile get a
+  caller step at the run (`image-run-callers.ts`). Compose anchors and merge keys are read at
+  each alias use (`compose-service-strings.ts`), so a step names the value where it is written.
+- **Square work found by the round's gates (twenty-second review):** three readers did work in
+  the product of two sizes of the input.
+  - The first Compose alias walk copied an anchor's strings at every service that used it, so
+    1000 services that merge one block of 250 variables gave 250 000 strings. Cause: the copies
+    were made per alias use, not per class. Test gap: none for this new code until the growth
+    gate ran. Guard: services that use one node at one key form one group, which is read once
+    (`compose-service-strings.ts`).
+  - `shared-container-places.ts` (older code) pushed a reading once per container that shares
+    it and scanned its places and findings for every place, which is cubic for many services
+    with one long command. Guard: the shared readings are counted, not repeated, and each
+    reading's findings are put in their places once by binary search.
+  - A matrix word's values were parsed again at every program question; round 20's caller
+    check asked once more per command, so jobs that alias one matrix did 40% more square work.
+    Guard: each matrix word answers once (`matrix-holes.ts`); the held-value checks use sorted
+    spans (`source/span-cover.ts`).
+  The test gap of all three: no growth case had many users of one long shared node. The new
+  work-growth cases cover a shared build with many arguments and a shared long command, and
+  the matrix cases are now linear with about a third of the work they had.
+- **Gates (twenty-second review):** tests 1–8 with the bash and GNU make oracles required; all
+  work-growth cases (under a machine load of 70 to 130 from other jobs, chunks were split down
+  to one case each, all passing); mixcheck3 on all 3469 cases with MIXLEFT: 0 silent mixes and
+  no left name without a step; the corpus of 6317 projects with 0 thrown, where the fixture
+  projects with an `old-name-left` step drop from 9 to 0 (fuzz 188 to 179, review cases 168 to
+  113; the 21 fuzz projects that gain one hold a glued program word, `'${V}openapi-typescript'`,
+  in a recipe or Dockerfile); the writecheck over the corpus's written files, equal to round
+  19's; the fuzz in three groups; tsc, biome, depcruise and the size rules.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

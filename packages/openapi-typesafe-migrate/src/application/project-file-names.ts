@@ -7,6 +7,18 @@ export const YAML_EXTENSIONS: ReadonlySet<string> = new Set([".yml", ".yaml"]);
 export const MAKEFILE_NAMES: ReadonlySet<string> = new Set(["Makefile", "makefile", "GNUmakefile"]);
 export const JUSTFILE_NAMES: ReadonlySet<string> = new Set(["justfile", "Justfile", ".justfile"]);
 export const DOCKERFILE_NAMES: ReadonlySet<string> = new Set(["Dockerfile", "Containerfile"]);
+/**
+ * The names a Dockerfile goes by beside its own (round 20): `Dockerfile.dev`, `gen.Dockerfile`,
+ * as `docker build -f` and Compose `build.dockerfile` name them. A doc about one (`.md`,
+ * `.txt`) is no Dockerfile.
+ */
+const DOCKERFILE_NAME_RE =
+  /^(?:(?:Dockerfile|Containerfile)\.[\w.-]+|[\w.-]+\.(?:Dockerfile|Containerfile|dockerfile))$/;
+const DOC_SUFFIX_RE = /\.(?:md|txt|rst|adoc)$/i;
+
+/** Whether a file name is a Dockerfile's (above). */
+export const isDockerfileName = (name: string): boolean =>
+  DOCKERFILE_NAMES.has(name) || (DOCKERFILE_NAME_RE.test(name) && !DOC_SUFFIX_RE.test(name));
 /** Git hooks that husky runs; `.husky/_/` holds husky's own generated scripts. */
 export const HUSKY_FOLDER = ".husky/";
 export const HUSKY_INTERNALS = ".husky/_/";

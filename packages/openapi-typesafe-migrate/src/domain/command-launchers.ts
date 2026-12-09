@@ -40,7 +40,7 @@ const launcher = (
 };
 
 /** Options of `docker run` and `docker exec` that take a value. */
-const CONTAINER_OPTIONS: ReadonlySet<string> = new Set([
+export const CONTAINER_OPTIONS: ReadonlySet<string> = new Set([
   "-e",
   "--env",
   "--env-file",

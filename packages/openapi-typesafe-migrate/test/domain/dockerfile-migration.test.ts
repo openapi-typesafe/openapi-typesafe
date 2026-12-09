@@ -161,10 +161,8 @@ describe("migrateDockerfile and variables", () => {
     const migrated = migrateDockerfile(text, "Dockerfile");
 
     expect(migrated.text).toBe(text);
-    // A label is no variable of the commands, but its value names an old package.
-    expect(migrated.manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "Dockerfile:3", word: "GEN=openapi-typescript" },
-    ]);
+    // A label is no variable of the commands, and Docker keeps it as metadata only (round 20).
+    expect(migrated.manualSteps).toEqual([]);
   });
 
   it("migrateDockerfile reads a word without a name before = as no variable", () => {

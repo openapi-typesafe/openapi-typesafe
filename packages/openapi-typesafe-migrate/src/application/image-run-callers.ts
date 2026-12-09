@@ -1,0 +1,128 @@
+import { composeGeneratorRunNames } from "../domain/compose-image-arguments.js";
+import { containerRun, imageBuild, imageName } from "../domain/container-run-calls.js";
+import { imageArgumentsReach } from "../domain/image-entrypoint-kinds.js";
+import type { ManualStep } from "../domain/migration-findings.js";
+import { mayNameGenerator } from "../domain/package-names.js";
+import type { ProjectCommand } from "../domain/project-commands.js";
+import { yamlDocumentValues } from "../domain/yaml-alias-classes.js";
+import { COMPOSE_FILE } from "../domain/yaml-environments.js";
+import type { DocumentReaders, ProjectFiles } from "./ports.js";
+import type { ProjectCommandIndex } from "./project-command-index.js";
+import { baseName, isDockerfileName } from "./project-file-names.js";
+import { isComposeFile } from "./yaml-file-kinds.js";
+import type { YamlReach } from "./yaml-file-reach.js";
+
+/**
+ * The places of the project that run an image whose entrypoint runs the generator, with the old
+ * flags they pass it (ADR-048, round 20): `docker compose run gen a.yaml -it` for a Compose
+ * service that builds such an image, `docker run gen a.yaml -it` for its `image` name or a tag
+ * that `docker build -t gen` gives the Dockerfile. Docker appends the words to the entrypoint
+ * (image-entrypoint-kinds.ts), so they are the generator's arguments; as with any caller, they
+ * are the user's words and keep their place, and the step names the file and line. Only a
+ * project whose Dockerfiles name the generator needs them, so the commands are read only then.
+ */
+
+/** What the callers are read from. */
+export interface ImageRunReading {
+  readonly paths: readonly string[];
+  readonly files: ProjectFiles;
+  readonly readers: DocumentReaders;
+  readonly yamlReach: YamlReach;
+  readonly commandIndex: () => Promise<ProjectCommandIndex>;
+}
+
+const PATH_SEPARATOR = "/";
+
+const folderOf = (path: string): string =>
+  path.slice(0, Math.max(path.lastIndexOf(PATH_SEPARATOR), 0));
+
+async function textOf(path: string, files: ProjectFiles): Promise<string | undefined> {
+  const read = await files.read(path);
+  return read.kind === "read" ? read.text : undefined;
+}
+
+/** The project's Dockerfiles whose image gives the run's words to the generator. */
+async function generatorDockerfiles(reading: ImageRunReading): Promise<Set<string>> {
+  const { paths, files, yamlReach } = reading;
+  const isDockerfile = (path: string) =>
+    isDockerfileName(baseName(path)) || yamlReach.dockerfilePaths.has(path);
+  const found = new Set<string>();
+  for (const path of paths.filter(isDockerfile)) {
+    const text = await textOf(path, files);
+    if (text !== undefined && mayNameGenerator(text) && imageArgumentsReach(text) === "generator") {
+      found.add(path);
+    }
+  }
+  return found;
+}
+
+/** Whether a Compose file or a file it builds from names the generator. */
+function namesGeneratorBuild(path: string, text: string, yamlReach: YamlReach): boolean {
+  const reads = [...(yamlReach.envFiles.get(path)?.values() ?? [])];
+  return (
+    mayNameGenerator(text) || reads.some((one) => one.kind === "read" && mayNameGenerator(one.text))
+  );
+}
+
+/** The services and images of the Compose files whose runs reach the generator. */
+async function composeRunNames(reading: ImageRunReading): Promise<string[]> {
+  const { paths, files, readers, yamlReach } = reading;
+  const isCompose = (path: string) =>
+    isComposeFile(path) || yamlReach.kinds.get(path)?.hasServices === true;
+  const names: string[] = [];
+  for (const path of paths.filter(isCompose)) {
+    const text = await textOf(path, files);
+    const parsed = text === undefined ? undefined : readers.yaml.read(text);
+    if (
+      text === undefined ||
+      parsed?.kind !== "read" ||
+      !namesGeneratorBuild(path, text, yamlReach)
+    ) {
+      continue;
+    }
+    const values = yamlDocumentValues(parsed.documents, yamlReach.kinds.get(path) ?? COMPOSE_FILE);
+    const read = (written: string) => yamlReach.envFiles.get(path)?.get(written);
+    names.push(...composeGeneratorRunNames(values, read));
+  }
+  return names;
+}
+
+/** The tags that the project's builds give the Dockerfiles in `dockerfiles`. */
+function builtTags(commands: readonly ProjectCommand[], dockerfiles: ReadonlySet<string>) {
+  return commands.flatMap(({ values, folder, path }) => {
+    const build = imageBuild(values, folder ?? folderOf(path));
+    const isGenerator = build?.dockerfile !== undefined && dockerfiles.has(build.dockerfile);
+    return isGenerator ? (build?.tags ?? []) : [];
+  });
+}
+
+/** The step of a command that runs one of `names`, or none. */
+function runStep(command: ProjectCommand, names: ReadonlySet<string>): ManualStep[] {
+  const run = containerRun(command.values);
+  if (run === undefined || !names.has(run.name)) {
+    return [];
+  }
+  const { flags, isKnown } = run.passed;
+  const location = `${command.path}:${command.line}`;
+  return isKnown && flags.length === 0 ? [] : [{ kind: "caller-arguments", location, flags }];
+}
+
+/** The steps of the runs of generator images, by the file that holds each (above). */
+export async function imageRunSteps(
+  reading: ImageRunReading,
+): Promise<ReadonlyMap<string, readonly ManualStep[]>> {
+  const dockerfiles = await generatorDockerfiles(reading);
+  const composeNames = await composeRunNames(reading);
+  if (dockerfiles.size === 0 && composeNames.length === 0) {
+    return new Map();
+  }
+  const { commands } = await reading.commandIndex();
+  const names = new Set([...composeNames.map(imageName), ...builtTags(commands, dockerfiles)]);
+  const steps = new Map<string, ManualStep[]>();
+  for (const command of commands) {
+    for (const step of runStep(command, names)) {
+      steps.set(command.path, [...(steps.get(command.path) ?? []), step]);
+    }
+  }
+  return steps;
+}

@@ -16,7 +16,7 @@ import { isWindowsShellProgram } from "./windows-shells.js";
  * The front-end of Dockerfiles for ADR-048: the shell text of each instruction in shell form as
  * an embedded script. `RUN`, `CMD` and `ENTRYPOINT` give the rest of the instruction to the
  * shell (`RUN`'s flags are Docker's); a bare `RUN <<EOF` runs the here-document's body as a
- * script. Another instruction (`COPY`, `LABEL`) holds no command, but a word of it may name an
+ * script. Another instruction (`COPY`, `WORKDIR`) holds no command, but a word of it may name an
  * old package's file, so its whole text is read in no command's place: its keyword is its
  * program. `SHELL` sets the program of the shell forms that follow it in its stage; a program
  * that is no shell (`python3`) gets them as code of its language, which the tool does not read,
@@ -153,9 +153,18 @@ function stageShells(instructions: readonly FormInstruction[]): StageShell[] {
   });
 }
 
+/**
+ * The instructions that hold metadata only (round 20): Docker stores a `LABEL` value or the
+ * `MAINTAINER` text with the image, and never runs or reads a file by it.
+ */
+const METADATA_INSTRUCTIONS: ReadonlySet<string> = new Set(["LABEL", "MAINTAINER"]);
+
 /** Whether an instruction runs or holds shell text: in shell form, set by no shell nor Docker. */
 const isShellForm = ({ keyword, form }: FormInstruction): boolean =>
-  form === undefined && keyword !== SHELL_INSTRUCTION && !isVariableInstruction(keyword);
+  form === undefined &&
+  keyword !== SHELL_INSTRUCTION &&
+  !isVariableInstruction(keyword) &&
+  !METADATA_INSTRUCTIONS.has(keyword);
 
 /** The scripts of the shell-form instructions of a Dockerfile whose text is `source`. */
 export function shellFormScripts(

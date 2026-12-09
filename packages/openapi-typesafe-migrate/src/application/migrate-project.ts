@@ -1,7 +1,7 @@
 import { MigrationBugError } from "../domain/migration-bug.js";
 import type { Change, FileMigration, ManualStep } from "../domain/migration-findings.js";
 import type { MigrationContext } from "./config-steps.js";
-import { fileMigrationFor } from "./file-migrations.js";
+import { fileMigrationFor, shellTextKindOf } from "./file-migrations.js";
 import { unreadFileSteps, withLeftNameStep } from "./left-old-names.js";
 import type {
   CallbackRewriter,
@@ -109,9 +109,10 @@ function attemptMigration(migrate: () => FileMigration): MigrationAttempt {
 async function unreadFilePlan(
   path: string,
   dependencies: MigrateProjectDependencies,
+  runs: readonly ManualStep[],
 ): Promise<FilePlan> {
   const read = await dependencies.files.read(path);
-  const manualSteps = read.kind === "skipped" ? [] : unreadFileSteps(path, read.text);
+  const manualSteps = read.kind === "skipped" ? [] : [...unreadFileSteps(path, read.text), ...runs];
   if (manualSteps.length === 0) {
     return { kind: "not-migrated" };
   }
@@ -120,20 +121,25 @@ async function unreadFilePlan(
   return { kind: "planned", file: { report, text: undefined } };
 }
 
+/** The files that other files of the project make of a kind whatever their name. */
+const namedKindsOf = (target: ProjectTarget) => ({
+  importMaps: target.importMaps,
+  includedMakefiles: target.calledMakefiles.includedFiles,
+  sourcedScripts: target.sourcedScripts.sourcedFiles,
+  dotenvFiles: target.yamlReach.envFilePaths,
+  dockerfiles: target.yamlReach.dockerfilePaths,
+});
+
 async function planFile(
   path: string,
   dependencies: MigrateProjectDependencies,
   target: ProjectTarget,
 ): Promise<FilePlan> {
-  const named = {
-    importMaps: target.importMaps,
-    includedMakefiles: target.calledMakefiles.includedFiles,
-    sourcedScripts: target.sourcedScripts.sourcedFiles,
-    dotenvFiles: target.yamlReach.envFilePaths,
-  };
+  const named = namedKindsOf(target);
   const migrate = fileMigrationFor(path, named);
+  const runs = target.imageRuns.get(path) ?? [];
   if (migrate === undefined) {
-    return unreadFilePlan(path, dependencies);
+    return unreadFilePlan(path, dependencies, runs);
   }
   const read = await dependencies.files.read(path);
   if (read.kind === "skipped") {
@@ -151,9 +157,10 @@ async function planFile(
   if (attempt.kind === "skipped") {
     return attempt;
   }
-  const migration = withLeftNameStep(path, attempt.migration);
+  const migration = withLeftNameStep(path, attempt.migration, shellTextKindOf(path, named));
   const isChanged = migration.text !== read.text;
-  const { changes, manualSteps } = migration;
+  const { changes } = migration;
+  const manualSteps = [...migration.manualSteps, ...runs];
   if (isChanged || manualSteps.length > 0) {
     dependencies.logger.info("file_migrated", { path, isChanged, changes, manualSteps });
   }

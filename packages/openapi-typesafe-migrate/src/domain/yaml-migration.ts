@@ -279,7 +279,7 @@ export function migrateYamlCommands(
     ...containers.findings,
     otherShellFindings(valuesOf(strings, reading.commandKeys), shellOf, { text, locate }),
     placeSteps(documentValues, entries, { text, commandKeys: reading.commandKeys, locate }),
-    textFindings(reading.hasServices === true ? composeImageFindings(strings, locate) : [], text),
+    textFindings(composeImageFindings(documentValues, locate, reading), text),
   ]);
 }
 

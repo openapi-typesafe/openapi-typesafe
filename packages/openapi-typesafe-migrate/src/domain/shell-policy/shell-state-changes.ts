@@ -10,13 +10,16 @@ import { ownShellOf } from "./source-paths.js";
  * cannot change the shell's folder or environment; only the shell's own builtins that move the
  * folder or run other code in the shell can (`cd`, `pushd`, `popd`, `source`, `.`, `eval`,
  * `alias`), a program whose name is an expansion (it may be one of them), and any command that
- * names a package manager setting (`export npm_config_prefix=web`). So a call is proved to run
- * in its manifest's folder only when no command before it in its shell is one of those.
+ * names a package manager setting (`export npm_config_prefix=web`). `trap` counts too: its action
+ * may run before any later command (`trap 'cd web' DEBUG`). So a call is proved to run in its
+ * manifest's folder only when no command that may run before it in its shell is one of those:
+ * one earlier in the text, any in the same loop (the next pass runs it after the call), and, for
+ * a call in a function body, any of the text (the function may be called after it).
  */
 
 /** The builtins that change the folder or run other code in the shell. */
 const STATE_PROGRAMS: ReadonlySet<string> = new Set([
-  ...["cd", "pushd", "popd", "source", ".", "eval", "alias"],
+  ...["cd", "pushd", "popd", "source", ".", "eval", "alias", "trap"],
 ]);
 /** A word that names a package manager's setting (`npm_config_prefix`, `NPM_CONFIG_DIR`). */
 const MANAGER_SETTING_RE = /npm_config_/i;
@@ -46,16 +49,47 @@ function isWithin(invocation: Invocation, shell: CommandScope): boolean {
   return false;
 }
 
+/** The outermost loop around a scope, or undefined. */
+function outerLoopOf(scope: CommandScope): CommandScope | undefined {
+  let found: CommandScope | undefined;
+  for (let current: CommandScope | undefined = scope; current; current = parentOf(current)) {
+    found = current.kind === "loop" ? current : found;
+  }
+  return found;
+}
+
+/** Whether a scope is a function body or nested in one. */
+function isInFunction(scope: CommandScope): boolean {
+  for (let current: CommandScope | undefined = scope; current; current = parentOf(current)) {
+    if (current.kind === "function") {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** The changes of a text that may run after a later command: any, and those of each loop. */
+function changesAnywhere(invocations: readonly Invocation[]) {
+  const changing = invocations.filter(({ words }) => changesShellState(words));
+  const loops = new Set(changing.map(({ scope }) => outerLoopOf(scope)));
+  return { isAny: changing.length > 0, loops };
+}
+
 /**
- * For each command of a text, in order: whether a command before it may have changed where it
- * runs. A change inside a shell of its own (`(cd web)`, `sh -c 'cd web'`) counts only for the
- * commands of that shell.
+ * For each command of a text, in order: whether a command that may run before it may have
+ * changed where it runs (above). A change inside a shell of its own (`(cd web)`, `sh -c 'cd
+ * web'`) counts only for the commands of that shell.
  */
 export function stateChangedBefore(invocations: readonly Invocation[]): boolean[] {
+  const anywhere = changesAnywhere(invocations);
   const shells: CommandScope[] = [];
   let isGlobal = false;
   return invocations.map((invocation) => {
-    const isChanged = isGlobal || shells.some((shell) => isWithin(invocation, shell));
+    const loop = outerLoopOf(invocation.scope);
+    const isLater =
+      (loop !== undefined && anywhere.loops.has(loop)) ||
+      (anywhere.isAny && isInFunction(invocation.scope));
+    const isChanged = isGlobal || isLater || shells.some((shell) => isWithin(invocation, shell));
     const shell = ownShellOf(invocation.scope);
     if (changesShellState(invocation.words)) {
       isGlobal ||= shell === undefined;

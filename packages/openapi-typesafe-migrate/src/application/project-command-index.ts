@@ -22,8 +22,8 @@ import { isPending, type ReadContext, readRound } from "./makefile-read-context.
 import type { DocumentReaders } from "./ports.js";
 import {
   baseName,
-  DOCKERFILE_NAMES,
   isCiConfigFile,
+  isDockerfileName,
   isMakefilePath,
   isShellScriptPath,
   JUSTFILE_NAMES,
@@ -79,7 +79,7 @@ const holdsCommands = (path: string): boolean =>
   isShellScriptPath(path) ||
   isMakefilePath(path) ||
   JUSTFILE_NAMES.has(baseName(path)) ||
-  DOCKERFILE_NAMES.has(baseName(path));
+  isDockerfileName(baseName(path));
 
 /** The scripts of a manifest text, by name, with where each command string starts. */
 function manifestScripts(text: string, readers: DocumentReaders) {
@@ -179,7 +179,7 @@ function textsOf(path: string, text: string, reading: CommandIndexReading): Plac
   if (JUSTFILE_NAMES.has(baseName(path))) {
     return placed(justfileRecipeTexts(text), folder);
   }
-  if (DOCKERFILE_NAMES.has(baseName(path))) {
+  if (isDockerfileName(baseName(path))) {
     return placed(dockerfileCommandTexts(text), undefined);
   }
   return [{ offset: 0, text, folder: "" }];
