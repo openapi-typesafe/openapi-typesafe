@@ -7,6 +7,7 @@ import type { Invocation } from "../shell-invocations/found-invocations.js";
 import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
 import { type FoldersAt, folderTimeline } from "./folder-timeline.js";
+import type { GluedSignatures } from "./glued-flags.js";
 import type { PriorShell } from "./prior-names.js";
 import type { SourceFolders } from "./source-paths.js";
 
@@ -46,6 +47,8 @@ export interface ProgramSite {
    * the run folder that adds a folder (direnv-path.ts); undefined for the runner's own PATH.
    */
   readonly startPath?: SearchPathChange | undefined;
+  /** The glued signatures of values computed so far, shared by the reads of one project. */
+  readonly signatures?: GluedSignatures | undefined;
 }
 
 /**

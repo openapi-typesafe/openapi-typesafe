@@ -6,7 +6,9 @@ import type { WordPart } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { callerArgumentsSteps, passedFlags, UNKNOWN_CALLERS } from "./caller-arguments.js";
 import { positionalSet } from "./positional-sets.js";
-import { callerRenames, functionCallers } from "./script-function-callers.js";
+import { callerRenames, definedAt, functionCallers } from "./script-function-callers.js";
+import type { CallerSite } from "./script-run-flags.js";
+import type { ScriptCallerSites } from "./shell-effects.js";
 
 /**
  * The callers of a body in the same script, as the InvocationFinder reads it: the commands that
@@ -59,11 +61,13 @@ function shellScriptCaller(inner: Invocation, invocations: readonly Invocation[]
 export function shellCallers(inner: Invocation, invocations: readonly Invocation[]): Caller[] {
   const { functionName } = inner;
   if (functionName !== undefined) {
-    return functionCallers(functionName, invocations).map(({ at, words }) => ({
-      at,
-      words: words.map((word) => word.value),
-      isComplete: true,
-    }));
+    return functionCallers(functionName, invocations, definedAt(inner)).sites.map(
+      ({ at, words }) => ({
+        at,
+        words: words.map((word) => word.value),
+        isComplete: true,
+      }),
+    );
   }
   return shellScriptCaller(inner, invocations);
 }
@@ -183,11 +187,8 @@ function positionals(invocation: Invocation, from: number, isUnseen: boolean): P
 export interface CallerScript {
   readonly invocations: readonly Invocation[];
   readonly locate: Locate;
-  /**
-   * The old flags that the runs of the script the project shows pass after its path (a
-   * package.json script, a recipe, a CI step: `sh gen.sh -it`); others may run it too.
-   */
-  readonly runFlags?: readonly string[] | undefined;
+  /** The places of the project that run the script or call its functions, where read. */
+  readonly sites?: ScriptCallerSites | undefined;
   /** The findings of each command: a renamed generator name takes its callers' flags along. */
   readonly findings?: ReadonlyMap<Invocation, readonly Finding[]>;
 }
@@ -205,15 +206,44 @@ function calledRenames(invocation: Invocation, script: CallerScript): Finding[] 
     return undefined;
   }
   const { invocations, locate } = script;
-  const callers = functionCallers(functionName, invocations);
-  return callers.length === 0 ? undefined : callerRenames(invocation, callers, invocations, locate);
+  const callers = functionCallers(functionName, invocations, definedAt(invocation));
+  return callers.sites.length === 0
+    ? undefined
+    : callerRenames(invocation, callers, invocations, locate);
+}
+
+/** The places outside the script that run its body: a call of its function, or a run of it. */
+function outerSites(invocation: Invocation, script: CallerScript): readonly CallerSite[] {
+  const { functionName } = invocation;
+  const { sites } = script;
+  if (sites === undefined) {
+    return [];
+  }
+  return functionName === undefined ? sites.runs() : sites.ofFunction(functionName);
+}
+
+/**
+ * The steps of a body whose callers are outside the script: one at each place the project shows
+ * (`package.json:3`) that passes old flags or words the tool does not see, naming the flags; with
+ * no such place, one at the generator, since anyone may run the script with any words.
+ */
+function outsideSteps(invocation: Invocation, program: number, script: CallerScript) {
+  const sites = outerSites(invocation, script);
+  const start = (invocation.words[program] as ShellWord).start;
+  if (sites.length > 0) {
+    return sites.flatMap(({ location, flags, isKnown }) =>
+      callerArgumentsSteps(start, { flags, isKnown }, () => location),
+    );
+  }
+  const isPassedOn = positionals(invocation, program + 1, true).length > 0;
+  return isPassedOn ? callerArgumentsSteps(start, UNKNOWN_CALLERS, script.locate) : [];
 }
 
 /** The old flags that the callers of the body of a generator invocation pass, as far as seen. */
 function callerFlags(invocation: Invocation, script: CallerScript): readonly string[] {
   const callers = shellCallers(invocation, script.invocations);
   return callers.length === 0
-    ? (script.runFlags ?? [])
+    ? outerSites(invocation, script).flatMap(({ flags }) => flags)
     : callers.flatMap(({ words }) => passedFlags(words).flags);
 }
 
@@ -242,12 +272,7 @@ function generatorSteps(invocation: Invocation, program: number, script: CallerS
       return callerArgumentsSteps(at, isSeen ? passed : UNKNOWN_CALLERS, locate);
     });
   }
-  // The callers of a script are not all in the project: anyone may run it with any words. The
-  // step names the old flags of the runs the project shows.
-  const start = (invocation.words[program] as ShellWord).start;
-  const isPassedOn = positionals(invocation, program + 1, true).length > 0;
-  const seen = { flags: script.runFlags ?? [], isKnown: false };
-  return isPassedOn ? callerArgumentsSteps(start, seen, locate) : [];
+  return outsideSteps(invocation, program, script);
 }
 
 /**

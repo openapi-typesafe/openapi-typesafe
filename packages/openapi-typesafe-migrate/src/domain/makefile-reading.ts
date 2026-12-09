@@ -6,13 +6,7 @@ import { ChainPrograms } from "./make-chain-programs.js";
 import { calledState } from "./make-chains.js";
 import { type CrossReads, crossReads, readFindings } from "./make-cross-reads.js";
 import { deepPasteFindings } from "./make-deep-pastes.js";
-import {
-  type FunctionCall,
-  functionCommands,
-  oldNameCalls,
-  type UnreadCall,
-  unreadCallFindings,
-} from "./make-expansions.js";
+import { type FunctionCall, functionCommands } from "./make-expansions.js";
 import { allLines, makeFile } from "./make-file-lines.js";
 import type { MakefileSource } from "./make-includes.js";
 import type { MakeAssignment } from "./make-lines.js";
@@ -28,6 +22,7 @@ import { type UnpastedReference, valuePaster } from "./make-scripts/paste-choice
 import { scriptCommands } from "./make-scripts/recipe-places.js";
 import { uncertainFindings } from "./make-scripts/uncertain-scripts.js";
 import type { SourceRead } from "./make-source-reads.js";
+import { oldNameCalls, type UnreadCall, unreadCallFindings } from "./make-unread-calls.js";
 import { useReadings } from "./make-use-words.js";
 import { makeValues, replacesCommandLine } from "./make-values.js";
 import {

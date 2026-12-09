@@ -119,3 +119,20 @@ export function gluedSignature(value: string): string {
   const text = value.replace(QUOTES_RE, "");
   return FLAG_READERS.map(({ automaton }) => transitions(automaton, text).join(",")).join(";");
 }
+
+/**
+ * The glued signatures of the values one reader of a project has seen, each computed once: the
+ * files of a cycle of sources are read several times, with the same value texts each time.
+ */
+export class GluedSignatures {
+  private readonly known = new Map<string, string>();
+
+  of(value: string): string {
+    let signature = this.known.get(value);
+    if (signature === undefined) {
+      signature = gluedSignature(value);
+      this.known.set(value, signature);
+    }
+    return signature;
+  }
+}

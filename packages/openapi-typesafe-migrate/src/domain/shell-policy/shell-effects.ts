@@ -6,14 +6,15 @@ import type { FoundInvocations, Invocation } from "../shell-invocations/found-in
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import { type FoldersAt, folderTimeline } from "./folder-timeline.js";
 import { callerEvents, type FunctionCallers } from "./function-caller-events.js";
+import { LayeredEffect } from "./layered-effect.js";
 import {
   type EffectNames,
   effectMap,
-  LayeredEffect,
   type LeftName,
   PriorNames,
   type PriorShell,
 } from "./prior-names.js";
+import type { CallerSite } from "./script-run-flags.js";
 import type { ProgramFolders, ProgramSite, SearchPathChange } from "./search-path.js";
 import { changesFolder, isSourceCommand, type SourceFolders } from "./source-paths.js";
 import { sourceTarget } from "./source-targets.js";
@@ -59,6 +60,12 @@ export interface SourceFiles {
 }
 
 /** Where a script runs: the project's sourced files, and the folders it may run from. */
+/** The places of the project that run a script, and that call a function of it by name. */
+export interface ScriptCallerSites {
+  readonly runs: () => readonly CallerSite[];
+  readonly ofFunction: (name: string) => readonly CallerSite[];
+}
+
 export interface SourceSite extends SourceFolders {
   readonly scripts: SourceFiles;
   /** The project's files the shell may run for the generator's name (search-path.ts). */
@@ -69,12 +76,8 @@ export interface SourceSite extends SourceFolders {
   readonly callers?: FunctionCallers;
   /** Whether a file that sources the script, up its chain, or a CI file that does, uses a name. */
   readonly isUsedBySourcers?: (name: string) => boolean;
-  /**
-   * The old flags that the runs of the script the project shows pass after its path
-   * (`sh gen.sh -it` in a package.json script, a recipe or a CI step): shell-callers.ts names
-   * them in the step of a `$1` or `"$@"` the generator reads.
-   */
-  readonly runFlags?: readonly string[];
+  /** The places of the project that run the script or call its functions (script-run-flags.ts). */
+  readonly callerSites?: ScriptCallerSites;
 }
 
 /**

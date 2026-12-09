@@ -1149,7 +1149,8 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   every read of that value makes the same edit; else each read keeps it and gets a step
   (`shared-value`), so `--immutable` never reaches another program through a shared value.
   `$(if COND,…)` whose condition is plain text gives the argument make picks, and only `if` is
-  decided so: `or`, `and` and `strip` still give each argument or nothing.
+  decided so: `or` and `and` still give each argument or nothing (`strip` gives its argument
+  since the seventeenth review).
 - **Callers and parameters (sixteenth review):** a function has parameters of its own: its
   `set --` and `shift` decide its `"$@"` (`positional-sets.ts`). A function's callers in the
   script (also through `f() { g "$@"; }`) that give it only literal words, where each function of
@@ -1170,17 +1171,71 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   worklist to its fixed point (`sourced-cycles.ts`): a file is read again only when a file it
   sources changes, and a file whose summary changes more times than the cycle has files makes
   the cycle open (a step); `MAX_CYCLE_ROUNDS` is gone. A file that returns and sources another is
-  read without layers, so a `return` guard no longer opens a cycle. Three caps stay, each only a
-  step: `MAX_VALUE_CHOICES` (64 texts of one make value) and `MAX_CHOICE_DEPTH` (16 nested
-  function calls) make the value open, and `MAX_CALL_DEPTH` (16 nested `$(call …)`) reports the
-  call unread. No exact form exists for them: the choices of a value grow as the product of its
-  calls, so a bound is the only way to keep the read linear; past it nothing is renamed.
+  read without layers, so a `return` guard no longer opens a cycle. The three caps on make
+  values and calls that stayed then are gone since the seventeenth review (below).
 - **Work (sixteenth review):** a make step or a turbo step of a workflow reads the Makefile's
   parse and target map once per file, and the recipes reached from a target once per (file,
   target), by a walk with a memo per target; turbo tasks are memoized per (`turbo.json`, task).
   Growth cases cover many make steps, many default goals and long turbo dependencies.
 - **Reports (sixteenth review):** the Skipped text no longer says "flags kept" where flags were
   renamed.
+- **Callers as a graph (seventeenth review):** the callers of a function are found by one pass
+  over the call graph of the script (`script-function-callers.ts`): the calls are indexed by
+  the name they call once, each function is walked once with a memo and a visited set on an
+  explicit stack, so a chain of 3,000 functions does not overflow and a chain where each
+  function calls the one before twice (`f1() { f0 "$@"; f0 "$@"; }`) is linear, not exponential.
+  A recursive call (`f -it` inside `f`) is a caller, and a call written before the definition
+  at top level runs nothing. Where a caller script is visible (a package.json script, a recipe,
+  a CI step, a script that sources the function's file), the step of the generator's `"$@"` is
+  given at the caller's own `path:line` with the flags it passes (`script-run-flags.ts`
+  `callerSitesIn`); only where no caller is visible does the step stay at the generator, and
+  only then does it say the callers are not seen. A package.json script may get more words from
+  its runner (`npm run a -- -it`), so its site is never known.
+- **Sourced programs in CI and under a condition (seventeenth review):** a CI step that sources
+  a file (`. ./lib.sh` in a `run:` block) reads the file's program at the use, as a script does
+  (`ciSiteOf`), and a source under a condition (`[ -n "$X" ] && . ./lib.sh`) is a layer that may
+  not run: the use is decided over every reading, the value before and the sourced one, so a
+  step names the flags when one of them is another program. Each summary of a sourced file is a
+  delta over the summary of the file it sources (`layered-effect.ts`, iterative), keyed by a
+  hash of its names (`effect-hashes.ts`), so a ring of sourced files compares versions, not JSON,
+  and is linear.
+- **Command-line values of make (seventeenth review):** `make gen V0='npx other'` in a CI step,
+  a script or a package.json script gives the Makefile's `V0` another reading
+  (`make-command-line-overrides.ts`, `make-command-line-callers.ts`): a use that reaches it gets
+  a step, and its flags are not renamed.
+- **Words of a value (seventeenth review):** `CMD="cd . && npx openapi-typescript"` holds the
+  word `&&`, not an operator: `$CMD a.yaml -it` runs `cd` with the words after it, so the value
+  is not renamed and the use gets a step (`held-commands.ts`, `valueDefinition`); only a value
+  that `eval` or `sh -c` runs is read as code.
+- **Exact forms for the last caps (seventeenth review):** `MAX_CALL_DEPTH`, `MAX_VALUE_CHOICES`
+  and `MAX_CHOICE_DEPTH` are gone. The calls of a make text are parsed once (its closes) and the
+  tree is walked with an explicit stack (`make-expansions.ts`, `make-unread-calls.ts`). The words
+  of a value with choices (`$(if …)`, `$(or …)`, `$(and …)`, `$(strip …)`) are read as a DAG of
+  segments (`make-value-choices.ts` `valueWords`): each segment once, each choice the union of
+  its options, so the work is the length of the value, not the product of its choices. A word
+  is known only where it lies in one segment on every path; where text glues across a choice
+  (`-$(if $(X),it,)`) the words differ by path, so the value is open and its use gets a step.
+  `$(strip …)` gives its one argument for certain, its blanks made one. A nested call whose
+  arguments are read on their own is held as one stand-in character in the scripts that hold
+  it (`short-holes.ts`, `EmbeddedScriptBuilder.writeHole`), each word given its text back after
+  the read; an argument that is one such call is not read again as a line of one word. A
+  `$(strip …)` of a name is expanded on an explicit stack (`strippedText`). A nest of any depth
+  is read in linear work; the growth case of nested calls guards it.
+- **Make prerequisites (seventeenth review):** the dependents of each target are indexed once
+  (`make-rules.ts` `dependentsIndex`) and read only for a name some target assignment sets, so a
+  chain of 2,000 rules is read in 1 s (29 s at 1,000 before). The step of a value set for a
+  target says that the value also holds in the recipes of its prerequisites.
+- **Official actions (seventeenth review):** an action named by a commit SHA may be an imposter
+  commit of a fork, so only a tag or a branch of an official owner reads the table; a SHA or a
+  missing ref opens every name. The conditional writes (`GOROOT` of old Go, `NODE_AUTH_TOKEN`
+  with `registry-url`, `LD_LIBRARY_PATH` on Linux) are read from the sources linked per entry and
+  are names the action may write, which open the value they hold.
+- **Gates (seventeenth review):** the reviewer's mixed-rename check (each case run before and
+  after the migration: scripts by their shells, Makefiles by GNU make, package.json scripts by
+  bash, with stubs for npx and the generators) is a permanent gate on every case set; it finds
+  no use whose program and flags differ without a step. Growth cases cover chains, diamonds and
+  fans of shell functions, rings of sourced files (also with `return`), chains of make
+  prerequisites and nests of make calls.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

@@ -5,13 +5,13 @@ import {
   parentOf,
 } from "../shell-invocations/command-scopes.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
+import { type EndLayer, layerOf } from "./end-layers.js";
 import {
   functionDefinitions,
   nearestScope,
   type ResolvedEvent,
   resolvedEvents,
 } from "./function-effects.js";
-import type { EffectNames } from "./prior-names.js";
 import {
   eventsOfName,
   fromEnvironment,
@@ -277,17 +277,14 @@ export const SCRIPT_END = Number.MAX_SAFE_INTEGER;
 export interface EndReach {
   readonly names: Iterable<string>;
   readonly reach: ReachingSets;
-  /**
-   * The one file the script sources, on every path in its own shell, where it sources no other
-   * and reads no other effect: `names` are then the script's own only (prior-names.ts).
-   */
-  readonly layer?: EffectNames | undefined;
+  /** The one file the script sources in its own shell (`layerOf`): `names` are its own only. */
+  readonly layer?: EndLayer | undefined;
 }
 
 const NOTHING_SET: EndReach = { names: [], reach: () => [] };
 
 /** The names that the events of a script may set; its sourced files' too, but for `layer`. */
-function namesOf(events: readonly ResolvedEvent[], layer?: EffectNames): Set<string> {
+function namesOf(events: readonly ResolvedEvent[], layer?: EndLayer): Set<string> {
   const names = new Set<string>();
   const effects = new Set<SourcedEffect>();
   for (const event of events) {
@@ -309,14 +306,13 @@ function namesOf(events: readonly ResolvedEvent[], layer?: EffectNames): Set<str
  * The names of a script and where its sets reach, as variableReach reads a use, and at
  * SCRIPT_END in its own shell (OUTSIDE_VALUE for the value before the script, undefined where
  * the run gives it); undefined when code the tool does not read runs in the script and may set
- * any name. A script read at more ends than its own (a `return` of a sourced file) is not
- * `isLayered`: the names of a file it sources hold only at its end, so it leaves them as names
- * of its own.
+ * any name. A script read at more ends than its own (a `return` of a sourced file, not
+ * `isAtEnd`) leaves the names of a file it sources partial: they hold at its end only.
  */
 export function endReach(
   read: ReachRead,
   sourced: SourceReading,
-  isLayered = true,
+  isAtEnd = true,
 ): EndReach | undefined {
   const { events, calls } = scriptEvents(read, sourced);
   const [first] = read.invocations;
@@ -330,14 +326,8 @@ export function endReach(
   const scopes = wordScopes(read.invocations, read.holeScopes);
   const scopeAt = (offset: number) => (offset === SCRIPT_END ? root : scopes(offset));
   const reach = new VariableReach(events, scopeAt, { own: calls, sourced });
-  const layer = isLayered ? layerOf(events, root) : undefined;
+  const found = layerOf(events, root);
+  const layer = isAtEnd || found === undefined ? found : { ...found, isConditional: true };
   const names = namesOf(events, layer);
   return { names, reach: (name, offset) => reach.reach(name, offset), layer };
-}
-
-/** The one file a script sources on every path of its own shell, where it reads no other. */
-function layerOf(events: readonly ResolvedEvent[], root: CommandScope): EffectNames | undefined {
-  const [only, ...others] = events.filter((event) => event.kind === "sourced");
-  const isLayer = only !== undefined && others.length === 0 && only.isSure;
-  return isLayer && only.scope === root ? only.effect.left : undefined;
 }

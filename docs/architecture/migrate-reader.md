@@ -673,10 +673,19 @@ in linear work, by one of these, each with a growth case:
 - **CI steps that run make or turbo.** The parse and target map of a Makefile are read once
   per file, the recipes a target reaches once per (file, target), and turbo tasks once per
   (`turbo.json`, task).
+- **Graphs.** The callers of a function are one pass over the indexed call graph with a memo
+  and a visited set (`script-function-callers.ts`); a sourced file's summary is a delta over the
+  file it sources, compared by hash (`layered-effect.ts`, `effect-hashes.ts`); the dependents of
+  make targets are indexed once (`dependentsIndex`).
+- **Make calls and choices.** The calls of a make text are parsed once and walked on an
+  explicit stack (`make-expansions.ts`); the words of a value with choices are a DAG of segments
+  (`valueWords`), so the work is the value's length, not the product of its choices; a word
+  glued across a choice opens the value. A nested call read on its own is one stand-in
+  character in the scripts that hold it (`short-holes.ts`).
 
-The bounds that stay limit the nesting of written syntax (scripts in words, eval text, make
-calls, the size of one paste) and the texts of one make value (64 choices, 16 calls deep:
-they grow as the product of its calls), and each gives a step past it.
+The bounds that stay limit the nesting of written syntax (scripts in words, eval text, the size
+of one paste), and each gives a step past it. Make calls and the choices of a make value have no
+bound since the seventeenth review.
 
 ### One decision per use, across files and readings (sixteenth review)
 
@@ -691,7 +700,14 @@ A rename is decided where the program and its flags meet, whichever file holds e
   the visible callers of a function pass literally are renamed at the callers with the
   generator's name (`script-function-callers.ts`); any other `$1` or `"$@"` gets a step that
   names the old flags seen, also those of the project's runs of a script
-  (`script-run-callers.ts`). A file the project does not
+  (`script-run-callers.ts`). Since the seventeenth review a recursive call is a caller, and
+  the step is given at each visible caller's own line with the flags it passes; only with no
+  visible caller does it stay at the generator.
+- **Seventeenth review.** A CI step that sources a file reads its program at the use, and a
+  source under a condition is a reading that may not run, so the use is decided over both.
+  `make goal NAME=…` in CI, a script or a package.json script is another reading of `NAME` in
+  the Makefile. `&&` inside a variable's value is a word of the value, not an operator. A file
+  the project does not
 list that a reader needs but that is larger than the tool reads is unknown to the reader and
 named among the skipped paths of the report (`unlisted-reads.ts`): no file is left out
 without a word.

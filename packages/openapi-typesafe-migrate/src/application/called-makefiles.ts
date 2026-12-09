@@ -8,6 +8,7 @@ import {
   withIncludedFiles,
 } from "../domain/make-includes.js";
 import { commandLineReplacements } from "../domain/makefile-reading.js";
+import { outsideCommandLineNames } from "./make-command-line-callers.js";
 import {
   isPending,
   isUnknown,
@@ -226,7 +227,9 @@ function laterJoinedSources(context: ReadContext) {
   };
 }
 
-const NO_NAMES: ReadonlySet<string> = new Set();
+/** The names a Makefile's sub-make callers set, with those its other callers set. */
+const withOutside = (own: ReadonlySet<string> | undefined, outside: ReadonlySet<string>) =>
+  own === undefined ? outside : new Set([...own, ...outside]);
 
 /** A Makefile with its joined source, or nothing when it was not read. */
 function sourceEntry(path: string, sourceOf: (path: string) => MakefileSource | undefined) {
@@ -248,6 +251,7 @@ export async function planCalledMakefiles(
   }
   const { reached, ignored, included, unreadIncludes } = await readMakefiles(paths, context);
   const readers = readersByFile(reached, included);
+  const outside = await outsideCommandLineNames(reached.size > 0, context);
   const joinedSource = laterJoinedSources(context);
   const callNames = commandLineNamesByFile(
     [...reached.keys()].flatMap((path) => sourceEntry(path, joinedSource)),
@@ -255,7 +259,7 @@ export async function planCalledMakefiles(
   );
   return {
     replacedNames: replacedNamesOf(joinedSource),
-    commandLineNames: (path) => callNames.get(path) ?? NO_NAMES,
+    commandLineNames: (path) => withOutside(callNames.get(path), outside),
     includedText: (path) => context.texts.get(path),
     folderEntries: (folder) => context.folders.get(folder),
     isListed: (one) => context.project.has(one),

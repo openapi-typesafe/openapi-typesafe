@@ -143,6 +143,7 @@ function sharedValueFindings(
     return valueReads(value, contextOf(value)).map((read, index) => ({
       ...read,
       programs: shells.programs,
+      sourced: shells.sourced,
       // Only the value runs in the job's shell; the literals of its expressions are texts apart.
       ...(prior === undefined || index > 0 ? {} : { prior }),
       ...fileSystemOf(value.place),

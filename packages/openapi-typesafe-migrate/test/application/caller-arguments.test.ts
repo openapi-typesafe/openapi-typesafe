@@ -347,25 +347,34 @@ const manifestWith = (script: string) =>
 
 // Review of the simplification, round 14: the steps of `$1` and `"$@"` name the old flags.
 describe.skipIf(BASH5 === undefined)("the old flags a script's step names", () => {
+  // Review of the simplification, round 15: the step is at the place that passes the flag.
   it.each([
-    ["a package.json script", { "package.json": manifestWith("sh gen.sh a.yaml -it") }],
-    ["a recipe", { Makefile: "gen:\n\tsh gen.sh a.yaml -it\n" }],
+    [
+      "a package.json script",
+      { "package.json": manifestWith("sh gen.sh a.yaml -it") },
+      "package.json:1",
+    ],
+    ["a recipe", { Makefile: "gen:\n\tsh gen.sh a.yaml -it\n" }, "Makefile:2"],
     [
       "a CI step",
       {
         ".github/workflows/a.yml":
           "on: push\njobs:\n  a:\n    steps:\n      - run: sh gen.sh -it\n",
       },
+      ".github/workflows/a.yml:5",
     ],
-  ])('migrateProject names the -it that %s passes to the script\'s "$@"', async (_, runs) => {
-    const text = 'npx openapi-typescript "$@"\n';
+  ])(
+    'migrateProject names the -it that %s passes to the script\'s "$@" there',
+    async (_, runs, at) => {
+      const text = 'npx openapi-typescript "$@"\n';
 
-    const migrated = await migratedMakefile({ "gen.sh": text, ...runs }, {});
+      const migrated = await migratedMakefile({ "gen.sh": text, ...runs }, {});
 
-    expect(callerSteps(migrated.allSteps)).toEqual([
-      expect.objectContaining({ location: "gen.sh:1", flags: ["-it"] }),
-    ]);
-  });
+      expect(callerSteps(migrated.allSteps)).toEqual([
+        expect.objectContaining({ location: at, flags: ["-it"] }),
+      ]);
+    },
+  );
 
   it.each([
     ['a function\'s "set --"', 'f() { set -- a.yaml -it; npx openapi-typescript "$@"; }\nf\n'],

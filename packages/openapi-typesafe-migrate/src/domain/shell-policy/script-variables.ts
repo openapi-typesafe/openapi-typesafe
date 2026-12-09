@@ -82,7 +82,7 @@ export interface TextVariablesContext {
   readonly variables?: FileVariables;
   readonly filled?: FileVariables | undefined;
   readonly holes?: readonly Span[];
-  readonly sourced?: SourceSite;
+  readonly sourced?: SourceSite | undefined;
   readonly prior?: PriorShell;
 }
 

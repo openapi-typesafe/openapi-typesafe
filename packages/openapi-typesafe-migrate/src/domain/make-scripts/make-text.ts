@@ -110,8 +110,14 @@ export function rangesMakeText(make: MakeText, ranges: readonly Span[]): MakeTex
  * Appends `range` of a make text to `builder` as make gives it to the shell: each `$$` is one
  * `$` that the Source writes in two characters, and each reference is copied with its hole.
  * The builder must hold the holes of `make` (`new EmbeddedScriptBuilder(text, …, make.holes)`).
+ * A hole that `isShort` is written as one stand-in character (`writeHole`).
  */
-export function appendMakeText(builder: EmbeddedScriptBuilder, make: MakeText, range: Span): void {
+export function appendMakeText(
+  builder: EmbeddedScriptBuilder,
+  make: MakeText,
+  range: Span,
+  isShort: (hole: SourceHole) => boolean = () => false,
+): void {
   const { text, holeAt } = make;
   let at = range.start;
   while (at < range.end) {
@@ -122,7 +128,10 @@ export function appendMakeText(builder: EmbeddedScriptBuilder, make: MakeText, r
     }
     builder.copy(at, dollar);
     const hole = holeAt.get(dollar);
-    if (hole !== undefined && hole.span.end <= range.end) {
+    if (hole !== undefined && hole.span.end <= range.end && isShort(hole)) {
+      builder.writeHole(hole);
+      at = hole.span.end;
+    } else if (hole !== undefined && hole.span.end <= range.end) {
       builder.copy(dollar, hole.span.end);
       at = hole.span.end;
     } else if (text[dollar + 1] === DOLLAR && dollar + 2 <= range.end) {

@@ -197,7 +197,7 @@ export interface ScriptContext extends InvocationReads {
   /** Whether the shell expands brace lists; bash, which expands them, by default. */
   readonly isBraceShell?: boolean;
   /** The project files the text may source, and its folders; none are read without it. */
-  readonly sourced?: SourceSite;
+  readonly sourced?: SourceSite | undefined;
   /** What the earlier texts of the text's shell leave at its start (the items of a CI job). */
   readonly prior?: PriorShell;
   /** The project's files the shell may run for the generator's name (search-path.ts). */
@@ -236,10 +236,10 @@ function commandFindings(read: ReadCommands, locate: Locate, context: ScriptCont
         : otherWordFindings(invocation, flags, locate),
     ]),
   );
-  const runFlags = context.sourced?.runFlags;
+  const sites = context.sourced?.callerSites;
   return [
     ...aliasFindings(invocations, runsGenerator, locate),
-    ...callerFindings({ invocations, locate, runFlags, findings: own }, generatorIndex),
+    ...callerFindings({ invocations, locate, sites, findings: own }, generatorIndex),
     ...[...own.values()].flat(),
     ...appended,
   ];

@@ -128,6 +128,7 @@ const yamlCommandsStep =
             ...envFilesOf(yamlReach, path),
             programs: sourcedScripts.programs,
             stepFiles: sourcedScripts.stepFiles,
+            sourced: isCiFile ? sourcedScripts.ciSiteOf?.(path) : undefined,
             ...composeReadingOf(yamlReach, path),
           }),
         )(text, read);

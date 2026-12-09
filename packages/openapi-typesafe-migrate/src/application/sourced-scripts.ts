@@ -1,5 +1,4 @@
 import type { StepFiles } from "../domain/ci-step-files.js";
-import { namesOriginalPackage } from "../domain/package-names.js";
 import type { ProgramFolders } from "../domain/shell-policy/search-path.js";
 import { runFolders } from "../domain/shell-policy/source-paths.js";
 import { definesFunction } from "../domain/shell-policy/sourced-functions.js";
@@ -15,10 +14,19 @@ import {
   readEnvrcLoads,
 } from "./direnv-start-paths.js";
 import { isPending, isUnknown, type ReadContext, readRound } from "./makefile-read-context.js";
+import { namingSourcersOf } from "./naming-sourcers.js";
 import { isShellScriptPath } from "./project-file-names.js";
-import { type RunCallerFiles, scriptRunFlags } from "./script-run-callers.js";
+
+/** The folder a CI command runs in: the project's root. */
+const PROJECT_ROOT = "";
+
+import { type RunCallerFiles, scriptCallerSites } from "./script-run-callers.js";
 import { type SegmentIndex, segmentIndex } from "./segment-index.js";
-import { type SourcingGraph, sourcedFunctionCallers } from "./sourced-function-callers.js";
+import {
+  type SourcingGraph,
+  sourcedFunctionCallers,
+  withCallers,
+} from "./sourced-function-callers.js";
 import { SourcedLevels, type SourcingFile } from "./sourced-levels.js";
 import { sourcerExpansions } from "./sourcer-expansions.js";
 import type { CiCallers } from "./yaml-callers-reach.js";
@@ -38,6 +46,8 @@ export interface ProjectSourcedScripts {
    * undefined where no sourced file is read.
    */
   siteOf(path: string): SourceSite | undefined;
+  /** Where the shell of a CI file's commands runs: the project's root, with the same files. */
+  ciSiteOf?(path: string): SourceSite | undefined;
   /** The listed files that a script sources. */
   readonly sourcedFiles: ReadonlySet<string>;
   /** The project's files the shell may run for the generator's name; unknown without. */
@@ -112,26 +122,6 @@ async function readSourcedFiles(
   return sourced;
 }
 
-/**
- * The scripts that source, up their chains of sources, a file that names an old package (above):
- * one walk up from the naming files, each script once.
- */
-function namingSourcersOf(levels: SourcedLevels, texts: ReadonlyMap<string, string>) {
-  const found = new Set<string>();
-  const named = [...levels.sourcers.keys()].filter((path) =>
-    namesOriginalPackage(texts.get(path) ?? ""),
-  );
-  for (let path = named.pop(); path !== undefined; path = named.pop()) {
-    for (const sourcer of levels.sourcers.get(path) ?? []) {
-      if (!found.has(sourcer)) {
-        found.add(sourcer);
-        named.push(sourcer);
-      }
-    }
-  }
-  return found;
-}
-
 /** Who sources each file: the scripts of its level, and the CI files that source it. */
 const zeroSources = (levels: SourcedLevels, ciFiles: ReadonlyMap<string, string[]>) => ({
   sourcersOf: (path: string) => levels.sourcers.get(path),
@@ -162,23 +152,21 @@ export async function planSourcedScripts(
   await readEnvrcLoads(context, readPaths);
   const startPathIn = envrcStartPathIn(context, programs, (path) => readOf(path, context));
   const startPathOf = envrcStartPaths(startPathIn);
-  const runFlagsOf = await scriptRunFlags(scripts, runCallerFiles(context));
+  const callerSitesOf = await scriptCallerSites(scripts, runCallerFiles(context));
   const plainSite = (path: string) => ({
     ...{ scripts: shared, folders: runFolders(path), zeroFolders: zeroOf(path), programs },
     isUsedBySourcers: (name: string) => isExpanded(path, name),
-    runFlags: runFlagsOf(path),
+    callerSites: callerSitesOf(path),
     ...startPathOf(path),
   });
   const withCi = new Set([...sourcedFiles, ...ciFiles.keys()]);
   const graph = await sourcingGraph(withCi, levels, context, ciCallers);
   const callers = sourcedFunctionCallers(withCi, graph, plainSite);
   return {
-    siteOf: (path) => {
-      const known = callers.get(path);
-      return known === undefined ? plainSite(path) : { ...plainSite(path), callers: known };
-    },
+    ciSiteOf: (path) => ({ ...plainSite(path), folders: [PROJECT_ROOT] }),
+    siteOf: (path) => withCallers(plainSite(path), callers.get(path)),
     sourcedFiles,
-    namingSourcers: namingSourcersOf(levels, context.texts),
+    namingSourcers: namingSourcersOf(levels.sourcers, ciFiles, context.texts),
     programs,
     userPrograms: { ...programs, startPathIn },
     readScript: (path) => (isShellScriptPath(path) ? readOf(path, context) : undefined),

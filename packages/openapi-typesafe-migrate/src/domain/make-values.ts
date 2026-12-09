@@ -201,12 +201,18 @@ function targetValues(file: MakeFile, read: ReadFile, final: (name: string) => M
   });
   const inTarget: TargetValues = (target, name) => {
     const ofName = byName.get(name);
-    const candidates = (one: string) => ofName?.candidates(one) ?? [];
+    if (ofName === undefined) {
+      // No assignment for some targets sets the name: its value is the file's in every recipe,
+      // so the targets that need this one are not looked up.
+      return uniqueChains(appliedAll(final(name), [], read.endings));
+    }
+    const candidates = (one: string) => ofName.candidates(one);
     const own = assignmentsFor(candidates(target), target, false);
-    const inherited = [...file.targets.dependents(target)].map((dependent) => [
-      ...assignmentsFor(candidates(dependent), dependent, true),
-      ...own,
-    ]);
+    // A dependent with no assignment of its own for the name gives what `own` gives.
+    const inherited = [...file.targets.dependents(target)].flatMap((dependent) => {
+      const its = assignmentsFor(candidates(dependent), dependent, true);
+      return its.length === 0 ? [] : [[...its, ...own]];
+    });
     return uniqueChains(
       [own, ...inherited].flatMap((list) => appliedAll(final(name), list, read.endings)),
     );

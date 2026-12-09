@@ -15,7 +15,7 @@ import {
   liveKeys,
 } from "./data-flow.js";
 import { type DataUses, emptyUses, unsafeKeys, unsafeVariables } from "./data-safety.js";
-import { literalWords } from "./literal-words.js";
+import { heldCommands } from "./held-commands.js";
 import type { ScriptSink } from "./nested-scripts.js";
 import type { Written } from "./producer-texts.js";
 import type { ScriptSpan, ScriptText } from "./script-text.js";
@@ -282,13 +282,9 @@ export function foundInvocations(found: Found): FoundInvocations {
   const modelled = allData(found, data.runKeys, isInRunHole).flatMap((text) =>
     text.kind === "text" ? [text] : [],
   );
-  // A command held by variables is read as code only where each of them may run (ADR-048).
   const isRead = (name: string): boolean => running.evaluated.has(name) || data.variables.has(name);
-  const invocations = found.invocations.map((invocation) =>
-    (invocation.heldBy ?? []).every(isRead)
-      ? invocation
-      : { ...invocation, lexed: literalWords(invocation.lexed) },
-  );
+  const isEvaluated = (name: string): boolean => running.evaluated.has(name);
+  const invocations = heldCommands(found.invocations, { isRead, isEvaluated });
   return {
     invocations,
     unread: found.unread,

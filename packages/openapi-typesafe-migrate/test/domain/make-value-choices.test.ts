@@ -1,29 +1,30 @@
 import { describe, expect, it } from "vitest";
-import { valueChoices } from "../../src/domain/make-value-choices.js";
+import { valueWords } from "../../src/domain/make-value-choices.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 
 /** A call of a make function, written with the `$(` the source code would read as its own. */
 const call = (body: string): string => ["$(", body, ")"].join("");
 
-describe("valueChoices", () => {
-  it("valueChoices gives each argument of an if with a computed condition, or nothing", () => {
-    expect(valueChoices(call(`if ${call("CI")},-it,--alphabetize`))).toEqual([
-      "",
-      "-it",
-      "--alphabetize",
-    ]);
+/** Each segment as it is written. */
+const asWritten = (segment: string): string => segment;
+
+describe("valueWords", () => {
+  it("valueWords gives each argument of an if with a computed condition", () => {
+    expect(valueWords(call(`if ${call("CI")},-it,--alphabetize`), asWritten)).toBe(
+      "-it --alphabetize",
+    );
   });
 
-  it("valueChoices gives the third argument of an if whose condition is empty", () => {
-    expect(valueChoices(call("if ,-it,--alphabetize"))).toEqual(["--alphabetize"]);
+  it("valueWords gives the third argument of an if whose condition is empty", () => {
+    expect(valueWords(call("if ,-it,--alphabetize"), asWritten)).toBe("--alphabetize");
   });
 
-  it("valueChoices gives the second argument of an if whose condition is plain text", () => {
-    expect(valueChoices(`x ${call("if yes,-it,--alphabetize")}`)).toEqual(["x -it"]);
+  it("valueWords gives the second argument of an if whose condition is plain text", () => {
+    expect(valueWords(`x ${call("if yes,-it,--alphabetize")}`, asWritten)).toBe("x -it");
   });
 
-  it("valueChoices gives nothing for an if whose condition is blank and has no third", () => {
-    expect(valueChoices(call("if  ,-it"))).toEqual([""]);
+  it("valueWords gives nothing for an if whose condition is blank and has no third", () => {
+    expect(valueWords(call("if  ,-it"), asWritten)).toBe("");
   });
 
   // Regression of round 14: only an if is decided; an or, an and and a strip gave no value.
@@ -31,8 +32,34 @@ describe("valueChoices", () => {
     ["or", call(`or ${call("X")},-it`)],
     ["and", call("and x,-it")],
     ["strip", call("strip  -it  ")],
-  ])("valueChoices gives the old flag among the values of an %s", (_, text) => {
-    expect(valueChoices(text)?.some((value) => value.includes("-it"))).toBe(true);
+  ])("valueWords gives the old flag among the words of an %s", (_, text) => {
+    expect(valueWords(text, asWritten)?.split(" ")).toContain("-it");
+  });
+
+  // Review of the simplification, round 15: a word glued across a choice differs by the path.
+  it("valueWords knows no words where text glues to a choice", () => {
+    expect(valueWords(`-${call(`if ${call("X")},it,`)}`, asWritten)).toBeUndefined();
+  });
+
+  it("valueWords knows no words where a choice that may give nothing glues its neighbours", () => {
+    expect(valueWords(`-i${call(`if ${call("X")}, x ,`)}t`, asWritten)).toBeUndefined();
+  });
+
+  it("valueWords reads a value of many choices in the time of its length", () => {
+    const text = Array.from({ length: 4000 }, () => ` ${call(`if ${call("X")},a,b`)}`).join("");
+
+    expect(valueWords(text, asWritten)).toBe("a b");
+  });
+
+  it("valueWords reads choices nested thousands deep", () => {
+    const depth = 5000;
+    const text = `${"$(if $(X),a ".repeat(depth)}b${")".repeat(depth)}`;
+
+    expect(valueWords(text, asWritten)).toBe("a b");
+  });
+
+  it("valueWords knows no words where a segment is not known", () => {
+    expect(valueWords(`a ${call("FLAGS")}`, () => undefined)).toBeUndefined();
   });
 });
 

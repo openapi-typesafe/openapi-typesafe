@@ -138,7 +138,8 @@ export interface RecipePrefixState {
  * - `deep-paste`: a value of shell syntax past the bounds of one use (paste-choices.ts): it
  *   nests too deep, pastes itself, or makes the line too long; the line is read with the
  *   reference as one word.
- * - `conditional-value`: a value of shell syntax whose conditional branches disagree here.
+ * - `conditional-value`: a value of shell syntax whose alternatives disagree here: the branches
+ *   of a conditional, or the values of the targets make builds the recipe for.
  * - `shared-value`: value text that recipes read with different programs (target values).
  */
 export type UncertainCause =

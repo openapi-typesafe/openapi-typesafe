@@ -1,6 +1,7 @@
 import type { MakeAlternatives } from "./make-chains.js";
 import { referenceEnd, withContinuationsAsBlanks } from "./make-line-text.js";
 import type { MakeAssignment } from "./make-lines.js";
+import { referenceCloses } from "./make-reference-closes.js";
 import { type MakeFile, makeValues } from "./make-values.js";
 
 /**
@@ -23,11 +24,22 @@ const SIMPLE_OPERATORS: ReadonlySet<string> = new Set([":=", "::="]);
 const RECURSIVE_OPERATORS: ReadonlySet<string> = new Set(["=", "?=", "+="]);
 const BLANK = " ";
 const LEADING_BLANKS_RE = /^[ \t]+/;
+/**
+ * The name of a function and the blank after it, where a reference's name starts; not `strip`,
+ * whose call of a name a reader of names reads (make-value-ranges.ts).
+ */
+const FUNCTION_HEAD_RE = /(?!strip[ \t])[a-z]+(?:-[a-z]+)*[ \t]/y;
 
 /** The name that the reference starting at `start` reads, and where it ends, or undefined. */
 function referenceAt(text: string, start: number): { name: string; end: number } | undefined {
   const open = text[start + 1] ?? "";
   const close = CLOSING[open];
+  FUNCTION_HEAD_RE.lastIndex = start + 2;
+  if (close !== undefined && FUNCTION_HEAD_RE.test(text)) {
+    // A function call (`$(if …)`): a name has no blank, so it names no variable, and its end
+    // is not looked for (a nest of calls would be scanned once per level).
+    return undefined;
+  }
   const end = referenceEnd(text, start, text.length);
   if (close !== undefined && text[end - 1] !== close) {
     return undefined;
@@ -59,6 +71,104 @@ export function expandedText(text: string, textOfName: ValueText): string | unde
   }
   parts.push(text.slice(index));
   return parts.join("");
+}
+
+/** A range of a text being expanded: what it gives so far, and whether make strips it. */
+interface ExpandFrame {
+  index: number;
+  readonly end: number;
+  readonly parts: string[];
+  readonly isStripped: boolean;
+}
+
+const STRIP_HEAD = "strip ";
+const BLANKS_RE = /\s+/;
+
+/** The text of a finished frame, its blanks made one and none at its ends when stripped. */
+const frameText = ({ parts, isStripped }: ExpandFrame): string =>
+  isStripped ? parts.join("").trim().split(BLANKS_RE).join(BLANK) : parts.join("");
+
+/**
+ * The text with its references expanded by `textOfName`, and each `$(strip …)` read inside: its
+ * text expanded, its blanks made one; undefined when one is not known. Each close is found once
+ * for the whole text (make-reference-closes.ts) and nested calls are read on an explicit stack,
+ * so a nest of any depth costs its length.
+ */
+export function strippedText(text: string, textOfName: ValueText): string | undefined {
+  const closes = referenceCloses(text);
+  const stack: ExpandFrame[] = [{ index: 0, end: text.length, parts: [], isStripped: false }];
+  for (let frame = stack.at(-1); frame !== undefined; frame = stack.at(-1)) {
+    const at = text.indexOf(DOLLAR, frame.index);
+    if (at === -1 || at >= frame.end) {
+      frame.parts.push(text.slice(frame.index, frame.end));
+      stack.pop();
+      const parent = stack.at(-1);
+      if (parent === undefined) {
+        return frameText(frame);
+      }
+      parent.parts.push(frameText(frame));
+      continue;
+    }
+    frame.parts.push(text.slice(frame.index, at));
+    const inner = expandReference({ text, closes, textOfName }, frame, at);
+    if (inner === undefined) {
+      return undefined;
+    }
+    if (inner !== frame) {
+      stack.push(inner);
+    }
+  }
+  return undefined;
+}
+
+/** What a reference is expanded with: the whole text, its closes and the texts of names. */
+interface ReferenceReading {
+  readonly text: string;
+  readonly closes: ReadonlyMap<number, number>;
+  readonly textOfName: ValueText;
+}
+
+/**
+ * Reads the reference at `at` of a frame: its text joins the frame, or a strip call gives the
+ * frame of its argument; undefined when its text is not known.
+ */
+function expandReference(
+  { text, closes, textOfName }: ReferenceReading,
+  frame: ExpandFrame,
+  at: number,
+): ExpandFrame | undefined {
+  if (text[at + 1] === DOLLAR) {
+    frame.parts.push(DOLLAR);
+    frame.index = at + 2;
+    return frame;
+  }
+  if (CLOSING[text[at + 1] ?? ""] === undefined) {
+    // `$X` names the one character after the `$`.
+    frame.index = Math.min(at + 2, frame.end);
+    return withValue(frame, textOfName(text.slice(at + 1, frame.index)));
+  }
+  const close = closes.get(at + 1);
+  if (close === undefined || close > frame.end) {
+    return undefined;
+  }
+  frame.index = close;
+  if (text.startsWith(STRIP_HEAD, at + 2)) {
+    return { index: at + 2 + STRIP_HEAD.length, end: close - 1, parts: [], isStripped: true };
+  }
+  FUNCTION_HEAD_RE.lastIndex = at + 2;
+  if (FUNCTION_HEAD_RE.test(text)) {
+    return undefined;
+  }
+  return withValue(frame, textOfName(text.slice(at + 2, close - 1)));
+}
+
+/** The frame with `value` joined, or undefined when the value is not known. */
+function withValue(frame: ExpandFrame, value: string | undefined): ExpandFrame | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  frame.parts.push(value);
+  return frame;
 }
 
 /** The values of a variable at one place of the text. */

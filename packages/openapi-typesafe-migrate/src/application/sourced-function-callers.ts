@@ -89,6 +89,10 @@ function callersOf(path: string, graph: SourcingGraph): Callers | undefined {
   return { paths: [...callers], commands };
 }
 
+/** A file's site with the known callers of its functions, where they are all known. */
+export const withCallers = (site: SourceSite, callers: FunctionCallers | undefined): SourceSite =>
+  callers === undefined ? site : { ...site, callers };
+
 /**
  * The callers of the functions of each sourced file whose callers are all known; a file that
  * defines no function needs none.

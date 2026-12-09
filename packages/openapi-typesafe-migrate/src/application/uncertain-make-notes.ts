@@ -15,9 +15,10 @@ export const UNCERTAIN_MAKE_TEXT_NOTES: Readonly<Record<UncertainCause, string>>
     "the tool does not know the recipe prefix (.RECIPEPREFIX) of this rule, so this line may " +
     "be a recipe line or not and was kept: where it runs the generator, rename",
   "conditional-value":
-    "make pastes a value here that differs by the branch of a conditional (ifdef, ifeq), and " +
-    "the branches run different programs, so the line was kept: where it runs the generator, " +
-    "rename",
+    "make pastes a value here that differs by the branch of a conditional (ifdef, ifeq), or by " +
+    "the target make builds this recipe for (a value set for a target, `gen: V = …`, also " +
+    "holds in the recipes of the prerequisites make builds for it), and the values run " +
+    "different programs, so the line was kept: where it runs the generator, rename",
   "shared-value":
     "make pastes this value into recipes that run different programs with it (a value set for " +
     "some targets differs between them), so the line was kept: rename only where the value " +

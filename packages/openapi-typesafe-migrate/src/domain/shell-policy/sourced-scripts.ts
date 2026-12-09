@@ -3,6 +3,7 @@ import { folderOf } from "../make-includes.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import { folderTimeline } from "./folder-timeline.js";
+import { GluedSignatures } from "./glued-flags.js";
 import type { ProgramFolders } from "./search-path.js";
 import {
   changesShell,
@@ -69,6 +70,7 @@ function nodeOf(path: string, from: SourceFolders): SourcedNode {
  */
 export class SourcedScripts implements SourceFiles {
   private readonly known = new Map<string, Summary>();
+  private readonly signatures = new GluedSignatures();
   /** Each file's commands, parsed once whatever folders it is sourced from. */
   private readonly parsed = new Map<string, FoundInvocations | undefined>();
   private readonly readOf: (path: string) => SourcedRead;
@@ -208,7 +210,11 @@ export class SourcedScripts implements SourceFiles {
     const site = { ...from, scripts: this, ownFolder: folderOf(path) };
     const values = new SourcedValues(site, invocations);
     const functions = new Map([...values.functions, ...sourcedFunctions(found, values.functions)]);
-    const pathSite = { folders: from.folders, programs: this.programs };
+    const pathSite = {
+      folders: from.folders,
+      programs: this.programs,
+      signatures: this.signatures,
+    };
     return { ...textEffect(found, values, pathSite, returnEnds(returns)), functions };
   }
 }

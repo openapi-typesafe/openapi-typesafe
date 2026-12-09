@@ -3,8 +3,8 @@ import type { VariableProgramUse } from "./file-variables.js";
 import { isOpenChain, type MakeChain } from "./make-chains.js";
 import type { MakeAssignment } from "./make-line-types.js";
 import { lookupAt, lookupKeyAt, type MakeReading } from "./make-programs.js";
-import { valueChoices } from "./make-value-choices.js";
-import { expandedText } from "./make-value-texts.js";
+import { valueWords } from "./make-value-choices.js";
+import { strippedText } from "./make-value-texts.js";
 import { FLAG_RENAMES, GENERATOR_COMMAND, namesOriginalPackage } from "./package-names.js";
 import { ResolvedValues } from "./resolved-values.js";
 import { SHELLS } from "./shell-scripts.js";
@@ -51,15 +51,12 @@ function valueTextStart(text: string, { valueStart, valueEnd }: MakeAssignment):
 
 /** The operator whose value is the output of a shell command, not text make pastes. */
 const SHELL_ASSIGNMENT = "!=";
-/** The `$(strip …)` call of a reference's name, which gives its argument's words. */
-const STRIP_HEAD = "strip ";
 const REFERENCE_MARK = "$";
 /** The operator of a value make expands where it is used, not where it is set. */
 const RECURSIVE_ASSIGNMENT = "=";
 /** A value with a reference or a blank, which this reading leaves to the run. */
 const UNREAD_VALUE_RE = /[$\s]/;
 const BLANKS_RE = /\s+/;
-const WORD_SEPARATOR = " ";
 
 /** The plain value of a name at a place, and where make expands the references it holds. */
 interface NameValue {
@@ -68,22 +65,10 @@ interface NameValue {
   readonly expandAt: number | undefined;
 }
 
-/** The texts of the names a text references, expanded by `textOf` (`$(strip …)` read inside). */
-function referencedText(written: string, textOf: (name: string) => string | undefined) {
-  const nameText = (name: string): string | undefined => {
-    if (name.startsWith(STRIP_HEAD)) {
-      const inner = expandedText(name.slice(STRIP_HEAD.length), nameText);
-      return inner?.trim().split(BLANKS_RE).join(WORD_SEPARATOR);
-    }
-    return textOf(name);
-  };
-  return expandedText(written, nameText);
-}
-
-/** The names a text references, `$(strip …)` read inside. */
+/** The names a text references, `$(strip …)` read inside (make-value-texts.ts `strippedText`). */
 function referencedNames(written: string): string[] {
   const names: string[] = [];
-  referencedText(written, (name) => {
+  strippedText(written, (name) => {
     names.push(name);
     return "";
   });
@@ -119,7 +104,7 @@ export class KnownTexts {
    * undefined where one is not known.
    */
   textAt(written: string, offset: number): string | undefined {
-    return referencedText(written, (name) => this.resolved.at(this.keyOf(name, offset)));
+    return strippedText(written, (name) => this.resolved.at(this.keyOf(name, offset)));
   }
 
   /** The key of a name where `offset` is: offsets that see the same values share it. */
@@ -161,7 +146,7 @@ export class KnownTexts {
     const expanded =
       found === undefined || expandAt === undefined
         ? found?.value
-        : referencedText(found.value, (name) => resolvedOf(this.keyOf(name, expandAt)));
+        : strippedText(found.value, (name) => resolvedOf(this.keyOf(name, expandAt)));
     // A value with blanks may keep a trailing one that splits the glued word: not read here.
     return expanded !== undefined && !UNREAD_VALUE_RE.test(expanded) ? expanded : undefined;
   }
@@ -232,16 +217,12 @@ const isUnsafeWord = (word: string): boolean =>
   SHELL_WORD_RE.test(word) || FLAG_RENAMES.has(word.split(VALUE_SEPARATOR, 1)[0] ?? word);
 
 /**
- * The texts a value may give where `offset` is (make-value-choices.ts), each expanded, joined by a
- * blank as the values of a conditional's branches are (make-variables.ts): every word any of
- * them has. Undefined when one is not known.
+ * The words a value may give where `offset` is (make-value-choices.ts), each segment expanded,
+ * joined by a blank as the values of a conditional's branches are (make-variables.ts): every
+ * word any path has. Undefined when one is not known, or a word may glue text across a choice.
  */
 function choicesText(texts: KnownTexts, text: string, offset: number): string | undefined {
-  const expanded = valueChoices(text)?.map((choice) => texts.textAt(choice, offset));
-  if (expanded === undefined || expanded.includes(undefined)) {
-    return undefined;
-  }
-  return [...new Set(expanded)].filter((choice) => choice !== "").join(WORD_SEPARATOR);
+  return valueWords(text, (segment) => texts.textAt(segment, offset));
 }
 
 /**

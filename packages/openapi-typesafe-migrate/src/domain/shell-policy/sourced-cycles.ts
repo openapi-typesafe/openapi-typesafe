@@ -1,3 +1,4 @@
+import { effectHashes, hashKey } from "./effect-hashes.js";
 import { OPEN, type Summary } from "./shell-effects.js";
 
 /**
@@ -56,17 +57,10 @@ export function cycleSummaries(files: CycleFiles): Summary[] {
   return summaries;
 }
 
-/** What a summary leaves as one text: each name, whether it is whole, and its value texts. */
+/**
+ * What a summary leaves as one key: the hash of its names (effect-hashes.ts), which a layer works
+ * out from its own names, so a file over a long chain or ring costs what it sets itself.
+ */
 function summaryKey({ effect }: Summary): string {
-  if (effect === undefined) {
-    return OPEN_KEY;
-  }
-  const names = [...effect.keys()].sort();
-  return JSON.stringify(
-    names.map((name) => {
-      const left = effect.get(name);
-      const values = left?.values === undefined ? OPEN_KEY : [...left.values].sort();
-      return [name, left?.isWhole === true, values];
-    }),
-  );
+  return effect === undefined ? OPEN_KEY : hashKey(effectHashes(effect).asIs);
 }

@@ -183,37 +183,36 @@ describe("migrateMakefile and computed programs", () => {
   });
 });
 
-// Crafted files nest thousands deep; each read stays on a small stack and a bounded depth.
+// Crafted files nest thousands deep; each read stays on a small stack, with no depth bound.
 describe("migrateMakefile and deep input", () => {
   // The recursive readers overflowed the stack at 2000 levels; the work is linear.
   const DEPTH = 2000;
 
-  it("migrateMakefile reports a generator in calls nested past the depth it reads", () => {
-    const open = ["$", "(if a,"].join("");
-    const text = lines(
-      `X := ${open.repeat(DEPTH)}npx openapi-typescript a.yaml${")".repeat(DEPTH)}`,
-    );
+  // Review of the simplification, round 15: calls past a depth bound were not read but reported.
+  it.each([
+    ["one inside the other", "(if a,", ")"],
+    ["each before a word", "(if a,", " x)"],
+    ["as strips", "(strip ", ")"],
+  ])("migrateMakefile renames a generator in calls nested %s at any depth", (_, call, close) => {
+    const open = ["$", call].join("");
+    const nest = (name: string) => `${open.repeat(DEPTH)}npx ${name} a.yaml${close.repeat(DEPTH)}`;
 
-    const migrated = migrateMakefile(text, "Makefile");
+    const migrated = migrateMakefile(lines(`X := ${nest("openapi-typescript")}`), "Makefile");
 
-    expect(migrated.text).toBe(text);
-    expect(migrated.manualSteps.map((step) => step.kind)).toEqual(["old-name-in-command"]);
+    expect(migrated.text).toBe(lines(`X := ${nest("openapi-typesafe")}`));
+    expect(migrated.manualSteps).toEqual([]);
   });
 
-  // A call nested past the depth read gave a step of its own inside the variable's step: two.
-  it("migrateMakefile gives one step for a program in calls nested past the depth it reads", () => {
+  it("migrateMakefile names the flags of a program in calls nested at any depth", () => {
     const open = ["$", "(if x,"].join("");
-    const text = lines(
-      "gen:",
-      `\t${open.repeat(18)}npx openapi-typescript${")".repeat(18)} a.yaml -it`,
-    );
+    const nest = (name: string) => `${open.repeat(DEPTH)}npx ${name}${")".repeat(DEPTH)}`;
+    const text = lines("gen:", `\t${nest("openapi-typescript")} a.yaml -it`);
 
     const migrated = migrateMakefile(text, "Makefile");
 
-    expect(migrated.text).toBe(text);
+    expect(migrated.text).toBe(lines("gen:", `\t${nest("openapi-typesafe")} a.yaml -it`));
     expect(migrated.manualSteps.map((step) => step.kind)).toEqual(["variable-not-only-generator"]);
   });
-
   // About 0.3 s alone, but 7.5 s under coverage on a loaded machine: over the default 5 s. Its
   // work is checked to grow linearly in work-growth.test.ts.
   const CHAIN_TIMEOUT_MS = 30_000;

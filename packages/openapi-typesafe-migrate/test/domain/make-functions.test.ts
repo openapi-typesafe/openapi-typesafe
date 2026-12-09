@@ -23,15 +23,12 @@ describe("functionCommands", () => {
     ]);
   });
 
+  // Review of the simplification, round 15: an argument that is one read call is that call's
+  // value, whose arguments are read: it is not read again as a line of one word.
   it("functionCommands reads every argument of or and and, and nested calls", () => {
     const nested = make(`and a,${make("or b , c d")}`);
 
-    expect(commandsOf(`x ${nested}`).map(([, words]) => words)).toEqual([
-      ["a"],
-      [make("or b , c d")],
-      ["b"],
-      ["c", "d"],
-    ]);
+    expect(commandsOf(`x ${nested}`).map(([, words]) => words)).toEqual([["a"], ["b"], ["c", "d"]]);
   });
 
   it("functionCommands keeps the commas of a nested call and reads braces as a call", () => {

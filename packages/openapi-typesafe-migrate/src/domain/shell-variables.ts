@@ -11,7 +11,8 @@ import { inputAssignments } from "./input-assignments.js";
 import { type WordExpansion, wholeWordExpansion, wordExpansions } from "./parameter-expansions.js";
 import { expandedName, reachedVariables, type TextReach } from "./reached-variables.js";
 import { argumentAssignments, isArrayAssignment } from "./shell-assignments.js";
-import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
+import { lexShell } from "./shell-lexer/shell-lexer.js";
+import { commandStart, type ShellCommand, type ShellWord } from "./shell-word-parts.js";
 import { sourcedUse } from "./sourced-programs.js";
 import {
   type ProgramDefinition,
@@ -45,6 +46,32 @@ function runsExpression(command: ShellCommand): boolean {
   return word !== undefined && isWholeExpression(word.raw);
 }
 
+/** Whether a shell text has an operator between its words (`&&`, `;`, `|`, a line break). */
+const hasOperator = (text: string): boolean =>
+  lexShell({ text, holes: [] }).tokens.some((token) => token.kind === "operator");
+
+/** Whether the first command of a text, which the shell runs when it splits it, is a generator. */
+function runsFirst(commands: readonly ShellCommand[]): boolean {
+  const starts = commands.map(commandStart).filter((start) => start >= 0);
+  const first = commands.find((command) => commandStart(command) === Math.min(...starts));
+  return first !== undefined && runsGenerator(first);
+}
+
+/**
+ * Whether a value runs the generator as a program word (`$CMD a.yaml`), or not, or either. The
+ * shell only splits the value into words there, so only its first command runs and the operators
+ * after it are its literal arguments (`cd . && npx openapi-typescript`), while an `eval` of it
+ * runs each of its commands (ADR-048, seventeenth review). Where the two readings differ, the
+ * use decides: the run decides, which gives the use a step.
+ */
+function valueDefinition(name: string, text: string, commands: readonly ShellCommand[]) {
+  const asCode = commands.some(runsGenerator);
+  const asWords = hasOperator(text) ? runsFirst(commands) : asCode;
+  return asWords === asCode
+    ? ({ name, kind: "command", runsGenerator: asCode } as const)
+    : ({ name, kind: "run-time" } as const);
+}
+
 /**
  * What a text sets a variable to: a reference to one variable, a command, or a value that the
  * run decides, when a program of it is a workflow expression. The literals of the expression
@@ -58,7 +85,7 @@ function textDefinition(name: string, text: string, reader: CommandReader): Prog
   const commands = reader.commands(text);
   return commands.some(runsExpression)
     ? { name, kind: "run-time" }
-    : { name, kind: "command", runsGenerator: commands.some(runsGenerator) };
+    : valueDefinition(name, text, commands);
 }
 
 /**
@@ -230,8 +257,8 @@ export function withShellAssignments(
   const own = reachedVariables(all, [...placed, ...given], { ...reach, reader, outside: file });
   return {
     programAt: (program) =>
-      combinedUse(all.programAt(program), file.programAt(program)) ??
-      sourcedUse(program, own, reach.reaching, (text) => wordProgram(text, reader)),
+      sourcedUse(program, own, reach.reaching, (text) => wordProgram(text, reader)) ??
+      combinedUse(all.programAt(program), file.programAt(program)),
     referenceAt: (word) => own.referenceAt(word),
     holeValuesAt: (word) => file.holeValuesAt?.(word),
     isOpenHoleAt: (word) => file.isOpenHoleAt?.(word) === true,
@@ -252,7 +279,11 @@ function wordProgram(text: string, reader: CommandReader): VariableProgram {
   if (commands.some(runsExpression)) {
     return "generator-or-other";
   }
-  return commands.some(runsGenerator) ? "generator" : "other";
+  const definition = valueDefinition("", text, commands);
+  if (definition.kind === "run-time") {
+    return "generator-or-other";
+  }
+  return definition.runsGenerator ? "generator" : "other";
 }
 
 /**

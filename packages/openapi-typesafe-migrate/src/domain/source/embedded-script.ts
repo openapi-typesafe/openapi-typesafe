@@ -88,6 +88,12 @@ export interface EmbeddedScript {
   readonly valueRanges?: readonly Span[];
 }
 
+/**
+ * The character that stands for a hole written short (`writeHole`): a private-use character, which
+ * no script writes, so a word that holds one is known to hold the hole there.
+ */
+export const HOLE_STAND_IN = "\u{E000}";
+
 /** A hole of the Source: its kind and where the Source writes it. */
 export interface SourceHole {
   readonly kind: HoleKind;
@@ -153,6 +159,18 @@ export class EmbeddedScriptBuilder {
    */
   write(char: string, at: number, width = 1): void {
     this.builder.write(char, at, width);
+  }
+
+  /**
+   * Appends a hole of the Source as one stand-in character (HOLE_STAND_IN), placed where the
+   * Source writes the hole. The reader treats a hole as an opaque part of a word, so its text
+   * is not needed; a caller that reads the hole's own text elsewhere saves reading it again.
+   */
+  writeHole(hole: SourceHole): void {
+    const at = this.builder.length;
+    this.holes.push({ kind: hole.kind, span: { start: at, end: at + 1 } });
+    this.builder.write(HOLE_STAND_IN, hole.span.start, hole.span.end - hole.span.start);
+    this.copiedUpTo = hole.span.end;
   }
 
   /** The script built so far, in `mode`. */

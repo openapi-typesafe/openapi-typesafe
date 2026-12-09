@@ -1,5 +1,5 @@
 import type { AppendedValue } from "./argument-findings.js";
-import type { UnreadCall } from "./make-expansions.js";
+import type { UnreadCall } from "./make-unread-calls.js";
 import { commandStart, type ShellCommand } from "./shell-word-parts.js";
 
 /**

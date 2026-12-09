@@ -38,7 +38,8 @@ export function valueClass(name: string, value: string, site: ProgramSite): stri
     const change = pathValueChange(value, site);
     mask |= change === "wrapper" ? PATH_WRAPPER : change === "open" ? PATH_OPEN : 0;
   }
-  return `${mask}${CLASS_SEPARATOR}${gluedSignature(value)}`;
+  const signature = site.signatures?.of(value) ?? gluedSignature(value);
+  return `${mask}${CLASS_SEPARATOR}${signature}`;
 }
 
 /** The classes of the values of a text's sets, read from their texts and where the text runs. */

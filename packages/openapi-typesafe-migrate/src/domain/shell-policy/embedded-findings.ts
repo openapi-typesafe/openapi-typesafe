@@ -18,7 +18,7 @@ import { heldPathFindings } from "./held-path-uses.js";
 import { piecedFinding, placedWordSpan } from "./placed-word-spans.js";
 import { scriptReading } from "./script-findings.js";
 import type { ProgramFolders } from "./search-path.js";
-import type { PriorShell } from "./shell-effects.js";
+import type { PriorShell, SourceSite } from "./shell-effects.js";
 import { sourceNamedFinding } from "./step-words.js";
 
 /**
@@ -66,6 +66,8 @@ export interface EmbeddedRead {
   readonly prior?: PriorShell;
   /** The project's files the shell may run for the generator's name (search-path.ts). */
   readonly programs?: ProgramFolders | undefined;
+  /** The project files the script may source, and where it runs (CI commands: the root). */
+  readonly sourced?: SourceSite | undefined;
   /** The variable whose value the script is (held-path-uses.ts). */
   readonly holds?: string | undefined;
 }

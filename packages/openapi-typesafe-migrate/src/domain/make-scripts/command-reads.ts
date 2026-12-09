@@ -1,6 +1,6 @@
 import type { AppendedValue } from "../argument-findings.js";
 import { withoutRecipePrefix } from "../file-variables.js";
-import type { FunctionCall } from "../make-expansions.js";
+import { type FunctionCall, isReadCall } from "../make-expansions.js";
 import type { MakeWordVariables } from "../make-variables.js";
 import type { EmbeddedRead } from "../shell-policy/embedded-findings.js";
 import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
@@ -88,11 +88,13 @@ function commandRead(whole: MakeText, command: ShellCommand, context: CommandCon
   }));
   const { make, map, ranges } = commandText(whole, pieces, context.levels);
   const builder = new EmbeddedScriptBuilder(make.text, (ranges[0] as Span).start, make.holes);
+  // A call whose arguments are read as their own commands is held short: its text is read there.
+  const isShort = isReadCall(make.text);
   ranges.forEach((range, index) => {
     if (index > 0) {
       builder.write(BLANK, range.start);
     }
-    appendMakeText(builder, make, range);
+    appendMakeText(builder, make, range, isShort);
   });
   const script = builder.build("line");
   const placed = { text: make.text, map, joined: make.text };

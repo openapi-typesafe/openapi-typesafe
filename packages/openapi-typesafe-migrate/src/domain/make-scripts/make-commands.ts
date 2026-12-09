@@ -2,7 +2,12 @@ import type { TextRange } from "../make-line-text.js";
 import type { MakeAssignment, MakeLines } from "../make-lines.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
-import { type EmbeddedScript, EmbeddedScriptBuilder } from "../source/embedded-script.js";
+import {
+  type EmbeddedScript,
+  EmbeddedScriptBuilder,
+  HOLE_STAND_IN,
+  type SourceHole,
+} from "../source/embedded-script.js";
 import {
   composeMaps,
   sourceEnd,
@@ -19,6 +24,10 @@ import {
 } from "./evaluated-text.js";
 import { appendMakeText, type MakeText, makeText, rangesMakeText } from "./make-text.js";
 import { recipeLineScript } from "./recipe-scripts.js";
+import { withHoleTexts } from "./short-holes.js";
+
+/** Whether a hole of make text is read elsewhere, so a script holds it short. */
+type IsShortHole = (hole: SourceHole) => boolean;
 
 /**
  * Where the make reader finds the command lines of make text (ADR-048 step 4): each range (a
@@ -47,22 +56,34 @@ function placedWord(script: EmbeddedScript, text: string, word: ShellWord): Shel
 /** The simple commands of a script of make text, each word placed in the make text. */
 function scriptCommands(script: EmbeddedScript, text: string): ShellCommand[] {
   const holes = script.holes.map((hole) => hole.span);
+  const hasShortHoles = script.text.includes(HOLE_STAND_IN);
+  const placed = (word: ShellWord): ShellWord =>
+    hasShortHoles
+      ? withHoleTexts(script, text, word, placedWord(script, text, word))
+      : placedWord(script, text, word);
   return findInvocations(script.text, holes)
     .invocations.filter((invocation) => invocation.words.length > 0)
-    .map((invocation) => invocation.words.map((word) => placedWord(script, text, word)));
+    .map((invocation) => invocation.words.map((word) => placed(word)));
 }
 
 /** The script of one range of make text, as a shell gets it after make. */
-function rangeScript(whole: MakeText, range: Span): EmbeddedScript {
+function rangeScript(whole: MakeText, range: Span, isShort?: IsShortHole): EmbeddedScript {
   const make = rangesMakeText(whole, [range]);
   const builder = new EmbeddedScriptBuilder(make.text, range.start, make.holes);
-  appendMakeText(builder, make, range);
+  appendMakeText(builder, make, range, isShort);
   return builder.build("line");
 }
 
-/** The simple commands of some ranges of make text, each word placed in the make text. */
-export const makeCommands = (whole: MakeText, ranges: readonly Span[]): ShellCommand[] =>
-  ranges.flatMap((range) => scriptCommands(rangeScript(whole, range), whole.text));
+/**
+ * The simple commands of some ranges of make text, each word placed in the make text. A hole that
+ * `isShort` is read elsewhere: the script holds it short (short-holes.ts).
+ */
+export const makeCommands = (
+  whole: MakeText,
+  ranges: readonly Span[],
+  isShort?: IsShortHole,
+): ShellCommand[] =>
+  ranges.flatMap((range) => scriptCommands(rangeScript(whole, range, isShort), whole.text));
 
 /**
  * The value of each assignment (in start order) without the assignments that eval text inside it

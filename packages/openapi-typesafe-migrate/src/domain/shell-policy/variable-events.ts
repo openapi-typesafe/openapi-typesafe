@@ -68,7 +68,7 @@ export interface SourcedEffect {
   readonly names: () => Iterable<string>;
   /** The event a name the file leaves gives at a place. */
   readonly eventAt: (name: string, place: SourcedPlace) => SetEvent | EndEvent;
-  /** The names the file leaves, where the effect is a file's (shell-effects.ts `LayeredEffect`). */
+  /** The names the file leaves, where the effect is a file's (layered-effect.ts). */
   readonly left?: EffectNames;
 }
 
