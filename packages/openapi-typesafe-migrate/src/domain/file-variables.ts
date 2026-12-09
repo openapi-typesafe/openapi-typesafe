@@ -119,6 +119,11 @@ export interface FileVariables {
    * runs (`${{ env.FLAGS }}`): what the earlier steps left, not what the text sets.
    */
   startNameAt?(word: ShellWord): string | undefined;
+  /**
+   * Whether the shell splits a word at field separators the tool does not follow (a text that
+   * sets IFS): a whole variable there may hold the spec and flags, not one argument.
+   */
+  splitsAt?(word: ShellWord): boolean;
 }
 
 export const NO_VARIABLES: FileVariables = {

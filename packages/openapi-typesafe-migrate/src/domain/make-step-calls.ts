@@ -32,7 +32,7 @@ const LONG_VALUE_OPTIONS: ReadonlySet<string> = new Set([
 const LONG_OPTIONAL_OPTIONS: ReadonlySet<string> = new Set(["--jobs", "--load-average"]);
 const DIGITS_RE = /^\d+(?:\.\d+)?$/;
 /** make reads a word with `=` as a variable it sets, not a goal. */
-const ASSIGNMENT_RE = /^[^=\s]+=/;
+const ASSIGNMENT_RE = /^\s*[^=\s]+\s*=/;
 /** A goal set on the command line (`make .DEFAULT_GOAL=x`): the goal is one the run gives. */
 const DEFAULT_GOAL_SET_RE = /^\.DEFAULT_GOAL\s*[:+?!]*=/;
 /** Text the run fills (`$TARGET`, `$(echo env)`, `` `x` ``, `${{ inputs.target }}`). */

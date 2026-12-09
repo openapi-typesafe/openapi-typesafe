@@ -22,6 +22,10 @@ const OUTSIDE_MAKE_VALUE_NOTE =
   "generator flags that follow those values in that file: where such a value runs the generator, " +
   "rename them there";
 const ANY_NAMES = "values it may give any variable";
+const BUILD_ARGUMENT_NOTE =
+  "(build arguments) were migrated with their defaults; a build that sets them " +
+  "(docker build --build-arg, Compose build.args) runs its own values with the migrated " +
+  "flags: where such a value is not the generator, keep the old flags for it";
 
 type FlagStep = VariableFlagStep | Extract<ManualStep, { kind: "split-flag" }>;
 
@@ -30,6 +34,7 @@ const FLAG_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "variable-not-only-generator",
   "caller-arguments",
   "outside-make-value",
+  "build-argument",
   "split-flag",
 ]);
 
@@ -45,6 +50,9 @@ function variableFlagsMessage(step: VariableFlagStep): string {
     return step.flags.length === 0
       ? `${step.location}: ${UNKNOWN_CALLERS_NOTE}`
       : `${step.location}: ${CALLER_ARGUMENTS_NOTE} ${flagRenames(step.flags)}`;
+  }
+  if (step.kind === "build-argument") {
+    return `${step.location}: ${step.names.join(", ")} ${BUILD_ARGUMENT_NOTE}`;
   }
   if (step.kind === "outside-make-value") {
     const names = step.names.length === 0 ? ANY_NAMES : step.names.join(", ");

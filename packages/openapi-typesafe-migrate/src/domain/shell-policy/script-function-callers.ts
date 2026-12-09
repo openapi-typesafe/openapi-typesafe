@@ -5,6 +5,7 @@ import { type CommandScope, parentOf } from "../shell-invocations/command-scopes
 import type { Invocation } from "../shell-invocations/invocation-finder.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { type PassedFlags, passedFlags } from "./caller-arguments.js";
+import { setsFieldSeparator } from "./open-names.js";
 import { positionalSet } from "./positional-sets.js";
 import { calledNames, variableNames } from "./variable-calls.js";
 
@@ -268,18 +269,6 @@ export const readsSplitParameters = (words: readonly ShellWord[]): boolean =>
   words.some((word) => PARAMETER_RE.test(word.raw) && !word.raw.startsWith(DOUBLE_QUOTE));
 
 const hasBlank = (word: ShellWord): boolean => BLANK_RE.test(word.value);
-
-/** An assignment of the shell's field separators, in any command (`IFS=,`, `local IFS=:`). */
-const FIELD_SEPARATOR_ASSIGNMENT_RE = /^IFS\+?=/;
-
-/**
- * Whether a script sets IFS (ADR-048, nineteenth review): an unquoted `$@` then splits the
- * caller's words at separators the tool does not follow, so their fields are not known.
- */
-export const setsFieldSeparator = (invocations: readonly Invocation[]): boolean =>
-  invocations.some(({ words }) =>
-    words.some((word) => FIELD_SEPARATOR_ASSIGNMENT_RE.test(word.value)),
-  );
 
 /**
  * The renames of the old flags that the callers of the generator's function pass, or undefined

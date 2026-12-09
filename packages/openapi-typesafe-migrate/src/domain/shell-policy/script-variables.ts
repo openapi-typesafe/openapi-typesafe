@@ -120,6 +120,7 @@ function withStartWords(shell: FileVariables, file: FileVariables, prior: PriorS
     },
     holeValuesAt: (word: ShellWord) => shell.holeValuesAt?.(word),
     isOpenHoleAt: (word: ShellWord) => shell.isOpenHoleAt?.(word) === true,
+    splitsAt: (word: ShellWord) => shell.splitsAt?.(word) === true,
     singleValueAt: (word: ShellWord) =>
       file.startNameAt?.(word) === undefined ? shell.singleValueAt?.(word) : undefined,
   } satisfies FileVariables;

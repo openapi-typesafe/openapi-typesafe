@@ -5,6 +5,7 @@ import { DECLARATION_BUILTINS, shellAssignments } from "../shell-assignments.js"
 import type { CommandScope, LoopVariable } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import type { ShellCommand } from "../shell-word-parts.js";
+import { isReferenceDeclaration } from "./open-names.js";
 import type { EffectNames } from "./prior-names.js";
 import { isSourceCommand } from "./source-paths.js";
 
@@ -157,13 +158,29 @@ function expandsName(raw: string, name: string): boolean {
   return false;
 }
 
+/**
+ * The ends of a declaration of name references (ADR-048, twentieth review): `$r` then reads, and
+ * a set of `r` writes, the variable the value names, which the tool does not follow, so both
+ * names are no longer known.
+ */
+function referenceEnds({ words, scope }: Invocation): EndEvent[] {
+  return shellAssignments(words).flatMap(({ name, value, word }) =>
+    [name, value]
+      .filter((one) => NAME_RE.test(one))
+      .map((one): EndEvent => ({ kind: "end", name: one, at: word.start, scope })),
+  );
+}
+
 /** The sets of a command that sets variables of its shell: `F=x`, `export F=x`. */
-function setEvents(invocation: Invocation, program: number | undefined): SetEvent[] {
+function setEvents(invocation: Invocation, program: number | undefined): (SetEvent | EndEvent)[] {
   const { words, scope, isOnEveryPath } = invocation;
   if (program !== undefined && !DECLARATION_BUILTINS.has(words[program]?.value ?? "")) {
     return [];
   }
   const isLocal = program !== undefined && isLocalDeclaration(words, program);
+  if (isReferenceDeclaration(words)) {
+    return referenceEnds(invocation);
+  }
   // An append keeps the value before it, so it gives no whole value; so does a set whose value
   // expands the name itself (`PATH=./bin:$PATH`, `FLAGS="$FLAGS -x"`).
   return shellAssignments(words).map(({ name, word, isAppend, head }) => {

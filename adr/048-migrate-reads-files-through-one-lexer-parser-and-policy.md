@@ -1329,6 +1329,59 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   scripts through npm, pnpm, yarn and bun stubs, stubs any other program, expands GitLab
   `!reference`, and runs justfile, Dockerfile, Compose and shell script runs; it is the
   permanent gate on every case set, with r17 and r17b added. The shell fuzz runs in three groups.
+- **Where a script call runs (twentieth review):** a call in a package.json script runs the
+  script of its own manifest only where nothing moves it (`script-call-targets.ts`): no folder
+  change before it in the text (`cd web &&`, `cd web;`, a subshell `cd`, `pushd`) and no folder
+  option of the manager (`pnpm -C`/`--dir`, `npm --prefix` and `--prefix=`, `yarn --cwd`,
+  `bun --cwd`). A moved call may run that name of any package, so it is read against every
+  package's receivers and never renamed with a script of its own file; it gives the caller a
+  step, as before the atomic rename. A call whose name is an expansion (`npm run $S`) may run
+  any script; names a call sets before the manager (`GEN=x npm run g`) flow into the script,
+  so a script that expands one may run the generator. Scripts of one manifest that pass their
+  appended words on in place (`"m": "npm run g --"`) are receivers too, found by one walk back
+  from the receivers. `npm run g -w p/a` runs that one workspace, not every package with `g`.
+- **Where appended words go (twentieth review):** a runner's appended words reach a script's
+  last command only where they parse as its last words: not in a comment, a heredoc, or after a
+  word they make a syntax error of (`fi -it`, `} -it`, `) -it`, `esac -it`); npm without `--`
+  keeps them for itself. A chain of scripts is followed only through calls that pass them on. A
+  script that already passes outside words to the generator (`sh -c '… "$@"' sh`, `bash -c … --`)
+  is a receiver, so its callers get their own steps on their own lines.
+- **Launchers (twentieth review):** a program may carry its version (`corepack pnpm@9.0.0`,
+  `npx npm@10`); `pnpm dlx`, `npm exec --`, `yarn dlx` and the like run the command after them
+  (`launched-words.ts`); `xargs` appends words the tool does not see, so its call passes unknown
+  words.
+- **Dockerfile build arguments (twentieth review):** an `ARG` default is the value of the
+  default build, so it is read as a known value and migrated with the text that reads it:
+  `ARG GEN=openapi-typescript` and `RUN npx $GEN a.yaml -it` change together, and the default
+  build stays right. This replaces the nineteenth review's open `ARG`, which renamed the value
+  but kept the flag and mixed the default build. Each changed instruction that reads or sets a
+  build argument gets the step `build-argument`, once per name (`dockerfile-build-arguments.ts`):
+  a build that sets it (`--build-arg`, Compose `build.args`) runs its own value with the
+  migrated text.
+- **Values the tool cannot follow (twentieth review):** `declare -n`, `local -n` and
+  `typeset -n` make a name reference, so neither name has a known value (`open-names.ts`). A
+  script that sets `IFS` splits an unquoted expansion at separators the tool does not follow, so
+  no value it sets is known, and a whole unquoted variable may hold the spec and flags
+  (`FileVariables.splitsAt`). make reads a quoted command-line word with blanks around `=`
+  (`'V0 = other'`) as an assignment. A `cd` to a folder that is not a project folder but sits in
+  one keeps the folder, so `cd docs && make gen` reads no Makefile there.
+- **Regressions of this round and their guards (twentieth review):** (1) the atomic rename of the
+  nineteenth review read a same-manifest call by its name only, so a call after `cd web` or with
+  `pnpm -C web` was renamed with the root script while it runs the web one. Cause:
+  `callRenames` ignored where a call runs. Test gap: the round 19 cases had no folder change.
+  Guard: the round 18 cases of every folder form, and `isMoved` on every text call, which the
+  rename and the steps both read. (2) The passed-on walk rebuilt its visited set from the memo
+  per call, quadratic over many packages. Cause: a set per call. Test gap: no growth case with
+  many packages. Guard: one visited set per walk, and the growth case of a root script that runs
+  the generator script of many packages (N=8000 runs in seconds). (3) The open `ARG` split the
+  value from its flags. Cause: openness renamed the value but kept the flags. Guard: the
+  Dockerfile cases of round 18 assert both change together. The pattern rules were quadratic
+  twice: `needingOf` matched every literal prerequisite, and a pattern target's assignments were
+  all candidates; prerequisites are now indexed by suffix (`make-prerequisites.ts`), and a
+  pattern target looks up its own assignments. Guard: the growth case of many pattern rules.
+- **Gates (twentieth review):** mixcheck3 with r18 and r18b, judged by a step on the same file;
+  writecheck at the baseline of 19; the corpus of 6016 projects with no throw; the fuzz in three
+  groups; every growth chunk with the two new cases.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

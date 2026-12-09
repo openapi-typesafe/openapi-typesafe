@@ -138,7 +138,9 @@ function unknownFlagWords(
   const found: Finding[] = [];
   for (const word of argumentWords) {
     const isOption = word.value.startsWith(OPTION_PREFIX);
-    const isFree = !isValue && !isOption && isSpecSeen;
+    // A word split at separators the tool does not follow may hold the spec and flags too.
+    const isSplit = variables.splitsAt?.(word) === true;
+    const isFree = !isValue && !isOption && (isSpecSeen || isSplit);
     const blockerValue = isFree && isWholeVariable(word.raw) && unseenValue(word, variables);
     if (blockerValue) {
       found.push({ offset: word.start, blockerSpan: writtenSpanOf(word), blockerValue });

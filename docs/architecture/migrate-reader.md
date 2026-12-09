@@ -692,6 +692,10 @@ in linear work, by one of these, each with a growth case:
   ends per command (`passed-on-calls.ts`); the names of a variable are one set per variable; a
   `cd` to a folder that holds no project file leaves the folder unknown, so a chain of `cd d`
   gives no growing paths.
+- **Twentieth review.** The passed-on walk keeps one visited set for all calls; an npm call
+  with `-w` resolves to the workspaces it names. Make prerequisites are indexed by suffix and
+  literal names sorted from their end (`make-prerequisites.ts`), and a pattern target looks up
+  only its own target assignments, so many pattern rules stay linear.
 
 The bounds that stay limit the nesting of written syntax (scripts in words, eval text, the size
 of one paste), and each gives a step past it. Make calls and the choices of a make value have no
@@ -734,7 +738,16 @@ without a word.
   `npx npm`) are read as what they run. Whether a caller's words reach the generator is read by
   migrating the script with an old flag appended; a same-manifest caller of literal words is
   renamed with the script, a caller in another file gets a step. A Dockerfile `ARG` default
-  that runs the generator is open.
+  that runs the generator is open (replaced in the twentieth review).
+- **Twentieth review.** A package.json call runs its own manifest's script only where no `cd`,
+  `pushd`, subshell `cd` or manager folder option (`-C`, `--dir`, `--prefix`, `--cwd`) moves
+  it; a moved call is never renamed with its file's script and gives a step
+  (`script-call-targets.ts`). `npm run $S` may run any script, `GEN=x npm run g` gives `g` the
+  name, and chains of one manifest pass words on. Appended words that land in a comment, a
+  heredoc or a syntax error reach nothing; `sh -c '… "$@"' sh` passes them on. Launchers with a
+  version, `dlx`, `exec --` and `xargs` are read (`launched-words.ts`). A Dockerfile `ARG`
+  default is the default build's value: renamed with its flags, with a `build-argument` step for
+  builds that set it. `declare -n` and an assigned `IFS` make values unknown (`open-names.ts`).
 
 ## What stays
 

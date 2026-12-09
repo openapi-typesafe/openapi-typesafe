@@ -1,16 +1,42 @@
 import type { Change, ManualStep } from "../migration-findings.js";
 import { FLAG_RENAMES } from "../package-names.js";
-import { scriptCalls } from "../package-script-calls.js";
 import type { PackageScripts } from "../package-scripts.js";
-import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { applyTextEdits, type TextEdit } from "../text-edits.js";
 import { callerArgumentsSteps, passedFlags } from "./caller-arguments.js";
+import { type TextScriptCall, textScriptCalls } from "./script-call-targets.js";
+import { expandsName } from "./text-values.js";
 
 /** The scripts a package.json script may call: its own package's, and the workspace's. */
 export interface ScriptScopes {
   readonly own: PackageScripts;
   readonly workspace: PackageScripts;
+}
+
+const namesOf = (scopes: ScriptScopes) => ({
+  own: scopes.own.names,
+  workspace: scopes.workspace.names,
+});
+
+/**
+ * Whether a call may run a script whose appended words reach the generator: its own package's
+ * script of that name, or for a moved call (script-call-targets.ts) any package's, or for a
+ * call of an expanded name any script at all.
+ */
+function reachesGenerator(call: TextScriptCall, scopes: ScriptScopes): boolean {
+  const { own, workspace } = scopes;
+  if (call.isAnyScript) {
+    return own.receivers.size > 0 || workspace.receivers.size > 0;
+  }
+  // The names a call sets flow into the script (`GEN=openapi-typescript npm run g`): where the
+  // script expands one, its program may be the generator (ADR-048, twentieth review).
+  const text = call.isMoved ? undefined : own.texts?.get(call.name);
+  if (text !== undefined && call.assigned.some((name) => expandsName(name, text))) {
+    return true;
+  }
+  return call.isMoved
+    ? own.receivers.has(call.name) || workspace.receivers.has(call.name)
+    : own.receivers.has(call.name);
 }
 
 /**
@@ -24,18 +50,10 @@ export function scriptCallSteps(
   scopes: ScriptScopes,
 ): ManualStep[] {
   const locate = () => location;
-  const names = { own: scopes.own.names, workspace: scopes.workspace.names };
-  return findInvocations(text).invocations.flatMap(({ words }) =>
-    scriptCalls(
-      words.map((word) => word.value),
-      names,
-    )
-      .filter(({ name, isWorkspace }) =>
-        (isWorkspace ? scopes.workspace : scopes.own).receivers.has(name),
-      )
-      .flatMap(({ passed }) => callerArgumentsSteps(0, passedFlags(passed), locate))
-      .flatMap(({ manualStep }) => manualStep ?? []),
-  );
+  return textScriptCalls(text, namesOf(scopes))
+    .filter((call) => reachesGenerator(call, scopes))
+    .flatMap(({ passed }) => callerArgumentsSteps(0, passedFlags(passed), locate))
+    .flatMap(({ manualStep }) => manualStep ?? []);
 }
 
 /** A script's text with the old flags it passes on renamed, and the changes. */
@@ -55,30 +73,24 @@ const isLiteral = (text: string, word: ShellWord): boolean =>
   text.slice(word.start, word.end) === word.raw;
 
 /**
- * The renames of the old flags in one call of a script of the same manifest whose appended
- * words reach the generator that the tool renames them in (package-scripts.ts, `renaming`): the
- * script and its caller change together, so both stay right (ADR-048, nineteenth review). Only a
- * call of literal words whose old flags all go to that script is renamed; any other gives a step.
+ * The old flags of one call of a script of the same manifest whose appended words reach the
+ * generator that the tool renames them in (package-scripts.ts, `renaming`): the script and its
+ * caller change together, so both stay right (ADR-048, nineteenth review). Only a call that runs
+ * in its manifest's folder (script-call-targets.ts), of literal words whose old flags all go to
+ * that script, is renamed; any other gives a step.
  */
-function callRenames(text: string, words: readonly ShellWord[], scopes: ScriptScopes) {
-  const names = { own: scopes.own.names, workspace: scopes.workspace.names };
-  const calls = scriptCalls(
-    words.map((word) => word.value),
-    names,
-  );
+function callRenames(text: string, calls: readonly TextScriptCall[], scopes: ScriptScopes) {
   const [only] = calls;
-  const isOwnRenaming =
-    calls.length === 1 &&
-    only !== undefined &&
-    !only.isWorkspace &&
-    scopes.own.renaming.has(only.name);
-  const oldFlags = words.filter((word) => FLAG_RENAMES.has(word.value));
-  const passedOld = only?.passed.filter((word) => FLAG_RENAMES.has(word)).length ?? 0;
+  if (calls.length !== 1 || only === undefined || only.isMoved || only.isAnyScript) {
+    return [];
+  }
+  const oldFlags = only.words.filter((word) => FLAG_RENAMES.has(word.value));
+  const passedOld = only.passed.filter((word) => FLAG_RENAMES.has(word)).length;
   const isRenamed =
-    isOwnRenaming &&
+    scopes.own.renaming.has(only.name) &&
     oldFlags.length > 0 &&
     oldFlags.length === passedOld &&
-    words.every((word) => isLiteral(text, word));
+    only.words.every((word) => isLiteral(text, word));
   return isRenamed ? oldFlags : [];
 }
 
@@ -88,9 +100,11 @@ export function scriptCallRenames(
   location: string,
   scopes: ScriptScopes,
 ): ScriptCallRenames {
-  const flags = findInvocations(text).invocations.flatMap(({ words }) =>
-    callRenames(text, words, scopes),
-  );
+  const byCommand = new Map<readonly ShellWord[], TextScriptCall[]>();
+  for (const call of textScriptCalls(text, namesOf(scopes))) {
+    byCommand.set(call.words, [...(byCommand.get(call.words) ?? []), call]);
+  }
+  const flags = [...byCommand.values()].flatMap((calls) => callRenames(text, calls, scopes));
   const edits: TextEdit[] = flags.map(({ start, end, value }) => ({
     ...{ start, end, text: FLAG_RENAMES.get(value) ?? value },
   }));

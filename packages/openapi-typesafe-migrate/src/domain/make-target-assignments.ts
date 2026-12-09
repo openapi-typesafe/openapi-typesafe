@@ -9,6 +9,8 @@ import type { IndexedAssignment } from "./make-chains.js";
 
 /** A written target that names one target by its text: no pattern, reference or escape. */
 const NOT_PLAIN_RE = /[%$\\]/;
+/** A target whose text may read as another name: a reference or an escape. */
+const OPEN_TARGET_RE = /[$\\]/;
 
 export class TargetAssignments {
   private readonly all: IndexedAssignment[] = [];
@@ -30,7 +32,10 @@ export class TargetAssignments {
 
   /** The assignments that may be for `target`, in the order of the file. */
   candidates(target: string): readonly IndexedAssignment[] {
-    if (NOT_PLAIN_RE.test(target)) {
+    // A pattern target (`%_1.o`) is named by a plain written target only as the same text, so
+    // it looks up as a plain one does (ADR-048, twentieth review); a reference or an escape may
+    // read as any name.
+    if (OPEN_TARGET_RE.test(target)) {
       return this.all;
     }
     const own = this.byTarget.get(target) ?? [];

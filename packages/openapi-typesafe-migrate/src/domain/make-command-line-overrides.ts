@@ -66,8 +66,11 @@ const MAKEFILE_FLAGS_RE =
   /^[ \t]*(?:(?:override|export)[ \t]+)*(?:GNU)?MAKEFLAGS[ \t]*(?:\+|\?|:{1,3})?=(.*)$/gm;
 /** A word of MAKEFLAGS that is one cluster of option letters without its dash (`ek`). */
 const BARE_LETTERS_RE = /^[A-Za-z]+$/;
-/** A command-line assignment of make (`V=x`, `V:=x`, `V+=x`). */
-const ASSIGNMENT_RE = /^([A-Za-z_][A-Za-z0-9_.-]*)(?::::=|::=|:=|\?=|!=|\+?=)/;
+/**
+ * A command-line assignment of make (`V=x`, `V:=x`, `V+=x`), with blanks around the name too:
+ * make reads one quoted word `'V0 = other'` as an assignment (ADR-048, twentieth review).
+ */
+const ASSIGNMENT_RE = /^\s*([A-Za-z_][A-Za-z0-9_.-]*)\s*(?::::=|::=|:=|\?=|!=|\+?=)/;
 /** Text that expands to words the tool does not see. */
 const EXPANSION_RE = /[$`]/;
 const OPTION_PREFIX = "-";

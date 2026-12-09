@@ -140,7 +140,45 @@ const scriptCallers = (size: number): Promise<number> =>
     }),
   });
 
+/**
+ * Round 18: a root script that runs the generator script of each of many workspace packages
+ * with an old flag. The walk of the passed-on calls once rebuilt its visited set per call.
+ */
+const manyPackages = (size: number): Promise<number> =>
+  stepsOf({
+    "package.json": JSON.stringify({
+      devDependencies: { "openapi-typescript": "^7" },
+      workspaces: ["p/*"],
+      scripts: { ci: `${lines(size, (index) => `npm run gen -w p/p${index} -- -it && `)}true` },
+    }),
+    ...Object.fromEntries(
+      Array.from({ length: size }, (_, index) => [
+        `p/p${index}/package.json`,
+        JSON.stringify({ name: `p${index}`, scripts: { gen: "npx openapi-typescript a.yaml" } }),
+      ]),
+    ),
+  });
+
+/**
+ * Round 18: many pattern rules, each a prerequisite pattern of its own: the targets that need
+ * each were once matched against every prerequisite of the file.
+ */
+const patternChain = (size: number): Promise<number> =>
+  stepsOf({
+    Makefile: `Q = $(P) a.yaml -it\nP = npx other\n${lines(
+      size,
+      (index) =>
+        `t${index}: P = cd . && npx openapi-typescript\nt${index}: x_${index}.o\n` +
+        `%_${index}.o: %_${index}.c\n\t$(Q)\n`,
+    )}`,
+  });
+
 export const GRAPH_GROWTH_CASES: Record<string, GrowthCase> = {
+  "a root script that runs the generator script of many packages": {
+    base: 200,
+    run: manyPackages,
+  },
+  "many pattern rules, each with a pattern prerequisite": { base: 100, run: patternChain },
   "one variable set to a function name again and again": { base: 500, run: variableReassigned },
   "many scripts that pass an old flag to the generator script": {
     base: 500,

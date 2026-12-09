@@ -33,4 +33,14 @@ export type VariableFlagStep =
       readonly makefile: string;
       /** The names it sets; none where it may set any. */
       readonly names: readonly string[];
+    }
+  /**
+   * A Dockerfile instruction the tool migrated that reads build arguments (`ARG`): it migrated
+   * their defaults with the text, and a build that sets them (`--build-arg`, Compose
+   * `build.args`) runs other values with the migrated text.
+   */
+  | {
+      readonly kind: "build-argument";
+      readonly location: string;
+      readonly names: readonly string[];
     };

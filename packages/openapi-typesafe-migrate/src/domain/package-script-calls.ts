@@ -1,4 +1,6 @@
-import { LAUNCHERS, type Launcher, PACKAGE_MANAGER_OPTIONS } from "./command-launchers.js";
+import { PACKAGE_MANAGER_OPTIONS } from "./command-launchers.js";
+import { baseNameOf, launchedWords } from "./launched-words.js";
+import { npmWorkspaceValues } from "./npm-workspace-options.js";
 import { turboFilteredPackages } from "./turbo-filters.js";
 
 /**
@@ -6,8 +8,8 @@ import { turboFilteredPackages } from "./turbo-filters.js";
  * manager appends them to the script's command (npm docs, `npm run-script`; pnpm, yarn, bun,
  * turbo, nx and lerna do the same), each by its own rule of which words are its own options
  * (npm keeps them all, nx only those it knows, turbo and lerna all before `--`). A call in the
- * same package (`npm run gen -- -it`, `pnpm gen
- * -it`, `run-s "gen -- -it"`) names a script of its own manifest; a call across a workspace
+ * same package (`npm run gen -- -it`, `pnpm gen -it`, `run-s "gen -- -it"`) names a script of
+ * its own manifest; a call across a workspace
  * (`pnpm -r gen`, `pnpm --filter a gen`, `yarn workspace a gen`, `yarn workspaces foreach run
  * gen`, `npm run gen --workspaces`, `turbo run gen`, `nx run a:gen`, `lerna run gen`) names a
  * script of any package of the project.
@@ -20,12 +22,19 @@ export interface ScriptCall {
   readonly isWorkspace: boolean;
   /** The packages a call across the workspace runs in, by name; undefined for every package. */
   readonly packages?: readonly string[] | undefined;
+  /** The workspaces an npm call names (`-w p/a`): folders, or package names. */
+  readonly folders?: readonly string[] | undefined;
 }
 
 /** The script names a command may call: its own package's, and those of the workspace. */
 export interface CallableScripts {
-  readonly own: ReadonlySet<string>;
-  readonly workspace: ReadonlySet<string>;
+  readonly own: ScriptNames;
+  readonly workspace: ScriptNames;
+}
+
+/** A set of script names, as far as a call asks it. */
+export interface ScriptNames {
+  has(name: string): boolean;
 }
 
 const RUN_SUBCOMMANDS: ReadonlySet<string> = new Set(["run", "run-script", "rum", "urn"]);
@@ -68,20 +77,9 @@ const NX_COMMANDS: ReadonlySet<string> = new Set([
 const NX_TARGET_OPTIONS: ReadonlySet<string> = new Set(["-t", "--target", "--targets"]);
 const OPTION_PREFIX = "-";
 const END_OF_OPTIONS = "--";
-const PATH_SEPARATOR = "/";
 const TARGET_SEPARATOR = ":";
 const LIST_SEPARATOR = ",";
 const BLANKS_RE = /\s+/;
-/** An assignment before the program: `NODE_ENV=ci npm run gen`. */
-const ASSIGNMENT_RE = /^[A-Za-z_]\w*=/;
-/** The launchers that run the command after them as it is, a package manager too. */
-const PASS_THROUGH_NAMES: ReadonlySet<string> = new Set([
-  ...["corepack", "npx", "pnpx", "bunx", "env", "cross-env", "time", "nice", "nohup", "exec"],
-  ...["command", "builtin", "timeout", "sudo", "dotenv", "dotenvx run", "doppler run"],
-]);
-const PASS_THROUGH: readonly Launcher[] = LAUNCHERS.filter(({ words }) =>
-  PASS_THROUGH_NAMES.has(words.join(" ")),
-);
 
 /** The words from the first that is no option (`--filter x`, `-s`), and the options skipped. */
 function afterOptions(words: readonly string[], valueOptions = PACKAGE_MANAGER_OPTIONS) {
@@ -151,9 +149,12 @@ function managerCall(manager: string, words: readonly string[], scripts: Callabl
   const isWorkspace = isWorkspaceCall(manager, [...options, ...named.options, ...passed]);
   const name = isRun || manager !== "npm" ? first : NPM_SCRIPT_COMMANDS.get(first);
   const names = isWorkspace ? scripts.workspace : scripts.own;
-  return name !== undefined && names.has(name)
-    ? call(name, managerPassed(manager, passed), isWorkspace)
-    : [];
+  if (name === undefined || !names.has(name)) {
+    return [];
+  }
+  const folders = manager === "npm" ? npmWorkspaceValues(words) : undefined;
+  const found = call(name, managerPassed(manager, passed), isWorkspace);
+  return folders === undefined ? found : found.map((one) => ({ ...one, folders }));
 }
 
 /** `yarn workspace <package> [run] <name>`, `yarn workspaces foreach … run <name>`. */
@@ -238,7 +239,7 @@ const taskRunnerCalls = (words: readonly string[], scripts: CallableScripts): Sc
  */
 export function runsPackageManager(values: readonly string[]): boolean {
   const program = launchedWords(values)[0] ?? "";
-  return MANAGERS.has(program.split(PATH_SEPARATOR).at(-1) ?? "");
+  return MANAGERS.has(baseNameOf(program));
 }
 
 /**
@@ -247,52 +248,14 @@ export function runsPackageManager(values: readonly string[]): boolean {
  */
 export function runsScriptsByName(values: readonly string[]): boolean {
   const program = launchedWords(values)[0] ?? "";
-  const name = program.split(PATH_SEPARATOR).at(-1) ?? "";
+  const name = baseNameOf(program);
   return MANAGERS.has(name) || WORKSPACE_RUNNERS.has(name) || TASK_RUNNERS.has(name);
 }
-
-/** The launcher that a command's words start with, if it is one that runs a package manager. */
-const passThroughAt = (words: readonly string[]): Launcher | undefined =>
-  PASS_THROUGH.find((launcher) =>
-    launcher.words.every((word, index) => baseNameOf(words[index] ?? "") === word),
-  );
-
-/**
- * The words of the command that launchers run (ADR-048, nineteenth review): `corepack pnpm a`,
- * `npx npm run a --`, `env CI=1 npm run a` run the package manager after them with the same
- * words, so a call through them runs the script as a call without them does.
- */
-export function launchedWords(values: readonly string[]): readonly string[] {
-  let words = values.slice(
-    Math.max(
-      values.findIndex((value) => !ASSIGNMENT_RE.test(value)),
-      0,
-    ),
-  );
-  for (
-    let launcher = passThroughAt(words);
-    launcher !== undefined;
-    launcher = passThroughAt(words)
-  ) {
-    let at = launcher.words.length;
-    while (at < words.length && isLauncherOption(words[at] as string)) {
-      at += launcher.valueOptions.has(words[at] as string) ? 2 : 1;
-    }
-    words = words.slice(at + launcher.operands);
-  }
-  return words;
-}
-
-/** An option of a launcher or an assignment it sets for the command (`env CI=1`). */
-const isLauncherOption = (word: string): boolean =>
-  word.startsWith(OPTION_PREFIX) || ASSIGNMENT_RE.test(word);
-
-const baseNameOf = (word: string): string => word.split(PATH_SEPARATOR).at(-1) ?? "";
 
 /** The scripts that a command (its word values) runs, with the words it passes on. */
 export function scriptCalls(values: readonly string[], scripts: CallableScripts): ScriptCall[] {
   const [program, ...words] = launchedWords(values);
-  const name = program?.split(PATH_SEPARATOR).at(-1) ?? "";
+  const name = baseNameOf(program ?? "");
   if (name === "yarn" && (words[0] === "workspace" || words[0] === "workspaces")) {
     return yarnWorkspaceCall(words, scripts);
   }

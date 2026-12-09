@@ -24,7 +24,15 @@ export interface ProjectCommand {
   readonly script?: string | undefined;
   /** Whether it is the last command of its text: a runner appends its words to it. */
   readonly isLast: boolean;
+  /**
+   * For the last command of a script: whether words appended to the script's text end up as its
+   * last words, not in a comment, a heredoc or after a syntax error (ADR-048, twentieth review).
+   */
+  readonly takesAppended?: boolean;
 }
+
+/** A word appended to a script's text, to read where a runner's appended words go. */
+export const APPENDED_PROBE = "-it";
 
 /** A shell text of a file, with where its commands start running. */
 export interface PlacedCommandText extends CommandText {
@@ -112,9 +120,11 @@ export function fileCommands(
   isFolder: (folder: string) => boolean,
 ): ProjectCommand[] {
   const starts = lineStarts(fileText);
+  const isKept = (next: string) => isFolder(next) || isFolder(folderOf(next));
   return texts.flatMap(({ offset, text, folder, script }) => {
     const commands = PARSED_COMMAND_READER.commands(text).filter((words) => words.length > 0);
-    const lastStart = (ownParsedCommands(text).at(-1)?.[0] as ShellWord | undefined)?.start;
+    const lastStart = lastCommandStart(text);
+    const takesAppended = script !== undefined && lastTakesAppended(text, lastStart);
     const firstLine = lineOf(starts, offset);
     const textStarts = lineStarts(text);
     const ownChanges = ownFolderChanges(text);
@@ -124,10 +134,31 @@ export function fileCommands(
       const start = (words[0] as ShellWord).start;
       const line = firstLine + lineOf(textStarts, start) - 1;
       const isLast = start === lastStart;
-      const command = { path, line, folder: at, values, script, isLast };
+      const command = { path, line, folder: at, values, script, isLast, takesAppended };
       const next = folderAfter(at, values, ownChanges.has(start));
-      at = next === undefined || isFolder(next) ? next : undefined;
+      at = next === undefined || isKept(next) ? next : undefined;
       return command;
     });
   });
 }
+
+/**
+ * Whether a word appended to a text is the last word of its last command: not in a comment, a
+ * heredoc, or a text that the word makes a syntax error (`fi -it`).
+ */
+export function lastTakesAppended(text: string, lastStart = lastCommandStart(text)): boolean {
+  const appended = ownParsedCommands(`${text} ${APPENDED_PROBE}`).at(-1);
+  return (
+    lastStart !== undefined &&
+    (appended?.[0] as ShellWord | undefined)?.start === lastStart &&
+    appended?.at(-1)?.value === APPENDED_PROBE
+  );
+}
+
+/** Where the last command of a text's own shell starts. */
+const lastCommandStart = (text: string): number | undefined =>
+  (ownParsedCommands(text).at(-1)?.[0] as ShellWord | undefined)?.start;
+
+/** The folder of a project path, `""` for the root. */
+const folderOf = (path: string): string =>
+  path.slice(0, Math.max(path.lastIndexOf(PATH_SEPARATOR), 0));

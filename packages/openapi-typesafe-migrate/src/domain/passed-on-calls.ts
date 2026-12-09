@@ -57,7 +57,9 @@ function ownEnds(
   const ends = new Set<ProjectCommand>();
   for (const last of lastCommandsOf(graph, site)) {
     const inner = graph.bySite.get(last) ?? [];
-    const innerEnds = inner.flatMap((one) => [...(memo.get(one) ?? [])]);
+    // A call that drops the appended words (`npm run a` with no `--`) passes them nowhere.
+    const passing = inner.filter(({ passesOn }) => passesOn);
+    const innerEnds = passing.flatMap((one) => [...(memo.get(one) ?? [])]);
     for (const end of inner.length === 0 ? [last] : innerEnds) {
       ends.add(end);
     }
@@ -65,9 +67,19 @@ function ownEnds(
   return ends;
 }
 
+/**
+ * The state of one walk over all calls: the ends found, and the calls entered. One set serves
+ * the whole walk, so each call is entered once (ADR-048, twentieth review: a set rebuilt from the
+ * memo per call made a workspace of many packages quadratic).
+ */
+interface Walk {
+  readonly memo: Map<ScriptCallSite, Ends>;
+  readonly entered: Set<ScriptCallSite>;
+}
+
 /** The ends of a call (above), read after those of its inner calls. */
-function endsOf(start: ScriptCallSite, graph: ScriptGraph, memo: Map<ScriptCallSite, Ends>): Ends {
-  const entered = new Set<ScriptCallSite>(memo.keys());
+function endsOf(start: ScriptCallSite, graph: ScriptGraph, walk: Walk): Ends {
+  const { memo, entered } = walk;
   const stack: { site: ScriptCallSite; isExit: boolean }[] = [{ site: start, isExit: false }];
   for (let next = stack.pop(); next !== undefined; next = stack.pop()) {
     const { site, isExit } = next;
@@ -91,15 +103,18 @@ export function passedOnCalls(
 ): PassedOnCall[] {
   const graph: ScriptGraph = {
     lastOf: groupedBy(
-      commands.filter(({ isLast, script }) => isLast && script !== undefined),
+      commands.filter(
+        ({ isLast, script, takesAppended }) =>
+          isLast && script !== undefined && takesAppended !== false,
+      ),
       (command) => `${command.path}:${command.script}`,
     ),
     bySite: groupedBy(calls.sites, (site) => site.command),
   };
-  const memo = new Map<ScriptCallSite, Ends>();
+  const walk: Walk = { memo: new Map(), entered: new Set() };
   const passing = calls.sites.filter(({ passed }) => passed.length > 0);
   return passing.flatMap((site) =>
-    [...endsOf(site, graph, memo)].map((end) => ({
+    [...endsOf(site, graph, walk)].map((end) => ({
       values: [...end.values, ...site.passed],
       passed: site.passed,
       end,

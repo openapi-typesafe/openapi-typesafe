@@ -139,15 +139,15 @@ describe("migrateDockerfile and variables", () => {
         "ARG GEN=openapi-typesafe",
         'ENV TOOL="npx openapi-typesafe" OTHER=x',
         "ENV LEGACY openapi-typesafe",
-        // A build may set the ARG to another program (`--build-arg`), so its flags stay.
-        "RUN npx $GEN a.yaml -it",
+        // The ARG default and its flags change together; a step names the build argument.
+        "RUN npx $GEN a.yaml --immutable",
         `RUN ${braced("TOOL")} b.yaml --immutable && $LEGACY c.yaml --redocly`,
         "RUN $OTHER d.yaml -it",
       ),
     );
     expect(
       migrated.manualSteps.map((step) => ({ kind: step.kind, location: locationOf(step) })),
-    ).toEqual([{ kind: "variable-not-only-generator", location: "Dockerfile:4" }]);
+    ).toEqual([{ kind: "build-argument", location: "Dockerfile:1" }]);
   });
 
   it("migrateDockerfile leaves a variable that is not set to the generator alone", () => {
@@ -228,13 +228,13 @@ describe("migrateDockerfile and variables", () => {
 
     const migrated = migrateDockerfile(text, "Dockerfile");
 
-    // The ENV takes the ARG's value, which a build may set to another program.
+    // The ENV takes the ARG's default, renamed with the flags; a build may set another value.
     expect(migrated.text).toBe(
-      lines("ARG GEN=openapi-typesafe", "ENV GEN=$GEN", "RUN $GEN a.yaml -it"),
+      lines("ARG GEN=openapi-typesafe", "ENV GEN=$GEN", "RUN $GEN a.yaml --immutable"),
     );
     expect(
       migrated.manualSteps.map((step) => ({ kind: step.kind, location: locationOf(step) })),
-    ).toEqual([{ kind: "variable-not-only-generator", location: "Dockerfile:3" }]);
+    ).toEqual([{ kind: "build-argument", location: "Dockerfile:1" }]);
   });
 
   it("migrateDockerfile renames the flags an ENV generator gets", () => {

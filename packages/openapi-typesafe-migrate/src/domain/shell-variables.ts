@@ -10,6 +10,7 @@ import { inputAssignments } from "./input-assignments.js";
 import { wholeWordExpansion, wordExpansions } from "./parameter-expansions.js";
 import { expandedName, reachedVariables, type TextReach } from "./reached-variables.js";
 import { argumentAssignments, isArrayAssignment } from "./shell-assignments.js";
+import { commandsSetFieldSeparator } from "./shell-policy/open-names.js";
 import {
   programDefinitions,
   runsExpression,
@@ -143,6 +144,26 @@ function assignedByExpansions(commands: readonly ShellCommand[]): VariableDefini
     ]);
 }
 
+const DOUBLE_QUOTE = '"';
+
+/** The definitions of a text's own assignments that set a program the tool reads. */
+function assignedDefinitions(
+  placed: ReturnType<typeof placedAssignments>,
+  reader: CommandReader,
+): VariableDefinition[] {
+  const setters = knownProgramSetters(placed, reader);
+  return placed.flatMap((entry): VariableDefinition[] => {
+    const { assignment } = entry;
+    if (isArrayAssignment(assignment) || !setters.has(entry)) {
+      return [];
+    }
+    const { name, value } = assignment;
+    return appendsOwnGenerator(entry, reader)
+      ? [{ name, value, isAfterOutside: true }]
+      : [{ name, value, isAppended: isAfterValue(entry) }];
+  });
+}
+
 /**
  * The variables of a file (a workflow `env`, a Makefile) and those that its shell commands set
  * themselves (`GEN="npx openapi-typescript"; $GEN a.yaml -it`), read as one: a name both set
@@ -155,18 +176,11 @@ export function withShellAssignments(
   reader: CommandReader,
   reach: TextReach,
 ): FileVariables {
-  const placed = placedAssignments(commands);
-  const setters = knownProgramSetters(placed, reader);
-  const assigned = placed.flatMap((entry): VariableDefinition[] => {
-    const { assignment } = entry;
-    if (isArrayAssignment(assignment) || !setters.has(entry)) {
-      return [];
-    }
-    const { name, value } = assignment;
-    return appendsOwnGenerator(entry, reader)
-      ? [{ name, value, isAfterOutside: true }]
-      : [{ name, value, isAppended: isAfterValue(entry) }];
-  });
+  // With IFS set, an unquoted expansion splits a value at separators the tool does not follow,
+  // so no value the text sets is known (ADR-048, twentieth review): each is read from the run.
+  const isSplitOpen = commandsSetFieldSeparator(commands);
+  const placed = isSplitOpen ? [] : placedAssignments(commands);
+  const assigned = assignedDefinitions(placed, reader);
   // A variable a builtin reads from input (`read -r G <<< …`) gets its value at run time.
   const fromInput = commands
     .flatMap(inputAssignments)
@@ -185,6 +199,7 @@ export function withShellAssignments(
     referenceAt: (word) => own.referenceAt(word),
     holeValuesAt: (word) => file.holeValuesAt?.(word),
     isOpenHoleAt: (word) => file.isOpenHoleAt?.(word) === true,
+    splitsAt: (word) => isSplitOpen && !word.raw.startsWith(DOUBLE_QUOTE),
     singleValueAt: (word) => own.singleValueAt?.(word),
   };
 }
@@ -242,6 +257,7 @@ export function withWordExpansions(variables: FileVariables, reader: CommandRead
     referenceAt: (word) => variables.referenceAt(word),
     holeValuesAt: (word) => variables.holeValuesAt?.(word),
     isOpenHoleAt: (word) => variables.isOpenHoleAt?.(word) === true,
+    splitsAt: (word) => variables.splitsAt?.(word) === true,
     singleValueAt: (word) => variables.singleValueAt?.(word),
   };
 }
@@ -271,6 +287,7 @@ export function withUnreadVariables(variables: FileVariables): FileVariables {
     referenceAt: (word) => variables.referenceAt(word),
     holeValuesAt: (word) => variables.holeValuesAt?.(word),
     isOpenHoleAt: (word) => variables.isOpenHoleAt?.(word) === true,
+    splitsAt: (word) => variables.splitsAt?.(word) === true,
     singleValueAt: (word) => variables.singleValueAt?.(word),
   };
 }

@@ -1,6 +1,8 @@
 import { managerFolder } from "./github-env-scripts.js";
-import { type CallableScripts, launchedWords, scriptCalls } from "./package-script-calls.js";
-import type { ProjectCommand } from "./project-commands.js";
+import { launchedWords } from "./launched-words.js";
+import { type CallableScripts, scriptCalls } from "./package-script-calls.js";
+
+import { APPENDED_PROBE, type ProjectCommand } from "./project-commands.js";
 import { passedFlags } from "./shell-policy/caller-arguments.js";
 import type { CallerSite } from "./shell-policy/script-run-flags.js";
 
@@ -25,6 +27,8 @@ export interface ScriptCallSite {
   readonly name: string;
   readonly command: ProjectCommand;
   readonly passed: readonly string[];
+  /** Whether the words appended to its script's text reach this call: its callers are ours. */
+  readonly passesOn: boolean;
 }
 
 /** A place that runs a script, in its file. */
@@ -60,6 +64,36 @@ function nearestManifest(folder: string, manifests: ManifestScriptNames): string
 const manifestsWith = (name: string, manifests: ManifestScriptNames): string[] =>
   [...manifests].filter(([, names]) => names.has(name)).map(([path]) => path);
 
+const NONE: ReadonlySet<string> = new Set();
+const CURRENT_FOLDER_RE = /^\.\/|\/$/g;
+
+/**
+ * The manifests of the workspaces an npm call names by folder (`-w p/a`) that have the script;
+ * undefined where a name is no folder of a manifest (a package name), so any package may match.
+ */
+function namedWorkspaces(
+  name: string,
+  folders: readonly string[] | undefined,
+  manifests: ManifestScriptNames,
+): string[] | undefined {
+  const paths = folders?.map((folder) => manifestIn(folder.replace(CURRENT_FOLDER_RE, "")));
+  if (paths === undefined || paths.some((path) => !manifests.has(path))) {
+    return undefined;
+  }
+  return paths.filter((path) => manifests.get(path)?.has(name) === true);
+}
+
+/**
+ * The scripts a script's last command passes the words appended to it on to: npm only after
+ * `--`, and pnpm, yarn and bun all after the name (ADR-048, twentieth review).
+ */
+function passingNames(values: readonly string[], scripts: CallableScripts): ReadonlySet<string> {
+  const calls = scriptCalls([...values, APPENDED_PROBE], scripts);
+  return new Set(
+    calls.filter(({ passed }) => passed.at(-1) === APPENDED_PROBE).map(({ name }) => name),
+  );
+}
+
 /** The scripts one command runs, with the words it passes. */
 function callSitesOf(
   command: ProjectCommand,
@@ -75,9 +109,14 @@ function callSitesOf(
     own: own === undefined ? workspace : (manifests.get(own) ?? workspace),
     workspace,
   };
-  return scriptCalls(command.values, scripts).flatMap(({ name, passed, isWorkspace }) => {
-    const targets = isWorkspace || own === undefined ? manifestsWith(name, manifests) : [own];
-    return targets.map((manifest) => ({ manifest, name, command, passed }));
+  const isPassing = command.isLast && command.takesAppended === true;
+  const passing = isPassing ? passingNames(command.values, scripts) : NONE;
+  return scriptCalls(command.values, scripts).flatMap(({ name, passed, isWorkspace, folders }) => {
+    const named = namedWorkspaces(name, folders, manifests);
+    const targets =
+      isWorkspace || own === undefined ? (named ?? manifestsWith(name, manifests)) : [own];
+    const passesOn = passing.has(name);
+    return targets.map((manifest) => ({ manifest, name, command, passed, passesOn }));
   });
 }
 
@@ -110,8 +149,8 @@ export class ScriptCallIndex {
     for (let key = stack.pop(); key !== undefined; key = stack.pop()) {
       for (const site of this.#byScript.get(key) ?? []) {
         found.push(site);
-        const { script, path, isLast } = site.command;
-        const next = script === undefined || !isLast ? undefined : keyOf(path, script);
+        const { script, path } = site.command;
+        const next = script === undefined || !site.passesOn ? undefined : keyOf(path, script);
         if (next !== undefined && !visited.has(next)) {
           visited.add(next);
           stack.push(next);

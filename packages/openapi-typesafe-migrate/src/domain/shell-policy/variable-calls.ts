@@ -1,6 +1,7 @@
 import { shellAssignments } from "../shell-assignments.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import type { ShellWord } from "../shell-word-parts.js";
+import { isReferenceDeclaration, setsFieldSeparator } from "./open-names.js";
 
 /**
  * The names a command runs when its program word is a variable (ADR-048, eighteenth and
@@ -33,12 +34,19 @@ export type VariableNames = ReadonlyMap<string, ReadonlySet<string> | undefined>
  */
 export function variableNames(invocations: readonly Invocation[]): VariableNames {
   const names = new Map<string, Set<string> | undefined>();
+  // A set of IFS or a name reference leaves the names a variable runs unknown (open-names.ts).
+  const isSplitOpen = setsFieldSeparator(invocations);
   for (const { words } of invocations) {
+    const isReference = isReferenceDeclaration(words);
     for (const { name, value, word, isAppend } of shellAssignments(words)) {
       const raw = word.raw.slice(word.raw.indexOf("=") + 1);
       const known = names.has(name) ? names.get(name) : new Set<string>();
-      const isLiteral = !isAppend && !EXPANSION_RE.test(raw) && known !== undefined;
+      const isLiteral =
+        !isAppend && !isSplitOpen && !isReference && !EXPANSION_RE.test(raw) && known !== undefined;
       names.set(name, isLiteral ? known.add(value) : undefined);
+      if (isReference) {
+        names.set(value, undefined);
+      }
     }
   }
   return names;

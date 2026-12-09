@@ -11,10 +11,11 @@ import { type DockerVariable, dockerVariables } from "./dockerfile-variables.js"
  * or in a stage that is not one it starts from, does not reach it (`ENV PATH` after a `RUN`, in
  * another stage). Each name has the last set before the place, and a value that names a
  * variable (`ENV PATH=/app/bin:$PATH`) brings the set of that name before it. An `ARG` value is
- * a default that `--build-arg` or compose `args` may replace, so it is open, as the shell reads
- * `${FLAGS:-default}`. A name is looked up only where an instruction names it, the last `ENV`
- * of each name a stage reads is found by one walk of the stages (dockerfile-stage-finals.ts),
- * and a chain of sets that each add to the one before is read as
+ * read as the default build gives it, and the instruction notes the build arguments it reads
+ * (`argumentsAt`): `--build-arg` or Compose `args` may replace them, which the migration names
+ * in a step (ADR-048, twentieth review). A name is looked up only where an instruction names
+ * it, the last `ENV` of each name a stage reads is found by one walk of the stages
+ * (dockerfile-stage-finals.ts), and a chain of sets that each add to the one before is read as
  * one set of each kind (dockerfile-name-chains.ts), so a long chain of stages stays linear.
  */
 
@@ -95,7 +96,7 @@ interface PlacedSet {
   readonly variable: DockerVariable;
   readonly stage: number;
   readonly at: number;
-  readonly isOpen: boolean;
+  readonly isArgument: boolean;
 }
 
 /**
@@ -146,6 +147,15 @@ const declaredNames = (text: string): string[] =>
     .slice(1)
     .filter((word) => NAME_RE.test(word));
 
+/** The names an `ARG` instruction declares or sets; none for any other instruction. */
+export function declaredArguments(instruction: DockerInstruction, escapeMark: string): string[] {
+  if (instruction.keyword !== ARG) {
+    return [];
+  }
+  const set = dockerVariables([instruction], escapeMark).map(({ name }) => name);
+  return [...new Set([...declaredNames(instruction.text.text), ...set])];
+}
+
 /** The `ARG` and `ENV` sets of a Dockerfile, by stage, read where instructions use them. */
 export class StageVariables {
   private readonly stages: VariableStage[] = [];
@@ -154,6 +164,7 @@ export class StageVariables {
   private readonly named = new Map<string, number>();
   /** For each stage, the last `ENV` of each name it reads that its base ends with. */
   private finals: Map<string, PlacedSet>[] | undefined;
+  private readonly arguments = new Map<DockerInstruction, readonly string[]>();
   private readonly chains = new NameChains<PlacedSet>((set) => this.setBefore(set.name, set));
 
   constructor(instructions: readonly DockerInstruction[], escapeMark: string) {
@@ -196,15 +207,22 @@ export class StageVariables {
   private addSets(instruction: DockerInstruction, at: number, escapeMark: string): void {
     const stage = this.stages.length - 1;
     const owner = this.stages[stage];
-    const isOpen = instruction.keyword === ARG;
-    for (const name of isOpen ? declaredNames(instruction.text.text) : []) {
+    const isArgument = instruction.keyword === ARG;
+    for (const name of isArgument ? declaredNames(instruction.text.text) : []) {
       owner?.declared.set(name, owner.declared.get(name) ?? at);
     }
     for (const variable of dockerVariables([instruction], escapeMark)) {
-      const set = { name: variable.name, text: variable.value.text, variable, stage, at, isOpen };
+      const set = {
+        name: variable.name,
+        text: variable.value.text,
+        variable,
+        stage,
+        at,
+        isArgument,
+      };
       this.addRead([set.name, ...namesIn(set.text)]);
       added(owner?.own ?? this.global, set);
-      if (!isOpen && owner !== undefined) {
+      if (!isArgument && owner !== undefined) {
         added(owner.env, set);
       }
     }
@@ -227,26 +245,45 @@ export class StageVariables {
       const set = this.setBefore(next.name, next.place);
       const chain = set === undefined || found.has(set) ? [] : this.chains.summaryOf(set);
       for (const one of chain.filter((each) => !found.has(each))) {
-        found.set(one, {
-          name: one.name,
-          value: one.text,
-          ...(one.isOpen ? { isOpen: true } : {}),
-        });
+        found.set(one, { name: one.name, value: one.text });
         const others = namesIn(one.text).filter((name) => name !== one.name);
         pending.push(...others.map((name) => ({ name, place: one })));
       }
     }
     const reached = new Set([...found.values()].map(({ name }) => name));
-    const unset = [...names].filter((name) => !reached.has(name) && this.isUnset(name, place));
+    const missing = [...names].filter((name) => !reached.has(name));
+    const arguments_ = [
+      ...[...found.keys()].filter(({ isArgument }) => isArgument).map(({ name }) => name),
+      ...missing.filter((name) => this.isDeclared(name, place)),
+    ];
+    this.arguments.set(instruction, [...new Set(arguments_)]);
+    const unset = missing.filter((name) => this.isUnset(name, place));
     return [...found.values(), ...unset.map((name) => ({ name, value: "" }))];
   }
 
-  /** Whether no image and no build argument may give a name a set does not reach. */
-  private isUnset(name: string, { stage, at }: Place): boolean {
-    const owner = this.stages[stage];
-    const declaredAt = owner?.declared.get(name);
-    const isDeclared = declaredAt !== undefined && declaredAt < at;
-    return owner?.isKnownChain === true && !RUNTIME_NAMES.has(name) && !isDeclared;
+  /**
+   * The build arguments (`ARG`) whose values an instruction reads, after `at` read it: the
+   * default build gives each its default, and a build may give it another.
+   */
+  argumentsAt(instruction: DockerInstruction): readonly string[] {
+    if (!this.arguments.has(instruction)) {
+      this.at(instruction);
+    }
+    return this.arguments.get(instruction) ?? [];
+  }
+
+  /** Whether an `ARG` of the stage declares a name with no value before a place. */
+  private isDeclared(name: string, { stage, at }: Place): boolean {
+    const declaredAt = this.stages[stage]?.declared.get(name);
+    return declaredAt !== undefined && declaredAt < at;
+  }
+
+  /**
+   * Whether no image may give a name a set does not reach: a declared build argument with no
+   * default is empty in the default build (ADR-048, twentieth review), as any name is.
+   */
+  private isUnset(name: string, place: Place): boolean {
+    return this.stages[place.stage]?.isKnownChain === true && !RUNTIME_NAMES.has(name);
   }
 
   /**

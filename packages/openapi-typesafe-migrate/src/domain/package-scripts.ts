@@ -1,7 +1,13 @@
 import type { CommandMigration } from "./command-migration.js";
 import { isMap, isScalar, type TreeMap, textEntries, valuesAt } from "./config-tree.js";
 import { FLAG_RENAMES } from "./package-names.js";
+import { lastTakesAppended } from "./project-commands.js";
 import { migrateCommand } from "./script-migration.js";
+import { ownParsedCommands } from "./shell-policy/parsed-commands.js";
+import { textScriptCalls } from "./shell-policy/script-call-targets.js";
+import type { ShellWord } from "./shell-word-parts.js";
+
+const CALLER_ARGUMENTS = "caller-arguments";
 
 /**
  * The scripts of a package.json: their names, and those whose appended words reach the
@@ -17,6 +23,8 @@ export interface PackageScripts {
   readonly receivers: ReadonlySet<string>;
   /** The receivers whose appended old flags the tool renames with the generator (below). */
   readonly renaming: ReadonlySet<string>;
+  /** The commands of the scripts by name, where the scripts are read from one manifest. */
+  readonly texts?: ReadonlyMap<string, string>;
 }
 
 export const NO_SCRIPTS: PackageScripts = {
@@ -47,8 +55,13 @@ type Reach = "renamed" | "kept" | "elsewhere";
  * to a comment.
  */
 function appendedReach(text: string, migration: CommandMigration): Reach {
-  if (!runsGenerator(migration)) {
+  if (!runsGenerator(migration) || !lastTakesAppended(text)) {
     return "elsewhere";
+  }
+  // A script that already passes outside words on (`sh -c '… "$@"' sh`) gives its callers'
+  // words to the generator, though its own step does not grow (ADR-048, twentieth review).
+  if (migration.manualSteps.some(({ kind }) => kind === CALLER_ARGUMENTS)) {
+    return "kept";
   }
   const probe = migrateCommand(`${text}${WORD_SEPARATOR}${PROBE_FLAG}`, NO_LOCATION);
   const renamed = `${WORD_SEPARATOR}${FLAG_RENAMES.get(PROBE_FLAG)}`;
@@ -65,6 +78,48 @@ export interface ScriptCommand {
   readonly migration: CommandMigration;
 }
 
+/**
+ * The scripts of the same manifest a script's appended words go on to: its last command runs
+ * them in place and passes the words on (`"m": "npm run g --"`; script-call-targets.ts).
+ */
+function passedOnTo(text: string, names: ReadonlySet<string>): string[] {
+  const probed = `${text}${WORD_SEPARATOR}${PROBE_FLAG}`;
+  const lastStart = (ownParsedCommands(probed).at(-1)?.[0] as ShellWord | undefined)?.start;
+  if (!lastTakesAppended(text)) {
+    return [];
+  }
+  return textScriptCalls(probed, { own: names, workspace: new Set() })
+    .filter(({ words, passed, isMoved, isAnyScript }) => {
+      const isLast = (words[0] as ShellWord).start === lastStart;
+      return isLast && !isMoved && !isAnyScript && passed.at(-1) === PROBE_FLAG;
+    })
+    .map(({ name }) => name);
+}
+
+/**
+ * The scripts whose appended words reach a receiver through scripts of the same manifest that
+ * pass them on (ADR-048, twentieth review), each found once by a walk back from the receivers.
+ */
+function passingReceivers(commands: readonly ScriptCommand[], receivers: ReadonlySet<string>) {
+  const names = new Set(commands.map(({ name }) => name));
+  const passers = new Map<string, string[]>();
+  for (const { name, text } of commands) {
+    for (const callee of passedOnTo(text, names)) {
+      passers.set(callee, [...(passers.get(callee) ?? []), name]);
+    }
+  }
+  const found = new Set(receivers);
+  const pending = [...receivers];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const fresh = (passers.get(next) ?? []).filter((name) => !found.has(name));
+    for (const name of fresh) {
+      found.add(name);
+      pending.push(name);
+    }
+  }
+  return found;
+}
+
 /** The scripts of named commands (above). */
 export function scriptsOf(commands: readonly ScriptCommand[]): PackageScripts {
   const reaches = commands.map(({ name, text, migration }) => ({
@@ -73,10 +128,12 @@ export function scriptsOf(commands: readonly ScriptCommand[]): PackageScripts {
   }));
   const named = (keep: (reach: Reach) => boolean) =>
     new Set(reaches.filter(({ reach }) => keep(reach)).map(({ name }) => name));
+  const receivers = named((reach) => reach !== "elsewhere");
   return {
     names: new Set(commands.map(({ name }) => name)),
-    receivers: named((reach) => reach !== "elsewhere"),
+    receivers: receivers.size === 0 ? receivers : passingReceivers(commands, receivers),
     renaming: named((reach) => reach === "renamed"),
+    texts: new Map(commands.map(({ name, text }) => [name, text])),
   };
 }
 

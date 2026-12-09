@@ -5,6 +5,7 @@ import {
   withoutItemSteps,
 } from "./command-line-items.js";
 import { type CommandMigration, textFindings } from "./command-migration.js";
+import { buildArgumentSteps } from "./dockerfile-build-arguments.js";
 import {
   type ExecForm,
   type ExecPair,
@@ -185,11 +186,9 @@ const variableValues = (variables: readonly DockerVariable[]): FileVariables =>
  * (dockerfile-stage-variables.ts); `known`, all of the file's, for any other.
  */
 function reachingVariables(
-  instructions: readonly FormInstruction[],
-  escapeMark: string,
+  stages: StageVariables,
   known: FileVariables,
 ): (instruction: FormInstruction) => FileVariables {
-  const stages = new StageVariables(instructions, escapeMark);
   return (instruction) => {
     const reaching = stages.at(instruction);
     return reaching === undefined ? known : shellVariables(reaching, PARSED_COMMAND_READER);
@@ -238,12 +237,12 @@ function dockerfileReads(
   text: string,
   instructions: readonly FormInstruction[],
   runs: readonly ExecRun[],
-  files: DockerFileSystems,
+  files: DockerFileSystems & { readonly stages: StageVariables },
 ): EmbeddedRead[] {
   const escapeMark = escapeCharacter(text);
   const variables = dockerVariables(instructions, escapeMark);
   const known = variableValues(variables);
-  const variablesAt = reachingVariables(instructions, escapeMark, known);
+  const variablesAt = reachingVariables(files.stages, known);
   const { placeOf } = files;
   // The shells of a stage are read in the order they run, so the facts of written files cross
   // from each to the later ones.
@@ -280,6 +279,8 @@ function runPlace(
   return workingDirectory === undefined ? { fileSystem } : { fileSystem, workingDirectory };
 }
 
+const runWords = (runs: readonly ExecRun[]) => runs.map(({ words }) => words);
+
 /**
  * Migrate the commands of a Dockerfile: exec-form arrays word by word, everything else as shell
  * text, with the values of `ARG` and `ENV` variables as commands that `$NAME` runs, through the
@@ -291,13 +292,12 @@ export function migrateDockerfile(text: string, file: string): CommandMigration 
   const instructions = dockerInstructions(text).map(withExecForm);
   const pairs = entrypointPairs(instructions);
   const runs = execRuns(instructions, pairs);
-  const items = commandLineWords(
-    runs.map(({ words }) => words),
-    locate,
-  );
+  const items = commandLineWords(runWords(runs), locate);
   const paths = new PathTree();
   const files = instructionRuns(instructions, paths);
-  const reads = dockerfileReads(text, instructions, runs, files);
+  const escapeMark = escapeCharacter(text);
+  const stages = new StageVariables(instructions, escapeMark);
+  const reads = dockerfileReads(text, instructions, runs, { ...files, stages });
   const found = embeddedFindings(text, reads, locate, { paths, copies: files.copies });
   // A shell script entrypoint gets the items of a CMD as arguments, and may pass their flags on.
   const { edits, changes, manualSteps } = textFindings(
@@ -309,5 +309,7 @@ export function migrateDockerfile(text: string, file: string): CommandMigration 
     ],
     text,
   );
-  return { text: applyTextEdits(text, edits), changes, manualSteps };
+  const reading = { instructions, stages, escapeMark, lineOf };
+  const steps = [...manualSteps, ...buildArgumentSteps(changes, file, reading)];
+  return { text: applyTextEdits(text, edits), changes, manualSteps: steps };
 }

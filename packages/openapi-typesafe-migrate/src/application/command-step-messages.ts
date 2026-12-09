@@ -177,6 +177,7 @@ type CommandStep = Extract<
       | "variable-not-only-generator"
       | "caller-arguments"
       | "outside-make-value"
+      | "build-argument"
       | "pinned-package"
       | "old-package-file"
       | "old-name-in-command"
@@ -202,6 +203,7 @@ const COMMAND_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "variable-not-only-generator",
   "caller-arguments",
   "outside-make-value",
+  "build-argument",
   "pinned-package",
   "old-package-file",
   "old-name-in-command",

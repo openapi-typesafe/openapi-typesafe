@@ -1,12 +1,8 @@
 import type { StepFiles } from "./ci-step-files.js";
 import { commandRoles } from "./command-roles.js";
+import { launchedWords } from "./launched-words.js";
 import { makeCall } from "./make-step-calls.js";
-import {
-  launchedWords,
-  runsPackageManager,
-  runsScriptsByName,
-  scriptCalls,
-} from "./package-script-calls.js";
+import { runsPackageManager, runsScriptsByName, scriptCalls } from "./package-script-calls.js";
 import { projectPathFrom } from "./relative-references.js";
 import type { Invocation } from "./shell-invocations/found-invocations.js";
 import { folderTimeline } from "./shell-policy/folder-timeline.js";

@@ -10,13 +10,13 @@ import {
   splitFields,
   UNKNOWN_CALLERS,
 } from "./caller-arguments.js";
+import { setsFieldSeparator } from "./open-names.js";
 import { positionalSet } from "./positional-sets.js";
 import {
   callerRenames,
   definedAt,
   functionCallers,
   readsSplitParameters,
-  setsFieldSeparator,
 } from "./script-function-callers.js";
 import type { CallerSite } from "./script-run-flags.js";
 import type { ScriptCallerSites } from "./shell-effects.js";
