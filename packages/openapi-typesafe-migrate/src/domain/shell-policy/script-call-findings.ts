@@ -52,9 +52,20 @@ export function scriptCallSteps(
   const locate = () => location;
   return textScriptCalls(text, namesOf(scopes))
     .filter((call) => reachesGenerator(call, scopes))
-    .flatMap(({ passed }) => callerArgumentsSteps(0, passedFlags(passed), locate))
+    .flatMap((call) => callerArgumentsSteps(0, passedFlags(passedWords(call)), locate))
     .flatMap(({ manualStep }) => manualStep ?? []);
 }
+
+/** `"$@"`, `$*`, `"${@}"`: every positional argument. */
+const ALL_ARGUMENTS_RE = /^"?\$(?:[@*]|\{[@*]\})"?$/;
+
+/**
+ * The words a call passes on. A runner runs a script with no positional arguments, and appends
+ * the words its caller passes to the script's text (ADR-048, twenty-first review), so `"$@"`
+ * outside a function is empty: `if …; then npm run a -- "$@"; fi` passes nothing.
+ */
+const passedWords = ({ passed, isInFunction }: TextScriptCall): readonly string[] =>
+  isInFunction ? passed : passed.filter((word) => !ALL_ARGUMENTS_RE.test(word));
 
 /** A script's text with the old flags it passes on renamed, and the changes. */
 export interface ScriptCallRenames {

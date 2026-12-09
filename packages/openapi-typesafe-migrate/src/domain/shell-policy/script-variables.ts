@@ -3,6 +3,7 @@ import { ownReference, withOutside } from "../reached-variables.js";
 import { argumentAssignments, shellAssignments } from "../shell-assignments.js";
 import type { FoundInvocations } from "../shell-invocations/invocation-finder.js";
 import {
+  FIELD_SEPARATOR,
   withShellAssignments,
   withUnreadVariables,
   withWordExpansions,
@@ -46,7 +47,9 @@ export function scriptVariables(
   const sourced = new SourcedValues(site, read.invocations, prior);
   const reaching = variableReach(read, sourced, setClasses(read, commands, sourced, site));
   const reader = PARSED_COMMAND_READER;
-  const reach = { reaching, sourcedValues: sourced.values };
+  // Read after variableReach: its events make the effects of the sourced and earlier texts.
+  const isSplitOutside = sourced.leavesValue(FIELD_SEPARATOR);
+  const reach = { reaching, sourcedValues: sourced.values, isSplitOutside };
   const assigned = withShellAssignments(commands, file, reader, reach);
   return withUnreadVariables(withWordExpansions(assigned, reader));
 }

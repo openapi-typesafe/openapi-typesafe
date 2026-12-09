@@ -36,7 +36,6 @@ describe.skipIf(MAKE === undefined)("migrateProject and pattern-specific variabl
     ["a%a", "aba", "aba"],
     ["a\\%b%", "a\\%b1", "a%b1"],
     ["a\\%b%", "ab1", "ab1"],
-    ["g%n%", "gen%", "gen%"],
     ["a\\%b", "a\\%b", "a%b"],
   ])("migrateProject reads %s for the target %s as make does", async (pattern, target, goal) => {
     const text = `GEN := ${OTHER}\n${pattern}: GEN := ${GENERATOR}\n${target}:\n\t$(GEN) a.yaml -it\n`;
@@ -46,6 +45,18 @@ describe.skipIf(MAKE === undefined)("migrateProject and pattern-specific variabl
 
     const isRenamed = migrated.text.includes(MIGRATED_RECIPE);
     expect({ isRenamed, steps: migrated.steps }).toEqual({ isRenamed: isGenerator, steps: [] });
+  });
+
+  it("migrateProject keeps a pattern rule's recipe that a pattern variable reaches for some goals", async () => {
+    const text = `GEN := ${OTHER}\ng%n%: GEN := ${GENERATOR}\ngen%:\n\t$(GEN) a.yaml -it\n`;
+
+    const forGenPercent = makeOutput(text, {}, "gen%").includes(GENERATOR);
+    const forGenx = makeOutput(text, {}, "genx").includes(GENERATOR);
+    const migrated = await migratedMakefile({ Makefile: text }, {});
+
+    expect({ forGenPercent, forGenx }).toEqual({ forGenPercent: true, forGenx: false });
+    expect(migrated.text.includes(MIGRATED_RECIPE)).toBe(false);
+    expect(migrated.steps.map(({ kind }) => kind)).toEqual(["variable-not-only-generator"]);
   });
 });
 

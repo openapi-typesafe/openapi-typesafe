@@ -1,18 +1,18 @@
-import { managerFolder } from "../github-env-scripts.js";
-import { launchedWords } from "../launched-words.js";
 import { type CallableScripts, type ScriptCall, scriptCalls } from "../package-script-calls.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import { movesFolder } from "./source-paths.js";
+import { definedAt } from "./script-function-callers.js";
+import { stateChangedBefore } from "./shell-state-changes.js";
 
 /**
  * The script calls of a package.json script's text, each with where it runs (ADR-048, twentieth
- * review). A call runs the script of its own manifest only where nothing moves it: no folder
- * change before it in the text (`cd web &&`, `cd web;`, `(cd web && …)`, `pushd web`) and no
- * folder option of the manager (`pnpm -C web`, `--dir`, `npm --prefix web`, `--prefix=web`,
- * `yarn --cwd web`, `bun --cwd web`). A moved call may run a script of that name of any package,
- * so it is read as a call across the workspace, and it is never renamed with a script of its
- * own file. A call whose script name is an expansion (`npm run $S`) may run any script.
+ * and twenty-first reviews). A call runs the script of its own manifest only where the tool
+ * proves it: the package manager reader proves the call's own words and launchers leave its
+ * place alone (manager-invocations.ts), and no command before it in its shell may have changed
+ * the folder or the manager's settings (shell-state-changes.ts). Any other call may run a script
+ * of that name of any package, so it is read as a call across the workspace, and it is never
+ * renamed with a script of its own file. A call whose script name is an expansion
+ * (`npm run $S`) may run any script.
  */
 
 /** A call of a script's text, with its words and where it runs. */
@@ -24,6 +24,8 @@ export interface TextScriptCall extends ScriptCall {
   readonly isAnyScript: boolean;
   /** The names it sets for the script (`GEN=x npm run g`), which the script may expand. */
   readonly assigned: readonly string[];
+  /** Whether it runs in a function body, where `"$@"` holds the function's arguments. */
+  readonly isInFunction: boolean;
 }
 
 const ASSIGNMENT_RE = /^[A-Za-z_]\w*=/;
@@ -48,23 +50,23 @@ const anyNames = (names: CallableScripts): CallableScripts => ({
   workspace: names.workspace,
 });
 
-/** Whether a manager call's options name another folder (`-C web`, `--prefix=web`). */
-const namesFolder = (values: readonly string[]): boolean =>
-  managerFolder(launchedWords(values), "") !== "";
+/** Whether a call is proved to run in its manifest's folder (manager-invocations.ts). */
+const isHere = (call: ScriptCall): boolean => (call.place?.kind ?? "here") === "here";
 
 /** The script calls of a text (above). */
 export function textScriptCalls(text: string, names: CallableScripts): TextScriptCall[] {
-  let isMovedBefore = false;
-  return findInvocations(text).invocations.flatMap((invocation) => {
+  const { invocations } = findInvocations(text);
+  const changedBefore = stateChangedBefore(invocations);
+  return invocations.flatMap((invocation, index) => {
     const values = invocation.words.map((word) => word.value);
-    const isMoved = isMovedBefore || namesFolder(values);
-    isMovedBefore ||= movesFolder(invocation);
+    const isChanged = changedBefore[index] === true;
     return scriptCalls(values, anyNames(names)).map((call) => ({
       ...call,
       words: invocation.words,
-      isMoved: isMoved || call.isWorkspace || !names.own.has(call.name),
+      isMoved: isChanged || !isHere(call) || call.isWorkspace || !names.own.has(call.name),
       isAnyScript: isExpanded(call.name),
       assigned: assignedNames(values),
+      isInFunction: definedAt(invocation) > 0,
     }));
   });
 }

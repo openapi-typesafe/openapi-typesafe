@@ -25,6 +25,8 @@ export function expandedName(text: string): string | undefined {
 export interface TextReach {
   readonly reaching: ReachingSets;
   readonly sourcedValues?: ReadonlyMap<number, string>;
+  /** Whether a text read before this one's commands (sourced, earlier) leaves a value of IFS. */
+  readonly isSplitOutside?: boolean;
 }
 
 /** What the variables of a text are read with: where its sets reach, and the outside values. */

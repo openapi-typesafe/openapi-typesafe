@@ -1,5 +1,6 @@
 import type { Finding, Locate } from "../argument-findings.js";
 import { commandRoles } from "../command-roles.js";
+import { baseNameOf } from "../launched-words.js";
 import { GENERATOR_VALUE_OPTIONS } from "../package-names.js";
 import type { Invocation } from "../shell-invocations/invocation-finder.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
@@ -42,6 +43,8 @@ const NUMBERED_RE = /^\$\{?[1-9]\d*(?:[:}][^}]*)?\}?$/;
 /** An argument of a make `$(call …)`: `$(1)`, `${2}`, `$1`. */
 const MAKE_ARGUMENT_RE = /^\$(?:[1-9]|[({][1-9]\d*[)}])$/;
 const ALIAS = "alias";
+/** The launcher that appends the words of its input to the command it runs. */
+const INPUT_LAUNCHER = "xargs";
 const OPTION_PREFIX = "-";
 const ASSIGN = "=";
 /** `-c`, or options with `c` among them (`-ec`): the next word is the script. */
@@ -303,6 +306,22 @@ export function callerFindings(
 ): Finding[] {
   return script.invocations.flatMap((invocation) => {
     const program = programOf(invocation);
-    return program === undefined ? [] : generatorSteps(invocation, program, script);
+    return program === undefined
+      ? []
+      : [
+          ...inputSteps(invocation, program, script.locate),
+          ...generatorSteps(invocation, program, script),
+        ];
   });
+}
+
+/**
+ * The step of a generator that `xargs` runs (ADR-048, twenty-first review): xargs appends the
+ * words of its input to the generator's, and the tool does not read that input.
+ */
+function inputSteps(invocation: Invocation, program: number, locate: Locate) {
+  const launchers = invocation.words.slice(0, program);
+  const isFed = launchers.some(({ value }) => baseNameOf(value) === INPUT_LAUNCHER);
+  const start = (invocation.words[program] as ShellWord).start;
+  return isFed ? callerArgumentsSteps(start, UNKNOWN_CALLERS, locate) : [];
 }

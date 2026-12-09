@@ -177,7 +177,7 @@ export class SourcedValues {
   readonly startEvents: readonly VariableEvent[];
   /** Whether the project's scripts are the known callers of a function of the text. */
   readonly isCalledOutside: (functionName: string) => boolean;
-  private readonly effects = new Map<object, SourcedEffect>();
+  private readonly effects = new Map<Pick<PriorNames, "get">, SourcedEffect>();
   private readonly offsets = new Map<LeftName, number[]>();
   private next = OUTSIDE_VALUE - 1;
   private readonly site: SourceSite | undefined;
@@ -276,6 +276,10 @@ export class SourcedValues {
       ? [{ kind: "source", at, scope } satisfies VariableEvent]
       : [{ kind: "sourced", at, scope, isSure, effect: this.effectOf(names, () => []) } as const];
   }
+
+  /** Whether a text read before this one's commands (sourced, earlier) leaves a value of a name. */
+  readonly leavesValue = (name: string): boolean =>
+    [...this.effects.keys()].some((names) => names.get(name)?.values !== undefined);
 
   /** The effect of a text's names in this text, made once per text. */
   private effectOf(

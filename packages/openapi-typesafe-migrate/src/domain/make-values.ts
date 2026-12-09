@@ -15,7 +15,7 @@ import {
 import { DependentValues } from "./make-dependent-values.js";
 import type { IncludeCycle } from "./make-include-cycles.js";
 import type { MakeAssignment, MakeConditional } from "./make-lines.js";
-import { type MakeTargets, ruleTargetName, targetMatches } from "./make-rules.js";
+import { isPatternTarget, type MakeTargets, ruleTargetName, targetMatches } from "./make-rules.js";
 import { TargetAssignments } from "./make-target-assignments.js";
 import { type MakePlace, MakeValueHistory } from "./make-value-history.js";
 
@@ -176,7 +176,7 @@ function assignmentsFor(
       return [];
     }
     const matches = (assignment.targets ?? []).map((written) =>
-      targetMatches(written, ruleTargetName(target)),
+      targetMatches(written, ruleTargetName(target), isPatternTarget(target)),
     );
     const isSure = matches.includes("always");
     const isApplied = isSure || matches.includes("maybe");

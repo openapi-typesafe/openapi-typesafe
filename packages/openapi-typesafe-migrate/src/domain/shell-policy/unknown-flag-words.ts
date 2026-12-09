@@ -148,6 +148,7 @@ function unknownFlagWords(
     if (!isValue) {
       found.push(
         ...matrixFlagWords(word, variables, locate),
+        ...defaultFlagWords(word, locate),
         ...(isBraceShell ? braceFlagWords(word, locate) : []),
         ...gluedFlagWords(word, { variables, isBraceShell }, locate),
       );
@@ -183,6 +184,25 @@ function matrixFlagWords(word: ShellWord, variables: FileVariables, locate: Loca
   const location = locate(word.start);
   const manualStep = { kind: "flags-in-variable", location, variable: word.raw, flags } as const;
   return [{ offset: word.start, manualStep, blockerSpan }];
+}
+
+/**
+ * A positional parameter with a default (`"${1:--it}"`, `${@-x}`): with no word from the caller
+ * the shell gives the generator the default (ADR-048, twenty-first review). An old flag there
+ * blocks the rename of its invocation as a matrix flag does; the default is the user's text.
+ * The default stops at a `$`, so the match stays linear (`${1-${1-…`); the text before it is read.
+ */
+const POSITIONAL_DEFAULT_RE = /\$\{(?:[1-9]\d*|[@*]):?[-=]([^}$]*)/g;
+
+function defaultFlagWords(word: ShellWord, locate: Locate): Finding[] {
+  const defaults = [...word.raw.matchAll(POSITIONAL_DEFAULT_RE)].map((match) => match[1] ?? "");
+  const flags = matrixFlags(defaults);
+  if (flags.length === 0) {
+    return [];
+  }
+  const location = locate(word.start);
+  const manualStep = { kind: "flags-in-variable", location, variable: word.raw, flags } as const;
+  return [{ offset: word.start, manualStep, blockerSpan: writtenSpanOf(word) }];
 }
 
 /**

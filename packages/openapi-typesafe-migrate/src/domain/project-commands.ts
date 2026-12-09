@@ -2,8 +2,9 @@ import type { CommandText } from "./file-command-texts.js";
 import { projectPathFrom } from "./relative-references.js";
 import { findInvocations } from "./shell-invocations/invocation-finder.js";
 import { ownParsedCommands, PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
+import { changesShellState } from "./shell-policy/shell-state-changes.js";
 import { changesFolder } from "./shell-policy/source-paths.js";
-import type { ShellWord } from "./shell-word-parts.js";
+import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 
 /**
  * The commands of the project's files that may run make or a package.json script, each read by
@@ -89,13 +90,19 @@ function ownFolderChanges(text: string): ReadonlySet<number> {
 }
 
 /**
- * The folder after a command (ADR-048, nineteenth review): `cd web` in the text's own shell moves
- * it to that project folder; any other folder change (`cd "$D"`, `pushd`, a `cd` in a subshell,
- * whose end the reader does not follow) leaves it unknown.
+ * The folder after a command (ADR-048, nineteenth and twenty-first reviews): `cd web` in the
+ * text's own shell moves it to that project folder; any other folder change (`cd "$D"`, `pushd`,
+ * a `cd` in a subshell, whose end the reader does not follow), and any other command that may
+ * change where a later manager call runs (`. ./env.sh`, `eval`, `export npm_config_prefix=x`;
+ * shell-state-changes.ts), leaves it unknown.
  */
-function folderAfter(at: string | undefined, values: readonly string[], isOwn: boolean) {
-  if (!FOLDER_CHANGES.has(programName(values))) {
+function folderAfter(at: string | undefined, words: ShellCommand, isOwn: boolean) {
+  const values = words.map((word) => word.value);
+  if (!changesShellState(words)) {
     return at;
+  }
+  if (!FOLDER_CHANGES.has(programName(values))) {
+    return undefined;
   }
   const [program, target, ...rest] = values;
   const isPlain = target !== undefined && !NOT_PLAIN_FOLDER_RE.test(target);
@@ -135,7 +142,7 @@ export function fileCommands(
       const line = firstLine + lineOf(textStarts, start) - 1;
       const isLast = start === lastStart;
       const command = { path, line, folder: at, values, script, isLast, takesAppended };
-      const next = folderAfter(at, values, ownChanges.has(start));
+      const next = folderAfter(at, words, ownChanges.has(start));
       at = next === undefined || isKept(next) ? next : undefined;
       return command;
     });

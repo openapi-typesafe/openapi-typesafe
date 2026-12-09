@@ -748,6 +748,17 @@ without a word.
   version, `dlx`, `exec --` and `xargs` are read (`launched-words.ts`). A Dockerfile `ARG`
   default is the default build's value: renamed with its flags, with a `build-argument` step for
   builds that set it. `declare -n` and an assigned `IFS` make values unknown (`open-names.ts`).
+- **Twenty-first review.** One package-manager reader (`manager-invocations.ts`) reads every
+  npm, pnpm, yarn and bun invocation: options anywhere before `--`, `--x=y`, joined short forms,
+  workspace scopes, folder options; `npm_config_*`, `env -C` and a state change before the call
+  (`shell-state-changes.ts`) make its place unknown. A call is renamed with its manifest's
+  script only when the reader proves the same folder and script; anything else gives a step.
+  `npm -w` resolves from each workspace root above the folder. A variable program whose
+  command keeps old flags keeps its value too (`held-program-blocks.ts`). GNU make strips the
+  folders of a name before it matches a pattern rule without `/`, not before a pattern-specific
+  variable. Compose `build.args` and a `command` passed to an `ENTRYPOINT` get steps. Any file
+  that still names the generator after the run and has no step gets `old-name-left`
+  (`application/left-old-names.ts`), files no reader reads included.
 
 ## What stays
 

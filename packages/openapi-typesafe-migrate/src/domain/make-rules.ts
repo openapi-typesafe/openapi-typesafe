@@ -1,12 +1,16 @@
 import type { MakeRule } from "./make-lines.js";
 import {
+  fileNameOf,
+  hasDirectory,
   literalsMatching,
   type PrerequisiteIndex,
   patternMatches,
   patternsMatching,
   prerequisiteIndex,
   REFERENCE,
+  type ReadTarget,
   readTarget,
+  ruleMatches,
 } from "./make-prerequisites.js";
 
 /**
@@ -34,19 +38,46 @@ export function ruleTargetName(written: string): string {
   return suffix === undefined ? prefix : written;
 }
 
+/** Whether a rule's written target is a pattern (`gen%`, not the quoted `a\%b`). */
+export const isPatternTarget = (written: string): boolean =>
+  readTarget(written).suffix !== undefined;
+
 /**
  * Whether a target as written in an assignment (`gen`, `%.ts`, `$(TARGETS)`) names the target
- * `name` of a rule (as `ruleTargetName` gives it), written there with references too.
+ * `name` of a rule (as `ruleTargetName` gives it), written there with references too. The name
+ * of a pattern rule (`isPatternRule`) stands for each file the rule builds, not for itself.
  */
-export function targetMatches(written: string, name: string): TargetMatch {
+export function targetMatches(written: string, name: string, isPatternRule = false): TargetMatch {
   if (written.includes(REFERENCE) || name.includes(REFERENCE)) {
     return "maybe";
   }
   const read = readTarget(written);
+  const rule = readTarget(name);
+  if (isPatternRule && written !== name) {
+    return ruleTargetMeets(read, rule) ? "maybe" : "never";
+  }
   if (read.suffix === undefined) {
     return read.prefix === name ? "always" : "never";
   }
   return patternMatches(read, name) ? "always" : "never";
+}
+
+/**
+ * Whether an assignment's target may name a file that a pattern rule builds (ADR-048,
+ * twenty-first review): a plain target the rule matches (`x.o: P = 1` for `%.o:`), or a pattern
+ * that names some file the rule matches too (`d/%.o: P = 1` for `%.o:`). The rule's pattern
+ * without a `/` matches a file name's last part (make-prerequisites.ts, ruleMatches), so only the
+ * last part of the assignment's prefix is compared then. Such an assignment holds for some of
+ * the rule's files only, so the recipe reads it as one more value.
+ */
+function ruleTargetMeets(read: ReadTarget, rule: ReadTarget): boolean {
+  if (read.suffix === undefined) {
+    return ruleMatches(rule, read.prefix);
+  }
+  const prefix = hasDirectory(rule) ? read.prefix : fileNameOf(read.prefix);
+  const isPrefixShared = prefix.startsWith(rule.prefix) || rule.prefix.startsWith(prefix);
+  const ruleSuffix = rule.suffix ?? "";
+  return isPrefixShared && (read.suffix.endsWith(ruleSuffix) || ruleSuffix.endsWith(read.suffix));
 }
 
 /** What the rules of a Makefile say about where a text is and which targets need which. */

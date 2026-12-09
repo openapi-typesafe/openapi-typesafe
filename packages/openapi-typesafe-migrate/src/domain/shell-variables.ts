@@ -5,7 +5,12 @@ import {
   placedAssignments,
 } from "./appended-assignments.js";
 import { type CommandReader, memoizedReader } from "./command-readers.js";
-import type { FileVariables, VariableProgramUse } from "./file-variables.js";
+import {
+  type FileVariables,
+  OUTSIDE_VALUE,
+  type ReachingSets,
+  type VariableProgramUse,
+} from "./file-variables.js";
 import { inputAssignments } from "./input-assignments.js";
 import { wholeWordExpansion, wordExpansions } from "./parameter-expansions.js";
 import { expandedName, reachedVariables, type TextReach } from "./reached-variables.js";
@@ -192,17 +197,35 @@ export function withShellAssignments(
     .flatMap(argumentAssignments)
     .map((assignment) => ({ assignment, place: undefined }));
   const own = reachedVariables(all, [...placed, ...given], { ...reach, reader, outside: file });
+  // Only a text whose earlier texts leave IFS asks: the reach of a name walks the function calls.
+  const isSourcedSplit = reach.isSplitOutside === true ? sourcedSplit(reach.reaching) : () => false;
+  const splitsAt = (word: ShellWord) =>
+    (isSplitOpen && !word.raw.startsWith(DOUBLE_QUOTE)) || isSourcedSplit(word);
   return {
     programAt: (program) =>
       sourcedUse(program, own, reach.reaching, (text) => wordProgram(text, reader)) ??
       combinedUse(all.programAt(program), file.programAt(program)),
-    referenceAt: (word) => own.referenceAt(word),
+    referenceAt: (word) => (isSourcedSplit(word) ? undefined : own.referenceAt(word)),
     holeValuesAt: (word) => file.holeValuesAt?.(word),
     isOpenHoleAt: (word) => file.isOpenHoleAt?.(word) === true,
-    splitsAt: (word) => isSplitOpen && !word.raw.startsWith(DOUBLE_QUOTE),
+    splitsAt,
     singleValueAt: (word) => own.singleValueAt?.(word),
   };
 }
+
+/** The shell's field separators, the variable an unquoted expansion splits at. */
+export const FIELD_SEPARATOR = "IFS";
+
+/**
+ * Whether a sourced file's set of IFS reaches an unquoted word (offsets below OUTSIDE_VALUE): it
+ * splits the word's value there, so that value is read from the run (ADR-048, twenty-first
+ * review).
+ */
+const sourcedSplit =
+  (reaching: ReachingSets) =>
+  (word: ShellWord): boolean =>
+    !word.raw.startsWith(DOUBLE_QUOTE) &&
+    reaching(FIELD_SEPARATOR, word.start)?.some((offset) => offset < OUTSIDE_VALUE) === true;
 
 /** Two programs as one: the same, or not only the generator when they differ. */
 const joinedProgram = (left: VariableProgram, right: VariableProgram): VariableProgram =>
@@ -244,7 +267,13 @@ function expansionUse(
     variables.programAt({ ...word, raw: `$${name}` })?.program ?? "generator-or-other";
   const target = expandedName(expansion.text.trim());
   const own = target === undefined ? wordProgram(expansion.text, reader) : programOf(target);
-  // An alternative gives its word only when the variable is set, and nothing else.
+  // A default (`${GEN:-x}`) of a variable known to be empty (`ARG GEN` with no value, ADR-048
+  // twenty-first review) is its word alone; an alternative gives its word only when it is set.
+  const reference = variables.referenceAt({ ...word, raw: `$${expansion.name}` });
+  const isEmpty = reference !== undefined && reference.isOpen !== true && reference.value === "";
+  if (isEmpty && expansion.use !== "alternative") {
+    return { written: word.raw, program: own };
+  }
   const variable = expansion.use === "alternative" ? "other" : programOf(expansion.name);
   return { written: word.raw, program: joinedProgram(own, variable) };
 }

@@ -9,7 +9,11 @@ import {
 } from "../domain/declared-packages.js";
 import { importMapNames } from "../domain/import-map-migration.js";
 import { type MakefileMigrator, makefileMigrator } from "../domain/makefile-migration.js";
-import { namesOriginalPackage, WORKSPACES_FIELD } from "../domain/package-names.js";
+import {
+  mayNameGenerator,
+  namesOriginalPackage,
+  WORKSPACES_FIELD,
+} from "../domain/package-names.js";
 import { manifestScripts, mergedScripts } from "../domain/package-scripts.js";
 import { type SuccessorAliases, successorAliasedPackages } from "../domain/successor-aliases.js";
 import { type ApiDescriptionParts, apiDescriptionParts } from "./api-description-parts.js";
@@ -149,8 +153,20 @@ async function linkedFilesOf(
   const { calledMakefiles: called, sourcedScripts: sourced } = referenced;
   const links = [...makefileLinks(called), ...yaml.compose.links];
   const linked = await filesLinkedToOldNames(links, files, called.unreadIncludes);
-  return new Set([...linked, ...(sourced.namingSourcers ?? [])]);
+  return new Set([...linked, ...(sourced.namingSourcers ?? []), ...namingBuildSources(yaml)]);
 }
+
+/**
+ * The Compose files whose images' Dockerfiles or env files name the generator: their values
+ * (`build.args`) reach the migrated text, so they are read for old flags (ADR-048, twenty-first
+ * review) whatever they name themselves.
+ */
+const namingBuildSources = (yaml: YamlReach): string[] =>
+  [...yaml.envFiles].flatMap(([path, reads]) =>
+    [...reads.values()].some((read) => read.kind === "read" && mayNameGenerator(read.text))
+      ? [path]
+      : [],
+  );
 
 /**
  * The catalog plan of the project and what its manifests and import maps declare, from the files

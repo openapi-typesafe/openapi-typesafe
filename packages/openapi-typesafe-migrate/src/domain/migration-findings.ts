@@ -90,9 +90,9 @@ export type Change =
 /**
  * An old package name the tool does not migrate: in a command (`keptFlags`: the old flags kept
  * with it; `searchPath`: a PATH change before it or before `pathUse`, where a variable that
- * holds it runs, search-path.ts), or in an ignored file.
+ * holds it runs, search-path.ts), in an ignored file, or left after the run (old-name-left).
  */
-type OldNameStepKind = "old-name-in-command" | "ignored-file-names-package";
+type OldNameStepKind = "old-name-in-command" | "ignored-file-names-package" | "old-name-left";
 
 /**
  * Why a word after the generator may hold old flags that the tool cannot see: its value is not

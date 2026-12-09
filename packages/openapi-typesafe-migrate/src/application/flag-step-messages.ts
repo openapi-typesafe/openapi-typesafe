@@ -25,7 +25,11 @@ const ANY_NAMES = "values it may give any variable";
 const BUILD_ARGUMENT_NOTE =
   "(build arguments) were migrated with their defaults; a build that sets them " +
   "(docker build --build-arg, Compose build.args) runs its own values with the migrated " +
-  "flags: where such a value is not the generator, keep the old flags for it";
+  "text, so check each such value: where it names openapi-typescript, rename it to " +
+  "openapi-typesafe";
+const BUILD_ARGUMENT_FLAGS_NOTE =
+  "and rename the old flags in it; where it runs another program, that program now gets the " +
+  "renamed flags, so give it its own. Renamed:";
 
 type FlagStep = VariableFlagStep | Extract<ManualStep, { kind: "split-flag" }>;
 
@@ -52,7 +56,10 @@ function variableFlagsMessage(step: VariableFlagStep): string {
       : `${step.location}: ${CALLER_ARGUMENTS_NOTE} ${flagRenames(step.flags)}`;
   }
   if (step.kind === "build-argument") {
-    return `${step.location}: ${step.names.join(", ")} ${BUILD_ARGUMENT_NOTE}`;
+    const base = `${step.location}: ${step.names.join(", ")} ${BUILD_ARGUMENT_NOTE}`;
+    return step.flags.length === 0
+      ? base
+      : `${base} ${BUILD_ARGUMENT_FLAGS_NOTE} ${flagRenames(step.flags)}`;
   }
   if (step.kind === "outside-make-value") {
     const names = step.names.length === 0 ? ANY_NAMES : step.names.join(", ");

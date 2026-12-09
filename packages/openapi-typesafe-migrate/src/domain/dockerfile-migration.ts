@@ -23,6 +23,7 @@ import {
   dockerInstructions,
   escapeCharacter,
 } from "./dockerfile-instructions.js";
+import { dockerProgramReading } from "./dockerfile-program-reading.js";
 import { type ShellFormScript, shellFormScripts } from "./dockerfile-scripts.js";
 import { StageVariables } from "./dockerfile-stage-variables.js";
 import { type DockerVariable, dockerVariables } from "./dockerfile-variables.js";
@@ -33,6 +34,7 @@ import { inlineCode } from "./inline-code.js";
 import { otherProgramFindings } from "./other-programs.js";
 import { PathTree } from "./shell-invocations/path-tree.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
+import { heldProgramBlocks } from "./shell-policy/held-program-blocks.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import { shellScript } from "./shell-scripts.js";
 import { shellVariables } from "./shell-variables.js";
@@ -298,12 +300,15 @@ export function migrateDockerfile(text: string, file: string): CommandMigration 
   const escapeMark = escapeCharacter(text);
   const stages = new StageVariables(instructions, escapeMark);
   const reads = dockerfileReads(text, instructions, runs, { ...files, stages });
-  const found = embeddedFindings(text, reads, locate, { paths, copies: files.copies });
+  const scripts = shellFormScripts(text, instructions);
+  const embedded = embeddedFindings(text, reads, locate, { paths, copies: files.copies });
+  const variables = dockerVariables(instructions, escapeMark);
+  const found = heldProgramBlocks(embedded, text, dockerProgramReading(scripts, variables));
   // A shell script entrypoint gets the items of a CMD as arguments, and may pass their flags on.
   const { edits, changes, manualSteps } = textFindings(
     [
       ...withoutItemSteps(found, items),
-      ...otherProgramSteps(shellFormScripts(text, instructions), locate),
+      ...otherProgramSteps(scripts, locate),
       ...entrypointCommandFindings(pairs, locate),
       ...commandLineItemFindings(items, locate),
     ],

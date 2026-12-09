@@ -1,6 +1,10 @@
 import { PACKAGE_MANAGER_OPTIONS } from "./command-launchers.js";
 import { baseNameOf, launchedWords } from "./launched-words.js";
-import { npmWorkspaceValues } from "./npm-workspace-options.js";
+import {
+  type CallPlace,
+  type ManagerInvocation,
+  readManagerInvocation,
+} from "./manager-invocations.js";
 import { turboFilteredPackages } from "./turbo-filters.js";
 
 /**
@@ -24,6 +28,8 @@ export interface ScriptCall {
   readonly packages?: readonly string[] | undefined;
   /** The workspaces an npm call names (`-w p/a`): folders, or package names. */
   readonly folders?: readonly string[] | undefined;
+  /** Where a manager call runs from its folder (manager-invocations.ts); here when undefined. */
+  readonly place?: CallPlace | undefined;
 }
 
 /** The script names a command may call: its own package's, and those of the workspace. */
@@ -37,7 +43,6 @@ export interface ScriptNames {
   has(name: string): boolean;
 }
 
-const RUN_SUBCOMMANDS: ReadonlySet<string> = new Set(["run", "run-script", "rum", "urn"]);
 /** The npm commands that run the script of their own name (`npm t` runs `test`). */
 const NPM_SCRIPT_COMMANDS: ReadonlyMap<string, string> = new Map([
   ["start", "start"],
@@ -50,12 +55,6 @@ const NPM_SCRIPT_COMMANDS: ReadonlyMap<string, string> = new Map([
 const MANAGERS: ReadonlySet<string> = new Set(["npm", "pnpm", "yarn", "bun"]);
 const TASK_RUNNERS: ReadonlySet<string> = new Set(["run-s", "run-p", "npm-run-all"]);
 const WORKSPACE_RUNNERS: ReadonlySet<string> = new Set(["turbo", "nx", "lerna"]);
-/** pnpm and bun options that run a script in other packages of the workspace. */
-const FILTER_OPTIONS: ReadonlySet<string> = new Set(["-r", "--recursive", "--filter", "-F"]);
-/** npm options that run a script in the packages of the workspace (`--workspace=a`, `-w a`). */
-const NPM_WORKSPACE_RE = /^(?:--workspaces?(?:=.*)?|-w|--include-workspace-root)$/;
-/** npm options whose value is the next word (`-w a`). */
-const NPM_VALUE_OPTIONS: ReadonlySet<string> = new Set([...PACKAGE_MANAGER_OPTIONS, "-w"]);
 /** Options of `yarn workspaces foreach`, `turbo`, `nx` and `lerna` whose value is the next word. */
 const RUNNER_VALUE_OPTIONS: ReadonlySet<string> = new Set([
   "--include",
@@ -92,7 +91,7 @@ function afterOptions(words: readonly string[], valueOptions = PACKAGE_MANAGER_O
 
 /** The words a call passes on, without the `--` that ends the runner's own options. */
 const passedOn = (words: readonly string[]): string[] =>
-  words.filter((word) => word !== END_OF_OPTIONS && !NPM_WORKSPACE_RE.test(word));
+  words.filter((word) => word !== END_OF_OPTIONS);
 
 /** The words after `--`, or all of them when there is none. */
 const afterEnd = (words: readonly string[]): readonly string[] =>
@@ -103,58 +102,19 @@ const call = (name: string, passed: readonly string[], isWorkspace: boolean): Sc
 ];
 
 /**
- * The words before `--` that are not options of the program nor the values of its value options,
- * then every word after `--`: what npm passes on (checked with npm 11: `npm run gen -w a x -it`
- * gives the script `x`; `npm run gen -- -it` gives `-it`).
+ * The script that `<manager> [run] <name>` runs, of the package or the workspace, as the package
+ * manager reader reads the call (manager-invocations.ts).
  */
-function positionalWords(words: readonly string[], valueOptions: ReadonlySet<string>): string[] {
-  const kept: string[] = [];
-  for (let at = 0; at < words.length; at += 1) {
-    const word = words[at] as string;
-    if (word === END_OF_OPTIONS) {
-      return [...kept, ...words.slice(at + 1)];
-    }
-    if (word.startsWith(OPTION_PREFIX)) {
-      at += valueOptions.has(word) ? 1 : 0;
-    } else {
-      kept.push(word);
-    }
-  }
-  return kept;
-}
-
-/** The words a manager passes on: npm reads all options itself, pnpm, yarn and bun pass all. */
-const managerPassed = (manager: string, words: readonly string[]): readonly string[] =>
-  manager === "npm" ? positionalWords(words, NPM_VALUE_OPTIONS) : words;
-
-/** Whether a manager's options run the script in other packages (`pnpm -r`, `bun --filter`). */
-const isWorkspaceCall = (manager: string, options: readonly string[]): boolean =>
-  manager === "npm"
-    ? options.some((option) => NPM_WORKSPACE_RE.test(option))
-    : (manager === "pnpm" || manager === "bun") && options.some((o) => FILTER_OPTIONS.has(o));
-
-/** The script that `<manager> [run] <name>` runs, of the package or the workspace. */
-function managerCall(manager: string, words: readonly string[], scripts: CallableScripts) {
-  const valueOptions = manager === "npm" ? NPM_VALUE_OPTIONS : PACKAGE_MANAGER_OPTIONS;
-  const { options, rest } = afterOptions(words, valueOptions);
-  const [command, ...after] = rest;
-  if (command === undefined) {
-    return [];
-  }
-  const isRun = RUN_SUBCOMMANDS.has(command);
-  const named = isRun
-    ? afterOptions(after, valueOptions)
-    : { options: [], rest: [command, ...after] };
-  const [first = "", ...passed] = named.rest;
-  const isWorkspace = isWorkspaceCall(manager, [...options, ...named.options, ...passed]);
+function managerCall(invocation: ManagerInvocation, scripts: CallableScripts): ScriptCall[] {
+  const { manager, isRun, name: first = "", passed, place, scope } = invocation;
+  const isWorkspace = scope.kind !== "own";
   const name = isRun || manager !== "npm" ? first : NPM_SCRIPT_COMMANDS.get(first);
   const names = isWorkspace ? scripts.workspace : scripts.own;
   if (name === undefined || !names.has(name)) {
     return [];
   }
-  const folders = manager === "npm" ? npmWorkspaceValues(words) : undefined;
-  const found = call(name, managerPassed(manager, passed), isWorkspace);
-  return folders === undefined ? found : found.map((one) => ({ ...one, folders }));
+  const folders = scope.kind === "named" ? scope.names : undefined;
+  return [{ name, passed: [...passed], isWorkspace, folders, place }];
 }
 
 /** `yarn workspace <package> [run] <name>`, `yarn workspaces foreach … run <name>`. */
@@ -234,15 +194,6 @@ const taskRunnerCalls = (words: readonly string[], scripts: CallableScripts): Sc
     .flatMap(([name, ...passed]) => call(name as string, passed, false));
 
 /**
- * Whether a command (its word values) runs a package manager that runs scripts by name
- * (`pnpm x`, `NODE_ENV=ci ./bin/yarn x`).
- */
-export function runsPackageManager(values: readonly string[]): boolean {
-  const program = launchedWords(values)[0] ?? "";
-  return MANAGERS.has(baseNameOf(program));
-}
-
-/**
  * Whether a command (its word values) runs scripts by name: a package manager, a runner of the
  * workspace's scripts (`turbo`, `nx`, `lerna`) or of the manifest's (`run-s`).
  */
@@ -259,8 +210,9 @@ export function scriptCalls(values: readonly string[], scripts: CallableScripts)
   if (name === "yarn" && (words[0] === "workspace" || words[0] === "workspaces")) {
     return yarnWorkspaceCall(words, scripts);
   }
-  if (MANAGERS.has(name)) {
-    return managerCall(name, words, scripts);
+  const invocation = MANAGERS.has(name) ? readManagerInvocation(values) : undefined;
+  if (invocation !== undefined) {
+    return managerCall(invocation, scripts);
   }
   if (name === "turbo" || name === "lerna") {
     return runnerCall(words, scripts, name === "lerna");

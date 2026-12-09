@@ -1382,6 +1382,83 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
 - **Gates (twentieth review):** mixcheck3 with r18 and r18b, judged by a step on the same file;
   writecheck at the baseline of 19; the corpus of 6016 projects with no throw; the fuzz in three
   groups; every growth chunk with the two new cases.
+- **One package-manager reader, and proof of the same folder (twenty-first review):** the
+  "moved" check is no longer a list of known folder changes. A call of a package script is
+  renamed with its own manifest's script only when the reader proves that it runs in that
+  manifest's folder and targets that manifest's script; any other call gives its caller a step.
+  `manager-invocations.ts` is the one reader of npm, pnpm, yarn and bun invocations: options
+  anywhere before `--`, `--x=y`, joined short forms (`-Cweb`), npm `-ws`; the scopes `-w`,
+  `--workspace`, `--workspaces`, `--include-workspace-root`, pnpm `-r`, `--filter`, `-w` and
+  `--workspace-root`, yarn `-T`, bun `--filter`; a folder option gives a known folder, any
+  option it does not know gives an unknown place. `npm_config_*` settings (prefix assignments,
+  `env`), `env -C`, `sudo -D` (`launched-words.ts`) and a state change before the call in the
+  text (`cd`, `pushd`, `source`, `.`, `eval`, `alias`, an `export` of `npm_config_*`, a program
+  that is an expansion: `shell-state-changes.ts`) make the place unknown. `scriptCalls`, the
+  passed-on calls, `callRenames`, the folder of a run and the launched words all read it.
+- **`npm -w` from a nested workspace root (twenty-first review):** npm resolves a `-w` path from
+  the workspace root, the nearest manifest with `workspaces` above the folder it runs in, not
+  from the project root. Cause: `namedWorkspaces` resolved the path from the project root.
+  Test gap: no case with a workspace root below the project root. Guard: the path is resolved
+  from every manifest folder at or above the call's folder (`rootCandidates`), so a call reads
+  every package it may run; the round 19 cases nw-nested-root*.
+- **Readers of this round (twenty-first review):** xargs before the generator passes words the
+  tool does not see (a caller step); a positional default (`"${1:--it}"`) with an old flag blocks
+  the rename; a name reference (`declare -n r`, set later or not) has no known value; a sourced
+  file's `IFS` splits the unquoted words it reaches; an `ARG` with no value is empty, so
+  `${GEN:-openapi-typescript}` is the generator; `"$@"` of a package script outside a function is
+  empty (the runner appends words to the text), so `if …; then npm run a -- "$@"; fi` passes
+  nothing.
+- **GNU make pattern rules (twenty-first review):** a pattern rule's pattern with no `/` is
+  matched against the file name with its folders taken off (`x%.o:` builds `d/xa.o`, GNU make
+  4.4.1), while a pattern-specific variable matches the whole name (`x%.o: P = 1` does not reach
+  `d/xa.o`) (`make-prerequisites.ts`, `ruleMatches`). An assignment that holds for some files of
+  a pattern rule only (`d/%.o: P = …` for `%.o:`, `g%n%:` for `gen%:`) is one more value of the
+  recipe, not its only one, so a recipe the rule runs for other goals is not renamed alone.
+  Checked against the GNU make oracle in the round 19 tests.
+- **Atomic renames across a variable program (twenty-first review):** `GEN=openapi-typescript;
+  FLAGS=-it; npx $GEN a.yaml $FLAGS` renamed the name in the value of GEN while the flags stayed
+  in FLAGS. Where a command runs a variable as its program and has a blocking word or a kept
+  flag variable, the value keeps the old name with a step (`held-program-blocks.ts`), in shell
+  scripts, Dockerfiles (`ARG`, `ENV`) and YAML commands. A set before a program that runs package
+  scripts by name (`GEN=openapi-typescript npm run g`) is held too: the script reads the value
+  and its flags are migrated where they are written.
+- **Old flags in a variable stay blocked (twenty-first review, db-arg-flags-only):**
+  `ARG FLAGS=-it` with `RUN npx openapi-typescript a.yaml $FLAGS` keeps the command with a step
+  rather than renaming the `ARG` default. A value of a variable is the user's data that other
+  commands and builds may read; the atomic rule never edits it, so the command that reads it
+  keeps its old name and the user decides. The same rule holds for a shell or make variable.
+- **Compose values for a built image (twenty-first review):** Compose `build.args` (a map or a
+  list of `NAME=value`) with an old flag gets a `flags-in-variable` step where Compose writes it
+  (`compose-build-arguments.ts`), and a service's `command` that passes old flags to an image's
+  `ENTRYPOINT` gets a caller step (`compose-image-arguments.ts`). A Compose file whose image's
+  Dockerfile or env file names the generator is read whatever it names itself. The
+  `build-argument` step carries the flags the file renamed, and no longer says to keep them.
+- **An old name left without a word (twenty-first review):** the migration removes the old
+  package, so any text that still names the generator after the run may start a program that is
+  gone. Cause of the class: each reader decided alone what to report, and files no reader reads
+  (`bin/*` with a shebang, `.vscode/tasks.json`, `.devcontainer/devcontainer.json`,
+  `netlify.toml`, `vercel.json`) were never looked at. Test gap: the mixed check looked only at
+  renamed text. Guard: one class check after every file's migration
+  (`application/left-old-names.ts`): a file that still names the generator as a word and has no
+  step gets one `old-name-left` step at its first such line, for read and unread files alike
+  (lockfiles excepted). The mixed gate now also flags any file left with the old name and no
+  step (`MIXLEFT`).
+- **The reach of a sourced IFS (twenty-first review, a regression in the round):** the check
+  for a sourced file's `IFS` asked where IFS sets reach for every unquoted word, and that walk
+  follows each function call: a chain of 1000 forwarding functions overflowed the stack (the
+  work-growth cases of round 16). Cause: the question was asked of every text, not only of a
+  text whose sourced or earlier texts leave a value of IFS. Test gap: the round's IFS case had no
+  function chain, and the growth tests ran after the change. Guard: the question is asked only
+  where those texts leave IFS (`SourcedValues.leavesValue`), with a test of a sourced IFS and the
+  growth cases. A chain of about 4000 functions through which a variable reaches overflows the
+  stack before this round too (the walk is recursive); that is recorded for the next round.
+- **Gates (twenty-first review):** tests 1–8 with the bash and GNU make oracles required; the
+  work-growth cases in chunks; mixcheck3 on all 3243 cases with MIXLEFT: 0 silent mixes and no
+  left name without a step (the left check now uses the bounds of `OLD_NAME_RE` and skips
+  files a run writes); the corpus of 6317 projects (fuzz, the 433 fixture projects, every review
+  case) with 0 thrown, where 9 fixture projects gain an `old-name-left` step, each on a line that
+  names the generator as a command or a value; writecheck with only the 12 known flags of the
+  fuzz sets; the fuzz in three groups; tsc, biome, depcruise and the size rules.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

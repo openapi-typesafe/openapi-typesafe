@@ -1,7 +1,5 @@
-import { managerFolder } from "./github-env-scripts.js";
-import { launchedWords } from "./launched-words.js";
+import { folderFrom, managerFolder } from "./github-env-scripts.js";
 import { type CallableScripts, scriptCalls } from "./package-script-calls.js";
-
 import { APPENDED_PROBE, type ProjectCommand } from "./project-commands.js";
 import { passedFlags } from "./shell-policy/caller-arguments.js";
 import type { CallerSite } from "./shell-policy/script-run-flags.js";
@@ -68,19 +66,41 @@ const NONE: ReadonlySet<string> = new Set();
 const CURRENT_FOLDER_RE = /^\.\/|\/$/g;
 
 /**
- * The manifests of the workspaces an npm call names by folder (`-w p/a`) that have the script;
- * undefined where a name is no folder of a manifest (a package name), so any package may match.
+ * The folders npm may read a `-w` path from: the workspace root, which is the folder of the
+ * nearest manifest at or above the call's folder or of one above it that declares workspaces
+ * (ADR-048, twenty-first review). The tool reads all manifest folders at or above it, a superset.
+ */
+function rootCandidates(folder: string, manifests: ManifestScriptNames): string[] {
+  const found: string[] = [];
+  for (let at: string | undefined = folder; at !== undefined; ) {
+    found.push(...(manifests.has(manifestIn(at)) ? [at] : []));
+    at = at === "" ? undefined : folderOf(at);
+  }
+  return found;
+}
+
+/**
+ * The manifests of the workspaces an npm call names by folder (`-w p/a`) that have the script,
+ * each path read from every candidate workspace root (above); undefined where a name is no
+ * folder of a manifest from any of them (a package name), so any package may match.
  */
 function namedWorkspaces(
   name: string,
   folders: readonly string[] | undefined,
+  from: string,
   manifests: ManifestScriptNames,
 ): string[] | undefined {
-  const paths = folders?.map((folder) => manifestIn(folder.replace(CURRENT_FOLDER_RE, "")));
-  if (paths === undefined || paths.some((path) => !manifests.has(path))) {
+  const roots = rootCandidates(from, manifests);
+  const pathsOf = (written: string) =>
+    roots
+      .map((root) => folderFrom(root, written.replace(CURRENT_FOLDER_RE, "")))
+      .flatMap((folder) => (folder === undefined ? [] : [manifestIn(folder)]))
+      .filter((path) => manifests.has(path));
+  const named = folders?.map(pathsOf);
+  if (named === undefined || named.some((paths) => paths.length === 0)) {
     return undefined;
   }
-  return paths.filter((path) => manifests.get(path)?.has(name) === true);
+  return [...new Set(named.flat())].filter((path) => manifests.get(path)?.has(name) === true);
 }
 
 /**
@@ -101,9 +121,7 @@ function callSitesOf(
   workspace: ReadonlySet<string>,
 ): ScriptCallSite[] {
   const folder =
-    command.folder === undefined
-      ? undefined
-      : managerFolder(launchedWords(command.values), command.folder);
+    command.folder === undefined ? undefined : managerFolder(command.values, command.folder);
   const own = folder === undefined ? undefined : nearestManifest(folder, manifests);
   const scripts: CallableScripts = {
     own: own === undefined ? workspace : (manifests.get(own) ?? workspace),
@@ -112,7 +130,8 @@ function callSitesOf(
   const isPassing = command.isLast && command.takesAppended === true;
   const passing = isPassing ? passingNames(command.values, scripts) : NONE;
   return scriptCalls(command.values, scripts).flatMap(({ name, passed, isWorkspace, folders }) => {
-    const named = namedWorkspaces(name, folders, manifests);
+    const named =
+      folder === undefined ? undefined : namedWorkspaces(name, folders, folder, manifests);
     const targets =
       isWorkspace || own === undefined ? (named ?? manifestsWith(name, manifests)) : [own];
     const passesOn = passing.has(name);

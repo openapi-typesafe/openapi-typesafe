@@ -2,7 +2,8 @@ import type { StepFiles } from "./ci-step-files.js";
 import { commandRoles } from "./command-roles.js";
 import { launchedWords } from "./launched-words.js";
 import { makeCall } from "./make-step-calls.js";
-import { runsPackageManager, runsScriptsByName, scriptCalls } from "./package-script-calls.js";
+import { managerPlace } from "./manager-invocations.js";
+import { runsScriptsByName, scriptCalls } from "./package-script-calls.js";
 import { projectPathFrom } from "./relative-references.js";
 import type { Invocation } from "./shell-invocations/found-invocations.js";
 import { folderTimeline } from "./shell-policy/folder-timeline.js";
@@ -32,9 +33,6 @@ const OPTION_PREFIX = "-";
 /** The option that gives a shell its code as a word, not as a file. */
 const CODE_OPTION = "-c";
 const PATH_SEPARATOR = "/";
-/** The options that name the folder a package manager runs in (`pnpm -C x`, `npm --prefix x`). */
-const FOLDER_OPTIONS: ReadonlySet<string> = new Set(["-C", "--dir", "--cwd", "--prefix"]);
-const OPTION_VALUE = "=";
 const ASSIGNMENT_RE = /^[A-Za-z_]\w*=/;
 /** A path with an expansion, a glob, a brace, a tilde or an escape is not plain text. */
 const NOT_PLAIN_RE = /[$`*?[\]{}~\\]/;
@@ -62,7 +60,7 @@ function scriptWord(program: string, rest: readonly string[]): string | undefine
 function packageScripts(written: readonly string[], files: StepFiles, folder: Folder) {
   // `npx turbo run`, `corepack pnpm` run the program after the launcher with its words.
   const values = launchedWords(written);
-  const at = folder === undefined ? undefined : managerFolder(values, folder);
+  const at = folder === undefined ? undefined : managerFolder(written, folder);
   const found = at === undefined ? undefined : files.packageIn(at);
   if (found === undefined || at === undefined) {
     return runsScriptsByName(values) ? [UNKNOWN_RUN] : undefined;
@@ -107,25 +105,16 @@ function programName(values: readonly string[]): string {
 type Folder = string | undefined;
 
 /**
- * The folder a manager call runs in: the one an option names (`-C x`, `--dir=x`, `--cwd x`,
- * `--prefix x`), from `folder`, else `folder`; undefined for one the tool cannot read.
+ * The folder a manager call runs in, as the package manager reader proves it
+ * (manager-invocations.ts): `folder`, the one an option names from it (`-C x`, `--dir=x`,
+ * `--prefix x`), or undefined where the reader cannot prove it.
  */
 export function managerFolder(values: readonly string[], folder: string): Folder {
-  if (!runsPackageManager(values)) {
+  const place = managerPlace(values);
+  if (place.kind === "here") {
     return folder;
   }
-  const start = values.findIndex((value) => !ASSIGNMENT_RE.test(value));
-  for (let at = start + 1; at < values.length; at += 1) {
-    const value = values[at] as string;
-    if (!value.startsWith(OPTION_PREFIX)) {
-      return folder;
-    }
-    const [option = "", written] = value.split(OPTION_VALUE, 2);
-    if (FOLDER_OPTIONS.has(option)) {
-      return folderFrom(folder, written ?? values[at + 1]);
-    }
-  }
-  return folder;
+  return place.kind === "folder" ? folderFrom(folder, place.path) : undefined;
 }
 
 /** The project folder a plain relative path names from `folder`, or undefined. */

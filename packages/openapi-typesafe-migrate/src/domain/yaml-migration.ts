@@ -6,6 +6,7 @@ import {
 } from "./command-migration.js";
 import { type CommandPathPattern, isCommandPath } from "./command-paths.js";
 import { healthCheckTests } from "./compose-healthchecks.js";
+import { composeImageFindings } from "./compose-image-arguments.js";
 import { ComposeInterpolation, isWholeReference } from "./compose-interpolation.js";
 import {
   type DocumentPlace,
@@ -21,6 +22,7 @@ import type { ValuePriors } from "./job-shells.js";
 import type { Change } from "./migration-findings.js";
 import { PACKAGE_RENAMES } from "./package-names.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
+import { heldProgramBlocks, type PlacedShell } from "./shell-policy/held-program-blocks.js";
 import { otherShellFindings } from "./step-shells.js";
 import { applyTextEdits, type TextEdit } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
@@ -151,11 +153,21 @@ function sharedValueFindings(
       ...shell,
     }));
   });
+  const found = embeddedFindings(text, reads, locate, { paths: directories.paths, copies: [] });
   return textFindings(
-    embeddedFindings(text, reads, locate, { paths: directories.paths, copies: [] }),
+    heldProgramBlocks(found, text, { shells: writtenShells(values, text) }),
     text,
   );
 }
+
+/** The values written as they read (no escape), as shells placed in the file. */
+const writtenShells = (values: readonly DocumentString[], text: string): PlacedShell[] =>
+  values
+    .filter(({ isEscaped }) => !isEscaped)
+    .map(({ content }) => ({
+      text: text.slice(content.start, content.end),
+      fileOffset: (offset: number) => content.start + offset,
+    }));
 
 export function appliedFindings(
   text: string,
@@ -267,6 +279,7 @@ export function migrateYamlCommands(
     ...containers.findings,
     otherShellFindings(valuesOf(strings, reading.commandKeys), shellOf, { text, locate }),
     placeSteps(documentValues, entries, { text, commandKeys: reading.commandKeys, locate }),
+    textFindings(reading.hasServices === true ? composeImageFindings(strings, locate) : [], text),
   ]);
 }
 

@@ -57,13 +57,8 @@ const argumentsOf = (instruction: DockerInstruction, reading: BuildArgumentReadi
   ]),
 ];
 
-/** One step at each changed instruction that reads or sets build arguments (above). */
-export function buildArgumentSteps(
-  changes: readonly Change[],
-  file: string,
-  reading: BuildArgumentReading,
-): ManualStep[] {
-  const starts = firstLines(reading);
+/** The instructions that hold a change of the file, by index. */
+function changedInstructions(changes: readonly Change[], file: string, starts: number[]) {
   const changed = new Set<number>();
   for (const change of changes) {
     const line = changedLine(change, file);
@@ -71,6 +66,26 @@ export function buildArgumentSteps(
       changed.add(instructionAt(starts, line));
     }
   }
+  return changed;
+}
+
+/**
+ * The old flags the file's migration renamed: a value a build sets may hold any of them, since
+ * an argument may reach any changed instruction of its stage.
+ */
+const renamedFlags = (changes: readonly Change[]): string[] => [
+  ...new Set(changes.flatMap((change) => (change.kind === "flag-renamed" ? [change.from] : []))),
+];
+
+/** One step at each changed instruction that reads or sets build arguments (above). */
+export function buildArgumentSteps(
+  changes: readonly Change[],
+  file: string,
+  reading: BuildArgumentReading,
+): ManualStep[] {
+  const starts = firstLines(reading);
+  const changed = changedInstructions(changes, file, starts);
+  const flags = renamedFlags(changes);
   // Each argument is named once, at the first changed instruction that reads or sets it.
   const named = new Set<string>();
   return [...changed]
@@ -82,6 +97,7 @@ export function buildArgumentSteps(
         named.add(name);
       }
       const location = `${file}${LOCATION_SEPARATOR}${starts[index]}`;
-      return names.length === 0 ? [] : [{ kind: "build-argument" as const, location, names }];
+      const step = { kind: "build-argument" as const, location, names, flags };
+      return names.length === 0 ? [] : [step];
     });
 }

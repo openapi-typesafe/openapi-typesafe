@@ -1,6 +1,7 @@
 import { type CommandMigration, type Locate, textFindings } from "./command-migration.js";
 import { dotenvDataFindings, dotenvFindings } from "./dotenv-migration.js";
 import { heldPathFindings } from "./shell-policy/held-path-uses.js";
+import { heldProgramBlocks } from "./shell-policy/held-program-blocks.js";
 import { scriptStepFindings } from "./shell-policy/script-findings.js";
 import type { SourceSite } from "./shell-policy/sourced-scripts.js";
 import { unrunValueFindings } from "./shell-policy/unrun-values.js";
@@ -37,7 +38,8 @@ function migrateScriptText(text: string, locate: Locate, run: ScriptRun): Comman
   const sourced = run.sourced === undefined ? {} : { sourced: run.sourced };
   const isBraceShell = run.isBraceShell !== false;
   const context = { isWindowsShell: run.isWindowsShell, isBraceShell, ...sourced };
-  const found = unrunValueFindings(scriptStepFindings(text, locate, context), text, run.sourced);
+  const own = scriptStepFindings(text, locate, context);
+  const found = heldProgramBlocks(unrunValueFindings(own, text, run.sourced), text);
   const held = heldPathFindings(found, text);
   const isUsed = (name: string) => run.sourced?.isUsedBySourcers?.(name) === true;
   const read = run.isDotenv === true ? dotenvFindings(held, text, locate, isUsed) : held;

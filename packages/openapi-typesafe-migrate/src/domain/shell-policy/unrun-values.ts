@@ -50,7 +50,7 @@ export function unrunValueFindings(
 }
 
 /** The step for the old name that a rename in an unused value would edit. */
-function valueStep({ start, end }: Span, location: string, text: string): Finding {
+export function valueStep({ start, end }: Span, location: string, text: string): Finding {
   const manualStep = {
     kind: "old-name-in-command",
     location,

@@ -51,6 +51,26 @@ export function readTarget(written: string): ReadTarget {
 export const patternMatches = ({ prefix, suffix = "" }: ReadTarget, name: string): boolean =>
   name.length > prefix.length + suffix.length && name.startsWith(prefix) && name.endsWith(suffix);
 
+const DIRECTORY_SEPARATOR = "/";
+
+/** Whether a read pattern names a folder: has a `/` before or after its `%`. */
+export const hasDirectory = ({ prefix, suffix = "" }: ReadTarget): boolean =>
+  prefix.includes(DIRECTORY_SEPARATOR) || suffix.includes(DIRECTORY_SEPARATOR);
+
+/** A file name without its folders: `d/xa.o` is `xa.o`. */
+export const fileNameOf = (name: string): string =>
+  name.slice(name.lastIndexOf(DIRECTORY_SEPARATOR) + 1);
+
+/**
+ * Whether a pattern rule's target or prerequisite pattern matches a name as make's implicit rule
+ * search does (ADR-048, twenty-first review): a pattern with no `/` is compared with the name's
+ * last part, its folders taken off first (GNU make manual, "How Patterns Match"; GNU make 4.4.1
+ * builds `d/xa.o` with `x%.o:`). A pattern-specific variable matches the whole name instead
+ * (`x%.o: P = 1` does not reach `d/xa.o`), as `patternMatches` reads it.
+ */
+export const ruleMatches = (read: ReadTarget, name: string): boolean =>
+  patternMatches(read, hasDirectory(read) ? name : fileNameOf(name));
+
 /** A prerequisite written with a pattern, read, and the targets of its rule. */
 interface PatternPrerequisite {
   readonly read: ReadTarget;
@@ -116,7 +136,7 @@ export function patternsMatching(index: PrerequisiteIndex, name: string): Patter
   const found: PatternPrerequisite[] = [];
   for (let at = 0; at <= name.length; at++) {
     const candidates = index.patternsBySuffix.get(name.slice(at)) ?? [];
-    found.push(...candidates.filter(({ read }) => patternMatches(read, name)));
+    found.push(...candidates.filter(({ read }) => ruleMatches(read, name)));
   }
   return found;
 }
@@ -146,7 +166,7 @@ export function literalsMatching(index: PrerequisiteIndex, read: ReadTarget): st
     if (!text.startsWith(key)) {
       break;
     }
-    if (patternMatches(read, name)) {
+    if (ruleMatches(read, name)) {
       found.push(name);
     }
   }

@@ -2,6 +2,7 @@ import { MigrationBugError } from "../domain/migration-bug.js";
 import type { Change, FileMigration, ManualStep } from "../domain/migration-findings.js";
 import type { MigrationContext } from "./config-steps.js";
 import { fileMigrationFor } from "./file-migrations.js";
+import { unreadFileSteps, withLeftNameStep } from "./left-old-names.js";
 import type {
   CallbackRewriter,
   DocumentReaders,
@@ -101,6 +102,24 @@ function attemptMigration(migrate: () => FileMigration): MigrationAttempt {
   }
 }
 
+/**
+ * A file no kind of the migration reads: reported only where it still names the old generator
+ * (left-old-names.ts). One the tool cannot read as text is left out, as it was before.
+ */
+async function unreadFilePlan(
+  path: string,
+  dependencies: MigrateProjectDependencies,
+): Promise<FilePlan> {
+  const read = await dependencies.files.read(path);
+  const manualSteps = read.kind === "skipped" ? [] : unreadFileSteps(path, read.text);
+  if (manualSteps.length === 0) {
+    return { kind: "not-migrated" };
+  }
+  dependencies.logger.info("file_migrated", { path, isChanged: false, changes: [], manualSteps });
+  const report = { path, isChanged: false, changes: [], manualSteps };
+  return { kind: "planned", file: { report, text: undefined } };
+}
+
 async function planFile(
   path: string,
   dependencies: MigrateProjectDependencies,
@@ -114,7 +133,7 @@ async function planFile(
   };
   const migrate = fileMigrationFor(path, named);
   if (migrate === undefined) {
-    return { kind: "not-migrated" };
+    return unreadFilePlan(path, dependencies);
   }
   const read = await dependencies.files.read(path);
   if (read.kind === "skipped") {
@@ -132,7 +151,7 @@ async function planFile(
   if (attempt.kind === "skipped") {
     return attempt;
   }
-  const { migration } = attempt;
+  const migration = withLeftNameStep(path, attempt.migration);
   const isChanged = migration.text !== read.text;
   const { changes, manualSteps } = migration;
   if (isChanged || manualSteps.length > 0) {

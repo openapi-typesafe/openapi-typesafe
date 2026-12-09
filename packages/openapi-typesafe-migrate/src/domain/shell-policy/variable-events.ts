@@ -258,6 +258,20 @@ export function commandEvents(
   return events;
 }
 
+/**
+ * A command's events with each set of a name reference read as an end (ADR-048, twenty-first
+ * review): `declare -n r` then `r=c` makes `$r` read `c`, which the tool does not follow.
+ */
+export const referenceSetEnds = (
+  events: readonly VariableEvent[],
+  references: ReadonlySet<string>,
+): VariableEvent[] =>
+  events.map((event) =>
+    event.kind === "set" && references.has(event.name)
+      ? { kind: "end", name: event.name, at: event.at, scope: event.scope }
+      : event,
+  );
+
 /** The end that a loop's name gets where the loop is written. */
 export const loopEvent = ({ name, offset, scope }: LoopVariable): EndEvent => ({
   kind: "end",

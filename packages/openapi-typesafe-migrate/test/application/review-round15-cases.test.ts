@@ -68,14 +68,15 @@ describe("migrateProject and the programs of sourced files in round 15", () => {
   });
 
   // Review round 16: the shell splits the value into words, so `cd` runs with `&&`, `npx` and
-  // the rest as its arguments, and the generator never runs: nothing to rename, nothing to do.
+  // the rest as its arguments, and the generator never runs: nothing to rename. The text still
+  // names the package the migration removes, so it gets the one old-name step (round 21).
   it("migrateProject reads && inside a value as a word, not an operator", async () => {
     const gen = 'CMD="cd . && npx openapi-typescript"\n$CMD a.yaml -it\n';
 
     const { files, steps } = await migrated({ "gen.sh": gen });
 
     expect(files["gen.sh"]).toBe(gen);
-    expect(steps).toEqual([]);
+    expect(steps).toEqual([{ kind: "old-name-left", location: "gen.sh:1" }]);
   });
 });
 

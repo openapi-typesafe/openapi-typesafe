@@ -41,6 +41,8 @@ export type VariableFlagStep =
    */
   | {
       readonly kind: "build-argument";
+      /** The old flags the migration renamed there, which a value a build sets may still hold. */
+      readonly flags: readonly string[];
       readonly location: string;
       readonly names: readonly string[];
     };

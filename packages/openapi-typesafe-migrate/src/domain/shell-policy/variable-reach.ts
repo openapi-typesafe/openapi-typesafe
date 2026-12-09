@@ -12,6 +12,7 @@ import {
   type ResolvedEvent,
   resolvedEvents,
 } from "./function-effects.js";
+import { referenceNames } from "./open-names.js";
 import {
   eventsOfName,
   fromEnvironment,
@@ -30,6 +31,7 @@ import {
   type CallEvent,
   commandEvents,
   loopEvent,
+  referenceSetEnds,
   type SourcedEffect,
   type SourceReading,
 } from "./variable-events.js";
@@ -76,10 +78,13 @@ function scriptEvents(
   const definitions = functionDefinitions(invocations.map(({ scope }) => scope));
   const functions = new Set(definitions.keys());
   const eventsAt = sourced?.eventsAt;
+  const references = referenceNames(invocations);
   // The earlier texts' events come first: they sort before any command at the same offset.
   const raw = [
     ...(sourced?.startEvents ?? []),
-    ...invocations.flatMap((invocation) => commandEvents(invocation, functions, eventsAt)),
+    ...invocations.flatMap((invocation) =>
+      referenceSetEnds(commandEvents(invocation, functions, eventsAt), references),
+    ),
     ...loopVariables.map(loopEvent),
   ].sort((left, right) => left.at - right.at);
   const calls = raw.flatMap((event) => (event.kind === "call" ? [event] : []));

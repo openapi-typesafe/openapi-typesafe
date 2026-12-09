@@ -182,7 +182,7 @@ describe("migrateProject and values the shell splits in round 16", () => {
     const { files, steps } = await migrated({ "gen.sh": text });
 
     expect(files["gen.sh"]).toBe(text);
-    expect(steps).toEqual([]);
+    expect(steps.map(({ kind }) => kind)).toEqual(["old-name-left"]);
   });
 
   it("migrateProject reads a recipe's shell variable as the words the shell splits", async () => {
@@ -191,7 +191,7 @@ describe("migrateProject and values the shell splits in round 16", () => {
     const { files, steps } = await migrated({ Makefile: makefile });
 
     expect(files.Makefile).toBe(makefile);
-    expect(steps).toEqual([]);
+    expect(steps.map(({ kind }) => kind)).toEqual(["old-name-left"]);
   });
 });
 
