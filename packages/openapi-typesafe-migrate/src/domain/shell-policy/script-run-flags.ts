@@ -30,23 +30,67 @@ const ALL_WORDS_RE = /^"?\$\{?[@*]\}?"?$/;
 const NEWLINE = "\n";
 const QUOTED_ALL_WORDS_RE = /"\$\{?[@*]\}?"/g;
 const ALL_WORDS = "$@";
+const MAKE_REFERENCE_RE = /\$\(([A-Za-z_]\w*)\)/g;
+const BRACED_NAME = "$${$1}";
 
 /** The words after an occurrence of a name, up to its command's end on that line. */
 function wordsAfter(text: string, end: number): string[] {
   const lineEnd = text.indexOf(NEWLINE, end);
   // A quoted `"$@"` is one word, not the end of the command its quotes would close.
   const rest = text.slice(end, lineEnd < 0 ? undefined : lineEnd);
-  const line = rest.replace(QUOTED_ALL_WORDS_RE, ALL_WORDS);
+  // A make reference `$(ARGS)` is one word, not a subshell its parenthesis would open.
+  const line = rest.replace(QUOTED_ALL_WORDS_RE, ALL_WORDS).replace(MAKE_REFERENCE_RE, BRACED_NAME);
   const stop = line.search(COMMAND_END_RE);
   const command = stop < 0 ? line : line.slice(0, stop);
   return command.split(BLANKS_RE).filter((word) => word !== "");
 }
 
-/** A site from the words after a name. */
-function siteOf(location: string, words: readonly string[]): CallerSite {
+/** A word that is one variable: `$ARGS`, `${ARGS}`, a make `$(ARGS)`. */
+const VARIABLE_WORD_RE = /^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\}|\(([A-Za-z_]\w*)\))$/;
+const QUOTES_RE = /["']/g;
+const ASSIGN = "=";
+/** The characters of make's assignment operators before their `=` (`:=`, `?=`, `+=`, `!=`). */
+const OPERATOR_CHARACTERS = ":?+!";
+
+/** A name with the operator characters before its `=` taken off its end. */
+function withoutOperator(word: string): string {
+  let end = word.length;
+  while (end > 0 && OPERATOR_CHARACTERS.includes(word[end - 1] as string)) {
+    end -= 1;
+  }
+  return word.slice(0, end);
+}
+/** The words that may come before an assigned name: `export`, make's `override`, `local`. */
+const DECLARERS: ReadonlySet<string> = new Set([
+  ...["export", "override", "local", "readonly", "declare"],
+]);
+
+/**
+ * The words the assignments of a variable in a text give it (`ARGS = -it` in a Makefile,
+ * `ARGS="-it"` in a script), split at blanks: the old flags a use of it may pass are named.
+ */
+function assignedWords(text: string, name: string): string[] {
+  return text.split(NEWLINE).flatMap((line) => {
+    const [head, ...rest] = line.split(ASSIGN);
+    const words = (head ?? "").trim().split(BLANKS_RE);
+    const target = withoutOperator(words.at(-1) ?? "");
+    const isAssignment =
+      rest.length > 0 && target === name && words.slice(0, -1).every((w) => DECLARERS.has(w));
+    return isAssignment ? rest.join(ASSIGN).replace(QUOTES_RE, "").split(BLANKS_RE) : [];
+  });
+}
+
+/** A site from the words after a name; the values of a variable word name their old flags. */
+function siteOf(location: string, words: readonly string[], text: string): CallerSite {
   const passed = passedFlags(words.filter((word) => !ALL_WORDS_RE.test(word)));
   const isForwarding = words.some((word) => ALL_WORDS_RE.test(word));
-  return { location, flags: passed.flags, isKnown: passed.isKnown && !isForwarding, isForwarding };
+  const assigned = words.flatMap((word) => {
+    const match = VARIABLE_WORD_RE.exec(word);
+    const name = match?.[1] ?? match?.[2] ?? match?.[3];
+    return name === undefined ? [] : assignedWords(text, name);
+  });
+  const flags = [...new Set([...passed.flags, ...passedFlags(assigned).flags])];
+  return { location, flags, isKnown: passed.isKnown && !isForwarding, isForwarding };
 }
 
 /** The places of `text` (the file at `path`) that run `name`, written whole. */
@@ -65,7 +109,7 @@ export function callerSitesIn(text: string, path: string, name: string): CallerS
       counted = next + 1;
       next = text.indexOf(NEWLINE, counted);
     }
-    sites.push(siteOf(`${path}:${line}`, wordsAfter(text, at + name.length)));
+    sites.push(siteOf(`${path}:${line}`, wordsAfter(text, at + name.length), text));
   }
   return sites;
 }

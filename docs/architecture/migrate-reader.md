@@ -682,6 +682,12 @@ in linear work, by one of these, each with a growth case:
   (`valueWords`), so the work is the value's length, not the product of its choices; a word
   glued across a choice opens the value. A nested call read on its own is one stand-in
   character in the scripts that hold it (`short-holes.ts`).
+- **Eighteenth review.** Function effects are read on an explicit stack with a memo per forward
+  call (`function-effects.ts`); a layer owner is found by binary lifting (`layer-owners.ts`);
+  target-specific values are pushed down the prerequisite graph once over its strongly connected
+  parts (`make-dependent-values.ts`). Ring summaries compare values when hashes are equal, and a
+  short hole is a side table by position, not a sentinel character. The words of a make value
+  with choices are a set of shapes (`make-value-shapes.ts`), open past `MANY_SHAPES`.
 
 The bounds that stay limit the nesting of written syntax (scripts in words, eval text, the size
 of one paste), and each gives a step past it. Make calls and the choices of a make value have no
@@ -711,6 +717,12 @@ A rename is decided where the program and its flags meet, whichever file holds e
 list that a reader needs but that is larger than the tool reads is unknown to the reader and
 named among the skipped paths of the report (`unlisted-reads.ts`): no file is left out
 without a word.
+- **Eighteenth review.** A caller that runs `set --` before a forward, a call through a
+  variable and an unquoted forward are read as what they pass. Every reader reads make calls
+  with the shared command reader; words not seen after make, `MAKEFLAGS` or `make -e` may set
+  any name. A command that runs a package script is a caller of it like a function call (npm
+  passes the words after `--`, pnpm, yarn and bun every word after the name), and a script whose
+  make call gets names from its callers' words gets a step at its own line.
 
 ## What stays
 

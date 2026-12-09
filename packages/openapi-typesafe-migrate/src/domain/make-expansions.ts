@@ -167,15 +167,23 @@ export function calledFunction(text: string, { start, end }: Expansion) {
 
 /**
  * The functions whose value is one of their arguments as make gives it, not a text built from
- * them: `$(foreach …)` repeats its text, so it is not one of them.
+ * them, and how their arguments give it: `$(foreach …)` repeats its text, so it is not one of
+ * them. `$(strip …)` gives its one argument (WHOLE_TEXT_FUNCTIONS).
  */
-const IF_FUNCTION = "if";
-const CHOICE_FUNCTIONS: ReadonlySet<string> = new Set([IF_FUNCTION, "or", "and", "strip"]);
+const CHOICE_READERS: ReadonlyMap<
+  string,
+  (found: readonly Argument[], plainOf: PlainOf) => CallChoices
+> = new Map([
+  ["if", ifChoices],
+  ["or", orChoices],
+  ["and", andChoices],
+]);
 
 /**
  * The arguments a call may give: `found`, or nothing unless `isDecided`, when make gives one
- * of them for certain (`decidedIf`, and `$(strip …)`, which gives its one argument with its
- * blanks made one and none at its ends: `isStripped`).
+ * of them for certain (a plain condition of `$(if …)`, plain arguments of `$(or …)` and
+ * `$(and …)`, and `$(strip …)`, which gives its one argument with its blanks made one and none
+ * at its ends: `isStripped`).
  */
 export interface CallChoices {
   readonly found: readonly Expansion[];
@@ -184,8 +192,9 @@ export interface CallChoices {
 }
 
 /**
- * Where the arguments that can be the value of a call of a function in CHOICE_FUNCTIONS are in
- * `text`, or undefined for another expansion. `closes` are those of the whole text.
+ * Where the arguments that can be the value of a call of a choice function (CHOICE_READERS,
+ * `strip`) are in `text`, or undefined for another expansion. `closes` are those of the whole
+ * text.
  */
 export function choiceArguments(
   text: string,
@@ -193,39 +202,89 @@ export function choiceArguments(
   closes: ReadonlyMap<number, number> = referenceCloses(text),
 ): CallChoices | undefined {
   const called = calledFunction(text, expansion);
-  if (called === undefined || !CHOICE_FUNCTIONS.has(called.name)) {
+  if (called !== undefined && WHOLE_TEXT_FUNCTIONS.has(called.name)) {
+    const found = valueArguments(text, expansion, closes);
+    return { found, isDecided: true, isStripped: true };
+  }
+  const read = called === undefined ? undefined : CHOICE_READERS.get(called.name);
+  if (called === undefined || read === undefined) {
     return undefined;
   }
   const body = { start: called.argumentStart, end: expansion.end - 1 };
-  const isStripped = WHOLE_TEXT_FUNCTIONS.has(called.name);
-  const decided =
-    called.name === IF_FUNCTION
-      ? decidedIf(text, body, closes)
-      : isStripped
-        ? valueArguments(text, expansion, closes)
-        : undefined;
-  return decided === undefined
-    ? { found: valueArguments(text, expansion, closes), isDecided: false, isStripped }
-    : { found: decided, isDecided: true, isStripped };
+  return read(callArguments(text, body, closes), (argument) => plainText(text, argument));
+}
+
+/** An escaped dollar (`$$`), which make gives as a `$`: plain text, no reference. */
+const ESCAPED_DOLLAR = "$$";
+
+/**
+ * The text an argument gives where make reads it with no reference in it, or undefined. GNU
+ * make 4.4 (8.4) strips a condition and the arguments of `or` and `and` before it tests them.
+ */
+function plainText(text: string, argument: Argument): string | undefined {
+  const written = text.slice(argument.start, argument.end);
+  const unescaped = written.replaceAll(ESCAPED_DOLLAR, "");
+  return unescaped.includes(DOLLAR) ? undefined : written.replaceAll(ESCAPED_DOLLAR, DOLLAR);
+}
+
+/** The text of a plain argument, or undefined for one with a reference. */
+type PlainOf = (argument: Argument) => string | undefined;
+
+const decided = (found: readonly Argument[]): CallChoices => ({
+  found,
+  isDecided: true,
+  isStripped: false,
+});
+const undecided = (found: readonly Argument[]): CallChoices => ({
+  found,
+  isDecided: false,
+  isStripped: false,
+});
+
+/**
+ * `$(if COND,THEN,ELSE)`: a plain condition decides it (true when not blank): THEN, or ELSE
+ * (none when it has none); a computed one gives either.
+ */
+function ifChoices([condition, ...rest]: readonly Argument[], plainOf: PlainOf): CallChoices {
+  const [then, otherwise] = rest;
+  const written = condition === undefined ? undefined : plainOf(condition);
+  if (written === undefined) {
+    return undecided(rest);
+  }
+  const chosen = written.trim() === "" ? otherwise : then;
+  return decided(chosen === undefined ? [] : [chosen]);
 }
 
 /**
- * The argument an `$(if …)` whose condition is plain text gives, which make decides without a
- * run (GNU make 4.4, 8.4: the condition is stripped, and true when not empty): the second
- * argument, or the third (none when it has no third); undefined for a computed condition.
+ * `$(or A,B,…)`: the first argument that is not blank. Plain blank arguments are passed over,
+ * a plain one with text is the value; from the first computed one on, any may be.
  */
-function decidedIf(
-  text: string,
-  body: Expansion,
-  closes: ReadonlyMap<number, number>,
-): Argument[] | undefined {
-  const [condition, then, otherwise] = callArguments(text, body, closes);
-  const written = condition === undefined ? DOLLAR : text.slice(condition.start, condition.end);
-  if (written.includes(DOLLAR)) {
-    return undefined;
+function orChoices(found: readonly Argument[], plainOf: PlainOf): CallChoices {
+  for (const [index, argument] of found.entries()) {
+    const written = plainOf(argument);
+    if (written === undefined) {
+      return undecided(found.slice(index));
+    }
+    if (written.trim() !== "") {
+      return decided([argument]);
+    }
   }
-  const chosen = written.trim() === "" ? otherwise : then;
-  return chosen === undefined ? [] : [chosen];
+  return decided([]);
+}
+
+/**
+ * `$(and A,…,Z)`: nothing when an argument is blank, else the last. A plain blank argument
+ * before any computed one decides nothing; plain ones with text decide the last.
+ */
+function andChoices(found: readonly Argument[], plainOf: PlainOf): CallChoices {
+  const last = found.at(-1);
+  const texts = found.map(plainOf);
+  const firstComputed = texts.indexOf(undefined);
+  const before = firstComputed === -1 ? texts : texts.slice(0, firstComputed);
+  if (before.some((written) => written?.trim() === "") || last === undefined) {
+    return decided([]);
+  }
+  return firstComputed === -1 ? decided([last]) : undecided([last]);
 }
 
 /** The arguments of the expansion that can be its value, or none for another expansion. */

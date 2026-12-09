@@ -48,6 +48,13 @@ export interface VariableProgramUse {
    * which the tool does not edit where it is set: the use gets a step instead.
    */
   readonly isHoleValue?: boolean;
+  /**
+   * What the value runs where the shell that reads the command expands it and splits it into
+   * words, when that differs from `program` (ADR-048, eighteenth review): only its first command
+   * runs there (`cd . && npx …`). `program` is what it runs where an earlier layer puts its text
+   * into the script as code (eval, `sh -c`, a make reference, a workflow expression).
+   */
+  readonly asWords?: VariableProgram;
 }
 
 /**

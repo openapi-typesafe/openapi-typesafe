@@ -88,7 +88,8 @@ describe("migrateMakefile and functions that compute a new text", () => {
     expect(commandsOf(text)).toEqual([[text.indexOf("npx"), ["npx", "openapi-typescript,x"]]]);
   });
 
-  it("migrateMakefile renames the generator in strip and reports the flags after it", () => {
+  // Review round 16: strip gives the words of its plain text, so the value is the generator.
+  it("migrateMakefile renames the generator in strip and the flags after it", () => {
     const gen = make("GEN");
     const text = lines(
       `GEN := ${make("strip npx openapi-typescript")}`,
@@ -98,15 +99,10 @@ describe("migrateMakefile and functions that compute a new text", () => {
 
     const migrated = migrateMakefile(text, "Makefile");
 
-    expect(migrated.text).toBe(text.replace("openapi-typescript", "openapi-typesafe"));
-    expect(migrated.manualSteps).toEqual([
-      {
-        kind: "variable-not-only-generator",
-        location: "Makefile:3",
-        variable: gen,
-        flags: ["-it"],
-      },
-    ]);
+    expect(migrated.text).toBe(
+      text.replace("openapi-typescript", "openapi-typesafe").replace("-it", "--immutable"),
+    );
+    expect(migrated.manualSteps).toEqual([]);
   });
 
   it("migrateMakefile reports other functions whose arguments name an old package", () => {

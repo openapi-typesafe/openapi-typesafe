@@ -4,17 +4,10 @@ import {
   type Finding,
   type Locate,
   programArgumentFindings,
-  programPlace,
 } from "../argument-findings.js";
-import {
-  inlineCodeFindings,
-  packageFindings,
-  type ShellTextFindings,
-  textFindings,
-} from "../command-migration.js";
+import { packageFindings, type ShellTextFindings, textFindings } from "../command-migration.js";
 import { commandRoles, type PackageWord } from "../command-roles.js";
 import type { FileVariables, VariableProgramUse } from "../file-variables.js";
-import { inlineCode } from "../inline-code.js";
 import { namesOriginalPackage } from "../package-names.js";
 import { argumentAssignments, holdsCommandLine, shellAssignments } from "../shell-assignments.js";
 import type { InvocationReads } from "../shell-invocations/data-flow.js";
@@ -22,26 +15,19 @@ import { findInvocations, type Invocation } from "../shell-invocations/invocatio
 import { holdingWords, isWrittenLine } from "../shell-invocations/nested-scripts.js";
 import { setsXpgEcho } from "../shell-invocations/producer-texts.js";
 import { rereadUnread } from "../shell-invocations/unread-lines.js";
-import type { ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
-import { atomicProgramFindings, type IsWrittenAsIs, WRITTEN_AS_IS } from "./atomic-renames.js";
+import { type IsWrittenAsIs, WRITTEN_AS_IS } from "./atomic-renames.js";
 import { decide, decideValue } from "./decide.js";
 import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
-import {
-  expandedName,
-  heldPathFindings,
-  programPathFindings,
-  variableUseFindings,
-  withHeld,
-} from "./held-path-uses.js";
+import { heldPathFindings, withHeld } from "./held-path-uses.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
-import { composedDecision, policyWord } from "./program-decisions.js";
+import { policyWord } from "./program-decisions.js";
+import { type CommandContext, programFindings } from "./program-findings.js";
 import { type ReadCommands, textVariables } from "./script-variables.js";
-import { type PathContext, type ProgramFolders, pathContext } from "./search-path.js";
+import { type ProgramFolders, pathContext } from "./search-path.js";
 import { aliasFindings, callerFindings } from "./shell-callers.js";
 import type { PriorShell, SourceSite } from "./shell-effects.js";
 import { sourceNamedFinding } from "./step-words.js";
-import { generatorArgumentFindings } from "./unknown-flag-words.js";
 import { dataFindings, unreadFindings, withoutWrittenEdits } from "./unread-findings.js";
 import { wrappedDecision, wrappedProgramWords } from "./wrapped-programs.js";
 import { anchoredFindings, freshFindings, writerFindings } from "./written-findings.js";
@@ -52,47 +38,6 @@ import { anchoredFindings, freshFindings, writerFindings } from "./written-findi
  * install and the flags after the generator are found by their roles, and text that is not read
  * gets a step where it names an original package.
  */
-
-/** What the findings of a command are read with: places, variables, and the Source's pieces. */
-interface CommandContext {
-  readonly locate: Locate;
-  readonly variables: FileVariables;
-  readonly isWrittenAsIs: IsWrittenAsIs;
-  readonly path: PathContext;
-  /** Whether the shell expands brace lists (`-{x,it}`): bash does, a POSIX `sh` does not. */
-  readonly isBraceShell: boolean;
-}
-
-/** The findings of the program of a command and of the flags after it, atomic. */
-function programFindings(invocation: Invocation, context: CommandContext) {
-  const { locate, variables, isWrittenAsIs } = context;
-  const { words } = invocation;
-  const index = commandRoles(words).program;
-  const code = inlineCode(words);
-  if (index === undefined || code !== undefined) {
-    return code === undefined ? [] : inlineCodeFindings(code, locate);
-  }
-  const program = words[index] as ShellWord;
-  const decision = composedDecision(policyWord(invocation, index), variables);
-  const variable = variables.programAt(program);
-  const pathStep = programPathFindings(invocation, index, { decision, variable }, context);
-  if (pathStep !== undefined) {
-    return pathStep;
-  }
-  const found = decisionFinding(decision, program, locate);
-  if (decision.kind !== "rename" && (variable === undefined || variable.program === "other")) {
-    return found;
-  }
-  // Never a rename across a hole: a step, unless the policy gave one (`pkg@${{ matrix.v }}`).
-  const isHoleStep = variable?.isHoleValue === true && found.length === 0;
-  const holeStep = isHoleStep ? decisionFinding(OLD_NAME_STEP, program, locate) : [];
-  const place = programPlace(program, variable);
-  const flags = generatorArgumentFindings(words.slice(index + 1), place, locate, context);
-  const atomic = atomicProgramFindings([...found, ...holeStep], flags, isWrittenAsIs);
-  return variable === undefined
-    ? atomic
-    : variableUseFindings(atomic, expandedName(variable.written));
-}
 
 /** The index of the generator in an invocation that runs it by name, as the policy decides. */
 function generatorIndex(invocation: Invocation): number | undefined {

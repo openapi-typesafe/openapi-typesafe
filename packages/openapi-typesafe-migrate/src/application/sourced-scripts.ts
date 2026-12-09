@@ -1,4 +1,5 @@
 import type { StepFiles } from "../domain/ci-step-files.js";
+import type { CallerSite } from "../domain/shell-policy/script-run-flags.js";
 import type { ProgramFolders } from "../domain/shell-policy/search-path.js";
 import { runFolders } from "../domain/shell-policy/source-paths.js";
 import { definesFunction } from "../domain/shell-policy/sourced-functions.js";
@@ -14,7 +15,9 @@ import {
   readEnvrcLoads,
 } from "./direnv-start-paths.js";
 import { isPending, isUnknown, type ReadContext, readRound } from "./makefile-read-context.js";
+import { manifestScriptCallers } from "./manifest-script-callers.js";
 import { namingSourcersOf } from "./naming-sourcers.js";
+import type { ProjectCommandIndex } from "./project-command-index.js";
 import { isShellScriptPath } from "./project-file-names.js";
 
 /** The folder a CI command runs in: the project's root. */
@@ -66,6 +69,13 @@ export interface ProjectSourcedScripts {
   readonly namingSourcers?: ReadonlySet<string>;
   /** The project files a CI step may run (ci-step-files.ts); none without. */
   readonly stepFiles?: StepFiles;
+  /**
+   * The places of other files that run a script of the manifest at a path, with the words they
+   * pass (package-script-sites.ts); none without.
+   */
+  readonly scriptCallers?: (manifest: string, name: string) => readonly CallerSite[];
+  /** Whether callers pass a script words that set names of its make call; none without. */
+  readonly passesMakeNames?: (manifest: string, name: string) => boolean;
 }
 
 /** No sourced file read: each source stays code the tool does not read. */
@@ -129,30 +139,50 @@ const zeroSources = (levels: SourcedLevels, ciFiles: ReadonlyMap<string, string[
 });
 
 /** The project's files, read through `context`, for the runs of its scripts. */
-const runCallerFiles = (context: ReadContext): RunCallerFiles => ({
-  ...{ project: context.project, texts: context.texts },
+const runCallerFiles = (
+  context: ReadContext,
+  commandIndex: (() => Promise<ProjectCommandIndex>) | undefined,
+): RunCallerFiles => ({
+  ...{ project: context.project, texts: context.texts, commandIndex },
   read: (paths) => readPaths(paths, context),
 });
+
+/** The shell scripts of `paths` and the files they and the CI files source, read. */
+async function sourcedReading(
+  paths: readonly string[],
+  context: ReadContext,
+  ciCallers: CiCallers | undefined,
+) {
+  const scripts = paths.filter(isShellScriptPath);
+  await readPaths(scripts, context);
+  const levels = new SourcedLevels(context);
+  const sourcedFiles = await readSourcedFiles(scripts, context, levels);
+  const ciFiles = await ciSourcedFiles(paths, context, ciCallers);
+  return { scripts, levels, sourcedFiles, ciFiles, programs: programFolders(context.project) };
+}
+
+/** The search paths that `.envrc` files start their folders' commands with. */
+async function envrcPaths(context: ReadContext, programs: ProgramFolders) {
+  await readEnvrcLoads(context, readPaths);
+  const startPathIn = envrcStartPathIn(context, programs, (path) => readOf(path, context));
+  return { startPathIn, startPathOf: envrcStartPaths(startPathIn) };
+}
 
 /** The files that the shell scripts of `paths` source, read through `context`. */
 export async function planSourcedScripts(
   paths: readonly string[],
   context: ReadContext,
   ciCallers?: CiCallers,
+  commandIndex?: () => Promise<ProjectCommandIndex>,
 ): Promise<ProjectSourcedScripts> {
-  const scripts = paths.filter(isShellScriptPath);
-  await readPaths(scripts, context);
-  const levels = new SourcedLevels(context);
-  const sourcedFiles = await readSourcedFiles(scripts, context, levels);
-  const programs = programFolders(context.project);
+  const reading = await sourcedReading(paths, context, ciCallers);
+  const { scripts, levels, sourcedFiles, ciFiles, programs } = reading;
   const shared = new SourcedScripts((path) => readOf(path, context), programs);
-  const ciFiles = await ciSourcedFiles(paths, context, ciCallers);
   const isExpanded = sourcerExpansions({ scripts: levels.sourcers, ciFiles }, context.texts);
   const zeroOf = zeroFolders(zeroSources(levels, ciFiles));
-  await readEnvrcLoads(context, readPaths);
-  const startPathIn = envrcStartPathIn(context, programs, (path) => readOf(path, context));
-  const startPathOf = envrcStartPaths(startPathIn);
-  const callerSitesOf = await scriptCallerSites(scripts, runCallerFiles(context));
+  const { startPathIn, startPathOf } = await envrcPaths(context, programs);
+  const callerSitesOf = await scriptCallerSites(scripts, runCallerFiles(context, commandIndex));
+  const scriptCalls = await manifestScriptCallers(paths, context, commandIndex);
   const plainSite = (path: string) => ({
     ...{ scripts: shared, folders: runFolders(path), zeroFolders: zeroOf(path), programs },
     isUsedBySourcers: (name: string) => isExpanded(path, name),
@@ -170,6 +200,7 @@ export async function planSourcedScripts(
     programs,
     userPrograms: { ...programs, startPathIn },
     readScript: (path) => (isShellScriptPath(path) ? readOf(path, context) : undefined),
+    ...scriptCalls,
   };
 }
 

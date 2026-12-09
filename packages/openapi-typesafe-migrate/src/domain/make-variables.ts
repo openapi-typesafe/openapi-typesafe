@@ -2,6 +2,7 @@ import { isOwnGeneratorCommand } from "./appended-assignments.js";
 import type { AppendedValue } from "./argument-findings.js";
 import type { FileVariables, VariableProgramUse, VariableReference } from "./file-variables.js";
 import { isExported } from "./make-assignments.js";
+import { callReferences, type TextsAt, valueSpansOf } from "./make-call-references.js";
 import { isOpenChain, isSetOutsideChain, type MakeChain } from "./make-chains.js";
 import { chainCommands } from "./make-command-expansion.js";
 import { alternativesProgramOf, chainProgram } from "./make-program-walk.js";
@@ -96,7 +97,6 @@ export const exportedProgram = (
 ): VariableProgram | undefined =>
   isExported(reading.lines, name) ? programIn(reading, name, offset) : undefined;
 
-/** The variables of a Makefile, read from the values its assignments build. */
 /**
  * The variables of a Makefile, looked up by a word as a make text writes it and by where the
  * word is in the joined text. The make text may be one that make derives: in the text eval
@@ -133,36 +133,20 @@ function namedVariable(written: string): string | undefined {
   return shell === null ? referencedName(written) : (shell[1] ?? shell[2]);
 }
 
-/** Whether an offset is in the value of an assignment, by binary search over their spans. */
-function valueSpansOf({ assignments }: MakeReading): (offset: number) => boolean {
-  const spans = assignments
-    .map(({ valueStart, valueEnd }) => [valueStart, valueEnd] as const)
-    .sort(([left], [right]) => left - right);
-  return (offset) => {
-    let low = 0;
-    let high = spans.length;
-    while (low < high) {
-      const middle = (low + high) >> 1;
-      if ((spans[middle]?.[0] ?? 0) <= offset) {
-        low = middle + 1;
-      } else {
-        high = middle;
-      }
-    }
-    const span = spans[low - 1];
-    return span !== undefined && offset < span[1];
-  };
-}
-
-/** Where a word reads its known texts: deep at a use, plain inside an assignment value. */
-type TextsAt = (offset: number) => KnownTexts;
-
 /** The reference of a written variable at a place, with its value as make gives it there. */
-function referenceReader(reading: MakeReading, textsAt: TextsAt): MakeWordVariables["referenceOf"] {
+function referenceReader(
+  reading: MakeReading,
+  textsAt: TextsAt,
+  isInValue: (offset: number) => boolean,
+): MakeWordVariables["referenceOf"] {
   const names = new Set(reading.assignments.map(({ name }) => name));
   const evaluated = evaluatedSets(reading);
+  const callAt = callReferences(textsAt, isInValue);
   return (written, offset) => {
     const name = namedVariable(written);
+    if (name === undefined && isComputed(written)) {
+      return callAt(written, offset);
+    }
     if (name === undefined || !names.has(name)) {
       return undefined;
     }
@@ -197,7 +181,7 @@ export function makeWordVariables(reading: MakeReading): MakeWordVariables {
       }
       return { written, program: programIn(reading, name, offset) };
     },
-    referenceOf: referenceReader(reading, textsAt),
+    referenceOf: referenceReader(reading, textsAt, isInValue),
     valueAt: (written, offset) => {
       const name = referencedName(written);
       const values = name === undefined ? undefined : valueAlternatives(reading, name, offset);

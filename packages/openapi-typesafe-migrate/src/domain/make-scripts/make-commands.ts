@@ -5,7 +5,6 @@ import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import {
   type EmbeddedScript,
   EmbeddedScriptBuilder,
-  HOLE_STAND_IN,
   type SourceHole,
 } from "../source/embedded-script.js";
 import {
@@ -56,7 +55,7 @@ function placedWord(script: EmbeddedScript, text: string, word: ShellWord): Shel
 /** The simple commands of a script of make text, each word placed in the make text. */
 function scriptCommands(script: EmbeddedScript, text: string): ShellCommand[] {
   const holes = script.holes.map((hole) => hole.span);
-  const hasShortHoles = script.text.includes(HOLE_STAND_IN);
+  const hasShortHoles = script.holes.some((hole) => hole.isShort === true);
   const placed = (word: ShellWord): ShellWord =>
     hasShortHoles
       ? withHoleTexts(script, text, word, placedWord(script, text, word))

@@ -1236,6 +1236,55 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   no use whose program and flags differ without a step. Growth cases cover chains, diamonds and
   fans of shell functions, rings of sourced files (also with `return`), chains of make
   prerequisites and nests of make calls.
+- **Callers that change the words (eighteenth review):** a caller on a forward chain that runs
+  `set -- …` before it forwards (`h() { set -- -it; f "$@"; }`) is no pure forward: its `set`
+  words are its literal arguments, so the call gets a step; a `shift` keeps the rename. A call
+  through a variable (`c=f; $c -it`) is read through the variable's literal values, and gives a
+  step where they are not known. An unquoted forward (`f $@`) splits the caller's words, so
+  `f "-it --alphabetize"` passes `-it` (`passedFlags`).
+- **Command lines of make everywhere (eighteenth review):** each make call is read with the
+  shared command reader in every reader (CI blocks with `\`, GitLab lists, quoted items and
+  `!reference`, justfile, Dockerfile `RUN`, compose `command`, package.json scripts). Words the
+  tool does not see after make (`$ARGS`, xargs, stdin), a `MAKEFLAGS` assignment or `make -e`
+  with the environment may set any name (`isAnyOnCommandLine`), so a use that reaches a name
+  gets a step. `npm run gen -- V0=x` with `"gen": "make gen"` passes `V0` to make; that script
+  also gets a step at its own line, since run alone it gives make the file's value
+  (`namePassingScripts`).
+- **Package scripts as callers (eighteenth review):** each command of a CI file, Makefile,
+  justfile, Dockerfile or shell script that runs a package script (npm, pnpm, yarn, bun; the
+  package found by cwd, `working-directory`, `-C`, `--prefix`, `--filter`) is a caller of the
+  script, like a function call: npm passes the words after `--`, the others every word after
+  the script's name. A script that runs the generator gets a step at each caller that passes
+  old flags or words not seen, named with the flags; a `"$@"` forward continues through the
+  shell callers. The generic "anyone may run it" step stays one line on package.json.
+- **Linear forms (eighteenth review):** function effects are read on an explicit stack with a
+  memo per forward call (`function-effects.ts`); the owner of a name in a stack of layered
+  effects is found by binary lifting (`layer-owners.ts`); target-specific values are pushed down
+  the prerequisite graph once, over its strongly connected parts, with a summary of 0, one or
+  many values per name (`MANY_LISTS`). A ring summary compares the values themselves when the
+  hashes are equal, so exactness does not rest on a hash. The stand-in of a short hole is a
+  side table by position (`Hole.isShort`), not a sentinel character in the text.
+- **Make value shapes (eighteenth review):** a value with choices is read as a set of shapes:
+  solid, or split with its first and last words, its head and tail text, and an inner count of
+  0, 1 or many words; past `MANY_SHAPES` (32) shapes the value is open and its use gets a step.
+  `$(strip …)` is applied per path, and an inner word next to a blank end becomes a word only
+  once text glues to that end. `$(call NAME,args)` and `$(value NAME)` with plain arguments are
+  read as NAME's template with `$(n)` replaced. A computed call word in a recipe
+  (`$(if $(X),-it,--alphabetize)`) is a reference to its known words, so its flags get a step;
+  inside an assignment value the options are renamed in place, and the calls nested in a call
+  already read are skipped, which keeps the reading linear. The value `x ; y` holds `;` as a
+  word, not an operator, so it is not renamed.
+- **Regressions of this round and their guards (eighteenth review):** a whole-file test for
+  `MAKEFLAGS` ran per make call (quadratic in make steps): it is memoized per file, guarded by
+  the growth case of many make steps. The folders of YAML places were built from their full key
+  paths (quadratic in deeply aliased lists): they are read by parent and head, guarded by the
+  growth case of a chain of aliased lists. Growth cases also cover forward chains, back rings,
+  prerequisites with references, chains of target values, layered rings, many choices and
+  recipe nests.
+- **Gates (eighteenth review):** the mixed-rename check runs each case with `X` unset and with
+  `X=1`, runs GitHub `run:` blocks and GitLab jobs (with `!reference` expanded), and stubs any
+  other program and npm, pnpm and yarn; it is a permanent gate on every case set, with the
+  round's cases added.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

@@ -4,9 +4,19 @@ import { GENERATOR_VALUE_OPTIONS } from "../package-names.js";
 import type { Invocation } from "../shell-invocations/invocation-finder.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import { callerArgumentsSteps, passedFlags, UNKNOWN_CALLERS } from "./caller-arguments.js";
+import {
+  callerArgumentsSteps,
+  passedFlags,
+  splitFields,
+  UNKNOWN_CALLERS,
+} from "./caller-arguments.js";
 import { positionalSet } from "./positional-sets.js";
-import { callerRenames, definedAt, functionCallers } from "./script-function-callers.js";
+import {
+  callerRenames,
+  definedAt,
+  functionCallers,
+  readsSplitParameters,
+} from "./script-function-callers.js";
 import type { CallerSite } from "./script-run-flags.js";
 import type { ScriptCallerSites } from "./shell-effects.js";
 
@@ -60,16 +70,18 @@ function shellScriptCaller(inner: Invocation, invocations: readonly Invocation[]
 /** The callers of the body that holds a generator invocation, if the script shows them. */
 export function shellCallers(inner: Invocation, invocations: readonly Invocation[]): Caller[] {
   const { functionName } = inner;
-  if (functionName !== undefined) {
-    return functionCallers(functionName, invocations, definedAt(inner)).sites.map(
-      ({ at, words }) => ({
-        at,
-        words: words.map((word) => word.value),
-        isComplete: true,
-      }),
-    );
+  if (functionName === undefined) {
+    return shellScriptCaller(inner, invocations);
   }
-  return shellScriptCaller(inner, invocations);
+  const callers = functionCallers(functionName, invocations, definedAt(inner));
+  const isSplit = callers.isSplit || readsSplitParameters(inner.words);
+  return callers.sites.map(({ at, words, passed }) => {
+    if (passed !== undefined) {
+      return { at, words: passed.flags, isComplete: passed.isKnown };
+    }
+    const values = words.map((word) => word.value);
+    return { at, words: isSplit ? splitFields(values) : values, isComplete: true };
+  });
 }
 
 /** The names that `alias` commands of a script define. */

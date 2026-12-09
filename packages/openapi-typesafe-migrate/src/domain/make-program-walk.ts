@@ -1,6 +1,7 @@
 import { commandRoles } from "./command-roles.js";
 import { runsGenerator } from "./file-variables.js";
 import type { MakeAlternatives, MakeChain } from "./make-chains.js";
+import { choiceArguments, expansionsIn } from "./make-expansions.js";
 import {
   hasWords,
   IMMEDIATE_OPERATORS,
@@ -10,12 +11,14 @@ import {
   referencedName,
   type ValueLookup,
 } from "./make-programs.js";
+import { referenceCloses } from "./make-reference-closes.js";
 import {
   type WalkBranch,
   type WalkRules,
   type WalkStep,
   walkReferences,
 } from "./make-reference-walk.js";
+import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import type { ShellCommand } from "./shell-word-parts.js";
 import {
   alternativesProgram,
@@ -32,6 +35,9 @@ import {
 
 const asValueProgram = (program: VariableProgram): ValueProgram =>
   program === "generator-or-other" ? "run-time" : program;
+
+/** A reference in a choice's argument: its text is not plain. */
+const REFERENCE = "$";
 
 /** Where the names of a value are looked up: its own, and those of a recursive value. */
 export interface Lookups {
@@ -118,12 +124,55 @@ function programStep(
   const written = word === undefined ? "" : reading.text.slice(word.start, word.end);
   const target = referencedName(written);
   if (target === undefined) {
-    const result = isComputed(written) ? "run-time" : runsGenerator(words) ? "generator" : "other";
+    const isLast = program === words.length - 1;
+    const result = isComputed(written)
+      ? callProgram(written, isLast)
+      : runsGenerator(words)
+        ? "generator"
+        : "other";
     return { kind: "done", result };
   }
   const site = { words, program, lookups };
   const branches = () => lookups.own(target).map((chain) => programBranch(site, chain, reading));
   return { kind: "reference", target, onCycle: "other", branches };
+}
+
+/**
+ * What a program word that is one call of a choice function runs (`$(if x,npx …,npx other)`,
+ * `$(strip npx …)`): each argument it may give, read as a command (ADR-048, eighteenth review).
+ * A call that may give nothing leaves the next word the program, which this does not read: it
+ * runs nothing where it is the last word, else what the run decides. Any other call is computed.
+ */
+function callProgram(written: string, isLast: boolean): ValueProgram {
+  const whole = { start: 0, end: written.length };
+  const [call, ...others] = expansionsIn(written, referenceCloses(written), whole);
+  const isWhole = call?.start === 0 && call.end === written.length && others.length === 0;
+  const choice = isWhole ? choiceArguments(written, whole) : undefined;
+  if (choice === undefined) {
+    return "run-time";
+  }
+  const nothing: ValueProgram = isLast ? "other" : "run-time";
+  const options = choice.found.map((argument) =>
+    optionProgram(written.slice(argument.start, argument.end), nothing),
+  );
+  const mayGiveNothing = !choice.isDecided || choice.found.length === 0;
+  return asValueProgram(alternativesProgram(mayGiveNothing ? [...options, nothing] : options));
+}
+
+/** What one argument of a choice runs as a command: `nothing` when it has none. */
+function optionProgram(text: string, nothing: ValueProgram): ValueProgram {
+  if (text.includes(REFERENCE)) {
+    return "run-time";
+  }
+  const [command, ...others] = PARSED_COMMAND_READER.commands(text);
+  if (command === undefined) {
+    return nothing;
+  }
+  // Make pastes the text as code: the flags after it go to its last command, not its first.
+  if (others.length > 0) {
+    return "run-time";
+  }
+  return runsGenerator(command) ? "generator" : "other";
 }
 
 /**

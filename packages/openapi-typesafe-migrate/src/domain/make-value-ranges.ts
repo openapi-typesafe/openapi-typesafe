@@ -1,11 +1,12 @@
 import { LAUNCHERS } from "./command-launchers.js";
 import type { VariableProgramUse } from "./file-variables.js";
+import { calledTemplate, withCallArguments } from "./make-call-templates.js";
 import { isOpenChain, type MakeChain } from "./make-chains.js";
 import type { MakeAssignment } from "./make-line-types.js";
 import { lookupAt, lookupKeyAt, type MakeReading } from "./make-programs.js";
 import { valueWords } from "./make-value-choices.js";
 import { strippedText } from "./make-value-texts.js";
-import { FLAG_RENAMES, GENERATOR_COMMAND, namesOriginalPackage } from "./package-names.js";
+import { GENERATOR_COMMAND, namesOriginalPackage } from "./package-names.js";
 import { ResolvedValues } from "./resolved-values.js";
 import { SHELLS } from "./shell-scripts.js";
 import type { Span } from "./source/span.js";
@@ -104,7 +105,17 @@ export class KnownTexts {
    * undefined where one is not known.
    */
   textAt(written: string, offset: number): string | undefined {
-    return strippedText(written, (name) => this.resolved.at(this.keyOf(name, offset)));
+    const textOfName = (name: string) => this.resolved.at(this.keyOf(name, offset));
+    const call = calledTemplate(written);
+    if (call === undefined) {
+      return strippedText(written, textOfName);
+    }
+    const template = nameValue(this.reading, call.name, offset);
+    // A `:=` template was expanded where it is set, with no arguments: not read here.
+    const isDeferred = template?.expandAt === undefined || template.expandAt === offset;
+    return template === undefined || !isDeferred
+      ? undefined
+      : strippedText(withCallArguments(template.value, call.arguments), textOfName);
   }
 
   /** The key of a name where `offset` is: offsets that see the same values share it. */
@@ -210,11 +221,6 @@ export function gluedProgram(
 
 /** A word of an expanded value that the shell reads as more than a plain word. */
 const SHELL_WORD_RE = /[$"'\\`]/;
-const VALUE_SEPARATOR = "=";
-
-/** Whether a word of an expanded value is an old flag, also with its `=value`, or shell syntax. */
-const isUnsafeWord = (word: string): boolean =>
-  SHELL_WORD_RE.test(word) || FLAG_RENAMES.has(word.split(VALUE_SEPARATOR, 1)[0] ?? word);
 
 /**
  * The words a value may give where `offset` is (make-value-choices.ts), each segment expanded,
@@ -227,9 +233,10 @@ function choicesText(texts: KnownTexts, text: string, offset: number): string | 
 
 /**
  * The text of a value of one assignment whose references the tool knows (`FLAGS2 := $(FLAGS)`),
- * expanded where make expands them (make-programs.ts `lookupAt`), when it is plain words that are
- * no flag and no generator; undefined otherwise, so the reference stays a value the tool does
- * not know. Only such a value replaces the written one: an edit inside it is never needed. A
+ * expanded where make expands them (make-programs.ts `lookupAt`), when it is plain words that
+ * name no generator (`knownWordsText`): its old flags get a step, as those of a written value
+ * do (eighteenth review); undefined otherwise, so the reference stays a value the tool does not
+ * know. Only such a value replaces the written one: an edit inside it is never needed. A
  * recursive value (`=`) is expanded where it is used (`useOffset`), as make does.
  */
 export function harmlessExpansion(
@@ -247,12 +254,25 @@ export function harmlessExpansion(
     return undefined;
   }
   const isRecursive = assignment.operator === RECURSIVE_ASSIGNMENT;
-  const expanded = choicesText(texts, text, isRecursive ? useOffset : assignment.valueStart);
+  return knownWordsText(texts, text, isRecursive ? useOffset : assignment.valueStart);
+}
+
+/**
+ * The words that make text gives where `offset` is (`choicesText`), when they name no package
+ * and hold no shell syntax: a step names their old flags, and nothing in them is edited. A word
+ * that is a call in a recipe (`$(if $(X),-it,--alphabetize)`) is read so too (eighteenth review).
+ */
+export function knownWordsText(
+  texts: KnownTexts,
+  text: string,
+  offset: number,
+): string | undefined {
+  const expanded = choicesText(texts, text, offset);
   const words = expanded?.split(BLANKS_RE).filter((word) => word !== "") ?? [];
-  const isHarmless =
+  const isKnown =
     expanded !== undefined &&
     !namesOriginalPackage(expanded) &&
     !expanded.includes(GENERATOR_COMMAND) &&
-    !words.some(isUnsafeWord);
-  return isHarmless ? expanded : undefined;
+    !words.some((word) => SHELL_WORD_RE.test(word));
+  return isKnown ? expanded : undefined;
 }

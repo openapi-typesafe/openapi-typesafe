@@ -1,6 +1,8 @@
 import { namesOriginalPackage } from "../domain/package-names.js";
+import { scriptCaller } from "../domain/package-script-sites.js";
 import { type CallerSite, callerSitesIn } from "../domain/shell-policy/script-run-flags.js";
 import type { ScriptCallerSites } from "../domain/shell-policy/shell-effects.js";
+import type { ProjectCommandIndex } from "./project-command-index.js";
 import { isShellScriptPath, MANIFEST_FILE } from "./project-file-names.js";
 import { lastSegment, type SegmentIndex, segmentIndex } from "./segment-index.js";
 
@@ -23,6 +25,20 @@ export interface RunCallerFiles {
   readonly texts: ReadonlyMap<string, string>;
   /** Reads the texts of the paths not read yet. */
   readonly read: (paths: readonly string[]) => Promise<void>;
+  /** The commands of the project, which run its package.json scripts. */
+  readonly commandIndex?: (() => Promise<ProjectCommandIndex>) | undefined;
+}
+
+/**
+ * The places that run the scripts of a manifest that run `segment` (`"a": "sh gen.sh"`): the
+ * package manager appends their words to the script's command (package-script-sites.ts).
+ */
+function manifestScriptSites(file: string, segment: string, index: ProjectCommandIndex) {
+  const scripts = [...(index.manifests.get(file) ?? [])];
+  return scripts
+    .filter(([, text]) => callerSitesIn(text, file, segment).length > 0)
+    .flatMap(([name]) => index.calls.callers(file, name))
+    .map((call) => scriptCaller(call).site);
 }
 
 /**
@@ -31,10 +47,17 @@ export interface RunCallerFiles {
  */
 const isManifest = (path: string): boolean => lastSegment(path) === MANIFEST_FILE;
 
+/** The texts the run sites are read from, and the project's commands where read. */
+interface RunSiteFiles {
+  readonly texts: ReadonlyMap<string, string>;
+  readonly commands: ProjectCommandIndex | undefined;
+}
+
 const NO_SITES: ScriptCallerSites = { runs: () => [], ofFunction: () => [] };
 
 /** The sites that run the script at `path`, through the scripts that pass their words on. */
-function runSitesOf(path: string, index: SegmentIndex, texts: ReadonlyMap<string, string>) {
+function runSitesOf(path: string, index: SegmentIndex, files: RunSiteFiles) {
+  const { texts, commands } = files;
   const sites: CallerSite[] = [];
   const visited = new Set([path]);
   const pending = [path];
@@ -44,7 +67,8 @@ function runSitesOf(path: string, index: SegmentIndex, texts: ReadonlyMap<string
       const found = callerSitesIn(texts.get(file) ?? "", file, segment).map((site) =>
         isManifest(file) ? { ...site, isKnown: false } : site,
       );
-      sites.push(...found);
+      const called = isManifest(file) && commands !== undefined;
+      sites.push(...found, ...(called ? manifestScriptSites(file, segment, commands) : []));
       if (
         found.some((site) => site.isForwarding) &&
         isShellScriptPath(file) &&
@@ -72,10 +96,12 @@ export async function scriptCallerSites(
   }
   await files.read([...files.project]);
   const index = segmentIndex([...files.project], files.texts);
+  const commands = await files.commandIndex?.();
+  const siteFiles = { texts: files.texts, commands };
   const runs = new Map<string, readonly CallerSite[]>();
   const sitesOf = (path: string): ScriptCallerSites => ({
     runs: () => {
-      const known = runs.get(path) ?? runSitesOf(path, index, files.texts);
+      const known = runs.get(path) ?? runSitesOf(path, index, siteFiles);
       runs.set(path, known);
       return known;
     },

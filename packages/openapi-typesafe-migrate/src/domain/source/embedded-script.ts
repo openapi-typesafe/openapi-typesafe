@@ -27,6 +27,8 @@ export interface Hole {
   readonly kind: HoleKind;
   /** Where the hole is in the derived text. */
   readonly span: Span;
+  /** Whether the text holds it short, as one stand-in character (`writeHole`). */
+  readonly isShort?: boolean;
 }
 
 /** The shell dialect of an embedded text: the POSIX shell that the outer tool runs. */
@@ -89,8 +91,9 @@ export interface EmbeddedScript {
 }
 
 /**
- * The character that stands for a hole written short (`writeHole`): a private-use character, which
- * no script writes, so a word that holds one is known to hold the hole there.
+ * The character that stands for a hole written short (`writeHole`). The hole is marked by its
+ * place (`Hole.isShort`), not by the character, so a Source that writes this character itself
+ * is read as it is written (ADR-048, eighteenth review).
  */
 export const HOLE_STAND_IN = "\u{E000}";
 
@@ -168,7 +171,7 @@ export class EmbeddedScriptBuilder {
    */
   writeHole(hole: SourceHole): void {
     const at = this.builder.length;
-    this.holes.push({ kind: hole.kind, span: { start: at, end: at + 1 } });
+    this.holes.push({ kind: hole.kind, span: { start: at, end: at + 1 }, isShort: true });
     this.builder.write(HOLE_STAND_IN, hole.span.start, hole.span.end - hole.span.start);
     this.copiedUpTo = hole.span.end;
   }

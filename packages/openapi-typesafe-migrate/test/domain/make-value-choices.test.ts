@@ -36,13 +36,31 @@ describe("valueWords", () => {
     expect(valueWords(text, asWritten)?.split(" ")).toContain("-it");
   });
 
-  // Review of the simplification, round 15: a word glued across a choice differs by the path.
-  it("valueWords knows no words where text glues to a choice", () => {
-    expect(valueWords(`-${call(`if ${call("X")},it,`)}`, asWritten)).toBeUndefined();
+  // Review round 16: a word glued across a choice is read on each path (round 15 gave up).
+  it("valueWords gives the words text glued to a choice spells on each path", () => {
+    expect(valueWords(`-${call(`if ${call("X")},it,`)}`, asWritten)).toBe("- -it");
   });
 
-  it("valueWords knows no words where a choice that may give nothing glues its neighbours", () => {
-    expect(valueWords(`-i${call(`if ${call("X")}, x ,`)}t`, asWritten)).toBeUndefined();
+  it("valueWords gives the words of each path where a choice glues its neighbours", () => {
+    expect(valueWords(`-i${call(`if ${call("X")}, x ,`)}t`, asWritten)).toBe("-it -i x t");
+  });
+
+  it("valueWords gives the ends of each stripped path as its words", () => {
+    const value = `x${call(`strip ${call(`if ${call("X")}, a ,b c`)}`)}y`;
+
+    expect(valueWords(value, asWritten)).toBe("xy xay xb cy");
+  });
+
+  it("valueWords knows no words where glued choices give more paths than it keeps", () => {
+    const glued = Array.from({ length: 6 }, (_, index) => call(`if ${call("X")},${index},x`));
+
+    expect(valueWords(`-${glued.join("")}`, asWritten)).toBeUndefined();
+  });
+
+  it("valueWords reads a long run of glued choices in the time of its length", () => {
+    const glued = Array.from({ length: 4000 }, () => call(`if ${call("X")},a,`)).join("");
+
+    expect(valueWords(`-${glued}`, asWritten)).toBeUndefined();
   });
 
   it("valueWords reads a value of many choices in the time of its length", () => {

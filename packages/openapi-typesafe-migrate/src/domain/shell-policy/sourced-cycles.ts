@@ -1,4 +1,5 @@
 import { effectHashes, hashKey } from "./effect-hashes.js";
+import type { LeftName } from "./prior-names.js";
 import { OPEN, type Summary } from "./shell-effects.js";
 
 /**
@@ -40,7 +41,7 @@ export function cycleSummaries(files: CycleFiles): Summary[] {
     isQueued[next] = false;
     const summary = files.read(next, summaries);
     const key = summaryKey(summary);
-    if (key === keys[next]) {
+    if (key === keys[next] && isSameSummary(summary, summaries[next] as Summary)) {
       continue;
     }
     changes[next] = (changes[next] ?? 0) + 1;
@@ -63,4 +64,34 @@ export function cycleSummaries(files: CycleFiles): Summary[] {
  */
 function summaryKey({ effect }: Summary): string {
   return effect === undefined ? OPEN_KEY : hashKey(effectHashes(effect).asIs);
+}
+
+/** Whether two names leave the same: whole or not, and the same values in any order. */
+function isSameName(one: LeftName | undefined, other: LeftName | undefined): boolean {
+  if (one === undefined || other === undefined) {
+    return one === other;
+  }
+  if (
+    one.isWhole !== other.isWhole ||
+    (one.values === undefined) !== (other.values === undefined)
+  ) {
+    return false;
+  }
+  const values = new Set(one.values ?? []);
+  const others = new Set(other.values ?? []);
+  return values.size === others.size && [...values].every((value) => others.has(value));
+}
+
+/**
+ * Whether two summaries with equal hashes leave the same names (ADR-048, eighteenth review): the
+ * fixpoint rests on the names themselves, never on a hash alone.
+ */
+function isSameSummary(one: Summary, other: Summary): boolean {
+  if (one.effect === undefined || other.effect === undefined) {
+    return one.effect === other.effect;
+  }
+  const names = new Set([...one.effect.keys(), ...other.effect.keys()]);
+  const { effect: left } = one;
+  const { effect: right } = other;
+  return [...names].every((name) => isSameName(left.get(name), right.get(name)));
 }

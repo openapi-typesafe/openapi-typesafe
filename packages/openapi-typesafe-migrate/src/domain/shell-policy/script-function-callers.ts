@@ -4,7 +4,9 @@ import { GENERATOR_VALUE_OPTIONS } from "../package-names.js";
 import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/invocation-finder.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import { passedFlags } from "./caller-arguments.js";
+import { type PassedFlags, passedFlags } from "./caller-arguments.js";
+import { positionalSet } from "./positional-sets.js";
+import { calledNames, variableNames } from "./variable-calls.js";
 
 /**
  * The callers of a function in the same script (`f -it`), and the renames of the old flags
@@ -23,12 +25,20 @@ import { passedFlags } from "./caller-arguments.js";
 export interface FunctionCaller {
   readonly at: number;
   readonly words: readonly ShellWord[];
+  /**
+   * What the site gives where its own words are not all of it: a `set` in a forwarding
+   * caller's body (`h() { set -- -it; f "$@"; }`), or a call through a variable that may run
+   * any function (`$c -it`).
+   */
+  readonly passed?: PassedFlags | undefined;
 }
 
 /** The calls that reach a function, and whether their old flags reach it alone (above). */
 export interface FunctionCallers {
   readonly sites: readonly FunctionCaller[];
   readonly isSure: boolean;
+  /** Whether a forward of the graph is unquoted (`f $@`): the shell splits the callers' words. */
+  readonly isSplit: boolean;
 }
 
 /** The value of a word that is all the caller's words, quoted or not: `"$@"`, `$*`. */
@@ -37,6 +47,9 @@ const ALL_WORDS_RE = /^\$\{?[@*]\}?$/;
 const PARAMETER_RE = /\$\{?[1-9@*#]/;
 /** A whole word that is one parameter: `"$@"`, `$*`, `"$1"`, `${2}`. */
 const PARAMETER_WORD_RE = /^\$\{?(?:[@*]|[1-9]\d*)\}?$/;
+const DOUBLE_QUOTE = '"';
+/** The default field separators of the shell (IFS). */
+const BLANK_RE = /[ \t\n]/;
 
 const programOf = (words: readonly ShellWord[]): ShellWord | undefined =>
   words[commandRoles(words).program ?? -1];
@@ -51,6 +64,8 @@ const readsParameters = ({ words }: Invocation): boolean =>
 /** The calls of a script by the name they run, and its commands that read parameters. */
 interface CallIndex {
   readonly calls: ReadonlyMap<string, readonly Invocation[]>;
+  /** The calls through a variable that may hold any name (variable-calls.ts). */
+  readonly unresolved: ReadonlySet<Invocation>;
   /** The commands of each function body that read its parameters. */
   readonly readers: ReadonlyMap<string, readonly Invocation[]>;
 }
@@ -75,16 +90,22 @@ function callIndex(invocations: readonly Invocation[]): CallIndex {
   }
   const calls = new Map<string, Invocation[]>();
   const readers = new Map<string, Invocation[]>();
+  const unresolved = new Set<Invocation>();
+  const names = variableNames(invocations);
   for (const invocation of invocations) {
-    const name = programOf(invocation.words)?.value;
-    if (name !== undefined) {
+    const program = programOf(invocation.words);
+    const called = program === undefined ? [] : calledNames(program, names);
+    if (called === undefined) {
+      unresolved.add(invocation);
+    }
+    for (const name of called ?? []) {
       addTo(calls, name, invocation);
     }
     if (invocation.functionName !== undefined && readsParameters(invocation)) {
       addTo(readers, invocation.functionName, invocation);
     }
   }
-  const index = { calls, readers };
+  const index = { calls, unresolved, readers };
   INDEXES.set(invocations, index);
   return index;
 }
@@ -150,32 +171,82 @@ export function functionCallers(
   definedAt = 0,
 ): FunctionCallers {
   const index = callIndex(invocations);
-  const visited = new Set([name]);
-  const edges: (readonly [string, string])[] = [];
-  const sites: FunctionCaller[] = [];
-  let isSure = true;
-  const stack = [name];
-  for (let callee = stack.pop(); callee !== undefined; callee = stack.pop()) {
-    for (const call of runningCalls(index.calls.get(callee) ?? [], callee === name, definedAt)) {
-      const own = passedOn(call.words);
-      const caller = call.functionName;
-      const isForwarding =
-        caller !== undefined && own.some((word) => ALL_WORDS_RE.test(word.value));
-      const words = isForwarding ? own.filter((word) => !ALL_WORDS_RE.test(word.value)) : own;
-      sites.push({ at: (programOf(call.words) as ShellWord).start, words });
-      if (caller === undefined || !isForwarding) {
-        isSure &&= caller !== callee;
-        continue;
-      }
-      edges.push([caller, callee]);
-      isSure &&= isOnlyReader(caller, call, index);
-      if (!visited.has(caller)) {
-        visited.add(caller);
-        stack.push(caller);
-      }
+  const walk: CallWalk = {
+    index,
+    invocations,
+    visited: new Set([name]),
+    edges: [],
+    sites: [],
+    stack: [name],
+    isSure: true,
+    isSplit: false,
+  };
+  for (let callee = walk.stack.pop(); callee !== undefined; callee = walk.stack.pop()) {
+    const isRoot = callee === name;
+    const calls = runningCalls(index.calls.get(callee) ?? [], isRoot, definedAt);
+    const unresolved = isRoot ? runningCalls([...index.unresolved], isRoot, definedAt) : [];
+    for (const call of [...calls, ...unresolved]) {
+      visitCall(call, callee, walk);
     }
   }
-  return { sites, isSure: isSure && !hasCycle(visited, edges) };
+  const { sites, isSure, isSplit, visited, edges } = walk;
+  return { sites, isSure: isSure && !hasCycle(visited, edges), isSplit };
+}
+
+/** The state of a walk over the calls that reach a function (above). */
+interface CallWalk {
+  readonly index: CallIndex;
+  readonly invocations: readonly Invocation[];
+  readonly visited: Set<string>;
+  readonly edges: (readonly [string, string])[];
+  readonly sites: FunctionCaller[];
+  readonly stack: string[];
+  isSure: boolean;
+  isSplit: boolean;
+}
+
+/** A forward the shell splits into fields: `$@`, `$*` outside double quotes. */
+const isUnquoted = (word: ShellWord): boolean => !word.raw.startsWith(DOUBLE_QUOTE);
+
+/**
+ * Adds the site of the `set` before a forwarding call in its caller's body, which gives the
+ * words it forwards (positional-sets.ts); a `shift` only drops some. Returns whether the words
+ * of the caller's own callers still reach the call.
+ */
+function addSetSite(call: Invocation, walk: CallWalk): boolean {
+  const set = positionalSet(call, walk.invocations);
+  if (set === undefined) {
+    return true;
+  }
+  if (!set.isOnlyShift) {
+    walk.sites.push({ at: set.at, words: [], passed: set.passed });
+    walk.isSure = false;
+  }
+  return set.keepsCallerWords;
+}
+
+/** Reads one call of `callee`: its site, and the caller whose words it passes on. */
+function visitCall(call: Invocation, callee: string, walk: CallWalk): void {
+  const own = passedOn(call.words);
+  const caller = call.functionName;
+  const forwards = caller === undefined ? [] : own.filter((word) => ALL_WORDS_RE.test(word.value));
+  const words = own.filter((word) => !forwards.includes(word));
+  const isResolved = !walk.index.unresolved.has(call);
+  const values = words.map((word) => word.value);
+  const passed = isResolved ? undefined : { ...passedFlags(values), isKnown: false };
+  walk.sites.push({ at: (programOf(call.words) as ShellWord).start, words, passed });
+  walk.isSure &&= isResolved;
+  if (caller === undefined || forwards.length === 0) {
+    walk.isSure &&= caller !== callee;
+    return;
+  }
+  walk.isSplit ||= forwards.some(isUnquoted);
+  walk.edges.push([caller, callee]);
+  walk.isSure &&= isOnlyReader(caller, call, walk.index);
+  if (addSetSite(call, walk) && !walk.visited.has(caller)) {
+    walk.visited.add(caller);
+    walk.stack.push(caller);
+  }
 }
 
 /**
@@ -191,6 +262,12 @@ function readsWholeWordsAsFlags(words: readonly ShellWord[]): boolean {
         !GENERATOR_VALUE_OPTIONS.has(words[index - 1]?.value ?? "")),
   );
 }
+
+/** Whether a word of a command reads a parameter outside double quotes (`$@`, `$1`). */
+export const readsSplitParameters = (words: readonly ShellWord[]): boolean =>
+  words.some((word) => PARAMETER_RE.test(word.raw) && !word.raw.startsWith(DOUBLE_QUOTE));
+
+const hasBlank = (word: ShellWord): boolean => BLANK_RE.test(word.value);
 
 /**
  * The renames of the old flags that the callers of the generator's function pass, or undefined
@@ -210,7 +287,10 @@ export function callerRenames(
   const isKnown = callers.sites.every(
     ({ words }) => passedFlags(words.map((word) => word.value)).isKnown,
   );
-  if (!isAlone || !callers.isSure || !isKnown) {
+  // A split word gives the generator its fields, which a rename of the whole word misses.
+  const isSplit = callers.isSplit || readsSplitParameters(generator.words);
+  const isWhole = !isSplit || callers.sites.every(({ words }) => !words.some(hasBlank));
+  if (!isAlone || !callers.isSure || !isKnown || !isWhole) {
     return undefined;
   }
   const findings = callers.sites.flatMap(({ words }) =>

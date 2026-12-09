@@ -112,6 +112,7 @@ function calledEvents(call: CallEvent, effects: readonly FunctionEffect[]): Reso
 class FunctionEffects {
   private readonly byFunction = new Map<CommandScope | undefined, VariableEvent[]>();
   private readonly effects = new Map<CommandScope, FunctionEffect | typeof PENDING>();
+  private readonly called = new Map<CommandScope, readonly CommandScope[]>();
   private readonly frameOf = nearestScope(
     (scope) => scope.kind !== "branch" && scope.kind !== "loop",
   );
@@ -140,15 +141,51 @@ class FunctionEffects {
     );
   }
 
+  /** What a call of a body does; a body still being read (recursion) is open. */
   private effectOf(body: CommandScope): FunctionEffect {
-    const known = this.effects.get(body);
-    if (known !== undefined) {
-      return known === PENDING ? OPEN_EFFECT : known;
+    const known = this.effects.get(body) ?? this.readFrom(body);
+    return known === PENDING ? OPEN_EFFECT : known;
+  }
+
+  /**
+   * Reads a body after the bodies its own calls run, deepest first, on an explicit stack: a
+   * chain of calls as long as the text is read without the call stack of the runtime. A body
+   * already on the stack is pending, so a call back to it is open, as in the shell's recursion.
+   */
+  private readFrom(start: CommandScope): FunctionEffect {
+    const stack = [start];
+    const cursors = new Map<CommandScope, number>([[start, 0]]);
+    this.effects.set(start, PENDING);
+    for (let body = stack.at(-1); body !== undefined; body = stack.at(-1)) {
+      const called = this.calledBodies(body);
+      let cursor = cursors.get(body) ?? 0;
+      while (cursor < called.length && this.effects.has(called[cursor] as CommandScope)) {
+        cursor += 1;
+      }
+      cursors.set(body, cursor);
+      const next = called[cursor];
+      if (next !== undefined) {
+        this.effects.set(next, PENDING);
+        stack.push(next);
+        continue;
+      }
+      stack.pop();
+      this.effects.set(body, this.readEffect(body));
     }
-    this.effects.set(body, PENDING);
-    const effect = this.readEffect(body);
-    this.effects.set(body, effect);
-    return effect;
+    return this.effects.get(start) as FunctionEffect;
+  }
+
+  /** The bodies that the calls of a body's own shell may run, in order, read once per body. */
+  private calledBodies(body: CommandScope): readonly CommandScope[] {
+    const known = this.called.get(body);
+    if (known !== undefined) {
+      return known;
+    }
+    const found = (this.byFunction.get(body) ?? [])
+      .filter((event) => event.kind === "call" && this.frameOf(event.scope) === body)
+      .flatMap((event) => this.definitions.get((event as CallEvent).callee) ?? []);
+    this.called.set(body, found);
+    return found;
   }
 
   /** Reads the events of a body: a local set or a set or call in a subshell stays inside. */

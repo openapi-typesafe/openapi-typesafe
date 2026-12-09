@@ -77,11 +77,14 @@ const isSameOwner = (left: CommandScope, right: CommandScope): boolean =>
   left.kind === right.kind &&
   (left.kind !== "function" || (right.kind === "function" && left.span.start === right.span.start));
 
+const programName = ({ words }: Invocation): string | undefined =>
+  words[commandRoles(words).program ?? -1]?.value;
+
 /** What a command does to the parameters of `owner`: gives words, or changes them unknown. */
 function positionalChange(invocation: Invocation, owner: CommandScope): PassedFlags | undefined {
   const { words } = invocation;
   const program = commandRoles(words).program;
-  const name = words[program ?? -1]?.value;
+  const name = programName(invocation);
   const changed = changedOwner(invocation);
   if (program === undefined || (name !== SET && name !== SHIFT) || changed === undefined) {
     return undefined;
@@ -113,17 +116,36 @@ export interface PositionalSet {
   readonly passed: PassedFlags;
   /** Whether no sure `set` comes before: the callers' words may still reach the use. */
   readonly keepsCallerWords: boolean;
+  /** Whether every change since the last sure `set` is a `shift`, which only drops words. */
+  readonly isOnlyShift: boolean;
+}
+
+/** The `set` and `shift` commands of a script, found once per script. */
+const CHANGERS = new WeakMap<readonly Invocation[], readonly Invocation[]>();
+
+function changersOf(invocations: readonly Invocation[]): readonly Invocation[] {
+  const known = CHANGERS.get(invocations);
+  if (known !== undefined) {
+    return known;
+  }
+  const found = invocations.filter((invocation) => {
+    const name = programName(invocation);
+    return name === SET || name === SHIFT;
+  });
+  CHANGERS.set(invocations, found);
+  return found;
 }
 
 /** The changes of the parameters of the use's body before it, in the order they are written. */
 function changesBefore(use: Invocation, owner: CommandScope, invocations: readonly Invocation[]) {
   const at = use.words[0]?.start ?? 0;
-  return invocations
+  return changersOf(invocations)
     .map((invocation) => ({ invocation, start: invocation.words[0]?.start ?? 0 }))
     .filter(({ invocation, start }) => start < at || isInLoop(invocation))
     .flatMap(({ invocation, start }) => {
       const passed = positionalChange(invocation, owner);
-      return passed === undefined ? [] : [{ at: start, passed }];
+      const isShift = programName(invocation) === SHIFT;
+      return passed === undefined ? [] : [{ at: start, passed, isShift }];
     })
     .sort((left, right) => left.at - right.at);
 }
@@ -139,11 +161,14 @@ export function positionalSet(use: Invocation, invocations: readonly Invocation[
   const changes = owner === undefined ? [] : changesBefore(use, owner, invocations);
   const last = changes.at(-1);
   if (last === undefined || last.passed.isKnown) {
-    return last === undefined ? undefined : { ...last, keepsCallerWords: false };
+    return last === undefined
+      ? undefined
+      : { at: last.at, passed: last.passed, keepsCallerWords: false, isOnlyShift: false };
   }
   const sure = changes.findLastIndex(({ passed }) => passed.isKnown);
   const since = changes.slice(Math.max(sure, 0));
   const flags = [...new Set(since.flatMap(({ passed }) => passed.flags))];
   const passed = { flags, isKnown: false };
-  return { at: last.at, passed, keepsCallerWords: sure < 0 } satisfies PositionalSet;
+  const isOnlyShift = sure < 0 && since.every(({ isShift }) => isShift);
+  return { at: last.at, passed, keepsCallerWords: sure < 0, isOnlyShift } satisfies PositionalSet;
 }

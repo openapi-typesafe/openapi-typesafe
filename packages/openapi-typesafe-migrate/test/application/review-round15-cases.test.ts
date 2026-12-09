@@ -67,13 +67,15 @@ describe("migrateProject and the programs of sourced files in round 15", () => {
     expect(files[".github/workflows/a.yml"]).toContain("$CMD a.yaml --immutable");
   });
 
+  // Review round 16: the shell splits the value into words, so `cd` runs with `&&`, `npx` and
+  // the rest as its arguments, and the generator never runs: nothing to rename, nothing to do.
   it("migrateProject reads && inside a value as a word, not an operator", async () => {
     const gen = 'CMD="cd . && npx openapi-typescript"\n$CMD a.yaml -it\n';
 
     const { files, steps } = await migrated({ "gen.sh": gen });
 
     expect(files["gen.sh"]).toBe(gen);
-    expect(steps.map(({ kind }) => kind)).toEqual(["variable-not-only-generator"]);
+    expect(steps).toEqual([]);
   });
 });
 

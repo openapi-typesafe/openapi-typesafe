@@ -12,6 +12,7 @@ import {
   UNSET_VALUE,
   uniqueChains,
 } from "./make-chains.js";
+import { DependentValues } from "./make-dependent-values.js";
 import type { IncludeCycle } from "./make-include-cycles.js";
 import type { MakeAssignment, MakeConditional } from "./make-lines.js";
 import { type MakeTargets, ruleTargetName, targetMatches } from "./make-rules.js";
@@ -206,18 +207,33 @@ function targetValues(file: MakeFile, read: ReadFile, final: (name: string) => M
       // so the targets that need this one are not looked up.
       return uniqueChains(appliedAll(final(name), [], read.endings));
     }
-    const candidates = (one: string) => ofName.candidates(one);
-    const own = assignmentsFor(candidates(target), target, false);
+    const own = assignmentsFor(ofName.candidates(target), target, false);
     // A dependent with no assignment of its own for the name gives what `own` gives.
-    const inherited = [...file.targets.dependents(target)].flatMap((dependent) => {
-      const its = assignmentsFor(candidates(dependent), dependent, true);
-      return its.length === 0 ? [] : [[...its, ...own]];
-    });
-    return uniqueChains(
-      [own, ...inherited].flatMap((list) => appliedAll(final(name), list, read.endings)),
+    const { lists, isMany } = dependentsOf(name, ofName).of(target);
+    const inherited = [...lists.values()].map((its) => [...its, ...own]);
+    const values = [own, ...inherited].flatMap((list) =>
+      appliedAll(final(name), list, read.endings),
     );
+    // Too many dependents with values of their own: the value is not worked out.
+    return uniqueChains(isMany ? [...values, COMPUTED_CHAIN] : values);
+  };
+  const dependents = new Map<string, DependentValues<IndexedAssignment>>();
+  const dependentsOf = (name: string, ofName: TargetAssignments) => {
+    const known = dependents.get(name) ?? dependentValues(file.targets, ofName);
+    dependents.set(name, known);
+    return known;
   };
   return inTarget;
+}
+
+/** The target-specific lists that the dependents of each target give one name. */
+function dependentValues(targets: MakeTargets, ofName: TargetAssignments) {
+  return new DependentValues<IndexedAssignment>({
+    needing: targets.needing,
+    anyNeeding: targets.anyNeeding(),
+    listOf: (dependent) => assignmentsFor(ofName.candidates(dependent), dependent, true),
+    keyOf: (list) => list.map(({ index, isConditional }) => `${index}:${isConditional}`).join(),
+  });
 }
 
 /** The values of `name` where make reads the assignment at `index`. */

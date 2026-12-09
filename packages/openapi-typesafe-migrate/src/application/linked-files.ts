@@ -1,6 +1,14 @@
+import type { CalledMakefiles } from "../domain/make-calls.js";
 import { namesOriginalPackage } from "../domain/package-names.js";
-import type { ProjectMakefiles } from "./called-makefiles.js";
 import type { ProjectFiles } from "./ports.js";
+
+/**
+ * The Makefiles' includes the links are read from (called-makefiles.ts `ProjectMakefiles`),
+ * named here so this file does not import the module that reads them.
+ */
+interface IncludingMakefiles extends Pick<CalledMakefiles, "readersOf"> {
+  readonly includedFiles: ReadonlySet<string>;
+}
 
 /**
  * Files that make or Compose read as one: a Makefile and the files it includes, however deep,
@@ -16,7 +24,7 @@ import type { ProjectFiles } from "./ports.js";
 export type FileLink = readonly [string, string];
 
 /** The links between a Makefile that make runs and each file it includes. */
-export const makefileLinks = (makefiles: ProjectMakefiles): FileLink[] =>
+export const makefileLinks = (makefiles: IncludingMakefiles): FileLink[] =>
   [...makefiles.includedFiles].flatMap((file) =>
     makefiles.readersOf(file).map((reader): FileLink => [reader, file]),
   );

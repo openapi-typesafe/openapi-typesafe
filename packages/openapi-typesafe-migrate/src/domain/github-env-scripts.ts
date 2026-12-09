@@ -107,7 +107,7 @@ type Folder = string | undefined;
  * The folder a manager call runs in: the one an option names (`-C x`, `--dir=x`, `--cwd x`,
  * `--prefix x`), from `folder`, else `folder`; undefined for one the tool cannot read.
  */
-function managerFolder(values: readonly string[], folder: string): Folder {
+export function managerFolder(values: readonly string[], folder: string): Folder {
   if (!runsPackageManager(values)) {
     return folder;
   }
@@ -126,7 +126,7 @@ function managerFolder(values: readonly string[], folder: string): Folder {
 }
 
 /** The project folder a plain relative path names from `folder`, or undefined. */
-function folderFrom(folder: string, written: string | undefined): Folder {
+export function folderFrom(folder: string, written: string | undefined): Folder {
   if (written === undefined || NOT_PLAIN_RE.test(written) || written.startsWith(PATH_SEPARATOR)) {
     return undefined;
   }

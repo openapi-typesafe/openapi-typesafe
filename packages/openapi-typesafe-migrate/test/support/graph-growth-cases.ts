@@ -60,7 +60,77 @@ const prerequisiteChain = (size: number): Promise<number> =>
     )}`,
   });
 
+/** Round 16: a chain of forwarders written before the generator they reach. */
+const forwardChain = (size: number): Promise<number> =>
+  stepsOf({
+    "gen.sh": `${lines(size, (index) => `f${index}() { f${index + 1} "$@"; }\n`)}f${size}() { npx openapi-typescript a.yaml "$@"; }\nf0 -it\n`,
+  });
+
+/** Round 16: a chain of functions, each also calling a later one, a ring of calls back. */
+const backRing = (size: number): Promise<number> =>
+  stepsOf({
+    "gen.sh": `${GENERATOR}${lines(
+      size,
+      (index) => `f${index + 1}() { f${index} "$@"; f${(index + 2) % (size + 1)} "$@"; }\n`,
+    )}f${size} -it\n`,
+  });
+
+const RECIPE_VALUES = "Q = $(P) a.yaml -it\nP = cd . && npx openapi-typescript\n";
+
+/** Round 16: prerequisites written as references, and one target-specific value elsewhere. */
+const referencedPrerequisites = (size: number): Promise<number> =>
+  stepsOf({
+    Makefile: `${RECIPE_VALUES}D = x\nz: P = npx other\n${lines(
+      size,
+      (index) => `t${index}: $(D)${index % 3} t${index > 0 ? index - 1 : 0}x\n\t$(Q)\n`,
+    )}`,
+  });
+
+/** Round 16: a chain of targets, each with a target-specific value of its own. */
+const targetValueChain = (size: number): Promise<number> =>
+  stepsOf({
+    Makefile: `Q = $(P) a.yaml -it\nP = npx other\n${lines(
+      size,
+      (index) =>
+        `t${index}: P = cd . && npx openapi-typescript\nt${index}:${index > 0 ? ` t${index - 1}` : ""}\n\t$(Q)\n`,
+    )}`,
+  });
+
+/** Round 16: a ring of sourced files, each under an if, over many layers of names. */
+const layeredRing = (size: number): Promise<number> =>
+  stepsOf({
+    "gen.sh": `${lines(size, (index) => `V${index}=\n`)}FLAGS=--alphabetize\n. ./s0.sh\nnpx openapi-typescript a.yaml $FLAGS -it\n`,
+    ...Object.fromEntries(
+      Array.from({ length: size }, (_, index) => [
+        `s${index}.sh`,
+        `if [ -z "$V${index}" ]; then\n  V${index}=1\n  F${index}=x\n  . ./s${(index + 1) % size}.sh\nfi\n`,
+      ]),
+    ),
+  });
+
+/** Round 16: many choices in one value run by a recipe, each read on its own paths. */
+const manyChoices = (size: number): Promise<number> =>
+  stepsOf({
+    Makefile: `F = ${lines(size, (index) => `-$(if $(X${index}),it,-a${index}) `)}\ngen:\n\tnpx openapi-typescript a.yaml $(F)\n`,
+  });
+
+/** Round 16: calls nested in a recipe word, each read by the shell as a reference. */
+const recipeNest = (size: number): Promise<number> =>
+  stepsOf({
+    Makefile: `gen:\n\tnpx openapi-typescript a.yaml ${"$(if $(X),".repeat(size)}-it${",)".repeat(size)}\n`,
+  });
+
 export const GRAPH_GROWTH_CASES: Record<string, GrowthCase> = {
+  "a chain of forwarders written before the generator": { base: 1000, run: forwardChain },
+  "a chain of shell functions with calls back": { base: 500, run: backRing },
+  "prerequisites written as references, with a target-specific value": {
+    base: 500,
+    run: referencedPrerequisites,
+  },
+  "a chain of targets, each with a target-specific value": { base: 500, run: targetValueChain },
+  "a ring of sourced files under an if, over many names": { base: 250, run: layeredRing },
+  "many glued choices in a value run by a recipe": { base: 500, run: manyChoices },
+  "make calls nested in a recipe word": { base: 500, run: recipeNest },
   "a chain of shell functions that pass their words on": { base: 1000, run: functionChain },
   "a chain of shell functions that each call the one before twice": {
     base: 1000,

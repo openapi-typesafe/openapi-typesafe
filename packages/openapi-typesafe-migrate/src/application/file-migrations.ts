@@ -1,23 +1,16 @@
 import { isApiDescription } from "../domain/api-descriptions.js";
 import { DENO_TASK_PATHS, MANIFEST_COMMAND_PATHS } from "../domain/command-paths.js";
-import { commandStringSteps } from "../domain/command-strings.js";
-import { unreadableConfig } from "../domain/config-documents.js";
-import { localPackagesFor, undeclaredImportSteps } from "../domain/declared-packages.js";
 import { migrateDockerfile } from "../domain/dockerfile-migration.js";
 import { migrateImportMap } from "../domain/import-map-migration.js";
 import { importMapSteps } from "../domain/import-map-reference.js";
-import { isJestConfig, jestJsonSteps, jestScriptSteps } from "../domain/jest-config.js";
+import { jestJsonSteps } from "../domain/jest-config.js";
 import { migrateJustfile } from "../domain/justfile-migration.js";
 import { migratePackageManifest, unreadManifest } from "../domain/manifest-migration.js";
-import { type FileMigration, unchanged } from "../domain/migration-findings.js";
+import { unchanged } from "../domain/migration-findings.js";
 import { mergedScripts } from "../domain/package-scripts.js";
 import { oldPackagePatchSteps, patchedOldPackage } from "../domain/patch-files.js";
 import { migrateCommandLines } from "../domain/script-migration.js";
-import {
-  importedSpecifiers,
-  migrateModuleSpecifiers,
-  SOURCE_EXTENSIONS,
-} from "../domain/source-migration.js";
+import { SOURCE_EXTENSIONS } from "../domain/source-migration.js";
 import { aliasedPackagesFor } from "../domain/successor-aliases.js";
 import { migrateTsconfig } from "../domain/tsconfig-migration.js";
 import { withUniqueSteps } from "../domain/unique-steps.js";
@@ -35,7 +28,6 @@ import {
 } from "./command-config-kinds.js";
 import {
   type ConfigStep,
-  chain,
   type FileKind,
   jsonConfig,
   type MigrationContext,
@@ -47,7 +39,6 @@ import {
 } from "./config-steps.js";
 import { dotenvData, sourcedDotenv } from "./dotenv-kinds.js";
 import { type NamedImportMaps, NO_NAMED_IMPORT_MAPS } from "./named-import-maps.js";
-import { SourceTooDeepError } from "./ports.js";
 import {
   baseName,
   DENO_CONFIG_FILES,
@@ -69,35 +60,11 @@ import {
   YAML_MANIFEST_FILES,
   YARNRC_FILE_NAME,
 } from "./project-file-names.js";
+import { migrateSource } from "./source-file-migration.js";
 import { composeReadingOf, envFilesOf, outsideVariablesOf, yamlKindOf } from "./yaml-file-reach.js";
 
 const isDependabotConfig = (path: string): boolean =>
   [...DEPENDABOT_FILES].some((file) => path === file || path.endsWith(`/${file}`));
-
-/** A source file, or a manual step for one that nests too deep for the parser. */
-function migrateSource(text: string, path: string, context: MigrationContext): FileMigration {
-  try {
-    return migrateParsedSource(text, path, context);
-  } catch (error) {
-    if (error instanceof SourceTooDeepError) {
-      return unreadableConfig(text, undefined);
-    }
-    throw error;
-  }
-}
-
-/** Module specifiers and `transform` callbacks are migrated; command strings are reported. */
-function migrateParsedSource(text: string, path: string, context: MigrationContext): FileMigration {
-  const strings = context.scanner.scan(text, path);
-  const kept = localPackagesFor(context.manifests, path);
-  const migrated = chain(migrateModuleSpecifiers(text, strings, context.version, kept), (renamed) =>
-    context.rewriter.rewrite(renamed, path),
-  );
-  const imports = importedSpecifiers(text, strings);
-  const undeclared = undeclaredImportSteps(imports, path, context.manifests);
-  const patterns = isJestConfig(baseName(path)) ? jestScriptSteps(text, strings) : [];
-  return withSteps(migrated, [...commandStringSteps(text, strings), ...undeclared, ...patterns]);
-}
 
 /** A Deno import map, in its own file or in a config. */
 const importMapStep =
@@ -161,7 +128,11 @@ const FILE_KINDS: readonly FileKind[] = [
     matches: (path) => baseName(path) === MANIFEST_FILE,
     migrate: jsonConfig((context, path) => [
       (text, read) => migratePackageManifest(text, read, manifestTarget(context, path)),
-      jsonCommandsStep(MANIFEST_COMMAND_PATHS, workspaceScripts(context)),
+      jsonCommandsStep(MANIFEST_COMMAND_PATHS, {
+        workspace: workspaceScripts(context),
+        outsideCallers: (name) => context.sourcedScripts.scriptCallers?.(path, name) ?? [],
+        passesMakeNames: (name) => context.sourcedScripts.passesMakeNames?.(path, name) === true,
+      }),
     ]),
   },
   {

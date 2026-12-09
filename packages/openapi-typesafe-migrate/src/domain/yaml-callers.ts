@@ -82,3 +82,12 @@ export function yamlCallers(
   }
   return callers;
 }
+
+/** The strings of a YAML file, and those that are commands a POSIX shell runs. */
+export function yamlCommandStrings(
+  values: readonly DocumentValue[],
+  reading: YamlCallerReading,
+): { strings: DocumentString[]; commands: DocumentString[] } {
+  const { strings, isCommand } = shellCommands(values, reading);
+  return { strings, commands: strings.filter(isCommand) };
+}

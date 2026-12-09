@@ -20,6 +20,7 @@ import { projectReadContext } from "./makefile-read-context.js";
 import { type NamedImportMaps, namedImportMaps, withNamedImportMaps } from "./named-import-maps.js";
 import { type PlanSource, planSourceOf } from "./plan-sources.js";
 import type { DocumentReaders, ProjectFiles } from "./ports.js";
+import { lazyCommandIndex } from "./project-command-index.js";
 import { MANIFEST_FILE, WORKSPACE_FILE, YARNRC_FILE_NAME } from "./project-file-names.js";
 import { type ProjectSourcedScripts, planSourcedScripts } from "./sourced-scripts.js";
 import { type CiCallers, ciCallersOf } from "./yaml-callers-reach.js";
@@ -211,8 +212,9 @@ async function planReferencedFiles(
   ciCallers: CiCallers,
 ) {
   const reads = projectReadContext(paths, files);
-  const calledMakefiles = await planCalledMakefiles(paths, files, reads);
-  const sourced = await planSourcedScripts(paths, reads, ciCallers);
+  const commandIndex = lazyCommandIndex({ context: reads, readers, ciCallers });
+  const calledMakefiles = await planCalledMakefiles(paths, files, reads, commandIndex);
+  const sourced = await planSourcedScripts(paths, reads, ciCallers, commandIndex);
   const readScript = sourced.readScript ?? noScript;
   const stepFiles = await planStepFiles(reads, readers, readScript, sourced.programs);
   return { calledMakefiles, sourcedScripts: { ...sourced, stepFiles } };

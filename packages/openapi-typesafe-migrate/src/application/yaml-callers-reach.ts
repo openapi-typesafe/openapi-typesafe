@@ -1,9 +1,10 @@
-import type { DocumentValue } from "../domain/config-documents.js";
+import type { DocumentString, DocumentValue } from "../domain/config-documents.js";
 import { yamlDocumentValues } from "../domain/yaml-alias-classes.js";
 import {
   type YamlCaller,
   type YamlCallerReading,
   yamlCallers,
+  yamlCommandStrings,
   yamlSourcedPaths,
 } from "../domain/yaml-callers.js";
 import type { DocumentReaders } from "./ports.js";
@@ -24,7 +25,17 @@ export interface CiCallers {
   readonly sourced: (file: string, text: string) => readonly string[];
   /** The commands of a YAML file that name a segment; undefined where it names it otherwise. */
   readonly callers: (file: string, text: string, segment: string) => YamlCaller[] | undefined;
+  /** The strings of a YAML file, and those that are shell commands; none for one unread. */
+  readonly commandStrings: (file: string, text: string) => YamlCommandStrings;
 }
+
+/** The strings of a YAML file, and its command strings. */
+export interface YamlCommandStrings {
+  readonly strings: readonly DocumentString[];
+  readonly commands: readonly DocumentString[];
+}
+
+const NO_STRINGS: YamlCommandStrings = { strings: [], commands: [] };
 
 /** A YAML file, parsed, with how it is read. */
 interface ParsedFile {
@@ -59,6 +70,10 @@ export function ciCallersOf(reach: YamlReach, readers: DocumentReaders): CiCalle
     callers: (file, text, segment) => {
       const found = parsedOf(file, text);
       return found && yamlCallers(text, found.values, found.reading, segment);
+    },
+    commandStrings: (file, text) => {
+      const found = parsedOf(file, text);
+      return found === undefined ? NO_STRINGS : yamlCommandStrings(found.values, found.reading);
     },
   };
 }

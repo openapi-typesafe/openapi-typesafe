@@ -5,8 +5,7 @@ import {
   NX_WORKSPACE_COMMAND_PATHS,
   SIMPLE_GIT_HOOKS_COMMAND_PATHS,
 } from "../domain/command-paths.js";
-import { migrateJsonCommands } from "../domain/json-command-migration.js";
-import type { PackageScripts } from "../domain/package-scripts.js";
+import { migrateJsonCommands, type ScriptSurroundings } from "../domain/json-command-migration.js";
 import { migratePreCommitHooks } from "../domain/pre-commit-migration.js";
 import { TASKFILE } from "../domain/yaml-environments.js";
 import { migrateYamlCommands, migrateYamlPathCommands } from "../domain/yaml-migration.js";
@@ -37,9 +36,9 @@ import { envFilesOf, outsideVariablesOf } from "./yaml-file-reach.js";
  */
 export const jsonCommandsStep = (
   patterns: readonly CommandPathPattern[],
-  workspace?: PackageScripts,
+  around?: ScriptSurroundings,
 ): ConfigStep =>
-  stringsStep((text, strings) => migrateJsonCommands(text, strings, patterns, workspace));
+  stringsStep((text, strings) => migrateJsonCommands(text, strings, patterns, around));
 
 /** A YAML config whose commands are at the paths of `patterns`. */
 export const yamlPathCommands = (patterns: readonly CommandPathPattern[]): ConfigStep =>

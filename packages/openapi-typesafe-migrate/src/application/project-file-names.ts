@@ -173,3 +173,7 @@ const DOTENV_VARIANT_PREFIX = ".env.";
  */
 export const isDotenvPath = (path: string): boolean =>
   baseName(path) === DOTENV_FILE || baseName(path).startsWith(DOTENV_VARIANT_PREFIX);
+
+/** Whether a path names a Makefile: `Makefile`, `makefile`, `GNUmakefile` or a `.mk` file. */
+export const isMakefilePath = (path: string): boolean =>
+  MAKEFILE_NAMES.has(baseName(path)) || extensionOf(path) === MAKEFILE_EXTENSION;

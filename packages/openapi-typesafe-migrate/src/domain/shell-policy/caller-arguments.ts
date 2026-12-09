@@ -15,6 +15,8 @@ import { FLAG_RENAMES } from "../package-names.js";
 const ASSIGN = "=";
 /** Shell text that expands to something the tool cannot see in the caller's words. */
 const EXPANSION_RE = /[$`]/;
+/** The default field separators of the shell (IFS). */
+const FIELD_SEPARATOR_RE = /[ \t\n]+/;
 
 /** What callers pass on: the old flags in their words, or that the tool cannot see them. */
 export interface PassedFlags {
@@ -36,6 +38,10 @@ export function passedFlags(words: readonly string[]): PassedFlags {
   const isKnown = !words.some((word) => EXPANSION_RE.test(word));
   return { flags: [...new Set(flags)], isKnown };
 }
+
+/** The fields the shell splits words into with the default IFS, as an unquoted `$@` does. */
+export const splitFields = (words: readonly string[]): string[] =>
+  words.flatMap((word) => word.split(FIELD_SEPARATOR_RE)).filter((field) => field !== "");
 
 /**
  * The step at a place whose caller's words reach the generator: none when the words are known

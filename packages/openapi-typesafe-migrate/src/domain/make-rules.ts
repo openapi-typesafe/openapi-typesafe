@@ -84,11 +84,13 @@ export interface MakeTargets {
   /** The targets whose recipe holds the offset, or undefined outside a recipe. */
   readonly recipeTargets: (offset: number) => readonly string[] | undefined;
   /**
-   * The targets that have `target` among their prerequisites, however deep, also those whose
-   * prerequisite list has a reference, which may name it. Their assignments give the values when
-   * make builds `target` for them; it can build it alone too, so each is one more alternative.
+   * The targets that list `target` among their prerequisites, by a literal name or a pattern.
+   * Their assignments give the values when make builds `target` for them, however deep
+   * (make-dependent-values.ts); it can build it alone too, so each is one more alternative.
    */
-  readonly dependents: (target: string) => ReadonlySet<string>;
+  readonly needing: (target: string) => readonly string[];
+  /** The targets whose prerequisite list has a reference, which may name any target. */
+  readonly anyNeeding: () => readonly string[];
 }
 
 /** A rule head or a recipe line of a rule, and the rule's targets. */
@@ -130,70 +132,56 @@ function targetsAt(spans: readonly RuleSpan[], offset: number): readonly string[
 /** The targets of a Makefile, from its rules. */
 export function makeTargets(rules: readonly MakeRule[]): MakeTargets {
   const spans = ruleSpans(rules);
+  let index: PrerequisiteIndex | undefined;
+  const read = (): PrerequisiteIndex => {
+    index ??= prerequisiteIndex(rules);
+    return index;
+  };
   return {
     recipeTargets: (offset) => targetsAt(spans, offset),
-    dependents: dependentsIndex(rules),
+    needing: (target) => needingOf(read(), target),
+    anyNeeding: () => read().anyNeeding,
   };
+}
+
+/** A prerequisite written with a pattern, and the targets of its rule. */
+interface PatternPrerequisite {
+  readonly written: string;
+  readonly targets: readonly string[];
 }
 
 /**
- * The dependents of each target (`MakeTargets.dependents`), from one index of the rules by the
- * prerequisites they list as written, made when a value first asks (ADR-048, seventeenth
- * review): a literal prerequisite is looked up, and only those with a pattern or a reference are
- * matched one by one. Each target's dependents are worked out once.
+ * The rules by the prerequisites they list as written, made when a value first asks (ADR-048,
+ * seventeenth and eighteenth reviews): a literal prerequisite is looked up, a pattern matched,
+ * and a rule whose list has a reference may need any target.
  */
-function dependentsIndex(rules: readonly MakeRule[]): (target: string) => ReadonlySet<string> {
-  let literal: Map<string, string[]> | undefined;
-  const matched: { readonly written: string; readonly targets: readonly string[] }[] = [];
-  const known = new Map<string, ReadonlySet<string>>();
-  const needing = (target: string): readonly string[] => {
-    literal ??= literalIndex(rules, matched);
-    const fromPatterns = matched.filter(
-      ({ written }) => targetMatches(written, target) !== "never",
-    );
-    return [...(literal.get(target) ?? []), ...fromPatterns.flatMap(({ targets }) => targets)];
-  };
-  return (target) => {
-    let found = known.get(target);
-    if (found === undefined) {
-      found = reachedFrom(target, needing);
-      known.set(target, found);
-    }
-    return found;
-  };
+interface PrerequisiteIndex {
+  readonly literal: ReadonlyMap<string, readonly string[]>;
+  readonly patterns: readonly PatternPrerequisite[];
+  readonly anyNeeding: readonly string[];
 }
 
-/** The rules by each literal prerequisite; those with a pattern or a reference go to `matched`. */
-function literalIndex(
-  rules: readonly MakeRule[],
-  matched: { readonly written: string; readonly targets: readonly string[] }[],
-): Map<string, string[]> {
-  const index = new Map<string, string[]>();
-  for (const rule of rules) {
-    for (const written of new Set(rule.prerequisites)) {
-      if (written.includes(REFERENCE) || written.includes(PATTERN)) {
-        matched.push({ written, targets: rule.targets });
+/** The targets that list `target` by a literal or a pattern; a name with a reference, by any. */
+function needingOf({ literal, patterns }: PrerequisiteIndex, target: string): string[] {
+  const fromPatterns = patterns.filter(({ written }) => targetMatches(written, target) !== "never");
+  return [...(literal.get(target) ?? []), ...fromPatterns.flatMap(({ targets }) => targets)];
+}
+
+function prerequisiteIndex(rules: readonly MakeRule[]): PrerequisiteIndex {
+  const literal = new Map<string, string[]>();
+  const patterns: PatternPrerequisite[] = [];
+  const anyNeeding: string[] = [];
+  for (const { prerequisites, targets } of rules) {
+    for (const written of new Set(prerequisites)) {
+      if (written.includes(REFERENCE)) {
+        anyNeeding.push(...targets);
+      } else if (written.includes(PATTERN)) {
+        patterns.push({ written, targets });
       } else {
-        const list = index.get(written) ?? [];
-        list.push(...rule.targets);
-        index.set(written, list);
+        literal.set(written, literal.get(written) ?? []);
+        literal.get(written)?.push(...targets);
       }
     }
   }
-  return index;
-}
-
-/** The targets that need `target`, however deep, each once. */
-function reachedFrom(target: string, needing: (target: string) => readonly string[]) {
-  const found = new Set<string>();
-  const pending = [target];
-  for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
-    for (const next of needing(name)) {
-      if (!found.has(next)) {
-        found.add(next);
-        pending.push(next);
-      }
-    }
-  }
-  return found;
+  return { literal, patterns, anyNeeding: [...new Set(anyNeeding)] };
 }

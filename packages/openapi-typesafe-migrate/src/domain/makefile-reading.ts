@@ -101,6 +101,12 @@ const assignmentWords = (
     ]),
   );
 
+/** The names callers set on make's command line, or that they may set any name. */
+interface CommandLineCall {
+  readonly names: ReadonlySet<string>;
+  readonly isAny: boolean;
+}
+
 /** How make reads a Makefile: its assignments, their values and its rules, and its commands. */
 interface ReadMakefile extends MakeReading {
   readonly commands: readonly ShellCommand[];
@@ -111,16 +117,19 @@ interface ReadMakefile extends MakeReading {
   readonly evaluation: MakeEvaluation;
 }
 
-function makeReading(source: MakefileSource, called: ReadonlySet<string>): ReadMakefile {
+function makeReading(source: MakefileSource, called: CommandLineCall): ReadMakefile {
   const { text } = source;
   const { lines, plain, calls, expanded, evaluated } = allLines(source);
   const { assignments } = lines;
+  const named = called.isAny
+    ? new Set([...called.names, ...assignments.map(({ name }) => name)])
+    : called.names;
   const commands = makefileCommands(text, lines, expansionLevels(expanded));
   const functions = functionCommands(plain);
   const pieces = assignmentPieces(commands, assignments);
   const words = assignmentWords(assignmentPieces([...commands, ...functions], assignments));
   const file = makeFile(lines, source.cycles);
-  const values = makeValues(file, calledState(called));
+  const values = makeValues(file, calledState(named));
   return {
     text,
     lines,
@@ -217,7 +226,8 @@ export function joinedMakefile(
   file: string,
   called: CalledMakefiles,
 ): JoinedMakefile {
-  const reading = makeReading(source, called.commandLineNames(file));
+  const names = called.commandLineNames(file);
+  const reading = makeReading(source, { names, isAny: called.isAnyOnCommandLine === true });
   const readings = assignmentReadings(reading);
   const written = writtenCommands(reading, readings.parts);
   const exported = (name: string, offset: number) => exportedProgram(reading, name, offset);

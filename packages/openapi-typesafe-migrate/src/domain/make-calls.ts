@@ -38,6 +38,12 @@ export interface CalledMakefiles extends IncludedFiles {
   /** The names that recipes of the project set on the command line of a make that reads it. */
   readonly commandLineNames: (path: string) => ReadonlySet<string>;
   /**
+   * Whether a make call outside the Makefiles may set any name on its command line (`make gen
+   * $ARGS`; make-command-line-overrides.ts): every variable the file assigns may then have a
+   * value from there.
+   */
+  readonly isAnyOnCommandLine?: boolean;
+  /**
    * The Makefiles that make runs and that read the file at a project path: the file itself when
    * make runs it, and those that include it, however deep. Empty when no Makefile includes it.
    */

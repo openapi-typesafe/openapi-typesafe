@@ -5,123 +5,53 @@ import {
   placedAssignments,
 } from "./appended-assignments.js";
 import { type CommandReader, memoizedReader } from "./command-readers.js";
-import { commandRoles } from "./command-roles.js";
-import { type FileVariables, runsGenerator, type VariableProgramUse } from "./file-variables.js";
+import type { FileVariables, VariableProgramUse } from "./file-variables.js";
 import { inputAssignments } from "./input-assignments.js";
-import { type WordExpansion, wholeWordExpansion, wordExpansions } from "./parameter-expansions.js";
+import { wholeWordExpansion, wordExpansions } from "./parameter-expansions.js";
 import { expandedName, reachedVariables, type TextReach } from "./reached-variables.js";
 import { argumentAssignments, isArrayAssignment } from "./shell-assignments.js";
-import { lexShell } from "./shell-lexer/shell-lexer.js";
-import { commandStart, type ShellCommand, type ShellWord } from "./shell-word-parts.js";
-import { sourcedUse } from "./sourced-programs.js";
 import {
-  type ProgramDefinition,
-  type VariableProgram,
-  variablePrograms,
-} from "./variable-programs.js";
+  programDefinitions,
+  runsExpression,
+  type VariableDefinition,
+  valueDefinition,
+} from "./shell-value-definitions.js";
+import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
+import { sourcedUse } from "./sourced-programs.js";
+import { definitionsAsWords, type VariableProgram, variablePrograms } from "./variable-programs.js";
 import { isWholeExpression } from "./workflow-expressions.js";
 
-/**
- * A shell variable as a file sets it: its name and its value, read as shell text. An appended
- * value (`G+=" -it"`) sets no program of its own: the variable keeps the one it has. A command
- * appended to a value from outside the text (`G+="npx openapi-typescript"`) runs after whatever
- * that value is, so the run decides the program.
- */
-export interface VariableDefinition {
-  readonly name: string;
-  readonly value: string;
-  readonly isAppended?: boolean;
-  readonly isAfterOutside?: boolean;
-  /** Whether the run may give the name other text (a Docker `ARG` default `--build-arg` sets). */
-  readonly isOpen?: boolean;
-}
+export type { VariableDefinition } from "./shell-value-definitions.js";
 
-/**
- * Whether a command's program is a workflow expression (`${{ vars.GEN || 'npx …' }} a.yaml`):
- * the run puts its value there, so it may be the generator or another program.
- */
-function runsExpression(command: ShellCommand): boolean {
-  const { program } = commandRoles(command);
-  const word = program === undefined ? undefined : command[program];
-  return word !== undefined && isWholeExpression(word.raw);
-}
-
-/** Whether a shell text has an operator between its words (`&&`, `;`, `|`, a line break). */
-const hasOperator = (text: string): boolean =>
-  lexShell({ text, holes: [] }).tokens.some((token) => token.kind === "operator");
-
-/** Whether the first command of a text, which the shell runs when it splits it, is a generator. */
-function runsFirst(commands: readonly ShellCommand[]): boolean {
-  const starts = commands.map(commandStart).filter((start) => start >= 0);
-  const first = commands.find((command) => commandStart(command) === Math.min(...starts));
-  return first !== undefined && runsGenerator(first);
-}
-
-/**
- * Whether a value runs the generator as a program word (`$CMD a.yaml`), or not, or either. The
- * shell only splits the value into words there, so only its first command runs and the operators
- * after it are its literal arguments (`cd . && npx openapi-typescript`), while an `eval` of it
- * runs each of its commands (ADR-048, seventeenth review). Where the two readings differ, the
- * use decides: the run decides, which gives the use a step.
- */
-function valueDefinition(name: string, text: string, commands: readonly ShellCommand[]) {
-  const asCode = commands.some(runsGenerator);
-  const asWords = hasOperator(text) ? runsFirst(commands) : asCode;
-  return asWords === asCode
-    ? ({ name, kind: "command", runsGenerator: asCode } as const)
-    : ({ name, kind: "run-time" } as const);
-}
-
-/**
- * What a text sets a variable to: a reference to one variable, a command, or a value that the
- * run decides, when a program of it is a workflow expression. The literals of the expression
- * are commands of the text too, so they must not make it the generator alone.
- */
-function textDefinition(name: string, text: string, reader: CommandReader): ProgramDefinition {
-  const target = expandedName(text.trim());
-  if (target !== undefined) {
-    return { name, kind: "reference", target };
+/** The values of each name, in order, and joined with a space as one text. */
+function namedValues(definitions: readonly VariableDefinition[]) {
+  // The values of a name are joined once at the end: joining at each one copied the text so far.
+  const parts = new Map<string, string[]>();
+  for (const { name, value } of definitions) {
+    const named = parts.get(name) ?? [];
+    named.push(value);
+    parts.set(name, named);
   }
-  const commands = reader.commands(text);
-  return commands.some(runsExpression)
-    ? { name, kind: "run-time" }
-    : valueDefinition(name, text, commands);
+  return { parts, values: new Map([...parts].map(([name, named]) => [name, named.join(" ")])) };
 }
 
-/**
- * What a value that is one expansion with a word (`GEN="${GEN:-npx openapi-typescript}"`) can
- * set: the word, or the variable's own value. The variable's value before the assignment, and
- * the value of an alternative's unset variable, come from outside the text: another program.
- */
-function expansionDefinitions(
-  name: string,
-  expansion: WordExpansion,
+/** The value a word reads: every value of its name, open where the run may give another. */
+function referenceReader(
+  { parts, values }: ReturnType<typeof namedValues>,
+  open: ReadonlySet<string>,
   reader: CommandReader,
-): ProgramDefinition[] {
-  const word = textDefinition(name, expansion.text, reader);
-  const isOutside = expansion.use === "alternative" || expansion.name === name;
-  const variable: ProgramDefinition = isOutside
-    ? { name, kind: "command", runsGenerator: false }
-    : { name, kind: "reference", target: expansion.name };
-  return [word, variable];
-}
-
-/** A definition as the programs it can set: references to variables, or commands. */
-function programDefinitions(
-  definition: VariableDefinition,
-  reader: CommandReader,
-): ProgramDefinition[] {
-  const { name, value } = definition;
-  if (definition.isAfterOutside === true) {
-    return [{ name, kind: "run-time" }];
-  }
-  if (definition.isAppended === true) {
-    return [{ name, kind: "no-program" }];
-  }
-  const expansion = wholeWordExpansion(value.trim());
-  return expansion === undefined
-    ? [textDefinition(name, value, reader)]
-    : expansionDefinitions(name, expansion, reader);
+): FileVariables["referenceAt"] {
+  return (word) => {
+    // A word that expands no variable has no name, so no definition (not even of "") matches it.
+    const name = expandedName(word.raw);
+    const value = name === undefined ? undefined : values.get(name);
+    if (name === undefined || value === undefined) {
+      return undefined;
+    }
+    const alternatives = parts.get(name) ?? [value];
+    const reference = { written: word.raw, value, alternatives, reader };
+    return open.has(name) ? { ...reference, isOpen: true } : reference;
+  };
 }
 
 /**
@@ -134,37 +64,22 @@ export function shellVariables(
   definitions: readonly VariableDefinition[],
   reader: CommandReader,
 ): FileVariables {
-  // The values of a name are joined once at the end: joining at each one copied the text so far.
-  const parts = new Map<string, string[]>();
-  for (const { name, value } of definitions) {
-    const named = parts.get(name) ?? [];
-    named.push(value);
-    parts.set(name, named);
-  }
-  const values = new Map([...parts].map(([name, named]) => [name, named.join(" ")]));
   const open = new Set(definitions.filter(({ isOpen }) => isOpen === true).map(({ name }) => name));
   const single = singleValues(definitions.filter(({ name }) => !open.has(name)));
-  const programs = variablePrograms(
-    definitions.flatMap((definition) => programDefinitions(definition, reader)),
-  );
+  const read = definitions.flatMap((definition) => programDefinitions(definition, reader));
+  const programs = variablePrograms(read);
+  const asWords = variablePrograms(definitionsAsWords(read));
   // A word that expands no variable has no name, so no definition (not even of "") matches it.
   const nameAt = (word: ShellWord): string | undefined => expandedName(word.raw);
   return {
     programAt: (program) => {
       const name = nameAt(program);
       const found = name === undefined ? undefined : programs.get(name);
-      return found === undefined ? undefined : { written: program.raw, program: found };
+      return found === undefined
+        ? undefined
+        : withWords({ written: program.raw, program: found }, asWords.get(name ?? ""));
     },
-    referenceAt: (word) => {
-      const name = nameAt(word);
-      const value = name === undefined ? undefined : values.get(name);
-      if (value === undefined) {
-        return undefined;
-      }
-      const alternatives = parts.get(name ?? "") ?? [value];
-      const reference = { written: word.raw, value, alternatives, reader };
-      return name !== undefined && open.has(name) ? { ...reference, isOpen: true } : reference;
-    },
+    referenceAt: referenceReader(namedValues(definitions), open, reader),
     singleValueAt: (word) => {
       const name = nameAt(word);
       return name === undefined ? undefined : single.get(name);
@@ -194,6 +109,12 @@ function singleValues(definitions: readonly VariableDefinition[]): Map<string, s
   return new Map(plain.map(({ name, value }) => [name, value]));
 }
 
+/** A use with what it runs as words, kept only where that differs from what it runs as code. */
+function withWords(use: VariableProgramUse, asWords: VariableProgram | undefined) {
+  const { asWords: _known, ...rest } = use;
+  return asWords === undefined || asWords === use.program ? rest : { ...rest, asWords };
+}
+
 /** What two answers for one program word say together: one program, or not only the generator. */
 function combinedUse(
   left: VariableProgramUse | undefined,
@@ -202,7 +123,9 @@ function combinedUse(
   if (left === undefined || right === undefined) {
     return left ?? right;
   }
-  return left.program === right.program ? left : { ...left, program: "generator-or-other" };
+  const program = joinedProgram(left.program, right.program);
+  const words = joinedProgram(left.asWords ?? left.program, right.asWords ?? right.program);
+  return withWords({ ...left, program }, words);
 }
 
 /**
@@ -280,7 +203,8 @@ function wordProgram(text: string, reader: CommandReader): VariableProgram {
     return "generator-or-other";
   }
   const definition = valueDefinition("", text, commands);
-  if (definition.kind === "run-time") {
+  // A word whose two readings differ may be read either way at the uses this reaches.
+  if (definition.kind !== "command" || definition.runsGeneratorAsWords !== undefined) {
     return "generator-or-other";
   }
   return definition.runsGenerator ? "generator" : "other";

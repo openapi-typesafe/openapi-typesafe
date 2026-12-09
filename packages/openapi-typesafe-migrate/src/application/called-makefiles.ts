@@ -18,7 +18,8 @@ import {
   readRound,
 } from "./makefile-read-context.js";
 import type { ProjectFiles } from "./ports.js";
-import { baseName, extensionOf, MAKEFILE_EXTENSION, MAKEFILE_NAMES } from "./project-file-names.js";
+import type { ProjectCommandIndex } from "./project-command-index.js";
+import { baseName, isMakefilePath, MAKEFILE_NAMES } from "./project-file-names.js";
 
 /**
  * What the Makefiles of a project give one another: the text of each file a Makefile includes
@@ -44,9 +45,7 @@ export interface ProjectMakefiles extends CalledMakefiles {
   readonly unreadIncludes: ReadonlySet<string>;
 }
 
-/** Whether a path names a Makefile: `Makefile`, `makefile`, `GNUmakefile` or a `.mk` file. */
-export const isMakefilePath = (path: string): boolean =>
-  MAKEFILE_NAMES.has(baseName(path)) || extensionOf(path) === MAKEFILE_EXTENSION;
+export { isMakefilePath };
 
 /** The files make reads with the Makefile at `path`, and whether it includes unread files. */
 interface MakefileReach {
@@ -242,6 +241,7 @@ export async function planCalledMakefiles(
   paths: readonly string[],
   files: ProjectFiles,
   context: ReadContext = projectReadContext(paths, files),
+  commandIndex?: () => Promise<ProjectCommandIndex>,
 ): Promise<ProjectMakefiles> {
   // Every listed Makefile is read anyway; reading them all first lets the first round of each
   // Makefile find a chain of included Makefiles whole, not one file a round (square work).
@@ -251,7 +251,7 @@ export async function planCalledMakefiles(
   }
   const { reached, ignored, included, unreadIncludes } = await readMakefiles(paths, context);
   const readers = readersByFile(reached, included);
-  const outside = await outsideCommandLineNames(reached.size > 0, context);
+  const outside = await outsideCommandLineNames(reached.size > 0, commandIndex);
   const joinedSource = laterJoinedSources(context);
   const callNames = commandLineNamesByFile(
     [...reached.keys()].flatMap((path) => sourceEntry(path, joinedSource)),
@@ -259,7 +259,8 @@ export async function planCalledMakefiles(
   );
   return {
     replacedNames: replacedNamesOf(joinedSource),
-    commandLineNames: (path) => withOutside(callNames.get(path), outside),
+    commandLineNames: (path) => withOutside(callNames.get(path), outside.names),
+    isAnyOnCommandLine: outside.isAny,
     includedText: (path) => context.texts.get(path),
     folderEntries: (folder) => context.folders.get(folder),
     isListed: (one) => context.project.has(one),
