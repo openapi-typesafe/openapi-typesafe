@@ -112,10 +112,13 @@ async function unreadFilePlan(
   target: ProjectTarget,
 ): Promise<FilePlan> {
   const read = await dependencies.files.read(path);
-  const runs = target.imageRuns.get(path) ?? [];
-  const isRun = target.shellRunFiles.partRuns.has(path);
+  const runs = target.runCallerSteps.get(path) ?? [];
+  const { partRuns, isAnyFileRun } = target.shellRunFiles;
+  const isRun = isAnyFileRun || partRuns.has(path);
   const manualSteps =
-    read.kind === "skipped" ? [] : [...unreadFileSteps(path, read.text, isRun), ...runs];
+    read.kind === "skipped"
+      ? []
+      : [...unreadFileSteps(path, read.text, dependencies.readers, isRun), ...runs];
   if (manualSteps.length === 0) {
     return { kind: "not-migrated" };
   }
@@ -152,7 +155,7 @@ async function planFile(
   if (migrate === undefined) {
     return unreadFilePlan(path, dependencies, target);
   }
-  const runs = target.imageRuns.get(path) ?? [];
+  const runs = target.runCallerSteps.get(path) ?? [];
   const read = await dependencies.files.read(path);
   if (read.kind === "skipped") {
     return read;
@@ -169,7 +172,12 @@ async function planFile(
   if (attempt.kind === "skipped") {
     return attempt;
   }
-  const migration = withLeftNameStep(path, attempt.migration, shellTextKindOf(path, named));
+  const migration = withLeftNameStep(
+    path,
+    attempt.migration,
+    shellTextKindOf(path, named),
+    readers,
+  );
   const isChanged = migration.text !== read.text;
   const { changes } = migration;
   const manualSteps = [...migration.manualSteps, ...runs];

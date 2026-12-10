@@ -6,7 +6,7 @@
  * command's line in the file is its line in the text, counted from where the text starts.
  */
 
-import { automaticVariableReader } from "./make-automatic-variables.js";
+import { automaticVariableReader, inlineRecipes } from "./make-automatic-variables.js";
 
 /** A shell text of a file: where it starts in the file, and the text. */
 export interface CommandText {
@@ -86,7 +86,11 @@ export function makefileRecipeTexts(text: string): CommandText[] {
     (line) => line.replace(LINE_PREFIX_RE, "").replace(MAKE_VARIABLE_RE, MAKE),
   );
   const read = automaticVariableReader(text);
-  return found.map((recipe) => ({ offset: recipe.offset, text: read(recipe.offset, recipe.text) }));
+  const recipes = [...found, ...inlineRecipes(text)].sort((a, b) => a.offset - b.offset);
+  return recipes.map((recipe) => ({
+    offset: recipe.offset,
+    text: read(recipe.offset, recipe.text),
+  }));
 }
 
 /** The start of a `$(shell …)` call, with either kind of parenthesis. */

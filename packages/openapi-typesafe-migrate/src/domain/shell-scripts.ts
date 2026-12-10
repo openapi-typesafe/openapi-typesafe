@@ -17,14 +17,20 @@ const PATH_SEPARATOR = "/";
 const SHORT_CLUSTER_RE = /^[-+][A-Za-z]+$/;
 /** The options that take the next word as their value: `-o pipefail`, bash's `-O extglob`. */
 const VALUE_OPTION_LETTERS_RE = /[oO]/g;
+/** bash's long options that take the next word as their value (round 24): not a script file. */
+const LONG_VALUE_OPTIONS: ReadonlySet<string> = new Set(["--rcfile", "--init-file"]);
 
 /**
  * How many words a shell's (or `set`'s) option takes, itself included (round 23): each `o` or
  * `O` in a cluster takes the next word, so `-eo pipefail` is two words and `-oo a b` three. The
  * one reader of shell options for every caller (shells, `set`, the files a shell runs).
  */
-export const shellOptionWidth = (word: string): number =>
-  SHORT_CLUSTER_RE.test(word) ? 1 + (word.match(VALUE_OPTION_LETTERS_RE)?.length ?? 0) : 1;
+export const shellOptionWidth = (word: string): number => {
+  if (LONG_VALUE_OPTIONS.has(word)) {
+    return 2;
+  }
+  return SHORT_CLUSTER_RE.test(word) ? 1 + (word.match(VALUE_OPTION_LETTERS_RE)?.length ?? 0) : 1;
+};
 
 const isShellOption = (word: string): boolean =>
   OPTION_PREFIXES.some((prefix) => word.startsWith(prefix));

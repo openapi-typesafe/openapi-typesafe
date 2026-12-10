@@ -1,6 +1,7 @@
 import type { CommandMigration } from "./command-migration.js";
 import { ignoredSourceStep } from "./ignored-sources.js";
 import { type CalledMakefiles, NO_CALLED_MAKEFILES } from "./make-calls.js";
+import { headerNameFindings } from "./make-header-names.js";
 import { withIncludedFiles } from "./make-includes.js";
 import { type JoinedMakefile, joinedMakefile, placeFindings } from "./makefile-reading.js";
 import { agreedMigration, type MakefileRead } from "./makefile-reads.js";
@@ -124,8 +125,12 @@ export function makefileMigrator(called: CalledMakefiles): MakefileMigrator {
   return {
     migrate: (text, file) => {
       const lineOf = lineLocator(text);
-      const reads = readsOfFile(text, file, { called, joinedOf, lineOf });
-      const migration = agreedMigration(text, reads, (offset) => `${file}:${lineOf(offset)}`);
+      const locate = (offset: number) => `${file}:${lineOf(offset)}`;
+      const reads = readsOfFile(text, file, { called, joinedOf, lineOf }).map((read) => ({
+        ...read,
+        findings: headerNameFindings(text, read.findings, locate),
+      }));
+      const migration = agreedMigration(text, reads, locate);
       const steps = [
         ...ignoredSteps(file, called),
         ...outsideValueSteps(file, migration.manualSteps, { called, joinedOf }),

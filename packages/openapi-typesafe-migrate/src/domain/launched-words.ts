@@ -29,7 +29,7 @@ const ASSIGNMENT_RE = /^[A-Za-z_]\w*=/;
 /** The launchers that run the command after them as it is, a package manager too. */
 const PASS_THROUGH_NAMES: ReadonlySet<string> = new Set([
   ...["corepack", "npx", "pnpx", "bunx", "env", "cross-env", "time", "nice", "nohup", "exec"],
-  ...["command", "builtin", "timeout", "sudo", "dotenv", "dotenvx run", "doppler run"],
+  ...["command", "builtin", "timeout", "sudo", "dotenv", "dotenvx run", "doppler run", "stdbuf"],
   ...["npm exec", "npm x", "pnpm exec", "pnpm dlx", "yarn dlx", "yarn exec", "bun x", "xargs"],
 ]);
 /** The options of launchers that run the command in another folder, in any written form. */

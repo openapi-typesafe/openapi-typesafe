@@ -1,141 +1,134 @@
+import type { TreeNode } from "../domain/config-documents.js";
 import { GENERATOR_COMMAND } from "../domain/package-names.js";
+import { InlineLists, type ListItem } from "./inline-lists.js";
+import type { DocumentReaders } from "./ports.js";
 
 /**
- * Commands written as lists of strings in data files (round 23): a `fly.toml` process
+ * Commands written as lists of strings in data files (rounds 23 and 24): a `fly.toml` process
  * `["npx", "openapi-typescript", "a.yaml"]`, a pm2 `args` list, a JSON `cmd: [...]`, a YAML
- * block list. The items of one list are the words of one command when the old name is an item
- * after a launcher (`npx`, `pnpm dlx`, options between), or the first item with an argument of
- * the generator after it (an option, an API description, a URL). Each list is read by one scan
- * of the text, across lines, so a file costs its length.
+ * flow or block list, nested lists. The items of one list are the words of one command when the
+ * old name is an item after a launcher (`npx`, `yarn`, `pnpm exec`, `npm exec --`, `node` with a
+ * path; options between), or the first item, run by its path or with an option after it. A
+ * list of names (`["openapi-typescript", "openapi-fetch"]`) or a name and a file is data.
+ * JSON (with comments) and YAML are read by the project's parsers, so comments, nesting and
+ * escapes are theirs; TOML, JSON5 and a file the parser rejects are scanned (inline-lists.ts).
  */
 
-/** One string item of a list, and the 1-based line it is on. */
-interface ListItem {
-  readonly value: string;
-  readonly line: number;
-}
-
 /** The launchers that run a package by its name, as list items. */
-const LAUNCHERS: ReadonlySet<string> = new Set(["npx", "bunx", "pnpx", "dlx", "exec", "x"]);
+const LAUNCHERS: ReadonlySet<string> = new Set([
+  ...["npx", "bunx", "pnpx", "dlx", "exec", "x"],
+  ...["yarn", "pnpm"],
+]);
+/** `node` runs a file: the old name is run by it only as a path (`node_modules/.bin/…`). */
+const PATH_LAUNCHERS: ReadonlySet<string> = new Set(["node"]);
 const OPTION = "-";
 const PATH_SEPARATOR = "/";
-/** An argument the generator takes: an option, an API description file, a URL. */
-const GENERATOR_ARGUMENT_RE = /^-|\.(?:ya?ml|json)$|^https?:\/\//;
-const QUOTES: ReadonlySet<string> = new Set(['"', "'"]);
-const BLANK_RE = /\s/;
-const LIST_OPEN = "[";
-const LIST_CLOSE = "]";
-const SEPARATOR = ",";
-const ESCAPE = "\\";
 const NEWLINE = "\n";
-/** The characters that end a plain scalar of a flow list. */
-const PLAIN_END: ReadonlySet<string> = new Set([SEPARATOR, LIST_CLOSE, LIST_OPEN, NEWLINE]);
+const JSON_FILE_RE = /\.jsonc?$/i;
+const YAML_FILE_RE = /\.ya?ml$/i;
 /** A YAML block list item: `- npx` or `- "npx"`, with its indent and its text. */
 const BLOCK_ITEM_RE = /^([ \t]*)-[ \t]+(\S.*)$/;
+const QUOTES: ReadonlySet<string> = new Set(['"', "'"]);
 
 /** The base name of an item that names a program by its path. */
 const baseName = (value: string): string => value.split(PATH_SEPARATOR).at(-1) ?? "";
+const isPath = (value: string): boolean => value.includes(PATH_SEPARATOR);
 
-/** Whether the item at `index` starts the command of the old generator (above). */
-function isCommandAt(items: readonly ListItem[], index: number): boolean {
-  if (baseName(items[index]?.value ?? "") !== GENERATOR_COMMAND) {
-    return false;
-  }
+/** The launcher before the item at `index`, past the options between them. */
+function launcherBefore(items: readonly ListItem[], index: number): string | undefined {
   let before = index - 1;
   while (before >= 0 && items[before]?.value.startsWith(OPTION) === true) {
     before -= 1;
   }
-  const launcher = items[before]?.value;
-  if (launcher !== undefined && LAUNCHERS.has(baseName(launcher))) {
+  return items[before]?.value;
+}
+
+/** Whether the item at `index` starts the command of the old generator (above). */
+function isCommandAt(items: readonly ListItem[], index: number): boolean {
+  const value = items[index]?.value ?? "";
+  if (baseName(value) !== GENERATOR_COMMAND) {
+    return false;
+  }
+  const launcher = baseName(launcherBefore(items, index) ?? "");
+  if (LAUNCHERS.has(launcher) || (PATH_LAUNCHERS.has(launcher) && isPath(value))) {
     return true;
   }
-  return index === 0 && GENERATOR_ARGUMENT_RE.test(items[1]?.value ?? "");
+  const hasOption = items.slice(index + 1).some((item) => item.value.startsWith(OPTION));
+  return index === 0 && (isPath(value) || hasOption);
 }
 
 /** The first line of a list whose items form a command of the old generator, or undefined. */
 const commandLineOf = (items: readonly ListItem[]): number | undefined =>
   items.find((_, index) => isCommandAt(items, index))?.line;
 
-/** A scan of the inline lists of a text: `[` string `,` string … `]`, across lines. */
-class InlineLists {
-  private at = 0;
-  private line = 1;
-  private readonly text: string;
-
-  constructor(text: string) {
-    this.text = text;
+/** The 1-based line of each offset of a text, by a search of its line starts. */
+function lineFinder(text: string): (offset: number) => number {
+  const starts = [0];
+  for (let at = text.indexOf(NEWLINE); at !== -1; at = text.indexOf(NEWLINE, at + 1)) {
+    starts.push(at + 1);
   }
-
-  /** The first line of an inline list that holds a command of the old generator. */
-  firstCommandLine(): number | undefined {
-    for (; this.at < this.text.length; this.step()) {
-      if (this.text[this.at] === LIST_OPEN) {
-        this.step();
-        const found = commandLineOf(this.items());
-        if (found !== undefined) {
-          return found;
-        }
-      }
+  return (offset) => {
+    let low = 0;
+    let high = starts.length - 1;
+    while (low < high) {
+      const middle = Math.ceil((low + high) / 2);
+      [low, high] = (starts[middle] ?? 0) <= offset ? [middle, high] : [low, middle - 1];
     }
-    return undefined;
-  }
+    return low + 1;
+  };
+}
 
-  /** Moves one character on, counting lines. */
-  private step(): void {
-    this.line += this.text[this.at] === NEWLINE ? 1 : 0;
-    this.at += 1;
-  }
+/** A node of a parsed document, with the launcher a sibling entry names for a list. */
+interface PlacedNode {
+  readonly node: TreeNode;
+  readonly launcher?: ListItem | undefined;
+}
 
-  private skipBlanks(): void {
-    while (this.at < this.text.length && BLANK_RE.test(this.text[this.at] as string)) {
-      this.step();
+/**
+ * The launcher that a map's scalar entry names (`"script": "npx"`): a list beside it is the
+ * rest of its command (a pm2 app's `args`), as the round 23 scan read it across the keys.
+ */
+function siblingLauncher(node: Extract<TreeNode, { kind: "map" }>, lineOf: LineOf) {
+  const entry = node.entries.find(
+    ({ value }) => value.kind === "scalar" && LAUNCHERS.has(baseName(value.value)),
+  );
+  const value = entry?.value;
+  return value?.kind === "scalar" ? { value: value.value, line: lineOf(value.start) } : undefined;
+}
+
+type LineOf = (offset: number) => number;
+
+/** The items of a list as words, the sibling launcher first when there is one. */
+function listItems(placed: PlacedNode, lineOf: LineOf): ListItem[] {
+  const { node, launcher } = placed;
+  const items =
+    node.kind === "list"
+      ? node.items.map((item) =>
+          item.kind === "scalar"
+            ? { value: item.value, line: lineOf(item.start) }
+            : { value: "", line: 0 },
+        )
+      : [];
+  return launcher === undefined ? items : [launcher, ...items];
+}
+
+/** The first line of a list of the parsed documents that holds a command, or undefined. */
+function treeCommandLine(documents: readonly TreeNode[], text: string): number | undefined {
+  const lineOf = lineFinder(text);
+  const found: number[] = [];
+  const stack: PlacedNode[] = documents.map((node) => ({ node }));
+  for (let placed = stack.pop(); placed !== undefined; placed = stack.pop()) {
+    const { node } = placed;
+    if (node.kind === "map") {
+      const launcher = siblingLauncher(node, lineOf);
+      stack.push(...node.entries.map((entry) => ({ node: entry.value, launcher })));
+    } else if (node.kind === "list") {
+      stack.push(...node.items.map((item) => ({ node: item })));
+      const line = commandLineOf(listItems(placed, lineOf));
+      found.push(...(line === undefined ? [] : [line]));
     }
   }
-
-  /** The string items of the list opened right before; none when it holds anything else. */
-  private items(): ListItem[] {
-    const items: ListItem[] = [];
-    for (;;) {
-      this.skipBlanks();
-      const quote = this.text[this.at] ?? "";
-      if (quote === LIST_CLOSE) {
-        return items;
-      }
-      const line = this.line;
-      const value = QUOTES.has(quote) ? this.quoted(quote) : this.plain();
-      if (value === "") {
-        return [];
-      }
-      items.push({ line, value });
-      this.skipBlanks();
-      if (this.text[this.at] !== SEPARATOR) {
-        return this.text[this.at] === LIST_CLOSE ? items : [];
-      }
-      this.step();
-    }
-  }
-
-  /** A YAML plain scalar of a flow list (`[npx, openapi-typescript]`), up to `,` `]` or `\n`. */
-  private plain(): string {
-    const start = this.at;
-    while (this.at < this.text.length && !PLAIN_END.has(this.text[this.at] as string)) {
-      this.step();
-    }
-    return this.text.slice(start, this.at).trim();
-  }
-
-  /** The string that opens at the current quote; the scan ends after its closing quote. */
-  private quoted(quote: string): string {
-    this.step();
-    const start = this.at;
-    while (this.at < this.text.length && this.text[this.at] !== quote) {
-      this.at += this.text[this.at] === ESCAPE ? 1 : 0;
-      this.step();
-    }
-    const value = this.text.slice(start, this.at);
-    this.step();
-    return value;
-  }
+  return found.length === 0 ? undefined : Math.min(...found);
 }
 
 /** A scalar without the quotes around it. */
@@ -166,16 +159,34 @@ function blockCommandLine(lines: readonly string[]): number | undefined {
   return undefined;
 }
 
-/**
- * The first line of a text where a list of strings holds a command of the old generator, or
- * undefined (above).
- */
-export function commandArrayLine(text: string): number | undefined {
-  if (!text.includes(GENERATOR_COMMAND)) {
-    return undefined;
-  }
-  const inline = new InlineLists(text).firstCommandLine();
+/** The first line of a text no parser reads where a list holds a command (inline-lists.ts). */
+function scannedCommandLine(text: string): number | undefined {
+  const inline = new InlineLists(text).firstLine(commandLineOf);
   const block = blockCommandLine(text.split(NEWLINE));
   const found = [inline, block].filter((line): line is number => line !== undefined);
   return found.length === 0 ? undefined : Math.min(...found);
+}
+
+/** The parser of the project for a file, by its extension; none for TOML, JSON5 and others. */
+function readerOf(path: string, readers: DocumentReaders) {
+  if (JSON_FILE_RE.test(path)) {
+    return readers.json;
+  }
+  return YAML_FILE_RE.test(path) ? readers.yaml : undefined;
+}
+
+/**
+ * The first line of a text where a list of strings holds a command of the old generator, or
+ * undefined (above). `path` chooses the parser.
+ */
+export function commandArrayLine(
+  path: string,
+  text: string,
+  readers: DocumentReaders,
+): number | undefined {
+  if (!text.includes(GENERATOR_COMMAND)) {
+    return undefined;
+  }
+  const read = readerOf(path, readers)?.read(text);
+  return read?.kind === "read" ? treeCommandLine(read.documents, text) : scannedCommandLine(text);
 }

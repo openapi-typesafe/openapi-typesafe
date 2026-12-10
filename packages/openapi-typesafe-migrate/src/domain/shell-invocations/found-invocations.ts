@@ -15,6 +15,7 @@ import {
   liveKeys,
 } from "./data-flow.js";
 import { type DataUses, emptyUses, unsafeKeys, unsafeVariables } from "./data-safety.js";
+import type { EnvBlocks } from "./env-file-writes.js";
 import { heldCommands } from "./held-commands.js";
 import type { ScriptSink } from "./nested-scripts.js";
 import type { Written } from "./producer-texts.js";
@@ -87,15 +88,6 @@ export interface FilledHole extends ScriptSpan {
   readonly variable?: string | undefined;
 }
 
-/** The variable an expansion is: `$x`, `${x}`, and the elements of an array (`${a[*]}`). */
-const VARIABLE_RE = /^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)(?:\[[^\]]*\])?\})$/;
-
-/** The variable an expansion's text reads, if it is one. */
-export function expandedVariable(text: string): string | undefined {
-  const match = VARIABLE_RE.exec(text);
-  return match?.[1] ?? match?.[2];
-}
-
 /**
  * Whether the script of each hole runs: an eval's or `sh -c`'s, or a variable's value where an
  * eval or `sh -c` expands that variable, through other variables too (`y=$x; eval "$y"`).
@@ -157,10 +149,7 @@ export interface Reading {
   readonly scope?: CommandScope | undefined;
   /** Whether the commands read run after `&&` or `||` in their scope, so they may not run. */
   readonly isGuarded?: boolean | undefined;
-  /**
-   * Whether `set -e` is on where the commands are read, so a list that ends with `false` ends
-   * the shell (reading-scopes.ts).
-   */
+  /** Whether `set -e` is on there: a list that ends with `false` ends the shell. */
   readonly isErrexit?: boolean | undefined;
   /** Whether the commands read are a part of a pipeline, which bash runs in a subshell. */
   readonly isSubshell?: boolean | undefined;
@@ -169,6 +158,8 @@ export interface Reading {
    * that a later expansion may run, but that runs nothing where it is written.
    */
   readonly isWordText?: boolean | undefined;
+  /** The GitHub Actions environment file the commands' output goes to (env-file-readings.ts). */
+  readonly envFile?: string | undefined;
 }
 
 /** What a reading finds so far; the readers of unread text add to it too. */
@@ -193,6 +184,8 @@ export interface Found {
   readonly scope: CommandScope;
   readonly loopVariables: LoopVariable[];
   readonly holeScopes: HoleScope[];
+  /** The multiline values being written to each environment file (env-file-writes.ts). */
+  readonly envBlocks: EnvBlocks;
 }
 
 /** Nothing found yet, in a text where `echo` reads escapes when `isXpgEcho`. */
@@ -215,6 +208,7 @@ export const emptyFound = (
   scope: { kind: "script" },
   loopVariables: [],
   holeScopes: [],
+  envBlocks: new Map(),
 });
 
 /** The variables and keys that may hold code that runs: evaluated, or not proven safe. */

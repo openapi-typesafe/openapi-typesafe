@@ -70,7 +70,7 @@ describe("migrateProject and array commands in data files in round 23", () => {
       "tools/run.json",
       '{\n  "cmd": [\n    "npx",\n    "openapi-typescript",\n    "a.yaml"\n  ]\n}',
     ],
-    ["tools/run.json", '{\n  "cmd": [\n    "openapi-typescript",\n    "a.yaml"\n  ]\n}'],
+    ["tools/run.json", '{\n  "cmd": [\n    "openapi-typescript",\n    "a.yaml",\n    "-o"\n  ]\n}'],
     ["tools/run.yaml", "cmd:\n  - npx\n  - openapi-typescript\n  - a.yaml\n"],
     ["tools/run.yaml", "cmd: [npx, openapi-typescript, a.yaml]\n"],
   ])("migrateProject keeps the step of an array command in %s", async (file, text) => {

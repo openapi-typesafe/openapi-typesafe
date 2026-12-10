@@ -82,6 +82,96 @@ function runSitesOf(path: string, index: SegmentIndex, files: RunSiteFiles) {
   return sites;
 }
 
+/** The files the function sites are read from. */
+interface FunctionSiteFiles {
+  readonly index: SegmentIndex;
+  readonly texts: ReadonlyMap<string, string>;
+}
+
+/**
+ * The places that call the function `name` of the file at `path`: in the files that name the
+ * file (they source it). A call in the body of another function that passes on all its words
+ * (`f1() { f2 "$@"; }`) is read through that function's callers in turn, in its own file and
+ * the files that source it, each function once (round 24): the step then names the line that
+ * writes the flag (`f0 -it`), not a body whose callers the tool would call unseen. A forwarding
+ * call whose function has no seen caller stays a site that passes words the tool does not see.
+ */
+function functionSitesOf(path: string, name: string, files: FunctionSiteFiles): CallerSite[] {
+  const nodes = functionCallNodes(path, name, files);
+  const yields = yieldingNodes(nodes);
+  return [...nodes.values()].flatMap(({ direct, forwards }) => [
+    ...direct,
+    ...forwards.filter(({ to }) => !yields.has(to)).map(({ site }) => site),
+  ]);
+}
+
+/** A call of a function by a forwarding body, and the key of that body's function. */
+interface Forward {
+  readonly site: CallerSite;
+  readonly to: string;
+}
+
+/** The calls of one function of one file: the sites that write words, and the forwards. */
+interface CallNode {
+  readonly direct: CallerSite[];
+  readonly forwards: Forward[];
+}
+
+const nodeKey = (file: string, name: string): string => `${file}\u0000${name}`;
+
+/** The calls of each function reached from `name` of `path` through forwarding bodies. */
+function functionCallNodes(path: string, name: string, files: FunctionSiteFiles) {
+  const nodes = new Map<string, CallNode>();
+  const pending: [string, string, boolean][] = [[path, name, false]];
+  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
+    const [file, called, isOwnFile] = next;
+    const key = nodeKey(file, called);
+    if (nodes.has(key)) {
+      continue;
+    }
+    const node: CallNode = { direct: [], forwards: [] };
+    nodes.set(key, node);
+    const namingFiles = files.index.namingFiles(lastSegment(file)).filter((one) => one !== file);
+    const sites = (isOwnFile ? [file, ...namingFiles] : namingFiles).flatMap((caller) =>
+      callerSitesIn(files.texts.get(caller) ?? "", caller, called).map((site) => ({
+        caller,
+        site,
+      })),
+    );
+    for (const { caller, site } of sites) {
+      const { forwardedBy } = site;
+      if (forwardedBy === undefined || forwardedBy === called) {
+        node.direct.push(site);
+      } else {
+        node.forwards.push({ site, to: nodeKey(caller, forwardedBy) });
+        pending.push([caller, forwardedBy, true]);
+      }
+    }
+  }
+  return nodes;
+}
+
+/** The keys of the nodes from which a node with a written site is reached. */
+function yieldingNodes(nodes: ReadonlyMap<string, CallNode>): Set<string> {
+  const reachedFrom = new Map<string, string[]>();
+  for (const [key, { forwards }] of nodes) {
+    for (const { to } of forwards) {
+      const known = reachedFrom.get(to) ?? [];
+      reachedFrom.set(to, known);
+      known.push(key);
+    }
+  }
+  const yields = new Set([...nodes].filter(([, node]) => node.direct.length > 0).map(([k]) => k));
+  const pending = [...yields];
+  for (let key = pending.pop(); key !== undefined; key = pending.pop()) {
+    for (const from of (reachedFrom.get(key) ?? []).filter((one) => !yields.has(one))) {
+      yields.add(from);
+      pending.push(from);
+    }
+  }
+  return yields;
+}
+
 /** The sites of the scripts that name the generator and read a parameter (above). */
 export async function scriptCallerSites(
   scripts: readonly string[],
@@ -105,11 +195,7 @@ export async function scriptCallerSites(
       runs.set(path, known);
       return known;
     },
-    ofFunction: (name) =>
-      index
-        .namingFiles(lastSegment(path))
-        .filter((file) => file !== path)
-        .flatMap((file) => callerSitesIn(files.texts.get(file) ?? "", file, name)),
+    ofFunction: (name) => functionSitesOf(path, name, { index, texts: files.texts }),
   });
   return (path) => (isReader(path) ? sitesOf(path) : NO_SITES);
 }

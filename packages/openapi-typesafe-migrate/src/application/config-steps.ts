@@ -5,6 +5,7 @@ import {
   type DocumentValue,
   documentStrings,
   unreadableConfig,
+  unreadableStep,
 } from "../domain/config-documents.js";
 import type { ManifestDeclarations } from "../domain/declared-packages.js";
 import type { MakefileMigrator } from "../domain/makefile-migration.js";
@@ -16,11 +17,13 @@ import {
 } from "../domain/migration-findings.js";
 import { mayNameGenerator } from "../domain/package-names.js";
 import type { SuccessorAliases } from "../domain/successor-aliases.js";
+import { mayRunFile } from "../domain/text-run-files.js";
 import { yamlDocumentValues } from "../domain/yaml-alias-classes.js";
 import type { YamlCommandFile } from "../domain/yaml-environments.js";
 import { usesVariable } from "../domain/yaml-generator-variables.js";
 import type { ApiDescriptionParts } from "./api-description-parts.js";
 import type { CallbackRewriter, DocumentReaders, SourceStringScanner } from "./ports.js";
+import { isCiConfigFile } from "./project-file-names.js";
 import type { ProjectSourcedScripts } from "./sourced-scripts.js";
 import type { YamlReach } from "./yaml-file-reach.js";
 
@@ -153,3 +156,22 @@ export const whenNamed =
     context.linkedFiles.has(path)
       ? migrate(text, path, context)
       : unchanged(text);
+
+/**
+ * A CI file's migration (`whenNamed`), where a CI file that names no original package but may
+ * hand a file to a shell (`cat ci/a.txt ci/b.txt | sh`) and cannot be read gets the step for an
+ * unreadable config (round 24): the files it runs are not known, so they are not read either.
+ */
+export const whenNamedOrRunning =
+  (migrate: FileKind["migrate"]): FileKind["migrate"] =>
+  (text, path, context) => {
+    const named = whenNamed(migrate);
+    if (!isCiConfigFile(path) || mayNameGenerator(text) || !mayRunFile(text)) {
+      return named(text, path, context);
+    }
+    const read = context.readers.yaml.read(text);
+    const offset = read.kind === "unreadable" ? read.offset : undefined;
+    return read.kind === "unreadable"
+      ? { ...unchanged(text), manualSteps: [unreadableStep(text, offset)] }
+      : named(text, path, context);
+  };

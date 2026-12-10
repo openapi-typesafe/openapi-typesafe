@@ -18,6 +18,11 @@ export interface CallerSite {
   readonly isKnown: boolean;
   /** Whether it passes on all of its own words (`sh gen.sh "$@"`). */
   readonly isForwarding: boolean;
+  /**
+   * The function whose body holds a forwarding site (`f1() { f2 "$@"; }`): its own callers give
+   * the words (round 24), so they are read in its place.
+   */
+  readonly forwardedBy?: string;
 }
 
 /** The characters of a name, which a longer name has around the one looked for. */
@@ -93,6 +98,46 @@ function siteOf(location: string, words: readonly string[], text: string): Calle
   return { location, flags, isKnown: passed.isKnown && !isForwarding, isForwarding };
 }
 
+/** A function header: `name() {`, `function name {`, `function name() {`. */
+const FUNCTION_HEADER_RE =
+  /(?:^|[\s;&|(])(?:function[ \t]+([A-Za-z_][\w-]*)|([A-Za-z_][\w-]*)[ \t]*\(\s*\))[ \t]*\{/g;
+const OPEN_BRACE = "{";
+const CLOSE_BRACE = "}";
+
+/** The braces still open from `from` to `to`: above zero inside a body opened at `from`. */
+function openBraces(text: string, from: number, to: number): number {
+  let depth = 0;
+  for (let at = from; at < to; at += 1) {
+    depth += text[at] === OPEN_BRACE ? 1 : text[at] === CLOSE_BRACE ? -1 : 0;
+  }
+  return depth;
+}
+
+/** The name of the function whose body holds the place `at`, or undefined. */
+function enclosingFunction(text: string, at: number): string | undefined {
+  let found: string | undefined;
+  for (const match of text.slice(0, at).matchAll(FUNCTION_HEADER_RE)) {
+    const brace = match.index + match[0].length - 1;
+    found = openBraces(text, brace, at) > 0 ? (match[1] ?? match[2]) : found;
+  }
+  return found;
+}
+
+/** `()` after a name, which defines a function of it: `f() {`, `f () {`. */
+const DEFINITION_AFTER_RE = /^[ \t]*\([ \t]*\)/;
+const FUNCTION_KEYWORD_RE = /\bfunction[ \t]+$/;
+/** How far back the `function` keyword before a name is looked for. */
+const KEYWORD_WINDOW = "function  ".length;
+/** How far after a name its `()` is looked for: a few blanks around the parentheses. */
+const PARENTHESES_WINDOW = " (  ) ".length * 2;
+
+/** Whether the name between `start` and `end` is defined there, not called. */
+function isDefinitionAt(text: string, start: number, end: number): boolean {
+  const after = text.slice(end, end + PARENTHESES_WINDOW);
+  const before = text.slice(Math.max(0, start - KEYWORD_WINDOW), start);
+  return DEFINITION_AFTER_RE.test(after) || FUNCTION_KEYWORD_RE.test(before);
+}
+
 /** The places of `text` (the file at `path`) that run `name`, written whole. */
 export function callerSitesIn(text: string, path: string, name: string): CallerSite[] {
   const sites: CallerSite[] = [];
@@ -101,7 +146,11 @@ export function callerSitesIn(text: string, path: string, name: string): CallerS
   for (let at = text.indexOf(name); at >= 0; at = text.indexOf(name, at + 1)) {
     const before = at === 0 ? "" : (text[at - 1] as string);
     const after = text[at + name.length] ?? "";
-    if (NAME_CHARACTER_RE.test(before) || NAME_CHARACTER_RE.test(after)) {
+    if (
+      NAME_CHARACTER_RE.test(before) ||
+      NAME_CHARACTER_RE.test(after) ||
+      isDefinitionAt(text, at, at + name.length)
+    ) {
       continue;
     }
     for (let next = text.indexOf(NEWLINE, counted); next >= 0 && next < at; ) {
@@ -109,7 +158,9 @@ export function callerSitesIn(text: string, path: string, name: string): CallerS
       counted = next + 1;
       next = text.indexOf(NEWLINE, counted);
     }
-    sites.push(siteOf(`${path}:${line}`, wordsAfter(text, at + name.length), text));
+    const site = siteOf(`${path}:${line}`, wordsAfter(text, at + name.length), text);
+    const forwardedBy = site.isForwarding ? enclosingFunction(text, at) : undefined;
+    sites.push(forwardedBy === undefined ? site : { ...site, forwardedBy });
   }
   return sites;
 }

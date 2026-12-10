@@ -34,6 +34,7 @@ import {
   stringsStep,
   usedValuesStep,
   whenNamed,
+  whenNamedOrRunning,
   withSteps,
   yamlConfig,
 } from "./config-steps.js";
@@ -203,7 +204,7 @@ const FILE_KINDS: readonly FileKind[] = [
   },
   {
     matches: (path) => YAML_EXTENSIONS.has(extensionOf(path)),
-    migrate: whenNamed(yamlConfig((context, path) => [yamlCommandsStep(path, context)])),
+    migrate: whenNamedOrRunning(yamlConfig((context, path) => [yamlCommandsStep(path, context)])),
   },
   {
     matches: (path) => isDockerfileName(baseName(path)),

@@ -22,6 +22,7 @@ import { dataHoles, inputHoles } from "./data-sinks.js";
 import { pipelineData } from "./data-texts.js";
 import { addFilled, readDerived } from "./derived-readings.js";
 import type { Descriptors } from "./descriptors.js";
+import { compoundEnvFile, envFileValue, stageEnvFile } from "./env-file-readings.js";
 import {
   addInvocation,
   emptyFound,
@@ -90,7 +91,9 @@ function readNested(
   nested: NestedScript,
   command: NestedCommand = NO_COMMAND,
 ): void {
-  const reading = { ...outer, ...nestedScope(found, outer, nested, command) };
+  // A nested script's output goes to its word, not to the environment file of its command.
+  const scope = nestedScope(found, outer, nested, command);
+  const reading = { ...outer, envFile: undefined, ...scope };
   const depth = reading.depth + 1;
   if (nested.kind === "part") {
     const lexed = nested.lexed ?? reading.lexed;
@@ -148,8 +151,9 @@ function visitSimple(found: Found, reading: Reading, command: SimpleCommand): Sh
   if (words.length > 0) {
     addInvocation(found, reading, command.words, words);
   }
+  const written = envFileValue(found, reading, command, words);
   const scripts = [
-    ...nestedScripts(reading.script, command.words, words),
+    ...nestedScripts(reading.script, command.words, words, written),
     ...redirectScripts(reading, command.redirects),
     ...hereStringScripts(reading.script, command, words),
   ];
@@ -158,16 +162,12 @@ function visitSimple(found: Found, reading: Reading, command: SimpleCommand): Sh
   for (const nested of scripts) {
     readNested(found, nestedReading(reading, inputs, nested), nested, runner);
   }
-  const run = { kind: "run" } as const;
-  const data = { kind: "data" } as const;
-  const holes = [
-    ...inputScriptHoles(command, words).map((span) => ({
-      ...textSpan(reading.script, span),
-      sink: run,
-    })),
-    ...dataHoles(command, words).map((span) => ({ ...textSpan(reading.script, span), sink: data })),
-  ];
-  found.filled.push(...holes);
+  const holeOf = (kind: "run" | "data") => (span: Span) => ({
+    ...textSpan(reading.script, span),
+    sink: { kind },
+  });
+  found.filled.push(...inputScriptHoles(command, words).map(holeOf("run")));
+  found.filled.push(...dataHoles(command, words).map(holeOf("data")));
   found.flow.runKeys.push(...commandRunKeys(words, reading.script.text, command.redirects));
   if (reading.arrayName !== undefined) {
     const writing = { script: reading.script, span: command.span, lexed: command.words, words };
@@ -216,18 +216,17 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
   }
   // The lists of a compound may run or not, so an `exec` in them may change nothing.
   addLoopVariable(found, reading, command);
+  const envFile = compoundEnvFile(reading, command.redirects);
   for (const list of compoundLists(command)) {
-    const inList = { ...reading, isConditional: true, ...listScope(found, reading, command, list) };
+    const scope = listScope(found, reading, command, list);
+    const inList = { ...reading, isConditional: true, envFile, ...scope };
     visitList(found, inList, list);
   }
   readAll(found, reading, redirectScripts(reading, command.redirects));
   // A loop or group may run what it reads (`while read l; do sh -c "$l"; done < <(…)`).
-  const data = { kind: "data" } as const;
-  const holes = inputHoles(command.redirects).map((span) => ({
-    ...textSpan(reading.script, span),
-    sink: data,
-  }));
-  found.filled.push(...holes);
+  const sink = { kind: "data" } as const;
+  const holeOf = (span: Span) => ({ ...textSpan(reading.script, span), sink });
+  found.filled.push(...inputHoles(command.redirects).map(holeOf));
   found.flow.runKeys.push(...evaluatedInputKeys(command, reading.script.text));
   return undefined;
 }
@@ -243,7 +242,8 @@ function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void
     const isStage = pipeline.commands.length > 1;
     const isSubshell = isStage || reading.isSubshell === true;
     const stage = isStage ? stageScope(found, reading) : {};
-    const inner = { ...piped, processInput: inputs[index], isSubshell, ...stage };
+    const envFile = stageEnvFile(reading, pipeline, index);
+    const inner = { ...piped, processInput: inputs[index], isSubshell, ...stage, ...envFile };
     const current = { command, words: visitCommand(found, inner, command) };
     readAll(found, reading, heredocExpansions(reading.script, command));
     const runner = nestedCommand(current.words ?? []);

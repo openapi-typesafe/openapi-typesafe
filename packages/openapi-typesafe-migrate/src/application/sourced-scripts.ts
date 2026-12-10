@@ -168,15 +168,27 @@ async function envrcPaths(context: ReadContext, programs: ProgramFolders) {
   return { startPathIn, startPathOf: envrcStartPaths(startPathIn) };
 }
 
+/** What the shell scripts' callers are read from beside the scripts. */
+export interface SourcedCallerReads {
+  readonly commandIndex?: (() => Promise<ProjectCommandIndex>) | undefined;
+  /**
+   * The files a shell runs whole that have no shell script name (`bash ci/cmds.txt -it`;
+   * shell-run-files.ts): the places that run them are their callers as well (round 24).
+   */
+  readonly runFiles?: ReadonlySet<string>;
+}
+
 /** The files that the shell scripts of `paths` source, read through `context`. */
 export async function planSourcedScripts(
   paths: readonly string[],
   context: ReadContext,
   ciCallers?: CiCallers,
-  commandIndex?: () => Promise<ProjectCommandIndex>,
+  { commandIndex, runFiles = new Set() }: SourcedCallerReads = {},
 ): Promise<ProjectSourcedScripts> {
   const reading = await sourcedReading(paths, context, ciCallers);
-  const { scripts, levels, sourcedFiles, ciFiles, programs } = reading;
+  const { levels, sourcedFiles, ciFiles, programs } = reading;
+  const scripts = [...reading.scripts, ...[...runFiles].filter((path) => !isShellScriptPath(path))];
+  await readPaths(scripts, context);
   const shared = new SourcedScripts((path) => readOf(path, context), programs);
   const isExpanded = sourcerExpansions({ scripts: levels.sourcers, ciFiles }, context.texts);
   const zeroOf = zeroFolders(zeroSources(levels, ciFiles));

@@ -21,6 +21,13 @@ const IMAGE_RUN_NOTE =
 const IMAGE_RUN_UNKNOWN_NOTE =
   "passes args the tool cannot read (or with options it does not know) to the generator through " +
   "the image's entrypoint: where they hold an old flag (such as -it), rename it to its new name";
+/** A just call that sets a justfile variable a recipe pastes after the generator (round 24). */
+const JUST_VALUE_NOTE =
+  "sets a justfile variable on just's command line, and a recipe pastes it after the " +
+  "generator; the tool keeps a call's words as written, so rename here";
+const JUST_VALUE_UNKNOWN_NOTE =
+  "sets a justfile variable on just's command line to words the tool cannot read, and a recipe " +
+  "pastes it after the generator: where they hold an old flag (such as -it), rename it";
 const UNKNOWN_CALLERS_NOTE =
   "args from callers the tool cannot see reach the generator here: where a caller passes an " +
   "old flag (such as -it), rename it to its new name";
@@ -58,6 +65,10 @@ export const flagRenames = (flags: readonly string[]): string =>
 
 /** A step about the old flags a caller passes: at a run of an image, or where they arrive. */
 function callerArgumentsMessage(step: Extract<VariableFlagStep, { kind: "caller-arguments" }>) {
+  if (step.isCommandLineValue === true) {
+    const note = step.flags.length === 0 ? JUST_VALUE_UNKNOWN_NOTE : JUST_VALUE_NOTE;
+    return `${step.location}: ${note} ${flagRenames(step.flags)}`.trimEnd();
+  }
   const isImageRun = step.isImageRun === true;
   if (step.flags.length === 0) {
     return `${step.location}: ${isImageRun ? IMAGE_RUN_UNKNOWN_NOTE : UNKNOWN_CALLERS_NOTE}`;

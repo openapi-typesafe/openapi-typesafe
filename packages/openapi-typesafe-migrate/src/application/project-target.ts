@@ -21,6 +21,7 @@ import { type ApiDescriptionParts, apiDescriptionParts } from "./api-description
 import { type ProjectMakefiles, planCalledMakefiles } from "./called-makefiles.js";
 import { planStepFiles } from "./ci-step-file-reads.js";
 import { imageRunSteps } from "./image-run-callers.js";
+import { justRunSteps } from "./just-run-callers.js";
 import { filesLinkedToOldNames, makefileLinks } from "./linked-files.js";
 import { projectReadContext } from "./makefile-read-context.js";
 import { type NamedImportMaps, namedImportMaps, withNamedImportMaps } from "./named-import-maps.js";
@@ -68,8 +69,8 @@ export interface ProjectTarget {
   readonly linkedFiles: ReadonlySet<string>;
   /** The files that the shell scripts source, read where they source them. */
   readonly sourcedScripts: ProjectSourcedScripts;
-  /** The steps at the places that run a generator image, by file (image-run-callers.ts). */
-  readonly imageRuns: ReadonlyMap<string, readonly ManualStep[]>;
+  /** The steps at the places that run a generator image or set a just value, by file. */
+  readonly runCallerSteps: ReadonlyMap<string, readonly ManualStep[]>;
   /** The files that a shell runs whatever their name (shell-run-files.ts). */
   readonly shellRunFiles: ShellRunFiles;
 }
@@ -226,6 +227,18 @@ export async function planProjectTarget(
   };
 }
 
+/** The steps of two maps by file, joined. */
+function joinedSteps(
+  first: ReadonlyMap<string, readonly ManualStep[]>,
+  second: ReadonlyMap<string, readonly ManualStep[]>,
+): ReadonlyMap<string, readonly ManualStep[]> {
+  const joined = new Map(first);
+  for (const [path, steps] of second) {
+    joined.set(path, [...(joined.get(path) ?? []), ...steps]);
+  }
+  return joined;
+}
+
 /** No shell script read. */
 const noScript = (): undefined => undefined;
 
@@ -241,10 +254,19 @@ async function planReferencedFiles(
   const reads = projectReadContext(paths, files);
   const commandIndex = lazyCommandIndex({ context: reads, readers, ciCallers });
   const calledMakefiles = await planCalledMakefiles(paths, files, reads, commandIndex);
-  const sourced = await planSourcedScripts(paths, reads, ciCallers, commandIndex);
+  const shellRunFiles = await planShellRunFiles(new Set(paths), commandIndex);
+  const runFiles = shellRunFiles.wholeRuns;
+  const sourced = await planSourcedScripts(paths, reads, ciCallers, { commandIndex, runFiles });
   const readScript = sourced.readScript ?? noScript;
   const stepFiles = await planStepFiles(reads, readers, readScript, sourced.programs);
-  const imageRuns = await imageRunSteps({ paths, files, readers, yamlReach, commandIndex });
-  const shellRunFiles = await planShellRunFiles(new Set(paths), commandIndex);
-  return { calledMakefiles, sourcedScripts: { ...sourced, stepFiles }, imageRuns, shellRunFiles };
+  const runCallerSteps = joinedSteps(
+    await imageRunSteps({ paths, files, readers, yamlReach, commandIndex }),
+    await justRunSteps({ paths, files, commandIndex }),
+  );
+  return {
+    calledMakefiles,
+    sourcedScripts: { ...sourced, stepFiles },
+    runCallerSteps,
+    shellRunFiles,
+  };
 }

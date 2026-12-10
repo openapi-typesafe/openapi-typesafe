@@ -138,6 +138,8 @@ export const LAUNCHERS: readonly Launcher[] = [
   withOperands(["timeout"], 1, new Set(["-s", "--signal", "-k", "--kill-after"])),
   launcher(["xargs"], NONE, XARGS_OPTIONS),
   launcher(["nohup"]),
+  // stdbuf runs its command with other buffering of its streams (round 24).
+  launcher(["stdbuf"], NONE, new Set(["-i", "-o", "-e", "--input", "--output", "--error"])),
   // `busybox sh -c` runs its applet; `nix develop -c bash -c` runs a command in a dev shell.
   launcher(["busybox"]),
   launcher(["nix", "develop"]),

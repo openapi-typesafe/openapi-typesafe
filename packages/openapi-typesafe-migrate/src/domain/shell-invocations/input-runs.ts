@@ -58,7 +58,92 @@ export const commandRunKeys = (
 ): string[] => [
   ...runFileKeys(words, redirects, source),
   ...xargsCodeKeys(words, { source, redirects }),
+  ...arrayCodeKeys(words, { source, redirects }),
 ];
+
+/** The builtins that read the lines of their input into an array. */
+const ARRAY_READERS: ReadonlySet<string> = new Set(["mapfile", "readarray"]);
+/** Their options that take the next word as their value. */
+const ARRAY_VALUE_OPTIONS: ReadonlySet<string> = new Set([
+  "-d",
+  "-n",
+  "-O",
+  "-s",
+  "-u",
+  "-C",
+  "-c",
+]);
+/** The array they fill when the command names none. */
+const DEFAULT_ARRAY = "MAPFILE";
+const OPTION_PREFIX = "-";
+const NAME_RE = /^[A-Za-z_]\w*$/;
+const EVAL = "eval";
+const NAME_CHARACTER_RE = /\w/;
+const BLANK_RE = /\s/;
+const BRACE = "{";
+const DOLLAR = "$";
+const QUOTES: ReadonlySet<string> = new Set(['"', "'"]);
+
+/** Whether `eval`, blanks, a quote and `$` or `${` come just before the place `at`. */
+function isEvaluatedAt(source: string, at: number): boolean {
+  let before = at - 1;
+  before -= source[before] === BRACE ? 1 : 0;
+  if (source[before] !== DOLLAR) {
+    return false;
+  }
+  before -= 1;
+  before -= QUOTES.has(source[before] ?? "") ? 1 : 0;
+  const blanksEnd = before;
+  while (before >= 0 && BLANK_RE.test(source[before] ?? "")) {
+    before -= 1;
+  }
+  const start = before + 1 - EVAL.length;
+  return before < blanksEnd && start >= 0 && source.startsWith(EVAL, start);
+}
+
+/** Whether a script evaluates an array by its name: `eval "${L[0]}"`, `eval $L`. */
+function evaluatesArray(source: string, name: string): boolean {
+  for (let at = source.indexOf(name); at !== -1; at = source.indexOf(name, at + 1)) {
+    const isWhole = !NAME_CHARACTER_RE.test(source[at + name.length] ?? "");
+    if (isWhole && isEvaluatedAt(source, at)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/** The array a `mapfile` fills: its last word that is no option nor an option's value. */
+function arrayName(after: ShellCommand): string {
+  let name = DEFAULT_ARRAY;
+  for (let index = 0; index < after.length; index += 1) {
+    const value = after[index]?.value ?? "";
+    if (value.startsWith(OPTION_PREFIX)) {
+      index += ARRAY_VALUE_OPTIONS.has(value) ? 1 : 0;
+    } else {
+      name = value;
+    }
+  }
+  return name;
+}
+
+/**
+ * The file whose lines a script reads into an array and then evaluates (round 24): `mapfile -t
+ * L < F` with `eval "${L[0]}"` (or `"${L[@]}"`, `$L`) anywhere in the script runs lines of F as
+ * code, so F is read as a shell script, as a loop that evaluates the lines it reads is.
+ */
+function arrayCodeKeys(words: ShellCommand, input: CommandInput): string[] {
+  const program = commandRoles(words).program;
+  if (program === undefined || !ARRAY_READERS.has(baseName(words[program]?.value ?? ""))) {
+    return [];
+  }
+  const name = arrayName(words.slice(program + 1));
+  if (!NAME_RE.test(name)) {
+    return [];
+  }
+  const isRun = evaluatesArray(input.source, name);
+  const key = isRun ? inputKey(input.source, input.redirects) : undefined;
+  return key === undefined ? [] : [key];
+}
 
 /**
  * The file whose lines a shell that `xargs` starts runs as its command line (`xargs -a F -I{}

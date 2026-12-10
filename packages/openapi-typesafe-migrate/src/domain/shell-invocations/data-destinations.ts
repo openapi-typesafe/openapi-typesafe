@@ -4,6 +4,8 @@ import type { Redirect } from "../shell-parser/shell-ast.js";
 import { SHELLS, shellOptionWidth } from "../shell-scripts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { ConsumerKind } from "./data-sinks.js";
+import { findRunGlobs } from "./find-run-files.js";
+import { scriptFolderPath } from "./script-folder-paths.js";
 
 /**
  * Where the output of a command goes, read from the AST (ADR-048, the second-shell fallback):
@@ -129,6 +131,11 @@ const SOURCES: ReadonlySet<string> = new Set(["source", "."]);
 const INPUT_FILES: ReadonlySet<string> = new Set(["/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"]);
 const OPTION_RE = /^[-+]/;
 const COMMAND_OPTION_RE = /^-[A-Za-z]*c/;
+/** A cluster of short options; one with `s` reads the script from the input (`bash -s < F`). */
+const SHORT_CLUSTER_RE = /^-[A-Za-z]+$/;
+const STDIN_OPTION = "s";
+/** The word of `find -exec` that stands for each file found. */
+const FOUND_FILE = "{}";
 const END_OF_OPTIONS = "--";
 const PATH_SEPARATOR = "/";
 const XARGS = "xargs";
@@ -181,8 +188,13 @@ export function inputKey(source: string, redirects: readonly Redirect[]): string
  * for a word that is more than plain text (`g*.sh`, `"$f"`, `$(ls)`, `{}`, `~/g.sh`), whose file
  * the tool does not know.
  */
-export const runKey = (raw: string, value: string): string =>
-  UNPLAIN_RE.test(raw) ? EVERY_FILE : fileKey(value);
+export function runKey(raw: string, value: string): string {
+  if (!UNPLAIN_RE.test(raw)) {
+    return fileKey(value);
+  }
+  const fromScript = scriptFolderPath(raw);
+  return fromScript === undefined ? EVERY_FILE : fileKey(fromScript);
+}
 
 /**
  * The script file that a shell or `source` runs: its first word past the options and their
@@ -195,6 +207,10 @@ function scriptKey(words: ShellCommand, program: number, input: () => string | u
   const options = after.slice(0, operand);
   if (options.some((word) => COMMAND_OPTION_RE.test(word.value))) {
     return undefined;
+  }
+  const isStdin = (value: string) => SHORT_CLUSTER_RE.test(value) && value.includes(STDIN_OPTION);
+  if (options.some((word) => isStdin(word.value))) {
+    return input();
   }
   const word = after[operand];
   return word === undefined || INPUT_FILES.has(word.value) ? input() : runKey(word.raw, word.value);
@@ -225,9 +241,14 @@ export function runFileKeys(
   if (baseName(word.value) === FIND) {
     // Each command runs up to the next run option, so the words are read once in all.
     const runs = words.flatMap((run, index) => (FIND_RUNS.has(run.value) ? [index] : []));
-    return runs.flatMap((index, at) =>
-      runFileKeys(words.slice(index + 1, runs[at + 1]), [], source),
-    );
+    const globs = findRunGlobs(words.slice(program + 1, runs[0]));
+    const found = globs === undefined ? [EVERY_FILE] : globs.map(fileKey);
+    return runs.flatMap((index, at) => {
+      const run = words.slice(index + 1, runs[at + 1]);
+      const keys = runFileKeys(run, [], source);
+      const isEach = run.some((one) => one.value === FOUND_FILE);
+      return isEach ? keys.flatMap((key) => (key === EVERY_FILE ? found : [key])) : keys;
+    });
   }
   if (baseName(word.value) === GIT) {
     return hooksFolderKeys(words.slice(program + 1));

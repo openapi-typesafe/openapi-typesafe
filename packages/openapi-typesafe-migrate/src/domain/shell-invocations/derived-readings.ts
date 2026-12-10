@@ -4,11 +4,20 @@ import { NestedSyntax } from "../shell-parser/nested-syntax.js";
 import { parseShell } from "../shell-parser/shell-parser.js";
 import { sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
-import { expandedVariable, type Found, type Reading } from "./found-invocations.js";
+import type { Found, Reading } from "./found-invocations.js";
 import { type DerivedScript, heldNames } from "./nested-scripts.js";
 import { textSpan } from "./producer-texts.js";
 import { derivedScript } from "./script-text.js";
 import { retagged } from "./written-texts.js";
+
+/** The variable an expansion is: `$x`, `${x}`, and the elements of an array (`${a[*]}`). */
+const VARIABLE_RE = /^\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)(?:\[[^\]]*\])?\})$/;
+
+/** The variable an expansion's text reads, if it is one. */
+function expandedVariable(text: string): string | undefined {
+  const match = VARIABLE_RE.exec(text);
+  return match?.[1] ?? match?.[2];
+}
 
 /** Reads the tokens of a script (invocation-finder.ts). */
 export type ReadTokens = (

@@ -14,6 +14,7 @@ import { commandArrayLine } from "./command-arrays.js";
 import { hasCommandPlace, hasCommandShape } from "./command-places.js";
 import type { ShellTextKind } from "./file-migrations.js";
 import { isNonRunFile, isStructuredFile, nonCommandLines } from "./non-run-files.js";
+import type { DocumentReaders } from "./ports.js";
 
 /**
  * The class guard for an old generator name left without a word (ADR-048, twenty-first review,
@@ -133,6 +134,7 @@ export function withLeftNameStep(
   path: string,
   migration: FileMigration,
   kind: ShellTextKind | undefined,
+  readers: DocumentReaders,
 ): FileMigration {
   if (migration.manualSteps.length > 0) {
     return migration;
@@ -142,7 +144,9 @@ export function withLeftNameStep(
   }
   // The YAML reader reads each string as its own value, so a command whose words are the
   // items of a list (`cmd: [npx, openapi-typescript, a.yaml]`) is read across them (round 23).
-  const line = YAML_FILE_RE.test(path) ? commandArrayLine(migration.text) : undefined;
+  const line = YAML_FILE_RE.test(path)
+    ? commandArrayLine(path, migration.text, readers)
+    : undefined;
   return line === undefined ? migration : { ...migration, manualSteps: leftNameSteps(path, line) };
 }
 
@@ -153,13 +157,18 @@ const YAML_FILE_RE = /\.ya?ml$/i;
  * (non-run-files.ts) gets one where it names the old generator in a command-like place. A file
  * a shell runs a part of (`isRun`, shell-run-files.ts) gets one whatever its kind.
  */
-export function unreadFileSteps(path: string, text: string, isRun = false): ManualStep[] {
+export function unreadFileSteps(
+  path: string,
+  text: string,
+  readers: DocumentReaders,
+  isRun = false,
+): ManualStep[] {
   if (!isRun && isNonRunFile(path, text)) {
     return [];
   }
   const line = commandPlaceLine(text, isRun ? hasCommandPlace : placeCheck(path));
   // A command written as a list of strings (`["npx", "openapi-typescript", …]`) may span
   // lines, so it is read across them (command-arrays.ts, round 23).
-  const listed = line === undefined ? commandArrayLine(text) : undefined;
+  const listed = line === undefined ? commandArrayLine(path, text, readers) : undefined;
   return leftNameSteps(path, line ?? listed);
 }

@@ -1784,6 +1784,69 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   prints) and the known unclosed-quote Makefile values; the corpus of 6317 projects, 0 thrown,
   0 gaining or losing an `old-name-left` step against round 22; the writecheck equal to round
   22's; tsc, biome, depcruise and the size rules.
+- **Make prerequisites from variables (twenty-sixth review, old):** `N = openapi-typescript`,
+  `gen: $(N)`, `npx $< …` and the `.SECONDEXPANSION` form `$$(N)` ran the old name with no
+  step. The automatic-variable reader (`make-automatic-variables.ts`) now reads rule lines
+  through `readMakeLines`, so prerequisite lists are value nodes: `$(N)` is expanded (to a
+  fixed depth), `$$` is `$` after `.SECONDEXPANSION:`. A value that a rule header names cannot
+  be renamed alone, since the rule target would no longer match it, so an edit inside it
+  becomes an `old-name-in-command` step at the assignment (`make-header-names.ts`). Decision:
+  a step, not a two-sided rename, because the header may also name targets of other files.
+- **Make automatic variables on every rule form (twenty-sixth review):** `$?` and `$|`;
+  rules split over lines merge their prerequisites per target, as GNU make does; `\` in rule
+  headers; `::`; static pattern rules (`$(T): run-%:` with `$*`, parsed by hand, no regex);
+  recipes after `;` (`inlineRecipes`). Each case is checked against the GNU make oracle.
+- **just command-line values (twenty-sixth review, old):** `just f=-it gen`, `just --set f
+  -it gen`, `just --set=f -it gen` set a value at that call site
+  (`just-command-line-values.ts`). When a justfile names the generator, a call that sets a value
+  to an old flag gets a `caller-arguments` step at the call (`just-run-callers.ts`), with a
+  note that just's command line sets it.
+- **The caller line of a caller step (twenty-sixth review):** a step told of "callers the
+  tool cannot see" while the caller was in the project. Shell-run files are now planned first,
+  so a run file's callers (`bash ci/cmds.txt -it` in a script or a workflow) are known to the
+  sourced-script plan. A function that passes its words on (`f() { g "$@"; }`) is followed
+  through every sourced file that names it (`functionSitesOf`, a graph of file and function
+  nodes, walked back from the generator); the step sits on the first line that passes the
+  flag. A forwarding function nothing calls keeps its own step. Found on the way, in this
+  round's code: a function's definition (`f() {`, `function f`) counted as a call of it; it no
+  longer does (`isDefinitionAt`).
+- **Command arrays (twenty-sixth review):** nested lists, comments inside (JSONC `//` and
+  `/* */`, TOML `#`, YAML flow `#`), `yarn` and `node node_modules/.bin/…` launchers, and a
+  folder as the first argument. JSON and JSONC are read with the JSON reader and YAML with the
+  YAML reader, as the project already does; only TOML keeps the inline-list scan
+  (`inline-lists.ts`). A YAML data list (`- openapi-typescript`, `- openapi.yaml`) stays data.
+  Regression found by the tests, in this round's code: the tree reader read each list alone, so
+  a pm2 entry whose launcher is a sibling key (`"script": "npx", "args": [...]`) lost its
+  command. Test gap: the round 24 tests had the launcher inside the list only. Fix: a map entry
+  whose value is a launcher starts its sibling lists (`siblingLauncher`). Guard: sibling-launcher
+  cases in `command-arrays.test.ts`, for JSON and YAML.
+- **Environment-file writers (twenty-sixth review):** `NAME<<EOF` multiline values, `printf`,
+  `tee -a`, a group `{ …; } >>`, and multiline step outputs are read through the shared command
+  reader (`env-file-writes.ts`, `env-file-readings.ts`). A writer whose value the tool does not
+  read gives an open value, so a step, never silence.
+- **Shell-run files (twenty-sixth review):** `cat` with globs and continued lines, `stdbuf`,
+  `bash --rcfile x f` (an option's value is no file), `echo f | xargs bash` and `bash "$f"`
+  (any file: each unread file that names the old generator gets a step), `find … -name N -exec
+  bash {} \;` (the files that match `folder/**/N`), `bash -s -- … < f`, `mapfile -t L < f` then
+  `eval` of the array, and `bash "$(dirname "$0")/x"` (the script's own folder). Globs are
+  matched without regular expressions (`glob-paths.ts`). A CI file that hands a file to a shell
+  but cannot be read as YAML gets `config-unreadable`. Regression found by the tests, in this
+  round's code: `find -name '*.sh' -exec sh {}` in a script decided no file. Cause: glob run keys
+  lost the every-file meaning in the data flow. Test gap: none, the round 10 test caught it.
+  Fix and guard: a pattern key also runs the files the script writes (`liveKeys`), with
+  `find` and glob cases in the round 24 file tests. Square work found by the growth gate, in this
+  round's code: each glob was matched against every project file. Fix: `globMatcher` tries
+  only the files with the glob's last name or its literal prefix. Guard: a growth case of
+  globs and finds over many files.
+- **Gates (twenty-sixth review):** tests 1–8 with the oracles required (7094 tests); all
+  work-growth chunks and the rest, with seven new round 24 shapes; the fuzz of all eleven
+  kinds; mixcheck3 on all 4130 cases with MIXLEFT, whose emulation now runs just's command-line
+  values and counts the run commands of workflow and GitLab files: 0 silent mixes, the 23 left
+  names without a step are text (`echo`, `printf`, `grep`, a target name, a PowerShell
+  here-string, a name glued to an escape, a trailing backslash) and the known unclosed-quote
+  Makefile values; the corpus of 6317 projects, 0 thrown, 0 gaining or losing an
+  `old-name-left` step against round 23; the writecheck equal to round 23's; tsc, biome,
+  depcruise and the size rules.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

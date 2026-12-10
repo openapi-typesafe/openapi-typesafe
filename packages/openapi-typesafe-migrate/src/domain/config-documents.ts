@@ -14,7 +14,7 @@ import {
   type TreeNode,
   textEntries,
 } from "./config-tree.js";
-import { type FileMigration, unchanged } from "./migration-findings.js";
+import { type FileMigration, type ManualStep, unchanged } from "./migration-findings.js";
 import { mayNameGenerator } from "./package-names.js";
 import { columnAt, lineAt } from "./text-lines.js";
 
@@ -271,9 +271,14 @@ export function unreadableConfig(text: string, offset: number | undefined): File
   if (!mayNameGenerator(text)) {
     return unchanged(text);
   }
+  return { ...unchanged(text), manualSteps: [unreadableStep(text, offset)] };
+}
+
+/** The step for a config the parser stops reading at `offset`, with its line and column. */
+export function unreadableStep(text: string, offset: number | undefined): ManualStep {
   const position =
     offset === undefined
       ? undefined
       : { line: lineAt(text, offset), column: columnAt(text, offset) };
-  return { ...unchanged(text), manualSteps: [{ kind: "config-unreadable", position }] };
+  return { kind: "config-unreadable", position };
 }

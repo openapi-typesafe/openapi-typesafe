@@ -93,6 +93,8 @@ export const NO_LATER_RUNS = (): boolean => false;
 
 const FILE = "file:";
 const ANY = "*";
+/** A file key that names its files by a pattern or a mark, not as one path. */
+const PATTERN_RE = /[*?[{]/;
 const PATH_SEPARATOR = "/";
 
 /**
@@ -138,8 +140,15 @@ export function liveKeys(flow: DataFlow, isInRunHole: (place: ScriptSpan) => boo
   const pending = [...flow.runKeys];
   // A file that a program reads on its own runs though no command of the script names it.
   // A key that ends in `*` runs every file under its folder (`file:*` every file written).
+  // A glob or a path from the script's folder (`file:**/*.sh`, round 24) may name any file the
+  // script writes: the files it writes run, as for `file:*`.
   const folders = new Set(
-    flow.runKeys.flatMap((key) => (key.endsWith(ANY) ? [key.slice(0, -1)] : [])),
+    flow.runKeys.flatMap((key) => {
+      if (key.endsWith(ANY)) {
+        return [key.slice(0, -1)];
+      }
+      return key.startsWith(FILE) && PATTERN_RE.test(key) ? [FILE] : [];
+    }),
   );
   const isRun = (key: string): boolean =>
     isConfig(flow, key) || isUnder(key, folders) || flow.isRunLater(key);
