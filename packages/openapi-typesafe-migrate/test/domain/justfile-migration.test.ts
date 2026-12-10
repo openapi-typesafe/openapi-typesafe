@@ -401,7 +401,7 @@ describe("migrateJustfile and the prefixes, ends and indent of lines", () => {
   it.each([
     ["a word on the next line", "    npx \\\n      openapi-typescript a.yaml", "renamed"],
     ["a name cut by the join", "    npx openapi-\\\n    typescript a.yaml", "step"],
-    ["a line that ends in two `\\`", "    echo a\\\\\n    npx openapi-typescript a.yaml", "step"],
+    ["a line that ends in two `\\`", "    run a\\\\\n    npx openapi-typescript a.yaml", "step"],
   ])("migrateJustfile joins %s as just does", (_, body, decision) => {
     const migrated = migrateJustfile(`gen:\n${body}\n`, "justfile");
 

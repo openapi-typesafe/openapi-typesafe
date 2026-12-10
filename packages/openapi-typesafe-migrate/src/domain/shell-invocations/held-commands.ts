@@ -1,6 +1,5 @@
 import type { LexedWord } from "../shell-lexer/word-parts.js";
 import { literalWords } from "./literal-words.js";
-import { isWrittenLine } from "./nested-scripts.js";
 
 /**
  * How the commands of a value that variables hold are read (ADR-048, seventeenth review). A
@@ -64,7 +63,7 @@ export function heldCommands<T extends HeldCommand>(
     if (!holders.every(isRead)) {
       return [{ ...command, lexed: literalWords(command.lexed) }];
     }
-    const isCode = isWrittenLine(holders) || holders.every(isEvaluated) || holders.length === 0;
+    const isCode = holders.every(isEvaluated) || holders.length === 0;
     return isCode || isInFirst(command, first.get(command.script)) ? [command] : [];
   });
 }

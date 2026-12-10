@@ -32,6 +32,7 @@ export interface ImageRunReading {
 }
 
 const PATH_SEPARATOR = "/";
+const EXTENDS_RE = /\bextends\b/;
 
 const folderOf = (path: string): string =>
   path.slice(0, Math.max(path.lastIndexOf(PATH_SEPARATOR), 0));
@@ -56,11 +57,16 @@ async function generatorDockerfiles(reading: ImageRunReading): Promise<Set<strin
   return found;
 }
 
-/** Whether a Compose file or a file it builds from names the generator. */
+/**
+ * Whether a Compose file or a file it builds from names the generator, or one of its services
+ * extends another, whose image the file alone does not show (compose-extended-images.ts).
+ */
 function namesGeneratorBuild(path: string, text: string, yamlReach: YamlReach): boolean {
   const reads = [...(yamlReach.envFiles.get(path)?.values() ?? [])];
   return (
-    mayNameGenerator(text) || reads.some((one) => one.kind === "read" && mayNameGenerator(one.text))
+    mayNameGenerator(text) ||
+    EXTENDS_RE.test(text) ||
+    reads.some((one) => one.kind === "read" && mayNameGenerator(one.text))
   );
 }
 
@@ -87,19 +93,31 @@ async function composeRunNames(reading: ImageRunReading): Promise<string[]> {
   return names;
 }
 
-/** The tags that the project's builds give the Dockerfiles in `dockerfiles`. */
+/**
+ * The tags that the project's builds give the Dockerfiles in `dockerfiles`: also those of a
+ * build whose options or Dockerfile are not known (container-run-calls.ts), which may build one.
+ */
 function builtTags(commands: readonly ProjectCommand[], dockerfiles: ReadonlySet<string>) {
   return commands.flatMap(({ values, folder, path }) => {
     const build = imageBuild(values, folder ?? folderOf(path));
-    const isGenerator = build?.dockerfile !== undefined && dockerfiles.has(build.dockerfile);
-    return isGenerator ? (build?.tags ?? []) : [];
+    if (build === undefined) {
+      return [];
+    }
+    const isGenerator =
+      build.kind === "unknown"
+        ? dockerfiles.size > 0
+        : build.dockerfile !== undefined && dockerfiles.has(build.dockerfile);
+    return isGenerator ? build.tags : [];
   });
 }
 
-/** The step of a command that runs one of `names`, or none. */
+/**
+ * The step of a command that runs one of `names`, or none. A run whose image or words are not
+ * known may run one of them, so it gets a step too (round 21).
+ */
 function runStep(command: ProjectCommand, names: ReadonlySet<string>): ManualStep[] {
   const run = containerRun(command.values);
-  if (run === undefined || !names.has(run.name)) {
+  if (run === undefined || (run.kind === "run" && !names.has(run.name))) {
     return [];
   }
   const { flags, isKnown } = run.passed;

@@ -4,6 +4,7 @@ import {
   type Expansion,
   expansionsIn,
   isValueFunction,
+  PRINT_FUNCTIONS,
   SHELL_FUNCTION,
   valueArguments,
 } from "./make-expansions.js";
@@ -26,15 +27,19 @@ function readArguments(
   closes: ReadonlyMap<number, number>,
 ): Expansion[] {
   const called = calledFunction(text, expansion);
-  return called?.name === SHELL_FUNCTION
+  return called !== undefined && isWholeTextCall(called.name)
     ? [{ start: called.argumentStart, end: expansion.end - 1 }]
     : valueArguments(text, expansion, closes);
 }
 
+/** A function whose whole argument is one text: a script, or what make prints. */
+const isWholeTextCall = (name: string): boolean =>
+  name === SHELL_FUNCTION || PRINT_FUNCTIONS.has(name);
+
 /** Whether an expansion calls a function whose value the tool does not read. */
 function isUnreadCall(text: string, expansion: Expansion): boolean {
   const name = calledFunction(text, expansion)?.name;
-  const isRead = isValueFunction(name ?? "") || name === SHELL_FUNCTION;
+  const isRead = isValueFunction(name ?? "") || isWholeTextCall(name ?? "");
   return name !== undefined && !isRead;
 }
 
@@ -64,6 +69,54 @@ function unreadCalls(text: string): UnreadCall[] {
     pending.push(...nested.reverse());
   }
   return found;
+}
+
+const BLANK = " ";
+
+/** The argument of a call of a print function (`$(info …)`), or undefined for other calls. */
+function printedArgument(text: string, expansion: Expansion): Expansion | undefined {
+  const called = calledFunction(text, expansion);
+  return called !== undefined && PRINT_FUNCTIONS.has(called.name)
+    ? { start: called.argumentStart, end: expansion.end - 1 }
+    : undefined;
+}
+
+/**
+ * A Makefile text with what its print functions print (`$(info openapi-typescript is gone)`)
+ * blanked, its offsets kept (round 21): that text is no command. The calls inside it, which make
+ * expands first (`$(info $(shell …))`), are kept. The tree of calls is walked as in unreadCalls.
+ */
+export function withoutPrintedText(text: string): string {
+  const closes = referenceCloses(text);
+  const chars = text.split("");
+  const pending = expansionsIn(text, closes, { start: 0, end: text.length });
+  for (let expansion = pending.pop(); expansion !== undefined; expansion = pending.pop()) {
+    const printed = printedArgument(text, expansion);
+    const nested = (
+      printed === undefined ? readArguments(text, expansion, closes) : [printed]
+    ).flatMap((argument) => expansionsIn(text, closes, argument));
+    if (printed !== undefined) {
+      blankOutside(chars, printed, nested);
+    }
+    pending.push(...nested);
+  }
+  return chars.join("");
+}
+
+/**
+ * Blanks the characters of `span` but its line breaks and the expansions in it (in order). Each
+ * character is visited once by the call that holds it, so the walk stays linear at any depth.
+ */
+function blankOutside(chars: string[], span: Expansion, inside: readonly Expansion[]): void {
+  const closes = new Map(inside.map(({ start, end }) => [start, end]));
+  for (let at = span.start; at < span.end; at++) {
+    const close = closes.get(at);
+    if (close !== undefined) {
+      at = close - 1;
+    } else if (chars[at] !== "\n") {
+      chars[at] = BLANK;
+    }
+  }
 }
 
 /**

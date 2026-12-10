@@ -73,7 +73,7 @@ describe("the word of a step after a command substitution", () => {
   });
 
   it("migrateCommand names a word whose substitution spans two lines by the whole word", () => {
-    const text = "echo $(\nx)/opt/bin/openapi-typescript a";
+    const text = "run $(\nx)/opt/bin/openapi-typescript a";
 
     const steps = migrateCommand(text, "scripts.gen").manualSteps;
 

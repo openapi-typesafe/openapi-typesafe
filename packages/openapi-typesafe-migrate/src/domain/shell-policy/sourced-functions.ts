@@ -16,8 +16,14 @@ import { commandEvents, type VariableEvent } from "./variable-events.js";
 /** What a call of one function leaves: the names its body sets, or undefined for any name. */
 export type FunctionNames = ReadonlyMap<string, LeftName> | undefined;
 
-/** A file's functions, by name, each with what a call of it leaves. */
-export type FunctionTable = ReadonlyMap<string, FunctionNames>;
+/**
+ * A file's functions, by name, each with what a call of it leaves. Only lookups, so the tables
+ * of sourced files are layered, never copied (function-tables.ts).
+ */
+export interface FunctionTable {
+  has(name: string): boolean;
+  get(name: string): FunctionNames;
+}
 
 export const NO_FUNCTIONS: FunctionTable = new Map();
 

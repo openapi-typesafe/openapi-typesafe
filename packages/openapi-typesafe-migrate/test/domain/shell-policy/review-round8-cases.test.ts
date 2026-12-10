@@ -115,10 +115,10 @@ describe("scriptFindings on where data goes, read from the AST", () => {
   it.for([
     'echo "npx openapi-typescript$V a.yaml" | run\n',
     'echo "npx openapi-typescript$V a.yaml" > t.sh; sh t.sh\n',
-  ])("steps once on a word that a quoted line and the data of %j both hold", (text) => {
-    // The fallback adds no step where the policy decided the same word already.
+  ])("steps once on the data word of %j, which a writer gives a shell", (text) => {
+    // A writer's text is no command line (round 21): the data model steps on its whole word.
     expect(scriptFindings(text, String).manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "10", word: "openapi-typescript$V" },
+      { kind: "old-name-in-command", location: "5", word: '"npx openapi-typescript$V a.yaml"' },
     ]);
   });
 });

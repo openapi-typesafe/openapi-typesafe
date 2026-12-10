@@ -117,6 +117,11 @@ export const FUNCTION_HEAD_PATTERN = "\\$[({]([a-z]+(?:-[a-z]+)*)[ \\t]+";
 export const EVAL = "eval";
 /** The function whose argument make runs in a shell: an embedded script (command-reads.ts). */
 export const SHELL_FUNCTION = "shell";
+/**
+ * The functions that print their argument and give an empty text (round 21): their text is no
+ * command, but make expands the calls inside it first (`$(info $(shell …))`).
+ */
+export const PRINT_FUNCTIONS: ReadonlySet<string> = new Set(["info", "warning", "error"]);
 const OPENING: ReadonlySet<string> = new Set(["(", "{"]);
 const CLOSINGS: ReadonlySet<string> = new Set([")", "}"]);
 

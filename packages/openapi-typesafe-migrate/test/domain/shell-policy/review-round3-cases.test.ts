@@ -58,7 +58,8 @@ describe("scriptFindings on text after a syntax error", () => {
     ["echo )\nexport X=/opt/openapi-typescript-helpers/bin\n", []],
     ["echo )\nnpx @hey-api/openapi-ts a.yaml\n", []],
     ["echo )\n# npx openapi-typescript a.yaml\n", []],
-    ['echo )\necho "use openapi-typescript here"\n', STEP],
+    // What echo prints is no command place (round 21).
+    ['echo )\necho "use openapi-typescript here"\n', []],
     ["echo )\nnpx openapi-typescript a.yaml -it\n", STEP],
     ["echo )\nbuiltin eval npx 'openapi-typescript$((1+2))' a.yaml -it\n", STEP],
     ['echo )\ncat <<EOF | sh\nnpx "openapi-typescript"\\$(V)"" a.yaml -it\nEOF\n', STEP],

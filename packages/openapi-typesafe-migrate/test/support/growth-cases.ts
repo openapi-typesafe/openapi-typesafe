@@ -26,6 +26,7 @@ import { MAKE_INCLUDE_GROWTH_CASES } from "./make-include-growth-cases.js";
 import { OPENER_GROWTH_CASES } from "./opener-growth-cases.js";
 import { PASTE_GROWTH_CASES } from "./paste-growth-cases.js";
 import { READER_GROWTH_CASES } from "./reader-growth-cases.js";
+import { ROUND21_GROWTH_CASES } from "./round21-growth-cases.js";
 import { SOURCE_GROWTH_CASES } from "./source-growth-cases.js";
 import { STEP_RUN_GROWTH_CASES } from "./step-run-growth-cases.js";
 import {
@@ -536,6 +537,7 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   ...STEP_RUN_GROWTH_CASES,
   ...GRAPH_GROWTH_CASES,
   ...DEEP_CHAIN_GROWTH_CASES,
+  ...ROUND21_GROWTH_CASES,
   "Compose escapes without a closing brace": {
     base: 50_000,
     run: (size) => withoutDollarEscapes("$${".repeat(size)).length,

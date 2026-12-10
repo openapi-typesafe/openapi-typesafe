@@ -12,6 +12,7 @@ import {
   stringRunsGenerator,
 } from "./just-concatenations.js";
 import { expressionAt, interpolationsOf, type JustLiteral } from "./just-expressions.js";
+import { joinedValues } from "./just-joined-values.js";
 import {
   type ParameterDefault,
   type RecipeHeader,
@@ -30,6 +31,7 @@ import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-fin
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import type { ShellWord } from "./shell-word-parts.js";
 import type { EmbeddedScript } from "./source/embedded-script.js";
+import { spanCover } from "./source/span-cover.js";
 import { applyTextEdits } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
 import {
@@ -153,15 +155,10 @@ function variableValues(
   assignments: readonly Assignment[],
   defaults: readonly ParameterDefault[],
 ): Map<string, string> {
-  const values = new Map<string, string>();
-  const named = [
-    ...assignments.map((found) => ({ ...found, value: assignmentText(found) })),
+  return joinedValues([
+    ...assignments.map((found) => ({ name: found.name, value: assignmentText(found) })),
     ...defaults.map((found) => ({ name: found.name, value: defaultValue(found) })),
-  ];
-  for (const { name, value } of named) {
-    values.set(name, [values.get(name), value].join(BLANK).trim());
-  }
-  return values;
+  ]);
 }
 
 /**
@@ -286,8 +283,12 @@ function justReads(text: string, reads: JustReads): EmbeddedRead[] {
 
 /** The literals of the interpolations of recipe lines: not of the text that just reads. */
 function interpolatedLiterals(text: string, skipped: readonly { start: number; end: number }[]) {
-  const isSkipped = (offset: number): boolean =>
-    skipped.some((span) => span.start <= offset && offset < span.end);
+  // Sorted and merged once (round 21): a scan of every span per interpolation was square work.
+  const isSkipped = spanCover(
+    skipped
+      .filter(({ start, end }) => end > start)
+      .map(({ start, end }) => ({ start, end: end - 1 })),
+  );
   return interpolationsOf(text)
     .filter((found) => !isSkipped(found.start))
     .flatMap((found) => found.literals);

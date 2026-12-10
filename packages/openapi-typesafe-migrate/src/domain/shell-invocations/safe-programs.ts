@@ -1,4 +1,5 @@
 import type { ShellCommand } from "../shell-word-parts.js";
+import { WRITERS } from "./producer-texts.js";
 
 /**
  * Programs whose arguments are uses that run nothing (ADR-048, the second-shell fallback). A
@@ -32,6 +33,10 @@ const SAFE_PROGRAMS: ReadonlySet<string> = new Set([
   "curl",
   // Formats files; a plugin is a module it loads by name, never text it gives to a shell.
   "prettier",
+  // Search text for a pattern: no option runs anything (GNU and BSD grep; not `rg --pre`).
+  "grep",
+  "egrep",
+  "fgrep",
   // Do nothing with their arguments.
   "true",
   ":",
@@ -69,3 +74,20 @@ export function isSafeProgram(words: ShellCommand, program: number): boolean {
   }
   return SAFE_PROGRAMS.has(name);
 }
+
+/**
+ * Whether the arguments of the program at `program` are text, not command places (round 21):
+ * it runs none of them, or it writes them (`echo`, `printf`). Where a writer's text goes to a
+ * shell, the data model of ADR-048 reads it there.
+ */
+export const takesTextArguments = (words: ShellCommand, program: number): boolean =>
+  isSafeProgram(words, program) || WRITERS.has(words[program]?.value ?? "");
+
+/** The folder of installed packages: a path into it names a file the migration removes. */
+const PACKAGE_FOLDER = "node_modules/";
+
+/**
+ * Whether an argument of such a program is only text: not a path into the installed packages
+ * (`cat node_modules/openapi-fetch/README.md`), which breaks once the old package is gone.
+ */
+export const isTextArgument = (value: string): boolean => !value.includes(PACKAGE_FOLDER);

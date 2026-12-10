@@ -93,6 +93,7 @@ export type Change =
  * holds it runs, search-path.ts), in an ignored file, or left after the run (old-name-left).
  */
 type OldNameStepKind = "old-name-in-command" | "ignored-file-names-package" | "old-name-left";
+type KeptPackageKind = "pinned-package" | "removed-package-kept";
 
 /**
  * Why a word after the generator may hold old flags that the tool cannot see: its value is not
@@ -114,13 +115,7 @@ export type ManualStep =
       readonly to: string;
     }
   | {
-      readonly kind: "catalog-reference-kept";
-      readonly field: string;
-      readonly name: string;
-      readonly catalog: string;
-    }
-  | {
-      readonly kind: "catalog-entry-outside";
+      readonly kind: "catalog-reference-kept" | "catalog-entry-outside";
       readonly field: string;
       readonly name: string;
       readonly catalog: string;
@@ -155,7 +150,8 @@ export type ManualStep =
   | { readonly kind: "setting-names-package"; readonly field: string; readonly name: string }
   | { readonly kind: "versioned-command"; readonly location: string }
   | VariableFlagStep
-  | { readonly kind: "pinned-package"; readonly location: string; readonly name: string }
+  /** A pinned old package, or a removal of one (`npm uninstall x`): kept, it names no successor. */
+  | { readonly kind: KeptPackageKind; readonly location: string; readonly name: string }
   | { readonly kind: "old-package-file"; readonly location: string; readonly path: string }
   | {
       readonly kind: OldNameStepKind;

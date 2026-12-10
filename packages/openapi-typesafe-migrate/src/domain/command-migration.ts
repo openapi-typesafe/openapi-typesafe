@@ -38,7 +38,11 @@ function renameAtEnd(word: ShellWord, name: string, to: string, suffix = ""): Te
   return span === undefined ? undefined : { ...span, text: to };
 }
 
-/** A word of an install command or a `--package` option that names an original package. */
+/**
+ * A word of an install command or a `--package` option that names an original package. A
+ * removal (`npm uninstall openapi-typescript`) is no install: renamed, it would remove the
+ * successor, so its name is kept with a step (round 21).
+ */
 export function packageFindings(found: PackageWord, locate: Locate): Finding[] {
   const { name, isPinned } = packageReference(found.value);
   const to = PACKAGE_RENAMES.get(name);
@@ -47,6 +51,9 @@ export function packageFindings(found: PackageWord, locate: Locate): Finding[] {
     return [];
   }
   const location = locate(offset);
+  if (found.isRemoved === true) {
+    return [{ offset, manualStep: { kind: "removed-package-kept", location, name } }];
+  }
   if (isPinned) {
     return [{ offset, manualStep: { kind: "pinned-package", location, name } }];
   }

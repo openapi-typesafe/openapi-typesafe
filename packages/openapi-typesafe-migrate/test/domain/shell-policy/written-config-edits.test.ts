@@ -20,10 +20,11 @@ describe("scriptFindings and a command line written to a config file", () => {
     ]);
   });
 
-  it("scriptFindings renames a command line written to a file that nothing runs", () => {
+  // What a writer writes is text, not a command (round 21): nothing runs it, so it stays as is.
+  it("scriptFindings keeps a command line written to a file that nothing runs", () => {
     const found = scriptFindings(`${WRITTEN} > notes.txt\n`, String);
 
-    expect(found.edits.map(({ text }) => text)).toEqual(["openapi-typesafe", "--immutable"]);
+    expect(found.edits).toEqual([]);
     expect(found.manualSteps).toEqual([]);
   });
 });

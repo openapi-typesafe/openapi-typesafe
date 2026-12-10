@@ -210,7 +210,7 @@ describe("migrateProject and an included file on disk that the project does not 
 
   it("migrateProject reads a recipe line of an ignored file as the shell does, # and all", async () => {
     const text = lines(DOCKER_COMPOSE, "-include .env") + SHELL_RECIPE;
-    const unlisted = { ".env": lines("gen:", "\tcurl a#b openapi-typescript") };
+    const unlisted = { ".env": lines("gen:", "\ttool a#b openapi-typescript") };
 
     const result = await migrated({ Makefile: text }, {}, unlisted);
 

@@ -26,10 +26,10 @@ describe("migrateYamlCommands and merge keys", () => {
   // A later alias of a class refers to the strings where they are given (ADR-048, review round 5).
   it("migrateYamlCommands reads an aliased item of an entrypoint list in each service", () => {
     const text = lines(
-      "x-grep: &grep grep",
+      "x-tool: &tool tool",
       "services:",
-      "  a: { entrypoint: [*grep, other] }",
-      "  b: { entrypoint: [*grep, openapi-typescript, api.yaml, -it] }",
+      "  a: { entrypoint: [*tool, other] }",
+      "  b: { entrypoint: [*tool, openapi-typescript, api.yaml, -it] }",
     );
 
     const migrated = migrateCompose(text);

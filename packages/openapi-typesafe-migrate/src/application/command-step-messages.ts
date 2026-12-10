@@ -59,12 +59,19 @@ const UNLISTED_FILE_TEXT_NOTE =
   "a Makefile includes this file and runs the generator with words of it, but the project " +
   "does not list it (git ignores it), so the tool did not edit it: rename";
 
-function pinnedPackageMessage(step: Extract<ManualStep, { kind: "pinned-package" }>): string {
+const REMOVED_PACKAGE_NOTE =
+  "the migration takes it out of the manifests, and pnpm and yarn fail on removing a package " +
+  "that is not there: delete the command, or keep it for an install the tool does not see";
+
+/** A package command that the tool kept: a pinned old package, or a removal of one. */
+function keptPackageMessage(
+  step: Extract<ManualStep, { kind: "pinned-package" | "removed-package-kept" }>,
+): string {
   const successor = PACKAGE_RENAMES.get(step.name) ?? step.name;
-  return (
-    `${step.location} names a pinned ${step.name}@<version>: ` +
-    `change it to ${successor}@<version>`
-  );
+  return step.kind === "removed-package-kept"
+    ? `${step.location} removes ${step.name}, kept as it is: ${REMOVED_PACKAGE_NOTE}`
+    : `${step.location} names a pinned ${step.name}@<version>: ` +
+        `change it to ${successor}@<version>`;
 }
 
 function containerNotKnownMessage(
@@ -191,6 +198,7 @@ type CommandStep = Extract<
       | "outside-make-value"
       | "build-argument"
       | "pinned-package"
+      | "removed-package-kept"
       | "old-package-file"
       | "old-name-in-command"
       | "ignored-file-names-package"
@@ -218,6 +226,7 @@ const COMMAND_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "outside-make-value",
   "build-argument",
   "pinned-package",
+  "removed-package-kept",
   "old-package-file",
   "old-name-in-command",
   "ignored-file-names-package",
@@ -248,7 +257,8 @@ export function commandStepMessage(step: CommandStep): string {
     case "command-string":
       return commandTextMessage(step);
     case "pinned-package":
-      return pinnedPackageMessage(step);
+    case "removed-package-kept":
+      return keptPackageMessage(step);
     case "old-package-file":
     case "old-name-in-command":
     case "ignored-file-names-package":

@@ -28,7 +28,7 @@ describe("migrateCommand", () => {
 
   it("migrateCommand reports a file of the old package and an argument it cannot tell", () => {
     const text =
-      "node node_modules/openapi-typescript/bin/cli.js && echo openapi-typescript-helpers";
+      "node node_modules/openapi-typescript/bin/cli.js && run openapi-typescript-helpers";
 
     expect(migrateCommand(text, "x")).toEqual({
       text,
@@ -222,7 +222,7 @@ describe("migrateCommand on the words of each command", () => {
 
   it.each([
     ["pnpm add openapi-react-query", "pnpm add openapi-typesafe-react-query"],
-    ["yarn remove openapi-typescript-helpers", "yarn remove openapi-typesafe-helpers"],
+    ["yarn add openapi-typescript-helpers", "yarn add openapi-typesafe-helpers"],
     ["deno add npm:openapi-fetch", "deno add npm:openapi-typesafe-fetch"],
     [
       "npx -p openapi-typescript openapi-typescript a",

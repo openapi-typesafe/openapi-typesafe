@@ -123,9 +123,24 @@ export class CallerReading {
 
   /** The calls of a function, or undefined where the script may call it in another way. */
   callsOf(name: string): readonly Invocation[] | undefined {
-    this.index ??= callIndex(this.found, this.site);
-    const { calls, mentioned, isComputed } = this.index;
+    const { calls, mentioned, isComputed } = this.indexed();
     return isComputed || mentioned.has(name) ? undefined : (calls.get(name) ?? []);
+  }
+
+  /** Whether a program word is computed: the script may then call any function. */
+  isComputed(): boolean {
+    return this.indexed().isComputed;
+  }
+
+  /** The names the script runs or mentions: no other function's calls are in it. */
+  names(): string[] {
+    const { calls, mentioned } = this.indexed();
+    return [...calls.keys(), ...mentioned];
+  }
+
+  private indexed(): CallIndex {
+    this.index ??= callIndex(this.found, this.site);
+    return this.index;
   }
 
   /** The value of a name at a call: a text, the value from outside the script, or open. */
@@ -186,28 +201,38 @@ class CallSites implements CallerNames {
 }
 
 /**
- * What reaches the calls of each function in the given scripts, which are all its callers: none
- * where a script may call it in a way the tool does not follow, or no script calls it. The
- * readings are asked for once a body reads a name, and may be shared by the files a script
- * sources, so a script is read once however many of them it calls.
+ * What reaches the calls of a function in the given scripts, which are all the scripts that may
+ * call it: none where a script may call it in a way the tool does not follow, or none calls it.
  */
-export function functionCallers(readingsOf: () => readonly CallerReading[]): FunctionCallers {
-  let readings: readonly CallerReading[] | undefined;
-  const known = new Map<string, CallSites | undefined>();
+export function callSites(
+  name: string,
+  readings: readonly CallerReading[],
+): CallerNames | undefined {
+  const calls: { reading: CallerReading; call: Invocation }[] = [];
+  for (const reading of readings) {
+    const found = reading.callsOf(name);
+    if (found === undefined) {
+      return undefined;
+    }
+    calls.push(...found.map((call) => ({ reading, call })));
+  }
+  return calls.length > 0 ? new CallSites(calls) : undefined;
+}
+
+/**
+ * What reaches the calls of each function in the scripts `readingsOf` gives for its name, read
+ * once per name: the scripts that may call it, which the caller finds by name, so a chain of
+ * sourced files is not read again for each file (sourced-caller-graph.ts).
+ */
+export function functionCallers(
+  readingsOf: (name: string) => readonly CallerReading[] | undefined,
+): FunctionCallers {
+  const known = new Map<string, CallerNames | undefined>();
   return (name) => {
-    if (known.has(name)) {
-      return known.get(name);
+    if (!known.has(name)) {
+      const readings = readingsOf(name);
+      known.set(name, readings === undefined ? undefined : callSites(name, readings));
     }
-    readings ??= readingsOf();
-    const calls: { reading: CallerReading; call: Invocation }[] = [];
-    let isKnown = true;
-    for (const reading of readings) {
-      const found = reading.callsOf(name);
-      isKnown &&= found !== undefined;
-      calls.push(...(found ?? []).map((call) => ({ reading, call })));
-    }
-    const sites = isKnown && calls.length > 0 ? new CallSites(calls) : undefined;
-    known.set(name, sites);
-    return sites;
+    return known.get(name);
   };
 }

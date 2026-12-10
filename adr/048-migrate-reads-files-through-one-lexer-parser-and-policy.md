@@ -1552,6 +1552,94 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   113; the 21 fuzz projects that gain one hold a glued program word, `'${V}openapi-typescript'`,
   in a recipe or Dockerfile); the writecheck over the corpus's written files, equal to round
   19's; the fuzz in three groups; tsc, biome, depcruise and the size rules.
+- **The docker and Compose CLI readers fail closed (twenty-third review, flip A; item 6: a step
+  unless proven safe):** the round 20 readers were allow-lists that skipped the options they knew
+  and read the next word as the image or the service, so an option they did not know (`--cpus
+  2`, `-m 1g`, `docker --context ci`, `docker compose -p x`, `--profile p`, `--project-directory
+  .`) shifted the words and the run went silent. Cause: an unknown word was read as a position.
+  Test gap: the cases used only the options in the table. Rule: the known options are data
+  (`container-cli-options.ts`: the global options of docker, podman and Compose, the options of
+  `run` and of `build`, each a flag or a value), read by one option reader (`cli-option-reader.ts`)
+  that answers `unknown` on any option it does not know; then the image, the service and their
+  arguments are unknown, and the run gets a caller step (`container-run-calls.ts`). A computed
+  image (`$(docker build -q .)`, `$T`) is unknown too, and so is a build whose file or context
+  is computed. `--entrypoint` replaces the image's entrypoint, so that run passes nothing. Guard:
+  `review-round21-cases.test.ts` runs unknown global, run and build options for docker, podman,
+  Compose v1 and v2; growth cases of many docker and Compose runs.
+- **The old-name step in unread files is a deny-list (twenty-third review, flip B):** the round 20
+  rule listed the run configs it knew (`run-config-files.ts`), so `fly.toml`, `railway.toml`,
+  `nixpacks.toml`, `devbox.json`, `wrangler.toml`, `firebase.json`, `docker-bake.hcl`,
+  extension-less scripts and `.ps1`, `.cmd`, `.bat` files went silent. Cause: an allow-list of an
+  open set. Rule: every unread text file gets the step where its old name is in a command-like
+  place (`command-places.ts`: a line or list item start, after a quote, `=`, `:`, `,`, a bracket
+  or an operator, after a runner and its options, a `node_modules` path; never a key), except
+  the kinds that never run their text (`non-run-files.ts`): lockfiles, docs and prose (`.md`,
+  `.txt`, `CHANGELOG`, …), generated headers, issue and PR templates and forms, spelling
+  dictionaries (cSpell files and a `cSpell.words` list in any JSON), `.gitignore`-like files,
+  tsconfig, CODEOWNERS, snapshots; comment lines and URLs are skipped. `run-config-files.ts` is
+  gone. The place check is a scan back from each name, linear per line (one regular expression
+  was polynomial: `linear-regexes.test.ts`). Guard: the review cases list both sides.
+- **Compose `extends` (twenty-third review):** a service's build, image and entrypoint come
+  through its `extends` chain in the same file (`compose-extended-images.ts`, an iterative walk
+  with memo); a base in another file, a missing base or a cycle makes the image unknown, so a
+  `docker compose run` of it gets a caller step, while its own `command` gets the
+  `container-not-known` step of the command reader (one step per line). A file linked only by
+  `extends.file` is migrated with the file that names it (`project-target.ts`).
+- **Runner placeholders (twenty-third review):** `concurrently -P` and `run-s`, `run-p`,
+  `npm-run-all` fill `{1}`, `{@}` and `{*}` with the words after `--` (`runner-placeholders.ts`);
+  a placeholder left unfilled makes the words unknown (`caller-arguments.ts`).
+- **A folder change in a function called in a loop (twenty-third review):** a function whose body
+  changes the folder (also through the functions it calls, found by a worklist) changes state
+  where it is called (`shell-state-changes.ts`), and the folder of a project command is read at
+  the call, not at the definition (`project-commands.ts` `folderReadings`). Cause: a `cd` in a
+  function body was applied where the function was defined. Guard: the review cases for gen.sh
+  and a Makefile recipe, and a growth case of many such functions in one loop. A safe round trip
+  (`trap … EXIT`, `cd web; cd ..`, balanced `pushd`/`popd`) stays a step: proving it needs the
+  folder stack on every path, and the step costs one line.
+- **Package removals and bun's own commands (twenty-third review):** a removal of an old package
+  (`npm uninstall`, `rm`, `un`, `pnpm remove`, `yarn remove`, `bun remove`, `deno remove`) is
+  not a generator call and is kept with a `removed-package-kept` step: renaming it would remove
+  a package that was never installed, and dropping it would leave the old one. `bun test`, and
+  the other built-in commands of pnpm, yarn and bun (`manager-own-commands.ts`), run no script,
+  so their words are never read as a script's arguments.
+- **Text is no command place (twenty-third review):** what `echo` and `printf` write, and the
+  arguments of a program that runs none of them (`grep`, `cat`, `curl`, … in `safe-programs.ts`,
+  `takesTextArguments`), get no step and no rename; a path into `node_modules` keeps its step,
+  since it breaks once the package is gone. Where such text reaches a shell (`| sh`, a file a
+  later command runs, `eval`), the data model still reads it there. The prose of a here-document
+  counts only at a command-like place of one of its lines, and make's `$(info …)`, `$(warning
+  …)` and `$(error …)` print their text (`withoutPrintedText` keeps the calls inside them). The
+  written-line reading of round 13 is gone: a writer's quoted line is data, never edited.
+- **Square work in sourced function chains (twenty-third review):** a chain of sourced files that
+  each define a function took 54 s at 8000 files. Causes: each file's summary copied the
+  functions of its whole chain, and each sourced file asked for all the files above it as
+  callers and read every one for every function. Test gap: the growth cases had many calls of
+  one file's functions, not a deep chain of files with functions. Guard: function tables are
+  layered, never copied (`function-tables.ts`); the sourcing graph above the files is read once,
+  with the callers indexed by the names they run or mention and the unknown and computed callers
+  spread down the graph once (`sourced-caller-graph.ts`); 22 s at 8000 files, linear, with a
+  work-growth case of the shape. A lookup in the layered tables first went down the layers by
+  recursion, so a chain of 8000 sourced files overflowed the call stack (the two sourced-chain
+  growth cases). Cause: one stack frame per layer. Test gap: the unit cases had a few layers.
+  Guard: the lookup reads the layers below on an explicit stack, and `function-tables.test.ts`
+  looks up through 100000 layers.
+- **Square work in justfile recipes (twenty-third review):** many recipes with a parameter of
+  one name (`f="g1.sh"`, `f="g2.sh"`, …) joined the growing text of that name at each one, and
+  each interpolation scanned all the skipped spans of the file; the native work grew 6.06 times
+  from N to 4N. Cause: a join per value and a scan per interpolation. Test gap: the growth case
+  "recipes that each call the next with an argument" passed under the limit before, so its square
+  part went unseen until this round's reading added to it. Guard:
+  each name's values are joined once (`just-joined-values.ts`), the skipped spans are a sorted
+  cover (`source/span-cover.ts`); that growth case now grows about 4.2 times.
+- **Gates (twenty-third review):** tests 1–8 with the bash and GNU make oracles required (6797
+  tests); all work-growth cases, chunks split under load; the fuzz of all eleven kinds;
+  mixcheck3 on all 3693 cases with MIXLEFT: 0 silent mixes; the only left names without a step
+  are text that `echo`, `printf` or `grep` is given (the rule above), and the `npm it` and `cit`
+  rows are a known fault of the gate's stub; the corpus of 6317 projects with 0 thrown, where
+  fuzz projects with an `old-name-left` step drop from 179 to 156 (text arguments), review cases
+  stay at 113, and two fixture projects gain one for an extension-less file that runs the old
+  name (flip B); the writecheck over the corpus's written files, equal to round 20's; tsc,
+  biome, depcruise and the size rules.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

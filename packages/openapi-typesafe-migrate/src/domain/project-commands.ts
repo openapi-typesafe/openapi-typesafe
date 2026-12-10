@@ -2,7 +2,12 @@ import type { CommandText } from "./file-command-texts.js";
 import { projectPathFrom } from "./relative-references.js";
 import { findInvocations } from "./shell-invocations/invocation-finder.js";
 import { ownParsedCommands, PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
-import { changesShellState } from "./shell-policy/shell-state-changes.js";
+import {
+  changesShellState,
+  isInFunction,
+  isOutOfOrder,
+  stateChangeOrder,
+} from "./shell-policy/shell-state-changes.js";
 import { changesFolder } from "./shell-policy/source-paths.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 
@@ -47,8 +52,12 @@ const PATH_SEPARATOR = "/";
 /** The builtins that change the folder of the commands after them. */
 const FOLDER_CHANGES: ReadonlySet<string> = new Set(["cd", "pushd", "popd"]);
 const CHANGE_FOLDER = "cd";
-/** Text that may hold a folder change, before the commands are read for one. */
-const FOLDER_CHANGE_TEXT_RE = /\b(?:cd|pushd|popd)\b/;
+/**
+ * Text that may hold a change of the shell's folder or state (shell-state-changes.ts), before
+ * the commands are read for one: a builtin that changes it, a dot source or a manager setting.
+ */
+const FOLDER_CHANGE_TEXT_RE =
+  /\b(?:cd|pushd|popd|source|eval|alias|trap)\b|(?:^|[\s;&|({])\.\s|npm_config_/i;
 /** A `cd` target that is no plain relative path: an expansion, `-`, `~`, an absolute path. */
 const NOT_PLAIN_FOLDER_RE = /[$`~*?[]|^-|^\//;
 
@@ -80,13 +89,61 @@ function lineOf(starts: readonly number[], offset: number): number {
 export const programName = (values: readonly string[]): string =>
   (values.find((value) => !ASSIGNMENT_RE.test(value)) ?? "").split(PATH_SEPARATOR).at(-1) ?? "";
 
-/** The starts of the `cd` commands of a text that change the folder of its own shell. */
-function ownFolderChanges(text: string): ReadonlySet<number> {
+/** How a command of a text may move the folder of later commands, from its scope (round 21). */
+interface FolderReading {
+  /** Whether it is a `cd` of the text's own shell, which `folderAfter` may follow. */
+  readonly isOwn: boolean;
+  /** Whether it runs in a function body: only where the function is called. */
+  readonly isInFunction: boolean;
+  /** Whether it runs in a loop or a branch: maybe more than once, or not at all. */
+  readonly isOutOfOrder: boolean;
+  /** Whether a change may run before it out of the text's order (a loop's next pass). */
+  readonly isLater: boolean;
+  /** Whether it changes its shell's state, also by calling a function that does. */
+  readonly isChanging: boolean;
+}
+
+/**
+ * The folder readings of the commands of a text, by the start of their first word. Only a text
+ * with a folder change, a loop or a function can move a later command out of the text's order;
+ * any other is read command by command (`folderAfter`).
+ */
+function folderReadings(text: string): ReadonlyMap<number, FolderReading> {
   if (!FOLDER_CHANGE_TEXT_RE.test(text)) {
-    return new Set();
+    return new Map();
   }
-  const changes = findInvocations(text).invocations.filter(changesFolder);
-  return new Set(changes.map(({ words }) => (words[0] as ShellWord).start));
+  const { invocations } = findInvocations(text);
+  const { isChanging, isLater } = stateChangeOrder(invocations);
+  return new Map(
+    invocations.map((invocation, index) => [
+      (invocation.words[0] as ShellWord).start,
+      {
+        isOwn: changesFolder(invocation),
+        isInFunction: isInFunction(invocation.scope),
+        isOutOfOrder: isOutOfOrder(invocation.scope),
+        isLater: isLater[index] === true,
+        isChanging: isChanging[index] === true,
+      },
+    ]),
+  );
+}
+
+/**
+ * The folder after a command read with its scope: a command of a function body moves nothing
+ * where it is written; a change in a loop or a branch, or a call of a function that changes the
+ * folder, leaves it unknown; any other is `folderAfter`'s.
+ */
+function readFolderAfter(at: string | undefined, words: ShellCommand, read?: FolderReading) {
+  if (read === undefined) {
+    return folderAfter(at, words, false);
+  }
+  if (read.isInFunction) {
+    return at;
+  }
+  if (read.isChanging && (read.isOutOfOrder || !changesShellState(words))) {
+    return undefined;
+  }
+  return folderAfter(at, words, read.isOwn);
 }
 
 /**
@@ -134,15 +191,17 @@ export function fileCommands(
     const takesAppended = script !== undefined && lastTakesAppended(text, lastStart);
     const firstLine = lineOf(starts, offset);
     const textStarts = lineStarts(text);
-    const ownChanges = ownFolderChanges(text);
+    const readings = folderReadings(text);
     let at = folder;
     return commands.map((words) => {
       const values = words.map((word) => word.value);
       const start = (words[0] as ShellWord).start;
       const line = firstLine + lineOf(textStarts, start) - 1;
       const isLast = start === lastStart;
-      const command = { path, line, folder: at, values, script, isLast, takesAppended };
-      const next = folderAfter(at, words, ownChanges.has(start));
+      const read = readings.get(start);
+      const here = read?.isLater === true ? undefined : at;
+      const command = { path, line, folder: here, values, script, isLast, takesAppended };
+      const next = readFolderAfter(here, words, read);
       at = next === undefined || isKept(next) ? next : undefined;
       return command;
     });

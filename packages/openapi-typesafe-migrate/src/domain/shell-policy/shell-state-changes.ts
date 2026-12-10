@@ -14,7 +14,9 @@ import { ownShellOf } from "./source-paths.js";
  * may run before any later command (`trap 'cd web' DEBUG`). So a call is proved to run in its
  * manifest's folder only when no command that may run before it in its shell is one of those:
  * one earlier in the text, any in the same loop (the next pass runs it after the call), and, for
- * a call in a function body, any of the text (the function may be called after it).
+ * a call in a function body, any of the text (the function may be called after it). A call of a
+ * function of the text whose body changes the caller's shell (`go() { cd web; }`, or one that
+ * calls such a function) is such a change where it is called (round 21): in a loop too.
  */
 
 /** The builtins that change the folder or run other code in the shell. */
@@ -49,6 +51,54 @@ function isWithin(invocation: Invocation, shell: CommandScope): boolean {
   return false;
 }
 
+/**
+ * The function whose body runs a scope in the caller's shell: none for a scope outside any
+ * function, or inside a subshell or second shell of the body (`go() ( cd web )`).
+ */
+function callerShellFunction(scope: CommandScope): string | undefined {
+  for (let current: CommandScope | undefined = scope; current; current = parentOf(current)) {
+    if (current.kind === "function") {
+      return current.name;
+    }
+    if (current.kind === "subshell" || current.kind === "shell") {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+/**
+ * The functions of a text whose call may change the caller's shell (above): one whose body runs
+ * a change, and, by a walk over the calls between bodies, one whose body calls such a function.
+ */
+function changingFunctions(invocations: readonly Invocation[]): ReadonlySet<string> {
+  const callers = new Map<string, string[]>();
+  const pending: string[] = [];
+  for (const { words, scope } of invocations) {
+    const caller = callerShellFunction(scope);
+    if (caller === undefined) {
+      continue;
+    }
+    const program = words[commandRoles(words).program ?? -1]?.value ?? "";
+    callers.set(program, [...(callers.get(program) ?? []), caller]);
+    pending.push(...(changesShellState(words) ? [caller] : []));
+  }
+  const changing = new Set<string>();
+  for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
+    if (!changing.has(name)) {
+      changing.add(name);
+      pending.push(...(callers.get(name) ?? []));
+    }
+  }
+  return changing;
+}
+
+/** Whether a command may change its shell's state: itself, or by calling a function (above). */
+function changesState(words: ShellCommand, functions: ReadonlySet<string>): boolean {
+  const program = words[commandRoles(words).program ?? -1]?.value;
+  return changesShellState(words) || (program !== undefined && functions.has(program));
+}
+
 /** The outermost loop around a scope, or undefined. */
 function outerLoopOf(scope: CommandScope): CommandScope | undefined {
   let found: CommandScope | undefined;
@@ -59,7 +109,7 @@ function outerLoopOf(scope: CommandScope): CommandScope | undefined {
 }
 
 /** Whether a scope is a function body or nested in one. */
-function isInFunction(scope: CommandScope): boolean {
+export function isInFunction(scope: CommandScope): boolean {
   for (let current: CommandScope | undefined = scope; current; current = parentOf(current)) {
     if (current.kind === "function") {
       return true;
@@ -69,10 +119,44 @@ function isInFunction(scope: CommandScope): boolean {
 }
 
 /** The changes of a text that may run after a later command: any, and those of each loop. */
-function changesAnywhere(invocations: readonly Invocation[]) {
-  const changing = invocations.filter(({ words }) => changesShellState(words));
+function changesAnywhere(invocations: readonly Invocation[], functions: ReadonlySet<string>) {
+  const changing = invocations.filter(({ words }) => changesState(words, functions));
   const loops = new Set(changing.map(({ scope }) => outerLoopOf(scope)));
   return { isAny: changing.length > 0, loops };
+}
+
+/** For each command of a text: whether it changes its shell's state, also by a call (above). */
+export interface StateChangeOrder {
+  readonly isChanging: readonly boolean[];
+  /**
+   * Whether a change may run before it out of the text's order: one in the same loop (the next
+   * pass), or any for a command in a function body (the function may be called after it).
+   */
+  readonly isLater: readonly boolean[];
+}
+
+/** The changes of each command of a text and those that may run before it out of order. */
+export function stateChangeOrder(invocations: readonly Invocation[]): StateChangeOrder {
+  const functions = changingFunctions(invocations);
+  const anywhere = changesAnywhere(invocations, functions);
+  return {
+    isChanging: invocations.map(({ words }) => changesState(words, functions)),
+    isLater: invocations.map(({ scope }) => {
+      const loop = outerLoopOf(scope);
+      const isLoopChanged = loop !== undefined && anywhere.loops.has(loop);
+      return isLoopChanged || (anywhere.isAny && isInFunction(scope));
+    }),
+  };
+}
+
+/** Whether a command runs in a function body, a loop or a branch: not once, in text order. */
+export function isOutOfOrder(scope: CommandScope): boolean {
+  for (let current: CommandScope | undefined = scope; current; current = parentOf(current)) {
+    if (current.kind === "function" || current.kind === "loop" || current.kind === "branch") {
+      return true;
+    }
+  }
+  return false;
 }
 
 /**
@@ -81,17 +165,14 @@ function changesAnywhere(invocations: readonly Invocation[]) {
  * web'`) counts only for the commands of that shell.
  */
 export function stateChangedBefore(invocations: readonly Invocation[]): boolean[] {
-  const anywhere = changesAnywhere(invocations);
+  const { isChanging, isLater } = stateChangeOrder(invocations);
   const shells: CommandScope[] = [];
   let isGlobal = false;
-  return invocations.map((invocation) => {
-    const loop = outerLoopOf(invocation.scope);
-    const isLater =
-      (loop !== undefined && anywhere.loops.has(loop)) ||
-      (anywhere.isAny && isInFunction(invocation.scope));
-    const isChanged = isGlobal || isLater || shells.some((shell) => isWithin(invocation, shell));
+  return invocations.map((invocation, index) => {
+    const isChanged =
+      isGlobal || isLater[index] === true || shells.some((shell) => isWithin(invocation, shell));
     const shell = ownShellOf(invocation.scope);
-    if (changesShellState(invocation.words)) {
+    if (isChanging[index] === true) {
       isGlobal ||= shell === undefined;
       shells.push(...(shell === undefined ? [] : [shell]));
     }

@@ -13,8 +13,12 @@ import { FLAG_RENAMES } from "../package-names.js";
  */
 
 const ASSIGN = "=";
-/** Shell text that expands to something the tool cannot see in the caller's words. */
-const EXPANSION_RE = /[$`]/;
+/**
+ * Shell text that expands to something the tool cannot see in the caller's words, and the
+ * placeholders that a runner fills with its own arguments (`run-s "gen -- {1}"`, `concurrently
+ * -P "npm run gen -- {@}"`, round 21) where the tool does not fill them.
+ */
+const EXPANSION_RE = /[$`]|\{(?:\d+|@|\*)\}/;
 /** The default field separators of the shell (IFS). */
 const FIELD_SEPARATOR_RE = /[ \t\n]+/;
 

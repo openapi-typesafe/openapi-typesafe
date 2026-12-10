@@ -1,3 +1,5 @@
+import { COMPOSE_RUN, CONTAINER_RUN } from "./container-cli-options.js";
+
 /**
  * The programs that run another program or install packages, so the migration can tell the
  * generator command and package names from the words of other commands. `docker run -it` keeps
@@ -39,29 +41,13 @@ const launcher = (
   return { words, packageOptions, valueOptions: allValueOptions, operands: 0 };
 };
 
-/** Options of `docker run` and `docker exec` that take a value. */
-export const CONTAINER_OPTIONS: ReadonlySet<string> = new Set([
-  "-e",
-  "--env",
-  "--env-file",
-  "-v",
-  "--volume",
-  "--mount",
-  "-p",
-  "--publish",
-  "-w",
-  "--workdir",
-  "-u",
-  "--user",
-  "--name",
-  "--network",
-  "--entrypoint",
-  "--platform",
-  "-l",
-  "--label",
-  "-h",
-  "--hostname",
-  "--add-host",
+/**
+ * Options of `docker run`, `docker exec` and `docker compose run` that take a value, from the
+ * tables the run reader knows (container-cli-options.ts, round 21).
+ */
+const CONTAINER_OPTIONS: ReadonlySet<string> = new Set([
+  ...CONTAINER_RUN.values,
+  ...COMPOSE_RUN.values,
 ]);
 
 /** `docker run <image> <command>`: the image comes first, then the command run in it. */
@@ -179,22 +165,36 @@ export const LAUNCHERS: readonly Launcher[] = [
 /** A subcommand that installs, updates or removes the packages named by its other arguments. */
 export interface Installer {
   readonly words: readonly string[];
+  /**
+   * Whether it removes the packages it names (`npm uninstall x`): a removal of an old package
+   * is no install of its successor, so its name is kept (round 21, command-migration.ts).
+   */
+  readonly isRemoval: boolean;
 }
 
 const installers = (manager: string, subcommands: readonly string[]): Installer[] =>
-  subcommands.map((subcommand) => ({ words: [manager, subcommand] }));
+  subcommands.map((subcommand) => ({ words: [manager, subcommand], isRemoval: false }));
 
-const NPM_INSTALL = ["install", "i", "add", "update", "up", "uninstall", "remove", "rm", "un"];
+const removers = (manager: string, subcommands: readonly string[]): Installer[] =>
+  subcommands.map((subcommand) => ({ words: [manager, subcommand], isRemoval: true }));
+
+const NPM_INSTALL = ["install", "i", "add", "update", "up"];
+const NPM_REMOVE = ["uninstall", "remove", "rm", "r", "un", "unlink"];
 
 export const INSTALLERS: readonly Installer[] = [
   ...installers("npm", NPM_INSTALL),
-  ...installers("pnpm", ["add", "update", "up", "remove", "rm", "uninstall", "un"]),
-  ...installers("yarn", ["add", "upgrade", "up", "remove"]),
+  ...removers("npm", NPM_REMOVE),
+  ...installers("pnpm", ["add", "update", "up"]),
+  ...removers("pnpm", ["remove", "rm", "uninstall", "un"]),
+  ...installers("yarn", ["add", "upgrade", "up"]),
+  ...removers("yarn", ["remove"]),
   // Yarn 1 installs global packages with `yarn global add`.
-  { words: ["yarn", "global", "add"] },
-  { words: ["yarn", "global", "remove"] },
-  ...installers("bun", ["add", "a", "update", "remove", "rm", "install", "i"]),
-  ...installers("deno", ["add", "install", "i", "remove", "uninstall"]),
+  { words: ["yarn", "global", "add"], isRemoval: false },
+  { words: ["yarn", "global", "remove"], isRemoval: true },
+  ...installers("bun", ["add", "a", "update", "install", "i"]),
+  ...removers("bun", ["remove", "rm"]),
+  ...installers("deno", ["add", "install", "i"]),
+  ...removers("deno", ["remove", "uninstall"]),
 ];
 
 /** `npm:` names a package in Deno commands (`deno run npm:openapi-typescript`). */

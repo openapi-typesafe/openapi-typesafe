@@ -12,6 +12,8 @@ import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 export interface PackageWord {
   readonly word: ShellWord;
   readonly value: string;
+  /** Whether a removal names it (`npm uninstall x`), which keeps an old name (round 21). */
+  readonly isRemoved?: boolean;
 }
 
 export interface CommandRoles {
@@ -147,11 +149,11 @@ function launchedProgram(
 }
 
 /** The package arguments of an install command: every word that is not an option. */
-const installArguments = (words: ShellCommand, start: number): PackageWord[] =>
+const installArguments = (words: ShellCommand, start: number, isRemoved: boolean): PackageWord[] =>
   words
     .slice(start)
     .filter((word) => !isOption(word))
-    .map((word) => ({ word, value: word.value }));
+    .map((word) => ({ word, value: word.value, isRemoved }));
 
 /** The roles of the words of one simple command. */
 export function commandRoles(words: ShellCommand): CommandRoles {
@@ -161,7 +163,8 @@ export function commandRoles(words: ShellCommand): CommandRoles {
   while (index < words.length) {
     const installer = matchingPrefix(INSTALLERS_BY_FIRST_WORD, nameAt, index);
     if (installer !== undefined) {
-      packages.push(...installArguments(words, index + installer.words.length));
+      const start = index + installer.words.length;
+      packages.push(...installArguments(words, start, installer.isRemoval));
       return { program: undefined, packages };
     }
     const launcher = matchingPrefix(LAUNCHERS_BY_FIRST_WORD, nameAt, index);

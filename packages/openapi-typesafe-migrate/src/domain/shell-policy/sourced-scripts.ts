@@ -3,6 +3,7 @@ import { folderOf } from "../make-includes.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import { folderTimeline } from "./folder-timeline.js";
+import { LayeredFunctions } from "./function-tables.js";
 import { GluedSignatures } from "./glued-flags.js";
 import type { ProgramFolders } from "./search-path.js";
 import {
@@ -209,7 +210,8 @@ export class SourcedScripts implements SourceFiles {
     // A sourced file runs in its sourcer's shell: `$0` stays, `BASH_SOURCE` names the file.
     const site = { ...from, scripts: this, ownFolder: folderOf(path) };
     const values = new SourcedValues(site, invocations);
-    const functions = new Map([...values.functions, ...sourcedFunctions(found, values.functions)]);
+    const own = sourcedFunctions(found, values.functions);
+    const functions = new LayeredFunctions(own, [values.functions]);
     const pathSite = {
       folders: from.folders,
       programs: this.programs,

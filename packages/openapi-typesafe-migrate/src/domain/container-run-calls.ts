@@ -1,6 +1,15 @@
-import { CONTAINER_OPTIONS } from "./command-launchers.js";
+import { readOptions } from "./cli-option-reader.js";
+import {
+  COMPOSE_GLOBAL,
+  COMPOSE_RUN,
+  CONTAINER_RUN,
+  DOCKER_GLOBAL,
+  IMAGE_BUILD,
+  type OptionTable,
+  PODMAN_GLOBAL,
+} from "./container-cli-options.js";
 import { projectPathFrom } from "./relative-references.js";
-import { type PassedFlags, passedFlags } from "./shell-policy/caller-arguments.js";
+import { type PassedFlags, passedFlags, UNKNOWN_CALLERS } from "./shell-policy/caller-arguments.js";
 
 /**
  * The commands that run a container or build an image (round 20), read from their words: `docker
@@ -8,40 +17,45 @@ import { type PassedFlags, passedFlags } from "./shell-policy/caller-arguments.j
  * `docker-compose` and Podman's), and `docker build -t <tag> [-f <file>] <context>`. A run gives
  * its words to the image's entrypoint, so where that entrypoint runs the generator they are
  * generator arguments (image-entrypoint-kinds.ts); a `--entrypoint` option replaces it.
+ *
+ * Round 21 (ADR-048 item 6): the options are read by the tables of container-cli-options.ts,
+ * global ones before the command too (`docker --context x run`, `docker compose -f a.yaml run`).
+ * An option no table knows, or an image the shell computes (`$(docker build -q .)`, `$TAG`),
+ * leaves the image and the position of its words unknown: such a run is an unknown run, which
+ * gets a step wherever the project builds an image that runs the generator, and such a build may
+ * give its tags to that image.
  */
 
-/** The words that start a command, longest first, and what the command does. */
-const RUNS: readonly (readonly string[])[] = [
-  ["docker", "compose", "run"],
-  ["docker", "container", "run"],
-  ["podman", "compose", "run"],
-  ["podman", "container", "run"],
-  ["docker-compose", "run"],
-  ["podman-compose", "run"],
-  ["docker", "run"],
-  ["podman", "run"],
-];
-const BUILDS: readonly (readonly string[])[] = [
-  ["docker", "buildx", "build"],
-  ["docker", "image", "build"],
-  ["docker", "build"],
-  ["podman", "build"],
-  ["buildah", "bud"],
-];
-
-const ENTRYPOINT_OPTION = "--entrypoint";
-const TAG_OPTIONS: ReadonlySet<string> = new Set(["-t", "--tag"]);
-const FILE_OPTIONS: ReadonlySet<string> = new Set(["-f", "--file"]);
-/** Options of a build that take a value, besides the tag and the file. */
-const BUILD_VALUE_OPTIONS: ReadonlySet<string> = new Set([
-  ...["--build-arg", "--target", "--platform", "--network", "--secret", "--ssh", "--label"],
-  ...["--cache-from", "--cache-to", "--output", "-o", "--progress", "--build-context"],
+/** The programs that run containers, and the global options of each. */
+const ENGINES: ReadonlyMap<string, OptionTable> = new Map([
+  ["docker", DOCKER_GLOBAL],
+  ["podman", PODMAN_GLOBAL],
 ]);
-const OPTION_PREFIX = "-";
-const VALUE_JOINER = "=";
+const COMPOSE_PROGRAMS: ReadonlySet<string> = new Set(["docker-compose", "podman-compose"]);
+const BUILDAH = "buildah";
+const COMPOSE = "compose";
+const RUN = "run";
+const BUILD = "build";
+/** The command words before `run` or `build` that name the same command. */
+const RUN_STARTS: readonly (readonly string[])[] = [[RUN], ["container", RUN]];
+const BUILD_STARTS: readonly (readonly string[])[] = [
+  [BUILD],
+  ["buildx", BUILD],
+  ["image", BUILD],
+  ["builder", BUILD],
+];
+const BUILDAH_STARTS: readonly (readonly string[])[] = [["bud"], [BUILD]];
+const ENTRYPOINT_OPTION = "--entrypoint";
+const TAG_OPTIONS: readonly string[] = ["-t", "--tag"];
+const FILE_OPTIONS: readonly string[] = ["-f", "--file"];
+const TAG_JOINED_RE = /^(?:--tag=|-t)(.+)$/;
 const DEFAULT_DOCKERFILE = "Dockerfile";
 const PATH_SEPARATOR = "/";
 const ASSIGNMENT_RE = /^[A-Za-z_]\w*=/;
+/** A word the shell computes: its value is known only when the command runs. */
+const COMPUTED_RE = /[$`]/;
+/** A context read from standard input: its Dockerfile is not a project file. */
+const STDIN_CONTEXT = "-";
 /** The tag Docker adds to an image name that has none. */
 const LATEST_TAG = ":latest";
 
@@ -49,62 +63,132 @@ const LATEST_TAG = ":latest";
 export const imageName = (written: string): string =>
   written.endsWith(LATEST_TAG) ? written.slice(0, -LATEST_TAG.length) : written;
 
-/** The words after the program words a command starts with, or undefined for another command. */
-function wordsAfter(values: readonly string[], starts: readonly (readonly string[])[]) {
+/** A container command after its program and global options, or one whose options are unknown. */
+type ContainerCommand =
+  | { readonly kind: "engine" | "compose" | "buildah"; readonly words: readonly string[] }
+  | { readonly kind: "unknown"; readonly words: readonly string[] };
+
+/** The words after the global options of a table, or the command as unknown. */
+function afterGlobals(
+  kind: "engine" | "compose",
+  words: readonly string[],
+  globals: OptionTable,
+): ContainerCommand {
+  const read = readOptions(words, globals);
+  return read.kind === "read" ? { kind, words: read.rest } : { kind: "unknown", words };
+}
+
+/** The container command of a command's words (above), or undefined for another program. */
+function containerCommand(values: readonly string[]): ContainerCommand | undefined {
   const first = values.findIndex((value) => !ASSIGNMENT_RE.test(value));
-  const words = first < 0 ? [] : values.slice(first);
+  const program = (values[first] ?? "").split(PATH_SEPARATOR).at(-1) ?? "";
+  const words = values.slice(first + 1);
+  const globals = ENGINES.get(program);
+  if (globals !== undefined) {
+    const engine = afterGlobals("engine", words, globals);
+    return engine.kind === "engine" && engine.words[0] === COMPOSE
+      ? afterGlobals("compose", engine.words.slice(1), COMPOSE_GLOBAL)
+      : engine;
+  }
+  if (COMPOSE_PROGRAMS.has(program)) {
+    return afterGlobals("compose", words, COMPOSE_GLOBAL);
+  }
+  return program === BUILDAH ? { kind: "buildah", words } : undefined;
+}
+
+/** The words after the first of `starts` that starts `words`, or undefined. */
+function afterStart(words: readonly string[], starts: readonly (readonly string[])[]) {
   const start = starts.find((one) => one.every((word, index) => words[index] === word));
   return start === undefined ? undefined : words.slice(start.length);
 }
 
-/** The options before the first operand, with their values, and the words from it on. */
-function splitOptions(words: readonly string[], valueOptions: ReadonlySet<string>) {
-  const options = new Map<string, string[]>();
-  let index = 0;
-  while (index < words.length && (words[index] as string).startsWith(OPTION_PREFIX)) {
-    const [name = "", joined] = (words[index] as string).split(VALUE_JOINER, 2);
-    const takesValue = joined === undefined && valueOptions.has(name);
-    const value = joined ?? (takesValue ? words[index + 1] : undefined) ?? "";
-    options.set(name, [...(options.get(name) ?? []), value]);
-    index += takesValue ? 2 : 1;
-  }
-  return { options, operands: words.slice(index) };
-}
-
 /** A run of an image or a service: its name, and what its words pass to the entrypoint. */
-export interface ContainerRun {
-  readonly name: string;
-  readonly passed: PassedFlags;
+export type ContainerRun =
+  | { readonly kind: "run"; readonly name: string; readonly passed: PassedFlags }
+  | { readonly kind: "unknown"; readonly passed: PassedFlags };
+
+const UNKNOWN_RUN: ContainerRun = { kind: "unknown", passed: UNKNOWN_CALLERS };
+
+/** The words of a run after `run` and the table of its options, or undefined for no run. */
+function runWords(command: ContainerCommand) {
+  if (command.kind === "compose") {
+    const words = afterStart(command.words, [[RUN]]);
+    return words === undefined ? undefined : { words, table: COMPOSE_RUN };
+  }
+  const words = command.kind === "engine" ? afterStart(command.words, RUN_STARTS) : undefined;
+  return words === undefined ? undefined : { words, table: CONTAINER_RUN };
 }
 
-/** The run a command's words make, or undefined for no run or one that sets its entrypoint. */
+/**
+ * The run a command's words make, or undefined for no run or one that sets its entrypoint. A
+ * command whose options or image are not known is an unknown run (above).
+ */
 export function containerRun(values: readonly string[]): ContainerRun | undefined {
-  const words = wordsAfter(values, RUNS);
-  const { options, operands } = splitOptions(words ?? [], CONTAINER_OPTIONS);
-  const [name, ...passed] = operands;
-  if (words === undefined || name === undefined || options.has(ENTRYPOINT_OPTION)) {
+  const command = containerCommand(values);
+  if (command === undefined) {
     return undefined;
   }
-  return { name: imageName(name), passed: passedFlags(passed) };
+  if (command.kind === "unknown") {
+    return command.words.includes(RUN) ? UNKNOWN_RUN : undefined;
+  }
+  const run = runWords(command);
+  const read = run === undefined ? undefined : readOptions(run.words, run.table);
+  if (read === undefined || (read.kind === "read" && read.options.has(ENTRYPOINT_OPTION))) {
+    return undefined;
+  }
+  const [name, ...passed] = read.kind === "read" ? read.rest : [];
+  if (read.kind === "unknown" || name === undefined || COMPUTED_RE.test(name)) {
+    return read.kind === "read" && name === undefined ? undefined : UNKNOWN_RUN;
+  }
+  return { kind: "run", name: imageName(name), passed: passedFlags(passed) };
 }
 
 /** A build of an image: the Dockerfile it reads, as a project path, and the tags it gives. */
-export interface ImageBuild {
-  readonly dockerfile: string | undefined;
-  readonly tags: readonly string[];
+export type ImageBuild =
+  | { readonly kind: "build"; readonly dockerfile: string | undefined; readonly tags: string[] }
+  | { readonly kind: "unknown"; readonly tags: readonly string[] };
+
+/** The tags of a build whose options are not known: each word after a tag option. */
+function unreadTags(words: readonly string[]): string[] {
+  return words.flatMap((word, index) => {
+    const joined = TAG_JOINED_RE.exec(word)?.[1];
+    const next = TAG_OPTIONS.includes(word) ? words[index + 1] : undefined;
+    const tag = joined ?? next;
+    return tag === undefined ? [] : [imageName(tag)];
+  });
 }
 
-/** The build a command's words make in `folder`, or undefined for no build. */
+/** The words of a build after its command words, or undefined for no build. */
+function buildWords(command: ContainerCommand): readonly string[] | undefined {
+  switch (command.kind) {
+    case "engine":
+      return afterStart(command.words, BUILD_STARTS);
+    case "buildah":
+      return afterStart(command.words, BUILDAH_STARTS);
+    case "unknown":
+      return command.words.includes(BUILD) ? command.words : undefined;
+    default:
+      return undefined;
+  }
+}
+
+/** The build a command's words make in `folder`, or undefined for no build (above). */
 export function imageBuild(values: readonly string[], folder: string): ImageBuild | undefined {
-  const words = wordsAfter(values, BUILDS);
-  const valueOptions = new Set([...TAG_OPTIONS, ...FILE_OPTIONS, ...BUILD_VALUE_OPTIONS]);
-  const { options, operands } = splitOptions(words ?? [], valueOptions);
-  if (words === undefined) {
+  const command = containerCommand(values);
+  const words = command === undefined ? undefined : buildWords(command);
+  if (command === undefined || words === undefined) {
     return undefined;
   }
-  const tags = [...TAG_OPTIONS].flatMap((option) => options.get(option) ?? []).map(imageName);
-  const file = [...FILE_OPTIONS].flatMap((option) => options.get(option) ?? []).at(-1);
-  const context = operands[0] ?? ".";
+  const read = readOptions(words, IMAGE_BUILD);
+  if (command.kind === "unknown" || read.kind === "unknown") {
+    return { kind: "unknown", tags: unreadTags(words) };
+  }
+  const tags = TAG_OPTIONS.flatMap((option) => read.options.get(option) ?? []).map(imageName);
+  const file = FILE_OPTIONS.flatMap((option) => read.options.get(option) ?? []).at(-1);
+  const context = read.rest[0] ?? ".";
   const written = file ?? `${context}${PATH_SEPARATOR}${DEFAULT_DOCKERFILE}`;
-  return { dockerfile: projectPathFrom(folder, written), tags };
+  const isComputed = COMPUTED_RE.test(written) || context === STDIN_CONTEXT;
+  return isComputed
+    ? { kind: "unknown", tags }
+    : { kind: "build", dockerfile: projectPathFrom(folder, written), tags };
 }

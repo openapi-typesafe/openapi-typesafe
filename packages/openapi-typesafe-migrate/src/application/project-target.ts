@@ -156,8 +156,12 @@ async function linkedFilesOf(
 ) {
   const { calledMakefiles: called, sourcedScripts: sourced } = referenced;
   const links = [...makefileLinks(called), ...yaml.compose.links];
-  const linked = await filesLinkedToOldNames(links, files, called.unreadIncludes);
-  return new Set([...linked, ...(sourced.namingSourcers ?? []), ...namingBuildSources(yaml)]);
+  // A Compose file whose build names the generator counts as naming it for the files linked to
+  // it: a service of another file that extends one of its services runs that image (round 21).
+  const building = namingBuildSources(yaml);
+  const seeds = new Set([...called.unreadIncludes, ...building]);
+  const linked = await filesLinkedToOldNames(links, files, seeds);
+  return new Set([...linked, ...(sourced.namingSourcers ?? []), ...building]);
 }
 
 /**

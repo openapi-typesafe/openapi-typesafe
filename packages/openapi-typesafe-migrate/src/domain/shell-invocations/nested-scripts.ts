@@ -18,7 +18,7 @@ import type {
 import { shellScript } from "../shell-scripts.js";
 import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
-import { WRITERS } from "./producer-texts.js";
+import { takesTextArguments } from "./safe-programs.js";
 import { type ExpandedText, expandedParts, joinedWords, type ScriptText } from "./script-text.js";
 
 /**
@@ -55,8 +55,6 @@ export type NestedScript =
       readonly backquote?: Span;
       /** What runs the text, for a second shell's script; none for a text that may not run. */
       readonly sink?: ScriptSink | undefined;
-      /** A command line that `echo` or `printf` writes: it runs only where the text goes. */
-      readonly isWritten?: boolean;
     };
 
 /**
@@ -186,20 +184,24 @@ export function holdingWords(
   // `FLAGS=x sh -c …` and `env FLAGS=x sh -c …` start the shell as `sh -c …` does.
   const shell = program === undefined ? undefined : shellScript(command.slice(program));
   const assignments = commandLineAssignments(command);
-  const isWritten = WRITERS.has(command[program ?? -1]?.value ?? "");
+  // What `echo` or `printf` writes, and the arguments of a program that runs none of them
+  // (`grep -r "openapi-typescript a.yaml" docs`), are text, not command lines (round 21): a
+  // writer's text that reaches a shell is read where it goes (data-flow.ts).
+  const isData = program !== undefined && takesTextArguments(command, program);
   return words.flatMap((word, index): HoldingWord[] => {
     const bridged = command[index] as ShellWord;
     const assignment = assignments.get(bridged);
     if (assignment !== undefined) {
       return [{ word: bridged, script: assignmentScript(script, word, assignment) }];
     }
-    if (bridged !== shell && (index === program || !isQuotedCommandLine(word, bridged.value))) {
+    const isLine = !isData && isQuotedCommandLine(word, bridged.value);
+    if (bridged !== shell && (index === program || !isLine)) {
       return [];
     }
     const expanded = expandedParts(script.text, word.parts, word.span.start);
     // A quoted command line may run in some layer (`concurrently "a && b"`), or not at all.
     const sink = bridged === shell ? RUN : undefined;
-    const held = { kind: "derived", expanded, isNamedInPlace: false, sink, isWritten } as const;
+    const held = { kind: "derived", expanded, isNamedInPlace: false, sink } as const;
     return [{ word: bridged, script: held }];
   });
 }
@@ -226,22 +228,8 @@ export function nestedScripts(
   });
 }
 
-/**
- * What holds a command line that `echo` or `printf` writes (`echo "npx …" >> README.md`): the
- * text is data, which a second shell parses only where the layers of ADR-048 find it runs, so it
- * is read as a value that no eval runs. No variable has this name.
- */
-const WRITTEN_LINE = "";
-
-/** Whether a command is in a line that `echo` or `printf` writes, by what holds it. */
-export const isWrittenLine = (heldBy: readonly string[] | undefined): boolean =>
-  heldBy?.includes(WRITTEN_LINE) === true;
-
-/** The variable that holds a derived script, or the written command line that it is. */
-export function heldNames({ sink, isWritten }: DerivedScript): string[] {
-  if (isWritten === true) {
-    return [WRITTEN_LINE];
-  }
+/** The variable that holds a derived script. */
+export function heldNames({ sink }: DerivedScript): string[] {
   // An array's list is expanded by the first shell as it is assigned: its words are read as
   // they are written, and its values joined (`"${a[*]}"`) are data of their own.
   return sink?.kind === "variable" && sink.isArray !== true ? [sink.name] : [];

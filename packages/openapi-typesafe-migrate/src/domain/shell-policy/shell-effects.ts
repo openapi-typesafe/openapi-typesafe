@@ -6,6 +6,7 @@ import type { FoundInvocations, Invocation } from "../shell-invocations/found-in
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import { type FoldersAt, folderTimeline } from "./folder-timeline.js";
 import { callerEvents, type FunctionCallers } from "./function-caller-events.js";
+import { LayeredFunctions } from "./function-tables.js";
 import { LayeredEffect } from "./layered-effect.js";
 import {
   type EffectNames,
@@ -18,7 +19,7 @@ import type { CallerSite } from "./script-run-flags.js";
 import type { ProgramFolders, ProgramSite, SearchPathChange } from "./search-path.js";
 import { changesFolder, isSourceCommand, type SourceFolders } from "./source-paths.js";
 import { sourceTarget } from "./source-targets.js";
-import type { FunctionNames, FunctionTable } from "./sourced-functions.js";
+import { type FunctionTable, NO_FUNCTIONS } from "./sourced-functions.js";
 import { TEXT_END, TextValues } from "./text-values.js";
 import type {
   EndEvent,
@@ -182,7 +183,7 @@ export class SourcedValues {
   private next = OUTSIDE_VALUE - 1;
   private readonly site: SourceSite | undefined;
   /** The functions that the text's sources define, by name. */
-  readonly functions: ReadonlyMap<string, FunctionNames>;
+  readonly functions: FunctionTable;
   /** The folders the shell may be in at each command, where a relative path starts. */
   private readonly foldersAt: FoldersAt;
 
@@ -236,15 +237,11 @@ export class SourcedValues {
    * The functions that the text's sources define, wherever a call stands: a name two files
    * define differently may set any name.
    */
-  private sourcedFunctions(invocations: readonly Invocation[]): Map<string, FunctionNames> {
-    const functions = new Map<string, FunctionNames>();
-    for (const invocation of invocations.filter(({ words }) => isSourceCommand(words))) {
-      for (const [name, names] of this.summaryAt(invocation)?.functions ?? []) {
-        const isOther = functions.has(name) && functions.get(name) !== names;
-        functions.set(name, isOther ? undefined : names);
-      }
-    }
-    return functions;
+  private sourcedFunctions(invocations: readonly Invocation[]): FunctionTable {
+    const tables = invocations
+      .filter(({ words }) => isSourceCommand(words))
+      .flatMap((invocation) => this.summaryAt(invocation)?.functions ?? []);
+    return new LayeredFunctions(NO_FUNCTIONS, tables);
   }
 
   /** The events of a call of a sourced file's function: the names its body may set. */

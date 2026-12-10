@@ -1,7 +1,9 @@
 import type { Finding, Locate } from "./argument-findings.js";
 import { composeBuildArgumentFindings } from "./compose-build-arguments.js";
 import { type ServiceDockerfile, serviceDockerfiles } from "./compose-builds.js";
+import { extendedImages, type OwnImage } from "./compose-extended-images.js";
 import { type ServiceString, serviceStringGroups } from "./compose-service-strings.js";
+import { serviceExtensions } from "./compose-services.js";
 import type { DocumentValue } from "./config-documents.js";
 import type { DocumentPath, DocumentString } from "./config-tree.js";
 import { imageArgumentsReach } from "./image-entrypoint-kinds.js";
@@ -99,21 +101,48 @@ function reachesGenerator(dockerfile: ServiceDockerfile, read: ComposeFileRead):
   return text === undefined || imageArgumentsReach(text, dockerfile.target) === "generator";
 }
 
-/** The services whose image's entrypoint gets their command as arguments of the generator. */
-function generatorServices(values: readonly DocumentValue[], read: ComposeFileRead) {
-  const services = serviceParts(values);
+/** The image of each service through its `extends` (compose-extended-images.ts). */
+function servicesThroughExtends(values: readonly DocumentValue[], services: ServiceMap) {
   const builds = serviceDockerfiles(values);
+  const own = new Map(
+    [...services].map(([service, parts]): [string, OwnImage] => [
+      service,
+      { build: builds.get(service), image: parts.image, isEntered: parts.isEntered },
+    ]),
+  );
+  return extendedImages({ own, extensions: serviceExtensions(values) });
+}
+
+type ServiceMap = ReadonlyMap<string, ServiceParts>;
+
+/**
+ * The services whose image's entrypoint gets their command as arguments of the generator, also
+ * through `extends`; a service whose image is not known may pass them (round 21), and counts
+ * where `isUnknownReached` says so: for the runs of other files, not for its own command.
+ */
+function generatorServices(
+  values: readonly DocumentValue[],
+  read: ComposeFileRead,
+  isUnknownReached: boolean,
+) {
+  const services = serviceParts(values);
+  const images = servicesThroughExtends(values, services);
   const byImage = new Map<string, ServiceDockerfile>();
-  for (const [service, dockerfile] of builds) {
-    const image = services.get(service)?.image;
-    if (image !== undefined) {
-      byImage.set(image, dockerfile);
+  for (const { build, image } of images.values()) {
+    if (image !== undefined && build !== undefined) {
+      byImage.set(image, build);
     }
   }
-  return [...services].filter(([service, parts]) => {
-    const dockerfile = builds.get(service) ?? byImage.get(parts.image ?? "");
-    const isReached = dockerfile !== undefined && reachesGenerator(dockerfile, read);
-    return isReached && !parts.isEntered;
+  return [...services].flatMap(([service, parts]): [string, ServiceParts][] => {
+    const found = images.get(service);
+    const dockerfile = found?.build ?? byImage.get(found?.image ?? "");
+    const isReached =
+      dockerfile === undefined
+        ? isUnknownReached && found?.isUnknown === true
+        : reachesGenerator(dockerfile, read);
+    const image = found?.image;
+    const resolved = { ...parts, ...(image === undefined ? {} : { image }) };
+    return isReached && found?.isEntered !== true ? [[service, resolved]] : [];
   });
 }
 
@@ -125,7 +154,7 @@ export function composeGeneratorRunNames(
   values: readonly DocumentValue[],
   read: ComposeFileRead,
 ): string[] {
-  return generatorServices(values, read).flatMap(([service, { image }]) =>
+  return generatorServices(values, read, true).flatMap(([service, { image }]) =>
     image === undefined ? [service] : [service, image],
   );
 }
@@ -153,7 +182,10 @@ export function composeImageArgumentFindings(
   locate: Locate,
   read: ComposeFileRead,
 ): Finding[] {
-  const commands = new Set(generatorServices(values, read).map(([, parts]) => parts.commands));
+  // A service whose base is not known gets its step from the command reader (container-not-known).
+  const commands = new Set(
+    generatorServices(values, read, false).map(([, parts]) => parts.commands),
+  );
   return [...commands].flatMap((command) => commandFinding(command, locate));
 }
 

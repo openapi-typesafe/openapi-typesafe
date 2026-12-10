@@ -12,9 +12,11 @@ import { namesOriginalPackage } from "../package-names.js";
 import { argumentAssignments, holdsCommandLine, shellAssignments } from "../shell-assignments.js";
 import type { InvocationReads } from "../shell-invocations/data-flow.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
-import { holdingWords, isWrittenLine } from "../shell-invocations/nested-scripts.js";
+import { holdingWords } from "../shell-invocations/nested-scripts.js";
 import { setsXpgEcho } from "../shell-invocations/producer-texts.js";
+import { isTextArgument, takesTextArguments } from "../shell-invocations/safe-programs.js";
 import { rereadUnread } from "../shell-invocations/unread-lines.js";
+import type { ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { type IsWrittenAsIs, WRITTEN_AS_IS } from "./atomic-renames.js";
 import { decide, decideValue } from "./decide.js";
@@ -75,9 +77,17 @@ function otherWordFindings(invocation: Invocation, handled: ReadonlySet<number>,
       .filter((assignment) => !holdsCommandLine(assignment))
       .map(({ word, head }) => [word, head]),
   );
-  const wrapped = isWrittenLine(invocation.heldBy) ? new Set() : wrappedProgramWords(words);
+  const wrapped = wrappedProgramWords(words);
+  const program = commandRoles(words).program;
+  // The arguments of a program that runs none of them (`grep -r openapi-typescript src`) and
+  // the prose an `echo` or `printf` writes are no command places (round 21); where that text
+  // goes, a shell that runs it is found by the sink model, not here.
+  const isData = program !== undefined && takesTextArguments(words, program);
+  const textFrom = isData ? (program ?? 0) + 1 : words.length;
+  const isText = (word: ShellWord, index: number) =>
+    index >= textFrom && isTextArgument(word.value);
   return words.flatMap((word, index) => {
-    if (handled.has(word.start) || skipped.has(word)) {
+    if (handled.has(word.start) || skipped.has(word) || isText(word, index)) {
       return [];
     }
     const policy = policyWord(invocation, index);

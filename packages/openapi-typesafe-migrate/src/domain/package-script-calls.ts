@@ -5,6 +5,8 @@ import {
   type ManagerInvocation,
   readManagerInvocation,
 } from "./manager-invocations.js";
+import { isOwnManagerCommand } from "./manager-own-commands.js";
+import { filledPlaceholders, runnerArguments } from "./runner-placeholders.js";
 import { turboFilteredPackages } from "./turbo-filters.js";
 
 /**
@@ -70,6 +72,8 @@ const TASK_RUNNERS: ReadonlySet<string> = new Set(["run-s", "run-p", "npm-run-al
 const CONCURRENT_RUNNERS: ReadonlySet<string> = new Set(["concurrently", "conc"]);
 /** A shortcut of `concurrently`: a manager, a script name, and the words after it. */
 const CONCURRENT_SHORTCUT_RE = /^(npm|pnpm|yarn|bun):(\S+)(\s[\s\S]*)?$/;
+/** The `concurrently` option that gives its words after `--` to the commands' placeholders. */
+const PASSTHROUGH_OPTIONS: ReadonlySet<string> = new Set(["-P", "--passthrough-arguments"]);
 const RUN = "run";
 const WORKSPACE_RUNNERS: ReadonlySet<string> = new Set(["turbo", "nx", "lerna"]);
 /** Options of `yarn workspaces foreach`, `turbo`, `nx` and `lerna` whose value is the next word. */
@@ -139,6 +143,9 @@ function managerCall(invocation: ManagerInvocation, scripts: CallableScripts): S
 /** The scripts of the manifest that a manager call runs, by its command or aliases (above). */
 function calledNames(invocation: ManagerInvocation, names: ScriptNames): string[] {
   const { manager, isRun, name: first = "" } = invocation;
+  if (!isRun && isOwnManagerCommand(manager, first)) {
+    return [];
+  }
   if (isRun || (manager !== "npm" && manager !== "pnpm")) {
     return names.has(first) ? [first] : [];
   }
@@ -227,24 +234,33 @@ function nxPassed(command: string, rest: readonly string[]): string[] {
  * are command lines, which the shell reader reads as scripts (nested-scripts.ts).
  */
 function concurrentCalls(words: readonly string[], scripts: CallableScripts): ScriptCall[] {
-  return words.flatMap((word) => {
+  // With -P the words after `--` are arguments for the placeholders (runner-placeholders.ts).
+  const isPassing = words.some((word) => PASSTHROUGH_OPTIONS.has(word));
+  const { own, args } = isPassing ? runnerArguments(words) : { own: words, args: [] };
+  return own.flatMap((word) => {
     const shortcut = CONCURRENT_SHORTCUT_RE.exec(word.trim());
     if (shortcut === null) {
       return [];
     }
     const [, manager = "", name = "", rest = ""] = shortcut;
-    const passed = rest.trim() === "" ? [] : rest.trim().split(BLANKS_RE);
+    const written = rest.trim() === "" ? [] : rest.trim().split(BLANKS_RE);
+    const passed = isPassing ? filledPlaceholders(written, args) : written;
     return scriptCalls([manager, RUN, name, ...passed], scripts);
   });
 }
 
-/** The scripts that the tasks of `run-s` / `run-p` / `npm-run-all` run (`"gen -- -it"`). */
-const taskRunnerCalls = (words: readonly string[], scripts: CallableScripts): ScriptCall[] =>
-  words
+/**
+ * The scripts that the tasks of `run-s` / `run-p` / `npm-run-all` run (`"gen -- -it"`), with
+ * the placeholders of a task filled by the runner's arguments after its `--`.
+ */
+function taskRunnerCalls(words: readonly string[], scripts: CallableScripts): ScriptCall[] {
+  const { own, args } = runnerArguments(words);
+  return own
     .filter((word) => !word.startsWith(OPTION_PREFIX))
     .map((task) => task.trim().split(BLANKS_RE))
     .filter(([name]) => name !== undefined && scripts.own.has(name))
-    .flatMap(([name, ...passed]) => call(name as string, passed, false));
+    .flatMap(([name, ...passed]) => call(name as string, filledPlaceholders(passed, args), false));
+}
 
 /**
  * Whether a command (its word values) runs scripts by name: a package manager, a runner of the

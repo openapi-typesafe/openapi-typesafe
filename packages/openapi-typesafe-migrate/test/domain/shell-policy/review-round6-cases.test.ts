@@ -105,6 +105,8 @@ const RUN = [
 
 /** Texts where bash does not run the generator, and the tool decides nothing. */
 const STILL = [
+  // eval runs echo, which only prints its words (round 21: a writer's text is no command).
+  "eval \"echo npx 'openapi-typescript$V'\"\n",
   "printf '%c' n p x ' ' o | sh\n",
   "eval \"$(cat <<'EOF'\nnpx openapi-typescript\\$V a.yaml -it\nEOF\n)\"\n",
   "sh -c \"$(cat <<'EOF'\nnpx openapi-typescript\\$V a.yaml -it\nEOF\n)\"\n",
@@ -128,7 +130,6 @@ const STEP = [
   "echo -- npx 'openapi-typescript$V' a.yaml -it | sh\n",
   "echo -x npx 'openapi-typescript$V' a.yaml -it | sh\n",
   "eval \"$(echo echo npx 'openapi-typescript$V')\"\n",
-  "eval \"echo npx 'openapi-typescript$V'\"\n",
   'echo )\nnpx "openapi-typescript a.yaml -it\n',
   "echo )\nnpx 'openapi-typescript a.yaml -it\n",
   "echo )\nnpx $'openapi-typescript a.yaml -it\n",
