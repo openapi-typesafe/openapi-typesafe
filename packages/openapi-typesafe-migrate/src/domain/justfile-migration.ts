@@ -4,7 +4,6 @@ import type { FileVariables } from "./file-variables.js";
 import {
   appendedLiteralsOf,
   concatenationOperands,
-  concatenationText,
   firstOperandDefinition,
   heldLiterals,
   isFirstPartProgram,
@@ -12,8 +11,7 @@ import {
   stringRunsGenerator,
 } from "./just-concatenations.js";
 import { expressionAt, interpolationsOf, type JustLiteral } from "./just-expressions.js";
-import { defaultValue, justfileVariables, recipeVariablesOf } from "./just-file-variables.js";
-import { joinedValues } from "./just-joined-values.js";
+import { justfileVariables, recipeVariablesOf } from "./just-file-variables.js";
 import {
   type ParameterDefault,
   type RecipeHeader,
@@ -26,6 +24,7 @@ import {
   type RecipeProgram,
   shellScriptBodies,
 } from "./just-shebang-recipes.js";
+import { justVariableValues } from "./just-variable-values.js";
 import { justfileSystems, recipeScriptReads } from "./justfile-file-system.js";
 import { otherProgramFindings } from "./other-programs.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
@@ -67,6 +66,7 @@ interface Assignment {
   /** The value as written, without a comment after it. */
   readonly value: string;
   readonly start: number;
+  readonly valueStart: number;
   readonly end: number;
   readonly literals: readonly JustLiteral[];
   /** The parts of a value that joins strings and names with `+`, else undefined. */
@@ -81,9 +81,18 @@ function assignmentsOf(text: string): Assignment[] {
     const name = match[2] as string;
     const operands = concatenationOperands(text, { start: valueStart, end, literals });
     const isExported = match[1] !== undefined;
-    return { name, isExported, value, start: match.index, end, literals, operands };
+    const start = match.index;
+    return { name, isExported, value, start, valueStart, end, literals, operands };
   });
 }
+
+/** An assignment as the expression of its value. */
+const valueExpression = ({ name, valueStart, end, literals }: Assignment) => ({
+  name,
+  start: valueStart,
+  end,
+  literals,
+});
 
 /** The literal that is the whole value, or undefined for another expression. */
 function onlyString({ value, literals }: Assignment): JustLiteral | undefined {
@@ -125,28 +134,6 @@ function parameterDefinitions({ name, literals, target }: ParameterDefault): Pro
   return target === undefined
     ? fromCommandLine
     : [{ name, kind: "reference", target }, ...fromCommandLine];
-}
-
-/** The text an assignment gives its variable: a string's contents, or the value as written. */
-function assignmentText(assignment: Assignment): string {
-  const { operands } = assignment;
-  return operands === undefined
-    ? (onlyString(assignment)?.content ?? assignment.value)
-    : concatenationText(operands);
-}
-
-/**
- * The values of the variables, for an argument that expands one (`{{flags}}`): each assignment,
- * and each parameter default (`*flags='-it'`), joined when a name has several.
- */
-function variableValues(
-  assignments: readonly Assignment[],
-  defaults: readonly ParameterDefault[],
-): Map<string, string> {
-  return joinedValues([
-    ...assignments.map((found) => ({ name: found.name, value: assignmentText(found) })),
-    ...defaults.map((found) => ({ name: found.name, value: defaultValue(found) })),
-  ]);
 }
 
 /** The names that reach the shell of a recipe: all with `set export`, else the exported ones. */
@@ -256,13 +243,14 @@ export function migrateJustfile(text: string, file: string): CommandMigration {
     ...defaults.flatMap(parameterDefinitions),
   ]);
   const exported = exportedNames(text, assignments, defaults);
-  const variables = justfileVariables({
-    values: variableValues(assignments, defaults),
-    programs,
-    exported,
-  });
-  const assigned = variableValues(assignments, []);
-  const recipeVariables = recipeVariablesOf(assigned, headers, { programs, exported });
+  const values = justVariableValues(text, assignments.map(valueExpression), headers);
+  const variables = justfileVariables({ values: values.fileValues, programs, exported });
+  const recipeVariables = recipeVariablesOf(
+    values.assigned,
+    headers,
+    { programs, exported },
+    values.ownValues,
+  );
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
   const reads = justReads(text, {
     ...{ assignments, headers, defaults, programs, variables, recipeVariables },

@@ -3,12 +3,14 @@ import {
   dockerfileCommandTexts,
   justfileRecipeTexts,
   makefileRecipeTexts,
+  makefileShellTexts,
 } from "../domain/file-command-texts.js";
 import { withoutPrintedText } from "../domain/make-unread-calls.js";
 import type { FileMigration, ManualStep } from "../domain/migration-findings.js";
 import { GENERATOR_COMMAND } from "../domain/package-names.js";
 import { textArgumentSpans } from "../domain/shell-invocations/text-arguments.js";
 import { lexShell } from "../domain/shell-lexer/shell-lexer.js";
+import { commandArrayLine } from "./command-arrays.js";
 import { hasCommandPlace, hasCommandShape } from "./command-places.js";
 import type { ShellTextKind } from "./file-migrations.js";
 import { isNonRunFile, isStructuredFile, nonCommandLines } from "./non-run-files.js";
@@ -83,7 +85,10 @@ function shellWordOffset({ offset, text }: CommandText): number | undefined {
 /** The shell texts of a file of a kind: a script whole, the recipes and instructions of others. */
 const SHELL_TEXTS: Readonly<Record<ShellTextKind, (text: string) => CommandText[]>> = {
   script: (text) => [{ offset: 0, text }],
-  makefile: (text) => makefileRecipeTexts(withoutPrintedText(text)),
+  makefile: (text) => {
+    const read = withoutPrintedText(text);
+    return [...makefileRecipeTexts(read), ...makefileShellTexts(read)];
+  },
   justfile: justfileRecipeTexts,
   dockerfile: dockerfileCommandTexts,
 };
@@ -129,18 +134,32 @@ export function withLeftNameStep(
   migration: FileMigration,
   kind: ShellTextKind | undefined,
 ): FileMigration {
-  if (migration.manualSteps.length > 0 || kind === undefined) {
+  if (migration.manualSteps.length > 0) {
     return migration;
   }
-  return { ...migration, manualSteps: leftNameSteps(path, shellWordLine(migration.text, kind)) };
+  if (kind !== undefined) {
+    return { ...migration, manualSteps: leftNameSteps(path, shellWordLine(migration.text, kind)) };
+  }
+  // The YAML reader reads each string as its own value, so a command whose words are the
+  // items of a list (`cmd: [npx, openapi-typescript, a.yaml]`) is read across them (round 23).
+  const line = YAML_FILE_RE.test(path) ? commandArrayLine(migration.text) : undefined;
+  return line === undefined ? migration : { ...migration, manualSteps: leftNameSteps(path, line) };
 }
+
+const YAML_FILE_RE = /\.ya?ml$/i;
 
 /**
  * The steps for a file the migration does not read: any but a kind that never runs its text
  * (non-run-files.ts) gets one where it names the old generator in a command-like place. A file
  * a shell runs a part of (`isRun`, shell-run-files.ts) gets one whatever its kind.
  */
-export const unreadFileSteps = (path: string, text: string, isRun = false): ManualStep[] =>
-  !isRun && isNonRunFile(path, text)
-    ? []
-    : leftNameSteps(path, commandPlaceLine(text, isRun ? hasCommandPlace : placeCheck(path)));
+export function unreadFileSteps(path: string, text: string, isRun = false): ManualStep[] {
+  if (!isRun && isNonRunFile(path, text)) {
+    return [];
+  }
+  const line = commandPlaceLine(text, isRun ? hasCommandPlace : placeCheck(path));
+  // A command written as a list of strings (`["npx", "openapi-typescript", …]`) may span
+  // lines, so it is read across them (command-arrays.ts, round 23).
+  const listed = line === undefined ? commandArrayLine(text) : undefined;
+  return leftNameSteps(path, line ?? listed);
+}

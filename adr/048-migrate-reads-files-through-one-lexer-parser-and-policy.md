@@ -1723,6 +1723,67 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   thrown, where three projects gain an `old-name-left` step (two `echo … | sh`, one `npx $@`)
   and none lose one; the writecheck over the corpus's written files, equal to round 23's; tsc,
   biome, depcruise and the size rules.
+- **A justfile default is a value (twenty-fifth review):** `gen flags=f:`, `flags=a` (an earlier
+  parameter), `flags=("-" + "it")`, `flags=(f + "t")`, `b := a` chains and `+flags=f` are read
+  through the value nodes of just: strings, names and `+` (`just-expression-values.ts`,
+  `just-variable-values.ts`), with the earlier parameters before the file's values, as just
+  evaluates them. A backtick or a function call is an open value.
+- **Glued placeholders (twenty-fifth review):** `--{1}`, `-{1}`, `x{1}y` in a `concurrently -P`
+  line give a word the tool cannot know, so the line gets a step; a bare `{1}`, `{@}` or `{*}`
+  is read with the passed words, and without `-P` a placeholder gets no words, so no step.
+- **Make substitutions and automatic variables (twenty-fifth review):** a nested `$(shell …
+  $(shell …) …)` and a `!=` command with make variables are read as values, recursively; a
+  command word glued to an expansion gives the next word the program role. `$<`, `$^`, `$+`,
+  `$*` and the `F`/`D` forms resolve to the first prerequisite, all prerequisites and the
+  pattern stem (`make-automatic-variables.ts`), as `$@` does, and the old name left in a
+  `$(shell …)` or `!=` body is found (`makefileShellTexts`).
+- **`$GITHUB_OUTPUT` (twenty-fifth review):** `echo name=value >> "$GITHUB_OUTPUT"` in a step
+  with an `id` sets `steps.<id>.outputs.name`, which a later `${{ steps.<id>.outputs.name }}`
+  reads, as `$GITHUB_ENV` sets `env.NAME`; an unreadable write opens that step's outputs.
+- **A command written to `$GITHUB_ENV` (twenty-fifth review, regression of round 21):** `echo
+  "C=npx openapi-typescript …" >> "$GITHUB_ENV"`, then `$C`, was silent. Cause: round 21 made
+  what `echo` writes text, and the values read from the environment file are plain strings
+  with no place, so nothing read or renamed the written command. Test gap: no test ran a whole
+  command passed through `$GITHUB_ENV`. Fix: the line an `echo` writes to an environment file
+  is read as the assignment it makes, in place (`env-file-writes.ts`), and a part of a word
+  that starts inside quotes is cut there (`copyFrom` in `script-text.ts`). Guard: review cases
+  for both files and a growth case of steps that run outputs.
+- **Files a shell runs, through the shared reader (twenty-fifth review):** the runs come from
+  the command reader (`findInvocations(…).runFiles`, `text-run-files.ts`), so launchers (sudo,
+  env, timeout, nohup, exec, nice), `bash < f`, `< f sh`, `eval "$(cat f)"`, `C="$(cat f)";
+  eval "$C"`, `xargs -a f … sh -c {}` and `while read …; eval …; done < f` all read `f` as
+  shell (`input-runs.ts`). A shell option with a value takes it (`shellOptionWidth`: `-o
+  pipefail`, `-eo pipefail`), in every reader of shell options. Bug found on the way, there
+  since the copy rule: `cat a b` was read as a copy of `a` to `b`, so `cat a b | sh` ran no
+  file; `cat` now copies nothing.
+- **Array commands in data files (twenty-fifth review, regression of the twenty-fourth):** a
+  `fly.toml` `["npx", "openapi-typescript", …]`, a pm2 `args` list and a JSON `cmd: [...]`
+  went silent. Cause: the command-shape check of structured files reads a line at a time, so
+  `"npx",` and `"openapi-typescript",` on their own lines never formed a command. Test gap: the
+  round 22 tests had array commands on one line only. Fix: `command-arrays.ts` reads inline
+  lists (across lines, quoted or YAML plain items) and YAML block lists in one scan; the items
+  form a command when the old name follows a launcher or is first with a generator argument
+  after it. YAML files the YAML reader migrates get the same check. Guard: a class test over
+  TOML, JSON, YAML flow and block lists (`command-arrays.test.ts`), review cases, and a growth
+  case of data files with array commands. `openapi-typescript = "7.0.0"` is a TOML key, data.
+- **Square work for many shell-run files (twenty-fifth review, regression):** 33 s at 16,000
+  files. Cause: `planFile` built the set of whole-run files for each file. Test gap: the growth
+  case ran 125 files, under the size where the square part shows. Fix: the set is built once in
+  `planProject` (8.3 s at 16,000). Guard: a growth case of 500 to 2,000 shell-run files. Two
+  square reads found by the growth gate in this round's own code were fixed before commit: the
+  environment-file check copied the rest of the text at each `echo` (now a sticky match), and
+  the input-run check searched every compound's body (now only one that reads a file).
+- **Smaller fixes (twenty-fifth review):** `npm outdated`, `fund` ask about the installed tree;
+  `docs`, `home`, `repo`, `bugs`, `pack`, `search` ask the registry (and the pnpm and yarn
+  forms): none runs the package.
+- **Gates (twenty-fifth review):** tests 1–8 with the oracles required (6982 tests); all
+  work-growth chunks and the rest; the fuzz of all eleven kinds; mixcheck3 on all 4021 cases
+  with MIXLEFT, whose emulation now evaluates justfile default expressions, models
+  `$GITHUB_OUTPUT` and checks files another file hands to a shell: 0 silent mixes, the 16 left
+  names without a step are text (`echo`, `printf`, `grep`, a phony target name that a recipe
+  prints) and the known unclosed-quote Makefile values; the corpus of 6317 projects, 0 thrown,
+  0 gaining or losing an `old-name-left` step against round 22; the writecheck equal to round
+  22's; tsc, biome, depcruise and the size rules.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

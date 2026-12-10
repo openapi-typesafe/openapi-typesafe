@@ -29,7 +29,12 @@ export function readDerived(
   nested: DerivedScript,
   readTokens: ReadTokens,
 ): void {
-  const script = derivedScript(reading.script, nested.expanded, nested.isNamedInPlace);
+  const script = derivedScript(
+    reading.script,
+    nested.expanded,
+    nested.isNamedInPlace,
+    nested.placeholderArgs ?? reading.script.placeholderArgs,
+  );
   const lexed = lexShell({ text: script.text, holes: script.holes });
   const syntax = new NestedSyntax(script.text, parseShell);
   const before = found.outputs.length;

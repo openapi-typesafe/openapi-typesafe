@@ -15,7 +15,7 @@ import {
 import { parseShell } from "../shell-parser/shell-parser.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
-import { runFileKeys, variableKey } from "./data-destinations.js";
+import { variableKey } from "./data-destinations.js";
 import { type InvocationReads, seedFlows } from "./data-flow.js";
 import { outputTargets } from "./data-safety.js";
 import { dataHoles, inputHoles } from "./data-sinks.js";
@@ -31,6 +31,7 @@ import {
   type Reading,
 } from "./found-invocations.js";
 import { heredocExpansions, heredocScripts, type PipedCommand } from "./heredoc-script-texts.js";
+import { commandRunKeys, evaluatedInputKeys } from "./input-runs.js";
 import { itemValues } from "./literal-words.js";
 import { expansionScripts, type NestedScript, nestedScripts } from "./nested-scripts.js";
 import { joinedText, setsXpgEcho, textSpan } from "./producer-texts.js";
@@ -167,7 +168,7 @@ function visitSimple(found: Found, reading: Reading, command: SimpleCommand): Sh
     ...dataHoles(command, words).map((span) => ({ ...textSpan(reading.script, span), sink: data })),
   ];
   found.filled.push(...holes);
-  found.flow.runKeys.push(...runFileKeys(words, command.redirects, reading.script.text));
+  found.flow.runKeys.push(...commandRunKeys(words, reading.script.text, command.redirects));
   if (reading.arrayName !== undefined) {
     const writing = { script: reading.script, span: command.span, lexed: command.words, words };
     const texts = joinedText(writing, itemValues(reading.script.text, command.words));
@@ -227,6 +228,7 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
     sink: data,
   }));
   found.filled.push(...holes);
+  found.flow.runKeys.push(...evaluatedInputKeys(command, reading.script.text));
   return undefined;
 }
 

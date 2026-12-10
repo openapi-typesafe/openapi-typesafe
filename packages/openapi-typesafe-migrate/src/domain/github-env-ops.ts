@@ -1,6 +1,7 @@
 import type { StepFiles } from "./ci-step-files.js";
 import { commandRoles } from "./command-roles.js";
 import { runScripts } from "./github-env-scripts.js";
+import { isAnyOutput, OUTPUT_FILE } from "./github-step-outputs.js";
 import type { ShellText } from "./job-shells.js";
 import type { Invocation } from "./shell-invocations/found-invocations.js";
 import { findInvocations } from "./shell-invocations/invocation-finder.js";
@@ -48,10 +49,16 @@ export interface EnvReads {
   readonly ops: Map<string, readonly EnvOp[]>;
 }
 
-/** A part of a text, from `from` up to `until`. */
+/** The outputs of the step a text is: their names' prefix, undefined for a step with no `id`. */
+export interface StepOutputs {
+  readonly prefix: string | undefined;
+}
+
+/** A part of a text, from `from` up to `until`, and the outputs of its step (outputOps). */
 interface TextPart {
   readonly from: number;
   readonly until: number;
+  readonly outputs?: StepOutputs | undefined;
 }
 
 /** The offsets in `text` where it names `file`, in a part of it. */
@@ -70,7 +77,11 @@ function placesOf(text: string, file: string, { from, until }: TextPart): number
  * text is in it; undefined for any other write, which the tool cannot read.
  */
 function echoedWord(text: ShellText, invocations: readonly Invocation[], at: number) {
-  const writer = invocations.findLast((invocation) => (invocation.words[0]?.start ?? at) <= at);
+  // A command that a variable holds runs only where it is evaluated: the line an `echo` writes
+  // (`echo "C=npx …" >> "$GITHUB_ENV"`) holds one, read in place (env-file-writes.ts).
+  const writer = invocations.findLast(
+    (invocation) => invocation.heldBy === undefined && (invocation.words[0]?.start ?? at) <= at,
+  );
   const words = writer?.words ?? [];
   const index = commandRoles(words).program ?? words.length;
   const [argument, ...rest] = words.slice(index + 1);
@@ -111,16 +122,48 @@ function partOps(shell: ShellText, invocations: readonly Invocation[], part: Tex
     const isRead = echoed !== undefined && !echoed.isInHole;
     return { kind: "path", folder: isRead ? echoed.word.value : undefined };
   });
-  return [...(own.size === 0 ? [] : [{ kind: "names", own } as const]), ...paths];
+  const outputs = outputOps(shell, invocations, part);
+  return [...(own.size === 0 ? [] : [{ kind: "names", own } as const]), ...paths, ...outputs];
 }
 
 /**
- * The ops of a text that runs in `folder` (`""` for the project's root, undefined for one the
- * tool does not know): its own writes, and the scripts it runs where it runs them.
+ * The ops of the writes to `$GITHUB_OUTPUT` of a part of a text (round 23): in a step with an
+ * `id`, each `echo name=value` sets that step's output; any other write may set any of them. A
+ * script a step runs is read once for every step, so its writes may set any step's output; a
+ * step without an `id` gives no output a later step can name.
  */
-export function textOps(shell: ShellText, reads: EnvReads, folder: string | undefined): EnvOp[] {
+function outputOps(shell: ShellText, invocations: readonly Invocation[], part: TextPart) {
+  const places = placesOf(shell.text, OUTPUT_FILE, part);
+  if (places.length === 0 || part.outputs?.prefix === undefined) {
+    return part.outputs === undefined && places.length > 0 ? [anyOutputOp(isAnyOutput)] : [];
+  }
+  const { prefix } = part.outputs;
+  const own = new Map<string, LeftName>();
+  for (const at of places) {
+    const written = writtenName(shell, invocations, at);
+    if (written === undefined) {
+      return [anyOutputOp((name) => name.startsWith(prefix))];
+    }
+    own.set(`${prefix}${written.name}`, { ...written, name: `${prefix}${written.name}` });
+  }
+  return [{ kind: "names", own } as const];
+}
+
+const anyOutputOp = (written: (name: string) => boolean): EnvOp => ({ kind: "rule", written });
+
+/**
+ * The ops of a text that runs in `folder` (`""` for the project's root, undefined for one the
+ * tool does not know): its own writes, and the scripts it runs where it runs them. `outputs`
+ * names the step's outputs (outputOps); a script's text has none.
+ */
+export function textOps(
+  shell: ShellText,
+  reads: EnvReads,
+  folder: string | undefined,
+  outputs?: StepOutputs,
+): EnvOp[] {
   const { text } = shell;
-  const isWritten = text.includes(ENVIRONMENT_FILE) || text.includes(PATH_FILE);
+  const isWritten = [ENVIRONMENT_FILE, PATH_FILE, OUTPUT_FILE].some((file) => text.includes(file));
   if (!isWritten && reads.files === undefined) {
     return [];
   }
@@ -129,12 +172,12 @@ export function textOps(shell: ShellText, reads: EnvReads, folder: string | unde
   const ops: EnvOp[] = [];
   let from = 0;
   for (const script of scripts) {
-    ops.push(...partOps(shell, invocations, { from, until: script.at }));
+    ops.push(...partOps(shell, invocations, { from, until: script.at, outputs }));
     const { text: run, folder: runFolder = "" } = script;
     ops.push(run === undefined ? OPEN_OP : { kind: "script", text: run, folder: runFolder });
     from = script.at;
   }
-  ops.push(...partOps(shell, invocations, { from, until: Number.POSITIVE_INFINITY }));
+  ops.push(...partOps(shell, invocations, { from, until: Number.POSITIVE_INFINITY, outputs }));
   return ops;
 }
 

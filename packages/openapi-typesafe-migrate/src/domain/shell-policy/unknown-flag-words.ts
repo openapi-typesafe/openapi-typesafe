@@ -8,7 +8,7 @@ import type { FileVariables } from "../file-variables.js";
 import type { UnseenValue } from "../migration-findings.js";
 import { FLAG_RENAMES, GENERATOR_VALUE_OPTIONS } from "../package-names.js";
 import { expandedName } from "../reached-variables.js";
-import { isPlaceholderWord } from "../runner-placeholders.js";
+import { placeholderFill } from "../runner-placeholders.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { writtenSpanOf } from "../word-places.js";
 import { braceOldFlags } from "./brace-flags.js";
@@ -83,9 +83,9 @@ function closingParenthesis(text: string): number {
   return -1;
 }
 
-/** Whether a word is one variable, one command substitution or one runner placeholder. */
+/** Whether a word is one variable or one command substitution. */
 const isWholeVariable = (raw: string): boolean =>
-  WHOLE_VARIABLE_RE.test(raw) || isWholeSubstitution(raw) || isPlaceholderWord(raw);
+  WHOLE_VARIABLE_RE.test(raw) || isWholeSubstitution(raw);
 
 const OPTION_PREFIX = "-";
 const QUOTES_RE = /["']/g;
@@ -222,6 +222,36 @@ function braceFlagWords(word: ShellWord, locate: Locate): Finding[] {
 }
 
 /**
+ * The words with placeholders that a runner fills (round 23): a word the runner fills with a
+ * known argument that is an old flag gives the flag's step, as a matrix value does; a word
+ * whose text is unknown (a glued placeholder, `{@}`, an argument a caller gives) blocks the
+ * rename. Where no runner fills them, `{1}` is text and gives nothing.
+ */
+function placeholderFlagWords(
+  argumentWords: readonly ShellWord[],
+  args: readonly string[] | undefined,
+  locate: Locate,
+): Finding[] {
+  if (args === undefined) {
+    return [];
+  }
+  return argumentWords.flatMap((word): Finding[] => {
+    const fill = placeholderFill(word.raw, args);
+    if (fill === undefined) {
+      return [];
+    }
+    const blockerSpan = writtenSpanOf(word);
+    if (!fill.isKnown) {
+      return [{ offset: word.start, blockerSpan, blockerValue: "unknown" }];
+    }
+    const flags = matrixFlags([fill.text]);
+    const location = locate(word.start);
+    const manualStep = { kind: "flags-in-variable", location, variable: word.raw, flags } as const;
+    return flags.length === 0 ? [] : [{ offset: word.start, manualStep, blockerSpan }];
+  });
+}
+
+/**
  * The findings of the generator's arguments (argument-findings.ts) with the words that may
  * hold old flags and block its rename, in the order of the text.
  */
@@ -232,7 +262,8 @@ export function generatorArgumentFindings(
   context: FlagWordContext,
 ): Finding[] {
   const found = programArgumentFindings(argumentWords, place, locate, context.variables);
-  return [...found, ...unknownFlagWords(argumentWords, context, locate)].sort(
+  const placeholders = placeholderFlagWords(argumentWords, context.placeholderArgs, locate);
+  return [...found, ...unknownFlagWords(argumentWords, context, locate), ...placeholders].sort(
     (one, other) => one.offset - other.offset,
   );
 }

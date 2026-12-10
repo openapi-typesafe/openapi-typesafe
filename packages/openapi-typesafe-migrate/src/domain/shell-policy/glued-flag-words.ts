@@ -109,6 +109,8 @@ function gluedFinding(word: ShellWord, flags: readonly string[], isOpen: boolean
 export interface FlagWordContext {
   readonly variables: FileVariables;
   readonly isBraceShell: boolean;
+  /** The arguments a runner fills placeholders with, where one does (runner-placeholders.ts). */
+  readonly placeholderArgs?: readonly string[] | undefined;
 }
 
 /** The finding of a word that glues variables to text into an old flag (above), or none. */

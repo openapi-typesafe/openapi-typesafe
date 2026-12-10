@@ -6,7 +6,12 @@ import {
   readManagerInvocation,
 } from "./manager-invocations.js";
 import { isOwnManagerCommand } from "./manager-own-commands.js";
-import { filledPlaceholders, runnerArguments } from "./runner-placeholders.js";
+import {
+  CONCURRENT_RUNNERS,
+  filledPlaceholders,
+  isPassthroughOption,
+  runnerArguments,
+} from "./runner-placeholders.js";
 import { turboFilteredPackages } from "./turbo-filters.js";
 
 /**
@@ -68,12 +73,8 @@ const NPM_RESTART = ["stop", "start"];
 const PNPM_RESTART = ["stop", RESTART, "start"];
 const MANAGERS: ReadonlySet<string> = new Set(["npm", "pnpm", "yarn", "bun"]);
 const TASK_RUNNERS: ReadonlySet<string> = new Set(["run-s", "run-p", "npm-run-all"]);
-/** `concurrently` and its short name. */
-const CONCURRENT_RUNNERS: ReadonlySet<string> = new Set(["concurrently", "conc"]);
 /** A shortcut of `concurrently`: a manager, a script name, and the words after it. */
 const CONCURRENT_SHORTCUT_RE = /^(npm|pnpm|yarn|bun):(\S+)(\s[\s\S]*)?$/;
-/** The `concurrently` option that gives its words after `--` to the commands' placeholders. */
-const PASSTHROUGH_OPTIONS: ReadonlySet<string> = new Set(["-P", "--passthrough-arguments"]);
 const RUN = "run";
 const WORKSPACE_RUNNERS: ReadonlySet<string> = new Set(["turbo", "nx", "lerna"]);
 /** Options of `yarn workspaces foreach`, `turbo`, `nx` and `lerna` whose value is the next word. */
@@ -235,7 +236,7 @@ function nxPassed(command: string, rest: readonly string[]): string[] {
  */
 function concurrentCalls(words: readonly string[], scripts: CallableScripts): ScriptCall[] {
   // With -P the words after `--` are arguments for the placeholders (runner-placeholders.ts).
-  const isPassing = words.some((word) => PASSTHROUGH_OPTIONS.has(word));
+  const isPassing = words.some(isPassthroughOption);
   const { own, args } = isPassing ? runnerArguments(words) : { own: words, args: [] };
   return own.flatMap((word) => {
     const shortcut = CONCURRENT_SHORTCUT_RE.exec(word.trim());

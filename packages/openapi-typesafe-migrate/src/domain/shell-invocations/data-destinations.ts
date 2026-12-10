@@ -1,7 +1,7 @@
 import { commandRoles } from "../command-roles.js";
 import { INPUT_REDIRECT } from "../shell-lexer/shell-syntax.js";
 import type { Redirect } from "../shell-parser/shell-ast.js";
-import { SHELLS } from "../shell-scripts.js";
+import { SHELLS, shellOptionWidth } from "../shell-scripts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { ConsumerKind } from "./data-sinks.js";
 
@@ -129,8 +129,6 @@ const SOURCES: ReadonlySet<string> = new Set(["source", "."]);
 const INPUT_FILES: ReadonlySet<string> = new Set(["/dev/stdin", "/dev/fd/0", "/proc/self/fd/0"]);
 const OPTION_RE = /^[-+]/;
 const COMMAND_OPTION_RE = /^-[A-Za-z]*c/;
-/** Options of a shell that take the next word as their argument: `-o pipefail`, `+O extglob`. */
-const ARGUMENT_OPTIONS: ReadonlySet<string> = new Set(["-o", "+o", "-O", "+O"]);
 const END_OF_OPTIONS = "--";
 const PATH_SEPARATOR = "/";
 const XARGS = "xargs";
@@ -157,7 +155,7 @@ function firstOperand(after: ShellCommand): number {
     if (!OPTION_RE.test(value)) {
       return index;
     }
-    index += ARGUMENT_OPTIONS.has(value) ? 1 : 0;
+    index += shellOptionWidth(value) - 1;
   }
   return after.length;
 }
@@ -172,7 +170,7 @@ function isScriptRunner(words: ShellCommand, program: number): boolean {
 }
 
 /** The key of the file that a shell reads its script from as input: `bash < gen.sh`. */
-function inputKey(source: string, redirects: readonly Redirect[]): string | undefined {
+export function inputKey(source: string, redirects: readonly Redirect[]): string | undefined {
   const input = redirects.findLast((redirect) => redirect.operator === INPUT_REDIRECT);
   const text = input && source.slice(input.target.span.start, input.target.span.end);
   return text === undefined ? undefined : runKey(text, text);
@@ -183,7 +181,7 @@ function inputKey(source: string, redirects: readonly Redirect[]): string | unde
  * for a word that is more than plain text (`g*.sh`, `"$f"`, `$(ls)`, `{}`, `~/g.sh`), whose file
  * the tool does not know.
  */
-const runKey = (raw: string, value: string): string =>
+export const runKey = (raw: string, value: string): string =>
   UNPLAIN_RE.test(raw) ? EVERY_FILE : fileKey(value);
 
 /**
@@ -269,10 +267,19 @@ const GIT = "git";
 /** The config key of git's hooks folder, which git reads in any case. */
 const HOOKS_PATH = "core.hookspath";
 
-/** A copy or move of one file to another: `cp F G`, `mv F G`; none with options or folders. */
+/** The programs that write the files they name to their output, and copy none. */
+const READERS: ReadonlySet<string> = new Set(["cat"]);
+
+/**
+ * A copy or move of one file to another: `cp F G`, `mv F G`, or another program with two
+ * operands, which may copy; none with options or folders, and none for `cat`.
+ */
 export function fileCopy(words: ShellCommand): { from: string; to: string } | undefined {
   const program = commandRoles(words).program;
-  const operands = program === undefined ? [] : words.slice(program + 1);
+  // A program the tool does not know may copy (fail closed), but `cat a b` writes both files to
+  // its output, which a pipe may run (round 23).
+  const isCopy = program !== undefined && !READERS.has(baseName(words[program]?.value ?? ""));
+  const operands = isCopy ? words.slice(program + 1) : [];
   const [from, to] = operands.map((word) => word.value);
   const isPlain = operands.length === 2 && operands.every((word) => !OPTION_RE.test(word.value));
   return isPlain && from !== undefined && to !== undefined ? { from, to } : undefined;

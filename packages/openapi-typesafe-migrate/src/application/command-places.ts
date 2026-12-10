@@ -29,6 +29,10 @@ const PACKAGE_PATHS = ["node_modules/", "node_modules/.bin/"];
 const LIST_ITEM = "-";
 const OPTION = "-";
 const KEY_END = ":";
+const ASSIGN = "=";
+const KEY_ENDS: ReadonlySet<string> = new Set([KEY_END]);
+/** The ends of a key in a structured data file: YAML and JSON `:`, TOML and INI `=`. */
+const DATA_KEY_ENDS: ReadonlySet<string> = new Set([KEY_END, ASSIGN]);
 const NAME_CHAR_RE = /[\w-]/;
 const BLANK_RE = /\s/;
 
@@ -84,13 +88,17 @@ function followsRunner(line: string, at: number, runners = RUNNERS): boolean {
   }
 }
 
-/** Whether the name that ends at `end` is a key: a quote may close it, blanks may follow. */
-function isKey(line: string, end: number): boolean {
+/**
+ * Whether the name that ends at `end` is a key: a quote may close it, blanks may follow, then
+ * one of `ends` (`:`; in a data file also a TOML or INI `=`, `openapi-typescript = "7.0.0"`).
+ */
+function isKey(line: string, end: number, ends: ReadonlySet<string> = KEY_ENDS): boolean {
   let at = QUOTES.has(line[end] ?? "") ? end + 1 : end;
   while (isBlank(line[at])) {
     at++;
   }
-  return line[at] === KEY_END;
+  const char = line[at] ?? "";
+  return ends.has(char) && !(char === ASSIGN && line[at + 1] === ASSIGN);
 }
 
 /** Whether the old name at `at` of a line is in a command-like place (above). */
@@ -144,7 +152,7 @@ function hasArgumentAfter(line: string, end: number): boolean {
  */
 function isCommandShape(line: string, at: number): boolean {
   const end = at + GENERATOR_COMMAND.length;
-  if (NAME_CHAR_RE.test(line[end] ?? "") || isKey(line, end)) {
+  if (NAME_CHAR_RE.test(line[end] ?? "") || isKey(line, end, DATA_KEY_ENDS)) {
     return false;
   }
   if (followsRunner(line, at, LAUNCHERS)) {

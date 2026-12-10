@@ -40,6 +40,12 @@ export interface ScriptText {
    * every script derived from this one (`sh -c`, a backquote), which is never set.
    */
   readonly isWindowsShell?: boolean;
+  /**
+   * The arguments that a runner fills the placeholders of the text with (`concurrently -P "npx
+   * … {1}" -- -it`, round 23), for the text and every script derived from it; none where no
+   * runner fills them, and `{1}` is text.
+   */
+  readonly placeholderArgs?: readonly string[];
 }
 
 /** A span of a script: where it is in its script, which the policy lexes, and in the Source. */
@@ -77,11 +83,13 @@ export const derivedScript = (
   outer: ScriptText,
   expanded: ExpandedText,
   isNamedInPlace: boolean,
+  placeholderArgs = outer.placeholderArgs,
 ): ScriptText => ({
   text: expanded.derived.text,
   map: composeMaps(outer.map, expanded.derived.map),
   isNamedInPlace: isNamedInPlace && outer.isNamedInPlace,
   holes: expanded.holes,
+  ...(placeholderArgs === undefined ? {} : { placeholderArgs }),
 });
 
 /** The holes of a script inside `span`, for a lexer that reads only that span. */
@@ -190,15 +198,41 @@ export function expandedParts(
   from: number,
 ): ExpandedText {
   const expanding: ExpandingText = { builder: new DerivedTextBuilder(text, from), holes: [] };
+  copyFrom(expanding, text, parts, from);
+  return { derived: expanding.builder.build(), holes: expanding.holes };
+}
+
+/**
+ * Copies the parts from `from` on. A part that `from` falls inside is cut there: a literal, or
+ * a quoted part whose text starts before it (`echo "C=npx …"`, round 23).
+ */
+function copyFrom(
+  expanding: ExpandingText,
+  text: string,
+  parts: readonly WordPart[],
+  from: number,
+): void {
   const after = parts.filter((part) => part.span.end > from);
   const [first, ...rest] = after;
-  if (first?.kind === "literal" && first.span.start < from) {
-    expanding.builder.copy(from, first.span.end);
-    copyUnquoted(expanding, text, rest);
-  } else {
+  if (first === undefined || first.span.start >= from) {
     copyUnquoted(expanding, text, after);
+    return;
   }
-  return { derived: expanding.builder.build(), holes: expanding.holes };
+  if (first.kind === "literal") {
+    expanding.builder.copy(from, first.span.end);
+  } else if (first.kind === "double-quoted") {
+    copyFrom(expanding, text, first.parts, from);
+  } else if (first.kind === "single-quoted" && !first.isAnsiC) {
+    const holes = first.holes.filter((hole) => hole.span.start >= from);
+    copyWithHoles(
+      expanding,
+      { start: Math.max(from, first.body.start), end: first.body.end },
+      holes,
+    );
+  } else {
+    copyUnquoted(expanding, text, [first]);
+  }
+  copyUnquoted(expanding, text, rest);
 }
 
 /**

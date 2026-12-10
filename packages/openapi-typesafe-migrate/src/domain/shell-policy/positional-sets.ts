@@ -1,6 +1,7 @@
 import { commandRoles } from "../command-roles.js";
 import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
+import { shellOptionWidth } from "../shell-scripts.js";
 import { type PassedFlags, passedFlags } from "./caller-arguments.js";
 
 /**
@@ -17,8 +18,6 @@ const SET = "set";
 const SHIFT = "shift";
 const END_OF_OPTIONS = "--";
 const SINGLE_DASH = "-";
-/** `set -o name` and `set +o name`: the option names a shell option, not a parameter. */
-const NAMED_OPTIONS: ReadonlySet<string> = new Set(["-o", "+o"]);
 const OPTION_RE = /^[-+]/;
 /** The scopes that run in the shell of the body they are written in (command-scopes.ts). */
 const SAME_SHELL_SCOPES: ReadonlySet<CommandScope["kind"]> = new Set(["branch", "loop"]);
@@ -35,7 +34,7 @@ function setWords(values: readonly string[]): string[] | undefined {
     if (!OPTION_RE.test(value)) {
       return values.slice(at);
     }
-    at += NAMED_OPTIONS.has(value) ? 1 : 0;
+    at += shellOptionWidth(value) - 1;
   }
   return undefined;
 }

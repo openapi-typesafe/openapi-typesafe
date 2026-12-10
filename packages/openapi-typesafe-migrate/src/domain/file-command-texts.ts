@@ -6,7 +6,7 @@
  * command's line in the file is its line in the text, counted from where the text starts.
  */
 
-import { GENERATOR_COMMAND } from "./package-names.js";
+import { automaticVariableReader } from "./make-automatic-variables.js";
 
 /** A shell text of a file: where it starts in the file, and the text. */
 export interface CommandText {
@@ -75,10 +75,9 @@ function continuedTexts(
 }
 
 /**
- * The recipe lines of a Makefile, with `$(MAKE)` read as make and the target variable (`$@`)
- * read as the rule's target: `openapi-typescript:` with `npx $@ a.yaml` runs the old name
- * (fix round of the twenty-fourth review). With several targets, `$@` is each in turn, so it is
- * read as the first target that holds the old name, which may run.
+ * The recipe lines of a Makefile, with `$(MAKE)` read as make and the automatic variables read
+ * as the rule's names (make-automatic-variables.ts): `openapi-typescript:` with `npx $@ a.yaml`
+ * runs the old name (fix round of the twenty-fourth review, round 23 for `$<`, `$^`, `$*`).
  */
 export function makefileRecipeTexts(text: string): CommandText[] {
   const found = continuedTexts(
@@ -86,49 +85,63 @@ export function makefileRecipeTexts(text: string): CommandText[] {
     (line) => line.startsWith(RECIPE_PREFIX),
     (line) => line.replace(LINE_PREFIX_RE, "").replace(MAKE_VARIABLE_RE, MAKE),
   );
-  const headers = oldTargetHeaders(text);
-  let next = 0;
-  let target: string | undefined;
-  return found.map((recipe) => {
-    for (; next < headers.length && (headers[next]?.start ?? 0) < recipe.offset; next += 1) {
-      target = headers[next]?.target;
-    }
-    return withTarget(recipe, target);
-  });
+  const read = automaticVariableReader(text);
+  return found.map((recipe) => ({ offset: recipe.offset, text: read(recipe.offset, recipe.text) }));
 }
 
-/** A rule's header line: its targets before a `:` that does not start an assignment. */
-const RULE_HEADER_RE = /^([^\s#:=][^:=]*):(?!:*=)/;
-/** The target variable of a recipe: `$@`, `$(@)`, `${@}`. */
-const TARGET_VARIABLE_RE = /\$(?:@|\(@\)|\{@\})/g;
-const OLD_TARGET_RE = new RegExp(`(?:^|/)${GENERATOR_COMMAND}(?![\\w-])`);
-const TARGET_SEPARATOR_RE = /\s+/;
-const COMMENT_MARK = "#";
-
-/** Whether a line may start or end a rule: no recipe line, blank line or comment line. */
-const isRuleLine = (line: string): boolean =>
-  !line.startsWith(RECIPE_PREFIX) &&
-  line.trim() !== "" &&
-  !line.trimStart().startsWith(COMMENT_MARK);
+/** The start of a `$(shell …)` call, with either kind of parenthesis. */
+const SHELL_CALL_RE = /\$([({])shell[ \t]/g;
+const CLOSERS: Readonly<Record<string, string>> = { "(": ")", "{": "}" };
+/** A `!=` assignment: the shell command after it is its value. */
+const SHELL_ASSIGNMENT_RE = /^[ \t]*(?:(?:override|export)[ \t]+)*[^\s:#=!]+[ \t]*!=[ \t]*/;
 
 /**
- * Each line that starts a rule or ends one, in order, with the first of the rule's targets that
- * holds the old name, if any: `$@` in its recipes may be that target. One pass over the lines.
+ * The closer of each opener of a text, in one pass: make counts the parentheses of a call's
+ * kind, not quotes, so a call inside another costs no second scan.
  */
-function oldTargetHeaders(text: string): { start: number; target: string | undefined }[] {
-  return linesOf(text)
-    .filter(({ line }) => isRuleLine(line))
-    .map(({ start, line }) => {
-      const targets = RULE_HEADER_RE.exec(line)?.[1]?.split(TARGET_SEPARATOR_RE) ?? [];
-      return { start, target: targets.find((target) => OLD_TARGET_RE.test(target)) };
-    });
+function closersOf(text: string): Map<number, number> {
+  const open = new Map<string, number[]>(Object.keys(CLOSERS).map((key) => [key, []]));
+  const openerOf = new Map(Object.entries(CLOSERS).map(([opener, closer]) => [closer, opener]));
+  const closed = new Map<number, number>();
+  for (let at = 0; at < text.length; at += 1) {
+    const char = text[at] as string;
+    const opener = openerOf.get(char);
+    if (open.has(char)) {
+      open.get(char)?.push(at);
+    } else if (opener !== undefined) {
+      closed.set(open.get(opener)?.pop() ?? -1, at);
+    }
+  }
+  return closed;
 }
 
-/** A recipe text with its target variable read as the target, where one is known. */
-const withTarget = (found: CommandText, target: string | undefined): CommandText =>
-  target === undefined
-    ? found
-    : { offset: found.offset, text: found.text.replace(TARGET_VARIABLE_RE, target) };
+/**
+ * The shell texts of a Makefile outside its recipes (round 23): the argument of each
+ * `$(shell …)` call and the command of each `!=` assignment, which make runs in a shell and
+ * whose output may run as a value. A call inside another is read in the outer text too.
+ */
+export function makefileShellTexts(text: string): CommandText[] {
+  const matches = [...text.matchAll(SHELL_CALL_RE)];
+  const closers = matches.length === 0 ? new Map<number, number>() : closersOf(text);
+  let outerEnd = -1;
+  // A call inside another is read in the outer text, so nested calls cost the text once.
+  const calls = matches.flatMap((match) => {
+    const start = match.index + match[0].length;
+    const end = closers.get(match.index + 1) ?? text.length;
+    if (match.index < outerEnd) {
+      return [];
+    }
+    outerEnd = end;
+    return [{ offset: start, text: text.slice(start, end) }];
+  });
+  const assigned = linesOf(text).flatMap(({ start, line }) => {
+    const head = SHELL_ASSIGNMENT_RE.exec(line)?.[0];
+    return head === undefined
+      ? []
+      : [{ offset: start + head.length, text: line.slice(head.length) }];
+  });
+  return [...calls, ...assigned];
+}
 
 /** The recipe body lines of a justfile: its indented lines. */
 export const justfileRecipeTexts = (text: string): CommandText[] =>

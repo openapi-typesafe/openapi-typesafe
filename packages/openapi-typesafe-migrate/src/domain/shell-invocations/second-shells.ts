@@ -2,7 +2,7 @@ import { commandRoles } from "../command-roles.js";
 import { HERE_STRING, INPUT_REDIRECT } from "../shell-lexer/shell-syntax.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
 import type { Redirect, SimpleCommand } from "../shell-parser/shell-ast.js";
-import { SHELLS } from "../shell-scripts.js";
+import { SHELLS, shellOptionWidth } from "../shell-scripts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import type { NestedScript } from "./nested-scripts.js";
@@ -21,8 +21,6 @@ const OPTION_RE = /^[-+]/;
 const INPUT_OPTION_RE = /^-[A-Za-z]*s/;
 /** A short option that holds `c`: the shell runs a word, not its input. */
 const COMMAND_OPTION_RE = /^-[A-Za-z]*c/;
-/** `-o pipefail` and `+o posix` name a shell option in the next word. */
-const SET_OPTIONS: ReadonlySet<string> = new Set(["-o", "+o"]);
 const CAT = "cat";
 const TEE = "tee";
 /** The word that names a program's input among its files. */
@@ -78,7 +76,7 @@ export function readsScriptInput(words: ShellCommand): boolean {
     if (INPUT_OPTION_RE.test(word)) {
       return true;
     }
-    index += SET_OPTIONS.has(word) ? 2 : 1;
+    index += shellOptionWidth(word);
   }
   return true;
 }

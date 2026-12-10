@@ -1,3 +1,5 @@
+import type { JustText } from "./just-expression-values.js";
+
 /** A value that a justfile gives a name: an assignment or a parameter default. */
 export interface NamedValue {
   readonly name: string;
@@ -42,12 +44,30 @@ export function lastStartAt(starts: readonly number[], offset: number): number {
   return found;
 }
 
+/** A value a justfile gives a name, undefined where just computes it at run time. */
+export interface NamedText {
+  readonly name: string;
+  readonly value: JustText;
+}
+
+/** The values of each name joined as `joinedValues` does; unknown where any one is unknown. */
+export function joinedTexts(named: readonly NamedText[]): Map<string, JustText> {
+  const unknown = new Set(named.filter(({ value }) => value === undefined).map(({ name }) => name));
+  const known = named.flatMap(({ name, value }) =>
+    value === undefined || unknown.has(name) ? [] : [{ name, value }],
+  );
+  return new Map<string, JustText>([
+    ...joinedValues(known),
+    ...[...unknown].map((name) => [name, undefined] as const),
+  ]);
+}
+
 /**
  * The values the lines of a recipe see (twenty-fourth review): its own parameters, which shadow
  * the values the file assigns their names; a parameter of another recipe is not set there.
  */
 export const scopedValues = (
-  assigned: ReadonlyMap<string, string>,
-  parameters: readonly NamedValue[],
-): Map<string, string> =>
+  assigned: ReadonlyMap<string, JustText>,
+  parameters: readonly NamedText[],
+): Map<string, JustText> =>
   new Map([...assigned, ...parameters.map(({ name, value }) => [name, value] as const)]);

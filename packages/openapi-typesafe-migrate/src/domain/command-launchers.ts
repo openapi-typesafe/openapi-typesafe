@@ -195,16 +195,22 @@ const removers = (manager: string, subcommands: readonly string[]): Installer[] 
 
 const NPM_INSTALL = ["install", "i", "add", "update", "up"];
 const NPM_REMOVE = ["uninstall", "remove", "rm", "r", "un", "unlink"];
-const NPM_TREE_QUERIES = ["ls", "list", "la", "ll", "why", "explain"];
-const NPM_REGISTRY_QUERIES = ["view", "info", "show", "v"];
+// `outdated` and `fund` ask about the installed tree too (round 23).
+const NPM_TREE_QUERIES = ["ls", "list", "la", "ll", "why", "explain", "outdated", "fund"];
+// `docs`, `repo`, `bugs` open a package's pages, `pack` fetches its tarball, `search` searches
+// the registry: none runs the package (round 23).
+const NPM_REGISTRY_QUERIES = [
+  ...["view", "info", "show", "v", "docs", "home", "repo", "bugs", "issues", "pack"],
+  ...["search", "s", "se", "find"],
+];
 
 export const INSTALLERS: readonly Installer[] = [
   ...installers("npm", NPM_INSTALL),
   ...installers("npm", NPM_TREE_QUERIES),
   ...registryQueries("npm", NPM_REGISTRY_QUERIES),
-  ...installers("pnpm", ["ls", "list", "ll", "why"]),
-  ...registryQueries("pnpm", ["view", "info"]),
-  ...installers("yarn", ["why", "list"]),
+  ...installers("pnpm", ["ls", "list", "ll", "why", "outdated"]),
+  ...registryQueries("pnpm", ["view", "info", "docs", "home", "repo", "bugs", "pack", "search"]),
+  ...installers("yarn", ["why", "list", "outdated"]),
   ...registryQueries("yarn", ["info"]),
   // Yarn 2 and later ask the registry with `yarn npm info`.
   { words: ["yarn", "npm", "info"], isRemoval: false, isRegistryQuery: true },

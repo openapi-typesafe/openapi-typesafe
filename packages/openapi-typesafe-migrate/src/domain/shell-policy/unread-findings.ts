@@ -93,9 +93,15 @@ function unreadShellWord(script: ScriptText, word: LexedWord): ShellWord {
 function commandWords(script: ScriptText, lexed: readonly LexedWord[]): UnreadWord[] {
   const words = lexed.map((word) => unreadShellWord(script, word));
   const program = commandRoles(words).program;
+  // A program word the tool does not know (`$(D) openapi-typescript`, D := npx) may be a
+  // launcher, so the word after it may be the program that runs (round 23).
+  const isUnknownProgram =
+    program !== undefined && words[program]?.value.includes(EXPANSION_VALUE) === true;
+  const isProgramAt = (index: number) =>
+    index === program || (isUnknownProgram && index === (program as number) + 1);
   return lexed.map((word, index) => ({
     policy: { script, lexed: word, word: words[index] as ShellWord },
-    role: index === program ? "program" : "argument",
+    role: isProgramAt(index) ? "program" : "argument",
   }));
 }
 

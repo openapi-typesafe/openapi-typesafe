@@ -64,7 +64,9 @@ export function programFindings(invocation: Invocation, context: CommandContext)
   const isHoleStep = variable?.isHoleValue === true && found.length === 0;
   const holeStep = isHoleStep ? decisionFinding(OLD_NAME_STEP, program, locate) : [];
   const place = programPlace(program, variable);
-  const flags = generatorArgumentFindings(words.slice(index + 1), place, locate, context);
+  const { placeholderArgs } = invocation.script;
+  const flagContext = { ...context, placeholderArgs };
+  const flags = generatorArgumentFindings(words.slice(index + 1), place, locate, flagContext);
   const atomic = atomicProgramFindings([...found, ...holeStep], flags, isWrittenAsIs);
   return variable === undefined
     ? atomic

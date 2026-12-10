@@ -1,8 +1,15 @@
 import type { DocumentString, DocumentValue } from "./config-documents.js";
 import type { DocumentPlace } from "./config-tree.js";
-import { applyOps, type EnvOp, type EnvReads, textOps } from "./github-env-ops.js";
+import {
+  applyOps,
+  type EnvOp,
+  type EnvReads,
+  type StepOutputs,
+  textOps,
+} from "./github-env-ops.js";
 import { ANY_INPUT, officialActionWrites } from "./github-official-actions.js";
-import { type JobShells, PriorsByValue, type ValuePriors } from "./job-shells.js";
+import { outputPrefix } from "./github-step-outputs.js";
+import { type JobShells, PriorsByValue, type ShellTextOf, type ValuePriors } from "./job-shells.js";
 import { projectPathFrom } from "./relative-references.js";
 import { pathText } from "./shell-invocations/path-tree.js";
 import { PriorNames, type PriorShell } from "./shell-policy/prior-names.js";
@@ -31,6 +38,9 @@ const USES_KEY = "uses";
 const LOCAL_ACTION_PREFIX = "./";
 const ENV_KEY = "env";
 const WITH_KEY = "with";
+const ID_KEY = "id";
+/** A step `id` that an expression can name: no expression or blank in it. */
+const STEP_ID_RE = /^[A-Za-z_][\w-]*$/;
 /** Stands for any name, which no name of a shell is (a name has no blank). */
 const ANY_NAME = " ";
 /** A folder with an expansion, an expression, a glob, a tilde or an absolute path. */
@@ -145,6 +155,19 @@ function inputOf(value: DocumentValue): { name: string | number; value: string |
   return { name: input.key, value: text };
 }
 
+/** The outputs of each step with a plain `id` (`jobs.<job>.steps[n].id`), by its place. */
+function stepOutputs(values: readonly DocumentString[]): ReadonlyMap<string, StepOutputs> {
+  const found = new Map<string, StepOutputs>();
+  for (const value of values) {
+    const [top, , list, , key] = value.place.head;
+    const isId = top === JOBS_KEY && list === STEPS_KEY && key === ID_KEY;
+    if (isId && value.place.head.length === 5 && STEP_ID_RE.test(value.value)) {
+      found.set(stepKeyOf(value), { prefix: outputPrefix(value.value) });
+    }
+  }
+  return found;
+}
+
 /** The inputs of each step (`jobs.<job>.steps[n].with.<input>`), by the step's place. */
 function stepInputs(values: readonly DocumentValue[]) {
   const steps = new Map<string, Map<string, string | undefined>>();
@@ -199,6 +222,26 @@ function stepFolders(strings: readonly DocumentString[]) {
 const OPEN_ENVIRONMENT: PriorShell = { names: undefined, isFolderChanged: false, isSure: false };
 const EMPTY: PriorShell = { names: PriorNames.after(new Map()), isFolderChanged: false };
 
+/** What the ops of a `run` step are read with. */
+interface StepReads {
+  readonly shellTextOf: ShellTextOf;
+  readonly reads: EnvReads;
+  readonly folderOf: (step: DocumentString) => string | undefined;
+  readonly outputs: ReadonlyMap<string, StepOutputs>;
+}
+
+/** A step with no `id`: no later step names its outputs. */
+const NO_ID: StepOutputs = { prefix: undefined };
+
+/** The ops of a `run` step: its writes to the environment files and its outputs. */
+const stepOps = (step: DocumentString, read: StepReads): EnvOp[] =>
+  textOps(
+    read.shellTextOf(step),
+    read.reads,
+    read.folderOf(step),
+    read.outputs.get(stepKeyOf(step)) ?? NO_ID,
+  );
+
 /** The steps of GitHub Actions jobs, which pass names on through `$GITHUB_ENV`. */
 export const GITHUB_STEP_SHELLS: JobShells = {
   priorsOf: (values, shellTextOf, _readFile, stepFiles): ValuePriors => {
@@ -208,6 +251,7 @@ export const GITHUB_STEP_SHELLS: JobShells = {
     const inputs = stepInputs(values);
     const reads: EnvReads = { files: stepFiles, ops: new Map() };
     const folderOf = stepFolders(strings);
+    const outputs = stepOutputs(strings);
     for (const steps of jobSteps(strings).values()) {
       let prior = EMPTY;
       for (const step of steps) {
@@ -219,7 +263,7 @@ export const GITHUB_STEP_SHELLS: JobShells = {
         prior =
           prior.names === undefined
             ? prior
-            : applyOps(textOps(shellTextOf(step), reads, folderOf(step)), prior, reads);
+            : applyOps(stepOps(step, { shellTextOf, reads, folderOf, outputs }), prior, reads);
       }
     }
     return priors.found();

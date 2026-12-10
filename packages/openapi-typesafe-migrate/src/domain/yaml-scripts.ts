@@ -2,6 +2,7 @@ import type { DocumentString } from "./config-documents.js";
 import { escapeWidth } from "./exec-form-scripts.js";
 import type { FileVariables, VariableProgramUse, VariableReference } from "./file-variables.js";
 import { NOT_FOUND, nextPartSearch } from "./forward-search.js";
+import { outputExpressionName } from "./github-step-outputs.js";
 import { withUnreadVariables } from "./shell-variables.js";
 import type { ShellWord } from "./shell-word-parts.js";
 import {
@@ -283,7 +284,7 @@ export function holeVariables(
     },
     holeValuesAt: (word) => known.holeValuesAt?.(word),
     isOpenHoleAt: (word) => known.isOpenHoleAt?.(word) === true,
-    startNameAt: (word) => envExpressionName(word.raw),
+    startNameAt: (word) => envExpressionName(word.raw) ?? outputExpressionName(word.raw),
   };
 }
 

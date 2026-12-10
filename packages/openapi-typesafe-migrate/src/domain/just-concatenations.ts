@@ -122,10 +122,6 @@ function partProgram(
 const appendedLiterals = (operands: readonly JustOperand[]): JustLiteral[] =>
   operands.slice(1).flatMap((operand) => (operand.kind === "literal" ? [operand.literal] : []));
 
-/** The value read as text: the contents of its strings, joined as just joins them. */
-export const concatenationText = (operands: readonly JustOperand[]): string =>
-  operands.map((operand) => (operand.kind === "literal" ? operand.literal.content : "")).join("");
-
 /** A value of a justfile variable, with the parts of a concatenation. */
 export interface ConcatenatedValue {
   readonly name: string;

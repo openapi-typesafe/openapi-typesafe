@@ -1,13 +1,14 @@
 import type { ProjectCommand } from "../domain/project-commands.js";
 import { projectPathFrom } from "../domain/relative-references.js";
 import { type ShellFileUse, shellFileUse } from "../domain/shell-file-uses.js";
+import type { TextRunFile } from "../domain/text-run-files.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
 
 /**
- * The project files that a shell runs whatever their name (ADR-048, twenty-fourth review): a
- * shell or `source` given the file (`bash ci/cmds.txt`, `sh ci/gen.md`, `. ./cmds.txt`), or `cat`
- * passing it to a shell on the same line (`cat cmds.txt | bash`), runs it whole, so it is read
- * as a shell script. Another reader passing a part of it to a shell on the same line
+ * The project files that a shell runs whatever their name (ADR-048, twenty-fourth review and
+ * round 23). The one shell reader finds the files run whole (`bash ci/cmds.txt`, `sudo sh F`,
+ * `bash < F`, `cat F | bash`, `eval "$(cat F)"`, text-run-files.ts): each is read as a shell
+ * script. Another reader passing a part of a file to a shell on the same line
  * (`sh -c "$(sed -n 2p docs/run.md)"`) runs some of its lines, which the tool does not pick out,
  * so the file gets a step where it names the old generator, even when its kind never runs.
  */
@@ -31,42 +32,51 @@ type LineUse = { readonly command: ProjectCommand; readonly use: ShellFileUse };
 const folderOf = (path: string): string =>
   path.slice(0, Math.max(path.lastIndexOf(PATH_SEPARATOR), 0));
 
-/** The listed path a command's word names, from the folder the command runs in. */
-function listedPath(command: ProjectCommand, word: string, listed: ReadonlySet<string>) {
-  if (EXPANDED_RE.test(word)) {
+/** A word as a command writes it, and the folders it may be relative to. */
+type WrittenPlace = Pick<TextRunFile, "path" | "folder" | "written"> & {
+  readonly folders?: readonly string[];
+};
+
+/**
+ * The listed paths a word names: from the folder its text starts in (the file's own folder when
+ * unknown), and from the folders the commands that hold it run in.
+ */
+function listedPath(place: WrittenPlace, listed: ReadonlySet<string>): string[] {
+  if (EXPANDED_RE.test(place.written)) {
     return [];
   }
-  const path = projectPathFrom(command.folder ?? folderOf(command.path), word);
-  return path !== undefined && listed.has(path) ? [path] : [];
+  const folders = [place.folder ?? folderOf(place.path), ...(place.folders ?? [])];
+  return folders.flatMap((folder) => {
+    const path = projectPathFrom(folder, place.written);
+    return path !== undefined && listed.has(path) ? [path] : [];
+  });
 }
 
-/** The uses of the commands, grouped by the line of a file they are on. */
+/** The uses of part readers and of shells that run their input, grouped by line. */
 function usesByLine(commands: readonly ProjectCommand[]) {
   const byLine = new Map<string, LineUse[]>();
   for (const command of commands) {
     const use = shellFileUse(command.values);
     if (use.kind !== "none") {
       const key = `${command.path}${LINE_KEY_SEPARATOR}${command.line}`;
-      byLine.set(key, [...(byLine.get(key) ?? []), { command, use }]);
+      const line = byLine.get(key) ?? [];
+      line.push({ command, use });
+      byLine.set(key, line);
     }
   }
   return byLine.values();
 }
 
-/** The files the uses of one line run, whole and in part. */
-function lineRuns(line: readonly LineUse[], listed: ReadonlySet<string>) {
-  const isFed = line.some(({ use }) => use.kind === "runs-input");
-  const whole: string[] = [];
-  const part: string[] = [];
-  for (const { command, use } of line) {
-    if (use.kind === "runs") {
-      whole.push(...listedPath(command, use.word, listed));
-    } else if (use.kind === "reads" && isFed) {
-      const paths = use.words.flatMap((word) => listedPath(command, word, listed));
-      (use.isWhole ? whole : part).push(...paths);
-    }
+/** The files the part readers of one line pass to a shell that runs its input. */
+function linePartRuns(line: readonly LineUse[], listed: ReadonlySet<string>): string[] {
+  if (!line.some(({ use }) => use.kind === "runs-input")) {
+    return [];
   }
-  return { whole, part };
+  return line.flatMap(({ command, use }) =>
+    use.kind === "reads-part"
+      ? use.words.flatMap((written) => listedPath({ ...command, written }, listed))
+      : [],
+  );
 }
 
 /** The files the project's commands run whole or in part with a shell (above). */
@@ -74,10 +84,8 @@ export async function planShellRunFiles(
   listed: ReadonlySet<string>,
   commandIndex: () => Promise<ProjectCommandIndex>,
 ): Promise<ShellRunFiles> {
-  const { commands } = await commandIndex();
-  const runs = [...usesByLine(commands)].map((line) => lineRuns(line, listed));
-  return {
-    wholeRuns: new Set(runs.flatMap(({ whole }) => whole)),
-    partRuns: new Set(runs.flatMap(({ part }) => part)),
-  };
+  const { commands, runFiles } = await commandIndex();
+  const wholeRuns = new Set(runFiles.flatMap((place) => listedPath(place, listed)));
+  const part = [...usesByLine(commands)].flatMap((line) => linePartRuns(line, listed));
+  return { wholeRuns, partRuns: new Set(part.filter((path) => !wholeRuns.has(path))) };
 }

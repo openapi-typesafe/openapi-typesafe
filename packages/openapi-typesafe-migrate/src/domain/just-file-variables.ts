@@ -1,8 +1,9 @@
 import type { FileVariables } from "./file-variables.js";
 import { stringRunsGenerator } from "./just-concatenations.js";
+import type { JustText } from "./just-expression-values.js";
 import { interpolationsOf } from "./just-expressions.js";
-import { lastStartAt, scopedValues } from "./just-joined-values.js";
-import type { ParameterDefault, RecipeHeader } from "./just-recipe-parameters.js";
+import { lastStartAt, type NamedText, scopedValues } from "./just-joined-values.js";
+import type { RecipeHeader } from "./just-recipe-parameters.js";
 import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import type { ShellWord } from "./shell-word-parts.js";
 import type { VariableProgram } from "./variable-programs.js";
@@ -19,18 +20,16 @@ import type { VariableProgram } from "./variable-programs.js";
 const SHELL_VARIABLE_RE = /^"?\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})"?$/;
 /** An interpolation of one variable, after the recipe prefix (`@`, `-`) of the line. */
 const VARIABLE_INTERPOLATION_RE = /^\{\{[ \t]*([A-Za-z_][A-Za-z0-9_-]*)[ \t]*\}\}$/;
-const BLANK = " ";
 
-/** What a justfile knows about its variables: their values, programs and exported names. */
+/**
+ * What a justfile knows about its variables: their values (undefined where just computes one at
+ * run time), programs and exported names.
+ */
 export interface JustVariables {
-  readonly values: ReadonlyMap<string, string>;
+  readonly values: ReadonlyMap<string, JustText>;
   readonly programs: ReadonlyMap<string, VariableProgram>;
   readonly exported: ReadonlySet<string>;
 }
-
-/** The text a parameter default may give its variable: the contents of its literals. */
-export const defaultValue = ({ literals }: ParameterDefault): string =>
-  literals.map((literal) => literal.content).join(BLANK);
 
 /**
  * The program of a word with interpolations that are not one variable: one whose strings may run
@@ -62,9 +61,15 @@ export function justfileVariables({ values, programs, exported }: JustVariables)
     },
     referenceAt: (word) => {
       const name = nameAt(word);
-      const value = name === undefined ? undefined : values.get(name);
+      if (name === undefined || !values.has(name)) {
+        return undefined;
+      }
+      const value = values.get(name);
       const reader = PARSED_COMMAND_READER;
-      return value === undefined ? undefined : { written: word.raw, value, reader };
+      // A value just computes at run time (round 23) may hold any text.
+      return value === undefined
+        ? { written: word.raw, value: "", reader, isOpen: true }
+        : { written: word.raw, value, reader };
     },
   };
 }
@@ -75,9 +80,10 @@ export function justfileVariables({ values, programs, exported }: JustVariables)
  * file-wide join gave it. Each recipe's are built once.
  */
 export function recipeVariablesOf(
-  assigned: ReadonlyMap<string, string>,
+  assigned: ReadonlyMap<string, JustText>,
   headers: readonly RecipeHeader[],
   known: Omit<JustVariables, "values">,
+  ownValues: (header: RecipeHeader) => readonly NamedText[],
 ): (offset: number) => FileVariables {
   const starts = headers.map((header) => header.start);
   const built = new Map<number, FileVariables>();
@@ -87,10 +93,8 @@ export function recipeVariablesOf(
     if (cached !== undefined) {
       return cached;
     }
-    const own = (headers[index]?.defaults ?? []).map((found) => ({
-      name: found.name,
-      value: defaultValue(found),
-    }));
+    const header = headers[index];
+    const own = header === undefined ? [] : ownValues(header);
     const variables = justfileVariables({ ...known, values: scopedValues(assigned, own) });
     built.set(index, variables);
     return variables;

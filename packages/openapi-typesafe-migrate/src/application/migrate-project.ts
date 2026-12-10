@@ -124,7 +124,10 @@ async function unreadFilePlan(
   return { kind: "planned", file: { report, text: undefined } };
 }
 
-/** The files that other files of the project make of a kind whatever their name. */
+/**
+ * The files that other files of the project make of a kind whatever their name, made once for
+ * all files (round 23): a set made for each file cost the files times the files a shell runs.
+ */
 const namedKindsOf = (target: ProjectTarget) => ({
   importMaps: target.importMaps,
   includedMakefiles: target.calledMakefiles.includedFiles,
@@ -137,12 +140,14 @@ const namedKindsOf = (target: ProjectTarget) => ({
   dockerfiles: target.yamlReach.dockerfilePaths,
 });
 
+type NamedKinds = ReturnType<typeof namedKindsOf>;
+
 async function planFile(
   path: string,
   dependencies: MigrateProjectDependencies,
   target: ProjectTarget,
+  named: NamedKinds,
 ): Promise<FilePlan> {
-  const named = namedKindsOf(target);
   const migrate = fileMigrationFor(path, named);
   if (migrate === undefined) {
     return unreadFilePlan(path, dependencies, target);
@@ -192,8 +197,9 @@ async function planProject(
   const files: PlannedFile[] = [];
   const skipped: SkippedPath[] = [];
   const target = await planProjectTarget(paths, dependencies, version);
+  const named = namedKindsOf(target);
   for (const path of paths) {
-    const plan = await planFile(path, dependencies, target);
+    const plan = await planFile(path, dependencies, target, named);
     if (plan.kind === "skipped") {
       skipped.push({ path, reason: plan.reason });
       dependencies.logger.warn("file_skipped", { path, reason: plan.reason });

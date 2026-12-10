@@ -18,6 +18,7 @@ import {
   sourcedCandidates,
   sourcedPathWords,
 } from "../domain/shell-policy/source-paths.js";
+import { type TextRunFile, textRunFiles } from "../domain/text-run-files.js";
 import { isPending, type ReadContext, readRound } from "./makefile-read-context.js";
 import type { DocumentReaders } from "./ports.js";
 import {
@@ -47,6 +48,8 @@ export interface ProjectCommandIndex {
   /** The scripts of each manifest, by name, with their commands. */
   readonly manifests: ReadonlyMap<string, ReadonlyMap<string, string>>;
   readonly setsMakeFlags: (path: string) => boolean;
+  /** The files the shell texts run as shell scripts (text-run-files.ts). */
+  readonly runFiles: readonly TextRunFile[];
 }
 
 /** What the index reads files with. */
@@ -197,6 +200,22 @@ function projectFolders(project: Iterable<string>): ReadonlySet<string> {
   return folders;
 }
 
+/**
+ * The folders the commands that hold each word run in, where a `cd` moved them (`cd ci && bash
+ * cmds.txt`), so a file a command runs is found from its own folder. One pass over the words.
+ */
+function wordFolders(commands: readonly ProjectCommand[]): (word: string) => readonly string[] {
+  const folders = new Map<string, Set<string>>();
+  for (const { folder, values } of commands.filter((command) => command.folder !== undefined)) {
+    for (const value of values) {
+      const known = folders.get(value) ?? new Set<string>();
+      known.add(folder as string);
+      folders.set(value, known);
+    }
+  }
+  return (word) => [...(folders.get(word) ?? [])];
+}
+
 /** Reads the index (above) once every file that may hold commands is read. */
 async function readIndex(reading: CommandIndexReading): Promise<ProjectCommandIndex> {
   const { context } = reading;
@@ -207,6 +226,7 @@ async function readIndex(reading: CommandIndexReading): Promise<ProjectCommandIn
   }
   const manifests = new Map<string, ReadonlyMap<string, string>>();
   const commands: ProjectCommand[] = [];
+  const runFiles: TextRunFile[] = [];
   const folders = projectFolders(context.project);
   for (const path of paths) {
     const text = context.texts.get(path) ?? "";
@@ -215,11 +235,14 @@ async function readIndex(reading: CommandIndexReading): Promise<ProjectCommandIn
       manifests.set(path, new Map(scripts.map(({ name, value }) => [name, value.value])));
     }
     const texts = textsOf(path, text, reading);
-    commands.push(...fileCommands({ path, text, texts }, (folder) => folders.has(folder)));
+    const own = fileCommands({ path, text, texts }, (folder) => folders.has(folder));
+    commands.push(...own);
+    runFiles.push(...textRunFiles(path, texts, wordFolders(own)));
   }
   const names = new Map([...manifests].map(([path, scripts]) => [path, new Set(scripts.keys())]));
   const setsMakeFlags = memoizedByPath((path) => namesMakeFlags(path, context));
-  return { commands, calls: new ScriptCallIndex(commands, names), manifests, setsMakeFlags };
+  const calls = new ScriptCallIndex(commands, names);
+  return { commands, calls, manifests, setsMakeFlags, runFiles };
 }
 
 /** The project files a shell script sources, as far as their paths are plain. */

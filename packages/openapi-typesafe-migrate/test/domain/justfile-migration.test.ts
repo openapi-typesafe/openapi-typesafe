@@ -167,7 +167,8 @@ describe("migrateJustfile", () => {
 
   it("migrateJustfile reports old flags in a parameter default that the generator gets", () => {
     const text = lines(
-      "b gen='npx openapi-typescript' *flags='-it' out=(\"-\" + 'x' + '--redoc') empty=gen:",
+      // just joins the parts with no blank (round 23): `out` is `--redoc`.
+      "b gen='npx openapi-typescript' *flags='-it' out=(\"--\" + 're' + 'doc') empty=gen:",
       "    {{gen}} f.yaml {{flags}}",
       "    openapi-typescript g.yaml {{out}} {{empty}}",
     );

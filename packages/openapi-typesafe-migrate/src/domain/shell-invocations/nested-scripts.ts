@@ -1,5 +1,6 @@
 import { commandRoles } from "../command-roles.js";
 import { inlineCode } from "../inline-code.js";
+import { placeholderArgumentsOf } from "../runner-placeholders.js";
 import {
   argumentAssignments,
   holdsCommandLine,
@@ -18,6 +19,7 @@ import type {
 import { shellScript } from "../shell-scripts.js";
 import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
+import { environmentFileAssignment } from "./env-file-writes.js";
 import { takesTextArguments } from "./safe-programs.js";
 import { type ExpandedText, expandedParts, joinedWords, type ScriptText } from "./script-text.js";
 
@@ -55,6 +57,8 @@ export type NestedScript =
       readonly backquote?: Span;
       /** What runs the text, for a second shell's script; none for a text that may not run. */
       readonly sink?: ScriptSink | undefined;
+      /** The arguments a runner fills the text's placeholders with (runner-placeholders.ts). */
+      readonly placeholderArgs?: readonly string[] | undefined;
     };
 
 /**
@@ -142,11 +146,19 @@ function assignmentScript(script: ScriptText, word: LexedWord, found: ShellAssig
   return { kind: "derived", expanded, isNamedInPlace: false, sink } as const;
 }
 
-/** The assignments of a command whose values are command lines, by word. */
-function commandLineAssignments(command: ShellCommand): Map<ShellWord, ShellAssignment> {
+/**
+ * The assignments of a command whose values are command lines, by word, and the line an `echo`
+ * writes to a GitHub Actions environment file (env-file-writes.ts).
+ */
+function commandLineAssignments(
+  script: ScriptText,
+  words: readonly LexedWord[],
+  command: ShellCommand,
+): Map<ShellWord, ShellAssignment> {
   const read = [
     ...shellAssignments(command),
     ...argumentAssignments(command).filter(holdsCommandLine),
+    ...[environmentFileAssignment(script.text, words, command) ?? []].flat(),
   ];
   return new Map(read.map((assignment) => [assignment.word, assignment]));
 }
@@ -183,11 +195,12 @@ export function holdingWords(
   const program = commandRoles(command).program;
   // `FLAGS=x sh -c …` and `env FLAGS=x sh -c …` start the shell as `sh -c …` does.
   const shell = program === undefined ? undefined : shellScript(command.slice(program));
-  const assignments = commandLineAssignments(command);
+  const assignments = commandLineAssignments(script, words, command);
   // What `echo` or `printf` writes, and the arguments of a program that runs none of them
   // (`grep -r "openapi-typescript a.yaml" docs`), are text, not command lines (round 21): a
   // writer's text that reaches a shell is read where it goes (data-flow.ts).
   const isData = program !== undefined && takesTextArguments(command, program);
+  const placeholderArgs = placeholderArgumentsOf(command.map((found) => found.value));
   return words.flatMap((word, index): HoldingWord[] => {
     const bridged = command[index] as ShellWord;
     const assignment = assignments.get(bridged);
@@ -202,7 +215,7 @@ export function holdingWords(
     // A quoted command line may run in some layer (`concurrently "a && b"`), or not at all.
     const sink = bridged === shell ? RUN : undefined;
     const held = { kind: "derived", expanded, isNamedInPlace: false, sink } as const;
-    return [{ word: bridged, script: held }];
+    return [{ word: bridged, script: { ...held, placeholderArgs } }];
   });
 }
 
