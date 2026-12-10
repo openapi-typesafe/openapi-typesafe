@@ -109,10 +109,13 @@ function attemptMigration(migrate: () => FileMigration): MigrationAttempt {
 async function unreadFilePlan(
   path: string,
   dependencies: MigrateProjectDependencies,
-  runs: readonly ManualStep[],
+  target: ProjectTarget,
 ): Promise<FilePlan> {
   const read = await dependencies.files.read(path);
-  const manualSteps = read.kind === "skipped" ? [] : [...unreadFileSteps(path, read.text), ...runs];
+  const runs = target.imageRuns.get(path) ?? [];
+  const isRun = target.shellRunFiles.partRuns.has(path);
+  const manualSteps =
+    read.kind === "skipped" ? [] : [...unreadFileSteps(path, read.text, isRun), ...runs];
   if (manualSteps.length === 0) {
     return { kind: "not-migrated" };
   }
@@ -125,7 +128,11 @@ async function unreadFilePlan(
 const namedKindsOf = (target: ProjectTarget) => ({
   importMaps: target.importMaps,
   includedMakefiles: target.calledMakefiles.includedFiles,
-  sourcedScripts: target.sourcedScripts.sourcedFiles,
+  // A file a shell runs whole is a shell script whatever its name (shell-run-files.ts).
+  sourcedScripts: new Set([
+    ...target.sourcedScripts.sourcedFiles,
+    ...target.shellRunFiles.wholeRuns,
+  ]),
   dotenvFiles: target.yamlReach.envFilePaths,
   dockerfiles: target.yamlReach.dockerfilePaths,
 });
@@ -137,10 +144,10 @@ async function planFile(
 ): Promise<FilePlan> {
   const named = namedKindsOf(target);
   const migrate = fileMigrationFor(path, named);
-  const runs = target.imageRuns.get(path) ?? [];
   if (migrate === undefined) {
-    return unreadFilePlan(path, dependencies, runs);
+    return unreadFilePlan(path, dependencies, target);
   }
+  const runs = target.imageRuns.get(path) ?? [];
   const read = await dependencies.files.read(path);
   if (read.kind === "skipped") {
     return read;

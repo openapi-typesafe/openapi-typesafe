@@ -8,6 +8,7 @@ import type { FileVariables } from "../file-variables.js";
 import type { UnseenValue } from "../migration-findings.js";
 import { FLAG_RENAMES, GENERATOR_VALUE_OPTIONS } from "../package-names.js";
 import { expandedName } from "../reached-variables.js";
+import { isPlaceholderWord } from "../runner-placeholders.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { writtenSpanOf } from "../word-places.js";
 import { braceOldFlags } from "./brace-flags.js";
@@ -82,9 +83,9 @@ function closingParenthesis(text: string): number {
   return -1;
 }
 
-/** Whether a word is one variable or one command substitution as a whole. */
+/** Whether a word is one variable, one command substitution or one runner placeholder. */
 const isWholeVariable = (raw: string): boolean =>
-  WHOLE_VARIABLE_RE.test(raw) || isWholeSubstitution(raw);
+  WHOLE_VARIABLE_RE.test(raw) || isWholeSubstitution(raw) || isPlaceholderWord(raw);
 
 const OPTION_PREFIX = "-";
 const QUOTES_RE = /["']/g;

@@ -310,5 +310,5 @@ export function findInvocations(
   const syntax = new NestedSyntax(text, parseShell);
   const reading = { script, lexed, depth: 0, syntax };
   readTokens(found, reading, lexed.tokens, { start: 0, end: text.length });
-  return foundInvocations(found);
+  return foundInvocations(found, reads.isOutputValue === true);
 }

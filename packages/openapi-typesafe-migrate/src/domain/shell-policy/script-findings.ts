@@ -6,7 +6,7 @@ import {
   programArgumentFindings,
 } from "../argument-findings.js";
 import { packageFindings, type ShellTextFindings, textFindings } from "../command-migration.js";
-import { commandRoles, type PackageWord } from "../command-roles.js";
+import { commandRoles, type PackageWord, registryQueryData } from "../command-roles.js";
 import type { FileVariables, VariableProgramUse } from "../file-variables.js";
 import { namesOriginalPackage } from "../package-names.js";
 import { argumentAssignments, holdsCommandLine, shellAssignments } from "../shell-assignments.js";
@@ -83,7 +83,7 @@ function otherWordFindings(invocation: Invocation, handled: ReadonlySet<number>,
   // the prose an `echo` or `printf` writes are no command places (round 21); where that text
   // goes, a shell that runs it is found by the sink model, not here.
   const isData = program !== undefined && takesTextArguments(words, program);
-  const textFrom = isData ? (program ?? 0) + 1 : words.length;
+  const textFrom = isData ? (program ?? 0) + 1 : (registryQueryData(words) ?? words.length);
   const isText = (word: ShellWord, index: number) =>
     index >= textFrom && isTextArgument(word.value);
   return words.flatMap((word, index) => {

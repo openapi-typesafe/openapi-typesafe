@@ -24,3 +24,30 @@ export function joinedValues(named: readonly NamedValue[]): Map<string, string> 
   }
   return new Map([...values].map(([name, list]) => [name, list.join(BLANK)]));
 }
+
+/** The last of `starts` (sorted) at or before `offset`, by binary search; -1 for none. */
+export function lastStartAt(starts: readonly number[], offset: number): number {
+  let low = 0;
+  let high = starts.length - 1;
+  let found = -1;
+  while (low <= high) {
+    const middle = Math.floor((low + high) / 2);
+    if ((starts[middle] as number) <= offset) {
+      found = middle;
+      low = middle + 1;
+    } else {
+      high = middle - 1;
+    }
+  }
+  return found;
+}
+
+/**
+ * The values the lines of a recipe see (twenty-fourth review): its own parameters, which shadow
+ * the values the file assigns their names; a parameter of another recipe is not set there.
+ */
+export const scopedValues = (
+  assigned: ReadonlyMap<string, string>,
+  parameters: readonly NamedValue[],
+): Map<string, string> =>
+  new Map([...assigned, ...parameters.map(({ name, value }) => [name, value] as const)]);

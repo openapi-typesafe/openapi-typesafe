@@ -28,6 +28,7 @@ import { type PlanSource, planSourceOf } from "./plan-sources.js";
 import type { DocumentReaders, ProjectFiles } from "./ports.js";
 import { lazyCommandIndex } from "./project-command-index.js";
 import { MANIFEST_FILE, WORKSPACE_FILE, YARNRC_FILE_NAME } from "./project-file-names.js";
+import { planShellRunFiles, type ShellRunFiles } from "./shell-run-files.js";
 import { type ProjectSourcedScripts, planSourcedScripts } from "./sourced-scripts.js";
 import { type CiCallers, ciCallersOf } from "./yaml-callers-reach.js";
 import { planYamlReach, type YamlReach } from "./yaml-file-reach.js";
@@ -69,6 +70,8 @@ export interface ProjectTarget {
   readonly sourcedScripts: ProjectSourcedScripts;
   /** The steps at the places that run a generator image, by file (image-run-callers.ts). */
   readonly imageRuns: ReadonlyMap<string, readonly ManualStep[]>;
+  /** The files that a shell runs whatever their name (shell-run-files.ts). */
+  readonly shellRunFiles: ShellRunFiles;
 }
 
 /**
@@ -214,11 +217,11 @@ export async function planProjectTarget(
   const yamlReach = await planYamlReach(paths, dependencies);
   const ciCallers = ciCallersOf(yamlReach, dependencies.readers);
   const referenced = await planReferencedFiles(paths, dependencies, { ciCallers, yamlReach });
-  const { calledMakefiles, sourcedScripts, imageRuns } = referenced;
+  const { calledMakefiles, sourcedScripts } = referenced;
   const linkedFiles = await linkedFilesOf(referenced, yamlReach, dependencies.files);
   return {
-    ...{ version, catalogs, manifests: declarations, aliases, importMaps, imageRuns },
-    ...{ apiDescriptionParts: parts, yamlReach, calledMakefiles, linkedFiles, sourcedScripts },
+    ...{ version, catalogs, manifests: declarations, aliases, importMaps, ...referenced },
+    ...{ apiDescriptionParts: parts, yamlReach, linkedFiles },
     makefiles: makefileMigrator({ ...calledMakefiles, programs: sourcedScripts.userPrograms }),
   };
 }
@@ -242,5 +245,6 @@ async function planReferencedFiles(
   const readScript = sourced.readScript ?? noScript;
   const stepFiles = await planStepFiles(reads, readers, readScript, sourced.programs);
   const imageRuns = await imageRunSteps({ paths, files, readers, yamlReach, commandIndex });
-  return { calledMakefiles, sourcedScripts: { ...sourced, stepFiles }, imageRuns };
+  const shellRunFiles = await planShellRunFiles(new Set(paths), commandIndex);
+  return { calledMakefiles, sourcedScripts: { ...sourced, stepFiles }, imageRuns, shellRunFiles };
 }

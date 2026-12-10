@@ -15,6 +15,13 @@ const RUNNERS: ReadonlySet<string> = new Set([
   ...["npx", "bunx", "pnpx", "npm", "pnpm", "yarn", "bun", "exec", "dlx", "x", "run"],
   ...["env", "sudo", "call", "start", "node"],
 ]);
+/**
+ * The launchers that run a package by its name (`npx`, `bunx`, `pnpx`, `pnpm dlx`/`exec`,
+ * `yarn dlx`, `npm exec`): in a data file, a name after one is a command, with or without words.
+ */
+const LAUNCHERS: ReadonlySet<string> = new Set(["npx", "bunx", "pnpx", "dlx", "exec"]);
+/** Characters that end a value: no argument follows the name before them. */
+const VALUE_ENDS: ReadonlySet<string> = new Set([..."\"'`,]})"]);
 /** Characters after which a value or a command starts. */
 const OPENERS: ReadonlySet<string> = new Set([..."\"'`=:;&|({[,"]);
 const QUOTES: ReadonlySet<string> = new Set(["'", '"']);
@@ -55,8 +62,8 @@ function isLineStart(line: string, at: number): boolean {
   return isItem && skipBlanksBack(line, before - 1) === 0;
 }
 
-/** Whether a runner, with options after it, stands right before the name at `at`. */
-function followsRunner(line: string, at: number): boolean {
+/** Whether a runner of `runners`, with options after it, stands right before the name at `at`. */
+function followsRunner(line: string, at: number, runners = RUNNERS): boolean {
   let end = skipBlanksBack(line, at);
   if (end === at) {
     return false;
@@ -67,7 +74,7 @@ function followsRunner(line: string, at: number): boolean {
     if (!word.startsWith(OPTION)) {
       // A quote may open the command right before its program (`"npx openapi-typescript"`).
       const bare = word.slice(Math.max(word.lastIndexOf("'"), word.lastIndexOf('"')) + 1);
-      return RUNNERS.has(bare);
+      return runners.has(bare);
     }
     const next = skipBlanksBack(line, start);
     if (next === start) {
@@ -101,13 +108,58 @@ function isCommandPlace(line: string, at: number): boolean {
   );
 }
 
-/** Whether a line names the old generator in a command-like place. */
-export function hasCommandPlace(line: string): boolean {
+/** Whether some occurrence of the old name in a line passes a check of its offset. */
+function hasPlace(line: string, isPlace: (line: string, at: number) => boolean): boolean {
   for (let at = line.indexOf(GENERATOR_COMMAND); at !== -1; ) {
-    if (isCommandPlace(line, at)) {
+    if (isPlace(line, at)) {
       return true;
     }
     at = line.indexOf(GENERATOR_COMMAND, at + 1);
   }
   return false;
 }
+
+/** Whether a line names the old generator in a command-like place. */
+export const hasCommandPlace = (line: string): boolean => hasPlace(line, isCommandPlace);
+
+/**
+ * Whether the name that ends at `end` is followed by an argument: a blank, then a word that
+ * does not close its value (a quote, a bracket, a comma or the line's end).
+ */
+function hasArgumentAfter(line: string, end: number): boolean {
+  if (!isBlank(line[end])) {
+    return false;
+  }
+  let at = end;
+  while (isBlank(line[at])) {
+    at++;
+  }
+  return at < line.length && !VALUE_ENDS.has(line[at] as string);
+}
+
+/**
+ * Whether the old name at `at` is in command shape (twenty-fourth review): after a launcher
+ * (`npx`, `pnpm dlx`, `npm exec`), or at the start of a value with an argument after it
+ * (`"openapi-typescript a.yaml"`, `node_modules/.bin/openapi-typescript a.yaml`).
+ */
+function isCommandShape(line: string, at: number): boolean {
+  const end = at + GENERATOR_COMMAND.length;
+  if (NAME_CHAR_RE.test(line[end] ?? "") || isKey(line, end)) {
+    return false;
+  }
+  if (followsRunner(line, at, LAUNCHERS)) {
+    return true;
+  }
+  const opener = line[skipBlanksBack(line, at) - 1] ?? "";
+  const isValueStart =
+    isLineStart(line, at) ||
+    OPENERS.has(opener) ||
+    PACKAGE_PATHS.some((path) => line.startsWith(path, at - path.length));
+  return isValueStart && hasArgumentAfter(line, end);
+}
+
+/**
+ * Whether a line of a structured data file (non-run-files.ts) names the old generator in
+ * command shape: a bare package or file name there is data.
+ */
+export const hasCommandShape = (line: string): boolean => hasPlace(line, isCommandShape);

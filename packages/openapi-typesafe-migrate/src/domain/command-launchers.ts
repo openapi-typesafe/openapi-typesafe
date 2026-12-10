@@ -162,7 +162,13 @@ export const LAUNCHERS: readonly Launcher[] = [
   container(["podman", "exec"]),
 ];
 
-/** A subcommand that installs, updates or removes the packages named by its other arguments. */
+/**
+ * A subcommand that installs, updates or removes the packages named by its other arguments, or
+ * that asks about them (twenty-fourth review): none runs a package's program. A question about
+ * the installed tree (`npm ls x`, `npm why x`) asks about the successor after the run, so its
+ * names are renamed like an install's; a question to the registry (`npm view x version`) asks
+ * about the package of that name, which still exists there, so its words are data.
+ */
 export interface Installer {
   readonly words: readonly string[];
   /**
@@ -170,19 +176,38 @@ export interface Installer {
    * is no install of its successor, so its name is kept (round 21, command-migration.ts).
    */
   readonly isRemoval: boolean;
+  /** Whether it asks the registry about the packages it names: its words are data. */
+  readonly isRegistryQuery?: boolean;
 }
 
 const installers = (manager: string, subcommands: readonly string[]): Installer[] =>
   subcommands.map((subcommand) => ({ words: [manager, subcommand], isRemoval: false }));
+
+const registryQueries = (manager: string, subcommands: readonly string[]): Installer[] =>
+  subcommands.map((subcommand) => ({
+    words: [manager, subcommand],
+    isRemoval: false,
+    isRegistryQuery: true,
+  }));
 
 const removers = (manager: string, subcommands: readonly string[]): Installer[] =>
   subcommands.map((subcommand) => ({ words: [manager, subcommand], isRemoval: true }));
 
 const NPM_INSTALL = ["install", "i", "add", "update", "up"];
 const NPM_REMOVE = ["uninstall", "remove", "rm", "r", "un", "unlink"];
+const NPM_TREE_QUERIES = ["ls", "list", "la", "ll", "why", "explain"];
+const NPM_REGISTRY_QUERIES = ["view", "info", "show", "v"];
 
 export const INSTALLERS: readonly Installer[] = [
   ...installers("npm", NPM_INSTALL),
+  ...installers("npm", NPM_TREE_QUERIES),
+  ...registryQueries("npm", NPM_REGISTRY_QUERIES),
+  ...installers("pnpm", ["ls", "list", "ll", "why"]),
+  ...registryQueries("pnpm", ["view", "info"]),
+  ...installers("yarn", ["why", "list"]),
+  ...registryQueries("yarn", ["info"]),
+  // Yarn 2 and later ask the registry with `yarn npm info`.
+  { words: ["yarn", "npm", "info"], isRemoval: false, isRegistryQuery: true },
   ...removers("npm", NPM_REMOVE),
   ...installers("pnpm", ["add", "update", "up"]),
   ...removers("pnpm", ["remove", "rm", "uninstall", "un"]),

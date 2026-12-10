@@ -64,6 +64,11 @@ export interface InvocationReads extends LaterFileReads {
   readonly isWindowsShell?: boolean;
   /** What text read elsewhere does to the data of this text (embedded-script.ts `StubFlow`). */
   readonly flows?: readonly StubFlow[];
+  /**
+   * Whether the text's output is a value that may run (round 22): a make `$(shell …)` or `!=`,
+   * a just backtick. What its commands write is data, never prose.
+   */
+  readonly isOutputValue?: boolean;
 }
 
 /**

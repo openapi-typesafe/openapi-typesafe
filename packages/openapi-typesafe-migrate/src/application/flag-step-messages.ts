@@ -14,6 +14,13 @@ const CALLER_ARGUMENTS_NOTE =
   "args from the caller reach the generator here (a script, a function, a make call, an alias " +
   "or an image's entrypoint passes them on), so the tool did not rename them: where the caller " +
   "writes them, rename";
+/** A run of an image whose entrypoint gives its words to the generator (twenty-fourth review). */
+const IMAGE_RUN_NOTE =
+  "passes these args to the generator through the image's entrypoint; the tool keeps a run's " +
+  "args as written, so rename here";
+const IMAGE_RUN_UNKNOWN_NOTE =
+  "passes args the tool cannot read (or with options it does not know) to the generator through " +
+  "the image's entrypoint: where they hold an old flag (such as -it), rename it to its new name";
 const UNKNOWN_CALLERS_NOTE =
   "args from callers the tool cannot see reach the generator here: where a caller passes an " +
   "old flag (such as -it), rename it to its new name";
@@ -49,12 +56,20 @@ export const isFlagStep = (step: ManualStep): step is FlagStep => FLAG_STEP_KIND
 export const flagRenames = (flags: readonly string[]): string =>
   flags.map((flag) => `${flag} to ${FLAG_RENAMES.get(flag) ?? flag}`).join(", ");
 
+/** A step about the old flags a caller passes: at a run of an image, or where they arrive. */
+function callerArgumentsMessage(step: Extract<VariableFlagStep, { kind: "caller-arguments" }>) {
+  const isImageRun = step.isImageRun === true;
+  if (step.flags.length === 0) {
+    return `${step.location}: ${isImageRun ? IMAGE_RUN_UNKNOWN_NOTE : UNKNOWN_CALLERS_NOTE}`;
+  }
+  const note = isImageRun ? IMAGE_RUN_NOTE : CALLER_ARGUMENTS_NOTE;
+  return `${step.location}: ${note} ${flagRenames(step.flags)}`;
+}
+
 /** A step about the old flags that a variable holds, that follow it, or that a caller passes. */
 function variableFlagsMessage(step: VariableFlagStep): string {
   if (step.kind === "caller-arguments") {
-    return step.flags.length === 0
-      ? `${step.location}: ${UNKNOWN_CALLERS_NOTE}`
-      : `${step.location}: ${CALLER_ARGUMENTS_NOTE} ${flagRenames(step.flags)}`;
+    return callerArgumentsMessage(step);
   }
   if (step.kind === "build-argument") {
     const base = `${step.location}: ${step.names.join(", ")} ${BUILD_ARGUMENT_NOTE}`;

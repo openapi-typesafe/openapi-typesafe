@@ -1640,6 +1640,89 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   stay at 113, and two fixture projects gain one for an extension-less file that runs the old
   name (flip B); the writecheck over the corpus's written files, equal to round 20's; tsc,
   biome, depcruise and the size rules.
+- **The output of a substitution is a value (twenty-fourth review, regression):** `C := $(shell
+  printf 'npx openapi-typescript a.yaml -it')` (also `echo`, `!=`, a just backtick) and then
+  `$(C)` in a recipe was silent. Cause: round 23 made what `echo` and `printf` write text only
+  (`takesTextArguments` in `nested-scripts.ts`, `textArgumentSpans` in `left-old-names.ts`),
+  but what a substitution captures may run. Test gap: the text cases had echoes that print, not
+  echoes whose output a substitution captures. Rule: what `echo` and `printf` write is text only
+  where nothing consumes it. What a substitution captures (`$(…)`, backticks, make `$(shell …)`
+  and `!=`, a just backtick) is a value: its text is the commands' written output
+  (`isOutputValue`, `outputData` in `found-invocations.ts`), read through the value nodes like
+  any value, so a command position that runs it is read or stepped. The guard of left names
+  also keeps the places of a text command whose output a pipe passes on. Guard: a review case for
+  every kind of substitution (`review-round22-cases.test.ts`), the piped cases of
+  `shell-file-uses.test.ts`, and the gate's MIXLEFT now looks at Makefiles.
+- **Runner placeholders in command lines (twenty-fourth review):** `concurrently -P "npx
+  openapi-typescript a.yaml {1}" -- -it` renamed the generator and left `-it`. Cause: placeholder
+  filling was read only for `npm:` shortcuts. Test gap: no case of a placeholder in a command
+  line. Rule: a word that is one placeholder (`{1}`, `{@}`, `{*}`) is read like a whole variable
+  the file does not set: it may hold an old flag, so it blocks the rename
+  (`isPlaceholderWord`). `run-p`, `run-s` and `npm-run-all` take script names only, which the
+  round 21 reading already covers.
+- **Structured data files and executable scripts (twenty-fourth review):** the deny-list of round
+  23 gave a step for a bare name in data (`.prettierrc`, `renovate.json`, `knip.json`, a CSV, a
+  `.po`, `CITATION.cff`, a source map). Rule: in a structured data file (JSON, JSON5, YAML,
+  TOML, CSV, gettext, CFF, XML, INI, source maps, extension-less data rc files) only a name in
+  command shape is a command place: after a launcher (`npx`, `pnpm dlx`, `npm exec`), or at the
+  start of a value with an argument after it (`command-places.ts`, `hasCommandShape`).
+  `vendor/`, `node_modules/` and `.gitattributes` never run. A "generated" mark never hides an
+  executable script (a shebang, no extension, `.ps1`, `.cmd`, `.bat`, a Procfile), and prose
+  names match whole (`NEWS`, `HISTORY.md`; `news.cmd` and `history-gen.ps1` are scripts).
+  Guard: `review-round22-file-cases.test.ts` and a growth case of structured files.
+- **Files a shell runs (twenty-fourth review):** `bash ci/cmds.txt`, `sh ci/gen.md`, `cat f |
+  bash` left the file unread. Rule: a shell or `source` given a file, or `cat` passing it to a
+  shell on the same line, runs it whole, so it is read as a shell script whatever its name
+  (`shell-run-files.ts`, from the project's commands); another reader passing a part of it to a
+  shell (`sh -c "$(sed -n 2p run.md)"`) gives the file a step where it names the old generator,
+  even when its kind never runs. Guard: the review cases and a growth case.
+- **Square work in a deep sourced chain again (twenty-fourth review, regression):** a chain of
+  sourced files that each define a function took 142 s at 8000 files. Cause: the round 23
+  explicit-stack lookup in `function-tables.ts` pushed every layer even where a nearer table
+  held the name, so each new name walked the whole chain. Test gap: the growth case ran the
+  chain at 250 to 1000 files, where the square part stayed under the limit, and no case counted
+  the reads of the tables. Guard: a lookup reads the sourced layers only where the own table
+  lacks the name, and pushes all unread ones at once (pushing one per scan made a script that
+  sources many files square, which the growth case "sources of many files of a function"
+  caught); `function-tables.test.ts` counts the table reads of a chain of 8000 files (at most
+  6 per file); 6.2 s at 8000 files under load. The coverage counter of the work-growth test
+  cannot hold a run of 8000 files, so the guard counts reads instead.
+- **Run configs split a command into strings (fix round, regression of the rule above):**
+  `"runtimeExecutable": "npx", "runtimeArgs": ["openapi-typescript", …]` in
+  `.vscode/launch.json` lost its step, since no string of it has command shape. Test gap: the
+  structured cases had whole command strings only. Rule: run configs (`.vscode/tasks.json` and
+  `launch.json`, `.devcontainer/`, `devcontainer.json`, `nodemon.json`, `vercel.json`,
+  `devbox.json`, `netlify.toml`, `mise.toml`) are no data files: any old name at a command-like
+  place keeps the step. Guard: a case per run config in `review-round22-file-cases.test.ts`.
+- **The target variable of a recipe (fix round, found by MIXLEFT on Makefiles):**
+  `openapi-typescript:` with `npx $@ a.yaml` ran the old name without a step, as `$@` was read
+  as a file word. Rule: the guard of left names reads `$@` (`$(@)`, `${@}`) in a recipe as the
+  first target of its rule that holds the old name (`makefileRecipeTexts`), in one pass over
+  the rule lines. Guard: review cases and a growth case of rules whose recipes read `$@`.
+- **A `!=` check per command (fix round, found by the growth gate):** the check whether a make
+  command is the value of `!=` read its whole line for each command, square for many `eval`
+  calls on one line (15× growth). It now reads the line only for a command right after `!=`.
+- **Smaller fixes (twenty-fourth review):** a justfile parameter is read in its own recipe only
+  (`recipeVariablesOf` in `just-file-variables.ts`), never joined with another recipe's of that
+  name, and it shadows the file's value of its name. `npm ls`, `why`, `explain` (and the pnpm and
+  yarn tree questions) ask about the installed tree, so their package names are renamed like an
+  install's; `npm view`, `info`, `show` and `yarn npm info` ask the registry about that name,
+  which still exists, so their words are data. The step at a run of a generator image now says
+  that the run passes the args through the image's entrypoint and that the tool keeps a run's
+  args as written. A known docker option is still not renamed in place: the project's commands
+  are read as words without their places in the file (a YAML scalar is decoded first), and the
+  rule for all callers keeps their words (see "Future work: renaming caller words"). A function
+  whose body is a subshell (`go() ( cd web )`) and `cd "$D"` with `D=.` keep their step: proving
+  either needs the folder of every path through the body, and the step costs one line.
+- **Gates (twenty-fourth review):** tests 1–8 with the bash and GNU make oracles required (6887
+  tests); all work-growth cases, chunks split under load and rerun by name after the last
+  changes; the fuzz of all eleven kinds; mixcheck3 on all 3866 cases with MIXLEFT, which now
+  also reads Makefiles: 0 silent mixes; the left names without a step are text that `echo`,
+  `printf` or `grep` is given, and two Makefile values that only print after an unclosed quote
+  (`q`, `mk-shell-func-quoted-paren`, `s-open-quote-end`); the corpus of 6317 projects with 0
+  thrown, where three projects gain an `old-name-left` step (two `echo … | sh`, one `npx $@`)
+  and none lose one; the writecheck over the corpus's written files, equal to round 23's; tsc,
+  biome, depcruise and the size rules.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

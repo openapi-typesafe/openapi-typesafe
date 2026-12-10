@@ -6,9 +6,18 @@
  */
 
 const PLACEHOLDER_RE = /\{(\d+|@|\*)\}/g;
+/** A word that is one placeholder as a whole, quoted or not. */
+const WHOLE_PLACEHOLDER_RE = /^["']?\{(?:\d+|@|\*)\}["']?$/;
 const ALL_WORDS = "{@}";
 const WORD_SEPARATOR = " ";
 const END_OF_OPTIONS = "--";
+
+/**
+ * Whether a word is one placeholder (round 22): in a runner's command line (`concurrently -P "npx
+ * openapi-typescript a.yaml {1}" -- -it`) the runner fills it with any of its arguments, which
+ * the tool does not fill there, so it may hold an old flag, as a whole variable may.
+ */
+export const isPlaceholderWord = (raw: string): boolean => WHOLE_PLACEHOLDER_RE.test(raw);
 
 /** A runner's words before its `--`, and its arguments after it, which fill the placeholders. */
 export function runnerArguments(words: readonly string[]) {

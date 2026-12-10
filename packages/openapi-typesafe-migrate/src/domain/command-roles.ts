@@ -155,6 +155,18 @@ const installArguments = (words: ShellCommand, start: number, isRemoved: boolean
     .filter((word) => !isOption(word))
     .map((word) => ({ word, value: word.value, isRemoved }));
 
+/**
+ * Where the data words of a question to the registry start (`npm view openapi-typescript
+ * version`, twenty-fourth review): they name a package of the registry, which is no command
+ * place; undefined for any other command.
+ */
+export function registryQueryData(words: ShellCommand): number | undefined {
+  const nameAt = entryNames(words);
+  const index = skipAssignments(words, 0);
+  const installer = matchingPrefix(INSTALLERS_BY_FIRST_WORD, nameAt, index);
+  return installer?.isRegistryQuery === true ? index + installer.words.length : undefined;
+}
+
 /** The roles of the words of one simple command. */
 export function commandRoles(words: ShellCommand): CommandRoles {
   const packages: PackageWord[] = [];
@@ -164,7 +176,8 @@ export function commandRoles(words: ShellCommand): CommandRoles {
     const installer = matchingPrefix(INSTALLERS_BY_FIRST_WORD, nameAt, index);
     if (installer !== undefined) {
       const start = index + installer.words.length;
-      packages.push(...installArguments(words, start, installer.isRemoval));
+      const isData = installer.isRegistryQuery === true;
+      packages.push(...(isData ? [] : installArguments(words, start, installer.isRemoval)));
       return { program: undefined, packages };
     }
     const launcher = matchingPrefix(LAUNCHERS_BY_FIRST_WORD, nameAt, index);

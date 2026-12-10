@@ -22,6 +22,11 @@ export type VariableFlagStep =
       readonly kind: "caller-arguments";
       readonly location: string;
       readonly flags: readonly string[];
+      /**
+       * Whether the step is at a run of an image (`docker run gen a.yaml -it`), whose words its
+       * entrypoint gives the generator: the place that writes them, not the one they reach.
+       */
+      readonly isImageRun?: boolean;
     }
   /**
    * A place outside a Makefile that gives its variables values (`make gen V0=x`, `MAKEFLAGS`,

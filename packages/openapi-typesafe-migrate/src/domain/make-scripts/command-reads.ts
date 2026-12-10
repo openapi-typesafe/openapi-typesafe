@@ -101,8 +101,32 @@ function commandRead(whole: MakeText, command: ShellCommand, context: CommandCon
   const read: EmbeddedRead = {
     script: { ...script, map: composeMaps(map, script.map) },
     variablesIn: (runMap) => placedVariables(context.words, runMap, placed),
+    isOutputValue: isShellAssignmentCommand(whole.text, command),
   };
   return read;
+}
+
+/** An assignment whose value is the output of a shell command, up to the end of its operator. */
+const SHELL_ASSIGNMENT_RE = /^[ \t]*(?:(?:override|export)[ \t]+)*[^\s:#=!]+[ \t]*!=[ \t]*$/;
+const LINE_BREAK = "\n";
+const SHELL_ASSIGN = "!=";
+
+/**
+ * Whether a command is the value of a `!=` assignment (`C != printf '…'`): what it writes is the
+ * value, which a recipe may run (round 22), as a `$(shell …)` call's is. Only a command right
+ * after `!=` reads its line, so many commands on one long line cost its length once.
+ */
+function isShellAssignmentCommand(text: string, command: ShellCommand): boolean {
+  const start = command[0]?.start ?? 0;
+  let end = start;
+  while (end > 0 && BLANKS.has(text[end - 1] as string)) {
+    end -= 1;
+  }
+  if (!text.startsWith(SHELL_ASSIGN, end - SHELL_ASSIGN.length)) {
+    return false;
+  }
+  const lineStart = text.lastIndexOf(LINE_BREAK, start - 1) + 1;
+  return SHELL_ASSIGNMENT_RE.test(text.slice(lineStart, start));
 }
 
 /** The characters that end the text before a value or a line of it: an operator or a break. */
@@ -157,9 +181,11 @@ export function shellCallReads(
     const make = rangesMakeText(whole, [call]);
     const builder = new EmbeddedScriptBuilder(make.text, call.start, make.holes);
     appendMakeText(builder, make, call);
+    // What the call's commands write is the call's value, which a recipe may run (round 22).
     const read: EmbeddedRead = {
       script: pastedScript(paster, builder.build("whole")),
       variablesIn: (runMap) => placedVariables(words, runMap, placed),
+      isOutputValue: true,
     };
     return { read, start: call.call.start, end: call.call.end, isEvaluated: false };
   });

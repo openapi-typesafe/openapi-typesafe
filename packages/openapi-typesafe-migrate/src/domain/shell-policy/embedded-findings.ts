@@ -70,6 +70,8 @@ export interface EmbeddedRead {
   readonly sourced?: SourceSite | undefined;
   /** The variable whose value the script is (held-path-uses.ts). */
   readonly holds?: string | undefined;
+  /** Whether the script's output is a value that may run (data-flow.ts `InvocationReads`). */
+  readonly isOutputValue?: boolean;
 }
 
 /** A copy of files from the file system named `from` into the one named `to`. */

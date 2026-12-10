@@ -122,7 +122,8 @@ function runStep(command: ProjectCommand, names: ReadonlySet<string>): ManualSte
   }
   const { flags, isKnown } = run.passed;
   const location = `${command.path}:${command.line}`;
-  return isKnown && flags.length === 0 ? [] : [{ kind: "caller-arguments", location, flags }];
+  const step = { kind: "caller-arguments", location, flags, isImageRun: true } as const;
+  return isKnown && flags.length === 0 ? [] : [step];
 }
 
 /** The steps of the runs of generator images, by the file that holds each (above). */

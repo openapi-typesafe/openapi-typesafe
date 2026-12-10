@@ -12,6 +12,7 @@ import {
   stringRunsGenerator,
 } from "./just-concatenations.js";
 import { expressionAt, interpolationsOf, type JustLiteral } from "./just-expressions.js";
+import { defaultValue, justfileVariables, recipeVariablesOf } from "./just-file-variables.js";
 import { joinedValues } from "./just-joined-values.js";
 import {
   type ParameterDefault,
@@ -28,9 +29,8 @@ import {
 import { justfileSystems, recipeScriptReads } from "./justfile-file-system.js";
 import { otherProgramFindings } from "./other-programs.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
-import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
-import type { ShellWord } from "./shell-word-parts.js";
 import type { EmbeddedScript } from "./source/embedded-script.js";
+import { sourceOffset } from "./source/source-map.js";
 import { spanCover } from "./source/span-cover.js";
 import { applyTextEdits } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
@@ -57,16 +57,8 @@ import {
 const ASSIGNMENT_RE = /^(export[ \t]+)?([A-Za-z_][A-Za-z0-9_-]*)[ \t]*:=[ \t]*/gm;
 /** `set export` (also `:= true`): every variable and parameter reaches the recipes' shell. */
 const SET_EXPORT_RE = /^set[ \t]+export(?:[ \t]*:=[ \t]*true)?[ \t]*(?:#.*)?$/m;
-/**
- * A word that expands one shell variable, after the recipe prefix: an exported variable reaches
- * the shell of a recipe as an environment variable (`$FLAGS`, `${FLAGS}`).
- */
-const SHELL_VARIABLE_RE = /^"?\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)\})"?$/;
 /** A value that is the name of another variable. */
 const NAME_VALUE_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
-/** An interpolation of one variable, after the recipe prefix (`@`, `-`) of the line. */
-const VARIABLE_INTERPOLATION_RE = /^\{\{[ \t]*([A-Za-z_][A-Za-z0-9_-]*)[ \t]*\}\}$/;
-const BLANK = " ";
 
 /** An assignment of a justfile: the variable, its value as written, and their places. */
 interface Assignment {
@@ -143,10 +135,6 @@ function assignmentText(assignment: Assignment): string {
     : concatenationText(operands);
 }
 
-/** The text a parameter default may give its variable: the contents of its literals. */
-const defaultValue = ({ literals }: ParameterDefault): string =>
-  literals.map((literal) => literal.content).join(BLANK);
-
 /**
  * The values of the variables, for an argument that expands one (`{{flags}}`): each assignment,
  * and each parameter default (`*flags='-it'`), joined when a name has several.
@@ -161,15 +149,6 @@ function variableValues(
   ]);
 }
 
-/**
- * The program of a word with interpolations that are not one variable: one whose strings may run
- * the generator (`{{ env_var_or_default("GEN", "npx openapi-typescript") }}`) may also run another.
- */
-function computedProgram(written: string): VariableProgram | undefined {
-  const literals = interpolationsOf(written).flatMap((interpolation) => interpolation.literals);
-  return literals.some(stringRunsGenerator) ? "generator-or-other" : undefined;
-}
-
 /** The names that reach the shell of a recipe: all with `set export`, else the exported ones. */
 function exportedNames(
   text: string,
@@ -179,41 +158,6 @@ function exportedNames(
   const isAll = SET_EXPORT_RE.test(text);
   const names = [...assignments, ...defaults].filter((found) => isAll || found.isExported);
   return new Set(names.map((found) => found.name));
-}
-
-/** The variable that a word expands: an interpolation, or an exported shell variable. */
-function expandedName(written: string, exported: ReadonlySet<string>): string | undefined {
-  const interpolated = VARIABLE_INTERPOLATION_RE.exec(written)?.[1];
-  const match = SHELL_VARIABLE_RE.exec(written);
-  const shellName = match === null ? undefined : (match[1] ?? match[2]);
-  return (
-    interpolated ?? (shellName !== undefined && exported.has(shellName) ? shellName : undefined)
-  );
-}
-
-/** What a justfile knows about its variables: their values, programs and exported names. */
-interface JustVariables {
-  readonly values: ReadonlyMap<string, string>;
-  readonly programs: ReadonlyMap<string, VariableProgram>;
-  readonly exported: ReadonlySet<string>;
-}
-
-/** The variables of a justfile, read from its assignments and recipe parameters. */
-function justfileVariables({ values, programs, exported }: JustVariables): FileVariables {
-  const nameAt = (word: ShellWord) => expandedName(word.raw, exported);
-  return {
-    programAt: (word) => {
-      const name = nameAt(word);
-      const found = name === undefined ? computedProgram(word.raw) : programs.get(name);
-      return found === undefined ? undefined : { written: word.raw, program: found };
-    },
-    referenceAt: (word) => {
-      const name = nameAt(word);
-      const value = name === undefined ? undefined : values.get(name);
-      const reader = PARSED_COMMAND_READER;
-      return value === undefined ? undefined : { written: word.raw, value, reader };
-    },
-  };
 }
 
 /** The recipes that another program runs (just-shebang-recipes.ts), as its code. */
@@ -238,7 +182,15 @@ interface JustReads {
   readonly defaults: readonly ParameterDefault[];
   readonly programs: ReadonlyMap<string, VariableProgram>;
   readonly variables: FileVariables;
+  /** The variables a recipe line at an offset sees: its recipe's own parameters. */
+  readonly recipeVariables: (offset: number) => FileVariables;
 }
+
+/** The hole of an interpolation, which just fills before the shell reads the line. */
+const interpolationHole = (start: number, end: number) => ({
+  kind: "just-interpolation" as const,
+  span: { start, end },
+});
 
 /**
  * The embedded scripts of a justfile: its recipe lines and shell shebang recipes, and the
@@ -247,10 +199,7 @@ interface JustReads {
  */
 function justReads(text: string, reads: JustReads): EmbeddedRead[] {
   const { assignments, headers, defaults, programs, variables } = reads;
-  const holes = interpolationsOf(text).map((found) => ({
-    kind: "just-interpolation" as const,
-    span: { start: found.start, end: found.end },
-  }));
+  const holes = interpolationsOf(text).map(({ start, end }) => interpolationHole(start, end));
   const skipped = [...assignments, ...headers, ...otherProgramRecipes(text, headers)];
   const shellBodies = shellScriptBodies(text, headers);
   const scripts = justScripts(text, { skipped, shellBodies, holes });
@@ -268,7 +217,7 @@ function justReads(text: string, reads: JustReads): EmbeddedRead[] {
   return [
     ...recipeScriptReads(scripts).map((read) => ({
       ...read,
-      variables,
+      variables: reads.recipeVariables(sourceOffset(read.script.map, 0)),
       ...lineShell(read.script),
     })),
     ...literals.map(({ literal, holds }) => ({
@@ -276,6 +225,8 @@ function justReads(text: string, reads: JustReads): EmbeddedRead[] {
       variables,
       holds,
       ...shell,
+      // What a backtick's commands write is its value, which a recipe may run (round 22).
+      isOutputValue: literal.kind === "backtick",
     })),
     ...appended,
   ];
@@ -304,13 +255,18 @@ export function migrateJustfile(text: string, file: string): CommandMigration {
     ...assignments.flatMap(assignmentDefinitions),
     ...defaults.flatMap(parameterDefinitions),
   ]);
+  const exported = exportedNames(text, assignments, defaults);
   const variables = justfileVariables({
     values: variableValues(assignments, defaults),
     programs,
-    exported: exportedNames(text, assignments, defaults),
+    exported,
   });
+  const assigned = variableValues(assignments, []);
+  const recipeVariables = recipeVariablesOf(assigned, headers, { programs, exported });
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
-  const reads = justReads(text, { assignments, headers, defaults, programs, variables });
+  const reads = justReads(text, {
+    ...{ assignments, headers, defaults, programs, variables, recipeVariables },
+  });
   const { edits, changes, manualSteps } = textFindings(
     [
       ...embeddedFindings(text, reads, locate, justfileSystems()),

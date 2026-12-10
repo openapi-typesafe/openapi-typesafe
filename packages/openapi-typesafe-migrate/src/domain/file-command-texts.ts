@@ -6,6 +6,8 @@
  * command's line in the file is its line in the text, counted from where the text starts.
  */
 
+import { GENERATOR_COMMAND } from "./package-names.js";
+
 /** A shell text of a file: where it starts in the file, and the text. */
 export interface CommandText {
   readonly offset: number;
@@ -72,13 +74,61 @@ function continuedTexts(
   return found;
 }
 
-/** The recipe lines of a Makefile, with `$(MAKE)` read as make. */
-export const makefileRecipeTexts = (text: string): CommandText[] =>
-  continuedTexts(
+/**
+ * The recipe lines of a Makefile, with `$(MAKE)` read as make and the target variable (`$@`)
+ * read as the rule's target: `openapi-typescript:` with `npx $@ a.yaml` runs the old name
+ * (fix round of the twenty-fourth review). With several targets, `$@` is each in turn, so it is
+ * read as the first target that holds the old name, which may run.
+ */
+export function makefileRecipeTexts(text: string): CommandText[] {
+  const found = continuedTexts(
     text,
     (line) => line.startsWith(RECIPE_PREFIX),
     (line) => line.replace(LINE_PREFIX_RE, "").replace(MAKE_VARIABLE_RE, MAKE),
   );
+  const headers = oldTargetHeaders(text);
+  let next = 0;
+  let target: string | undefined;
+  return found.map((recipe) => {
+    for (; next < headers.length && (headers[next]?.start ?? 0) < recipe.offset; next += 1) {
+      target = headers[next]?.target;
+    }
+    return withTarget(recipe, target);
+  });
+}
+
+/** A rule's header line: its targets before a `:` that does not start an assignment. */
+const RULE_HEADER_RE = /^([^\s#:=][^:=]*):(?!:*=)/;
+/** The target variable of a recipe: `$@`, `$(@)`, `${@}`. */
+const TARGET_VARIABLE_RE = /\$(?:@|\(@\)|\{@\})/g;
+const OLD_TARGET_RE = new RegExp(`(?:^|/)${GENERATOR_COMMAND}(?![\\w-])`);
+const TARGET_SEPARATOR_RE = /\s+/;
+const COMMENT_MARK = "#";
+
+/** Whether a line may start or end a rule: no recipe line, blank line or comment line. */
+const isRuleLine = (line: string): boolean =>
+  !line.startsWith(RECIPE_PREFIX) &&
+  line.trim() !== "" &&
+  !line.trimStart().startsWith(COMMENT_MARK);
+
+/**
+ * Each line that starts a rule or ends one, in order, with the first of the rule's targets that
+ * holds the old name, if any: `$@` in its recipes may be that target. One pass over the lines.
+ */
+function oldTargetHeaders(text: string): { start: number; target: string | undefined }[] {
+  return linesOf(text)
+    .filter(({ line }) => isRuleLine(line))
+    .map(({ start, line }) => {
+      const targets = RULE_HEADER_RE.exec(line)?.[1]?.split(TARGET_SEPARATOR_RE) ?? [];
+      return { start, target: targets.find((target) => OLD_TARGET_RE.test(target)) };
+    });
+}
+
+/** A recipe text with its target variable read as the target, where one is known. */
+const withTarget = (found: CommandText, target: string | undefined): CommandText =>
+  target === undefined
+    ? found
+    : { offset: found.offset, text: found.text.replace(TARGET_VARIABLE_RE, target) };
 
 /** The recipe body lines of a justfile: its indented lines. */
 export const justfileRecipeTexts = (text: string): CommandText[] =>

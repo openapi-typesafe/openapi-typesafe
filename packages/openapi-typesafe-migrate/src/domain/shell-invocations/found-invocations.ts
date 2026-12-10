@@ -268,8 +268,21 @@ function allData(found: Found, runKeys: readonly string[], isInRunHole: InRunHol
 const asUnread = (texts: readonly Written[]): Written[] =>
   texts.map((text) => ({ kind: "unread", text: text.text }));
 
+/**
+ * What the commands of the source text write, where that output is a value that may run (a
+ * make `$(shell …)`, a just backtick): data, as a data hole's would be.
+ */
+function outputData(found: Found, isOutputValue: boolean): Written[] {
+  const { source } = found;
+  if (!isOutputValue || source === undefined) {
+    return [];
+  }
+  const whole = { start: 0, end: source.text.length };
+  return dataFilled([{ script: source, local: whole, span: whole }], found.outputs);
+}
+
 /** What a reading found, with the texts that fill scripts as the shell writes them. */
-export function foundInvocations(found: Found): FoundInvocations {
+export function foundInvocations(found: Found, isOutputValue = false): FoundInvocations {
   const scripts = found.filled.filter((hole) => hole.sink?.kind !== "data");
   const running = runningHoles(scripts);
   // Text written to a file that a program reads as config is no script: unread text.
@@ -279,9 +292,10 @@ export function foundInvocations(found: Found): FoundInvocations {
   const runs = found.filled.filter((hole) => isData(hole) || running.isRun(hole));
   const isInRunHole = containment(runs);
   const data = runningData(found, running, isInRunHole);
-  const modelled = allData(found, data.runKeys, isInRunHole).flatMap((text) =>
-    text.kind === "text" ? [text] : [],
-  );
+  const modelled = [
+    ...allData(found, data.runKeys, isInRunHole),
+    ...outputData(found, isOutputValue),
+  ].flatMap((text) => (text.kind === "text" ? [text] : []));
   const isRead = (name: string): boolean => running.evaluated.has(name) || data.variables.has(name);
   const isEvaluated = (name: string): boolean => running.evaluated.has(name);
   const invocations = heldCommands(found.invocations, { isRead, isEvaluated });

@@ -169,7 +169,8 @@ function commandFinding(commands: readonly DocumentString[], locate: Locate): Fi
   if (first === undefined || flags.length === 0 || commands.some(namesGenerator)) {
     return [];
   }
-  const manualStep = { kind: "caller-arguments" as const, location: locate(first.start), flags };
+  const location = locate(first.start);
+  const manualStep = { kind: "caller-arguments" as const, location, flags, isImageRun: true };
   return [{ offset: first.start, manualStep }];
 }
 
