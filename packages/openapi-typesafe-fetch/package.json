@@ -83,15 +83,15 @@
     "test:coverage": "vitest run --coverage"
   },
   "devDependencies": {
-    "axios": "1.21.0",
+    "axios": "1.22.0",
     "express": "5.3.0",
     "feature-fetch": "0.1.2",
-    "node-forge": "1.4.3",
+    "node-forge": "1.4.4",
     "openapi-fetch": "0.17.0",
     "openapi-typesafe": "workspace:^",
     "openapi-typescript-fetch": "2.2.1",
     "typescript": "catalog:",
-    "undici": "7.30.2",
+    "undici": "7.30.5",
     "vite": "catalog:",
     "vite-node": "6.0.0"
   },
