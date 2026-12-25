@@ -1,4 +1,5 @@
 import { makefilesRead } from "./make-call-targets.js";
+import { GENERATOR_COMMAND } from "./package-names.js";
 import type { ScriptCallIndex } from "./package-script-sites.js";
 import { passedOnCalls } from "./passed-on-calls.js";
 import type { ProjectCommand } from "./project-commands.js";
@@ -33,6 +34,23 @@ export interface OutsideMakeCall extends CommandLineNames {
   readonly location: string;
   /** The Makefiles it reads; undefined where it may read any. */
   readonly makefiles: readonly string[] | undefined;
+  /**
+   * The names it sets to a value that names the old generator (`make gen N=openapi-typescript`):
+   * a recipe that runs one runs the old generator (round 25).
+   */
+  readonly generatorNames?: ReadonlySet<string>;
+}
+
+/** The names that words set to a value naming the old generator (above). */
+function generatorWordNames(words: readonly string[]): Set<string> {
+  const names = new Set<string>();
+  for (const word of words) {
+    const name = ASSIGNMENT_RE.exec(word)?.[1];
+    if (name !== undefined && word.includes(GENERATOR_COMMAND)) {
+      names.add(name);
+    }
+  }
+  return names;
 }
 
 /** The names that outside make calls set in each Makefile, and the calls that set them. */
@@ -201,7 +219,8 @@ function outsideCall(
   }
   const starts = outside.startsOf(command);
   const makefiles = makefilesRead(values.slice(at + 1), starts, outside.makefiles);
-  return { location, names, isAny, makefiles };
+  const generatorNames = generatorWordNames(values.slice(at + 1));
+  return { location, names, isAny, makefiles, generatorNames };
 }
 
 /** The outside make calls that set names (above): the commands and the words passed on. */

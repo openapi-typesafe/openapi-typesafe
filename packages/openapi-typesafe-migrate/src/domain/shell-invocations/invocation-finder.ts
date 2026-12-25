@@ -46,7 +46,6 @@ import {
 } from "./reading-flow.js";
 import {
   addLoopVariable,
-  errexitAfter,
   functionReading,
   guardedReading,
   listScope,
@@ -54,6 +53,7 @@ import {
   NO_COMMAND,
   nestedCommand,
   nestedScope,
+  readingAfter,
   stageScope,
 } from "./reading-scopes.js";
 import { bridgedWord, holesWithin, sourceScript } from "./script-text.js";
@@ -268,12 +268,7 @@ function visitList(found: Found, reading: Reading, list: CommandList): void {
       const guarded = index === 0 ? current : guardedReading(found, current, pipeline);
       visitPipeline(found, guarded, pipeline);
     }
-    // `set -e` on every path of the list holds for the commands after it.
-    const [only] = andOr.pipelines.length === 1 ? (andOr.pipelines[0]?.commands ?? []) : [];
-    const isErrexit = current.isErrexit === true;
-    const after =
-      only === undefined ? isErrexit : errexitAfter(current.script.text, only, isErrexit);
-    current = after === isErrexit ? current : { ...current, isErrexit: after };
+    current = readingAfter(current, andOr);
   }
 }
 

@@ -12,13 +12,29 @@ import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
  * group or subshell around it, or a `tee` after it in its pipeline. The writers are `echo` with
  * one word and `printf` with a `%s` format; the multiline form (`NAME<<EOF`, the value lines,
  * `EOF`) spans several writes to one file, so its state is kept per file (`EnvBlocks`).
+ * Any other write (round 25: words an echo joins, `echo -e`, a printf format with values, `cat`
+ * of a here-document, a delimiter the tool does not know) is unread: the reader gives a step to
+ * each of its words that names an old package, never silence.
  */
 
-/** A multiline value being written: its name and the line that ends it. */
+/**
+ * A multiline value being written: its name and the line that ends it. A delimiter that is one
+ * variable (`C<<$D`, `D=$(openssl rand -hex 8)`) ends at a line of that same variable; one the
+ * tool cannot read is undefined, and every later write to the file is unread.
+ */
 interface EnvBlock {
   readonly name: string;
-  readonly delimiter: string;
+  readonly delimiter: string | undefined;
 }
+
+/** What a write to an environment file does: sets a value, opens or ends a block, or unread. */
+export type EnvWrite =
+  | { readonly kind: "set"; readonly assignment: ShellAssignment }
+  | { readonly kind: "block" }
+  | { readonly kind: "unread" };
+
+const UNREAD: EnvWrite = { kind: "unread" };
+const BLOCK: EnvWrite = { kind: "block" };
 
 /** The open multiline value of each environment file, by the file as written. */
 export type EnvBlocks = Map<string, EnvBlock>;
@@ -26,14 +42,20 @@ export type EnvBlocks = Map<string, EnvBlock>;
 const ECHO = "echo";
 const PRINTF = "printf";
 const TEE = "tee";
+/** The programs that run another as root: the `tee` after them still writes the file. */
+const ELEVATORS: ReadonlySet<string> = new Set(["sudo", "doas"]);
 /** The operators that write a command's output to a file. */
-const WRITE_OPERATORS: ReadonlySet<string> = new Set([">", ">>", ">|"]);
+export const WRITE_OPERATORS: ReadonlySet<string> = new Set([">", ">>", ">|"]);
 /** An environment file of GitHub Actions as a redirect target names it. */
 const ENVIRONMENT_FILE_RE = /^(["']?)\$(?:GITHUB_(?:ENV|OUTPUT)|\{GITHUB_(?:ENV|OUTPUT)\})\1$/;
 /** The `NAME=` a written line starts with, as written: in quotes or not. */
 const WRITTEN_NAME_RE = /^["']?([A-Za-z_][A-Za-z0-9_-]*)=/;
 /** The first line of a multiline value: `NAME<<DELIMITER`. */
 const BLOCK_START_RE = /^([A-Za-z_][A-Za-z0-9_-]*)<<([A-Za-z0-9_-]+)$/;
+/** The same with a delimiter that is one variable: `NAME<<$D`, `NAME<<${D}`. */
+const VARIABLE_BLOCK_START_RE = /^([A-Za-z_][A-Za-z0-9_-]*)<<(\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)$/;
+/** Any other first line of a multiline value, whose delimiter the tool cannot read. */
+const OTHER_BLOCK_START_RE = /^[A-Za-z_][A-Za-z0-9_-]*<</;
 /** A `printf` format that writes its one argument as a line, or as the value of a name. */
 const LINE_FORMATS: ReadonlySet<string> = new Set(["%s", "%s\\n"]);
 const NAMED_FORMAT_RE = /^([A-Za-z_][A-Za-z0-9_-]*)=%s(?:\\n)?$/;
@@ -51,12 +73,15 @@ export function redirectedEnvFile(text: string, redirects: readonly Redirect[]) 
   return isEnvironmentFile(target) ? target : undefined;
 }
 
-/** The environment file a `tee` writes its input to (`… | tee -a "$GITHUB_ENV"`); none else. */
+/**
+ * The environment file a `tee` writes its input to (`… | tee -a "$GITHUB_ENV"`, or through
+ * `sudo tee -a`, round 25); none else.
+ */
 export function teeEnvFile(text: string, command: SimpleCommand | undefined) {
-  const [program, ...rest] = command?.words ?? [];
-  const isTee = program !== undefined && text.slice(program.span.start, program.span.end) === TEE;
-  const files = rest.map((word) => text.slice(word.span.start, word.span.end));
-  return isTee ? files.find(isEnvironmentFile) : undefined;
+  const words = (command?.words ?? []).map((word) => text.slice(word.span.start, word.span.end));
+  const isElevated = ELEVATORS.has(words[0] ?? "");
+  const tee = isElevated ? words.indexOf(TEE) : words[0] === TEE ? 0 : -1;
+  return tee === -1 ? undefined : words.slice(tee + 1).find(isEnvironmentFile);
 }
 
 /** One line a writer writes: the word it comes from and where in that word the line starts. */
@@ -95,37 +120,60 @@ const assignment = (name: string, word: ShellWord, head: number): ShellAssignmen
   head,
 });
 
+const setOf = (found: ShellAssignment): EnvWrite => ({ kind: "set", assignment: found });
+
+/** A write while a block of `file` is open: its delimiter ends it, any other line is its value. */
+function blockWrite(line: WrittenLine, file: string, blocks: EnvBlocks, open: EnvBlock) {
+  if (open.delimiter === undefined) {
+    return UNREAD;
+  }
+  if (line.word.value === open.delimiter) {
+    blocks.delete(file);
+    return BLOCK;
+  }
+  return setOf(assignment(open.name, line.word, 0));
+}
+
+/** The first line of a block (`NAME<<EOF`) opens it; undefined for a line that opens none. */
+function blockStart(value: string, file: string, blocks: EnvBlocks): EnvWrite | undefined {
+  const block = BLOCK_START_RE.exec(value) ?? VARIABLE_BLOCK_START_RE.exec(value);
+  if (block !== null) {
+    blocks.set(file, { name: block[1] ?? "", delimiter: block[2] ?? "" });
+    return BLOCK;
+  }
+  if (OTHER_BLOCK_START_RE.test(value)) {
+    blocks.set(file, { name: "", delimiter: undefined });
+    return UNREAD;
+  }
+  return undefined;
+}
+
 /**
- * The assignment that a write of `command` to the environment file `file` makes, reading the
- * multiline state of that file in `blocks`; undefined for a write that sets no value it can read.
+ * What a write of `command` to the environment file `file` does, reading the multiline state of
+ * that file in `blocks` (above).
  */
-export function environmentFileAssignment(
+export function environmentFileWrite(
   command: ShellCommand,
   file: string,
   blocks: EnvBlocks,
-): ShellAssignment | undefined {
+): EnvWrite {
   const line = writtenLine(command);
-  if (line === undefined) {
-    return undefined;
+  const open = blocks.get(file);
+  if (line === undefined || (open !== undefined && line.name !== undefined)) {
+    return UNREAD;
   }
   if (line.name !== undefined) {
-    return assignment(line.name, line.word, 0);
+    return setOf(assignment(line.name, line.word, 0));
   }
-  const open = blocks.get(file);
   if (open !== undefined) {
-    if (line.word.value === open.delimiter) {
-      blocks.delete(file);
-      return undefined;
-    }
-    return assignment(open.name, line.word, 0);
+    return blockWrite(line, file, blocks, open);
   }
-  const block = BLOCK_START_RE.exec(line.word.value);
-  if (block !== null) {
-    blocks.set(file, { name: block[1] ?? "", delimiter: block[2] ?? "" });
-    return undefined;
+  const started = blockStart(line.word.value, file, blocks);
+  if (started !== undefined) {
+    return started;
   }
   const name = WRITTEN_NAME_RE.exec(line.word.raw)?.[1];
   return name === undefined
-    ? undefined
-    : assignment(name, line.word, line.word.raw.indexOf("=") + 1);
+    ? UNREAD
+    : setOf(assignment(name, line.word, line.word.raw.indexOf("=") + 1));
 }

@@ -1,5 +1,7 @@
+import { ARRAY_LAUNCHERS, commandItemIndex, itemBaseName } from "../domain/command-array-shapes.js";
 import type { TreeNode } from "../domain/config-documents.js";
 import { GENERATOR_COMMAND } from "../domain/package-names.js";
+import { tomlArrays } from "../domain/toml-lists.js";
 import { InlineLists, type ListItem } from "./inline-lists.js";
 import type { DocumentReaders } from "./ports.js";
 
@@ -11,55 +13,22 @@ import type { DocumentReaders } from "./ports.js";
  * path; options between), or the first item, run by its path or with an option after it. A
  * list of names (`["openapi-typescript", "openapi-fetch"]`) or a name and a file is data.
  * JSON (with comments) and YAML are read by the project's parsers, so comments, nesting and
- * escapes are theirs; TOML, JSON5 and a file the parser rejects are scanned (inline-lists.ts).
+ * escapes are theirs, and TOML is read by its own reader (toml-lists.ts, round 25); JSON5 and a
+ * file the parser rejects are scanned (inline-lists.ts).
  */
 
-/** The launchers that run a package by its name, as list items. */
-const LAUNCHERS: ReadonlySet<string> = new Set([
-  ...["npx", "bunx", "pnpx", "dlx", "exec", "x"],
-  ...["yarn", "pnpm"],
-]);
-/** `node` runs a file: the old name is run by it only as a path (`node_modules/.bin/…`). */
-const PATH_LAUNCHERS: ReadonlySet<string> = new Set(["node"]);
-const OPTION = "-";
-const PATH_SEPARATOR = "/";
 const NEWLINE = "\n";
 const JSON_FILE_RE = /\.jsonc?$/i;
 const YAML_FILE_RE = /\.ya?ml$/i;
+const TOML_FILE_RE = /\.toml$/i;
+const ESCAPE = "\\";
 /** A YAML block list item: `- npx` or `- "npx"`, with its indent and its text. */
 const BLOCK_ITEM_RE = /^([ \t]*)-[ \t]+(\S.*)$/;
 const QUOTES: ReadonlySet<string> = new Set(['"', "'"]);
 
-/** The base name of an item that names a program by its path. */
-const baseName = (value: string): string => value.split(PATH_SEPARATOR).at(-1) ?? "";
-const isPath = (value: string): boolean => value.includes(PATH_SEPARATOR);
-
-/** The launcher before the item at `index`, past the options between them. */
-function launcherBefore(items: readonly ListItem[], index: number): string | undefined {
-  let before = index - 1;
-  while (before >= 0 && items[before]?.value.startsWith(OPTION) === true) {
-    before -= 1;
-  }
-  return items[before]?.value;
-}
-
-/** Whether the item at `index` starts the command of the old generator (above). */
-function isCommandAt(items: readonly ListItem[], index: number): boolean {
-  const value = items[index]?.value ?? "";
-  if (baseName(value) !== GENERATOR_COMMAND) {
-    return false;
-  }
-  const launcher = baseName(launcherBefore(items, index) ?? "");
-  if (LAUNCHERS.has(launcher) || (PATH_LAUNCHERS.has(launcher) && isPath(value))) {
-    return true;
-  }
-  const hasOption = items.slice(index + 1).some((item) => item.value.startsWith(OPTION));
-  return index === 0 && (isPath(value) || hasOption);
-}
-
 /** The first line of a list whose items form a command of the old generator, or undefined. */
 const commandLineOf = (items: readonly ListItem[]): number | undefined =>
-  items.find((_, index) => isCommandAt(items, index))?.line;
+  items[commandItemIndex(items.map(({ value }) => value))]?.line;
 
 /** The 1-based line of each offset of a text, by a search of its line starts. */
 function lineFinder(text: string): (offset: number) => number {
@@ -90,7 +59,7 @@ interface PlacedNode {
  */
 function siblingLauncher(node: Extract<TreeNode, { kind: "map" }>, lineOf: LineOf) {
   const entry = node.entries.find(
-    ({ value }) => value.kind === "scalar" && LAUNCHERS.has(baseName(value.value)),
+    ({ value }) => value.kind === "scalar" && ARRAY_LAUNCHERS.has(itemBaseName(value.value)),
   );
   const value = entry?.value;
   return value?.kind === "scalar" ? { value: value.value, line: lineOf(value.start) } : undefined;
@@ -184,9 +153,23 @@ export function commandArrayLine(
   text: string,
   readers: DocumentReaders,
 ): number | undefined {
-  if (!text.includes(GENERATOR_COMMAND)) {
+  // An escape may write the name (`openapi-typescript`): the parsers decode it (round 25).
+  if (!text.includes(GENERATOR_COMMAND) && !text.includes(ESCAPE)) {
     return undefined;
+  }
+  if (TOML_FILE_RE.test(path)) {
+    return tomlCommandLine(text);
   }
   const read = readerOf(path, readers)?.read(text);
   return read?.kind === "read" ? treeCommandLine(read.documents, text) : scannedCommandLine(text);
+}
+
+/** The first line of a TOML array that holds a command, read by the TOML reader (toml-lists.ts). */
+function tomlCommandLine(text: string): number | undefined {
+  const lineOf = lineFinder(text);
+  const found = tomlArrays(text).flatMap((items) => {
+    const line = commandLineOf(items.map(({ value, start }) => ({ value, line: lineOf(start) })));
+    return line === undefined ? [] : [line];
+  });
+  return found.length === 0 ? undefined : Math.min(...found);
 }

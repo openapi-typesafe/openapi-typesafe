@@ -4,7 +4,7 @@ import type { Redirect } from "../shell-parser/shell-ast.js";
 import { SHELLS, shellOptionWidth } from "../shell-scripts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { ConsumerKind } from "./data-sinks.js";
-import { findRunGlobs } from "./find-run-files.js";
+import { findActionGlobs } from "./find-run-files.js";
 import { scriptFolderPath } from "./script-folder-paths.js";
 
 /**
@@ -241,9 +241,11 @@ export function runFileKeys(
   if (baseName(word.value) === FIND) {
     // Each command runs up to the next run option, so the words are read once in all.
     const runs = words.flatMap((run, index) => (FIND_RUNS.has(run.value) ? [index] : []));
-    const globs = findRunGlobs(words.slice(program + 1, runs[0]));
-    const found = globs === undefined ? [EVERY_FILE] : globs.map(fileKey);
+    // Each run gets the files its own part of the expression lets through (find-predicates.ts).
+    const globs = findActionGlobs(words.slice(program + 1), FIND_RUNS);
     return runs.flatMap((index, at) => {
+      const known = globs[at];
+      const found = known === undefined ? [EVERY_FILE] : known.map(fileKey);
       const run = words.slice(index + 1, runs[at + 1]);
       const keys = runFileKeys(run, [], source);
       const isEach = run.some((one) => one.value === FOUND_FILE);

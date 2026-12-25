@@ -759,6 +759,20 @@ without a word.
   variable. Compose `build.args` and a `command` passed to an `ENTRYPOINT` get steps. Any file
   that still names the generator after the run and has no step gets `old-name-left`
   (`application/left-old-names.ts`), files no reader reads included.
+- **Twenty-seventh review.** Make values that a rule header names are read over the joined
+  text of a Makefile and its includes (`make-header-names.ts`): substitution references,
+  indirect values, computed names and `$(eval …)` templates. The values that name the
+  generator are kept, and one graph walk from them gives the frozen names: their users and
+  the recipe lines that run them, or that run an automatic variable of a rule whose header
+  names a kept value. Every edit in a frozen value or line becomes a step
+  (`make-header-findings.ts`), so the target and its value change together by hand, never one
+  side alone. TOML is read by its own string lexer (`toml-strings.ts`, `toml-lists.ts`);
+  escaped names in JSON, TOML and YAML strings are decoded before matching
+  (`decoded-strings.ts`). A YAML list that is the words of one command stays one command
+  (`yaml-exec-lists.ts`). An environment-file write whose value is not read is `unread` and
+  gives a step (`env-file-writes.ts`). `find` predicates are read per action
+  (`find-predicates.ts`), and a function redefined later is not the generator for the calls
+  after it (`function-redefinitions.ts`).
 
 ## What stays
 

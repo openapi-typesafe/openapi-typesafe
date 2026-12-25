@@ -1,6 +1,7 @@
 import type { IgnoredSource } from "../domain/ignored-sources.js";
 import { commandLineNamesByFile } from "../domain/make-call-names.js";
 import type { CalledMakefiles } from "../domain/make-calls.js";
+import type { OutsideMakeCall } from "../domain/make-command-line-overrides.js";
 import {
   folderOf,
   type IncludedFiles,
@@ -43,6 +44,8 @@ export interface ProjectMakefiles extends CalledMakefiles {
    * any variable, so these Makefiles are read whatever they name.
    */
   readonly unreadIncludes: ReadonlySet<string>;
+  /** The Makefiles a make call outside them gives a value naming the generator. */
+  readonly fedGenerator?: ReadonlySet<string>;
 }
 
 export { isMakefilePath };
@@ -274,5 +277,20 @@ export async function planCalledMakefiles(
     joinedSource,
     includedFiles: included,
     unreadIncludes,
+    fedGenerator: fedMakefiles(runMakefiles, outside.callsOf),
   };
 }
+
+/**
+ * The Makefiles that a make call outside them gives a value naming the generator
+ * (`make gen N=openapi-typescript`, round 25): their recipes may run it whatever they name.
+ */
+const fedMakefiles = (
+  makefiles: ReadonlySet<string>,
+  callsOf: (makefile: string) => readonly OutsideMakeCall[],
+): ReadonlySet<string> =>
+  new Set(
+    [...makefiles].filter((path) =>
+      callsOf(path).some(({ generatorNames }) => (generatorNames?.size ?? 0) > 0),
+    ),
+  );

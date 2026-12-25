@@ -5,6 +5,7 @@ import { type CommandScope, parentOf } from "../shell-invocations/command-scopes
 import type { Invocation } from "../shell-invocations/invocation-finder.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { type PassedFlags, passedFlags } from "./caller-arguments.js";
+import { type Definitions, definitionsOf, isReplacedAt } from "./function-redefinitions.js";
 import { setsFieldSeparator } from "./open-names.js";
 import { positionalSet } from "./positional-sets.js";
 import { calledNames, variableNames } from "./variable-calls.js";
@@ -153,14 +154,18 @@ export function definedAt({ scope }: Invocation): number {
 /**
  * The calls of a function that may run its body: a call of the script's own commands written
  * before the body is defined runs no such function (`f -it` then `f() { … }`); a call in a
- * function body runs when that function is called, after the definitions before it.
+ * function body runs when that function is called, after the definitions before it. A call
+ * after a later definition of the same name runs that one (function-redefinitions.ts).
  */
-const runningCalls = (calls: readonly Invocation[], isRoot: boolean, definedAt: number) =>
-  isRoot
-    ? calls.filter(
-        (call) => call.functionName !== undefined || (call.words[0]?.start ?? 0) >= definedAt,
-      )
-    : calls;
+function runningCalls(calls: readonly Invocation[], isRoot: boolean, defined: Definitions) {
+  if (!isRoot) {
+    return calls;
+  }
+  return calls.filter((call) => {
+    const at = call.words[0]?.start ?? 0;
+    return call.functionName !== undefined || (at >= defined.at && !isReplacedAt(defined, at));
+  });
+}
 
 /**
  * The calls that reach the function `name` in a script (above), whose body starts at
@@ -172,6 +177,7 @@ export function functionCallers(
   definedAt = 0,
 ): FunctionCallers {
   const index = callIndex(invocations);
+  const defined = definitionsOf(name, invocations, definedAt);
   const walk: CallWalk = {
     index,
     invocations,
@@ -184,8 +190,8 @@ export function functionCallers(
   };
   for (let callee = walk.stack.pop(); callee !== undefined; callee = walk.stack.pop()) {
     const isRoot = callee === name;
-    const calls = runningCalls(index.calls.get(callee) ?? [], isRoot, definedAt);
-    const unresolved = isRoot ? runningCalls([...index.unresolved], isRoot, definedAt) : [];
+    const calls = runningCalls(index.calls.get(callee) ?? [], isRoot, defined);
+    const unresolved = isRoot ? runningCalls([...index.unresolved], isRoot, defined) : [];
     for (const call of [...calls, ...unresolved]) {
       visitCall(call, callee, walk);
     }

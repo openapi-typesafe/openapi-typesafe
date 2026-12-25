@@ -29,13 +29,14 @@ import { lineLocator } from "./text-lines.js";
 import { commandShells, type WindowsShellOf } from "./windows-shells.js";
 import { type WorkflowDirectories, workflowDirectories } from "./workflow-directories.js";
 import { dataStringFindings } from "./yaml-data-strings.js";
-import { containerCommands, isContainerListItem } from "./yaml-entrypoints.js";
+import { containerCommands } from "./yaml-entrypoints.js";
 import {
   type EnvironmentEntry,
   environmentItemSteps,
   isEnvironmentItemValue as isItemValue,
 } from "./yaml-environment-entries.js";
 import { DEFAULT_YAML_FILE, type VariableReferences } from "./yaml-environments.js";
+import { execListSteps, ownCommandValues } from "./yaml-exec-lists.js";
 import { holeVariables, toolCharacters, yamlScript } from "./yaml-scripts.js";
 import { type ShellSources, type ValueShells, valueShells } from "./yaml-value-shells.js";
 import { type ValueVariablesReading, valueVariables } from "./yaml-value-variables.js";
@@ -263,9 +264,7 @@ export function migrateYamlCommands(
     : undefined;
   const texts = containerTexts(text, references, variablesAt, { ...shells, interpolation });
   const containers = containerCommands({ text, texts, locate }, documentValues, reading);
-  const isOwnCommand = (value: DocumentString): boolean =>
-    !isContainerListItem(value) && !containers.commandStrings.has(value.start);
-  const commandValues = new Set(values.filter(isOwnCommand));
+  const { commandValues, execItems } = ownCommandValues(values, containers.commandStrings);
   const isShellText = (value: DocumentString): boolean =>
     [commandValues, entries, defaults].some((found) => found.has(value));
   const shellValues = oncePerPlace(strings.filter(isShellText));
@@ -277,6 +276,7 @@ export function migrateYamlCommands(
     sharedValueFindings(shellValues, contextOf, place, workflowDirectories(strings)),
     dataStringFindings(strings, reading, isRead, place),
     ...containers.findings,
+    textFindings(execListSteps(execItems, locate), text),
     otherShellFindings(valuesOf(strings, reading.commandKeys), shellOf, { text, locate }),
     placeSteps(documentValues, entries, { text, commandKeys: reading.commandKeys, locate }),
     textFindings(composeImageFindings(documentValues, locate, reading), text),

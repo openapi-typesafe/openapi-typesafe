@@ -163,7 +163,9 @@ async function linkedFilesOf(
   // A Compose file whose build names the generator counts as naming it for the files linked to
   // it: a service of another file that extends one of its services runs that image (round 21).
   const building = namingBuildSources(yaml);
-  const seeds = new Set([...called.unreadIncludes, ...building]);
+  // A Makefile a caller gives the generator by a value (round 25) is read like one that names it.
+  const fed = called.fedGenerator ?? [];
+  const seeds = new Set([...called.unreadIncludes, ...building, ...fed]);
   const linked = await filesLinkedToOldNames(links, files, seeds);
   return new Set([...linked, ...(sourced.namingSourcers ?? []), ...building]);
 }

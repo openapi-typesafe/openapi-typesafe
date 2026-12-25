@@ -1,8 +1,8 @@
 /**
- * A scan of the inline lists of a text that no parser of the project reads (TOML, JSON5, a
- * broken JSON or YAML file): `[` item `,` item … `]`, across lines, nested lists each on its
- * own, comments between items skipped (`#`, `//`, `/* … *\/`). One pass, so a file costs its
- * length (command-arrays.ts reads the items).
+ * A scan of the inline lists of a text that no parser of the project reads (JSON5, a broken
+ * JSON or YAML file; TOML has its own reader, toml-lists.ts): `[` item `,` item … `]`, across
+ * lines, nested lists each on its own, comments between items skipped (`#`, `//`, `/* … *\/`).
+ * One pass, so a file costs its length (command-arrays.ts reads the items).
  */
 
 /** One string item of a list, and the 1-based line it is on. */

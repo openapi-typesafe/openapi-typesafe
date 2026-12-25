@@ -2,8 +2,12 @@ import { describe, expect, it } from "vitest";
 import { globMatcher, globMatches } from "../../src/domain/glob-paths.js";
 import { justCommandLineValues } from "../../src/domain/just-command-line-values.js";
 import { automaticVariableReader } from "../../src/domain/make-automatic-variables.js";
-import { headerNameFindings } from "../../src/domain/make-header-names.js";
-import { findRunGlobs } from "../../src/domain/shell-invocations/find-run-files.js";
+import { headerNameFindings } from "../../src/domain/make-header-findings.js";
+import { headerNames } from "../../src/domain/make-header-names.js";
+import {
+  findActionGlobs,
+  MAYBE_RUN_MARK,
+} from "../../src/domain/shell-invocations/find-run-files.js";
 import {
   SCRIPT_FOLDER_MARK,
   scriptFolderPath,
@@ -84,7 +88,9 @@ describe("scriptFolderPath", () => {
   });
 });
 
-describe("findRunGlobs", () => {
+describe("findActionGlobs", () => {
+  const EXEC = new Set(["-exec"]);
+
   it.each([
     [["ci", "-name", "cmds.txt"], ["ci/**/cmds.txt"]],
     [[".", "-name", "'*.sh'"], ["**/*.sh"]],
@@ -93,10 +99,21 @@ describe("findRunGlobs", () => {
       ["./a/", "b", "-name", "x.sh"],
       ["a/**/x.sh", "b/**/x.sh"],
     ],
-    [["ci", "-type", "f"], undefined],
+    [["ci", "-type", "f"], [`${MAYBE_RUN_MARK}ci/**/*`]],
     [["$D", "-name", "x.sh"], undefined],
-  ])("findRunGlobs reads %j", (written, expected) => {
-    expect(findRunGlobs(wordsOf(...written))).toEqual(expected);
+  ])("findActionGlobs reads %j", (written, expected) => {
+    const words = wordsOf(...written, "-exec", "sh", "{}", ";");
+
+    expect(findActionGlobs(words, EXEC)).toEqual([expected]);
+  });
+
+  it("findActionGlobs gives each action the names of its own conjunction", () => {
+    const words = wordsOf(
+      ...["ci", "-name", "a", "-exec", "sh", "{}", ";"],
+      ...["-o", "-name", "b", "-exec", "bash", "{}", ";"],
+    );
+
+    expect(findActionGlobs(words, EXEC)).toEqual([["ci/**/a"], ["ci/**/b"]]);
   });
 });
 
@@ -136,7 +153,10 @@ describe("headerNameFindings", () => {
   it("headerNameFindings turns an edit in a value a rule header names into a step", () => {
     const text = "N = openapi-typescript\ngen: $(N)\n\ttrue\n";
 
-    const found = headerNameFindings(text, [{ offset: 4, edit }], () => "Makefile:1");
+    const found = headerNameFindings(text, [{ offset: 4, edit }], {
+      header: headerNames(text),
+      locate: () => "Makefile:1",
+    });
 
     expect(found).toEqual([
       {
@@ -153,7 +173,10 @@ describe("headerNameFindings", () => {
   it("headerNameFindings keeps an edit in a value no rule header names", () => {
     const text = "N = openapi-typescript\ngen:\n\tnpx $(N)\n";
 
-    const found = headerNameFindings(text, [{ offset: 4, edit }], () => "Makefile:1");
+    const found = headerNameFindings(text, [{ offset: 4, edit }], {
+      header: headerNames(text),
+      locate: () => "Makefile:1",
+    });
 
     expect(found).toEqual([{ offset: 4, edit }]);
   });

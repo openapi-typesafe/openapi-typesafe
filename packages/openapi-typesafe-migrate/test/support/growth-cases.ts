@@ -30,6 +30,7 @@ import { ROUND21_GROWTH_CASES } from "./round21-growth-cases.js";
 import { ROUND22_GROWTH_CASES } from "./round22-growth-cases.js";
 import { ROUND23_GROWTH_CASES } from "./round23-growth-cases.js";
 import { ROUND24_GROWTH_CASES } from "./round24-growth-cases.js";
+import { ROUND25_GROWTH_CASES } from "./round25-growth-cases.js";
 import { SOURCE_GROWTH_CASES } from "./source-growth-cases.js";
 import { STEP_RUN_GROWTH_CASES } from "./step-run-growth-cases.js";
 import {
@@ -544,6 +545,7 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   ...ROUND22_GROWTH_CASES,
   ...ROUND23_GROWTH_CASES,
   ...ROUND24_GROWTH_CASES,
+  ...ROUND25_GROWTH_CASES,
   "Compose escapes without a closing brace": {
     base: 50_000,
     run: (size) => withoutDollarEscapes("$${".repeat(size)).length,

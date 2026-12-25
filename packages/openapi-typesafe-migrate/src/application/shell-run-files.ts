@@ -2,6 +2,7 @@ import { globMatcher } from "../domain/glob-paths.js";
 import type { ProjectCommand } from "../domain/project-commands.js";
 import { projectPathFrom } from "../domain/relative-references.js";
 import { type ShellFileUse, shellFileUse } from "../domain/shell-file-uses.js";
+import { MAYBE_RUN_MARK } from "../domain/shell-invocations/find-run-files.js";
 import { SCRIPT_FOLDER_MARK } from "../domain/shell-invocations/script-folder-paths.js";
 import type { TextRunFile } from "../domain/text-run-files.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
@@ -122,10 +123,20 @@ export async function planShellRunFiles(
 ): Promise<ShellRunFiles> {
   const { commands, runFiles } = await commandIndex();
   const matcher = listedMatcher(listed);
-  const named = runFiles.map((place) => listedPaths(place, matcher));
+  const isMaybe = (place: WrittenPlace): boolean => place.written.startsWith(MAYBE_RUN_MARK);
+  const named = runFiles
+    .filter((place) => !isMaybe(place))
+    .map((place) => listedPaths(place, matcher));
+  // A find whose names the tool cannot read may run any file under its folders (round 25).
+  const maybe = runFiles.filter(isMaybe).map((place) => {
+    const written = place.written.slice(MAYBE_RUN_MARK.length);
+    return listedPaths({ ...place, written }, matcher);
+  });
   const wholeRuns = new Set(named.flatMap((paths) => paths ?? []));
-  const isAnyFileRun = named.some((paths) => paths === undefined);
+  const isAnyFileRun = [...named, ...maybe].some((paths) => paths === undefined);
   const part = [...usesByLine(commands)].flatMap((line) => linePartRuns(line, matcher));
-  const partRuns = new Set(part.filter((path) => !wholeRuns.has(path)));
+  const partRuns = new Set(
+    [...part, ...maybe.flatMap((paths) => paths ?? [])].filter((path) => !wholeRuns.has(path)),
+  );
   return { wholeRuns, partRuns, isAnyFileRun };
 }

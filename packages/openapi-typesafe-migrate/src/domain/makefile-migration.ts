@@ -1,8 +1,11 @@
 import type { CommandMigration } from "./command-migration.js";
 import { ignoredSourceStep } from "./ignored-sources.js";
 import { type CalledMakefiles, NO_CALLED_MAKEFILES } from "./make-calls.js";
-import { headerNameFindings } from "./make-header-names.js";
+import { commandLineRecipeSteps } from "./make-command-line-recipes.js";
+import { headerNameFindings } from "./make-header-findings.js";
+import { type HeaderNames, headerNames } from "./make-header-names.js";
 import { withIncludedFiles } from "./make-includes.js";
+import { referencedNames } from "./make-referenced-names.js";
 import { type JoinedMakefile, joinedMakefile, placeFindings } from "./makefile-reading.js";
 import { agreedMigration, type MakefileRead } from "./makefile-reads.js";
 import type { ManualStep } from "./migration-findings.js";
@@ -100,9 +103,13 @@ function outsideValueSteps(
     return [];
   }
   return context.called.readersOf(file).flatMap((reader) => {
-    const assigned = new Set(
-      (context.joinedOf(reader)?.reading.assignments ?? []).map(({ name }) => name),
-    );
+    // A name the file only references counts too: the caller's value is the only one there
+    // (round 25, `make gen ARGS=-it` with `npx openapi-typescript a.yaml $(ARGS)`).
+    const joined = context.joinedOf(reader);
+    const assigned = new Set([
+      ...(joined?.reading.assignments ?? []).map(({ name }) => name),
+      ...referencedNames(joined?.source.text ?? "").names,
+    ]);
     return (context.called.outsideCalls?.(reader) ?? []).flatMap(({ location, names, isAny }) => {
       const set = [...names].filter((name) => assigned.has(name));
       return isAny || set.length > 0
@@ -112,25 +119,43 @@ function outsideValueSteps(
   });
 }
 
+/** A function of a path that computes its value once. */
+function cachedByPath<T>(compute: (path: string) => T): (path: string) => T {
+  const known = new Map<string, T>();
+  return (path) => {
+    if (!known.has(path)) {
+      known.set(path, compute(path));
+    }
+    return known.get(path) as T;
+  };
+}
+
 /** The Makefile migration of a project whose Makefiles `called` gives. */
 export function makefileMigrator(called: CalledMakefiles): MakefileMigrator {
-  const joined = new Map<string, JoinedMakefile | undefined>();
-  const joinedOf = (path: string): JoinedMakefile | undefined => {
-    if (!joined.has(path)) {
-      const source = plannedSource(path, called);
-      joined.set(path, source === undefined ? undefined : joinedMakefile(source, path, called));
-    }
-    return joined.get(path);
-  };
+  const joinedOf = cachedByPath((path): JoinedMakefile | undefined => {
+    const source = plannedSource(path, called);
+    return source === undefined ? undefined : joinedMakefile(source, path, called);
+  });
+  // The header names of each reading Makefile, its includes joined in, read once.
+  const headerOf = cachedByPath((reader): HeaderNames | undefined => {
+    const text = joinedOf(reader)?.source.text;
+    return text === undefined ? undefined : headerNames(text);
+  });
   return {
     migrate: (text, file) => {
       const lineOf = lineLocator(text);
       const locate = (offset: number) => `${file}:${lineOf(offset)}`;
       const reads = readsOfFile(text, file, { called, joinedOf, lineOf }).map((read) => ({
         ...read,
-        findings: headerNameFindings(text, read.findings, locate),
+        findings: headerNameFindings(text, read.findings, {
+          header: headerOf(read.reader) ?? headerNames(text),
+          locate,
+        }),
       }));
-      const migration = agreedMigration(text, reads, locate);
+      const calls = called.readersOf(file).flatMap((reader) => called.outsideCalls?.(reader) ?? []);
+      const recipeSteps = commandLineRecipeSteps(text, file, calls, lineOf);
+      const agreed = agreedMigration(text, reads, locate);
+      const migration = { ...agreed, manualSteps: [...agreed.manualSteps, ...recipeSteps] };
       const steps = [
         ...ignoredSteps(file, called),
         ...outsideValueSteps(file, migration.manualSteps, { called, joinedOf }),

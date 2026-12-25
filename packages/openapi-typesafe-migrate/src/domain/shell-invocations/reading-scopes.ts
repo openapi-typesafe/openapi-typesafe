@@ -1,9 +1,16 @@
 import { commandRoles } from "../command-roles.js";
 import { ASSIGNMENT_RE, argumentAssignments, shellAssignments } from "../shell-assignments.js";
-import type { Command, CommandList, CompoundCommand, Pipeline } from "../shell-parser/shell-ast.js";
+import type {
+  AndOrList,
+  Command,
+  CommandList,
+  CompoundCommand,
+  Pipeline,
+} from "../shell-parser/shell-ast.js";
 import { SHELLS } from "../shell-scripts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { CommandScope, ShellEnvironment } from "./command-scopes.js";
+import { readingAfterExec } from "./env-file-readings.js";
 import type { Found, Reading } from "./found-invocations.js";
 import type { NestedScript } from "./nested-scripts.js";
 import { functionBody } from "./reading-flow.js";
@@ -86,6 +93,19 @@ export function errexitAfter(text: string, command: Command, isOn: boolean): boo
     state = SHORT_OFF_RE.test(value) || (value === LONG_OFF && isLong) ? false : state;
   });
   return state;
+}
+
+/**
+ * The reading after one and-or list of a list: `set -e` on every path of it holds for the
+ * commands after it, and a bare `exec >> "$GITHUB_ENV"` sends their output to that file.
+ */
+export function readingAfter(reading: Reading, andOr: AndOrList): Reading {
+  // Only a list of one pipeline of one command runs on every path.
+  const [only] = andOr.pipelines.length === 1 ? (andOr.pipelines[0]?.commands ?? []) : [];
+  const isErrexit = reading.isErrexit === true;
+  const after = only === undefined ? isErrexit : errexitAfter(reading.script.text, only, isErrexit);
+  const current = after === isErrexit ? reading : { ...reading, isErrexit: after };
+  return readingAfterExec(current, only);
 }
 
 /**

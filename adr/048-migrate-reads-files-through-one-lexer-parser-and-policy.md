@@ -1847,6 +1847,65 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   Makefile values; the corpus of 6317 projects, 0 thrown, 0 gaining or losing an
   `old-name-left` step against round 23; the writecheck equal to round 23's; tsc, biome,
   depcruise and the size rules.
+- **Make values that name targets, over the whole Makefile set (twenty-seventh review):** the
+  header names of the twenty-sixth review were read per file and only for `$(N)`. Now
+  `make-header-names.ts` reads the joined text of a Makefile and its includes once
+  (`cachedByPath`) and follows every way a header can reach a value: substitution references
+  (`$(N:%=%)`), indirect values (`M = $(N)`), computed names (`$($(X))`, any name), and
+  `$(eval …)` templates (read with `$$` as `$`, to a depth of 16; past it, any name). The values
+  that name the generator and every value that uses them are kept. The rename of such a value
+  cannot be atomic with the target, since the target may be in another file or computed, so
+  each edit becomes a step. A rule header that writes the old name (`openapi-typescript:`)
+  beside a kept value gets a step too (`keptTargetSteps`), so the two sides are changed by hand
+  together.
+- **Frozen recipe lines (twenty-seventh review, regression of this round's first code):** the
+  first code of this round dropped flag renames on any recipe line with an automatic variable
+  (a `runsKept` filter), after the atomic decision, on one physical line only. So `$(GEN) $<
+  -it` with `GEN` renamed, a continued `npx $(N) a.yaml \` then `--immutable`, and a `GEN`
+  renamed in `vars.mk` ran the new generator with the old flag, or the old name with a new
+  flag, and no step. Cause: the filter did not limit automatic variables to rules whose header
+  names a kept value, did not follow values, and did not see continued lines. Test gap: the
+  round 25 tests checked the written text for substrings, never what make runs. Fix: one graph
+  walk (`frozenNames`) from the kept values over value references, their users and the logical
+  recipe lines that use them; every edit in a frozen value or line becomes a step
+  (`make-header-findings.ts`, one step per line with the flags it keeps, found by a binary
+  search of sorted ranges, so linear). Guard: `FROZEN_CASES` in the round 25 file tests run the
+  result with the GNU make oracle and require no half rename, plus `headerNames(…).frozen` unit
+  cases and a growth case of many frozen rules.
+- **YAML command lists and anchors (twenty-seventh review):** a list under a command key whose
+  items are the words of one command (`run: [npx, openapi-typescript, a.yaml, -it]`, or an
+  alias `run: *cmd` of an anchored list) was read as a list of commands, so the lone name was
+  renamed and `-it` kept. The items now form one command (`command-array-shapes.ts`); in a file
+  of no known kind each old name among them gets a step (`yaml-exec-lists.ts`).
+- **Environment-file writers, every form (twenty-seventh review):** a write whose value the
+  tool cannot read (`exec >> "$GITHUB_ENV"`, a variable heredoc delimiter `C<<$D`, `sudo tee`,
+  `doas tee`, here-document lines) is `unread`, and an unknown delimiter makes the later
+  writes unread too (`env-file-writes.ts`). An unread write gives a step, never silence.
+- **find predicates (twenty-seventh review):** `-o`, `-not`, `!` and parentheses are read
+  (`find-predicates.ts`); each action (`-exec`, `-execdir`, `-ok`) gets the names that reach
+  it, so a file only gets renamed when the predicates prove which files run; the others get
+  steps. Found on the way: a find with several `-exec` actions gave each the names before the
+  first one. Fix: `actionNames` walks the expression once and skips each action's own words.
+  Guard: per-action and per-conjunction cases in the round 24 and 25 reader tests.
+- **A TOML string lexer (twenty-seventh review):** TOML arrays are read by a lexer of basic,
+  literal and multiline strings and comments (`toml-strings.ts`, `toml-lists.ts`) in place of
+  the regex scan; `inline-lists.ts` keeps only JSON5 and broken JSON or YAML.
+- **Escaped names (twenty-seventh review):** `\u0065` in JSON and TOML strings and `\x65` in
+  YAML double-quoted strings are decoded before the name is matched (`decoded-strings.ts`), so
+  an escaped old name gets a step instead of passing unseen.
+- **Smaller fixes (twenty-seventh review):** a function redefined later in a script
+  (`function-redefinitions.ts`) no longer gives a false caller step to calls of the new body
+  (`fd-redefined-safe`); a `make` call with generator values in package.json names the caller
+  line (`cl-make-args`, `make-command-line-recipes.ts`); a recipe line that reads a
+  command-line value (`mh-cli-var`) gets its own step.
+- **Gates (twenty-seventh review):** tests 1–8 with the oracles required (7207 tests); all 22
+  work-growth chunks and the rest, with the round 25 shapes; the fuzz of all eleven kinds;
+  mixcheck3 on all 4283 cases with MIXLEFT: 0 silent mixes, the 25 left names without a step are
+  the 23 known text rows and two text rows of round 25 (a `$GITHUB_STEP_SUMMARY` line, a
+  file of another folder); 466 mixes with a step; the corpus of 6317 projects, 0 thrown, 0
+  gaining or losing an `old-name-left` step against round 24, 3 projects differ, each losing
+  the false caller step of a redefined function; the writecheck equal to round 24's; tsc, biome,
+  depcruise and the size rules.
 - **One notion of an open value (fourth review, second part):** a value is open when a run may
   give the variable text the file does not write (`VariableReference.isOpen`); the policy reads
   it in one place (`unknown-flag-words.ts`), and each reader only says which of its values are

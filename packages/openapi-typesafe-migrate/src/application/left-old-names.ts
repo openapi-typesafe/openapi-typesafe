@@ -12,6 +12,7 @@ import { textArgumentSpans } from "../domain/shell-invocations/text-arguments.js
 import { lexShell } from "../domain/shell-lexer/shell-lexer.js";
 import { commandArrayLine } from "./command-arrays.js";
 import { hasCommandPlace, hasCommandShape } from "./command-places.js";
+import { decodedStrings } from "./decoded-strings.js";
 import type { ShellTextKind } from "./file-migrations.js";
 import { isNonRunFile, isStructuredFile, nonCommandLines } from "./non-run-files.js";
 import type { DocumentReaders } from "./ports.js";
@@ -166,9 +167,28 @@ export function unreadFileSteps(
   if (!isRun && isNonRunFile(path, text)) {
     return [];
   }
-  const line = commandPlaceLine(text, isRun ? hasCommandPlace : placeCheck(path));
+  const isPlace = isRun ? hasCommandPlace : placeCheck(path);
+  const line = commandPlaceLine(text, isPlace);
   // A command written as a list of strings (`["npx", "openapi-typescript", …]`) may span
   // lines, so it is read across them (command-arrays.ts, round 23).
   const listed = line === undefined ? commandArrayLine(path, text, readers) : undefined;
-  return leftNameSteps(path, line ?? listed);
+  const decoded =
+    (line ?? listed) === undefined ? decodedLine(path, text, readers, isPlace) : undefined;
+  return leftNameSteps(path, line ?? listed ?? decoded);
+}
+
+/**
+ * The first line of a string of a data file that names the old generator in a command-like
+ * place once its escapes are decoded (decoded-strings.ts, round 25).
+ */
+function decodedLine(
+  path: string,
+  text: string,
+  readers: DocumentReaders,
+  isPlace: (line: string) => boolean,
+): number | undefined {
+  const starts = decodedStrings(path, text, readers)
+    .filter(({ value }) => commandPlaceLine(value, isPlace) !== undefined)
+    .map(({ start }) => start);
+  return starts.length === 0 ? undefined : lineOf(text, Math.min(...starts));
 }
