@@ -1934,6 +1934,295 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
   caller model and the workspace script calls. The fourth review adds 0.3k (41.1k): the one
   module of variable reach, open inputs and matrix blockers, and the CLI argument rules.
 
+### Fail closed: proof-carrying renames (twenty-eighth review)
+
+Round 26 found 3 new and 5 old high findings and 10 medium ones of one family: a word, a
+reader or a mention the tool did not model, and so a rename or silence. Patching each case
+grows the deny-lists that cause them. This section changes the design so that the unmodelled
+case is a step by construction.
+
+**Diagnosis (checked against the code at 61331af2).**
+
+- The policy fails open. A rename is the default, and unknowns are a deny-list:
+  `unknownFlagWords` blocks only a word that `WHOLE_VARIABLE_RE` or `isWholeSubstitution`
+  recognises (`shell-policy/unknown-flag-words.ts`). `{{ .Values.flag }}` in a YAML list,
+  Buildkite `$$F` and `"$@"` with no visible caller pass as plain words. This breaks item 6.
+- "Unknown" has many spellings (`isOpen`, `isSetOutside`, `isOpenHoleAt`, `unknown`,
+  `uncertain`, `unread`), each set and read by its own modules, so a value can lose it on the
+  way.
+- "Runs on every path" is answered locally: `function-redefinitions.ts` accepts a definition
+  whose function scope's parent is `script`, which is also true inside `false && f() {…}`,
+  `true || f() {…}` and `{ f() {…}; } &`.
+- "Who reads this value" is answered per format; an edge nobody modelled (an `export` into a
+  child script, `MAKEFILES`) looks like "no more readers".
+- `left-old-names.ts` is a late net with holes: `withLeftNameStep` returns early when a file has
+  any step, and an unread file depends on place heuristics (`.txt` is never read, so a
+  `CMakeLists.txt` command is silent; a runner after a path or a key, `ExecStart=/usr/bin/npx`,
+  `command=npx`, is not seen; `print("openapi-typescript is …")` is a false step).
+- Two more facts found while checking: the shell AST drops the separator of an and-or list
+  (`shell-parser.ts` reads `&` as `;`), so no reader can tell a background job; and a caller
+  site found by a file's name in a tool the tool does not model (Bazel's `srcs = ["gen.sh"]`
+  with `args = ["-it"]`) counts as a known caller that passes no words, which is why
+  `bz-sh-binary` renames: a site is Closed only when its words were read.
+- A renamed *value* is a rename of a program whose words live elsewhere. `export
+  G=openapi-typescript` then `bash child.sh` (child `npx "$G" a.yaml -it`), and `N =
+  openapi-typescript` in a `vars.mk` that only `MAKEFILES` names, are renamed because no reader
+  of the value was found, and "none found" is read as "none".
+
+**Target design, in short.**
+
+1. *Proof-carrying rename.* What is known of a word is one closed union, `WordKnowledge =
+   Known(text) | Open(reason, span)`, matched exhaustively. It is computed from the lexed parts:
+   a word is Known only when every part is a literal, an escape or a quote of such parts, or an
+   expansion whose value the variable reader proves; any other part (Param, Subst, Backquote,
+   Arith, Hole, an unclosed quote) is Open. A command rename is built by one constructor,
+   `proveRename`, that takes a proof: every argv word Known and free of old flags (or in a spec
+   or option-value position, which item 6 already allows), and the callers Closed. Without a proof
+   the result is the kept-name step with the reason. `WHOLE_VARIABLE_RE` and
+   `isWholeSubstitution` are deleted.
+2. *Dialects as strategies.* Each front-end names its expansion syntax in one registry
+   (`expansion-dialects.ts`): `{{ … }}` (Helm, Go templates, just, Taskfile, onchange),
+   Buildkite `$$X` and `$${X}`, CI `${{ … }}`, Compose `${X}`, make `$(X)`. The registry turns
+   matches into holes for the shared lexer and into Open items for command lists of data files.
+   A new tool is a table row, not a policy branch.
+3. *One control-flow query.* `reachOf(definition, use)` over the shell AST answers `always`,
+   `maybe` or `never` from lists (`&&`, `||`), pipelines, background jobs, subshells, branches,
+   loops, function bodies and sourced files. Function redefinitions use it; a definition replaces
+   a body only when it is `always`.
+4. *Closed or Open readers and callers.* "Who calls this" and "who reads this value" return
+   `Closed(list) | Open(reason)`. `"$@"` with no visible caller, an `export` into a child script,
+   `MAKEFILES`, an env file are edges into the existing readers; an edge that is not modelled
+   makes the answer Open, and Open is a step.
+5. *Accounting at the single exit.* After every file is planned, one pass independent of the
+   readers gives every mention of the old generator in every final text exactly one outcome: a
+   step that covers it, or safe with a reason of a closed enum (`comment`, `prose`, `url`,
+   `dependency-key`, `printed-text`, `data-value`, `non-run-file`). A mention with no outcome
+   becomes an `old-name-left` step. This replaces `withLeftNameStep` (and its early return) and
+   `unreadFileSteps`. The runner check reads a word's program name after a path or a key
+   (`/usr/bin/npx`, `command=npx`), and a name in a value with only prose words after it is
+   prose; no file kind is excluded by its extension alone when it has a command in it, while
+   docs (`.md`, `.rst`) stay non-run files.
+
+**Order and deletions.** Stage 5, then 1 and 2, then 3, then 4, one commit each; each stage
+deletes the code it replaces in the same commit, so no old and new path live side by side.
+The details follow, then the inventory of the places that answer the four questions today.
+
+#### Types and modules
+
+All new types are closed unions, matched with `assertNever` (domain/assert-never.ts).
+
+```ts
+// domain/knowledge/word-knowledge.ts (stage 1)
+export type OpenReason =
+  | "parameter"        // $X, ${X}, $1, "$@": no proven value at this use
+  | "substitution"     // $(…), `…`: the run's output
+  | "arithmetic"       // $((…)): a number the run computes
+  | "hole"             // a dialect's expansion (stage 2): another tool fills it
+  | "unclosed-quote"   // the word runs to the end of the text
+  | "split"            // IFS or a reader the tool does not follow splits it
+  | "set-outside"      // environment, make command line, npm config
+  | "unread-source"    // the value comes from a file the tool did not read
+  | "depth";           // past a nesting limit
+export type WordKnowledge =
+  | { readonly kind: "known"; readonly text: string }
+  | { readonly kind: "open"; readonly reason: OpenReason; readonly span: Span };
+/** The proven value of an expansion part at a use, from the variable readers. */
+export type PartValue = (part: ParamPart | HolePart, at: number) => WordKnowledge;
+export function knowledgeOf(word: LexedWord, text: string, values: PartValue): WordKnowledge;
+
+// domain/knowledge/closed-set.ts (stage 4)
+export type OpenEdge =
+  | "no-visible-caller"   // a body that passes caller words, and no caller is read
+  | "unmodelled-runner"   // a caller site in a tool whose words are not read (Bazel, cron)
+  | "exported-to-child"   // a value exported into a script the tool does not follow
+  | "makefile-set"        // MAKEFILES, `-f $(X)`, an unread include
+  | "env-file"            // $GITHUB_ENV, a dotenv report, a `tee` the tool cannot read
+  | "dynamic-call"        // `"$cmd"`, `eval`, `$(MAKE) $(T)`
+  | "no-reader-found";    // a value that names the generator, read by nothing seen
+export type ClosedSet<T> =
+  | { readonly kind: "closed"; readonly items: readonly T[] }
+  | { readonly kind: "open"; readonly edge: OpenEdge; readonly at: Span | undefined };
+
+// domain/shell-policy/proven-rename.ts (stage 1)
+declare const PROOF: unique symbol;
+/** Built only by `proveRename`: every argv word Known, no old flag, callers Closed. */
+export interface RenameProof { readonly [PROOF]: true; readonly words: readonly KnownWord[] }
+export type RenameDecision =
+  | { readonly kind: "renamed"; readonly proof: RenameProof; readonly findings: readonly Finding[] }
+  | { readonly kind: "kept"; readonly step: Finding; readonly reason: OpenReason | OpenEdge };
+export function proveRename(input: RenameInput): RenameDecision;
+/** The only constructor of a `command-renamed` change (literal-edits.ts calls it). */
+export function renamedCommand(proof: RenameProof, location: string): Change;
+
+// domain/expansion-dialects.ts (stage 2)
+export interface ExpansionDialect {
+  readonly name: DialectName;            // "go-template" | "github" | "gitlab" | "buildkite" | …
+  readonly opens: readonly string[];     // "{{", "${{", "$[[", "$$", "$${"
+  readonly closes: string | undefined;   // "}}", "]]"; undefined: a name ends it
+  readonly files: (path: string, kind: FileKind) => boolean;
+}
+export const EXPANSION_DIALECTS: readonly ExpansionDialect[];
+export function dialectHoles(text: string, path: string, kind: FileKind): readonly Span[];
+
+// domain/shell-flow/reach.ts (stage 3)
+export type Reach = "always" | "maybe" | "never";
+export function reachOf(definition: FlowPoint, use: FlowPoint): Reach;
+
+// application/mention-accounting.ts (stage 5)
+export type SafeReason = "comment" | "prose" | "url" | "dependency-key"
+  | "printed-text" | "data-value" | "non-run-file";
+export type MentionOutcome =
+  | { readonly kind: "step" }
+  | { readonly kind: "safe"; readonly reason: SafeReason }
+  | { readonly kind: "unaccounted" };
+export function fileMentions(file: AccountedFile, readers: DocumentReaders): Mention[];
+```
+
+`FlowPoint` is a command of the shell AST with its scope chain (`CommandScope`,
+shell-invocations/command-scopes.ts), which gains two kinds: `guarded` (a pipeline after `&&`
+or `||`) and `background` (an and-or list ended by `&`, a `coproc`). The parser keeps the
+separator of each and-or list (`AndOrList.separator: ";" | "&" | "newline"`); this is the only
+parser change, no rewrite.
+
+#### Stages: what each one deletes, shrinks and moves
+
+- **Stage 5, accounting.** New `application/mention-accounting.ts`; `application/left-old-names.ts`
+  is deleted (`withLeftNameStep`, `unreadFileSteps`, `shellWordLine`, `commandPlaceLine`,
+  `decodedLine`). `migrate-project.ts` gets one exit, `accountedFile`, for read and unread files
+  alike; `unreadFilePlan` loses its step logic. `command-places.ts` gains the program name after a
+  path or key, and the prose rule of `domain/prose-words.ts`, which `command-strings.ts` shares
+  (no command-string step for a sentence). `non-run-files.ts` drops `.txt`. A reader that meets
+  an old name in no role (`decide.ts`, `OLD_NAME` for an unknown role in a data file) stops
+  giving its own step and leaves the mention to the accounting, which tells prose from commands
+  in one place (the Buildkite `label` false step).
+- **Stages 1 and 2, knowledge and dialects.** New `domain/knowledge/word-knowledge.ts`,
+  `domain/shell-policy/proven-rename.ts`, `domain/expansion-dialects.ts`. Deleted:
+  `WHOLE_VARIABLE_RE`, `isWholeSubstitution`, `closingBackquote`, `closingParenthesis`,
+  `EXPANSION_RE` and `unseenValue` of `unknown-flag-words.ts`, which shrinks to the old-flag
+  findings of known texts (matrix, defaults, braces, placeholders). `atomic-renames.ts` folds into
+  `proven-rename.ts` (`isBlocking`, `isOnlyBlocking` go: a word is Known or not). The callers of
+  `generatorArgumentFindings` (script-findings.ts, the make, just, Dockerfile and YAML paths) pass
+  `WordKnowledge` per word instead of `FileVariables` lookups. The span recognisers of
+  `matrix-holes.ts`, `workflow-expressions.ts`, `gitlab-interpolations.ts`,
+  `compose-interpolation.ts` and `just-expressions.ts` move to dialect rows; their value readers
+  stay and implement `PartValue`. Command lists of data files (`command-arrays.ts`,
+  `command-array-shapes.ts`, `yaml-exec-lists.ts`) classify each item through the same
+  `knowledgeOf`, so `"{{ .Values.flag }}"` is Open.
+- **Stage 3, control flow.** New `domain/shell-flow/reach.ts`. `function-redefinitions.ts` is
+  reduced to a call of `reachOf` (its `functionScopeOf` and `parent.kind === "script"` test go).
+  `reading-scopes.ts` (`guardedReading`, `readingAfter`, `listScope`) builds the two new scope
+  kinds once; `Reading.isConditional` is derived from the scope chain and deleted as a field.
+  Moved to `reachOf`: the "set reaches use" test of `shell-policy/variable-reach.ts`, the
+  redefinition and `unset -f` tests, the `exec` and `cd` effects of `shell-state-changes.ts`, and
+  the conditional `source` of `sourced-programs.ts`. Make conditionals (`ifdef`, readings of
+  `make-use-words.ts`) stay: make has no control flow of commands, and its readings already give
+  every branch.
+- **Stage 4, closed or open.** New `domain/knowledge/closed-set.ts`. The caller modules return
+  `ClosedSet<CallerSite>`: `shell-callers.ts`, `function-callers.ts`, `script-function-callers.ts`,
+  `script-run-callers.ts`, `manifest-script-callers.ts`, `just-run-callers.ts`,
+  `image-run-callers.ts`, `make-command-line-callers.ts`, `sourced-function-callers.ts`; the
+  `UNKNOWN_CALLERS` constant and the `sites.length === 0` branches go. A site is Closed only when
+  its words were read; a name found in a file of a tool the tool does not model is
+  `unmodelled-runner`. The readers of a value return `ClosedSet<ValueReading>`: exports into child
+  scripts (`script-run-callers.ts` gains the environment edge), `MAKEFILES` and the make set
+  (`called-makefiles.ts`, `makefile-read-context.ts`), env files (`env-file-readings.ts`,
+  `github-env-scripts.ts`, GitLab dotenv reports). A value that names the generator is renamed
+  only when its readers are Closed and each reader's rename is proven.
+
+#### Inventory: who answers the four questions today
+
+Q1 "is it unknown", Q2 "does it run on every path", Q3 "who calls", Q4 "who reads". About 115
+modules answer one of them on their own, with about 25 spellings of "unknown". The table groups
+them; "moves" means the module keeps its reading but returns the new type, or calls the new
+query, in that stage.
+
+| Modules | Q | Today | Stage, or why it stays |
+|---|---|---|---|
+| shell-policy/unknown-flag-words.ts (`WHOLE_VARIABLE_RE`, `unseenValue`, `UnseenValue`) | 1 | deny-list of variable spellings | 1: deleted, replaced by `knowledgeOf` |
+| shell-policy/glued-flag-words.ts, glued-flags.ts, brace-flags.ts, word-pieces.ts (`{kind:"open"}` pieces, `isUncertain`) | 1 | open pieces of a word | 1: pieces come from `knowledgeOf`; brace and glue expansion of Known text stay |
+| shell-policy/atomic-renames.ts (`isBlocking`, `isOnlyBlocking`) | 1 | a blocker finding keeps the name | 1: folded into `proven-rename.ts` |
+| argument-findings.ts (`blockerValue`), migration-findings.ts (`UnseenValue`) | 1 | the reason in a step | 1: the reason is `OpenReason \| OpenEdge` |
+| file-variables.ts (`isOpen`, `isSetOutside`, `isAlwaysSet`, `isOpenHoleAt`), shell-variables.ts, script-variables.ts, filled-words.ts, yaml-scripts.ts, matrix-holes.ts | 1, 4 | the variable contract, re-derived in five places | 1: `FileVariables` returns `PartValue` (`WordKnowledge`); the flags go |
+| reached-variables.ts, just-file-variables.ts (`SHELL_VARIABLE_RE` twice), derived-readings.ts and gitlab-matrix.ts (`VARIABLE_RE`), make-programs.ts (`VARIABLE_REFERENCE_RE`), file-command-texts.ts (`MAKE_VARIABLE_RE`) | 1 | regex spellings of a variable | 1 and 2: the lexer's parts and the dialect rows; the regexes go |
+| shell-value-definitions.ts, dockerfile-stage-variables.ts, dockerfile-name-chains.ts (`isOpen`, `isKnownChain`, `isAfterOutside`), dockerfile-image-env.ts | 1, 2, 4 | open values of shell and Dockerfile chains | 1: return `WordKnowledge`; the chain walks stay |
+| make-chains.ts (`MakeSegment`, `isOpenChain`, `isSetOutsideChain`), make-values.ts (`addUncertain`), make-variables.ts, make-value-history.ts, make-superseded-values.ts | 1, 2 | open make values, `?=`, environment, `+=` | 1: a segment maps to `WordKnowledge`; the value history stays (make semantics) |
+| make-line-types.ts and make-scripts/uncertain-scripts.ts (`UncertainCause`), application/uncertain-make-notes.ts | 1, 2 | branches that disagree | stays: a reading that disagrees is already a step with its own message; it becomes an `OpenReason` only in the message |
+| make-unread-calls.ts, make-includes.ts, make-include-words.ts, make-include-values.ts, make-include-order.ts, make-wildcards.ts, make-include-cycles.ts, make-remade-files.ts, make-scripts/included-config.ts | 1, 4 | unread includes and calls, wildcard order | 4: the make set is a `ClosedSet<path>` (`makefile-set` edge, with `MAKEFILES`); the readers of each file stay |
+| application/called-makefiles.ts, makefile-read-context.ts (`ReadContext.unknown`), make-step-calls.ts and make-call-names.ts (`MakeCall unknown`), make-command-line-overrides.ts, make-command-line-callers.ts | 1, 3, 4 | which Makefiles a call reads and what it sets | 4: `ClosedSet` of calls and of command-line values |
+| shell-invocations/command-scopes.ts, reading-scopes.ts, found-invocations.ts and invocation-finder.ts (`isOnEveryPath`, `isConditional`, `isGuarded`) | 2 | the scope of each command | 3: the scope chain gains `guarded` and `background`; the flags are derived from it and deleted |
+| shell-policy/function-redefinitions.ts | 2 | a later body replaces an earlier one | 3: a call of `reachOf` |
+| shell-policy/variable-reach.ts, reach-timelines.ts, reach-witnesses.ts, reach-call-frames.ts, function-effects.ts, variable-events.ts (`isSure`, `end`, `source`) | 2, 3 | which sets reach a use | 3: the "every path" test moves to `reachOf`; the timelines and witnesses stay (they are the index `reachOf` queries) |
+| shell-policy/positional-sets.ts, folder-timeline.ts, shell-state-changes.ts, search-path.ts, value-classes.ts (`PATH_OPEN`), direnv-path.ts, held-path-uses.ts | 1, 2 | `set --`, `cd`, `exec`, PATH changes on every path | 3: their "every path" test calls `reachOf`; the effect tables stay |
+| shell-policy/sourced-returns.ts, sourced-functions.ts, end-layers.ts, layered-effect.ts, layer-owners.ts, prior-names.ts, shell-effects.ts, sourced-scripts.ts, source-paths.ts, source-targets.ts, sourced-cycles.ts, effect-hashes.ts, function-tables.ts | 2, 4 | what a sourced layer leaves, maybe conditionally | 3: `isConditional` and `isSure` come from `reachOf`; the layers and cycle fixpoint stay |
+| shell-parser/shell-ast.ts, shell-parser.ts, nested-syntax.ts (`Unread`), command-effects.ts, state-builtins.ts, input-assignments.ts, unread-readings.ts, unread-lines.ts | 1 | text not parsed, values only the run knows | stays: `Unread` is already a node; the parser keeps the and-or separator (stage 3) |
+| shell-invocations/env-file-writes.ts, env-file-readings.ts, written-texts.ts, producer-texts.ts (`"unread"`), github-env-ops.ts (`EnvOp open`, `ANY_NAME`), github-step-shells.ts, github-env-scripts.ts, ci-step-files.ts (`ActionRead unknown`), github-step-outputs.ts | 1, 4 | what reaches an env file and the later steps | 4: an env file is a `ClosedSet<ValueReading>`; an unread write is the `env-file` edge |
+| shell-invocations/reading-flow.ts, data-sinks.ts (`ConsumerKind unknown`), data-destinations.ts, data-texts.ts, data-flow.ts, script-effects.ts | 1, 4 | where piped data goes and who runs it | 4: a consumer is a reader; `unknown` is an Open edge |
+| shell-policy/caller-arguments.ts and shell-callers.ts (`UNKNOWN_CALLERS`), script-function-callers.ts, function-callers.ts and function-caller-events.ts (`CallValue open`), script-call-targets.ts, script-run-flags.ts, file-runs.ts, variable-calls.ts | 1, 3 | callers of a body and the words they pass | 4: `ClosedSet<CallerSite>`; `UNKNOWN_CALLERS` goes |
+| application/sourced-caller-graph.ts (`CallerNode.isKnown`), sourced-function-callers.ts, script-run-callers.ts, segment-index.ts, manifest-script-callers.ts, project-command-index.ts, image-run-callers.ts, just-run-callers.ts, yaml-callers-reach.ts, naming-sourcers.ts, sourcer-expansions.ts, sourced-levels.ts, zero-folders.ts | 3, 4 | the project's callers and sourcers | 4: `ClosedSet`; a site in a tool the tool does not read is `unmodelled-runner` |
+| package-scripts.ts, package-script-sites.ts, package-script-calls.ts, passed-on-calls.ts, manager-invocations.ts, cli-option-reader.ts, runner-placeholders.ts, just-command-line-values.ts | 1, 3 | package-manager and runner calls | 4: callers as `ClosedSet`; the CLI tables stay (they are data) |
+| container-run-calls.ts, unknown-containers.ts, yaml-container-keys.ts, yaml-entrypoints.ts (`ContainerUnknown`), compose-services.ts, compose-extended-images.ts, compose-interpolation.ts, compose-env-files.ts, compose-image-arguments.ts, compose-includes.ts | 1, 3, 4 | containers whose program or values another file sets | 2: Compose interpolation is a dialect row; 4: `other-file` is an Open edge; the Compose model stays |
+| workflow-matrix.ts, gitlab-matrix.ts, job-matrices.ts, matrix-witnesses.ts, input-defaults.ts, yaml-parameters.ts, yaml-scoped-variables.ts, yaml-environment-entries.ts, yaml-environments.ts, yaml-value-variables.ts, yaml-generator-variables.ts, yaml-includes.ts, gitlab-include-patterns.ts, yaml-callers.ts | 1, 4 | matrix, inputs and CI variable maps | 2: the expression spans are dialect rows; the value readers stay and give `PartValue` |
+| dotenv-entries.ts, dotenv-migration.ts, application/dotenv-kinds.ts, ignored-sources.ts, application/yaml-file-reach.ts, ci-step-file-reads.ts, direnv-start-paths.ts, unlisted-reads.ts, ports.ts | 1, 4 | data files and their unseen readers | 4: readers as `ClosedSet`; a too-large or unreadable file is `unread-source` |
+| application/left-old-names.ts, non-run-files.ts, command-places.ts | 1 | the late net for old names | 5: replaced by `mention-accounting.ts`; the place rules stay as its line rules |
+| application/flag-step-messages.ts (`UNKNOWN_CALLERS_NOTE`) | 3 | message text | 4: one message per `OpenEdge` |
+
+#### How each round 26 finding falls out
+
+| Finding | Falls out of |
+|---|---|
+| `fr26-false-and`, `fr26-true-or`, `fr26-background-group` | stage 3: `reachOf` is `maybe` or `never`, so the body is not replaced and the caller keeps its step |
+| `sh26-export-child` | stage 1: the child's `"$G"` has no proven value, so the child is kept; stage 4: the parent's value has a reader through the export edge, so the value is not renamed alone |
+| `bz-sh-binary` | stage 4: the Bazel site is `unmodelled-runner`, so the callers are Open and the rename has no proof |
+| `hm-values-flag` | stage 2: the `{{ }}` row makes a hole; stage 1: the item is Open |
+| `bk-env-flag` | stage 2: the Buildkite `$$X` row; stage 1: Open |
+| `mk26-makefiles-env` | stage 4: `MAKEFILES` is an edge of the make set; the value's reader is the Makefile header, frozen by the round 25 rule |
+| CMake, systemd, supervisord, `find -exec cat \| bash` files | stage 5: the program name after a path or key, `.txt` read; any unread file with a command gets its step |
+| zx template with `${flags}` | stage 5: the mention in the template is unaccounted (a runner before it) |
+| GitLab dotenv, `tee -a "$GITHUB_ENV" <<EOF` | stage 5: the mention left in the YAML is unaccounted; stage 4: the env file is a reader edge, so the rename that reads it is proven or kept |
+| zx `console.log`, noxfile `print`, Buildkite `label` | stage 5: the prose rule, in one place for every reader |
+| `fr26-sourced-redef`, `fr26-call-in-func-redefined` | stage 3: `reachOf` follows the sourced file and the call inside a function body, so the later body is `always` and replaces the first |
+| just `mod`/`import` caller line, `cl-two-callers`, `jm-positional`, `cl-three-mixed` | stage 4: a Closed set of sites, each with its line and words; the message says that a visible caller passes nothing and only words after `--` reach it |
+| `mk26-sub-make-var` (`gen.mk` gets its own step) | stage 5: the mention left in `gen.mk` is unaccounted |
+
+#### Effect on false steps and how the corpus measures it
+
+Fail closed adds steps; the design is right only if it adds them where a rename was not proven.
+Expected: stage 5 adds `old-name-left` steps in files that had another step (the early return)
+and in unread files whose runner sits after a path or a key, and removes prose steps. Stages 1
+and 2 add kept-name steps where a word has parts no reader proves (globs, `$$X`, templates).
+Stage 3 adds caller steps after guarded definitions and removes the false ones after real
+redefinitions. Stage 4 removes steps where an edge now gives a value, and adds them where a site
+was wrongly Closed.
+
+The corpus run (`gate/corpus/run-tree.mts`, 6317 projects) at 61331af2 is the base. A new
+counter (`gate/corpus/count-steps.cjs`) prints, per stage, the steps added and removed by kind
+and, for `old-name-left`, by the line's rule (unaccounted after a runner, at a value start,
+in a data list, in a decoded string); every added step of the 433 recorded real projects
+(`fixture/`) is read, and a seeded sample of 30 of the others per rule. A rule that adds a step
+where the rename was provably right is fixed by a stronger proof (more known values), never by
+an exception for a name.
+
+#### Risks, and what would prove the design wrong
+
+- *Flood.* If the real projects gain steps where the rename was right, faster than readers can
+  give proofs, fail closed costs more than it saves. Measured as above; the design is wrong if
+  more than a few of the read real-project steps are false and no general proof removes them.
+- *Readers that hide openness.* `Known` is only as good as the value readers; one that returns a
+  text for a value it did not prove (an unread include read as empty) moves the fail-open point
+  inside it. Stage 1 makes `PartValue` return `WordKnowledge`, so a reader must say Open.
+- *Key-located steps.* A step that names a key (`scripts.gen`) covers its whole file in the
+  accounting, which keeps a smaller hole in JSON files; it closes when such steps carry spans.
+- *Linear time.* `reachOf` must not walk the tree per query: scope chains are built once per
+  text, and a query compares two chains. The growth gate gets cases for each stage.
+- *Proven wrong if* a real rename cannot be proven without a branch for one tool name, or the
+  accounting cannot give outcomes without parsing formats it does not own; either means the
+  questions are not separable as designed.
+
+**Alternatives rejected.** More deny-list rows (the cause of the findings); a rewrite of the
+parsers (they already give the parts and the AST the design needs); an allow-list of file kinds
+for the accounting (it would be the same deny-list turned around, and miss new tools); making
+every unread file a step (a flood of prose steps, which hides the real ones).
+
 ### Build or reuse
 
 Both parsers are written in the package (about 1,200 to 1,600 lines for the shell, about 1,500

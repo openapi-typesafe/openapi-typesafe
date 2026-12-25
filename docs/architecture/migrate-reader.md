@@ -774,6 +774,32 @@ without a word.
   (`find-predicates.ts`), and a function redefined later is not the generator for the calls
   after it (`function-redefinitions.ts`).
 
+### Fail closed (twenty-eighth review)
+
+The policy proves a rename instead of looking for reasons against it (ADR-048, "Fail closed"):
+
+- **Word knowledge.** A word of a command is `Known(text)` or `Open(reason, span)`, from its
+  lexed parts; anything not classified is Open. A rename needs every argv word Known and free
+  of old flags, and closed callers; otherwise it is a step with the reason.
+- **Dialects.** The expansion syntaxes of templates and CI tools are rows of one registry that
+  makes holes for the lexer and Open items for data lists.
+- **Control flow.** One query tells whether a definition always, maybe or never reaches a use.
+- **Readers and callers** are `Closed(list)` or `Open(reason)`; an unmodelled edge is Open.
+- **Accounting.** At the exit of the project plan every mention of the old generator gets one
+  outcome: a step, or safe with a named reason; any other mention gets `old-name-left`.
+
+The design is under review; no stage is built yet. Its modules, by stage (the exact types, the
+inventory of the about 115 modules that answer these questions today, the round 26 findings
+and the risks are in ADR-048, "Fail closed"):
+
+| Stage | New | Deleted or shrunk |
+|---|---|---|
+| 5 | `application/mention-accounting.ts` (`SafeReason`, `MentionOutcome`), `domain/prose-words.ts` | `application/left-old-names.ts`; the step branch of `unreadFilePlan` |
+| 1 | `domain/knowledge/word-knowledge.ts` (`WordKnowledge`, `OpenReason`, `PartValue`), `domain/shell-policy/proven-rename.ts` (`RenameProof`, `proveRename`) | the regex recogniser of `unknown-flag-words.ts`; `atomic-renames.ts`; the `isOpen`-style flags of `FileVariables` |
+| 2 | `domain/expansion-dialects.ts` (`EXPANSION_DIALECTS`) | the span recognisers of the matrix, workflow, GitLab, Compose and just expression modules; four variable regexes |
+| 3 | `domain/shell-flow/reach.ts` (`Reach`, `reachOf`); `guarded` and `background` scopes; `AndOrList.separator` | the every-path tests of `function-redefinitions.ts`, `variable-reach.ts`, `shell-state-changes.ts`, `sourced-programs.ts`; `Reading.isConditional` |
+| 4 | `domain/knowledge/closed-set.ts` (`ClosedSet`, `OpenEdge`) | `UNKNOWN_CALLERS`, the `sites.length === 0` branches, `CallerNode.isKnown`; per-module "unknown" read kinds |
+
 ## What stays
 
 These parts are sound, and the new design reuses them:
