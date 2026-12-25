@@ -776,29 +776,43 @@ without a word.
 
 ### Fail closed (twenty-eighth review)
 
-The policy proves a rename instead of looking for reasons against it (ADR-048, "Fail closed"):
+The policy proves a rename instead of looking for reasons against it (ADR-048, "Fail closed"; the
+design was revised after a review against the code):
 
-- **Word knowledge.** A word of a command is `Known(text)` or `Open(reason, span)`, from its
-  lexed parts; anything not classified is Open. A rename needs every argv word Known and free
-  of old flags, and closed callers; otherwise it is a step with the reason.
-- **Dialects.** The expansion syntaxes of templates and CI tools are rows of one registry that
-  makes holes for the lexer and Open items for data lists.
-- **Control flow.** One query tells whether a definition always, maybe or never reaches a use.
-- **Readers and callers** are `Closed(list)` or `Open(reason)`; an unmodelled edge is Open.
+- **The argv rule.** A word of the generator's argv is proven only as a known option, the value
+  of a known option, the spec, or a plain path or URL of safe characters; anything else is a
+  step. No expansion syntax is named, so `%F%`, `{% … %}`, `$[…]`, `@F@`, `__F__`, `{{ }}` and
+  `$$F` are steps without a row for each. An open word is the spec only when it gives one field
+  and no free word follows it.
+- **Word pieces.** A word is a list of pieces: text, a set of values (each split into fields), or
+  open with a reason. The one question is "can any field be an old flag?" (glued-flags.ts).
+- **The proof.** `command-renamed` carries a `RenameProof`: every old flag of the argv has its own
+  edit in the same atomic change, and the callers are Closed. Only proven-rename.ts can build it;
+  a source test forbids casts to it.
+- **Groups.** `application/linked-renames.ts` decides, for the project, the renames whose halves
+  are in different files (a script and its callers, a value and its readers): a group is a
+  connected component of a union-find over the links, renamed only when every member is proven.
+  A cycle is one group.
+- **Control flow.** No new engine and no new scope kind: a list ended by `&` is a subshell, the
+  function scope keeps its guard, and the three scope tests that treat an unnamed kind as an own
+  shell (variable-reach.ts, end-layers.ts, function-effects.ts) become exhaustive matches.
 - **Accounting.** At the exit of the project plan every mention of the old generator gets one
-  outcome: a step, or safe with a named reason; any other mention gets `old-name-left`.
+  outcome (a step or safe with a named reason), steps carry spans, and old flags left on calls
+  of a renamed script, target, recipe or image get a step.
 
-The design is under review; no stage is built yet. Its modules, by stage (the exact types, the
-inventory of the about 115 modules that answer these questions today, the round 26 findings
-and the risks are in ADR-048, "Fail closed"):
+Stages, one commit each (the types, the inventory of 176 modules, the acceptance cases and the
+risks are in ADR-048, "Fail closed"):
 
 | Stage | New | Deleted or shrunk |
 |---|---|---|
-| 5 | `application/mention-accounting.ts` (`SafeReason`, `MentionOutcome`), `domain/prose-words.ts` | `application/left-old-names.ts`; the step branch of `unreadFilePlan` |
-| 1 | `domain/knowledge/word-knowledge.ts` (`WordKnowledge`, `OpenReason`, `PartValue`), `domain/shell-policy/proven-rename.ts` (`RenameProof`, `proveRename`) | the regex recogniser of `unknown-flag-words.ts`; `atomic-renames.ts`; the `isOpen`-style flags of `FileVariables` |
-| 2 | `domain/expansion-dialects.ts` (`EXPANSION_DIALECTS`) | the span recognisers of the matrix, workflow, GitLab, Compose and just expression modules; four variable regexes |
-| 3 | `domain/shell-flow/reach.ts` (`Reach`, `reachOf`); `guarded` and `background` scopes; `AndOrList.separator` | the every-path tests of `function-redefinitions.ts`, `variable-reach.ts`, `shell-state-changes.ts`, `sourced-programs.ts`; `Reading.isConditional` |
-| 4 | `domain/knowledge/closed-set.ts` (`ClosedSet`, `OpenEdge`) | `UNKNOWN_CALLERS`, the `sites.length === 0` branches, `CallerNode.isKnown`; per-module "unknown" read kinds |
+| (a) | the real corpus (`corpora/real/` of the gate kit), its base at 61331af2, the lost-renames counter | nothing in `src/` |
+| (b) | `application/mention-accounting.ts` (`SafeReason`, `MentionOutcome`), `domain/prose-words.ts`; step spans; the call index; the long-flag rule | `application/left-old-names.ts`; the step branch of `unreadFilePlan`; `.txt` in `non-run-files.ts`; the own old-name step of `decide.ts` in data files |
+| (c) | `word-knowledge.ts` (`WordPiece`), `argv-roles.ts`, `proven-rename.ts` (`RenameProof`), `domain/closed-set.ts`, `application/linked-renames.ts` (callers), `GENERATOR_OPTIONS`, `test/no-proof-casts.test.ts` | the deny-list of `unknown-flag-words.ts`; `isBlocking` of `atomic-renames.ts`; the first-free-word spec rule; `UNKNOWN_CALLERS`; the per-file final decision of `planFile` |
+| (d) | `AndOrList.isBackground`; the guarded function scope; exhaustive scope tests | `isGuarded: false` in `functionReading`; the bare `parent.kind === "script"` test |
+| (e) | `ClosedSet` readers of values (exports, `MAKEFILES`, env files) as group links | the rename of a value with no reader found; the export rule of `held-program-blocks.ts` |
+
+The gate of each stage is the real corpus: zero lost automatic renames that were provably right,
+every other lost rename explained, every added step read.
 
 ## What stays
 
