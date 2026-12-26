@@ -24,6 +24,18 @@ export type VariableFlagStep =
       readonly variable: string;
       /** The old flags of the generator after the variable, or in a variable's value there. */
       readonly flags: readonly string[];
+      /** Where the variable's value was kept because of these flags (value-readers.ts). */
+      readonly keptAt?: string;
+    }
+  /**
+   * A program that gets a value naming the generator in its environment and that the tool does
+   * not read (`export G=openapi-typescript; node gen.js`): the value was kept at `keptAt`.
+   */
+  | {
+      readonly kind: "value-reader";
+      readonly location: string;
+      readonly variable: string;
+      readonly keptAt: string;
     }
   /** Words a caller passes on to the generator (`"$@"`, `$(1)`, an alias, a script): old flags. */
   | {

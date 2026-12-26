@@ -309,7 +309,7 @@ export function migrateDockerfile(
   const scripts = shellFormScripts(text, instructions);
   const embedded = embeddedFindings(text, reads, locate, { paths, copies: files.copies });
   const variables = dockerVariables(instructions, escapeMark);
-  const found = heldProgramBlocks(embedded, text, dockerProgramReading(scripts, variables));
+  const found = heldProgramBlocks(embedded, text, locate, dockerProgramReading(scripts, variables));
   // A shell script entrypoint gets the items of a CMD as arguments, and may pass their flags on.
   const all = [
     ...withoutItemSteps(found, items),

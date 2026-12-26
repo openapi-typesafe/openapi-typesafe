@@ -161,6 +161,8 @@ export type ManualStep =
       readonly blockerValue?: UnseenValue;
       /** A caller that passes old flags to the command's body, which kept the name with them. */
       readonly calledWith?: CallerFlags;
+      /** A program that gets the value in its environment, unread, so the value was kept. */
+      readonly readBy?: string;
       readonly searchPath?: "wrapper" | "open";
       /** Where a variable whose value the step keeps runs it after that PATH change. */
       readonly pathUse?: string;

@@ -31,6 +31,12 @@ export function callerRefusal(steps: readonly ManualStep[]): CallerFlags | undef
 export const withKeptAt = (step: ManualStep, keptAt: string): ManualStep =>
   step.kind === "caller-arguments" && step.flags.length > 0 ? { ...step, keptAt } : step;
 
+/**
+ * Why a body or value keeps its name: a caller or reader that passes old flags, or a reader the
+ * tool cannot see into (`readBy`, value-readers.ts).
+ */
+export type KeptReason = CallerFlags | { readonly readBy: string };
+
 /** The old flags that a kept body's renames would have changed. */
 const renamedFlags = (findings: readonly Finding[]): string[] => [
   ...new Set(
@@ -46,7 +52,7 @@ const renamedFlags = (findings: readonly Finding[]): string[] => [
  */
 export function keptFindings(
   findings: readonly Finding[],
-  refusal: CallerFlags,
+  refusal: KeptReason,
   blocker: WordSpan,
   text?: string,
 ): Finding[] {
@@ -63,7 +69,7 @@ export function keptFindings(
       kind: "old-name-in-command",
       location: change.location,
       word: text?.slice(edit.start, edit.end) ?? "",
-      calledWith: refusal,
+      ...("readBy" in refusal ? { readBy: refusal.readBy } : { calledWith: refusal }),
       ...(flags.length === 0 ? {} : { keptFlags: flags }),
     };
     const wordSpan = { start: edit.start, end: edit.end };
@@ -78,7 +84,7 @@ export function keptFindings(
 export function keptInSpans(
   findings: readonly Finding[],
   file: { readonly text: string; readonly spans: readonly Span[] },
-  refusal: CallerFlags,
+  refusal: KeptReason,
 ): Finding[] {
   const { text, spans } = file;
   const spanOf = (finding: Finding) =>

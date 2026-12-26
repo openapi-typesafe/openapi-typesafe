@@ -2467,6 +2467,13 @@ One commit each, in this order; each stage deletes the code it replaces in the s
 and every other lost rename explained in the stage's entry of this ADR; every added step read.
 The tests, fuzz, growth, mix and the 6317 corpus run as in round 25.
 
+*Status of the stages (2026-12-26).* All built, each in its own commit, with its as-built note
+below: (a) done (corpus and counters); (b) done; (c) done as (c1) the argv rule and the proof,
+(c2a) closed and open callers, (c2b) the groups of a body and its callers; (d) done; (e) done.
+Where the plan above named a module that was not built, the as-built note names what was: the
+groups live in `domain/linked-renames.ts`, and the value readers are read where the value is
+(`shell-policy/value-readers.ts`, `make-value-readers.ts`), not in the caller modules.
+
 *As built, stage (c1): the argv rule, the pieces and the proof.* `argv-roles.ts` reads the
 words as an allow-list over states (value next, boolean next, free words, open spec);
 `spelled-flags.ts` answers which old flags the known pieces spell; `proven-rename.ts` is the
@@ -2551,6 +2558,62 @@ calls are possible breaks, renamed with a step, as the acceptance table says
 step added or removed. The tests that expected a rename with a step at a caller that passes
 `-it` (four shell bodies, an alias, `$(call run,-it)`, a Compose `sh -c` entrypoint whose
 command passes `-it`, `npm run gen -- -it $X`) now expect the kept name: each was a mix.
+
+*As built, stage (e): the readers of a value.* A value that names the generator is renamed only
+together with every reader. Two readers refuse, each a proven or possible break of the value
+itself, so each keeps the value with a step at both ends:
+
+- a command that runs the variable and keeps old flags after it (the `variable-not-only-
+  generator` step with flags: `$C a.yaml -it` where C is written to `GITHUB_ENV` in another
+  step, `$(GEN) a.yaml -it` after an include whose order make's locale decides): the value's
+  `old-name-in-command` step names it (`calledWith`), and the reader's step names the value
+  (`keptAt`). Before, the value was renamed and the reader kept `-it`: the new generator got
+  the old flag;
+- a program that gets the value in its environment and that the tool does not read: an export
+  (`export`, `declare -x`, `typeset -x`, `set -a`), a set before or after the program
+  (`G=… bash child.sh`, `env G=…`, `cross-env G=…`), a line written to an environment file
+  (`GITHUB_ENV`; a GitLab dotenv value already gives its reader's step), and a later program
+  that is not a shell builtin, a safe program, or a command the policy read as the generator.
+  The value's step names it (`readBy`), and the program gets a `value-reader` step. For make,
+  an exported variable (`export N`, `.EXPORT_ALL_VARIABLES:`) and a recipe program the same
+  way; a sub-make is not one, since the tool reads the Makefile it runs with the call's values.
+
+*Why an open reader keeps and an open caller renames.* A caller passes words that may hold an
+old flag: the generator's name is still right, and the step says which words to check. A reader
+gets the very value the tool renames: renamed alone, the value breaks or mixes its unseen use
+(a `node` script that runs it with `-it`, a check of the old name). So an unseen reader is a
+refusal, an unseen caller is an `OpenEdge`.
+
+A value that sets another (`D=$C`, a written `D=$C`) links the two, so a reader of D holds C;
+the links go through `decideGroups`, so a cycle is one group (`gh-env-cycle`). A `.mk` file read
+on its own (no Makefile the tool reads includes it: another project's include, `MAKEFILES=…`,
+`make -f` from outside) keeps a renamed value that no line of it uses, with a step: its readers
+are all unseen (`mk26-makefiles-env`). `shell-policy/value-readers.ts` reads the shell readers
+for scripts, YAML files and Dockerfiles through `heldProgramBlocks`, which replaces its own
+export rule for package-script runs (`exportedToScripts`, `scriptRunSets`: deleted);
+`make-value-readers.ts` reads the make readers after `makeCallGroups`.
+
+Known limits, as steps: readers in another file are linked only through what the readers of
+that file see (a child script's `"$G"` is named by the value's step at the call, not by a step
+of its own); two cases of round 26 keep a conservative step: `fr26-sourced-redef` and
+`fr26-call-in-func-redefined` keep the generator's name with a caller step, though the call
+that passes `-it` reaches the other definition. Reading which definition a call reaches at run
+time is the call-frame analysis of `reach-call-frames.ts`, which reads functions of one text;
+a definition in a sourced file and a redefinition after the call's function was defined are not
+in its frames, so the tool keeps the name and says so (a lost rename with a step, never a mix).
+
+What stays of the old flags, and why: `caller-arguments.ts` builds the `ClosedSet` from its
+local `isOpen`; `function-callers.ts` reads the kinds of a `ClosedSet`; `isUncertain` of
+`word-pieces.ts` and `decide.ts` is a brace word whose expansion the tool cannot know, not a set;
+`isOpen` of `search-path.ts` is the `open` kind of a PATH change, and of `step-words.ts` a quote
+state; `isSetOutsideChain` of `make-chains.ts` is a make value from the command line or the
+environment, which gives the `outside-make-value` step; the `uncertain` lines of the make
+readers are lines make may read in another way (an `eval`, an include order). Each meets the
+contract (an edge or a step for every unseen part) in its own terms, so none was converted.
+
+Real corpus against stage (c2b): 0 failures, 0 lost renames, no step added or removed. The tests
+that expected a renamed value with a reader that kept old flags, or with an exported value and an
+unread program after it, now expect the kept value: each was a mix.
 
 #### Acceptance cases
 

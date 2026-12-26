@@ -28,13 +28,20 @@ describe("migrateCommandLines and appended commands", () => {
 
     const migrated = migrate(text);
 
-    expect(migrated.text).toBe(text.replace("openapi-typescript", "openapi-typesafe"));
+    expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([
+      {
+        kind: "old-name-in-command",
+        location: "gen.bash:1",
+        word: "openapi-typescript",
+        calledWith: { location: "gen.bash:2", flags: ["-it"] },
+      },
       {
         kind: "variable-not-only-generator",
         location: "gen.bash:2",
         variable: "$H",
         flags: ["-it"],
+        keptAt: "gen.bash:1",
       },
     ]);
   });

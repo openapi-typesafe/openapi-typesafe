@@ -17,6 +17,10 @@ const BLOCKED_NOTE =
 const CALLED_WITH_NOTE =
   "where the tool does not rename them, so the new generator would get an old flag: rename " +
   "the name here and the flags there together, with";
+const READ_BY_NOTE =
+  "runs a program that gets this value in its environment, and the tool cannot see how it uses " +
+  "it, so a value renamed alone could break or mix that use: migrate the value and its use " +
+  "together";
 const UNSEEN_FLAGS_NOTE = "may hold old flags that the tool cannot see";
 const UNSEEN_VALUE_NOTES: Readonly<Record<UnseenValue, string>> = {
   unknown: "",
@@ -57,11 +61,15 @@ export function oldNameNote(step: {
   blockedBy?: string;
   blockerValue?: UnseenValue;
   calledWith?: CallerFlags;
+  readBy?: string;
   searchPath?: SearchPathChange;
   pathUse?: string;
 }): string {
   if (step.calledWith !== undefined) {
     return `${calledWithNote(step.calledWith)}${keptFlagsNote(step)}`;
+  }
+  if (step.readBy !== undefined) {
+    return `was kept: ${step.readBy} ${READ_BY_NOTE}${keptFlagsNote(step)}`;
   }
   if (step.searchPath !== undefined) {
     return searchPathNote(step.searchPath, step.pathUse);

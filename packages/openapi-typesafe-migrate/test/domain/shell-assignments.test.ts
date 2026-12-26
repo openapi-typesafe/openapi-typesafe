@@ -85,13 +85,20 @@ describe("migrateCommandLines and shell variables", () => {
 
     const migrated = migrateCommandLines(text, "gen.sh");
 
-    expect(migrated.text).toBe(lines("GEN=openapi-typesafe", "GEN=prettier", `${GEN} a.yaml -it`));
+    expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([
+      {
+        kind: "old-name-in-command",
+        location: "gen.sh:1",
+        word: "openapi-typescript",
+        calledWith: { location: "gen.sh:3", flags: ["-it"] },
+      },
       {
         kind: "variable-not-only-generator",
         location: "gen.sh:3",
         variable: GEN,
         flags: ["-it"],
+        keptAt: "gen.sh:1",
       },
     ]);
   });
@@ -155,9 +162,21 @@ describe("migrateYamlCommands and shell variables", () => {
 
     const migrated = migrateYamlCommands(text, "ci.yml", stringsOf(text));
 
-    expect(migrated.text).toContain(`GEN=openapi-typesafe; ${GEN} a.yaml -it`);
+    expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([
-      expect.objectContaining({ kind: "variable-not-only-generator", variable: GEN }),
+      {
+        kind: "old-name-in-command",
+        location: "ci.yml:6",
+        word: "openapi-typescript",
+        calledWith: { location: "ci.yml:6", flags: ["-it"] },
+      },
+      {
+        kind: "variable-not-only-generator",
+        location: "ci.yml:6",
+        variable: GEN,
+        flags: ["-it"],
+        keptAt: "ci.yml:6",
+      },
     ]);
   });
 });

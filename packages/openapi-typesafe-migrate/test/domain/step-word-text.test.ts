@@ -149,10 +149,17 @@ describe("a name glued to a reference in evaluated text", () => {
 
     expect(migrated.manualSteps).toEqual([
       {
+        kind: "old-name-in-command",
+        location: "Makefile:1",
+        word: "openapi-typescript",
+        calledWith: { location: "Makefile:3", flags: ["-it"] },
+      },
+      {
         kind: "variable-not-only-generator",
         location: "Makefile:3",
         variable: "$$GEN",
         flags: ["-it"],
+        keptAt: "Makefile:1",
       },
     ]);
   });

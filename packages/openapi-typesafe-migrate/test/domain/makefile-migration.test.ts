@@ -33,13 +33,20 @@ describe("migrateMakefile", () => {
 
     const migrated = migrateMakefile(text, "Makefile");
 
-    expect(migrated.text).toBe(text.replace("G := openapi-typescript", "G := openapi-typesafe"));
+    expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([
+      {
+        kind: "old-name-in-command",
+        location: "Makefile:1",
+        word: "openapi-typescript",
+        calledWith: { location: "Makefile:8", flags: ["-it"] },
+      },
       {
         kind: "variable-not-only-generator",
         location: "Makefile:8",
         variable: g,
         flags: ["-it"],
+        keptAt: "Makefile:1",
       },
     ]);
   });
@@ -55,7 +62,7 @@ describe("migrateMakefile", () => {
     );
   });
 
-  it("migrateMakefile migrates a variable that holds the generator, and its uses", () => {
+  it("migrateMakefile migrates a variable that holds the generator, and keeps a held one", () => {
     const oat = reference("(", "OAT", ")");
     const gen = reference("{", "GEN", "}");
     const docker = reference("(", "DOCKER", ")");
@@ -77,8 +84,9 @@ describe("migrateMakefile", () => {
     expect(migrated.text).toBe(
       lines(
         "OAT := openapi-typesafe",
-        "export GEN ?= npx openapi-typesafe \\",
-        "  --redocly r.yaml",
+        // ${GEN} keeps -it, which the renamed value would get: the value keeps its old words.
+        "export GEN ?= npx openapi-typescript \\",
+        "  --redoc r.yaml",
         "DOCKER = docker",
         "gen:",
         `\t${oat} a.yaml --immutable`,
@@ -91,7 +99,7 @@ describe("migrateMakefile", () => {
     const locations = migrated.changes.map((change) =>
       "location" in change ? change.location : "",
     );
-    expect(locations).toEqual([1, 2, 3, 6, 10, 10].map((line) => `Makefile:${line}`));
+    expect(locations).toEqual([1, 6, 10, 10].map((line) => `Makefile:${line}`));
   });
 
   it("migrateMakefile follows variables set to the generator variable and target variables", () => {

@@ -1,12 +1,12 @@
-import type { Finding } from "../argument-findings.js";
+import type { Finding, Locate } from "../argument-findings.js";
 import { commandRoles } from "../command-roles.js";
-import { runsScriptsByName } from "../package-script-calls.js";
-import { shellAssignments } from "../shell-assignments.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
-import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { offsetsInSpan, spanCover } from "../source/span-cover.js";
 import { valueStep } from "./unrun-values.js";
+import { type PlacedShell, type ValueHold, valueHolds } from "./value-readers.js";
+
+export type { PlacedShell } from "./value-readers.js";
 
 /**
  * The renames of an invocation are atomic (proven-rename.ts) also where its program is a
@@ -14,33 +14,20 @@ import { valueStep } from "./unrun-values.js";
  * $FLAGS` renames the name where the value is set, far from the flags. Where a command that runs
  * the variable as its program has a word that blocks a rename (a variable of old flags), the
  * value keeps the old name too, with a step at it, so the generator never gets the old flags.
- * A set before a program that runs package scripts by name (`GEN=openapi-typescript npm run g`)
- * is held too: the script reads the value, and its own words (its flags) are migrated where it is
- * written, so a rename here would leave the two out of step. So is an exported value (`export
- * GEN=openapi-typescript; npm run g`): the script that the manager runs reads it. A held value
- * keeps every command that runs it as it is (round 20): the flags after `$GEN` are not renamed
- * in any of them, and the value's step names them.
+ * A value whose readers refuse is held the same way (value-readers.ts): a command that keeps old
+ * flags after it, or a program that gets it in its environment and that the tool does not read
+ * (`export GEN=openapi-typescript; npm run g`, `GEN=… bash child.sh`); the value's step names
+ * that reader, and the reader gets a step that names the value. A held value keeps every command
+ * that runs it as it is (round 20): the flags after `$GEN` are not renamed in any of them, and
+ * the value's step names them.
  */
 
 /** A program word that is one variable: `$GEN`, `${GEN}`, `"$GEN"`. */
 const VARIABLE_PROGRAM_RE = /^"?\$\{?([A-Za-z_]\w*)\}?"?$/;
-/** The builtins that export the names they are given (`declare -x`, `typeset -x`). */
-const EXPORT = "export";
-const DECLARERS: ReadonlySet<string> = new Set(["declare", "typeset", "local"]);
-const EXPORT_OPTION_RE = /^-[a-zA-Z]*x/;
-/** `set -a` and `set -o allexport` export every name set after them. */
-const ALL_EXPORT_RE = /^-[a-zA-Z]*a|^allexport$/;
-const NAME_RE = /^[A-Za-z_]\w*/;
 
 /** The variable a program word is as a whole (`$GEN`, `"${GEN}"`), if it is one. */
 export const programVariable = (raw: string): string | undefined =>
   VARIABLE_PROGRAM_RE.exec(raw)?.[1];
-
-/** A shell text of a file, and where each of its offsets is in the file. */
-export interface PlacedShell {
-  readonly text: string;
-  readonly fileOffset: (offset: number) => number;
-}
 
 /**
  * How a file is read for the rule: its shell texts, and the variable whose value holds an
@@ -65,70 +52,32 @@ function holderOf(finding: Finding, reading: ProgramReading): string | undefined
 const isBlocker = ({ blockerSpan, manualStep }: Finding): boolean =>
   blockerSpan !== undefined || manualStep?.kind === "flags-in-variable";
 
-/**
- * What holds a rename in a value back: the variables that run as the program of a command with a
- * blocking word, and the sets before a program that runs package scripts by name.
- */
+/** What holds a rename in a value back: the variables a command with a blocking word runs. */
 interface HeldValues {
   readonly names: Set<string>;
-  readonly scriptRunSets: Span[];
   /** The commands that run a variable as their program, by the variable's name. */
   readonly uses: Map<string, Span[]>;
-}
-
-/** The names a command exports (`export A=1 B`, `declare -x A`), or all for `set -a`. */
-function exportedNames(words: ShellCommand): string[] | "all" {
-  const at = commandRoles(words).program ?? 0;
-  const [program, ...rest] = words.slice(at).map(({ value }) => value);
-  if (program === "set" && rest.some((word) => ALL_EXPORT_RE.test(word))) {
-    return "all";
-  }
-  const isDeclared = DECLARERS.has(program ?? "") && rest.some((w) => EXPORT_OPTION_RE.test(w));
-  if (program !== EXPORT && !isDeclared) {
-    return [];
-  }
-  return rest.flatMap((word) => (word.startsWith("-") ? [] : (NAME_RE.exec(word) ?? [])));
-}
-
-/** The names a text's run of package scripts may read: those it exports, if it runs scripts. */
-function exportedToScripts(invocations: readonly { readonly words: ShellCommand }[]) {
-  const values = (words: ShellCommand) => words.map(({ value }) => value);
-  if (!invocations.some(({ words }) => runsScriptsByName(values(words)))) {
-    return [];
-  }
-  return invocations.flatMap(({ words }) => {
-    const names = exportedNames(words);
-    return names === "all" ? shellAssignments(words).map(({ name }) => name) : names;
-  });
 }
 
 /** The held values of one shell text (above); `isBlocked` says whether a span holds a blocker. */
 function addHeld(held: HeldValues, shell: PlacedShell, isBlocked: (span: Span) => boolean) {
   const { text, fileOffset } = shell;
-  const { invocations } = findInvocations(text);
-  for (const name of exportedToScripts(invocations)) {
-    held.names.add(name);
-  }
-  for (const { words } of invocations) {
-    const at = commandRoles(words).program;
-    const program = words[at ?? -1];
+  for (const { words } of findInvocations(text).invocations) {
+    const program = words[commandRoles(words).program ?? -1];
     const name = program && programVariable(program.raw);
+    if (!name) {
+      continue;
+    }
     const span = {
       start: fileOffset(words[0]?.start ?? 0),
       end: fileOffset(words.at(-1)?.end ?? 0),
     };
-    if (name) {
-      held.uses
-        .set(name, held.uses.get(name) ?? [])
-        .get(name)
-        ?.push(span);
-    }
-    if (name && isBlocked(span)) {
+    held.uses
+      .set(name, held.uses.get(name) ?? [])
+      .get(name)
+      ?.push(span);
+    if (isBlocked(span)) {
       held.names.add(name);
-    }
-    if (at !== undefined && runsScriptsByName(words.map(({ value }) => value))) {
-      const sets = words.slice(0, at);
-      held.scriptRunSets.push(...sets.map((set) => placedSpan(set, fileOffset)));
     }
   }
 }
@@ -136,7 +85,7 @@ function addHeld(held: HeldValues, shell: PlacedShell, isBlocked: (span: Span) =
 /** The held values of the shells (above). */
 function heldValues(findings: readonly Finding[], shells: readonly PlacedShell[]): HeldValues {
   const isBlocked = offsetsInSpan(findings.filter(isBlocker).map(({ offset }) => offset));
-  const held: HeldValues = { names: new Set(), scriptRunSets: [], uses: new Map() };
+  const held: HeldValues = { names: new Set(), uses: new Map() };
   for (const shell of shells) {
     addHeld(held, shell, isBlocked);
   }
@@ -148,22 +97,6 @@ function heldUseCovers(held: HeldValues): [string, (offset: number) => boolean][
   return [...held.names].map((name) => [name, spanCover(held.uses.get(name) ?? [])]);
 }
 
-const placedSpan = ({ start, end }: Span, fileOffset: (offset: number) => number): Span => ({
-  start: fileOffset(start),
-  end: fileOffset(end),
-});
-
-/** The held values, and whether a finding's edit is in a set before a script run. */
-interface HeldRuns extends HeldValues {
-  readonly isScriptRunSet: (finding: Finding) => boolean;
-}
-
-/** Whether a finding's edit is held back by the values of the shells. */
-function isHeld(finding: Finding, held: HeldRuns, reading: ProgramReading): boolean {
-  const name = holderOf(finding, reading);
-  return name !== undefined && (held.names.has(name) || held.isScriptRunSet(finding));
-}
-
 /**
  * The findings with the renames in the values of blocked program variables kept (above). The
  * file's own text is its one shell unless a reading is given (a Dockerfile's shell forms).
@@ -171,43 +104,67 @@ function isHeld(finding: Finding, held: HeldRuns, reading: ProgramReading): bool
 export function heldProgramBlocks(
   findings: readonly Finding[],
   text: string,
+  locate: Locate,
   reading: ProgramReading = { shells: [{ text, fileOffset: (offset) => offset }] },
 ): Finding[] {
-  if (!findings.some((finding) => holderOf(finding, reading) !== undefined)) {
+  const holder = (finding: Finding) => holderOf(finding, reading);
+  if (!findings.some((finding) => holder(finding) !== undefined)) {
     return [...findings];
   }
-  const values = heldValues(findings, reading.shells);
-  // A set before a script run holds its value: an edit at or after its start, before its end.
-  const inSet = spanCover(values.scriptRunSets.map(({ start, end }) => ({ start, end: end - 1 })));
-  const held = { ...values, isScriptRunSet: ({ edit }: Finding) => inSet(edit?.start ?? -1) };
-  const keptFlags = keptFlagsByName(findings, heldUseCovers(held), reading);
-  return findings.flatMap((finding): Finding[] => {
+  const held = heldValues(findings, reading.shells);
+  const holds = valueHolds({ findings, shells: reading.shells, locate, holderOf: holder });
+  for (const name of holds.keys()) {
+    held.names.add(name);
+  }
+  const keptFlags = keptFlagsByName(findings, heldUseCovers(held), holder);
+  const kept = findings.flatMap((finding): Finding[] => {
     const { change, edit } = finding;
-    if (edit === undefined || keptFlags.dropped.has(finding)) {
+    const name = holder(finding);
+    if (keptFlags.dropped.has(finding) || edit === undefined || name === undefined) {
       return keptFlags.dropped.has(finding) ? [] : [finding];
     }
-    if (!isHeld(finding, held, reading)) {
+    if (!held.names.has(name)) {
       return [finding];
     }
-    const flags = [...(keptFlags.byName.get(holderOf(finding, reading) ?? "") ?? [])];
-    return change?.kind === "command-renamed"
-      ? [withKeptFlags(valueStep(edit, change.location, text), flags)]
-      : [];
+    if (change?.kind !== "command-renamed") {
+      return [];
+    }
+    const flags = [...(keptFlags.byName.get(name) ?? [])];
+    const step = withKeptFlags(valueStep(edit, change.location, text), flags);
+    return [withHold(step, holds.get(name))];
   });
+  return withReaderEnds(kept, holds, valuePlaces(findings, holds, holder));
+}
+
+/** Where each held value was kept: the first rename of the generator in it. */
+function valuePlaces(
+  findings: readonly Finding[],
+  holds: ReadonlyMap<string, ValueHold>,
+  holder: (finding: Finding) => string | undefined,
+): Map<string, string> {
+  const places = new Map<string, string>();
+  for (const finding of findings) {
+    const name = holder(finding) ?? "";
+    const { change } = finding;
+    if (holds.has(name) && change?.kind === "command-renamed" && !places.has(name)) {
+      places.set(name, change.location);
+    }
+  }
+  return places;
 }
 
 /** The flag renames in the commands that run a held value, which are kept, by the value. */
 function keptFlagsByName(
   findings: readonly Finding[],
   covers: readonly [string, (offset: number) => boolean][],
-  reading: ProgramReading,
+  holder: (finding: Finding) => string | undefined,
 ) {
   const byName = new Map<string, Set<string>>();
   const dropped = new Set<Finding>();
   for (const finding of findings) {
     const { change, edit } = finding;
     const name = covers.find(([, covers]) => covers(edit?.start ?? -1))?.[0];
-    if (name !== undefined && change?.kind === "flag-renamed" && !holderOf(finding, reading)) {
+    if (name !== undefined && change?.kind === "flag-renamed" && !holder(finding)) {
       dropped.add(finding);
       byName
         .set(name, byName.get(name) ?? new Set())
@@ -226,3 +183,45 @@ function withKeptFlags(step: Finding, flags: readonly string[]): Finding {
   }
   return { ...step, manualStep: { ...manualStep, keptFlags: flags } };
 }
+
+/** A value step that names the reader that held it, if one did. */
+function withHold(step: Finding, hold: ValueHold | undefined): Finding {
+  const { manualStep } = step;
+  if (hold === undefined || manualStep?.kind !== "old-name-in-command") {
+    return step;
+  }
+  const named =
+    hold.kind === "reader-flags" ? { calledWith: hold.reader } : { readBy: hold.location };
+  return { ...step, manualStep: { ...manualStep, ...named } };
+}
+
+/**
+ * The findings with a step at the reader end of each held value: the reader that keeps old
+ * flags names where the value was kept, and an open reader gets a step of its own.
+ */
+function withReaderEnds(
+  findings: readonly Finding[],
+  holds: ReadonlyMap<string, ValueHold>,
+  keptAt: ReadonlyMap<string, string>,
+): Finding[] {
+  const byOffset = new Map([...holds].map(([name, hold]) => [hold.offset, { name, hold }]));
+  const ends = [...holds].flatMap(([variable, hold]): Finding[] =>
+    hold.kind === "open-reader"
+      ? [{ offset: hold.offset, manualStep: readerStep(hold.location, variable, keptAt) }]
+      : [],
+  );
+  return [
+    ...findings.map((finding) => {
+      const end = byOffset.get(finding.offset);
+      const { manualStep } = finding;
+      return end === undefined || manualStep?.kind !== "variable-not-only-generator"
+        ? finding
+        : { ...finding, manualStep: { ...manualStep, keptAt: keptAt.get(end.name) ?? "" } };
+    }),
+    ...ends,
+  ];
+}
+
+/** The step at an open reader of a held value. */
+const readerStep = (location: string, variable: string, keptAt: ReadonlyMap<string, string>) =>
+  ({ kind: "value-reader", location, variable, keptAt: keptAt.get(variable) ?? "" }) as const;

@@ -17,6 +17,9 @@ const CLOSERS: Readonly<Record<string, string>> = { "(": ")", "{": "}" };
 const ARGUMENT_SEPARATOR = ",";
 const DEFINE = "define";
 const END_DEFINE = "endef";
+const CONTINUATION = "\\";
+/** The prefix of a recipe line, which is shell text, not a make assignment. */
+const RECIPE_PREFIX = "\t";
 /** The assignment operators of make, longest first. */
 const ASSIGNMENTS = [":::=", "::=", ":=", "?=", "+=", "!=", "="];
 /** The words before a variable's name that keep its line an assignment. */
@@ -65,20 +68,29 @@ function assigns(line: string, name: string): boolean {
   return ASSIGNMENTS.some((operator) => after.startsWith(operator));
 }
 
-/** The spans of the lines that set the variable `name`: its assignments and `define` blocks. */
-function definitionSpans(text: string, name: string): Span[] {
+/**
+ * The spans of the lines that set the variable `name`: its assignments, with the lines a
+ * trailing backslash continues them on, and its `define` blocks.
+ */
+export function definitionSpans(text: string, name: string): Span[] {
   const spans: Span[] = [];
   let start = 0;
   let block: number | undefined;
+  let continued: { start: number; end: number } | undefined;
   for (const line of text.split("\n")) {
     const words = line.trim().split(BLANKS_RE);
-    if (block === undefined && words[0] === DEFINE && words[1] === name) {
+    if (continued !== undefined) {
+      continued.end = start + line.length;
+      continued = line.endsWith(CONTINUATION) ? continued : undefined;
+    } else if (block === undefined && words[0] === DEFINE && words[1] === name) {
       block = start;
     } else if (block !== undefined && words[0] === END_DEFINE) {
       spans.push({ start: block, end: start + line.length });
       block = undefined;
-    } else if (block === undefined && assigns(line, name)) {
-      spans.push({ start, end: start + line.length });
+    } else if (block === undefined && !line.startsWith(RECIPE_PREFIX) && assigns(line, name)) {
+      const span = { start, end: start + line.length };
+      spans.push(span);
+      continued = line.endsWith(CONTINUATION) ? span : undefined;
     }
     start += line.length + 1;
   }

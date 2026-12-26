@@ -201,7 +201,10 @@ describe.skipIf(MAKE === undefined)("migrateProject and a word of an eval value"
     const migrated = await migratedMakefile({ Makefile: text }, {});
 
     expect(run.stdout).toContain("sh -c '$GEN a.yaml -it'");
-    expect(migrated.steps).toEqual([expect.objectContaining({ variable: "$$GEN" })]);
+    expect(migrated.steps).toEqual([
+      expect.objectContaining({ kind: "old-name-in-command", location: "Makefile:1" }),
+      expect.objectContaining({ variable: "$$GEN", keptAt: "Makefile:1" }),
+    ]);
   });
 });
 

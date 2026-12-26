@@ -12,7 +12,8 @@ import { expandsName } from "./text-values.js";
  * (`SourceSite.isUsedBySourcers`), or the text exports all it sets (`set -a`). A value that no
  * such shell uses is data that a reader the tool does not see may take (`dotenv` in Node), so
  * its old name gets a step at the word, and a renamed flag in it needs none beside that step.
- * A set that a program gets (`export GEN=…`, `cross-env GEN=… node x.js`) is renamed as before.
+ * A set that a program gets (`export GEN=…`, `cross-env GEN=… node x.js`) is decided by its
+ * readers (value-readers.ts): renamed where every reader is one the tool reads, else kept.
  */
 
 /** A text that exports every variable it sets from there on. */

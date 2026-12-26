@@ -39,7 +39,25 @@ describe("migrateDockerfile and ENV and ARG values", () => {
       "RUN $GEN api.yaml -it",
     );
 
-    expect(migrate(text).text).toContain(`ENV GEN="${dollar("{GEN:-npx openapi-typesafe}")}"`);
+    const migrated = migrate(text);
+
+    // GEN may come from outside, so the run keeps -it, and the value keeps the old name.
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual([
+      {
+        kind: "old-name-in-command",
+        location: "Dockerfile:2",
+        word: "openapi-typescript",
+        calledWith: { location: "Dockerfile:3", flags: ["-it"] },
+      },
+      {
+        kind: "variable-not-only-generator",
+        location: "Dockerfile:3",
+        variable: "$GEN",
+        flags: ["-it"],
+        keptAt: "Dockerfile:2",
+      },
+    ]);
   });
 
   it("migrateDockerfile reads the values of a Dockerfile whose escape character is a backtick", () => {

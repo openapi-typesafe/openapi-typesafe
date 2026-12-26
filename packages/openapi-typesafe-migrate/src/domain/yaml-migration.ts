@@ -156,7 +156,7 @@ function sharedValueFindings(
   });
   const found = embeddedFindings(text, reads, locate, { paths: directories.paths, copies: [] });
   return textFindings(
-    heldProgramBlocks(found, text, { shells: writtenShells(values, text) }),
+    heldProgramBlocks(found, text, locate, { shells: writtenShells(values, text) }),
     text,
   );
 }

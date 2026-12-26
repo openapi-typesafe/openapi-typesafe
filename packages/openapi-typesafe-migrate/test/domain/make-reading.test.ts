@@ -22,6 +22,17 @@ const keptStep = (line: number, name = "GEN") => ({
   flags: ["-it"],
 });
 
+/** The steps when the value on `valueLine` keeps the old name for its reader on `line`. */
+const heldSteps = (valueLine: number, line: number, name = "GEN") => [
+  {
+    kind: "old-name-in-command",
+    location: `Makefile:${valueLine}`,
+    word: "openapi-typescript",
+    calledWith: { location: `Makefile:${line}`, flags: ["-it"] },
+  },
+  { ...keptStep(line, name), keptAt: `Makefile:${valueLine}` },
+];
+
 /** The project files a Makefile can include, by path. */
 const projectFiles = (files: Readonly<Record<string, string>>): CalledMakefiles => ({
   ...NO_CALLED_MAKEFILES,
@@ -78,7 +89,7 @@ describe("migrateMakefile and the lines make reads", () => {
     expect(migrated(text)).toMatchObject({ text: renamed(text), manualSteps: [] });
   });
 
-  it("migrateMakefile reports the flags after a variable that evaluated text may set", () => {
+  it("migrateMakefile keeps a value that evaluated text may set, whose reader keeps -it", () => {
     const text = lines(
       "GEN = grep",
       "define RULE",
@@ -93,8 +104,15 @@ describe("migrateMakefile and the lines make reads", () => {
 
     const result = migrated(text);
 
-    expect(result.text).toBe(text.replace("npx openapi-typescript", "npx openapi-typesafe"));
-    expect(result.manualSteps).toEqual([keptStep(9)]);
+    expect(result.text).toBe(text);
+    expect(result.manualSteps).toEqual([
+      expect.objectContaining({
+        kind: "old-name-in-command",
+        location: "Makefile:3",
+        calledWith: { location: "Makefile:9", flags: ["-it"] },
+      }),
+      { ...keptStep(9), keptAt: "Makefile:3" },
+    ]);
   });
 
   it("migrateMakefile renames the command in the text of an eval call", () => {
@@ -133,8 +151,8 @@ describe("migrateMakefile and the lines make reads", () => {
 
     const result = migrated(text);
 
-    expect(result.text).toBe(text.replace("npx openapi-typescript", "npx openapi-typesafe"));
-    expect(result.manualSteps).toEqual([keptStep(rules.length + 2)]);
+    expect(result.text).toBe(text);
+    expect(result.manualSteps).toEqual(heldSteps(1, rules.length + 2));
   });
 
   it("migrateMakefile reports the flags when a target written with a reference may set the generator", () => {
@@ -164,8 +182,8 @@ describe("migrateMakefile and the lines make reads", () => {
 
     const result = migrated(text);
 
-    expect(result.text).toBe(text.replace("npx openapi-typescript", "npx openapi-typesafe"));
-    expect(result.manualSteps).toEqual([keptStep(6)]);
+    expect(result.text).toBe(text);
+    expect(result.manualSteps).toEqual(heldSteps(1, 6));
   });
 
   it("migrateMakefile renames the flags when every tab-started branch sets the generator", () => {
@@ -197,8 +215,8 @@ describe("migrateMakefile and make's reading, more shapes", () => {
 
     const result = migrated(text);
 
-    expect(result.text).toBe(text.replace("npx openapi-typescript", "npx openapi-typesafe"));
-    expect(result.manualSteps).toEqual([keptStep(3)]);
+    expect(result.text).toBe(text);
+    expect(result.manualSteps).toEqual(heldSteps(1, 3));
   });
 
   it("migrateMakefile reports the text that evaluated text appends for some targets", () => {
@@ -214,8 +232,8 @@ describe("migrateMakefile and make's reading, more shapes", () => {
 
     const result = migrated(text);
 
-    expect(result.text).toBe(text.replace("npx openapi-typescript", "npx openapi-typesafe"));
-    expect(result.manualSteps).toEqual([keptStep(3)]);
+    expect(result.text).toBe(text);
+    expect(result.manualSteps).toEqual(heldSteps(1, 3));
   });
 
   it("migrateMakefile reports the flags when evaluated text may set a value for some targets", () => {
@@ -233,8 +251,8 @@ describe("migrateMakefile and make's reading, more shapes", () => {
 
     const result = migrated(text);
 
-    expect(result.text).toBe(text.replace("npx openapi-typescript", "npx openapi-typesafe"));
-    expect(result.manualSteps).toEqual([keptStep(9)]);
+    expect(result.text).toBe(text);
+    expect(result.manualSteps).toEqual(heldSteps(1, 9));
   });
 
   it("migrateMakefile renames the command of an eval call inside another function", () => {
@@ -280,8 +298,8 @@ describe("migrateMakefile and included files", () => {
   it("migrateMakefile reports the flags after an include of a file it cannot read", () => {
     const result = migrated(main);
 
-    expect(result.text).toBe(main.replace("npx openapi-typescript", "npx openapi-typesafe"));
-    expect(result.manualSteps).toEqual([keptStep(4)]);
+    expect(result.text).toBe(main);
+    expect(result.manualSteps).toEqual(heldSteps(1, 4));
   });
 
   it.each([
@@ -293,7 +311,7 @@ describe("migrateMakefile and included files", () => {
     const text = main.replace("include tools.mk", include);
     const files = { "tools.mk": lines("X = 1"), "$(TOOLS)": lines("GEN = grep") };
 
-    expect(migrated(text, projectFiles(files)).manualSteps).toEqual([keptStep(4)]);
+    expect(migrated(text, projectFiles(files)).manualSteps).toEqual(heldSteps(1, 4));
   });
 
   it("migrateMakefile reads a tab-started line after an include as make's", () => {
@@ -307,7 +325,8 @@ describe("migrateMakefile and included files", () => {
   });
 
   // mk/a.mk and mk/b.mk include each other: make reads them until it crashes, so the GEN that
-  // b.mk sets is uncertain (ADR-048 item 6), and the flags after $(GEN) are a step.
+  // b.mk sets is uncertain (ADR-048 item 6): the flags after $(GEN) are a step, and the value
+  // keeps the old name.
   it("migrateMakefile reads nested includes from the folder of the Makefile, a cycle uncertain", () => {
     const called = projectFiles({
       "mk/a.mk": lines("include mk/b.mk"),
@@ -317,8 +336,8 @@ describe("migrateMakefile and included files", () => {
 
     const result = migrated(text, called);
 
-    expect(result.text).toBe(text.replace("npx openapi-typescript", "npx openapi-typesafe"));
-    expect(result.manualSteps.map((step) => step.kind)).toEqual(["variable-not-only-generator"]);
+    expect(result.text).toBe(text);
+    expect(result.manualSteps).toEqual(heldSteps(1, 4));
   });
 
   it("migrateMakefile leaves the text of an included file to that file's own migration", () => {

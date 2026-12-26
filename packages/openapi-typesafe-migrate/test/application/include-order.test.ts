@@ -9,9 +9,11 @@ import { KEPT_STEP, lines, migrated, use } from "../support/makefile-projects.js
 
 const GEN_RECIPE = lines("gen:", `\t${use("GEN")} a.yaml -it`);
 const MAKEFILE = lines("GEN := npx openapi-typescript", "include mk/*.mk") + GEN_RECIPE;
-/** The package renamed where it is set; the flags too when the recipe surely runs it. */
-const NAME_RENAMED = MAKEFILE.replace("openapi-typescript", "openapi-typesafe");
-const RENAMED = NAME_RENAMED.replace("-it", "--immutable");
+/** The package and the flags renamed, when the recipe surely runs the generator. */
+const RENAMED = MAKEFILE.replace("openapi-typescript", "openapi-typesafe").replace(
+  "-it",
+  "--immutable",
+);
 
 describe("migrateProject and the files of a wildcard whose order depends on make's locale", () => {
   it.each([
@@ -49,13 +51,14 @@ describe("migrateProject and the files of a wildcard whose order depends on make
       lines("DEV := 1"),
     ],
     ["export a name and set it", lines("export GEN"), lines("GEN := grep")],
-  ])("migrateProject keeps the flags after files that %s", async (_, docker, dockerDev) => {
-    const project = { Makefile: MAKEFILE, "mk/docker.mk": docker, "mk/docker-dev.mk": dockerDev };
+  ])("migrateProject keeps the name and the flags after files that %s", async (_, docker, dev) => {
+    const project = { Makefile: MAKEFILE, "mk/docker.mk": docker, "mk/docker-dev.mk": dev };
 
     const result = await migrated(project);
 
-    expect(result.files.get("Makefile")).toBe(NAME_RENAMED);
-    expect(result.stepsOf("Makefile")).toContain(KEPT_STEP);
+    // The recipe may run another program, so it keeps -it, and GEN keeps the old name.
+    expect(result.files.get("Makefile")).toBe(MAKEFILE);
+    expect(result.stepsOf("Makefile")).toEqual(["old-name-in-command", KEPT_STEP]);
   });
 
   it("migrateProject keeps the flags after a file that includes one setting a name", async () => {

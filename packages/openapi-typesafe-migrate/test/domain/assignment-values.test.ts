@@ -149,21 +149,37 @@ describe("migrateCommandLines and values of several parts", () => {
 });
 
 describe("migrateCommandLines and assignments passed to a program", () => {
-  it("migrateCommand renames a command line that cross-env passes as a variable", () => {
+  // node reads GEN, and the tool does not read node's code, so the value keeps its name.
+  it("migrateCommand keeps a command line that cross-env passes to node", () => {
     const script = `cross-env GEN="npx openapi-typescript -it" node gen.js`;
 
-    expect(migrateCommand(script, "scripts.gen").text).toBe(
-      `cross-env GEN="npx openapi-typesafe --immutable" node gen.js`,
-    );
+    const migrated = migrateCommand(script, "scripts.gen");
+
+    expect(migrated.text).toBe(script);
+    expect(migrated.manualSteps).toEqual([
+      { kind: "value-reader", location: "scripts.gen", variable: "GEN", keptAt: "scripts.gen" },
+      {
+        kind: "old-name-in-command",
+        location: "scripts.gen",
+        word: "openapi-typescript",
+        readBy: "scripts.gen",
+      },
+    ]);
   });
 
-  it("migrateCommandLines renames a command line that env passes, and no shell variable", () => {
+  it("migrateCommandLines keeps a command line that env passes to make, and no shell variable", () => {
     const text = lines(`env GEN="npx openapi-typescript -it" make`, `${shell("GEN")} a.yaml -it`);
 
     const migrated = migrateCommandLines(text, "gen.sh");
 
-    expect(migrated.text).toContain(`env GEN="npx openapi-typesafe --immutable" make`);
-    expect(migrated.text).toContain(`${shell("GEN")} a.yaml -it`);
+    // make reads GEN where the tool does not see it, and the shell's own $GEN is another value.
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toContainEqual(
+      expect.objectContaining({ kind: "value-reader", location: "gen.sh:1", variable: "GEN" }),
+    );
+    expect(migrated.manualSteps).toContainEqual(
+      expect.objectContaining({ kind: "old-name-in-command", readBy: "gen.sh:1" }),
+    );
   });
 
   it("migrateMakefile renames a command line passed to a sub-make", () => {

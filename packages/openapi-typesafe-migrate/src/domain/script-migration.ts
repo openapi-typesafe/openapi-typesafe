@@ -39,7 +39,7 @@ function migrateScriptText(text: string, locate: Locate, run: ScriptRun): Comman
   const isBraceShell = run.isBraceShell !== false;
   const context = { isWindowsShell: run.isWindowsShell, isBraceShell, ...sourced };
   const own = scriptStepFindings(text, locate, context);
-  const found = heldProgramBlocks(unrunValueFindings(own, text, run.sourced), text);
+  const found = heldProgramBlocks(unrunValueFindings(own, text, run.sourced), text, locate);
   const held = heldPathFindings(found, text);
   const isUsed = (name: string) => run.sourced?.isUsedBySourcers?.(name) === true;
   const read = run.isDotenv === true ? dotenvFindings(held, text, locate, isUsed) : held;

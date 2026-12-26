@@ -152,8 +152,21 @@ describe("migrateCommandLines and parameter expansions", () => {
       dollar("@OAT a.yaml -it"),
     );
 
+    // OTHER may hold another program, so $OAT keeps -it, and GEN keeps the old name.
     expect(migrateCommandLines(text, "gen.sh").manualSteps).toEqual([
-      expect.objectContaining({ kind: "variable-not-only-generator", location: "gen.sh:3" }),
+      {
+        kind: "old-name-in-command",
+        location: "gen.sh:1",
+        word: "openapi-typescript",
+        calledWith: { location: "gen.sh:3", flags: ["-it"] },
+      },
+      {
+        kind: "variable-not-only-generator",
+        location: "gen.sh:3",
+        variable: "$OAT",
+        flags: ["-it"],
+        keptAt: "gen.sh:1",
+      },
     ]);
   });
 });

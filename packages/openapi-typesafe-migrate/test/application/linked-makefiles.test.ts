@@ -210,7 +210,9 @@ describe("migrateProject and Makefiles linked by include", () => {
       "tools.mk": GEN_TOOL,
     });
 
-    expect(files.get("tools.mk")).toBe(lines("GEN := npx openapi-typesafe"));
+    // Read alone, tools.mk has no line that uses GEN, so it keeps the value as written.
+    expect(files.get("tools.mk")).toBe(GEN_TOOL);
+    expect(stepsOf(result)).toContainEqual(["tools.mk", "old-name-in-command"]);
     expect(stepsOf(result)).toContainEqual(["Makefile", "variable-not-only-generator"]);
   });
 });

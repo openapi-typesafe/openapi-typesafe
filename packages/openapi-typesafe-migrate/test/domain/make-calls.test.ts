@@ -44,6 +44,17 @@ const keptStep = (line: number, name: string, flags: string[] = ["-it"]) => ({
   flags,
 });
 
+/** The steps when the value on `valueLine` keeps the old name for the sub-make on `line`. */
+const heldSteps = (valueLine: number, line: number) => [
+  {
+    kind: "old-name-in-command",
+    location: `sub/Makefile:${valueLine}`,
+    word: "openapi-typescript",
+    calledWith: { location: `sub/Makefile:${line}`, flags: ["-it"] },
+  },
+  { ...keptStep(line, "GEN"), keptAt: `sub/Makefile:${valueLine}` },
+];
+
 /** A Makefile in `sub/` that exports `GEN` as the generator and runs `recipe`. */
 const exporting = (recipe: string): string =>
   lines("export GEN := npx openapi-typescript", "all:", `\t${recipe}`);
@@ -79,20 +90,17 @@ describe("migrateMakefile and the command lines of sub-makes", () => {
   });
 
   it.each([
-    [exporting(`${use("MAKE")} -C ../missing GEN+=-it`), keptStep(3, "GEN")],
-    [exporting(`${use("MAKE")} -C ${use("DIR")} GEN+=-it`), keptStep(3, "GEN")],
-    [exporting(`${use("MAKE")} -C /api GEN+=-it`), keptStep(3, "GEN")],
-    [exporting(`${use("MAKE")} -f ../gen.mk -f ../none.mk GEN+=-it`), keptStep(3, "GEN")],
-    [
-      lines("GEN := npx openapi-typescript", "all:", "\tmake -C ../api GEN+=-it"),
-      keptStep(3, "GEN"),
-    ],
+    [exporting(`${use("MAKE")} -C ../missing GEN+=-it`), heldSteps(1, 3)],
+    [exporting(`${use("MAKE")} -C ${use("DIR")} GEN+=-it`), heldSteps(1, 3)],
+    [exporting(`${use("MAKE")} -C /api GEN+=-it`), heldSteps(1, 3)],
+    [exporting(`${use("MAKE")} -f ../gen.mk -f ../none.mk GEN+=-it`), heldSteps(1, 3)],
+    [lines("GEN := npx openapi-typescript", "all:", "\tmake -C ../api GEN+=-it"), heldSteps(1, 3)],
     [
       lines("unexport GEN", "all:", "\tmake -C ../api GEN+=--redoc"),
-      keptStep(3, "GEN", ["--redoc"]),
+      [keptStep(3, "GEN", ["--redoc"])],
     ],
-  ])("migrateMakefile reports text appended to a value it cannot follow", (text, step) => {
-    expect(migrated(text)).toMatchObject({ manualSteps: [step] });
+  ])("migrateMakefile reports text appended to a value it cannot follow", (text, steps) => {
+    expect(migrated(text)).toMatchObject({ manualSteps: steps });
   });
 
   it.each([
@@ -116,9 +124,9 @@ describe("migrateMakefile and the command lines of sub-makes", () => {
       "\tmake GEN+=-it",
     );
 
-    expect(migrated(text, calledFiles({ "sub/Makefile": [] })).manualSteps).toEqual([
-      keptStep(4, "GEN"),
-    ]);
+    expect(migrated(text, calledFiles({ "sub/Makefile": [] })).manualSteps).toEqual(
+      heldSteps(1, 4),
+    );
   });
 
   it("migrateMakefile keeps text appended to an exported value of another program", () => {

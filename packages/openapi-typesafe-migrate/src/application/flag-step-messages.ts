@@ -16,6 +16,11 @@ const CALLER_ARGUMENTS_NOTE =
   "or an image's entrypoint passes them on), so the tool did not rename them: where the caller " +
   "writes them, rename";
 const KEPT_AT_NOTE = "so the tool kept the generator's name with them at";
+const VALUE_KEPT_AT_NOTE = "so the tool kept the name in its value at";
+/** A program that gets a kept value in its environment (ADR-048, stage e). */
+const VALUE_READER_NOTE =
+  "in its environment, which names openapi-typescript, and the tool cannot see how this program " +
+  "uses it, so it kept the value: migrate the value and this use together, at";
 /** A run of an image whose entrypoint gives its words to the generator (twenty-fourth review). */
 const IMAGE_RUN_NOTE =
   "passes these args to the generator through the image's entrypoint; the tool keeps a run's " +
@@ -69,6 +74,7 @@ type FlagStep = VariableFlagStep | Extract<ManualStep, { kind: "split-flag" | "o
 const FLAG_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "flags-in-variable",
   "variable-not-only-generator",
+  "value-reader",
   "caller-arguments",
   "outside-make-value",
   "build-argument",
@@ -118,9 +124,18 @@ function variableFlagsMessage(step: VariableFlagStep): string {
     const names = step.names.length === 0 ? ANY_NAMES : step.names.join(", ");
     return `${step.location}: sets ${names} of ${step.makefile} ${OUTSIDE_MAKE_VALUE_NOTE}`;
   }
+  if (step.kind === "value-reader") {
+    return `${step.location}: gets ${step.variable} ${VALUE_READER_NOTE} ${step.keptAt}`;
+  }
   const note = step.kind === "flags-in-variable" ? FLAGS_IN_VARIABLE_NOTE : NOT_ONLY_GENERATOR_NOTE;
-  return `${step.location}: ${step.variable} ${note} ${flagRenames(step.flags)}`;
+  const kept = step.kind === "flags-in-variable" ? undefined : step.keptAt;
+  const flags = flagRenames(step.flags);
+  return `${step.location}: ${step.variable} ${note} ${flags}${valueKeptNote(kept)}`;
 }
+
+/** Where the value that a command with kept flags runs was kept, so both change together. */
+const valueKeptNote = (keptAt: string | undefined): string =>
+  keptAt === undefined ? "" : ` (${VALUE_KEPT_AT_NOTE} ${keptAt}: rename both together)`;
 
 /** A step about old flags the tool kept: in a variable, or split by quotes. */
 export function flagStepMessage(step: FlagStep): string {

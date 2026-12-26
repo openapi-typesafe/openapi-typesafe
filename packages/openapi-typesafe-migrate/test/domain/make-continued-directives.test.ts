@@ -101,6 +101,7 @@ describe("migrateMakefile and continued directives", () => {
     const text = lines("GEN := docker", `ifdef${CONTINUED}CI`, GEN_TOOL, "endif") + RECIPE;
 
     expect(migrated(text).manualSteps.map(({ kind }) => kind)).toEqual([
+      "old-name-in-command",
       "variable-not-only-generator",
     ]);
   });

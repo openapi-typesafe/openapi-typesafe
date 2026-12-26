@@ -26,6 +26,7 @@ import { uncertainFindings } from "./make-scripts/uncertain-scripts.js";
 import type { SourceRead } from "./make-source-reads.js";
 import { oldNameCalls, type UnreadCall, unreadCallFindings } from "./make-unread-calls.js";
 import { useReadings } from "./make-use-words.js";
+import { fragmentValueSteps, makeValueGroups } from "./make-value-readers.js";
 import { makeValues, replacesCommandLine } from "./make-values.js";
 import {
   assignmentReadings,
@@ -306,12 +307,14 @@ export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFin
   const unpasted = joined.unpasted.filter(({ offset }) => joined.source.readAt(offset) === id);
   const own = readFindings(joined, id, locate).filter(isHere);
   const isRead = (offset: number) => (joined.source.readAt(offset) ?? id) === id;
+  const read = { text, locate, isHere: isRead };
+  const grouped = makeValueGroups(
+    makeCallGroups(deepPasteFindings(own, unpasted, { text, locate }), read),
+    read,
+  );
+  const isAlone = id === joined.source.own.id && joined.source.readIds.length === 1;
   const findings = [
-    ...makeCallGroups(deepPasteFindings(own, unpasted, { text, locate }), {
-      text,
-      locate,
-      isHere: isRead,
-    }),
+    ...(isAlone ? fragmentValueSteps(grouped, { ...read, path: place.file }) : grouped),
     // The cross reads name each finding by its file and line already (make-cross-reads.ts).
     ...(cross.byRead.get(id) ?? []),
     ...(id === joined.source.own.id ? cross.unlisted : []),

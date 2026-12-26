@@ -17,6 +17,17 @@ const keptStep = (location: string, variable: string, flags: string[]) => ({
   flags,
 });
 
+/** The steps when the value at `valueAt` keeps the old name for its reader at `readerAt`. */
+const heldSteps = (valueAt: string, readerAt: string, variable: string) => [
+  {
+    kind: "old-name-in-command",
+    location: valueAt,
+    word: "openapi-typescript",
+    calledWith: { location: readerAt, flags: ["-it"] },
+  },
+  { ...keptStep(readerAt, variable, ["-it"]), keptAt: valueAt },
+];
+
 describe("migrateMakefile and appended values", () => {
   it("migrateMakefile renames old flags appended to a variable that runs the generator", () => {
     const text = lines(
@@ -60,8 +71,8 @@ describe("migrateMakefile and appended values", () => {
 
     const migrated = migrateMakefile(text, "Makefile");
 
-    expect(migrated.text).toContain("GEN += -it");
-    expect(migrated.manualSteps).toEqual([keptStep("Makefile:5", make("GEN"), ["-it"])]);
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual(heldSteps("Makefile:1", "Makefile:5", make("GEN")));
   });
 
   it("migrateMakefile keeps flags appended to a value that a later line sets to another tool", () => {
@@ -88,15 +99,14 @@ describe("migrateMakefile and appended values", () => {
     expect(migrated.manualSteps).toEqual([keptStep("Makefile:1", make("GEN"), ["-it"])]);
   });
 
-  it("migrateMakefile migrates a generator command appended to a value from outside", () => {
+  it("migrateMakefile keeps a generator command appended to a value from outside", () => {
     const text = lines("GEN += npx openapi-typescript -it", "a:", `\t${make("GEN")} a.yaml -it`);
 
     const migrated = migrateMakefile(text, "Makefile");
 
-    expect(migrated.text).toBe(
-      lines("GEN += npx openapi-typesafe --immutable", "a:", `\t${make("GEN")} a.yaml -it`),
-    );
-    expect(migrated.manualSteps).toEqual([keptStep("Makefile:3", make("GEN"), ["-it"])]);
+    expect(migrated.text).toBe(text);
+    const [valueStep, readerStep] = heldSteps("Makefile:1", "Makefile:3", make("GEN"));
+    expect(migrated.manualSteps).toEqual([{ ...valueStep, keptFlags: ["-it"] }, readerStep]);
   });
 
   it("migrateMakefile keeps flags appended to a variable that runs another program", () => {
@@ -135,15 +145,13 @@ describe("migrateCommandLines and appended shell values", () => {
     expect(migrated.manualSteps).toEqual([keptStep("gen.bash:1", shell("G"), ["-it"])]);
   });
 
-  it("migrateCommandLines migrates a generator command appended to an outside value", () => {
+  it("migrateCommandLines keeps a generator command appended to an outside value", () => {
     const text = lines('G+="npx openapi-typescript -it"', `${shell("G")} c.yaml -it`);
 
     const migrated = migrateCommandLines(text, "gen.bash");
 
-    expect(migrated.text).toBe(
-      lines('G+="npx openapi-typesafe --immutable"', `${shell("G")} c.yaml -it`),
-    );
-    expect(migrated.manualSteps).toEqual([keptStep("gen.bash:2", shell("G"), ["-it"])]);
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual(heldSteps("gen.bash:1", "gen.bash:2", shell("G")));
   });
 
   it("migrateCommandLines renames flags in an appended value of several parts", () => {
