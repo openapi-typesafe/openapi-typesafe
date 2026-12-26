@@ -1,7 +1,7 @@
 import type { Span } from "./span.js";
 
 /** The index of the last of the sorted numbers that is at most `offset`, or 0. */
-function lastAtMost(sorted: readonly number[], offset: number): number {
+export function lastAtMost(sorted: readonly number[], offset: number): number {
   let low = 0;
   let high = sorted.length - 1;
   while (low < high) {

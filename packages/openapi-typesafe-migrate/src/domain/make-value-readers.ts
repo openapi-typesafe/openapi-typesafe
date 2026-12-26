@@ -1,6 +1,8 @@
 import type { Finding } from "./argument-findings.js";
 import { type KeptReason, keptInSpans } from "./linked-renames.js";
-import { type CallRead, definitionSpans } from "./make-call-groups.js";
+import type { CallRead } from "./make-call-groups.js";
+import type { MakeTextIndex } from "./make-text-index.js";
+import { assignedName, type PlacedLine } from "./make-text-lines.js";
 import type { ManualStep } from "./migration-findings.js";
 import { isEnvironmentReader, runCommands } from "./shell-policy/value-readers.js";
 import type { Span } from "./source/span.js";
@@ -25,13 +27,8 @@ import type { Span } from "./source/span.js";
 
 /** A variable that a step names (`$$N`, `$${N}`, `$(N)`), as its name. */
 const STEP_VARIABLE_RE = /^"?\$+[{(]?([A-Za-z_][\w.-]*)[})]?"?$/;
-const ASSIGNED_NAME_RE = /^([A-Za-z_][\w.-]*)[ \t]*[:?+!]*=/;
-const ASSIGNMENT_PREFIXES: ReadonlySet<string> = new Set(["override", "export"]);
-const EXPORT_WORD = "export";
-const EXPORT_ALL = ".EXPORT_ALL_VARIABLES:";
 const RECIPE_PREFIX = "\t";
 const RECIPE_FLAGS_RE = /^[@+-]*/;
-const BLANKS_RE = /\s+/;
 const CONTINUATION = "\\";
 /** A make reference to one variable, `$(NAME)`, not an escaped `$$(…)` of the shell. */
 const MAKE_REFERENCE_RE = /(?<!\$)\$\(([A-Za-z_][\w.-]*)\)/g;
@@ -43,45 +40,24 @@ const SUB_MAKES: ReadonlySet<string> = new Set(["make", "gmake"]);
 /** The names make runs a Makefile by in its folder (GNU make 3.3); any other is a fragment. */
 const RUN_NAMES: ReadonlySet<string> = new Set(["GNUmakefile", "makefile", "Makefile"]);
 
-/** A line of the text and where it starts. */
-interface PlacedLine {
-  readonly text: string;
-  readonly start: number;
-}
-
-/** The lines of a text with their starts. */
-function placedLines(text: string): PlacedLine[] {
-  let start = 0;
-  return text.split("\n").map((line) => {
-    const placed = { text: line, start };
-    start += line.length + 1;
-    return placed;
-  });
-}
-
-/** The variable a line assigns (`N = …`, `override export N := …`), if it assigns one. */
-function assignedName(line: string): string | undefined {
-  const words = line.trimStart().split(BLANKS_RE);
-  const at = words.findIndex((word) => !ASSIGNMENT_PREFIXES.has(word));
-  return ASSIGNED_NAME_RE.exec(words.slice(Math.max(at, 0)).join(" "))?.[1];
-}
-
-/** The variables whose assignments hold a rename of the generator, with their spans. */
-function renamedValues(findings: readonly Finding[], lines: readonly PlacedLine[], text: string) {
-  const renames = findings.flatMap(({ change, offset }) =>
-    change?.kind === "command-renamed" ? [offset] : [],
+/**
+ * The variables whose assignments hold a rename of the generator, with their spans. Only the
+ * lines of the renames are read, by the text's index, so a read costs its own findings.
+ */
+function renamedValues(findings: readonly Finding[], index: MakeTextIndex) {
+  const { lines } = index;
+  const renamedLines = new Set(
+    findings.flatMap(({ change, offset }) =>
+      change?.kind === "command-renamed" ? [index.lineAt(offset)] : [],
+    ),
   );
-  const values = new Map<string, Span[]>();
-  for (const [index, line] of lines.entries()) {
-    const end = line.start + line.text.length;
-    if (!renames.some((offset) => line.start <= offset && offset < end)) {
-      continue;
-    }
+  const values = new Map<string, readonly Span[]>();
+  for (const at of [...renamedLines].sort((left, right) => left - right)) {
     // A recipe line is shell text: its `G=…` sets a variable of the shell, not of make.
-    const head = lines[headOf(lines, index)]?.text ?? RECIPE_PREFIX;
+    const head = lines[headOf(lines, at)]?.text ?? RECIPE_PREFIX;
     const name = head.startsWith(RECIPE_PREFIX) ? undefined : assignedName(head);
     if (name !== undefined && !values.has(name)) {
-      values.set(name, definitionSpans(text, name));
+      values.set(name, index.definitionsOf(name));
     }
   }
   return values;
@@ -94,25 +70,6 @@ function headOf(lines: readonly PlacedLine[], index: number): number {
     head -= 1;
   }
   return head;
-}
-
-/** The names the text exports, or all for `.EXPORT_ALL_VARIABLES:`. */
-function exportedNames(lines: readonly PlacedLine[]): Set<string> | "all" {
-  const names = new Set<string>();
-  for (const { text } of lines) {
-    const line = text.trimStart();
-    if (line.startsWith(EXPORT_ALL)) {
-      return "all";
-    }
-    const words = line.split(BLANKS_RE);
-    if (words[0] === EXPORT_WORD) {
-      const assigned = assignedName(line);
-      for (const name of assigned === undefined ? words.slice(1) : [assigned]) {
-        names.add(name);
-      }
-    }
-  }
-  return names;
 }
 
 /** The first recipe command that may read its environment where the tool cannot see. */
@@ -135,10 +92,21 @@ function firstOpenReader(lines: readonly PlacedLine[], generators: readonly numb
   return undefined;
 }
 
+/** Why a renamed value is held: its reason, the reader step to point back, and where it reads. */
+interface ValueHold {
+  readonly reason: KeptReason;
+  readonly reader?: Finding;
+  readonly at?: number;
+}
+
 /** The reasons each renamed value is held for, by name, and the reader steps to point back. */
-function holdsOf(findings: readonly Finding[], lines: readonly PlacedLine[], file: CallRead) {
-  const values = renamedValues(findings, lines, file.text);
-  const holds = new Map<string, { reason: KeptReason; reader?: Finding; at?: number }>();
+function holdsOf(findings: readonly Finding[], file: CallRead) {
+  const { lines } = file.index;
+  const values = renamedValues(findings, file.index);
+  const holds = new Map<string, ValueHold>();
+  if (values.size === 0) {
+    return { values, holds };
+  }
   for (const finding of findings) {
     const step = finding.manualStep;
     if (step?.kind !== "variable-not-only-generator" || step.flags.length === 0) {
@@ -149,7 +117,7 @@ function holdsOf(findings: readonly Finding[], lines: readonly PlacedLine[], fil
       holds.set(name, { reason: { location: step.location, flags: step.flags }, reader: finding });
     }
   }
-  const exported = exportedNames(lines);
+  const exported = file.index.exported();
   const inValues = [...values.values()].flat();
   // Any rename or step outside the values is at a command the policy read where it is written.
   const generators = findings.flatMap(({ change, manualStep, offset }) =>
@@ -157,7 +125,7 @@ function holdsOf(findings: readonly Finding[], lines: readonly PlacedLine[], fil
       ? [offset]
       : [],
   );
-  const at = values.size === 0 ? undefined : firstOpenReader(lines, generators);
+  const at = firstOpenReader(lines, generators);
   for (const name of values.keys()) {
     const isExported = exported === "all" || exported.has(name);
     if (isExported && at !== undefined && !holds.has(name)) {
@@ -181,13 +149,12 @@ const firstRenameIn = (findings: readonly Finding[], spans: readonly Span[]) =>
  * value's step names the reader, and the reader's step names the value.
  */
 export function makeValueGroups(findings: readonly Finding[], file: CallRead): Finding[] {
-  const lines = placedLines(file.text);
-  const { values, holds } = holdsOf(findings, lines, file);
+  const { values, holds } = holdsOf(findings, file);
   let decided: Finding[] = [...findings];
   for (const [name, { reason, reader, at }] of holds) {
     const spans = values.get(name) ?? [];
     const keptAt = file.locate(firstRenameIn(decided, spans) ?? spans[0]?.start ?? 0);
-    decided = keptInSpans(decided, { text: file.text, spans }, reason).map((finding) =>
+    decided = keptInSpans(decided, { text: file.text, spans: [...spans] }, reason).map((finding) =>
       finding === reader ? withValueKeptAt(finding, keptAt) : finding,
     );
     if (at !== undefined && file.isHere(at)) {
@@ -222,8 +189,7 @@ export function fragmentValueSteps(
   if (RUN_NAMES.has(file.path.split("/").at(-1) ?? "")) {
     return [...findings];
   }
-  const lines = placedLines(file.text);
-  const unused = [...renamedValues(findings, lines, file.text)].filter(
+  const unused = [...renamedValues(findings, file.index)].filter(
     ([name]) => !usesName(file.text, name),
   );
   const spans = unused.flatMap(([, spans]) => spans);

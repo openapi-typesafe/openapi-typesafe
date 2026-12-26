@@ -2206,6 +2206,19 @@ installs (Softsensor install/stacks.sh:110, install/productivity_extras.sh:84) a
 (clawdi scripts/openapi-typescript.sh:39, whose run at :48 is kept), so test and run agree, and
 added 2 steps (the clawdi step replaces its old-name step).
 
+*Round 29: the groups of rounds 26 and 27 read their text once.* The growth gate
+(work-growth.test.ts) failed on five cases, and the bisection named three commits of rounds 26
+and 27. Each made one search of the whole text per finding or per read: the default holder of
+a rename (`${G:-…}`, default-value-holder.ts) searched back to the last `${` from each rename,
+and the call groups and value groups of a Makefile (make-call-groups.ts, make-value-readers.ts)
+scanned the joined text once per read of an included file. Now the default holder finds the
+expansions and their closes once per text and answers each rename by binary search. The calls
+with old flags, the lines, the exported names and the lines that set a variable are read once
+per joined Makefile (make-text-index.ts, from make-call-sites.ts and make-text-lines.ts), and a
+read reads only the lines of its own renames. The cause of the gap: the growth gate last ran
+before these commits (2026-12-25) and not on the commits of rounds 26 to 28; it is part of every
+gate run from here on.
+
 *Round 28: known limits, not fixed in this round.* Not all of them fail closed; each says what
 it does:
 

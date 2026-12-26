@@ -24,6 +24,7 @@ import { type UnpastedReference, valuePaster } from "./make-scripts/paste-choice
 import { scriptCommands } from "./make-scripts/recipe-places.js";
 import { uncertainFindings } from "./make-scripts/uncertain-scripts.js";
 import type { SourceRead } from "./make-source-reads.js";
+import { lazyTextIndex, type MakeTextIndex } from "./make-text-index.js";
 import { oldNameCalls, type UnreadCall, unreadCallFindings } from "./make-unread-calls.js";
 import { useReadings } from "./make-use-words.js";
 import { fragmentValueSteps, makeValueGroups } from "./make-value-readers.js";
@@ -221,6 +222,8 @@ export interface JoinedMakefile {
   readonly programs?: ProgramFolders | undefined;
   /** The findings whose edit is in another read than their command, read once (below). */
   readonly crossReads: () => CrossReads;
+  /** What the groups of every read read from the joined text, read once (make-text-index.ts). */
+  readonly textIndex: () => MakeTextIndex;
 }
 
 /** The Makefile at the project path `file`, read from its `source` (make-includes.ts). */
@@ -261,9 +264,9 @@ export function joinedMakefile(
   );
 }
 
-/** A joined Makefile whose cross reads (make-cross-reads.ts) are read once, when first asked. */
+/** A joined Makefile whose cross reads and text index are read once, when first asked. */
 function withCrossReads(
-  core: Omit<JoinedMakefile, "crossReads">,
+  core: Omit<JoinedMakefile, "crossReads" | "textIndex">,
   file: string,
   called: CalledMakefiles,
 ): JoinedMakefile {
@@ -274,6 +277,7 @@ function withCrossReads(
       cross ??= crossReads(joined, file, called);
       return cross;
     },
+    textIndex: lazyTextIndex(core.source.text),
   };
   return joined;
 }
@@ -307,11 +311,9 @@ export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFin
   const unpasted = joined.unpasted.filter(({ offset }) => joined.source.readAt(offset) === id);
   const own = readFindings(joined, id, locate).filter(isHere);
   const isRead = (offset: number) => (joined.source.readAt(offset) ?? id) === id;
-  const read = { text, locate, isHere: isRead };
-  const grouped = makeValueGroups(
-    makeCallGroups(deepPasteFindings(own, unpasted, { text, locate }), read),
-    read,
-  );
+  const read = { text, index: joined.textIndex(), locate, isHere: isRead };
+  const calls = makeCallGroups(deepPasteFindings(own, unpasted, { text, locate }), read);
+  const grouped = makeValueGroups(calls, read);
   const isAlone = id === joined.source.own.id && joined.source.readIds.length === 1;
   const findings = [
     ...(isAlone ? fragmentValueSteps(grouped, { ...read, path: place.file }) : grouped),
@@ -321,7 +323,5 @@ export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFin
     ...uncertainFindings(uncertain, { text, locate, uncertain: joined.reading.lines.uncertain }),
     ...unreadCallFindings(joined.itemsOf(id).unreadCalls, locate),
   ];
-  return {
-    findings: findings.map((found) => placedIn(found, place.read.offsetIn)),
-  };
+  return { findings: findings.map((found) => placedIn(found, place.read.offsetIn)) };
 }
