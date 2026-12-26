@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { migrateCommand, migrateCommandLines } from "../../src/domain/script-migration.js";
+import { withoutProofs } from "../support/proven-renames.js";
 
 describe("migrateCommand", () => {
   it("migrateCommand renames the generator command after shell punctuation", () => {
@@ -9,7 +10,7 @@ describe("migrateCommand", () => {
     );
 
     expect(migrated.text).toBe("npx openapi-typesafe a.yaml -o b.ts && (openapi-typesafe c)");
-    expect(migrated.changes).toEqual([
+    expect(withoutProofs(migrated.changes)).toEqual([
       { kind: "command-renamed", location: "scripts.gen" },
       { kind: "command-renamed", location: "scripts.gen" },
     ]);
@@ -278,7 +279,7 @@ describe("migrateCommandLines", () => {
     expect(migrated.text).toBe(
       "npx openapi-typesafe ./api.yaml \\\n  --immutable \\\n  -o schema.ts\n",
     );
-    expect(migrated.changes).toEqual([
+    expect(withoutProofs(migrated.changes)).toEqual([
       { kind: "command-renamed", location: "ci.sh:1" },
       { kind: "flag-renamed", location: "ci.sh:2", from: "--immutable-types", to: "--immutable" },
     ]);
@@ -294,7 +295,9 @@ describe("migrateCommandLines", () => {
     const migrated = migrateCommandLines("set -e\nopenapi-typescript a.yaml\n", "gen.sh");
 
     expect(migrated.text).toBe("set -e\nopenapi-typesafe a.yaml\n");
-    expect(migrated.changes).toEqual([{ kind: "command-renamed", location: "gen.sh:2" }]);
+    expect(withoutProofs(migrated.changes)).toEqual([
+      { kind: "command-renamed", location: "gen.sh:2" },
+    ]);
   });
 
   it("migrateCommandLines renames commands inside compound commands", () => {

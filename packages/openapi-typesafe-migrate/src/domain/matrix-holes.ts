@@ -200,11 +200,13 @@ export function withMatrixValues(variables: FileVariables, words: MatrixWords): 
     },
     referenceAt: (word) => variables.referenceAt(word),
     // An open hole has no list of values: the word is read as a variable the run gives.
-    holeValuesAt: (word) => {
+    holeAt: (word) => {
       const read = words(word.raw);
-      return read?.isOpen === true ? undefined : read?.texts;
+      if (read === undefined) {
+        return undefined;
+      }
+      return read.isOpen ? { kind: "open" } : { kind: "texts", texts: read.texts };
     },
-    isOpenHoleAt: (word) => words(word.raw)?.isOpen === true,
   };
 }
 

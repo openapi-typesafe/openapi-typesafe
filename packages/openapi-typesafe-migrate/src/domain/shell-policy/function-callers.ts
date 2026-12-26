@@ -156,7 +156,7 @@ export class CallerReading {
     if (reference === undefined) {
       return OUTSIDE;
     }
-    return reference.isOpen === true ? OPEN_VALUE : { kind: "text", text: reference.value };
+    return reference.open === undefined ? { kind: "text", text: reference.value } : OPEN_VALUE;
   }
 }
 

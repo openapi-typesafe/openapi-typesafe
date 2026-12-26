@@ -4,6 +4,7 @@ import { withIncludedFiles } from "../../src/domain/make-includes.js";
 import { folderEntriesOf } from "../../src/domain/make-wildcards.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 import { commandLineReplacements } from "../../src/domain/makefile-reading.js";
+import { withoutProofs } from "../support/proven-renames.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
 
@@ -385,7 +386,7 @@ describe("migrateMakefile and the escapes in evaluated text", () => {
       call,
     );
 
-    expect(migrated(text)).toEqual({
+    expect(withoutProofs(migrated(text))).toEqual({
       text: renamed(text),
       changes: [
         { kind: "command-renamed", location: "Makefile:1" },

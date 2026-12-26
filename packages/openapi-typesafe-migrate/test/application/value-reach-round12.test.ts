@@ -155,7 +155,8 @@ const MATRIX_CASES: readonly Case[] = [
     {
       [WORKFLOW]: matrixWorkflow(
         ["matrix:", "  a: [-i, t]"],
-        `${OPEN} matrix.a }}${OPEN} matrix.a }}`,
+        // A plain path after the spec, which the argv rule allows: `-i-i.ts` or `tt.ts`.
+        `${OPEN} matrix.a }}${OPEN} matrix.a }}.ts`,
       ),
     },
     WORKFLOW,

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { migrateDockerfile } from "../../src/domain/dockerfile-migration.js";
+import { withoutProofs } from "../support/proven-renames.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
 const locationOf = (step: object): unknown => ("location" in step ? step.location : undefined);
@@ -206,7 +207,7 @@ describe("migrateDockerfile and variables", () => {
     const migrated = migrateDockerfile(text, "Dockerfile");
 
     expect(migrated.text).toBe(text.replaceAll("npx openapi-typescript", "npx openapi-typesafe"));
-    expect(migrated.changes).toEqual(
+    expect(withoutProofs(migrated.changes)).toEqual(
       [1, 2, 3, 4, 5].map((line) => ({ kind: "command-renamed", location: `Dockerfile:${line}` })),
     );
   });

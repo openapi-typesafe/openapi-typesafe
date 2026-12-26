@@ -3,6 +3,7 @@ import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js"
 import { type DocumentString, documentStrings } from "../../src/domain/config-documents.js";
 import { expressionLiterals, isWholeExpression } from "../../src/domain/workflow-expressions.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
+import { withoutProofs } from "../support/proven-renames.js";
 
 const yaml = createYamlTextReader();
 function stringsOf(text: string): DocumentString[] {
@@ -91,7 +92,7 @@ describe("migrateYamlCommands and workflow expressions", () => {
     const migrated = migrateYamlCommands(text, "ci.yml", stringsOf(text));
 
     expect(migrated.text).toBe(text.replaceAll("openapi-typescript'", "openapi-typesafe'"));
-    expect(migrated.changes).toEqual([
+    expect(withoutProofs(migrated.changes)).toEqual([
       { kind: "command-renamed", location: "ci.yml:4" },
       { kind: "command-renamed", location: "ci.yml:5" },
     ]);

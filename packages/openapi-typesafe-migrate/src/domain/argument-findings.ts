@@ -33,7 +33,7 @@ export interface Finding {
    */
   readonly wordSpan?: WordSpan;
   /**
-   * Where a word is written that blocks the rename of its invocation (atomic-renames.ts): a flag
+   * Where a word is written that blocks the rename of its invocation (proven-rename.ts): a flag
    * that quotes split, or a variable that holds or may hold flags. A kept name's step names it.
    */
   readonly blockerSpan?: WordSpan;

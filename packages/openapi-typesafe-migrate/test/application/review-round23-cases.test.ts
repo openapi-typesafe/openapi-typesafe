@@ -72,14 +72,24 @@ describe("migrateProject and runner placeholders in round 23", () => {
     expect(kinds).toContain(OLD_NAME);
   });
 
-  it.each([
-    ["no -P", 'concurrently "npx openapi-typescript a.yaml {1}"'],
-    ["a safe passed flag", 'concurrently -P "npx openapi-typescript a.yaml {1}" -- --alphabetize'],
-  ])("migrateProject renames a placeholder line with %s", async (_, gen) => {
+  it("migrateProject renames a placeholder line with a safe passed flag", async () => {
+    const gen = 'concurrently -P "npx openapi-typescript a.yaml {1}" -- --alphabetize';
+
     const { files, kinds } = await migrated({ "package.json": manifestWith({ gen }) });
 
     expect(files["package.json"]).toContain("npx openapi-typesafe a.yaml {1}");
     expect(kinds).toEqual([]);
+  });
+
+  // Stage (c): with no -P, `{1}` is text the generator gets after the spec, which is no plain
+  // path, so the argv rule gives it no role (another tool may fill it, as `@FLAGS@`).
+  it("migrateProject gives a step for a placeholder line with no -P", async () => {
+    const gen = 'concurrently "npx openapi-typescript a.yaml {1}"';
+
+    const { files, kinds } = await migrated({ "package.json": manifestWith({ gen }) });
+
+    expect(files["package.json"]).toContain("npx openapi-typescript a.yaml {1}");
+    expect(kinds).toEqual([OLD_NAME]);
   });
 });
 

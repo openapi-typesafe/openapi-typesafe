@@ -59,7 +59,8 @@ function astroFrontmatter(text: string): { region?: ScriptRegion; markupStart: n
   if (frontmatter === null) {
     return { markupStart: 0 };
   }
-  const [whole, fence, content] = frontmatter as unknown as [string, string, string];
+  // The pattern's two groups always take part in a match.
+  const [whole, fence = "", content = ""] = frontmatter;
   const region = { offset: fence.length, text: content, kind: ts.ScriptKind.TS };
   return { region, markupStart: whole.length };
 }

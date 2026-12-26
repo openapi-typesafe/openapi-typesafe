@@ -11,6 +11,7 @@ import {
   migrateYamlCommands,
   migrateYamlPathCommands,
 } from "../../src/domain/yaml-migration.js";
+import { withoutProofs } from "../support/proven-renames.js";
 
 // The migrations take the strings that the YAML adapter reads; the tests read them with it.
 const yaml = createYamlTextReader();
@@ -225,7 +226,10 @@ describe("migrateYamlPathCommands", () => {
     expect(migrated.text).toBe(
       text.replace("openapi-typescript a -it", "openapi-typesafe a --immutable"),
     );
-    expect(migrated.changes[0]).toEqual({ kind: "command-renamed", location: "scripts.gen" });
+    expect(withoutProofs(migrated.changes[0])).toEqual({
+      kind: "command-renamed",
+      location: "scripts.gen",
+    });
     expect(migrated.manualSteps).toEqual([]);
   });
 

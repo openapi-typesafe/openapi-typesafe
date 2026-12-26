@@ -19,11 +19,10 @@ import { type DockerVariable, dockerVariables } from "./dockerfile-variables.js"
  * one set of each kind (dockerfile-name-chains.ts), so a long chain of stages stays linear.
  */
 
-/** A variable's value as the instruction reads it; open where the build may give another. */
+/** A variable's value as the instruction reads it. */
 export interface ReachingVariable {
   readonly name: string;
   readonly value: string;
-  readonly isOpen?: boolean;
   /** Whether an `ARG` default or an `ENV` sets it: every build does, perhaps to "". */
   readonly isAlwaysSet?: boolean;
 }

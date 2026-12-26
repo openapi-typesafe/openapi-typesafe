@@ -282,8 +282,7 @@ export function holeVariables(
       const found = known.referenceAt(asRead(word));
       return found === undefined ? undefined : { ...found, written: word.raw };
     },
-    holeValuesAt: (word) => known.holeValuesAt?.(word),
-    isOpenHoleAt: (word) => known.isOpenHoleAt?.(word) === true,
+    holeAt: (word) => known.holeAt?.(word),
     startNameAt: (word) => envExpressionName(word.raw) ?? outputExpressionName(word.raw),
   };
 }

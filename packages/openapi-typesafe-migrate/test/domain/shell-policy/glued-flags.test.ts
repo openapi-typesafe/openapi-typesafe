@@ -2,12 +2,9 @@ import { describe, expect, it } from "vitest";
 import { baseFinals, type FinalsStage } from "../../../src/domain/dockerfile-stage-finals.js";
 import { ResolvedValues } from "../../../src/domain/resolved-values.js";
 import { stackAfter } from "../../../src/domain/shell-policy/folder-stack.js";
-import {
-  type FlagPiece,
-  gluedFlags,
-  gluedSignature,
-} from "../../../src/domain/shell-policy/glued-flags.js";
+import { gluedFlags, gluedSignature } from "../../../src/domain/shell-policy/glued-flags.js";
 import { gluedPieces } from "../../../src/domain/shell-policy/glued-pieces.js";
+import type { KnowledgePiece } from "../../../src/domain/shell-policy/knowledge-pieces.js";
 import type { ShellWord } from "../../../src/domain/shell-word-parts.js";
 
 /**
@@ -15,20 +12,24 @@ import type { ShellWord } from "../../../src/domain/shell-word-parts.js";
  * of Docker sets, `dirs -c`, and cycles of values that pass words round.
  */
 
-const text = (value: string): FlagPiece => ({ kind: "text", text: value });
-const values = (...list: string[]): FlagPiece => ({ kind: "values", values: list });
-const OPEN: FlagPiece = { kind: "open" };
+const text = (value: string): KnowledgePiece => ({ kind: "text", text: value });
+const values = (...list: string[]): KnowledgePiece => ({
+  kind: "values",
+  values: list,
+  isQuoted: false,
+});
+const OPEN: KnowledgePiece = { kind: "open", reason: "parameter", isQuoted: false };
 const DOLLAR = "$";
 
 describe("gluedPieces", () => {
-  it("gluedPieces splits text from the expansions glued to it", () => {
+  it("gluedPieces splits text from the expansions glued to it, each quoted or not", () => {
     const raw = `-${DOLLAR}F"${DOLLAR}{G}t"`;
 
     expect(gluedPieces(raw)).toEqual([
       { kind: "text", text: "-" },
-      { kind: "expansion", raw: `${DOLLAR}F`, at: 1 },
+      { kind: "expansion", raw: `${DOLLAR}F`, at: 1, isQuoted: false },
       { kind: "text", text: '"' },
-      { kind: "expansion", raw: `${DOLLAR}{G}`, at: 4 },
+      { kind: "expansion", raw: `${DOLLAR}{G}`, at: 4, isQuoted: true },
       { kind: "text", text: 't"' },
     ]);
   });

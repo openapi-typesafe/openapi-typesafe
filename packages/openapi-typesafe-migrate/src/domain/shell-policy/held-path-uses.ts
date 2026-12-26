@@ -4,7 +4,6 @@ import type { Invocation } from "../shell-invocations/invocation-finder.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import type { WordSpan } from "../word-places.js";
 import type { Decision } from "./decide.js";
-import { decisionFinding } from "./decision-findings.js";
 import {
   heldPathChange,
   type PathContext,
@@ -66,6 +65,16 @@ export interface ProgramPathContext {
 }
 
 /**
+ * A program word as the PATH rule reads it: the policy's decision, the variable it expands, and
+ * the findings of the word itself, its rename proven by the argv (proven-rename.ts).
+ */
+export interface PathProgram {
+  readonly decision: Decision;
+  readonly variable: VariableProgramUse | undefined;
+  readonly wordFindings: () => readonly Finding[];
+}
+
+/**
  * The step of a program that a PATH change may make run another file, or undefined. A program
  * that expands a variable is read at this use. A variable's value is read where it is set too,
  * with the PATH of its text: an over-approximation (a step, never a wrong rename) that also
@@ -74,7 +83,7 @@ export interface ProgramPathContext {
 export function programPathFindings(
   invocation: Invocation,
   index: number,
-  program: { decision: Decision; variable: VariableProgramUse | undefined },
+  program: PathProgram,
   context: ProgramPathContext,
 ): Finding[] | undefined {
   const { words } = invocation;
@@ -85,7 +94,7 @@ export function programPathFindings(
     const searchPath = heldPathChange(words, index, at);
     const name = expandedName(variable.written);
     // Make and just paste the value here: its rename edits the value, which the step keeps.
-    const pasted = variableUseFindings(decisionFinding(decision, word, context.locate), name);
+    const pasted = variableUseFindings(program.wordFindings(), name);
     return searchPath === undefined
       ? undefined
       : [pathUseFinding(word, { name, searchPath }, context), ...pasted];

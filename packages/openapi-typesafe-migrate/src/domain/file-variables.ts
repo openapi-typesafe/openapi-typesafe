@@ -1,6 +1,7 @@
 import type { CommandReader } from "./command-readers.js";
 import { commandRoles } from "./command-roles.js";
 import { packageReference } from "./old-package-words.js";
+import type { OpenReason } from "./open-reasons.js";
 import { GENERATOR_COMMAND } from "./package-names.js";
 import { programPath } from "./program-paths.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
@@ -66,13 +67,13 @@ export interface VariableReference {
   readonly value: string;
   readonly reader: CommandReader;
   /**
-   * Whether the run may give the variable other text than `value` (open): a workflow expression
-   * in it reads an input, a matrix or a secret, whose value `value` holds only as a default or
-   * not at all; a Makefile value keeps one from the environment (`?=`), a caller's command line
-   * or a computed part (make-chains.ts `isOpenChain`). Such a value may hold old flags, which
-   * the policy decides in one place (shell-policy/unknown-flag-words.ts).
+   * Why the run may give the variable other text than `value`, when it may (open): a workflow
+   * expression in it reads an input, a matrix or a secret, whose value `value` holds only as a
+   * default or not at all; a Makefile value keeps one from the environment or the command line
+   * (`?=`), or a computed part (make-chains.ts `isOpenChain`). Such a value may hold old flags,
+   * which the policy decides in one place (shell-policy/word-knowledge.ts).
    */
-  readonly isOpen?: boolean;
+  readonly open?: OpenReason;
   /**
    * Whether the variable is set wherever the word runs, perhaps to "": `${NAME-word}` then never
    * gives its word (a Dockerfile `ARG GEN=`, round 20).
@@ -81,17 +82,24 @@ export interface VariableReference {
   /**
    * The values the word may get, one for each definition that may reach it, where the reader
    * knows them apart; `value` joins them. A word that glues the variable to other text
-   * (`${F}t`) reads each on its own (shell-policy/glued-flag-words.ts).
+   * (`${F}t`) reads each on its own (shell-policy/word-knowledge.ts).
    */
   readonly alternatives?: readonly string[];
-  /** Whether make may take the value from its command line or the environment (`?=`). */
-  readonly isSetOutside?: boolean;
   /**
    * Where the file writes the values that may reach the word, where the reader knows them (a
    * Makefile's assignments), so a rule that keeps a value whole finds its renames there.
    */
   readonly valueSpans?: readonly Span[];
 }
+
+/** The texts a word can be once a tool fills its holes, or open where the run decides one. */
+export type HoleTexts =
+  | { readonly kind: "texts"; readonly texts: readonly string[] }
+  | { readonly kind: "open" };
+
+/** The texts of a word's holes, where the tool knows them all. */
+export const holeTextsOf = (hole: HoleTexts | undefined): readonly string[] | undefined =>
+  hole?.kind === "texts" ? hole.texts : undefined;
 
 /**
  * The variables of a file as its commands use them. A program word can run the generator through
@@ -105,15 +113,11 @@ export interface FileVariables {
   programAt(program: ShellWord): VariableProgramUse | undefined;
   referenceAt(word: ShellWord): VariableReference | undefined;
   /**
-   * The texts a word can be once a tool fills its holes with the values it knows (a workflow
-   * matrix), or undefined when no hole of the word has known values.
+   * What a tool fills the holes of a word with (a workflow matrix): the texts the word can be,
+   * or open where a hole reads a value the run decides (`fromJSON` of a job output, an input);
+   * undefined when no hole of the word has values the tool reads.
    */
-  holeValuesAt?(word: ShellWord): readonly string[] | undefined;
-  /**
-   * Whether a hole of the word reads a value the run decides (`fromJSON` of a job output, an
-   * input): the word may hold any text there.
-   */
-  isOpenHoleAt?(word: ShellWord): boolean;
+  holeAt?(word: ShellWord): HoleTexts | undefined;
   /**
    * The one value of the variable that a word expands as a whole, when exactly one definition
    * of the file sets it, to plain text; else undefined, and the value may be any text.

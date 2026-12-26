@@ -31,7 +31,7 @@ const QUOTES: ReadonlySet<string> = new Set(['"', "'"]);
 
 /**
  * An automaton that finds `target` as a whole word: blanks part words, and a word may go on with
- * `=` and a value (`--redoc=x`), as the readers of old flags read it (unknown-flag-words.ts).
+ * `=` and a value (`--redoc=x`), as the readers of old flags read it (word-knowledge.ts).
  * Quotes are read as quoting, which the shell removes, not as characters of the word; a blank
  * in quotes still parts words here, which can only find more. State `n` is a word whose first
  * `n` characters match the target.

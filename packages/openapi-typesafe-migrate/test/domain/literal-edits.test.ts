@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { Finding } from "../../src/domain/argument-findings.js";
 import { literalFinding } from "../../src/domain/literal-edits.js";
 import { MigrationBugError } from "../../src/domain/migration-bug.js";
+import { commandRenamed } from "../support/proven-renames.js";
 
 /**
  * The one guard of the renames of shell findings (step 5 review round 8): an edit whose span
@@ -43,7 +44,7 @@ describe("literalFinding", () => {
     const finding: Finding = {
       offset: start,
       edit: { start, end: NAME_END + 1, text: "openapi-typesafe" },
-      change: { kind: "command-renamed", location: "gen.sh:1" },
+      change: commandRenamed("gen.sh:1"),
     };
 
     expect(literalFinding(finding, SOURCE).manualStep).toEqual({

@@ -22,6 +22,6 @@ export function sourcedUse(
   }
   const programs = new Set((reference.alternatives ?? [reference.value]).map(programOf));
   const [only] = programs;
-  const isOne = programs.size === 1 && reference.isOpen !== true && only !== undefined;
+  const isOne = programs.size === 1 && reference.open === undefined && only !== undefined;
   return { written: reference.written, program: isOne ? only : "generator-or-other" };
 }

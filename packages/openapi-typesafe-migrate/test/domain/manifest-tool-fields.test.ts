@@ -9,6 +9,7 @@ import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { makefileMigrator } from "../../src/domain/makefile-migration.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
+import { withoutProofs } from "../support/proven-renames.js";
 
 const context = {
   version: "1.0.0",
@@ -45,7 +46,7 @@ describe("migratePackageManifest and the fields of other tools", () => {
       scripts: { gen: "wireit" },
       wireit: { gen: { command: "openapi-typesafe a.yaml --immutable", files: ["a.yaml"] } },
     });
-    expect(migrated.changes).toContainEqual({
+    expect(withoutProofs(migrated.changes)).toContainEqual({
       kind: "command-renamed",
       location: "wireit.gen.command",
     });

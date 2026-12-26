@@ -18,7 +18,7 @@ const PATH_WRAPPER = 8;
 const PATH_OPEN = 16;
 
 const PATH_NAME = "PATH";
-/** What the readers of a value take as text the run fills (unknown-flag-words.ts). */
+/** What the readers of a value take as text the run fills (word-knowledge.ts). */
 const EXPANSION_RE = /\$|\{\{/;
 const WORD_SPLIT_RE = /[\s"']+/;
 const VALUE_SEPARATOR = "=";

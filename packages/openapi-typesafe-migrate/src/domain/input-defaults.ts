@@ -67,14 +67,15 @@ export function withInputDefaults(
     referenceAt: (word): VariableReference | undefined => {
       const reference = variables.referenceAt(word);
       if (reference !== undefined) {
-        const isOpen = reference.isOpen === true || reference.value.includes(EXPRESSION_OPEN);
-        return { ...reference, value: expressionsRead(reference.value), isOpen };
+        const isHole = reference.open === undefined && reference.value.includes(EXPRESSION_OPEN);
+        const value = expressionsRead(reference.value);
+        return isHole ? { ...reference, value, open: "hole" } : { ...reference, value };
       }
       // The quotes around a whole expression (`"${{ inputs.flags }}"`) keep its value one word.
       const unquoted = word.raw.replace(SURROUNDING_QUOTES_RE, "$1");
       const value = isWholeExpression(word.raw) ? expressionsRead(unquoted) : "";
       const reader = PARSED_COMMAND_READER;
-      return value.trim() === "" ? undefined : { written: word.raw, value, reader, isOpen: true };
+      return value.trim() === "" ? undefined : { written: word.raw, value, reader, open: "hole" };
     },
   };
 }

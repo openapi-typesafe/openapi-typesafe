@@ -6,6 +6,7 @@ import {
 } from "../../src/application/messages.js";
 import type { FileProblem } from "../../src/application/ports.js";
 import type { Change } from "../../src/domain/migration-findings.js";
+import { commandRenamed } from "../support/proven-renames.js";
 
 const CHANGES: readonly Change[] = [
   { kind: "dependency-renamed", field: "dependencies", from: "a", to: "b", spec: "^1.0.0" },
@@ -13,7 +14,7 @@ const CHANGES: readonly Change[] = [
   { kind: "package-name-renamed", location: "peerDependenciesMeta", from: "a", to: "b" },
   { kind: "import-renamed", field: "imports", from: "a/", to: "b/", target: "npm:/b@^1.0.0/" },
   { kind: "alias-renamed", field: "dependencies", name: "my-fetch", spec: "npm:b@^1.0.0" },
-  { kind: "command-renamed", location: "scripts.gen" },
+  commandRenamed("scripts.gen"),
   { kind: "flag-renamed", location: "scripts.gen", from: "-it", to: "--immutable" },
   { kind: "package-name-renamed", location: "ci.yml:4", from: "a", to: "b" },
   { kind: "specifier-renamed", line: 3, from: "a", to: "b" },
@@ -28,7 +29,7 @@ describe("changeMessage", () => {
 
   it("changeMessage says a rename inside a variable's value rewrote that value", () => {
     const changes: readonly Change[] = [
-      { kind: "command-renamed", location: ".env:1", inValueOf: "GEN" },
+      commandRenamed(".env:1", "GEN"),
       {
         kind: "flag-renamed",
         location: ".env:1",

@@ -8,7 +8,13 @@
 /** A piece of a word: text, or an expansion as written and where it is in the word. */
 export type GluedPiece =
   | { readonly kind: "text"; readonly text: string }
-  | { readonly kind: "expansion"; readonly raw: string; readonly at: number };
+  | {
+      readonly kind: "expansion";
+      readonly raw: string;
+      readonly at: number;
+      /** Whether the expansion is in double quotes, so the shell does not split it into fields. */
+      readonly isQuoted: boolean;
+    };
 
 const DOLLAR = "$";
 const SINGLE_QUOTE = "'";
@@ -72,6 +78,7 @@ export function gluedPieces(raw: string): GluedPiece[] {
         kind: "expansion",
         raw: raw.slice(at, end),
         at,
+        isQuoted: quote === DOUBLE_QUOTE,
       } as const);
       text = "";
       at = end - 1;

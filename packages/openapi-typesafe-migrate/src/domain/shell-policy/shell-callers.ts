@@ -1,7 +1,7 @@
 import type { Finding, Locate } from "../argument-findings.js";
 import { commandRoles } from "../command-roles.js";
+import { GENERATOR_VALUE_OPTIONS } from "../generator-options.js";
 import { baseNameOf } from "../launched-words.js";
-import { GENERATOR_VALUE_OPTIONS } from "../package-names.js";
 import type { Invocation } from "../shell-invocations/invocation-finder.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
@@ -153,7 +153,7 @@ export function aliasFindings(
 /**
  * How a word passes the caller's words on as a whole, if it does (`$(1).yaml` does not). A
  * variable that the command line fills (`$(ARGS)`, `{{.CLI_ARGS}}`) blocks the rename instead
- * (unknown-flag-words.ts).
+ * (word-knowledge.ts).
  */
 type Positional = "all" | "numbered" | "make";
 
@@ -182,7 +182,7 @@ function positionalOf(text: string, parts: readonly WordPart[]): Positional | un
  * The ways the words after the generator pass the caller's words on. For words the tool does
  * not see (`isUnseen`), a numbered parameter is a flag only where a flag can stand: not the
  * value of an option that takes one (`-o "$2"`), nor the first word that is no option, the spec
- * (`openapi-typescript "$1"`), as unknown-flag-words.ts reads a variable.
+ * (`openapi-typescript "$1"`), as word-knowledge.ts reads a variable.
  */
 function positionals(invocation: Invocation, from: number, isUnseen: boolean): Positional[] {
   const found: Positional[] = [];

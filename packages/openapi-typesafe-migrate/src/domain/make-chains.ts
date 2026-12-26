@@ -1,4 +1,5 @@
 import type { MakeAssignment } from "./make-lines.js";
+import type { OpenReason } from "./open-reasons.js";
 
 /**
  * The values a Makefile variable can have, and how one assignment changes them: `=`, `:=` and
@@ -104,15 +105,26 @@ export const calledState = (names: Iterable<string>): MakeState =>
 
 /**
  * Whether a run may give a value text that the file does not write (file-variables.ts
- * `isOpen`): a part from the environment, an unread include, a caller's command line, or a
+ * `open`): a part from the environment, an unread include, a caller's command line, or a
  * computed one (`!=`, `$(shell …)`). `?=` keeps the value from outside, so its values hold one.
  */
 export const isOpenChain = (chain: MakeChain): boolean =>
   chain.segments.some(({ kind }) => kind !== "piece");
 
 /** Whether a run may give a value from make's command line or the environment. */
-export const isSetOutsideChain = (chain: MakeChain): boolean =>
+const isSetOutsideChain = (chain: MakeChain): boolean =>
   chain.segments.some(({ kind }) => kind === "outside" || kind === "command-line");
+
+/**
+ * Why the run may give the chains of a reference a value the file does not write: from make's
+ * command line or the environment, or from a part the tool does not read; undefined for none.
+ */
+export function chainsOpenReason(chains: readonly MakeChain[]): OpenReason | undefined {
+  if (chains.some(isSetOutsideChain)) {
+    return "make-command-line";
+  }
+  return chains.some(isOpenChain) ? "unread-source" : undefined;
+}
 
 const APPEND = "+=";
 const CONDITIONAL = "?=";

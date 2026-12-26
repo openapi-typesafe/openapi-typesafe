@@ -246,7 +246,8 @@ describe("migrateProject and make values in round 16", () => {
   });
 
   it("migrateProject renames -it next to a value whose words are a choice", async () => {
-    const makefile = recipe("$(if $(X),a,b)", "npx openapi-typescript a.yaml -it $(F)");
+    // Plain paths after the spec, which the argv rule allows (stage c).
+    const makefile = recipe("$(if $(X),a.ts,b.ts)", "npx openapi-typescript a.yaml -it $(F)");
 
     const { files, steps } = await migrated({ Makefile: makefile });
 

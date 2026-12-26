@@ -88,26 +88,6 @@ export const LONG_OPTION_RENAMES: ReadonlyMap<string, string> = new Map([
   ["supportArrayLength", "arrayLength"],
 ]);
 
-/**
- * The options of the old generator (openapi-typescript 6 and 7) that take the next word as their
- * value: a variable there is a path, a header or a host, never flags.
- */
-export const GENERATOR_VALUE_OPTIONS: ReadonlySet<string> = new Set([
-  "-o",
-  "--output",
-  "-c",
-  "--redocly",
-  "--redoc",
-  "--fix",
-  "--local-ref-root",
-  "--remote-ref-hosts",
-  "--auth",
-  "--header",
-  "-h",
-  "--httpMethod",
-  "-m",
-]);
-
 /** The dependency fields of package.json that install packages, in the order npm documents them. */
 export const DEPENDENCY_FIELDS = [
   "dependencies",

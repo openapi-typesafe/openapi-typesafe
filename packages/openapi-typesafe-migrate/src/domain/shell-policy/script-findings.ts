@@ -7,7 +7,7 @@ import {
 } from "../argument-findings.js";
 import { packageFindings, type ShellTextFindings, textFindings } from "../command-migration.js";
 import { commandRoles, type PackageWord, registryQueryData } from "../command-roles.js";
-import type { FileVariables, VariableProgramUse } from "../file-variables.js";
+import { type FileVariables, holeTextsOf, type VariableProgramUse } from "../file-variables.js";
 import { namesOriginalPackage } from "../package-names.js";
 import { argumentAssignments, holdsCommandLine, shellAssignments } from "../shell-assignments.js";
 import type { InvocationReads } from "../shell-invocations/data-flow.js";
@@ -18,7 +18,6 @@ import { isTextArgument, takesTextArguments } from "../shell-invocations/safe-pr
 import { rereadUnread } from "../shell-invocations/unread-lines.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
-import { type IsWrittenAsIs, WRITTEN_AS_IS } from "./atomic-renames.js";
 import { decide, decideValue } from "./decide.js";
 import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
 import { heldPathFindings, withHeld } from "./held-path-uses.js";
@@ -26,6 +25,7 @@ import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import { isPinnedLaunch, withPinnedProgram } from "./pinned-launches.js";
 import { policyWord } from "./program-decisions.js";
 import { type CommandContext, programFindings } from "./program-findings.js";
+import { type IsWrittenAsIs, isOnlyRefusal, WRITTEN_AS_IS } from "./proven-rename.js";
 import { type ReadCommands, textVariables } from "./script-variables.js";
 import { type ProgramFolders, pathContext } from "./search-path.js";
 import { aliasFindings, callerFindings } from "./shell-callers.js";
@@ -109,7 +109,7 @@ function otherWordFindings(invocation: Invocation, handled: ReadonlySet<number>,
  */
 function packageWordFindings(word: PackageWord, locate: Locate, variables: FileVariables) {
   const found = packageFindings(word, locate);
-  const texts = found.length === 0 ? variables.holeValuesAt?.(word.word) : undefined;
+  const texts = found.length === 0 ? holeTextsOf(variables.holeAt?.(word.word)) : undefined;
   return texts?.some(namesOriginalPackage) === true
     ? decisionFinding(OLD_NAME_STEP, word.word, locate)
     : found;
@@ -130,7 +130,10 @@ function invocationFindings(invocation: Invocation, context: CommandContext) {
   const program = roles.program === undefined ? undefined : invocation.words[roles.program];
   const isPinned = program !== undefined && isPinnedLaunch(packages);
   const found = [...packages, ...programFindings(invocation, context)];
-  const handled = new Set(found.map((finding) => finding.offset));
+  // A refusal alone is no finding of its word: an old name there still gets its own decision.
+  const handled = new Set(
+    found.filter((finding) => !isOnlyRefusal(finding)).map((finding) => finding.offset),
+  );
   // The words of a pinned launch are that version's: the package's step names them all.
   const all = isPinned
     ? withPinnedProgram(packages, {
@@ -168,7 +171,7 @@ export interface ScriptContext extends InvocationReads {
   /** The variables the file's tool fills the holes with, which no set of the shell reaches. */
   readonly filled?: FileVariables | undefined;
   readonly appendedTo?: VariableProgramUse;
-  /** Whether the Source writes a span of the text as it is (atomic-renames.ts); all by default. */
+  /** Whether the Source writes a span of the text as it is (proven-rename.ts); all by default. */
   readonly isWrittenAsIs?: IsWrittenAsIs;
   /** Whether the shell expands brace lists; bash, which expands them, by default. */
   readonly isBraceShell?: boolean;

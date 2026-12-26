@@ -63,7 +63,7 @@ export function ownReference(
   reader: CommandReader,
 ): VariableReference {
   if (values === undefined || values.includes(undefined)) {
-    return { written, value: "", reader, isOpen: true };
+    return { written, value: "", reader, open: "parameter" };
   }
   const known = values as readonly string[];
   return { written, value: known.join(" "), alternatives: known, reader };
@@ -97,7 +97,7 @@ export function reachedVariables(
       }
       const values = reached?.own.map((offset) => joined.at(offset));
       const own = ownReference(word.raw, values, reader);
-      if (reached === undefined || own.isOpen === true || !reached.hasOutside) {
+      if (reached === undefined || own.open !== undefined || !reached.hasOutside) {
         return own;
       }
       return withOutside(values?.length === 0 ? undefined : own, outside.referenceAt(word));
@@ -122,7 +122,7 @@ const outsideValue =
   (name, offset) => {
     const raw = `$${name}`;
     const from = outside.referenceAt({ start: offset, end: offset, value: raw, raw });
-    return from === undefined || from.isOpen === true ? undefined : from.value;
+    return from === undefined || from.open !== undefined ? undefined : from.value;
   };
 
 /**
@@ -134,7 +134,7 @@ export function withOutside(
   from: VariableReference | undefined,
 ): VariableReference | undefined {
   if (own === undefined || from === undefined) {
-    return own === undefined ? from : { ...own, isOpen: true };
+    return own === undefined ? from : { ...own, open: "parameter" };
   }
   const alternatives = [
     ...(own.alternatives ?? [own.value]),

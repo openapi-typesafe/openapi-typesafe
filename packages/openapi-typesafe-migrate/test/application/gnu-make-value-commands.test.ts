@@ -111,7 +111,7 @@ describe.skipIf(MAKE === undefined)("migrateProject and a value that writes shel
     expect(after.stdout.replaceAll("openapi-typesafe", "openapi-typescript")).toBe(before.stdout);
   });
 
-  // The renames of one invocation are atomic (atomic-renames.ts): the name has no one place to
+  // The renames of one invocation are atomic (proven-rename.ts): the name has no one place to
   // edit, so its flag is kept too, and the old generator never gets `--immutable`.
   it("migrateProject names a word that a value and the line write together by its pieces, and keeps its flag", async () => {
     const text = "GEN = cd . ; npx open\ngen:\n\t$(GEN)api-typescript a.yaml -it\n";

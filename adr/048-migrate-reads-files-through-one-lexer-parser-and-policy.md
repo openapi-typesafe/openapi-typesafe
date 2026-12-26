@@ -2041,21 +2041,36 @@ that is, no free word follows it. So `npx openapi-typescript "$1" -o "$2"` stays
 `$FLAGS a.yaml`, `${FLAGS:-} a.yaml`, `-o x.ts $FLAGS a.yaml` and an unquoted `$ARGS` alone are
 steps.
 
-*Open point: an unquoted open word that is the only free word.* By the rule above,
-`openapi-typescript $API_URL -o x.ts` is a step: unquoted, `$API_URL` may split into fields,
-and one of them may be an old flag. The decision is open, with three options:
+*Decided: an open word that is the only free word is the spec.* A single open free word is the
+spec, quoted or not (`openapi-typescript $API_URL -o x.ts` and `npx openapi-typescript $ARGS`
+stay renamed), except a word that gives many words by definition (`"$@"`, `$*`,
+`"${args[@]}"`) and a word whose open piece may glue onto a flag (`-i$X`). Any open free word
+after the spec is a step (`$1/a.yaml`, `https://$HOST/x.json`, `~/$F`, `$((N+1))`). The residual
+risk, named: a variable set outside that holds a spec and old flags (`API_URL="a.yaml -it"`)
+gives the new generator an old flag. It is the same risk the third review accepted for an open
+option value, and the real corpus shows no such value where one is visible.
 
-1. A step, as the rule says. Fail closed; the cost is a step at every such command.
-2. A rename when the open word is the only free word. The residual risk, named: a variable set
-   outside that holds a spec and old flags (`API_URL="a.yaml -it"`) gives the new generator an
-   old flag.
-3. A rename and a step that asks the user to check that the variable holds no old flags. The
-   command works in the common case, and the risk of option 2 is reported.
+*Decided: a word after an option the table does not know is a free word.* openapi-typesafe gives
+such an option no value: `withoutUnknownLongFlags` (openapi-typesafe/src/cli/written-flags.ts)
+drops an unknown long flag, and an unknown short letter is declared boolean, so the word after
+it is read as an input. A plain-text option that is not an old flag is harmless even when
+unknown (`--silent`, `--prettier-config .prettierrc` stay renamed: `.prettierrc` is a plain
+path). But `--path-params-as-type true` is a step: `true` is a free word of role none.
 
-The choice waits for counts on the real-project corpus (`corpora/real/` of the gate kit), taken
-before stage (c): how many invocations have an unquoted open word as their only free word, and
-how many of those variables hold flags where their value is visible; and the same for
-`f-second-spec-var` and for options that `GENERATOR_OPTIONS` lacks.
+*Option arity follows yargs-parser.* `GENERATOR_OPTIONS` maps each option to `"value"` or
+`"boolean"`. A known boolean option takes a following `true` or `false` as its value
+(`--enum true`, `-t false`), as yargs-parser reads it; any other word after it is free
+(`--export-type type` is a step). A short value option glued to an open value (`-o$1`) and
+`--name=$X` of a value option are values. `--` is an option field, not the end of the
+options: `npm exec openapi-typescript -- a.yaml -o x.ts` passes `--` on, and where it reaches
+the generator the old generator got the same words.
+
+*Word knowledge.* A word is a list of pieces: `text`, `values` (each value split into fields;
+a value make joins from several sets, `" -i  -x"`, gives each of its words too) and `open`
+with an `OpenReason` (`parameter`, `substitution`, `arithmetic`, `hole`, `split`,
+`make-command-line`, `npm-config`, `unread-source`). A value is read as one argument only when
+the word is one whole expansion with one value. Brace lists are read on the raw word, so an
+escaped comma (`-{x\,it}`) is no list.
 
 *A value of a word with pieces.* Where the pieces are known values, each value is split into
 fields as the shell splits it, and every field gets a role by the same table, so
@@ -2435,6 +2450,27 @@ One commit each, in this order; each stage deletes the code it replaces in the s
 and every other lost rename explained in the stage's entry of this ADR; every added step read.
 The tests, fuzz, growth, mix and the 6317 corpus run as in round 25.
 
+*As built, stage (c1): the argv rule, the pieces and the proof.* `argv-roles.ts` reads the
+words as an allow-list over states (value next, boolean next, free words, open spec);
+`spelled-flags.ts` answers which old flags the known pieces spell; `proven-rename.ts` is the
+only builder of `command-renamed`, with a `RenameProof` under a module symbol, and its
+refusals are the typed `RenameRefusal` of `rename-refusals.ts`. A refusal alone is no finding
+of its word, so an old name there keeps its own decision and step. Deleted:
+`atomic-renames.ts`, `unknown-flag-words.ts`, `glued-flag-words.ts`, and the `open?` flags the
+pieces replace. The callers (`ClosedSet`, `UNKNOWN_CALLERS`, `decideGroups`) are stage (c2).
+
+Real corpus (696 projects) against stage (d): 0 failures, 0 gained renames, 6 lost renames.
+The first run lost 39; 33 of them were gaps of the option model, not of the rule: booleans
+that take `true`/`false` (`--enum true`) and `npm exec … --` (RedHat uhc-portal, 9). The 6
+left are the rule as decided: `"${args[@]}"` (Clawdi-AI/clawdi
+scripts/openapi-typescript.sh:48), `--path-params-as-type true` (Dumopolis/codogeneration
+src/scripts/openapi-typescript.sh:4), `--export-type type` (africledev/numberama
+package.json:12, mvpchops/trading-cards shared/api/spec/package.json:12) and
+`--path-params-as-hash-map false` (njydsz/ydsz-plane Makefile:171, web/package.json:22), each
+now an `old-name-in-command` step. In the acceptance table, `s-flags-only` stays renamed (the
+risk above), and `{1}` with no `-P`, a free `;`, `x`, `\q`, a private-use or emoji character,
+and an open word after the spec become steps.
+
 #### Acceptance cases
 
 The review's inputs (`rounds/design-review/probe-cases.mjs` of the kit) become test cases of the
@@ -2444,7 +2480,7 @@ with a step; "renamed" means the rename stays as today.
 | Case | Today | After | Stage |
 |---|---|---|---|
 | `s-cmd-percent`, `s-npm-percent`, `t-percent-both`, `s-jinja`, `s-azure-runtime`, `s-at-placeholder`, `s-under-placeholder`, `s-buildkite`, `s-buildkite-string`, `s-helm-list` | renamed, silent | step: a free word of role none | c |
-| `s-flags-before-spec` (shell, workflow, make, two files), `s-flags-only`, `t-flags-first-cmdline`, `t-flags-first-braced`, `t-value-opt-then-flags` | renamed, silent | step: the open word is not the spec | c |
+| `s-flags-before-spec` (shell, workflow, make, two files), `t-flags-first-cmdline`, `t-flags-first-braced`, `t-value-opt-then-flags` | renamed, silent | step: the open word is not the spec | c |
 | `s-entrypoint` | renamed, silent | renamed, with the step for callers it cannot see | c |
 | `t-bg-set-group`, `t-bg-set`, `t-bg-unset` | renamed, silent | step: `$F` is `-it` | d |
 | `s-implicit-npm-caller-md`, `-tilt`, `-txt`, `t-caller-npm-visible-plus-jenkins`, `t-make-from-jenkins` | renamed, silent | renamed, with a step at the call that passes `-it` | b |
@@ -2453,7 +2489,7 @@ with a step; "renamed" means the rename stays as today.
 | `s-api-options-elsewhere` | callbacks step only | and a step at `immutableTypes`, `supportArrayLength` in `options.ts` | b |
 | `f-second-spec-var` | renamed | step (a cost of the rule, above) | c |
 | `t-guarded-set`, `t-multi-word-value`, `t-unquoted-eq`, `t-spec-value-has-flag`, `t-flags-first-known`, `s-circleci-param`, `s-circleci-param-block`, `s-pwsh-splat`, `s-jinja-var-yaml-list`, `s-erb`, `s-azure-macro`, `s-make-goal-flags`, `s-no-caller-all`, `s-no-caller-all-only`, `t-caller-tilt-script`, `t-caller-tilt-function-default`, `f-cd-and-flag`, `f-stderr-var`, `f-export-unknown-child` | step | the same step | all |
-| `f-output-eq-var`, `-env`, `-pwd`, `-make`, `-gha`, `f-auth-eq`, `f-spec-env`, `f-spec-loop`, `f-glob`, `f-npm-plain`, `f-cd-and`, `f-export-unrelated-child`, `f-guarded-def`, `f-redirect`, `t-h-is-value-option`, `s-no-caller-numbered` | renamed | renamed (lost-rename guards) | all |
+| `s-flags-only` (the named risk), `f-output-eq-var`, `-env`, `-pwd`, `-make`, `-gha`, `f-auth-eq`, `f-spec-env`, `f-spec-loop`, `f-glob`, `f-npm-plain`, `f-cd-and`, `f-export-unrelated-child`, `f-guarded-def`, `f-redirect`, `t-h-is-value-option`, `s-no-caller-numbered` | renamed | renamed (lost-rename guards) | all |
 | `f-txt-prose`, `f-txt-deps` | no step | no step | b |
 
 The round 26 findings fall out as follows: `fr26-false-and`, `fr26-true-or`,

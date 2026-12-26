@@ -9,6 +9,7 @@ import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { makefileMigrator } from "../../src/domain/makefile-migration.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
+import { withoutProofs } from "../support/proven-renames.js";
 
 const readers = { json: createJsonTextReader(), yaml: createYamlTextReader() };
 const scanner = new QuotedStringScanner();
@@ -95,7 +96,9 @@ describe("migratePackageManifest", () => {
     const migrated = migratePackageManifest(text, "1.0.0");
 
     expect(JSON.parse(migrated.text).scripts).toEqual({ gen: "openapi-typesafe a.yaml", count: 3 });
-    expect(migrated.changes).toEqual([{ kind: "command-renamed", location: "scripts.gen" }]);
+    expect(withoutProofs(migrated.changes)).toEqual([
+      { kind: "command-renamed", location: "scripts.gen" },
+    ]);
   });
 
   it("migratePackageManifest reports overrides that name an original package", () => {

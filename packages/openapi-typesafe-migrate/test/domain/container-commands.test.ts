@@ -9,6 +9,7 @@ import { shellScript } from "../../src/domain/shell-scripts.js";
 import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
 import { COMPOSE_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
+import { withoutProofs } from "../support/proven-renames.js";
 
 const yaml = createYamlTextReader();
 function stringsOf(text: string): DocumentString[] {
@@ -166,7 +167,9 @@ describe("migrateDockerfile and init entrypoints", () => {
     const migrated = migrateDockerfile(text, "Dockerfile");
 
     expect(migrated.text).toBe(text.replace("openapi-typescript", "openapi-typesafe"));
-    expect(migrated.changes).toEqual([{ kind: "command-renamed", location: "Dockerfile:2" }]);
+    expect(withoutProofs(migrated.changes)).toEqual([
+      { kind: "command-renamed", location: "Dockerfile:2" },
+    ]);
     // `"$@"` gets the words of `docker run <image> …` too, which no file of the project shows.
     expect(migrated.manualSteps.map(({ kind }) => kind)).toEqual(["caller-arguments"]);
   });

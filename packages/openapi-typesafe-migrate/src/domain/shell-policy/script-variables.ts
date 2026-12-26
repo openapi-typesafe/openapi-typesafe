@@ -121,8 +121,7 @@ function withStartWords(shell: FileVariables, file: FileVariables, prior: PriorS
       const name = file.startNameAt?.(word);
       return name === undefined ? shell.referenceAt(word) : startReference(word, name, prior);
     },
-    holeValuesAt: (word: ShellWord) => shell.holeValuesAt?.(word),
-    isOpenHoleAt: (word: ShellWord) => shell.isOpenHoleAt?.(word) === true,
+    holeAt: (word: ShellWord) => shell.holeAt?.(word),
     splitsAt: (word: ShellWord) => shell.splitsAt?.(word) === true,
     singleValueAt: (word: ShellWord) =>
       file.startNameAt?.(word) === undefined ? shell.singleValueAt?.(word) : undefined,
@@ -136,6 +135,6 @@ function withStartWords(shell: FileVariables, file: FileVariables, prior: PriorS
     }
     const own = ownReference(word.raw, left?.values, PARSED_COMMAND_READER);
     const isOnly = left?.isWhole === true && start.isSure !== false;
-    return isOnly || own.isOpen === true ? own : withOutside(own, shell.referenceAt(word));
+    return isOnly || own.open !== undefined ? own : withOutside(own, shell.referenceAt(word));
   }
 }

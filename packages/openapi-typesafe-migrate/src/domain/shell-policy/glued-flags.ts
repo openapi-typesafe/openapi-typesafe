@@ -1,5 +1,6 @@
 import { FLAG_RENAMES } from "../package-names.js";
 import { runText, type WordAutomaton, wordAutomaton } from "../word-automata.js";
+import type { KnowledgePiece } from "./knowledge-pieces.js";
 
 /**
  * Whether the pieces of a word, glued, may spell an old flag (`${F}t` with `F=-i`, `-$F` with
@@ -14,12 +15,6 @@ import { runText, type WordAutomaton, wordAutomaton } from "../word-automata.js"
  * flags next to any text (`gluedSignature`), so a use that many sets reach reads one set of
  * each signature (reach-witnesses.ts) and decides as all of them would.
  */
-
-/** A piece of a word as the reader of glued flags reads it. */
-export type FlagPiece =
-  | { readonly kind: "text"; readonly text: string }
-  | { readonly kind: "values"; readonly values: readonly string[] }
-  | { readonly kind: "open" };
 
 /** A character that is in no flag: any other text of an open piece reads as it does. */
 const OTHER_CHARACTER = "\u0001";
@@ -58,7 +53,7 @@ function openStates(reader: FlagReader, states: ReadonlySet<number>): Set<number
 }
 
 /** The states after one piece. */
-function pieceStates(reader: FlagReader, states: ReadonlySet<number>, piece: FlagPiece) {
+function pieceStates(reader: FlagReader, states: ReadonlySet<number>, piece: KnowledgePiece) {
   if (piece.kind === "open") {
     return openStates(reader, states);
   }
@@ -73,7 +68,7 @@ function pieceStates(reader: FlagReader, states: ReadonlySet<number>, piece: Fla
 }
 
 /** The old flags the glued pieces may spell. */
-export function gluedFlags(pieces: readonly FlagPiece[]): string[] {
+export function gluedFlags(pieces: readonly KnowledgePiece[]): string[] {
   return FLAG_READERS.filter((reader) => {
     let states: ReadonlySet<number> = new Set([reader.automaton.start]);
     for (const piece of pieces) {

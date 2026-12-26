@@ -3,7 +3,7 @@ import { manualStepMessage } from "../../src/application/manual-step-messages.js
 import { MAKE, makeArguments, migratedMakefile } from "../support/gnu-make.js";
 
 /**
- * The renames of one invocation are atomic (atomic-renames.ts): a flag of the generator is
+ * The renames of one invocation are atomic (proven-rename.ts): a flag of the generator is
  * renamed only where its name is renamed too. A name with no one place to edit (a YAML escape
  * in it, a make value pasted into it) is a step, and its flags are kept with it and named in
  * that step: before, `-it` became `--immutable` for the old generator (review of the

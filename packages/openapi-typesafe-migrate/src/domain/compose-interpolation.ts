@@ -92,7 +92,7 @@ export class ComposeInterpolation {
         const values = name === undefined ? undefined : this.names?.get(name)?.values;
         const reference = { written: word.raw, reader: PARSED_COMMAND_READER };
         return values === undefined
-          ? { ...reference, value: "", isOpen: true }
+          ? { ...reference, value: "", open: "parameter" }
           : { ...reference, value: values.join(" ") };
       },
     };

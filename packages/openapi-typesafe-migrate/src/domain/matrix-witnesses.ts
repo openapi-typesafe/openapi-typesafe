@@ -14,7 +14,7 @@ import { type Automaton, runText, textAutomaton, wordAutomaton } from "./word-au
  * value of each key that a later hole reads again, and forgets it after the key's last hole, so
  * a word whose keys are all different costs no more.
  *
- * The targets are an old flag as a whole word (`-it`, `--redoc=x`), as unknown-flag-words.ts
+ * The targets are an old flag as a whole word (`-it`, `--redoc=x`), as word-knowledge.ts
  * reads it, an original package name anywhere, as script-findings.ts reads it, and the
  * generator's command anywhere, which a program word needs to run it.
  */

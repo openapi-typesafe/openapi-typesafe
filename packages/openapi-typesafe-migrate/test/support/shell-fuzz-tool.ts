@@ -29,7 +29,7 @@ export interface ProjectFiles {
 
 /**
  * What the tool did, and whether it gave the generator a renamed flag under its old name (a
- * mixed rename, never right: atomic-renames.ts). Kept out of the oracle's code, whose hash the
+ * mixed rename, never right: proven-rename.ts). Kept out of the oracle's code, whose hash the
  * recorded oracle answers name.
  */
 export interface CheckedResult extends ToolResult {
@@ -74,7 +74,7 @@ const count = (text: string, word: string): number => text.split(word).length - 
 
 /**
  * Whether the migration gave the generator a renamed flag but renamed its name nowhere (outside
- * the manifest): the old generator would get the new flag (atomic-renames.ts).
+ * the manifest): the old generator would get the new flag (proven-rename.ts).
  */
 function isMixedRename(
   before: Readonly<Record<string, string>>,
@@ -103,7 +103,7 @@ const COMMAND_END_RE = /[;|&`)\n]/;
 
 /**
  * Whether the new generator runs with an old flag as a word of its own command: the other
- * direction of a mixed rename, which only a step may leave (atomic-renames.ts).
+ * direction of a mixed rename, which only a step may leave (proven-rename.ts).
  */
 const hasNewNameWithOldFlag = (text: string): boolean =>
   text

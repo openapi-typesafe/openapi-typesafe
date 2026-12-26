@@ -9,7 +9,7 @@ import { offsetsInSpan, spanCover } from "../source/span-cover.js";
 import { valueStep } from "./unrun-values.js";
 
 /**
- * The renames of an invocation are atomic (atomic-renames.ts) also where its program is a
+ * The renames of an invocation are atomic (proven-rename.ts) also where its program is a
  * variable (ADR-048, twenty-first review): `GEN=openapi-typescript; FLAGS=-it; npx $GEN a.yaml
  * $FLAGS` renames the name where the value is set, far from the flags. Where a command that runs
  * the variable as its program has a word that blocks a rename (a variable of old flags), the

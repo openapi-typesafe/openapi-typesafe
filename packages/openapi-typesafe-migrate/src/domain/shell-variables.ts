@@ -42,10 +42,9 @@ function namedValues(definitions: readonly VariableDefinition[]) {
   return { parts, values: new Map([...parts].map(([name, named]) => [name, named.join(" ")])) };
 }
 
-/** The value a word reads: every value of its name, open where the run may give another. */
+/** The value a word reads: every value of its name. */
 function referenceReader(
   { parts, values }: ReturnType<typeof namedValues>,
-  open: ReadonlySet<string>,
   reader: CommandReader,
   alwaysSet: ReadonlySet<string>,
 ): FileVariables["referenceAt"] {
@@ -58,8 +57,7 @@ function referenceReader(
     }
     const alternatives = parts.get(name) ?? [value];
     const reference = { written: word.raw, value, alternatives, reader };
-    const isSet = alwaysSet.has(name) ? { isAlwaysSet: true } : {};
-    return open.has(name) ? { ...reference, ...isSet, isOpen: true } : { ...reference, ...isSet };
+    return alwaysSet.has(name) ? { ...reference, isAlwaysSet: true } : reference;
   };
 }
 
@@ -73,8 +71,7 @@ export function shellVariables(
   definitions: readonly VariableDefinition[],
   reader: CommandReader,
 ): FileVariables {
-  const open = new Set(definitions.filter(({ isOpen }) => isOpen === true).map(({ name }) => name));
-  const single = singleValues(definitions.filter(({ name }) => !open.has(name)));
+  const single = singleValues(definitions);
   const read = definitions.flatMap((definition) => programDefinitions(definition, reader));
   const programs = variablePrograms(read);
   const asWords = variablePrograms(definitionsAsWords(read));
@@ -88,12 +85,7 @@ export function shellVariables(
         ? undefined
         : withWords({ written: program.raw, program: found }, asWords.get(name ?? ""));
     },
-    referenceAt: referenceReader(
-      namedValues(definitions),
-      open,
-      reader,
-      alwaysSetNames(definitions),
-    ),
+    referenceAt: referenceReader(namedValues(definitions), reader, alwaysSetNames(definitions)),
     singleValueAt: (word) => {
       const name = nameAt(word);
       return name === undefined ? undefined : single.get(name);
@@ -214,8 +206,7 @@ export function withShellAssignments(
       sourcedUse(program, own, reach.reaching, (text) => wordProgram(text, reader)) ??
       combinedUse(all.programAt(program), file.programAt(program)),
     referenceAt: (word) => (isSourcedSplit(word) ? undefined : own.referenceAt(word)),
-    holeValuesAt: (word) => file.holeValuesAt?.(word),
-    isOpenHoleAt: (word) => file.isOpenHoleAt?.(word) === true,
+    holeAt: (word) => file.holeAt?.(word),
     splitsAt,
     singleValueAt: (word) => own.singleValueAt?.(word),
   };
@@ -278,7 +269,7 @@ function expansionUse(
   // A default (`${GEN:-x}`) of a variable known to be empty (`ARG GEN` with no value, ADR-048
   // twenty-first review) is its word alone; an alternative gives its word only when it is set.
   const reference = variables.referenceAt({ ...word, raw: `$${expansion.name}` });
-  const isEmpty = reference !== undefined && reference.isOpen !== true && reference.value === "";
+  const isEmpty = reference !== undefined && reference.open === undefined && reference.value === "";
   // A variable that every run sets never gives `${GEN-x}` its word (round 20): `ARG GEN=`.
   const isWordUnused =
     reference?.isAlwaysSet === true && !expansion.isNullTest && expansion.use !== "alternative";
@@ -298,8 +289,7 @@ export function withWordExpansions(variables: FileVariables, reader: CommandRead
     programAt: (program) =>
       variables.programAt(program) ?? expansionUse(program, variables, reader),
     referenceAt: (word) => variables.referenceAt(word),
-    holeValuesAt: (word) => variables.holeValuesAt?.(word),
-    isOpenHoleAt: (word) => variables.isOpenHoleAt?.(word) === true,
+    holeAt: (word) => variables.holeAt?.(word),
     splitsAt: (word) => variables.splitsAt?.(word) === true,
     singleValueAt: (word) => variables.singleValueAt?.(word),
   };
@@ -328,8 +318,7 @@ export function withUnreadVariables(variables: FileVariables): FileVariables {
         ? { written: program.raw, program: "generator-or-other" }
         : undefined),
     referenceAt: (word) => variables.referenceAt(word),
-    holeValuesAt: (word) => variables.holeValuesAt?.(word),
-    isOpenHoleAt: (word) => variables.isOpenHoleAt?.(word) === true,
+    holeAt: (word) => variables.holeAt?.(word),
     splitsAt: (word) => variables.splitsAt?.(word) === true,
     singleValueAt: (word) => variables.singleValueAt?.(word),
   };

@@ -68,7 +68,7 @@ export function justfileVariables({ values, programs, exported }: JustVariables)
       const reader = PARSED_COMMAND_READER;
       // A value just computes at run time (round 23) may hold any text.
       return value === undefined
-        ? { written: word.raw, value: "", reader, isOpen: true }
+        ? { written: word.raw, value: "", reader, open: "substitution" }
         : { written: word.raw, value, reader };
     },
   };

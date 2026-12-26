@@ -3,7 +3,7 @@ import type { AppendedValue } from "./argument-findings.js";
 import type { FileVariables, VariableProgramUse, VariableReference } from "./file-variables.js";
 import { isExported } from "./make-assignments.js";
 import { callReferences, type TextsAt, valueSpansOf } from "./make-call-references.js";
-import { isOpenChain, isSetOutsideChain, type MakeChain } from "./make-chains.js";
+import { chainsOpenReason, type MakeChain } from "./make-chains.js";
 import { chainCommands } from "./make-command-expansion.js";
 import { alternativesProgramOf, chainProgram } from "./make-program-walk.js";
 import { isComputed, lookupAt, type MakeReading, referencedName } from "./make-programs.js";
@@ -158,10 +158,10 @@ function referenceReader(
     const writtenValue = chainsText(reading, chains, evaluated.get(name) ?? []);
     const expanded = harmlessExpansion(textsAt(offset), chains, writtenValue, offset);
     const value = expanded ?? writtenValue;
-    const isOpen = chains.some(isOpenChain);
-    const isSetOutside = chains.some(isSetOutsideChain);
     const valueSpans = chains.flatMap((chain) => chainRanges(reading, chain) ?? []);
-    return { written, value, reader: PARSED_COMMAND_READER, isOpen, isSetOutside, valueSpans };
+    const reference = { written, value, reader: PARSED_COMMAND_READER, valueSpans };
+    const open = chainsOpenReason(chains);
+    return open === undefined ? reference : { ...reference, open };
   };
 }
 

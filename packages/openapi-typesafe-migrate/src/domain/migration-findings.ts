@@ -1,5 +1,6 @@
 import type { KeptPackageStep } from "./kept-package-step.js";
 import type { UncertainCause } from "./make-line-types.js";
+import type { ProvenRename } from "./rename-proof.js";
 import type { VariableFlagStep } from "./variable-flag-steps.js";
 
 /**
@@ -66,7 +67,7 @@ export type Change =
       readonly name: string;
       readonly spec: string;
     }
-  | ({ readonly kind: "command-renamed"; readonly location: string } & InValue)
+  | ({ readonly kind: "command-renamed"; readonly location: string } & InValue & ProvenRename)
   | {
       readonly kind: "package-name-renamed";
       readonly location: string;
@@ -79,12 +80,7 @@ export type Change =
       readonly from: string;
       readonly to: string;
     } & InValue)
-  | {
-      readonly kind: "specifier-renamed";
-      readonly line: number;
-      readonly from: string;
-      readonly to: string;
-    }
+  | ({ readonly kind: "specifier-renamed"; readonly line: number } & WordRename)
   | { readonly kind: "transform-rewritten"; readonly line: number }
   | { readonly kind: "declaration-removed"; readonly line: number; readonly name: string };
 

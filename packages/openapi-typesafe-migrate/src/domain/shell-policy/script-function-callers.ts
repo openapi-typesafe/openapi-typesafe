@@ -1,6 +1,6 @@
 import { type Finding, flagFindings, type Locate } from "../argument-findings.js";
 import { commandRoles } from "../command-roles.js";
-import { GENERATOR_VALUE_OPTIONS } from "../package-names.js";
+import { GENERATOR_VALUE_OPTIONS } from "../generator-options.js";
 import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/invocation-finder.js";
 import type { ShellWord } from "../shell-word-parts.js";

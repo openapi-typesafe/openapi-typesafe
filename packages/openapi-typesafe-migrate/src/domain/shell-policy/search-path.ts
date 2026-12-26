@@ -142,7 +142,7 @@ const pathWords = (words: readonly ShellWord[]): ShellWord[] =>
 
 /** Whether a reference has no value of its own: code the tool does not read may give it. */
 const isUnread = (reference: VariableReference | undefined): boolean =>
-  reference?.isOpen === true && reference.value.trim() === "";
+  reference?.open !== undefined && reference.value.trim() === "";
 
 /** What a command's program finds in the PATH a set or the file gives, as `$PATH` reads it. */
 function referencedPath(program: ShellWord, variables: FileVariables) {
