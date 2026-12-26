@@ -2219,6 +2219,11 @@ read reads only the lines of its own renames. The cause of the gap: the growth g
 before these commits (2026-12-25) and not on the commits of rounds 26 to 28; it is part of every
 gate run from here on.
 
+The coarse groups of this round had the same flaw: each test read every command and every rename
+of the text. Now the commands are sorted into their bodies once, a test counts the renames in its
+words by binary search, and each body is grouped once in each direction, by its first keeper,
+whose test or run the steps name. A growth case of many tests before runs guards it.
+
 *Round 28: known limits, not fixed in this round.* Not all of them fail closed; each says what
 it does:
 

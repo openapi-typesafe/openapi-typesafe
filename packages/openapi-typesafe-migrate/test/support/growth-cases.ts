@@ -284,6 +284,17 @@ function migrateLongScript(size: number): number {
 }
 
 /**
+ * A script of many tests that keep the old name, each before a run in the same body (round 29):
+ * each test once read every command and every rename of the text.
+ */
+function migrateGuardedRuns(size: number): number {
+  const script = lines(
+    ...numbered(size, (index) => `grep -q openapi-typescript d${index} && npx openapi-typescript`),
+  );
+  return migrateCommandLines(script, "gen.sh").manualSteps.length - size;
+}
+
+/**
  * A shell script that sets many names and reassigns one: whether each assignment says what its
  * variable's program is was once found by scanning all assignments before it (round 7).
  */
@@ -479,6 +490,10 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   },
   "a chain of includes by a variable": { base: 75, run: planIncludeChain },
   "a script whose every line runs the generator": { base: 2000, run: migrateLongScript },
+  "a script of many tests that keep the old name before runs": {
+    base: 1000,
+    run: migrateGuardedRuns,
+  },
   "uses of a flag variable after each of its sets": { base: 1000, run: migrateFlagVariableUses },
   "sets inside many functions": { base: 500, run: migrateFunctionSets },
   "a shell script of many assignments": { base: 2000, run: migrateShellAssignments },

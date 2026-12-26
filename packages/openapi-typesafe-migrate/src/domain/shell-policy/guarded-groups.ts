@@ -5,6 +5,7 @@ import type { CommandScope } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/invocation-finder.js";
 import { WRITERS } from "../shell-invocations/producer-texts.js";
 import type { ShellWord } from "../shell-word-parts.js";
+import { lastAtMost } from "../source/span-cover.js";
 import { decide } from "./decide.js";
 import { fileTestOperands } from "./file-tests.js";
 import { policyWord } from "./program-decisions.js";
@@ -49,11 +50,20 @@ function bodyOf(scope: CommandScope): CommandScope {
   return current;
 }
 
-/** A word of a test that names the generator more often than renames reach it. */
+/** How many of the sorted offsets are below a bound, by binary search (`lastAtMost`). */
+function countBelow(sorted: readonly number[], bound: number): number {
+  const last = lastAtMost(sorted, bound - 1);
+  return (sorted[last] ?? bound) < bound ? last + 1 : 0;
+}
+
+/**
+ * A word of a test that names the generator more often than renames reach it; the renames are
+ * sorted, so a word counts its own in log time.
+ */
 function keptMention(words: readonly ShellWord[], renamed: readonly number[]) {
   return words.find((word) => {
-    const renames = renamed.filter((offset) => word.start <= offset && offset < word.end);
-    return mentionCount(word.value) > renames.length;
+    const renames = countBelow(renamed, word.end) - countBelow(renamed, word.start);
+    return mentionCount(word.value) > renames;
   });
 }
 
@@ -76,8 +86,37 @@ function keptRunFindings(own: readonly Finding[], step: (offset: number) => Find
   return first === undefined ? [...own] : [step(first.offset), ...others];
 }
 
-/** The findings of the commands of a text, which a group changes in place. */
-type TextFindings = Map<Invocation, readonly Finding[]> & { readonly locate: Locate };
+/** The commands of each body of a text, so that a group reads only its own body. */
+function bodiesOf(invocations: readonly Invocation[]): Map<CommandScope, Invocation[]> {
+  const bodies = new Map<CommandScope, Invocation[]>();
+  for (const invocation of invocations) {
+    const body = bodyOf(invocation.scope);
+    const members = bodies.get(body) ?? [];
+    members.push(invocation);
+    bodies.set(body, members);
+  }
+  return bodies;
+}
+
+/**
+ * The findings of the commands of a text, which a group changes in place, with the commands of
+ * each body and the bodies already grouped each way: a body is grouped once in each direction,
+ * by its first keeper, so a body of many tests stays linear.
+ */
+type TextFindings = Map<Invocation, readonly Finding[]> & {
+  readonly locate: Locate;
+  readonly bodies: ReadonlyMap<CommandScope, readonly Invocation[]>;
+  readonly grouped: Readonly<Record<KeptWith["keptBy"], Set<CommandScope>>>;
+};
+
+/** Whether a body is still to be grouped in a direction; from now on it counts as grouped. */
+function isFirstOfBody(found: TextFindings, invocation: Invocation, keptBy: KeptWith["keptBy"]) {
+  const body = bodyOf(invocation.scope);
+  const grouped = found.grouped[keptBy];
+  const isFirst = !grouped.has(body);
+  grouped.add(body);
+  return isFirst;
+}
 
 /** A command that keeps the generator's name, by its word, and the commands kept with it. */
 interface Keeper {
@@ -88,15 +127,12 @@ interface Keeper {
 }
 
 /** Keeps each command of the keeper's body that it joins, with a step that names the keeper. */
-function keepGroup(keeper: Keeper, invocations: readonly Invocation[], found: TextFindings) {
+function keepGroup(keeper: Keeper, found: TextFindings) {
   const { invocation, word, keptBy, joins } = keeper;
   const { locate } = found;
-  const body = bodyOf(invocation.scope);
-  const members = invocations.filter(
+  const members = (found.bodies.get(bodyOf(invocation.scope)) ?? []).filter(
     (other) =>
-      bodyOf(other.scope) === body &&
-      joins(other, found.get(other) ?? []) &&
-      (found.get(other) ?? []).some(isGeneratorRename),
+      joins(other, found.get(other) ?? []) && (found.get(other) ?? []).some(isGeneratorRename),
   );
   const places = members.map((member) =>
     locate(found.get(member)?.find(isGeneratorRename)?.offset ?? 0),
@@ -145,19 +181,22 @@ export function guardedGroupFindings(
   own: ReadonlyMap<Invocation, readonly Finding[]>,
   locate: Locate,
 ): ReadonlyMap<Invocation, readonly Finding[]> {
-  const found = Object.assign(new Map(own), { locate });
+  const grouped = { test: new Set<CommandScope>(), run: new Set<CommandScope>() };
+  const found = Object.assign(new Map(own), { locate, bodies: bodiesOf(invocations), grouped });
   const renames = invocations.flatMap((invocation) =>
     (own.get(invocation) ?? []).filter(isGeneratorRename),
   );
   const offsets = renames.map((finding) => finding.edit?.start ?? finding.offset);
+  offsets.sort((left, right) => left - right);
   for (const { invocation, word } of keptTests(invocations, offsets)) {
-    keepGroup({ invocation, word, keptBy: "test", joins: () => true }, invocations, found);
+    if (isFirstOfBody(found, invocation, "test")) {
+      keepGroup({ invocation, word, keptBy: "test", joins: () => true }, found);
+    }
   }
   for (const invocation of invocations) {
     const word = keptRunWord(invocation, found.get(invocation) ?? []);
-    if (word !== undefined) {
-      const joins = isFileTest;
-      keepGroup({ invocation, word, keptBy: "run", joins }, invocations, found);
+    if (word !== undefined && isFirstOfBody(found, invocation, "run")) {
+      keepGroup({ invocation, word, keptBy: "run", joins: isFileTest }, found);
     }
   }
   return found;
