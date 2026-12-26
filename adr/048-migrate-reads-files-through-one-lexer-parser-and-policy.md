@@ -2140,6 +2140,14 @@ both ways (keep the output, or act as version 6 did). The tool does not read the
 major, so a version 6 project gets the same step, as it did before round 27: fail closed, never
 a silent change.
 
+*Round 28: recipe arguments reach the generator only through a recipe that passes them.* A just
+call's words after its recipe (`just lint "$target"`) are that recipe's arguments, so they reach
+the generator only where a line of that recipe runs it (or just again) and pastes a parameter or
+the positional arguments, or a dependency takes a parameter (just-passing-recipes.ts). A name no
+justfile defines (a module, an alias) still passes them, and overrides (`f=-it`) reach every
+recipe as before. A line that copies the arguments into a variable (`args="$@"`) counts too in a
+recipe that runs the generator, since another line may paste that variable.
+
 #### Types and modules
 
 All new types are closed unions, matched with `assertNever` (domain/assert-never.ts).

@@ -41,12 +41,22 @@ function valueAt(words: readonly string[], at: number): { value?: string; next: 
     : null;
 }
 
+/** Whether the recipe that a call names (`gen`, `ci/gen`, `ci::gen`) passes its arguments on. */
+export type PassesArguments = (recipe: string) => boolean;
+
+const MODULE_SEPARATOR_RE = /\/|::/;
+const recipeName = (word: string): string => word.split(MODULE_SEPARATOR_RE).at(-1) ?? "";
+
 /**
  * The values that the `just` call of a command's words sets, as written, and the arguments of
- * its recipes (round 27): both reach a recipe line that pastes a value. Undefined where the
+ * its recipes (round 27): both reach a recipe line that pastes a value. The arguments count only
+ * when the first recipe passes them on (round 28, just-passing-recipes.ts). Undefined where the
  * words run no just. The overrides end at the first recipe name.
  */
-export function justCommandLineValues(words: readonly string[]): string[] | undefined {
+export function justCommandLineValues(
+  words: readonly string[],
+  passesArguments: PassesArguments = () => true,
+): string[] | undefined {
   const start = words.findIndex((word) => JUST_PROGRAMS.has(baseName(word)));
   if (start < 0) {
     return undefined;
@@ -57,7 +67,7 @@ export function justCommandLineValues(words: readonly string[]): string[] | unde
     if (read === null) {
       // The words after the first recipe are its arguments (`just types -it`), which a recipe
       // parameter pastes as `{{ flags }}`, or the names of more recipes.
-      values.push(...words.slice(at + 1));
+      values.push(...(passesArguments(recipeName(words[at] as string)) ? words.slice(at + 1) : []));
       break;
     }
     values.push(...(read.value === undefined ? [] : [read.value]));

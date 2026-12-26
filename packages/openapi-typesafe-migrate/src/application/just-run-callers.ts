@@ -1,4 +1,5 @@
-import { justCommandLineValues } from "../domain/just-command-line-values.js";
+import { justCommandLineValues, type PassesArguments } from "../domain/just-command-line-values.js";
+import { justRecipes } from "../domain/just-passing-recipes.js";
 import { callerRefusal, withKeptAt } from "../domain/linked-renames.js";
 import type { ManualStep } from "../domain/migration-findings.js";
 import { mayNameGenerator } from "../domain/package-names.js";
@@ -38,9 +39,30 @@ async function generatorJustfiles({ paths, files }: JustRunReading): Promise<str
   return found;
 }
 
+/**
+ * Whether a recipe that a call names passes its arguments on, read from every justfile of the
+ * project (just-passing-recipes.ts). A name that no justfile defines (a module, a file the tool
+ * cannot read) passes them: the step stays (fail closed).
+ */
+async function passingRecipes({ paths, files }: JustRunReading): Promise<PassesArguments> {
+  const names = new Set<string>();
+  const passing = new Set<string>();
+  for (const path of paths.filter((one) => JUSTFILE_NAMES.has(baseName(one)))) {
+    const read = await files.read(path);
+    const recipes = read.kind === "read" ? justRecipes(read.text) : undefined;
+    for (const name of recipes?.names ?? []) {
+      names.add(name);
+    }
+    for (const name of recipes?.passing ?? []) {
+      passing.add(name);
+    }
+  }
+  return (recipe) => passing.has(recipe) || !names.has(recipe);
+}
+
 /** The step of a command whose just call sets values that pass old flags, or unseen words. */
-function justRunStep(command: ProjectCommand): ManualStep[] {
-  const values = justCommandLineValues(command.values);
+function justRunStep(command: ProjectCommand, passesArguments: PassesArguments): ManualStep[] {
+  const values = justCommandLineValues(command.values, passesArguments);
   if (values === undefined || values.length === 0) {
     return [];
   }
@@ -64,9 +86,10 @@ export async function justRunSteps(reading: JustRunReading): Promise<RunCallers>
     return NO_RUN_CALLERS;
   }
   const { commands } = await reading.commandIndex();
+  const passesArguments = await passingRecipes(reading);
   const steps = new Map<string, ManualStep[]>();
   for (const command of commands) {
-    for (const step of readingFile(command.path, () => justRunStep(command))) {
+    for (const step of readingFile(command.path, () => justRunStep(command, passesArguments))) {
       steps.set(command.path, [...(steps.get(command.path) ?? []), step]);
     }
   }
