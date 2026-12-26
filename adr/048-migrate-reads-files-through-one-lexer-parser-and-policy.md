@@ -2186,6 +2186,26 @@ rc.16 also gave).
 it guards. `type`, `which` and `hash` (with `-p <file>` as an option with a value) are launchers
 now too, so they rename the same way. On the real corpus this changed nothing.
 
+*Round 29: a test that keeps an old name keeps the runs of its body.* A test that the tool cannot
+rename (`grep -q openapi-typescript <<< "$DEPS" && npx openapi-typescript …`, a function called
+with the bare name, `has openapi-typescript || npm i -g openapi-typescript`, a kept path) may
+choose the old generator, while the run or install it guards was renamed. No link from each test
+to the commands it decides is built: the body is the unit (shell-policy/guarded-groups.ts). The
+InvocationFinder marks a command as a test (`Invocation.isTest`) where its status decides what
+runs: a pipeline before `&&` or `||`, and the commands of an `if`, `while` or `until` condition
+(reading-scopes.ts `pipelineReading`, `conditionTest`). A test whose words name the generator
+more often than renames of the generator reach them keeps every command of the same body that
+renames the generator (its run, its install, a renamed file test): their edits go, flags too, and
+each gets a `guarded-run-kept` step that names the test and every run kept with it. The body is
+the nearest function, second shell or script; a subshell or `$( )` is in its body. A writer
+(`echo`, `printf`) is no test, and comments are no words. The group works the other way too: a
+run that the policy would rename as the generator but whose name is kept (a refused argv such as
+`"${args[@]}"`, or a test's group) keeps every renamed file test of its body, with a
+`guarded-run-kept` step (`keptBy: "run"`) that names the run. On the real corpus this kept 2
+installs (Softsensor install/stacks.sh:110, install/productivity_extras.sh:84) and one file test
+(clawdi scripts/openapi-typescript.sh:39, whose run at :48 is kept), so test and run agree, and
+added 2 steps (the clawdi step replaces its old-name step).
+
 *Round 28: known limits, not fixed in this round.* Not all of them fail closed; each says what
 it does:
 

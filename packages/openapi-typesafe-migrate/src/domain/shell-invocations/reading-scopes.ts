@@ -1,11 +1,12 @@
 import { commandRoles } from "../command-roles.js";
 import { ASSIGNMENT_RE, argumentAssignments, shellAssignments } from "../shell-assignments.js";
-import type {
-  AndOrList,
-  Command,
-  CommandList,
-  CompoundCommand,
-  Pipeline,
+import {
+  type AndOrList,
+  type Command,
+  type CommandList,
+  type CompoundCommand,
+  hasCommands,
+  type Pipeline,
 } from "../shell-parser/shell-ast.js";
 import { SHELLS } from "../shell-scripts.js";
 import type { ShellCommand } from "../shell-word-parts.js";
@@ -169,6 +170,36 @@ export function listScope(
     command.kind === "if" && command.branches.some((one) => one.condition === list);
   const isEnding = isEndingList(reading.script.text, list, reading.isErrexit && !isCondition);
   return { scope: isEnding ? { kind: "branch", parent, isEnding } : { kind: "branch", parent } };
+}
+
+/** Whether `list` is the condition of an `if` branch or of a `while` or `until` loop. */
+function isConditionList(command: CompoundCommand, list: CommandList): boolean {
+  if (command.kind === "if") {
+    return command.branches.some((branch) => branch.condition === list);
+  }
+  return command.kind === "loop" && command.condition === list;
+}
+
+/** A test mark for the commands of a condition list (`Invocation.isTest`), none for others. */
+export const conditionTest = (command: CompoundCommand, list: CommandList): Partial<Reading> =>
+  isConditionList(command, list) ? { isTest: true } : {};
+
+/**
+ * The reading of the pipeline at `index` of an and-or list: one after `&&` or `||` may run or
+ * not, and one before them is a test, whose status decides what runs after it.
+ */
+export function pipelineReading(
+  found: Found,
+  start: Reading,
+  andOr: AndOrList,
+  index: number,
+): Reading {
+  const pipeline = andOr.pipelines[index];
+  const guarded =
+    index === 0 || pipeline === undefined || !hasCommands(pipeline)
+      ? start
+      : guardedReading(found, start, pipeline);
+  return index < andOr.pipelines.length - 1 ? { ...guarded, isTest: true } : guarded;
 }
 
 /** The scope of each part of a pipeline of several commands: bash runs each in a subshell. */

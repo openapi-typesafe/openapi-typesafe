@@ -17,6 +17,7 @@ import type { Span } from "../source/span.js";
 import { callerGroupFindings } from "./caller-groups.js";
 import { decide } from "./decide.js";
 import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
+import { guardedGroupFindings } from "./guarded-groups.js";
 import { heldPathFindings, withHeld } from "./held-path-uses.js";
 import { otherWordFindings } from "./other-word-findings.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
@@ -176,7 +177,12 @@ function commandFindings(read: ReadCommands, locate: Locate, context: ScriptCont
         : otherWordFindings(invocation, flags, locate),
     ]),
   );
-  const script = { invocations, locate, sites: context.sourced?.callerSites, findings: own };
+  const script = {
+    invocations,
+    locate,
+    sites: context.sourced?.callerSites,
+    findings: guardedGroupFindings(invocations, own, locate),
+  };
   return [...linkedFindings(script, runIndexWith(variables)), ...appended];
 }
 

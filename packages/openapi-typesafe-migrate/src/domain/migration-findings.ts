@@ -1,3 +1,4 @@
+import type { GuardedRunStep } from "./guarded-run-step.js";
 import type { KeptPackageStep } from "./kept-package-step.js";
 import type { UncertainCause } from "./make-line-types.js";
 import type { RemovedOptionStep } from "./removed-option-step.js";
@@ -148,6 +149,7 @@ export type ManualStep =
   /** A pinned old package, or a removal of one (`npm uninstall x`): kept, it names no successor. */
   | KeptPackageStep
   | { readonly kind: "old-package-file"; readonly location: string; readonly path: string }
+  | GuardedRunStep
   | {
       readonly kind: OldNameStepKind;
       readonly location: string;

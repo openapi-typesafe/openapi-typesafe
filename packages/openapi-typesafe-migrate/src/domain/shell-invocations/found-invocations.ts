@@ -40,6 +40,11 @@ export interface Invocation {
    * `||` there, nor held by a variable or a parameter expansion (variable-reach.ts).
    */
   readonly isOnEveryPath: boolean;
+  /**
+   * Whether the command stands where its status decides what runs: before `&&` or `||`, or in
+   * the condition of an `if`, `while` or `until` (guarded-groups.ts).
+   */
+  readonly isTest?: boolean;
 }
 
 /** Text the shell does not run, or that the tool does not read. */
@@ -149,6 +154,8 @@ export interface Reading {
   readonly scope?: CommandScope | undefined;
   /** Whether the commands read run after `&&` or `||` in their scope, so they may not run. */
   readonly isGuarded?: boolean | undefined;
+  /** Whether the status of the commands read decides what runs (`Invocation.isTest`). */
+  readonly isTest?: boolean | undefined;
   /** Whether `set -e` is on there: a list that ends with `false` ends the shell. */
   readonly isErrexit?: boolean | undefined;
   /** Whether the commands read are a part of a pipeline, which bash runs in a subshell. */
@@ -323,5 +330,7 @@ export function addInvocation(
   const { script, heldBy, functionName } = reading;
   const scope = reading.scope ?? found.scope;
   const isOnEveryPath = isOnEveryPathOf(reading);
-  found.invocations.push({ script, lexed, words, heldBy, functionName, scope, isOnEveryPath });
+  const test = reading.isTest === true ? { isTest: true } : {};
+  const place = { heldBy, functionName, scope, isOnEveryPath, ...test };
+  found.invocations.push({ script, lexed, words, ...place });
 }

@@ -48,14 +48,15 @@ import {
 } from "./reading-flow.js";
 import {
   addLoopVariable,
+  conditionTest,
   functionReading,
-  guardedReading,
   listReading,
   listScope,
   type NestedCommand,
   NO_COMMAND,
   nestedCommand,
   nestedScope,
+  pipelineReading,
   readingAfter,
   stageScope,
 } from "./reading-scopes.js";
@@ -221,7 +222,7 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
   addLoopVariable(found, reading, command);
   const envFile = compoundEnvFile(reading, command.redirects);
   for (const list of compoundLists(command)) {
-    const scope = listScope(found, reading, command, list);
+    const scope = { ...listScope(found, reading, command, list), ...conditionTest(command, list) };
     const inList = { ...reading, isConditional: true, envFile, ...scope };
     visitList(found, inList, list);
   }
@@ -269,8 +270,7 @@ function visitList(found: Found, reading: Reading, list: CommandList): void {
     for (const [index, pipeline] of andOr.pipelines.entries()) {
       // An empty pipeline (`time` alone) runs nothing; one after `&&` or `||` may run or not.
       if (hasCommands(pipeline)) {
-        const guarded = index === 0 ? start : guardedReading(found, start, pipeline);
-        visitPipeline(found, guarded, pipeline);
+        visitPipeline(found, pipelineReading(found, start, andOr, index), pipeline);
       }
     }
     current = readingAfter(current, andOr);
