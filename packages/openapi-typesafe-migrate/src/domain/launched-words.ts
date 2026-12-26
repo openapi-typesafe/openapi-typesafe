@@ -30,6 +30,7 @@ const ASSIGNMENT_RE = /^[A-Za-z_]\w*=/;
 const PASS_THROUGH_NAMES: ReadonlySet<string> = new Set([
   ...["corepack", "npx", "pnpx", "bunx", "env", "cross-env", "time", "nice", "nohup", "exec"],
   ...["command", "builtin", "timeout", "sudo", "dotenv", "dotenvx run", "doppler run", "stdbuf"],
+  "env-cmd",
   ...["npm exec", "npm x", "pnpm exec", "pnpm dlx", "yarn dlx", "yarn exec", "bun x", "xargs"],
 ]);
 /** The options of launchers that run the command in another folder, in any written form. */

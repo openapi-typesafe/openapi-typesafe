@@ -129,6 +129,8 @@ export const LAUNCHERS: readonly Launcher[] = [
   launcher(["ts-node"], NONE, new Set([...NODE_OPTIONS, "-P", "--project", "-O", "--compiler"])),
   launcher(["cross-env"]),
   launcher(["dotenv"], NONE, new Set(["-e", "-c", "-v"])),
+  // env-cmd loads an env file and runs its command (round 27, rb-env-cmd).
+  launcher(["env-cmd"], NONE, new Set(["-f", "--file", "-r", "--rc-file", "-e", "--environments"])),
   launcher(["env"], NONE, new Set(["-u", "--unset", "-C", "--chdir"])),
   launcher(["exec"], NONE, new Set(["-a"])),
   launcher(["command"]),
