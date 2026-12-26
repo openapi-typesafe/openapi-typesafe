@@ -277,7 +277,7 @@ export function migrateYamlCommands(
   const isRead = (value: DocumentString) => isShellText(value) || isItemValue(value, entries);
   return appliedFindings(text, [
     sharedValueFindings(shellValues, contextOf, shared, workflowDirectories(strings)),
-    dataStringFindings(strings, reading, isRead, shared),
+    dataStringFindings(strings, reading, isRead, { ...shared, file }),
     ...containers.findings,
     textFindings(execListSteps(execItems, locate), text),
     otherShellFindings(valuesOf(strings, reading.commandKeys), shellOf, { text, locate }),

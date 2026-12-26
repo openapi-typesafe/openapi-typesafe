@@ -1,4 +1,5 @@
 import { isApiDescription } from "../domain/api-descriptions.js";
+import { isPlatformLabel } from "../domain/platform-labels.js";
 import { isInSpans, printedHeredocSpans } from "../domain/shell-invocations/printed-heredocs.js";
 import { textArgumentSpans } from "../domain/shell-invocations/text-arguments.js";
 import { lexShell } from "../domain/shell-lexer/shell-lexer.js";
@@ -175,14 +176,16 @@ export function printedValueLines(
   isOpen: IsOpenLine,
 ) {
   const lines = new Set<number>();
-  for (const { value, start } of dataStrings(file.path, file.text, readers)) {
+  for (const { value, start, path } of dataStrings(file.path, file.text, readers)) {
     if (!namesOldName(value)) {
       continue;
     }
     const valueLines = [...value.split(NEWLINE).keys()].map((index) =>
       valueLine(file, start, lineAt, index),
     );
-    if (!valueLines.some(isOpen) || !isPrintedValue(value)) {
+    // A label that the CI platform reads itself runs nothing (platform-labels.ts).
+    const isLabel = path !== undefined && isPlatformLabel(file.path, path);
+    if (!valueLines.some(isOpen) || !(isLabel || isPrintedValue(value))) {
       continue;
     }
     for (const line of valueLines) {

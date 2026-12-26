@@ -24,10 +24,11 @@ const DATA_PLACES: readonly (readonly [string, string, (value: string) => string
     WORKFLOW,
     (value) => `x-meta:\n  note: ${value}\n${STEPS}      - run: echo\n`,
   ],
+  // A workflow step name is a label that GitHub reads itself (round27-low.test.ts), no data.
   [
-    "a workflow step name",
+    "a job's environment URL",
     WORKFLOW,
-    (value) => `${STEPS}      - name: ${value}\n        run: echo\n`,
+    (value) => `${STEPS}      - run: echo\n    environment: { name: e, url: ${value} }\n`,
   ],
   [
     "an action input",

@@ -5,6 +5,7 @@ import { type DocumentString, ownerKeyOf } from "./config-documents.js";
 import { type HeldValue, withHeldValues } from "./exported-values.js";
 import { mayNameGenerator } from "./package-names.js";
 import { PAIRED_KEYS } from "./paired-key-values.js";
+import { isPlatformLabel } from "./platform-labels.js";
 import { placeOf, type ScriptSpan, sourceScript } from "./shell-invocations/script-text.js";
 import { dataFindings } from "./shell-policy/unread-findings.js";
 import type { VariableReferences, YamlCommandFile } from "./yaml-environments.js";
@@ -16,7 +17,8 @@ import { yamlScript } from "./yaml-scripts.js";
  * read them (an action runs its inputs as it likes), so none is proven safe: each command in
  * one whose program names an old package gets a step, never a rename, as data in a script does.
  * Prose (`Run openapi-typescript to …`) names no program, so it gets none, and a single word
- * is a name (a package, a label, a tool), not a command line, so it gets none either.
+ * is a name (a package, a label, a tool), not a command line, so it gets none either. A label
+ * that the CI platform reads itself (a workflow step name, platform-labels.ts) is no data.
  */
 
 /** A value of more than one word, which can be a command line. */
@@ -56,6 +58,8 @@ interface DataPlace {
   readonly locate: Locate;
   /** The exported values that a reader in another file holds (exported-value-readers.ts). */
   readonly held?: readonly HeldValue[] | undefined;
+  /** The file's path, which tells its CI platform's labels (platform-labels.ts). */
+  readonly file: string;
 }
 
 /**
@@ -66,9 +70,10 @@ export function dataStringFindings(
   strings: readonly DocumentString[],
   kind: YamlCommandFile,
   isReadElsewhere: (value: DocumentString) => boolean,
-  { text, references, locate, held }: DataPlace,
+  { text, references, locate, held, file }: DataPlace,
 ): ShellTextFindings {
-  const isRead = (value: DocumentString) => isReadElsewhere(value) || isReadByKind(value, kind);
+  const isRead = (value: DocumentString) =>
+    isReadElsewhere(value) || isReadByKind(value, kind) || isPlatformLabel(file, value.path);
   const read = new Set(strings.filter(isRead).map((value) => value.start));
   // A string given at places of two classes is read twice; its steps at one offset are one step
   // (textFindings), and a file kind has a fixed few classes, so the work stays linear.

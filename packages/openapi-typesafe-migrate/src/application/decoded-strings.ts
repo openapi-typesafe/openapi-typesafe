@@ -1,4 +1,5 @@
 import type { TreeNode } from "../domain/config-documents.js";
+import type { DocumentPath } from "../domain/config-tree.js";
 import { tomlStrings } from "../domain/toml-lists.js";
 import type { DocumentReaders } from "./ports.js";
 
@@ -13,6 +14,8 @@ import type { DocumentReaders } from "./ports.js";
 export interface DecodedString {
   readonly value: string;
   readonly start: number;
+  /** The key path of a value of a JSON or YAML document; a key and a TOML string have none. */
+  readonly path?: DocumentPath;
 }
 
 const ESCAPE = "\\";
@@ -20,20 +23,38 @@ const JSON_FILE_RE = /\.jsonc?$/i;
 const YAML_FILE_RE = /\.ya?ml$/i;
 const TOML_FILE_RE = /\.toml$/i;
 
-/** The scalars of parsed documents, keys and values, in no set order. */
+/** A node to read and its key path; a key has none. */
+interface PlacedNode {
+  readonly node: TreeNode;
+  readonly path: DocumentPath | undefined;
+}
+
+/** The scalars of parsed documents, keys and values, in no set order, each value with its path. */
 function treeStrings(documents: readonly TreeNode[]): DecodedString[] {
   const found: DecodedString[] = [];
-  const stack = [...documents];
-  for (let node = stack.pop(); node !== undefined; node = stack.pop()) {
+  const stack: PlacedNode[] = documents.map((node) => ({ node, path: [] }));
+  for (let placed = stack.pop(); placed !== undefined; placed = stack.pop()) {
+    const { node, path } = placed;
     if (node.kind === "scalar") {
-      found.push({ value: node.value, start: node.start });
+      found.push({ value: node.value, start: node.start, ...(path === undefined ? {} : { path }) });
     } else if (node.kind === "list") {
-      stack.push(...node.items);
+      stack.push(
+        ...node.items.map((item, index) => ({ node: item, path: [...(path ?? []), index] })),
+      );
     } else if (node.kind === "map") {
-      stack.push(...node.entries.flatMap(({ key, value }) => [key, value]));
+      stack.push(...node.entries.flatMap(({ key, value }) => mapEntryNodes(key, value, path)));
     }
   }
   return found;
+}
+
+/** The key of a map entry, with no path, and its value at the path of the key. */
+function mapEntryNodes(key: TreeNode, value: TreeNode, path: DocumentPath | undefined) {
+  const name = key.kind === "scalar" ? key.value : "";
+  return [
+    { node: key, path: undefined },
+    { node: value, path: [...(path ?? []), name] },
+  ];
 }
 
 /** The decoded strings of a file that may write some with escapes (above). */
