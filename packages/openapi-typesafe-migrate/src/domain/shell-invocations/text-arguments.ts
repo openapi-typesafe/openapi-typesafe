@@ -23,15 +23,23 @@ const REDIRECTION_RE = /^\d*(?:[<>]{1,3}[&|]?|&>>?)$/;
 const OUTPUT_REDIRECTION_RE = /^(?:1?>{1,2}\|?|&>>?)$/;
 /** Text that is an assignment (`C=…`), as an environment file holds it. */
 const ASSIGNMENT_TEXT_RE = /^[A-Za-z_]\w*=/;
+/**
+ * The targets that only show text and load no value: the job summary of GitHub Actions, the
+ * streams, and prose files. Any other file may be loaded as an environment.
+ */
+const TEXT_TARGET_RE = /GITHUB_STEP_SUMMARY|^\/dev\/(?:stdout|stderr|null)$|\.(?:md|txt|log)"?$/;
 
-/** Whether a redirection after `end`, before the command ends, writes its output into a file. */
+/**
+ * Whether a redirection after `end`, before the command ends, writes its output into a file that
+ * may be loaded as an environment (above).
+ */
 function isWrittenToFile(operators: readonly PlacedOperator[], end: number): boolean {
   for (let index = firstAtOrAfter(operators, end); index < operators.length; index += 1) {
-    const { operator } = operators[index] as PlacedOperator;
+    const { operator, target } = operators[index] as PlacedOperator;
     if (!REDIRECTION_RE.test(operator)) {
       return false;
     }
-    if (OUTPUT_REDIRECTION_RE.test(operator)) {
+    if (OUTPUT_REDIRECTION_RE.test(operator) && !TEXT_TARGET_RE.test(target)) {
       return true;
     }
   }
@@ -42,6 +50,8 @@ function isWrittenToFile(operators: readonly PlacedOperator[], end: number): boo
 interface PlacedOperator {
   readonly start: number;
   readonly operator: string;
+  /** The word after it, as written: a redirection's target file. */
+  readonly target: string;
 }
 
 /** The index of the first operator at or after `end`, by binary search over their starts. */
@@ -70,11 +80,18 @@ function operatorAfter(operators: readonly PlacedOperator[], end: number): strin
   return undefined;
 }
 
-/** The operators of a text, in order. */
-const operatorsOf = (text: string): PlacedOperator[] =>
-  lexShell({ text }).tokens.flatMap((token) =>
-    token.kind === "operator" ? [{ start: token.span.start, operator: token.operator }] : [],
-  );
+/** The operators of a text, in order, each with the word after it. */
+function operatorsOf(text: string): PlacedOperator[] {
+  const tokens = lexShell({ text }).tokens;
+  return tokens.flatMap((token, index) => {
+    if (token.kind !== "operator") {
+      return [];
+    }
+    const next = tokens[index + 1];
+    const target = next?.kind === "word" ? text.slice(next.span.start, next.span.end) : "";
+    return [{ start: token.span.start, operator: token.operator, target }];
+  });
+}
 
 /** The spans of the text arguments of a shell text's own commands (above). */
 export function textArgumentSpans(text: string): Span[] {
