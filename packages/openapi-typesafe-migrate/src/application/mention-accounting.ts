@@ -103,10 +103,16 @@ function lineOutcome(line: string, isStructured: boolean): MentionOutcome {
  * The outcome of a line outside a file's shell texts. In a shell kind's file such a line is a
  * value its reader reads where it is expanded (a Makefile's assignment, a Dockerfile's `ENV` or
  * `LABEL`), and the value readers give its steps; stage (e) of "Fail closed" makes those readers
- * Closed or Open. Elsewhere the line rules of `lineOutcome` decide.
+ * Closed or Open. A value left with the old name in command shape and no step of a reader
+ * is unaccounted (round 28, s-open-quote-end: a quote that closes in the recipe made the value
+ * text there, which rc.16 renamed). Elsewhere the line rules of `lineOutcome` decide.
  */
-const outsideOutcome = (line: string, view: ShellView | undefined, isStructured: boolean) =>
-  view === undefined ? lineOutcome(line, isStructured) : safe("data-value");
+function outsideOutcome(line: string, view: ShellView | undefined, isStructured: boolean) {
+  if (view === undefined) {
+    return lineOutcome(line, isStructured);
+  }
+  return hasCommandShape(withoutUrls(line)) ? UNACCOUNTED : safe("data-value");
+}
 
 /** Whether a text file's lines are read for command shape only (not a CMake list, not run). */
 const isPlainTextFile = (file: AccountedFile): boolean =>

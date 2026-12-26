@@ -107,7 +107,9 @@ const CASES: readonly (readonly [string, string, number])[] = [
   [
     "s-open-quote-end",
     `SETUP = echo 'a; echo b; npx openapi-typescript a.yaml -it; echo b\ngen:\n\t$(SETUP)'\n`,
-    0,
+    // Round 28: the value is text where the recipe pastes it, but it is left in command shape,
+    // so the accounting gives it a step (rc.16 renamed it).
+    1,
   ],
   [
     "s-heredoc",
