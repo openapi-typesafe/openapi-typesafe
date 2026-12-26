@@ -6,22 +6,19 @@ import {
   programArgumentFindings,
 } from "../argument-findings.js";
 import { packageFindings, type ShellTextFindings, textFindings } from "../command-migration.js";
-import { commandRoles, type PackageWord, registryQueryData } from "../command-roles.js";
+import { commandRoles, type PackageWord } from "../command-roles.js";
 import { type FileVariables, holeTextsOf, type VariableProgramUse } from "../file-variables.js";
 import { namesOriginalPackage } from "../package-names.js";
-import { argumentAssignments, holdsCommandLine, shellAssignments } from "../shell-assignments.js";
 import type { InvocationReads } from "../shell-invocations/data-flow.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
-import { holdingWords } from "../shell-invocations/nested-scripts.js";
 import { setsXpgEcho } from "../shell-invocations/producer-texts.js";
-import { isTextArgument, takesTextArguments } from "../shell-invocations/safe-programs.js";
 import { rereadUnread } from "../shell-invocations/unread-lines.js";
-import type { ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { callerGroupFindings } from "./caller-groups.js";
-import { decide, decideValue } from "./decide.js";
+import { decide } from "./decide.js";
 import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
 import { heldPathFindings, withHeld } from "./held-path-uses.js";
+import { otherWordFindings } from "./other-word-findings.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
 import { isPinnedLaunch, withPinnedProgram } from "./pinned-launches.js";
 import { policyWord } from "./program-decisions.js";
@@ -33,7 +30,6 @@ import { aliasFindings, type CallerScript, callerFindings } from "./shell-caller
 import type { PriorShell, SourceSite } from "./shell-effects.js";
 import { sourceNamedFinding } from "./step-words.js";
 import { dataFindings, unreadFindings, withoutWrittenEdits } from "./unread-findings.js";
-import { wrappedDecision, wrappedProgramWords } from "./wrapped-programs.js";
 import { anchoredFindings, freshFindings, writerFindings } from "./written-findings.js";
 
 /**
@@ -66,42 +62,6 @@ const runIndexWith =
     const isVariable = use !== undefined && use.program !== "other";
     return isVariable ? index : generatorIndex(invocation);
   };
-
-/** The words that no role reads and that the policy still decides on, with their decisions. */
-function otherWordFindings(invocation: Invocation, handled: ReadonlySet<number>, locate: Locate) {
-  const { words, script, lexed } = invocation;
-  const skipped = new Set([
-    ...shellAssignments(words).map(({ word }) => word),
-    ...holdingWords(script, lexed, words).map(({ word }) => word),
-  ]);
-  const values = new Map(
-    argumentAssignments(words)
-      .filter((assignment) => !holdsCommandLine(assignment))
-      .map(({ word, head }) => [word, head]),
-  );
-  const wrapped = wrappedProgramWords(words);
-  const program = commandRoles(words).program;
-  // The arguments of a program that runs none of them (`grep -r openapi-typescript src`) and
-  // the prose an `echo` or `printf` writes are no command places (round 21); where that text
-  // goes, a shell that runs it is found by the sink model, not here.
-  const isData = program !== undefined && takesTextArguments(words, program);
-  const textFrom = isData ? (program ?? 0) + 1 : (registryQueryData(words) ?? words.length);
-  const isText = (word: ShellWord, index: number) =>
-    index >= textFrom && isTextArgument(word.value);
-  return words.flatMap((word, index) => {
-    if (handled.has(word.start) || skipped.has(word) || isText(word, index)) {
-      return [];
-    }
-    const policy = policyWord(invocation, index);
-    const head = values.get(word);
-    const asWord = wrapped.has(word) ? wrappedDecision(policy) : decide(policy, "argument");
-    const decision =
-      asWord.kind === "ignore" && head !== undefined
-        ? decideValue(policy, policy.lexed.span.start + head)
-        : asWord;
-    return decisionFinding(decision, word, locate);
-  });
-}
 
 /**
  * The findings of a package argument (`npm install x`). A hole that a value the tool knows fills
@@ -141,7 +101,7 @@ function invocationFindings(invocation: Invocation, context: CommandContext) {
         program,
         lastLocation: locate((invocation.words.at(-1) ?? program).start),
       })
-    : [...found, ...otherWordFindings(invocation, handled, locate)];
+    : [...found, ...otherWordFindings(invocation, handled, locate, context.isWrittenAsIs)];
   const holder = invocation.heldBy?.find((name) => name !== "");
   return holder === undefined
     ? all

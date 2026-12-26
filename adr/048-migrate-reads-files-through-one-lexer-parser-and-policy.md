@@ -2165,6 +2165,22 @@ as a reader with old flags and a pasted value is held twice (gnu-make-shared-pip
 s-var-first). It needs make's own value groups (make-value-readers.ts) to learn shell values,
 not a routing.
 
+*Round 29: a file test checks the file the renamed run needs.* A guard such as
+`[ -x node_modules/.bin/openapi-typescript ] || exit 0` before a run kept its operand with a step
+while the run after it was renamed, so the migrated guard looked for a file that is gone and
+skipped the run. `test`, `[` and `[[` with a file operator (-e -f -x -d -s -r -L, also after `!`)
+are a known program whose operand is a plain path (shell-policy/file-tests.ts). The operand is
+decided by the path rule of a program: a path that ends in `.bin/openapi-typescript` renames as
+a run by that path does. A path into the old package's folder renames only where the new package
+publishes the same file (packages/openapi-typesafe `bin` and `files`): the folder, its
+package.json, its `bin` folder and `bin/cli.js`. Any other file of the old package
+(`dist/index.js`) gets the old-package-file step, and an operand with an expansion in its last
+segment, a path outside node_modules or a bare name gets the old-name step. The rename is a
+`package-name-renamed` change, made only where the Source writes the name as it is. Other
+words of a command (other-word-findings.ts) are decided as before. On the real corpus this
+renamed 8 guards that had a step and added one step (a test of `/opt/academy/bin/…`, which
+rc.16 also gave).
+
 *Round 28: known limits, not fixed in this round.* Not all of them fail closed; each says what
 it does:
 
