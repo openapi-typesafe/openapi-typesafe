@@ -2165,6 +2165,22 @@ as a reader with old flags and a pasted value is held twice (gnu-make-shared-pip
 s-var-first). It needs make's own value groups (make-value-readers.ts) to learn shell values,
 not a routing.
 
+*Round 28: known limits, not fixed in this round.* Each fails closed or gives one extra step:
+
+- gr-two-callers-one-kept: of two callers of one script, one the tool edits (`npm run gen --
+  --immutable-types`) and one it does not (a Jenkinsfile `npm run gen -- -it`). The script is
+  renamed and the second caller gets a step, so it passes an old flag until the step is done.
+- jc-export-var: a value that a just command line sets (`just f=-it gen`) and that reaches the
+  recipe through its environment (`export f := …`, `$f`), not through a `{{f}}` paste, is not
+  followed to the generator.
+- A mid-line command with no option after the name (`see openapi-typescript a.yaml`) is read
+  as prose, so it gets the accounting's step only.
+- The CI labels in broscapstone and GazettEl get a step: a sed-everything script
+  (scripts/init.sh) reads every file as text, so the label is not proven to be only a label.
+- A string in code that names a run path (`print("see bin/openapi-typescript …")`) and a
+  plugin name of another tool (qraft's `--plugin openapi-typescript`) get a rename advice. No
+  general rule tells them from a command without a rule for one tool or one language.
+
 #### Types and modules
 
 All new types are closed unions, matched with `assertNever` (domain/assert-never.ts).
