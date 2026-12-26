@@ -1,8 +1,10 @@
 import { justCommandLineValues } from "../domain/just-command-line-values.js";
+import { callerRefusal, withKeptAt } from "../domain/linked-renames.js";
 import type { ManualStep } from "../domain/migration-findings.js";
 import { mayNameGenerator } from "../domain/package-names.js";
 import type { ProjectCommand } from "../domain/project-commands.js";
 import { passedFlags, splitFields } from "../domain/shell-policy/caller-arguments.js";
+import { NO_RUN_CALLERS, type RunCallers } from "./image-run-callers.js";
 import type { ProjectFiles } from "./ports.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
 import { baseName, JUSTFILE_NAMES } from "./project-file-names.js";
@@ -24,15 +26,16 @@ export interface JustRunReading {
   readonly commandIndex: () => Promise<ProjectCommandIndex>;
 }
 
-/** Whether a justfile of the project names the generator. */
-async function hasGeneratorJustfile({ paths, files }: JustRunReading): Promise<boolean> {
+/** The justfiles of the project that name the generator. */
+async function generatorJustfiles({ paths, files }: JustRunReading): Promise<string[]> {
+  const found: string[] = [];
   for (const path of paths.filter((one) => JUSTFILE_NAMES.has(baseName(one)))) {
     const read = await files.read(path);
     if (read.kind === "read" && mayNameGenerator(read.text)) {
-      return true;
+      found.push(path);
     }
   }
-  return false;
+  return found;
 }
 
 /** The step of a command whose just call sets values that pass old flags, or unseen words. */
@@ -50,12 +53,15 @@ function justRunStep(command: ProjectCommand): ManualStep[] {
   return [{ kind: "caller-arguments", location, flags, isCommandLineValue: true }];
 }
 
-/** The steps of the just calls that set values (above), by the file that holds each. */
-export async function justRunSteps(
-  reading: JustRunReading,
-): Promise<ReadonlyMap<string, readonly ManualStep[]>> {
-  if (!(await hasGeneratorJustfile(reading))) {
-    return new Map();
+/**
+ * The steps of the just calls that set values (above), by the file that holds each, decided
+ * with the justfiles as one group: a call that sets old flags keeps the lines of every generator
+ * justfile that paste a value (a call is not tied to one justfile, so one counts for all).
+ */
+export async function justRunSteps(reading: JustRunReading): Promise<RunCallers> {
+  const justfiles = await generatorJustfiles(reading);
+  if (justfiles.length === 0) {
+    return NO_RUN_CALLERS;
   }
   const { commands } = await reading.commandIndex();
   const steps = new Map<string, ManualStep[]>();
@@ -64,5 +70,14 @@ export async function justRunSteps(
       steps.set(command.path, [...(steps.get(command.path) ?? []), step]);
     }
   }
-  return steps;
+  const refusal = callerRefusal([...steps.values()].flat());
+  if (refusal === undefined) {
+    return { steps, kept: new Map() };
+  }
+  const keptAt = justfiles[0] as string;
+  const marked = [...steps].map(
+    ([path, found]) => [path, found.map((step) => withKeptAt(step, keptAt))] as const,
+  );
+  const kept = new Map(justfiles.map((path) => [path, refusal] as const));
+  return { steps: new Map(marked), kept };
 }

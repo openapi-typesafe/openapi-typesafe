@@ -15,6 +15,7 @@ const CALLER_ARGUMENTS_NOTE =
   "args from the caller reach the generator here (a script, a function, a make call, an alias " +
   "or an image's entrypoint passes them on), so the tool did not rename them: where the caller " +
   "writes them, rename";
+const KEPT_AT_NOTE = "so the tool kept the generator's name with them at";
 /** A run of an image whose entrypoint gives its words to the generator (twenty-fourth review). */
 const IMAGE_RUN_NOTE =
   "passes these args to the generator through the image's entrypoint; the tool keeps a run's " +
@@ -85,7 +86,8 @@ export const flagRenames = (flags: readonly string[]): string =>
 function callerArgumentsMessage(step: Extract<VariableFlagStep, { kind: "caller-arguments" }>) {
   if (step.isCommandLineValue === true) {
     const note = step.flags.length === 0 ? JUST_VALUE_UNKNOWN_NOTE : JUST_VALUE_NOTE;
-    return `${step.location}: ${note} ${flagRenames(step.flags)}`.trimEnd();
+    const text = `${step.location}: ${note} ${flagRenames(step.flags)}`.trimEnd();
+    return `${text}${keptAtNote(step.keptAt)}`;
   }
   const isImageRun = step.isImageRun === true;
   if (step.flags.length === 0) {
@@ -94,8 +96,12 @@ function callerArgumentsMessage(step: Extract<VariableFlagStep, { kind: "caller-
     return `${step.location}: ${isImageRun ? IMAGE_RUN_UNKNOWN_NOTE : OPEN_EDGE_NOTES[edge]}`;
   }
   const note = isImageRun ? IMAGE_RUN_NOTE : CALLER_ARGUMENTS_NOTE;
-  return `${step.location}: ${note} ${flagRenames(step.flags)}`;
+  return `${step.location}: ${note} ${flagRenames(step.flags)}${keptAtNote(step.keptAt)}`;
 }
+
+/** Where the generator's name was kept with this caller's flags, so both change together. */
+const keptAtNote = (keptAt: string | undefined): string =>
+  keptAt === undefined ? "" : ` (${KEPT_AT_NOTE} ${keptAt}: rename both together)`;
 
 /** A step about the old flags that a variable holds, that follow it, or that a caller passes. */
 function variableFlagsMessage(step: VariableFlagStep): string {

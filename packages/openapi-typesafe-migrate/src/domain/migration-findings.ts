@@ -1,7 +1,7 @@
 import type { KeptPackageStep } from "./kept-package-step.js";
 import type { UncertainCause } from "./make-line-types.js";
 import type { ProvenRename } from "./rename-proof.js";
-import type { VariableFlagStep } from "./variable-flag-steps.js";
+import type { CallerFlags, VariableFlagStep } from "./variable-flag-steps.js";
 
 /**
  * What a migration found in one file: changes it made, and steps it leaves to the user. Both are
@@ -159,6 +159,8 @@ export type ManualStep =
       readonly blockedBy?: string;
       /** Why `blockedBy` may hold old flags, when it is a value the tool cannot see. */
       readonly blockerValue?: UnseenValue;
+      /** A caller that passes old flags to the command's body, which kept the name with them. */
+      readonly calledWith?: CallerFlags;
       readonly searchPath?: "wrapper" | "open";
       /** Where a variable whose value the step keeps runs it after that PATH change. */
       readonly pathUse?: string;

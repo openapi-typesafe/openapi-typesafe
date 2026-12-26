@@ -2142,7 +2142,10 @@ export function argvRoles(words: readonly WordKnowledge[]): readonly ArgvRole[];
 
 // domain/shell-policy/proven-rename.ts (stage c)
 declare const PROOF: unique symbol;               // not exported
-/** Every old flag of the argv has its own edit in the same atomic change; callers Closed. */
+/**
+ * Every old flag of the argv has its own edit in the same atomic change; no caller is known to
+ * pass an old flag, and every open edge of the callers has its step.
+ */
 export interface RenameProof {
   readonly [PROOF]: true;
   readonly flagEdits: readonly Span[];            // the edits of the old flags it renames
@@ -2177,13 +2180,14 @@ export type ClosedSet<T> =
   | { readonly kind: "closed"; readonly items: readonly T[] }
   | { readonly kind: "open"; readonly edge: OpenEdge; readonly at: Span | undefined };
 
-// application/linked-renames.ts (stage c for callers, stage e for values)
-export interface RenameCandidate {
-  readonly path: string;
-  readonly decision: RenameDecision;
-  readonly links: readonly LinkEnd[];   // the other ends this rename must agree with
+// domain/linked-renames.ts (stage c for callers, stage e for values), as built
+export interface LinkedMember<Refusal> {
+  readonly ends: readonly string[];     // the ends it links through: a function, a variable
+  readonly refusal: Refusal | undefined; // why it refuses alone: a caller that passes old flags
 }
-export function decideGroups(candidates: readonly RenameCandidate[]): GroupDecisions;
+/** For each member, the first refusal of its group, or undefined where the group renames. */
+export function decideGroups<Refusal>(members: readonly LinkedMember<Refusal>[]):
+  (Refusal | undefined)[];
 
 // application/mention-accounting.ts (stage b)
 export type SafeReason = "comment" | "prose" | "url" | "dependency-key"
@@ -2505,6 +2509,48 @@ named: one visible run or Compose file counts for every generator image of the p
 Real corpus against the rule fix (4209a6ff): 0 failures, 0 lost renames, no step added or
 removed. `decideGroups` (the union-find of linked renames across files) is stage (c2b): the
 real corpus has no closed caller that passes an old flag, so it changes no project there.
+
+*As built, stage (c2b): a body and its callers decide as one group.* A caller known to pass an
+old flag that the tool does not rename where it is written is a proven break: the renamed
+generator would get the old flag. So the group keeps the old name (decided: option 1), with a
+step at both ends: the body's `old-name-in-command` names the caller and its flags
+(`calledWith`), and the caller's `caller-arguments` step names where the name was kept
+(`keptAt`). A caller the tool cannot see past (an `OpenEdge` with no flag seen) is only a
+possible break: the body is renamed, and the step says what to check. That is why the proof
+reads "no caller is known to pass an old flag, and every open edge has its step", not
+"callers Closed": an open set with a flag seen (`npm run gen -- -it $X`) refuses as a closed one
+does, and an open set with none does not. The tool does not edit a flag in a file whose words it
+only read as a caller: that would be a new kind of edit with its own proofs, for a case the real
+corpus does not have.
+
+The group is decided where both ends meet, with no second pass over the files: a caller never
+carries an edit of the group, so the body's reading decides it, given its callers.
+`domain/linked-renames.ts` holds `decideGroups` (a union-find over link ends, with path halving
+and union by size), `callerRefusal`, `withKeptAt` and the kept findings. It is in `domain/`,
+not `application/` as planned, because the readers that decide are domain readers. The places:
+
+- shell texts (`shell-policy/caller-groups.ts`): the generator commands of a text are members,
+  linked through the function they are in and the variable they run as their program, so a kept
+  `npx $GEN "$@"` keeps the value of `GEN` and every other command that runs it (the program
+  word refuses, and held-program-blocks.ts holds the value); the callers are the script's own
+  calls, its aliases, its `set --`, and the outside sites of `ScriptCallerSites`;
+- package scripts (json-command-migration.ts): a call in the manifest (`scriptCallRefusals`) or
+  a site of another file keeps the script's string as written, with its step;
+- make `$(call NAME,…)` (`make-call-groups.ts`): a call that passes an old flag keeps the lines
+  that set `NAME`; the call gets the step;
+- images and just calls (image-run-callers.ts, just-run-callers.ts): a run or a just call is not
+  tied to one Dockerfile or justfile, so one that passes old flags keeps the `ENTRYPOINT` and
+  `CMD` of every generator Dockerfile, and the lines that paste a value of every generator
+  justfile (`keptBodies` of the project target). The limit, named: one such caller keeps them
+  all.
+
+The accounting's calls of a renamed callable (`call-flag-accounting.ts`: Markdown code, a
+Tiltfile, a `.txt`) stay open edges: those texts are read only for the accounting, so their
+calls are possible breaks, renamed with a step, as the acceptance table says
+(`s-implicit-npm-caller-md`). Real corpus against stage (c2a): 0 failures, 0 lost renames, no
+step added or removed. The tests that expected a rename with a step at a caller that passes
+`-it` (four shell bodies, an alias, `$(call run,-it)`, a Compose `sh -c` entrypoint whose
+command passes `-it`, `npm run gen -- -it $X`) now expect the kept name: each was a mix.
 
 #### Acceptance cases
 

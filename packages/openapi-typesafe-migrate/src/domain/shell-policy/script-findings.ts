@@ -18,6 +18,7 @@ import { isTextArgument, takesTextArguments } from "../shell-invocations/safe-pr
 import { rereadUnread } from "../shell-invocations/unread-lines.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
+import { callerGroupFindings } from "./caller-groups.js";
 import { decide, decideValue } from "./decide.js";
 import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
 import { heldPathFindings, withHeld } from "./held-path-uses.js";
@@ -28,7 +29,7 @@ import { type CommandContext, programFindings } from "./program-findings.js";
 import { type IsWrittenAsIs, isOnlyRefusal, WRITTEN_AS_IS } from "./proven-rename.js";
 import { type ReadCommands, textVariables } from "./script-variables.js";
 import { type ProgramFolders, pathContext } from "./search-path.js";
-import { aliasFindings, callerFindings } from "./shell-callers.js";
+import { aliasFindings, type CallerScript, callerFindings } from "./shell-callers.js";
 import type { PriorShell, SourceSite } from "./shell-effects.js";
 import { sourceNamedFinding } from "./step-words.js";
 import { dataFindings, unreadFindings, withoutWrittenEdits } from "./unread-findings.js";
@@ -215,12 +216,38 @@ function commandFindings(read: ReadCommands, locate: Locate, context: ScriptCont
         : otherWordFindings(invocation, flags, locate),
     ]),
   );
-  const sites = context.sourced?.callerSites;
+  const script = { invocations, locate, sites: context.sourced?.callerSites, findings: own };
+  return [...linkedFindings(script, runIndexWith(variables)), ...appended];
+}
+
+/**
+ * The findings of the commands of a script and of their callers, with each generator command
+ * and its callers decided as one group (caller-groups.ts).
+ */
+function linkedFindings(
+  script: CallerScript & { readonly findings: ReadonlyMap<Invocation, readonly Finding[]> },
+  programOf: (invocation: Invocation) => number | undefined,
+): Finding[] {
+  const { invocations, findings: own } = script;
+  const aliases = aliasFindings(invocations, runsGenerator, script.locate);
+  const callers = callerFindings(script, programOf);
+  const decided = callerGroupFindings(
+    [...new Set([...aliases.keys(), ...callers.keys()])].map((invocation) => {
+      const program = programOf(invocation) ?? 0;
+      return {
+        invocation,
+        own: own.get(invocation) ?? [],
+        callers: [...(aliases.get(invocation) ?? []), ...(callers.get(invocation) ?? [])],
+        program,
+        at: script.locate(invocation.words[program]?.start ?? 0),
+      };
+    }),
+  );
+  const ownOf = (invocation: Invocation) =>
+    decided.get(invocation)?.own ?? own.get(invocation) ?? [];
   return [
-    ...aliasFindings(invocations, runsGenerator, locate),
-    ...callerFindings({ invocations, locate, sites, findings: own }, runIndexWith(variables)),
-    ...[...own.values()].flat(),
-    ...appended,
+    ...[...decided.values()].flatMap((member) => member.callers),
+    ...invocations.flatMap(ownOf),
   ];
 }
 

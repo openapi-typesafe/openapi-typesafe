@@ -17,6 +17,7 @@ import {
 } from "../domain/package-names.js";
 import { manifestScripts, mergedScripts } from "../domain/package-scripts.js";
 import { type SuccessorAliases, successorAliasedPackages } from "../domain/successor-aliases.js";
+import type { CallerFlags } from "../domain/variable-flag-steps.js";
 import { type ApiDescriptionParts, apiDescriptionParts } from "./api-description-parts.js";
 import { type ProjectMakefiles, planCalledMakefiles } from "./called-makefiles.js";
 import { planStepFiles } from "./ci-step-file-reads.js";
@@ -72,6 +73,8 @@ export interface ProjectTarget {
   readonly sourcedScripts: ProjectSourcedScripts;
   /** The steps at the places that run a generator image or set a just value, by file. */
   readonly runCallerSteps: ReadonlyMap<string, readonly ManualStep[]>;
+  /** The Dockerfiles and justfiles that keep their old names for a caller's old flags. */
+  readonly keptBodies: ReadonlyMap<string, CallerFlags>;
   /** The files that a shell runs whatever their name (shell-run-files.ts). */
   readonly shellRunFiles: ShellRunFiles;
 }
@@ -262,14 +265,13 @@ async function planReferencedFiles(
   const sourced = await planSourcedScripts(paths, reads, ciCallers, { commandIndex, runFiles });
   const readScript = sourced.readScript ?? noScript;
   const stepFiles = await planStepFiles(reads, readers, readScript, sourced.programs);
-  const runCallerSteps = joinedSteps(
-    await imageRunSteps({ paths, files, readers, yamlReach, commandIndex }),
-    await justRunSteps({ paths, files, commandIndex }),
-  );
+  const images = await imageRunSteps({ paths, files, readers, yamlReach, commandIndex });
+  const justCalls = await justRunSteps({ paths, files, commandIndex });
   return {
     calledMakefiles,
     sourcedScripts: { ...sourced, stepFiles },
-    runCallerSteps,
+    runCallerSteps: joinedSteps(images.steps, justCalls.steps),
+    keptBodies: new Map([...images.kept, ...justCalls.kept]),
     shellRunFiles,
   };
 }

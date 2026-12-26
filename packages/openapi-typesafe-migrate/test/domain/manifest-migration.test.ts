@@ -33,6 +33,7 @@ function migratePackageManifest(text: string, version: string) {
     yamlReach: NO_YAML_REACH,
     makefiles: makefileMigrator(NO_CALLED_MAKEFILES),
     linkedFiles: new Set<string>(),
+    keptBodies: new Map(),
     sourcedScripts: NO_SOURCED_SCRIPTS,
     rewriter,
     scanner,

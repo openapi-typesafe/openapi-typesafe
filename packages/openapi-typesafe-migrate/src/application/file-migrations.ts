@@ -118,10 +118,14 @@ const makefile: FileKind["migrate"] = whenNamed((text, path, context) =>
   context.makefiles.migrate(text, path),
 );
 
-const justfile: FileKind["migrate"] = whenNamed((text, path) => migrateJustfile(text, path));
+const justfile: FileKind["migrate"] = whenNamed((text, path, context) =>
+  migrateJustfile(text, path, context.keptBodies.get(path)),
+);
 
-/** A Dockerfile, by its name or as a Compose `build` names it. */
-const dockerfile: FileKind["migrate"] = whenNamed((text, path) => migrateDockerfile(text, path));
+/** A Dockerfile, by its name or as a Compose `build` names it, kept for a run's old flags. */
+const dockerfile: FileKind["migrate"] = whenNamed((text, path, context) =>
+  migrateDockerfile(text, path, context.keptBodies.get(path)),
+);
 
 /** A shell script, read with the project files it sources. */
 const shellScript: FileKind["migrate"] = whenNamed((text, path, context) =>

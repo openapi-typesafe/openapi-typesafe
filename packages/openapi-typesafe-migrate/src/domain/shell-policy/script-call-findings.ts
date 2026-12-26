@@ -1,8 +1,10 @@
+import { withKeptAt } from "../linked-renames.js";
 import type { Change, ManualStep } from "../migration-findings.js";
 import { FLAG_RENAMES } from "../package-names.js";
 import type { PackageScripts } from "../package-scripts.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { applyTextEdits, type TextEdit } from "../text-edits.js";
+import type { CallerFlags } from "../variable-flag-steps.js";
 import { callerArgumentsSteps, passedFlags } from "./caller-arguments.js";
 import { type TextScriptCall, textScriptCalls } from "./script-call-targets.js";
 import { expandsName } from "./text-values.js";
@@ -48,12 +50,41 @@ export function scriptCallSteps(
   text: string,
   location: string,
   scopes: ScriptScopes,
+  keptAt: KeptAt = NONE_KEPT,
 ): ManualStep[] {
   const locate = () => location;
   return textScriptCalls(text, namesOf(scopes))
     .filter((call) => reachesGenerator(call, scopes))
-    .flatMap((call) => callerArgumentsSteps(0, passedFlags(passedWords(call)), locate))
-    .flatMap(({ manualStep }) => manualStep ?? []);
+    .flatMap((call) => {
+      const at = keptAt(call.name);
+      return callerArgumentsSteps(0, passedFlags(passedWords(call)), locate)
+        .flatMap(({ manualStep }) => manualStep ?? [])
+        .map((step) => (at === undefined ? step : withKeptAt(step, at)));
+    });
+}
+
+/** Where a script of the manifest kept the generator's name for its callers, by its name. */
+export type KeptAt = (name: string) => string | undefined;
+
+const NONE_KEPT: KeptAt = () => undefined;
+
+/**
+ * The calls in a script's text that pass old flags to a script of the same manifest by its name
+ * (`npm run gen -- -it`): each is a proven break of that script's rename, so the refusal of its
+ * group (linked-renames.ts). A call of a moved or computed name may not reach it: its step says
+ * what to check.
+ */
+export function scriptCallRefusals(
+  text: string,
+  location: string,
+  scopes: ScriptScopes,
+): [string, CallerFlags][] {
+  return textScriptCalls(text, namesOf(scopes))
+    .filter((call) => !call.isMoved && !call.isAnyScript && scopes.own.receivers.has(call.name))
+    .flatMap((call): [string, CallerFlags][] => {
+      const flags = passedFlags(passedWords(call)).items;
+      return flags.length === 0 ? [] : [[call.name, { location, flags }]];
+    });
 }
 
 /** `"$@"`, `$*`, `"${@}"`: every positional argument. */

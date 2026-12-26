@@ -18,6 +18,7 @@ import {
 import { mayNameGenerator } from "../domain/package-names.js";
 import type { SuccessorAliases } from "../domain/successor-aliases.js";
 import { mayRunFile } from "../domain/text-run-files.js";
+import type { CallerFlags } from "../domain/variable-flag-steps.js";
 import { yamlDocumentValues } from "../domain/yaml-alias-classes.js";
 import type { YamlCommandFile } from "../domain/yaml-environments.js";
 import { usesVariable } from "../domain/yaml-generator-variables.js";
@@ -51,6 +52,8 @@ export interface MigrationContext {
   readonly linkedFiles: ReadonlySet<string>;
   /** The files that the shell scripts source, read where they source them. */
   readonly sourcedScripts: ProjectSourcedScripts;
+  /** The Dockerfiles and justfiles that keep their old names for a caller's old flags. */
+  readonly keptBodies: ReadonlyMap<string, CallerFlags>;
   readonly rewriter: CallbackRewriter;
   readonly scanner: SourceStringScanner;
   readonly readers: DocumentReaders;

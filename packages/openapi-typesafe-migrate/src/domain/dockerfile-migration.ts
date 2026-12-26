@@ -24,6 +24,7 @@ import {
   escapeCharacter,
 } from "./dockerfile-instructions.js";
 import { dockerProgramReading } from "./dockerfile-program-reading.js";
+import { keptRunFindings } from "./dockerfile-run-groups.js";
 import { type ShellFormScript, shellFormScripts } from "./dockerfile-scripts.js";
 import { StageVariables } from "./dockerfile-stage-variables.js";
 import { type DockerVariable, dockerVariables } from "./dockerfile-variables.js";
@@ -43,6 +44,7 @@ import { placedScript } from "./source/embedded-script.js";
 import { sourceOffset } from "./source/source-map.js";
 import { applyTextEdits } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
+import type { CallerFlags } from "./variable-flag-steps.js";
 import { placedWord } from "./word-places.js";
 
 /**
@@ -288,7 +290,11 @@ const runWords = (runs: readonly ExecRun[]) => runs.map(({ words }) => words);
  * text, with the values of `ARG` and `ENV` variables as commands that `$NAME` runs, through the
  * parser and policy of ADR-048. Each finding names its `file:line`.
  */
-export function migrateDockerfile(text: string, file: string): CommandMigration {
+export function migrateDockerfile(
+  text: string,
+  file: string,
+  calledWith?: CallerFlags,
+): CommandMigration {
   const lineOf = lineLocator(text);
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
   const instructions = dockerInstructions(text).map(withExecForm);
@@ -305,15 +311,14 @@ export function migrateDockerfile(text: string, file: string): CommandMigration 
   const variables = dockerVariables(instructions, escapeMark);
   const found = heldProgramBlocks(embedded, text, dockerProgramReading(scripts, variables));
   // A shell script entrypoint gets the items of a CMD as arguments, and may pass their flags on.
-  const { edits, changes, manualSteps } = textFindings(
-    [
-      ...withoutItemSteps(found, items),
-      ...otherProgramSteps(scripts, locate),
-      ...entrypointCommandFindings(pairs, locate),
-      ...commandLineItemFindings(items, locate),
-    ],
-    text,
-  );
+  const all = [
+    ...withoutItemSteps(found, items),
+    ...otherProgramSteps(scripts, locate),
+    ...entrypointCommandFindings(pairs, locate),
+    ...commandLineItemFindings(items, locate),
+  ];
+  const decided = keptRunFindings(all, { text, instructions }, calledWith);
+  const { edits, changes, manualSteps } = textFindings(decided, text);
   const reading = { instructions, stages, escapeMark, lineOf };
   const steps = [...manualSteps, ...buildArgumentSteps(changes, file, reading)];
   return { text: applyTextEdits(text, edits), changes, manualSteps: steps };

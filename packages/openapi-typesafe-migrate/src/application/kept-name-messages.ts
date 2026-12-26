@@ -1,5 +1,6 @@
 import type { UnseenValue } from "../domain/migration-findings.js";
 import type { SearchPathChange } from "../domain/shell-policy/search-path.js";
+import type { CallerFlags } from "../domain/variable-flag-steps.js";
 import { flagRenames } from "./flag-step-messages.js";
 
 /** The text of a step that kept an old name in a command (CODING_PRINCIPLES 7.8). */
@@ -13,6 +14,9 @@ const KEPT_FLAGS_NOTE =
 const BLOCKED_NOTE =
   "cannot be renamed where it is written, so the new generator would get an old flag: " +
   "rename the name and the flags together, with";
+const CALLED_WITH_NOTE =
+  "where the tool does not rename them, so the new generator would get an old flag: rename " +
+  "the name here and the flags there together, with";
 const UNSEEN_FLAGS_NOTE = "may hold old flags that the tool cannot see";
 const UNSEEN_VALUE_NOTES: Readonly<Record<UnseenValue, string>> = {
   unknown: "",
@@ -41,14 +45,24 @@ const searchPathNote = (searchPath: SearchPathChange, pathUse: string | undefine
     : `was kept, with the flags of its uses: its variable runs as ${pathUse} after a PATH ` +
       `change that ${SEARCH_PATH_NOTES[searchPath]}`;
 
+/** Why a name was kept for a caller that passes old flags (ADR-048, linked renames). */
+const calledWithNote = ({ location, flags }: CallerFlags): string => {
+  const passed = `${location} passes ${flags.join(", ")} to it`;
+  return `was kept: ${passed}, ${CALLED_WITH_NOTE} ${flagRenames(flags)}`;
+};
+
 /** Why an old name was kept, and the flags kept with it. */
 export function oldNameNote(step: {
   keptFlags?: readonly string[];
   blockedBy?: string;
   blockerValue?: UnseenValue;
+  calledWith?: CallerFlags;
   searchPath?: SearchPathChange;
   pathUse?: string;
 }): string {
+  if (step.calledWith !== undefined) {
+    return `${calledWithNote(step.calledWith)}${keptFlagsNote(step)}`;
+  }
   if (step.searchPath !== undefined) {
     return searchPathNote(step.searchPath, step.pathUse);
   }

@@ -10,9 +10,10 @@ import { MAKE, makeArguments, migratedMakefile } from "../support/gnu-make.js";
 /**
  * Words a caller passes on to a body that runs the generator reach the generator, which the tool
  * renames: the caller's `-it` then goes to the new generator. Where the tool sees every caller
- * and the words reach the generator alone, it renames them (round 14); else it gives a step that
- * names them (review of the simplification, round 2: mixed.json). Bash, GNU make and an npm stub
- * run each case before and after the migration: the new generator gets the new flag or a step.
+ * and the words reach the generator alone, it renames them (round 14); where a caller passes an
+ * old flag it does not rename, the body keeps the old name, with a step at both ends (ADR-048,
+ * "Groups of linked renames"). Bash, GNU make and an npm stub run each case before and after the
+ * migration: the new generator gets the new flag, or the old one keeps the old flag.
  */
 
 const folders: string[] = [];
@@ -95,17 +96,25 @@ describe.skipIf(BASH5 === undefined)("a shell body that passes its caller's word
     ],
     ["an alias", "shopt -s expand_aliases\nalias gen='npx openapi-typescript'\ngen a.yaml -it\n"],
   ])(
-    "migrateProject gives a step for %s, whose caller's -it reaches the generator",
+    "migrateProject keeps the name for %s, whose caller's -it reaches the generator, with steps",
     async (_, text) => {
       const before = run({ "gen.sh": text }, [BASH5 ?? "", "gen.sh"]);
       const migrated = await migratedMakefile({ "gen.sh": text }, {});
-      const after = run({ "gen.sh": migrated.files["gen.sh"] ?? "" }, [BASH5 ?? "", "gen.sh"]);
+      const after = run({ "gen.sh": migrated.files["gen.sh"] ?? text }, [BASH5 ?? "", "gen.sh"]);
 
+      // The caller's -it is not renamed where it is written: the group keeps the old name, so
+      // no generator gets the other's flags (ADR-048, "Groups of linked renames").
       expect(before).toContain("[openapi-typescript] [a.yaml] [-it]");
-      expect(after).toContain("[openapi-typesafe] [a.yaml] [-it]");
+      expect(after).toContain("[openapi-typescript] [a.yaml] [-it]");
       expect(callerSteps(migrated.allSteps)).toEqual([
-        expect.objectContaining({ flags: expect.arrayContaining(["-it"]) }),
+        expect.objectContaining({
+          flags: expect.arrayContaining(["-it"]),
+          keptAt: expect.any(String),
+        }),
       ]);
+      expect(migrated.allSteps).toContainEqual(
+        expect.objectContaining({ kind: "old-name-in-command", calledWith: expect.anything() }),
+      );
     },
   );
 
@@ -127,7 +136,7 @@ describe.skipIf(BASH5 === undefined)("a shell body that passes its caller's word
 });
 
 describe.skipIf(MAKE === undefined)("a make body that a $(call) passes words to", () => {
-  it("migrateProject gives a step for $(1) as a word of the generator", async () => {
+  it("migrateProject keeps $(1) of the generator whose $(call) passes -it, with steps", async () => {
     const text = "run = @npx openapi-typescript a.yaml $(1)\ngen:\n\t$(call run,-it)\n";
 
     const before = makeArguments(MAKE ?? "", { files: { Makefile: text }, goal: "gen" });
@@ -135,8 +144,19 @@ describe.skipIf(MAKE === undefined)("a make body that a $(call) passes words to"
     const after = makeArguments(MAKE ?? "", { files: { Makefile: migrated.text }, goal: "gen" });
 
     expect(before.stdout).toContain("[openapi-typescript] [a.yaml] [-it]");
-    expect(after.stdout).toContain("[openapi-typesafe] [a.yaml] [-it]");
-    expect(callerSteps(migrated.steps)).toHaveLength(1);
+    expect(after.stdout).toContain("[openapi-typescript] [a.yaml] [-it]");
+    expect(callerSteps(migrated.steps)).toContainEqual(
+      expect.objectContaining({ location: "Makefile:3", flags: ["-it"], keptAt: "Makefile:1" }),
+    );
+  });
+
+  it("migrateProject renames $(1) of the generator whose $(call) passes no old flag", async () => {
+    const text = "run = @npx openapi-typescript a.yaml $(1)\ngen:\n\t$(call run,--watch)\n";
+
+    const migrated = await migratedMakefile({ Makefile: text }, {});
+    const after = makeArguments(MAKE ?? "", { files: { Makefile: migrated.text }, goal: "gen" });
+
+    expect(after.stdout).toContain("[openapi-typesafe] [a.yaml] [--watch]");
   });
 
   it("migrateProject gives no caller step for $(1) inside a file name", async () => {
@@ -170,13 +190,20 @@ describe("a package.json script that passes words to a script that runs the gene
     expect(callerSteps(migrated.allSteps)).toEqual([]);
   });
 
-  it("migrateProject gives a step at a caller of npm run whose words are not literal", async () => {
+  it("migrateProject keeps a script whose caller of npm run passes -it it cannot rename", async () => {
     const text = manifest({ gen: "openapi-typescript a.yaml", ci: "npm run gen -- -it $X" });
 
     const migrated = await migratedMakefile({ "package.json": text }, {});
 
+    expect(migrated.files["package.json"]).toContain('"gen":"openapi-typescript a.yaml"');
     expect(callerSteps(migrated.allSteps)).toEqual([
-      { kind: "caller-arguments", location: "scripts.ci", flags: ["-it"], edge: "open-words" },
+      {
+        kind: "caller-arguments",
+        location: "scripts.ci",
+        flags: ["-it"],
+        edge: "open-words",
+        keptAt: "scripts.gen",
+      },
     ]);
   });
 

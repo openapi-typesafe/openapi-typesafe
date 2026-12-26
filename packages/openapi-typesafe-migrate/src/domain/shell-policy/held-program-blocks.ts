@@ -32,6 +32,10 @@ const EXPORT_OPTION_RE = /^-[a-zA-Z]*x/;
 const ALL_EXPORT_RE = /^-[a-zA-Z]*a|^allexport$/;
 const NAME_RE = /^[A-Za-z_]\w*/;
 
+/** The variable a program word is as a whole (`$GEN`, `"${GEN}"`), if it is one. */
+export const programVariable = (raw: string): string | undefined =>
+  VARIABLE_PROGRAM_RE.exec(raw)?.[1];
+
 /** A shell text of a file, and where each of its offsets is in the file. */
 export interface PlacedShell {
   readonly text: string;
@@ -108,7 +112,7 @@ function addHeld(held: HeldValues, shell: PlacedShell, isBlocked: (span: Span) =
   for (const { words } of invocations) {
     const at = commandRoles(words).program;
     const program = words[at ?? -1];
-    const name = program && VARIABLE_PROGRAM_RE.exec(program.raw)?.[1];
+    const name = program && programVariable(program.raw);
     const span = {
       start: fileOffset(words[0]?.start ?? 0),
       end: fileOffset(words.at(-1)?.end ?? 0),

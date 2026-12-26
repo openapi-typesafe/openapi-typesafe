@@ -6,9 +6,11 @@ import {
   imageName,
 } from "../domain/container-run-calls.js";
 import { imageArgumentsReach } from "../domain/image-entrypoint-kinds.js";
+import { callerRefusal, withKeptAt } from "../domain/linked-renames.js";
 import type { ManualStep } from "../domain/migration-findings.js";
 import { mayNameGenerator } from "../domain/package-names.js";
 import type { ProjectCommand } from "../domain/project-commands.js";
+import type { CallerFlags } from "../domain/variable-flag-steps.js";
 import { yamlDocumentValues } from "../domain/yaml-alias-classes.js";
 import { COMPOSE_FILE } from "../domain/yaml-environments.js";
 import type { DocumentReaders, ProjectFiles } from "./ports.js";
@@ -81,9 +83,7 @@ function unseenRunStep(path: string, text: string): ManualStep[] {
   if (CMD_RE.test(text)) {
     return [];
   }
-  const lines = text.split(NEWLINE);
-  const line = lines.findLastIndex((one) => ENTRYPOINT_RE.test(one)) + 1;
-  const location = `${path}:${Math.max(line, 1)}`;
+  const location = entrypointLocation(path, text);
   return [{ kind: "caller-arguments", location, flags: [], edge: "no-visible-caller" }];
 }
 
@@ -165,14 +165,52 @@ function runStep(command: ProjectCommand, { passed }: ContainerRun): ManualStep[
   return [{ kind: "caller-arguments", location, flags: passed.items, edge, isImageRun: true }];
 }
 
+/**
+ * The steps of the places that call bodies of other files by name (an image's runs, a just
+ * call's values), by the file that holds each, and the body files that a caller's old flags
+ * keep (linked-renames.ts), each with that caller.
+ */
+export interface RunCallers {
+  readonly steps: ReadonlyMap<string, readonly ManualStep[]>;
+  readonly kept: ReadonlyMap<string, CallerFlags>;
+}
+
+export const NO_RUN_CALLERS: RunCallers = { steps: new Map(), kept: new Map() };
+
+/** Where a Dockerfile's run is made: its last `ENTRYPOINT` line. */
+function entrypointLocation(path: string, text: string): string {
+  const line = text.split(NEWLINE).findLastIndex((one) => ENTRYPOINT_RE.test(one)) + 1;
+  return `${path}:${Math.max(line, 1)}`;
+}
+
+/**
+ * The runs of generator images, decided with the images as one group: a run that passes old
+ * flags keeps every generator Dockerfile's entrypoint (a run is not tied to one image, so one
+ * counts for all), and its step names where.
+ */
+function keptImages(
+  steps: ReadonlyMap<string, readonly ManualStep[]>,
+  dockerfiles: ReadonlyMap<string, string>,
+): RunCallers {
+  const refusal = callerRefusal([...steps.values()].flat());
+  const [first] = dockerfiles;
+  if (refusal === undefined || first === undefined) {
+    return { steps, kept: new Map() };
+  }
+  const keptAt = entrypointLocation(...first);
+  const kept = new Map([...dockerfiles.keys()].map((path) => [path, refusal] as const));
+  const marked = [...steps].map(
+    ([path, found]) => [path, found.map((step) => withKeptAt(step, keptAt))] as const,
+  );
+  return { steps: new Map(marked), kept };
+}
+
 /** The steps of the runs of generator images, by the file that holds each (above). */
-export async function imageRunSteps(
-  reading: ImageRunReading,
-): Promise<ReadonlyMap<string, readonly ManualStep[]>> {
+export async function imageRunSteps(reading: ImageRunReading): Promise<RunCallers> {
   const dockerfiles = await generatorDockerfiles(reading);
   const composeNames = await composeRunNames(reading);
   if (dockerfiles.size === 0 && composeNames.length === 0) {
-    return new Map();
+    return NO_RUN_CALLERS;
   }
   const { commands } = await reading.commandIndex();
   const names = new Set([...composeNames.map(imageName), ...builtTags(commands, dockerfiles)]);
@@ -190,5 +228,5 @@ export async function imageRunSteps(
   for (const [path, text] of isRunSeen ? [] : dockerfiles) {
     add(path, unseenRunStep(path, text));
   }
-  return steps;
+  return keptImages(steps, dockerfiles);
 }

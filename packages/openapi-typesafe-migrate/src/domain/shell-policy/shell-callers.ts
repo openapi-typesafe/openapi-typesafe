@@ -131,22 +131,24 @@ function aliasSteps(
 }
 
 /**
- * The steps for aliases whose value ends in a generator invocation: bash appends the words of
- * each use to the value. `isGenerator` says which invocations run the generator.
+ * The steps for aliases whose value ends in a generator invocation, by the invocation: bash
+ * appends the words of each use to the value. `isGenerator` says which invocations run the
+ * generator.
  */
 export function aliasFindings(
   invocations: readonly Invocation[],
   isGenerator: (invocation: Invocation) => boolean,
   locate: Locate,
-): Finding[] {
+): Map<Invocation, Finding[]> {
   const aliases = aliasNames(invocations);
-  return invocations.flatMap((invocation) => {
+  const found = new Map<Invocation, Finding[]>();
+  for (const invocation of invocations) {
     const alias = invocation.heldBy?.find((name) => aliases.has(name));
-    if (alias === undefined || !endsHeldText(invocation) || !isGenerator(invocation)) {
-      return [];
+    if (alias !== undefined && endsHeldText(invocation) && isGenerator(invocation)) {
+      found.set(invocation, aliasSteps(alias, invocation, invocations, locate));
     }
-    return aliasSteps(alias, invocation, invocations, locate);
-  });
+  }
+  return found;
 }
 
 /**
@@ -295,22 +297,25 @@ function generatorSteps(invocation: Invocation, program: number, script: CallerS
 }
 
 /**
- * The caller steps of the generator invocations of a script. `programOf` gives the index of the
- * generator in an invocation, or undefined when it runs no generator.
+ * The caller findings of each generator invocation of a script: its steps and the renames of the
+ * flags its callers pass. `programOf` gives the index of the generator in an invocation, or
+ * undefined when it runs no generator.
  */
 export function callerFindings(
   script: CallerScript,
   programOf: (invocation: Invocation) => number | undefined,
-): Finding[] {
-  return script.invocations.flatMap((invocation) => {
+): Map<Invocation, Finding[]> {
+  const found = new Map<Invocation, Finding[]>();
+  for (const invocation of script.invocations) {
     const program = programOf(invocation);
-    return program === undefined
-      ? []
-      : [
-          ...inputSteps(invocation, program, script.locate),
-          ...generatorSteps(invocation, program, script),
-        ];
-  });
+    if (program !== undefined) {
+      found.set(invocation, [
+        ...inputSteps(invocation, program, script.locate),
+        ...generatorSteps(invocation, program, script),
+      ]);
+    }
+  }
+  return found;
 }
 
 /**

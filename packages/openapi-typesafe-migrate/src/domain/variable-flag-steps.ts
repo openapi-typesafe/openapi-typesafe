@@ -1,5 +1,11 @@
 import type { OpenEdge } from "./closed-set.js";
 
+/** A caller that passes old flags to a body: where it is, and the flags it passes. */
+export interface CallerFlags {
+  readonly location: string;
+  readonly flags: readonly string[];
+}
+
 /**
  * The steps about old flags of the generator that the tool cannot rename where they are
  * written: in a variable, after one, or in words a caller passes on to the generator.
@@ -36,6 +42,11 @@ export type VariableFlagStep =
        * (`just f=-it gen`), whose value a recipe pastes after the generator (round 24).
        */
       readonly isCommandLineValue?: boolean;
+      /**
+       * Where the generator's name was kept because this caller passes old flags (ADR-048,
+       * "Groups of linked renames"): the name and the flags are renamed together, by hand.
+       */
+      readonly keptAt?: string;
     }
   /**
    * A place outside a Makefile that gives its variables values (`make gen V0=x`, `MAKEFLAGS`,

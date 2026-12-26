@@ -1,6 +1,7 @@
 import type { AppendedValue, Finding, Locate } from "./argument-findings.js";
 import type { FileVariables } from "./file-variables.js";
 import { blanked } from "./make-assignments.js";
+import { makeCallGroups } from "./make-call-groups.js";
 import { type CalledMakefiles, makeCallAppends } from "./make-calls.js";
 import { ChainPrograms } from "./make-chain-programs.js";
 import { calledState } from "./make-chains.js";
@@ -304,8 +305,13 @@ export function placeFindings(joined: JoinedMakefile, place: FilePlace): FileFin
   const uncertain = makeScriptFindings(text, joined.uncertainOf(id), locate);
   const unpasted = joined.unpasted.filter(({ offset }) => joined.source.readAt(offset) === id);
   const own = readFindings(joined, id, locate).filter(isHere);
+  const isRead = (offset: number) => (joined.source.readAt(offset) ?? id) === id;
   const findings = [
-    ...deepPasteFindings(own, unpasted, { text, locate }),
+    ...makeCallGroups(deepPasteFindings(own, unpasted, { text, locate }), {
+      text,
+      locate,
+      isHere: isRead,
+    }),
     // The cross reads name each finding by its file and line already (make-cross-reads.ts).
     ...(cross.byRead.get(id) ?? []),
     ...(id === joined.source.own.id ? cross.unlisted : []),

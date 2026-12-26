@@ -99,15 +99,15 @@ describe("migrateYamlCommands and exec-form shells", () => {
 
     const result = migrated(text, "compose.yaml", COMPOSE_FILE);
 
-    expect(result.text).toBe(renamed(text).replace('["--immutable"]', '["-it"]'));
-    expect(result.changes.map(locationOf).sort()).toEqual([
-      "compose.yaml:3",
-      "compose.yaml:4",
-      "compose.yaml:6",
-    ]);
-    // `"$@"` also gets the words of `docker compose run script …`: a step at the entrypoint.
+    // The command passes -it to the script's `"$@"`, which the tool keeps where it is written:
+    // the script keeps the old name with it (linked renames), and both ends get a step.
+    const [first, second, ...rest] = text.split("\n");
+    const gen = [first, second, ...renamed(rest.slice(0, 2).join("\n")).split("\n")];
+    expect(result.text).toBe([...gen, ...rest.slice(2)].join("\n"));
+    expect(result.changes.map(locationOf).sort()).toEqual(["compose.yaml:3", "compose.yaml:4"]);
     expect(result.manualSteps.map((step) => [step.kind, locationOf(step)])).toEqual([
       ["caller-arguments", "compose.yaml:6"],
+      ["old-name-in-command", "compose.yaml:6"],
       ["variable-not-only-generator", "compose.yaml:7"],
     ]);
   });

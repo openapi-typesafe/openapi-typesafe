@@ -26,13 +26,16 @@ import {
 } from "./just-shebang-recipes.js";
 import { justVariableValues } from "./just-variable-values.js";
 import { justfileSystems, recipeScriptReads } from "./justfile-file-system.js";
+import { keptInSpans } from "./linked-renames.js";
 import { otherProgramFindings } from "./other-programs.js";
 import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
 import type { EmbeddedScript } from "./source/embedded-script.js";
 import { sourceOffset } from "./source/source-map.js";
+import type { Span } from "./source/span.js";
 import { spanCover } from "./source/span-cover.js";
 import { applyTextEdits } from "./text-edits.js";
 import { lineLocator } from "./text-lines.js";
+import type { CallerFlags } from "./variable-flag-steps.js";
 import {
   type ProgramDefinition,
   type VariableProgram,
@@ -233,7 +236,11 @@ function interpolatedLiterals(text: string, skipped: readonly { start: number; e
 }
 
 /** Migrate a justfile; each finding names its `file:line`. */
-export function migrateJustfile(text: string, file: string): CommandMigration {
+export function migrateJustfile(
+  text: string,
+  file: string,
+  calledWith?: CallerFlags,
+): CommandMigration {
   const lineOf = lineLocator(text);
   const assignments = assignmentsOf(text);
   const headers: RecipeHeader[] = recipeHeaders(text);
@@ -255,12 +262,31 @@ export function migrateJustfile(text: string, file: string): CommandMigration {
   const reads = justReads(text, {
     ...{ assignments, headers, defaults, programs, variables, recipeVariables },
   });
-  const { edits, changes, manualSteps } = textFindings(
-    [
-      ...embeddedFindings(text, reads, locate, justfileSystems()),
-      ...otherProgramSteps(text, otherProgramRecipes(text, headers), locate),
-    ],
-    text,
-  );
+  const all = [
+    ...embeddedFindings(text, reads, locate, justfileSystems()),
+    ...otherProgramSteps(text, otherProgramRecipes(text, headers), locate),
+  ];
+  // A just call that sets old flags on its command line keeps the lines that paste a value.
+  const decided =
+    calledWith === undefined
+      ? all
+      : keptInSpans(all, { text, spans: pastingLines(text) }, calledWith);
+  const { edits, changes, manualSteps } = textFindings(decided, text);
   return { text: applyTextEdits(text, edits), changes, manualSteps };
+}
+
+/** A just interpolation, which may paste a value that a call sets on just's command line. */
+const INTERPOLATION = "{{";
+
+/** The spans of the lines that paste a value (above). */
+function pastingLines(text: string): Span[] {
+  const spans: Span[] = [];
+  let start = 0;
+  for (const line of text.split("\n")) {
+    if (line.includes(INTERPOLATION)) {
+      spans.push({ start, end: start + line.length });
+    }
+    start += line.length + 1;
+  }
+  return spans;
 }
