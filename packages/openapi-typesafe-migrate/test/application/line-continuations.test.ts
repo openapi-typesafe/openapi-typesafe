@@ -24,20 +24,26 @@ describe("migrateProject and line continuations", () => {
     expect(Object.keys(LINE_CONTINUATIONS).sort()).toEqual(Object.keys(FILES).sort());
   });
 
-  it.each(Object.entries(LINE_CONTINUATIONS) as [ContinuedShell, string][])(
-    "migrateProject gives a step at a name the %s mark continues",
-    async (kind, mark) => {
+  // Each variant alone: the bare name has nothing but the mark to make it a command, so it is
+  // the row that fails without the table; the runner variant guards the other reading.
+  const variants = [
+    ["bare", ""],
+    ["runner", "npx --no-install "],
+  ] as const;
+  const rows = (Object.entries(LINE_CONTINUATIONS) as [ContinuedShell, string][]).flatMap(
+    ([kind, mark]) => variants.map(([variant, prefix]) => [kind, variant, mark, prefix] as const),
+  );
+
+  it.each(rows)(
+    "migrateProject gives a step at a name the %s mark continues, %s",
+    async (kind, _variant, mark, prefix) => {
       const path = FILES[kind];
-      const text = `npx --no-install openapi-typescript ${mark}\n  a.yaml -o x.ts\n`;
-      const bare = `openapi-typescript ${mark}\n  a.yaml -o x.ts\n`;
+      const text = `${prefix}openapi-typescript ${mark}\n  a.yaml -o x.ts\n`;
 
-      const result = await migratedMakefile({ "package.json": MANIFEST, [path]: bare }, {});
-      const other = await migratedMakefile({ "package.json": MANIFEST, [path]: text }, {});
+      const result = await migratedMakefile({ "package.json": MANIFEST, [path]: text }, {});
 
-      const lines = [...result.allSteps, ...other.allSteps].map((step) =>
-        "location" in step ? step.location : "",
-      );
-      expect(lines.filter((line) => line === `${path}:1`).length).toBeGreaterThan(0);
+      const lines = result.allSteps.map((step) => ("location" in step ? step.location : ""));
+      expect(lines).toContain(`${path}:1`);
     },
   );
 
