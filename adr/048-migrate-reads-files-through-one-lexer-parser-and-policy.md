@@ -2593,6 +2593,14 @@ for scripts, YAML files and Dockerfiles through `heldProgramBlocks`, which repla
 export rule for package-script runs (`exportedToScripts`, `scriptRunSets`: deleted);
 `make-value-readers.ts` reads the make readers after `makeCallGroups`.
 
+What a value is, exactly: a set that only one program gets (`env GEN=… make`, `G=… bash x.sh`)
+is not the shell's variable, so a later `$GEN` of the shell does not link to it; only that
+program reads it. A parameter expansion (`${C:+…}`, `${C#…}`) tests or changes C, so it passes on
+no value of C; only `$C` and `${C}` link. A make value is all its assignments with the lines a
+trailing `\` continues them on (a kept `export GEN ?= npx openapi-typescript \` keeps its
+continued `--redoc` too), and a recipe line's `G=…` is shell text, not a make assignment. The
+reader's `keptAt` names the kept word, not the first assignment of the variable.
+
 Known limits, as steps: readers in another file are linked only through what the readers of
 that file see (a child script's `"$G"` is named by the value's step at the call, not by a step
 of its own); two cases of round 26 keep a conservative step: `fr26-sourced-redef` and

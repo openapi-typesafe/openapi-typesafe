@@ -1,6 +1,7 @@
 # Migration tool: how files are read
 
-Status: decided on 2026-11-29, built on the branch `refactor/migrate-parser` (steps 0 to 5 done).
+Status: decided on 2026-11-29, built on the branch `refactor/migrate-parser`
+(steps 0 to 5 done, and the fail-closed stages (a) to (e) of ADR-048).
 Applies to `packages/openapi-typesafe-migrate`. Every change to how this package reads files
 must follow this document. A change that breaks a rule here needs an ADR.
 
@@ -787,12 +788,27 @@ design was revised after a review against the code):
 - **Word pieces.** A word is a list of pieces: text, a set of values (each split into fields), or
   open with a reason. The one question is "can any field be an old flag?" (glued-flags.ts).
 - **The proof.** `command-renamed` carries a `RenameProof`: every old flag of the argv has its own
-  edit in the same atomic change, and the callers are Closed. Only proven-rename.ts can build it;
-  a source test forbids casts to it.
-- **Groups.** `application/linked-renames.ts` decides, for the project, the renames whose halves
-  are in different files (a script and its callers, a value and its readers): a group is a
-  connected component of a union-find over the links, renamed only when every member is proven.
-  A cycle is one group.
+  edit in the same atomic change; no caller is known to pass an old flag, and every open edge of
+  the callers has its step. Only proven-rename.ts can build it; a source test forbids casts to it.
+- **Callers.** The callers of a body that gets its caller's words are a `ClosedSet`
+  (`domain/closed-set.ts`): the sites, or an `OpenEdge` (no visible caller, an unread site, words
+  the shell computes, a call that cannot be tied to one definition). An open edge renames with a
+  step; a closed set with no old flag gives none.
+- **Groups.** `domain/linked-renames.ts` holds `decideGroups`, a union-find over link ends: a
+  group is renamed only when no member refuses, and a cycle is one group. A body and its callers
+  are one group: a caller known to pass an old flag that the tool does not rename where it is
+  written keeps the body's old name, with a step at both ends (`shell-policy/caller-groups.ts`
+  for shell texts, json-command-migration.ts for package scripts, make-call-groups.ts for
+  `$(call …)`, image-run-callers.ts and just-run-callers.ts for images and just calls).
+- **Value readers.** A value that names the generator is renamed only together with every reader
+  (`shell-policy/value-readers.ts` through `heldProgramBlocks`, `make-value-readers.ts`): a
+  command that runs it and keeps old flags, or a program that gets it in its environment and
+  that the tool does not read (an export, `set -a`, a set before the program, a `GITHUB_ENV`
+  line, an exported make variable, a `.mk` file read alone), keeps the value, with a step at the
+  value and one at the reader. A reader keeps where a caller renames: the reader gets the value
+  the tool renames, a caller only words that may hold an old flag. A set only one program gets
+  (`env G=… make`) is not the shell's variable; `${C:+…}` passes no value of C; a make value
+  spans its continued lines, and a recipe's `G=…` is shell text.
 - **Control flow.** No new engine and no new scope kind: a list ended by `&` is a subshell, the
   function scope keeps its guard, and the three scope tests that treat an unnamed kind as an own
   shell (variable-reach.ts, end-layers.ts, function-effects.ts) become exhaustive matches.
@@ -800,16 +816,18 @@ design was revised after a review against the code):
   outcome (a step or safe with a named reason), steps carry spans, and old flags left on calls
   of a renamed script, target, recipe or image get a step.
 
-Stages, one commit each (the types, the inventory of 176 modules, the acceptance cases and the
-risks are in ADR-048, "Fail closed"):
+The stages are built, one commit each (the types, the inventory, the acceptance cases, the risks
+and an as-built note per stage are in ADR-048, "Fail closed"):
 
-| Stage | New | Deleted or shrunk |
+| Stage | Built | Deleted or shrunk |
 |---|---|---|
 | (a) | the real corpus (`corpora/real/` of the gate kit), its base at 61331af2, the lost-renames counter | nothing in `src/` |
 | (b) | `application/mention-accounting.ts` (`SafeReason`, `MentionOutcome`), `domain/prose-words.ts`; step spans; the call index; the long-flag rule | `application/left-old-names.ts`; the step branch of `unreadFilePlan`; `.txt` in `non-run-files.ts`; the own old-name step of `decide.ts` in data files |
-| (c) | `word-knowledge.ts` (`WordPiece`), `argv-roles.ts`, `proven-rename.ts` (`RenameProof`), `domain/closed-set.ts`, `application/linked-renames.ts` (callers), `GENERATOR_OPTIONS`, `test/no-proof-casts.test.ts` | the deny-list of `unknown-flag-words.ts`; `isBlocking` of `atomic-renames.ts`; the first-free-word spec rule; `UNKNOWN_CALLERS`; the per-file final decision of `planFile` |
+| (c1) | `argv-roles.ts`, `spelled-flags.ts`, `proven-rename.ts` (`RenameProof`), `rename-refusals.ts` | `atomic-renames.ts`, `unknown-flag-words.ts`, `glued-flag-words.ts`; the first-free-word spec rule |
+| (c2a) | `domain/closed-set.ts` (`ClosedSet`, `OpenEdge`) for the callers of a body | `UNKNOWN_CALLERS` and the `sites.length === 0` branches of the caller modules |
+| (c2b) | `domain/linked-renames.ts` (`decideGroups`), `shell-policy/caller-groups.ts`, `make-call-groups.ts`, `dockerfile-run-groups.ts`; `keptBodies` of the project target | the rename of a body whose caller passes an old flag |
 | (d) | `AndOrList.isBackground`; the guarded function scope; exhaustive scope tests | `isGuarded: false` in `functionReading`; the bare `parent.kind === "script"` test |
-| (e) | `ClosedSet` readers of values (exports, `MAKEFILES`, env files) as group links | the rename of a value with no reader found; the export rule of `held-program-blocks.ts` |
+| (e) | `shell-policy/value-readers.ts`, `make-value-readers.ts`; the `value-reader` step | the export rule of `held-program-blocks.ts` (`exportedToScripts`, `scriptRunSets`); the rename of a value whose reader refuses |
 
 The gate of each stage is the real corpus: zero lost automatic renames that were provably right,
 every other lost rename explained, every added step read.
