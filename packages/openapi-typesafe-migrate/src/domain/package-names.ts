@@ -64,12 +64,20 @@ export const MIGRATED_GENERATOR_COMMAND = "openapi-typesafe";
 
 /**
  * Flags that openapi-typescript 6 and 7 renamed; the openapi-typesafe CLI rejects the old spelling
- * with CLI_FLAG_REMOVED, so the migration writes the new one.
+ * with CLI_FLAG_REMOVED, so the migration writes the new one. A long flag is listed in each
+ * spelling that yargs-parser reads as it, and so the new CLI rejects: kebab-case and camelCase,
+ * and for a boolean flag also its `--no-` forms (round 27: `--immutableTypes` was left a step).
  */
 export const FLAG_RENAMES: ReadonlyMap<string, string> = new Map([
   ["--immutable-types", "--immutable"],
+  ["--immutableTypes", "--immutable"],
+  ["--no-immutable-types", "--no-immutable"],
+  ["--no-immutableTypes", "--no-immutable"],
   ["-it", "--immutable"],
   ["--support-array-length", "--array-length"],
+  ["--supportArrayLength", "--array-length"],
+  ["--no-support-array-length", "--no-array-length"],
+  ["--no-supportArrayLength", "--no-array-length"],
   ["--redoc", "--redocly"],
   ["-ap", "--additional-properties"],
 ]);
