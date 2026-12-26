@@ -2268,6 +2268,42 @@ nests in a script guard it. The same nest of `$(if`, `$(or`, `$(and` or `$(forea
   test keeps its old name with a step, and the group keeps the run of its body with it: this
   fails closed.
 
+*Round 29: known limits found by the coverage tests, the next work after rc.17.* The first four
+do not fail closed: the generator is renamed, the old flag reaches it, and no step names it.
+rc.16 is just as silent on each that was checked (1 with npm, 2 and 3).
+
+1. A composite action's run is no caller of what the plan renames. `gen/action.yml` with
+   `runs: {using: composite, steps: [{run: npm run gen -- -it, shell: bash}]}` and a root
+   package.json script `"gen": "openapi-typescript a.yaml -o x.ts"`: the script is renamed and
+   no step names the action. The same holds for `run: pnpm gen -it` and, with a Makefile
+   `gen:` recipe `npx openapi-typescript a.yaml $(F)`, for `run: make gen F=-it`. The same call
+   in a workflow, a GitLab job, a justfile or a shell file keeps the name with a step. The
+   action file is read (a generator run in it is renamed), so the call-flag net of
+   call-flag-accounting.ts skips it as a read file.
+2. A forward in the generator function's own file is not followed. `lib.sh` with
+   `f() { npx openapi-typescript a.yaml "$@"; }` and `g() { f "$@"; }`, and `main.sh` with
+   `. ./lib.sh` and `g -it`: lib.sh is renamed with no step. `functionCallNodes`
+   (script-run-callers.ts) looks for the calls of the root function only in the files that
+   name its file, not in the file itself; with each function in its own sourced file the
+   chain is followed.
+3. A recipe that passes its arguments to a script that passes its words on (round 28's
+   jr-via-script, still open): a justfile `gen *args:` with `bash gen.sh {{args}}`, `gen.sh`
+   with `npx openapi-typescript a.yaml "$@"`, and `just gen -it` in `ci.sh` or in a recipe of
+   the justfile: gen.sh is renamed with no step.
+4. A cycle of forwarding functions in that file: `lib.sh` as in 2 with
+   `g() { f "$@"; h "$@"; }` and `h() { g "$@"; }`, and `main.sh` calling `h -it` or `g -it`:
+   no step.
+5. The item around a line of a YAML file (yaml-item-lines.ts) ends at the line of its map's
+   end offset, which is the start of the next line: a step at the first of two list items
+   (`- run: a` / `shell: bash` / `- run: …`) covers the line of the second, and a step in a
+   Compose service covers the next service's key line. No input was found where a reader then
+   misses a mention there, but the accounting would not report one.
+6. In a cycle of scripts that pass their words on (`a.sh` with `bash gen.sh "$@"` and
+   `bash b.sh "$@"`, `b.sh` with `bash a.sh "$@"`, `ci.sh` with `bash b.sh -it`), the steps at
+   a.sh:1, a.sh:2 and b.sh:1 tell of "callers the tool cannot see", though they are in the
+   project. ci.sh:1 gets its step and the name is kept: this fails closed, with a wrong
+   reason.
+
 *Round 28: known limits, not fixed in this round.* Not all of them fail closed; each says what
 it does:
 
