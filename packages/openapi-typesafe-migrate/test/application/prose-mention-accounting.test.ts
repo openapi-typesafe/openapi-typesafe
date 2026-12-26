@@ -67,3 +67,29 @@ describe("migrateProject and prose forms of the old name", () => {
     expect(await leftSteps(path, text)).toEqual([`${path}:${line}`]);
   });
 });
+
+/**
+ * The class guard of the prose rule (round 27): plain words after the name make a sentence only
+ * where nothing else on the line says it runs. A path into `node_modules` or `bin` and a line
+ * continuation each make it a command, whatever plain words follow.
+ */
+const COMMAND_FORMS: readonly (readonly [string, string, string])[] = [
+  ["a continued run by path", "flake.nix", "node ./node_modules/.bin/openapi-typescript \\"],
+  ["a bin path and a bare word", "flake.nix", "node_modules/.bin/openapi-typescript schema"],
+  ["a project bin path", "flake.nix", "./bin/openapi-typescript schema"],
+  ["a package file run by node", "flake.nix", "node node_modules/openapi-typescript/x.js schema"],
+  ["a Windows bin path", "gen.bat", "node_modules\\.bin\\openapi-typescript schema"],
+  ["a continued bare name", "flake.nix", "openapi-typescript \\"],
+];
+
+describe("migrateProject and the command forms of the prose rule", () => {
+  it.each(COMMAND_FORMS)("migrateProject gives %s a step", async (_, path, line) => {
+    expect(await leftSteps(path, `x\n${line}\n`)).toEqual([`${path}:2`]);
+  });
+
+  it("migrateProject keeps a sentence after the name as prose", async () => {
+    expect(await leftSteps("notes.nix", "# x\n  openapi-typescript is used by the app\n")).toEqual(
+      [],
+    );
+  });
+});

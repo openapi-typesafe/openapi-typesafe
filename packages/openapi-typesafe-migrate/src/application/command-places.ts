@@ -33,6 +33,11 @@ const PACKAGE_PATHS = [
   "node_modules\\",
   "node_modules\\.bin\\",
 ];
+/**
+ * The folders whose files a shell runs by path (`node_modules/.bin/openapi-typescript`,
+ * `./bin/openapi-typescript`): a name after one is run, whatever words follow it.
+ */
+const RUN_PATHS = [...PACKAGE_PATHS, ".bin/", "bin/", ".bin\\", "bin\\"];
 const LIST_ITEM = "-";
 const OPTION = "-";
 const KEY_END = ":";
@@ -205,16 +210,24 @@ function segmentOf(line: string, start: number, end: number): ValueSegment {
   return { start, end, lastWordStart, lastArgumentStart };
 }
 
+/** Whether the old name at `at` is run by a path into `node_modules` or a `bin` folder. */
+const isRunPath = (line: string, at: number): boolean =>
+  RUN_PATHS.some((path) => line.startsWith(path, at - path.length));
+
 /**
- * Whether the old name at `at` of a line is in a command-like place (above): after a runner,
- * or at the start of a value whose words after it are not a sentence.
+ * Whether the old name at `at` of a line is in a command-like place (above, round 27): after a
+ * runner, run by a path into `node_modules` or `bin`, or at the start of a value whose words
+ * after it are not a sentence.
  */
 const isCommandPlace: PlaceCheck = (line, at, segments) => {
   const end = at + GENERATOR_COMMAND.length;
   if (NAME_CHAR_RE.test(line[end] ?? "") || isKey(line, end)) {
     return false;
   }
-  return followsRunner(line, at) || (isValueStart(line, at) && !isProseAfter(segments(), end));
+  if (followsRunner(line, at) || isRunPath(line, at)) {
+    return true;
+  }
+  return isValueStart(line, at) && !isProseAfter(segments(), end);
 };
 
 /** Whether a line names the old generator as a key (`"openapi-typescript": "^7"`, `x = 7`). */

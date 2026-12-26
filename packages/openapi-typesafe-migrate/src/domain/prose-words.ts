@@ -4,11 +4,15 @@ import { GENERATOR_COMMAND } from "./package-names.js";
  * Words of a sentence against words of a command (ADR-048, "Fail closed", stage 5). A name
  * followed only by plain words (`openapi-typescript is used by the app`) is prose; a command
  * has an argument among its words: an option, an expansion, an operator, a path, an
- * assignment, a glob, or a file name with an extension.
+ * assignment, a glob, a file name with an extension, or the `\` that continues it on the next
+ * line (round 27: a sentence does not go on with a backslash).
  */
 
-/** The first characters of an argument: an option, an expansion, an operator, a glob. */
-const ARGUMENT_STARTS: ReadonlySet<string> = new Set([..."-$<>|&;{*~@%"]);
+/**
+ * The first characters of an argument: an option, an expansion, an operator, a glob, a line
+ * continuation.
+ */
+const ARGUMENT_STARTS: ReadonlySet<string> = new Set([..."-$<>|&;{*~@%\\"]);
 /** Marks inside an argument: a path, an assignment, an expansion, a glob. */
 const ARGUMENT_MARKS: readonly string[] = ["/", "=", "$", "*", "{"];
 /** A file name with an extension (`a.yaml`); a dot that ends a sentence is no extension. */

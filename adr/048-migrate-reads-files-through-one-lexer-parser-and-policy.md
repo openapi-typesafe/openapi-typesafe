@@ -2797,6 +2797,26 @@ each text through every reader of shell text: alone, before and after a generato
 substitution, and after a pipe. A throw fails it. The test fails on 61331af2 in all nine readers.
 Every later commit also gates on "0 thrown on corpora/real/".
 
+#### Regression: a run path read as prose (round 27)
+
+*What broke.* `node ./node_modules/.bin/openapi-typescript \` in a Nix string (real case:
+romank-foxcale/control-center `templates/workflow.nix:32`) and `node_modules/.bin/openapi-typescript
+schema` got no step. rc.16 gave one for each.
+
+*Code cause.* The prose rule of the accounting (command-places.ts, prose-words.ts) reads a name
+at the start of a value followed only by plain words as a sentence. A package path counted only
+as a value start, so the plain words after it made the line prose. The `\` that continues a
+command on the next line was a plain word, so the arguments on the next line were never seen.
+
+*Test gap.* The prose cases had sentences after a bare name, and commands with an option on the
+same line; none had a run path with plain words after it, nor a continued line.
+
+*Class guard.* A name run by a path into `node_modules` or a `bin` folder (`.bin/`, `bin/`, both
+separators) is a command whatever follows, and a word that starts with `\` is an argument, never
+a word of a sentence. test/application/prose-mention-accounting.test.ts runs each command form
+(run path, Windows run path, package file run by node, continued line) with plain words after it
+and asserts a step, beside a sentence that stays prose.
+
 ### Build or reuse
 
 Both parsers are written in the package (about 1,200 to 1,600 lines for the shell, about 1,500
