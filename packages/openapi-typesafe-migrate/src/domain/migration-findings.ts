@@ -1,6 +1,7 @@
 import type { KeptPackageStep } from "./kept-package-step.js";
 import type { UncertainCause } from "./make-line-types.js";
 import type { ProvenRename } from "./rename-proof.js";
+import type { SourcePathStep } from "./source-path-steps.js";
 import type { CallerFlags, VariableFlagStep } from "./variable-flag-steps.js";
 
 /**
@@ -25,10 +26,7 @@ export interface WrittenPiece {
 /** A word as written and the word it would become. */
 export type WordRename = { readonly from: string; readonly to: string };
 
-/**
- * Why the program of a container is not known: the image's own program runs its arguments, or
- * another Compose file may set its entrypoint or command.
- */
+/** Why a container's program is not known: its image's program, or another Compose file. */
 export type ContainerUnknown = "image-program" | "other-file";
 
 /**
@@ -271,15 +269,7 @@ export type ManualStep =
   | { readonly kind: "options-not-inspected"; readonly line: number }
   /** A spread in the options (`...base`) of an object the tool cannot read. */
   | { readonly kind: "options-spread-not-inspected"; readonly line: number }
-  | { readonly kind: "deep-import"; readonly line: number; readonly specifier: string }
-  /** A module specifier that is a path into the installed files of an old package. */
-  | {
-      readonly kind: "old-package-import";
-      readonly line: number;
-      readonly specifier: string;
-      readonly name: string;
-      readonly to: string;
-    }
+  | SourcePathStep
   /** A specifier of a config (`imports`, `browser`) that reaches into a renamed package. */
   | { readonly kind: "deep-target"; readonly location: string; readonly specifier: string }
   /** A config path into the installed files of an old package, which the new one does not have. */

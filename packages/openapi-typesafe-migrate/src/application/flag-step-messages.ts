@@ -30,11 +30,13 @@ const IMAGE_RUN_UNKNOWN_NOTE =
   "the image's entrypoint: where they hold an old flag (such as -it), rename it to its new name";
 /** A just call that sets a justfile variable a recipe pastes after the generator (round 24). */
 const JUST_VALUE_NOTE =
-  "sets a justfile variable on just's command line, and a recipe pastes it after the " +
-  "generator; the tool keeps a call's words as written, so rename here";
+  "gives words to just (a variable set on its command line, or a recipe argument), and a " +
+  "recipe pastes them after the generator; the tool keeps a call's words as written, so " +
+  "rename here";
 const JUST_VALUE_UNKNOWN_NOTE =
-  "sets a justfile variable on just's command line to words the tool cannot read, and a recipe " +
-  "pastes it after the generator: where they hold an old flag (such as -it), rename it";
+  "gives words to just that the tool cannot read (a variable set on its command line, or a " +
+  "recipe argument), and a recipe pastes them after the generator: where they hold an old " +
+  "flag (such as -it), rename it";
 /** The end of every step at open callers: what to do where an unseen word is an old flag. */
 const RENAME_UNSEEN = "where one of them is an old flag (such as -it), rename it to its new name";
 /** One sentence for each edge the tool cannot see past (closed-set.ts). */

@@ -30,6 +30,7 @@ import { StageVariables } from "./dockerfile-stage-variables.js";
 import { type DockerVariable, dockerVariables } from "./dockerfile-variables.js";
 import { containerCommand } from "./entrypoint-arguments.js";
 import { execFormScript } from "./exec-form-scripts.js";
+import { type HeldValue, withHeldValues } from "./exported-values.js";
 import type { FileVariables } from "./file-variables.js";
 import { inlineCode } from "./inline-code.js";
 import { otherProgramFindings } from "./other-programs.js";
@@ -294,6 +295,7 @@ export function migrateDockerfile(
   text: string,
   file: string,
   calledWith?: CallerFlags,
+  held: readonly HeldValue[] = [],
 ): CommandMigration {
   const lineOf = lineLocator(text);
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
@@ -318,7 +320,7 @@ export function migrateDockerfile(
     ...commandLineItemFindings(items, locate),
   ];
   const decided = keptRunFindings(all, { text, instructions }, calledWith);
-  const { edits, changes, manualSteps } = textFindings(decided, text);
+  const { edits, changes, manualSteps } = textFindings(withHeldValues(decided, text, held), text);
   const reading = { instructions, stages, escapeMark, lineOf };
   const steps = [...manualSteps, ...buildArgumentSteps(changes, file, reading)];
   return { text: applyTextEdits(text, edits), changes, manualSteps: steps };

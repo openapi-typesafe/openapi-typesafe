@@ -2623,6 +2623,45 @@ Real corpus against stage (c2b): 0 failures, 0 lost renames, no step added or re
 that expected a renamed value with a reader that kept old flags, or with an exported value and an
 unread program after it, now expect the kept value: each was a mix.
 
+*Round 27: closed is earned, the way a rename is.* The proof checked the words of each caller,
+but a set was still called closed because no form the tool knows was found. The old high
+findings of round 27 (`av-indirect-declare`, `cl27-xargs-caller`, `vr27-just-export`,
+`vr27-just-set-export`, `vr27-docker-env`, `rb-just-param`, `ac27-require-resolve`) were each a
+part of a set that the tool did not see and counted as absent. The rule now: a set is closed
+only where every part of it was read; any part not read is an `OpenEdge`.
+
+- *Callers.* Every mention of a body's path or name in the project's texts is a caller site
+  (`segment-index.ts` finds the files, `script-run-flags.ts` reads each whole-name mention): the
+  same index the accounting reads, not a second scanner. A site whose program appends words it
+  reads from its input (`xargs`, `parallel`, `find -exec … +`) gives `open-words`: the words it
+  writes are not all the script gets. A just call gives its recipe arguments as caller words
+  (`just types -it`), as it gives its `name=value` overrides, so a recipe line that pastes
+  `{{ flags }}` is held by the same group rule.
+- *Writers.* A write whose variable name the run computes (`declare "$N=-it"`, `export "$N=…"`,
+  `local`, `printf -v "$N"`, `read "$N"`, an `eval` of run-time text) is an open write: a
+  `source` event of `variable-events.ts`, which ends what is known of every name read after it.
+- *Readers.* A value that names the generator and leaves its file through an environment
+  (`export N :=` and `set export` of a justfile, a Dockerfile's `ENV` and `ARG`, a YAML `env:` or
+  `environment:` of GitHub Actions, Taskfile or Compose) has as readers all texts of the project
+  that use its name without setting it. One place decides this for all formats
+  (`exported-value-readers.ts`); each format only says which values it exports
+  (`exported-values.ts`). A use is any whole-word occurrence (`value-uses.ts`), so a form the
+  tool has no model of (`process.env.G`, `os.environ['G']`, `%G%`, `$env:G`) still counts. With
+  a reader the value is kept, its step names the reader, and the reader gets a `value-reader`
+  step. Shell and make exports keep their rule of stage (e): any program of their own text that
+  the tool does not read is a reader. A dotenv line is data the tool does not rename, so it
+  needs no reader.
+- *A path to the generator's program in a source file* (`require.resolve("openapi-typescript/
+  bin/cli.js")` in a spawn's arguments) runs the generator with the words after it, so its
+  rename goes through the proof (`cli-path-arguments.ts`): string literals that hold an old flag
+  keep the path with a step (`cli-path-kept`); a name, a spread or a path kept in a variable
+  gives open words, so the path is renamed with a step (`cli-path-open-words`).
+
+The property test (`closed-sets.test.ts`) runs every exporting format against readers in forms
+the tool has no model of, and every appending caller, and asserts that none leaves the set
+closed. Real corpus against stage (e): 0 lost renames, 3 added caller steps (just calls with
+computed recipe arguments).
+
 #### Acceptance cases
 
 The review's inputs (`rounds/design-review/probe-cases.mjs` of the kit) become test cases of the

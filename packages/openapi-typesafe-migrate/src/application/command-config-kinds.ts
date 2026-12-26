@@ -78,6 +78,7 @@ export const COMMAND_CONFIG_KINDS: readonly FileKind[] = [
             ...TASKFILE,
             outsideVariables: outsideVariablesOf(context.yamlReach, path),
             ...envFilesOf(context.yamlReach, path),
+            held: context.heldValues.get(path),
           }),
         ),
       ]),

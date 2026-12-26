@@ -172,10 +172,10 @@ async function planFile(
   }
   const { rewriter, scanner, readers } = dependencies;
   const { version, catalogs, manifests, aliases, apiDescriptionParts } = target;
-  const { yamlReach, makefiles, linkedFiles, sourcedScripts, keptBodies } = target;
+  const { yamlReach, makefiles, linkedFiles, sourcedScripts, keptBodies, heldValues } = target;
   const context: MigrationContext = {
     ...{ version, catalogs, manifests, aliases, apiDescriptionParts, yamlReach, makefiles },
-    ...{ linkedFiles, sourcedScripts, keptBodies },
+    ...{ linkedFiles, sourcedScripts, keptBodies, heldValues },
     ...{ rewriter, scanner, readers },
   };
   const attempt = attemptMigration(() => migrate(read.text, path, context));

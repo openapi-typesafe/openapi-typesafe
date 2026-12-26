@@ -21,6 +21,7 @@ const context = {
   makefiles: makefileMigrator(NO_CALLED_MAKEFILES),
   linkedFiles: new Set<string>(),
   keptBodies: new Map(),
+  heldValues: new Map(),
   sourcedScripts: NO_SOURCED_SCRIPTS,
   rewriter: new StubCallbackRewriter(),
   scanner: new QuotedStringScanner(),

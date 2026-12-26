@@ -63,7 +63,8 @@ describe("justCommandLineValues", () => {
     [["just", "--set=f", "-it", "gen"], ["-it"]],
     [
       ["just", "-f", "ci.just", "a=1", "b=2", "gen", "c=3"],
-      ["1", "2"],
+      // A word after the first recipe is an argument of it: a recipe parameter may paste it.
+      ["1", "2", "c=3"],
     ],
     [["just", "gen"], []],
   ])("justCommandLineValues reads %j", (words, expected) => {

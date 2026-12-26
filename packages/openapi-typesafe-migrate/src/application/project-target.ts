@@ -7,6 +7,7 @@ import {
   type ManifestDeclarations,
   namesUninstalledPackage,
 } from "../domain/declared-packages.js";
+import type { HeldValue } from "../domain/exported-values.js";
 import { importMapNames } from "../domain/import-map-migration.js";
 import { type MakefileMigrator, makefileMigrator } from "../domain/makefile-migration.js";
 import type { ManualStep } from "../domain/migration-findings.js";
@@ -21,6 +22,7 @@ import type { CallerFlags } from "../domain/variable-flag-steps.js";
 import { type ApiDescriptionParts, apiDescriptionParts } from "./api-description-parts.js";
 import { type ProjectMakefiles, planCalledMakefiles } from "./called-makefiles.js";
 import { planStepFiles } from "./ci-step-file-reads.js";
+import { planValueReaders } from "./exported-value-readers.js";
 import { imageRunSteps } from "./image-run-callers.js";
 import { justRunSteps } from "./just-run-callers.js";
 import { filesLinkedToOldNames, makefileLinks } from "./linked-files.js";
@@ -75,6 +77,8 @@ export interface ProjectTarget {
   readonly runCallerSteps: ReadonlyMap<string, readonly ManualStep[]>;
   /** The Dockerfiles and justfiles that keep their old names for a caller's old flags. */
   readonly keptBodies: ReadonlyMap<string, CallerFlags>;
+  /** The exported values that a reader in another file holds (exported-value-readers.ts). */
+  readonly heldValues: ReadonlyMap<string, readonly HeldValue[]>;
   /** The files that a shell runs whatever their name (shell-run-files.ts). */
   readonly shellRunFiles: ShellRunFiles;
 }
@@ -267,11 +271,13 @@ async function planReferencedFiles(
   const stepFiles = await planStepFiles(reads, readers, readScript, sourced.programs);
   const images = await imageRunSteps({ paths, files, readers, yamlReach, commandIndex });
   const justCalls = await justRunSteps({ paths, files, commandIndex });
+  const values = await planValueReaders(paths, files);
   return {
     calledMakefiles,
     sourcedScripts: { ...sourced, stepFiles },
-    runCallerSteps: joinedSteps(images.steps, justCalls.steps),
+    runCallerSteps: joinedSteps(joinedSteps(images.steps, justCalls.steps), values.steps),
     keptBodies: new Map([...images.kept, ...justCalls.kept]),
+    heldValues: values.held,
     shellRunFiles,
   };
 }

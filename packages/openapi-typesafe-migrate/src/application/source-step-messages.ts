@@ -1,5 +1,6 @@
 import { assertNever } from "../domain/assert-never.js";
 import type { ManualStep, TransformKeepReason } from "../domain/migration-findings.js";
+import { flagRenames } from "./flag-step-messages.js";
 
 /** The user-facing text of the manual steps found in source files (CODING_PRINCIPLES 7.8). */
 
@@ -34,6 +35,12 @@ const SPREAD_NOTE =
   "the options of openapiTS() take keys from an object the tool cannot read (`...base`): " +
   `check it for transform, postTransform and transformProperty. See ${IR_CALLBACKS_GUIDE}`;
 const DEEP_IMPORT_NOTE = "imports a file inside the package; check that it exists";
+const CLI_KEPT_NOTE =
+  "runs the generator with words that hold old flags, so it was kept: the new generator " +
+  "would get them; rename the path and the flags together:";
+const CLI_OPEN_NOTE =
+  "runs the generator with words the code computes: where one of them is an old flag (such " +
+  "as -it), rename it to its new name";
 const OLD_FILE_NOTE = "imports a file from node_modules of";
 const OLD_FILE_FIX_NOTE = "which is no longer installed: import from";
 const DYNAMIC_NOTE =
@@ -63,6 +70,8 @@ export type SourceStep = Extract<
       | "options-not-inspected"
       | "options-spread-not-inspected"
       | "deep-import"
+      | "cli-path-kept"
+      | "cli-path-open-words"
       | "old-package-import"
       | "dynamic-specifier"
       | "string-names-package"
@@ -76,6 +85,8 @@ const SOURCE_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "options-not-inspected",
   "options-spread-not-inspected",
   "deep-import",
+  "cli-path-kept",
+  "cli-path-open-words",
   "old-package-import",
   "dynamic-specifier",
   "string-names-package",
@@ -93,6 +104,10 @@ export function sourceStepMessage(step: SourceStep): string {
       return `line ${step.line}: ${OPTIONS_NOTE}`;
     case "options-spread-not-inspected":
       return `line ${step.line}: ${SPREAD_NOTE}`;
+    case "cli-path-kept":
+      return `line ${step.line}: "${step.specifier}" ${CLI_KEPT_NOTE} ${flagRenames(step.flags)}`;
+    case "cli-path-open-words":
+      return `line ${step.line}: "${step.specifier}" ${CLI_OPEN_NOTE}`;
     case "deep-import":
       return `line ${step.line}: "${step.specifier}" ${DEEP_IMPORT_NOTE}`;
     case "old-package-import":

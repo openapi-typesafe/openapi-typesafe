@@ -1,5 +1,6 @@
 import type { Finding } from "./argument-findings.js";
 import { type CommandMigration, textFindings } from "./command-migration.js";
+import { type HeldValue, withHeldValues } from "./exported-values.js";
 import type { FileVariables } from "./file-variables.js";
 import {
   appendedLiteralsOf,
@@ -240,6 +241,7 @@ export function migrateJustfile(
   text: string,
   file: string,
   calledWith?: CallerFlags,
+  held: readonly HeldValue[] = [],
 ): CommandMigration {
   const lineOf = lineLocator(text);
   const assignments = assignmentsOf(text);
@@ -271,7 +273,7 @@ export function migrateJustfile(
     calledWith === undefined
       ? all
       : keptInSpans(all, { text, spans: pastingLines(text) }, calledWith);
-  const { edits, changes, manualSteps } = textFindings(decided, text);
+  const { edits, changes, manualSteps } = textFindings(withHeldValues(decided, text, held), text);
   return { text: applyTextEdits(text, edits), changes, manualSteps };
 }
 

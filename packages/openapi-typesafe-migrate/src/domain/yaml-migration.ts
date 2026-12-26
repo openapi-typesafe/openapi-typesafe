@@ -15,6 +15,7 @@ import {
   isDocumentString,
   ownerKeyOf,
 } from "./config-documents.js";
+import { type HeldValue, withHeldValues } from "./exported-values.js";
 import type { FileVariables } from "./file-variables.js";
 import { NO_VARIABLES } from "./file-variables.js";
 import { unreadReferenceSteps } from "./gitlab-references.js";
@@ -129,13 +130,14 @@ function fileSystemOf({ listHolder }: DocumentPlace): { fileSystem?: DocumentPla
 interface SharedPlace extends Omit<ValueContext, "variables"> {
   readonly isWindowsShell: WindowsShellOf;
   readonly shells: ValueShells;
+  readonly held?: readonly HeldValue[] | undefined;
 }
 
 /** The findings of the shell values of a file, those of one file system read in order. */
 function sharedValueFindings(
   values: readonly DocumentString[],
   contextOf: (value: DocumentString) => ValueContext,
-  { text, locate, isWindowsShell, shells }: SharedPlace,
+  { text, locate, isWindowsShell, shells, held }: SharedPlace,
   directories: WorkflowDirectories,
 ): ShellTextFindings {
   const reads = values.flatMap((value) => {
@@ -155,10 +157,8 @@ function sharedValueFindings(
     }));
   });
   const found = embeddedFindings(text, reads, locate, { paths: directories.paths, copies: [] });
-  return textFindings(
-    heldProgramBlocks(found, text, locate, { shells: writtenShells(values, text) }),
-    text,
-  );
+  const blocks = heldProgramBlocks(found, text, locate, { shells: writtenShells(values, text) });
+  return textFindings(withHeldValues(blocks, text, held), text);
 }
 
 /** The values written as they read (no escape), as shells placed in the file. */
@@ -216,6 +216,8 @@ interface ContainerStarts {
 export interface YamlFileReading extends ValueVariablesReading, ShellSources {
   /** The Compose services whose entrypoint or command another file of the folder sets. */
   readonly outsideServices?: ReadonlySet<string>;
+  /** The exported values that a reader in another file holds (exported-value-readers.ts). */
+  readonly held?: readonly HeldValue[] | undefined;
 }
 
 /** The values the file runs as commands: those of its command keys, and Compose health checks. */
@@ -270,11 +272,12 @@ export function migrateYamlCommands(
   const shellValues = oncePerPlace(strings.filter(isShellText));
   const filled = interpolation?.variables();
   const place = { text, locate, references, isWindowsShell, shells, entries, filled };
+  const shared = { ...place, held: reading.held };
   const contextOf = (value: DocumentString) => ({ ...place, variables: variablesAt(value) });
   const isRead = (value: DocumentString) => isShellText(value) || isItemValue(value, entries);
   return appliedFindings(text, [
-    sharedValueFindings(shellValues, contextOf, place, workflowDirectories(strings)),
-    dataStringFindings(strings, reading, isRead, place),
+    sharedValueFindings(shellValues, contextOf, shared, workflowDirectories(strings)),
+    dataStringFindings(strings, reading, isRead, shared),
     ...containers.findings,
     textFindings(execListSteps(execItems, locate), text),
     otherShellFindings(valuesOf(strings, reading.commandKeys), shellOf, { text, locate }),

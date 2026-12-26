@@ -43,10 +43,10 @@ import { type NamedImportMaps, NO_NAMED_IMPORT_MAPS } from "./named-import-maps.
 import {
   baseName,
   DENO_CONFIG_FILES,
-  DEPENDABOT_FILES,
   extensionOf,
   IMPORT_MAP_FILE,
   isCiConfigFile,
+  isDependabotConfig,
   isDockerfileName,
   isDotenvPath,
   isShellScriptPath,
@@ -64,9 +64,6 @@ import {
 import { migrateSource } from "./source-file-migration.js";
 import { composeReadingOf, envFilesOf, outsideVariablesOf, yamlKindOf } from "./yaml-file-reach.js";
 
-const isDependabotConfig = (path: string): boolean =>
-  [...DEPENDABOT_FILES].some((file) => path === file || path.endsWith(`/${file}`));
-
 /** A Deno import map, in its own file or in a config. */
 const importMapStep =
   (version: string): ConfigStep =>
@@ -75,14 +72,11 @@ const importMapStep =
 
 const importMapFile = jsonConfig(({ version }) => [importMapStep(version)]);
 
-/**
- * The commands of a YAML file; an API description (an OpenAPI document) and the files it reaches
- * by `$ref` are data and stay. A CI config is never one (project-file-names.ts).
- */
+/** The commands of a YAML file; an API description and its `$ref` files are data and stay. */
 const yamlCommandsStep =
   (
     path: string,
-    { apiDescriptionParts, yamlReach, sourcedScripts }: MigrationContext,
+    { apiDescriptionParts, yamlReach, sourcedScripts, heldValues }: MigrationContext,
   ): ConfigStep =>
   (text, read) => {
     const isCiFile = isCiConfigFile(path) || yamlReach.kinds.has(path);
@@ -98,6 +92,7 @@ const yamlCommandsStep =
             stepFiles: sourcedScripts.stepFiles,
             sourced: isCiFile ? sourcedScripts.ciSiteOf?.(path) : undefined,
             ...composeReadingOf(yamlReach, path),
+            held: heldValues.get(path),
           }),
         )(text, read);
   };
@@ -119,12 +114,12 @@ const makefile: FileKind["migrate"] = whenNamed((text, path, context) =>
 );
 
 const justfile: FileKind["migrate"] = whenNamed((text, path, context) =>
-  migrateJustfile(text, path, context.keptBodies.get(path)),
+  migrateJustfile(text, path, context.keptBodies.get(path), context.heldValues.get(path)),
 );
 
 /** A Dockerfile, by its name or as a Compose `build` names it, kept for a run's old flags. */
 const dockerfile: FileKind["migrate"] = whenNamed((text, path, context) =>
-  migrateDockerfile(text, path, context.keptBodies.get(path)),
+  migrateDockerfile(text, path, context.keptBodies.get(path), context.heldValues.get(path)),
 );
 
 /** A shell script, read with the project files it sources. */

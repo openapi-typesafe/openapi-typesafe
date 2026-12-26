@@ -2,6 +2,7 @@ import type { Locate } from "./argument-findings.js";
 import { type ShellTextFindings, textFindings } from "./command-migration.js";
 import { isHealthCheckValue } from "./compose-healthchecks.js";
 import { type DocumentString, ownerKeyOf } from "./config-documents.js";
+import { type HeldValue, withHeldValues } from "./exported-values.js";
 import { mayNameGenerator } from "./package-names.js";
 import { PAIRED_KEYS } from "./paired-key-values.js";
 import { placeOf, type ScriptSpan, sourceScript } from "./shell-invocations/script-text.js";
@@ -53,6 +54,8 @@ interface DataPlace {
   readonly text: string;
   readonly references: VariableReferences;
   readonly locate: Locate;
+  /** The exported values that a reader in another file holds (exported-value-readers.ts). */
+  readonly held?: readonly HeldValue[] | undefined;
 }
 
 /**
@@ -63,7 +66,7 @@ export function dataStringFindings(
   strings: readonly DocumentString[],
   kind: YamlCommandFile,
   isReadElsewhere: (value: DocumentString) => boolean,
-  { text, references, locate }: DataPlace,
+  { text, references, locate, held }: DataPlace,
 ): ShellTextFindings {
   const isRead = (value: DocumentString) => isReadElsewhere(value) || isReadByKind(value, kind);
   const read = new Set(strings.filter(isRead).map((value) => value.start));
@@ -74,5 +77,5 @@ export function dataStringFindings(
       !read.has(value.start) && isCommandLine(value.value) && mayNameGenerator(value.value),
   );
   const texts = data.map((value) => dataText(text, value, references));
-  return textFindings(dataFindings(texts, locate, text), text);
+  return textFindings(withHeldValues(dataFindings(texts, locate, text), text, held), text);
 }

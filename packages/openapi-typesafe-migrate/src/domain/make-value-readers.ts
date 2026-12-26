@@ -141,11 +141,11 @@ function holdsOf(findings: readonly Finding[], lines: readonly PlacedLine[], fil
   const holds = new Map<string, { reason: KeptReason; reader?: Finding; at?: number }>();
   for (const finding of findings) {
     const step = finding.manualStep;
-    const name =
-      step?.kind === "variable-not-only-generator" && step.flags.length > 0
-        ? STEP_VARIABLE_RE.exec(step.variable)?.[1]
-        : undefined;
-    if (step !== undefined && "flags" in step && name !== undefined && values.has(name)) {
+    if (step?.kind !== "variable-not-only-generator" || step.flags.length === 0) {
+      continue;
+    }
+    const name = STEP_VARIABLE_RE.exec(step.variable)?.[1];
+    if (name !== undefined && values.has(name)) {
       holds.set(name, { reason: { location: step.location, flags: step.flags }, reader: finding });
     }
   }

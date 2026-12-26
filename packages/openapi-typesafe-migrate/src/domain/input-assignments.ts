@@ -52,7 +52,7 @@ function optionNames(
   return { names: [], takesNext: false };
 }
 
-/** The variables one input builtin sets, from its words after the program. */
+/** The words one input builtin names the variables it sets by, as written. */
 function setNames(setter: InputSetter, words: readonly string[]): string[] {
   const names: string[] = [];
   const operands: string[] = [];
@@ -75,11 +75,11 @@ function setNames(setter: InputSetter, words: readonly string[]): string[] {
   ];
   const all = [...names, ...named];
   const fallback = all.length === 0 && setter.fallback !== undefined ? [setter.fallback] : [];
-  return [...all, ...fallback].filter((name) => NAME_RE.test(name));
+  return [...all, ...fallback];
 }
 
-/** The variables that a command sets from its input (above), past `builtin` and `command`. */
-export function inputAssignments(command: ShellCommand): string[] {
+/** The words a command names the variables it sets from its input by, past `builtin`. */
+function writtenNames(command: ShellCommand): string[] {
   const values = command.map((word) => word.value);
   let program = 0;
   while (WRAPPERS.has(values[program] ?? "")) {
@@ -88,3 +88,17 @@ export function inputAssignments(command: ShellCommand): string[] {
   const setter = INPUT_SETTERS.get(values[program] ?? "");
   return setter === undefined ? [] : setNames(setter, values.slice(program + 1));
 }
+
+/** The variables that a command sets from its input (above), past `builtin` and `command`. */
+export const inputAssignments = (command: ShellCommand): string[] =>
+  writtenNames(command).filter((name) => NAME_RE.test(name));
+
+/** A name the run computes: an expansion or a command substitution in it. */
+const COMPUTED_RE = /[$`]/;
+
+/**
+ * Whether the command sets from its input a variable whose name the run computes (`read "$N"`):
+ * it may set any name, so what is known of every name ends there.
+ */
+export const isComputedInputName = (command: ShellCommand): boolean =>
+  writtenNames(command).some((name) => COMPUTED_RE.test(name));

@@ -1,5 +1,5 @@
 import { commandRoles } from "../command-roles.js";
-import { inputAssignments } from "../input-assignments.js";
+import { inputAssignments, isComputedInputName } from "../input-assignments.js";
 import { wordExpansions } from "../parameter-expansions.js";
 import { DECLARATION_BUILTINS, shellAssignments } from "../shell-assignments.js";
 import type { CommandScope, LoopVariable } from "../shell-invocations/command-scopes.js";
@@ -134,6 +134,29 @@ function printfNames(words: ShellCommand, program: number): string[] {
   return option.startsWith(PRINTF_NAME_OPTION) ? [option.slice(PRINTF_NAME_OPTION.length)] : [];
 }
 
+/** A name the run computes: an expansion or a command substitution in it. */
+const COMPUTED_NAME_RE = /[$`]/;
+const ASSIGN = "=";
+
+/**
+ * Whether a command sets a variable whose name the run computes (`declare "$N=-it"`, `export
+ * "$N=…"`, `printf -v "$N"`, `read "$N"`): an open write, which may set any name, so it ends
+ * what is known of every name read after it, as code the tool does not read does.
+ */
+function isComputedWrite(words: ShellCommand, program: number): boolean {
+  const builtin = words[program]?.value ?? "";
+  if (DECLARATION_BUILTINS.has(builtin)) {
+    return words
+      .slice(program + 1)
+      .filter((word) => !word.value.startsWith(OPTION_PREFIX))
+      .some((word) => COMPUTED_NAME_RE.test(word.raw.split(ASSIGN)[0] ?? ""));
+  }
+  if (builtin === PRINTF) {
+    return printfNames(words, program).some((name) => COMPUTED_NAME_RE.test(name));
+  }
+  return isComputedInputName(words);
+}
+
 /** Whether a command is eval of text the run gives, which may set any name. */
 const isOpenEval = (words: ShellCommand, program: number): boolean =>
   words[program]?.value === EVAL &&
@@ -222,7 +245,7 @@ function unsetEvents(invocation: Invocation, program: number | undefined): Varia
 function sourceEvents(invocation: Invocation, sourced: SourcedEvents): VariableEvent[] {
   const { words, scope } = invocation;
   const { program } = commandRoles(words);
-  if (isOpenEval(words, program ?? -1)) {
+  if (isOpenEval(words, program ?? -1) || isComputedWrite(words, program ?? -1)) {
     return [{ kind: "source", at: words[0]?.start ?? 0, scope }];
   }
   if (!isSourceCommand(words)) {

@@ -8,6 +8,7 @@ import {
   unreadableStep,
 } from "../domain/config-documents.js";
 import type { ManifestDeclarations } from "../domain/declared-packages.js";
+import type { HeldValue } from "../domain/exported-values.js";
 import type { MakefileMigrator } from "../domain/makefile-migration.js";
 import {
   type Change,
@@ -54,6 +55,8 @@ export interface MigrationContext {
   readonly sourcedScripts: ProjectSourcedScripts;
   /** The Dockerfiles and justfiles that keep their old names for a caller's old flags. */
   readonly keptBodies: ReadonlyMap<string, CallerFlags>;
+  /** The exported values that a reader in another file holds, by file. */
+  readonly heldValues: ReadonlyMap<string, readonly HeldValue[]>;
   readonly rewriter: CallbackRewriter;
   readonly scanner: SourceStringScanner;
   readonly readers: DocumentReaders;

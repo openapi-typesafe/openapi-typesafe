@@ -181,6 +181,37 @@ function isListElementAt(text: string, start: number, end: number): boolean {
   return isOneLine && LIST_SEPARATORS.includes(lastNonBlank(text, opening) || NEWLINE);
 }
 
+/** The programs that append words they read from their input to the command they run. */
+const INPUT_APPENDERS: ReadonlySet<string> = new Set(["xargs", "parallel"]);
+/** `find`'s options that run a command, which `+` ends with the found paths appended. */
+const FIND_RUNNERS: ReadonlySet<string> = new Set(["-exec", "-execdir"]);
+const APPENDED_PATHS = "+";
+/** The characters that end a command before a name: shell operators and line ends. */
+const COMMAND_STARTS = ";&|`()\n\r";
+
+/** The index of the last command end before `at`, or -1. */
+function commandStart(text: string, at: number): number {
+  let index = at - 1;
+  while (index >= 0 && !COMMAND_STARTS.includes(text[index] as string)) {
+    index -= 1;
+  }
+  return index;
+}
+
+/**
+ * The edge of a site whose program appends words the site does not write (`… | xargs bash
+ * gen.sh`, `parallel bash gen.sh ::: …`, `find -exec bash gen.sh {} +`): the words the script
+ * gets are not all read, so its callers are open. Undefined where the written words are all.
+ */
+function appendedEdge(text: string, at: number, after: ReadWords) {
+  const before = text.slice(commandStart(text, at) + 1, at).split(BLANKS_RE);
+  const programs = before.map((word) => word.slice(word.lastIndexOf("/") + 1));
+  const isAppended =
+    programs.some((program) => INPUT_APPENDERS.has(program)) ||
+    (before.some((word) => FIND_RUNNERS.has(word)) && after.words.includes(APPENDED_PATHS));
+  return isAppended ? ("open-words" as const) : undefined;
+}
+
 /** How a file's text is read for its caller sites. */
 export interface SiteReading {
   /**
@@ -218,8 +249,8 @@ export function callerSitesIn(
     const readWords = wordsAfter(text, at + name.length);
     const read = siteOf(`${path}:${line}`, readWords.words, text);
     const isListed = reading.hasWordLists && isListElementAt(text, at, at + name.length);
-    const isUnread = readWords.isCut || isListed;
-    const site = isUnread ? { ...read, passed: opened(read.passed, "unread-site") } : read;
+    const edge = readWords.isCut || isListed ? "unread-site" : appendedEdge(text, at, readWords);
+    const site = edge === undefined ? read : { ...read, passed: opened(read.passed, edge) };
     const forwardedBy = site.isForwarding ? enclosingFunction(text, at) : undefined;
     sites.push(forwardedBy === undefined ? site : { ...site, forwardedBy });
   }

@@ -55,6 +55,9 @@ export const DEPENDABOT_FILES: ReadonlySet<string> = new Set([
   ".github/dependabot.yml",
   ".github/dependabot.yaml",
 ]);
+/** Whether a path is a Dependabot config, at the root or in a nested project. */
+export const isDependabotConfig = (path: string): boolean =>
+  [...DEPENDABOT_FILES].some((file) => path === file || path.endsWith(`/${file}`));
 export const WORKSPACE_FILE = "pnpm-workspace.yaml";
 export const YARNRC_FILE_NAME = ".yarnrc.yml";
 /** pnpm reads a manifest from `package.yaml` too. */

@@ -42,7 +42,8 @@ function valueAt(words: readonly string[], at: number): { value?: string; next: 
 }
 
 /**
- * The values that the `just` call of a command's words sets, as written; undefined where the
+ * The values that the `just` call of a command's words sets, as written, and the arguments of
+ * its recipes (round 27): both reach a recipe line that pastes a value. Undefined where the
  * words run no just. The overrides end at the first recipe name.
  */
 export function justCommandLineValues(words: readonly string[]): string[] | undefined {
@@ -54,6 +55,9 @@ export function justCommandLineValues(words: readonly string[]): string[] | unde
   for (let at = start + 1; at < words.length; ) {
     const read = valueAt(words, at);
     if (read === null) {
+      // The words after the first recipe are its arguments (`just types -it`), which a recipe
+      // parameter pastes as `{{ flags }}`, or the names of more recipes.
+      values.push(...words.slice(at + 1));
       break;
     }
     values.push(...(read.value === undefined ? [] : [read.value]));
