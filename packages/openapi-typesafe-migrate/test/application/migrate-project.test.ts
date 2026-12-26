@@ -170,6 +170,32 @@ describe("migrateProject", () => {
     });
   });
 
+  // A file skipped at its accounting comes after the files skipped at their reading.
+  it("migrateProject gives the skipped files of both passes in path order", async () => {
+    const files = { ...PROJECT, "src/zz.ts": "export {};\n", "notes.txt": "x\n" };
+    const unreadable = {
+      "src/zz.ts": { kind: "not-utf-8" },
+      "scripts/gen.sh": { kind: "not-utf-8" },
+      "notes.txt": { kind: "not-utf-8" },
+    } as const;
+    const dependencies = {
+      ...setUp(files, [], { unreadable }),
+      scanner: new CrossingStringScanner(),
+    };
+
+    const migration = await migrateProject(dependencies, { version: "1.0.0", isWrite: false });
+
+    const bug = {
+      kind: "migration-bug",
+      message: "MigrationBugError: source strings overlap at offsets 0-2 and 1-3",
+    };
+    expect(migration.skipped).toEqual([
+      { path: "scripts/gen.sh", reason: { kind: "not-utf-8" } },
+      { path: "src/api.ts", reason: bug },
+      { path: "src/zz.ts", reason: { kind: "not-utf-8" } },
+    ]);
+  });
+
   it("migrateProject reads every file before it writes the first one", async () => {
     const dependencies = setUp();
     const reads: string[] = [];

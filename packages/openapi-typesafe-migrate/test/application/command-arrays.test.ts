@@ -50,6 +50,23 @@ describe("commandArrayLine", () => {
     },
   );
 
+  // A YAML file its parser rejects (an open flow list) is scanned: its block lists too.
+  it.each([
+    ["quoted items", 'cmd:\n  - "npx"\n  - "openapi-typescript"\nbroken: [\n', 3],
+    ["a lone quote before the list", "a:\n  - '\ncmd:\n  - npx\n  - openapi-typescript\nb: [\n", 5],
+  ])(
+    "commandArrayLine finds the command of a block list with %s in a rejected YAML file",
+    (_, text, line) => {
+      expect(lineIn("a.yaml", text)).toBe(line);
+    },
+  );
+
+  it("commandArrayLine reads block items of two indents as two lists in a rejected file", () => {
+    expect(
+      lineIn("a.yaml", "cmd:\n  - npx\n    - openapi-typescript\nbroken: [\n"),
+    ).toBeUndefined();
+  });
+
   it.each([
     ["a.json", '{"names": ["openapi-typescript", "zod"]}'],
     ["a.json", '{"script": "echo", "args": ["openapi-typescript"]}'],

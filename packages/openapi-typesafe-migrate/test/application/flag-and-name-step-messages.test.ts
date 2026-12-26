@@ -1,0 +1,393 @@
+import { describe, expect, it } from "vitest";
+import { manualStepMessage } from "../../src/application/manual-step-messages.js";
+import type { ManualStep } from "../../src/domain/migration-findings.js";
+
+/**
+ * The full text of each variant of the steps about old flags and kept old names: a removed
+ * option, an old flag left in a text, a split flag, the words a caller passes (a just call, an
+ * image run, open callers), build arguments, values from outside a Makefile, a value reader,
+ * and why an old name was kept (a caller, a reader, a PATH change, a blocking word).
+ */
+
+const LEFT_NAME =
+  "the migration removes that package, and the tool did not rename it here (it does not read " +
+  "this file, or could not read the name as a command): where this runs it, change it to " +
+  "openapi-typesafe and rename its old flags";
+const RENAME_UNSEEN = "where one of them is an old flag (such as -it), rename it to its new name";
+const JUST_WORDS =
+  "gives words to just (a variable set on its command line, or a recipe argument), and a " +
+  "recipe pastes them after the generator; the tool keeps a call's words as written, so " +
+  "rename here -it to --immutable";
+const BUILD_ARGUMENTS =
+  "(build arguments) were migrated with their defaults; a build that sets them (docker build " +
+  "--build-arg, Compose build.args) runs its own values with the migrated text, so check each " +
+  "such value: where it names openapi-typescript, rename it to openapi-typesafe";
+const OUTSIDE_VALUES =
+  "(on make's command line, in MAKEFLAGS or in the environment with -e), so the tool kept the " +
+  "generator flags that follow those values in that file: where such a value runs the " +
+  "generator, rename them there";
+const READ_BY =
+  "runs a program that gets this value in its environment, and the tool cannot see how it uses " +
+  "it, so a value renamed alone could break or mix that use: migrate the value and its use " +
+  "together";
+const KEPT_FLAGS =
+  "the flags after it were kept with it, so the old program gets no new flag: with the name, " +
+  "rename";
+const UNSEEN =
+  "may hold old flags that the tool cannot see, so the new generator could get one: rename " +
+  "the name together with the old flags it holds";
+
+const FLAG_STEPS: readonly (readonly [string, ManualStep, string])[] = [
+  [
+    "a removed option replaced by redocly.yaml headers",
+    {
+      kind: "removed-option",
+      location: "gen.sh:1",
+      option: "--auth",
+      replacement: "redocly-headers",
+    },
+    "gen.sh:1: --auth is an option of openapi-typescript 6 that openapi-typesafe does not have, " +
+      "so the new generator does not read it: set the request headers of a remote schema in " +
+      "redocly.yaml (resolve.http.headers) and remove the option",
+  ],
+  [
+    "a removed option that nothing replaces",
+    { kind: "removed-option", location: "gen.sh:2", option: "--http-method", replacement: "none" },
+    "gen.sh:2: --http-method is an option of openapi-typescript 6 that openapi-typesafe does " +
+      "not have, so the new generator does not read it: nothing replaces it; remove the option",
+  ],
+  [
+    "an exact old flag left in a text",
+    { kind: "old-flag-left", location: "notes.txt:3", flag: "--immutable-types" },
+    "notes.txt:3: still names --immutable-types of openapi-typescript, which openapi-typesafe " +
+      "does not read under that name; where it is passed to the generator, rename it to " +
+      "--immutable",
+  ],
+  [
+    "a camelCase spelling of an old flag",
+    { kind: "old-flag-left", location: "gen.sh:4", flag: "--immutableTypes" },
+    "gen.sh:4: --immutableTypes is a spelling of an old flag that openapi-typescript 7 ignored " +
+      "(it acted only on the exact word; version 6 read it as the flag), and openapi-typesafe " +
+      "stops with an error at it: remove it to keep the output of version 7, or write " +
+      "--immutable to act as version 6 did",
+  ],
+  [
+    "a short old flag with a value, which version 7 read as letters",
+    { kind: "old-flag-left", location: "gen.sh:5", flag: "-it=true" },
+    "gen.sh:5: -it=true is read by openapi-typescript 7 as short flags (-i does nothing, -t is " +
+      "--export-type), and openapi-typesafe stops with an error at it: write the flags you " +
+      "mean, such as --immutable",
+  ],
+  [
+    "a flag that make joins from pieces",
+    {
+      kind: "split-flag",
+      location: "Makefile:3",
+      flag: "-it",
+      pieces: [
+        { text: "-i", location: "Makefile:3" },
+        { text: "t", location: "Makefile:1" },
+      ],
+    },
+    'Makefile:3: -it is an old flag of the generator, built of "-i" (Makefile:3) and "t" ' +
+      "(Makefile:1), which make joins from text written in different places, so it was kept: " +
+      "rename -it to --immutable",
+  ],
+  [
+    "a just call that sets a value a recipe pastes after the generator",
+    { kind: "caller-arguments", location: "justfile:2", flags: ["-it"], isCommandLineValue: true },
+    `justfile:2: ${JUST_WORDS}`,
+  ],
+  [
+    "a just call whose words the tool cannot read",
+    { kind: "caller-arguments", location: "justfile:3", flags: [], isCommandLineValue: true },
+    "justfile:3: gives words to just that the tool cannot read (a variable set on its command " +
+      "line, or a recipe argument), and a recipe pastes them after the generator: where they " +
+      "hold an old flag (such as -it), rename it",
+  ],
+  [
+    "a just call whose flags kept the generator's name",
+    {
+      kind: "caller-arguments",
+      location: "justfile:4",
+      flags: ["-it"],
+      isCommandLineValue: true,
+      keptAt: "justfile:9",
+    },
+    `justfile:4: ${JUST_WORDS} (so the tool kept the generator's name with them at ` +
+      "justfile:9: rename both together)",
+  ],
+  [
+    "an image run with words the tool cannot read",
+    { kind: "caller-arguments", location: "ci.sh:8", flags: [], isImageRun: true },
+    "ci.sh:8: passes args the tool cannot read (or with options it does not know) to the " +
+      "generator through the image's entrypoint: where they hold an old flag (such as -it), " +
+      "rename it to its new name",
+  ],
+  [
+    "an image run with old flags",
+    { kind: "caller-arguments", location: "ci.sh:9", flags: ["-ap"], isImageRun: true },
+    "ci.sh:9: passes these args to the generator through the image's entrypoint; the tool " +
+      "keeps a run's args as written, so rename here -ap to --additional-properties",
+  ],
+  [
+    "open callers with no edge, which are words the shell computes",
+    { kind: "caller-arguments", location: "gen.sh:9", flags: [] },
+    `gen.sh:9: args that the shell computes reach the generator here: ${RENAME_UNSEEN}`,
+  ],
+  [
+    "a run whose args the tool did not read",
+    { kind: "caller-arguments", location: "gen.sh:10", flags: [], edge: "unread-site" },
+    "gen.sh:10: is run with args the tool did not read (quoted args, a build rule's args, the " +
+      `input of xargs), and they reach the generator: ${RENAME_UNSEEN}`,
+  ],
+  [
+    "a call the tool cannot tie to one body",
+    { kind: "caller-arguments", location: "gen.sh:11", flags: [], edge: "dynamic-call" },
+    "gen.sh:11: args reach the generator here from a call that the tool cannot tie to this body " +
+      `(the function is defined more than once): ${RENAME_UNSEEN}`,
+  ],
+  [
+    "build arguments with no old flag",
+    { kind: "build-argument", location: "Dockerfile:4", names: ["GEN", "FLAGS"], flags: [] },
+    `Dockerfile:4: GEN, FLAGS ${BUILD_ARGUMENTS}`,
+  ],
+  [
+    "build arguments whose text had old flags",
+    { kind: "build-argument", location: "Dockerfile:5", names: ["FLAGS"], flags: ["-it"] },
+    `Dockerfile:5: FLAGS ${BUILD_ARGUMENTS} and rename the old flags in it; where it runs ` +
+      "another program, that program now gets the renamed flags, so give it its own. Renamed: " +
+      "-it to --immutable",
+  ],
+  [
+    "a place outside a Makefile that may set any variable",
+    { kind: "outside-make-value", location: "ci.yml:3", makefile: "Makefile", names: [] },
+    `ci.yml:3: sets values it may give any variable of Makefile ${OUTSIDE_VALUES}`,
+  ],
+  [
+    "a place outside a Makefile that sets named variables",
+    {
+      kind: "outside-make-value",
+      location: "ci.yml:4",
+      makefile: "api/Makefile",
+      names: ["GEN", "OUT"],
+    },
+    `ci.yml:4: sets GEN, OUT of api/Makefile ${OUTSIDE_VALUES}`,
+  ],
+  [
+    "a program that reads a kept value from its environment",
+    { kind: "value-reader", location: "gen.sh:14", variable: "G", keptAt: "gen.sh:13" },
+    "gen.sh:14: gets G in its environment, which names openapi-typescript, and the tool cannot " +
+      "see how this program uses it, so it kept the value: migrate the value and this use " +
+      "together, at gen.sh:13",
+  ],
+  [
+    "a variable whose kept value goes with the flags after it",
+    {
+      kind: "variable-not-only-generator",
+      location: "gen.sh:15",
+      variable: "$GEN",
+      flags: ["-it"],
+      keptAt: "gen.sh:2",
+    },
+    "gen.sh:15: $GEN may run openapi-typescript or another program (set elsewhere in the file, " +
+      "in another step or outside it), so the flags after it were kept; where it runs the " +
+      "generator, rename -it to --immutable (so the tool kept the name in its value at " +
+      "gen.sh:2: rename both together)",
+  ],
+];
+
+const NAME = "openapi-typescript";
+
+const KEPT_NAME_STEPS: readonly (readonly [string, ManualStep, string])[] = [
+  [
+    "a name kept for a caller's flags, with flags kept after it",
+    {
+      kind: "old-name-in-command",
+      location: "gen.sh:3",
+      word: NAME,
+      calledWith: { location: "gen.sh:5", flags: ["-it"] },
+      keptFlags: ["--redoc"],
+    },
+    'gen.sh:3: "openapi-typescript" was kept: gen.sh:5 passes -it to it, where the tool does not ' +
+      "rename them, so the new generator would get an old flag: rename the name here and the " +
+      `flags there together, with -it to --immutable; ${KEPT_FLAGS} --redoc to --redocly`,
+  ],
+  [
+    "a value kept for a program that reads it",
+    { kind: "old-name-in-command", location: "gen.sh:4", word: NAME, readBy: "node gen.js" },
+    `gen.sh:4: "openapi-typescript" was kept: node gen.js ${READ_BY}`,
+  ],
+  [
+    "a value kept for a reader, with flags kept after it",
+    {
+      kind: "old-name-in-command",
+      location: "gen.sh:5",
+      word: NAME,
+      readBy: "node gen.js",
+      keptFlags: ["-it"],
+    },
+    `gen.sh:5: "openapi-typescript" was kept: node gen.js ${READ_BY}; ${KEPT_FLAGS} -it to ` +
+      "--immutable",
+  ],
+  [
+    "a name after a PATH change to a folder with a wrapper",
+    { kind: "old-name-in-command", location: "gen.sh:6", word: NAME, searchPath: "wrapper" },
+    'gen.sh:6: "openapi-typescript" was kept: a PATH change before it adds a project folder ' +
+      "that holds a file of this name, so the shell runs that file, not the package: migrate " +
+      "the file and the command together",
+  ],
+  [
+    "a variable run after a PATH change to a folder the tool cannot read",
+    {
+      kind: "old-name-in-command",
+      location: "gen.sh:7",
+      word: NAME,
+      searchPath: "open",
+      pathUse: "$GEN",
+    },
+    'gen.sh:7: "openapi-typescript" was kept, with the flags of its uses: its variable runs as ' +
+      "$GEN after a PATH change that adds a folder the tool cannot read, which may hold a file " +
+      "of this name that the shell runs instead of the package: check it and migrate by hand",
+  ],
+  [
+    "a name of an unknown program's argument, with flags kept after it",
+    { kind: "old-name-in-command", location: "gen.sh:8", word: NAME, keptFlags: ["-it"] },
+    'gen.sh:8: "openapi-typescript" names an old package where the tool cannot tell what runs ' +
+      "it (a script name, an argument of a program it does not know), so it was kept: migrate " +
+      `it by hand; ${KEPT_FLAGS} -it to --immutable`,
+  ],
+  [
+    "a name blocked by a word that cannot be renamed",
+    {
+      kind: "old-name-in-command",
+      location: "gen.sh:9",
+      word: NAME,
+      blockedBy: "$FLAGS",
+      keptFlags: ["-it"],
+    },
+    'gen.sh:9: "openapi-typescript" was kept with its flags: $FLAGS after it cannot be renamed ' +
+      "where it is written, so the new generator would get an old flag: rename the name and " +
+      "the flags together, with -it to --immutable",
+  ],
+  [
+    "a name blocked by a value the tool cannot see",
+    { kind: "old-name-in-command", location: "gen.sh:10", word: NAME, blockedBy: "$FLAGS" },
+    `gen.sh:10: "openapi-typescript" was kept with its flags: $FLAGS after it ${UNSEEN} (such ` +
+      "as -it to --immutable)",
+  ],
+  [
+    "a name blocked by a make value from the command line, with flags kept",
+    {
+      kind: "old-name-in-command",
+      location: "Makefile:11",
+      word: NAME,
+      blockedBy: "$(FLAGS)",
+      blockerValue: "make-command-line-or-environment",
+      keptFlags: ["-it"],
+    },
+    'Makefile:11: "openapi-typescript" was kept with its flags: $(FLAGS) after it may hold old ' +
+      "flags that the tool cannot see (make may take its value from its command line or the " +
+      "environment), so the new generator could get one: rename the name together with the " +
+      "old flags it holds, and -it to --immutable",
+  ],
+  [
+    "a name blocked by an npm config value",
+    {
+      kind: "old-name-in-command",
+      location: "scripts.gen",
+      word: NAME,
+      blockedBy: "$npm_package_config_flags",
+      blockerValue: "npm-config-or-environment",
+    },
+    'scripts.gen: "openapi-typescript" was kept with its flags: $npm_package_config_flags after ' +
+      "it may hold old flags that the tool cannot see (npm takes its value from the config of " +
+      "package.json, which npm config or the environment may replace), so the new generator " +
+      "could get one: rename the name together with the old flags it holds (such as -it to " +
+      "--immutable)",
+  ],
+  [
+    "a name that make joins from pieces",
+    {
+      kind: "old-name-in-command",
+      location: "Makefile:12",
+      word: NAME,
+      pieces: [
+        { text: "openapi-", location: "Makefile:12" },
+        { text: "typescript", location: "Makefile:1" },
+      ],
+    },
+    'Makefile:12: the word built of "openapi-" (Makefile:12) and "typescript" (Makefile:1) ' +
+      "names an old package where the tool cannot tell what runs it (a script name, an " +
+      "argument of a program it does not know), so it was kept: migrate it by hand",
+  ],
+  [
+    "an old name left in a file",
+    { kind: "old-name-left", location: "notes.txt:1", word: NAME },
+    `notes.txt:1: still names "openapi-typescript"; ${LEFT_NAME}`,
+  ],
+  [
+    "an old name left in a document with one more line in code",
+    { kind: "old-name-left", location: "docs.html:1", word: NAME, alsoLines: [12] },
+    `docs.html:1: still names "openapi-typescript" (and in code at line 12); ${LEFT_NAME}`,
+  ],
+  [
+    "an old name left in a document with more lines in code",
+    { kind: "old-name-left", location: "docs.html:2", word: NAME, alsoLines: [12, 40] },
+    `docs.html:2: still names "openapi-typescript" (and in code at lines 12, 40); ${LEFT_NAME}`,
+  ],
+  [
+    "the words of an unlisted included file",
+    {
+      kind: "unlisted-file-text",
+      location: "local.mk:2",
+      renames: [
+        { from: NAME, to: "openapi-typesafe" },
+        { from: "-it", to: "--immutable" },
+      ],
+    },
+    "local.mk:2: a Makefile includes this file and runs the generator with words of it, but " +
+      "the project does not list it (git ignores it), so the tool did not edit it: rename " +
+      "openapi-typescript to openapi-typesafe, -it to --immutable",
+  ],
+  [
+    "a pinned old package run by its program",
+    { kind: "pinned-package", location: "scripts.gen", name: NAME, program: NAME },
+    "scripts.gen names a pinned openapi-typescript@<version> and runs its program " +
+      "openapi-typescript: no version of the new package matches the pinned one, so the tool " +
+      "renamed neither; change both together, the package to openapi-typesafe@<version> and " +
+      "the program to openapi-typesafe",
+  ],
+  [
+    "a removal of an old package",
+    { kind: "removed-package-kept", location: "scripts.clean", name: NAME },
+    "scripts.clean removes openapi-typescript, kept as it is: the migration takes it out of " +
+      "the manifests, and pnpm and yarn fail on removing a package that is not there: delete " +
+      "the command, or keep it for an install the tool does not see",
+  ],
+  [
+    "a path to the old CLI run with old flags in code",
+    { kind: "cli-path-kept", line: 4, specifier: "openapi-typescript/bin/cli.js", flags: ["-it"] },
+    'line 4: "openapi-typescript/bin/cli.js" runs the generator with words that hold old flags, ' +
+      "so it was kept: the new generator would get them; rename the path and the flags " +
+      "together: -it to --immutable",
+  ],
+  [
+    "a renamed CLI path run with words the code computes",
+    { kind: "cli-path-open-words", line: 5, specifier: "openapi-typesafe/bin/cli.js" },
+    'line 5: "openapi-typesafe/bin/cli.js" runs the generator with words the code computes: ' +
+      "where one of them is an old flag (such as -it), rename it to its new name",
+  ],
+];
+
+describe("manualStepMessage of flag steps", () => {
+  it.each(FLAG_STEPS)("manualStepMessage words %s", (_, step, message) => {
+    expect(manualStepMessage(step)).toBe(message);
+  });
+});
+
+describe("manualStepMessage of kept names", () => {
+  it.each(KEPT_NAME_STEPS)("manualStepMessage words %s", (_, step, message) => {
+    expect(manualStepMessage(step)).toBe(message);
+  });
+});
