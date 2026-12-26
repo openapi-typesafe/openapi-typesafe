@@ -59,13 +59,15 @@ describe("wholeWordExpansion", () => {
 });
 
 describe("migrateCommandLines and parameter expansions", () => {
-  it("migrateCommandLines renames the package in the word of an expansion after a launcher", () => {
+  // Round 27, one group rule: a default renamed while the flags after it are kept would give the
+  // new generator an old flag, so the default keeps its name with them.
+  it("migrateCommandLines keeps the default of an expansion after a launcher with old flags", () => {
     const migrated = migrateCommand(dollar("npx @{GEN:-openapi-typescript} a.yaml -it"), "s");
 
-    expect(migrated.text).toBe(dollar("npx @{GEN:-openapi-typesafe} a.yaml -it"));
-    expect(migrated.manualSteps).toEqual([
+    expect(migrated.text).toBe(dollar("npx @{GEN:-openapi-typescript} a.yaml -it"));
+    expect(migrated.manualSteps).toContainEqual(
       expect.objectContaining({ kind: "variable-not-only-generator", flags: ["-it"] }),
-    ]);
+    );
   });
 
   it("migrateCommandLines leaves an expansion in single quotes", () => {
@@ -93,7 +95,7 @@ describe("migrateCommandLines and parameter expansions", () => {
     expect(migrated.manualSteps).toEqual([]);
   });
 
-  it("migrateCommandLines reports the flags of a default whose variable comes from outside", () => {
+  it("migrateCommandLines keeps a default whose variable comes from outside with its flags", () => {
     const text = lines(
       dollar('OAT="@{OAT:-npx openapi-typescript}"'),
       dollar("@OAT a.yaml -it"),
@@ -103,19 +105,12 @@ describe("migrateCommandLines and parameter expansions", () => {
 
     const migrated = migrateCommandLines(text, "gen.sh");
 
-    expect(migrated.text).toBe(
-      lines(
-        dollar('OAT="@{OAT:-npx openapi-typesafe}"'),
-        dollar("@OAT a.yaml -it"),
-        dollar("@{GEN:-openapi-typesafe} b.yaml -it"),
-        dollar("@{GEN:+openapi-typesafe} c.yaml -it"),
-      ),
-    );
-    expect(migrated.manualSteps).toEqual(
-      ["gen.sh:2", "gen.sh:3", "gen.sh:4"].map((location) =>
+    expect(migrated.text).toBe(text);
+    for (const location of ["gen.sh:2", "gen.sh:3", "gen.sh:4"]) {
+      expect(migrated.manualSteps).toContainEqual(
         expect.objectContaining({ kind: "variable-not-only-generator", location }),
-      ),
-    );
+      );
+    }
   });
 
   it("migrateCommandLines reports an alternative, which is empty when its variable is unset", () => {
@@ -125,24 +120,27 @@ describe("migrateCommandLines and parameter expansions", () => {
       dollar("@{GEN:+openapi-typescript} b.yaml -it"),
     );
 
-    expect(migrateCommandLines(text, "gen.sh").manualSteps).toEqual(
-      ["gen.sh:2", "gen.sh:3"].map((location) =>
+    const migrated = migrateCommandLines(text, "gen.sh");
+
+    // An alternative is no value of GEN, so GEN itself is renamed; each alternative keeps its
+    // name with the flags after it.
+    expect(migrated.text).toBe(text.replace("GEN=openapi-typescript", "GEN=openapi-typesafe"));
+    for (const location of ["gen.sh:2", "gen.sh:3"]) {
+      expect(migrated.manualSteps).toContainEqual(
         expect.objectContaining({ kind: "variable-not-only-generator", location }),
-      ),
-    );
+      );
+    }
   });
 
-  it("migrateCommandLines reads a variable that an assigning expansion sets", () => {
+  it("migrateCommandLines keeps a value that an assigning expansion sets for its reader", () => {
     const text = lines(dollar(': "@{OAT:=npx openapi-typescript}"'), dollar("@OAT a.yaml -it"));
 
     const migrated = migrateCommandLines(text, "gen.sh");
 
-    expect(migrated.text).toBe(
-      lines(dollar(': "@{OAT:=npx openapi-typesafe}"'), dollar("@OAT a.yaml -it")),
-    );
-    expect(migrated.manualSteps).toEqual([
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toContainEqual(
       expect.objectContaining({ kind: "variable-not-only-generator", location: "gen.sh:2" }),
-    ]);
+    );
   });
 
   it("migrateCommandLines reads a default that refers to a variable set to the generator", () => {

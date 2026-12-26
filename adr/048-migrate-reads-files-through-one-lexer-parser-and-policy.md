@@ -2238,6 +2238,23 @@ receive caller words is different: `"$@"` of a script (as today, `outsideSteps`)
 exec-form `ENTRYPOINT` that runs the generator with no `CMD` of fixed words get the
 `no-visible-caller` edge when no caller is visible (`s-entrypoint`).
 
+*Round 27: one group rule.* Some callers and readers kept an old flag with a step while the body
+or value they reach was renamed alone, so the new generator got the old flag. The rule now holds
+everywhere: where a caller or a reader keeps an old flag, the body or value keeps the old name.
+
+- A package.json call that runs a script of its own manifest from another folder or through
+  another runner (`npm --prefix . run gen -- -it`, `pnpm --filter x run gen -it`, `turbo run gen
+  -- -it`) refuses the script's rename, as a plain `npm run gen -- -it` does where its flag is not
+  renamed. A call of a computed name or a glob (`run-p "t:* -- -it"`) refuses every script of the
+  manifest it may run.
+- A script of another manifest that runs a script (`npm run types -w web -- -it`, `pnpm -r run
+  types -- -it`) refuses the rename of the script it runs (`scriptRefusers`,
+  manifest-script-callers.ts). Its step stays with its own manifest.
+- A default of a parameter expansion (`: "${G:=openapi-typescript}"`, `G=${G:-…}`, a program
+  word `${G:-openapi-typescript} a.yaml -it`) holds the value of G, so G's readers decide it
+  (default-value-holder.ts). An alternative (`${G:+…}`) is no value of G; it has a holder of its
+  own, which only the commands that expand it read, so G itself is still renamed.
+
 #### Accounting: both halves, with spans
 
 One pass at the single exit of the project plan (`accountedFile`, migrate-project.ts) reads every

@@ -136,6 +136,7 @@ const FILE_KINDS: readonly FileKind[] = [
       jsonCommandsStep(MANIFEST_COMMAND_PATHS, {
         workspace: workspaceScripts(context),
         outsideCallers: (name) => context.sourcedScripts.scriptCallers?.(path, name) ?? [],
+        manifestCallers: (name) => context.sourcedScripts.scriptRefusers?.(path, name) ?? [],
         passesMakeNames: (name) => context.sourcedScripts.passesMakeNames?.(path, name) === true,
       }),
     ]),

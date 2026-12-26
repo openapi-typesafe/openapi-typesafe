@@ -74,6 +74,8 @@ export interface ProjectSourcedScripts {
    * pass (package-script-sites.ts); none without.
    */
   readonly scriptCallers?: (manifest: string, name: string) => readonly CallerSite[];
+  /** The scripts of other manifests that run it (manifest-script-callers.ts); none without. */
+  readonly scriptRefusers?: (manifest: string, name: string) => readonly CallerSite[];
   /** Whether callers pass a script words that set names of its make call; none without. */
   readonly passesMakeNames?: (manifest: string, name: string) => boolean;
 }

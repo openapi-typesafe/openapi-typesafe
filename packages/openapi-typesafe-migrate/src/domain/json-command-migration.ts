@@ -49,6 +49,11 @@ export interface ScriptSurroundings {
   readonly workspace?: PackageScripts | undefined;
   /** The places of other files that run a script by its name (package-script-sites.ts). */
   readonly outsideCallers?: ((name: string) => readonly CallerSite[]) | undefined;
+  /**
+   * The scripts of other manifests that run a script by its name: their old flags refuse its
+   * rename, and their steps are given with their own manifest (script-call-findings.ts).
+   */
+  readonly manifestCallers?: ((name: string) => readonly CallerSite[]) | undefined;
   /** Whether callers pass a script words that set names of the make call it runs. */
   readonly passesMakeNames?: ((name: string) => boolean) | undefined;
 }
@@ -160,7 +165,8 @@ function decidedScripts(
   const kept = new Map<string, string>();
   const migrations = new Map(
     read.map((one) => {
-      const refusal = refusalOf(one, inner, outside.get(one) ?? []);
+      const callers = [...(outside.get(one) ?? []), ...manifestSteps(one, scopes, around)];
+      const refusal = refusalOf(one, inner, callers);
       const migration = refusal === undefined ? one.migration : keptScript(one, refusal);
       if (migration !== one.migration && one.name !== undefined) {
         kept.set(one.name, one.location);
@@ -174,6 +180,15 @@ function decidedScripts(
 /** The steps at the places of other files that run a script (outsideCallSteps). */
 const outsideSteps = (one: ReadString, scopes: ScriptScopes, around: ScriptSurroundings) =>
   one.name === undefined ? [] : outsideCallSteps(one.name, one.location, scopes, around);
+
+/** The steps that the scripts of other manifests that run a script give, for its refusal only. */
+function manifestSteps(one: ReadString, scopes: ScriptScopes, around: ScriptSurroundings) {
+  if (one.name === undefined || !scopes.own.receivers.has(one.name)) {
+    return [];
+  }
+  const callers = around.manifestCallers?.(one.name) ?? [];
+  return callers.flatMap((site) => callerSteps(site.location, site.passed));
+}
 
 /** The caller that keeps a script's rename: one in the manifest, or in another file. */
 function refusalOf(

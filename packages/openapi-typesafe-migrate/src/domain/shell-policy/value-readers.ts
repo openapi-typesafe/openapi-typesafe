@@ -8,6 +8,7 @@ import { isSafeProgram } from "../shell-invocations/safe-programs.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import type { CallerFlags } from "../variable-flag-steps.js";
+import { expansionHolder } from "./default-value-holder.js";
 
 /**
  * The readers of a value that names the generator (ADR-048, stage e). A value is renamed only
@@ -40,6 +41,15 @@ export type ValueHold =
 
 /** A variable that a step names (`$C`, `$$N`, `${C}`, `"$C"`), as its name. */
 const STEP_VARIABLE_RE = /^"?\$+[{(]?([A-Za-z_]\w*)[})]?"?$/;
+/** A program word that expands a variable with a default or an alternative (`${G:-…}`). */
+const STEP_EXPANSION_RE = /^"?\$\{([A-Za-z_]\w*):?([-=+])/;
+
+/** The holder a step's variable reads: a variable, or the text of an expansion of one. */
+function stepHolder(variable: string): string | undefined {
+  const plain = STEP_VARIABLE_RE.exec(variable)?.[1];
+  const [, name, operator] = STEP_EXPANSION_RE.exec(variable) ?? [];
+  return plain ?? (name === undefined ? undefined : expansionHolder(name, operator));
+}
 /**
  * The variables whose value a value takes as it is (`$C`, `${C}`); `${C:+…}` and the other
  * parameter expansions test or change it, so they pass on no value of C.
@@ -243,7 +253,7 @@ function flagReaders(findings: readonly Finding[]): [string, ValueHold][] {
     if (manualStep?.kind !== "variable-not-only-generator" || manualStep.flags.length === 0) {
       return [];
     }
-    const name = STEP_VARIABLE_RE.exec(manualStep.variable)?.[1];
+    const name = stepHolder(manualStep.variable);
     const reader = { location: manualStep.location, flags: manualStep.flags };
     return name === undefined ? [] : [[name, { kind: "reader-flags", reader, offset }]];
   });

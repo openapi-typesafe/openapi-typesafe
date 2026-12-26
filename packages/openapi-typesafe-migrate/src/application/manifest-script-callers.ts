@@ -23,12 +23,19 @@ export type ManifestScriptCallers = (manifest: string, name: string) => readonly
 /** What the manifests' scripts are read with from the rest of the project. */
 export interface ManifestScriptCalls {
   readonly scriptCallers: ManifestScriptCallers;
+  /**
+   * The scripts of other manifests that run a script (`npm run types -w web -- -it`, `pnpm -r
+   * types -it`): their old flags refuse its rename as one group (round 27), and their steps are
+   * given where they are written, with their own manifest.
+   */
+  readonly scriptRefusers: ManifestScriptCallers;
   /** Whether callers pass a script words that set names of the make call it runs. */
   readonly passesMakeNames: (manifest: string, name: string) => boolean;
 }
 
 const NO_CALLS: ManifestScriptCalls = {
   scriptCallers: () => [],
+  scriptRefusers: () => [],
   passesMakeNames: () => false,
 };
 
@@ -56,6 +63,11 @@ export async function manifestScriptCallers(
       calls
         .callers(manifest, name)
         .filter(({ command }) => command.script === undefined)
+        .map((call) => scriptCaller(call).site),
+    scriptRefusers: (manifest, name) =>
+      calls
+        .callers(manifest, name)
+        .filter(({ command }) => command.script !== undefined && command.path !== manifest)
         .map((call) => scriptCaller(call).site),
     passesMakeNames: (manifest, name) => passing.has(`${manifest}:${name}`),
   };

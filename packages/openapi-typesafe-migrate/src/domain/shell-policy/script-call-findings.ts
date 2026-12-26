@@ -71,20 +71,23 @@ const NONE_KEPT: KeptAt = () => undefined;
 /**
  * The calls in a script's text that pass old flags to a script of the same manifest by its name
  * (`npm run gen -- -it`): each is a proven break of that script's rename, so the refusal of its
- * group (linked-renames.ts). A call of a moved or computed name may not reach it: its step says
- * what to check.
+ * group (linked-renames.ts). A moved call (`npm --prefix . run gen -- -it`, `turbo run gen --
+ * -it`) may run that script too, and a rename of the script alone would give it the old flags,
+ * so it refuses as well (round 27: one group rule). A call of a computed name or a glob
+ * (`run-p "types:* -- -it"`) may run any script of the manifest, so it refuses each of them.
  */
 export function scriptCallRefusals(
   text: string,
   location: string,
   scopes: ScriptScopes,
 ): [string, CallerFlags][] {
-  return textScriptCalls(text, namesOf(scopes))
-    .filter((call) => !call.isMoved && !call.isAnyScript && scopes.own.receivers.has(call.name))
-    .flatMap((call): [string, CallerFlags][] => {
-      const flags = passedFlags(passedWords(call)).items;
-      return flags.length === 0 ? [] : [[call.name, { location, flags }]];
-    });
+  const { receivers } = scopes.own;
+  return textScriptCalls(text, namesOf(scopes)).flatMap((call): [string, CallerFlags][] => {
+    const names = call.isAnyScript ? [...receivers] : [call.name];
+    const reached = names.filter((called) => receivers.has(called));
+    const flags = passedFlags(passedWords(call)).items;
+    return flags.length === 0 ? [] : reached.map((name) => [name, { location, flags }]);
+  });
 }
 
 /** `"$@"`, `$*`, `"${@}"`: every positional argument. */

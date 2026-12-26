@@ -3,6 +3,7 @@ import { commandRoles } from "../command-roles.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import type { Span } from "../source/span.js";
 import { offsetsInSpan, spanCover } from "../source/span-cover.js";
+import { defaultValueHolder } from "./default-value-holder.js";
 import { valueStep } from "./unrun-values.js";
 import { type PlacedShell, type ValueHold, valueHolds } from "./value-readers.js";
 
@@ -38,11 +39,19 @@ export interface ProgramReading {
   readonly holderAt?: (offset: number) => string | undefined;
 }
 
-/** The variable whose value a finding renames in, if any. */
-function holderOf(finding: Finding, reading: ProgramReading): string | undefined {
+/**
+ * The variable whose value a finding renames in, if any: the value it is in, or the variable a
+ * default of an expansion gives it to (default-value-holder.ts).
+ */
+function holderOf(finding: Finding, reading: ProgramReading, text: string): string | undefined {
   const { change, edit } = finding;
   const named = change !== undefined && "inValueOf" in change ? change.inValueOf : undefined;
-  return named ?? (edit === undefined ? undefined : reading.holderAt?.(edit.start));
+  if (named !== undefined || edit === undefined) {
+    return named;
+  }
+  const isRename = change?.kind === "command-renamed";
+  const held = reading.holderAt?.(edit.start);
+  return held ?? (isRename ? defaultValueHolder(text, edit.start) : undefined);
 }
 
 /**
@@ -107,7 +116,7 @@ export function heldProgramBlocks(
   locate: Locate,
   reading: ProgramReading = { shells: [{ text, fileOffset: (offset) => offset }] },
 ): Finding[] {
-  const holder = (finding: Finding) => holderOf(finding, reading);
+  const holder = (finding: Finding) => holderOf(finding, reading, text);
   if (!findings.some((finding) => holder(finding) !== undefined)) {
     return [...findings];
   }
