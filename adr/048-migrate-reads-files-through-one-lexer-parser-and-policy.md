@@ -2201,7 +2201,9 @@ the nearest function, second shell or script; a subshell or `$( )` is in its bod
 (`echo`, `printf`) is no test, and comments are no words. The group works the other way too: a
 run that the policy would rename as the generator but whose name is kept (a refused argv such as
 `"${args[@]}"`, or a test's group) keeps every renamed file test of its body, with a
-`guarded-run-kept` step (`keptBy: "run"`) that names the run. On the real corpus this kept 2
+`guarded-run-kept` step (`keptBy: "run"`) that names the run. Only a run whose program word is
+the generator is such a run: a run by `node <path>`, whose path to `bin/cli.js` is kept with a
+step, keeps no test (see the known limits of this round). On the real corpus this kept 2
 installs (Softsensor install/stacks.sh:110, install/productivity_extras.sh:84) and one file test
 (clawdi scripts/openapi-typescript.sh:39, whose run at :48 is kept), so test and run agree, and
 added 2 steps (the clawdi step replaces its old-name step).
@@ -2254,6 +2256,17 @@ nests in a script guard it. The same nest of `$(if`, `$(or`, `$(and` or `$(forea
   the whole nest, and each reader of a word (command-roles.ts `entryWord`, make-calls.ts
   `makeArgumentsStart`) reads all of it. A fix gives such a word a value without the hole's
   text, which every reader of word values must then accept. The growth gate has no case for it.
+- A run by `node <path>` keeps no file test of its body. In SSAC_FRONTEND scripts/sync-api.sh
+  (153-158) the test `[[ -f "node_modules/openapi-typescript/bin/cli.js" ]]` is renamed, the
+  path is assigned to `OAT_JS` twice, and `"$NODE_BIN" "$OAT_JS"` runs it. Each `OAT_JS` value
+  keeps the old path with the old-package-file step, as `node` is no generator run that the
+  group knows. Until that step is done, the test sees the new package and the run fails loudly
+  on a file that is gone; it does not run the old generator.
+- A file test that the tool does not read gets a step where a rename was possible: the
+  operators `-h`, `-w` and `-nt` (`[ -h node_modules/.bin/openapi-typescript ]`, `[ bin -nt
+  a.yaml ]`), and a file operator inside a `[[ … && … ]]` (`[[ -n "$CI" && -x bin ]]`). The
+  test keeps its old name with a step, and the group keeps the run of its body with it: this
+  fails closed.
 
 *Round 28: known limits, not fixed in this round.* Not all of them fail closed; each says what
 it does:
