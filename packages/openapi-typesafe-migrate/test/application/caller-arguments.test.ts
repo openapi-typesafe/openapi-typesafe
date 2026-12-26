@@ -176,7 +176,7 @@ describe("a package.json script that passes words to a script that runs the gene
     const migrated = await migratedMakefile({ "package.json": text }, {});
 
     expect(callerSteps(migrated.allSteps)).toEqual([
-      { kind: "caller-arguments", location: "scripts.ci", flags: ["-it"] },
+      { kind: "caller-arguments", location: "scripts.ci", flags: ["-it"], edge: "open-words" },
     ]);
   });
 

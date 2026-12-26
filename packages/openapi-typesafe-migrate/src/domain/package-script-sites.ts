@@ -182,7 +182,7 @@ export class ScriptCallIndex {
 
 /** A call as a caller site: its file and line, and the old flags of the words it passes. */
 export function scriptCaller({ command, passed }: ScriptCallSite): ScriptCaller {
-  const { flags, isKnown } = passedFlags(passed);
   const location = `${command.path}:${command.line}`;
-  return { path: command.path, site: { location, flags, isKnown, isForwarding: false } };
+  const site = { location, passed: passedFlags(passed), isForwarding: false };
+  return { path: command.path, site };
 }

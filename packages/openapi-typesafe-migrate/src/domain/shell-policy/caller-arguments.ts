@@ -1,4 +1,5 @@
 import type { Finding, Locate } from "../argument-findings.js";
+import { type ClosedSet, closedSet, type OpenEdge, openSet } from "../closed-set.js";
 import { FLAG_RENAMES } from "../package-names.js";
 
 /**
@@ -22,26 +23,26 @@ const EXPANSION_RE = /[$`]|\{(?:\d+|@|\*)\}/;
 /** The default field separators of the shell (IFS). */
 const FIELD_SEPARATOR_RE = /[ \t\n]+/;
 
-/** What callers pass on: the old flags in their words, or that the tool cannot see them. */
-export interface PassedFlags {
-  readonly flags: readonly string[];
-  readonly isKnown: boolean;
-}
-
-/** The callers of a body that the tool does not see. */
-export const UNKNOWN_CALLERS: PassedFlags = { flags: [], isKnown: false };
+/**
+ * What callers pass on: the old flags in their words, closed when the tool sees every word,
+ * else open with the edge it cannot see past.
+ */
+export type PassedFlags = ClosedSet<string>;
 
 /**
- * The old flags in the words a caller passes, each written whole; unknown when a word expands
+ * The old flags in the words a caller passes, each written whole; open when a word expands
  * (`set -- "$@" -it` passes `-it` and words the tool does not see).
  */
 export function passedFlags(words: readonly string[]): PassedFlags {
   const flags = words.filter(
     (word) => !EXPANSION_RE.test(word) && FLAG_RENAMES.has(word.split(ASSIGN)[0] as string),
   );
-  const isKnown = !words.some((word) => EXPANSION_RE.test(word));
-  return { flags: [...new Set(flags)], isKnown };
+  const isOpen = words.some((word) => EXPANSION_RE.test(word));
+  const unique = [...new Set(flags)];
+  return isOpen ? openSet(OPEN_WORDS, unique) : closedSet(unique);
 }
+
+const OPEN_WORDS: OpenEdge = "open-words";
 
 /** The fields the shell splits words into with the default IFS, as an unquoted `$@` does. */
 export const splitFields = (words: readonly string[]): string[] =>
@@ -53,10 +54,12 @@ export const splitFields = (words: readonly string[]): string[] =>
  * sixteenth review), which is a generic step when it sees none.
  */
 export function callerArgumentsSteps(offset: number, passed: PassedFlags, locate: Locate) {
-  if (passed.isKnown && passed.flags.length === 0) {
+  if (passed.kind === "closed" && passed.items.length === 0) {
     return [];
   }
   const location = locate(offset);
-  const { flags } = passed;
-  return [{ offset, manualStep: { kind: "caller-arguments", location, flags } } as Finding];
+  const flags = passed.items;
+  const edge = passed.kind === "open" ? passed.edge : undefined;
+  const manualStep = { kind: "caller-arguments", location, flags, edge } as const;
+  return [{ offset, manualStep } as Finding];
 }

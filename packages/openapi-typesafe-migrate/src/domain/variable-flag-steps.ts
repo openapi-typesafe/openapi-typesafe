@@ -1,3 +1,5 @@
+import type { OpenEdge } from "./closed-set.js";
+
 /**
  * The steps about old flags of the generator that the tool cannot rename where they are
  * written: in a variable, after one, or in words a caller passes on to the generator.
@@ -22,6 +24,8 @@ export type VariableFlagStep =
       readonly kind: "caller-arguments";
       readonly location: string;
       readonly flags: readonly string[];
+      /** Why more words than the flags seen may come, where the callers are open. */
+      readonly edge?: OpenEdge | undefined;
       /**
        * Whether the step is at a run of an image (`docker run gen a.yaml -it`), whose words its
        * entrypoint gives the generator: the place that writes them, not the one they reach.

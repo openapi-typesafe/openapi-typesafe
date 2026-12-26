@@ -1,10 +1,11 @@
+import { openSet } from "./closed-set.js";
 import type { CommandMigration } from "./command-migration.js";
 import { type CommandPathPattern, isCommandPath } from "./command-paths.js";
 import type { DocumentString } from "./config-documents.js";
 import type { Change, FileMigration, ManualStep } from "./migration-findings.js";
 import { NO_SCRIPTS, type PackageScripts, scriptsOf } from "./package-scripts.js";
 import { migrateCommand } from "./script-migration.js";
-import { callerArgumentsSteps } from "./shell-policy/caller-arguments.js";
+import { callerArgumentsSteps, type PassedFlags } from "./shell-policy/caller-arguments.js";
 import {
   type ScriptScopes,
   scriptCallRenames,
@@ -46,11 +47,11 @@ export interface ScriptSurroundings {
 }
 
 /** The step of a caller site: the old flags it passes, or that it passes words not seen. */
-const callerSteps = (location: string, site: Pick<CallerSite, "flags" | "isKnown">) =>
-  callerArgumentsSteps(0, site, () => location).flatMap(({ manualStep }) => manualStep ?? []);
+const callerSteps = (location: string, passed: PassedFlags) =>
+  callerArgumentsSteps(0, passed, () => location).flatMap(({ manualStep }) => manualStep ?? []);
 
-/** A caller site whose words the tool does not see. */
-const UNSEEN_WORDS = { flags: [], isKnown: false } as const;
+/** The callers of a script run alone, whose words the tool does not see. */
+const UNSEEN_WORDS: PassedFlags = openSet("no-visible-caller");
 
 /**
  * The steps at the places of other files that run a script that runs the generator, where they
@@ -69,7 +70,7 @@ function outsideCallSteps(
     return own;
   }
   const callers = around.outsideCallers?.(name) ?? [];
-  return [...own, ...callers.flatMap((site) => callerSteps(site.location, site))];
+  return [...own, ...callers.flatMap((site) => callerSteps(site.location, site.passed))];
 }
 
 /**

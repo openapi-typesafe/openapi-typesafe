@@ -1,4 +1,5 @@
-import { passedFlags } from "./caller-arguments.js";
+import { opened, withItems } from "../closed-set.js";
+import { type PassedFlags, passedFlags } from "./caller-arguments.js";
 
 /**
  * The places where a project file runs a script by its path (`sh gen.sh -it` in a package.json
@@ -13,9 +14,8 @@ import { passedFlags } from "./caller-arguments.js";
 export interface CallerSite {
   /** The file and the line: `package.json:3`. */
   readonly location: string;
-  readonly flags: readonly string[];
-  /** Whether every word is written as it is, with no expansion. */
-  readonly isKnown: boolean;
+  /** The old flags of its words: closed where every word is written as it is. */
+  readonly passed: PassedFlags;
   /** Whether it passes on all of its own words (`sh gen.sh "$@"`). */
   readonly isForwarding: boolean;
   /**
@@ -33,13 +33,24 @@ const BLANKS_RE = /\s+/;
 /** A word that passes on all the words of its script or function: `"$@"`, `$*`. */
 const ALL_WORDS_RE = /^"?\$\{?[@*]\}?"?$/;
 const NEWLINE = "\n";
+const QUOTE_CHARACTERS = "\"'";
 const QUOTED_ALL_WORDS_RE = /"\$\{?[@*]\}?"/g;
 const ALL_WORDS = "$@";
 const MAKE_REFERENCE_RE = /\$\(([A-Za-z_]\w*)\)/g;
 const BRACED_NAME = "$${$1}";
 
+/** What follows the quote that closes the string holding a command, or a key: its end. */
+const HOLDER_END_RE = /^\s*(?:$|[,:}\])])/;
+
+/** The words read after a name, and whether its command goes on past a quote unread. */
+interface ReadWords {
+  readonly words: readonly string[];
+  /** Whether the reading stopped at a quote inside the command (`sh gen.sh '-it -x'`). */
+  readonly isCut: boolean;
+}
+
 /** The words after an occurrence of a name, up to its command's end on that line. */
-function wordsAfter(text: string, end: number): string[] {
+function wordsAfter(text: string, end: number): ReadWords {
   const lineEnd = text.indexOf(NEWLINE, end);
   // A quoted `"$@"` is one word, not the end of the command its quotes would close.
   const rest = text.slice(end, lineEnd < 0 ? undefined : lineEnd);
@@ -47,7 +58,9 @@ function wordsAfter(text: string, end: number): string[] {
   const line = rest.replace(QUOTED_ALL_WORDS_RE, ALL_WORDS).replace(MAKE_REFERENCE_RE, BRACED_NAME);
   const stop = line.search(COMMAND_END_RE);
   const command = stop < 0 ? line : line.slice(0, stop);
-  return command.split(BLANKS_RE).filter((word) => word !== "");
+  const isQuote = stop >= 0 && QUOTE_CHARACTERS.includes(line[stop] as string);
+  const isCut = isQuote && !HOLDER_END_RE.test(line.slice(stop + 1));
+  return { words: command.split(BLANKS_RE).filter((word) => word !== ""), isCut };
 }
 
 /** A word that is one variable: `$ARGS`, `${ARGS}`, a make `$(ARGS)`. */
@@ -94,8 +107,10 @@ function siteOf(location: string, words: readonly string[], text: string): Calle
     const name = match?.[1] ?? match?.[2] ?? match?.[3];
     return name === undefined ? [] : assignedWords(text, name);
   });
-  const flags = [...new Set([...passed.flags, ...passedFlags(assigned).flags])];
-  return { location, flags, isKnown: passed.isKnown && !isForwarding, isForwarding };
+  const flags = withItems(passed, [...new Set([...passed.items, ...passedFlags(assigned).items])]);
+  // A forwarding site passes the words of its own callers, which are followed in turn.
+  const site = isForwarding ? opened(flags, "no-visible-caller") : flags;
+  return { location, passed: site, isForwarding };
 }
 
 /** A function header: `name() {`, `function name {`, `function name() {`. */
@@ -138,8 +153,50 @@ function isDefinitionAt(text: string, start: number, end: number): boolean {
   return DEFINITION_AFTER_RE.test(after) || FUNCTION_KEYWORD_RE.test(before);
 }
 
+/** What may stand before an element of a list of words: its opening bracket or a comma. */
+const LIST_SEPARATORS = "[,";
+const BLANK_RE = /\s/;
+
+/** The last character before `at` that is no blank, or "". */
+function lastNonBlank(text: string, at: number): string {
+  let index = at - 1;
+  while (index >= 0 && BLANK_RE.test(text[index] as string)) {
+    index -= 1;
+  }
+  return index < 0 ? "" : (text[index] as string);
+}
+
+/**
+ * Whether the name at `start`..`end` ends a quoted element of a list of words (`srcs =
+ * ["gen.sh"]` in a Bazel file, `["bash", "gen.sh", "-it"]`): the words of its run are other
+ * elements, or a rule's `args`, which the tool did not read after the name.
+ */
+function isListElementAt(text: string, start: number, end: number): boolean {
+  const quote = text[end] ?? "";
+  if (quote === "" || !QUOTE_CHARACTERS.includes(quote)) {
+    return false;
+  }
+  const opening = text.lastIndexOf(quote, start - 1);
+  const isOneLine = opening >= 0 && !text.slice(opening, start).includes(NEWLINE);
+  return isOneLine && LIST_SEPARATORS.includes(lastNonBlank(text, opening) || NEWLINE);
+}
+
+/** How a file's text is read for its caller sites. */
+export interface SiteReading {
+  /**
+   * Whether a name that ends an element of a list of words is a site the tool did not read
+   * (above). A manifest's lists are data (`"files": ["gen.sh"]`); its scripts are read whole.
+   */
+  readonly hasWordLists: boolean;
+}
+
 /** The places of `text` (the file at `path`) that run `name`, written whole. */
-export function callerSitesIn(text: string, path: string, name: string): CallerSite[] {
+export function callerSitesIn(
+  text: string,
+  path: string,
+  name: string,
+  reading: SiteReading = { hasWordLists: true },
+): CallerSite[] {
   const sites: CallerSite[] = [];
   let line = 1;
   let counted = 0;
@@ -158,7 +215,11 @@ export function callerSitesIn(text: string, path: string, name: string): CallerS
       counted = next + 1;
       next = text.indexOf(NEWLINE, counted);
     }
-    const site = siteOf(`${path}:${line}`, wordsAfter(text, at + name.length), text);
+    const readWords = wordsAfter(text, at + name.length);
+    const read = siteOf(`${path}:${line}`, readWords.words, text);
+    const isListed = reading.hasWordLists && isListElementAt(text, at, at + name.length);
+    const isUnread = readWords.isCut || isListed;
+    const site = isUnread ? { ...read, passed: opened(read.passed, "unread-site") } : read;
     const forwardedBy = site.isForwarding ? enclosingFunction(text, at) : undefined;
     sites.push(forwardedBy === undefined ? site : { ...site, forwardedBy });
   }

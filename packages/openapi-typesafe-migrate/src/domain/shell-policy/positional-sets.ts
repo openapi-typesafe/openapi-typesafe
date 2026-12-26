@@ -1,3 +1,4 @@
+import { type OpenEdge, opened, openSet } from "../closed-set.js";
 import { commandRoles } from "../command-roles.js";
 import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
@@ -16,6 +17,8 @@ import { type PassedFlags, passedFlags } from "./caller-arguments.js";
 
 const SET = "set";
 const SHIFT = "shift";
+/** A change that may not run: the parameters may still be the callers' words, unseen. */
+const MAYBE_CALLER_WORDS: OpenEdge = "no-visible-caller";
 const END_OF_OPTIONS = "--";
 const SINGLE_DASH = "-";
 const OPTION_RE = /^[-+]/;
@@ -94,7 +97,7 @@ function positionalChange(invocation: Invocation, owner: CommandScope): PassedFl
   }
   const isSure = name === SET && invocation.isOnEveryPath && invocation.scope === changed;
   const passed = passedFlags(given);
-  return isSure ? passed : { ...passed, isKnown: false };
+  return isSure ? passed : opened(passed, MAYBE_CALLER_WORDS);
 }
 
 /** Whether a command is in a loop, which may run it again before an earlier command. */
@@ -159,15 +162,15 @@ export function positionalSet(use: Invocation, invocations: readonly Invocation[
   const owner = readOwner(use);
   const changes = owner === undefined ? [] : changesBefore(use, owner, invocations);
   const last = changes.at(-1);
-  if (last === undefined || last.passed.isKnown) {
+  if (last === undefined || last.passed.kind === "closed") {
     return last === undefined
       ? undefined
       : { at: last.at, passed: last.passed, keepsCallerWords: false, isOnlyShift: false };
   }
-  const sure = changes.findLastIndex(({ passed }) => passed.isKnown);
+  const sure = changes.findLastIndex(({ passed }) => passed.kind === "closed");
   const since = changes.slice(Math.max(sure, 0));
-  const flags = [...new Set(since.flatMap(({ passed }) => passed.flags))];
-  const passed = { flags, isKnown: false };
+  const flags = [...new Set(since.flatMap(({ passed }) => passed.items))];
+  const passed = openSet(MAYBE_CALLER_WORDS, flags);
   const isOnlyShift = sure < 0 && since.every(({ isShift }) => isShift);
   return { at: last.at, passed, keepsCallerWords: sure < 0, isOnlyShift } satisfies PositionalSet;
 }

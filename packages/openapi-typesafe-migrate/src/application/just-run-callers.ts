@@ -41,8 +41,9 @@ function justRunStep(command: ProjectCommand): ManualStep[] {
   if (values === undefined || values.length === 0) {
     return [];
   }
-  const { flags, isKnown } = passedFlags(splitFields(values));
-  if (isKnown && flags.length === 0) {
+  const passed = passedFlags(splitFields(values));
+  const flags = passed.items;
+  if (passed.kind === "closed" && flags.length === 0) {
     return [];
   }
   const location = `${command.path}:${command.line}`;

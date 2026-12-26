@@ -1,3 +1,4 @@
+import type { OpenEdge } from "../domain/closed-set.js";
 import type { ManualStep } from "../domain/migration-findings.js";
 import { FLAG_RENAMES, LONG_OPTION_RENAMES } from "../domain/package-names.js";
 import type { VariableFlagStep } from "../domain/variable-flag-steps.js";
@@ -28,9 +29,21 @@ const JUST_VALUE_NOTE =
 const JUST_VALUE_UNKNOWN_NOTE =
   "sets a justfile variable on just's command line to words the tool cannot read, and a recipe " +
   "pastes it after the generator: where they hold an old flag (such as -it), rename it";
-const UNKNOWN_CALLERS_NOTE =
-  "args from callers the tool cannot see reach the generator here: where a caller passes an " +
-  "old flag (such as -it), rename it to its new name";
+/** The end of every step at open callers: what to do where an unseen word is an old flag. */
+const RENAME_UNSEEN = "where one of them is an old flag (such as -it), rename it to its new name";
+/** One sentence for each edge the tool cannot see past (closed-set.ts). */
+const OPEN_EDGE_NOTES: Readonly<Record<OpenEdge, string>> = {
+  "no-visible-caller":
+    "args from callers the tool cannot see reach the generator here: where a caller passes an " +
+    "old flag (such as -it), rename it to its new name",
+  "unread-site":
+    "is run with args the tool did not read (quoted args, a build rule's args, the input of " +
+    `xargs), and they reach the generator: ${RENAME_UNSEEN}`,
+  "open-words": `args that the shell computes reach the generator here: ${RENAME_UNSEEN}`,
+  "dynamic-call":
+    "args reach the generator here from a call that the tool cannot tie to this body (the " +
+    `function is defined more than once): ${RENAME_UNSEEN}`,
+};
 
 const OUTSIDE_MAKE_VALUE_NOTE =
   "(on make's command line, in MAKEFLAGS or in the environment with -e), so the tool kept the " +
@@ -76,7 +89,9 @@ function callerArgumentsMessage(step: Extract<VariableFlagStep, { kind: "caller-
   }
   const isImageRun = step.isImageRun === true;
   if (step.flags.length === 0) {
-    return `${step.location}: ${isImageRun ? IMAGE_RUN_UNKNOWN_NOTE : UNKNOWN_CALLERS_NOTE}`;
+    // A step with no flags seen comes only from open callers; a closed set with none gives none.
+    const edge = step.edge ?? "open-words";
+    return `${step.location}: ${isImageRun ? IMAGE_RUN_UNKNOWN_NOTE : OPEN_EDGE_NOTES[edge]}`;
   }
   const note = isImageRun ? IMAGE_RUN_NOTE : CALLER_ARGUMENTS_NOTE;
   return `${step.location}: ${note} ${flagRenames(step.flags)}`;

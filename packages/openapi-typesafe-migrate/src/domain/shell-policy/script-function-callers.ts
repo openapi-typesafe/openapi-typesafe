@@ -1,4 +1,5 @@
 import { type Finding, flagFindings, type Locate } from "../argument-findings.js";
+import { opened } from "../closed-set.js";
 import { commandRoles } from "../command-roles.js";
 import { GENERATOR_VALUE_OPTIONS } from "../generator-options.js";
 import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
@@ -240,7 +241,7 @@ function visitCall(call: Invocation, callee: string, walk: CallWalk): void {
   const words = own.filter((word) => !forwards.includes(word));
   const isResolved = !walk.index.unresolved.has(call);
   const values = words.map((word) => word.value);
-  const passed = isResolved ? undefined : { ...passedFlags(values), isKnown: false };
+  const passed = isResolved ? undefined : opened(passedFlags(values), "dynamic-call");
   walk.sites.push({ at: (programOf(call.words) as ShellWord).start, words, passed });
   walk.isSure &&= isResolved;
   if (caller === undefined || forwards.length === 0) {
@@ -292,7 +293,7 @@ export function callerRenames(
     isOnlyReader(name, generator, callIndex(invocations)) &&
     readsWholeWordsAsFlags(generator.words);
   const isKnown = callers.sites.every(
-    ({ words }) => passedFlags(words.map((word) => word.value)).isKnown,
+    ({ words }) => passedFlags(words.map((word) => word.value)).kind === "closed",
   );
   // A split word gives the generator its fields, which a rename of the whole word misses.
   const isSplit = callers.isSplit || readsSplitParameters(generator.words);

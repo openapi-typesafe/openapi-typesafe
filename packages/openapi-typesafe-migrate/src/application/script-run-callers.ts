@@ -1,3 +1,5 @@
+import { type OpenEdge, opened } from "../domain/closed-set.js";
+import { manifestBinPaths } from "../domain/manifest-bins.js";
 import { namesOriginalPackage } from "../domain/package-names.js";
 import { scriptCaller } from "../domain/package-script-sites.js";
 import { type CallerSite, callerSitesIn } from "../domain/shell-policy/script-run-flags.js";
@@ -22,7 +24,7 @@ const PARAMETER_RE = /\$\{?[1-9@*]/;
 
 /** The sites in the text of `file` that run `segment`; an error names the file. */
 const sitesIn = (text: string, file: string, segment: string): CallerSite[] =>
-  readingFile(file, () => callerSitesIn(text, file, segment));
+  readingFile(file, () => callerSitesIn(text, file, segment, { hasWordLists: !isManifest(file) }));
 
 /** What the sites are read from: the project's files and their texts. */
 export interface RunCallerFiles {
@@ -52,6 +54,19 @@ function manifestScriptSites(file: string, segment: string, index: ProjectComman
  */
 const isManifest = (path: string): boolean => lastSegment(path) === MANIFEST_FILE;
 
+/**
+ * Why the sites of a manifest that names `script` may pass more than their words: the script is
+ * a program of the package (`bin`), which its users run, or the manifest is no JSON the tool
+ * reads; undefined where its scripts are all its runs.
+ */
+function manifestEdge(file: string, text: string, script: string): OpenEdge | undefined {
+  const bins = manifestBinPaths(file, text);
+  if (bins === undefined) {
+    return "unread-site";
+  }
+  return bins.includes(script) ? "no-visible-caller" : undefined;
+}
+
 /** The texts the run sites are read from, and the project's commands where read. */
 interface RunSiteFiles {
   readonly texts: ReadonlyMap<string, string>;
@@ -69,9 +84,13 @@ function runSitesOf(path: string, index: SegmentIndex, files: RunSiteFiles) {
   for (let script = pending.pop(); script !== undefined; script = pending.pop()) {
     const segment = lastSegment(script);
     for (const file of index.namingFiles(segment).filter((one) => one !== script)) {
-      const found = sitesIn(texts.get(file) ?? "", file, segment).map((site) =>
-        isManifest(file) ? { ...site, isKnown: false } : site,
-      );
+      // A manifest's script also gets the words of the runs of it that the project shows
+      // (manifestScriptSites); with none, its callers are closed and pass no more (ADR-048).
+      const text = texts.get(file) ?? "";
+      const found = sitesIn(text, file, segment).map((site) => {
+        const edge = isManifest(file) ? manifestEdge(file, text, script) : undefined;
+        return edge === undefined ? site : { ...site, passed: opened(site.passed, edge) };
+      });
       const called = isManifest(file) && commands !== undefined;
       sites.push(...found, ...(called ? manifestScriptSites(file, segment, commands) : []));
       if (

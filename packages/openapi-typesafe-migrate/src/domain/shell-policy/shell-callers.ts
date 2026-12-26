@@ -1,16 +1,12 @@
 import type { Finding, Locate } from "../argument-findings.js";
+import { type OpenEdge, opened, openSet, withItems } from "../closed-set.js";
 import { commandRoles } from "../command-roles.js";
 import { GENERATOR_VALUE_OPTIONS } from "../generator-options.js";
 import { baseNameOf } from "../launched-words.js";
 import type { Invocation } from "../shell-invocations/invocation-finder.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import {
-  callerArgumentsSteps,
-  passedFlags,
-  splitFields,
-  UNKNOWN_CALLERS,
-} from "./caller-arguments.js";
+import { callerArgumentsSteps, passedFlags, splitFields } from "./caller-arguments.js";
 import { setsFieldSeparator } from "./open-names.js";
 import { positionalSet } from "./positional-sets.js";
 import {
@@ -32,8 +28,8 @@ import type { ScriptCallerSites } from "./shell-effects.js";
 export interface Caller {
   readonly at: number;
   readonly words: readonly string[];
-  /** Whether the words are all it passes: a function's caller, not an entrypoint's. */
-  readonly isComplete: boolean;
+  /** Why it may pass more than its words (an entrypoint's run, an unknown IFS); none if all. */
+  readonly edge: OpenEdge | undefined;
 }
 
 /** A shell parameter of all the caller's words: `$@`, `$*`, `${@:2}`. */
@@ -43,6 +39,9 @@ const NUMBERED_RE = /^\$\{?[1-9]\d*(?:[:}][^}]*)?\}?$/;
 /** An argument of a make `$(call …)`: `$(1)`, `${2}`, `$1`. */
 const MAKE_ARGUMENT_RE = /^\$(?:[1-9]|[({][1-9]\d*[)}])$/;
 const ALIAS = "alias";
+const NO_VISIBLE_CALLER: OpenEdge = "no-visible-caller";
+/** xargs's input, which the tool does not read. */
+const UNREAD_SITE: OpenEdge = "unread-site";
 /** The launcher that appends the words of its input to the command it runs. */
 const INPUT_LAUNCHER = "xargs";
 const OPTION_PREFIX = "-";
@@ -65,7 +64,7 @@ function shellScriptCaller(inner: Invocation, invocations: readonly Invocation[]
     if (isScript && words !== inner.words) {
       // A Docker or Compose entrypoint gets more words from `docker run`: not all are shown.
       const passed = words.slice(index + 2).map((word) => word.value);
-      return [{ at: words[index]?.start ?? at, words: passed, isComplete: false }];
+      return [{ at: words[index]?.start ?? at, words: passed, edge: "no-visible-caller" }];
     }
   }
   return [];
@@ -83,13 +82,13 @@ export function shellCallers(inner: Invocation, invocations: readonly Invocation
   const isKnownSplit = !isSplit || !setsFieldSeparator(invocations);
   return callers.sites.map(({ at, words, passed }) => {
     if (passed !== undefined) {
-      return { at, words: passed.flags, isComplete: passed.isKnown };
+      return { at, words: passed.items, edge: passed.kind === "open" ? passed.edge : undefined };
     }
     const values = words.map((word) => word.value);
     if (!isKnownSplit) {
-      return { at, words: [], isComplete: false };
+      return { at, words: [], edge: "open-words" };
     }
-    return { at, words: isSplit ? splitFields(values) : values, isComplete: true };
+    return { at, words: isSplit ? splitFields(values) : values, edge: undefined };
   });
 }
 
@@ -118,7 +117,7 @@ function aliasSteps(
   if (uses.length === 0) {
     return callerArgumentsSteps(
       (programOf(value.words) as ShellWord).start,
-      UNKNOWN_CALLERS,
+      openSet(NO_VISIBLE_CALLER),
       locate,
     );
   }
@@ -252,20 +251,20 @@ function outsideSteps(invocation: Invocation, program: number, script: CallerScr
   const sites = outerSites(invocation, script);
   const start = (invocation.words[program] as ShellWord).start;
   if (sites.length > 0) {
-    return sites.flatMap(({ location, flags, isKnown }) =>
-      callerArgumentsSteps(start, { flags, isKnown }, () => location),
+    return sites.flatMap(({ location, passed }) =>
+      callerArgumentsSteps(start, passed, () => location),
     );
   }
   const isPassedOn = positionals(invocation, program + 1, true).length > 0;
-  return isPassedOn ? callerArgumentsSteps(start, UNKNOWN_CALLERS, script.locate) : [];
+  return isPassedOn ? callerArgumentsSteps(start, openSet(NO_VISIBLE_CALLER), script.locate) : [];
 }
 
 /** The old flags that the callers of the body of a generator invocation pass, as far as seen. */
 function callerFlags(invocation: Invocation, script: CallerScript): readonly string[] {
   const callers = shellCallers(invocation, script.invocations);
   return callers.length === 0
-    ? outerSites(invocation, script).flatMap(({ flags }) => flags)
-    : callers.flatMap(({ words }) => passedFlags(words).flags);
+    ? outerSites(invocation, script).flatMap(({ passed }) => passed.items)
+    : callers.flatMap(({ words }) => passedFlags(words).items);
 }
 
 /** The steps of one generator invocation whose words pass its caller's words on. */
@@ -278,7 +277,7 @@ function generatorSteps(invocation: Invocation, program: number, script: CallerS
   const set = positionalSet(invocation, invocations);
   if (set !== undefined) {
     const flags = set.keepsCallerWords ? callerFlags(invocation, script) : [];
-    const passed = { ...set.passed, flags: [...new Set([...set.passed.flags, ...flags])] };
+    const passed = withItems(set.passed, [...new Set([...set.passed.items, ...flags])]);
     return callerArgumentsSteps(set.at, passed, locate);
   }
   const renames = calledRenames(invocation, script);
@@ -287,10 +286,9 @@ function generatorSteps(invocation: Invocation, program: number, script: CallerS
   }
   const callers = shellCallers(invocation, invocations);
   if (callers.length > 0) {
-    return callers.flatMap(({ at, words, isComplete }) => {
+    return callers.flatMap(({ at, words, edge }) => {
       const passed = passedFlags(words);
-      const isSeen = isComplete || passed.flags.length > 0;
-      return callerArgumentsSteps(at, isSeen ? passed : UNKNOWN_CALLERS, locate);
+      return callerArgumentsSteps(at, edge === undefined ? passed : opened(passed, edge), locate);
     });
   }
   return outsideSteps(invocation, program, script);
@@ -323,5 +321,5 @@ function inputSteps(invocation: Invocation, program: number, locate: Locate) {
   const launchers = invocation.words.slice(0, program);
   const isFed = launchers.some(({ value }) => baseNameOf(value) === INPUT_LAUNCHER);
   const start = (invocation.words[program] as ShellWord).start;
-  return isFed ? callerArgumentsSteps(start, UNKNOWN_CALLERS, locate) : [];
+  return isFed ? callerArgumentsSteps(start, openSet(UNREAD_SITE), locate) : [];
 }

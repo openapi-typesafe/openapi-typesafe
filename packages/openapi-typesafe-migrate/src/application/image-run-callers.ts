@@ -1,5 +1,10 @@
 import { composeGeneratorRunNames } from "../domain/compose-image-arguments.js";
-import { containerRun, imageBuild, imageName } from "../domain/container-run-calls.js";
+import {
+  type ContainerRun,
+  containerRun,
+  imageBuild,
+  imageName,
+} from "../domain/container-run-calls.js";
 import { imageArgumentsReach } from "../domain/image-entrypoint-kinds.js";
 import type { ManualStep } from "../domain/migration-findings.js";
 import { mayNameGenerator } from "../domain/package-names.js";
@@ -43,12 +48,12 @@ async function textOf(path: string, files: ProjectFiles): Promise<string | undef
   return read.kind === "read" ? read.text : undefined;
 }
 
-/** The project's Dockerfiles whose image gives the run's words to the generator. */
-async function generatorDockerfiles(reading: ImageRunReading): Promise<Set<string>> {
+/** The project's Dockerfiles whose image gives the run's words to the generator, with texts. */
+async function generatorDockerfiles(reading: ImageRunReading): Promise<Map<string, string>> {
   const { paths, files, yamlReach } = reading;
   const isDockerfile = (path: string) =>
     isDockerfileName(baseName(path)) || yamlReach.dockerfilePaths.has(path);
-  const found = new Set<string>();
+  const found = new Map<string, string>();
   for (const path of paths.filter(isDockerfile)) {
     const text = await textOf(path, files);
     const isGenerator =
@@ -56,10 +61,30 @@ async function generatorDockerfiles(reading: ImageRunReading): Promise<Set<strin
       mayNameGenerator(text) &&
       readingFile(path, () => imageArgumentsReach(text)) === "generator";
     if (isGenerator) {
-      found.add(path);
+      found.set(path, text);
     }
   }
   return found;
+}
+
+/** An `ENTRYPOINT` instruction, and a `CMD` one, at the start of a line. */
+const ENTRYPOINT_RE = /^[ \t]*ENTRYPOINT\b/i;
+const CMD_RE = /^[ \t]*CMD\b/im;
+const NEWLINE = "\n";
+
+/**
+ * The step at a Dockerfile whose image no run of the project calls (`s-entrypoint`): the image
+ * is run elsewhere with words the tool cannot see. A `CMD` gives the run its own words, which
+ * the Dockerfile's readers migrate, so such an image gets none.
+ */
+function unseenRunStep(path: string, text: string): ManualStep[] {
+  if (CMD_RE.test(text)) {
+    return [];
+  }
+  const lines = text.split(NEWLINE);
+  const line = lines.findLastIndex((one) => ENTRYPOINT_RE.test(one)) + 1;
+  const location = `${path}:${Math.max(line, 1)}`;
+  return [{ kind: "caller-arguments", location, flags: [], edge: "no-visible-caller" }];
 }
 
 /**
@@ -75,13 +100,15 @@ function namesGeneratorBuild(path: string, text: string, yamlReach: YamlReach): 
   );
 }
 
+/** Whether a project file is a Compose file, by its name or its `services`. */
+const isComposePath = (path: string, { yamlReach }: ImageRunReading): boolean =>
+  isComposeFile(path) || yamlReach.kinds.get(path)?.hasServices === true;
+
 /** The services and images of the Compose files whose runs reach the generator. */
 async function composeRunNames(reading: ImageRunReading): Promise<string[]> {
   const { paths, files, yamlReach } = reading;
-  const isCompose = (path: string) =>
-    isComposeFile(path) || yamlReach.kinds.get(path)?.hasServices === true;
   const names: string[] = [];
-  for (const path of paths.filter(isCompose)) {
+  for (const path of paths.filter((one) => isComposePath(one, reading))) {
     const text = await textOf(path, files);
     if (text !== undefined && namesGeneratorBuild(path, text, yamlReach)) {
       names.push(...readingFile(path, () => runNamesOf(path, text, reading)));
@@ -105,7 +132,7 @@ function runNamesOf(path: string, text: string, { readers, yamlReach }: ImageRun
  * The tags that the project's builds give the Dockerfiles in `dockerfiles`: also those of a
  * build whose options or Dockerfile are not known (container-run-calls.ts), which may build one.
  */
-function builtTags(commands: readonly ProjectCommand[], dockerfiles: ReadonlySet<string>) {
+function builtTags(commands: readonly ProjectCommand[], dockerfiles: ReadonlyMap<string, string>) {
   return commands.flatMap(({ values, folder, path }) => {
     const build = readingFile(path, () => imageBuild(values, folder ?? folderOf(path)));
     if (build === undefined) {
@@ -120,18 +147,22 @@ function builtTags(commands: readonly ProjectCommand[], dockerfiles: ReadonlySet
 }
 
 /**
- * The step of a command that runs one of `names`, or none. A run whose image or words are not
- * known may run one of them, so it gets a step too (round 21).
+ * The run a command makes of one of `names`, or undefined. A run whose image or words are not
+ * known may run one of them, so it counts too (round 21).
  */
-function runStep(command: ProjectCommand, names: ReadonlySet<string>): ManualStep[] {
+function generatorRun(command: ProjectCommand, names: ReadonlySet<string>) {
   const run = containerRun(command.values);
-  if (run === undefined || (run.kind === "run" && !names.has(run.name))) {
+  return run === undefined || (run.kind === "run" && !names.has(run.name)) ? undefined : run;
+}
+
+/** The step of a run of a generator image: none where it passes known words and no old flag. */
+function runStep(command: ProjectCommand, { passed }: ContainerRun): ManualStep[] {
+  if (passed.kind === "closed" && passed.items.length === 0) {
     return [];
   }
-  const { flags, isKnown } = run.passed;
   const location = `${command.path}:${command.line}`;
-  const step = { kind: "caller-arguments", location, flags, isImageRun: true } as const;
-  return isKnown && flags.length === 0 ? [] : [step];
+  const edge = passed.kind === "open" ? passed.edge : undefined;
+  return [{ kind: "caller-arguments", location, flags: passed.items, edge, isImageRun: true }];
 }
 
 /** The steps of the runs of generator images, by the file that holds each (above). */
@@ -146,10 +177,18 @@ export async function imageRunSteps(
   const { commands } = await reading.commandIndex();
   const names = new Set([...composeNames.map(imageName), ...builtTags(commands, dockerfiles)]);
   const steps = new Map<string, ManualStep[]>();
+  const add = (path: string, found: readonly ManualStep[]) =>
+    found.length === 0 ? undefined : steps.set(path, [...(steps.get(path) ?? []), ...found]);
+  let isRunSeen = false;
   for (const command of commands) {
-    for (const step of readingFile(command.path, () => runStep(command, names))) {
-      steps.set(command.path, [...(steps.get(command.path) ?? []), step]);
-    }
+    const run = readingFile(command.path, () => generatorRun(command, names));
+    isRunSeen ||= run !== undefined;
+    add(command.path, run === undefined ? [] : runStep(command, run));
+  }
+  // A Compose file's services run the images it builds: they are visible callers.
+  isRunSeen ||= reading.paths.some((path) => isComposePath(path, reading));
+  for (const [path, text] of isRunSeen ? [] : dockerfiles) {
+    add(path, unseenRunStep(path, text));
   }
   return steps;
 }

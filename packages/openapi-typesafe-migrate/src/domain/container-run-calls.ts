@@ -1,4 +1,5 @@
 import { readOptions } from "./cli-option-reader.js";
+import { closedSet, openSet } from "./closed-set.js";
 import {
   COMPOSE_GLOBAL,
   COMPOSE_RUN,
@@ -9,7 +10,7 @@ import {
   PODMAN_GLOBAL,
 } from "./container-cli-options.js";
 import { projectPathFrom } from "./relative-references.js";
-import { type PassedFlags, passedFlags, UNKNOWN_CALLERS } from "./shell-policy/caller-arguments.js";
+import { type PassedFlags, passedFlags } from "./shell-policy/caller-arguments.js";
 
 /**
  * The commands that run a container or build an image (round 20), read from their words: `docker
@@ -107,7 +108,8 @@ export type ContainerRun =
   | { readonly kind: "run"; readonly name: string; readonly passed: PassedFlags }
   | { readonly kind: "unknown"; readonly passed: PassedFlags };
 
-const UNKNOWN_RUN: ContainerRun = { kind: "unknown", passed: UNKNOWN_CALLERS };
+/** A run whose image or options the tool cannot read: its words are open. */
+const UNKNOWN_RUN: ContainerRun = { kind: "unknown", passed: openSet("open-words") };
 
 /** The words of a run after `run` and the table of its options, or undefined for no run. */
 function runWords(command: ContainerCommand) {
@@ -120,8 +122,8 @@ function runWords(command: ContainerCommand) {
 }
 
 /**
- * The run a command's words make, or undefined for no run or one that sets its entrypoint. A
- * command whose options or image are not known is an unknown run (above).
+ * The run a command's words make, or undefined for no run. A run that sets its entrypoint passes no
+ * words to the generator; one whose options or image are not known is an unknown run (above).
  */
 export function containerRun(values: readonly string[]): ContainerRun | undefined {
   const command = containerCommand(values);
@@ -133,14 +135,17 @@ export function containerRun(values: readonly string[]): ContainerRun | undefine
   }
   const run = runWords(command);
   const read = run === undefined ? undefined : readOptions(run.words, run.table);
-  if (read === undefined || (read.kind === "read" && read.options.has(ENTRYPOINT_OPTION))) {
+  if (read === undefined) {
     return undefined;
   }
   const [name, ...passed] = read.kind === "read" ? read.rest : [];
+  const isReplaced = read.kind === "read" && read.options.has(ENTRYPOINT_OPTION);
   if (read.kind === "unknown" || name === undefined || COMPUTED_RE.test(name)) {
-    return read.kind === "read" && name === undefined ? undefined : UNKNOWN_RUN;
+    return read.kind === "read" && (name === undefined || isReplaced) ? undefined : UNKNOWN_RUN;
   }
-  return { kind: "run", name: imageName(name), passed: passedFlags(passed) };
+  // A run that sets its own entrypoint runs the image, but its words reach no generator.
+  const words = isReplaced ? closedSet<string>([]) : passedFlags(passed);
+  return { kind: "run", name: imageName(name), passed: words };
 }
 
 /** A build of an image: the Dockerfile it reads, as a project path, and the tags it gives. */

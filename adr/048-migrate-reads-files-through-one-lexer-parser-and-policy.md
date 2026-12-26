@@ -2482,6 +2482,30 @@ a path or URL; the safe-text rule above proves them. In the acceptance table, `s
 stays renamed (the risk above), and `{1}` with no `-P`, a free `;`, a private-use or emoji
 character, and an open word after the spec become steps.
 
+*As built, stage (c2a): closed and open callers.* `domain/closed-set.ts` holds `ClosedSet<T>`
+and `OpenEdge`; `PassedFlags` is `ClosedSet<string>`, and `CallerSite` carries it in place of
+`flags` and `isKnown`. `UNKNOWN_CALLERS` is deleted: each place that gave it names its edge.
+The edges as built are `no-visible-caller` (a body's `"$@"`, an alias, an exec `ENTRYPOINT` with
+no run), `unread-site` (a site whose words were not read: a name that ends an element of a
+list of words, `srcs = ["gen.sh"]` or `["bash", "gen.sh", "-it"]`; a reading cut at a quote,
+`sh gen.sh '-it --alphabetize'`; xargs's input; a manifest that is no JSON), `open-words`
+(words the shell computes, a run of a computed image) and `dynamic-call` (a call of a function
+defined more than once). Each edge has one sentence in the step (flag-step-messages.ts, an
+exhaustive record). An open edge keeps the rename and adds the step; it does not refuse.
+
+Decided with it: a package script with no visible run is Closed and empty (`ps-run-safe`,
+`ps-run-none`, `na-npm-no-dashes` lose their step); a script that a manifest's `bin` names is
+run by the package's users, so its manifest sites are `no-visible-caller` (`c-bin-npx` keeps
+its step). An image whose exec `ENTRYPOINT` gets the run's words gets the
+`no-visible-caller` step when the project shows no run of a generator image and no Compose
+file (`s-entrypoint`, `t-entrypoint`); a `CMD` gives the run its own words, so it gets none,
+and a run with `--entrypoint` is a visible run whose words reach no generator. The limit,
+named: one visible run or Compose file counts for every generator image of the project.
+
+Real corpus against the rule fix (4209a6ff): 0 failures, 0 lost renames, no step added or
+removed. `decideGroups` (the union-find of linked renames across files) is stage (c2b): the
+real corpus has no closed caller that passes an old flag, so it changes no project there.
+
 #### Acceptance cases
 
 The review's inputs (`rounds/design-review/probe-cases.mjs` of the kit) become test cases of the
