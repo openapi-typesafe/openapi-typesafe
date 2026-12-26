@@ -2118,6 +2118,17 @@ the method. The tool cannot rename such an option. The new generator ignores it,
 longer a header. So each run of the generator that passes one gets a `removed-option` step at
 the run (proven-rename.ts), whether the name is renamed or kept.
 
+*Round 27, the low findings.* Each is a reader that knew too little, fixed where it reads:
+FLAG_RENAMES lists each old flag in every spelling yargs-parser reads as it (camelCase, and
+`--no-` for a boolean), as the new CLI's rejection list does; `env-cmd` is a launcher; `alias`
+and the other builtins that read no environment are no value readers, so aliasFindings decides
+an alias. An assignment written by a redirect counts as a value (gd-command) unless the target
+only shows text (the job summary, a stream, a prose file). platform-labels.ts names, by file
+kind and whole key path, the strings a CI platform reads itself (a workflow step name,
+`concurrency.group`, a Buildkite `label`); they are no data, in the policy and in the
+accounting. A caller's note that names the place where its group kept the generator is earned at
+the plan's exit (kept-places.ts): an open caller of that place may rename it after all.
+
 #### Types and modules
 
 All new types are closed unions, matched with `assertNever` (domain/assert-never.ts).

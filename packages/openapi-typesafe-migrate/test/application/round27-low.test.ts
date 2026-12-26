@@ -1,0 +1,86 @@
+import { describe, expect, it } from "vitest";
+import { migratedMakefile } from "../support/gnu-make.js";
+
+/**
+ * The low findings of round 27: renames the tool can prove (a camelCase or negated old flag, a
+ * run through env-cmd, an alias the file uses), places the CI platform reads as labels, and a
+ * caller's note that names a kept place the plan renamed after all.
+ */
+
+const MANIFEST = { devDependencies: { "openapi-typescript": "^7" } };
+const manifest = (scripts: Record<string, string>) =>
+  `${JSON.stringify({ ...MANIFEST, scripts }, undefined, 2)}\n`;
+const plain = `${JSON.stringify(MANIFEST)}\n`;
+
+/** The migration of a project with these files. */
+const migrated = (files: Record<string, string>) => migratedMakefile(files, {});
+
+describe("migrateProject and the low findings of round 27", () => {
+  it("migrateProject renames old flags in camelCase, with a value or negated", async () => {
+    const gen = "npx openapi-typescript a.yaml --immutableTypes --supportArrayLength=true\n";
+    const neg = "npx openapi-typescript a.yaml --no-immutable-types --no-supportArrayLength\n";
+
+    const result = await migrated({ "package.json": plain, "gen.sh": gen, "neg.sh": neg });
+
+    expect(result.files["gen.sh"]).toBe(
+      "npx openapi-typesafe a.yaml --immutable --array-length=true\n",
+    );
+    expect(result.files["neg.sh"]).toBe(
+      "npx openapi-typesafe a.yaml --no-immutable --no-array-length\n",
+    );
+    expect(result.allSteps).toEqual([]);
+  });
+
+  it("migrateProject renames a generator that env-cmd runs", async () => {
+    const scripts = { types: "env-cmd -f .env openapi-typescript spec.json -o x.ts -it" };
+
+    const result = await migrated({ "package.json": manifest(scripts) });
+
+    expect(result.files["package.json"]).toContain("env-cmd -f .env openapi-typesafe spec.json");
+    expect(result.allSteps).toEqual([]);
+  });
+
+  it.each([
+    [".github/workflows/a.yml", `on: push\nconcurrency:\n  group: openapi-\${{ github.ref }}\n`],
+    [".github/workflows/b.yml", "name: openapi-typescript types\non: push\njobs: {}\n"],
+    [
+      ".github/workflows/c.yml",
+      "jobs:\n  a:\n    name: Types (openapi-typescript)\n    steps:\n      - name: Gen (openapi-typescript)\n        run: echo ok\n",
+    ],
+    [".buildkite/pipeline.yml", "steps:\n  - label: openapi-typescript types\n    command: x\n"],
+  ])("migrateProject gives a label at %s no step", async (path, text) => {
+    const result = await migrated({ "package.json": plain, [path]: text });
+
+    expect(result.allSteps).toEqual([]);
+  });
+
+  it("migrateProject still gives a step for a command in an action's input", async () => {
+    const text = [
+      "jobs:\n  a:\n    steps:\n      - uses: x/y@v1\n        with:\n",
+      "          name: npx openapi-typescript a.yaml\n",
+    ].join("");
+
+    const result = await migrated({ "package.json": plain, ".github/workflows/a.yml": text });
+
+    expect(result.allSteps.map(({ kind }) => kind)).toEqual(["old-name-in-command"]);
+  });
+
+  it("migrateProject renames an alias that the file uses with no old flag", async () => {
+    const text = "shopt -s expand_aliases\nalias gen='npx openapi-typescript a.yaml -it'\ngen\n";
+
+    const result = await migrated({ "package.json": plain, "gen.sh": text });
+
+    expect(result.files["gen.sh"]).toContain("alias gen='npx openapi-typesafe a.yaml --immutable'");
+    expect(result.allSteps).toEqual([]);
+  });
+
+  it("migrateProject names no kept place that an open caller renamed after all", async () => {
+    const justfile = 'set positional-arguments\ngen *a:\n    npx openapi-typescript a.yaml "$@"\n';
+
+    const result = await migrated({ "package.json": manifest({ gen: "just gen -it" }), justfile });
+
+    const callers = result.allSteps.filter(({ kind }) => kind === "caller-arguments");
+    expect(result.files.justfile).toContain("npx openapi-typesafe a.yaml");
+    expect(callers.some((step) => "keptAt" in step && step.keptAt !== undefined)).toBe(false);
+  });
+});

@@ -1,6 +1,7 @@
 import type { Change, ManualStep } from "../domain/migration-findings.js";
 import { mayNameGenerator } from "../domain/package-names.js";
 import { callFlagSteps } from "./call-flag-accounting.js";
+import { type IsKeptPlace, keptPlaces, withEarnedKeptAt } from "./kept-places.js";
 import { type AccountedFile, accountingSteps } from "./mention-accounting.js";
 import type { DocumentReaders } from "./ports.js";
 import { type CoversLine, stepCoverage } from "./step-coverage.js";
@@ -30,6 +31,8 @@ export interface UnaccountedFile {
 export interface ProjectAccounting {
   readonly covers: CoversLine;
   readonly callSteps: ReadonlyMap<string, readonly ManualStep[]>;
+  /** Whether a kept place of a caller's step still names the old generator (kept-places.ts). */
+  readonly isKept: IsKeptPlace;
 }
 
 /**
@@ -73,7 +76,8 @@ export function projectAccounting(
     shellKind: accounted.shellKind,
     isRead: accounted.isRead,
   }));
-  return { covers, callSteps: callFlagSteps(scanned, covers, readers) };
+  const isKept = keptPlaces(files.map(({ report, accounted }) => ({ ...report, ...accounted })));
+  return { covers, callSteps: callFlagSteps(scanned, covers, readers), isKept };
 }
 
 /**
@@ -88,8 +92,7 @@ export function accountedSteps(
   const { report, accounted } = file;
   const calls = accounting.callSteps.get(report.path) ?? [];
   return [
-    ...report.manualSteps,
-    ...calls,
+    ...[...report.manualSteps, ...calls].map((step) => withEarnedKeptAt(step, accounting.isKept)),
     ...accountingSteps(accounted, readers, accounting.covers),
   ];
 }
