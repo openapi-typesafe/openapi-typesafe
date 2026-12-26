@@ -94,6 +94,22 @@ const VALUE_SEPARATOR = "=";
 const SHORT_FLAG_RE = /^-[A-Za-z]/;
 const SHORT_FLAG_PREFIX = "-";
 
+/** A spelling of an old flag in a list of renames, which version 7 did not act on (above). */
+const IGNORED_FLAG_NOTE =
+  "which openapi-typescript 7 ignored: remove it to keep the output of version 7, or write";
+const SHORT_GROUP_FLAG_NOTE = "which openapi-typescript 7 read as short flags";
+const SHORT_GROUP_FLAG_END = "write the flags you mean, such as";
+
+/** The flag a spelling names, without a value after `=` (`--redoc=r.yaml` names `--redoc`). */
+function flagName(flag: string): string {
+  const separator = flag.indexOf(VALUE_SEPARATOR);
+  return separator < 0 ? flag : flag.slice(0, separator);
+}
+
+/** The new name of an old flag or long option, by the name a spelling of it gives. */
+const newSpelling = (name: string): string =>
+  LONG_OPTION_RENAMES.get(name) ?? FLAG_RENAMES.get(name) ?? name;
+
 /** What version 7 read each letter of a short group as (`-t is --export-type, -i does nothing`). */
 function shortGroupMeaning(name: string): string {
   const letters = [...name.slice(SHORT_FLAG_PREFIX.length)];
@@ -115,8 +131,8 @@ function oldFlagLeftMessage(location: string, flag: string): string {
   if (FLAG_RENAMES.has(flag)) {
     return `${location}: still names ${flag} ${OLD_FLAG_LEFT_NOTE} ${FLAG_RENAMES.get(flag)}`;
   }
-  const name = flag.split(VALUE_SEPARATOR, 1)[0] ?? flag;
-  const renamed = LONG_OPTION_RENAMES.get(name) ?? FLAG_RENAMES.get(name) ?? name;
+  const name = flagName(flag);
+  const renamed = newSpelling(name);
   if (SHORT_FLAG_RE.test(flag)) {
     const meaning = shortGroupMeaning(name);
     return `${location}: ${flag} ${SHORT_GROUP_START} (${meaning}), ${SHORT_GROUP_END} ${renamed}`;
@@ -154,9 +170,27 @@ const FLAG_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
 
 export const isFlagStep = (step: ManualStep): step is FlagStep => FLAG_STEP_KINDS.has(step.kind);
 
-/** `-it to --immutable, …`: each old flag with its new name. */
-export const flagRenames = (flags: readonly string[]): string =>
-  flags.map((flag) => `${flag} to ${FLAG_RENAMES.get(flag) ?? flag}`).join(", ");
+/**
+ * `-it to --immutable, …`: each old flag with its new name. Only the exact word of a flag has
+ * one (package-names.ts); another spelling (`--redoc=r.yaml`, `-it=true`) did not act as the
+ * flag in version 7, so it gets what version 7 did with it and both ways, as at its own step.
+ */
+export const flagRenames = (flags: readonly string[]): string => flags.map(flagRename).join(", ");
+
+/** One old flag of `flagRenames` (above). */
+function flagRename(flag: string): string {
+  const exact = FLAG_RENAMES.get(flag);
+  if (exact !== undefined) {
+    return `${flag} to ${exact}`;
+  }
+  const name = flagName(flag);
+  const renamed = newSpelling(name);
+  if (SHORT_FLAG_RE.test(flag)) {
+    const meaning = shortGroupMeaning(name);
+    return `${flag} (${SHORT_GROUP_FLAG_NOTE}: ${meaning}; ${SHORT_GROUP_FLAG_END} ${renamed})`;
+  }
+  return `${flag} (${IGNORED_FLAG_NOTE} ${renamed} ${IGNORED_SPELLING_END})`;
+}
 
 /** A step about the old flags a caller passes: at a run of an image, or where they arrive. */
 function callerArgumentsMessage(step: Extract<VariableFlagStep, { kind: "caller-arguments" }>) {

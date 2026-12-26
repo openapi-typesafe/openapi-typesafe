@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { manualStepMessage } from "../../src/application/manual-step-messages.js";
+import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 import type { ManualStep } from "../../src/domain/migration-findings.js";
 
 /**
@@ -146,6 +147,25 @@ const FLAG_STEPS: readonly (readonly [string, ManualStep, string])[] = [
     { kind: "caller-arguments", location: "gen.sh:11", flags: [], edge: "dynamic-call" },
     "gen.sh:11: args reach the generator here from a call that the tool cannot tie to this body " +
       `(the function is defined more than once): ${RENAME_UNSEEN}`,
+  ],
+  // Regression guard: a caller's `--redoc=r.yaml` was told "rename --redoc=r.yaml to
+  // --redoc=r.yaml"; version 7 acted only on the exact word, so the step says what it did.
+  [
+    "a caller's spellings of old flags that version 7 did not act on",
+    {
+      kind: "caller-arguments",
+      location: "Makefile:3",
+      flags: ["--redoc=r.yaml", "-it=true", "-it"],
+      keptAt: "Makefile:1",
+    },
+    "Makefile:3: args from the caller reach the generator here (a script, a function, a make " +
+      "call, an alias or an image's entrypoint passes them on), so the tool did not rename " +
+      "them: where the caller writes them, rename --redoc=r.yaml (which openapi-typescript 7 " +
+      "ignored: remove it to keep the output of version 7, or write --redocly to act as " +
+      "version 6 did), -it=true (which openapi-typescript 7 read as short flags: -i does " +
+      "nothing, -t is --export-type; write the flags you mean, such as --immutable), -it to " +
+      "--immutable (so the tool kept the generator's name with them at Makefile:1: rename " +
+      "both together)",
   ],
   [
     "build arguments with no old flag",
@@ -389,5 +409,20 @@ describe("manualStepMessage of flag steps", () => {
 describe("manualStepMessage of kept names", () => {
   it.each(KEPT_NAME_STEPS)("manualStepMessage words %s", (_, step, message) => {
     expect(manualStepMessage(step)).toBe(message);
+  });
+
+  it("manualStepMessage tells a make call's --redoc=r.yaml what version 7 did with it", () => {
+    const makefile =
+      "run = npx openapi-typescript a.yaml $(1)\ngen:\n\t$(call run,--redoc=r.yaml)\n";
+
+    const { manualSteps } = migrateMakefile(makefile, "Makefile");
+
+    expect(manualSteps.map(manualStepMessage)).toContain(
+      'Makefile:1: "openapi-typescript" was kept: Makefile:3 passes --redoc=r.yaml to it, where ' +
+        "the tool does not rename them, so the new generator would get an old flag: rename the " +
+        "name here and the flags there together, with --redoc=r.yaml (which openapi-typescript " +
+        "7 ignored: remove it to keep the output of version 7, or write --redocly to act as " +
+        "version 6 did)",
+    );
   });
 });
