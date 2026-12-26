@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { flagStepMessage } from "../../src/application/flag-step-messages.js";
 import { migratedMakefile } from "../support/gnu-make.js";
 
 /**
@@ -14,6 +15,18 @@ const plain = `${JSON.stringify(MANIFEST)}\n`;
 
 /** The migration of a project with these files. */
 const migrated = (files: Record<string, string>) => migratedMakefile(files, {});
+
+describe("flagStepMessage and a short group with a value", () => {
+  // Version 7 had only -t, -c and -o as short flags (rounds/r28/v7-parse.mjs).
+  it.each([
+    ["-it=true", "(-i does nothing, -t is --export-type)"],
+    ["-ap=true", "(-a does nothing, -p does nothing)"],
+  ])("flagStepMessage names what version 7 read %s as", (flag, meaning) => {
+    const message = flagStepMessage({ kind: "old-flag-left", location: "gen.sh:1", flag });
+
+    expect(message).toContain(meaning);
+  });
+});
 
 describe("migrateProject and the low findings of round 27", () => {
   // Round 28: openapi-typescript 7 ignored these spellings (rounds/r28/v7-parse.mjs), so a rename

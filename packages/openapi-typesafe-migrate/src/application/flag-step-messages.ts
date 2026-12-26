@@ -77,12 +77,34 @@ const IGNORED_SPELLING_NOTE =
   "word; version 6 read it as the flag), and openapi-typesafe stops with an error at it: remove " +
   "it to keep the output of version 7, or write";
 const IGNORED_SPELLING_END = "to act as version 6 did";
-/** `-it=true`: version 7 read the letters as short flags, so `-t` turned on `--export-type`. */
-const SHORT_GROUP_NOTE =
-  "is read by openapi-typescript 7 as short flags (-t is --export-type), and openapi-typesafe " +
-  "stops with an error at it: write the flags you mean, such as --export-type or";
+/**
+ * `-it=true`, `-ap=true`: version 7 read the letters as short flags. Only these letters had a
+ * meaning there (its yargs aliases, rounds/r28/v7-parse.mjs); any other letter did nothing.
+ */
+const V7_SHORT_FLAGS: ReadonlyMap<string, string> = new Map([
+  ["t", "--export-type"],
+  ["c", "--redocly"],
+  ["o", "--output"],
+]);
+const SHORT_GROUP_START = "is read by openapi-typescript 7 as short flags";
+const SHORT_GROUP_END =
+  "and openapi-typesafe stops with an error at it: write the flags you mean, such as";
+const SHORT_FLAG_DOES_NOTHING = "does nothing";
 const VALUE_SEPARATOR = "=";
 const SHORT_FLAG_RE = /^-[A-Za-z]/;
+const SHORT_FLAG_PREFIX = "-";
+
+/** What version 7 read each letter of a short group as (`-t is --export-type, -i does nothing`). */
+function shortGroupMeaning(name: string): string {
+  const letters = [...name.slice(SHORT_FLAG_PREFIX.length)];
+  return letters
+    .map((letter) => {
+      const meaning = V7_SHORT_FLAGS.get(letter);
+      const flag = `${SHORT_FLAG_PREFIX}${letter}`;
+      return meaning === undefined ? `${flag} ${SHORT_FLAG_DOES_NOTHING}` : `${flag} is ${meaning}`;
+    })
+    .join(", ");
+}
 
 /**
  * The step at an old flag left in a final text: an exact old flag, which every old version acted
@@ -96,7 +118,8 @@ function oldFlagLeftMessage(location: string, flag: string): string {
   const name = flag.split(VALUE_SEPARATOR, 1)[0] ?? flag;
   const renamed = LONG_OPTION_RENAMES.get(name) ?? FLAG_RENAMES.get(name) ?? name;
   if (SHORT_FLAG_RE.test(flag)) {
-    return `${location}: ${flag} ${SHORT_GROUP_NOTE} ${renamed}`;
+    const meaning = shortGroupMeaning(name);
+    return `${location}: ${flag} ${SHORT_GROUP_START} (${meaning}), ${SHORT_GROUP_END} ${renamed}`;
   }
   return `${location}: ${flag} ${IGNORED_SPELLING_NOTE} ${renamed} ${IGNORED_SPELLING_END}`;
 }
