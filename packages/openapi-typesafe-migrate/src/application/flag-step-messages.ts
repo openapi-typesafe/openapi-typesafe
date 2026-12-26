@@ -1,4 +1,5 @@
 import type { OpenEdge } from "../domain/closed-set.js";
+import type { RemovedOptionReplacement } from "../domain/generator-options.js";
 import type { ManualStep } from "../domain/migration-findings.js";
 import { FLAG_RENAMES, LONG_OPTION_RENAMES } from "../domain/package-names.js";
 import type { VariableFlagStep } from "../domain/variable-flag-steps.js";
@@ -71,9 +72,24 @@ const OLD_FLAG_LEFT_NOTE =
   "of openapi-typescript, which openapi-typesafe does not read under that name; where it is " +
   "passed to the generator, rename it to";
 
-type FlagStep = VariableFlagStep | Extract<ManualStep, { kind: "split-flag" | "old-flag-left" }>;
+/** An option of openapi-typescript 6 that openapi-typesafe removed (generator-options.ts). */
+const REMOVED_OPTION_NOTE =
+  "is an option of openapi-typescript 6 that openapi-typesafe does not have, so the new " +
+  "generator does not read it:";
+/** What replaces each removed option, in the words of a step. */
+const REPLACEMENT_NOTES: Readonly<Record<RemovedOptionReplacement, string>> = {
+  "redocly-headers":
+    "set the request headers of a remote schema in redocly.yaml (resolve.http.headers) " +
+    "and remove the option",
+  none: "nothing replaces it; remove the option",
+};
+
+type FlagStep =
+  | VariableFlagStep
+  | Extract<ManualStep, { kind: "split-flag" | "old-flag-left" | "removed-option" }>;
 
 const FLAG_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
+  "removed-option",
   "flags-in-variable",
   "variable-not-only-generator",
   "value-reader",
@@ -141,6 +157,10 @@ const valueKeptNote = (keptAt: string | undefined): string =>
 
 /** A step about old flags the tool kept: in a variable, or split by quotes. */
 export function flagStepMessage(step: FlagStep): string {
+  if (step.kind === "removed-option") {
+    const replacement = REPLACEMENT_NOTES[step.replacement];
+    return `${step.location}: ${step.option} ${REMOVED_OPTION_NOTE} ${replacement}`;
+  }
   if (step.kind === "old-flag-left") {
     const renamed = LONG_OPTION_RENAMES.get(step.flag) ?? step.flag;
     return `${step.location}: still names ${step.flag} ${OLD_FLAG_LEFT_NOTE} ${renamed}`;

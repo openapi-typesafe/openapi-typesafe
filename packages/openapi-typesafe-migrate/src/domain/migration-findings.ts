@@ -1,5 +1,6 @@
 import type { KeptPackageStep } from "./kept-package-step.js";
 import type { UncertainCause } from "./make-line-types.js";
+import type { RemovedOptionStep } from "./removed-option-step.js";
 import type { ProvenRename } from "./rename-proof.js";
 import type { SourcePathStep } from "./source-path-steps.js";
 import type { CallerFlags, VariableFlagStep } from "./variable-flag-steps.js";
@@ -179,6 +180,7 @@ export type ManualStep =
    * `immutableTypes: true` in an options object the tool did not read as one).
    */
   | { readonly kind: "old-flag-left"; readonly location: string; readonly flag: string }
+  | RemovedOptionStep
   /**
    * Text that a YAML anchor gives to containers that run it differently (one runs the generator,
    * another a program of its own), with the renames the generator's reading would make.

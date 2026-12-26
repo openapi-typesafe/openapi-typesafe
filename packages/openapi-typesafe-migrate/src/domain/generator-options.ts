@@ -93,6 +93,43 @@ export const GENERATOR_OPTIONS: ReadonlyMap<string, OptionArity> = new Map([
   ...BOOLEAN_SHORT_OPTIONS.map((name) => [name, "boolean"] as const),
 ]);
 
+/**
+ * What replaces an option of openapi-typescript 6 that version 7 and openapi-typesafe removed
+ * with no new name: the headers of a remote schema are set in the Redocly config
+ * (`resolve.http.headers` of redocly.yaml), and nothing replaces the HTTP method.
+ */
+export type RemovedOptionReplacement = "redocly-headers" | "none";
+
+const REDOCLY_HEADERS: RemovedOptionReplacement = "redocly-headers";
+const NO_REPLACEMENT: RemovedOptionReplacement = "none";
+
+/** The removed long options of openapi-typescript 6 (above), each with what replaces it. */
+const REMOVED_LONG_OPTIONS: readonly (readonly [string, RemovedOptionReplacement])[] = [
+  ["auth", REDOCLY_HEADERS],
+  ["header", REDOCLY_HEADERS],
+  ["headers-object", REDOCLY_HEADERS],
+  ["http-method", NO_REPLACEMENT],
+];
+
+/** The removed short options of openapi-typescript 6: `-h` (header), `-x`, `-m`. */
+const REMOVED_SHORT_OPTIONS: readonly (readonly [string, RemovedOptionReplacement])[] = [
+  ["-h", REDOCLY_HEADERS],
+  ["-x", REDOCLY_HEADERS],
+  ["-m", NO_REPLACEMENT],
+];
+
+/**
+ * The options of GENERATOR_OPTIONS that openapi-typesafe removed with no new name, as written,
+ * each with what replaces it. They keep their arity above, so the argv rule still reads their
+ * value, but a run that passes one gets a step (proven-rename.ts).
+ */
+export const REMOVED_OPTIONS: ReadonlyMap<string, RemovedOptionReplacement> = new Map([
+  ...REMOVED_LONG_OPTIONS.flatMap(([name, replacement]) =>
+    longSpellings(name).map((spelling) => [spelling, replacement] as const),
+  ),
+  ...REMOVED_SHORT_OPTIONS,
+]);
+
 /** The options that take the next word as their value: a variable there is a path or a header. */
 export const GENERATOR_VALUE_OPTIONS: ReadonlySet<string> = new Set(
   [...GENERATOR_OPTIONS].filter(([, arity]) => arity === "value").map(([name]) => name),

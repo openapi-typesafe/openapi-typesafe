@@ -2110,6 +2110,14 @@ middle `github.workspace` would be a free word and a lost rename), a GitHub matr
 `expansion-dialects.ts` registry is added: a registry used as the safety rule would be a
 deny-list of syntaxes, and every template tool not in it would be a silent mix.
 
+*Removed options (round 27).* Some options of openapi-typescript 6 have no new name: `--auth`,
+`--header` (`-h`), `--headers-object` (`-x`) and `--http-method` (`-m`). GENERATOR_OPTIONS keeps
+their arity, so the argv rule still reads their values, and REMOVED_OPTIONS marks them with what
+replaces them: the Redocly config (`resolve.http.headers`) for the headers and auth, nothing for
+the method. The tool cannot rename such an option. The new generator ignores it, and `-h` is no
+longer a header. So each run of the generator that passes one gets a `removed-option` step at
+the run (proven-rename.ts), whether the name is renamed or kept.
+
 #### Types and modules
 
 All new types are closed unions, matched with `assertNever` (domain/assert-never.ts).

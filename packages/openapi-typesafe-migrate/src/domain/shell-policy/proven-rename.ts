@@ -4,6 +4,7 @@ import {
   type ProgramPlace,
   programArgumentFindings,
 } from "../argument-findings.js";
+import { REMOVED_OPTIONS } from "../generator-options.js";
 import type { ManualStep } from "../migration-findings.js";
 import { type OpenReason, unseenValueOf } from "../open-reasons.js";
 import { MIGRATED_GENERATOR_COMMAND } from "../package-names.js";
@@ -246,13 +247,47 @@ function provenRename(input: RenameInput, rename: Span, argv: ReadArgv, locate: 
   };
 }
 
+/** The option a word writes, without a value glued to it by `=`. */
+const optionOf = (word: ShellWord): string => word.value.split(OPTION_VALUE)[0] ?? "";
+
+const OPTION_VALUE = "=";
+
+/**
+ * A step at each option of openapi-typescript 6 that openapi-typesafe removed with no new name
+ * (generator-options.ts `REMOVED_OPTIONS`): the tool cannot rename it, and the new generator
+ * does not read it (`-h` was a header, not help), so the step names it and what replaces it.
+ */
+function removedOptionSteps(argv: readonly ShellWord[], locate: Locate): Finding[] {
+  return argv.flatMap((word): Finding[] => {
+    const option = optionOf(word);
+    const replacement = REMOVED_OPTIONS.get(option);
+    if (replacement === undefined) {
+      return [];
+    }
+    const location = locate(word.start);
+    return [
+      { offset: word.start, manualStep: { kind: "removed-option", location, option, replacement } },
+    ];
+  });
+}
+
 /**
  * The findings of a command whose program the policy renames or whose variable may run the
  * generator, and of its argv, atomic (above). With no rename at the word (the program is a
  * variable's), the refusing words stay as findings, so the readers of held values keep the
- * variable's rename (held-program-blocks.ts).
+ * variable's rename (held-program-blocks.ts). A run of the generator by its name gets a step at
+ * each removed option it passes, renamed or kept.
  */
 export function provenFindings(input: RenameInput, context: ArgvContext): Finding[] {
+  const { rename } = input;
+  const found = decidedFindings(input, context);
+  return rename === undefined
+    ? found
+    : [...found, ...removedOptionSteps(input.argv, context.locate)];
+}
+
+/** The findings of a command and of its argv, atomic (above). */
+function decidedFindings(input: RenameInput, context: ArgvContext): Finding[] {
   const argv = readArgv(input, context);
   const { rename, others } = input;
   if (rename === undefined) {
