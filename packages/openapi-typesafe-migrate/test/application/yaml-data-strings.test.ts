@@ -70,7 +70,7 @@ describe("migrateProject and data strings of YAML files", () => {
   });
 
   // Round 20 of the simplification: an old name left in a file the tool reads gets a step only
-  // in a command position (application/left-old-names.ts); prose and names in data do not.
+  // in a command position (application/mention-accounting.ts); prose and names in data do not.
   it.each([
     ["prose", '"Run openapi-typescript to make the types"'],
     ["a single word", "openapi-typescript"],

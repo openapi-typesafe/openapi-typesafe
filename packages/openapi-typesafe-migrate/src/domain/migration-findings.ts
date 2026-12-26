@@ -1,3 +1,4 @@
+import type { KeptPackageStep } from "./kept-package-step.js";
 import type { UncertainCause } from "./make-line-types.js";
 import type { VariableFlagStep } from "./variable-flag-steps.js";
 
@@ -93,7 +94,6 @@ export type Change =
  * holds it runs, search-path.ts), in an ignored file, or left after the run (old-name-left).
  */
 type OldNameStepKind = "old-name-in-command" | "ignored-file-names-package" | "old-name-left";
-type KeptPackageKind = "pinned-package" | "removed-package-kept";
 
 /**
  * Why a word after the generator may hold old flags that the tool cannot see: its value is not
@@ -151,7 +151,7 @@ export type ManualStep =
   | { readonly kind: "versioned-command"; readonly location: string }
   | VariableFlagStep
   /** A pinned old package, or a removal of one (`npm uninstall x`): kept, it names no successor. */
-  | { readonly kind: KeptPackageKind; readonly location: string; readonly name: string }
+  | KeptPackageStep
   | { readonly kind: "old-package-file"; readonly location: string; readonly path: string }
   | {
       readonly kind: OldNameStepKind;
@@ -166,6 +166,8 @@ export type ManualStep =
       readonly searchPath?: "wrapper" | "open";
       /** Where a variable whose value the step keeps runs it after that PATH change. */
       readonly pathUse?: string;
+      /** The other lines of the same document whose code shows the old name (old-name-left). */
+      readonly alsoLines?: readonly number[];
     }
   /** An old flag of the generator whose characters quotes split where it is written. */
   | {
@@ -174,6 +176,11 @@ export type ManualStep =
       readonly flag: string;
       readonly pieces?: readonly WrittenPiece[];
     }
+  /**
+   * A long option of the old generator left in a final text outside prose (`--immutable-types`,
+   * `immutableTypes: true` in an options object the tool did not read as one).
+   */
+  | { readonly kind: "old-flag-left"; readonly location: string; readonly flag: string }
   /**
    * Text that a YAML anchor gives to containers that run it differently (one runs the generator,
    * another a program of its own), with the renames the generator's reading would make.

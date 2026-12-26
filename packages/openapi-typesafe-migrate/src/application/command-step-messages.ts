@@ -1,8 +1,8 @@
 import { assertNever } from "../domain/assert-never.js";
 import type { ContainerUnknown, IncludeProblem, ManualStep } from "../domain/migration-findings.js";
-import { PACKAGE_RENAMES } from "../domain/package-names.js";
 import { flagStepMessage, isFlagStep } from "./flag-step-messages.js";
 import { oldNameNote } from "./kept-name-messages.js";
+import { keptPackageMessage } from "./kept-package-messages.js";
 import { UNCERTAIN_MAKE_TEXT_NOTES } from "./uncertain-make-notes.js";
 import { namedWord } from "./written-pieces-text.js";
 
@@ -59,21 +59,6 @@ const UNLISTED_FILE_TEXT_NOTE =
   "a Makefile includes this file and runs the generator with words of it, but the project " +
   "does not list it (git ignores it), so the tool did not edit it: rename";
 
-const REMOVED_PACKAGE_NOTE =
-  "the migration takes it out of the manifests, and pnpm and yarn fail on removing a package " +
-  "that is not there: delete the command, or keep it for an install the tool does not see";
-
-/** A package command that the tool kept: a pinned old package, or a removal of one. */
-function keptPackageMessage(
-  step: Extract<ManualStep, { kind: "pinned-package" | "removed-package-kept" }>,
-): string {
-  const successor = PACKAGE_RENAMES.get(step.name) ?? step.name;
-  return step.kind === "removed-package-kept"
-    ? `${step.location} removes ${step.name}, kept as it is: ${REMOVED_PACKAGE_NOTE}`
-    : `${step.location} names a pinned ${step.name}@<version>: ` +
-        `change it to ${successor}@<version>`;
-}
-
 function containerNotKnownMessage(
   step: Extract<ManualStep, { kind: "container-not-known" }>,
 ): string {
@@ -110,6 +95,20 @@ function keptReason(step: RenameStep): string {
   }
 }
 
+/** The other lines of a document a step stands for: ` (and in code at lines 12, 40)`. */
+const alsoLinesText = (step: { readonly alsoLines?: readonly number[] }): string =>
+  step.alsoLines === undefined || step.alsoLines.length === 0
+    ? ""
+    : ` (and in code at line${step.alsoLines.length > 1 ? "s" : ""} ${step.alsoLines.join(", ")})`;
+
+/** An old name that no step covers, with the other lines of its document. */
+const leftNameMessage = (step: {
+  readonly location: string;
+  readonly word: string;
+  readonly alsoLines?: readonly number[];
+}): string =>
+  `${step.location}: still names "${step.word}"${alsoLinesText(step)}; ${LEFT_NAME_NOTE}`;
+
 /** A step about an old package name or file that the tool left as it is. */
 function oldNameStepMessage(
   step: Extract<
@@ -131,7 +130,7 @@ function oldNameStepMessage(
     case "ignored-file-names-package":
       return `${step.location}: names "${step.word}"; ${IGNORED_FILE_NOTE}`;
     case "old-name-left":
-      return `${step.location}: still names "${step.word}"; ${LEFT_NAME_NOTE}`;
+      return leftNameMessage(step);
     default:
       return assertNever(step);
   }
@@ -204,6 +203,7 @@ type CommandStep = Extract<
       | "ignored-file-names-package"
       | "old-name-left"
       | "split-flag"
+      | "old-flag-left"
       | "shared-container-text"
       | "included-text-differs"
       | "command-line-in-item"
@@ -232,6 +232,7 @@ const COMMAND_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "ignored-file-names-package",
   "old-name-left",
   "split-flag",
+  "old-flag-left",
   "shared-container-text",
   "included-text-differs",
   "command-line-in-item",

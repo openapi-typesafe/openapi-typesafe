@@ -23,6 +23,7 @@ import { decide, decideValue } from "./decide.js";
 import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
 import { heldPathFindings, withHeld } from "./held-path-uses.js";
 import { PARSED_COMMAND_READER } from "./parsed-commands.js";
+import { isPinnedLaunch, withPinnedProgram } from "./pinned-launches.js";
 import { policyWord } from "./program-decisions.js";
 import { type CommandContext, programFindings } from "./program-findings.js";
 import { type ReadCommands, textVariables } from "./script-variables.js";
@@ -121,24 +122,19 @@ function inValueOf(finding: Finding, name: string): Finding {
   return isRename ? { ...finding, change: { ...change, inValueOf: name } } : finding;
 }
 
-/**
- * Whether a launcher installs a pinned old package for its program (`npx -p
- * openapi-typescript@7 openapi-typescript`): the program is that version's, kept with its flags
- * as a pinned generator is, under the package's step (round 20).
- */
-const isPinnedLaunch = (packages: readonly Finding[]): boolean =>
-  packages.some(({ manualStep }) => manualStep?.kind === "pinned-package");
-
 /** The findings of one simple command. */
 function invocationFindings(invocation: Invocation, context: CommandContext) {
   const { locate, variables } = context;
   const roles = commandRoles(invocation.words);
   const packages = roles.packages.flatMap((word) => packageWordFindings(word, locate, variables));
-  const isPinned = roles.program !== undefined && isPinnedLaunch(packages);
+  const program = roles.program === undefined ? undefined : invocation.words[roles.program];
+  const isPinned = program !== undefined && isPinnedLaunch(packages);
   const found = [...packages, ...programFindings(invocation, context)];
   const handled = new Set(found.map((finding) => finding.offset));
   // The words of a pinned launch are that version's: the package's step names them all.
-  const all = isPinned ? packages : [...found, ...otherWordFindings(invocation, handled, locate)];
+  const all = isPinned
+    ? withPinnedProgram(packages, program)
+    : [...found, ...otherWordFindings(invocation, handled, locate)];
   const holder = invocation.heldBy?.find((name) => name !== "");
   return holder === undefined
     ? all

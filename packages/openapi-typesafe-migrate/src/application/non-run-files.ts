@@ -2,11 +2,11 @@
  * The files the migration does not read that never run their text (ADR-048 item 6, round 21).
  * Any other unread text file may run a command that names the old generator (a `fly.toml`
  * `release_command`, a `devbox.json` script, a `.ps1` or an extension-less script), so an old
- * name in a command-like place of it gets a step (left-old-names.ts). The list is a deny-list of
- * known kinds that only mention names: lockfiles, docs and prose, generated files, issue and
- * pull request templates and forms, spelling dictionaries, ignore files, TypeScript configs,
- * CODEOWNERS and test snapshots. Comment lines, and the word lists of a spelling config inside
- * another file (`"cSpell.words"` in a `devcontainer.json`), are no command places either.
+ * name in a command-like place of it gets a step (mention-accounting.ts). The list is a
+ * deny-list of known kinds that only mention names: lockfiles, docs and prose, generated files,
+ * issue and pull request templates and forms, spelling dictionaries, ignore files, TypeScript
+ * configs, CODEOWNERS and test snapshots. Comment lines, and the word lists of a spelling config
+ * inside another file (`"cSpell.words"` in a `devcontainer.json`), are no command places either.
  */
 
 const PATH_SEPARATOR = "/";
@@ -20,9 +20,13 @@ const NON_RUN_NAMES: ReadonlySet<string> = new Set([
   ...["pull_request_template.md", "PULL_REQUEST_TEMPLATE.md", "jsconfig.json"],
 ]);
 
-/** Non-run files by extension: docs and prose, snapshots, spelling dictionaries. */
+/**
+ * Non-run files by extension: docs and prose, snapshots, spelling dictionaries. `.txt` is not
+ * one (twenty-eighth review): `CMakeLists.txt` and command lists run their text, and a text
+ * file's prose is told from commands line by line (command-places.ts).
+ */
 const NON_RUN_EXTENSIONS: ReadonlySet<string> = new Set([
-  ...[".md", ".mdx", ".markdown", ".rst", ".txt", ".adoc", ".asciidoc", ".org", ".tex"],
+  ...[".md", ".mdx", ".markdown", ".rst", ".adoc", ".asciidoc", ".org", ".tex"],
   ...[".snap", ".dic", ".lock"],
 ]);
 
@@ -125,7 +129,8 @@ const RUN_CONFIG_RES: readonly RegExp[] = [
   /(?:^|\/)\.vscode\/(?:tasks|launch)\.json$/,
   /(?:^|\/)\.devcontainer\/[^/]+$/,
   /(?:^|\/)(?:\.?devcontainer|nodemon|vercel|devbox)\.json$/,
-  /(?:^|\/)(?:netlify|\.?mise)\.toml$/,
+  // mise reads `mise.toml` and its variants by environment (`mise.dev.toml`, `.mise.local.toml`).
+  /(?:^|\/)(?:netlify|\.?mise(?:\.[\w-]+)?)\.toml$/,
 ];
 
 /** Whether an unread file is a structured data file (above) and no run config. */
@@ -138,8 +143,11 @@ export function isStructuredFile(path: string): boolean {
   return isDataRc || STRUCTURED_EXTENSIONS.has(extensionOf(name)) || name === EDITORCONFIG_NAME;
 }
 
-/** A comment line: `#` (not a shebang), `//`, `;`, `--`, batch `REM` and `::`, `<!--`. */
-const COMMENT_LINE_RE = /^\s*(?:#(?!!)|\/\/|;|--\s|rem\b|::|<!--)/i;
+/**
+ * A comment line: `#` (not a shebang), `//`, `;`, `--`, batch `REM` and `::`, `<!--`, and the
+ * lines of a block comment (`/*`, ` * text`, ` *\/`), whose star and blank no command starts with.
+ */
+const COMMENT_LINE_RE = /^\s*(?:#(?!!)|\/\/|;|--\s|rem\b|::|<!--|\/\*|\*(?:\s|\/|$))/i;
 /** The start of a spelling word list (`"cSpell.words": [`, `words:`, `ignoreWords = [`). */
 const WORD_LIST_RE = /["']?(?:cSpell\.)?(?:words|ignoreWords|userWords|flagWords)["']?\s*[:=]/;
 const LIST_END_RE = /\]/;

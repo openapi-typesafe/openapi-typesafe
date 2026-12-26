@@ -79,10 +79,16 @@ describe("migrateProject and files that a shell runs in round 24", () => {
     },
   );
 
-  it("migrateProject gives no step for a text file when every run names its file", async () => {
-    const { steps } = await migrated({ "gen.sh": "bash ci/other.sh\n", [COMMANDS]: OLD_LINE });
+  it("migrateProject keeps a text file no run names, with one step at its command", async () => {
+    const { files, steps } = await migrated({
+      "gen.sh": "bash ci/other.sh\n",
+      [COMMANDS]: OLD_LINE,
+    });
 
-    expect(steps).toEqual([]);
+    // Not run, so not renamed; a command-shaped line of a `.txt` is still reported (ADR-048,
+    // "Fail closed": a text file is read for command shape).
+    expect(files[COMMANDS]).toBe(OLD_LINE);
+    expect(steps).toEqual([{ kind: "old-name-left", location: `${COMMANDS}:1` }]);
   });
 
   it("migrateProject reports a CI file it cannot read that hands a file to a shell", async () => {

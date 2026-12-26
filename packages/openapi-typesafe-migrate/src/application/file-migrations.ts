@@ -272,7 +272,7 @@ function kindMigration(path: string, named: NamedKinds): FileKind["migrate"] | u
   return kind ?? (isSourced ? shellScript : undefined);
 }
 
-/** The file kinds whose commands are shell text, which the lexer reads (left-old-names.ts). */
+/** The file kinds whose commands are shell text, which the lexer reads (mention-accounting.ts). */
 export type ShellTextKind = "script" | "makefile" | "justfile" | "dockerfile";
 
 /** The kind of shell text that the migration reads a file as, or undefined for another kind. */

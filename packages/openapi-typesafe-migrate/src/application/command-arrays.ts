@@ -31,7 +31,7 @@ const commandLineOf = (items: readonly ListItem[]): number | undefined =>
   items[commandItemIndex(items.map(({ value }) => value))]?.line;
 
 /** The 1-based line of each offset of a text, by a search of its line starts. */
-function lineFinder(text: string): (offset: number) => number {
+export function lineFinder(text: string): (offset: number) => number {
   const starts = [0];
   for (let at = text.indexOf(NEWLINE); at !== -1; at = text.indexOf(NEWLINE, at + 1)) {
     starts.push(at + 1);

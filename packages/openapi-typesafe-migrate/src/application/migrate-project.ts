@@ -2,7 +2,8 @@ import { MigrationBugError } from "../domain/migration-bug.js";
 import type { Change, FileMigration, ManualStep } from "../domain/migration-findings.js";
 import type { MigrationContext } from "./config-steps.js";
 import { fileMigrationFor, shellTextKindOf } from "./file-migrations.js";
-import { unreadFileSteps, withLeftNameStep } from "./left-old-names.js";
+import type { AccountedFile } from "./mention-accounting.js";
+import { isNonRunFile } from "./non-run-files.js";
 import type {
   CallbackRewriter,
   DocumentReaders,
@@ -12,6 +13,13 @@ import type {
   SkippedFile,
   SourceStringScanner,
 } from "./ports.js";
+import {
+  accountedSteps,
+  type ProjectAccounting,
+  projectAccounting,
+  type UnaccountedFile,
+  withAccountedText,
+} from "./project-accounting.js";
 import { type ProjectTarget, planProjectTarget } from "./project-target.js";
 import { UnlistedReads } from "./unlisted-reads.js";
 
@@ -82,7 +90,7 @@ interface PlannedFile {
 }
 
 type FilePlan =
-  | { readonly kind: "planned"; readonly file: PlannedFile }
+  | { readonly kind: "planned"; readonly file: UnaccountedFile }
   | { readonly kind: "skipped"; readonly reason: SkipReason }
   | { readonly kind: "not-migrated" };
 
@@ -102,9 +110,26 @@ function attemptMigration(migrate: () => FileMigration): MigrationAttempt {
   }
 }
 
+/** A file's final text and how the plan read it, before its accounting. */
+type ReadFile = Pick<AccountedFile, "path" | "text" | "shellKind" | "isRead">;
+
+/** A file as the accounting sees it: how it was read, and what the project makes of it. */
+const accountedOf = (file: ReadFile, target: ProjectTarget): AccountedFile => ({
+  ...file,
+  // Whether a shell runs the file or a part of it (shell-run-files.ts). A run of a file the tool
+  // cannot name may be any script, but no lockfile or document: a kind that never runs its text
+  // (non-run-files.ts) runs only where a shell names it.
+  isRun:
+    (target.shellRunFiles.isAnyFileRun && !isNonRunFile(file.path, file.text)) ||
+    target.shellRunFiles.partRuns.has(file.path),
+  isApiPart: target.apiDescriptionParts.has(file.path),
+  isCiKind: target.yamlReach.kinds.has(file.path),
+});
+
 /**
- * A file no kind of the migration reads: reported only where it still names the old generator
- * (left-old-names.ts). One the tool cannot read as text is left out, as it was before.
+ * A file no kind of the migration reads: its steps are those its callers give it, and the
+ * accounting of its old names (mention-accounting.ts). One the tool cannot read as text is left
+ * out, as it was before.
  */
 async function unreadFilePlan(
   path: string,
@@ -112,19 +137,16 @@ async function unreadFilePlan(
   target: ProjectTarget,
 ): Promise<FilePlan> {
   const read = await dependencies.files.read(path);
-  const runs = target.runCallerSteps.get(path) ?? [];
-  const { partRuns, isAnyFileRun } = target.shellRunFiles;
-  const isRun = isAnyFileRun || partRuns.has(path);
-  const manualSteps =
-    read.kind === "skipped"
-      ? []
-      : [...unreadFileSteps(path, read.text, dependencies.readers, isRun), ...runs];
-  if (manualSteps.length === 0) {
+  if (read.kind === "skipped") {
     return { kind: "not-migrated" };
   }
-  dependencies.logger.info("file_migrated", { path, isChanged: false, changes: [], manualSteps });
+  const manualSteps = target.runCallerSteps.get(path) ?? [];
   const report = { path, isChanged: false, changes: [], manualSteps };
-  return { kind: "planned", file: { report, text: undefined } };
+  const accounted = accountedOf(
+    { path, text: read.text, shellKind: undefined, isRead: false },
+    target,
+  );
+  return { kind: "planned", file: { report, text: undefined, accounted } };
 }
 
 /**
@@ -172,20 +194,35 @@ async function planFile(
   if (attempt.kind === "skipped") {
     return attempt;
   }
-  const migration = withLeftNameStep(
-    path,
-    attempt.migration,
-    shellTextKindOf(path, named),
-    readers,
-  );
+  const { migration } = attempt;
   const isChanged = migration.text !== read.text;
   const { changes } = migration;
   const manualSteps = [...migration.manualSteps, ...runs];
+  const report = { path, isChanged, changes, manualSteps };
+  const shellKind = shellTextKindOf(path, named);
+  const accounted = accountedOf({ path, text: migration.text, shellKind, isRead: true }, target);
+  return {
+    kind: "planned",
+    file: { report, text: isChanged ? migration.text : undefined, accounted },
+  };
+}
+
+/**
+ * The single exit of a file's plan: its steps accounted for (project-accounting.ts), and the
+ * result logged.
+ */
+function accountedFile(
+  file: UnaccountedFile,
+  accounting: ProjectAccounting,
+  dependencies: MigrateProjectDependencies,
+): PlannedFile {
+  const { report, text } = file;
+  const manualSteps = accountedSteps(file, accounting, dependencies.readers);
+  const { path, isChanged, changes } = report;
   if (isChanged || manualSteps.length > 0) {
     dependencies.logger.info("file_migrated", { path, isChanged, changes, manualSteps });
   }
-  const report = { path, isChanged, changes, manualSteps };
-  return { kind: "planned", file: { report, text: isChanged ? migration.text : undefined } };
+  return { report: { ...report, manualSteps }, text };
 }
 
 interface ProjectPlan {
@@ -202,7 +239,7 @@ async function planProject(
   dependencies: MigrateProjectDependencies,
   version: string,
 ): Promise<ProjectPlan> {
-  const files: PlannedFile[] = [];
+  const planned: UnaccountedFile[] = [];
   const skipped: SkippedPath[] = [];
   const target = await planProjectTarget(paths, dependencies, version);
   const named = namedKindsOf(target);
@@ -212,11 +249,13 @@ async function planProject(
       skipped.push({ path, reason: plan.reason });
       dependencies.logger.warn("file_skipped", { path, reason: plan.reason });
     } else if (plan.kind === "planned") {
-      const { report } = plan.file;
-      const isReported = report.isChanged || report.manualSteps.length > 0;
-      files.push(...(isReported ? [plan.file] : []));
+      planned.push(withAccountedText(plan.file));
     }
   }
+  const accounting = projectAccounting(planned, dependencies.readers);
+  const files = planned
+    .map((file) => accountedFile(file, accounting, dependencies))
+    .filter(({ report }) => report.isChanged || report.manualSteps.length > 0);
   return { files, skipped };
 }
 

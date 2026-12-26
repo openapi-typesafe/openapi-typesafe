@@ -75,6 +75,20 @@ export const FLAG_RENAMES: ReadonlyMap<string, string> = new Map([
 ]);
 
 /**
+ * The long options of the old generator that no other tool spells (ADR-048, "Fail closed"):
+ * the accounting looks for them in every final text outside prose, with the camelCase spellings
+ * the old CLI also read and the old Node API took as option keys.
+ */
+export const LONG_OPTION_RENAMES: ReadonlyMap<string, string> = new Map([
+  ["--immutable-types", "--immutable"],
+  ["--support-array-length", "--array-length"],
+  ["--immutableTypes", "--immutable"],
+  ["--supportArrayLength", "--array-length"],
+  ["immutableTypes", "immutable"],
+  ["supportArrayLength", "arrayLength"],
+]);
+
+/**
  * The options of the old generator (openapi-typescript 6 and 7) that take the next word as their
  * value: a variable there is a path, a header or a host, never flags.
  */

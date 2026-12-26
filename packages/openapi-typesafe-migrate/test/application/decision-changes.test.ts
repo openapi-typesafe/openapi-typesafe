@@ -326,7 +326,7 @@ describe("the decisions that differ from rc.16, against bash and GNU make", () =
     const labels = await oracleLabels({ fuzz, oracle, tool });
 
     // Nothing is renamed; the text still names the removed package, so it gets the old-name step
-    // of round 21 (application/left-old-names.ts).
+    // of round 21 (application/mention-accounting.ts).
     expect(decisionOf(tool)).toBe("reported");
     expect(labels).toEqual([]);
   });

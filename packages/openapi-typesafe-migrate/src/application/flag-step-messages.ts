@@ -1,5 +1,5 @@
 import type { ManualStep } from "../domain/migration-findings.js";
-import { FLAG_RENAMES } from "../domain/package-names.js";
+import { FLAG_RENAMES, LONG_OPTION_RENAMES } from "../domain/package-names.js";
 import type { VariableFlagStep } from "../domain/variable-flag-steps.js";
 import { splitFlagNote } from "./written-pieces-text.js";
 
@@ -45,8 +45,12 @@ const BUILD_ARGUMENT_NOTE =
 const BUILD_ARGUMENT_FLAGS_NOTE =
   "and rename the old flags in it; where it runs another program, that program now gets the " +
   "renamed flags, so give it its own. Renamed:";
+/** A long option of the old generator left in a text (ADR-048, "Fail closed", accounting). */
+const OLD_FLAG_LEFT_NOTE =
+  "of openapi-typescript, which openapi-typesafe does not read under that name; where it is " +
+  "passed to the generator, rename it to";
 
-type FlagStep = VariableFlagStep | Extract<ManualStep, { kind: "split-flag" }>;
+type FlagStep = VariableFlagStep | Extract<ManualStep, { kind: "split-flag" | "old-flag-left" }>;
 
 const FLAG_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "flags-in-variable",
@@ -55,6 +59,7 @@ const FLAG_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "outside-make-value",
   "build-argument",
   "split-flag",
+  "old-flag-left",
 ]);
 
 export const isFlagStep = (step: ManualStep): step is FlagStep => FLAG_STEP_KINDS.has(step.kind);
@@ -98,6 +103,10 @@ function variableFlagsMessage(step: VariableFlagStep): string {
 
 /** A step about old flags the tool kept: in a variable, or split by quotes. */
 export function flagStepMessage(step: FlagStep): string {
+  if (step.kind === "old-flag-left") {
+    const renamed = LONG_OPTION_RENAMES.get(step.flag) ?? step.flag;
+    return `${step.location}: still names ${step.flag} ${OLD_FLAG_LEFT_NOTE} ${renamed}`;
+  }
   return step.kind === "split-flag"
     ? `${step.location}: ${step.flag} ${splitFlagNote(step.pieces)} ${flagRenames([step.flag])}`
     : variableFlagsMessage(step);

@@ -283,9 +283,12 @@ describe("migrateProject and find expressions", () => {
       [COMMANDS]: OLD_LINE,
     };
 
-    const { steps } = await migrated({ ...files, "tools/cmds.txt": "echo ok\n" });
+    const { files: after, steps } = await migrated({ ...files, "tools/cmds.txt": "echo ok\n" });
 
-    expect(steps).toEqual([]);
+    // Not run, so not renamed; its command-shaped line is still reported (ADR-048, "Fail
+    // closed": a text file is read for command shape).
+    expect(after[COMMANDS]).toBe(OLD_LINE);
+    expect(steps).toEqual([{ kind: "old-name-left", location: `${COMMANDS}:1` }]);
   });
 });
 

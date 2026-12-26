@@ -188,7 +188,8 @@ describe("migrateProject and files it does not read in round 21", () => {
 
   it.each([
     ["CHANGELOG.md", "- moved from openapi-typescript\n"],
-    ["docs/usage.txt", "npx openapi-typescript a.yaml\n"],
+    // A text file is read for command shape since the twenty-eighth review; prose stays silent.
+    ["docs/usage.txt", "openapi-typescript is used to make the types\n"],
     [".github/ISSUE_TEMPLATE/bug.yml", "body:\n  - openapi-typescript\n"],
     ["cspell.json", '{ "words": ["openapi-typescript"] }\n'],
     [".gitignore", "openapi-typescript\n"],

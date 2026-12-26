@@ -1939,9 +1939,9 @@ step 5) is the same before and after. src went from 39,774 lines in 297 files to
 Round 26 found 3 new and 5 old high findings and 10 medium ones of one family: a word, a
 reader or a mention the tool did not model, and so a rename or silence. Patching each case
 grows the deny-lists that cause them. This section changes the design so that the unmodelled
-case is a step by construction. A design review checked the first draft against the code and
-with probes (`rounds/design-review/` of the gate kit: `probe-s`, `probe-f`, `probe-t`); this
-text is the revised design, and the review's silent inputs are its acceptance cases (below).
+case is a step by construction. It was checked against the code and with probes
+(`rounds/design-review/` of the gate kit: `probe-s`, `probe-f`, `probe-t`), and the probes'
+silent inputs are its acceptance cases (below).
 
 **Diagnosis (checked against the code at 61331af2).**
 
@@ -1965,8 +1965,7 @@ text is the revised design, and the review's silent inputs are its acceptance ca
 - *"Unknown" has many spellings* (`UnseenValue`, `isOpen`, `isSetOutside`, `isOpenHoleAt`,
   `isOpenChain`, `UncertainCause`, `Unread`, `ContainerUnknown`, `ConsumerKind` `unknown`,
   `CallerNode.isKnown`, `UNKNOWN_CALLERS` and more), each set and read by its own modules, so a
-  value can lose it on the way. The first draft counted "about 25"; the count was an estimate and
-  is dropped, the inventory below names the modules.
+  value can lose it on the way. The inventory below names the modules.
 - *"Runs on every path" has three gaps, not a missing engine.* `function-redefinitions.ts:41`
   accepts a definition whose function scope's parent is `script`, which is also true in
   `false && f() {…}`, `true || f() {…}` and `{ f() {…}; } &`; the guard is known when the body is
@@ -1978,9 +1977,9 @@ text is the revised design, and the review's silent inputs are its acceptance ca
   `t-bg-unset`). `isOnEveryPath` (found-invocations.ts:313) and the reach timelines are right
   otherwise.
 - *Callers.* `"$@"` with no visible caller already gets a step (`outsideSteps`,
-  shell-callers.ts:259; `s-no-caller-all`): the first draft listed it as a gap, which was
-  wrong. The Bazel case (`bz-sh-binary`) is a site whose words were not read: the file's name in
-  `srcs = ["gen.sh"]` counts as a caller that passes nothing. An exec-form `ENTRYPOINT` that hands
+  shell-callers.ts:259; `s-no-caller-all`), so it is no gap. The Bazel case (`bz-sh-binary`) is
+  a site whose words were not read: the file's name in `srcs = ["gen.sh"]` counts as a caller
+  that passes nothing. An exec-form `ENTRYPOINT` that hands
   the run's words to the generator gets steps only at runs the project shows
   (`image-run-callers.ts`), so an image that is run elsewhere is silent (`s-entrypoint`), unlike
   `"$@"`.
@@ -2041,6 +2040,22 @@ that is, no free word follows it. So `npx openapi-typescript "$1" -o "$2"` stays
 (`s-no-caller-numbered`, the third review's "a lone `$1` is most often a value"), while
 `$FLAGS a.yaml`, `${FLAGS:-} a.yaml`, `-o x.ts $FLAGS a.yaml` and an unquoted `$ARGS` alone are
 steps.
+
+*Open point: an unquoted open word that is the only free word.* By the rule above,
+`openapi-typescript $API_URL -o x.ts` is a step: unquoted, `$API_URL` may split into fields,
+and one of them may be an old flag. The decision is open, with three options:
+
+1. A step, as the rule says. Fail closed; the cost is a step at every such command.
+2. A rename when the open word is the only free word. The residual risk, named: a variable set
+   outside that holds a spec and old flags (`API_URL="a.yaml -it"`) gives the new generator an
+   old flag.
+3. A rename and a step that asks the user to check that the variable holds no old flags. The
+   command works in the common case, and the risk of option 2 is reported.
+
+The choice waits for counts on the real-project corpus (`corpora/real/` of the gate kit), taken
+before stage (c): how many invocations have an unquoted open word as their only free word, and
+how many of those variables hold flags where their value is visible; and the same for
+`f-second-spec-var` and for options that `GENERATOR_OPTIONS` lacks.
 
 *A value of a word with pieces.* Where the pieces are known values, each value is split into
 fields as the shell splits it, and every field gets a role by the same table, so
@@ -2217,6 +2232,72 @@ file by span, the index of renamed callables by name.
   `CMakeLists.txt` and a text that a shell runs (`bash x.txt`, `. x.txt`, `find … -exec`) are
   read as commands, line by line. Docs (`.md`, `.rst`) stay non-run files for old names.
 
+*As built in stage (b).* The modules are `project-accounting.ts` (the pass),
+`step-coverage.ts`, `mention-accounting.ts` with `mention-outcomes.ts`,
+`shell-text-mentions.ts` and `data-value-mentions.ts`, `call-flag-accounting.ts` and
+`long-option-accounting.ts`; `left-old-names.ts` is deleted. The rules the code fixes:
+
+- *What a step covers.* A step at a line covers that line; in a YAML file also the item around
+  it (the innermost map below the root, so a Compose service's step at `command` covers its
+  `entrypoint`). A step located by a key covers the lines of that key's value. A mention in a
+  shell word that spans lines (`bash -c '…'`, an open `A=(`) is placed at the name's line and is
+  covered by a step at any line of the word, as readers place theirs at the word's start. Only
+  `config-unreadable` and `manifest-not-read` cover a whole file.
+- *Line numbers of shell texts* are counted in the shell text itself, which keeps the line breaks
+  of its file but may drop a prefix (a Dockerfile's `RUN `).
+- *Printed text.* An argument of a printing command is printed text, as before. A here-document
+  is printed only when a lone `cat` at the top of the text reads it, with no file argument, and
+  its output goes to the terminal or to a file nothing runs (`$GITHUB_STEP_SUMMARY`, the
+  devices), and the body is quoted or has no command substitution (printed-heredocs.ts). A body
+  that a shell reads, a pipe passes on, or a `cat > b.sh` writes keeps its command places.
+- *A package.json script* that still names the old generator is a command unless its shell only
+  prints the name (`echo openapi-typescript`).
+- *An API description* (an OpenAPI document, or a part one reaches by `$ref`) is data, as the YAML
+  command migration treats it, so its mentions are safe.
+- *The call net reads only texts no reader read* (Markdown, Tiltfile, Jenkinsfile, `.txt` and
+  other unread files). A file a reader read (a workflow, a script) has its callers modelled by
+  that reader, which follows `cd`, `--prefix` and `echo`. npm takes the options before `--` as
+  its own, so `npm run gen -it` passes nothing to the script; pnpm, yarn and bun pass them on.
+- *Long options* are found as option-like words that are keys of `LONG_OPTION_RENAMES`, so the
+  map is the one list of them.
+- *Command places.* A name glued to an expansion (`openapi-typescript$(V)`) is no prose, and a
+  runner after the `(` of a substitution (`$(npx openapi-typescript …)`) is a runner.
+
+*The real corpus (2026-12-25).* A run over 696 real repositories (`corpora/real/`) gave 1473
+steps where rc.16 gave 364. Each rule below is fixed by a fixture of its own
+(`real-corpus-accounting.test.ts`); none names a file or a tool.
+
+- *A run of a file the tool cannot name* (`sh "$1"`) makes every file a script may run, but a file
+  of a kind that never runs (a lockfile, a document) stays one: `isRun` is the run-any-file case
+  only for files that are not non-run files. This cut the 237 lockfile steps.
+- *A document* is read, not run. Only its code is a mention: a line of a fenced block, a code
+  span, the command after a shell prompt (`$ npx …`, document-code.ts), and only in command
+  shape; prose and a code span of the name alone name the package. A document gets one step, at
+  its first such line, and the step lists the others (`alsoLines`).
+- *Comments.* The lines of a block comment (`/*`, ` * …`, ` */`) are comment lines.
+- *A step that names its line by number* (`command-string`, a string the tool kept) covers that
+  line, so the accounting gives the same string no second step.
+- *Line of a multi-line value.* A TOML multi-line string drops the line break after its opening
+  quotes, so its first line is the next one (a mise task's `run = """`). In a basic string a
+  backslash at the end of a line joins the next line, and the blank lines after it, to the
+  value's line: the step counts those file lines, so it names the line of the command.
+- *A value the run decides.* A matrix that a job output or an input gives
+  (`${{ fromJSON(needs.p.outputs.m) }}`) is open: its value may be any text. A program word that
+  such a hole fills is no longer taken as the generator, since no text names it; the flags after
+  a named generator still treat an open hole as unseen flags. *Residual risk:* a value that comes
+  from outside the repository (a workflow input) and is the old generator gets no step; a value
+  that a file of the repository writes names the package there, and the accounting reads it.
+- *Option values before the name.* After a runner, a word right after an option reads as the
+  option's value (`npx --prefix web openapi-typescript`, `-p x@7 openapi-typescript`); a program
+  name loses a quiet `@` prefix and a Windows suffix (`npx.cmd`); a package path may use Windows
+  separators (`node_modules\.bin\openapi-typescript.cmd`), and `\` starts a word of the name.
+- *A dependency selector key* (`"openapi-typescript>typescript": "6"`) is a part of the removed
+  package's tree, so it matches nothing after the migration: it gets a step.
+- *A pinned launch* (`npx -p openapi-typescript@7.13.0 openapi-typescript spec`) is not renamed:
+  no version of the new package matches the pinned one, and the flags may be those of that
+  version. Its `pinned-package` step names the program it runs too (`program`), so the user
+  changes both together.
+
 #### Control flow
 
 No new engine and no `guarded` or `background` scope kind. Three tests treat every kind they do
@@ -2339,8 +2420,8 @@ supervisord and `find -exec cat | bash` files, zx `console.log`, noxfile `print`
 
 Q1 "is it unknown", Q2 "does it run on every path", Q3 "who calls", Q4 "who reads". The table
 names 176 modules of 61331af2 that answer one of them on their own (counted with
-gate/tmp/count-inventory.mjs; the first draft's "about 115" was an estimate and was low). "Moves" means the module keeps its reading but returns the new type, or
-feeds the new module, in that stage.
+gate/tmp/count-inventory.mjs). "Moves" means the module keeps its reading but returns the new
+type, or feeds the new module, in that stage.
 
 | Modules | Q | Today | Stage, or why it stays |
 |---|---|---|---|

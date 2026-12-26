@@ -133,10 +133,12 @@ describe("migrateProject and files a shell runs in round 22", () => {
   it.each([
     ["cat without a shell", { "gen.sh": "cat notes.txt\n", "notes.txt": RUN }],
     ["a shell with -c only", { "gen.sh": "bash -c 'echo notes.txt'\n", "notes.txt": RUN }],
-  ])("migrateProject leaves a prose file that %s names", async (_, files) => {
+  ])("migrateProject leaves a text file that %s names", async (_, files) => {
     const { steps } = await migrated(files);
 
-    expect(steps).toEqual([]);
+    // The file is not run, so it is not renamed; its command line is still a mention the
+    // accounting reports (ADR-048, "Fail closed": a `.txt` is read for command shape).
+    expect(steps).toEqual([{ kind: LEFT, location: "notes.txt:1" }]);
   });
 });
 

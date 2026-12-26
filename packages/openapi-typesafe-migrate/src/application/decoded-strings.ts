@@ -42,9 +42,11 @@ export function decodedStrings(
   text: string,
   readers: DocumentReaders,
 ): DecodedString[] {
-  if (!text.includes(ESCAPE)) {
-    return [];
-  }
+  return text.includes(ESCAPE) ? dataStrings(path, text, readers) : [];
+}
+
+/** The strings of a JSON, YAML or TOML file as its format decodes them, escapes or not. */
+export function dataStrings(path: string, text: string, readers: DocumentReaders): DecodedString[] {
   if (TOML_FILE_RE.test(path)) {
     return tomlStrings(text);
   }

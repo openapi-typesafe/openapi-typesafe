@@ -119,8 +119,11 @@ function wordTexts(
   if (filled.length === 0) {
     return undefined;
   }
+  // A value the run decides is not proven to be the generator, so a program word it fills gets
+  // no step (ADR-048, "Fail closed", stage b): a step stands only where a text names the old
+  // package. The flags after a named generator still treat the hole as unseen flags.
   if (filled.some(({ values }) => values.includes(OPEN_MATRIX_VALUE))) {
-    return { texts: [], isCut: false, isGenerator: true, isOpen: true };
+    return { texts: [], isCut: false, isGenerator: false, isOpen: true };
   }
   const parts = wordParts(raw, filled);
   const { choices, isCut } = keyChoices(filled);
