@@ -3,6 +3,7 @@ import type { ManualStep } from "../domain/migration-findings.js";
 import { lineFinder } from "./command-arrays.js";
 import type { DocumentReaders } from "./ports.js";
 import { readingFile } from "./tool-bugs.js";
+import { itemLines } from "./yaml-item-lines.js";
 
 /**
  * Which lines of the project the manual steps cover (ADR-048, "Fail closed", accounting). A step
@@ -33,13 +34,10 @@ const WHOLE_FILE_STEPS: ReadonlySet<ManualStep["kind"]> = new Set([
 const PATH_LINE_RE = /^(.*):(\d+)$/;
 const OWN_LINE_RE = /^line (\d+)$/;
 /** A key path of a data file: segments without blanks, joined by dots. */
-const KEY_PATH_RE = /^[^\s:]+$/;
+const KEY_PATH_RE = /^\S+$/;
 const KEY_SEPARATOR = ".";
 const JSON_FILE_RE = /\.json5?c?$/i;
 const YAML_FILE_RE = /\.ya?ml$/i;
-const NEWLINE = "\n";
-/** What starts a YAML line before its content: the indent and list dashes. */
-const LINE_PREFIX_CHARACTERS: ReadonlySet<string> = new Set([" ", "\t", "-"]);
 
 /** The covered lines of one file: all of them, or ranges of lines. */
 interface FileCover {
@@ -172,55 +170,6 @@ function coverKey(covered: Covered, located: Located, keyPath: string): void {
   cover(covered, located.path, [lineAt(node.start), lineAt(node.end)]);
 }
 
-/** The maps below the roots of documents, in document order (outer before inner). */
-function itemMaps(documents: readonly TreeNode[]): TreeNode[] {
-  const found: TreeNode[] = [];
-  const pending: [TreeNode, boolean][] = documents.map((root) => [root, true]);
-  pending.reverse();
-  for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const [node, isRoot] = next;
-    if (node.kind === "map" && !isRoot) {
-      found.push(node);
-    }
-    const children = node.kind === "map" ? node.entries.map(({ value }) => value) : [];
-    const inner = node.kind === "list" ? [...node.items] : children;
-    pending.push(...inner.reverse().map((child): [TreeNode, boolean] => [child, false]));
-  }
-  return found.sort((one, other) => one.start - other.start);
-}
-
-/**
- * The lines of the innermost item around each line of a YAML text: the innermost map below a
- * root that holds the line's content (after its indent and dashes). One sweep over the lines
- * with a stack of the maps open at each offset; the maps nest, so the top is the innermost.
- */
-function itemLines(text: string, documents: readonly TreeNode[], lineAt: (at: number) => number) {
-  const maps = itemMaps(documents);
-  const items = new Map<number, readonly [number, number]>();
-  const open: TreeNode[] = [];
-  let next = 0;
-  let start = 0;
-  for (let line = 1; start <= text.length; line += 1) {
-    let content = start;
-    while (LINE_PREFIX_CHARACTERS.has(text[content] ?? "")) {
-      content += 1;
-    }
-    for (; next < maps.length && (maps[next]?.start ?? 0) <= content; next += 1) {
-      open.push(maps[next] as TreeNode);
-    }
-    while (open.length > 0 && (open.at(-1)?.end ?? 0) < content) {
-      open.pop();
-    }
-    const item = open.at(-1);
-    if (item !== undefined) {
-      items.set(line, [lineAt(item.start), lineAt(item.end)]);
-    }
-    const end = text.indexOf(NEWLINE, start);
-    start = end === -1 ? text.length + 1 : end + 1;
-  }
-  return items;
-}
-
 /**
  * Covers a line of a file, and in a YAML file the item around it: its readers name a command,
  * a container or a CI step by one line of it (a Compose service by its `command`), and the
@@ -251,12 +200,32 @@ function coverStep(covered: Covered, own: Located, step: ManualStep, locate: Loc
   }
   const ownLine = OWN_LINE_RE.exec(location);
   const placed = PATH_LINE_RE.exec(location);
+  const file = placed === null ? undefined : locate(placed[1] ?? "");
   if (ownLine !== null) {
     coverLine(covered, own, Number(ownLine[1]));
-  } else if (placed !== null) {
-    coverLine(covered, locate(placed[1] ?? ""), Number(placed[2]));
+  } else if (file?.file !== undefined) {
+    coverPlaced(covered, file, Number(placed?.[2]), throughOf(step));
   } else if (own.file !== undefined && KEY_PATH_RE.test(location)) {
+    // A script name may hold a colon (`gen:api`, `build:2`): a location that names no planned
+    // file at a line is a key of the step's own data file.
     coverKey(covered, own, location);
+  }
+}
+
+/** The location of a step's last line, for a step about a command that goes on (`through`). */
+const throughOf = (step: ManualStep): string | undefined =>
+  "through" in step && typeof step.through === "string" ? step.through : undefined;
+
+/**
+ * Covers a line of a file a step names, and every line of its command up to `through` when that
+ * is a later line of the same file: one step covers the whole command it is about.
+ */
+function coverPlaced(covered: Covered, file: Located, line: number, through: string | undefined) {
+  coverLine(covered, file, line);
+  const last = through === undefined ? null : PATH_LINE_RE.exec(through);
+  const lastLine = Number(last?.[2] ?? line);
+  if (last?.[1] === file.path && lastLine > line) {
+    cover(covered, file.path, [line, lastLine]);
   }
 }
 

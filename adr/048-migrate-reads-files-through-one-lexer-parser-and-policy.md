@@ -2361,6 +2361,17 @@ file and asks for a report. Work that joins many files after each was read (the 
 index, the make command-line overrides) names no single file; its errors keep the plain message.
 Fixtures: tool-bugs.test.ts, run-cli.test.ts.
 
+*One command, one step (2026-12-26).* A step covers the command it is about, not only the line
+it names. A pinned launch keeps every word of its command under the package's step, so that
+step carries `through`, the location of the launch's last word, when it is on a later line
+(`npx --yes \`, `-p "openapi-typescript@7" \`, `openapi-typescript "$url"`), and the coverage
+covers each line up to it. A location that names no planned file at a line is a key of the
+step's own data file: a script name may hold a colon (`scripts.gen:api`, even `scripts.build:2`),
+which the key reading of the coverage did not take before, so a pinned or versioned script got
+an `old-name-left` beside its own step. The real corpus lost 21 such second steps, each on a
+line that keeps its command's step, and no other step or rename. Fixtures: "one step for one
+command" in real-corpus-accounting.test.ts.
+
 #### Linear time
 
 - No pairwise query of definitions by calls: the definition starts of each name are sorted once

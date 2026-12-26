@@ -133,7 +133,10 @@ function invocationFindings(invocation: Invocation, context: CommandContext) {
   const handled = new Set(found.map((finding) => finding.offset));
   // The words of a pinned launch are that version's: the package's step names them all.
   const all = isPinned
-    ? withPinnedProgram(packages, program)
+    ? withPinnedProgram(packages, {
+        program,
+        lastLocation: locate((invocation.words.at(-1) ?? program).start),
+      })
     : [...found, ...otherWordFindings(invocation, handled, locate)];
   const holder = invocation.heldBy?.find((name) => name !== "");
   return holder === undefined

@@ -167,3 +167,45 @@ describe("stepCoverage and steps that name a line by its number", () => {
     expect([covers("tools/gen.js", 3), covers("tools/gen.js", 2)]).toEqual([true, false]);
   });
 });
+
+describe("migrateProject and one step for one command", () => {
+  it("migrateProject gives a pinned launch over several lines one step for all its lines", async () => {
+    // hmpps-court-cases-release-dates scripts/generate-api-type.sh:64-66
+    const gen = [
+      "npx --yes \\",
+      '  -p "openapi-typescript@7.12.0" \\',
+      '  openapi-typescript "$url" \\',
+      "  | sed 's/;//g' > out.ts",
+      "",
+    ].join("\n");
+
+    const result = await migratedMakefile({ "package.json": MANIFEST, "gen.sh": gen }, {});
+
+    expect(result.allSteps).toEqual([
+      {
+        kind: "pinned-package",
+        location: "gen.sh:2",
+        name: "openapi-typescript",
+        program: "openapi-typescript",
+        through: "gen.sh:3",
+      },
+    ]);
+  });
+
+  it.each([
+    [
+      "gen:api",
+      "pnpm dlx --package=openapi-typescript@7 --package=typescript@6 openapi-typescript",
+    ],
+    ["api:types", "npx -p openapi-typescript@7 openapi-typescript"],
+    ["build:2", "npx -p openapi-typescript@7 openapi-typescript"],
+  ])("migrateProject gives the script %s with a colon one step", async (name, launch) => {
+    // Sarcastic-Soul/E-commerce-Sprinboot, ugogo/pixid-technical-test package.json
+    const scripts = { [name]: `${launch} a.yaml -o b.ts` };
+    const manifest = JSON.stringify({ ...DEPENDENCIES, scripts }, null, 2);
+
+    const steps = await migrated({ "package.json": `${manifest}\n` });
+
+    expect(steps).toEqual([{ kind: "pinned-package", location: `scripts.${name}` }]);
+  });
+});

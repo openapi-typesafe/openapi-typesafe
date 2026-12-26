@@ -8,4 +8,9 @@ export interface KeptPackageStep {
   readonly name: string;
   /** The old program that a launch of the pinned package runs (`npx -p x@7 x spec`). */
   readonly program?: string;
+  /**
+   * Where the launch's last word is, when it is on a later line than `location` (`npx -p x@7 \`
+   * and `x spec` below it): the step is about the whole command, so it covers every line of it.
+   */
+  readonly through?: string;
 }
