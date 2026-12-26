@@ -10,6 +10,7 @@ export type SafeReason =
   | "prose"
   | "url"
   | "dependency-key"
+  | "package-definition"
   | "printed-text"
   | "data-value"
   | "non-run-file";

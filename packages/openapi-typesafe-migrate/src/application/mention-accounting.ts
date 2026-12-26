@@ -14,7 +14,7 @@ import {
   type LineAt,
   printedValueLines,
 } from "./data-value-mentions.js";
-import { documentCode, isMarkdownFile } from "./document-code.js";
+import { documentCode, isMarkdownFile, isPackageName } from "./document-code.js";
 import type { ShellTextKind } from "./file-migrations.js";
 import { longOptionSteps } from "./long-option-accounting.js";
 import {
@@ -24,6 +24,7 @@ import {
   safe,
   UNACCOUNTED,
 } from "./mention-outcomes.js";
+import { isNixPackageBinding } from "./nix-bindings.js";
 import { isNonRunFile, isStructuredFile, nonCommandLines } from "./non-run-files.js";
 import { namesOldName, OLD_NAME_RE, withoutUrls } from "./old-name-words.js";
 import type { DocumentReaders } from "./ports.js";
@@ -122,7 +123,7 @@ function addLineOutcomes(
   outcomes: LineOutcomes,
 ): void {
   const lines = (view?.text ?? file.text).split(NEWLINE);
-  const comments = nonCommandLines(lines);
+  const comments = nonCommandLines(file.path, lines);
   const isStructured = (isStructuredFile(file.path) && !file.isRun) || isPlainTextFile(file);
   const original = file.text.split(NEWLINE);
   for (const [index, line] of lines.entries()) {
@@ -133,7 +134,9 @@ function addLineOutcomes(
     const isPrinted = !namesOldName(line) || printed.has(at);
     const outcome = comments.has(index)
       ? safe("comment")
-      : outsideOutcome(line, view, isStructured);
+      : isNixPackageBinding(file.path, line)
+        ? safe("package-definition")
+        : outsideOutcome(line, view, isStructured);
     outcomes.set(at, isPrinted ? safe("printed-text") : outcome);
   }
 }
@@ -152,7 +155,7 @@ function documentOutcome(text: string): (line: number) => MentionOutcome {
     const pieces = code[line - 1] ?? [];
     const isCommand = pieces.some((piece) => {
       const read = withoutUrls(piece);
-      return OLD_NAME_RE.test(read) && hasCommandShape(read);
+      return OLD_NAME_RE.test(read) && hasCommandShape(read) && !isPackageName(read);
     });
     return isCommand ? UNACCOUNTED : safe("prose");
   };

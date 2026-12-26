@@ -2297,6 +2297,15 @@ steps where rc.16 gave 364. Each rule below is fixed by a fixture of its own
   no version of the new package matches the pinned one, and the flags may be those of that
   version. Its `pinned-package` step names the program it runs too (`program`), so the user
   changes both together.
+- *Prose in code font and comment blocks (2026-12-26).* A document's code piece that only names
+  the package, perhaps with a version (`openapi-typescript 7.13.0`, `openapi-typescript@7`), has
+  no runner and no argument: it is prose (document-code.ts). A Python docstring (the string
+  first in a module or a body) and a PowerShell `<# … #>` block are comment lines
+  (comment-blocks.ts); a triple-quoted string a call takes or a name holds is no docstring and
+  stays read. A Nix attribute that defines a package of the name
+  (`openapi-typescript = final.callPackage ./packages/openapi-typescript { };`) is a definition
+  key; a relative path there names the project's folder (nix-bindings.ts). A value that names
+  the generator in any other way keeps the line read.
 
 #### Control flow
 

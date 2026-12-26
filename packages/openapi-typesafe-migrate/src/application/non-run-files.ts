@@ -9,6 +9,8 @@
  * inside another file (`"cSpell.words"` in a `devcontainer.json`), are no command places either.
  */
 
+import { blockCommentLines } from "./comment-blocks.js";
+
 const PATH_SEPARATOR = "/";
 
 /** Non-run files by name, wherever they are. */
@@ -154,11 +156,12 @@ const LIST_END_RE = /\]/;
 const LIST_START_RE = /\[/;
 
 /**
- * The lines of a text that are no command places: comment lines and the lines of a spelling
- * word list, which ends at the line that closes its bracket (a YAML list at the next key).
+ * The lines of a file's text that are no command places: comment lines, the lines of a block
+ * comment of the file's language (comment-blocks.ts), and the lines of a spelling word list,
+ * which ends at the line that closes its bracket (a YAML list at the next key).
  */
-export function nonCommandLines(lines: readonly string[]): ReadonlySet<number> {
-  const skipped = new Set<number>();
+export function nonCommandLines(path: string, lines: readonly string[]): ReadonlySet<number> {
+  const skipped = new Set<number>(blockCommentLines(path, lines));
   let isInList = false;
   lines.forEach((line, index) => {
     const isListStart = WORD_LIST_RE.test(line);

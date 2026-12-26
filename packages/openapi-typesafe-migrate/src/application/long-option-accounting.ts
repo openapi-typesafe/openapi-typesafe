@@ -41,7 +41,7 @@ export function longOptionSteps(file: DataFile, covers: CoversLine): ManualStep[
     return [];
   }
   const lines = file.text.split(NEWLINE);
-  const comments = nonCommandLines(lines);
+  const comments = nonCommandLines(file.path, lines);
   return lines.flatMap((text, index) => {
     const line = index + 1;
     if (comments.has(index) || covers(file.path, line)) {
