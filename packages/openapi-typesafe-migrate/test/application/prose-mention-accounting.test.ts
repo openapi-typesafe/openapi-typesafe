@@ -106,7 +106,7 @@ describe("migrateProject and the command forms of the prose rule", () => {
     ["an expansion in a message", '  print(f"[gen] openapi-typescript exited with code {x.code}")'],
     [
       "an expansion with no option",
-      "  console.error(`[gen] openapi-typescript exited with ${code}`);",
+      `  console.error(\`[gen] openapi-typescript exited with ${INTERPOLATION}code}\`);`,
     ],
     ["a path in a sentence", "  Keep in sync with openapi-typescript in Web/package.json; ok"],
     ["a file name in a sentence", '  d = "what openapi-typescript makes from openapi.json"'],
