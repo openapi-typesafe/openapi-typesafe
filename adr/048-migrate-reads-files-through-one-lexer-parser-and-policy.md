@@ -2817,6 +2817,18 @@ a word of a sentence. test/application/prose-mention-accounting.test.ts runs eac
 (run path, Windows run path, package file run by node, continued line) with plain words after it
 and asserts a step, beside a sentence that stays prose.
 
+*A name in the middle of a line* (`if exist a.yaml openapi-typescript a.yaml -o x.ts`, `cmd /c
+openapi-typescript …`, `'time openapi-typescript …'`, `& $npm.Source openapi-typescript $url -o
+$out`) is a command only when both hold (mid-line-command.ts): the first word after it can be the
+spec or an option (a path or URL, a file name, an expansion, or a word that starts with `-`; a
+version number is none), and an option of GENERATOR_OPTIONS follows in the same command. A
+first try that took any argument-like word after the name added 31 false steps on the real
+corpus (version numbers, `${code}` in messages, "in …/package.json", "from openapi.json", the `*`
+of an escaped comment, a regular expression); with both conditions it adds none. Each name reads
+only the words up to the next name, so a line costs its length. *Known limit:* a mid-line
+command with no option at all (`if exist a.yaml openapi-typescript a.yaml`) gets no step. No
+exception by file or by name is made for it.
+
 ### Build or reuse
 
 Both parsers are written in the package (about 1,200 to 1,600 lines for the shell, about 1,500

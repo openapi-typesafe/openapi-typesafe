@@ -87,6 +87,35 @@ describe("migrateProject and the command forms of the prose rule", () => {
     expect(await leftSteps(path, `x\n${line}\n`)).toEqual([`${path}:2`]);
   });
 
+  it.each([
+    [
+      "a name after a batch condition",
+      "gen.bat",
+      "if exist a.yaml openapi-typescript a.yaml -o x.ts",
+    ],
+    ["a name after cmd /c", "gen.bat", "cmd /c openapi-typescript a.yaml -o x.ts"],
+    ["a name after time", "gen.py", "os.system('time openapi-typescript a.yaml -o x.ts')"],
+    ["a name after a computed program", "gen.ps1", "& $npm.Source openapi-typescript $url -o $out"],
+    ["a name with an option first", "gen.bat", "call x openapi-typescript --output=x.ts a.yaml"],
+  ])("migrateProject gives %s in the middle of a line a step", async (_, path, line) => {
+    expect(await leftSteps(path, `x\n${line}\n`)).toEqual([`${path}:2`]);
+  });
+
+  it.each([
+    ["a version number", "  ✨ openapi-typescript 7.10.1 -o"],
+    ["an expansion in a message", '  print(f"[gen] openapi-typescript exited with code {x.code}")'],
+    [
+      "an expansion with no option",
+      "  console.error(`[gen] openapi-typescript exited with ${code}`);",
+    ],
+    ["a path in a sentence", "  Keep in sync with openapi-typescript in Web/package.json; ok"],
+    ["a file name in a sentence", '  d = "what openapi-typescript makes from openapi.json"'],
+    ["a comment mark", '  "content": "by openapi-typescript.\\n * Do not change"'],
+    ["a regular expression", "  /openapi-typescript@\\d+\\.\\d+ /,"],
+  ])("migrateProject reads %s in the middle of a line as prose", async (_, line) => {
+    expect(await leftSteps("tools/gen.py", `x\n${line}\n`)).toEqual([]);
+  });
+
   it("migrateProject keeps a sentence after the name as prose", async () => {
     expect(await leftSteps("notes.nix", "# x\n  openapi-typescript is used by the app\n")).toEqual(
       [],

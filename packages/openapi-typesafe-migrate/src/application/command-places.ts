@@ -1,3 +1,4 @@
+import { isMidLineCommand } from "../domain/mid-line-command.js";
 import { GENERATOR_COMMAND } from "../domain/package-names.js";
 import { isArgumentLike } from "../domain/prose-words.js";
 
@@ -215,9 +216,20 @@ const isRunPath = (line: string, at: number): boolean =>
   RUN_PATHS.some((path) => line.startsWith(path, at - path.length));
 
 /**
+ * The words after the name that ends at `end`, up to the end of its value or the next name: each
+ * name reads its own stretch of the line, so a line costs its length (linear time).
+ */
+function wordsAfter(line: string, end: number, segments: readonly ValueSegment[]): string {
+  const valueEnd = segments.find((segment) => segment.end >= end)?.end ?? line.length;
+  const next = line.indexOf(GENERATOR_COMMAND, end);
+  return line.slice(end, next === -1 ? valueEnd : Math.min(next, valueEnd));
+}
+
+/**
  * Whether the old name at `at` of a line is in a command-like place (above, round 27): after a
- * runner, run by a path into `node_modules` or `bin`, or at the start of a value whose words
- * after it are not a sentence.
+ * runner, run by a path into `node_modules` or `bin`, at the start of a value whose words after
+ * it are not a sentence, or in the middle of a line with a spec and an option after it
+ * (mid-line-command.ts).
  */
 const isCommandPlace: PlaceCheck = (line, at, segments) => {
   const end = at + GENERATOR_COMMAND.length;
@@ -227,7 +239,10 @@ const isCommandPlace: PlaceCheck = (line, at, segments) => {
   if (followsRunner(line, at) || isRunPath(line, at)) {
     return true;
   }
-  return isValueStart(line, at) && !isProseAfter(segments(), end);
+  if (isValueStart(line, at)) {
+    return !isProseAfter(segments(), end);
+  }
+  return isMidLineCommand(wordsAfter(line, end, segments()));
 };
 
 /** Whether a line names the old generator as a key (`"openapi-typescript": "^7"`, `x = 7`). */
