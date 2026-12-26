@@ -111,7 +111,13 @@ const frameText = ({ parts, isStripped }: ExpandFrame): string =>
  * so a nest of any depth costs its length.
  */
 export function strippedText(text: string, textOfName: ValueText): string | undefined {
-  const closes = referenceCloses(text);
+  // The closes are found when a reference first needs one: a word whose first reference is a
+  // call has no known text, and finding them would cost its whole length once per word.
+  let found: ReadonlyMap<number, number> | undefined;
+  const closes = () => {
+    found ??= referenceCloses(text);
+    return found;
+  };
   const stack: ExpandFrame[] = [{ index: 0, end: text.length, parts: [], isStripped: false }];
   for (let frame = stack.at(-1); frame !== undefined; frame = stack.at(-1)) {
     const at = text.indexOf(DOLLAR, frame.index);
@@ -140,7 +146,7 @@ export function strippedText(text: string, textOfName: ValueText): string | unde
 /** What a reference is expanded with: the whole text, its closes and the texts of names. */
 interface ReferenceReading {
   readonly text: string;
-  readonly closes: ReadonlyMap<number, number>;
+  readonly closes: () => ReadonlyMap<number, number>;
   readonly textOfName: ValueText;
 }
 
@@ -163,17 +169,18 @@ function expandReference(
     frame.index = Math.min(at + 2, frame.end);
     return withValue(frame, textOfName(text.slice(at + 1, frame.index)));
   }
-  const close = closes.get(at + 1);
+  // A call other than strip has no known text, wherever it closes.
+  FUNCTION_HEAD_RE.lastIndex = at + 2;
+  if (FUNCTION_HEAD_RE.test(text)) {
+    return undefined;
+  }
+  const close = closes().get(at + 1);
   if (close === undefined || close > frame.end) {
     return undefined;
   }
   frame.index = close;
   if (text.startsWith(STRIP_HEAD, at + 2)) {
     return { index: at + 2 + STRIP_HEAD.length, end: close - 1, parts: [], isStripped: true };
-  }
-  FUNCTION_HEAD_RE.lastIndex = at + 2;
-  if (FUNCTION_HEAD_RE.test(text)) {
-    return undefined;
   }
   return withValue(frame, textOfName(text.slice(at + 2, close - 1)));
 }

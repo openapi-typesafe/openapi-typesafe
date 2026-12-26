@@ -2231,6 +2231,30 @@ pass over all findings of the read. Now the lines that set every variable are fo
 finding is sorted to its held value once, and a generator offset in a command or a value is
 answered by binary search (`offsetsInSpan`, `spanCover`) in the make and the shell readers.
 
+*Round 29: calls nested with a word after each.* `X := $(if a,` × d `npx openapi-typescript
+a.yaml` ` x.ts)` × d took 34 s at d = 10000 (makefile-migration.test.ts timed out under load at
+d = 2000). Each level of the nest is a command whose program word is the call inside it, and the
+text of such a word is read for the known text of its references (make-value-texts.ts
+`strippedText`). That read first found the closes of every reference of the word, a pass over the
+whole word, though a word whose first reference is a call has no known text. Now a call other than
+`strip` ends the read before any close is looked for, and the closes are found only when a
+reference needs one. A `$(call …)` nest was square on its own: each call's arguments were cut
+from the text and split into fields again, its nested calls with them. Now the fields of the
+text and the end of each call's arguments are found once for all calls (make-call-fields.ts),
+and each call's old flags are read from them by binary search, checked against the old reading
+in make-call-sites.test.ts. Growth cases of `$(call` nests in a value and a recipe and of `$( )`
+nests in a script guard it. The same nest of `$(if`, `$(or`, `$(and` or `$(foreach` now takes
+1.4 s at d = 10000 and 4 s at d = 20000, but it is not linear: see the known limits below.
+
+*Round 29: known limits, not fixed in this round.*
+
+- A nest of `$(if`, `$(or`, `$(and` or `$(foreach` calls with a word after each still costs the
+  square of its depth, with a small factor. A script holds each nested call as a short hole, but
+  short-holes.ts fills the hole's text back into the word, so each level's program word holds
+  the whole nest, and each reader of a word (command-roles.ts `entryWord`, make-calls.ts
+  `makeArgumentsStart`) reads all of it. A fix gives such a word a value without the hole's
+  text, which every reader of word values must then accept. The growth gate has no case for it.
+
 *Round 28: known limits, not fixed in this round.* Not all of them fail closed; each says what
 it does:
 

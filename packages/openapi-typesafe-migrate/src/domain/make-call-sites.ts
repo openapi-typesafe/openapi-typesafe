@@ -1,4 +1,5 @@
-import { passedFlags, splitFields } from "./shell-policy/caller-arguments.js";
+import { ArgumentEnds, CallFields } from "./make-call-fields.js";
+import type { PassedFlags } from "./shell-policy/caller-arguments.js";
 import type { Span } from "./source/span.js";
 
 /**
@@ -8,8 +9,6 @@ import type { Span } from "./source/span.js";
 
 /** The name after `$(call ` or `${call `, up to the first comma. */
 const CALL_RE = /\$([({])call[ \t]+([^,)}\s]+)[ \t]*,/g;
-const CLOSERS: Readonly<Record<string, string>> = { "(": ")", "{": "}" };
-const ARGUMENT_SEPARATOR = ",";
 const DEFINE = "define";
 const END_DEFINE = "endef";
 const CONTINUATION = "\\";
@@ -21,34 +20,33 @@ const ASSIGNMENTS = [":::=", "::=", ":=", "?=", "+=", "!=", "="];
 const ASSIGNMENT_PREFIXES: ReadonlySet<string> = new Set(["override", "export"]);
 const BLANKS_RE = /\s+/;
 
-/** A call of a variable: its name, where it starts, and its arguments as written. */
+/** A call of a variable: its name, where it starts, and what its arguments pass. */
 interface MakeCall {
   readonly name: string;
   readonly start: number;
-  readonly arguments: string;
+  readonly passed: PassedFlags;
 }
 
-/** The text of a call's arguments, from `from` to the closer of its opener; one pass. */
-function argumentsFrom(text: string, from: number, opener: string): string {
-  const closer = CLOSERS[opener] ?? ")";
-  let depth = 1;
-  for (let at = from; at < text.length; at += 1) {
-    const character = text[at];
-    depth += character === opener ? 1 : character === closer ? -1 : 0;
-    if (depth === 0) {
-      return text.slice(from, at);
-    }
-  }
-  return text.slice(from);
-}
-
-/** The `$(call …)` of a text. */
+/**
+ * The `$(call …)` of a text. A call's arguments run from its first comma to the closer of its
+ * opener kind that matches it, or to the end of the text; their fields are read for all calls
+ * at once (make-call-fields.ts), so a nest of calls costs its length.
+ */
 function makeCalls(text: string): MakeCall[] {
-  return [...text.matchAll(CALL_RE)].map((match) => ({
-    name: match[2] ?? "",
-    start: match.index,
-    arguments: argumentsFrom(text, match.index + match[0].length, match[1] ?? "("),
-  }));
+  const matches = [...text.matchAll(CALL_RE)];
+  if (matches.length === 0) {
+    return [];
+  }
+  const fields = new CallFields(text);
+  const ends = new Map<string, ArgumentEnds>();
+  return matches.map((match) => {
+    const opener = match[1] ?? "(";
+    const argumentEnds = ends.get(opener) ?? new ArgumentEnds(text, opener);
+    ends.set(opener, argumentEnds);
+    const from = match.index + match[0].length;
+    const passed = fields.passedIn(from, argumentEnds.endFrom(from));
+    return { name: match[2] ?? "", start: match.index, passed };
+  });
 }
 
 /** Whether a line assigns the variable `name` (`name = …`, `override name := …`). */
@@ -176,8 +174,7 @@ export function flaggedCalls(
   definitionsOf: (name: string) => readonly Span[],
 ): FlaggedCall[] {
   return makeCalls(text).flatMap((call) => {
-    const passed = passedFlags(splitFields(call.arguments.split(ARGUMENT_SEPARATOR)));
-    const flags = passed.items;
+    const flags = call.passed.items;
     return flags.length === 0
       ? []
       : [{ start: call.start, flags, spans: definitionsOf(call.name) }];

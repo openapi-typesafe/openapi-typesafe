@@ -1,5 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { allDefinitionSpans, definitionSpans } from "../../src/domain/make-call-sites.js";
+import {
+  allDefinitionSpans,
+  definitionSpans,
+  flaggedCalls,
+} from "../../src/domain/make-call-sites.js";
+import { passedFlags, splitFields } from "../../src/domain/shell-policy/caller-arguments.js";
 
 /**
  * The one pass over a Makefile's sets (round 29) gives each variable the spans that the pass of
@@ -29,5 +34,42 @@ describe("allDefinitionSpans", () => {
     const pairs = namesOf(text).map((name) => [name, all.get(name) ?? []]);
 
     expect(pairs).toEqual(namesOf(text).map((name) => [name, definitionSpans(text, name)]));
+  });
+});
+
+/** The old flags of each call as the reading of one call's text alone gives them. */
+function eachCallAlone(text: string) {
+  const closers: Record<string, string> = { "(": ")", "{": "}" };
+  return [...text.matchAll(/\$([({])call[ \t]+([^,)}\s]+)[ \t]*,/g)].flatMap((match) => {
+    const opener = match[1] as string;
+    const from = match.index + match[0].length;
+    let depth = 1;
+    let end = text.length;
+    for (let at = from; at < text.length && end === text.length; at += 1) {
+      depth += text[at] === opener ? 1 : text[at] === closers[opener] ? -1 : 0;
+      end = depth === 0 ? at : end;
+    }
+    const words = splitFields(text.slice(from, end).split(","));
+    const flags = passedFlags(words).items;
+    return flags.length === 0 ? [] : [{ start: match.index, flags, spans: [] }];
+  });
+}
+
+/** Calls nested in one another, with flags cut by a closer, after `=` and in braces. */
+const CALL_TEXTS: readonly string[] = [
+  "X := $(call f,-it $(call g,--immutable) -it)\n",
+  "X := $(call f,a,$(call g,-it) -x)\n",
+  "X := $(call f,--alphabetize=x)y $(call g,-it,$$HOME)\n",
+  "X := ${call f,-it ${call g,--immutable}} $(call h,-it\n",
+  "X := $(call f,(-it),-it)) $(call g,)\n",
+  "X := $(call f,$(call g,$(call h,-it) a.yaml) --immutable)\n",
+  "X := $(call f,\t-it\n\t--immutable )\n",
+];
+
+describe("flaggedCalls", () => {
+  it.each(CALL_TEXTS)("flaggedCalls gives what each call read alone gives: %j", (text) => {
+    const calls = flaggedCalls(text, () => []);
+
+    expect(calls).toEqual(eachCallAlone(text));
   });
 });

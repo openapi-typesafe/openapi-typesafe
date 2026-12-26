@@ -151,6 +151,26 @@ function migrateNestedCalls(size: number): number {
 }
 
 /**
+ * Calls nested in each other with a word after each (`$(call f,$(call f,… x.ts) x.ts)`), in a
+ * value or in a recipe (round 29): each `$(call …)` read the fields of the calls nested in its
+ * arguments again. The same nest of `$(if`, `$(or`, `$(and` or `$(foreach` still gives each level
+ * a word of the whole nest's text (short-holes.ts fills the holes back): a known limit (ADR-048).
+ */
+const nestedCallsBeforeWords =
+  (open: string, place: "value" | "recipe") =>
+  (size: number): number => {
+    const nest = `${open.repeat(size)}npx openapi-typescript a.yaml${" x.ts)".repeat(size)}`;
+    const text = place === "value" ? `X := ${nest}\n` : `gen:\n\t${nest} -it\n`;
+    return migrateMakefile(text, "Makefile", NO_CALLED_MAKEFILES).manualSteps.length;
+  };
+
+/** Command substitutions nested in a script with a word after each (`echo $(echo $(… x.ts)`). */
+function migrateNestedSubstitutions(size: number): number {
+  const nest = `${"echo $(".repeat(size)}npx openapi-typescript a.yaml${" x.ts)".repeat(size)}`;
+  return migrateCommandLines(`${nest}\n`, "gen.sh").manualSteps.length;
+}
+
+/**
  * Eval calls nested far past the depth the tool reads, around a generator: the text past it is
  * read in pieces (make-eval-pieces.ts), each character once, not once per level.
  */
@@ -493,6 +513,18 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a script of many tests that keep the old name before runs": {
     base: 1000,
     run: migrateGuardedRuns,
+  },
+  "call calls nested in a value, each before a word": {
+    base: 1000,
+    run: nestedCallsBeforeWords("$(call f,", "value"),
+  },
+  "call calls nested in a recipe, each before a word": {
+    base: 1000,
+    run: nestedCallsBeforeWords("$(call f,", "recipe"),
+  },
+  "command substitutions nested in a script, each before a word": {
+    base: 1000,
+    run: migrateNestedSubstitutions,
   },
   "uses of a flag variable after each of its sets": { base: 1000, run: migrateFlagVariableUses },
   "sets inside many functions": { base: 500, run: migrateFunctionSets },
