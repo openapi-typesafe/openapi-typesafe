@@ -99,6 +99,11 @@ export const NEXT_STEPS: readonly string[] = [
 ];
 
 export const DRY_RUN_NOTE = "Dry run: nothing was written. Run again with --write to apply.";
+/** The end of a write run where a bug of the tool skipped a file (project-writes.ts). */
+export const HELD_NOTE =
+  "Nothing was written: a bug of the tool stopped the migration of a skipped file above, and " +
+  "the renames in the other files must change together with that file's own. Please report " +
+  "the bug. The changes above are what the tool would write without it.";
 export const WRITTEN_NOTE = "Files were written.";
 export const NOTHING_FOUND =
   "Nothing to migrate: no openapi-typescript, openapi-fetch, openapi-react-query " +

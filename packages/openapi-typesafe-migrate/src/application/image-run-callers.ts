@@ -9,6 +9,7 @@ import { COMPOSE_FILE } from "../domain/yaml-environments.js";
 import type { DocumentReaders, ProjectFiles } from "./ports.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
 import { baseName, isDockerfileName } from "./project-file-names.js";
+import { readingFile } from "./tool-bugs.js";
 import { isComposeFile } from "./yaml-file-kinds.js";
 import type { YamlReach } from "./yaml-file-reach.js";
 
@@ -50,7 +51,11 @@ async function generatorDockerfiles(reading: ImageRunReading): Promise<Set<strin
   const found = new Set<string>();
   for (const path of paths.filter(isDockerfile)) {
     const text = await textOf(path, files);
-    if (text !== undefined && mayNameGenerator(text) && imageArgumentsReach(text) === "generator") {
+    const isGenerator =
+      text !== undefined &&
+      mayNameGenerator(text) &&
+      readingFile(path, () => imageArgumentsReach(text)) === "generator";
+    if (isGenerator) {
       found.add(path);
     }
   }
@@ -72,25 +77,28 @@ function namesGeneratorBuild(path: string, text: string, yamlReach: YamlReach): 
 
 /** The services and images of the Compose files whose runs reach the generator. */
 async function composeRunNames(reading: ImageRunReading): Promise<string[]> {
-  const { paths, files, readers, yamlReach } = reading;
+  const { paths, files, yamlReach } = reading;
   const isCompose = (path: string) =>
     isComposeFile(path) || yamlReach.kinds.get(path)?.hasServices === true;
   const names: string[] = [];
   for (const path of paths.filter(isCompose)) {
     const text = await textOf(path, files);
-    const parsed = text === undefined ? undefined : readers.yaml.read(text);
-    if (
-      text === undefined ||
-      parsed?.kind !== "read" ||
-      !namesGeneratorBuild(path, text, yamlReach)
-    ) {
-      continue;
+    if (text !== undefined && namesGeneratorBuild(path, text, yamlReach)) {
+      names.push(...readingFile(path, () => runNamesOf(path, text, reading)));
     }
-    const values = yamlDocumentValues(parsed.documents, yamlReach.kinds.get(path) ?? COMPOSE_FILE);
-    const read = (written: string) => yamlReach.envFiles.get(path)?.get(written);
-    names.push(...composeGeneratorRunNames(values, read));
   }
   return names;
+}
+
+/** The services and images of one Compose file whose runs reach the generator. */
+function runNamesOf(path: string, text: string, { readers, yamlReach }: ImageRunReading) {
+  const parsed = readers.yaml.read(text);
+  if (parsed.kind !== "read") {
+    return [];
+  }
+  const values = yamlDocumentValues(parsed.documents, yamlReach.kinds.get(path) ?? COMPOSE_FILE);
+  const read = (written: string) => yamlReach.envFiles.get(path)?.get(written);
+  return composeGeneratorRunNames(values, read);
 }
 
 /**
@@ -99,7 +107,7 @@ async function composeRunNames(reading: ImageRunReading): Promise<string[]> {
  */
 function builtTags(commands: readonly ProjectCommand[], dockerfiles: ReadonlySet<string>) {
   return commands.flatMap(({ values, folder, path }) => {
-    const build = imageBuild(values, folder ?? folderOf(path));
+    const build = readingFile(path, () => imageBuild(values, folder ?? folderOf(path)));
     if (build === undefined) {
       return [];
     }
@@ -139,7 +147,7 @@ export async function imageRunSteps(
   const names = new Set([...composeNames.map(imageName), ...builtTags(commands, dockerfiles)]);
   const steps = new Map<string, ManualStep[]>();
   for (const command of commands) {
-    for (const step of runStep(command, names)) {
+    for (const step of readingFile(command.path, () => runStep(command, names))) {
       steps.set(command.path, [...(steps.get(command.path) ?? []), step]);
     }
   }

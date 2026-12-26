@@ -7,6 +7,7 @@ import type { YamlCaller } from "../domain/yaml-callers.js";
 import { isShellScriptPath } from "./project-file-names.js";
 import { lastSegment } from "./segment-index.js";
 import { type CallerNode, SourcedCallerGraph } from "./sourced-caller-graph.js";
+import { readingFile } from "./tool-bugs.js";
 
 /**
  * The callers of the functions of the project's sourced files (ADR-048): a function of a
@@ -51,7 +52,11 @@ const commandsOf = (graph: SourcingGraph, file: string, segment: string) =>
 /** Whether a naming file is a script that only runs the file in a shell of its own. */
 function isRunOnly(graph: SourcingGraph, file: string, segment: string): boolean {
   const text = graph.texts.get(file);
-  return text !== undefined && isShellScriptPath(file) && onlyRunsFile(text, segment);
+  return (
+    text !== undefined &&
+    isShellScriptPath(file) &&
+    readingFile(file, () => onlyRunsFile(text, segment))
+  );
 }
 
 /**

@@ -31,6 +31,7 @@ import { lazyCommandIndex } from "./project-command-index.js";
 import { MANIFEST_FILE, WORKSPACE_FILE, YARNRC_FILE_NAME } from "./project-file-names.js";
 import { planShellRunFiles, type ShellRunFiles } from "./shell-run-files.js";
 import { type ProjectSourcedScripts, planSourcedScripts } from "./sourced-scripts.js";
+import { readingFile } from "./tool-bugs.js";
 import { type CiCallers, ciCallersOf } from "./yaml-callers-reach.js";
 import { planYamlReach, type YamlReach } from "./yaml-file-reach.js";
 
@@ -101,7 +102,7 @@ async function readForPlan(
   if (!isNeeded) {
     return { namesOriginal, roots: [] };
   }
-  const parsed = source.read?.(read.text, dependencies.readers);
+  const parsed = readingFile(path, () => source.read?.(read.text, dependencies.readers));
   const roots = parsed?.kind === "read" ? parsed.documents.filter(isMap) : undefined;
   return { namesOriginal, roots };
 }

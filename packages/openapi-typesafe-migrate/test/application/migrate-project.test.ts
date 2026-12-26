@@ -143,21 +143,26 @@ describe("migrateProject", () => {
     });
   });
 
-  it("migrateProject skips a file that a bug would corrupt, reports it and migrates the others", async () => {
+  it("migrateProject skips a file that a bug would corrupt, reports the others and holds every write", async () => {
     const dependencies = { ...setUp(), scanner: new CrossingStringScanner() };
 
     const migration = await migrateProject(dependencies, { version: "1.0.0", isWrite: true });
 
     const reason = {
       kind: "migration-bug",
-      message: "source strings overlap at offsets 0-2 and 1-3",
+      message: "MigrationBugError: source strings overlap at offsets 0-2 and 1-3",
     };
     expect(migration.skipped).toEqual([{ path: "src/api.ts", reason }]);
-    expect(dependencies.files.written).toEqual([
+    expect(migration.files.map((file) => file.path)).toEqual([
       "package.json",
       "pnpm-workspace.yaml",
       "scripts/gen.sh",
     ]);
+    expect(dependencies.files.written).toEqual([]);
+    expect(migration.write).toEqual({
+      kind: "held",
+      notWritten: ["package.json", "pnpm-workspace.yaml", "scripts/gen.sh"],
+    });
     expect(dependencies.logger.events).toContainEqual({
       level: "warn",
       event: "file_skipped",

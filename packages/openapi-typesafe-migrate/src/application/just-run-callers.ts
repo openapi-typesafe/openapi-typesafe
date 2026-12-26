@@ -6,6 +6,7 @@ import { passedFlags, splitFields } from "../domain/shell-policy/caller-argument
 import type { ProjectFiles } from "./ports.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
 import { baseName, JUSTFILE_NAMES } from "./project-file-names.js";
+import { readingFile } from "./tool-bugs.js";
 
 /**
  * The places of the project that run `just` with values on its command line (round 24):
@@ -58,7 +59,7 @@ export async function justRunSteps(
   const { commands } = await reading.commandIndex();
   const steps = new Map<string, ManualStep[]>();
   for (const command of commands) {
-    for (const step of justRunStep(command)) {
+    for (const step of readingFile(command.path, () => justRunStep(command))) {
       steps.set(command.path, [...(steps.get(command.path) ?? []), step]);
     }
   }

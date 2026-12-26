@@ -2346,6 +2346,21 @@ the call-graph reading above is not built in this stage.
 - `isOnEveryPath` and the reach timelines stay the one answer to "on every path"; `reachOf` is
   not added.
 
+*Bugs of the tool (2026-12-26).* Any error thrown while the tool migrates or accounts for one
+file is a bug of the tool, never a fact about the project: the readers give what they cannot
+read as values (`unreadable`, `skipped`). Such a file is skipped with the error's kind and text
+(`migration-bug`, tool-bugs.ts `bugText`), the other files are still reported, the report asks
+for a bug report, and the command exits with `1`. A write run then writes nothing (project-writes
+.ts, `held`): each rename has ends in other files (a manifest's dependency and the imports and
+commands that use it, a script and the callers that pass it flags, a Makefile and the files make
+reads with it), and which ends the skipped file holds is what the bug hid, so the whole rename is
+kept rather than written half. A reader of the whole project wraps its work on each file in
+`readingFile`, so its error is a `FileReadingBugError` that names the file; the plan cannot go
+on without that reader, so the run stops before anything is written, and the message names the
+file and asks for a report. Work that joins many files after each was read (the script call
+index, the make command-line overrides) names no single file; its errors keep the plain message.
+Fixtures: tool-bugs.test.ts, run-cli.test.ts.
+
 #### Linear time
 
 - No pairwise query of definitions by calls: the definition starts of each name are sorted once

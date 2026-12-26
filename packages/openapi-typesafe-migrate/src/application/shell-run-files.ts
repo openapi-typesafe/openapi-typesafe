@@ -6,6 +6,7 @@ import { MAYBE_RUN_MARK } from "../domain/shell-invocations/find-run-files.js";
 import { SCRIPT_FOLDER_MARK } from "../domain/shell-invocations/script-folder-paths.js";
 import type { TextRunFile } from "../domain/text-run-files.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
+import { readingFile } from "./tool-bugs.js";
 
 /**
  * The project files that a shell runs whatever their name (ADR-048, twenty-fourth review and
@@ -93,7 +94,7 @@ function listedPaths(place: WrittenPlace, matcher: ListedMatcher): string[] | un
 function usesByLine(commands: readonly ProjectCommand[]) {
   const byLine = new Map<string, LineUse[]>();
   for (const command of commands) {
-    const use = shellFileUse(command.values);
+    const use = readingFile(command.path, () => shellFileUse(command.values));
     if (use.kind !== "none") {
       const key = `${command.path}${LINE_KEY_SEPARATOR}${command.line}`;
       const line = byLine.get(key) ?? [];

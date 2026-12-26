@@ -5,6 +5,7 @@ import type { ScriptCallerSites } from "../domain/shell-policy/shell-effects.js"
 import type { ProjectCommandIndex } from "./project-command-index.js";
 import { isShellScriptPath, MANIFEST_FILE } from "./project-file-names.js";
 import { lastSegment, type SegmentIndex, segmentIndex } from "./segment-index.js";
+import { readingFile } from "./tool-bugs.js";
 
 /**
  * The places of the project that run each shell script by its path, or call a function of it by
@@ -18,6 +19,10 @@ import { lastSegment, type SegmentIndex, segmentIndex } from "./segment-index.js
 
 /** A parameter that a script's commands read: `$1`, `"$@"`, `${2}`, `$*`. */
 const PARAMETER_RE = /\$\{?[1-9@*]/;
+
+/** The sites in the text of `file` that run `segment`; an error names the file. */
+const sitesIn = (text: string, file: string, segment: string): CallerSite[] =>
+  readingFile(file, () => callerSitesIn(text, file, segment));
 
 /** What the sites are read from: the project's files and their texts. */
 export interface RunCallerFiles {
@@ -36,7 +41,7 @@ export interface RunCallerFiles {
 function manifestScriptSites(file: string, segment: string, index: ProjectCommandIndex) {
   const scripts = [...(index.manifests.get(file) ?? [])];
   return scripts
-    .filter(([, text]) => callerSitesIn(text, file, segment).length > 0)
+    .filter(([, text]) => sitesIn(text, file, segment).length > 0)
     .flatMap(([name]) => index.calls.callers(file, name))
     .map((call) => scriptCaller(call).site);
 }
@@ -64,7 +69,7 @@ function runSitesOf(path: string, index: SegmentIndex, files: RunSiteFiles) {
   for (let script = pending.pop(); script !== undefined; script = pending.pop()) {
     const segment = lastSegment(script);
     for (const file of index.namingFiles(segment).filter((one) => one !== script)) {
-      const found = callerSitesIn(texts.get(file) ?? "", file, segment).map((site) =>
+      const found = sitesIn(texts.get(file) ?? "", file, segment).map((site) =>
         isManifest(file) ? { ...site, isKnown: false } : site,
       );
       const called = isManifest(file) && commands !== undefined;
@@ -133,7 +138,7 @@ function functionCallNodes(path: string, name: string, files: FunctionSiteFiles)
     nodes.set(key, node);
     const namingFiles = files.index.namingFiles(lastSegment(file)).filter((one) => one !== file);
     const sites = (isOwnFile ? [file, ...namingFiles] : namingFiles).flatMap((caller) =>
-      callerSitesIn(files.texts.get(caller) ?? "", caller, called).map((site) => ({
+      sitesIn(files.texts.get(caller) ?? "", caller, called).map((site) => ({
         caller,
         site,
       })),

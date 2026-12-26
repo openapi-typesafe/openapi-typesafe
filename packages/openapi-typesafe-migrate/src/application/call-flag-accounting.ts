@@ -8,6 +8,7 @@ import type { ShellTextKind } from "./file-migrations.js";
 import { isNonRunFile } from "./non-run-files.js";
 import type { DocumentReaders } from "./ports.js";
 import type { CoversLine } from "./step-coverage.js";
+import { readingFile } from "./tool-bugs.js";
 
 /**
  * The other half of a mix (ADR-048, "Fail closed", accounting): old flags left on calls of
@@ -282,11 +283,11 @@ export function callFlagSteps(
   );
   const callables: Callables = { scripts: new Map(), targets: new Map(), files: new Map() };
   for (const file of callers.length === 0 ? [] : files) {
-    addCallables(callables, file, readers);
+    readingFile(file.path, () => addCallables(callables, file, readers));
   }
   const steps = new Map<string, ManualStep[]>();
   for (const file of callers) {
-    addTextCalls(file, callables, covers, steps);
+    readingFile(file.path, () => addTextCalls(file, callables, covers, steps));
   }
   return steps;
 }

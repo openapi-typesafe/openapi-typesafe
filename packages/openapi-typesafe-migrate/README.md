@@ -272,9 +272,14 @@ or written; the report lists it under "Skipped". A file is written as a new file
 old one (same mode), so a hard link to a file elsewhere keeps its old text; the log notes it.
 A file whose bytes are not UTF-8 (a Latin-1 source, for example) is not changed, because its
 text cannot be written back without changing other characters; neither is a file that cannot be
-read. The report lists both under "Skipped". So does a file that a bug of the tool would corrupt
-(two of its edits overlap): it is left as it was, the other files are still migrated, and the
-command exits with `1`. Every file is read and migrated before the first one is written. If a write fails, the writing stops, the command exits with `1`, and the report names
+read. The report lists both under "Skipped". So does a file whose migration a bug of the tool
+stopped (two of its edits overlap, or any other error of the tool): it is left as it was, the
+other files are still reported, and the command exits with `1`. With `--write` nothing is written
+then: the renames of the other files go together with those the skipped file was not given (its
+dependency and the imports that use it, a script and its callers), so writing them alone would
+leave the project half renamed. A bug in a reader of the whole project stops the run before
+anything is written, and the message names the file it was reading. Please report such a bug.
+Every file is read and migrated before the first one is written. If a write fails, the writing stops, the command exits with `1`, and the report names
 the files written before it and the ones that were not.
 The report and the log show a spec with credentials (`git+https://<token>@…`) as
 `git+https://***@…`; the file keeps it as written.
@@ -367,7 +372,7 @@ that exists gets the new lines appended, and missing parent folders are created.
 
 Exit codes: `0` done, `1` the migration failed (the message and the log say why), a file could not
 be written (the report names what was written), a bug of the tool left a file as it was (the report
-lists it under "Skipped"), the project folder does not exist or is a file,
+lists it under "Skipped", and nothing is written), the project folder does not exist or is a file,
 or the log could not be created (nothing is changed then), `2` unknown option or argument.
 
 ## Versioning

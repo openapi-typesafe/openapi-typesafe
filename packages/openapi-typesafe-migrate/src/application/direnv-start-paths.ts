@@ -4,6 +4,7 @@ import type { ProgramFolders, SearchPathChange } from "../domain/shell-policy/se
 import { runFolders } from "../domain/shell-policy/source-paths.js";
 import type { SourcedRead } from "../domain/shell-policy/sourced-scripts.js";
 import type { ReadContext } from "./makefile-read-context.js";
+import { readingFile } from "./tool-bugs.js";
 
 /**
  * What the PATH a shell starts with does to the generator's name, where direnv loads the
@@ -50,7 +51,7 @@ export async function readEnvrcLoads(context: ReadContext, readPaths: ReadPaths)
       seen.add(path);
     }
     const loads = level.flatMap((path) =>
-      envrcLoads(context.texts.get(path) ?? "", folderOf(path)),
+      readingFile(path, () => envrcLoads(context.texts.get(path) ?? "", folderOf(path))),
     );
     await readPaths(
       loads.map(({ path }) => path),
@@ -77,7 +78,7 @@ export function envrcStartPathIn(context: ReadContext, programs: ProgramFolders,
       if (text !== undefined) {
         const found = changes.has(path)
           ? changes.get(path)
-          : envrcPathChange(text, at, { programs, readOf });
+          : readingFile(path, () => envrcPathChange(text, at, { programs, readOf }));
         changes.set(path, found);
         return found;
       }

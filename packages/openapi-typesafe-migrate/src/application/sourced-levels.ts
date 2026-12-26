@@ -3,6 +3,7 @@ import type { Invocation } from "../domain/shell-invocations/found-invocations.j
 import { textSources } from "../domain/shell-policy/folder-timeline.js";
 import { type SourceFolders, sourcingInvocations } from "../domain/shell-policy/source-paths.js";
 import type { ReadContext } from "./makefile-read-context.js";
+import { readingFile } from "./tool-bugs.js";
 
 /**
  * The files that the project's scripts source, a level of sources at a time (sourced-scripts.ts):
@@ -44,7 +45,8 @@ export class SourcedLevels {
     const fresh: SourcingFile[] = [];
     for (const { path, from } of level) {
       const own = { ...from, ownFolder: folderOf(path) };
-      for (const source of textSources(this.invocationsOf(path), own)) {
+      const sources = readingFile(path, () => textSources(this.invocationsOf(path), own));
+      for (const source of sources) {
         for (const candidate of source.candidates) {
           this.sourcers.set(candidate, (this.sourcers.get(candidate) ?? new Set()).add(path));
         }

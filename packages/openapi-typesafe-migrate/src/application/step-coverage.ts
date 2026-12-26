@@ -2,6 +2,7 @@ import type { TreeEntry, TreeNode } from "../domain/config-tree.js";
 import type { ManualStep } from "../domain/migration-findings.js";
 import { lineFinder } from "./command-arrays.js";
 import type { DocumentReaders } from "./ports.js";
+import { readingFile } from "./tool-bugs.js";
 
 /**
  * Which lines of the project the manual steps cover (ADR-048, "Fail closed", accounting). A step
@@ -287,9 +288,11 @@ export function stepCoverage(files: readonly SteppedFile[], readers: DocumentRea
     return made;
   };
   for (const file of files) {
-    for (const step of file.steps) {
-      coverStep(covered, locate(file.path), step, locate);
-    }
+    readingFile(file.path, () => {
+      for (const step of file.steps) {
+        coverStep(covered, locate(file.path), step, locate);
+      }
+    });
   }
   const lookups = new Map<string, (line: number) => boolean>();
   return (path, line) => {

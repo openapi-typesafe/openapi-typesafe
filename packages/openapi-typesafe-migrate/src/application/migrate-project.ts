@@ -1,4 +1,3 @@
-import { MigrationBugError } from "../domain/migration-bug.js";
 import type { Change, FileMigration, ManualStep } from "../domain/migration-findings.js";
 import type { MigrationContext } from "./config-steps.js";
 import { fileMigrationFor, shellTextKindOf } from "./file-migrations.js";
@@ -10,7 +9,6 @@ import type {
   FileProblem,
   Logger,
   ProjectFiles,
-  SkippedFile,
   SourceStringScanner,
 } from "./ports.js";
 import {
@@ -21,6 +19,8 @@ import {
   withAccountedText,
 } from "./project-accounting.js";
 import { type ProjectTarget, planProjectTarget } from "./project-target.js";
+import { type ChangedFile, type WriteOutcome, writeFiles } from "./project-writes.js";
+import { bugText } from "./tool-bugs.js";
 import { UnlistedReads } from "./unlisted-reads.js";
 
 export interface MigrateProjectDependencies {
@@ -38,21 +38,9 @@ export interface MigrateProjectInput {
   readonly isWrite: boolean;
 }
 
-/**
- * What happened to the changed files. A write that fails stops the writing: the files written
- * before it are named, and so are the ones that were not written.
- */
-export type WriteOutcome =
-  | { readonly kind: "dry-run" }
-  | { readonly kind: "written"; readonly paths: readonly string[] }
-  | {
-      readonly kind: "failed";
-      readonly written: readonly string[];
-      readonly failed: SkippedFile;
-      readonly notWritten: readonly string[];
-    };
+export type { WriteOutcome } from "./project-writes.js";
 
-/** Why a file was left as it was: it was not read, or a bug of the tool would corrupt it. */
+/** Why a file was left as it was: it was not read, or a bug of the tool stopped its migration. */
 export type SkipReason =
   | FileProblem
   | { readonly kind: "migration-bug"; readonly message: string }
@@ -98,15 +86,15 @@ type MigrationAttempt =
   | { readonly kind: "migrated"; readonly migration: FileMigration }
   | { readonly kind: "skipped"; readonly reason: SkipReason };
 
-/** The migration of one file, or the bug that stopped it (see MigrationBugError). */
+/**
+ * The migration of one file, or the bug that stopped it. Any error is a bug of the tool
+ * (tool-bugs.ts): the file is skipped and named, and the other files are still reported.
+ */
 function attemptMigration(migrate: () => FileMigration): MigrationAttempt {
   try {
     return { kind: "migrated", migration: migrate() };
   } catch (error) {
-    if (error instanceof MigrationBugError) {
-      return { kind: "skipped", reason: { kind: "migration-bug", message: error.message } };
-    }
-    throw error;
+    return { kind: "skipped", reason: { kind: "migration-bug", message: bugText(error) } };
   }
 }
 
@@ -215,10 +203,16 @@ function accountedFile(
   file: UnaccountedFile,
   accounting: ProjectAccounting,
   dependencies: MigrateProjectDependencies,
-): PlannedFile {
+): PlannedFile | SkippedPath {
   const { report, text } = file;
-  const manualSteps = accountedSteps(file, accounting, dependencies.readers);
   const { path, isChanged, changes } = report;
+  let manualSteps: ManualStep[];
+  try {
+    manualSteps = accountedSteps(file, accounting, dependencies.readers);
+  } catch (error) {
+    // A bug of the tool (tool-bugs.ts), as in the migration of the file (attemptMigration).
+    return { path, reason: { kind: "migration-bug", message: bugText(error) } };
+  }
   if (isChanged || manualSteps.length > 0) {
     dependencies.logger.info("file_migrated", { path, isChanged, changes, manualSteps });
   }
@@ -228,6 +222,31 @@ function accountedFile(
 interface ProjectPlan {
   readonly files: readonly PlannedFile[];
   readonly skipped: readonly SkippedPath[];
+}
+
+/** A skipped file, reported and logged. */
+function skip(skipped: SkippedPath[], found: SkippedPath, logger: Logger): void {
+  skipped.push(found);
+  logger.warn("file_skipped", { path: found.path, reason: found.reason });
+}
+
+/** The planned files with their steps accounted for; a file the accounting fails is skipped. */
+function accountedFiles(
+  planned: readonly UnaccountedFile[],
+  dependencies: MigrateProjectDependencies,
+  skipped: SkippedPath[],
+): PlannedFile[] {
+  const accounting = projectAccounting(planned, dependencies.readers);
+  const files: PlannedFile[] = [];
+  for (const file of planned) {
+    const found = accountedFile(file, accounting, dependencies);
+    if ("reason" in found) {
+      skip(skipped, found, dependencies.logger);
+    } else if (found.report.isChanged || found.report.manualSteps.length > 0) {
+      files.push(found);
+    }
+  }
+  return files;
 }
 
 /**
@@ -246,39 +265,20 @@ async function planProject(
   for (const path of paths) {
     const plan = await planFile(path, dependencies, target, named);
     if (plan.kind === "skipped") {
-      skipped.push({ path, reason: plan.reason });
-      dependencies.logger.warn("file_skipped", { path, reason: plan.reason });
+      skip(skipped, { path, reason: plan.reason }, dependencies.logger);
     } else if (plan.kind === "planned") {
       planned.push(withAccountedText(plan.file));
     }
   }
-  const accounting = projectAccounting(planned, dependencies.readers);
-  const files = planned
-    .map((file) => accountedFile(file, accounting, dependencies))
-    .filter(({ report }) => report.isChanged || report.manualSteps.length > 0);
-  return { files, skipped };
+  const files = accountedFiles(planned, dependencies, skipped);
+  return { files, skipped: [...skipped].sort((left, right) => compare(left.path, right.path)) };
 }
 
-/** Writes the changed files in path order and stops at the first one that fails. */
-async function writeFiles(
-  planned: readonly PlannedFile[],
-  dependencies: MigrateProjectDependencies,
-): Promise<WriteOutcome> {
-  const changed = planned.flatMap(({ report, text }) =>
-    text === undefined ? [] : [{ path: report.path, text }],
-  );
-  const written: string[] = [];
-  for (const [index, { path, text }] of changed.entries()) {
-    const result = await dependencies.files.write(path, text);
-    if (result.kind === "failed") {
-      dependencies.logger.warn("file_write_failed", { path, reason: result.reason, written });
-      const notWritten = changed.slice(index + 1).map((file) => file.path);
-      return { kind: "failed", written, failed: { path, reason: result.reason }, notWritten };
-    }
-    written.push(path);
-  }
-  return { kind: "written", paths: written };
-}
+const compare = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
+
+/** The changed files' paths and texts, in path order. */
+const changedFiles = (planned: readonly PlannedFile[]): ChangedFile[] =>
+  planned.flatMap(({ report, text }) => (text === undefined ? [] : [{ path: report.path, text }]));
 
 /**
  * Migrate every file of a project (ENGINEERING_PLAN 10.1): package.json files, catalogs, module
@@ -301,8 +301,11 @@ export async function migrateProject(
     return { path, reason };
   });
   const skipped = [...listing.skipped, ...plan.skipped, ...unread];
+  const hasBug = plan.skipped.some(({ reason }) => reason.kind === "migration-bug");
+  const changed = changedFiles(plan.files);
+  const { logger } = dependencies;
   const write: WriteOutcome = input.isWrite
-    ? await writeFiles(plan.files, dependencies)
+    ? await writeFiles({ changed, hasBug, files: dependencies.files, logger })
     : { kind: "dry-run" };
   dependencies.logger.info("migration_finished", {
     changedFiles: plan.files.length,

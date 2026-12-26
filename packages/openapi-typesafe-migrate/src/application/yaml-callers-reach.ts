@@ -9,6 +9,7 @@ import {
 } from "../domain/yaml-callers.js";
 import type { DocumentReaders } from "./ports.js";
 import { extensionOf, YAML_EXTENSIONS } from "./project-file-names.js";
+import { readingFile } from "./tool-bugs.js";
 import { envFilesOf, outsideVariablesOf, type YamlReach, yamlKindOf } from "./yaml-file-reach.js";
 
 /**
@@ -63,17 +64,20 @@ export function ciCallersOf(reach: YamlReach, readers: DocumentReaders): CiCalle
   };
   return {
     isCiFile,
-    sourced: (file, text) => {
-      const found = parsedOf(file, text);
-      return found === undefined ? [] : yamlSourcedPaths(found.values, found.reading);
-    },
-    callers: (file, text, segment) => {
-      const found = parsedOf(file, text);
-      return found && yamlCallers(text, found.values, found.reading, segment);
-    },
-    commandStrings: (file, text) => {
-      const found = parsedOf(file, text);
-      return found === undefined ? NO_STRINGS : yamlCommandStrings(found.values, found.reading);
-    },
+    sourced: (file, text) =>
+      readingFile(file, () => {
+        const found = parsedOf(file, text);
+        return found === undefined ? [] : yamlSourcedPaths(found.values, found.reading);
+      }),
+    callers: (file, text, segment) =>
+      readingFile(file, () => {
+        const found = parsedOf(file, text);
+        return found && yamlCallers(text, found.values, found.reading, segment);
+      }),
+    commandStrings: (file, text) =>
+      readingFile(file, () => {
+        const found = parsedOf(file, text);
+        return found === undefined ? NO_STRINGS : yamlCommandStrings(found.values, found.reading);
+      }),
   };
 }

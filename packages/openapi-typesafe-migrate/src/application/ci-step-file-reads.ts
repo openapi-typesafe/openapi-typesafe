@@ -16,6 +16,7 @@ import type { SourcedRead } from "../domain/shell-policy/sourced-scripts.js";
 import { isPending, type ReadContext, readRound } from "./makefile-read-context.js";
 import type { DocumentReaders } from "./ports.js";
 import { MANIFEST_FILE } from "./project-file-names.js";
+import { readingFile } from "./tool-bugs.js";
 
 /**
  * The project files that CI steps run besides shell scripts, read in one round before any file
@@ -41,15 +42,19 @@ function packageScripts(path: string, context: ReadContext, readers: DocumentRea
   if (text === undefined) {
     return context.project.has(path) ? undefined : new Map<string, string>();
   }
-  const read = readers.json.read(text);
-  return read.kind === "read" ? packageScriptTexts(read.documents[0]) : undefined;
+  return readingFile(path, () => {
+    const read = readers.json.read(text);
+    return read.kind === "read" ? packageScriptTexts(read.documents[0]) : undefined;
+  });
 }
 
 /** The `name` of a read `package.json`, or undefined. */
 function manifestName(path: string, context: ReadContext, readers: DocumentReaders) {
   const text = context.texts.get(path);
-  const read = text === undefined ? undefined : readers.json.read(text);
-  return read?.kind === "read" ? packageName(read.documents[0]) : undefined;
+  return readingFile(path, () => {
+    const read = text === undefined ? undefined : readers.json.read(text);
+    return read?.kind === "read" ? packageName(read.documents[0]) : undefined;
+  });
 }
 
 /** Whether a listed path is a `package.json`. */
@@ -104,8 +109,10 @@ function actionOf(folder: string, context: ReadContext, readers: DocumentReaders
   if (path === undefined || text === undefined) {
     return path === undefined ? { kind: "missing" } : { kind: "unknown" };
   }
-  const read = readers.yaml.read(text);
-  return read.kind === "read" ? actionRuns(read.documents[0]) : { kind: "unknown" };
+  return readingFile(path, (): ActionRead => {
+    const read = readers.yaml.read(text);
+    return read.kind === "read" ? actionRuns(read.documents[0]) : { kind: "unknown" };
+  });
 }
 
 /**
@@ -144,7 +151,7 @@ function makefileOf(folder: string, context: ReadContext): MakefileRead {
   if (path === undefined || text === undefined) {
     return path === undefined ? { kind: "missing" } : { kind: "unknown" };
   }
-  return { kind: "read", recipes: MakefileRecipes.of(text) };
+  return { kind: "read", recipes: readingFile(path, () => MakefileRecipes.of(text)) };
 }
 
 /** The Makefile of each folder, read once: each step that runs `make` asks for it again. */
@@ -163,11 +170,11 @@ function turboTasksOf(paths: readonly string[], context: ReadContext, readers: D
   let isElsewhere = false;
   for (const path of paths) {
     const text = context.texts.get(path);
-    const read = text === undefined ? undefined : readers.json.read(text);
+    const read = text === undefined ? undefined : readingFile(path, () => readers.json.read(text));
     if (read?.kind !== "read") {
       return undefined;
     }
-    for (const task of read.documents.flatMap(turboDependencies)) {
+    for (const task of readingFile(path, () => read.documents.flatMap(turboDependencies))) {
       names.add(task.name);
       isElsewhere ||= task.isElsewhere;
     }

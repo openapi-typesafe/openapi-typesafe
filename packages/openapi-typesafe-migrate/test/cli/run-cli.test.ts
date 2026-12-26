@@ -113,7 +113,7 @@ describe("runCli", () => {
     expect(output.stdout).toContain("Writing stopped: src/a.ts could not be written (EROFS).");
   });
 
-  it("runCli fails when a bug left a file as it was, and still writes the others", async () => {
+  it("runCli fails when a bug left a file as it was, and writes no other file", async () => {
     const files = new InMemoryProjectFiles({
       "src/a.ts": 'import "openapi-fetch";\n',
       "gen.sh": "npx openapi-typescript a.yaml\n",
@@ -126,9 +126,36 @@ describe("runCli", () => {
     });
 
     expect(exitCode).toBe(EXIT_CODES.failure);
-    expect(files.written).toEqual(["gen.sh"]);
+    expect(files.written).toEqual([]);
     expect(output.stdout).toContain(
-      "src/a.ts: the tool could not migrate it (source strings overlap at offsets 0-2 and 1-3)",
+      "src/a.ts: the tool could not migrate it (MigrationBugError: source strings overlap at " +
+        "offsets 0-2 and 1-3)",
+    );
+    expect(output.stdout).toContain("Nothing was written: a bug of the tool stopped");
+  });
+
+  it("runCli names the file a project-wide reader failed on, and writes nothing", async () => {
+    const files = new InMemoryProjectFiles({
+      "package.json": '{ "devDependencies": { "openapi-typescript": "^7.0.0" } }\n',
+      "ci.yml": "run: npx openapi-typescript a.yaml\n",
+    });
+    const { dependencies, output } = setUp(() => files);
+    const yaml = {
+      read: () => {
+        throw new TypeError("no reader");
+      },
+    };
+
+    const exitCode = await runCli(["--write"], {
+      ...dependencies,
+      readers: { ...dependencies.readers, yaml },
+    });
+
+    expect(exitCode).toBe(EXIT_CODES.failure);
+    expect(files.written).toEqual([]);
+    expect(output.stderr).toBe(
+      "The tool failed while reading ci.yml (TypeError: no reader), a bug of the tool: " +
+        "nothing was changed. Please report the bug.\n",
     );
   });
 

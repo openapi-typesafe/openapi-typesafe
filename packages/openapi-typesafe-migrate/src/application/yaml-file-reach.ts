@@ -37,6 +37,7 @@ import {
   TASKFILE_NAMES,
   YAML_EXTENSIONS,
 } from "./project-file-names.js";
+import { readingFile, readingFileAsync } from "./tool-bugs.js";
 import { yamlCommandFileFor } from "./yaml-file-kinds.js";
 
 /**
@@ -135,8 +136,7 @@ function composeSource(paths: readonly string[], dependencies: ReachDependencies
     listed: new Set(paths),
     valuesOf: async (path) => {
       const text = await textOf(path, dependencies);
-      const parsed = text === undefined ? undefined : dependencies.readers.yaml.read(text);
-      return parsed?.kind === "read" ? yamlDocumentValues(parsed.documents, COMPOSE_FILE) : [];
+      return readingFile(path, () => valuesOf(text, COMPOSE_FILE, dependencies));
     },
     mayLink: async (path) => LINK_KEY_RE.test((await textOf(path, dependencies)) ?? ""),
   };
@@ -179,8 +179,11 @@ async function inclusions(
     .filter(({ kind }) => kind.includes !== NO_INCLUDES);
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const { kind } = next;
-    const strings = stringsOf(await textOf(next.path, dependencies), kind, dependencies);
-    for (const { path: pattern, variables } of includedFiles(next.path, strings, kind.includes)) {
+    const text = await textOf(next.path, dependencies);
+    const included = readingFile(next.path, () =>
+      includedFiles(next.path, stringsOf(text, kind, dependencies), kind.includes),
+    );
+    for (const { path: pattern, variables } of included) {
       const matched = gitlabIncludedPaths(pattern, paths);
       pending.push(...matched.flatMap((path) => recordInclude(found, { path, variables }, kind)));
     }
@@ -218,7 +221,8 @@ export async function planYamlReach(
     const text = await textOf(path, dependencies);
     if (text !== undefined && isVariableSource(path, text)) {
       const kind = kinds.get(path) ?? namedKindOf(path);
-      for (const name of generatorVariables(stringsOf(text, kind, dependencies), kind)) {
+      const strings = readingFile(path, () => stringsOf(text, kind, dependencies));
+      for (const name of readingFile(path, () => generatorVariables(strings, kind))) {
         names.add(name);
       }
     }
@@ -273,7 +277,8 @@ async function composeEnvFiles(
   for (const path of paths.filter(isCompose)) {
     const text = await textOf(path, dependencies);
     if (text !== undefined && VALUE_SOURCE_MARKS.some((mark) => text.includes(mark))) {
-      found.set(path, await composeFileReads(path, text, listed, reading));
+      const reads = readingFileAsync(path, () => composeFileReads(path, text, listed, reading));
+      found.set(path, await reads);
     }
   }
   return found;

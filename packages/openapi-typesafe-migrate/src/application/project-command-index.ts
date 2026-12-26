@@ -31,6 +31,7 @@ import {
   MANIFEST_FILE,
   TASKFILE_NAMES,
 } from "./project-file-names.js";
+import { readingFile } from "./tool-bugs.js";
 import type { CiCallers } from "./yaml-callers-reach.js";
 import { isComposeFile } from "./yaml-file-kinds.js";
 
@@ -230,14 +231,16 @@ async function readIndex(reading: CommandIndexReading): Promise<ProjectCommandIn
   const folders = projectFolders(context.project);
   for (const path of paths) {
     const text = context.texts.get(path) ?? "";
-    if (isManifest(path)) {
-      const scripts = manifestScripts(text, reading.readers);
-      manifests.set(path, new Map(scripts.map(({ name, value }) => [name, value.value])));
-    }
-    const texts = textsOf(path, text, reading);
-    const own = fileCommands({ path, text, texts }, (folder) => folders.has(folder));
-    commands.push(...own);
-    runFiles.push(...textRunFiles(path, texts, wordFolders(own)));
+    readingFile(path, () => {
+      if (isManifest(path)) {
+        const scripts = manifestScripts(text, reading.readers);
+        manifests.set(path, new Map(scripts.map(({ name, value }) => [name, value.value])));
+      }
+      const texts = textsOf(path, text, reading);
+      const own = fileCommands({ path, text, texts }, (folder) => folders.has(folder));
+      commands.push(...own);
+      runFiles.push(...textRunFiles(path, texts, wordFolders(own)));
+    });
   }
   const names = new Map([...manifests].map(([path, scripts]) => [path, new Set(scripts.keys())]));
   const setsMakeFlags = memoizedByPath((path) => namesMakeFlags(path, context));
@@ -249,9 +252,11 @@ async function readIndex(reading: CommandIndexReading): Promise<ProjectCommandIn
 function sourcedFiles(path: string, context: ReadContext): string[] {
   const text = context.texts.get(path) ?? "";
   const from = { folders: runFolders(path) };
-  return sourcedPathWords(text)
-    .flatMap((word) => sourcedCandidates(word, from) ?? [])
-    .filter((one) => context.texts.has(one));
+  return readingFile(path, () =>
+    sourcedPathWords(text)
+      .flatMap((word) => sourcedCandidates(word, from) ?? [])
+      .filter((one) => context.texts.has(one)),
+  );
 }
 
 /**

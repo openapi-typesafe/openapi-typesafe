@@ -21,6 +21,7 @@ import {
 import type { ProjectFiles } from "./ports.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
 import { baseName, isMakefilePath, MAKEFILE_NAMES } from "./project-file-names.js";
+import { readingFile, readingFileAsync } from "./tool-bugs.js";
 
 /**
  * What the Makefiles of a project give one another: the text of each file a Makefile includes
@@ -79,7 +80,9 @@ function sourcesOf(path: string, context: ReadContext): MakefileSource[] {
   const included = filesSoFar(context);
   const folder = folderOf(path);
   const sourceOf = (one: string, text = context.texts.get(one)): MakefileSource[] =>
-    text === undefined ? [] : [withIncludedFiles(text, one, included, folder)];
+    text === undefined
+      ? []
+      : [readingFile(one, () => withIncludedFiles(text, one, included, folder))];
   const [main] = sourceOf(path);
   const sources = main === undefined ? [] : [main];
   const named = new Set([path]);
@@ -164,7 +167,10 @@ function replacedNamesOf(sourceOf: (path: string) => MakefileSource | undefined)
   return (path: string): ReadonlySet<string> | undefined => {
     const source = found.has(path) ? undefined : sourceOf(path);
     if (source !== undefined && !found.has(path)) {
-      found.set(path, commandLineReplacements(source));
+      found.set(
+        path,
+        readingFile(path, () => commandLineReplacements(source)),
+      );
     }
     return found.get(path);
   };
@@ -190,7 +196,7 @@ async function readMakefiles(paths: readonly string[], context: ReadContext) {
     if (!hasRunName(path) && included.has(path)) {
       continue;
     }
-    const reach = await readWithIncludes(path, context);
+    const reach = await readingFileAsync(path, () => readWithIncludes(path, context));
     reached.set(path, reach.files);
     ignored.set(path, reach.ignored);
     for (const file of [...reach.files].filter((one) => one !== path)) {
@@ -223,7 +229,10 @@ function laterJoinedSources(context: ReadContext) {
       return planned;
     }
     if (!later.has(path)) {
-      later.set(path, withIncludedFiles(text, path, files));
+      later.set(
+        path,
+        readingFile(path, () => withIncludedFiles(text, path, files)),
+      );
     }
     return later.get(path);
   };
