@@ -60,7 +60,7 @@ const CALL_TEXTS: readonly string[] = [
   "X := $(call f,-it $(call g,--immutable) -it)\n",
   "X := $(call f,a,$(call g,-it) -x)\n",
   "X := $(call f,--alphabetize=x)y $(call g,-it,$$HOME)\n",
-  "X := ${call f,-it ${call g,--immutable}} $(call h,-it\n",
+  ["X := $", "{call f,-it $", "{call g,--immutable}} $(call h,-it\n"].join(""),
   "X := $(call f,(-it),-it)) $(call g,)\n",
   "X := $(call f,$(call g,$(call h,-it) a.yaml) --immutable)\n",
   "X := $(call f,\t-it\n\t--immutable )\n",
