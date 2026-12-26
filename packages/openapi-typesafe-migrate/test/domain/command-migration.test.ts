@@ -47,14 +47,24 @@ describe("migrateCommand", () => {
 
   it("migrateCommand renames the renamed flags of the migrated command", () => {
     const migrated = migrateCommand(
-      "openapi-typescript a.yaml -it --support-array-length --redoc=r.yaml -ap",
+      "openapi-typescript a.yaml -it --support-array-length --redoc r.yaml -ap",
       "scripts.gen",
     );
 
     expect(migrated.text).toBe(
-      "openapi-typesafe a.yaml --immutable --array-length --redocly=r.yaml --additional-properties",
+      "openapi-typesafe a.yaml --immutable --array-length --redocly r.yaml --additional-properties",
     );
     expect(migrated.changes.filter((change) => change.kind === "flag-renamed")).toHaveLength(4);
+  });
+
+  // openapi-typescript 7 acted only on the exact `--redoc` (round 28): `--redoc=r.yaml` did nothing.
+  it("migrateCommand keeps an old flag with a value, which version 7 ignored, with a step", () => {
+    const migrated = migrateCommand("openapi-typescript a.yaml --redoc=r.yaml", "scripts.gen");
+
+    expect(migrated.text).toBe("openapi-typesafe a.yaml --redoc=r.yaml");
+    expect(migrated.manualSteps).toEqual([
+      { kind: "old-flag-left", location: "scripts.gen", flag: "--redoc=r.yaml" },
+    ]);
   });
 
   it("migrateCommand leaves the flags of other commands alone", () => {
@@ -187,8 +197,8 @@ describe("migrateCommand on the words of each command", () => {
     ],
     ["node_modules/.bin/openapi-typescript a", "node_modules/.bin/openapi-typesafe a"],
     [
-      "deno run -A npm:openapi-typescript a --redoc=r",
-      "deno run -A npm:openapi-typesafe a --redocly=r",
+      "deno run -A npm:openapi-typescript a --redoc r",
+      "deno run -A npm:openapi-typesafe a --redocly r",
     ],
   ])(
     "migrateCommand renames the generator run by path or npm specifier: %s",

@@ -71,6 +71,35 @@ const BUILD_ARGUMENT_FLAGS_NOTE =
 const OLD_FLAG_LEFT_NOTE =
   "of openapi-typescript, which openapi-typesafe does not read under that name; where it is " +
   "passed to the generator, rename it to";
+/** A spelling of an old flag that openapi-typescript 7 did not act on (package-names.ts). */
+const IGNORED_SPELLING_NOTE =
+  "is a spelling of an old flag that openapi-typescript 7 ignored (it acted only on the exact " +
+  "word; version 6 read it as the flag), and openapi-typesafe stops with an error at it: remove " +
+  "it to keep the output of version 7, or write";
+const IGNORED_SPELLING_END = "to act as version 6 did";
+/** `-it=true`: version 7 read the letters as short flags, so `-t` turned on `--export-type`. */
+const SHORT_GROUP_NOTE =
+  "is read by openapi-typescript 7 as short flags (-t is --export-type), and openapi-typesafe " +
+  "stops with an error at it: write the flags you mean, such as --export-type or";
+const VALUE_SEPARATOR = "=";
+const SHORT_FLAG_RE = /^-[A-Za-z]/;
+
+/**
+ * The step at an old flag left in a final text: an exact old flag, which every old version acted
+ * on, is renamed by hand; another spelling (`--immutableTypes`, `--redoc=r.yaml`, `-it=true`)
+ * did nothing in version 7, so the step says so and gives both ways.
+ */
+function oldFlagLeftMessage(location: string, flag: string): string {
+  if (FLAG_RENAMES.has(flag)) {
+    return `${location}: still names ${flag} ${OLD_FLAG_LEFT_NOTE} ${FLAG_RENAMES.get(flag)}`;
+  }
+  const name = flag.split(VALUE_SEPARATOR, 1)[0] ?? flag;
+  const renamed = LONG_OPTION_RENAMES.get(name) ?? FLAG_RENAMES.get(name) ?? name;
+  if (SHORT_FLAG_RE.test(flag)) {
+    return `${location}: ${flag} ${SHORT_GROUP_NOTE} ${renamed}`;
+  }
+  return `${location}: ${flag} ${IGNORED_SPELLING_NOTE} ${renamed} ${IGNORED_SPELLING_END}`;
+}
 
 /** An option of openapi-typescript 6 that openapi-typesafe removed (generator-options.ts). */
 const REMOVED_OPTION_NOTE =
@@ -162,8 +191,7 @@ export function flagStepMessage(step: FlagStep): string {
     return `${step.location}: ${step.option} ${REMOVED_OPTION_NOTE} ${replacement}`;
   }
   if (step.kind === "old-flag-left") {
-    const renamed = LONG_OPTION_RENAMES.get(step.flag) ?? step.flag;
-    return `${step.location}: still names ${step.flag} ${OLD_FLAG_LEFT_NOTE} ${renamed}`;
+    return oldFlagLeftMessage(step.location, step.flag);
   }
   return step.kind === "split-flag"
     ? `${step.location}: ${step.flag} ${splitFlagNote(step.pieces)} ${flagRenames([step.flag])}`

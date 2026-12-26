@@ -89,6 +89,12 @@ export function flagFindings(word: ShellWord, locate: Locate): Finding[] {
   }
   const offset = word.start;
   const location = locate(offset);
+  if (passed.text !== flag) {
+    // `--redoc=r.yaml`, `-it=true`: openapi-typescript 7 acted only on the exact word
+    // (package-names.ts), so a rename would turn on what did nothing; the step names it.
+    const manualStep: ManualStep = { kind: "old-flag-left", location, flag: passed.text };
+    return [{ offset, manualStep, wordSpan: writtenSpanOf(word) }];
+  }
   const span = placedSpan(passed, flag.length);
   if (span === undefined) {
     const manualStep: ManualStep = { kind: "split-flag", location, flag };

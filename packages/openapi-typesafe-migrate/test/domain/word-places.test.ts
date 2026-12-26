@@ -55,10 +55,7 @@ describe("migrateCommandLines and nested command lines", () => {
 describe("migrateCommandLines and quoted flags", () => {
   it.each([
     ["npx openapi-typescript a.yaml '-it'\n", "npx openapi-typesafe a.yaml '--immutable'\n"],
-    [
-      'npx openapi-typescript a.yaml "--redoc=r.yaml"\n',
-      'npx openapi-typesafe a.yaml "--redocly=r.yaml"\n',
-    ],
+    ['npx openapi-typescript a.yaml "--redoc"\n', 'npx openapi-typesafe a.yaml "--redocly"\n'],
   ])("migrateCommandLines renames the quoted flag of %s", (text, migrated) => {
     expect(migrate(text).text).toBe(migrated);
   });

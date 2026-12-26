@@ -2119,8 +2119,7 @@ longer a header. So each run of the generator that passes one gets a `removed-op
 the run (proven-rename.ts), whether the name is renamed or kept.
 
 *Round 27, the low findings.* Each is a reader that knew too little, fixed where it reads:
-FLAG_RENAMES lists each old flag in every spelling yargs-parser reads as it (camelCase, and
-`--no-` for a boolean), as the new CLI's rejection list does; `env-cmd` is a launcher; `alias`
+`env-cmd` is a launcher; `alias`
 and the other builtins that read no environment are no value readers, so aliasFindings decides
 an alias. An assignment written by a redirect counts as a value (gd-command) unless the target
 only shows text (the job summary, a stream, a prose file). platform-labels.ts names, by file
@@ -2128,6 +2127,18 @@ kind and whole key path, the strings a CI platform reads itself (a workflow step
 `concurrency.group`, a Buildkite `label`); they are no data, in the policy and in the
 accounting. A caller's note that names the place where its group kept the generator is earned at
 the plan's exit (kept-places.ts): an open caller of that place may rename it after all.
+
+*Round 28: a flag renames only where the old CLI acted on it.* Round 27 renamed every spelling
+yargs-parser reads as an old flag. That was wrong for version 7 (rounds/r28/v7-parse.mjs, checked
+with yargs-parser 21): its `args.includes` check acts on the exact words `-it`,
+`--immutable-types`, `--support-array-length`, `--redoc` and `-ap` alone, and yargs-parser
+ignores `--immutableTypes`, `--immutable-types=true`, `--redoc=r.yaml` and the `--no-` forms
+and reads `-it=true` as `-t`. A rename there turns on an option that did nothing, a silent
+change of the generated types. So FLAG_RENAMES holds the exact words only, and any other
+spelling of an old flag is an `old-flag-left` step that says version 7 ignored it and gives
+both ways (keep the output, or act as version 6 did). The tool does not read the project's
+major, so a version 6 project gets the same step, as it did before round 27: fail closed, never
+a silent change.
 
 #### Types and modules
 

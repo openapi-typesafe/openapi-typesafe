@@ -96,7 +96,7 @@ describe("migrateYamlCommands", () => {
       "      - run: |",
       "          npx openapi-typescript ./api.yaml \\",
       "            --immutable-types",
-      "      - run: npx openapi-typescript api.yaml --redoc=r.yaml",
+      "      - run: npx openapi-typescript api.yaml --redoc r.yaml",
     );
 
     const migrated = migrateYamlCommands(text, "ci.yml", stringsOf(text));
@@ -105,7 +105,7 @@ describe("migrateYamlCommands", () => {
       text
         .replaceAll("npx openapi-typescript", "npx openapi-typesafe")
         .replace("--immutable-types", "--immutable")
-        .replace("--redoc=", "--redocly="),
+        .replace("--redoc ", "--redocly "),
     );
     expect(migrated.changes.map((change) => ("location" in change ? change.location : ""))).toEqual(
       ["ci.yml:7", "ci.yml:8", "ci.yml:9", "ci.yml:9"],

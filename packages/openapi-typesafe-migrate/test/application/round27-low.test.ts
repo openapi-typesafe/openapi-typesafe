@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { migratedMakefile } from "../support/gnu-make.js";
 
 /**
- * The low findings of round 27: renames the tool can prove (a camelCase or negated old flag, a
+ * The low findings of round 27: renames the tool can prove (an exact old flag, a
  * run through env-cmd, an alias the file uses), places the CI platform reads as labels, and a
  * caller's note that names a kept place the plan renamed after all.
  */
@@ -16,19 +16,36 @@ const plain = `${JSON.stringify(MANIFEST)}\n`;
 const migrated = (files: Record<string, string>) => migratedMakefile(files, {});
 
 describe("migrateProject and the low findings of round 27", () => {
-  it("migrateProject renames old flags in camelCase, with a value or negated", async () => {
-    const gen = "npx openapi-typescript a.yaml --immutableTypes --supportArrayLength=true\n";
-    const neg = "npx openapi-typescript a.yaml --no-immutable-types --no-supportArrayLength\n";
+  // Round 28: openapi-typescript 7 ignored these spellings (rounds/r28/v7-parse.mjs), so a rename
+  // would turn on an option that did nothing; each is a step, and only the exact word renames.
+  it.each([
+    ["--immutableTypes"],
+    ["--supportArrayLength=true"],
+    ["--immutable-types=true"],
+    ["--redoc=r.yaml"],
+    ["-it=true"],
+    ["--no-immutable-types"],
+    ["--no-supportArrayLength"],
+  ])("migrateProject keeps %s, which version 7 ignored, with a step", async (flag) => {
+    const gen = `npx openapi-typescript a.yaml ${flag}\n`;
 
-    const result = await migrated({ "package.json": plain, "gen.sh": gen, "neg.sh": neg });
+    const result = await migrated({ "package.json": plain, "gen.sh": gen });
 
-    expect(result.files["gen.sh"]).toBe(
-      "npx openapi-typesafe a.yaml --immutable --array-length=true\n",
-    );
-    expect(result.files["neg.sh"]).toBe(
-      "npx openapi-typesafe a.yaml --no-immutable --no-array-length\n",
-    );
-    expect(result.allSteps).toEqual([]);
+    expect(result.files["gen.sh"]).toBe(`npx openapi-typesafe a.yaml ${flag}\n`);
+    expect(result.allSteps.map(({ kind }) => kind)).toEqual(["old-flag-left"]);
+  });
+
+  it.each([
+    ["--immutable-types", "--immutable"],
+    ["-it", "--immutable"],
+    ["--support-array-length", "--array-length"],
+    ["--redoc", "--redocly"],
+  ])("migrateProject renames the exact old flag %s", async (flag, renamed) => {
+    const gen = `npx openapi-typescript a.yaml ${flag}\n`;
+
+    const result = await migrated({ "package.json": plain, "gen.sh": gen });
+
+    expect(result.files["gen.sh"]).toBe(`npx openapi-typesafe a.yaml ${renamed}\n`);
   });
 
   it("migrateProject renames a generator that env-cmd runs", async () => {
