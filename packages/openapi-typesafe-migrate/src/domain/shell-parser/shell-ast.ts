@@ -173,6 +173,8 @@ export function mapPipeline<T>(
 /** Pipelines joined by `&&` and `||`. */
 export interface AndOrList {
   readonly pipelines: readonly ListedPipeline[];
+  /** Whether a `&` ends the list: bash runs it in a subshell in the background. */
+  readonly isBackground?: boolean;
 }
 
 /** And-or lists separated by `;`, `&` or line breaks. */

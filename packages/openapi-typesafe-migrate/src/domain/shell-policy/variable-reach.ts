@@ -3,6 +3,7 @@ import {
   type CommandScope,
   type HoleScope,
   parentOf,
+  SCOPE_KINDS,
 } from "../shell-invocations/command-scopes.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
 import { type EndLayer, layerOf } from "./end-layers.js";
@@ -135,8 +136,10 @@ class VariableReach {
    * The scope whose sets a scope shares: a branch and a loop run in the shell around them, but
    * the sets of a branch that ends the shell (`exit`) reach no use after it.
    */
-  private readonly shellOf = nearestScope((scope) =>
-    scope.kind === "branch" ? scope.isEnding === true : scope.kind !== "loop",
+  private readonly shellOf = nearestScope(
+    (scope) =>
+      !SCOPE_KINDS[scope.kind].isPartOfOuter ||
+      (scope.kind === "branch" && scope.isEnding === true),
   );
   private readonly owners: ReadonlyMap<Owner, ScriptIndex>;
   private readonly scopeAt: (offset: number) => CommandScope | undefined;

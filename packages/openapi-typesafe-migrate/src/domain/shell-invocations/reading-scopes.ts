@@ -100,6 +100,10 @@ export function errexitAfter(text: string, command: Command, isOn: boolean): boo
  * commands after it, and a bare `exec >> "$GITHUB_ENV"` sends their output to that file.
  */
 export function readingAfter(reading: Reading, andOr: AndOrList): Reading {
+  // A list that `&` ends changes its own subshell only (`set -e &`, `exec > f &`).
+  if (andOr.isBackground === true) {
+    return reading;
+  }
   // Only a list of one pipeline of one command runs on every path.
   const [only] = andOr.pipelines.length === 1 ? (andOr.pipelines[0]?.commands ?? []) : [];
   const isErrexit = reading.isErrexit === true;
@@ -173,6 +177,15 @@ export const stageScope = (found: Found, reading: Reading): ScopeStart => ({
   isGuarded: false,
 });
 
+/**
+ * The reading an and-or list starts in: one that `&` ends runs in a subshell, in the background,
+ * so what it defines or sets stays in it.
+ */
+export const listReading = (found: Found, reading: Reading, andOr: AndOrList): Reading =>
+  andOr.isBackground === true
+    ? { ...reading, isSubshell: true, ...stageScope(found, reading) }
+    : reading;
+
 /** The reading of a function's body, in its scope; a coproc's body runs in a subshell. */
 export function functionReading(
   found: Found,
@@ -182,8 +195,12 @@ export function functionReading(
 ): Reading {
   const parent = scopeOf(found, reading);
   const span = placeOf(reading.script, body.span);
+  // The guard of the definition stays on its scope; the body itself runs unguarded when called.
+  const guard = reading.isGuarded === true ? { isGuarded: true } : {};
   const scope: CommandScope =
-    name === undefined ? { kind: "subshell", parent } : { kind: "function", parent, name, span };
+    name === undefined
+      ? { kind: "subshell", parent }
+      : { kind: "function", parent, name, span, ...guard };
   return { ...functionBody(reading, name, body), scope, isGuarded: false };
 }
 

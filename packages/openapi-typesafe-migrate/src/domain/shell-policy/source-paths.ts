@@ -1,7 +1,7 @@
 import { commandRoles } from "../command-roles.js";
 import { folderOf } from "../make-includes.js";
 import { projectPathFrom } from "../relative-references.js";
-import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
+import { type CommandScope, parentOf, SCOPE_KINDS } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
@@ -153,7 +153,7 @@ function plainCandidates(value: string, folders: readonly string[]): string[] | 
 export function ownShellOf(scope: CommandScope): CommandScope | undefined {
   let found: CommandScope | undefined;
   for (let current: CommandScope | undefined = scope; current; current = parentOf(current)) {
-    if (current.kind === "subshell" || current.kind === "shell") {
+    if (SCOPE_KINDS[current.kind].isOwnShell) {
       found = current;
     }
   }

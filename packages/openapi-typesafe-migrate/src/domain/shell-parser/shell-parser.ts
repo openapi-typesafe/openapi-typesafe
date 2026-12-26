@@ -42,7 +42,9 @@ import { parseSimpleCommand } from "./simple-commands.js";
  * text from the start of such a line is one `Unread` node, which the policy gives a step.
  */
 
-const LIST_SEPARATORS: ReadonlySet<string> = new Set([";", "&", LINE_BREAK]);
+/** The separator that runs the and-or list before it in the background. */
+const BACKGROUND = "&";
+const LIST_SEPARATORS: ReadonlySet<string> = new Set([";", BACKGROUND, LINE_BREAK]);
 const AND_OR: ReadonlySet<string> = new Set(["&&", "||"]);
 const ERROR_PIPE = "|&";
 const PIPES: ReadonlySet<string> = new Set(["|", ERROR_PIPE]);
@@ -176,14 +178,20 @@ function isListEnd(state: ParserState, ends: ReadonlySet<string>): boolean {
   );
 }
 
-/** Takes the separator after an and-or list, or stops on any other token. */
-function takeSeparator(state: ParserState, ends: ReadonlySet<string>): void {
+/**
+ * Takes the separator after an and-or list, or stops on any other token; returns whether it is
+ * a `&`, which runs the list in the background.
+ */
+function takeSeparator(state: ParserState, ends: ReadonlySet<string>): boolean {
   const operator = operatorAt(state);
   if (operator !== undefined && LIST_SEPARATORS.has(operator)) {
     next(state);
-  } else if (!isListEnd(state, ends)) {
+    return operator === BACKGROUND;
+  }
+  if (!isListEnd(state, ends)) {
     throw new ParseStop("syntax");
   }
+  return false;
 }
 
 /** And-or lists up to the end of the text, an end operator, or one of `ends`. */
@@ -191,8 +199,8 @@ const parseList: ListParser = (state, ends) => {
   const list: AndOrList[] = [];
   skipLineBreaks(state);
   while (!isListEnd(state, ends)) {
-    list.push(parseAndOr(state));
-    takeSeparator(state, ends);
+    const andOr = parseAndOr(state);
+    list.push(takeSeparator(state, ends) ? { ...andOr, isBackground: true } : andOr);
     skipLineBreaks(state);
   }
   return list;
@@ -228,9 +236,10 @@ function lineStart(state: ParserState, index: number): number {
 function parseLine(state: ParserState): AndOrList[] {
   const line: AndOrList[] = [];
   while (peek(state) !== undefined && operatorAt(state) !== LINE_BREAK) {
-    line.push(parseAndOr(state));
+    const andOr = parseAndOr(state);
     const operator = operatorAt(state);
-    if (operator === ";" || operator === "&") {
+    line.push(operator === BACKGROUND ? { ...andOr, isBackground: true } : andOr);
+    if (operator === ";" || operator === BACKGROUND) {
       next(state);
     } else if (peek(state) !== undefined && operator !== LINE_BREAK) {
       throw new ParseStop("syntax");

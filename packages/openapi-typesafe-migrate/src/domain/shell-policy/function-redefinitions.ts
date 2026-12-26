@@ -1,11 +1,12 @@
-import type { CommandScope } from "../shell-invocations/command-scopes.js";
+import { type CommandScope, parentOf, SCOPE_KINDS } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/invocation-finder.js";
 
 /**
  * The later definitions of a function that replace a body for the calls after them (round 25):
  * `gen() { npx openapi-typescript "$@"; }`, then `gen() { echo "$@"; }`, then `gen -it` runs
  * the echo, so the call passes nothing to the generator. Only a definition the script runs on
- * every path replaces the body: one at its top, not in a branch, a loop or another function. A
+ * every path replaces the body (`isOnEveryPath`, round 26: not after `&&` or `||`, not in a
+ * list that `&` ends). A
  * definition is seen by the commands of its body, so an empty body is not seen; it then
  * replaces nothing, which keeps the call's step. The starts of each name's definitions are read
  * once for a script, so a script of many definitions costs its length.
@@ -20,13 +21,23 @@ const STARTS = new WeakMap<readonly Invocation[], DefinitionStarts>();
 
 /** The scope of the function whose body holds a command, its innermost one. */
 function functionScopeOf(scope: CommandScope): FunctionScope | undefined {
-  for (let at: CommandScope | undefined = scope; at !== undefined; ) {
+  for (let at: CommandScope | undefined = scope; at !== undefined; at = parentOf(at)) {
     if (at.kind === "function") {
       return at;
     }
-    at = at.kind === "script" ? undefined : at.parent;
   }
   return undefined;
+}
+
+/**
+ * Whether a definition runs on every path of the script, so it replaces the body for the calls
+ * after it: one at the top that no `&&` or `||` guards. A branch or a loop may not run it; a
+ * subshell (`( … )`, a pipe stage, a list that `&` ends), a second shell and another function's
+ * body keep it to themselves or to their own calls.
+ */
+function isOnEveryPath(definition: FunctionScope): boolean {
+  const { isOwnShell, isOutOfOrder } = SCOPE_KINDS[definition.parent.kind];
+  return !isOwnShell && !isOutOfOrder && definition.isGuarded !== true;
 }
 
 /** The starts of the top definitions of each function of a script (above). */
@@ -38,7 +49,7 @@ function definitionStarts(invocations: readonly Invocation[]): DefinitionStarts 
   const byName = new Map<string, Set<number>>();
   for (const { scope } of invocations) {
     const owner = functionScopeOf(scope);
-    if (owner !== undefined && owner.parent.kind === "script") {
+    if (owner !== undefined && isOnEveryPath(owner)) {
       const starts = byName.get(owner.name) ?? new Set<number>();
       starts.add(owner.span.start);
       byName.set(owner.name, starts);

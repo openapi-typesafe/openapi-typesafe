@@ -50,6 +50,7 @@ import {
   addLoopVariable,
   functionReading,
   guardedReading,
+  listReading,
   listScope,
   type NestedCommand,
   NO_COMMAND,
@@ -264,14 +265,13 @@ function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void
 function visitList(found: Found, reading: Reading, list: CommandList): void {
   let current = reading;
   for (const andOr of list) {
+    const start = listReading(found, current, andOr);
     for (const [index, pipeline] of andOr.pipelines.entries()) {
-      // An empty pipeline (`time` alone) runs nothing to visit.
-      if (!hasCommands(pipeline)) {
-        continue;
+      // An empty pipeline (`time` alone) runs nothing; one after `&&` or `||` may run or not.
+      if (hasCommands(pipeline)) {
+        const guarded = index === 0 ? start : guardedReading(found, start, pipeline);
+        visitPipeline(found, guarded, pipeline);
       }
-      // A pipeline after `&&` or `||` may run or not.
-      const guarded = index === 0 ? current : guardedReading(found, current, pipeline);
-      visitPipeline(found, guarded, pipeline);
     }
     current = readingAfter(current, andOr);
   }

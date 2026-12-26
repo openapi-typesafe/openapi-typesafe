@@ -79,6 +79,19 @@ const redefinedFunction = (size: number) =>
     "ci/run.sh": `gen() { npx openapi-typescript a.yaml "$@"; }\n${numbered(size, (index) => `gen() { npx openapi-typescript ${index}.yaml "$@"; }\ngen -it\n`)}`,
   });
 
+/**
+ * A script of `size` guarded and background definitions of one function, each before a call:
+ * none replaces the body (round 26), so every call reaches the generator.
+ */
+const guardedRedefinitions = (size: number) =>
+  stepsOf({
+    "package.json": JSON.stringify({
+      devDependencies: { "openapi-typescript": "^7" },
+      scripts: { gen: "bash ci/run.sh" },
+    }),
+    "ci/run.sh": `gen() { npx openapi-typescript a.yaml "$@"; }\n${numbered(size, (index) => `false && gen() { echo ${index}; }\n{ gen() { echo ${index}; }; } &\nF=--enum &\ngen -it\n`)}`,
+  });
+
 export const ROUND25_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "Makefile header names through chained variables": { base: 250, run: makeHeaderChain },
   "Makefile rules frozen by a kept header value": { base: 125, run: makeFrozenRules },
@@ -88,4 +101,8 @@ export const ROUND25_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "TOML arrays of every string form": { base: 250, run: tomlForms },
   "aliases of an anchored command list": { base: 250, run: anchoredLists },
   "a function redefined before each call": { base: 125, run: redefinedFunction },
+  "guarded and background definitions before each call": {
+    base: 125,
+    run: guardedRedefinitions,
+  },
 };

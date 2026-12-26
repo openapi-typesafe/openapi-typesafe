@@ -1,5 +1,5 @@
 import { commandRoles } from "../command-roles.js";
-import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
+import { type CommandScope, parentOf, SCOPE_KINDS } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import { ownShellOf } from "./source-paths.js";
@@ -60,7 +60,7 @@ function callerShellFunction(scope: CommandScope): string | undefined {
     if (current.kind === "function") {
       return current.name;
     }
-    if (current.kind === "subshell" || current.kind === "shell") {
+    if (SCOPE_KINDS[current.kind].isOwnShell) {
       return undefined;
     }
   }
@@ -152,7 +152,7 @@ export function stateChangeOrder(invocations: readonly Invocation[]): StateChang
 /** Whether a command runs in a function body, a loop or a branch: not once, in text order. */
 export function isOutOfOrder(scope: CommandScope): boolean {
   for (let current: CommandScope | undefined = scope; current; current = parentOf(current)) {
-    if (current.kind === "function" || current.kind === "loop" || current.kind === "branch") {
+    if (SCOPE_KINDS[current.kind].isOutOfOrder) {
       return true;
     }
   }

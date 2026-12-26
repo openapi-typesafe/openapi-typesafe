@@ -1,4 +1,4 @@
-import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
+import { type CommandScope, parentOf, SCOPE_KINDS } from "../shell-invocations/command-scopes.js";
 import type { ResolvedEvent } from "./function-effects.js";
 import type { EffectNames } from "./prior-names.js";
 
@@ -15,7 +15,7 @@ function isInShell(scope: CommandScope, root: CommandScope): boolean {
     if (at === root) {
       return true;
     }
-    if (at.kind !== "branch" && at.kind !== "loop") {
+    if (!SCOPE_KINDS[at.kind].isPartOfOuter) {
       return false;
     }
   }

@@ -2325,6 +2325,20 @@ it, a silent mix where `t-guarded-set` is a step today. Instead:
   `{ f() {…}; } &` replace no body.
 - `shellOf`, `isInShell` and `frameOf` become exhaustive `switch`es over `CommandScope["kind"]`
   with `assertNever`, so a future kind breaks the build where it must be handled.
+
+*As built in stage (d) (2026-12-26).* The parser marks a list that `&` ends (`isBackground`,
+in `parseList` and `parseLine`), and `listReading` reads it in a `subshell` scope;
+`readingAfter` lets no `set -e` or `exec` redirection of it reach the lists after it. The
+function scope keeps `isGuarded` from the reading of its definition. The exhaustive match is
+one record, `SCOPE_KINDS` (command-scopes.ts), over every kind: `isOwnShell`, `isOutOfOrder`
+and `isPartOfOuter`. A record type over `CommandScope["kind"]` fails the build for a kind it
+does not list, as a `switch` with `assertNever` does, and keeps the answer in one place:
+`shellOf`, `isInShell`, `frameOf`, `callerShellFunction`, `isOutOfOrder`, `ownShellOf` and
+`isOnEveryPath` (function-redefinitions.ts, a definition replaces a body only where its scope
+is neither its own shell nor out of order, and no guard holds it) read it. Fixtures:
+redefinition-scopes.test.ts; growth: "guarded and background definitions before each call".
+`fr26-sourced-redef` and `fr26-call-in-func-redefined` keep their (false, not silent) steps:
+the call-graph reading above is not built in this stage.
 - `fr26-sourced-redef` and `fr26-call-in-func-redefined` (false steps) use the call graph of
   reach-call-frames.ts: a call inside a function body is read at each call of that body (the
   frame's calls), and a definition in a sourced file counts at the source command, so the later

@@ -1,4 +1,4 @@
-import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
+import { type CommandScope, parentOf, SCOPE_KINDS } from "../shell-invocations/command-scopes.js";
 import type { CallEvent, SourcedEvent, VariableEvent } from "./variable-events.js";
 
 /**
@@ -125,9 +125,7 @@ class FunctionEffects {
   private readonly byFunction = new Map<CommandScope | undefined, VariableEvent[]>();
   private readonly effects = new Map<CommandScope, FunctionEffect | typeof PENDING>();
   private readonly called = new Map<CommandScope, readonly CommandScope[]>();
-  private readonly frameOf = nearestScope(
-    (scope) => scope.kind !== "branch" && scope.kind !== "loop",
-  );
+  private readonly frameOf = nearestScope((scope) => !SCOPE_KINDS[scope.kind].isPartOfOuter);
   private readonly definitions: ReadonlyMap<string, readonly CommandScope[]>;
 
   constructor(
