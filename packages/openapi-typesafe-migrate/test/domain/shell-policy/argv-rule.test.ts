@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
+import { isSafeText } from "../../../src/domain/shell-policy/argv-roles.js";
 import { scriptFindings } from "../../../src/domain/shell-policy/script-findings.js";
 import { seededRandom } from "../../support/seeded-random.js";
 
 /**
  * The argv rule of ADR-048 (stage c), as a property over generated argv: every word after the
- * generator has a role (an option, known or not; the value of a known option; the spec; a plain
- * path), or the command keeps its name. Each generated argv is read twice: as it is, which the
+ * generator has a role (an option, known or not; the value of a known option; the spec; safe
+ * text), or the command keeps its name. Each generated argv is read twice: as it is, which the
  * rule renames, and with one word added that the rule gives no role, which it never renames.
  */
 
@@ -34,8 +35,15 @@ const OPTIONS: readonly (readonly string[])[] = [
   ["--redocly", "redocly.yaml"],
 ];
 
-/** Free words after the spec with a role: plain paths and URLs. */
-const PATHS = ["b.yaml", "./api/c.json", "src/types.ts", "https://example.com/api.json"];
+/** Free words after the spec with a role: safe text, such as paths, URLs and plain words. */
+const PATHS = [
+  "b.yaml",
+  "./api/c.json",
+  "src/types.ts",
+  "https://example.com/api.json",
+  "x",
+  "true",
+];
 
 /** Words that have no role after the spec: odd text, placeholders, open or many words. */
 const NO_ROLE = [
@@ -43,7 +51,6 @@ const NO_ROLE = [
   "@FLAGS@",
   "__FLAGS__",
   "{1}",
-  "x",
   `${DOLLAR}X`,
   `"${DOLLAR}X"`,
   `${DOLLAR}(cat flags)`,
@@ -110,8 +117,65 @@ describe("the argv rule", () => {
     expect(isRenamed([`"${DOLLAR}{args[@]}"`])).toBe(false);
   });
 
-  it("reads the word after an option the tables do not know as a free word", () => {
+  it("proves safe text after an unknown option or a boolean, and refuses a placeholder", () => {
     expect(isRenamed(["a.yaml", "--prettier-config", ".prettierrc"])).toBe(true);
-    expect(isRenamed(["a.yaml", "--prettier-config", "x"])).toBe(false);
+    expect(isRenamed(["a.yaml", "--path-params-as-type", "true"])).toBe(true);
+    expect(isRenamed(["a.yaml", "--export-type", "type"])).toBe(true);
+    expect(isRenamed(["a.yaml", "--path-params-as-type", "%F%"])).toBe(false);
+  });
+});
+
+/** The placeholders of the design review, which another tool fills before the shell runs. */
+const REVIEW_PLACEHOLDERS = [
+  "%F%",
+  "%FLAGS%",
+  "@FLAGS@",
+  "__FLAGS__",
+  "_F",
+  "F_",
+  "{% if immutable %}-it{% endif %}",
+  "{%if immutable%}-it{%endif%}",
+  `${DOLLAR}[variables.flags]`,
+  "{{ .Values.flag }}",
+  "{{.Values.flag}}",
+  `${DOLLAR}${DOLLAR}F`,
+  `${DOLLAR}{{ matrix.f }}`,
+  "<%= flags %>",
+  "#{flags}",
+  "{1}",
+];
+/** The marks that template tools put around a name, for generated placeholders. */
+const MARKS: readonly (readonly [string, string])[] = [
+  ["%", "%"],
+  ["@", "@"],
+  ["__", "__"],
+  ["{%", "%}"],
+  [`${DOLLAR}[`, "]"],
+  ["{{", "}}"],
+  [`${DOLLAR}(`, ")"],
+  ["<%=", "%>"],
+  ["#{", "}"],
+];
+const NAMES = ["F", "FLAGS", "flags", "x.yaml", "api/a.json"];
+
+describe("isSafeText", () => {
+  it("fits no placeholder of the design review", () => {
+    expect(REVIEW_PLACEHOLDERS.filter(isSafeText)).toEqual([]);
+  });
+
+  it("fits no generated placeholder: safe names in the marks of a template tool", () => {
+    const random = seededRandom(SEED);
+    const placeholders = Array.from({ length: RUNS }, () => {
+      const [open, close] = pick(random, MARKS);
+      return `${pick(random, PATHS)}${open}${pick(random, NAMES)}${close}`;
+    });
+
+    expect(placeholders.filter(isSafeText)).toEqual([]);
+  });
+
+  it("fits paths, URLs and plain words", () => {
+    expect(
+      ["true", "type", "my_api.yaml", "../a.yaml", "https://x.dev/a.json"].every(isSafeText),
+    ).toBe(true);
   });
 });

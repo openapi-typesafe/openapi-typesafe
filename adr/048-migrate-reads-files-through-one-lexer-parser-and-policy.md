@@ -2003,7 +2003,7 @@ silent inputs are its acceptance cases (below).
 **Target design, in short.**
 
 1. *An argv allow-list is the safety rule.* A word of the generator's argv is proven only as a
-   known option, the value of a known option, the spec, or a plain path or URL of safe
+   known option, the value of a known option, the spec, or a literal of safe
    characters; anything else is a step. No expansion syntax is named.
 2. *Word knowledge keeps its pieces.* A word is a list of pieces: text, a set of possible values
    (each split into fields as the shell splits it), or open. The one question asked of it is
@@ -2030,7 +2030,7 @@ one). Each word is read from left to right and gets one role:
 | known option | the word is in `GENERATOR_OPTIONS` (new table: every option of openapi-typescript 6 and 7, and the new spellings), or `--name=value` of one | `--enum`, `-t`, `--immutable` |
 | option value | the word after a value option of `GENERATOR_VALUE_OPTIONS` (package-names.ts:81), or the value of `--name=`; any word, as the third review decided | `-o $OUT`, `--output=$OUT`, `--output=$(pwd)/x.ts`, `--auth=$TOKEN`, `-h $FLAGS` |
 | spec | the first free word (below) | `a.yaml`, `"$f"`, `"$API_URL/openapi.json"`, `"specs/**/*.yaml"` |
-| plain path or URL | a free word that is not the spec, all literal, of the characters `A-Z a-z 0-9 . _ - / + , : ~`, holding a `/` or ending in a file extension, or an `http`/`https` URL of those characters | `out/`, `x.ts` |
+| safe text | a free word that is not the spec, all literal, of the characters `A-Z a-z 0-9 . _ - / + , : ~`, with `_` only between letters or digits (as built, stage c1: no `/` or extension needed) | `out/`, `x.ts`, `true`, `type` |
 | none | anything else | step |
 
 *The spec.* openapi-typescript 6 and 7 read one input. A literal free word is the spec when it is
@@ -2053,14 +2053,27 @@ option value, and the real corpus shows no such value where one is visible.
 *Decided: a word after an option the table does not know is a free word.* openapi-typesafe gives
 such an option no value: `withoutUnknownLongFlags` (openapi-typesafe/src/cli/written-flags.ts)
 drops an unknown long flag, and an unknown short letter is declared boolean, so the word after
-it is read as an input. A plain-text option that is not an old flag is harmless even when
-unknown (`--silent`, `--prettier-config .prettierrc` stay renamed: `.prettierrc` is a plain
-path). But `--path-params-as-type true` is a step: `true` is a free word of role none.
+it is read as an input. yargs-parser, which the old generator used, reads it the other way: a
+long option that is not declared boolean takes the next word that does not start with `-` as
+its value (yargs-parser 21.1.1, build/lib/yargs-parser.js:232-241). Either way the word is
+proven when it is safe text, so the rule needs no choice between them. A plain-text option
+that is not an old flag is harmless even when unknown (`--silent`, `--prettier-config
+.prettierrc`, `--path-params-as-type true` stay renamed), while `--path-params-as-type @F@`
+is a step.
+
+*Safe text, wherever it stands.* A literal free word is proven when it is safe text: every
+character is one of `A-Z a-z 0-9 . _ - / + , : ~`, and a `_` stands only between two letters
+or digits. Safe text cannot be an old flag (it starts with no `-`) and cannot be a placeholder
+that another tool fills: `%F%`, `@FLAGS@`, `__FLAGS__`, `{% … %}`, `$[…]`, `{{ … }}`, `<%= %>`
+and `#{…}` all need a mark outside the list (`isSafeText` in argv-roles.ts; the property test
+in argv-rule.test.ts checks the review's placeholders and generated ones). So `true`, `type`,
+`x`, paths and URLs are proven as a second free word, after an unknown option and after a
+boolean option alike.
 
 *Option arity follows yargs-parser.* `GENERATOR_OPTIONS` maps each option to `"value"` or
 `"boolean"`. A known boolean option takes a following `true` or `false` as its value
 (`--enum true`, `-t false`), as yargs-parser reads it; any other word after it is free
-(`--export-type type` is a step). A short value option glued to an open value (`-o$1`) and
+(`--export-type type` is safe text). A short value option glued to an open value (`-o$1`) and
 `--name=$X` of a value option are values. `--` is an option field, not the end of the
 options: `npm exec openapi-typescript -- a.yaml -o x.ts` passes `--` on, and where it reaches
 the generator the old generator got the same words.
@@ -2459,17 +2472,15 @@ of its word, so an old name there keeps its own decision and step. Deleted:
 `atomic-renames.ts`, `unknown-flag-words.ts`, `glued-flag-words.ts`, and the `open?` flags the
 pieces replace. The callers (`ClosedSet`, `UNKNOWN_CALLERS`, `decideGroups`) are stage (c2).
 
-Real corpus (696 projects) against stage (d): 0 failures, 0 gained renames, 6 lost renames.
-The first run lost 39; 33 of them were gaps of the option model, not of the rule: booleans
-that take `true`/`false` (`--enum true`) and `npm exec … --` (RedHat uhc-portal, 9). The 6
-left are the rule as decided: `"${args[@]}"` (Clawdi-AI/clawdi
-scripts/openapi-typescript.sh:48), `--path-params-as-type true` (Dumopolis/codogeneration
-src/scripts/openapi-typescript.sh:4), `--export-type type` (africledev/numberama
-package.json:12, mvpchops/trading-cards shared/api/spec/package.json:12) and
-`--path-params-as-hash-map false` (njydsz/ydsz-plane Makefile:171, web/package.json:22), each
-now an `old-name-in-command` step. In the acceptance table, `s-flags-only` stays renamed (the
-risk above), and `{1}` with no `-P`, a free `;`, `x`, `\q`, a private-use or emoji character,
-and an open word after the spec become steps.
+Real corpus (696 projects) against stage (d): 0 failures, 0 gained renames, 1 lost rename,
+`"${args[@]}"` (Clawdi-AI/clawdi scripts/openapi-typescript.sh:48), now an
+`old-name-in-command` step. The first run lost 39; 33 of them were gaps of the option model,
+not of the rule: booleans that take `true`/`false` (`--enum true`) and `npm exec … --`
+(RedHat uhc-portal, 9). Five more (`--path-params-as-type true`, `--export-type type` twice,
+`--path-params-as-hash-map false` twice) were lost while a free word after the spec had to be
+a path or URL; the safe-text rule above proves them. In the acceptance table, `s-flags-only`
+stays renamed (the risk above), and `{1}` with no `-P`, a free `;`, a private-use or emoji
+character, and an open word after the spec become steps.
 
 #### Acceptance cases
 

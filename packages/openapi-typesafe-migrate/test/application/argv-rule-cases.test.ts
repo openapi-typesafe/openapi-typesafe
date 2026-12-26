@@ -40,10 +40,8 @@ const STEP_CASES: readonly [string, Readonly<Record<string, string>>][] = [
   ["s-flags-before-spec", { "gen.sh": `${NPX} ${DOLLAR}FLAGS a.yaml -o x.ts\n` }],
   ["s-flags-before-spec-gha", { ".github/workflows/a.yml": workflow(`${NPX} $FLAGS a.yaml`) }],
   ["s-flags-before-spec-make", { Makefile: `gen:\n\t${NPX} $(FLAGS) a.yaml -o x.ts\n` }],
-  // `type` is no value of a boolean: the CLI gets it as a second schema (real corpus).
-  ["b-boolean-other-word", { "package.json": manifest(`${OLD_NAME} a.yaml --export-type type`) }],
-  // An unknown option takes no value, so `false` is a second schema (njydsz/ydsz-plane).
-  ["b-unknown-false", { "gen.sh": `${NPX} a.yaml --path-params-as-hash-map false\n` }],
+  // An unknown option's placeholder value is no safe text.
+  ["b-unknown-placeholder", { "gen.sh": `${NPX} a.yaml --path-params-as-type @F@\n` }],
   // make joins the sets of `ifdef` into one value (` -i  -x`); each word may meet the `t`.
   [
     "g-make-two",
@@ -113,6 +111,9 @@ const RENAMED_CASES: readonly [string, Readonly<Record<string, string>>][] = [
   // A boolean takes a next `true` or `false` as its value (real corpus, stage c).
   ["b-boolean-false", { "package.json": manifest(`${OLD_NAME} a.yaml --enum true -o x.ts`) }],
   ["b-boolean-short", { "gen.sh": `${NPX} a.yaml -t false --default-non-nullable false\n` }],
+  // Safe text is no old flag wherever it stands (africledev/numberama, njydsz/ydsz-plane).
+  ["b-boolean-other-word", { "package.json": manifest(`${OLD_NAME} a.yaml --export-type type`) }],
+  ["b-unknown-false", { "gen.sh": `${NPX} a.yaml --path-params-as-hash-map false\n` }],
   // `npm exec` takes the `--` as its own (RedHatInsights/uhc-portal).
   ["b-npm-exec-dashes", { Makefile: `gen:\n\tnpm exec ${OLD_NAME} -- a.yaml -o x.ts --enum\n` }],
   // The CLI reads the rest of a short option's word as its value.

@@ -15,7 +15,7 @@ import {
  * The argv rule of ADR-048 ("Fail closed"), an allow-list: each word after the generator gets
  * one role, read from left to right. An option, known or not (plain text that is no old flag
  * cannot give the new generator an old flag; the readers of flags rename or refuse old ones);
- * the value of an option that GENERATOR_OPTIONS says takes one; the spec; a plain path or URL;
+ * the value of an option that GENERATOR_OPTIONS says takes one; the spec; safe literal text;
  * or the caller's words (`"$@"`), which the readers of callers decide (shell-callers.ts). A word
  * with no role refuses the rename; no expansion syntax is named here. The word after an option
  * that GENERATOR_OPTIONS does not know is read as a free word: openapi-typesafe gives such an
@@ -62,20 +62,24 @@ const VALUE_SEPARATOR = "=";
 const MANY = 2;
 /** A short option as written: a `-` and one letter (`-o`). */
 const SHORT_OPTION_LENGTH = 2;
-/** A path of plain characters, which the shell and the generator read as text. */
-const PLAIN_PATH_RE = /^[A-Za-z0-9._\-/+,:~]+$/;
-const PATH_SEPARATOR = "/";
-/** A file extension at the end of a path: `x.ts`, `api.yaml`. */
-const EXTENSION_RE = /\.[A-Za-z0-9]+$/;
-/** An `http` or `https` URL of the same plain characters. */
-const PLAIN_URL_RE = /^https?:\/\/[A-Za-z0-9._\-/+,:~]+$/;
-/** The reason of a refused word the tool knows: text that is no plain path. */
+/**
+ * The safe characters, an allow-list: text of these is read as itself by the shell, by the
+ * generator, and by the template tools whose placeholders need other marks (`%F%`, `@F@`,
+ * `{% … %}`, `$[…]`). Paths, URLs, `true` and `type` are made of them.
+ */
+const SAFE_TEXT_RE = /^[A-Za-z0-9._\-/+,:~]+$/;
+/** A `_` not inside a name (`__FLAGS__`, `_F`): sed templates mark placeholders so. */
+const LOOSE_UNDERSCORE_RE = /(?:^|[^A-Za-z0-9])_|_(?:[^A-Za-z0-9]|$)/;
+/** The reason of a refused word the tool knows: text that is not safe. */
 const NO_ROLE: OpenReason = "parameter";
 
-/** Whether a free word is a plain path or URL, which no tool reads as anything else. */
-const isPlainPath = (text: string): boolean =>
-  PLAIN_URL_RE.test(text) ||
-  (PLAIN_PATH_RE.test(text) && (text.includes(PATH_SEPARATOR) || EXTENSION_RE.test(text)));
+/**
+ * Whether a free literal is safe text, which cannot be an old flag wherever it stands: a second
+ * free word, or the word after an option (yargs-parser gives an unknown option the next word
+ * as its value, and an unknown option of openapi-typesafe takes none).
+ */
+export const isSafeText = (text: string): boolean =>
+  SAFE_TEXT_RE.test(text) && !LOOSE_UNDERSCORE_RE.test(text);
 
 /** Whether a field is an option: it starts with a `-` and is more than one. */
 const isOptionField = (field: string): boolean =>
@@ -110,12 +114,12 @@ class ArgvReader {
     }
   }
 
-  /** The state after a free word: the spec, a plain path, or a refusal. */
+  /** The state after a free word: the spec, safe text, or a refusal. */
   free(state: RoleState, field: string, span: WordSpan): RoleState {
     if (state.openSpec !== undefined) {
       this.refuse(state.openSpec);
     }
-    if (state.freeWords > 0 && !isPlainPath(field)) {
+    if (state.freeWords > 0 && !isSafeText(field)) {
       this.refuse({ span, reason: NO_ROLE });
     }
     return {
