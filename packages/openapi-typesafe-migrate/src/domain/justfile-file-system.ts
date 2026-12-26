@@ -1,12 +1,18 @@
+import type { Finding, Locate } from "./argument-findings.js";
 import { PathTree } from "./shell-invocations/path-tree.js";
-import type { EmbeddedRead, FileSystems } from "./shell-policy/embedded-findings.js";
+import {
+  type EmbeddedRead,
+  embeddedFindings,
+  type FileSystems,
+} from "./shell-policy/embedded-findings.js";
+import { heldProgramBlocks, readShells } from "./shell-policy/held-program-blocks.js";
 import type { EmbeddedScript } from "./source/embedded-script.js";
 
 /** The one file system that the recipes of a justfile share. */
 const JUSTFILE_FILE_SYSTEM = "justfile";
 
 /** The file systems of a justfile: one, in which the recipes run in any order. */
-export const justfileSystems = (): FileSystems => ({
+const justfileSystems = (): FileSystems => ({
   paths: new PathTree(),
   copies: [],
   inAnyOrder: [JUSTFILE_FILE_SYSTEM],
@@ -21,3 +27,18 @@ export const justfileSystems = (): FileSystems => ({
  */
 export const recipeScriptReads = (scripts: readonly EmbeddedScript[]): EmbeddedRead[] =>
   scripts.map((script) => ({ script, fileSystem: JUSTFILE_FILE_SYSTEM }));
+
+/**
+ * The findings of the shell texts of a justfile, in its file system (above). The recipe reads,
+ * not the literals just gives a shell, are also read as any shell text for the values a line
+ * sets and the programs it runs (`export G=… && bash child.sh`, value-readers.ts, round 28).
+ */
+export function recipeFindings(
+  text: string,
+  reads: readonly EmbeddedRead[],
+  locate: Locate,
+): Finding[] {
+  const embedded = embeddedFindings(text, reads, locate, justfileSystems());
+  const recipes = reads.filter((read) => read.fileSystem === JUSTFILE_FILE_SYSTEM);
+  return heldProgramBlocks(embedded, text, locate, { shells: readShells(recipes) });
+}

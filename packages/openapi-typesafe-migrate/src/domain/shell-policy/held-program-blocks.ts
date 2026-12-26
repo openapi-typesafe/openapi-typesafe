@@ -1,6 +1,8 @@
 import type { Finding, Locate } from "../argument-findings.js";
 import { commandRoles } from "../command-roles.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
+import type { EmbeddedScript } from "../source/embedded-script.js";
+import { sourceOffset } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import { offsetsInSpan, spanCover } from "../source/span-cover.js";
 import { defaultValueHolder } from "./default-value-holder.js";
@@ -22,6 +24,13 @@ export type { PlacedShell } from "./value-readers.js";
  * that runs it as it is (round 20): the flags after `$GEN` are not renamed in any of them, and
  * the value's step names them.
  */
+
+/** The shells of embedded reads, each with the map of its offsets into the file. */
+export const readShells = (reads: readonly { readonly script: EmbeddedScript }[]): PlacedShell[] =>
+  reads.map(({ script }) => ({
+    text: script.text,
+    fileOffset: (offset: number) => sourceOffset(script.map, offset),
+  }));
 
 /** A program word that is one variable: `$GEN`, `${GEN}`, `"$GEN"`. */
 const VARIABLE_PROGRAM_RE = /^"?\$\{?([A-Za-z_]\w*)\}?"?$/;

@@ -26,10 +26,10 @@ import {
   shellScriptBodies,
 } from "./just-shebang-recipes.js";
 import { justVariableValues } from "./just-variable-values.js";
-import { justfileSystems, recipeScriptReads } from "./justfile-file-system.js";
+import { recipeFindings, recipeScriptReads } from "./justfile-file-system.js";
 import { keptInSpans } from "./linked-renames.js";
 import { otherProgramFindings } from "./other-programs.js";
-import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
+import type { EmbeddedRead } from "./shell-policy/embedded-findings.js";
 import type { EmbeddedScript } from "./source/embedded-script.js";
 import { sourceOffset } from "./source/source-map.js";
 import type { Span } from "./source/span.js";
@@ -265,7 +265,7 @@ export function migrateJustfile(
     ...{ assignments, headers, defaults, programs, variables, recipeVariables },
   });
   const all = [
-    ...embeddedFindings(text, reads, locate, justfileSystems()),
+    ...recipeFindings(text, reads, locate),
     ...otherProgramSteps(text, otherProgramRecipes(text, headers), locate),
   ];
   // A just call that sets old flags on its command line keeps the lines that paste a value.

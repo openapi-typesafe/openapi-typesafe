@@ -2155,6 +2155,16 @@ the same text arguments that the policy already reads as no command place (text-
 read as `printed`). A print that a pipe, a file, `printf -v` or a `$( )` word passes on is still
 a use.
 
+*Round 28: a justfile recipe line's own values.* A recipe line that sets a shell value for a
+program the tool does not read (`export G=openapi-typescript && bash child.sh`, `G=… bash
+child.sh`) renamed the value alone; the recipe shells now go through heldProgramBlocks and
+value-readers.ts as a .sh file and a package.json script do. A known limit: the same routing for
+a Makefile recipe line (ie-make-export) is not done. make pastes `$(VALUE)` texts into recipes and
+reads each in several variants, so a variant read gives `$$G` steps that the shell readers take
+as a reader with old flags and a pasted value is held twice (gnu-make-shared-pipelines
+s-var-first). It needs make's own value groups (make-value-readers.ts) to learn shell values,
+not a routing.
+
 #### Types and modules
 
 All new types are closed unions, matched with `assertNever` (domain/assert-never.ts).
