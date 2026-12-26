@@ -2148,6 +2148,13 @@ justfile defines (a module, an alias) still passes them, and overrides (`f=-it`)
 recipe as before. A line that copies the arguments into a variable (`args="$@"`) counts too in a
 recipe that runs the generator, since another line may paste that variable.
 
+*Round 28: a script that only prints an exported value does not read it.* value-uses.ts takes
+any whole word as a use, which holds a value whose only reader is `echo $G` (ev-docker-env-safe).
+In a shell script, a use that `echo` or `printf` prints to a stream or a prose file is no use:
+the same text arguments that the policy already reads as no command place (text-arguments.ts,
+read as `printed`). A print that a pipe, a file, `printf -v` or a `$( )` word passes on is still
+a use.
+
 #### Types and modules
 
 All new types are closed unions, matched with `assertNever` (domain/assert-never.ts).

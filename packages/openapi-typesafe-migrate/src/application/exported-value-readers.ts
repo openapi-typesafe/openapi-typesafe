@@ -11,6 +11,7 @@ import {
   baseName,
   extensionOf,
   isDockerfileName,
+  isShellScriptPath,
   JUSTFILE_NAMES,
   LOCK_FILES,
   YAML_EXTENSIONS,
@@ -78,7 +79,7 @@ async function projectExports(paths: readonly string[], files: ProjectFiles) {
 /** The first reader of a name among the texts of files other than its own, as `file:line`. */
 function firstReader(name: string, own: string, texts: ReadonlyMap<string, string>) {
   for (const [path, text] of texts) {
-    const at = path === own ? undefined : environmentUseIn(text, name);
+    const at = path === own ? undefined : environmentUseIn(text, name, isShellScriptPath(path));
     if (at !== undefined) {
       return { path, location: `${path}:${lineLocator(text)(at)}` };
     }

@@ -1,8 +1,9 @@
 import { commandRoles } from "../command-roles.js";
 import { lexShell } from "../shell-lexer/shell-lexer.js";
-import type { ShellWord } from "../shell-word-parts.js";
+import type { ShellCommand, ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { findInvocations } from "./invocation-finder.js";
+import { WRITERS } from "./producer-texts.js";
 import { isTextArgument, takesTextArguments } from "./safe-programs.js";
 
 /**
@@ -28,6 +29,8 @@ const ASSIGNMENT_TEXT_RE = /^[A-Za-z_]\w*=/;
  * streams, and prose files. Any other file may be loaded as an environment.
  */
 const TEXT_TARGET_RE = /GITHUB_STEP_SUMMARY|^\/dev\/(?:stdout|stderr|null)$|\.(?:md|txt|log)"?$/;
+/** `printf -v NAME`: printf sets a variable, which a later command may run. */
+const PRINTF_TO_VARIABLE = "-v";
 
 /**
  * Whether a redirection after `end`, before the command ends, writes its output into a file that
@@ -93,23 +96,57 @@ function operatorsOf(text: string): PlacedOperator[] {
   });
 }
 
-/** The spans of the text arguments of a shell text's own commands (above). */
-export function textArgumentSpans(text: string): Span[] {
+/** Whether the command at `program` only prints its arguments: `echo`, `printf` without `-v`. */
+const isPrinter = (words: ShellCommand, program: number): boolean =>
+  WRITERS.has(words[program]?.value ?? "") &&
+  !words.slice(program + 1).some(({ value }) => value === PRINTF_TO_VARIABLE);
+
+/** Whether a command lies inside a word of another command: a script of that word. */
+function isNestedCommand(
+  words: ShellCommand,
+  invocations: readonly { readonly words: ShellCommand }[],
+): boolean {
+  const start = words[0]?.start ?? 0;
+  return invocations.some(
+    (other) =>
+      other.words !== words && other.words.some((word) => word.start < start && start < word.end),
+  );
+}
+
+/**
+ * Which arguments count: `text`, the text arguments (above); `printed`, only what `echo` and
+ * `printf` print to a stream or a prose file, which no program reads (round 28).
+ */
+export type ArgumentReading = "text" | "printed";
+
+/**
+ * The spans of the text arguments of a shell text's own commands (above). Read as `printed`, a
+ * variable used there is read by no program: a value only it reads may be renamed.
+ */
+export function textArgumentSpans(text: string, reading: ArgumentReading = "text"): Span[] {
   let operators: PlacedOperator[] | undefined;
   const placed = () => {
     operators ??= operatorsOf(text);
     return operators;
   };
-  const isPiped = (words: readonly ShellWord[]) =>
-    PIPES.has(operatorAfter(placed(), (words.at(-1) as ShellWord).end) ?? "");
+  const isPassedOn = (words: readonly ShellWord[]) => {
+    const end = (words.at(-1) as ShellWord).end;
+    const isWritten = reading === "printed" && isWrittenToFile(placed(), end);
+    return isWritten || PIPES.has(operatorAfter(placed(), end) ?? "");
+  };
   const isWrittenValue = ({ value, end }: ShellWord) =>
     ASSIGNMENT_TEXT_RE.test(value) && isWrittenToFile(placed(), end);
-  return findInvocations(text).invocations.flatMap(({ script, words }) => {
+  const { invocations } = findInvocations(text);
+  const isTextProgram = reading === "printed" ? isPrinter : takesTextArguments;
+  // A printed command inside a word (`x=$(echo $G)`) gives its output to that word, a value.
+  const isInWord = (words: ShellCommand) =>
+    reading === "printed" && isNestedCommand(words, invocations);
+  return invocations.flatMap(({ script, words }) => {
     const program = commandRoles(words).program;
-    if (script.text !== text || program === undefined || !takesTextArguments(words, program)) {
+    if (script.text !== text || program === undefined || !isTextProgram(words, program)) {
       return [];
     }
-    return isPiped(words)
+    return isPassedOn(words) || isInWord(words)
       ? []
       : words
           .slice(program + 1)
