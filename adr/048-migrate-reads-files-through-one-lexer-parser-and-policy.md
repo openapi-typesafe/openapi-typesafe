@@ -2165,16 +2165,30 @@ as a reader with old flags and a pasted value is held twice (gnu-make-shared-pip
 s-var-first). It needs make's own value groups (make-value-readers.ts) to learn shell values,
 not a routing.
 
-*Round 28: known limits, not fixed in this round.* Each fails closed or gives one extra step:
+*Round 28: known limits, not fixed in this round.* Not all of them fail closed; each says what
+it does:
 
 - gr-two-callers-one-kept: of two callers of one script, one the tool edits (`npm run gen --
   --immutable-types`) and one it does not (a Jenkinsfile `npm run gen -- -it`). The script is
-  renamed and the second caller gets a step, so it passes an old flag until the step is done.
+  renamed and the second caller gets a step. This does not fail closed: until the step is done,
+  the renamed generator gets an old flag.
 - jc-export-var: a value that a just command line sets (`just f=-it gen`) and that reaches the
-  recipe through its environment (`export f := …`, `$f`), not through a `{{f}}` paste, is not
-  followed to the generator.
+  recipe through its environment (`export f := …`, `$f`), not through a `{{f}}` paste. The
+  caller gets its step, but the recipe line is renamed, as only a `{{ }}` paste keeps it: until
+  the step is done, the renamed generator gets the old flag.
 - A mid-line command with no option after the name (`see openapi-typescript a.yaml`) is read
-  as prose, so it gets the accounting's step only.
+  as prose and gets no step.
+- jr-via-script and jr-via-npm: `just types -it` where the recipe passes its arguments to a
+  script or an npm script (`bash gen.sh {{flags}}`, `npm run gen -- {{flags}}`) that runs the
+  generator. The recipe line runs neither the generator nor just, so the call gets no step and
+  the renamed generator gets `-it`. rc.16 gives no step here either.
+- ct2-yaml-run-caret: a `shell: cmd` step of a workflow whose `run` continues the generator's
+  command with `^`. The YAML reader reads the run as shell text, so the name renames and the
+  `-it` on the next line is left without a step. rc.16 does the same.
+- JerikH scripts/ci/lib.sh:161: a `bash -c '…openapi-typescript…'` script is an argument of a
+  shell function (`ci_run`), which passes it on through another (`"${@:2}"`, `shift`, `-C`) to
+  `"$@"`. Proving that it runs needs positional arguments followed through functions, which the
+  tool does not do, so it keeps the name with a step; rc.16 renamed it.
 - The CI labels in broscapstone and GazettEl get a step: a sed-everything script
   (scripts/init.sh) reads every file as text, so the label is not proven to be only a label.
 - A string in code that names a run path (`print("see bin/openapi-typescript …")`) and a
