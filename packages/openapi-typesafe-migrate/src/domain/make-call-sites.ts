@@ -92,6 +92,74 @@ export function definitionSpans(text: string, name: string): Span[] {
   return spans;
 }
 
+/** A name of a make variable as an assignment writes it; no operator character is in it. */
+export const VARIABLE_NAME_RE = /^[A-Za-z_][\w.-]*/;
+
+/** What a pass over a text knows of each variable: its spans, open continuations and blocks. */
+interface DefinitionPass {
+  readonly spans: Map<string, Span[]>;
+  readonly continued: Map<string, Span & { end: number }>;
+  readonly blocks: Map<string, number>;
+}
+
+/** The spans of `name` so far, which a pass adds to. */
+function spansOf(pass: DefinitionPass, name: string): Span[] {
+  const spans = pass.spans.get(name) ?? [];
+  pass.spans.set(name, spans);
+  return spans;
+}
+
+/** The names a line of a pass continues, opens a block of, or closes a block of (above). */
+function blockAndContinuedNames(pass: DefinitionPass, line: string, start: number): Set<string> {
+  const handled = new Set<string>();
+  const words = line.trim().split(BLANKS_RE);
+  for (const [name, span] of pass.continued) {
+    span.end = start + line.length;
+    handled.add(name);
+    if (!line.endsWith(CONTINUATION)) {
+      pass.continued.delete(name);
+    }
+  }
+  const defined = words[1];
+  if (words[0] === DEFINE && defined !== undefined && !handled.has(defined)) {
+    pass.blocks.set(defined, pass.blocks.get(defined) ?? start);
+    handled.add(defined);
+  } else if (words[0] === END_DEFINE) {
+    for (const [name, block] of pass.blocks) {
+      spansOf(pass, name).push({ start: block, end: start + line.length });
+      handled.add(name);
+    }
+    pass.blocks.clear();
+  }
+  return handled;
+}
+
+/**
+ * The spans of every variable a text sets, by its name, in one pass: for each name the same as
+ * `definitionSpans` gives, as long as the name is a `VARIABLE_NAME_RE`, the only names a line
+ * assigns (a longer name would end in a name character, and no operator starts with one).
+ */
+export function allDefinitionSpans(text: string): ReadonlyMap<string, readonly Span[]> {
+  const pass: DefinitionPass = { spans: new Map(), continued: new Map(), blocks: new Map() };
+  let start = 0;
+  for (const line of text.split("\n")) {
+    const handled = blockAndContinuedNames(pass, line, start);
+    const words = line.trimStart().split(BLANKS_RE);
+    const rest = words.slice(ASSIGNMENT_PREFIXES.has(words[0] ?? "") ? 1 : 0).join(" ");
+    const name = VARIABLE_NAME_RE.exec(rest)?.[0];
+    const isFree = name !== undefined && !handled.has(name) && !pass.blocks.has(name);
+    if (isFree && !line.startsWith(RECIPE_PREFIX) && assigns(line, name)) {
+      const span = { start, end: start + line.length };
+      spansOf(pass, name).push(span);
+      if (line.endsWith(CONTINUATION)) {
+        pass.continued.set(name, span);
+      }
+    }
+    start += line.length + 1;
+  }
+  return pass.spans;
+}
+
 /** A `$(call …)` that passes old flags: where it starts, the flags, and its variable's lines. */
 export interface FlaggedCall {
   readonly start: number;

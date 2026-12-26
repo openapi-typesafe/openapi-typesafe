@@ -7,6 +7,7 @@ import { WRITERS } from "../shell-invocations/producer-texts.js";
 import { isSafeProgram } from "../shell-invocations/safe-programs.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
+import { offsetsInSpan } from "../source/span-cover.js";
 import type { CallerFlags } from "../variable-flag-steps.js";
 import { expansionHolder } from "./default-value-holder.js";
 
@@ -124,7 +125,7 @@ const isGeneratorFinding = ({ change, manualStep }: Finding): boolean =>
 /** Whether a command runs a program that may read its environment where the tool cannot see. */
 export function isEnvironmentReader(
   command: { readonly words: ShellCommand; readonly span: Span },
-  generators: readonly number[],
+  hasGenerator: (span: Span) => boolean,
 ): boolean {
   const { words, span } = command;
   const at = commandRoles(words).program;
@@ -132,7 +133,7 @@ export function isEnvironmentReader(
   if (at === undefined || program === undefined || STEP_VARIABLE_RE.test(program.raw)) {
     return false;
   }
-  const isGenerator = generators.some((offset) => span.start <= offset && offset <= span.end);
+  const isGenerator = hasGenerator(span);
   return !(SHELL_BUILTINS.has(program.value) || isSafeProgram(words, at) || isGenerator);
 }
 
@@ -219,9 +220,11 @@ function writtenNames(command: PlacedCommand, held: ReadonlyMap<number, string>)
 
 /** The open readers of the file's values: the first program that may read each exported name. */
 function openReaders(file: ValueFile, commands: readonly PlacedCommand[]) {
-  const generators = file.findings
-    .filter((finding) => isGeneratorFinding(finding) && file.holderOf(finding) === undefined)
-    .map(({ offset }) => offset);
+  const hasGenerator = offsetsInSpan(
+    file.findings
+      .filter((finding) => isGeneratorFinding(finding) && file.holderOf(finding) === undefined)
+      .map(({ offset }) => offset),
+  );
   const held = new Map<number, string>();
   for (const finding of file.findings) {
     const name = file.holderOf(finding);
@@ -235,7 +238,7 @@ function openReaders(file: ValueFile, commands: readonly PlacedCommand[]) {
   for (const command of commands) {
     const state = states.get(command.shell) ?? { isAll: false, names: new Set<string>() };
     states.set(command.shell, state);
-    if (isEnvironmentReader(command, generators)) {
+    if (isEnvironmentReader(command, hasGenerator)) {
       const names = [...state.names, ...written, ...namesForProgram(command.words)];
       const at = { location: file.locate(command.span.start), offset: command.span.start };
       readers.push(

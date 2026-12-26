@@ -1,4 +1,10 @@
-import { definitionSpans, type FlaggedCall, flaggedCalls } from "./make-call-sites.js";
+import {
+  allDefinitionSpans,
+  definitionSpans,
+  type FlaggedCall,
+  flaggedCalls,
+  VARIABLE_NAME_RE,
+} from "./make-call-sites.js";
 import { exportedNames, type PlacedLine, placedLines } from "./make-text-lines.js";
 import type { Span } from "./source/span.js";
 import { lastAtMost } from "./source/span-cover.js";
@@ -35,10 +41,16 @@ export function makeTextIndex(text: string): MakeTextIndex {
   const starts = lines.map(({ start }) => start);
   let exported: ReadonlySet<string> | "all" | undefined;
   let calls: readonly FlaggedCall[] | undefined;
-  const definitions = new Map<string, readonly Span[]>();
+  let all: ReadonlyMap<string, readonly Span[]> | undefined;
+  const others = new Map<string, readonly Span[]>();
+  // A name that is no plain variable name (a computed `$(call $(F),…)`) is looked up alone.
   const definitionsOf = (name: string): readonly Span[] => {
-    const known = definitions.get(name) ?? definitionSpans(text, name);
-    definitions.set(name, known);
+    if (VARIABLE_NAME_RE.exec(name)?.[0] === name) {
+      all ??= allDefinitionSpans(text);
+      return all.get(name) ?? [];
+    }
+    const known = others.get(name) ?? definitionSpans(text, name);
+    others.set(name, known);
     return known;
   };
   return {

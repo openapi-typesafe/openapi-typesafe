@@ -6,6 +6,7 @@ import { assignedName, type PlacedLine } from "./make-text-lines.js";
 import type { ManualStep } from "./migration-findings.js";
 import { isEnvironmentReader, runCommands } from "./shell-policy/value-readers.js";
 import type { Span } from "./source/span.js";
+import { lastAtMost, offsetsInSpan, spanCover } from "./source/span-cover.js";
 
 /**
  * The readers of a make variable whose value names the generator (ADR-048, stage e), as
@@ -73,7 +74,7 @@ function headOf(lines: readonly PlacedLine[], index: number): number {
 }
 
 /** The first recipe command that may read its environment where the tool cannot see. */
-function firstOpenReader(lines: readonly PlacedLine[], generators: readonly number[]) {
+function firstOpenReader(lines: readonly PlacedLine[], hasGenerator: (span: Span) => boolean) {
   for (const line of lines.filter(({ text }) => text.startsWith(RECIPE_PREFIX))) {
     const body = line.text.slice(RECIPE_PREFIX.length);
     const skipped = RECIPE_FLAGS_RE.exec(body)?.[0].length ?? 0;
@@ -83,7 +84,7 @@ function firstOpenReader(lines: readonly PlacedLine[], generators: readonly numb
     const isReader = runCommands(shellText).some((words) => {
       const span = { start: from + (words[0]?.start ?? 0), end: from + (words.at(-1)?.end ?? 0) };
       const isSubMake = SUB_MAKES.has(words[0]?.raw.split("/").at(-1) ?? "");
-      return !isSubMake && isEnvironmentReader({ words, span }, generators);
+      return !isSubMake && isEnvironmentReader({ words, span }, hasGenerator);
     });
     if (isReader) {
       return line.start;
@@ -118,14 +119,15 @@ function holdsOf(findings: readonly Finding[], file: CallRead) {
     }
   }
   const exported = file.index.exported();
-  const inValues = [...values.values()].flat();
+  // A span's end is the end of its line, which no finding of the span is at.
+  const isInValue = spanCover(
+    [...values.values()].flat().map(({ start, end }) => ({ start, end: end - 1 })),
+  );
   // Any rename or step outside the values is at a command the policy read where it is written.
   const generators = findings.flatMap(({ change, manualStep, offset }) =>
-    (change ?? manualStep) !== undefined && !inValues.some((span) => isIn(offset, span))
-      ? [offset]
-      : [],
+    (change ?? manualStep) !== undefined && !isInValue(offset) ? [offset] : [],
   );
-  const at = firstOpenReader(lines, generators);
+  const at = firstOpenReader(lines, offsetsInSpan(generators));
   for (const name of values.keys()) {
     const isExported = exported === "all" || exported.has(name);
     if (isExported && at !== undefined && !holds.has(name)) {
@@ -145,18 +147,63 @@ const firstRenameIn = (findings: readonly Finding[], spans: readonly Span[]) =>
   )?.offset;
 
 /**
+ * The held value whose lines hold an offset, by binary search over their starts: the one that
+ * starts last before it, so a value set inside another's `define` block is its own.
+ */
+function heldValueAt(values: ReadonlyMap<string, readonly Span[]>, held: ReadonlySet<string>) {
+  const entries = [...values]
+    .filter(([name]) => held.has(name))
+    .flatMap(([name, spans]) => spans.map((span) => ({ ...span, name })))
+    .sort((left, right) => left.start - right.start);
+  const starts = entries.map(({ start }) => start);
+  return (offset: number): string | undefined => {
+    const entry = entries[lastAtMost(starts, offset)];
+    return entry !== undefined && isIn(offset, entry) ? entry.name : undefined;
+  };
+}
+
+/** The findings of a read sorted by the held value they are in, and those in none. */
+function findingsByValue(
+  findings: readonly Finding[],
+  valueAt: (offset: number) => string | undefined,
+) {
+  const outside: Finding[] = [];
+  const byValue = new Map<string, Finding[]>();
+  for (const finding of findings) {
+    const name = valueAt(finding.offset);
+    const group = name === undefined ? outside : (byValue.get(name) ?? []);
+    group.push(finding);
+    if (name !== undefined) {
+      byValue.set(name, group);
+    }
+  }
+  return { outside, byValue };
+}
+
+/**
  * The findings of a Makefile read with each make value that a reader refuses kept (above): the
- * value's step names the reader, and the reader's step names the value.
+ * value's step names the reader, and the reader's step names the value. Each finding is sorted
+ * to its value once, so a Makefile of many held values stays linear (round 29).
  */
 export function makeValueGroups(findings: readonly Finding[], file: CallRead): Finding[] {
   const { values, holds } = holdsOf(findings, file);
-  let decided: Finding[] = [...findings];
+  if (holds.size === 0) {
+    return [...findings];
+  }
+  const { outside, byValue } = findingsByValue(
+    findings,
+    heldValueAt(values, new Set(holds.keys())),
+  );
+  const keptAts = new Map<Finding, string>();
+  const groups: Finding[] = [];
   for (const [name, { reason, reader, at }] of holds) {
     const spans = values.get(name) ?? [];
-    const keptAt = file.locate(firstRenameIn(decided, spans) ?? spans[0]?.start ?? 0);
-    decided = keptInSpans(decided, { text: file.text, spans: [...spans] }, reason).map((finding) =>
-      finding === reader ? withValueKeptAt(finding, keptAt) : finding,
-    );
+    const own = byValue.get(name) ?? [];
+    const keptAt = file.locate(firstRenameIn(own, spans) ?? spans[0]?.start ?? 0);
+    groups.push(...keptInSpans(own, { text: file.text, spans }, reason));
+    if (reader !== undefined) {
+      keptAts.set(reader, keptAt);
+    }
     if (at !== undefined && file.isHere(at)) {
       const manualStep = {
         kind: "value-reader",
@@ -164,10 +211,13 @@ export function makeValueGroups(findings: readonly Finding[], file: CallRead): F
         variable: name,
         keptAt,
       };
-      decided.push({ offset: at, manualStep: manualStep as ManualStep });
+      groups.push({ offset: at, manualStep: manualStep as ManualStep });
     }
   }
-  return decided;
+  return [...outside, ...groups].map((finding) => {
+    const keptAt = keptAts.get(finding);
+    return keptAt === undefined ? finding : withValueKeptAt(finding, keptAt);
+  });
 }
 
 /** A reader step that keeps old flags, naming where the value it runs was kept. */

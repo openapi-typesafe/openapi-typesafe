@@ -2224,6 +2224,13 @@ of the text. Now the commands are sorted into their bodies once, a test counts t
 words by binary search, and each body is grouped once in each direction, by its first keeper,
 whose test or run the steps name. A growth case of many tests before runs guards it.
 
+The value groups of a Makefile (round 27) were square in the number of held values as well:
+each value's lines were found by a scan of the whole text, and each hold kept its findings by a
+pass over all findings of the read. Now the lines that set every variable are found in one pass
+(make-call-sites.ts `allDefinitionSpans`, checked against the pass of one variable), each
+finding is sorted to its held value once, and a generator offset in a command or a value is
+answered by binary search (`offsetsInSpan`, `spanCover`) in the make and the shell readers.
+
 *Round 28: known limits, not fixed in this round.* Not all of them fail closed; each says what
 it does:
 
