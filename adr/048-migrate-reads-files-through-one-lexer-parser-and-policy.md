@@ -2181,6 +2181,11 @@ words of a command (other-word-findings.ts) are decided as before. On the real c
 renamed 8 guards that had a step and added one step (a test of `/opt/academy/bin/…`, which
 rc.16 also gave).
 
+*Round 29: `type`, `which` and `hash` are lookups like `command -v`.* `command` was a launcher
+(command-launchers.ts), so `command -v openapi-typescript` renamed with the install and the run
+it guards. `type`, `which` and `hash` (with `-p <file>` as an option with a value) are launchers
+now too, so they rename the same way. On the real corpus this changed nothing.
+
 *Round 28: known limits, not fixed in this round.* Not all of them fail closed; each says what
 it does:
 

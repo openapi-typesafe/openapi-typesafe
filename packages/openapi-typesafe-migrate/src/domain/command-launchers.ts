@@ -135,6 +135,11 @@ export const LAUNCHERS: readonly Launcher[] = [
   launcher(["exec"], NONE, new Set(["-a"])),
   launcher(["command"]),
   launcher(["builtin"]),
+  // `type`, `which` and `hash` look a program up as `command -v` does, so its name is renamed
+  // with the runs it guards (round 29); `hash -p <file> <name>` gives the name a file.
+  launcher(["type"]),
+  launcher(["which"]),
+  launcher(["hash"], NONE, new Set(["-p"])),
   launcher(["time"]),
   launcher(["nice"], NONE, new Set(["-n", "--adjustment"])),
   withOperands(["timeout"], 1, new Set(["-s", "--signal", "-k", "--kill-after"])),
