@@ -29,7 +29,7 @@ import type {
   Command,
   CommandList,
   FunctionDefinition,
-  Pipeline,
+  ListedPipeline,
   ShellScript,
   Unread,
 } from "./shell-ast.js";
@@ -132,7 +132,7 @@ const isPipelineEnd = (state: ParserState): boolean =>
   peek(state) === undefined || LIST_SEPARATORS.has(operatorAt(state) ?? "");
 
 /** `[time [-p]] [!] command [| command]...`; a lone `!` or `time` is an empty pipeline. */
-function parsePipeline(state: ParserState): Pipeline {
+function parsePipeline(state: ParserState): ListedPipeline {
   if (skipTime(state) && isPipelineEnd(state)) {
     return { commands: [] };
   }
@@ -140,10 +140,10 @@ function parsePipeline(state: ParserState): Pipeline {
   if (isNegated) {
     next(state);
     if (isPipelineEnd(state)) {
-      return { commands: [] };
+      return { commands: [], isNegated };
     }
   }
-  const commands = [parseCommand(state)];
+  const commands: [Command, ...Command[]] = [parseCommand(state)];
   const errorPipes: boolean[] = [];
   while (PIPES.has(operatorAt(state) ?? "")) {
     errorPipes.push(operatorAt(state) === ERROR_PIPE);

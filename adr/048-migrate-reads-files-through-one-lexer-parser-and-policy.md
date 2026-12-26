@@ -2409,6 +2409,37 @@ An allow-list of file kinds for the accounting (the same deny-list turned around
 unread file a step, or every package script with no visible caller (a flood that hides the real
 steps).
 
+#### Regression: the empty pipeline (real corpus, 2026-12-25)
+
+*What broke.* 61331af2 threw "Cannot destructure property 'command' of 'piped'" on 243 of the
+696 real projects (35 %), and the throw ended the whole run, so those projects got no report at
+all. rc.16 did not throw there.
+
+*Code cause.* The parser reads a lone `time`, `time -p` or `!` before a list operator or the
+end as a pipeline with no command. `Pipeline.commands` was `readonly Command[]`, so nothing in
+the type said it could be empty, and the readers of written text in a pipeline took a command by
+index behind a cast (`commands[at] as PipedCommand` in written-texts.ts). For an empty pipeline
+that index was -1 and the cast hid the `undefined` from the compiler. `sharedPipelines` had the
+same hole: it put the span of an empty pipeline at offset 0.
+
+*Fix.* The type now carries the case. `Pipeline.commands` is a non-empty tuple
+(`PipelineCommands`), and an and-or list holds a `ListedPipeline`: a `Pipeline` or an
+`EmptyPipeline` (`commands: readonly []`). A reader that wants commands must narrow with
+`hasCommands` first, and the compiler rejects any reader that does not. The finder skips an
+empty pipeline (it runs nothing). The list of piped commands the written-text readers get is
+non-empty too (`PipedCommands`), so `reaching` takes its producer without a cast. A text with an
+empty pipeline among its shared pipelines is not shared: the empty pipeline has no span.
+
+*Test gap.* The grammar fuzz and the round cases always put a command after `time` and `!`. No
+case had a text made only of keywords and operators, and the corpus gate ran only on our own
+cases.
+
+*Class guard.* test/application/keyword-texts.test.ts parses every pair of about fifty short
+keyword and operator texts (`!`, `time`, `time -p`, `coproc`, `{`, `;;`, `&&`, `if`, …), and runs
+each text through every reader of shell text: alone, before and after a generator command, in a
+substitution, and after a pipe. A throw fails it. The test fails on 61331af2 in all nine readers.
+Every later commit also gates on "0 thrown on corpora/real/".
+
 ### Build or reuse
 
 Both parsers are written in the package (about 1,200 to 1,600 lines for the shell, about 1,500

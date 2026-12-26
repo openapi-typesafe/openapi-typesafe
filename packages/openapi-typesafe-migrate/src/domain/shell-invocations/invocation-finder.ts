@@ -8,6 +8,8 @@ import {
   compoundLists,
   compoundWords,
   type FunctionDefinition,
+  hasCommands,
+  mapPipeline,
   type Pipeline,
   type Redirect,
   type SimpleCommand,
@@ -233,9 +235,8 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
 
 /** Visits the commands of a pipeline, and the here-documents they run as scripts. */
 function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void {
-  const commands: PipedCommand[] = [];
   const { tables, inputs } = pipelineTables(found, reading, pipeline);
-  for (const [index, command] of pipeline.commands.entries()) {
+  const commands = mapPipeline<PipedCommand>(pipeline.commands, (command, index, previous) => {
     const isPiped = index < pipeline.commands.length - 1 || hasRedirects(command);
     const { out: output, err: errors } = tables[index] as Descriptors;
     const piped = isPiped ? { ...reading, isPiped, output, errors } : reading;
@@ -247,11 +248,11 @@ function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void
     const current = { command, words: visitCommand(found, inner, command) };
     readAll(found, reading, heredocExpansions(reading.script, command));
     const runner = nestedCommand(current.words ?? []);
-    for (const nested of heredocScripts(reading.script, current, commands.at(-1))) {
+    for (const nested of heredocScripts(reading.script, current, previous)) {
       readNested(found, reading, nested, runner);
     }
-    commands.push(current);
-  }
+    return current;
+  });
   const written = pipelineWritten(reading.script, commands, found.isXpgEcho);
   found.outputs.push(...written.outputs);
   found.written.push(...written.written);
@@ -264,6 +265,10 @@ function visitList(found: Found, reading: Reading, list: CommandList): void {
   let current = reading;
   for (const andOr of list) {
     for (const [index, pipeline] of andOr.pipelines.entries()) {
+      // An empty pipeline (`time` alone) runs nothing to visit.
+      if (!hasCommands(pipeline)) {
+        continue;
+      }
       // A pipeline after `&&` or `||` may run or not.
       const guarded = index === 0 ? current : guardedReading(found, current, pipeline);
       visitPipeline(found, guarded, pipeline);

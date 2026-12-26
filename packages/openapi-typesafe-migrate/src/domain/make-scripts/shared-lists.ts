@@ -2,7 +2,13 @@ import { readerEffects } from "../shell-invocations/script-effects.js";
 import { lexShell } from "../shell-lexer/shell-lexer.js";
 import type { LexedWord } from "../shell-lexer/word-parts.js";
 import { commandEffects, plainValue } from "../shell-parser/command-effects.js";
-import type { Command, CommandList, Pipeline, SimpleCommand } from "../shell-parser/shell-ast.js";
+import {
+  type Command,
+  type CommandList,
+  hasCommands,
+  type Pipeline,
+  type SimpleCommand,
+} from "../shell-parser/shell-ast.js";
 import { parseShell } from "../shell-parser/shell-parser.js";
 import { shellScript } from "../shell-scripts.js";
 import type { Span } from "../source/span.js";
@@ -43,9 +49,9 @@ export interface UseStub {
 
 /** The span of a pipeline, from its first command to the end of its last. */
 function pipelineSpan(pipeline: Pipeline): Span {
-  const first = pipeline.commands[0];
-  const last = pipeline.commands.at(-1);
-  return { start: first?.span.start ?? 0, end: last?.span.end ?? 0 };
+  const [first] = pipeline.commands;
+  const last = pipeline.commands.at(-1) ?? first;
+  return { start: first.span.start, end: last.span.end };
 }
 
 const commandsOf = (pipelines: readonly Pipeline[]): Command[] =>
@@ -75,7 +81,9 @@ const holesIn = (holes: readonly Span[], span: Span): Span[] =>
  */
 export function sharedPipelines(text: string, holes: readonly Span[]): SharedPipelines | undefined {
   const list = parsedText(text, holes);
-  const pipelines = list?.flatMap((andOr) => [...andOr.pipelines]) ?? [];
+  const listed = list?.flatMap((andOr) => [...andOr.pipelines]) ?? [];
+  // An empty pipeline (`time` alone) has no span to bound the shared text by.
+  const pipelines = listed.every(hasCommands) ? listed : [];
   if (
     pipelines.length < MIN_SHARED_PIPELINES ||
     commandEffects(text, commandsOf(pipelines)).isReshaping
@@ -133,14 +141,15 @@ function stubPlaces(text: string, holes: readonly Span[]): Pipeline[] | undefine
   if (list === undefined) {
     return undefined;
   }
-  const pipelines = list.flatMap((andOr) => [...andOr.pipelines]);
+  // An empty pipeline (`time` alone) is no stub and runs no line.
+  const pipelines = list.flatMap((andOr) => andOr.pipelines.filter(hasCommands));
   const nested = pipelines.flatMap((pipeline) => {
     const [command, ...more] = pipeline.commands;
     const isAlone = command?.kind === "simple" && more.length === 0;
     const body =
       isAlone && command.redirects.length === 0 ? shellLineBody(text, command) : undefined;
     const inner = body === undefined ? undefined : parsedText(text, holes, body);
-    return inner?.flatMap((andOr) => [...andOr.pipelines]) ?? [];
+    return inner?.flatMap((andOr) => andOr.pipelines.filter(hasCommands)) ?? [];
   });
   const all = [...pipelines, ...nested];
   return commandEffects(text, commandsOf(all)).isReshaping ? undefined : all;

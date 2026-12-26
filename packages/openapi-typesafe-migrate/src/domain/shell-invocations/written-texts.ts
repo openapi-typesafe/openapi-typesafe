@@ -6,6 +6,7 @@ import {
   heredocScript,
   heredocsOf,
   type PipedCommand,
+  type PipedCommands,
   readsOwnInput,
   writesInput,
 } from "./heredoc-script-texts.js";
@@ -154,7 +155,7 @@ export function consumerOf(piped: PipedCommand | undefined): ConsumerKind {
  */
 function reaching(
   script: ScriptText,
-  commands: readonly PipedCommand[],
+  commands: PipedCommands,
   index: number,
   isXpgEcho: boolean,
 ): Written[] {
@@ -168,7 +169,8 @@ function reaching(
     isFiltered ||= kind === "filter";
     at -= 1;
   }
-  const producer = commands[at] as PipedCommand;
+  // `at` stays in the pipeline: the walk above stops at its first command at the latest.
+  const producer = commands[at] ?? commands[0];
   if (
     consumerOf(producer) === "pass" &&
     producer.words !== undefined &&
@@ -179,7 +181,7 @@ function reaching(
   if (!isFiltered) {
     return writtenBy(script, producer, isXpgEcho);
   }
-  const end = (commands[index] as PipedCommand).command.span.end;
+  const end = (commands[index] ?? producer).command.span.end;
   return [{ kind: "unread", text: textSpan(script, { start: producer.command.span.start, end }) }];
 }
 
@@ -190,7 +192,7 @@ function reaching(
  */
 export function pipelineWritten(
   script: ScriptText,
-  commands: readonly PipedCommand[],
+  commands: PipedCommands,
   isXpgEcho: boolean,
 ): { readonly outputs: CommandOutput[]; readonly written: Written[] } {
   const written = commands.flatMap((current, index) => {
@@ -201,8 +203,8 @@ export function pipelineWritten(
     const piped = isRead ? reaching(script, commands, index - 1, isXpgEcho) : [];
     return [...variableWritten(script, current), ...piped];
   });
-  const last = commands.at(-1);
-  const body = { start: commands[0]?.command.span.start ?? 0, end: last?.command.span.end ?? 0 };
+  const last = commands.at(-1) ?? commands[0];
+  const body = { start: commands[0].command.span.start, end: last.command.span.end };
   const outputs = reaching(script, commands, commands.length - 1, isXpgEcho).map((text) => ({
     script,
     body,

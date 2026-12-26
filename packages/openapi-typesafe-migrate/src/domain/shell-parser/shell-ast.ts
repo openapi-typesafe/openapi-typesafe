@@ -125,18 +125,54 @@ export type Command =
   | CoprocCommand
   | Unread;
 
+/** The commands of a pipeline that holds any: at least one. */
+export type PipelineCommands = readonly [Command, ...Command[]];
+
 /** `[!] command [| command]...`. */
 export interface Pipeline {
-  readonly commands: readonly Command[];
+  readonly commands: PipelineCommands;
   /** Whether each command is joined to the next by `|&`, which pipes its error too. */
   readonly errorPipes?: readonly boolean[];
   /** Whether `!` inverts its status, so a failing command in it does not end a `set -e` shell. */
   readonly isNegated?: boolean;
 }
 
+/**
+ * A lone `time`, `time -p` or `!` before a list operator or the end: a pipeline with no command,
+ * which runs nothing. It is a kind of its own so that no reader of a pipeline's commands meets
+ * an empty list it did not expect (an empty pipeline crashed the readers of written text).
+ */
+export interface EmptyPipeline {
+  readonly commands: readonly [];
+  readonly isNegated?: boolean;
+}
+
+/** A pipeline of an and-or list: with commands, or empty (above). */
+export type ListedPipeline = Pipeline | EmptyPipeline;
+
+/** Whether a pipeline of a list holds commands (`time` alone holds none). */
+export const hasCommands = (pipeline: ListedPipeline): pipeline is Pipeline =>
+  pipeline.commands.length > 0;
+
+/**
+ * Maps the commands of a pipeline in order, each with the result for the command before it; the
+ * result has a value for every command, so it is never empty either.
+ */
+export function mapPipeline<T>(
+  commands: PipelineCommands,
+  visit: (command: Command, index: number, previous: T | undefined) => T,
+): [T, ...T[]] {
+  const [first, ...rest] = commands;
+  const mapped: [T, ...T[]] = [visit(first, 0, undefined)];
+  for (const [index, command] of rest.entries()) {
+    mapped.push(visit(command, index + 1, mapped.at(-1)));
+  }
+  return mapped;
+}
+
 /** Pipelines joined by `&&` and `||`. */
 export interface AndOrList {
-  readonly pipelines: readonly Pipeline[];
+  readonly pipelines: readonly ListedPipeline[];
 }
 
 /** And-or lists separated by `;`, `&` or line breaks. */

@@ -62,6 +62,9 @@ export interface PipedCommand {
   readonly words: ShellCommand | undefined;
 }
 
+/** The commands of a pipeline as its readers see them: at least one, as in the parsed pipeline. */
+export type PipedCommands = readonly [PipedCommand, ...PipedCommand[]];
+
 /** Docker's `RUN <<EOF` runs the here-document, or gives it to the command after its options. */
 const DOCKER_RUN = "RUN";
 const OPTION_PREFIX = "-";
