@@ -10,8 +10,8 @@ bug. This page shows how that is checked and what the last run found. CI runs th
 every night; this page is refreshed from that run for every release candidate and every major or
 minor release, and the GitHub release notes link it.
 
-**Result (openapi-typesafe 1.0.0-rc.16, commit `991917a09f9e`, run of 2026-11-17):** 50,960 cases,
-0 unexpected differences. 99.88% of the outputs are the same byte for byte, and 100% have the same
+**Result (openapi-typesafe 1.0.0-rc.17, commit `4280e3bb7cd6`, run of 2026-12-27):** 50,960 cases,
+0 unexpected differences. 99.99% of the outputs are the same byte for byte, and 100% have the same
 types.
 
 ## What is compared
@@ -46,25 +46,18 @@ For every case the tool generates the types with both generators and compares th
 
 | Result | Cases | What it means |
 | --- | ---: | --- |
-| Same bytes | 49,054 | The output is the same file. |
-| Same types | 60 | `--enum-values` constants: the array of a path item parameter indexes the member that holds it, and names that start with a digit (not valid JavaScript) get a `value` prefix (59); an inherited discriminator property declared twice is written once (1). Every exported type is equal. |
+| Same bytes | 49,055 | The output is the same file. |
+| Same types | 4 | Every exported type is equal, the text differs: an `--enum-values` constant declared twice (not valid TypeScript) is written once (2); an inherited discriminator property declared twice is written once (1); with `--enum --dedupe-enums`, a property next to a `oneOf` whose variants share one enum prints that enum once per variant (`Type \| Type`), which TypeScript reads as `Type` (1). |
 | Different | 0 | — |
-| Golden output does not compile | 1,658 | The outputs differ and openapi-typescript 7.13 writes TypeScript with errors; ours has no more errors, and 1,551 of these compile without any ([see below](#golden-output-that-does-not-compile)). |
-| Golden output mixes enums | 20 | The golden file compiles, but TypeScript merges two enums of one name into one (3 cases of two documents), `--dedupe-enums` gives a property the enum of other values, such as the numbers `1 \| 2` for the strings `"1" \| "2"` (3 cases), or a property that `allOf` narrows gets its own enum next to the base's, and two enums intersect to `never` (14 cases of six documents). Ours keeps each enum apart, types a narrowed property by the base's enum (`Base.member`), and compiles. |
+| Golden output does not compile | 1,714 | The outputs differ and openapi-typescript 7.13 writes TypeScript with errors; ours has no more errors, and 1,608 of these compile without any ([see below](#golden-output-that-does-not-compile)). |
+| Golden output mixes enums | 19 | The golden file compiles, but TypeScript merges two enums of one name into one (2 cases of one document), `--dedupe-enums` gives a property the enum of other values, such as the numbers `1 \| 2` for the strings `"1" \| "2"` (3 cases), or a property that `allOf` or a `oneOf` next to it narrows gets its own enum next to the other part's, and two enums intersect to `never` (14 cases of five documents). Ours keeps each enum apart, types a narrowed property by the other part's enum (`Base.member`), and compiles. |
 | Golden generator fails | 168 | openapi-typescript 7.13 stops with an error on 6 documents (see below). |
 | Candidate fails | 0 | — |
 | Golden or candidate timed out | 0 | Counted on its own since 2026-11-23: the run hit its time limit on both attempts (a candidate run gets three times the golden run of the same case, at least 2 minutes; a golden run gets 240 s), a resource problem rather than a difference. It still fails the check. |
 | Candidate too slow | 0 | Counted since 2026-11-23, apart from the rows above (a case keeps its row): where the golden run takes at least 10 s, ours took more than twice as long when run next to other generators, and the second, lone run of that case agrees. The second run times each too-slow case alone, golden first and then ours, and decides only that case. Within a document the cases run highest ratio first, and the first one that stays too slow ends that document: the check fails anyway, so its other cases keep the first verdict. A second run that fails or times out, a golden one that fails (ours is then not run), or a case left over when the time budget is spent keeps the first verdict too (counted as "not re-measured: budget spent"). It fails the check; more than 1.25 times is listed as a warning. |
 
-Since 2026-11-23 the exported constants are compared as well; this run did not compare them. On
-the outputs of 2026-11-23, 54 of the 59 `--enum-values` cases of "Same types" have golden
-constants that do not compile (a constant declared twice), so the next refresh counts them under
-"Golden output does not compile". In 3 the only such constant is a name that starts with a digit;
-the comparison gives that name the `value` prefix ours writes (`enum-values-name-leading-digit`),
-and they are identical. The other 2 stay "Same types".
-
 The rates count only cases where the golden output exists and is either the same file or compiles
-and keeps its enums apart (49,114 cases): byte identity **99.88%**, type identity **100%**, and **100%** of the golden types
+and keeps its enums apart (49,059 cases): byte identity **99.99%**, type identity **100%**, and **100%** of the golden types
 are kept.
 
 ### Documents the golden generator cannot load
@@ -87,13 +80,13 @@ the same strict settings.
 
 | Cause | Cases | Ours compiles | What ours does |
 | --- | ---: | ---: | --- |
-| A `$ref` into another schema's keywords (22 documents) | 613 | 525 | Writes the type the pointer means ([ref pointers](./cli.md#ref-pointers)). Three Codat documents point into a schema's own `definitions` from inside it, where ours keeps the original type; with `--read-write-markers` the pointers keep it too. |
+| A `$ref` into another schema's keywords (22 documents) | 613 | 526 | Writes the type the pointer means ([ref pointers](./cli.md#ref-pointers)). Three Codat documents point into a schema's own `definitions` from inside it, where ours keeps the original type; with `--read-write-markers` the pointers keep it too. |
 | `--path-params-as-types` | 827 | 817 | A path template such as `` `/apps/${string}` `` also matches another path whose type does not fit; ours writes such templates in an intersection where the error is sure (see the [CLI docs](./cli.md#pathparamsastypes)). |
 | `--make-paths-enum` | 78 | 78 | Paths that map to the same member name get distinct names. |
-| `--enum` (with `--enum-values`, `--dedupe-enums`, `--conditional-enums`) | 113 | 106 | Enum members whose names collide are numbered, and names that start with a digit get a prefix. |
+| `--enum` (alone or with `--enum-values`, `--dedupe-enums`, `--conditional-enums`) | 114 | 108 | Enum members whose names collide are numbered, and names that start with a digit get a prefix. |
+| `--enum-values` without `--enum` | 56 | 54 | The type of a constant points where the schema has no such member, or does not admit its values; in 19 cases two constants also share a name. Ours points at the place that holds the values, and writes equal constants once or numbers them. |
 | `--root-types-no-schema-prefix` | 14 | 14 | A schema named like a global type the output uses (`Record`) gets a number. |
 | `--exclude-deprecated` | 12 | 11 | A kept schema points to a deprecated one, which ours keeps. |
-| `--root-types-keep-casing` | 1 | 0 | A schema name that is not a valid identifier. |
 
 Where ours still has errors, it has no more than the golden output. In 2 of the 827
 `--path-params-as-types` cases (Microsoft Graph and Graph beta, 24 MB each) TypeScript cannot
@@ -113,7 +106,7 @@ same. The table lists how many cases each change touched.
 | `--enum-values`: the `ReadonlyArray` helper accepts readonly arrays | [#2749](https://github.com/openapi-ts/openapi-typescript/issues/2749) | 1,527 |
 | `--read-write-markers`: `Readable` / `Writable` keep primitives, arrays, tuples and null-only keys, and find the marked keys next to an index signature | [#2615](https://github.com/openapi-ts/openapi-typescript/issues/2615), [#2620](https://github.com/openapi-ts/openapi-typescript/issues/2620), [#2632](https://github.com/openapi-ts/openapi-typescript/issues/2632), [#2717](https://github.com/openapi-ts/openapi-typescript/issues/2717), [#2765](https://github.com/openapi-ts/openapi-typescript/issues/2765) | 3,628 |
 | `--enum`: a name that starts with a digit gets the `Value` prefix | the golden output does not compile | 12 |
-| `--root-types-keep-casing`: characters that cannot be in an identifier become `_` | the golden output does not compile | 151 |
+| `--root-types-keep-casing`: characters that cannot be in an identifier become `_`, and a name that an earlier schema took gets a number (`_2`) | the golden output does not compile | 151 |
 | `--root-types-no-schema-prefix`: a schema name that starts with a digit keeps its prefix | the golden output does not compile | 8 |
 | An index signature next to properties of other types also takes their types: `{ a?: boolean } & { [key: string]: string[] }` becomes `string[] \| boolean` | the golden type admits no value with those properties | 336 |
 | `--enum-values`: an array whose location also admits other values (a `prefixItems` element, an `anyOf` / `oneOf` member next to other values) is typed by its own values | each array also accepts the values of the other elements or members | 42 |
