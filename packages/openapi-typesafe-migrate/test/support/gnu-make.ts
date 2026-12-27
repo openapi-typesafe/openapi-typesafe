@@ -14,17 +14,22 @@ import type { Skipper } from "./bash-oracle.js";
 /**
  * GNU make for the parity tests: the binary to compare with, a dry run of a Makefile in a
  * folder of its own, and the tool's migration of the same project. Without GNU make 4 or later
- * (macOS ships 3.81, Windows has none) the parity tests are skipped and print why; `GNU_MAKE`
- * names another binary.
+ * (macOS ships 3.81) the parity tests are skipped and print why; `GNU_MAKE` names another binary.
+ * A make on Windows is no oracle: it starts programs without the POSIX shell and the stubs with a
+ * `#!` line that the tests need, so what it runs says nothing about a project's Makefile.
  */
 
 const MAKE_TIMEOUT_MS = 5000;
 const EXECUTABLE_MODE = 0o755;
+const WINDOWS = "win32";
 const GNU_MAKE_4_RE = /^GNU Make [4-9]/;
 const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
 
 /** The GNU make 4 binary to compare with, or undefined when there is none. */
 function gnuMake(): string | undefined {
+  if (process.platform === WINDOWS) {
+    return undefined;
+  }
   const binary = process.env.GNU_MAKE ?? "make";
   const version = spawnSync(binary, ["--version"], { encoding: "utf8" });
   return version.status === 0 && GNU_MAKE_4_RE.test(version.stdout) ? binary : undefined;
@@ -36,7 +41,7 @@ export const MAKE = gnuMake();
 // needs it (a command line that names its own make prints nothing). The CI job that builds the
 // pinned oracles (REQUIRE_SHELL_ORACLES=1) fails instead.
 const MISSING_MAKE =
-  `no GNU make oracle: "${process.env.GNU_MAKE ?? "make"}" is not GNU make 4 or later. ` +
+  `no GNU make oracle: "${process.env.GNU_MAKE ?? "make"}" is not GNU make 4 or later on a POSIX system. ` +
   "Set GNU_MAKE to the path of one to run it.";
 if (MAKE === undefined && process.env.REQUIRE_SHELL_ORACLES === "1") {
   throw new Error(MISSING_MAKE);

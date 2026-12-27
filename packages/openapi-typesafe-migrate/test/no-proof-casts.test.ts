@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -31,7 +31,7 @@ function sourcesUnder(folder: string): string[] {
     if (entry.isDirectory()) {
       return sourcesUnder(path);
     }
-    return SCRIPT_RE.test(entry.name) ? [relative(SOURCE_FOLDER, path)] : [];
+    return SCRIPT_RE.test(entry.name) ? [relative(SOURCE_FOLDER, path).replaceAll(sep, "/")] : [];
   });
 }
 

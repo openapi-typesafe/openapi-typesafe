@@ -1,5 +1,5 @@
 import { readdirSync, readFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { dirname, join, resolve, sep } from "node:path";
 import ts from "@typescript/typescript6";
 import { checkSync } from "recheck";
 
@@ -187,7 +187,7 @@ export function regexesOf(path: string, root: string): FileRegexes {
   const regexes: FoundRegex[] = [];
   const unread: string[] = [];
   const placeOf = (node: ts.Node): string =>
-    `${path.slice(root.length + 1)}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+    `${path.slice(root.length + 1).replaceAll(sep, "/")}:${file.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
   const visit = (node: ts.Node): void => {
     if (ts.isRegularExpressionLiteral(node)) {
       const [source, flags] = literalParts(node.text);
