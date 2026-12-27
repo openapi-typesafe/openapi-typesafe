@@ -2,6 +2,27 @@
 
 This package is a fork of `openapi-react-query`. The entries above `0.5.4` are releases of openapi-typesafe-react-query; `0.5.4` and the entries below it are the upstream history up to the fork point (upstream commit `d46a319a`), with `openapi-react-query` versions.
 
+## 1.0.0-rc.17
+
+### Patch Changes
+
+- [#207](https://github.com/openapi-typesafe/openapi-typesafe/pull/207) [`fff4e9a`](https://github.com/openapi-typesafe/openapi-typesafe/commit/fff4e9acd6ef023aaef2e81161a8d8420a60dab7) Thanks [@fedorello](https://github.com/fedorello)! - Query keys read headers as the fetch client now sends them: an array has the key of what it sends
+  (`["a"]` that of `"a"`, `[]` that of no value, as it keeps the client's header), every iterable (a
+  `Map`, `Headers`, `URLSearchParams`, pairs) by its pairs, so a repeated name lists both values, and
+  an object with a `get` method and no iterator as a record. In `params.header`, a value that sends
+  nothing (`[]`, `{}`, `[""]`, `["", null]`, `{ role: null }`, read by the client's own serializers)
+  is skipped before names in two letter cases are matched, so `{ "X-Tenant": "a", "x-tenant": [] }`,
+  which sends `a`, no longer shares the cache entry of a request that sends no tenant.
+
+- [#207](https://github.com/openapi-typesafe/openapi-typesafe/pull/207) [`fff4e9a`](https://github.com/openapi-typesafe/openapi-typesafe/commit/fff4e9acd6ef023aaef2e81161a8d8420a60dab7) Thanks [@fedorello](https://github.com/fedorello)! - Every page of `useInfiniteQuery` sends the parameters that `useQuery` sends for the same init.
+  `params` given as a class with `get path()` or `get header()`, or a query object that inherits its
+  members, lost them on every page (`/items/%7Bid%7D?cursor=1`, no header). The page param goes in a
+  new query object, so the one you passed is not changed. No hook sends a member of the init that
+  the fetch client drops, as it spreads the init: a getter of an init class or an inherited member.
+  `queryOptions`, `useQuery` and `mutate` sent and keyed one-shot `headers` from such a getter.
+- Updated dependencies [[`fff4e9a`](https://github.com/openapi-typesafe/openapi-typesafe/commit/fff4e9acd6ef023aaef2e81161a8d8420a60dab7), [`fff4e9a`](https://github.com/openapi-typesafe/openapi-typesafe/commit/fff4e9acd6ef023aaef2e81161a8d8420a60dab7), [`fff4e9a`](https://github.com/openapi-typesafe/openapi-typesafe/commit/fff4e9acd6ef023aaef2e81161a8d8420a60dab7)]:
+  - openapi-typesafe-fetch@1.0.0-rc.17
+
 ## 1.0.0-rc.16
 
 ### Patch Changes

@@ -2,6 +2,32 @@
 
 This package is a fork of `openapi-fetch`. The entries above `0.17.0` are releases of openapi-typesafe-fetch; `0.17.0` and the entries below it are the upstream history up to the fork point (upstream commit `d46a319a`), with `openapi-fetch` versions.
 
+## 1.0.0-rc.17
+
+### Patch Changes
+
+- [#207](https://github.com/openapi-typesafe/openapi-typesafe/pull/207) [`fff4e9a`](https://github.com/openapi-typesafe/openapi-typesafe/commit/fff4e9acd6ef023aaef2e81161a8d8420a60dab7) Thanks [@fedorello](https://github.com/fedorello)! - A request header given as an array now replaces the client's header of that name, as a string does:
+  client `Accept: "application/json"` and request `Accept: ["text/csv"]` send `text/csv`. Before, the
+  array was added to the client's value and `application/json, text/csv` was sent. This holds in every
+  form (a record, pairs, a `Map`, `map.entries()`). An empty array still sends nothing and keeps the
+  client's header, as before; only `null` removes it. openapi-fetch added an array to the client's
+  value; to send both, list both in the request.
+
+- [#207](https://github.com/openapi-typesafe/openapi-typesafe/pull/207) [`fff4e9a`](https://github.com/openapi-typesafe/openapi-typesafe/commit/fff4e9acd6ef023aaef2e81161a8d8420a60dab7) Thanks [@fedorello](https://github.com/fedorello)! - Headers are read by what they are: anything iterable by its `[name, value]` pairs and any other
+  object as a record. An object with a `get` method was read as a `Headers` object, so a
+  `URLSearchParams` that repeats a name sent only its last value, an iterable class of pairs without
+  `entries()` threw, and a `Map` with a lower case `content-type` given to `defaultBodySerializer`
+  was not seen as a form. `Headers` objects send what they sent, and both values of a repeated
+  `set-cookie` are kept.
+
+- [#207](https://github.com/openapi-typesafe/openapi-typesafe/pull/207) [`fff4e9a`](https://github.com/openapi-typesafe/openapi-typesafe/commit/fff4e9acd6ef023aaef2e81161a8d8420a60dab7) Thanks [@fedorello](https://github.com/fedorello)! - `ErrorResponseJSON` and `SuccessResponseJSON` of an operation whose status is optional (`404?:`,
+  `Partial<Record<…>>`) or typed `X | undefined` give its JSON body alone, as for a required
+  status; the error also had `string` from the status's text media types. `OKStatusUnion` leaves out
+  the `undefined` of such a status, and `FirstErrorStatus` finds an optional error status instead of
+  skipping it. `OKStatusUnion` of a type parameter gives the Response Objects of its constraint, so
+  generic code can read `.content`, and a union of maps now gives each map's success responses
+  instead of `never`, as `FirstErrorStatus` does.
+
 ## 1.0.0-rc.16
 
 ### Patch Changes
