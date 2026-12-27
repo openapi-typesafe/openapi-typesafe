@@ -191,16 +191,20 @@ not proven makes the positions after it unknown: a forward, and also an unquoted
 (`f $X -it`; an empty `$X` gives no field at all), `"${arr[@]}"`, a glob, a brace word. The
 word knowledge (`fieldsOf`) says which pieces are proven to give exactly one field. A slot that
 starts after an unproven piece is filled by that piece (a forward widened to start where it
-does) and by every written piece after it, and it is **uncertain**. A `shift n` written in the
-body before the reading command adds n to the positions it reads; a `set --` in the body is a call of the body to itself made at the `set`
-(its words written, its `"$@"` a forward), as `positional-sets.ts` reads it today; a `set` that
-may not run (a branch) keeps today's answer, an open edge.
+does) and by every written piece after it, and it is **uncertain**. A slot `from 1` reads
+every word, so every piece fills it wherever it stands: an unproven piece before a piece makes
+that piece no less certain for it (`f $EXTRA "${@:2}"`, `f "$@" -it`). A `shift n` that runs
+before the reading command in its frame adds n to the positions it reads; a `set --` in the
+body is a call of the body to itself made at the `set` (its words written, its `"$@"` a
+forward), as `positional-sets.ts` reads it; a `shift` or `set` that may not run (a branch, a
+loop) keeps that answer, an open edge ("One reading of words" below).
 
 **Finite slots.** Offsets grow in a cycle (`f() { f "${@:2}"; }` reads `from 2`, then `from
-3`, …). Two rules keep the slots finite and the work linear: in a body that is part of a cycle
-of the body graph, every positional slot is widened to `from 1`; and a body gets at most
-`MAX_POSITION_SLOTS` (4) positional slots, past which they are widened to `from 1`. A widened
-slot is uncertain too.
+3`, …). One rule keeps the slots finite and the work linear: a slot past position
+`MAX_POSITION` (4) is widened to `from 1`, so a body has at most eight states. The rule is by
+position, not by the number of slots a body was asked for, so the answer does not depend on
+the order of the questions. A widened slot is uncertain too: the summary of a question that
+reaches one is not exact.
 
 **Uncertain positions never edit.** Widening and unproven pieces only add words, so they can
 add a step or a kept name, never lose one; but a word they add may belong to another command
@@ -209,8 +213,47 @@ that command. So the summary carries `isExact`: false as soon as a reached state
 An old flag reached with `isExact` false never gives `rename-at-sites`: it keeps the name, with
 a step at the site. The position rules are checked against bash 5 as the oracle, by a script
 that prints the arguments the generator receives, as the other shell rules are. Main reads
-every position as all words (`$2` and `shift` keep the name; `${@:2}` is `open-words`), so the
-positions lose no precision main has.
+every position as all words (`$2` and `shift` keep the name; `${@:2}` is `open-words`). The
+positions lose no precision main has only because a `from 1` slot is filled by every piece
+wherever it stands (above): without that rule a forward after an unproven piece
+(`f $EXTRA "${@:2}"`, `f "$@" -it`) was uncertain and kept a name that main renames.
+
+### One reading of words
+
+Every reader of a word of a shell command goes through one function, `readWord` (the
+`WordReader` of `word-reading.ts`, with the copies of `parameter-copies.ts`). It maps a word,
+with its place in the text, to a closed union, matched exhaustively:
+
+- `literal`: the word reads none of its body's parameters;
+- `slot`: the word is exactly one slot (`"$1"`, `"${@:2}"`, `${1:-a.yaml}`, a variable that
+  copies one, a make `$(1)`), with whether the shell splits it and whether it is one field;
+- `open`: any other word that reads a parameter; it may hold any of the body's words, never
+  none.
+
+There is no fourth answer. The forms of a parameter expansion are one closed union too
+(`parameterFormOf` in `shell-lexer/parameter-forms.ts`): positional, positional with a
+default, open positional (`${1:+…}`, `${1:1}`, `${@:+…}`, `${!#}`), named, other. A form not
+listed as exact is open; no regular expression outside that module says what a parameter form
+means. A default that may give an option (`${1:--it}`) is not exact. A word that glues a
+parameter to text (`"$1.yaml"`) is open: a caller's `--flag=x` gives `--flag=x.yaml`.
+
+A **copy** is a variable whose value is one exact parameter: `s=$1`, `local`, `declare`,
+`readonly` or `export` of it, `${1:-d}`, `args=("$@")` read as `"${args[@]}"`, `a="$@"` or
+`"$*"`, and the name of `for x in "$@"` or `for x`. A use of the copy reads the slot at the
+assignment, moved by the shifts before the assignment, so a `shift` between the assignment and
+the use does not move it. The copy is a slot only where the one set that reaches the use
+(`variable-reach.ts`) is in the same frame as the use and its value is one exact parameter;
+where more than one set reaches it, or one that cannot be ordered against the use (a branch, a
+loop, another function, `read`, `mapfile`, `printf -v`, `eval`), the word is open. A use whose
+every reaching set is a written value is literal.
+
+**Frames.** One function, `parameterFrame`, gives the frame of a command: the subshells,
+`sh -c` scripts and function bodies around it, up to the one that owns its parameters (a
+script, a function, an `sh -c` script). A `shift` or `set --` changes a command's parameters
+when its frame is in that chain and it runs before the command; it is sure when it runs on
+every path of its frame and not in a loop of the frame. So `( shift; gen "$1" )` reads `at 2`,
+and `( shift ); gen "$1"` reads `at 1`. A command inside nested `sh -c` scripts belongs to the
+innermost one, whose `$1` is the first word after its own `$0`.
 
 A caller that sets a slot writes it: `just f=-it gen` is a call with a `written` piece in slot
 `named f`; `make gen F=-it` the same for `F`; `with: {x: -it}` of a `uses: ./gen` step the
@@ -248,6 +291,18 @@ name inside a word) gives an `unread-site` call at that line. It is never silent
 lexer; the count of steps it adds or removes on the real repositories is part of the stage 1
 gate (it replaces `callerSitesIn` there).
 
+**A line is read whole.** Stages 2 to 4 follow the same rule for every text they read as
+lines. The reader reads the line as it is and the text inside each of its quoted parts, and
+joins the runs all of them give, once each by place; no part decides the line alone, and a
+comment is no run (`os.system('bash gen.sh -it')  # runs gen.sh` is read at its quote). A quoted
+part that the text continues after its closing quote (`'bash gen.sh ' + flags`,
+`'… %s' % flags`, `'…{}'.format(flags)`, `sh 'bash gen.sh ' + flags` in a Jenkinsfile), a part
+with a prefix glued to its opening quote (`f'…'`), and a part the line does not close are open:
+their runs are `unread-site` calls, as the words after the quote reach the run unread. A part
+is closed only where the line ends after its quote or goes on with `,`, `:`, `;`, `)`, `]` or
+`}`. A run in such a text is any word that names the body, with the words after it: the line
+need not be a shell command (`- run: bash gen.sh -it`).
+
 ### Values that reach a body without a forward piece
 
 Some words reach a body through its environment, not through the call's arguments. Each kind
@@ -259,10 +314,14 @@ has one owner:
 | a make command-line name through a sub-make (`$(MAKE) -C sub gen`) | the graph: the sub-make call forwards every named slot of its target (make passes them in MAKEFLAGS) | make semantics of one format, a call between two make bodies (stage 4) |
 | MAKEFLAGS, `make -e`, `$ARGS` after make | the make front-end: an open part of the call (`open-words`), as `make-command-line-overrides.ts` reads it today | the names are not known |
 | an exported just variable, a CI `env:`, an `export` in a script, read by a grandchild script (`bash gen.sh` reads `$f`) | `value-readers.ts` and the word knowledge of the reading script: a variable the script does not set is open, so the name is kept with a step at the reader | the reader is another body; the graph would need environment flow, which is the value question |
+| a variable of the body that holds a parameter of the body: `s=$1`, `local o="${2:-}"`, `args=("$@")`, `for x in "$@"`, `printf -v f %s "$1"` | the graph, through `readWord` ("One reading of words"): a copy of one exact parameter is a forward of the slot at its assignment; any other is open | the value is the body's own parameter, which only its callers give |
+| the words of an alias use, which bash appends to the alias's value | the graph: the value's last command gets a forward `from 1`, and the uses are its calls | the use is the call |
+| a file sourced with no words (`. ./lib.sh` in `f`), or piped into a shell (`cat gen.sh \| bash -s -- -it`) | the graph: the sourced file reads the parameters of the body that sources it, after its shifts; the piped file is a call by the shell's command | bash runs the file with those parameters |
 
 No case is decided twice: the graph never reads a variable of a body that its own call does
-not set, and the value side never reads a slot. No case is decided by nobody: an unset variable
-is open in the word knowledge, whatever sets it outside.
+not set, unless the body sets it from its own parameters; the value side never reads a slot. No
+case is decided by nobody: an unset variable is open in the word knowledge, whatever sets it
+outside, and a variable set from a parameter is a slot or open, never literal.
 
 ### The exit check
 
@@ -422,10 +481,41 @@ passes an old flag.
 - In a file that is not a manifest, a quoted list element naming a script is `unread-site`. A
   line that names a function and does not run it gives nothing: a function name is a common
   word, and a non-shell file cannot call a shell function.
-- Lines: `src/` +1,874 / -1,034 (planned +600 / -950). The new part is larger than planned:
-  the front-end keeps per-call positions, the held bodies, and the unmodelled-text reader.
-- Gate: the 696 real repositories give the same changes and steps as main (0 added, 0 removed),
-  as none of them has a forward chain with an old flag.
+- Words are read once (`word-reading.ts`, "One reading of words"): a word is literal, an exact
+  slot or open. Copies of parameters (`local s="$1"`, `args=("$@")`, `for x in "$@"`) are read
+  by `parameter-copies.ts` over the variable reach of `variable-events.ts`; the forms of a
+  parameter are named once in `shell-lexer/parameter-forms.ts`, and a test
+  (`one-parameter-reading.test.ts`) fails on any other regular expression that reads them.
+  The frame of a word (script, function, `sh -c` text) comes from `positional-sets.ts`, and
+  the body that owns a call from `shell-bodies.ts` (`owningFunction`), so a `$( )` in a
+  function reads that function's parameters. A make or just hole (`$@`, `$*`, `$<`,
+  `$(1).yaml`) is never a parameter of the shell body: make's automatic variables name the
+  target, and a make argument is read by the make template reading.
+- Aliases and sourced files are front-end edges (`appended-calls.ts`): bash appends the words
+  of an alias use and of `. lib.sh -it` to the body, so they are a forward `from 1` of the
+  value's last command or of the sourced file. The alias walk of `shell-callers.ts` is gone. A
+  script fed to a shell (`cat gen.sh | bash -s -- -it`, `fed-scripts.ts`) is a call of that
+  script.
+- The xargs and `find -exec +` input stays a step of `script-findings.ts` (`inputSteps`): those
+  words are appended to the generator command itself, not passed from one body to another, so
+  there is no edge to draw.
+- `caller-groups.ts` stays: it is main's grouping of steps by caller for the report, and only
+  its function link changed (8 lines). It decides nothing.
+- `caller-graph.ts` keeps no cache of its own: the one pass reads each (body, slot) state once,
+  and `listed` keeps each site once. The first version had both; the cache was the same set.
+- A text line is read whole (`text-line-calls.ts`): its own runs and the runs of each of its
+  quoted parts are joined, and a part continued after its closing quote, a comment, or a part
+  that is not closed is `unread-site`. Stages 2 to 4 read their texts by the same rule.
+- Lines: `src/` +2,273 / -1,259 against main (planned +600 / -950). The new part is larger
+  than planned: the front-end keeps per-call positions, the held bodies, the unmodelled-text
+  reader, and the one word reading with copies and frames (about 400 lines, from the third
+  review).
+- Gate: on the 696 real repositories, 0 crashes and 0 lost renames against main; 12
+  repositories get 34 more `caller-arguments` steps, each where a copy of a parameter
+  (`spec="$1"`) or a line read whole reaches the generator and main was silent. No step is
+  removed. Against rc.16 the counts are main's plus those 34. A random check runs 1,290
+  generated projects in bash 5 before and after `migrate --write`: main has 7 runs where the
+  generator gets a mixed name and flag with no step at that place, this stage none.
 
 ## Open questions, decided
 
@@ -466,7 +556,11 @@ checked against the code:
 3. *Positions.* Right that one `words` slot is too coarse; wrong that main is more precise
    today. Main has no positions: `positional-sets.ts` reads `set --` and `shift` only to say
    whether the callers' words still reach, and every `$k` is read as all words (the p3 cases).
-   Answered by positional slots with two widening rules; no precision of main is lost.
+   Answered by positional slots with two widening rules. The first version of this answer said
+   that no precision of main is lost; that held only after the third review of stage 1 added
+   the rule that a `from 1` slot is filled by every piece wherever it stands ("Positions"
+   above). Before it, `f $EXTRA "${@:2}"` and `f "$@" -it` were uncertain and kept a name that
+   main renames.
 4. *Values that pass through.* Right; each path now has one owner (the table above). The
    sub-make case is a silent miss on main and rc.16 and goes to stage 4.
 5. *Unmodelled text.* Right: a naming line that is not read is an `unread-site` call. As the

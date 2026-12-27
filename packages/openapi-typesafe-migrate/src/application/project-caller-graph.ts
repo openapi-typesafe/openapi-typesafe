@@ -11,6 +11,7 @@ import { manifestBinPaths } from "../domain/manifest-bins.js";
 import { namesOriginalPackage } from "../domain/package-names.js";
 import { scriptCaller } from "../domain/package-script-sites.js";
 import { findInvocations } from "../domain/shell-invocations/invocation-finder.js";
+import { readsPositional } from "../domain/shell-lexer/parameter-forms.js";
 import type { ScriptCallerGraph } from "../domain/shell-policy/shell-effects.js";
 import { lineLocator } from "../domain/text-lines.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
@@ -26,9 +27,6 @@ import { readingFile } from "./tool-bugs.js";
  * (a manifest, a CI file, a Jenkinsfile) line by line (text-line-calls.ts). Only a script that
  * names the generator and reads a parameter needs it, so the project is read only then, once.
  */
-
-/** A parameter that a script's commands read: `$1`, `"$@"`, `${2}`, `$*`. */
-const PARAMETER_RE = /\$\{?[1-9@*]/;
 
 /** What the calls are read from: the project's files and their texts. */
 export interface RunCallerFiles {
@@ -142,8 +140,8 @@ function shellCallsOf(texts: ReadonlyMap<string, string>, isShellText: (path: st
         : readingFile(path, () => {
             const lineOf = lineLocator(text);
             const locate = (offset: number) => `${path}:${lineOf(offset)}`;
-            const { invocations } = findInvocations(text);
-            return new ShellCalls(invocations, { path, locate, isEditable: true });
+            const found = findInvocations(text);
+            return new ShellCalls(found, { path, locate, isEditable: true });
           });
     known.set(path, calls);
     return calls;
@@ -157,7 +155,7 @@ export async function projectCallerGraphs(
 ): Promise<(path: string) => ScriptCallerGraph | undefined> {
   const isReader = (path: string) => {
     const text = files.texts.get(path) ?? "";
-    return PARAMETER_RE.test(text) && namesOriginalPackage(text);
+    return readsPositional(text) && namesOriginalPackage(text);
   };
   if (!scripts.some(isReader)) {
     return () => undefined;

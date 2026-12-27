@@ -3115,6 +3115,48 @@ each in two case files). The growth cases pass, the new "generators at the end o
 chain of forwards" included, which main fails. Branch coverage: `src/application` 91.5%,
 `src/domain` 90.9%.
 
+*Third review of stage 1.* The rule is: a word of a generator command or of a call that is not
+proven literal is a slot or open; there is no third outcome. Words are read once
+(`call-graph/word-reading.ts`), with the forms of a parameter named once
+(`shell-lexer/parameter-forms.ts`); a test fails on any other regular expression that reads a
+positional parameter. Changes on top of the first stage 1 commit, each one checked with bash 5:
+
+- A copy of a parameter is read as the parameter: `local s="$1"; shift; gen "$s" "$@"`,
+  `o="${2:-}"`, `${1-d}`, `args="$@"`, `args=("$@")` with `"${args[@]}"`, `for x in "$@"` and
+  bare `for x`, through `local`, `declare`, `readonly` and `export`. Where more than one set
+  reaches the use, or a set cannot be ordered against it (a branch, a loop, another function,
+  `read`, `mapfile`, `printf -v`, `eval`), the word is open. Main read the copy as a literal and
+  renamed the generator with `-it` left (a mixed run).
+- `${N:…}` is a slice, not `$N`; a `shift` or `set` in a subshell or in an `sh -c` text moves
+  only that frame; a word in nested `sh -c` texts reads the innermost one; a `$( )` in a function
+  reads that function's parameters (main read the script's).
+- A `from 1` slot is filled by every piece wherever it stands (`f $EXTRA "${@:2}"`), and the cap
+  is by position: past position 4 a slot reads `from 1` and is not exact, whatever the order of
+  the questions.
+- A text line is read whole: its own runs and those of each quoted part are joined; a part
+  continued after its quote (`'bash gen.sh '"$X"`), a comment, or an unclosed part is an
+  `unread-site` step. A comment or the first quoted part no longer decides the line.
+- Aliases (`alias h='g x'`), sourced files with words (`. "$L" -it`) and fed scripts
+  (`cat gen.sh | bash -s -- -it`) are calls with a forward `from 1`. A source without words
+  passes the caller's words.
+- Make's `$@`, `$*` and `$<` and a glued make argument (`$(1).yaml`) are not parameters of the
+  shell body. A first build of this review read them as `"$@"` and gave 11 wrong steps in four
+  real repositories; a test now holds both forms.
+
+*Known limits.* A symlink made at run time (`ln -s gen.sh g; ./g -it`) is not followed. A glob
+that matches nothing under `nullglob` (`g nomatch* -it`) is read as one word. An npm script run
+by hand with `--` (`npm run gen -- -it`) is a stage 2 case. A position read both as `"$@"` and
+`$@` at one site gives one step, where main gave two. Dockerfile `RUN` continuations, Jenkins
+`'''` texts, YAML `|` blocks and multiline `tasks.json` arguments are acceptance cases of stages 3
+and 4 (expected failures now).
+
+*Gate.* 696 real repositories against main: 0 crashes, 0 renames lost or gained, 0 steps
+removed; 34 `caller-arguments` steps added in 12 repositories, each where a copy of a parameter
+or a line read whole reaches the generator and main was silent. Against rc.16 the counts are
+main's plus these 34. A random check of 1,290 generated projects in bash 5, before and after
+`migrate --write`: main has 7 runs where the generator gets a mixed name and flag with no step at
+that place, this commit none, and no crash. The growth cases pass with linear work.
+
 ### Build or reuse
 
 Both parsers are written in the package (about 1,200 to 1,600 lines for the shell, about 1,500

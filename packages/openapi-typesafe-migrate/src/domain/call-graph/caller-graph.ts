@@ -1,7 +1,7 @@
 import type { OpenEdge } from "../closed-set.js";
 import type { PassedFlags } from "../shell-policy/caller-arguments.js";
 import { CallerPass } from "./caller-pass.js";
-import { type ArgPiece, type Slot, slotKey } from "./caller-slots.js";
+import type { ArgPiece, Slot } from "./caller-slots.js";
 import type { CallerReach, ReachSummary } from "./caller-summary.js";
 
 /**
@@ -45,10 +45,9 @@ export interface GraphSource {
   readonly entryOf: (body: BodyKey, calls: readonly GraphCall[]) => OpenEdge | undefined;
 }
 
-/** The project's call graph, answered lazily and once per (body, slot). */
+/** The project's call graph, answered lazily; each (body, slot) state is read once. */
 export class CallerGraph {
   private readonly pass: CallerPass;
-  private readonly reaches = new Map<string, CallerReach>();
 
   constructor(source: GraphSource) {
     this.pass = new CallerPass(source);
@@ -59,10 +58,7 @@ export class CallerGraph {
    * earlier question listed, so each site's step is given once.
    */
   reachOf(body: BodyKey, slots: readonly Slot[]): CallerReach {
-    const key = `${body}\u0000${slots.map(slotKey).join(",")}`;
-    const known = this.reaches.get(key) ?? this.pass.reach(body, slots);
-    this.reaches.set(key, known);
-    return known;
+    return this.pass.reach(body, slots);
   }
 
   /** The summary of what reaches the slots of a body, without listing its sites. */

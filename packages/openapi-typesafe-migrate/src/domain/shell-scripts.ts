@@ -60,3 +60,25 @@ export function shellScript<Word extends { readonly value: string }>(
   }
   return undefined;
 }
+
+/**
+ * The index of the last word of a shell's options after its program at `program` (`--`
+ * included), or `program` where it has none: the words after it are the script's parameters
+ * where the shell reads its script from its input (`bash -s -- a b`).
+ */
+export function shellOptionsEnd<Word extends { readonly value: string }>(
+  words: readonly Word[],
+  program: number,
+): number {
+  let index = program + 1;
+  for (let word = words[index]?.value; word !== undefined; word = words[index]?.value) {
+    if (word === END_OF_OPTIONS) {
+      return index;
+    }
+    if (!isShellOption(word)) {
+      break;
+    }
+    index += shellOptionWidth(word);
+  }
+  return Math.min(index, words.length) - 1;
+}

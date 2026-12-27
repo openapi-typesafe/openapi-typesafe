@@ -125,7 +125,6 @@ describe.skipIf(BASH5 === undefined)("a shell body that passes its caller's word
 
   it.each([
     ["a function that passes no word on", "gen() { npx openapi-typescript a.yaml; }\ngen\n"],
-    ["a script that uses $1 in a file name", 'npx openapi-typescript "$1.yaml" -o "$1.ts"\n'],
     ["an alias used with no old flag", "alias gen='npx openapi-typescript'\ngen a.yaml\n"],
     // Review of the simplification, round 3 (caller.json): every caller is known, none passes.
     [
@@ -137,6 +136,19 @@ describe.skipIf(BASH5 === undefined)("a shell body that passes its caller's word
     const migrated = await migratedMakefile({ "gen.sh": text }, {});
 
     expect(callerSteps(migrated.allSteps)).toEqual([]);
+  });
+
+  // A word that glues a parameter to text is no slot and not proven literal, so it is open
+  // (docs/architecture/migrate-call-graph.md, "One reading of words"): a caller's
+  // `--flag=x` gives the generator `--flag=x.yaml`.
+  it("migrateProject gives unseen callers a step for a script that uses $1 in a file name", async () => {
+    const text = 'npx openapi-typescript "$1.yaml" -o "$1.ts"\n';
+
+    const migrated = await migratedMakefile({ "gen.sh": text }, {});
+
+    expect(callerSteps(migrated.allSteps)).toEqual([
+      expect.objectContaining({ edge: "no-visible-caller" }),
+    ]);
   });
 });
 
@@ -163,6 +175,20 @@ describe.skipIf(MAKE === undefined)("a make body that a $(call) passes words to"
 
     expect(after.stdout).toContain("[openapi-typesafe] [a.yaml] [--watch]");
   });
+
+  // Make's `$@`, `$*` and `$<` name the target and its parts: no caller's words (a regression of
+  // the third review of stage 1, which read them as the shell's `"$@"`).
+  it.each([
+    ["a pattern rule of the generator", "%.ts: %.yaml\n\tnpx openapi-typescript $< -o $@\n"],
+    ["a rule of a variable program", "%.o: %.c\n\t$(CC) -MT $@ -MF d/$*.d -o $@ $<\n"],
+  ])(
+    "migrateProject gives no caller step for make's automatic variables in %s",
+    async (_, text) => {
+      const migrated = await migratedMakefile({ Makefile: text }, {});
+
+      expect(callerSteps(migrated.steps)).toEqual([]);
+    },
+  );
 
   it("migrateProject gives no caller step for $(1) inside a file name", async () => {
     const text =

@@ -2,6 +2,7 @@ import { withKeptAt } from "../linked-renames.js";
 import type { Change, ManualStep } from "../migration-findings.js";
 import { FLAG_RENAMES } from "../package-names.js";
 import type { PackageScripts } from "../package-scripts.js";
+import { parameterFormOf } from "../shell-lexer/parameter-forms.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { applyTextEdits, type TextEdit } from "../text-edits.js";
 import type { CallerFlags } from "../variable-flag-steps.js";
@@ -90,16 +91,27 @@ export function scriptCallRefusals(
   });
 }
 
-/** `"$@"`, `$*`, `"${@}"`: every positional argument. */
-const ALL_ARGUMENTS_RE = /^"?\$(?:[@*]|\{[@*]\})"?$/;
-
 /**
  * The words a call passes on. A runner runs a script with no positional arguments, and appends
  * the words its caller passes to the script's text (ADR-048, twenty-first review), so `"$@"`
  * outside a function is empty: `if …; then npm run a -- "$@"; fi` passes nothing.
  */
 const passedWords = ({ passed, isInFunction }: TextScriptCall): readonly string[] =>
-  isInFunction ? passed : passed.filter((word) => !ALL_ARGUMENTS_RE.test(word));
+  isInFunction ? passed : passed.filter((word) => !isAllArguments(word));
+
+const DOUBLE_QUOTE = '"';
+
+/** Whether a word is every positional argument: `"$@"`, `$*`, `"${@}"`. */
+function isAllArguments(word: string): boolean {
+  const isQuoted = word.length > 1 && word.startsWith(DOUBLE_QUOTE) && word.endsWith(DOUBLE_QUOTE);
+  const form = parameterFormOf(isQuoted ? word.slice(1, -1) : word);
+  return (
+    form.kind === "positional" &&
+    form.isAll &&
+    form.slot.kind === "from" &&
+    form.slot.position === 1
+  );
+}
 
 /** A script's text with the old flags it passes on renamed, and the changes. */
 export interface ScriptCallRenames {

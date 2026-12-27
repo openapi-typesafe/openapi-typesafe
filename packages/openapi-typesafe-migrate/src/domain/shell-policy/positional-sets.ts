@@ -1,18 +1,20 @@
 import { type OpenEdge, opened, openSet } from "../closed-set.js";
 import { commandRoles } from "../command-roles.js";
-import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
+import { type CommandScope, parentOf, SCOPE_KINDS } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { shellOptionWidth } from "../shell-scripts.js";
 import { type PassedFlags, passedFlags } from "./caller-arguments.js";
 
 /**
- * What a script's or a function's own commands make its positional parameters (`$1`, `"$@"`)
- * where a command of the same body reads them: `set -- -it` or `set a b` gives them, and
- * `shift` drops some. The last such command before the use decides: a `set` on every path of
- * the body gives its words; any other (`shift`, a `set` in a branch) leaves words the tool does
- * not know, with the old flags it sees named. With none, the body's callers give them. A
- * function has parameters of its own (ADR-048, sixteenth review): `f() { set -- -it; gen "$@"; }`
- * reads the `set` of `f`, not the script's.
+ * What a body's own commands make its positional parameters (`$1`, `"$@"`) where a command
+ * reads them: `set -- -it` or `set a b` gives them, and `shift` drops some. The commands that
+ * count are those of the use's frame (docs/architecture/migrate-call-graph.md, "One reading of
+ * words"): the subshells it runs in, up to the owner of the parameters, a script, a function
+ * or a second shell (`sh -c`). A subshell starts with its parent's parameters and changes only
+ * its own: `( shift; gen "$1" )` reads the second word, `( shift ); gen "$1"` the first. The
+ * last change before the use decides: a `set` on every path gives its words; any other (`shift`,
+ * a `set` in a branch) leaves words the tool does not know, with the old flags it sees named.
+ * With none, the owner's callers give them.
  */
 
 const SET = "set";
@@ -24,10 +26,57 @@ const SINGLE_DASH = "-";
 const OPTION_RE = /^[-+]/;
 /** A literal count of a `shift`. */
 const SHIFT_COUNT_RE = /^\d{1,3}$/;
-/** The scopes that run in the shell of the body they are written in (command-scopes.ts). */
-const SAME_SHELL_SCOPES: ReadonlySet<CommandScope["kind"]> = new Set(["branch", "loop"]);
-/** The scopes whose parameters are their own: the script's, and a function's. */
-const OWNER_SCOPES: ReadonlySet<CommandScope["kind"]> = new Set(["script", "function"]);
+/** The scopes whose parameters are their own: the script's, a function's, a second shell's. */
+const OWNER_SCOPES: ReadonlySet<CommandScope["kind"]> = new Set(["script", "function", "shell"]);
+
+/** The scope a command's changes of the parameters stay in: through branches and loops. */
+function frameOf(scope: CommandScope): CommandScope {
+  let at = scope;
+  for (let parent = parentOf(at); SCOPE_KINDS[at.kind].isPartOfOuter && parent; ) {
+    at = parent;
+    parent = parentOf(at);
+  }
+  return at;
+}
+
+/** Whether two frames are the same: one object, or the script, or one function's body. */
+function isSameScope(left: CommandScope, right: CommandScope): boolean {
+  if (left === right || (left.kind === "script" && right.kind === "script")) {
+    return true;
+  }
+  return (
+    left.kind === "function" && right.kind === "function" && left.span.start === right.span.start
+  );
+}
+
+/** The frames whose changes a place reads, from its own up to the owner (above). */
+export interface ParameterFrame {
+  readonly chain: readonly CommandScope[];
+  /** The script, function or second shell whose callers give the parameters. */
+  readonly owner: CommandScope;
+}
+
+/** The frame of a place in a body (above). */
+export function parameterFrame(scope: CommandScope): ParameterFrame {
+  const chain: CommandScope[] = [];
+  for (let at: CommandScope | undefined = frameOf(scope); at; ) {
+    chain.push(at);
+    if (OWNER_SCOPES.has(at.kind)) {
+      return { chain, owner: at };
+    }
+    const parent = parentOf(at);
+    at = parent === undefined ? undefined : frameOf(parent);
+  }
+  return { chain, owner: chain.at(-1) ?? scope };
+}
+
+/** Whether a scope's commands read the parameters of the same owner as the frame. */
+export const isSameOwner = (scope: CommandScope, frame: ParameterFrame): boolean =>
+  isSameScope(parameterFrame(scope).owner, frame.owner);
+
+/** Whether a change written in `scope` changes the parameters the frame reads. */
+const changesFrame = (scope: CommandScope, frame: ParameterFrame): boolean =>
+  frame.chain.some((one) => isSameScope(one, frameOf(scope)));
 
 /** The words a `set` command gives the positional parameters, or undefined if it gives none. */
 function setWords(values: readonly string[]): string[] | undefined {
@@ -44,72 +93,38 @@ function setWords(values: readonly string[]): string[] | undefined {
   return undefined;
 }
 
-/**
- * The body whose parameters a command changes: the script or the function it runs in, through
- * branches and loops only; undefined in a subshell or a second shell, whose changes stay there.
- */
-function changedOwner({ scope }: Invocation): CommandScope | undefined {
-  for (let at: CommandScope | undefined = scope; at !== undefined; at = parentOf(at)) {
-    if (OWNER_SCOPES.has(at.kind)) {
-      return at;
-    }
-    if (!SAME_SHELL_SCOPES.has(at.kind)) {
-      return undefined;
-    }
-  }
-  return undefined;
-}
-
-/**
- * The body whose parameters a use reads: the script or the function it runs in, also from a
- * subshell, which has its parent's; undefined in a second shell, which has its own.
- */
-function readOwner({ scope }: Invocation): CommandScope | undefined {
-  for (let at: CommandScope | undefined = scope; at !== undefined; at = parentOf(at)) {
-    if (OWNER_SCOPES.has(at.kind)) {
-      return at;
-    }
-    if (at.kind === "shell") {
-      return undefined;
-    }
-  }
-  return undefined;
-}
-
-/** Whether two scopes are the same body: the script, or one function's body. */
-const isSameOwner = (left: CommandScope, right: CommandScope): boolean =>
-  left.kind === right.kind &&
-  (left.kind !== "function" || (right.kind === "function" && left.span.start === right.span.start));
-
 const programName = ({ words }: Invocation): string | undefined =>
   words[commandRoles(words).program ?? -1]?.value;
 
-/** What a command does to the parameters of `owner`: gives words, or changes them unknown. */
-function positionalChange(invocation: Invocation, owner: CommandScope): PassedFlags | undefined {
-  const { words } = invocation;
-  const program = commandRoles(words).program;
-  const name = programName(invocation);
-  const changed = changedOwner(invocation);
-  if (program === undefined || (name !== SET && name !== SHIFT) || changed === undefined) {
-    return undefined;
-  }
-  const given = name === SET ? setWords(words.slice(program + 1).map((w) => w.value)) : [];
-  if (given === undefined || !isSameOwner(changed, owner)) {
-    return undefined;
-  }
-  const isSure = name === SET && invocation.isOnEveryPath && invocation.scope === changed;
-  const passed = passedFlags(given);
-  return isSure ? passed : opened(passed, MAYBE_CALLER_WORDS);
-}
-
-/** Whether a command is in a loop, which may run it again before an earlier command. */
+/** Whether a command is in a loop of its own frame, which may run it again before. */
 function isInLoop({ scope }: Invocation): boolean {
-  for (let at: CommandScope | undefined = scope; at !== undefined; at = parentOf(at)) {
+  const frame = frameOf(scope);
+  for (let at: CommandScope | undefined = scope; at && at !== frame; at = parentOf(at)) {
     if (at.kind === "loop") {
       return true;
     }
   }
   return false;
+}
+
+/** Whether a change runs once on every path of its frame. */
+const isSureChange = (changer: Invocation): boolean =>
+  changer.isOnEveryPath && changer.scope === frameOf(changer.scope) && !isInLoop(changer);
+
+/** What a command does to the parameters of the frame: gives words, or changes them unknown. */
+function positionalChange(invocation: Invocation, frame: ParameterFrame): PassedFlags | undefined {
+  const { words } = invocation;
+  const program = commandRoles(words).program;
+  const name = programName(invocation);
+  if (program === undefined || (name !== SET && name !== SHIFT)) {
+    return undefined;
+  }
+  const given = name === SET ? setWords(words.slice(program + 1).map((w) => w.value)) : [];
+  if (given === undefined || !changesFrame(invocation.scope, frame)) {
+    return undefined;
+  }
+  const passed = passedFlags(given);
+  return name === SET && isSureChange(invocation) ? passed : opened(passed, MAYBE_CALLER_WORDS);
 }
 
 /** What a body's own commands make the parameters a use reads (below). */
@@ -140,16 +155,35 @@ function changersOf(invocations: readonly Invocation[]): readonly Invocation[] {
   return found;
 }
 
-/** The changes of the parameters of the use's body before it, in the order they are written. */
-function changesBefore(use: Invocation, owner: CommandScope, invocations: readonly Invocation[]) {
-  const at = use.words[0]?.start ?? 0;
-  return changersOf(invocations)
-    .map((invocation) => ({ invocation, start: invocation.words[0]?.start ?? 0 }))
-    .filter(({ invocation, start }) => start < at || isInLoop(invocation))
-    .flatMap(({ invocation, start }) => {
-      const passed = positionalChange(invocation, owner);
+/** A place of a body where its parameters are read: a command, or a `for` loop's list. */
+export interface ParameterPlace {
+  readonly scope: CommandScope;
+  readonly at: number;
+}
+
+const placeOf = (use: Invocation): ParameterPlace => ({
+  scope: use.scope,
+  at: use.words[0]?.start ?? 0,
+});
+
+/** The changers of the place's frame that may run before it, in text order. */
+function changersBefore(place: ParameterPlace, invocations: readonly Invocation[]) {
+  const frame = parameterFrame(place.scope);
+  return changersOf(invocations).filter(
+    (changer) =>
+      changesFrame(changer.scope, frame) &&
+      ((changer.words[0]?.start ?? 0) < place.at || isInLoop(changer)),
+  );
+}
+
+/** The changes of the parameters of the use's frame before it, in the order they are written. */
+function changesBefore(use: Invocation, invocations: readonly Invocation[]) {
+  const frame = parameterFrame(use.scope);
+  return changersBefore(placeOf(use), invocations)
+    .flatMap((invocation) => {
+      const passed = positionalChange(invocation, frame);
       const isShift = programName(invocation) === SHIFT;
-      return passed === undefined ? [] : [{ at: start, passed, isShift }];
+      return passed === undefined ? [] : [{ at: invocation.words[0]?.start ?? 0, passed, isShift }];
     })
     .sort((left, right) => left.at - right.at);
 }
@@ -165,24 +199,23 @@ function shiftCount({ words }: Invocation): number | undefined {
 }
 
 /**
- * The words that the `shift` commands of its body drop before `use` reads its parameters,
+ * The words that the `shift` commands of its frame drop before `use` reads its parameters,
  * where every change before it is such a `shift` that runs once on every path (call graph,
  * "Positions"): `f() { shift; gen "$@"; }` reads its callers' words from the second. Undefined
  * where a `set`, a `shift` in a branch or a loop, or a computed count leaves them unknown.
  */
-export function sureShift(use: Invocation, invocations: readonly Invocation[]): number | undefined {
-  const owner = readOwner(use);
-  const at = use.words[0]?.start ?? 0;
+export const sureShift = (use: Invocation, invocations: readonly Invocation[]) =>
+  sureShiftAt(placeOf(use), invocations);
+
+/** The words the sure `shift` commands of its frame drop before a place (sureShift). */
+export function sureShiftAt(
+  place: ParameterPlace,
+  invocations: readonly Invocation[],
+): number | undefined {
   let total = 0;
-  for (const changer of changersOf(invocations)) {
-    const changed = changedOwner(changer);
-    const isBefore = (changer.words[0]?.start ?? 0) < at || isInLoop(changer);
-    if (owner === undefined || changed === undefined || !isSameOwner(changed, owner) || !isBefore) {
-      continue;
-    }
+  for (const changer of changersBefore(place, invocations)) {
     const count = shiftCount(changer);
-    const isSure = changer.isOnEveryPath && changer.scope === changed && !isInLoop(changer);
-    if (count === undefined || !isSure) {
+    if (count === undefined || !isSureChange(changer)) {
       return undefined;
     }
     total += count;
@@ -191,14 +224,13 @@ export function sureShift(use: Invocation, invocations: readonly Invocation[]): 
 }
 
 /**
- * What the commands of its body before `use` make the parameters it reads, and where;
+ * What the commands of its frame before `use` make the parameters it reads, and where;
  * undefined where none changes them, so the callers decide. A change in a loop may come before
  * the use on a later round, wherever it is written. Past a `shift` or a `set` in a branch, the
  * words of the earlier changes may still reach the use, so their old flags are named too.
  */
 export function positionalSet(use: Invocation, invocations: readonly Invocation[]) {
-  const owner = readOwner(use);
-  const changes = owner === undefined ? [] : changesBefore(use, owner, invocations);
+  const changes = changesBefore(use, invocations);
   const last = changes.at(-1);
   if (last === undefined || last.passed.kind === "closed") {
     return last === undefined

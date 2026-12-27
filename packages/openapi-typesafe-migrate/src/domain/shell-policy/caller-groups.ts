@@ -1,4 +1,5 @@
 import type { Finding } from "../argument-findings.js";
+import { owningFunction } from "../call-graph/shell-bodies.js";
 import {
   callerRefusal,
   decideGroups,
@@ -37,9 +38,10 @@ export interface CallerMember {
 function linkedMember(member: CallerMember, index: number) {
   const { invocation, callers, program } = member;
   const variable = programVariable(invocation.words[program]?.raw ?? "");
+  const functionName = owningFunction(invocation);
   const ends = [
     `command:${index}`,
-    ...(invocation.functionName === undefined ? [] : [`function:${invocation.functionName}`]),
+    ...(functionName === undefined ? [] : [`function:${functionName}`]),
     ...(variable === undefined ? [] : [`variable:${variable}`]),
   ];
   const steps = callers.flatMap(({ manualStep }) => manualStep ?? []);

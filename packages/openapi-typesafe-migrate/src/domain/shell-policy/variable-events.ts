@@ -254,6 +254,16 @@ function sourceEvents(invocation: Invocation, sourced: SourcedEvents): VariableE
   return sourced(invocation) ?? [{ kind: "source", at: words[0]?.start ?? 0, scope }];
 }
 
+/**
+ * The names a command gives a value the run computes: `read`, `mapfile`, `printf -v`, and
+ * `${F:=x}` (an end of what the tool knows of them).
+ */
+export const endedNames = (words: ShellCommand, program: number | undefined): string[] => [
+  ...inputAssignments(words),
+  ...printfNames(words, program ?? -1),
+  ...expansionAssignments(words),
+];
+
 /** What one command says of the variables, given the functions the text defines. */
 export function commandEvents(
   invocation: Invocation,
@@ -264,11 +274,7 @@ export function commandEvents(
   const at = words[0]?.start ?? 0;
   const { program } = commandRoles(words);
   const events: VariableEvent[] = sourceEvents(invocation, sourced);
-  const ends = [
-    ...inputAssignments(words),
-    ...printfNames(words, program ?? -1),
-    ...expansionAssignments(words),
-  ];
+  const ends = endedNames(words, program);
   events.push(...ends.map((name) => ({ kind: "end", name, at, scope }) as const));
   const callee = program === undefined ? undefined : words[program]?.value;
   if (callee !== undefined && functions.has(callee)) {

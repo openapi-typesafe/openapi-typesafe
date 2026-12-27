@@ -31,6 +31,8 @@ export const fileKey = (name: string): string =>
 const FILE_PREFIX = "file:";
 /** Whether a key is a file's, which another shell of the same file system can run. */
 export const isFileKey = (key: string): boolean => key.startsWith(FILE_PREFIX);
+/** The path of a file's key. */
+export const filePathOf = (key: string): string => key.slice(FILE_PREFIX.length);
 /** The key of the output of a function. */
 export const functionKey = (name: string): string => `function:${name}`;
 /** The key of what a function writes to its error, which a caller may send to a program. */

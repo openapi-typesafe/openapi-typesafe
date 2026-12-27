@@ -1,7 +1,8 @@
 import type { OpenEdge } from "../closed-set.js";
 import type { BodyKey, GraphCall, GraphSource } from "./caller-graph.js";
 import { ALL_WORDS } from "./caller-slots.js";
-import { bodyParts, nameBody, type ShellCalls } from "./shell-calls.js";
+import { bodyParts, nameBody } from "./shell-bodies.js";
+import type { ShellCalls } from "./shell-calls.js";
 
 /**
  * The calls into the bodies of shell texts (docs/architecture/migrate-call-graph.md): a
@@ -25,8 +26,9 @@ const NO_VISIBLE_CALLER: OpenEdge = "no-visible-caller";
 const SCRIPT = "script";
 const FUNCTION = "function";
 const HELD = "held";
+const ALIAS = "alias";
 /** The bodies that a caller outside the project may run; a name is only a hub of calls. */
-const ENTRY_KINDS: ReadonlySet<string> = new Set([SCRIPT, FUNCTION, HELD]);
+const ENTRY_KINDS: ReadonlySet<string> = new Set([SCRIPT, FUNCTION, HELD, ALIAS]);
 
 /** The call by which a function's name runs one of its definitions, with all its words. */
 const nameCall = (path: string, name: string): GraphCall => ({
@@ -62,6 +64,9 @@ export function shellGraphSource(
     if (kind === HELD) {
       // A held body is keyed by where its script word starts (heldBody).
       return textOf(path)?.heldCallsOf(Number(name)) ?? [];
+    }
+    if (kind === ALIAS) {
+      return textOf(path)?.aliasUsesOf(name) ?? [];
     }
     if (kind !== FUNCTION) {
       return nameCalls(path, name);

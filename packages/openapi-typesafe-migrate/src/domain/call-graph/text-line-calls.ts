@@ -1,11 +1,13 @@
-import { closedSet } from "../closed-set.js";
+import { closedSet, type OpenEdge } from "../closed-set.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
 import { lexShell, wordsOf } from "../shell-lexer/shell-lexer.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
 import { passedFlags } from "../shell-policy/caller-arguments.js";
+import type { ShellWord } from "../shell-word-parts.js";
 import type { GraphCall } from "./caller-graph.js";
+import { namedSegment } from "./shell-bodies.js";
 import { appendedEdge, piecesOf } from "./shell-call-pieces.js";
-import { namedSegment } from "./shell-calls.js";
+import { readOwnForm } from "./word-reading.js";
 
 /**
  * The calls of a body in a text that no front-end models (docs/architecture/
@@ -38,7 +40,11 @@ export interface LineReading {
 /** The characters of a name, which a longer name has around the one looked for. */
 const NAME_CHARACTER_RE = /[A-Za-z0-9._-]/;
 const NEWLINE = "\n";
-const COMMENT = "#";
+/** What follows the quote that closes a string holding a command, or a key: its end. */
+const HOLDER_END_RE = /^\s*(?:$|[,:;}\])])/;
+const UNREAD_SITE: OpenEdge = "unread-site";
+/** A letter glued to the quote that opens a string of another kind (`f'…'`, `r"…"`). */
+const STRING_PREFIX_RE = /[A-Za-z]/;
 const LIST_SEPARATORS = "[,";
 const BLANK_RE = /\s/;
 
@@ -62,11 +68,15 @@ function namingLines(text: string, name: string): Map<number, number> {
   }
   return lines;
 }
-
-/** Whether the word at `at` of a command runs the target. */
-function runsTarget(invocation: Invocation, at: number, target: LineTarget): boolean {
-  const value = invocation.words[at]?.value ?? "";
-  return target.kind === "segment" ? namedSegment(value) === target.segment : value === target.name;
+/**
+ * The indexes of the words of a command that name the target. The line need not be a shell
+ * command (`- run: bash gen.sh -it`), so each is read as a run with the words after it; a word
+ * that only names it (`chmod +x gen.sh`) then passes words that hold no flag.
+ */
+function namingWords(invocation: Invocation, target: LineTarget): number[] {
+  const isNamed = (value: string) =>
+    target.kind === "segment" ? namedSegment(value) === target.segment : value === target.name;
+  return invocation.words.flatMap((word, index) => (isNamed(word.value) ? [index] : []));
 }
 
 /** The last character before `at` that is no blank, or "". */
@@ -78,10 +88,16 @@ function lastNonBlank(text: string, at: number): string {
   return index < 0 ? "" : (text[index] as string);
 }
 
-/** A text of a line to read, and whether it is a quoted element of a list of words. */
+/** A text of a line to read, where it starts, and how its quotes hold it. */
 interface LineText {
   readonly text: string;
+  readonly start: number;
   readonly isListElement: boolean;
+  /**
+   * Whether the line goes on past the quotes with more of the string (`'bash gen.sh ' + flags`,
+   * `'… %s' % flags`, `f'… {flag}'`): the words of the command are not all in them.
+   */
+  readonly isContinued: boolean;
 }
 
 /**
@@ -90,11 +106,24 @@ interface LineText {
  */
 function quotedTexts(text: string): LineText[] {
   const words = wordsOf(lexShell({ text }).tokens);
-  const quoted = words.flatMap(({ parts }) => parts.filter(isQuoted));
-  return quoted.map(({ span, body }) => ({
-    text: text.slice(body.start, body.end),
-    isListElement: LIST_SEPARATORS.includes(lastNonBlank(text, span.start) || NEWLINE),
-  }));
+  return words.flatMap(({ parts }) =>
+    parts.flatMap((part) => {
+      if (!isQuoted(part)) {
+        return [];
+      }
+      // A prefix glued to the quote makes another kind of string (`f'…'`, `r"…"`).
+      const isPrefixed = STRING_PREFIX_RE.test(text[part.span.start - 1] ?? "");
+      const isEnded = part.isClosed && HOLDER_END_RE.test(text.slice(part.span.end));
+      return [
+        {
+          text: text.slice(part.body.start, part.body.end),
+          start: part.body.start,
+          isListElement: LIST_SEPARATORS.includes(lastNonBlank(text, part.span.start) || NEWLINE),
+          isContinued: isPrefixed || !isEnded,
+        },
+      ];
+    }),
+  );
 }
 
 const isQuoted = (
@@ -102,44 +131,46 @@ const isQuoted = (
 ): part is Extract<WordPart, { kind: "double-quoted" | "single-quoted" }> =>
   part.kind === "double-quoted" || part.kind === "single-quoted";
 
-/** The runs of the target in one text, each a call at `location`. */
-function runsIn(text: string, target: LineTarget, location: string): GraphCall[] {
-  const { invocations } = findInvocations(text);
+/** The runs of the target in one text of a line, each a call at `location`. */
+function runsIn(text: LineText, target: LineTarget, location: string): GraphCall[] {
+  const { invocations } = findInvocations(text.text);
   return invocations.flatMap((invocation) =>
-    invocation.words.flatMap((word, at) => {
-      if (!runsTarget(invocation, at, target)) {
-        return [];
-      }
-      const pieces = piecesOf(invocation, at + 1, { shift: 0, isEditable: false });
-      const edge = appendedEdge(invocation, at);
-      return [{ ...ROOT, path: "", at: word.start, location, pieces, edge }];
+    namingWords(invocation, target).map((at): GraphCall => {
+      const word = invocation.words[at] as ShellWord;
+      const reading = { shift: 0, isEditable: false, words: readOwnForm };
+      const pieces = piecesOf(invocation, at + 1, reading);
+      // Words the line adds past the quotes reach the run unread.
+      const edge = text.isContinued ? UNREAD_SITE : appendedEdge(invocation, at);
+      return { ...ROOT, path: "", at: text.start + word.start, location, pieces, edge };
     }),
   );
 }
 
 const ROOT = { from: undefined, isSure: false, isEditable: false } as const;
 
-/** The calls of one naming line: its runs, as it is, in its comment, or in its quotes. */
+/**
+ * The calls of one naming line: the runs in it as it is and in each of its quotes, all of
+ * them, once each. A run in a quoted element of a list of words is a call the tool did not
+ * read; a line that names a script and runs it nowhere is one too.
+ */
 function lineCalls(line: string, target: LineTarget, location: string, reading: LineReading) {
-  const own = runsIn(line, target, location);
-  if (own.length > 0) {
-    return own;
+  const whole = { text: line, start: 0, isListElement: false, isContinued: false };
+  const quoted = quotedTexts(line).flatMap((part) => {
+    const calls = runsIn(part, target, location);
+    return calls.length > 0 && part.isListElement && reading.hasWordLists
+      ? [unreadCall(location)]
+      : calls;
+  });
+  const byPlace = new Map<number, GraphCall>();
+  for (const call of [...runsIn(whole, target, location), ...quoted]) {
+    // A run the line holds also as a quote's text (`bash -c "bash gen.sh"`) is read once, as
+    // the reading that does not see all its words says, where one does not.
+    const known = byPlace.get(call.at);
+    byPlace.set(call.at, known?.edge === undefined ? call : known);
   }
-  const comment = line.indexOf(COMMENT);
-  const commented = comment < 0 ? [] : runsIn(line.slice(comment + 1), target, location);
-  if (commented.length > 0) {
-    return commented;
-  }
-  for (const quoted of quotedTexts(line)) {
-    const calls = runsIn(quoted.text, target, location);
-    if (calls.length > 0 && quoted.isListElement && reading.hasWordLists) {
-      return [unreadCall(location)];
-    }
-    if (calls.length > 0) {
-      return calls;
-    }
-  }
-  return target.kind === "segment" ? [unreadCall(location)] : [];
+  const calls = [...byPlace.values()];
+  // A line that names a script inside a word (`srcs = ["gen.sh"]`) runs it unread.
+  return calls.length > 0 || target.kind === "name" ? calls : [unreadCall(location)];
 }
 
 /** A line that names a script and that the tool did not read as a run of it. */

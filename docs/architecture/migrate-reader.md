@@ -835,6 +835,17 @@ and an as-built note per stage are in ADR-048, "Fail closed"):
 The gate of each stage is the real corpus: zero lost automatic renames that were provably right,
 every other lost rename explained, every added step read.
 
+### Parameter forms
+
+A parameter expansion is read in one place, `shell-lexer/parameter-forms.ts`: `parameterFormOf`
+maps the written text of a `param` part (`$1`, `"${@:2}"`, `${1:-x}`, `${1:+…}`, `$X`,
+`${a[@]}`) to a closed union (positional, positional with a default, open positional, named,
+other), and `readsPositional` says whether a text reads a positional parameter at all. Readers
+match the union exhaustively; a form not listed as exact is open, never guessed. A shell word is
+then read once, by `readWord` of the call graph (migrate-call-graph.md, "One reading of words"):
+literal, one exact slot, or open. No regular expression outside `parameter-forms.ts` reads a
+positional form; `test/one-parameter-reading.test.ts` checks it.
+
 ## What stays
 
 These parts are sound, and the new design reuses them:

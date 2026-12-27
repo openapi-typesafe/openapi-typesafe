@@ -393,10 +393,75 @@ const OTHER_CASES: readonly CallGraphCase[] = [
   },
 ];
 
+/**
+ * Runs whose words a later line of the same text gives (the independent review of stage 1): a
+ * `\` continuation, a block, a manager's `--`, a list of arguments. Each stage that reads its
+ * format joins the lines, as "A line is read whole" says.
+ */
+const CONTINUED_CASES: readonly CallGraphCase[] = [
+  {
+    name: "a Dockerfile RUN continues the run on the next line",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh": FORWARD,
+      Dockerfile: "FROM node\nRUN bash gen.sh \\\n  -it\n",
+    },
+    kept: ["gen.sh"],
+    callers: ["Dockerfile:2"],
+    fixedIn: 4,
+  },
+  {
+    name: "a workflow block continues the run on the next line",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh": FORWARD,
+      ".github/workflows/a.yml": workflow("run: |\n          bash gen.sh \\\n            -it"),
+    },
+    kept: ["gen.sh"],
+    callers: [".github/workflows/a.yml:7"],
+    fixedIn: 3,
+  },
+  {
+    name: "a Jenkinsfile block continues the run on the next line",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh": FORWARD,
+      Jenkinsfile: "node {\n  sh '''\n    bash gen.sh \\\n      -it\n  '''\n}\n",
+    },
+    kept: ["gen.sh"],
+    callers: ["Jenkinsfile:3"],
+    fixedIn: 3,
+  },
+  {
+    name: "a workflow passes an old flag after npm's -- to a forwarding script",
+    files: {
+      "package.json": manifest({ gen: "bash gen.sh" }),
+      "gen.sh": FORWARD,
+      ".github/workflows/a.yml": workflow("run: npm run gen -- -it"),
+    },
+    kept: ["gen.sh"],
+    callers: [".github/workflows/a.yml:6"],
+    fixedIn: 1,
+  },
+  {
+    name: "a tasks.json gives the run its words on another line",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh": FORWARD,
+      ".vscode/tasks.json":
+        '{\n  "tasks": [\n    {\n      "command": "bash gen.sh",\n      "args": ["-it"]\n    }\n  ]\n}\n',
+    },
+    kept: ["gen.sh"],
+    callers: [".vscode/tasks.json:4"],
+    fixedIn: 3,
+  },
+];
+
 export const CALL_GRAPH_CASES: readonly CallGraphCase[] = [
   ...COMPOSITE_CASES,
   ...SHELL_CASES,
   ...POSITION_CASES,
   ...JUST_CASES,
   ...OTHER_CASES,
+  ...CONTINUED_CASES,
 ];

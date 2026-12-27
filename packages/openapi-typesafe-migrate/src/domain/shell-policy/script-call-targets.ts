@@ -1,4 +1,4 @@
-import { definedAt } from "../call-graph/shell-calls.js";
+import { definedAt } from "../call-graph/shell-bodies.js";
 import { type CallableScripts, type ScriptCall, scriptCalls } from "../package-script-calls.js";
 import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";

@@ -1,4 +1,5 @@
 import type { StubFlow } from "../source/embedded-script.js";
+import type { Span } from "../source/span.js";
 import { type Destination, isImplicitlyRead, NONE, OUTPUT } from "./data-destinations.js";
 import type { Descriptors } from "./descriptors.js";
 import type { Written } from "./producer-texts.js";
@@ -22,6 +23,11 @@ export interface KeyedData {
 export interface DataReader {
   readonly key: string;
   readonly destination: Destination;
+  /**
+   * The command a pipe gives the output to, where it runs it as a script (`cat F | bash -s --
+   * -it`): its words after the options are the script's parameters. A span in the Source.
+   */
+  readonly runner?: Span;
   /** The pipeline of the command, for one whose output fills a substitution. */
   readonly place: ScriptSpan;
 }

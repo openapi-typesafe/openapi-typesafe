@@ -28,7 +28,7 @@ import { type CommandContext, programFindings } from "./program-findings.js";
 import { type IsWrittenAsIs, isOnlyRefusal, WRITTEN_AS_IS } from "./proven-rename.js";
 import { type ReadCommands, textVariables } from "./script-variables.js";
 import { type ProgramFolders, pathContext } from "./search-path.js";
-import { aliasFindings, callerFindings } from "./shell-callers.js";
+import { callerFindings } from "./shell-callers.js";
 import type { PriorShell, SourceSite } from "./shell-effects.js";
 import { sourceNamedFinding } from "./step-words.js";
 import { dataFindings, unreadFindings, withoutWrittenEdits } from "./unread-findings.js";
@@ -48,8 +48,6 @@ function generatorIndex(invocation: Invocation): number | undefined {
     index !== undefined && decide(policyWord(invocation, index), "program").kind === "rename";
   return isGenerator ? index : undefined;
 }
-
-const runsGenerator = (invocation: Invocation): boolean => generatorIndex(invocation) !== undefined;
 
 /**
  * The index of the generator in an invocation, also where its program is a variable that may run
@@ -154,6 +152,13 @@ export interface ScriptReading {
   readonly runFiles: readonly string[];
 }
 
+/** What the call graph reads of a text besides its commands. */
+const callerReading = (read: ReadCommands) => ({
+  loopVariables: read.loopVariables,
+  holeScopes: read.holeScopes,
+  fedScripts: read.fedScripts ?? [],
+});
+
 /** The findings of the commands of a text, with the variables they set. */
 function commandFindings(read: ReadCommands, locate: Locate, context: ScriptContext): Finding[] {
   const { invocations } = read;
@@ -180,6 +185,7 @@ function commandFindings(read: ReadCommands, locate: Locate, context: ScriptCont
   );
   const script = {
     invocations,
+    ...callerReading(read),
     locate,
     graph: context.sourced?.callerGraph,
     findings: guardedGroupFindings(invocations, own, locate),
@@ -196,16 +202,15 @@ function linkedFindings(
   programOf: (invocation: Invocation) => number | undefined,
 ): Finding[] {
   const { invocations, findings: own } = script;
-  const aliases = aliasFindings(invocations, runsGenerator, script.locate);
   const callers = callerFindings(script, programOf);
   const decided = callerGroupFindings(
-    [...new Set([...aliases.keys(), ...callers.keys()])].map((invocation) => {
+    [...callers.keys()].map((invocation) => {
       const program = programOf(invocation) ?? 0;
       const outcome = callers.get(invocation);
       return {
         invocation,
         own: own.get(invocation) ?? [],
-        callers: [...(aliases.get(invocation) ?? []), ...(outcome?.findings ?? [])],
+        callers: outcome?.findings ?? [],
         refusal: outcome?.refusal,
         program,
         at: script.locate(invocation.words[program]?.start ?? 0),

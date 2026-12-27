@@ -27,8 +27,12 @@ import {
  * never read again, so all questions together cost the size of the graph.
  */
 
-/** A body gets at most this many positional slots; past them its slots widen to all words. */
-const MAX_POSITION_SLOTS = 4;
+/**
+ * The last position a slot keeps; a slot past it widens to all words, not exact. A rule by
+ * position, not by the number of slots asked for, so the answer does not depend on the order of
+ * the questions, and a body has at most twice this many states (an `at` and a `from` slot each).
+ */
+const MAX_POSITION = 4;
 /** The edge of a forward in a text that runs itself: its callers are not in the project. */
 const ROOT_FORWARD: OpenEdge = "no-visible-caller";
 
@@ -59,7 +63,6 @@ export class CallerPass {
   private readonly source: GraphSource;
   private readonly facts = new Map<string, StateFacts>();
   private readonly states = new Map<string, { body: BodyKey; slot: Slot }>();
-  private readonly slotsOf = new Map<BodyKey, Set<string>>();
   private readonly summaries = new Map<string, ReachSummary>();
   private readonly listed = new Set<string>();
 
@@ -69,34 +72,35 @@ export class CallerPass {
 
   /** What reaches the slots of a body (CallerGraph.reachOf). */
   reach(body: BodyKey, slots: readonly Slot[]): CallerReach {
-    const starts = slots.map((slot) => this.stateKey(body, slot).key);
-    const summary = this.summaryOf(starts);
+    const states = slots.map((slot) => this.stateKey(body, slot));
+    const starts = states.map(({ key }) => key);
+    const summary = this.summaryOf(states);
     const entry = starts.map((key) => this.factsOf(key).entry).find((one) => one !== undefined);
     return { summary, entry, ...this.unlisted(starts) };
   }
 
   /** What reaches the slots of a body, listing no site (CallerGraph.summaryOf). */
   summary(body: BodyKey, slots: readonly Slot[]): ReachSummary {
-    return this.summaryOf(slots.map((slot) => this.stateKey(body, slot).key));
+    return this.summaryOf(slots.map((slot) => this.stateKey(body, slot)));
   }
 
-  private summaryOf(starts: readonly string[]): ReachSummary {
-    for (const start of starts) {
-      this.finish(start);
+  /** The joined summary of the states, not exact where one of them is widened. */
+  private summaryOf(states: readonly { key: string; isWidened: boolean }[]): ReachSummary {
+    for (const { key } of states) {
+      this.finish(key);
     }
-    return starts.reduce(
-      (joined, key) => joinSummaries(joined, this.summaries.get(key) ?? EMPTY_SUMMARY),
+    const summary = states.reduce(
+      (joined, { key }) => joinSummaries(joined, this.summaries.get(key) ?? EMPTY_SUMMARY),
       EMPTY_SUMMARY,
     );
+    const isWidened = states.some((state) => state.isWidened);
+    return isWidened ? { ...summary, isExact: false } : summary;
   }
 
-  /** The key of a state, its slot widened to all words past the body's limit of slots. */
+  /** The key of a state, its slot widened to all words past MAX_POSITION. */
   private stateKey(body: BodyKey, slot: Slot): { key: string; isWidened: boolean } {
-    const known = this.slotsOf.get(body) ?? new Set<string>();
-    this.slotsOf.set(body, known);
-    const isWidened = !known.has(slotKey(slot)) && known.size >= MAX_POSITION_SLOTS;
+    const isWidened = slot.position > MAX_POSITION;
     const read = isWidened ? ALL_WORDS : slot;
-    known.add(slotKey(read));
     const key = `${body}\u0000${slotKey(read)}`;
     this.states.set(key, { body, slot: read });
     return { key, isWidened };

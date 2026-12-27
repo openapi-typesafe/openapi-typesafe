@@ -2,6 +2,7 @@ import { isMap, isScalar, textEntries, valuesAt } from "../domain/config-tree.js
 import type { Change, ManualStep } from "../domain/migration-findings.js";
 import { FLAG_RENAMES, MIGRATED_GENERATOR_COMMAND } from "../domain/package-names.js";
 import { lastTakesAppended } from "../domain/project-commands.js";
+import { readsPositional } from "../domain/shell-lexer/parameter-forms.js";
 import { ownParsedCommands } from "../domain/shell-policy/parsed-commands.js";
 import { documentCode, isMarkdownFile } from "./document-code.js";
 import type { ShellTextKind } from "./file-migrations.js";
@@ -65,8 +66,6 @@ const COMMENT_MARK = "#";
 const BLANKS_RE = /\s+/;
 /** A make variable a recipe line reads: `$(F)`, `${F}`. */
 const MAKE_REFERENCE_RE = /\$[({]([A-Za-z_][\w.-]*)[)}]/g;
-/** A shell script's positional words: `"$@"`, `$*`, `$1`. */
-const POSITIONAL_RE = /\$(?:[@*1-9]|\{[@*1-9])/;
 const RECIPE_PREFIX = "\t";
 const VALUE_MARK = "=";
 
@@ -170,7 +169,7 @@ function addCallables(callables: Callables, file: CallScanFile, readers: Documen
   if (lines.length === 0) {
     return;
   }
-  if (file.shellKind === "script" && POSITIONAL_RE.test(file.text ?? "")) {
+  if (file.shellKind === "script" && readsPositional(file.text ?? "")) {
     add(callables.files, baseName(file.path), file.path);
   } else if (file.shellKind === "makefile") {
     addTargets(callables, file, lines);

@@ -33,9 +33,9 @@ describe("textLineCalls", () => {
     ]);
   });
 
-  it("textLineCalls reads a run in the text of a comment", () => {
+  it("textLineCalls gives an unread call for a run in the text of a comment", () => {
     expect(callsIn("# usage: ./gen.sh -it\n")).toEqual([
-      { location: "ci.yml:1", words: ["-it"], edge: undefined },
+      { location: "ci.yml:1", words: [], edge: "unread-site" },
     ]);
   });
 

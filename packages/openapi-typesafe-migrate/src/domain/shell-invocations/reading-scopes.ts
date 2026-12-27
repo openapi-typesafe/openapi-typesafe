@@ -279,6 +279,8 @@ export function addLoopVariable(found: Found, reading: Reading, command: Compoun
   const name = reading.script.text.slice(command.name.span.start, command.name.span.end);
   if (NAME_RE.test(name)) {
     const { start } = placeOf(reading.script, command.name.span);
-    found.loopVariables.push({ name, offset: start, scope: scopeOf(found, reading) });
+    const { end } = placeOf(reading.script, command.span);
+    const items = { text: reading.script.text, words: command.items };
+    found.loopVariables.push({ name, offset: start, scope: scopeOf(found, reading), end, items });
   }
 }

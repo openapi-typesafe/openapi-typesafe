@@ -1,89 +1,52 @@
 import type { OpenEdge } from "../closed-set.js";
 import { GENERATOR_VALUE_OPTIONS } from "../generator-options.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
+import { parameterFormOf } from "../shell-lexer/parameter-forms.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import type { ArgPiece, Slot } from "./caller-slots.js";
+import { ALL_WORDS, type ArgPiece, type Slot } from "./caller-slots.js";
+import type { WordReader, WordReading } from "./word-reading.js";
 
 /**
  * The words of a shell call as pieces of the call graph (docs/architecture/migrate-call-graph.md,
- * "Positions"): a parameter word is a forward of the caller's words (`"$@"`, `"${@:2}"`, `$1`, a
- * make `$(1)`), any other a written word, proven to give one field only where no part of it may
- * split, glob, expand to nothing or to many (`$X`, `*`, `{a,b}`, `"${a[@]}"`).
+ * "Positions"): a word that reads one exact slot (word-reading.ts) is a forward of the caller's
+ * words (`"$@"`, `"${@:2}"`, `$1`, `"$s"` with `s="$1"`, a make `$(1)`); an open one is a
+ * forward of all of them at no known place; any other a written word, proven to give one field
+ * only where no part of it may split, glob, expand to nothing or to many (`$X`, `*`, `{a,b}`,
+ * `"${a[@]}"`).
  */
 
-/** All the caller's words, from an offset: `$@`, `$*`, `${@}`, `${@:2}`. */
-const ALL_WORDS_RE = /^\$\{?[@*](?:[:}][^}]*)?\}?$/;
-/** An offset of all the words, with nothing after it: `${@:2}`. */
-const OFFSET_RE = /^\$\{[@*]:(\d+)\}$/;
-/** One numbered parameter: `$1`, `${2}`, `${2:-x}`; not `$0`. */
-const NUMBERED_RE = /^\$\{?([1-9]\d*)(?:[:}][^}]*)?\}?$/;
-/** An argument of a make `$(call …)`: `$(1)`, `${2}`, `$1`. */
-const MAKE_ARGUMENT_RE = /^\$(?:([1-9])|[({]([1-9]\d*)[)}])$/;
 /** A literal that the shell may expand into other fields: a glob, or a brace word (any `{`). */
 const EXPANDING_LITERAL_RE = /[*?[{]/;
-/** A quoted expansion of many words: `"$@"`, `"${a[@]}"`. */
-const MANY_WORDS_RE = /\$\{?@|\[@\]/;
-/** A parameter reference in a word's text: `$1`, `${2}`, `$@`, `$*`, `$#`. */
-const PARAMETER_RE = /\$\{?[1-9@*#]/;
-/** A whole word that is one parameter: `"$@"`, `$*`, `"$1"`, `${2}`. */
-const PARAMETER_WORD_RE = /^\$\{?(?:[@*]|[1-9]\d*)\}?$/;
-const DOUBLE_QUOTE = '"';
-const FIRST = 1;
 
-/** The forward that a word is as a whole, and whether double quotes hold it. */
-interface WordForward {
-  readonly slot: Slot;
-  readonly isQuoted: boolean;
-  /** Whether a make argument fills it (`$(1)`), not the shell. */
-  readonly isHole: boolean;
+/** Whether a parameter part in double quotes gives one field: not `"$@"` nor `"${a[@]}"`. */
+function isOneFieldParameter(written: string): boolean {
+  const form = parameterFormOf(written);
+  return (
+    !(form.kind === "positional" && form.isAll && form.slot.kind === "from") &&
+    !(form.kind === "named" && form.elements === "all") &&
+    form.kind !== "open-positional"
+  );
 }
 
-/** The forward a word's parts are, if they are one parameter of the caller's words. */
-export function forwardOf(
-  text: string,
-  parts: readonly WordPart[],
-  isQuoted = false,
-): WordForward | undefined {
-  const [part, ...rest] = parts;
-  if (part === undefined || rest.length > 0) {
-    return undefined;
-  }
-  const written = text.slice(part.span.start, part.span.end);
-  if (part.kind === "double-quoted") {
-    return forwardOf(text, part.parts, true);
-  }
-  if (part.kind === "hole") {
-    const match = MAKE_ARGUMENT_RE.exec(written);
-    const number = match?.[1] ?? match?.[2];
-    return number === undefined ? undefined : { slot: atSlot(number), isQuoted, isHole: true };
-  }
-  if (part.kind !== "param") {
-    return undefined;
-  }
-  const offset = OFFSET_RE.exec(written)?.[1];
-  if (ALL_WORDS_RE.test(written)) {
-    const position = Math.max(FIRST, Number(offset ?? FIRST));
-    return { slot: { kind: "from", position }, isQuoted, isHole: false };
-  }
-  const numbered = NUMBERED_RE.exec(written)?.[1];
-  return numbered === undefined ? undefined : { slot: atSlot(numbered), isQuoted, isHole: false };
-}
-
-const atSlot = (number: string): Slot => ({ kind: "at", position: Number(number) });
+/** Whether the parts inside double quotes are proven to give exactly one field. */
+const isQuotedOneField = (text: string, parts: readonly WordPart[]): boolean =>
+  parts.every(
+    (part) =>
+      part.kind !== "param" || isOneFieldParameter(text.slice(part.span.start, part.span.end)),
+  );
 
 /** Whether a word's parts are proven to give exactly one field (above). */
 function isOneField(text: string, parts: readonly WordPart[]): boolean {
   return parts.every((part) => {
-    const written = text.slice(part.span.start, part.span.end);
     switch (part.kind) {
       case "literal":
-        return !EXPANDING_LITERAL_RE.test(written);
+        return !EXPANDING_LITERAL_RE.test(text.slice(part.span.start, part.span.end));
       case "escape":
       case "single-quoted":
         return true;
       case "double-quoted":
-        return !MANY_WORDS_RE.test(written);
+        return isQuotedOneField(text, part.parts);
       default:
         return false;
     }
@@ -96,60 +59,112 @@ const shiftedBy = (slot: Slot, shift: number): Slot => ({
   position: slot.position + shift,
 });
 
+/** How the words of a command are read as pieces. */
+export interface PieceReading {
+  /** The words the sure `shift` commands of the body drop before the command. */
+  readonly shift: number;
+  readonly isEditable: boolean;
+  /** The one reading of words (word-reading.ts). */
+  readonly words: WordReader;
+}
+
+/** A word that may hold any of the body's words: all of them, at no known position. */
+const OPEN_FORWARD: Extract<ArgPiece, { kind: "forward" }> = {
+  kind: "forward",
+  slot: ALL_WORDS,
+  isSplit: true,
+  isOneField: false,
+  isOpen: true,
+};
+
+/** The forward a reading is, moved by `shift` where its form reads it at the command. */
+function forwardOfReading(read: WordReading, shift: number) {
+  switch (read.kind) {
+    case "literal":
+      return undefined;
+    case "open":
+      return OPEN_FORWARD;
+    case "slot": {
+      const { isSplit, isOneField } = read;
+      return { kind: "forward", slot: shiftedBy(read.slot, shift), isSplit, isOneField } as const;
+    }
+  }
+}
+
+/**
+ * The forward the word at `index` is, if it reads a parameter. A copy (`"$s"`) reads the slot
+ * where its variable is set, with the shift there in it already: the reader tells which.
+ */
+function forwardPiece(invocation: Invocation, index: number, reading: PieceReading) {
+  const read = reading.words(invocation, index);
+  const isOwnForm = read.kind === "slot" && read.isCopy !== true;
+  return forwardOfReading(read, isOwnForm ? reading.shift : 0);
+}
+
 /** The pieces of the words of `invocation` from index `from` (above). */
-export function piecesOf(
-  invocation: Invocation,
-  from: number,
-  options: { readonly shift: number; readonly isEditable: boolean },
-): ArgPiece[] {
+export function piecesOf(invocation: Invocation, from: number, reading: PieceReading): ArgPiece[] {
   const { text } = invocation.script;
   return invocation.lexed.slice(from).map((lexed, offset): ArgPiece => {
-    const word = invocation.words[from + offset] as ShellWord;
-    const forward = forwardOf(text, lexed.parts);
+    const forward = forwardPiece(invocation, from + offset, reading);
     if (forward !== undefined) {
-      const isOne = forward.isQuoted && forward.slot.kind === "at";
-      const slot = shiftedBy(forward.slot, options.shift);
-      return { kind: "forward", slot, isSplit: !forward.isQuoted, isOneField: isOne };
+      return forward;
     }
+    const word = invocation.words[from + offset] as ShellWord;
     const one = isOneField(text, lexed.parts);
     const piece = { kind: "written", value: word.value, isOneField: one } as const;
-    return options.isEditable ? { ...piece, word } : piece;
+    return reading.isEditable ? { ...piece, word } : piece;
   });
+}
+
+/** The slots a generator command reads, and whether each is read at a known place. */
+export interface ReadSlots {
+  readonly slots: readonly Slot[];
+  /** Whether no word may hold the body's words at a place the tool does not know. */
+  readonly isExact: boolean;
+  /** Whether the shell splits a word that reads them (`$1`, `$s` with `s="$1"`). */
+  readonly isSplit: boolean;
 }
 
 /**
  * The slots of the caller's words that a generator command reads after its program at `from`,
  * moved by the words its body's `shift` commands drop.
  */
-export function readSlots(invocation: Invocation, from: number, shift: number): Slot[] {
-  const { text } = invocation.script;
-  return invocation.lexed.slice(from).flatMap((lexed) => {
-    const forward = forwardOf(text, lexed.parts);
-    return forward === undefined ? [] : [shiftedBy(forward.slot, shift)];
-  });
+export function readSlots(invocation: Invocation, from: number, reading: PieceReading) {
+  const forwards = invocation.lexed
+    .slice(from)
+    .flatMap((_, offset) => forwardPiece(invocation, from + offset, reading) ?? []);
+  const slots = forwards.map(({ slot }) => slot);
+  const isExact = forwards.every((piece) => piece.isOpen !== true);
+  const isSplit = forwards.some((piece) => piece.isSplit);
+  return { slots, isExact, isSplit } satisfies ReadSlots;
 }
 
 /**
  * Whether the generator reads its parameters only as whole words (`"$@"`, `"$1"`) at a flag
- * place: a glued word (`"$1.yaml"`) or a word after a value option (`--redoc "$1"`) may give a
- * caller's word as a value. A word a caller passes that no parameter reads reaches nothing.
+ * place: a glued or open word (`"$1.yaml"`) or a word after a value option (`--redoc "$1"`)
+ * may give a caller's word as a value. A word a caller passes that no parameter reads reaches
+ * nothing.
  */
-export function readsWholeWordsAsFlags(words: readonly ShellWord[]): boolean {
-  return words.every(
-    (word, index) =>
-      !PARAMETER_RE.test(word.raw) ||
-      (PARAMETER_WORD_RE.test(word.value) &&
-        !GENERATOR_VALUE_OPTIONS.has(words[index - 1]?.value ?? "")),
-  );
+export function readsWholeWordsAsFlags(invocation: Invocation, words: WordReader): boolean {
+  return invocation.words.every((_, index) => {
+    const read = words(invocation, index);
+    const before = invocation.words[index - 1]?.value ?? "";
+    return (
+      read.kind === "literal" || (read.kind === "slot" && !GENERATOR_VALUE_OPTIONS.has(before))
+    );
+  });
 }
 
-/** Whether a word of a command reads a parameter outside double quotes (`$@`, `$1`). */
-export const readsSplitParameters = (words: readonly ShellWord[]): boolean =>
-  words.some((word) => PARAMETER_RE.test(word.raw) && !word.raw.startsWith(DOUBLE_QUOTE));
+/** Whether a word of a command reads a parameter the shell splits (`$@`, `$1`), or open. */
+export const readsSplitParameters = (invocation: Invocation, words: WordReader): boolean =>
+  invocation.words.some((_, index) => {
+    const read = words(invocation, index);
+    return read.kind === "open" || (read.kind === "slot" && read.isSplit);
+  });
 
 /** Whether a command's words read a parameter of its body at all. */
-export const readsParameters = ({ words }: Invocation): boolean =>
-  words.some((word) => PARAMETER_RE.test(word.raw));
+export const readsParameters = (invocation: Invocation, words: WordReader): boolean =>
+  invocation.words.some((_, index) => words(invocation, index).kind !== "literal");
 
 /** The programs that append words they read from their input to the command they run. */
 const INPUT_APPENDERS: ReadonlySet<string> = new Set(["xargs", "parallel"]);

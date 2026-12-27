@@ -1,3 +1,4 @@
+import type { PositionalSlot } from "../shell-lexer/parameter-forms.js";
 import type { ShellWord } from "../shell-word-parts.js";
 
 /**
@@ -9,9 +10,7 @@ import type { ShellWord } from "../shell-word-parts.js";
  */
 
 /** The parameters of a body a reader reads: `"$@"` is from 1, `"${@:3}"` from 3, `"$2"` at 2. */
-export type Slot =
-  | { readonly kind: "from"; readonly position: number }
-  | { readonly kind: "at"; readonly position: number };
+export type Slot = PositionalSlot;
 
 /** A word a call writes, or a forward of its own caller's words. */
 export type ArgPiece =
@@ -30,6 +29,11 @@ export type ArgPiece =
       readonly isSplit: boolean;
       /** Whether the forward is proven to give one field (`"$2"`). */
       readonly isOneField: boolean;
+      /**
+       * Whether the tool does not know which of the slot's words it gives: a variable that two
+       * sets of a parameter may reach (parameter-copies.ts). It is never at an exact position.
+       */
+      readonly isOpen?: boolean;
     };
 
 /** A forward of a call that fills a slot, with the slot of its caller that it reads. */
@@ -71,25 +75,43 @@ function shifted(forward: Slot, at: number, wanted: Slot): Slot {
   return { kind: isOneWord ? "at" : "from", position };
 }
 
-/** The pieces of `pieces` that fill `slot`, read in order (above). */
+/**
+ * The slot of the caller that a forward filling `wanted` reads: its own where it gives one field
+ * or every word is wanted, all words where it is open or stands past an unproven piece.
+ */
+function filledForward(
+  piece: Extract<ArgPiece, { kind: "forward" }>,
+  place: { readonly at: number; readonly wanted: Slot; readonly isPlaced: boolean },
+): FilledForward {
+  const read = place.isPlaced ? shifted(piece.slot, place.at, place.wanted) : ALL_WORDS;
+  const slot = piece.isOpen === true ? ALL_WORDS : piece.isOneField ? piece.slot : read;
+  return { slot, isSplit: piece.isSplit };
+}
+
+/**
+ * The pieces of `pieces` that fill `slot`, read in order (above). A slot of every word (`"$@"`)
+ * is filled by every piece wherever it stands, so an unknown position makes it no less exact,
+ * and a forward past an unproven piece still gives its own slot.
+ */
 export function fillingOf(pieces: readonly ArgPiece[], slot: Slot): SlotFilling {
   const written: Extract<ArgPiece, { kind: "written" }>[] = [];
   const forwards: FilledForward[] = [];
+  const isEveryWord = slot.kind === "from" && slot.position === FIRST;
   let position = FIRST;
   let isKnown = true;
   let isExact = true;
   for (const piece of pieces) {
     const isOne = piece.isOneField;
+    const isPlaced = isKnown || isEveryWord;
     // Past an unproven piece, any later piece may stand at the slot's position.
-    const isFilling = !isKnown || reads(slot, position) || (!isOne && slot.position >= position);
+    const isFilling = !isPlaced || reads(slot, position) || (!isOne && slot.position >= position);
     if (isFilling) {
       // A piece is at a proven position when every piece before it gives one field.
-      isExact &&= isKnown;
+      isExact &&= isPlaced && (piece.kind === "written" || piece.isOpen !== true);
       if (piece.kind === "written") {
         written.push(piece);
       } else {
-        const read = isKnown ? shifted(piece.slot, position, slot) : ALL_WORDS;
-        forwards.push({ slot: isOne ? piece.slot : read, isSplit: piece.isSplit });
+        forwards.push(filledForward(piece, { at: position, wanted: slot, isPlaced }));
       }
     }
     isKnown &&= isOne;

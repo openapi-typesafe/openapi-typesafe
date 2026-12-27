@@ -1,5 +1,6 @@
 import { recipeHeaders } from "./just-recipe-parameters.js";
 import { GENERATOR_COMMAND } from "./package-names.js";
+import { readsPositional } from "./shell-lexer/parameter-forms.js";
 
 /**
  * Which recipes of a justfile pass their arguments on (round 28): a recipe line that runs the old
@@ -17,8 +18,6 @@ export interface JustRecipes {
 
 const NAME_RE = /^@?([A-Za-z_][A-Za-z0-9_-]*)/;
 const PARAMETER_NAME_RE = /^[+*$]*([A-Za-z_][A-Za-z0-9_-]*)/;
-/** The positional arguments as a shell reads them: `$@`, `$*`, `$1`, `${1}`, `${@}`. */
-const POSITIONAL_RE = /\$(?:[@*1-9]|\{[@*1-9])/;
 const HOLE_OPEN = "{{";
 const HOLE_CLOSE = "}}";
 const NON_NAME_RE = /[^A-Za-z0-9_-]+/;
@@ -78,7 +77,7 @@ function holeNames(line: string): Set<string> {
 function pastesArguments(line: string, parameters: readonly string[]): boolean {
   const holes = holeNames(line);
   return (
-    POSITIONAL_RE.test(line) ||
+    readsPositional(line) ||
     parameters.some(
       (name) =>
         holes.has(name) ||
