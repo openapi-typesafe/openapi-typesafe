@@ -80,7 +80,8 @@ function run(transform: Transform, value: unknown, input: ContextInput, code?: s
  * empty enums that dedupe to one, which the union names twice, as the original did. Seeds
  * 1688948567 and -873301231: the same for two `patternProperties` of empty enums, which the index
  * signature's value names twice (`A | A`). Seed 982406046: the same for a header's `anyOf` whose
- * empty enums have different metadata keys. Every failed seed is pinned here (CONTRIBUTING.md).
+ * empty enums have different metadata keys. Seed 922336159: the same for a `oneOf` in the `oneOf` of
+ * a component parameter. Every failed seed is pinned here (CONTRIBUTING.md).
  */
 const NO_FLAGS = Object.fromEntries(OPTION_KEYS.map((name) => [name, false]));
 
@@ -266,6 +267,21 @@ const EXAMPLES = [
                 },
               },
             },
+          },
+        },
+      },
+    },
+    { ...pinnedInput({ enum: true, dedupeEnums: true }) },
+    undefined,
+  ],
+  [
+    {
+      components: {
+        parameters: {
+          Pet: {
+            name: "q",
+            in: "query",
+            schema: { oneOf: [{ oneOf: [{ enum: [] }, { enum: [] }] }] },
           },
         },
       },
