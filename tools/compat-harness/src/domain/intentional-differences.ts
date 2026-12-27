@@ -25,7 +25,7 @@ export interface PatternDifference extends DifferenceDescription {
   readonly candidate: string | ((match: string, group: string) => string);
 }
 
-/** A difference only the types of the whole text decide, so it rewrites the text itself. */
+/** A difference one match cannot decide (types, names taken before), so it rewrites the text. */
 export interface TextDifference extends DifferenceDescription {
   readonly rewrite: (golden: string) => string;
 }
@@ -37,12 +37,11 @@ import {
   withIndexPropertyTypes,
 } from "./index-signature-property-types.ts";
 import { FIXED_READ_WRITE_TYPES, FORK_BASE_READ_WRITE_TYPES } from "./read-write-marker-texts.ts";
+import { withIdentifierRootTypeNames } from "./root-type-names.ts";
 import { type WidenedEnumValuesFinder, withOwnValuesTypes } from "./widened-enum-values.ts";
 
 const UPSTREAM = "openapi-ts/openapi-typescript";
 const LEGACY_BUGS = "docs/internal/research/legacy-bugs.md";
-/** A character that cannot be part of a TypeScript identifier (ADR-019 uses the same table). */
-const NON_IDENTIFIER_CHARACTER = /[^\p{ID_Continue}$\u200C\u200D]/gu;
 
 /** A pattern that matches `text` literally. */
 function literalPattern(text: string): RegExp {
@@ -112,15 +111,6 @@ export const INTENTIONAL_DIFFERENCES: readonly PatternDifference[] = [
     candidate: "export const value$1",
   },
   {
-    id: "root-type-name-identifier-characters",
-    issues: [`${LEGACY_BUGS} item 16`],
-    description:
-      "`--root-types-keep-casing`: characters that cannot be in an identifier become `_`",
-    // Kept casing applies to schema root types only, which always have the `Schema` prefix.
-    golden: /^export type (Schema[^\s=<]*[^\p{ID_Continue}$\s=<][^\s=<]*) = /gmu,
-    candidate: (_match, name) => `export type ${name.replace(NON_IDENTIFIER_CHARACTER, "_")} = `,
-  },
-  {
     id: "root-type-name-leading-digit",
     issues: [`${LEGACY_BUGS} item 16`],
     description:
@@ -146,7 +136,7 @@ export interface RewrittenGolden {
 }
 
 /**
- * The pattern differences and the ones that read the types of the text. The latter run last: they
+ * The pattern differences and the ones that read the whole text. The latter run last: they
  * read the golden text as the other rules left it (the fixed `ReadonlyArray` helper).
  */
 export function intentionalDifferences(
@@ -154,6 +144,14 @@ export function intentionalDifferences(
 ): readonly IntentionalDifference[] {
   return [
     ...INTENTIONAL_DIFFERENCES,
+    {
+      id: "root-type-name-identifier-characters",
+      issues: [`${LEGACY_BUGS} item 16`],
+      description:
+        "`--root-types-keep-casing`: characters that cannot be in an identifier become `_`, and a " +
+        "name an earlier schema took gets a number (`_2`)",
+      rewrite: withIdentifierRootTypeNames,
+    },
     {
       id: "enum-values-widened-location",
       issues: [`${LEGACY_BUGS} item 21`],

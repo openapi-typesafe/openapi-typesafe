@@ -3,7 +3,8 @@
  * (`Pet & { mode?: CatMode }`) where the base already types it by another enum (`PetMode`). Two
  * TypeScript enums intersect to `never`, so the schema had no value there, and the output compiled
  * (ADR-021, 2026-11-16). The current generator types the property by the base's enum, narrowed to
- * the values both list (`PetMode.a`), which changes types of output that compiles.
+ * the values both list (`PetMode.a`), or by the enums of all the variants of a `oneOf` next to it,
+ * which changes types of output that compiles.
  */
 
 import {
@@ -87,25 +88,26 @@ function isInIntersection(lines: readonly string[], lineIndex: number): boolean 
 }
 
 /**
- * The values of a type that is an enum other than `own`, its member or a union of its members;
- * an undefined value for a member the enum does not declare.
+ * The values of a type whose every part is an enum other than `own` or a member of one: one base's
+ * enum, or a union with the enum of each variant of a `oneOf` (`UserType | AssistantType`). An
+ * undefined value stands for a member the enum does not declare.
  */
 function baseEnumValues(
   type: string,
   own: string,
   enums: ReadonlyMap<string, EnumBlock>,
 ): (string | undefined)[] | undefined {
-  const parts = type.split(UNION_SEPARATOR).map((part) => ENUM_TYPE_RE.exec(part));
-  const baseName = parts[0]?.[1];
-  const base = baseName === undefined ? undefined : enums.get(baseName);
-  if (base === undefined || baseName === own || parts.some((part) => part?.[1] !== baseName)) {
-    return undefined;
+  const admitted: (string | undefined)[] = [];
+  for (const part of type.split(UNION_SEPARATOR)) {
+    const [, name = "", member] = ENUM_TYPE_RE.exec(part) ?? [];
+    const base = enums.get(name);
+    if (base === undefined || name === own) {
+      return undefined;
+    }
+    const values = memberValues(base);
+    admitted.push(...(member === undefined ? values.values() : [values.get(member)]));
   }
-  const values = memberValues(base);
-  return parts.flatMap((part) => {
-    const member = part?.[2];
-    return member === undefined ? [...values.values()] : [values.get(member)];
-  });
+  return admitted;
 }
 
 /** The golden enums a line names as types, and where each name starts. */
@@ -121,8 +123,8 @@ function enumReferences(
 }
 
 /**
- * The own enum whose reference the candidate line replaces by the base enum, its member or a union
- * of its members, each a value of the own enum; undefined when the line changed otherwise.
+ * The own enum whose reference the candidate line replaces by base enums, their members or a union
+ * of these, each a value of the own enum; undefined when the line changed otherwise.
  */
 function unifiedEnum(
   golden: string,
@@ -211,7 +213,7 @@ function isFooterKept(
  * at the end of the file. Both texts are normalized.
  *
  * A changed line must sit in an object literal opened by ` & {`, and replace one reference to a
- * golden enum by another golden enum, its member or a union of its members, where every value the
+ * golden enum by other golden enums, their members or a union of these, where every value the
  * replacement admits is a value of the replaced enum: the base's values the own enum also lists.
  * Which enum the intersected base declares is not checked: the base is often reached through
  * `$ref`s and `Omit<…>` that the text does not resolve, so the shape of the change is the test.
