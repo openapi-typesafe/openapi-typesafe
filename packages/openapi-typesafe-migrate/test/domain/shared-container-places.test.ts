@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { usedDocumentValues } from "../../src/domain/config-documents.js";
+import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
 import { COMPOSE_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 
@@ -10,7 +11,8 @@ const newName = (text: string): string => text.replaceAll("openapi-typescript", 
 
 function migrateCompose(text: string) {
   const read = yaml.read(text);
-  const values = read.kind === "read" ? usedDocumentValues(read.documents) : [];
+  const values =
+    read.kind === "read" ? usedDocumentValues(read.documents, aliasUseClass(COMPOSE_FILE)) : [];
   return migrateYamlCommands(text, "compose.yaml", values, COMPOSE_FILE);
 }
 

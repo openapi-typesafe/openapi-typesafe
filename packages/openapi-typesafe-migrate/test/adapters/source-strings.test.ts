@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createTypescriptStringScanner } from "../../src/adapters/typescript-parser/source-strings.js";
+import { SourceTooDeepError } from "../../src/application/ports.js";
 import { migrateModuleSpecifiers } from "../../src/domain/source-migration.js";
 
 const scanner = createTypescriptStringScanner();
@@ -287,5 +288,14 @@ describe("TypescriptSourceStringScanner", () => {
     expect(
       migrated.manualSteps.map((step) => step.kind === "string-names-package" && step.line),
     ).toEqual([2, 2, 4]);
+  });
+});
+
+describe("TypescriptSourceStringScanner and deep input", () => {
+  // The parser recurses per level: a file this deep would overflow its stack.
+  it("scan throws SourceTooDeepError for a file nested past the parser's stack", () => {
+    const text = `export const x = ${"(".repeat(20_000)}1${")".repeat(20_000)};\n`;
+
+    expect(() => scanner.scan(text, "deep.ts")).toThrow(SourceTooDeepError);
   });
 });

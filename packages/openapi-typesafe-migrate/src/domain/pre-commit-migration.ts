@@ -1,18 +1,19 @@
 import {
   type CommandMigration,
-  commandWordFindings,
   type ShellTextFindings,
+  textFindings,
 } from "./command-migration.js";
 import type { DocumentPath, DocumentString } from "./config-documents.js";
-import { type Change, lineLocator, type ManualStep } from "./migration-findings.js";
+import { encodedWord, joinedCharacters, splitWordsCharacters } from "./exec-form-scripts.js";
+import type { Change, ManualStep } from "./migration-findings.js";
 import { packageReference } from "./old-package-words.js";
 import { PACKAGE_RENAMES } from "./package-names.js";
-import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
-import { shellCommands } from "./shell-words.js";
+import { type EmbeddedRead, embeddedFindings } from "./shell-policy/embedded-findings.js";
+import { placedScript } from "./source/embedded-script.js";
 import type { TextEdit } from "./text-edits.js";
-import { movedWord } from "./word-places.js";
+import { lineLocator } from "./text-lines.js";
 import { appliedFindings } from "./yaml-migration.js";
-import { shellText } from "./yaml-shell-text.js";
+import { scalarCharacters } from "./yaml-scripts.js";
 
 /**
  * pre-commit hooks (`.pre-commit-config.yaml`). A hook runs its `entry`, split into words without
@@ -39,28 +40,22 @@ function listsByHook(strings: readonly DocumentString[], key: string) {
   return lists;
 }
 
-/** The words of an entry, as offsets into the whole text. */
-function entryWords(text: string, entry: DocumentString): ShellWord[] {
-  const { start } = entry.content;
-  return shellCommands(shellText(text, entry))
-    .flat()
-    .map((word) => movedWord(word, start));
-}
-
-const itemWord = (text: string, item: DocumentString): ShellWord => {
-  const { start, end } = item.content;
-  return { start, end, value: item.value, raw: text.slice(start, end) };
-};
-
-/** The command of each hook: its entry words, then its args. */
-function hookCommands(text: string, strings: readonly DocumentString[]): ShellCommand[] {
+/**
+ * The script of each hook (ADR-048): its entry, which pre-commit splits into words as a shell
+ * would, then each of its args as one word as it is.
+ */
+function hookScripts(text: string, strings: readonly DocumentString[]): EmbeddedRead[] {
   const args = listsByHook(strings, ARGS_KEY);
   return strings
     .filter((string) => string.path.at(-1) === ENTRY_KEY)
-    .map((entry) => [
-      ...entryWords(text, entry),
-      ...(args.get(hookOf(entry.path)) ?? []).map((item) => itemWord(text, item)),
-    ]);
+    .map((entry) => {
+      const items = (args.get(hookOf(entry.path)) ?? []).map((item) =>
+        encodedWord(scalarCharacters(text, item), item.content.start),
+      );
+      const words = splitWordsCharacters(scalarCharacters(text, entry));
+      const characters = joinedCharacters([words, ...items]);
+      return { script: placedScript(text, characters, "whole") };
+    });
 }
 
 /** The old packages that the hooks install, renamed, or reported when pinned. */
@@ -96,7 +91,7 @@ export function migratePreCommitHooks(
   const lineOf = lineLocator(text);
   const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
   return appliedFindings(text, [
-    commandWordFindings(hookCommands(text, strings), locate),
+    textFindings(embeddedFindings(text, hookScripts(text, strings), locate), text),
     dependencyFindings(strings, locate),
   ]);
 }

@@ -60,3 +60,4 @@ breaking change. Day-to-day choices belong in pull requests, not here.
 | [044](./044-real-projects-fail-only-as-documented.md) | Real projects fail only as documented | Accepted |
 | [045](./045-terminal-output-shows-control-characters-as-escapes.md) | Terminal output shows control characters as escapes | Accepted |
 | [046](./046-query-keys-name-the-request.md) | Query keys name the request | Accepted |
+| [048](./048-migrate-reads-files-through-one-lexer-parser-and-policy.md) | Migrate reads files through one lexer, parser and policy | Accepted |

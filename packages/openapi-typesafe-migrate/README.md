@@ -38,7 +38,10 @@ pre-commit hooks (`entry` with its `args`), and the `simple-git-hooks`, `lint-st
 generator is found behind the usual wrappers too (`npx`, `pnpm exec`, `yarn workspace <name>`,
 `dotenvx run`, `nx exec`, `tsx`, `timeout`, `xargs`, …), and under its Windows names
 (`openapi-typescript.cmd`, `.ps1`, `.exe`, `node_modules\.bin\openapi-typescript.cmd`, and the
-cmd.exe path `node_modules\.bin\openapi-typescript`). A here-document is data, except the one a
+cmd.exe path `node_modules\.bin\openapi-typescript` where cmd.exe or PowerShell runs it: a
+package.json script, a CI step with `shell: cmd` or `pwsh` or on a Windows runner, a justfile
+with a Windows `windows-shell`; in a POSIX shell `\` is no folder separator, so it is a
+manual step there). A here-document is data, except the one a
 shell runs (`bash <<EOF`, `cat <<EOF | sh`). They are read word by word, the way the shell splits
 them (quotes, `\` line continuations, comments, `&&`, `|`,
 `sh -c "…"`, and the commands inside `if`, `while`, `for` and `{ … }`), so only the generator's
@@ -47,10 +50,16 @@ Dockerfile's exec form (`RUN ["npx",
 "openapi-typescript", …]`, also after `RUN --mount=…`) is read word by word, and the command line of
 `["sh", "-c", "…"]` as shell text. An instruction is read whole, as BuildKit reads it: its lines
 joined by the file's escape character (`# escape=` too), and with the here-document bodies of
-`RUN`. The items of an exec-form `CMD` are the arguments of the
-exec-form `ENTRYPOINT` of its stage (or of the stage it starts `FROM`), so after
-`ENTRYPOINT ["openapi-typescript"]` the old flags of `CMD ["api.yaml", "-it"]` are renamed, and an
-entrypoint script that may pass them on is reported. A YAML `command` after an `entrypoint` of
+`RUN`. Keywords are read in any case (`onbuild run`, `Cmd`), as BuildKit reads them. An
+`ONBUILD` trigger is read as the instruction it holds (`ONBUILD RUN npx
+openapi-typescript …`, exec form too), which a child image runs. The items of an exec-form
+`CMD` are the arguments of the exec-form `ENTRYPOINT` of its stage (or of the stage it starts
+`FROM`), so after `ENTRYPOINT ["openapi-typescript"]` the old flags of
+`CMD ["api.yaml", "-it"]` are renamed. An `ONBUILD CMD` or `ONBUILD ENTRYPOINT` is paired as
+BuildKit builds an image from the stage: the triggers run first, as instructions of that image,
+so its command is the last triggered `CMD` whatever its order against a triggered
+`ENTRYPOINT`, and a triggered (or the child's own) entrypoint drops only the command inherited
+from the stage. An entrypoint script that may pass them on is reported. A YAML `command` after an `entrypoint` of
 the same map (Compose, GitLab, CircleCI) and Kubernetes `args` after a `command` are read the
 same way; when both are lists, they are one exec-form command, the entrypoint first
 (`entrypoint: ["npx"]` with `command: ["openapi-typescript", "-it"]`, or `command: ["/bin/sh",
@@ -134,11 +143,43 @@ variable (`$(T): GEN = …`) may apply to any target, and the text that `$(eval 
 Makefile lines, after the expansion make gives it first (`$$(GEN)` in a template is `$(GEN)`
 there, and `$$$$GEN`, read two `$` at a time from the left, a recipe's `$$GEN`). The files that `include`, `-include` and `sinclude` name are found as make finds them:
 the line's variables are expanded with the values set before it (`include $(MK)/tools.mk` after
-`MK := mk`), and a wildcard (`include mk/*.mk`) reads the project files it matches, in order. A
-file that is missing, outside the project, or named by a variable whose value comes from outside
-the file (the environment, a `$(shell …)`, a branch of a conditional) may set any variable, so
-the flags after a variable are reported then, and such a Makefile is read even when it names no
-old package. A file that a Makefile includes
+`MK := mk`), and a wildcard (`include mk/*.mk`, `$(wildcard mk/*.mk)`) reads the files on disk
+it matches, in order, ignored ones too. Where make's match depends on how make was built or on
+its locale (a name that is not ASCII under `?` or `[…]`, or a class such as `[[:alpha:]]` or
+`[]a]` that glob implementations read differently), the include is one the tool cannot read.
+Make reads the matched files in its locale's order, which is the same in every locale only for
+names that differ first in a digit. Files in another order are read as written when no two of
+them touch one name (`docker.mk` setting `DC` and `docker-dev.mk` setting `DEV`, or `.PHONY`
+lines); the include is one the tool cannot read when two of them set one variable, one sets a
+variable the other names outside its recipes, both have a recipe for one target, or one
+includes a file or evaluates text. A UTF-8 byte order
+mark at the start of a Makefile or an included file is skipped, as make skips it, and kept in
+the written file. A
+directive word continued on the next line (`-include\` then the file) or ended by another blank
+character is read as make reads it. A file that an include names and that is not on disk adds
+nothing, as in make, unless a rule of the Makefile, or one of make's built-in rules from a
+project file, can make it: after `-include .env`, `-include $(wildcard .env)` or the
+`ifneq (,$(wildcard ./.env))` guard make reads nothing, and after a plain `include .env` it
+stops before any recipe runs. A file on disk that the project does not list (an ignored
+`.env`) is read for the values it sets, as make reads it, when it is a regular file in the
+project folder of at most 1 MB, and is not migrated. A larger one is not read: the flags
+after a variable it may set are kept, and the report lists the file under "Skipped". A pipe (a secrets manager may mount `.env`
+as one), a socket, a device, a folder or a link out of the project is not read, so the tool
+never waits on it. An ignored file is read as the tool reads a listed Makefile, and it names an
+old package when that reading would rename or report an old name there: the generator or a
+package in a command, a pinned or versioned name, a path into the package, or code of another
+program that names it. Text that a listed Makefile would leave alone (a condition, a
+prerequisite, a comment of the shell, `openapi-typescript-codegen`) names nothing. Such a file
+is not read for its values either: the generator it may run is each developer's own, so the
+flags after a variable it may set are kept in the committed files, and a manual step names the
+file and line to migrate by hand. When a Makefile runs the generator with words of an ignored
+file that names no old package (`GEN = $(TOOL) a.yaml -it` with `TOOL` from the Makefile), the
+tool does not edit that file: a manual step names its line and the renames it needs. An
+ignored file that names an old package, a file that may be made, a path in a home folder
+(`~/.local.mk`) or outside the project, or one named by a variable whose value comes from
+outside the file (the environment, a `$(shell …)`, a branch of a conditional) may set any
+variable: the flags after a variable are reported then unless the variable is set again after that include, and such a
+Makefile is read even when it names no old package. A file that a Makefile includes
 is migrated as a Makefile whatever its name (`config.make`, `.env`), with the values of each
 Makefile that includes it: `$(GEN) api.yaml -it` in `mk/gen.mk` is renamed when the including
 Makefile sets `GEN` to the generator, and reported when the Makefiles that include it (or make
@@ -231,9 +272,14 @@ or written; the report lists it under "Skipped". A file is written as a new file
 old one (same mode), so a hard link to a file elsewhere keeps its old text; the log notes it.
 A file whose bytes are not UTF-8 (a Latin-1 source, for example) is not changed, because its
 text cannot be written back without changing other characters; neither is a file that cannot be
-read. The report lists both under "Skipped". So does a file that a bug of the tool would corrupt
-(two of its edits overlap): it is left as it was, the other files are still migrated, and the
-command exits with `1`. Every file is read and migrated before the first one is written. If a write fails, the writing stops, the command exits with `1`, and the report names
+read. The report lists both under "Skipped". So does a file whose migration a bug of the tool
+stopped (two of its edits overlap, or any other error of the tool): it is left as it was, the
+other files are still reported, and the command exits with `1`. With `--write` nothing is written
+then: the renames of the other files go together with those the skipped file was not given (its
+dependency and the imports that use it, a script and its callers), so writing them alone would
+leave the project half renamed. A bug in a reader of the whole project stops the run before
+anything is written, and the message names the file it was reading. Please report such a bug.
+Every file is read and migrated before the first one is written. If a write fails, the writing stops, the command exits with `1`, and the report names
 the files written before it and the ones that were not.
 The report and the log show a spec with credentials (`git+https://<token>@…`) as
 `git+https://***@…`; the file keeps it as written.
@@ -326,7 +372,7 @@ that exists gets the new lines appended, and missing parent folders are created.
 
 Exit codes: `0` done, `1` the migration failed (the message and the log say why), a file could not
 be written (the report names what was written), a bug of the tool left a file as it was (the report
-lists it under "Skipped"), the project folder does not exist or is a file,
+lists it under "Skipped", and nothing is written), the project folder does not exist or is a file,
 or the log could not be created (nothing is changed then), `2` unknown option or argument.
 
 ## Versioning

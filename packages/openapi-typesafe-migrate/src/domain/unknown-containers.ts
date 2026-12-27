@@ -4,7 +4,7 @@ import type { DocumentString } from "./config-documents.js";
 import type { ContainerUnknown, ManualStep, WordRename } from "./migration-findings.js";
 import { FLAG_RENAMES } from "./package-names.js";
 import { renamesOf } from "./shared-container-places.js";
-import type { ShellWord } from "./shell-words.js";
+import type { ShellWord } from "./shell-word-parts.js";
 
 /**
  * A container whose program the file does not name is not edited: the image's own program runs

@@ -67,9 +67,9 @@ export default defineConfig({
   description: "OpenAPI 3.x to TypeScript types, and a type-safe fetch client",
   base: SITE_URL.pathname,
   cleanUrls: true,
-  // `internal/` holds the maintainers' plans and research notes: kept in the repository, not on the
-  // site.
-  srcExclude: ["README.md", "CONTRIBUTING.md", "internal/**"],
+  // `architecture/` holds the design documents of the packages, `internal/` the maintainers' plans
+  // and research notes: both are kept in the repository, not on the site.
+  srcExclude: ["README.md", "CONTRIBUTING.md", "architecture/**", "internal/**"],
   head: [["link", { rel: "icon", href: `${SITE_URL.pathname}favicon.svg`, type: "image/svg+xml" }]],
   sitemap: { hostname: SITE_URL.href },
   themeConfig: {

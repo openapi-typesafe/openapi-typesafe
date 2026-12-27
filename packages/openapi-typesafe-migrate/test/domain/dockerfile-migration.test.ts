@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { migrateDockerfile } from "../../src/domain/dockerfile-migration.js";
+import { withoutProofs } from "../support/proven-renames.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
+const locationOf = (step: object): unknown => ("location" in step ? step.location : undefined);
 
 describe("migrateDockerfile", () => {
   it("migrateDockerfile skips a here-document body and migrates a RUN here-document script", () => {
@@ -85,14 +87,27 @@ describe("migrateDockerfile", () => {
     );
   });
 
-  it("migrateDockerfile reports the command line of a shell that has JSON escapes", () => {
+  // ADR-048: the script of `-c` carries its map through the JSON escapes, so the words that
+  // the file writes as they are are edited in place.
+  it("migrateDockerfile renames the command line of a shell that has JSON escapes", () => {
     const text = lines('RUN ["sh", "-c", "openapi-typescript \\"a b.yaml\\" -it"]');
+
+    const migrated = migrateDockerfile(text, "Dockerfile");
+
+    expect(migrated.text).toBe(
+      lines('RUN ["sh", "-c", "openapi-typesafe \\"a b.yaml\\" --immutable"]'),
+    );
+    expect(migrated.manualSteps).toEqual([]);
+  });
+
+  it("migrateDockerfile reports a name that a JSON escape writes, which has no one place", () => {
+    const text = lines('RUN ["sh", "-c", "openapi\\u002dtypescript a.yaml"]');
 
     const migrated = migrateDockerfile(text, "Dockerfile");
 
     expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([
-      { kind: "command-string", line: 1, to: 'openapi-typesafe "a b.yaml" --immutable' },
+      { kind: "old-name-in-command", location: "Dockerfile:1", word: "openapi\\u002dtypescript" },
     ]);
   });
 
@@ -125,11 +140,15 @@ describe("migrateDockerfile and variables", () => {
         "ARG GEN=openapi-typesafe",
         'ENV TOOL="npx openapi-typesafe" OTHER=x',
         "ENV LEGACY openapi-typesafe",
+        // The ARG default and its flags change together; a step names the build argument.
         "RUN npx $GEN a.yaml --immutable",
         `RUN ${braced("TOOL")} b.yaml --immutable && $LEGACY c.yaml --redocly`,
         "RUN $OTHER d.yaml -it",
       ),
     );
+    expect(
+      migrated.manualSteps.map((step) => ({ kind: step.kind, location: locationOf(step) })),
+    ).toEqual([{ kind: "build-argument", location: "Dockerfile:1" }]);
   });
 
   it("migrateDockerfile leaves a variable that is not set to the generator alone", () => {
@@ -143,10 +162,8 @@ describe("migrateDockerfile and variables", () => {
     const migrated = migrateDockerfile(text, "Dockerfile");
 
     expect(migrated.text).toBe(text);
-    // A label is no variable of the commands, but its value names an old package.
-    expect(migrated.manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "Dockerfile:3", word: "GEN=openapi-typescript" },
-    ]);
+    // A label is no variable of the commands, and Docker keeps it as metadata only (round 20).
+    expect(migrated.manualSteps).toEqual([]);
   });
 
   it("migrateDockerfile reads a word without a name before = as no variable", () => {
@@ -158,7 +175,7 @@ describe("migrateDockerfile and variables", () => {
     expect(migrated.manualSteps).toEqual([]);
   });
 
-  it("migrateDockerfile reports the flags after a variable that another stage sets to another tool", () => {
+  it("migrateDockerfile reads a variable of its own stage only, not one another stage sets", () => {
     const text = lines(
       "FROM node AS gen",
       "ENV GEN=openapi-typescript",
@@ -170,15 +187,12 @@ describe("migrateDockerfile and variables", () => {
 
     const migrated = migrateDockerfile(text, "Dockerfile");
 
-    expect(migrated.text).toBe(text.replace("GEN=openapi-typescript", "GEN=openapi-typesafe"));
-    expect(migrated.manualSteps).toEqual(
-      [3, 6].map((line) => ({
-        kind: "variable-not-only-generator",
-        location: `Dockerfile:${line}`,
-        variable: "$GEN",
-        flags: ["-it"],
-      })),
+    expect(migrated.text).toBe(
+      text
+        .replace("GEN=openapi-typescript", "GEN=openapi-typesafe")
+        .replace("a.yaml -it", "a.yaml --immutable"),
     );
+    expect(migrated.manualSteps).toEqual([]);
   });
 
   it("migrateDockerfile renames the default word of an ARG or ENV value once", () => {
@@ -193,7 +207,7 @@ describe("migrateDockerfile and variables", () => {
     const migrated = migrateDockerfile(text, "Dockerfile");
 
     expect(migrated.text).toBe(text.replaceAll("npx openapi-typescript", "npx openapi-typesafe"));
-    expect(migrated.changes).toEqual(
+    expect(withoutProofs(migrated.changes)).toEqual(
       [1, 2, 3, 4, 5].map((line) => ({ kind: "command-renamed", location: `Dockerfile:${line}` })),
     );
   });
@@ -213,9 +227,21 @@ describe("migrateDockerfile and variables", () => {
 
     const migrated = migrateDockerfile(text, "Dockerfile");
 
+    // The ENV takes the ARG's default, renamed with the flags; a build may set another value.
     expect(migrated.text).toBe(
       lines("ARG GEN=openapi-typesafe", "ENV GEN=$GEN", "RUN $GEN a.yaml --immutable"),
     );
+    expect(
+      migrated.manualSteps.map((step) => ({ kind: step.kind, location: locationOf(step) })),
+    ).toEqual([{ kind: "build-argument", location: "Dockerfile:1" }]);
+  });
+
+  it("migrateDockerfile renames the flags an ENV generator gets", () => {
+    const text = lines("ENV GEN=openapi-typescript", "RUN $GEN a.yaml -it");
+
+    const migrated = migrateDockerfile(text, "Dockerfile");
+
+    expect(migrated.text).toBe(lines("ENV GEN=openapi-typesafe", "RUN $GEN a.yaml --immutable"));
     expect(migrated.manualSteps).toEqual([]);
   });
 });

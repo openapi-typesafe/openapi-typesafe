@@ -73,7 +73,7 @@ describe("migrateYamlCommands and the variables of a file kind", () => {
       "services:",
       "  api:",
       "    environment: [GEN=npx openapi-typescript, FLAGS=-it]",
-      `    command: sh -c "${GEN} a.yaml ${FLAGS}"`,
+      `    command: sh -c "$${GEN} a.yaml $${FLAGS}"`,
       "  web:",
       "    environment: { OAT: openapi-typescript }",
     );
@@ -82,16 +82,21 @@ describe("migrateYamlCommands and the variables of a file kind", () => {
 
     expect(result.text).toBe(text.replaceAll("openapi-typescript", "openapi-typesafe"));
     expect(result.manualSteps).toEqual([
-      { kind: "flags-in-variable", location: "compose.yaml:4", variable: FLAGS, flags: ["-it"] },
+      {
+        kind: "flags-in-variable",
+        location: "compose.yaml:4",
+        variable: FLAGS,
+        flags: ["-it"],
+      },
     ]);
   });
 
   it("migrateYamlCommands reads the value of a Compose list item after its name", () => {
-    const run = ["$", "RUN"].join("");
+    const run = ["$", "$", "RUN"].join("");
     const text = lines(
       "services:",
       "  api:",
-      `    environment: [OAT=openapi-typescript, "RUN=${["$", "{OAT}"].join("")}"]`,
+      `    environment: [OAT=x, "RUN=openapi-typescript"]`,
       `    command: sh -c "${run} a.yaml -it"`,
     );
 

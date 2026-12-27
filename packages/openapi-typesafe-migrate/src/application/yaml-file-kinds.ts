@@ -45,3 +45,6 @@ export function yamlCommandFileFor(path: string): YamlCommandFile {
   }
   return COMPOSE_FILE_RE.test(name) ? COMPOSE_FILE : DEFAULT_YAML_FILE;
 }
+
+/** Whether a path is a Compose file (`compose.yaml`, `docker-compose.override.yml`). */
+export const isComposeFile = (path: string): boolean => COMPOSE_FILE_RE.test(baseName(path));

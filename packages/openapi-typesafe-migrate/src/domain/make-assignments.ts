@@ -35,13 +35,6 @@ export function blanked(text: string, ranges: readonly TextRange[]): string {
 export const withoutMakeText = (text: string, lines: Pick<MakeLines, "hidden">): string =>
   blanked(text, lines.hidden);
 
-/** The text as the shell reads it: also the `NAME :=` of each assignment blanked. */
-export const shellText = (text: string, lines: Pick<MakeLines, "hidden" | "assignments">): string =>
-  blanked(text, [
-    ...lines.hidden,
-    ...lines.assignments.map(({ start, valueStart }) => ({ start, end: valueStart })),
-  ]);
-
 /**
  * Whether make gives the variable `name` to the programs its recipes run: an `export`
  * assignment or line names it, or a bare `export` or `.EXPORT_ALL_VARIABLES` exports all, and no

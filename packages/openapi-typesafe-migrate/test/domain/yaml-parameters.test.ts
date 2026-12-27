@@ -11,7 +11,7 @@ import {
   type YamlCommandFile,
 } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
-import { AZURE_PARAMETERS } from "../../src/domain/yaml-parameters.js";
+import { AZURE_PARAMETERS, CIRCLECI_PARAMETERS } from "../../src/domain/yaml-parameters.js";
 
 const yaml = createYamlTextReader();
 function stringsOf(text: string): DocumentString[] {
@@ -27,6 +27,9 @@ const migrated = (text: string, file: string, kind: YamlCommandFile) =>
 
 const generatorRenamed = (text: string): string =>
   text.replaceAll("openapi-typescript", "openapi-typesafe");
+/** The text with the generator renamed everywhere but in the kept line. */
+const renamedBut = (text: string, keptLine: string): string =>
+  generatorRenamed(text).replace(generatorRenamed(keptLine), keptLine);
 
 const mayRunOther = (location: string, variable: string) => ({
   kind: "variable-not-only-generator",
@@ -34,15 +37,18 @@ const mayRunOther = (location: string, variable: string) => ({
   variable,
   flags: ["-it"],
 });
-const flagsIn = (location: string, variable: string) => ({
-  kind: "flags-in-variable",
+/** Atomic renames: the variable's flags block the rename, so the name is kept too. */
+const keptName = (location: string, blockedBy: string) => ({
+  kind: "old-name-in-command",
   location,
-  variable,
-  flags: ["-it"],
+  word: "openapi-typescript",
+  keptFlags: ["-it"],
+  blockedBy,
 });
 
 describe("migrateYamlCommands and CircleCI parameters", () => {
-  it("migrateYamlCommands renames a parameter default and reports the flags of its uses", () => {
+  it("migrateYamlCommands renames a parameter default and keeps the uses of old flags", () => {
+    const kept = "      - run: npx openapi-typescript b.yaml <<parameters.flags>>";
     const text = lines(
       "jobs:",
       "  build:",
@@ -51,15 +57,15 @@ describe("migrateYamlCommands and CircleCI parameters", () => {
       "      flags: { type: string, default: -it }",
       "    steps:",
       "      - run: << parameters.gen >> a.yaml -it",
-      "      - run: npx openapi-typescript b.yaml <<parameters.flags>>",
+      kept,
     );
 
     const result = migrated(text, ".circleci/config.yml", CIRCLECI_FILE);
 
-    expect(result.text).toBe(generatorRenamed(text));
+    expect(result.text).toBe(renamedBut(text, kept));
     expect(result.manualSteps).toEqual([
       mayRunOther(".circleci/config.yml:7", "<< parameters.gen >>"),
-      flagsIn(".circleci/config.yml:8", "<<parameters.flags>>"),
+      keptName(".circleci/config.yml:8", "<<parameters.flags>>"),
     ]);
   });
 
@@ -75,13 +81,14 @@ describe("migrateYamlCommands and CircleCI parameters", () => {
     const result = migrated(text, ".circleci/config.yml", CIRCLECI_FILE);
 
     expect(result.manualSteps).toEqual([
-      flagsIn(".circleci/config.yml:5", "<< pipeline.parameters.flags >>"),
+      keptName(".circleci/config.yml:5", "<< pipeline.parameters.flags >>"),
     ]);
   });
 });
 
 describe("migrateYamlCommands and GitLab inputs", () => {
-  it("migrateYamlCommands renames an input default and reports the flags of its uses", () => {
+  it("migrateYamlCommands renames an input default and keeps the uses of old flags", () => {
+    const kept = "    - npx openapi-typescript d.yaml $[[ inputs.flags | expand_vars ]]";
     const text = lines(
       "spec:",
       "  inputs:",
@@ -91,15 +98,15 @@ describe("migrateYamlCommands and GitLab inputs", () => {
       "gen:",
       "  script:",
       "    - $[[ inputs.gen ]] c.yaml -it",
-      "    - npx openapi-typescript d.yaml $[[ inputs.flags | expand_vars ]]",
+      kept,
     );
 
     const result = migrated(text, "templates/gen.yml", GITLAB_CI_FILE);
 
-    expect(result.text).toBe(generatorRenamed(text));
+    expect(result.text).toBe(renamedBut(text, kept));
     expect(result.manualSteps).toEqual([
       mayRunOther("templates/gen.yml:8", "$[[ inputs.gen ]]"),
-      flagsIn("templates/gen.yml:9", "$[[ inputs.flags | expand_vars ]]"),
+      keptName("templates/gen.yml:9", "$[[ inputs.flags | expand_vars ]]"),
     ]);
   });
 
@@ -111,7 +118,10 @@ describe("migrateYamlCommands and GitLab inputs", () => {
 });
 
 describe("migrateYamlCommands and Azure template parameters", () => {
-  it("migrateYamlCommands renames a parameter default and reports the flags of its uses", () => {
+  it("migrateYamlCommands renames a parameter default and keeps the uses of old flags", () => {
+    const kept = `  - script: npx openapi-typescript c.yaml ${dollar("{{ parameters['flags'] }}")}`;
+    // Not a parameter of the template: unknown, it may hold old flags and blocks the rename.
+    const unknown = `  - script: npx openapi-typescript d.yaml ${dollar("{{ x.parameters.flags }}")}`;
     const text = lines(
       "parameters:",
       "  - { name: gen, type: string, default: npx openapi-typescript }",
@@ -119,16 +129,23 @@ describe("migrateYamlCommands and Azure template parameters", () => {
       "    default: -it",
       "steps:",
       `  - script: ${dollar("{{ parameters.gen }}")} b.yaml -it`,
-      `  - script: npx openapi-typescript c.yaml ${dollar("{{ parameters['flags'] }}")}`,
-      `  - script: npx openapi-typescript d.yaml ${dollar("{{ x.parameters.flags }}")}`,
+      kept,
+      unknown,
     );
 
     const result = migrated(text, "templates/gen.yml", AZURE_PIPELINES_FILE);
 
-    expect(result.text).toBe(generatorRenamed(text));
+    expect(result.text).toBe(renamedBut(text, kept).replace(generatorRenamed(unknown), unknown));
     expect(result.manualSteps).toEqual([
       mayRunOther("templates/gen.yml:6", dollar("{{ parameters.gen }}")),
-      flagsIn("templates/gen.yml:7", dollar("{{ parameters['flags'] }}")),
+      keptName("templates/gen.yml:7", dollar("{{ parameters['flags'] }}")),
+      {
+        kind: "old-name-in-command",
+        location: "templates/gen.yml:8",
+        word: "openapi-typescript",
+        blockedBy: dollar("{{ x.parameters.flags }}"),
+        blockerValue: "unknown",
+      },
     ]);
   });
 });
@@ -138,7 +155,15 @@ describe("AZURE_PARAMETERS", () => {
     const text = `./parameters.sh ${dollar("{{ parameters.gen }}")}`;
 
     expect(AZURE_PARAMETERS.asExpressions(text)).toBe(
-      `./parameters.sh ${dollar("{{     inputs.gen }}")}`,
+      `./parameters.sh ${dollar("{{ inputs.gen }}")}`,
+    );
+  });
+
+  it("CIRCLECI_PARAMETERS reads a parameter reference as an inputs expression", () => {
+    const text = "npx << pipeline.parameters.gen >> a.yaml";
+
+    expect(CIRCLECI_PARAMETERS.asExpressions(text)).toBe(
+      `npx ${dollar("{{ inputs.gen }}")} a.yaml`,
     );
   });
 
@@ -163,7 +188,7 @@ describe("migrateYamlCommands and GitHub inputs", () => {
 
     const result = migrated(text, "ci.yml", DEFAULT_YAML_FILE);
 
-    expect(result.manualSteps).toEqual([flagsIn("ci.yml:2", dollar("{{ inputs['flags'] }}"))]);
+    expect(result.manualSteps).toEqual([keptName("ci.yml:2", dollar("{{ inputs['flags'] }}"))]);
   });
 
   it("migrateYamlCommands reads parameter defaults only in the file kind that has them", () => {

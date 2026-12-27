@@ -1,10 +1,16 @@
+import type { CommandReader } from "./command-readers.js";
 import type { FileVariables, VariableProgramUse } from "./file-variables.js";
-import type { Change, ManualStep } from "./migration-findings.js";
-import { unmigratedWordFindings } from "./old-package-words.js";
+import type { Change, ManualStep, UnseenValue } from "./migration-findings.js";
 import { FLAG_RENAMES } from "./package-names.js";
-import { type ShellCommand, type ShellWord, shellCommands } from "./shell-words.js";
+import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 import type { TextEdit } from "./text-edits.js";
-import { placedSpan, unquotedRawText } from "./word-places.js";
+import {
+  placedSpan,
+  unquotedRawText,
+  type WordSpan,
+  wordSpanOf,
+  writtenSpanOf,
+} from "./word-places.js";
 
 /**
  * The findings of the words that a program gets as arguments: renamed flags of the generator, old
@@ -21,6 +27,49 @@ export interface Finding {
   readonly edit?: TextEdit;
   readonly change?: Change;
   readonly manualStep?: ManualStep;
+  /**
+   * Where the word that the step names is written, from its first character to after its last:
+   * the step names it by the text of the file there (shell-policy/step-words.ts).
+   */
+  readonly wordSpan?: WordSpan;
+  /**
+   * Where a word is written that blocks the rename of its invocation (proven-rename.ts): a flag
+   * that quotes split, or a variable that holds or may hold flags. A kept name's step names it.
+   */
+  readonly blockerSpan?: WordSpan;
+  /** Why the blocking word may hold old flags, when it is a value the tool cannot see. */
+  readonly blockerValue?: UnseenValue;
+  /** Where the finding is for a variable that holds a command (shell-policy/held-path-uses.ts). */
+  readonly held?: HeldProgram;
+}
+
+/**
+ * A finding's part in a variable that holds a command: in its `value` (a rename of the program,
+ * a flag), after a `use` of it as the program (a flag), or a use that runs it after a PATH change
+ * (`path-use`), which keeps every rename of the value and its uses.
+ */
+export type HeldProgram =
+  | { readonly role: "value" | "use"; readonly name: string }
+  | {
+      readonly role: "path-use";
+      readonly name: string;
+      readonly searchPath: "wrapper" | "open";
+      /** The use as the step names it: its word and place (`$GEN` at gen.sh:3). */
+      readonly use: string;
+      /** Where the file writes the values of the variable, where its reader knows them. */
+      readonly valueSpans?: readonly WordSpan[] | undefined;
+    };
+
+/**
+ * A change without the variable whose value holds its command: two readings of one place, one
+ * of which sees that variable, make the same change of the text.
+ */
+export function withoutValue(change: Change | undefined): Change | undefined {
+  if (change?.kind !== "command-renamed" && change?.kind !== "flag-renamed") {
+    return change;
+  }
+  const { inValueOf: _inValueOf, ...rest } = change;
+  return rest;
 }
 
 /** The flag that a word passes before any `=`, as the program gets it: `"-it"` passes `-it`. */
@@ -31,7 +80,7 @@ const passedFlag = (text: string): string => text.split("=", 1)[0] as string;
  * program gets it after quote removal (`"-it"`). A flag whose characters quotes split where the
  * file writes it (`-i't'`, word-places.ts) has no place to edit, so it is a step that names it.
  */
-function flagFindings(word: ShellWord, locate: Locate): Finding[] {
+export function flagFindings(word: ShellWord, locate: Locate): Finding[] {
   const passed = unquotedRawText(word, 0);
   const flag = passedFlag(passed.text);
   const to = FLAG_RENAMES.get(flag);
@@ -40,18 +89,28 @@ function flagFindings(word: ShellWord, locate: Locate): Finding[] {
   }
   const offset = word.start;
   const location = locate(offset);
+  if (passed.text !== flag) {
+    // `--redoc=r.yaml`, `-it=true`: openapi-typescript 7 acted only on the exact word
+    // (package-names.ts), so a rename would turn on what did nothing; the step names it.
+    const manualStep: ManualStep = { kind: "old-flag-left", location, flag: passed.text };
+    return [{ offset, manualStep, wordSpan: writtenSpanOf(word) }];
+  }
   const span = placedSpan(passed, flag.length);
   if (span === undefined) {
     const manualStep: ManualStep = { kind: "split-flag", location, flag };
-    return [{ offset, manualStep }];
+    return [{ offset, manualStep, blockerSpan: writtenSpanOf(word) }];
   }
   const edit: TextEdit = { ...span, text: to };
-  return [{ offset, edit, change: { kind: "flag-renamed", location, from: flag, to } }];
+  // The report names the line of the edit: the word may start in a value make pastes before it
+  // (`\` at the end of the value, `-it` in the recipe), which is not where the flag changes.
+  const change: Change = { kind: "flag-renamed", location: locate(span.start), from: flag, to };
+  return [{ offset, edit, change }];
 }
 
 /** The flags of a variable's value that the generator renamed, each once. */
-function renamedFlags(value: string): string[] {
-  const flags = shellCommands(value)
+function renamedFlags(value: string, reader: CommandReader): string[] {
+  const flags = reader
+    .commands(value)
     .flat()
     .map((word) => passedFlag(word.value));
   return [...new Set(flags.filter((flag) => FLAG_RENAMES.has(flag)))];
@@ -63,7 +122,7 @@ function argumentFindings(word: ShellWord, locate: Locate, variables: FileVariab
   if (reference === undefined) {
     return flagFindings(word, locate);
   }
-  const flags = renamedFlags(reference.value);
+  const flags = renamedFlags(reference.value, reference.reader);
   if (flags.length === 0) {
     return [];
   }
@@ -73,7 +132,7 @@ function argumentFindings(word: ShellWord, locate: Locate, variables: FileVariab
     variable: reference.written,
     flags,
   };
-  return [{ offset: word.start, manualStep }];
+  return [{ offset: word.start, manualStep, blockerSpan: writtenSpanOf(word) }];
 }
 
 /** The old flags that findings rename, or report in a variable's value. */
@@ -89,7 +148,19 @@ const oldFlagsOf = (findings: readonly Finding[]): string[] =>
 export interface ProgramPlace {
   readonly offset: number;
   readonly use: VariableProgramUse | undefined;
+  /** Where the program word is written, so the step names it as the Source writes it. */
+  readonly wordSpan?: WordSpan;
 }
+
+/** The place of a program word, and what its variable may run. */
+export const programPlace = (
+  word: ShellWord,
+  use: VariableProgramUse | undefined,
+): ProgramPlace => ({
+  offset: word.start,
+  use,
+  wordSpan: wordSpanOf(word),
+});
 
 /**
  * The findings of the arguments that a program gets. After a program that may be the generator
@@ -99,7 +170,7 @@ export interface ProgramPlace {
  */
 export function programArgumentFindings(
   words: ShellCommand,
-  { offset, use }: ProgramPlace,
+  { offset, use, wordSpan }: ProgramPlace,
   locate: Locate,
   variables: FileVariables,
 ): Finding[] {
@@ -118,7 +189,7 @@ export function programArgumentFindings(
     variable: use.written,
     flags,
   };
-  return [{ offset, manualStep }];
+  return [wordSpan === undefined ? { offset, manualStep } : { offset, manualStep, wordSpan }];
 }
 
 /**
@@ -130,17 +201,4 @@ export function programArgumentFindings(
 export interface AppendedValue {
   readonly words: ShellCommand;
   readonly program: VariableProgramUse;
-}
-
-/** The findings of appended text, and of the words in it that name an old package otherwise. */
-export function appendedValueFindings(
-  { words, program }: AppendedValue,
-  locate: Locate,
-  variables: FileVariables,
-): Finding[] {
-  const place: ProgramPlace = { offset: words[0]?.start ?? 0, use: program };
-  const found =
-    program.program === "other" ? [] : programArgumentFindings(words, place, locate, variables);
-  const handled = new Set(found.map((finding) => finding.offset));
-  return [...found, ...unmigratedWordFindings(words, handled, locate)];
 }

@@ -1,5 +1,6 @@
 import ts from "@typescript/typescript6";
-import { lineAt, type ManualStep } from "../../domain/migration-findings.js";
+import type { ManualStep } from "../../domain/migration-findings.js";
+import { lineAt } from "../../domain/text-lines.js";
 
 /** The properties of an `openapiTS` options object that the rewriter looks for. */
 

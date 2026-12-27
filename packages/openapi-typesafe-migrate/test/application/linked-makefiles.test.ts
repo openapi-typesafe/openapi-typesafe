@@ -125,6 +125,21 @@ describe("migrateProject and Makefiles linked by include", () => {
     ]);
   });
 
+  it("migrateProject reports a call that names an old package in the included file", async () => {
+    const { result } = await migrated({
+      Makefile: lines("include a.mk", "A := 1"),
+      "a.mk": lines("A := 2", `X := ${["$(", "firstword npx openapi-typescript)"].join("")}`),
+    });
+
+    expect(result.files.flatMap(({ manualSteps }) => manualSteps)).toEqual([
+      {
+        kind: "old-name-in-command",
+        location: "a.mk:2",
+        word: "$(firstword npx openapi-typescript)",
+      },
+    ]);
+  });
+
   it("migrateProject renames an included recipe through a file between them", async () => {
     const { files } = await migrated({
       Makefile: `${GEN_TOOL}include a.mk\n`,
@@ -191,11 +206,13 @@ describe("migrateProject and Makefiles linked by include", () => {
 
   it("migrateProject reads an included file alone when its include line is not read", async () => {
     const { files, result } = await migrated({
-      Makefile: `include tools.mk missing.mk\n${GEN_RECIPE}`,
+      Makefile: `include tools.mk ${use("LOCAL")}/*.mk\n${GEN_RECIPE}`,
       "tools.mk": GEN_TOOL,
     });
 
-    expect(files.get("tools.mk")).toBe(lines("GEN := npx openapi-typesafe"));
+    // Read alone, tools.mk has no line that uses GEN, so it keeps the value as written.
+    expect(files.get("tools.mk")).toBe(GEN_TOOL);
+    expect(stepsOf(result)).toContainEqual(["tools.mk", "old-name-in-command"]);
     expect(stepsOf(result)).toContainEqual(["Makefile", "variable-not-only-generator"]);
   });
 });

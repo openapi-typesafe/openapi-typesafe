@@ -1,15 +1,18 @@
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
-import { containerServices } from "../../src/domain/compose-services.js";
+import { containerServices, fileExtensions } from "../../src/domain/compose-services.js";
 import { type DocumentValue, usedDocumentValues } from "../../src/domain/config-documents.js";
 import type { WordRename } from "../../src/domain/migration-findings.js";
+import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
 import { COMPOSE_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 
 const yaml = createYamlTextReader();
 function valuesOf(text: string): DocumentValue[] {
   const read = yaml.read(text);
-  return read.kind === "read" ? usedDocumentValues(read.documents) : [];
+  return read.kind === "read"
+    ? usedDocumentValues(read.documents, aliasUseClass(COMPOSE_FILE))
+    : [];
 }
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
@@ -93,6 +96,11 @@ describe("migrateYamlCommands and Compose extends", () => {
   it.each([
     ["a service the file does not have", ["  gen:", "    extends: other"]],
     ["itself through another", ["  gen:", "    extends: loop", "  loop:", "    extends: gen"]],
+    ["itself", ["  gen:", "    extends: gen"]],
+    [
+      "a cycle that it does not belong to",
+      ["  a:", "    extends: b", "  b:", "    extends: a", "  gen:", "    extends: a"],
+    ],
   ])("migrateYamlCommands reports a command whose extends names %s", (_, extend) => {
     const text = lines("services:", ...extend, '    command: ["api.yaml", "-it"]');
 
@@ -262,6 +270,29 @@ describe("migrateYamlCommands and Compose services that another file completes",
     expect(migrated.manualSteps).toEqual(notKnown(3, [NAME]));
   });
 
+  // The two services share one reading of the merged block only where their containers match.
+  it("migrateYamlCommands reads a merged container apart for a service another file completes", () => {
+    const text = lines(
+      "x-gen: &gen",
+      '  entrypoint: ["npx", "openapi-typescript"]',
+      '  command: ["api.yaml", "-it"]',
+      "services:",
+      "  known:",
+      "    <<: *gen",
+      "  completed:",
+      "    <<: *gen",
+    );
+
+    const migrated = migrateCompose(text, new Set(["completed"]));
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual([
+      { kind: "shared-container-text", location: "compose.yaml:2", renames: [NAME] },
+      ...notKnown(3, [NAME, FLAG]),
+      { kind: "shared-container-text", location: "compose.yaml:3", renames: [FLAG] },
+    ]);
+  });
+
   it("migrateYamlCommands reports nothing for an unknown container that renames nothing", () => {
     const text = lines("services:", "  gen:", '    command: ["api.yaml", "-o", "out.ts"]');
 
@@ -325,5 +356,39 @@ describe("containerServices", () => {
     );
 
     expect([...containerServices(valuesOf(text))]).toEqual(["a", "b", "c"]);
+  });
+});
+
+describe("fileExtensions", () => {
+  it("fileExtensions names the file and the service that each extends of another file names", () => {
+    const text = lines(
+      "services:",
+      "  a: { extends: { file: common.yml, service: base } }",
+      "  b: { extends: { file: other.yml } }",
+      "  c: { extends: { service: a } }",
+      "  d: { extends: a }",
+    );
+
+    expect(fileExtensions(valuesOf(text))).toEqual([
+      { name: "a", file: "common.yml", service: "base" },
+      { name: "b", file: "other.yml", service: undefined },
+    ]);
+  });
+
+  // Only a scalar field names a file or a service; a list or a map in its place names none.
+  it("fileExtensions skips the values nested below a field of extends", () => {
+    const text = lines(
+      "services:",
+      "  a: { extends: { file: [common.yml] } }",
+      "  b: { extends: { file: { path: other.yml } } }",
+    );
+
+    expect(fileExtensions(valuesOf(text))).toEqual([]);
+  });
+
+  it("fileExtensions reads services only", () => {
+    const text = lines("x-tools:", "  a: { extends: { file: common.yml } }");
+
+    expect(fileExtensions(valuesOf(text))).toEqual([]);
   });
 });

@@ -1,15 +1,9 @@
-import { commandRoles } from "./command-roles.js";
-import { runsGenerator } from "./file-variables.js";
-import type { MakeAlternatives, MakeChain, MakeSegment } from "./make-chains.js";
+import type { ChainPrograms } from "./make-chain-programs.js";
+import type { MakeAlternatives, MakeSegment } from "./make-chains.js";
 import type { MakeAssignment, MakeLines } from "./make-lines.js";
 import type { MakeTargets } from "./make-rules.js";
 import type { MakeValues } from "./make-values.js";
-import type { ShellCommand } from "./shell-words.js";
-import {
-  alternativesProgram,
-  type ValueProgram,
-  type VariableProgram,
-} from "./variable-programs.js";
+import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 
 /**
  * Which program a value of a Makefile variable runs. Its parts are joined as make joins them, so
@@ -27,14 +21,17 @@ const VARIABLE_REFERENCE_RE =
   /^\$(?:\(([A-Za-z_][A-Za-z0-9_.-]*)\)|\{([A-Za-z_][A-Za-z0-9_.-]*)\}|([A-Za-z_]))$/;
 /** `@`, `-` and `+` before a recipe line: silent, ignore errors, always run. */
 const RECIPE_PREFIX_RE = /^[@+-]+/;
+
+/** A word of a recipe line without the prefix characters that make reads (above). */
+const withoutPrefixCharacters = (written: string): string => written.replace(RECIPE_PREFIX_RE, "");
 /** A make expansion at the start of a word: a reference or a function call such as `$(or …)`. */
 const COMPUTED_RE = /^\$[({]/;
 /** The operators that expand their value where make reads the assignment. */
-const IMMEDIATE_OPERATORS: ReadonlySet<string> = new Set([":=", "::=", ":::="]);
+export const IMMEDIATE_OPERATORS: ReadonlySet<string> = new Set([":=", "::=", ":::="]);
 
 /** The variable that `written` references as a whole, after the recipe prefix, or undefined. */
 export function referencedName(written: string): string | undefined {
-  const match = VARIABLE_REFERENCE_RE.exec(written.trim().replace(RECIPE_PREFIX_RE, ""));
+  const match = VARIABLE_REFERENCE_RE.exec(withoutPrefixCharacters(written.trim()));
   return match === null ? undefined : (match[1] ?? match[2] ?? match[3]);
 }
 
@@ -43,13 +40,15 @@ export function referencedName(written: string): string | undefined {
  * openapi-typescript)`, `$(shell …)`): make computes the program, which may be the generator.
  */
 export const isComputed = (written: string): boolean =>
-  COMPUTED_RE.test(written.trim().replace(RECIPE_PREFIX_RE, ""));
+  COMPUTED_RE.test(withoutPrefixCharacters(written.trim()));
 
 /** What a Makefile's values are read with: the file, its assignments and their commands. */
 export interface MakeReading {
   readonly text: string;
   readonly lines: MakeLines;
   readonly assignments: readonly MakeAssignment[];
+  /** The furthest value end up to each assignment (`valueReach`). */
+  readonly reach: readonly number[];
   /** The commands that start in the value of each assignment, by its index, in order. */
   readonly pieces: ReadonlyMap<number, readonly ShellCommand[]>;
   /**
@@ -59,6 +58,10 @@ export interface MakeReading {
   readonly words: ReadonlyMap<number, ShellCommand>;
   readonly values: MakeValues;
   readonly targets: MakeTargets;
+  /** What each value runs, read once (make-chain-programs.ts). */
+  readonly programs: ChainPrograms;
+  /** The lookup of each place, by its key (`lookupAt`). */
+  readonly lookups: Map<string, ValueLookup>;
 }
 
 /** The values of a variable, by its name, in one place of the file. */
@@ -69,16 +72,21 @@ export function joinedCommands(
   segments: readonly MakeSegment[],
   { pieces, words }: Pick<MakeReading, "pieces" | "words">,
 ): ShellCommand[] {
+  // A command of a piece stays the same object while nothing joins it (callers know commands by
+  // identity); the last one is copied once when a part joins it, then grows in place: a copy per
+  // part would cost the square of the parts.
   const joined: ShellCommand[] = [];
+  let growing: ShellWord[] | undefined;
   for (const segment of segments) {
-    const last = joined.at(-1);
     if (segment.kind !== "piece") {
       continue;
     }
-    if (last === undefined) {
+    if (joined.length === 0) {
       joined.push(...(pieces.get(segment.index) ?? []));
     } else {
-      joined[joined.length - 1] = [...last, ...(words.get(segment.index) ?? [])];
+      growing ??= [...(joined.at(-1) as ShellCommand)];
+      growing.push(...(words.get(segment.index) ?? []));
+      joined[joined.length - 1] = growing;
     }
   }
   return joined;
@@ -88,171 +96,124 @@ export function joinedCommands(
 export const hasWords = (segment: MakeSegment, pieces: MakeReading["pieces"]): boolean =>
   segment.kind !== "piece" || (pieces.get(segment.index) ?? []).length > 0;
 
-const asValueProgram = (program: VariableProgram): ValueProgram =>
-  program === "generator-or-other" ? "run-time" : program;
-
-/** Where the names of a value are looked up: its own, and those of a recursive value. */
-interface Lookups {
-  readonly own: ValueLookup;
-  readonly deferred: ValueLookup;
-}
-
-/** The first command of a value, and where its names are looked up. */
-interface FirstCommand {
-  readonly words: ShellCommand;
-  readonly lookups: Lookups;
-}
-
 /**
- * The first command of a value, from its first part with words: undefined for an empty value,
- * "run-time" for one from outside the file or computed, whose words the tool does not know.
+ * The furthest value end of the assignments up to each index: the assignments are in order of
+ * their starts, and a value holds those that eval text in it defines, so an assignment before
+ * index `i` can hold an offset only while this reach is past it.
  */
-function firstCommand(
-  chain: MakeChain,
-  reading: MakeReading,
-  deferred: ValueLookup,
-): FirstCommand | "run-time" | undefined {
-  const start = chain.segments.findIndex((segment) => hasWords(segment, reading.pieces));
-  const first = chain.segments[start];
-  if (first === undefined || first.kind !== "piece") {
-    return first === undefined ? undefined : "run-time";
-  }
-  const [words = []] = joinedCommands(chain.segments.slice(start), reading);
-  const operator = reading.assignments[first.index]?.operator ?? "";
-  const own = IMMEDIATE_OPERATORS.has(operator)
-    ? (name: string) => reading.values.before(first.index, name)
-    : deferred;
-  return { words, lookups: { own, deferred } };
-}
-
-/**
- * What a command of a value runs. A reference as its program word (`$(NPX) openapi-typescript`,
- * `G := $(G) openapi-typescript`) is replaced by the first command of each value the variable
- * has, as make expands it, so the program can come from either side.
- */
-function wordsProgram(
-  words: ShellCommand,
-  reading: MakeReading,
-  lookups: Lookups,
-  visiting: ReadonlySet<string>,
-): ValueProgram {
-  const { program = 0 } = commandRoles(words);
-  const word = words[program];
-  const written = word === undefined ? "" : reading.text.slice(word.start, word.end);
-  const target = referencedName(written);
-  if (target === undefined) {
-    return isComputed(written) ? "run-time" : runsGenerator(words) ? "generator" : "other";
-  }
-  if (visiting.has(target)) {
-    return "other";
-  }
-  const inner = new Set([...visiting, target]);
-  const programs = lookups.own(target).map((chain): ValueProgram => {
-    const found = firstCommand(chain, reading, lookups.deferred) ?? { words: [], lookups };
-    if (found === "run-time") {
-      return found;
-    }
-    const joined = [...words.slice(0, program), ...found.words, ...words.slice(program + 1)];
-    return wordsProgram(joined, reading, found.lookups, inner);
+export function valueReach(assignments: readonly MakeAssignment[]): number[] {
+  let reach = -1;
+  return assignments.map(({ valueEnd }) => {
+    reach = Math.max(reach, valueEnd);
+    return reach;
   });
-  return asValueProgram(alternativesProgram(programs));
+}
+
+/** The index of the last assignment whose value starts at or before `offset`, or -1. */
+function lastStartedAt(assignments: readonly MakeAssignment[], offset: number): number {
+  let low = 0;
+  let high = assignments.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((assignments[middle] as MakeAssignment).valueStart <= offset) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low - 1;
 }
 
 /**
- * A command of a value with the reference that is its program word replaced as make expands it
- * (`G := $(G) openapi-typescript` after `G := npx`), so its words are read with the program they
- * run. When the variable's values run different programs, or one the tool cannot read, the
- * command stays as written, and the reference says which program it may be.
+ * The index of the innermost assignment whose value holds `offset`, or -1: a binary search, then
+ * a walk back that the reach stops as soon as no earlier value can hold it. A filter over all
+ * assignments at each offset would make the work grow with the square of the file.
  */
-function expandedCommands(
-  words: ShellCommand,
-  reading: MakeReading,
-  lookups: Lookups,
-  visiting: ReadonlySet<string>,
-): ShellCommand[] {
-  const { program = 0 } = commandRoles(words);
-  const word = words[program];
-  const target = referencedName(word === undefined ? "" : reading.text.slice(word.start, word.end));
-  if (target === undefined || visiting.has(target)) {
-    return [words];
+function assignmentAt({ assignments, reach }: MakeReading, offset: number): number {
+  for (let index = lastStartedAt(assignments, offset); index >= 0; index--) {
+    if ((reach[index] as number) <= offset) {
+      return -1;
+    }
+    if (offset < (assignments[index] as MakeAssignment).valueEnd) {
+      return index;
+    }
   }
-  const found = lookups
-    .own(target)
-    .map((chain) => firstCommand(chain, reading, lookups.deferred) ?? { words: [], lookups });
-  const known = found.flatMap((variant) => (variant === "run-time" ? [] : [variant]));
-  const joined = known.map((variant) => ({
-    words: [...words.slice(0, program), ...variant.words, ...words.slice(program + 1)],
-    lookups: variant.lookups,
-  }));
-  const inner = new Set([...visiting, target]);
-  const programs = new Set(
-    joined.map((one) => wordsProgram(one.words, reading, one.lookups, inner)),
-  );
-  if (known.length < found.length || programs.size !== 1) {
-    return [words];
-  }
-  return joined.flatMap((one) => expandedCommands(one.words, reading, one.lookups, inner));
+  return -1;
 }
 
-/** The commands of a value, its first one with a leading reference expanded. */
-export function chainCommands(
-  chain: MakeChain,
-  reading: MakeReading,
-  deferred: ValueLookup,
-): ShellCommand[] {
-  const joined = joinedCommands(chain.segments, reading);
-  const [first, ...rest] = joined;
-  const found = firstCommand(chain, reading, deferred);
-  if (first === undefined || found === undefined || found === "run-time") {
-    return joined;
+/** Where the names at an offset are looked up: before an immediate assignment, or for targets. */
+type LookupPlace =
+  | { readonly kind: "before"; readonly index: number }
+  | { readonly kind: "targets"; readonly targets: readonly string[] | undefined };
+
+const IMMEDIATE_KEY = "#";
+const FINAL_KEY = "";
+
+function lookupPlace(reading: MakeReading, offset: number): LookupPlace {
+  const index = assignmentAt(reading, offset);
+  const assignment = reading.assignments[index];
+  if (assignment !== undefined && IMMEDIATE_OPERATORS.has(assignment.operator)) {
+    return { kind: "before", index };
   }
-  return [...expandedCommands(first, reading, found.lookups, new Set()), ...rest];
+  const targets =
+    assignment === undefined ? reading.targets.recipeTargets(offset) : assignment.targets;
+  return { kind: "targets", targets };
 }
 
-/** What a value runs; `deferred` gives the values of the variables a recursive value uses. */
-export function chainProgram(
-  chain: MakeChain,
-  reading: MakeReading,
-  deferred: ValueLookup,
-  visiting: ReadonlySet<string> = new Set(),
-): ValueProgram {
-  const found = firstCommand(chain, reading, deferred);
-  if (found === undefined) {
-    return "other";
+/**
+ * A key of the values `lookupAt` gives where `offset` is: two offsets with one key see the same
+ * values, so a reader reads a name once for all of them (make-value-ranges.ts `KnownTexts`), not
+ * once for each recipe line that uses it.
+ */
+export function lookupKeyAt(reading: MakeReading, offset: number): string {
+  const place = lookupPlace(reading, offset);
+  if (place.kind === "before") {
+    return `${IMMEDIATE_KEY}${place.index}`;
   }
-  return found === "run-time" ? found : wordsProgram(found.words, reading, found.lookups, visiting);
+  return place.targets === undefined ? FINAL_KEY : JSON.stringify(place.targets);
 }
-
-/** What a variable runs from its values. */
-export const alternativesProgramOf = (
-  alternatives: MakeAlternatives,
-  reading: MakeReading,
-  deferred: ValueLookup,
-  visiting: readonly string[] = [],
-): VariableProgram =>
-  alternativesProgram(
-    alternatives.map((chain) => chainProgram(chain, reading, deferred, new Set(visiting))),
-  );
-
-/** The index of the innermost assignment whose value holds `offset`, or -1. */
-const assignmentAt = (reading: MakeReading, offset: number): number =>
-  reading.assignments.findLastIndex(
-    ({ valueStart, valueEnd }) => valueStart <= offset && offset < valueEnd,
-  );
 
 /**
  * The values of the variables where `offset` is: in a recipe, those of its targets; in the value
  * of an immediate assignment, those where make reads it; in the value of another assignment for
- * some targets, those of the targets; elsewhere those of the whole file.
+ * some targets, those of the targets; elsewhere those of the whole file. Offsets with one key get
+ * the same function, so the walks that remember what a value runs by its lookup
+ * (make-chain-programs.ts) read a value once for all the uses that see it.
  */
 export function lookupAt(reading: MakeReading, offset: number): ValueLookup {
-  const { values } = reading;
-  const index = assignmentAt(reading, offset);
-  const assignment = reading.assignments[index];
-  if (assignment !== undefined && IMMEDIATE_OPERATORS.has(assignment.operator)) {
-    return (name) => values.before(index, name);
+  const key = lookupKeyAt(reading, offset);
+  const known = reading.lookups.get(key);
+  if (known !== undefined) {
+    return known;
   }
-  const targets =
-    assignment === undefined ? reading.targets.recipeTargets(offset) : assignment.targets;
-  return targets === undefined ? values.final : (name) => values.inTargets(targets, name);
+  const { values } = reading;
+  const place = lookupPlace(reading, offset);
+  const { targets } = place.kind === "targets" ? place : { targets: undefined };
+  const lookup: ValueLookup =
+    place.kind === "before"
+      ? (name) => values.before(place.index, name)
+      : targets === undefined
+        ? values.final
+        : (name) => values.inTargets(targets, name);
+  reading.lookups.set(key, lookup);
+  return lookup;
+}
+
+/** Whether `offset` is in the value of a recursive assignment, which make expands at a use. */
+export function isDeferredAt(reading: MakeReading, offset: number): boolean {
+  const assignment = reading.assignments[assignmentAt(reading, offset)];
+  return assignment !== undefined && !IMMEDIATE_OPERATORS.has(assignment.operator);
+}
+
+/**
+ * A key of the values that references at `offset` read of `names`: two offsets with one key
+ * read the same values of them. A place before an immediate assignment is a key of its own.
+ */
+export function namesKeyAt(reading: MakeReading, offset: number, names: readonly string[]) {
+  const place = lookupPlace(reading, offset);
+  if (place.kind === "before") {
+    return `${IMMEDIATE_KEY}${place.index}`;
+  }
+  const lookup = lookupAt(reading, offset);
+  return JSON.stringify(names.map((name) => lookup(name).map(({ segments }) => segments)));
 }

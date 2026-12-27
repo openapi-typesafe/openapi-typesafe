@@ -52,6 +52,20 @@ describe("planYamlReach and included files", () => {
     });
   });
 
+  // An alias gives its value again only under a key that a reader reads (ADR-048, round 6).
+  it.each([
+    ["a template", "stages: [{ template: *t }]", "templates/gen.yml"],
+    ["an include", "include: [{ local: *t }]", "ci/gen.yml"],
+  ])("planYamlReach follows an alias that names %s", async (_, use, included) => {
+    const root = included.startsWith("ci/") ? ".gitlab-ci.yml" : "azure-pipelines.yml";
+    const reach = await reachOf({
+      [root]: lines(`.t: &t ${included}`, use),
+      [included]: lines("steps: []"),
+    });
+
+    expect([...reach.kinds.keys()]).toEqual([included]);
+  });
+
   it("planYamlReach keeps the kind that a file's name gives it, and skips missing files", async () => {
     const reach = await reachOf({
       "azure-pipelines.yml": lines(
@@ -265,4 +279,54 @@ describe("migrateProject and the YAML files that reach others", () => {
       expect(steps.map((step) => step.kind)).toEqual(["variable-not-only-generator"]);
     },
   );
+});
+
+describe("planYamlReach and Compose env files", () => {
+  it("planYamlReach reads each env file a Compose file names, and its .env, from its folder", async () => {
+    const files = {
+      "app/compose.yaml": lines(
+        "services:",
+        "  gen: { image: node, env_file: [app.env, ../none.env, ../../out.env] }",
+        "  more: { image: node, env_file: [{ path: app.env }, secret.env] }",
+      ),
+      "app/app.env": lines("FLAGS=--alphabetize"),
+    };
+    const unlisted = { "app/secret.env": lines("FLAGS=-it") };
+    const project = new InMemoryProjectFiles(files, [], {}, unlisted);
+
+    const reach = await planYamlReach(Object.keys(files), { files: project, readers });
+
+    expect(Object.fromEntries(reach.envFiles.get("app/compose.yaml") ?? [])).toEqual({
+      "app.env": { kind: "read", text: lines("FLAGS=--alphabetize") },
+      "../none.env": { kind: "missing" },
+      "../../out.env": { kind: "unknown" },
+      "secret.env": { kind: "read", text: lines("FLAGS=-it") },
+      ".env": { kind: "missing" },
+    });
+  });
+
+  it.each([
+    ["sets a new flag", "FLAGS=--alphabetize", []],
+    ["sets an old flag", "FLAGS=-it", ["old-name-in-command"]],
+  ])("migrateProject reads a Compose env file that %s", async (_, line, steps) => {
+    const files = {
+      "package.json": JSON.stringify({ devDependencies: { "openapi-typescript": "^7" } }),
+      "compose.yaml": lines(
+        "services:",
+        "  gen:",
+        "    image: node",
+        "    env_file: gen.env",
+        `    command: sh -c 'npx openapi-typescript a.yaml ${dollar("$FLAGS")} -it'`,
+      ),
+      "gen.env": lines(line),
+    };
+
+    const { files: migrated } = await migrateProject(setUp(files), {
+      version: "1.0.0",
+      isWrite: false,
+    });
+
+    const compose = migrated.find((file) => file.path === "compose.yaml");
+    expect(compose?.manualSteps.map((step) => step.kind)).toEqual(steps);
+  });
 });

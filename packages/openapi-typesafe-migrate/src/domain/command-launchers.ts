@@ -1,3 +1,5 @@
+import { COMPOSE_RUN, CONTAINER_RUN } from "./container-cli-options.js";
+
 /**
  * The programs that run another program or install packages, so the migration can tell the
  * generator command and package names from the words of other commands. `docker run -it` keeps
@@ -20,7 +22,7 @@ const NONE: ReadonlySet<string> = new Set();
 /** `npx -p`, `pnpm dlx --package`, `yarn dlx -p`, `bunx -p`. */
 const PACKAGE_OPTIONS: ReadonlySet<string> = new Set(["-p", "--package"]);
 /** Options of npm, pnpm and yarn that take a value and may come before the subcommand. */
-const PACKAGE_MANAGER_OPTIONS: ReadonlySet<string> = new Set([
+export const PACKAGE_MANAGER_OPTIONS: ReadonlySet<string> = new Set([
   "--filter",
   "-F",
   "--dir",
@@ -39,29 +41,13 @@ const launcher = (
   return { words, packageOptions, valueOptions: allValueOptions, operands: 0 };
 };
 
-/** Options of `docker run` and `docker exec` that take a value. */
+/**
+ * Options of `docker run`, `docker exec` and `docker compose run` that take a value, from the
+ * tables the run reader knows (container-cli-options.ts, round 21).
+ */
 const CONTAINER_OPTIONS: ReadonlySet<string> = new Set([
-  "-e",
-  "--env",
-  "--env-file",
-  "-v",
-  "--volume",
-  "--mount",
-  "-p",
-  "--publish",
-  "-w",
-  "--workdir",
-  "-u",
-  "--user",
-  "--name",
-  "--network",
-  "--entrypoint",
-  "--platform",
-  "-l",
-  "--label",
-  "-h",
-  "--hostname",
-  "--add-host",
+  ...CONTAINER_RUN.values,
+  ...COMPOSE_RUN.values,
 ]);
 
 /** `docker run <image> <command>`: the image comes first, then the command run in it. */
@@ -143,14 +129,27 @@ export const LAUNCHERS: readonly Launcher[] = [
   launcher(["ts-node"], NONE, new Set([...NODE_OPTIONS, "-P", "--project", "-O", "--compiler"])),
   launcher(["cross-env"]),
   launcher(["dotenv"], NONE, new Set(["-e", "-c", "-v"])),
+  // env-cmd loads an env file and runs its command (round 27, rb-env-cmd).
+  launcher(["env-cmd"], NONE, new Set(["-f", "--file", "-r", "--rc-file", "-e", "--environments"])),
   launcher(["env"], NONE, new Set(["-u", "--unset", "-C", "--chdir"])),
   launcher(["exec"], NONE, new Set(["-a"])),
   launcher(["command"]),
+  launcher(["builtin"]),
+  // `type`, `which` and `hash` look a program up as `command -v` does, so its name is renamed
+  // with the runs it guards (round 29); `hash -p <file> <name>` gives the name a file.
+  launcher(["type"]),
+  launcher(["which"]),
+  launcher(["hash"], NONE, new Set(["-p"])),
   launcher(["time"]),
   launcher(["nice"], NONE, new Set(["-n", "--adjustment"])),
   withOperands(["timeout"], 1, new Set(["-s", "--signal", "-k", "--kill-after"])),
   launcher(["xargs"], NONE, XARGS_OPTIONS),
   launcher(["nohup"]),
+  // stdbuf runs its command with other buffering of its streams (round 24).
+  launcher(["stdbuf"], NONE, new Set(["-i", "-o", "-e", "--input", "--output", "--error"])),
+  // `busybox sh -c` runs its applet; `nix develop -c bash -c` runs a command in a dev shell.
+  launcher(["busybox"]),
+  launcher(["nix", "develop"]),
   launcher(["sudo"], NONE, new Set(["-u", "-g"])),
   // The init programs of containers run their arguments as the container's command, so an
   // entrypoint `["tini", "--"]` gives the generator the command's flags.
@@ -172,25 +171,70 @@ export const LAUNCHERS: readonly Launcher[] = [
   container(["podman", "exec"]),
 ];
 
-/** A subcommand that installs, updates or removes the packages named by its other arguments. */
+/**
+ * A subcommand that installs, updates or removes the packages named by its other arguments, or
+ * that asks about them (twenty-fourth review): none runs a package's program. A question about
+ * the installed tree (`npm ls x`, `npm why x`) asks about the successor after the run, so its
+ * names are renamed like an install's; a question to the registry (`npm view x version`) asks
+ * about the package of that name, which still exists there, so its words are data.
+ */
 export interface Installer {
   readonly words: readonly string[];
+  /**
+   * Whether it removes the packages it names (`npm uninstall x`): a removal of an old package
+   * is no install of its successor, so its name is kept (round 21, command-migration.ts).
+   */
+  readonly isRemoval: boolean;
+  /** Whether it asks the registry about the packages it names: its words are data. */
+  readonly isRegistryQuery?: boolean;
 }
 
 const installers = (manager: string, subcommands: readonly string[]): Installer[] =>
-  subcommands.map((subcommand) => ({ words: [manager, subcommand] }));
+  subcommands.map((subcommand) => ({ words: [manager, subcommand], isRemoval: false }));
 
-const NPM_INSTALL = ["install", "i", "add", "update", "up", "uninstall", "remove", "rm", "un"];
+const registryQueries = (manager: string, subcommands: readonly string[]): Installer[] =>
+  subcommands.map((subcommand) => ({
+    words: [manager, subcommand],
+    isRemoval: false,
+    isRegistryQuery: true,
+  }));
+
+const removers = (manager: string, subcommands: readonly string[]): Installer[] =>
+  subcommands.map((subcommand) => ({ words: [manager, subcommand], isRemoval: true }));
+
+const NPM_INSTALL = ["install", "i", "add", "update", "up"];
+const NPM_REMOVE = ["uninstall", "remove", "rm", "r", "un", "unlink"];
+// `outdated` and `fund` ask about the installed tree too (round 23).
+const NPM_TREE_QUERIES = ["ls", "list", "la", "ll", "why", "explain", "outdated", "fund"];
+// `docs`, `repo`, `bugs` open a package's pages, `pack` fetches its tarball, `search` searches
+// the registry: none runs the package (round 23).
+const NPM_REGISTRY_QUERIES = [
+  ...["view", "info", "show", "v", "docs", "home", "repo", "bugs", "issues", "pack"],
+  ...["search", "s", "se", "find"],
+];
 
 export const INSTALLERS: readonly Installer[] = [
   ...installers("npm", NPM_INSTALL),
-  ...installers("pnpm", ["add", "update", "up", "remove", "rm", "uninstall", "un"]),
-  ...installers("yarn", ["add", "upgrade", "up", "remove"]),
+  ...installers("npm", NPM_TREE_QUERIES),
+  ...registryQueries("npm", NPM_REGISTRY_QUERIES),
+  ...installers("pnpm", ["ls", "list", "ll", "why", "outdated"]),
+  ...registryQueries("pnpm", ["view", "info", "docs", "home", "repo", "bugs", "pack", "search"]),
+  ...installers("yarn", ["why", "list", "outdated"]),
+  ...registryQueries("yarn", ["info"]),
+  // Yarn 2 and later ask the registry with `yarn npm info`.
+  { words: ["yarn", "npm", "info"], isRemoval: false, isRegistryQuery: true },
+  ...removers("npm", NPM_REMOVE),
+  ...installers("pnpm", ["add", "update", "up"]),
+  ...removers("pnpm", ["remove", "rm", "uninstall", "un"]),
+  ...installers("yarn", ["add", "upgrade", "up"]),
+  ...removers("yarn", ["remove"]),
   // Yarn 1 installs global packages with `yarn global add`.
-  { words: ["yarn", "global", "add"] },
-  { words: ["yarn", "global", "remove"] },
-  ...installers("bun", ["add", "a", "update", "remove", "rm", "install", "i"]),
-  ...installers("deno", ["add", "install", "i", "remove", "uninstall"]),
+  { words: ["yarn", "global", "add"], isRemoval: false },
+  { words: ["yarn", "global", "remove"], isRemoval: true },
+  ...installers("bun", ["add", "a", "update", "install", "i"]),
+  ...removers("bun", ["remove", "rm"]),
+  ...installers("deno", ["add", "install", "i"]),
+  ...removers("deno", ["remove", "uninstall"]),
 ];
 
 /** `npm:` names a package in Deno commands (`deno run npm:openapi-typescript`). */

@@ -1,13 +1,17 @@
 import { describe, expect, it } from "vitest";
-import { migrateCommand, migrateCommandLines } from "../../src/domain/command-migration.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
+import { migrateCommand, migrateCommandLines } from "../../src/domain/script-migration.js";
 import {
   argumentAssignments,
   assignmentValue,
   holdsCommandLine,
   shellAssignments,
 } from "../../src/domain/shell-assignments.js";
-import { placedCommands, type ShellWord, shellCommands } from "../../src/domain/shell-words.js";
+import {
+  ownParsedCommands,
+  PARSED_COMMAND_READER,
+} from "../../src/domain/shell-policy/parsed-commands.js";
+import type { ShellWord } from "../../src/domain/shell-word-parts.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
 const shell = (name: string): string => ["$", name].join("");
@@ -15,11 +19,11 @@ const BACKSLASH = "\\";
 
 /** The words of the value of the first assignment of `text`, placed in `text`. */
 function placedWords(text: string): ShellWord[] {
-  const [assignment] = shellAssignments(shellCommands(text)[0] ?? []);
+  const [assignment] = shellAssignments(ownParsedCommands(text)[0] ?? []);
   if (assignment === undefined) {
     return [];
   }
-  return placedCommands(assignmentValue(assignment)).flat();
+  return PARSED_COMMAND_READER.placedCommands(assignmentValue(assignment)).flat();
 }
 
 /** The words of the value of the first assignment of `text`: each value and its text as written. */
@@ -80,7 +84,7 @@ describe("assignmentValue", () => {
 
 describe("argumentAssignments", () => {
   const argumentsOf = (text: string) =>
-    argumentAssignments(shellCommands(text)[0] ?? []).map((found) => [
+    argumentAssignments(ownParsedCommands(text)[0] ?? []).map((found) => [
       found.name,
       found.value,
       holdsCommandLine(found),
@@ -139,27 +143,43 @@ describe("migrateCommandLines and values of several parts", () => {
 
     expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "gen.sh:1", word: "openapi-typescript" },
+      { kind: "old-name-in-command", location: "gen.sh:1", word: 'open"api-typescript' },
     ]);
   });
 });
 
 describe("migrateCommandLines and assignments passed to a program", () => {
-  it("migrateCommand renames a command line that cross-env passes as a variable", () => {
+  // node reads GEN, and the tool does not read node's code, so the value keeps its name.
+  it("migrateCommand keeps a command line that cross-env passes to node", () => {
     const script = `cross-env GEN="npx openapi-typescript -it" node gen.js`;
 
-    expect(migrateCommand(script, "scripts.gen").text).toBe(
-      `cross-env GEN="npx openapi-typesafe --immutable" node gen.js`,
-    );
+    const migrated = migrateCommand(script, "scripts.gen");
+
+    expect(migrated.text).toBe(script);
+    expect(migrated.manualSteps).toEqual([
+      { kind: "value-reader", location: "scripts.gen", variable: "GEN", keptAt: "scripts.gen" },
+      {
+        kind: "old-name-in-command",
+        location: "scripts.gen",
+        word: "openapi-typescript",
+        readBy: "scripts.gen",
+      },
+    ]);
   });
 
-  it("migrateCommandLines renames a command line that env passes, and no shell variable", () => {
+  it("migrateCommandLines keeps a command line that env passes to make, and no shell variable", () => {
     const text = lines(`env GEN="npx openapi-typescript -it" make`, `${shell("GEN")} a.yaml -it`);
 
     const migrated = migrateCommandLines(text, "gen.sh");
 
-    expect(migrated.text).toContain(`env GEN="npx openapi-typesafe --immutable" make`);
-    expect(migrated.text).toContain(`${shell("GEN")} a.yaml -it`);
+    // make reads GEN where the tool does not see it, and the shell's own $GEN is another value.
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toContainEqual(
+      expect.objectContaining({ kind: "value-reader", location: "gen.sh:1", variable: "GEN" }),
+    );
+    expect(migrated.manualSteps).toContainEqual(
+      expect.objectContaining({ kind: "old-name-in-command", readBy: "gen.sh:1" }),
+    );
   });
 
   it("migrateMakefile renames a command line passed to a sub-make", () => {

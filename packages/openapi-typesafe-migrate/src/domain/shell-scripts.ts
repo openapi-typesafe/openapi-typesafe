@@ -5,14 +5,32 @@
 
 /** Shells whose `-c` option takes a command line and that run a script given as input. */
 export const SHELLS: ReadonlySet<string> = new Set(["sh", "bash", "dash", "ash", "zsh", "ksh"]);
+/** The shells of Windows, which read a command line with their own quotes and paths. */
+export const WINDOWS_SHELLS: ReadonlySet<string> = new Set(["cmd", "pwsh", "powershell"]);
 const OPTION_PREFIXES: readonly string[] = ["-", "+"];
 const SHORT_OPTION_PREFIX = "-";
 const LONG_OPTION_PREFIX = "--";
 const END_OF_OPTIONS = "--";
 const COMMAND_OPTION = "c";
-/** `-o pipefail` and `+o posix` name a shell option in the next word. */
-const SET_OPTIONS: ReadonlySet<string> = new Set(["-o", "+o"]);
 const PATH_SEPARATOR = "/";
+/** A cluster of short options of a shell or `set`: `-e`, `-eo`, `+o`, `-O`. */
+const SHORT_CLUSTER_RE = /^[-+][A-Za-z]+$/;
+/** The options that take the next word as their value: `-o pipefail`, bash's `-O extglob`. */
+const VALUE_OPTION_LETTERS_RE = /[oO]/g;
+/** bash's long options that take the next word as their value (round 24): not a script file. */
+const LONG_VALUE_OPTIONS: ReadonlySet<string> = new Set(["--rcfile", "--init-file"]);
+
+/**
+ * How many words a shell's (or `set`'s) option takes, itself included (round 23): each `o` or
+ * `O` in a cluster takes the next word, so `-eo pipefail` is two words and `-oo a b` three. The
+ * one reader of shell options for every caller (shells, `set`, the files a shell runs).
+ */
+export const shellOptionWidth = (word: string): number => {
+  if (LONG_VALUE_OPTIONS.has(word)) {
+    return 2;
+  }
+  return SHORT_CLUSTER_RE.test(word) ? 1 + (word.match(VALUE_OPTION_LETTERS_RE)?.length ?? 0) : 1;
+};
 
 const isShellOption = (word: string): boolean =>
   OPTION_PREFIXES.some((prefix) => word.startsWith(prefix));
@@ -38,7 +56,7 @@ export function shellScript<Word extends { readonly value: string }>(
     }
     const isShort = word.startsWith(SHORT_OPTION_PREFIX) && !word.startsWith(LONG_OPTION_PREFIX);
     hasCommandOption ||= isShort && word.includes(COMMAND_OPTION);
-    index += SET_OPTIONS.has(word) ? 2 : 1;
+    index += shellOptionWidth(word);
   }
   return undefined;
 }

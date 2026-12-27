@@ -998,6 +998,415 @@ is on by default (ADR-021).
   holds a command line in one item, so it is the same `command-line-in-item` step
   (`domain/command-line-items.ts` is shared by both).
 
+## Amendment (2026-11-23): large Makefiles, include files and ONBUILD triggers
+
+In rc.16 large Makefiles ran out of memory, an eval call made a chain of includes slow again, a
+missing `-include .env` gave false manual steps, a directive word continued on the next line
+was read as text, and `ONBUILD` triggers were not read. Each was wrong output or a crash, so
+each fix is on by default (ADR-021).
+
+- **Values are a history, not a copy per line.** `domain/make-value-history.ts` keeps, for
+  each variable, the values each assignment sets with the moment it sets them, and finds the
+  value at a line by binary search. A conditional block is a branch: its values are dropped
+  again at `else` and `endif` and merged over the branch ends, and an include the tool cannot
+  read inside a block counts at `endif` as one before the merged values. The rejected design,
+  a copy of the whole state at every assignment, used memory that grew with the square of the
+  file (30,000 assignments: out of memory at 4 GB; now about 260 MB in about a second).
+- **Eval text is read per part.** The text an eval call reads is found once for each new part
+  of the joined text, from the calls of the part, the values of names it references for the
+  first time, and new values of names already referenced (`domain/make-evaluations.ts`). The
+  earlier code read the whole text again at each include once one eval call was in the file.
+  The rule lives in one function, `evaluatedParts`: the migration reads the whole Makefile as
+  one part, the include values read it part by part, and a seeded test cuts Makefiles into
+  parts and wants the same assignments both ways.
+- **A missing include file is passed over, as make passes it over.** Make reads a literal
+  path that exists and drops an optional one that is missing, unless a rule can make it (an
+  explicit or pattern rule of the whole text, or a built-in one from a project source such as
+  `.env.c` or `RCS/.env,v`, `domain/make-remade-files.ts`). The tool now asks the
+  `ProjectFiles` port what is at a path outside the listing (`readUnlisted`): `missing` when
+  the file system says `ENOENT` or `ENOTDIR` (a dangling link too), the text of a regular
+  file, or `unknown` for anything else (see the next point). A missing path is passed over under `-include`, `sinclude` and a
+  plain `include` alike: a plain `include` of a missing file stops make before any recipe
+  runs, so no command the tool migrates runs either. `$(wildcard X)` on an include line is
+  read as its words (a nested call too), so `-include $(wildcard .env)` and the
+  `ifneq (,$(wildcard ./.env))` guard pass over a missing `.env` the same way.
+- **An ignored include file is read for its values, when it is a regular file.** A path on
+  disk that the project does not list (an ignored `.env`) is read as make reads it, so its
+  values are known; it is not migrated, as the project does not list it. Only a regular file
+  inside the project folder, of at most 1 MB and UTF-8, is read
+  (`adapters/node-project-files/unlisted-files.ts`): the path is resolved with `realpath` and
+  must stay in the root, the file is opened with `O_NONBLOCK` and checked with `fstat` on the
+  open handle, so a pipe (a secrets manager may mount `.env` as one), a socket, a device or a
+  folder is `unknown` and the tool never waits for a writer, and no check-then-read race can
+  slip one in. The first design looked only for a missing path and then read whatever was
+  there, which hung on a pipe. A file that may be made, an unclosed `$(wildcard`, a path outside
+  the project, and a word that starts with `~` (make reads `~/x.mk` and `~user/x.mk` from a
+  home folder, outside the project; the first design passed it over as a missing project
+  path) stay unknown and keep the earlier rule for such includes: the Makefile is read and the
+  flags after a value that such a file may set before the line are reported. A value set
+  after the unknown include is known. Each form is checked against `make -n` of GNU make
+  4.4.1 in `gnu-make-parity.test.ts`, the home folder with `HOME` set to a temporary folder.
+- **An ignored file that names an old package is not read for values.** It is each
+  developer's own file: the tool does not migrate it, and its value may differ on another
+  machine. The first design read its value and renamed the flags in the committed Makefile,
+  so `-it` became `--immutable` while the ignored `.env` still ran the old generator that
+  rejects it. Now such a file is an include the tool cannot read: the flags after a variable
+  it may set are kept, and an `ignored-file-names-package` step names the file and the line of
+  the first old name, on each Makefile that make runs and that includes it. A file names an old
+  package by the whole-word rule the migration reads commands with (`namesOldPackage`,
+  `domain/ignored-sources.ts`): a word, parted by blanks, quotes and make's and the shell's
+  operators, that is a package name with an optional `npm:` and `@version`, a file of one in
+  `node_modules`, or a path to the generator's binary; make's comments are not read, the text
+  of a recipe line is (a `#` inside a shell word is no comment). The first design looked for
+  any package name in the raw text, so `openapi-typescript-codegen` or a link in a comment kept
+  the flags and gave a false step.
+- **Wildcards match the folders on disk.** Glob reads the folders, so `include mk/*.mk` and
+  `$(wildcard mk/*.mk)` match an ignored `mk/local.mk` too. The `ProjectFiles` port lists a
+  project folder (`listFolder`: files, folders and other entries, links not followed; a folder
+  outside the root or not readable is `unreadable`), and `domain/make-wildcards.ts` matches name
+  by name from the folder before the first wildcard. The planner lists the folders a line
+  needs in its read rounds, as it reads the files a line names. The last name matches any
+  entry, as glob does, and each match is read by the rules above (a pipe or a folder there is
+  `unknown`); a link or other special entry that an earlier name matches leaves the word
+  unknown. A pattern that matches nothing on disk stays the word itself, a missing file that
+  an include passes over. The first design matched the listed files only and left a pattern
+  with no listed match unknown, which missed an ignored match that sets the generator. What
+  make matches and in which order depends on its build and locale, which the tool cannot know:
+  the glob that make ships (macOS) matches one byte for `?` and `[…]`, glibc's glob (Linux)
+  one character in a UTF-8 locale, and both sort with `strcoll` (`B.mk` before `a.mk` in the
+  C locale, after it in an English one; `a.mk` before `a1.mk` in C only). So each name is
+  matched by UTF-8 byte and by character, and the word is unknown when the two differ for an
+  entry, or when two matches may sort apart (their first differing characters are not both
+  lower-case letters, both upper-case letters or both digits). The first design matched and
+  sorted by UTF-16 code unit, which is neither build's rule for a name that is not ASCII.
+- **A UTF-8 byte order mark is skipped as make skips it.** Make drops a BOM at the start of
+  every makefile it reads (`read.c`, "Skipping UTF-8 BOM in makefile"): the Makefile, a listed
+  include and an ignored one. The tool reads each without it (`makeText`,
+  `domain/make-line-ends.ts`, which maps the offsets back) and keeps it in the written file.
+  Before, `GEN := …` on the first line of a file with a BOM set a variable named `\uFEFFGEN`,
+  so the value of an ignored `.env` saved by a Windows editor was missed and the flags after it
+  renamed.
+- **Directive words end as make ends them.** A continuation is a blank before directive
+  parsing (`-include\` then a new line is an include), and a directive word ends at any C
+  `isspace` character: `include\vmk/a.mk` and `define\vGEN` are directives, while
+  `override\vGEN := x` defines a variable named `override\vGEN` (GNU make 4.4.1).
+- **`ONBUILD <instruction>` is read as that instruction.** The trigger's instruction is read
+  in exec and shell form with its flags and the `command-line-in-item` step; it starts no
+  stage. Keywords are matched without regard to case, as BuildKit matches them (`onbuild run`,
+  `Cmd`, `EntryPoint`); the first design matched upper case only, also for the exec form of a
+  plain `RUN`, `CMD` or `ENTRYPOINT`. A triggered `CMD` or `ENTRYPOINT` is paired as BuildKit
+  builds the child image
+  (`frontend/dockerfile/dockerfile2llb/convert.go`): `initOnBuildTriggers` puts the triggers
+  before the child stage's own instructions, and `dispatchEntrypoint` clears the command only
+  when no `CMD` was set in that stage (`!d.cmd.IsSet`), a triggered `CMD` included. So the
+  child's command is its own `CMD`, else the last triggered one in any order against an
+  entrypoint, else the inherited one when the child sets no entrypoint, own or triggered
+  (`domain/dockerfile-entrypoints.ts`, `childStart` and `commandOf`). The first design applied
+  the triggers in order and let a later triggered entrypoint drop a triggered command, which
+  BuildKit keeps; it also dropped the triggered command when the child stage set its own
+  `ENTRYPOINT`. Only two exec forms pair. A later stage `FROM` the stage starts the same way,
+  so it inherits what the triggers set. A child image in another Dockerfile may set its own
+  `CMD` after the triggers, which the file does not show; the pairs are what it runs unless it
+  does. A trigger of a stage `FROM` an outside image has no entrypoint to pair with, like a
+  plain `CMD` there.
+- **Each read of a file is placed from one grouping.** The commands, appended values and
+  unread calls of a joined Makefile are grouped once by the read they start in
+  (`domain/make-read-items.ts`); each read takes its group. The earlier code filtered all
+  commands for each read, which grew with files times commands. The groups of linked files
+  merge the smaller one into the larger (`application/linked-files.ts`).
+- **Guards for the class: work counts, not clocks.** The package's tests read no clock (CI on a
+  busy machine must not make them flake), and `test/no-wall-clock.test.ts` fails
+  when a test file names one. Work is counted by V8 itself, so production code carries no
+  counter: `test/work-growth.test.ts` runs each slow shape of `test/support/growth-cases.ts`
+  in a child Node process (`--single-threaded --random-seed=1`, type stripping, a resolve hook
+  from `.js` to `.ts`), which counts at N, 2N and 4N the calls of every block of `src` with
+  precise coverage (`Profiler.takePreciseCoverage`, call counts) and the bytes it allocates
+  with the sampling heap profiler. Either count growing 6 times or more from N to 4N fails
+  (linear growth gives 4, square growth 16). A copy whose square cost is small beside the rest
+  at the sizes run is caught by curvature, (c(4N) - 3 c(2N) + 2 c(N)) / c(4N), which is 0 for
+  work a + b N and 6/16 for square work: it must stay below 0.03 for the bytes of the cases
+  with more than 10 MB of them (`isCurved`). Curvature is not checked for the blocks, where
+  binary searches give n log n work of curvature up to 0.04, nor for cases with few bytes,
+  where the sampling moves it by more than 0.1. With one thread the counts are close, not
+  equal: across five runs the sampled bytes moved by up to 0.3 % and the block counts of the
+  eval case by 0.15 % (V8 compiles in another order); the ratios and the curvature move by less
+  than 0.01. With V8's worker threads the block counts moved by about 0.35 % under load. The
+  21 shapes take about 25 s of CPU in all; the test runs them concurrently. Two memory tests run 30,000 assignments before a
+  generator command and 150 includes of 200 lines with `--max-old-space-size=256`.
+  `forward-search.test.ts` counts the searches of 200,000 `$${` with no `}`: one. Each guard
+  fails on these quadratic mutants: a map copy at every assignment, a forward
+  search not kept, a linear history search, a spread or join of every value at every
+  assignment, a split of every text in the read context, a copy of a variable's history at
+  each read or each new value (curvature 0.10 and 0.18 against -0.01), and in the wildcard
+  cases a reading of every file's text for each file, a copied path list per name, an order
+  check of every earlier name, a scan of the name before each wildcard step, and a match
+  built for each folder entry. Precise coverage counts JavaScript
+  blocks, not work inside built-ins: repeated `indexOf` or regular expression scans that
+  allocate nothing are not seen. The recheck guard below covers the expressions, and the
+  sampled bytes cover copies; a loop of plain built-in searches is not guarded. The time a
+  regular expression takes is not counted by a meter, so the files the URL, script block,
+  command and catalog migrations import are checked by `test/support/regex-complexity.ts`:
+  it collects every regular expression literal of the import closure and wants recheck
+  (4.6.2, pure JavaScript backend, fixed seed, no timeout) to call each one safe. It found two
+  quadratic ones on those paths, which are now loops: the blanks before a `[` of a workflow
+  expression (`domain/workflow-expressions.ts`) and the Windows path test of a program
+  (`domain/program-paths.ts`). `test/linear-regexes.test.ts` then extends the check to every
+  regular expression of `src`: each literal, and each `RegExp` call whose text the source fixes
+  (string and template literals, `String.raw`, `+`, constants of the file or of a relative
+  import, `.join` of a constant list, `.source` of a literal); a `RegExp` call with any other
+  text fails the test unless it is listed with the reason its time stays linear (one: the
+  escaped variable names of `domain/yaml-generator-variables.ts`). Six more polynomial
+  expressions became scans that read the text once (`domain/forward-search.ts` keeps each
+  forward search, so the next `}` or `]]` is not looked for again at every opening): Azure
+  Pipelines names, continued Makefile lines (`withContinuationsAsBlanks`), Compose `$$`
+  escapes, GitLab `$[[ ]]` interpolations, folded YAML lines. Seeded texts and long
+  adversarial ones give the old expressions' results (`linear-text-scans.test.ts`). The
+  wildcards that built a regular expression per pattern, Makefile `$(wildcard)` names and
+  GitLab include patterns, now match by steps (`domain/wildcard-steps.ts`), in time that grows
+  with the text times the pattern; `make-wildcard-steps.test.ts` keeps the old builder as the
+  oracle. A pattern target matches by its first `%` alone, as GNU make 4.3 and 4.4.1 read
+  `a%b%c` (the old expression read every `%` as a pattern). A read round that finds nothing
+  new now fails with `MakefileReadStalledError` (`application/makefile-read-context.ts`)
+  instead of reading forever; a mutant that drops a round's unlisted files fails in seconds,
+  where it hung the test run before. `nothing-to-migrate.test.ts` migrates seeded projects
+  with nothing to migrate, ignored and missing include files among them, and wants no change
+  and no step. `gnu-make-parity.test.ts` runs GNU make 4 (`make -n`) on 160 seeded Makefiles
+  that mix the directive and include forms, ignored files on disk too, and wants the flag
+  renamed exactly where make runs the generator; without GNU make 4 it is skipped and prints
+  why (`GNU_MAKE` names a binary). CI runs it in the `test` and `coverage` jobs on
+  `ubuntu-latest` (Ubuntu 24.04, GNU make 4.3); the macOS and Windows jobs skip it. Its forms
+  include ignored files that only a pattern matches and files with a BOM, and a second set
+  reads a home-folder file, an ignored file that names the generator, and patterns that may
+  match a name that is not ASCII, where the tool must keep the flags whatever this make
+  matches.
+  `dockerfile-onbuild.test.ts` pairs every mix of exec and shell form, triggered and plain, in
+  both orders, against the BuildKit rule. `node-project-files.test.ts` reads a real named pipe
+  (skipped on Windows, which has none), a folder, a link out of the project and a file over the
+  size bound. Each fails on the rc.16 code, and the pipe, home folder, ignored old name and
+  ignored wildcard match tests fail on the first design of these fixes too. The earlier
+  timing tests had one fixed size, below where the square growth showed, and the earlier
+  include, directive and trigger tests used the written forms one at a time.
+- **Pattern targets, old names glued to expansions, wildcard order and forms.**
+  The `%` of a pattern target needs a stem of one character or more, so `gen%:` sets nothing
+  for `gen` and `%.env` cannot make `.env`; a backslash quotes a `%` and backslashes before a
+  `%` are halved, as make's `find_percent` reads them (parity cases on make 4.3 and 4.4.1). One
+  rule reads the words that name an old package, in listed and in ignored files
+  (`wordNamesOldPackage`): an expansion glued after name characters ends the name, so
+  `openapi-typescript$(V)` gives a manual step instead of nothing; an expansion at the start
+  of a word or after a `/` is a folder of a path, read as any path is
+  (`$NODE_BIN/openapi-typescript`, `$(X)/openapi-typescript`,
+  `$$PWD/node_modules/.bin/openapi-typescript`); a word that is only an expansion
+  (`$$openapi` in a recipe) names nothing. A justfile interpolation is masked with a leading
+  `$` as a make expansion is, so `openapi-typescript{{V}}` gets the same step. The first version of this rule cut every word at its
+  first `$` and passed over those paths; parity cases run them on make 4.3 and
+  4.4.1. An ignored file is read with its continued lines joined, as make reads it. Only digits sort the same way
+  in every locale (Lithuanian sorts `y` before `j`, Estonian `z` before `t`, Czech `ch` after
+  `h`), so other files of one wildcard are read in byte order and are unknown only when their
+  order can change what make reads (`domain/make-include-order.ts`): two set one variable, one
+  sets a variable the other names outside its recipes, both have a recipe for one target (a
+  rule without one, such as `.PHONY: lint`, only adds prerequisites), or one includes a file
+  or evaluates text. The names that matter are read from the files, not from
+  the generator command, which is found after the includes are read; so two files that set one
+  unrelated variable still make the line unknown. Class forms that glob implementations read
+  differently (`[]a]`, `[!]]`, `[\]]`, `[a\-z]`, `[[:alpha:]]`, an unclosed `[` with another
+  wildcard) make a wildcard unknown.
+- **A step names a word as the file writes it.** A Makefile and a justfile are read as shell
+  text with each expansion masked as one word of the same length: a `$` and then a character
+  of the Unicode private use area (`domain/expansion-masks.ts`), which no file writes and no
+  shell reads as part of a name. An earlier mask of `_` was a name character, so the readers
+  could not tell `$(X)openapi-typescript` from a shell variable `$_____openapi-typescript`.
+  Each finding carries the span of its word (start and end in the text it was read from), and
+  the step text is that text sliced at the span (`domain/written-step-words.ts`), in every
+  reader: the shell reader, the Makefile and justfile readers before they place their
+  findings, and the ignored-file reader. A word whose characters quotes part
+  (`sh -c 'a'"'"'b'`) is named from the offset of each character. A command substitution
+  glued before a word (`$(npm bin)/openapi-typescript`) is part of the word the user wrote, so
+  the step starts at its `$(`. A step names the whole word, an expansion glued after the name
+  too (`openapi-typescript$(V)`, `openapi-typescript{{V}}`), a Windows path with its
+  backslashes (`$(T)\openapi-typescript.cmd`), while the name alone decides whether the word
+  names a package. A test runs every masked form through every reader and fails on any step
+  text with the mask character or the older `$_` or `_____`.
+  *Regression and fix.* The first version of the written text read the word again from its
+  offset in the masked text and matched the step text as a prefix. Inside a quoted `-c` line
+  the closing quote opened a new quote for that read, so each read ran to the end of the
+  file: square work, 67 s for 2,000 lines of `sh -c "/opt/bin/openapi-typescript"` against
+  1.5 s before. The tests had no `-c` line in a growth case, and the prefix match passed over
+  Windows paths, so their steps still showed the mask. The span rule reads nothing again, and
+  three growth cases (quoted `-c` lines in a Makefile and in a justfile, and a line with a
+  glued name and a quoted `-c` line) count the work at N, 2N and 4N and fail on the old read.
+  The same growth case found that the justfile reader masked its interpolations with one copy
+  of the text each; it now builds the masked text in one pass.
+- **One rule for listed and ignored files.** The ignored-file reader splits words as the shell
+  and make do (blanks, and ``=:;,()`{}|&<>`` outside quotes), keeps quoted parts in the word,
+  reads the masked text, and asks the same `wordNamesOldPackage` as the listed readers. An
+  expansion glued before a name (`$(X)openapi-typescript`, `"$(X)"/openapi-typescript`) names
+  a program the tool does not know: a manual step naming the whole word, in both kinds of file.
+  `listed-ignored-parity.test.ts` runs one word table through a listed Makefile and an ignored
+  file and wants the same decision. An expansion folder before `/<old package>/` names a file
+  of the package, so `$(NM)/openapi-typescript/bin/cli.js`, `./$(NM)/…`, `"$(NM)"/…` and a
+  justfile's `{{NM}}/…` give one step of the same kind.
+- **Eval text keeps a glued reference.** Text that `$(eval …)` reads has each `$$` as the `$`
+  make leaves, with blanks that keep the offsets. A run of `$` glued to the text before it (any
+  character but a blank or an operator) becomes one masked unit, with the reference after it
+  when a close of the same kind on its logical line ends one right after it, whatever the
+  length of the run (`openapi-typescript$$(V)` is make's `$(V)`, `openapi-typescript$$$$(V)`
+  the recipe's `$$(V)`, `openapi-typescript$$$$V` its `$$V`), so the name stays glued and gets
+  the glued-name step instead of a rename. Make never reads a reference past the end of its
+  logical line, and a close of the other kind or a quoted `)` closes nothing, so a reference
+  left open masks only its run, and the lines after it are read. The closes of all openers are
+  found in one pass per text (`domain/make-reference-closes.ts`), which the make expansions of
+  recipes use too. A reference that starts a word (`$$(GEN) a.yaml`) is read as before.
+  *Regression and fix (round 7).* The first version looked for the close across lines and took
+  any `)` or `}` at the end of the text as one: `echo a$$$$(echo "(")` masked the generator line
+  after it, which then got no rename and no step. It also searched from each run to the end of
+  the text, square work (24.7 s for one line of 32,000 `a$$$$$$$$(V` words). The tests had no
+  open reference before a generator line and no growth case of eval runs; the e5 and e8 forms
+  are tests now, with the growth case "glued eval runs left open on one line". The differential
+  fuzz then found that blanks before a glued run parted `openapi-typescript$$$$V` from its run,
+  so the name was renamed; a glued run is now always masked, and it has tests.
+- **Shell parameters.** A positional parameter is one digit (`$1openapi-typescript` is `$1` and
+  then the name) and a special one is one character (`$@`); a variable name runs over name
+  characters (`$_openapi` is the variable `_openapi`). A word that starts with a parameter
+  glued before a name gets the step of an unknown program.
+- **The slash rule.** An expansion glued after a name ends the name only when no `/` follows
+  later in the word: `openapi-typescript$(X)/x` and `openapi-typescript{{X}}/x` are folders of
+  another path and get no step.
+  *Regression and fix.* Masking a justfile interpolation with a leading `$` made
+  `openapi-typescript{{X}}/x` a glued name, so it got a step it did not have before. The
+  glued-name tests had no slash after the expansion. `gluedExpansionStart` now reads the rest
+  of the word, and `step-word-text.test.ts` has the slash case for both readers.
+- **A step is reported once.** The command line of `sh -c "…"` is read as a word of the outer
+  command and as a command of its own, so a binary path in it gave the same step twice, in
+  shell scripts, Makefiles and justfiles alike (rc.16 too). The word that holds a command line
+  (the `-c` script, a quoted command line) gives no step of its own, as the commands it holds
+  report what they name (`commandHoldingWords` in `domain/shell-words.ts`).
+  `fileMigrationFor` still keeps each step of one kind, place and text once
+  (`domain/unique-steps.ts`), for every reader, as a guard.
+- **One word reader.** Every reader of shell text reads words with one reader
+  (`readWord` in `domain/shell-word-parts.ts`): shell scripts, `package.json` scripts, Makefile
+  and justfile recipes, Dockerfiles, CI files, Compose files and ignored files (with make's
+  operators `=:,{}` as word ends). A command substitution (`$(…)`, `` `…` ``) and a parameter
+  (`${…}`) are part of the word they are written in, with quotes and nested substitutions
+  inside them skipped whole; the commands inside a closed substitution are read on their own
+  (`domain/word-substitutions.ts`). The word decision masks the shell expansions of a word as
+  it masks make's (`maskedWordExpansions`), so `$(X)openapi-typescript`, `${X}…` and
+  `` `X`… `` give the same step, and `openapi-typescript$(V)`, `${V}` and `` `v` `` the same
+  glued step. No reader patches the text of a step: each step is the file's text at the span of
+  its word. A YAML file whose tool replaces a reference (`${{ env.BIN }}`, Compose's `$$BIN`)
+  reads it as `$BIN` padded to the same length (`domain/padded-references.ts`): with blanks
+  where the reference ends its word, and with the expansion mask where text is glued after it,
+  since a blank there parted `${{ env.BIN }}/openapi-typescript` and Compose's
+  `$${X}openapi-typescript` into two words, and the step named the read text. A closing quote
+  after the reference counts as glued text too: blanks there are part of the quoted value and
+  parted `"${{ env.BIN }}"openapi-typescript`. The word decision masks each part of a word
+  apart (`decisionValue`), since a quote ends a parameter's name: masking the value with its
+  quotes taken off read `"$BIN"openapi-typescript` as the variable `BINopenapi`, and passed over
+  the name (a mutation survivor of round 7 led to it). Command lines
+  nested deeper than 16 levels (`$($($(…)))`) are not read as commands, as each level reads its
+  text again.
+- **Eval calls in eval text are read.** Make expands eval text before eval reads it, so
+  `$$(eval …)` there is a call that eval makes. `nestedCalls` (`domain/make-evaluations.ts`)
+  finds such calls level by level, up to 16 levels, each in its text as the levels around it
+  and its own expansion leave it (`domain/make-eval-escapes.ts`). A call that eval text writes
+  (`$(eval X := $(eval …))`) runs while make expands that text, so its argument is expanded
+  with the text and not again; a mutation survivor of the first version, which skipped such
+  calls, led to it. Their text is read and
+  expanded as other eval text is, an outer range before the ones inside it, and
+  `maskExpansions` reads a call inside the argument of another. A step on a word that eval text
+  starts with an escaped expansion extends over the `$` that the expansion turned into blanks
+  (`overExpandedEscapes`), so it names `$$$$(B)openapi-typescript` as written. Found while
+  killing round-7 mutants: rc.16 read no such call, and the generator in it was silent. Ranges
+  are expanded by a walk over their nesting that copies each level once: copying a group's
+  text per range in it cost the square of an eval call that makes many. The fuzz has a kind for
+  it, its step check asks for a whole word (a substring check passed `$$(B)openapi-typescript`
+  of `$$$$(B)openapi-typescript`), it writes quoted parameters glued to a name
+  (`"$V"openapi-typescript`), and it skips a case that make cannot read (`*** … Stop.`),
+  which has no programs to compare with.
+- **Recipe lines are read one by one.** Make and just give each logical line of a recipe to a
+  shell of its own, so the tool reads each one on its own (`domain/recipe-lines.ts`). Reading a
+  recipe as one shell text let an unclosed quote in one line (`echo don't`) hide the generator
+  on the lines after it, in rc.16 too.
+- **Work inside built-ins is counted.** The growth test counts, besides blocks and bytes, the
+  code units that string searches scan and copies return and that each regular expression match
+  scans (`test/support/native-work.ts`): a loop that calls `indexOf` to the end of the text at
+  every line runs few blocks, so the block counter did not see it. Each reader has a growth case
+  on adversarial text from a small grammar (unclosed `$(`, `${`, quotes, `$$` runs;
+  `test/support/reader-growth-cases.ts`). They found square scans that the earlier cases missed:
+  `${` heads matched on a copy of the rest of the text, nested quoted substitutions copied at
+  each level, unclosed make references searched to the end of the text, and eval calls joined
+  into the whole text one at a time. A search for `#` by `indexOf` per line, which the block
+  counter passed, now fails on the native count.
+- **Differential fuzz.** `test/support/shell-fuzz.ts` writes seeded generator lines among noise
+  lines into shell scripts, Makefile recipes and eval text, and runs them with real bash and
+  GNU make: make runs each recipe line with a bash whose launchers and substitution commands
+  are functions, with no PATH, so no command of a case runs, and the launchers and missing
+  programs tell what would have run. The tool must report or rename every file that runs the
+  generator, rename only one that runs it by a plain name or path, and name in each step a
+  slice of the file. A seeded run is a test; `shell-fuzz-cli.ts` runs more cases, against a
+  built version too, and compares decisions with an earlier version, where three rules of this
+  amendment make the intended differences (a glued expansion is part of its word, a quoted word
+  is named as written, recipe lines are read one by one).
+- **Known limit: variables are not resolved in paths.** `BIN := node_modules/.bin` with
+  `$(BIN)/openapi-typescript` gets a manual step naming the word, not a rename: the tool does
+  not substitute a variable's value into a path. Resolving it needs the value at each place,
+  which the planned variable resolution will give.
+- **Known gaps.** Make also looks for a missing relative path in the `-I` folders and in
+  system folders such as `/usr/local/include`; the tool looks in the project only, as a
+  project's build does not depend on those. A rule that only eval text defines is not seen,
+  so a file that only such a rule makes is passed over. A double-colon rule with no
+  prerequisites counts as any rule, which leaves the file unknown. Reading the values at each
+  include line appends to the joined text, which V8 flattens when it is searched: a small
+  cost per include that grows with the text (about 0.7 s at 2,000 included files).
+- **Speed.** Reading the values at each include line is the cost of the correct include
+  reading that rc.15 did not do. The planner keeps the source it joined for each Makefile, and
+  the migration and the `override` names use it instead of joining the Makefile again
+  (`CalledMakefiles.joinedSource`); the `override` names of a Makefile are read only when a
+  recipe calls make on it. Both are the same function of the same files, and
+  `joined-makefile-sources.test.ts` migrates 60 seeded projects with the kept sources and with
+  sources joined anew and wants equal results. Each read round reads its files, looks for its
+  ignored files and lists its folders 16 at a time (`application/bounded-tasks.ts`), and puts
+  the results in the order the round wants them, so the plan is the same however the reads
+  end. Wall / user CPU seconds of one batch on a busy machine (load about 35), best of
+  3, rc.15 against this branch: 640 includes 0.78 / 0.61 and 1.22 / 1.73, 160 includes
+  0.27 / 0.28 and 0.45 / 0.71, 2,000 small Makefiles 0.61 / 0.48 and 0.68 / 0.85; a Makefile
+  of 30,000 assignments runs out of memory in rc.15 and takes about a second here. An early
+  exit that skips the value reading when
+  no file of the include closure names an old package was rejected: it is not safe, as a
+  Makefile with no old name still gets a step after an unknown include (`$(GEN) a.yaml -it`
+  with `GEN` from outside), a value from a sub-make's command line (`GEN=npx
+  openapi-typescript`) reaches a closure that names nothing, and the include paths themselves
+  come from the values; and the slow shapes (many includes and a generator recipe) name the
+  generator, so the exit would not fire for them.
+
+## Amendment (2026-11-29): the readers move to one lexer, parser and policy
+
+The readers of shell text that the amendments above describe (masked text, the word decision of
+`decisionValue`, the eval escapes, the padded references, the span repairs) are replaced step by
+step by one lexer, one shell parser, one make parser and one policy, as
+[ADR-048](./048-migrate-reads-files-through-one-lexer-parser-and-policy.md) decides, with the
+binding design in [docs/architecture/migrate-reader.md](../docs/architecture/migrate-reader.md).
+Each step of ADR-048 deletes the code of this ADR that it replaces; until then the rules above describe what
+the tool does, and the old readers are the oracle of the new ones.
+
+## Amendment (2026-12-05): ignored files are read as listed Makefiles
+
+The rule of 2026-11-23 that an ignored file names an old package "by the whole-word rule"
+(`namesOldPackage`, `domain/ignored-sources.ts`) is replaced, as step 5 of
+[ADR-048](./048-migrate-reads-files-through-one-lexer-parser-and-policy.md) decides. An ignored
+file that a Makefile includes is read alone as a listed Makefile is: the make front-end, the shared
+lexer and the same policy. It names an old package when that read renames a name or gives a step
+about one; the `ignored-file-names-package` step names the line of the first such finding and the
+word the listed reader decides. So listed and ignored files follow one rule, and these change:
+
+- A condition (`ifeq ($(T),openapi-fetch)`), a prerequisite (`gen: openapi-typescript`) and a
+  `vpath` name nothing: make runs nothing there, and a listed Makefile reports nothing there.
+- A `#` in a define body that a recipe runs starts a comment, as the shell reads it.
+- `$Xopenapi-typescript` and `openapi-typescript$X/x` name the package (`$X` is a make reference,
+  ADR-015's glued-expansion and folder rules), and an argument such as `$(call F,openapi-fetch)`
+  or a package file under a folder from a shell variable names it as a listed file does.
+- A word with an unquoted brace list (`{openapi-typescript,x}`) is decided per alternative in
+  every file kind, listed or ignored.
+
 ## Review trigger
 
 TypeScript 7 publishes a JavaScript API, or `@typescript/typescript6` stops being published.
