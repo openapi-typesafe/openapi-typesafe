@@ -186,23 +186,35 @@ to an entrypoint (`from 1`), Task's `{{.CLI_ARGS}}` (`from 1`), `${{ inputs.x }}
 composite action or a reusable workflow (`named x`).
 
 **Positions.** A call's pieces have positions 1, 2, … in order. A slot `at k` is filled by the
-piece at position k, `from k` by the pieces at k and after. A forward piece covers an unknown
-number of words, so the positions after it are unknown: a slot that starts after a forward is
-filled by that forward (its slot widened to start where the forward does) and by every written
-piece after it. A `shift n` written in the body before the reading command adds n to the
-positions it reads; a `set --` in the body is a call of the body to itself made at the `set`
+piece at position k, `from k` by the pieces at k and after. A piece whose number of fields is
+not proven makes the positions after it unknown: a forward, and also an unquoted expansion
+(`f $X -it`; an empty `$X` gives no field at all), `"${arr[@]}"`, a glob, a brace word. The
+word knowledge (`fieldsOf`) says which pieces are proven to give exactly one field. A slot that
+starts after an unproven piece is filled by that piece (a forward widened to start where it
+does) and by every written piece after it, and it is **uncertain**. A `shift n` written in the
+body before the reading command adds n to the positions it reads; a `set --` in the body is a call of the body to itself made at the `set`
 (its words written, its `"$@"` a forward), as `positional-sets.ts` reads it today; a `set` that
 may not run (a branch) keeps today's answer, an open edge.
 
 **Finite slots.** Offsets grow in a cycle (`f() { f "${@:2}"; }` reads `from 2`, then `from
 3`, …). Two rules keep the slots finite and the work linear: in a body that is part of a cycle
 of the body graph, every positional slot is widened to `from 1`; and a body gets at most
-`MAX_POSITION_SLOTS` (4) positional slots, past which they are widened to `from 1`. Widening
-only adds words, so it can add a step or a kept name, never lose one. Main reads every
-position as all words (`$2` and `shift` keep the name; `${@:2}` is `open-words`), so the
-positions lose no precision main has. A caller that sets a slot writes it: `just f=-it gen` is a call
-with a `written` piece in slot `named f`; `make gen F=-it` the same for `F`; `with: {x: -it}`
-of a `uses: ./gen` step the same for `x`.
+`MAX_POSITION_SLOTS` (4) positional slots, past which they are widened to `from 1`. A widened
+slot is uncertain too.
+
+**Uncertain positions never edit.** Widening and unproven pieces only add words, so they can
+add a step or a kept name, never lose one; but a word they add may belong to another command
+(`f() { other "$1"; gen a.yaml "$2"; }` past the cap). Renaming it there would edit a flag of
+that command. So the summary carries `isExact`: false as soon as a reached state is uncertain.
+An old flag reached with `isExact` false never gives `rename-at-sites`: it keeps the name, with
+a step at the site. The position rules are checked against bash 5 as the oracle, by a script
+that prints the arguments the generator receives, as the other shell rules are. Main reads
+every position as all words (`$2` and `shift` keep the name; `${@:2}` is `open-words`), so the
+positions lose no precision main has.
+
+A caller that sets a slot writes it: `just f=-it gen` is a call with a `written` piece in slot
+`named f`; `make gen F=-it` the same for `F`; `with: {x: -it}` of a `uses: ./gen` step the
+same for `x`.
 
 `entry` is one exhaustive match over `Body["kind"]`, in one module: a script file and a
 composite action may be run by anyone (`no-visible-caller`); a manifest script is closed
@@ -280,6 +292,7 @@ interface ReachSummary {                       // a constant size, joined by uni
   readonly isCyclic: boolean;
   readonly isSplit: boolean;
   readonly isAllEditable: boolean;
+  readonly isExact: boolean;                   // no widened or uncertain position reached
 }
 ```
 
@@ -326,8 +339,9 @@ when both decide `rename-at-sites`.
 - An old flag that a site passes, at a site that is not editable, through a cycle, or through
   a split forward the tool cannot split, keeps the generator's name: `keep`, a step at each such
   site with `keptAt`, as `callerRefusal` and `withKeptAt` do today.
-- Old flags at editable sites only, all reached alone (`isOnlyReader`, whole words, no cycle):
-  `rename-at-sites`, one atomic change with the name (`proven-rename.ts` builds the proof).
+- Old flags at editable sites only, all reached alone (`isOnlyReader`, whole words, no cycle)
+  and at exact positions (`isExact`): `rename-at-sites`, one atomic change with the name
+  (`proven-rename.ts` builds the proof). With `isExact` false, an old flag keeps the name.
 - No old flag seen: `rename`, with one `caller-arguments` step per open, naming its edge.
 
 The decision is a member of the body's group in `decideGroups`; the generator, its body and

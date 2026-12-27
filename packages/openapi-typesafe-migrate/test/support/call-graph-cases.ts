@@ -1,0 +1,389 @@
+/**
+ * The acceptance cases of the call graph (docs/architecture/migrate-call-graph.md): small
+ * projects whose callers pass words to the generator through another body, with the result the
+ * design expects. `fixedIn` is the stage that makes the case pass; 0 is a control that passes on
+ * main already.
+ */
+
+export interface CallGraphCase {
+  readonly name: string;
+  readonly files: Readonly<Record<string, string>>;
+  /** The files that keep the old generator's name. */
+  readonly kept: readonly string[];
+  /** The places of the `caller-arguments` steps, sorted. */
+  readonly callers: readonly string[];
+  /** Texts that must still be in a file after the migration. */
+  readonly unchanged?: Readonly<Record<string, string>>;
+  readonly fixedIn: 0 | 1 | 2 | 3 | 4;
+}
+
+const manifest = (scripts?: Readonly<Record<string, string>>): string =>
+  `${JSON.stringify({ devDependencies: { "openapi-typescript": "^7" }, scripts }, null, 2)}\n`;
+const MANIFEST = manifest();
+const GEN_SCRIPT = manifest({ gen: "openapi-typescript a.yaml -o x.ts" });
+const FORWARD = 'npx openapi-typescript a.yaml "$@"\n';
+const LIB_F = 'f() { npx openapi-typescript a.yaml "$@"; }\n';
+const composite = (run: string): string =>
+  `runs:\n  using: composite\n  steps:\n    - run: ${run}\n      shell: bash\n`;
+const workflow = (step: string): string =>
+  `on: push\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - ${step}\n`;
+const ACTION_USE = { ".github/workflows/a.yml": workflow("uses: ./gen") };
+/** A workflow expression of the caller's input, written so that no template reads it. */
+const INPUT_FLAGS = ["$", "{{ inputs.flags }}"].join("");
+
+const COMPOSITE_CASES: readonly CallGraphCase[] = [
+  {
+    name: "a composite action runs npm with an old flag",
+    files: {
+      "package.json": GEN_SCRIPT,
+      "gen/action.yml": composite("npm run gen -- -it"),
+      ...ACTION_USE,
+    },
+    kept: ["package.json"],
+    callers: ["gen/action.yml:4"],
+    fixedIn: 3,
+  },
+  {
+    name: "a composite action runs pnpm with an old flag",
+    files: {
+      "package.json": GEN_SCRIPT,
+      "gen/action.yml": composite("pnpm gen -it"),
+      ...ACTION_USE,
+    },
+    kept: ["package.json"],
+    callers: ["gen/action.yml:4"],
+    fixedIn: 3,
+  },
+  {
+    name: "a composite action sets a make name to an old flag",
+    files: {
+      "package.json": MANIFEST,
+      Makefile: "F = --enum\ngen:\n\tnpx openapi-typescript a.yaml $(F)\n",
+      "gen/action.yml": composite("make gen F=-it"),
+      ...ACTION_USE,
+    },
+    kept: ["Makefile"],
+    callers: ["gen/action.yml:4"],
+    fixedIn: 3,
+  },
+  {
+    name: "a workflow step runs npm with an old flag (control)",
+    files: {
+      "package.json": GEN_SCRIPT,
+      ".github/workflows/a.yml": workflow("run: npm run gen -- -it"),
+    },
+    kept: ["package.json"],
+    callers: [".github/workflows/a.yml:6"],
+    fixedIn: 0,
+  },
+  {
+    name: "a composite action runs the generator itself (control)",
+    files: {
+      "package.json": MANIFEST,
+      "gen/action.yml": composite("npx openapi-typescript a.yaml -it"),
+      ...ACTION_USE,
+    },
+    kept: [],
+    callers: [],
+    fixedIn: 0,
+  },
+];
+
+const SHELL_CASES: readonly CallGraphCase[] = [
+  {
+    name: "a forward in the generator's own file",
+    files: {
+      "package.json": MANIFEST,
+      "lib.sh": `${LIB_F}g() { f "$@"; }\n`,
+      "main.sh": ". ./lib.sh\ng -it\n",
+    },
+    kept: ["lib.sh"],
+    callers: ["main.sh:2"],
+    fixedIn: 1,
+  },
+  {
+    name: "a forward in another sourced file (control)",
+    files: {
+      "package.json": MANIFEST,
+      "s1.sh": LIB_F,
+      "s0.sh": '. ./s1.sh\ng() { f "$@"; }\n',
+      "main.sh": ". ./s0.sh\ng -it\n",
+    },
+    kept: ["s1.sh"],
+    callers: ["main.sh:2"],
+    fixedIn: 0,
+  },
+  {
+    name: "a cycle of forwarding functions in one file",
+    files: {
+      "package.json": MANIFEST,
+      "lib.sh": `${LIB_F}g() { f "$@"; h "$@"; }\nh() { g "$@"; }\n`,
+      "main.sh": ". ./lib.sh\nh -it\n",
+    },
+    kept: ["lib.sh"],
+    callers: ["main.sh:2"],
+    fixedIn: 1,
+  },
+  {
+    name: "a cycle of forwarding scripts",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh": FORWARD,
+      "a.sh": 'bash gen.sh "$@"\nbash b.sh "$@"\n',
+      "b.sh": 'bash a.sh "$@"\n',
+      "ci.sh": "bash b.sh -it\n",
+    },
+    kept: ["gen.sh"],
+    callers: ["ci.sh:1"],
+    fixedIn: 1,
+  },
+  {
+    name: "a chain of forwarding scripts",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh": FORWARD,
+      "a.sh": 'bash gen.sh "$@"\n',
+      "ci.sh": "bash a.sh -it\n",
+    },
+    kept: ["gen.sh"],
+    callers: ["ci.sh:1"],
+    fixedIn: 1,
+  },
+];
+
+const POSITION_CASES: readonly CallGraphCase[] = [
+  {
+    name: "a caller's old flag is a word the generator does not read",
+    files: {
+      "package.json": MANIFEST,
+      "lib.sh": 'f() { npx openapi-typescript a.yaml "$2"; }\n',
+      "main.sh": ". ./lib.sh\nf -it x.ts\n",
+    },
+    kept: [],
+    callers: [],
+    fixedIn: 1,
+  },
+  {
+    name: "a caller's old flag that the generator does not read, in one file",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh": 'f() { npx openapi-typescript a.yaml "$2"; }\nf -it x.ts\n',
+    },
+    kept: [],
+    callers: [],
+    unchanged: { "gen.sh": "f -it x.ts" },
+    fixedIn: 1,
+  },
+  {
+    name: "a shift drops the caller's old flag",
+    files: {
+      "package.json": MANIFEST,
+      "lib.sh": 'f() { shift; npx openapi-typescript a.yaml "$@"; }\n',
+      "main.sh": ". ./lib.sh\nf -it --enum\n",
+    },
+    kept: [],
+    callers: [],
+    fixedIn: 1,
+  },
+  {
+    name: "an offset forward drops the caller's old flag",
+    files: {
+      "package.json": MANIFEST,
+      "lib.sh": `${LIB_F}g() { f "\${@:2}"; }\n`,
+      "main.sh": ". ./lib.sh\ng -it --enum\n",
+    },
+    kept: [],
+    callers: [],
+    fixedIn: 1,
+  },
+  {
+    // Bash 5: `other` gets -it; the generator gets a to e. Past the cap the slot is widened, so
+    // the old flag is not proven elsewhere: the name stays and -it is never edited.
+    name: "a body past the position cap gives an old flag to another command",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh":
+        'f() { other "$6"; npx openapi-typescript a.yaml "$1" "$2" "$3" "$4" "$5"; }\nf a b c d e -it\n',
+    },
+    kept: ["gen.sh"],
+    callers: ["gen.sh:2"],
+    unchanged: { "gen.sh": "f a b c d e -it" },
+    fixedIn: 0,
+  },
+  {
+    // Bash 5: with X=a the generator's $2 is -it; with X unset it is empty.
+    name: "an unquoted expansion before the old flag, read as $2",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh": 'f() { npx openapi-typescript a.yaml "$2"; }\nf $X -it\n',
+    },
+    kept: ["gen.sh"],
+    callers: ["gen.sh:2"],
+    unchanged: { "gen.sh": "f $X -it" },
+    fixedIn: 0,
+  },
+  {
+    // Bash 5: with X unset the generator's $1 is -it; with X=a it is a.
+    name: "an unquoted expansion before the old flag, read as $1",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh": 'f() { npx openapi-typescript a.yaml "$1"; }\nf $X -it\n',
+    },
+    kept: ["gen.sh"],
+    callers: ["gen.sh:2"],
+    unchanged: { "gen.sh": "f $X -it" },
+    fixedIn: 0,
+  },
+  {
+    // Bash 5: a brace word gives two fields, so -it is the generator's $3, not $2.
+    name: "a brace word before the old flag, read as $2",
+    files: {
+      "package.json": MANIFEST,
+      "lib.sh": 'f() { npx openapi-typescript a.yaml "$2"; }\n',
+      "main.sh": ". ./lib.sh\nf {a,b} -it\n",
+    },
+    kept: ["lib.sh"],
+    callers: ["main.sh:2"],
+    fixedIn: 0,
+  },
+  {
+    name: "an offset forward passes the caller's old flag",
+    files: {
+      "package.json": MANIFEST,
+      "lib.sh": `${LIB_F}g() { f "\${@:2}"; }\n`,
+      "main.sh": ". ./lib.sh\ng x -it\n",
+    },
+    kept: ["lib.sh"],
+    callers: ["main.sh:2"],
+    fixedIn: 1,
+  },
+];
+
+const JUST_CASES: readonly CallGraphCase[] = [
+  {
+    name: "a just recipe passes its arguments to a forwarding script",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh": FORWARD,
+      justfile: "gen *args:\n    bash gen.sh {{args}}\n",
+      "ci.sh": "just gen -it\n",
+    },
+    kept: ["gen.sh"],
+    callers: ["ci.sh:1"],
+    fixedIn: 2,
+  },
+  {
+    name: "a just recipe calls a recipe that passes its arguments to a script",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh": FORWARD,
+      justfile: "gen *args:\n    bash gen.sh {{args}}\nci:\n    just gen -it\n",
+    },
+    kept: ["gen.sh"],
+    callers: ["justfile:4"],
+    fixedIn: 2,
+  },
+  {
+    name: "a just recipe passes its arguments to an npm script",
+    files: {
+      "package.json": manifest({ gen: "openapi-typescript a.yaml" }),
+      "ci.sh": "just types -it\n",
+      justfile: "types *flags:\n    npm run gen -- {{flags}}\n",
+    },
+    kept: ["package.json"],
+    callers: ["ci.sh:1"],
+    fixedIn: 2,
+  },
+  {
+    name: "a just command line sets an exported variable the recipe reads",
+    files: {
+      "package.json": manifest({ gen: "just f=-it gen" }),
+      justfile: 'export f := "--immutable"\ngen:\n    npx openapi-typescript a.yaml $f\n',
+    },
+    kept: ["justfile"],
+    callers: ["package.json:6"],
+    fixedIn: 2,
+  },
+  {
+    name: "an exported just variable read by a grandchild script (value owner)",
+    files: {
+      "package.json": manifest({ gen: "just f=-it gen" }),
+      justfile: 'export f := "--enum"\ngen:\n    bash gen.sh\n',
+      "gen.sh": "npx openapi-typescript a.yaml $f\n",
+    },
+    kept: ["gen.sh"],
+    callers: [],
+    fixedIn: 0,
+  },
+];
+
+const OTHER_CASES: readonly CallGraphCase[] = [
+  {
+    name: "two callers of one npm script, one of them in a Jenkinsfile",
+    files: {
+      "package.json": manifest({
+        gen: "openapi-typescript a.yaml",
+        ci: "npm run gen -- --immutable-types",
+      }),
+      Jenkinsfile: "sh 'npm run gen -- -it'\n",
+    },
+    kept: ["package.json"],
+    callers: ["Jenkinsfile:1", "package.json:7"],
+    fixedIn: 3,
+  },
+  {
+    name: "a CI env value read by a grandchild script (value owner)",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh": "npx openapi-typescript a.yaml $FLAGS\n",
+      ".github/workflows/a.yml": workflow("run: bash gen.sh\n        env:\n          FLAGS: -it"),
+    },
+    kept: ["gen.sh"],
+    callers: [],
+    fixedIn: 0,
+  },
+  {
+    name: "a make command-line name reaches a sub-make",
+    files: {
+      "package.json": MANIFEST,
+      Makefile: "gen:\n\t$(MAKE) -C sub gen\n",
+      "sub/Makefile": "F = --enum\ngen:\n\tnpx openapi-typescript a.yaml $(F)\n",
+      "ci.sh": "make gen F=-it\n",
+    },
+    kept: ["sub/Makefile"],
+    callers: ["ci.sh:1"],
+    fixedIn: 4,
+  },
+  {
+    name: "a Taskfile task gets its command-line words",
+    files: {
+      "package.json": MANIFEST,
+      "Taskfile.yml":
+        "version: '3'\ntasks:\n  gen:\n    cmds:\n      - npx openapi-typescript a.yaml {{.CLI_ARGS}}\n",
+      "ci.sh": "task gen -- -it\n",
+    },
+    kept: ["Taskfile.yml"],
+    callers: ["ci.sh:1"],
+    fixedIn: 3,
+  },
+  {
+    name: "a reusable workflow gets an input from its caller",
+    files: {
+      "package.json": MANIFEST,
+      ".github/workflows/gen.yml": `on:\n  workflow_call:\n    inputs:\n      flags:\n        type: string\njobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: npx openapi-typescript a.yaml ${INPUT_FLAGS}\n`,
+      ".github/workflows/ci.yml":
+        "on: push\njobs:\n  b:\n    uses: ./.github/workflows/gen.yml\n    with:\n      flags: -it\n",
+    },
+    kept: [".github/workflows/gen.yml"],
+    callers: [".github/workflows/ci.yml:6"],
+    fixedIn: 3,
+  },
+];
+
+export const CALL_GRAPH_CASES: readonly CallGraphCase[] = [
+  ...COMPOSITE_CASES,
+  ...SHELL_CASES,
+  ...POSITION_CASES,
+  ...JUST_CASES,
+  ...OTHER_CASES,
+];
