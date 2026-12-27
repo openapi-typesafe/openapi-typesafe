@@ -1183,6 +1183,25 @@ on the review's quadratic loops in the base readings, the path templates, the en
 printer, the alias expansion, the URL redaction, the dedupe footer, the object rule and the
 discriminator scan.
 
+## Amendment (2026-12-27): the generator says which unions it wrote
+
+The run's end joins the requests of one enum in a union, and rule 9 above did so only where one
+admits fewer values than the enum. That test stood in for the real question, who wrote the union,
+and gave a wrong answer in rc.17: a value next to a `oneOf` whose variants `--dedupe-enums` gives
+one enum printed it once per variant (`type: EvalItemType | EvalItemType`, openai.com).
+
+`baseValuesType` now notes the union it writes for the values of one place (`placeValuesUnion`),
+under a symbol key as the notes of `BaseEnumChoices` are, so it is no part of the public IR types; a
+walk that copies a node keeps its notes (`mappedIrNodes`). The run's end joins the requests of one
+enum in noted unions only, whether they admit the whole enum or not. A union that the document
+writes always keeps its members (`X | X` for a `oneOf` of two enums that `--dedupe-enums` joins), as
+the original prints it. This replaces the last sentence of rule 9, and rule 4 of the amendment of
+2026-11-17 holds for noted unions.
+
+Alternatives: a second exception next to the test of the values (two reasons to join, and the next
+case needs a third), a field on `IrUnionType` (a promise to users of the public IR), and removing
+repeated references from every union (changes output that is the same as the original's).
+
 ## Review trigger
 
 Upstream merges one of the PRs above with a different default or flag: decide whether to follow

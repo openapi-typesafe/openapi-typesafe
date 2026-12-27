@@ -25,9 +25,9 @@ const DOCUMENT = {
   components: { schemas: SCHEMAS },
 } as OpenAPI3;
 
-async function outputOf(options: GeneratorOptions): Promise<string> {
+async function outputOf(options: GeneratorOptions, document = DOCUMENT): Promise<string> {
   const ports = await defaultGeneratorPorts(options);
-  const { schema, ctx } = await createDocumentRun(DOCUMENT, options, ports);
+  const { schema, ctx } = await createDocumentRun(document, options, ports);
   return astToString(transformSchema(schema, ctx));
 }
 
@@ -41,5 +41,44 @@ describe("--enum --dedupe-enums with an allOf item that narrows an inherited enu
     expect(output).toContain('export enum Kind {\n    a = "a",\n    b = "b"\n}');
     expect(output).toMatch(/mode\?: Kind\.a;/);
     expect(output).not.toContain("PetMode");
+  });
+});
+
+/** openai.com: `{ type: "message" }` next to a `oneOf` of messages whose `type` lists it too. */
+const MESSAGE = {
+  type: "object",
+  properties: { type: enumOf(["message"]) },
+  oneOf: [{ $ref: "#/components/schemas/User" }, { $ref: "#/components/schemas/Assistant" }],
+};
+const MESSAGES = {
+  ...DOCUMENT,
+  components: {
+    schemas: {
+      User: objectOf({ type: enumOf(["message"]) }),
+      Assistant: objectOf({ type: enumOf(["message"]) }),
+      Message: MESSAGE,
+      Either: objectOf({ of: { oneOf: [enumOf(["x"]), enumOf(["x"])] } }),
+    },
+  },
+} as OpenAPI3;
+
+describe("--enum --dedupe-enums with values typed by the enums of several variants", () => {
+  it("openapiTS prints an enum that the variants share once", async () => {
+    const output = await outputOf({ silent: true, enum: true, dedupeEnums: true }, MESSAGES);
+
+    expect(output).toContain("type?: UserType;\n        } & (components");
+    expect(output).not.toContain("UserType | UserType");
+  });
+
+  it("openapiTS prints a union of the document as it is written, like the original", async () => {
+    const output = await outputOf({ silent: true, enum: true, dedupeEnums: true }, MESSAGES);
+
+    expect(output).toMatch(/of\?: (\w+) \| \1;/);
+  });
+
+  it("openapiTS keeps the enum of each variant without --dedupe-enums", async () => {
+    const output = await outputOf({ silent: true, enum: true }, MESSAGES);
+
+    expect(output).toContain("type?: UserType | AssistantType;");
   });
 });

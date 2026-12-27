@@ -6,6 +6,7 @@ import type {
   IrType,
 } from "../../../domain/ir/nodes.js";
 import { enumMemberType } from "../enum-member-type.js";
+import { isPlaceValuesUnion } from "../schema/place-values.js";
 import { unionOf } from "../type-combinators.js";
 import { type IrNodeRecord, mappedIrNodes } from "./ir-nodes-mapped.js";
 
@@ -69,48 +70,30 @@ function isEnumRequest(type: IrType): type is EnumRequest {
   return type.kind === "reference" && Array.isArray(type.enumValues);
 }
 
-/** The enums with a request among the types that admits only some of the enum's values. */
-function partialRequestNames(types: readonly IrType[], members: EnumMembers): Set<string> {
-  const partial = types.filter(
-    (type) =>
-      isEnumRequest(type) && !isWholeEnum(type.enumValues, members.get(type.name) ?? new Map()),
-  );
-  return new Set(partial.map((type) => (type as EnumRequest).name));
+/** The requests of each enum joined into one of all their values, in the order of the first. */
+function joinedRequests(types: readonly IrType[]): IrType[] {
+  const joined = new Map<string | IrType, IrType>();
+  for (const type of types) {
+    if (!isEnumRequest(type)) {
+      joined.set(type, type);
+      continue;
+    }
+    const earlier = joined.get(type.name) as EnumRequest | undefined;
+    const enumValues = [...(earlier?.enumValues ?? []), ...type.enumValues];
+    joined.set(type.name, { ...type, enumValues });
+  }
+  return [...joined.values()];
 }
 
 /**
- * A union with the requests of one enum joined into one request of all their values. A place
- * that an `allOf` types by the members of enums the run joins into one (`baseValuesType`) admits
- * the whole enum where its parts list every value, so it reads `Mode`, not `Mode.a | Mode.b`.
- * Requests that each admit the whole enum stay as they are: joining them changes no type, and
- * the union prints as the document writes it (two variants whose enums `--dedupe-enums` joins).
+ * The values of one place (`placeValuesUnion`) with one request of each enum. The place
+ * types its values by the enums of other schemas, and the run can make some of these one enum:
+ * `UserType | AssistantType` then reads `UserType`, and `Mode.a | Mode.b` reads `Mode` where the
+ * two are all its members. A union that the document writes keeps its members, also where they
+ * print alike (a `oneOf` of two enums that `--dedupe-enums` shares), as the original does.
  */
-function joinedRequests(node: IrNodeRecord, members: EnumMembers): IrNodeRecord | IrType {
-  if (node.kind !== "union") {
-    return node;
-  }
-  const types = node.types as readonly IrType[];
-  const partialNames = partialRequestNames(types, members);
-  const isJoined = (type: IrType): type is EnumRequest =>
-    isEnumRequest(type) && partialNames.has(type.name);
-  const requests = types.filter(isJoined);
-  const joined = new Map<string, IrReferenceType>();
-  for (const request of requests) {
-    const values = joined.get(request.name)?.enumValues ?? [];
-    joined.set(request.name, { ...request, enumValues: [...values, ...request.enumValues] });
-  }
-  if (joined.size === requests.length) {
-    return node;
-  }
-  const kept = types.flatMap((type) => {
-    if (!isJoined(type)) {
-      return [type];
-    }
-    const request = joined.get(type.name);
-    joined.delete(type.name);
-    return request === undefined ? [] : [request];
-  });
-  return unionOf(kept);
+function joinedPlaceValues(node: IrNodeRecord): IrNodeRecord | IrType {
+  return isPlaceValuesUnion(node) ? unionOf(joinedRequests(node.types)) : node;
 }
 
 /** Narrows the `--enum` references of declarations; see `enumReferenceNarrowing`. */
@@ -130,7 +113,7 @@ export function enumReferenceNarrowing(
   const members = memberNames(enums);
   // Requests are joined in a walk of their own: a walk maps a union's members before the union.
   return <T extends IrDeclaration>(declarations: readonly T[]): T[] => {
-    const joined = mappedIrNodes(declarations, (node) => joinedRequests(node, members));
+    const joined = mappedIrNodes(declarations, joinedPlaceValues);
     return [...(mappedIrNodes(joined, (node) => narrowedNode(node, members)) as T[])];
   };
 }
