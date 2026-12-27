@@ -78,7 +78,10 @@ describe.each(SPELLINGS)("runCli: the URL %j written without //", (written, show
 
     await runCli(["a.yaml", "--redocly", written], cli.deps);
 
-    expect(cli.logger.messages("error")).toEqual([`Redocly config not found at: ${shown} (CLI_CONFIG_NOT_FOUND)`]);
+    expect(cli.logger.messages("error")).toEqual([
+      `--redocly ${shown} is a URL that names no local file. ` +
+        "Pass a path or a file: URL of a local Redocly config. (CLI_FLAG_INVALID)",
+    ]);
   });
 
   it("runCli with it as --local-ref-root hides its secrets", async () => {
@@ -107,5 +110,25 @@ describe.each(UNPARSED_SPELLINGS)("runCli: the location %j that does not parse",
 
     expect(cli.logger.messages("error")[0]).toContain(`The location ${shown} is not a valid URL`);
     expect(printed(cli)).not.toContain(SECRET);
+  });
+
+  it("runCli with it as --redocly names the flag and hides its secrets", async () => {
+    const cli = createFakeCli();
+
+    await runCli(["a.yaml", "--redocly", written], cli.deps);
+
+    expect(cli.logger.messages("error")).toEqual([`--redocly ${shown} is not a valid URL (CLI_LOCATION_INVALID)`]);
+  });
+});
+
+describe("runCli: a --redocly URL that does not parse", () => {
+  it("runCli with an unparsed --redocly URL whose query holds a space hides all of it", async () => {
+    const cli = createFakeCli();
+
+    await runCli(["a.yaml", "--redocly", `http://[::1/x?k=SE ${SECRET}`], cli.deps);
+
+    expect(cli.logger.messages("error")).toEqual([
+      "--redocly http://[::1/x?*** is not a valid URL (CLI_LOCATION_INVALID)",
+    ]);
   });
 });

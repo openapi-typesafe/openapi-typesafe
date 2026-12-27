@@ -1,4 +1,5 @@
 import { ERROR_CODES, OpenAPITypesafeError } from "../domain/errors.js";
+import { withDriveHint } from "../domain/location-text.js";
 
 /** The `OPTION_INVALID` errors of the Node API's options, checked before anything loads. */
 
@@ -22,10 +23,19 @@ export function optionsInvalid(got: string): OpenAPITypesafeError {
   });
 }
 
-export function optionInvalid(option: string, expected: string, got: string): OpenAPITypesafeError {
+/**
+ * `OPTION_INVALID` for one option. `value` is what the option names, a `URL` or the text as
+ * written, which adds the drive hint to a URL of a one-letter scheme (`C://specs/`).
+ */
+export function optionInvalid(
+  option: string,
+  expected: string,
+  got: string,
+  value?: unknown,
+): OpenAPITypesafeError {
   return new OpenAPITypesafeError({
     code: ERROR_CODES.OPTION_INVALID,
-    message: `The ${option} option must be ${expected}; got ${got}.`,
+    message: withDriveHint(`The ${option} option must be ${expected}; got ${got}.`, value),
     details: { option },
   });
 }

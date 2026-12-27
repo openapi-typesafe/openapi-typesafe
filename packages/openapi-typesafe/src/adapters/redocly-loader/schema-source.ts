@@ -94,7 +94,7 @@ export async function resolveSchemaSource(
 ): Promise<ResolvedSource> {
   const source = await readSchemaSource(schema, cwd, written);
   if (source.kind === "url" && !isReadScheme(source.url.protocol)) {
-    throw unsupportedSchemeError(source.url);
+    throw unsupportedSchemeError(source.url, source.written);
   }
   return source;
 }
@@ -161,7 +161,7 @@ function parseYamlText(text: string, absoluteRef: string, origin: TextOrigin): D
   }
   // Text that is only a YAML string scalar, such as "./openapi.yaml", was meant as a file path.
   if (typeof document.parsed === "string") {
-    throw pathStringError(text, origin);
+    throw pathStringError(text, origin, document.parsed);
   }
   const failure = aliasExpansionFailure(document.parsed);
   if (failure !== undefined) {

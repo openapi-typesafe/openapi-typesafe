@@ -18,15 +18,22 @@ import {
  */
 
 /**
- * The expressions the sources build at run time, which recheck does not read. Both are one
- * character class built from the identifier characters of a TypeScript version
- * (`identifier-text.ts`): the start test reads one character, the global one matches one
- * character at a time, so each takes time linear in its input. A new one fails this test until it
- * is argued for here.
+ * The expressions the sources build at run time, which recheck does not read here. Those of
+ * `identifier-text.ts` are one character class built from the identifier characters of a
+ * TypeScript version: the start test reads one character, the global one matches one character at
+ * a time, so each takes time linear in its input. Those of `url-patterns.ts` are built once from
+ * constants; `domain/url-patterns.test.ts` gives recheck the built schemes, and the literals that
+ * the others copy. A new one fails this test until it is argued for here.
  */
 const BUILT_REGEXES = [
   ["domain/ir/identifier-text.ts", "new RegExp("],
   ["domain/ir/identifier-text.ts", "new RegExp("],
+  ["domain/url-patterns.ts", `new RegExp(\`(?:\${[...SPECIAL_SCHEMES].join("|")})\`, "iy")`],
+  ["domain/url-patterns.ts", `new RegExp(\`(?:\${[...READ_SCHEMES].join("|")})\`, "iy")`],
+  ["domain/url-patterns.ts", 'new RegExp(FILE_SCHEME, "iy")'],
+  ["domain/url-patterns.ts", 'new RegExp(AUTHORITY_END.source, "g")'],
+  ["domain/url-patterns.ts", 'new RegExp(SPECIAL_AUTHORITY_END.source, "g")'],
+  ["domain/url-patterns.ts", 'new RegExp(QUERY_OR_FRAGMENT.source, "g")'],
 ];
 const SOURCE_ROOT = fileURLToPath(new URL("../src/", import.meta.url));
 const SOURCES = sourceFilesUnder(SOURCE_ROOT);

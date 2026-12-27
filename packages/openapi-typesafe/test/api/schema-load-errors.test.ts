@@ -1,7 +1,9 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { Readable } from "node:stream";
 import { pathToFileURL } from "node:url";
+import { inspect } from "node:util";
 import { describe, expect, it } from "vitest";
 import {
   loadFailedError,
@@ -144,6 +146,66 @@ describe("schema load errors", () => {
     expect(error.message).toMatch(/^The stream held only the YAML string "hello world", not an OpenAPI document\./);
   });
 
+  it.each([
+    ["http://tok:pa ss'URL-SECRET@127.0.0.1:9/a.yaml", "http://***@127.0.0.1:9/a.yaml"],
+    ["http://127.0.0.1:9/my pet.yaml?key=a b'URL-SECRET", "http://127.0.0.1:9/my pet.yaml?***"],
+    ['"http://tok:a\\"b URL-SECRET@127.0.0.1:9/a.yaml"', "http://***@127.0.0.1:9/a.yaml"],
+    ['" http://tok:pa ss URL-SECRET@127.0.0.1:9/a.yaml"', "http://***@127.0.0.1:9/a.yaml"],
+    ["http://h/x see http://tok:URL-SECRET@h2/y", "http://h/x see http://***@h2/y"],
+    ["http://h/x see\nhttp://tok:URL-SECRET@h2/y", "http://h/x see http://***@h2/y"],
+  ])("openapiTS with the URL-like YAML string %j hides its secrets in the message and details", async (text, shown) => {
+    const error = await failureOf(text);
+
+    expect(error).toMatchObject({ code: "SCHEMA_SOURCE_INVALID", details: { reason: "path", text: shown } });
+    expect(error.message).toContain(`"${shown}"`);
+  });
+
+  it("openapiTS with a long URL-like YAML string hides the secrets of a later URL before it cuts the text", async () => {
+    // The cut at 200 characters falls inside the user info of the second URL as written.
+    const prefix = `http://h/x ${"y ".repeat(87)}`;
+
+    const error = await failureOf(`${prefix}http://URL-SECRET@h2/z`);
+
+    expect(error.details).toMatchObject({ text: `${prefix}http://***@h2/z` });
+    expect(JSON.stringify({ message: error.message, details: error.details })).not.toContain("URL-S");
+  });
+
+  it("openapiTS with a long YAML string hides a URL secret before it cuts the text", async () => {
+    // The cut at 200 characters falls inside the user info of the text as written.
+    const text = `${"x ".repeat(90)}see http://tok:URL-SECRET@h/x.yaml`;
+
+    const error = await failureOf(text);
+
+    expect(error.message).toContain(`${"x ".repeat(90)}see http://***@h/x.y…"`);
+    expect(JSON.stringify({ message: error.message, details: error.details })).not.toContain("URL-S");
+  });
+
+  it.each([
+    ["a cut line", `servers: [ {url: 'http://${"a".repeat(60)}:URL-SECRET@h/y'} ]]`],
+    ["a glued scheme", "servers: [ {url: 'http://tokhttp:URL-SECRET/x@h/y'} ]]"],
+  ])("openapiTS with YAML text that fails to parse in %s hides the URL secret in the error", async (_name, line) => {
+    const error = await failureOf(`openapi: 3.1.0\n${line}\n`);
+
+    expect(error.code).toBe("SCHEMA_PARSE_FAILED");
+    expect(inspect(error, { depth: 12 })).not.toContain("URL-SECRET");
+  });
+
+  it("openapiTS with a YAML file that fails to parse in a cut line hides the URL secret in the error", async () => {
+    const directory = fs.mkdtempSync(path.join(os.tmpdir(), "openapi-typesafe-excerpt-"));
+    const file = path.join(directory, "spec.yaml");
+    fs.writeFileSync(file, `openapi: 3.1.0\nservers: [ {url: 'http://${"a".repeat(60)}:URL-SECRET@h/y'} ]]\n`);
+
+    try {
+      const error = await failureOf(pathToFileURL(file));
+
+      expect(error.code).toBe("SCHEMA_PARSE_FAILED");
+      expect(inspect(error, { depth: 12 })).toContain(" ... ***@h/y'} ]]");
+      expect(inspect(error, { depth: 12 })).not.toContain("URL-SECRET");
+    } finally {
+      fs.rmSync(directory, { recursive: true, force: true });
+    }
+  });
+
   it("openapiTS with OpenAPI 2.0 fails with SCHEMA_VERSION_UNSUPPORTED and the version", async () => {
     const error = await failureOf({ openapi: "2.0", info: INFO });
 
@@ -203,5 +265,23 @@ describe("the documented details keys (docs/node.md, Errors)", () => {
 
     expect(error.details).toMatchObject({ ref: "https://***@a.test/b.yaml", reason });
     expect(reasonRow).toContain(`\`${reason}\``);
+  });
+
+  it("openapiTS with a refused $ref to a scoped package on a CDN gives its ref as it is", async () => {
+    const ref = "https://unpkg.com/@scope/pkg@1.0.0/openapi.yaml";
+    const schema = { $ref: `${ref}#/X` };
+    const content = { "application/json": { schema } };
+    const responses = { "200": { description: "ok", content } };
+    const document = { openapi: "3.1.0", info: INFO, paths: { "/u": { get: { responses } } } };
+
+    let error: OpenAPITypesafeError | undefined;
+    try {
+      await openapiTS(JSON.stringify(document), { silent: true, remoteRefHosts: ["example.com"] });
+    } catch (thrown) {
+      error = thrown as OpenAPITypesafeError;
+    }
+
+    expect(error).toMatchObject({ code: "SCHEMA_REF_FORBIDDEN", details: { ref } });
+    expect(error?.message).toContain(`Refused to load ${ref}:`);
   });
 });

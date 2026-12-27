@@ -1,104 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OpenAPITypesafeError } from "../../src/domain/errors.js";
-import {
-  redactLocationSecrets,
-  redactUnparsedUrl,
-  redactUrlSecrets,
-} from "../../src/domain/url-secrets.js";
-import { blockGrowth, superlinearSigns } from "../support/executed-blocks.js";
-
-/**
- * The smaller run of a growth check; the larger is four times it. Each unit may start a URL, so
- * a scan that read from each start to the end of the text would take the square of its length.
- */
-const LONG_RUN_UNITS = 5_000;
-const TEXT_SCANS = new URL("../growth/text-scans.ts", import.meta.url);
-/**
- * The counts decide the growth checks, not the time; this bound only stops a hung run. Each
- * check runs a child process for about a second, several under load.
- */
-const HANG_GUARD_MS = 60_000;
-
-describe("redactUrlSecrets", () => {
-  it.each([
-    [
-      "Failed to load http://tok:pw@127.0.0.1:8080/x.yaml",
-      "Failed to load http://***@127.0.0.1:8080/x.yaml",
-    ],
-    ["https://only-user@api.example/x.yaml#/a", "https://***@api.example/x.yaml#/a"],
-    ["a http://a:b@h/ and https://c@d/", "a http://***@h/ and https://***@d/"],
-    // No user info: an `@` in the path, query or fragment, or after a space, is left alone.
-    ["https://api.example/users/@me?mail=a@b#@c", "https://api.example/users/@me?***#@c"],
-    ["https://a:b@c@host/x", "https://***@host/x"],
-    [
-      "Cannot load https://api.example/s.yaml?api_key=SECRET#/a: 500",
-      "Cannot load https://api.example/s.yaml?***#/a: 500",
-    ],
-    ['ref "https://h/x.yaml?sig=SECRET" failed', 'ref "https://h/x.yaml?***" failed'],
-    ["see <https://h/x.yaml?sig=SECRET> now", "see <https://h/x.yaml?***> now"],
-    ["https://h/x?a=1 and https://h/y?b=2", "https://h/x?*** and https://h/y?***"],
-    ["https://h/x.yaml#/a?b", "https://h/x.yaml#/a?b"],
-    ["see https://api.example me@example.com", "see https://api.example me@example.com"],
-    ["no URL at all", "no URL at all"],
-    // Punctuation after a URL belongs to the message, also after a hidden query.
-    ["load https://h/x.yaml?key=SECRET: 404", "load https://h/x.yaml?***: 404"],
-    ["(https://h/x.yaml?key=SECRET).", "(https://h/x.yaml?***)."],
-    ["https://a:b@h, then", "https://***@h, then"],
-    // A URL that the loader fetches without `//`: its query and user info are hidden too.
-    ["load http:h/x.yaml?key=SECRET: 404", "load http:h/x.yaml?***: 404"],
-    ["HTTP:\\\\tok:pw@h\\x?key=SECRET", "HTTP:\\\\***@h\\x?***"],
-    ["(https:/h/x?key=SECRET).", "(https:/h/x?***)."],
-    ["see http:h/x me@example.com", "see http:h/x me@example.com"],
-    // A `://` in the query of such a URL does not start a URL there.
-    ["load http:h/x.yaml?key=SECRET&next=http://h2/y", "load http:h/x.yaml?***"],
-    ["load https://h/x.yaml?key=SECRET&next=http:h2/y?b=1", "load https://h/x.yaml?***"],
-    // A scheme after other text or a bare `://` still starts a URL.
-    ["at:https://h/x?key=SECRET", "at:https://h/x?***"],
-    ["1http://h/x?key=SECRET", "1http://h/x?***"],
-    ["a://tok:pw@h/x?key=SECRET", "a://***@h/x?***"],
-    ["x.yaml: bad http: value?", "x.yaml: bad http: value?"],
-    ["Pass http:, https: or file:", "Pass http:, https: or file:"],
-    ["wrote out:v2.ts?x", "wrote out:v2.ts?x"],
-    ["load s3://tok:pw@bucket/x?key=SECRET", "load s3://***@bucket/x?***"],
-  ])("redactUrlSecrets(%j) is %j", (text, expected) => {
-    expect(redactUrlSecrets(text)).toBe(expected);
-  });
-
-  it.for([
-    ["`://`", "://"],
-    ["`://?`", "://?"],
-    ["`:// `", ":// "],
-    ["`://.`", "://."],
-    ["`://. `", "://. "],
-    ["`ab:`", "ab:"],
-    ["`http:`", "http:"],
-    ["`http:.`", "http:."],
-    ["`ab:/`", "ab:/"],
-    ["`1a://`", "1a://"],
-    ["`a.b-`", "a.b-"],
-    ["`http:!`", "http:!"],
-    ["`!`", "!"],
-  ] as const)(
-    "redactUrlSecrets reads a long run of %s in linear steps",
-    { timeout: HANG_GUARD_MS },
-    async ([_name, unit], { signal }) => {
-      const scenario = { module: TEXT_SCANS, name: "redactedRun", input: unit };
-
-      const growth = await blockGrowth(scenario, LONG_RUN_UNITS, signal);
-
-      expect(superlinearSigns(growth)).toEqual([]);
-    },
-  );
-
-  it("a typed error never carries the user info or the query of a URL in its message", () => {
-    const error = new OpenAPITypesafeError({
-      code: "SCHEMA_LOAD_FAILED",
-      message: "Failed to load http://tok:SECRET@host/x.yaml?key=SECRET",
-    });
-
-    expect(error.message).toBe("Failed to load http://***@host/x.yaml?***");
-  });
-});
+import { redactLocationSecrets, redactUnparsedUrl } from "../../src/domain/url-secrets.js";
 
 describe("redactUnparsedUrl", () => {
   it.each([
@@ -112,6 +13,9 @@ describe("redactUnparsedUrl", () => {
     ["http:\\\\user:ab/cd@[::1\\x", "http:\\\\***@[::1\\x"],
     ["file:\\\\tok:pw@[::1\\x", "file:\\\\***@[::1\\x"],
     ["out:v2.ts?x@y", "out:v2.ts?x@y"],
+    ["c://a/b@h/x", "c://***@h/x"],
+    // An escaped backslash after a drive (`C:\\x` in JSON) is a path, not a URL.
+    ["c:\\\\a/b@h/x", "c:\\\\a/b@h/x"],
   ])("redactUnparsedUrl(%j) is %j", (text, expected) => {
     expect(redactUnparsedUrl(text)).toBe(expected);
   });
@@ -126,6 +30,15 @@ describe("redactLocationSecrets", () => {
     ["s3://user:ab/cd@bucket/pet.yaml", "s3://***@bucket/pet.yaml"],
     ["/specs/my pet.yaml?x", "/specs/my pet.yaml?x"],
     ["C:/specs/my pet.yaml?x", "C:/specs/my pet.yaml?x"],
+    // One letter before two slashes is no drive: free text reads its authority as unparsed.
+    ["c://tok:pw@h/x?k=1", "c://***@h/x?***"],
+    ["c://u@h/a@b", "c://***@b"],
+    ["c:///u@h/x", "c:///***@h/x"],
+    ["c:\\\\tok@h", "c:\\\\tok@h"],
+    [
+      "C:\\\\Users\\\\@scope\\\\pkg@1.0.0\\\\x.yaml",
+      "C:\\\\Users\\\\@scope\\\\pkg@1.0.0\\\\x.yaml",
+    ],
     // A URL by the loader's rule, written without `//`, as the loader fetches it.
     ["http:h/my pet.yaml?key=SECRET", "http:h/my pet.yaml?***"],
     ["http:/h/x.yaml?key=SECRET", "http:/h/x.yaml?***"],

@@ -460,6 +460,25 @@ describe("credentials in remote URLs", () => {
     expect(inspect(error)).not.toContain("URL-SECRET");
   });
 
+  /** User info with a `'`, which the URL standard keeps, in spellings that it normalizes. */
+  const apostropheUrls = () => [
+    `${baseURL.replace("//", "//tok:PA'URL-SECRET@")}/./person.json`,
+    `${baseURL.replace("//127.0.0.1", "//tok:PA'URL-SECRET@LOCALHOST")}/person.json`,
+    `${baseURL.replace("//", "//tok:PÄ'URL-SECRET@")}/person.json`,
+  ];
+
+  it("a source or $ref URL with a quote in its user info fails without the credentials", async () => {
+    for (const url of apostropheUrls()) {
+      for (const source of [new URL(url), documentWith({ Person: { $ref: url } })]) {
+        const error = await loadFailure(source);
+
+        expect(`${error.message} ${JSON.stringify(error.details)} ${inspect(error, { depth: 12 })}`).not.toContain(
+          "URL-SECRET",
+        );
+      }
+    }
+  });
+
   it("a $ref to a whole document with a query is bundled under the name without the query", async () => {
     const bundled = await loadDocument(withRemoteRef("/person.json?token=URL-SECRET"));
 

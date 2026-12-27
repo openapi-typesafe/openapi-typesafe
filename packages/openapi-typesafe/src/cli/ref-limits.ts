@@ -1,9 +1,10 @@
 import { fileRootKindOf, isLocalFileUrl } from "../api/local-file-url.js";
 import type { FileCheck } from "../application/ports/file-system.js";
+import { withDriveHint } from "../domain/location-text.js";
 import { redactLocationSecrets } from "../domain/url-secrets.js";
 import type { GeneratorOptions } from "../types.js";
 import { cliError } from "./cli-errors.js";
-import { type CliRun, parseLocationUrl } from "./cli-output.js";
+import { type CliRun, parseLocationUrl, unparsedLocationError } from "./cli-output.js";
 
 /** The `$ref` limits of the CLI flags as generator options (threat model R1, R2, ADR-017). */
 
@@ -25,9 +26,10 @@ export function localRootUrl(location: string, base: URL, files: FileCheck): URL
 }
 
 /**
- * `--local-ref-root` resolves against the working directory, like every other CLI path. A URL of
+ * `--local-ref-root` resolves against the working directory, like every other CLI path. A URL
+ * that does not parse fails with `CLI_LOCATION_INVALID`, as every location flag does; a URL of
  * another protocol (`https://…`), one that names no local path (`file://host/specs/`) or a file
- * fails with `CLI_FLAG_INVALID` before anything loads.
+ * with `CLI_FLAG_INVALID`, both before anything loads.
  */
 export function refLimitOptions(run: CliRun): RefLimitOptions {
   const { localRefRoot, remoteRefHosts } = run.args.refLimits;
@@ -36,11 +38,14 @@ export function refLimitOptions(run: CliRun): RefLimitOptions {
       ? undefined
       : localRootUrl(localRefRoot, run.deps.cwd, run.deps.files);
   if (localRefRoot !== undefined && localRoot === undefined) {
-    throw cliError(
-      "CLI_FLAG_INVALID",
+    // Only a URL can fail to parse: a path always resolves.
+    if (parseLocationUrl(localRefRoot, run.deps.cwd) === undefined) {
+      throw unparsedLocationError("--local-ref-root", localRefRoot);
+    }
+    const message =
       `--local-ref-root ${redactLocationSecrets(localRefRoot)}: a directory path or a file: URL ` +
-        "of a local directory.",
-    );
+      "of a local directory.";
+    throw cliError("CLI_FLAG_INVALID", withDriveHint(message, localRefRoot));
   }
   return {
     ...(localRoot === undefined ? {} : { localRefRoot: localRoot }),

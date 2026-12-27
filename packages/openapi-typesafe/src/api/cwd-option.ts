@@ -62,7 +62,7 @@ export function sourceCwdOf(options: GeneratorOptions): URL {
     CWD_PROTOCOLS.has(url.protocol) &&
     (url.protocol !== FILE_PROTOCOL || isLocalFileUrl(url));
   if (!isUsable) {
-    throw optionInvalid("cwd", CWD_EXPECTED, cwdKindOf(options.cwd, url));
+    throw optionInvalid("cwd", CWD_EXPECTED, cwdKindOf(options.cwd, url), url ?? options.cwd);
   }
   return url.pathname.endsWith("/") ? url : new URL(`${url.pathname}/`, url);
 }

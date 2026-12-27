@@ -1,9 +1,11 @@
 import { kebabCase } from "scule";
 import type { FileCheck } from "../application/ports/file-system.js";
+import { withDriveHint } from "../domain/location-text.js";
 import type { OutputFixName } from "../domain/output-fixes.js";
 import { WARNING_CODES, warningText } from "../domain/warnings.js";
 import { GENERATOR_FLAGS, type GeneratorFlags, hostList } from "./cli-arguments.js";
 import { ApiFailure, cliError } from "./cli-errors.js";
+import { parseLocationUrl, unparsedLocationError } from "./cli-output.js";
 import { fixNamesOf } from "./fix-option.js";
 import { localRootUrl, type RefLimitOptions } from "./ref-limits.js";
 
@@ -73,9 +75,14 @@ function hasSetting(settings: ApiSettings, name: string): boolean {
   return settingKey(settings, name) !== undefined;
 }
 
+/** The key of the setting `name` as the user wrote it; in kebab-case when it is absent. */
+function writtenKey(settings: ApiSettings, name: string): string {
+  return settingKey(settings, name) ?? kebabCase(name);
+}
+
 /** `CLI_CONFIG_INVALID` for the setting `name` of an API, named as the user wrote it. */
 function invalidSetting(apiName: string, settings: ApiSettings, name: string, expected: string) {
-  const key = settingKey(settings, name) ?? kebabCase(name);
+  const key = writtenKey(settings, name);
   return cliError(
     "CLI_CONFIG_INVALID",
     `API ${apiName}: \`${key}\` in x-openapi-ts must be ${expected}`,
@@ -145,9 +152,29 @@ export interface SettingsBase {
 }
 
 /**
+ * Why a `local-ref-root` names no local folder. A URL that does not parse fails with
+ * `CLI_LOCATION_INVALID`, as `--local-ref-root` and an API's `output` do; any other value with
+ * `CLI_CONFIG_INVALID`.
+ */
+function invalidLocalRefRoot(
+  apiName: string,
+  settings: ApiSettings,
+  value: unknown,
+  configRoot: URL,
+): Error {
+  // Only a URL can fail to parse: a path always resolves.
+  if (typeof value === "string" && parseLocationUrl(value, configRoot) === undefined) {
+    const key = writtenKey(settings, LOCAL_REF_ROOT_SETTING);
+    return new ApiFailure(apiName, unparsedLocationError(`\`${key}\``, value));
+  }
+  const expected = withDriveHint(LOCAL_ROOT_EXPECTED, value);
+  return invalidSetting(apiName, settings, LOCAL_REF_ROOT_SETTING, expected);
+}
+
+/**
  * `local-ref-root: dir`, relative to the config file's folder; empty means that folder. A value
  * that is no text, a URL of another protocol, a `file:` URL that names no local path or a file
- * fails with `CLI_CONFIG_INVALID`.
+ * fails with `CLI_CONFIG_INVALID`; a URL that does not parse with `CLI_LOCATION_INVALID`.
  */
 function localRefRootOf(
   apiName: string,
@@ -161,7 +188,7 @@ function localRefRootOf(
   const localRoot =
     typeof value === "string" ? localRootUrl(value, base.configRoot, base.files) : undefined;
   if (localRoot === undefined) {
-    throw invalidSetting(apiName, settings, LOCAL_REF_ROOT_SETTING, LOCAL_ROOT_EXPECTED);
+    throw invalidLocalRefRoot(apiName, settings, value, base.configRoot);
   }
   return { localRefRoot: localRoot };
 }

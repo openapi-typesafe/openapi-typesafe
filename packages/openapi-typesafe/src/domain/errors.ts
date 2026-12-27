@@ -1,5 +1,5 @@
 import { redactCauseSecrets } from "./cause-secrets.js";
-import { redactUrlSecrets } from "./url-secrets.js";
+import { redactUrlSecrets } from "./free-text-urls.js";
 
 /**
  * Typed errors (ENGINEERING_PLAN 4.6, ADR-011). Every expected failure of the generator and the CLI
@@ -68,8 +68,9 @@ export interface OpenAPITypesafeErrorInit {
 }
 
 /**
- * The base of every expected failure; check `code`, not the class or the message. The message
- * and the `cause` chain never show the user info or the query of a URL (`url-secrets.ts`).
+ * The base of every expected failure; check `code`, not the class or the message. The message,
+ * the details and the `cause` chain never show the user info or the query of a URL
+ * (`free-text-urls.ts`).
  */
 export class OpenAPITypesafeError extends Error {
   readonly code: ErrorCode;
@@ -81,7 +82,9 @@ export class OpenAPITypesafeError extends Error {
     super(message, cause === undefined ? undefined : { cause });
     this.name = "OpenAPITypesafeError";
     this.code = init.code;
-    this.details = init.details ?? {};
+    // Details hold texts that lower-level code gave too (a YAML string, a location), so they hide
+    // URL secrets by the same walk as the cause; details with nothing to hide stay the same object.
+    this.details = redactCauseSecrets(init.details ?? {}) as ErrorDetails;
   }
 }
 

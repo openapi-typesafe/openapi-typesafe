@@ -70,7 +70,8 @@ describe("runCli: locations with a space and a quote in their query", () => {
     await runCli(["a.yaml", "--redocly", REMOTE], cli.deps);
 
     expect(cli.logger.messages("error")).toEqual([
-      `Redocly config not found at: ${REMOTE_SHOWN} (CLI_CONFIG_NOT_FOUND)`,
+      `--redocly ${REMOTE_SHOWN} is a URL that names no local file. ` +
+        "Pass a path or a file: URL of a local Redocly config. (CLI_FLAG_INVALID)",
     ]);
   });
 

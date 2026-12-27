@@ -116,17 +116,30 @@ describe("runCli: help, version and flags", () => {
     expect(cli.generator.calls[0]?.options.redocly).toBe(config);
   });
 
-  it.each(["https://example.com/redocly.yaml", "file:///a%2Fb/redocly.yaml", "http://[::1/redocly.yaml"])(
-    "runCli with --redocly %s that names no local file exits with 2",
+  it.each(["https://example.com/redocly.yaml", "file:///a%2Fb/redocly.yaml"])(
+    "runCli with --redocly %s that names no local file refuses it as a URL and exits with 2",
     async (location) => {
       const cli = createFakeCli();
       cli.redoclyConfigs.configs.set(location, fakeRedoclyConfig({}));
 
       expect(await runCli(["a.yaml", "--redocly", location], cli.deps)).toBe(2);
 
-      expect(cli.logger.messages("error")).toEqual([`Redocly config not found at: ${location} (CLI_CONFIG_NOT_FOUND)`]);
+      expect(cli.logger.messages("error")).toEqual([
+        `--redocly ${location} is a URL that names no local file. ` +
+          "Pass a path or a file: URL of a local Redocly config. (CLI_FLAG_INVALID)",
+      ]);
     },
   );
+
+  it("runCli with a --redocly URL that does not parse refuses it as one and exits with 2", async () => {
+    const cli = createFakeCli();
+
+    expect(await runCli(["a.yaml", "--redocly", "http://[::1/redocly.yaml"], cli.deps)).toBe(2);
+
+    expect(cli.logger.messages("error")).toEqual([
+      "--redocly http://[::1/redocly.yaml is not a valid URL (CLI_LOCATION_INVALID)",
+    ]);
+  });
 
   it("runCli with an unexpected failure exits with 70 and prints the stack", async () => {
     const cli = createFakeCli();

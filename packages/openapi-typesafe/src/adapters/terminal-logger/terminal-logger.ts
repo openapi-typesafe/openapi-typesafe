@@ -1,7 +1,7 @@
 import colors from "ansi-colors";
 import type { DebugGroup, Logger } from "../../application/ports/logger.js";
+import { redactUrlSecrets } from "../../domain/free-text-urls.js";
 import { terminalSafeText } from "../../domain/terminal-text.js";
-import { redactUrlSecrets } from "../../domain/url-secrets.js";
 
 /**
  * The Logger port on a terminal, with the original output format: ` ⚠  ` warnings, ` ✘  `
