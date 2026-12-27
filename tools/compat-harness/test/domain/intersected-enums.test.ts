@@ -68,6 +68,26 @@ describe("isIntersectedEnumUnified", () => {
     );
   });
 
+  it("isIntersectedEnumUnified with the enums of several variants returns true", () => {
+    // openai.com under `--enum`: `{ type: MessageType } & (UserMessage | AssistantMessage)`.
+    const variant = (name: string) => [`export enum ${name} {`, '    success = "success"', "}"];
+    const variants = [...variant("UserStatus"), ...variant("AssistantStatus"), ""].join("\n");
+    const candidate = (type: string) => unified(type) + variants;
+
+    expect(
+      isIntersectedEnumUnified(GOLDEN + variants, candidate("UserStatus | AssistantStatus")),
+    ).toBe(true);
+    expect(
+      isIntersectedEnumUnified(GOLDEN + variants, candidate("BaseStatus.success | UserStatus")),
+    ).toBe(true);
+    expect(isIntersectedEnumUnified(GOLDEN + variants, candidate("UserStatus | DoneStatus"))).toBe(
+      false,
+    );
+    expect(
+      isIntersectedEnumUnified(GOLDEN + variants, candidate("UserStatus | BaseStatus.pending")),
+    ).toBe(false);
+  });
+
   it("isIntersectedEnumUnified with every declaration kept in place returns true", () => {
     const kept = [...unifiedBody("BaseStatus.success"), ...FOOTER].join("\n");
 

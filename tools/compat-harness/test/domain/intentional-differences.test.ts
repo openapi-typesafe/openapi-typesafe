@@ -110,25 +110,6 @@ describe("INTENTIONAL_DIFFERENCES", () => {
     expect(appliedIds).toEqual(["enum-values-name-leading-digit"]);
   });
 
-  it("a kept-casing root type name gets _ for each character that cannot be in an identifier", () => {
-    const golden = [
-      "export type SchemaAddress-3 = components['schemas']['Address-3'];",
-      "export type Schemaaaa.audit-logs = components['schemas']['aaa.audit-logs'];",
-      "export type SchemaPet = components['schemas']['Pet'];",
-      "export type Box<T> = { value: T };",
-    ].join("\n");
-
-    const { text, appliedIds } = applyIntentionalDifferences(golden, INTENTIONAL_DIFFERENCES);
-
-    expect(text.split("\n")).toEqual([
-      "export type SchemaAddress_3 = components['schemas']['Address-3'];",
-      "export type Schemaaaa_audit_logs = components['schemas']['aaa.audit-logs'];",
-      "export type SchemaPet = components['schemas']['Pet'];",
-      "export type Box<T> = { value: T };",
-    ]);
-    expect(appliedIds).toEqual(["root-type-name-identifier-characters"]);
-  });
-
   it("a root type name without the prefix that starts with a digit gets the prefix back", () => {
     const golden = [
       "export type 400 = components['schemas']['400'];",
@@ -213,6 +194,7 @@ describe("intentionalDifferences", () => {
 
     expect(ids).toEqual([
       ...INTENTIONAL_DIFFERENCES.map((difference) => difference.id),
+      "root-type-name-identifier-characters",
       "enum-values-widened-location",
     ]);
   });
