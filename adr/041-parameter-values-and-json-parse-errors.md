@@ -644,3 +644,60 @@ send what they sent.
 The bundle grows from 11.43 kB to 11.88 kB minified (4.49 kB gzipped): the pair reader and the
 one merge rule. The budget rises to 11.9 kB, and the docs say "about 12 kB minified (4.5 kB
 gzipped)". Correctness ranks above size (ADR-013, ADR-030).
+
+## Amendment (2026-11-23): a level's value replaces the lower one in every form
+
+1. **An array replaces too.** The client merges headers in levels: its own, the request's, then
+   the request's `params.header`. For each name, the first value that a level gives now removes
+   what the lower levels gave it; inside one level, an array appends its
+   items and a name the pairs repeat appends, as before; `null` removes; `undefined` skips. A
+   request's `Accept: ["text/csv"]` was appended to the client's `Accept`, and sent
+   `application/json, text/csv`, while a string replaced it and the docs say the request wins.
+   rc.15 replaced for pairs (read through `new Headers`) and appended for records and `Map`s
+   (upstream's behaviour); rc.16 appended for every form. A value that sends nothing gives no
+   value: `undefined` and an empty array, an empty list as RFC 6570 reads it, keep the lower
+   level's value, in every form and in `params.header` (where an object of no member, or one whose
+   `simple` text is empty, such as `[""]`, sends nothing too). Only `null` removes. A list that may
+   be empty (`Accept: selected`) must not wipe a client's default, and openapi-fetch and rc.16 also
+   kept it.
+2. **Headers are read by what they are.** Every iterable object is read by its pairs, any other
+   object as a record. An object with a `get` method was read as `Headers` (`entries()`), which
+   the types do not say: a `URLSearchParams` that repeats a name kept only its last value, an
+   iterable class without `entries()` threw, and a `Map` given to `defaultBodySerializer` had its
+   `Content-Type` read by `map.get("Content-Type")`, which matches no lower case name. A `Headers`
+   of any realm iterates its pairs, so it sends what it sent; `defaultBodySerializer` reads its
+   headers by the same rule (a `Headers` of another realm, upstream #2637, is iterable too). The
+   check by `get` stays only where the client tells a `Request` or a `Response` of another realm.
+3. **Helper types of optional statuses.** `SuccessResponseJSON` and `ErrorResponseJSON` picked
+   their media types from `T[Status]`, which is `X | undefined` for an optional status, so such a
+   status gave no media type and its error kept the `string` of its text media types.
+   `OKStatusUnion` kept the `undefined`, and `FirstErrorStatus` skipped an optional status, since
+   `{ 404?: X }` does not extend `{ 404: unknown }`. Each now reads the status as declared, without
+   its `undefined`; `FirstErrorStatus` walks its statuses in the same order, an index signature
+   still names none, and an `any` map still gives `any`. The `any` test returns `any`, not `T`:
+   on a type parameter, `IsAny<T>` stays unresolved and its `T` branch was the type parameter
+   itself, which hid the Response Object of the constraint from generic code
+   (`FirstErrorStatus<T>["content"]` failed with TS2339; the rc.16 chain resolved it).
+   `OKStatusUnion` now distributes over `T` for the same reason: `OKStatusUnion<T>["content"]`
+   failed on a type parameter (in rc.16 too), and a union of maps gives each map's success
+   responses instead of `never`, as `FirstErrorStatus` does. A type test checks every rewritten
+   helper on a type parameter.
+
+Behaviour that changes against rc.16: a request (or client) array for a name replaces the lower
+level's value instead of being appended to it (an empty array still keeps it); a `URLSearchParams`
+or a `Map` that gives a name twice (in two letter cases for a `Map`) sends both values; an iterable
+with a `get` method is read by its pairs, a non-iterable one as a record; `Headers` that hold two
+`set-cookie` values merge both. Against rc.15 also: pairs and iterators with an array value replace
+as before, records and `Map`s with an array value no longer append, and pairs with an empty array
+(`[["x", []]]`), which rc.15 sent as an empty `x:` header in place of the client's, now keep the
+client's value.
+
+| Option | Pros | Cons |
+| --- | --- | --- |
+| The first value of a level replaces, in every form (chosen) | Matches the docs; one rule for every form and value | Differs from openapi-fetch, which appended an array to the client's value |
+| Keep appending arrays | openapi-fetch's behaviour | A request cannot replace a client header with a list; the docs and the forms disagree |
+| Tell `Headers` by `get` | Upstream's check | Reads other objects with `get` wrong; the types do not say it |
+
+The fetch bundle grows from 11.87 kB to 11.93 kB minified, past its 11.9 kB budget, which rises
+to 12 kB: the `get` branch and the old merge branches went, and the check of a value that sends
+nothing came. Correctness ranks above size (ADR-013, ADR-030).

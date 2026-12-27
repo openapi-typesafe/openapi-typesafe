@@ -79,6 +79,8 @@ const pets = queryClient.getQueryData($api.queryOptions("get", "/pets").queryKey
 
 ## Query keys
 
+- The init is read as the fetch client reads it, by a spread: a getter of an init class or an
+  inherited member is not sent or keyed; getters inside `params` are, as the client reads them.
 - Query key: `[method, path, init]`, where the key's init is the call's init with `headers` and
   `URLSearchParams` / `FormData` / `Blob` / bytes values (the whole body or inside an object body,
   such as a multipart `{ image: file }`, also a class instance; React Native FormData via
@@ -100,9 +102,13 @@ const pets = queryClient.getQueryData($api.queryOptions("get", "/pets").queryKey
   realm or a subclass is also keyed by its own members; a value with only the type tag by its
   own members, except one that iterates and has a `toJSON` (MobX observable `Map` / `Set`): its
   contents alone; other iterables by their own members only. `headers` are read by the fetch
-  client's `mergeHeaders` rule: a `Map` (anything with `get`) by its raw values, so `null`
-  removes a header; pairs by the same rule, a repeated name joined with `, `. Headers given as an
-  iterator (`map.entries()`, a generator) are read once, when the hook or `mutate` gets the
+  client's `mergeHeaders` rule: any iterable (pairs, `Map`, `Headers`, `URLSearchParams`) by
+  its pairs and raw values, so `null` removes a header, a repeated name joined; any other object,
+  also one with `get`, by its own members; an array over the client's header replaces it.
+  Values that send nothing (`undefined`, `[]`; in `params.header` also `{}`, `[""]`) are
+  skipped before names fold, as they keep the client's header; only `null` removes it.
+  Headers given as an iterator (`map.entries()`, a generator) are read once, when the hook or
+  `mutate` gets the
   init, into pairs: they are in the key and every refetch, retry, page and mutation retry sends
   them. Other non-collections (a custom iterable) are left out of the key. A value more
   than 100 objects deep is keyed in parts under `"(deeper)"`, so the key is stable. One rule

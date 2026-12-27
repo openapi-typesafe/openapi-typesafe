@@ -125,6 +125,10 @@ const query = $api.useInfiniteQuery(
   - `pageParamName` The query param name used for pagination, `"cursor"` by default.
   - The page param is sent in that query param. When it is `undefined` (the first page with
     `initialPageParam: undefined`, as cursor APIs need), the query param is left out.
+  - Every page sends the request of `useQuery` with the page param added: `params` is read as
+    the fetch client reads it, `path`, `query` and `header` by name (a getter of a class counts)
+    and the query by `for..in` (an inherited member counts). The page param goes in a new query
+    object; the one you passed is not changed.
   - The page param type (`lastPageParam`, `data.pageParams`) is the type of `initialPageParam`
     together with the return types of `getNextPageParam` and `getPreviousPageParam`:
     `initialPageParam: undefined` and `(lastPage) => lastPage.nextCursor` give `string | undefined`.

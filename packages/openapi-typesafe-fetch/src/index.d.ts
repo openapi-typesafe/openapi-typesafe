@@ -74,7 +74,7 @@ export interface CustomFetchClientOptions
   FormData?: (new () => object) | undefined;
 }
 
-/** A header value: `null` removes the header, `undefined` sends nothing, an array appends. */
+/** A header value: `null` removes it, `undefined` sends nothing, an array sends its items. */
 type HeaderValue = string | number | boolean | (string | number | boolean)[] | null | undefined;
 
 /**

@@ -26,6 +26,14 @@ function* generatedPairs(...pairs: unknown[][]): Generator<unknown[]> {
   yield* pairs;
 }
 
+/** A header record in a class whose `get` method is no way to read it: read as a record. */
+class HeaderBag {
+  readonly [NAME] = "a";
+  get(): null {
+    return null;
+  }
+}
+
 /** Header inputs by name, each a factory for a fresh value. */
 const INPUTS: Readonly<Record<string, () => unknown>> = {
   plain: () => ({ [NAME]: "a" }),
@@ -92,6 +100,34 @@ const INPUTS: Readonly<Record<string, () => unknown>> = {
   iteratorPairInSet: () => new Set([[NAME, "a"].values()]),
   iteratorPairInGenerator: () => generatedPairs([NAME, "a"].values() as never),
   notObject: () => "x-default: a",
+  // An array replaces the client's value as text does, in every form.
+  plainOneItem: () => ({ [NAME]: ["a"] }),
+  plainEmptyArray: () => ({ [NAME]: [] }),
+  plainCaseArrays: () => ({ "X-Default": ["a"], [NAME]: ["b"] }),
+  plainArrayThenText: () => ({ "X-Default": ["a"], [NAME]: "b" }),
+  plainTextThenArray: () => ({ "X-Default": "a", [NAME]: ["b"] }),
+  mapOneItem: () => new Map([[NAME, ["a"]]]),
+  mapEmptyArray: () => new Map([[NAME, []]]),
+  mapCases: () =>
+    new Map([
+      ["X-Default", "a"],
+      [NAME, "b"],
+    ]),
+  pairsOneItem: () => [[NAME, ["a"]]],
+  pairsInSetArray: () => new Set([[NAME, ["a", "b"]]]),
+  entriesOneItem: () => new Map([[NAME, ["a"]]]).entries(),
+  generatorArray: () => generatedPairs([NAME, ["a"]]),
+  headersCookies: () =>
+    new Headers([
+      ["set-cookie", "a=1"],
+      ["set-cookie", "b=2"],
+    ]),
+  searchParamsRepeated: () =>
+    new URLSearchParams([
+      [NAME, "a"],
+      [NAME, "b"],
+    ]),
+  recordWithGet: () => new HeaderBag(),
 };
 
 /** The headers a request with these init headers sends, as a sorted list of pairs. */
@@ -128,6 +164,22 @@ describe("queryKeyInit headers by the fetch client's mergeHeaders", () => {
     }
   });
 
+  it("queryKeyInit with an array of one item has the key of its text, in every form", () => {
+    const text = headersKeyOf({ [NAME]: "a" });
+
+    expect(headersKeyOf({ [NAME]: ["a"] })).toEqual(text);
+    expect(headersKeyOf(new Map([[NAME, ["a"]]]))).toEqual(text);
+    expect(headersKeyOf([[NAME, ["a"]]])).toEqual(text);
+    expect(headersKeyOf(generatedPairs([NAME, ["a"]]))).toEqual(text);
+    expect(sent({ [NAME]: "on" }, { [NAME]: ["a"] })).toEqual([[NAME, "a"]]);
+  });
+
+  it("queryKeyInit with an empty array has the key of none, which both keep the client's", () => {
+    expect(headersKeyOf({ [NAME]: [] })).toEqual(headersKeyOf({ [NAME]: undefined }));
+    expect(headersKeyOf({ [NAME]: [] })).not.toEqual(headersKeyOf({ [NAME]: null }));
+    expect(sent({ [NAME]: "on" }, { [NAME]: [] })).toEqual([[NAME, "on"]]);
+  });
+
   it("queryKeyInit with Map headers of null and of the text null gives other keys", () => {
     expect(headersKeyOf(new Map([[NAME, null]]))).not.toEqual(
       headersKeyOf(new Map([[NAME, "null"]])),
@@ -150,13 +202,13 @@ describe("queryKeyInit headers by the fetch client's mergeHeaders", () => {
     expect(queryKeyInit({ headers: "x-default: a" }, NO_BASE_URL)).toBeUndefined();
   });
 
-  it("queryKeyInit with Headers that repeat a name keeps the last value, as the client sets", () => {
+  it("queryKeyInit with Headers that repeat a name lists each value, as the client sends", () => {
     const headers = new Headers([
       ["set-cookie", "a=1"],
       ["set-cookie", "b=2"],
     ]);
 
-    expect(headersKeyOf(headers)).toEqual({ "set-cookie": "b=2" });
+    expect(headersKeyOf(headers)).toEqual({ "set-cookie": ["a=1", "b=2"] });
   });
 });
 
@@ -175,13 +227,28 @@ describe("queryKeyInit headers it could use up", () => {
     expect(sent({}, headers)).toEqual([[NAME, "a"]]);
   });
 
-  it("queryKeyInit with headers of a get method and no collection leaves them out", () => {
+  it("queryKeyInit with headers of a get method and no iterator reads them as a record", () => {
     let reads = 0;
     const headers = {
+      [NAME]: "a",
       get: (): null => null,
       entries: (): Iterator<[string, string]> => {
         reads += 1;
         return [[NAME, "a"] as [string, string]].values();
+      },
+    };
+
+    expect(headersKeyOf(headers)).toMatchObject({ [NAME]: "a" });
+    expect(reads).toBe(0);
+  });
+
+  it("queryKeyInit with an iterable of a get method that is no collection leaves it out", () => {
+    let reads = 0;
+    const headers = {
+      get: (): string => "a",
+      *[Symbol.iterator](): Generator<[string, string]> {
+        reads += 1;
+        yield [NAME, "a"];
       },
     };
 
