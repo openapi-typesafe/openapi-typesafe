@@ -60,7 +60,7 @@ a full SDK generator such as [Hey API](https://heyapi.dev) or [Orval](https://or
 
 | Area | Result |
 |---|---|
-| **Compatibility** | 1,820 real-world schemas × 28 option sets = 50,960 cases, **0** unexpected differences. Where 7.13's output is a valid reference (49,114 cases: identical, or compiles without merged enums), **99.88%** are byte-identical and the rest type-identical. CI runs the full corpus every night. [Report](./docs/compatibility.md) |
+| **Compatibility** | 1,820 real-world schemas × 28 option sets = 50,960 cases, **0** unexpected differences. Where 7.13's output is a valid reference (49,059 cases: identical, or compiles without merged enums), **99.99%** are byte-identical and the rest type-identical. CI runs the full corpus every night. [Report](./docs/compatibility.md) |
 | **Real projects** | 22 open-source projects switched by package name only: 19 pass every step they passed before, 3 stop at a breaking change the migration guide lists. [Details](./docs/compatibility.md#real-projects) |
 | **Generator speed** | Preliminary, measured on a busy machine: faster than openapi-typescript 7.13 on small documents (no TypeScript compiler to load), 2–11% slower on the 4–28 MB documents, and clearly slower, by about a quarter, on the 74 MB Microsoft Graph beta. [Benchmarks](./docs/benchmarks.md) |
 | **Client size** | Larger than the originals, because of behavior fixes: `openapi-typesafe-fetch` 4.5 kB gzipped (openapi-fetch 0.17: 2.8 kB), `openapi-typesafe-react-query` 3.3 kB (openapi-react-query 0.5.4: 0.5 kB). [What the bytes buy](./docs/benchmarks.md#client-size) |
