@@ -20,5 +20,6 @@ export function isNixPackageBinding(path: string, line: string): boolean {
     return false;
   }
   const value = BINDING_RE.exec(line)?.[1];
-  return value !== undefined && !value.replace(RELATIVE_PATH_RE, "").includes(GENERATOR_COMMAND);
+  const besidePaths = value?.split(RELATIVE_PATH_RE);
+  return besidePaths?.every((part) => !part.includes(GENERATOR_COMMAND)) ?? false;
 }

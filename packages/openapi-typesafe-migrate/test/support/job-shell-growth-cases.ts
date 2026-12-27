@@ -60,7 +60,7 @@ const composeEnvFile = (size: number) => {
   const services = Array.from(
     { length: size },
     (_, index) =>
-      `  s${index}:\n    image: node\n    env_file: app.env\n    command: sh -c '${USE.replace("$", () => "$$")}'\n`,
+      `  s${index}:\n    image: node\n    env_file: app.env\n    command: sh -c '${USE.replaceAll("$", () => "$$")}'\n`,
   );
   const lines = Array.from({ length: size }, (_, index) => `V${index}=x${index}\n`).join("");
   return stepsOf({
