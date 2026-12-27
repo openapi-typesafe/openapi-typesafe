@@ -40,13 +40,14 @@ export interface Oracle {
  * The programs of the oracle's PATH besides those of oracle-bin.ts: the commands that
  * substitutions run give a marker between `%`, and so does `$V` (an exported variable), so an
  * expansion is seen in the program it is part of. Each is a process of its own: no case can
- * change them, and a second shell has them too.
+ * change them, and a second shell has them too. `v` and `V` are one file where names ignore case
+ * (macOS), so both give the same marker: the answers are then the same on every system.
  */
 const MARKERS = {
   foo: ":",
   bar: ":",
   b: "printf %%b%%",
-  v: "printf %%v%%",
+  v: "printf %%V%%",
   V: "printf %%V%%",
   npm: "printf %%npm%%",
 };
