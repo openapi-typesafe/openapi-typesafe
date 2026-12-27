@@ -79,7 +79,8 @@ function run(transform: Transform, value: unknown, input: ContextInput, code?: s
  * `allOf`, which is still one place. Seed -1120621184: under `--dedupe-enums`, a `oneOf` of two
  * empty enums that dedupe to one, which the union names twice, as the original did. Seeds
  * 1688948567 and -873301231: the same for two `patternProperties` of empty enums, which the index
- * signature's value names twice (`A | A`). Every failed seed is pinned here (CONTRIBUTING.md).
+ * signature's value names twice (`A | A`). Seed 982406046: the same for a header's `anyOf` whose
+ * empty enums have different metadata keys. Every failed seed is pinned here (CONTRIBUTING.md).
  */
 const NO_FLAGS = Object.fromEntries(OPTION_KEYS.map((name) => [name, false]));
 
@@ -235,6 +236,32 @@ const EXAMPLES = [
                 content: {
                   "application/json": {
                     schema: { patternProperties: { "^b": { enum: [] }, "^a": { enum: [] } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    { ...pinnedInput({ enum: true, dedupeEnums: true }) },
+    undefined,
+  ],
+  [
+    {
+      paths: {
+        "/items": {
+          get: {
+            responses: {
+              200: {
+                headers: {
+                  a: {
+                    schema: {
+                      anyOf: [
+                        { enum: [], "x-enum-descriptions": [] },
+                        { enum: [], "x-enum-varnames": [] },
+                      ],
+                    },
                   },
                 },
               },
