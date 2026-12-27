@@ -4,6 +4,7 @@ import { manualStepMessage } from "./manual-step-messages.js";
 import {
   changeMessage,
   DRY_RUN_NOTE,
+  HELD_NOTE,
   NEXT_STEPS,
   NONE_WRITTEN,
   NOT_WRITTEN_HEADING,
@@ -56,6 +57,8 @@ function writeSection(write: WriteOutcome): string[] {
       return [DRY_RUN_NOTE];
     case "written":
       return [WRITTEN_NOTE];
+    case "held":
+      return [HELD_NOTE];
     case "failed":
       return [
         writeFailedMessage(write.failed.path, write.failed.reason),

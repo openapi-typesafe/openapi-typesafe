@@ -5,9 +5,10 @@ import {
   type DocumentValue,
   documentStrings,
   unreadableConfig,
-  usedDocumentValues,
+  unreadableStep,
 } from "../domain/config-documents.js";
 import type { ManifestDeclarations } from "../domain/declared-packages.js";
+import type { HeldValue } from "../domain/exported-values.js";
 import type { MakefileMigrator } from "../domain/makefile-migration.js";
 import {
   type Change,
@@ -15,11 +16,17 @@ import {
   type ManualStep,
   unchanged,
 } from "../domain/migration-findings.js";
-import { namesOriginalPackage } from "../domain/package-names.js";
+import { mayNameGenerator } from "../domain/package-names.js";
 import type { SuccessorAliases } from "../domain/successor-aliases.js";
+import { mayRunFile } from "../domain/text-run-files.js";
+import type { CallerFlags } from "../domain/variable-flag-steps.js";
+import { yamlDocumentValues } from "../domain/yaml-alias-classes.js";
+import type { YamlCommandFile } from "../domain/yaml-environments.js";
 import { usesVariable } from "../domain/yaml-generator-variables.js";
 import type { ApiDescriptionParts } from "./api-description-parts.js";
 import type { CallbackRewriter, DocumentReaders, SourceStringScanner } from "./ports.js";
+import { isCiConfigFile } from "./project-file-names.js";
+import type { ProjectSourcedScripts } from "./sourced-scripts.js";
 import type { YamlReach } from "./yaml-file-reach.js";
 
 /**
@@ -44,6 +51,12 @@ export interface MigrationContext {
   readonly makefiles: MakefileMigrator;
   /** The files linked to a file that names an old package, read whatever they name. */
   readonly linkedFiles: ReadonlySet<string>;
+  /** The files that the shell scripts source, read where they source them. */
+  readonly sourcedScripts: ProjectSourcedScripts;
+  /** The Dockerfiles and justfiles that keep their old names for a caller's old flags. */
+  readonly keptBodies: ReadonlyMap<string, CallerFlags>;
+  /** The exported values that a reader in another file holds, by file. */
+  readonly heldValues: ReadonlyMap<string, readonly HeldValue[]>;
   readonly rewriter: CallbackRewriter;
   readonly scanner: SourceStringScanner;
   readonly readers: DocumentReaders;
@@ -104,15 +117,18 @@ export const stringsStep =
       : migrate(text, documentStrings(read.documents));
 
 /**
- * A step that reads the string and empty values where they are used: YAML aliases give theirs
- * again.
+ * A step that reads the string and empty values of a YAML file of `kind` where they are used: an
+ * alias or a reference gives its node's values again once per use class of the file's readers.
  */
 export const usedValuesStep =
-  (migrate: (text: string, values: readonly DocumentValue[]) => FileMigration): ConfigStep =>
+  (
+    kind: YamlCommandFile,
+    migrate: (text: string, values: readonly DocumentValue[]) => FileMigration,
+  ): ConfigStep =>
   (text, read) =>
     read.kind === "unreadable"
       ? unreadableConfig(text, read.offset)
-      : migrate(text, usedDocumentValues(read.documents));
+      : migrate(text, yamlDocumentValues(read.documents, kind));
 
 /** A JSON config migrated by `steps`, which also get its path. */
 export const jsonConfig =
@@ -141,8 +157,27 @@ export const yamlConfig =
 export const whenNamed =
   (migrate: FileKind["migrate"]): FileKind["migrate"] =>
   (text, path, context) =>
-    namesOriginalPackage(text) ||
+    mayNameGenerator(text) ||
     usesVariable(text, context.yamlReach.generatorVariables) ||
     context.linkedFiles.has(path)
       ? migrate(text, path, context)
       : unchanged(text);
+
+/**
+ * A CI file's migration (`whenNamed`), where a CI file that names no original package but may
+ * hand a file to a shell (`cat ci/a.txt ci/b.txt | sh`) and cannot be read gets the step for an
+ * unreadable config (round 24): the files it runs are not known, so they are not read either.
+ */
+export const whenNamedOrRunning =
+  (migrate: FileKind["migrate"]): FileKind["migrate"] =>
+  (text, path, context) => {
+    const named = whenNamed(migrate);
+    if (!isCiConfigFile(path) || mayNameGenerator(text) || !mayRunFile(text)) {
+      return named(text, path, context);
+    }
+    const read = context.readers.yaml.read(text);
+    const offset = read.kind === "unreadable" ? read.offset : undefined;
+    return read.kind === "unreadable"
+      ? { ...unchanged(text), manualSteps: [unreadableStep(text, offset)] }
+      : named(text, path, context);
+  };

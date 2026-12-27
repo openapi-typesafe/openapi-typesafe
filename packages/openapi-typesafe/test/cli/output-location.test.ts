@@ -116,11 +116,20 @@ describe("runCli: an output that is no local file", () => {
     expect(await runCli(["a.yaml", "-o", "https://example.invalid/out.ts", "--check"], cli.deps)).toBe(2);
   });
 
-  it("runCli with an output URL that does not parse exits with 2", async () => {
+  it("runCli with an output URL that does not parse fails with CLI_LOCATION_INVALID", async () => {
     const cli = createFakeCli();
 
     expect(await runCli(["a.yaml", "-o", "https://"], cli.deps)).toBe(2);
-    expect(cli.logger.messages("error")[0]).toContain("(CLI_OUTPUT_INVALID)");
+    expect(cli.logger.messages("error")).toEqual(["The output https:// is not a valid URL (CLI_LOCATION_INVALID)"]);
+  });
+
+  it("runCli with a one-letter output URL that does not parse hides its secret and hints", async () => {
+    const cli = createFakeCli();
+
+    expect(await runCli(["a.yaml", "-o", "C://tok:SECRET@[::1/x"], cli.deps)).toBe(2);
+    expect(cli.logger.messages("error")).toEqual([
+      "The output C://***@[::1/x is not a valid URL. A Windows path has one slash after its drive: C:/specs/a.yaml or file:///C:/specs/a.yaml (CLI_LOCATION_INVALID)",
+    ]);
   });
 
   it("runCli with a file: URL that names no local path exits with 2", async () => {

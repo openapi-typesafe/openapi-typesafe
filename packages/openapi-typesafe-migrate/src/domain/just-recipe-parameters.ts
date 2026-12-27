@@ -14,6 +14,9 @@ export interface ParameterDefault {
   readonly literals: readonly JustLiteral[];
   /** The variable that the default is (`gen=other`), or undefined for another expression. */
   readonly target: string | undefined;
+  /** Where the default's expression is written. */
+  readonly start: number;
+  readonly end: number;
 }
 
 /** A recipe's header up to its colon, which just reads and no shell does. */
@@ -99,7 +102,8 @@ function parameterDefault(text: string, word: ParameterWord): ParameterDefault[]
   const literals = literalsBetween(text, defaultStart, word.end);
   const target = NAME_RE.test(value) ? value : undefined;
   const isExported = (match[1] as string).includes(EXPORT_PREFIX);
-  return [{ name: match[2] as string, isExported, literals, target }];
+  const name = match[2] as string;
+  return [{ name, isExported, literals, target, start: defaultStart, end: word.end }];
 }
 
 /** The recipe headers of a justfile with the defaults of their parameters. */

@@ -1,3 +1,4 @@
+import type { Span } from "./source/span.js";
 /**
  * GitHub Actions expressions in shell text (`${{ inputs.gen || 'npx openapi-typescript' }}`).
  * The runner puts the value of an expression into the script before the shell runs, so a string
@@ -35,12 +36,35 @@ export function expressionEnd(text: string, start: number): number | undefined {
   return undefined;
 }
 
-const INDEX_OPEN = "[";
-const TRAILING_BLANKS_RE = /[ \t]*$/;
+/** The `${{ }}` expressions of a text that close, in order: every CI tool fills them. */
+export function expressionSpans(text: string): Span[] {
+  const spans: Span[] = [];
+  for (let open = text.indexOf(EXPRESSION_OPEN); open !== -1; ) {
+    const end = expressionEnd(text, open);
+    if (end === undefined) {
+      break;
+    }
+    spans.push({ start: open, end });
+    open = text.indexOf(EXPRESSION_OPEN, end);
+  }
+  return spans;
+}
 
-/** Whether the literal that opens at `open` is a key in an index (`inputs['flags']`). */
-const isIndexKey = (raw: string, open: number): boolean =>
-  raw.slice(0, open).replace(TRAILING_BLANKS_RE, "").endsWith(INDEX_OPEN);
+const INDEX_OPEN = "[";
+const BLANKS: ReadonlySet<string | undefined> = new Set([" ", "\t"]);
+
+/**
+ * Whether the literal that opens at `open` is a key in an index (`inputs['flags']`). The search
+ * goes back over the blanks before it only: a regular expression for trailing blanks
+ * (`/[ \t]*$/`) retries at each blank of a long run and takes time that grows with its square.
+ */
+function isIndexKey(raw: string, open: number): boolean {
+  let index = open - 1;
+  while (BLANKS.has(raw[index])) {
+    index--;
+  }
+  return raw[index] === INDEX_OPEN;
+}
 
 /**
  * The string literals between `start` and `end` of `raw`. A literal with an escaped quote (`''`)

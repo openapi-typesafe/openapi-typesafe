@@ -1,6 +1,8 @@
+import { answerOf, type Search } from "./explicit-stack.js";
 import type { MakeAlternatives } from "./make-chains.js";
-import { referenceEnd } from "./make-line-text.js";
+import { referenceEnd, withContinuationsAsBlanks } from "./make-line-text.js";
 import type { MakeAssignment } from "./make-lines.js";
+import { referenceCloses } from "./make-reference-closes.js";
 import { type MakeFile, makeValues } from "./make-values.js";
 
 /**
@@ -21,15 +23,24 @@ const DOLLAR = "$";
 const CLOSING: Readonly<Record<string, string>> = { "(": ")", "{": "}" };
 const SIMPLE_OPERATORS: ReadonlySet<string> = new Set([":=", "::="]);
 const RECURSIVE_OPERATORS: ReadonlySet<string> = new Set(["=", "?=", "+="]);
-/** A backslash and the line break it continues, which make reads as one blank in a value. */
-const CONTINUATION_RE = /[ \t]*\\\n[ \t]*/g;
 const BLANK = " ";
 const LEADING_BLANKS_RE = /^[ \t]+/;
+/**
+ * The name of a function and the blank after it, where a reference's name starts; not `strip`,
+ * whose call of a name a reader of names reads (make-value-ranges.ts).
+ */
+const FUNCTION_HEAD_RE = /(?!strip[ \t])[a-z]+(?:-[a-z]+)*[ \t]/y;
 
 /** The name that the reference starting at `start` reads, and where it ends, or undefined. */
 function referenceAt(text: string, start: number): { name: string; end: number } | undefined {
   const open = text[start + 1] ?? "";
   const close = CLOSING[open];
+  FUNCTION_HEAD_RE.lastIndex = start + 2;
+  if (close !== undefined && FUNCTION_HEAD_RE.test(text)) {
+    // A function call (`$(if …)`): a name has no blank, so it names no variable, and its end
+    // is not looked for (a nest of calls would be scanned once per level).
+    return undefined;
+  }
   const end = referenceEnd(text, start, text.length);
   if (close !== undefined && text[end - 1] !== close) {
     return undefined;
@@ -40,8 +51,22 @@ function referenceAt(text: string, start: number): { name: string; end: number }
   return { name, end };
 }
 
-/** The text with its references expanded by `valueOf`, or undefined when one is not known. */
+/** A search for a text, run on an explicit stack (explicit-stack.ts). */
+type TextSearch = Search<string | undefined>;
+
+/** The text of a name, or the search that finds it. */
+type NameText = (name: string) => TextSearch | string | undefined;
+
+/** The text with its references expanded by `textOfName`, or undefined when one is not known. */
 export function expandedText(text: string, textOfName: ValueText): string | undefined {
+  return answerOf(expandedSearch(text, textOfName));
+}
+
+/**
+ * The search of a text with its references expanded: a reference's text that is not known yet
+ * is a search of its own, so a chain of references of any length does not grow the call stack.
+ */
+function* expandedSearch(text: string, textOfName: NameText): TextSearch {
   const parts: string[] = [];
   let index = 0;
   for (let at = text.indexOf(DOLLAR); at !== -1; at = text.indexOf(DOLLAR, index)) {
@@ -52,7 +77,8 @@ export function expandedText(text: string, textOfName: ValueText): string | unde
       continue;
     }
     const reference = referenceAt(text, at);
-    const value = reference === undefined ? undefined : textOfName(reference.name);
+    const named = reference === undefined ? undefined : textOfName(reference.name);
+    const value = typeof named === "object" ? yield named : named;
     if (reference === undefined || value === undefined) {
       return undefined;
     }
@@ -61,6 +87,111 @@ export function expandedText(text: string, textOfName: ValueText): string | unde
   }
   parts.push(text.slice(index));
   return parts.join("");
+}
+
+/** A range of a text being expanded: what it gives so far, and whether make strips it. */
+interface ExpandFrame {
+  index: number;
+  readonly end: number;
+  readonly parts: string[];
+  readonly isStripped: boolean;
+}
+
+const STRIP_HEAD = "strip ";
+const BLANKS_RE = /\s+/;
+
+/** The text of a finished frame, its blanks made one and none at its ends when stripped. */
+const frameText = ({ parts, isStripped }: ExpandFrame): string =>
+  isStripped ? parts.join("").trim().split(BLANKS_RE).join(BLANK) : parts.join("");
+
+/**
+ * The text with its references expanded by `textOfName`, and each `$(strip …)` read inside: its
+ * text expanded, its blanks made one; undefined when one is not known. Each close is found once
+ * for the whole text (make-reference-closes.ts) and nested calls are read on an explicit stack,
+ * so a nest of any depth costs its length.
+ */
+export function strippedText(text: string, textOfName: ValueText): string | undefined {
+  // The closes are found when a reference first needs one: a word whose first reference is a
+  // call has no known text, and finding them would cost its whole length once per word.
+  let found: ReadonlyMap<number, number> | undefined;
+  const closes = () => {
+    found ??= referenceCloses(text);
+    return found;
+  };
+  const stack: ExpandFrame[] = [{ index: 0, end: text.length, parts: [], isStripped: false }];
+  for (let frame = stack.at(-1); frame !== undefined; frame = stack.at(-1)) {
+    const at = text.indexOf(DOLLAR, frame.index);
+    if (at === -1 || at >= frame.end) {
+      frame.parts.push(text.slice(frame.index, frame.end));
+      stack.pop();
+      const parent = stack.at(-1);
+      if (parent === undefined) {
+        return frameText(frame);
+      }
+      parent.parts.push(frameText(frame));
+      continue;
+    }
+    frame.parts.push(text.slice(frame.index, at));
+    const inner = expandReference({ text, closes, textOfName }, frame, at);
+    if (inner === undefined) {
+      return undefined;
+    }
+    if (inner !== frame) {
+      stack.push(inner);
+    }
+  }
+  return undefined;
+}
+
+/** What a reference is expanded with: the whole text, its closes and the texts of names. */
+interface ReferenceReading {
+  readonly text: string;
+  readonly closes: () => ReadonlyMap<number, number>;
+  readonly textOfName: ValueText;
+}
+
+/**
+ * Reads the reference at `at` of a frame: its text joins the frame, or a strip call gives the
+ * frame of its argument; undefined when its text is not known.
+ */
+function expandReference(
+  { text, closes, textOfName }: ReferenceReading,
+  frame: ExpandFrame,
+  at: number,
+): ExpandFrame | undefined {
+  if (text[at + 1] === DOLLAR) {
+    frame.parts.push(DOLLAR);
+    frame.index = at + 2;
+    return frame;
+  }
+  if (CLOSING[text[at + 1] ?? ""] === undefined) {
+    // `$X` names the one character after the `$`.
+    frame.index = Math.min(at + 2, frame.end);
+    return withValue(frame, textOfName(text.slice(at + 1, frame.index)));
+  }
+  // A call other than strip has no known text, wherever it closes.
+  FUNCTION_HEAD_RE.lastIndex = at + 2;
+  if (FUNCTION_HEAD_RE.test(text)) {
+    return undefined;
+  }
+  const close = closes().get(at + 1);
+  if (close === undefined || close > frame.end) {
+    return undefined;
+  }
+  frame.index = close;
+  if (text.startsWith(STRIP_HEAD, at + 2)) {
+    return { index: at + 2 + STRIP_HEAD.length, end: close - 1, parts: [], isStripped: true };
+  }
+  return withValue(frame, textOfName(text.slice(at + 2, close - 1)));
+}
+
+/** The frame with `value` joined, or undefined when the value is not known. */
+function withValue(frame: ExpandFrame, value: string | undefined): ExpandFrame | undefined {
+  if (value === undefined) {
+    return undefined;
+  }
+  frame.parts.push(value);
+  return frame;
 }
 
 /** The values of a variable at one place of the text. */
@@ -79,7 +210,7 @@ interface ValueReading {
  */
 function pieceText(reading: ValueReading, index: number): string {
   const { valueStart, valueEnd } = reading.assignments[index] as MakeAssignment;
-  const written = reading.text.slice(valueStart, valueEnd).replace(CONTINUATION_RE, BLANK);
+  const written = withContinuationsAsBlanks(reading.text.slice(valueStart, valueEnd));
   return written.replace(LEADING_BLANKS_RE, "");
 }
 
@@ -100,32 +231,34 @@ const joinedTexts = (parts: readonly (string | undefined)[]): string | undefined
  * The text of `name` with the values `valuesAt` gives where it is used. `seen` holds the
  * recursive variables being expanded: one that references itself has no text, as make stops on
  * it. A simple variable's parts are expanded with the values before each of them, which are
- * earlier in the text, so their expansion ends.
+ * earlier in the text, so their expansion ends. `seen` is one set per expansion, with a name
+ * in it while its text is read: a chain of references is a search on an explicit stack.
  */
-function textOf(
+function* textOf(
   reading: ValueReading,
   name: string,
   valuesAt: ValuesAt,
-  seen: ReadonlySet<string>,
-): string | undefined {
+  seen: Set<string>,
+): TextSearch {
   const pieces = seen.has(name) ? undefined : soleValuePieces(valuesAt(name));
   const operator = reading.assignments[pieces?.[0] ?? -1]?.operator ?? "";
   if (pieces !== undefined && SIMPLE_OPERATORS.has(operator)) {
-    return joinedTexts(
-      pieces.map((index) =>
-        expandedText(pieceText(reading, index), (other) =>
-          textOf(reading, other, reading.before(index), new Set()),
-        ),
-      ),
-    );
+    const texts: (string | undefined)[] = [];
+    for (const index of pieces) {
+      const before = reading.before(index);
+      const textOfOther = (other: string) => textOf(reading, other, before, new Set());
+      texts.push(yield expandedSearch(pieceText(reading, index), textOfOther));
+    }
+    return joinedTexts(texts);
   }
   if (pieces === undefined || !RECURSIVE_OPERATORS.has(operator)) {
     return undefined;
   }
-  const inner = new Set([...seen, name]);
-  return expandedText(pieces.map((index) => pieceText(reading, index)).join(BLANK), (other) =>
-    textOf(reading, other, valuesAt, inner),
-  );
+  const whole = pieces.map((index) => pieceText(reading, index)).join(BLANK);
+  seen.add(name);
+  const text = yield expandedSearch(whole, (other) => textOf(reading, other, valuesAt, seen));
+  seen.delete(name);
+  return text;
 }
 
 /** The names that the references of a text read, each once, in order. */
@@ -150,5 +283,5 @@ export function valueTextsOf(text: string, file: MakeFile): ValueText {
     assignments: file.assignments,
     before: (index) => (name) => values.before(index, name),
   };
-  return (name) => textOf(reading, name, values.final, new Set());
+  return (name) => answerOf(textOf(reading, name, values.final, new Set()));
 }

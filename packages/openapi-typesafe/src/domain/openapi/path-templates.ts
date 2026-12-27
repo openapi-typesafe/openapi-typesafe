@@ -26,7 +26,13 @@ export function findIdenticalPathTemplates(document: unknown): string[][] {
       continue;
     }
     const hierarchy = url.replace(PATH_PARAMETER_RE, UNNAMED_PARAMETER);
-    byHierarchy.set(hierarchy, [...(byHierarchy.get(hierarchy) ?? []), url]);
+    // Added in place: a copy of the group per path took the square of a large group.
+    const group = byHierarchy.get(hierarchy);
+    if (group === undefined) {
+      byHierarchy.set(hierarchy, [url]);
+    } else {
+      group.push(url);
+    }
   }
   return [...byHierarchy.values()].filter((urls) => urls.length > 1);
 }

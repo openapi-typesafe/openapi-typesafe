@@ -37,22 +37,23 @@ describe("resolveSchemaSource", () => {
     },
   );
 
+  // A location written as text shows as written, scheme and all, as a `$ref` does.
   it.each([
-    ["a URL", () => new URL("s3://user:secret@bucket/a.yaml")],
-    ["a string", () => "s3://user:secret@bucket/a.yaml"],
-    ["a stream", () => Readable.from(["S3://user:secret@bucket/a.yaml\n"])],
+    ["a URL", () => new URL("S3://user:secret@bucket/a.yaml"), "s3"],
+    ["a string", () => "s3://user:secret@bucket/a.yaml", "s3"],
+    ["a stream", () => Readable.from(["S3://user:secret@bucket/a.yaml\n"]), "S3"],
   ])(
     "resolveSchemaSource with an s3: URL as %s fails with SCHEMA_SOURCE_INVALID",
-    async (_, source) => {
+    async (_, source, scheme) => {
       const error = await resolveSchemaSource(source(), CWD).catch((failure: unknown) => failure);
 
       expect(error).toBeInstanceOf(OpenAPITypesafeError);
       expect(error).toMatchObject({
         code: "SCHEMA_SOURCE_INVALID",
         message:
-          "The schema s3://***@bucket/a.yaml is a s3: URL, which the generator cannot read. " +
-          "Pass a file path, a file: URL or an http(s) URL",
-        details: { reason: "unsupported-scheme", received: "url", text: "s3://***@bucket/a.yaml" },
+          `The schema ${scheme}://***@bucket/a.yaml is a ${scheme}: URL, which the generator ` +
+          "cannot read. Pass a file path, a file: URL or an http(s) URL",
+        details: { reason: "unsupported-scheme", text: `${scheme}://***@bucket/a.yaml` },
       });
     },
   );

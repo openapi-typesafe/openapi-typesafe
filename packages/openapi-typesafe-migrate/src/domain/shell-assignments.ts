@@ -14,7 +14,7 @@ export const ASSIGNMENT_RE = /^([A-Za-z_][A-Za-z0-9_]*)(\+?=)/;
 const APPEND_OPERATOR = "+=";
 
 /** Builtins whose `NAME=value` arguments set variables of the shell. */
-const DECLARATION_BUILTINS: ReadonlySet<string> = new Set([
+export const DECLARATION_BUILTINS: ReadonlySet<string> = new Set([
   "export",
   "readonly",
   "local",

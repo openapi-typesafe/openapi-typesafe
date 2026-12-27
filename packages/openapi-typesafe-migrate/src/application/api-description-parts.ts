@@ -7,6 +7,7 @@ import type { DocumentRead, TreeNode } from "../domain/config-documents.js";
 import { namesOriginalPackage } from "../domain/package-names.js";
 import type { DocumentReaders, ProjectFiles } from "./ports.js";
 import { extensionOf, isCiConfigFile, YAML_EXTENSIONS } from "./project-file-names.js";
+import { readingFile } from "./tool-bugs.js";
 
 /**
  * The files of a split API description: the YAML and JSON files that an API description of the
@@ -40,9 +41,15 @@ async function textOf(path: string, files: ProjectFiles): Promise<string | undef
 
 /** The parsed documents of a YAML or JSON text, or undefined when it does not parse. */
 function documentsOf(path: string, text: string, readers: DocumentReaders): TreeNode[] | undefined {
-  const parsed: DocumentRead = (isYaml(path) ? readers.yaml : readers.json).read(text);
-  return parsed.kind === "read" ? [...parsed.documents] : undefined;
+  return readingFile(path, () => {
+    const parsed: DocumentRead = (isYaml(path) ? readers.yaml : readers.json).read(text);
+    return parsed.kind === "read" ? [...parsed.documents] : undefined;
+  });
 }
+
+/** The files the documents of the file at `path` reach by `$ref`. */
+const referencesOf = (path: string, documents: readonly TreeNode[]): string[] =>
+  readingFile(path, () => referencedFiles(path, documents));
 
 /**
  * Whether a YAML file names an old package, so the command migration reads it: only then can a
@@ -70,7 +77,7 @@ async function descriptionRoots(
       text !== undefined && mayBeApiDescription(text)
         ? documentsOf(path, text, readers)
         : undefined;
-    if (documents !== undefined && isApiDescription(documents)) {
+    if (documents !== undefined && readingFile(path, () => isApiDescription(documents))) {
       roots.set(path, documents);
     }
   }
@@ -92,7 +99,7 @@ export async function apiDescriptionParts(
   const listed = new Set(paths.filter(isDescriptionFormat));
   const roots = await descriptionRoots(paths, dependencies);
   const parts = new Set<string>();
-  const pending = [...roots].flatMap(([path, documents]) => referencedFiles(path, documents));
+  const pending = [...roots].flatMap(([path, documents]) => referencesOf(path, documents));
   for (let path = pending.pop(); path !== undefined; path = pending.pop()) {
     if (!listed.has(path) || roots.has(path) || parts.has(path)) {
       continue;
@@ -101,7 +108,7 @@ export async function apiDescriptionParts(
     const text = await textOf(path, dependencies.files);
     const documents =
       text === undefined ? undefined : documentsOf(path, text, dependencies.readers);
-    pending.push(...(documents === undefined ? [] : referencedFiles(path, documents)));
+    pending.push(...(documents === undefined ? [] : referencesOf(path, documents)));
   }
   return parts;
 }

@@ -22,6 +22,13 @@ const DOCUMENT: OpenAPI3 = {
   },
 };
 
+/**
+ * Two cases start vite-node, which transforms the package's sources before it runs the fixture:
+ * about 4.5 s on its own. Beside other heavy runs (the corpus, several suites) a case has passed
+ * 30 s. The child's output decides these cases, not the time; this bound only stops a hung child.
+ */
+const CHILD_HANG_GUARD_MS = 120_000;
+
 /** The deprecations and warnings of one run with in-memory reporters. */
 async function reportsOf(options: GeneratorOptions) {
   const logger = new RecordingLogger();
@@ -77,7 +84,9 @@ describe("deprecations", () => {
     expect(reports.codes).toEqual([]);
   });
 
-  it("Node.js shows each code once per process, for the callbacks and stringToAST", async () => {
+  const childRun = { timeout: CHILD_HANG_GUARD_MS };
+
+  it("Node.js shows each code once per process, for the callbacks and stringToAST", childRun, async () => {
     const fixture = fileURLToPath(new URL("../fixtures/deprecations-twice.ts", import.meta.url));
     const viteNode = fileURLToPath(new URL("../../node_modules/.bin/vite-node", import.meta.url));
 
@@ -91,16 +100,16 @@ describe("deprecations", () => {
     ]) {
       expect(stderr.split(`[${code}] DeprecationWarning`)).toHaveLength(2);
     }
-  }, 30_000);
+  });
 
-  it("--no-deprecation hides them", async () => {
+  it("--no-deprecation hides them", childRun, async () => {
     const fixture = fileURLToPath(new URL("../fixtures/deprecations-twice.ts", import.meta.url));
     const viteNode = fileURLToPath(new URL("../../node_modules/.bin/vite-node", import.meta.url));
 
     const { stderr } = await execa(viteNode, [fixture], { env: { NODE_OPTIONS: "--no-deprecation" } });
 
     expect(stderr).not.toContain("DeprecationWarning");
-  }, 30_000);
+  });
 
   it("the package entry exports every code, and docs/node.md lists each one", () => {
     const docs = fs.readFileSync(new URL("../../../../docs/node.md", import.meta.url), "utf8");

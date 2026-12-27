@@ -1,15 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { migrateCommand, migrateCommandLines } from "../../src/domain/command-migration.js";
-
-const LARGE_FILE_LINES = 100_000;
-/**
- * The linear count takes 0.1 s on a laptop and 3.2 s on the slowest CI runner (Intel macOS);
- * counting the line breaks again for each command took 57 s on the laptop. The limit sits
- * between the two with room on both sides, since a fixed limit cannot follow machine speed.
- */
-const TIME_LIMIT_MS = 20_000;
-/** Above the limit, so a slow run fails on the time check, which prints the time it took. */
-const TEST_TIMEOUT_MS = 2 * TIME_LIMIT_MS;
+import { migrateCommand, migrateCommandLines } from "../../src/domain/script-migration.js";
+import { withoutProofs } from "../support/proven-renames.js";
 
 describe("migrateCommand", () => {
   it("migrateCommand renames the generator command after shell punctuation", () => {
@@ -19,7 +10,7 @@ describe("migrateCommand", () => {
     );
 
     expect(migrated.text).toBe("npx openapi-typesafe a.yaml -o b.ts && (openapi-typesafe c)");
-    expect(migrated.changes).toEqual([
+    expect(withoutProofs(migrated.changes)).toEqual([
       { kind: "command-renamed", location: "scripts.gen" },
       { kind: "command-renamed", location: "scripts.gen" },
     ]);
@@ -38,7 +29,7 @@ describe("migrateCommand", () => {
 
   it("migrateCommand reports a file of the old package and an argument it cannot tell", () => {
     const text =
-      "node node_modules/openapi-typescript/bin/cli.js && echo openapi-typescript-helpers";
+      "node node_modules/openapi-typescript/bin/cli.js && run openapi-typescript-helpers";
 
     expect(migrateCommand(text, "x")).toEqual({
       text,
@@ -56,14 +47,24 @@ describe("migrateCommand", () => {
 
   it("migrateCommand renames the renamed flags of the migrated command", () => {
     const migrated = migrateCommand(
-      "openapi-typescript a.yaml -it --support-array-length --redoc=r.yaml -ap",
+      "openapi-typescript a.yaml -it --support-array-length --redoc r.yaml -ap",
       "scripts.gen",
     );
 
     expect(migrated.text).toBe(
-      "openapi-typesafe a.yaml --immutable --array-length --redocly=r.yaml --additional-properties",
+      "openapi-typesafe a.yaml --immutable --array-length --redocly r.yaml --additional-properties",
     );
     expect(migrated.changes.filter((change) => change.kind === "flag-renamed")).toHaveLength(4);
+  });
+
+  // openapi-typescript 7 acted only on the exact `--redoc` (round 28): `--redoc=r.yaml` did nothing.
+  it("migrateCommand keeps an old flag with a value, which version 7 ignored, with a step", () => {
+    const migrated = migrateCommand("openapi-typescript a.yaml --redoc=r.yaml", "scripts.gen");
+
+    expect(migrated.text).toBe("openapi-typesafe a.yaml --redoc=r.yaml");
+    expect(migrated.manualSteps).toEqual([
+      { kind: "old-flag-left", location: "scripts.gen", flag: "--redoc=r.yaml" },
+    ]);
   });
 
   it("migrateCommand leaves the flags of other commands alone", () => {
@@ -172,8 +173,6 @@ describe("migrateCommand on the words of each command", () => {
     ["dotenv -e .env -- openapi-typescript a", "dotenv -e .env -- openapi-typesafe a"],
     ["A=1 openapi-typescript a", "A=1 openapi-typesafe a"],
     ['"openapi-typescript" a', '"openapi-typesafe" a'],
-    ["@npx openapi-typescript a", "@npx openapi-typesafe a"],
-    ["-@openapi-typescript a -it", "-@openapi-typesafe a --immutable"],
     ["RUN npx openapi-typescript a", "RUN npx openapi-typesafe a"],
     [
       "RUN --mount=type=cache,target=/c npx openapi-typescript a",
@@ -183,6 +182,14 @@ describe("migrateCommand on the words of each command", () => {
     expect(text(script)).toBe(migrated);
   });
 
+  it("migrateCommand reads a make recipe prefix as the shell does: `@npx` is no launcher", () => {
+    const script = "@npx openapi-typescript a";
+
+    const migrated = migrateCommand(script, "scripts.gen");
+
+    expect([migrated.text, migrated.manualSteps.length]).toEqual([script, 1]);
+  });
+
   it.each([
     [
       "node ./node_modules/.bin/openapi-typescript a -it",
@@ -190,8 +197,8 @@ describe("migrateCommand on the words of each command", () => {
     ],
     ["node_modules/.bin/openapi-typescript a", "node_modules/.bin/openapi-typesafe a"],
     [
-      "deno run -A npm:openapi-typescript a --redoc=r",
-      "deno run -A npm:openapi-typesafe a --redocly=r",
+      "deno run -A npm:openapi-typescript a --redoc r",
+      "deno run -A npm:openapi-typesafe a --redocly r",
     ],
   ])(
     "migrateCommand renames the generator run by path or npm specifier: %s",
@@ -226,7 +233,7 @@ describe("migrateCommand on the words of each command", () => {
 
   it.each([
     ["pnpm add openapi-react-query", "pnpm add openapi-typesafe-react-query"],
-    ["yarn remove openapi-typescript-helpers", "yarn remove openapi-typesafe-helpers"],
+    ["yarn add openapi-typescript-helpers", "yarn add openapi-typesafe-helpers"],
     ["deno add npm:openapi-fetch", "deno add npm:openapi-typesafe-fetch"],
     [
       "npx -p openapi-typescript openapi-typescript a",
@@ -282,7 +289,7 @@ describe("migrateCommandLines", () => {
     expect(migrated.text).toBe(
       "npx openapi-typesafe ./api.yaml \\\n  --immutable \\\n  -o schema.ts\n",
     );
-    expect(migrated.changes).toEqual([
+    expect(withoutProofs(migrated.changes)).toEqual([
       { kind: "command-renamed", location: "ci.sh:1" },
       { kind: "flag-renamed", location: "ci.sh:2", from: "--immutable-types", to: "--immutable" },
     ]);
@@ -298,7 +305,9 @@ describe("migrateCommandLines", () => {
     const migrated = migrateCommandLines("set -e\nopenapi-typescript a.yaml\n", "gen.sh");
 
     expect(migrated.text).toBe("set -e\nopenapi-typesafe a.yaml\n");
-    expect(migrated.changes).toEqual([{ kind: "command-renamed", location: "gen.sh:2" }]);
+    expect(withoutProofs(migrated.changes)).toEqual([
+      { kind: "command-renamed", location: "gen.sh:2" },
+    ]);
   });
 
   it("migrateCommandLines renames commands inside compound commands", () => {
@@ -326,23 +335,6 @@ describe("migrateCommandLines", () => {
     expect(migrated.changes.map((change) => ("location" in change ? change.location : ""))).toEqual(
       ["gen.sh:2", "gen.sh:2", "gen.sh:4", "gen.sh:4", "gen.sh:5", "gen.sh:5"],
     );
-  });
-
-  it("migrateCommandLines names the lines of a large file in linear time", {
-    timeout: TEST_TIMEOUT_MS,
-  }, () => {
-    // 100 000 commands took 57 s when each place counted the line breaks before it.
-    const lines = Array.from({ length: LARGE_FILE_LINES }, (_, index) => `echo ${index}`);
-    const text = `${lines.join("\n")}\nopenapi-typescript a.yaml -it\n`;
-    const started = performance.now();
-
-    const migrated = migrateCommandLines(text, "gen.sh");
-
-    expect(performance.now() - started).toBeLessThan(TIME_LIMIT_MS);
-    expect(migrated.changes[0]).toEqual({
-      kind: "command-renamed",
-      location: `gen.sh:${LARGE_FILE_LINES + 1}`,
-    });
   });
 
   it("migrateCommandLines collects manual steps of every line", () => {

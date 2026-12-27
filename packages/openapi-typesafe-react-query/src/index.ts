@@ -21,7 +21,6 @@ import {
 } from "@tanstack/react-query";
 import type {
   ClientMethod,
-  DefaultParamsOption,
   Client as FetchClient,
   FetchResponse,
   MaybeOptionalInit,
@@ -37,6 +36,7 @@ import type {
   RequiredKeysOf,
 } from "openapi-typesafe-fetch/helpers";
 import { createInitHeadersReader } from "./init-headers.js";
+import { pageInit } from "./page-init.js";
 import { queryKeyInit } from "./query-key.js";
 import { withQuerySignal } from "./query-signal.js";
 
@@ -468,22 +468,6 @@ function throwIfFailed(result: { error?: unknown; response: Response }): void {
 
 /** The query parameter that carries the page param unless `pageParamName` names another. */
 const DEFAULT_PAGE_PARAM_NAME = "cursor";
-
-interface PageRequest {
-  readonly pageParamName: string;
-  readonly pageParam: unknown;
-}
-
-/**
- * The request init of one page. An `undefined` page param (the first page with
- * `initialPageParam: undefined`) is left out instead of being sent as `0` (upstream #2715, #2340,
- * ADR-022), so a cursor API gets no cursor on the first page.
- */
-function pageInit(init: unknown, { pageParamName, pageParam }: PageRequest) {
-  const { params, ...rest } = (init ?? {}) as { params?: { query?: DefaultParamsOption } };
-  const page = pageParam === undefined ? {} : { [pageParamName]: pageParam };
-  return { ...rest, params: { ...params, query: { ...params?.query, ...page } } };
-}
 
 /**
  * The key of an infinite query, the one `useInfiniteQuery` gives it: the key of its request from

@@ -5,7 +5,11 @@ import type { IrType } from "../../src/domain/ir/nodes.js";
 import transformRequestBodyObject from "../../src/transform/request-body-object.js";
 import transformResponseObject from "../../src/transform/response-object.js";
 import transformResponsesObject from "../../src/transform/responses-object.js";
-import { dedupesEnumsOfOneLocation, intersectsEnumWithLiterals } from "./enum-intersections.js";
+import {
+  dedupesEnumsOfOneLocation,
+  intersectsEnumWithLiterals,
+  typesValuesByUnionVariants,
+} from "./enum-intersections.js";
 import originalTransformRequestBodyObject from "./original/request-body-object.js";
 import originalTransformResponseObject from "./original/response-object.js";
 import originalTransformResponsesObject from "./original/responses-object.js";
@@ -22,6 +26,7 @@ import {
   headerArbitrary,
   key,
   mergesDifferentInputEnums,
+  pinnedInput,
   REFS,
   RUNS,
   runLegacy,
@@ -63,11 +68,13 @@ function checkParity<T>(
   arbitrary: fc.Arbitrary<T>,
   transform: Transform,
   original: Transform,
+  examples: [T, ContextInput][] = [],
 ): void {
   fc.assert(
     fc.property(arbitrary, contextInput, (value: T, input: ContextInput) => {
       fc.pre(!mergesDifferentInputEnums(value, input));
       fc.pre(!intersectsEnumWithLiterals(value, input));
+      fc.pre(!typesValuesByUnionVariants(value, input));
       fc.pre(!dedupesEnumsOfOneLocation(value, input));
       const run = (build: Transform) =>
         runLegacy((options) => build(value as never, options as never), input, input.path);
@@ -79,9 +86,19 @@ function checkParity<T>(
       fc.pre(!hasUnquotedExtractProbe(expected));
       expect(run(transform)).toBe(expected);
     }),
-    { numRuns: RUNS },
+    { numRuns: RUNS, examples },
   );
 }
+
+/**
+ * Counterexamples of earlier runs, checked first on every run. Seed 1210011457: an `--enum` value
+ * list of a header next to a `oneOf` variant that lists it too (`typesValuesByUnionVariants`).
+ * Every failed seed is pinned (CONTRIBUTING.md).
+ */
+const HEADER_SCHEMA = { allOf: [{ enum: ["x"] }], oneOf: [{ enum: ["x"] }] };
+const RESPONSES_EXAMPLES = [
+  [{ 200: { headers: { a: { schema: HEADER_SCHEMA } } } }, pinnedInput({ enum: true })],
+] as unknown as [Record<string, unknown>, ContextInput][];
 
 describe("response transformer parity with the fork base", () => {
   it(
@@ -98,7 +115,13 @@ describe("response transformer parity with the fork base", () => {
 
   it(
     "transformResponsesObject matches the original",
-    () => checkParity(responses, transformResponsesObject, originalTransformResponsesObject),
+    () =>
+      checkParity(
+        responses,
+        transformResponsesObject,
+        originalTransformResponsesObject,
+        RESPONSES_EXAMPLES,
+      ),
     TIMEOUT_MS,
   );
 });

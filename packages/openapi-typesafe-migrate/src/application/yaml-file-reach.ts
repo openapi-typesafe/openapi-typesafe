@@ -1,10 +1,17 @@
 import { mayBeApiDescription } from "../domain/api-descriptions.js";
+import { serviceDockerfiles } from "../domain/compose-builds.js";
+import { ENV_FILE_KEY, envFileWrites } from "../domain/compose-env-files.js";
+import { COMPOSE_DOTENV } from "../domain/compose-interpolation.js";
 import {
   type DocumentString,
-  usedDocumentStrings,
-  usedDocumentValues,
+  type DocumentValue,
+  isDocumentString,
 } from "../domain/config-documents.js";
+import { gitlabIncludedPaths } from "../domain/gitlab-include-patterns.js";
 import { namesOriginalPackage } from "../domain/package-names.js";
+import { listedReferences, referencedProjectPath } from "../domain/relative-references.js";
+import type { SourcedRead } from "../domain/shell-policy/sourced-scripts.js";
+import { yamlDocumentValues } from "../domain/yaml-alias-classes.js";
 import {
   COMPOSE_FILE,
   DEFAULT_YAML_FILE,
@@ -30,6 +37,7 @@ import {
   TASKFILE_NAMES,
   YAML_EXTENSIONS,
 } from "./project-file-names.js";
+import { readingFile, readingFileAsync } from "./tool-bugs.js";
 import { yamlCommandFileFor } from "./yaml-file-kinds.js";
 
 /**
@@ -44,6 +52,12 @@ export interface YamlReach {
   readonly generatorVariables: ReadonlySet<string>;
   readonly includedVariables: ReadonlyMap<string, ReadonlySet<string>>;
   readonly compose: ComposeReach;
+  /** The files that each Compose file's `env_file` keys name, read, by the path as written. */
+  readonly envFiles: ReadonlyMap<string, ReadonlyMap<string, SourcedRead>>;
+  /** The project files that a Compose `env_file` names: dotenv files whatever their name. */
+  readonly envFilePaths: ReadonlySet<string>;
+  /** The project files that a Compose `build` names: Dockerfiles whatever their name. */
+  readonly dockerfilePaths: ReadonlySet<string>;
 }
 
 export const NO_YAML_REACH: YamlReach = {
@@ -51,6 +65,18 @@ export const NO_YAML_REACH: YamlReach = {
   generatorVariables: new Set(),
   includedVariables: new Map(),
   compose: { readings: new Map(), includedFiles: new Set(), links: [] },
+  envFiles: new Map(),
+  envFilePaths: new Set(),
+  dockerfilePaths: new Set(),
+};
+
+/** The env files that the Compose file at `path` names, read; none for no Compose file. */
+export const envFilesOf = (
+  reach: YamlReach,
+  path: string,
+): { envFiles?: ReadonlyMap<string, SourcedRead> } => {
+  const envFiles = reach.envFiles.get(path);
+  return envFiles === undefined ? {} : { envFiles };
 };
 
 /** What the other Compose files of the project give the file at `path`; nothing for no file. */
@@ -68,7 +94,7 @@ interface ReachDependencies {
 
 /** The YAML command file kind of a path: the kind of the file that includes it, or its own. */
 export const yamlKindOf = (reach: YamlReach, path: string): YamlCommandFile =>
-  reach.kinds.get(path) ?? yamlCommandFileFor(path);
+  reach.kinds.get(path) ?? namedKindOf(path);
 
 /** The kind of a path by its name, Taskfiles included. */
 const namedKindOf = (path: string): YamlCommandFile =>
@@ -80,12 +106,27 @@ async function textOf(path: string, { files }: ReachDependencies): Promise<strin
   return read.kind === "read" ? read.text : undefined;
 }
 
-/** The strings of a YAML text where they are used; none when it does not parse. */
-function stringsOf(text: string | undefined, { readers }: ReachDependencies): DocumentString[] {
-  const parsed = text === undefined ? undefined : readers.yaml.read(text);
-  return parsed?.kind === "read" ? usedDocumentStrings(parsed.documents) : [];
+/** The strings of a YAML text of `kind` where they are used; none when it does not parse. */
+function stringsOf(
+  text: string | undefined,
+  kind: YamlCommandFile,
+  { readers }: ReachDependencies,
+): DocumentString[] {
+  return valuesOf(text, kind, { readers }).filter(isDocumentString);
 }
 
+/** The values of a YAML file of a kind, with its alias uses; none when it does not parse. */
+function valuesOf(
+  text: string | undefined,
+  kind: YamlCommandFile,
+  { readers }: Pick<ReachDependencies, "readers">,
+): DocumentValue[] {
+  const parsed = text === undefined ? undefined : readers.yaml.read(text);
+  return parsed?.kind === "read" ? yamlDocumentValues(parsed.documents, kind) : [];
+}
+
+/** Words of a Compose file whose services may take values from other files. */
+const VALUE_SOURCE_MARKS = [ENV_FILE_KEY, "$", "build"];
 /** A top-level `include`, or an `extends` of a service, which may name another file. */
 const LINK_KEY_RE = /^include\s*:|\bextends\b/m;
 
@@ -95,8 +136,7 @@ function composeSource(paths: readonly string[], dependencies: ReachDependencies
     listed: new Set(paths),
     valuesOf: async (path) => {
       const text = await textOf(path, dependencies);
-      const parsed = text === undefined ? undefined : dependencies.readers.yaml.read(text);
-      return parsed?.kind === "read" ? usedDocumentValues(parsed.documents) : [];
+      return readingFile(path, () => valuesOf(text, COMPOSE_FILE, dependencies));
     },
     mayLink: async (path) => LINK_KEY_RE.test((await textOf(path, dependencies)) ?? ""),
   };
@@ -116,21 +156,6 @@ async function composeReach(
     }
   }
   return reach;
-}
-
-const ANY_FOLDERS_WILDCARD = "**";
-const WILDCARD_RE = /\*\*?/g;
-const SPECIAL_CHARACTERS_RE = /[.+?^${}()|[\]\\]/g;
-const ANY_FOLDERS = ".*";
-const ANY_NAME = "[^/]*";
-
-/** The listed paths that an included path names; GitLab reads `*` and `**` as wildcards. */
-function matchingPaths(pattern: string, listed: readonly string[]): string[] {
-  const source = pattern
-    .replace(SPECIAL_CHARACTERS_RE, "\\$&")
-    .replace(WILDCARD_RE, (star) => (star === ANY_FOLDERS_WILDCARD ? ANY_FOLDERS : ANY_NAME));
-  const matches = new RegExp(`^${source}$`);
-  return listed.filter((path) => matches.test(path));
 }
 
 /** The files that includes name: the kind each gets, and the variables each include gives it. */
@@ -153,10 +178,13 @@ async function inclusions(
     .map((path) => ({ path, kind: namedKindOf(path) }))
     .filter(({ kind }) => kind.includes !== NO_INCLUDES);
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-    const strings = stringsOf(await textOf(next.path, dependencies), dependencies);
     const { kind } = next;
-    for (const { path: pattern, variables } of includedFiles(next.path, strings, kind.includes)) {
-      const matched = matchingPaths(pattern, paths);
+    const text = await textOf(next.path, dependencies);
+    const included = readingFile(next.path, () =>
+      includedFiles(next.path, stringsOf(text, kind, dependencies), kind.includes),
+    );
+    for (const { path: pattern, variables } of included) {
+      const matched = gitlabIncludedPaths(pattern, paths);
       pending.push(...matched.flatMap((path) => recordInclude(found, { path, variables }, kind)));
     }
   }
@@ -193,7 +221,8 @@ export async function planYamlReach(
     const text = await textOf(path, dependencies);
     if (text !== undefined && isVariableSource(path, text)) {
       const kind = kinds.get(path) ?? namedKindOf(path);
-      for (const name of generatorVariables(text, stringsOf(text, dependencies), kind)) {
+      const strings = readingFile(path, () => stringsOf(text, kind, dependencies));
+      for (const name of readingFile(path, () => generatorVariables(strings, kind))) {
         names.add(name);
       }
     }
@@ -202,5 +231,85 @@ export async function planYamlReach(
     [...variables].map(([path, sets]) => [path, includedGeneratorVariables(names, sets)]),
   );
   const compose = await composeReach(paths, kinds, dependencies);
-  return { kinds, generatorVariables: names, includedVariables, compose };
+  const [envFilePaths, dockerfilePaths] = [new Set<string>(), new Set<string>()];
+  const reading = { dependencies, envFilePaths, dockerfilePaths };
+  const envFiles = await composeEnvFiles(paths, kinds, reading);
+  const reach = { kinds, generatorVariables: names, includedVariables, compose, envFiles };
+  return { ...reach, envFilePaths, dockerfilePaths };
+}
+
+/** What reading a file that a Compose file names gave: listed, or on disk outside the listing. */
+async function namedFileRead(
+  from: string,
+  written: string,
+  listed: ReadonlySet<string>,
+  { files }: ReachDependencies,
+): Promise<SourcedRead> {
+  const path = referencedProjectPath(from, written);
+  if (path === undefined) {
+    return { kind: "unknown" };
+  }
+  const read = listed.has(path) ? await files.read(path) : await files.readUnlisted(path);
+  if (read.kind === "read" || read.kind === "missing") {
+    return read.kind === "read" ? { kind: "read", text: read.text } : { kind: "missing" };
+  }
+  return { kind: "unknown" };
+}
+
+/** What reading the env files of Compose files needs, and the project files they name. */
+interface EnvFileReading {
+  readonly dependencies: ReachDependencies;
+  readonly envFilePaths: Set<string>;
+  readonly dockerfilePaths: Set<string>;
+}
+
+/** The env files of the project's Compose files, each Compose file's by the path as written. */
+async function composeEnvFiles(
+  paths: readonly string[],
+  kinds: ReadonlyMap<string, YamlCommandFile>,
+  reading: EnvFileReading,
+): Promise<Map<string, Map<string, SourcedRead>>> {
+  const { dependencies } = reading;
+  const listed = new Set(paths);
+  const found = new Map<string, Map<string, SourcedRead>>();
+  const isCompose = (path: string) =>
+    YAML_EXTENSIONS.has(extensionOf(path)) && (kinds.get(path) ?? namedKindOf(path)).hasServices;
+  for (const path of paths.filter(isCompose)) {
+    const text = await textOf(path, dependencies);
+    if (text !== undefined && VALUE_SOURCE_MARKS.some((mark) => text.includes(mark))) {
+      const reads = readingFileAsync(path, () => composeFileReads(path, text, listed, reading));
+      found.set(path, await reads);
+    }
+  }
+  return found;
+}
+
+/**
+ * The files of a Compose file that give values: its `env_file`s, its images' Dockerfiles, and
+ * the project's `.env`, which fills the references of the file itself (compose-interpolation.ts).
+ */
+async function composeFileReads(
+  path: string,
+  text: string,
+  listed: ReadonlySet<string>,
+  { dependencies, envFilePaths, dockerfilePaths }: EnvFileReading,
+): Promise<Map<string, SourcedRead>> {
+  const reads = new Map<string, SourcedRead>();
+  const values = valuesOf(text, COMPOSE_FILE, dependencies);
+  const writes = envFileWrites(values.filter(isDocumentString)).map((write) => write.written);
+  const images = [...serviceDockerfiles(values).values()].flatMap((image) =>
+    image.kind === "file" ? [image.written] : [],
+  );
+  // The files they name are dotenv files and Dockerfiles whatever their names (round 20).
+  for (const one of listedReferences(path, writes, listed)) {
+    envFilePaths.add(one);
+  }
+  for (const one of listedReferences(path, images, listed)) {
+    dockerfilePaths.add(one);
+  }
+  const written = new Set([...writes, ...images, COMPOSE_DOTENV]);
+  for (const file of written) {
+    reads.set(file, await namedFileRead(path, file, listed, dependencies));
+  }
+  return reads;
 }

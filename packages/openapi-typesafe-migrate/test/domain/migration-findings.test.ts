@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { lineAt, lineLocator, unchanged } from "../../src/domain/migration-findings.js";
+import { unchanged } from "../../src/domain/migration-findings.js";
+import { lineAt, lineLocator } from "../../src/domain/text-lines.js";
 
 describe("lineAt", () => {
   it("lineAt counts the line breaks before an offset", () => {

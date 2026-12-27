@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { type DocumentString, documentStrings } from "../../src/domain/config-documents.js";
 import { migratePreCommitHooks } from "../../src/domain/pre-commit-migration.js";
+import { withoutProofs } from "../support/proven-renames.js";
 
 const yaml = createYamlTextReader();
 function stringsOf(text: string): DocumentString[] {
@@ -34,7 +35,7 @@ describe("migratePreCommitHooks", () => {
         .replace("npx openapi-typescript", "npx openapi-typesafe")
         .replace("'-it'", "'--immutable'"),
     );
-    expect(migrated.changes).toEqual([
+    expect(withoutProofs(migrated.changes)).toEqual([
       { kind: "command-renamed", location: `${FILE}:5` },
       { kind: "flag-renamed", location: `${FILE}:6`, from: "-it", to: "--immutable" },
     ]);
@@ -74,6 +75,11 @@ describe("migratePreCommitHooks", () => {
 
     const migrated = migratePreCommitHooks(text, FILE, stringsOf(text));
 
-    expect(migrated.text).toBe("- entry: openapi-typesafe a.yaml ; --immutable\n");
+    // `;` is a word the generator gets, so `-it` is its flag too; the word has no role in the
+    // argv rule (stage c), so the step keeps the name and names the flag it keeps.
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toMatchObject([
+      { kind: "old-name-in-command", keptFlags: ["-it"], blockedBy: ";" },
+    ]);
   });
 });

@@ -1,6 +1,7 @@
 import type { IrType } from "../../../domain/ir/nodes.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
-import { type BaseSchema, baseSchemasAt, slotAfter } from "./base-schemas.js";
+import { baseSchemasAt, slotAfter } from "./base-steps.js";
+import type { BaseParts, InlineRank } from "./base-types.js";
 import type { SchemaContext, SchemaLocation } from "./schema-context.js";
 
 /**
@@ -40,7 +41,11 @@ export interface NestedCall {
   /** Where its type is when not at its location's pointer; the holder's by default. */
   readonly typePlacement?: TypePlacement | undefined;
   /** The schemas intersected with it (`SchemaRequest.baseSchemas`); none by default. */
-  readonly baseSchemas?: readonly BaseSchema[];
+  readonly baseSchemas?: BaseParts;
+  /**
+   * Its rank among the inline schemas there (`SchemaRequest.inlineRank`); the holder's by default.
+   */
+  readonly inlineRank?: InlineRank;
 }
 
 /**
@@ -70,6 +75,7 @@ export function sharedStepCall(request: SchemaRequest, step: SharedStep): Nested
   return {
     sharedSlot: slotAfter(request.sharedSlot, request.location.path, step),
     baseSchemas: baseSchemasAt(request.baseSchemas, step, request.context),
+    inlineRank: request.inlineRank,
   };
 }
 
@@ -77,6 +83,7 @@ export function sharedStepCall(request: SchemaRequest, step: SharedStep): Nested
 export function propertyCall(request: SchemaRequest, key: string): NestedCall {
   return {
     baseSchemas: baseSchemasAt(request.baseSchemas, ["properties", key], request.context),
+    inlineRank: request.inlineRank,
   };
 }
 
@@ -120,7 +127,13 @@ export interface SchemaRequest {
    * base lists its values in (`baseValuesType`). Set for the parts of such an `allOf`, and kept
    * for their properties, items, record values and union variants; a `$ref` starts with none.
    */
-  readonly baseSchemas: readonly BaseSchema[];
+  readonly baseSchemas: BaseParts;
+  /**
+   * Where the schema is among the inline schemas intersected at its location (`inline-ranks.ts`):
+   * an inline base later than it types its values by that base's enum members. Kept for the
+   * schema's properties, items and record values, which are inside it.
+   */
+  readonly inlineRank: InlineRank;
   readonly transformNested: TransformNested;
 }
 

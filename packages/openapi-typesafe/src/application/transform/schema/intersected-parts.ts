@@ -1,5 +1,8 @@
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
-import { type BaseSchema, expandedBases } from "./base-schemas.js";
+import { expandedBases, isKnownEmpty, joinedParts, NO_BASE_SCHEMAS } from "./base-parts.js";
+import { isReadingBases } from "./base-schemas.js";
+import type { BaseParts, BaseSchema } from "./base-types.js";
+import { OWN_KEYWORDS_RANK, rankBelow } from "./inline-ranks.js";
 import type { SchemaRequest } from "./schema-rule.js";
 
 /**
@@ -9,13 +12,13 @@ import type { SchemaRequest } from "./schema-rule.js";
  */
 
 /** The parts each schema's request intersects it with: none, or one list per part. */
-export type InlineParts = readonly (readonly BaseSchema[])[];
+export type InlineParts = readonly BaseParts[];
 
 /** The request with more bases. */
-export function withBases(request: SchemaRequest, bases: readonly BaseSchema[]): SchemaRequest {
-  return bases.length === 0
+export function withBases(request: SchemaRequest, bases: BaseParts): SchemaRequest {
+  return isKnownEmpty(bases)
     ? request
-    : { ...request, baseSchemas: [...request.baseSchemas, ...bases] };
+    : { ...request, baseSchemas: joinedParts([request.baseSchemas, bases]) };
 }
 
 /** Whether an `allOf` item is typed inline at the schema's location: not a `$ref`. */
@@ -26,37 +29,50 @@ function isInlineItem(item: Schema): boolean {
 /**
  * The inline parts of a schema, as bases of each other: its own keywords first (not its `allOf`,
  * whose items are parts of their own), then each inline `allOf` item with its parts; none for a
- * `$ref` item, which is a base already.
+ * `$ref` item, which is a base already. None where the bases are not read (`isReadingBases`).
  */
 export function inlineParts(
   schema: SchemaObject,
   items: readonly Schema[],
   request: SchemaRequest,
 ): InlineParts {
-  const inline = { path: request.location.path, slot: request.sharedSlot, isLater: false };
-  const part = (node: unknown): BaseSchema => ({ pointer: null, node, inline, omitted: [] });
-  const itemParts = items.map((item) =>
-    isInlineItem(item) ? expandedBases([part(item)], request.context) : [],
-  );
-  return [[part(schema)], ...itemParts];
+  if (!isReadingBases(request.context)) {
+    return [];
+  }
+  const part = (node: unknown, index: number): BaseSchema => ({
+    pointer: null,
+    node,
+    inline: {
+      path: request.location.path,
+      slot: request.sharedSlot,
+      rank: rankBelow(request.inlineRank, index),
+    },
+    omitted: [],
+    isInNullable: false,
+    variant: null,
+    holder: null,
+    isAlternative: false,
+  });
+  const itemParts = items.map((item, index) => {
+    const base = part(item, OWN_KEYWORDS_PART + index + 1);
+    return isInlineItem(item) ? expandedBases([base], request.context) : NO_BASE_SCHEMAS;
+  });
+  return [{ items: [part(schema, OWN_KEYWORDS_PART)], hasInline: true }, ...itemParts];
 }
 
 /** The own keywords' place in `inlineParts`; the `allOf` item at `index` is at `index + 1`. */
-export const OWN_KEYWORDS_PART = 0;
+export const OWN_KEYWORDS_PART = OWN_KEYWORDS_RANK;
 
-/** A base of a part, marked as a later part of the `allOf` or not (`InlineLocation.isLater`). */
-function placed(base: BaseSchema, isLater: boolean): BaseSchema {
-  return base.inline === null ? base : { ...base, inline: { ...base.inline, isLater } };
-}
-
-/** The request of one inline part (`inlineParts` at `index`): the others are its bases. */
+/**
+ * The request of one inline part (`inlineParts` at `index`): the others are its bases, and its
+ * rank is the part's own (`inline-ranks.ts`).
+ */
 export function partRequest(
   parts: InlineParts,
   index: number,
   request: SchemaRequest,
 ): SchemaRequest {
-  const bases = parts.flatMap((part, other) =>
-    other === index ? [] : part.map((base) => placed(base, other > index)),
-  );
-  return withBases(request, bases);
+  const bases = parts.filter((_, other) => other !== index);
+  const inlineRank = rankBelow(request.inlineRank, index);
+  return { ...withBases(request, joinedParts(bases)), inlineRank };
 }

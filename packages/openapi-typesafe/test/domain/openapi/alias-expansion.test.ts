@@ -4,7 +4,19 @@ import {
   countNodes,
   isAliasExpansionExcessive,
 } from "../../../src/domain/openapi/alias-expansion.js";
+import { blockGrowth, superlinearSigns } from "../../support/executed-blocks.js";
 
+/**
+ * The levels of the smallest YAML bomb the entry point reads; the others have two and four times
+ * as many. Each level stores one list of three aliases, so the check grows with the levels; one
+ * that expanded the bomb would grow 3^48 times. At 16 levels the bomb already expands past the
+ * limit, so every run is refused at the same step.
+ */
+const BOMB_LEVELS = 16;
+const LAUGHS = {
+  module: new URL("../../growth/text-scans.ts", import.meta.url),
+  name: "laughsRun",
+};
 /** A "billion laughs" value: each level holds the previous level `width` times. */
 function laughs(levels: number, width: number): unknown {
   let level: unknown = Array(width).fill("lol");
@@ -13,6 +25,9 @@ function laughs(levels: number, width: number): unknown {
   }
   return level;
 }
+
+/** The counts decide the growth check, not the time; this bound only stops a hung run. */
+const HANG_GUARD_MS = 60_000;
 
 describe("countNodes", () => {
   it("countNodes of a tree without shared objects has equal stored and expanded counts", () => {
@@ -26,6 +41,16 @@ describe("countNodes", () => {
 
     expect(countNodes({ a: shared, b: shared })).toEqual({ stored: 3, expanded: 5 });
   });
+
+  it(
+    "openapiTS refuses a YAML billion-laughs document in steps linear in its levels",
+    async ({ signal }) => {
+      const growth = await blockGrowth(LAUGHS, BOMB_LEVELS, signal);
+
+      expect(superlinearSigns(growth)).toEqual([]);
+    },
+    HANG_GUARD_MS,
+  );
 
   it("countNodes of a primitive is one node", () => {
     expect(countNodes("text")).toEqual({ stored: 1, expanded: 1 });

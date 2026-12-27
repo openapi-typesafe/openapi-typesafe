@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { migrateCommand, migrateCommandLines } from "../../src/domain/command-migration.js";
+import { migrateCommand, migrateCommandLines } from "../../src/domain/script-migration.js";
 
 describe("migrateCommand and Windows program suffixes", () => {
   it.each([
@@ -52,14 +52,14 @@ describe("migrateCommand and Windows program suffixes", () => {
       {
         kind: "old-package-file",
         location: "scripts.gen",
-        path: "node_modules/openapi-typescript/bin/cli.js",
+        path: "node_modules\\openapi-typescript\\bin\\cli.js",
       },
     ]);
   });
 
   it.each([
     ["C:\\tools\\openapi-typescript a.yaml -it", "C:\\tools\\openapi-typescript"],
-    ['"C:\\tools\\openapi-typescript.cmd" a.yaml', "C:\\tools\\openapi-typescript.cmd"],
+    ['"C:\\tools\\openapi-typescript.cmd" a.yaml', '"C:\\tools\\openapi-typescript.cmd"'],
     ["/usr/local/bin/openapi-typescript a.yaml -it", "/usr/local/bin/openapi-typescript"],
   ])("migrateCommand reports a generator installed outside the project in %s", (command, word) => {
     const migrated = migrateCommand(command, "scripts.gen");
@@ -96,9 +96,35 @@ describe("migrateCommand and Windows program suffixes", () => {
       {
         kind: "old-package-file",
         location: "scripts.gen",
-        path: "node_modules/openapi-typescript/bin/cli.cmd",
+        path: "node_modules\\openapi-typescript\\bin\\cli.cmd",
       },
     ]);
+  });
+
+  it.each([
+    // A here-document takes the `\` off `\$`; cmd.exe reads it as a separator, so the
+    // substitution is glued to the generator's name.
+    [
+      'cat <<EOF | sh\nnpx "C:\\tools\\$(npm bin)openapi-typescript$V".exe a.yaml -it\nEOF',
+      '"C:\\tools\\$(npm bin)openapi-typescript$V".exe',
+    ],
+    // After `${V` that never closes, the rest is unread text, whose Windows path keeps its `\`.
+    [
+      "echo ${V\npnpm exec node_modules\\.bin\\openapi-typescript.cmd a.yaml -it",
+      "node_modules\\.bin\\openapi-typescript.cmd",
+    ],
+  ])("migrateCommand reports the generator given by a Windows path in %j", (command, word) => {
+    const migrated = migrateCommand(command, "scripts.gen");
+
+    expect(migrated.manualSteps).toEqual([
+      { kind: "old-name-in-command", location: "scripts.gen", word },
+    ]);
+  });
+
+  it("migrateCommand keeps silent a Windows path whose escaped expansion names another program", () => {
+    const command = 'cat <<EOF | sh\nnpx "C:\\tools\\$(npm bin)foo$V".exe a.yaml -it\nEOF';
+
+    expect(migrateCommand(command, "scripts.gen").manualSteps).toEqual([]);
   });
 
   it("migrateCommandLines renames the flags after a variable set to the bin with a suffix", () => {

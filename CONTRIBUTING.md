@@ -6,7 +6,7 @@ Thank you for helping. This guide covers setup, the rules every change must foll
 
 - For a bug fix, open an issue (or comment on an existing one) with a minimal schema that reproduces the problem.
 - For a feature or a breaking change, **open an issue first**. New features follow the ranked backlog
-  ([research/backlog.md](./research/backlog.md)); a breaking change waits for the next major version.
+  ([docs/internal/research/backlog.md](./docs/internal/research/backlog.md)); a breaking change waits for the next major version.
 
 ## Setup
 
@@ -47,7 +47,7 @@ Packages depend on each other: `openapi-typesafe-fetch` tests use types generate
 
 ## Rules for every change
 
-Every pull request must meet the Definition of Done in [ENGINEERING_PLAN.md](./ENGINEERING_PLAN.md) §8. In short:
+Every pull request must meet the Definition of Done in [ENGINEERING_PLAN.md](./docs/internal/ENGINEERING_PLAN.md) §8. In short:
 
 1. **Conventional Commits.** Commit messages and PR titles follow
    [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `type(scope): description`, in English,
@@ -70,6 +70,15 @@ Every pull request must meet the Definition of Done in [ENGINEERING_PLAN.md](./E
 - `examples/` holds generated output for real APIs. It is type-checked in CI (`pnpm run test:examples`).
   Regenerate it only when a change is meant to alter the output: `pnpm run update:examples` (downloads remote
   schemas). Review the diff line by line.
+- `test/growth/` guards the generator's speed: each test generates a document at three sizes (N, 2N, 4N)
+  through `openapiTS` (or a public per-object transformer, for state only it reaches) and counts the blocks of the sources each run executes
+  (`test/support/executed-blocks.ts`, ADR-021 rule 4), which no machine load changes. Work inside a native
+  built-in is not counted; a proxy counts those reads where a test needs them (`test/growth/counting-reads.ts`).
+  To compare real CPU time and memory with the fork base, run the benchmark in
+  [`scripts/bench/`](./scripts/bench/README.md) on your machine.
+- Print parity tests (`test/print-parity/`) compare the output with the fork base on random documents.
+  Every parity seed that ever failed, in CI or in a hunt, is pinned in the test's `EXAMPLES` with a
+  one-line cause, so each later run checks it first.
 
 ### `openapi-typesafe-fetch` (client)
 

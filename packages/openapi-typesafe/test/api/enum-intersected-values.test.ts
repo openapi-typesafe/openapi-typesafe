@@ -68,21 +68,56 @@ describe("--enum literals narrowing an inherited enum", () => {
     expect(output).toContain("mode?: PetMode.A;");
   });
 
-  it("openapiTS keeps null of a nullable literal next to the base's members", async () => {
+  it("openapiTS keeps and names a null of a nullable literal the base lacks", async () => {
     const nullable = { type: ["string", "null"], enum: ["a", null] };
     const schemas = { Pet: pet, Cat: cat({ mode: nullable }) };
 
-    const { output } = await run(schemas);
+    const { output, warnings } = await run(schemas);
 
     expect(output).toContain("mode?: PetMode.a | null;");
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("the schema lists null, which");
   });
 
-  it("openapiTS keeps null of an enum whose type does not list null", async () => {
+  it("openapiTS keeps and names a null of an enum whose type does not list null", async () => {
     const schemas = { Pet: pet, Cat: cat({ mode: { type: "string", enum: ["a", null] } }) };
 
-    const { output } = await run(schemas);
+    const { output, warnings } = await run(schemas);
 
     expect(output).toContain("mode?: PetMode.a | null;");
+    expect(warnings[0]).toContain("the schema lists null, which");
+  });
+
+  it("openapiTS keeps null where the base admits it next to its members", async () => {
+    const nullablePet = objectOf({ mode: { oneOf: [enumOf(["a", "b"]), { type: "null" }] } });
+    const nullable = { type: ["string", "null"], enum: ["a", null] };
+    const schemas = { Pet: nullablePet, Cat: cat({ mode: nullable }) };
+
+    const { output, warnings } = await run(schemas);
+
+    expect(output).toContain("mode?: PetModeOneOf0.a | null;");
+    expect(warnings).toEqual([]);
+  });
+
+  it("openapiTS keeps null of an own enum where the base's printed enum adds it", async () => {
+    const nullableEnum = { type: ["string", "null"], enum: ["a", "b", null] };
+    const own = { type: ["string", "null"], enum: ["a", null] };
+    const schemas = { Pet: objectOf({ mode: nullableEnum }), Cat: cat({ mode: own }) };
+
+    const { output, warnings } = await run(schemas, { enum: true, fix: ["nullable-enums"] });
+
+    expect(output).toContain("mode?: PetMode.a | null;");
+    expect(warnings).toEqual([]);
+  });
+
+  it("openapiTS keeps and names a null of an own enum the base's enum lacks", async () => {
+    const own = { type: ["string", "null"], enum: ["a", null] };
+    const schemas = { Pet: pet, Cat: cat({ mode: own }) };
+
+    const { output, warnings } = await run(schemas, { enum: true, fix: ["nullable-enums"] });
+
+    expect(output).toContain("mode?: PetMode.a | null;");
+    expect(warnings[0]).toContain("the schema lists null, which");
   });
 
   it("openapiTS keeps a const that an open base enum admits as another string", async () => {
@@ -113,14 +148,22 @@ describe("--enum literals narrowing an inherited enum", () => {
     expect(output).toContain('mode?: "x" | "a" | "y" | null;');
   });
 
-  it("openapiTS warns about a literal the base's enum does not list the base's enum does not list", async () => {
+  it("openapiTS warns about the values the base's enum does not list", async () => {
     const schemas = { Pet: pet, Cat: cat({ mode: { type: ["string", "null"], enum: ["a", "d", null] } }) };
 
     const { output, warnings } = await run(schemas);
 
     expect(output).toContain("mode?: PetMode.a | null;");
     expect(warnings).toHaveLength(1);
-    expect(warnings[0]).toContain('the schema lists "d"');
+    expect(warnings[0]).toContain('the schema lists "d", null');
+  });
+
+  it("openapiTS keeps its own type where only a null the base lacks is left", async () => {
+    const schemas = { Pet: pet, Cat: cat({ mode: { type: ["string", "null"], enum: ["d", null] } }) };
+
+    const { output } = await run(schemas);
+
+    expect(output).toContain('mode?: "d" | null;');
   });
 
   it("openapiTS keeps a const no enum member can be, and one next to a literal base", async () => {

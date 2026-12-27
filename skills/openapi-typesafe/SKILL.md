@@ -14,7 +14,7 @@ version number:
 | :-- | :-- | :-- |
 | `openapi-typesafe` | Generator: CLI and Node API (dev dependency) | `openapi-typescript` |
 | `openapi-typesafe-fetch` | Typed `fetch` client, about 12 kB minified | `openapi-fetch` |
-| `openapi-typesafe-react-query` | TanStack Query v5 hooks on top of the client, about 8.7 kB minified | `openapi-react-query` |
+| `openapi-typesafe-react-query` | TanStack Query v5 hooks on top of the client, about 9 kB minified | `openapi-react-query` |
 | `openapi-typesafe-helpers` | Shared utility types | `openapi-typescript-helpers` |
 | `openapi-typesafe-migrate` | One-off migration command, run with `npx` | none |
 
@@ -103,8 +103,8 @@ const created = await client.POST("/pets", {
   (default `"json"`).
 - Per-request `headers`, `signal`, `baseUrl` and `fetch` override the client options. Headers can
   be a record, a `Headers` object or any iterable of pairs (an array, a `Map`, `map.entries()`);
-  in every form `null` removes a client header, `undefined` sends nothing, and
-  `params.header` wins over both.
+  in every form a request value replaces the client's (an array too: its items are joined with
+  `, `), `null` removes a client header, `undefined` keeps it, and `params.header` wins over both.
 - A path parameter that makes a `.` or `..` segment, or an empty first segment (`//host`), throws
   before the request.
 

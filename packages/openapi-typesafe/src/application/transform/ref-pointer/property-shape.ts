@@ -1,6 +1,7 @@
 import type { Schema } from "../../../domain/openapi/schema-object.js";
 import { propertyAccessFlags } from "../schema/access-flags.js";
 import { isInputLocation } from "../schema/input-location.js";
+import { requiredKeysOf } from "../schema/required-keys.js";
 import type { RefResolver, SchemaOptions } from "../schema/schema-context.js";
 import {
   followLocated,
@@ -33,7 +34,7 @@ export function isOptionalProperty(
   options: SchemaOptions,
 ): boolean {
   const { node } = owner;
-  const required = Array.isArray(node.required) ? node.required : undefined;
+  const required = requiredKeysOf(node);
   const property = (node.properties as JsonObject)[key];
   const hasDefault = isJsonObject(property) && property.default !== undefined;
   const isDefaultRequired =

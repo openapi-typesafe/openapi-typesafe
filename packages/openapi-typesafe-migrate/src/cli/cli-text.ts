@@ -17,8 +17,9 @@ Options
 
 Exit codes
   0  Done
-  1  The migration failed (the message and the log say why), a file could not be written
-     (the report names what was written), or the log could not be created
+  1  The migration failed (the message and the log say why), a bug of the tool skipped a
+     file (then nothing is written), a file could not be written (the report names what
+     was written), or the log could not be created
   2  Unknown option or argument
 `;
 
@@ -35,6 +36,11 @@ const ROOT_PROBLEMS: Readonly<Record<Exclude<ProjectRootState, "directory">, str
 /** The project folder, as resolved from `--root` or the current directory, cannot be listed. */
 export const rootError = (root: string, state: Exclude<ProjectRootState, "directory">): string =>
   `The project folder ${root} ${ROOT_PROBLEMS[state]}\n`;
+
+/** A bug of the tool in a reader of the whole project, met in the file at `path`; one line. */
+export const readingBugError = (path: string, bug: string): string =>
+  `The tool failed while reading ${path} (${bug}), a bug of the tool: nothing was changed. ` +
+  "Please report the bug.";
 
 /** `path` is the `--log` value as given; without one the log goes to the temporary directory. */
 export const logError = (path: string | undefined, message: string): string =>

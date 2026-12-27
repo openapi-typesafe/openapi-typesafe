@@ -22,18 +22,25 @@ import {
 
 export const RUNS = Number(process.env.PARITY_RUNS ?? 3_000);
 /**
- * The slowest single-node parity test takes about 1.1 ms per run with coverage on (measured
- * 2026-11-02: 3351 ms for 3000 runs). The hosted Intel macOS runner is the slowest CI machine:
- * up to 7.8 ms per run (2026-11-04: 23376 ms for 3000 runs). 10 ms per run leaves room above it.
+ * The run counts are bounded (RUNS), so a parity test's time depends only on the machine's load,
+ * and its timeout only stops a hung run. A single-node test takes about 1.1 ms per run with
+ * coverage on an idle machine (2026-11-02: 3351 ms for 3000 runs) and up to 11 ms per run under
+ * coverage at a load of 94 to 163 (2026-11-26: 33.8 s for 3000 runs of the path transformer,
+ * which then failed a 30 s budget). 50 ms per run leaves four times the room above that.
  */
-const MS_PER_RUN_BUDGET = 10;
+const MS_PER_RUN_BUDGET = 50;
 const MIN_TIMEOUT_MS = 5_000;
 export const TIMEOUT_MS = Math.max(MIN_TIMEOUT_MS, RUNS * MS_PER_RUN_BUDGET);
 export const KEYS = ["a", "b", "c-d", "1", "$x", "é"] as const;
+/**
+ * The `$ref` targets of generated schemas. `E` lists values the generated enums list too, so an
+ * `allOf` item or a union variant can be a `$ref` to an enum that meets the place's values.
+ */
 export const REFS = [
   "#/components/schemas/A",
   "#/components/schemas/B",
   "#/components/schemas/C",
+  "#/components/schemas/E",
 ] as const;
 export const PATHS = [
   "#/components/schemas/Root",
@@ -50,6 +57,7 @@ export const DOCUMENTS: Readonly<Record<string, unknown>> = {
     deprecated: true,
   },
   "#/components/schemas/C": { type: "string" },
+  "#/components/schemas/E": { type: "string", enum: ["x", "ünïcode"] },
   "#/components/parameters/Id": {
     name: "id",
     in: "path",
@@ -341,6 +349,22 @@ export const contextInput = fc.record({
 
 export type ContextInput = typeof contextInput extends fc.Arbitrary<infer T> ? T : never;
 
+/**
+ * The input of a pinned counterexample (`examples`): the given options on, every other one off,
+ * no callbacks, at the root schema, as fast-check shrinks a failure.
+ */
+export function pinnedInput(flags: Partial<ContextInput["flags"]>): ContextInput {
+  const none = Object.fromEntries(OPTION_KEYS.map((name) => [name, false]));
+  return {
+    flags: { ...none, ...flags } as ContextInput["flags"],
+    callbacks: 0,
+    path: "#/components/schemas/Root",
+    isFromAdditionalProperties: false,
+    hasDiscriminator: false,
+    handledRefs: [],
+  };
+}
+
 export function createContext(input: ContextInput): GlobalContext {
   const callbacks = CALLBACK_SETS[input.callbacks] ?? {};
   return {
@@ -434,10 +458,10 @@ function hasDuplicates(names: readonly string[]): boolean {
 }
 
 /**
- * Whether the input can reach legacy bug 15 or 16 (research/legacy-bugs.md), where the original
- * writes a declaration name or type reference that does not parse, reads as a number literal, or
- * replaces another alias. Enum and root alias names start with the schema name, so only schema
- * names matter: one that starts with a digit (with `--enum`, `--enum-values` or
+ * Whether the input can reach legacy bug 15 or 16 (docs/internal/research/legacy-bugs.md), where
+ * the original writes a declaration name or type reference that does not parse, reads as a number
+ * literal, or replaces another alias. Enum and root alias names start with the schema name, so
+ * only schema names matter: one that starts with a digit (with `--enum`, `--enum-values` or
  * `--root-types-no-schema-prefix`), one with characters that cannot be in an identifier (with
  * `--root-types-keep-casing`), or two with one PascalCase name (without the prefix). We build
  * valid, distinct names, so these inputs differ on purpose; enum-naming.test.ts and

@@ -64,6 +64,15 @@ describe("TypeEvaluator outside FlattenedDeepRequired", () => {
     );
   });
 
+  // A part that declares the key keeps it although it has an index signature too.
+  it("evaluate intersects a declared property of a part with an index signature", () => {
+    const signature = irStringIndexSignature("key", text("custom"));
+    const both = irObject([required("o", text("system")), signature]);
+    const declared = irObject([required("o", irKeyword("string"))]);
+
+    expect(evaluated(at(irIntersection([both, declared]), "o"))).toBe('"system" & string');
+  });
+
   it("evaluate intersects the index signatures of nested intersection parts", () => {
     const signature = irObject([irStringIndexSignature("key", irKeyword("unknown"))]);
     const owner = irIntersection([irIntersection([EMAIL, signature]), NEVER_RECORD]);

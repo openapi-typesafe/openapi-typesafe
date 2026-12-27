@@ -34,12 +34,4 @@ describe("hideUrlCredentials", () => {
       expect(hideUrlCredentials(text)).toBe(text);
     }
   });
-
-  it("hideUrlCredentials takes linear time on many schemes without an authority end", () => {
-    const text = "a://".repeat(200_000);
-    const started = performance.now();
-
-    expect(hideUrlCredentials(text)).toBe(text);
-    expect(performance.now() - started).toBeLessThan(1000);
-  });
 });

@@ -5,6 +5,9 @@
  * client reads behind a getter of a class is then in the key too: two requests that sent
  * different URLs shared one entry when the key read own enumerable members alone.
  */
+
+import { serializeArrayParam, serializeObjectParam } from "openapi-typesafe-fetch";
+import { type FoldedHeaders, foldedHeadersKey, foldHeader } from "./header-fold.js";
 import {
   type Ancestors,
   attempt,
@@ -15,6 +18,11 @@ import {
 } from "./key-read.js";
 import { objectKey, pathRecordKey, sentMembers } from "./param-key.js";
 
+/**
+ * The style OpenAPI gives every header parameter, `simple` and not exploded, in which the client
+ * writes `params.header` values (not percent-encoded).
+ */
+const HEADER_PARAM_STYLE = { style: "simple", explode: false, allowReserved: true } as const;
 /** The `params` record the fetch client sends as headers, through no serializer. */
 const HEADER_RECORD = "header";
 /** The `params` record that fills the path template. */
@@ -38,9 +46,8 @@ export function pathParamNames(template: string): string[] {
  * a class instance, is read by its members, as the fetch client reads it; a record kept as it is
  * held `NaN` as `null` and a bigint, which the hash throws for. A query or path record goes whole
  * to a serializer of the client, so it has the other forms of `objectKey`; a path record also has
- * the value of each template name (`pathRecordKey`). A header record goes to none; its names are
- * folded to lower case, the last value of a name kept, as the client sets them one after the
- * other into `Headers`, which match a name in any letter case.
+ * the value of each template name (`pathRecordKey`). A header record goes to none
+ * (`headerRecordKey`).
  */
 function recordKey(location: string, record: unknown, context: RecordContext): unknown {
   if (typeof record !== "object" || record === null) {
@@ -52,10 +59,51 @@ function recordKey(location: string, record: unknown, context: RecordContext): u
   if (location !== HEADER_RECORD) {
     return definedMembers(objectKey(record, context.ancestors, enumerableNames));
   }
-  const members = Object.entries(sentMembers(record, context.ancestors));
-  return definedMembers(
-    Object.fromEntries(members.map(([name, value]) => [name.toLowerCase(), value])),
-  );
+  return definedMembers(headerRecordKey(record, context.ancestors));
+}
+
+/**
+ * A header record by what it sends, as the fetch client sends it: each value in the `simple`
+ * style, a value that sends nothing (`sendsNoHeader`) skipped, and the names folded in
+ * their order by the rule of plain headers (`foldHeader`), a later value of a name in another
+ * case replacing it. Names were folded with the last value kept also when it sent nothing, so
+ * `{ "X-Tenant": "a", "x-tenant": [] }`, which sends `a`, had the key of `{ "x-tenant": [] }`,
+ * which sends none. A value is keyed by its members (`sentMembers`), which tell its text.
+ */
+function headerRecordKey(record: object, ancestors: Ancestors): Record<string, unknown> {
+  const keys = sentMembers(record, ancestors);
+  const sent: FoldedHeaders = new Map();
+  for (const [name, value] of readMembers(record)) {
+    if (!sendsNoHeader(value)) {
+      foldHeader(sent, name.toLowerCase(), value === null ? null : [keys[name]], false);
+    }
+  }
+  return foldedHeadersKey(sent);
+}
+
+/**
+ * Whether a header parameter value sends no header, as the client writes it: `undefined`, and an
+ * array or an object whose `simple` text is empty (`[]`, `{}`, `[null]`, `[""]`). The text comes
+ * from the client's own serializers, so the key cannot drift from what it sends. A date, which the
+ * client tells by its `toISOString`, sends its ISO text; a value the serializers throw for (a
+ * nested object) fails the request, so it counts as sent.
+ */
+function sendsNoHeader(value: unknown): boolean {
+  if (value === undefined) {
+    return true;
+  }
+  if (typeof value !== "object" || value === null || isDateLike(value)) {
+    return false;
+  }
+  const text = Array.isArray(value)
+    ? attempt(() => serializeArrayParam("", value, HEADER_PARAM_STYLE))
+    : attempt(() => serializeObjectParam("", value as Record<string, unknown>, HEADER_PARAM_STYLE));
+  return text === "";
+}
+
+/** Whether the client sends a value as a date: by its `toISOString`, as it tells one. */
+function isDateLike(value: object): boolean {
+  return typeof attempt(() => (value as Partial<Date>).toISOString) === "function";
 }
 
 /** Where a record of `params` is read: the walk it is in and the names of the path template. */
@@ -69,11 +117,19 @@ interface RecordContext {
  * getter, and the other own enumerable members, which a middleware gets with `params`.
  */
 function paramsRecords(params: object): (readonly [string, unknown])[] {
-  const named = NAMED_RECORDS.map(
+  return paramsRecordNames(params).map(
     (name) => [name, attempt(() => (params as Record<string, unknown>)[name])] as const,
   );
-  const others = readMembers(params).filter(([name]) => !NAMED_RECORDS.includes(name));
-  return [...named, ...others];
+}
+
+/**
+ * The names of the records of `params` as the fetch client reads them: `query`, `path` and
+ * `header` by name, also behind a getter, then the other own enumerable members, which a
+ * middleware gets with `params`. The key and each page of an infinite query read them so.
+ */
+export function paramsRecordNames(params: object): string[] {
+  const others = Object.keys(params).filter((name) => !NAMED_RECORDS.includes(name));
+  return [...NAMED_RECORDS, ...others];
 }
 
 /**

@@ -43,8 +43,8 @@ template literal or key it is written into, and the rest becomes code in the gen
   into spaces; raw type text built from document text is escaped
   (`domain/ir/raw-text-escapes.ts`); identifiers are built from a safe character set and an
   empty result fails with `ENUM_NAME_EMPTY`.
-- Two inherited injections were found and fixed in this review (research/legacy-bugs.md #12 and
-  #13): `--root-types` with a quote in a component name, and `--path-params-as-types` with a
+- Two inherited injections were found and fixed in this review
+  (docs/internal/research/legacy-bugs.md #12 and #13): `--root-types` with a quote in a component name, and `--path-params-as-types` with a
   backslash or `${` in a URL.
 - Tests: `test/security/injection.test.ts` puts generated attack payloads into every text field
   under every option that changes how text is written, and checks that the output parses and that
@@ -139,9 +139,26 @@ token ended up in the job log.
   as written, which may hold a space or a quote (`http://host/my api.yaml?key=…`); free text ends
   a URL at a space, so each place that puts such a name into a message hides its secrets as one
   URL where the message is made: parser and fetch errors, refusals, lint problems, malformed
-  `$ref`s, unsupported keys and every CLI line. Header values from `redocly.yaml` are never
-  printed.
-- Tests: `test/domain/url-secrets.test.ts`, `test/domain/cause-secrets.test.ts`,
+  `$ref`s, unsupported keys and every CLI line. In free text a URL runs to a space, a double
+  quote or an angle bracket (a single quote stays in it, as the URL standard keeps it in the user
+  info and the path: `https://user:pa'ss@host/…`), and every URL start is read, also one that a
+  list or other text joins to the URL before it (`['http://h/a','http://user:token@h2/b']`). The
+  user info is what the URL standard reads where the authority parses, so a path with an `@` and
+  a drive path show as they are; where it does not parse, the user info runs to the last `@`
+  before the query. The query runs to the fragment or the end of the run, so whatever a list
+  joins after a query without a space is hidden with it (ADR-033, amendment of 2026-11-23). A
+  backstop pass that does not read URLs then hides any user info and any query after a URL mark
+  that the scan left shown; it is checked to find nothing in what the scan alone hides, and a
+  property test checks that text without a secret shows as it is. A detail that is one location
+  (`ref`, `source`) is hidden by the one-location rule and then by the walk. A YAML parser's code
+  excerpt, which cuts long lines and may drop a URL's scheme, is hidden by position. Every other
+  text in `details` hides URL secrets by the same walk as the `cause`. Header values from
+  `redocly.yaml` are never printed.
+- Tests: `test/domain/url-secrets.test.ts`, `test/domain/free-text-urls.test.ts`,
+  `test/domain/free-text-urls.property.test.ts`,
+  `test/domain/free-text-urls-unchanged.property.test.ts`,
+  `test/domain/url-secret-backstop.test.ts`, `test/api/location-details-secrets.test.ts`,
+  `test/domain/code-excerpt-secrets.test.ts`, `test/domain/cause-secrets.test.ts`,
   `test/defensive/remote-refs.test.ts`, `test/defensive/remote-name-secrets.test.ts`,
   `test/cli/location-secrets.test.ts`, `test/cli/no-slash-url-secrets.test.ts`,
   `test/cli/location-url.test.ts`,
@@ -199,7 +216,7 @@ A compromised dependency, GitHub Action or npm token publishes a malicious versi
   publishing with provenance and no npm tokens; SBOM; dependency review and update bots;
   Scorecard; branch rulesets.
 - Known: `@redocly/openapi-core` 1.x pulls in dependencies with published advisories
-  (research/backlog.md, item 2); ADR-005 keeps 1.x for 1.0, and its review trigger covers this.
+  (docs/internal/research/backlog.md, item 2); ADR-005 keeps 1.x for 1.0, and its review trigger covers this.
   The latest review (GHSA-g3hv-75wg-m249, minimatch) is in ADR-005, "Reviews".
 - Known, development only: the docs site's `vitepress` 1.6.4 (latest stable) pins `vite` 5, which
   has GHSA-587h-7wmj-h5pm (the dev server's open-in-editor check, Windows only). It does not reach

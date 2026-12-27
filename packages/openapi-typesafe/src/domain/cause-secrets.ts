@@ -1,4 +1,5 @@
-import { redactUrlSecrets } from "./url-secrets.js";
+import { type ExcerptMark, hideExcerptSecrets, isExcerptMark } from "./code-excerpt-secrets.js";
+import { redactUrlSecrets } from "./free-text-urls.js";
 
 /**
  * The `cause` of a typed error is shown wherever the error is: `console.error(error)` and
@@ -6,7 +7,8 @@ import { redactUrlSecrets } from "./url-secrets.js";
  * URL it failed on (fetch refuses `https://user:token@host/…` and quotes it), and may keep it in
  * nested objects too (Redocly's parse error holds `originalError.mark.name` and
  * `source.absoluteRef`), so the chain must hide the same secrets as the message (url-secrets.ts)
- * at every depth.
+ * at every depth. A YAML parser's code excerpt cuts its lines, so it is hidden by where it was
+ * cut (code-excerpt-secrets.ts), in the mark and in the message and stack that repeat it.
  */
 
 /**
@@ -32,6 +34,38 @@ function redactedArray(array: readonly unknown[], walk: Walk): readonly unknown[
   return items.every((item, index) => item === array[index]) ? array : items;
 }
 
+/** The parser mark whose excerpt `value` shows: the value itself, or its `mark`. */
+function excerptMarkOf(value: object): ExcerptMark | undefined {
+  if (isExcerptMark(value)) {
+    return value;
+  }
+  const mark: unknown = Reflect.get(value, "mark");
+  return isExcerptMark(mark) ? mark : undefined;
+}
+
+/** A code excerpt as the parser shows it, and in its hidden form. */
+interface Excerpt {
+  readonly shown: string;
+  readonly hidden: string;
+}
+
+/** The excerpt that `value` shows, if any, hidden once for all its properties. */
+function excerptOf(value: object): Excerpt | undefined {
+  const mark = excerptMarkOf(value);
+  if (mark === undefined || mark.snippet === "") {
+    return undefined;
+  }
+  return { shown: mark.snippet, hidden: hideExcerptSecrets(mark) };
+}
+
+/** The property with the excerpt in it, if any, in its hidden form. */
+function withExcerptHidden(property: unknown, excerpt: Excerpt | undefined): unknown {
+  if (excerpt === undefined || typeof property !== "string") {
+    return property;
+  }
+  return property.replaceAll(excerpt.shown, excerpt.hidden);
+}
+
 /**
  * A copy of `value` with the same prototype, its own properties (`message`, `stack`, `code`,
  * `input`, a nested `cause` or object) with URL secrets hidden, or `value` itself when none of
@@ -40,6 +74,7 @@ function redactedArray(array: readonly unknown[], walk: Walk): readonly unknown[
  */
 function redactedObject(value: object, walk: Walk): object {
   const inner = deeper(walk, value);
+  const excerpt = excerptOf(value);
   // An error is copied as a real error, so `util.inspect` and `util.types.isNativeError` treat
   // the copy as one.
   const copy: object =
@@ -49,7 +84,7 @@ function redactedObject(value: object, walk: Walk): object {
   let isChanged = false;
   for (const key of Reflect.ownKeys(value)) {
     const property: unknown = Reflect.get(value, key);
-    const shown = redactedValue(property, inner);
+    const shown = redactedValue(withExcerptHidden(property, excerpt), inner);
     isChanged ||= shown !== property;
     const enumerable = Object.getOwnPropertyDescriptor(value, key)?.enumerable === true;
     Object.defineProperty(copy, key, {

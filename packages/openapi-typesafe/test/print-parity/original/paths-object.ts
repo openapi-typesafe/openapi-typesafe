@@ -1,6 +1,5 @@
 // The fork-base paths-object transformer, kept as the reference for the parity tests
 // (ENGINEERING_PLAN Phase 5: no behavior changes). Not linted: it is upstream code as it was.
-import { performance } from "node:perf_hooks";
 import ts from "typescript";
 import { addJSDocComment, oapiRef, stringToAST, tsModifiers, tsPropertyIndex } from "./lib/ts.js";
 import { createRef, debug, getEntries } from "./lib/utils.js";
@@ -27,7 +26,8 @@ export default function transformPathsObject(pathsObject: PathsObject, ctx: Glob
       continue;
     }
 
-    const pathT = performance.now();
+    // The fork base timed this step for its debug output; the oracle prints no timing, and the
+    // package's tests read no clock (no-wall-clock.test.ts).
 
     // handle $ref
     if ("$ref" in pathItemObject) {
@@ -104,7 +104,7 @@ export default function transformPathsObject(pathsObject: PathsObject, ctx: Glob
         ),
       );
 
-      debug(`Transformed path "${url}"`, "ts", performance.now() - pathT);
+      debug(`Transformed path "${url}"`, "ts");
     }
   }
 

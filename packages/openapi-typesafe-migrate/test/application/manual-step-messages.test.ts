@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { manualStepMessage } from "../../src/application/manual-step-messages.js";
+import type { UncertainCause } from "../../src/domain/make-line-types.js";
 import type { ManualStep } from "../../src/domain/migration-findings.js";
+
+const UNCERTAIN_CAUSES: readonly UncertainCause[] = [
+  "rejected-line",
+  "computed-line",
+  "recipe-outside-rule",
+  "unknown-prefix",
+  "deep-eval",
+];
 
 const STEPS: readonly ManualStep[] = [
   { kind: "config-unreadable", position: { line: 3, column: 7 } },
@@ -28,7 +37,13 @@ const STEPS: readonly ManualStep[] = [
   },
   { kind: "versioned-command", location: "ci.yml:3" },
   { kind: "old-name-in-command", location: "ci.yml:4", word: "openapi-typescript" },
+  { kind: "ignored-file-names-package", location: ".env:2", word: "openapi-typescript" },
   { kind: "script-not-shell", location: "ci.yml:9", shell: "python" },
+  {
+    kind: "reference-not-read",
+    location: ".gitlab-ci.yml:4",
+    reference: "!reference [.setup, script]",
+  },
   { kind: "flags-in-variable", location: "Makefile:4", variable: "$(FLAGS)", flags: ["-it"] },
   {
     kind: "variable-not-only-generator",
@@ -116,6 +131,14 @@ const STEPS: readonly ManualStep[] = [
       { from: "-it", to: "--immutable" },
     ],
   },
+  ...UNCERTAIN_CAUSES.map(
+    (cause): ManualStep => ({
+      kind: "uncertain-make-text",
+      location: "Makefile:2",
+      cause,
+      renames: [{ from: "openapi-typescript", to: "openapi-typesafe" }],
+    }),
+  ),
   {
     kind: "package-not-declared",
     line: 1,
@@ -127,5 +150,17 @@ const STEPS: readonly ManualStep[] = [
 describe("manualStepMessage", () => {
   it("manualStepMessage describes every kind of manual step", () => {
     expect(STEPS.map(manualStepMessage)).toMatchSnapshot();
+  });
+
+  // An earlier version gave every uncertain make text one reason (a computed rule head, a
+  // recipe prefix or eval) and named no word: a line make rejects got the wrong reason.
+  it("manualStepMessage gives each cause of uncertain make text its own reason, quoted", () => {
+    const messages = STEPS.filter(({ kind }) => kind === "uncertain-make-text").map(
+      manualStepMessage,
+    );
+
+    expect(new Set(messages).size).toBe(UNCERTAIN_CAUSES.length);
+    expect(messages.every((message) => message.includes('"openapi-typescript"'))).toBe(true);
+    expect(messages[0]).toContain("missing separator");
   });
 });

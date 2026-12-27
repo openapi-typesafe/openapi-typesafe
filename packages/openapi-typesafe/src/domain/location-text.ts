@@ -1,3 +1,5 @@
+import { AUTHORITY_START } from "./url-syntax.js";
+
 /**
  * How a location the user writes, as a CLI argument, an option string or a schema given as text
  * (a string, a buffer, a stream, stdin), is read. One rule serves them all, so the same text is
@@ -5,15 +7,18 @@
  */
 
 /**
- * A scheme of two or more characters (`https:`, `file:`). One letter is a Windows drive (`C:`), so
- * `C:\\specs\\api.yaml` stays a path.
+ * A scheme (`https:`, `file:`, `c:`). A scheme of one letter is no read scheme, so it marks a URL
+ * only before `//` (`c://h/x`); before one slash or backslash it is a Windows drive (`C:\specs`,
+ * `C:/specs`), and so it is before an escaped backslash (`C:\\specs` in JSON), and such a
+ * location stays a path.
  */
-const URL_SCHEME = /^[a-z][a-z\d+.-]+:/i;
+const URL_SCHEME = /^[a-z][a-z\d+.-]*:/i;
+
+/** The length of a one-letter scheme with its colon (`c:`). */
+const ONE_LETTER_SCHEME_LENGTH = 2;
 
 /** The schemes the generator reads, which mark a URL also without `//` (`file:api.yaml`). */
-const READ_SCHEMES: ReadonlySet<string> = new Set(["file:", "http:", "https:"]);
-
-const AUTHORITY_START = "//";
+export const READ_SCHEMES: ReadonlySet<string> = new Set(["file:", "http:", "https:"]);
 
 /**
  * Whether the location is written as a URL, not as a file path: a scheme the generator reads, or
@@ -30,12 +35,46 @@ export function hasUrlScheme(location: string): boolean {
   );
 }
 
+/** Whether a scheme (`urlSchemeOf`) is one letter, which may be meant as a Windows drive. */
+export function isOneLetterScheme(scheme: string): boolean {
+  return scheme.length === ONE_LETTER_SCHEME_LENGTH;
+}
+
+/** The scheme of a location written as a URL (`hasUrlScheme`), as written (`S3:`). */
+export function writtenSchemeOf(location: string): string | undefined {
+  return hasUrlScheme(location) ? URL_SCHEME.exec(location)?.[0] : undefined;
+}
+
 /**
  * The scheme of a location written as a URL (`hasUrlScheme`), in lowercase (`s3:`); undefined
  * for a file path. A `$ref` is read by the same rule, so `s3://bucket/a.yaml` is a URL there too.
  */
 export function urlSchemeOf(location: string): string | undefined {
-  return hasUrlScheme(location) ? URL_SCHEME.exec(location)?.[0].toLowerCase() : undefined;
+  return writtenSchemeOf(location)?.toLowerCase();
+}
+
+/**
+ * A one-letter scheme before `//` (`C://specs/a.yaml`) is read as a URL, but it is most likely a
+ * Windows path with a doubled slash, so every refusal of such a location says how to write one.
+ */
+const DRIVE_HINT =
+  "A Windows path has one slash after its drive: C:/specs/a.yaml or file:///C:/specs/a.yaml";
+
+const SENTENCE_END = ".";
+
+/**
+ * `message`, with the drive hint when `location` (as written, or a `URL`) has a one-letter
+ * scheme. A message that ends a sentence ends the hint with one too.
+ */
+export function withDriveHint(message: string, location: unknown): string {
+  const scheme = location instanceof URL ? location.protocol : undefined;
+  const written = typeof location === "string" ? urlSchemeOf(location) : scheme;
+  if (!isOneLetterScheme(written ?? "")) {
+    return message;
+  }
+  return message.endsWith(SENTENCE_END)
+    ? `${message} ${DRIVE_HINT}${SENTENCE_END}`
+    : `${message}${SENTENCE_END} ${DRIVE_HINT}`;
 }
 
 /**

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { migrateCommand, migrateCommandLines } from "../../src/domain/command-migration.js";
 import { wholeWordExpansion, wordExpansions } from "../../src/domain/parameter-expansions.js";
-import { shellCommands } from "../../src/domain/shell-words.js";
+import { migrateCommand, migrateCommandLines } from "../../src/domain/script-migration.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
 /** Shell text with `$`, kept out of template literals so the linter sees no placeholder. */
@@ -34,6 +33,15 @@ describe("wordExpansions", () => {
   it("wordExpansions reads nothing of an expansion without its closing brace", () => {
     expect(wordExpansions(dollar("@{A:-x"))).toEqual([]);
   });
+
+  it("wordExpansions reads a CI expression in the word whole, and an expansion in a substitution", () => {
+    const found = wordExpansions(dollar("@{A-@{{ inputs.gen }}} $(echo @{B:=y}) '@{C:=z}'"));
+
+    expect(found.map(({ name, text }) => [name, text])).toEqual([
+      ["A", dollar("@{{ inputs.gen }}")],
+      ["B", "y"],
+    ]);
+  });
 });
 
 describe("wholeWordExpansion", () => {
@@ -50,26 +58,16 @@ describe("wholeWordExpansion", () => {
   });
 });
 
-describe("shellCommands and parameter expansions", () => {
-  it("shellCommands reads the word of an expansion as a command line where it is written", () => {
-    const commands = shellCommands(dollar("echo @{GEN:-npx openapi-typescript}"));
-
-    expect(commands.map((command) => command.map(({ value }) => value))).toEqual([
-      ["echo", dollar("@{GEN:-npx openapi-typescript}")],
-      ["npx", "openapi-typescript"],
-    ]);
-    expect(commands[1]?.[1]).toMatchObject({ start: 16, end: 34 });
-  });
-});
-
 describe("migrateCommandLines and parameter expansions", () => {
-  it("migrateCommandLines renames the package in the word of an expansion after a launcher", () => {
+  // Round 27, one group rule: a default renamed while the flags after it are kept would give the
+  // new generator an old flag, so the default keeps its name with them.
+  it("migrateCommandLines keeps the default of an expansion after a launcher with old flags", () => {
     const migrated = migrateCommand(dollar("npx @{GEN:-openapi-typescript} a.yaml -it"), "s");
 
-    expect(migrated.text).toBe(dollar("npx @{GEN:-openapi-typesafe} a.yaml -it"));
-    expect(migrated.manualSteps).toEqual([
+    expect(migrated.text).toBe(dollar("npx @{GEN:-openapi-typescript} a.yaml -it"));
+    expect(migrated.manualSteps).toContainEqual(
       expect.objectContaining({ kind: "variable-not-only-generator", flags: ["-it"] }),
-    ]);
+    );
   });
 
   it("migrateCommandLines leaves an expansion in single quotes", () => {
@@ -97,7 +95,7 @@ describe("migrateCommandLines and parameter expansions", () => {
     expect(migrated.manualSteps).toEqual([]);
   });
 
-  it("migrateCommandLines reports the flags of a default whose variable comes from outside", () => {
+  it("migrateCommandLines keeps a default whose variable comes from outside with its flags", () => {
     const text = lines(
       dollar('OAT="@{OAT:-npx openapi-typescript}"'),
       dollar("@OAT a.yaml -it"),
@@ -107,19 +105,12 @@ describe("migrateCommandLines and parameter expansions", () => {
 
     const migrated = migrateCommandLines(text, "gen.sh");
 
-    expect(migrated.text).toBe(
-      lines(
-        dollar('OAT="@{OAT:-npx openapi-typesafe}"'),
-        dollar("@OAT a.yaml -it"),
-        dollar("@{GEN:-openapi-typesafe} b.yaml -it"),
-        dollar("@{GEN:+openapi-typesafe} c.yaml -it"),
-      ),
-    );
-    expect(migrated.manualSteps).toEqual(
-      ["gen.sh:2", "gen.sh:3", "gen.sh:4"].map((location) =>
+    expect(migrated.text).toBe(text);
+    for (const location of ["gen.sh:2", "gen.sh:3", "gen.sh:4"]) {
+      expect(migrated.manualSteps).toContainEqual(
         expect.objectContaining({ kind: "variable-not-only-generator", location }),
-      ),
-    );
+      );
+    }
   });
 
   it("migrateCommandLines reports an alternative, which is empty when its variable is unset", () => {
@@ -129,24 +120,27 @@ describe("migrateCommandLines and parameter expansions", () => {
       dollar("@{GEN:+openapi-typescript} b.yaml -it"),
     );
 
-    expect(migrateCommandLines(text, "gen.sh").manualSteps).toEqual(
-      ["gen.sh:2", "gen.sh:3"].map((location) =>
+    const migrated = migrateCommandLines(text, "gen.sh");
+
+    // An alternative is no value of GEN, so GEN itself is renamed; each alternative keeps its
+    // name with the flags after it.
+    expect(migrated.text).toBe(text.replace("GEN=openapi-typescript", "GEN=openapi-typesafe"));
+    for (const location of ["gen.sh:2", "gen.sh:3"]) {
+      expect(migrated.manualSteps).toContainEqual(
         expect.objectContaining({ kind: "variable-not-only-generator", location }),
-      ),
-    );
+      );
+    }
   });
 
-  it("migrateCommandLines reads a variable that an assigning expansion sets", () => {
+  it("migrateCommandLines keeps a value that an assigning expansion sets for its reader", () => {
     const text = lines(dollar(': "@{OAT:=npx openapi-typescript}"'), dollar("@OAT a.yaml -it"));
 
     const migrated = migrateCommandLines(text, "gen.sh");
 
-    expect(migrated.text).toBe(
-      lines(dollar(': "@{OAT:=npx openapi-typesafe}"'), dollar("@OAT a.yaml -it")),
-    );
-    expect(migrated.manualSteps).toEqual([
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toContainEqual(
       expect.objectContaining({ kind: "variable-not-only-generator", location: "gen.sh:2" }),
-    ]);
+    );
   });
 
   it("migrateCommandLines reads a default that refers to a variable set to the generator", () => {
@@ -156,8 +150,21 @@ describe("migrateCommandLines and parameter expansions", () => {
       dollar("@OAT a.yaml -it"),
     );
 
+    // OTHER may hold another program, so $OAT keeps -it, and GEN keeps the old name.
     expect(migrateCommandLines(text, "gen.sh").manualSteps).toEqual([
-      expect.objectContaining({ kind: "variable-not-only-generator", location: "gen.sh:3" }),
+      {
+        kind: "old-name-in-command",
+        location: "gen.sh:1",
+        word: "openapi-typescript",
+        calledWith: { location: "gen.sh:3", flags: ["-it"] },
+      },
+      {
+        kind: "variable-not-only-generator",
+        location: "gen.sh:3",
+        variable: "$OAT",
+        flags: ["-it"],
+        keptAt: "gen.sh:1",
+      },
     ]);
   });
 });

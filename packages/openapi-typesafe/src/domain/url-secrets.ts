@@ -1,4 +1,15 @@
-import { hasUrlScheme, urlSchemeOf } from "./location-text.js";
+import { hasUrlScheme, isOneLetterScheme, urlSchemeOf } from "./location-text.js";
+import {
+  AUTHORITY_END,
+  AUTHORITY_START,
+  FRAGMENT_START,
+  HIDDEN,
+  QUERY_OR_FRAGMENT,
+  QUERY_START,
+  SPECIAL_AUTHORITY_END,
+  SPECIAL_SCHEMES,
+  USER_INFO_END,
+} from "./url-syntax.js";
 
 /**
  * URLs can reach a message: the CLI input, a `$ref`, a redirect. Messages end up in CI job logs, so
@@ -10,48 +21,20 @@ import { hasUrlScheme, urlSchemeOf } from "./location-text.js";
  *
  * A URL is found by the rule the loader reads every location with (`hasUrlScheme`), not by a
  * search for `://`: the loader fetches `http:host/api.yaml` and `http:\\host\api.yaml` too, and
- * the first `://` of such a URL may be in its query (`http:host/x?key=…&next=http://h`).
+ * the first `://` of such a URL may be in its query (`http:host/x?key=…&next=http://h`). This
+ * module hides the secrets of one location; free-text-urls.ts finds the URLs in free text.
  */
 
-/**
- * Where a URL may start in a message: a scheme at the start of a run of scheme characters, so a
- * scheme is never read from the middle of a word, or a `://` that no scheme of two or more
- * characters starts (`1http://h`, `a://h`), which a message may still put before a URL.
- */
-const URL_START = /(?<![a-z\d+.-])[a-z][a-z\d+.-]+:|:\/\//gi;
-
-/**
- * The rest of a URL in a message, from its start to the first space, quote or angle bracket: a
- * serialized URL percent-encodes these, and messages put them around a URL. It ends before
- * punctuation that closes a sentence or a parenthesis (`… x.yaml?key=1: 404`, `(… ?key=1)`), which
- * the message puts after the URL; a hidden query would hide it too.
- */
-const URL_RUN = /[^\s"'<>]*/y;
-const SENTENCE_END: ReadonlySet<string> = new Set([".", ",", ":", ";", "!", "?", ")"]);
-
-const SCHEME_END = ":";
-const AUTHORITY_START = "//";
-const BARE_AUTHORITY_START = `${SCHEME_END}${AUTHORITY_START}`;
-
-/** Schemes whose authority the URL standard reads after any run of `/` and `\` (`http:\\h`). */
-const SPECIAL_SCHEMES: ReadonlySet<string> = new Set([
-  "file:",
-  "ftp:",
-  "http:",
-  "https:",
-  "ws:",
-  "wss:",
-]);
 const LEADING_SLASHES = /^[/\\]*/;
 
-/** Where the URL standard ends the authority of a URL that parses, by the kind of its scheme. */
-const SPECIAL_AUTHORITY_END = /[/\\?#]/;
-const AUTHORITY_END = /[/?#]/;
-const QUERY_OR_FRAGMENT = /[?#]/;
-const QUERY_START = "?";
-const FRAGMENT_START = "#";
-const USER_INFO_END = "@";
-const HIDDEN = "***";
+/**
+ * Whether the URL has a scheme of one letter (`c://tok@h/x`). Free text reads it as a bare `:/`
+ * whose authority does not parse, so this rule reads it the same way: its authority starts after
+ * all the slashes and its user info runs to the last `@` before the query.
+ */
+function isOneLetterUrl(url: string): boolean {
+  return isOneLetterScheme(urlSchemeOf(url) ?? "");
+}
 
 /** A URL as written, split where its authority starts: `http:\\` and `h\x.yaml?key=…`. */
 interface WrittenUrl {
@@ -66,7 +49,9 @@ function splitAtAuthority(url: string): WrittenUrl {
   const isSpecial = SPECIAL_SCHEMES.has(scheme);
   const afterScheme = url.slice(scheme.length);
   const otherSlashes = afterScheme.startsWith(AUTHORITY_START) ? AUTHORITY_START : "";
-  const slashes = isSpecial ? (LEADING_SLASHES.exec(afterScheme)?.[0] ?? "") : otherSlashes;
+  // A bare `:/` in free text reads its authority after all the slashes, as a special scheme does.
+  const allSlashes = LEADING_SLASHES.exec(afterScheme)?.[0] ?? "";
+  const slashes = isSpecial || isOneLetterUrl(url) ? allSlashes : otherSlashes;
   const headLength = scheme.length + slashes.length;
   return { head: url.slice(0, headLength), rest: url.slice(headLength), isSpecial };
 }
@@ -109,58 +94,8 @@ function redactWrittenUrl(url: string, parsed: URL | null): string {
 
 /** One URL as written, read as the URL parser reads it when it parses, else as unparsed text. */
 function redactUrlText(url: string): string {
-  return redactWrittenUrl(url, URL.parse(url));
-}
-
-/** Whether a URL starts at `index` of the text: a scheme by the loader's rule, or a `://`. */
-function isUrlStart(text: string, start: string, index: number): boolean {
-  if (start === BARE_AUTHORITY_START) {
-    return true;
-  }
-  // The scheme and the two characters after it are all that the rule reads; a longer slice for
-  // each candidate would make the scan quadratic.
-  return hasUrlScheme(text.slice(index, index + start.length + AUTHORITY_START.length));
-}
-
-/**
- * Where the URL that starts at `start` of a message ends: after its run of URL characters, less the
- * sentence punctuation at the end of that run. Read in two linear steps, not by one pattern that
- * ends the run on a character class, which would backtrack over a long run of punctuation.
- */
-function urlEnd(text: string, start: number): number {
-  URL_RUN.lastIndex = start;
-  URL_RUN.exec(text);
-  let end = URL_RUN.lastIndex;
-  // A URL starts with a scheme letter or the `/` after a bare `:`, so the loop stops at its start.
-  while (SENTENCE_END.has(text.charAt(end - 1))) {
-    end--;
-  }
-  return end;
-}
-
-/** The URL that starts at `index` of a message, with its secrets hidden, and where it ends. */
-function redactUrlAt(text: string, index: number, start: string): { shown: string; end: number } {
-  // A bare `://` keeps its colon outside the URL, so the rest reads as an authority after `//`.
-  const urlStart = start === BARE_AUTHORITY_START ? index + SCHEME_END.length : index;
-  const end = urlEnd(text, urlStart);
-  const url = redactUrlText(text.slice(urlStart, end));
-  return { shown: `${text.slice(index, urlStart)}${url}`, end };
-}
-
-/** The text with the user info and the query of every URL in it replaced by `***`. */
-export function redactUrlSecrets(text: string): string {
-  let shown = "";
-  let shownUpTo = 0;
-  for (const match of text.matchAll(URL_START)) {
-    // A candidate inside a URL already shown is part of that URL (`?next=http://h`).
-    if (match.index < shownUpTo || !isUrlStart(text, match[0], match.index)) {
-      continue;
-    }
-    const url = redactUrlAt(text, match.index, match[0]);
-    shown += `${text.slice(shownUpTo, match.index)}${url.shown}`;
-    shownUpTo = url.end;
-  }
-  return `${shown}${text.slice(shownUpTo)}`;
+  const parsed = isOneLetterUrl(url) ? null : URL.parse(url);
+  return redactWrittenUrl(url, parsed);
 }
 
 /**
@@ -168,7 +103,8 @@ export function redactUrlSecrets(text: string): string {
  * hidden. Unlike `redactUrlSecrets` it hides the query also after a space or a quote, which end a
  * URL in a message but which Redocly keeps in a `$ref` URL as written
  * (`http://host/my pet.yaml?key=…`). A location is a URL by the rule the loader reads it with
- * (`hasUrlScheme`), so `http:host/x?key=…` is one; any other text is a path and stays as it is.
+ * (`hasUrlScheme`), so `http:host/x?key=…` and `c://h/x?key=…` are; any other text is a path and
+ * stays as it is.
  */
 export function redactLocationSecrets(location: string): string {
   return hasUrlScheme(location) ? redactUrlText(location) : location;

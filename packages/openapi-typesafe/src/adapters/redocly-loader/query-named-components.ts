@@ -123,16 +123,40 @@ export interface ComponentRenaming {
   readonly isResolvedCollision: (message: string) => boolean;
 }
 
-/** The warning Redocly 1.34 gives when it adds a serial to a component name. */
-const COLLISION_RE =
-  /^Two schemas are referenced with the same name but different content\. Renamed (.+) to (.+)\.$/;
+/**
+ * The warning Redocly 1.34 gives when it adds a serial to a component name: the prefix, the old
+ * name, the separator, the new name and the end. It is read by its parts, not by one pattern:
+ * `Renamed (.+) to (.+)\.` tries each ` to ` of a long message against the rest, which takes the
+ * square of its length.
+ */
+const COLLISION_PREFIX =
+  "Two schemas are referenced with the same name but different content. Renamed ";
+const COLLISION_SEPARATOR = " to ";
+const COLLISION_END = ".";
+/** A line break, which the message is never split over. */
+const LINE_BREAK_RE = /[\n\r\u2028\u2029]/;
 const SERIAL_RE = /^-\d+$/;
 
+/** The old and the new name of a collision warning, split at its last ` to ` before a name. */
+function collisionNames(message: string): readonly [string, string] | null {
+  if (!message.startsWith(COLLISION_PREFIX) || !message.endsWith(COLLISION_END)) {
+    return null;
+  }
+  const names = message.slice(COLLISION_PREFIX.length, message.length - COLLISION_END.length);
+  const lastStart = names.length - COLLISION_SEPARATOR.length - 1;
+  const separator = lastStart < 0 ? -1 : names.lastIndexOf(COLLISION_SEPARATOR, lastStart);
+  if (separator < 1 || LINE_BREAK_RE.test(names)) {
+    return null;
+  }
+  return [names.slice(0, separator), names.slice(separator + COLLISION_SEPARATOR.length)];
+}
+
 function resolvesCollision(message: string, renames: Renames): boolean {
-  const [, first, second] = COLLISION_RE.exec(message) ?? [];
-  if (first === undefined || second === undefined) {
+  const names = collisionNames(message);
+  if (names === null) {
     return false;
   }
+  const [first, second] = names;
   const renamed = new Map([...renames.values()].flatMap((group) => [...group]));
   const [newFirst, newSecond] = [renamed.get(first) ?? first, renamed.get(second) ?? second];
   return !(newSecond.startsWith(newFirst) && SERIAL_RE.test(newSecond.slice(newFirst.length)));

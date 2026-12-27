@@ -480,8 +480,8 @@ function dropFormContentType(headers, isClientBuilt) {
 
 // Fetch API objects are recognized by the members the client uses, not by `instanceof`: that is
 // bound to one realm's class, and a Request from the `undici` package, another realm (an iframe,
-// an Electron host) or a custom `Request` option is not an instance of it (upstream #1847). The
-// same rule as for headers in `defaultBodySerializer` (upstream #2637).
+// an Electron host) or a custom `Request` option is not an instance of it (upstream #1847).
+// Header options are not read by this check: they are read by what they are (`mergeHeaders`).
 
 function isHeaders(value) {
   return typeof value?.get === "function";
@@ -1138,11 +1138,10 @@ export function defaultBodySerializer(body, headers) {
   if (isRawBody(body)) {
     return body;
   }
-  // Headers with a `get` are read directly: headers from another realm (iframe, `node:vm`) may have
-  // nothing else (upstream #2637). A record or a list of pairs is read through `Headers`, which
+  // Every form is read by the rule of `mergeHeaders`, also `Headers` of another realm (iframe,
+  // `node:vm`), whose class this realm does not know (upstream #2637); the merged `Headers`
   // matches the name in any letter case.
-  const contentType =
-    headers && (isHeaders(headers) ? headers : mergeHeaders(headers)).get(CONTENT_TYPE);
+  const contentType = headers && mergeHeaders(headers).get(CONTENT_TYPE);
   if (FORM_MEDIA_TYPE_RE.test(contentType)) {
     return formBody(body);
   }
@@ -1185,14 +1184,14 @@ export function createFinalURL(pathname, options) {
 /** A header pair holds a name and a value, no more and no fewer, as `Headers` requires. */
 const HEADER_PAIR_LENGTH = 2;
 
-/** Whether headers are a list of `[name, value]` pairs: an iterable without a `get` method. */
+/**
+ * Whether headers are read as `[name, value]` pairs: any iterable object, as the types take it. A
+ * `Headers` of any realm iterates the pairs it holds, so it is read the same way. An object with a
+ * `get` method was read as `Headers` before: a `URLSearchParams` that repeats a name kept only its
+ * last value, and an iterable class without `entries()` threw.
+ */
 function isHeaderPairs(headers) {
-  return (
-    typeof headers === "object" &&
-    headers !== null &&
-    !isHeaders(headers) &&
-    Symbol.iterator in headers
-  );
+  return typeof headers === "object" && headers !== null && Symbol.iterator in headers;
 }
 
 /** Whether a value is a one-shot iterable: an iterator, such as `map.entries()` or a generator. */
@@ -1242,9 +1241,12 @@ function readClientHeaders(headers) {
 }
 
 /**
- * Merge headers a and b, with b taking priority. Every form is read by one rule: `null` removes a
- * header, `undefined` sends nothing, an array appends its items, and any other value sets it. A
- * list of pairs (`[["x-t", "1"]]`) appends a name it repeats, as `Headers` joins it with `, `.
+ * Merge headers a and b, with b taking priority. Every form is read by one rule: the first value
+ * of a name in a later set of headers replaces the value of the earlier ones, whatever its form;
+ * `null` removes the header, `undefined` and `[]` send nothing and keep the earlier value, an
+ * array appends its items, and any other value sets it. Inside one set, an array appends to the
+ * name's earlier value and a list of pairs (`[["x-t", "1"]]`) appends a name it repeats, as
+ * `Headers` joins it with `, `; a record's later value that is not an array replaces it.
  * @type {import("./index.js").mergeHeaders}
  */
 export function mergeHeaders(...allHeaders) {
@@ -1252,11 +1254,7 @@ export function mergeHeaders(...allHeaders) {
   for (const h of allHeaders) {
     if (typeof h === "object" && h !== null) {
       const isPairs = isHeaderPairs(h);
-      const entries = isHeaders(h)
-        ? h.entries()
-        : isPairs
-          ? Array.from(h, headerPair)
-          : Object.entries(h);
+      const entries = isPairs ? Array.from(h, headerPair) : Object.entries(h);
       mergeEntries(finalHeaders, entries, isPairs);
     }
   }
@@ -1264,30 +1262,47 @@ export function mergeHeaders(...allHeaders) {
 }
 
 /**
- * Merge the entries of one set of headers into `finalHeaders` by the rule of `mergeHeaders`. With
- * `joinsRepeats`, a name given again in these entries appends its value to theirs.
+ * Merge the entries of one set of headers into `finalHeaders` by the rule of `mergeHeaders`. The
+ * first value of a name in these entries that gives a value (see `sendsNothing`) removes what
+ * the earlier sets gave it, also an array: appended to the client's value, a request's
+ * `Accept: ["text/csv"]` sent `application/json, text/csv`, while the request's value wins. With
+ * `joinsRepeats`, a name given again in these entries appends its value to theirs; else a later
+ * value that is not an array replaces it.
  */
 function mergeEntries(finalHeaders, entries, joinsRepeats) {
   const given = new Set();
   for (const [k, v] of entries) {
-    if (v === undefined) {
+    if (sendsNothing(v)) {
       continue;
     }
     const name = String(k).toLowerCase();
-    const isRepeat = joinsRepeats && given.has(name);
+    const isFirst = !given.has(name);
     given.add(name);
-    if (v === null) {
+    if (v === null || isFirst || (!joinsRepeats && !Array.isArray(v))) {
       finalHeaders.delete(k);
-    } else if (Array.isArray(v)) {
-      for (const v2 of v) {
-        finalHeaders.append(k, v2);
-      }
-    } else if (isRepeat) {
-      finalHeaders.append(k, v);
-    } else {
-      finalHeaders.set(k, v);
+    }
+    for (const item of headerItems(v)) {
+      finalHeaders.append(k, item);
     }
   }
+}
+
+/**
+ * Whether a header value gives no value, so the lower levels' value stays: `undefined` and an
+ * empty array, an empty list as RFC 6570 reads it, which is how `params.header` and the query
+ * already skip one. Only `null` removes a header: a list that may be empty must not wipe a
+ * client's default.
+ */
+function sendsNothing(value) {
+  return value === undefined || (Array.isArray(value) && value.length === 0);
+}
+
+/** The values a header value appends: none for `null`, the items of an array, else itself. */
+function headerItems(value) {
+  if (value === null) {
+    return [];
+  }
+  return Array.isArray(value) ? value : [value];
 }
 
 /**

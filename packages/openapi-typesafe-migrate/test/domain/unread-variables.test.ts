@@ -1,9 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
-import { migrateCommandLines } from "../../src/domain/command-migration.js";
 import { documentStrings } from "../../src/domain/config-documents.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
-import { shellCommands } from "../../src/domain/shell-words.js";
+import { migrateCommandLines } from "../../src/domain/script-migration.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
@@ -25,27 +24,6 @@ function migrateYaml(text: string) {
 /** The variable and location of each step that says the flags after a variable were kept. */
 const keptFlagSteps = (steps: readonly { kind: string }[]) =>
   steps.filter((step) => step.kind === "variable-not-only-generator");
-
-describe("shellCommands and bash arrays", () => {
-  const valuesOf = (text: string) =>
-    shellCommands(text).map((command) => command.map(({ value }) => value));
-
-  it("shellCommands reads an array assignment as one word and its items as a command line", () => {
-    expect(valuesOf("GEN=(npx \\) (c)) x; y")).toEqual([
-      ["GEN=(npx \\) (c))", "x"],
-      ["npx", ")"],
-      ["c"],
-      ["y"],
-    ]);
-    expect(valuesOf("A+=(x) z")).toEqual([["A+=(x)", "z"], ["x"]]);
-  });
-
-  it("shellCommands reads an unclosed array or a parenthesis after a word as before", () => {
-    expect(valuesOf("GEN=(npx a")).toEqual([["GEN="], ["npx", "a"]]);
-    expect(valuesOf("GEN= (a)")).toEqual([["GEN="], ["a"]]);
-    expect(valuesOf("echo=x(a)")).toEqual([["echo=x"], ["x"], ["a"]]);
-  });
-});
 
 describe("unread variables", () => {
   it("migrateCommandLines reports the old flags after a variable that the text does not set", () => {
@@ -82,7 +60,8 @@ describe("unread variables", () => {
     expect(keptFlagSteps(migrateCommandLines(text, "gen.sh").manualSteps)).toEqual([]);
   });
 
-  it("migrateMakefile reports the old flags after a recipe shell variable and an unset make variable", () => {
+  // A recipe is a shell script (ADR-048 step 4): the line sets GEN and runs it, as in gen.sh.
+  it("migrateMakefile renames the flags after a recipe shell variable, not an unset make one", () => {
     const text = lines(
       "gen:",
       dollar('\tGEN="npx openapi-typescript"; @@GEN a.yaml -it'),
@@ -91,13 +70,10 @@ describe("unread variables", () => {
 
     const migrated = migrateMakefile(text, "Makefile");
 
-    expect(migrated.text).toContain(dollar('GEN="npx openapi-typesafe"; @@GEN a.yaml -it'));
-    expect(keptFlagSteps(migrated.manualSteps)).toEqual(
-      [
-        { location: "Makefile:2", variable: dollar("@@GEN") },
-        { location: "Makefile:3", variable: dollar("@(OAT)") },
-      ].map((step) => expect.objectContaining(step)),
-    );
+    expect(migrated.text).toContain(dollar('GEN="npx openapi-typesafe"; @@GEN a.yaml --immutable'));
+    expect(keptFlagSteps(migrated.manualSteps)).toEqual([
+      expect.objectContaining({ location: "Makefile:3", variable: dollar("@(OAT)") }),
+    ]);
   });
 
   it("migrateYamlCommands reports the old flags after a variable set by another item or step", () => {

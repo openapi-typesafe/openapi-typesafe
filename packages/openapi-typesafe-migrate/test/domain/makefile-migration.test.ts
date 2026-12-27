@@ -33,13 +33,20 @@ describe("migrateMakefile", () => {
 
     const migrated = migrateMakefile(text, "Makefile");
 
-    expect(migrated.text).toBe(text.replace("G := openapi-typescript", "G := openapi-typesafe"));
+    expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([
+      {
+        kind: "old-name-in-command",
+        location: "Makefile:1",
+        word: "openapi-typescript",
+        calledWith: { location: "Makefile:8", flags: ["-it"] },
+      },
       {
         kind: "variable-not-only-generator",
         location: "Makefile:8",
         variable: g,
         flags: ["-it"],
+        keptAt: "Makefile:1",
       },
     ]);
   });
@@ -55,7 +62,7 @@ describe("migrateMakefile", () => {
     );
   });
 
-  it("migrateMakefile migrates a variable that holds the generator, and its uses", () => {
+  it("migrateMakefile migrates a variable that holds the generator, and keeps a held one", () => {
     const oat = reference("(", "OAT", ")");
     const gen = reference("{", "GEN", "}");
     const docker = reference("(", "DOCKER", ")");
@@ -77,8 +84,9 @@ describe("migrateMakefile", () => {
     expect(migrated.text).toBe(
       lines(
         "OAT := openapi-typesafe",
-        "export GEN ?= npx openapi-typesafe \\",
-        "  --redocly r.yaml",
+        // ${GEN} keeps -it, which the renamed value would get: the value keeps its old words.
+        "export GEN ?= npx openapi-typescript \\",
+        "  --redoc r.yaml",
         "DOCKER = docker",
         "gen:",
         `\t${oat} a.yaml --immutable`,
@@ -91,7 +99,7 @@ describe("migrateMakefile", () => {
     const locations = migrated.changes.map((change) =>
       "location" in change ? change.location : "",
     );
-    expect(locations).toEqual([1, 2, 3, 6, 10, 10].map((line) => `Makefile:${line}`));
+    expect(locations).toEqual([1, 6, 10, 10].map((line) => `Makefile:${line}`));
   });
 
   it("migrateMakefile follows variables set to the generator variable and target variables", () => {
@@ -117,7 +125,8 @@ describe("migrateMakefile", () => {
     );
   });
 
-  it("migrateMakefile reports a variable of old flags that the generator gets", () => {
+  // Atomic renames: the variable's flags block the rename, so the name is kept too.
+  it("migrateMakefile keeps the name before a variable of old flags", () => {
     const [flags, spec] = ["FLAGS", "SPEC"].map((name) => reference("(", name, ")"));
     const text = lines(
       "FLAGS := -it --redoc r.yaml",
@@ -129,23 +138,26 @@ describe("migrateMakefile", () => {
 
     const migrated = migrateMakefile(text, "Makefile");
 
-    expect(migrated.text).toBe(text.replace("\topenapi-typescript", "\topenapi-typesafe"));
+    expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([
       {
-        kind: "flags-in-variable",
+        kind: "old-name-in-command",
         location: "Makefile:4",
-        variable: flags,
-        flags: ["-it", "--redoc"],
+        word: "openapi-typescript",
+        keptFlags: ["-it", "--redoc"],
+        blockedBy: flags,
       },
     ]);
   });
 
-  it("migrateMakefile leaves an unclosed expansion to the shell, which reads a subshell", () => {
+  // GNU make 4.4.1 stops on the file: "unterminated variable reference" (ADR-048 step 4).
+  it("migrateMakefile reports a recipe with an unclosed expansion, which make stops on", () => {
     const text = "gen:\n\topenapi-typescript a.yaml -it $(X -it\n";
 
-    expect(migrateMakefile(text, "Makefile").text).toBe(
-      "gen:\n\topenapi-typesafe a.yaml --immutable $(X -it\n",
-    );
+    const migrated = migrateMakefile(text, "Makefile");
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps.length).toBeGreaterThan(0);
   });
 });
 
@@ -172,9 +184,70 @@ describe("migrateMakefile and computed programs", () => {
       {
         kind: "variable-not-only-generator",
         location: "Makefile:2",
-        variable: `@${program}`,
+        variable: program,
         flags: ["-it"],
       },
     ]);
+  });
+});
+
+// Crafted files nest thousands deep; each read stays on a small stack, with no depth bound.
+describe("migrateMakefile and deep input", () => {
+  // The recursive readers overflowed the stack at 2000 levels; the work is linear.
+  const DEPTH = 2000;
+
+  // Review of the simplification, round 15: calls past a depth bound were not read but reported.
+  it.each([
+    ["one inside the other", "(if a,", ")"],
+    // The word is a plain path: any other free word after the spec refuses (the argv rule).
+    ["each before a word", "(if a,", " x.ts)"],
+    ["as strips", "(strip ", ")"],
+  ])("migrateMakefile renames a generator in calls nested %s at any depth", (_, call, close) => {
+    const open = ["$", call].join("");
+    const nest = (name: string) => `${open.repeat(DEPTH)}npx ${name} a.yaml${close.repeat(DEPTH)}`;
+
+    const migrated = migrateMakefile(lines(`X := ${nest("openapi-typescript")}`), "Makefile");
+
+    expect(migrated.text).toBe(lines(`X := ${nest("openapi-typesafe")}`));
+    expect(migrated.manualSteps).toEqual([]);
+  });
+
+  it("migrateMakefile names the flags of a program in calls nested at any depth", () => {
+    const open = ["$", "(if x,"].join("");
+    const nest = (name: string) => `${open.repeat(DEPTH)}npx ${name}${")".repeat(DEPTH)}`;
+    const text = lines("gen:", `\t${nest("openapi-typescript")} a.yaml -it`);
+
+    const migrated = migrateMakefile(text, "Makefile");
+
+    expect(migrated.text).toBe(lines("gen:", `\t${nest("openapi-typesafe")} a.yaml -it`));
+    expect(migrated.manualSteps.map((step) => step.kind)).toEqual(["variable-not-only-generator"]);
+  });
+  // About 0.3 s alone, but 7.5 s under coverage on a loaded machine: over the default 5 s. Its
+  // work is checked to grow linearly in work-growth.test.ts.
+  const CHAIN_TIMEOUT_MS = 30_000;
+
+  it("migrateMakefile renames the generator at the end of a long chain of variables", {
+    timeout: CHAIN_TIMEOUT_MS,
+  }, () => {
+    const assignments = Array.from(
+      { length: DEPTH },
+      (_, index) => `V${index} = ${reference("(", `V${index + 1}`, ")")}`,
+    );
+    const text = lines(
+      ...assignments,
+      `V${DEPTH} = npx openapi-typescript`,
+      "gen:",
+      `\t${reference("(", "V0", ")")} a.yaml -it`,
+    );
+
+    const migrated = migrateMakefile(text, "Makefile");
+
+    // No depth bound: the program word is followed to its last value, as make expands it.
+    expect(migrated.manualSteps).toEqual([]);
+    expect(migrated.text).toBe(
+      text
+        .replace("npx openapi-typescript", "npx openapi-typesafe")
+        .replace("a.yaml -it", "a.yaml --immutable"),
+    );
   });
 });

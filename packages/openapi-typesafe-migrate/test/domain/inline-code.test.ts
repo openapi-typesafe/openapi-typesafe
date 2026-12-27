@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { migrateCommand } from "../../src/domain/command-migration.js";
+import { migrateCommand } from "../../src/domain/script-migration.js";
 
 /**
  * Code given to an interpreter on the command line is code of that language: the migration
@@ -15,7 +15,7 @@ describe("migrateCommand and inline code", () => {
     ["py", `py -c ${PYTHON_CODE}`],
     ["node", `node -e "require('child_process').execSync('npx openapi-typescript a.yaml -it')"`],
     ["node.exe", `node.exe --print "'openapi-fetch'"`],
-    ["bun", `bun --eval "await $\`openapi-typescript a.yaml\`"`],
+    ["bun", `bun --eval "await $\\\`openapi-typescript a.yaml\\\`"`],
     ["ruby", `ruby -e 'system "openapi-typescript a.yaml -it"'`],
     ["perl", `perl -E 'system "openapi-typescript a.yaml -it"'`],
   ])("migrateCommand leaves the inline code of %s and reports it", (shell, script) => {
@@ -25,6 +25,15 @@ describe("migrateCommand and inline code", () => {
     expect(migrated.manualSteps).toEqual([
       { kind: "script-not-shell", location: "scripts.f", shell },
     ]);
+  });
+
+  it("migrateCommand renames a command that the shell runs in the words of inline code", () => {
+    // In double quotes the shell runs a backquote before bun gets its code.
+    const script = `bun --eval "await $\`openapi-typescript a.yaml\`"`;
+
+    const migrated = migrateCommand(script, "scripts.f");
+
+    expect(migrated.text).toBe(script.replace("openapi-typescript", "openapi-typesafe"));
   });
 
   it("migrateCommand reads the inline code of an interpreter that a launcher runs", () => {
