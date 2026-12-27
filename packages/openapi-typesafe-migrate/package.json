@@ -44,7 +44,7 @@
     "prepack": "pnpm run build",
     "test": "pnpm run test:js && pnpm run test:exports",
     "test:js": "vitest run",
-    "test:coverage": "vitest run --coverage",
+    "test:coverage": "vitest run --coverage --exclude test/linear-regexes.test.ts",
     "test:growth": "vitest run --config vitest.growth.config.ts",
     "test:exports": "../../scripts/check-exports.sh --cli-only"
   },

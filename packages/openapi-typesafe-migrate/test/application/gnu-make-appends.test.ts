@@ -13,7 +13,7 @@ const RECIPE = "gen:\n\t$(G) a.yaml\n";
 describe.skipIf(MAKE === undefined)("migrateProject and many appends to one variable", () => {
   it.each([
     ["one value", ""],
-    ["a value a conditional extends", "ifdef CI\nG += -it\nendif\n"],
+    ["a value a conditional extends", "ifdef WITH_TERMINAL\nG += -it\nendif\n"],
   ])("migrateProject renames the flag of each append to %s", async (_, tail) => {
     const text = `G = npx openapi-typescript\n${"G += -it\n".repeat(APPENDS)}${tail}${RECIPE}`;
 

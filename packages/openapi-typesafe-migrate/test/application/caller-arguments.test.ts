@@ -174,21 +174,25 @@ describe("a package.json script that passes words to a script that runs the gene
     JSON.stringify({ devDependencies: { "openapi-typescript": "^7" }, scripts });
 
   // The caller is in the same manifest and passes literal words, so it changes with the script.
-  it("migrateProject renames the -it the caller of npm run passes, as npm appends it", async () => {
-    const text = manifest({ gen: "openapi-typescript a.yaml", ci: "npm run gen -- -it" });
+  // The npm stub is a file with a `#!` line, which Windows does not run.
+  it.skipIf(process.platform === "win32")(
+    "migrateProject renames the -it the caller of npm run passes, as npm appends it",
+    async () => {
+      const text = manifest({ gen: "openapi-typescript a.yaml", ci: "npm run gen -- -it" });
 
-    const before = run({ "package.json": text }, ["npm", "run", "ci"]);
-    const migrated = await migratedMakefile({ "package.json": text }, {});
-    const after = run({ "package.json": migrated.files["package.json"] ?? "" }, [
-      "npm",
-      "run",
-      "ci",
-    ]);
+      const before = run({ "package.json": text }, ["npm", "run", "ci"]);
+      const migrated = await migratedMakefile({ "package.json": text }, {});
+      const after = run({ "package.json": migrated.files["package.json"] ?? "" }, [
+        "npm",
+        "run",
+        "ci",
+      ]);
 
-    expect(before).toContain("RUN openapi-typescript [a.yaml] [-it]");
-    expect(after).toContain("RUN openapi-typesafe [a.yaml] [--immutable]");
-    expect(callerSteps(migrated.allSteps)).toEqual([]);
-  });
+      expect(before).toContain("RUN openapi-typescript [a.yaml] [-it]");
+      expect(after).toContain("RUN openapi-typesafe [a.yaml] [--immutable]");
+      expect(callerSteps(migrated.allSteps)).toEqual([]);
+    },
+  );
 
   it("migrateProject keeps a script whose caller of npm run passes -it it cannot rename", async () => {
     const text = manifest({ gen: "openapi-typescript a.yaml", ci: "npm run gen -- -it $X" });

@@ -12,7 +12,8 @@ import {
  * Every regular expression of the package's source must take time that grows linearly with the
  * input on its worst input, as recheck finds it: the tool reads project files that anyone may
  * write. A `RegExp` built from text the source does not fix cannot be checked here, so each one
- * is listed below with the reason its time stays linear.
+ * is listed below with the reason its time stays linear. The test reads the source as text and runs
+ * none of it, so the coverage run leaves it out: recheck takes minutes under coverage.
  */
 /** Fewer found would mean the scan misses the literals. */
 const MIN_REGEXES = 100;
