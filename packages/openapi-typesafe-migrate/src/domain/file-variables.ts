@@ -94,8 +94,7 @@ export interface VariableReference {
 
 /** The texts a word can be once a tool fills its holes, or open where the run decides one. */
 export type HoleTexts =
-  | { readonly kind: "texts"; readonly texts: readonly string[] }
-  | { readonly kind: "open" };
+  { readonly kind: "texts"; readonly texts: readonly string[] } | { readonly kind: "open" };
 
 /** The texts of a word's holes, where the tool knows them all. */
 export const holeTextsOf = (hole: HoleTexts | undefined): readonly string[] | undefined =>

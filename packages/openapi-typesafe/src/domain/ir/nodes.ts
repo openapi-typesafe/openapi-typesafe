@@ -12,13 +12,7 @@
 
 /** Keyword types. `null` is a keyword here; TypeScript models it as a literal type. */
 export type IrKeyword =
-  | "string"
-  | "number"
-  | "boolean"
-  | "null"
-  | "undefined"
-  | "unknown"
-  | "never";
+  "string" | "number" | "boolean" | "null" | "undefined" | "unknown" | "never";
 
 /**
  * How a string literal is written.

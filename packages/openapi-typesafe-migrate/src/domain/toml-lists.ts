@@ -27,8 +27,7 @@ const BLANK_RE = /[ \t\r]/;
 
 /** A container being read: an array with its items, or an inline table. */
 type Container =
-  | { readonly kind: "array"; readonly items: TomlItem[] }
-  | { readonly kind: "table" };
+  { readonly kind: "array"; readonly items: TomlItem[] } | { readonly kind: "table" };
 
 class TomlListReader {
   private at = 0;

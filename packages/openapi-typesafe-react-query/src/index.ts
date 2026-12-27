@@ -74,9 +74,7 @@ export interface ResponseError extends Error {
  * out: a failed response without an error body throws a `ResponseError`.
  */
 export type QueryError<ErrorBody> =
-  | Exclude<ErrorBody, undefined | null>
-  | ResponseError
-  | DefaultError;
+  Exclude<ErrorBody, undefined | null> | ResponseError | DefaultError;
 
 /**
  * An object whose `queryKey` is tagged with the query's data and error types: the type that

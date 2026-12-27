@@ -98,9 +98,7 @@ type OldNameStepKind = "old-name-in-command" | "ignored-file-names-package" | "o
  * replace (`$npm_package_config_flags`).
  */
 export type UnseenValue =
-  | "unknown"
-  | "make-command-line-or-environment"
-  | "npm-config-or-environment";
+  "unknown" | "make-command-line-or-environment" | "npm-config-or-environment";
 
 export type ManualStep =
   | { readonly kind: "entry-not-edited"; readonly field: string; readonly name: string }

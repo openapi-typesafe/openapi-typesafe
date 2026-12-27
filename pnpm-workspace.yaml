@@ -6,7 +6,7 @@ packages:
 catalog:
   execa: ^10.2.1
   typescript: ^6.0.3
-  vite: ^8.3.5
+  vite: ^8.3.7
 
 # Supply-chain policy: never install a version published less than 24 hours ago (most malicious
 # releases are detected and unpublished within that window). Value is in minutes.
@@ -23,13 +23,16 @@ peerDependencyRules:
 
 # Dev-only advisories with a fix the dependents do not ask for yet (audit B3, ADR-035). Each line
 # goes when the dependent moves on its own: VitePress 1.6.4 (its latest stable release) still wants
-# vite 5, where the fixes of vite 6.4.4 and of its esbuild are missing; linkinator 8.1.0 wants
-# glob 13 and vitepress-plugin-llms 1.14.0 wants minimatch 10. The docs build and link check pass
-# with these versions.
+# vite 5, where the fixes of vite 6.4.6 and of its esbuild are missing; linkinator 8.1.0 wants
+# glob 13 and vitepress-plugin-llms 1.15.0 wants minimatch 10. The docs build and link check pass
+# with these versions. svgo 4.1.0 (its latest; unbuild brings it through mkdist and cssnano) wants
+# css-select 6 and css-what 7; no build of ours minifies an SVG.
 overrides:
-  vitepress>vite: ^6.4.5
-  linkinator>glob: ^14.0.4
-  minimatch@>=7 <11.0.1: ^11.0.5
+  vitepress>vite: ^6.4.6
+  linkinator>glob: ^14.0.6
+  minimatch@>=7 <11.0.8: ^11.0.8
+  svgo>css-select: ^7.0.0
+  svgo>css-what: ^8.1.0
 
 # pnpm 11+ blocks dependency build scripts unless listed here (true = allowed to run, false = skipped).
 allowBuilds:

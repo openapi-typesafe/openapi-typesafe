@@ -223,8 +223,7 @@ type RequiredParseAs = { parseAs: ParseAs };
  * options without `parseAs` (`{ headers }`) from failing as a weak type.
  */
 type WithoutParseAs<Value extends ParseAs> =
-  | undefined
-  | (object & { parseAs?: Exclude<ParseAs, Value> | undefined });
+  undefined | (object & { parseAs?: Exclude<ParseAs, Value> | undefined });
 
 /** How a `parseAs` value reads the body, for each member of a union; `undefined` reads JSON. */
 type ParseAsValue<Value> = Value extends ParseAs ? Value : "json";

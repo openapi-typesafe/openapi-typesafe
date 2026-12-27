@@ -16,13 +16,7 @@ const CASES = 64;
 const ref = (name: string) => ({ $ref: `#/components/schemas/${name}` });
 
 type Declaration =
-  | "none"
-  | "const"
-  | "enum"
-  | "nullable-enum-3.0"
-  | "nullable-const-3.0"
-  | "type-list-null"
-  | "enum-with-null";
+  "none" | "const" | "enum" | "nullable-enum-3.0" | "nullable-const-3.0" | "type-list-null" | "enum-with-null";
 
 interface Case {
   readonly declaration: Declaration;

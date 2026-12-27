@@ -70,10 +70,7 @@ export interface DocumentUnreadReference extends Span, PlacedValue {
 
 /** A value of a document with its key path: a string, none, an alias, an unread reference. */
 export type DocumentValue =
-  | DocumentString
-  | DocumentEmptyValue
-  | DocumentAliasUse
-  | DocumentUnreadReference;
+  DocumentString | DocumentEmptyValue | DocumentAliasUse | DocumentUnreadReference;
 
 export const isDocumentString = (value: DocumentValue): value is DocumentString =>
   value.kind === "scalar";
