@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { withEnumsRenamed } from "../../../../src/application/transform/document/enum-names-given-back.js";
 import { enumReferenceNarrowing } from "../../../../src/application/transform/document/enum-narrowing.js";
-import { placeValuesUnion } from "../../../../src/application/transform/schema/place-values.js";
+import { notedPlaceValues } from "../../../../src/application/transform/schema/place-values.js";
 import {
   irIndexedAccess,
   irReference,
@@ -86,7 +86,9 @@ describe("enumReferenceNarrowing", () => {
   });
 
   it("enumReferenceNarrowing joins requests of one enum in a union into the whole enum", () => {
-    const union = placeValuesUnion([modeFor("a"), irString("x", "json"), modeFor("c", "b")]);
+    const union = irUnion(
+      notedPlaceValues([modeFor("a"), irString("x", "json"), modeFor("c", "b")]),
+    );
 
     expect(narrowed(union, MODE_ABC)).toEqual([
       aliasOf(irUnion([irReference("Mode"), irString("x", "json")])),
@@ -94,7 +96,7 @@ describe("enumReferenceNarrowing", () => {
   });
 
   it("enumReferenceNarrowing joins requests of one enum into the members they list", () => {
-    const union = placeValuesUnion([modeFor("c"), modeFor("a")]);
+    const union = irUnion(notedPlaceValues([modeFor("c"), modeFor("a")]));
 
     expect(narrowed(union, MODE_ABC)).toEqual([
       aliasOf(irUnion([irReference("Mode.c"), irReference("Mode.a")])),
@@ -103,7 +105,9 @@ describe("enumReferenceNarrowing", () => {
 
   it("enumReferenceNarrowing keeps requests of other enums and plain references apart", () => {
     const other = { ...irReference("Other"), enumValues: ["a"] };
-    const union = placeValuesUnion([modeFor("a"), other, irReference("Mode"), modeFor("b")]);
+    const union = irUnion(
+      notedPlaceValues([modeFor("a"), other, irReference("Mode"), modeFor("b")]),
+    );
     const otherEnum = { ...modeOf(["a", "a"], ["z", "z"]), name: "Other" };
 
     expect(narrowed(union, MODE_ABC, otherEnum)).toEqual([
@@ -118,7 +122,7 @@ describe("enumReferenceNarrowing", () => {
   });
 
   it("enumReferenceNarrowing joins requests of a place that each admit the whole enum", () => {
-    const union = placeValuesUnion([modeFor("a", "b", "c"), modeFor("c", "b", "a")]);
+    const union = irUnion(notedPlaceValues([modeFor("a", "b", "c"), modeFor("c", "b", "a")]));
 
     expect(narrowed(union, MODE_ABC)).toEqual([aliasOf(irReference("Mode"))]);
   });
@@ -135,9 +139,28 @@ describe("enumReferenceNarrowing", () => {
     ]);
   });
 
+  it("enumReferenceNarrowing keeps a node that a union of the document has twice", () => {
+    const mode = modeFor("a");
+
+    expect(narrowed(irUnion([mode, mode]), MODE_ABC)).toEqual([
+      aliasOf(irUnion([irReference("Mode.a"), irReference("Mode.a")])),
+    ]);
+  });
+
+  it("enumReferenceNarrowing joins only the enums that type values of a place", () => {
+    const own = { ...irReference("Other"), enumValues: ["a"] };
+    const [noted] = notedPlaceValues([modeFor("a")]) as [IrType];
+    const union = irUnion([own, noted, own, modeFor("b", "c")]);
+    const otherEnum = { ...modeOf(["a", "a"]), name: "Other" };
+
+    expect(narrowed(union, MODE_ABC, otherEnum)).toEqual([
+      aliasOf(irUnion([irReference("Other"), irReference("Mode"), irReference("Other")])),
+    ]);
+  });
+
   it("enumReferenceNarrowing joins requests of a place whose enums were renamed to one", () => {
     const cat = { ...modeFor("a"), name: "CatMode" } as IrType;
-    const union = placeValuesUnion([modeFor("a"), cat]);
+    const union = irUnion(notedPlaceValues([modeFor("a"), cat]));
     const renamed = withEnumsRenamed([aliasOf(union)], new Map([["CatMode", "Mode"]]));
 
     const result = enumReferenceNarrowing([modeOf(["a", "a"])])(renamed);
@@ -146,7 +169,7 @@ describe("enumReferenceNarrowing", () => {
   });
 
   it("enumReferenceNarrowing joins a request of the whole enum with one of fewer values", () => {
-    const union = placeValuesUnion([modeFor("a", "b", "c"), modeFor("a")]);
+    const union = irUnion(notedPlaceValues([modeFor("a", "b", "c"), modeFor("a")]));
 
     expect(narrowed(union, MODE_ABC)).toEqual([aliasOf(irReference("Mode"))]);
   });

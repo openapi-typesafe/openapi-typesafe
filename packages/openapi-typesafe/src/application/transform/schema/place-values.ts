@@ -1,8 +1,7 @@
-import type { IrType, IrUnionType } from "../../../domain/ir/nodes.js";
-import { unionOf } from "../type-combinators.js";
+import type { IrType } from "../../../domain/ir/nodes.js";
 
 /**
- * The key of the note on a union that types the values of one place. It is not exported, so no
+ * The key of the note on a reference that types values of a place. It is not exported, so no
  * public IR type names it, and a symbol key is no JSON: the printer and the IR comparisons never
  * see it.
  */
@@ -11,20 +10,22 @@ const PLACE_VALUES = Symbol("placeValues");
 type NotedNode = { [PLACE_VALUES]?: true };
 
 /**
- * The union of the types of one place's values, each typed by the enum of another schema that
- * admits it (`UserType | AssistantType`). The document writes no union there, so it is noted: the
- * run's end may join its members where two enums became one (`enumReferenceNarrowing`), which it
- * never does in a union the document writes.
+ * The types of the values of one place that other schemas intersect (`baseValuesType`), each
+ * request of an enum among them noted. The generator chose the enum such a request names, not the
+ * document, so the run's end may join it with the other requests of that enum in its union
+ * (`enumReferenceNarrowing`), whether the generator or the document wrote the union. A request
+ * of a schema's own enum at its own place has no note.
  */
-export function placeValuesUnion(types: readonly IrType[]): IrType {
-  const union = unionOf(types);
-  if (union.kind === "union") {
-    (union as NotedNode)[PLACE_VALUES] = true;
+export function notedPlaceValues(types: readonly IrType[]): readonly IrType[] {
+  for (const type of types) {
+    if (type.kind === "reference" && type.enumValues !== undefined) {
+      (type as NotedNode)[PLACE_VALUES] = true;
+    }
   }
-  return union;
+  return types;
 }
 
-/** Whether a node is a union that types the values of one place. */
-export function isPlaceValuesUnion(node: object): node is IrUnionType {
+/** Whether a node is an enum request that types values of a place that other schemas intersect. */
+export function isPlaceValue(node: object): boolean {
   return (node as NotedNode)[PLACE_VALUES] === true;
 }

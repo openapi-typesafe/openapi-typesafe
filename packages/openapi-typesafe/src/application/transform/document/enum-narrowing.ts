@@ -6,7 +6,7 @@ import type {
   IrType,
 } from "../../../domain/ir/nodes.js";
 import { enumMemberType } from "../enum-member-type.js";
-import { isPlaceValuesUnion } from "../schema/place-values.js";
+import { isPlaceValue } from "../schema/place-values.js";
 import { unionOf } from "../type-combinators.js";
 import { type IrNodeRecord, mappedIrNodes } from "./ir-nodes-mapped.js";
 
@@ -70,30 +70,47 @@ function isEnumRequest(type: IrType): type is EnumRequest {
   return type.kind === "reference" && Array.isArray(type.enumValues);
 }
 
-/** The requests of each enum joined into one of all their values, in the order of the first. */
-function joinedRequests(types: readonly IrType[]): IrType[] {
-  const joined = new Map<string | IrType, IrType>();
+/** The requests of each enum of `names` joined into one of all their values, at the first. */
+function joinedRequests(types: readonly IrType[], names: ReadonlySet<string>): IrType[] {
+  const joined: IrType[] = [];
+  const places = new Map<string, number>();
   for (const type of types) {
-    if (!isEnumRequest(type)) {
-      joined.set(type, type);
+    const isJoined = isEnumRequest(type) && names.has(type.name);
+    const place = isJoined ? places.get(type.name) : undefined;
+    if (isJoined && place !== undefined) {
+      const enumValues = [...(joined[place] as EnumRequest).enumValues, ...type.enumValues];
+      joined[place] = { ...type, enumValues };
       continue;
     }
-    const earlier = joined.get(type.name) as EnumRequest | undefined;
-    const enumValues = [...(earlier?.enumValues ?? []), ...type.enumValues];
-    joined.set(type.name, { ...type, enumValues });
+    if (isJoined) {
+      places.set(type.name, joined.length);
+    }
+    joined.push(type);
   }
-  return [...joined.values()];
+  return joined;
 }
 
 /**
- * The values of one place (`placeValuesUnion`) with one request of each enum. The place
- * types its values by the enums of other schemas, and the run can make some of these one enum:
- * `UserType | AssistantType` then reads `UserType`, and `Mode.a | Mode.b` reads `Mode` where the
- * two are all its members. A union that the document writes keeps its members, also where they
- * print alike (a `oneOf` of two enums that `--dedupe-enums` shares), as the original does.
+ * A union with one request of each enum that types values of a place (`notedPlaceValues`). Such a
+ * place reads the enums of other schemas, and several of its values, or several variants there,
+ * can read one enum: `UserType | AssistantType` that the run made one enum reads `UserType`, and
+ * `Mode.a | Mode.b` reads `Mode` where the two are all its members. Variants with enums of their
+ * own keep their members, also where they print alike (a `oneOf` of two enums that
+ * `--dedupe-enums` shares), as the original does.
  */
 function joinedPlaceValues(node: IrNodeRecord): IrNodeRecord | IrType {
-  return isPlaceValuesUnion(node) ? unionOf(joinedRequests(node.types)) : node;
+  if (node.kind !== "union") {
+    return node;
+  }
+  const types = node.types as readonly IrType[];
+  const names = new Set(
+    types
+      .filter(isEnumRequest)
+      .filter(isPlaceValue)
+      .map(({ name }) => name),
+  );
+  const joined = joinedRequests(types, names);
+  return joined.length === types.length ? node : unionOf(joined);
 }
 
 /** Narrows the `--enum` references of declarations; see `enumReferenceNarrowing`. */

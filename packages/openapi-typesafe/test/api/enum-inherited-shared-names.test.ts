@@ -82,3 +82,44 @@ describe("--enum --dedupe-enums with values typed by the enums of several varian
     expect(output).toContain("type?: UserType | AssistantType;");
   });
 });
+
+/**
+ * Every pair of variants that list some of the values of `Pet.mode`, as a union under an `allOf`
+ * with `Pet`: `Pet`'s enum types both variants, and the generator reads it once per union.
+ */
+const VALUES = ["a", "b", "c"];
+const VALUE_LISTS = [["a"], ["b"], ["c"], ["a", "b"], ["a", "c"], ["b", "c"], VALUES];
+const PAIRS = ["oneOf", "anyOf"].flatMap((keyword) =>
+  VALUE_LISTS.flatMap((left) =>
+    VALUE_LISTS.map((right) => ({
+      name: `${keyword}_${left.join("")}_${right.join("")}`,
+      values: [...new Set([...left, ...right])],
+      schema: {
+        allOf: [{ $ref: "#/components/schemas/Pet" }, objectOf({ mode: { [keyword]: [enumOf(left), enumOf(right)] } })],
+      },
+    })),
+  ),
+);
+const PAIR_SCHEMAS: Record<string, unknown> = {
+  Pet: objectOf({ mode: enumOf(VALUES) }),
+  ...Object.fromEntries(PAIRS.map(({ name, schema }) => [name, schema])),
+};
+const PAIRED = { ...DOCUMENT, components: { schemas: PAIR_SCHEMAS } } as OpenAPI3;
+
+/** The base's enum for `values`: whole where they are all its values, else their members. */
+const modeOf = (values: readonly string[]) =>
+  values.length === VALUES.length ? "PetMode" : values.map((value) => `PetMode.${value}`).join(" | ");
+
+describe("--enum with union variants typed by the enum of an allOf base", () => {
+  for (const dedupeEnums of [false, true]) {
+    it(`openapiTS reads the base's enum once per union, dedupeEnums ${dedupeEnums}`, async () => {
+      const output = await outputOf({ silent: true, enum: true, dedupeEnums }, PAIRED);
+
+      const printed = PAIRS.map(({ name }) => {
+        const schema = output.slice(output.indexOf(`        ${name}: components`));
+        return [name, /mode\?: (.+);/.exec(schema)?.[1]];
+      });
+      expect(printed).toEqual(PAIRS.map(({ name, values }) => [name, modeOf(values)]));
+    });
+  }
+});
