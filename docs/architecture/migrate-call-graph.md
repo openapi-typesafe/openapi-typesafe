@@ -1,8 +1,10 @@
 # Migration tool: one call graph for callers and their words
 
-Status: proposed on 2026-12-27, not built. Applies to `packages/openapi-typesafe-migrate`.
-It extends [migrate-reader.md](migrate-reader.md) (binding) and ADR-048 "Fail closed". No
-production code changes until this design is reviewed.
+Status: proposed on 2026-12-27; the one-graph option was accepted in review the same day,
+with seven points that this version answers ("Review of the first version", at the end).
+Stages 0 and 1 are built on `refactor/migrate-call-graph`. Applies to
+`packages/openapi-typesafe-migrate`. It extends [migrate-reader.md](migrate-reader.md)
+(binding) and ADR-048 "Fail closed".
 
 ## The question
 
@@ -44,6 +46,21 @@ The cases are small projects in the gate kit, `rounds/call-graph/cases.json`, bu
 
 Ten cases fail open on main; one more fails closed with a wrong reason. rc.16 gives no step in
 any of them.
+
+Cases added in review (same kit):
+
+| Case | main (rc.17) | rc.16 | Expected |
+|---|---|---|---|
+| p3 `f() { gen a.yaml "$2"; }`, `f -it x.ts` from another file | keep + step at main.sh:2 | silent | rename, no step: `-it` is `$1` |
+| p3 the same in one file | renamed, and `-it` at the call renamed too (it reaches nothing) | silent | rename the name only |
+| p3 `shift` before `"$@"`, `f -it --enum` | keep + step | silent | rename, no step |
+| p3 `g() { f "${@:2}"; }`, `g -it --enum` | step "args the shell computes" | silent | rename, no step |
+| p3 the same, `g x -it` | step "args the shell computes" | silent | keep, step at main.sh:2 |
+| p4 `just f=-it gen`, `export f`, recipe `bash gen.sh`, gen.sh reads `$f` | keep + step at gen.sh:1 (open `$f`) | silent | unchanged (value owner, below) |
+| p4 CI `env: FLAGS: -it`, gen.sh reads `$FLAGS` | keep + step at gen.sh:1 | silent | unchanged (value owner) |
+| p4 `make gen F=-it` through `$(MAKE) -C sub gen` | **silent** | silent | keep sub/Makefile:3, step at ci.sh:1 (stage 4) |
+| p7 Taskfile `{{.CLI_ARGS}}`, `task gen -- -it` | keep + step at Taskfile.yml:5 | silent | keep, step at ci.sh:1 (stage 3) |
+| p7 reusable workflow `${{ inputs.flags }}`, `with: {flags: -it}` | keep + step at gen.yml:10 | silent | keep, step at ci.yml:6 (stage 3) |
 
 ## Inventory of the caller mechanisms
 
@@ -124,6 +141,8 @@ type Body =
   | { kind: "just-recipe"; justfile: string; name: string }
   | { kind: "composite-action"; folder: string }
   | { kind: "image-entrypoint"; image: string }
+  | { kind: "task"; taskfile: string; name: string }          // {{.CLI_ARGS}}
+  | { kind: "reusable-workflow"; path: string }               // workflow_call inputs
   | { kind: "command-text"; path: string; at: number }; // a CI step, a Jenkinsfile line
 ```
 
@@ -135,7 +154,10 @@ root that never gets a caller's words. A redefined function gives one node per d
 ### Edges: calls with word parts
 
 ```ts
-type Slot = { kind: "words" } | { kind: "named"; name: string };
+type Slot =
+  | { kind: "from"; position: number }    // "$@" is from 1, "${@:3}" from 3, after shift 2
+  | { kind: "at"; position: number }      // "$2"
+  | { kind: "named"; name: string };      // {{f}}, $(F), inputs.x
 
 type ArgPiece =
   | { kind: "written"; word: WordKnowledge; span: Span }   // from the lexer
@@ -156,11 +178,29 @@ interface BodyFacts {
 }
 ```
 
-A forward is one piece kind for every format: `"$@"`, `$*`, `$1` (slot `words`), just
-`{{args}}` of a `*args` parameter (`words`), just `{{f}}` or an exported `f` read as `$f`
-(`named f`), make `$(F)` (`named F`), the words npm passes after `--` and pnpm after the name
-(`words`), the words `docker run` appends to an entrypoint (`words`), `${{ inputs.x }}` in a
-composite action (`named x`). A caller that sets a slot writes it: `just f=-it gen` is a call
+A forward is one piece kind for every format: `"$@"`, `$*` (`from 1`), `"${@:k}"` (`from
+k`), `$k` (`at k`), just `{{args}}` of a `*args` parameter (`from 1`), just `{{f}}` or an
+exported `f` read as `$f` in the recipe's own line (`named f`), make `$(F)` (`named F`), the
+words npm passes after `--` and pnpm after the name (`from 1`), the words `docker run` appends
+to an entrypoint (`from 1`), Task's `{{.CLI_ARGS}}` (`from 1`), `${{ inputs.x }}` in a
+composite action or a reusable workflow (`named x`).
+
+**Positions.** A call's pieces have positions 1, 2, … in order. A slot `at k` is filled by the
+piece at position k, `from k` by the pieces at k and after. A forward piece covers an unknown
+number of words, so the positions after it are unknown: a slot that starts after a forward is
+filled by that forward (its slot widened to start where the forward does) and by every written
+piece after it. A `shift n` written in the body before the reading command adds n to the
+positions it reads; a `set --` in the body is a call of the body to itself made at the `set`
+(its words written, its `"$@"` a forward), as `positional-sets.ts` reads it today; a `set` that
+may not run (a branch) keeps today's answer, an open edge.
+
+**Finite slots.** Offsets grow in a cycle (`f() { f "${@:2}"; }` reads `from 2`, then `from
+3`, …). Two rules keep the slots finite and the work linear: in a body that is part of a cycle
+of the body graph, every positional slot is widened to `from 1`; and a body gets at most
+`MAX_POSITION_SLOTS` (4) positional slots, past which they are widened to `from 1`. Widening
+only adds words, so it can add a step or a kept name, never lose one. Main reads every
+position as all words (`$2` and `shift` keep the name; `${@:2}` is `open-words`), so the
+positions lose no precision main has. A caller that sets a slot writes it: `just f=-it gen` is a call
 with a `written` piece in slot `named f`; `make gen F=-it` the same for `F`; `with: {x: -it}`
 of a `uses: ./gen` step the same for `x`.
 
@@ -179,36 +219,93 @@ graph); a just recipe and a make target are closed except for names set outside 
 | manifest | `ScriptCallIndex`, `manager-invocations.ts` | script bodies; manager calls with npm `--` / pnpm forwards |
 | make | make parser, `make-calls.ts`, `make-call-targets.ts` | target bodies; make calls, command-line names as named slots |
 | just | `just-passing-recipes.ts`, lexer holes | recipe bodies; `just` calls, `{{x}}` and exported variables as slots |
-| YAML (CI, Compose, Taskfile, **composite actions**) | `yaml-callers-reach.ts`, `ciCallers.commandStrings` | `command-text` roots; `uses: ./dir` calls with `with:` slots |
+| YAML (CI, Compose, **composite actions**, **reusable workflows**) | `yaml-callers-reach.ts`, `ciCallers.commandStrings` | `command-text` roots; `uses: ./dir` and job-level `uses: ./.github/workflows/x.yml` calls with `with:` slots |
+| Taskfile | the Taskfile reading of `yaml-file-reach.ts` | task bodies; `task x -- …` calls, `{{.CLI_ARGS}}` as `from 1` |
 | image | `container-run-calls.ts`, `image-entrypoint-kinds.ts` | entrypoint bodies; `docker run` calls |
-| unmodelled text (Jenkinsfile, Tiltfile, other) | the lexer, on each line and on each quoted part of it | `command-text` roots only; a line it cannot lex calls nothing |
+| unmodelled text (Jenkinsfile, Tiltfile, Bazel, other) | the lexer, on each line that names a body and on each quoted part of it | `command-text` roots; a naming line it cannot read as a run is an `unread-site` call |
 
 The front-ends reuse the existing readers: no new scanner, no mask, and the word split of
-`callerSitesIn` and of `call-flag-accounting.ts` is deleted. Every part a front-end does not
+`callerSitesIn` and of `call-flag-accounting.ts` is deleted.
+
+**Unmodelled text fails closed.** A file that names a body (its path segment, the way
+`callerSitesIn` finds the files today) and that no front-end models is read line by line: a
+line where the lexer finds a run of the body gives a call with its words; a line that names the
+body and is not such a run (a Bazel `srcs = ["gen.sh"]`, a quote the line does not close, a
+name inside a word) gives an `unread-site` call at that line. It is never silent. This is what
+`callerSitesIn` does today with its own word split (`isListElementAt`, `isCut`), now with the
+lexer; the count of steps it adds or removes on the real repositories is part of the stage 1
+gate (it replaces `callerSitesIn` there).
+
+### Values that reach a body without a forward piece
+
+Some words reach a body through its environment, not through the call's arguments. Each kind
+has one owner:
+
+| Path | Owner | Why |
+|---|---|---|
+| a slot the body's own text reads: `{{f}}`, an exported just `f` read as `$f` in the recipe's own line, `$(F)` in the recipe, `inputs.x` | the graph (named slot) | the call that sets it is a call of this body |
+| a make command-line name through a sub-make (`$(MAKE) -C sub gen`) | the graph: the sub-make call forwards every named slot of its target (make passes them in MAKEFLAGS) | make semantics of one format, a call between two make bodies (stage 4) |
+| MAKEFLAGS, `make -e`, `$ARGS` after make | the make front-end: an open part of the call (`open-words`), as `make-command-line-overrides.ts` reads it today | the names are not known |
+| an exported just variable, a CI `env:`, an `export` in a script, read by a grandchild script (`bash gen.sh` reads `$f`) | `value-readers.ts` and the word knowledge of the reading script: a variable the script does not set is open, so the name is kept with a step at the reader | the reader is another body; the graph would need environment flow, which is the value question |
+
+No case is decided twice: the graph never reads a variable of a body that its own call does
+not set, and the value side never reads a slot. No case is decided by nobody: an unset variable
+is open in the word knowledge, whatever sets it outside.
+
+### The exit check
+
+`call-flag-accounting.ts` shrinks to the exit check of ADR-048 "Accounting". When it finds a
+call of a renamed body that passes an old flag and has no step, the user gets the
+`caller-arguments` step at that call, as today, and the `--log` records it as a tool bug (a
+call the graph missed). The step is never replaced by the bug report. Every part a front-end does not
 read is an `OpenEdge` on the call (round 27): an unread manifest, a cut quote, an expansion
 after make, a module just loads, a word the lexer marks open.
 
-### The one traversal
+### The one pass
 
 ```ts
-function reachOf(generator: BodyId, graph: CallGraph): CallerReach;
+function callerReaches(graph: CallGraph): CallerReaches;   // once per project
 
-interface CallerReach {
-  readonly sites: readonly Site[];          // calls whose written words reach the generator
-  readonly opens: readonly LocatedEdge[];   // edges with their place, for the steps
+interface CallerReaches {
+  /** The summary of the words that reach a slot of a body. */
+  readonly summaryOf: (body: BodyId, slot: Slot) => ReachSummary;
+  /** The sites, each once, with the flags its written words hold. */
+  readonly sites: readonly Site[];
+}
+
+interface ReachSummary {                       // a constant size, joined by union
+  readonly flags: ReadonlySet<OldFlag>;        // of the five flag renames at most
+  readonly refusal: Site | undefined;          // the first site, in path order, with one
+  readonly open: LocatedEdge | undefined;      // the first open, in path order
   readonly isCyclic: boolean;
   readonly isSplit: boolean;
+  readonly isAllEditable: boolean;
 }
 ```
 
-The state is a pair (body, slot). It starts from the slots the generator's words read. An
-explicit stack and a visited set of pairs: for each call into the body, the pieces that fill
-the slot are read; a `written` piece is a site, a `forward` piece pushes (caller, its slot),
-an `edge` is an open with the call's place. A body with no call and an `entry` edge gives an
-open at the body. Each pair is visited once and each call is read once per slot its callee
-reads, so the work is linear in the size of the graph. A cycle is found by Kahn's algorithm
-over the reached edges (today's `hasCycle`), also linear. A followed forward is never a site
-and never an open: that removes the wrong steps of case 6.
+The pass runs once for the whole project, not once per generator: G generators at the end of
+one chain of N bodies cost N + G, not G·N (the square that round 21 removed from
+`sourced-caller-graph.ts`).
+
+1. **States and their edges.** A state is a pair (body, slot). The pieces of every call are
+   indexed once by (callee, slot) they fill: the positional pieces by position, the named ones
+   by name. A state reads only the pieces of its own key, so a Makefile with N names and N
+   calls is read in N + N, not N·N. An open part of a call is kept once per call: it joins the
+   summary of every state of its callee (one join per state, through a callee-level summary),
+   and its step is made once.
+2. **Components.** Tarjan's algorithm, with an explicit stack, condenses the state graph into
+   strongly connected components; a component with more than one state or a self-edge is
+   cyclic.
+3. **Summaries.** The components are visited once in topological order, callers first. A
+   component's summary is the join of its own written pieces, the open parts of the calls into
+   it, its bodies' `entry` edges, and the summaries of the components it forwards from.
+4. **Sites and steps.** A site is a call that writes pieces into a reached state. Each is made
+   once with its flags, and its step is made once, owned by the first generator in path order
+   that reaches it; another generator that the site reaches names it through `refusal`.
+
+A followed forward is never a site and never an open: that removes the wrong steps of case 6.
+The pass is built lazily, on the first question a reader asks, and only when some generator
+reads a slot.
 
 ### The one decision
 
@@ -218,8 +315,13 @@ type CallerDecision =
   | { kind: "rename-at-sites"; findings: readonly Finding[] } // flags renamed with the name
   | { kind: "keep"; refusal: CallerFlags; steps: readonly ManualStep[] };
 
-function decideCallers(reach: CallerReach, generator: GeneratorUse): CallerDecision;
+function decideCallers(summary: ReachSummary, generator: GeneratorUse): CallerDecision;
 ```
+
+The decision reads only the summary, so it costs the same for every generator. The flags it
+renames at sites are the edits of the sites themselves, each made once: a site and the states
+it fills are linked ends in `decideGroups`, so a site that two generators reach is renamed only
+when both decide `rename-at-sites`.
 
 - An old flag that a site passes, at a site that is not editable, through a cycle, or through
   a split forward the tool cannot split, keeps the generator's name: `keep`, a step at each such
@@ -236,8 +338,7 @@ replaces the `callerRefusal` calls of `just-run-callers.ts`, `image-run-callers.
 
 The graph is built before any decision, lazily and once, only when a generator reads a slot
 (as `scriptCallerSites` does today with `isReader`), so a project without forwards pays
-nothing. `call-flag-accounting.ts` shrinks to the exit check of ADR-048 "Accounting": a call
-of a renamed body with an old flag and no step is a tool bug, reported as such.
+nothing.
 
 ## Alternatives and costs
 
@@ -266,18 +367,19 @@ stage:
 - all tests: lint, the 8 shards, the mix check, `vitest.growth.config.ts`;
 - growth tests with linear work (< 6× from N to 4N) for chains and cycles of N bodies in each
   new edge kind: scripts, functions in one file, recipes that pass `{{args}}`, npm scripts,
-  composite actions;
+  composite actions; N generators at the end of one shared chain of N forwards; a cycle of
+  offset forwards (`"${@:2}"`); and, from stage 4, a Makefile with N names and N calls;
 - the 696 real repos against main: 0 crashes, 0 lost renames, and every step added or removed
   explained in the stage's note in ADR-048;
 - branch coverage of `src/application` ≥ 90%.
 
 | Stage | Adds | Deletes | Fixes | Lines (+/-) |
 |---|---|---|---|---|
-| 0 | the acceptance cases as tests (expected outcomes above, marked open); the growth cases | nothing in `src/` | none | 0 / 0 |
-| 1 | `call-graph/` model, `reachOf`, `decideCallers`, `entry` table; shell front-end | `script-run-callers.ts`, `callerSitesIn` of `script-run-flags.ts`, `segment-index.ts` (if no other user), the walks of `script-function-callers.ts` and `shell-callers.ts` | 2, 4, 6, chain control | +600 / -950 |
+| 0 | the acceptance cases as tests (expected outcomes above; each open one an expected failure keyed to its stage); the growth cases | nothing in `src/` | none | 0 / 0 |
+| 1 | `call-graph/` model, the one pass, `decideCallers`, `entry` table; shell front-end with positions; unmodelled-text reading of the files that name a script | `script-run-callers.ts`, `callerSitesIn` of `script-run-flags.ts`, the walks of `script-function-callers.ts` and `shell-callers.ts` | 2, 4, 6, chain control, p3 | +600 / -950 |
 | 2 | manifest and just front-ends | `manifest-script-callers.ts`, `just-run-callers.ts`, `just-command-line-values.ts`, the forward part of `package-script-sites.ts`, the paste-only keep rule | 3, 3b, jr-via-script, jr-via-npm, jc-export-var | +250 / -320 |
-| 3 | YAML front-end with composite actions; unmodelled-text front-end | `call-flag-accounting.ts` except the exit check (~40) | 1a, 1b, 1c, gr | +260 / -290 |
-| 4 | make and image front-ends | `make-command-line-callers.ts`, `passed-on-calls.ts`, the caller half of `make-command-line-overrides.ts`, `image-run-callers.ts` | none new; one path for make and images | +260 / -530 |
+| 3 | YAML front-end with composite actions and reusable workflows; Taskfile front-end; unmodelled texts as callers of manifest scripts and make targets | `call-flag-accounting.ts` except the exit check (~40) | 1a, 1b, 1c, gr, p7 | +320 / -290 |
+| 4 | make and image front-ends, sub-make forwards | `make-command-line-callers.ts`, `passed-on-calls.ts`, the caller half of `make-command-line-overrides.ts`, `image-run-callers.ts` | p4 sub-make | +280 / -530 |
 | 5 (optional) | the caller list of a shell function from the graph | the caller half of `sourced-function-callers.ts`, `sourced-caller-graph.ts` | none | +60 / -200 |
 
 Expected size: the caller mechanisms go from about 2,860 lines to about 1,840 (about 1,430 new
@@ -297,14 +399,42 @@ passes an old flag.
 3. *Cycles?* A cycle never renames flags at sites: a site with an old flag keeps the name. A
    cycle with no old flag renames as any closed set. (Case 4.)
 4. *Texts no reader models?* A front-end that lexes each line and each quoted part of it emits
-   roots before the decision, so it can keep a name. A line it cannot lex calls nothing, as the
-   net today; this limit stays written in ADR-048. (Case gr.)
+   roots before the decision, so it can keep a name. A line that names a body and is not read
+   as a run of it is an `unread-site` call, never nothing. (Case gr; review point 5.)
 5. *just variables?* `{{x}}` holes, `*args` and exported variables read as `$x` are slots of
    the recipe; `just x=… r`, `--set x …` and recipe arguments fill them. (Cases 3, jr, jc.)
 6. *Composite actions?* Their `run` texts are `command-text` roots; `${{ inputs.x }}` is a
    named slot filled by the `with:` of each `uses: ./dir`; an action may be used from other
    repositories, so its `entry` is open. (Case 1.)
-7. *Value readers and sourced values?* Not in the graph; `value-readers.ts` keeps its own walk.
-   Stage 5 may reuse the caller list only.
+7. *Value readers and sourced values?* Not in the graph; `value-readers.ts` keeps its own walk
+   ("Values that reach a body without a forward piece" gives the owner of each path). Stage 5
+   may reuse the caller list only.
 8. *Step texts?* The step kinds and texts stay (`caller-arguments` with its edge). Only wrong
    reasons go away, and steps move to the line that writes the flag.
+9. *Tasks and reusable workflows?* Both are bodies (review point 7). A task's `entry` is open,
+   as a user runs `task gen -- -it` by hand and main keeps the name at `{{.CLI_ARGS}}` today. A
+   reusable workflow's `entry` is open too, as other repositories may call it. A seen caller
+   then moves the step to the line that writes the flag. Stage 3.
+
+## Review of the first version
+
+The review accepted the one graph and rejected the smaller patch option. Its seven points, as
+checked against the code:
+
+1. *G generators on one chain cost G·N.* Right, and true of main as well: `runSitesOf` is
+   memoized per script, not per chain, and `functionSitesOf` is not memoized. Answered by the
+   one pass over strongly connected components with constant-size summaries.
+2. *Work per slot.* Right. Answered by indexing pieces by (callee, slot) and folding the open
+   parts of a call once per callee.
+3. *Positions.* Right that one `words` slot is too coarse; wrong that main is more precise
+   today. Main has no positions: `positional-sets.ts` reads `set --` and `shift` only to say
+   whether the callers' words still reach, and every `$k` is read as all words (the p3 cases).
+   Answered by positional slots with two widening rules; no precision of main is lost.
+4. *Values that pass through.* Right; each path now has one owner (the table above). The
+   sub-make case is a silent miss on main and rc.16 and goes to stage 4.
+5. *Unmodelled text.* Right: a naming line that is not read is an `unread-site` call. As the
+   shell front-end of stage 1 replaces `callerSitesIn`, which reads every naming file today, the
+   rule is built and measured in stage 1, not stage 3.
+6. *The exit check.* Right; the user keeps the step.
+7. *Tasks and reusable workflows.* Added as bodies, stage 3. Main fails closed on both (a kept
+   name with a step at the generator); rc.16 is silent.
