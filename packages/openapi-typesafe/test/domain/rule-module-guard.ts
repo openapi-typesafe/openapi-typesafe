@@ -88,7 +88,7 @@ export function patternModuleClasses(file: ts.SourceFile): string[] {
   const found: string[] = [];
   const visit = (node: ts.Node): void => {
     if (ts.isClassLike(node)) {
-      found.push(node.getText(file).split("\n")[0] ?? "");
+      found.push(node.getText(file).split(/\r?\n/)[0] ?? "");
     }
     ts.forEachChild(node, visit);
   };
