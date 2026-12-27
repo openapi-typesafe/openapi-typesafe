@@ -1,5 +1,5 @@
 import type { IrMember, IrTupleType, IrType } from "../../../domain/ir/nodes.js";
-import type { TemplateShape } from "../document/template-key-match.js";
+import type { MemberIndex } from "../member-index.js";
 import {
   type Evaluated,
   type Evaluation,
@@ -11,12 +11,18 @@ import {
   tupleAsArray,
   unionType,
 } from "./evaluation.js";
-import { flatParts, hasDisjointPrimitives } from "./intersection-parts.js";
+import type { FreeResults } from "./free-results.js";
+import { builtInIndex, indexKey, isNumberIndex, keyShapesOf, UNKNOWN_KEY } from "./index-keys.js";
+import {
+  type IntersectionFacts,
+  type IntersectionTypes,
+  intersectionFacts,
+  partsRead,
+} from "./intersection-reads.js";
+import { memberRead, type RawKeyTypes } from "./signature-index.js";
+import { declaredFirst } from "./type-rules.js";
 
 const UNDEFINED: IrType = { kind: "keyword", keyword: "undefined" };
-
-import { memberRead, type RawKeyTypes } from "./signature-index.js";
-import { declaredFirst, isNeverIntersection, type TypeExpansion } from "./type-rules.js";
 
 /**
  * Indexed access (`T["key"]`, `T[number]`) on the generated types, as TypeScript reads it, for
@@ -24,11 +30,15 @@ import { declaredFirst, isNeverIntersection, type TypeExpansion } from "./type-r
  */
 
 /** The part of the evaluator that indexed access uses. */
-export interface IndexedTypes extends TypeExpansion {
+export interface IndexedTypes extends IntersectionTypes {
   expand(value: Evaluated): Evaluation;
   index(value: Evaluated, index: IrType): Evaluation;
   /** The key types of the raw keys of templated paths (`signature-index.ts`). */
   readonly keyTypes: RawKeyTypes;
+  /** The members of the object types this evaluator reads, by key. */
+  readonly memberIndex: MemberIndex;
+  /** The facts of the intersections it indexes, kept where they expanded no reference. */
+  readonly intersections: FreeResults<IntersectionFacts>;
 }
 
 /** `value[index]` for a string literal, `string` or `number` index. */
@@ -65,19 +75,19 @@ function memberType(
   members: readonly IrMember[],
   index: IrType,
 ): Evaluation {
-  const keys = keyShapesOf(types, index);
+  const keys = keyShapesOf(types.keyTypes, index);
   if (keys === UNKNOWN_KEY) {
     return OPAQUE;
   }
   if (keys === null) {
     // `string` or `number`: the generator writes only `[key: string]`, which both read. Without
     // it neither has a match (TS2537), named properties do not count.
-    const signature = members.find((member) => member.kind === "indexSignature");
+    const [signature] = types.memberIndex.indexSignatures(members);
     return signature === undefined ? MISSING : flattened(types, owner, signature.type);
   }
   // `T[A | B]` is `T[A] | T[B]`; a key that reads several signatures reads their intersection.
   const found = keys.map((key): Evaluation => {
-    const read = memberRead(members, key, types.keyTypes);
+    const read = memberRead({ members, index: types.memberIndex }, key, types.keyTypes);
     if (read.kind !== "types") {
       return read;
     }
@@ -93,33 +103,19 @@ function memberType(
   return { ...owner, type: unionType((found as Evaluated[]).map((member) => member.type)) };
 }
 
-const UNKNOWN_KEY = "unknown";
-
-/**
- * The key types of an index: one text for a literal, the key types of the raw key the generator
- * writes for a templated path, null for `string` and `number`, and `unknown` for another raw key.
- */
-function keyShapesOf(
-  types: IndexedTypes,
-  index: IrType,
-): readonly TemplateShape[] | null | typeof UNKNOWN_KEY {
-  const key = indexKey(index);
-  if (key !== null) {
-    return [{ texts: [key], types: [] }];
-  }
-  return index.kind === "raw" ? (types.keyTypes.get(index.text) ?? UNKNOWN_KEY) : null;
-}
-
 function partsIndex(
   types: IndexedTypes,
   owner: Evaluated,
   written: readonly IrType[],
   index: IrType,
 ): Evaluation {
-  const parts = flatParts(types, owner, written);
-  if (hasDisjointPrimitives(types, owner, parts) || isNeverIntersection(types, owner, parts)) {
+  const facts = types.intersections.read(written, owner.deep, () =>
+    intersectionFacts(types, owner, written),
+  );
+  if (facts.isNever) {
     return { ...owner, type: NEVER };
   }
+  const parts = partsRead(types, facts, index);
   const found = parts.map((type) => types.index({ ...owner, type }, index));
   if (found.some((part) => part.kind === "opaque") || isArrayMix(types, owner, parts, index)) {
     return OPAQUE;
@@ -265,34 +261,4 @@ function tupleIndex(
 /** The union of a tuple's items; `expand` keeps only tuples that `tupleAsArray` reads. */
 function tupleItems(tuple: IrTupleType): IrType {
   return tupleAsArray(tuple)?.element ?? NEVER;
-}
-
-function indexKey(index: IrType): string | null {
-  if (index.kind === "stringLiteral") {
-    return index.value;
-  }
-  return index.kind === "numberLiteral" ? String(index.value) : null;
-}
-
-function isNumberIndex(index: IrType): boolean {
-  const key = indexKey(index);
-  return (index.kind === "keyword" && index.keyword === "number") || /^\d+$/.test(key ?? "");
-}
-
-function isStringIndex(index: IrType): boolean {
-  return index.kind === "keyword" && index.keyword === "string";
-}
-
-/**
- * A key of a primitive or an array: a built-in member is opaque, any other key is missing. They
- * have no `[key: string]` signature, so `string` has no match either (TS2537); `number` reads the
- * characters of a string and the items of an array.
- */
-function builtInIndex(index: IrType): Evaluation {
-  if (isStringIndex(index)) {
-    return MISSING;
-  }
-  const key = indexKey(index);
-  const isBuiltIn = key === null || key in String.prototype || key in Array.prototype;
-  return isBuiltIn || key in Number.prototype ? OPAQUE : MISSING;
 }

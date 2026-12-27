@@ -1,4 +1,4 @@
-import type { Finding, Locate } from "./argument-findings.js";
+import { type Finding, type Locate, withoutValue } from "./argument-findings.js";
 import type { DocumentString } from "./config-documents.js";
 import type { ManualStep, WordRename } from "./migration-findings.js";
 
@@ -20,33 +20,85 @@ export interface PlaceReading {
   readonly isPaired: boolean;
 }
 
-/** The readings of one place, and the finding each gives there. */
-interface PlaceReaders {
-  readonly place: DocumentString;
-  readonly readings: PlaceReading[];
+/** One reading of a place: the reading, its own strings there, and what it finds there. */
+interface PlaceRead {
+  readonly reading: PlaceReading;
+  /** The first of its strings at the place, and all of them. */
+  readonly first: DocumentString;
+  readonly strings: DocumentString[];
+  readonly findings: Finding[];
 }
 
-const findingsAt = (reading: PlaceReading, place: DocumentString): Finding[] =>
-  reading.findings.filter(({ offset }) => offset >= place.start && offset < place.end);
+/** The readings of one place, and how many containers read it. */
+interface PlaceReaders {
+  readonly place: DocumentString;
+  readonly reads: PlaceRead[];
+  containers: number;
+}
 
-/** The places that more than one container reads, each with its readings. */
-function sharedPlaces(readings: readonly PlaceReading[]): PlaceReaders[] {
-  const byStart = new Map<number, PlaceReaders>();
-  for (const reading of readings) {
-    for (const place of reading.places) {
-      const found = byStart.get(place.start) ?? { place, readings: [] };
-      found.readings.push(reading);
-      byStart.set(place.start, found);
+/** The index of the last place that starts at or before an offset, in places sorted by start. */
+function placeIndexOf(starts: readonly number[], offset: number): number {
+  let low = 0;
+  let high = starts.length - 1;
+  while (low < high) {
+    const middle = Math.ceil((low + high) / 2);
+    [low, high] = (starts[middle] ?? 0) <= offset ? [middle, high] : [low, middle - 1];
+  }
+  return low;
+}
+
+/**
+ * A reading's strings and findings at each place it reads, by the place's start: each finding is
+ * placed once (binary search), and a place the reading lists twice keeps both strings.
+ */
+function readsByStart(reading: PlaceReading): Map<number, PlaceRead> {
+  const byStart = new Map<number, PlaceRead>();
+  for (const place of reading.places) {
+    const found = byStart.get(place.start) ?? { reading, first: place, strings: [], findings: [] };
+    found.strings.push(place);
+    byStart.set(place.start, found);
+  }
+  const sorted = [...reading.places].sort((left, right) => left.start - right.start);
+  const starts = sorted.map(({ start }) => start);
+  for (const finding of reading.findings) {
+    const place = sorted[placeIndexOf(starts, finding.offset)];
+    if (place !== undefined && finding.offset >= place.start && finding.offset < place.end) {
+      byStart.get(place.start)?.findings.push(finding);
     }
   }
-  return [...byStart.values()].filter(({ readings: found }) => found.length > 1);
+  return byStart;
+}
+
+/**
+ * The places that more than one container reads, each with its readings. Containers that share
+ * a reading (shared-container-readings.ts) give it once, so the work is in the readings, not in
+ * the containers that use them.
+ */
+function sharedPlaces(readings: readonly PlaceReading[]): PlaceReaders[] {
+  const byStart = new Map<number, PlaceReaders>();
+  const counts = new Map<PlaceReading, number>();
+  for (const reading of readings) {
+    counts.set(reading, (counts.get(reading) ?? 0) + 1);
+  }
+  for (const [reading, containers] of counts) {
+    for (const [start, read] of readsByStart(reading)) {
+      const place = read.first;
+      const found = byStart.get(start) ?? { place, reads: [], containers: 0 };
+      found.reads.push(read);
+      found.containers += containers * read.strings.length;
+      byStart.set(start, found);
+    }
+  }
+  return [...byStart.values()].filter(({ containers }) => containers > 1);
 }
 
 /** What a reading finds at a place, as one key that two equal readings share. */
 const readingKey = (findings: readonly Finding[]): string =>
   JSON.stringify(
     findings
-      .map(({ edit, change, manualStep }) => JSON.stringify({ edit, change, manualStep }))
+      .map(({ edit, change, manualStep }) =>
+        JSON.stringify({ edit, change: withoutValue(change), manualStep }),
+      )
       .sort(),
   );
 
@@ -68,15 +120,15 @@ export function renamesOf(findings: readonly Finding[], text: string): WordRenam
  * One shared place: a part that the anchor's own map holds alone is read in the maps that use
  * it; where the others differ, their edits there become one step.
  */
-function readShared({ place, readings }: PlaceReaders, context: SharedContext): void {
-  const isPart = (reading: PlaceReading): boolean =>
-    !reading.isPaired && context.written.has(reading.places.find((at) => at === place));
-  const parts = readings.filter(isPart);
-  const counted = readings.filter((reading) => !isPart(reading));
-  for (const finding of parts.flatMap((reading) => findingsAt(reading, place))) {
+function readShared({ place, reads }: PlaceReaders, context: SharedContext): void {
+  const isPart = ({ reading, strings }: PlaceRead): boolean =>
+    !reading.isPaired && strings.includes(place) && context.written.has(place);
+  const parts = reads.filter(isPart);
+  const counted = reads.filter((read) => !isPart(read));
+  for (const finding of parts.flatMap(({ findings }) => findings)) {
     context.outcome.dropped.add(finding);
   }
-  const found = counted.map((reading) => findingsAt(reading, place));
+  const found = counted.map(({ findings }) => findings);
   if (new Set(found.map(readingKey)).size <= 1) {
     return;
   }
@@ -113,7 +165,7 @@ export function sharedPlaceFindings(
   for (const shared of sharedPlaces(readings)) {
     readShared(shared, { ...context, outcome });
   }
-  const kept = readings.flatMap(({ findings }) =>
+  const kept = [...new Set(readings)].flatMap(({ findings }) =>
     findings.filter((finding) => !outcome.dropped.has(finding)),
   );
   return [...kept, ...outcome.steps];

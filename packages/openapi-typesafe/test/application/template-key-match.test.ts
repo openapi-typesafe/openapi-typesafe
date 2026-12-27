@@ -1,3 +1,4 @@
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import {
   isAssignableToTemplate,
@@ -5,6 +6,7 @@ import {
   type TemplatePlaceholder,
   type TemplateShape,
 } from "../../src/application/transform/document/template-key-match.js";
+import { referenceIsAssignableToTemplate } from "../fakes/reference-template-key-match.js";
 
 /** TypeScript's assignability of key types to template literal types (upstream #1752). */
 
@@ -70,10 +72,76 @@ describe("isAssignableToTemplate", () => {
   });
 });
 
+describe("isAssignableToTemplate positions", () => {
+  it("isAssignableToTemplate reads a later text of the source from its start", () => {
+    const target = shape("/", "string", "/", "string", "");
+
+    expect(isAssignableToTemplate(shape("/abcd", "string", "/y"), target)).toBe(true);
+  });
+
+  it("isAssignableToTemplate leaves the target's last text out of the last inference", () => {
+    expect(isAssignableToTemplate(literal("/a/5/x"), shape("/a/", "number", "/x"))).toBe(true);
+  });
+});
+
 describe("isNumberText", () => {
   it("isNumberText accepts finite numbers and rejects an empty or other text", () => {
     expect(isNumberText("-1.5e3")).toBe(true);
     expect(isNumberText("")).toBe(false);
     expect(isNumberText("Infinity")).toBe(false);
+  });
+});
+
+const PROPERTY_SEED = 20_261_123;
+const PROPERTY_RUNS = 20_000;
+
+/**
+ * Short texts of path characters, numbers among them, so texts often repeat and overlap: a
+ * Cyrillic letter, a surrogate pair, a lone surrogate, the last ASCII and the first other code
+ * unit too, and number forms a number placeholder takes.
+ */
+const shortText = fc.string({
+  unit: fc.constantFrom(
+    "a",
+    "1",
+    "/",
+    ".",
+    "-",
+    "e",
+    "+",
+    "я",
+    "😀",
+    "1e5",
+    "-1.5",
+    "\u007f",
+    "\u0080",
+    "\udc00",
+  ),
+  maxLength: 4,
+});
+
+const shapes = fc
+  .array(fc.tuple(fc.constantFrom<TemplatePlaceholder>("string", "number"), shortText), {
+    maxLength: 3,
+  })
+  .chain((parts) =>
+    shortText.map(
+      (first): TemplateShape => ({
+        texts: [first, ...parts.map(([, text]) => text)],
+        types: parts.map(([type]) => type),
+      }),
+    ),
+  );
+
+describe("isAssignableToTemplate scan", () => {
+  it("isAssignableToTemplate decides every pair as the scan that keeps its inferences", () => {
+    fc.assert(
+      fc.property(shapes, shapes, (source, target) => {
+        expect(isAssignableToTemplate(source, target)).toBe(
+          referenceIsAssignableToTemplate(source, target),
+        );
+      }),
+      { seed: PROPERTY_SEED, numRuns: PROPERTY_RUNS },
+    );
   });
 });

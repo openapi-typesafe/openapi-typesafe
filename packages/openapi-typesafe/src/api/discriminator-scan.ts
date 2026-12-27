@@ -21,8 +21,9 @@ import {
   patchDiscriminatorEnum,
   recordEnumParent,
   type ScanState,
+  valuesMappedTo,
 } from "./discriminator-patch.js";
-import { resolveDocumentRef, walkDocument } from "./document-refs.js";
+import { resolveDocumentRef, walkDocumentObjects } from "./document-refs.js";
 
 /**
  * The inherited discriminator pre-pass. It finds every discriminator in the bundled document and
@@ -72,7 +73,7 @@ function patchMappedSchemas(
   discriminator: Omit<EnumPatch, "ref" | "values">,
 ): void {
   for (const [ref, { inferred, defined }] of Object.entries(mapping)) {
-    const isSkipped = !mergesValues(state) && state.refsHandled.includes(ref);
+    const isSkipped = !mergesValues(state) && state.handledRefs.has(ref);
     if (isSkipped || (!inferred && !defined)) {
       continue;
     }
@@ -91,13 +92,13 @@ function patchMappedSchemas(
 function collectDiscriminator(
   state: ScanState,
   value: Record<string, unknown>,
-  path: (string | number)[],
+  path: () => (string | number)[],
 ): void {
   const discriminator = value.discriminator as DiscriminatorObject | undefined;
   if (!discriminator?.propertyName) {
     return;
   }
-  const discriminatorRef = appendPointer(ROOT_POINTER, path);
+  const discriminatorRef = appendPointer(ROOT_POINTER, path());
   state.objects[discriminatorRef] = discriminator;
   state.owners.add(discriminatorRef);
   if (!Array.isArray(value.oneOf)) {
@@ -108,13 +109,6 @@ function collectDiscriminator(
     addDefinedMapping(mapping, discriminator.mapping);
   }
   patchMappedSchemas(state, mapping, { discriminator, discriminatorRef });
-}
-
-/** The mapping keys of `discriminator` that point at `ref`. */
-function valuesMappedTo(discriminator: DiscriminatorObject, ref: string): string[] {
-  return Object.entries(discriminator.mapping ?? {})
-    .filter(([, mappedRef]) => canonicalRef(mappedRef) === ref)
-    .map(([mappedValue]) => mappedValue);
 }
 
 /**
@@ -162,7 +156,7 @@ function inheritFromRef(state: ScanState, parentRef: string, ref: string): boole
   if (!discriminator) {
     return false;
   }
-  const values = valuesMappedTo(discriminator, ref);
+  const values = valuesMappedTo(state, discriminator, ref);
   const patch = { ref, values, discriminator, discriminatorRef: parentRef };
   if (values.length > 0 && patchDiscriminatorEnum(state, patch)) {
     markHandled(state, ref);
@@ -180,24 +174,20 @@ function inheritFromRef(state: ScanState, parentRef: string, ref: string): boole
 function inheritDiscriminators(
   state: ScanState,
   value: Record<string, unknown>,
-  path: (string | number)[],
+  path: () => (string | number)[],
 ): void {
   if (!Array.isArray(value.allOf)) {
     return;
   }
+  const ref = appendPointer(ROOT_POINTER, path());
   for (const item of value.allOf as (SchemaObject | ReferenceObject)[]) {
     if ("$ref" in item) {
-      if (!inheritFromRef(state, canonicalRef(item.$ref), appendPointer(ROOT_POINTER, path))) {
+      if (!inheritFromRef(state, canonicalRef(item.$ref), ref)) {
         return;
       }
     } else if (item.discriminator?.propertyName) {
       // The inline item is typed at the schema's own location.
-      recordInherited(
-        state,
-        appendPointer(ROOT_POINTER, path),
-        item.discriminator,
-        appendPointer(ROOT_POINTER, path),
-      );
+      recordInherited(state, ref, item.discriminator, ref);
     }
   }
 }
@@ -220,7 +210,7 @@ export interface DiscriminatorScan {
  */
 function applyInferredPatches(state: ScanState): void {
   // A value that a schema declares itself came from a mapping as well.
-  const mapped = new Set([...state.patchedEnums.keys(), ...state.declaredKeys]);
+  const mapped = new Set([...state.patchedEnums.keys(), ...state.declaredPatches.keys()]);
   for (const patch of state.inferredPatches) {
     if (!mapped.has(enumKey(patch)) && patchDiscriminatorEnum(state, patch)) {
       markHandled(state, patch.ref);
@@ -240,17 +230,19 @@ export function findDiscriminators(
     objects: {},
     owners: new Set(),
     refsHandled: [],
+    handledRefs: new Set(),
+    mappedValues: new WeakMap(),
     patchedEnums: new Map(),
     inferredPatches: [],
     otherInferredPatches: [],
     otherProperties: {},
-    declaredKeys: new Set(),
+    declaredPatches: new Map(),
     enumParents: new Map(),
     replacedProperties: new Map(),
   };
-  walkDocument(schema, (value, path) => collectDiscriminator(state, value, path));
+  walkDocumentObjects(schema, (value, path) => collectDiscriminator(state, value, path));
   // A second pass, because an `allOf` may name a discriminator that is defined later.
-  walkDocument(schema, (value, path) => inheritDiscriminators(state, value, path));
+  walkDocumentObjects(schema, (value, path) => inheritDiscriminators(state, value, path));
   applyInferredPatches(state);
   const { objects, refsHandled, enumParents, otherProperties, replacedProperties } = state;
   return { objects, refsHandled, enumParents, otherProperties, replacedProperties };

@@ -1,17 +1,19 @@
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
-import { migrateCommandLines } from "../../src/domain/command-migration.js";
 import { usedDocumentStrings } from "../../src/domain/config-documents.js";
 import { runsGenerator } from "../../src/domain/file-variables.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
-import { shellCommands } from "../../src/domain/shell-words.js";
+import { migrateCommandLines } from "../../src/domain/script-migration.js";
+import { ownParsedCommands } from "../../src/domain/shell-policy/parsed-commands.js";
+import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
 import { GITLAB_CI_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 
 const yaml = createYamlTextReader();
 function migrateGitlab(text: string) {
   const read = yaml.read(text);
-  const strings = read.kind === "read" ? usedDocumentStrings(read.documents) : [];
+  const strings =
+    read.kind === "read" ? usedDocumentStrings(read.documents, aliasUseClass(GITLAB_CI_FILE)) : [];
   return migrateYamlCommands(text, ".gitlab-ci.yml", strings, GITLAB_CI_FILE);
 }
 
@@ -26,13 +28,20 @@ describe("migrateCommandLines and appended commands", () => {
 
     const migrated = migrate(text);
 
-    expect(migrated.text).toBe(text.replace("openapi-typescript", "openapi-typesafe"));
+    expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([
+      {
+        kind: "old-name-in-command",
+        location: "gen.bash:1",
+        word: "openapi-typescript",
+        calledWith: { location: "gen.bash:2", flags: ["-it"] },
+      },
       {
         kind: "variable-not-only-generator",
         location: "gen.bash:2",
         variable: "$H",
         flags: ["-it"],
+        keptAt: "gen.bash:1",
       },
     ]);
   });
@@ -96,7 +105,7 @@ describe("runsGenerator", () => {
     ["node_modules/openapi-typescript/bin/cli.js a.yaml", false],
     ["openapi-typescript-helpers a.yaml", false],
   ])("runsGenerator of %s is %s", (line, expected) => {
-    expect(runsGenerator(shellCommands(line)[0] ?? [])).toBe(expected);
+    expect(runsGenerator(ownParsedCommands(line)[0] ?? [])).toBe(expected);
   });
 });
 

@@ -13,9 +13,19 @@ export function parseRefPointer(ref: string): string[] {
     .filter((segment) => segment.length > 0);
 }
 
+/** The characters an escape of a pointer segment starts with. */
+const ESCAPE_START_CHARACTERS = /[~%]/;
+
 function unescapePointerSegment(segment: string): string {
+  // Without `~` or `%` nothing is escaped: decoding would return the segment as it is.
+  if (!ESCAPE_START_CHARACTERS.test(segment)) {
+    return segment;
+  }
   return decodeURIComponent(segment.replaceAll("~1", "/").replaceAll("~0", "~"));
 }
+
+/** The characters {@link escapePointerSegment} escapes. */
+const ESCAPED_CHARACTERS = /[~/%#]/;
 
 /**
  * Escape one segment for a JSON Pointer in a `$ref` fragment: `~` → `~0` and `/` → `~1` (RFC 6901),
@@ -25,6 +35,11 @@ function unescapePointerSegment(segment: string): string {
  * reading starts at the first `#/`, so an unescaped key `a#` cut the pointer short.
  */
 export function escapePointerSegment(segment: string): string {
+  // Nearly every key holds none of the four characters: it is its own escape, and the four scans
+  // and copies below cost a tenth of the document walks.
+  if (!ESCAPED_CHARACTERS.test(segment)) {
+    return segment;
+  }
   return segment
     .replaceAll("~", "~0")
     .replaceAll("/", "~1")
@@ -67,6 +82,14 @@ export function childPointer(pointer: string, key: string): string {
 }
 
 /**
+ * A local pointer that is canonical as written: non-empty segments without `~`, `%` or `#`.
+ * Reading such a text unescapes nothing and drops no segment, and writing the segments back
+ * escapes nothing, so the parse and rebuild would return the same text. Nearly every `$ref` of
+ * a document has this form, and `canonicalRef` runs for each `$ref` and mapping value.
+ */
+const CANONICAL_AS_WRITTEN = /^#(?:\/[^/~%#]+)+$/;
+
+/**
  * A local `$ref` or `mapping` value in the form {@link appendPointer} builds, so that pointers
  * compare as text whatever escapes the document chose: `.../a#b` and `.../a%23b` are both
  * `.../a%23b`. Redocly writes a bundled `mapping` value percent-decoded, which is no pointer for a
@@ -74,7 +97,7 @@ export function childPointer(pointer: string, key: string): string {
  * external `$ref` or a bare schema name, is returned unchanged.
  */
 export function canonicalRef(ref: string): string {
-  if (!ref.startsWith(`${ROOT_POINTER}/`)) {
+  if (!ref.startsWith(`${ROOT_POINTER}/`) || CANONICAL_AS_WRITTEN.test(ref)) {
     return ref;
   }
   return appendPointer(ROOT_POINTER, refSegments(ref));

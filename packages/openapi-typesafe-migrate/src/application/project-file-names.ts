@@ -7,6 +7,18 @@ export const YAML_EXTENSIONS: ReadonlySet<string> = new Set([".yml", ".yaml"]);
 export const MAKEFILE_NAMES: ReadonlySet<string> = new Set(["Makefile", "makefile", "GNUmakefile"]);
 export const JUSTFILE_NAMES: ReadonlySet<string> = new Set(["justfile", "Justfile", ".justfile"]);
 export const DOCKERFILE_NAMES: ReadonlySet<string> = new Set(["Dockerfile", "Containerfile"]);
+/**
+ * The names a Dockerfile goes by beside its own (round 20): `Dockerfile.dev`, `gen.Dockerfile`,
+ * as `docker build -f` and Compose `build.dockerfile` name them. A doc about one (`.md`,
+ * `.txt`) is no Dockerfile.
+ */
+const DOCKERFILE_NAME_RE =
+  /^(?:(?:Dockerfile|Containerfile)\.[\w.-]+|[\w.-]+\.(?:Dockerfile|Containerfile|dockerfile))$/;
+const DOC_SUFFIX_RE = /\.(?:md|txt|rst|adoc)$/i;
+
+/** Whether a file name is a Dockerfile's (above). */
+export const isDockerfileName = (name: string): boolean =>
+  DOCKERFILE_NAMES.has(name) || (DOCKERFILE_NAME_RE.test(name) && !DOC_SUFFIX_RE.test(name));
 /** Git hooks that husky runs; `.husky/_/` holds husky's own generated scripts. */
 export const HUSKY_FOLDER = ".husky/";
 export const HUSKY_INTERNALS = ".husky/_/";
@@ -43,6 +55,9 @@ export const DEPENDABOT_FILES: ReadonlySet<string> = new Set([
   ".github/dependabot.yml",
   ".github/dependabot.yaml",
 ]);
+/** Whether a path is a Dependabot config, at the root or in a nested project. */
+export const isDependabotConfig = (path: string): boolean =>
+  [...DEPENDABOT_FILES].some((file) => path === file || path.endsWith(`/${file}`));
 export const WORKSPACE_FILE = "pnpm-workspace.yaml";
 export const YARNRC_FILE_NAME = ".yarnrc.yml";
 /** pnpm reads a manifest from `package.yaml` too. */
@@ -89,12 +104,47 @@ export const isInFolder = (path: string, folder: string): boolean =>
  * (`ci.azure-pipelines.yml`, `azure-pipelines-release.yaml`), and any file in `.azure-pipelines/`
  * or `.azuredevops/`. Azure reads the file a pipeline names, whatever its name.
  */
-const AZURE_PIPELINES_FILE_RE = /^(?:[^/]+[.-])?azure-pipelines(?:[.-][^/]+)?\.ya?ml$/;
 const AZURE_PIPELINES_FOLDERS: readonly string[] = [".azure-pipelines/", ".azuredevops/"];
+const AZURE_PIPELINES = "azure-pipelines";
+const AZURE_NAME_SEPARATORS: ReadonlySet<string> = new Set([".", "-"]);
+const YAML_ENDINGS: readonly string[] = [".yml", ".yaml"];
+/** A named part needs one character or more past its separator: `x.azure-pipelines`. */
+const NAMED_PART_MIN_LENGTH = 2;
+
+/** Whether `azure-pipelines` at `at` of a name without its ending is the whole name or a part. */
+function isAzurePart(stem: string, at: number): boolean {
+  const end = at + AZURE_PIPELINES.length;
+  const isStart =
+    at === 0 || (at >= NAMED_PART_MIN_LENGTH && AZURE_NAME_SEPARATORS.has(stem.charAt(at - 1)));
+  const isEnd =
+    end === stem.length ||
+    (stem.length >= end + NAMED_PART_MIN_LENGTH && AZURE_NAME_SEPARATORS.has(stem.charAt(end)));
+  return isStart && isEnd;
+}
+
+/**
+ * Whether a file name is an Azure Pipelines name. Each `azure-pipelines` of the name is looked
+ * at once: the regular expression it replaces (`^(?:[^/]+[.-])?azure-pipelines(?:[.-][^/]+)?
+ * \.ya?ml$`) tried every length of the named part, which grows with the square of the name.
+ */
+function isAzurePipelinesName(name: string): boolean {
+  const ending = YAML_ENDINGS.find((candidate) => name.endsWith(candidate));
+  const stem = ending === undefined ? "" : name.slice(0, -ending.length);
+  for (
+    let at = stem.indexOf(AZURE_PIPELINES);
+    at !== -1;
+    at = stem.indexOf(AZURE_PIPELINES, at + 1)
+  ) {
+    if (isAzurePart(stem, at)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 export function isAzurePipelinesFile(path: string): boolean {
   const isInAzureFolder = AZURE_PIPELINES_FOLDERS.some((folder) => isInFolder(path, folder));
-  return AZURE_PIPELINES_FILE_RE.test(baseName(path)) || isInAzureFolder;
+  return isAzurePipelinesName(baseName(path)) || isInAzureFolder;
 }
 
 /** Whether a path is a CI config, also in a nested project (`apps/api/.gitlab-ci.yml`). */
@@ -113,3 +163,32 @@ export function extensionOf(path: string): string {
   const dot = name.lastIndexOf(".");
   return dot <= 0 ? "" : name.slice(dot);
 }
+
+const isHuskyHook = (path: string): boolean =>
+  (path.startsWith(HUSKY_FOLDER) || path.includes(`/${HUSKY_FOLDER}`)) &&
+  !path.includes(HUSKY_INTERNALS);
+
+/** The file direnv sources into the shell of a folder: a shell script whatever its name. */
+const DIRENV_FILE = ".envrc";
+
+/**
+ * Whether a path is a shell script by its name: a `.sh` file, a git hook that husky runs, or
+ * a direnv `.envrc`.
+ */
+export const isShellScriptPath = (path: string): boolean =>
+  SHELL_EXTENSIONS.has(extensionOf(path)) || isHuskyHook(path) || baseName(path) === DIRENV_FILE;
+
+/** The name of a dotenv file, and the start of the names of its variants (`.env.local`). */
+const DOTENV_FILE = ".env";
+const DOTENV_VARIANT_PREFIX = ".env.";
+
+/**
+ * Whether a path is a dotenv file (`.env`, `.env.local`): data that dotenv, Docker or Compose
+ * read whole, read as shell only where a shell sources it (dotenv-migration.ts).
+ */
+export const isDotenvPath = (path: string): boolean =>
+  baseName(path) === DOTENV_FILE || baseName(path).startsWith(DOTENV_VARIANT_PREFIX);
+
+/** Whether a path names a Makefile: `Makefile`, `makefile`, `GNUmakefile` or a `.mk` file. */
+export const isMakefilePath = (path: string): boolean =>
+  MAKEFILE_NAMES.has(baseName(path)) || extensionOf(path) === MAKEFILE_EXTENSION;

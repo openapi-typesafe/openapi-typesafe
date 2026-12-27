@@ -75,13 +75,12 @@ describe("createInitHeadersReader", () => {
     expect(read(init)).toBe(init);
   });
 
-  it("createInitHeadersReader keeps headers with a get method that are their own iterator", () => {
+  it("createInitHeadersReader reads headers with a get method that are their own iterator", () => {
     const read = createInitHeadersReader();
     const entries = new Map([[NAME, VALUE]]).entries();
     const headers = Object.assign(entries, { get: () => VALUE });
-    const init = { headers };
 
-    expect(read(init)).toBe(init);
+    expect(read({ headers })).toEqual({ headers: [[NAME, VALUE]] });
   });
 
   it("createInitHeadersReader keeps a pair that is no list for the client to reject", () => {

@@ -2,15 +2,14 @@ import { describe, expect, it } from "vitest";
 import { createJsonTextReader } from "../../src/adapters/json-text/json-text.js";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { fileMigrationFor } from "../../src/application/file-migrations.js";
+import { NO_SOURCED_SCRIPTS } from "../../src/application/sourced-scripts.js";
 import { NO_YAML_REACH } from "../../src/application/yaml-file-reach.js";
 import { NO_CATALOG_PLAN } from "../../src/domain/catalog-plan.js";
-import {
-  documentStrings,
-  type TreeNode,
-  usedDocumentStrings,
-} from "../../src/domain/config-documents.js";
+import { type TreeNode, usedDocumentValues } from "../../src/domain/config-documents.js";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { makefileMigrator } from "../../src/domain/makefile-migration.js";
+import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
+import { DEFAULT_YAML_FILE, GITLAB_CI_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
@@ -25,6 +24,9 @@ const context = {
   yamlReach: NO_YAML_REACH,
   makefiles: makefileMigrator(NO_CALLED_MAKEFILES),
   linkedFiles: new Set<string>(),
+  keptBodies: new Map(),
+  heldValues: new Map(),
+  sourcedScripts: NO_SOURCED_SCRIPTS,
   rewriter: new StubCallbackRewriter(),
   scanner: new QuotedStringScanner(),
   readers: { json: createJsonTextReader(), yaml },
@@ -39,58 +41,57 @@ function documentsOf(text: string): readonly TreeNode[] {
   return read.documents;
 }
 
-/** The key path and the text as written of each string where it is used. */
-const usedOf = (text: string): string[] =>
-  usedDocumentStrings(documentsOf(text)).map(
-    (string) => `${string.path.join(".")}=${text.slice(string.content.start, string.content.end)}`,
-  );
+const renamedAll = (text: string): string =>
+  text.replace("openapi-typescript", "openapi-typesafe").replace("-it", "--immutable");
 
 const migrated = (text: string): ReturnType<typeof migrateYamlCommands> =>
-  migrateYamlCommands(text, ".gitlab-ci.yml", usedDocumentStrings(documentsOf(text)));
-
-describe("usedDocumentStrings", () => {
-  it("usedDocumentStrings gives the strings of an anchor again at the path of each alias", () => {
-    const text = lines(".a: &a [x, y]", "b: { s: [*a, z] }", "c: *a");
-
-    expect(usedOf(text)).toEqual([
-      ".a.0=x",
-      ".a.1=y",
-      "b.s.0.0=x",
-      "b.s.0.1=y",
-      "b.s.1=z",
-      "c.0=x",
-      "c.1=y",
-    ]);
-  });
-
-  it("usedDocumentStrings follows an anchor on an item of a list", () => {
-    const text = lines(".a: [&a x]", "b: *a");
-
-    expect(usedOf(text)).toEqual([".a.0=x", "b=x"]);
-  });
-
-  it("usedDocumentStrings follows the last anchor of a name before the alias", () => {
-    const text = lines(".a: &a x", "b: *a", ".c: &a y", "d: *a");
-
-    expect(usedOf(text)).toEqual([".a=x", "b=x", ".c=y", "d=y"]);
-  });
-
-  it("usedDocumentStrings follows an alias inside an anchor and stops at one inside its own", () => {
-    const text = lines(".a: &a x", ".b: &b [*a]", "c: *b", "d: &d [*d, y]");
-
-    expect(usedOf(text)).toEqual([".a=x", ".b.0=x", "c.0=x", "d.1=y"]);
-  });
-
-  it("documentStrings does not follow aliases", () => {
-    const text = lines(".a: &a x", "b: *a");
-
-    expect(documentStrings(documentsOf(text)).map((string) => string.path.join("."))).toEqual([
-      ".a",
-    ]);
-  });
-});
+  migrateYamlCommands(
+    text,
+    ".gitlab-ci.yml",
+    usedDocumentValues(documentsOf(text), aliasUseClass(GITLAB_CI_FILE)),
+    GITLAB_CI_FILE,
+  );
 
 describe("migrateYamlCommands and YAML aliases", () => {
+  // An alias that refers to an earlier place gives its variables to its own part of the file.
+  it("migrateYamlCommands gives a later step the variables of an aliased env map", () => {
+    const text = lines(
+      "jobs:",
+      "  a:",
+      "    steps:",
+      "      - env: &e",
+      "          GEN: npx openapi-typescript",
+      "        run: echo",
+      "      - env: *e",
+      "        run: $GEN api.yaml -it",
+    );
+
+    const result = migrateYamlCommands(
+      text,
+      "ci.yml",
+      usedDocumentValues(documentsOf(text), aliasUseClass(DEFAULT_YAML_FILE)),
+    );
+
+    expect(result.text).toBe(renamedAll(text));
+    expect(result.manualSteps).toEqual([]);
+  });
+
+  it("migrateYamlCommands gives every job that merges an anchor its variables", () => {
+    const text = lines(
+      ".d: &d",
+      "  variables:",
+      "    GEN: npx openapi-typescript",
+      "job1:",
+      "  <<: *d",
+      "  script: [echo]",
+      "job2:",
+      "  <<: *d",
+      "  script: [$GEN api.yaml -it]",
+    );
+
+    expect(migrated(text).text).toBe(renamedAll(text));
+  });
+
   it("migrateYamlCommands migrates a script anchor where its text is", () => {
     const text = lines(
       ".gen_scripts: &gen_scripts",

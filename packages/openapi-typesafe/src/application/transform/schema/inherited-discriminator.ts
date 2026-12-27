@@ -2,7 +2,7 @@ import type { IrMember } from "../../../domain/ir/nodes.js";
 import { unionAt, unionReaches } from "../../../domain/openapi/discriminated-union.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { discriminatorProperty } from "./discriminator-property.js";
-import { ownerEnumMembersType } from "./enum-rule.js";
+import { ownerEnumMembersType } from "./owner-enum.js";
 import type { Discriminator } from "./schema-context.js";
 import type { SchemaRequest } from "./schema-rule.js";
 

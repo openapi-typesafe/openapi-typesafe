@@ -21,6 +21,12 @@ const oldNameStep = (line: number) => ({
   word: "openapi-typescript",
 });
 
+/** The steps when the value on line 1 keeps the old name for its reader on `line`. */
+const heldSteps = (line: number, name: string) => [
+  { ...oldNameStep(1), calledWith: { location: `Makefile:${line}`, flags: ["-it"] } },
+  { ...keptStep(line, name), keptAt: "Makefile:1" },
+];
+
 const migrated = (text: string) => migrateMakefile(text, "Makefile");
 const renamed = (text: string): string =>
   text.replaceAll("openapi-typescript", "openapi-typesafe").replaceAll("-it", "--immutable");
@@ -97,16 +103,25 @@ describe("migrateMakefile and the values make builds", () => {
     expect(migrated(text).manualSteps).toEqual([oldNameStep(1)]);
   });
 
-  it("migrateMakefile reads a value that a computed one starts as a run-time program", () => {
+  it("migrateMakefile keeps a value that a computed one starts, whose reader keeps -it", () => {
     const text = lines(
       "G != echo npx",
       "G += openapi-typescript",
       "gen:",
       `\t${use("G")} a.yaml -it`,
     );
+
     expect(migrated(text)).toMatchObject({
-      text: text.replace("+= openapi-typescript", "+= openapi-typesafe"),
-      manualSteps: [keptStep(4, "G")],
+      text,
+      manualSteps: [
+        {
+          kind: "old-name-in-command",
+          location: "Makefile:2",
+          word: "openapi-typescript",
+          calledWith: { location: "Makefile:4", flags: ["-it"] },
+        },
+        { ...keptStep(4, "G"), keptAt: "Makefile:2" },
+      ],
     });
   });
 });
@@ -143,7 +158,7 @@ describe("migrateMakefile and conditional values", () => {
       `\t${use("G")} a.yaml -it`,
     );
 
-    expect(migrated(text).manualSteps).toEqual([keptStep(9, "G")]);
+    expect(migrated(text).manualSteps).toEqual(heldSteps(9, "G"));
   });
 
   it("migrateMakefile reads one value when both branches run the generator", () => {
@@ -169,7 +184,7 @@ describe("migrateMakefile and conditional values", () => {
       "G := mytool",
     );
 
-    expect(migrated(text).manualSteps).toEqual([keptStep(3, "G")]);
+    expect(migrated(text).manualSteps).toEqual(heldSteps(3, "G"));
   });
 
   it("migrateMakefile reads a reference whose values differ where make reads it", () => {
@@ -184,7 +199,7 @@ describe("migrateMakefile and conditional values", () => {
       `\t${use("G")} a.yaml`,
     );
 
-    expect(migrated(text).manualSteps).toEqual([{ ...keptStep(5, "O") }]);
+    expect(migrated(text).manualSteps).toEqual(heldSteps(5, "O"));
   });
 });
 
@@ -279,7 +294,7 @@ describe("migrateMakefile and values for some targets", () => {
       `\t${use("G")} a.yaml -it`,
     );
 
-    expect(migrated(text).manualSteps).toEqual([keptStep(6, "G")]);
+    expect(migrated(text).manualSteps).toEqual(heldSteps(6, "G"));
   });
 });
 

@@ -1,6 +1,6 @@
 import { INSTALLERS, LAUNCHERS, type Launcher } from "./command-launchers.js";
 import { ASSIGNMENT_RE } from "./shell-assignments.js";
-import type { ShellCommand, ShellWord } from "./shell-words.js";
+import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 
 /**
  * What the words of one shell command are: which word is the program it runs, after launchers
@@ -12,6 +12,8 @@ import type { ShellCommand, ShellWord } from "./shell-words.js";
 export interface PackageWord {
   readonly word: ShellWord;
   readonly value: string;
+  /** Whether a removal names it (`npm uninstall x`), which keeps an old name (round 21). */
+  readonly isRemoved?: boolean;
 }
 
 export interface CommandRoles {
@@ -57,15 +59,53 @@ const FOLDERS_RE = /^.*[/\\]/;
 const entryWord = (word: ShellWord | undefined): string | undefined =>
   word === undefined ? undefined : withoutWindowsSuffix(word.value.replace(FOLDERS_RE, ""));
 
+/** The entry name of the word at an index of a command. */
+type EntryNameAt = (at: number) => string | undefined;
+
+/**
+ * The entry names of a command's words, each read once on first use: every launcher and
+ * installer entry is matched against the same words, which a Makefile reads for each command.
+ */
+function entryNames(words: ShellCommand): EntryNameAt {
+  const names = new Map<number, string | undefined>();
+  return (at) => {
+    if (!names.has(at)) {
+      names.set(at, entryWord(words[at]));
+    }
+    return names.get(at);
+  };
+}
+
+/** A launcher or installer: the words that start it. */
+interface Entry {
+  readonly words: readonly string[];
+}
+
+/**
+ * The entries by their first word, each group in the order of the list, so `pnpm dlx` still
+ * comes before `pnpm`. A command is matched against the few entries its word can start.
+ */
+function byFirstWord<T extends Entry>(entries: readonly T[]): ReadonlyMap<string, readonly T[]> {
+  const groups = new Map<string, T[]>();
+  for (const entry of entries) {
+    const first = entry.words[0] ?? "";
+    groups.set(first, [...(groups.get(first) ?? []), entry]);
+  }
+  return groups;
+}
+
+const INSTALLERS_BY_FIRST_WORD = byFirstWord(INSTALLERS);
+const LAUNCHERS_BY_FIRST_WORD = byFirstWord(LAUNCHERS);
+
 /** The first entry whose words start the command at `index`. */
-function matchingPrefix<T extends { readonly words: readonly string[] }>(
-  entries: readonly T[],
-  words: ShellCommand,
+function matchingPrefix<T extends Entry>(
+  entries: ReadonlyMap<string, readonly T[]>,
+  nameAt: EntryNameAt,
   index: number,
 ): T | undefined {
-  return entries.find((entry) =>
-    entry.words.every((name, offset) => entryWord(words[index + offset]) === name),
-  );
+  return entries
+    .get(nameAt(index) ?? "")
+    ?.find((entry) => entry.words.every((name, offset) => nameAt(index + offset) === name));
 }
 
 /** An option with its value in the same word (`--package=x`): the package it names, if any. */
@@ -109,23 +149,38 @@ function launchedProgram(
 }
 
 /** The package arguments of an install command: every word that is not an option. */
-const installArguments = (words: ShellCommand, start: number): PackageWord[] =>
+const installArguments = (words: ShellCommand, start: number, isRemoved: boolean): PackageWord[] =>
   words
     .slice(start)
     .filter((word) => !isOption(word))
-    .map((word) => ({ word, value: word.value }));
+    .map((word) => ({ word, value: word.value, isRemoved }));
+
+/**
+ * Where the data words of a question to the registry start (`npm view openapi-typescript
+ * version`, twenty-fourth review): they name a package of the registry, which is no command
+ * place; undefined for any other command.
+ */
+export function registryQueryData(words: ShellCommand): number | undefined {
+  const nameAt = entryNames(words);
+  const index = skipAssignments(words, 0);
+  const installer = matchingPrefix(INSTALLERS_BY_FIRST_WORD, nameAt, index);
+  return installer?.isRegistryQuery === true ? index + installer.words.length : undefined;
+}
 
 /** The roles of the words of one simple command. */
 export function commandRoles(words: ShellCommand): CommandRoles {
   const packages: PackageWord[] = [];
+  const nameAt = entryNames(words);
   let index = skipAssignments(words, 0);
   while (index < words.length) {
-    const installer = matchingPrefix(INSTALLERS, words, index);
+    const installer = matchingPrefix(INSTALLERS_BY_FIRST_WORD, nameAt, index);
     if (installer !== undefined) {
-      packages.push(...installArguments(words, index + installer.words.length));
+      const start = index + installer.words.length;
+      const isData = installer.isRegistryQuery === true;
+      packages.push(...(isData ? [] : installArguments(words, start, installer.isRemoval)));
       return { program: undefined, packages };
     }
-    const launcher = matchingPrefix(LAUNCHERS, words, index);
+    const launcher = matchingPrefix(LAUNCHERS_BY_FIRST_WORD, nameAt, index);
     if (launcher === undefined) {
       return { program: index, packages };
     }

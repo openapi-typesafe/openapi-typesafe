@@ -47,6 +47,7 @@ function multipleTypes(schema: SchemaObject, request: SchemaRequest): IrType {
         ? irKeyword("null")
         : request.transformNested(variant as Schema, request.location, {
             baseSchemas: request.baseSchemas,
+            inlineRank: request.inlineRank,
           }),
     );
   }
@@ -96,6 +97,7 @@ function customType(schema: SchemaObject, request: SchemaRequest): IrType | null
   if (custom === null) {
     return null;
   }
+  request.context.replacedTypes?.record();
   return custom.isOptional ? irUnion([custom.type, irKeyword("undefined")]) : custom.type;
 }
 

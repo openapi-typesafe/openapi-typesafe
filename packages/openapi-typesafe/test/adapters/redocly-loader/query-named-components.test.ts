@@ -201,6 +201,22 @@ describe("ComponentRenaming isResolvedCollision", () => {
     expect(renaming.isResolvedCollision(collision("new-api", "new-api-2"))).toBe(true);
   });
 
+  it.each([
+    ["a name split over two lines", collision("new-\napi", "new-api-2")],
+    ["no new name", collision("new-api", "")],
+    ["no old name", collision("", "new-api-2")],
+    ["no closing period", collision("new-api", "new-api-2").slice(0, -1)],
+    ["no separator", collision("new-api", "new-api-2").replace(" to ", " into ")],
+  ])("isResolvedCollision is false for a collision message with %s", (_name, message) => {
+    const renaming = renamingOf(
+      "new-api",
+      "https://h/pet.json?ref=a/new-api",
+      "https://h/owner.json?ref=a/new-api",
+    );
+
+    expect(renaming.isResolvedCollision(message)).toBe(false);
+  });
+
   it("isResolvedCollision is false when the new names still share a name", () => {
     const renaming = renamingOf(PET_NAME, PET_URL, "https://host/other/pet?token=SECRET");
 

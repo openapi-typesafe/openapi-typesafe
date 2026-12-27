@@ -157,6 +157,61 @@ describe("planYamlReach and Compose includes", () => {
   });
 });
 
+describe("planYamlReach and the services of a cycle", () => {
+  // Both files define `x`: each gets it from the other, but `y` only from the file that has it.
+  it("planYamlReach gives each file of a cycle the services of the others", async () => {
+    const files = {
+      "compose.yaml": lines(
+        "include: [b.yaml]",
+        ...service("x", "    image: node"),
+        "  y:",
+        "    image: node",
+      ),
+      "b.yaml": lines("include: [compose.yaml]", ...service("x", "    image: node")),
+    };
+
+    const readings = [await readingOf(files, "compose.yaml"), await readingOf(files, "b.yaml")];
+
+    expect(readings.map((reading) => [...reading.included].sort())).toEqual([["x"], ["x", "y"]]);
+  });
+});
+
+describe("planYamlReach and a long chain of Compose includes", () => {
+  // The recursive reader of rc.16 overflowed the stack at 3000 files; the work is linear.
+  const DEPTH = 3000;
+  /**
+   * A stop for a hung run only: a chain of 3000 files takes about 1 s on an idle machine and 6 to
+   * 8 s, past vitest's default of 5 s, at a load of 40 to 80 on ten cores (2026-12-06).
+   */
+  const CHAIN_TIMEOUT_MS = 60_000;
+  /** Files that each include the next; the last defines service `last`, or includes the first. */
+  const chain = (end: string[]): Record<string, string> =>
+    Object.fromEntries(
+      Array.from({ length: DEPTH }, (_, index) => [
+        index === 0 ? "compose.yaml" : `c${index}.yaml`,
+        index === DEPTH - 1 ? lines(...end) : lines(`include: [c${index + 1}.yaml]`),
+      ]),
+    );
+
+  it("planYamlReach gives the first file the services at the end of the chain", {
+    timeout: CHAIN_TIMEOUT_MS,
+  }, async () => {
+    const reading = await readingOf(chain(service("last", "    image: node")), "compose.yaml");
+
+    expect([reading.included, reading.unread]).toEqual([["last"], {}]);
+  });
+
+  it("planYamlReach records the include that closes a long cycle", {
+    timeout: CHAIN_TIMEOUT_MS,
+  }, async () => {
+    const files = chain(["include: [compose.yaml]"]);
+
+    const reading = await readingOf(files, `c${DEPTH - 1}.yaml`);
+
+    expect(reading.unread).toEqual({ "compose.yaml": "cycle" });
+  });
+});
+
 describe("migrateProject and Compose includes", () => {
   function setUp(files: Readonly<Record<string, string>>) {
     return {

@@ -1,19 +1,13 @@
 import { irKeyword, irRecord } from "../../../domain/ir/constructors.js";
 import type { IrType } from "../../../domain/ir/nodes.js";
-import { appendPointer } from "../../../domain/openapi/json-pointer.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
 import { requirableRefType } from "../ref-pointer/pointer-type.js";
 import { UNKNOWN_TYPE } from "../shared-types.js";
-import {
-  intersectionOf,
-  isPrimitiveType,
-  nullableOf,
-  omitKeys,
-  unionOf,
-  withRequiredKeys,
-} from "../type-combinators.js";
-import { type BaseSchema, expandedBases } from "./base-schemas.js";
+import { intersectionOf, nullableOf, omitKeys, withRequiredKeys } from "../type-combinators.js";
+import { expandedBases } from "./base-parts.js";
+import { isReadingBases, variantBases } from "./base-schemas.js";
+import type { BaseSchema } from "./base-types.js";
 import { coreType } from "./core-type.js";
 import { unionItemOf, unionOwnKeywords } from "./discriminated-union.js";
 import {
@@ -24,27 +18,11 @@ import {
   withBases,
 } from "./intersected-parts.js";
 import { allOfMembers } from "./presence-members.js";
-import { requiredVariantsType } from "./required-variants.js";
+import { requiredKeysOf } from "./required-keys.js";
 import { OWN_SLOT, type SchemaRequest } from "./schema-rule.js";
 import { unevaluatedPropertiesType } from "./unevaluated-properties.js";
-
-/**
- * `anyOf` / `oneOf` variants; the position is part of the path so nested names stay unique. A
- * base intersects the union, so it intersects each variant: the variants keep the bases.
- */
-function variantTypes(
-  variants: readonly Schema[],
-  keyword: "anyOf" | "oneOf",
-  request: SchemaRequest,
-): IrType[] {
-  return variants.map((variant, index) =>
-    request.transformNested(
-      variant,
-      { ...request.location, path: appendPointer(request.location.path, [keyword, index]) },
-      { baseSchemas: request.baseSchemas },
-    ),
-  );
-}
+import { isCompositionNullable } from "./value-schemas.js";
+import { variantsType } from "./variant-types.js";
 
 /**
  * Whether an `allOf` item is a `$ref`. Like the original, this uses `in`, so a boolean item throws
@@ -73,7 +51,7 @@ function keysToRequire(
   if (!request.context.options.fixes.has(FIX.DISCRIMINATOR_MEMBER_REQUIRED)) {
     return [];
   }
-  return defined.filter((key) => !target.required?.includes(key));
+  return defined.filter((key) => !requiredKeysOf(target)?.includes(key));
 }
 
 /** A `$ref` item gets the parent's `required` keys that its target defines (`WithRequired`). */
@@ -97,14 +75,11 @@ function refItemType(
 
 /** An inline item merges the parent's `required` keys with its own. */
 function inlineItemType(item: Schema, required: readonly string[], request: SchemaRequest): IrType {
-  const own =
-    typeof item === "object" && Array.isArray((item as SchemaObject).required)
-      ? ((item as SchemaObject).required ?? [])
-      : [];
+  const own = typeof item === "object" ? (requiredKeysOf(item as SchemaObject) ?? []) : [];
   return request.transformNested(
     { ...(item as SchemaObject), required: [...required, ...own] },
     request.location,
-    { baseSchemas: request.baseSchemas },
+    { baseSchemas: request.baseSchemas, inlineRank: request.inlineRank },
   );
 }
 
@@ -186,19 +161,59 @@ function allOfItemType(
 }
 
 /**
- * The request for the parts of a schema that its `allOf` `$ref` items are intersected with: its
- * own keywords and its inline items. Each `$ref` item is a base at their place (`baseSchemas`),
- * but for the keys its type leaves out; the union's own keywords of a member are no base.
+ * The `allOf` `$ref` items as bases, but for the keys each type leaves out; the union's own
+ * keywords of a member are no base.
  */
-function withRefBases(items: readonly Schema[], request: SchemaRequest): SchemaRequest {
-  const bases = items.flatMap((item): BaseSchema[] => {
+function allOfRefBases(items: readonly Schema[], request: SchemaRequest): BaseSchema[] {
+  return items.flatMap((item): BaseSchema[] => {
     // A boolean item throws where `allOfItemType` meets it, as in the original, not here.
     const isRef = typeof item === "object" && item !== null && isRefItem(item);
     const shape = isRef ? allOfItemShape(item, request) : undefined;
-    return shape?.ref === undefined || shape.isOwnKeywords
-      ? []
-      : [{ pointer: shape.ref, node: undefined, inline: null, omitted: shape.omitted }];
+    if (shape?.ref === undefined || shape.isOwnKeywords) {
+      return [];
+    }
+    return [refBase(shape.ref, shape.omitted, null)];
   });
+}
+
+function refBase(pointer: string, omitted: readonly string[], variant: string | null): BaseSchema {
+  const node = undefined;
+  const shared = { isInNullable: false, holder: null, isAlternative: false };
+  return { ...shared, pointer, node, inline: null, omitted, variant };
+}
+
+/**
+ * The variants of the place's unions as bases (`variant`): each variant is intersected with the
+ * place. An inline one is typed at the place's location, below it (`variantTypes`), and is a
+ * later part than the own keywords and `allOf` (`UNION_RANK`): the union is intersected after
+ * them, and its variants are typed without them, so they keep their own enums.
+ */
+function placeVariantBases(schema: SchemaObject, request: SchemaRequest): BaseSchema[] {
+  // The place holds the union, so its variants come after its parts (`inlineVariantBase`).
+  const inline = {
+    path: request.location.path,
+    slot: request.sharedSlot,
+    rank: request.inlineRank,
+  };
+  const place = { pointer: null, node: schema, inline, omitted: [], isInNullable: false };
+  const base = { ...place, variant: null, holder: null, isAlternative: false };
+  return variantBases(base, request.context);
+}
+
+/**
+ * The request for the parts of a schema that its `allOf` `$ref` items and the `$ref` variants of
+ * its unions are intersected with: its own keywords and its inline items. Each is a base at their
+ * place (`baseSchemas`); the `allOf` items come first.
+ */
+function withRefBases(
+  schema: SchemaObject,
+  items: readonly Schema[],
+  request: SchemaRequest,
+): SchemaRequest {
+  if (!isReadingBases(request.context)) {
+    return request;
+  }
+  const bases = [...allOfRefBases(items, request), ...placeVariantBases(schema, request)];
   return withBases(request, expandedBases(bases, request.context));
 }
 
@@ -214,55 +229,19 @@ function allOfTypes(
   });
 }
 
-function oneOfType(previous: IrType | null, variants: readonly IrType[]): IrType {
-  const before = previous === null ? [] : [previous];
-  // Only `oneOf` may list primitives; then it stays a flat union.
-  return variants.every(isPrimitiveType)
-    ? unionOf([...before, ...variants])
-    : intersectionOf([...before, unionOf(variants)]);
-}
-
-/**
- * `anyOf` is a union: TypeScript unions are not exclusive, which matches anyOf better than oneOf.
- * By default the sibling type is one more member, as in the original. With `anyof-properties` it
- * is intersected with the union, so it applies to every variant (#2380); for a `type` list, each
- * listed type has applied `anyOf` already (`multipleTypes`), so the list is the whole type.
- */
-function anyOfType(
-  previous: IrType | null,
-  schema: SchemaObject,
-  request: SchemaRequest,
-): IrType | null {
-  const variants = variantTypes(schema.anyOf ?? [], "anyOf", request);
-  if (variants.length === 0 || previous === null) {
-    return variants.length === 0 ? previous : unionOf(variants);
-  }
-  if (!request.context.options.fixes.has(FIX.ANYOF_PROPERTIES)) {
-    return unionOf([previous, ...variants]);
-  }
-  return Array.isArray(schema.type) ? previous : intersectionOf([previous, unionOf(variants)]);
-}
-
-/** Object enums are written as `oneOf` over their values. */
-function oneOfVariants(schema: SchemaObject): readonly Schema[] {
-  const objectEnum =
-    "type" in schema && schema.type === "object" && (schema.enum as Schema[] | undefined);
-  return schema.oneOf || objectEnum || [];
-}
-
 /**
  * The parent's `required` keys, plus the keys of left-out `allOf` members (`allof-required`).
  * Without such keys the parent's list stays as it is, duplicates included, as in the original.
  */
 function requiredKeys(schema: SchemaObject, presenceKeys: readonly string[]): readonly string[] {
-  const own = schema.required ?? [];
+  const own = requiredKeysOf(schema) ?? [];
   return presenceKeys.length === 0 ? own : [...new Set([...own, ...presenceKeys])];
 }
 
 function composedType(schema: SchemaObject, request: SchemaRequest): IrType | null {
   let type: IrType | null = null;
   const { members, required } = allOfMembers(schema.allOf ?? [], request);
-  const based = withRefBases(members, request);
+  const based = withRefBases(schema, members, request);
   const parts = inlineParts(schema, members, request);
   const core = coreType(schema, partRequest(parts, OWN_KEYWORDS_PART, based));
   const allOf = allOfTypes(members, requiredKeys(schema, required), parts, based);
@@ -271,23 +250,6 @@ function composedType(schema: SchemaObject, request: SchemaRequest): IrType | nu
     type = intersectionOf([...(core === null ? [] : [core]), ...allOfType]);
   }
   return variantsType(type, schema, request);
-}
-
-/** `anyOf`, then `oneOf`, applied to the core and `allOf` type (`anyof-oneof-required` first). */
-function variantsType(
-  previous: IrType | null,
-  schema: SchemaObject,
-  request: SchemaRequest,
-): IrType | null {
-  const type =
-    requiredVariantsType(previous, schema, schema.anyOf ?? [], request) ??
-    anyOfType(previous, schema, request);
-  const oneOfRequired = requiredVariantsType(type, schema, schema.oneOf ?? [], request);
-  if (oneOfRequired !== null) {
-    return oneOfRequired;
-  }
-  const oneOf = variantTypes(oneOfVariants(schema), "oneOf", request);
-  return oneOf.length > 0 ? oneOfType(type, oneOf) : type;
 }
 
 /** The composed type, with the `unevaluatedProperties` index signature when it applies. */
@@ -317,5 +279,5 @@ export function compositionType(schema: SchemaObject, request: SchemaRequest): I
       ? irRecord(irKeyword("string"), emptyObjectsUnknown ? UNKNOWN_TYPE : irKeyword("never"))
       : UNKNOWN_TYPE;
   const type = combinedType(schema, request) ?? empty;
-  return type !== UNKNOWN_TYPE && schema.nullable ? nullableOf([type]) : type;
+  return type !== UNKNOWN_TYPE && isCompositionNullable(schema) ? nullableOf([type]) : type;
 }

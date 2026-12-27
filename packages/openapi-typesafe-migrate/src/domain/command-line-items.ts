@@ -1,10 +1,10 @@
 import type { Finding, Locate } from "./argument-findings.js";
-import { shellTextFindings } from "./command-migration.js";
 import type { DocumentString } from "./config-documents.js";
 import type { ManualStep, WordRename } from "./migration-findings.js";
+import { isList, type KeyValue } from "./paired-key-values.js";
 import { renamesOf } from "./shared-container-places.js";
-import { shellCommands } from "./shell-words.js";
-import { isList, type KeyValue } from "./yaml-container-keys.js";
+import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
+import { scriptFindings } from "./shell-policy/script-findings.js";
 
 /**
  * An item of an exec-form list is one word that no shell splits: `args: ["npx openapi-typescript
@@ -25,7 +25,7 @@ export interface CommandItem {
 
 /** The renames that reading an item's value as shell commands gives. */
 export function commandLineRenames(item: CommandItem, locate: Locate): WordRename[] {
-  const { edits } = shellTextFindings(item.value, locate);
+  const { edits } = scriptFindings(item.value, locate);
   return renamesOf(
     edits.map((edit) => ({ offset: edit.start, edit })),
     item.value,
@@ -37,7 +37,7 @@ export function commandLineRenames(item: CommandItem, locate: Locate): WordRenam
  * is, and code (`require('…')`) is no command of words.
  */
 const holdsSeveralWords = (item: CommandItem): boolean =>
-  (shellCommands(item.value)[0]?.length ?? 0) > 1;
+  (PARSED_COMMAND_READER.commands(item.value)[0]?.length ?? 0) > 1;
 
 /**
  * The items that hold a command line of the generator; `isReadOtherwise` tells the items that
@@ -72,3 +72,14 @@ export const commandLineItemFindings = (items: readonly CommandItem[], locate: L
     const manualStep: ManualStep = { kind: "command-line-in-item", location, renames };
     return { offset: item.start, manualStep };
   });
+
+/**
+ * The findings without the policy's step on an item that holds a command line: the item's own
+ * step names that word with the renames it needs, and a step never repeats a place (ADR-048).
+ */
+export function withoutItemSteps(found: readonly Finding[], items: readonly CommandItem[]) {
+  const starts = new Set(items.map((item) => item.start));
+  return found.filter(
+    (finding) => finding.manualStep?.kind !== "old-name-in-command" || !starts.has(finding.offset),
+  );
+}

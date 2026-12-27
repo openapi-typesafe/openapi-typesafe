@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createTypescriptCallbackRewriter } from "../../src/adapters/typescript-parser/rewriter.js";
+import { SourceTooDeepError } from "../../src/application/ports.js";
 
 const rewriter = createTypescriptCallbackRewriter();
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
@@ -780,5 +781,17 @@ describe("TypescriptCallbackRewriter and the options type", () => {
     expect(migration.manualSteps).toEqual([
       { kind: "transform-not-rewritten", line: 4, reason: "typed-options" },
     ]);
+  });
+});
+
+describe("TypescriptCallbackRewriter and deep input", () => {
+  it("rewrite throws SourceTooDeepError for a file nested past the parser's stack", () => {
+    const text = `${HEADER.join("\n")}\nexport const x = ${"(".repeat(20_000)}1${")".repeat(20_000)};\n`;
+
+    expect(() => rewriter.rewrite(text, "deep.ts")).toThrow(SourceTooDeepError);
+  });
+
+  it("rewrite gives another error of the parser as it is", () => {
+    expect(() => rewriter.rewrite(undefined as unknown as string, "a.ts")).toThrow(TypeError);
   });
 });

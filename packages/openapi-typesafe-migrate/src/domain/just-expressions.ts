@@ -103,30 +103,34 @@ export interface JustInterpolation {
 const INTERPOLATION_OPEN = "{{";
 const INTERPOLATION_CLOSE = "}}";
 
-/** The interpolation that opens at `start`, or undefined when its line does not close it. */
-function interpolationAt(text: string, start: number): JustInterpolation | undefined {
+/**
+ * The interpolation that opens at `start`, if its line closes it, and where the search for the
+ * next one goes on: after it, or at the end of the line that leaves it open. just stops at an
+ * open interpolation, so no `{{` after it on its line opens one, and each line is read once.
+ */
+function interpolationAt(text: string, start: number) {
   const literals: JustLiteral[] = [];
   for (let index = start + INTERPOLATION_OPEN.length; index < text.length; ) {
     if (text.startsWith(INTERPOLATION_CLOSE, index)) {
-      return { start, end: index + INTERPOLATION_CLOSE.length, literals };
+      const end = index + INTERPOLATION_CLOSE.length;
+      return { interpolation: { start, end, literals }, next: end };
     }
     if (text[index] === LINE_BREAK) {
-      return undefined;
+      return { next: index };
     }
     const literal = literalAt(text, index);
     literals.push(...(literal === undefined ? [] : [literal]));
     index = literal?.end ?? index + 1;
   }
-  return undefined;
+  return { next: text.length };
 }
 
 /** The interpolations of a text in order; a `}}` inside a literal does not close one. */
 export function interpolationsOf(text: string): JustInterpolation[] {
   const found: JustInterpolation[] = [];
   for (let open = text.indexOf(INTERPOLATION_OPEN); open !== -1; ) {
-    const interpolation = interpolationAt(text, open);
+    const { interpolation, next } = interpolationAt(text, open);
     found.push(...(interpolation === undefined ? [] : [interpolation]));
-    const next = interpolation?.end ?? open + INTERPOLATION_OPEN.length;
     open = text.indexOf(INTERPOLATION_OPEN, next);
   }
   return found;

@@ -8,9 +8,17 @@ import type {
   SourceStringScanner,
 } from "../application/ports.js";
 import { renderReport } from "../application/report.js";
+import { FileReadingBugError } from "../application/tool-bugs.js";
 import { terminalSafeText } from "../domain/terminal-text.js";
 import { type CliRequest, parseCliArguments } from "./cli-arguments.js";
-import { HELP_TEXT, logError, logNote, rootError, usageError } from "./cli-text.js";
+import {
+  HELP_TEXT,
+  logError,
+  logNote,
+  readingBugError,
+  rootError,
+  usageError,
+} from "./cli-text.js";
 
 /** Everything the command takes from the process, so tests run it with fakes. */
 export interface CliDependencies {
@@ -52,6 +60,12 @@ type MigrateRequest = Extract<CliRequest, { kind: "migrate" }>;
 
 const errorMessage = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
+
+/** What the command prints for a run that stopped: a bug names the file it was reading. */
+const failureText = (error: unknown): string =>
+  error instanceof FileReadingBugError
+    ? readingBugError(error.path, error.bug)
+    : errorMessage(error);
 
 /**
  * The log is created before any file is read, so a log that cannot be written (a parent that is
@@ -108,7 +122,7 @@ async function runMigration(
     const message = errorMessage(error);
     logger.warn("migration_failed", { root, message });
     // The message of a failed read or parse quotes a file name or text of the project.
-    dependencies.writeStderr(`${terminalSafeText(message)}\n`);
+    dependencies.writeStderr(`${terminalSafeText(failureText(error))}\n`);
     return EXIT_CODES.failure;
   } finally {
     dependencies.writeStdout(logNote(path));

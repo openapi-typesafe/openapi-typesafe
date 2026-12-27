@@ -3,7 +3,11 @@ import { includeValues } from "../../src/domain/make-include-values.js";
 import { includedProjectPaths } from "../../src/domain/make-include-words.js";
 import { readMakeLines } from "../../src/domain/make-lines.js";
 import { expandedText } from "../../src/domain/make-value-texts.js";
-import { hasWildcard, wildcardPaths } from "../../src/domain/make-wildcards.js";
+import {
+  type FolderListing,
+  folderEntriesOf,
+  UNREADABLE_FOLDER,
+} from "../../src/domain/make-wildcards.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
 
@@ -12,55 +16,6 @@ const use = (name: string): string => ["$(", name, ")"].join("");
 
 /** The text of each variable at the end of a Makefile, as an include line reads it. */
 const textsOf = (text: string) => includeValues()({ text, fileStarts: new Set() });
-
-describe("wildcardPaths", () => {
-  const listed = [
-    "mk/b.mk",
-    "mk/a.mk",
-    "mk/.hidden.mk",
-    "mk/sub/c.mk",
-    "mk/B.mk",
-    "x.mk",
-    "mk/é.mk",
-  ];
-
-  it.each([
-    ["mk/*.mk", ["mk/B.mk", "mk/a.mk", "mk/b.mk", "mk/é.mk"]],
-    ["mk/?.mk", ["mk/B.mk", "mk/a.mk", "mk/b.mk", "mk/é.mk"]],
-    ["mk/[ab].mk", ["mk/a.mk", "mk/b.mk"]],
-    ["mk/[!ab].mk", ["mk/B.mk", "mk/é.mk"]],
-    ["mk/[^a-z].mk", ["mk/B.mk", "mk/é.mk"]],
-    ["mk/[]a].mk", ["mk/a.mk"]],
-    ["mk/.*.mk", ["mk/.hidden.mk"]],
-    ["*/*.mk", ["mk/B.mk", "mk/a.mk", "mk/b.mk", "mk/é.mk"]],
-    ["mk/*/*.mk", ["mk/sub/c.mk"]],
-    ["mk/\\*.mk", ["mk/\\*.mk"]],
-    ["mk/[a.mk", ["mk/[a.mk"]],
-    ["mk[/]a.mk", ["mk[/]a.mk"]],
-    ["none/*.mk", ["none/*.mk"]],
-  ])("wildcardPaths matches %s as make's glob does", (pattern, paths) => {
-    expect(wildcardPaths(pattern, listed)).toEqual(paths);
-  });
-
-  it.each([
-    ["mk/[]x].mk", ["mk/].mk"], ["mk/].mk"]],
-    ["mk/[a.mk", ["mk/a"], ["mk/[a.mk"]],
-    ["mk/\\*.mk", ["mk/*.mk", "mk/a.mk"], ["mk/*.mk"]],
-    ["mk?a.mk", ["mk/a.mk"], ["mk?a.mk"]],
-  ])("wildcardPaths matches %s in %j as glob does", (pattern, files, paths) => {
-    expect(wildcardPaths(pattern, files)).toEqual(paths);
-  });
-
-  it.each([
-    ["mk/*.mk", true],
-    ["mk/a?.mk", true],
-    ["mk/[ab].mk", true],
-    ["mk/\\*.mk", false],
-    ["mk/a.mk", false],
-  ])("hasWildcard tells whether %s holds a wildcard", (word, isWildcard) => {
-    expect(hasWildcard(word)).toBe(isWildcard);
-  });
-});
 
 describe("expandedText and includeValues", () => {
   it.each([
@@ -72,6 +27,13 @@ describe("expandedText and includeValues", () => {
     ["an escaped dollar", lines("D := a$$b"), "a$b"],
     ["a reference in braces", lines("R := x", ["D := $", "{R}"].join("")), "x"],
     ["a value of define", lines("define D", "x.mk", "endef"), "x.mk"],
+    // A replacing assignment ends the history before it: an include or a branch there is gone.
+    ["a value set after an unread include", lines(`include ${use("X")}`, "D := mk"), "mk"],
+    ["a value set after a conditional", lines("ifdef X", "D := a", "endif", "D := mk"), "mk"],
+    ["a value an override set first", lines("override D := mk", "D := b"), "mk"],
+    // An eval call that is a plain line of its own runs in order, as the line it holds.
+    ["a value of an eval line", lines("$(eval D := mk)"), "mk"],
+    ["a value that an eval line sets again", lines("D := mk", "$(eval D := b)"), "b"],
   ])("includeValues gives %s", (_, text, value) => {
     expect(textsOf(text)("D")).toBe(value);
   });
@@ -85,12 +47,17 @@ describe("expandedText and includeValues", () => {
     ["a substitution", lines("R := a.c", "D := $(R:.c=.mk)")],
     ["a variable that references itself", lines("D = $(D) x")],
     ["a computed name", lines("N := R", "R := x", `D := $(${use("N")})`)],
-    ["a value of eval", lines("$(eval D := mk)")],
+    ["a value of eval", lines(`$(eval D := ${use("X")})`)],
     ["an immediate recursive value", lines("D :::= mk")],
     ["an unclosed reference", lines("R := x", "D := $(RR")],
     ["text appended to a value from outside", lines("D += mk")],
     ["a value before an include the tool cannot read", lines("D := mk", `include ${use("X")}`)],
-    ["a value that eval sets again", lines("D := mk", "$(eval D := b)")],
+    ["a value that eval sets again", lines("D := mk", `$(eval D := ${use("X")})`)],
+    ["a value that eval sets in a recipe", lines("D := mk", "a:", "\t$(eval D := b)")],
+    [
+      "a value set in a conditional after a plain one",
+      lines("D := a", "ifdef X", "D := b", "endif"),
+    ],
   ])("includeValues gives no text for %s", (_, text) => {
     expect(textsOf(text)("D")).toBeUndefined();
   });
@@ -115,9 +82,10 @@ describe("expandedText and includeValues", () => {
 });
 
 describe("includedProjectPaths", () => {
-  const place = (text: string, listedPaths: readonly string[] = []) => ({
+  const place = (text: string, onDisk: readonly string[] = []) => ({
     folder: "api",
-    listedPaths,
+    folderEntries: folderEntriesOf(onDisk),
+    requestFolders: () => undefined,
     valueTexts: () => textsOf(text),
   });
   const wordsOf = (line: string) => readMakeLines(lines(line)).includes[0]?.paths ?? [];
@@ -130,26 +98,64 @@ describe("includedProjectPaths", () => {
       place(text, ["mk/a.mk"]),
     );
 
-    expect(paths).toEqual(["mk/a.mk", "api/b.mk", "api/c.mk"]);
+    expect(paths).toEqual({ paths: ["mk/a.mk", "api/b.mk", "api/c.mk"], unordered: [] });
+  });
+
+  it("includedProjectPaths names the files of a wildcard whose order make's locale sets", () => {
+    const paths = includedProjectPaths(
+      wordsOf("include b.mk ../mk/*.mk"),
+      place("", ["mk/B.mk", "mk/a.mk"]),
+    );
+
+    expect(paths).toEqual({
+      paths: ["api/b.mk", "mk/B.mk", "mk/a.mk"],
+      unordered: [["mk/B.mk", "mk/a.mk"]],
+    });
   });
 
   it.each([
     ["a reference without a known value", `include ${use("X")}/a.mk`],
     ["a path outside the project", "include ../../a.mk"],
     ["an absolute path", "include /etc/a.mk"],
+    ["a path in the home folder", "include ~/a.mk"],
+    ["a path in another user's home folder", "include ~user/a.mk"],
+    ["a pattern in the home folder", "include ~/*.mk"],
   ])("includedProjectPaths knows no paths for %s", (_, line) => {
     expect(includedProjectPaths(wordsOf(line), place(""))).toBeUndefined();
+  });
+
+  it("includedProjectPaths asks for the folders a wildcard needs and knows no paths yet", () => {
+    const requested: string[] = [];
+    const waiting = {
+      ...place(""),
+      folderEntries: () => undefined,
+      requestFolders: (folders: readonly string[]) => requested.push(...folders),
+    };
+
+    const paths = includedProjectPaths(wordsOf("include b.mk ../mk/*.mk"), waiting);
+
+    expect({ paths, requested }).toEqual({ paths: undefined, requested: ["mk"] });
+  });
+
+  it("includedProjectPaths knows no paths when a folder a wildcard needs cannot be listed", () => {
+    const unreadable = { ...place(""), folderEntries: (): FolderListing => UNREADABLE_FOLDER };
+
+    expect(includedProjectPaths(wordsOf("include b.mk ../mk/*.mk"), unreadable)).toBeUndefined();
   });
 
   it("includedProjectPaths reads the values only for a line that references one", () => {
     const failing = {
       folder: "",
-      listedPaths: [],
+      folderEntries: folderEntriesOf([]),
+      requestFolders: () => undefined,
       valueTexts: () => {
         throw new Error("read the values");
       },
     };
 
-    expect(includedProjectPaths(wordsOf("include a.mk"), failing)).toEqual(["a.mk"]);
+    expect(includedProjectPaths(wordsOf("include a.mk"), failing)).toEqual({
+      paths: ["a.mk"],
+      unordered: [],
+    });
   });
 });

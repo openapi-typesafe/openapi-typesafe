@@ -11,6 +11,7 @@ import {
   migrateYamlCommands,
   migrateYamlPathCommands,
 } from "../../src/domain/yaml-migration.js";
+import { withoutProofs } from "../support/proven-renames.js";
 
 // The migrations take the strings that the YAML adapter reads; the tests read them with it.
 const yaml = createYamlTextReader();
@@ -70,11 +71,18 @@ describe("migrateYamlCommands", () => {
         "  a:",
         "    steps:",
         `      - run: npx ${gen} a.yaml --immutable`,
-        `      - run: openapi-typesafe b.yaml ${flags}`,
+        // Atomic renames: the variable's flags block the rename, so the name is kept too.
+        `      - run: openapi-typescript b.yaml ${flags}`,
       ),
     );
     expect(migrated.manualSteps).toEqual([
-      { kind: "flags-in-variable", location: "ci.yml:8", variable: flags, flags: ["-it"] },
+      {
+        kind: "old-name-in-command",
+        location: "ci.yml:8",
+        word: "openapi-typescript",
+        keptFlags: ["-it"],
+        blockedBy: flags,
+      },
     ]);
   });
 
@@ -88,7 +96,7 @@ describe("migrateYamlCommands", () => {
       "      - run: |",
       "          npx openapi-typescript ./api.yaml \\",
       "            --immutable-types",
-      "      - run: npx openapi-typescript api.yaml --redoc=r.yaml",
+      "      - run: npx openapi-typescript api.yaml --redoc r.yaml",
     );
 
     const migrated = migrateYamlCommands(text, "ci.yml", stringsOf(text));
@@ -97,7 +105,7 @@ describe("migrateYamlCommands", () => {
       text
         .replaceAll("npx openapi-typescript", "npx openapi-typesafe")
         .replace("--immutable-types", "--immutable")
-        .replace("--redoc=", "--redocly="),
+        .replace("--redoc ", "--redocly "),
     );
     expect(migrated.changes.map((change) => ("location" in change ? change.location : ""))).toEqual(
       ["ci.yml:7", "ci.yml:8", "ci.yml:9", "ci.yml:9"],
@@ -218,7 +226,10 @@ describe("migrateYamlPathCommands", () => {
     expect(migrated.text).toBe(
       text.replace("openapi-typescript a -it", "openapi-typesafe a --immutable"),
     );
-    expect(migrated.changes[0]).toEqual({ kind: "command-renamed", location: "scripts.gen" });
+    expect(withoutProofs(migrated.changes[0])).toEqual({
+      kind: "command-renamed",
+      location: "scripts.gen",
+    });
     expect(migrated.manualSteps).toEqual([]);
   });
 

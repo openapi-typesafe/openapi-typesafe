@@ -6,75 +6,31 @@ import {
 } from "../../../domain/ir/constructors.js";
 import type { IrType } from "../../../domain/ir/nodes.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
-import { FIX } from "../../../domain/output-fixes.js";
-import { enumMemberType } from "../enum-member-type.js";
 import { literalType } from "../literal-type.js";
 import { refType } from "../ref-type.js";
 import { intersectionOf, unionOf } from "../type-combinators.js";
 import { baseValuesType } from "./base-enum-type.js";
 import { enumRequest, isTsEnum, nameFromPath, tsEnumEntries } from "./enum-declaration.js";
 import { enumValuesPointer } from "./enum-values-pointer.js";
-import type {
-  DiscriminatorEnumParent,
-  EnumDeclarationRequest,
-  FooterDeclarations,
-} from "./schema-context.js";
+import { ownerEnumMembersType } from "./owner-enum.js";
+import type { EnumDeclarationRequest, FooterDeclarations } from "./schema-context.js";
 import type { SchemaRequest, SchemaRule } from "./schema-rule.js";
-
-function hasAdditionalProperties(schema: SchemaObject): boolean {
-  return "additionalProperties" in schema && Boolean(schema.additionalProperties);
-}
-
-/**
- * Whether `null` is a valid value: it is in `enum` and the schema's type admits it (`type`
- * absent or listing `"null"`, or OpenAPI 3.0 `nullable: true`). Both keywords must pass.
- */
-function isNullAllowed(schema: SchemaObject): boolean {
-  const { type } = schema;
-  const isTypeNullable =
-    type === undefined ||
-    (Array.isArray(type) && type.includes("null")) ||
-    Boolean(schema.nullable);
-  return (schema.enum ?? []).includes(null) && isTypeNullable;
-}
+import {
+  isLiteralEnumNullable,
+  isOpenEnum,
+  isTsEnumNullable,
+  isValueEnum,
+} from "./value-schemas.js";
 
 /**
  * `additionalProperties: true` on a string enum keeps other strings allowed but still offers the
  * listed values in editors: `"a" | "b" | (string & {})`.
  */
 function withOtherStrings(type: IrType, schema: SchemaObject): IrType {
-  if (!hasAdditionalProperties(schema) || schema.type !== "string") {
+  if (!isOpenEnum(schema) || schema.type !== "string") {
     return type;
   }
   return unionOf([type, intersectionOf([irKeyword("string"), irObject([])])]);
-}
-
-/**
- * The `discriminator-values` fix: a member's discriminator value is typed with members of
- * the owner's enum (`PetType.Cat`), so the member is one of the owner's type (#1700). `key` is the
- * enum the scan added or the inherited discriminator object. Null when the fix is off, or the
- * owner's property is no TypeScript enum with every value.
- */
-export function ownerEnumMembersType(
-  key: object,
-  values: readonly unknown[],
-  request: SchemaRequest,
-): IrType | null {
-  const { options, discriminators, footer } = request.context;
-  const parent: DiscriminatorEnumParent | undefined = options.fixes.has(FIX.DISCRIMINATOR_VALUES)
-    ? discriminators.enumParentOf(key)
-    : undefined;
-  if (parent === undefined || !isTsEnum(parent.schema, options)) {
-    return null;
-  }
-  const reference = { ...enumRequest(parent.schema, parent.path, options), isOwnerReference: true };
-  const name = footer.addEnum(reference);
-  const members = footer.enumMembers(name);
-  const names = values.map((value) => members.get(value as string | number));
-  if (names.length === 0 || names.some((member) => member === undefined)) {
-    return null;
-  }
-  return unionOf(names.map((member) => enumMemberType(name, member as string)));
 }
 
 /**
@@ -106,46 +62,58 @@ function enumReference(footer: FooterDeclarations, request: EnumDeclarationReque
   return { ...irReference(footer.addEnum(request)), enumValues: request.values };
 }
 
+const NULL_TYPE = irKeyword("null");
+
+/** The type with `| null` where the schema admits null. */
+function nullableIf(type: IrType, isNullable: boolean): IrType {
+  return isNullable ? unionOf([type, NULL_TYPE]) : type;
+}
+
 /**
  * The schema's own enum, or the enum or literals of a base the `allOf` intersects it with
- * (`baseValuesType`). The own enum is declared either way, so code that names it keeps compiling.
+ * (`baseValuesType`), `null` included where the schema admits it: a base that does not leaves it
+ * out. The own enum is declared either way, so code that names it keeps compiling.
  */
 function ownOrBaseEnumType(
+  schema: SchemaObject,
   values: readonly unknown[],
   declaration: EnumDeclarationRequest,
   request: SchemaRequest,
 ): IrType {
+  const isNullable = isTsEnumNullable(schema, request.context.options);
   const own = enumReference(request.context.footer, declaration);
   const ownMembers = (kept: readonly unknown[]) => [
     { ...own, enumValues: kept as (string | number)[] },
   ];
-  return baseValuesType(values, "enum", ownMembers, request) ?? own;
+  const typedValues = isNullable ? [...values, null] : values;
+  const based = baseValuesType(typedValues, "enum", ownMembers, request);
+  if (based === null) {
+    return nullableIf(withOtherStrings(own, schema), isNullable);
+  }
+  return based.type === null
+    ? NULL_TYPE
+    : nullableIf(withOtherStrings(based.type, schema), based.isNullKept);
 }
 
 function tsEnumType(schema: SchemaObject, request: SchemaRequest): IrType {
   const { options } = request.context;
   // `isTsEnum` admits only strings and numbers, and the fix leaves `null` out of the members.
   const values = tsEnumEntries(schema, options).map(([value]) => value);
-  const declaration = enumRequest(schema, request.location.path, options);
   const element = {
     ...tupleElement(schema, request),
     ...walkedLocation(request),
     sharedSlot: request.sharedSlot,
   };
+  const declaration = { ...enumRequest(schema, request.location.path, options), ...element };
   const ownerType = ownerEnumMembersType(schema, values, request);
-  if (
-    ownerType !== null &&
-    request.context.discriminators.enumParentOf(schema)?.isDeclaredByMember
-  ) {
-    // A member's own enum of its value stays declared, so code that names it keeps compiling.
-    enumReference(request.context.footer, { ...declaration, ...element });
+  if (ownerType === null) {
+    return ownOrBaseEnumType(schema, values, declaration, request);
   }
-  const type =
-    ownerType ??
-    withOtherStrings(ownOrBaseEnumType(values, { ...declaration, ...element }, request), schema);
-  return options.fixes.has(FIX.NULLABLE_ENUMS) && isNullAllowed(schema)
-    ? unionOf([type, irKeyword("null")])
-    : type;
+  if (request.context.discriminators.enumParentOf(schema)?.isDeclaredByMember) {
+    // A member's own enum of its value stays declared, so code that names it keeps compiling.
+    enumReference(request.context.footer, declaration);
+  }
+  return nullableIf(ownerType, isTsEnumNullable(schema, options));
 }
 
 /** The item type of an `--enum-values` array: its schema's place in the generated types. */
@@ -176,7 +144,8 @@ function addEnumValues(schema: SchemaObject, request: SchemaRequest): void {
 /**
  * The literals of an enum, or of a `const`: as the discriminator owner's enum members or the
  * forms a base admits them in (`baseValuesType`) where they are values of those, else literals.
- * `null` stays a literal: no enum has it as a member.
+ * `null` stays a literal: no enum has it as a member. It meets the bases as the other values
+ * do, so a base that does not admit it leaves it out, with the warning.
  */
 export function literalValuesType(
   schema: SchemaObject,
@@ -184,24 +153,26 @@ export function literalValuesType(
   request: SchemaRequest,
 ): IrType[] {
   const listed = values.filter((value) => value !== null);
+  const ownerType = listed.length > 0 ? ownerEnumMembersType(schema, listed, request) : null;
+  if (ownerType !== null) {
+    return [ownerType, ...(listed.length < values.length ? [literalType(null)] : [])];
+  }
   const own = (kept: readonly unknown[]) => kept.map(literalType);
-  const retyped =
-    (listed.length > 0 ? ownerEnumMembersType(schema, listed, request) : null) ??
-    baseValuesType(listed, "literal", own, request);
-  if (retyped === null) {
+  const based = baseValuesType(values, "literal", own, request);
+  if (based === null) {
     return values.map(literalType);
   }
-  return [retyped, ...(listed.length < values.length ? [literalType(null)] : [])];
+  const valuesType = based.type === null ? [] : [based.type];
+  return based.isNullKept ? [...valuesType, NULL_TYPE] : valuesType;
 }
 
 function literalEnumType(schema: SchemaObject, request: SchemaRequest): IrType {
-  const values = schema.enum ?? [];
-  const isNullable =
-    (Array.isArray(schema.type) && schema.type.includes("null")) || Boolean(schema.nullable);
-  const valueTypes = literalValuesType(schema, values, request);
-  const literals = [...valueTypes, ...(isNullable ? [irKeyword("null")] : [])];
-  const type = withOtherStrings(unionOf(literals), schema);
-  const isListable = values.every(
+  const listedValues = schema.enum ?? [];
+  // A nullable type admits `null` although the enum may not list it. A listed `null` is repeated,
+  // so the printed union keeps the shape the original gives it (`(null)`).
+  const values = isLiteralEnumNullable(schema) ? [...listedValues, null] : listedValues;
+  const type = withOtherStrings(unionOf(literalValuesType(schema, values, request)), schema);
+  const isListable = listedValues.every(
     (value) => typeof value === "string" || typeof value === "number",
   );
   if (request.context.options.enumValues && isListable) {
@@ -216,11 +187,7 @@ function literalEnumType(schema: SchemaObject, request: SchemaRequest): IrType {
  */
 export const enumRule: SchemaRule = {
   name: "enum",
-  matches(schema) {
-    const isCandidate =
-      Array.isArray(schema.enum) && schema.type !== "object" && !("properties" in schema);
-    return isCandidate && (!hasAdditionalProperties(schema) || schema.type === "string");
-  },
+  matches: isValueEnum,
   transform(schema, request) {
     return isTsEnum(schema, request.context.options)
       ? tsEnumType(schema, request)

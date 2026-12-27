@@ -8,7 +8,11 @@ import {
   documentArbitrary as document,
   injectArbitrary as inject,
 } from "./document-arbitraries.js";
-import { dedupesEnumsOfOneLocation, intersectsEnumWithLiterals } from "./enum-intersections.js";
+import {
+  dedupesEnumsOfOneLocation,
+  intersectsEnumWithLiterals,
+  typesValuesByUnionVariants,
+} from "./enum-intersections.js";
 import originalTransformSchema from "./original/index.js";
 import {
   type ContextInput,
@@ -26,6 +30,7 @@ import {
   listsExcludedOperations,
   mergesDifferentInputEnums,
   OPTION_KEYS,
+  pinnedInput,
   RUNS,
   reachesFixedLegacyBug,
   resetLegacyEnumState,
@@ -70,7 +75,12 @@ function run(transform: Transform, value: unknown, input: ContextInput, code?: s
  * enum of a path item parameter in a `oneOf` member, whose `--enum-values` type repeats
  * `parameters` inside `Extract`. Seed 287548961: under `--dedupe-enums`, an `allOf` of an empty
  * enum and another enum at one place, where the original deduped the empty part with another
- * schema's empty enum (`dedupesEnumsOfOneLocation`).
+ * schema's empty enum (`dedupesEnumsOfOneLocation`). Seed 438487375: the same under a nested inline
+ * `allOf`, which is still one place. Seed -1120621184: under `--dedupe-enums`, a `oneOf` of two
+ * empty enums that dedupe to one, which the union names twice, as the original did. Seeds
+ * 1688948567 and -873301231: the same for two `patternProperties` of empty enums, which the index
+ * signature's value names twice (`A | A`). Seed 982406046: the same for a header's `anyOf` whose
+ * empty enums have different metadata keys. Every failed seed is pinned here (CONTRIBUTING.md).
  */
 const NO_FLAGS = Object.fromEntries(OPTION_KEYS.map((name) => [name, false]));
 
@@ -139,6 +149,130 @@ const EXAMPLES = [
     },
     undefined,
   ],
+  [
+    {
+      components: {
+        parameters: {
+          Pet: {
+            name: "q",
+            in: "query",
+            schema: {
+              allOf: [
+                {
+                  allOf: [
+                    { properties: { a: { enum: [] } } },
+                    { enum: [0], "x-enum-descriptions": [] },
+                  ],
+                },
+                { enum: [], "x-enum-descriptions": [] },
+              ],
+            },
+          },
+        },
+      },
+    },
+    {
+      flags: { ...NO_FLAGS, enum: true, dedupeEnums: true },
+      callbacks: 0,
+      path: "#/components/schemas/Root",
+      isFromAdditionalProperties: false,
+      hasDiscriminator: false,
+      handledRefs: [],
+    },
+    undefined,
+  ],
+  [
+    {
+      paths: {
+        "/items": {
+          post: {
+            responses: {
+              200: {
+                content: {
+                  "application/json": { schema: { oneOf: [{ enum: [] }, { enum: [] }] } },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    { ...pinnedInput({ enum: true, dedupeEnums: true }) },
+    undefined,
+  ],
+  [
+    {
+      webhooks: {
+        a: {
+          get: {
+            responses: {
+              200: {
+                headers: {
+                  a: {
+                    schema: {
+                      patternProperties: {
+                        "^a": { enum: [], "x-enum-descriptions": [] },
+                        "^b": { enum: [], "x-enum-descriptions": [] },
+                      },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    { ...pinnedInput({ enum: true, dedupeEnums: true }) },
+    undefined,
+  ],
+  [
+    {
+      webhooks: {
+        a: {
+          trace: {
+            responses: {
+              200: {
+                content: {
+                  "application/json": {
+                    schema: { patternProperties: { "^b": { enum: [] }, "^a": { enum: [] } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    { ...pinnedInput({ enum: true, dedupeEnums: true }) },
+    undefined,
+  ],
+  [
+    {
+      paths: {
+        "/items": {
+          get: {
+            responses: {
+              200: {
+                headers: {
+                  a: {
+                    schema: {
+                      anyOf: [
+                        { enum: [], "x-enum-descriptions": [] },
+                        { enum: [], "x-enum-varnames": [] },
+                      ],
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    },
+    { ...pinnedInput({ enum: true, dedupeEnums: true }) },
+    undefined,
+  ],
 ] as unknown as [unknown, ContextInput, string | undefined][];
 
 describe("root transformer parity with the fork base", () => {
@@ -159,6 +293,7 @@ describe("root transformer parity with the fork base", () => {
           fc.pre(!reachesFixedLegacyBug(value, input));
           fc.pre(!mergesDifferentInputEnums(value, input));
           fc.pre(!intersectsEnumWithLiterals(value, input));
+          fc.pre(!typesValuesByUnionVariants(value, input));
           fc.pre(!dedupesEnumsOfOneLocation(value, input));
           fc.pre(!listsExcludedOperations(value, input));
           const output = run(transformSchema, value, input, code);

@@ -1,4 +1,6 @@
-import { PARAMETER_OPEN, parameterExpansionEnd } from "./shell-word-parts.js";
+import { rawStructure } from "./raw-word-structure.js";
+import { OPENER } from "./shell-lexer/structure-index.js";
+import type { Span } from "./source/span.js";
 
 /**
  * The parameter expansions of a word that give a word of their own when the variable is unset or
@@ -15,6 +17,8 @@ export type ExpansionUse = "default" | "assign" | "alternative";
 export interface WordExpansion {
   readonly name: string;
   readonly use: ExpansionUse;
+  /** Whether a `:` makes the word count for an empty variable too (`${GEN:-x}`). */
+  readonly isNullTest: boolean;
   /** The word as written, between the operator and the closing brace. */
   readonly text: string;
   /** The offset of `text` in the text that was scanned. */
@@ -25,26 +29,26 @@ export interface WordExpansion {
 }
 
 /** `${NAME`, then an operator with a word: `-`, `=`, `+`, each also with `:` before it. */
-const EXPANSION_HEAD_RE = /^\$\{([A-Za-z_][A-Za-z0-9_]*):?([-=+])/;
+const EXPANSION_HEAD_RE = /\$\{([A-Za-z_][A-Za-z0-9_]*):?([-=+])/y;
 const USES: Readonly<Record<string, ExpansionUse>> = {
   "-": "default",
   "=": "assign",
   "+": "alternative",
 };
-const SINGLE_QUOTE = "'";
-const BACKSLASH = "\\";
 
-/** The expansion with a word at `start` of `text`, or undefined for any other expansion. */
-function expansionAt(text: string, start: number): WordExpansion | undefined {
-  const head = EXPANSION_HEAD_RE.exec(text.slice(start));
-  const end = head === null ? undefined : parameterExpansionEnd(text, start);
-  if (head === null || end === undefined) {
+/** The expansion with a word that a closed parameter part is, or undefined for another one. */
+function expansionAt(text: string, { start, end }: Span): WordExpansion | undefined {
+  // A sticky match at `start`: matching a copy of the rest of the text costs its length each time.
+  EXPANSION_HEAD_RE.lastIndex = start;
+  const head = EXPANSION_HEAD_RE.exec(text);
+  if (head === null) {
     return undefined;
   }
   const wordStart = start + head[0].length;
   return {
     name: head[1] as string,
     use: USES[head[2] as string] as ExpansionUse,
+    isNullTest: head[0].endsWith(`:${head[2]}`),
     text: text.slice(wordStart, end - 1),
     start: wordStart,
     expansionStart: start,
@@ -54,28 +58,31 @@ function expansionAt(text: string, start: number): WordExpansion | undefined {
 
 /**
  * The expansions with a word in a word as written, outside single quotes (where `$` is a
- * character), in double quotes too. Nested ones are found when their word is read as commands.
+ * character), in double quotes and substitutions too, as the shared lexer's structure scan
+ * finds them. The ones nested in the word of an expansion are found when that word is read as
+ * commands.
  */
 export function wordExpansions(raw: string): WordExpansion[] {
+  const index = rawStructure(raw);
   const found: WordExpansion[] = [];
-  for (let index = 0; index < raw.length; ) {
-    const char = raw[index];
-    if (char === SINGLE_QUOTE) {
-      const close = raw.indexOf(SINGLE_QUOTE, index + 1);
-      index = close === -1 ? raw.length : close + 1;
-    } else if (char === BACKSLASH) {
-      index += 2;
-    } else if (raw.startsWith(PARAMETER_OPEN, index)) {
-      const expansion = expansionAt(raw, index);
-      found.push(...(expansion === undefined ? [] : [expansion]));
-      index = expansion?.expansionEnd ?? index + PARAMETER_OPEN.length;
-    } else {
-      index += 1;
-    }
+  for (let at = 0; at < raw.length; ) {
+    const kind = index.kindAt(at);
+    const isParam = kind === OPENER.PARAM && raw.startsWith(PARAMETER_OPEN, at);
+    const span = { start: at, end: index.endAt(at) };
+    const expansion = isParam && index.isClosedAt(at) ? expansionAt(raw, span) : undefined;
+    found.push(...(expansion === undefined ? [] : [expansion]));
+    at = SKIPPED.has(kind) || expansion !== undefined ? span.end : at + 1;
   }
   return found;
 }
 
+/** The pieces whose text holds no expansion the shell reads: quotes of literal text, holes. */
+const SKIPPED: ReadonlySet<number> = new Set([
+  OPENER.SINGLE_QUOTE,
+  OPENER.ANSI_C_QUOTE,
+  OPENER.HOLE,
+]);
+const PARAMETER_OPEN = "${";
 const DOUBLE_QUOTE = '"';
 
 /** The expansion that is a whole word, also in double quotes: `${GEN:-…}`, `"${GEN:-…}"`. */

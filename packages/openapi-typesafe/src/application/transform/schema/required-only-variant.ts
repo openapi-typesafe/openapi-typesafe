@@ -1,4 +1,5 @@
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
+import { requiredKeysOf } from "./required-keys.js";
 
 /**
  * A variant of only `required` keys (and annotations), as the `anyof-oneof-required` fix reads
@@ -13,7 +14,7 @@ export function requiredOnlyKeys(variant: Schema): readonly string[] | null {
   if (typeof variant !== "object" || variant === null || "$ref" in variant) {
     return null;
   }
-  const { required } = variant as SchemaObject;
+  const required = requiredKeysOf(variant as SchemaObject);
   const isRequiredOnly = Object.keys(variant).every((key) => ANNOTATION_KEYS.has(key));
-  return isRequiredOnly && Array.isArray(required) && required.length > 0 ? required : null;
+  return isRequiredOnly && required !== undefined && required.length > 0 ? required : null;
 }

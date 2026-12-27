@@ -11,6 +11,15 @@ function grouping(enumOf: [string, string][], names: [string, string][] = []): E
 const SORT = "#/components/schemas/Holder/properties/sort";
 
 describe("EnumNameClaims", () => {
+  it("hasClaims is false until a location asks for a name", () => {
+    const claims = new EnumNameClaims();
+    const before = claims.hasClaims();
+
+    claims.nameFor("Status", "/status");
+
+    expect([before, claims.hasClaims()]).toEqual([false, true]);
+  });
+
   it("nameFor gives the first owner its name and a later owner the next number", () => {
     const claims = new EnumNameClaims();
 

@@ -1,6 +1,7 @@
 import ts from "@typescript/typescript6";
 import type { SourceStringScanner } from "../../application/ports.js";
 import type { SourceString } from "../../domain/source-migration.js";
+import { parsedDeepEnough } from "./parse-depth.js";
 import { type ScriptRegion, scriptRegions } from "./script-regions.js";
 
 /**
@@ -196,9 +197,11 @@ function regionStrings(region: ScriptRegion, path: string): SourceString[] {
 
 class TypescriptSourceStringScanner implements SourceStringScanner {
   scan(text: string, path: string): SourceString[] {
-    return scriptRegions(text, path)
-      .flatMap((region) => regionStrings(region, path))
-      .sort((left, right) => left.start - right.start);
+    return parsedDeepEnough(path, () =>
+      scriptRegions(text, path)
+        .flatMap((region) => regionStrings(region, path))
+        .sort((left, right) => left.start - right.start),
+    );
   }
 }
 

@@ -1,6 +1,12 @@
 import type { DocumentString } from "./config-documents.js";
 import type { FileVariables, VariableReference } from "./file-variables.js";
-import { expressionLiterals, isWholeExpression, mapExpressions } from "./workflow-expressions.js";
+import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
+import {
+  EXPRESSION_OPEN,
+  expressionLiterals,
+  isWholeExpression,
+  mapExpressions,
+} from "./workflow-expressions.js";
 
 /**
  * The default of a parameter (yaml-parameters.ts: an input of a GitHub action or workflow, a
@@ -61,12 +67,15 @@ export function withInputDefaults(
     referenceAt: (word): VariableReference | undefined => {
       const reference = variables.referenceAt(word);
       if (reference !== undefined) {
-        return { ...reference, value: expressionsRead(reference.value) };
+        const isHole = reference.open === undefined && reference.value.includes(EXPRESSION_OPEN);
+        const value = expressionsRead(reference.value);
+        return isHole ? { ...reference, value, open: "hole" } : { ...reference, value };
       }
       // The quotes around a whole expression (`"${{ inputs.flags }}"`) keep its value one word.
       const unquoted = word.raw.replace(SURROUNDING_QUOTES_RE, "$1");
       const value = isWholeExpression(word.raw) ? expressionsRead(unquoted) : "";
-      return value.trim() === "" ? undefined : { written: word.raw, value };
+      const reader = PARSED_COMMAND_READER;
+      return value.trim() === "" ? undefined : { written: word.raw, value, reader, open: "hole" };
     },
   };
 }

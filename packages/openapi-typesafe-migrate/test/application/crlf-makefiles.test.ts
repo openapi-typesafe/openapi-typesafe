@@ -11,6 +11,8 @@ import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
 const withCrlf = (text: string): string => text.replaceAll("\n", "\r\n");
+/** The UTF-8 byte order mark, which make drops at the start of each file it reads. */
+const BOM = "\uFEFF";
 
 /** The text `$(name)` of a make reference. */
 const use = (name: string): string => ["$(", name, ")"].join("");
@@ -120,5 +122,72 @@ describe("makeText", () => {
     expect(read.text).toBe("a\nbc\n\nd\re\n");
     const placed = Array.from(read.text, (_, offset) => written[read.writtenOffset(offset)]);
     expect(placed.join("")).toBe(read.text);
+  });
+
+  it("makeText drops a leading byte order mark and places every offset after it", () => {
+    const written = `${BOM}a\r\nb${BOM}\n`;
+
+    const read = makeText(written);
+
+    expect(read.text).toBe(`a\nb${BOM}\n`);
+    const placed = Array.from(read.text, (_, offset) => written[read.writtenOffset(offset)]);
+    expect(placed.join("")).toBe(read.text);
+  });
+});
+
+describe("migrateProject and Makefiles with a byte order mark", () => {
+  const GENERATOR = lines(`GEN := npx openapi-typescript`, "gen:", RECIPE);
+
+  it.each([
+    ["the Makefile", { Makefile: `${BOM}${GENERATOR}` }],
+    ["the Makefile with CR LF line ends", { Makefile: `${BOM}${withCrlf(GENERATOR)}` }],
+    ["an included file", { Makefile: lines("include gen.mk"), "gen.mk": `${BOM}${GENERATOR}` }],
+  ])("migrateProject renames the flags in %s and keeps its mark", async (_, project) => {
+    const { files } = await migrated(project);
+
+    for (const [path, text] of Object.entries(project)) {
+      const expected = text
+        .replace("openapi-typescript", "openapi-typesafe")
+        .replace("-it", "--immutable");
+      expect(files[path]).toBe(expected);
+    }
+  });
+
+  it("migrateProject reads the value an included file with a mark sets on its first line", async () => {
+    const project = {
+      Makefile: `GEN := npx openapi-typescript\ninclude env.mk\ngen:\n${RECIPE}\n`,
+      "env.mk": `${BOM}GEN := docker compose\n`,
+    };
+
+    const { files, findings } = await migrated(project);
+
+    expect(files.Makefile).toBe(project.Makefile.replace("openapi-typescript", "openapi-typesafe"));
+    expect(findings.flatMap(({ manualSteps }) => manualSteps)).toEqual([]);
+  });
+
+  it("migrateProject reads a second mark as part of the name, as make drops only one", async () => {
+    const project = {
+      Makefile: `GEN := npx openapi-typescript\ninclude env.mk\ngen:\n${RECIPE}\n`,
+      "env.mk": `${BOM}${BOM}GEN := docker compose\n`,
+    };
+
+    const { files } = await migrated(project);
+
+    expect(files.Makefile).toBe(
+      project.Makefile.replace("openapi-typescript", "openapi-typesafe").replace(
+        "-it",
+        "--immutable",
+      ),
+    );
+  });
+
+  it("migrateProject reads a mark after the start of a file as text", async () => {
+    const project = {
+      Makefile: `GEN := docker compose\n${BOM}GEN := npx openapi-typescript\ngen:\n${RECIPE}\n`,
+    };
+
+    const { files } = await migrated(project);
+
+    expect(files.Makefile).toBe(project.Makefile.replace("openapi-typescript", "openapi-typesafe"));
   });
 });

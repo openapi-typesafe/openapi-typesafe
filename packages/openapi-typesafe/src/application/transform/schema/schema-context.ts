@@ -2,6 +2,15 @@ import type { IrPropertySignature, IrType } from "../../../domain/ir/nodes.js";
 import type { SchemaDialect } from "../../../domain/openapi/schema-dialect.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
 import type { OutputFix } from "../../../domain/output-fixes.js";
+import type { BaseEnumChoices } from "./base-enum-choices.js";
+import type {
+  Alternative,
+  BaseParts,
+  BaseSchema,
+  InlineCandidates,
+  InlineList,
+  VariantSegments,
+} from "./base-types.js";
 
 /**
  * Everything the schema transformer needs from outside, as explicit dependencies (ENGINEERING_PLAN
@@ -189,7 +198,7 @@ export interface NotInheritedEnumValues {
   readonly path: string;
   /** The pointer of the base's enum or values. */
   readonly base: string;
-  readonly values: readonly (string | number)[];
+  readonly values: readonly (string | number | null)[];
   /** Both list some value, so the schema is typed by those; else its type is `never`. */
   readonly hasCommonValues: boolean;
 }
@@ -197,6 +206,55 @@ export interface NotInheritedEnumValues {
 /** Where the transformer reports enum values that an `allOf` base never admits. */
 export interface EnumInheritanceReport {
   reportNotInherited(found: NotInheritedEnumValues): void;
+}
+
+/** A schema of the document reached from a pointer by following its `$ref`s (`base-schemas.ts`). */
+export interface ResolvedSchemaNode {
+  readonly pointer: string;
+  readonly node: unknown;
+}
+
+/**
+ * What the reader of `allOf` bases found for each pointer, once per pass: it meets the same
+ * pointers at every place below them, and parsing a pointer is the cost of a deep chain.
+ */
+export interface BaseReadings {
+  /** The schema reached from each pointer; null where there is none. */
+  readonly nodes: Map<string, ResolvedSchemaNode | null>;
+  /** The discriminator property an `allOf` item that is this `$ref` leaves out; null for none. */
+  readonly omittedProperties: Map<string, string | null>;
+  /** The parts of each base read at a pointer (`expandedBases`), where they hold at any place. */
+  readonly parts: Map<string, BaseParts>;
+  /** The parts below each list of parts, by step (`baseSchemasAt`). */
+  readonly steps: WeakMap<BaseParts, Map<string, BaseParts>>;
+  /** What each base admits at a place (`alternativesOf`); null where it lists no values. */
+  readonly alternatives: WeakMap<BaseSchema, readonly Alternative[] | null>;
+  /** Whether each list holds a base typed at its own location that is no union variant. */
+  readonly fixedBases: WeakMap<BaseParts, boolean>;
+  /** The first base of each list that types some values in another form, by values and form. */
+  readonly decisions: WeakMap<BaseParts, Map<string, BaseSchema | null>>;
+  /** The inline parts of each list (`inlineListOf`). */
+  readonly inlineLists: WeakMap<BaseParts, InlineList>;
+  /** The candidate of each inline list that decides at a rank no part is later than. */
+  readonly endingInlineCandidates: WeakMap<InlineList, Map<string, BaseSchema | null>>;
+  /** The inline parts of each list that can type values, by values and form. */
+  readonly inlineCandidates: WeakMap<BaseParts, Map<string, InlineCandidates>>;
+  /**
+   * The union variant parts of each list (`variantGroupsOf`), all or one holder's, by holder;
+   * all of them are under a symbol key.
+   */
+  readonly variantSegments: Map<string | null | symbol, WeakMap<BaseParts, VariantSegments>>;
+}
+
+/**
+ * Whether a user callback replaced a type in this pass (`transform`, `postTransform`,
+ * `transformProperty`). Only then can a base be printed without the enum whose members an
+ * `allOf` place took (`BaseEnumChoices`), so only then are the choices settled.
+ */
+export interface ReplacedTypes {
+  record(): void;
+  /** Whether a callback replaced any type: without one, every choice keeps its members. */
+  hasReplacements(): boolean;
 }
 
 export interface SchemaContext {
@@ -209,4 +267,10 @@ export interface SchemaContext {
   readonly pointerChecks?: RefPointerChecks;
   /** Without it, values an `allOf` base never admits are not reported. */
   readonly enumInheritance?: EnumInheritanceReport;
+  /** Without it, the reader of `allOf` bases reads each pointer again where it meets it. */
+  readonly baseReadings?: BaseReadings;
+  /** Without it, no replacement is recorded, and a base's enum member is always kept. */
+  readonly replacedTypes?: ReplacedTypes;
+  /** Without it, no choice is noted, and a base's enum member is always kept. */
+  readonly baseEnumChoices?: BaseEnumChoices;
 }

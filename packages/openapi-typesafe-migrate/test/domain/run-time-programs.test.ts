@@ -24,6 +24,17 @@ const uncertain = (location: string, variable: string) => ({
   flags: ["-it"],
 });
 
+/** The steps when the value on Makefile:1 keeps the old name for its reader on Makefile:3. */
+const heldSteps = (variable: string) => [
+  {
+    kind: "old-name-in-command",
+    location: "Makefile:1",
+    word: "openapi-typescript",
+    calledWith: { location: "Makefile:3", flags: ["-it"] },
+  },
+  { ...uncertain("Makefile:3", variable), keptAt: "Makefile:1" },
+];
+
 describe("programs that the run decides", () => {
   it("variablePrograms gives generator-or-other for a run-time definition", () => {
     const programs = variablePrograms([{ name: "GEN", kind: "run-time" }]);
@@ -73,8 +84,8 @@ describe("programs that the run decides", () => {
 
     const migrated = migrateMakefile(text, "Makefile");
 
-    expect(migrated.text).toBe(text.replace("openapi-typescript", "openapi-typesafe"));
-    expect(migrated.manualSteps).toEqual([uncertain("Makefile:3", reference("GEN"))]);
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual(heldSteps(reference("GEN")));
   });
 
   it("migrateMakefile keeps and reports the flags after a variable that make computes", () => {
@@ -83,7 +94,7 @@ describe("programs that the run decides", () => {
 
     const migrated = migrateMakefile(text, "Makefile");
 
-    expect(migrated.manualSteps).toEqual([uncertain("Makefile:3", reference("GEN"))]);
+    expect(migrated.manualSteps).toEqual(heldSteps(reference("GEN")));
   });
 
   it("migrateMakefile renames the flags after a variable set to a reference with words", () => {

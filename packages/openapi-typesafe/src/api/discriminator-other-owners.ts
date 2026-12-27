@@ -2,7 +2,12 @@ import { appendAll } from "../domain/append-all.js";
 import { canonicalRef } from "../domain/openapi/json-pointer.js";
 import type { DiscriminatorObject, ReferenceObject, SchemaObject } from "../types.js";
 import type { EnumPatch } from "./discriminator-enum.js";
-import { enumKey, patchDiscriminatorEnum, type ScanState } from "./discriminator-patch.js";
+import {
+  enumKey,
+  patchDiscriminatorEnum,
+  type ScanState,
+  valuesMappedTo,
+} from "./discriminator-patch.js";
 import { resolveDocumentRef } from "./document-refs.js";
 
 /**
@@ -76,9 +81,7 @@ export function inheritOtherOwners(state: ScanState, parentRef: string, ref: str
       continue;
     }
     recordOtherProperty(state, ref, discriminator.propertyName);
-    const mapped = Object.entries(discriminator.mapping ?? {})
-      .filter(([, target]) => canonicalRef(target) === ref)
-      .map(([value]) => value);
+    const mapped = valuesMappedTo(state, discriminator, ref);
     const name = ref.slice(ref.lastIndexOf("/") + 1);
     const patch: EnumPatch = { ref, values: mapped, discriminator, discriminatorRef: ownerRef };
     if (mapped.length > 0) {

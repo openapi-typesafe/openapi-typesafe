@@ -25,7 +25,7 @@ describe("queryKeyInit", () => {
         NO_BASE_URL,
       ),
     ).toEqual({
-      headers: { "x-a": "1, 2" },
+      headers: { "x-a": ["1", "2"] },
     });
   });
 

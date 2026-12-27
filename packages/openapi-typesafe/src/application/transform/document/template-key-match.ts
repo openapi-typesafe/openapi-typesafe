@@ -25,124 +25,105 @@ function textAt(shape: TemplateShape, index: number): string {
   return shape.texts[index] as string;
 }
 
-/** The type the checker infers for one target placeholder: a text, or a slice of the source. */
-type InferredMatch =
-  | { readonly kind: "text"; readonly text: string }
-  | { readonly kind: "template"; readonly shape: TemplateShape };
-
 /** TypeScript's `isValidNumberString(text, false)`: a text that converts to a finite number. */
 export function isNumberText(text: string): boolean {
   return text !== "" && Number.isFinite(Number(text));
 }
 
-/** Whether the inferred type fits a placeholder: any string for `string`, a number for `number`. */
-function isValidMatch(match: InferredMatch, placeholder: TemplatePlaceholder): boolean {
-  if (placeholder === "string") {
-    return true;
-  }
-  if (match.kind === "text") {
-    return isNumberText(match.text);
-  }
-  const { texts, types } = match.shape;
-  return texts.length === 2 && texts[0] === "" && texts[1] === "" && types[0] === "number";
-}
-
-/** The state of the scan through the source: the current text and the position in it. */
-interface Cursor {
-  readonly segment: number;
-  readonly position: number;
-}
-
-/** The scan of `inferFromLiteralPartsToTemplateLiteral`, over one source and one target. */
+/**
+ * The scan of `inferFromLiteralPartsToTemplateLiteral`, over one source and one target. The
+ * checker infers a type for each target placeholder, a text or a slice of the source, and then
+ * checks it against the placeholder: any inference fits `string`; a text that is a number, or
+ * exactly one `${number}` of the source with no text around it, fits `number`. The scan checks
+ * each inference as it makes it and keeps none, so a `string` placeholder costs no text at all:
+ * the overlap check runs it for every pair of path keys with one first and last text.
+ */
 class LiteralPartsScan {
-  private readonly matches: InferredMatch[] = [];
-  private cursor: Cursor;
+  /** The cursor: a text of the source and a position in it. */
+  private segment = 0;
+  private position: number;
+  private placeholderIndex = 0;
   private readonly source: TemplateShape;
+  private readonly placeholders: readonly TemplatePlaceholder[];
   private readonly lastSourceIndex: number;
   private readonly remainingEndText: string;
 
-  constructor(source: TemplateShape, startPosition: number, endTextLength: number) {
+  constructor(source: TemplateShape, target: TemplateShape) {
     this.source = source;
+    this.placeholders = target.types;
     this.lastSourceIndex = source.texts.length - 1;
     const endText = textAt(source, this.lastSourceIndex);
+    const endTextLength = textAt(target, target.texts.length - 1).length;
     this.remainingEndText = endText.slice(0, endText.length - endTextLength);
-    this.cursor = { segment: 0, position: startPosition };
+    this.position = textAt(target, 0).length;
   }
 
-  /** The matches for the target's texts between its first and last; null when one is missing. */
-  run(delimiters: readonly string[]): readonly InferredMatch[] | null {
-    for (const delimiter of delimiters) {
-      if (!this.matchDelimiter(delimiter)) {
-        return null;
+  /** Whether each text between the target's first and last is found, and every inference fits. */
+  run(target: TemplateShape): boolean {
+    for (let at = 1; at < target.texts.length - 1; at += 1) {
+      if (!this.matchDelimiter(textAt(target, at))) {
+        return false;
       }
     }
-    this.addMatch(this.lastSourceIndex, this.sourceText(this.lastSourceIndex).length);
-    return this.matches;
+    return this.fitsNext(this.lastSourceIndex, this.sourceText(this.lastSourceIndex).length);
   }
 
   private matchDelimiter(delimiter: string): boolean {
-    const { segment, position } = this.cursor;
+    const { segment, position } = this;
     if (delimiter.length > 0) {
-      const found = this.find(delimiter);
-      if (found === null) {
-        return false;
-      }
-      this.addMatch(found.segment, found.position);
-      this.cursor = { ...this.cursor, position: this.cursor.position + delimiter.length };
-      return true;
+      return this.matchText(delimiter);
     }
     if (position < this.sourceText(segment).length) {
-      this.addMatch(segment, position + 1);
-      return true;
+      return this.fitsNext(segment, position + 1);
     }
-    if (segment < this.lastSourceIndex) {
-      this.addMatch(segment + 1, 0);
-      return true;
-    }
-    return false;
+    return segment < this.lastSourceIndex && this.fitsNext(segment + 1, 0);
   }
 
-  /** The first occurrence of the delimiter at or after the cursor, in this or a later text. */
-  private find(delimiter: string): Cursor | null {
-    let { segment, position } = this.cursor;
-    while (segment < this.source.texts.length) {
-      const index = this.sourceText(segment).indexOf(delimiter, position);
+  /** The inference up to the first occurrence of the text at or after the cursor; then past it. */
+  private matchText(delimiter: string): boolean {
+    for (let segment = this.segment; segment < this.source.texts.length; segment += 1) {
+      const from = segment === this.segment ? this.position : 0;
+      const index = this.sourceText(segment).indexOf(delimiter, from);
       if (index >= 0) {
-        return { segment, position: index };
+        const fits = this.fitsNext(segment, index);
+        this.position += delimiter.length;
+        return fits;
       }
-      segment += 1;
-      position = 0;
     }
-    return null;
+    return false;
   }
 
   private sourceText(index: number): string {
     return index < this.lastSourceIndex ? textAt(this.source, index) : this.remainingEndText;
   }
 
-  private addMatch(segment: number, position: number): void {
-    const start = this.cursor;
-    if (segment === start.segment) {
-      const text = this.sourceText(segment).slice(start.position, position);
-      this.matches.push({ kind: "text", text });
-    } else {
-      const texts = [
-        textAt(this.source, start.segment).slice(start.position),
-        ...this.source.texts.slice(start.segment + 1, segment),
-        this.sourceText(segment).slice(0, position),
-      ];
-      const types = this.source.types.slice(start.segment, segment);
-      this.matches.push({ kind: "template", shape: { texts, types } });
+  /** Whether the inference from the cursor to this point fits the next placeholder; moves on. */
+  private fitsNext(segment: number, position: number): boolean {
+    const placeholder = this.placeholders[this.placeholderIndex];
+    this.placeholderIndex += 1;
+    const fits =
+      placeholder === "string" ||
+      (placeholder === "number" && this.isNumberInference(segment, position));
+    this.segment = segment;
+    this.position = position;
+    return fits;
+  }
+
+  private isNumberInference(segment: number, position: number): boolean {
+    if (segment === this.segment) {
+      return isNumberText(this.sourceText(segment).slice(this.position, position));
     }
-    this.cursor = { segment, position };
+    return (
+      segment === this.segment + 1 &&
+      this.position >= textAt(this.source, this.segment).length &&
+      position === 0 &&
+      this.source.types[this.segment] === "number"
+    );
   }
 }
 
-/** The checker's inferences for the target's placeholders; null when the texts do not fit. */
-function inferMatches(
-  source: TemplateShape,
-  target: TemplateShape,
-): readonly InferredMatch[] | null {
+/** Whether the target's first and last texts fit the source, and then the scan does. */
+function isInferredFromTexts(source: TemplateShape, target: TemplateShape): boolean {
   const sourceStart = textAt(source, 0);
   const sourceEnd = textAt(source, source.texts.length - 1);
   const targetStart = textAt(target, 0);
@@ -150,10 +131,9 @@ function inferMatches(
   const isTooShort =
     source.texts.length === 1 && sourceStart.length < targetStart.length + targetEnd.length;
   if (isTooShort || !sourceStart.startsWith(targetStart) || !sourceEnd.endsWith(targetEnd)) {
-    return null;
+    return false;
   }
-  const scan = new LiteralPartsScan(source, targetStart.length, targetEnd.length);
-  return scan.run(target.texts.slice(1, -1));
+  return new LiteralPartsScan(source, target).run(target);
 }
 
 function haveSameTexts(source: TemplateShape, target: TemplateShape): boolean {
@@ -174,10 +154,5 @@ export function isAssignableToTemplate(source: TemplateShape, target: TemplateSh
       return placeholder === "string" || type === placeholder;
     });
   }
-  const matches = inferMatches(source, target);
-  const isEveryMatchValid = matches?.every((match, index) => {
-    const placeholder = target.types[index];
-    return placeholder !== undefined && isValidMatch(match, placeholder);
-  });
-  return isEveryMatchValid === true;
+  return isInferredFromTexts(source, target);
 }
