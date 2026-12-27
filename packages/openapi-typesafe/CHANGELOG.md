@@ -2,6 +2,175 @@
 
 This package is a fork of `openapi-typescript`. The entries above `7.13.0` are releases of openapi-typesafe; `7.13.0` and the entries below it are the upstream history up to the fork point (upstream commit `d46a319a`), with `openapi-typescript` versions.
 
+## 1.0.0-rc.17
+
+### Patch Changes
+
+- [#205](https://github.com/openapi-typesafe/openapi-typesafe/pull/205) [`e48929d`](https://github.com/openapi-typesafe/openapi-typesafe/commit/e48929d3a476d99cd0c452e79e74d89ff4bd6c09) Thanks [@fedorello](https://github.com/fedorello)! - Generation with `allOf` diamonds and cycles (each schema an `allOf` of several others) no longer
+  takes time that grows exponentially with their depth, and a long `allOf` chain under `--enum` no
+  longer takes time that grows with the square of its length, also where every level of the chain
+  holds a `oneOf` or `anyOf`.
+
+- [#205](https://github.com/openapi-typesafe/openapi-typesafe/pull/205) [`e48929d`](https://github.com/openapi-typesafe/openapi-typesafe/commit/e48929d3a476d99cd0c452e79e74d89ff4bd6c09) Thanks [@fedorello](https://github.com/fedorello)! - With `--fix discriminator-values`, a member whose discriminator property also allows `null`
+  (`nullable: true`, `null` in a `type` list or in the `enum`) keeps the added discriminator
+  property, so its type no longer admits `null`.
+
+- [#205](https://github.com/openapi-typesafe/openapi-typesafe/pull/205) [`e48929d`](https://github.com/openapi-typesafe/openapi-typesafe/commit/e48929d3a476d99cd0c452e79e74d89ff4bd6c09) Thanks [@fedorello](https://github.com/fedorello)! - With `--fix discriminator-values`, a schema that two discriminators map to with different values
+  gets the values of both (`kind: "cat" | "feline"`), whichever discriminator comes first in the
+  document, also where the schema declares one of the values itself.
+
+- [#205](https://github.com/openapi-typesafe/openapi-typesafe/pull/205) [`e48929d`](https://github.com/openapi-typesafe/openapi-typesafe/commit/e48929d3a476d99cd0c452e79e74d89ff4bd6c09) Thanks [@fedorello](https://github.com/fedorello)! - With `--enum`, a `const` or enum next to an inherited enum is typed by that enum's members only
+  where the base is really printed as that enum. Where `--exclude-deprecated` drops the base's
+  property, the value keeps its own form (`legacy?: "b"`). After a `transform`, `postTransform` or
+  `transformProperty` callback, the base as finally printed decides: a base that still prints the
+  enum (wrapped in `Readonly<…>`, or with `| null` added) keeps the member, one that prints literals
+  gives literals, and one the generator cannot read gives both (`PetMode.a | "a"`). This also holds
+  for places in record values, pattern properties, arrays and operations, for a base that is an
+  array's `items` or a `$defs` entry, and next to the variants of a union. Before, such places could
+  become `never`. A legacy `postTransform` that hands back the node it was given now keeps the
+  narrowed member (`PetMode.a`) instead of the whole enum (`PetMode`). A callback that hands back a
+  copy of the type (`{ ...type }`, `structuredClone`, JSON, or a new TypeScript node), also inside a
+  new union, is read by the enum it names: where the final types do not print that enum, the value
+  takes its literals.
+
+- [#205](https://github.com/openapi-typesafe/openapi-typesafe/pull/205) [`e48929d`](https://github.com/openapi-typesafe/openapi-typesafe/commit/e48929d3a476d99cd0c452e79e74d89ff4bd6c09) Thanks [@fedorello](https://github.com/fedorello)! - With `--enum`, a `const` or enum next to a `oneOf` (or an `anyOf` with the `anyof-properties`
+  fix) is typed by the members of a variant's enum, for `$ref` and inline variants:
+  `{ oneOf: [$ref: Pet], properties: { mode: { const: c } } }` now prints `mode?: PetMode.c` instead
+  of `"c"`, which had no value next to `Pet`. A value takes the form of each variant that admits it:
+  `kind?: IpKind | IdentityKind` next to `oneOf: [Ip, Identity]`, and `PetMode.a | "a"` where one
+  variant prints the enum and another a literal. A base that two variants share is read for each of
+  them, so the order of the variants does not change the type. The union that is an `allOf` item's
+  whole type (`allOf: [{ oneOf: [A, B] }, …]`, or a `$ref` to such a schema) and a union inside a
+  variant count as variants too, and a child of a base whose values took its variants' forms takes
+  those forms (`s?: PetOneOf1S`, not `PetS.b`), and a later `allOf` item's enum takes the member of
+  a `$ref` variant of an earlier item's union (`(X | …) & X`): each of these was `never` before.
+  Where a value list then prints exactly as the union next to it, the type prints once:
+  `{ allOf: [{ enum: [x] }], oneOf: [{ enum: [x] }] }` is now `RootOneOf0`, not `Root & RootOneOf0`,
+  which was `never`.
+
+- [#205](https://github.com/openapi-typesafe/openapi-typesafe/pull/205) [`e48929d`](https://github.com/openapi-typesafe/openapi-typesafe/commit/e48929d3a476d99cd0c452e79e74d89ff4bd6c09) Thanks [@fedorello](https://github.com/fedorello)! - With `--enum`, the `ENUM_VALUES_NOT_INHERITED` warning also names `null` when a nullable `const` or
+  enum sits next to a base that does not admit `null`. The printed type stays as it was
+  (`PetMode.a | null`). A base that does admit `null` gives no warning about it: also an OpenAPI 3.0
+  `nullable: true` next to an `allOf`, `oneOf` or `anyOf`.
+
+- [#205](https://github.com/openapi-typesafe/openapi-typesafe/pull/205) [`e48929d`](https://github.com/openapi-typesafe/openapi-typesafe/commit/e48929d3a476d99cd0c452e79e74d89ff4bd6c09) Thanks [@fedorello](https://github.com/fedorello)! - With `--enum`, a schema that has both an `allOf` and an `enum` or `const` next to another `allOf`
+  part is read by its own values, as it is printed: a `const` beside it gets the members of its
+  enum, not of the enum inside its `allOf`, which left the property `never`. With `--enum --fix
+discriminator-values`, a member whose discriminator property also allows `null` is typed by the
+  owner's enum members (`PetType.cat | null`) instead of `never`.
+
+- [#205](https://github.com/openapi-typesafe/openapi-typesafe/pull/205) [`e48929d`](https://github.com/openapi-typesafe/openapi-typesafe/commit/e48929d3a476d99cd0c452e79e74d89ff4bd6c09) Thanks [@fedorello](https://github.com/fedorello)! - Generation of large documents is faster, with or without `--path-params-as-types` and
+  `--enum-values`. Microsoft Graph beta now takes about half the CPU time of 1.0.0-rc.16, and up to
+  a third less than openapi-typescript 7.13.0. Cloudflare takes about the same time as
+  openapi-typescript 7.13.0. The output does not change.
+
+- [#205](https://github.com/openapi-typesafe/openapi-typesafe/pull/205) [`e48929d`](https://github.com/openapi-typesafe/openapi-typesafe/commit/e48929d3a476d99cd0c452e79e74d89ff4bd6c09) Thanks [@fedorello](https://github.com/fedorello)! - An object with many required properties, and a document with many paths that differ only in the
+  names of their path parameters, no longer take time that grows with the square of their size.
+
+- [#205](https://github.com/openapi-typesafe/openapi-typesafe/pull/205) [`e48929d`](https://github.com/openapi-typesafe/openapi-typesafe/commit/e48929d3a476d99cd0c452e79e74d89ff4bd6c09) Thanks [@fedorello](https://github.com/fedorello)! - With `--path-params-as-types`, a document with many `$ref`s into paths that have path parameters
+  is generated faster. Each `$ref` now reads the characters of its path once. After that, its time
+  grows with the number of path branches it reaches times the logarithm of the number of its
+  segments, plus the number of its segments times the number of paths it may match, but not with the
+  number of all paths. Paths that differ only after a parameter inside one segment, such as
+  `/files/{name}.v1.{ext}` and `/files/{name}.v2.{ext}`, are each still checked against all the
+  others, which takes time that grows with the square of their number. With `--enum`, a schema whose
+  `allOf` has many inline items next to a `oneOf` is generated faster.
+
+- [#205](https://github.com/openapi-typesafe/openapi-typesafe/pull/205) [`e48929d`](https://github.com/openapi-typesafe/openapi-typesafe/commit/e48929d3a476d99cd0c452e79e74d89ff4bd6c09) Thanks [@fedorello](https://github.com/fedorello)! - Reading a long raw type text that a callback returns, with an unclosed string or comment or a long
+  run of spaces, and reading a long Redocly message about a renamed component no longer take time
+  that grows with the square of the text's length.
+
+- [#205](https://github.com/openapi-typesafe/openapi-typesafe/pull/205) [`e48929d`](https://github.com/openapi-typesafe/openapi-typesafe/commit/e48929d3a476d99cd0c452e79e74d89ff4bd6c09) Thanks [@fedorello](https://github.com/fedorello)! - A schema whose `required` is not a list (a text, `true`, a number, an object or `null`) is
+  generated as if it had no `required`. A text such as `required: "id"` no longer makes a property
+  required because its name is part of the text (`i`, `d`, `id`), and `true`, a number or an object
+  no longer stops the run with a `TypeError`. In a list, the entries that are not texts are skipped
+  and the others still count, so `required: ["id", 5]` makes `id` required.
+
+- [#205](https://github.com/openapi-typesafe/openapi-typesafe/pull/205) [`e48929d`](https://github.com/openapi-typesafe/openapi-typesafe/commit/e48929d3a476d99cd0c452e79e74d89ff4bd6c09) Thanks [@fedorello](https://github.com/fedorello)! - With `--path-params-as-types`, some documents with many `$ref`s into their paths are generated
+  faster. This holds where a path with a parameter covers a literal path that has another response,
+  such as `/users/{id}` beside `/users/me` or `/users/{active}/{id}` (a boolean `active`) beside
+  `/users/true/me`, or where two paths with parameters overlap, such as `/{a}/z` and `/{b}/z`. Each
+  `$ref` used to read every such pair of paths, and when paths overlap it also read every path once
+  for each other path. It now reads only the paths that may hold its own, so for these documents the
+  time grows in step with the number of paths.
+
+- [#208](https://github.com/openapi-typesafe/openapi-typesafe/pull/208) [`648f07c`](https://github.com/openapi-typesafe/openapi-typesafe/commit/648f07c574699278964b684523eb5550df98c619) Thanks [@fedorello](https://github.com/fedorello)! - Error messages, their `details` and `cause`, and log lines now hide the password and the query of
+  any URL in them, however it is written or joined to other text. In text, a URL ends at a space, a
+  double quote or an angle bracket, which a URL always encodes. Before, they stayed visible in these
+  cases:
+  - A URL whose password or path holds a single quote (`http://tok:pa'ss@host/api.yaml`,
+    `http://host/it's.yaml?key=…`). The quote ended the URL there, so the rest of the password
+    stayed visible whenever the URL was not written exactly as the loader writes it (an uppercase
+    host, `/./`, non-ASCII characters, any `$ref`, any redirect).
+  - URLs that a text joins without a space, such as a YAML or JSON list in a parser's excerpt
+    (`['http://h/a','http://tok:…@h2/b']`) or `http://h/a,http://tok:…@h2/b`. The second URL was
+    read as part of the first and showed its secrets. The same holds for a URL glued to the text
+    before it (`yhttp:host/x?key=…`, `1http:\\host/x?key=…`, `%40http:\\user:pass@host/`).
+  - A password that holds `/` or `:/`, and a query that holds a quote, a comma or a URL
+    (`s3://h/x?k='TOKEN.http://h2/y'`, `s3://h/x?k=a','http://h2/y`).
+  - A YAML parse error whose code excerpt cuts a long line before the URL's scheme
+    (` ... aaaa:pass@host/y`): the excerpt in the error's `cause` hides it too.
+  - `details` of every error, such as the `text` of `SCHEMA_SOURCE_INVALID` for a string source
+    that holds a second URL after a space.
+
+  A URL with no secret shows as it is, however many `@` its path holds
+  (`https://unpkg.com/@scope/pkg@1.0.0/openapi.yaml`), and so does a Windows or POSIX path
+  (`C:\Users\me\node_modules\@scope\x.yaml`, also with backslashes escaped as in JSON,
+  `C:\\Users\\me\\@scope\\x.yaml`). A last check over every such text hides any user info and any
+  query after a URL that is still shown, so a URL written in an unusual way can only show less.
+
+  One letter before `//` is now a URL scheme, as a longer scheme is, so `C://specs/a.yaml`, a drive
+  with a doubled slash, is no longer read as a Windows path. Every location written `c://…`,
+  `C://…` or `c:///…` is refused as a URL, with its secrets hidden and a hint to write a Windows
+  path as `C:/specs/a.yaml` or `file:///C:/specs/a.yaml`:
+  - the schema argument, a `root` in `redocly.yaml` and a string source of `openapiTS()`
+    (`SCHEMA_SOURCE_INVALID`), and a `$ref` (`SCHEMA_REF_FORBIDDEN`);
+  - `-o` and an API's `output` (`CLI_OUTPUT_INVALID`);
+  - `--local-ref-root` and `--redocly` (`CLI_FLAG_INVALID`), and an API's `localRefRoot`
+    (`CLI_CONFIG_INVALID`);
+  - the `cwd` and `localRefRoot` options of `openapiTS()` (`OPTION_INVALID`).
+
+  `--redocly` with a URL that names no local file (`https://…`, `c://…`) now fails with
+  `CLI_FLAG_INVALID` and says it is a URL; before, it failed with `CLI_CONFIG_NOT_FOUND`. A location
+  flag whose URL does not parse (`http://[::1/x`) now fails with `CLI_LOCATION_INVALID`, names the
+  flag and hides the secrets, as the schema argument does:
+  - `--redocly` (before: `CLI_CONFIG_NOT_FOUND`);
+  - `--local-ref-root` (before: `CLI_FLAG_INVALID`) and an API's `localRefRoot` (before:
+    `CLI_CONFIG_INVALID`);
+  - `-o` and an API's `output` (before: `CLI_OUTPUT_INVALID`).
+
+  A one-letter URL that does not parse (`C://u:pass@[::1/x`) now fails every location of the CLI
+  with `CLI_LOCATION_INVALID` (exit code 2), the drive hint and the user info hidden. Before:
+  - the schema argument and an API's `root` failed with `SCHEMA_LOAD_FAILED` (exit code 3) and
+    showed `u:pass` in the file error;
+  - stdin failed with `SCHEMA_SOURCE_INVALID` (exit code 3), the user info hidden;
+  - `-o`, `--local-ref-root`, an API's `output` and an API's `localRefRoot` were read as paths
+    (exit code 0);
+  - `--redocly` failed with `CLI_CONFIG_NOT_FOUND`.
+
+  A `$ref` written so now fails with `SCHEMA_REF_FORBIDDEN` (exit code 3) and the hint; before, it
+  failed with `SCHEMA_INVALID` and showed `u:pass` in the file error. In `openapiTS()`, such a
+  string, stream or `Buffer` source still fails with `SCHEMA_SOURCE_INVALID`, but `details.reason`
+  is now `"url"` instead of `"path"`, the message gives the hint, and `details.text` hides the user
+  info, which it showed before. Such a `cwd` or `localRefRoot` option, which was read as a path
+  before, now fails with `OPTION_INVALID` and the hint.
+
+  A URL that parses but names no fit location still fails with the flag's own code. A refused schema
+  URL shows as it was written, its scheme in the case the user wrote it (`S3://…`), as a refused
+  `$ref` does.
+
+  Where free text can not tell what a URL holds, more is hidden than the secrets:
+  - A user info that the URL parser can not read is hidden up to the last `@` before the query
+    (`http://tok:pa/ss@h/x@y` shows `http://***@y`, `node:/internal@x` shows `node:/***@x`,
+    `user@host:/path/@x` shows `user@host:/***@x`, `c://u@h/a@b` shows `c://***@b`).
+  - A query after a Windows path is hidden as the query of a URL (`C:/specs/a.yaml?k=1` shows
+    `C:/specs/a.yaml?***`).
+  - Text joined to a query without a space is hidden with it, since a query may hold a comma, a
+    quote or a URL (`'http://h/a?k=1','http://h2/b'` shows `'http://h/a?***'`). With a space after
+    each comma, every URL shows, less its secrets.
+
+  A quote, bracket or brace around a URL is still kept out of it (`['http://h/a?***']`).
+
 ## 1.0.0-rc.16
 
 ### Patch Changes

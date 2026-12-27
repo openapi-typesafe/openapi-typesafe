@@ -1,5 +1,267 @@
 # openapi-typesafe-migrate
 
+## 1.0.0-rc.17
+
+### Patch Changes
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - When a caller passes an old flag such as `-it` that the tool cannot rename where it is written
+  (`npm run gen -- -it $X`, `bash gen.sh -it`, `$(call run,-it)`, `docker run gen a.yaml -it`), the
+  script, package script, make variable or image it runs now keeps `openapi-typescript`, so the new
+  generator never gets the old flag. The step at the kept name names the caller, and the step at the
+  caller names where the name was kept, so both are renamed together by hand.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - A step about the old flags a caller passes no longer tells to rename `--redoc=r.yaml` to
+  `--redoc=r.yaml`. Only the exact word of an old flag gets its new name; another spelling
+  (`--redoc=r.yaml`, `-it=true`) did not act as the flag in openapi-typescript 7, so the step says
+  what version 7 did with it and gives both ways, as the step at that spelling itself does.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Give a step again for the old generator at the end of a line that `^` (a .bat or .cmd file) or
+  a backtick (PowerShell) continues on the next line; only the shell's `\` was read as a
+  continuation.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Give no step for a label that the CI platform reads itself: a GitHub Actions workflow, job or
+  step name, `run-name` and `concurrency.group`, and a Buildkite step `label`, `key` or `group`.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Treat a set of callers, writers or readers as closed only where the tool read every part of
+  it. A script called through `xargs`, `parallel` or `find -exec … +`, a just recipe that gets
+  its arguments from the call, a variable written under a computed name (`declare "$N=-it"`), a
+  value exported by a justfile, a Dockerfile or a YAML `env:` that another file reads, and a path
+  to the generator's program in a spawn's arguments now keep their old name with a step, or are
+  renamed with one, instead of being renamed without one.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - A Makefile directive word continued on the next line (`-include\` then the file, `override\`,
+  `define\`, `ifeq\`) or followed by a vertical tab or form feed is read as make reads it. Before,
+  such a line could be read as plain text, and the values or the files it sets were missed.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - A Dockerfile `ONBUILD` trigger is read as the instruction it holds: `ONBUILD RUN npx
+openapi-typescript api.yaml -it` and its exec form are renamed, and a command line in one
+  exec-form item is reported, as in a plain `RUN`. An `ONBUILD CMD` and an `ONBUILD ENTRYPOINT`
+  are paired as BuildKit builds an image from the stage: after
+  `ENTRYPOINT ["openapi-typescript"]`, the old flags of `ONBUILD CMD ["api.yaml", "-it"]` are
+  renamed, also when an `ONBUILD ENTRYPOINT` or the child stage's own `ENTRYPOINT` comes after
+  the triggered command; an entrypoint set there drops only the command inherited from the stage.
+  Before, the trigger was left unchanged. Keywords in lower or mixed case (`onbuild run`,
+  `entrypoint ["npx", "openapi-typescript"]`, `Cmd [...]`) are now read as BuildKit reads them.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Rename the generator that `env-cmd` runs, and the generator in an alias that the same script
+  uses. Both were kept with a manual step; the alias step also called the alias an environment
+  value.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - A Makefile with an `$(eval …)` call and many `include $(DIR)/…` lines is read quickly again: 2,000
+  includes took about 20 seconds and now take under a second.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Rename an old flag only when it is the exact word that openapi-typescript 7 acted on (`-it`,
+  `--immutable-types`, `--support-array-length`, `--redoc`, `-ap`). Version 7 ignored other
+  spellings (`--immutableTypes`, `--immutable-types=true`, `--redoc=r.yaml`, `--no-` forms) and
+  read `-it=true` as `-t`, so a rename would have turned on an option that did nothing. Each such
+  spelling now gets a manual step that says so.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - An old package name followed by a make or shell expansion (`openapi-typescript$(V)`,
+  `openapi-typescript${EXT}`) or a justfile interpolation (`openapi-typescript{{V}}`) now gets a
+  manual step, in listed files and in ignored files that a Makefile includes, since with the
+  variable empty it runs the generator. A path to the generator's binary whose folder is an
+  expansion (`$NODE_BIN/openapi-typescript`, `$(BIN)/openapi-typescript`,
+  `$$PWD/node_modules/.bin/openapi-typescript`) is read as any path is: it is renamed where the
+  tool can, and gets a manual step elsewhere. An ignored file is read with its continued lines
+  joined, as make reads it.
+
+  An expansion before the name (`$(X)openapi-typescript`, `"$(X)"/openapi-typescript`) gets a
+  manual step naming the whole word, in listed and in ignored files alike. A file of the package
+  under an expanded folder (`$(NM)/openapi-typescript/bin/cli.js`, `./$(NM)/…`, `{{NM}}/…`) gets
+  the same step in every form. A name glued to `$$(V)`, `$$$$(V)` or `$$$$V` in text that
+  `$(eval …)` reads keeps its glued-name step instead of a rename, and `openapi-typescript{{X}}/x`
+  names another path, so it gets no step. A shell substitution or parameter glued to a name
+  (`$(X)openapi-typescript`, `` `X`openapi-typescript ``, `${X}openapi-typescript`) gives a step
+  naming the whole word instead of a rename, and `openapi-fetch$(V)/x` names another path. A shell parameter before the name is read to its own end:
+  `$1openapi-typescript` gets a step, `$_openapi-typescript` names the variable `_openapi` and
+  gets none.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - A file test before a run (`[ -x node_modules/.bin/openapi-typescript ] || exit 0`, `[ -f node_modules/openapi-typescript/package.json ]`) is now renamed with the run where the new package has the same file, so the migrated guard checks the file the renamed run needs. A test of a file the new package does not have keeps its name with a step.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - A run or install of the generator is now kept, with a step, when a test in the same function or script names openapi-typescript in a way the tool cannot rename (`grep -q openapi-typescript deps.txt && npx openapi-typescript …`, `has openapi-typescript || npm i -g openapi-typescript`). Before, the run was renamed while the test still looked for the old package, so the migrated script could skip the run or install the old package again.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - An ignored file that a Makefile includes (an ignored `.env` or `local.mk`) is now read as a listed
+  Makefile is, with the same word rules. It names an old package where the listed reader would rename
+  a name or report one, and the manual step shows that word. A condition, a prerequisite or a shell
+  comment in such a file no longer counts as a mention, since make and the shell run nothing there.
+  A program word with a brace list (`{openapi-typescript,x}`) is now read per alternative in every
+  file kind, as bash expands it. A YAML file with a deep chain of aliases that each add a command is
+  read in linear time.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Give a step for the recipe arguments of a just call only when the called recipe passes them to
+  the generator (or to just again): a call such as `just lint "$target"`, whose generator line
+  pastes nothing, no longer gets a false step.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Keep, with a manual step at both ends, a value that a justfile recipe line sets for a program
+  the tool does not read (`export G=openapi-typescript && bash child.sh`), as in a shell script;
+  it was renamed alone before.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - A caller's step no longer says that the generator's name was kept with its flags at a place
+  that the migration renamed after all (a just recipe that callers the tool cannot see reach).
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - A large Makefile no longer runs out of memory: 30,000 assignments, or 150 included files of 200
+  lines each, are read in about a second. Before, the memory grew with the square of the file and
+  the run crashed at a few gigabytes. A Makefile that includes thousands of small files is also
+  migrated in time that grows with its size, where before each file looked through all commands.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Give a manual step at a Makefile or Dockerfile value that still runs the old generator in
+  command shape (`SETUP = echo '…npx openapi-typescript a.yaml`) when no reader renamed it or gave
+  it a step; such a value was counted as plain data before and left without a word.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - The migration tool scans each text it reads in time that grows linearly with the text, so a
+  long or unusual line in a project file can no longer stall it: workflow expressions, Windows
+  program paths, Azure Pipelines file names, continued Makefile lines, Compose `$$` escapes,
+  GitLab `$[[ ]]` interpolations, folded YAML lines and the targets of Makefile rules were each
+  matched by a regular expression whose time could grow with the square of the line or worse.
+  Matching a wildcard (a Makefile `include mk/*.mk`, a GitLab include pattern) takes time that
+  grows with the length of the name times the length of the pattern, never more. A test now
+  checks every regular expression of the tool. Results that change: a Makefile target with more
+  than one `%` (`a%b%c`) matches as GNU make reads it, with only the first unquoted `%` as the
+  pattern; that `%` needs a stem of one character or more (`gen%:` sets nothing for `gen`, and
+  `%.env` cannot make `.env`); `\%` in a target is a plain `%`; and a wildcard with a reversed
+  range (`[z-a]`) matches nothing instead of failing.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Long shell scripts that run the generator on many lines, and Makefiles that include many files, are read in time that grows linearly with their size again, not with its square.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - A Makefile line with many `$(eval …)` calls is read in time in step with its length. Reading
+  the text of each call searched for the end of its line past the call, so such a line took time
+  that grew with the square of its length.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Makefiles are read by the same shell reader as scripts and recipes in all their parts: the
+  value of a variable with the lines `+=` adds to it, the command of `$(shell …)`, the text of
+  `$(if …)` and `$(foreach …)`, and the arguments a sub-make adds. A word made from parts on
+  several lines gets a manual step instead of an edit. A chain of thousands of included Makefiles
+  no longer crashes the tool, and a large Makefile is read in time in step with its size.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - A Makefile or an included file that starts with a UTF-8 byte order mark (as some Windows editors
+  save it) is now read as make reads it, without the mark, and the mark is kept in the written
+  file. Before, a variable set on the first line of such a file was not seen, so `GEN := docker
+compose` in a `.env` with a mark could leave the old value in place and get `-it` renamed for a
+  program that is not the generator.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Give a step for the old generator run in the middle of a line of a file the tool does not read
+  (`if exist a.yaml openapi-typescript a.yaml -o x.ts`, `cmd /c openapi-typescript …`, `time
+openapi-typescript …` in a Python string), where a spec or an option follows the name and a
+  generator option comes later in the same command.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - A file that an include names and that is not on disk now adds nothing, as in make: `-include
+.env`, `sinclude .env`, `include .env` (make stops there before any recipe runs),
+  `-include $(wildcard .env)` and the `ifneq (,$(wildcard ./.env))` guard. A Makefile with one
+  of them and `DC := docker compose` no longer gets a manual step for `$(DC) exec -it`, and a
+  large Makefile that names no old package is no longer read. A file that is on disk but not in
+  the project list (an ignored `.env`, or a file that `include mk/*.mk` or `$(wildcard mk/*.mk)`
+  matches) is now read for the values it sets, as make reads it, when it is a regular file in the
+  project folder, and is still not migrated. A pipe, a socket, a folder or a link out of the
+  project is not read, so the tool never waits on a `.env` that a secrets manager mounts as a
+  pipe. An ignored file that names an old package (a whole word, as in a command, so
+  `openapi-typescript-codegen` or a link in a comment does not count) is not read for values: the
+  flags after a variable it may set are kept, and a manual step names the file and line, so you
+  migrate it by hand. When the files that `include mk/*.mk` matches depend on how make was built or
+  on its locale (a name with accents under `?` or `[…]`, or a class such as `[[:alpha:]]` or
+  `[]a]` that glob implementations read differently), the flags after a variable such a file may
+  set are kept and reported. Make reads the matched files in its locale's order, which is the
+  same everywhere only for names that differ first in a digit; files in another order are read
+  as written when no two of them touch one name (`docker.mk` setting `DC` and `docker-dev.mk`
+  setting `DEV`, or `.PHONY` lines), and are treated as unknown when two of them set one
+  variable, one sets a variable the other reads outside its recipes, both have a recipe for one
+  target, or one includes a file or evaluates text. A file
+  that a rule can make, and a path in a home folder (`include ~/.local.mk`), may
+  still set any variable, so the flags after a variable that it may set are still reported.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - An eval call that eval text makes is read as make reads it: make expands the outer text first,
+  so `$(eval $$(eval gen: ; npx openapi-typescript …))`, and the same call in a `define`
+  template, run the generator, and so does a call that eval text writes
+  (`$(eval X := $(eval gen: ; npx openapi-typescript …))`), which runs while make expands that
+  text. The tool now renames it there, or names the word in a manual step.
+  Before, it read none of that text and said nothing, in rc.16 too. A word that eval text starts
+  with an escaped expansion is named as the Makefile writes it (`$$$$(B)openapi-typescript`), not
+  as part of it (`$$(B)openapi-typescript`).
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Makefile values with thousands of nested function calls, each followed by a word, are read much faster: a nest of `$(call …)` is read in time that grows linearly with its depth.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Keep a script or a value with the old name wherever a caller or a reader keeps an old flag with
+  it: a script called through `npm --prefix`, `pnpm --filter`, `turbo run`, a glob of `run-p`, or
+  from another workspace package (`npm -w`, `pnpm -r`), and a default of a parameter expansion
+  (`${G:=openapi-typescript}`) whose reader keeps `-it`. Before, the script or value was renamed
+  alone and the new generator got the old flag.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - A command that keeps the old package gets one manual step: a pinned launch written over
+  several lines, or a package.json script whose name holds a colon (`gen:api`), no longer gets a
+  second step that the old name is left on the same command.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - A script that gets its caller's words now gets a step where the tool cannot read those words:
+  a Bazel rule that names it in `srcs`, a caller whose words are in quotes, a package `bin`, or an
+  image whose entrypoint runs the generator with no run in the project. Each step says why. A
+  package script with no visible run no longer gets a step of its own.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Rename an exported value (a Dockerfile `ENV`, a justfile `export`, a YAML `env:`) whose only
+  reader in another file is a script that prints it with `echo` or `printf`; such a script runs
+  nothing with the value, so it no longer keeps the value with a manual step.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - `type openapi-typescript`, `which openapi-typescript` and `hash openapi-typescript` are now renamed with the install and the run they guard, as `command -v openapi-typescript` already was.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - A command is renamed only when every word after the generator is proven: a known option, its
+  value, the spec, or plain literal text (paths, URLs, words such as `true`). Any other word (a
+  template placeholder such as `%F%`, `@FLAGS@` or `{% if %}`, or an open word after the spec)
+  keeps the old name with a manual step, so an old flag can no longer reach the new generator
+  unseen.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Makefile and justfile recipes are read one line at a time, as make and just give each line to
+  a shell of its own: an unclosed quote in one line (`echo don't`) no longer hides the generator
+  on the lines after it. Reading a long line of unclosed `${`, `$(` or nested quoted
+  substitutions, and a Makefile with many `$(eval …)` calls, takes time in step with its length.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Give a step at a run of the generator that passes an option of openapi-typescript 6 with no new
+  name (`--auth`, `--header`/`-h`, `--headers-object`/`-x`, `--http-method`/`-m`). The step names
+  the option and what replaces it: the request headers of a remote schema in redocly.yaml
+  (`resolve.http.headers`), or nothing for the HTTP method.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Give a step for a line that runs the old generator by a path into `node_modules` or a `bin`
+  folder, or that continues the command on the next line with `\`, in a file the tool does not
+  read (a Nix string, a batch file). Such a line was read as prose when plain words followed.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Read an assignment written to the GitHub job summary, a stream, or a Markdown, text or log file
+  as printed text again: only a file that may be loaded as an environment keeps its step.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Any error of the tool while it migrates one file now skips that file with the error in the
+  report, keeps reporting the other files, asks you to report the bug and exits with `1`. With
+  `--write` nothing is written then, so a rename whose other end is in the skipped file (a
+  dependency and its imports, a script and its callers) is not written half. An error while the
+  tool reads the whole project names the file it was reading.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - A binary path in the command line of `sh -c "…"` or `bash -c '…'` no longer gives the same
+  manual step twice: `sh -c "$(BIN)/openapi-typescript"` gave two steps in 1.0.0-rc.16 and gives
+  one now. Every kind of file now keeps a step of one kind, place and text once. A quoted command
+  line is read once, as one command line, so a name in it gets no extra step either:
+  `sh -c openapi-typescript` lost its second step.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - A variable whose value names `openapi-typescript` is now renamed only when every command that
+  reads it is renamed with it. Where a command runs it and keeps an old flag (`$C a.yaml -it` after
+  `echo "C=npx openapi-typescript" >> "$GITHUB_ENV"`), or where a program the tool does not read gets
+  it in its environment (`export G=openapi-typescript` before `bash child.sh` or `node gen.js`, an
+  exported make variable before a recipe's script, a `.mk` file that only `MAKEFILES=` reads), the
+  value keeps its old name, and both the value and the reader get a step that names the other.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - Give a step for a command written as an assignment into a file (`echo "C=npx openapi-typescript
+a.yaml -it" >> build.env`): a dotenv report, `source` or an `--env-file` loads it, and a later
+  step may run it. It was read as printed text before.
+
+- [#203](https://github.com/openapi-typesafe/openapi-typesafe/pull/203) [`c8ffeac`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c8ffeac7f2b7fac698300d60634b47589f16f0a7) Thanks [@fedorello](https://github.com/fedorello)! - A manual step names the word as the file writes it, in every kind of file: not the masked form
+  the tool reads it in (`$_____/openapi-typescript`), and not a part of it. A step names the whole
+  word, an expansion glued after the name too (`openapi-typescript$(V)`,
+  `openapi-typescript{{V}}`, ``openapi-typescript`v` ``), also for an ignored file that a Makefile
+  includes (`$(X)/openapi-typescript`, not `/openapi-typescript`), and for a YAML file whose tool
+  replaces a reference (`${{ env.BIN }}/openapi-typescript`, Compose's `$${BIN}`).
+
+  A shell command substitution is part of the word it is written in, in every reader: Windows
+  paths keep their backslashes (`$(T)\openapi-typescript.cmd`), and `$(npm bin)/openapi-typescript`
+  and `` `npm bin`/openapi-typescript `` are named whole in shell scripts, `package.json` scripts,
+  Makefiles, justfiles, Dockerfiles, CI files and Compose files. The commands inside a substitution
+  are read on their own. A quote ends a variable's name, so the name glued after the quote is
+  reported, not passed over: `"$BIN"openapi-typescript`, `$BIN''openapi-typescript`, and
+  `"${{ env.BIN }}"openapi-typescript` in a GitHub workflow. Naming the words of many quoted
+  `sh -c` lines takes time in step with their number.
+
 ## 1.0.0-rc.16
 
 ### Patch Changes
