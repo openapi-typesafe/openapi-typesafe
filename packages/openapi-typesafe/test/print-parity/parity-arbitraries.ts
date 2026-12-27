@@ -22,11 +22,13 @@ import {
 
 export const RUNS = Number(process.env.PARITY_RUNS ?? 3_000);
 /**
- * The slowest single-node parity test takes about 1.1 ms per run with coverage on (measured
- * 2026-11-02: 3351 ms for 3000 runs). The hosted Intel macOS runner is the slowest CI machine:
- * up to 7.8 ms per run (2026-11-04: 23376 ms for 3000 runs). 10 ms per run leaves room above it.
+ * The run counts are bounded (RUNS), so a parity test's time depends only on the machine's load,
+ * and its timeout only stops a hung run. A single-node test takes about 1.1 ms per run with
+ * coverage on an idle machine (2026-11-02: 3351 ms for 3000 runs) and up to 11 ms per run under
+ * coverage at a load of 94 to 163 (2026-11-26: 33.8 s for 3000 runs of the path transformer,
+ * which then failed a 30 s budget). 50 ms per run leaves four times the room above that.
  */
-const MS_PER_RUN_BUDGET = 10;
+const MS_PER_RUN_BUDGET = 50;
 const MIN_TIMEOUT_MS = 5_000;
 export const TIMEOUT_MS = Math.max(MIN_TIMEOUT_MS, RUNS * MS_PER_RUN_BUDGET);
 export const KEYS = ["a", "b", "c-d", "1", "$x", "é"] as const;
