@@ -27,19 +27,23 @@ export interface CallerMember {
   readonly own: readonly Finding[];
   readonly callers: readonly Finding[];
   readonly program: number;
+  /** The caller that keeps the name, where the call graph knows it beside the steps. */
+  readonly refusal?: CallerFlags | undefined;
   /** Where the command's program word is, which its callers' steps name when it is kept. */
   readonly at: string;
 }
 
 /** The ends a member links through: its function, and the variable it runs as its program. */
-function linkedMember({ invocation, callers, program }: CallerMember, index: number) {
+function linkedMember(member: CallerMember, index: number) {
+  const { invocation, callers, program } = member;
   const variable = programVariable(invocation.words[program]?.raw ?? "");
   const ends = [
     `command:${index}`,
     ...(invocation.functionName === undefined ? [] : [`function:${invocation.functionName}`]),
     ...(variable === undefined ? [] : [`variable:${variable}`]),
   ];
-  const refusal = callerRefusal(callers.flatMap(({ manualStep }) => manualStep ?? []));
+  const steps = callers.flatMap(({ manualStep }) => manualStep ?? []);
+  const refusal = member.refusal ?? callerRefusal(steps);
   return { ends, refusal } satisfies LinkedMember<CallerFlags>;
 }
 

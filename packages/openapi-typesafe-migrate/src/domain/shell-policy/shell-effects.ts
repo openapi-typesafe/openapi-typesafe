@@ -1,4 +1,6 @@
 import { placedAssignments } from "../appended-assignments.js";
+import type { CallerGraph } from "../call-graph/caller-graph.js";
+import type { ShellCalls } from "../call-graph/shell-calls.js";
 import { commandRoles } from "../command-roles.js";
 import { OUTSIDE_VALUE } from "../file-variables.js";
 import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
@@ -15,7 +17,6 @@ import {
   PriorNames,
   type PriorShell,
 } from "./prior-names.js";
-import type { CallerSite } from "./script-run-flags.js";
 import type { ProgramFolders, ProgramSite, SearchPathChange } from "./search-path.js";
 import { changesFolder, isSourceCommand, type SourceFolders } from "./source-paths.js";
 import { sourceTarget } from "./source-targets.js";
@@ -60,13 +61,16 @@ export interface SourceFiles {
   summaryOf(path: string, from: SourceFolders): Summary;
 }
 
-/** Where a script runs: the project's sourced files, and the folders it may run from. */
-/** The places of the project that run a script, and that call a function of it by name. */
-export interface ScriptCallerSites {
-  readonly runs: () => readonly CallerSite[];
-  readonly ofFunction: (name: string) => readonly CallerSite[];
+/**
+ * The project's call graph, with the calls of a script read as the graph reads them
+ * (call-graph/caller-graph.ts): its bodies are the graph's keys.
+ */
+export interface ScriptCallerGraph {
+  readonly graph: CallerGraph;
+  readonly calls: ShellCalls;
 }
 
+/** Where a script runs: the project's sourced files, and the folders it may run from. */
 export interface SourceSite extends SourceFolders {
   readonly scripts: SourceFiles;
   /** The project's files the shell may run for the generator's name (search-path.ts). */
@@ -77,8 +81,8 @@ export interface SourceSite extends SourceFolders {
   readonly callers?: FunctionCallers;
   /** Whether a file that sources the script, up its chain, or a CI file that does, uses a name. */
   readonly isUsedBySourcers?: (name: string) => boolean;
-  /** The places of the project that run the script or call its functions (script-run-flags.ts). */
-  readonly callerSites?: ScriptCallerSites;
+  /** The project's call graph, with the script's calls in it, where its callers are read. */
+  readonly callerGraph?: ScriptCallerGraph | undefined;
 }
 
 /**

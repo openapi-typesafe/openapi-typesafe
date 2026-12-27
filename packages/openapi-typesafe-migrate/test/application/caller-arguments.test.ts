@@ -69,6 +69,11 @@ describe.skipIf(BASH5 === undefined)("a shell body that passes its caller's word
       'g() { npx openapi-typescript a.yaml "$@"; }\nf() { g "$@"; }\nf -it\n',
     ],
     ['a function with "$1"', 'f() { npx openapi-typescript a.yaml "$1"; }\nf -it\n'],
+    // Call graph stage 1: a `shift` that runs once on every path moves the positions exactly.
+    [
+      "a function after a shift",
+      'gen() { shift; npx openapi-typescript "$@"; }\ngen x a.yaml -it\n',
+    ],
   ])("migrateProject renames the old flags at the callers of %s", async (_, text) => {
     const migrated = await migratedMakefile({ "gen.sh": text }, {});
     const after = run({ "gen.sh": migrated.files["gen.sh"] ?? "" }, [BASH5 ?? "", "gen.sh"]);
@@ -87,8 +92,8 @@ describe.skipIf(BASH5 === undefined)("a shell body that passes its caller's word
       'gen() { npx openapi-typescript "$1.yaml" "$2"; }\ngen a -it\n',
     ],
     [
-      "a function after a shift",
-      'gen() { shift; npx openapi-typescript "$@"; }\ngen x a.yaml -it\n',
+      "a function after a shift in a branch",
+      'gen() { [ -n "$1" ] && shift; npx openapi-typescript "$@"; }\ngen x a.yaml -it\n',
     ],
     [
       'a function with its own "set --"',

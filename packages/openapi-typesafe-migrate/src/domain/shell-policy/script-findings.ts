@@ -17,6 +17,7 @@ import type { Span } from "../source/span.js";
 import { callerGroupFindings } from "./caller-groups.js";
 import { decide } from "./decide.js";
 import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
+import type { CallerScript } from "./graph-caller-steps.js";
 import { guardedGroupFindings } from "./guarded-groups.js";
 import { heldPathFindings, withHeld } from "./held-path-uses.js";
 import { otherWordFindings } from "./other-word-findings.js";
@@ -27,7 +28,7 @@ import { type CommandContext, programFindings } from "./program-findings.js";
 import { type IsWrittenAsIs, isOnlyRefusal, WRITTEN_AS_IS } from "./proven-rename.js";
 import { type ReadCommands, textVariables } from "./script-variables.js";
 import { type ProgramFolders, pathContext } from "./search-path.js";
-import { aliasFindings, type CallerScript, callerFindings } from "./shell-callers.js";
+import { aliasFindings, callerFindings } from "./shell-callers.js";
 import type { PriorShell, SourceSite } from "./shell-effects.js";
 import { sourceNamedFinding } from "./step-words.js";
 import { dataFindings, unreadFindings, withoutWrittenEdits } from "./unread-findings.js";
@@ -180,7 +181,7 @@ function commandFindings(read: ReadCommands, locate: Locate, context: ScriptCont
   const script = {
     invocations,
     locate,
-    sites: context.sourced?.callerSites,
+    graph: context.sourced?.callerGraph,
     findings: guardedGroupFindings(invocations, own, locate),
   };
   return [...linkedFindings(script, runIndexWith(variables)), ...appended];
@@ -200,10 +201,12 @@ function linkedFindings(
   const decided = callerGroupFindings(
     [...new Set([...aliases.keys(), ...callers.keys()])].map((invocation) => {
       const program = programOf(invocation) ?? 0;
+      const outcome = callers.get(invocation);
       return {
         invocation,
         own: own.get(invocation) ?? [],
-        callers: [...(aliases.get(invocation) ?? []), ...(callers.get(invocation) ?? [])],
+        callers: [...(aliases.get(invocation) ?? []), ...(outcome?.findings ?? [])],
+        refusal: outcome?.refusal,
         program,
         at: script.locate(invocation.words[program]?.start ?? 0),
       };

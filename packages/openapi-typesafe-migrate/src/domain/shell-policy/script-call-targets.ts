@@ -1,9 +1,9 @@
+import { definedAt } from "../call-graph/shell-calls.js";
 import { type CallableScripts, type ScriptCall, scriptCalls } from "../package-script-calls.js";
 import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import { definedAt } from "./script-function-callers.js";
 import { stateChangedBefore } from "./shell-state-changes.js";
 
 /**

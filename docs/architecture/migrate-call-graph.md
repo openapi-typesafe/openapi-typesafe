@@ -404,6 +404,29 @@ steps at followed forwarding scripts and to add keeps where a same-file forward 
 caller with an old flag; stage 3 to add keeps where a composite action or an unmodelled text
 passes an old flag.
 
+### Stage 1 as built
+
+- `src/domain/call-graph/`: slots and pieces (`caller-slots.ts`), the graph and its memo
+  (`caller-graph.ts`), the one pass (`caller-pass.ts`), the summaries (`caller-summary.ts`), the
+  shell front-end (`shell-calls.ts`, `shell-call-pieces.ts`, `shell-graph-source.ts`) and the
+  unmodelled-text reading (`text-line-calls.ts`). The decision is
+  `shell-policy/graph-caller-steps.ts`; the project wiring is
+  `application/project-caller-graph.ts`.
+- An `sh -c` script word is its own body (`held`): its calls are the words after `$0`, and its
+  entry is open (`no-visible-caller`), or `open-words` when xargs, parallel or `find -exec +`
+  appends words. It replaces the `sh -c` walk of `shell-callers.ts`.
+- `rename-at-sites` needs every site in the generator's own file: a site in another file keeps
+  the name with steps, as before stage 2 gives the other front-ends one edit plan.
+- A forward in a body that nothing calls (a top-level `"$@"` of a file read as text) is a
+  `no-visible-caller` edge at that call.
+- In a file that is not a manifest, a quoted list element naming a script is `unread-site`. A
+  line that names a function and does not run it gives nothing: a function name is a common
+  word, and a non-shell file cannot call a shell function.
+- Lines: `src/` +1,874 / -1,034 (planned +600 / -950). The new part is larger than planned:
+  the front-end keeps per-call positions, the held bodies, and the unmodelled-text reader.
+- Gate: the 696 real repositories give the same changes and steps as main (0 added, 0 removed),
+  as none of them has a forward chain with an old flag.
+
 ## Open questions, decided
 
 1. *Is a followed forwarding site an open edge?* No. Only a body with no caller and an open

@@ -257,6 +257,19 @@ const POSITION_CASES: readonly CallGraphCase[] = [
     callers: ["main.sh:2"],
     fixedIn: 1,
   },
+  {
+    // The `"$@"` of an `sh -c` script reads the words of the `sh -c`, which xargs appends to,
+    // not the parameters of the file (mix check fd-xargs-call).
+    name: "a forward in an sh -c script that xargs runs (control)",
+    files: {
+      "package.json": MANIFEST,
+      "ci/run.sh":
+        'gen() { npx openapi-typescript a.yaml "$@"; }\nexport -f gen\necho -it | xargs bash -c \'gen "$@"\' _\n',
+    },
+    kept: [],
+    callers: ["ci/run.sh:3"],
+    fixedIn: 0,
+  },
 ];
 
 const JUST_CASES: readonly CallGraphCase[] = [

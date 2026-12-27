@@ -22,6 +22,8 @@ const MAYBE_CALLER_WORDS: OpenEdge = "no-visible-caller";
 const END_OF_OPTIONS = "--";
 const SINGLE_DASH = "-";
 const OPTION_RE = /^[-+]/;
+/** A literal count of a `shift`. */
+const SHIFT_COUNT_RE = /^\d{1,3}$/;
 /** The scopes that run in the shell of the body they are written in (command-scopes.ts). */
 const SAME_SHELL_SCOPES: ReadonlySet<CommandScope["kind"]> = new Set(["branch", "loop"]);
 /** The scopes whose parameters are their own: the script's, and a function's. */
@@ -150,6 +152,42 @@ function changesBefore(use: Invocation, owner: CommandScope, invocations: readon
       return passed === undefined ? [] : [{ at: start, passed, isShift }];
     })
     .sort((left, right) => left.at - right.at);
+}
+
+/** The words a `shift` drops: 1, or its literal count; undefined for any other command. */
+function shiftCount({ words }: Invocation): number | undefined {
+  const program = commandRoles(words).program ?? 0;
+  const [count, ...rest] = words.slice(program + 1).map((word) => word.value);
+  if (words[program]?.value !== SHIFT || rest.length > 0) {
+    return undefined;
+  }
+  return count === undefined ? 1 : SHIFT_COUNT_RE.test(count) ? Number(count) : undefined;
+}
+
+/**
+ * The words that the `shift` commands of its body drop before `use` reads its parameters,
+ * where every change before it is such a `shift` that runs once on every path (call graph,
+ * "Positions"): `f() { shift; gen "$@"; }` reads its callers' words from the second. Undefined
+ * where a `set`, a `shift` in a branch or a loop, or a computed count leaves them unknown.
+ */
+export function sureShift(use: Invocation, invocations: readonly Invocation[]): number | undefined {
+  const owner = readOwner(use);
+  const at = use.words[0]?.start ?? 0;
+  let total = 0;
+  for (const changer of changersOf(invocations)) {
+    const changed = changedOwner(changer);
+    const isBefore = (changer.words[0]?.start ?? 0) < at || isInLoop(changer);
+    if (owner === undefined || changed === undefined || !isSameOwner(changed, owner) || !isBefore) {
+      continue;
+    }
+    const count = shiftCount(changer);
+    const isSure = changer.isOnEveryPath && changer.scope === changed && !isInLoop(changer);
+    if (count === undefined || !isSure) {
+      return undefined;
+    }
+    total += count;
+  }
+  return total;
 }
 
 /**

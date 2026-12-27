@@ -23,7 +23,7 @@ import { isShellScriptPath } from "./project-file-names.js";
 /** The folder a CI command runs in: the project's root. */
 const PROJECT_ROOT = "";
 
-import { type RunCallerFiles, scriptCallerSites } from "./script-run-callers.js";
+import { projectCallerGraphs, type RunCallerFiles } from "./project-caller-graph.js";
 import { type SegmentIndex, segmentIndex } from "./segment-index.js";
 import {
   type SourcingGraph,
@@ -195,12 +195,12 @@ export async function planSourcedScripts(
   const isExpanded = sourcerExpansions({ scripts: levels.sourcers, ciFiles }, context.texts);
   const zeroOf = zeroFolders(zeroSources(levels, ciFiles));
   const { startPathIn, startPathOf } = await envrcPaths(context, programs);
-  const callerSitesOf = await scriptCallerSites(scripts, runCallerFiles(context, commandIndex));
+  const callerGraphOf = await projectCallerGraphs(scripts, runCallerFiles(context, commandIndex));
   const scriptCalls = await manifestScriptCallers(paths, context, commandIndex);
   const plainSite = (path: string) => ({
     ...{ scripts: shared, folders: runFolders(path), zeroFolders: zeroOf(path), programs },
     isUsedBySourcers: (name: string) => isExpanded(path, name),
-    callerSites: callerSitesOf(path),
+    callerGraph: callerGraphOf(path),
     ...startPathOf(path),
   });
   const withCi = new Set([...sourcedFiles, ...ciFiles.keys()]);

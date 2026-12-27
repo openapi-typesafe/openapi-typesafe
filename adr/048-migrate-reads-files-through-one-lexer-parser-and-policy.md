@@ -3070,6 +3070,51 @@ only the words up to the next name, so a line costs its length. *Known limit:* a
 command with no option at all (`if exist a.yaml openapi-typescript a.yaml`) gets no step. No
 exception by file or by name is made for it.
 
+#### Call graph, stage 1: shell callers through one graph
+
+Design: docs/architecture/migrate-call-graph.md. The shell callers of a generator (scripts run by
+path, functions in the file and in the files that source it, `sh -c` scripts) are now read as one
+graph of bodies and calls with word positions, walked once per project over strongly connected
+components. `script-run-callers.ts`, `script-function-callers.ts`, `callerSitesIn` and the walks
+of `shell-callers.ts` are deleted. The manifest, just, YAML and make callers keep their own code
+until stages 2 to 4.
+
+*Changes against main, each one checked with bash 5* (rounds/call-graph cases; the acceptance
+cases in test/support/call-graph-cases.ts):
+
+- A forward in the generator's file reaching a caller in another file with an old flag
+  (`g() { f "$@"; }` with `g -it` in main.sh, also through a cycle `g`/`h` and through
+  `"${@:2}"` with `g x -it`): main renamed the generator and left `-it` (a mixed run); now the
+  name is kept with a step at the line that writes `-it`. (Round 29 items 2 and 4, p3.)
+- A forward chain of scripts (`ci.sh` runs `b.sh -it`, `b.sh` and `a.sh` forward): main also
+  gave "callers the tool cannot see" steps at `a.sh` and `b.sh`, which have callers; now only the
+  step at `ci.sh:1` is given. (Round 29 item 6 and its control.)
+- Positions: `"$2"` with `f -it x.ts`, `shift` before `"$@"` with `f -it --enum`, and `"${@:2}"`
+  with `g -it --enum` do not give `-it` to the generator. Main kept the name with steps, or, in
+  the generator's own file, renamed the `-it` that never reaches it; now the name is renamed and
+  `-it` is left alone. (p3.)
+- A position past an unproven piece (an unquoted `$X`, `"${arr[@]}"`, a glob, a brace word, a
+  forward) or past the cap of 4 slots per body is not exact: its old flags keep the name and are
+  never edited (`f $X -it` read as `$1` and as `$2`; a body past the cap whose `-it` goes to
+  another command).
+- An `sh -c` script word is a body of its own whose calls are the words after `$0`: a forward in
+  `xargs bash -c 'gen "$@"' _` gets the `open-words` step there, as on main, and never follows the
+  file's callers.
+- `rename-at-sites` needs every site in the generator's own file; a site in another file keeps
+  the name with steps, as main did.
+- Quoted text on a line no reader models is read by the lexer: `local('bash gen.sh -it')` is a
+  call with `-it`; a quoted part whose unquoted `$@` splits its words names the flag instead of an
+  `unread-site` step. A line that names a shell function and does not run it gives nothing.
+- A top-level forward (`"$@"` in a file with no caller) gives the `no-visible-caller` edge at
+  that call, instead of `open-words`.
+
+*Gate.* 696 real repositories against main 5e83e879: 0 differences (0 renames lost or gained, 0
+steps added or removed; 990 steps, 8 of them caller-arguments). The mix check: 4,971 runs, 4
+mixed rows, the two known leftovers that main also gives (`vr27-compose-env`, `ie-make-export`,
+each in two case files). The growth cases pass, the new "generators at the end of one shared
+chain of forwards" included, which main fails. Branch coverage: `src/application` 91.5%,
+`src/domain` 90.9%.
+
 ### Build or reuse
 
 Both parsers are written in the package (about 1,200 to 1,600 lines for the shell, about 1,500
