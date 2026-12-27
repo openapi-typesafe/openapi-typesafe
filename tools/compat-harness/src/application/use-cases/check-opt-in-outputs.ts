@@ -1,6 +1,7 @@
 import { HarnessError, HarnessErrorCode } from "../../domain/errors.ts";
 import {
   isOptInRegression,
+  isOptInTimeout,
   type OptInCheckResult,
   OptInCheckStatus,
 } from "../../domain/opt-in-check.ts";
@@ -80,8 +81,14 @@ async function checkCase(
   optInCase: OptInCase,
 ): Promise<Verdict> {
   const { result, baseline } = optInCase;
+  if (baseline.status === GenerationStatus.TimedOut) {
+    return { status: OptInCheckStatus.BaselineTimedOut, ...NOT_COMPILED };
+  }
   if (baseline.status !== GenerationStatus.Ok) {
     return { status: OptInCheckStatus.BaselineFailed, ...NOT_COMPILED };
+  }
+  if (result.status === GenerationStatus.TimedOut) {
+    return { status: OptInCheckStatus.CandidateTimedOut, ...NOT_COMPILED };
   }
   if (result.status !== GenerationStatus.Ok) {
     return { status: OptInCheckStatus.CandidateFailed, ...NOT_COMPILED };
@@ -113,7 +120,8 @@ export async function checkOptInOutputs(
       baselineOptionSetId: optInCase.optionSet.baselineOptionSetId,
       ...verdict,
     };
-    dependencies.logger[isOptInRegression(check.status) ? "warn" : "info"]("opt_in_checked", {
+    const isFailure = isOptInRegression(check.status) || isOptInTimeout(check.status);
+    dependencies.logger[isFailure ? "warn" : "info"]("opt_in_checked", {
       ...check,
     });
     return check;

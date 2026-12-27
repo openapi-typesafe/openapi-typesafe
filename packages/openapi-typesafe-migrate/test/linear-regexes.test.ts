@@ -28,19 +28,26 @@ const UNREAD_REGEXPS: Readonly<Record<string, string>> = {
 };
 
 const found = sourcesUnder(SOURCE_ROOT).map((path) => regexesOf(path, SOURCE_ROOT));
+/**
+ * One test per file that has any, so each check has its own time limit: all of them in one test
+ * passed the limit on the macOS runner.
+ */
+const REGEXES_BY_FILE = found.flatMap(({ regexes }) => {
+  const file = regexes[0]?.place.split(":")[0];
+  return file === undefined ? [] : [[file, regexes] as const];
+});
 
 describe("the regular expressions of the package", () => {
-  it(
-    "every regular expression of the source takes linear time on its worst input",
-    () => {
-      const slow = found
-        .flatMap(({ regexes }) => regexes)
+  it.for(REGEXES_BY_FILE)(
+    "every regular expression of %s takes linear time on its worst input",
+    { timeout: RECHECK_TEST_TIMEOUT_MS },
+    ([_file, regexes]) => {
+      const slow = regexes
         .map((regex) => ({ ...regex, verdict: regexVerdict(regex.source, regex.flags) }))
         .filter(({ verdict }) => verdict !== SAFE);
 
       expect(slow).toEqual([]);
     },
-    RECHECK_TEST_TIMEOUT_MS,
   );
 
   it("every RegExp of the source with text that is not constant is listed with a reason", () => {

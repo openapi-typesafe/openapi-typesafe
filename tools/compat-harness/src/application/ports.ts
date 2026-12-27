@@ -52,6 +52,9 @@ export interface Clock {
   now(): Date;
 }
 
+/** Milliseconds since a fixed start (`performance.now()`): only differences between calls count. */
+export type MonotonicClock = () => number;
+
 /** Waits for a number of milliseconds; injected so retry tests do not sleep. */
 export type Sleep = (milliseconds: number) => Promise<void>;
 
@@ -82,13 +85,22 @@ export interface TypeDifferences {
   readonly added: readonly string[];
 }
 
+/**
+ * A generated file as the identity check reads it: the text as compared (the golden one after the
+ * intentional rewrites), served at the path of the stored file so imports between the two resolve.
+ */
+export interface CheckedText {
+  readonly path: string;
+  readonly text: string;
+}
+
 /** Checks that two generated files export identical types (ENGINEERING_PLAN 2.4). */
 export interface TypeIdentityChecker {
   /**
    * Both lists are empty when every exported type is identical. Throws CHECKER_LIMIT when
    * TypeScript cannot finish the check.
    */
-  findDifferentTypes(goldenPath: string, candidatePath: string): Promise<TypeDifferences>;
+  findDifferentTypes(golden: CheckedText, candidate: CheckedText): Promise<TypeDifferences>;
 }
 
 /** Type-checks one generated file on its own, as a user's strict project would. */

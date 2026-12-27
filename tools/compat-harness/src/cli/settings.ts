@@ -8,6 +8,8 @@ export const HarnessCommand = {
   Manifest: "manifest",
   Fetch: "fetch",
   Generate: "generate",
+  /** Time each too-slow case again, alone (ADR-038, 2026-11-23), before `compare`. */
+  Remeasure: "remeasure",
   Compare: "compare",
   CheckOptIn: "check-opt-in",
   Report: "report",
@@ -16,6 +18,8 @@ export const HarnessCommand = {
   Merge: "merge",
   /** The release gate over stored results, after `merge`. */
   Gate: "gate",
+  /** Write `corpus/shard-weights.json` from the results of a whole-corpus run (ADR-038). */
+  ShardWeights: "shard-weights",
 } as const;
 
 export type HarnessCommand = (typeof HarnessCommand)[keyof typeof HarnessCommand];
@@ -43,10 +47,28 @@ export const HARNESS_DEFAULTS = {
   fetchConcurrency: 8,
   workConcurrency: 4,
   /**
-   * The largest corpus document (Cloudflare, ~27 MB) takes about a minute; two minutes leaves
-   * headroom.
+   * Time limit of a generator run (ADR-038, 2026-11-23). A run with a reference (`--reference`,
+   * the golden label generated earlier on the same runner) gets three times the golden run of the
+   * same case, at least two minutes. A run without one (the golden runs) gets three times the
+   * slowest golden run measured on GitHub runners, Microsoft Graph beta at 72 s on 2026-11-19
+   * (3 x 72 = 216 s), rounded up to whole minutes.
    */
-  generatorTimeoutMs: 120_000,
+  generatorTimeLimits: { fallbackMs: 240_000, minimumMs: 120_000, referenceFactor: 3 },
+  /**
+   * Generator time `remeasure` may spend in a shard (ADR-038, 2026-11-23), sized for a night of
+   * noise only. With the balanced shards a shard holds at most 28 gate cases whose golden run takes
+   * at least 10 s (the 28 option sets of Microsoft Graph beta). In the CI nightly run of 2026-11-23
+   * their runs took 29.1 minutes (fork base) plus 43.4 (current) = 72.4 minutes; if every one of
+   * them is noisy above 2x and clears on its second run, re-running them takes about that long, so
+   * the budget is 80 minutes. A real slowdown stops its document at the first confirmed case. A
+   * case started just before the budget runs to its end: at most its two time limits, 240 s
+   * (golden) plus max(120 s, 3 x the fork-base run of the case) for the candidate. That is
+   * 3 x 72 s = 216 s only while golden runs stay at or below 72 s; then a shard spends at most
+   * 80 + 7.6 minutes here.
+   */
+  remeasureBudgetMs: 4_800_000,
+  /** A run that hits the limit is started once more before it counts as timed out. */
+  generatorTimeoutRetries: 1,
   /**
    * Per step of a dependent project. A cold install of a monorepo takes a few minutes and a full
    * test suite about as long; ten minutes stops a hung watcher without cutting a slow but real run.
@@ -78,6 +100,9 @@ const ShardSchema = z.string().transform((text, context) => {
   return shard;
 });
 
+/** A run label: it names cache folders and result files. */
+const LabelSchema = z.string().regex(/^[a-z0-9.-]+$/);
+
 const SettingsSchema = z.object({
   command: z.enum(Object.values(HarnessCommand)),
   cacheDir: z.string().min(1).default(HARNESS_DEFAULTS.cacheDir),
@@ -94,17 +119,32 @@ const SettingsSchema = z.object({
   shard: ShardSchema.optional(),
   /** `merge` only: the directory with one results directory per shard. */
   shards: z.string().min(1).optional(),
-  label: z
+  label: LabelSchema.optional(),
+  /** `shard-weights` only: the labels whose generation results are summed. */
+  labels: z
     .string()
-    .regex(/^[a-z0-9.-]+$/)
+    .transform((labels) => labels.split(",").map((label) => label.trim()))
+    .pipe(z.array(LabelSchema))
     .optional(),
   cli: z.string().min(1).optional(),
+  /** `remeasure` only: the generator of the golden label (`--cli` is the candidate's). */
+  goldenCli: z.string().min(1).optional(),
   golden: z.string().min(1).optional(),
   candidate: z.string().min(1).optional(),
+  /** `generate` only: the label whose run of each case sets that case's time limit. */
+  reference: z.string().min(1).optional(),
   isTypeCheckEnabled: z.boolean().default(false),
+  /**
+   * `compare` and `report` only: leave the intentional differences out. They describe fixes of
+   * openapi-typesafe, so they belong only in comparisons whose candidate is openapi-typesafe.
+   */
+  isExactComparison: z.boolean().default(false),
   isHashUpdateAllowed: z.boolean().default(false),
   concurrency: PositiveInteger.optional(),
-  /** Absent: the command default (generator runs or dependent steps). */
+  /**
+   * Absent: the command default. For `generate` it replaces the computed time limit of every run;
+   * for `dependents` it is the limit of each step.
+   */
   timeoutMs: PositiveInteger.optional(),
   /** Ids of the dependent projects to check; absent: every project of the manifest. */
   projects: z
@@ -128,10 +168,14 @@ const CLI_OPTIONS = {
   shard: { type: "string" },
   shards: { type: "string" },
   label: { type: "string" },
+  labels: { type: "string" },
   cli: { type: "string" },
+  "golden-cli": { type: "string" },
   golden: { type: "string" },
   candidate: { type: "string" },
+  reference: { type: "string" },
   types: { type: "boolean" },
+  exact: { type: "boolean" },
   "update-hashes": { type: "boolean" },
   concurrency: { type: "string" },
   "timeout-ms": { type: "string" },
@@ -161,10 +205,14 @@ export function parseSettings(argv: readonly string[]): HarnessSettings {
     shard: values.shard,
     shards: values.shards,
     label: values.label,
+    labels: values.labels,
     cli: values.cli,
+    goldenCli: values["golden-cli"],
     golden: values.golden,
     candidate: values.candidate,
+    reference: values.reference,
     isTypeCheckEnabled: values.types,
+    isExactComparison: values.exact,
     isHashUpdateAllowed: values["update-hashes"],
     concurrency: values.concurrency,
     timeoutMs: values["timeout-ms"],

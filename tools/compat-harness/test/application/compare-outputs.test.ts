@@ -17,6 +17,7 @@ import { CHECKER_LIMIT, FakeOutputCompiler } from "../fakes/fake-output-compiler
 import { FakeTypeIdentityChecker } from "../fakes/fake-type-identity-checker.ts";
 import { InMemoryFileStore } from "../fakes/in-memory-file-store.ts";
 import { RecordingLogger } from "../fakes/recording-logger.ts";
+import { steppingClock } from "../fakes/stepping-clock.ts";
 
 const OPTIONS = { goldenLabel: "golden", candidateLabel: "candidate", concurrency: 2 };
 
@@ -26,6 +27,8 @@ function result(entryId: string, status: GenerationStatus): GenerationResult {
     optionSetId: "default",
     status,
     durationMs: 1,
+    timeLimitMs: 120_000,
+    attemptCount: 1,
     errorExcerpt: "",
   };
 }
@@ -73,7 +76,10 @@ describe("compareOutputs", () => {
       candidateMissing: { golden: "a", candidate: null },
     });
 
-    const results = await compareOutputs({ cache, logger: new RecordingLogger() }, OPTIONS);
+    const results = await compareOutputs(
+      { cache, monotonicClock: steppingClock(0), logger: new RecordingLogger() },
+      OPTIONS,
+    );
 
     expect(results.map((r) => [r.entryId, r.status, r.firstDifferentLine])).toEqual([
       ["same", ComparisonStatus.Identical, null],
@@ -84,6 +90,41 @@ describe("compareOutputs", () => {
     ]);
     const written = cache.files.get(comparisonResultsPath("golden", "candidate")) ?? "";
     expect(decodeComparisonResults(written)).toEqual(results);
+  });
+
+  it("compareOutputs with a timed-out candidate reports candidate-timed-out", async () => {
+    const cache = setUp({ slow: { golden: "a", candidate: null } });
+    const candidate = [result("slow", GenerationStatus.TimedOut)];
+    cache.files.set(generationResultsPath("candidate"), encodeJson(candidate));
+    const logger = new RecordingLogger();
+
+    const results = await compareOutputs(
+      { cache, monotonicClock: steppingClock(0), logger },
+      OPTIONS,
+    );
+
+    expect(results.map((r) => r.status)).toEqual([ComparisonStatus.CandidateTimedOut]);
+    expect(logger.records.at(-1)?.level).toBe("warn");
+  });
+
+  it("compareOutputs times the type checks of a case and records 0 without them", async () => {
+    const cache = setUp({
+      same: { golden: "a", candidate: "a" },
+      changed: { golden: "a", candidate: "b" },
+    });
+    const dependencies = {
+      cache,
+      monotonicClock: steppingClock(5),
+      logger: new RecordingLogger(),
+      typeChecker: new FakeTypeIdentityChecker(),
+    };
+
+    const results = await compareOutputs(dependencies, { ...OPTIONS, concurrency: 1 });
+
+    expect(results.map((r) => [r.entryId, r.typeCheckMs])).toEqual([
+      ["same", 0],
+      ["changed", 5],
+    ]);
   });
 
   it("compareOutputs with a type checker separates type-identical, added and different", async () => {
@@ -100,7 +141,7 @@ describe("compareOutputs", () => {
     });
 
     const results = await compareOutputs(
-      { cache, logger: new RecordingLogger(), typeChecker },
+      { cache, monotonicClock: steppingClock(0), logger: new RecordingLogger(), typeChecker },
       OPTIONS,
     );
 
@@ -112,11 +153,13 @@ describe("compareOutputs", () => {
     expect(typeChecker.calls).toHaveLength(3);
   });
 
-  it("compareOutputs calls a type change of golden output that does not compile a fix", async () => {
+  it("compareOutputs calls a changed type of broken golden a fix, not an added name", async () => {
     const cache = setUp({
       fixed: { golden: "a", candidate: "b" },
       worse: { golden: "a", candidate: "c" },
       changed: { golden: "a", candidate: "d" },
+      renamed: { golden: "a", candidate: "e" },
+      added: { golden: "a", candidate: "f" },
     });
     const path = (label: string, id: string) =>
       cache.resolve(outputPath(label, "default", id as CorpusEntryId));
@@ -124,8 +167,11 @@ describe("compareOutputs", () => {
       [path("candidate", "fixed")]: { changed: ["paths"] },
       [path("candidate", "worse")]: { changed: ["paths"] },
       [path("candidate", "changed")]: { changed: ["paths"] },
+      [path("candidate", "renamed")]: { added: ["value200Values"] },
+      [path("candidate", "added")]: { added: ["Extra"] },
     });
     const outputCompiler = new FakeOutputCompiler({
+      [path("golden", "renamed")]: 1,
       [path("golden", "fixed")]: 3,
       [path("candidate", "fixed")]: 0,
       [path("golden", "worse")]: 1,
@@ -133,7 +179,13 @@ describe("compareOutputs", () => {
     });
 
     const results = await compareOutputs(
-      { cache, logger: new RecordingLogger(), typeChecker, outputCompiler },
+      {
+        cache,
+        monotonicClock: steppingClock(0),
+        logger: new RecordingLogger(),
+        typeChecker,
+        outputCompiler,
+      },
       OPTIONS,
     );
 
@@ -141,6 +193,8 @@ describe("compareOutputs", () => {
       ["fixed", ComparisonStatus.GoldenInvalid],
       ["worse", ComparisonStatus.Different],
       ["changed", ComparisonStatus.Different],
+      ["renamed", ComparisonStatus.TypesAdded],
+      ["added", ComparisonStatus.TypesAdded],
     ]);
   });
 
@@ -161,7 +215,13 @@ describe("compareOutputs", () => {
     const outputCompiler = new FakeOutputCompiler({ [path("candidate", "worse")]: 1 });
 
     const results = await compareOutputs(
-      { cache, logger: new RecordingLogger(), typeChecker, outputCompiler },
+      {
+        cache,
+        monotonicClock: steppingClock(0),
+        logger: new RecordingLogger(),
+        typeChecker,
+        outputCompiler,
+      },
       OPTIONS,
     );
 
@@ -188,7 +248,13 @@ describe("compareOutputs", () => {
     const outputCompiler = new FakeOutputCompiler({});
 
     const results = await compareOutputs(
-      { cache, logger: new RecordingLogger(), typeChecker, outputCompiler },
+      {
+        cache,
+        monotonicClock: steppingClock(0),
+        logger: new RecordingLogger(),
+        typeChecker,
+        outputCompiler,
+      },
       OPTIONS,
     );
 
@@ -214,7 +280,13 @@ describe("compareOutputs", () => {
     const outputCompiler = new FakeOutputCompiler({});
 
     const results = await compareOutputs(
-      { cache, logger: new RecordingLogger(), typeChecker, outputCompiler },
+      {
+        cache,
+        monotonicClock: steppingClock(0),
+        logger: new RecordingLogger(),
+        typeChecker,
+        outputCompiler,
+      },
       OPTIONS,
     );
 
@@ -247,7 +319,10 @@ describe("compareOutputs", () => {
     });
     const logger = new RecordingLogger();
 
-    const results = await compareOutputs({ cache, logger, typeChecker, outputCompiler }, OPTIONS);
+    const results = await compareOutputs(
+      { cache, monotonicClock: steppingClock(0), logger, typeChecker, outputCompiler },
+      OPTIONS,
+    );
 
     expect(results.map((r) => [r.entryId, r.status, r.differentTypeNames])).toEqual([
       ["both", ComparisonStatus.GoldenInvalid, []],
@@ -267,6 +342,7 @@ describe("compareOutputs", () => {
     const results = await compareOutputs(
       {
         cache,
+        monotonicClock: steppingClock(0),
         logger: new RecordingLogger(),
         typeChecker,
         outputCompiler: new FakeOutputCompiler(),
@@ -285,7 +361,10 @@ describe("compareOutputs", () => {
       },
     };
 
-    const run = compareOutputs({ cache, logger: new RecordingLogger(), typeChecker }, OPTIONS);
+    const run = compareOutputs(
+      { cache, monotonicClock: steppingClock(0), logger: new RecordingLogger(), typeChecker },
+      OPTIONS,
+    );
 
     await expect(run).rejects.toThrow("broken");
   });
@@ -304,7 +383,12 @@ describe("compareOutputs", () => {
     };
 
     const results = await compareOutputs(
-      { cache, logger: new RecordingLogger(), intentionalDifferences: [fix] },
+      {
+        cache,
+        monotonicClock: steppingClock(0),
+        logger: new RecordingLogger(),
+        intentionalDifferences: [fix],
+      },
       OPTIONS,
     );
 
@@ -314,18 +398,46 @@ describe("compareOutputs", () => {
     ]);
   });
 
+  it("compareOutputs type-checks the rewritten golden text, not the stored file", async () => {
+    const cache = setUp({ typed: { golden: "x\r\nz", candidate: "y\r\nw" } });
+    const fix = { id: "fix", issues: ["o/r#1"], description: "", golden: /^x$/gm, candidate: "y" };
+    const typeChecker = new FakeTypeIdentityChecker();
+
+    await compareOutputs(
+      {
+        cache,
+        monotonicClock: steppingClock(0),
+        logger: new RecordingLogger(),
+        typeChecker,
+        intentionalDifferences: [fix],
+      },
+      OPTIONS,
+    );
+
+    expect(typeChecker.calls.map((call) => [call.goldenText, call.candidateText])).toEqual([
+      ["y\nz", "y\nw"],
+    ]);
+  });
+
   it("compareOutputs does not run the type checker on identical text", async () => {
     const cache = setUp({ same: { golden: "a", candidate: "a" } });
     const typeChecker = new FakeTypeIdentityChecker();
 
-    await compareOutputs({ cache, logger: new RecordingLogger(), typeChecker }, OPTIONS);
+    await compareOutputs(
+      { cache, monotonicClock: steppingClock(0), logger: new RecordingLogger(), typeChecker },
+      OPTIONS,
+    );
 
     expect(typeChecker.calls).toEqual([]);
   });
 
   it("compareOutputs without generation results throws STORED_FILE_INVALID", async () => {
     const run = compareOutputs(
-      { cache: new InMemoryFileStore(), logger: new RecordingLogger() },
+      {
+        cache: new InMemoryFileStore(),
+        monotonicClock: steppingClock(0),
+        logger: new RecordingLogger(),
+      },
       OPTIONS,
     );
 
@@ -336,7 +448,10 @@ describe("compareOutputs", () => {
     const cache = setUp({ lost: { golden: "a", candidate: "a" } });
     cache.files.delete(outputPath("candidate", "default", "lost" as CorpusEntryId));
 
-    const run = compareOutputs({ cache, logger: new RecordingLogger() }, OPTIONS);
+    const run = compareOutputs(
+      { cache, monotonicClock: steppingClock(0), logger: new RecordingLogger() },
+      OPTIONS,
+    );
 
     await expect(run).rejects.toThrow(/Output recorded as ok is missing/);
   });

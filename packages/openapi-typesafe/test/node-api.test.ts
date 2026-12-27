@@ -1,3 +1,7 @@
+import { once } from "node:events";
+import { readFileSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { astToString, COMMENT_HEADER } from "../src/index.js";
@@ -14,6 +18,19 @@ const SNAPSHOT_TIMEOUT_MS = 120_000;
 
 const DATE = ts.factory.createTypeReferenceNode(ts.factory.createIdentifier("Date"));
 const BLOB = ts.factory.createTypeReferenceNode("Blob");
+
+/** The remote document comes from this process: a public host may refuse a download (503 in CI). */
+const exampleServer = createServer((_request, response) => {
+  response.end(readFileSync(new URL("./simple-example.yaml", EXAMPLES_DIR)));
+});
+exampleServer.listen(0, "127.0.0.1");
+await once(exampleServer, "listening");
+const { port } = exampleServer.address() as AddressInfo;
+const REMOTE_EXAMPLE_URL = `http://127.0.0.1:${port}/openapi.yaml`;
+
+afterAll(() => {
+  exampleServer.close();
+});
 
 describe("Node.js API", () => {
   const tests: TestCase<LooseFixture, OpenAPITSOptions>[] = [
@@ -64,8 +81,7 @@ export type operations = Record<string, never>;`,
     [
       "input > string > URL",
       {
-        given:
-          "https://raw.githubusercontent.com/Redocly/redocly-cli/13e753a4ca008293dab212ad3b70109166bf93c5/__tests__/lint/oas3.1/openapi.yaml",
+        given: REMOTE_EXAMPLE_URL,
         want: new URL("simple-example.ts", EXAMPLES_DIR),
         // options: DEFAULT_OPTIONS,
       },
@@ -73,9 +89,7 @@ export type operations = Record<string, never>;`,
     [
       "input > URL > remote",
       {
-        given: new URL(
-          "https://raw.githubusercontent.com/Redocly/redocly-cli/13e753a4ca008293dab212ad3b70109166bf93c5/__tests__/lint/oas3.1/openapi.yaml",
-        ),
+        given: new URL(REMOTE_EXAMPLE_URL),
         want: new URL("simple-example.ts", EXAMPLES_DIR),
         // options: DEFAULT_OPTIONS,
       },

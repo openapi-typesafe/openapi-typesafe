@@ -3,10 +3,17 @@ import {
   GeneratedFileStatus,
   StepStatus,
 } from "../domain/dependent-result.ts";
+import {
+  RemeasureSkipReason,
+  SLOWER_WARNING_RATIO,
+  SPEED_RULE_MIN_GOLDEN_MS,
+  TOO_SLOW_RATIO,
+} from "../domain/generation-speed.ts";
 import { ComparisonStatus, type ComparisonSummary } from "../domain/run-result.ts";
-import type { CompatibilityReport, DependentsReport } from "./report.ts";
+import type { CompatibilityReport, DependentsReport, SlowerRun } from "./report.ts";
 
 const PERCENT_DIGITS = 2;
+const MS_PER_SECOND = 1000;
 /** Enough of a commit SHA to find it on GitHub. */
 const SHORT_COMMIT_LENGTH = 12;
 const STATUS_COLUMNS = Object.values(ComparisonStatus);
@@ -127,6 +134,57 @@ function expectedFailureList(results: readonly DependentResult[]): string[] {
   return expected.length === 0 ? [] : ["", "Expected failures:", "", ...expected];
 }
 
+const RATIO_DIGITS = 2;
+
+const ratioText = (goldenMs: number, candidateMs: number): string =>
+  `${(candidateMs / goldenMs).toFixed(RATIO_DIGITS)}x`;
+
+const SKIP_TEXTS: Readonly<Record<RemeasureSkipReason, string>> = {
+  [RemeasureSkipReason.BudgetSpent]: "not re-measured: budget spent",
+  [RemeasureSkipReason.DocumentConfirmed]: "not re-measured: another case of the document failed",
+};
+
+/**
+ * Both durations of the second run and their ratio. Only too-slow cases are run again; one left
+ * out says why.
+ */
+function remeasurementText({ remeasurement, skipReason }: SlowerRun): string {
+  if (remeasurement !== null) {
+    const { goldenMs, candidateMs } = remeasurement;
+    return `${goldenMs} / ${candidateMs} ms, ${ratioText(goldenMs, candidateMs)}`;
+  }
+  return skipReason === null ? "not run" : SKIP_TEXTS[skipReason];
+}
+
+/** How many too-slow cases fail on their first measurement because the budget was spent. */
+function budgetSkipLine(report: CompatibilityReport): string {
+  const count = report.slowerRuns.filter(
+    (run) => run.skipReason === RemeasureSkipReason.BudgetSpent,
+  ).length;
+  return `Too slow without a second run (budget spent): ${count}.`;
+}
+
+function slowerRunTable(report: CompatibilityReport): string[] {
+  if (report.slowerRuns.length === 0) {
+    return ["None."];
+  }
+  const header = ["Case", "Golden (ms)", "Candidate (ms)", "Ratio", "Re-measured", "Fails gate"];
+  return [
+    tableRow(header),
+    tableRow(header.map(() => "---")),
+    ...report.slowerRuns.map((run) =>
+      tableRow([
+        run.case,
+        run.goldenMs,
+        run.candidateMs,
+        ratioText(run.goldenMs, run.candidateMs),
+        remeasurementText(run),
+        run.isTooSlow ? "yes" : "no",
+      ]),
+    ),
+  ];
+}
+
 /** A level-two section: a blank line, the heading, a blank line and the body. */
 function section(title: string, body: readonly string[]): string[] {
   return ["", `## ${title}`, "", ...body];
@@ -152,6 +210,17 @@ export function renderMarkdownReport(report: CompatibilityReport): string {
       ...intentionalDifferenceTable(report),
     ]),
     ...section("Differences and failures by category", failureTable(report)),
+    ...section("Slower than the golden", [
+      `Warnings: candidate runs more than ${SLOWER_WARNING_RATIO}x the golden run of the same ` +
+        "case, where the golden run takes at least " +
+        `${SPEED_RULE_MIN_GOLDEN_MS / MS_PER_SECOND} s. ` +
+        `A case above ${TOO_SLOW_RATIO}x is run again, golden and candidate one after the other ` +
+        "with nothing else running, and fails the gate only if it is still that slow.",
+      "",
+      budgetSkipLine(report),
+      "",
+      ...slowerRunTable(report),
+    ]),
     ...section("Real projects", [
       "Open-source dependents run as they are and switched to openapi-typesafe by package name " +
         "only (ENGINEERING_PLAN 8.4). Same output compares the files they generate.",

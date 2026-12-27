@@ -15,6 +15,8 @@ readonly SHARDS_DIR="${1:?usage: scripts/merge-compat.sh <shards-dir> [option-se
 readonly OPTION_SETS="${2:-all}"
 # shellcheck source=compat-labels.sh
 source "${HARNESS_DIR}/scripts/compat-labels.sh"
+# shellcheck source=compat-exit.sh
+source "${HARNESS_DIR}/scripts/compat-exit.sh"
 
 cd "${HARNESS_DIR}"
 
@@ -29,10 +31,12 @@ status=0
 # whole matrix, as there.
 if [[ "${OPTION_SETS}" == "all" ]]; then
   harness gate --golden "${FORK_BASE_LABEL}" --candidate "${CURRENT_LABEL}" \
-    --label "${OPT_IN_LABEL}" || status=1
+    --label "${OPT_IN_LABEL}" || { accept_findings $?; status=1; }
 else
-  harness gate --golden "${FORK_BASE_LABEL}" --candidate "${CURRENT_LABEL}" || status=1
+  harness gate --golden "${FORK_BASE_LABEL}" --candidate "${CURRENT_LABEL}" \
+    || { accept_findings $?; status=1; }
 fi
 harness report --golden "${FORK_BASE_LABEL}" --candidate "${CURRENT_LABEL}"
-harness report --golden "${UPSTREAM_LABEL}" --candidate "${FORK_BASE_LABEL}"
+# Exact, as in run-compat.sh: the intentional differences are fixes neither generator has.
+harness report --golden "${UPSTREAM_LABEL}" --candidate "${FORK_BASE_LABEL}" --exact
 exit "${status}"

@@ -31,7 +31,15 @@ function storeRun(cache: InMemoryFileStore, optionSetId: string, entryId: string
     cache.files.set(outputPath(LABEL, optionSetId, id), run);
   }
   const status = run === undefined ? GenerationStatus.Failed : GenerationStatus.Ok;
-  return { entryId: id, optionSetId, status, durationMs: 1, errorExcerpt: "" };
+  return {
+    entryId: id,
+    optionSetId,
+    status,
+    durationMs: 1,
+    timeLimitMs: 120_000,
+    attemptCount: 1,
+    errorExcerpt: "",
+  };
 }
 
 function setUp(cases: Record<string, { baseline: Run; optIn: Run }>): InMemoryFileStore {
@@ -105,5 +113,43 @@ describe("checkOptInOutputs", () => {
       code: HarnessErrorCode.StoredFileInvalid,
       message: expect.stringContaining("--option-sets opt-in"),
     });
+  });
+});
+
+describe("checkOptInOutputs timeouts", () => {
+  it("checkOptInOutputs with a timed-out opt-in run reports candidate-timed-out", async () => {
+    const cache = setUp({ slow: { baseline: "a", optIn: undefined } });
+    const results = [
+      storeRun(cache, "default", "slow", "a"),
+      { ...storeRun(cache, OPT_IN.id, "slow", undefined), status: GenerationStatus.TimedOut },
+    ];
+    cache.files.set(generationResultsPath(LABEL), encodeJson(results));
+    const logger = new RecordingLogger();
+
+    const checks = await checkOptInOutputs(
+      { cache, logger, outputCompiler: new FakeOutputCompiler() },
+      { label: LABEL, optionSets: [OPT_IN], concurrency: 1 },
+    );
+
+    expect(checks.map((check) => check.status)).toEqual([OptInCheckStatus.CandidateTimedOut]);
+    expect(logger.records.at(-1)?.level).toBe("warn");
+  });
+
+  it("checkOptInOutputs with a timed-out baseline reports baseline-timed-out", async () => {
+    const cache = setUp({ slow: { baseline: undefined, optIn: undefined } });
+    const results = [
+      { ...storeRun(cache, "default", "slow", undefined), status: GenerationStatus.TimedOut },
+      storeRun(cache, OPT_IN.id, "slow", undefined),
+    ];
+    cache.files.set(generationResultsPath(LABEL), encodeJson(results));
+    const logger = new RecordingLogger();
+
+    const checks = await checkOptInOutputs(
+      { cache, logger, outputCompiler: new FakeOutputCompiler() },
+      { label: LABEL, optionSets: [OPT_IN], concurrency: 1 },
+    );
+
+    expect(checks.map((check) => check.status)).toEqual([OptInCheckStatus.BaselineTimedOut]);
+    expect(logger.records.at(-1)?.level).toBe("warn");
   });
 });

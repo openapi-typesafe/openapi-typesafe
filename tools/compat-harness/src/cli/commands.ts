@@ -4,12 +4,17 @@ import { NodeFileStore } from "../adapters/node-file-store.ts";
 import { TypeScriptIdentityChecker } from "../adapters/typescript-identity-checker.ts";
 import { TypeScriptOutputCompiler } from "../adapters/typescript-output-compiler.ts";
 import { TypeScriptWidenedEnumValuesFinder } from "../adapters/typescript-widened-enum-values-finder.ts";
-import { decodeManifest } from "../application/codecs.ts";
+import { selectIntentionalDifferences } from "../application/comparison-scope.ts";
 import { decodeDependentsManifest } from "../application/dependents-codecs.ts";
 import { REPOSITORY_PATHS } from "../application/layout.ts";
 import { buildManifest } from "../application/use-cases/build-manifest.ts";
 import { checkDependents } from "../application/use-cases/check-dependents.ts";
-import { checkGate, type GateCount } from "../application/use-cases/check-gate.ts";
+import {
+  checkGate,
+  countComparisonGate,
+  countOptInGate,
+  isGateCountClean,
+} from "../application/use-cases/check-gate.ts";
 import { checkOptInOutputs } from "../application/use-cases/check-opt-in-outputs.ts";
 import { compareOutputs } from "../application/use-cases/compare-outputs.ts";
 import { FetchStatus, fetchCorpus } from "../application/use-cases/fetch-corpus.ts";
@@ -17,6 +22,7 @@ import { generateOutputs } from "../application/use-cases/generate-outputs.ts";
 import { mergeShardResults } from "../application/use-cases/merge-shard-results.ts";
 import { packCandidatePackages } from "../application/use-cases/pack-candidate-packages.ts";
 import { renderReport } from "../application/use-cases/render-report.ts";
+import { writeShardWeights } from "../application/use-cases/write-shard-weights.ts";
 import type { CorpusEntry } from "../domain/corpus-entry.ts";
 import { selectCorpusSubset } from "../domain/corpus-subset.ts";
 import type { DependentProject } from "../domain/dependent-project.ts";
@@ -31,10 +37,15 @@ import {
   intentionalDifferences,
 } from "../domain/intentional-differences.ts";
 import type { CorpusManifest } from "../domain/manifest.ts";
-import { isOptInRegression, summarizeOptInChecks } from "../domain/opt-in-check.ts";
+import { summarizeOptInChecks } from "../domain/opt-in-check.ts";
 import { buildOptInOptionSets, selectOptionSets } from "../domain/option-matrix.ts";
-import { GenerationStatus, isComparisonMismatch } from "../domain/run-result.ts";
+import { GenerationStatus } from "../domain/run-result.ts";
+import { isNearTimeout } from "../domain/time-limits.ts";
+import { readLabels, readManifest, readShardWeights } from "./command-inputs.ts";
 import type { HarnessContainer } from "./container.ts";
+import { describeComparisonCount, describeCount } from "./gate-lines.ts";
+import { generatorTimeLimits, readReferenceDurations } from "./generation-limits.ts";
+import { runRemeasure } from "./remeasure-command.ts";
 import { HARNESS_DEFAULTS, HarnessCommand, requireOption } from "./settings.ts";
 import { printLine } from "./terminal.ts";
 
@@ -43,19 +54,18 @@ function allIntentionalDifferences(): readonly IntentionalDifference[] {
   return intentionalDifferences(new TypeScriptWidenedEnumValuesFinder().find);
 }
 
+/** The intentional differences a comparison applies: none with `--exact`. */
+function comparisonIntentionalDifferences(
+  container: HarnessContainer,
+): readonly IntentionalDifference[] {
+  return selectIntentionalDifferences(
+    allIntentionalDifferences,
+    container.settings.isExactComparison,
+  );
+}
+
 /** Exit code of a command: 0 when everything it checked passed, 1 otherwise. */
 export type ExitCode = 0 | 1;
-
-async function readManifest(container: HarnessContainer): Promise<CorpusManifest> {
-  const text = await container.repository.readText(REPOSITORY_PATHS.manifest);
-  if (text === undefined) {
-    throw new HarnessError(
-      HarnessErrorCode.StoredFileInvalid,
-      "No corpus manifest; run the manifest command first",
-    );
-  }
-  return decodeManifest(text);
-}
 
 function selectEntries(container: HarnessContainer, manifest: CorpusManifest): CorpusEntry[] {
   const { corpus } = container.settings;
@@ -96,29 +106,31 @@ async function runGenerate(container: HarnessContainer): Promise<ExitCode> {
     requireOption(settings.cli, "cli", HarnessCommand.Generate),
   );
   const results = await generateOutputs(
-    { cache: container.cache, runner: new CliGeneratorRunner(cliPath), logger: container.logger },
+    {
+      cache: container.cache,
+      cacheLister: container.cacheLister,
+      runner: new CliGeneratorRunner(cliPath),
+      logger: container.logger,
+    },
     {
       label: requireOption(settings.label, "label", HarnessCommand.Generate),
       entries: selectEntries(container, manifest),
       ...(settings.shard === undefined ? {} : { shard: settings.shard }),
+      shardWeights: await readShardWeights(container.repository, settings.shard),
       optionSets: selectOptionSets(settings.optionSets),
       concurrency: settings.concurrency ?? HARNESS_DEFAULTS.workConcurrency,
-      timeoutMs: settings.timeoutMs ?? HARNESS_DEFAULTS.generatorTimeoutMs,
+      timeLimits: generatorTimeLimits(settings.timeoutMs),
+      referenceDurations: await readReferenceDurations(container),
+      timeoutRetries: HARNESS_DEFAULTS.generatorTimeoutRetries,
     },
   );
   const counts = Object.values(GenerationStatus).map(
     (status) => `${status}=${results.filter((r) => r.status === status).length}`,
   );
-  printLine(`Generate: ${counts.join(" ")}`);
+  const nearTimeout = results.filter(isNearTimeout).length;
+  printLine(`Generate: ${counts.join(" ")} near-time-limit=${nearTimeout}`);
   // Failing documents are expected in a real-world corpus, so generation itself always succeeds.
   return 0;
-}
-
-function readLabels(container: HarnessContainer, command: HarnessCommand) {
-  return {
-    goldenLabel: requireOption(container.settings.golden, "golden", command),
-    candidateLabel: requireOption(container.settings.candidate, "candidate", command),
-  };
 }
 
 async function runCompare(container: HarnessContainer): Promise<ExitCode> {
@@ -127,7 +139,8 @@ async function runCompare(container: HarnessContainer): Promise<ExitCode> {
     {
       cache: container.cache,
       logger: container.logger,
-      intentionalDifferences: allIntentionalDifferences(),
+      monotonicClock: () => performance.now(),
+      intentionalDifferences: comparisonIntentionalDifferences(container),
       ...(settings.isTypeCheckEnabled
         ? {
             typeChecker: new TypeScriptIdentityChecker(),
@@ -140,11 +153,9 @@ async function runCompare(container: HarnessContainer): Promise<ExitCode> {
       concurrency: settings.concurrency ?? HARNESS_DEFAULTS.workConcurrency,
     },
   );
-  const mismatches = comparisons.filter((comparison) =>
-    isComparisonMismatch(comparison.status),
-  ).length;
-  printLine(`Compare: ${comparisons.length} cases, ${mismatches} mismatches`);
-  return mismatches === 0 ? 0 : 1;
+  const count = countComparisonGate(comparisons);
+  printLine(`Compare: ${describeComparisonCount(count)}`);
+  return isGateCountClean(count) ? 0 : 1;
 }
 
 /** Every opt-in option set found in the label's results is checked; `--option-sets` is not read. */
@@ -166,14 +177,14 @@ async function runCheckOptIn(container: HarnessContainer): Promise<ExitCode> {
     const parts = Object.entries(counts).map(([status, count]) => `${status}=${count}`);
     printLine(`Opt-in ${optionSetId}: ${parts.join(" ")}`);
   }
-  const regressions = checks.filter((check) => isOptInRegression(check.status)).length;
-  printLine(`Check opt-in: ${checks.length} cases, ${regressions} regressions`);
-  return regressions === 0 ? 0 : 1;
+  const count = countOptInGate(checks);
+  printLine(`Check opt-in: ${describeCount(count, "regressions")}`);
+  return isGateCountClean(count) ? 0 : 1;
 }
 
 async function runReport(container: HarnessContainer): Promise<ExitCode> {
   const report = await renderReport(
-    { ...container, intentionalDifferences: allIntentionalDifferences() },
+    { ...container, intentionalDifferences: comparisonIntentionalDifferences(container) },
     readLabels(container, HarnessCommand.Report),
   );
   const { byteIdentityRate, typeIdentityRate, keptTypeRate } = report.summary;
@@ -243,21 +254,30 @@ async function runMerge(container: HarnessContainer): Promise<ExitCode> {
   return 0;
 }
 
-const describeCount = (count: GateCount, failures: string): string =>
-  `${count.caseCount} cases, ${count.failureCount} ${failures}`;
-
-/** Exit code 1 on a mismatch or an opt-in regression; `--label` adds the opt-in check. */
+/** Exit code 1 on any gate failure (`isGateCountClean`); `--label` adds the opt-in check. */
 async function runGate(container: HarnessContainer): Promise<ExitCode> {
   const { label } = container.settings;
   const verdict = await checkGate(container.cache, {
     ...readLabels(container, HarnessCommand.Gate),
     ...(label === undefined ? {} : { optInLabel: label }),
   });
-  printLine(`Gate compare: ${describeCount(verdict.comparison, "mismatches")}`);
+  printLine(`Gate compare: ${describeComparisonCount(verdict.comparison)}`);
   if (verdict.optIn !== null) {
     printLine(`Gate opt-in: ${describeCount(verdict.optIn, "regressions")}`);
   }
   return verdict.isPassed ? 0 : 1;
+}
+
+/** `shard-weights --labels <a,b>`: measure the entries from whole-corpus results of the labels. */
+async function runShardWeights(container: HarnessContainer): Promise<ExitCode> {
+  const { labels } = container.settings;
+  if (labels === undefined) {
+    const message = `The ${HarnessCommand.ShardWeights} command needs --labels`;
+    throw new HarnessError(HarnessErrorCode.SettingsInvalid, message);
+  }
+  const weights = await writeShardWeights(container, labels);
+  printLine(`Shard weights: ${weights.size} entries`);
+  return 0;
 }
 
 /** Command table: a new command is a new entry here, not a new branch in `main`. */
@@ -267,10 +287,12 @@ export const COMMANDS: Readonly<
   [HarnessCommand.Manifest]: runManifest,
   [HarnessCommand.Fetch]: runFetch,
   [HarnessCommand.Generate]: runGenerate,
+  [HarnessCommand.Remeasure]: runRemeasure,
   [HarnessCommand.Compare]: runCompare,
   [HarnessCommand.CheckOptIn]: runCheckOptIn,
   [HarnessCommand.Report]: runReport,
   [HarnessCommand.Dependents]: runDependents,
   [HarnessCommand.Merge]: runMerge,
   [HarnessCommand.Gate]: runGate,
+  [HarnessCommand.ShardWeights]: runShardWeights,
 };

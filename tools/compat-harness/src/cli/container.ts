@@ -7,6 +7,7 @@ import { JsonLinesFileLogger } from "../adapters/json-lines-file-logger.ts";
 import { MigrationToolProjectSwitcher } from "../adapters/migration-tool-project-switcher.ts";
 import { NodeCommandRunner } from "../adapters/node-command-runner.ts";
 import { NodeDirectoryEraser } from "../adapters/node-directory-eraser.ts";
+import { NodeDirectoryLister } from "../adapters/node-directory-lister.ts";
 import { NodeFileStore } from "../adapters/node-file-store.ts";
 import { NodeHasher } from "../adapters/node-hasher.ts";
 import { NodeProjectSwitcher } from "../adapters/node-project-switcher.ts";
@@ -15,6 +16,7 @@ import type {
   Clock,
   CommandRunner,
   DirectoryEraser,
+  DirectoryLister,
   FileStore,
   Hasher,
   HttpClient,
@@ -38,6 +40,8 @@ export interface HarnessContainer {
   readonly sleep: Sleep;
   readonly repository: FileStore;
   readonly cache: FileStore;
+  /** Lists the cache directory. */
+  readonly cacheLister: DirectoryLister;
   /** The openapi-typesafe packages directory of the repository. */
   readonly packages: FileStore;
   /** The dependents work directory, outside the repository. */
@@ -87,6 +91,7 @@ export function createContainer(settings: HarnessSettings): HarnessContainer {
     sleep: (milliseconds) => delay(milliseconds),
     repository: new NodeFileStore(PACKAGE_ROOT),
     cache: new NodeFileStore(resolvePath(settings.cacheDir)),
+    cacheLister: new NodeDirectoryLister(resolvePath(settings.cacheDir)),
     packages: new NodeFileStore(resolvePath(HARNESS_DEFAULTS.packagesDir)),
     work: new NodeFileStore(
       settings.workDir === undefined
