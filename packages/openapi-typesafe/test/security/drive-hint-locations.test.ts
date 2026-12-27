@@ -29,7 +29,6 @@ const DRIVE_HINT = "A Windows path has one slash after its drive";
 const USER_INFO = ["u:", "SECRET"];
 const CONFIG_PATH = fakePath("/work/redocly.yaml");
 const CLI = fileURLToPath(new URL("../../bin/cli.js", import.meta.url));
-const BUILT_CLI_TIMEOUT_MS = 30_000;
 
 /** The text of a failure that a user may see: its message and its details. */
 function shownText(error: unknown): string {
@@ -119,23 +118,19 @@ describe("a one-letter URL that does not parse, in every location input", () => 
     },
   );
 
-  it(
-    "the CLI with it as a $ref gives the drive hint and hides the user info",
-    async () => {
-      const result = await execa("node", [CLI, REF_FILE, "-o", "a.ts"], {
-        cwd: workDir,
-        reject: false,
-      });
+  it("the CLI with it as a $ref gives the drive hint and hides the user info", async () => {
+    const result = await execa("node", [CLI, REF_FILE, "-o", "a.ts"], {
+      cwd: workDir,
+      reject: false,
+    });
 
-      const errors = stripAnsi(result.stderr);
-      expect(result.exitCode).not.toBe(0);
-      expect(errors).toContain(DRIVE_HINT);
-      for (const secret of USER_INFO) {
-        expect(errors).not.toContain(secret);
-      }
-    },
-    BUILT_CLI_TIMEOUT_MS,
-  );
+    const errors = stripAnsi(result.stderr);
+    expect(result.exitCode).not.toBe(0);
+    expect(errors).toContain(DRIVE_HINT);
+    for (const secret of USER_INFO) {
+      expect(errors).not.toContain(secret);
+    }
+  });
 
   it.each(API_INPUTS)(
     "the Node API with it as %s gives the drive hint and hides the user info",

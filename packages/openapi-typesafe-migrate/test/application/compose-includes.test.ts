@@ -179,11 +179,6 @@ describe("planYamlReach and the services of a cycle", () => {
 describe("planYamlReach and a long chain of Compose includes", () => {
   // The recursive reader of rc.16 overflowed the stack at 3000 files; the work is linear.
   const DEPTH = 3000;
-  /**
-   * A stop for a hung run only: a chain of 3000 files takes about 1 s on an idle machine and 6 to
-   * 8 s, past vitest's default of 5 s, at a load of 40 to 80 on ten cores (2026-12-06).
-   */
-  const CHAIN_TIMEOUT_MS = 60_000;
   /** Files that each include the next; the last defines service `last`, or includes the first. */
   const chain = (end: string[]): Record<string, string> =>
     Object.fromEntries(
@@ -193,17 +188,13 @@ describe("planYamlReach and a long chain of Compose includes", () => {
       ]),
     );
 
-  it("planYamlReach gives the first file the services at the end of the chain", {
-    timeout: CHAIN_TIMEOUT_MS,
-  }, async () => {
+  it("planYamlReach gives the first file the services at the end of the chain", async () => {
     const reading = await readingOf(chain(service("last", "    image: node")), "compose.yaml");
 
     expect([reading.included, reading.unread]).toEqual([["last"], {}]);
   });
 
-  it("planYamlReach records the include that closes a long cycle", {
-    timeout: CHAIN_TIMEOUT_MS,
-  }, async () => {
+  it("planYamlReach records the include that closes a long cycle", async () => {
     const files = chain(["include: [compose.yaml]"]);
 
     const reading = await readingOf(files, `c${DEPTH - 1}.yaml`);

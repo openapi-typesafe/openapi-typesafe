@@ -16,14 +16,13 @@ import { afterAll, describe, expect, it } from "vitest";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const require = createRequire(import.meta.url);
-const TIMEOUT_MS = 60_000;
 const workDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openapi-typesafe-dts-")));
 
 // The folder holds a compiled project per TypeScript version; on a loaded machine removing it took
 // longer than the default hook limit of 10 s.
 afterAll(() => {
   fs.rmSync(workDir, { recursive: true, force: true });
-}, TIMEOUT_MS);
+});
 
 /** The typed API without compiler nodes: what every consumer uses. */
 const API_CONSUMER = `
@@ -160,41 +159,28 @@ describe("published declarations with the consumer's TypeScript", () => {
 
       expect(await typeErrorsOf(consumer)).toEqual([]);
     },
-    TIMEOUT_MS,
   );
 
   // TypeScript 6 deprecates node10 resolution and TypeScript 7 removed it, so 5.4 checks it.
-  it(
-    "the API type-checks with typescript-5.4 in a CommonJS project without esModuleInterop",
-    async () => {
-      const consumer = createConsumer("commonjs-5.4", "typescript-5.4", COMMONJS_CONSUMER, COMMONJS_NODE10_PROJECT);
+  it("the API type-checks with typescript-5.4 in a CommonJS project without esModuleInterop", async () => {
+    const consumer = createConsumer("commonjs-5.4", "typescript-5.4", COMMONJS_CONSUMER, COMMONJS_NODE10_PROJECT);
 
-      expect(await typeErrorsOf(consumer)).toEqual([]);
-    },
-    TIMEOUT_MS,
-  );
+    expect(await typeErrorsOf(consumer)).toEqual([]);
+  });
 
   it.each([
     ["typescript-5.4", "5.4"],
     ["typescript", "6"],
-  ])(
-    "the compiler-node callbacks get the compiler's own node types with %s",
-    async (typescriptPackage, version) => {
-      const consumer = createConsumer(`nodes-${version}`, typescriptPackage, COMPILER_NODE_CONSUMER);
+  ])("the compiler-node callbacks get the compiler's own node types with %s", async (typescriptPackage, version) => {
+    const consumer = createConsumer(`nodes-${version}`, typescriptPackage, COMPILER_NODE_CONSUMER);
 
-      expect(await typeErrorsOf(consumer)).toEqual([]);
-    },
-    TIMEOUT_MS,
-  );
+    expect(await typeErrorsOf(consumer)).toEqual([]);
+  });
 
-  it(
-    "the compiler-node callbacks with @typescript/typescript6 type-check next to TypeScript 7.0",
-    async () => {
-      const source = COMPILER_NODE_CONSUMER.replace('from "typescript"', 'from "@typescript/typescript6"');
-      const consumer = createConsumer("nodes-typescript6-on-7.0", "typescript-7.0", source);
+  it("the compiler-node callbacks with @typescript/typescript6 type-check next to TypeScript 7.0", async () => {
+    const source = COMPILER_NODE_CONSUMER.replace('from "typescript"', 'from "@typescript/typescript6"');
+    const consumer = createConsumer("nodes-typescript6-on-7.0", "typescript-7.0", source);
 
-      expect(await typeErrorsOf(consumer)).toEqual([]);
-    },
-    TIMEOUT_MS,
-  );
+    expect(await typeErrorsOf(consumer)).toEqual([]);
+  });
 });

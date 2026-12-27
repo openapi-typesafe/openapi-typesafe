@@ -25,8 +25,6 @@ const value = (index: number): MakeAlternatives => [piece(index)];
  * every variable's value. How the work grows is checked in work-growth.test.ts.
  */
 const LARGE_FILE_ASSIGNMENTS = 5000;
-/** Large inputs take seconds when the whole suite runs with coverage on a busy machine. */
-const LARGE_INPUT_TIMEOUT_MS = 60_000;
 
 describe("MakeValueHistory", () => {
   it("MakeValueHistory gives each place the last value before it", () => {
@@ -142,22 +140,18 @@ describe("MakeValueHistory", () => {
 });
 
 describe("migrateMakefile and a large Makefile", () => {
-  it(
-    "migrateMakefile reads a Makefile of thousands of assignments",
-    () => {
-      const assignments = Array.from({ length: LARGE_FILE_ASSIGNMENTS }, (_, at) => `B${at} = x`);
-      const text = lines(
-        "GEN := npx openapi-typescript",
-        ...assignments,
-        "gen:",
-        `\t${use("GEN")} -it`,
-      );
-      const result = migrateMakefile(text, "Makefile");
+  it("migrateMakefile reads a Makefile of thousands of assignments", () => {
+    const assignments = Array.from({ length: LARGE_FILE_ASSIGNMENTS }, (_, at) => `B${at} = x`);
+    const text = lines(
+      "GEN := npx openapi-typescript",
+      ...assignments,
+      "gen:",
+      `\t${use("GEN")} -it`,
+    );
+    const result = migrateMakefile(text, "Makefile");
 
-      expect(result.text).toBe(
-        text.replace("openapi-typescript", "openapi-typesafe").replace("-it", "--immutable"),
-      );
-    },
-    LARGE_INPUT_TIMEOUT_MS,
-  );
+    expect(result.text).toBe(
+      text.replace("openapi-typescript", "openapi-typesafe").replace("-it", "--immutable"),
+    );
+  });
 });

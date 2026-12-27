@@ -1,9 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TypeScriptWidenedEnumValuesFinder } from "../../src/adapters/typescript-widened-enum-values-finder.ts";
 
-/** A real TypeScript program per call; slow on a busy machine (see the identity checker tests). */
-const CHECKER_TEST_TIMEOUT_MS = 30_000;
-
 /** The helpers as golden output has them after the other intentional differences. */
 const HELPERS = [
   "type FlattenedDeepRequired<T> = {",
@@ -52,7 +49,7 @@ function widenedOf(...arrays: string[]): string[] {
   });
 }
 
-describe("TypeScriptWidenedEnumValuesFinder", { timeout: CHECKER_TEST_TIMEOUT_MS }, () => {
+describe("TypeScriptWidenedEnumValuesFinder", () => {
   it("find reports an array whose location admits other literals, booleans or unknown", () => {
     const found = widenedOf(
       arrayOf("pairValues", at("Pair"), '"asc", "desc"'),

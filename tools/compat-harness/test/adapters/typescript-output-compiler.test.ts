@@ -7,16 +7,13 @@ import { useTemporaryDirectory } from "./temporary-directory.ts";
 
 const createDirectory = useTemporaryDirectory();
 
-/** A real TypeScript program per test; slow on a busy machine (see the identity checker tests). */
-const COMPILER_TEST_TIMEOUT_MS = 30_000;
-
 async function errorsOf(text: string): Promise<number> {
   const path = join(await createDirectory(), "output.ts");
   await writeFile(path, text);
   return new TypeScriptOutputCompiler().countErrors(path);
 }
 
-describe("TypeScriptOutputCompiler", { timeout: COMPILER_TEST_TIMEOUT_MS }, () => {
+describe("TypeScriptOutputCompiler", () => {
   it("countErrors of a file that compiles is 0", async () => {
     expect(await errorsOf("export interface A { id: string }\n")).toBe(0);
   });

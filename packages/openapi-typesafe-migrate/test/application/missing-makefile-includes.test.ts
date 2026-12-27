@@ -17,8 +17,6 @@ const ON_DISK: FileProblems = { unreadable: { ".env": { kind: "io-error", code: 
  * the file. How the work grows is checked in work-growth.test.ts.
  */
 const LARGE_FILE_ASSIGNMENTS = 18_000;
-/** Large inputs take seconds when the whole suite runs with coverage on a busy machine. */
-const LARGE_INPUT_TIMEOUT_MS = 60_000;
 
 describe("migrateProject and an -include of a file that is missing", () => {
   it.each([
@@ -196,22 +194,18 @@ describe("migrateProject and the values an unknown include may set", () => {
     expect(result.stepsOf("Makefile")).toEqual(steps);
   });
 
-  it(
-    "migrateProject gives no step in a large Makefile with an -include of a missing file",
-    async () => {
-      const assignments = Array.from(
-        { length: LARGE_FILE_ASSIGNMENTS },
-        (_, index) => `B${index} = x`,
-      );
+  it("migrateProject gives no step in a large Makefile with an -include of a missing file", async () => {
+    const assignments = Array.from(
+      { length: LARGE_FILE_ASSIGNMENTS },
+      (_, index) => `B${index} = x`,
+    );
 
-      const result = await migrated({
-        Makefile: lines("-include .env", ...assignments) + SHELL_RECIPE,
-      });
+    const result = await migrated({
+      Makefile: lines("-include .env", ...assignments) + SHELL_RECIPE,
+    });
 
-      expect(result.stepsOf("Makefile")).toEqual([]);
-    },
-    LARGE_INPUT_TIMEOUT_MS,
-  );
+    expect(result.stepsOf("Makefile")).toEqual([]);
+  });
 });
 
 describe("planCalledMakefiles and missing files", () => {

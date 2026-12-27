@@ -23,8 +23,6 @@ const FILES = {
  * seconds. How the work grows is checked in work-growth.test.ts.
  */
 const EVAL_CHAIN_LENGTH = 2000;
-/** Large inputs take seconds when the whole suite runs with coverage on a busy machine. */
-const LARGE_INPUT_TIMEOUT_MS = 60_000;
 
 describe("planCalledMakefiles and the text that eval reads", () => {
   it.each([
@@ -90,23 +88,19 @@ describe("planCalledMakefiles and the text that eval reads", () => {
     expect(called.readersOf("mk/a.mk")).toEqual(["Makefile"]);
   });
 
-  it(
-    "planCalledMakefiles reads every file of a long chain of includes after an eval call",
-    async () => {
-      const includes = Array.from({ length: EVAL_CHAIN_LENGTH }, (_, index) => [
-        `A${index} := ${use("D")} v${index}`,
-        `include ${use("D")}/f${index}.mk`,
-      ]).flat();
-      const project: Record<string, string> = {
-        Makefile: lines("$(eval X := 1)", "D := mk", ...includes),
-      };
-      for (let index = 0; index < EVAL_CHAIN_LENGTH; index++) {
-        project[`mk/f${index}.mk`] = lines(`B${index} = ${use(`A${index}`)} x`);
-      }
-      const called = await plan(project);
+  it("planCalledMakefiles reads every file of a long chain of includes after an eval call", async () => {
+    const includes = Array.from({ length: EVAL_CHAIN_LENGTH }, (_, index) => [
+      `A${index} := ${use("D")} v${index}`,
+      `include ${use("D")}/f${index}.mk`,
+    ]).flat();
+    const project: Record<string, string> = {
+      Makefile: lines("$(eval X := 1)", "D := mk", ...includes),
+    };
+    for (let index = 0; index < EVAL_CHAIN_LENGTH; index++) {
+      project[`mk/f${index}.mk`] = lines(`B${index} = ${use(`A${index}`)} x`);
+    }
+    const called = await plan(project);
 
-      expect(called.includedFiles.size).toBe(EVAL_CHAIN_LENGTH);
-    },
-    LARGE_INPUT_TIMEOUT_MS,
-  );
+    expect(called.includedFiles.size).toBe(EVAL_CHAIN_LENGTH);
+  });
 });

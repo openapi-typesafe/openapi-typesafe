@@ -85,11 +85,7 @@ describe("withIncludedFiles and a chain of includes deeper than the call stack",
     missingPaths: new Set(),
   };
 
-  // A stop for a hung run only: it takes 1 to 2 s on an idle machine and 5 to 10 s, past vitest's
-  // default of 5 s, at a load of 30 to 45 on ten cores (2026-12-05).
-  it("withIncludedFiles reads every file of the chain without a stack overflow", {
-    timeout: 60_000,
-  }, () => {
+  it("withIncludedFiles reads every file of the chain without a stack overflow", () => {
     const source = withIncludedFiles(lines(`include ${pathOf(1)}`), "Makefile", files);
 
     expect(source.readsOf(pathOf(CHAIN_DEPTH))).toHaveLength(1);

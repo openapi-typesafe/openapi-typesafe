@@ -230,8 +230,9 @@ describe("coveringTemplateKeys", () => {
     expect(coveringTemplateKeys(keys)).toEqual(new Set());
   });
 
-  it("coveringTemplateKeys of 20 000 keys compares only the keys under each template", () => {
-    // Every pair of keys took minutes for documents of this size (Microsoft Graph beta).
+  it("coveringTemplateKeys of 20 000 keys finds the template of each pair", () => {
+    // A document of this size exists (Microsoft Graph beta); test/growth/paths.test.ts counts
+    // the work.
     const KEY_COUNT = 20_000;
     const keys = Array.from({ length: KEY_COUNT }, (_, index) =>
       index % 2 === 0
@@ -242,5 +243,5 @@ describe("coveringTemplateKeys", () => {
     const covering = coveringTemplateKeys(keys);
 
     expect(covering.size).toBe(KEY_COUNT / 2);
-  }, 10_000);
+  });
 });

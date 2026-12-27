@@ -121,5 +121,5 @@ describe.each(FLAG_SETS)("%s owner invariant on random schemas", (_flags, option
       }),
       { numRuns: RUNS },
     );
-  }, 60_000);
+  });
 });

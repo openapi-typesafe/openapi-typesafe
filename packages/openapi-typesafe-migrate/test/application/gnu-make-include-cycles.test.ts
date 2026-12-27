@@ -14,11 +14,6 @@ import { makeCrashes } from "../support/make-generator-oracle.js";
 
 const RECIPE = "gen:\n\t$(GEN) a.yaml -it\n";
 const FIXTURE_404 = 404;
-/**
- * A stop for a hung run only: make follows the cycle until it crashes, which takes about 1 s on
- * an idle machine and over 5 s, vitest's default, at a load of 300 on ten cores (2026-12-05).
- */
-const CYCLE_TIMEOUT_MS = 60_000;
 
 /** Two files that include each other, the second of which sets the generator. */
 const TWO_FILE_CYCLE = {
@@ -28,9 +23,7 @@ const TWO_FILE_CYCLE = {
 };
 
 describe.skipIf(MAKE === undefined)("migrateProject and include cycles", () => {
-  it("migrateProject gives a step for a variable that a two-file include cycle sets", {
-    timeout: CYCLE_TIMEOUT_MS,
-  }, async () => {
+  it("migrateProject gives a step for a variable that a two-file include cycle sets", async () => {
     const run = makeDryRun(MAKE ?? "", { files: TWO_FILE_CYCLE, goal: "gen" });
     const migrated = await migratedMakefile(TWO_FILE_CYCLE, {});
 

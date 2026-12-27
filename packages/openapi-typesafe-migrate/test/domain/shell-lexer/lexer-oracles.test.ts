@@ -19,8 +19,6 @@ import { allParts } from "../../support/word-part-lists.js";
 const SEEDS = [11, 12];
 const CASES_PER_SEED = 200;
 const SCRIPT_KINDS = ["script", "just-shebang"] as const;
-/** About 800 runs of `bash -n`, each a few milliseconds, and slower on a loaded machine. */
-const BASH_CHECKS_TIMEOUT_MS = 60_000;
 
 function corpus(): string[] {
   return SCRIPT_KINDS.flatMap((kind) =>
@@ -81,9 +79,7 @@ describe("the shell lexer against unbash", () => {
 });
 
 describe("the shell lexer against bash 5", () => {
-  it("leaves an opener unclosed where bash -n looks for a close, and only where bash -n fails", {
-    timeout: BASH_CHECKS_TIMEOUT_MS,
-  }, (context) => {
+  it("leaves an opener unclosed exactly where bash -n fails for its close", (context) => {
     const bash = bash5For(context);
 
     const disagreements = corpus().filter((text) => {

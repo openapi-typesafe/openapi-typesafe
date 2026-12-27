@@ -1,5 +1,6 @@
 {
   "$schema": "https://turbo.build/schema.json",
+  "globalDependencies": ["vitest.coverage.ts", "vitest.limits.ts"],
   "tasks": {
     "build": {
       "dependsOn": ["^build"],
@@ -18,6 +19,18 @@
         "scripts/check-changeset-texts.mjs",
         "scripts/changeset-texts.mjs",
         "scripts/changeset-texts.test.mjs"
+      ]
+    },
+    "//#lint:test-limits": {
+      "inputs": [
+        "scripts/vitest-limits.test.mjs",
+        "scripts/test-own-limits.mjs",
+        "packages/*/package.json",
+        "packages/*/test/**/*.test.*",
+        "packages/**/vitest*.config.*",
+        "tools/*/package.json",
+        "tools/*/test/**/*.test.*",
+        "tools/**/vitest*.config.*"
       ]
     },
     "size-limit": {

@@ -101,9 +101,7 @@ function seededText(random: () => number, alphabet: readonly string[]): string {
 }
 
 describe("matchWildcard against the regular expressions it replaced", () => {
-  // A stop for a hung run only: it takes 1 to 2 s on an idle machine and 5 to 10 s, past vitest's
-  // default of 5 s, at a load of 30 to 45 on ten cores (2026-12-05).
-  it("matchWildcard gives the old match on seeded names and patterns", { timeout: 60_000 }, () => {
+  it("matchWildcard gives the old match on seeded names and patterns", () => {
     const random = seededRandom(19);
     const differences: string[] = [];
     let compared = 0;
