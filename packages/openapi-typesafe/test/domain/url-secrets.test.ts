@@ -5,6 +5,19 @@ import {
   redactUnparsedUrl,
   redactUrlSecrets,
 } from "../../src/domain/url-secrets.js";
+import { blockGrowth, superlinearSigns } from "../support/executed-blocks.js";
+
+/**
+ * The smaller run of a growth check; the larger is four times it. Each unit may start a URL, so
+ * a scan that read from each start to the end of the text would take the square of its length.
+ */
+const LONG_RUN_UNITS = 5_000;
+const TEXT_SCANS = new URL("../growth/text-scans.ts", import.meta.url);
+/**
+ * The counts decide the growth checks, not the time; this bound only stops a hung run. Each
+ * check runs a child process for about a second, several under load.
+ */
+const HANG_GUARD_MS = 60_000;
 
 describe("redactUrlSecrets", () => {
   it.each([
@@ -51,7 +64,7 @@ describe("redactUrlSecrets", () => {
     expect(redactUrlSecrets(text)).toBe(expected);
   });
 
-  it.each([
+  it.for([
     ["`://`", "://"],
     ["`://?`", "://?"],
     ["`:// `", ":// "],
@@ -65,14 +78,17 @@ describe("redactUrlSecrets", () => {
     ["`a.b-`", "a.b-"],
     ["`http:!`", "http:!"],
     ["`!`", "!"],
-  ])("redactUrlSecrets is linear on a long run of %s", (_name, unit) => {
-    const text = unit.repeat(200_000);
-    const startedAt = performance.now();
+  ] as const)(
+    "redactUrlSecrets reads a long run of %s in linear steps",
+    { timeout: HANG_GUARD_MS },
+    async ([_name, unit], { signal }) => {
+      const scenario = { module: TEXT_SCANS, name: "redactedRun", input: unit };
 
-    redactUrlSecrets(text);
+      const growth = await blockGrowth(scenario, LONG_RUN_UNITS, signal);
 
-    expect(performance.now() - startedAt).toBeLessThan(1_000);
-  });
+      expect(superlinearSigns(growth)).toEqual([]);
+    },
+  );
 
   it("a typed error never carries the user info or the query of a URL in its message", () => {
     const error = new OpenAPITypesafeError({

@@ -1,6 +1,5 @@
 // The fork-base root transformer, kept as the reference for the root parity test
 // (ENGINEERING_PLAN Phase 5: no behavior changes). Not linted: it is upstream code as it was.
-import { performance } from "node:perf_hooks";
 import ts, { type InterfaceDeclaration, type TypeLiteralNode } from "typescript";
 import { NEVER, STRING, stringToAST, tsModifiers, tsRecord } from "./lib/ts.js";
 import { createRef, debug } from "./lib/utils.js";
@@ -57,7 +56,8 @@ export default function transformSchema(schema: OpenAPI3, ctx: GlobalContext) {
     );
 
     if (schema[root] && typeof schema[root] === "object") {
-      const rootT = performance.now();
+      // The fork base timed this step for its debug output; the oracle prints no timing, and the
+      // package's tests read no clock (no-wall-clock.test.ts).
       const subTypes = ([] as ts.Node[]).concat(transformers[root](schema[root], ctx));
       for (const subType of subTypes) {
         if (ts.isTypeNode(subType)) {
@@ -78,7 +78,7 @@ export default function transformSchema(schema: OpenAPI3, ctx: GlobalContext) {
                     /* members         */ (subType as TypeLiteralNode).members,
                   ),
             );
-            debug(`${root} done`, "ts", performance.now() - rootT);
+            debug(`${root} done`, "ts");
           } else {
             type.push(emptyObj);
             debug(`${root} done (skipped)`, "ts", 0);

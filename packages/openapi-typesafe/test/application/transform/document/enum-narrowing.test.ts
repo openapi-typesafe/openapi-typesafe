@@ -115,6 +115,28 @@ describe("enumReferenceNarrowing", () => {
     ]);
   });
 
+  it("enumReferenceNarrowing keeps requests of one enum that each admit the whole enum", () => {
+    const union = irUnion([modeFor("a", "b", "c"), modeFor("c", "b", "a")]);
+
+    expect(narrowed(union, MODE_ABC)).toEqual([
+      aliasOf(irUnion([irReference("Mode"), irReference("Mode")])),
+    ]);
+  });
+
+  it("enumReferenceNarrowing joins a request of the whole enum with one of fewer values", () => {
+    const union = irUnion([modeFor("a", "b", "c"), modeFor("a")]);
+
+    expect(narrowed(union, MODE_ABC)).toEqual([aliasOf(irReference("Mode"))]);
+  });
+
+  it("enumReferenceNarrowing keeps requests of an enum without members as they are", () => {
+    const union = irUnion([modeFor(), modeFor()]);
+
+    expect(narrowed(union, modeOf())).toEqual([
+      aliasOf(irUnion([irReference("Mode"), irReference("Mode")])),
+    ]);
+  });
+
   it("enumReferenceNarrowing leaves a union without repeated requests as it is", () => {
     const declarations = [aliasOf(irUnion([irReference("Mode"), irString("x", "json")]))];
 

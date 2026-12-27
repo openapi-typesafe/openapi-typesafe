@@ -7,7 +7,11 @@ import transformMediaTypeObject from "../../src/transform/media-type-object.js";
 import transformParameterObject from "../../src/transform/parameter-object.js";
 import { transformParametersArray } from "../../src/transform/parameters-array.js";
 import type { TransformNodeOptions } from "../../src/types.js";
-import { dedupesEnumsOfOneLocation, intersectsEnumWithLiterals } from "./enum-intersections.js";
+import {
+  dedupesEnumsOfOneLocation,
+  intersectsEnumWithLiterals,
+  typesValuesByUnionVariants,
+} from "./enum-intersections.js";
 import originalTransformHeaderObject from "./original/header-object.js";
 import originalTransformMediaTypeObject from "./original/media-type-object.js";
 import originalTransformParameterObject from "./original/parameter-object.js";
@@ -26,6 +30,7 @@ import {
   mediaTypeArbitrary,
   mergesDifferentInputEnums,
   objectOf,
+  pinnedInput,
   RUNS,
   runLegacy,
   schemaArbitrary,
@@ -90,6 +95,39 @@ function parametersType(
   return (options) => objectOf(transform(value as never, options as never));
 }
 
+/**
+ * Counterexamples of earlier runs, checked first on every run. Seeds 949307096 and -77777573: an
+ * `--enum` value list next to a `oneOf` variant that lists it too, beside the `allOf` and inside
+ * an `allOf` item (`typesValuesByUnionVariants`). Every failed seed is pinned (CONTRIBUTING.md).
+ */
+const MEDIA_TYPE_EXAMPLES: [unknown, ContextInput][] = [
+  [{ schema: { allOf: [{ enum: [2] }], oneOf: [{ enum: [2] }] } }, pinnedInput({ enum: true })],
+  [
+    { schema: { allOf: [{ enum: [-2] }, { oneOf: [{ enum: [-2] }] }] } },
+    pinnedInput({ enum: true }),
+  ],
+];
+
+/**
+ * Seed -1299543768: an `allOf` item whose whole type is an `anyOf` of an enum that a `oneOf`
+ * variant of the same place lists too (`typesValuesByUnionVariants`).
+ */
+const HEADER_EXAMPLES: [unknown, ContextInput][] = [
+  [
+    {
+      content: {
+        "application/json": {
+          schema: {
+            allOf: [{ anyOf: [{ enum: ["ünïcode"], "x-enum-varnames": [] }] }],
+            oneOf: [{ enum: ["ünïcode"], "x-enum-descriptions": [] }],
+          },
+        },
+      },
+    },
+    pinnedInput({ enum: true }),
+  ],
+];
+
 describe("document transformer parity with the fork base", () => {
   it(
     "transformMediaTypeObject matches the original",
@@ -98,6 +136,7 @@ describe("document transformer parity with the fork base", () => {
         fc.property(mediaTypeArbitrary, contextInput, (value, input) => {
           fc.pre(!mergesDifferentInputEnums(value, input));
           fc.pre(!intersectsEnumWithLiterals(value, input));
+          fc.pre(!typesValuesByUnionVariants(value, input));
           fc.pre(!dedupesEnumsOfOneLocation(value, input));
           expectSameOutput(
             (options) => transformMediaTypeObject(value as never, options),
@@ -106,7 +145,7 @@ describe("document transformer parity with the fork base", () => {
             input.path,
           );
         }),
-        { numRuns: RUNS },
+        { numRuns: RUNS, examples: MEDIA_TYPE_EXAMPLES as never },
       );
     },
     TIMEOUT_MS,
@@ -119,6 +158,7 @@ describe("document transformer parity with the fork base", () => {
         fc.property(headerArbitrary, contextInput, (value, input) => {
           fc.pre(!mergesDifferentInputEnums(value, input));
           fc.pre(!intersectsEnumWithLiterals(value, input));
+          fc.pre(!typesValuesByUnionVariants(value, input));
           fc.pre(!dedupesEnumsOfOneLocation(value, input));
           expectSameOutput(
             (options) => transformHeaderObject(value as never, options),
@@ -127,7 +167,7 @@ describe("document transformer parity with the fork base", () => {
             input.path,
           );
         }),
-        { numRuns: RUNS },
+        { numRuns: RUNS, examples: HEADER_EXAMPLES as never },
       );
     },
     TIMEOUT_MS,
@@ -140,6 +180,7 @@ describe("document transformer parity with the fork base", () => {
         fc.property(parameter, contextInput, (value, input) => {
           fc.pre(!mergesDifferentInputEnums(value, input));
           fc.pre(!intersectsEnumWithLiterals(value, input));
+          fc.pre(!typesValuesByUnionVariants(value, input));
           fc.pre(!dedupesEnumsOfOneLocation(value, input));
           expectSameOutput(
             (options) => transformParameterObject(value as never, options),
@@ -162,6 +203,7 @@ describe("document transformer parity with the fork base", () => {
         fc.property(parameters, contextInput, path, (value, input, templatePath) => {
           fc.pre(!mergesDifferentInputEnums(value, input));
           fc.pre(!intersectsEnumWithLiterals(value, input));
+          fc.pre(!typesValuesByUnionVariants(value, input));
           fc.pre(!dedupesEnumsOfOneLocation(value, input));
           expectSameOutput(
             parametersType(transformParametersArray, value),

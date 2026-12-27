@@ -11,6 +11,7 @@ import { documentMember } from "./document-member.js";
 import { pathItemType } from "./path-item.js";
 import {
   type CoverRejection,
+  checkedKeyOf,
   coveringTemplateKeys,
   type PathKey,
   type PathKeyPart,
@@ -162,8 +163,8 @@ export function pathsObjectType(
   paths: readonly PathMember[],
   lookup: DeclaredTypeLookup = NO_DECLARED_TYPES,
 ): IrType {
-  const keys = paths.map(({ key }) => key);
-  const covering = coveringTemplateKeys(keys, rejectionOf(paths, lookup));
+  const checked = paths.map(({ key }) => checkedKeyOf(key));
+  const covering = coveringTemplateKeys(checked, rejectionOf(paths, lookup));
   if (covering.size === 0) {
     return irObject(paths.map(({ member }) => member));
   }

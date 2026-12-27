@@ -26,4 +26,16 @@ describe("TextWriter", () => {
     expect(writer.text).toBe("first second");
     expect(writer.text).toBe("first second");
   });
+
+  it("text keeps every part and its order across many parts written", () => {
+    const writer = new TextWriter(DEFAULT_PRINT_OPTIONS);
+    const PART_COUNT = 20_000;
+    for (let at = 0; at < PART_COUNT; at += 1) {
+      writer.rawWrite(`${at},`);
+    }
+
+    const text = writer.text;
+
+    expect(text).toBe(Array.from({ length: PART_COUNT }, (_, at) => `${at},`).join(""));
+  });
 });

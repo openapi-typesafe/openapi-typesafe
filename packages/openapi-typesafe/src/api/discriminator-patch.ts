@@ -1,5 +1,6 @@
 import type { Logger } from "../application/ports/logger.js";
 import { appendAll } from "../domain/append-all.js";
+import { canonicalRef } from "../domain/openapi/json-pointer.js";
 import { FIX, type OutputFix } from "../domain/output-fixes.js";
 import { WARNING_CODES, warningText } from "../domain/warnings.js";
 import type { DiscriminatorObject, OpenAPI3, SchemaObject } from "../types.js";
@@ -36,7 +37,12 @@ export interface ScanState extends DiscriminatorScanOptions {
   readonly objects: Record<string, DiscriminatorObject>;
   /** The schemas that define a discriminator themselves (pass 1), not by inheritance. */
   readonly owners: Set<string>;
+  /** The schemas a patch handled, in the order they were handled (`DiscriminatorScan`). */
   readonly refsHandled: string[];
+  /** The same schemas as a set: the scan asks for each mapped schema whether it is handled. */
+  readonly handledRefs: Set<string>;
+  /** The keys of each `mapping` object by canonical target, built when the scan first reads it. */
+  readonly mappedValues: WeakMap<Readonly<Record<string, string>>, ReadonlyMap<string, string[]>>;
   /** With the fix: the enum added to each schema, by schema and property, so values merge. */
   readonly patchedEnums: Map<string, SchemaObject>;
   /** With the fix: schema-name values, applied after both passes where no mapping names one. */
@@ -45,8 +51,11 @@ export interface ScanState extends DiscriminatorScanOptions {
   readonly otherInferredPatches: EnumPatch[];
   /** With the fix: the other properties each schema got a value of (`inheritOtherOwners`). */
   readonly otherProperties: Record<string, string[]>;
-  /** With `discriminator-values`: the enum keys that a schema declares itself. */
-  readonly declaredKeys: Set<string>;
+  /**
+   * With `discriminator-values`: a patch of each enum key whose values the schema declares
+   * itself; a later owner's other values compose with them (`patchDiscriminatorEnum`).
+   */
+  readonly declaredPatches: Map<string, EnumPatch>;
   /** With `discriminator-values`: the owner's enum of each added enum, by that enum. */
   readonly enumParents: Map<object, EnumParent>;
   /** The property schema the document declared where an added enum replaced it, by that enum. */
@@ -65,12 +74,10 @@ function patchedSchema(state: ScanState, patch: EnumPatch): SchemaObject | undef
 
 /**
  * With `discriminator-values`: the properties the schema at `patch.ref` declares with exactly
- * these values already, so a patch would only repeat them (#2124); none without the fix.
+ * these values already, so a patch would only repeat them (#2124).
  */
 function declarationsOf(state: ScanState, patch: EnumPatch): readonly DeclaredValues[] {
-  return state.fixes.has(FIX.DISCRIMINATOR_VALUES)
-    ? declaredValues(patchedSchema(state, patch), patch)
-    : [];
+  return declaredValues(patchedSchema(state, patch), patch);
 }
 
 /**
@@ -87,7 +94,7 @@ function useDeclarations(
     requireDeclared(declared, patch.discriminator.propertyName);
     recordEnumParent(state, patch, declared.property, true);
   }
-  state.declaredKeys.add(enumKey(patch));
+  state.declaredPatches.set(enumKey(patch), patch);
 }
 
 /**
@@ -147,16 +154,26 @@ function mergeIntoPatchedEnum(state: ScanState, key: string, values: readonly st
 }
 
 /**
+ * The patch that adds an enum for the key of `patch`: `patch` itself, or, where an earlier owner's
+ * values are declared by the schema (`declaredPatches`), that owner's patch with the values of
+ * both, so the values every owner maps to the schema compose whatever the owners' order.
+ */
+function composedPatch(state: ScanState, key: string, patch: EnumPatch): EnumPatch {
+  const declared = state.declaredPatches.get(key);
+  if (declared === undefined) {
+    return patch;
+  }
+  const added = patch.values.filter((value) => !declared.values.includes(value));
+  return { ...declared, values: [...declared.values, ...added] };
+}
+
+/**
  * Add or replace the discriminator enum in the schema at `patch.ref`. Returns false, with a
  * warning, when that schema is neither an `allOf` nor an object schema. Without the fix every
- * patch adds a property, so two discriminators with different values intersect to `never`.
+ * patch adds a property, so two discriminators with different values intersect to `never`. With
+ * it the values of one property merge into one enum, also with values the schema declares.
  */
 export function patchDiscriminatorEnum(state: ScanState, patch: EnumPatch): boolean {
-  const declarations = declarationsOf(state, patch);
-  if (declarations.length > 0) {
-    useDeclarations(state, patch, declarations);
-    return true;
-  }
   if (!mergesValues(state)) {
     return addDiscriminatorEnum(state, patch) !== null;
   }
@@ -164,17 +181,60 @@ export function patchDiscriminatorEnum(state: ScanState, patch: EnumPatch): bool
   if (mergeIntoPatchedEnum(state, key, patch.values)) {
     return true;
   }
-  const added = addDiscriminatorEnum(state, patch);
+  const declarations = declarationsOf(state, patch);
+  if (declarations.length > 0) {
+    useDeclarations(state, patch, declarations);
+    return true;
+  }
+  const added = addDiscriminatorEnum(state, composedPatch(state, key, patch));
   if (added !== null) {
     state.patchedEnums.set(key, added);
   }
   return added !== null;
 }
 
+/** Record a reference as handled, once, in the order references are first handled. */
 export function markHandled(state: ScanState, ref: string): void {
-  if (!state.refsHandled.includes(ref)) {
+  if (!state.handledRefs.has(ref)) {
+    state.handledRefs.add(ref);
     state.refsHandled.push(ref);
   }
+}
+
+function mappedValuesOf(mapping: Readonly<Record<string, string>>): Map<string, string[]> {
+  const valuesByTarget = new Map<string, string[]>();
+  for (const [value, target] of Object.entries(mapping)) {
+    const ref = canonicalRef(target);
+    const values = valuesByTarget.get(ref);
+    if (values === undefined) {
+      valuesByTarget.set(ref, [value]);
+    } else {
+      values.push(value);
+    }
+  }
+  return valuesByTarget;
+}
+
+/**
+ * The mapping keys of `discriminator` that point at the schema at `ref`, in mapping order. The
+ * scan asks this for every `allOf` child of an owner, so each mapping is indexed once: the scan
+ * patches schemas, never a `mapping`, so the index stays valid for the whole scan.
+ */
+export function valuesMappedTo(
+  state: ScanState,
+  discriminator: DiscriminatorObject,
+  ref: string,
+): string[] {
+  const { mapping } = discriminator;
+  if (mapping === undefined) {
+    return [];
+  }
+  let valuesByTarget = state.mappedValues.get(mapping);
+  if (valuesByTarget === undefined) {
+    valuesByTarget = mappedValuesOf(mapping);
+    state.mappedValues.set(mapping, valuesByTarget);
+  }
+  return [...(valuesByTarget.get(ref) ?? [])];
 }
 
 function warnInvalidMapping(patch: EnumPatch, logger: Logger): void {

@@ -4,7 +4,11 @@ import { describe, expect, it } from "vitest";
 import type { IrType } from "../../src/domain/ir/nodes.js";
 import transformSchemaObject from "../../src/transform/schema-object.js";
 import type { TransformNodeOptions } from "../../src/types.js";
-import { dedupesEnumsOfOneLocation, intersectsEnumWithLiterals } from "./enum-intersections.js";
+import {
+  dedupesEnumsOfOneLocation,
+  intersectsEnumWithLiterals,
+  typesValuesByUnionVariants,
+} from "./enum-intersections.js";
 import originalTransformSchemaObject from "./original/schema-object.js";
 import {
   type ContextInput,
@@ -16,6 +20,7 @@ import {
   hasRepeatedParametersIndex,
   hasUnquotedExtractProbe,
   mergesDifferentInputEnums,
+  pinnedInput,
   RUNS,
   runLegacy,
   schemaArbitrary,
@@ -41,6 +46,16 @@ function run(transform: Transform, schema: unknown, input: ContextInput): string
   return runLegacy(build, input, input.path);
 }
 
+/**
+ * Counterexamples of earlier runs, checked first on every run. Seed 1355051465: an `--enum` value
+ * list next to a `oneOf` variant that lists it too (`typesValuesByUnionVariants`). Every failed
+ * seed is pinned (CONTRIBUTING.md).
+ */
+const LINES = "Line one\nline two";
+const SCHEMA_EXAMPLES: [unknown, ContextInput][] = [
+  [{ allOf: [{ enum: [LINES] }], oneOf: [{ enum: [LINES] }] }, pinnedInput({ enum: true })],
+];
+
 describe("schema transformer parity with the fork base", () => {
   it(
     "transformSchemaObject matches the original for random schemas and options",
@@ -49,6 +64,7 @@ describe("schema transformer parity with the fork base", () => {
         fc.property(schemaArbitrary(), contextInput, (schema, input) => {
           fc.pre(!mergesDifferentInputEnums(schema, input));
           fc.pre(!intersectsEnumWithLiterals(schema, input));
+          fc.pre(!typesValuesByUnionVariants(schema, input));
           fc.pre(!dedupesEnumsOfOneLocation(schema, input));
           const expected = run(originalTransformSchemaObject, schema, input);
           fc.pre(!hasDuplicateEnumMembers(expected) && !hasRedeclaredConstArrays(expected));
@@ -58,7 +74,7 @@ describe("schema transformer parity with the fork base", () => {
           fc.pre(!hasUnquotedExtractProbe(expected));
           expect(run(transformSchemaObject, schema, input)).toBe(expected);
         }),
-        { numRuns: RUNS },
+        { numRuns: RUNS, examples: SCHEMA_EXAMPLES as never },
       );
     },
     TIMEOUT_MS,

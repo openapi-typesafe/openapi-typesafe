@@ -147,9 +147,15 @@ function pathsIndexUrl(node: Readonly<Record<string, unknown>>): string | undefi
   return isPathsIndex ? (index.value as string) : undefined;
 }
 
+/**
+ * The node with each `paths["<url>"]` of an unmatched template indexed by it. A node with no such
+ * index below it is returned as it is, not copied: nearly all of the IR indexes no templated path,
+ * and copying it all took seconds and memory on large documents. The IR is never changed in
+ * place, so the output may share the nodes it did not rewrite.
+ */
 function rewrittenNode(value: unknown, keys: ReadonlyMap<string, string>): unknown {
   if (Array.isArray(value)) {
-    return value.map((item) => rewrittenNode(item, keys));
+    return rewrittenItems(value, keys);
   }
   if (!isNode(value)) {
     return value;
@@ -158,13 +164,49 @@ function rewrittenNode(value: unknown, keys: ReadonlyMap<string, string>): unkno
   if (template !== undefined) {
     return { ...value, index: irRaw(template) };
   }
-  // `origin` holds the compiler node a raw type was printed from; it is not IR.
-  return Object.fromEntries(
-    Object.entries(value).map(([key, child]) => [
-      key,
-      key === "origin" ? child : rewrittenNode(child, keys),
-    ]),
-  );
+  return rewrittenChildren(value, keys);
+}
+
+function rewrittenItems(
+  items: readonly unknown[],
+  keys: ReadonlyMap<string, string>,
+): readonly unknown[] {
+  let copy: unknown[] | null = null;
+  for (let at = 0; at < items.length; at += 1) {
+    const item = items[at];
+    const rewritten = isNode(item) ? rewrittenNode(item, keys) : item;
+    if (rewritten !== item) {
+      copy ??= [...items];
+      copy[at] = rewritten;
+    }
+  }
+  return copy ?? items;
+}
+
+function rewrittenChildren(
+  node: Readonly<Record<string, unknown>>,
+  keys: ReadonlyMap<string, string>,
+): Readonly<Record<string, unknown>> {
+  let copy: Record<string, unknown> | null = null;
+  // `for...in` lists the keys without a new array per node. It also lists enumerable keys that
+  // the host process added to `Object.prototype`, which are no part of the IR.
+  for (const key in node) {
+    if (!Object.hasOwn(node, key)) {
+      continue;
+    }
+    const child = node[key];
+    // `origin` holds the compiler node a raw type was printed from; it is not IR. A text or a
+    // number holds no index, so it is not visited.
+    if (key === "origin" || !isNode(child)) {
+      continue;
+    }
+    const rewritten = rewrittenNode(child, keys);
+    if (rewritten !== child) {
+      copy ??= { ...node };
+      copy[key] = rewritten;
+    }
+  }
+  return copy ?? node;
 }
 
 /** The declarations with each `paths["<url>"]` of an unmatched template indexed by it. */
@@ -172,5 +214,5 @@ export function withTemplatePathRefs<T extends IrDeclaration>(
   declarations: readonly T[],
   keys: ReadonlyMap<string, string>,
 ): T[] {
-  return keys.size === 0 ? [...declarations] : (rewrittenNode(declarations, keys) as T[]);
+  return keys.size === 0 ? [...declarations] : [...(rewrittenNode(declarations, keys) as T[])];
 }

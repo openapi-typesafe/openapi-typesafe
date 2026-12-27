@@ -1,17 +1,12 @@
-import {
-  irObject,
-  irProperty,
-  irReference,
-  irStringIndexSignature,
-} from "../../../domain/ir/constructors.js";
-import type { IrMember, IrPropertySignature, IrType } from "../../../domain/ir/nodes.js";
+import { irObject, irProperty, irStringIndexSignature } from "../../../domain/ir/constructors.js";
+import type { IrMember, IrType } from "../../../domain/ir/nodes.js";
 import { toPropertyName } from "../../../domain/ir/property-name.js";
+import { isSameIrType } from "../../../domain/ir/same-type.js";
 import { appendPointer } from "../../../domain/openapi/json-pointer.js";
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { documentEntries } from "../document-entries.js";
 import { schemaRefType } from "../ref-pointer/pointer-type.js";
 import { isWidenedRecordValue } from "../ref-pointer/property-shape.js";
-import { schemaCommentOptionsOf, withSchemaComment } from "../schema-comment.js";
 import { UNKNOWN_TYPE } from "../shared-types.js";
 import { intersectionOf, unionOf } from "../type-combinators.js";
 import { type AccessFlags, propertyAccessFlags } from "./access-flags.js";
@@ -19,40 +14,16 @@ import { withPropertyTypes } from "./index-signature-type.js";
 import { discriminatorMember, inheritedDiscriminator } from "./inherited-discriminator.js";
 import { isInputLocation } from "./input-location.js";
 import { InvalidPropertyError } from "./invalid-property-error.js";
+import { finishProperty, withReadWriteMarker } from "./property-finish.js";
 import { refWithSiblingsAsAllOf } from "./ref-siblings.js";
-import type { SchemaOptions } from "./schema-context.js";
+import { requiredKeysOf } from "./required-keys.js";
 import {
   propertyCall,
   type SchemaRequest,
   sharedStepCall,
   type ValueAccess,
 } from "./schema-rule.js";
-
-/** `--read-write-markers`: `$Read<T>` / `$Write<T>`, unless the property is both or neither. */
-function withReadWriteMarker(type: IrType, flags: AccessFlags, options: SchemaOptions): IrType {
-  if (!options.readWriteMarkers || flags.isReadOnly === flags.isWriteOnly) {
-    return type;
-  }
-  return irReference(flags.isReadOnly ? "$Read" : "$Write", [type]);
-}
-
-/** Apply `transformProperty`, then the schema's JSDoc. */
-function finishProperty(
-  property: IrPropertySignature,
-  schema: Schema,
-  path: string,
-  request: SchemaRequest,
-): IrPropertySignature {
-  const location = { ...request.location, path };
-  const transformed =
-    request.context.callbacks.transformProperty(property, schema, location) ?? property;
-  // The original adds the schema's comment after any comment the callback set.
-  return withSchemaComment(
-    transformed,
-    schema,
-    schemaCommentOptionsOf(request.context.options.fixes),
-  );
-}
+import { isExcludedProperty } from "./value-schemas.js";
 
 /** What the property loop reads from a property schema, in the original order. */
 interface PropertyFacts {
@@ -71,10 +42,17 @@ function propertyFacts(value: Schema, request: SchemaRequest): PropertyFacts {
   return { ref, flags, hasDefault: "default" in value && value.default !== undefined };
 }
 
+/**
+ * The keys an object's `required` lists, read once per object: a lookup per property in the list
+ * itself would take the square of an object of many required properties. Undefined without a
+ * `required`, which `--properties-required-by-default` reads as every property.
+ */
+type RequiredKeys = ReadonlySet<string> | undefined;
+
 function isOptionalProperty(
   key: string,
   facts: PropertyFacts,
-  schema: SchemaObject,
+  required: RequiredKeys,
   request: SchemaRequest,
 ): boolean {
   const { options } = request.context;
@@ -83,18 +61,10 @@ function isOptionalProperty(
     options.defaultNonNullable &&
     !isInputLocation(request.location.path, options.fixes);
   const isRequired =
-    schema.required?.includes(key) ||
-    (schema.required === undefined && options.propertiesRequiredByDefault) ||
+    required?.has(key) ||
+    (required === undefined && options.propertiesRequiredByDefault) ||
     isDefaultRequired;
   return !isRequired;
-}
-
-function isExcluded(value: Schema, facts: PropertyFacts, request: SchemaRequest): boolean {
-  if (!request.context.options.excludeDeprecated) {
-    return false;
-  }
-  const resolved = facts.ref ? request.context.refs.resolve(facts.ref) : value;
-  return Boolean((resolved as SchemaObject | undefined)?.deprecated);
 }
 
 /** A type, and whether a callback forced the property optional (null: no override). */
@@ -121,6 +91,9 @@ function propertyType(
     ? schemaRefType(ref, request)
     : request.transformNested(value, { ...request.location, path }, propertyCall(request, key));
   const custom = request.context.callbacks.transform(value, request.location);
+  if (custom !== null && !isSameIrType(custom.type, type)) {
+    request.context.replacedTypes?.record();
+  }
   return custom === null
     ? { type, isOptional: null }
     : { type: custom.type, isOptional: custom.isOptional || null };
@@ -129,18 +102,18 @@ function propertyType(
 function propertyMember(
   key: string,
   value: Schema,
-  schema: SchemaObject,
+  required: RequiredKeys,
   request: SchemaRequest,
 ): IrMember | null {
   if ((typeof value !== "object" && typeof value !== "boolean") || Array.isArray(value)) {
     throw new InvalidPropertyError(request.location.path, key, value);
   }
   const facts = propertyFacts(value, request);
-  if (isExcluded(value, facts, request)) {
+  if (isExcludedProperty(value, request.context)) {
     return null;
   }
   const { options } = request.context;
-  const isOptional = isOptionalProperty(key, facts, schema, request);
+  const isOptional = isOptionalProperty(key, facts, required, request);
   const result = propertyType(key, value, facts, request);
   const property = irProperty(
     toPropertyName(key),
@@ -155,8 +128,10 @@ function propertyMember(
 
 function propertyMembers(schema: SchemaObject, request: SchemaRequest): IrMember[] {
   const members: IrMember[] = [];
+  const keys = requiredKeysOf(schema);
+  const required = keys === undefined ? undefined : new Set(keys);
   for (const [key, value] of documentEntries(schema.properties ?? {}, request.context.options)) {
-    const member = propertyMember(key, value, schema, request);
+    const member = propertyMember(key, value, required, request);
     if (member !== null) {
       members.push(member);
     }
@@ -252,9 +227,7 @@ export function isKeptProperty(schema: SchemaObject, key: string, request: Schem
   if (!Object.hasOwn(properties, key)) {
     return false;
   }
-  const value = properties[key] as Schema;
-  const isExcludable = request.context.options.excludeDeprecated && typeof value === "object";
-  return !isExcludable || !isExcluded(value, propertyFacts(value, request), request);
+  return !isExcludedProperty(properties[key], request.context);
 }
 
 /**
@@ -275,8 +248,8 @@ function discriminatorAndPropertyMembers(schema: SchemaObject, request: SchemaRe
   // Without `required`, `--properties-required-by-default` requires every property already; a
   // list of one would make the others optional.
   const isAllRequired =
-    schema.required === undefined && request.context.options.propertiesRequiredByDefault;
-  const required = isAllRequired ? undefined : [...(schema.required ?? []), name];
+    requiredKeysOf(schema) === undefined && request.context.options.propertiesRequiredByDefault;
+  const required = isAllRequired ? undefined : [...(requiredKeysOf(schema) ?? []), name];
   return propertyMembers({ ...schema, required } as SchemaObject, request);
 }
 

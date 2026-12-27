@@ -70,6 +70,15 @@ Every pull request must meet the Definition of Done in [ENGINEERING_PLAN.md](./d
 - `examples/` holds generated output for real APIs. It is type-checked in CI (`pnpm run test:examples`).
   Regenerate it only when a change is meant to alter the output: `pnpm run update:examples` (downloads remote
   schemas). Review the diff line by line.
+- `test/growth/` guards the generator's speed: each test generates a document at three sizes (N, 2N, 4N)
+  through `openapiTS` (or a public per-object transformer, for state only it reaches) and counts the blocks of the sources each run executes
+  (`test/support/executed-blocks.ts`, ADR-021 rule 4), which no machine load changes. Work inside a native
+  built-in is not counted; a proxy counts those reads where a test needs them (`test/growth/counting-reads.ts`).
+  To compare real CPU time and memory with the fork base, run the benchmark in
+  [`scripts/bench/`](./scripts/bench/README.md) on your machine.
+- Print parity tests (`test/print-parity/`) compare the output with the fork base on random documents.
+  Every parity seed that ever failed, in CI or in a hunt, is pinned in the test's `EXAMPLES` with a
+  one-line cause, so each later run checks it first.
 
 ### `openapi-typesafe-fetch` (client)
 

@@ -1,5 +1,6 @@
 import { unionAt, unionMaps, unionReaches } from "../../../domain/openapi/discriminated-union.js";
 import type { SchemaObject } from "../../../domain/openapi/schema-object.js";
+import { requiredKeysOf } from "./required-keys.js";
 import type { SchemaRequest } from "./schema-rule.js";
 
 /**
@@ -47,7 +48,7 @@ export function unionOwnKeywords(
   required: readonly string[],
 ): SchemaObject {
   const { oneOf: _oneOf, anyOf: _anyOf, ...own } = union;
-  const ownRequired = (union.required ?? []).filter((key) => key !== propertyName);
+  const ownRequired = (requiredKeysOf(union) ?? []).filter((key) => key !== propertyName);
   return {
     ...own,
     ...(union.properties === undefined

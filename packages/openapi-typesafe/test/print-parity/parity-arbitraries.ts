@@ -32,10 +32,15 @@ const MS_PER_RUN_BUDGET = 50;
 const MIN_TIMEOUT_MS = 5_000;
 export const TIMEOUT_MS = Math.max(MIN_TIMEOUT_MS, RUNS * MS_PER_RUN_BUDGET);
 export const KEYS = ["a", "b", "c-d", "1", "$x", "é"] as const;
+/**
+ * The `$ref` targets of generated schemas. `E` lists values the generated enums list too, so an
+ * `allOf` item or a union variant can be a `$ref` to an enum that meets the place's values.
+ */
 export const REFS = [
   "#/components/schemas/A",
   "#/components/schemas/B",
   "#/components/schemas/C",
+  "#/components/schemas/E",
 ] as const;
 export const PATHS = [
   "#/components/schemas/Root",
@@ -52,6 +57,7 @@ export const DOCUMENTS: Readonly<Record<string, unknown>> = {
     deprecated: true,
   },
   "#/components/schemas/C": { type: "string" },
+  "#/components/schemas/E": { type: "string", enum: ["x", "ünïcode"] },
   "#/components/parameters/Id": {
     name: "id",
     in: "path",
@@ -342,6 +348,22 @@ export const contextInput = fc.record({
 });
 
 export type ContextInput = typeof contextInput extends fc.Arbitrary<infer T> ? T : never;
+
+/**
+ * The input of a pinned counterexample (`examples`): the given options on, every other one off,
+ * no callbacks, at the root schema, as fast-check shrinks a failure.
+ */
+export function pinnedInput(flags: Partial<ContextInput["flags"]>): ContextInput {
+  const none = Object.fromEntries(OPTION_KEYS.map((name) => [name, false]));
+  return {
+    flags: { ...none, ...flags } as ContextInput["flags"],
+    callbacks: 0,
+    path: "#/components/schemas/Root",
+    isFromAdditionalProperties: false,
+    hasDiscriminator: false,
+    handledRefs: [],
+  };
+}
 
 export function createContext(input: ContextInput): GlobalContext {
   const callbacks = CALLBACK_SETS[input.callbacks] ?? {};

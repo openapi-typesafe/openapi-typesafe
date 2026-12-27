@@ -1,5 +1,8 @@
 import * as changeCase from "change-case";
 import { RunFooter } from "../application/transform/footer/document-footer.js";
+import { BaseEnumChoices } from "../application/transform/schema/base-enum-choices.js";
+import { createBaseReadings } from "../application/transform/schema/base-parts.js";
+import { TypeReplacements } from "../application/transform/schema/replaced-types.js";
 import type {
   DiscriminatorEnumParent,
   SchemaLocation,
@@ -92,6 +95,9 @@ export function createTransformContext(ctx: RunContext): TransformContext {
     callbacks: schemaCallbacks(ctx),
     ...(ctx.refPointerChecks === undefined ? {} : { pointerChecks: ctx.refPointerChecks }),
     enumInheritance: enumInheritanceReport(ctx),
+    baseReadings: createBaseReadings(),
+    replacedTypes: new TypeReplacements(),
+    baseEnumChoices: new BaseEnumChoices(),
     diagnostics: diagnostics(ctx),
     casing: CASING,
   };

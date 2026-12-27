@@ -88,17 +88,44 @@ export function walkDocument(
   cb: (value: Record<string, unknown>, path: (string | number)[]) => void,
   path: (string | number)[] = [],
 ): void {
+  walkDocumentObjects(obj, (value, pathOf) => cb(value, [...path, ...pathOf()]));
+}
+
+/** A key on the way from the root to a node; the path is built only where it is asked for. */
+interface PathLink {
+  readonly key: string | number;
+  readonly parent: PathLink | null;
+}
+
+function pathOf(link: PathLink | null): (string | number)[] {
+  const path: (string | number)[] = [];
+  for (let at = link; at !== null; at = at.parent) {
+    path.push(at.key);
+  }
+  return path.reverse();
+}
+
+/**
+ * {@link walkDocument} for the generator's own passes, which need the path of few nodes: `cb`
+ * gets a function that builds it. A path array for every node cost a tenth of a second on large
+ * documents. The walk recurses as before, so a document too deep for it fails the same way.
+ */
+export function walkDocumentObjects(
+  obj: unknown,
+  cb: (value: Record<string, unknown>, path: () => (string | number)[]) => void,
+  link: PathLink | null = null,
+): void {
   if (!obj || typeof obj !== "object") {
     return;
   }
   if (Array.isArray(obj)) {
     for (let i = 0; i < obj.length; i++) {
-      walkDocument(obj[i], cb, path.concat(i));
+      walkDocumentObjects(obj[i], cb, { key: i, parent: link });
     }
     return;
   }
-  cb(obj as Record<string, unknown>, path);
+  cb(obj as Record<string, unknown>, () => pathOf(link));
   for (const k of Object.keys(obj)) {
-    walkDocument((obj as Record<string, unknown>)[k], cb, path.concat(k));
+    walkDocumentObjects((obj as Record<string, unknown>)[k], cb, { key: k, parent: link });
   }
 }

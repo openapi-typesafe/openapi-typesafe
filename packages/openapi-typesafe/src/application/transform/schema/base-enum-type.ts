@@ -1,17 +1,15 @@
 import { irReference } from "../../../domain/ir/constructors.js";
-import type { IrType } from "../../../domain/ir/nodes.js";
+import type { IrReferenceType, IrType } from "../../../domain/ir/nodes.js";
 import { literalType } from "../literal-type.js";
 import { unionOf } from "../type-combinators.js";
-import {
-  type Alternative,
-  alternativesOf,
-  declarationOf,
-  type ListedAlternative,
-  type ValueForm,
-  valueTypeOf,
-} from "./base-alternatives.js";
-import type { BaseSchema } from "./base-schemas.js";
+import { declarationOf } from "./base-alternatives.js";
+import { type Decision, decisionsOf, targetsOf } from "./base-decisions.js";
+import type { BaseSchema, ListedAlternative, ValueForm } from "./base-types.js";
+import { distinctTypes, typedGroups } from "./base-value-groups.js";
+import { MISSING } from "./base-value-targets.js";
+import { ownerMembersType } from "./owner-enum.js";
 import type { SchemaRequest } from "./schema-rule.js";
+import { noteVariantTyped } from "./variant-twins.js";
 
 /**
  * The values of an enum or `const` at a place where an `allOf` intersects it with other schemas
@@ -21,150 +19,35 @@ import type { SchemaRequest } from "./schema-rule.js";
  * a base's enum (`PetMode.a`), or as a literal where a base lists it as one.
  */
 
-/** How one value is typed: as the schema types it, as a base lists it, or as no value. */
-type ValueTarget =
-  | { readonly kind: "own" }
-  | { readonly kind: "listed"; readonly alternative: ListedAlternative }
-  | { readonly kind: "missing" };
-
-const OWN: ValueTarget = { kind: "own" };
-const MISSING: ValueTarget = { kind: "missing" };
-
-function lists(alternative: ListedAlternative, value: unknown): boolean {
-  const key = JSON.stringify(value);
-  return alternative.values.some((listed) => JSON.stringify(listed) === key);
-}
-
-function listing(alternatives: readonly Alternative[], value: unknown, form: ValueForm) {
-  return alternatives.find(
-    (alternative): alternative is ListedAlternative =>
-      alternative.kind === "listed" && alternative.form === form && lists(alternative, value),
-  );
-}
-
-/** Whether an alternative admits the value whatever its form: a type, or other strings. */
-function admitsAnyForm(alternative: Alternative, value: unknown, form: ValueForm): boolean {
-  if (alternative.kind === "any") {
-    return alternative.types === null || alternative.types.has(valueTypeOf(value));
-  }
-  // An open enum admits a string literal; its members are its enum's, as before.
-  return form === "literal" && alternative.isOpen && typeof value === "string";
-}
-
-function hasEnum(alternatives: readonly Alternative[]): boolean {
-  return alternatives.some(
-    (alternative) => alternative.kind === "listed" && alternative.form === "enum",
-  );
-}
-
-/**
- * The target of a value at a base: its own form where the base admits it so, else the form the
- * base lists it in (an enum's members first), else no value (`missing`). Literals intersect as
- * they should, so a literal is no value of a base only where that base has an enum.
- */
-function targetAtBase(
-  value: unknown,
-  alternatives: readonly Alternative[],
-  form: ValueForm,
-): ValueTarget {
-  const isAdmitted =
-    alternatives.some((alternative) => admitsAnyForm(alternative, value, form)) ||
-    (form === "literal" && listing(alternatives, value, "literal") !== undefined);
-  if (isAdmitted) {
-    return OWN;
-  }
-  const listed = listing(alternatives, value, "enum") ?? listing(alternatives, value, "literal");
-  if (listed !== undefined) {
-    return { kind: "listed", alternative: listed };
-  }
-  return form === "literal" && !hasEnum(alternatives) ? OWN : MISSING;
-}
-
-/**
- * The target of a value at an inline schema intersected with it: a value that schema admits only
- * as a member of its enum is typed by that member. A value it does not list keeps its form; the
- * intersection leaves it out, as two enums of one place do, and nothing warns: the document
- * narrows the place itself.
- */
-function targetAtSibling(value: unknown, alternatives: readonly Alternative[]): ValueTarget {
-  const target = targetAtBase(value, alternatives, "literal");
-  return target === MISSING ? OWN : target;
-}
-
-/** The targets of the values at one base; null where every value keeps its form there. */
-interface Decision {
-  readonly base: BaseSchema;
-  readonly targets: readonly ValueTarget[];
-}
-
-function decisionAt(
-  base: BaseSchema,
-  values: readonly unknown[],
-  form: ValueForm,
-  request: SchemaRequest,
-) {
-  const alternatives = alternativesOf(base, request);
-  if (alternatives === null) {
-    return null;
-  }
-  const targets = values.map((value) =>
-    base.pointer === null
-      ? targetAtSibling(value, alternatives)
-      : targetAtBase(value, alternatives, form),
-  );
-  return targets.every((target) => target === OWN) ? null : { base, targets };
-}
-
-/**
- * Whether the values can take the form an inline schema next to them lists them in: a literal
- * always (that schema's enum stays as it is), an enum member only of a later part of the `allOf`,
- * so of two enums each typed by the other's members, one keeps its own.
- */
-function isInlineTarget(base: BaseSchema, form: ValueForm): boolean {
-  return base.pointer === null && (form === "literal" || base.inline?.isLater === true);
-}
-
-/**
- * The first base that types a value in another form. Bases typed at their own location come
- * first: the place cannot change their type. Then the inline schemas next to the place's own.
- */
-function decisionOf(values: readonly unknown[], form: ValueForm, request: SchemaRequest) {
-  const fixed = request.baseSchemas.filter((base) => base.pointer !== null);
-  const inline = request.baseSchemas.filter((base) => isInlineTarget(base, form));
-  for (const base of [...fixed, ...inline]) {
-    const decision = decisionAt(base, values, form, request);
-    if (decision !== null) {
-      return decision;
-    }
-  }
-  return null;
-}
-
-/** How the values of one group are typed: in their own form, or as a base lists them. */
-type GroupKey = ListedAlternative | typeof OWN;
-
-/**
- * The values a decision types, grouped by how they are typed, in the order of their first value:
- * a union lists the values as the document does. Missing values are in no group.
- */
-function typedGroups(values: readonly unknown[], decision: Decision) {
-  const groups = new Map<GroupKey, unknown[]>();
-  decision.targets.forEach((target, index) => {
-    if (target.kind === "missing") {
-      return;
-    }
-    const key = target.kind === "listed" ? target.alternative : target;
-    groups.set(key, [...(groups.get(key) ?? []), values[index]]);
-  });
-  return groups;
-}
-
+/** The values of one group as a base lists them. */
 function listedType(alternative: ListedAlternative, values: unknown[], request: SchemaRequest) {
   if (alternative.form === "literal") {
     return values.map(literalType);
   }
+  if (alternative.owner !== undefined) {
+    return [ownerMembersType(alternative.owner, values)];
+  }
   const name = request.context.footer.addEnum(declarationOf(alternative.base, request));
-  return [{ ...irReference(name), enumValues: values as (string | number)[] }];
+  const reference = { ...irReference(name), enumValues: values as (string | number)[] };
+  const noted = alternative.base.variant === null ? reference : noteVariantTyped(reference);
+  return [withBaseEnumChoice(noted, values, alternative.base, request)];
+}
+
+/**
+ * The reference, noted as a choice with its values as literals (`BaseEnumChoices`): a callback
+ * may print a base in the document without its enum. An inline base is printed at the place.
+ */
+function withBaseEnumChoice(
+  reference: IrReferenceType,
+  values: readonly unknown[],
+  base: BaseSchema,
+  request: SchemaRequest,
+): IrReferenceType {
+  const choices = request.context.baseEnumChoices;
+  if (base.pointer === null || choices === undefined) {
+    return reference;
+  }
+  return choices.record(reference, unionOf(values.map(literalType)));
 }
 
 /** Values that no alternative of the base admits: no value of the place can be one of them. */
@@ -174,8 +57,9 @@ function reportMissing(
   request: SchemaRequest,
   hasCommonValues: boolean,
 ): void {
-  const missing = values.filter((_, index) => decision.targets[index] === MISSING);
-  // An inline schema leaves no value missing (`targetAtSibling`): only a base has a pointer.
+  // Each value once: a nullable enum that lists `null` has it twice (`literalEnumType`).
+  const missing = [...new Set(values.filter((_, index) => decision.targets[index] === MISSING))];
+  // Only a base typed at its own location decides as `fixed`, so the base has a pointer.
   if (missing.length === 0 || decision.base.pointer === null) {
     return;
   }
@@ -183,7 +67,7 @@ function reportMissing(
   const found = {
     path,
     base: decision.base.pointer,
-    values: missing as (string | number)[],
+    values: missing as (string | number | null)[],
     hasCommonValues,
   };
   request.context.enumInheritance?.reportNotInherited(found);
@@ -193,23 +77,46 @@ function reportMissing(
 export type OwnValuesType = (values: readonly unknown[]) => readonly IrType[];
 
 /**
- * The type of `values`, typed by `ownType` in `form`, at a place where an `allOf` intersects
- * them with other schemas. Null where every value keeps its form, or no value can be one of
- * the bases' (the type stays `never`, as the document says).
+ * The values at a place where an `allOf` intersects them with other schemas: the type of those
+ * other than `null` (null where none is left), and whether `null` is kept. The caller adds
+ * `null` where it always does, so the printed type keeps its shape (`(A | B) | null`).
+ */
+export interface BaseValues {
+  readonly type: IrType | null;
+  readonly isNullKept: boolean;
+}
+
+/**
+ * The values typed by `ownType` in `form`, or in the forms the bases admit them in (`null` is a
+ * value too, and stays a literal). Null where every value keeps its form, or no value can be one
+ * of the bases' (the type stays `never`, as the document says).
  */
 export function baseValuesType(
   values: readonly unknown[],
   form: ValueForm,
   ownType: OwnValuesType,
   request: SchemaRequest,
-): IrType | null {
-  const decision = request.baseSchemas.length === 0 ? null : decisionOf(values, form, request);
-  if (decision === null) {
+): BaseValues | null {
+  const hasBases = request.baseSchemas.items.length > 0;
+  const decisions = hasBases ? decisionsOf(values, form, request) : null;
+  if (decisions === null) {
     return null;
   }
-  const types = [...typedGroups(values, decision)].flatMap(([key, grouped]) =>
-    key.kind === "own" ? ownType(grouped) : listedType(key, grouped, request),
+  const nullIndex = values.indexOf(null);
+  // `null` stays in the type even where no base admits it, as before: TypeScript intersects it
+  // away, and the warning names it (ADR-021).
+  const isNullKept = nullIndex !== -1;
+  const isNullCommon = isNullKept && !targetsOf(decisions, nullIndex).includes(MISSING);
+  const grouped = typedGroups(values, (index) => targetsOf(decisions, index)).flatMap(
+    ({ target, values: typed }) =>
+      target.kind === "own" ? ownType(typed) : listedType(target, typed, request),
   );
-  reportMissing(decision, values, request, types.length > 0);
-  return types.length === 0 ? null : unionOf(types);
+  const types = distinctTypes(grouped);
+  if (decisions.fixed !== undefined) {
+    reportMissing(decisions.fixed, values, request, types.length > 0 || isNullCommon);
+  }
+  if (types.length === 0 && !isNullCommon) {
+    return null;
+  }
+  return { type: types.length === 0 ? null : unionOf(types), isNullKept };
 }

@@ -1,6 +1,5 @@
 // The fork-base components-object transformer, kept as the reference for the parity tests
 // (ENGINEERING_PLAN Phase 5: no behavior changes). Not linted: it is upstream code as it was.
-import { performance } from "node:perf_hooks";
 import * as changeCase from "change-case";
 import ts from "typescript";
 import { addJSDocComment, NEVER, QUESTION_TOKEN, tsModifiers, tsPropertyIndex } from "./lib/ts.js";
@@ -60,7 +59,8 @@ export default function transformComponentsObject(componentsObject: ComponentsOb
   const type: ts.TypeElement[] = [];
   const rootTypeAliases: { [key: string]: ts.TypeAliasDeclaration } = {};
   for (const key of Object.keys(transformers) as ComponentTransforms[]) {
-    const componentT = performance.now();
+    // The fork base timed this step for its debug output; the oracle prints no timing, and the
+    // package's tests read no clock (no-wall-clock.test.ts).
 
     const items: ts.TypeElement[] = [];
     if (componentsObject[key]) {
@@ -137,7 +137,7 @@ export default function transformComponentsObject(componentsObject: ComponentsOb
       ),
     );
 
-    debug(`Transformed components → ${key}`, "ts", performance.now() - componentT);
+    debug(`Transformed components → ${key}`, "ts");
   }
 
   // Extract root types
