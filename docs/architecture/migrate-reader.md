@@ -12,6 +12,9 @@ and changes), [ADR-003](../../adr/003-dependency-policy.md) (dependencies),
 [ADR-034](../../adr/034-what-semver-covers-in-1x.md) (what 1.x promises; the tool's message
 texts and its `--log` format are not part of it).
 
+Related design: [migrate-call-graph.md](migrate-call-graph.md) (proposed: one call graph for
+"which places run this body, and with which words").
+
 ## Why the design changes
 
 The tool renames the old packages and the `openapi-typescript` command in shell scripts,
