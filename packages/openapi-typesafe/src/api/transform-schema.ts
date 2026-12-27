@@ -1,4 +1,5 @@
 import type { ts } from "../adapters/type-ast-bridge/typescript-types.js";
+import { baseEnumChoiceSettler } from "../application/transform/document/base-enum-choices.js";
 import { documentBody, documentClosing } from "../application/transform/document/document.js";
 import {
   NAMES_THE_OUTPUT_MAY_NEED,
@@ -28,6 +29,7 @@ import {
   type SharedEnumNames,
 } from "../application/transform/footer/shared-enum-names.js";
 import type { RawKeyTypes } from "../application/transform/footer/signature-index.js";
+import type { TransformContext } from "../application/transform/transform-context.js";
 import type { IrDeclaration, IrEnumDeclaration } from "../domain/ir/nodes.js";
 import type { DocumentObject } from "../domain/openapi/document-object.js";
 import { schemaDialectOf } from "../domain/openapi/schema-dialect.js";
@@ -117,6 +119,11 @@ function withFinalEnumNames(
     ...written,
     footer: withEnumDeclarationsMerged(written.footer, enumDeclarationOf),
   };
+  if (!names.enums.hasClaims()) {
+    // No enum to rename: reading every type of the output for the names it needs would only
+    // cost time (a quarter of a second on large documents).
+    return withWholeEnums(parts);
+  }
   const footer = parts.footer.filter(isIrDeclaration);
   const needed = namesTheOutputNeeds({ ...parts, footer });
   const renames = names.enums.finalNames(needed, enumGrouping(names.owners, sharing));
@@ -180,6 +187,27 @@ function withTemplateRefs(
   );
 }
 
+/**
+ * The document with the base enum choices settled (`baseEnumChoiceSettler`), before the
+ * enum references are narrowed: a choice that keeps its members is an enum request too.
+ */
+function settledChoices(parts: TransformedDocument, context: TransformContext) {
+  const { replacedTypes, baseEnumChoices } = context;
+  // Without a replacement every choice keeps its members, and narrowing drops the choice.
+  if (!replacedTypes?.hasReplacements() || baseEnumChoices === undefined) {
+    return parts;
+  }
+  const declarations = [...parts.body, ...parts.footer.filter(isIrDeclaration), ...parts.closing];
+  const settled = baseEnumChoiceSettler(declarations, baseEnumChoices);
+  return {
+    body: settled(parts.body),
+    footer: parts.footer.map((entry) =>
+      isIrDeclaration(entry) ? (settled([entry])[0] ?? entry) : entry,
+    ),
+    closing: settled(parts.closing),
+  };
+}
+
 /** One pass over the document: root types, the footer, then the closing declarations. */
 function transformPass(document: DocumentObject, ctx: RunContext): PointerPass {
   const names: RunFooterNames = {
@@ -200,11 +228,8 @@ function transformPass(document: DocumentObject, ctx: RunContext): PointerPass {
   const rawFooter = enumValuesChecked(rawBody, templated, ctx, keyTypes);
   // The closing declarations (an empty `operations`, the paths enum) index no path.
   const rawClosing = documentClosing(document, context, rawFooter.some(isOperations));
-  const parts = withFinalEnumNames(
-    { body: rawBody, footer: rawFooter, closing: rawClosing },
-    names,
-    sharedEnumNamesOf(ctx),
-  );
+  const raw = { body: rawBody, footer: rawFooter, closing: rawClosing };
+  const parts = withFinalEnumNames(settledChoices(raw, context), names, sharedEnumNamesOf(ctx));
   const footer = parts.footer.filter(isIrDeclaration);
   const renamed = { ...parts, body: renameTakenAliases(parts.body, footer, parts.closing) };
   return { parts: renamed, keyTypes, templates };

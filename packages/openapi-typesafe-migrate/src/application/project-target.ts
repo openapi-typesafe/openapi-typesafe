@@ -7,17 +7,35 @@ import {
   type ManifestDeclarations,
   namesUninstalledPackage,
 } from "../domain/declared-packages.js";
+import type { HeldValue } from "../domain/exported-values.js";
 import { importMapNames } from "../domain/import-map-migration.js";
 import { type MakefileMigrator, makefileMigrator } from "../domain/makefile-migration.js";
-import { namesOriginalPackage, WORKSPACES_FIELD } from "../domain/package-names.js";
+import type { ManualStep } from "../domain/migration-findings.js";
+import {
+  mayNameGenerator,
+  namesOriginalPackage,
+  WORKSPACES_FIELD,
+} from "../domain/package-names.js";
+import { manifestScripts, mergedScripts } from "../domain/package-scripts.js";
 import { type SuccessorAliases, successorAliasedPackages } from "../domain/successor-aliases.js";
+import type { CallerFlags } from "../domain/variable-flag-steps.js";
 import { type ApiDescriptionParts, apiDescriptionParts } from "./api-description-parts.js";
 import { type ProjectMakefiles, planCalledMakefiles } from "./called-makefiles.js";
+import { planStepFiles } from "./ci-step-file-reads.js";
+import { planValueReaders } from "./exported-value-readers.js";
+import { imageRunSteps } from "./image-run-callers.js";
+import { justRunSteps } from "./just-run-callers.js";
 import { filesLinkedToOldNames, makefileLinks } from "./linked-files.js";
+import { projectReadContext } from "./makefile-read-context.js";
 import { type NamedImportMaps, namedImportMaps, withNamedImportMaps } from "./named-import-maps.js";
 import { type PlanSource, planSourceOf } from "./plan-sources.js";
 import type { DocumentReaders, ProjectFiles } from "./ports.js";
+import { lazyCommandIndex } from "./project-command-index.js";
 import { MANIFEST_FILE, WORKSPACE_FILE, YARNRC_FILE_NAME } from "./project-file-names.js";
+import { planShellRunFiles, type ShellRunFiles } from "./shell-run-files.js";
+import { type ProjectSourcedScripts, planSourcedScripts } from "./sourced-scripts.js";
+import { readingFile } from "./tool-bugs.js";
+import { type CiCallers, ciCallersOf } from "./yaml-callers-reach.js";
 import { planYamlReach, type YamlReach } from "./yaml-file-reach.js";
 
 /**
@@ -53,6 +71,16 @@ export interface ProjectTarget {
   readonly makefiles: MakefileMigrator;
   /** The files linked to a file that names an old package (linked-files.ts). */
   readonly linkedFiles: ReadonlySet<string>;
+  /** The files that the shell scripts source, read where they source them. */
+  readonly sourcedScripts: ProjectSourcedScripts;
+  /** The steps at the places that run a generator image or set a just value, by file. */
+  readonly runCallerSteps: ReadonlyMap<string, readonly ManualStep[]>;
+  /** The Dockerfiles and justfiles that keep their old names for a caller's old flags. */
+  readonly keptBodies: ReadonlyMap<string, CallerFlags>;
+  /** The exported values that a reader in another file holds (exported-value-readers.ts). */
+  readonly heldValues: ReadonlyMap<string, readonly HeldValue[]>;
+  /** The files that a shell runs whatever their name (shell-run-files.ts). */
+  readonly shellRunFiles: ShellRunFiles;
 }
 
 /**
@@ -81,7 +109,7 @@ async function readForPlan(
   if (!isNeeded) {
     return { namesOriginal, roots: [] };
   }
-  const parsed = source.read?.(read.text, dependencies.readers);
+  const parsed = readingFile(path, () => source.read?.(read.text, dependencies.readers));
   const roots = parsed?.kind === "read" ? parsed.documents.filter(isMap) : undefined;
   return { namesOriginal, roots };
 }
@@ -116,8 +144,11 @@ function declarationsOf(
   if (names === undefined) {
     return [];
   }
-  const local = role === "manifest" ? (roots ?? []).flatMap(localPackageNames) : [];
-  return [{ path, names: roots && new Set(roots.flatMap(names)), localPackages: new Set(local) }];
+  const isManifest = role === "manifest";
+  const local = isManifest ? (roots ?? []).flatMap(localPackageNames) : [];
+  const scripts = isManifest ? { scripts: mergedScripts((roots ?? []).map(manifestScripts)) } : {};
+  const declared = roots && new Set(roots.flatMap(names));
+  return [{ path, names: declared, localPackages: new Set(local), ...scripts }];
 }
 
 /** The successor aliases in the overrides of a manifest or a workspace file. */
@@ -127,13 +158,37 @@ function aliasesOf(path: string, roots: readonly TreeMap[] | undefined): Success
 }
 
 /**
- * The files that make or Compose reads with a file that names an old package, or that a
- * Makefile reads with files the tool does not read (linked-files.ts).
+ * The files that make, Compose or a sourcing shell reads with a file that names an old package,
+ * or that a Makefile reads with files the tool does not read (linked-files.ts).
  */
-async function linkedFilesOf(called: ProjectMakefiles, yaml: YamlReach, files: ProjectFiles) {
+async function linkedFilesOf(
+  referenced: { calledMakefiles: ProjectMakefiles; sourcedScripts: ProjectSourcedScripts },
+  yaml: YamlReach,
+  files: ProjectFiles,
+) {
+  const { calledMakefiles: called, sourcedScripts: sourced } = referenced;
   const links = [...makefileLinks(called), ...yaml.compose.links];
-  return filesLinkedToOldNames(links, files, called.unreadIncludes);
+  // A Compose file whose build names the generator counts as naming it for the files linked to
+  // it: a service of another file that extends one of its services runs that image (round 21).
+  const building = namingBuildSources(yaml);
+  // A Makefile a caller gives the generator by a value (round 25) is read like one that names it.
+  const fed = called.fedGenerator ?? [];
+  const seeds = new Set([...called.unreadIncludes, ...building, ...fed]);
+  const linked = await filesLinkedToOldNames(links, files, seeds);
+  return new Set([...linked, ...(sourced.namingSourcers ?? []), ...building]);
 }
+
+/**
+ * The Compose files whose images' Dockerfiles or env files name the generator: their values
+ * (`build.args`) reach the migrated text, so they are read for old flags (ADR-048, twenty-first
+ * review) whatever they name themselves.
+ */
+const namingBuildSources = (yaml: YamlReach): string[] =>
+  [...yaml.envFiles].flatMap(([path, reads]) =>
+    [...reads.values()].some((read) => read.kind === "read" && mayNameGenerator(read.text))
+      ? [path]
+      : [],
+  );
 
 /**
  * The catalog plan of the project and what its manifests and import maps declare, from the files
@@ -171,11 +226,58 @@ export async function planProjectTarget(
   const declarations = withNamedImportMaps(manifests, importMaps);
   const parts = await apiDescriptionParts(paths, dependencies);
   const yamlReach = await planYamlReach(paths, dependencies);
-  const calledMakefiles = await planCalledMakefiles(paths, dependencies.files);
-  const linkedFiles = await linkedFilesOf(calledMakefiles, yamlReach, dependencies.files);
+  const ciCallers = ciCallersOf(yamlReach, dependencies.readers);
+  const referenced = await planReferencedFiles(paths, dependencies, { ciCallers, yamlReach });
+  const { calledMakefiles, sourcedScripts } = referenced;
+  const linkedFiles = await linkedFilesOf(referenced, yamlReach, dependencies.files);
   return {
-    ...{ version, catalogs, manifests: declarations, aliases, importMaps },
-    ...{ apiDescriptionParts: parts, yamlReach, calledMakefiles, linkedFiles },
-    makefiles: makefileMigrator(calledMakefiles),
+    ...{ version, catalogs, manifests: declarations, aliases, importMaps, ...referenced },
+    ...{ apiDescriptionParts: parts, yamlReach, linkedFiles },
+    makefiles: makefileMigrator({ ...calledMakefiles, programs: sourcedScripts.userPrograms }),
+  };
+}
+
+/** The steps of two maps by file, joined. */
+function joinedSteps(
+  first: ReadonlyMap<string, readonly ManualStep[]>,
+  second: ReadonlyMap<string, readonly ManualStep[]>,
+): ReadonlyMap<string, readonly ManualStep[]> {
+  const joined = new Map(first);
+  for (const [path, steps] of second) {
+    joined.set(path, [...(joined.get(path) ?? []), ...steps]);
+  }
+  return joined;
+}
+
+/** No shell script read. */
+const noScript = (): undefined => undefined;
+
+/**
+ * The files that Makefiles include, scripts source and CI steps run, through one read context:
+ * a file that two of them name is read once.
+ */
+async function planReferencedFiles(
+  paths: readonly string[],
+  { files, readers }: PlanDependencies,
+  { ciCallers, yamlReach }: { ciCallers: CiCallers; yamlReach: YamlReach },
+) {
+  const reads = projectReadContext(paths, files);
+  const commandIndex = lazyCommandIndex({ context: reads, readers, ciCallers });
+  const calledMakefiles = await planCalledMakefiles(paths, files, reads, commandIndex);
+  const shellRunFiles = await planShellRunFiles(new Set(paths), commandIndex);
+  const runFiles = shellRunFiles.wholeRuns;
+  const sourced = await planSourcedScripts(paths, reads, ciCallers, { commandIndex, runFiles });
+  const readScript = sourced.readScript ?? noScript;
+  const stepFiles = await planStepFiles(reads, readers, readScript, sourced.programs);
+  const images = await imageRunSteps({ paths, files, readers, yamlReach, commandIndex });
+  const justCalls = await justRunSteps({ paths, files, commandIndex });
+  const values = await planValueReaders(paths, files);
+  return {
+    calledMakefiles,
+    sourcedScripts: { ...sourced, stepFiles },
+    runCallerSteps: joinedSteps(joinedSteps(images.steps, justCalls.steps), values.steps),
+    keptBodies: new Map([...images.kept, ...justCalls.kept]),
+    heldValues: values.held,
+    shellRunFiles,
   };
 }

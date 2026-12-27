@@ -25,7 +25,13 @@ export type VariableProgram = "generator" | "generator-or-other" | "other";
  * environment can override, a value make computes), which can be the generator or another program.
  */
 export type ProgramDefinition =
-  | { readonly name: string; readonly kind: "command"; readonly runsGenerator: boolean }
+  | {
+      readonly name: string;
+      readonly kind: "command";
+      readonly runsGenerator: boolean;
+      /** Whether its first command runs the generator, where it differs (`cd . && npx …`). */
+      readonly runsGeneratorAsWords?: boolean;
+    }
   | { readonly name: string; readonly kind: "reference"; readonly target: string }
   | { readonly name: string; readonly kind: "no-program" }
   | { readonly name: string; readonly kind: "run-time" };
@@ -115,6 +121,16 @@ export function variablePrograms(
   };
   return new Map([...defined].map((name) => [name, programOf(name)]));
 }
+
+/** The definitions as the shell reads their values split into words: only a first command runs. */
+export const definitionsAsWords = (
+  definitions: readonly ProgramDefinition[],
+): ProgramDefinition[] =>
+  definitions.map((definition) =>
+    definition.kind === "command" && definition.runsGeneratorAsWords !== undefined
+      ? { name: definition.name, kind: "command", runsGenerator: definition.runsGeneratorAsWords }
+      : definition,
+  );
 
 /**
  * What one value that a variable can have runs: the generator, another program, or what only the

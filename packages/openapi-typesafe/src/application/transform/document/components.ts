@@ -10,6 +10,7 @@ import type {
   IrTypeAliasDeclaration,
 } from "../../../domain/ir/nodes.js";
 import { toPropertyName } from "../../../domain/ir/property-name.js";
+import { isSameIrType } from "../../../domain/ir/same-type.js";
 import {
   COMPONENT_KINDS,
   type ComponentKind,
@@ -65,6 +66,9 @@ function componentMember(
   const location = { path: appendPointer(ROOT_POINTER, ["components", kind, name]), schema: item };
   const type = COMPONENT_TRANSFORMS[kind](item as never, location, context);
   const custom = context.callbacks.transform(item, location);
+  if (custom !== null && !isSameIrType(custom.type, type)) {
+    context.replacedTypes?.record();
+  }
   const property = irProperty(toPropertyName(name), custom?.type ?? type, {
     isOptional: custom?.isOptional ?? false,
     isReadonly: context.options.immutable,
@@ -78,10 +82,10 @@ function componentMember(
  * of exported names see `addRootAlias`.
  *
  * The original could build a name that is no identifier, so the generated file did not parse
- * (research/legacy-bugs.md, item 16): a kept casing keeps spaces and symbols, which become `_`;
- * and a name without the prefix can start with a digit, so it keeps the prefix (`Schema1`). A
- * kept casing without the prefix can also give a reserved name (`void`, `class`), which keeps the
- * prefix too (`Schemavoid`).
+ * (docs/internal/research/legacy-bugs.md, item 16): a kept casing keeps spaces and symbols,
+ * which become `_`; and a name without the prefix can start with a digit, so it keeps the prefix
+ * (`Schema1`). A kept casing without the prefix can also give a reserved name (`void`, `class`),
+ * which keeps the prefix too (`Schemavoid`).
  */
 function rootTypeName(
   kind: ComponentKind,

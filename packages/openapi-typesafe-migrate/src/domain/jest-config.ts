@@ -1,13 +1,18 @@
 import {
   type DocumentPath,
+  type DocumentPlace,
   type DocumentRead,
   isMap,
+  pathOf,
+  placeBelow,
+  TOP_PLACE,
   type TreeNode,
   textEntries,
 } from "./config-documents.js";
-import { lineLocator, type ManualStep } from "./migration-findings.js";
+import type { ManualStep } from "./migration-findings.js";
 import { PACKAGE_RENAMES } from "./package-names.js";
 import { namesRenamedModule, type SourceString } from "./source-migration.js";
+import { lineLocator } from "./text-lines.js";
 
 /**
  * Jest names packages inside patterns: `moduleNameMapper: { "^openapi-fetch$": … }`,
@@ -48,12 +53,16 @@ export const oldPackagesInPattern = (value: string): string[] =>
  * (`"openapi-fetch"`, `"openapi-fetch/$1"`) as a string that names the package. Nothing reports a
  * JSON value, so there it is a step too.
  */
-const patternSteps = (value: string, location: string, isNameReported: boolean): ManualStep[] =>
+const patternSteps = (
+  value: string,
+  locationOf: () => string,
+  isNameReported: boolean,
+): ManualStep[] =>
   isNameReported && namesRenamedModule(value)
     ? []
     : oldPackagesInPattern(value).map((name) => ({
         kind: "pattern-names-package",
-        location,
+        location: locationOf(),
         value,
         name,
         to: PACKAGE_RENAMES.get(name) ?? name,
@@ -64,20 +73,23 @@ export function jestScriptSteps(text: string, strings: readonly SourceString[]):
   const lineOf = lineLocator(text);
   return strings
     .filter((string) => !string.isModuleSpecifier)
-    .flatMap((string) => patternSteps(string.value, `line ${lineOf(string.start)}`, true));
+    .flatMap((string) => patternSteps(string.value, () => `line ${lineOf(string.start)}`, true));
 }
 
-/** The keys and string values of `node` with the key path they are at. */
-function textsAt(node: TreeNode, path: DocumentPath): { value: string; path: DocumentPath }[] {
+/**
+ * The keys and string values of `node` with the place they are at. A place shares its parent,
+ * so a deep config costs its size; a key path is joined only for a step.
+ */
+function textsAt(node: TreeNode, place: DocumentPlace): { value: string; place: DocumentPlace }[] {
   switch (node.kind) {
     case "scalar":
-      return [{ value: node.value, path }];
+      return [{ value: node.value, place }];
     case "list":
-      return node.items.flatMap((item, index) => textsAt(item, [...path, index]));
+      return node.items.flatMap((item, index) => textsAt(item, placeBelow(place, index)));
     case "map":
       return textEntries(node).flatMap(({ key, value }) => [
-        { value: key.value, path },
-        ...textsAt(value, [...path, key.value]),
+        { value: key.value, place },
+        ...textsAt(value, placeBelow(place, key.value)),
       ]);
     default:
       return [];
@@ -85,10 +97,12 @@ function textsAt(node: TreeNode, path: DocumentPath): { value: string; path: Doc
 }
 
 /** The steps for a Jest config in JSON: `node` at `path` (`["jest"]` in package.json). */
-export const jestConfigSteps = (node: TreeNode, path: DocumentPath): ManualStep[] =>
-  textsAt(node, path).flatMap(({ value, path: at }) =>
-    patternSteps(value, at.join(FIELD_SEPARATOR), false),
+export const jestConfigSteps = (node: TreeNode, path: DocumentPath): ManualStep[] => {
+  const top = path.reduce<DocumentPlace>(placeBelow, TOP_PLACE);
+  return textsAt(node, top).flatMap(({ value, place }) =>
+    patternSteps(value, () => pathOf(place).join(FIELD_SEPARATOR), false),
   );
+};
 
 /** The steps for `jest.config.json`, read as `read`. */
 export const jestJsonSteps = (read: DocumentRead): ManualStep[] =>

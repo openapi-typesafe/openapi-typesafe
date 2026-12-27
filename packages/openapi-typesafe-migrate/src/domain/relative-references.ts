@@ -45,3 +45,15 @@ export function referencedProjectPath(fromPath: string, reference: string): stri
   const path = isOutside ? undefined : resolvedPath(fromPath, reference);
   return path === "" ? undefined : path;
 }
+
+/** The files of `listed` that the references in the file at `fromPath` name. */
+export function listedReferences(
+  fromPath: string,
+  references: readonly string[],
+  listed: ReadonlySet<string>,
+): string[] {
+  return references.flatMap((reference) => {
+    const path = referencedProjectPath(fromPath, reference);
+    return path !== undefined && listed.has(path) ? [path] : [];
+  });
+}

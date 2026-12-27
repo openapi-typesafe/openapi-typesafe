@@ -1,3 +1,19 @@
+import { withoutDollarEscapes } from "./compose-dollar-escapes.js";
+import { COMPOSE_ENV_FILE_SHELLS } from "./compose-env-files.js";
+import type { DocumentReferences, DocumentValue } from "./config-documents.js";
+import { GITHUB_STEP_SHELLS } from "./github-step-shells.js";
+import { GITLAB_JOB_SHELLS } from "./gitlab-job-shells.js";
+import { GITLAB_MATRIX } from "./gitlab-matrix.js";
+import { GITLAB_REFERENCES } from "./gitlab-references.js";
+import {
+  gitlabVariableInheritance,
+  type VariableInheritance,
+} from "./gitlab-variable-inheritance.js";
+import type { JobShells } from "./job-shells.js";
+import type { MatrixFormat } from "./matrix-holes.js";
+import { expandedName } from "./reached-variables.js";
+import type { Span } from "./source/span.js";
+import { WORKFLOW_MATRIX } from "./workflow-matrix.js";
 import { TASKFILE_COMMAND_KEYS, YAML_COMMAND_KEYS } from "./yaml-command-keys.js";
 import {
   AZURE_TEMPLATES,
@@ -53,6 +69,14 @@ export interface YamlCommandFile {
   readonly includes: YamlIncludes;
   /** Whether the file holds Compose `services`, which `extends` and other files complete. */
   readonly hasServices?: boolean;
+  /** How a job sets a matrix and its commands read the values (job-matrices.ts). */
+  readonly jobMatrix?: MatrixFormat;
+  /** The lists that refer to other nodes of the file (GitLab `!reference`). */
+  readonly references?: DocumentReferences;
+  /** How its command values share shells (job-shells.ts); each in its own shell without. */
+  readonly jobShells?: JobShells;
+  /** Which top-level variables each job inherits (GitLab `inherit: variables`); all without. */
+  readonly variableInheritance?: (values: readonly DocumentValue[]) => VariableInheritance;
 }
 
 export const ENV_KEY = "env";
@@ -74,6 +98,8 @@ export const DEFAULT_YAML_FILE: YamlCommandFile = {
   environment: { ...PLAIN, keys: new Set([ENV_KEY]) },
   parameters: GITHUB_INPUTS,
   includes: NO_INCLUDES,
+  jobMatrix: WORKFLOW_MATRIX,
+  jobShells: GITHUB_STEP_SHELLS,
 };
 
 /** GitLab CI `variables` of the file and of a job; a value can be a map with `value`. */
@@ -82,6 +108,10 @@ export const GITLAB_CI_FILE: YamlCommandFile = {
   environment: { ...PLAIN, keys: new Set([ENV_KEY, VARIABLES_KEY]), hasValueMaps: true },
   parameters: GITLAB_INPUTS,
   includes: GITLAB_INCLUDES,
+  jobMatrix: GITLAB_MATRIX,
+  references: GITLAB_REFERENCES,
+  jobShells: GITLAB_JOB_SHELLS,
+  variableInheritance: gitlabVariableInheritance,
 };
 
 const CI_ENVIRONMENT: YamlEnvironment = { ...PLAIN, keys: new Set([ENV_KEY, ENVIRONMENT_KEY]) };
@@ -117,6 +147,7 @@ export const COMPOSE_FILE: YamlCommandFile = {
   parameters: NO_PARAMETERS,
   includes: NO_INCLUDES,
   hasServices: true,
+  jobShells: COMPOSE_ENV_FILE_SHELLS,
 };
 
 /**
@@ -134,6 +165,8 @@ export const TASKFILE: YamlCommandFile = {
   includes: TASKFILE_INCLUDES,
 };
 
+/** How an Azure macro (`$(gen)`) starts, as a command substitution of the shell does. */
+const COMMAND_SUBSTITUTION_OPEN = "$(";
 const AZURE_NAME_SEPARATOR_RE = /\./g;
 const AZURE_SHELL_SEPARATOR = "_";
 
@@ -167,15 +200,20 @@ export const AZURE_PIPELINES_FILE: YamlCommandFile = {
  * reads it.
  */
 const ENV_EXPRESSION_RE = /\$\{\{[ \t]*env\.([A-Za-z_][A-Za-z0-9_]*)[ \t]*\}\}/g;
+/**
+ * The variable a word reads whole through one `${{ env.NAME }}` expression (`"${{ env.X }}"`),
+ * or undefined.
+ */
+export function envExpressionName(raw: string): string | undefined {
+  const read = raw.replace(ENV_EXPRESSION_RE, (_, name: string) => `$${name}`);
+  return read === raw ? undefined : expandedName(read);
+}
+
 const WORKFLOW_ENVIRONMENT: YamlEnvironment = {
   ...PLAIN,
   keys: new Set(),
   reference: ENV_EXPRESSION_RE,
 };
-
-/** A reference read as `$NAME`, padded with blanks so that every offset stays. */
-const asShellVariable = (reference: string, name: string): string =>
-  `$${name}`.padEnd(reference.length, " ");
 
 /** The YAML file kinds, each with the references its tool replaces. */
 const YAML_FILE_KINDS: readonly YamlCommandFile[] = [
@@ -222,36 +260,42 @@ export interface VariableReferences {
   readonly parameters: YamlParameters;
 }
 
-/** The references of the file's tool in `text` read as `$NAME`, where the tool replaces them. */
-function withToolReferences(text: string, { environment, names }: VariableReferences): string {
+/**
+ * The references of the file's tool in a text, which it fills before the shell runs (holes of
+ * ADR-048). A reference that looks like a command substitution (Azure `$(date)`) is one only
+ * where it names a variable set for the tool: Azure leaves any other as it is, for the shell.
+ */
+export function toolReferenceSpans(text: string, references: VariableReferences): Span[] {
+  const { environment, names } = references;
   const { reference } = environment;
   if (reference === undefined) {
-    return text;
+    return [];
   }
-  return text.replace(reference, (written: string, ...groups: unknown[]) => {
-    const name = referencedName(environment, groups);
-    return names.has(name) ? asShellVariable(written, name) : written;
+  return [...text.matchAll(reference)].flatMap((match) => {
+    const isFilled =
+      !match[0].startsWith(COMMAND_SUBSTITUTION_OPEN) ||
+      names.has(referencedName(environment, match.slice(1)));
+    return isFilled ? [{ start: match.index, end: match.index + match[0].length }] : [];
   });
 }
 
-/** A `$$` before a name or a `{`: Compose gives it to the shell as one `$`. */
-const DOLLAR_ESCAPE_RE = /\$\$([A-Za-z_][A-Za-z0-9_]*|\{[^}]*\})/g;
-
-/** `$$GEN` read as `$GEN`, padded with a blank after it so that every offset stays. */
-const withoutDollarEscapes = (text: string): string =>
-  text.replace(DOLLAR_ESCAPE_RE, (written: string, name: string) =>
-    `$${name}`.padEnd(written.length, " "),
-  );
-
-/** Shell text with the references that a tool replaces before the shell runs read as `$NAME`. */
-export function withVariableReferences(text: string, references?: VariableReferences): string {
+/**
+ * A text with the references that the tool fills read as the shell variable they name, as the
+ * value of a variable or a word that one hole makes: no offsets of it are kept, so nothing pads.
+ */
+export function readReferences(text: string, references?: VariableReferences): string {
   const parameters = references?.parameters.asExpressions(text) ?? text;
-  const expressions = parameters.replace(ENV_EXPRESSION_RE, asShellVariable);
+  const expressions = parameters.replace(ENV_EXPRESSION_RE, (_, name: string) => `$${name}`);
   if (references === undefined) {
     return expressions;
   }
-  const escaped = references.environment.hasDollarEscapes
-    ? withoutDollarEscapes(expressions)
-    : expressions;
-  return withToolReferences(escaped, references);
+  const { environment, names } = references;
+  const escaped = environment.hasDollarEscapes ? withoutDollarEscapes(expressions) : expressions;
+  const { reference } = environment;
+  return reference === undefined
+    ? escaped
+    : escaped.replace(reference, (written: string, ...groups: unknown[]) => {
+        const name = referencedName(environment, groups);
+        return names.has(name) ? `$${name}` : written;
+      });
 }

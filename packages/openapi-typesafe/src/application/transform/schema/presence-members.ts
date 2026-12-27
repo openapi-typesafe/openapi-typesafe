@@ -1,5 +1,6 @@
 import type { Schema, SchemaObject } from "../../../domain/openapi/schema-object.js";
 import { FIX } from "../../../domain/output-fixes.js";
+import { requiredKeysOf } from "./required-keys.js";
 import type { SchemaRequest } from "./schema-rule.js";
 
 /**
@@ -29,16 +30,14 @@ const PRESENCE_KEYWORDS: ReadonlySet<string> = new Set([
 const EXTENSION_PREFIX = "x-";
 const OBJECT_TYPE = "object";
 
-function isStringList(value: unknown): value is readonly string[] {
-  return Array.isArray(value) && value.every((entry) => typeof entry === "string");
-}
-
+/**
+ * Whether a keyword leaves a member presence-only. `required` of any value does: the member
+ * requires the string entries of a list, and any other value is ignored as if absent
+ * (`requiredKeysOf`).
+ */
 function isPresenceKeyword([key, value]: readonly [string, unknown]): boolean {
   if (key === "type") {
     return value === OBJECT_TYPE;
-  }
-  if (key === "required") {
-    return isStringList(value);
   }
   return PRESENCE_KEYWORDS.has(key) || key.startsWith(EXTENSION_PREFIX);
 }
@@ -90,7 +89,7 @@ export function allOfMembers(members: readonly Schema[], request: SchemaRequest)
     return unchanged;
   }
   const required = schemas.flatMap((schema) =>
-    isPresenceObject(schema) ? (schema.required ?? []) : [],
+    isPresenceObject(schema) ? (requiredKeysOf(schema) ?? []) : [],
   );
   return { members: kept, required };
 }

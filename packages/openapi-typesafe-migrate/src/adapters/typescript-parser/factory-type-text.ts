@@ -102,15 +102,21 @@ function typeName(argument: ts.Expression | undefined, names: FactoryNames): str
   return undefined;
 }
 
-/** Digits with optional `_` separators between them, as in `1_000`. */
-const digits = (digit: string): string => `${digit}(?:_?${digit})*`;
+/**
+ * Digits with optional `_` separators between them, as in `1_000`, of each base. They are
+ * written out, not built by a function, so the regular expression check of the tests can read
+ * the whole expression from the source.
+ */
+const DECIMAL_DIGITS = String.raw`\d(?:_?\d)*`;
+const HEX_DIGITS = String.raw`[\da-fA-F](?:_?[\da-fA-F])*`;
+const OCTAL_DIGITS = "[0-7](?:_?[0-7])*";
+const BINARY_DIGITS = "[01](?:_?[01])*";
 const DECIMAL_LITERAL =
-  `(?:(?:0|[1-9](?:_?\\d)*)(?:\\.(?:${digits("\\d")})?)?|\\.${digits("\\d")})` +
-  `(?:[eE][+-]?${digits("\\d")})?`;
+  String.raw`(?:(?:0|[1-9](?:_?\d)*)(?:\.(?:${DECIMAL_DIGITS})?)?|\.${DECIMAL_DIGITS})` +
+  `(?:[eE][+-]?${DECIMAL_DIGITS})?`;
 /** A numeric literal as TypeScript writes it: decimal, hex, octal or binary. */
 const NUMERIC_LITERAL_RE = new RegExp(
-  `^(?:0[xX]${digits("[\\da-fA-F]")}|0[oO]${digits("[0-7]")}|0[bB]${digits("[01]")}|` +
-    `${DECIMAL_LITERAL})$`,
+  `^(?:0[xX]${HEX_DIGITS}|0[oO]${OCTAL_DIGITS}|0[bB]${BINARY_DIGITS}|${DECIMAL_LITERAL})$`,
 );
 
 /**

@@ -65,6 +65,11 @@ export function renameTakenAliases<T extends IrDeclaration>(
   footer: readonly IrDeclaration[],
   closing: readonly IrDeclaration[] = [],
 ): T[] {
+  // Without root aliases nothing is renamed: reading every type of the output for the names it
+  // reserves would only cost time (a second on the largest documents).
+  if (!body.some(isRootTypeAlias)) {
+    return [...body];
+  }
   const all = [...body, ...footer, ...closing];
   const others = all.filter((declaration) => !isRootTypeAlias(declaration));
   const reserved = new Set([...typeNamesDeclaredBy(others), ...globalTypeReferences(all)]);

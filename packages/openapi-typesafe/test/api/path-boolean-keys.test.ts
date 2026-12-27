@@ -76,6 +76,32 @@ const mixed: Mixed = { n: 1, on: false };`;
     expect(typeErrorsOf(code)).toEqual([]);
   });
 
+  // `${boolean}` is two templates, `/true/${string}` and `/false/${string}`: the second one makes
+  // the boolean path's signature read the key too, so `paths[...]` would read `"F" & "B"`.
+  it("openapiTS prints the schema of a $ref whose key the second template of a boolean path reads", async () => {
+    const body = (value: string) => ({
+      200: { description: "ok", content: { "application/json": { schema: { type: "string", enum: [value] } } } },
+    });
+    const document = {
+      openapi: "3.1.0",
+      info: { title: "t", version: "1" },
+      paths: {
+        "/{flag}/{id}": {
+          get: { parameters: [parameter("flag", "boolean"), parameter("id", "string")], responses: body("B") },
+        },
+        "/false/{id}": { get: { parameters: [parameter("id", "string")], responses: body("F") } },
+      },
+      components: {
+        schemas: { R: { $ref: "#/paths/~1false~1{id}/get/responses/200/content/application~1json/schema" } },
+      },
+    } as unknown as OpenAPI3;
+
+    const output = astToString(await openapiTS(document, { silent: true, pathParamsAsTypes: true }));
+
+    expect(output).toContain('        R: "F";');
+    expect(typeErrorsOf(output)).toEqual([]);
+  });
+
   it("openapiTS keeps the URL without --path-params-as-types", async () => {
     expect(await generate(FLAGS, false)).toContain('"/flags/{enabled}": {');
   });

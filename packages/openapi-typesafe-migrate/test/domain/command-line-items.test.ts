@@ -2,12 +2,16 @@ import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { type DocumentValue, usedDocumentValues } from "../../src/domain/config-documents.js";
 import { migrateDockerfile } from "../../src/domain/dockerfile-migration.js";
+import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
+import { DEFAULT_YAML_FILE } from "../../src/domain/yaml-environments.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 
 const yaml = createYamlTextReader();
 function valuesOf(text: string): DocumentValue[] {
   const read = yaml.read(text);
-  return read.kind === "read" ? usedDocumentValues(read.documents) : [];
+  return read.kind === "read"
+    ? usedDocumentValues(read.documents, aliasUseClass(DEFAULT_YAML_FILE))
+    : [];
 }
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
@@ -100,6 +104,14 @@ describe("migrateDockerfile and exec-form items that hold a command line", () =>
 
     expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([itemStep(2)]);
+  });
+
+  it("migrateDockerfile reads an item with no command as no command line", () => {
+    const text = lines("FROM node:22", 'ENTRYPOINT ["npx"]', 'CMD ["", ";", "openapi-typescript"]');
+
+    expect(migrateDocker(text).manualSteps.map((step) => step.kind)).not.toContain(
+      "command-line-in-item",
+    );
   });
 
   it("migrateDockerfile reports an entrypoint item that two stages run once", () => {

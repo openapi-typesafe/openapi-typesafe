@@ -1,4 +1,5 @@
 import type { DocumentRead } from "../domain/config-documents.js";
+import type { FolderListing } from "../domain/make-wildcards.js";
 import type { FileMigration } from "../domain/migration-findings.js";
 import type { SourceString } from "../domain/source-migration.js";
 
@@ -29,6 +30,19 @@ export type FileRead =
   | { readonly kind: "read"; readonly text: string }
   | { readonly kind: "skipped"; readonly reason: FileProblem };
 
+/**
+ * What is on disk at a path that the project's listing leaves out (an ignored `.env`): no file,
+ * the text of a regular file in the project folder, a regular file larger than the tool reads
+ * ("too-large", with that limit in bytes), or "unknown" for anything else: a pipe, a socket, a
+ * device or a folder, a link out of the project, or text that is not UTF-8. A file too large is
+ * read as an unknown one, and the report names it (unlisted-reads.ts).
+ */
+export type UnlistedRead =
+  | { readonly kind: "missing" }
+  | { readonly kind: "read"; readonly text: string }
+  | { readonly kind: "too-large"; readonly limitBytes: number }
+  | { readonly kind: "unknown" };
+
 /** Whether a file was written, or why not. */
 export type FileWrite =
   | { readonly kind: "written" }
@@ -43,6 +57,16 @@ export interface ProjectFiles {
   listFiles(): Promise<ProjectFileList>;
   /** Skips a path that resolves outside the project folder, and text that is not UTF-8. */
   read(path: string): Promise<FileRead>;
+  /**
+   * A path outside the listing, as an include line names it. Never waits on a pipe or a device:
+   * only a regular file is read.
+   */
+  readUnlisted(path: string): Promise<UnlistedRead>;
+  /**
+   * The entries of a project folder on disk (`""` is the project folder), listed or not; no
+   * entries for a missing folder, `UNREADABLE_FOLDER` for one outside the project or not readable.
+   */
+  listFolder(path: string): Promise<FolderListing>;
   /** Fails for a path that resolves outside the project folder. */
   write(path: string, text: string): Promise<FileWrite>;
 }
@@ -53,6 +77,15 @@ export interface ProjectFiles {
  */
 export interface CallbackRewriter {
   rewrite(text: string, path: string): FileMigration;
+}
+
+/**
+ * A source file that nests deeper than the parser can read (thousands of parentheses), which
+ * the parser of a CallbackRewriter or a SourceStringScanner throws in place of its stack
+ * overflow, so the file gets a manual step and the other files are still migrated.
+ */
+export class SourceTooDeepError extends Error {
+  override readonly name = "SourceTooDeepError";
 }
 
 /**

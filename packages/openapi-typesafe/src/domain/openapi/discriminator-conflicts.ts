@@ -42,7 +42,8 @@ function isObject(value: unknown): value is JsonObject {
 interface Owner {
   readonly pointer: string;
   readonly propertyName: string;
-  readonly mapping: Readonly<Record<string, string>>;
+  /** The mapping keys by canonical target, in mapping order: built once per owner. */
+  readonly valuesByTarget: ReadonlyMap<string, readonly string[]>;
   readonly memberRefs: readonly string[];
 }
 
@@ -59,19 +60,38 @@ function mappingTarget(target: string): string {
     : `${COMPONENT_SCHEMAS}${escapePointerSegment(target)}`;
 }
 
+/**
+ * The mapping keys of each canonical target. Members are looked up by target once each, so the
+ * targets are made canonical once per owner, not once per member and entry.
+ */
+function valuesByTargetOf(mapping: JsonObject): Map<string, string[]> {
+  const valuesByTarget = new Map<string, string[]>();
+  for (const [key, target] of Object.entries(mapping)) {
+    if (typeof target === "string") {
+      const canonical = mappingTarget(target);
+      const values = valuesByTarget.get(canonical);
+      if (values === undefined) {
+        valuesByTarget.set(canonical, [key]);
+      } else {
+        values.push(key);
+      }
+    }
+  }
+  return valuesByTarget;
+}
+
 function ownerAt(node: JsonObject, pointer: () => string): Owner | null {
   const discriminator = node.discriminator;
   if (!isObject(discriminator) || typeof discriminator.propertyName !== "string") {
     return null;
   }
-  const mapping = isObject(discriminator.mapping)
-    ? (discriminator.mapping as Readonly<Record<string, string>>)
-    : {};
-  const mapped = Object.values(mapping)
-    .filter((t) => typeof t === "string")
-    .map(mappingTarget);
-  const memberRefs = [...refsOf(node.oneOf), ...refsOf(node.anyOf), ...mapped];
-  return { pointer: pointer(), propertyName: discriminator.propertyName, mapping, memberRefs };
+  const valuesByTarget = valuesByTargetOf(
+    isObject(discriminator.mapping) ? discriminator.mapping : {},
+  );
+  // Each mapped target once, in mapping order: `membersOf` keeps only the first of equal refs.
+  const memberRefs = [...refsOf(node.oneOf), ...refsOf(node.anyOf), ...valuesByTarget.keys()];
+  const { propertyName } = discriminator;
+  return { pointer: pointer(), propertyName, valuesByTarget, memberRefs };
 }
 
 /** A node of the document walk; the pointer is built only for the nodes that need it. */
@@ -220,11 +240,7 @@ function membersOf(owner: Owner, search: ConflictSearch): Member[] {
 }
 
 function memberValues(owner: Owner, member: string): { values: string[]; isImplicit: boolean } {
-  const values = Object.entries(owner.mapping)
-    .filter(
-      ([, target]) => typeof target === "string" && mappingTarget(target) === canonicalRef(member),
-    )
-    .map(([key]) => key);
+  const values = [...(owner.valuesByTarget.get(canonicalRef(member)) ?? [])];
   const name = parseRefPointer(member).pop() ?? "";
   return values.length > 0 ? { values, isImplicit: false } : { values: [name], isImplicit: true };
 }

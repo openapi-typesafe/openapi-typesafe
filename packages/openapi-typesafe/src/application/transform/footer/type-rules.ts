@@ -6,6 +6,7 @@ import type {
   IrType,
 } from "../../../domain/ir/nodes.js";
 import { toPropertyName } from "../../../domain/ir/property-name.js";
+import type { MemberIndex } from "../member-index.js";
 import {
   type Evaluated,
   type Evaluation,
@@ -15,6 +16,7 @@ import {
   propertyKey,
   unionType,
 } from "./evaluation.js";
+import { sharedPropertyKeys } from "./shared-property-keys.js";
 
 /**
  * Rules of TypeScript about intersections, `Omit` and `Extract` that the `--enum-values` check
@@ -24,6 +26,8 @@ import {
 /** The part of the evaluator these rules use. */
 export interface TypeExpansion {
   membersOf(value: Evaluated): readonly Evaluation[];
+  /** The members of the object types this evaluator reads, by key. */
+  readonly memberIndex: MemberIndex;
 }
 
 /** A unit value of a type: a literal, `null` or `undefined`. */
@@ -74,14 +78,13 @@ function unitsOf(types: TypeExpansion, value: Evaluated, type: IrType): Readonly
   return units.includes(null) ? null : new Set(units as Unit[]);
 }
 
-function propertiesNamed(objects: readonly IrObjectType[], key: string): IrPropertySignature[] {
-  return objects.flatMap((object) => {
-    const members: readonly IrMember[] = object.members;
-    return members.filter(
-      (member): member is IrPropertySignature =>
-        member.kind === "property" && propertyKey(member.name) === key,
-    );
-  });
+/** The properties named `key` of the objects, in object and member order. */
+function propertiesNamed(
+  index: MemberIndex,
+  objects: readonly IrObjectType[],
+  key: string,
+): IrPropertySignature[] {
+  return objects.flatMap((object) => index.propertiesNamed(object.members, key));
 }
 
 /** Whether properties of the same name share no unit value, one of them required. */
@@ -133,16 +136,11 @@ export function isNeverIntersection(
   if (objects.length < 2) {
     return false;
   }
-  const keys = new Set(
-    objects.flatMap((object) =>
-      object.members.flatMap((member) =>
-        member.kind === "property" ? [propertyKey(member.name)] : [],
-      ),
-    ),
-  );
+  // Only a key that two or more properties have can make the intersection `never`.
   const valueOfKeys = { ...value, deep: false };
-  return [...keys].some((key) =>
-    isNeverProperty(types, valueOfKeys, propertiesNamed(objects, key)),
+  const index = types.memberIndex;
+  return sharedPropertyKeys(index, objects).some((key) =>
+    isNeverProperty(types, valueOfKeys, propertiesNamed(index, objects, key)),
   );
 }
 
@@ -159,8 +157,9 @@ function isSignatureOnly(types: TypeExpansion, value: Evaluated, key: string | n
     return false;
   }
   const { members: declared } = only.type;
-  const hasSignature = declared.some((member) => member.kind === "indexSignature");
-  return hasSignature && propertiesNamed([only.type], key).length === 0;
+  const index = types.memberIndex;
+  const hasSignature = index.indexSignatures(declared).length > 0;
+  return hasSignature && index.propertiesNamed(declared, key).length === 0;
 }
 
 /**
@@ -186,15 +185,16 @@ export function declaredFirst(
  * members, or a primitive or array type, which has no such property; a type the evaluator cannot
  * read makes `membersOf` opaque instead.
  */
-function hasKey(value: Evaluated, key: string): boolean {
+function hasKey(index: MemberIndex, value: Evaluated, key: string): boolean {
   const { type } = value;
   if (type.kind === "intersection") {
-    return type.types.some((part) => hasKey({ ...value, type: part }, key));
+    return type.types.some((part) => hasKey(index, { ...value, type: part }, key));
   }
   if (type.kind !== "object") {
     return false;
   }
-  return propertiesNamed([type], key).some((property) => value.deep || !property.isOptional);
+  const properties = index.propertiesNamed(type.members, key);
+  return properties.some((property) => value.deep || !property.isOptional);
 }
 
 /**
@@ -206,7 +206,7 @@ export function extracted(types: TypeExpansion, value: Evaluated, key: string): 
   if (members.some((member) => member.kind !== "type")) {
     return OPAQUE;
   }
-  const kept = (members as Evaluated[]).filter((member) => hasKey(member, key));
+  const kept = (members as Evaluated[]).filter((member) => hasKey(types.memberIndex, member, key));
   if (kept.length === 0) {
     return MISSING;
   }

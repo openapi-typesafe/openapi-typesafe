@@ -102,6 +102,65 @@ jobs:
           path: .logs/verify/
           retention-days: 14
 
+  # The migration tool's readers against the real shell and make (ADR-048): GNU bash 5.3 and GNU
+  # make 4.4.1 built from pinned GNU tarballs, so a runner image update cannot change the oracle.
+  shell-oracles:
+    name: migrate against bash and make
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - name: cache the oracles
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/shell-oracles
+          key: shell-oracles-${{ runner.os }}-${{ hashFiles('scripts/build-shell-oracles.sh') }}
+      - run: scripts/build-shell-oracles.sh ~/shell-oracles
+      - run: pnpm install --frozen-lockfile
+      - name: test the readers against the oracles
+        working-directory: packages/openapi-typesafe-migrate
+        env:
+          REQUIRE_SHELL_ORACLES: "1"
+        run: >-
+          ORACLE_SAMPLE_SEED="$(date -u +%Y%m%d)"
+          BASH5="$HOME/shell-oracles/bin/bash" GNU_MAKE="$HOME/shell-oracles/bin/make"
+          pnpm exec vitest run test/application/shell-fuzz.test.ts
+          test/application/gnu-make-parity.test.ts test/application/make-oracle-cases.test.ts
+          test/application/decision-changes.test.ts test/application/script-shadow.test.ts
+          test/application/oracle-answers.test.ts
+          test/domain/shell-lexer test/domain/shell-parser
+
+  # How the work of the migration tool grows with its input. Each case counts executed blocks in a
+  # child process of its own, so the cases are split over jobs and kept out of the timed tests.
+  migrate-growth:
+    name: migrate work growth (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ["1/6", "2/6", "3/6", "4/6", "5/6", "6/6"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter openapi-typesafe-migrate run test:growth
+        env:
+          GROWTH_SHARD: ${{ matrix.shard }}
+
   coverage:
     name: coverage gate
     runs-on: ubuntu-latest

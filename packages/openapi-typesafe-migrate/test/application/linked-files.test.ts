@@ -24,6 +24,20 @@ describe("filesLinkedToOldNames", () => {
     expect([...linked].sort()).toEqual(["a", "b", "c"]);
   });
 
+  it("filesLinkedToOldNames joins a file linked twice into one group", async () => {
+    const files = new InMemoryProjectFiles({ a: "x", b: "y", c: "npx openapi-typescript" });
+
+    const linked = await filesLinkedToOldNames(
+      [
+        ["a", "b"],
+        ["a", "c"],
+      ],
+      files,
+    );
+
+    expect([...linked].sort()).toEqual(["a", "b", "c"]);
+  });
+
   it("filesLinkedToOldNames gives no file of a group whose old name is in an unreadable file", async () => {
     const files = new InMemoryProjectFiles({ a: "x", b: "openapi-fetch" }, [], {
       unreadable: { b: { kind: "not-utf-8" } },

@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import {
   type CoverRejection,
-  coveringTemplateKeys,
+  checkedKeyOf,
+  coveringTemplateKeys as coveringOfCheckedKeys,
   type PathKey,
   type PathKeyPart,
   type PathPlaceholder,
@@ -13,6 +14,14 @@ const text = (value: string): PathKeyPart => ({ kind: "text", text: value });
 const slot = (type: PathPlaceholder): PathKeyPart => ({ kind: "placeholder", type });
 const literal = (url: string): PathKey => ({ kind: "literal", url });
 const template = (...parts: PathKeyPart[]): PathKey => ({ kind: "template", parts });
+
+/** `coveringTemplateKeys` of the keys, checked as `pathsObjectType` checks them. */
+function coveringTemplateKeys(
+  keys: readonly PathKey[],
+  isRejected?: CoverRejection,
+): ReadonlySet<number> {
+  return coveringOfCheckedKeys(keys.map(checkedKeyOf), isRejected);
+}
 
 describe("coveringTemplateKeys", () => {
   it("coveringTemplateKeys with a string placeholder covers a literal key under it", () => {
@@ -175,6 +184,50 @@ describe("coveringTemplateKeys", () => {
     ];
 
     expect(coveringTemplateKeys(keys)).toEqual(new Set([1]));
+  });
+
+  it("coveringTemplateKeys gives templates of one first prefix their own candidates", () => {
+    // Both templates start with "/f/true/"; only the boolean one also reaches "/f/false/a/end".
+    const keys = [
+      template(text("/f/true/"), slot("string")),
+      template(text("/f/"), slot("boolean"), text("/"), slot("string"), text("/end")),
+      literal("/f/false/a/end"),
+    ];
+
+    expect(coveringTemplateKeys(keys)).toEqual(new Set([1]));
+  });
+
+  it("coveringTemplateKeys checks every candidate of a prefix for each of its templates", () => {
+    const keys = [
+      template(text("/a/"), slot("string"), text("/x")),
+      template(text("/a/"), slot("number")),
+      literal("/a/5"),
+    ];
+
+    expect(coveringTemplateKeys(keys)).toEqual(new Set([1]));
+  });
+
+  it("coveringTemplateKeys with a boolean last placeholder covers a key ending in either text", () => {
+    const keys = [
+      template(text("/g/"), slot("string"), text("/"), slot("boolean")),
+      literal("/g/a/false"),
+      template(text("/h/"), slot("string"), text("/"), slot("boolean")),
+      literal("/h/a/true"),
+    ];
+
+    expect(coveringTemplateKeys(keys)).toEqual(new Set([0, 2]));
+  });
+
+  it("coveringTemplateKeys tells two boolean-only templates apart by their texts", () => {
+    const keys = [template(text("/a/"), slot("boolean")), template(text("/b/"), slot("boolean"))];
+
+    expect(coveringTemplateKeys(keys)).toEqual(new Set());
+  });
+
+  it("coveringTemplateKeys skips a key under the first text that ends with another text", () => {
+    const keys = [template(text("/g/"), slot("string"), text("/x")), literal("/g/a/xy")];
+
+    expect(coveringTemplateKeys(keys)).toEqual(new Set());
   });
 
   it("coveringTemplateKeys of 20 000 keys compares only the keys under each template", () => {

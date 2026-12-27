@@ -2,12 +2,14 @@ import { describe, expect, it } from "vitest";
 import { createJsonTextReader } from "../../src/adapters/json-text/json-text.js";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { fileMigrationFor } from "../../src/application/file-migrations.js";
+import { NO_SOURCED_SCRIPTS } from "../../src/application/sourced-scripts.js";
 import { NO_YAML_REACH } from "../../src/application/yaml-file-reach.js";
 import { NO_CATALOG_PLAN } from "../../src/domain/catalog-plan.js";
 import { NO_CALLED_MAKEFILES } from "../../src/domain/make-calls.js";
 import { makefileMigrator } from "../../src/domain/makefile-migration.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
+import { withoutProofs } from "../support/proven-renames.js";
 
 const context = {
   version: "1.0.0",
@@ -18,6 +20,9 @@ const context = {
   yamlReach: NO_YAML_REACH,
   makefiles: makefileMigrator(NO_CALLED_MAKEFILES),
   linkedFiles: new Set<string>(),
+  keptBodies: new Map(),
+  heldValues: new Map(),
+  sourcedScripts: NO_SOURCED_SCRIPTS,
   rewriter: new StubCallbackRewriter(),
   scanner: new QuotedStringScanner(),
   readers: { json: createJsonTextReader(), yaml: createYamlTextReader() },
@@ -43,7 +48,7 @@ describe("migratePackageManifest and the fields of other tools", () => {
       scripts: { gen: "wireit" },
       wireit: { gen: { command: "openapi-typesafe a.yaml --immutable", files: ["a.yaml"] } },
     });
-    expect(migrated.changes).toContainEqual({
+    expect(withoutProofs(migrated.changes)).toContainEqual({
       kind: "command-renamed",
       location: "wireit.gen.command",
     });

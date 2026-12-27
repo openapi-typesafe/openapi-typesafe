@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
-import { migrateCommand, migrateCommandLines } from "../../src/domain/command-migration.js";
 import { type DocumentString, documentStrings } from "../../src/domain/config-documents.js";
+import { migrateCommand, migrateCommandLines } from "../../src/domain/script-migration.js";
 import { shellAssignments } from "../../src/domain/shell-assignments.js";
-import { shellCommands } from "../../src/domain/shell-words.js";
+import { ownParsedCommands } from "../../src/domain/shell-policy/parsed-commands.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
 
 const yaml = createYamlTextReader();
@@ -18,7 +18,7 @@ const BRACED_GEN = ["$", "{GEN}"].join("");
 
 /** The assignments of the first command of `text`, as name and value. */
 const assignmentsOf = (text: string) =>
-  shellAssignments(shellCommands(text)[0] ?? []).map(({ name, value }) => ({ name, value }));
+  shellAssignments(ownParsedCommands(text)[0] ?? []).map(({ name, value }) => ({ name, value }));
 
 describe("shellAssignments", () => {
   it("shellAssignments reads assignments before a command and as builtin arguments", () => {
@@ -62,11 +62,21 @@ describe("migrateCommandLines and shell variables", () => {
     expect(migrated.manualSteps).toEqual([]);
   });
 
-  it("migrateCommandLines reports old flags in a variable that the generator gets", () => {
+  // Atomic renames: the variable's flags block the rename, so the name is kept too.
+  it("migrateCommandLines keeps the name before a variable of old flags", () => {
     const text = lines("FLAGS=-it", "openapi-typescript a.yaml $FLAGS");
 
-    expect(migrateCommandLines(text, "gen.sh").manualSteps).toEqual([
-      { kind: "flags-in-variable", location: "gen.sh:2", variable: "$FLAGS", flags: ["-it"] },
+    const migrated = migrateCommandLines(text, "gen.sh");
+
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual([
+      {
+        kind: "old-name-in-command",
+        location: "gen.sh:2",
+        word: "openapi-typescript",
+        keptFlags: ["-it"],
+        blockedBy: "$FLAGS",
+      },
     ]);
   });
 
@@ -75,13 +85,20 @@ describe("migrateCommandLines and shell variables", () => {
 
     const migrated = migrateCommandLines(text, "gen.sh");
 
-    expect(migrated.text).toBe(lines("GEN=openapi-typesafe", "GEN=prettier", `${GEN} a.yaml -it`));
+    expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([
+      {
+        kind: "old-name-in-command",
+        location: "gen.sh:1",
+        word: "openapi-typescript",
+        calledWith: { location: "gen.sh:3", flags: ["-it"] },
+      },
       {
         kind: "variable-not-only-generator",
         location: "gen.sh:3",
         variable: GEN,
         flags: ["-it"],
+        keptAt: "gen.sh:1",
       },
     ]);
   });
@@ -145,9 +162,21 @@ describe("migrateYamlCommands and shell variables", () => {
 
     const migrated = migrateYamlCommands(text, "ci.yml", stringsOf(text));
 
-    expect(migrated.text).toContain(`GEN=openapi-typesafe; ${GEN} a.yaml -it`);
+    expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([
-      expect.objectContaining({ kind: "variable-not-only-generator", variable: GEN }),
+      {
+        kind: "old-name-in-command",
+        location: "ci.yml:6",
+        word: "openapi-typescript",
+        calledWith: { location: "ci.yml:6", flags: ["-it"] },
+      },
+      {
+        kind: "variable-not-only-generator",
+        location: "ci.yml:6",
+        variable: GEN,
+        flags: ["-it"],
+        keptAt: "ci.yml:6",
+      },
     ]);
   });
 });

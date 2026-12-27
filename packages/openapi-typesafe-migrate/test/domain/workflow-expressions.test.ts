@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { type DocumentString, documentStrings } from "../../src/domain/config-documents.js";
-import { shellCommands } from "../../src/domain/shell-words.js";
 import { expressionLiterals, isWholeExpression } from "../../src/domain/workflow-expressions.js";
 import { migrateYamlCommands } from "../../src/domain/yaml-migration.js";
+import { withoutProofs } from "../support/proven-renames.js";
 
 const yaml = createYamlTextReader();
 function stringsOf(text: string): DocumentString[] {
@@ -14,6 +14,14 @@ function stringsOf(text: string): DocumentString[] {
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
 /** `${{ body }}`, built so that no template literal holds the text `${`. */
 const expression = (body: string): string => ["$", "{{ ", body, " }}"].join("");
+/** Atomic renames: flags that a variable holds block the rename, so the name is kept too. */
+const keptNameStep = (location: string, blockedBy: string, keptFlags: string[]) => ({
+  kind: "old-name-in-command",
+  location,
+  word: "openapi-typescript",
+  keptFlags,
+  blockedBy,
+});
 
 describe("workflow expressions", () => {
   it("expressionLiterals gives the string literals of an expression with their offsets", () => {
@@ -52,46 +60,6 @@ describe("workflow expressions", () => {
 
     expect(words.map(isWholeExpression)).toEqual([true, true, false, false, true, false]);
   });
-
-  it("shellCommands reads an expression with blanks as one word and its literals as commands", () => {
-    const text = `${expression("inputs.gen || 'npx openapi-typescript'")} a.yaml`;
-
-    const words = shellCommands(text).map((command) => command.map((word) => word.value));
-
-    expect(words).toEqual([
-      [expression("inputs.gen || 'npx openapi-typescript'"), "a.yaml"],
-      ["npx", "openapi-typescript"],
-    ]);
-  });
-
-  it("shellCommands reads an expansion in a literal, as the shell gets it", () => {
-    const text = expression(["format('", "$", "{X:-npx openapi-typescript}')"].join(""));
-
-    const words = shellCommands(text).map((command) => command.map((word) => word.value));
-
-    expect(words.at(-1)).toEqual(["npx", "openapi-typescript"]);
-  });
-
-  it("shellCommands reads a literal of an expression before a shell default", () => {
-    const text = `${expression("inputs.a || 'npx openapi-typescript'")}${["$", "{X:-y}"].join("")}`;
-
-    const words = shellCommands(text).map((command) => command.map((word) => word.value));
-
-    expect(words).toContainEqual(["npx", "openapi-typescript"]);
-  });
-
-  it("shellCommands reads a literal of an expression in a shell default once", () => {
-    const inner = expression("inputs.gen || 'npx openapi-typescript'");
-    const text = `${["$", "{GEN:-"].join("")}${inner}} a.yaml`;
-
-    const words = shellCommands(text).map((command) => command.map((word) => word.raw));
-
-    expect(words).toEqual([
-      [text.replace(" a.yaml", ""), "a.yaml"],
-      [inner],
-      ["npx", "openapi-typescript"],
-    ]);
-  });
 });
 
 describe("migrateYamlCommands and workflow expressions", () => {
@@ -124,7 +92,7 @@ describe("migrateYamlCommands and workflow expressions", () => {
     const migrated = migrateYamlCommands(text, "ci.yml", stringsOf(text));
 
     expect(migrated.text).toBe(text.replaceAll("openapi-typescript'", "openapi-typesafe'"));
-    expect(migrated.changes).toEqual([
+    expect(withoutProofs(migrated.changes)).toEqual([
       { kind: "command-renamed", location: "ci.yml:4" },
       { kind: "command-renamed", location: "ci.yml:5" },
     ]);
@@ -179,17 +147,15 @@ describe("migrateYamlCommands and workflow expressions", () => {
     const migrated = migrateYamlCommands(text, "action.yml", stringsOf(text));
 
     expect(migrated.manualSteps).toEqual([
+      keptNameStep("action.yml:7", expression("inputs.flags"), ["--immutable-types"]),
+      keptNameStep("action.yml:8", `"${expression("inputs.more")}"`, ["-it"]),
+      // A caller may pass any value for an input, so an input without old flags blocks too.
       {
-        kind: "flags-in-variable",
-        location: "action.yml:7",
-        variable: expression("inputs.flags"),
-        flags: ["--immutable-types"],
-      },
-      {
-        kind: "flags-in-variable",
-        location: "action.yml:8",
-        variable: `"${expression("inputs.more")}"`,
-        flags: ["-it"],
+        kind: "old-name-in-command",
+        location: "action.yml:9",
+        word: "openapi-typescript",
+        blockedBy: expression("inputs.other"),
+        blockerValue: "unknown",
       },
     ]);
   });
@@ -208,12 +174,7 @@ describe("migrateYamlCommands and workflow expressions", () => {
     const migrated = migrateYamlCommands(text, "ci.yml", stringsOf(text));
 
     expect(migrated.manualSteps).toEqual([
-      {
-        kind: "flags-in-variable",
-        location: "ci.yml:7",
-        variable: expression("inputs.flags"),
-        flags: ["-it"],
-      },
+      keptNameStep("ci.yml:7", expression("inputs.flags"), ["-it"]),
     ]);
   });
 
@@ -236,13 +197,6 @@ describe("migrateYamlCommands and workflow expressions", () => {
 });
 
 describe("workflow expressions in other forms", () => {
-  /** A step that says a word or a variable holds old flags. */
-  const flagsStep = (location: string, variable: string, flags: string[]) => ({
-    kind: "flags-in-variable",
-    location,
-    variable,
-    flags,
-  });
   const workflow = (...steps: string[]): string =>
     lines(
       "on:",
@@ -264,7 +218,7 @@ describe("workflow expressions in other forms", () => {
 
     const migrated = migrateYamlCommands(text, "gen.yml", stringsOf(text));
 
-    expect(migrated.manualSteps).toEqual([flagsStep("gen.yml:11", word, ["-it"])]);
+    expect(migrated.manualSteps).toEqual([keptNameStep("gen.yml:11", word, ["-it"])]);
   });
 
   it("migrateYamlCommands reads an input only by its own name in an expression", () => {
@@ -279,10 +233,8 @@ describe("workflow expressions in other forms", () => {
 
     const migrated = migrateYamlCommands(text, "gen.yml", stringsOf(text));
 
-    expect(migrated.manualSteps).toEqual([
-      flagsStep("gen.yml:11", fl, ["-it"]),
-      flagsStep("gen.yml:11", out, ["-ap"]),
-    ]);
+    // One step for the one invocation: the first variable blocks, both keep their flags.
+    expect(migrated.manualSteps).toEqual([keptNameStep("gen.yml:11", fl, ["-it", "-ap"])]);
   });
 
   it("migrateYamlCommands reports an old flag in the literal of an expression argument", () => {
@@ -291,7 +243,7 @@ describe("workflow expressions in other forms", () => {
 
     const migrated = migrateYamlCommands(text, "gen.yml", stringsOf(text));
 
-    expect(migrated.manualSteps).toEqual([flagsStep("gen.yml:11", word, ["-ap"])]);
+    expect(migrated.manualSteps).toEqual([keptNameStep("gen.yml:11", word, ["-ap"])]);
   });
 
   it("migrateYamlCommands reports the flags after a shell default that is an input", () => {

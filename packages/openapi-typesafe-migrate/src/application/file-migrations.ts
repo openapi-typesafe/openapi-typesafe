@@ -1,23 +1,19 @@
 import { isApiDescription } from "../domain/api-descriptions.js";
-import { migrateCommandLines } from "../domain/command-migration.js";
 import { DENO_TASK_PATHS, MANIFEST_COMMAND_PATHS } from "../domain/command-paths.js";
-import { commandStringSteps } from "../domain/command-strings.js";
-import { localPackagesFor, undeclaredImportSteps } from "../domain/declared-packages.js";
 import { migrateDockerfile } from "../domain/dockerfile-migration.js";
 import { migrateImportMap } from "../domain/import-map-migration.js";
 import { importMapSteps } from "../domain/import-map-reference.js";
-import { isJestConfig, jestJsonSteps, jestScriptSteps } from "../domain/jest-config.js";
+import { jestJsonSteps } from "../domain/jest-config.js";
 import { migrateJustfile } from "../domain/justfile-migration.js";
 import { migratePackageManifest, unreadManifest } from "../domain/manifest-migration.js";
-import { type FileMigration, unchanged } from "../domain/migration-findings.js";
+import { unchanged } from "../domain/migration-findings.js";
+import { mergedScripts } from "../domain/package-scripts.js";
 import { oldPackagePatchSteps, patchedOldPackage } from "../domain/patch-files.js";
-import {
-  importedSpecifiers,
-  migrateModuleSpecifiers,
-  SOURCE_EXTENSIONS,
-} from "../domain/source-migration.js";
+import { migrateCommandLines } from "../domain/script-migration.js";
+import { SOURCE_EXTENSIONS } from "../domain/source-migration.js";
 import { aliasedPackagesFor } from "../domain/successor-aliases.js";
 import { migrateTsconfig } from "../domain/tsconfig-migration.js";
+import { withUniqueSteps } from "../domain/unique-steps.js";
 import {
   migrateWorkspaceCatalogs,
   PNPM_WORKSPACE_FILE,
@@ -32,60 +28,41 @@ import {
 } from "./command-config-kinds.js";
 import {
   type ConfigStep,
-  chain,
   type FileKind,
   jsonConfig,
   type MigrationContext,
   stringsStep,
   usedValuesStep,
   whenNamed,
+  whenNamedOrRunning,
   withSteps,
   yamlConfig,
 } from "./config-steps.js";
+import { dotenvData, sourcedDotenv } from "./dotenv-kinds.js";
 import { type NamedImportMaps, NO_NAMED_IMPORT_MAPS } from "./named-import-maps.js";
 import {
   baseName,
   DENO_CONFIG_FILES,
-  DEPENDABOT_FILES,
-  DOCKERFILE_NAMES,
   extensionOf,
-  HUSKY_FOLDER,
-  HUSKY_INTERNALS,
   IMPORT_MAP_FILE,
   isCiConfigFile,
+  isDependabotConfig,
+  isDockerfileName,
+  isDotenvPath,
+  isShellScriptPath,
   JEST_JSON_CONFIG_FILE,
   JSON5_MANIFEST_FILE,
   JUSTFILE_NAMES,
   LOCK_FILES,
   MANIFEST_FILE,
   PROJECT_CONFIG_NAME,
-  SHELL_EXTENSIONS,
   WORKSPACE_FILE,
   YAML_EXTENSIONS,
   YAML_MANIFEST_FILES,
   YARNRC_FILE_NAME,
 } from "./project-file-names.js";
-import { composeReadingOf, outsideVariablesOf, yamlKindOf } from "./yaml-file-reach.js";
-
-const isHuskyHook = (path: string): boolean =>
-  (path.startsWith(HUSKY_FOLDER) || path.includes(`/${HUSKY_FOLDER}`)) &&
-  !path.includes(HUSKY_INTERNALS);
-
-const isDependabotConfig = (path: string): boolean =>
-  [...DEPENDABOT_FILES].some((file) => path === file || path.endsWith(`/${file}`));
-
-/** Module specifiers and `transform` callbacks are migrated; command strings are reported. */
-function migrateSource(text: string, path: string, context: MigrationContext): FileMigration {
-  const strings = context.scanner.scan(text, path);
-  const kept = localPackagesFor(context.manifests, path);
-  const migrated = chain(migrateModuleSpecifiers(text, strings, context.version, kept), (renamed) =>
-    context.rewriter.rewrite(renamed, path),
-  );
-  const imports = importedSpecifiers(text, strings);
-  const undeclared = undeclaredImportSteps(imports, path, context.manifests);
-  const patterns = isJestConfig(baseName(path)) ? jestScriptSteps(text, strings) : [];
-  return withSteps(migrated, [...commandStringSteps(text, strings), ...undeclared, ...patterns]);
-}
+import { migrateSource } from "./source-file-migration.js";
+import { composeReadingOf, envFilesOf, outsideVariablesOf, yamlKindOf } from "./yaml-file-reach.js";
 
 /** A Deno import map, in its own file or in a config. */
 const importMapStep =
@@ -95,22 +72,27 @@ const importMapStep =
 
 const importMapFile = jsonConfig(({ version }) => [importMapStep(version)]);
 
-/**
- * The commands of a YAML file; an API description (an OpenAPI document) and the files it reaches
- * by `$ref` are data and stay. A CI config is never one (project-file-names.ts).
- */
+/** The commands of a YAML file; an API description and its `$ref` files are data and stay. */
 const yamlCommandsStep =
-  (path: string, { apiDescriptionParts, yamlReach }: MigrationContext): ConfigStep =>
+  (
+    path: string,
+    { apiDescriptionParts, yamlReach, sourcedScripts, heldValues }: MigrationContext,
+  ): ConfigStep =>
   (text, read) => {
     const isCiFile = isCiConfigFile(path) || yamlReach.kinds.has(path);
     const isApi = !isCiFile && read.kind === "read" && isApiDescription(read.documents);
     return apiDescriptionParts.has(path) || isApi
       ? unchanged(text)
-      : usedValuesStep((current, values) =>
+      : usedValuesStep(yamlKindOf(yamlReach, path), (current, values) =>
           migrateYamlCommands(current, path, values, {
             ...yamlKindOf(yamlReach, path),
             outsideVariables: outsideVariablesOf(yamlReach, path),
+            ...envFilesOf(yamlReach, path),
+            programs: sourcedScripts.programs,
+            stepFiles: sourcedScripts.stepFiles,
+            sourced: isCiFile ? sourcedScripts.ciSiteOf?.(path) : undefined,
             ...composeReadingOf(yamlReach, path),
+            held: heldValues.get(path),
           }),
         )(text, read);
   };
@@ -122,9 +104,27 @@ const manifestTarget = ({ version, catalogs, aliases }: MigrationContext, path: 
   aliased: aliasedPackagesFor(aliases, path),
 });
 
+/** The scripts of every manifest of the project, which a workspace runner may call by name. */
+const workspaceScripts = ({ manifests }: MigrationContext) =>
+  mergedScripts(manifests.flatMap(({ scripts }) => scripts ?? []));
+
 /** A Makefile, read with the Makefiles that include it and the files it includes. */
 const makefile: FileKind["migrate"] = whenNamed((text, path, context) =>
   context.makefiles.migrate(text, path),
+);
+
+const justfile: FileKind["migrate"] = whenNamed((text, path, context) =>
+  migrateJustfile(text, path, context.keptBodies.get(path), context.heldValues.get(path)),
+);
+
+/** A Dockerfile, by its name or as a Compose `build` names it, kept for a run's old flags. */
+const dockerfile: FileKind["migrate"] = whenNamed((text, path, context) =>
+  migrateDockerfile(text, path, context.keptBodies.get(path), context.heldValues.get(path)),
+);
+
+/** A shell script, read with the project files it sources. */
+const shellScript: FileKind["migrate"] = whenNamed((text, path, context) =>
+  migrateCommandLines(text, path, context.sourcedScripts.siteOf(path)),
 );
 
 /** The kinds in order; the first that matches a path migrates it. */
@@ -133,7 +133,12 @@ const FILE_KINDS: readonly FileKind[] = [
     matches: (path) => baseName(path) === MANIFEST_FILE,
     migrate: jsonConfig((context, path) => [
       (text, read) => migratePackageManifest(text, read, manifestTarget(context, path)),
-      jsonCommandsStep(MANIFEST_COMMAND_PATHS),
+      jsonCommandsStep(MANIFEST_COMMAND_PATHS, {
+        workspace: workspaceScripts(context),
+        outsideCallers: (name) => context.sourcedScripts.scriptCallers?.(path, name) ?? [],
+        manifestCallers: (name) => context.sourcedScripts.scriptRefusers?.(path, name) ?? [],
+        passesMakeNames: (name) => context.sourcedScripts.passesMakeNames?.(path, name) === true,
+      }),
     ]),
   },
   {
@@ -199,11 +204,11 @@ const FILE_KINDS: readonly FileKind[] = [
   },
   {
     matches: (path) => YAML_EXTENSIONS.has(extensionOf(path)),
-    migrate: whenNamed(yamlConfig((context, path) => [yamlCommandsStep(path, context)])),
+    migrate: whenNamedOrRunning(yamlConfig((context, path) => [yamlCommandsStep(path, context)])),
   },
   {
-    matches: (path) => DOCKERFILE_NAMES.has(baseName(path)),
-    migrate: whenNamed((text, path) => migrateDockerfile(text, path)),
+    matches: (path) => isDockerfileName(baseName(path)),
+    migrate: dockerfile,
   },
   {
     matches: isMakefilePath,
@@ -211,11 +216,15 @@ const FILE_KINDS: readonly FileKind[] = [
   },
   {
     matches: (path) => JUSTFILE_NAMES.has(baseName(path)),
-    migrate: whenNamed((text, path) => migrateJustfile(text, path)),
+    migrate: justfile,
   },
   {
-    matches: (path) => SHELL_EXTENSIONS.has(extensionOf(path)) || isHuskyHook(path),
-    migrate: whenNamed((text, path) => migrateCommandLines(text, path)),
+    matches: isShellScriptPath,
+    migrate: shellScript,
+  },
+  {
+    matches: isDotenvPath,
+    migrate: dotenvData,
   },
 ];
 
@@ -225,6 +234,12 @@ export interface NamedKinds {
   readonly importMaps: NamedImportMaps;
   /** The files that a Makefile includes (`include config.make`), which make reads as Makefiles. */
   readonly includedMakefiles: ReadonlySet<string>;
+  /** The files that a script sources (`. ./env`), which bash runs as shell scripts. */
+  readonly sourcedScripts?: ReadonlySet<string>;
+  /** The files that a Compose `env_file` names (`config/app.env`), which it reads as dotenv. */
+  readonly dotenvFiles?: ReadonlySet<string>;
+  /** The files that a Compose `build` names (`dockerfile: docker/gen.df`): Dockerfiles. */
+  readonly dockerfiles?: ReadonlySet<string>;
 }
 
 export const NO_NAMED_KINDS: NamedKinds = {
@@ -232,14 +247,8 @@ export const NO_NAMED_KINDS: NamedKinds = {
   includedMakefiles: new Set(),
 };
 
-/**
- * The migration for a file, or undefined when the migration does not read that kind of file.
- * A file that `named` gives a kind has it whatever its name.
- */
-export function fileMigrationFor(
-  path: string,
-  named: NamedKinds = NO_NAMED_KINDS,
-): FileKind["migrate"] | undefined {
+/** The migration of the kind that reads a file, or undefined for none. */
+function kindMigration(path: string, named: NamedKinds): FileKind["migrate"] | undefined {
   if (LOCK_FILES.has(baseName(path))) {
     return undefined;
   }
@@ -249,5 +258,46 @@ export function fileMigrationFor(
   if (named.includedMakefiles.has(path)) {
     return makefile;
   }
-  return FILE_KINDS.find((kind) => kind.matches(path))?.migrate;
+  if (named.dockerfiles?.has(path) === true) {
+    return dockerfile;
+  }
+  // A sourced file that no kind reads by its name (`scripts/env`) is a shell script, and a
+  // sourced dotenv file is read as the shell reads it, where dotenv reads it alike.
+  const isEnvFile = named.dotenvFiles?.has(path) === true;
+  const kind = isEnvFile ? dotenvData : FILE_KINDS.find((one) => one.matches(path))?.migrate;
+  const isSourced = named.sourcedScripts?.has(path) === true;
+  if (kind === dotenvData) {
+    return isSourced ? sourcedDotenv : dotenvData;
+  }
+  return kind ?? (isSourced ? shellScript : undefined);
+}
+
+/** The file kinds whose commands are shell text, which the lexer reads (mention-accounting.ts). */
+export type ShellTextKind = "script" | "makefile" | "justfile" | "dockerfile";
+
+/** The kind of shell text that the migration reads a file as, or undefined for another kind. */
+export function shellTextKindOf(path: string, named: NamedKinds): ShellTextKind | undefined {
+  const kinds = new Map<FileKind["migrate"], ShellTextKind>([
+    [shellScript, "script"],
+    [makefile, "makefile"],
+    [justfile, "justfile"],
+    [dockerfile, "dockerfile"],
+  ]);
+  const migrate = kindMigration(path, named);
+  return migrate === undefined ? undefined : kinds.get(migrate);
+}
+
+/**
+ * The migration for a file, or undefined when the migration does not read that kind of file.
+ * A file that `named` gives a kind has it whatever its name. Each reader's steps are kept once
+ * here (unique-steps.ts), so no reader reports one place twice.
+ */
+export function fileMigrationFor(
+  path: string,
+  named: NamedKinds = NO_NAMED_KINDS,
+): FileKind["migrate"] | undefined {
+  const migrate = kindMigration(path, named);
+  return migrate === undefined
+    ? undefined
+    : (text, file, context) => withUniqueSteps(migrate(text, file, context));
 }

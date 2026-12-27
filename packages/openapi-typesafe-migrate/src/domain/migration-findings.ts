@@ -1,3 +1,11 @@
+import type { GuardedRunStep } from "./guarded-run-step.js";
+import type { KeptPackageStep } from "./kept-package-step.js";
+import type { UncertainCause } from "./make-line-types.js";
+import type { RemovedOptionStep } from "./removed-option-step.js";
+import type { ProvenRename } from "./rename-proof.js";
+import type { SourcePathStep } from "./source-path-steps.js";
+import type { CallerFlags, VariableFlagStep } from "./variable-flag-steps.js";
+
 /**
  * What a migration found in one file: changes it made, and steps it leaves to the user. Both are
  * closed sets of facts, not text; the report turns them into messages (application/report.ts).
@@ -11,16 +19,16 @@ export interface TextPosition {
   readonly column: number;
 }
 
-/** A word as written and the word it would become. */
-export interface WordRename {
-  readonly from: string;
-  readonly to: string;
+/** A piece of a word (or flag) that make builds from text written in different places. */
+export interface WrittenPiece {
+  readonly text: string;
+  readonly location: string;
 }
 
-/**
- * Why the program of a container is not known: the image's own program runs its arguments, or
- * another Compose file may set its entrypoint or command.
- */
+/** A word as written and the word it would become. */
+export type WordRename = { readonly from: string; readonly to: string };
+
+/** Why a container's program is not known: its image's program, or another Compose file. */
 export type ContainerUnknown = "image-program" | "other-file";
 
 /**
@@ -29,6 +37,8 @@ export type ContainerUnknown = "image-program" | "other-file";
  */
 export type IncludeProblem = "not-in-project" | "cycle";
 
+/** A rename in a command that a variable's value holds: the value text is what was rewritten. */
+type InValue = { readonly inValueOf?: string };
 export type Change =
   | {
       readonly kind: "dependency-renamed";
@@ -57,27 +67,40 @@ export type Change =
       readonly name: string;
       readonly spec: string;
     }
-  | { readonly kind: "command-renamed"; readonly location: string }
+  | ({ readonly kind: "command-renamed"; readonly location: string } & InValue & ProvenRename)
   | {
       readonly kind: "package-name-renamed";
       readonly location: string;
       readonly from: string;
       readonly to: string;
     }
-  | {
+  | ({
       readonly kind: "flag-renamed";
       readonly location: string;
       readonly from: string;
       readonly to: string;
-    }
-  | {
-      readonly kind: "specifier-renamed";
-      readonly line: number;
-      readonly from: string;
-      readonly to: string;
-    }
+    } & InValue)
+  | ({ readonly kind: "specifier-renamed"; readonly line: number } & WordRename)
   | { readonly kind: "transform-rewritten"; readonly line: number }
   | { readonly kind: "declaration-removed"; readonly line: number; readonly name: string };
+
+/**
+ * An old package name the tool does not migrate: in a command (`keptFlags`: the old flags kept
+ * with it; `searchPath`: a PATH change before it or before `pathUse`, where a variable that
+ * holds it runs, search-path.ts), in an ignored file, or left after the run (old-name-left).
+ */
+type OldNameStepKind = "old-name-in-command" | "ignored-file-names-package" | "old-name-left";
+
+/**
+ * Why a word after the generator may hold old flags that the tool cannot see: its value is not
+ * known, make may take it from its command line or the environment (`FLAGS ?= …`), or npm
+ * gives it from the `config` of package.json, which `npm config` or the environment may
+ * replace (`$npm_package_config_flags`).
+ */
+export type UnseenValue =
+  | "unknown"
+  | "make-command-line-or-environment"
+  | "npm-config-or-environment";
 
 export type ManualStep =
   | { readonly kind: "entry-not-edited"; readonly field: string; readonly name: string }
@@ -88,13 +111,7 @@ export type ManualStep =
       readonly to: string;
     }
   | {
-      readonly kind: "catalog-reference-kept";
-      readonly field: string;
-      readonly name: string;
-      readonly catalog: string;
-    }
-  | {
-      readonly kind: "catalog-entry-outside";
+      readonly kind: "catalog-reference-kept" | "catalog-entry-outside";
       readonly field: string;
       readonly name: string;
       readonly catalog: string;
@@ -128,25 +145,44 @@ export type ManualStep =
   /** A package manager setting (not an override) that names an old package. */
   | { readonly kind: "setting-names-package"; readonly field: string; readonly name: string }
   | { readonly kind: "versioned-command"; readonly location: string }
-  | {
-      readonly kind: "flags-in-variable";
-      readonly location: string;
-      readonly variable: string;
-      /** The old flags in the variable's value. */
-      readonly flags: readonly string[];
-    }
-  | {
-      readonly kind: "variable-not-only-generator";
-      readonly location: string;
-      readonly variable: string;
-      /** The old flags of the generator after the variable, or in a variable's value there. */
-      readonly flags: readonly string[];
-    }
-  | { readonly kind: "pinned-package"; readonly location: string; readonly name: string }
+  | VariableFlagStep
+  /** A pinned old package, or a removal of one (`npm uninstall x`): kept, it names no successor. */
+  | KeptPackageStep
   | { readonly kind: "old-package-file"; readonly location: string; readonly path: string }
-  | { readonly kind: "old-name-in-command"; readonly location: string; readonly word: string }
+  | GuardedRunStep
+  | {
+      readonly kind: OldNameStepKind;
+      readonly location: string;
+      readonly word: string;
+      readonly pieces?: readonly WrittenPiece[];
+      readonly keptFlags?: readonly string[];
+      /** The word after the name that cannot be renamed, so the invocation kept its name. */
+      readonly blockedBy?: string;
+      /** Why `blockedBy` may hold old flags, when it is a value the tool cannot see. */
+      readonly blockerValue?: UnseenValue;
+      /** A caller that passes old flags to the command's body, which kept the name with them. */
+      readonly calledWith?: CallerFlags;
+      /** A program that gets the value in its environment, unread, so the value was kept. */
+      readonly readBy?: string;
+      readonly searchPath?: "wrapper" | "open";
+      /** Where a variable whose value the step keeps runs it after that PATH change. */
+      readonly pathUse?: string;
+      /** The other lines of the same document whose code shows the old name (old-name-left). */
+      readonly alsoLines?: readonly number[];
+    }
   /** An old flag of the generator whose characters quotes split where it is written. */
-  | { readonly kind: "split-flag"; readonly location: string; readonly flag: string }
+  | {
+      readonly kind: "split-flag";
+      readonly location: string;
+      readonly flag: string;
+      readonly pieces?: readonly WrittenPiece[];
+    }
+  /**
+   * A long option of the old generator left in a final text outside prose (`--immutable-types`,
+   * `immutableTypes: true` in an options object the tool did not read as one).
+   */
+  | { readonly kind: "old-flag-left"; readonly location: string; readonly flag: string }
+  | RemovedOptionStep
   /**
    * Text that a YAML anchor gives to containers that run it differently (one runs the generator,
    * another a program of its own), with the renames the generator's reading would make.
@@ -177,6 +213,27 @@ export type ManualStep =
       readonly renames: readonly WordRename[];
     }
   /**
+   * Words of a generator command that a Makefile runs, written in a file it includes that the
+   * project does not list (git ignores it): the tool does not edit that file, so it names the
+   * renames the command needs there.
+   */
+  | {
+      readonly kind: "unlisted-file-text";
+      readonly location: string;
+      readonly renames: readonly WordRename[];
+    }
+  /**
+   * Make text whose role depends on what the tool does not read (a line after a computed rule
+   * head, a recipe prefix it does not know, eval text past the depth it reads), with the
+   * renames that reading it as shell text would make.
+   */
+  | {
+      readonly kind: "uncertain-make-text";
+      readonly location: string;
+      readonly cause: UncertainCause;
+      readonly renames: readonly WordRename[];
+    }
+  /**
    * A container whose program the tool cannot see, with the renames that reading it as written
    * would make.
    */
@@ -199,6 +256,11 @@ export type ManualStep =
       readonly location: string;
       readonly service: string;
     }
+  /**
+   * A GitLab `!reference` in a command list whose node the tool cannot read (an included file
+   * may hold it), so the commands it gives are not known.
+   */
+  | { readonly kind: "reference-not-read"; readonly location: string; readonly reference: string }
   /** A CI step whose `shell` is a program the tool does not read (`shell: python`). */
   | { readonly kind: "script-not-shell"; readonly location: string; readonly shell: string }
   | { readonly kind: "command-string"; readonly line: number; readonly to: string }
@@ -211,15 +273,7 @@ export type ManualStep =
   | { readonly kind: "options-not-inspected"; readonly line: number }
   /** A spread in the options (`...base`) of an object the tool cannot read. */
   | { readonly kind: "options-spread-not-inspected"; readonly line: number }
-  | { readonly kind: "deep-import"; readonly line: number; readonly specifier: string }
-  /** A module specifier that is a path into the installed files of an old package. */
-  | {
-      readonly kind: "old-package-import";
-      readonly line: number;
-      readonly specifier: string;
-      readonly name: string;
-      readonly to: string;
-    }
+  | SourcePathStep
   /** A specifier of a config (`imports`, `browser`) that reaches into a renamed package. */
   | { readonly kind: "deep-target"; readonly location: string; readonly specifier: string }
   /** A config path into the installed files of an old package, which the new one does not have. */
@@ -284,45 +338,4 @@ export interface FileMigration {
 /** The result for a file that the migration does not touch. */
 export function unchanged(text: string): FileMigration {
   return { text, changes: [], manualSteps: [] };
-}
-
-/** Line number (1-based) of a character offset. */
-export function lineAt(text: string, offset: number): number {
-  let line = 1;
-  for (let index = text.indexOf("\n"); index !== -1 && index < offset; ) {
-    line++;
-    index = text.indexOf("\n", index + 1);
-  }
-  return line;
-}
-
-/**
- * Line numbers (1-based) of character offsets in `text`, for a migration that names many places
- * of one text. The line starts are found once and searched by halves, so naming every command of
- * a large file stays linear in its size (`lineAt` for each one was quadratic: 57 s on 4 MB).
- */
-export function lineLocator(text: string): (offset: number) => number {
-  const lineStarts = [0];
-  for (let index = text.indexOf("\n"); index !== -1; index = text.indexOf("\n", index + 1)) {
-    lineStarts.push(index + 1);
-  }
-  return (offset) => {
-    // The last line start at or before `offset`; a break at `offset` itself ends that line.
-    let low = 0;
-    let high = lineStarts.length - 1;
-    while (low < high) {
-      const middle = Math.ceil((low + high) / 2);
-      if ((lineStarts[middle] as number) <= offset) {
-        low = middle;
-      } else {
-        high = middle - 1;
-      }
-    }
-    return low + 1;
-  };
-}
-
-/** Column number (1-based) of a character offset. */
-export function columnAt(text: string, offset: number): number {
-  return offset - text.lastIndexOf("\n", offset - 1);
 }

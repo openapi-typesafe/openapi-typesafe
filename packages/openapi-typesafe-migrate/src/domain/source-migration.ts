@@ -1,11 +1,7 @@
+import { cliPathArguments, isGeneratorCliPath } from "./cli-path-arguments.js";
 import { type ImportedSpecifier, packageOfSpecifier } from "./declared-packages.js";
 import { MigrationBugError } from "./migration-bug.js";
-import {
-  type Change,
-  type FileMigration,
-  lineLocator,
-  type ManualStep,
-} from "./migration-findings.js";
+import type { Change, FileMigration, ManualStep } from "./migration-findings.js";
 import { isOldPackageNpmSpec, migrateNpmSpec } from "./npm-alias.js";
 import {
   oldPackageInNodeModules,
@@ -13,6 +9,7 @@ import {
   type RenamedSpecifier,
   renamedSpecifier,
 } from "./package-names.js";
+import { lineLocator } from "./text-lines.js";
 import { hideUrlCredentials } from "./url-credentials.js";
 
 /**
@@ -144,6 +141,41 @@ function unrenamedSteps(found: SourceString, line: number, dynamic: string | und
 }
 
 /**
+ * The steps of a renamed specifier: a deep import reaches into the package's files, whose layout
+ * is not part of the contract, and an `npm:` spec whose range could not be replaced is kept.
+ */
+function renamedSteps(renamed: RenamedValue, line: number): ManualStep[] {
+  return [
+    ...(renamed.isDeep ? [{ kind: "deep-import" as const, line, specifier: renamed.to }] : []),
+    ...(renamed.keptSpec === undefined
+      ? []
+      : [{ kind: "spec-kept" as const, name: renamed.to, spec: renamed.keptSpec }]),
+  ];
+}
+
+/**
+ * The steps of a specifier that names the generator's program (cli-path-arguments.ts): kept
+ * where the words passed after it hold old flags, renamed with a step where they are computed.
+ */
+function cliPathSteps(
+  text: string,
+  found: SourceString,
+  renamed: { readonly line: number; readonly to: string },
+): ManualStep[] {
+  if (!isGeneratorCliPath(found.value)) {
+    return [];
+  }
+  const passed = cliPathArguments(text, found.end);
+  const { line } = renamed;
+  if (passed.items.length > 0) {
+    return [{ kind: "cli-path-kept", line, specifier: found.value, flags: [...passed.items] }];
+  }
+  return passed.kind === "open"
+    ? [{ kind: "cli-path-open-words", line, specifier: renamed.to }]
+    : [];
+}
+
+/**
  * Rename the original packages where a source file names them as modules. A string that equals a
  * package name anywhere else (an object key, a label, a config value) may mean the package or
  * may not, so it is reported, not changed. Comments are not strings and stay as written. The
@@ -175,14 +207,13 @@ export function migrateModuleSpecifiers(
       manualSteps.push({ kind: "string-names-package", line, value: found.value, to: renamed.to });
       continue;
     }
+    const cliSteps = cliPathSteps(text, found, { line, to: renamed.to });
+    manualSteps.push(...cliSteps);
+    if (cliSteps.some((step) => step.kind === "cli-path-kept")) {
+      continue;
+    }
     changes.push({ kind: "specifier-renamed", line, from: found.value, to: renamed.to });
-    // A deep import reaches into the package's files, whose layout is not part of the contract.
-    if (renamed.isDeep) {
-      manualSteps.push({ kind: "deep-import", line, specifier: renamed.to });
-    }
-    if (renamed.keptSpec !== undefined) {
-      manualSteps.push({ kind: "spec-kept", name: renamed.to, spec: renamed.keptSpec });
-    }
+    manualSteps.push(...renamedSteps(renamed, line));
     migrated += `${text.slice(copiedUpTo, found.start)}${renamed.to}`;
     copiedUpTo = found.end;
   }

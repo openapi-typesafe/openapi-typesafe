@@ -264,3 +264,16 @@ describe("readMakeLines", () => {
     ]);
   });
 });
+
+describe("readMakeLines and a long Makefile", () => {
+  /** How the work grows with a file without comments is checked in work-growth.test.ts. */
+  const LONG_FILE_LINES = 20_000;
+
+  it("readMakeLines reads every line of a long Makefile without comments", () => {
+    const text = Array.from({ length: LONG_FILE_LINES }, (_, at) => `B${at} = x\n`).join("");
+
+    const { assignments } = readMakeLines(text);
+
+    expect(assignments).toHaveLength(LONG_FILE_LINES);
+  });
+});

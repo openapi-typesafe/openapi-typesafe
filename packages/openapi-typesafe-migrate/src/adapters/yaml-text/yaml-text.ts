@@ -136,7 +136,8 @@ function convert(node: unknown, conversion: Conversion): TreeNode {
   if (isSeq(node)) {
     const inner = flowOf(conversion, node);
     const items = node.items.map((item) => convert(item, inner));
-    return { kind: "list", items, ...anchorOf(node), ...spanOf(node) };
+    const tag = node.tag === undefined ? {} : { tag: node.tag };
+    return { kind: "list", items, ...tag, ...anchorOf(node), ...spanOf(node) };
   }
   if (isMap(node)) {
     const inner = flowOf(conversion, node);

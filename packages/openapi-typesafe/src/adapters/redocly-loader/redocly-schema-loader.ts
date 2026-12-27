@@ -153,7 +153,11 @@ class RedoclySchemaLoader implements SchemaLoader {
     const document = await parseSchema(request.source, { absoluteRef, resolver });
     logger.debug("Parsed schema", "redoc", now() - parseStartedAt);
     assertOpenAPI3(document.parsed);
-    pointMappingNamesAtSchemas(document.parsed);
+    // The resolver parses a document it loads from a URL, and points its mapping names at their
+    // schemas as it parses (`RefAccessResolver.parseDocument`); a second walk would change nothing.
+    if (request.source.kind !== "url") {
+      pointMappingNamesAtSchemas(document.parsed);
+    }
     const bundled = await this.#lintAndBundle(document, resolver, request.shouldLint);
     const isRootAFile = isFileSource(request.source);
     const localFiles = await localFilesRead(document, resolver, isRootAFile);
