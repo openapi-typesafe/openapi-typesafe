@@ -57,6 +57,8 @@ export function regexLiterals(path: string): string[] {
 }
 
 const REG_EXP = "RegExp";
+/** A checkout on Windows may write CRLF. */
+const LINE_BREAK_RE = /\r?\n/;
 
 /**
  * The regular expressions a source file builds at run time (`new RegExp(…)`, `RegExp(…)`), each
@@ -68,7 +70,7 @@ export function builtRegexes(path: string): string[] {
   const visit = (node: ts.Node): void => {
     const isCall = ts.isNewExpression(node) || ts.isCallExpression(node);
     if (isCall && ts.isIdentifier(node.expression) && node.expression.text === REG_EXP) {
-      built.push(node.getText(source).split("\n")[0] ?? "");
+      built.push(node.getText(source).split(LINE_BREAK_RE)[0] ?? "");
     }
     ts.forEachChild(node, visit);
   };

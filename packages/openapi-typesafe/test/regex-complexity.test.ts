@@ -1,4 +1,4 @@
-import { relative } from "node:path";
+import { relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import {
@@ -30,12 +30,14 @@ const BUILT_REGEXES = [
 ];
 const SOURCE_ROOT = fileURLToPath(new URL("../src/", import.meta.url));
 const SOURCES = sourceFilesUnder(SOURCE_ROOT);
+/** A source file by its path from src/, with forward slashes on every system. */
+const sourceName = (path: string): string => relative(SOURCE_ROOT, path).replaceAll(sep, "/");
 /**
  * One test per file that has literals, so each check has its own time bound: all of them in one
  * test passed the bound on a busy machine.
  */
 const FILES_WITH_LITERALS = SOURCES.filter((path) => regexLiterals(path).length > 0).map(
-  (path) => [relative(SOURCE_ROOT, path), path] as const,
+  (path) => [sourceName(path), path] as const,
 );
 
 describe("regular expressions of the sources", () => {
@@ -48,7 +50,7 @@ describe("regular expressions of the sources", () => {
   );
 
   it("the sources build no regular expression at run time but the two character classes", () => {
-    const built = SOURCES.flatMap((path) => builtRegexes(path).map((line) => [relative(SOURCE_ROOT, path), line]));
+    const built = SOURCES.flatMap((path) => builtRegexes(path).map((line) => [sourceName(path), line]));
 
     expect(built).toEqual(BUILT_REGEXES);
   });
