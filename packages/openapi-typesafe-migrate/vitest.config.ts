@@ -1,10 +1,13 @@
-import { defineConfig } from "vitest/config";
+import { configDefaults, defineConfig } from "vitest/config";
 import { createCoverageOptions, LAYER_GLOBS } from "../../vitest.coverage.js";
 
 export default defineConfig({
   test: {
     environment: "node",
     globals: true,
+    // Hundreds of child processes that each count the work of one case: minutes of every core, so
+    // they run on their own (vitest.growth.config.ts, `pnpm run test:growth`).
+    exclude: [...configDefaults.exclude, "test/work-growth.test.ts"],
     // recheck counts the steps of its pure JavaScript matcher, the same on every system
     // (test/support/regex-complexity.ts); its native binaries differ by platform.
     env: { RECHECK_SYNC_BACKEND: "pure" },
