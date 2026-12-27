@@ -61,3 +61,4 @@ breaking change. Day-to-day choices belong in pull requests, not here.
 | [045](./045-terminal-output-shows-control-characters-as-escapes.md) | Terminal output shows control characters as escapes | Accepted |
 | [046](./046-query-keys-name-the-request.md) | Query keys name the request | Accepted |
 | [047](./047-path-overlap-check-cost.md) | The cost of the `--path-params-as-types` overlap check | Accepted |
+| [048](./048-migrate-reads-files-through-one-lexer-parser-and-policy.md) | Migrate reads files through one lexer, parser and policy | Accepted |

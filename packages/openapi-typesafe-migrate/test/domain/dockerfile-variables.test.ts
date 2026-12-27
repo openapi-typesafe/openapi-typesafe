@@ -15,7 +15,7 @@ const dollar = (text: string): string => ["$", text].join("");
 describe("migrateDockerfile and ENV and ARG values", () => {
   it.each([
     ["ENV GEN=node_modules/.bin/openapi-typescript\\ --redoc\\ r.yaml", "RUN $GEN api.yaml"],
-    ['ARG G2="npx "openapi-typescript', "RUN $G2 api.yaml -it"],
+    ['ENV G2="npx "openapi-typescript', "RUN $G2 api.yaml -it"],
     ["ENV GEN='npx openapi-typescript -it'", "RUN $GEN api.yaml"],
     ['ENV GEN "npx openapi-typescript"', "RUN $GEN api.yaml -it"],
     ["ENV A=1 GEN=npx\\ openapi-typescript", "RUN $GEN api.yaml -it"],
@@ -39,7 +39,25 @@ describe("migrateDockerfile and ENV and ARG values", () => {
       "RUN $GEN api.yaml -it",
     );
 
-    expect(migrate(text).text).toContain(`ENV GEN="${dollar("{GEN:-npx openapi-typesafe}")}"`);
+    const migrated = migrate(text);
+
+    // GEN may come from outside, so the run keeps -it, and the value keeps the old name.
+    expect(migrated.text).toBe(text);
+    expect(migrated.manualSteps).toEqual([
+      {
+        kind: "old-name-in-command",
+        location: "Dockerfile:2",
+        word: "openapi-typescript",
+        calledWith: { location: "Dockerfile:3", flags: ["-it"] },
+      },
+      {
+        kind: "variable-not-only-generator",
+        location: "Dockerfile:3",
+        variable: "$GEN",
+        flags: ["-it"],
+        keptAt: "Dockerfile:2",
+      },
+    ]);
   });
 
   it("migrateDockerfile reads the values of a Dockerfile whose escape character is a backtick", () => {
@@ -53,6 +71,7 @@ describe("migrateDockerfile and ENV and ARG values", () => {
     expect(migrate(text).text).toBe(renamed(text));
   });
 
+  // ADR-048: a step names its word as the Source writes it, the continued line too.
   it("migrateDockerfile reports an old name that a continued line splits in a value", () => {
     const text = lines(
       "FROM node:22",
@@ -62,7 +81,7 @@ describe("migrateDockerfile and ENV and ARG values", () => {
     );
 
     expect(migrate(text).manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "Dockerfile:2", word: "openapi-typescript" },
+      { kind: "old-name-in-command", location: "Dockerfile:2", word: "openapi-type\\\nscript" },
     ]);
   });
 
@@ -73,7 +92,7 @@ describe("migrateDockerfile and ENV and ARG values", () => {
 
     expect(migrated.text).toBe(text);
     expect(migrated.manualSteps).toEqual([
-      { kind: "old-name-in-command", location: "Dockerfile:2", word: "openapi-typescript" },
+      { kind: "old-name-in-command", location: "Dockerfile:2", word: "openapi-type\\script" },
     ]);
   });
 });

@@ -1,11 +1,11 @@
 import type { DocumentString } from "./config-documents.js";
 import { runsGenerator } from "./file-variables.js";
-import { shellCommands } from "./shell-words.js";
+import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
 import { environmentEntries } from "./yaml-environment-entries.js";
 import { referencedVariables, type YamlCommandFile } from "./yaml-environments.js";
-import { shellText } from "./yaml-shell-text.js";
 
-const runsGeneratorValue = (value: string): boolean => shellCommands(value).some(runsGenerator);
+const runsGeneratorValue = (value: string): boolean =>
+  PARSED_COMMAND_READER.commands(value).some(runsGenerator);
 
 /**
  * The variables that a YAML file sets to the old generator in its variable maps (a GitLab
@@ -14,13 +14,12 @@ const runsGeneratorValue = (value: string): boolean => shellCommands(value).some
  * (`$GEN api.yaml -it` in `scripts/gen.sh`).
  */
 export function generatorVariables(
-  text: string,
   strings: readonly DocumentString[],
   { environment }: YamlCommandFile,
 ): string[] {
   const entries = environmentEntries(strings, environment);
   return [...entries].flatMap(([value, entry]) => {
-    const shell = value.isEscaped ? value.value : shellText(text, value);
+    const shell = value.value;
     return runsGeneratorValue(shell.slice(entry.head)) ? [entry.name] : [];
   });
 }

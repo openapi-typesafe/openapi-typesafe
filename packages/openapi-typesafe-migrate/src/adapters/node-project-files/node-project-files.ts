@@ -20,9 +20,13 @@ import type {
   ProjectFiles,
   ProjectRootState,
   SkippedFile,
+  UnlistedRead,
 } from "../../application/ports.js";
+import type { FolderListing } from "../../domain/make-wildcards.js";
 import type { GitFileList } from "../git-file-list/git-file-list.js";
-import { entryAt, isInFolder, isRelativeDownward, type ListedEntry } from "./paths-in-root.js";
+import { decodeUtf8, errorCode } from "./file-text.js";
+import { entryAt, type ListedEntry, realPathInRoot } from "./paths-in-root.js";
+import { listFolderEntries, readUnlistedFile } from "./unlisted-files.js";
 
 /**
  * Installed packages, git metadata, build output and the output folders of frameworks and test
@@ -50,34 +54,12 @@ const PERMISSION_BITS = 0o7777;
 /** Only the owner can read the new text until it has the mode of the file it replaces. */
 const TEMPORARY_MODE = 0o600;
 const OUTSIDE_ROOT: FileProblem = { kind: "outside-root" };
-const NOT_UTF_8: FileProblem = { kind: "not-utf-8" };
-const UTF_8 = "utf-8";
-
-/**
- * The text of a file's bytes, or "not-utf-8". Decoding replaces invalid bytes with U+FFFD by
- * default, and writing that text back would destroy them (a Latin-1 `é` became `�`). A fatal
- * decoder refuses them instead. The byte order mark stays in the text, so it is written back.
- */
-function decodeUtf8(bytes: Uint8Array): FileRead {
-  try {
-    const text = new TextDecoder(UTF_8, { fatal: true, ignoreBOM: true }).decode(bytes);
-    return { kind: "read", text };
-  } catch (error) {
-    // The fatal decoder reports invalid bytes as a TypeError; anything else is a bug.
-    if (error instanceof TypeError) {
-      return { kind: "skipped", reason: NOT_UTF_8 };
-    }
-    throw error;
-  }
-}
+/** The error codes that say no file is at a path: none there, or a file where a folder is. */
+const MISSING_PATH_CODES: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
 
 /** The problem of a failed file system call; an error without an error code is passed on. */
 function ioProblem(error: unknown): FileProblem {
-  const code = (error as NodeJS.ErrnoException | undefined)?.code;
-  if (typeof code !== "string") {
-    throw error;
-  }
-  return { kind: "io-error", code };
+  return { kind: "io-error", code: errorCode(error) };
 }
 
 /** What the project files read besides the file system. */
@@ -198,7 +180,7 @@ class NodeProjectFiles implements ProjectFiles {
 
   async read(path: string): Promise<FileRead> {
     try {
-      const target = await this.#pathInRoot(path);
+      const target = await realPathInRoot(this.#root, path);
       return target === undefined
         ? { kind: "skipped", reason: OUTSIDE_ROOT }
         : decodeUtf8(await readFile(target));
@@ -207,9 +189,17 @@ class NodeProjectFiles implements ProjectFiles {
     }
   }
 
+  readUnlisted(path: string): Promise<UnlistedRead> {
+    return readUnlistedFile(this.#root, path);
+  }
+
+  listFolder(path: string): Promise<FolderListing> {
+    return listFolderEntries(this.#root, path);
+  }
+
   async write(path: string, text: string): Promise<FileWrite> {
     try {
-      const target = await this.#pathInRoot(path);
+      const target = await realPathInRoot(this.#root, path);
       if (target === undefined) {
         return { kind: "failed", reason: OUTSIDE_ROOT };
       }
@@ -242,15 +232,6 @@ class NodeProjectFiles implements ProjectFiles {
       this.#options.logger.warn("hard_link_separated", { path, linkCount: nlink });
     }
   }
-
-  /** The real path of a project file, or undefined for one that resolves outside the root. */
-  async #pathInRoot(path: string): Promise<string | undefined> {
-    const realPath = isRelativeDownward(path) ? await realpath(join(this.#root, path)) : undefined;
-    if (realPath === undefined || !isInFolder(await realpath(this.#root), realPath)) {
-      return undefined;
-    }
-    return realPath;
-  }
 }
 
 /** The files of the project in the directory `root`, by `/`-separated relative paths. */
@@ -260,8 +241,6 @@ export function createNodeProjectFiles(
 ): ProjectFiles {
   return new NodeProjectFiles(root, options);
 }
-
-const MISSING_PATH_CODES: ReadonlySet<string> = new Set(["ENOENT", "ENOTDIR"]);
 
 /**
  * Whether `root` is a folder the migration can list, by its real path (a link to a folder is

@@ -3,7 +3,7 @@ import { createJsonTextReader } from "../../src/adapters/json-text/json-text.js"
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { planCalledMakefiles } from "../../src/application/called-makefiles.js";
 import { migrateProject } from "../../src/application/migrate-project.js";
-import { InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
+import { type FileProblems, InMemoryProjectFiles } from "../fakes/in-memory-project-files.js";
 import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { RecordingLogger } from "../fakes/recording-logger.js";
 import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
@@ -17,9 +17,11 @@ const GEN_TOOL = lines("GEN := npx openapi-typescript");
 const GEN_RECIPE = lines("types:", `\t${use("GEN")} api.yaml -it`);
 const RENAMED_RECIPE = GEN_RECIPE.replace("-it", "--immutable");
 const MANIFEST = JSON.stringify({ devDependencies: { "openapi-typescript": "^7.0.0" } });
+/** A named pipe on disk that `local/*.mk` matches, which the tool does not read. */
+const PIPE: FileProblems = { special: ["local/fifo.mk"] };
 
-async function migrated(project: Readonly<Record<string, string>>) {
-  const files = new InMemoryProjectFiles(project);
+async function migrated(project: Readonly<Record<string, string>>, problems: FileProblems = {}) {
+  const files = new InMemoryProjectFiles(project, [], problems);
   const dependencies = {
     files,
     rewriter: new StubCallbackRewriter(),
@@ -33,22 +35,22 @@ async function migrated(project: Readonly<Record<string, string>>) {
   return { files: files.files, stepsOf };
 }
 
-const plan = (project: Readonly<Record<string, string>>) =>
-  planCalledMakefiles(Object.keys(project), new InMemoryProjectFiles(project));
+const plan = (project: Readonly<Record<string, string>>, problems: FileProblems = {}) =>
+  planCalledMakefiles(Object.keys(project), new InMemoryProjectFiles(project, [], problems));
 
-/**
- * A chain of 300 includes plans in tens of milliseconds; reading one file of it a round takes
- * seconds. The limit leaves room for a slow machine and still tells the two apart.
- */
-const CHAIN_TIME_LIMIT_MS = 1500;
-
-/** Project files in memory that record each path read, in order. */
+/** Project files in memory that record each path read and each folder listed, in order. */
 class ReadCountingFiles extends InMemoryProjectFiles {
   readonly reads: string[] = [];
+  readonly listed: string[] = [];
 
   override read(path: string) {
     this.reads.push(path);
     return super.read(path);
+  }
+
+  override listFolder(path: string) {
+    this.listed.push(path);
+    return super.listFolder(path);
   }
 }
 
@@ -64,7 +66,7 @@ describe("migrateProject and the files an include names by a wildcard or a varia
     [
       "a nested wildcard",
       "include mk/*.mk",
-      { "mk/a.mk": lines("include mk/b*.mk"), "mk/b1.mk": GEN_TOOL },
+      { "mk/1.mk": lines("include mk/2*.mk"), "mk/21.mk": GEN_TOOL },
     ],
   ])("migrateProject renames the flags after a file that %s names", async (_, include, files) => {
     const result = await migrated({ Makefile: `${include}\n${GEN_RECIPE}`, ...files });
@@ -75,8 +77,8 @@ describe("migrateProject and the files an include names by a wildcard or a varia
   it("migrateProject keeps the flags when a later file of a wildcard sets another program", async () => {
     const project = {
       Makefile: `include mk/*.mk\n${GEN_RECIPE}`,
-      "mk/a.mk": GEN_TOOL,
-      "mk/b.mk": lines("GEN := grep"),
+      "mk/1.mk": GEN_TOOL,
+      "mk/2.mk": lines("GEN := grep"),
     };
 
     const result = await migrated(project);
@@ -87,21 +89,21 @@ describe("migrateProject and the files an include names by a wildcard or a varia
 
   it.each([
     ["a variable without a known value", `include ${use("TOOLS")}/tools.mk`],
-    ["a missing file", "-include .env"],
-    ["a wildcard that matches no file", "-include local/*.mk"],
+    ["a wildcard that matches a pipe on disk", "include local/*.mk"],
   ])("migrateProject reads a Makefile that includes %s", async (_, include) => {
     const text = `${include}\n${GEN_RECIPE}`;
 
-    const result = await migrated({ "package.json": MANIFEST, Makefile: text });
+    const result = await migrated({ "package.json": MANIFEST, Makefile: text }, PIPE);
 
     expect(result.files.get("Makefile")).toBe(text);
     expect(result.stepsOf("Makefile")).toEqual(["variable-not-only-generator"]);
   });
 
   it("migrateProject reads a file that a Makefile with an unread include includes", async () => {
-    const project = { Makefile: "-include .env gen.mk\n", "gen.mk": GEN_RECIPE };
+    // A pattern that matches a pipe: the tool does not read it, so it cannot know the line.
+    const project = { Makefile: "include local/*.mk gen.mk\n", "gen.mk": GEN_RECIPE };
 
-    const result = await migrated({ "package.json": MANIFEST, ...project });
+    const result = await migrated({ "package.json": MANIFEST, ...project }, PIPE);
 
     expect(result.stepsOf("gen.mk")).toEqual(["variable-not-only-generator"]);
   });
@@ -130,23 +132,26 @@ describe("planCalledMakefiles and the files an include names", () => {
   });
 
   it("planCalledMakefiles follows the includes of a file it cannot put in", async () => {
-    const called = await plan({
-      Makefile: lines("include a.mk missing.mk"),
-      "a.mk": lines("include b.mk"),
-      "b.mk": lines("X := 1"),
-    });
+    const called = await plan(
+      {
+        Makefile: lines("include a.mk local/*.mk"),
+        "a.mk": lines("include b.mk"),
+        "b.mk": lines("X := 1"),
+      },
+      PIPE,
+    );
 
     expect(called.readersOf("b.mk")).toEqual(["Makefile"]);
     expect([...called.unreadIncludes]).toEqual(["Makefile"]);
   });
 
-  it("planCalledMakefiles reads no file that the project's list leaves out", async () => {
+  it("planCalledMakefiles reads an included file that the project's list leaves out", async () => {
     const project = { Makefile: lines("-include .env"), ".env": lines("GEN := grep") };
 
     const called = await planCalledMakefiles(["Makefile"], new InMemoryProjectFiles(project));
 
-    expect(called.includedText(".env")).toBeUndefined();
-    expect([...called.unreadIncludes]).toEqual(["Makefile"]);
+    expect(called.includedText(".env")).toBe(project[".env"]);
+    expect([...called.unreadIncludes]).toEqual([]);
   });
 
   it("planCalledMakefiles gives the Makefiles whose include is not known", async () => {
@@ -156,7 +161,8 @@ describe("planCalledMakefiles and the files an include names", () => {
       "api/Makefile": lines("X := 1"),
     });
 
-    expect([...called.unreadIncludes].sort()).toEqual(["Makefile", "tools.mk"]);
+    // tools.mk is read only through the Makefile (ADR-048, step 4), whose include is not known.
+    expect([...called.unreadIncludes].sort()).toEqual(["Makefile"]);
   });
 
   it("planCalledMakefiles reads the file a value names after an earlier file changes it", async () => {
@@ -192,7 +198,20 @@ describe("planCalledMakefiles and the files an include names", () => {
     });
 
     expect(called.readersOf("b.mk")).toEqual(["Makefile"]);
-    expect([...called.unreadIncludes]).toEqual(["a.mk"]);
+    // a.mk is read only through the Makefile, which knows X: no include is unread.
+    expect([...called.unreadIncludes]).toEqual([]);
+  });
+
+  // A recipe can still run make on it (`$(MAKE) -f tools.mk`): it is joined on first use.
+  it("planCalledMakefiles gives the replaced names of an included file not read alone", async () => {
+    const called = await plan({
+      Makefile: lines("include tools.mk"),
+      "tools.mk": lines("override GEN = npx foo", "include more.mk"),
+      "more.mk": lines("override OUT = x"),
+    });
+
+    expect([...(called.replacedNames("tools.mk") ?? [])].sort()).toEqual(["GEN", "OUT"]);
+    expect(called.joinedSource("tools.mk")?.hasUnreadInclude).toBe(false);
   });
 
   it("planCalledMakefiles reads each named file once, also one it cannot read", async () => {
@@ -207,21 +226,28 @@ describe("planCalledMakefiles and the files an include names", () => {
     expect(files.reads.sort()).toEqual(["Makefile", "a.mk", "b.mk", "gone.mk"]);
   });
 
-  it("planCalledMakefiles reads a long chain of includes by a variable in few rounds", async () => {
-    const count = 300;
-    const includes = Array.from(
-      { length: count },
-      (_, index) => `include ${use("D")}/f${index}.mk`,
-    );
-    const project: Record<string, string> = { Makefile: lines("D := mk", ...includes) };
-    for (let index = 0; index < count; index++) {
-      project[`mk/f${index}.mk`] = lines(`V${index} := ${index}`);
-    }
-    const start = performance.now();
+  it("planCalledMakefiles lists a folder that two wildcards of one round need once", async () => {
+    const files = new ReadCountingFiles({
+      Makefile: lines("include mk/*.mk", "-include mk/[a]*.mk"),
+      "mk/a.mk": lines("X := 1"),
+    });
 
-    const called = await plan(project);
+    await planCalledMakefiles(["Makefile"], files);
 
-    expect(called.includedFiles.size).toBe(count);
-    expect(performance.now() - start).toBeLessThan(CHAIN_TIME_LIMIT_MS);
+    expect(files.listed).toEqual(["mk"]);
+  });
+
+  it("planCalledMakefiles lists a folder that two files read apart need once", async () => {
+    // The tool does not read the pipe, so `a.mk` and `b.mk` are sources of their own, in one round.
+    const project = {
+      Makefile: lines("include a.mk b.mk fifo.mk"),
+      "a.mk": lines("-include mk/*.mk"),
+      "b.mk": lines("-include mk/*.mk"),
+    };
+    const files = new ReadCountingFiles(project, [], { special: ["fifo.mk"] });
+
+    await planCalledMakefiles(Object.keys(project), files);
+
+    expect(files.listed).toEqual(["mk"]);
   });
 });

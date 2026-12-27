@@ -40,28 +40,44 @@ function isEscaped(text: string, from: number, index: number): boolean {
 
 /** Where the logical line that starts at `start` ends, before `limit`: a `\` continues it. */
 export function logicalLineEnd(text: string, start: number, limit: number): number {
-  let end = text.indexOf(LINE_BREAK, start);
-  while (end !== -1 && end < limit && isEscaped(text, start, end)) {
-    end = text.indexOf(LINE_BREAK, end + 1);
+  // The search stays before `limit`: a search for the next line break ran past it, to the end of
+  // a long line, for each of many eval calls on that line (round 7).
+  for (let at = start; at < limit; at++) {
+    if (text[at] === LINE_BREAK && !isEscaped(text, start, at)) {
+      return at;
+    }
   }
-  return end === -1 || end > limit ? limit : end;
+  return limit;
 }
 
 /** Where the comment of a line starts (a `#` that no backslash escapes), or `end` for none. */
 export function commentStart(text: string, start: number, end: number): number {
-  for (let index = text.indexOf(COMMENT, start); index !== -1 && index < end; ) {
-    if (!isEscaped(text, start, index)) {
+  // The search stays inside the line: a search to the end of the text at every line takes time
+  // that grows with the square of a file without comments.
+  for (let index = start; index < end; index++) {
+    if (text[index] === COMMENT && !isEscaped(text, start, index)) {
       return index;
     }
-    index = text.indexOf(COMMENT, index + 1);
   }
   return end;
 }
 
-/** The first index at or after `from` that is not a blank, or `end`. */
+/**
+ * Whether the character at `index` of a logical line continues it: a backslash before a line
+ * break, or that line break. Make joins a continued line with a blank before it reads its own
+ * lines (read.c `collapse_continuations`), so `-include\` then `mk/local.mk` is an include.
+ */
+export const isContinuation = (text: string, index: number): boolean =>
+  text[index] === LINE_BREAK || (text[index] === BACKSLASH && text[index + 1] === LINE_BREAK);
+
+/** Whether the character at `index` of a logical line is a blank or a continuation. */
+export const isLineBlank = (text: string, index: number): boolean =>
+  isBlank(text[index]) || isContinuation(text, index);
+
+/** The first index at or after `from` that is not a blank or a continuation, or `end`. */
 export function skipBlanks(text: string, from: number, end: number): number {
   let index = from;
-  while (index < end && isBlank(text[index])) {
+  while (index < end && isLineBlank(text, index)) {
     index++;
   }
   return index;
@@ -108,7 +124,7 @@ export function findOutsideReferences(
  * Whether the character at `index` splits make's words. Make reads a backslash and the line
  * break it continues as a blank in its own lines, so the backslash splits words too.
  */
-const isWordSeparator = (text: string, index: number): boolean =>
+export const isWordSeparator = (text: string, index: number): boolean =>
   WORD_SEPARATORS.has(text[index] ?? "") ||
   (text[index] === BACKSLASH && text[index + 1] === LINE_BREAK);
 
@@ -137,4 +153,56 @@ export function makeWords(text: string, { start, end }: TextRange): MakeWord[] {
     index = skipSeparators(text, index, end);
   }
   return words;
+}
+
+const CONTINUATION = `${BACKSLASH}${LINE_BREAK}`;
+const JOINED_BLANK = " ";
+
+/** The index after the blanks that start `text`. */
+function leadingBlanksEnd(text: string): number {
+  let index = 0;
+  while (BLANKS.has(text.charAt(index))) {
+    index++;
+  }
+  return index;
+}
+
+/** The index where the blanks that end `text` start. */
+function trailingBlanksStart(text: string): number {
+  let index = text.length;
+  while (index > 0 && BLANKS.has(text.charAt(index - 1))) {
+    index--;
+  }
+  return index;
+}
+
+/**
+ * The text with each backslash line break and the blanks around it read as one blank, as make
+ * reads them in a value or a `define` line. Each piece between two breaks is read once: a
+ * regular expression (`[ \t]*\\\n[ \t]*`) reads a long blank run again from each blank.
+ */
+export function withContinuationsAsBlanks(text: string): string {
+  const pieces = text.split(CONTINUATION);
+  const last = pieces.length - 1;
+  return pieces
+    .map((piece, index) => {
+      const start = index === 0 ? 0 : leadingBlanksEnd(piece);
+      const end = index === last ? piece.length : trailingBlanksStart(piece);
+      return piece.slice(start, Math.max(start, end));
+    })
+    .join(JOINED_BLANK);
+}
+
+/**
+ * The first `$` from `from` before `end`, or -1. A search of the whole text (`indexOf`) scans past
+ * `end` to the next `$`: over many short ranges of a long text (the pieces of deep eval text,
+ * make-eval-pieces.ts), each scanned to the end of the text, a square sum.
+ */
+export function dollarIn(text: string, from: number, end: number): number {
+  for (let at = from; at < end; at++) {
+    if (text[at] === DOLLAR) {
+      return at;
+    }
+  }
+  return -1;
 }

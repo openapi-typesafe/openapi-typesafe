@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { createYamlTextReader } from "../../src/adapters/yaml-text/yaml-text.js";
 import { usedDocumentStrings } from "../../src/domain/config-documents.js";
+import { aliasUseClass } from "../../src/domain/yaml-alias-classes.js";
 import {
   COMPOSE_FILE,
   DEFAULT_YAML_FILE,
@@ -14,7 +15,8 @@ const ESCAPED_GEN = ["$$", "GEN"].join("");
 
 function migrated(text: string, file: string, kind: YamlCommandFile = DEFAULT_YAML_FILE) {
   const read = yaml.read(text);
-  const strings = read.kind === "read" ? usedDocumentStrings(read.documents) : [];
+  const strings =
+    read.kind === "read" ? usedDocumentStrings(read.documents, aliasUseClass(COMPOSE_FILE)) : [];
   return migrateYamlCommands(text, file, strings, kind);
 }
 
@@ -97,13 +99,15 @@ describe("migrateYamlCommands and exec-form shells", () => {
 
     const result = migrated(text, "compose.yaml", COMPOSE_FILE);
 
-    expect(result.text).toBe(renamed(text).replace('["--immutable"]', '["-it"]'));
-    expect(result.changes.map(locationOf).sort()).toEqual([
-      "compose.yaml:3",
-      "compose.yaml:4",
-      "compose.yaml:6",
-    ]);
+    // The command passes -it to the script's `"$@"`, which the tool keeps where it is written:
+    // the script keeps the old name with it (linked renames), and both ends get a step.
+    const [first, second, ...rest] = text.split("\n");
+    const gen = [first, second, ...renamed(rest.slice(0, 2).join("\n")).split("\n")];
+    expect(result.text).toBe([...gen, ...rest.slice(2)].join("\n"));
+    expect(result.changes.map(locationOf).sort()).toEqual(["compose.yaml:3", "compose.yaml:4"]);
     expect(result.manualSteps.map((step) => [step.kind, locationOf(step)])).toEqual([
+      ["caller-arguments", "compose.yaml:6"],
+      ["old-name-in-command", "compose.yaml:6"],
       ["variable-not-only-generator", "compose.yaml:7"],
     ]);
   });

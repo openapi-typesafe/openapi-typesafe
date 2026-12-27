@@ -1,7 +1,8 @@
-import type { TextRange } from "./make-line-text.js";
-import type { ManualStep } from "./migration-findings.js";
-import { namesOriginalPackage } from "./package-names.js";
-import { type ShellCommand, shellCommandsAt } from "./shell-words.js";
+import { dollarIn, type TextRange } from "./make-line-text.js";
+import { referenceCloses } from "./make-reference-closes.js";
+import { makeCommands } from "./make-scripts/make-commands.js";
+import { makeText } from "./make-scripts/make-text.js";
+import type { ShellCommand } from "./shell-word-parts.js";
 
 /**
  * Make expansions in a Makefile: `$(NAME)`, `${NAME}` and function calls such as `$(or …)`. Make
@@ -14,63 +15,34 @@ import { type ShellCommand, shellCommandsAt } from "./shell-words.js";
  */
 
 const DOLLAR = "$";
-const CLOSING: Readonly<Record<string, string>> = { "(": ")", "{": "}" };
-const MASK = "_";
-const BLANK = " ";
-const LINE_BREAK = "\n";
 const ARGUMENT_SEPARATOR = ",";
 
-/** Where the make expansion that starts with the `$` at `start` ends, or undefined for none. */
-function expansionEnd(text: string, start: number): number | undefined {
-  const open = text[start + 1] ?? "";
-  const close = CLOSING[open];
-  if (close === undefined) {
-    return undefined;
-  }
-  let depth = 0;
-  for (let index = start + 1; index < text.length; index++) {
-    if (text[index] === open) {
-      depth++;
-    } else if (text[index] === close && --depth === 0) {
-      return index + 1;
-    }
-  }
-  return undefined;
-}
-
 /** A make expansion: where its `$` is and where it ends. */
-interface Expansion {
+export interface Expansion {
   readonly start: number;
   readonly end: number;
 }
 
-/** The expansions of a text, outside one another; `$$` is a `$` for the shell. */
-function expansionsOf(text: string): Expansion[] {
+/**
+ * The expansions directly inside `range` of `text`, by the closes of the whole text. A body of
+ * an expansion holds the closes of its own openers (a close pops the opener pushed last), so
+ * they are the closes that the body alone gives, and each level is scanned once.
+ */
+export function expansionsIn(
+  text: string,
+  closes: ReadonlyMap<number, number>,
+  range: Expansion,
+): Expansion[] {
   const found: Expansion[] = [];
-  for (let index = text.indexOf(DOLLAR); index !== -1; index = text.indexOf(DOLLAR, index + 1)) {
-    if (text[index + 1] === DOLLAR) {
-      index++;
-      continue;
-    }
-    const end = expansionEnd(text, index);
+  for (let index = dollarIn(text, range.start, range.end); index !== -1; ) {
+    const end = text[index + 1] === DOLLAR ? undefined : closes.get(index + 1);
     if (end !== undefined) {
       found.push({ start: index, end });
-      index = end - 1;
     }
+    const next = end ?? (text[index + 1] === DOLLAR ? index + 2 : index + 1);
+    index = dollarIn(text, next, range.end);
   }
   return found;
-}
-
-/** The text with each expansion turned into one word of the same length. */
-function maskedAll(text: string): string {
-  const parts: string[] = [];
-  let copiedUpTo = 0;
-  for (const { start, end } of expansionsOf(text)) {
-    parts.push(text.slice(copiedUpTo, start + 1), MASK.repeat(end - start - 1));
-    copiedUpTo = end;
-  }
-  parts.push(text.slice(copiedUpTo));
-  return parts.join("");
 }
 
 /** A call of a function: where its argument text is, and where the whole call is. */
@@ -79,153 +51,306 @@ export interface FunctionCall extends TextRange {
 }
 
 /**
- * The text with each `$(…)` and `${…}` expansion turned into one word of the same length, so the
- * shell reads it as make passes it on. A call of `$(eval …)` (`evaluated`, apart from one
- * another) holds Makefile text, which make reads apart from the text around it and expands to
- * nothing: its head and closing parenthesis become line breaks, so the shell reads its argument
- * apart too, and the argument keeps its text, with its own expansions masked.
- */
-export function maskExpansions(text: string, evaluated: readonly FunctionCall[] = []): string {
-  let masked = maskedAll(text);
-  for (const { start, end, call } of evaluated) {
-    const head = `${LINE_BREAK}${BLANK.repeat(start - call.start - 1)}`;
-    const close = `${LINE_BREAK}${BLANK.repeat(call.end - end - 1)}`;
-    const argument = maskedAll(text.slice(start, end));
-    masked = `${masked.slice(0, call.start)}${head}${argument}${close}${masked.slice(call.end)}`;
-  }
-  return masked;
-}
-
-/**
  * Each call of the function `name` in `text` (which starts at `offset` of the whole text), also
  * in other expansions, but not in the argument of such a call.
  */
 export function functionArguments(text: string, name: string, offset = 0): FunctionCall[] {
-  return expansionsOf(text).flatMap(({ start, end }) => {
-    const head = FUNCTION_HEAD_RE.exec(text.slice(start, end));
-    if (head?.[1] === name) {
+  const found: FunctionCall[] = [];
+  const closes = referenceCloses(text);
+  const head = new RegExp(FUNCTION_HEAD_PATTERN, "y");
+  // Calls nest as deep as the text: an explicit stack of the bodies to read, not the call stack,
+  // each read by its place in the text, never copied.
+  const pending: Expansion[] = [{ start: 0, end: text.length }];
+  for (let range = pending.pop(); range !== undefined; range = pending.pop()) {
+    const inner: Expansion[] = [];
+    for (const { start, end } of expansionsIn(text, closes, range)) {
+      head.lastIndex = start;
+      const written = head.exec(text);
       const call = { start: offset + start, end: offset + end };
-      return [{ start: call.start + head[0].length, end: call.end - 1, call }];
+      if (written?.[1] === name && head.lastIndex <= end) {
+        found.push({ start: call.start + written[0].length, end: call.end - 1, call });
+      } else {
+        inner.push({ start: start + 2, end: end - 1 });
+      }
     }
-    const innerStart = start + 2;
-    return functionArguments(text.slice(innerStart, end - 1), name, offset + innerStart);
-  });
+    pending.push(...inner.reverse());
+  }
+  return found.sort((a, b) => a.call.start - b.call.start);
 }
 
 /**
  * The functions whose value is one of their arguments, by the first argument that can be it:
  * `$(if COND,THEN,ELSE)` gives THEN or ELSE, `$(or A,B)` the first that is not empty, `$(and A,B)`
  * the last. `$(strip TEXT)` gives its one argument (commas included) with the blanks between
- * words made one, which the shell splits the same way. Any other function (`$(shell …)`,
- * `$(subst …)`) computes a new text.
+ * words made one, which the shell splits the same way. `$(foreach VAR,LIST,TEXT)` gives TEXT once
+ * per item, so TEXT is a command line where it is written, as each copy is. The command of
+ * `$(shell …)` is a script of its own (command-reads.ts); any other function (`$(call …)`,
+ * `$(subst …)`) computes a new text: its template is a value read where it is set.
  */
 const VALUE_ARGUMENTS: ReadonlyMap<string, number> = new Map([
   ["if", 1],
   ["or", 0],
   ["and", 0],
+  ["foreach", 2],
 ]);
 const WHOLE_TEXT_FUNCTIONS: ReadonlySet<string> = new Set(["strip"]);
+
+/** Whether the tool reads the value of a call of the function `name` from its arguments. */
+export const isValueFunction = (name: string): boolean =>
+  VALUE_ARGUMENTS.has(name) || WHOLE_TEXT_FUNCTIONS.has(name);
+
+/**
+ * Whether a hole of `text` is a call of a function whose arguments the tool reads as command lines
+ * of their own (functionCommands): a script that holds it may hold it short (short-holes.ts).
+ */
+export const isReadCall =
+  (text: string) =>
+  (hole: { readonly span: Expansion }): boolean =>
+    isValueFunction(calledFunction(text, hole.span)?.name ?? "");
+
 /**
  * The head of a function call: `$(`, the function's name and the blanks after it. GNU make names
  * some functions with a hyphen (`filter-out`).
  */
-const FUNCTION_HEAD_RE = /^\$[({]([a-z]+(?:-[a-z]+)*)[ \t]+/;
+export const FUNCTION_HEAD_PATTERN = "\\$[({]([a-z]+(?:-[a-z]+)*)[ \\t]+";
 /** The function whose argument make reads as Makefile text (make-evaluations.ts). */
 export const EVAL = "eval";
-const OPENING: ReadonlySet<string> = new Set(Object.keys(CLOSING));
-const CLOSINGS: ReadonlySet<string> = new Set(Object.values(CLOSING));
+/** The function whose argument make runs in a shell: an embedded script (command-reads.ts). */
+export const SHELL_FUNCTION = "shell";
+/**
+ * The functions that print their argument and give an empty text (round 21): their text is no
+ * command, but make expands the calls inside it first (`$(info $(shell …))`).
+ */
+export const PRINT_FUNCTIONS: ReadonlySet<string> = new Set(["info", "warning", "error"]);
+const OPENING: ReadonlySet<string> = new Set(["(", "{"]);
+const CLOSINGS: ReadonlySet<string> = new Set([")", "}"]);
 
-/** An argument of a function call, as written, and where it starts in the whole text. */
-interface Argument {
-  readonly text: string;
-  readonly start: number;
-}
+/**
+ * An argument of a function call: where it is in the whole text. It is read by its place,
+ * never copied, so calls nested to any depth cost the length of the text.
+ */
+type Argument = Expansion;
 
-/** The arguments of a call between `start` and `end`, split at commas outside parentheses. */
-function callArguments(text: string, start: number, end: number): Argument[] {
+/**
+ * The arguments of a call between `start` and `end`, split at commas outside parentheses. The
+ * expansions inside it (`closes`, of the whole text) are passed over at once: their commas and
+ * parentheses are their own.
+ */
+function callArguments(
+  text: string,
+  { start, end }: Expansion,
+  closes: ReadonlyMap<number, number>,
+): Argument[] {
   const found: Argument[] = [];
   let argumentStart = start;
   let depth = 0;
   for (let index = start; index < end; index++) {
     const char = text[index] as string;
+    const close = char === DOLLAR ? closes.get(index + 1) : undefined;
+    if (close !== undefined && close <= end) {
+      index = close - 1;
+      continue;
+    }
     depth += OPENING.has(char) ? 1 : CLOSINGS.has(char) ? -1 : 0;
     if (char === ARGUMENT_SEPARATOR && depth === 0) {
-      found.push({ text: text.slice(argumentStart, index), start: argumentStart });
+      found.push({ start: argumentStart, end: index });
       argumentStart = index + 1;
     }
   }
-  return [...found, { text: text.slice(argumentStart, end), start: argumentStart }];
+  return [...found, { start: argumentStart, end }];
+}
+
+/** The name of the function an expansion calls, and where its arguments start; or undefined. */
+export function calledFunction(text: string, { start, end }: Expansion) {
+  const head = new RegExp(FUNCTION_HEAD_PATTERN, "y");
+  head.lastIndex = start;
+  const name = head.exec(text)?.[1];
+  return name === undefined || head.lastIndex > end
+    ? undefined
+    : { name, argumentStart: head.lastIndex };
+}
+
+/**
+ * The functions whose value is one of their arguments as make gives it, not a text built from
+ * them, and how their arguments give it: `$(foreach …)` repeats its text, so it is not one of
+ * them. `$(strip …)` gives its one argument (WHOLE_TEXT_FUNCTIONS).
+ */
+const CHOICE_READERS: ReadonlyMap<
+  string,
+  (found: readonly Argument[], plainOf: PlainOf) => CallChoices
+> = new Map([
+  ["if", ifChoices],
+  ["or", orChoices],
+  ["and", andChoices],
+]);
+
+/**
+ * The arguments a call may give: `found`, or nothing unless `isDecided`, when make gives one
+ * of them for certain (a plain condition of `$(if …)`, plain arguments of `$(or …)` and
+ * `$(and …)`, and `$(strip …)`, which gives its one argument with its blanks made one and none
+ * at its ends: `isStripped`).
+ */
+export interface CallChoices {
+  readonly found: readonly Expansion[];
+  readonly isDecided: boolean;
+  readonly isStripped: boolean;
+}
+
+/**
+ * Where the arguments that can be the value of a call of a choice function (CHOICE_READERS,
+ * `strip`) are in `text`, or undefined for another expansion. `closes` are those of the whole
+ * text.
+ */
+export function choiceArguments(
+  text: string,
+  expansion: Expansion,
+  closes: ReadonlyMap<number, number> = referenceCloses(text),
+): CallChoices | undefined {
+  const called = calledFunction(text, expansion);
+  if (called !== undefined && WHOLE_TEXT_FUNCTIONS.has(called.name)) {
+    const found = valueArguments(text, expansion, closes);
+    return { found, isDecided: true, isStripped: true };
+  }
+  const read = called === undefined ? undefined : CHOICE_READERS.get(called.name);
+  if (called === undefined || read === undefined) {
+    return undefined;
+  }
+  const body = { start: called.argumentStart, end: expansion.end - 1 };
+  return read(callArguments(text, body, closes), (argument) => plainText(text, argument));
+}
+
+/** An escaped dollar (`$$`), which make gives as a `$`: plain text, no reference. */
+const ESCAPED_DOLLAR = "$$";
+
+/**
+ * The text an argument gives where make reads it with no reference in it, or undefined. GNU
+ * make 4.4 (8.4) strips a condition and the arguments of `or` and `and` before it tests them.
+ */
+function plainText(text: string, argument: Argument): string | undefined {
+  const written = text.slice(argument.start, argument.end);
+  const unescaped = written.replaceAll(ESCAPED_DOLLAR, "");
+  return unescaped.includes(DOLLAR) ? undefined : written.replaceAll(ESCAPED_DOLLAR, DOLLAR);
+}
+
+/** The text of a plain argument, or undefined for one with a reference. */
+type PlainOf = (argument: Argument) => string | undefined;
+
+const decided = (found: readonly Argument[]): CallChoices => ({
+  found,
+  isDecided: true,
+  isStripped: false,
+});
+const undecided = (found: readonly Argument[]): CallChoices => ({
+  found,
+  isDecided: false,
+  isStripped: false,
+});
+
+/**
+ * `$(if COND,THEN,ELSE)`: a plain condition decides it (true when not blank): THEN, or ELSE
+ * (none when it has none); a computed one gives either.
+ */
+function ifChoices([condition, ...rest]: readonly Argument[], plainOf: PlainOf): CallChoices {
+  const [then, otherwise] = rest;
+  const written = condition === undefined ? undefined : plainOf(condition);
+  if (written === undefined) {
+    return undecided(rest);
+  }
+  const chosen = written.trim() === "" ? otherwise : then;
+  return decided(chosen === undefined ? [] : [chosen]);
+}
+
+/**
+ * `$(or A,B,…)`: the first argument that is not blank. Plain blank arguments are passed over,
+ * a plain one with text is the value; from the first computed one on, any may be.
+ */
+function orChoices(found: readonly Argument[], plainOf: PlainOf): CallChoices {
+  for (const [index, argument] of found.entries()) {
+    const written = plainOf(argument);
+    if (written === undefined) {
+      return undecided(found.slice(index));
+    }
+    if (written.trim() !== "") {
+      return decided([argument]);
+    }
+  }
+  return decided([]);
+}
+
+/**
+ * `$(and A,…,Z)`: nothing when an argument is blank, else the last. A plain blank argument
+ * before any computed one decides nothing; plain ones with text decide the last.
+ */
+function andChoices(found: readonly Argument[], plainOf: PlainOf): CallChoices {
+  const last = found.at(-1);
+  const texts = found.map(plainOf);
+  const firstComputed = texts.indexOf(undefined);
+  const before = firstComputed === -1 ? texts : texts.slice(0, firstComputed);
+  if (before.some((written) => written?.trim() === "") || last === undefined) {
+    return decided([]);
+  }
+  return firstComputed === -1 ? decided([last]) : undecided([last]);
 }
 
 /** The arguments of the expansion that can be its value, or none for another expansion. */
-function valueArguments(text: string, { start, end }: Expansion): Argument[] {
-  const head = FUNCTION_HEAD_RE.exec(text.slice(start, end));
-  const name = head?.[1] ?? "";
-  const first = VALUE_ARGUMENTS.get(name);
-  const argumentStart = start + (head?.[0].length ?? 0);
+export function valueArguments(
+  text: string,
+  expansion: Expansion,
+  closes: ReadonlyMap<number, number>,
+): Argument[] {
+  const called = calledFunction(text, expansion);
+  const name = called?.name ?? "";
+  const body = { start: called?.argumentStart ?? expansion.start, end: expansion.end - 1 };
   if (WHOLE_TEXT_FUNCTIONS.has(name)) {
-    return [{ text: text.slice(argumentStart, end - 1), start: argumentStart }];
+    return [body];
   }
-  return first === undefined ? [] : callArguments(text, argumentStart, end - 1).slice(first);
-}
-
-/** Whether an expansion calls a function whose value the tool does not read. */
-function isUnreadCall(text: string, { start, end }: Expansion): boolean {
-  const name = FUNCTION_HEAD_RE.exec(text.slice(start, end))?.[1];
-  const isRead = VALUE_ARGUMENTS.has(name ?? "") || WHOLE_TEXT_FUNCTIONS.has(name ?? "");
-  return name !== undefined && !isRead;
-}
-
-/** A call of a function that computes a new text, as written, and where it starts. */
-export interface UnreadCall {
-  readonly written: string;
-  readonly start: number;
+  const first = VALUE_ARGUMENTS.get(name);
+  return first === undefined ? [] : callArguments(text, body, closes).slice(first);
 }
 
 /**
- * The calls of functions that compute a new text in `text` (which starts at `offset` of the whole
- * text), also in the value arguments of other calls: their arguments are not read.
+ * Where the value arguments of the function calls of `text` are, also those of calls nested in
+ * such an argument, in the order they are written; walked as `unreadCalls` is.
  */
-function unreadCalls(text: string, offset = 0): UnreadCall[] {
-  return expansionsOf(text).flatMap((expansion) => {
-    const own = isUnreadCall(text, expansion)
-      ? [{ written: text.slice(expansion.start, expansion.end), start: offset + expansion.start }]
-      : [];
-    const nested = valueArguments(text, expansion).flatMap((argument) =>
-      unreadCalls(argument.text, offset + argument.start),
-    );
-    return [...own, ...nested];
-  });
+function valueArgumentRanges(text: string): TextRange[] {
+  const closes = referenceCloses(text);
+  const argumentsOf = (expansions: readonly Expansion[]): Argument[] =>
+    expansions.flatMap((expansion) => valueArguments(text, expansion, closes));
+  const found: TextRange[] = [];
+  const pending = argumentsOf(expansionsIn(text, closes, { start: 0, end: text.length }));
+  pending.reverse();
+  for (let argument = pending.pop(); argument !== undefined; argument = pending.pop()) {
+    const nested = expansionsIn(text, closes, argument);
+    if (!isOneReadCall(text, argument, nested)) {
+      found.push(argument);
+    }
+    pending.push(...argumentsOf(nested).reverse());
+  }
+  return found;
 }
 
 /**
- * The commands in the value arguments of the function calls of `text`, which starts at `offset`
- * of the whole text, also of calls nested in such an argument. Each argument is read as a command
- * line where it is written, with its own expansions as words.
+ * Whether an argument is one call with only blanks around it whose own arguments are read as
+ * command lines (`$(if a,$(if b,…))`): its line is one word, that call's value, which those
+ * arguments are. Reading it as a line again would carry the nested text once per level.
  */
-export function functionCommands(text: string, offset = 0): ShellCommand[] {
-  return expansionsOf(text)
-    .flatMap((expansion) => valueArguments(text, expansion))
-    .flatMap((argument) => [
-      ...shellCommandsAt(maskExpansions(argument.text), offset + argument.start),
-      ...functionCommands(argument.text, offset + argument.start),
-    ]);
+function isOneReadCall(text: string, argument: Argument, nested: readonly Expansion[]): boolean {
+  const [only, ...others] = nested;
+  return (
+    only !== undefined &&
+    others.length === 0 &&
+    isReadCall(text)({ span: only }) &&
+    text.slice(argument.start, only.start).trim() === "" &&
+    text.slice(only.end, argument.end).trim() === ""
+  );
 }
 
 /**
- * A call of a function that computes a new text from arguments that name an old package
- * (`$(firstword npx openapi-typescript)`): the tool does not read what it gives, so it is reported.
+ * The commands in the value arguments of the function calls of `text`, also of calls nested in
+ * such an argument. Each argument is a command line where it is written, read by the shared
+ * lexer (make-commands.ts), with its own references as holes.
+ * A nested call of a function whose arguments are read so is held short there (short-holes.ts):
+ * its text is read once, as its own arguments, not once per level of a nest.
  */
-export const oldNameCalls = (text: string): UnreadCall[] =>
-  unreadCalls(text).filter((call) => namesOriginalPackage(call.written));
-
-/** The steps of the calls that `oldNameCalls` gives. */
-export const unreadCallSteps = (
-  calls: readonly UnreadCall[],
-  locate: (offset: number) => string,
-): ManualStep[] =>
-  calls.map(({ written, start }) => ({
-    kind: "old-name-in-command",
-    location: locate(start),
-    word: written,
-  }));
+export const functionCommands = (text: string): ShellCommand[] =>
+  makeCommands(makeText(text), valueArgumentRanges(text), isReadCall(text));

@@ -1,6 +1,7 @@
 import { assignmentHead, type MakeAssignmentHead } from "./make-definitions.js";
 import { findOutsideReferences, makeWords, type TextRange } from "./make-line-text.js";
 import { assignmentOf, hideComment, type Line, type Reader } from "./make-line-types.js";
+import { DEFAULT_RECIPE_PREFIX, recipePrefixOf } from "./make-recipe-prefix.js";
 
 /**
  * The rule lines of a Makefile: targets, a `:` or `::`, then the prerequisites and an inline
@@ -13,6 +14,7 @@ const GROUPED_TARGETS = "&";
 const DOUBLE_COLON_SECOND = ":";
 /** `|` puts order-only prerequisites after the normal ones; both are built first. */
 const ORDER_ONLY = "|";
+const REFERENCE_START = "$";
 
 /**
  * Read a rule line, or one that sets a variable for its targets. The targets end at the first
@@ -21,8 +23,9 @@ const ORDER_ONLY = "|";
 export function readRule(reader: Reader, line: Line, first: number): void {
   const { text, found } = reader;
   const colon = findOutsideReferences(text, { start: first, end: line.content.end }, COLON);
-  if (colon === -1) {
+  if (colon === -1 || text[line.start] === recipePrefixOf(reader.prefix)) {
     hideComment(found, line);
+    readUnruledLine(reader, line);
     return;
   }
   const targetsEnd = text[colon - 1] === GROUPED_TARGETS ? colon - 1 : colon;
@@ -45,7 +48,34 @@ export function readRule(reader: Reader, line: Line, first: number): void {
     end: semicolon === -1 ? rest.end : semicolon,
   });
   reader.recipes = recipes;
-  found.rules.push({ start: first, end: line.end, targets, prerequisites, recipes });
+  const recipePrefix = recipePrefixOf(reader.prefix) ?? DEFAULT_RECIPE_PREFIX;
+  found.rules.push({ start: first, end: line.end, targets, prerequisites, recipes, recipePrefix });
+}
+
+/**
+ * A line that is no rule as written (GNU make read.c `eval`). Make stops on one that starts with
+ * the recipe prefix ("recipe commences before first target") or that holds no reference
+ * ("missing separator"): it is uncertain. One with a reference may expand to a rule head with
+ * a recipe after `;` (`$(GEN) a.yaml` with `GEN = gen: ; npx openapi-typescript`), or stops on
+ * its expansion: it is uncertain too (`computed-line`). The tool does not read it as a rule head,
+ * so each recipe line after it starts with the prefix outside a rule and is uncertain as well:
+ * whatever the expansion, make runs it for that rule or stops on it, and either way the tool
+ * cannot edit it.
+ */
+function readUnruledLine(reader: Reader, line: Line): void {
+  const { text, found } = reader;
+  const written = text.slice(line.content.start, line.content.end);
+  const recipePrefix = recipePrefixOf(reader.prefix);
+  const isRecipeLine = text[line.start] === recipePrefix;
+  // A line in a rule after an unknown prefix is uncertain already (make-lines.ts readLine).
+  if (found.uncertain.at(-1)?.start !== line.start) {
+    const cause = isRecipeLine
+      ? "recipe-outside-rule"
+      : written.includes(REFERENCE_START)
+        ? "computed-line"
+        : "rejected-line";
+    found.uncertain.push({ start: line.start, end: line.end, recipePrefix, cause });
+  }
 }
 
 /** Read an assignment for some targets (`gen: GEN = x`), whose value ends at `range.end`. */

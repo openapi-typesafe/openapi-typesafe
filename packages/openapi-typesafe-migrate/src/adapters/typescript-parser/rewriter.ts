@@ -3,12 +3,12 @@ import type { CallbackRewriter } from "../../application/ports.js";
 import {
   type Change,
   type FileMigration,
-  lineAt,
   type ManualStep,
   type TransformKeepReason,
   unchanged,
 } from "../../domain/migration-findings.js";
 import { applyTextEdits, type TextEdit } from "../../domain/text-edits.js";
+import { lineAt } from "../../domain/text-lines.js";
 import { callbackTypeEdits } from "./declared-types.js";
 import type { FactoryNames } from "./factory-type-text.js";
 import { createFileBindings, type FileBindings } from "./file-bindings.js";
@@ -21,6 +21,7 @@ import {
   TRANSFORM,
 } from "./option-properties.js";
 import { optionsTypeEdits, optionsTypeReferences } from "./options-type.js";
+import { parsedDeepEnough } from "./parse-depth.js";
 import { plainScriptKind } from "./script-regions.js";
 import { spreadSteps } from "./spread-options.js";
 import { callbackAnnotations, callbackFunction, isSharedFunction } from "./transform-callback.js";
@@ -264,12 +265,14 @@ class TypescriptCallbackRewriter implements CallbackRewriter {
     if (scriptKind === undefined) {
       return unchanged(text);
     }
-    const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, scriptKind);
-    const bindings = createFileBindings(file);
-    if (!bindings.hasGenerator) {
-      return unchanged(text);
-    }
-    return rewriteFile(file, { bindings, following: new Set() });
+    return parsedDeepEnough(path, () => {
+      const file = ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, scriptKind);
+      const bindings = createFileBindings(file);
+      if (!bindings.hasGenerator) {
+        return unchanged(text);
+      }
+      return rewriteFile(file, { bindings, following: new Set() });
+    });
   }
 }
 

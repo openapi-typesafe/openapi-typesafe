@@ -5,7 +5,7 @@ import {
   NX_WORKSPACE_COMMAND_PATHS,
   SIMPLE_GIT_HOOKS_COMMAND_PATHS,
 } from "../domain/command-paths.js";
-import { migrateJsonCommands } from "../domain/json-command-migration.js";
+import { migrateJsonCommands, type ScriptSurroundings } from "../domain/json-command-migration.js";
 import { migratePreCommitHooks } from "../domain/pre-commit-migration.js";
 import { TASKFILE } from "../domain/yaml-environments.js";
 import { migrateYamlCommands, migrateYamlPathCommands } from "../domain/yaml-migration.js";
@@ -28,11 +28,17 @@ import {
   SIMPLE_GIT_HOOKS_FILES,
   TASKFILE_NAMES,
 } from "./project-file-names.js";
-import { outsideVariablesOf } from "./yaml-file-reach.js";
+import { envFilesOf, outsideVariablesOf } from "./yaml-file-reach.js";
 
-/** The commands of a JSON config at the paths of `patterns`. */
-export const jsonCommandsStep = (patterns: readonly CommandPathPattern[]): ConfigStep =>
-  stringsStep((text, strings) => migrateJsonCommands(text, strings, patterns));
+/**
+ * The commands of a JSON config at the paths of `patterns`; a script that calls scripts across
+ * a workspace resolves them in `workspace`.
+ */
+export const jsonCommandsStep = (
+  patterns: readonly CommandPathPattern[],
+  around?: ScriptSurroundings,
+): ConfigStep =>
+  stringsStep((text, strings) => migrateJsonCommands(text, strings, patterns, around));
 
 /** A YAML config whose commands are at the paths of `patterns`. */
 export const yamlPathCommands = (patterns: readonly CommandPathPattern[]): ConfigStep =>
@@ -67,10 +73,12 @@ export const COMMAND_CONFIG_KINDS: readonly FileKind[] = [
     matches: (path) => TASKFILE_NAMES.has(baseName(path)),
     migrate: whenNamed(
       yamlConfig((context, path) => [
-        usedValuesStep((text, values) =>
+        usedValuesStep(TASKFILE, (text, values) =>
           migrateYamlCommands(text, path, values, {
             ...TASKFILE,
             outsideVariables: outsideVariablesOf(context.yamlReach, path),
+            ...envFilesOf(context.yamlReach, path),
+            held: context.heldValues.get(path),
           }),
         ),
       ]),

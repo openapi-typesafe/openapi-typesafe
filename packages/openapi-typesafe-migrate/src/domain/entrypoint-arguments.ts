@@ -1,10 +1,11 @@
 import { type Finding, type Locate, programArgumentFindings } from "./argument-findings.js";
-import { commandWordFindings } from "./command-migration.js";
 import { commandRoles } from "./command-roles.js";
+import { execFormText } from "./exec-form-scripts.js";
 import { NO_VARIABLES, runsGenerator } from "./file-variables.js";
+import { PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
+import { scriptFindings } from "./shell-policy/script-findings.js";
 import { shellScript } from "./shell-scripts.js";
-import type { ShellCommand, ShellWord } from "./shell-words.js";
-import { shellCommands } from "./shell-words.js";
+import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 import type { VariableProgram } from "./variable-programs.js";
 
 /**
@@ -28,7 +29,7 @@ const ARGUMENTS_WORDS: ReadonlySet<string> = new Set(
 
 /** Whether a shell script runs its arguments as a command (`exec "$@"`). */
 function runsArguments(script: string): boolean {
-  return shellCommands(script).some((words) => {
+  return PARSED_COMMAND_READER.commands(script).some((words) => {
     const { program } = commandRoles(words);
     return program !== undefined && ARGUMENTS_WORDS.has(words[program]?.raw ?? "");
   });
@@ -71,9 +72,12 @@ export function containerCommand<Word extends ShellWord>(
 export function entrypointProgram(entrypoint: ShellCommand): VariableProgram {
   const script = shellScript(entrypoint);
   if (script !== undefined) {
-    return shellCommands(script.value).some(runsGenerator) ? "generator-or-other" : "other";
+    const commands = PARSED_COMMAND_READER.commands(script.value);
+    return commands.some(runsGenerator) ? "generator-or-other" : "other";
   }
-  const { changes } = commandWordFindings([entrypoint], () => "");
+  // The policy decides the program of the exec form as the words the container gets.
+  const text = execFormText(entrypoint.map((word) => word.value));
+  const { changes } = scriptFindings(text, () => "");
   return changes.some((change) => change.kind === "command-renamed") ? "generator" : "other";
 }
 

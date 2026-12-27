@@ -8,6 +8,10 @@ import type { FileProblem } from "./ports.js";
  * manual steps have their own module, manual-step-messages.ts.
  */
 
+/** For a rename inside a variable's value: that the value text was rewritten, not a command. */
+const valueNote = ({ inValueOf }: { readonly inValueOf?: string }): string =>
+  inValueOf === undefined ? "" : ` (value of ${inValueOf} rewritten)`;
+
 export function changeMessage(change: Change): string {
   switch (change.kind) {
     case "dependency-renamed":
@@ -19,8 +23,9 @@ export function changeMessage(change: Change): string {
     case "alias-renamed":
       return `${change.field}: ${change.name} → ${change.spec}`;
     case "command-renamed":
-      return `${change.location}: openapi-typescript → openapi-typesafe`;
+      return `${change.location}: openapi-typescript → openapi-typesafe${valueNote(change)}`;
     case "flag-renamed":
+      return `${change.location}: ${change.from} → ${change.to}${valueNote(change)}`;
     case "package-name-renamed":
       return `${change.location}: ${change.from} → ${change.to}`;
     case "specifier-renamed":
@@ -50,10 +55,21 @@ export function skippedMessage(reason: SkipReason): string {
         `the tool could not migrate it (${reason.message}), a bug of the tool: it was not ` +
         "changed, so migrate it by hand, and please report the bug"
       );
+    case "unlisted-too-large":
+      return unlistedTooLargeMessage(reason.limitBytes);
     default:
       return assertNever(reason);
   }
 }
+
+const BYTES_PER_KIB = 1024;
+
+/** Why an unlisted file a reader needs was not read: its size, past the limit in KiB. */
+const unlistedTooLargeMessage = (limitBytes: number): string =>
+  "the project does not list it (git ignores it), and it is larger than the tool reads " +
+  `(${Math.floor(limitBytes / BYTES_PER_KIB)} KiB), so the values it sets were not read: ` +
+  "a command that may read one has a step of its own; migrate the file by hand if it runs " +
+  "the generator";
 
 function writeProblemMessage(reason: FileProblem): string {
   switch (reason.kind) {
@@ -83,6 +99,11 @@ export const NEXT_STEPS: readonly string[] = [
 ];
 
 export const DRY_RUN_NOTE = "Dry run: nothing was written. Run again with --write to apply.";
+/** The end of a write run where a bug of the tool skipped a file (project-writes.ts). */
+export const HELD_NOTE =
+  "Nothing was written: a bug of the tool stopped the migration of a skipped file above, and " +
+  "the renames in the other files must change together with that file's own. Please report " +
+  "the bug. The changes above are what the tool would write without it.";
 export const WRITTEN_NOTE = "Files were written.";
 export const NOTHING_FOUND =
   "Nothing to migrate: no openapi-typescript, openapi-fetch, openapi-react-query " +

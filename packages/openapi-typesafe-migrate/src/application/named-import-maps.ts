@@ -3,6 +3,7 @@ import type { ManifestDeclarations } from "../domain/declared-packages.js";
 import { importMapLocations } from "../domain/import-map-reference.js";
 import type { DocumentReaders, ProjectFiles } from "./ports.js";
 import { baseName, DENO_CONFIG_FILES } from "./project-file-names.js";
+import { readingFileAsync } from "./tool-bugs.js";
 
 /** Each import map file that Deno configs name, with the paths of the configs that name it. */
 export type NamedImportMaps = ReadonlyMap<string, readonly string[]>;
@@ -37,7 +38,7 @@ export async function namedImportMaps(
 ): Promise<NamedImportMaps> {
   const named = new Map<string, string[]>();
   for (const path of paths.filter((candidate) => DENO_CONFIG_FILES.has(baseName(candidate)))) {
-    for (const map of await importMapsOf(path, files, readers)) {
+    for (const map of await readingFileAsync(path, () => importMapsOf(path, files, readers))) {
       named.set(map, [...(named.get(map) ?? []), path]);
     }
   }

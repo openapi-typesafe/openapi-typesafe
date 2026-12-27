@@ -24,7 +24,8 @@
       "dependsOn": ["build"]
     },
     "test": {
-      "dependsOn": ["build"]
+      "dependsOn": ["build"],
+      "passThroughEnv": ["BASH5", "GNU_MAKE", "REQUIRE_SHELL_ORACLES"]
     },
     "test-e2e": {
       "dependsOn": ["build"]

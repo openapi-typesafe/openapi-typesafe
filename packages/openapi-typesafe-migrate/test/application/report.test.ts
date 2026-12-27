@@ -11,12 +11,13 @@ import type {
   WriteOutcome,
 } from "../../src/application/migrate-project.js";
 import { renderReport } from "../../src/application/report.js";
+import { commandRenamed } from "../support/proven-renames.js";
 
 const REPORTS: readonly FileReport[] = [
   {
     path: "package.json",
     isChanged: true,
-    changes: [{ kind: "command-renamed", location: "scripts.gen" }],
+    changes: [commandRenamed("scripts.gen")],
     manualSteps: [{ kind: "peer-dependency-renamed", name: "openapi-typesafe-fetch" }],
   },
   {

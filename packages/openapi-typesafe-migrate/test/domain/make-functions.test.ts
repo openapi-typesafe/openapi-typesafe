@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { functionCommands, maskExpansions } from "../../src/domain/make-expansions.js";
+import { functionCommands } from "../../src/domain/make-expansions.js";
 import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 
 const lines = (...parts: string[]): string => `${parts.join("\n")}\n`;
@@ -23,15 +23,12 @@ describe("functionCommands", () => {
     ]);
   });
 
+  // Review of the simplification, round 15: an argument that is one read call is that call's
+  // value, whose arguments are read: it is not read again as a line of one word.
   it("functionCommands reads every argument of or and and, and nested calls", () => {
     const nested = make(`and a,${make("or b , c d")}`);
 
-    expect(commandsOf(`x ${nested}`).map(([, words]) => words)).toEqual([
-      ["a"],
-      [make("or b , c d")],
-      ["b"],
-      ["c", "d"],
-    ]);
+    expect(commandsOf(`x ${nested}`).map(([, words]) => words)).toEqual([["a"], ["b"], ["c", "d"]]);
   });
 
   it("functionCommands keeps the commas of a nested call and reads braces as a call", () => {
@@ -47,10 +44,6 @@ describe("functionCommands", () => {
     const text = `${make("shell openapi-typescript")} ${make("or")} $$(or a,b) ${make("GEN")}`;
 
     expect(functionCommands(text)).toEqual([]);
-  });
-
-  it("maskExpansions turns each expansion into one word and keeps a doubled dollar", () => {
-    expect(maskExpansions(`${make("or a,b")} $$x \${G} $(open`)).toBe("$________ $$x $___ $(open");
   });
 });
 
@@ -95,7 +88,8 @@ describe("migrateMakefile and functions that compute a new text", () => {
     expect(commandsOf(text)).toEqual([[text.indexOf("npx"), ["npx", "openapi-typescript,x"]]]);
   });
 
-  it("migrateMakefile renames the generator in strip and reports the flags after it", () => {
+  // Review round 16: strip gives the words of its plain text, so the value is the generator.
+  it("migrateMakefile renames the generator in strip and the flags after it", () => {
     const gen = make("GEN");
     const text = lines(
       `GEN := ${make("strip npx openapi-typescript")}`,
@@ -105,15 +99,10 @@ describe("migrateMakefile and functions that compute a new text", () => {
 
     const migrated = migrateMakefile(text, "Makefile");
 
-    expect(migrated.text).toBe(text.replace("openapi-typescript", "openapi-typesafe"));
-    expect(migrated.manualSteps).toEqual([
-      {
-        kind: "variable-not-only-generator",
-        location: "Makefile:3",
-        variable: gen,
-        flags: ["-it"],
-      },
-    ]);
+    expect(migrated.text).toBe(
+      text.replace("openapi-typescript", "openapi-typesafe").replace("-it", "--immutable"),
+    );
+    expect(migrated.manualSteps).toEqual([]);
   });
 
   it("migrateMakefile reports other functions whose arguments name an old package", () => {
