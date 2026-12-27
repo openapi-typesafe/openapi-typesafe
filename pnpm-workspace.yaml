@@ -24,13 +24,12 @@ peerDependencyRules:
 # Dev-only advisories with a fix the dependents do not ask for yet (audit B3, ADR-035). Each line
 # goes when the dependent moves on its own: VitePress 1.6.4 (its latest stable release) still wants
 # vite 5, where the fixes of vite 6.4.6 and of its esbuild are missing; linkinator 8.1.0 wants
-# glob 13 and vitepress-plugin-llms 1.15.0 wants minimatch 10. The docs build and link check pass
-# with these versions. svgo 4.1.0 (its latest; unbuild brings it through mkdist and cssnano) wants
-# css-select 6 and css-what 7; no build of ours minifies an SVG.
+# glob 13. The docs build and link check pass with these versions. svgo 4.1.0 (its latest; unbuild
+# brings it through mkdist and cssnano) wants css-select 6 and css-what 7; no build of ours
+# minifies an SVG.
 overrides:
   vitepress>vite: ^6.4.6
   linkinator>glob: ^14.0.6
-  minimatch@>=7 <11.0.8: ^11.0.8
   svgo>css-select: ^7.0.0
   svgo>css-what: ^8.1.0
 
