@@ -11,12 +11,6 @@ const QUERY_OPTIONS_SOURCE = fileURLToPath(new URL("./query-options.ts", import.
 const CLIENT_OPTIONS_SOURCE = fileURLToPath(new URL("./client-options.ts", import.meta.url));
 const PARSE_AS_OPTIONS_SOURCE = fileURLToPath(new URL("./parse-as-options.ts", import.meta.url));
 
-/**
- * The test builds a whole TypeScript program; a loaded runner takes a few seconds. 60 s leaves room
- * for that and still stops a hung compiler.
- */
-const TYPE_PROGRAM_TIMEOUT_MS = 60_000;
-
 const EXACT_OPTIONAL_OPTIONS: ts.CompilerOptions = {
   strict: true,
   exactOptionalPropertyTypes: true,
@@ -37,25 +31,19 @@ function diagnosticsOf(fileName: string): string[] {
 }
 
 describe("exactOptionalPropertyTypes", () => {
-  it("QuerySerializerOptions with undefined options compiles", {
-    timeout: TYPE_PROGRAM_TIMEOUT_MS,
-  }, () => {
+  it("QuerySerializerOptions with undefined options compiles", () => {
     const diagnostics = diagnosticsOf(QUERY_OPTIONS_SOURCE);
 
     expect(diagnostics).toEqual([]);
   });
 
-  it("client and request options set to undefined compile", {
-    timeout: TYPE_PROGRAM_TIMEOUT_MS,
-  }, () => {
+  it("client and request options set to undefined compile", () => {
     const diagnostics = diagnosticsOf(CLIENT_OPTIONS_SOURCE);
 
     expect(diagnostics).toEqual([]);
   });
 
-  it("ParseAsResponse of an optional parseAs without undefined includes the JSON body", {
-    timeout: TYPE_PROGRAM_TIMEOUT_MS,
-  }, () => {
+  it("ParseAsResponse of an optional parseAs without undefined includes the JSON body", () => {
     const diagnostics = diagnosticsOf(PARSE_AS_OPTIONS_SOURCE);
 
     expect(diagnostics).toEqual([]);

@@ -7,14 +7,8 @@ import type { GitEnvironment } from "../../src/adapters/git-file-list/git-file-l
 import { type GitProcess, spawnGitProcess } from "../../src/adapters/git-file-list/git-process.js";
 import { createRealGitFileList } from "./real-git.js";
 
-/**
- * A test runs up to ten git commands one after another. On the Windows CI runner they took more
- * than the default 5 s limit together, although nothing hung.
- */
-const GIT_TEST_TIMEOUT_MS = 30_000;
-
 /** Runs the real git: the adapter's contract is git's own view of ignored files. */
-describe("SpawnedGitFileList", { timeout: GIT_TEST_TIMEOUT_MS }, () => {
+describe("SpawnedGitFileList", () => {
   let root: string;
 
   beforeEach(async () => {

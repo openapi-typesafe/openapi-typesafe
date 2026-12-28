@@ -73,11 +73,7 @@ describe("the shell parser against bash 5 and unbash", () => {
     expect(disagreements).toEqual([]);
   });
 
-  // A stop for a hung run only: it takes 1 to 2 s on an idle machine and 5 to 10 s, past vitest's
-  // default of 5 s, at a load of 30 to 45 on ten cores (2026-12-05).
-  it("reads every word that unbash finds in a text without a syntax error", {
-    timeout: 60_000,
-  }, () => {
+  it("reads every word that unbash finds in a text without a syntax error", () => {
     const texts = corpus().filter((text) => !readOf(text).hasSyntaxError);
 
     const missed = texts.flatMap((text) => {

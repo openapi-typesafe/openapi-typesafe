@@ -36,12 +36,6 @@ const HOOKS_DIR = fileURLToPath(new URL("..", import.meta.url));
 const PUBLISHED_PATHS = ["package.json", "dist"];
 /** The published declarations: of the ES module, of the CommonJS module, and of `main`. */
 const DECLARATION_FILES = ["index.d.mts", "index.d.cts", "index.d.ts"];
-/**
- * The test builds and emits a whole TypeScript program, with the React and TanStack Query types
- * where the hooks are checked. That took 5.1 s on a GitHub runner and 2 s locally, so the default
- * 5 s limit is too tight; 60 s leaves room for a loaded runner and still stops a hung compiler.
- */
-const TYPE_PROGRAM_TIMEOUT_MS = 60_000;
 
 const CONSUMER_SOURCE = `
 import type { QueryClient } from "@tanstack/react-query";
@@ -172,9 +166,7 @@ afterAll(() => {
 });
 
 describe("declarations of a library that uses the hooks", () => {
-  it("name helper types through a package the library has (no TS2742)", {
-    timeout: TYPE_PROGRAM_TIMEOUT_MS,
-  }, () => {
+  it("name helper types through a package the library has (no TS2742)", () => {
     const { codes, declarations } = emitDeclarations(createConsumer());
 
     expect(codes).toEqual([]);
@@ -182,9 +174,7 @@ describe("declarations of a library that uses the hooks", () => {
     expect(declarations).not.toContain("openapi-typesafe-helpers");
   });
 
-  it("print the tagged key of an exported queryOptions result by name (no TS2304)", {
-    timeout: TYPE_PROGRAM_TIMEOUT_MS,
-  }, () => {
+  it("print the tagged key of an exported queryOptions result by name (no TS2304)", () => {
     const directory = createConsumer();
 
     const { codes, declarations } = emitDeclarations(directory);

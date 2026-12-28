@@ -1,9 +1,11 @@
 import { defineConfig } from "vitest/config";
 import { createCoverageOptions, LAYER_GLOBS } from "../../vitest.coverage.js";
+import { HANG_STOPS } from "../../vitest.limits.js";
 
 export default defineConfig({
   test: {
     environment: "node",
+    ...HANG_STOPS,
     clearMocks: true,
     globals: true,
     // recheck counts the steps of its pure JavaScript matcher, the same on every system

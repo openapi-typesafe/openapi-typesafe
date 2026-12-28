@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import openapiTS, { astToString, type OpenAPI3, type OpenAPITSOptions } from "../../src/index.js";
-import {
-  strictTypeErrors,
-  TSC_TIMEOUT_MS,
-  TYPESCRIPT_PACKAGES,
-  type TypeScriptVersion,
-} from "../typescript-versions.js";
+import { strictTypeErrors, TYPESCRIPT_PACKAGES, type TypeScriptVersion } from "../typescript-versions.js";
 
 /**
  * Generated declarations take distinct names (RC4 G7–G10): an enum gives way to a global type the
@@ -131,25 +126,21 @@ export const wrong: components["schemas"]["status"] = Status_2.deleted;
 `;
 
 describe.each(Object.keys(TYPESCRIPT_PACKAGES) as TypeScriptVersion[])("the outputs with TypeScript %s", (version) => {
-  it(
-    "compile under --strict and keep the types apart",
-    async () => {
-      const files = {
-        "blob.ts": await generate(BLOB_DOCUMENT, { enum: true, binaryAsBlob: true }),
-        "blob-check.ts": BLOB_CHECK,
-        "status.ts": await generate(STATUS_DOCUMENT, { enum: true }),
-        "status-check.ts": STATUS_CHECK,
-        "record.ts": await generate(RECORD_DOCUMENT, { enum: true, rootTypes: true }),
-        "api-paths.ts": await generate(API_PATHS_DOCUMENT, {
-          enum: true,
-          makePathsEnum: true,
-          rootTypes: true,
-          rootTypesNoSchemaPrefix: true,
-        }),
-      };
+  it("compile under --strict and keep the types apart", async () => {
+    const files = {
+      "blob.ts": await generate(BLOB_DOCUMENT, { enum: true, binaryAsBlob: true }),
+      "blob-check.ts": BLOB_CHECK,
+      "status.ts": await generate(STATUS_DOCUMENT, { enum: true }),
+      "status-check.ts": STATUS_CHECK,
+      "record.ts": await generate(RECORD_DOCUMENT, { enum: true, rootTypes: true }),
+      "api-paths.ts": await generate(API_PATHS_DOCUMENT, {
+        enum: true,
+        makePathsEnum: true,
+        rootTypes: true,
+        rootTypesNoSchemaPrefix: true,
+      }),
+    };
 
-      expect(await strictTypeErrors(files, version)).toEqual([]);
-    },
-    TSC_TIMEOUT_MS,
-  );
+    expect(await strictTypeErrors(files, version)).toEqual([]);
+  });
 });

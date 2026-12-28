@@ -25,9 +25,6 @@ export type TypeScriptVersion = keyof typeof TYPESCRIPT_PACKAGES;
 /** Module options that every tested version accepts; TypeScript 7 removed `node10`. */
 const MODULES = ["--module", "esnext", "--moduleResolution", "bundler"];
 
-/** Enough for the cold start of one `tsc` on a slow CI runner. */
-export const TSC_TIMEOUT_MS = 60_000;
-
 function tscOf(typescriptPackage: string): string {
   const manifest = require.resolve(`${typescriptPackage}/package.json`, { paths: [PACKAGE_ROOT] });
   return path.join(path.dirname(manifest), "bin", "tsc");

@@ -1,9 +1,11 @@
 import { defineConfig } from "vitest/config";
 import { createCoverageOptions, LAYER_GLOBS } from "../../vitest.coverage.ts";
+import { HANG_STOPS } from "../../vitest.limits.ts";
 
 export default defineConfig({
   test: {
     environment: "node",
+    ...HANG_STOPS,
     include: ["test/**/*.test.ts"],
     coverage: {
       ...createCoverageOptions(

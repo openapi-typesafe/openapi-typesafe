@@ -18,7 +18,6 @@ import { createFakeCli } from "../fakes/cli-dependencies.js";
 const PACKAGE_ROOT = fileURLToPath(new URL("../../", import.meta.url));
 const CLI = path.join(PACKAGE_ROOT, "bin/cli.js");
 const SIMPLE_SCHEMA = path.join(PACKAGE_ROOT, "examples/simple-example.yaml");
-const TIMEOUT = 30_000;
 const workDir = fs.mkdtempSync(path.join(os.tmpdir(), "openapi-typesafe-stdin-location-"));
 fs.copyFileSync(SIMPLE_SCHEMA, path.join(workDir, "api.yaml"));
 
@@ -45,19 +44,14 @@ describe("CLI with a location on stdin", () => {
 
       expect(onStdin).toEqual(asArgument);
     },
-    TIMEOUT,
   );
 
-  it(
-    "CLI with a relative file: URL on stdin prints the types of the file in the cwd",
-    async () => {
-      const { exitCode, stdout } = await runBuiltCli([], "file:api.yaml\n");
+  it("CLI with a relative file: URL on stdin prints the types of the file in the cwd", async () => {
+    const { exitCode, stdout } = await runBuiltCli([], "file:api.yaml\n");
 
-      expect(exitCode).toBe(0);
-      expect(stdout).toContain("export interface paths");
-    },
-    TIMEOUT,
-  );
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain("export interface paths");
+  });
 });
 
 describe("runCli with a location on stdin", () => {

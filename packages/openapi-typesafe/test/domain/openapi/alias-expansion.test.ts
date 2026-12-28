@@ -26,9 +26,6 @@ function laughs(levels: number, width: number): unknown {
   return level;
 }
 
-/** The counts decide the growth check, not the time; this bound only stops a hung run. */
-const HANG_GUARD_MS = 60_000;
-
 describe("countNodes", () => {
   it("countNodes of a tree without shared objects has equal stored and expanded counts", () => {
     const document = { a: [1, 2], b: { c: "x" } };
@@ -42,15 +39,13 @@ describe("countNodes", () => {
     expect(countNodes({ a: shared, b: shared })).toEqual({ stored: 3, expanded: 5 });
   });
 
-  it(
-    "openapiTS refuses a YAML billion-laughs document in steps linear in its levels",
-    async ({ signal }) => {
-      const growth = await blockGrowth(LAUGHS, BOMB_LEVELS, signal);
+  it("openapiTS refuses a YAML billion-laughs document in steps linear in its levels", async ({
+    signal,
+  }) => {
+    const growth = await blockGrowth(LAUGHS, BOMB_LEVELS, signal);
 
-      expect(superlinearSigns(growth)).toEqual([]);
-    },
-    HANG_GUARD_MS,
-  );
+    expect(superlinearSigns(growth)).toEqual([]);
+  });
 
   it("countNodes of a primitive is one node", () => {
     expect(countNodes("text")).toEqual({ stored: 1, expanded: 1 });
@@ -73,22 +68,12 @@ describe("countNodes", () => {
   });
 });
 
-/**
- * A million objects take 0.2 s on a laptop and took 7 s on a loaded macOS Intel runner, past the
- * default 5 s limit; 60 s leaves room for such a runner and still fails on a hang.
- */
-const LARGE_ARRAY_TIMEOUT_MS = 60_000;
-
 describe("countNodes of a large array", () => {
-  it(
-    "countNodes of an array of a million objects counts them without overflowing the stack",
-    () => {
-      const objects = Array.from({ length: 1_000_000 }, () => ({}));
+  it("countNodes of an array of a million objects counts them without overflowing the stack", () => {
+    const objects = Array.from({ length: 1_000_000 }, () => ({}));
 
-      expect(countNodes(objects)).toEqual({ stored: 1_000_001, expanded: 1_000_001 });
-    },
-    LARGE_ARRAY_TIMEOUT_MS,
-  );
+    expect(countNodes(objects)).toEqual({ stored: 1_000_001, expanded: 1_000_001 });
+  });
 });
 
 describe("isAliasExpansionExcessive", () => {

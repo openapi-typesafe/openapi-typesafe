@@ -1,6 +1,7 @@
 import { pascalCase } from "change-case";
 import fc from "fast-check";
 import ts from "typescript";
+import { HANG_STOPS } from "../../../../vitest.limits.js";
 import { irObject } from "../../src/domain/ir/constructors.js";
 import type { IrMember, IrType, IrTypeAliasDeclaration } from "../../src/domain/ir/nodes.js";
 import { astToString } from "../../src/index.js";
@@ -29,8 +30,7 @@ export const RUNS = Number(process.env.PARITY_RUNS ?? 3_000);
  * which then failed a 30 s budget). 50 ms per run leaves four times the room above that.
  */
 const MS_PER_RUN_BUDGET = 50;
-const MIN_TIMEOUT_MS = 5_000;
-export const TIMEOUT_MS = Math.max(MIN_TIMEOUT_MS, RUNS * MS_PER_RUN_BUDGET);
+export const TIMEOUT_MS = Math.max(HANG_STOPS.testTimeout, RUNS * MS_PER_RUN_BUDGET);
 export const KEYS = ["a", "b", "c-d", "1", "$x", "é"] as const;
 /**
  * The `$ref` targets of generated schemas. `E` lists values the generated enums list too, so an

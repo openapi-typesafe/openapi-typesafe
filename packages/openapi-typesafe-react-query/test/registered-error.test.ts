@@ -10,8 +10,6 @@ import { describe, expect, it } from "vitest";
  * consumer registers the type for its whole program, so it is compiled apart from the other tests.
  */
 const CONSUMER = fileURLToPath(new URL("./registered-error/consumer.ts", import.meta.url));
-/** A whole TypeScript program with React and TanStack Query types; see portable-declarations. */
-const TYPE_PROGRAM_TIMEOUT_MS = 60_000;
 
 /** The diagnostics of the consumer, as `file(line): message`. */
 function diagnosticsOf(file: string): string[] {
@@ -33,9 +31,7 @@ function diagnosticsOf(file: string): string[] {
 }
 
 describe("a registered defaultError of unknown", () => {
-  it("types the hook error unknown, and the guards still narrow it", {
-    timeout: TYPE_PROGRAM_TIMEOUT_MS,
-  }, () => {
+  it("types the hook error unknown, and the guards still narrow it", () => {
     const diagnostics = diagnosticsOf(CONSUMER);
 
     expect(diagnostics).toEqual([]);

@@ -223,9 +223,7 @@ describe("SharedFileRuns and the copies that a run may come through", () => {
   });
 
   // One copy per stage: a chain as long as the file must not use the call stack.
-  // A stop for a hung run only: it takes 1 to 2 s on an idle machine and 5 to 10 s, past vitest's
-  // default of 5 s, at a load of 30 to 45 on ten cores (2026-12-05).
-  it("SharedFileRuns follows a chain of many copies", { timeout: 60_000 }, () => {
+  it("SharedFileRuns follows a chain of many copies", () => {
     const length = 20_000;
     const paths = new PathTree();
     const systems = Array.from({ length }, () => new SharedFileRuns(paths));

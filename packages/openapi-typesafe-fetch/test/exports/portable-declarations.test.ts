@@ -28,12 +28,6 @@ const DECLARATION_FORMATS = [
   { extension: "d.cts", runtime: "cjs" },
   { extension: "d.ts", runtime: "js" },
 ];
-/**
- * The test builds and emits a whole TypeScript program. Its twin in the hooks package took 5.1 s on
- * a GitHub runner, past the default 5 s limit; 60 s leaves room for a loaded runner and still
- * stops a hung compiler.
- */
-const TYPE_PROGRAM_TIMEOUT_MS = 60_000;
 
 const CONSUMER_SOURCE = `
 import createClient, { type MaybeOptionalInit } from "openapi-typesafe-fetch";
@@ -179,9 +173,7 @@ afterAll(() => {
 });
 
 describe("declarations of a library that uses the client", () => {
-  it("name helper types through openapi-typesafe-fetch/helpers (no TS2742)", {
-    timeout: TYPE_PROGRAM_TIMEOUT_MS,
-  }, () => {
+  it("name helper types through openapi-typesafe-fetch/helpers (no TS2742)", () => {
     const { codes, declarations } = emitDeclarations(createConsumer(CONSUMER_SOURCE));
 
     expect(codes).toEqual([]);
@@ -222,19 +214,10 @@ describe("declarations of a library that uses the client", () => {
 });
 
 describe("a consumer that imports both entries of the client", () => {
-  it.each(RESOLUTIONS)(
-    "loads one declaration of the helper types under $name",
-    {
-      timeout: TYPE_PROGRAM_TIMEOUT_MS,
-    },
-    ({ options }) => {
-      const { codes, clientFiles } = checkConsumer(
-        createConsumer(HELPERS_CONSUMER_SOURCE),
-        options,
-      );
+  it.each(RESOLUTIONS)("loads one declaration of the helper types under $name", ({ options }) => {
+    const { codes, clientFiles } = checkConsumer(createConsumer(HELPERS_CONSUMER_SOURCE), options);
 
-      expect(codes).toEqual([]);
-      expect(clientFiles.filter((file) => file.startsWith("helpers."))).toHaveLength(1);
-    },
-  );
+    expect(codes).toEqual([]);
+    expect(clientFiles.filter((file) => file.startsWith("helpers."))).toHaveLength(1);
+  });
 });

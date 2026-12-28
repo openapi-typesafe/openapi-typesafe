@@ -8,7 +8,6 @@ import openapiTS, { astToString } from "../../src/index.js";
 
 /** Problems listed in `.redocly.lint-ignore.yaml` do not fail the run (upstream #2189). */
 
-const TIMEOUT = 30_000;
 const workDir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "openapi-typesafe-ignore-")));
 const documentFile = path.join(workDir, "openapi.yaml");
 const configFile = path.join(workDir, "redocly.yaml");
@@ -35,25 +34,17 @@ async function generate(): Promise<string> {
 }
 
 describe("the lint ignore file", () => {
-  it(
-    "openapiTS without an ignore file fails on the lint error",
-    async () => {
-      await expect(generate()).rejects.toMatchObject({ code: "SCHEMA_INVALID" });
-    },
-    TIMEOUT,
-  );
+  it("openapiTS without an ignore file fails on the lint error", async () => {
+    await expect(generate()).rejects.toMatchObject({ code: "SCHEMA_INVALID" });
+  });
 
-  it(
-    "openapiTS skips the problems that the ignore file next to the config lists",
-    async () => {
-      fs.writeFileSync(
-        path.join(workDir, ".redocly.lint-ignore.yaml"),
-        // The pointer that `redocly lint --generate-ignore-file` writes for this rule.
-        "openapi.yaml:\n  operation-operationId-unique:\n    - '#/paths/~1b/get/same'\n",
-      );
+  it("openapiTS skips the problems that the ignore file next to the config lists", async () => {
+    fs.writeFileSync(
+      path.join(workDir, ".redocly.lint-ignore.yaml"),
+      // The pointer that `redocly lint --generate-ignore-file` writes for this rule.
+      "openapi.yaml:\n  operation-operationId-unique:\n    - '#/paths/~1b/get/same'\n",
+    );
 
-      expect(await generate()).toContain('"/b": {');
-    },
-    TIMEOUT,
-  );
+    expect(await generate()).toContain('"/b": {');
+  });
 });

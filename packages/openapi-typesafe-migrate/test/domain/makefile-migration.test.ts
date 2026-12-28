@@ -222,13 +222,8 @@ describe("migrateMakefile and deep input", () => {
     expect(migrated.text).toBe(lines("gen:", `\t${nest("openapi-typesafe")} a.yaml -it`));
     expect(migrated.manualSteps.map((step) => step.kind)).toEqual(["variable-not-only-generator"]);
   });
-  // About 0.3 s alone, but 7.5 s under coverage on a loaded machine: over the default 5 s. Its
-  // work is checked to grow linearly in work-growth.test.ts.
-  const CHAIN_TIMEOUT_MS = 30_000;
 
-  it("migrateMakefile renames the generator at the end of a long chain of variables", {
-    timeout: CHAIN_TIMEOUT_MS,
-  }, () => {
+  it("migrateMakefile renames the generator at the end of a long chain of variables", () => {
     const assignments = Array.from(
       { length: DEPTH },
       (_, index) => `V${index} = ${reference("(", `V${index + 1}`, ")")}`,

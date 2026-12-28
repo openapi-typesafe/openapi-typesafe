@@ -11,7 +11,6 @@ import { describe, expect, it } from "vitest";
 
 const PACKAGE_ROOT = fileURLToPath(new URL("..", import.meta.url));
 const CONSUMER = fileURLToPath(new URL("fixtures/cjs-consumer/consumer.cts", import.meta.url));
-const TIMEOUT_MS = 20_000;
 
 const REQUIRE_SCRIPT = [
   'const api = require("openapi-typesafe");',
@@ -21,35 +20,27 @@ const REQUIRE_SCRIPT = [
 ].join("\n");
 
 describe("CommonJS consumer", () => {
-  it(
-    "require of the package loads the API with an empty stderr",
-    async () => {
-      const result = await execa("node", ["-e", REQUIRE_SCRIPT], { cwd: PACKAGE_ROOT });
+  it("require of the package loads the API with an empty stderr", async () => {
+    const result = await execa("node", ["-e", REQUIRE_SCRIPT], { cwd: PACKAGE_ROOT });
 
-      expect(result.exitCode).toBe(0);
-      expect(result.stderr).toBe("");
-    },
-    TIMEOUT_MS,
-  );
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr).toBe("");
+  });
 
-  it(
-    "TypeScript with module node16 finds the declarations for require",
-    () => {
-      const options: ts.CompilerOptions = {
-        module: ts.ModuleKind.Node16,
-        moduleResolution: ts.ModuleResolutionKind.Node16,
-        strict: true,
-        noEmit: true,
-        skipLibCheck: true,
-      };
-      const program = ts.createProgram([CONSUMER], options);
+  it("TypeScript with module node16 finds the declarations for require", () => {
+    const options: ts.CompilerOptions = {
+      module: ts.ModuleKind.Node16,
+      moduleResolution: ts.ModuleResolutionKind.Node16,
+      strict: true,
+      noEmit: true,
+      skipLibCheck: true,
+    };
+    const program = ts.createProgram([CONSUMER], options);
 
-      const errors = ts
-        .getPreEmitDiagnostics(program)
-        .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
+    const errors = ts
+      .getPreEmitDiagnostics(program)
+      .map((diagnostic) => ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n"));
 
-      expect(errors).toEqual([]);
-    },
-    TIMEOUT_MS,
-  );
+    expect(errors).toEqual([]);
+  });
 });

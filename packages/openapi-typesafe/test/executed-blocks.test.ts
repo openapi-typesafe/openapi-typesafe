@@ -5,11 +5,9 @@ import { executedBlocks, superlinearFunctions, superlinearSigns } from "./suppor
 
 const CHAIN = { module: new URL("./growth/enum-base-shapes.ts", import.meta.url), name: "unionChain" };
 const CHAIN_SIZES = [20, 40];
-/** The counts decide these tests, not the time; this bound only stops a hung run. */
-const HANG_GUARD_MS = 60_000;
 
 describe("executedBlocks", () => {
-  it("executedBlocks counts a run the same each time", { timeout: HANG_GUARD_MS }, async ({ signal }) => {
+  it("executedBlocks counts a run the same each time", async ({ signal }) => {
     const first = await executedBlocks(CHAIN, CHAIN_SIZES, signal);
     const second = await executedBlocks(CHAIN, CHAIN_SIZES, signal);
 
@@ -22,13 +20,13 @@ describe("superlinearFunctions", () => {
   const FIXTURES = new URL("./support/growth-fixtures.ts", import.meta.url);
   const SIZE = 20;
 
-  it("superlinearFunctions of linear calls is empty", { timeout: HANG_GUARD_MS }, async ({ signal }) => {
+  it("superlinearFunctions of linear calls is empty", async ({ signal }) => {
     const linear = { module: FIXTURES, name: "linearCalls" };
 
     expect(await superlinearFunctions(linear, SIZE, signal)).toEqual([]);
   });
 
-  it("superlinearFunctions of square calls names the function", { timeout: HANG_GUARD_MS }, async ({ signal }) => {
+  it("superlinearFunctions of square calls names the function", async ({ signal }) => {
     const square = { module: FIXTURES, name: "squareCalls" };
 
     const functions = await superlinearFunctions(square, SIZE, signal);

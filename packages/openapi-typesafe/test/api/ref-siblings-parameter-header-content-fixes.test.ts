@@ -1,11 +1,6 @@
 import { describe, expect, it } from "vitest";
 import openapiTS, { astToString, type OpenAPI3, type OpenAPITSOptions } from "../../src/index.js";
-import {
-  strictTypeErrors,
-  TSC_TIMEOUT_MS,
-  TYPESCRIPT_PACKAGES,
-  type TypeScriptVersion,
-} from "../typescript-versions.js";
+import { strictTypeErrors, TYPESCRIPT_PACKAGES, type TypeScriptVersion } from "../typescript-versions.js";
 
 /**
  * The `ref-siblings` and `parameter-header-content` fixes (ADR-021 amendments): keywords next to
@@ -125,17 +120,13 @@ describe("parameter-header-content fix", () => {
 describe.each(Object.keys(TYPESCRIPT_PACKAGES) as TypeScriptVersion[])(
   "the fixed output with TypeScript %s",
   (version) => {
-    it(
-      "compiles under --strict",
-      async () => {
-        const files = {
-          "fixed-3-1.ts": await generate("3.1.0", { fix: ["ref-siblings", "parameter-header-content"] }),
-          "fixed-3-0.ts": await generate("3.0.3", { fix: ["all"] }),
-        };
+    it("compiles under --strict", async () => {
+      const files = {
+        "fixed-3-1.ts": await generate("3.1.0", { fix: ["ref-siblings", "parameter-header-content"] }),
+        "fixed-3-0.ts": await generate("3.0.3", { fix: ["all"] }),
+      };
 
-        expect(await strictTypeErrors(files, version)).toEqual([]);
-      },
-      TSC_TIMEOUT_MS,
-    );
+      expect(await strictTypeErrors(files, version)).toEqual([]);
+    });
   },
 );

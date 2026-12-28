@@ -9,11 +9,6 @@ import { documentWith } from "./defensive-helpers.js";
  * through the generator.
  */
 const OPEN_BRACES = 320_000;
-/**
- * A linear scan takes milliseconds and a quadratic one most of a minute; this bound only stops a
- * hung run, far above a linear run on a loaded machine.
- */
-const HANG_GUARD_MS = 60_000;
 
 const responses = { 200: { description: "OK" } };
 
@@ -21,16 +16,12 @@ describe("path template scan", () => {
   it.each([
     ["default options", {}],
     ["--path-params-as-types", { pathParamsAsTypes: true }],
-  ])(
-    "a path key of unclosed `{` generates with %s",
-    async (_, options) => {
-      const key = `/${"{".repeat(OPEN_BRACES)}`;
-      const document = documentWith({}, { [key]: { get: { responses } } });
+  ])("a path key of unclosed `{` generates with %s", async (_, options) => {
+    const key = `/${"{".repeat(OPEN_BRACES)}`;
+    const document = documentWith({}, { [key]: { get: { responses } } });
 
-      const output = astToString(await openapiTS(document as never, { silent: true, ...options }));
+    const output = astToString(await openapiTS(document as never, { silent: true, ...options }));
 
-      expect(output).toContain("{{{{");
-    },
-    HANG_GUARD_MS,
-  );
+    expect(output).toContain("{{{{");
+  });
 });
