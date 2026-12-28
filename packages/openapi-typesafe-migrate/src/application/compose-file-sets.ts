@@ -2,6 +2,7 @@ import { composeIncludes, serviceValues } from "../domain/compose-includes.js";
 import { containerServices, fileExtensions } from "../domain/compose-services.js";
 import type { DocumentValue } from "../domain/config-documents.js";
 import { graphComponents } from "../domain/graph-components.js";
+import { appendAll } from "../domain/list-append.js";
 import type { IncludeProblem } from "../domain/migration-findings.js";
 import { referencedProjectPath } from "../domain/relative-references.js";
 import type { FileLink } from "./linked-files.js";
@@ -92,8 +93,8 @@ function readIncludes(path: string, found: ReadFiles, listed: ReadonlySet<string
       }
       return target === undefined ? [] : [{ written, target }];
     });
-    edges.push(...targets);
-    found.groups.push(...(targets.length > 1 ? [targets.map(({ target }) => target)] : []));
+    appendAll(edges, targets);
+    appendAll(found.groups, targets.length > 1 ? [targets.map(({ target }) => target)] : []);
   }
   found.edges.set(path, edges);
   found.unread.set(path, unread);
@@ -107,7 +108,7 @@ function readExtends(path: string, found: ReadFiles, listed: ReadonlySet<string>
   const completing = containerServices(values);
   for (const { name, file, service } of fileExtensions(values)) {
     const target = includedPath(path, file, listed);
-    targets.push(...(target === undefined ? [] : [target]));
+    appendAll(targets, target === undefined ? [] : [target]);
     if (target !== undefined && service !== undefined && completing.has(name)) {
       const services = found.extendedServices.get(target) ?? new Set<string>();
       found.extendedServices.set(target, services.add(service));
@@ -127,8 +128,8 @@ async function readFiles(roots: readonly string[], source: ComposeSource): Promi
   for (let path = pending.pop(); path !== undefined; path = pending.pop()) {
     if (!found.values.has(path)) {
       found.values.set(path, await source.valuesOf(path));
-      pending.push(...readIncludes(path, found, source.listed));
-      pending.push(...readExtends(path, found, source.listed));
+      appendAll(pending, readIncludes(path, found, source.listed));
+      appendAll(pending, readExtends(path, found, source.listed));
     }
   }
   return found;
@@ -276,7 +277,7 @@ export async function planComposeReach(
 ): Promise<ComposeReach> {
   const including: string[] = [];
   for (const path of composePaths) {
-    including.push(...((await source.mayLink(path)) ? [path] : []));
+    appendAll(including, (await source.mayLink(path)) ? [path] : []);
   }
   const roots = [...new Set([...mergedComposeFiles(composePaths), ...including])];
   const found = await readFiles(roots, source);

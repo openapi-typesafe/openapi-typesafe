@@ -1,5 +1,6 @@
 import type { Finding } from "../argument-findings.js";
 import { commandRoles } from "../command-roles.js";
+import { appendAll } from "../list-append.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import type { Span } from "../source/span.js";
 import type { SourceSite } from "./shell-effects.js";
@@ -65,7 +66,10 @@ function plainSetSpans(text: string): Span[] {
   const spans: Span[] = [];
   for (const { words } of findInvocations(text).invocations) {
     if (commandRoles(words).program === undefined) {
-      spans.push(...words.map(({ start, end }) => ({ start, end })));
+      appendAll(
+        spans,
+        words.map(({ start, end }) => ({ start, end })),
+      );
     }
   }
   return spans.sort((one, other) => one.start - other.start);

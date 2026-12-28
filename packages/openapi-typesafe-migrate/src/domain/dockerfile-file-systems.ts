@@ -1,6 +1,7 @@
 import { copyFromStage, runMounts, type WrittenCopy } from "./dockerfile-copies.js";
 import { fromParts } from "./dockerfile-entrypoints.js";
 import type { DockerInstruction } from "./dockerfile-instructions.js";
+import { appendAll } from "./list-append.js";
 import type { PathNode, PathTree } from "./shell-invocations/path-tree.js";
 import type { FileCopy } from "./shell-invocations/shared-file-runs.js";
 import type { FileSystemCopy } from "./shell-policy/embedded-findings.js";
@@ -238,7 +239,7 @@ export function instructionRuns(
       state = startStage(text.text, stages, ends);
       continue;
     }
-    copies.push(...stageCopies(instruction, stages, state, paths));
+    appendAll(copies, stageCopies(instruction, stages, state, paths));
     state.directory =
       keyword === WORKDIR ? nextDirectory(text.text, state.directory, paths) : state.directory;
     placed.set(instruction, { ...state, index });

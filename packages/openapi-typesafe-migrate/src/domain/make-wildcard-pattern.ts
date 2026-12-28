@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import type { WildcardStep } from "./wildcard-steps.js";
 
 /**
@@ -127,7 +128,7 @@ export function wildcardSteps(pattern: readonly string[]): WildcardStep[] | unde
     if (found === undefined) {
       return undefined;
     }
-    steps.push(...found.steps);
+    appendAll(steps, found.steps);
     index = found.next;
   }
   return steps;

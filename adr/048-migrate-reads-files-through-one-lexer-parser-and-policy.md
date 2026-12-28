@@ -3262,6 +3262,62 @@ mixed runs with a step, main 86, this commit 46; steps no possible old flag need
 this commit 9. The mixed-rename check of all 4,938 written cases gives the same 32 rows as
 main. Branch coverage of the package is 91.4%.
 
+*Sixth review of stage 1: one reading of writes.*
+
+- A copy or a literal counted as exact although a write the tool did not read changed it:
+  `read -r 'a[0]'`, `: "${a[1]:=-it}"`, `declare 'a[1]=-it'`, `local 'a[1]=-it'`,
+  `declare 'v=-it'`, `export "v=-it"`, `trap 'v=-it' DEBUG`, `alias go='v=-it'`, a function
+  run through a variable (`f=put; $f`), a builtin a function replaces (`local() { :; }`). The
+  code cause: each reader had its own partial list of writing commands (an element-write
+  pattern in `parameter-copies.ts`, set and source helpers in `variable-events.ts`), and none
+  read quoted names, words that write as they expand, traps, aliases or replaced builtins. The
+  test gap: the cases wrote only plain `NAME=value` and unquoted element writes. Now one total
+  function, `commandWrites`, maps a command to its writes or to any name, and the three
+  readers ask it ("One reading of writes" in `docs/architecture/migrate-call-graph.md`). The
+  class guard: 28 acceptance cases (`command-write-cases.ts`) that fail on the commit before,
+  unit cases of each module, and a write style of the random generator that puts each form
+  between a copy and its use.
+- `shift` and `set` that a function, the function keyword, an eval of written text, `enable -n`
+  or an alias takes over still counted as the builtin (`positional-sets.ts`). The same rule of
+  replaced builtins now answers them (`positional-changers.ts`): a function call is no change
+  of the caller's parameters, anything else is a change the tool does not read. Package script
+  calls ask that rule too, in place of their own list of functions.
+- 8,000 files of 20 call lines, and one file of 150,000 lines, overflowed the stack:
+  `list.push(...items)` passes every item as an argument (`caller-pass.ts`, and about 150 more
+  places). Lists now grow by `appendAll` (`domain/list-append.ts`); a test of the source
+  forbids the spread form, and a unit case appends 500,000 items.
+- The corpus gate found two precision losses of this change, both fixed in the design. A
+  program the run names beside functions that write nothing (`"$CODEGEN" …` next to
+  `die() { …; exit 1; }`) was read as any write; it is now a maybe call of each function of
+  the text. A command's own unknown write was placed at its start, so its own words and the
+  PATH that finds its program read it; it is now placed after its words. The guards are the
+  two control cases at the end of `command-write-cases.ts` and a unit case.
+- One corpus difference stays, and is right: a word passed to a function of a sourced file the
+  tool does not find (`check "openapi-typescript pinned" …` after `. tests/p0/lib.sh` behind a
+  `cd`) was renamed; that file may change PATH, and the earlier build did not see the source
+  from the function's arguments, which the shell-aware sources of this review now do.
+
+*Sixth review: known limits.*
+
+- A program the run names whose value comes from outside the text may be a writing builtin
+  (`CMD=read` in the environment): it is read as a maybe call of the text's functions, not as
+  any write. An external program cannot write the shell, and a value outside the text is
+  unknown to every reader; only a literal value in the text that starts with a writing builtin
+  makes it any write.
+- The call graph reads `shift` and `set` without the files a text sources, so after any source
+  a `shift` in a function body is a change it does not read: a step, never a wrong rename. The
+  acceptance case "a shift in a function body after a source of a file the tool reads" is
+  marked for stage 2, where the graph gets the sourced functions.
+- A sure `shift 2` where every seen call gives at least two proven words needs each caller's
+  word count at the shift, which `positional-sets.ts` does not have; it stays open.
+
+*Gate.* 696 real repositories against the fifth review's commit: 0 crashes, 0 renames gained,
+the one rename above lost with a step. The random check: the eight sets of the fifth review
+give no mixed run without a step (main 6), and fewer mixed runs with a step and fewer unneeded
+steps than the fifth review, but for two steps of the source-and-`shift` limit above; five new
+sets of the write style give mixed runs with no step: main 44, this commit 0. The 8,000-file
+and 150,000-line projects run.
+
 ### Build or reuse
 
 Both parsers are written in the package (about 1,200 to 1,600 lines for the shell, about 1,500

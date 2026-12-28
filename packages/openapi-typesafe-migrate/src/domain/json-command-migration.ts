@@ -3,6 +3,7 @@ import type { CommandMigration } from "./command-migration.js";
 import { type CommandPathPattern, isCommandPath } from "./command-paths.js";
 import type { DocumentString } from "./config-documents.js";
 import { callerRefusal, withKeptAt } from "./linked-renames.js";
+import { appendAll } from "./list-append.js";
 import type { Change, FileMigration, ManualStep } from "./migration-findings.js";
 import { GENERATOR_COMMAND } from "./package-names.js";
 import { NO_SCRIPTS, type PackageScripts, passedTo, scriptsOf } from "./package-scripts.js";
@@ -110,8 +111,8 @@ export function migrateJsonCommands(
   const manualSteps: ManualStep[] = [];
   const edits: TextEdit[] = [];
   for (const { found, renamed, migration, calls } of decided) {
-    changes.push(...(renamed?.changes ?? []), ...migration.changes);
-    manualSteps.push(...migration.manualSteps, ...calls);
+    appendAll(changes, [...(renamed?.changes ?? []), ...migration.changes]);
+    appendAll(manualSteps, [...migration.manualSteps, ...calls]);
     if (migration.text !== found.value) {
       edits.push({ start: found.start, end: found.end, text: JSON.stringify(migration.text) });
     }

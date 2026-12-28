@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import { type EvaluatedAssignments, evaluatedAssignments } from "./make-evaluations.js";
 import type { MakefileText } from "./make-file-lines.js";
 import {
@@ -175,8 +176,8 @@ function readNewPart(read: ReadSoFar, { text, fileStarts }: MakefileText): void 
   for (const assignment of evaluated) {
     addExpandedEarly(read, assignment, text);
   }
-  read.lines.conditionals.push(...lines.conditionals);
-  read.lines.includes.push(...lines.includes);
+  appendAll(read.lines.conditionals, lines.conditionals);
+  appendAll(read.lines.includes, lines.includes);
   read.upTo = text.length;
 }
 

@@ -3,6 +3,7 @@ import { commandRoles } from "./command-roles.js";
 import { runScripts } from "./github-env-scripts.js";
 import { isAnyOutput, OUTPUT_FILE } from "./github-step-outputs.js";
 import type { ShellText } from "./job-shells.js";
+import { appendAll } from "./list-append.js";
 import type { Invocation } from "./shell-invocations/found-invocations.js";
 import { findInvocations } from "./shell-invocations/invocation-finder.js";
 import { type LeftName, PriorNames, type PriorShell } from "./shell-policy/prior-names.js";
@@ -172,12 +173,12 @@ export function textOps(
   const ops: EnvOp[] = [];
   let from = 0;
   for (const script of scripts) {
-    ops.push(...partOps(shell, invocations, { from, until: script.at, outputs }));
+    appendAll(ops, partOps(shell, invocations, { from, until: script.at, outputs }));
     const { text: run, folder: runFolder = "" } = script;
     ops.push(run === undefined ? OPEN_OP : { kind: "script", text: run, folder: runFolder });
     from = script.at;
   }
-  ops.push(...partOps(shell, invocations, { from, until: Number.POSITIVE_INFINITY, outputs }));
+  appendAll(ops, partOps(shell, invocations, { from, until: Number.POSITIVE_INFINITY, outputs }));
   return ops;
 }
 

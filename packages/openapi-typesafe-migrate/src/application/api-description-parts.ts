@@ -4,6 +4,7 @@ import {
   referencedFiles,
 } from "../domain/api-descriptions.js";
 import type { DocumentRead, TreeNode } from "../domain/config-documents.js";
+import { appendAll } from "../domain/list-append.js";
 import { namesOriginalPackage } from "../domain/package-names.js";
 import type { DocumentReaders, ProjectFiles } from "./ports.js";
 import { extensionOf, isCiConfigFile, YAML_EXTENSIONS } from "./project-file-names.js";
@@ -108,7 +109,7 @@ export async function apiDescriptionParts(
     const text = await textOf(path, dependencies.files);
     const documents =
       text === undefined ? undefined : documentsOf(path, text, dependencies.readers);
-    pending.push(...(documents === undefined ? [] : referencesOf(path, documents)));
+    appendAll(pending, documents === undefined ? [] : referencesOf(path, documents));
   }
   return parts;
 }

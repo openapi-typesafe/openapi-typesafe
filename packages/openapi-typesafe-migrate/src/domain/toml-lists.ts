@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import { isTomlQuote, tomlStringAt } from "./toml-strings.js";
 
 /**
@@ -105,7 +106,7 @@ class TomlListReader {
       this.at += 1;
     } else if (character === ARRAY_CLOSE || character === TABLE_CLOSE) {
       const closed = this.stack.pop();
-      this.arrays.push(...(closed?.kind === "array" ? [closed.items] : []));
+      appendAll(this.arrays, closed?.kind === "array" ? [closed.items] : []);
       this.at += 1;
     } else if (character === SEPARATOR || BARE_END_RE.test(character)) {
       this.isLineStart = false;

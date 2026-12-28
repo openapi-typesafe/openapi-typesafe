@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import type { Span } from "./source/span.js";
 /**
  * GitHub Actions expressions in shell text (`${{ inputs.gen || 'npx openapi-typescript' }}`).
@@ -85,7 +86,7 @@ function literalsIn(raw: string, start: number, end: number): ExpressionLiteral[
       break;
     }
     const isValue = !isEscaped && !isIndexKey(raw, open);
-    found.push(...(isValue ? [{ text: raw.slice(open + 1, close), start: open + 1 }] : []));
+    appendAll(found, isValue ? [{ text: raw.slice(open + 1, close), start: open + 1 }] : []);
     open = raw.indexOf(LITERAL_QUOTE, close + 1);
   }
   return found;
@@ -105,7 +106,7 @@ export function expressionLiterals(raw: string): ExpressionLiteral[] {
       index += 2;
     } else if (raw.startsWith(EXPRESSION_OPEN, index)) {
       const end = expressionEnd(raw, index) ?? raw.length;
-      found.push(...literalsIn(raw, index + EXPRESSION_OPEN.length, end));
+      appendAll(found, literalsIn(raw, index + EXPRESSION_OPEN.length, end));
       index = end;
     } else {
       index += 1;

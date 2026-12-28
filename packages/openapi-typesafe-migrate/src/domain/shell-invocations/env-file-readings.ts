@@ -1,3 +1,4 @@
+import { appendAll } from "../list-append.js";
 import type { Command, Pipeline, Redirect, SimpleCommand } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
@@ -64,7 +65,10 @@ export function envFileValue(
     const unread = writtenSpans(reading.script.text, command).map((span) =>
       textSpan(reading.script, span),
     );
-    found.written.push(...unread.map((text) => ({ kind: "unread", text }) as const));
+    appendAll(
+      found.written,
+      unread.map((text) => ({ kind: "unread", text }) as const),
+    );
   }
   return write.kind === "set" ? write.assignment : undefined;
 }

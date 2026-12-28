@@ -1,5 +1,6 @@
 import { OUTSIDE_VALUE } from "../file-variables.js";
 import { referencesAreWords } from "../joined-values.js";
+import { appendAll } from "../list-append.js";
 import { namesOriginalPackage } from "../package-names.js";
 import { expandedName } from "../reached-variables.js";
 import { ResolvedValues } from "../resolved-values.js";
@@ -253,7 +254,7 @@ function gathered(sets: readonly number[], resolvedOf: ValueOf): string[] | unde
     if (values === undefined) {
       return undefined;
     }
-    texts.push(...values);
+    appendAll(texts, values);
   }
   return texts;
 }

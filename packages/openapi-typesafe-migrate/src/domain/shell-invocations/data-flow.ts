@@ -1,3 +1,4 @@
+import { appendAll } from "../list-append.js";
 import type { StubFlow } from "../source/embedded-script.js";
 import type { Span } from "../source/span.js";
 import { type Destination, isImplicitlyRead, NONE, OUTPUT } from "./data-destinations.js";
@@ -85,7 +86,7 @@ export interface InvocationReads extends LaterFileReads {
  */
 export function seedFlows(flow: DataFlow, script: ScriptText, flows: readonly StubFlow[]): void {
   for (const { at, runs, copies } of flows) {
-    flow.runKeys.push(...runs);
+    appendAll(flow.runKeys, runs);
     const span = { start: at, end: at + 1 };
     for (const { from, to } of copies) {
       const destination: Destination = { kind: "key", key: to };
@@ -158,7 +159,7 @@ export function liveKeys(flow: DataFlow, isInRunHole: (place: ScriptSpan) => boo
   );
   const isRun = (key: string): boolean =>
     isConfig(flow, key) || isUnder(key, folders) || flow.isRunLater(key);
-  pending.push(...fileKeys(flow).filter(isRun));
+  appendAll(pending, fileKeys(flow).filter(isRun));
   for (const reader of flow.readers) {
     if (reader.destination.kind !== "key" && runsNow(reader, isInRunHole)) {
       pending.push(reader.key);
@@ -181,7 +182,10 @@ function reachingKeys(flow: DataFlow, pending: string[]): Set<string> {
   for (let key = pending.pop(); key !== undefined; key = pending.pop()) {
     if (!reached.has(key)) {
       reached.add(key);
-      pending.push(...(byDestination.get(key) ?? []).map((reader) => reader.key));
+      appendAll(
+        pending,
+        (byDestination.get(key) ?? []).map((reader) => reader.key),
+      );
     }
   }
   return reached;

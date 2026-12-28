@@ -273,6 +273,41 @@ A caller that sets a slot writes it: `just f=-it gen` is a call with a `written`
 `named f`; `make gen F=-it` the same for `F`; `with: {x: -it}` of a `uses: ./gen` step the
 same for `x`.
 
+### One reading of writes
+
+What a command writes has one reader too, `commandWrites` (`shell-policy/command-writes.ts`):
+a command maps to its known writes (sets with values, empties, `local` names, ends, and the
+functions it may call) or to `unknown`, any name. The copy reading (`parameter-copies.ts`), the
+reach of sets (`variable-reach.ts`) and the events of a text (`variable-events.ts`) all ask it;
+no reader keeps its own list of writing commands. An element write counts as its array.
+
+- The words write as they expand: `${v:=x}`, `${v=x}`, `${a[1]:=x}` and an assignment in
+  arithmetic, in any word of any command (`word-writes.ts`). Single-quoted parts are skipped.
+- Every builtin that writes is listed with how: the declaration builtins (also an operand the
+  shell unquotes into an assignment, `declare 'v=-it'`), `read`, `mapfile`, `getopts`,
+  `printf -v`, `wait -p`, `let`, `unset`. A quoted name is read as the shell unquotes it; a
+  computed one (`read "$n"`, `declare "$n=x"`) is `unknown`.
+- A source the tool does not read and an eval of text the run gives are `unknown`.
+- A command whose name a function, an alias or `enable -n` takes over runs that, not the
+  builtin (`builtin-replacements.ts`): a function call writes what its body writes, anything
+  else is `unknown`. After code the tool does not read (an unread source, an open eval, an
+  alias or `enable` of a computed name), every later command and every function body may be
+  replaced. The same rule answers `shift` and `set` (`positional-changers.ts`) and package
+  script calls (`script-call-targets.ts`).
+- An external program cannot write a shell variable. A program the run names (`$f`) runs only
+  external programs where every value of its name is a literal whose first word is no
+  function and no writing builtin, set on every path before it (`computed-programs.ts`). A
+  value that starts with a writing builtin (`f=read`) is `unknown`; any other may name each
+  function of the text, so it is a maybe call of each, which writes what that body writes;
+  after a source or unshown code it is `unknown`.
+- A `trap` action on any signal but the end of the shell runs between any two later commands
+  (`deferred-writes.ts`): the names its commands write, or any name for an action the run
+  gives or one that may run a function of the project, are open at every use after the trap.
+
+What a command runs writes after its words expand, so its own words (and the PATH that finds
+its program) read the values before it; a word's own write applies from that word on. A copy
+is exact only when no unknown write and no second write can come between it and the use.
+
 ### Flag places
 
 A word the tool does not see (a caller it cannot see, an open word of a seen caller, a copy of

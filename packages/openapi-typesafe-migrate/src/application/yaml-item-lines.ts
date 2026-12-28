@@ -1,4 +1,5 @@
 import type { TreeNode } from "../domain/config-tree.js";
+import { appendAll } from "../domain/list-append.js";
 
 /**
  * The item of a YAML file around each line (step-coverage.ts): its readers name a command, a
@@ -21,7 +22,10 @@ function itemMaps(documents: readonly TreeNode[]): TreeNode[] {
     }
     const children = node.kind === "map" ? node.entries.map(({ value }) => value) : [];
     const inner = node.kind === "list" ? [...node.items] : children;
-    pending.push(...inner.reverse().map((child): [TreeNode, boolean] => [child, false]));
+    appendAll(
+      pending,
+      inner.reverse().map((child): [TreeNode, boolean] => [child, false]),
+    );
   }
   return found.sort((one, other) => one.start - other.start);
 }

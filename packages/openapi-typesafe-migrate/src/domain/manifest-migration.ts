@@ -17,6 +17,7 @@ import {
   renameNames,
 } from "./dependency-map.js";
 import { JEST_FIELD, jestConfigSteps } from "./jest-config.js";
+import { appendAll } from "./list-append.js";
 import { type FileMigration, unchanged } from "./migration-findings.js";
 import { overriddenPackages } from "./override-targets.js";
 import {
@@ -169,7 +170,7 @@ function migrateManifestMap(manifest: TreeMap, target: ManifestTarget, findings:
   }
   reportSettings(manifest, findings);
   for (const jest of valuesAt(manifest, JEST_FIELD)) {
-    findings.manualSteps.push(...jestConfigSteps(jest, [JEST_FIELD]));
+    appendAll(findings.manualSteps, jestConfigSteps(jest, [JEST_FIELD]));
   }
   reportOldPeers(manifest, target.aliased ?? new Set(), findings);
 }

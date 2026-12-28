@@ -4,6 +4,7 @@ import { type CommandScope, parentOf, SCOPE_KINDS } from "../shell-invocations/c
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { shellOptionWidth } from "../shell-scripts.js";
 import { type PassedFlags, passedFlags } from "./caller-arguments.js";
+import { changeKind, changersOf, SET, SHIFT, UNKNOWN_CHANGE } from "./positional-changers.js";
 
 /**
  * What a body's own commands make its positional parameters (`$1`, `"$@"`) where a command
@@ -17,10 +18,10 @@ import { type PassedFlags, passedFlags } from "./caller-arguments.js";
  * With none, the owner's callers give them.
  */
 
-const SET = "set";
-const SHIFT = "shift";
 /** A change that may not run: the parameters may still be the callers' words, unseen. */
 const MAYBE_CALLER_WORDS: OpenEdge = "no-visible-caller";
+/** A change by code the tool does not read: the words are what the run computes. */
+const RUN_WORDS: OpenEdge = "open-words";
 const END_OF_OPTIONS = "--";
 const SINGLE_DASH = "-";
 const OPTION_RE = /^[-+]/;
@@ -95,9 +96,6 @@ function setWords(values: readonly string[]): string[] | undefined {
   return undefined;
 }
 
-const programName = ({ words }: Invocation): string | undefined =>
-  words[commandRoles(words).program ?? -1]?.value;
-
 /** Whether a command is in a loop of its own frame, which may run it again before. */
 function isInLoop({ scope }: Invocation): boolean {
   const frame = frameOf(scope);
@@ -116,17 +114,18 @@ const isSureChange = (changer: Invocation): boolean =>
 /** What a command does to the parameters of the frame: gives words, or changes them unknown. */
 function positionalChange(invocation: Invocation, frame: ParameterFrame): PassedFlags | undefined {
   const { words } = invocation;
-  const program = commandRoles(words).program;
-  const name = programName(invocation);
-  if (program === undefined || (name !== SET && name !== SHIFT)) {
+  const program = commandRoles(words).program ?? 0;
+  const kind = changeKind(invocation);
+  const values = words.slice(program + 1).map((word) => word.value);
+  const given = kind === SET ? setWords(values) : [];
+  if (kind === undefined || given === undefined || !changesFrame(invocation.scope, frame)) {
     return undefined;
   }
-  const given = name === SET ? setWords(words.slice(program + 1).map((w) => w.value)) : [];
-  if (given === undefined || !changesFrame(invocation.scope, frame)) {
-    return undefined;
+  if (kind === UNKNOWN_CHANGE) {
+    return openSet(RUN_WORDS);
   }
   const passed = passedFlags(given);
-  return name === SET && isSureChange(invocation) ? passed : opened(passed, MAYBE_CALLER_WORDS);
+  return kind === SET && isSureChange(invocation) ? passed : opened(passed, MAYBE_CALLER_WORDS);
 }
 
 /** What a body's own commands make the parameters a use reads (below). */
@@ -139,22 +138,6 @@ export interface PositionalSet {
   readonly keepsCallerWords: boolean;
   /** Whether every change since the last sure `set` is a `shift`, which only drops words. */
   readonly isOnlyShift: boolean;
-}
-
-/** The `set` and `shift` commands of a script, found once per script. */
-const CHANGERS = new WeakMap<readonly Invocation[], readonly Invocation[]>();
-
-function changersOf(invocations: readonly Invocation[]): readonly Invocation[] {
-  const known = CHANGERS.get(invocations);
-  if (known !== undefined) {
-    return known;
-  }
-  const found = invocations.filter((invocation) => {
-    const name = programName(invocation);
-    return name === SET || name === SHIFT;
-  });
-  CHANGERS.set(invocations, found);
-  return found;
 }
 
 /** A place of a body where its parameters are read: a command, or a `for` loop's list. */
@@ -184,7 +167,7 @@ function changesBefore(use: Invocation, invocations: readonly Invocation[]) {
   return changersBefore(placeOf(use), invocations)
     .flatMap((invocation) => {
       const passed = positionalChange(invocation, frame);
-      const isShift = programName(invocation) === SHIFT;
+      const isShift = changeKind(invocation) === SHIFT;
       return passed === undefined ? [] : [{ at: invocation.words[0]?.start ?? 0, passed, isShift }];
     })
     .sort((left, right) => left.at - right.at);
@@ -246,7 +229,8 @@ function frameShifts(scope: CommandScope, invocations: readonly Invocation[]): F
     .sort((left, right) => startOf(left) - startOf(right));
   const totals: (number | undefined)[] = [0];
   for (const changer of changers) {
-    const count = isSureChange(changer) ? shiftCount(changer) : undefined;
+    const isShift = changeKind(changer) === SHIFT;
+    const count = isShift && isSureChange(changer) ? shiftCount(changer) : undefined;
     const before = totals.at(-1);
     totals.push(before === undefined || count === undefined ? undefined : before + count);
   }
@@ -303,7 +287,8 @@ export function positionalSet(use: Invocation, invocations: readonly Invocation[
   const sure = changes.findLastIndex(({ passed }) => passed.kind === "closed");
   const since = changes.slice(Math.max(sure, 0));
   const flags = [...new Set(since.flatMap(({ passed }) => passed.items))];
-  const passed = openSet(MAYBE_CALLER_WORDS, flags);
+  // A change by code the tool does not read keeps its own edge: the run, not the callers.
+  const passed = openSet(last.passed.edge, flags);
   const isOnlyShift = sure < 0 && since.every(({ isShift }) => isShift);
   return { at: last.at, passed, keepsCallerWords: sure < 0, isOnlyShift } satisfies PositionalSet;
 }

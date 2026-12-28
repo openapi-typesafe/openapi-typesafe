@@ -1,3 +1,4 @@
+import { appendAll } from "../list-append.js";
 import { type CommandScope, parentOf, SCOPE_KINDS } from "../shell-invocations/command-scopes.js";
 import type { CallEvent, SourcedEvent, VariableEvent } from "./variable-events.js";
 
@@ -93,7 +94,7 @@ function addEffect(names: Map<string, NameEffect>, event: ResolvedEvent, isOwn: 
     // A set on every path of the body gives the value that the sets after it may change.
     Object.assign(effect, { values: [...event.values], isSure: true, hasEnd: false });
   } else {
-    effect.values.push(...event.values);
+    appendAll(effect.values, event.values);
   }
 }
 
@@ -207,7 +208,7 @@ class FunctionEffects {
       const isOwnShell = this.frameOf(event.scope) === body;
       const resolved = event.kind !== "call" ? [event] : isOwnShell ? this.callEvents(event) : [];
       for (const inner of resolved) {
-        hasSource ||= inner.kind === "source";
+        hasSource ||= inner.kind === "source" && isOwnShell;
         if (inner.kind === "sourced" && isOwnShell) {
           sourced.push({ ...inner, isSure: inner.isSure && inner.scope === body });
         }

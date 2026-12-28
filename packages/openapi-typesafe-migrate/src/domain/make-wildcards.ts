@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 /**
  * The wildcards of a Makefile's `include` (`include mk/*.mk`). Make expands a word with `*`, `?`
  * or `[…]` with `glob` (glob.c, without `GLOB_PERIOD`): each wildcard matches within one folder
@@ -159,8 +160,11 @@ export function matchWildcard(pattern: string, entriesAt: FolderEntriesAt): Wild
       if (entries !== undefined && matched === undefined) {
         return UNKNOWN_MATCH;
       }
-      pending.push(...(entries === undefined ? [folder] : []));
-      next.push(...(matched ?? []).map((entry) => inFolder(folder, entry)));
+      appendAll(pending, entries === undefined ? [folder] : []);
+      appendAll(
+        next,
+        (matched ?? []).map((entry) => inFolder(folder, entry)),
+      );
     }
     found = index < first ? found : next;
   }

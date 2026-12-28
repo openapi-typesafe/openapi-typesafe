@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import { referenceCloses } from "./make-reference-closes.js";
 
 /**
@@ -45,7 +46,7 @@ function readReference({ text, at, end }: Reference, isInEval: boolean, found: R
   if (after < end && text[after] === DOLLAR) {
     found.isComputed = true;
   } else if (isCall && head === EVAL) {
-    found.evaluated.push(...(isInEval ? [] : [text.slice(after + 1, end)]));
+    appendAll(found.evaluated, isInEval ? [] : [text.slice(after + 1, end)]);
   } else if (isCall && NAMING_FUNCTIONS.has(head)) {
     addNamed({ text, at: after + 1, end }, found);
   } else if (!isCall && head !== "") {

@@ -1,6 +1,7 @@
 import type { Finding, Locate } from "../argument-findings.js";
 import { commandRoles } from "../command-roles.js";
 import { decideGroups, type LinkedMember } from "../linked-renames.js";
+import { appendAll } from "../list-append.js";
 import { argumentAssignments, shellAssignments } from "../shell-assignments.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import { WRITERS } from "../shell-invocations/producer-texts.js";
@@ -241,8 +242,9 @@ function openReaders(file: ValueFile, commands: readonly PlacedCommand[]) {
     if (isEnvironmentReader(command, hasGenerator)) {
       const names = [...state.names, ...written, ...namesForProgram(command.words)];
       const at = { location: file.locate(command.span.start), offset: command.span.start };
-      readers.push(
-        ...names.map((name): [string, ValueHold] => [name, { kind: "open-reader", ...at }]),
+      appendAll(
+        readers,
+        names.map((name): [string, ValueHold] => [name, { kind: "open-reader", ...at }]),
       );
     }
     addExports(state, command.words);

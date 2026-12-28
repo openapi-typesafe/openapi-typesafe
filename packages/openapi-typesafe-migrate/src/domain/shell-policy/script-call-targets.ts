@@ -1,9 +1,9 @@
 import { definedAt } from "../call-graph/shell-bodies.js";
 import { type CallableScripts, type ScriptCall, scriptCalls } from "../package-script-calls.js";
-import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import type { ShellWord } from "../shell-word-parts.js";
+import { type BuiltinReplacements, builtinReplacements } from "./builtin-replacements.js";
 import { stateChangedBefore } from "./shell-state-changes.js";
 
 /**
@@ -58,35 +58,26 @@ const anyNames = (names: CallableScripts): CallableScripts => ({
 /** Whether a call is proved to run in its manifest's folder (manager-invocations.ts). */
 const isHere = (call: ScriptCall): boolean => (call.place?.kind ?? "here") === "here";
 
-/** The names of the functions a text defines, from the scopes of its commands. */
-function definedFunctions(invocations: readonly Invocation[]): Set<string> {
-  const defined = new Set<string>();
-  for (const { scope } of invocations) {
-    for (let current: CommandScope | undefined = scope; current; current = parentOf(current)) {
-      if (current.kind === "function") {
-        defined.add(current.name);
-      }
-    }
-  }
-  return defined;
-}
-
 /**
- * Whether a command runs a function of the text in place of the program its name names (`npm()
- * { … }; npm run g`): the function may run the manager anywhere. `command npm` skips functions.
+ * Whether a command runs a function, an alias or code the tool does not read in place of the
+ * program its name names (`npm() { … }; npm run g`): it may run the manager anywhere. The rule
+ * of replaced commands is the one of every builtin (builtin-replacements.ts); `command npm`
+ * skips functions and aliases.
  */
-function isShadowed(values: readonly string[], functions: ReadonlySet<string>): boolean {
-  return functions.has(values[assignedNames(values).length] ?? "");
-}
+const isShadowed = (replacements: BuiltinReplacements, invocation: Invocation): boolean =>
+  replacements.isReplaced(
+    invocation,
+    assignedNames(invocation.words.map(({ value }) => value)).length,
+  );
 
 /** The script calls of a text (above). */
 export function textScriptCalls(text: string, names: CallableScripts): TextScriptCall[] {
   const { invocations } = findInvocations(text);
   const changedBefore = stateChangedBefore(invocations);
-  const functions = definedFunctions(invocations);
+  const replacements = builtinReplacements(invocations);
   return invocations.flatMap((invocation, index) => {
     const values = invocation.words.map((word) => word.value);
-    const isChanged = changedBefore[index] === true || isShadowed(values, functions);
+    const isChanged = changedBefore[index] === true || isShadowed(replacements, invocation);
     return scriptCalls(values, anyNames(names)).map((call) => ({
       ...call,
       words: invocation.words,

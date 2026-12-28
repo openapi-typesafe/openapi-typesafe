@@ -1,4 +1,5 @@
 import { commandRoles } from "../command-roles.js";
+import { appendAll } from "../list-append.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import {
@@ -191,13 +192,16 @@ function addCommandFlow(flow: DataFlow, piped: PipedCommand, context: CommandCon
     const runner = destination.kind === "shell" ? context.runner : undefined;
     return runner === undefined ? { key, destination, place } : { key, destination, place, runner };
   });
-  flow.readers.push(...readers);
+  appendAll(flow.readers, readers);
   const texts = producedData(script, piped, context.isXpgEcho);
   if (texts.length === 0) {
     return [];
   }
   if (isHeredocTee(piped)) {
-    flow.keyed.push(...teeFiles(piped).map((file) => ({ key: fileKey(file), texts })));
+    appendAll(
+      flow.keyed,
+      teeFiles(piped).map((file) => ({ key: fileKey(file), texts })),
+    );
   }
   if (to.kind === "key") {
     flow.keyed.push({ key: to.key, texts });
@@ -300,7 +304,10 @@ export function pipelineData(
     const runner = next === undefined ? undefined : placeOf(script, next);
     const data = addCommandFlow(flow, piped, { script, isXpgEcho, to, table, runner });
     const written = teeKeys.length > 0 ? producedData(script, piped, isXpgEcho) : [];
-    flow.keyed.push(...teeKeys.map((key) => ({ key, texts: written })));
+    appendAll(
+      flow.keyed,
+      teeKeys.map((key) => ({ key, texts: written })),
+    );
     return [...heredocData(script, piped), ...hereStringData(script, piped), ...data];
   });
 }

@@ -1,3 +1,4 @@
+import { appendAll } from "../list-append.js";
 import type { CommandScope } from "../shell-invocations/command-scopes.js";
 import type { ResolvedEvent } from "./function-effects.js";
 import type { ShellGroups } from "./reach-witnesses.js";
@@ -28,7 +29,8 @@ type NamedEvent = SetEvent | EndEvent;
 export interface ScriptIndex {
   readonly named: Map<string, NamedEvent[]>;
   readonly sourced: Map<SourcedEffect, SourcedEvent[]>;
-  readonly sources: number[];
+  /** The offsets of the sources, by the shell they run in: one in a subshell changes no other. */
+  readonly sources: Map<CommandScope, number[]>;
   readonly built: Map<string, NameEvents>;
 }
 
@@ -38,7 +40,7 @@ export interface ScriptIndex {
  */
 export interface Timeline {
   readonly events: NameEvents;
-  readonly sources: readonly number[];
+  readonly sources: ReadonlyMap<CommandScope, readonly number[]>;
   readonly shells: Iterable<CommandScope>;
   readonly groups: (events: NameEvents) => ShellGroups;
 }
@@ -107,7 +109,10 @@ export function eventsOfName(index: ScriptIndex, name: string): NameEvents {
   const sourced: NamedEvent[] = [];
   for (const [effect, places] of index.sourced) {
     if (effect.has(name)) {
-      sourced.push(...places.map((place) => effect.eventAt(name, place)));
+      appendAll(
+        sourced,
+        places.map((place) => effect.eventAt(name, place)),
+      );
     }
   }
   // At one offset the sourced events come first: what the earlier texts of a shell leave sits
@@ -120,9 +125,9 @@ export function eventsOfName(index: ScriptIndex, name: string): NameEvents {
 }
 
 /** Adds one event to the index of its body. */
-function addEvent(index: ScriptIndex, event: ResolvedEvent): void {
+function addEvent(index: ScriptIndex, event: ResolvedEvent, shell: CommandScope): void {
   if (event.kind === "source") {
-    index.sources.push(event.at);
+    addOffset(index.sources, shell, event.at);
     return;
   }
   if (event.kind === "sourced") {
@@ -140,16 +145,17 @@ function addEvent(index: ScriptIndex, event: ResolvedEvent): void {
 export function indexed(
   events: readonly ResolvedEvent[],
   ownerOf: (scope: CommandScope) => Owner,
+  shellOf: (scope: CommandScope) => CommandScope,
 ): Map<Owner, ScriptIndex> {
   const owners = new Map<Owner, ScriptIndex>();
   for (const event of events) {
     const owner = ownerOf(event.scope);
     const index = owners.get(owner) ?? {
-      ...{ named: new Map(), sourced: new Map(), sources: [] },
+      ...{ named: new Map(), sourced: new Map(), sources: new Map() },
       built: new Map(),
     };
     owners.set(owner, index);
-    addEvent(index, event);
+    addEvent(index, event, shellOf(event.scope));
   }
   return owners;
 }
@@ -168,13 +174,22 @@ function firstFrom(events: NameEvents, from: number): number {
   return first;
 }
 
+/** The last source before an offset in a shell of the use: O(depth × log N). */
+function lastSourceBefore({ sources, shells }: Timeline, until: number): number {
+  let last = -1;
+  for (const shell of shells) {
+    last = Math.max(last, lastBefore(sources.get(shell) ?? NO_OFFSETS, until));
+  }
+  return last;
+}
+
 /**
  * The values of the sets from `from` up to `until` that run in the shell of the use, unless
  * something ends them there: a set in a subshell beside the use gives it nothing.
  */
 export function valuesBetween(timeline: Timeline, from: number, until: number) {
-  const { events, sources } = timeline;
-  const end = Math.max(lastBefore(events.ends, until), lastBefore(sources, until));
+  const { events } = timeline;
+  const end = Math.max(lastBefore(events.ends, until), lastSourceBefore(timeline, until));
   if (end >= from) {
     return undefined;
   }

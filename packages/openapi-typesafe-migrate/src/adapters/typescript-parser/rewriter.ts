@@ -1,5 +1,6 @@
 import ts from "@typescript/typescript6";
 import type { CallbackRewriter } from "../../application/ports.js";
+import { appendAll } from "../../domain/list-append.js";
 import {
   type Change,
   type FileMigration,
@@ -100,7 +101,7 @@ function transformEdits(
     if (returnEditList === undefined) {
       return "unknown-return";
     }
-    edits.push(...returnEditList);
+    appendAll(edits, returnEditList);
   }
   return edits;
 }
@@ -161,8 +162,8 @@ function migrateOptions(options: OwnOptions, text: string, names: FactoryNames):
     return noFindings();
   }
   const findings = noFindings();
-  findings.manualSteps.push(...legacyCallbackSteps(options.options, text));
-  findings.manualSteps.push(...spreadSteps(options.options, text, names.bindings));
+  appendAll(findings.manualSteps, legacyCallbackSteps(options.options, text));
+  appendAll(findings.manualSteps, spreadSteps(options.options, text, names.bindings));
   const transform = propertyNamed(options.options, TRANSFORM);
   if (transform === undefined) {
     return findings;
@@ -178,7 +179,7 @@ function migrateOptions(options: OwnOptions, text: string, names: FactoryNames):
   const at = transform.getStart(undefined, true);
   const option = irCallbacksOption(text, at, irCallbacksValue(options));
   findings.edits.push({ start: at, end: at, text: option }, ...result.edits);
-  findings.typeReferences.push(...result.typeReferences);
+  appendAll(findings.typeReferences, result.typeReferences);
   findings.changes.push({ kind: "transform-rewritten", line });
   return findings;
 }
@@ -193,8 +194,8 @@ function sharedOptionsFindings(
   if (propertyNamed(options, IR_CALLBACKS_OPTION) !== undefined) {
     return findings;
   }
-  findings.manualSteps.push(...legacyCallbackSteps(options, text));
-  findings.manualSteps.push(...spreadSteps(options, text, bindings));
+  appendAll(findings.manualSteps, legacyCallbackSteps(options, text));
+  appendAll(findings.manualSteps, spreadSteps(options, text, bindings));
   const transform = propertyNamed(options, TRANSFORM);
   if (transform !== undefined) {
     const line = lineAt(text, transform.getStart());
@@ -232,10 +233,10 @@ function findCallFindings(file: ts.SourceFile, text: string, names: FactoryNames
       seen.add(options);
     }
     const findings = callFindings(found, text, names);
-    all.edits.push(...findings.edits);
-    all.changes.push(...findings.changes);
-    all.manualSteps.push(...findings.manualSteps);
-    all.typeReferences.push(...findings.typeReferences);
+    appendAll(all.edits, findings.edits);
+    appendAll(all.changes, findings.changes);
+    appendAll(all.manualSteps, findings.manualSteps);
+    appendAll(all.typeReferences, findings.typeReferences);
   }
   return all;
 }

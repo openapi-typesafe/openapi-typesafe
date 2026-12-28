@@ -7,6 +7,7 @@ import {
 } from "../domain/container-run-calls.js";
 import { imageArgumentsReach } from "../domain/image-entrypoint-kinds.js";
 import { callerRefusal, withKeptAt } from "../domain/linked-renames.js";
+import { appendAll } from "../domain/list-append.js";
 import type { ManualStep } from "../domain/migration-findings.js";
 import { mayNameGenerator } from "../domain/package-names.js";
 import type { ProjectCommand } from "../domain/project-commands.js";
@@ -111,7 +112,10 @@ async function composeRunNames(reading: ImageRunReading): Promise<string[]> {
   for (const path of paths.filter((one) => isComposePath(one, reading))) {
     const text = await textOf(path, files);
     if (text !== undefined && namesGeneratorBuild(path, text, yamlReach)) {
-      names.push(...readingFile(path, () => runNamesOf(path, text, reading)));
+      appendAll(
+        names,
+        readingFile(path, () => runNamesOf(path, text, reading)),
+      );
     }
   }
   return names;

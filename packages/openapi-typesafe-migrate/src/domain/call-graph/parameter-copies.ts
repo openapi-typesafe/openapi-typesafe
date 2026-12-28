@@ -1,17 +1,18 @@
-import { commandRoles } from "../command-roles.js";
 import { OUTSIDE_VALUE, type ReachingSets } from "../file-variables.js";
-import { type ShellAssignment, shellAssignments } from "../shell-assignments.js";
+import type { ShellAssignment } from "../shell-assignments.js";
 import type { LoopVariable } from "../shell-invocations/command-scopes.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
 import { parameterFormOf } from "../shell-lexer/parameter-forms.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
+import { commandWrites, type WriteContext } from "../shell-policy/command-writes.js";
+import { deferredWrites } from "../shell-policy/deferred-writes.js";
 import {
   isSameOwner,
   type ParameterFrame,
   parameterFrame,
   sureShiftAt,
 } from "../shell-policy/positional-sets.js";
-import { endedNames } from "../shell-policy/variable-events.js";
+import { eventContext } from "../shell-policy/variable-events.js";
 import { variableReach } from "../shell-policy/variable-reach.js";
 import type { Slot } from "./caller-slots.js";
 import { mayHoldUnseenFlag, valueMayBeFlag } from "./flag-places.js";
@@ -33,8 +34,6 @@ export type CopyReading = Pick<FoundInvocations, "invocations" | "loopVariables"
 
 const DOUBLE_QUOTE = '"';
 const FIRST = 1;
-/** A word that writes one element of an array (`args[0]=x`, `args[$i]+=y`): the array's name. */
-const ELEMENT_WRITE_RE = /^([A-Za-z_]\w*)\[[^=]*\]\+?=/;
 
 /** The slot a value of one parameter reads, and whether it is an array of its words. */
 interface ValueRead {
@@ -107,45 +106,53 @@ export class ParameterCopies {
   private readonly copied = new Set<string>();
   /** How many commands and loops write each name. */
   private readonly writes = new Map<string, number>();
-  /** The names whose elements a command writes (`args[1]=-it`), which no set of theirs shows. */
-  private readonly elementWritten = new Set<string>();
+  /** Whether a command may write any name (command-writes.ts): no loop copy is then exact. */
+  private isAnyWritten = false;
+  private readonly context: WriteContext;
 
   constructor(read: CopyReading) {
     this.invocations = read.invocations;
     this.loops = read.loopVariables;
     this.read = read;
+    // The same reading as variableReach without sources: a source may set any name.
+    this.context = eventContext(read.invocations).writes;
     for (const invocation of read.invocations) {
       this.index(invocation);
     }
     for (const loop of this.loops) {
       this.write(loop.name);
     }
+    // A `trap` action may write between the loop's start and a use (deferred-writes.ts).
+    for (const { names } of deferredWrites(read.invocations, this.context.replacements)) {
+      this.isAnyWritten ||= names === undefined;
+      for (const name of names ?? []) {
+        this.write(name);
+      }
+    }
     this.findCopied();
   }
 
+  /** What one command writes (command-writes.ts): its sets, and the names it gives other values. */
   private index(invocation: Invocation): void {
+    const writes = commandWrites(invocation, this.context);
+    if (writes.kind === "unknown") {
+      this.isAnyWritten = true;
+      return;
+    }
     // A name that `read`, `mapfile` or `printf -v` ends holds what the command reads: the
     // parameters too, where its words read them (`printf -v FLAGS %s "$1"`).
-    const ended = endedNames(invocation.words, commandRoles(invocation.words).program);
+    const { ends } = writes;
     const { text } = invocation.script;
     const isReader =
-      ended.length > 0 &&
+      ends.length > 0 &&
       invocation.lexed.some(({ parts }) => readParts(text, parts).kind !== "literal");
-    for (const name of ended) {
+    for (const name of [...ends, ...writes.unsets, ...writes.locals]) {
       this.write(name);
-      if (isReader) {
+      if (isReader && ends.includes(name)) {
         this.copied.add(name);
       }
     }
-    // An element write (`args[0]=…`) changes a copy in a way no set shows: it is open.
-    for (const word of invocation.words) {
-      const element = ELEMENT_WRITE_RE.exec(word.raw)?.[1];
-      if (element !== undefined) {
-        this.write(element);
-        this.elementWritten.add(element);
-      }
-    }
-    for (const assignment of shellAssignments(invocation.words)) {
+    for (const assignment of writes.sets) {
       this.write(assignment.name);
       const lexed = invocation.lexed[invocation.words.indexOf(assignment.word)]?.parts ?? [];
       const parts = assignedParts(lexed, assignment.head);
@@ -191,7 +198,7 @@ export class ParameterCopies {
       return LITERAL_WORD;
     }
     const use = variableUse(text, parts);
-    if (use === undefined || !this.copied.has(use.name) || this.elementWritten.has(use.name)) {
+    if (use === undefined || !this.copied.has(use.name)) {
       return OPEN_WORD;
     }
     const at = command.words[index]?.start ?? 0;
@@ -211,8 +218,7 @@ export class ParameterCopies {
     const parts = command.lexed[index]?.parts ?? [];
     const { text } = command.script;
     const use = variableUse(text, parts);
-    const isWhole =
-      use !== undefined && use.elements === undefined && !this.elementWritten.has(use.name);
+    const isWhole = use !== undefined && use.elements === undefined;
     if (!mayHoldUnseenFlag(text, parts) || !isWhole) {
       return mayHoldUnseenFlag(text, parts);
     }
@@ -283,7 +289,8 @@ export class ParameterCopies {
     const all: ValueRead = { slot: { kind: "from", position: FIRST }, isArray: false };
     const list = item === undefined ? all : read;
     const shift = sureShiftAt({ scope: loop.scope, at: loop.offset }, this.invocations);
-    const isOwn = isSameOwner(loop.scope, frame) && this.writes.get(use.name) === 1;
+    const isOnlyWrite = !this.isAnyWritten && this.writes.get(use.name) === 1;
+    const isOwn = isSameOwner(loop.scope, frame) && isOnlyWrite;
     if (list === undefined || rest.length > 0 || shift === undefined || !isOwn) {
       return OPEN_WORD;
     }

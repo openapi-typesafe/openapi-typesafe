@@ -1,3 +1,4 @@
+import { appendAll } from "../list-append.js";
 import { MigrationBugError } from "../migration-bug.js";
 import { type Span, spanLength } from "./span.js";
 
@@ -194,7 +195,7 @@ export function composeMaps(outer: SourceMap, inner: SourceMap): SourceMap {
     } else if (run.sourceLength !== undefined) {
       runs.push(decodedRun(outer, run));
     } else {
-      runs.push(...copiedRuns(outer, run));
+      appendAll(runs, copiedRuns(outer, run));
     }
   }
   return { runs, length: inner.length };

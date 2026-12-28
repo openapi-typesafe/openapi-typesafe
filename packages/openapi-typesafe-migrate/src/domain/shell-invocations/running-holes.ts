@@ -1,3 +1,4 @@
+import { appendAll } from "../list-append.js";
 import type { ScriptSink } from "./nested-scripts.js";
 import type { ScriptSpan } from "./script-text.js";
 
@@ -39,7 +40,7 @@ export function runningHoles(holes: readonly FilledHole[]): RunningHoles {
   for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
     if (!evaluated.has(name)) {
       evaluated.add(name);
-      pending.push(...(reads.get(name) ?? []));
+      appendAll(pending, reads.get(name) ?? []);
     }
   }
   const isRun = (hole: FilledHole): boolean =>

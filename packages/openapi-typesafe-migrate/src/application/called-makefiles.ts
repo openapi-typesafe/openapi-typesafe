@@ -1,4 +1,5 @@
 import type { IgnoredSource } from "../domain/ignored-sources.js";
+import { appendAll } from "../domain/list-append.js";
 import { commandLineNamesByFile } from "../domain/make-call-names.js";
 import type { CalledMakefiles } from "../domain/make-calls.js";
 import type { OutsideMakeCall } from "../domain/make-command-line-overrides.js";
@@ -90,7 +91,7 @@ function sourcesOf(path: string, context: ReadContext): MakefileSource[] {
     const others = [...source.requestedPaths].filter((one) => !named.has(one));
     for (const one of others) {
       named.add(one);
-      sources.push(...(main?.readsOf(one).length === 0 ? sourceOf(one) : []));
+      appendAll(sources, main?.readsOf(one).length === 0 ? sourceOf(one) : []);
     }
   }
   return sources;

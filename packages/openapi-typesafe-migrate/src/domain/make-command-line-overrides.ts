@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import { makefilesRead } from "./make-call-targets.js";
 import { GENERATOR_COMMAND } from "./package-names.js";
 import type { ScriptCallIndex } from "./package-script-sites.js";
@@ -155,7 +156,7 @@ function wordNames(words: readonly string[]): string[] | undefined {
       return undefined;
     }
     const name = ASSIGNMENT_RE.exec(word)?.[1];
-    names.push(...(name === undefined ? [] : [name]));
+    appendAll(names, name === undefined ? [] : [name]);
   }
   return names;
 }

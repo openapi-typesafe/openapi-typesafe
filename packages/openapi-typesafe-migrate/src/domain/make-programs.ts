@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import type { ChainPrograms } from "./make-chain-programs.js";
 import type { MakeAlternatives, MakeSegment } from "./make-chains.js";
 import type { MakeAssignment, MakeLines } from "./make-lines.js";
@@ -82,10 +83,10 @@ export function joinedCommands(
       continue;
     }
     if (joined.length === 0) {
-      joined.push(...(pieces.get(segment.index) ?? []));
+      appendAll(joined, pieces.get(segment.index) ?? []);
     } else {
       growing ??= [...(joined.at(-1) as ShellCommand)];
-      growing.push(...(words.get(segment.index) ?? []));
+      appendAll(growing, words.get(segment.index) ?? []);
       joined[joined.length - 1] = growing;
     }
   }

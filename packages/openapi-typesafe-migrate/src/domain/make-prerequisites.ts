@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import type { MakeRule } from "./make-lines.js";
 
 /**
@@ -102,7 +103,7 @@ function appendTo<T>(map: Map<string, T[]>, key: string, items: readonly T[]): v
   if (known === undefined) {
     map.set(key, [...items]);
   } else {
-    known.push(...items);
+    appendAll(known, items);
   }
 }
 
@@ -117,7 +118,7 @@ export function prerequisiteIndex(rules: readonly MakeRule[]): PrerequisiteIndex
     for (const written of new Set(prerequisites)) {
       const read = readTarget(written);
       if (written.includes(REFERENCE)) {
-        anyNeeding.push(...targets);
+        appendAll(anyNeeding, targets);
       } else if (read.suffix !== undefined) {
         const pattern = { read, targets };
         patterns.push(pattern);
@@ -140,7 +141,10 @@ export function patternsMatching(index: PrerequisiteIndex, name: string): Patter
   const found: PatternPrerequisite[] = [];
   for (let at = 0; at <= name.length; at++) {
     const candidates = index.patternsBySuffix.get(name.slice(at)) ?? [];
-    found.push(...candidates.filter(({ read }) => ruleMatches(read, name)));
+    appendAll(
+      found,
+      candidates.filter(({ read }) => ruleMatches(read, name)),
+    );
   }
   return found;
 }

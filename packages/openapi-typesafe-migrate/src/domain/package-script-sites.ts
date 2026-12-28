@@ -1,4 +1,5 @@
 import { folderFrom, managerFolder } from "./github-env-scripts.js";
+import { appendAll } from "./list-append.js";
 import { type CallableScripts, scriptCalls } from "./package-script-calls.js";
 import { APPENDED_PROBE, type ProjectCommand } from "./project-commands.js";
 import { passedFlags } from "./shell-policy/caller-arguments.js";
@@ -73,7 +74,7 @@ const CURRENT_FOLDER_RE = /^\.\/|\/$/g;
 function rootCandidates(folder: string, manifests: ManifestScriptNames): string[] {
   const found: string[] = [];
   for (let at: string | undefined = folder; at !== undefined; ) {
-    found.push(...(manifests.has(manifestIn(at)) ? [at] : []));
+    appendAll(found, manifests.has(manifestIn(at)) ? [at] : []);
     at = at === "" ? undefined : folderOf(at);
   }
   return found;

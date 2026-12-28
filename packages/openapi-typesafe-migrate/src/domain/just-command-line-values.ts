@@ -1,3 +1,5 @@
+import { appendAll } from "./list-append.js";
+
 /**
  * The values that a `just` call sets on its command line (round 24): `just f=-it gen`,
  * `just --set f -it gen`, `just --set=f -it gen`. just gives each a variable of the justfile in
@@ -67,10 +69,13 @@ export function justCommandLineValues(
     if (read === null) {
       // The words after the first recipe are its arguments (`just types -it`), which a recipe
       // parameter pastes as `{{ flags }}`, or the names of more recipes.
-      values.push(...(passesArguments(recipeName(words[at] as string)) ? words.slice(at + 1) : []));
+      appendAll(
+        values,
+        passesArguments(recipeName(words[at] as string)) ? words.slice(at + 1) : [],
+      );
       break;
     }
-    values.push(...(read.value === undefined ? [] : [read.value]));
+    appendAll(values, read.value === undefined ? [] : [read.value]);
     at = read.next;
   }
   return values;

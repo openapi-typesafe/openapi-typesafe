@@ -1,3 +1,4 @@
+import { appendAll } from "../list-append.js";
 import { shellAssignments } from "../shell-assignments.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import type { ShellWord } from "../shell-word-parts.js";
@@ -68,7 +69,7 @@ function indirectNames(variable: string, names: VariableNames): string[] | undef
     if (values === undefined) {
       return undefined;
     }
-    found.push(...values);
+    appendAll(found, values);
   }
   return found;
 }

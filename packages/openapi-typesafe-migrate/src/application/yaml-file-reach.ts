@@ -8,6 +8,7 @@ import {
   isDocumentString,
 } from "../domain/config-documents.js";
 import { gitlabIncludedPaths } from "../domain/gitlab-include-patterns.js";
+import { appendAll } from "../domain/list-append.js";
 import { namesOriginalPackage } from "../domain/package-names.js";
 import { listedReferences, referencedProjectPath } from "../domain/relative-references.js";
 import type { SourcedRead } from "../domain/shell-policy/sourced-scripts.js";
@@ -184,8 +185,8 @@ async function inclusions(
       includedFiles(next.path, stringsOf(text, kind, dependencies), kind.includes),
     );
     for (const { path: pattern, variables } of included) {
-      const matched = gitlabIncludedPaths(pattern, paths);
-      pending.push(...matched.flatMap((path) => recordInclude(found, { path, variables }, kind)));
+      const recorded = (path: string) => recordInclude(found, { path, variables }, kind);
+      appendAll(pending, gitlabIncludedPaths(pattern, paths).flatMap(recorded));
     }
   }
   return found;

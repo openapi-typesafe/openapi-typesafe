@@ -4,7 +4,13 @@ import type { FoundInvocations, Invocation } from "../shell-invocations/found-in
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import type { LeftName } from "./prior-names.js";
 import { changesFolder } from "./source-paths.js";
-import { commandEvents, type VariableEvent } from "./variable-events.js";
+import {
+  changesOuterShell,
+  commandEvents,
+  type EventContext,
+  eventContext,
+  type VariableEvent,
+} from "./variable-events.js";
 
 /**
  * The functions a sourced file defines, as a script that sources it and calls one reads them: a
@@ -53,7 +59,8 @@ interface AddedValues {
 /** The names one body event leaves, added to `found`; false where the body may set any name. */
 function addEvent(found: Map<string, LeftName>, event: VariableEvent, valueAt: ValueAt): boolean {
   if (event.kind === "source") {
-    return false;
+    // Code the tool does not read in a subshell of the body changes nothing after it.
+    return !changesOuterShell(event.scope);
   }
   if (event.kind !== "set" && event.kind !== "end") {
     return true;
@@ -108,9 +115,12 @@ class FunctionReading {
   private readonly valueAt: ValueAt;
   /** The functions of the files the file sources, which its bodies may call. */
   private readonly sourced: FunctionTable;
+  /** What the file's commands are read with: its sources are read as calls of their functions. */
+  private readonly context: EventContext;
 
   constructor(found: FoundInvocations, sourced: FunctionTable) {
     this.sourced = sourced;
+    this.context = eventContext(found.invocations, { eventsAt: NO_EVENTS, functions: sourced });
     for (const invocation of found.invocations) {
       const { functionName } = invocation;
       if (functionName !== undefined) {
@@ -210,7 +220,7 @@ class FunctionReading {
       if (!functions.has(callee) && this.sourced.has(callee)) {
         steps.push({ kind: "sourced", names: this.sourced.get(callee) });
       }
-      for (const event of commandEvents(invocation, functions)) {
+      for (const event of commandEvents(invocation, this.context)) {
         steps.push(
           event.kind === "call" ? { kind: "own", callee: event.callee } : { kind: "event", event },
         );
@@ -231,6 +241,8 @@ class FunctionReading {
 }
 
 const PENDING = "pending";
+/** A source in a sourced file's body: the body may set any name (`addEvent`). */
+const NO_EVENTS = (): undefined => undefined;
 
 /** Whether a shell text defines a function. */
 export const definesFunction = (text: string): boolean =>

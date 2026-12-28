@@ -1,3 +1,4 @@
+import { appendAll } from "../list-append.js";
 import { lexShell } from "../shell-lexer/shell-lexer.js";
 import type { ShellToken } from "../shell-lexer/word-parts.js";
 import { NestedSyntax } from "../shell-parser/nested-syntax.js";
@@ -55,7 +56,7 @@ export function readDerived(
   readTokens(found, derived, lexed.tokens, { start: 0, end: script.text.length });
   if (nested.backquote !== undefined) {
     const inside = found.outputs.splice(before);
-    found.outputs.push(...retagged(inside, reading.script, nested.backquote));
+    appendAll(found.outputs, retagged(inside, reading.script, nested.backquote));
   }
 }
 

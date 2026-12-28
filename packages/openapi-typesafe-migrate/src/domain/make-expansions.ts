@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import { dollarIn, type TextRange } from "./make-line-text.js";
 import { referenceCloses } from "./make-reference-closes.js";
 import { makeCommands } from "./make-scripts/make-commands.js";
@@ -73,7 +74,7 @@ export function functionArguments(text: string, name: string, offset = 0): Funct
         inner.push({ start: start + 2, end: end - 1 });
       }
     }
-    pending.push(...inner.reverse());
+    appendAll(pending, inner.reverse());
   }
   return found.sort((a, b) => a.call.start - b.call.start);
 }
@@ -324,7 +325,7 @@ function valueArgumentRanges(text: string): TextRange[] {
     if (!isOneReadCall(text, argument, nested)) {
       found.push(argument);
     }
-    pending.push(...argumentsOf(nested).reverse());
+    appendAll(pending, argumentsOf(nested).reverse());
   }
   return found;
 }

@@ -7,6 +7,7 @@ import {
   makefileRecipeTexts,
 } from "../domain/file-command-texts.js";
 import { folderFrom } from "../domain/github-env-scripts.js";
+import { appendAll } from "../domain/list-append.js";
 import { ScriptCallIndex } from "../domain/package-script-sites.js";
 import {
   fileCommands,
@@ -238,8 +239,8 @@ async function readIndex(reading: CommandIndexReading): Promise<ProjectCommandIn
       }
       const texts = textsOf(path, text, reading);
       const own = fileCommands({ path, text, texts }, (folder) => folders.has(folder));
-      commands.push(...own);
-      runFiles.push(...textRunFiles(path, texts, wordFolders(own)));
+      appendAll(commands, own);
+      appendAll(runFiles, textRunFiles(path, texts, wordFolders(own)));
     });
   }
   const names = new Map([...manifests].map(([path, scripts]) => [path, new Set(scripts.keys())]));

@@ -1,5 +1,6 @@
 import { commandRoles } from "../command-roles.js";
 import { type FileVariables, NO_VARIABLES } from "../file-variables.js";
+import { appendAll } from "../list-append.js";
 import {
   type FoundInvocations,
   findInvocations,
@@ -214,7 +215,10 @@ export function callSites(
     if (found === undefined) {
       return undefined;
     }
-    calls.push(...found.map((call) => ({ reading, call })));
+    appendAll(
+      calls,
+      found.map((call) => ({ reading, call })),
+    );
   }
   return calls.length > 0 ? new CallSites(calls) : undefined;
 }

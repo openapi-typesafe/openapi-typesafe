@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import type { ScriptCallIndex, ScriptCallSite } from "./package-script-sites.js";
 import type { ProjectCommand } from "./project-commands.js";
 
@@ -90,7 +91,10 @@ function endsOf(start: ScriptCallSite, graph: ScriptGraph, walk: Walk): Ends {
       stack.push({ site, isExit: true });
       const inner = lastCommandsOf(graph, site).flatMap((last) => graph.bySite.get(last) ?? []);
       const fresh = inner.filter((one) => !entered.has(one));
-      stack.push(...fresh.map((one) => ({ site: one, isExit: false })));
+      appendAll(
+        stack,
+        fresh.map((one) => ({ site: one, isExit: false })),
+      );
     }
   }
   return memo.get(start) ?? new Set<ProjectCommand>();

@@ -9,6 +9,7 @@ import {
 } from "../domain/declared-packages.js";
 import type { HeldValue } from "../domain/exported-values.js";
 import { importMapNames } from "../domain/import-map-migration.js";
+import { appendAll } from "../domain/list-append.js";
 import { type MakefileMigrator, makefileMigrator } from "../domain/makefile-migration.js";
 import type { ManualStep } from "../domain/migration-findings.js";
 import {
@@ -213,10 +214,10 @@ export async function planProjectTarget(
     const { namesOriginal, roots } = await readForPlan(path, source, dependencies);
     isWorkspaceRoot ||= marksWorkspaceRoot(path, roots);
     if (namesOriginal && source.role !== "import-map") {
-      documents[source.role].push(...(roots ?? []));
+      appendAll(documents[source.role], roots ?? []);
     }
-    manifests.push(...declarationsOf(path, source.role, roots));
-    aliases.push(...aliasesOf(path, roots));
+    appendAll(manifests, declarationsOf(path, source.role, roots));
+    appendAll(aliases, aliasesOf(path, roots));
   }
   const catalogs = planCatalogs({
     manifests: documents.manifest,

@@ -1,4 +1,5 @@
 import type { OpenEdge } from "../closed-set.js";
+import { appendAll } from "../list-append.js";
 import {
   ALL_WORDS,
   type AskedSlot,
@@ -299,8 +300,8 @@ export class CallerPass {
     }
     for (let key = pending.pop(); key !== undefined; key = pending.pop()) {
       const facts = this.factsOf(key);
-      sites.push(...facts.sites);
-      opens.push(...facts.opens);
+      appendAll(sites, facts.sites);
+      appendAll(opens, facts.opens);
       for (const successor of facts.successors) {
         const entry = this.factsOf(successor.key).entry;
         if (entry !== undefined) {

@@ -1,3 +1,4 @@
+import { appendAll } from "../list-append.js";
 import type { CaseState } from "./case-clauses.js";
 import type { PendingHeredoc } from "./heredoc-lines.js";
 import { BACKTICK, DOLLAR } from "./shell-syntax.js";
@@ -103,7 +104,9 @@ export function closeFrame(scanner: Scanner, width: number): Frame | undefined {
   scanner.index.close(frame.opener, scanner.pos);
   if (frame.type === "code" && frame.pending.length > 0) {
     const outer = scanner.stack.findLast((found): found is CodeFrame => found.type === "code");
-    outer?.pending.push(...frame.pending);
+    if (outer !== undefined) {
+      appendAll(outer.pending, frame.pending);
+    }
   }
   return frame;
 }

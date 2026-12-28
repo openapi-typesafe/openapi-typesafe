@@ -1,5 +1,6 @@
 import type { TreeNode } from "../domain/config-documents.js";
 import type { DocumentPath } from "../domain/config-tree.js";
+import { appendAll } from "../domain/list-append.js";
 import { tomlStrings } from "../domain/toml-lists.js";
 import type { DocumentReaders } from "./ports.js";
 
@@ -38,11 +39,15 @@ function treeStrings(documents: readonly TreeNode[]): DecodedString[] {
     if (node.kind === "scalar") {
       found.push({ value: node.value, start: node.start, ...(path === undefined ? {} : { path }) });
     } else if (node.kind === "list") {
-      stack.push(
-        ...node.items.map((item, index) => ({ node: item, path: [...(path ?? []), index] })),
+      appendAll(
+        stack,
+        node.items.map((item, index) => ({ node: item, path: [...(path ?? []), index] })),
       );
     } else if (node.kind === "map") {
-      stack.push(...node.entries.flatMap(({ key, value }) => mapEntryNodes(key, value, path)));
+      appendAll(
+        stack,
+        node.entries.flatMap(({ key, value }) => mapEntryNodes(key, value, path)),
+      );
     }
   }
   return found;

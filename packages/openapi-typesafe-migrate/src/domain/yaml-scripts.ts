@@ -3,6 +3,7 @@ import { escapeWidth } from "./exec-form-scripts.js";
 import type { FileVariables, VariableProgramUse, VariableReference } from "./file-variables.js";
 import { NOT_FOUND, nextPartSearch } from "./forward-search.js";
 import { outputExpressionName } from "./github-step-outputs.js";
+import { appendAll } from "./list-append.js";
 import { withUnreadVariables } from "./shell-variables.js";
 import type { ShellWord } from "./shell-word-parts.js";
 import {
@@ -156,9 +157,9 @@ function composeRead({ text, offsets, ends }: PlacedCharacters): ComposeRead {
   const read = { characters: [] as string[], offsets: [] as number[], ends: [] as number[] };
   const holes: Span[] = [];
   const copy = (start: number, end: number): void => {
-    read.characters.push(...text.slice(start, end));
-    read.offsets.push(...offsets.slice(start, end));
-    read.ends.push(...ends.slice(start, end));
+    appendAll(read.characters, text.slice(start, end));
+    appendAll(read.offsets, offsets.slice(start, end));
+    appendAll(read.ends, ends.slice(start, end));
   };
   for (let at = 0; at < text.length; ) {
     const end = text[at] === DOLLAR ? composeVariableEnd(text, at, closes) : undefined;

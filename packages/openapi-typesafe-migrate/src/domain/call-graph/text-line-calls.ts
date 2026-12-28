@@ -1,5 +1,6 @@
 import { closedSet, type OpenEdge } from "../closed-set.js";
 import { hostLiterals } from "../host-string-literals.js";
+import { appendAll } from "../list-append.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
 import { passedFlags } from "../shell-policy/caller-arguments.js";
 import type { ShellWord } from "../shell-word-parts.js";
@@ -238,7 +239,10 @@ export function textLineCalls(text: string, target: LineTarget, reading: LineRea
       code === undefined
         ? lineCalls(lineText, target, location, reading)
         : documentLineCalls(lineText, code, target, location);
-    calls.push(...found.map((call) => ({ ...call, path: reading.path, at: start + call.at })));
+    appendAll(
+      calls,
+      found.map((call) => ({ ...call, path: reading.path, at: start + call.at })),
+    );
   }
   return calls;
 }

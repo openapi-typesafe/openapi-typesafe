@@ -9,6 +9,7 @@ import {
   keyAbove,
   ownerKey,
 } from "./config-documents.js";
+import { appendAll } from "./list-append.js";
 
 /**
  * The values of the keys that pair in a container's map (yaml-container-keys.ts), read from the
@@ -194,7 +195,7 @@ export function keyEvents(values: readonly DocumentValue[]): KeyEvent[] {
     const item = pairedItem(value, given);
     if (item === undefined) {
       const event = isAliasUse(value) ? aliasEvent(value, given) : undefined;
-      found.push(...(event === undefined ? [] : [event]));
+      appendAll(found, event === undefined ? [] : [event]);
       continue;
     }
     // The strings an alias item is given are noted where they are written already.
@@ -202,7 +203,7 @@ export function keyEvents(values: readonly DocumentValue[]): KeyEvent[] {
       noteGiven(given, string);
     }
     if (continues(cursor, item.path) && cursor.value === found.at(-1)) {
-      cursor.value.strings.push(...item.strings);
+      appendAll(cursor.value.strings, item.strings);
       cursor = cursorAt(item.path, cursor.value);
       continue;
     }

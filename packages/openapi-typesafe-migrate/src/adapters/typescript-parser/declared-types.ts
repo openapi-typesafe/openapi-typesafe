@@ -1,4 +1,5 @@
 import ts from "@typescript/typescript6";
+import { appendAll } from "../../domain/list-append.js";
 import type { TextEdit } from "../../domain/text-edits.js";
 import type { FileBindings } from "./file-bindings.js";
 
@@ -44,7 +45,7 @@ function joined(found: readonly DeclaredTypeEdits[]): DeclaredTypeEdits {
     if (part === undefined) {
       return undefined;
     }
-    edits.push(...part);
+    appendAll(edits, part);
   }
   return edits;
 }

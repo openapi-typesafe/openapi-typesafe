@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import type { TextRange } from "./make-line-text.js";
 import type { MakeLines } from "./make-line-types.js";
 import { type MakeRule, readMakeLines } from "./make-lines.js";
@@ -166,7 +167,7 @@ function reachedRules(read: ReadMakefile, goals: readonly string[]): readonly Ma
     }
     for (const rule of own) {
       reached.add(rule);
-      pending.push(...rule.prerequisites);
+      appendAll(pending, rule.prerequisites);
     }
   }
   return read.rules.filter((rule) => reached.has(rule));

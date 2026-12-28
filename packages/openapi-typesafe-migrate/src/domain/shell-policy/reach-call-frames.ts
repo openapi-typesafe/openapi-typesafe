@@ -1,3 +1,4 @@
+import { appendAll } from "../list-append.js";
 import type { CommandScope } from "../shell-invocations/command-scopes.js";
 import { type Timeline, valuesBetween } from "./reach-timelines.js";
 
@@ -46,8 +47,8 @@ export function takeCall(frame: CallsFrame, reached: Reached): void {
   if (reached === undefined) {
     frame.values = undefined;
     frame.index = frame.calls.length;
-  } else {
-    frame.values?.push(...reached);
+  } else if (frame.values !== undefined) {
+    appendAll(frame.values, reached);
   }
 }
 

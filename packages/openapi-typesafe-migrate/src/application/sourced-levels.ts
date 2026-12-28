@@ -1,3 +1,4 @@
+import { appendAll } from "../domain/list-append.js";
 import { folderOf } from "../domain/make-includes.js";
 import type { Invocation } from "../domain/shell-invocations/found-invocations.js";
 import { textSources } from "../domain/shell-policy/folder-timeline.js";
@@ -50,7 +51,7 @@ export class SourcedLevels {
         for (const candidate of source.candidates) {
           this.sourcers.set(candidate, (this.sourcers.get(candidate) ?? new Set()).add(path));
         }
-        fresh.push(...this.unseen(source.candidates, source.from));
+        appendAll(fresh, this.unseen(source.candidates, source.from));
       }
     }
     return fresh;

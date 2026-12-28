@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import { choiceArguments, type Expansion, expansionsIn } from "./make-expansions.js";
 import { referenceCloses } from "./make-reference-closes.js";
 import { allWords, type PartWords, partWords, strippedPart } from "./make-value-shapes.js";
@@ -79,7 +80,7 @@ export function valueWords(text: string, expand: ExpandSegment): string | undefi
       stack.pop();
       finish(frame);
     } else {
-      stack.push(...readPiece(reading, frame, piece));
+      appendAll(stack, readPiece(reading, frame, piece));
     }
   }
   return allWords(root.result)?.join(WORD_SEPARATOR);

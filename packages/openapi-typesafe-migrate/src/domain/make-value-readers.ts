@@ -1,5 +1,6 @@
 import type { Finding } from "./argument-findings.js";
 import { type KeptReason, keptInSpans } from "./linked-renames.js";
+import { appendAll } from "./list-append.js";
 import type { CallRead } from "./make-call-groups.js";
 import type { MakeTextIndex } from "./make-text-index.js";
 import { assignedName, type PlacedLine } from "./make-text-lines.js";
@@ -200,7 +201,7 @@ export function makeValueGroups(findings: readonly Finding[], file: CallRead): F
     const spans = values.get(name) ?? [];
     const own = byValue.get(name) ?? [];
     const keptAt = file.locate(firstRenameIn(own, spans) ?? spans[0]?.start ?? 0);
-    groups.push(...keptInSpans(own, { text: file.text, spans }, reason));
+    appendAll(groups, keptInSpans(own, { text: file.text, spans }, reason));
     if (reader !== undefined) {
       keptAts.set(reader, keptAt);
     }

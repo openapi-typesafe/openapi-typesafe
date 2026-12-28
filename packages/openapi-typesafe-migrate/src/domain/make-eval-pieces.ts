@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import { EVAL, type Expansion, expansionsIn, FUNCTION_HEAD_PATTERN } from "./make-expansions.js";
 import type { TextRange } from "./make-line-text.js";
 import { referenceCloses } from "./make-reference-closes.js";
@@ -43,7 +44,10 @@ export function evalTextPieces(text: string, ranges: readonly TextRange[]): Eval
   const levels: TextRange[] = [...ranges];
   for (let level = levels.pop(); level !== undefined; level = levels.pop()) {
     const calls = evalCallsIn(text, closes, level);
-    levels.push(...calls.map(({ argument }) => argument));
+    appendAll(
+      levels,
+      calls.map(({ argument }) => argument),
+    );
     pieces.push({
       ...level,
       holes: calls.map(({ call }) => ({ start: call.start, end: call.end })),

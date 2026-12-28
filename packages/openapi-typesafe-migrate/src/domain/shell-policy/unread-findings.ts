@@ -1,5 +1,6 @@
 import type { Finding, Locate } from "../argument-findings.js";
 import { commandRoles } from "../command-roles.js";
+import { appendAll } from "../list-append.js";
 import { namesOriginalPackage } from "../package-names.js";
 import type { ScriptSpan } from "../shell-invocations/invocation-finder.js";
 import {
@@ -151,7 +152,7 @@ function runItems(run: TokenRun): (UnreadWord | TokenRun)[] {
       command.push(token);
       continue;
     }
-    items.push(...commandWords(run.script, command));
+    appendAll(items, commandWords(run.script, command));
     command = [];
     if (token?.kind === "heredoc-bodies") {
       items.push(spanRun(run.script, token.span));
@@ -175,8 +176,8 @@ function unreadSteps(unread: ScriptSpan, place: StepPlace): Finding[] {
         continue;
       }
       const steps = wordStep(run, item, place);
-      found.push(...steps);
-      pending.push(...(steps.length === 0 ? wordRuns(run, item) : []));
+      appendAll(found, steps);
+      appendAll(pending, steps.length === 0 ? wordRuns(run, item) : []);
     }
   }
   return found;

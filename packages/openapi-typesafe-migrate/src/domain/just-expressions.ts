@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 /**
  * The literals of just expressions: in a variable's value (`gen := env_var_or_default("GEN",
  * "npx openapi-typescript")`), in a recipe parameter's default (`types gen="npx …":`) and in an
@@ -76,7 +77,7 @@ export function expressionAt(text: string, start: number): JustExpression {
   let index = start;
   while (index < text.length && text[index] !== LINE_BREAK && text[index] !== COMMENT_START) {
     const literal = literalAt(text, index);
-    literals.push(...(literal === undefined ? [] : [literal]));
+    appendAll(literals, literal === undefined ? [] : [literal]);
     index = literal?.end ?? index + 1;
   }
   return { literals, end: index };
@@ -87,7 +88,7 @@ export function literalsBetween(text: string, start: number, end: number): JustL
   const literals: JustLiteral[] = [];
   for (let index = start; index < end; ) {
     const literal = literalAt(text, index);
-    literals.push(...(literal === undefined ? [] : [literal]));
+    appendAll(literals, literal === undefined ? [] : [literal]);
     index = literal?.end ?? index + 1;
   }
   return literals;
@@ -119,7 +120,7 @@ function interpolationAt(text: string, start: number) {
       return { next: index };
     }
     const literal = literalAt(text, index);
-    literals.push(...(literal === undefined ? [] : [literal]));
+    appendAll(literals, literal === undefined ? [] : [literal]);
     index = literal?.end ?? index + 1;
   }
   return { next: text.length };
@@ -130,7 +131,7 @@ export function interpolationsOf(text: string): JustInterpolation[] {
   const found: JustInterpolation[] = [];
   for (let open = text.indexOf(INTERPOLATION_OPEN); open !== -1; ) {
     const { interpolation, next } = interpolationAt(text, open);
-    found.push(...(interpolation === undefined ? [] : [interpolation]));
+    appendAll(found, interpolation === undefined ? [] : [interpolation]);
     open = text.indexOf(INTERPOLATION_OPEN, next);
   }
   return found;
