@@ -2,6 +2,13 @@
 
 This package is a fork of `openapi-typescript-helpers`. The entries above `0.1.0` are releases of openapi-typesafe-helpers; `0.1.0` and the entries below it are the upstream history up to the fork point (upstream commit `d46a319a`), with `openapi-typescript-helpers` versions.
 
+## 1.0.0-rc.18
+
+### Patch Changes
+
+- Updated dependencies []:
+  - openapi-typesafe-fetch@1.0.0-rc.18
+
 ## 1.0.0-rc.17
 
 ### Patch Changes
