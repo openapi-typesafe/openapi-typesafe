@@ -554,7 +554,7 @@ stage:
 |---|---|---|---|---|
 | 0 | the acceptance cases as tests (expected outcomes above; each open one an expected failure keyed to its stage); the growth cases | nothing in `src/` | none | 0 / 0 |
 | 1 | `call-graph/` model, the one pass, `decideCallers`, `entry` table; shell front-end with positions; unmodelled-text reading of the files that name a script | `script-run-callers.ts`, `callerSitesIn` of `script-run-flags.ts`, the walks of `script-function-callers.ts` and `shell-callers.ts` | 2, 4, 6, chain control, p3 | +600 / -950 |
-| 2 | manifest and just front-ends | `manifest-script-callers.ts`, `just-run-callers.ts`, `just-command-line-values.ts`, the forward part of `package-script-sites.ts`, the paste-only keep rule | 3, 3b, jr-via-script, jr-via-npm, jc-export-var | +250 / -320 |
+| 2 | manifest and just front-ends | `manifest-script-callers.ts`, `just-run-callers.ts`, `just-command-line-values.ts`, the forward part of `package-script-sites.ts`, the paste-only keep rule | 3, 3b, jr-via-script, jr-via-npm, jc-export-var | +250 / -320; redone as +1,100 / -600 ("Stage 2 as designed") |
 | 3 | YAML front-end with composite actions and reusable workflows; Taskfile front-end; unmodelled texts as callers of manifest scripts and make targets | `call-flag-accounting.ts` except the exit check (~40) | 1a, 1b, 1c, gr, p7 | +320 / -290 |
 | 4 | make and image front-ends, sub-make forwards | `make-command-line-callers.ts`, `passed-on-calls.ts`, the caller half of `make-command-line-overrides.ts`, `image-run-callers.ts` | p4 sub-make | +280 / -530 |
 | 5 (optional) | the caller list of a shell function from the graph | the caller half of `sourced-function-callers.ts`, `sourced-caller-graph.ts` | none | +60 / -200 |
@@ -632,6 +632,93 @@ passes an old flag.
   rc.16 the counts are main's with those changes. A random check runs 1,290 generated projects
   in bash 5 before and after `migrate --write`: main has 7 runs where the generator gets a
   mixed name and flag with no step at that place, this stage none.
+
+### Stage 2 as designed
+
+The manifest and just front-ends add bodies and calls to the one graph, and the generator in a
+package.json script or a just recipe is decided by `graph-caller-steps.ts`, as in a shell
+script. Today each of them has a walk of its own with its own forward rule; the acceptance
+cases of this stage are in `test/support/runner-call-cases.ts` and the just rows of
+`call-graph-cases.ts`.
+
+**Walks that go away** (lines on main 91d49cee):
+
+| Walk | File | Lines |
+|---|---|---|
+| the script-to-script walk `ScriptCallIndex.callers`, `passingNames`, `scriptCaller`; the index that resolves a call to its manifests stays | `domain/package-script-sites.ts` | ~50 of 189 |
+| the appended-word probes: `appendedReach`, `takesUnseenFlags`, `passedOnTo`, `passersOf`, `passingTo`, `receivers`, `openReceivers`, `passedTo` | `domain/package-scripts.ts` | ~110 of 213 |
+| `outsideCallSteps` and the `outsideCallers` / `manifestCallers` surroundings | `domain/json-command-migration.ts` | ~35 of 250 |
+| `manifestScriptCallers`; its `passesMakeNames` moves unchanged to the make owner of stage 4 | `application/manifest-script-callers.ts` | 74 |
+| `manifestEdge`, `manifestScriptCalls`, the manifest branch of `runsOf` | `application/project-caller-graph.ts` | ~40 of 207 |
+| the steps and refusals of calls between scripts, `scriptCallSteps`, `scriptCallRefusals`, `reachesGenerator`, `givenFlags`; the renames of written flags in the same manifest stay as the edit plan of `rename-at-sites` | `shell-policy/script-call-findings.ts` | ~100 of 190 |
+| `justRunSteps`, `passingRecipes`, `justRunStep` | `application/just-run-callers.ts` | 106 |
+| `justCommandLineValues`; its option table moves to the just call reader | `domain/just-command-line-values.ts` | 82, ~25 kept |
+| the paste-only keep rule, `pastingLines` and `keptInSpans` of a just call | `domain/justfile-migration.ts` | ~25 of 294 |
+
+About 600 lines go. The make-names step of a script (`namePassingScripts`) is a make edge and
+stays for stage 4.
+
+**Manifest front-end** (`call-graph/manifest-calls.ts`):
+
+- *Bodies.* `manifest:<path>:<name>`, one per script of each manifest the tool reads.
+- *Body text.* The script string is a shell text (`ShellCalls`, not a whole file). The package
+  manager appends the call's words to the string, so they reach its last command
+  (`lastTakesAppended`): that command gets one more piece, a forward `from 1` of the body, not
+  split, with no proven number of fields. A generator command there reads the slot as it reads
+  `"$@"`, at a flag place. A script that runs `bash gen.sh` is a call of `script:gen.sh` from
+  the body, with that forward last; a script that runs `npm run gen -- -it` is a call of
+  `manifest:…:gen` from the body. This replaces the probes and the script-to-script walk.
+- *Calls into a body.* Each command that runs the script through a package manager, resolved to
+  its manifests by `ScriptCallIndex` as today. In a shell file the shell front-end reads the call
+  with its words, so `npm run gen -- "$1"` in a function is a forward of the function's slot 1
+  and the graph follows it to the function's callers. In any other file the passed words are
+  written pieces, read by the one word reading (an expansion is open).
+- *Pieces by runner* (`manager-invocations.ts`). npm drops the first `--` and passes the words
+  after it, and the operands before it (npm docs, `npm run-script`); an expansion before the
+  `--` may be read by npm as its own option, so it is a piece with no proven number of fields.
+  pnpm passes every word after the name, `--` included, from version 7 (pnpm changelog 7.0.0):
+  a written piece of one field. yarn and bun pass every word after the name and document no
+  rule for `--`: it is a written piece of zero or one field, so the positions after it are not
+  exact. A runner's own option after the name (bun's `--watch` before the name only) is read as
+  today.
+- *Entry.* Closed, as decided above, except: a script of `bin` is `no-visible-caller`; an
+  unread manifest is `unread-site`; and a script whose last command ends with `--` is
+  `no-visible-caller`. The decision: an author writes a trailing `--` only for words a run
+  appends, and the project shows no such run when it has none (a run by hand,
+  `npm run gen -- -it`). On the 696 repositories, 20 manifests have such a script and none of
+  them runs the generator in it.
+
+**Just front-end** (`call-graph/just-calls.ts`):
+
+- *Bodies.* `recipe:<justfile>:<name>`; its texts are the recipe lines that `just-scripts.ts`
+  gives the policy today, with their holes.
+- *Slots.* A parameter by position: `gen a b *rest` reads `a` at 1, `b` at 2, `rest` from 3.
+  A hole `{{rest}}` is a forward of that slot that the shell splits; `$rest` of an exported
+  parameter is the same forward read by the shell. A file variable that a call may set
+  (`{{flags}}`, an exported `flags` read as `$flags`) is the `named` slot of the design
+  (`named flags`), which the pass reads without positions: a named slot is never shifted and
+  fills only itself.
+- *Calls into a body.* `just r a b`, `just x=v r`, `just --set x v r` in any file, and a recipe
+  line that runs `just r …` (case 3b). The words after the recipe name fill its positions; an
+  override fills the named slot of its name; a name past the first recipe ends the call's words
+  for that recipe.
+- *Entry.* Closed, except a recipe name no justfile defines and an unread module
+  (`unread-site`), as `passingRecipes` reads them today.
+
+**Shift.** A `shift n` with n > 1 at a sure place drops n positions where every seen call of the
+body gives at least n words of proven fields before any unproven piece and the entry is closed.
+A call with fewer words keeps all of them: bash shifts nothing when n is greater than `$#`. The
+shift in a function after a source is read with the functions of the sourced files the graph
+knows, so a sourced file that defines no `shift` leaves the builtin.
+
+**Estimate.** The plan said +250 / -320. Stage 1 added 2.3 times its planned lines (the
+per-call positions and the one word reading were not in the plan), so this estimate counts the
+parts one by one: manifest front-end ~350, just front-end ~300, named slots in
+`caller-slots.ts` and the pass ~120, the decision for manifest and recipe bodies in
+`graph-caller-steps.ts` and its wiring ~250, shift by n ~60: about **+1,100 / -600**. The real
+corpus is expected to change where a script passes a function's or a recipe's words on: keeps
+with steps at the calling line in place of a generic step, and renames in place of steps where
+a position proves the old flag does not reach the generator.
 
 ## Open questions, decided
 
