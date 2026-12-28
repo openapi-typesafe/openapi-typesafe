@@ -5,7 +5,7 @@ import type { CallGraphCase } from "./call-graph-cases.js";
  * migrate-call-graph.md, stage 2), with a `shift` of more than one word. A package manager
  * appends the words of a call to the script's command, each by its own rule for `--`. npm drops
  * the first `--` (npm docs, `npm run-script`); pnpm passes it on from version 7 (pnpm changelog
- * 7.1.2); yarn and bun document no rule, so it may or may not reach the script. A call in a shell
+ * 7.0.0); yarn and bun document no rule, so it may or may not reach the script. A call in a shell
  * function forwards that function's words, which the graph follows to the function's callers,
  * by position.
  */
