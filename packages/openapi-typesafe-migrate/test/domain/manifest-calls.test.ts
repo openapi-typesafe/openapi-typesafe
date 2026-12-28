@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { ArgPiece } from "../../src/domain/call-graph/caller-slots.js";
 import {
   type ManifestScript,
+  ScriptRuns,
   scriptEntry,
-  scriptRuns,
   scriptTextCalls,
 } from "../../src/domain/call-graph/manifest-calls.js";
 import { ShellCalls } from "../../src/domain/call-graph/shell-calls.js";
@@ -32,7 +32,7 @@ function site(path: string, values: readonly string[], passed: readonly string[]
 /** The pieces of the one call of `values` in the shell text `text`. */
 function piecesIn(text: string, values: readonly string[], passed: readonly string[]) {
   const shell = shellOf(text);
-  const [call] = scriptRuns([site(CI, values, passed)], () => [shell]);
+  const [call] = new ScriptRuns(() => [shell]).callsOf([site(CI, values, passed)]);
   return call;
 }
 
@@ -49,8 +49,8 @@ const script = (text: string): ManifestScript => ({
   line: 6,
 });
 
-describe("scriptRuns", () => {
-  it("scriptRuns npm in a function forwards the function's word after `--`", () => {
+describe("ScriptRuns", () => {
+  it("callsOf npm in a function forwards the function's word after `--`", () => {
     const call = piecesIn('f() { npm run gen -- "$1"; }\n', ["npm", "run", "gen", "--", "$1"], []);
 
     expect(call?.pieces.map(shape)).toEqual([
@@ -58,7 +58,7 @@ describe("scriptRuns", () => {
     ]);
   });
 
-  it("scriptRuns npm with an expansion before `--` may read it as its own option", () => {
+  it("callsOf npm with an expansion before `--` may read it as its own option", () => {
     const call = piecesIn('f() { npm run gen "$1"; }\n', ["npm", "run", "gen", "$1"], []);
 
     expect(call?.pieces.map(shape)).toEqual([
@@ -66,7 +66,7 @@ describe("scriptRuns", () => {
     ]);
   });
 
-  it("scriptRuns pnpm passes `--` on as one word", () => {
+  it("callsOf pnpm passes `--` on as one word", () => {
     const call = piecesIn("pnpm gen -- -it\n", ["pnpm", "gen", "--", "-it"], []);
 
     expect(call?.pieces.map(shape)).toEqual([
@@ -75,7 +75,7 @@ describe("scriptRuns", () => {
     ]);
   });
 
-  it("scriptRuns yarn and bun may drop `--`, so it gives no proven field", () => {
+  it("callsOf yarn and bun may drop `--`, so it gives no proven field", () => {
     const yarn = piecesIn("yarn gen -- -it\n", ["yarn", "gen", "--", "-it"], []);
     const bun = piecesIn("bun run gen -- -it\n", ["bun", "run", "gen", "--", "-it"], []);
 
@@ -83,15 +83,15 @@ describe("scriptRuns", () => {
     expect(bun?.pieces.map(shape)[0]).toEqual({ value: "--", isOneField: false });
   });
 
-  it("scriptRuns a call fed by xargs is open to the words of its input", () => {
+  it("callsOf a call fed by xargs is open to the words of its input", () => {
     const call = piecesIn("xargs npm run gen --\n", ["xargs", "npm", "run", "gen", "--"], []);
 
     expect(call?.edge).toBe("open-words");
   });
 
-  it("scriptRuns a call no shell text gives is its passed words, open for an expansion", () => {
+  it("callsOf a call no shell text gives is its passed words, open for an expansion", () => {
     const values = ["npm", "run", "gen", "--", "-it", "$X"];
-    const [call] = scriptRuns([site(WORKFLOW, values, ["-it", "$X"])], () => []);
+    const [call] = new ScriptRuns(() => []).callsOf([site(WORKFLOW, values, ["-it", "$X"])]);
 
     expect(call?.pieces.map(shape)).toEqual([
       { value: "-it", isOneField: true },
@@ -100,9 +100,9 @@ describe("scriptRuns", () => {
     expect(call?.edge).toBeUndefined();
   });
 
-  it("scriptRuns a word whose literal start is no flag rules an old flag out", () => {
+  it("callsOf a word whose literal start is no flag rules an old flag out", () => {
     const values = ["npm", "run", "gen", "--", "out/$X"];
-    const [call] = scriptRuns([site(WORKFLOW, values, ["out/$X"])], () => []);
+    const [call] = new ScriptRuns(() => []).callsOf([site(WORKFLOW, values, ["out/$X"])]);
 
     expect(call?.pieces).toEqual([
       { kind: "written", value: "out/$X", isOneField: false, isFlagRuledOut: true },

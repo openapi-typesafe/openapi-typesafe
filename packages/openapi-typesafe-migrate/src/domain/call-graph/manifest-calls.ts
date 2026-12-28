@@ -17,7 +17,7 @@ import {
   commandCall,
   type ShellSite,
   type ShellsOf,
-  siteCalls,
+  SiteCalls,
   writtenPieces,
 } from "./site-calls.js";
 
@@ -149,10 +149,18 @@ function writtenCall({ command, passed, passesOn }: ScriptCallSite): GraphCall {
 }
 
 /** The calls that run a script: each site, read from its shell text where it has one. */
-export function scriptRuns(sites: readonly ScriptCallSite[], shellsOf: ShellsOf): GraphCall[] {
-  const reading = { shellsOf, read: managerCalls, written: writtenCall };
-  return siteCalls(sites, reading).map((call, index) => ({
-    ...call,
-    isSure: call.isSure && sites[index]?.isSure === true,
-  }));
+export class ScriptRuns {
+  private readonly calls: SiteCalls<ScriptCallSite, GraphCall>;
+
+  constructor(shellsOf: ShellsOf) {
+    this.calls = new SiteCalls({ shellsOf, read: managerCalls, written: writtenCall });
+  }
+
+  /** The call of each site, in order. */
+  callsOf(sites: readonly ScriptCallSite[]): GraphCall[] {
+    return this.calls.callsOf(sites).map((call, index) => ({
+      ...call,
+      isSure: call.isSure && sites[index]?.isSure === true,
+    }));
+  }
 }

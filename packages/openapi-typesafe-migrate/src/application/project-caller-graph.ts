@@ -64,8 +64,6 @@ interface CallFiles {
   readonly texts: ReadonlyMap<string, string>;
   readonly manifests: ManifestGraphCalls;
   readonly justfiles: JustGraphCalls;
-  /** The shell calls of a file's texts, or of a manifest's script. */
-  readonly shellsOf: ShellsOf;
   readonly callsOf: (path: string) => ShellCalls | undefined;
 }
 
@@ -182,7 +180,7 @@ function outerCalls(files: CallFiles): OuterCalls {
       return known;
     },
     namesOf: (path, name) => namesOf(path, name, files),
-    scriptRunsOf: (manifest, name) => files.manifests.runsOf(manifest, name, files.shellsOf),
+    scriptRunsOf: (manifest, name) => files.manifests.runsOf(manifest, name),
     namePatternsOf: (manifest, name) => files.manifests.patternsOf(manifest, name),
     recipeCallsOf: (body) => files.justfiles.callsOf(body),
     scriptEntryOf: (manifest, name) => files.manifests.entryOf(manifest, name),
@@ -232,7 +230,6 @@ interface ProjectTexts extends ShellTexts {
 /** The front-ends of the project: its shell files, its manifests and its justfiles. */
 function frontEnds(files: ProjectTexts) {
   const { texts, project, commands } = files;
-  const manifests = new ManifestGraphCalls(commands);
   const fileCallsOf = shellCallsOf(files);
   const justTexts = new Map(
     [...project].filter(holdsRecipes).map((path) => [path, texts.get(path) ?? ""] as const),
@@ -244,10 +241,11 @@ function frontEnds(files: ProjectTexts) {
     const calls = script === undefined ? fileCallsOf(path) : manifests.textOf(path, script);
     return calls === undefined ? [] : [calls];
   };
+  const manifests = new ManifestGraphCalls(commands, shellsOf);
   const justfiles = new JustGraphCalls(justTexts, commands, shellsOf);
   const callsOf = (path: string) =>
     manifests.textAt(path) ?? justfiles.textAt(path) ?? fileCallsOf(path);
-  return { manifests, justfiles, shellsOf, callsOf, fileCallsOf };
+  return { manifests, justfiles, callsOf, fileCallsOf };
 }
 
 /** Whether a shell script names the generator and reads its parameters. */

@@ -1,13 +1,13 @@
 import type { GraphCall } from "../domain/call-graph/graph-calls.js";
 import {
   type ManifestScript,
+  ScriptRuns,
   scriptEntry,
-  scriptRuns,
   scriptTextCalls,
 } from "../domain/call-graph/manifest-calls.js";
 import { scriptTextPath } from "../domain/call-graph/shell-bodies.js";
 import type { ShellCalls } from "../domain/call-graph/shell-calls.js";
-import type { ShellsOf } from "../domain/call-graph/site-calls.js";
+import { type ShellsOf, shellsBySegment } from "../domain/call-graph/site-calls.js";
 import type { LineTarget } from "../domain/call-graph/text-line-calls.js";
 import type { OpenEdge } from "../domain/closed-set.js";
 import { manifestBinPaths } from "../domain/manifest-bins.js";
@@ -27,9 +27,13 @@ export class ManifestGraphCalls {
   private readonly commands: ProjectCommandIndex | undefined;
   private readonly texts = new Map<string, ShellCalls>();
   private readonly scripts = new Map<string, ManifestScript>();
+  private readonly segments = new Map<string, ReadonlyMap<string, readonly ShellCalls[]>>();
+  private readonly runs: ScriptRuns;
 
-  constructor(commands: ProjectCommandIndex | undefined) {
+  /** `shellsOf` gives the shell calls of the files that run the scripts. */
+  constructor(commands: ProjectCommandIndex | undefined, shellsOf: ShellsOf) {
     this.commands = commands;
+    this.runs = new ScriptRuns(shellsOf);
     for (const [manifest, scripts] of commands?.manifests ?? []) {
       for (const [name, { text, line }] of scripts) {
         this.scripts.set(scriptTextPath(manifest, name), { manifest, name, text, line });
@@ -54,24 +58,31 @@ export class ManifestGraphCalls {
     return this.textAt(scriptTextPath(manifest, name));
   }
 
+  /** The shell calls of the scripts of a manifest. */
+  private shellsIn(manifest: string): ShellCalls[] {
+    const names = [...(this.commands?.manifests.get(manifest)?.keys() ?? [])];
+    return names.flatMap((name) => this.textOf(manifest, name) ?? []);
+  }
+
+  /** The shell calls of the scripts of a manifest that name a file, by its last segment. */
+  private shellsNaming(manifest: string, segment: string): readonly ShellCalls[] {
+    const known = this.segments.get(manifest) ?? shellsBySegment(this.shellsIn(manifest));
+    this.segments.set(manifest, known);
+    return known.get(segment) ?? [];
+  }
+
   /** The calls of a target in the scripts of a manifest, by the shell front-end. */
   callsIn(manifest: string, target: LineTarget): GraphCall[] {
-    const names = [...(this.commands?.manifests.get(manifest)?.keys() ?? [])];
-    return names.flatMap((name) => {
-      const calls = this.textAt(scriptTextPath(manifest, name));
-      if (calls === undefined) {
-        return [];
-      }
-      return target.kind === "segment"
-        ? calls.callsOfSegment(target.segment)
-        : calls.callsOf(target.name);
-    });
+    return target.kind === "segment"
+      ? this.shellsNaming(manifest, target.segment).flatMap((calls) =>
+          calls.callsOfSegment(target.segment),
+        )
+      : this.shellsIn(manifest).flatMap((calls) => calls.callsOf(target.name));
   }
 
   /** The calls that run the script `name` of `manifest` through a package manager. */
-  runsOf(manifest: string, name: string, shellsOf: ShellsOf): GraphCall[] {
-    const sites = this.commands?.calls.sitesOf(manifest, name) ?? [];
-    return scriptRuns(sites, shellsOf);
+  runsOf(manifest: string, name: string): GraphCall[] {
+    return this.runs.callsOf(this.commands?.calls.sitesOf(manifest, name) ?? []);
   }
 
   /** The patterns of names that may run the script `name` of `manifest`. */

@@ -189,6 +189,26 @@ const manyPackages = (size: number): Promise<number> =>
   });
 
 /**
+ * Many scripts of one manifest, each running a shell script of its own that passes its words to
+ * the generator: the scripts were walked once for each shell script.
+ */
+const scriptPerFile = (size: number): Promise<number> =>
+  stepsOf({
+    "package.json": JSON.stringify({
+      devDependencies: { "openapi-typescript": "^7" },
+      scripts: Object.fromEntries(
+        Array.from({ length: size }, (_, index) => [`g${index}`, `bash s${index}.sh x`]),
+      ),
+    }),
+    ...Object.fromEntries(
+      Array.from({ length: size }, (_, index) => [
+        `s${index}.sh`,
+        'npx openapi-typescript a.yaml "$1"\n',
+      ]),
+    ),
+  });
+
+/**
  * Round 18: many pattern rules, each a prerequisite pattern of its own: the targets that need
  * each were once matched against every prerequisite of the file.
  */
@@ -222,6 +242,7 @@ export const GRAPH_GROWTH_CASES: Record<string, GrowthCase> = {
     base: 200,
     run: manyPackages,
   },
+  "many package.json scripts that each run a shell script": { base: 100, run: scriptPerFile },
   "many pattern rules, each with a pattern prerequisite": { base: 100, run: patternChain },
   "one variable set to a function name again and again": { base: 500, run: variableReassigned },
   "many scripts that pass an old flag to the generator script": {

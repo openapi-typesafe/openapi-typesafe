@@ -18,6 +18,17 @@ import type { ShellCalls } from "./shell-calls.js";
 /** The shell calls of the texts of a file, or of a manifest's script; none where not read. */
 export type ShellsOf = (path: string, script: string | undefined) => readonly ShellCalls[];
 
+/** The shell texts that name a file, by its last segment. */
+export function shellsBySegment(shells: readonly ShellCalls[]): Map<string, ShellCalls[]> {
+  const segments = new Map<string, ShellCalls[]>();
+  for (const shell of shells) {
+    for (const segment of shell.segments) {
+      pushTo(segments, segment, shell);
+    }
+  }
+  return segments;
+}
+
 /** A runner's call that a shell text writes, and its command. */
 export interface ShellSite<Call> {
   readonly invocation: Invocation;
@@ -60,26 +71,40 @@ function callsByKey<Call>(
   return found;
 }
 
-/** The call of each site, in order (above). */
-export function siteCalls<Site extends { readonly command: ProjectCommand }, Call>(
-  sites: readonly Site[],
-  reading: SiteReading<Site, Call>,
-): Call[] {
-  const known = new Map<string, Map<string, Call[]>>();
-  const used = new Map<string, number>();
-  return sites.map((site) => {
-    const { path, line, script, values } = site.command;
+/**
+ * The calls of the sites of a runner (above). The runner calls of a text are read once, for every
+ * script or recipe that the text runs: one text may run them all.
+ */
+export class SiteCalls<Site extends { readonly command: ProjectCommand }, Call> {
+  private readonly reading: SiteReading<Site, Call>;
+  private readonly known = new Map<string, ReadonlyMap<string, readonly Call[]>>();
+
+  constructor(reading: SiteReading<Site, Call>) {
+    this.reading = reading;
+  }
+
+  /** The runner calls of the texts of a file or of a manifest's script. */
+  private callsIn({ path, script }: ProjectCommand, shells: readonly ShellCalls[]) {
     const file = keyOf(path, script === undefined ? [] : [script]);
-    const shells = reading.shellsOf(path, script);
-    const calls = known.get(file) ?? callsByKey(shells, reading.read);
-    known.set(file, calls);
-    // A script is one place, however many lines its text has.
-    const [shell] = script === undefined ? [] : shells;
-    const key = keyOf(shell?.locate(0) ?? `${path}:${line}`, values);
-    const index = used.get(key) ?? 0;
-    used.set(key, index + 1);
-    return calls.get(key)?.[index] ?? reading.written(site);
-  });
+    const calls = this.known.get(file) ?? callsByKey(shells, this.reading.read);
+    this.known.set(file, calls);
+    return calls;
+  }
+
+  /** The call of each site, in order. */
+  callsOf(sites: readonly Site[]): Call[] {
+    const used = new Map<string, number>();
+    return sites.map((site) => {
+      const { path, line, script, values } = site.command;
+      const shells = this.reading.shellsOf(path, script);
+      // A script is one place, however many lines its text has.
+      const [shell] = script === undefined ? [] : shells;
+      const key = keyOf(shell?.locate(0) ?? `${path}:${line}`, values);
+      const index = used.get(key) ?? 0;
+      used.set(key, index + 1);
+      return this.callsIn(site.command, shells).get(key)?.[index] ?? this.reading.written(site);
+    });
+  }
 }
 
 /** The words of a call that no shell text gives, as written pieces. */

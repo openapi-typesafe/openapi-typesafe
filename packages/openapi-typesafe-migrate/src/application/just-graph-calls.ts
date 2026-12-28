@@ -16,7 +16,7 @@ import { readJustCommandLine } from "../domain/call-graph/just-command-line.js";
 import { JustFile, type JustRecipe } from "../domain/call-graph/just-file.js";
 import { anyRecipeBody, recipeTextPath, textFile } from "../domain/call-graph/shell-bodies.js";
 import type { ShellCalls } from "../domain/call-graph/shell-calls.js";
-import { type ShellsOf, siteCalls } from "../domain/call-graph/site-calls.js";
+import { type ShellsOf, SiteCalls, shellsBySegment } from "../domain/call-graph/site-calls.js";
 import type { LineTarget } from "../domain/call-graph/text-line-calls.js";
 import { pushTo } from "../domain/list-append.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
@@ -67,12 +67,7 @@ export class JustGraphCalls {
     const read = readingFile(path, () => {
       const file = new JustFile(path, text);
       const runs = recipeRuns(file);
-      const segments = new Map<string, ShellCalls[]>();
-      for (const { calls } of runs) {
-        for (const segment of calls.segments) {
-          pushTo(segments, segment, calls);
-        }
-      }
+      const segments = shellsBySegment(runs.map(({ calls }) => calls));
       const runAt = new Map(runs.map((run) => [run.calls.path, run] as const));
       return { file, runs, runAt, segments };
     });
@@ -157,7 +152,7 @@ export class JustGraphCalls {
     const own = this.files.flatMap(({ runs }) =>
       runs.flatMap(({ calls }) => shellJustCalls(calls).map(({ call }) => call)),
     );
-    return [...siteCalls(sites, reading), ...own];
+    return [...new SiteCalls(reading).callsOf(sites), ...own];
   }
 }
 
