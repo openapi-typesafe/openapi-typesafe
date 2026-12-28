@@ -25,6 +25,38 @@ const scriptChain = (size: number) =>
     [`s${size}.sh`]: `npx openapi-typescript a.yaml ${FORWARD}\n`,
   });
 
+/** A manifest with the scripts `scripts`, which runs the generator only through `gen.sh`. */
+const scriptManifest = (scripts: Readonly<Record<string, string>>): string =>
+  JSON.stringify({ devDependencies: { "openapi-typescript": "^7" }, scripts });
+
+/** A chain of `size` package.json scripts that pass their appended words on to `gen.sh`. */
+const manifestChain = (size: number) =>
+  stepsOf({
+    "ci.sh": "npm run s0 -- -it\n",
+    "package.json": scriptManifest({
+      ...Object.fromEntries(
+        Array.from({ length: size }, (_, index) => [`s${index}`, `npm run s${index + 1} --`]),
+      ),
+      [`s${size}`]: "bash gen.sh",
+    }),
+    "gen.sh": `npx openapi-typescript a.yaml ${FORWARD}\n`,
+  });
+
+/** A cycle of `size` package.json scripts, each of which also runs `gen.sh` with its words. */
+const manifestCycle = (size: number) =>
+  stepsOf({
+    "ci.sh": "pnpm s0 -it\n",
+    "package.json": scriptManifest(
+      Object.fromEntries(
+        Array.from({ length: size }, (_, index) => [
+          `s${index}`,
+          `bash gen.sh x && pnpm s${(index + 1) % size}`,
+        ]),
+      ),
+    ),
+    "gen.sh": `npx openapi-typescript a.yaml ${FORWARD}\n`,
+  });
+
 /** A chain of `size` functions in the generator's own file, called from a sourcing script. */
 const sameFileFunctionChain = (size: number) =>
   stepsOf({
@@ -107,6 +139,8 @@ export const CALL_GRAPH_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "many function bodies that call through names": { base: 250, run: bodiesThroughNames },
   "generators at the end of one shared chain of forwards": { base: 50, run: sharedChain },
   "a chain of scripts that pass their words on": { base: 125, run: scriptChain },
+  "a chain of package.json scripts that pass their words on": { base: 125, run: manifestChain },
+  "a cycle of package.json scripts that run a script": { base: 125, run: manifestCycle },
   "a chain of functions in the generator's own file": { base: 125, run: sameFileFunctionChain },
   "a cycle of functions that pass their words on": { base: 125, run: functionCycle },
   "a cycle of functions that drop a word each turn": { base: 125, run: offsetCycle },

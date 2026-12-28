@@ -32,6 +32,17 @@ export const heldBody = (path: string, at: number): BodyKey =>
 export const aliasBody = (path: string, name: string): BodyKey =>
   `alias${SEPARATOR}${path}${SEPARATOR}${name}` as BodyKey;
 
+/** A package.json script, run by a package manager with the words of each call appended. */
+export const manifestBody = (manifest: string, name: string): BodyKey =>
+  `manifest${SEPARATOR}${manifest}${SEPARATOR}${name}` as BodyKey;
+
+/** What separates a manifest's path from a script's name in the path of the script's text. */
+const SCRIPT_TEXT_SEPARATOR = "\u0001";
+
+/** The path a package.json script's text is read at: its functions get keys of their own. */
+export const scriptTextPath = (manifest: string, name: string): string =>
+  `${manifest}${SCRIPT_TEXT_SEPARATOR}${name}`;
+
 /** `-c`, or options with `c` among them (`-ec`): the next word is the script. */
 const SCRIPT_OPTION_RE = /^-[a-bd-z]*c[a-z]*$/;
 

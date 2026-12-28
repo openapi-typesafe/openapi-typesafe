@@ -7,15 +7,13 @@ import {
   textLineCalls,
   withAssignedFlags,
 } from "../domain/call-graph/text-line-calls.js";
-import type { OpenEdge } from "../domain/closed-set.js";
-import { manifestBinPaths } from "../domain/manifest-bins.js";
 import { namesOriginalPackage } from "../domain/package-names.js";
-import { scriptCaller } from "../domain/package-script-sites.js";
 import { findInvocations } from "../domain/shell-invocations/invocation-finder.js";
 import { readsPositional } from "../domain/shell-lexer/parameter-forms.js";
 import type { ScriptCallerGraph } from "../domain/shell-policy/shell-effects.js";
 import { lineLocator } from "../domain/text-lines.js";
 import { documentCode, isDocumentFile } from "./document-code.js";
+import { ManifestGraphCalls, manifestEdge } from "./manifest-graph-calls.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
 import {
   commentMarkOf,
@@ -46,47 +44,37 @@ export interface RunCallerFiles {
 }
 
 /**
- * Whether a file is a manifest, whose scripts a runner may give more words (`npm run a -- -it`,
- * `pnpm a -it`): the words of a script that runs the generator's script are not all it passes.
+ * Whether a file is a manifest, whose scripts the manifest front-end reads as bodies
+ * (manifest-graph-calls.ts): its other lines are read as text.
  */
 const isManifest = (path: string): boolean => lastSegment(path) === MANIFEST_FILE;
 
-/**
- * Why the calls of a manifest that names `script` may pass more than their words: the script is
- * a program of the package (`bin`), which its users run, or the manifest is no JSON the tool
- * reads; undefined where its scripts are all its runs.
- */
-function manifestEdge(file: string, text: string, script: string): OpenEdge | undefined {
-  const bins = manifestBinPaths(file, text);
-  if (bins === undefined) {
-    return "unread-site";
-  }
-  return bins.includes(script) ? "no-visible-caller" : undefined;
-}
+const LOCATION_SEPARATOR = ":";
 
 /** What the outer calls are read from. */
 interface CallFiles {
   readonly index: SegmentIndex;
   readonly texts: ReadonlyMap<string, string>;
-  readonly commands: ProjectCommandIndex | undefined;
+  readonly manifests: ManifestGraphCalls;
   readonly callsOf: (path: string) => ShellCalls | undefined;
 }
 
-/**
- * The runs of the scripts of a manifest that run `segment` (`"a": "sh gen.sh"`): the package
- * manager appends their words to the script's command (package-script-sites.ts).
- */
-function manifestScriptCalls(file: string, segment: string, files: CallFiles): GraphCall[] {
-  const target: LineTarget = { kind: "segment", segment };
-  const scripts = [...(files.commands?.manifests.get(file) ?? [])];
-  return scripts
-    .filter(([, text]) => textLineCalls(text, target, { path: file, hasWordLists: false }).length)
-    .flatMap(([name]) => files.commands?.calls.callers(file, name) ?? [])
-    .map((call) => {
-      const { location, passed } = scriptCaller(call).site;
-      return { from: undefined, path: file, at: 0, location, pieces: [], passed, isSure: false };
-    })
-    .map((call) => ({ ...call, isEditable: false }));
+/** The line of a call, from its `path:line` location. */
+const lineOfCall = ({ location }: GraphCall): number =>
+  Number(location.slice(location.lastIndexOf(LOCATION_SEPARATOR) + 1));
+
+/** The calls of the target by the shell front-end: a shell file's, or a manifest's scripts'. */
+function shellCalls(file: string, target: LineTarget, files: CallFiles): GraphCall[] {
+  if (isManifest(file)) {
+    return files.manifests.callsIn(file, target);
+  }
+  const shell = files.callsOf(file);
+  if (shell === undefined) {
+    return [];
+  }
+  return target.kind === "segment"
+    ? shell.callsOfSegment(target.segment)
+    : shell.callsOf(target.name);
 }
 
 /** The code of each line of a document, by its number from 1 (document-code.ts). */
@@ -98,21 +86,13 @@ function codeOfLines(text: string): (line: number) => readonly string[] {
 /** The calls of the target in one file: its commands, then its other lines (above). */
 function fileCalls(file: string, target: LineTarget, files: CallFiles): GraphCall[] {
   const text = files.texts.get(file) ?? "";
-  const shell = files.callsOf(file);
-  const commands =
-    shell === undefined
-      ? []
-      : target.kind === "segment"
-        ? shell.callsOfSegment(target.segment)
-        : shell.callsOf(target.name);
-  const lineOf = lineLocator(text);
-  const readLines = new Set(commands.map(({ at }) => lineOf(at)));
+  const commands = shellCalls(file, target, files);
   const reading = {
     path: file,
     hasWordLists: !isManifest(file),
-    readLines,
+    readLines: new Set(commands.map(lineOfCall)),
     codeOfLine: isDocumentFile(file) ? codeOfLines(text) : undefined,
-    commentMark: shell !== undefined ? HASH_COMMENT : commentMarkOf(file),
+    commentMark: files.callsOf(file) !== undefined ? HASH_COMMENT : commentMarkOf(file),
   };
   const lines = readingFile(file, () => textLineCalls(text, target, reading));
   return [...commands, ...lines].map((call) => withAssignedFlags(call, text));
@@ -131,8 +111,7 @@ function runsOf(path: string, files: CallFiles): GraphCall[] {
         return calls;
       }
       const edge = manifestEdge(file, files.texts.get(file) ?? "", path);
-      const opened = calls.map((call) => ({ ...call, edge: call.edge ?? edge }));
-      return [...opened, ...manifestScriptCalls(file, segment, files)];
+      return calls.map((call) => ({ ...call, edge: call.edge ?? edge }));
     });
 }
 
@@ -167,6 +146,21 @@ function shellCallsOf(texts: ReadonlyMap<string, string>, isShellText: (path: st
   };
 }
 
+/** The calls of other files and of the manifests' scripts, each body's read once. */
+function outerCalls(files: CallFiles): OuterCalls {
+  const runs = new Map<string, GraphCall[]>();
+  return {
+    runsOf: (path) => {
+      const known = runs.get(path) ?? runsOf(path, files);
+      runs.set(path, known);
+      return known;
+    },
+    namesOf: (path, name) => namesOf(path, name, files),
+    scriptRunsOf: (manifest, name) => files.manifests.runsOf(manifest, name, files.callsOf),
+    scriptEntryOf: (manifest, name) => files.manifests.entryOf(manifest, name),
+  };
+}
+
 /** The call graph of the project for each script that names the generator and reads a parameter. */
 export async function projectCallerGraphs(
   scripts: readonly string[],
@@ -180,28 +174,16 @@ export async function projectCallerGraphs(
     return () => undefined;
   }
   await files.read([...files.project]);
-  const index = segmentIndex([...files.project], files.texts);
   const scriptSet = new Set(scripts);
   const isShellText = (path: string) => isShellScriptPath(path) || scriptSet.has(path);
-  const callsOf = shellCallsOf(files.texts, isShellText);
-  const callFiles: CallFiles = {
-    index,
-    texts: files.texts,
-    commands: await files.commandIndex?.(),
-    callsOf,
-  };
-  const runs = new Map<string, GraphCall[]>();
-  const outer: OuterCalls = {
-    runsOf: (path) => {
-      const known = runs.get(path) ?? runsOf(path, callFiles);
-      runs.set(path, known);
-      return known;
-    },
-    namesOf: (path, name) => namesOf(path, name, callFiles),
-  };
-  const graph = new CallerGraph(shellGraphSource(callsOf, outer));
+  const manifests = new ManifestGraphCalls(await files.commandIndex?.());
+  const fileCallsOf = shellCallsOf(files.texts, isShellText);
+  const callsOf = (path: string) => manifests.textAt(path) ?? fileCallsOf(path);
+  const index = segmentIndex([...files.project], files.texts);
+  const callFiles: CallFiles = { index, texts: files.texts, manifests, callsOf };
+  const graph = new CallerGraph(shellGraphSource(callsOf, outerCalls(callFiles)));
   return (path) => {
-    const calls = scriptSet.has(path) && isReader(path) ? callsOf(path) : undefined;
+    const calls = scriptSet.has(path) && isReader(path) ? fileCallsOf(path) : undefined;
     return calls === undefined ? undefined : { graph, calls };
   };
 }

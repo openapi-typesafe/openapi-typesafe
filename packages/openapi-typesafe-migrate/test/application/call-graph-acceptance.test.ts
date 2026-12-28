@@ -29,7 +29,7 @@ async function outcome({ files }: CallGraphCase) {
 
 describe("migrateProject and the call graph acceptance cases", () => {
   for (const one of CALL_GRAPH_CASES) {
-    const test = one.fixedIn > BUILT_STAGE ? it.fails : it;
+    const test = one.fixedIn > BUILT_STAGE && one.isBuilt !== true ? it.fails : it;
     test(`migrateProject: ${one.name} (stage ${one.fixedIn})`, async () => {
       const { kept, callers, texts } = await outcome(one);
 

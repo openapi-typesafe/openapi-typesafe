@@ -161,6 +161,11 @@ export class ScriptCallIndex {
     }
   }
 
+  /** The calls that run a script directly. */
+  sitesOf(manifest: string, name: string): readonly ScriptCallSite[] {
+    return this.#byScript.get(keyOf(manifest, name)) ?? [];
+  }
+
   /** The calls that run a script, also through the scripts whose last command runs it. */
   callers(manifest: string, name: string): ScriptCallSite[] {
     const found: ScriptCallSite[] = [];

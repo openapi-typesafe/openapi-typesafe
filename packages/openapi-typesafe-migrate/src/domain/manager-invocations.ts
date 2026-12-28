@@ -46,6 +46,13 @@ export interface ManagerInvocation {
   readonly isRun: boolean;
   /** The words it passes on to the script. */
   readonly passed: readonly string[];
+  /**
+   * Where each passed word is in the values the call was read from; an index past them is a
+   * word a launcher appends (`xargs npm run gen`).
+   */
+  readonly passedAt: readonly number[];
+  /** Where the manager's own word is in those values. */
+  readonly programAt: number;
   readonly place: CallPlace;
   readonly scope: CallScope;
 }
@@ -139,11 +146,14 @@ function readOption(manager: string, word: string, next: string | undefined) {
     : { option: { name: word }, used: 1 };
 }
 
-/** The words of a call split into options and operands, up to `stop` operands or `--`. */
-function splitWords(manager: string, words: readonly string[], stop: number) {
+/**
+ * The words of a call from `from` split into options and operands, up to `stop` operands or
+ * `--`, with the index of each operand and of the first word not read.
+ */
+function splitWords(manager: string, words: readonly string[], from: number, stop: number) {
   const options: ManagerOption[] = [];
-  const operands: string[] = [];
-  let at = 0;
+  const operands: number[] = [];
+  let at = from;
   while (at < words.length && operands.length < stop) {
     const word = words[at] as string;
     if (word === END_OF_OPTIONS) {
@@ -154,35 +164,52 @@ function splitWords(manager: string, words: readonly string[], stop: number) {
       options.push(option);
       at += used;
     } else {
-      operands.push(word);
+      operands.push(at);
       at += 1;
     }
   }
-  return { options, operands, rest: words.slice(at) };
+  return { options, operands, rest: at };
 }
 
-/** The words after `--`, or none. */
-const afterEnd = (words: readonly string[]): readonly string[] =>
-  words[0] === END_OF_OPTIONS ? words.slice(1) : words;
+/** The indexes from `at` to the end of `words`. */
+const indexesFrom = (words: readonly string[], at: number): number[] =>
+  words.slice(at).map((_, offset) => at + offset);
+
+/** A call's words read (below): the indexes of the words it passes on, and its script. */
+function readWords(
+  words: readonly string[],
+  parts: { name: number | undefined; passed: number[] },
+) {
+  const { name, passed } = parts;
+  return {
+    name: name === undefined ? undefined : words[name],
+    passed: passed.map((at) => words[at] as string),
+    passedAt: passed,
+  };
+}
 
 /** npm: options anywhere before `--`; the words it passes are the other operands, then the rest. */
 function npmWords(words: readonly string[]) {
-  const { options, operands, rest } = splitWords(NPM, words, Number.POSITIVE_INFINITY);
-  const [command, ...others] = operands;
+  const { options, operands, rest } = splitWords(NPM, words, 0, Number.POSITIVE_INFINITY);
+  const command = operands[0] === undefined ? undefined : words[operands[0]];
   const isRun = command !== undefined && RUN_SUBCOMMANDS.has(command);
-  const [name, ...passed] = isRun ? others : operands;
-  return { options, command, name, isRun, passed: [...passed, ...afterEnd(rest)] };
+  const [name, ...passed] = isRun ? operands.slice(1) : operands;
+  // npm drops the first `--` and passes the words after it (npm docs, `npm run-script`).
+  const after = indexesFrom(words, words[rest] === END_OF_OPTIONS ? rest + 1 : rest);
+  const read = readWords(words, { name, passed: [...passed, ...after] });
+  return { options, command, isRun, ...read };
 }
 
 /** pnpm, yarn, bun: options before the command and before `run`'s name; the rest is passed. */
 function otherWords(manager: string, words: readonly string[]) {
-  const first = splitWords(manager, words, 1);
-  const command = first.operands[0];
+  const first = splitWords(manager, words, 0, 1);
+  const commandAt = first.operands[0];
+  const command = commandAt === undefined ? undefined : words[commandAt];
   const isRun = command !== undefined && RUN_SUBCOMMANDS.has(command);
-  const second = isRun ? splitWords(manager, first.rest, 1) : undefined;
-  const name = isRun ? second?.operands[0] : command;
-  const passed = isRun ? (second?.rest ?? []) : first.rest;
-  return { options: [...first.options, ...(second?.options ?? [])], command, name, isRun, passed };
+  const second = isRun ? splitWords(manager, words, first.rest, 1) : undefined;
+  const name = isRun ? second?.operands[0] : commandAt;
+  const read = readWords(words, { name, passed: indexesFrom(words, second?.rest ?? first.rest) });
+  return { options: [...first.options, ...(second?.options ?? [])], command, isRun, ...read };
 }
 
 /** Where a call runs (above): unknown for any option or setting the reader cannot prove. */
@@ -227,11 +254,15 @@ export function readManagerInvocation(values: readonly string[]): ManagerInvocat
   if (!MANAGERS.has(manager)) {
     return undefined;
   }
-  const read = manager === NPM ? npmWords(words) : otherWords(manager, words);
+  const { passedAt, ...read } = manager === NPM ? npmWords(words) : otherWords(manager, words);
+  // The launched words are the last of the values, after the program.
+  const first = values.length - launched.words.length + 1 + (launched.isFromInput ? 1 : 0);
   const isSet = launched.settings.some((name) => MANAGER_SETTING_RE.test(name));
   const isMoved = launched.isRelocated || isSet;
   const place: CallPlace = isMoved ? { kind: "unknown" } : placeOf(manager, read.options);
-  return { manager, ...read, place, scope: scopeOf(manager, read.options) };
+  const scope = scopeOf(manager, read.options);
+  const passed = { passedAt: passedAt.map((at) => first + at), programAt: first - 1 };
+  return { manager, ...read, ...passed, place, scope };
 }
 
 /** Where a command runs a package manager (above); here for a command that runs none. */

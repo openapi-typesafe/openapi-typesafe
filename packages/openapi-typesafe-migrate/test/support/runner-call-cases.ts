@@ -24,6 +24,13 @@ const SCRIPT_LINE = "package.json:6";
 /** A case that main passes already, kept as a control. */
 const control = (one: Omit<CallGraphCase, "fixedIn">): CallGraphCase => ({ ...one, fixedIn: 0 });
 
+/** A case of this stage that the manifest front-end built so far passes. */
+const built = (one: Omit<CallGraphCase, "fixedIn">): CallGraphCase => ({
+  ...one,
+  fixedIn: 2,
+  isBuilt: true,
+});
+
 /** A case of this stage. */
 const stage2 = (one: Omit<CallGraphCase, "fixedIn">): CallGraphCase => ({ ...one, fixedIn: 2 });
 
@@ -40,7 +47,7 @@ const FORWARD_CASES: readonly CallGraphCase[] = [
     kept: [],
     callers: [],
   }),
-  stage2({
+  built({
     name: "pnpm in a function passes the function's words to a script that forwards them",
     files: {
       "package.json": SCRIPT_RUN,
@@ -53,7 +60,7 @@ const FORWARD_CASES: readonly CallGraphCase[] = [
 ];
 
 const END_CASES: readonly CallGraphCase[] = [
-  stage2({
+  built({
     name: "npm drops the first end of options, so the old flag is the script's first word",
     files: { ...SECOND, "ci.sh": "npm run gen -- -it\n" },
     kept: [],
@@ -79,17 +86,21 @@ const END_CASES: readonly CallGraphCase[] = [
   }),
 ];
 
+/**
+ * A run by hand gives words the tool does not see: a step at the script, and the generator is
+ * renamed, as for any body whose callers the project does not show.
+ */
 const ENTRY_CASES: readonly CallGraphCase[] = [
   stage2({
     name: "a script that ends its options takes the words of a run by hand",
     files: { "package.json": manifest({ gen: `${GEN} --` }) },
-    kept: ["package.json"],
+    kept: [],
     callers: [SCRIPT_LINE],
   }),
-  stage2({
+  built({
     name: "a script that ends its options passes the words of a run by hand to a script",
     files: { "package.json": manifest({ gen: "bash gen.sh --" }), "gen.sh": FORWARD },
-    kept: ["gen.sh"],
+    kept: [],
     callers: [SCRIPT_LINE],
   }),
 ];

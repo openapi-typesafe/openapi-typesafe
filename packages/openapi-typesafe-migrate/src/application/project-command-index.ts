@@ -1,5 +1,12 @@
 import type { DocumentString } from "../domain/config-documents.js";
-import { HEAD_KEYS, isMap, isScalar, textEntries, valuesAt } from "../domain/config-tree.js";
+import {
+  HEAD_KEYS,
+  isMap,
+  isScalar,
+  type TreeScalar,
+  textEntries,
+  valuesAt,
+} from "../domain/config-tree.js";
 import {
   dockerfileCommandTexts,
   execWordsLine,
@@ -19,6 +26,7 @@ import {
   sourcedCandidates,
   sourcedPathWords,
 } from "../domain/shell-policy/source-paths.js";
+import { lineLocator } from "../domain/text-lines.js";
 import { type TextRunFile, textRunFiles } from "../domain/text-run-files.js";
 import { isPending, type ReadContext, readRound } from "./makefile-read-context.js";
 import type { DocumentReaders } from "./ports.js";
@@ -47,8 +55,8 @@ import { isComposeFile } from "./yaml-file-kinds.js";
 export interface ProjectCommandIndex {
   readonly commands: readonly ProjectCommand[];
   readonly calls: ScriptCallIndex;
-  /** The scripts of each manifest, by name, with their commands. */
-  readonly manifests: ReadonlyMap<string, ReadonlyMap<string, string>>;
+  /** The scripts of each manifest, by name, with their commands and lines. */
+  readonly manifests: ReadonlyMap<string, ReadonlyMap<string, ScriptText>>;
   readonly setsMakeFlags: (path: string) => boolean;
   /** The files the shell texts run as shell scripts (text-run-files.ts). */
   readonly runFiles: readonly TextRunFile[];
@@ -87,6 +95,17 @@ const holdsCommands = (path: string): boolean =>
   isDockerfileName(baseName(path));
 
 /** The scripts of a manifest text, by name, with where each command string starts. */
+/** A script of a manifest: its command, and the line of the manifest it is written on. */
+export interface ScriptText {
+  readonly text: string;
+  readonly line: number;
+}
+
+const scriptText = (value: TreeScalar, lineOf: (offset: number) => number): ScriptText => ({
+  text: value.value,
+  line: lineOf(value.start),
+});
+
 function manifestScripts(text: string, readers: DocumentReaders) {
   const read = readers.json.read(text);
   const document = read.kind === "read" ? read.documents[0] : undefined;
@@ -226,7 +245,7 @@ async function readIndex(reading: CommandIndexReading): Promise<ProjectCommandIn
   if (pending.length > 0) {
     await readRound({ pending, unknown: [], folders: [] }, context);
   }
-  const manifests = new Map<string, ReadonlyMap<string, string>>();
+  const manifests = new Map<string, ReadonlyMap<string, ScriptText>>();
   const commands: ProjectCommand[] = [];
   const runFiles: TextRunFile[] = [];
   const folders = projectFolders(context.project);
@@ -235,7 +254,9 @@ async function readIndex(reading: CommandIndexReading): Promise<ProjectCommandIn
     readingFile(path, () => {
       if (isManifest(path)) {
         const scripts = manifestScripts(text, reading.readers);
-        manifests.set(path, new Map(scripts.map(({ name, value }) => [name, value.value])));
+        const lineOf = lineLocator(text);
+        const read = scripts.map(({ name, value }) => [name, scriptText(value, lineOf)] as const);
+        manifests.set(path, new Map(read));
       }
       const texts = textsOf(path, text, reading);
       const own = fileCommands({ path, text, texts }, (folder) => folders.has(folder));

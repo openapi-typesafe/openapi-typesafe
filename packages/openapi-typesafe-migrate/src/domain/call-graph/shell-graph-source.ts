@@ -18,6 +18,10 @@ export interface OuterCalls {
   readonly runsOf: (path: string) => readonly GraphCall[];
   /** The calls of other files of the function `name` that the file at `path` defines. */
   readonly namesOf: (path: string, name: string) => readonly GraphCall[];
+  /** The calls that run the script `name` of the manifest at `manifest` (manifest-calls.ts). */
+  readonly scriptRunsOf?: ((manifest: string, name: string) => readonly GraphCall[]) | undefined;
+  /** Who else may run that script, whatever its seen calls. */
+  readonly scriptEntryOf?: ((manifest: string, name: string) => OpenEdge | undefined) | undefined;
 }
 
 export const NO_OUTER_CALLS: OuterCalls = { runsOf: () => [], namesOf: () => [] };
@@ -27,6 +31,7 @@ const SCRIPT = "script";
 const FUNCTION = "function";
 const HELD = "held";
 const ALIAS = "alias";
+const MANIFEST = "manifest";
 /** The bodies that a caller outside the project may run; a name is only a hub of calls. */
 const ENTRY_KINDS: ReadonlySet<string> = new Set([SCRIPT, FUNCTION, HELD, ALIAS]);
 
@@ -40,6 +45,18 @@ const nameCall = (path: string, name: string): GraphCall => ({
   isSure: true,
   isEditable: false,
 });
+
+/**
+ * Who else may run a body: anyone, for a runnable body none of whose callers the project
+ * shows; a manifest script by its own rule (manifest-calls.ts).
+ */
+function entryOf(body: BodyKey, calls: readonly GraphCall[], outer: OuterCalls) {
+  const [kind = "", path = "", name = ""] = bodyParts(body);
+  if (kind === MANIFEST) {
+    return outer.scriptEntryOf?.(path, name);
+  }
+  return ENTRY_KINDS.has(kind) && calls.length === 0 ? NO_VISIBLE_CALLER : undefined;
+}
 
 /** The graph source of the shell texts `textOf` gives, with the calls of other files. */
 export function shellGraphSource(
@@ -65,6 +82,9 @@ export function shellGraphSource(
       // A held body is keyed by where its script word starts (heldBody).
       return textOf(path)?.heldCallsOf(Number(name)) ?? [];
     }
+    if (kind === MANIFEST) {
+      return outer.scriptRunsOf?.(path, name) ?? [];
+    }
     if (kind === ALIAS) {
       return textOf(path)?.aliasUsesOf(name) ?? [];
     }
@@ -74,10 +94,5 @@ export function shellGraphSource(
     const top = textOf(path)?.topCallsOf(name, Number(at)) ?? [];
     return nameCalls(path, name).length === 0 ? top : [...top, nameCall(path, name)];
   };
-  const isRunnable = (body: BodyKey): boolean => ENTRY_KINDS.has(bodyParts(body)[0] ?? "");
-  return {
-    callsInto,
-    entryOf: (body, calls) =>
-      isRunnable(body) && calls.length === 0 ? NO_VISIBLE_CALLER : undefined,
-  };
+  return { callsInto, entryOf: (body, calls) => entryOf(body, calls, outer) };
 }

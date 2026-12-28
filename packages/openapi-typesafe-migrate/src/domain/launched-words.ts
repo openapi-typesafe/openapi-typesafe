@@ -20,6 +20,8 @@ export interface LaunchedCommand {
   readonly settings: readonly string[];
   /** Whether a launcher runs it in another folder (`env -C web`, `env --chdir=web`). */
   readonly isRelocated: boolean;
+  /** Whether a launcher appends the words of its input (`xargs`): the last word stands for them. */
+  readonly isFromInput: boolean;
 }
 
 const OPTION_PREFIX = "-";
@@ -94,7 +96,8 @@ export function launchedCommand(values: readonly string[]): LaunchedCommand {
     isFromInput ||= launcher.words.join(" ") === INPUT_LAUNCHER;
     words = words.slice(at + launcher.operands);
   }
-  return { words: isFromInput ? [...words, INPUT_WORDS] : words, settings, isRelocated };
+  const launched = isFromInput ? [...words, INPUT_WORDS] : words;
+  return { words: launched, settings, isRelocated, isFromInput };
 }
 
 /** The words of the command that launchers run (above). */

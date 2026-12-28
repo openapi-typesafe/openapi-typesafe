@@ -107,20 +107,35 @@ function forwardPiece(invocation: Invocation, index: number, reading: PieceReadi
 }
 
 /** The pieces of the words of `invocation` from index `from` (above). */
-export function piecesOf(invocation: Invocation, from: number, reading: PieceReading): ArgPiece[] {
+export const piecesOf = (invocation: Invocation, from: number, reading: PieceReading): ArgPiece[] =>
+  piecesAt(
+    invocation,
+    invocation.lexed.slice(from).map((_, offset) => from + offset),
+    reading,
+  );
+
+/** The pieces of the words of `invocation` at the indexes `indexes`, in their order (above). */
+export function piecesAt(
+  invocation: Invocation,
+  indexes: readonly number[],
+  reading: PieceReading,
+): ArgPiece[] {
   const { text } = invocation.script;
-  return invocation.lexed.slice(from).map((lexed, offset): ArgPiece => {
-    const forward = forwardPiece(invocation, from + offset, reading);
-    if (forward !== undefined) {
-      return forward;
+  return indexes.flatMap((index): ArgPiece[] => {
+    const lexed = invocation.lexed[index];
+    if (lexed === undefined) {
+      return [];
     }
-    const word = invocation.words[from + offset] as ShellWord;
+    const forward = forwardPiece(invocation, index, reading);
+    if (forward !== undefined) {
+      return [forward];
+    }
+    const word = invocation.words[index] as ShellWord;
     const one = isOneField(text, lexed.parts);
-    const index = from + offset;
     const mayGive = reading.unseen?.(invocation, index) ?? mayHoldUnseenFlag(text, lexed.parts);
     const isFlagRuledOut = mayExpand(lexed.parts) && !mayGive;
     const piece = { kind: "written", value: word.value, isOneField: one, isFlagRuledOut } as const;
-    return reading.isEditable ? { ...piece, word } : piece;
+    return [reading.isEditable ? { ...piece, word } : piece];
   });
 }
 
@@ -211,3 +226,10 @@ export function appendedEdge({ words }: Invocation, at: number): OpenEdge | unde
     (before.some((value) => FIND_RUNNERS.has(value)) && after.includes(APPENDED_PATHS));
   return isAppended ? "open-words" : undefined;
 }
+
+/** Whether a piece is a word the call writes. */
+export const isWritten = (piece: ArgPiece): boolean => piece.kind === "written";
+
+/** The values of a call's written pieces. */
+export const writtenValues = (pieces: readonly ArgPiece[]): string[] =>
+  pieces.flatMap((piece) => (piece.kind === "written" ? [piece.value] : []));

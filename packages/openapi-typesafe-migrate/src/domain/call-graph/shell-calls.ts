@@ -1,15 +1,23 @@
 import type { Locate } from "../argument-findings.js";
 import { type OpenEdge, opened } from "../closed-set.js";
 import { commandRoles } from "../command-roles.js";
-import type { FedScript } from "../shell-invocations/fed-scripts.js";
+import { pushTo } from "../list-append.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
 import { passedFlags } from "../shell-policy/caller-arguments.js";
 import { definitionsOf, isReplacedAt } from "../shell-policy/function-redefinitions.js";
 import { positionalSet, sureShift } from "../shell-policy/positional-sets.js";
 import { calledNames, variableNames } from "../shell-policy/variable-calls.js";
-import { shellOptionsEnd } from "../shell-scripts.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import { APPENDED_WORDS, aliasNames, isSourceOf, sourcedWords } from "./appended-calls.js";
+import {
+  APPENDED_WORDS,
+  aliasNames,
+  endedAlias,
+  fedCall,
+  isSourceOf,
+  sourcedWords,
+  type TextCall,
+} from "./appended-calls.js";
+import type { ArgPiece } from "./caller-slots.js";
 import { mayHoldUnseenFlag } from "./flag-places.js";
 import type { BodyKey, GraphCall } from "./graph-calls.js";
 import { type CopyReading, ParameterCopies } from "./parameter-copies.js";
@@ -25,7 +33,15 @@ import {
   owningFunction,
   scriptBody,
 } from "./shell-bodies.js";
-import { appendedEdge, type PieceReading, piecesOf, readsParameters } from "./shell-call-pieces.js";
+import {
+  appendedEdge,
+  isWritten,
+  type PieceReading,
+  piecesAt,
+  piecesOf,
+  readsParameters,
+  writtenValues,
+} from "./shell-call-pieces.js";
 import { LITERAL_WORD, mayExpand, type WordReader } from "./word-reading.js";
 
 /**
@@ -43,19 +59,18 @@ export interface TextCallReading {
   readonly isEditable: boolean;
   /** Whether the text is a project file run as it is: no runner (`docker run`) appends words. */
   readonly isWholeFile?: boolean;
-}
-
-/** A call of a text: the command, and the index of the word after which its pieces start. */
-interface TextCall {
-  readonly invocation: Invocation;
-  readonly at: number;
+  /** The body of the text's own commands: a script file's where it is not given. */
+  readonly body?: BodyKey | undefined;
+  /** What the runner of the text makes of a call's pieces (manifest-calls.ts). */
+  readonly runnerPieces?: ((invocation: Invocation, pieces: ArgPiece[]) => ArgPiece[]) | undefined;
 }
 
 /** The calls of one shell text, indexed once (above). */
 export class ShellCalls {
   private readonly reading: TextCallReading;
   private readonly read: CopyReading;
-  private readonly invocations: readonly Invocation[];
+  /** The commands of the text. */
+  readonly commands: readonly Invocation[];
   private readonly byName = new Map<string, TextCall[]>();
   private readonly bySegment = new Map<string, TextCall[]>();
   /** The commands of each function's bodies. */
@@ -69,32 +84,23 @@ export class ShellCalls {
   constructor(read: CopyReading & Pick<FoundInvocations, "fedScripts">, reading: TextCallReading) {
     this.reading = reading;
     this.read = read;
-    this.invocations = read.invocations;
-    this.held = heldScripts(this.invocations);
-    this.aliases = aliasNames(this.invocations);
-    const names = variableNames(this.invocations);
-    for (const invocation of this.invocations) {
+    this.commands = read.invocations;
+    this.held = heldScripts(this.commands);
+    this.aliases = aliasNames(this.commands);
+    const names = variableNames(this.commands);
+    for (const invocation of this.commands) {
       this.index(invocation, names);
     }
-    for (const fed of read.fedScripts ?? []) {
-      this.indexFed(fed);
+    // A file a pipe gives a shell is a call of the file with the words after its options.
+    const fed = (read.fedScripts ?? []).flatMap((one) => fedCall(one, this.commands) ?? []);
+    for (const found of fed) {
+      pushTo(this.bySegment, found.segment, found.call);
     }
   }
 
-  /** A file a pipe gives a shell: a call of the file with the shell's words after its options. */
-  private indexFed({ path, runner }: FedScript): void {
-    const segment = namedSegment(path);
-    const shell = this.invocations.find(({ words }) => {
-      const at = words[0]?.start ?? -1;
-      return runner.start <= at && at < runner.end;
-    });
-    const program = shell === undefined ? undefined : commandRoles(shell.words).program;
-    if (segment !== undefined && shell !== undefined && program !== undefined) {
-      push(this.bySegment, segment, {
-        invocation: shell,
-        at: shellOptionsEnd(shell.words, program),
-      });
-    }
+  /** The call of a command with the words at its `indexes`, written at its word `at`. */
+  callOfWords(call: TextCall): GraphCall {
+    return this.callOf(call, undefined);
   }
 
   /** The copies of the text's parameters, built when a word first needs them. */
@@ -135,17 +141,17 @@ export class ShellCalls {
       this.unresolved.push(invocation);
     }
     for (const name of called ?? []) {
-      push(this.byName, name, { invocation, at: program as number });
+      pushTo(this.byName, name, { invocation, at: program as number });
     }
     for (const [at, one] of words.entries()) {
       // A path a variable holds (`. "$L"` with `L=./lib.sh`) names the file its values name.
       const values = namedSegment(one.value) === undefined ? calledNames(one, names) : [one.value];
       for (const segment of new Set((values ?? []).flatMap((value) => namedSegment(value) ?? []))) {
-        push(this.bySegment, segment, { invocation, at });
+        pushTo(this.bySegment, segment, { invocation, at });
       }
     }
     if (functionName !== undefined) {
-      push(this.bodies, functionName, invocation);
+      pushTo(this.bodies, functionName, invocation);
     }
   }
 
@@ -176,7 +182,9 @@ export class ShellCalls {
         (inner, one) => (inner === undefined || one.start > inner.start ? one : inner),
         undefined,
       );
-    return held === undefined ? scriptBody(path) : heldBody(path, held.start);
+    return held === undefined
+      ? (this.reading.body ?? scriptBody(path))
+      : heldBody(path, held.start);
   }
 
   /**
@@ -212,7 +220,7 @@ export class ShellCalls {
 
   /** The calls of the script's own commands that run the definition of `name` at `at`. */
   topCallsOf(name: string, at: number): GraphCall[] {
-    const defined = definitionsOf(name, this.invocations, at);
+    const defined = definitionsOf(name, this.commands, at);
     return (this.byName.get(name) ?? [])
       .filter(({ invocation }) => !isInFunction(invocation))
       .filter(({ invocation }) => {
@@ -240,15 +248,9 @@ export class ShellCalls {
       .filter(({ invocation }) => (invocation.heldBy ?? []).length === 0)
       .map((call) => this.callOf(call, name));
   }
-
-  /**
-   * The alias whose value ends with the command, if one does: bash appends the words of each
-   * use of the alias to it, as a call of the value with them.
-   */
+  /** The alias whose value ends with the command, if one does (appended-calls.ts). */
   aliasOf(invocation: Invocation): string | undefined {
-    const { lexed, script, heldBy = [] } = invocation;
-    const isLast = (lexed.at(-1)?.span.end ?? 0) >= script.text.trimEnd().length;
-    return isLast ? heldBy.find((name) => this.aliases.has(name)) : undefined;
+    return endedAlias(invocation, this.aliases);
   }
 
   /** The words that name a file by its last segment, each a call with the words after it. */
@@ -258,7 +260,7 @@ export class ShellCalls {
 
   /** The calls through a variable that may run any function, written at or after `at`. */
   unresolvedFrom(name: string, at: number): GraphCall[] {
-    const defined = definitionsOf(name, this.invocations, at);
+    const defined = definitionsOf(name, this.commands, at);
     return this.unresolved
       .filter((invocation) => {
         const start = invocation.words[0]?.start ?? 0;
@@ -267,25 +269,31 @@ export class ShellCalls {
       .map((invocation) => {
         const program = commandRoles(invocation.words).program ?? 0;
         const call = this.callOf({ invocation, at: program }, undefined);
-        const passed = opened(passedFlags(writtenValues(call)), "dynamic-call");
+        const passed = opened(passedFlags(writtenValues(call.pieces)), "dynamic-call");
         return { ...call, pieces: [], passed, isSure: false };
       });
   }
 
   /** The graph call of a command, its pieces after the word at `at` (above). */
-  private callOf({ invocation, at }: TextCall, name: string | undefined): GraphCall {
+  private callOf(call: TextCall, name: string | undefined): GraphCall {
+    const { invocation, at, indexes } = call;
     const word = invocation.words[at] as ShellWord;
     const caller = owningFunction(invocation);
-    const shift = sureShift(invocation, this.invocations);
+    const shift = sureShift(invocation, this.commands);
     const reading = this.pieceReading(shift ?? 0, this.reading.isEditable);
-    const written = piecesOf(invocation, at + 1, reading);
-    const isBare = written.length === 0 && isSourceOf(invocation, at);
-    const own = isBare ? [sourcedWords(shift ?? 0)] : written;
+    const written =
+      indexes === undefined
+        ? piecesOf(invocation, at + 1, reading)
+        : piecesAt(invocation, indexes, reading);
+    const ruled = call.rule?.(written) ?? written;
+    const isBare = ruled.length === 0 && isSourceOf(invocation, at);
+    const read = isBare ? [sourcedWords(shift ?? 0)] : ruled;
+    const own = this.reading.runnerPieces?.(invocation, read) ?? read;
     // The value of an alias gets the words of the use after its own.
     const pieces = this.aliasOf(invocation) === undefined ? own : [...own, APPENDED_WORDS];
     const isForwarding = pieces.some((piece) => piece.kind === "forward");
     const set =
-      isForwarding && shift === undefined ? positionalSet(invocation, this.invocations) : undefined;
+      isForwarding && shift === undefined ? positionalSet(invocation, this.commands) : undefined;
     const kept = set === undefined || set.keepsCallerWords ? pieces : pieces.filter(isWritten);
     const isReader = caller === undefined || !isForwarding || this.isOnlyReader(caller, invocation);
     return {
@@ -300,17 +308,4 @@ export class ShellCalls {
       isEditable: reading.isEditable,
     };
   }
-}
-
-const isWritten = (piece: GraphCall["pieces"][number]): boolean => piece.kind === "written";
-
-/** The values of a call's written pieces. */
-const writtenValues = (call: GraphCall): string[] =>
-  call.pieces.flatMap((piece) => (piece.kind === "written" ? [piece.value] : []));
-
-/** Adds a value to the list of a key. */
-function push<V>(map: Map<string, V[]>, key: string, value: V): void {
-  const list = map.get(key) ?? [];
-  list.push(value);
-  map.set(key, list);
 }

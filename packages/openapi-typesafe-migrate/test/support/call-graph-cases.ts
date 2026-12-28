@@ -21,6 +21,8 @@ export interface CallGraphCase {
   /** Texts that must still be in a file after the migration. */
   readonly unchanged?: Readonly<Record<string, string>>;
   readonly fixedIn: 0 | 1 | 2 | 3 | 4;
+  /** A case of the stage being built that the part built so far passes already. */
+  readonly isBuilt?: true;
 }
 
 const manifest = (scripts?: Readonly<Record<string, string>>): string =>

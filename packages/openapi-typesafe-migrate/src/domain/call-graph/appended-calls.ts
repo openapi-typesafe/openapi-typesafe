@@ -1,6 +1,10 @@
 import { commandRoles } from "../command-roles.js";
+import type { FedScript } from "../shell-invocations/fed-scripts.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
+import { shellOptionsEnd } from "../shell-scripts.js";
+import type { ArgPiece } from "./caller-slots.js";
 import type { GraphCall } from "./graph-calls.js";
+import { namedSegment } from "./shell-bodies.js";
 
 /**
  * The calls of a shell text whose words no command writes after the call (shell-calls.ts): the
@@ -49,4 +53,44 @@ export const sourcedWords = (shift: number): GraphCall["pieces"][number] => ({
 export function isSourceOf({ words }: Invocation, at: number): boolean {
   const program = commandRoles(words).program;
   return program === at - 1 && SOURCE_PROGRAMS.has(words[program]?.value ?? "");
+}
+
+/** A command of a text and the index of the word after which its call's pieces start. */
+export interface TextCall {
+  readonly invocation: Invocation;
+  readonly at: number;
+  /** The indexes of the words that are its pieces, where they are not all the words after. */
+  readonly indexes?: readonly number[] | undefined;
+  /** What the program of the call makes of those pieces (a package manager's `--`). */
+  readonly rule?: ((pieces: ArgPiece[]) => ArgPiece[]) | undefined;
+}
+
+/**
+ * The call of a file a pipe gives a shell (`cat gen.sh | bash -s -- -it`): the shell's command,
+ * its pieces the words after the shell's options, by the segment of the file.
+ */
+export function fedCall(
+  { path, runner }: FedScript,
+  invocations: readonly Invocation[],
+): { readonly segment: string; readonly call: TextCall } | undefined {
+  const segment = namedSegment(path);
+  const shell = invocations.find(({ words }) => {
+    const at = words[0]?.start ?? -1;
+    return runner.start <= at && at < runner.end;
+  });
+  const program = shell === undefined ? undefined : commandRoles(shell.words).program;
+  if (segment === undefined || shell === undefined || program === undefined) {
+    return undefined;
+  }
+  return { segment, call: { invocation: shell, at: shellOptionsEnd(shell.words, program) } };
+}
+
+/**
+ * The alias whose value ends with the command, if one does: bash appends the words of each use
+ * of the alias to it, as a call of the value with them.
+ */
+export function endedAlias(invocation: Invocation, aliases: ReadonlySet<string>) {
+  const { lexed, script, heldBy = [] } = invocation;
+  const isLast = (lexed.at(-1)?.span.end ?? 0) >= script.text.trimEnd().length;
+  return isLast ? heldBy.find((name) => aliases.has(name)) : undefined;
 }
