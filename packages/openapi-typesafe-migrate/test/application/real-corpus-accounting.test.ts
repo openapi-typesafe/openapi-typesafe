@@ -64,6 +64,21 @@ describe("migrateProject and the forms of the real corpus that must get a step",
     expect(steps).toContainEqual({ kind: LEFT, location: "package.json:8" });
   });
 
+  it.each([
+    ["a plain key", 'openapi-typescript>typescript: "6"', 1],
+    ["a single-quoted key", "'openapi-typescript>typescript': '6'", 1],
+    ["a key with a version", "openapi-typescript@7>typescript: 6", 1],
+    ["a key of a parent package", "app>openapi-typescript: 7", 1],
+    ["a key of the package alone", "openapi-typescript: 7", 0],
+    ["a value with a path", "note: docs/openapi-typescript/index", 0],
+  ])("migrateProject reads %s of a pnpm workspace file", async (_, line, count) => {
+    const text = `peerDependencyRules:\n  allowedVersions:\n    ${line}\n`;
+
+    const steps = await migrated({ "pnpm-workspace.yaml": text });
+
+    expect(steps.filter(({ kind }) => kind === LEFT).length).toBe(count);
+  });
+
   it("migrateProject names both the pinned package and the old program a launch runs", async () => {
     const gen = "npx -p openapi-typescript@7.0.0 openapi-typescript a.yaml -o b.ts";
     const manifest = JSON.stringify({ ...DEPENDENCIES, scripts: { gen } }, null, 2);
