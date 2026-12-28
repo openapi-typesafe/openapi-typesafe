@@ -35,13 +35,13 @@ const built = (one: Omit<CallGraphCase, "fixedIn">): CallGraphCase => ({
 const stage2 = (one: Omit<CallGraphCase, "fixedIn">): CallGraphCase => ({ ...one, fixedIn: 2 });
 
 const FORWARD_CASES: readonly CallGraphCase[] = [
-  stage2({
+  built({
     name: "npm in a function passes the function's old flag to a script",
     files: { "package.json": GEN_SCRIPT, "ci.sh": 'f() { npm run gen -- "$1"; }\nf -it\n' },
     kept: ["package.json"],
     callers: ["ci.sh:2"],
   }),
-  stage2({
+  built({
     name: "npm in a function passes a word of the function that is no old flag",
     files: { "package.json": GEN_SCRIPT, "ci.sh": 'f() { npm run gen -- "$2"; }\nf -it y.ts\n' },
     kept: [],
@@ -91,7 +91,7 @@ const END_CASES: readonly CallGraphCase[] = [
  * renamed, as for any body whose callers the project does not show.
  */
 const ENTRY_CASES: readonly CallGraphCase[] = [
-  stage2({
+  built({
     name: "a script that ends its options takes the words of a run by hand",
     files: { "package.json": manifest({ gen: `${GEN} --` }) },
     kept: [],

@@ -7,7 +7,6 @@ import { jestJsonSteps } from "../domain/jest-config.js";
 import { migrateJustfile } from "../domain/justfile-migration.js";
 import { migratePackageManifest, unreadManifest } from "../domain/manifest-migration.js";
 import { unchanged } from "../domain/migration-findings.js";
-import { mergedScripts } from "../domain/package-scripts.js";
 import { oldPackagePatchSteps, patchedOldPackage } from "../domain/patch-files.js";
 import { migrateCommandLines } from "../domain/script-migration.js";
 import { SOURCE_EXTENSIONS } from "../domain/source-migration.js";
@@ -104,10 +103,6 @@ const manifestTarget = ({ version, catalogs, aliases }: MigrationContext, path: 
   aliased: aliasedPackagesFor(aliases, path),
 });
 
-/** The scripts of every manifest of the project, which a workspace runner may call by name. */
-const workspaceScripts = ({ manifests }: MigrationContext) =>
-  mergedScripts(manifests.flatMap(({ scripts }) => scripts ?? []));
-
 /** A Makefile, read with the Makefiles that include it and the files it includes. */
 const makefile: FileKind["migrate"] = whenNamed((text, path, context) =>
   context.makefiles.migrate(text, path),
@@ -134,9 +129,8 @@ const FILE_KINDS: readonly FileKind[] = [
     migrate: jsonConfig((context, path) => [
       (text, read) => migratePackageManifest(text, read, manifestTarget(context, path)),
       jsonCommandsStep(MANIFEST_COMMAND_PATHS, {
-        workspace: workspaceScripts(context),
-        outsideCallers: (name) => context.sourcedScripts.scriptCallers?.(path, name) ?? [],
-        manifestCallers: (name) => context.sourcedScripts.scriptRefusers?.(path, name) ?? [],
+        manifest: path,
+        graphOf: (name, text) => context.sourcedScripts.scriptGraphOf?.(path, name, text),
         passesMakeNames: (name) => context.sourcedScripts.passesMakeNames?.(path, name) === true,
       }),
     ]),

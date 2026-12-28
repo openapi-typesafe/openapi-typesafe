@@ -43,6 +43,16 @@ const SCRIPT_TEXT_SEPARATOR = "\u0001";
 export const scriptTextPath = (manifest: string, name: string): string =>
   `${manifest}${SCRIPT_TEXT_SEPARATOR}${name}`;
 
+/** The project file a text at `path` is in: the manifest of a script's text, else the file. */
+export const textFile = (path: string): string => path.split(SCRIPT_TEXT_SEPARATOR, 1)[0] ?? path;
+
+/**
+ * The hub of the calls that run an expanded script name (`npm run "$S"`, `run-p "types:*"`):
+ * each script it may name is run from there, so those calls are read once for all of them.
+ */
+export const patternBody = (manifest: string, pattern: string): BodyKey =>
+  `pattern${SEPARATOR}${manifest}${SEPARATOR}${pattern}` as BodyKey;
+
 /** `-c`, or options with `c` among them (`-ec`): the next word is the script. */
 const SCRIPT_OPTION_RE = /^-[a-bd-z]*c[a-z]*$/;
 

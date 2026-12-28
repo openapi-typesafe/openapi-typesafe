@@ -14,10 +14,10 @@ import {
   endedAlias,
   fedCall,
   isSourceOf,
+  scriptWords,
   sourcedWords,
   type TextCall,
 } from "./appended-calls.js";
-import type { ArgPiece } from "./caller-slots.js";
 import { mayHoldUnseenFlag } from "./flag-places.js";
 import type { BodyKey, GraphCall } from "./graph-calls.js";
 import { type CopyReading, ParameterCopies } from "./parameter-copies.js";
@@ -42,6 +42,7 @@ import {
   readsParameters,
   writtenValues,
 } from "./shell-call-pieces.js";
+import type { TextCallReading } from "./text-call-reading.js";
 import { LITERAL_WORD, mayExpand, type WordReader } from "./word-reading.js";
 
 /**
@@ -51,19 +52,6 @@ import { LITERAL_WORD, mayExpand, type WordReader } from "./word-reading.js";
  */
 
 const HELD_CALLER: OpenEdge = "no-visible-caller";
-
-/** How a text's calls are read: where they are, and whether the tool may edit their words. */
-export interface TextCallReading {
-  readonly path: string;
-  readonly locate: Locate;
-  readonly isEditable: boolean;
-  /** Whether the text is a project file run as it is: no runner (`docker run`) appends words. */
-  readonly isWholeFile?: boolean;
-  /** The body of the text's own commands: a script file's where it is not given. */
-  readonly body?: BodyKey | undefined;
-  /** What the runner of the text makes of a call's pieces (manifest-calls.ts). */
-  readonly runnerPieces?: ((invocation: Invocation, pieces: ArgPiece[]) => ArgPiece[]) | undefined;
-}
 
 /** The calls of one shell text, indexed once (above). */
 export class ShellCalls {
@@ -160,6 +148,16 @@ export class ShellCalls {
     return this.reading.path;
   }
 
+  /** The place of an offset of the text, as the steps name it. */
+  get locate(): Locate {
+    return this.reading.locate;
+  }
+
+  /** Whether the runner of the text appends the words of its calls to the command. */
+  takesRunnerWords(invocation: Invocation): boolean {
+    return this.reading.takesRunnerWords?.(invocation) === true;
+  }
+
   /**
    * The body a command is written in. A script-level command of an `sh -c` script reads the
    * words of the `sh -c` as its parameters, not the file's: its body is the held script.
@@ -198,7 +196,9 @@ export class ShellCalls {
     }
     const { command, index, start } = held;
     const reading = this.pieceReading(0, false);
-    const pieces = piecesOf(command, index + 2, reading);
+    const written = piecesOf(command, index + 2, reading);
+    const own = this.reading.runnerPieces?.(command, written) ?? written;
+    const pieces = scriptWords(own, command.words.length > index + 1);
     const edge =
       appendedEdge(command, index) ?? (this.reading.isWholeFile ? undefined : HELD_CALLER);
     const { path, locate } = this.reading;
@@ -248,6 +248,7 @@ export class ShellCalls {
       .filter(({ invocation }) => (invocation.heldBy ?? []).length === 0)
       .map((call) => this.callOf(call, name));
   }
+
   /** The alias whose value ends with the command, if one does (appended-calls.ts). */
   aliasOf(invocation: Invocation): string | undefined {
     return endedAlias(invocation, this.aliases);

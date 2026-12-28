@@ -4,7 +4,12 @@ import { parameterFormOf } from "../shell-lexer/parameter-forms.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { ALL_WORDS, type ArgPiece, type AskedSlot, type Slot } from "./caller-slots.js";
-import { isOptionValue, mayGiveFlag, mayHoldUnseenFlag } from "./flag-places.js";
+import {
+  appendedValueWords,
+  isOptionValue,
+  mayGiveFlag,
+  mayHoldUnseenFlag,
+} from "./flag-places.js";
 import { mayExpand, type WordReader, type WordReading } from "./word-reading.js";
 
 /**
@@ -174,6 +179,20 @@ export function readSlots(invocation: Invocation, from: number, reading: PieceRe
   const isSplit = forwards.some(({ piece }) => piece.isSplit);
   const hasFlagPlace = slots.some((slot) => slot.isFlagPlace);
   return { slots, isExact, isSplit, hasFlagPlace } satisfies ReadSlots;
+}
+
+/**
+ * The slots that a generator command reads of the words a runner or an alias's use appends to
+ * it: the first ones stand where it takes a value (flag-places.ts), and any after them may be
+ * a flag.
+ */
+export function appendedSlots(invocation: Invocation, from: number): AskedSlot[] {
+  const values = appendedValueWords(invocation, from);
+  const taken = Array.from({ length: values }, (_, index) => ({
+    slot: { kind: "at", position: index + 1 } as const,
+    isFlagPlace: false,
+  }));
+  return [...taken, { slot: { kind: "from", position: values + 1 }, isFlagPlace: true }];
 }
 
 /** Whether an open word is one field: in double quotes, with no part that may give many. */

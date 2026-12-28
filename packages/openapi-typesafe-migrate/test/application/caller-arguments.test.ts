@@ -233,7 +233,7 @@ describe("a package.json script that passes words to a script that runs the gene
     expect(callerSteps(migrated.allSteps)).toEqual([
       {
         kind: "caller-arguments",
-        location: "scripts.ci",
+        location: "package.json:1",
         flags: ["-it"],
         edge: "open-words",
         keptAt: "scripts.gen",
@@ -271,7 +271,12 @@ describe("a workspace runner that passes words to a package's script that runs t
     const migrated = await migratedMakefile(files, {});
 
     expect(callerSteps(migrated.allSteps)).toEqual([
-      { kind: "caller-arguments", location: "scripts.gen", flags: ["-it"] },
+      {
+        kind: "caller-arguments",
+        location: "package.json:1",
+        flags: ["-it"],
+        keptAt: "scripts.gen",
+      },
     ]);
   });
 

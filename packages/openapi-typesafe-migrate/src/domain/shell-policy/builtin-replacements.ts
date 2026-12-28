@@ -14,7 +14,7 @@ import { isSourceCommand } from "./source-paths.js";
  * read, an eval of text the run gives, and an alias or `enable` of a name the run computes may
  * define or turn off anything: a command after one, or in a function body, which may run later,
  * may run any code. This is the one rule of it: the reading of writes (command-writes.ts), of
- * `shift` and `set` (positional-sets.ts) and of script calls (script-call-targets.ts) ask it.
+ * `shift` and `set` (positional-sets.ts) and of script calls (script-call-findings.ts) ask it.
  */
 
 /** The functions of the files a text sources that the tool reads, by name. */

@@ -1,8 +1,10 @@
+import type { Finding } from "./argument-findings.js";
 import { type CommandMigration, type Locate, textFindings } from "./command-migration.js";
 import { dotenvDataFindings, dotenvFindings } from "./dotenv-migration.js";
 import { heldPathFindings } from "./shell-policy/held-path-uses.js";
 import { heldProgramBlocks } from "./shell-policy/held-program-blocks.js";
 import { scriptStepFindings } from "./shell-policy/script-findings.js";
+import type { ScriptCallerGraph } from "./shell-policy/shell-effects.js";
 import type { SourceSite } from "./shell-policy/sourced-scripts.js";
 import { unrunValueFindings } from "./shell-policy/unrun-values.js";
 import { applyTextEdits } from "./text-edits.js";
@@ -24,6 +26,8 @@ interface ScriptRun {
   readonly isBraceShell?: boolean;
   readonly sourced?: SourceSite | undefined;
   readonly isDotenv?: boolean;
+  /** The call graph a package.json script is read in, with its callers (manifest-calls.ts). */
+  readonly callerGraph?: ScriptCallerGraph | undefined;
 }
 
 /**
@@ -34,26 +38,43 @@ interface ScriptRun {
 const POSIX_SHEBANG_RE =
   /^#![ \t]*(?:\/usr\/bin\/env[ \t]+)?(?:\/usr)?(?:\/bin\/)?(?:dash|ash|posh)(?=[ \t\r\n]|$)/;
 
-function migrateScriptText(text: string, locate: Locate, run: ScriptRun): CommandMigration {
+/** The findings of a script's text, before its edits are made. */
+function scriptTextFindings(text: string, locate: Locate, run: ScriptRun): readonly Finding[] {
   const sourced = run.sourced === undefined ? {} : { sourced: run.sourced };
   const isBraceShell = run.isBraceShell !== false;
-  const context = { isWindowsShell: run.isWindowsShell, isBraceShell, ...sourced };
+  const { isWindowsShell, callerGraph } = run;
+  const context = { isWindowsShell, isBraceShell, callerGraph, ...sourced };
   const own = scriptStepFindings(text, locate, context);
   const found = heldProgramBlocks(unrunValueFindings(own, text, run.sourced), text, locate);
   const held = heldPathFindings(found, text);
   const isUsed = (name: string) => run.sourced?.isUsedBySourcers?.(name) === true;
-  const read = run.isDotenv === true ? dotenvFindings(held, text, locate, isUsed) : held;
-  const { edits, changes, manualSteps } = textFindings(read, text);
+  return run.isDotenv === true ? dotenvFindings(held, text, locate, isUsed) : held;
+}
+
+/** A text with the edits of its findings made, and their changes and steps. */
+export function migrationOf(text: string, findings: readonly Finding[]): CommandMigration {
+  const { edits, changes, manualSteps } = textFindings(findings, text);
   return { text: applyTextEdits(text, edits), changes, manualSteps };
 }
+
+const migrateScriptText = (text: string, locate: Locate, run: ScriptRun): CommandMigration =>
+  migrationOf(text, scriptTextFindings(text, locate, run));
 
 /**
  * Rename the generator command in one script, the renamed flags of that command only, and the
  * original packages that an install command or `npx -p` names. `location` names the script.
  */
-export function migrateCommand(text: string, location: string): CommandMigration {
+export const migrateCommand = (text: string, location: string): CommandMigration =>
+  migrationOf(text, commandTextFindings(text, location));
+
+/** The findings of one script, its callers read from the project's call graph if given. */
+export function commandTextFindings(
+  text: string,
+  location: string,
+  callerGraph?: ScriptCallerGraph,
+): readonly Finding[] {
   // npm runs a script in cmd.exe on Windows, so a Windows path in it is one (program-paths.ts).
-  return migrateScriptText(text, () => location, { isWindowsShell: true });
+  return scriptTextFindings(text, () => location, { isWindowsShell: true, callerGraph });
 }
 
 /**

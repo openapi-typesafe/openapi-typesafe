@@ -4,9 +4,13 @@ import type { ScriptCallSite } from "../package-script-sites.js";
 import { APPENDED_PROBE, lastTakesAppended } from "../project-commands.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
+import { builtinReplacements } from "../shell-policy/builtin-replacements.js";
+import { expandsWord } from "../shell-policy/caller-arguments.js";
 import { ownParsedCommands } from "../shell-policy/parsed-commands.js";
+import { isShadowed } from "../shell-policy/script-call-findings.js";
 import { APPENDED_WORDS } from "./appended-calls.js";
 import type { ArgPiece } from "./caller-slots.js";
+import { mayBeginFlag } from "./flag-places.js";
 import type { GraphCall } from "./graph-calls.js";
 import { manifestBody, scriptTextPath } from "./shell-bodies.js";
 import { ShellCalls } from "./shell-calls.js";
@@ -34,8 +38,8 @@ const PNPM = "pnpm";
 const OPEN_WORDS: OpenEdge = "open-words";
 const NO_VISIBLE_CALLER: OpenEdge = "no-visible-caller";
 const KEY_SEPARATOR = "\u0000";
-/** What a word holds where the shell expands it. */
-const EXPANSION = "$";
+/** The text of a word before the first part the shell expands or a runner fills. */
+const LITERAL_START_RE = /^[^$`{]*/;
 
 /** A piece that may give no field, as a manager may read it as its own or drop it. */
 const unproven = (piece: ArgPiece): ArgPiece => ({ ...piece, isOneField: false });
@@ -49,7 +53,7 @@ function runnerRule(call: ManagerInvocation, values: readonly string[], pieces: 
   return pieces.map((piece, offset) => {
     const at = call.passedAt[offset] ?? 0;
     if (call.manager === NPM) {
-      const mayBeOption = piece.kind === "forward" || piece.value.includes(EXPANSION);
+      const mayBeOption = piece.kind === "forward" || expandsWord(piece.value);
       return mayBeOption && (end === -1 || at < end) ? unproven(piece) : piece;
     }
     const isEnd = call.manager !== PNPM && at === end;
@@ -98,10 +102,11 @@ export function scriptTextCalls(script: ManifestScript): ShellCalls {
   calls = new ShellCalls(findInvocations(script.text), {
     path,
     locate: () => `${script.manifest}:${script.line}`,
-    isEditable: false,
+    isEditable: true,
     isWholeFile: true,
     body: manifestBody(script.manifest, script.name),
     runnerPieces,
+    takesRunnerWords: (invocation) => invocation.words[0]?.start === appendedAt,
   });
   return calls;
 }
@@ -122,12 +127,14 @@ export interface ScriptRunReading {
   readonly shellOf: (path: string, script: string | undefined) => ShellCalls | undefined;
 }
 
+/** The key of a command: its place, which is one for a whole script's text, and its words. */
 const keyOf = (location: string, values: readonly string[]): string =>
   [location, ...values].join(KEY_SEPARATOR);
 
 /** The manager calls of a shell text by place and words, in the order of the text. */
 function managerCalls(shell: ShellCalls): Map<string, GraphCall[]> {
   const found = new Map<string, GraphCall[]>();
+  const replacements = builtinReplacements(shell.commands);
   for (const invocation of shell.commands) {
     const values = invocation.words.map(({ value }) => value);
     const read = readManagerInvocation(values);
@@ -136,7 +143,8 @@ function managerCalls(shell: ShellCalls): Map<string, GraphCall[]> {
       const at = read.programAt;
       const call = shell.callOfWords({ invocation, at, indexes: read.passedAt, rule });
       const isFed = read.passedAt.some((at) => at >= values.length);
-      const ruled = { ...call, edge: isFed ? OPEN_WORDS : call.edge };
+      const isSure = call.isSure && !isShadowed(replacements, invocation);
+      const ruled = { ...call, isSure, edge: isFed ? OPEN_WORDS : call.edge };
       const key = keyOf(call.location, values);
       found.set(key, [...(found.get(key) ?? []), ruled]);
     }
@@ -144,21 +152,22 @@ function managerCalls(shell: ShellCalls): Map<string, GraphCall[]> {
   return found;
 }
 
+/** Whether a word that expands may be an old flag, by its literal start (flag-places.ts). */
+const mayGive = (value: string): boolean => mayBeginFlag(LITERAL_START_RE.exec(value)?.[0] ?? "");
+
 /** The call of a site that no shell text gives: its passed words as written pieces. */
 function writtenCall(site: ScriptCallSite): GraphCall {
-  const { command, passed } = site;
+  const { command, passed, passesOn } = site;
   const location = `${command.path}:${command.line}`;
-  const written = passed.map(
-    (value): ArgPiece => ({ kind: "written", value, isOneField: !value.includes(EXPANSION) }),
-  );
-  const isAppended =
-    command.isLast && command.takesAppended === true && passesAppended(command.values);
+  const written = passed.map((value): ArgPiece => {
+    const isOneField = !expandsWord(value);
+    return { kind: "written", value, isOneField, isFlagRuledOut: !isOneField && !mayGive(value) };
+  });
   const { script } = command;
   return {
     ...{ from: script === undefined ? undefined : manifestBody(command.path, script) },
     ...{ path: command.path, at: 0, location },
-    pieces: isAppended ? [...written, APPENDED_WORDS] : written,
-    edge: passed.some((value) => value.includes(EXPANSION)) ? OPEN_WORDS : undefined,
+    pieces: passesOn ? [...written, APPENDED_WORDS] : written,
     isSure: false,
     isEditable: false,
   };
@@ -175,9 +184,12 @@ export function scriptRuns(sites: readonly ScriptCallSite[], reading: ScriptRunR
     if (shell !== undefined && calls !== undefined) {
       known.set(shell, calls);
     }
-    const key = keyOf(`${command.path}:${command.line}`, command.values);
+    const isScript = command.script !== undefined && shell !== undefined;
+    const location = isScript ? shell.locate(0) : `${command.path}:${command.line}`;
+    const key = keyOf(location, command.values);
     const index = used.get(key) ?? 0;
     used.set(key, index + 1);
-    return calls?.get(key)?.[index] ?? writtenCall(site);
+    const call = calls?.get(key)?.[index];
+    return call === undefined ? writtenCall(site) : { ...call, isSure: call.isSure && site.isSure };
   });
 }

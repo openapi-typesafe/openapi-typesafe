@@ -101,6 +101,16 @@ function specIndex(command: Invocation, from: number): number | undefined {
   return positional.find(isLiteral) ?? positional[0];
 }
 
+/**
+ * How many of the words a runner appends after a generator command's own are values, not flags:
+ * the value of an option the command ends with (`… --redoc`), and the spec where it writes none.
+ */
+export function appendedValueWords(command: Invocation, from: number): number {
+  const optionValues = isOptionValue(command, command.words.length, from) ? 1 : 0;
+  const specs = specIndex(command, from) === undefined ? 1 : 0;
+  return optionValues + specs;
+}
+
 const END_OF_OPTIONS = "--";
 
 /**

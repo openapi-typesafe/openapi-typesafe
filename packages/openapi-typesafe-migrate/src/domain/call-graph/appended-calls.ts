@@ -49,6 +49,13 @@ export const sourcedWords = (shift: number): GraphCall["pieces"][number] => ({
   isOneField: false,
 });
 
+/** The appended words of an `sh -c` script after the first, which is its `$0`. */
+const AFTER_NAME = sourcedWords(1);
+
+/** The pieces of an `sh -c` script; where the call writes no `$0`, the first appended word is. */
+export const scriptWords = (pieces: readonly GraphCall["pieces"][number][], isNamed: boolean) =>
+  pieces.map((piece) => (piece === APPENDED_WORDS && !isNamed ? AFTER_NAME : piece));
+
 /** Whether the word at `at` is the file a `.` or `source` command runs. */
 export function isSourceOf({ words }: Invocation, at: number): boolean {
   const program = commandRoles(words).program;

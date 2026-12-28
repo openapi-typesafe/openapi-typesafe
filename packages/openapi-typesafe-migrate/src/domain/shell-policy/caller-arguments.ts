@@ -20,6 +20,9 @@ const ASSIGN = "=";
  * -P "npm run gen -- {@}"`, round 21) where the tool does not fill them.
  */
 const EXPANSION_RE = /[$`]|\{(?:\d+|@|\*)\}/;
+
+/** Whether a word, as read after quote removal, holds text the tool cannot see (above). */
+export const expandsWord = (value: string): boolean => EXPANSION_RE.test(value);
 /** The default field separators of the shell (IFS). */
 const FIELD_SEPARATOR_RE = /[ \t\n]+/;
 
@@ -35,9 +38,9 @@ export type PassedFlags = ClosedSet<string>;
  */
 export function passedFlags(words: readonly string[]): PassedFlags {
   const flags = words.filter(
-    (word) => !EXPANSION_RE.test(word) && FLAG_RENAMES.has(word.split(ASSIGN)[0] as string),
+    (word) => !expandsWord(word) && FLAG_RENAMES.has(word.split(ASSIGN)[0] as string),
   );
-  const isOpen = words.some((word) => EXPANSION_RE.test(word));
+  const isOpen = words.some(expandsWord);
   const unique = [...new Set(flags)];
   return isOpen ? openSet(OPEN_WORDS, unique) : closedSet(unique);
 }

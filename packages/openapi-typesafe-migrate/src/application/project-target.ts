@@ -17,7 +17,6 @@ import {
   namesOriginalPackage,
   WORKSPACES_FIELD,
 } from "../domain/package-names.js";
-import { manifestScripts, mergedScripts } from "../domain/package-scripts.js";
 import { type SuccessorAliases, successorAliasedPackages } from "../domain/successor-aliases.js";
 import type { CallerFlags } from "../domain/variable-flag-steps.js";
 import { type ApiDescriptionParts, apiDescriptionParts } from "./api-description-parts.js";
@@ -145,11 +144,9 @@ function declarationsOf(
   if (names === undefined) {
     return [];
   }
-  const isManifest = role === "manifest";
-  const local = isManifest ? (roots ?? []).flatMap(localPackageNames) : [];
-  const scripts = isManifest ? { scripts: mergedScripts((roots ?? []).map(manifestScripts)) } : {};
+  const local = role === "manifest" ? (roots ?? []).flatMap(localPackageNames) : [];
   const declared = roots && new Set(roots.flatMap(names));
-  return [{ path, names: declared, localPackages: new Set(local), ...scripts }];
+  return [{ path, names: declared, localPackages: new Set(local) }];
 }
 
 /** The successor aliases in the overrides of a manifest or a workspace file. */

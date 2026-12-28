@@ -10,6 +10,7 @@ import type { ShellCalls } from "../domain/call-graph/shell-calls.js";
 import type { LineTarget } from "../domain/call-graph/text-line-calls.js";
 import type { OpenEdge } from "../domain/closed-set.js";
 import { manifestBinPaths } from "../domain/manifest-bins.js";
+import type { ManifestPattern } from "../domain/package-script-sites.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
 import { readingFile } from "./tool-bugs.js";
 
@@ -67,11 +68,22 @@ export class ManifestGraphCalls {
     name: string,
     shellOf: (path: string) => ShellCalls | undefined,
   ): GraphCall[] {
-    const sites = this.commands?.calls.sitesOf(manifest, name);
-    return scriptRuns(sites ?? [], {
+    const sites = this.commands?.calls.sitesOf(manifest, name) ?? [];
+    return scriptRuns(sites, {
       shellOf: (path, script) =>
         script === undefined ? shellOf(path) : this.textAt(scriptTextPath(path, script)),
     });
+  }
+
+  /** The patterns of names that may run the script `name` of `manifest`. */
+  patternsOf(manifest: string, name: string): readonly ManifestPattern[] {
+    return this.commands?.calls.patternsOf(manifest, name) ?? [];
+  }
+
+  /** The shell calls of the script `name`, where `text` is the text of it that the graph reads. */
+  scriptCalls(manifest: string, name: string, text: string): ShellCalls | undefined {
+    const path = scriptTextPath(manifest, name);
+    return this.scripts.get(path)?.text === text ? this.textAt(path) : undefined;
   }
 
   /** Who else may run the script `name` of `manifest` (manifest-calls.ts). */

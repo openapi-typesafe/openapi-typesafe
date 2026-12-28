@@ -1,10 +1,11 @@
-import { type Finding, flagFindings, type Locate } from "../argument-findings.js";
+import { type Finding, flagFindings, type Locate, type SiteWords } from "../argument-findings.js";
 import { CallerGraph } from "../call-graph/caller-graph.js";
-import { ALL_WORDS, ALL_WORDS_ASKED } from "../call-graph/caller-slots.js";
+import { ALL_WORDS } from "../call-graph/caller-slots.js";
 import type { CallerReach, ReachedSite } from "../call-graph/caller-summary.js";
 import type { CopyReading } from "../call-graph/parameter-copies.js";
-import { definedAt, owningFunction } from "../call-graph/shell-bodies.js";
+import { definedAt, owningFunction, textFile } from "../call-graph/shell-bodies.js";
 import {
+  appendedSlots,
   readSlots,
   readsSplitParameters,
   readsWholeWordsAsFlags,
@@ -30,6 +31,8 @@ import type { ScriptCallerGraph } from "./shell-effects.js";
  * generator alone, at an exact position and written as it is, its old flags are renamed there
  * with the generator's name; else each site that passes an old flag or words the tool does not
  * see gets a step, and a site with an old flag keeps the generator's name (caller-groups.ts).
+ * The scripts of one manifest are one file: the sites of a script's generator in its other
+ * scripts (`"ci": "npm run gen -- -it"`) are renamed with it by the manifest's own migration.
  */
 
 /** The script whose callers are read: its commands, where they are, and its seen runs. */
@@ -99,7 +102,7 @@ function setSteps(
   const reached = set.keepsCallerWords ? graph.graph.summaryOf(body, [asked]).flags : [];
   const items = [...new Set([...set.passed.items, ...reached])];
   const passed = isFlagPlace ? withItems(set.passed, items) : closedSet(items);
-  return callerArgumentsSteps(set.at, passed, script.locate);
+  return callerArgumentsSteps(set.at, passed, graph.calls.locate);
 }
 
 /** How the sites of a reach pass their flags: split into fields, and whether those are known. */
@@ -144,21 +147,48 @@ function reachSteps(reach: CallerReach, reading: SiteReading): Finding[] {
 const hasBlank = (word: ShellWord): boolean => BLANK_RE.test(word.value);
 
 /**
+ * Whether the generator command alone reads the words its body gets: the only command of its
+ * function that does, or the command a runner appends them to.
+ */
+function isOnlyReader(invocation: Invocation, { calls }: ScriptCallerGraph): boolean {
+  const name = owningFunction(invocation);
+  return name === undefined
+    ? calls.takesRunnerWords(invocation)
+    : calls.isOnlyReader(name, invocation);
+}
+
+/** Whether every old flag of the sites is one the tool can rename where it is written. */
+const isWrittenPlainly = (sites: readonly ReachedSite[], locate: Locate): boolean =>
+  sites.every(({ words }) =>
+    words.every((word) => flagFindings(word, locate).every(({ change }) => change !== undefined)),
+  );
+
+/** The renames at the sites: of this text, and of the other scripts of its manifest. */
+function renameFindings(sites: readonly ReachedSite[], start: number, script: CallerScript) {
+  const { path } = (script.graph ?? localGraph(script)).calls;
+  const own = sites.filter((site) => site.path === path);
+  const others: SiteWords[] = sites.filter((site) => site.path !== path);
+  const renames = own.flatMap(({ words }) =>
+    words.flatMap((word) => flagFindings(word, script.locate)),
+  );
+  return others.length === 0 ? renames : [...renames, { offset: start, callerSites: others }];
+}
+
+/**
  * The renames of the old flags at the sites of a reach, or undefined where one of them is not
- * sure to reach the generator alone, at an exact place, written as it is in the script (above).
+ * sure to reach the generator alone, at an exact place, written as it is in the file (above).
  */
 function siteRenames(
   invocation: Invocation,
   reach: CallerReach,
-  reading: { readonly script: CallerScript; readonly isSplit: boolean },
+  reading: { readonly script: CallerScript; readonly isSplit: boolean; readonly start: number },
 ) {
-  const { script, isSplit } = reading;
-  const name = owningFunction(invocation);
+  const { script, isSplit, start } = reading;
   const own = script.findings?.get(invocation) ?? [];
   const { summary, sites } = reach;
   const graph = script.graph ?? localGraph(script);
+  const file = textFile(graph.calls.path);
   const isSure =
-    name !== undefined &&
     own.some(({ change }) => change?.kind === "command-renamed") &&
     sites.length > 0 &&
     summary.isSure &&
@@ -167,20 +197,16 @@ function siteRenames(
     summary.isEditable &&
     summary.open === undefined &&
     reach.entry === undefined &&
-    sites.every((site) => site.edge === undefined && site.path === graph.calls.path) &&
-    graph.calls.isOnlyReader(name, invocation) &&
+    sites.every((site) => site.edge === undefined && textFile(site.path) === file) &&
+    isOnlyReader(invocation, graph) &&
     readsWholeWordsAsFlags(invocation, graph.calls.words);
   // A split word gives the generator its fields, which a rename of the whole word misses.
   const isWhole =
     !isSplit ||
     (!setsFieldSeparator(script.invocations) && sites.every(({ words }) => !words.some(hasBlank)));
-  if (!isSure || !isWhole) {
-    return undefined;
-  }
-  const findings = sites.flatMap(({ words }) =>
-    words.flatMap((word) => flagFindings(word, script.locate)),
-  );
-  return findings.some((finding) => finding.change === undefined) ? undefined : findings;
+  return isSure && isWhole && isWrittenPlainly(sites, script.locate)
+    ? renameFindings(sites, start, script)
+    : undefined;
 }
 
 /** The site that keeps the generator's name: the first reached one with an old flag. */
@@ -202,8 +228,9 @@ function askedReach(
   const { words } = graph.calls;
   const shift = options.shift ?? 0;
   const read = readSlots(invocation, run.program + 1, { shift, isEditable: false, words });
-  // The value of an alias reads the words of its uses after its own (shell-calls.ts).
-  const own = options.isAppended ? [...read.slots, ALL_WORDS_ASKED] : read.slots;
+  // The value of an alias, or a script a runner runs, reads the words appended after its own.
+  const appended = options.isAppended ? appendedSlots(invocation, run.program + 1) : [];
+  const own = [...read.slots, ...appended];
   // A command not known to run the generator has no flag place (flag-places.ts).
   const slots = run.isKnown ? own : own.map(({ slot }) => ({ slot, isFlagPlace: false }));
   const asked = graph.graph.reachOf(graph.calls.bodyOf(invocation), slots);
@@ -221,7 +248,8 @@ export function graphCallerSteps(
   const { program, isKnown } = run;
   const graph = script.graph ?? localGraph(script);
   const { words } = graph.calls;
-  const isAppended = graph.calls.aliasOf(invocation) !== undefined;
+  const isAppended =
+    graph.calls.aliasOf(invocation) !== undefined || graph.calls.takesRunnerWords(invocation);
   if (!isAppended && !passesParameters(invocation, program + 1, words)) {
     return { findings: [], refusal: undefined };
   }
@@ -232,20 +260,20 @@ export function graphCallerSteps(
   if (set !== undefined) {
     return { findings: set, refusal: undefined };
   }
-  const dynamic = dynamicSteps(invocation, { graph, script, isFlagPlace });
+  const dynamic = dynamicSteps(invocation, graph, isFlagPlace);
   const isSplit = reach.summary.isSplit || read.isSplit || readsSplitParameters(invocation, words);
+  const start = (invocation.words[program] as ShellWord).start;
   const renames =
-    dynamic.length === 0 ? siteRenames(invocation, reach, { script, isSplit }) : undefined;
+    dynamic.length === 0 ? siteRenames(invocation, reach, { script, isSplit, start }) : undefined;
   if (renames !== undefined) {
     return { findings: renames, refusal: undefined };
   }
-  const start = (invocation.words[program] as ShellWord).start;
   const isKnownSplit = !setsFieldSeparator(script.invocations);
-  const { path } = graph.calls;
+  const { path, locate } = graph.calls;
   const steps = reachSteps(reach, { isSplit, isKnownSplit, start, path });
   // The graph asks for callers it cannot see only at a flag place (caller-pass.ts).
   const unseen = openSet<string>(NO_VISIBLE_CALLER);
-  const entry = reach.entry === undefined ? [] : callerArgumentsSteps(start, unseen, script.locate);
+  const entry = reach.entry === undefined ? [] : callerArgumentsSteps(start, unseen, locate);
   return { findings: [...steps, ...entry, ...dynamic], refusal: refusalOf(reach, isSplit) };
 }
 
@@ -253,15 +281,7 @@ export function graphCallerSteps(
  * The steps at the calls through a variable that may run the generator's function. Where its
  * words reach no flag place (flag-places.ts), only the old flags such a call writes count.
  */
-function dynamicSteps(
-  invocation: Invocation,
-  reading: {
-    readonly graph: ScriptCallerGraph;
-    readonly script: CallerScript;
-    readonly isFlagPlace: boolean;
-  },
-) {
-  const { graph, script, isFlagPlace } = reading;
+function dynamicSteps(invocation: Invocation, graph: ScriptCallerGraph, isFlagPlace: boolean) {
   const functionName = owningFunction(invocation);
   if (functionName === undefined) {
     return [];
@@ -269,6 +289,7 @@ function dynamicSteps(
   const calls = graph.calls.unresolvedFrom(functionName, definedAt(invocation));
   return calls.flatMap(({ at, passed }) => {
     const given = passed ?? openSet<string>(DYNAMIC_CALL);
-    return callerArgumentsSteps(at, isFlagPlace ? given : closedSet(given.items), script.locate);
+    const seen = isFlagPlace ? given : closedSet(given.items);
+    return callerArgumentsSteps(at, seen, graph.calls.locate);
   });
 }

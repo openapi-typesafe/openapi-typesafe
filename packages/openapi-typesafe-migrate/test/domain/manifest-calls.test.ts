@@ -26,7 +26,7 @@ const shellOf = (text: string): ShellCalls =>
 /** A site that runs the script `gen` from the command `values` of `path`. */
 function site(path: string, values: readonly string[], passed: readonly string[]): ScriptCallSite {
   const command = { path, line: 1, folder: "", values, isLast: true };
-  return { manifest: "package.json", name: "gen", command, passed, passesOn: false };
+  return { manifest: "package.json", name: "gen", command, passed, passesOn: false, isSure: true };
 }
 
 /** The pieces of the one call of `values` in the shell text `text`. */
@@ -99,7 +99,16 @@ describe("scriptRuns", () => {
       { value: "-it", isOneField: true },
       { value: "$X", isOneField: false },
     ]);
-    expect(call?.edge).toBe("open-words");
+    expect(call?.edge).toBeUndefined();
+  });
+
+  it("scriptRuns a word whose literal start is no flag rules an old flag out", () => {
+    const values = ["npm", "run", "gen", "--", "out/$X"];
+    const [call] = scriptRuns([site(WORKFLOW, values, ["out/$X"])], { shellOf: () => undefined });
+
+    expect(call?.pieces).toEqual([
+      { kind: "written", value: "out/$X", isOneField: false, isFlagRuledOut: true },
+    ]);
   });
 });
 

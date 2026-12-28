@@ -176,6 +176,6 @@ describe("migrateProject and package script callers in round 17", () => {
     });
 
     expect(files["package.json"]).toContain('"b":"npm run a -- -it $X"');
-    expect(steps).toContainEqual({ kind: "caller-arguments", location: "scripts.b" });
+    expect(steps).toContainEqual({ kind: "caller-arguments", location: "package.json:1" });
   });
 });

@@ -1,6 +1,6 @@
 import type { StepFiles } from "../domain/ci-step-files.js";
-import type { CallerSite } from "../domain/shell-policy/script-run-flags.js";
 import type { ProgramFolders } from "../domain/shell-policy/search-path.js";
+import type { ScriptCallerGraph } from "../domain/shell-policy/shell-effects.js";
 import { runFolders } from "../domain/shell-policy/source-paths.js";
 import { definesFunction } from "../domain/shell-policy/sourced-functions.js";
 import {
@@ -14,11 +14,11 @@ import {
   programFolders,
   readEnvrcLoads,
 } from "./direnv-start-paths.js";
+import { makeNameScripts, type PassesMakeNames } from "./make-name-scripts.js";
 import { isPending, isUnknown, type ReadContext, readRound } from "./makefile-read-context.js";
-import { manifestScriptCallers } from "./manifest-script-callers.js";
 import { namingSourcersOf } from "./naming-sourcers.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
-import { isShellScriptPath } from "./project-file-names.js";
+import { baseName, isShellScriptPath, MANIFEST_FILE } from "./project-file-names.js";
 
 /** The folder a CI command runs in: the project's root. */
 const PROJECT_ROOT = "";
@@ -69,15 +69,14 @@ export interface ProjectSourcedScripts {
   readonly namingSourcers?: ReadonlySet<string>;
   /** The project files a CI step may run (ci-step-files.ts); none without. */
   readonly stepFiles?: StepFiles;
-  /**
-   * The places of other files that run a script of the manifest at a path, with the words they
-   * pass (package-script-sites.ts); none without.
-   */
-  readonly scriptCallers?: (manifest: string, name: string) => readonly CallerSite[];
-  /** The scripts of other manifests that run it (manifest-script-callers.ts); none without. */
-  readonly scriptRefusers?: (manifest: string, name: string) => readonly CallerSite[];
+  /** The call graph a script of a manifest is read in (project-caller-graph.ts). */
+  readonly scriptGraphOf?: (
+    manifest: string,
+    name: string,
+    text: string,
+  ) => ScriptCallerGraph | undefined;
   /** Whether callers pass a script words that set names of its make call; none without. */
-  readonly passesMakeNames?: (manifest: string, name: string) => boolean;
+  readonly passesMakeNames?: PassesMakeNames;
 }
 
 /** No sourced file read: each source stays code the tool does not read. */
@@ -195,12 +194,13 @@ export async function planSourcedScripts(
   const isExpanded = sourcerExpansions({ scripts: levels.sourcers, ciFiles }, context.texts);
   const zeroOf = zeroFolders(zeroSources(levels, ciFiles));
   const { startPathIn, startPathOf } = await envrcPaths(context, programs);
-  const callerGraphOf = await projectCallerGraphs(scripts, runCallerFiles(context, commandIndex));
-  const scriptCalls = await manifestScriptCallers(paths, context, commandIndex);
+  const callerGraphs = await projectCallerGraphs(scripts, runCallerFiles(context, commandIndex));
+  const manifests = paths.filter((path) => baseName(path) === MANIFEST_FILE);
+  const passesMakeNames = await makeNameScripts(manifests, context.texts, commandIndex);
   const plainSite = (path: string) => ({
     ...{ scripts: shared, folders: runFolders(path), zeroFolders: zeroOf(path), programs },
     isUsedBySourcers: (name: string) => isExpanded(path, name),
-    callerGraph: callerGraphOf(path),
+    callerGraph: callerGraphs.ofFile(path),
     ...startPathOf(path),
   });
   const withCi = new Set([...sourcedFiles, ...ciFiles.keys()]);
@@ -214,7 +214,8 @@ export async function planSourcedScripts(
     programs,
     userPrograms: { ...programs, startPathIn },
     readScript: (path) => (isShellScriptPath(path) ? readOf(path, context) : undefined),
-    ...scriptCalls,
+    scriptGraphOf: callerGraphs.ofScript,
+    passesMakeNames,
   };
 }
 

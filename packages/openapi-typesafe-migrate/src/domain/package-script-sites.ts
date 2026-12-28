@@ -1,9 +1,8 @@
 import { folderFrom, managerFolder } from "./github-env-scripts.js";
-import { appendAll } from "./list-append.js";
-import { type CallableScripts, scriptCalls } from "./package-script-calls.js";
+import { appendAll, pushTo } from "./list-append.js";
+import { type CallableScripts, type ScriptCall, scriptCalls } from "./package-script-calls.js";
 import { APPENDED_PROBE, type ProjectCommand } from "./project-commands.js";
-import { passedFlags } from "./shell-policy/caller-arguments.js";
-import type { CallerSite } from "./shell-policy/script-run-flags.js";
+import { isExpandedName, NamePatterns, namePattern, patternText } from "./script-names.js";
 
 /**
  * The commands of the project that run a package.json script (ADR-048, eighteenth review): the
@@ -13,8 +12,8 @@ import type { CallerSite } from "./shell-policy/script-run-flags.js";
  * A call runs the script of the nearest manifest at or above its folder (its file's, or the one
  * `-C`, `--prefix` or `--dir` names), or of any package that has it for a call across the
  * workspace (`--filter`, `-r`) or from a folder the tool does not know (after a `cd`). A script
- * whose last command runs another passes the words of its own callers on to that one, so the
- * callers of a script are read through such scripts, each once.
+ * whose last command runs another passes the words of its own callers on to that one, which the
+ * call graph follows (call-graph/manifest-calls.ts).
  */
 
 /** The script names of each manifest of the project, by the manifest's path. */
@@ -28,17 +27,20 @@ export interface ScriptCallSite {
   readonly passed: readonly string[];
   /** Whether the words appended to its script's text reach this call: its callers are ours. */
   readonly passesOn: boolean;
-}
-
-/** A place that runs a script, in its file. */
-export interface ScriptCaller {
-  readonly path: string;
-  readonly site: CallerSite;
+  /**
+   * Whether the command is proven to run this script alone: one name, in the folder of its
+   * manifest, with no option or setting the tool does not know (manager-invocations.ts).
+   */
+  readonly isSure: boolean;
 }
 
 const MANIFEST_FILE = "package.json";
 const PATH_SEPARATOR = "/";
 const KEY_SEPARATOR = "\u0000";
+/** The manifest of a call of any script that may run in any folder of the project. */
+export const ANY_MANIFEST = "";
+/** The place of a manager call that runs in the folder it starts in. */
+const HERE = "here";
 
 /** The folder of a project path, `""` for the root. */
 const folderOf = (path: string): string =>
@@ -106,14 +108,20 @@ function namedWorkspaces(
 
 /**
  * The scripts a script's last command passes the words appended to it on to: npm only after
- * `--`, and pnpm, yarn and bun all after the name (ADR-048, twentieth review).
+ * `--`, and pnpm, yarn and bun all after the name (ADR-048, twentieth review); a task runner
+ * where a placeholder of the task takes them (`run-s "gen -- {@} -o x.ts" --`).
  */
 function passingNames(values: readonly string[], scripts: CallableScripts): ReadonlySet<string> {
-  const calls = scriptCalls([...values, APPENDED_PROBE], scripts);
-  return new Set(
-    calls.filter(({ passed }) => passed.at(-1) === APPENDED_PROBE).map(({ name }) => name),
-  );
+  const wordsOf = ({ name, passed }: ScriptCall) => [name, ...passed].join(KEY_SEPARATOR);
+  const own = new Set(scriptCalls(values, scripts).map(wordsOf));
+  const probed = scriptCalls([...values, APPENDED_PROBE], scripts);
+  return new Set(probed.filter((call) => !own.has(wordsOf(call))).map(({ name }) => name));
 }
+
+/** The names of scripts, and each expanded name: a call of it may run any of them. */
+const withExpanded = (names: ReadonlySet<string>) => ({
+  has: (name: string) => names.has(name) || isExpandedName(name),
+});
 
 /** The scripts one command runs, with the words it passes. */
 function callSitesOf(
@@ -125,70 +133,70 @@ function callSitesOf(
     command.folder === undefined ? undefined : managerFolder(command.values, command.folder);
   const own = folder === undefined ? undefined : nearestManifest(folder, manifests);
   const scripts: CallableScripts = {
-    own: own === undefined ? workspace : (manifests.get(own) ?? workspace),
-    workspace,
+    own: withExpanded(own === undefined ? workspace : (manifests.get(own) ?? workspace)),
+    workspace: withExpanded(workspace),
   };
   const isPassing = command.isLast && command.takesAppended === true;
   const passing = isPassing ? passingNames(command.values, scripts) : NONE;
-  return scriptCalls(command.values, scripts).flatMap(({ name, passed, isWorkspace, folders }) => {
+  const calls = scriptCalls(command.values, scripts);
+  return calls.flatMap(({ name, passed, isWorkspace, folders, place }) => {
+    const passesOn = passing.has(name);
+    if (isExpandedName(name)) {
+      const manifest = isWorkspace ? ANY_MANIFEST : (own ?? ANY_MANIFEST);
+      const pattern = patternText(namePattern(name));
+      return [{ manifest, name: pattern, command, passed, passesOn, isSure: false }];
+    }
     const named =
       folder === undefined ? undefined : namedWorkspaces(name, folders, folder, manifests);
     const targets =
       isWorkspace || own === undefined ? (named ?? manifestsWith(name, manifests)) : [own];
-    const passesOn = passing.has(name);
-    return targets.map((manifest) => ({ manifest, name, command, passed, passesOn }));
+    const isHere = (place?.kind ?? HERE) === HERE;
+    const isSure = isHere && !isWorkspace && own !== undefined && calls.length === 1;
+    return targets.map((manifest) => ({ manifest, name, command, passed, passesOn, isSure }));
   });
 }
 
 const keyOf = (manifest: string, name: string): string => `${manifest}${KEY_SEPARATOR}${name}`;
 
+/** A pattern of script names that a call runs in a manifest (`types:*`; script-names.ts). */
+export interface ManifestPattern {
+  readonly manifest: string;
+  readonly pattern: string;
+}
+
 /** The calls of the project's package.json scripts, by the script they run. */
 export class ScriptCallIndex {
+  /** The calls that name their script. */
   readonly sites: readonly ScriptCallSite[];
+  /** The calls whose script name is an expansion or a pattern. */
+  readonly patternSites: readonly ScriptCallSite[];
   readonly #byScript = new Map<string, ScriptCallSite[]>();
+  readonly #patterns = new Map<string, NamePatterns>();
 
   constructor(commands: readonly ProjectCommand[], manifests: ManifestScriptNames) {
     const workspace = new Set([...manifests.values()].flatMap((names) => [...names]));
-    this.sites = commands.flatMap((command) => callSitesOf(command, manifests, workspace));
-    for (const site of this.sites) {
-      const key = keyOf(site.manifest, site.name);
-      const known = this.#byScript.get(key);
-      if (known === undefined) {
-        this.#byScript.set(key, [site]);
-      } else {
-        known.push(site);
-      }
+    const found = commands.flatMap((command) => callSitesOf(command, manifests, workspace));
+    this.sites = found.filter(({ name }) => !isExpandedName(name));
+    this.patternSites = found.filter(({ name }) => isExpandedName(name));
+    for (const site of found) {
+      pushTo(this.#byScript, keyOf(site.manifest, site.name), site);
+    }
+    for (const { manifest, name } of this.patternSites) {
+      const patterns = this.#patterns.get(manifest) ?? new NamePatterns();
+      patterns.add(namePattern(name));
+      this.#patterns.set(manifest, patterns);
     }
   }
 
-  /** The calls that run a script directly. */
+  /** The calls that run a script, or a pattern of scripts, by the name they write. */
   sitesOf(manifest: string, name: string): readonly ScriptCallSite[] {
     return this.#byScript.get(keyOf(manifest, name)) ?? [];
   }
 
-  /** The calls that run a script, also through the scripts whose last command runs it. */
-  callers(manifest: string, name: string): ScriptCallSite[] {
-    const found: ScriptCallSite[] = [];
-    const visited = new Set([keyOf(manifest, name)]);
-    const stack = [keyOf(manifest, name)];
-    for (let key = stack.pop(); key !== undefined; key = stack.pop()) {
-      for (const site of this.#byScript.get(key) ?? []) {
-        found.push(site);
-        const { script, path } = site.command;
-        const next = script === undefined || !site.passesOn ? undefined : keyOf(path, script);
-        if (next !== undefined && !visited.has(next)) {
-          visited.add(next);
-          stack.push(next);
-        }
-      }
-    }
-    return found;
+  /** The patterns of script names that may run the script `name` of a manifest. */
+  patternsOf(manifest: string, name: string): ManifestPattern[] {
+    return [manifest, ANY_MANIFEST].flatMap((at) =>
+      (this.#patterns.get(at)?.matching(name) ?? []).map((pattern) => ({ manifest: at, pattern })),
+    );
   }
-}
-
-/** A call as a caller site: its file and line, and the old flags of the words it passes. */
-export function scriptCaller({ command, passed }: ScriptCallSite): ScriptCaller {
-  const location = `${command.path}:${command.line}`;
-  const site = { location, passed: passedFlags(passed), isForwarding: false };
-  return { path: command.path, site };
 }

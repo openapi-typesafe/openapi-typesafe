@@ -57,6 +57,31 @@ const manifestCycle = (size: number) =>
     "gen.sh": `npx openapi-typescript a.yaml ${FORWARD}\n`,
   });
 
+/** A chain of `size` package.json scripts that pass an old flag on to the generator of the last. */
+const generatorChain = (size: number) =>
+  stepsOf({
+    "package.json": scriptManifest({
+      ...Object.fromEntries(
+        Array.from({ length: size }, (_, index) => [`s${index}`, `pnpm s${index + 1}`]),
+      ),
+      [`s${size}`]: "openapi-typescript a.yaml",
+      ci: "pnpm s0 -it",
+    }),
+  });
+
+/** `size` generator scripts and `size` scripts that each pass every one of them an old flag. */
+const generatorsThroughHub = (size: number) =>
+  stepsOf({
+    "package.json": scriptManifest({
+      ...Object.fromEntries(
+        Array.from({ length: size }, (_, index) => [`g:${index}`, "openapi-typescript a.yaml"]),
+      ),
+      ...Object.fromEntries(
+        Array.from({ length: size }, (_, index) => [`c${index}`, 'run-s "g:* -- -it"']),
+      ),
+    }),
+  });
+
 /** A chain of `size` functions in the generator's own file, called from a sourcing script. */
 const sameFileFunctionChain = (size: number) =>
   stepsOf({
@@ -141,6 +166,11 @@ export const CALL_GRAPH_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a chain of scripts that pass their words on": { base: 125, run: scriptChain },
   "a chain of package.json scripts that pass their words on": { base: 125, run: manifestChain },
   "a cycle of package.json scripts that run a script": { base: 125, run: manifestCycle },
+  "a chain of package.json scripts that pass words to a generator": {
+    base: 125,
+    run: generatorChain,
+  },
+  "scripts that run every generator script of a pattern": { base: 50, run: generatorsThroughHub },
   "a chain of functions in the generator's own file": { base: 125, run: sameFileFunctionChain },
   "a cycle of functions that pass their words on": { base: 125, run: functionCycle },
   "a cycle of functions that drop a word each turn": { base: 125, run: offsetCycle },
