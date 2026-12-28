@@ -12,7 +12,7 @@ import {
   parameterFrame,
   sureShiftAt,
 } from "../shell-policy/positional-sets.js";
-import { eventContext } from "../shell-policy/variable-events.js";
+import { eventContext, loopEvents } from "../shell-policy/variable-events.js";
 import { variableReach } from "../shell-policy/variable-reach.js";
 import type { Slot } from "./caller-slots.js";
 import { mayHoldUnseenFlag, valueMayBeFlag } from "./flag-places.js";
@@ -119,8 +119,13 @@ export class ParameterCopies {
     for (const invocation of read.invocations) {
       this.index(invocation);
     }
-    for (const loop of this.loops) {
-      this.write(loop.name);
+    // A loop of a name reference writes its targets, any name where one is not known.
+    for (const event of this.loops.flatMap((loop) => loopEvents(loop, this.context.attributes))) {
+      if (event.kind === "end") {
+        this.write(event.name);
+      } else {
+        this.isAnyWritten = true;
+      }
     }
     // A `trap` action may write between the loop's start and a use (deferred-writes.ts).
     for (const { names } of deferredWrites(read.invocations, this.context.replacements)) {
@@ -175,7 +180,10 @@ export class ParameterCopies {
         const words = loop.items?.words ?? [];
         const text = loop.items?.text ?? "";
         // `for x` with no list runs over the parameters.
-        if (words.length === 0 || words.some(({ parts }) => readsCopy(text, parts, this.copied))) {
+        const isCopy =
+          words.length === 0 || words.some(({ parts }) => readsCopy(text, parts, this.copied));
+        // A line of input (`REPLY` of `select`) is no word of the list.
+        if (isCopy && loop.isInput !== true) {
           this.copied.add(loop.name);
         }
       }
@@ -291,7 +299,7 @@ export class ParameterCopies {
     const shift = sureShiftAt({ scope: loop.scope, at: loop.offset }, this.invocations);
     const isOnlyWrite = !this.isAnyWritten && this.writes.get(use.name) === 1;
     const isOwn = isSameOwner(loop.scope, frame) && isOnlyWrite;
-    if (list === undefined || rest.length > 0 || shift === undefined || !isOwn) {
+    if (list === undefined || rest.length > 0 || shift === undefined || !isOwn || loop.isInput) {
       return OPEN_WORD;
     }
     const isQuotedItem = item === undefined || onlyPart(item.parts)?.isQuoted === true;

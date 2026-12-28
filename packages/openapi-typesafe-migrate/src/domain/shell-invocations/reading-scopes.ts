@@ -271,16 +271,26 @@ export function nestedScope(
   return { scope, isGuarded: false };
 }
 
-/** Adds the name a `for` or `select` loop sets, from words only the run knows. */
+/** The line of input `select` sets on each round, beside its own name. */
+const SELECT_REPLY = "REPLY";
+
+/**
+ * Adds the name a `for` or `select` loop sets, from words only the run knows, and REPLY, which
+ * `select` sets to the line it reads.
+ */
 export function addLoopVariable(found: Found, reading: Reading, command: CompoundCommand): void {
   if (command.kind !== "for") {
     return;
   }
   const name = reading.script.text.slice(command.name.span.start, command.name.span.end);
+  const { start } = placeOf(reading.script, command.name.span);
+  const { end } = placeOf(reading.script, command.span);
+  const scope = scopeOf(found, reading);
   if (NAME_RE.test(name)) {
-    const { start } = placeOf(reading.script, command.name.span);
-    const { end } = placeOf(reading.script, command.span);
     const items = { text: reading.script.text, words: command.items };
-    found.loopVariables.push({ name, offset: start, scope: scopeOf(found, reading), end, items });
+    found.loopVariables.push({ name, offset: start, scope, end, items });
+  }
+  if (command.keyword === "select") {
+    found.loopVariables.push({ name: SELECT_REPLY, offset: start, scope, end, isInput: true });
   }
 }

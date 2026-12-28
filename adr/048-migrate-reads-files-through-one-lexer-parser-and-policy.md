@@ -3318,6 +3318,51 @@ steps than the fifth review, but for two steps of the source-and-`shift` limit a
 sets of the write style give mixed runs with no step: main 44, this commit 0. The 8,000-file
 and 150,000-line projects run.
 
+*Seventh review of stage 1: every builtin of bash 5, attributes, one summary of calls.*
+
+- The oracle had a hole. The random runner put stubs first in PATH but no `bash`, so a nested
+  `bash gen.sh` ran `/bin/bash` 3.2: name references, `${ …; }` and other bash 5 forms were
+  judged by the wrong shell, and the sixth review's random numbers missed them. The runner
+  now links `bash` among its stubs. In the package's tests, `makeArguments` (`gnu-make.ts`)
+  and the caller-arguments runs had the same hole; both now link `bash` and `sh` to `BASH5`
+  (`linkShells`). The other oracles already put their own `bash` in a PATH of their own.
+- A delta review read the builtins of bash 5 one by one and found writes the one reading
+  missed. The code cause was one: `commandWrites` read a list of builtins it knew, and every
+  other builtin counted as writing nothing. Now `builtin-writes.ts` has one entry for each
+  builtin of `compgen -b` of bash 5.3, `nothing` stated on purpose where it writes none; a unit
+  test asks the oracle bash for its builtins and fails on one with no entry. The entries this
+  review adds: `mapfile -C` and `readarray -C` run their callback (a maybe call of that
+  function, else any name); `compgen -V` sets its array and `-F`, `-C` run code; `fc` runs
+  history again (but `fc -l`); `jobs -x` runs its command; `cd`, `pushd`, `popd` and `dirs`
+  set `PWD`, `OLDPWD`, `DIRSTACK`. A quoted operand `declare "v+=x"` (also `export`, `local`,
+  `readonly`) was read as the name `v+`; it is now `v`.
+- Attributes change what a later write gives, and no reader knew them. `variable-attributes.ts`
+  reads `declare`, `local` and `typeset` with `-n`, `-l`, `-u`, `-c` and `-i` over the whole
+  text, and `attributed-writes.ts` applies them to every command's writes: a write through a
+  name reference writes its target where the declaration gives a literal one, any name where
+  the run computes it (`local -n r=$1`) or a later set names it; a set of a cased name gives
+  no value the tool reads (`typeset -l v; v="$1"` with `-IT`); a set of an integer name is
+  arithmetic, any name unless its value is a plain number. The old rule that only ended the
+  sets of a reference (`referenceSetEnds`) is gone; the program reader of variables asks the
+  same attributes.
+- `select` writes REPLY, the line it reads, beside its name: the loop gives both, and a copy
+  in REPLY is open. `${ …; }` and `${| …; }` run their commands in the current shell; the tool
+  does not read them there, so a word with one may write any name.
+- Memory: N functions and N calls through a variable gave N lists of N calls, and N = 4000
+  ended in a V8 abort with no report. A call that may run any function is now one event, and
+  one summary of what all bodies do, read once, stands for it as a sourced file's effect does:
+  a use reads only its own name of it, and the calls of any function share one list of
+  offsets. 4000 and 8000 functions take 2 s and 4 s in the same memory. Two growth cases guard
+  the shape, at the top of the script and inside the bodies.
+- The class guard: 23 acceptance cases and 3 controls (`builtin-write-cases.ts`), unit cases
+  of each module, the table test, and the write style of the random generator with each new
+  form.
+
+*Seventh review: gate.* 696 real repositories against the sixth review's commit: no
+difference at all. The random check with the fixed oracle: the thirteen earlier sets and four
+new ones give no mixed run without a step (main 79); the two new sets of the write style with
+the forms of this review give main 19 of them, this commit 0.
+
 ### Build or reuse
 
 Both parsers are written in the package (about 1,200 to 1,600 lines for the shell, about 1,500

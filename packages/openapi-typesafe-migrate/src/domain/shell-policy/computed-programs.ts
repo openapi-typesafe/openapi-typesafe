@@ -1,6 +1,7 @@
 import { appendAll } from "../list-append.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { type BuiltinReplacements, isInFunction } from "./builtin-replacements.js";
+import { isWritingBuiltin } from "./builtin-writes.js";
 import { commandWrites, type ProgramKind, type WriteContext } from "./command-writes.js";
 
 /**
@@ -27,12 +28,6 @@ interface NameValues {
 const ONE_EXPANSION_RE = /^("?)\$(?:([A-Za-z_]\w*)|\{([A-Za-z_]\w*)\})\1$/;
 const COMPUTED_RE = /[$`]/;
 const SPACE_RE = /\s+/;
-/** The builtins that may write a variable, run by a value's first word. */
-const WRITING_BUILTINS: ReadonlySet<string> = new Set([
-  ...["export", "readonly", "local", "declare", "typeset", "read", "mapfile", "readarray"],
-  ...["getopts", "printf", "let", "unset", "eval", "source", ".", "trap", "alias", "enable"],
-  ...["set", "shift", "wait", "builtin", "command"],
-]);
 
 /** The values of each name by the text's writes, or undefined where a write may be any name. */
 function nameValues(invocations: readonly Invocation[], context: WriteContext) {
@@ -73,13 +68,13 @@ export function programKinds(
   const { replacements } = context;
   const values = nameValues(invocations, { ...context, programKind: () => EXTERNAL });
   const isExternal = (word: string, from: BuiltinReplacements): boolean =>
-    !from.mayRunOther(word) && !WRITING_BUILTINS.has(word);
+    !from.mayRunOther(word) && !isWritingBuiltin(word);
   return (invocation, program) => {
     const { words } = invocation;
     const match = ONE_EXPANSION_RE.exec(words[program]?.raw ?? "");
     const named = values?.get(match?.[2] ?? match?.[3] ?? "");
     const firstWords = [...(named?.firstWords ?? [])];
-    if (firstWords.some((word) => WRITING_BUILTINS.has(word))) {
+    if (firstWords.some((word) => isWritingBuiltin(word))) {
       return BUILTIN;
     }
     const start = words[0]?.start ?? 0;

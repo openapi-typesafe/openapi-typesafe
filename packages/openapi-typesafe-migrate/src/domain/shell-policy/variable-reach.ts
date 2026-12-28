@@ -14,9 +14,9 @@ import {
   type ResolvedEvent,
   resolvedEvents,
 } from "./function-effects.js";
-import { referenceNames } from "./open-names.js";
 import {
   CallsReach,
+  callOffsets,
   type FunctionScope,
   inFunction,
   joined,
@@ -42,8 +42,7 @@ import {
   changesOuterShell,
   commandEvents,
   eventContext,
-  loopEvent,
-  referenceSetEnds,
+  loopEvents,
   type SourcedEffect,
   type SourceReading,
 } from "./variable-events.js";
@@ -97,14 +96,11 @@ function scriptEvents(
 ): ScriptEvents {
   const definitions = functionDefinitions(invocations.map(({ scope }) => scope));
   const context = eventContext(invocations, sourced);
-  const references = referenceNames(invocations);
   // The earlier texts' events come first: they sort before any command at the same offset.
   const raw = [
     ...(sourced?.startEvents ?? []),
-    ...invocations.flatMap((invocation) =>
-      referenceSetEnds(commandEvents(invocation, context), references),
-    ),
-    ...loopVariables.map(loopEvent),
+    ...invocations.flatMap((invocation) => commandEvents(invocation, context)),
+    ...loopVariables.flatMap((loop) => loopEvents(loop, context.writes.attributes)),
   ].sort((left, right) => left.at - right.at);
   const calls = raw.flatMap((event) => (event.kind === "call" ? [event] : []));
   const deferred = deferredWrites(invocations, context.replacements);
@@ -241,17 +237,6 @@ class VariableReach {
     const own = valuesBetween(timeline, SCRIPT_START, until);
     return done(own === undefined ? undefined : [...OUTSIDE, ...own]);
   }
-}
-
-/** The offsets of the calls of each function of the text. */
-function callOffsets(calls: readonly CallEvent[]): Map<string, number[]> {
-  const offsets = new Map<string, number[]>();
-  for (const { callee, at } of calls) {
-    const named = offsets.get(callee) ?? [];
-    named.push(at);
-    offsets.set(callee, named);
-  }
-  return offsets;
 }
 
 /** A reach where the writes that run at any time (deferred-writes.ts) leave a name unknown. */

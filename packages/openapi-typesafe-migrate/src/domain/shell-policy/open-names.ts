@@ -42,24 +42,3 @@ export function isReferenceDeclaration(words: readonly ShellWord[]): boolean {
     words.slice(program + 1).some((word) => REFERENCE_OPTION_RE.test(word.value))
   );
 }
-
-const OPTION_PREFIX = "-";
-const ASSIGN = "=";
-
-/**
- * The names a script declares as name references, with a value or not (`declare -n r`, then
- * `r=c`): every set of such a name names the variable it reads (ADR-048, twenty-first review).
- */
-export function referenceNames(invocations: readonly Invocation[]): ReadonlySet<string> {
-  const names = new Set<string>();
-  for (const { words } of invocations) {
-    if (isReferenceDeclaration(words)) {
-      const program = words.findIndex((word) => !ASSIGNMENT_RE.test(word.value));
-      const declared = words.slice(program + 1).filter((w) => !w.value.startsWith(OPTION_PREFIX));
-      for (const word of declared) {
-        names.add(word.value.split(ASSIGN)[0] ?? "");
-      }
-    }
-  }
-  return names;
-}

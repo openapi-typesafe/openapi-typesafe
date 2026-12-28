@@ -12,6 +12,7 @@ import { commandWrites, type KnownWrites, type WriteContext } from "./command-wr
 import { programKinds } from "./computed-programs.js";
 import type { EffectNames } from "./prior-names.js";
 import { isSourceCommand } from "./source-paths.js";
+import { type VariableAttributes, variableAttributes } from "./variable-attributes.js";
 
 /**
  * What each command of a script says of its variables (variable-reach.ts), at its offset in the
@@ -47,9 +48,13 @@ export interface SourceEvent {
   readonly scope: CommandScope;
 }
 
+/** The callee of a call that may run any function of the text (`$f`). */
+export const ANY_FUNCTION: unique symbol = Symbol("any function of the text");
+
 export interface CallEvent {
   readonly kind: "call";
-  readonly callee: string;
+  /** The function called, or any function of the text, each maybe. */
+  readonly callee: string | typeof ANY_FUNCTION;
   readonly at: number;
   readonly scope: CommandScope;
   readonly isSure: boolean;
@@ -129,7 +134,8 @@ export function eventContext(
   const isRead = (invocation: Invocation): boolean => sourced(invocation) !== undefined;
   const has = (name: string): boolean => functions.has(name);
   const replacements = builtinReplacements(invocations, { has, isRead });
-  const base: WriteContext = { replacements, isReadSource: isRead };
+  const attributes = variableAttributes(invocations);
+  const base: WriteContext = { replacements, isReadSource: isRead, attributes };
   const writes = { ...base, programKind: programKinds(invocations, base) };
   return { replacements, sourced, writes };
 }
@@ -187,8 +193,11 @@ export function commandEvents(invocation: Invocation, context: EventContext): Va
     writes.ends.map((name) => ({ kind: "end", name, at, scope }) as const),
   );
   const callee = calledFunction(invocation, replacements);
-  // A program the run names may call any function of the text, each maybe (command-writes.ts).
-  for (const named of writes.calls) {
+  // A callback (`mapfile -C put`) is a maybe call; a program the run names may call any
+  // function of the text, which one event stands for (command-writes.ts).
+  const any: CallEvent["callee"][] = writes.isAnyFunctionCalled ? [ANY_FUNCTION] : [];
+  const maybe = [...writes.calls, ...any];
+  for (const named of maybe) {
     events.push({ kind: "call", callee: named, at, scope, isSure: false });
   }
   if (callee !== undefined && replacements.functions.has(callee)) {
@@ -200,20 +209,6 @@ export function commandEvents(invocation: Invocation, context: EventContext): Va
   appendAll(events, setEvents(invocation, writes));
   return events;
 }
-
-/**
- * A command's events with each set of a name reference read as an end (ADR-048, twenty-first
- * review): `declare -n r` then `r=c` makes `$r` read `c`, which the tool does not follow.
- */
-export const referenceSetEnds = (
-  events: readonly VariableEvent[],
-  references: ReadonlySet<string>,
-): VariableEvent[] =>
-  events.map((event) =>
-    event.kind === "set" && references.has(event.name)
-      ? { kind: "end", name: event.name, at: event.at, scope: event.scope }
-      : event,
-  );
 
 /**
  * Whether an event changes the shell of its function or script: not one in a subshell or a
@@ -231,10 +226,16 @@ export function changesOuterShell(scope: CommandScope): boolean {
   return true;
 }
 
-/** The end that a loop's name gets where the loop is written. */
-export const loopEvent = ({ name, offset, scope }: LoopVariable): EndEvent => ({
-  kind: "end",
-  name,
-  at: offset,
-  scope,
-});
+/**
+ * The ends that a loop's name gets where the loop is written: of the name, and of the targets a
+ * name reference writes; any name where a reference's target is not known.
+ */
+export function loopEvents(loop: LoopVariable, attributes: VariableAttributes): VariableEvent[] {
+  const { name, offset: at, scope } = loop;
+  const of = attributes.of(name);
+  if (of?.isReference === true && of.targets === undefined) {
+    return [{ kind: "source", at, scope }];
+  }
+  const targets = of?.isReference === true ? [...(of.targets ?? [])] : [];
+  return [name, ...targets].map((one): EndEvent => ({ kind: "end", name: one, at, scope }));
+}

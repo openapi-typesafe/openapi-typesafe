@@ -6,7 +6,8 @@ import { appendAll } from "../list-append.js";
  * `${a[1]:=x}`), and an assignment in arithmetic: `$(( n = 1 ))`, `(( n++ ))`, a subscript
  * (`${a[i=2]}`), `let n=1`. An element counts as its array. The scan reads the raw text but
  * for its single-quoted parts, so it may find more than the shell writes, never less. A name
- * the run computes (`(( $n = 1 ))`) is unknown: undefined.
+ * the run computes (`(( $n = 1 ))`) is unknown: undefined; so is a word with a substitution
+ * that runs in the current shell (`${ cmd; }`, seventh review).
  */
 
 /** `${NAME` or `${NAME[…]`, then `=` or `:=`. */
@@ -30,6 +31,11 @@ const SUBSCRIPT_CLOSE = "]";
 const BACKSLASH = "\\";
 const SINGLE_QUOTE = "'";
 const DOUBLE_QUOTE = '"';
+/**
+ * A substitution that runs its commands in the current shell (bash 5.3): `${ cmd; }` and
+ * `${| cmd; }`. The tool does not read its commands, so it may write any name.
+ */
+const CURRENT_SHELL_SUBSTITUTION_RE = /\$\{(?:[\s|]|$)/;
 /** An expansion or a command substitution. */
 const EXPANDING_RE = /[$`]/;
 
@@ -104,6 +110,9 @@ export const isExpandedWord = (raw: string): boolean => EXPANDING_RE.test(expand
 /** The names a raw word writes as it expands (above), or undefined where one is computed. */
 export function wordWrites(raw: string): string[] | undefined {
   const expanded = expandedText(raw);
+  if (CURRENT_SHELL_SUBSTITUTION_RE.test(expanded)) {
+    return undefined;
+  }
   const names = [...expanded.matchAll(ASSIGNING_EXPANSION_RE)].map((match) => match[1] as string);
   for (const text of arithmeticTexts(expanded)) {
     const assigned = arithmeticWrites(text);

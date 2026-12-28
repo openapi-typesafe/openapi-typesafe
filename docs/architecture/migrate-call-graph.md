@@ -283,10 +283,19 @@ no reader keeps its own list of writing commands. An element write counts as its
 
 - The words write as they expand: `${v:=x}`, `${v=x}`, `${a[1]:=x}` and an assignment in
   arithmetic, in any word of any command (`word-writes.ts`). Single-quoted parts are skipped.
-- Every builtin that writes is listed with how: the declaration builtins (also an operand the
-  shell unquotes into an assignment, `declare 'v=-it'`), `read`, `mapfile`, `getopts`,
-  `printf -v`, `wait -p`, `let`, `unset`. A quoted name is read as the shell unquotes it; a
-  computed one (`read "$n"`, `declare "$n=x"`) is `unknown`.
+- Every builtin of bash 5 has one entry that says what it writes (`builtin-writes.ts`), and
+  `nothing` is stated on purpose; a test asks the oracle bash (`compgen -b`) and fails on a
+  builtin with no entry. The declaration builtins (also an operand the shell unquotes into an
+  assignment, `declare 'v=-it'`, `declare "v+=x"`), `read`, `mapfile` (and the function or
+  code of its `-C` callback), `getopts`, `printf -v`, `wait -p`, `compgen -V`, `let`, `unset`,
+  `cd` and the folder stack write; `fc`, `jobs -x` and `compgen -F`/`-C` run code. A quoted
+  name is read as the shell unquotes it; a computed one (`read "$n"`, `declare "$n=x"`) is
+  `unknown`.
+- The attributes a text gives its names (`variable-attributes.ts`) change every write of them
+  (`attributed-writes.ts`): a write through a name reference writes its literal target, or any
+  name where the run computes the target; a set of a cased name (`-l`, `-u`, `-c`) gives no
+  value the tool reads; a set of an integer name (`-i`) that is no plain number may write any
+  name. `select` writes REPLY too, and `${ …; }`, `${| …; }` may write any name.
 - A source the tool does not read and an eval of text the run gives are `unknown`.
 - A command whose name a function, an alias or `enable -n` takes over runs that, not the
   builtin (`builtin-replacements.ts`): a function call writes what its body writes, anything
@@ -298,8 +307,9 @@ no reader keeps its own list of writing commands. An element write counts as its
   external programs where every value of its name is a literal whose first word is no
   function and no writing builtin, set on every path before it (`computed-programs.ts`). A
   value that starts with a writing builtin (`f=read`) is `unknown`; any other may name each
-  function of the text, so it is a maybe call of each, which writes what that body writes;
-  after a source or unshown code it is `unknown`.
+  function of the text, so it is a maybe call of any of them: one event, which one summary of
+  all bodies (`function-effects.ts`) answers as a sourced file's effect, so N such calls beside
+  N functions cost N + M, not N × M; after a source or unshown code it is `unknown`.
 - A `trap` action on any signal but the end of the shell runs between any two later commands
   (`deferred-writes.ts`): the names its commands write, or any name for an action the run
   gives or one that may run a function of the project, are open at every use after the trap.

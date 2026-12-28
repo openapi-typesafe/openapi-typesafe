@@ -1,10 +1,12 @@
 import { placedAssignments } from "../appended-assignments.js";
 import { commandRoles } from "../command-roles.js";
+import { appendAll } from "../list-append.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import type { LeftName } from "./prior-names.js";
 import { changesFolder } from "./source-paths.js";
 import {
+  ANY_FUNCTION,
   changesOuterShell,
   commandEvents,
   type EventContext,
@@ -95,6 +97,15 @@ type BodyStep =
   | { readonly kind: "sourced"; readonly names: FunctionNames }
   | { readonly kind: "own"; readonly callee: string }
   | { readonly kind: "event"; readonly event: VariableEvent };
+
+/** The steps of one event of a body: a call of any function is a call of each of the file's. */
+function eventSteps(event: VariableEvent, functions: ReadonlySet<string>): BodyStep[] {
+  if (event.kind !== "call") {
+    return [{ kind: "event", event }];
+  }
+  const callees = event.callee === ANY_FUNCTION ? [...functions] : [event.callee];
+  return callees.map((callee): BodyStep => ({ kind: "own", callee }));
+}
 
 /** A body being read, on the explicit stack of the reading: its steps and the names so far. */
 interface BodyFrame {
@@ -221,9 +232,7 @@ class FunctionReading {
         steps.push({ kind: "sourced", names: this.sourced.get(callee) });
       }
       for (const event of commandEvents(invocation, this.context)) {
-        steps.push(
-          event.kind === "call" ? { kind: "own", callee: event.callee } : { kind: "event", event },
-        );
+        appendAll(steps, eventSteps(event, functions));
       }
     }
     return steps;

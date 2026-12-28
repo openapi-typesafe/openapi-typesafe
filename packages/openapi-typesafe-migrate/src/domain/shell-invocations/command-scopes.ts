@@ -95,6 +95,8 @@ export interface LoopVariable {
   readonly end?: number;
   /** The words after `in`, as the text of their reading writes them (below). */
   readonly items?: LoopItems;
+  /** Whether the name gets a line of input (`REPLY` of `select`), no word of the list. */
+  readonly isInput?: boolean;
 }
 
 /**

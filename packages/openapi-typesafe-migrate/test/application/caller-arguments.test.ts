@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { scriptCalls } from "../../src/domain/package-script-calls.js";
 import { BASH5 } from "../support/bash-oracle.js";
-import { MAKE, makeArguments, migratedMakefile } from "../support/gnu-make.js";
+import { linkShells, MAKE, makeArguments, migratedMakefile } from "../support/gnu-make.js";
 
 /**
  * Words a caller passes on to a body that runs the generator reach the generator, which the tool
@@ -46,6 +46,7 @@ function run(files: Readonly<Record<string, string>>, command: readonly string[]
     writeFileSync(join(folder, "bin", name), ECHO_ARGV);
     chmodSync(join(folder, "bin", name), 0o755);
   }
+  linkShells(join(folder, "bin"), BASH5);
   writeFileSync(join(folder, "bin", "npm"), NPM);
   chmodSync(join(folder, "bin", "npm"), 0o755);
   for (const [path, text] of Object.entries(files)) {

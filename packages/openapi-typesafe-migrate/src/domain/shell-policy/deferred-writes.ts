@@ -8,6 +8,7 @@ import {
   isInFunction,
 } from "./builtin-replacements.js";
 import { commandWrites } from "./command-writes.js";
+import { variableAttributes } from "./variable-attributes.js";
 import { isExpandedWord } from "./word-writes.js";
 
 /**
@@ -52,7 +53,10 @@ function trapAction(operands: readonly ShellWord[]): ShellWord | undefined {
 /** The names an action's text writes, or undefined for any name. */
 function actionWrites(text: string, replacements: BuiltinReplacements): Set<string> | undefined {
   const nested = findInvocations(text).invocations;
-  const context = { replacements: builtinReplacements(nested), isReadSource: NO_SOURCE };
+  const context = {
+    ...{ replacements: builtinReplacements(nested), isReadSource: NO_SOURCE },
+    attributes: variableAttributes(nested),
+  };
   const names = new Set<string>();
   for (const invocation of nested) {
     const program = commandRoles(invocation.words).program;

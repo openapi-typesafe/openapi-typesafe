@@ -18,8 +18,9 @@ function lastWrites(text: string) {
   if (writes.kind === "unknown") {
     return "unknown";
   }
-  const { sets, isLocal, unsets, locals, ends, calls } = writes;
-  return { sets: sets.map(({ name }) => name), isLocal, unsets, locals, ends, calls };
+  const { sets, isLocal, unsets, locals, ends, calls, isAnyFunctionCalled } = writes;
+  const names = sets.map(({ name }) => name);
+  return { sets: names, isLocal, unsets, locals, ends, calls, isAnyFunctionCalled };
 }
 
 /** The names a command writes in all, for the cases that check one kind only. */
@@ -30,10 +31,13 @@ function writtenNames(text: string): string[] | "unknown" {
     : [...writes.sets, ...writes.unsets, ...writes.locals, ...writes.ends];
 }
 
-/** The functions the last command of a text may call, or `unknown`. */
-function callsOf(text: string): readonly string[] | "unknown" {
+/** The functions the last command of a text may call, `any` of them, or `unknown`. */
+function callsOf(text: string): readonly string[] | "any" | "unknown" {
   const writes = lastWrites(text);
-  return writes === "unknown" ? writes : writes.calls;
+  if (writes === "unknown") {
+    return writes;
+  }
+  return writes.isAnyFunctionCalled ? "any" : writes.calls;
 }
 
 describe("commandWrites", () => {
@@ -45,6 +49,7 @@ describe("commandWrites", () => {
       locals: [],
       ends: [],
       calls: [],
+      isAnyFunctionCalled: false,
     });
   });
 
@@ -88,6 +93,7 @@ describe("commandWrites", () => {
       locals: ["w"],
       ends: [],
       calls: [],
+      isAnyFunctionCalled: false,
     });
   });
 
@@ -162,7 +168,7 @@ describe("commandWrites", () => {
     expect(writtenNames("$GEN a.yaml\n")).toEqual([]);
   });
 
-  it("commandWrites of a program the run names beside functions may call each of them", () => {
+  it("commandWrites of a program the run names beside functions may call any of them", () => {
     expect([
       callsOf("put() { v=1; }\nf=put\n$f\n"),
       callsOf('put() { v=1; }\nf="$x"\n$f\n'),
@@ -170,7 +176,7 @@ describe("commandWrites", () => {
       callsOf("put() { v=1; }\nf=echo\ng() { $f; }\n"),
       callsOf("put() { v=1; }\nf=echo\nread f\n$f\n"),
       callsOf("put() { v=1; }\nf=echo\n$f$g\n"),
-    ]).toEqual([["put"], ["put"], ["put"], ["put", "g"], ["put"], ["put"]]);
+    ]).toEqual(["any", "any", "any", "any", "any", "any"]);
   });
 
   it("commandWrites of a program with a known external value beside a function calls none", () => {

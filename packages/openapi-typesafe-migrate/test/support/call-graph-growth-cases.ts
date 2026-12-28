@@ -74,7 +74,37 @@ const sharedChain = (size: number) =>
     ),
   });
 
+/**
+ * `size` functions, `size` names set to them and `size` calls through the names (ADR-048,
+ * seventh review of stage 1): each call may run any function, which once gave `size` lists of
+ * `size` calls (a V8 abort at 4000); one summary of all bodies stands for them now.
+ */
+const callsThroughNames = (size: number) =>
+  stepsOf({
+    "gen.sh": [
+      numbered(size, (index) => `f${index}() { u${index}=1; }\n`),
+      numbered(size, (index) => `c${index}=f${index}\n`),
+      'v="$1"\n',
+      numbered(size, (index) => `$c${index}\n`),
+      'npx openapi-typescript a.yaml "$v"\n',
+    ].join(""),
+    "main.sh": "bash gen.sh -it\n",
+  });
+
+/** `size` functions whose bodies each run a program the run names: every body may run all. */
+const bodiesThroughNames = (size: number) =>
+  stepsOf({
+    "gen.sh": [
+      numbered(size, (index) => `f${index}() { u${index}=1; $c${index}; }\n`),
+      numbered(size, (index) => `c${index}=f${(index + 1) % size}\n`),
+      'v="$1"\nf0\nnpx openapi-typescript a.yaml "$v"\n',
+    ].join(""),
+    "main.sh": "bash gen.sh -it\n",
+  });
+
 export const CALL_GRAPH_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
+  "many calls through names beside many functions": { base: 250, run: callsThroughNames },
+  "many function bodies that call through names": { base: 250, run: bodiesThroughNames },
   "generators at the end of one shared chain of forwards": { base: 50, run: sharedChain },
   "a chain of scripts that pass their words on": { base: 125, run: scriptChain },
   "a chain of functions in the generator's own file": { base: 125, run: sameFileFunctionChain },
