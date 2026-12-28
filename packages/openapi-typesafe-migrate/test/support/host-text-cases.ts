@@ -266,6 +266,18 @@ const SEEN_FLAG_CASES: readonly CallGraphCase[] = [
     callers: ["gen.sh:1"],
     fixedIn: 1,
   },
+  {
+    // Given one word, bash fails `shift 2` and drops none: the loop reads `-it` (bash 5).
+    name: "a loop over the parameters after a shift of more words than a caller passes",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh":
+        'g() { shift 2; for x; do npx openapi-typescript a.yaml -o a.ts "$x"; done; }\ng -it x\ng -it\n',
+    },
+    kept: ["gen.sh"],
+    callers: ["gen.sh:1"],
+    fixedIn: 1,
+  },
 ];
 
 export const HOST_TEXT_CASES: readonly CallGraphCase[] = [

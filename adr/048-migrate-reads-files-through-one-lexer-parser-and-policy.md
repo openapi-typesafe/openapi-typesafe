@@ -3232,6 +3232,14 @@ passers once (it read them twice, and the growth case of many scripts grew 1.4 t
   element write (`args[1]=-it`) is open, not exact.
 - A word after a literal `--` is no flag place. An `sh -c` script with all its words written in
   a project file is a seen call, not one from callers the tool cannot see.
+- The random check found a silent mixed run: `g() { shift 2; for x; do gen "$x"; done; }` with a
+  caller `g -it`. Given one word, bash fails `shift 2` and drops none, so the loop reads `-it`.
+  The graph counted `shift 2` as a sure drop of two words since stage 1 (`f() { shift 2; gen
+  "$1"; }; f -it` was renamed silently too); the argv rule hid it for the copy until the copy
+  reading answered first. The test gap: the sure-shift unit cases asserted `shift 2` drops 2,
+  and no case gave a caller fewer words than the count. Now only `shift` and `shift 1` are sure
+  (`positional-sets.ts`); a larger count leaves the place open. The unit case and an
+  acceptance case hold it.
 
 *Fifth review: known limits.*
 

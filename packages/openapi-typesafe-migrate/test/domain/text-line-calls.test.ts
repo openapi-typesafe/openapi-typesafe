@@ -115,13 +115,13 @@ function shiftOf(text: string) {
 describe("sureShift", () => {
   it.each([
     ['f() { shift; g "$@"; }\n', 1],
-    ['f() { shift 2; g "$@"; }\n', 2],
+    ['f() { shift 1; g "$@"; }\n', 1],
     ['f() { shift; shift; g "$@"; }\n', 2],
     ['f() { g "$@"; }\n', 0],
     // Shifts after the use, or in another function, drop none of its words.
     ['f() { shift; g "$@"; shift; }\n', 1],
     ['h() { shift 3; }\nf() { shift; g "$@"; }\n', 1],
-    ['f() { shift; a; shift 2; b; shift; g "$@"; }\n', 4],
+    ['f() { shift; a; shift 1; b; shift; g "$@"; }\n', 3],
   ])("sureShift of %j is %d", (text, expected) => {
     expect(shiftOf(text)).toBe(expected);
   });
@@ -129,6 +129,8 @@ describe("sureShift", () => {
   it.each([
     ['f() { [ -n "$1" ] && shift; g "$@"; }\n'],
     ['f() { shift "$n"; g "$@"; }\n'],
+    // Given one word, `shift 2` drops none: the count depends on the callers.
+    ['f() { shift 2; g "$@"; }\n'],
     ['f() { set -- a; g "$@"; }\n'],
     ['f() { for x in a; do shift; done; g "$@"; }\n'],
   ])("sureShift of %j is unknown", (text) => {

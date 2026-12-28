@@ -26,6 +26,8 @@ const SINGLE_DASH = "-";
 const OPTION_RE = /^[-+]/;
 /** A literal count of a `shift`. */
 const SHIFT_COUNT_RE = /^\d{1,3}$/;
+/** The largest count whose `shift` drops the same words whatever the callers pass (below). */
+const MAX_SURE_SHIFT = 1;
 /** The scopes whose parameters are their own: the script's, a function's, a second shell's. */
 const OWNER_SCOPES: ReadonlySet<CommandScope["kind"]> = new Set(["script", "function", "shell"]);
 
@@ -188,14 +190,20 @@ function changesBefore(use: Invocation, invocations: readonly Invocation[]) {
     .sort((left, right) => left.at - right.at);
 }
 
-/** The words a `shift` drops: 1, or its literal count; undefined for any other command. */
+/**
+ * The words a `shift` surely drops: 1, or a literal count of 0 or 1; undefined for any other
+ * command. `shift 2` given one word drops none (bash fails it and goes on; a POSIX shell
+ * exits), so a count above 1 depends on how many words the callers pass, and is not sure.
+ * `shift` given no word drops none either, but then every place is empty both ways.
+ */
 function shiftCount({ words }: Invocation): number | undefined {
   const program = commandRoles(words).program ?? 0;
   const [count, ...rest] = words.slice(program + 1).map((word) => word.value);
   if (words[program]?.value !== SHIFT || rest.length > 0) {
     return undefined;
   }
-  return count === undefined ? 1 : SHIFT_COUNT_RE.test(count) ? Number(count) : undefined;
+  const dropped = count === undefined ? 1 : SHIFT_COUNT_RE.test(count) ? Number(count) : undefined;
+  return dropped !== undefined && dropped <= MAX_SURE_SHIFT ? dropped : undefined;
 }
 
 /**

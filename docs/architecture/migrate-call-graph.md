@@ -262,7 +262,9 @@ one word.
 script, a function, an `sh -c` script). A `shift` or `set --` changes a command's parameters
 when its frame is in that chain and it runs before the command; it is sure when it runs on
 every path of its frame and not in a loop of the frame. So `( shift; gen "$1" )` reads `at 2`,
-and `( shift ); gen "$1"` reads `at 1`. The shifts of a frame are counted once, in text order,
+and `( shift ); gen "$1"` reads `at 1`. Only `shift` and `shift 1` are sure: given one word,
+bash fails `shift 2` and drops none (a POSIX shell exits), so what it drops depends on the
+callers, and the place it moves is open. The shifts of a frame are counted once, in text order,
 with running totals (`positional-sets.ts`); a place looks its total up by binary search, so a
 file of N copies each after a `shift` costs N log N, not N². A command inside nested `sh -c`
 scripts belongs to the innermost one, whose `$1` is the first word after its own `$0`.
