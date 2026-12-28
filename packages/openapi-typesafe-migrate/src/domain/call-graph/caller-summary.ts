@@ -6,7 +6,7 @@ import type { GraphCall } from "./graph-calls.js";
 /**
  * What reaches a slot of a body, folded into a summary of a constant size (docs/architecture/
  * migrate-call-graph.md, "The one pass"): the old flags seen, the first site that passes one,
- * the first edge the tool cannot see past, and whether the words are sure, exact, editable.
+ * and whether all that pass one are sure, exact and editable.
  */
 
 /** A call whose own words reach the slot: its place, its words, the old flags they hold. */
@@ -32,23 +32,23 @@ export interface LocatedEdge {
   readonly edge: OpenEdge;
 }
 
+/**
+ * The old flags that reach a slot, by one reading of the words that hold them: the first site
+ * that passes one, and whether every such site may have its flags renamed where they are written.
+ * A site that passes no old flag says nothing here: it neither keeps a name nor blocks a rename.
+ */
+export interface FlagReach {
+  readonly refusal: ReachedSite | undefined;
+  readonly isRenamable: boolean;
+}
+
 /** The summary of what reaches a slot (above). */
 export interface ReachSummary {
   readonly flags: ReadonlySet<string>;
-  readonly splitFlags: ReadonlySet<string>;
-  /** The first site, in the order read, whose words hold an old flag. */
-  readonly refusal: ReachedSite | undefined;
-  readonly open: LocatedEdge | undefined;
-  readonly hasSites: boolean;
-  /** The file of the sites where they are all in one file; undefined otherwise. */
-  readonly sitePath: string | undefined;
-  readonly isOnePath: boolean;
-  readonly isCyclic: boolean;
+  /** The flags of the words as written, and of the fields the shell splits them into. */
+  readonly whole: FlagReach;
+  readonly split: FlagReach;
   readonly isSplit: boolean;
-  readonly isSure: boolean;
-  readonly isEditable: boolean;
-  /** Whether no widened or uncertain position is reached: only then may a flag be renamed. */
-  readonly isExact: boolean;
 }
 
 /** What one question gets: the summary, and the sites and edges no earlier one listed. */
@@ -60,19 +60,13 @@ export interface CallerReach {
   readonly entry: OpenEdge | undefined;
 }
 
+const NO_FLAGS: FlagReach = { refusal: undefined, isRenamable: true };
+
 export const EMPTY_SUMMARY: ReachSummary = {
   flags: new Set(),
-  splitFlags: new Set(),
-  refusal: undefined,
-  open: undefined,
-  hasSites: false,
-  sitePath: undefined,
-  isOnePath: true,
-  isCyclic: false,
+  whole: NO_FLAGS,
+  split: NO_FLAGS,
   isSplit: false,
-  isSure: true,
-  isEditable: true,
-  isExact: true,
 };
 
 const union = (left: ReadonlySet<string>, right: Iterable<string>): ReadonlySet<string> => {
@@ -80,43 +74,43 @@ const union = (left: ReadonlySet<string>, right: Iterable<string>): ReadonlySet<
   return added.length === 0 ? left : new Set([...left, ...added]);
 };
 
-/** The summary of both: the union of their flags, the first of their sites and edges. */
-export function joinSummaries(left: ReachSummary, right: ReachSummary): ReachSummary {
-  return {
-    flags: union(left.flags, right.flags),
-    splitFlags: union(left.splitFlags, right.splitFlags),
-    refusal: left.refusal ?? right.refusal,
-    open: left.open ?? right.open,
-    hasSites: left.hasSites || right.hasSites,
-    sitePath: left.sitePath ?? right.sitePath,
-    isOnePath:
-      left.isOnePath &&
-      right.isOnePath &&
-      (left.sitePath === undefined ||
-        right.sitePath === undefined ||
-        left.sitePath === right.sitePath),
-    isCyclic: left.isCyclic || right.isCyclic,
-    isSplit: left.isSplit || right.isSplit,
-    isSure: left.isSure && right.isSure,
-    isEditable: left.isEditable && right.isEditable,
-    isExact: left.isExact && right.isExact,
-  };
-}
+const joinReaches = (left: FlagReach, right: FlagReach): FlagReach => ({
+  refusal: left.refusal ?? right.refusal,
+  isRenamable: left.isRenamable && right.isRenamable,
+});
 
-/** The summary of one site. */
-export function siteSummary(site: ReachedSite, isExact: boolean): ReachSummary {
-  const hasFlag = site.flags.length > 0 || site.splitFlags.length > 0;
-  const open = site.edge === undefined ? undefined : { location: site.location, edge: site.edge };
+/** The summary of both: the union of their flags, the first of their sites. */
+export const joinSummaries = (left: ReachSummary, right: ReachSummary): ReachSummary => ({
+  flags: union(left.flags, right.flags),
+  whole: joinReaches(left.whole, right.whole),
+  split: joinReaches(left.split, right.split),
+  isSplit: left.isSplit || right.isSplit,
+});
+
+const keptReach = (reach: FlagReach): FlagReach =>
+  reach.refusal === undefined ? reach : { ...reach, isRenamable: false };
+
+/** The summary where a way to the slot is not proven: no old flag that takes it is renamed. */
+export const unprovenSummary = (summary: ReachSummary): ReachSummary => ({
+  ...summary,
+  whole: keptReach(summary.whole),
+  split: keptReach(summary.split),
+});
+
+/** The old flags of a site, by how the words that reach the slot are read. */
+export const siteFlags = (site: ReachedSite, isSplit: boolean): readonly string[] =>
+  isSplit ? site.splitFlags : site.flags;
+
+/** The summary of one site, whose words stand at a proven place or not. */
+export function siteSummary(site: ReachedSite, isProven: boolean): ReachSummary {
+  const isRenamable = isProven && site.isEditable && site.edge === undefined;
+  const reachOf = (isSplit: boolean): FlagReach =>
+    siteFlags(site, isSplit).length === 0 ? NO_FLAGS : { refusal: site, isRenamable };
   return {
-    ...EMPTY_SUMMARY,
     flags: new Set(site.flags),
-    splitFlags: new Set(site.splitFlags),
-    refusal: hasFlag ? site : undefined,
-    open,
-    hasSites: true,
-    sitePath: site.path,
-    isEditable: site.isEditable,
-    isExact,
+    whole: reachOf(false),
+    split: reachOf(true),
+    isSplit: false,
   };
 }
 
@@ -148,6 +142,7 @@ export function callSite(
     flags: [...new Set([...whole.items, ...given])],
     splitFlags: [...new Set([...split.items, ...given])],
     edge,
-    isEditable: call.isEditable,
+    // Flags that no word of the call shows (its own `set`) have no place to be renamed at.
+    isEditable: call.isEditable && given.length === 0,
   };
 }

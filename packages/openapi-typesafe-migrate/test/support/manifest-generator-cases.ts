@@ -80,10 +80,10 @@ const RENAMED_CASES: readonly CallGraphCase[] = [
 ];
 
 const KEPT_CASES: readonly CallGraphCase[] = [
-  kept(
+  stage2(
     "one of two callers passes words the tool cannot see",
-    { gen: GEN, a: "npm run gen -- -it", b: "npm run gen -- $X" },
-    [SECOND, THIRD],
+    { "package.json": manifest({ gen: GEN, a: "npm run gen -- -it", b: "npm run gen -- $X" }) },
+    { kept: [], callers: [THIRD], unchanged: { "package.json": "npm run gen -- --immutable" } },
   ),
   stage2(
     "a script passes an old flag to an sh -c text that forwards its words",
@@ -105,10 +105,10 @@ const KEPT_CASES: readonly CallGraphCase[] = [
     { gen: GEN, ci: "npm() { echo; }; npm run gen -- -it" },
     [SECOND],
   ),
-  kept(
+  stage2(
     "a script that ends its options gets an old flag from another script",
-    { gen: `${GEN} -o a.ts --`, ci: "npm run gen -- -it" },
-    [FIRST, SECOND],
+    { "package.json": manifest({ gen: `${GEN} -o a.ts --`, ci: "npm run gen -- -it" }) },
+    { kept: [], callers: [FIRST], unchanged: { "package.json": "npm run gen -- --immutable" } },
   ),
   kept(
     "a task's placeholder passes the runner's words on",

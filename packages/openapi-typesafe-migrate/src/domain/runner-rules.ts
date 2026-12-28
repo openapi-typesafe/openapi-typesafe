@@ -1,8 +1,8 @@
 /**
  * The rules by which a program that runs scripts by name reads the words written after the
  * script's name before it passes them on (docs/architecture/migrate-call-graph.md, "Manifest
- * front-end"). Each was checked with the real program (npm 11, pnpm 12, yarn 1.22 and 4.19, bun 1.4,
- * Node's `--run`):
+ * front-end"). Each was checked with the real program (npm 11, pnpm 11, yarn 1.22 and 4.19,
+ * bun 1.4, Node's `--run`):
  *
  * - `npm`: reads its own options anywhere before the first `--`, passes the operands before it
  *   and every word after it, and drops the `--`;

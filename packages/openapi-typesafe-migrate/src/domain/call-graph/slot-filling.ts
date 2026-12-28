@@ -1,5 +1,7 @@
+import { GENERATOR_VALUE_OPTIONS } from "../generator-options.js";
 import { appendAll } from "../list-append.js";
 import type { PositionalSlot } from "../shell-lexer/parameter-forms.js";
+import { expandsWord } from "../shell-policy/caller-arguments.js";
 import {
   ALL_WORDS,
   type ArgPiece,
@@ -71,6 +73,16 @@ function filledForwards(
   return [{ slot: isWhole ? piece.slot : read, isSplit }];
 }
 
+/** Whether a piece is an option of the generator that takes the next word as its value. */
+const isValueOption = (piece: ArgPiece): boolean =>
+  piece.kind === "written" && piece.isOneField && GENERATOR_VALUE_OPTIONS.has(piece.value);
+
+/** A piece that is one field and the value of an option (`-o "$OUT"`): no flag the tool misses. */
+const asValue = (piece: ArgPiece): ArgPiece =>
+  piece.kind === "written" && piece.isOneField && expandsWord(piece.value)
+    ? { ...piece, isFlagRuledOut: true }
+    : piece;
+
 /** The words a forward gives where no caller sets what it reads, as written pieces. */
 const ownPieces = ({ own = [], isOneField }: ForwardPiece) =>
   own.map((value) => ({ kind: "written", value, isOneField }) as const);
@@ -126,11 +138,14 @@ function placedFilling(pieces: readonly ArgPiece[], slot: PositionalSlot): SlotF
   let position = FIRST;
   let isKnown = true;
   let isExact = true;
-  for (const piece of pieces) {
-    const isOne = piece.isOneField;
-    const isPlaced = isKnown || isEveryWord;
+  let isValueNext: boolean = false;
+  for (const read of pieces) {
+    const piece: ArgPiece = isValueNext ? asValue(read) : read;
+    const isOne: boolean = piece.isOneField;
+    const isPlaced: boolean = isKnown || isEveryWord;
     // Past an unproven piece, any later piece may stand at the slot's position.
-    const isFilling = !isPlaced || reads(slot, position) || (!isOne && slot.position >= position);
+    const isFilling: boolean =
+      !isPlaced || reads(slot, position) || (!isOne && slot.position >= position);
     if (isFilling) {
       // A piece is at a proven position when every piece before it gives one field.
       isExact &&= isPlaced && (piece.kind === "written" || piece.isOpen !== true);
@@ -141,6 +156,8 @@ function placedFilling(pieces: readonly ArgPiece[], slot: PositionalSlot): SlotF
         appendAll(forwards, filledForwards(piece, { at: position, wanted: slot, isPlaced }));
       }
     }
+    // Only an option in the same slot, at a proven place, stands before the word it takes.
+    isValueNext = !isValueNext && isFilling && isPlaced && isValueOption(piece);
     isKnown &&= isOne;
     position += 1;
   }

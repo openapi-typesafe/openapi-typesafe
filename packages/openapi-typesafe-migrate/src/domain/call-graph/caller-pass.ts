@@ -10,9 +10,10 @@ import {
   type ReachedSite,
   type ReachSummary,
   siteSummary,
+  unprovenSummary,
 } from "./caller-summary.js";
 import type { BodyKey, GraphCall, GraphSource } from "./graph-calls.js";
-import type { FilledForward, SlotFilling } from "./slot-filling.js";
+import type { FilledForward } from "./slot-filling.js";
 
 /**
  * The one pass over the states (body, slot, place) of the call graph (docs/architecture/
@@ -40,7 +41,8 @@ const ROOT_FORWARD: OpenEdge = "no-visible-caller";
 interface Successor {
   readonly key: string;
   readonly location: string;
-  readonly isExact: boolean;
+  /** Whether the call is sure to reach the generator alone, its words at proven places. */
+  readonly isProven: boolean;
   readonly isSplit: boolean;
 }
 
@@ -84,7 +86,7 @@ export class CallerPass {
     return this.summaryOf(slots.map((asked) => this.stateKey(body, asked)));
   }
 
-  /** The joined summary of the states, not exact where one of them is widened. */
+  /** The joined summary of the states, not proven where one of them is widened. */
   private summaryOf(states: readonly { key: string; isWidened: boolean }[]): ReachSummary {
     for (const { key } of states) {
       this.finish(key);
@@ -94,7 +96,7 @@ export class CallerPass {
       EMPTY_SUMMARY,
     );
     const isWidened = states.some((state) => state.isWidened);
-    return isWidened ? { ...summary, isExact: false } : summary;
+    return isWidened ? unprovenSummary(summary) : summary;
   }
 
   /** The key of a state, its slot widened to all words past MAX_POSITION. */
@@ -141,18 +143,17 @@ export class CallerPass {
     const opens: LocatedEdge[] =
       edge === undefined || isFilled ? [] : [{ location: call.location, edge }];
     const sites = isFilled ? [filledSite({ ...call, edge }, filling, asked)] : [];
-    const isReached = isFilled || filling.forwards.length > 0;
-    let local = sites.reduce(
-      (joined, site) => joinSummaries(joined, siteSummary(site, filling.isExact)),
-      opens.length === 0 ? EMPTY_SUMMARY : { ...EMPTY_SUMMARY, open: opens[0] },
+    const isProven = filling.isExact && call.isSure;
+    const local = sites.reduce(
+      (joined, site) => joinSummaries(joined, siteSummary(site, isProven)),
+      EMPTY_SUMMARY,
     );
-    local = isReached ? { ...local, isSure: local.isSure && call.isSure } : local;
     const { from } = call;
     const successors =
       from === undefined
         ? []
         : filling.forwards.map((forward) =>
-            this.successor({ from, location: call.location, asked }, forward, filling),
+            this.successor({ from, location: call.location, asked, isProven }, forward),
           );
     return { local, sites, opens, successors };
   }
@@ -162,15 +163,17 @@ export class CallerPass {
    * place its callee's slot is asked.
    */
   private successor(
-    call: { readonly from: BodyKey; readonly location: string; readonly asked: AskedSlot },
+    call: Pick<Successor, "location" | "isProven"> & {
+      readonly from: BodyKey;
+      readonly asked: AskedSlot;
+    },
     forward: FilledForward,
-    filling: SlotFilling,
   ): Successor {
     const { from, location, asked } = call;
     const caller = { slot: forward.slot, isFlagPlace: asked.isFlagPlace };
     const { key, isWidened } = this.stateKey(from, caller);
-    const isExact = filling.isExact && !isWidened;
-    return { key, location, isExact, isSplit: forward.isSplit };
+    const isProven = call.isProven && !isWidened;
+    return { key, location, isProven, isSplit: forward.isSplit };
   }
 
   /** Runs Tarjan's algorithm from a state unless an earlier question finished it. */
@@ -247,31 +250,26 @@ export class CallerPass {
     }
     const inside = new Set(members);
     let summary = EMPTY_SUMMARY;
+    let isCyclic = false;
     for (const member of members) {
       const facts = this.factsOf(member);
       summary = joinSummaries(summary, facts.local);
       for (const successor of facts.successors) {
-        summary = joinSummaries(summary, this.through(successor, inside));
+        isCyclic ||= inside.has(successor.key);
+        summary = joinSummaries(summary, this.through(successor));
       }
     }
+    const folded = isCyclic ? unprovenSummary(summary) : summary;
     for (const member of members) {
-      this.summaries.set(member, summary);
+      this.summaries.set(member, folded);
     }
   }
 
-  /** What a forward gives its callee: the caller's summary, and the caller's own entry edge. */
-  private through(successor: Successor, inside: ReadonlySet<string>): ReachSummary {
-    const isInside = inside.has(successor.key);
-    const caller = isInside ? EMPTY_SUMMARY : (this.summaries.get(successor.key) ?? EMPTY_SUMMARY);
-    const entry = this.factsOf(successor.key).entry;
-    const open = entry === undefined ? caller.open : { location: successor.location, edge: entry };
-    return {
-      ...caller,
-      open: caller.open ?? open,
-      isCyclic: caller.isCyclic || isInside,
-      isSplit: caller.isSplit || successor.isSplit,
-      isExact: caller.isExact && successor.isExact,
-    };
+  /** What a forward gives its callee: the caller's summary, none yet inside a component. */
+  private through({ key, isProven, isSplit }: Successor): ReachSummary {
+    const caller = this.summaries.get(key) ?? EMPTY_SUMMARY;
+    const summary = { ...caller, isSplit: caller.isSplit || isSplit };
+    return isProven ? summary : unprovenSummary(summary);
   }
 
   /** The sites and edges of the states a question reaches that no earlier one listed. */

@@ -12,6 +12,7 @@ import { FLAG_PLACE_CASES } from "./flag-place-cases.js";
 import { HOST_TEXT_CASES } from "./host-text-cases.js";
 import { JUST_GENERATOR_CASES } from "./just-generator-cases.js";
 import { MANIFEST_GENERATOR_CASES } from "./manifest-generator-cases.js";
+import { PARTIAL_CALLER_CASES } from "./partial-caller-cases.js";
 import { RUNNER_CALL_CASES } from "./runner-call-cases.js";
 import { UNSURE_SHIFT_CASES } from "./unsure-shift-cases.js";
 
@@ -510,5 +511,6 @@ export const CALL_GRAPH_CASES: readonly CallGraphCase[] = [
   ...RUNNER_CALL_CASES,
   ...UNSURE_SHIFT_CASES,
   ...APPENDED_WORD_CASES,
+  ...PARTIAL_CALLER_CASES,
   ...MANIFEST_GENERATOR_CASES,
 ];

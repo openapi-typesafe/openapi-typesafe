@@ -1,7 +1,12 @@
 import { type Finding, flagFindings, type Locate, type SiteWords } from "../argument-findings.js";
 import { CallerGraph } from "../call-graph/caller-graph.js";
 import { ALL_WORDS } from "../call-graph/caller-slots.js";
-import type { CallerReach, ReachedSite } from "../call-graph/caller-summary.js";
+import {
+  type CallerReach,
+  type ReachedSite,
+  siteFlags,
+  unprovenSummary,
+} from "../call-graph/caller-summary.js";
 import type { CopyReading } from "../call-graph/parameter-copies.js";
 import type { CallerWords } from "../call-graph/parameter-shifts.js";
 import { definedAt, owningFunction, textFile } from "../call-graph/shell-bodies.js";
@@ -28,10 +33,11 @@ import type { ScriptCallerGraph } from "./shell-effects.js";
 /**
  * The caller steps of a generator command whose words pass its body's parameters on, from the
  * call graph (docs/architecture/migrate-call-graph.md): the graph gives what reaches the slots the
- * command reads, and this decides. Where every reached site is in the script, sure to reach the
- * generator alone, at an exact position and written as it is, its old flags are renamed there
- * with the generator's name; else each site that passes an old flag or words the tool does not
- * see gets a step, and a site with an old flag keeps the generator's name (caller-groups.ts).
+ * command reads, and this decides. Where every site that passes an old flag is in the script,
+ * sure to reach the generator alone, at an exact position and written as it is, its flags are
+ * renamed there with the generator's name; else each such site gets a step and keeps the
+ * generator's name (caller-groups.ts). A site with words the tool does not see gets a step in
+ * both cases: it is only a possible break.
  * The scripts of one manifest are one file: the sites of a script's generator in its other
  * scripts (`"ci": "npm run gen -- -it"`) are renamed with it by the manifest's own migration.
  */
@@ -113,7 +119,7 @@ interface SiteReading {
 
 /** The step of one reached site, at its own place. */
 function siteSteps(site: ReachedSite, reading: SiteReading): Finding[] {
-  const flags = reading.isSplit ? site.splitFlags : site.flags;
+  const flags = siteFlags(site, reading.isSplit);
   const isSplitUnknown = reading.isSplit && !reading.isKnownSplit;
   const closed = closedSet(flags);
   const edge = isSplitUnknown ? SPLIT_UNKNOWN : site.edge;
@@ -171,49 +177,47 @@ function renameFindings(sites: readonly ReachedSite[], start: number, script: Ca
   return others.length === 0 ? renames : [...renames, { offset: start, callerSites: others }];
 }
 
+/** What a reach passes on: its old flags as the shell reads them, and the sites that hold one. */
+function passedOldFlags({ summary, sites }: CallerReach, isSplit: boolean) {
+  const { refusal, isRenamable } = isSplit ? summary.split : summary.whole;
+  const flagged = sites.filter((site) => siteFlags(site, isSplit).length > 0);
+  return { refusal, isRenamable, flagged };
+}
+
 /**
- * The renames of the old flags at the sites of a reach, or undefined where one of them is not
+ * The renames of the old flags at the sites that pass one, or undefined where one of them is not
  * sure to reach the generator alone, at an exact place, written as it is in the file (above).
  */
 function siteRenames(
   invocation: Invocation,
-  reach: CallerReach,
+  passed: ReturnType<typeof passedOldFlags>,
   reading: { readonly script: CallerScript; readonly isSplit: boolean; readonly start: number },
 ) {
   const { script, isSplit, start } = reading;
+  const { flagged } = passed;
   const own = script.findings?.get(invocation) ?? [];
-  const { summary, sites } = reach;
   const graph = script.graph ?? localGraph(script);
   const file = textFile(graph.calls.path);
   const isSure =
     own.some(({ change }) => change?.kind === "command-renamed") &&
-    sites.length > 0 &&
-    summary.isSure &&
-    !summary.isCyclic &&
-    summary.isExact &&
-    summary.isEditable &&
-    summary.open === undefined &&
-    reach.entry === undefined &&
-    sites.every((site) => site.edge === undefined && textFile(site.path) === file) &&
+    passed.isRenamable &&
+    flagged.length > 0 &&
+    flagged.every((site) => textFile(site.path) === file) &&
     isOnlyReader(invocation, graph) &&
     readsWholeWordsAsFlags(invocation, graph.calls.words);
   // A split word gives the generator its fields, which a rename of the whole word misses.
   const isWhole =
     !isSplit ||
-    (!setsFieldSeparator(script.invocations) && sites.every(({ words }) => !words.some(hasBlank)));
-  return isSure && isWhole && isWrittenPlainly(sites, script.locate)
-    ? renameFindings(sites, start, script)
+    (!setsFieldSeparator(script.invocations) &&
+      flagged.every(({ words }) => !words.some(hasBlank)));
+  return isSure && isWhole && isWrittenPlainly(flagged, script.locate)
+    ? renameFindings(flagged, start, script)
     : undefined;
 }
 
-/** The site that keeps the generator's name: the first reached one with an old flag. */
-function refusalOf(reach: CallerReach, isSplit: boolean): CallerFlags | undefined {
-  const site = reach.summary.refusal;
-  if (site === undefined) {
-    return undefined;
-  }
-  return { location: site.location, flags: isSplit ? site.splitFlags : site.flags };
-}
+/** The site that keeps the generator's name, with the old flags it passes. */
+const refusalOf = (site: ReachedSite | undefined, isSplit: boolean): CallerFlags | undefined =>
+  site === undefined ? undefined : { location: site.location, flags: siteFlags(site, isSplit) };
 
 /** What the callers of a generator command give the slots its words read. */
 function askedReach(
@@ -231,8 +235,8 @@ function askedReach(
   // A command not known to run the generator has no flag place (flag-places.ts).
   const slots = run.isKnown ? own : own.map(({ slot }) => ({ slot, isFlagPlace: false }));
   const asked = graph.graph.reachOf(graph.calls.bodyOf(invocation), slots);
-  // A word that may hold the body's words at a place the tool does not know is never exact.
-  const summary = { ...asked.summary, isExact: asked.summary.isExact && read.isExact };
+  // A word that may hold the body's words at a place the tool does not know proves no place.
+  const summary = read.isExact ? asked.summary : unprovenSummary(asked.summary);
   return { reach: { ...asked, summary }, read };
 }
 
@@ -261,18 +265,19 @@ export function graphCallerSteps(
   const dynamic = dynamicSteps(invocation, graph, isFlagPlace);
   const isSplit = reach.summary.isSplit || read.isSplit || readsSplitParameters(invocation, words);
   const start = (invocation.words[program] as ShellWord).start;
+  const passed = passedOldFlags(reach, isSplit);
   const renames =
-    dynamic.length === 0 ? siteRenames(invocation, reach, { script, isSplit, start }) : undefined;
-  if (renames !== undefined) {
-    return { findings: renames, refusal: undefined };
-  }
+    dynamic.length === 0 ? siteRenames(invocation, passed, { script, isSplit, start }) : undefined;
+  const isRenamed = (site: ReachedSite) => renames !== undefined && passed.flagged.includes(site);
+  const left = { ...reach, sites: reach.sites.filter((site) => !isRenamed(site)) };
   const isKnownSplit = !setsFieldSeparator(script.invocations);
   const { path, locate } = graph.calls;
-  const steps = reachSteps(reach, { isSplit, isKnownSplit, start, path });
+  const steps = reachSteps(left, { isSplit, isKnownSplit, start, path });
   // The graph asks for callers it cannot see only at a flag place (caller-pass.ts).
   const unseen = openSet<string>(NO_VISIBLE_CALLER);
   const entry = reach.entry === undefined ? [] : callerArgumentsSteps(start, unseen, locate);
-  return { findings: [...steps, ...entry, ...dynamic], refusal: refusalOf(reach, isSplit) };
+  const refusal = renames === undefined ? refusalOf(passed.refusal, isSplit) : undefined;
+  return { findings: [...(renames ?? []), ...steps, ...entry, ...dynamic], refusal };
 }
 
 /**
