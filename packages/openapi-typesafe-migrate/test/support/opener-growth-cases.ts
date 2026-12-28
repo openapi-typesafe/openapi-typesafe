@@ -15,6 +15,12 @@ export const OPENERS = ["${", "$((", "$(", "`", '"', "A=(", "${{", "{{", "$${"] 
 export type Opener = (typeof OPENERS)[number];
 
 const BASE = 400;
+/**
+ * A filled `sh -c` line allocates about 7 MB, so 4 × 400 of them make a heap sampling profile
+ * (work-counts.ts) near the 512 MB string limit of the inspector: half the base keeps it
+ * well under, and the case still compares N with 4N.
+ */
+const FILLED_HOLE_BASE = BASE / 2;
 const GENERATOR_LINE = "npx openapi-typescript a.yaml -o a.ts";
 
 /** The lines of a case of `size` openers: one per line, then all on one line. */
@@ -146,7 +152,7 @@ export const OPENER_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   ...Object.fromEntries(
     EVAL_READERS.map((reader) => [
       `scripts filled by substitutions in ${reader}`,
-      { base: BASE, run: filledHoleCase(reader) },
+      { base: FILLED_HOLE_BASE, run: filledHoleCase(reader) },
     ]),
   ),
   ...Object.fromEntries(
