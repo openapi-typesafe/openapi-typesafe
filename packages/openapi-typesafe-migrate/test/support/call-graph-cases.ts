@@ -9,6 +9,7 @@ import { BUILTIN_WRITE_CASES } from "./builtin-write-cases.js";
 import { COMMAND_WRITE_CASES } from "./command-write-cases.js";
 import { FLAG_PLACE_CASES } from "./flag-place-cases.js";
 import { HOST_TEXT_CASES } from "./host-text-cases.js";
+import { RUNNER_CALL_CASES } from "./runner-call-cases.js";
 
 export interface CallGraphCase {
   readonly name: string;
@@ -501,4 +502,5 @@ export const CALL_GRAPH_CASES: readonly CallGraphCase[] = [
   ...HOST_TEXT_CASES,
   ...COMMAND_WRITE_CASES,
   ...BUILTIN_WRITE_CASES,
+  ...RUNNER_CALL_CASES,
 ];

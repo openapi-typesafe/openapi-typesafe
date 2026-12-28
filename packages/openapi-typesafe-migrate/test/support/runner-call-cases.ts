@@ -1,0 +1,162 @@
+import type { CallGraphCase } from "./call-graph-cases.js";
+
+/**
+ * The acceptance cases of the manifest and just front-ends (docs/architecture/
+ * migrate-call-graph.md, stage 2), with a `shift` of more than one word. A package manager
+ * appends the words of a call to the script's command, each by its own rule for `--`. npm drops
+ * the first `--` (npm docs, `npm run-script`); pnpm passes it on from version 7 (pnpm changelog
+ * 7.1.2); yarn and bun document no rule, so it may or may not reach the script. A call in a shell
+ * function forwards that function's words, which the graph follows to the function's callers,
+ * by position.
+ */
+
+const manifest = (scripts: Readonly<Record<string, string>>): string =>
+  `${JSON.stringify({ devDependencies: { "openapi-typescript": "^7" }, scripts }, null, 2)}\n`;
+const GEN = "openapi-typescript a.yaml -o x.ts";
+const GEN_SCRIPT = manifest({ gen: GEN });
+const SCRIPT_RUN = manifest({ gen: "bash gen.sh" });
+/** A script whose generator reads the second word its runner passes. */
+const SECOND = { "package.json": SCRIPT_RUN, "gen.sh": 'npx openapi-typescript a.yaml "$2"\n' };
+const FORWARD = 'npx openapi-typescript a.yaml "$@"\n';
+/** The line of the first script in `manifest` (above). */
+const SCRIPT_LINE = "package.json:6";
+
+/** A case that main passes already, kept as a control. */
+const control = (one: Omit<CallGraphCase, "fixedIn">): CallGraphCase => ({ ...one, fixedIn: 0 });
+
+/** A case of this stage. */
+const stage2 = (one: Omit<CallGraphCase, "fixedIn">): CallGraphCase => ({ ...one, fixedIn: 2 });
+
+const FORWARD_CASES: readonly CallGraphCase[] = [
+  stage2({
+    name: "npm in a function passes the function's old flag to a script",
+    files: { "package.json": GEN_SCRIPT, "ci.sh": 'f() { npm run gen -- "$1"; }\nf -it\n' },
+    kept: ["package.json"],
+    callers: ["ci.sh:2"],
+  }),
+  stage2({
+    name: "npm in a function passes a word of the function that is no old flag",
+    files: { "package.json": GEN_SCRIPT, "ci.sh": 'f() { npm run gen -- "$2"; }\nf -it y.ts\n' },
+    kept: [],
+    callers: [],
+  }),
+  stage2({
+    name: "pnpm in a function passes the function's words to a script that forwards them",
+    files: {
+      "package.json": SCRIPT_RUN,
+      "gen.sh": FORWARD,
+      "ci.sh": 'f() { pnpm gen "$@"; }\nf -it\n',
+    },
+    kept: ["gen.sh"],
+    callers: ["ci.sh:2"],
+  }),
+];
+
+const END_CASES: readonly CallGraphCase[] = [
+  stage2({
+    name: "npm drops the first end of options, so the old flag is the script's first word",
+    files: { ...SECOND, "ci.sh": "npm run gen -- -it\n" },
+    kept: [],
+    callers: [],
+  }),
+  control({
+    name: "pnpm passes the end of options on, so the old flag is the script's second word",
+    files: { ...SECOND, "ci.sh": "pnpm gen -- -it\n" },
+    kept: ["gen.sh"],
+    callers: ["ci.sh:1"],
+  }),
+  control({
+    name: "yarn may pass the end of options on, so the old flag may be the second word",
+    files: { ...SECOND, "ci.sh": "yarn gen -- -it\n" },
+    kept: ["gen.sh"],
+    callers: ["ci.sh:1"],
+  }),
+  control({
+    name: "bun may pass the end of options on, so the old flag may be the second word",
+    files: { ...SECOND, "ci.sh": "bun run gen -- -it\n" },
+    kept: ["gen.sh"],
+    callers: ["ci.sh:1"],
+  }),
+];
+
+const ENTRY_CASES: readonly CallGraphCase[] = [
+  stage2({
+    name: "a script that ends its options takes the words of a run by hand",
+    files: { "package.json": manifest({ gen: `${GEN} --` }) },
+    kept: ["package.json"],
+    callers: [SCRIPT_LINE],
+  }),
+  stage2({
+    name: "a script that ends its options passes the words of a run by hand to a script",
+    files: { "package.json": manifest({ gen: "bash gen.sh --" }), "gen.sh": FORWARD },
+    kept: ["gen.sh"],
+    callers: [SCRIPT_LINE],
+  }),
+];
+
+const SHIFT_CASES: readonly CallGraphCase[] = [
+  stage2({
+    name: "a shift of two drops both words of every call",
+    files: { "gen.sh": 'f() { shift 2; npx openapi-typescript a.yaml "$@"; }\nf -it y.ts\n' },
+    kept: [],
+    callers: [],
+  }),
+  {
+    // bash leaves the words as they are when a shift asks for more than there are.
+    name: "a shift of two with one word drops nothing",
+    files: { "gen.sh": 'f() { shift 2; npx openapi-typescript a.yaml "$@"; }\nf -it\n' },
+    kept: ["gen.sh"],
+    callers: ["gen.sh:2"],
+    fixedIn: 2,
+  },
+];
+
+const MANIFEST = manifest({});
+
+/**
+ * just gives a recipe's parameters by position (`gen a *rest`: `a` the first word, `rest` the
+ * others) and pastes `{{x}}` into the line, which the shell then splits.
+ */
+const JUST_CASES: readonly CallGraphCase[] = [
+  control({
+    name: "a just recipe's first parameter takes the old flag, the rest pass on",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh": FORWARD,
+      justfile: "gen a *rest:\n    bash gen.sh {{rest}}\n",
+      "ci.sh": "just gen -it y.ts\n",
+    },
+    kept: [],
+    callers: [],
+  }),
+  stage2({
+    name: "a just recipe passes its rest parameter with an old flag on",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh": FORWARD,
+      justfile: "gen a *rest:\n    bash gen.sh {{rest}}\n",
+      "ci.sh": "just gen y.ts -it\n",
+    },
+    kept: ["gen.sh"],
+    callers: ["ci.sh:1"],
+  }),
+  stage2({
+    name: "a just variable set on the command line reaches a script",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh": FORWARD,
+      justfile: 'flags := ""\ngen:\n    bash gen.sh {{flags}}\n',
+      "ci.sh": "just --set flags -it gen\n",
+    },
+    kept: ["gen.sh"],
+    callers: ["ci.sh:1"],
+  }),
+];
+
+export const RUNNER_CALL_CASES: readonly CallGraphCase[] = [
+  ...FORWARD_CASES,
+  ...JUST_CASES,
+  ...END_CASES,
+  ...ENTRY_CASES,
+  ...SHIFT_CASES,
+];
