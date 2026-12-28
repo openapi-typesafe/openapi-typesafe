@@ -44,8 +44,7 @@ export function placeholderArgumentsOf(values: readonly string[]): readonly stri
 
 /** What a word with placeholders gives the program: known text, or unknown text. */
 export type PlaceholderFill =
-  | { readonly isKnown: false }
-  | { readonly isKnown: true; readonly text: string };
+  { readonly isKnown: false } | { readonly isKnown: true; readonly text: string };
 
 /**
  * What the runner puts in a word with placeholders, given its arguments (round 23): a word that

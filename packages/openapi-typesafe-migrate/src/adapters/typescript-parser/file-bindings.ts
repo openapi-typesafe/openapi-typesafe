@@ -26,9 +26,7 @@ export type Binding =
   | { readonly kind: "local-type"; readonly declaration: LocalTypeDeclaration };
 
 export type LocalTypeDeclaration =
-  | ts.TypeAliasDeclaration
-  | ts.InterfaceDeclaration
-  | ts.JSDocTypedefTag;
+  ts.TypeAliasDeclaration | ts.InterfaceDeclaration | ts.JSDocTypedefTag;
 
 export interface FileBindings {
   /** Every binding of the file, by its declaration node. */

@@ -12,13 +12,7 @@ export interface ReferenceSchema {
 export type Schema = SchemaObject | ReferenceSchema | boolean;
 
 export type SchemaTypeName =
-  | "string"
-  | "number"
-  | "integer"
-  | "boolean"
-  | "null"
-  | "array"
-  | "object";
+  "string" | "number" | "integer" | "boolean" | "null" | "array" | "object";
 
 export interface SchemaDiscriminator {
   /** Optional since OpenAPI 3.2; a discriminator without it adds no property type. */

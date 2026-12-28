@@ -20,8 +20,7 @@ export const COMPONENT_KINDS = Object.freeze([
 export const DECLARED_COMPONENT_KINDS = Object.freeze([MEDIA_TYPES_COMPONENT_KIND] as const);
 
 export type ComponentKind =
-  | (typeof COMPONENT_KINDS)[number]
-  | (typeof DECLARED_COMPONENT_KINDS)[number];
+  (typeof COMPONENT_KINDS)[number] | (typeof DECLARED_COMPONENT_KINDS)[number];
 
 /** Components by kind and name; entries are read by each kind's transformer. */
 export type ComponentsObject = {

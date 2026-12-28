@@ -286,10 +286,7 @@ function toConstArray(statement: ts.VariableStatement): IrDeclaration {
 }
 
 type SupportedStatement =
-  | ts.InterfaceDeclaration
-  | ts.TypeAliasDeclaration
-  | ts.EnumDeclaration
-  | ts.VariableStatement;
+  ts.InterfaceDeclaration | ts.TypeAliasDeclaration | ts.EnumDeclaration | ts.VariableStatement;
 
 function toSupportedStatement(statement: ts.Statement): SupportedStatement {
   const isPlainDeclaration =

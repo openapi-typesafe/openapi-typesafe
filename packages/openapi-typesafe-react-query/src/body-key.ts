@@ -19,14 +19,7 @@ const BOXED_PRIMITIVE_CLASSES: readonly string[] = ["Number", "Boolean", "String
  * send at all while a form or multipart body sends its text.
  */
 type RawKind =
-  | "URLSearchParams"
-  | "FormData"
-  | "Blob"
-  | "bytes"
-  | "NaN"
-  | "Infinity"
-  | "-Infinity"
-  | "bigint";
+  "URLSearchParams" | "FormData" | "Blob" | "bytes" | "NaN" | "Infinity" | "-Infinity" | "bigint";
 
 /**
  * The kinds of the values JSON cannot hold in a body: the kind of a body that is one, or, for an

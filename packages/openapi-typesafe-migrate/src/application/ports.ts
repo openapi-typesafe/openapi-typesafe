@@ -45,8 +45,7 @@ export type UnlistedRead =
 
 /** Whether a file was written, or why not. */
 export type FileWrite =
-  | { readonly kind: "written" }
-  | { readonly kind: "failed"; readonly reason: FileProblem };
+  { readonly kind: "written" } | { readonly kind: "failed"; readonly reason: FileProblem };
 
 /** What the path given as the project folder is. */
 export type ProjectRootState = "directory" | "missing" | "not-a-directory";
