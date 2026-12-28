@@ -2,6 +2,13 @@
 
 This package is a fork of `openapi-typescript`. The entries above `7.13.0` are releases of openapi-typesafe; `7.13.0` and the entries below it are the upstream history up to the fork point (upstream commit `d46a319a`), with `openapi-typescript` versions.
 
+## 1.0.0-rc.18
+
+### Patch Changes
+
+- [#212](https://github.com/openapi-typesafe/openapi-typesafe/pull/212) [`c53478d`](https://github.com/openapi-typesafe/openapi-typesafe/commit/c53478da27d1cf92924c7e4b0752183e2e57c8b8) Thanks [@fedorello](https://github.com/fedorello)! - With `--enum --dedupe-enums`, a value next to a `oneOf` whose variants share one enum prints that
+  enum once: `type: UserType`, not `type: UserType | UserType`. The type is the same.
+
 ## 1.0.0-rc.17
 
 ### Patch Changes
