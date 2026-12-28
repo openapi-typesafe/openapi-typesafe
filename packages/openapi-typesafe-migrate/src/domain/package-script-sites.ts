@@ -1,7 +1,9 @@
+import { appendedRules } from "./appended-words.js";
 import { folderFrom, managerFolder } from "./github-env-scripts.js";
 import { appendAll, pushTo } from "./list-append.js";
-import { type CallableScripts, type ScriptCall, scriptCalls } from "./package-script-calls.js";
-import { APPENDED_PROBE, type ProjectCommand } from "./project-commands.js";
+import { type CallableScripts, scriptCalls } from "./package-script-calls.js";
+import type { ProjectCommand } from "./project-commands.js";
+import type { RunnerRules } from "./runner-rules.js";
 import { isExpandedName, NamePatterns, namePattern, patternText } from "./script-names.js";
 
 /**
@@ -25,8 +27,11 @@ export interface ScriptCallSite {
   readonly name: string;
   readonly command: ProjectCommand;
   readonly passed: readonly string[];
-  /** Whether the words appended to its script's text reach this call: its callers are ours. */
-  readonly passesOn: boolean;
+  /**
+   * The rules by which the call passes on the words appended to its script's text, where they
+   * reach it: its script's callers are then its own (package-script-calls.ts).
+   */
+  readonly appendedBy: RunnerRules | undefined;
   /**
    * Whether the command is proven to run this script alone: one name, in the folder of its
    * manifest, with no option or setting the tool does not know (manager-invocations.ts).
@@ -65,7 +70,6 @@ function nearestManifest(folder: string, manifests: ManifestScriptNames): string
 const manifestsWith = (name: string, manifests: ManifestScriptNames): string[] =>
   [...manifests].filter(([, names]) => names.has(name)).map(([path]) => path);
 
-const NONE: ReadonlySet<string> = new Set();
 const CURRENT_FOLDER_RE = /^\.\/|\/$/g;
 
 /**
@@ -106,18 +110,6 @@ function namedWorkspaces(
   return [...new Set(named.flat())].filter((path) => manifests.get(path)?.has(name) === true);
 }
 
-/**
- * The scripts a script's last command passes the words appended to it on to: npm only after
- * `--`, and pnpm, yarn and bun all after the name (ADR-048, twentieth review); a task runner
- * where a placeholder of the task takes them (`run-s "gen -- {@} -o x.ts" --`).
- */
-function passingNames(values: readonly string[], scripts: CallableScripts): ReadonlySet<string> {
-  const wordsOf = ({ name, passed }: ScriptCall) => [name, ...passed].join(KEY_SEPARATOR);
-  const own = new Set(scriptCalls(values, scripts).map(wordsOf));
-  const probed = scriptCalls([...values, APPENDED_PROBE], scripts);
-  return new Set(probed.filter((call) => !own.has(wordsOf(call))).map(({ name }) => name));
-}
-
 /** The names of scripts, and each expanded name: a call of it may run any of them. */
 const withExpanded = (names: ReadonlySet<string>) => ({
   has: (name: string) => names.has(name) || isExpandedName(name),
@@ -137,14 +129,14 @@ function callSitesOf(
     workspace: withExpanded(workspace),
   };
   const isPassing = command.isLast && command.takesAppended === true;
-  const passing = isPassing ? passingNames(command.values, scripts) : NONE;
+  const passing = isPassing ? appendedRules(command.values, scripts) : undefined;
   const calls = scriptCalls(command.values, scripts);
   return calls.flatMap(({ name, passed, isWorkspace, folders, place }) => {
-    const passesOn = passing.has(name);
+    const appendedBy = passing?.get(name);
     if (isExpandedName(name)) {
       const manifest = isWorkspace ? ANY_MANIFEST : (own ?? ANY_MANIFEST);
       const pattern = patternText(namePattern(name));
-      return [{ manifest, name: pattern, command, passed, passesOn, isSure: false }];
+      return [{ manifest, name: pattern, command, passed, appendedBy, isSure: false }];
     }
     const named =
       folder === undefined ? undefined : namedWorkspaces(name, folders, folder, manifests);
@@ -152,7 +144,7 @@ function callSitesOf(
       isWorkspace || own === undefined ? (named ?? manifestsWith(name, manifests)) : [own];
     const isHere = (place?.kind ?? HERE) === HERE;
     const isSure = isHere && !isWorkspace && own !== undefined && calls.length === 1;
-    return targets.map((manifest) => ({ manifest, name, command, passed, passesOn, isSure }));
+    return targets.map((manifest) => ({ manifest, name, command, passed, appendedBy, isSure }));
   });
 }
 

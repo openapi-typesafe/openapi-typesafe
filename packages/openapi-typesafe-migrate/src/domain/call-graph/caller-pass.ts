@@ -1,14 +1,7 @@
 import type { OpenEdge } from "../closed-set.js";
 import { appendAll } from "../list-append.js";
 import { callFilling, filledSite } from "./call-filling.js";
-import {
-  ALL_WORDS,
-  type AskedSlot,
-  type FilledForward,
-  isNamedSlot,
-  type SlotFilling,
-  slotKey,
-} from "./caller-slots.js";
+import { ALL_WORDS, type AskedSlot, isNamedSlot, slotKey } from "./caller-slots.js";
 import {
   type CallerReach,
   EMPTY_SUMMARY,
@@ -19,6 +12,7 @@ import {
   siteSummary,
 } from "./caller-summary.js";
 import type { BodyKey, GraphCall, GraphSource } from "./graph-calls.js";
+import type { FilledForward, SlotFilling } from "./slot-filling.js";
 
 /**
  * The one pass over the states (body, slot, place) of the call graph (docs/architecture/

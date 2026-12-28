@@ -1,16 +1,20 @@
 import type { OpenEdge } from "../closed-set.js";
-import { type ManagerInvocation, readManagerInvocation } from "../manager-invocations.js";
+import {
+  type ManagerInvocation,
+  passingRules,
+  readManagerInvocation,
+} from "../manager-invocations.js";
 import type { ScriptCallSite } from "../package-script-sites.js";
-import { APPENDED_PROBE, lastTakesAppended } from "../project-commands.js";
+import { lastTakesAppended } from "../project-commands.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import { builtinReplacements } from "../shell-policy/builtin-replacements.js";
-import { expandsWord } from "../shell-policy/caller-arguments.js";
 import { ownParsedCommands } from "../shell-policy/parsed-commands.js";
 import { isShadowed } from "../shell-policy/script-call-findings.js";
 import { APPENDED_WORDS } from "./appended-calls.js";
 import type { ArgPiece } from "./caller-slots.js";
 import type { GraphCall } from "./graph-calls.js";
+import { throughRunners } from "./runner-pieces.js";
 import { manifestBody, scriptTextPath } from "./shell-bodies.js";
 import { ShellCalls } from "./shell-calls.js";
 import {
@@ -25,9 +29,8 @@ import {
  * The manifest front-end of the call graph (docs/architecture/migrate-call-graph.md, "Stage 2 as
  * designed"): a package.json script is a body whose text the shell front-end reads, and a
  * package manager that runs it appends the words of the call to its text, so they reach its
- * last command. Each manager passes the words after the script's name by its own rule for `--`:
- * npm drops the first and reads an option anywhere before it; pnpm passes it on (pnpm 7.0.0);
- * yarn and bun document no rule, so it may give no word at all.
+ * last command. Each manager passes the words after the script's name by its own rule for `--`
+ * (runner-rules.ts), the written words and the appended ones alike.
  */
 
 /** A script of a manifest: its text and the line of the manifest it is written on. */
@@ -39,35 +42,29 @@ export interface ManifestScript {
 }
 
 const END_OF_OPTIONS = "--";
-const NPM = "npm";
-const PNPM = "pnpm";
 const OPEN_WORDS: OpenEdge = "open-words";
 const NO_VISIBLE_CALLER: OpenEdge = "no-visible-caller";
 
-/** A piece that may give no field, as a manager may read it as its own or drop it. */
-const unproven = (piece: ArgPiece): ArgPiece => ({ ...piece, isOneField: false });
-
 /**
- * The pieces a manager passes, read at the indexes of its passed words (above). npm may read an
- * expansion before its `--` as its own option; yarn and bun may drop the first `--`.
+ * The pieces a manager passes, read at the indexes of its passed words (above): those up to its
+ * `--` by the manager's rule, which the reader of its literal words has dropped already where it
+ * is npm's.
  */
 function runnerRule(call: ManagerInvocation, values: readonly string[], pieces: ArgPiece[]) {
-  const end = values.indexOf(END_OF_OPTIONS, call.programAt + 1);
-  return pieces.map((piece, offset) => {
-    const at = call.passedAt[offset] ?? 0;
-    if (call.manager === NPM) {
-      const mayBeOption = piece.kind === "forward" || expandsWord(piece.value);
-      return mayBeOption && (end === -1 || at < end) ? unproven(piece) : piece;
-    }
-    const isEnd = call.manager !== PNPM && at === end;
-    return isEnd ? unproven(piece) : piece;
-  });
+  const isRuled = (_: ArgPiece, offset: number) =>
+    (passingRules(call, values, call.passedAt[offset]) ?? []).length > 0;
+  const ruled = pieces.filter(isRuled);
+  return [
+    ...throughRunners(ruled, passingRules(call, values, call.programAt + 1) ?? []),
+    ...pieces.slice(ruled.length),
+  ];
 }
 
-/** Whether a manager call passes on a word appended after its own words. */
-function passesAppended(values: readonly string[]): boolean {
-  const probed = readManagerInvocation([...values, APPENDED_PROBE]);
-  return probed?.passedAt.includes(values.length) === true;
+/** The words appended to a script's last command, as a call it makes there passes them on. */
+function appendedPieces(values: readonly string[]): readonly ArgPiece[] {
+  const manager = readManagerInvocation(values);
+  const rules = manager === undefined ? [] : passingRules(manager, values);
+  return rules === undefined ? [] : throughRunners([APPENDED_WORDS], rules);
 }
 
 /**
@@ -82,8 +79,7 @@ function scriptPieces(shell: () => ShellCalls, script: ManifestScript, appendedA
     const own = isOwnFrame ? pieces.flatMap(emptyFrame) : pieces;
     const values = invocation.words.map(({ value }) => value);
     const isLast = invocation.words[0]?.start === appendedAt;
-    const isManager = readManagerInvocation(values) !== undefined;
-    return isLast && (!isManager || passesAppended(values)) ? [...own, APPENDED_WORDS] : own;
+    return isLast ? [...own, ...appendedPieces(values)] : own;
   };
 }
 
@@ -143,9 +139,9 @@ function managerCalls(shell: ShellCalls): ShellSite<GraphCall>[] {
 }
 
 /** The call of a site that no shell text gives: its passed words as written pieces. */
-function writtenCall({ command, passed, passesOn }: ScriptCallSite): GraphCall {
-  const written = writtenPieces(passed);
-  return { ...commandCall(command), pieces: passesOn ? [...written, APPENDED_WORDS] : written };
+function writtenCall({ command, passed, appendedBy }: ScriptCallSite): GraphCall {
+  const appended = appendedBy === undefined ? [] : throughRunners([APPENDED_WORDS], appendedBy);
+  return { ...commandCall(command), pieces: [...writtenPieces(passed), ...appended] };
 }
 
 /** The calls that run a script: each site, read from its shell text where it has one. */

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type ArgPiece, fillingOf } from "../../src/domain/call-graph/caller-slots.js";
+import type { ArgPiece } from "../../src/domain/call-graph/caller-slots.js";
+import { fillingOf } from "../../src/domain/call-graph/slot-filling.js";
 import type { PositionalSlot as Slot } from "../../src/domain/shell-lexer/parameter-forms.js";
 
 /**

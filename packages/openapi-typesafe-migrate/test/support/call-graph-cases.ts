@@ -5,6 +5,7 @@
  * main already.
  */
 
+import { APPENDED_WORD_CASES } from "./appended-word-cases.js";
 import { BUILTIN_WRITE_CASES } from "./builtin-write-cases.js";
 import { COMMAND_WRITE_CASES } from "./command-write-cases.js";
 import { FLAG_PLACE_CASES } from "./flag-place-cases.js";
@@ -508,5 +509,6 @@ export const CALL_GRAPH_CASES: readonly CallGraphCase[] = [
   ...BUILTIN_WRITE_CASES,
   ...RUNNER_CALL_CASES,
   ...UNSURE_SHIFT_CASES,
+  ...APPENDED_WORD_CASES,
   ...MANIFEST_GENERATOR_CASES,
 ];

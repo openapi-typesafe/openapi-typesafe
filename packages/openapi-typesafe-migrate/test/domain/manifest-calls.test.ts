@@ -26,7 +26,14 @@ const shellOf = (text: string): ShellCalls =>
 /** A site that runs the script `gen` from the command `values` of `path`. */
 function site(path: string, values: readonly string[], passed: readonly string[]): ScriptCallSite {
   const command = { path, line: 1, folder: "", values, isLast: true };
-  return { manifest: "package.json", name: "gen", command, passed, passesOn: false, isSure: true };
+  return {
+    manifest: "package.json",
+    name: "gen",
+    command,
+    passed,
+    appendedBy: undefined,
+    isSure: true,
+  };
 }
 
 /** The pieces of the one call of `values` in the shell text `text`. */
@@ -75,11 +82,15 @@ describe("ScriptRuns", () => {
     ]);
   });
 
-  it("callsOf yarn and bun may drop `--`, so it gives no proven field", () => {
+  it("callsOf yarn and bun drop `--` in some versions, so it gives no proven field", () => {
     const yarn = piecesIn("yarn gen -- -it\n", ["yarn", "gen", "--", "-it"], []);
-    const bun = piecesIn("bun run gen -- -it\n", ["bun", "run", "gen", "--", "-it"], []);
 
     expect(yarn?.pieces.map(shape)[0]).toEqual({ value: "--", isOneField: false });
+  });
+
+  it("callsOf bun gives `--` no proven field", () => {
+    const bun = piecesIn("bun run gen -- -it\n", ["bun", "run", "gen", "--", "-it"], []);
+
     expect(bun?.pieces.map(shape)[0]).toEqual({ value: "--", isOneField: false });
   });
 
@@ -126,7 +137,7 @@ describe("scriptTextCalls", () => {
     expect(call?.pieces.map(shape)).toEqual([{ value: "", isOneField: true }]);
   });
 
-  it("scriptTextCalls npm passes appended words on only after its `--`", () => {
+  it("scriptTextCalls npm passes appended words on by its rule, or all after its `--`", () => {
     const closed = scriptTextCalls(script("npm run gen"));
     const open = scriptTextCalls(script("npm run gen --"));
     const [own] = closed.commands;
@@ -135,7 +146,9 @@ describe("scriptTextCalls", () => {
     const ownCall = own && closed.callOfWords({ invocation: own, at: 0, indexes: [] });
     const endedCall = ended && open.callOfWords({ invocation: ended, at: 0, indexes: [] });
 
-    expect(ownCall?.pieces).toEqual([]);
+    expect(ownCall?.pieces.map(shape)).toEqual([
+      { slot: { kind: "from", position: 1, through: ["npm"] }, isOneField: false },
+    ]);
     expect(endedCall?.pieces.map(shape)).toEqual([
       { slot: { kind: "from", position: 1 }, isOneField: false },
     ]);

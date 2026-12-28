@@ -58,8 +58,8 @@ function ownEnds(
   const ends = new Set<ProjectCommand>();
   for (const last of lastCommandsOf(graph, site)) {
     const inner = graph.bySite.get(last) ?? [];
-    // A call that drops the appended words (`npm run a` with no `--`) passes them nowhere.
-    const passing = inner.filter(({ passesOn }) => passesOn);
+    // A call that may pass on some of the appended words counts (`npm run a F=x` passes `F=x`).
+    const passing = inner.filter(({ appendedBy }) => appendedBy !== undefined);
     const innerEnds = passing.flatMap((one) => [...(memo.get(one) ?? [])]);
     for (const end of inner.length === 0 ? [last] : innerEnds) {
       ends.add(end);

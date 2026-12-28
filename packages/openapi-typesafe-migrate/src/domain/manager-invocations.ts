@@ -1,4 +1,5 @@
 import { baseNameOf, launchedCommand } from "./launched-words.js";
+import { END_OF_OPTIONS, type RunnerRules } from "./runner-rules.js";
 
 /**
  * How npm, pnpm, yarn and bun read the words of one call (ADR-048, twenty-first review). npm
@@ -61,7 +62,6 @@ const MANAGERS: ReadonlySet<string> = new Set(["npm", "pnpm", "yarn", "bun"]);
 const RUN_SUBCOMMANDS: ReadonlySet<string> = new Set(["run", "run-script", "rum", "urn"]);
 const OPTION_PREFIX = "-";
 const LONG_PREFIX = "--";
-const END_OF_OPTIONS = "--";
 const OPTION_VALUE = "=";
 const SHORT_LENGTH = 2;
 const NPM = "npm";
@@ -263,6 +263,33 @@ export function readManagerInvocation(values: readonly string[]): ManagerInvocat
   const scope = scopeOf(manager, read.options);
   const passed = { passedAt: passedAt.map((at) => first + at), programAt: first - 1 };
   return { manager, ...read, ...passed, place, scope };
+}
+
+/** Whether an option of a manager takes the next word as its value (`--prefix web`). */
+export const takesOptionValue = (manager: string, option: string): boolean =>
+  OPTIONS.get(manager)?.valued.has(option) === true;
+
+/** The rule each manager reads the words after a script's name by (runner-rules.ts). */
+const WORD_RULES: ReadonlyMap<string, RunnerRules> = new Map([
+  [NPM, ["npm"]],
+  ["pnpm", []],
+  ["yarn", ["maybe-end"]],
+  ["bun", ["maybe-end"]],
+]);
+
+/**
+ * The rules by which a call passes on a word that stands at `at` of its values, or, past them,
+ * one appended to it; undefined where it passes none on. After the call's own `--` every
+ * manager passes the words as they are.
+ */
+export function passingRules(
+  { manager, name, programAt }: ManagerInvocation,
+  values: readonly string[],
+  at = values.length,
+): RunnerRules | undefined {
+  const end = values.indexOf(END_OF_OPTIONS, programAt + 1);
+  const isAfterEnd = end !== -1 && end < at;
+  return name === undefined ? undefined : isAfterEnd ? [] : WORD_RULES.get(manager);
 }
 
 /** Where a command runs a package manager (above); here for a command that runs none. */

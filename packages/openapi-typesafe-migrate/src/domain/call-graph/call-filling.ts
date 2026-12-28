@@ -2,14 +2,13 @@ import {
   ALL_WORDS,
   type ArgPiece,
   type AskedSlot,
-  fillingOf,
   isNamedSlot,
   type NamedSlot,
   type Slot,
-  type SlotFilling,
 } from "./caller-slots.js";
 import { callSite, type ReachedSite } from "./caller-summary.js";
 import type { GraphCall, NamedParameter } from "./graph-calls.js";
+import { fillingOf, type SlotFilling } from "./slot-filling.js";
 
 /**
  * What a call gives a slot of its callee (docs/architecture/migrate-call-graph.md, "Just

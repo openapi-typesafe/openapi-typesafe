@@ -12,6 +12,7 @@ import {
   isPassthroughOption,
   runnerArguments,
 } from "./runner-placeholders.js";
+import { END_OF_OPTIONS } from "./runner-rules.js";
 import { turboFilteredPackages } from "./turbo-filters.js";
 
 /**
@@ -97,7 +98,7 @@ const NX_COMMANDS: ReadonlySet<string> = new Set([
 ]);
 const NX_TARGET_OPTIONS: ReadonlySet<string> = new Set(["-t", "--target", "--targets"]);
 const OPTION_PREFIX = "-";
-const END_OF_OPTIONS = "--";
+
 const TARGET_SEPARATOR = ":";
 const LIST_SEPARATOR = ",";
 const BLANKS_RE = /\s+/;
