@@ -3257,7 +3257,10 @@ passers once (it read them twice, and the growth case of many scripts grew 1.4 t
 
 *Gate.* 696 real repositories against main: 0 crashes, 0 renames lost or gained, the same 8
 steps removed and 1 added as in the fourth review, and no difference to the fourth review's
-commit.
+commit. The random check (the same eight sets): mixed runs with no step, main 6, this commit 0;
+mixed runs with a step, main 86, this commit 46; steps no possible old flag needs, main 27,
+this commit 9. The mixed-rename check of all 4,938 written cases gives the same 32 rows as
+main. Branch coverage of the package is 91.4%.
 
 ### Build or reuse
 
