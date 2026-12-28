@@ -1,6 +1,6 @@
 import { commandRoles } from "../command-roles.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
-import type { GraphCall } from "./caller-graph.js";
+import type { GraphCall } from "./graph-calls.js";
 
 /**
  * The calls of a shell text whose words no command writes after the call (shell-calls.ts): the

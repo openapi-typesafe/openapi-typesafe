@@ -1,4 +1,5 @@
-import { CallerGraph, type GraphCall } from "../domain/call-graph/caller-graph.js";
+import { CallerGraph } from "../domain/call-graph/caller-graph.js";
+import type { GraphCall } from "../domain/call-graph/graph-calls.js";
 import { ShellCalls } from "../domain/call-graph/shell-calls.js";
 import { type OuterCalls, shellGraphSource } from "../domain/call-graph/shell-graph-source.js";
 import {

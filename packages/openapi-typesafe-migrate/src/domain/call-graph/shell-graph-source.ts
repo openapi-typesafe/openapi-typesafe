@@ -1,6 +1,6 @@
 import type { OpenEdge } from "../closed-set.js";
-import type { BodyKey, GraphCall, GraphSource } from "./caller-graph.js";
 import { ALL_WORDS } from "./caller-slots.js";
+import type { BodyKey, GraphCall, GraphSource } from "./graph-calls.js";
 import { bodyParts, nameBody } from "./shell-bodies.js";
 import type { ShellCalls } from "./shell-calls.js";
 

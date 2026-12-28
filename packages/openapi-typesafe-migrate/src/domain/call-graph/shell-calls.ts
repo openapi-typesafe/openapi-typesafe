@@ -10,8 +10,8 @@ import { calledNames, variableNames } from "../shell-policy/variable-calls.js";
 import { shellOptionsEnd } from "../shell-scripts.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { APPENDED_WORDS, aliasNames, isSourceOf, sourcedWords } from "./appended-calls.js";
-import type { BodyKey, GraphCall } from "./caller-graph.js";
 import { mayHoldUnseenFlag } from "./flag-places.js";
+import type { BodyKey, GraphCall } from "./graph-calls.js";
 import { type CopyReading, ParameterCopies } from "./parameter-copies.js";
 import {
   aliasBody,

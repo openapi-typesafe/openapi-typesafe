@@ -3,7 +3,7 @@ import { hostLiterals } from "../host-string-literals.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
 import { passedFlags } from "../shell-policy/caller-arguments.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import type { GraphCall } from "./caller-graph.js";
+import type { GraphCall } from "./graph-calls.js";
 import { namedSegment } from "./shell-bodies.js";
 import { appendedEdge, piecesOf } from "./shell-call-pieces.js";
 import { readOwnForm } from "./word-reading.js";

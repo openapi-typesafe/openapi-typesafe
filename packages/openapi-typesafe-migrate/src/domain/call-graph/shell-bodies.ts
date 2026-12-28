@@ -1,7 +1,7 @@
 import { type CommandScope, parentOf } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { parameterFrame } from "../shell-policy/positional-sets.js";
-import type { BodyKey } from "./caller-graph.js";
+import type { BodyKey } from "./graph-calls.js";
 
 /**
  * The bodies of the shell front-end of the call graph (shell-calls.ts): their keys, the

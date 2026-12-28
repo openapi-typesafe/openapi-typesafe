@@ -522,10 +522,11 @@ passes an old flag.
 
 ### Stage 1 as built
 
-- `src/domain/call-graph/`: slots and pieces (`caller-slots.ts`), the graph and its memo
-  (`caller-graph.ts`), the one pass (`caller-pass.ts`), the summaries (`caller-summary.ts`), the
-  shell front-end (`shell-calls.ts`, `shell-call-pieces.ts`, `shell-graph-source.ts`) and the
-  unmodelled-text reading (`text-line-calls.ts`). The decision is
+- `src/domain/call-graph/`: slots and pieces (`caller-slots.ts`), bodies and calls
+  (`graph-calls.ts`), the graph and its memo (`caller-graph.ts`), the one pass
+  (`caller-pass.ts`), the summaries (`caller-summary.ts`), the shell front-end
+  (`shell-calls.ts`, `shell-call-pieces.ts`, `shell-graph-source.ts`) and the unmodelled-text
+  reading (`text-line-calls.ts`). The decision is
   `shell-policy/graph-caller-steps.ts`; the project wiring is
   `application/project-caller-graph.ts`.
 - An `sh -c` script word is its own body (`held`): its calls are the words after `$0`, and its

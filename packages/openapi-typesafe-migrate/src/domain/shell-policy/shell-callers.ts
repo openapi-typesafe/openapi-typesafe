@@ -5,6 +5,7 @@ import { baseNameOf } from "../launched-words.js";
 import type { Invocation } from "../shell-invocations/invocation-finder.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { callerArgumentsSteps } from "./caller-arguments.js";
+import type { GeneratorRun } from "./generator-run.js";
 import { type CallerOutcome, type CallerScript, graphCallerSteps } from "./graph-caller-steps.js";
 
 /**
@@ -17,15 +18,6 @@ import { type CallerOutcome, type CallerScript, graphCallerSteps } from "./graph
 const UNREAD_SITE: OpenEdge = "unread-site";
 /** The launcher that appends the words of its input to the command it runs. */
 const INPUT_LAUNCHER = "xargs";
-
-/**
- * Where an invocation runs the generator: the index of its program, and whether it is known to
- * run it, not only a variable that may (flag-places.ts).
- */
-export interface GeneratorRun {
-  readonly program: number;
-  readonly isKnown: boolean;
-}
 
 /**
  * The caller findings of each generator invocation of a script: its steps, the renames of the

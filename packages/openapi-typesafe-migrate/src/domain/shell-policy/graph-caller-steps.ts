@@ -18,9 +18,9 @@ import type { Invocation } from "../shell-invocations/invocation-finder.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import type { CallerFlags } from "../variable-flag-steps.js";
 import { callerArgumentsSteps } from "./caller-arguments.js";
+import type { GeneratorRun } from "./generator-run.js";
 import { setsFieldSeparator } from "./open-names.js";
 import { positionalSet, sureShift } from "./positional-sets.js";
-import type { GeneratorRun } from "./shell-callers.js";
 import type { ScriptCallerGraph } from "./shell-effects.js";
 
 /**

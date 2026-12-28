@@ -1,5 +1,4 @@
 import type { OpenEdge } from "../closed-set.js";
-import type { BodyKey, GraphCall, GraphSource } from "./caller-graph.js";
 import {
   ALL_WORDS,
   type AskedSlot,
@@ -18,6 +17,7 @@ import {
   type ReachSummary,
   siteSummary,
 } from "./caller-summary.js";
+import type { BodyKey, GraphCall, GraphSource } from "./graph-calls.js";
 
 /**
  * The one pass over the states (body, slot, place) of the call graph (docs/architecture/

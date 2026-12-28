@@ -1,7 +1,7 @@
 import type { OpenEdge } from "../closed-set.js";
 import { passedFlags, splitFields } from "../shell-policy/caller-arguments.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import type { GraphCall } from "./caller-graph.js";
+import type { GraphCall } from "./graph-calls.js";
 
 /**
  * What reaches a slot of a body, folded into a summary of a constant size (docs/architecture/
