@@ -1183,6 +1183,33 @@ on the review's quadratic loops in the base readings, the path templates, the en
 printer, the alias expansion, the URL redaction, the dedupe footer, the object rule and the
 discriminator scan.
 
+## Amendment (2026-12-27): the generator says which references it chose
+
+The run's end joins the requests of one enum in a union, and rule 9 above did so only where one
+admits fewer values than the enum. That test stood in for the real question, who chose the enum,
+and gave a wrong answer in rc.17: a value next to a `oneOf` whose variants `--dedupe-enums` gives
+one enum printed it once per variant (`type: EvalItemType | EvalItemType`, openai.com).
+
+`baseValuesType` types the values of a place by the enums of the schemas it is intersected with,
+and now notes each reference it returns (`notedPlaceValues`), under a symbol key as the notes of
+`BaseEnumChoices` are, so it is no part of the public IR types; a walk that copies a node keeps
+its notes (`mappedIrNodes`). The run's end joins the requests of an enum in a union where one of
+them is noted, whether they admit the whole enum or not, and whoever wrote the union:
+
+- one place with several values: `UserType | AssistantType` that became one enum is `UserType`;
+- a `oneOf` of the document under an `allOf` base, whose variants the base's enum types:
+  `PetMode.a | (PetMode.b | PetMode.c)` is `PetMode`.
+
+Variants with enums of their own have no note and keep their members (`X | X` for a `oneOf` of two
+enums that `--dedupe-enums` joins), as the original prints them. This replaces the last sentence
+of rule 9, and rule 4 of the amendment of 2026-11-17 holds for noted references.
+
+Alternatives: a second exception next to the test of the values (two reasons to join, and the next
+case needs a third); a note on the union that `baseValuesType` writes (tried first: it misses the
+unions that the document writes over references the generator chose); a field on the public IR
+types (a promise to users); and removing repeated references from every union (changes output that
+is the same as the original's).
+
 ## Review trigger
 
 Upstream merges one of the PRs above with a different default or flag: decide whether to follow

@@ -11,7 +11,7 @@ function isNode(value: unknown): value is IrNodeRecord {
 /**
  * `value` with every IR node in it mapped by `mapNode`, the children of a node first. A node or
  * list whose children `mapNode` left as they are stays the same object, so a walk that changes
- * nothing copies nothing.
+ * nothing copies nothing. A copied node keeps the generator's notes, which are under symbol keys.
  */
 export function mappedIrNodes(value: unknown, mapNode: (node: IrNodeRecord) => unknown): unknown {
   if (Array.isArray(value)) {
@@ -27,7 +27,7 @@ export function mappedIrNodes(value: unknown, mapNode: (node: IrNodeRecord) => u
   );
   const isChanged = mapped.some((child, index) => child !== entries[index]?.[1]);
   const node = isChanged
-    ? Object.fromEntries(entries.map(([key], index) => [key, mapped[index]]))
+    ? { ...value, ...Object.fromEntries(entries.map(([key], index) => [key, mapped[index]])) }
     : value;
   return mapNode(node);
 }

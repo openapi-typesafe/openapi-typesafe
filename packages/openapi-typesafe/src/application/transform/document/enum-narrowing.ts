@@ -6,6 +6,7 @@ import type {
   IrType,
 } from "../../../domain/ir/nodes.js";
 import { enumMemberType } from "../enum-member-type.js";
+import { isPlaceValue } from "../schema/place-values.js";
 import { unionOf } from "../type-combinators.js";
 import { type IrNodeRecord, mappedIrNodes } from "./ir-nodes-mapped.js";
 
@@ -69,48 +70,47 @@ function isEnumRequest(type: IrType): type is EnumRequest {
   return type.kind === "reference" && Array.isArray(type.enumValues);
 }
 
-/** The enums with a request among the types that admits only some of the enum's values. */
-function partialRequestNames(types: readonly IrType[], members: EnumMembers): Set<string> {
-  const partial = types.filter(
-    (type) =>
-      isEnumRequest(type) && !isWholeEnum(type.enumValues, members.get(type.name) ?? new Map()),
-  );
-  return new Set(partial.map((type) => (type as EnumRequest).name));
+/** The requests of each enum of `names` joined into one of all their values, at the first. */
+function joinedRequests(types: readonly IrType[], names: ReadonlySet<string>): IrType[] {
+  const joined: IrType[] = [];
+  const places = new Map<string, number>();
+  for (const type of types) {
+    const isJoined = isEnumRequest(type) && names.has(type.name);
+    const place = isJoined ? places.get(type.name) : undefined;
+    if (isJoined && place !== undefined) {
+      const enumValues = [...(joined[place] as EnumRequest).enumValues, ...type.enumValues];
+      joined[place] = { ...type, enumValues };
+      continue;
+    }
+    if (isJoined) {
+      places.set(type.name, joined.length);
+    }
+    joined.push(type);
+  }
+  return joined;
 }
 
 /**
- * A union with the requests of one enum joined into one request of all their values. A place
- * that an `allOf` types by the members of enums the run joins into one (`baseValuesType`) admits
- * the whole enum where its parts list every value, so it reads `Mode`, not `Mode.a | Mode.b`.
- * Requests that each admit the whole enum stay as they are: joining them changes no type, and
- * the union prints as the document writes it (two variants whose enums `--dedupe-enums` joins).
+ * A union with one request of each enum that types values of a place (`notedPlaceValues`). Such a
+ * place reads the enums of other schemas, and several of its values, or several variants there,
+ * can read one enum: `UserType | AssistantType` that the run made one enum reads `UserType`, and
+ * `Mode.a | Mode.b` reads `Mode` where the two are all its members. Variants with enums of their
+ * own keep their members, also where they print alike (a `oneOf` of two enums that
+ * `--dedupe-enums` shares), as the original does.
  */
-function joinedRequests(node: IrNodeRecord, members: EnumMembers): IrNodeRecord | IrType {
+function joinedPlaceValues(node: IrNodeRecord): IrNodeRecord | IrType {
   if (node.kind !== "union") {
     return node;
   }
   const types = node.types as readonly IrType[];
-  const partialNames = partialRequestNames(types, members);
-  const isJoined = (type: IrType): type is EnumRequest =>
-    isEnumRequest(type) && partialNames.has(type.name);
-  const requests = types.filter(isJoined);
-  const joined = new Map<string, IrReferenceType>();
-  for (const request of requests) {
-    const values = joined.get(request.name)?.enumValues ?? [];
-    joined.set(request.name, { ...request, enumValues: [...values, ...request.enumValues] });
-  }
-  if (joined.size === requests.length) {
-    return node;
-  }
-  const kept = types.flatMap((type) => {
-    if (!isJoined(type)) {
-      return [type];
-    }
-    const request = joined.get(type.name);
-    joined.delete(type.name);
-    return request === undefined ? [] : [request];
-  });
-  return unionOf(kept);
+  const names = new Set(
+    types
+      .filter(isEnumRequest)
+      .filter(isPlaceValue)
+      .map(({ name }) => name),
+  );
+  const joined = joinedRequests(types, names);
+  return joined.length === types.length ? node : unionOf(joined);
 }
 
 /** Narrows the `--enum` references of declarations; see `enumReferenceNarrowing`. */
@@ -130,7 +130,7 @@ export function enumReferenceNarrowing(
   const members = memberNames(enums);
   // Requests are joined in a walk of their own: a walk maps a union's members before the union.
   return <T extends IrDeclaration>(declarations: readonly T[]): T[] => {
-    const joined = mappedIrNodes(declarations, (node) => joinedRequests(node, members));
+    const joined = mappedIrNodes(declarations, joinedPlaceValues);
     return [...(mappedIrNodes(joined, (node) => narrowedNode(node, members)) as T[])];
   };
 }

@@ -8,6 +8,7 @@ import type { BaseSchema, ListedAlternative, ValueForm } from "./base-types.js";
 import { distinctTypes, typedGroups } from "./base-value-groups.js";
 import { MISSING } from "./base-value-targets.js";
 import { ownerMembersType } from "./owner-enum.js";
+import { notedPlaceValues } from "./place-values.js";
 import type { SchemaRequest } from "./schema-rule.js";
 import { noteVariantTyped } from "./variant-twins.js";
 
@@ -118,5 +119,5 @@ export function baseValuesType(
   if (types.length === 0 && !isNullCommon) {
     return null;
   }
-  return { type: types.length === 0 ? null : unionOf(types), isNullKept };
+  return { type: types.length === 0 ? null : unionOf(notedPlaceValues(types)), isNullKept };
 }
