@@ -6,12 +6,16 @@
  * command's line in the file is its line in the text, counted from where the text starts.
  */
 
+import { interpolationsOf } from "./just-expressions.js";
 import { automaticVariableReader, inlineRecipes } from "./make-automatic-variables.js";
+import type { Span } from "./source/span.js";
 
 /** A shell text of a file: where it starts in the file, and the text. */
 export interface CommandText {
   readonly offset: number;
   readonly text: string;
+  /** The spans that just fills before the shell reads the text (`{{ flags }}`). */
+  readonly holes?: readonly Span[];
 }
 
 const NEWLINE = "\n";
@@ -153,7 +157,7 @@ export const justfileRecipeTexts = (text: string): CommandText[] =>
     text,
     (line) => INDENTED_RE.test(line),
     (line) => line.replace(LINE_PREFIX_RE, ""),
-  );
+  ).map((one) => ({ ...one, holes: interpolationsOf(one.text) }));
 
 /** The words of an exec form (`["make", "gen"]`) as one shell line, or undefined. */
 function execFormLine(form: string): string | undefined {

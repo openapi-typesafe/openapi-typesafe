@@ -32,7 +32,7 @@ function site(path: string, values: readonly string[], passed: readonly string[]
 /** The pieces of the one call of `values` in the shell text `text`. */
 function piecesIn(text: string, values: readonly string[], passed: readonly string[]) {
   const shell = shellOf(text);
-  const [call] = scriptRuns([site(CI, values, passed)], { shellOf: () => shell });
+  const [call] = scriptRuns([site(CI, values, passed)], () => [shell]);
   return call;
 }
 
@@ -91,9 +91,7 @@ describe("scriptRuns", () => {
 
   it("scriptRuns a call no shell text gives is its passed words, open for an expansion", () => {
     const values = ["npm", "run", "gen", "--", "-it", "$X"];
-    const [call] = scriptRuns([site(WORKFLOW, values, ["-it", "$X"])], {
-      shellOf: () => undefined,
-    });
+    const [call] = scriptRuns([site(WORKFLOW, values, ["-it", "$X"])], () => []);
 
     expect(call?.pieces.map(shape)).toEqual([
       { value: "-it", isOneField: true },
@@ -104,7 +102,7 @@ describe("scriptRuns", () => {
 
   it("scriptRuns a word whose literal start is no flag rules an old flag out", () => {
     const values = ["npm", "run", "gen", "--", "out/$X"];
-    const [call] = scriptRuns([site(WORKFLOW, values, ["out/$X"])], { shellOf: () => undefined });
+    const [call] = scriptRuns([site(WORKFLOW, values, ["out/$X"])], () => []);
 
     expect(call?.pieces).toEqual([
       { kind: "written", value: "out/$X", isOneField: false, isFlagRuledOut: true },

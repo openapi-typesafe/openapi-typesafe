@@ -23,6 +23,7 @@ import { DEEP_CHAIN_GROWTH_CASES } from "./deep-chain-growth-cases.js";
 import { FILE_SYSTEM_GROWTH_CASES } from "./file-system-growth-cases.js";
 import { GRAPH_GROWTH_CASES } from "./graph-growth-cases.js";
 import { JOB_SHELL_GROWTH_CASES } from "./job-shell-growth-cases.js";
+import { JUST_GROWTH_CASES } from "./just-growth-cases.js";
 import { MAKE_INCLUDE_GROWTH_CASES } from "./make-include-growth-cases.js";
 import { OPENER_GROWTH_CASES } from "./opener-growth-cases.js";
 import { PASTE_GROWTH_CASES } from "./paste-growth-cases.js";
@@ -595,6 +596,7 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   ...ROUND24_GROWTH_CASES,
   ...ROUND25_GROWTH_CASES,
   ...CALL_GRAPH_GROWTH_CASES,
+  ...JUST_GROWTH_CASES,
   "Compose escapes without a closing brace": {
     base: 50_000,
     run: (size) => withoutDollarEscapes("$${".repeat(size)).length,

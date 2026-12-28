@@ -1,0 +1,59 @@
+import { commandRoles } from "../command-roles.js";
+import { pushTo } from "../list-append.js";
+import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
+import { calledNames, variableNames } from "../shell-policy/variable-calls.js";
+import { fedCall, type TextCall } from "./appended-calls.js";
+import { namedSegment, owningFunction } from "./shell-bodies.js";
+
+/** The commands of one shell text by what they may run, indexed once (shell-calls.ts). */
+export class CommandIndex {
+  /** The commands that run a function or an alias, by its name. */
+  readonly byName = new Map<string, TextCall[]>();
+  /** The words that name a file, by its last segment. */
+  readonly bySegment = new Map<string, TextCall[]>();
+  /** The commands of each function's bodies. */
+  readonly bodies = new Map<string, Invocation[]>();
+  /** The commands whose program the text does not tell. */
+  readonly unresolved: Invocation[] = [];
+
+  constructor(
+    commands: readonly Invocation[],
+    fedScripts: NonNullable<FoundInvocations["fedScripts"]>,
+  ) {
+    const names = variableNames(commands);
+    for (const invocation of commands) {
+      this.add(invocation, names);
+    }
+    // A file a pipe gives a shell is a call of the file with the words after its options.
+    for (const found of fedScripts.flatMap((one) => fedCall(one, commands) ?? [])) {
+      pushTo(this.bySegment, found.segment, found.call);
+    }
+  }
+
+  private add(invocation: Invocation, names: ReturnType<typeof variableNames>): void {
+    const { words } = invocation;
+    const functionName = owningFunction(invocation);
+    const program = commandRoles(words).program;
+    const word = program === undefined ? undefined : words[program];
+    const called = word === undefined ? [] : calledNames(word, names);
+    // A command a variable's value holds (`o="${2:-}"`) runs only where `$o` runs as a
+    // command, which is an unresolved call of its own.
+    const isHeld = (invocation.heldBy?.length ?? 0) > 0;
+    if (called === undefined && !isHeld) {
+      this.unresolved.push(invocation);
+    }
+    for (const name of called ?? []) {
+      pushTo(this.byName, name, { invocation, at: program as number });
+    }
+    for (const [at, one] of words.entries()) {
+      // A path a variable holds (`. "$L"` with `L=./lib.sh`) names the file its values name.
+      const values = namedSegment(one.value) === undefined ? calledNames(one, names) : [one.value];
+      for (const segment of new Set((values ?? []).flatMap((value) => namedSegment(value) ?? []))) {
+        pushTo(this.bySegment, segment, { invocation, at });
+      }
+    }
+    if (functionName !== undefined) {
+      pushTo(this.bodies, functionName, invocation);
+    }
+  }
+}

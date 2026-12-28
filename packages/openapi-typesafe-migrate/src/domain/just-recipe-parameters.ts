@@ -19,18 +19,29 @@ export interface ParameterDefault {
   readonly end: number;
 }
 
+/** A parameter of a recipe: `a`, `$flags="-it"`, `*rest`, `+files`. */
+export interface RecipeParameter {
+  readonly name: string;
+  readonly isExported: boolean;
+  /** Whether it takes every word from its position on (`*`, `+`). */
+  readonly isVariadic: boolean;
+}
+
 /** A recipe's header up to its colon, which just reads and no shell does. */
 export interface RecipeHeader {
+  readonly name: string;
   readonly start: number;
   readonly end: number;
+  readonly parameters: readonly RecipeParameter[];
   readonly defaults: readonly ParameterDefault[];
 }
 
 /** The recipe name at the start of a line, with the quiet `@` prefix. */
-const RECIPE_NAME_RE = /^@?[A-Za-z_][A-Za-z0-9_-]*(?=[ \t:])/gm;
+const RECIPE_NAME_RE = /^@?([A-Za-z_][A-Za-z0-9_-]*)(?=[ \t:])/gm;
 /** One parameter: its kind prefix (`+`, `*`, `$`), its name and its default. */
 const PARAMETER_RE = /^([+*$]*)([A-Za-z_][A-Za-z0-9_-]*)(?:=([\s\S]*))?$/;
 const EXPORT_PREFIX = "$";
+const VARIADIC_RE = /[+*]/;
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 const COLON = ":";
 const EQUALS = "=";
@@ -45,7 +56,7 @@ const depthChange = (char: string | undefined): number =>
   char === OPEN_PAREN ? 1 : char === CLOSE_PAREN ? -1 : 0;
 
 /** A word of the parameter list: its place, literals and parentheses kept whole. */
-interface ParameterWord {
+export interface ParameterWord {
   readonly start: number;
   readonly end: number;
 }
@@ -74,7 +85,7 @@ function headerColon(text: string, from: number): number | undefined {
 }
 
 /** The words between `start` and `end`, split at blanks outside literals and parentheses. */
-function parameterWords(text: string, start: number, end: number): ParameterWord[] {
+export function parameterWords(text: string, start: number, end: number): ParameterWord[] {
   const words: ParameterWord[] = [];
   let wordStart: number | undefined;
   let depth = 0;
@@ -106,6 +117,16 @@ function parameterDefault(text: string, word: ParameterWord): ParameterDefault[]
   return [{ name, isExported, literals, target, start: defaultStart, end: word.end }];
 }
 
+function recipeParameter(text: string, word: ParameterWord): RecipeParameter[] {
+  const match = PARAMETER_RE.exec(text.slice(word.start, word.end));
+  if (match === null) {
+    return [];
+  }
+  const [, prefix = "", name = ""] = match;
+  const isExported = prefix.includes(EXPORT_PREFIX);
+  return [{ name, isExported, isVariadic: VARIADIC_RE.test(prefix) }];
+}
+
 /** The recipe headers of a justfile with the defaults of their parameters. */
 export function recipeHeaders(text: string): RecipeHeader[] {
   return [...text.matchAll(RECIPE_NAME_RE)].flatMap((match) => {
@@ -116,6 +137,8 @@ export function recipeHeaders(text: string): RecipeHeader[] {
     }
     const words = parameterWords(text, nameEnd, colon);
     const defaults = words.flatMap((word) => parameterDefault(text, word));
-    return [{ start: match.index, end: colon, defaults }];
+    const parameters = words.flatMap((word) => recipeParameter(text, word));
+    const name = match[1] as string;
+    return [{ name, start: match.index, end: colon, parameters, defaults }];
   });
 }

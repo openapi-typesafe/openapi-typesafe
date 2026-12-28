@@ -36,6 +36,14 @@ export const aliasBody = (path: string, name: string): BodyKey =>
 export const manifestBody = (manifest: string, name: string): BodyKey =>
   `manifest${SEPARATOR}${manifest}${SEPARATOR}${name}` as BodyKey;
 
+/** A recipe of a justfile, by where its header starts: two may have one name (`[linux]`). */
+export const recipeBody = (justfile: string, start: number): BodyKey =>
+  `recipe${SEPARATOR}${justfile}${SEPARATOR}${start}` as BodyKey;
+
+/** The hub of the just calls that name a recipe the tool does not see: each may be the one. */
+export const anyRecipeBody = (justfile: string): BodyKey =>
+  `any-recipe${SEPARATOR}${justfile}` as BodyKey;
+
 /** What separates a manifest's path from a script's name in the path of the script's text. */
 const SCRIPT_TEXT_SEPARATOR = "\u0001";
 
@@ -43,7 +51,14 @@ const SCRIPT_TEXT_SEPARATOR = "\u0001";
 export const scriptTextPath = (manifest: string, name: string): string =>
   `${manifest}${SCRIPT_TEXT_SEPARATOR}${name}`;
 
-/** The project file a text at `path` is in: the manifest of a script's text, else the file. */
+/** The path a shell run of a recipe is read at, by where it starts in the justfile. */
+export const recipeTextPath = (justfile: string, at: number): string =>
+  `${justfile}${SCRIPT_TEXT_SEPARATOR}${at}`;
+
+/**
+ * The project file a text at `path` is in: the manifest of a script's text, the
+ * justfile of a recipe's, else the file.
+ */
 export const textFile = (path: string): string => path.split(SCRIPT_TEXT_SEPARATOR, 1)[0] ?? path;
 
 /**
@@ -74,6 +89,17 @@ export function heldScripts(invocations: readonly Invocation[]): HeldScript[] {
         : [],
     ),
   );
+}
+
+/** The innermost `sh -c` script that holds a command: a script of a script reads its own words. */
+export function innermostHeld(held: readonly HeldScript[], { words }: Invocation) {
+  const at = words[0]?.start ?? -1;
+  return held
+    .filter((one) => one.start <= at && at < one.end && one.command.words !== words)
+    .reduce<HeldScript | undefined>(
+      (inner, one) => (inner === undefined || one.start > inner.start ? one : inner),
+      undefined,
+    );
 }
 
 /** Where the body of the function a command runs in starts; 0 outside a function. */

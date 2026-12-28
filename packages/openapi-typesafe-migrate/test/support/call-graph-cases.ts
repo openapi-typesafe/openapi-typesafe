@@ -9,6 +9,7 @@ import { BUILTIN_WRITE_CASES } from "./builtin-write-cases.js";
 import { COMMAND_WRITE_CASES } from "./command-write-cases.js";
 import { FLAG_PLACE_CASES } from "./flag-place-cases.js";
 import { HOST_TEXT_CASES } from "./host-text-cases.js";
+import { JUST_GENERATOR_CASES } from "./just-generator-cases.js";
 import { MANIFEST_GENERATOR_CASES } from "./manifest-generator-cases.js";
 import { RUNNER_CALL_CASES } from "./runner-call-cases.js";
 
@@ -321,6 +322,7 @@ const JUST_CASES: readonly CallGraphCase[] = [
     kept: ["gen.sh"],
     callers: ["ci.sh:1"],
     fixedIn: 2,
+    isBuilt: true,
   },
   {
     name: "a just recipe calls a recipe that passes its arguments to a script",
@@ -332,6 +334,7 @@ const JUST_CASES: readonly CallGraphCase[] = [
     kept: ["gen.sh"],
     callers: ["justfile:4"],
     fixedIn: 2,
+    isBuilt: true,
   },
   {
     name: "a just recipe passes its arguments to an npm script",
@@ -343,6 +346,7 @@ const JUST_CASES: readonly CallGraphCase[] = [
     kept: ["package.json"],
     callers: ["ci.sh:1"],
     fixedIn: 2,
+    isBuilt: true,
   },
   {
     name: "a just command line sets an exported variable the recipe reads",
@@ -353,6 +357,7 @@ const JUST_CASES: readonly CallGraphCase[] = [
     kept: ["justfile"],
     callers: ["package.json:6"],
     fixedIn: 2,
+    isBuilt: true,
   },
   {
     name: "an exported just variable read by a grandchild script (value owner)",
@@ -499,6 +504,7 @@ export const CALL_GRAPH_CASES: readonly CallGraphCase[] = [
   ...SHELL_CASES,
   ...POSITION_CASES,
   ...JUST_CASES,
+  ...JUST_GENERATOR_CASES,
   ...OTHER_CASES,
   ...CONTINUED_CASES,
   ...FLAG_PLACE_CASES,

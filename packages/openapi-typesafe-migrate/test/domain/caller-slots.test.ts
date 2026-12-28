@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { type ArgPiece, fillingOf, type Slot } from "../../src/domain/call-graph/caller-slots.js";
+import { type ArgPiece, fillingOf } from "../../src/domain/call-graph/caller-slots.js";
+import type { PositionalSlot as Slot } from "../../src/domain/shell-lexer/parameter-forms.js";
 
 /**
  * The pieces of a call that fill a slot of its callee, checked against bash 5 (the oracle

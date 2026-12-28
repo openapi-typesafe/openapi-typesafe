@@ -1,7 +1,7 @@
 import type { OpenEdge } from "../closed-set.js";
 import type { ManifestPattern } from "../package-script-sites.js";
 import { ALL_WORDS } from "./caller-slots.js";
-import type { BodyKey, GraphCall, GraphSource } from "./graph-calls.js";
+import { type BodyKey, type GraphCall, type GraphSource, OWN_NAMES } from "./graph-calls.js";
 import { bodyParts, nameBody, patternBody } from "./shell-bodies.js";
 import type { ShellCalls } from "./shell-calls.js";
 
@@ -28,6 +28,8 @@ export interface OuterCalls {
   readonly namePatternsOf?:
     | ((manifest: string, name: string) => readonly ManifestPattern[])
     | undefined;
+  /** The calls into a recipe of a justfile, or into the hub of its unnamed ones (just-calls.ts). */
+  readonly recipeCallsOf?: ((body: BodyKey) => readonly GraphCall[]) | undefined;
   /** Who else may run that script, whatever its seen calls. */
   readonly scriptEntryOf?: ((manifest: string, name: string) => OpenEdge | undefined) | undefined;
 }
@@ -41,6 +43,7 @@ const HELD = "held";
 const ALIAS = "alias";
 const MANIFEST = "manifest";
 const PATTERN = "pattern";
+const RECIPE_KINDS: ReadonlySet<string> = new Set(["recipe", "any-recipe"]);
 /** The bodies that a caller outside the project may run; a name is only a hub of calls. */
 const ENTRY_KINDS: ReadonlySet<string> = new Set([SCRIPT, FUNCTION, HELD, ALIAS]);
 
@@ -51,6 +54,7 @@ const hubCall = (from: BodyKey, path: string): GraphCall => ({
   at: 0,
   location: path,
   pieces: [{ kind: "forward", slot: ALL_WORDS, isSplit: false, isOneField: false }],
+  names: OWN_NAMES,
   isSure: true,
   isEditable: false,
 });
@@ -104,6 +108,9 @@ export function shellGraphSource(
     }
     if (kind === PATTERN) {
       return outer.scriptRunsOf?.(path, name) ?? [];
+    }
+    if (RECIPE_KINDS.has(kind ?? "")) {
+      return outer.recipeCallsOf?.(body) ?? [];
     }
     if (kind === ALIAS) {
       return textOf(path)?.aliasUsesOf(name) ?? [];

@@ -10,10 +10,16 @@ import { ownParsedCommands } from "../shell-policy/parsed-commands.js";
 import { isShadowed } from "../shell-policy/script-call-findings.js";
 import { APPENDED_WORDS } from "./appended-calls.js";
 import type { ArgPiece } from "./caller-slots.js";
-import { mayBeginFlag } from "./flag-places.js";
 import type { GraphCall } from "./graph-calls.js";
 import { manifestBody, scriptTextPath } from "./shell-bodies.js";
 import { ShellCalls } from "./shell-calls.js";
+import {
+  commandCall,
+  type ShellSite,
+  type ShellsOf,
+  siteCalls,
+  writtenPieces,
+} from "./site-calls.js";
 
 /**
  * The manifest front-end of the call graph (docs/architecture/migrate-call-graph.md, "Stage 2 as
@@ -37,9 +43,6 @@ const NPM = "npm";
 const PNPM = "pnpm";
 const OPEN_WORDS: OpenEdge = "open-words";
 const NO_VISIBLE_CALLER: OpenEdge = "no-visible-caller";
-const KEY_SEPARATOR = "\u0000";
-/** The text of a word before the first part the shell expands or a runner fills. */
-const LITERAL_START_RE = /^[^$`{]*/;
 
 /** A piece that may give no field, as a manager may read it as its own or drop it. */
 const unproven = (piece: ArgPiece): ArgPiece => ({ ...piece, isOneField: false });
@@ -121,75 +124,35 @@ export function scriptEntry(text: string): OpenEdge | undefined {
   return isEnd ? NO_VISIBLE_CALLER : undefined;
 }
 
-/** What the calls of a script are read with. */
-export interface ScriptRunReading {
-  /** The shell calls of a file, or of a script's text for a command of a manifest script. */
-  readonly shellOf: (path: string, script: string | undefined) => ShellCalls | undefined;
-}
-
-/** The key of a command: its place, which is one for a whole script's text, and its words. */
-const keyOf = (location: string, values: readonly string[]): string =>
-  [location, ...values].join(KEY_SEPARATOR);
-
-/** The manager calls of a shell text by place and words, in the order of the text. */
-function managerCalls(shell: ShellCalls): Map<string, GraphCall[]> {
-  const found = new Map<string, GraphCall[]>();
+/** The manager calls of a shell text, each with its command (site-calls.ts). */
+function managerCalls(shell: ShellCalls): ShellSite<GraphCall>[] {
   const replacements = builtinReplacements(shell.commands);
-  for (const invocation of shell.commands) {
+  return shell.commands.flatMap((invocation) => {
     const values = invocation.words.map(({ value }) => value);
     const read = readManagerInvocation(values);
-    if (read !== undefined) {
-      const rule = (pieces: ArgPiece[]) => runnerRule(read, values, pieces);
-      const at = read.programAt;
-      const call = shell.callOfWords({ invocation, at, indexes: read.passedAt, rule });
-      const isFed = read.passedAt.some((at) => at >= values.length);
-      const isSure = call.isSure && !isShadowed(replacements, invocation);
-      const ruled = { ...call, isSure, edge: isFed ? OPEN_WORDS : call.edge };
-      const key = keyOf(call.location, values);
-      found.set(key, [...(found.get(key) ?? []), ruled]);
+    if (read === undefined) {
+      return [];
     }
-  }
-  return found;
+    const rule = (pieces: ArgPiece[]) => runnerRule(read, values, pieces);
+    const at = read.programAt;
+    const call = shell.callOfWords({ invocation, at, indexes: read.passedAt, rule });
+    const isFed = read.passedAt.some((index) => index >= values.length);
+    const isSure = call.isSure && !isShadowed(replacements, invocation);
+    return [{ invocation, call: { ...call, isSure, edge: isFed ? OPEN_WORDS : call.edge } }];
+  });
 }
 
-/** Whether a word that expands may be an old flag, by its literal start (flag-places.ts). */
-const mayGive = (value: string): boolean => mayBeginFlag(LITERAL_START_RE.exec(value)?.[0] ?? "");
-
 /** The call of a site that no shell text gives: its passed words as written pieces. */
-function writtenCall(site: ScriptCallSite): GraphCall {
-  const { command, passed, passesOn } = site;
-  const location = `${command.path}:${command.line}`;
-  const written = passed.map((value): ArgPiece => {
-    const isOneField = !expandsWord(value);
-    return { kind: "written", value, isOneField, isFlagRuledOut: !isOneField && !mayGive(value) };
-  });
-  const { script } = command;
-  return {
-    ...{ from: script === undefined ? undefined : manifestBody(command.path, script) },
-    ...{ path: command.path, at: 0, location },
-    pieces: passesOn ? [...written, APPENDED_WORDS] : written,
-    isSure: false,
-    isEditable: false,
-  };
+function writtenCall({ command, passed, passesOn }: ScriptCallSite): GraphCall {
+  const written = writtenPieces(passed);
+  return { ...commandCall(command), pieces: passesOn ? [...written, APPENDED_WORDS] : written };
 }
 
 /** The calls that run a script: each site, read from its shell text where it has one. */
-export function scriptRuns(sites: readonly ScriptCallSite[], reading: ScriptRunReading) {
-  const known = new Map<ShellCalls, Map<string, GraphCall[]>>();
-  const used = new Map<string, number>();
-  return sites.map((site): GraphCall => {
-    const { command } = site;
-    const shell = reading.shellOf(command.path, command.script);
-    const calls = shell === undefined ? undefined : (known.get(shell) ?? managerCalls(shell));
-    if (shell !== undefined && calls !== undefined) {
-      known.set(shell, calls);
-    }
-    const isScript = command.script !== undefined && shell !== undefined;
-    const location = isScript ? shell.locate(0) : `${command.path}:${command.line}`;
-    const key = keyOf(location, command.values);
-    const index = used.get(key) ?? 0;
-    used.set(key, index + 1);
-    const call = calls?.get(key)?.[index];
-    return call === undefined ? writtenCall(site) : { ...call, isSure: call.isSure && site.isSure };
-  });
+export function scriptRuns(sites: readonly ScriptCallSite[], shellsOf: ShellsOf): GraphCall[] {
+  const reading = { shellsOf, read: managerCalls, written: writtenCall };
+  return siteCalls(sites, reading).map((call, index) => ({
+    ...call,
+    isSure: call.isSure && sites[index]?.isSure === true,
+  }));
 }

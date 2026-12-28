@@ -1,8 +1,6 @@
 import { OUTSIDE_VALUE, type ReachingSets } from "../file-variables.js";
-import type { ShellAssignment } from "../shell-assignments.js";
 import type { LoopVariable } from "../shell-invocations/command-scopes.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
-import { parameterFormOf } from "../shell-lexer/parameter-forms.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
 import { commandWrites, type WriteContext } from "../shell-policy/command-writes.js";
 import { deferredWrites } from "../shell-policy/deferred-writes.js";
@@ -14,10 +12,24 @@ import {
 } from "../shell-policy/positional-sets.js";
 import { eventContext, loopEvents } from "../shell-policy/variable-events.js";
 import { variableReach } from "../shell-policy/variable-reach.js";
-import type { Slot } from "./caller-slots.js";
+import { ALL_WORDS, movedSlot, type Slot } from "./caller-slots.js";
+import {
+  assignedParts,
+  type CopiedNames,
+  type PlacedSet,
+  readsCopy,
+  type ValueRead,
+  valueRead,
+} from "./copied-values.js";
 import { mayHoldUnseenFlag, valueMayBeFlag } from "./flag-places.js";
 import { mayReadAny, onlyPart, type VariableUse, variableUse } from "./variable-uses.js";
-import { LITERAL_WORD, OPEN_WORD, readParts, type WordReading } from "./word-reading.js";
+import {
+  LITERAL_WORD,
+  OPEN_WORD,
+  type OuterNames,
+  readParts,
+  type WordReading,
+} from "./word-reading.js";
 
 /**
  * The words of a body that read its parameters through a variable (docs/architecture/
@@ -32,67 +44,7 @@ import { LITERAL_WORD, OPEN_WORD, readParts, type WordReading } from "./word-rea
 /** What the copies are read from: a text's commands and the names its loops set. */
 export type CopyReading = Pick<FoundInvocations, "invocations" | "loopVariables" | "holeScopes">;
 
-const DOUBLE_QUOTE = '"';
 const FIRST = 1;
-
-/** The slot a value of one parameter reads, and whether it is an array of its words. */
-interface ValueRead {
-  readonly slot: Slot;
-  readonly isArray: boolean;
-}
-
-/** The slot a value's parts read as one exact parameter (`"$1"`, `("$@")`), if they do. */
-function valueRead(text: string, parts: readonly WordPart[]): ValueRead | undefined {
-  const only = onlyPart(parts);
-  if (only?.part.kind === "array-list") {
-    const slot = arraySlot(text.slice(only.part.body.start, only.part.body.end).trim());
-    return slot === undefined ? undefined : { slot, isArray: true };
-  }
-  const read = readParts(text, parts);
-  return read.kind === "slot" && read.isHole !== true
-    ? { slot: read.slot, isArray: false }
-    : undefined;
-}
-
-/** The slot of an array's list of one quoted expansion of all the words: `"$@"`, `"${@:2}"`. */
-function arraySlot(list: string): Slot | undefined {
-  const isQuoted = list.startsWith(DOUBLE_QUOTE) && list.endsWith(DOUBLE_QUOTE) && list.length > 1;
-  const inner = isQuoted ? list.slice(1, -1) : "";
-  const form = parameterFormOf(inner);
-  const isOne = !inner.includes(DOUBLE_QUOTE) && form.kind === "positional" && form.isAll;
-  return isOne && form.slot.kind === "from" ? form.slot : undefined;
-}
-
-/** The parts of an assignment's value: its word's parts after `NAME=`. */
-function assignedParts(parts: readonly WordPart[], head: number): WordPart[] | undefined {
-  const [first, ...rest] = parts;
-  const length = first === undefined ? 0 : first.span.end - first.span.start;
-  if (first?.kind !== "literal" || length < head) {
-    return undefined;
-  }
-  // The head may be glued to the start of the value: `FLAGS=-it` is one literal part.
-  const start = first.span.start + head;
-  return length === head
-    ? rest
-    : [{ kind: "literal", span: { start, end: first.span.end } }, ...rest];
-}
-
-/** A set of a variable: its command, its assignment, and its value's parts. */
-interface PlacedSet {
-  readonly invocation: Invocation;
-  readonly assignment: ShellAssignment;
-  readonly parts: readonly WordPart[] | undefined;
-}
-
-/** Whether a value's parts read a parameter, or a name that holds one (`copied`). */
-function readsCopy(text: string, parts: readonly WordPart[], copied: ReadonlySet<string>) {
-  const isArray = parts.some((part) => part.kind === "array-list");
-  const own = readParts(text, parts).kind !== "literal";
-  const list = isArray && parts.some((part) => readParts(text, [part]).kind !== "literal");
-  return own || list || mayReadAny(text, parts, copied);
-}
-
-const moved = (slot: Slot, shift: number): Slot => ({ ...slot, position: slot.position + shift });
 
 /** The reading of words with what the text's variables copy of the parameters (above). */
 export class ParameterCopies {
@@ -110,7 +62,16 @@ export class ParameterCopies {
   private isAnyWritten = false;
   private readonly context: WriteContext;
 
-  constructor(read: CopyReading) {
+  /** The names the tool around the shell fills, and the word that may hold any of them. */
+  private readonly outer: OuterNames | undefined;
+  private readonly openWord: WordReading;
+  private readonly names: CopiedNames;
+
+  constructor(read: CopyReading, outer?: OuterNames) {
+    this.outer = outer;
+    this.names = { copied: this.copied, outer };
+    this.openWord =
+      outer === undefined ? OPEN_WORD : { kind: "open", among: [ALL_WORDS, ...outer.all] };
     this.invocations = read.invocations;
     this.loops = read.loopVariables;
     this.read = read;
@@ -150,7 +111,7 @@ export class ParameterCopies {
     const { text } = invocation.script;
     const isReader =
       ends.length > 0 &&
-      invocation.lexed.some(({ parts }) => readParts(text, parts).kind !== "literal");
+      invocation.lexed.some(({ parts }) => readParts(text, parts, this.outer).kind !== "literal");
     for (const name of [...ends, ...writes.unsets, ...writes.locals]) {
       this.write(name);
       if (isReader && ends.includes(name)) {
@@ -172,7 +133,7 @@ export class ParameterCopies {
       for (const { invocation, assignment, parts } of this.sets.values()) {
         const { text } = invocation.script;
         // A value the tool does not split into parts is read as open.
-        if (parts === undefined || readsCopy(text, parts, this.copied)) {
+        if (parts === undefined || readsCopy(text, parts, this.names)) {
           this.copied.add(assignment.name);
         }
       }
@@ -181,7 +142,7 @@ export class ParameterCopies {
         const text = loop.items?.text ?? "";
         // `for x` with no list runs over the parameters.
         const isCopy =
-          words.length === 0 || words.some(({ parts }) => readsCopy(text, parts, this.copied));
+          words.length === 0 || words.some(({ parts }) => readsCopy(text, parts, this.names));
         // A line of input (`REPLY` of `select`) is no word of the list.
         if (isCopy && loop.isInput !== true) {
           this.copied.add(loop.name);
@@ -198,16 +159,16 @@ export class ParameterCopies {
   readonly readWord = (command: Invocation, index: number): WordReading => {
     const parts = command.lexed[index]?.parts ?? [];
     const { text } = command.script;
-    const own = readParts(text, parts);
+    const own = readParts(text, parts, this.outer);
     if (own.kind !== "literal") {
-      return own;
+      return this.isRewritten(text, parts) ? this.rewritten(command, index) : own;
     }
     if (!mayReadAny(text, parts, this.copied)) {
       return LITERAL_WORD;
     }
     const use = variableUse(text, parts);
     if (use === undefined || !this.copied.has(use.name)) {
-      return OPEN_WORD;
+      return this.openWord;
     }
     const at = command.words[index]?.start ?? 0;
     const loop = this.loops.find(
@@ -216,6 +177,21 @@ export class ParameterCopies {
     const frame = parameterFrame(command.scope);
     return loop === undefined ? this.setCopy(use, at, frame) : this.loopCopy(use, loop, frame);
   };
+
+  /** Whether a word uses an outer name that the text sets itself (`flags="$flags -x"`). */
+  private isRewritten(text: string, parts: readonly WordPart[]): boolean {
+    const use = this.outer === undefined ? undefined : variableUse(text, parts);
+    return use !== undefined && (this.isAnyWritten || this.writes.has(use.name));
+  }
+
+  /** What a word reads that uses such a name: nothing where only literal sets reach it. */
+  private rewritten(command: Invocation, index: number): WordReading {
+    const use = variableUse(command.script.text, command.lexed[index]?.parts ?? []);
+    this.reachingSets ??= variableReach(this.read);
+    const at = command.words[index]?.start ?? 0;
+    const reaching = this.reachingSets(use?.name ?? "", at) ?? [OUTSIDE_VALUE];
+    return reaching.every((one) => this.isLiteralSet(one)) ? LITERAL_WORD : this.openWord;
+  }
 
   /**
    * Whether the word at `index` may give an old flag the tool does not see (flag-places.ts): by
@@ -250,7 +226,7 @@ export class ParameterCopies {
     if (set?.parts === undefined) {
       return false;
     }
-    return !readsCopy(set.invocation.script.text, set.parts, this.copied);
+    return !readsCopy(set.invocation.script.text, set.parts, this.names);
   }
 
   /** A use of a variable that one set of the use's frame gives. */
@@ -264,25 +240,26 @@ export class ParameterCopies {
     const set =
       offset === undefined || offset === OUTSIDE_VALUE ? undefined : this.sets.get(offset);
     if (set === undefined || rest.length > 0 || !isSameOwner(set.invocation.scope, frame)) {
-      return OPEN_WORD;
+      return this.openWord;
     }
     const { invocation, parts } = set;
-    const read = parts === undefined ? undefined : valueRead(invocation.script.text, parts);
+    const read =
+      parts === undefined ? undefined : valueRead(invocation.script.text, parts, this.outer);
     const shift = sureShiftAt(
       { scope: invocation.scope, at: invocation.words[0]?.start ?? 0 },
       this.invocations,
     );
     if (read === undefined || shift === undefined) {
-      return OPEN_WORD;
+      return this.openWord;
     }
-    const slot = moved(read.slot, shift);
+    const slot = movedSlot(read.slot, shift);
     const isSplit = !use.isQuoted;
     if (!read.isArray) {
       return { kind: "slot", slot, isOneField: use.isQuoted, isSplit, isCopy: true };
     }
     if (use.elements === undefined) {
       // `$a` is the first element.
-      const first: Slot = { kind: "at", position: slot.position };
+      const first: Slot = slot.kind === "from" ? { ...slot, kind: "at" } : slot;
       return { kind: "slot", slot: first, isOneField: use.isQuoted, isSplit, isCopy: true };
     }
     const isOneField = use.isQuoted && use.elements === "star";
@@ -293,18 +270,19 @@ export class ParameterCopies {
   private loopCopy(use: VariableUse, loop: LoopVariable, frame: ParameterFrame): WordReading {
     const items = loop.items;
     const [item, ...rest] = items?.words ?? [];
-    const read = item === undefined ? undefined : valueRead(items?.text ?? "", item.parts);
+    const read =
+      item === undefined ? undefined : valueRead(items?.text ?? "", item.parts, this.outer);
     const all: ValueRead = { slot: { kind: "from", position: FIRST }, isArray: false };
     const list = item === undefined ? all : read;
     const shift = sureShiftAt({ scope: loop.scope, at: loop.offset }, this.invocations);
     const isOnlyWrite = !this.isAnyWritten && this.writes.get(use.name) === 1;
     const isOwn = isSameOwner(loop.scope, frame) && isOnlyWrite;
     if (list === undefined || rest.length > 0 || shift === undefined || !isOwn || loop.isInput) {
-      return OPEN_WORD;
+      return this.openWord;
     }
     const isQuotedItem = item === undefined || onlyPart(item.parts)?.isQuoted === true;
     const isOneField = use.isQuoted && isQuotedItem;
-    const slot = moved(list.slot, shift);
+    const slot = movedSlot(list.slot, shift);
     return { kind: "slot", slot, isOneField, isSplit: !isOneField, isCopy: true };
   }
 }

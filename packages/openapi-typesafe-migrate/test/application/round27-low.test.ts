@@ -104,13 +104,13 @@ describe("migrateProject and the low findings of round 27", () => {
     expect(result.allSteps).toEqual([]);
   });
 
-  it("migrateProject names no kept place that an open caller renamed after all", async () => {
+  it("migrateProject keeps a recipe whose positional arguments get an old flag from just", async () => {
     const justfile = 'set positional-arguments\ngen *a:\n    npx openapi-typescript a.yaml "$@"\n';
 
     const result = await migrated({ "package.json": manifest({ gen: "just gen -it" }), justfile });
 
     const callers = result.allSteps.filter(({ kind }) => kind === "caller-arguments");
-    expect(result.files.justfile).toContain("npx openapi-typesafe a.yaml");
-    expect(callers.some((step) => "keptAt" in step && step.keptAt !== undefined)).toBe(false);
+    expect(result.files.justfile).toBe(justfile);
+    expect(callers).toEqual([expect.objectContaining({ keptAt: "justfile:3" })]);
   });
 });

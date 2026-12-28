@@ -8,6 +8,7 @@ import {
   valuesAt,
 } from "../domain/config-tree.js";
 import {
+  type CommandText,
   dockerfileCommandTexts,
   execWordsLine,
   justfileRecipeTexts,
@@ -32,11 +33,11 @@ import { isPending, type ReadContext, readRound } from "./makefile-read-context.
 import type { DocumentReaders } from "./ports.js";
 import {
   baseName,
+  holdsRecipes,
   isCiConfigFile,
   isDockerfileName,
   isMakefilePath,
   isShellScriptPath,
-  JUSTFILE_NAMES,
   MANIFEST_FILE,
   TASKFILE_NAMES,
 } from "./project-file-names.js";
@@ -91,10 +92,9 @@ const holdsCommands = (path: string): boolean =>
   isManifest(path) ||
   isShellScriptPath(path) ||
   isMakefilePath(path) ||
-  JUSTFILE_NAMES.has(baseName(path)) ||
+  holdsRecipes(path) ||
   isDockerfileName(baseName(path));
 
-/** The scripts of a manifest text, by name, with where each command string starts. */
 /** A script of a manifest: its command, and the line of the manifest it is written on. */
 export interface ScriptText {
   readonly text: string;
@@ -106,6 +106,7 @@ const scriptText = (value: TreeScalar, lineOf: (offset: number) => number): Scri
   line: lineOf(value.start),
 });
 
+/** The scripts of a manifest text, by name, with where each command string starts. */
 function manifestScripts(text: string, readers: DocumentReaders) {
   const read = readers.json.read(text);
   const document = read.kind === "read" ? read.documents[0] : undefined;
@@ -195,12 +196,12 @@ function textsOf(path: string, text: string, reading: CommandIndexReading): Plac
   if (isYamlCommandFile(path)) {
     return yamlTexts(path, text, reading);
   }
-  const placed = (texts: { offset: number; text: string }[], at: string | undefined) =>
+  const placed = (texts: readonly CommandText[], at: string | undefined) =>
     texts.map((one) => ({ ...one, folder: at }));
   if (isMakefilePath(path)) {
     return placed(makefileRecipeTexts(text), folder);
   }
-  if (JUSTFILE_NAMES.has(baseName(path))) {
+  if (holdsRecipes(path)) {
     return placed(justfileRecipeTexts(text), folder);
   }
   if (isDockerfileName(baseName(path))) {

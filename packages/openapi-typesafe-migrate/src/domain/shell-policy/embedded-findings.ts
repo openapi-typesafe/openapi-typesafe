@@ -1,24 +1,18 @@
 import type { Finding, Locate } from "../argument-findings.js";
 import type { FileVariables, VariableProgramUse } from "../file-variables.js";
-import { logicalLines } from "../line-continuations.js";
 import type { ManualStep } from "../migration-findings.js";
 import { type PathNode, PathTree } from "../shell-invocations/path-tree.js";
 import { type FileCopy, SharedFileRuns } from "../shell-invocations/shared-file-runs.js";
-import type { EmbeddedScript, StubFlow } from "../source/embedded-script.js";
-import {
-  composeMaps,
-  identityMap,
-  type SourceMap,
-  sourceOffset,
-  sourceSpan,
-} from "../source/source-map.js";
+import type { EmbeddedScript } from "../source/embedded-script.js";
+import { type SourceMap, sourceOffset, sourceSpan } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
 import type { WordSpan } from "../word-places.js";
 import { heldPathFindings } from "./held-path-uses.js";
 import { piecedFinding, placedWordSpan } from "./placed-word-spans.js";
 import { scriptReading } from "./script-findings.js";
 import type { ProgramFolders } from "./search-path.js";
-import type { PriorShell, SourceSite } from "./shell-effects.js";
+import type { PriorShell, ScriptCallerGraph, SourceSite } from "./shell-effects.js";
+import { type ShellRun, shellRuns } from "./shell-runs.js";
 import { sourceNamedFinding } from "./step-words.js";
 
 /**
@@ -27,6 +21,12 @@ import { sourceNamedFinding } from "./step-words.js";
  * policy as a script file, and each finding is placed in the Source through the text's map, so
  * an edit changes the Source and a step names `Source.slice(span)`.
  */
+
+/**
+ * The project's call graph with one shell run of a file in it, by where the run starts in the
+ * Source and its text (just-calls.ts); undefined where no graph reads the run.
+ */
+export type RunGraphOf = (at: number, text: string) => ScriptCallerGraph | undefined;
 
 /** An embedded script with what its file knows about it (script-findings.ts `ScriptContext`). */
 export interface EmbeddedRead {
@@ -72,6 +72,8 @@ export interface EmbeddedRead {
   readonly holds?: string | undefined;
   /** Whether the script's output is a value that may run (data-flow.ts `InvocationReads`). */
   readonly isOutputValue?: boolean;
+  /** The call graph of the script's shell runs, where their callers are read. */
+  readonly graphOf?: RunGraphOf | undefined;
 }
 
 /** A copy of files from the file system named `from` into the one named `to`. */
@@ -89,63 +91,6 @@ export interface FileSystems {
    * user calls as they like): a file that one writes may run in any other, before or after.
    */
   readonly inAnyOrder?: readonly string[];
-}
-
-/** A part of an embedded script that one shell reads: its text, holes and map to the Source. */
-interface ShellRun {
-  readonly source: string;
-  readonly text: string;
-  readonly holes: readonly Span[];
-  readonly map: SourceMap;
-  readonly seams: readonly number[];
-  /** What text read elsewhere does to the data of this run (embedded-script.ts `StubFlow`). */
-  readonly flows: readonly StubFlow[];
-}
-
-/** The runs of a script: the whole text, or each logical line in `line` mode. */
-function shellRuns(source: string, script: EmbeddedScript): ShellRun[] {
-  const holes = script.holes.map((hole) => hole.span);
-  if (script.mode === "whole") {
-    const { text, map, seams = [], flows = [] } = script;
-    return [{ source, text, holes, map, seams, flows }];
-  }
-  const lines = logicalLines(script.text);
-  const holesOf = inLines(lines, holes, (hole) => hole);
-  const seamsOf = inLines(lines, script.seams ?? [], (seam) => ({ start: seam, end: seam }));
-  const flowsOf = inLines(lines, script.flows ?? [], ({ at }) => ({ start: at, end: at }));
-  return lines.map((line, index) => ({
-    source,
-    text: script.text.slice(line.start, line.end),
-    holes: (holesOf[index] ?? []).map((hole) => ({
-      start: hole.start - line.start,
-      end: hole.end - line.start,
-    })),
-    map: composeMaps(script.map, identityMap(line)),
-    seams: (seamsOf[index] ?? [])
-      .filter((seam) => seam > line.start && seam < line.end)
-      .map((seam) => seam - line.start),
-    flows: (flowsOf[index] ?? []).map((flow) => ({ ...flow, at: flow.at - line.start })),
-  }));
-}
-
-/**
- * The items of a text that each of its `lines` holds whole, by line: both are in order, so one
- * walk over them does it and the work stays linear in the lines and the items.
- */
-function inLines<T>(lines: readonly Span[], items: readonly T[], spanOf: (item: T) => Span): T[][] {
-  const found: T[][] = lines.map(() => []);
-  let line = 0;
-  for (const item of items) {
-    const span = spanOf(item);
-    while (line < lines.length && (lines[line] as Span).end < span.start) {
-      line += 1;
-    }
-    const current = lines[line];
-    if (current !== undefined && span.start >= current.start && span.end <= current.end) {
-      found[line]?.push(item);
-    }
-  }
-  return found;
 }
 
 /**
@@ -210,6 +155,7 @@ function runReading(run: ShellRun, read: EmbeddedRead, locate: Locate, later: Sh
     fileSystem: _fileSystem,
     workingDirectory,
     variablesIn,
+    graphOf,
     ...known
   } = read;
   const isRunLater = (key: string): boolean => later.runs(key, workingDirectory);
@@ -218,6 +164,7 @@ function runReading(run: ShellRun, read: EmbeddedRead, locate: Locate, later: Sh
     ...known,
     ...(variables === undefined ? {} : { variables }),
     holes: run.holes,
+    callerGraph: graphOf?.(sourceOffset(run.map, 0), run.text),
     isRunLater,
     flows: run.flows,
     isWrittenAsIs: (span: Span) => isWrittenAsIs(run, span),
@@ -263,7 +210,9 @@ function addRunsInAnyOrder(
     typeof fileSystem === "string" && (files.inAnyOrder ?? []).includes(fileSystem);
   for (const { run, read, fileSystem } of runs.filter((each) => isInAnyOrder(each.fileSystem))) {
     // The files a shell runs do not hang on what later shells run: no file runs later here.
-    const { runFiles } = runReading(run, read, locate, new SharedFileRuns(files.paths));
+    // Nor do they hang on its callers, whose sites the graph lists once, for the findings below.
+    const { graphOf: _graphOf, ...own } = read;
+    const { runFiles } = runReading(run, own, locate, new SharedFileRuns(files.paths));
     runsOf(fileSystem).add(runFiles, read.workingDirectory);
   }
 }

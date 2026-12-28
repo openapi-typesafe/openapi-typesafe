@@ -6,6 +6,11 @@ export const YAML_EXTENSIONS: ReadonlySet<string> = new Set([".yml", ".yaml"]);
 /** Makefiles, justfiles and Dockerfiles, by the names make, just and docker look for. */
 export const MAKEFILE_NAMES: ReadonlySet<string> = new Set(["Makefile", "makefile", "GNUmakefile"]);
 export const JUSTFILE_NAMES: ReadonlySet<string> = new Set(["justfile", "Justfile", ".justfile"]);
+/** The files that justfiles import (`import 'ci.just'`), whose recipes run as theirs. */
+const JUST_IMPORT_EXTENSION = ".just";
+/** Whether a file holds recipes of just: a justfile, or one that a justfile may import. */
+export const holdsRecipes = (path: string): boolean =>
+  JUSTFILE_NAMES.has(baseName(path)) || path.endsWith(JUST_IMPORT_EXTENSION);
 export const DOCKERFILE_NAMES: ReadonlySet<string> = new Set(["Dockerfile", "Containerfile"]);
 /**
  * The names a Dockerfile goes by beside its own (round 20): `Dockerfile.dev`, `gen.Dockerfile`,

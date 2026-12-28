@@ -75,6 +75,12 @@ export interface ProjectSourcedScripts {
     name: string,
     text: string,
   ) => ScriptCallerGraph | undefined;
+  /** The call graph a shell run of a justfile's recipe is read in. */
+  readonly recipeGraphOf?: (
+    path: string,
+    at: number,
+    text: string,
+  ) => ScriptCallerGraph | undefined;
   /** Whether callers pass a script words that set names of its make call; none without. */
   readonly passesMakeNames?: PassesMakeNames;
 }
@@ -215,6 +221,7 @@ export async function planSourcedScripts(
     userPrograms: { ...programs, startPathIn },
     readScript: (path) => (isShellScriptPath(path) ? readOf(path, context) : undefined),
     scriptGraphOf: callerGraphs.ofScript,
+    recipeGraphOf: callerGraphs.ofRecipe,
     passesMakeNames,
   };
 }

@@ -140,7 +140,7 @@ const JUST_CASES: readonly CallGraphCase[] = [
     kept: [],
     callers: [],
   }),
-  stage2({
+  built({
     name: "a just recipe passes its rest parameter with an old flag on",
     files: {
       "package.json": MANIFEST,
@@ -151,7 +151,7 @@ const JUST_CASES: readonly CallGraphCase[] = [
     kept: ["gen.sh"],
     callers: ["ci.sh:1"],
   }),
-  stage2({
+  built({
     name: "a just variable set on the command line reaches a script",
     files: {
       "package.json": MANIFEST,

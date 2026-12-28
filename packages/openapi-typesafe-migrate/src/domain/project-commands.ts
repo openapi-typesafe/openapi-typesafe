@@ -1,7 +1,7 @@
 import type { CommandText } from "./file-command-texts.js";
 import { projectPathFrom } from "./relative-references.js";
 import { findInvocations } from "./shell-invocations/invocation-finder.js";
-import { ownParsedCommands, PARSED_COMMAND_READER } from "./shell-policy/parsed-commands.js";
+import { ownParsedCommands } from "./shell-policy/parsed-commands.js";
 import {
   changesShellState,
   isInFunction,
@@ -185,8 +185,10 @@ export function fileCommands(
 ): ProjectCommand[] {
   const starts = lineStarts(fileText);
   const isKept = (next: string) => isFolder(next) || isFolder(folderOf(next));
-  return texts.flatMap(({ offset, text, folder, script }) => {
-    const commands = PARSED_COMMAND_READER.commands(text).filter((words) => words.length > 0);
+  return texts.flatMap(({ offset, text, folder, script, holes }) => {
+    const commands = findInvocations(text, holes)
+      .invocations.map(({ words }) => words)
+      .filter((words) => words.length > 0);
     const lastStart = lastCommandStart(text);
     const takesAppended = script !== undefined && lastTakesAppended(text, lastStart);
     const firstLine = lineOf(starts, offset);

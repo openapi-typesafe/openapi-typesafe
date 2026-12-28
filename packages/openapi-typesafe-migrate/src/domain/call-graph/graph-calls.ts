@@ -1,6 +1,7 @@
 import type { OpenEdge } from "../closed-set.js";
+import type { PositionalSlot } from "../shell-lexer/parameter-forms.js";
 import type { PassedFlags } from "../shell-policy/caller-arguments.js";
-import type { ArgPiece } from "./caller-slots.js";
+import type { ArgPiece, Slot } from "./caller-slots.js";
 
 /**
  * The nodes and edges of the call graph (docs/architecture/migrate-call-graph.md): the bodies,
@@ -10,6 +11,30 @@ import type { ArgPiece } from "./caller-slots.js";
 
 /** A runnable body: its kind and place (`script:gen.sh`, `function:lib.sh:f:12`). */
 export type BodyKey = string & { readonly __body: unique symbol };
+
+/** A parameter of a just recipe: the positions its name reads, and what its default reads. */
+export interface NamedParameter {
+  readonly slot: PositionalSlot;
+  readonly defaults: readonly Slot[];
+}
+
+/** What a call gives the named slots of its callee (call-filling.ts). */
+export interface NamedPieces {
+  /** The variables of the callee's file that the call sets (`just flags=-it gen`). */
+  readonly variables?: ReadonlyMap<string, readonly ArgPiece[]> | undefined;
+  /** The parameters that the positions of the call fill, by name. */
+  readonly parameters?: ReadonlyMap<string, NamedParameter> | undefined;
+  /** Whether the callee reads the call's words by position too (`$1`, `"$@"`). */
+  readonly isPositional?: boolean | undefined;
+  /**
+   * The caller's own names that the callee reads too: its file's variables, for a recipe that
+   * depends on another; all of them, for a body of the same text (a function of a recipe).
+   */
+  readonly passes?: "variables" | "all" | undefined;
+}
+
+/** The names of a body run in its caller's own text. */
+export const OWN_NAMES: NamedPieces = { passes: "all" };
 
 /** A call into a body. */
 export interface GraphCall {
@@ -22,6 +47,8 @@ export interface GraphCall {
   /** `path:line` of the call, which its step names. */
   readonly location: string;
   readonly pieces: readonly ArgPiece[];
+  /** What it gives the names its callee reads, where the callee reads any. */
+  readonly names?: NamedPieces | undefined;
   /** Why the call may pass more than its pieces: a part the front-end did not read. */
   readonly edge?: OpenEdge | undefined;
   /** Old flags it gives in a part that is no piece (a `set` before a forward). */

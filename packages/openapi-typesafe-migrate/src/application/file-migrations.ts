@@ -109,7 +109,9 @@ const makefile: FileKind["migrate"] = whenNamed((text, path, context) =>
 );
 
 const justfile: FileKind["migrate"] = whenNamed((text, path, context) =>
-  migrateJustfile(text, path, context.keptBodies.get(path), context.heldValues.get(path)),
+  migrateJustfile(text, path, context.heldValues.get(path), (at, run) =>
+    context.sourcedScripts.recipeGraphOf?.(path, at, run),
+  ),
 );
 
 /** A Dockerfile, by its name or as a Compose `build` names it, kept for a run's old flags. */

@@ -1,16 +1,16 @@
 import type { OpenEdge } from "../closed-set.js";
 import { appendAll } from "../list-append.js";
+import { callFilling, filledSite } from "./call-filling.js";
 import {
   ALL_WORDS,
   type AskedSlot,
   type FilledForward,
-  fillingOf,
+  isNamedSlot,
   type SlotFilling,
   slotKey,
 } from "./caller-slots.js";
 import {
   type CallerReach,
-  callSite,
   EMPTY_SUMMARY,
   joinSummaries,
   type LocatedEdge,
@@ -41,16 +41,6 @@ const FLAG_PLACE = "flag";
 const VALUE_PLACE = "value";
 /** The edge of a forward in a text that runs itself: its callers are not in the project. */
 const ROOT_FORWARD: OpenEdge = "no-visible-caller";
-
-/**
- * The site of a call whose written words fill a slot: a word whose literal parts rule out a flag
- * (`"$d/a.json"`) gives none the tool does not see (flag-places.ts).
- */
-function filledSite(call: GraphCall, filling: SlotFilling, asked: AskedSlot): ReachedSite {
-  const values = filling.written.flatMap((piece) => (piece.isFlagRuledOut ? [] : [piece.value]));
-  const words = filling.written.flatMap((piece) => (piece.word === undefined ? [] : [piece.word]));
-  return callSite(call, values, { words, isFlagPlace: asked.isFlagPlace });
-}
 
 /** A forward to the state of a caller, from the call that makes it. */
 interface Successor {
@@ -115,7 +105,7 @@ export class CallerPass {
 
   /** The key of a state, its slot widened to all words past MAX_POSITION. */
   private stateKey(body: BodyKey, asked: AskedSlot): { key: string; isWidened: boolean } {
-    const isWidened = asked.slot.position > MAX_POSITION;
+    const isWidened = !isNamedSlot(asked.slot) && asked.slot.position > MAX_POSITION;
     const slot = isWidened ? ALL_WORDS : asked.slot;
     const place = asked.isFlagPlace ? FLAG_PLACE : VALUE_PLACE;
     const key = `${body}\u0000${slotKey(slot)}\u0000${place}`;
@@ -147,7 +137,7 @@ export class CallerPass {
 
   /** What one call gives a slot: its site, its open part, and its forwards. */
   private callFacts(call: GraphCall, asked: AskedSlot) {
-    const filling = fillingOf(call.pieces, asked.slot);
+    const filling = callFilling(call, asked.slot);
     // A text that runs itself forwards words of callers the project does not show.
     const isRootForward = call.from === undefined && filling.forwards.length > 0;
     const callEdge = call.edge ?? (isRootForward ? ROOT_FORWARD : undefined);

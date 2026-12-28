@@ -3,7 +3,13 @@ import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { parameterFormOf } from "../shell-lexer/parameter-forms.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import { ALL_WORDS, type ArgPiece, type AskedSlot, type Slot } from "./caller-slots.js";
+import {
+  ALL_WORDS,
+  type ArgPiece,
+  type AskedSlot,
+  type ForwardPiece,
+  movedSlot,
+} from "./caller-slots.js";
 import {
   appendedValueWords,
   isOptionValue,
@@ -58,12 +64,6 @@ function isOneField(text: string, parts: readonly WordPart[]): boolean {
   });
 }
 
-/** A forward with its slot moved by the words a `shift` of the caller dropped. */
-const shiftedBy = (slot: Slot, shift: number): Slot => ({
-  ...slot,
-  position: slot.position + shift,
-});
-
 /** How the words of a command are read as pieces. */
 export interface PieceReading {
   /** The words the sure `shift` commands of the body drop before the command. */
@@ -76,10 +76,12 @@ export interface PieceReading {
    * its variables to (flag-places.ts); by the word's own parts where not given.
    */
   readonly unseen?: (command: Invocation, index: number) => boolean;
+  /** The words a forward gives where no caller sets what it reads (just-calls.ts). */
+  readonly own?: ((forward: ForwardPiece, word: ShellWord) => readonly string[]) | undefined;
 }
 
 /** A word that may hold any of the body's words: all of them, at no known position. */
-const OPEN_FORWARD: Extract<ArgPiece, { kind: "forward" }> = {
+const OPEN_FORWARD: ForwardPiece = {
   kind: "forward",
   slot: ALL_WORDS,
   isSplit: true,
@@ -93,10 +95,10 @@ function forwardOfReading(read: WordReading, shift: number) {
     case "literal":
       return undefined;
     case "open":
-      return OPEN_FORWARD;
+      return read.among === undefined ? OPEN_FORWARD : { ...OPEN_FORWARD, among: read.among };
     case "slot": {
       const { isSplit, isOneField } = read;
-      return { kind: "forward", slot: shiftedBy(read.slot, shift), isSplit, isOneField } as const;
+      return { kind: "forward", slot: movedSlot(read.slot, shift), isSplit, isOneField } as const;
     }
   }
 }
@@ -133,7 +135,8 @@ export function piecesAt(
     }
     const forward = forwardPiece(invocation, index, reading);
     if (forward !== undefined) {
-      return [forward];
+      const own = reading.own?.(forward, invocation.words[index] as ShellWord);
+      return [own === undefined ? forward : { ...forward, own }];
     }
     const word = invocation.words[index] as ShellWord;
     const one = isOneField(text, lexed.parts);
@@ -174,7 +177,9 @@ export function readSlots(invocation: Invocation, from: number, reading: PieceRe
     const isFlagPlace = mayGiveFlag(invocation, { index, from, isOneField });
     return [{ piece, isFlagPlace }];
   });
-  const slots = forwards.map(({ piece, isFlagPlace }) => ({ slot: piece.slot, isFlagPlace }));
+  const slots = forwards.flatMap(({ piece, isFlagPlace }) =>
+    (piece.among ?? [piece.slot]).map((slot) => ({ slot, isFlagPlace })),
+  );
   const isExact = forwards.every(({ piece }) => piece.isOpen !== true);
   const isSplit = forwards.some(({ piece }) => piece.isSplit);
   const hasFlagPlace = slots.some((slot) => slot.isFlagPlace);

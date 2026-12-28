@@ -6,7 +6,7 @@ import {
   readsPositional,
 } from "../shell-lexer/parameter-forms.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
-import type { Slot } from "./caller-slots.js";
+import { ALL_WORDS, type Slot } from "./caller-slots.js";
 
 /**
  * What a word of a shell command reads of its body's parameters (docs/architecture/
@@ -30,8 +30,21 @@ export type WordReading =
       /** Whether a variable copies it (parameter-copies.ts): its slot is read where it is set. */
       readonly isCopy?: boolean;
     }
-  /** The word may hold any of its body's words, at no known place. */
-  | { readonly kind: "open" };
+  /** The word may hold any of its body's words, or of the slots `among`, at no known place. */
+  | { readonly kind: "open"; readonly among?: readonly Slot[] };
+
+/**
+ * The names that the tool around the shell fills in a text (just: `{{flags}}`, an exported
+ * `$flags`), beside the parameters of its shell bodies.
+ */
+export interface OuterNames {
+  /** The slot that a whole expansion, as written, reads exactly. */
+  readonly slotAt: (written: string) => Slot | undefined;
+  /** The slots of every name that a written text may read. */
+  readonly slotsIn: (written: string) => readonly Slot[];
+  /** The slots of the whole text. */
+  readonly all: readonly Slot[];
+}
 
 /** The reading of the word at `index` of a command. */
 export type WordReader = (command: Invocation, index: number) => WordReading;
@@ -68,7 +81,8 @@ const slotReading = (slot: Slot, isQuoted: boolean): Extract<WordReading, { kind
   kind: "slot",
   slot,
   isSplit: !isQuoted,
-  isOneField: isQuoted && slot.kind === "at",
+  // just joins the words of a variadic parameter to one text: one field in quotes.
+  isOneField: isQuoted && slot.kind !== "from",
 });
 
 /** The exact slot of a word that is one parameter as a whole, in one pair of quotes at most. */
@@ -76,6 +90,7 @@ function wholeSlot(
   text: string,
   parts: readonly WordPart[],
   isQuoted: boolean,
+  outer: OuterNames | undefined,
 ): WordReading | undefined {
   const [part, ...rest] = parts;
   if (part === undefined || rest.length > 0) {
@@ -84,14 +99,27 @@ function wholeSlot(
   const written = text.slice(part.span.start, part.span.end);
   switch (part.kind) {
     case "double-quoted":
-      return isQuoted ? undefined : wholeSlot(text, part.parts, true);
+      return isQuoted ? undefined : wholeSlot(text, part.parts, true, outer);
+    case "single-quoted": {
+      const [hole, ...others] = part.holes;
+      const isWhole = hole?.span.start === part.body.start && hole.span.end === part.body.end;
+      return isWhole && others.length === 0 ? wholeSlot(text, [hole], true, outer) : undefined;
+    }
     case "hole": {
+      const named = outer?.slotAt(written);
+      if (named !== undefined) {
+        return slotReading(named, isQuoted);
+      }
       const position = makeArgumentOf(written);
       const slot: Slot | undefined = position === undefined ? undefined : { kind: "at", position };
       return slot === undefined ? undefined : { ...slotReading(slot, isQuoted), isHole: true };
     }
-    case "param":
-      return exactForm(parameterFormOf(written), isQuoted);
+    case "param": {
+      const named = outer?.slotAt(written);
+      return named === undefined
+        ? exactForm(parameterFormOf(written), isQuoted)
+        : slotReading(named, isQuoted);
+    }
     default:
       return undefined;
   }
@@ -106,8 +134,10 @@ function partMayExpand(part: WordPart): boolean {
   switch (part.kind) {
     case "literal":
     case "escape":
-    case "single-quoted":
       return false;
+    case "single-quoted":
+      // make or just fills a hole before the shell reads the quotes around it.
+      return part.holes.length > 0;
     case "double-quoted":
       return mayExpand(part.parts);
     case "param":
@@ -153,13 +183,37 @@ export function partReadsPositional(text: string, part: WordPart): boolean {
 export const isExactParameter = (written: string): boolean =>
   exactForm(parameterFormOf(written), false) !== undefined;
 
-/** What a word's parts read of the parameters, by their own forms (above). */
-export function readParts(text: string, parts: readonly WordPart[]): WordReading {
-  const slot = wholeSlot(text, parts, false);
+/** The outer names that a part may read: a quote or an escape hides a `$name`, never a hole. */
+function outerSlots(text: string, part: WordPart, outer: OuterNames): readonly Slot[] {
+  switch (part.kind) {
+    case "literal":
+    case "escape":
+      return [];
+    case "single-quoted":
+      return part.holes.flatMap((hole) => outerSlots(text, hole, outer));
+    case "double-quoted":
+      return part.parts.flatMap((inner) => outerSlots(text, inner, outer));
+    default:
+      return outer.slotsIn(text.slice(part.span.start, part.span.end));
+  }
+}
+
+/** What a word's parts read of the parameters and the outer names, by their own forms (above). */
+export function readParts(
+  text: string,
+  parts: readonly WordPart[],
+  outer?: OuterNames,
+): WordReading {
+  const slot = wholeSlot(text, parts, false, outer);
   if (slot !== undefined) {
     return slot;
   }
-  return parts.some((part) => partReadsPositional(text, part)) ? OPEN_WORD : LITERAL_WORD;
+  const named = outer === undefined ? [] : parts.flatMap((part) => outerSlots(text, part, outer));
+  const isPositional = parts.some((part) => partReadsPositional(text, part));
+  if (named.length > 0) {
+    return { kind: "open", among: isPositional ? [ALL_WORDS, ...named] : named };
+  }
+  return isPositional ? OPEN_WORD : LITERAL_WORD;
 }
 
 /** The reader of words by their own forms only: for a text that sets no variables. */

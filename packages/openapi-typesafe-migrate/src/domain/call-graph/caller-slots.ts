@@ -1,3 +1,4 @@
+import { appendAll } from "../list-append.js";
 import type { PositionalSlot } from "../shell-lexer/parameter-forms.js";
 import type { ShellWord } from "../shell-word-parts.js";
 
@@ -9,8 +10,27 @@ import type { ShellWord } from "../shell-word-parts.js";
  * filling is not exact.
  */
 
-/** The parameters of a body a reader reads: `"$@"` is from 1, `"${@:3}"` from 3, `"$2"` at 2. */
-export type Slot = PositionalSlot;
+/**
+ * What a reader reads by a name that the tool around the shell fills (just-calls.ts): a variable
+ * of the file that a call may set (`just flags=-it gen`), or a parameter of the recipe.
+ */
+export interface NamedSlot {
+  readonly kind: "variable" | "parameter";
+  readonly name: string;
+}
+
+/**
+ * The parameters of a body a reader reads: `"$@"` is from 1, `"${@:3}"` from 3, `"$2"` at 2, and
+ * a just `{{flags}}` is a named one, which no position or `shift` moves.
+ */
+export type Slot = PositionalSlot | NamedSlot;
+
+export const isNamedSlot = (slot: Slot): slot is NamedSlot =>
+  slot.kind === "variable" || slot.kind === "parameter";
+
+/** The slot past the first `count` words; a named one is not moved. */
+export const movedSlot = (slot: Slot, count: number): Slot =>
+  isNamedSlot(slot) ? slot : { ...slot, position: slot.position + count };
 
 /** A word a call writes, or a forward of its own caller's words. */
 export type ArgPiece =
@@ -39,7 +59,14 @@ export type ArgPiece =
        * sets of a parameter may reach (parameter-copies.ts). It is never at an exact position.
        */
       readonly isOpen?: boolean;
+      /** The slots an open forward may read: all words where not given. */
+      readonly among?: readonly Slot[] | undefined;
+      /** The words it gives where no caller sets what it reads (a just variable's own value). */
+      readonly own?: readonly string[] | undefined;
     };
+
+/** A forward of the caller's words. */
+export type ForwardPiece = Extract<ArgPiece, { kind: "forward" }>;
 
 /** A forward of a call that fills a slot, with the slot of its caller that it reads. */
 export interface FilledForward {
@@ -57,7 +84,7 @@ export interface SlotFilling {
 
 const FIRST = 1;
 
-export const ALL_WORDS: Slot = { kind: "from", position: FIRST };
+export const ALL_WORDS: PositionalSlot = { kind: "from", position: FIRST };
 
 /**
  * A slot a question asks for, and whether the generator takes a flag where the slot's words
@@ -73,17 +100,21 @@ export interface AskedSlot {
 export const ALL_WORDS_ASKED: AskedSlot = { slot: ALL_WORDS, isFlagPlace: true };
 
 /** The key of a slot, for maps. */
-export const slotKey = (slot: Slot): string => `${slot.kind}${slot.position}`;
+export const slotKey = (slot: Slot): string =>
+  isNamedSlot(slot) ? `${slot.kind}:${slot.name}` : `${slot.kind}${slot.position}`;
 
 /** Whether a slot reads the position `at`. */
-const reads = (slot: Slot, at: number): boolean =>
+const reads = (slot: PositionalSlot, at: number): boolean =>
   slot.kind === "from" ? at >= slot.position : at === slot.position;
 
 /**
  * The slot of the caller that a forward at `at` gives to the position `wanted` of its callee
  * (`f "${@:2}"` at 1 gives the callee's position 3 from the caller's 4).
  */
-function shifted(forward: Slot, at: number, wanted: Slot): Slot {
+function shifted(forward: Slot, at: number, wanted: PositionalSlot): Slot {
+  if (isNamedSlot(forward)) {
+    return forward;
+  }
   const offset = Math.max(wanted.position - at, 0);
   const position = forward.position + offset;
   if (forward.kind === "at") {
@@ -94,24 +125,33 @@ function shifted(forward: Slot, at: number, wanted: Slot): Slot {
 }
 
 /**
- * The slot of the caller that a forward filling `wanted` reads: its own where it gives one field
- * or every word is wanted, all words where it is open or stands past an unproven piece.
+ * The slots of the caller that a forward filling `wanted` reads: its own where it gives one field
+ * or every word is wanted; all words where it is open, if it does not say which, or where it
+ * stands past an unproven piece.
  */
-function filledForward(
-  piece: Extract<ArgPiece, { kind: "forward" }>,
-  place: { readonly at: number; readonly wanted: Slot; readonly isPlaced: boolean },
-): FilledForward {
+function filledForwards(
+  piece: ForwardPiece,
+  place: { readonly at: number; readonly wanted: PositionalSlot; readonly isPlaced: boolean },
+): FilledForward[] {
+  const { isSplit } = piece;
+  if (piece.isOpen === true) {
+    return (piece.among ?? [ALL_WORDS]).map((slot) => ({ slot, isSplit }));
+  }
+  const isWhole = piece.isOneField || isNamedSlot(piece.slot);
   const read = place.isPlaced ? shifted(piece.slot, place.at, place.wanted) : ALL_WORDS;
-  const slot = piece.isOpen === true ? ALL_WORDS : piece.isOneField ? piece.slot : read;
-  return { slot, isSplit: piece.isSplit };
+  return [{ slot: isWhole ? piece.slot : read, isSplit }];
 }
+
+/** The words a forward gives where no caller sets what it reads, as written pieces. */
+const ownPieces = ({ own = [], isOneField }: ForwardPiece) =>
+  own.map((value) => ({ kind: "written", value, isOneField }) as const);
 
 /**
  * The pieces of `pieces` that fill `slot`, read in order (above). A slot of every word (`"$@"`)
  * is filled by every piece wherever it stands, so an unknown position makes it no less exact,
  * and a forward past an unproven piece still gives its own slot.
  */
-export function fillingOf(pieces: readonly ArgPiece[], slot: Slot): SlotFilling {
+export function fillingOf(pieces: readonly ArgPiece[], slot: PositionalSlot): SlotFilling {
   const written: Extract<ArgPiece, { kind: "written" }>[] = [];
   const forwards: FilledForward[] = [];
   const isEveryWord = slot.kind === "from" && slot.position === FIRST;
@@ -129,7 +169,8 @@ export function fillingOf(pieces: readonly ArgPiece[], slot: Slot): SlotFilling 
       if (piece.kind === "written") {
         written.push(piece);
       } else {
-        forwards.push(filledForward(piece, { at: position, wanted: slot, isPlaced }));
+        appendAll(written, ownPieces(piece));
+        appendAll(forwards, filledForwards(piece, { at: position, wanted: slot, isPlaced }));
       }
     }
     isKnown &&= isOne;

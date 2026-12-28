@@ -2,6 +2,7 @@ import { GENERATOR_VALUE_OPTIONS } from "../generator-options.js";
 import { FLAG_RENAMES, LONG_OPTION_RENAMES } from "../package-names.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
+import { expandsWord } from "../shell-policy/caller-arguments.js";
 import { mayExpand } from "./word-reading.js";
 
 /**
@@ -64,6 +65,13 @@ export function mayHoldUnseenFlag(text: string, parts: readonly WordPart[]): boo
 /** Whether a word's literal start may begin an old flag: a prefix of one, or one and more. */
 export const mayBeginFlag = (start: string): boolean =>
   OLD_FLAG_SPELLINGS.some((flag) => flag.startsWith(start) || start.startsWith(flag));
+
+/** The text of a word before the first part the shell expands or a runner fills. */
+const LITERAL_START_RE = /^[^$`{]*/;
+
+/** Whether a word read after quote removal is written whole, or may expand to an old flag. */
+export const mayHideFlag = (value: string): boolean =>
+  !expandsWord(value) || mayBeginFlag(LITERAL_START_RE.exec(value)?.[0] ?? "");
 
 /**
  * Whether a variable's value, set in the text the tool reads, may be an old flag where a word
