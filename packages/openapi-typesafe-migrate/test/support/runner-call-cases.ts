@@ -24,15 +24,8 @@ const SCRIPT_LINE = "package.json:6";
 /** A case that main passes already, kept as a control. */
 const control = (one: Omit<CallGraphCase, "fixedIn">): CallGraphCase => ({ ...one, fixedIn: 0 });
 
-/** A case of this stage that the manifest front-end built so far passes. */
-const built = (one: Omit<CallGraphCase, "fixedIn">): CallGraphCase => ({
-  ...one,
-  fixedIn: 2,
-  isBuilt: true,
-});
-
 /** A case of this stage. */
-const stage2 = (one: Omit<CallGraphCase, "fixedIn">): CallGraphCase => ({ ...one, fixedIn: 2 });
+const built = (one: Omit<CallGraphCase, "fixedIn">): CallGraphCase => ({ ...one, fixedIn: 2 });
 
 const FORWARD_CASES: readonly CallGraphCase[] = [
   built({
@@ -106,7 +99,7 @@ const ENTRY_CASES: readonly CallGraphCase[] = [
 ];
 
 const SHIFT_CASES: readonly CallGraphCase[] = [
-  stage2({
+  built({
     name: "a shift of two drops both words of every call",
     files: { "gen.sh": 'f() { shift 2; npx openapi-typescript a.yaml "$@"; }\nf -it y.ts\n' },
     kept: [],
@@ -120,6 +113,52 @@ const SHIFT_CASES: readonly CallGraphCase[] = [
     callers: ["gen.sh:2"],
     fixedIn: 2,
   },
+  built({
+    name: "a shift of two leaves the third word, renamed where it is written",
+    files: { "gen.sh": 'f() { shift 2; npx openapi-typescript a.yaml "$@"; }\nf a b -it\n' },
+    kept: [],
+    callers: [],
+    unchanged: { "gen.sh": "f a b --immutable" },
+  }),
+  built({
+    name: "a shift of one after a shift of two",
+    files: { "gen.sh": 'f() { shift 2; shift; npx openapi-typescript a.yaml "$@"; }\nf a -it b\n' },
+    kept: [],
+    callers: [],
+  }),
+  built({
+    // `shift 2` fails on the one word that the first shift leaves, so `-it` stays.
+    name: "a shift of two after a shift of one with too few words",
+    files: { "gen.sh": 'f() { shift; shift 2; npx openapi-typescript a.yaml "$@"; }\nf a -it\n' },
+    kept: ["gen.sh"],
+    callers: ["gen.sh:2"],
+  }),
+  built({
+    name: "a shift of two of the words another function forwards",
+    files: {
+      "gen.sh":
+        'f() { shift 2; npx openapi-typescript a.yaml "$@"; }\ng() { f "$@"; }\ng -it y.ts\n',
+    },
+    kept: [],
+    callers: [],
+  }),
+  built({
+    name: "a shift of two of words the call does not count",
+    files: {
+      "gen.sh": 'f() { shift 2; npx openapi-typescript a.yaml "$@"; }\nf $EXTRA a b -it\n',
+    },
+    kept: ["gen.sh"],
+    callers: ["gen.sh:2"],
+  }),
+  built({
+    name: "a copy of a parameter after a shift of two",
+    files: {
+      "gen.sh":
+        'f() { shift 2; s="$1"; npx openapi-typescript a.yaml "$s"; }\nf -it b y.ts\nf -it\n',
+    },
+    kept: ["gen.sh"],
+    callers: ["gen.sh:3"],
+  }),
 ];
 
 const MANIFEST = manifest({});

@@ -109,28 +109,32 @@ describe("withAssignedFlags", () => {
 function shiftOf(text: string) {
   const { invocations } = findInvocations(text);
   const use = invocations.find(({ words }) => words[0]?.value === "g");
-  return use === undefined ? undefined : sureShift(use, invocations);
+  return use === undefined ? undefined : sureShift(use, { invocations });
 }
 
 describe("sureShift", () => {
   it.each([
-    ['f() { shift; g "$@"; }\n', 1],
-    ['f() { shift 1; g "$@"; }\n', 1],
-    ['f() { shift; shift; g "$@"; }\n', 2],
-    ['f() { g "$@"; }\n', 0],
+    ['f() { shift; g "$@"; }\n', { drops: [], words: 1 }],
+    ['f() { shift 1; g "$@"; }\n', { drops: [], words: 1 }],
+    ['f() { shift; shift; g "$@"; }\n', { drops: [], words: 2 }],
+    ['f() { g "$@"; }\n', { drops: [], words: 0 }],
+    ['f() { shift 0; g "$@"; }\n', { drops: [], words: 0 }],
+    // What `shift 2` drops depends on the words left there, so the order of the shifts stays.
+    ['f() { shift 2; g "$@"; }\n', { drops: [2], words: 0 }],
+    ['f() { shift; shift 2; shift; g "$@"; }\n', { drops: [1, 2], words: 1 }],
     // Shifts after the use, or in another function, drop none of its words.
-    ['f() { shift; g "$@"; shift; }\n', 1],
-    ['h() { shift 3; }\nf() { shift; g "$@"; }\n', 1],
-    ['f() { shift; a; shift 1; b; shift; g "$@"; }\n', 3],
-  ])("sureShift of %j is %d", (text, expected) => {
-    expect(shiftOf(text)).toBe(expected);
+    ['f() { shift; g "$@"; shift; }\n', { drops: [], words: 1 }],
+    ['h() { shift 3; }\nf() { shift; g "$@"; }\n', { drops: [], words: 1 }],
+    ['f() { shift; a; shift 1; b; shift; g "$@"; }\n', { drops: [], words: 3 }],
+  ])("sureShift of %j is %j", (text, expected) => {
+    expect(shiftOf(text)).toEqual(expected);
   });
 
   it.each([
     ['f() { [ -n "$1" ] && shift; g "$@"; }\n'],
     ['f() { shift "$n"; g "$@"; }\n'],
-    // Given one word, `shift 2` drops none: the count depends on the callers.
-    ['f() { shift 2; g "$@"; }\n'],
+    // More shifts than the graph keeps apart.
+    [`f() { ${"shift 2; ".repeat(20)}g "$@"; }\n`],
     ['f() { set -- a; g "$@"; }\n'],
     ['f() { for x in a; do shift; done; g "$@"; }\n'],
   ])("sureShift of %j is unknown", (text) => {

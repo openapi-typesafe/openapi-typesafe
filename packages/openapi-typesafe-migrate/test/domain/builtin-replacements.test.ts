@@ -5,7 +5,7 @@ import {
   builtinReplacements,
   type SourcedFunctionNames,
 } from "../../src/domain/shell-policy/builtin-replacements.js";
-import { changeKind, changersOf } from "../../src/domain/shell-policy/positional-changers.js";
+import { changersOf } from "../../src/domain/shell-policy/positional-changers.js";
 
 /** The commands of a text, with the first, which each test has. */
 function commandsOf(text: string) {
@@ -30,8 +30,8 @@ const isLastReplaced = (text: string, sourced?: SourcedFunctionNames): boolean =
   isReplacedAt(text, -1, sourced);
 
 /** The kinds of the changers of a text's positional parameters, in order. */
-function changeKinds(text: string): (string | undefined)[] {
-  return changersOf(findInvocations(text).invocations).map(changeKind);
+function changeKinds(text: string): string[] {
+  return changersOf(findInvocations(text)).map(({ kind }) => kind);
 }
 
 describe("builtinReplacements", () => {
@@ -137,9 +137,7 @@ describe("changersOf", () => {
     expect(changeKinds("echo shift\n")).toEqual([]);
   });
 
-  it("changeKind of a command changersOf did not find is undefined", () => {
-    const { first } = commandsOf("echo\n");
-
-    expect(changeKind(first)).toBeUndefined();
+  it("changersOf a text whose commands change no parameter is empty", () => {
+    expect(changeKinds("echo\n")).toEqual([]);
   });
 });

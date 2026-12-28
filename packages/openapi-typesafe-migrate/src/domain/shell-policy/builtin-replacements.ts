@@ -69,7 +69,8 @@ const WRAPPERS: ReadonlySet<string> = new Set(["command", "builtin"]);
 /** Whether `command` or `builtin` comes before a program: it skips functions and aliases. */
 export const isWrappedAt = (words: ShellCommand, program: number): boolean =>
   WRAPPERS.has(words[program - 1]?.value ?? "");
-const NO_SOURCED_FUNCTIONS: SourcedFunctionNames = { has: () => false, isRead: () => false };
+/** The names of a text none of whose sources the tool reads. */
+export const NO_SOURCED_FUNCTIONS: SourcedFunctionNames = { has: () => false, isRead: () => false };
 
 /** The names of the functions a text defines, from the scopes of its commands. */
 export function definedFunctions(invocations: readonly Invocation[]): Set<string> {
@@ -125,16 +126,33 @@ function addTaken(words: ShellCommand, program: number, names: TakenNames): bool
   return true;
 }
 
-/** Whether a command may run code the tool does not read (above), adding what it takes over. */
-function runsUnshown(invocation: Invocation, sourced: SourcedFunctionNames, names: TakenNames) {
-  const { words } = invocation;
-  if (isSourceCommand(words)) {
-    return !sourced.isRead(invocation);
-  }
+/** Whether an `alias` or `enable` may take over any name, adding the names it does take over. */
+function takesAnyName(words: ShellCommand, names: TakenNames): boolean {
   const program = commandRoles(words).program;
   const name = words[program ?? -1]?.value;
   const isTaking = program !== undefined && (name === ALIAS || name === ENABLE);
-  return isOpenEval(words) || (isTaking && !addTaken(words, program, names));
+  return isTaking && !addTaken(words, program, names);
+}
+
+/** Whether a command may run code the tool does not read (above), adding what it takes over. */
+function runsUnshown(invocation: Invocation, sourced: SourcedFunctionNames, names: TakenNames) {
+  const { words } = invocation;
+  return isSourceCommand(words)
+    ? !sourced.isRead(invocation)
+    : isOpenEval(words) || takesAnyName(words, names);
+}
+
+/**
+ * Whether the aliases and `enable` commands of a text may take over one of `builtins`: in a
+ * sourced file they change what the script that sources it runs by that name.
+ */
+export function takesOverBuiltin(
+  invocations: readonly Invocation[],
+  builtins: { readonly has: (name: string) => boolean },
+): boolean {
+  const names: TakenNames = { taken: new Set(), disabled: new Set(), unshownAt: 0 };
+  const isAny = invocations.map(({ words }) => takesAnyName(words, names)).includes(true);
+  return isAny || [...names.taken, ...names.disabled].some((name) => builtins.has(name));
 }
 
 /** The names a text takes over from their builtins and programs (above). */

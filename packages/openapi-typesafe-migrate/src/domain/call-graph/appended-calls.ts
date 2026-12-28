@@ -2,8 +2,9 @@ import { commandRoles } from "../command-roles.js";
 import type { FedScript } from "../shell-invocations/fed-scripts.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { shellOptionsEnd } from "../shell-scripts.js";
-import type { ArgPiece } from "./caller-slots.js";
+import { ALL_WORDS, type ArgPiece, movedSlot } from "./caller-slots.js";
 import type { GraphCall } from "./graph-calls.js";
+import type { ParameterShift } from "./parameter-shifts.js";
 import { namedSegment } from "./shell-bodies.js";
 
 /**
@@ -42,15 +43,15 @@ export function aliasNames(invocations: readonly Invocation[]): Set<string> {
  * The words a file sourced with no words of its own reads: the parameters of the body that
  * sources it (bash), after the `shift` commands before it.
  */
-export const sourcedWords = (shift: number): GraphCall["pieces"][number] => ({
+export const sourcedWords = (shift: ParameterShift): GraphCall["pieces"][number] => ({
   kind: "forward",
-  slot: { kind: "from", position: 1 + shift },
+  slot: movedSlot(ALL_WORDS, shift),
   isSplit: false,
   isOneField: false,
 });
 
 /** The appended words of an `sh -c` script after the first, which is its `$0`. */
-const AFTER_NAME = sourcedWords(1);
+const AFTER_NAME = sourcedWords({ drops: [], words: 1 });
 
 /** The pieces of an `sh -c` script; where the call writes no `$0`, the first appended word is. */
 export const scriptWords = (pieces: readonly GraphCall["pieces"][number][], isNamed: boolean) =>

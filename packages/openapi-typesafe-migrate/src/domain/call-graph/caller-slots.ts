@@ -1,6 +1,7 @@
 import { appendAll } from "../list-append.js";
 import type { PositionalSlot } from "../shell-lexer/parameter-forms.js";
 import type { ShellWord } from "../shell-word-parts.js";
+import type { ParameterShift } from "./parameter-shifts.js";
 
 /**
  * The words of a call and the parameters of a body that they fill (docs/architecture/
@@ -19,18 +20,26 @@ export interface NamedSlot {
   readonly name: string;
 }
 
+/** Positions among the words that `drops` leave: the counts of the shifts before the reader. */
+export type ShiftedSlot = PositionalSlot & { readonly drops?: readonly number[] };
+
 /**
  * The parameters of a body a reader reads: `"$@"` is from 1, `"${@:3}"` from 3, `"$2"` at 2, and
  * a just `{{flags}}` is a named one, which no position or `shift` moves.
  */
-export type Slot = PositionalSlot | NamedSlot;
+export type Slot = ShiftedSlot | NamedSlot;
 
 export const isNamedSlot = (slot: Slot): slot is NamedSlot =>
   slot.kind === "variable" || slot.kind === "parameter";
 
-/** The slot past the first `count` words; a named one is not moved. */
-export const movedSlot = (slot: Slot, count: number): Slot =>
-  isNamedSlot(slot) ? slot : { ...slot, position: slot.position + count };
+/** The slot a body's own word reads after its shifts; a named one is not moved. */
+export function movedSlot(slot: Slot, { drops, words }: ParameterShift): Slot {
+  if (isNamedSlot(slot)) {
+    return slot;
+  }
+  const moved = { ...slot, position: slot.position + words };
+  return drops.length === 0 ? moved : { ...moved, drops };
+}
 
 /** A word a call writes, or a forward of its own caller's words. */
 export type ArgPiece =
@@ -101,7 +110,9 @@ export const ALL_WORDS_ASKED: AskedSlot = { slot: ALL_WORDS, isFlagPlace: true }
 
 /** The key of a slot, for maps. */
 export const slotKey = (slot: Slot): string =>
-  isNamedSlot(slot) ? `${slot.kind}:${slot.name}` : `${slot.kind}${slot.position}`;
+  isNamedSlot(slot)
+    ? `${slot.kind}:${slot.name}`
+    : [`${slot.kind}${slot.position}`, ...(slot.drops ?? [])].join("-");
 
 /** Whether a slot reads the position `at`. */
 const reads = (slot: PositionalSlot, at: number): boolean =>
@@ -121,7 +132,7 @@ function shifted(forward: Slot, at: number, wanted: PositionalSlot): Slot {
     return forward;
   }
   const isOneWord = wanted.kind === "at" && wanted.position >= at;
-  return { kind: isOneWord ? "at" : "from", position };
+  return { ...forward, kind: isOneWord ? "at" : "from", position };
 }
 
 /**
@@ -146,12 +157,55 @@ function filledForwards(
 const ownPieces = ({ own = [], isOneField }: ForwardPiece) =>
   own.map((value) => ({ kind: "written", value, isOneField }) as const);
 
+/** The pieces that the shifts before a slot leave, or undefined where the call does not tell. */
+function leftPieces(pieces: readonly ArgPiece[], drops: readonly number[]) {
+  let left = pieces;
+  let isShort = false;
+  for (const count of drops) {
+    const isCounted = left.slice(0, count).every((piece) => piece.isOneField);
+    if (!isCounted) {
+      return undefined;
+    }
+    const isEnough = left.length >= count;
+    isShort ||= !isEnough && left.length > 0;
+    left = isEnough ? left.slice(count) : left;
+  }
+  return { left, isShort };
+}
+
+/** Whether a piece gives every word of its caller unchanged (`"$@"`). */
+const isWholeForward = (piece: ArgPiece | undefined): piece is ForwardPiece =>
+  piece?.kind === "forward" &&
+  !(piece.isSplit || piece.isOpen === true || piece.own !== undefined) &&
+  slotKey(piece.slot) === slotKey(ALL_WORDS);
+
+/**
+ * The pieces of `pieces` that fill `slot`, after the shifts of its body (parameter-shifts.ts). A
+ * call with fewer words than a shift drops keeps them all, and is not exact: a POSIX shell
+ * exits there. A call that is only `"$@"` leaves the shifts to its own callers. Where the number
+ * of its words is not proven, any of them may fill the slot. Shifts of a caller are not joined
+ * with those of its callee, so a function that calls itself makes no new list of them.
+ */
+export function fillingOf(pieces: readonly ArgPiece[], slot: ShiftedSlot): SlotFilling {
+  const { drops = [], ...placed } = slot;
+  const [first, ...rest] = pieces;
+  if (drops.length > 0 && rest.length === 0 && isWholeForward(first)) {
+    return { written: [], forwards: [{ slot, isSplit: false }], isExact: true };
+  }
+  const found = leftPieces(pieces, drops);
+  if (found === undefined) {
+    return { ...placedFilling(pieces, ALL_WORDS), isExact: false };
+  }
+  const filling = placedFilling(found.left, placed);
+  return found.isShort ? { ...filling, isExact: false } : filling;
+}
+
 /**
  * The pieces of `pieces` that fill `slot`, read in order (above). A slot of every word (`"$@"`)
  * is filled by every piece wherever it stands, so an unknown position makes it no less exact,
  * and a forward past an unproven piece still gives its own slot.
  */
-export function fillingOf(pieces: readonly ArgPiece[], slot: PositionalSlot): SlotFilling {
+function placedFilling(pieces: readonly ArgPiece[], slot: PositionalSlot): SlotFilling {
   const written: Extract<ArgPiece, { kind: "written" }>[] = [];
   const forwards: FilledForward[] = [];
   const isEveryWord = slot.kind === "from" && slot.position === FIRST;

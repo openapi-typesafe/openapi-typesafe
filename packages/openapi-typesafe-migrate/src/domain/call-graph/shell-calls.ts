@@ -20,6 +20,7 @@ import { CommandIndex } from "./command-index.js";
 import { mayHoldUnseenFlag } from "./flag-places.js";
 import { type BodyKey, type GraphCall, OWN_NAMES } from "./graph-calls.js";
 import { type CopyReading, ParameterCopies } from "./parameter-copies.js";
+import { NO_SHIFT, type ParameterShift } from "./parameter-shifts.js";
 import {
   aliasBody,
   definedAt,
@@ -66,7 +67,7 @@ export class ShellCalls {
 
   constructor(read: CopyReading & Pick<FoundInvocations, "fedScripts">, reading: TextCallReading) {
     this.reading = reading;
-    this.read = read;
+    this.read = { ...read, sourced: reading.sourced };
     this.commands = read.invocations;
     this.held = heldScripts(this.commands);
     this.aliases = aliasNames(this.commands);
@@ -90,7 +91,7 @@ export class ShellCalls {
     this.copies().mayGiveUnseenFlag(command, index);
 
   /** How the words of a call are read as pieces, after `shift` dropped words. */
-  private readonly pieceReading = (shift: number, isEditable: boolean): PieceReading => ({
+  private readonly pieceReading = (shift: ParameterShift, isEditable: boolean): PieceReading => ({
     shift,
     isEditable,
     words: this.words,
@@ -103,6 +104,11 @@ export class ShellCalls {
     mayExpand(command.lexed[index]?.parts ?? [])
       ? this.copies().readWord(command, index)
       : LITERAL_WORD;
+
+  /** What the files that the text sources define (positional-changers.ts). */
+  get sourced(): CopyReading["sourced"] {
+    return this.read.sourced;
+  }
 
   /** The last segments of the files that the text's words name. */
   get segments(): Iterable<string> {
@@ -153,7 +159,7 @@ export class ShellCalls {
       return [];
     }
     const { command, index, start } = held;
-    const reading = this.pieceReading(0, false);
+    const reading = this.pieceReading(NO_SHIFT, false);
     const written = piecesOf(command, index + 2, reading);
     const own = this.reading.runnerPieces?.(command, written) ?? written;
     const pieces = scriptWords(own, command.words.length > index + 1);
@@ -255,12 +261,12 @@ export class ShellCalls {
     const { invocation, at } = call;
     const word = invocation.words[at] as ShellWord;
     const caller = owningFunction(invocation);
-    const shift = sureShift(invocation, this.commands);
-    const reading = this.pieceReading(shift ?? 0, this.reading.isEditable);
+    const shift = sureShift(invocation, this.read);
+    const reading = this.pieceReading(shift ?? NO_SHIFT, this.reading.isEditable);
     const pieces = this.piecesOfCall(call, reading);
     const isForwarding = pieces.some((piece) => piece.kind === "forward");
     const set =
-      isForwarding && shift === undefined ? positionalSet(invocation, this.commands) : undefined;
+      isForwarding && shift === undefined ? positionalSet(invocation, this.read) : undefined;
     const kept = set === undefined || set.keepsCallerWords ? pieces : pieces.filter(isWritten);
     const isReader = caller === undefined || !isForwarding || this.isOnlyReader(caller, invocation);
     return {

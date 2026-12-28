@@ -185,6 +185,13 @@ export interface SourcedCallerReads {
   readonly runFiles?: ReadonlySet<string>;
 }
 
+/** Where the script at a path runs, for the files it sources. */
+const sourceSites =
+  (scripts: SourcedScripts, zeroOf: ReturnType<typeof zeroFolders>) =>
+  (path: string): SourceSite => ({
+    ...{ scripts, folders: runFolders(path), zeroFolders: zeroOf(path) },
+  });
+
 /** The files that the shell scripts of `paths` source, read through `context`. */
 export async function planSourcedScripts(
   paths: readonly string[],
@@ -200,13 +207,14 @@ export async function planSourcedScripts(
   const isExpanded = sourcerExpansions({ scripts: levels.sourcers, ciFiles }, context.texts);
   const zeroOf = zeroFolders(zeroSources(levels, ciFiles));
   const { startPathIn, startPathOf } = await envrcPaths(context, programs);
-  const callerGraphs = await projectCallerGraphs(scripts, runCallerFiles(context, commandIndex));
+  const siteAt = sourceSites(shared, zeroOf);
+  const callerFiles = runCallerFiles(context, commandIndex);
+  const callerGraphs = await projectCallerGraphs(scripts, callerFiles, siteAt);
   const manifests = paths.filter((path) => baseName(path) === MANIFEST_FILE);
   const passesMakeNames = await makeNameScripts(manifests, context.texts, commandIndex);
   const plainSite = (path: string) => ({
-    ...{ scripts: shared, folders: runFolders(path), zeroFolders: zeroOf(path), programs },
+    ...{ ...siteAt(path), programs, callerGraph: callerGraphs.ofFile(path) },
     isUsedBySourcers: (name: string) => isExpanded(path, name),
-    callerGraph: callerGraphs.ofFile(path),
     ...startPathOf(path),
   });
   const withCi = new Set([...sourcedFiles, ...ciFiles.keys()]);
@@ -215,9 +223,8 @@ export async function planSourcedScripts(
   return {
     ciSiteOf: (path) => ({ ...plainSite(path), folders: [PROJECT_ROOT] }),
     siteOf: (path) => withCallers(plainSite(path), callers.get(path)),
-    sourcedFiles,
+    ...{ sourcedFiles, programs },
     namingSourcers: namingSourcersOf(levels.sourcers, ciFiles, context.texts),
-    programs,
     userPrograms: { ...programs, startPathIn },
     readScript: (path) => (isShellScriptPath(path) ? readOf(path, context) : undefined),
     scriptGraphOf: callerGraphs.ofScript,

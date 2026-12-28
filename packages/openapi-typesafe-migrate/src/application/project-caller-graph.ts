@@ -13,7 +13,8 @@ import { namesOriginalPackage } from "../domain/package-names.js";
 import { findInvocations } from "../domain/shell-invocations/invocation-finder.js";
 import { readsPositional } from "../domain/shell-lexer/parameter-forms.js";
 import { expandsWord } from "../domain/shell-policy/caller-arguments.js";
-import type { ScriptCallerGraph } from "../domain/shell-policy/shell-effects.js";
+import type { ScriptCallerGraph, SourceSite } from "../domain/shell-policy/shell-effects.js";
+import { sourcedNames } from "../domain/shell-policy/sourced-names.js";
 import { lineLocator } from "../domain/text-lines.js";
 import { documentCode, isDocumentFile } from "./document-code.js";
 import { JustGraphCalls } from "./just-graph-calls.js";
@@ -139,8 +140,16 @@ function namesOf(path: string, name: string, files: CallFiles): GraphCall[] {
     .flatMap((file) => fileCalls(file, target, files));
 }
 
+/** The shell texts of the project, and where each runs. */
+interface ShellTexts {
+  readonly texts: ReadonlyMap<string, string>;
+  readonly isShellText: (path: string) => boolean;
+  /** The files a script may source, from the folders it runs in. */
+  readonly siteOf: (path: string) => SourceSite;
+}
+
 /** The shell calls of each shell text of the project, read once. */
-function shellCallsOf(texts: ReadonlyMap<string, string>, isShellText: (path: string) => boolean) {
+function shellCallsOf({ texts, isShellText, siteOf }: ShellTexts) {
   const known = new Map<string, ShellCalls | undefined>();
   return (path: string): ShellCalls | undefined => {
     if (known.has(path)) {
@@ -154,7 +163,9 @@ function shellCallsOf(texts: ReadonlyMap<string, string>, isShellText: (path: st
             const lineOf = lineLocator(text);
             const locate = (offset: number) => `${path}:${lineOf(offset)}`;
             const found = findInvocations(text);
-            return new ShellCalls(found, { path, locate, isEditable: true, isWholeFile: true });
+            const sourced = sourcedNames(found.invocations, () => siteOf(path));
+            const reading = { path, locate, sourced, isEditable: true, isWholeFile: true };
+            return new ShellCalls(found, reading);
           });
     known.set(path, calls);
     return calls;
@@ -213,17 +224,16 @@ const passesCallerWords = ({ calls, commands }: ProjectCommandIndex): boolean =>
   );
 
 /** The texts of the project as the front-ends read them. */
-interface ProjectTexts {
-  readonly texts: ReadonlyMap<string, string>;
+interface ProjectTexts extends ShellTexts {
   readonly project: ReadonlySet<string>;
   readonly commands: ProjectCommandIndex | undefined;
-  readonly isShellText: (path: string) => boolean;
 }
 
 /** The front-ends of the project: its shell files, its manifests and its justfiles. */
-function frontEnds({ texts, project, commands, isShellText }: ProjectTexts) {
+function frontEnds(files: ProjectTexts) {
+  const { texts, project, commands } = files;
   const manifests = new ManifestGraphCalls(commands);
-  const fileCallsOf = shellCallsOf(texts, isShellText);
+  const fileCallsOf = shellCallsOf(files);
   const justTexts = new Map(
     [...project].filter(holdsRecipes).map((path) => [path, texts.get(path) ?? ""] as const),
   );
@@ -247,6 +257,7 @@ const readsCallers = (text: string): boolean => readsPositional(text) && namesOr
 export async function projectCallerGraphs(
   scripts: readonly string[],
   files: RunCallerFiles,
+  siteOf: (path: string) => SourceSite,
 ): Promise<ProjectCallerGraphs> {
   const { project, texts } = files;
   await files.read([...project].filter((path) => isManifest(path) || holdsRecipes(path)));
@@ -262,7 +273,7 @@ export async function projectCallerGraphs(
   }
   const scriptSet = new Set(scripts);
   const isShellText = (path: string) => isShellScriptPath(path) || scriptSet.has(path);
-  const read = frontEnds({ texts, project, commands, isShellText });
+  const read = frontEnds({ texts, project, commands, isShellText, siteOf });
   const { manifests, justfiles, callsOf, fileCallsOf } = read;
   const index = segmentIndex([...project], texts);
   const graph = new CallerGraph(shellGraphSource(callsOf, outerCalls({ ...read, index, texts })));

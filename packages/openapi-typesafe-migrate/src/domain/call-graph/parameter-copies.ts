@@ -4,6 +4,7 @@ import type { FoundInvocations, Invocation } from "../shell-invocations/found-in
 import type { WordPart } from "../shell-lexer/word-parts.js";
 import { commandWrites, type WriteContext } from "../shell-policy/command-writes.js";
 import { deferredWrites } from "../shell-policy/deferred-writes.js";
+import type { ParameterText } from "../shell-policy/positional-changers.js";
 import {
   isSameOwner,
   type ParameterFrame,
@@ -42,7 +43,7 @@ import {
  */
 
 /** What the copies are read from: a text's commands and the names its loops set. */
-export type CopyReading = Pick<FoundInvocations, "invocations" | "loopVariables" | "holeScopes">;
+export type CopyReading = Pick<FoundInvocations, "loopVariables" | "holeScopes"> & ParameterText;
 
 const FIRST = 1;
 
@@ -247,7 +248,7 @@ export class ParameterCopies {
       parts === undefined ? undefined : valueRead(invocation.script.text, parts, this.outer);
     const shift = sureShiftAt(
       { scope: invocation.scope, at: invocation.words[0]?.start ?? 0 },
-      this.invocations,
+      this.read,
     );
     if (read === undefined || shift === undefined) {
       return this.openWord;
@@ -274,7 +275,7 @@ export class ParameterCopies {
       item === undefined ? undefined : valueRead(items?.text ?? "", item.parts, this.outer);
     const all: ValueRead = { slot: { kind: "from", position: FIRST }, isArray: false };
     const list = item === undefined ? all : read;
-    const shift = sureShiftAt({ scope: loop.scope, at: loop.offset }, this.invocations);
+    const shift = sureShiftAt({ scope: loop.scope, at: loop.offset }, this.read);
     const isOnlyWrite = !this.isAnyWritten && this.writes.get(use.name) === 1;
     const isOwn = isSameOwner(loop.scope, frame) && isOnlyWrite;
     if (list === undefined || rest.length > 0 || shift === undefined || !isOwn || loop.isInput) {

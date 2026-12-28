@@ -135,6 +135,26 @@ const shiftedCopies = (size: number): Promise<number> =>
     "gen.sh": `g() {\n${lines(size, (index) => `  v${index}="$1"; shift\n  npx openapi-typescript a.yaml "$v${index}"\n`)}}\ng ${"a ".repeat(size)}-it\n`,
   });
 
+/**
+ * Stage 2: a chain of functions that each shift other counts of words. A state is kept for each
+ * list of counts, which the calls of a chain would else join into new ones.
+ */
+const shiftingChain = (size: number): Promise<number> =>
+  stepsOf({
+    "gen.sh": `f0() { shift 2; npx openapi-typescript a.yaml "$@"; }\n${lines(
+      size,
+      (index) =>
+        `f${index + 1}() { shift ${(index % 4) + 1}; f${index} "$@"; f${index} x y "$@"; }\n`,
+    )}f${size} a b -it\n`,
+  });
+
+/** Stage 2: many functions that each `shift` after a source of a file the tool reads. */
+const shiftsAfterSource = (size: number): Promise<number> =>
+  stepsOf({
+    "lib.sh": 'g() { npx openapi-typescript a.yaml "$@"; }\n',
+    "gen.sh": `. ./lib.sh\n${lines(size, (index) => `f${index}() { shift 2; g "$@"; }\nf${index} x -it\n`)}`,
+  });
+
 /** Round 17: many scripts of one manifest that each pass an old flag to the generator script. */
 const scriptCallers = (size: number): Promise<number> =>
   stepsOf({
@@ -238,6 +258,8 @@ export const GRAPH_GROWTH_CASES: Record<string, GrowthCase> = {
     ),
   },
   "many copies of a parameter, each after a shift": { base: 500, run: shiftedCopies },
+  "a chain of functions that each shift more words": { base: 250, run: shiftingChain },
+  "many functions that shift after a source": { base: 250, run: shiftsAfterSource },
   "a chain of make rules, each a prerequisite of the next": {
     base: 500,
     run: prerequisiteChain,

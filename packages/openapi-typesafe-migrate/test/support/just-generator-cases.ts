@@ -32,7 +32,6 @@ const justCase = (
   },
   ...result,
   fixedIn: 2,
-  isBuilt: true,
 });
 
 const POSITIONAL = `set positional-arguments\ngen *a:\n    ${GENERATOR} "$@"\n`;

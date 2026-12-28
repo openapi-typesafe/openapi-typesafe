@@ -275,7 +275,7 @@ const SEEN_FLAG_CASES: readonly CallGraphCase[] = [
         'g() { shift 2; for x; do npx openapi-typescript a.yaml -o a.ts "$x"; done; }\ng -it x\ng -it\n',
     },
     kept: ["gen.sh"],
-    callers: ["gen.sh:1"],
+    callers: ["gen.sh:3"],
     fixedIn: 1,
   },
 ];

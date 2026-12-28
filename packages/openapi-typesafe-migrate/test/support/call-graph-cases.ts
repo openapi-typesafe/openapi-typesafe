@@ -23,8 +23,6 @@ export interface CallGraphCase {
   /** Texts that must still be in a file after the migration. */
   readonly unchanged?: Readonly<Record<string, string>>;
   readonly fixedIn: 0 | 1 | 2 | 3 | 4;
-  /** A case of the stage being built that the part built so far passes already. */
-  readonly isBuilt?: true;
 }
 
 const manifest = (scripts?: Readonly<Record<string, string>>): string =>
@@ -322,7 +320,6 @@ const JUST_CASES: readonly CallGraphCase[] = [
     kept: ["gen.sh"],
     callers: ["ci.sh:1"],
     fixedIn: 2,
-    isBuilt: true,
   },
   {
     name: "a just recipe calls a recipe that passes its arguments to a script",
@@ -334,7 +331,6 @@ const JUST_CASES: readonly CallGraphCase[] = [
     kept: ["gen.sh"],
     callers: ["justfile:4"],
     fixedIn: 2,
-    isBuilt: true,
   },
   {
     name: "a just recipe passes its arguments to an npm script",
@@ -346,7 +342,6 @@ const JUST_CASES: readonly CallGraphCase[] = [
     kept: ["package.json"],
     callers: ["ci.sh:1"],
     fixedIn: 2,
-    isBuilt: true,
   },
   {
     name: "a just command line sets an exported variable the recipe reads",
@@ -357,7 +352,6 @@ const JUST_CASES: readonly CallGraphCase[] = [
     kept: ["justfile"],
     callers: ["package.json:6"],
     fixedIn: 2,
-    isBuilt: true,
   },
   {
     name: "an exported just variable read by a grandchild script (value owner)",

@@ -19,7 +19,7 @@ const stage2 = (
   name: string,
   files: CallGraphCase["files"],
   result: Pick<CallGraphCase, "kept" | "callers" | "unchanged">,
-): CallGraphCase => ({ name, files, ...result, fixedIn: 2, isBuilt: true });
+): CallGraphCase => ({ name, files, ...result, fixedIn: 2 });
 
 /** A case of one manifest, whose texts after the migration hold `text`. */
 const renamed = (name: string, scripts: Readonly<Record<string, string>>, text: string) =>

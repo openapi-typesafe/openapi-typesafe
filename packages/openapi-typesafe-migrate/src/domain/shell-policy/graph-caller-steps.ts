@@ -3,6 +3,7 @@ import { CallerGraph } from "../call-graph/caller-graph.js";
 import { ALL_WORDS } from "../call-graph/caller-slots.js";
 import type { CallerReach, ReachedSite } from "../call-graph/caller-summary.js";
 import type { CopyReading } from "../call-graph/parameter-copies.js";
+import { NO_SHIFT, type ParameterShift } from "../call-graph/parameter-shifts.js";
 import { definedAt, owningFunction, textFile } from "../call-graph/shell-bodies.js";
 import {
   appendedSlots,
@@ -93,7 +94,8 @@ function setSteps(
   graph: ScriptCallerGraph,
   isFlagPlace: boolean,
 ) {
-  const set = positionalSet(invocation, script.invocations);
+  const { invocations } = script;
+  const set = positionalSet(invocation, { invocations, sourced: graph.calls.sourced });
   if (set === undefined) {
     return undefined;
   }
@@ -223,10 +225,10 @@ function askedReach(
   invocation: Invocation,
   run: GeneratorRun,
   graph: ScriptCallerGraph,
-  options: { readonly shift: number | undefined; readonly isAppended: boolean },
+  options: { readonly shift: ParameterShift | undefined; readonly isAppended: boolean },
 ) {
   const { words } = graph.calls;
-  const shift = options.shift ?? 0;
+  const shift = options.shift ?? NO_SHIFT;
   const read = readSlots(invocation, run.program + 1, { shift, isEditable: false, words });
   // The value of an alias, or a script a runner runs, reads the words appended after its own.
   const appended = options.isAppended ? appendedSlots(invocation, run.program + 1) : [];
@@ -253,7 +255,8 @@ export function graphCallerSteps(
   if (!isAppended && !passesParameters(invocation, program + 1, words)) {
     return { findings: [], refusal: undefined };
   }
-  const shift = sureShift(invocation, script.invocations);
+  const { invocations } = script;
+  const shift = sureShift(invocation, { invocations, sourced: graph.calls.sourced });
   const { reach, read } = askedReach(invocation, run, graph, { shift, isAppended });
   const isFlagPlace = isKnown && (isAppended || read.hasFlagPlace);
   const set = shift === undefined ? setSteps(invocation, script, graph, isFlagPlace) : undefined;

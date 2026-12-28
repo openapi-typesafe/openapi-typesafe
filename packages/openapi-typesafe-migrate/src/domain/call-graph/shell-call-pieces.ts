@@ -16,6 +16,7 @@ import {
   mayGiveFlag,
   mayHoldUnseenFlag,
 } from "./flag-places.js";
+import { NO_SHIFT, type ParameterShift } from "./parameter-shifts.js";
 import { mayExpand, type WordReader, type WordReading } from "./word-reading.js";
 
 /**
@@ -66,8 +67,8 @@ function isOneField(text: string, parts: readonly WordPart[]): boolean {
 
 /** How the words of a command are read as pieces. */
 export interface PieceReading {
-  /** The words the sure `shift` commands of the body drop before the command. */
-  readonly shift: number;
+  /** What the sure `shift` commands of the body drop before the command. */
+  readonly shift: ParameterShift;
   readonly isEditable: boolean;
   /** The one reading of words (word-reading.ts). */
   readonly words: WordReader;
@@ -90,7 +91,7 @@ const OPEN_FORWARD: ForwardPiece = {
 };
 
 /** The forward a reading is, moved by `shift` where its form reads it at the command. */
-function forwardOfReading(read: WordReading, shift: number) {
+function forwardOfReading(read: WordReading, shift: ParameterShift) {
   switch (read.kind) {
     case "literal":
       return undefined;
@@ -110,7 +111,7 @@ function forwardOfReading(read: WordReading, shift: number) {
 function forwardPiece(invocation: Invocation, index: number, reading: PieceReading) {
   const read = reading.words(invocation, index);
   const isOwnForm = read.kind === "slot" && read.isCopy !== true;
-  return forwardOfReading(read, isOwnForm ? reading.shift : 0);
+  return forwardOfReading(read, isOwnForm ? reading.shift : NO_SHIFT);
 }
 
 /** The pieces of the words of `invocation` from index `from` (above). */

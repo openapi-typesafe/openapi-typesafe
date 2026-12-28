@@ -2,6 +2,8 @@ import { graphComponents } from "../graph-components.js";
 import { folderOf } from "../make-includes.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
+import { takesOverBuiltin } from "./builtin-replacements.js";
+import { BUILTIN_WRITES } from "./builtin-writes.js";
 import { folderTimeline } from "./folder-timeline.js";
 import { LayeredFunctions } from "./function-tables.js";
 import { GluedSignatures } from "./glued-flags.js";
@@ -204,7 +206,8 @@ export class SourcedScripts implements SourceFiles {
     const returns = topLevel.filter(isFileReturn).sort(byStart);
     const others = topLevel.filter((invocation) => !isFileReturn(invocation));
     const isChanging = changesShell(others, DECLARATION_PROGRAMS) || topLevel.some(changesFolder);
-    if (found === undefined || isChanging) {
+    // Its aliases may take over a builtin that the script's later commands name (`shift`).
+    if (found === undefined || isChanging || takesOverBuiltin(invocations, BUILTIN_WRITES)) {
       return OPEN;
     }
     // A sourced file runs in its sourcer's shell: `$0` stays, `BASH_SOURCE` names the file.
