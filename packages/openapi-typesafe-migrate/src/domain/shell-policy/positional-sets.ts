@@ -1,4 +1,9 @@
-import { NO_SHIFT, type ParameterShift, thenShift } from "../call-graph/parameter-shifts.js";
+import {
+  type CallerWords,
+  NO_SHIFT,
+  type ParameterShift,
+  thenShift,
+} from "../call-graph/parameter-shifts.js";
 import { type OpenEdge, opened, openSet } from "../closed-set.js";
 import { commandRoles } from "../command-roles.js";
 import { type CommandScope, parentOf, SCOPE_KINDS } from "../shell-invocations/command-scopes.js";
@@ -195,7 +200,7 @@ function shiftCount({ words }: Invocation): number | undefined {
  * "Positions"): `f() { shift; gen "$@"; }` reads its callers' words from the second. Undefined
  * where a `set`, a `shift` in a branch or a loop, or a computed count leaves them unknown.
  */
-export const sureShift = (use: Invocation, text: ParameterText) => sureShiftAt(placeOf(use), text);
+const sureShift = (use: Invocation, text: ParameterText) => sureShiftAt(placeOf(use), text);
 
 /**
  * The sure shifts of one frame, read once: the start of each changer in text order, and the
@@ -276,7 +281,7 @@ export function sureShiftAt(
  * the use on a later round, wherever it is written. Past a `shift` or a `set` in a branch, the
  * words of the earlier changes may still reach the use, so their old flags are named too.
  */
-export function positionalSet(use: Invocation, text: ParameterText) {
+function positionalSet(use: Invocation, text: ParameterText) {
   const changes = changesBefore(use, text);
   const last = changes.at(-1);
   if (last === undefined || last.passed.kind === "closed") {
@@ -291,4 +296,27 @@ export function positionalSet(use: Invocation, text: ParameterText) {
   const passed = openSet(last.passed.edge, flags);
   const isOnlyShift = sure < 0 && since.every(({ isShift }) => isShift);
   return { at: last.at, passed, keepsCallerWords: sure < 0, isOnlyShift } satisfies PositionalSet;
+}
+
+/** What a command's own frame makes the parameters it reads. */
+export interface OwnParameters {
+  /** What it leaves of the callers' words. */
+  readonly words: CallerWords;
+  /** The change that made them so, where one is not a sure `shift`. */
+  readonly set: PositionalSet | undefined;
+}
+
+/**
+ * What the commands of its frame before `use` make its parameters: the one answer for every
+ * reader of the callers' words. Without a sure answer, any of the callers' words may stand at any
+ * place, unless a sure `set` gives others.
+ */
+export function ownParameters(use: Invocation, text: ParameterText): OwnParameters {
+  const shift = sureShift(use, text);
+  if (shift !== undefined) {
+    return { words: { kind: "shifted", shift }, set: undefined };
+  }
+  const set = positionalSet(use, text);
+  const isReplaced = set !== undefined && !set.keepsCallerWords;
+  return { words: { kind: isReplaced ? "replaced" : "unsure" }, set };
 }

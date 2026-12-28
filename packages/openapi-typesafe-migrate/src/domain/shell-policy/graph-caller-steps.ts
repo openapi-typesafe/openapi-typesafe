@@ -3,7 +3,7 @@ import { CallerGraph } from "../call-graph/caller-graph.js";
 import { ALL_WORDS } from "../call-graph/caller-slots.js";
 import type { CallerReach, ReachedSite } from "../call-graph/caller-summary.js";
 import type { CopyReading } from "../call-graph/parameter-copies.js";
-import { NO_SHIFT, type ParameterShift } from "../call-graph/parameter-shifts.js";
+import type { CallerWords } from "../call-graph/parameter-shifts.js";
 import { definedAt, owningFunction, textFile } from "../call-graph/shell-bodies.js";
 import {
   appendedSlots,
@@ -22,7 +22,7 @@ import type { CallerFlags } from "../variable-flag-steps.js";
 import { callerArgumentsSteps } from "./caller-arguments.js";
 import type { GeneratorRun } from "./generator-run.js";
 import { setsFieldSeparator } from "./open-names.js";
-import { positionalSet, sureShift } from "./positional-sets.js";
+import { ownParameters, type PositionalSet } from "./positional-sets.js";
 import type { ScriptCallerGraph } from "./shell-effects.js";
 
 /**
@@ -90,15 +90,10 @@ const passesParameters = (invocation: Invocation, from: number, words: WordReade
  */
 function setSteps(
   invocation: Invocation,
-  script: CallerScript,
+  set: PositionalSet,
   graph: ScriptCallerGraph,
   isFlagPlace: boolean,
 ) {
-  const { invocations } = script;
-  const set = positionalSet(invocation, { invocations, sourced: graph.calls.sourced });
-  if (set === undefined) {
-    return undefined;
-  }
   const body = graph.calls.bodyOf(invocation);
   const asked = { slot: ALL_WORDS, isFlagPlace };
   const reached = set.keepsCallerWords ? graph.graph.summaryOf(body, [asked]).flags : [];
@@ -225,11 +220,11 @@ function askedReach(
   invocation: Invocation,
   run: GeneratorRun,
   graph: ScriptCallerGraph,
-  options: { readonly shift: ParameterShift | undefined; readonly isAppended: boolean },
+  options: { readonly callerWords: CallerWords; readonly isAppended: boolean },
 ) {
   const { words } = graph.calls;
-  const shift = options.shift ?? NO_SHIFT;
-  const read = readSlots(invocation, run.program + 1, { shift, isEditable: false, words });
+  const { callerWords } = options;
+  const read = readSlots(invocation, run.program + 1, { callerWords, isEditable: false, words });
   // The value of an alias, or a script a runner runs, reads the words appended after its own.
   const appended = options.isAppended ? appendedSlots(invocation, run.program + 1) : [];
   const own = [...read.slots, ...appended];
@@ -255,13 +250,13 @@ export function graphCallerSteps(
   if (!isAppended && !passesParameters(invocation, program + 1, words)) {
     return { findings: [], refusal: undefined };
   }
-  const { invocations } = script;
-  const shift = sureShift(invocation, { invocations, sourced: graph.calls.sourced });
-  const { reach, read } = askedReach(invocation, run, graph, { shift, isAppended });
+  // The command may come from another reading of the text than the graph's: its scopes are its own.
+  const text = { invocations: script.invocations, sourced: graph.calls.sourced };
+  const { words: callerWords, set } = ownParameters(invocation, text);
+  const { reach, read } = askedReach(invocation, run, graph, { callerWords, isAppended });
   const isFlagPlace = isKnown && (isAppended || read.hasFlagPlace);
-  const set = shift === undefined ? setSteps(invocation, script, graph, isFlagPlace) : undefined;
   if (set !== undefined) {
-    return { findings: set, refusal: undefined };
+    return { findings: setSteps(invocation, set, graph, isFlagPlace), refusal: undefined };
   }
   const dynamic = dynamicSteps(invocation, graph, isFlagPlace);
   const isSplit = reach.summary.isSplit || read.isSplit || readsSplitParameters(invocation, words);

@@ -12,6 +12,7 @@ import { HOST_TEXT_CASES } from "./host-text-cases.js";
 import { JUST_GENERATOR_CASES } from "./just-generator-cases.js";
 import { MANIFEST_GENERATOR_CASES } from "./manifest-generator-cases.js";
 import { RUNNER_CALL_CASES } from "./runner-call-cases.js";
+import { UNSURE_SHIFT_CASES } from "./unsure-shift-cases.js";
 
 export interface CallGraphCase {
   readonly name: string;
@@ -506,5 +507,6 @@ export const CALL_GRAPH_CASES: readonly CallGraphCase[] = [
   ...COMMAND_WRITE_CASES,
   ...BUILTIN_WRITE_CASES,
   ...RUNNER_CALL_CASES,
+  ...UNSURE_SHIFT_CASES,
   ...MANIFEST_GENERATOR_CASES,
 ];

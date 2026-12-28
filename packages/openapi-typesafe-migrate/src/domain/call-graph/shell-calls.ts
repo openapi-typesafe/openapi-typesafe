@@ -4,7 +4,11 @@ import { commandRoles } from "../command-roles.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
 import { passedFlags } from "../shell-policy/caller-arguments.js";
 import { definitionsOf, isReplacedAt } from "../shell-policy/function-redefinitions.js";
-import { positionalSet, sureShift } from "../shell-policy/positional-sets.js";
+import {
+  type OwnParameters,
+  ownParameters,
+  type PositionalSet,
+} from "../shell-policy/positional-sets.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import {
   APPENDED_WORDS,
@@ -20,7 +24,7 @@ import { CommandIndex } from "./command-index.js";
 import { mayHoldUnseenFlag } from "./flag-places.js";
 import { type BodyKey, type GraphCall, OWN_NAMES } from "./graph-calls.js";
 import { type CopyReading, ParameterCopies } from "./parameter-copies.js";
-import { NO_SHIFT, type ParameterShift } from "./parameter-shifts.js";
+import type { CallerWords } from "./parameter-shifts.js";
 import {
   aliasBody,
   definedAt,
@@ -35,7 +39,6 @@ import {
 } from "./shell-bodies.js";
 import {
   appendedEdge,
-  isWritten,
   type PieceReading,
   piecesAt,
   piecesOf,
@@ -90,9 +93,12 @@ export class ShellCalls {
     mayHoldUnseenFlag(command.script.text, command.lexed[index]?.parts ?? []) &&
     this.copies().mayGiveUnseenFlag(command, index);
 
-  /** How the words of a call are read as pieces, after `shift` dropped words. */
-  private readonly pieceReading = (shift: ParameterShift, isEditable: boolean): PieceReading => ({
-    shift,
+  /** How the words of a call are read as pieces, where its body leaves `callerWords`. */
+  private readonly pieceReading = (
+    callerWords: CallerWords,
+    isEditable: boolean,
+  ): PieceReading => ({
+    callerWords,
     isEditable,
     words: this.words,
     unseen: this.mayGiveUnseenFlag,
@@ -159,14 +165,16 @@ export class ShellCalls {
       return [];
     }
     const { command, index, start } = held;
-    const reading = this.pieceReading(NO_SHIFT, false);
+    const { words, set } = this.ownParameters(command);
+    const reading = this.pieceReading(words, false);
     const written = piecesOf(command, index + 2, reading);
     const own = this.reading.runnerPieces?.(command, written) ?? written;
     const pieces = scriptWords(own, command.words.length > index + 1);
     const edge =
       appendedEdge(command, index) ?? (this.reading.isWholeFile ? undefined : HELD_CALLER);
     const { path, locate } = this.reading;
-    const call = { from: this.bodyOf(command), path, at: start, location: locate(start) };
+    const passed = this.passedBySet(command, set);
+    const call = { from: this.bodyOf(command), path, at: start, location: locate(start), passed };
     return [{ ...call, pieces, names: OWN_NAMES, edge, isSure: false, isEditable: false }];
   }
 
@@ -241,8 +249,25 @@ export class ShellCalls {
       });
   }
 
+  /** What the body of a command leaves of its callers' words there (positional-sets.ts). */
+  private ownParameters(invocation: Invocation): OwnParameters {
+    return ownParameters(invocation, this.read);
+  }
+
+  /**
+   * The old flags that a `set` of its body gives a command whose words read the parameters by
+   * their own form, not through a copy made before it. A `shift` gives none.
+   */
+  private passedBySet(invocation: Invocation, set: PositionalSet | undefined) {
+    const isRead = invocation.lexed.some((_, index) => {
+      const read = this.words(invocation, index);
+      return read.kind !== "literal" && read.isCopy !== true;
+    });
+    return set === undefined || set.isOnlyShift || !isRead ? undefined : set.passed;
+  }
+
   /** The pieces of a call: its words by its program's rule, and those its runner appends. */
-  private piecesOfCall(call: TextCall, reading: PieceReading): ArgPiece[] {
+  private piecesOfCall(call: TextCall, reading: PieceReading): readonly ArgPiece[] {
     const { invocation, at, indexes } = call;
     const written =
       indexes === undefined
@@ -250,7 +275,7 @@ export class ShellCalls {
         : piecesAt(invocation, indexes, reading);
     const ruled = call.rule?.(written) ?? written;
     const isBare = ruled.length === 0 && isSourceOf(invocation, at);
-    const read = isBare ? [sourcedWords(reading.shift)] : ruled;
+    const read = isBare ? [...sourcedWords(reading.callerWords)] : ruled;
     const own = this.reading.runnerPieces?.(invocation, read) ?? read;
     // The value of an alias gets the words of the use after its own.
     return this.aliasOf(invocation) === undefined ? own : [...own, APPENDED_WORDS];
@@ -261,13 +286,12 @@ export class ShellCalls {
     const { invocation, at } = call;
     const word = invocation.words[at] as ShellWord;
     const caller = owningFunction(invocation);
-    const shift = sureShift(invocation, this.read);
-    const reading = this.pieceReading(shift ?? NO_SHIFT, this.reading.isEditable);
+    const { words, set } = this.ownParameters(invocation);
+    const reading = this.pieceReading(words, this.reading.isEditable);
     const pieces = this.piecesOfCall(call, reading);
     const isForwarding = pieces.some((piece) => piece.kind === "forward");
-    const set =
-      isForwarding && shift === undefined ? positionalSet(invocation, this.read) : undefined;
-    const kept = set === undefined || set.keepsCallerWords ? pieces : pieces.filter(isWritten);
+    const passed = this.passedBySet(invocation, set);
+    const isUnset = passed === undefined && (!isForwarding || set === undefined);
     const isReader = caller === undefined || !isForwarding || this.isOnlyReader(caller, invocation);
     return {
       // A body run by its name (a function, an alias) is one of this text, with its names.
@@ -277,9 +301,9 @@ export class ShellCalls {
       edge: appendedEdge(invocation, at),
       at: word.start,
       location: this.reading.locate(word.start),
-      pieces: kept,
-      passed: set === undefined || set.isOnlyShift ? undefined : set.passed,
-      isSure: isReader && set === undefined && (name === undefined || caller !== name),
+      pieces,
+      passed,
+      isSure: isReader && isUnset && (name === undefined || caller !== name),
       isEditable: reading.isEditable,
     };
   }

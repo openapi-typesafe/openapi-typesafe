@@ -31,7 +31,12 @@ export type WordReading =
       readonly isCopy?: boolean;
     }
   /** The word may hold any of its body's words, or of the slots `among`, at no known place. */
-  | { readonly kind: "open"; readonly among?: readonly Slot[] };
+  | {
+      readonly kind: "open";
+      readonly among?: readonly Slot[];
+      /** Whether a variable may copy them, so no later change of the parameters moves them. */
+      readonly isCopy?: boolean;
+    };
 
 /**
  * The names that the tool around the shell fills in a text (just: `{{flags}}`, an exported

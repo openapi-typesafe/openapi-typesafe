@@ -24,13 +24,7 @@ import {
 } from "./copied-values.js";
 import { mayHoldUnseenFlag, valueMayBeFlag } from "./flag-places.js";
 import { mayReadAny, onlyPart, type VariableUse, variableUse } from "./variable-uses.js";
-import {
-  LITERAL_WORD,
-  OPEN_WORD,
-  type OuterNames,
-  readParts,
-  type WordReading,
-} from "./word-reading.js";
+import { LITERAL_WORD, type OuterNames, readParts, type WordReading } from "./word-reading.js";
 
 /**
  * The words of a body that read its parameters through a variable (docs/architecture/
@@ -71,8 +65,8 @@ export class ParameterCopies {
   constructor(read: CopyReading, outer?: OuterNames) {
     this.outer = outer;
     this.names = { copied: this.copied, outer };
-    this.openWord =
-      outer === undefined ? OPEN_WORD : { kind: "open", among: [ALL_WORDS, ...outer.all] };
+    const among = outer === undefined ? undefined : [ALL_WORDS, ...outer.all];
+    this.openWord = { kind: "open", isCopy: true, ...(among && { among }) };
     this.invocations = read.invocations;
     this.loops = read.loopVariables;
     this.read = read;
@@ -162,7 +156,9 @@ export class ParameterCopies {
     const { text } = command.script;
     const own = readParts(text, parts, this.outer);
     if (own.kind !== "literal") {
-      return this.isRewritten(text, parts) ? this.rewritten(command, index) : own;
+      const isMixed = own.kind === "open" && mayReadAny(text, parts, this.copied);
+      const read = isMixed ? this.openWord : own;
+      return this.isRewritten(text, parts) ? this.rewritten(command, index) : read;
     }
     if (!mayReadAny(text, parts, this.copied)) {
       return LITERAL_WORD;

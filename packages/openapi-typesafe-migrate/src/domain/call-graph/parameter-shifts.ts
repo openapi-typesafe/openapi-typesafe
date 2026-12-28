@@ -15,6 +15,17 @@ export interface ParameterShift {
 
 export const NO_SHIFT: ParameterShift = { drops: [], words: 0 };
 
+/** What the commands of a body before a place leave of its callers' words there. */
+export type CallerWords =
+  /** The words after its sure shifts, each at a known place. */
+  | { readonly kind: "shifted"; readonly shift: ParameterShift }
+  /** Any of them: a `shift` or a `set` may not run, or the run gives the count it drops. */
+  | { readonly kind: "unsure" }
+  /** None: a `set` that always runs gives other words. */
+  | { readonly kind: "replaced" };
+
+export const UNCHANGED_WORDS: CallerWords = { kind: "shifted", shift: NO_SHIFT };
+
 /**
  * The most counts a place keeps, and their largest sum. They bound the work only: a body has a
  * state for each different list of counts (caller-pass.ts). Past them the words are unknown.

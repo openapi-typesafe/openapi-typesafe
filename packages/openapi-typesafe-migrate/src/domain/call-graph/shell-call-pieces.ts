@@ -8,7 +8,9 @@ import {
   type ArgPiece,
   type AskedSlot,
   type ForwardPiece,
+  isNamedSlot,
   movedSlot,
+  type Slot,
 } from "./caller-slots.js";
 import {
   appendedValueWords,
@@ -16,7 +18,7 @@ import {
   mayGiveFlag,
   mayHoldUnseenFlag,
 } from "./flag-places.js";
-import { NO_SHIFT, type ParameterShift } from "./parameter-shifts.js";
+import type { CallerWords } from "./parameter-shifts.js";
 import { mayExpand, type WordReader, type WordReading } from "./word-reading.js";
 
 /**
@@ -67,8 +69,8 @@ function isOneField(text: string, parts: readonly WordPart[]): boolean {
 
 /** How the words of a command are read as pieces. */
 export interface PieceReading {
-  /** What the sure `shift` commands of the body drop before the command. */
-  readonly shift: ParameterShift;
+  /** What the commands of the body before the command leave of its callers' words. */
+  readonly callerWords: CallerWords;
   readonly isEditable: boolean;
   /** The one reading of words (word-reading.ts). */
   readonly words: WordReader;
@@ -90,29 +92,65 @@ const OPEN_FORWARD: ForwardPiece = {
   isOpen: true,
 };
 
-/** The forward a reading is, moved by `shift` where its form reads it at the command. */
-function forwardOfReading(read: WordReading, shift: ParameterShift) {
-  switch (read.kind) {
-    case "literal":
-      return undefined;
-    case "open":
-      return read.among === undefined ? OPEN_FORWARD : { ...OPEN_FORWARD, among: read.among };
-    case "slot": {
-      const { isSplit, isOneField } = read;
-      return { kind: "forward", slot: movedSlot(read.slot, shift), isSplit, isOneField } as const;
+/** An open forward, of the slots it may read where the reading says which. */
+const openForward = (among: readonly Slot[] | undefined): ForwardPiece =>
+  among === undefined ? OPEN_FORWARD : { ...OPEN_FORWARD, among };
+
+/** The exact forward of a slot. */
+const slotForward = (
+  { isSplit, isOneField }: Extract<WordReading, { kind: "slot" }>,
+  slot: Slot,
+): ForwardPiece => ({ kind: "forward", slot, isSplit, isOneField });
+
+/**
+ * A word that reads the parameters by its own form, given what the commands before it leave of
+ * the callers' words: a slot moved by the sure shifts, any word after an unsure change, and none
+ * after a `set` that replaced them. A named slot is no parameter of the shell.
+ */
+function ownForward(read: Exclude<WordReading, { kind: "literal" }>, words: CallerWords) {
+  if (read.kind === "slot" && isNamedSlot(read.slot)) {
+    return slotForward(read, read.slot);
+  }
+  switch (words.kind) {
+    case "shifted":
+      return read.kind === "open"
+        ? openForward(read.among)
+        : slotForward(read, movedSlot(read.slot, words.shift));
+    case "unsure":
+      return openForward(read.kind === "open" ? read.among : undefined);
+    case "replaced": {
+      const named = read.kind === "open" ? (read.among ?? []).filter(isNamedSlot) : [];
+      return named.length === 0 ? undefined : openForward(named);
     }
   }
 }
 
+/** A word that reads the parameters where a sure `set` replaced the callers' words. */
+const REPLACED = "replaced";
+
 /**
- * The forward the word at `index` is, if it reads a parameter. A copy (`"$s"`) reads the slot
- * where its variable is set, with the shift there in it already: the reader tells which.
+ * The forward the word at `index` is, if it reads a parameter, or that a `set` replaced what it
+ * reads. A copy (`"$s"`) reads the slot where its variable is set, with the changes before it in
+ * it already.
  */
 function forwardPiece(invocation: Invocation, index: number, reading: PieceReading) {
   const read = reading.words(invocation, index);
-  const isOwnForm = read.kind === "slot" && read.isCopy !== true;
-  return forwardOfReading(read, isOwnForm ? reading.shift : NO_SHIFT);
+  if (read.kind === "literal") {
+    return undefined;
+  }
+  if (read.isCopy === true) {
+    return read.kind === "open" ? openForward(read.among) : slotForward(read, read.slot);
+  }
+  return ownForward(read, reading.callerWords) ?? REPLACED;
 }
+
+/**
+ * The word of a call that a `set` of its body gives (`set -- a; bash gen.sh "$1" -it`): it keeps
+ * its place, and the old flags of the `set` are the call's own (`GraphCall.passed`).
+ */
+const replacedWord = (isOneField: boolean): ArgPiece => ({
+  ...{ kind: "written", value: "", isOneField, isFlagRuledOut: true },
+});
 
 /** The pieces of the words of `invocation` from index `from` (above). */
 export const piecesOf = (invocation: Invocation, from: number, reading: PieceReading): ArgPiece[] =>
@@ -135,6 +173,9 @@ export function piecesAt(
       return [];
     }
     const forward = forwardPiece(invocation, index, reading);
+    if (forward === REPLACED) {
+      return [replacedWord(isOneField(text, lexed.parts))];
+    }
     if (forward !== undefined) {
       const own = reading.own?.(forward, invocation.words[index] as ShellWord);
       return [own === undefined ? forward : { ...forward, own }];
@@ -171,7 +212,7 @@ export function readSlots(invocation: Invocation, from: number, reading: PieceRe
     const piece = forwardPiece(invocation, index, reading);
     // A word whose literal parts rule a flag out (`"$s.yaml"`) gives the generator no flag,
     // whatever the callers pass: it reads no slot that matters here (flag-places.ts).
-    if (piece === undefined || !mayHoldUnseenFlag(text, lexed.parts)) {
+    if (piece === undefined || piece === REPLACED || !mayHoldUnseenFlag(text, lexed.parts)) {
       return [];
     }
     const isOneField = piece.isOpen === true ? isOneFieldWord(text, lexed.parts) : piece.isOneField;
@@ -251,9 +292,6 @@ export function appendedEdge({ words }: Invocation, at: number): OpenEdge | unde
     (before.some((value) => FIND_RUNNERS.has(value)) && after.includes(APPENDED_PATHS));
   return isAppended ? "open-words" : undefined;
 }
-
-/** Whether a piece is a word the call writes. */
-export const isWritten = (piece: ArgPiece): boolean => piece.kind === "written";
 
 /** The values of a call's written pieces. */
 export const writtenValues = (pieces: readonly ArgPiece[]): string[] =>

@@ -2,9 +2,9 @@ import { commandRoles } from "../command-roles.js";
 import type { FedScript } from "../shell-invocations/fed-scripts.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { shellOptionsEnd } from "../shell-scripts.js";
-import { ALL_WORDS, type ArgPiece, movedSlot } from "./caller-slots.js";
+import { ALL_WORDS, type ArgPiece, type ForwardPiece, movedSlot } from "./caller-slots.js";
 import type { GraphCall } from "./graph-calls.js";
-import type { ParameterShift } from "./parameter-shifts.js";
+import type { CallerWords } from "./parameter-shifts.js";
 import { namedSegment } from "./shell-bodies.js";
 
 /**
@@ -17,7 +17,7 @@ import { namedSegment } from "./shell-bodies.js";
 export const SOURCE_PROGRAMS: ReadonlySet<string> = new Set([".", "source"]);
 
 /** The words of the use of an alias, which bash appends to its value: all of them, as written. */
-export const APPENDED_WORDS: GraphCall["pieces"][number] = {
+export const APPENDED_WORDS: ForwardPiece = {
   kind: "forward",
   slot: { kind: "from", position: 1 },
   isSplit: false,
@@ -41,17 +41,21 @@ export function aliasNames(invocations: readonly Invocation[]): Set<string> {
 
 /**
  * The words a file sourced with no words of its own reads: the parameters of the body that
- * sources it (bash), after the `shift` commands before it.
+ * sources it (bash), as the commands before it leave them.
  */
-export const sourcedWords = (shift: ParameterShift): GraphCall["pieces"][number] => ({
-  kind: "forward",
-  slot: movedSlot(ALL_WORDS, shift),
-  isSplit: false,
-  isOneField: false,
-});
+export function sourcedWords(words: CallerWords): GraphCall["pieces"] {
+  if (words.kind === "replaced") {
+    return [];
+  }
+  const slot = words.kind === "shifted" ? movedSlot(ALL_WORDS, words.shift) : ALL_WORDS;
+  return [{ ...APPENDED_WORDS, slot, isOpen: words.kind === "unsure" }];
+}
 
 /** The appended words of an `sh -c` script after the first, which is its `$0`. */
-const AFTER_NAME = sourcedWords({ drops: [], words: 1 });
+const AFTER_NAME: GraphCall["pieces"][number] = {
+  ...APPENDED_WORDS,
+  slot: { kind: "from", position: 2 },
+};
 
 /** The pieces of an `sh -c` script; where the call writes no `$0`, the first appended word is. */
 export const scriptWords = (pieces: readonly GraphCall["pieces"][number][], isNamed: boolean) =>
