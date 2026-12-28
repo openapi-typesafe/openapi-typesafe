@@ -120,20 +120,26 @@ export function siteSummary(site: ReachedSite, isExact: boolean): ReachSummary {
   };
 }
 
-/** The site of a call whose written words fill a slot, or of the flags it gives otherwise. */
+/**
+ * The site of a call whose written words fill a slot, or of the flags it gives otherwise. Where
+ * the slot stands at no flag place of the generator (flag-places.ts), only the old flags the
+ * tool sees count: the words it does not see give no edge.
+ */
 export function callSite(
   call: GraphCall,
   values: readonly string[],
-  words: readonly ShellWord[],
+  filled: { readonly words: readonly ShellWord[]; readonly isFlagPlace: boolean },
 ): ReachedSite {
+  const { words, isFlagPlace } = filled;
   const whole = passedFlags(values);
   const split = passedFlags(splitFields(values));
   const given = call.passed?.items ?? [];
   // The call's own open part (`xargs`, a line not read) comes first, as one step with its flags.
-  const edge =
+  const open =
     call.edge ??
     (whole.kind === "open" ? whole.edge : undefined) ??
     (call.passed?.kind === "open" ? call.passed.edge : undefined);
+  const edge = isFlagPlace ? open : undefined;
   return {
     path: call.path,
     at: call.at,

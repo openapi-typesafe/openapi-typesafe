@@ -1,7 +1,8 @@
+import { closedSet } from "../closed-set.js";
 import { withKeptAt } from "../linked-renames.js";
 import type { Change, ManualStep } from "../migration-findings.js";
 import { FLAG_RENAMES } from "../package-names.js";
-import type { PackageScripts } from "../package-scripts.js";
+import { type PackageScripts, passedTo } from "../package-scripts.js";
 import { parameterFormOf } from "../shell-lexer/parameter-forms.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { applyTextEdits, type TextEdit } from "../text-edits.js";
@@ -43,6 +44,23 @@ function reachesGenerator(call: TextScriptCall, scopes: ScriptScopes): boolean {
 }
 
 /**
+ * What a call gives the generator: all it passes where a script it may run takes unseen words at
+ * a flag place, else only the old flags it writes (package-scripts.ts `passedTo`). A moved call
+ * or one of an expanded name may run a script of the workspace too.
+ */
+function givenFlags(call: TextScriptCall, scopes: ScriptScopes) {
+  const passed = passedFlags(passedWords(call));
+  const { own, workspace } = scopes;
+  if (call.isAnyScript) {
+    return own.openReceivers.size > 0 || workspace.openReceivers.size > 0
+      ? passed
+      : closedSet(passed.items);
+  }
+  const given = passedTo(own, call.name, passed);
+  return call.isMoved && given.kind === "closed" ? passedTo(workspace, call.name, passed) : given;
+}
+
+/**
  * The steps of a package.json script that passes words on to a script that runs the generator
  * (`npm run gen -- -it`, `pnpm -r gen -it`): the runner appends them to the generator's words,
  * which the tool does not rename (caller-arguments.ts). Literal words with no old flag give none.
@@ -58,7 +76,7 @@ export function scriptCallSteps(
     .filter((call) => reachesGenerator(call, scopes))
     .flatMap((call) => {
       const at = keptAt(call.name);
-      return callerArgumentsSteps(0, passedFlags(passedWords(call)), locate)
+      return callerArgumentsSteps(0, givenFlags(call, scopes), locate)
         .flatMap(({ manualStep }) => manualStep ?? [])
         .map((step) => (at === undefined ? step : withKeptAt(step, at)));
     });

@@ -1,7 +1,7 @@
 import type { OpenEdge } from "../closed-set.js";
 import type { PassedFlags } from "../shell-policy/caller-arguments.js";
 import { CallerPass } from "./caller-pass.js";
-import type { ArgPiece, Slot } from "./caller-slots.js";
+import type { ArgPiece, AskedSlot } from "./caller-slots.js";
 import type { CallerReach, ReachSummary } from "./caller-summary.js";
 
 /**
@@ -57,12 +57,12 @@ export class CallerGraph {
    * What reaches the slots `slots` of `body`: the summary, and the sites and open edges no
    * earlier question listed, so each site's step is given once.
    */
-  reachOf(body: BodyKey, slots: readonly Slot[]): CallerReach {
+  reachOf(body: BodyKey, slots: readonly AskedSlot[]): CallerReach {
     return this.pass.reach(body, slots);
   }
 
   /** The summary of what reaches the slots of a body, without listing its sites. */
-  summaryOf(body: BodyKey, slots: readonly Slot[]): ReachSummary {
+  summaryOf(body: BodyKey, slots: readonly AskedSlot[]): ReachSummary {
     return this.pass.summary(body, slots);
   }
 }

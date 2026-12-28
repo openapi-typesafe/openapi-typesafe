@@ -14,6 +14,8 @@ import {
 import { endedNames } from "../shell-policy/variable-events.js";
 import { variableReach } from "../shell-policy/variable-reach.js";
 import type { Slot } from "./caller-slots.js";
+import { mayHoldUnseenFlag, valueMayBeFlag } from "./flag-places.js";
+import { onlyPart, type VariableUse, variableUse } from "./variable-uses.js";
 import { LITERAL_WORD, OPEN_WORD, readParts, type WordReading } from "./word-reading.js";
 
 /**
@@ -31,40 +33,6 @@ export type CopyReading = Pick<FoundInvocations, "invocations" | "loopVariables"
 
 const DOUBLE_QUOTE = '"';
 const FIRST = 1;
-
-/** How a word uses a variable as a whole. */
-interface VariableUse {
-  readonly name: string;
-  readonly isQuoted: boolean;
-  /** `[@]` or `[*]`, where the use reads an array's elements. */
-  readonly elements: "all" | "star" | undefined;
-}
-
-/** The one part of a word, inside one pair of double quotes at most. */
-function onlyPart(parts: readonly WordPart[]): { part: WordPart; isQuoted: boolean } | undefined {
-  const [part, ...rest] = parts;
-  if (part === undefined || rest.length > 0) {
-    return undefined;
-  }
-  if (part.kind !== "double-quoted") {
-    return { part, isQuoted: false };
-  }
-  const inner = onlyPart(part.parts);
-  return inner === undefined ? undefined : { part: inner.part, isQuoted: true };
-}
-
-/** The variable a word uses as a whole and unchanged, if it is one. */
-function variableUse(text: string, parts: readonly WordPart[]): VariableUse | undefined {
-  const only = onlyPart(parts);
-  if (only?.part.kind !== "param") {
-    return undefined;
-  }
-  const form = parameterFormOf(text.slice(only.part.span.start, only.part.span.end));
-  if (form.kind !== "named" || form.isChanged === true) {
-    return undefined;
-  }
-  return { name: form.name, isQuoted: only.isQuoted, elements: form.elements };
-}
 
 /** Whether a word's text may read the name: as a parameter, or inside a script it holds. */
 function mayRead(text: string, parts: readonly WordPart[], name: string): boolean {
@@ -237,6 +205,32 @@ export class ParameterCopies {
     const frame = parameterFrame(command.scope);
     return loop === undefined ? this.setCopy(use, at, frame) : this.loopCopy(use, loop, frame);
   };
+
+  /**
+   * Whether the word at `index` may give an old flag the tool does not see (flag-places.ts): by
+   * its own literal parts, and for a whole variable (`"$out"`), by the value of every set that
+   * reaches it (`out="$dir/a.ts"` rules a flag out). A value from outside the text may be any.
+   */
+  readonly mayGiveUnseenFlag = (command: Invocation, index: number): boolean => {
+    const parts = command.lexed[index]?.parts ?? [];
+    const { text } = command.script;
+    const use = variableUse(text, parts);
+    if (!mayHoldUnseenFlag(text, parts) || use === undefined || use.elements !== undefined) {
+      return mayHoldUnseenFlag(text, parts);
+    }
+    this.reachingSets ??= variableReach(this.read);
+    const reaching = this.reachingSets(use.name, command.words[index]?.start ?? 0);
+    return reaching === undefined || reaching.some((offset) => this.mayHoldFlag(offset));
+  };
+
+  /** Whether a reaching set may give an old flag: from outside, or by its value's parts. */
+  private mayHoldFlag(offset: number): boolean {
+    const set = this.sets.get(offset);
+    if (set?.parts === undefined) {
+      return true;
+    }
+    return valueMayBeFlag(set.invocation.script.text, set.parts);
+  }
 
   /** Whether a reaching set is one the text shows, whose value copies no parameter. */
   private isLiteralSet(offset: number): boolean {

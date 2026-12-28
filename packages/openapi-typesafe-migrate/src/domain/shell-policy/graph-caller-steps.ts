@@ -1,6 +1,6 @@
 import { type Finding, flagFindings, type Locate } from "../argument-findings.js";
 import { CallerGraph } from "../call-graph/caller-graph.js";
-import { ALL_WORDS } from "../call-graph/caller-slots.js";
+import { ALL_WORDS, ALL_WORDS_ASKED } from "../call-graph/caller-slots.js";
 import type { CallerReach, ReachedSite } from "../call-graph/caller-summary.js";
 import type { CopyReading } from "../call-graph/parameter-copies.js";
 import { definedAt, owningFunction } from "../call-graph/shell-bodies.js";
@@ -11,9 +11,8 @@ import {
 } from "../call-graph/shell-call-pieces.js";
 import { ShellCalls } from "../call-graph/shell-calls.js";
 import { NO_OUTER_CALLS, shellGraphSource } from "../call-graph/shell-graph-source.js";
-import { LITERAL_WORD, type WordReader } from "../call-graph/word-reading.js";
+import type { WordReader } from "../call-graph/word-reading.js";
 import { closedSet, type OpenEdge, opened, openSet, withItems } from "../closed-set.js";
-import { GENERATOR_VALUE_OPTIONS } from "../generator-options.js";
 import type { FoundInvocations } from "../shell-invocations/found-invocations.js";
 import type { Invocation } from "../shell-invocations/invocation-finder.js";
 import type { ShellWord } from "../shell-word-parts.js";
@@ -21,6 +20,7 @@ import type { CallerFlags } from "../variable-flag-steps.js";
 import { callerArgumentsSteps } from "./caller-arguments.js";
 import { setsFieldSeparator } from "./open-names.js";
 import { positionalSet, sureShift } from "./positional-sets.js";
+import type { GeneratorRun } from "./shell-callers.js";
 import type { ScriptCallerGraph } from "./shell-effects.js";
 
 /**
@@ -54,7 +54,7 @@ export interface CallerOutcome {
 
 const NO_VISIBLE_CALLER: OpenEdge = "no-visible-caller";
 const SPLIT_UNKNOWN: OpenEdge = "open-words";
-const OPTION_PREFIX = "-";
+const DYNAMIC_CALL: OpenEdge = "dynamic-call";
 const BLANK_RE = /[ \t\n]/;
 
 const LOCAL_GRAPHS = new WeakMap<readonly Invocation[], ScriptCallerGraph>();
@@ -74,43 +74,31 @@ function localGraph(script: CallerScript): ScriptCallerGraph {
   return local;
 }
 
-/**
- * Whether the words after the generator pass its body's parameters on. For callers the tool
- * does not see (`isUnseen`), a numbered parameter is a flag only where a flag can stand: not the
- * value of an option that takes one (`-o "$2"`), nor the spec (`openapi-typescript "$1"`).
- */
-export function passesParameters(
-  invocation: Invocation,
-  from: number,
-  reading: { readonly isUnseen: boolean; readonly words: WordReader },
-) {
-  let isValue = false;
-  let isSpecSeen = false;
-  for (const index of invocation.lexed.keys()) {
-    const value = invocation.words[index]?.value ?? "";
-    const read = index < from ? LITERAL_WORD : reading.words(invocation, index);
-    const isNumbered = read.kind === "slot" && read.slot.kind === "at" && read.isHole !== true;
-    const isRead = read.kind !== "literal";
-    if (isRead && (!isNumbered || !reading.isUnseen || (!isValue && isSpecSeen))) {
-      return true;
-    }
-    if (index >= from) {
-      isSpecSeen ||= !isValue && !value.startsWith(OPTION_PREFIX);
-      isValue = GENERATOR_VALUE_OPTIONS.has(value);
-    }
-  }
-  return false;
-}
+/** Whether the words after the generator at `from` read its body's parameters at all. */
+const passesParameters = (invocation: Invocation, from: number, words: WordReader): boolean =>
+  [...invocation.lexed.keys()].some(
+    (index) => index >= from && words(invocation, index).kind !== "literal",
+  );
 
-/** The steps of a generator command whose body's own `set` gives its parameters. */
-function setSteps(invocation: Invocation, script: CallerScript, graph: ScriptCallerGraph) {
+/**
+ * The steps of a generator command whose body's own `set` or `shift` gives its parameters.
+ * Where its words reach no flag place (flag-places.ts), only the old flags the tool sees count.
+ */
+function setSteps(
+  invocation: Invocation,
+  script: CallerScript,
+  graph: ScriptCallerGraph,
+  isFlagPlace: boolean,
+) {
   const set = positionalSet(invocation, script.invocations);
   if (set === undefined) {
     return undefined;
   }
   const body = graph.calls.bodyOf(invocation);
-  const reached = set.keepsCallerWords ? graph.graph.summaryOf(body, [ALL_WORDS]).flags : [];
-  const passed = withItems(set.passed, [...new Set([...set.passed.items, ...reached])]);
+  const asked = { slot: ALL_WORDS, isFlagPlace };
+  const reached = set.keepsCallerWords ? graph.graph.summaryOf(body, [asked]).flags : [];
+  const items = [...new Set([...set.passed.items, ...reached])];
+  const passed = isFlagPlace ? withItems(set.passed, items) : closedSet(items);
   return callerArgumentsSteps(set.at, passed, script.locate);
 }
 
@@ -207,15 +195,17 @@ function refusalOf(reach: CallerReach, isSplit: boolean): CallerFlags | undefine
 /** What the callers of a generator command give the slots its words read. */
 function askedReach(
   invocation: Invocation,
-  program: number,
+  run: GeneratorRun,
   graph: ScriptCallerGraph,
   options: { readonly shift: number | undefined; readonly isAppended: boolean },
 ) {
   const { words } = graph.calls;
   const shift = options.shift ?? 0;
-  const read = readSlots(invocation, program + 1, { shift, isEditable: false, words });
+  const read = readSlots(invocation, run.program + 1, { shift, isEditable: false, words });
   // The value of an alias reads the words of its uses after its own (shell-calls.ts).
-  const slots = options.isAppended ? [...read.slots, ALL_WORDS] : read.slots;
+  const own = options.isAppended ? [...read.slots, ALL_WORDS_ASKED] : read.slots;
+  // A command not known to run the generator has no flag place (flag-places.ts).
+  const slots = run.isKnown ? own : own.map(({ slot }) => ({ slot, isFlagPlace: false }));
   const asked = graph.graph.reachOf(graph.calls.bodyOf(invocation), slots);
   // A word that may hold the body's words at a place the tool does not know is never exact.
   const summary = { ...asked.summary, isExact: asked.summary.isExact && read.isExact };
@@ -225,22 +215,24 @@ function askedReach(
 /** The caller findings of one generator command at `program` (above). */
 export function graphCallerSteps(
   invocation: Invocation,
-  program: number,
+  run: GeneratorRun,
   script: CallerScript,
 ): CallerOutcome {
+  const { program, isKnown } = run;
   const graph = script.graph ?? localGraph(script);
   const { words } = graph.calls;
   const isAppended = graph.calls.aliasOf(invocation) !== undefined;
-  if (!isAppended && !passesParameters(invocation, program + 1, { isUnseen: false, words })) {
+  if (!isAppended && !passesParameters(invocation, program + 1, words)) {
     return { findings: [], refusal: undefined };
   }
   const shift = sureShift(invocation, script.invocations);
-  const set = shift === undefined ? setSteps(invocation, script, graph) : undefined;
+  const { reach, read } = askedReach(invocation, run, graph, { shift, isAppended });
+  const isFlagPlace = isKnown && (isAppended || read.hasFlagPlace);
+  const set = shift === undefined ? setSteps(invocation, script, graph, isFlagPlace) : undefined;
   if (set !== undefined) {
     return { findings: set, refusal: undefined };
   }
-  const { reach, read } = askedReach(invocation, program, graph, { shift, isAppended });
-  const dynamic = dynamicSteps(invocation, graph, script);
+  const dynamic = dynamicSteps(invocation, { graph, script, isFlagPlace });
   const isSplit = reach.summary.isSplit || read.isSplit || readsSplitParameters(invocation, words);
   const renames =
     dynamic.length === 0 ? siteRenames(invocation, reach, { script, isSplit }) : undefined;
@@ -251,22 +243,32 @@ export function graphCallerSteps(
   const isKnownSplit = !setsFieldSeparator(script.invocations);
   const { path } = graph.calls;
   const steps = reachSteps(reach, { isSplit, isKnownSplit, start, path });
-  const isUnseen =
-    reach.entry !== undefined &&
-    (isAppended || passesParameters(invocation, program + 1, { isUnseen: true, words }));
+  // The graph asks for callers it cannot see only at a flag place (caller-pass.ts).
   const unseen = openSet<string>(NO_VISIBLE_CALLER);
-  const entry = isUnseen ? callerArgumentsSteps(start, unseen, script.locate) : [];
+  const entry = reach.entry === undefined ? [] : callerArgumentsSteps(start, unseen, script.locate);
   return { findings: [...steps, ...entry, ...dynamic], refusal: refusalOf(reach, isSplit) };
 }
 
-/** The steps at the calls through a variable that may run the generator's function. */
-function dynamicSteps(invocation: Invocation, graph: ScriptCallerGraph, script: CallerScript) {
+/**
+ * The steps at the calls through a variable that may run the generator's function. Where its
+ * words reach no flag place (flag-places.ts), only the old flags such a call writes count.
+ */
+function dynamicSteps(
+  invocation: Invocation,
+  reading: {
+    readonly graph: ScriptCallerGraph;
+    readonly script: CallerScript;
+    readonly isFlagPlace: boolean;
+  },
+) {
+  const { graph, script, isFlagPlace } = reading;
   const functionName = owningFunction(invocation);
   if (functionName === undefined) {
     return [];
   }
   const calls = graph.calls.unresolvedFrom(functionName, definedAt(invocation));
-  return calls.flatMap(({ at, passed }) =>
-    callerArgumentsSteps(at, passed ?? openSet("dynamic-call"), script.locate),
-  );
+  return calls.flatMap(({ at, passed }) => {
+    const given = passed ?? openSet<string>(DYNAMIC_CALL);
+    return callerArgumentsSteps(at, isFlagPlace ? given : closedSet(given.items), script.locate);
+  });
 }

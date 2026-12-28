@@ -1,11 +1,11 @@
 import type { OpenEdge } from "../closed-set.js";
-import { GENERATOR_VALUE_OPTIONS } from "../generator-options.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { parameterFormOf } from "../shell-lexer/parameter-forms.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import { ALL_WORDS, type ArgPiece, type Slot } from "./caller-slots.js";
-import type { WordReader, WordReading } from "./word-reading.js";
+import { ALL_WORDS, type ArgPiece, type AskedSlot, type Slot } from "./caller-slots.js";
+import { isOptionValue, mayGiveFlag, mayHoldUnseenFlag } from "./flag-places.js";
+import { mayExpand, type WordReader, type WordReading } from "./word-reading.js";
 
 /**
  * The words of a shell call as pieces of the call graph (docs/architecture/migrate-call-graph.md,
@@ -66,6 +66,11 @@ export interface PieceReading {
   readonly isEditable: boolean;
   /** The one reading of words (word-reading.ts). */
   readonly words: WordReader;
+  /**
+   * Whether a written word may give an old flag the tool does not see, with what the text sets
+   * its variables to (flag-places.ts); by the word's own parts where not given.
+   */
+  readonly unseen?: (command: Invocation, index: number) => boolean;
 }
 
 /** A word that may hold any of the body's words: all of them, at no known position. */
@@ -111,33 +116,54 @@ export function piecesOf(invocation: Invocation, from: number, reading: PieceRea
     }
     const word = invocation.words[from + offset] as ShellWord;
     const one = isOneField(text, lexed.parts);
-    const piece = { kind: "written", value: word.value, isOneField: one } as const;
+    const index = from + offset;
+    const mayGive = reading.unseen?.(invocation, index) ?? mayHoldUnseenFlag(text, lexed.parts);
+    const isFlagRuledOut = mayExpand(lexed.parts) && !mayGive;
+    const piece = { kind: "written", value: word.value, isOneField: one, isFlagRuledOut } as const;
     return reading.isEditable ? { ...piece, word } : piece;
   });
 }
 
 /** The slots a generator command reads, and whether each is read at a known place. */
 export interface ReadSlots {
-  readonly slots: readonly Slot[];
+  readonly slots: readonly AskedSlot[];
   /** Whether no word may hold the body's words at a place the tool does not know. */
   readonly isExact: boolean;
   /** Whether the shell splits a word that reads them (`$1`, `$s` with `s="$1"`). */
   readonly isSplit: boolean;
+  /** Whether a slot is read where the generator takes a flag (flag-places.ts). */
+  readonly hasFlagPlace: boolean;
 }
 
 /**
  * The slots of the caller's words that a generator command reads after its program at `from`,
- * moved by the words its body's `shift` commands drop.
+ * moved by the words its body's `shift` commands drop, each with whether the generator takes a
+ * flag where it stands (flag-places.ts).
  */
 export function readSlots(invocation: Invocation, from: number, reading: PieceReading) {
-  const forwards = invocation.lexed
-    .slice(from)
-    .flatMap((_, offset) => forwardPiece(invocation, from + offset, reading) ?? []);
-  const slots = forwards.map(({ slot }) => slot);
-  const isExact = forwards.every((piece) => piece.isOpen !== true);
-  const isSplit = forwards.some((piece) => piece.isSplit);
-  return { slots, isExact, isSplit } satisfies ReadSlots;
+  const { text } = invocation.script;
+  const forwards = invocation.lexed.slice(from).flatMap((lexed, offset) => {
+    const index = from + offset;
+    const piece = forwardPiece(invocation, index, reading);
+    // A word whose literal parts rule a flag out (`"$s.yaml"`) gives the generator no flag,
+    // whatever the callers pass: it reads no slot that matters here (flag-places.ts).
+    if (piece === undefined || !mayHoldUnseenFlag(text, lexed.parts)) {
+      return [];
+    }
+    const isOneField = piece.isOpen === true ? isOneFieldWord(text, lexed.parts) : piece.isOneField;
+    const isFlagPlace = mayGiveFlag(invocation, { index, from, isOneField });
+    return [{ piece, isFlagPlace }];
+  });
+  const slots = forwards.map(({ piece, isFlagPlace }) => ({ slot: piece.slot, isFlagPlace }));
+  const isExact = forwards.every(({ piece }) => piece.isOpen !== true);
+  const isSplit = forwards.some(({ piece }) => piece.isSplit);
+  const hasFlagPlace = slots.some((slot) => slot.isFlagPlace);
+  return { slots, isExact, isSplit, hasFlagPlace } satisfies ReadSlots;
 }
+
+/** Whether an open word is one field: in double quotes, with no part that may give many. */
+const isOneFieldWord = (text: string, parts: readonly WordPart[]): boolean =>
+  parts.length === 1 && parts[0]?.kind === "double-quoted" && isOneField(text, parts);
 
 /**
  * Whether the generator reads its parameters only as whole words (`"$@"`, `"$1"`) at a flag
@@ -148,9 +174,8 @@ export function readSlots(invocation: Invocation, from: number, reading: PieceRe
 export function readsWholeWordsAsFlags(invocation: Invocation, words: WordReader): boolean {
   return invocation.words.every((_, index) => {
     const read = words(invocation, index);
-    const before = invocation.words[index - 1]?.value ?? "";
     return (
-      read.kind === "literal" || (read.kind === "slot" && !GENERATOR_VALUE_OPTIONS.has(before))
+      read.kind === "literal" || (read.kind === "slot" && !isOptionValue(invocation, index, 0))
     );
   });
 }

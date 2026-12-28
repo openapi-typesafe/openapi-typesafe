@@ -13,6 +13,7 @@ import type { InvocationReads } from "../shell-invocations/data-flow.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
 import { setsXpgEcho } from "../shell-invocations/producer-texts.js";
 import { rereadUnread } from "../shell-invocations/unread-lines.js";
+import type { ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { callerGroupFindings } from "./caller-groups.js";
 import { decide } from "./decide.js";
@@ -28,7 +29,7 @@ import { type CommandContext, programFindings } from "./program-findings.js";
 import { type IsWrittenAsIs, isOnlyRefusal, WRITTEN_AS_IS } from "./proven-rename.js";
 import { type ReadCommands, textVariables } from "./script-variables.js";
 import { type ProgramFolders, pathContext } from "./search-path.js";
-import { callerFindings } from "./shell-callers.js";
+import { callerFindings, type GeneratorRun } from "./shell-callers.js";
 import type { PriorShell, SourceSite } from "./shell-effects.js";
 import { sourceNamedFinding } from "./step-words.js";
 import { dataFindings, unreadFindings, withoutWrittenEdits } from "./unread-findings.js";
@@ -50,17 +51,35 @@ function generatorIndex(invocation: Invocation): number | undefined {
 }
 
 /**
- * The index of the generator in an invocation, also where its program is a variable that may run
- * it (`run() { npx $GEN "$@"; }`): the callers' words reach the generator there too.
+ * Whether a variable's values in the file name the generator: the tool renames it there, so the
+ * words of callers it does not see may meet the new name with an old flag.
  */
-const runIndexWith =
+function valuesNameGenerator(variables: FileVariables, word: ShellWord): boolean {
+  const reference = variables.referenceAt(word);
+  const values =
+    reference === undefined ? [] : [reference.value, ...(reference.alternatives ?? [])];
+  return values.some(namesOriginalPackage);
+}
+
+/**
+ * The run of the generator in an invocation, also where its program is a variable that may run
+ * it (`run() { npx $GEN "$@"; }`): the callers' words reach the generator there too. It is known
+ * where every definition runs it, or where one the file writes names it. A variable whose values
+ * come from the run alone (`"$PROTOC"` from the environment, `$(which x)`, `$(MAKE)`) is renamed
+ * nowhere, so words the tool does not see need no step there (flag-places.ts).
+ */
+const generatorRunWith =
   (variables: FileVariables) =>
-  (invocation: Invocation): number | undefined => {
+  (invocation: Invocation): GeneratorRun | undefined => {
     const index = commandRoles(invocation.words).program;
     const word = invocation.words[index ?? -1];
     const use = word === undefined ? undefined : variables.programAt(word);
-    const isVariable = use !== undefined && use.program !== "other";
-    return isVariable ? index : generatorIndex(invocation);
+    if (index !== undefined && word !== undefined && use !== undefined && use.program !== "other") {
+      const isKnown = use.program === "generator" || valuesNameGenerator(variables, word);
+      return { program: index, isKnown };
+    }
+    const named = generatorIndex(invocation);
+    return named === undefined ? undefined : { program: named, isKnown: true };
   };
 
 /**
@@ -190,7 +209,7 @@ function commandFindings(read: ReadCommands, locate: Locate, context: ScriptCont
     graph: context.sourced?.callerGraph,
     findings: guardedGroupFindings(invocations, own, locate),
   };
-  return [...linkedFindings(script, runIndexWith(variables)), ...appended];
+  return [...linkedFindings(script, generatorRunWith(variables)), ...appended];
 }
 
 /**
@@ -199,13 +218,13 @@ function commandFindings(read: ReadCommands, locate: Locate, context: ScriptCont
  */
 function linkedFindings(
   script: CallerScript & { readonly findings: ReadonlyMap<Invocation, readonly Finding[]> },
-  programOf: (invocation: Invocation) => number | undefined,
+  runOf: (invocation: Invocation) => GeneratorRun | undefined,
 ): Finding[] {
   const { invocations, findings: own } = script;
-  const callers = callerFindings(script, programOf);
+  const callers = callerFindings(script, runOf);
   const decided = callerGroupFindings(
     [...callers.keys()].map((invocation) => {
-      const program = programOf(invocation) ?? 0;
+      const program = runOf(invocation)?.program ?? 0;
       const outcome = callers.get(invocation);
       return {
         invocation,

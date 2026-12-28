@@ -5,6 +5,8 @@
  * main already.
  */
 
+import { FLAG_PLACE_CASES } from "./flag-place-cases.js";
+
 export interface CallGraphCase {
   readonly name: string;
   readonly files: Readonly<Record<string, string>>;
@@ -22,6 +24,8 @@ const manifest = (scripts?: Readonly<Record<string, string>>): string =>
 const MANIFEST = manifest();
 const GEN_SCRIPT = manifest({ gen: "openapi-typescript a.yaml -o x.ts" });
 const FORWARD = 'npx openapi-typescript a.yaml "$@"\n';
+/** Sixteen words, the positions below the cap of the call graph (caller-pass.ts). */
+const PAST_CAP = "a b c d e f g h i j k l m n o p";
 const LIB_F = 'f() { npx openapi-typescript a.yaml "$@"; }\n';
 const composite = (run: string): string =>
   `runs:\n  using: composite\n  steps:\n    - run: ${run}\n      shell: bash\n`;
@@ -30,6 +34,8 @@ const workflow = (step: string): string =>
 const ACTION_USE = { ".github/workflows/a.yml": workflow("uses: ./gen") };
 /** A workflow expression of the caller's input, written so that no template reads it. */
 const INPUT_FLAGS = ["$", "{{ inputs.flags }}"].join("");
+/** A braced parameter expansion, written so that no template reads it. */
+const braced = (body: string): string => ["$", "{", body, "}"].join("");
 
 const COMPOSITE_CASES: readonly CallGraphCase[] = [
   {
@@ -197,18 +203,42 @@ const POSITION_CASES: readonly CallGraphCase[] = [
     fixedIn: 1,
   },
   {
-    // Bash 5: `other` gets -it; the generator gets a to e. Past the cap the slot is widened, so
-    // the old flag is not proven elsewhere: the name stays and -it is never edited.
+    // Bash 5: `other` gets -it; the generator gets a.yaml and q. Past the cap of 16 the slot is
+    // widened, so the old flag is not proven elsewhere: the name stays and -it is never edited.
     name: "a body past the position cap gives an old flag to another command",
     files: {
       "package.json": MANIFEST,
-      "gen.sh":
-        'f() { other "$6"; npx openapi-typescript a.yaml "$1" "$2" "$3" "$4" "$5"; }\nf a b c d e -it\n',
+      "gen.sh": `f() { other "\${18}"; npx openapi-typescript a.yaml "\${17}"; }\nf ${PAST_CAP} q -it\n`,
     },
     kept: ["gen.sh"],
     callers: ["gen.sh:2"],
-    unchanged: { "gen.sh": "f a b c d e -it" },
+    unchanged: { "gen.sh": "q -it" },
     fixedIn: 0,
+  },
+  {
+    // Bash 5: the generator gets a.yaml -o b.ts --enum -it. Five positions are below the cap.
+    name: "a body that reads five positions renames the flag its caller passes",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh":
+        'f() { npx openapi-typescript "$1" "$2" "$3" "$4" "$5"; }\nf a.yaml -o b.ts --enum -it\n',
+    },
+    kept: [],
+    callers: [],
+    unchanged: { "gen.sh": "f a.yaml -o b.ts --enum --immutable" },
+    fixedIn: 1,
+  },
+  {
+    // Bash 5: the generator gets a.yaml -it from the tenth word.
+    name: "a body that reads its tenth word renames the flag its caller passes",
+    files: {
+      "package.json": MANIFEST,
+      "gen.sh": `f() { npx openapi-typescript a.yaml "${braced("10")}"; }\nf 1 2 3 4 5 6 7 8 9 -it\n`,
+    },
+    kept: [],
+    callers: [],
+    unchanged: { "gen.sh": "f 1 2 3 4 5 6 7 8 9 --immutable" },
+    fixedIn: 1,
   },
   {
     // Bash 5: with X=a the generator's $2 is -it; with X unset it is empty.
@@ -464,4 +494,5 @@ export const CALL_GRAPH_CASES: readonly CallGraphCase[] = [
   ...JUST_CASES,
   ...OTHER_CASES,
   ...CONTINUED_CASES,
+  ...FLAG_PLACE_CASES,
 ];

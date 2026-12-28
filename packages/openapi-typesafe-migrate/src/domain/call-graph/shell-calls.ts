@@ -11,6 +11,7 @@ import { shellOptionsEnd } from "../shell-scripts.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { APPENDED_WORDS, aliasNames, isSourceOf, sourcedWords } from "./appended-calls.js";
 import type { BodyKey, GraphCall } from "./caller-graph.js";
+import { mayHoldUnseenFlag } from "./flag-places.js";
 import { type CopyReading, ParameterCopies } from "./parameter-copies.js";
 import {
   aliasBody,
@@ -24,7 +25,7 @@ import {
   owningFunction,
   scriptBody,
 } from "./shell-bodies.js";
-import { appendedEdge, piecesOf, readsParameters } from "./shell-call-pieces.js";
+import { appendedEdge, type PieceReading, piecesOf, readsParameters } from "./shell-call-pieces.js";
 import { LITERAL_WORD, mayExpand, type WordReader } from "./word-reading.js";
 
 /**
@@ -94,15 +95,30 @@ export class ShellCalls {
     }
   }
 
-  /** The one reading of the text's words (word-reading.ts), built when a call first asks. */
-  readonly words: WordReader = (command, index) => {
-    // A word with no expansion reads no variable, so it needs no copies of the text.
-    if (!mayExpand(command.lexed[index]?.parts ?? [])) {
-      return LITERAL_WORD;
-    }
+  /** The copies of the text's parameters, built when a word first needs them. */
+  private copies(): ParameterCopies {
     this.parameterCopies ??= new ParameterCopies(this.read);
-    return this.parameterCopies.readWord(command, index);
-  };
+    return this.parameterCopies;
+  }
+
+  /** Whether a written word may give an old flag the tool does not see (flag-places.ts). */
+  readonly mayGiveUnseenFlag = (command: Invocation, index: number): boolean =>
+    mayHoldUnseenFlag(command.script.text, command.lexed[index]?.parts ?? []) &&
+    this.copies().mayGiveUnseenFlag(command, index);
+
+  /** How the words of a call are read as pieces, after `shift` dropped words. */
+  private readonly pieceReading = (shift: number, isEditable: boolean): PieceReading => ({
+    shift,
+    isEditable,
+    words: this.words,
+    unseen: this.mayGiveUnseenFlag,
+  });
+
+  /** The one reading of the text's words (word-reading.ts); a word with no expansion reads none. */
+  readonly words: WordReader = (command, index) =>
+    mayExpand(command.lexed[index]?.parts ?? [])
+      ? this.copies().readWord(command, index)
+      : LITERAL_WORD;
 
   private index(invocation: Invocation, names: ReturnType<typeof variableNames>): void {
     const { words } = invocation;
@@ -172,7 +188,7 @@ export class ShellCalls {
     }
     const { command, index, start } = held;
     // Its words start after `$0`, the script's name.
-    const reading = { shift: 0, isEditable: false, words: this.words };
+    const reading = this.pieceReading(0, false);
     const pieces = piecesOf(command, index + 2, reading);
     const edge = appendedEdge(command, index) ?? HELD_CALLER;
     const { path, locate } = this.reading;
@@ -260,8 +276,7 @@ export class ShellCalls {
     const word = invocation.words[at] as ShellWord;
     const caller = owningFunction(invocation);
     const shift = sureShift(invocation, this.invocations);
-    const { isEditable } = this.reading;
-    const reading = { shift: shift ?? 0, isEditable, words: this.words };
+    const reading = this.pieceReading(shift ?? 0, this.reading.isEditable);
     const written = piecesOf(invocation, at + 1, reading);
     const isBare = written.length === 0 && isSourceOf(invocation, at);
     const own = isBare ? [sourcedWords(shift ?? 0)] : written;
@@ -281,7 +296,7 @@ export class ShellCalls {
       pieces: kept,
       passed: set === undefined || set.isOnlyShift ? undefined : set.passed,
       isSure: isReader && set === undefined && (name === undefined || caller !== name),
-      isEditable,
+      isEditable: reading.isEditable,
     };
   }
 }
@@ -292,11 +307,9 @@ const isWritten = (piece: GraphCall["pieces"][number]): boolean => piece.kind ==
 const writtenValues = (call: GraphCall): string[] =>
   call.pieces.flatMap((piece) => (piece.kind === "written" ? [piece.value] : []));
 
+/** Adds a value to the list of a key. */
 function push<V>(map: Map<string, V[]>, key: string, value: V): void {
-  const list = map.get(key);
-  if (list === undefined) {
-    map.set(key, [value]);
-  } else {
-    list.push(value);
-  }
+  const list = map.get(key) ?? [];
+  list.push(value);
+  map.set(key, list);
 }

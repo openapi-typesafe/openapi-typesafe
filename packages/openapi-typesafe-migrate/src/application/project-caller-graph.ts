@@ -14,6 +14,7 @@ import { findInvocations } from "../domain/shell-invocations/invocation-finder.j
 import { readsPositional } from "../domain/shell-lexer/parameter-forms.js";
 import type { ScriptCallerGraph } from "../domain/shell-policy/shell-effects.js";
 import { lineLocator } from "../domain/text-lines.js";
+import { documentCode, isDocumentFile } from "./document-code.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
 import { isShellScriptPath, MANIFEST_FILE } from "./project-file-names.js";
 import { lastSegment, type SegmentIndex, segmentIndex } from "./segment-index.js";
@@ -82,6 +83,12 @@ function manifestScriptCalls(file: string, segment: string, files: CallFiles): G
     .map((call) => ({ ...call, isEditable: false }));
 }
 
+/** The code of each line of a document, by its number from 1 (document-code.ts). */
+function codeOfLines(text: string): (line: number) => readonly string[] {
+  const code = documentCode(text.split("\n"));
+  return (line) => code[line - 1] ?? [];
+}
+
 /** The calls of the target in one file: its commands, then its other lines (above). */
 function fileCalls(file: string, target: LineTarget, files: CallFiles): GraphCall[] {
   const text = files.texts.get(file) ?? "";
@@ -94,7 +101,12 @@ function fileCalls(file: string, target: LineTarget, files: CallFiles): GraphCal
         : shell.callsOf(target.name);
   const lineOf = lineLocator(text);
   const readLines = new Set(commands.map(({ at }) => lineOf(at)));
-  const reading = { path: file, hasWordLists: !isManifest(file), readLines };
+  const reading = {
+    path: file,
+    hasWordLists: !isManifest(file),
+    readLines,
+    codeOfLine: isDocumentFile(file) ? codeOfLines(text) : undefined,
+  };
   const lines = readingFile(file, () => textLineCalls(text, target, reading));
   return [...commands, ...lines].map((call) => withAssignedFlags(call, text));
 }

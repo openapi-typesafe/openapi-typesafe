@@ -2,9 +2,9 @@ import type { OpenEdge } from "../closed-set.js";
 import type { BodyKey, GraphCall, GraphSource } from "./caller-graph.js";
 import {
   ALL_WORDS,
+  type AskedSlot,
   type FilledForward,
   fillingOf,
-  type Slot,
   type SlotFilling,
   slotKey,
 } from "./caller-slots.js";
@@ -20,7 +20,7 @@ import {
 } from "./caller-summary.js";
 
 /**
- * The one pass over the states (body, slot) of the call graph (docs/architecture/
+ * The one pass over the states (body, slot, place) of the call graph (docs/architecture/
  * migrate-call-graph.md): Tarjan's algorithm with an explicit stack condenses them into strongly
  * connected components as questions reach them, and each component's summary is folded from its
  * own calls and the components it forwards from, once. A state that a question finished is
@@ -28,13 +28,28 @@ import {
  */
 
 /**
- * The last position a slot keeps; a slot past it widens to all words, not exact. A rule by
+ * The last position a slot keeps; a slot past it widens to all words, not exact. It bounds the
+ * work only: offsets grow in a cycle (`f() { f "${@:2}"; }`), and the cap keeps a body at most
+ * four times this many states (an `at` and a `from` slot, at a flag place or not). A rule by
  * position, not by the number of slots asked for, so the answer does not depend on the order of
- * the questions, and a body has at most twice this many states (an `at` and a `from` slot each).
+ * the questions. Scripts that read past their sixteenth word are rare.
  */
-const MAX_POSITION = 4;
+const MAX_POSITION = 16;
+/** The places of a state's key: where the generator takes a flag, or only a value. */
+const FLAG_PLACE = "flag";
+const VALUE_PLACE = "value";
 /** The edge of a forward in a text that runs itself: its callers are not in the project. */
 const ROOT_FORWARD: OpenEdge = "no-visible-caller";
+
+/**
+ * The site of a call whose written words fill a slot: a word whose literal parts rule out a flag
+ * (`"$d/a.json"`) gives none the tool does not see (flag-places.ts).
+ */
+function filledSite(call: GraphCall, filling: SlotFilling, asked: AskedSlot): ReachedSite {
+  const values = filling.written.flatMap((piece) => (piece.isFlagRuledOut ? [] : [piece.value]));
+  const words = filling.written.flatMap((piece) => (piece.word === undefined ? [] : [piece.word]));
+  return callSite(call, values, { words, isFlagPlace: asked.isFlagPlace });
+}
 
 /** A forward to the state of a caller, from the call that makes it. */
 interface Successor {
@@ -62,7 +77,7 @@ interface Frame {
 export class CallerPass {
   private readonly source: GraphSource;
   private readonly facts = new Map<string, StateFacts>();
-  private readonly states = new Map<string, { body: BodyKey; slot: Slot }>();
+  private readonly states = new Map<string, { body: BodyKey; asked: AskedSlot }>();
   private readonly summaries = new Map<string, ReachSummary>();
   private readonly listed = new Set<string>();
 
@@ -71,8 +86,8 @@ export class CallerPass {
   }
 
   /** What reaches the slots of a body (CallerGraph.reachOf). */
-  reach(body: BodyKey, slots: readonly Slot[]): CallerReach {
-    const states = slots.map((slot) => this.stateKey(body, slot));
+  reach(body: BodyKey, slots: readonly AskedSlot[]): CallerReach {
+    const states = slots.map((asked) => this.stateKey(body, asked));
     const starts = states.map(({ key }) => key);
     const summary = this.summaryOf(states);
     const entry = starts.map((key) => this.factsOf(key).entry).find((one) => one !== undefined);
@@ -80,8 +95,8 @@ export class CallerPass {
   }
 
   /** What reaches the slots of a body, listing no site (CallerGraph.summaryOf). */
-  summary(body: BodyKey, slots: readonly Slot[]): ReachSummary {
-    return this.summaryOf(slots.map((slot) => this.stateKey(body, slot)));
+  summary(body: BodyKey, slots: readonly AskedSlot[]): ReachSummary {
+    return this.summaryOf(slots.map((asked) => this.stateKey(body, asked)));
   }
 
   /** The joined summary of the states, not exact where one of them is widened. */
@@ -98,11 +113,12 @@ export class CallerPass {
   }
 
   /** The key of a state, its slot widened to all words past MAX_POSITION. */
-  private stateKey(body: BodyKey, slot: Slot): { key: string; isWidened: boolean } {
-    const isWidened = slot.position > MAX_POSITION;
-    const read = isWidened ? ALL_WORDS : slot;
-    const key = `${body}\u0000${slotKey(read)}`;
-    this.states.set(key, { body, slot: read });
+  private stateKey(body: BodyKey, asked: AskedSlot): { key: string; isWidened: boolean } {
+    const isWidened = asked.slot.position > MAX_POSITION;
+    const slot = isWidened ? ALL_WORDS : asked.slot;
+    const place = asked.isFlagPlace ? FLAG_PLACE : VALUE_PLACE;
+    const key = `${body}\u0000${slotKey(slot)}\u0000${place}`;
+    this.states.set(key, { body, asked: { slot, isFlagPlace: asked.isFlagPlace } });
     return { key, isWidened };
   }
 
@@ -112,14 +128,16 @@ export class CallerPass {
     if (known !== undefined) {
       return known;
     }
-    const { body, slot } = this.states.get(key) as { body: BodyKey; slot: Slot };
+    const { body, asked } = this.states.get(key) as { body: BodyKey; asked: AskedSlot };
     const calls = this.source.callsInto(body);
-    const read = calls.map((call) => this.callFacts(call, slot));
+    const read = calls.map((call) => this.callFacts(call, asked));
     const facts: StateFacts = {
       local: read.reduce((joined, one) => joinSummaries(joined, one.local), EMPTY_SUMMARY),
       sites: read.flatMap((one) => one.sites),
       opens: read.flatMap((one) => one.opens),
-      entry: this.source.entryOf(body, calls),
+      // Callers the project does not show give no flag the tool sees, so only a flag place
+      // asks for them.
+      entry: asked.isFlagPlace ? this.source.entryOf(body, calls) : undefined,
       successors: read.flatMap((one) => one.successors),
     };
     this.facts.set(key, facts);
@@ -127,20 +145,17 @@ export class CallerPass {
   }
 
   /** What one call gives a slot: its site, its open part, and its forwards. */
-  private callFacts(call: GraphCall, slot: Slot) {
-    const filling = fillingOf(call.pieces, slot);
+  private callFacts(call: GraphCall, asked: AskedSlot) {
+    const filling = fillingOf(call.pieces, asked.slot);
     // A text that runs itself forwards words of callers the project does not show.
     const isRootForward = call.from === undefined && filling.forwards.length > 0;
-    const edge = call.edge ?? (isRootForward ? ROOT_FORWARD : undefined);
+    const callEdge = call.edge ?? (isRootForward ? ROOT_FORWARD : undefined);
+    const edge = asked.isFlagPlace ? callEdge : undefined;
     const isFilled = filling.written.length > 0 || call.passed !== undefined;
     // An open part of a call reaches every slot; where the call fills one, its site names it.
     const opens: LocatedEdge[] =
       edge === undefined || isFilled ? [] : [{ location: call.location, edge }];
-    const values = filling.written.map((piece) => piece.value);
-    const words = filling.written.flatMap((piece) =>
-      piece.word === undefined ? [] : [piece.word],
-    );
-    const sites = isFilled ? [callSite({ ...call, edge }, values, words)] : [];
+    const sites = isFilled ? [filledSite({ ...call, edge }, filling, asked)] : [];
     const isReached = isFilled || filling.forwards.length > 0;
     let local = sites.reduce(
       (joined, site) => joinSummaries(joined, siteSummary(site, filling.isExact)),
@@ -151,18 +166,24 @@ export class CallerPass {
     const successors =
       from === undefined
         ? []
-        : filling.forwards.map((forward) => this.successor(from, call.location, forward, filling));
+        : filling.forwards.map((forward) =>
+            this.successor({ from, location: call.location, asked }, forward, filling),
+          );
     return { local, sites, opens, successors };
   }
 
-  /** The state of the caller `from` that a forward of a call at `location` reads. */
+  /**
+   * The state of the caller `from` that a forward of a call at `location` reads, asked at the
+   * place its callee's slot is asked.
+   */
   private successor(
-    from: BodyKey,
-    location: string,
+    call: { readonly from: BodyKey; readonly location: string; readonly asked: AskedSlot },
     forward: FilledForward,
     filling: SlotFilling,
   ): Successor {
-    const { key, isWidened } = this.stateKey(from, forward.slot);
+    const { from, location, asked } = call;
+    const caller = { slot: forward.slot, isFlagPlace: asked.isFlagPlace };
+    const { key, isWidened } = this.stateKey(from, caller);
     const isExact = filling.isExact && !isWidened;
     return { key, location, isExact, isSplit: forward.isSplit };
   }

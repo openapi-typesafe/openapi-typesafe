@@ -1,8 +1,10 @@
+import { closedSet } from "./closed-set.js";
 import type { CommandMigration } from "./command-migration.js";
 import { isMap, isScalar, type TreeMap, textEntries, valuesAt } from "./config-tree.js";
 import { FLAG_RENAMES } from "./package-names.js";
 import { lastTakesAppended } from "./project-commands.js";
 import { migrateCommand } from "./script-migration.js";
+import type { PassedFlags } from "./shell-policy/caller-arguments.js";
 import { ownParsedCommands } from "./shell-policy/parsed-commands.js";
 import { textScriptCalls } from "./shell-policy/script-call-targets.js";
 import type { ShellWord } from "./shell-word-parts.js";
@@ -23,6 +25,13 @@ export interface PackageScripts {
   readonly receivers: ReadonlySet<string>;
   /** The receivers whose appended old flags the tool renames with the generator (below). */
   readonly renaming: ReadonlySet<string>;
+  /**
+   * The receivers where a word the tool does not see may be an old flag: their appended words
+   * reach a place where the generator takes a flag (call-graph/flag-places.ts). A caller's
+   * unseen words reach the spec or an option's value of the others, so only its seen old flags
+   * count there (`passedTo`).
+   */
+  readonly openReceivers: ReadonlySet<string>;
   /** The commands of the scripts by name, where the scripts are read from one manifest. */
   readonly texts?: ReadonlyMap<string, string>;
 }
@@ -31,12 +40,22 @@ export const NO_SCRIPTS: PackageScripts = {
   names: new Set(),
   receivers: new Set(),
   renaming: new Set(),
+  openReceivers: new Set(),
 };
+
+/**
+ * What a caller's words give a script of `scripts`: all it passes where unseen words may reach
+ * a flag place of the generator, else only the old flags it writes.
+ */
+export const passedTo = (scripts: PackageScripts, name: string, passed: PassedFlags) =>
+  scripts.openReceivers.has(name) ? passed : closedSet(passed.items);
 
 const SCRIPTS_FIELD = "scripts";
 const NO_LOCATION = "";
 /** An old flag appended to a script's command, to read where its callers' words go. */
 const PROBE_FLAG = "-it";
+/** A word the tool does not see, appended to read whether such words may be old flags. */
+const UNSEEN_PROBE = '"$UNSEEN_WORDS"';
 const WORD_SEPARATOR = " ";
 
 /** Whether a command's migration found the generator in it: renamed, or left as a step. */
@@ -71,6 +90,19 @@ function appendedReach(text: string, migration: CommandMigration): Reach {
   return probe.manualSteps.length > migration.manualSteps.length ? "kept" : "elsewhere";
 }
 
+/**
+ * Whether a word the tool does not see, appended to a receiver's command, may be an old flag:
+ * the command passes outside words on already, or the migration of the command with such a word
+ * appended gives a step more, which the one predicate gives only at a flag place.
+ */
+function takesUnseenFlags(text: string, migration: CommandMigration): boolean {
+  if (migration.manualSteps.some(({ kind }) => kind === CALLER_ARGUMENTS)) {
+    return true;
+  }
+  const probe = migrateCommand(`${text}${WORD_SEPARATOR}${UNSEEN_PROBE}`, NO_LOCATION);
+  return probe.manualSteps.length > migration.manualSteps.length;
+}
+
 /** One script: its name, its command, and the command's migration. */
 export interface ScriptCommand {
   readonly name: string;
@@ -96,20 +128,27 @@ function passedOnTo(text: string, names: ReadonlySet<string>): string[] {
     .map(({ name }) => name);
 }
 
-/**
- * The scripts whose appended words reach a receiver through scripts of the same manifest that
- * pass them on (ADR-048, twentieth review), each found once by a walk back from the receivers.
- */
-function passingReceivers(commands: readonly ScriptCommand[], receivers: ReadonlySet<string>) {
+/** The scripts that pass their appended words on to each script (above), read once. */
+function passersOf(commands: readonly ScriptCommand[]): ReadonlyMap<string, readonly string[]> {
   const names = new Set(commands.map(({ name }) => name));
   const passers = new Map<string, string[]>();
   for (const { name, text } of commands) {
     for (const callee of passedOnTo(text, names)) {
-      passers.set(callee, [...(passers.get(callee) ?? []), name]);
+      const list = passers.get(callee) ?? [];
+      list.push(name);
+      passers.set(callee, list);
     }
   }
-  const found = new Set(receivers);
-  const pending = [...receivers];
+  return passers;
+}
+
+/**
+ * The scripts whose appended words reach one of `scripts` through scripts of the same manifest
+ * that pass them on (ADR-048, twentieth review), each found once by a walk back from them.
+ */
+function passingTo(passers: ReadonlyMap<string, readonly string[]>, scripts: ReadonlySet<string>) {
+  const found = new Set(scripts);
+  const pending = [...scripts];
   for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
     const fresh = (passers.get(next) ?? []).filter((name) => !found.has(name));
     for (const name of fresh) {
@@ -129,10 +168,19 @@ export function scriptsOf(commands: readonly ScriptCommand[]): PackageScripts {
   const named = (keep: (reach: Reach) => boolean) =>
     new Set(reaches.filter(({ reach }) => keep(reach)).map(({ name }) => name));
   const receivers = named((reach) => reach !== "elsewhere");
+  const open = new Set(
+    commands
+      .filter(
+        ({ name, text, migration }) => receivers.has(name) && takesUnseenFlags(text, migration),
+      )
+      .map(({ name }) => name),
+  );
+  const passers = receivers.size === 0 ? new Map() : passersOf(commands);
   return {
     names: new Set(commands.map(({ name }) => name)),
-    receivers: receivers.size === 0 ? receivers : passingReceivers(commands, receivers),
+    receivers: passingTo(passers, receivers),
     renaming: named((reach) => reach === "renamed"),
+    openReceivers: passingTo(passers, open),
     texts: new Map(commands.map(({ name, text }) => [name, text])),
   };
 }
@@ -161,4 +209,5 @@ export const mergedScripts = (all: readonly PackageScripts[]): PackageScripts =>
   names: new Set(all.flatMap(({ names }) => [...names])),
   receivers: new Set(all.flatMap(({ receivers }) => [...receivers])),
   renaming: new Set(all.flatMap(({ renaming }) => [...renaming])),
+  openReceivers: new Set(all.flatMap(({ openReceivers }) => [...openReceivers])),
 });

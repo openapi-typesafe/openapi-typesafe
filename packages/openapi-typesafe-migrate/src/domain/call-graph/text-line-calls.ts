@@ -35,6 +35,12 @@ export interface LineReading {
   readonly hasWordLists: boolean;
   /** The lines already read as commands of the text, which this reading skips. */
   readonly readLines?: ReadonlySet<number>;
+  /**
+   * For a document (Markdown and other prose): the code of each line, by its number from 1 (a
+   * code span, a line of a fenced block, the command of a `$` prompt). Only that code may run
+   * the target, each piece read whole: the prose around a code span is no part of its command.
+   */
+  readonly codeOfLine?: ((line: number) => readonly string[]) | undefined;
 }
 
 /** The characters of a name, which a longer name has around the one looked for. */
@@ -183,6 +189,25 @@ const unreadCall = (location: string): GraphCall => ({
   edge: "unread-site",
 });
 
+/**
+ * The calls of one line of a document: the runs in each piece of its code, read whole. A piece
+ * that names a script and runs it nowhere is a call the tool did not read; prose is none.
+ */
+function documentLineCalls(
+  line: string,
+  code: readonly string[],
+  target: LineTarget,
+  location: string,
+) {
+  const name = target.kind === "segment" ? target.segment : target.name;
+  return code.flatMap((piece) => {
+    const text = { text: piece, start: line.indexOf(piece), isListElement: false };
+    const calls = runsIn({ ...text, isContinued: false }, target, location);
+    const isNamed = target.kind === "segment" && namingLines(piece, name).size > 0;
+    return calls.length > 0 || !isNamed ? calls : [unreadCall(location)];
+  });
+}
+
 /** The calls of the target in the lines of `text` (above). */
 export function textLineCalls(text: string, target: LineTarget, reading: LineReading) {
   const name = target.kind === "segment" ? target.segment : target.name;
@@ -194,7 +219,11 @@ export function textLineCalls(text: string, target: LineTarget, reading: LineRea
     const end = text.indexOf(NEWLINE, start);
     const lineText = text.slice(start, end < 0 ? undefined : end);
     const location = `${reading.path}:${line}`;
-    const found = lineCalls(lineText, target, location, reading);
+    const code = reading.codeOfLine?.(line);
+    const found =
+      code === undefined
+        ? lineCalls(lineText, target, location, reading)
+        : documentLineCalls(lineText, code, target, location);
     calls.push(...found.map((call) => ({ ...call, path: reading.path, at: start + call.at })));
   }
   return calls;

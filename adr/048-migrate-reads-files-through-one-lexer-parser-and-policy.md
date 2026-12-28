@@ -3094,7 +3094,8 @@ cases in test/support/call-graph-cases.ts):
   the generator's own file, renamed the `-it` that never reaches it; now the name is renamed and
   `-it` is left alone. (p3.)
 - A position past an unproven piece (an unquoted `$X`, `"${arr[@]}"`, a glob, a brace word, a
-  forward) or past the cap of 4 slots per body is not exact: its old flags keep the name and are
+  forward) or past the cap of slots per body (16, below) is not exact: its old flags keep the
+  name and are
   never edited (`f $X -it` read as `$1` and as `$2`; a body past the cap whose `-it` goes to
   another command).
 - An `sh -c` script word is a body of its own whose calls are the words after `$0`: a forward in
@@ -3131,8 +3132,9 @@ positional parameter. Changes on top of the first stage 1 commit, each one check
   only that frame; a word in nested `sh -c` texts reads the innermost one; a `$( )` in a function
   reads that function's parameters (main read the script's).
 - A `from 1` slot is filled by every piece wherever it stands (`f $EXTRA "${@:2}"`), and the cap
-  is by position: past position 4 a slot reads `from 1` and is not exact, whatever the order of
-  the questions.
+  is by position: past position 16 (`MAX_POSITION`) a slot reads `from 1` and is not exact,
+  whatever the order of the questions. The cap bounds the work only (at most 64 states per body)
+  and no real script meets it; a cap of 4 cost renames (`gen "$1" … "$5"`, `"${10}"`).
 - A text line is read whole: its own runs and those of each quoted part are joined; a part
   continued after its quote (`'bash gen.sh '"$X"`), a comment, or an unclosed part is an
   `unread-site` step. A comment or the first quoted part no longer decides the line.
@@ -3150,12 +3152,63 @@ by hand with `--` (`npm run gen -- -it`) is a stage 2 case. A position read both
 `'''` texts, YAML `|` blocks and multiline `tasks.json` arguments are acceptance cases of stages 3
 and 4 (expected failures now).
 
-*Gate.* 696 real repositories against main: 0 crashes, 0 renames lost or gained, 0 steps
-removed; 34 `caller-arguments` steps added in 12 repositories, each where a copy of a parameter
-or a line read whole reaches the generator and main was silent. Against rc.16 the counts are
-main's plus these 34. A random check of 1,290 generated projects in bash 5, before and after
-`migrate --write`: main has 7 runs where the generator gets a mixed name and flag with no step at
-that place, this commit none, and no crash. The growth cases pass with linear work.
+*Gate of the third review.* 696 real repositories against main: 0 crashes, 0 renames lost or
+gained; 34 `caller-arguments` steps added in 12 repositories. The fourth review found that none
+of them was needed (below).
+
+*Fourth review of stage 1: flag places.* A word the tool does not see needs a step only where
+an old flag could get through it. One predicate says where (`call-graph/flag-places.ts`; design,
+"Flag places"), and parameters, their copies, the open words of seen callers, text lines and the
+argv rule's open free words all ask it. A step needs all three: the word reaches a place where
+the generator takes a flag (not the spec, not the value of `-o` or another option that takes
+one); its literal start may begin an old flag spelling; and the command is known to run the
+generator (a literal, or a variable one of whose values in the file names it; `"$PROTOC"` or
+`$(MAKE)` from the run is renamed nowhere). A literal old flag a seen caller writes keeps its
+treatment wherever it stands: `f -it a.yaml` still renames `-it`.
+
+- The review asked that a `/` or a file extension in the word rule a flag out. That rule is not
+  sound: with a caller's `--redoc=conf`, `"$1/redocly.yaml"` gives the generator
+  `--redoc=conf/redocly.yaml`, and any option may be written `--name=value`. Only a literal
+  start that begins no old flag rules a flag out (`"specs/$1.yaml"`); an acceptance case holds
+  the `--redoc=` shape.
+- A variable word is read by every value that reaches it; a value set outside the file may be
+  anything.
+- A package script's appended words reach a flag place only where appending an unseen word gives
+  one step more (`PackageScripts.openReceivers`): `npm run gen -- "$1"` into a script that takes
+  the spec there gives no step.
+- Markdown and other documents are read through their code only: code spans, fenced lines and
+  `$` prompts. Prose is no caller through a backtick.
+- The cap is 16 positions (`MAX_POSITION`, above). It bounds the work only, and the growth
+  cases stay linear.
+
+*Gate.* 696 real repositories against main: 0 crashes, 0 renames lost or gained. 8
+`caller-arguments` steps of main go: in five repositories the word is the spec (`"$1"` and
+`"$API_URL/openapi.json"` given to a script that reads it as the spec), and in three the program
+is known only at run time (`$$($(STACK) cmd $(1))`, `${PSQL:-docker run …}`,
+`${APP_COMPOSER:-composer}`, `$(COMPOSE_SERVICE) run`). 1 step is added:
+
+- Clawdi-AI/clawdi `scripts/check-deploy-generated-api.sh:79`, `if ! "$script_dir/generate-deploy-api.sh" "$raw_spec" "$expected_path"; then`.
+  `expected_path` is `"$tempdir/deploy.generated.ts"`, and `tempdir` is
+  `"$(mktemp -d "${TMPDIR:-/tmp}/…")"`, from the run. The word reaches the generator as the
+  value of `-o` (`generate-deploy-api.sh:23`). But `openapi-typescript.sh` passes it through
+  `args=("$@")` with `args[0]=…` written in a branch and then `"${args[@]}"`, and the tool
+  keeps no word places through an array with element writes. So its place is unknown, and its
+  first part is a run-time value, which may start with `--redoc=`. Main was silent here only
+  because it did not follow copies. Keeping places through such an array would make the step
+  go; it is a known limit, not noise of the predicate.
+
+Against rc.16 the counts are main's with these changes. The random check (eight sets of 120 to
+150 generated projects, bash 5, before and after `migrate --write`) counts steps that no
+possible old flag needs next to mixed runs: main 27, this commit 17. Two steps are new against
+main, and both are needed: a script that passes unquoted `$@` on to the generator, whose own
+callers are unseen, and a function that nothing in its file calls, in a file that may be
+sourced. Mixed runs with no step: main 6, this commit 0. Mixed runs with a step: main 86, this
+commit 59. In those the tool cannot tie an old flag to one edit: the case writes a new flag
+before migration already, or the old flag reaches the generator through words the shell
+computes (`${1+"$@"}`, `"${@: -1}"`, a function defined twice, an `sh -c` with its words). One
+word site then serves both old and other words, so no rename fits every run, and the name is
+kept with a step. The growth cases pass with linear work; the package-script walk now reads the
+passers once (it read them twice, and the growth case of many scripts grew 1.4 times).
 
 ### Build or reuse
 

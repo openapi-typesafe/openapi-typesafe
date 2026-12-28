@@ -201,7 +201,10 @@ loop) keeps that answer, an open edge ("One reading of words" below).
 
 **Finite slots.** Offsets grow in a cycle (`f() { f "${@:2}"; }` reads `from 2`, then `from
 3`, …). One rule keeps the slots finite and the work linear: a slot past position
-`MAX_POSITION` (4) is widened to `from 1`, so a body has at most eight states. The rule is by
+`MAX_POSITION` (16) is widened to `from 1`. It bounds the work only: a body has at most 64
+states (16 `at` and 16 `from` slots, each at a flag place or not), so the pass stays linear in
+the calls. A cap of 4 cost correct renames (`gen "$1" "$2" "$3" "$4" "$5"`, `"${10}"`); 16 is
+past what a script passes by position, and the growth tests stay linear with it. The rule is by
 position, not by the number of slots a body was asked for, so the answer does not depend on
 the order of the questions. A widened slot is uncertain too: the summary of a question that
 reaches one is not exact.
@@ -235,7 +238,8 @@ There is no fourth answer. The forms of a parameter expansion are one closed uni
 default, open positional (`${1:+…}`, `${1:1}`, `${@:+…}`, `${!#}`), named, other. A form not
 listed as exact is open; no regular expression outside that module says what a parameter form
 means. A default that may give an option (`${1:--it}`) is not exact. A word that glues a
-parameter to text (`"$1.yaml"`) is open: a caller's `--flag=x` gives `--flag=x.yaml`.
+parameter to text (`"$1.yaml"`) is open: a caller's `--flag=x` gives `--flag=x.yaml`. Whether
+an open word may be an old flag is the question of "Flag places" below, not of the reading.
 
 A **copy** is a variable whose value is one exact parameter: `s=$1`, `local`, `declare`,
 `readonly` or `export` of it, `${1:-d}`, `args=("$@")` read as `"${args[@]}"`, `a="$@"` or
@@ -258,6 +262,51 @@ innermost one, whose `$1` is the first word after its own `$0`.
 A caller that sets a slot writes it: `just f=-it gen` is a call with a `written` piece in slot
 `named f`; `make gen F=-it` the same for `F`; `with: {x: -it}` of a `uses: ./gen` step the
 same for `x`.
+
+### Flag places
+
+A word the tool does not see (a caller it cannot see, an open word of a seen caller, a copy of
+a parameter, a word of a text line) needs a step only where an old flag could get through it to
+the generator. One predicate says where, in `call-graph/flag-places.ts`; parameters, their
+copies, the open words of seen callers and text lines all ask it, and no other module repeats
+it. All three must hold:
+
+1. **The word stands at a place where the generator takes a flag** (`isFlagPlace`): not the
+   value of an option that takes one (`-o "$out"`, `GENERATOR_VALUE_OPTIONS`), and not the
+   spec's place (the first literal positional word, else the first positional word). A word
+   the shell may split (unquoted `$1`, `"$@"`) may fill any place, so its own place does not
+   rule it out (`mayGiveFlag`).
+2. **Its literal parts do not rule a flag out** (`mayHoldUnseenFlag`): only a literal start
+   that cannot begin an old flag spelling does (`"specs/$1.yaml"`, `"build/$x"`). The old
+   spellings are the keys of `FLAG_RENAMES` and the `-` keys of `LONG_OPTION_RENAMES`. A `/`
+   or a file extension later in the word rules nothing out: a caller's `--redoc=conf` makes
+   `"$1/redocly.yaml"` the old flag `--redoc=conf/redocly.yaml`, and any option may be written
+   `--name=value`. A variable word (`"$want"`) is read by every value that reaches it
+   (`ParameterCopies.mayGiveUnseenFlag`): a literal value is a flag only where it starts with
+   `-`, an open value by this rule, and a value from outside the file may be anything. The
+   argv rule asks the same predicate for an open free word (`argv-roles.ts`), so a word ruled
+   out here keeps the rename there too.
+3. **The command is known to run the generator** (`GeneratorRun.isKnown` in
+   `script-findings.ts`): a literal generator, a variable whose every definition runs it, or a
+   variable one of whose values in the file names it (`GEN="npx openapi-typescript"` in one
+   branch): the tool renames that value, so a caller's old flag may meet the new name. A
+   variable whose values come from the run alone (`"$PROTOC"` from the environment, `$(which
+   x)`, `$(MAKE)`) is renamed nowhere, so its unseen words need no step.
+
+The pass asks each slot with its place (`AskedSlot`): a state is (body, slot, place). At a
+place that is not a flag place, an open edge, the entry of the body and the open words of a
+call add nothing; a literal old flag a caller writes there still counts, wherever it stands
+(`f -it a.yaml` renames `-it`, since bash gives the generator `-it` there whatever the place
+would be). A written word whose literal parts rule a flag out is no value of the site, and a
+generator word whose literal parts rule a flag out asks no slot at all. A package script asks
+the same place: its appended words reach a flag place only where appending an unseen word to it
+gives one step more (`PackageScripts.openReceivers`); `npm run gen -- "$1"` into a script that
+takes the spec there gives no step.
+
+A document (Markdown, reStructuredText, AsciiDoc) is read through its code only
+(`application/document-code.ts`): a code span, a line of a fenced block, the command of a `$`
+prompt, each read whole. Prose around a code span is no caller, and a span that names a script
+without running it (`` `gen.sh` ``) is no call.
 
 `entry` is one exhaustive match over `Body["kind"]`, in one module: a script file and a
 composite action may be run by anyone (`no-visible-caller`); a manifest script is closed
@@ -510,12 +559,14 @@ passes an old flag.
   than planned: the front-end keeps per-call positions, the held bodies, the unmodelled-text
   reader, and the one word reading with copies and frames (about 400 lines, from the third
   review).
-- Gate: on the 696 real repositories, 0 crashes and 0 lost renames against main; 12
-  repositories get 34 more `caller-arguments` steps, each where a copy of a parameter
-  (`spec="$1"`) or a line read whole reaches the generator and main was silent. No step is
-  removed. Against rc.16 the counts are main's plus those 34. A random check runs 1,290
-  generated projects in bash 5 before and after `migrate --write`: main has 7 runs where the
-  generator gets a mixed name and flag with no step at that place, this stage none.
+- The flag places of the fourth review ("Flag places") add `flag-places.ts` and
+  `variable-uses.ts` (170 lines) and change 17 files by +419 / -187.
+- Gate: on the 696 real repositories, 0 crashes, 0 lost and 0 gained renames against main.
+  8 `caller-arguments` steps of main go (a parameter that is the spec, or a program known only
+  at run time) and 1 is added (ADR-048, fourth review, lists each with its line). Against
+  rc.16 the counts are main's with those changes. A random check runs 1,290 generated projects
+  in bash 5 before and after `migrate --write`: main has 7 runs where the generator gets a
+  mixed name and flag with no step at that place, this stage none.
 
 ## Open questions, decided
 

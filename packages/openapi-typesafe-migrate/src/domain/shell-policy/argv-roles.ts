@@ -1,3 +1,4 @@
+import { mayBeginFlag } from "../call-graph/flag-places.js";
 import { BOOLEAN_VALUES, GENERATOR_OPTIONS } from "../generator-options.js";
 import type { OpenReason } from "../open-reasons.js";
 import type { Span } from "../source/span.js";
@@ -155,6 +156,11 @@ class ArgvReader {
     const prefix = openPrefix(knowledge);
     if (prefix.startsWith(OPTION_PREFIX)) {
       return this.openOption(state, prefix, word);
+    }
+    // A word whose literal start begins no old flag (`specs/$N.yaml`) is no flag wherever it
+    // stands (call-graph/flag-places.ts): a free word like safe text.
+    if (prefix !== "" && !mayBeginFlag(prefix) && !knowledge.isManyWords && isSafeText(prefix)) {
+      return this.free(state, prefix, span);
     }
     if (knowledge.isManyWords || mayGlueFlag(knowledge) || state.freeWords > 0) {
       this.refuse(word);

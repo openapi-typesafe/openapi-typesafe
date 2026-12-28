@@ -21,6 +21,11 @@ export type ArgPiece =
       readonly isOneField: boolean;
       /** The word of the text, where the call is one the tool may edit. */
       readonly word?: ShellWord;
+      /**
+       * Whether its literal parts rule out an old flag though it expands (`"$d/a.json"`,
+       * flag-places.ts): the shell gives the generator no flag the tool does not see there.
+       */
+      readonly isFlagRuledOut?: boolean;
     }
   | {
       readonly kind: "forward";
@@ -53,6 +58,19 @@ export interface SlotFilling {
 const FIRST = 1;
 
 export const ALL_WORDS: Slot = { kind: "from", position: FIRST };
+
+/**
+ * A slot a question asks for, and whether the generator takes a flag where the slot's words
+ * stand (flag-places.ts). Where it does not, only the old flags the tool sees count: an open
+ * word that fills the slot, or callers it cannot see, give no step there.
+ */
+export interface AskedSlot {
+  readonly slot: Slot;
+  readonly isFlagPlace: boolean;
+}
+
+/** Every word of a body, asked at a place where the generator takes flags. */
+export const ALL_WORDS_ASKED: AskedSlot = { slot: ALL_WORDS, isFlagPlace: true };
 
 /** The key of a slot, for maps. */
 export const slotKey = (slot: Slot): string => `${slot.kind}${slot.position}`;

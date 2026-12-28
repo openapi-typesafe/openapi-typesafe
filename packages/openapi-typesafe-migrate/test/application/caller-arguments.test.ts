@@ -138,17 +138,15 @@ describe.skipIf(BASH5 === undefined)("a shell body that passes its caller's word
     expect(callerSteps(migrated.allSteps)).toEqual([]);
   });
 
-  // A word that glues a parameter to text is no slot and not proven literal, so it is open
-  // (docs/architecture/migrate-call-graph.md, "One reading of words"): a caller's
-  // `--flag=x` gives the generator `--flag=x.yaml`.
-  it("migrateProject gives unseen callers a step for a script that uses $1 in a file name", async () => {
+  // A word that glues a parameter to text is open ("One reading of words"), but here it is the
+  // spec and the value of `-o`, where the generator takes no flag (flag-places.ts): callers the
+  // tool cannot see need no step there.
+  it("migrateProject gives no step for a script that uses $1 only in file names", async () => {
     const text = 'npx openapi-typescript "$1.yaml" -o "$1.ts"\n';
 
     const migrated = await migratedMakefile({ "gen.sh": text }, {});
 
-    expect(callerSteps(migrated.allSteps)).toEqual([
-      expect.objectContaining({ edge: "no-visible-caller" }),
-    ]);
+    expect(callerSteps(migrated.allSteps)).toEqual([]);
   });
 });
 

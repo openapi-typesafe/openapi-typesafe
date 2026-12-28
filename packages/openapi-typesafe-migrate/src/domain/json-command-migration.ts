@@ -5,7 +5,7 @@ import type { DocumentString } from "./config-documents.js";
 import { callerRefusal, withKeptAt } from "./linked-renames.js";
 import type { Change, FileMigration, ManualStep } from "./migration-findings.js";
 import { GENERATOR_COMMAND } from "./package-names.js";
-import { NO_SCRIPTS, type PackageScripts, scriptsOf } from "./package-scripts.js";
+import { NO_SCRIPTS, type PackageScripts, passedTo, scriptsOf } from "./package-scripts.js";
 import { migrateCommand } from "./script-migration.js";
 import { callerArgumentsSteps, type PassedFlags } from "./shell-policy/caller-arguments.js";
 import {
@@ -82,7 +82,8 @@ function outsideCallSteps(
     return own;
   }
   const callers = around.outsideCallers?.(name) ?? [];
-  return [...own, ...callers.flatMap((site) => callerSteps(site.location, site.passed))];
+  const passed = (site: CallerSite) => passedTo(scopes.own, name, site.passed);
+  return [...own, ...callers.flatMap((site) => callerSteps(site.location, passed(site)))];
 }
 
 /**
@@ -187,7 +188,10 @@ function manifestSteps(one: ReadString, scopes: ScriptScopes, around: ScriptSurr
     return [];
   }
   const callers = around.manifestCallers?.(one.name) ?? [];
-  return callers.flatMap((site) => callerSteps(site.location, site.passed));
+  const { name } = one;
+  return callers.flatMap((site) =>
+    callerSteps(site.location, passedTo(scopes.own, name, site.passed)),
+  );
 }
 
 /** The caller that keeps a script's rename: one in the manifest, or in another file. */

@@ -29,6 +29,12 @@ export const isPackageName = (piece: string): boolean => NAME_ONLY_RE.test(piece
 /** Whether a file is a Markdown document. */
 export const isMarkdownFile = (path: string): boolean => MARKDOWN_RE.test(path);
 
+/** Prose documents whose code is marked with backticks: Markdown, reStructuredText, AsciiDoc. */
+const DOCUMENT_RE = /\.(?:md|mdx|markdown|rst|adoc|asciidoc)$/i;
+
+/** Whether a file is a prose document, whose code alone may show a command (above). */
+export const isDocumentFile = (path: string): boolean => DOCUMENT_RE.test(path);
+
 /** The code of one line outside a fenced block: its code spans, or the command of a prompt. */
 function proseCode(line: string): string[] {
   const prompt = PROMPT_RE.exec(line);

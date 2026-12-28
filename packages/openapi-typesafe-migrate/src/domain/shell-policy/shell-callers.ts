@@ -19,20 +19,30 @@ const UNREAD_SITE: OpenEdge = "unread-site";
 const INPUT_LAUNCHER = "xargs";
 
 /**
+ * Where an invocation runs the generator: the index of its program, and whether it is known to
+ * run it, not only a variable that may (flag-places.ts).
+ */
+export interface GeneratorRun {
+  readonly program: number;
+  readonly isKnown: boolean;
+}
+
+/**
  * The caller findings of each generator invocation of a script: its steps, the renames of the
- * flags its callers pass, and the caller that keeps its name. `programOf` gives the index of the
+ * flags its callers pass, and the caller that keeps its name. `runOf` gives the run of the
  * generator in an invocation, or undefined when it runs no generator.
  */
 export function callerFindings(
   script: CallerScript,
-  programOf: (invocation: Invocation) => number | undefined,
+  runOf: (invocation: Invocation) => GeneratorRun | undefined,
 ): Map<Invocation, CallerOutcome> {
   const found = new Map<Invocation, CallerOutcome>();
   for (const invocation of script.invocations) {
-    const program = programOf(invocation);
-    if (program !== undefined) {
-      const outcome = graphCallerSteps(invocation, program, script);
-      const input = inputSteps(invocation, program, script.locate);
+    const run = runOf(invocation);
+    if (run !== undefined) {
+      const { program } = run;
+      const outcome = graphCallerSteps(invocation, run, script);
+      const input = run.isKnown ? inputSteps(invocation, program, script.locate) : [];
       found.set(invocation, { ...outcome, findings: [...input, ...outcome.findings] });
     }
   }
