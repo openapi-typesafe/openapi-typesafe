@@ -9,7 +9,6 @@ only known at run time (`"$PROTOC"`, `$(MAKE)`). In Markdown, only code spans, f
 `$` prompts are read as commands. A function can now pass up to 16 positional words by place
 (`"${10}"`) and keep its renames.
 
-A run in a JavaScript, Python, Groovy or JSON string now reads `\"-it\"` as the old flag `-it`, so
-the name is kept with a step instead of renamed silently; a string with another escape gets a
-step. A commented-out run is no caller, a copy of a parameter (`s="$1"`) is read as the
-parameter itself, and a file with many `v="$1"; shift` lines is read in linear time.
+In a JavaScript, Python, Groovy or JSON string, `\"-it\"` is now read as the old flag `-it`, so the
+name is kept and the step names the flag; a string with an escape the tool does not decode gets a
+general step. A commented-out run is no caller.
