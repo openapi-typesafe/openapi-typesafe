@@ -3363,6 +3363,71 @@ difference at all. The random check with the fixed oracle: the thirteen earlier 
 new ones give no mixed run without a step (main 79); the two new sets of the write style with
 the forms of this review give main 19 of them, this commit 0.
 
+#### Call graph, stage 2: package.json scripts and just recipes as bodies
+
+Design: docs/architecture/migrate-call-graph.md, "Stage 2 as designed" and "Stage 2 as built".
+The scripts of a package.json and the recipes of a justfile are bodies of the one graph. A
+generator in them is decided by the same code as in a shell script, and a call through them is
+followed to its own callers by position and by name. The two separate walks, the appended-word
+probes and the paste-only keep rule of just are deleted.
+
+*Changes, each held by an acceptance case* (`runner-call-cases.ts`,
+`manifest-generator-cases.ts`, `just-generator-cases.ts`, `command-write-cases.ts`):
+
+- `f() { npm run gen -- "$1"; }` with `f -it`, a script that passes its words to a script, and a
+  recipe that passes them to an npm script: the step is at the line that writes `-it`.
+- A recipe that reads `"$@"` under `set positional-arguments`, an exported variable, a default
+  or a dependency's argument was renamed with the old flag left (a mixed run with no step). It
+  now keeps the name with a step at the call.
+- A call of one recipe no longer keeps the generator of another recipe. A call of a recipe that
+  no justfile defines gives no step.
+- `shift 2` is answered by each call: `f -it y.ts` gives the generator nothing and it is
+  renamed; `f -it` keeps its word, as bash does, and keeps the name.
+- A `shift` in a function after `. ./lib.sh` is the builtin where the tool reads the file and
+  the file does not take it over. This ends the two known limits of the sixth review of stage 1.
+
+*Decision: a just call never edits its flags.* just looks for the justfile up from the folder
+the call runs in, and a name may be defined in several files. A rename at the call would need a
+proof of the file; a step does not. The cost is a kept name where a rename would be right.
+
+*Decision: shift counts are part of the slot.* The other option, a proof that every caller gives
+enough words, makes one short call decide for all. With the counts in the slot each call answers
+for itself, at the cost of more states per body. The counts are bounded (three, with a sum of 16)
+and are never joined across a call.
+
+*Found on the way.*
+
+- The corpus showed two needless steps once `*.just` files were read. The cause was older: a
+  program run by a path the tool cannot name counted as a shell that may run any file. Removing
+  that alone lost the step of a pnpm key, `openapi-typescript>typescript: "6"`
+  (lukemundy/cdr-lab, web/pnpm-workspace.yaml:29): the selector rule read only double-quoted
+  keys, and the wrong count had hidden it. The rule now reads plain and single-quoted YAML keys
+  and a name after `>`.
+- The first build of the sourced shift renamed silently after a file with `alias shift=:` or
+  `enable -n shift`, as the reading of a sourced file told only its functions. Such a file is now
+  code the tool does not read, for variables as well.
+- The setting `positional-arguments` was searched in the whole justfile once per recipe (N²).
+  The growth cases of just recipes hold it.
+- The manager calls of a text were indexed again for every script the text runs (N² for a root
+  script that runs N packages). Two growth cases that existed failed on it, but the first parts of
+  the stage ran only the growth cases of their own subject, and in the full run the two cases
+  looked like time limits. The index now lives as long as the graph (`SiteCalls`). A growth case
+  that stops at the time limit is run alone and counted before it is called slow.
+
+*Known limits.* No `just` binary was at hand, so the just rules rest on its manual and on unit
+cases, not on an oracle. A recipe of a module (`just ci::gen`) is matched by its last name in every
+justfile, so a call may count for one more recipe than it runs: a step, never a silent rename.
+
+*Gate.* 696 real repositories against stage 1: no difference at all. A new random set of 800
+shell projects in bash 5, before and after `migrate --write`, gives no mixed run without a step, no
+foreign edit and no crash. Against stage 1 it loses no correct rename: the two projects that rename
+less gave the new name an old flag before (a `shift` in a sourced function). Three projects get
+one step more: one step at the generator became a step at each line that writes `-it`. Some of those
+flags never reach the generator, as `shift 2` drops them; the tool does not prove it, because the
+words come through an open word (`${1+"$@"}`) or a forward with a word after it (`g "$@" --enum`).
+The name was kept there before too. The random projects hold no package.json script and no just recipe; those
+rest on the acceptance cases and the real repositories. Branch coverage is 91.3%.
+
 ### Build or reuse
 
 Both parsers are written in the package (about 1,200 to 1,600 lines for the shell, about 1,500

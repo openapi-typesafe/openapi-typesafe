@@ -194,7 +194,8 @@ starts after an unproven piece is filled by that piece (a forward widened to sta
 does) and by every written piece after it, and it is **uncertain**. A slot `from 1` reads
 every word, so every piece fills it wherever it stands: an unproven piece before a piece makes
 that piece no less certain for it (`f $EXTRA "${@:2}"`, `f "$@" -it`). A `shift n` that runs
-before the reading command in its frame adds n to the positions it reads; a `set --` in the
+before the reading command in its frame adds n to the positions it reads, where the call gives
+at least n words; a `set --` in the
 body is a call of the body to itself made at the `set` (its words written, its `"$@"` a
 forward), as `positional-sets.ts` reads it; a `shift` or `set` that may not run (a branch, a
 loop) keeps that answer, an open edge ("One reading of words" below).
@@ -202,9 +203,9 @@ loop) keeps that answer, an open edge ("One reading of words" below).
 **Finite slots.** Offsets grow in a cycle (`f() { f "${@:2}"; }` reads `from 2`, then `from
 3`, …). One rule keeps the slots finite and the work linear: a slot past position
 `MAX_POSITION` (16) is widened to `from 1`. It bounds the work only: a body has at most 64
-states (16 `at` and 16 `from` slots, each at a flag place or not), so the pass stays linear in
-the calls. A cap of 4 cost correct renames (`gen "$1" "$2" "$3" "$4" "$5"`, `"${10}"`); 16 is
-past what a script passes by position, and the growth tests stay linear with it. The rule is by
+states (16 `at` and 16 `from` slots, each at a flag place or not) for each list of `shift` counts
+that reaches it, so the pass stays linear in the calls. A cap of 4 cost correct renames
+(`gen "$1" "$2" "$3" "$4" "$5"`, `"${10}"`); 16 is past what a script passes by position, and the growth tests stay linear with it. The rule is by
 position, not by the number of slots a body was asked for, so the answer does not depend on
 the order of the questions. A widened slot is uncertain too: the summary of a question that
 reaches one is not exact.
@@ -262,10 +263,10 @@ one word.
 script, a function, an `sh -c` script). A `shift` or `set --` changes a command's parameters
 when its frame is in that chain and it runs before the command; it is sure when it runs on
 every path of its frame and not in a loop of the frame. So `( shift; gen "$1" )` reads `at 2`,
-and `( shift ); gen "$1"` reads `at 1`. Only `shift` and `shift 1` are sure: given one word,
+and `( shift ); gen "$1"` reads `at 1`. `shift` and `shift 1` move the position. Given one word,
 bash fails `shift 2` and drops none (a POSIX shell exits), so what it drops depends on the
-callers, and the place it moves is open. The shifts of a frame are counted once, in text order,
-with running totals (`positional-sets.ts`); a place looks its total up by binary search, so a
+callers: the slot keeps the count, and each call answers it ("Stage 2 as built"). The shifts of a
+frame are counted once, in text order, with running totals (`positional-sets.ts`); a place looks its total up by binary search, so a
 file of N copies each after a `shift` costs N log N, not N². A command inside nested `sh -c`
 scripts belongs to the innermost one, whose `$1` is the first word after its own `$0`.
 
@@ -719,6 +720,49 @@ parts one by one: manifest front-end ~350, just front-end ~300, named slots in
 corpus is expected to change where a script passes a function's or a recipe's words on: keeps
 with steps at the calling line in place of a generic step, and renames in place of steps where
 a position proves the old flag does not reach the generator.
+
+### Stage 2 as built
+
+- *Manifest front-end* (`call-graph/manifest-calls.ts`, `application/manifest-graph-calls.ts`).
+  Each script is a body, and the generator in it is decided by `graph-caller-steps.ts`.
+  `package-scripts.ts`, `manifest-script-callers.ts`, the script-to-script walk and the
+  appended-word probes are deleted.
+- *Just front-end* (`call-graph/just-file.ts`, `just-names.ts`, `just-command-line.ts`,
+  `just-calls.ts`, `application/just-graph-calls.ts`). Each recipe is a body; the runs of its
+  lines are shell texts with holes. `just-run-callers.ts`, `just-command-line-values.ts`,
+  `just-passing-recipes.ts` and the paste-only keep rule are deleted.
+- *Named slots.* A slot is a position, a `variable` of the file or a `parameter` of the recipe.
+  A call gives them in `GraphCall.names`: the variables it sets, the position each parameter
+  stands for, and whether other names pass on to the callee: all of them for a call in the same
+  text, the variables for a dependency, none for a new `just` process. `call-filling.ts` says
+  what a call gives a slot; an unset parameter is filled by what its default reads.
+- *A just call never edits.* just runs a recipe name from the nearest justfile, which the tool
+  does not prove, so an old flag at a call keeps the generator with a step there. A call counts
+  for every justfile that has the recipe. A name that no justfile defines runs no body and gives
+  no step, not `unread-site` as designed: just stops on it.
+- *Positional arguments.* `$1` and `"$@"` in a recipe read the call's words only with
+  `set positional-arguments` or the attribute.
+- *Imported files.* The command index reads `*.just` files as it reads a justfile.
+- *Shift.* A slot keeps the counts of the shifts before it (`parameter-shifts.ts`): `shift 2;
+  shift` reads the words that `[2]` leaves, from position 2. Each call answers them by its own
+  words (`fillingOf`), so no body needs the word counts of all its callers, as the design asked.
+  A call with fewer words than a count keeps them, not exact. A call that is only `"$@"` hands
+  the counts to its own callers unchanged. A body keeps at most three counts with a sum of 16,
+  and the counts of a caller and its callee are never joined, so recursion makes no new states.
+- *Sourced files.* `sourced-names.ts` tells the graph which sources the tool reads and which
+  functions they define, by the same `SourcedValues` that answers for variables. A source
+  itself is still a change of the parameters of its own frame. A sourced file whose `alias` or
+  `enable` may take over a builtin (`alias shift=:`) counts as not read.
+- *Runner calls are read once per text.* `SiteCalls` (`call-graph/site-calls.ts`) indexes the
+  package manager or just calls of a text for every script the text runs, and `shellsBySegment`
+  finds the scripts and recipes that name a file.
+- *Two rules that hid behind each other.* A program run by an unknown path (`"$d"/gen`, a sed
+  script `s/^/[WEB] /`) counted as a shell that may run any file, which gave needless steps. The
+  same wrong count was the only reason that a pnpm key `openapi-typescript>typescript: "6"` got
+  its step in YAML. Both rules now stand on their own (`isAnyScriptRun`, `isSelectorMention`).
+- Lines: `src/` +3,653 / -1,991 against main (planned +1,100 / -600). The just front-end is
+  larger than planned: its defaults, dependencies, settings, attributes and command line each need a reader, where
+  the deleted walk kept every recipe with an interpolation.
 
 ## Open questions, decided
 
