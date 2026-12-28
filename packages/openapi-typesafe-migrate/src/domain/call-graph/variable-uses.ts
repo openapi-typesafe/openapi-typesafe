@@ -41,3 +41,24 @@ export function variableUse(text: string, parts: readonly WordPart[]): VariableU
   }
   return { name: form.name, isQuoted: only.isQuoted, elements: form.elements };
 }
+/**
+ * Whether a word's text may read one of the names: as a parameter, or inside a script it holds.
+ * A parameter is looked up by its name, so a word costs the same however many names there are.
+ */
+export function mayReadAny(text: string, parts: readonly WordPart[], names: ReadonlySet<string>) {
+  return parts.some((part): boolean => {
+    if (part.kind === "double-quoted") {
+      return mayReadAny(text, part.parts, names);
+    }
+    const written = text.slice(part.span.start, part.span.end);
+    if (part.kind === "param") {
+      const form = parameterFormOf(written);
+      return form.kind === "named" && names.has(form.name);
+    }
+    const isScript = part.kind === "subst" || part.kind === "backquote" || part.kind === "arith";
+    return (
+      isScript &&
+      [...names].some((name) => written.includes(`$${name}`) || written.includes(`\${${name}`))
+    );
+  });
+}

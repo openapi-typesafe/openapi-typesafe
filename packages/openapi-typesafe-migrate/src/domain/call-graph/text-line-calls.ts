@@ -1,7 +1,6 @@
 import { closedSet, type OpenEdge } from "../closed-set.js";
+import { hostLiterals } from "../host-string-literals.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
-import { lexShell, wordsOf } from "../shell-lexer/shell-lexer.js";
-import type { WordPart } from "../shell-lexer/word-parts.js";
 import { passedFlags } from "../shell-policy/caller-arguments.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import type { GraphCall } from "./caller-graph.js";
@@ -41,6 +40,11 @@ export interface LineReading {
    * the target, each piece read whole: the prose around a code span is no part of its command.
    */
   readonly codeOfLine?: ((line: number) => readonly string[]) | undefined;
+  /**
+   * The mark that starts a comment line in the text's language (`#` in shell, Python, Ruby and
+   * YAML), where it is known: a whole comment line runs nothing, so it is no caller.
+   */
+  readonly commentMark?: string | undefined;
 }
 
 /** The characters of a name, which a longer name has around the one looked for. */
@@ -94,48 +98,46 @@ function lastNonBlank(text: string, at: number): string {
   return index < 0 ? "" : (text[index] as string);
 }
 
-/** A text of a line to read, where it starts, and how its quotes hold it. */
+/** A text of a line to read, where each of its characters stands, and how quotes hold it. */
 interface LineText {
   readonly text: string;
-  readonly start: number;
+  /** The offset in the line of the character at `index` of `text`. */
+  readonly offsetOf: (index: number) => number;
   readonly isListElement: boolean;
   /**
-   * Whether the line goes on past the quotes with more of the string (`'bash gen.sh ' + flags`,
-   * `'… %s' % flags`, `f'… {flag}'`): the words of the command are not all in them.
+   * Whether the words of the command are not all in the text: the line goes on past the quotes
+   * with more of the string (`'bash gen.sh ' + flags`, `'… %s' % flags`, `f'… {flag}'`), or an
+   * escape of the string has no one meaning (`"\x2d"`, host-string-literals.ts).
    */
   readonly isContinued: boolean;
 }
 
-/**
- * The texts inside the quotes of a text, as the lexer reads its words, each with whether it is
- * a list element: the text need not be a shell command (`local('bash gen.sh -it')`).
- */
-function quotedTexts(text: string): LineText[] {
-  const words = wordsOf(lexShell({ text }).tokens);
-  return words.flatMap(({ parts }) =>
-    parts.flatMap((part) => {
-      if (!isQuoted(part)) {
-        return [];
-      }
-      // A prefix glued to the quote makes another kind of string (`f'…'`, `r"…"`).
-      const isPrefixed = STRING_PREFIX_RE.test(text[part.span.start - 1] ?? "");
-      const isEnded = part.isClosed && HOLDER_END_RE.test(text.slice(part.span.end));
-      return [
-        {
-          text: text.slice(part.body.start, part.body.end),
-          start: part.body.start,
-          isListElement: LIST_SEPARATORS.includes(lastNonBlank(text, part.span.start) || NEWLINE),
-          isContinued: isPrefixed || !isEnded,
-        },
-      ];
-    }),
-  );
-}
+/** A text read where it stands, from offset `start` of its line. */
+const textAt = (text: string, start: number) => ({
+  text,
+  offsetOf: (index: number) => start + index,
+  isListElement: false,
+  isContinued: false,
+});
 
-const isQuoted = (
-  part: WordPart,
-): part is Extract<WordPart, { kind: "double-quoted" | "single-quoted" }> =>
-  part.kind === "double-quoted" || part.kind === "single-quoted";
+/**
+ * The texts of the string literals of a line, decoded as the host language gives them to a
+ * shell (host-string-literals.ts), each with whether it is a list element: the line need not
+ * be a shell command (`local('bash gen.sh -it')`, `execSync("bash gen.sh \"-it\"")`).
+ */
+function quotedTexts(line: string): LineText[] {
+  return hostLiterals(line).map((literal): LineText => {
+    // A prefix glued to the quote makes another kind of string (`f'…'`, `r"…"`).
+    const isPrefixed = STRING_PREFIX_RE.test(line[literal.start - 1] ?? "");
+    const isEnded = literal.isClosed && HOLDER_END_RE.test(line.slice(literal.end));
+    return {
+      text: literal.text,
+      offsetOf: (index) => literal.offsets[index] ?? literal.end,
+      isListElement: LIST_SEPARATORS.includes(lastNonBlank(line, literal.start) || NEWLINE),
+      isContinued: isPrefixed || !isEnded || literal.isOpen,
+    };
+  });
+}
 
 /** The runs of the target in one text of a line, each a call at `location`. */
 function runsIn(text: LineText, target: LineTarget, location: string): GraphCall[] {
@@ -147,7 +149,7 @@ function runsIn(text: LineText, target: LineTarget, location: string): GraphCall
       const pieces = piecesOf(invocation, at + 1, reading);
       // Words the line adds past the quotes reach the run unread.
       const edge = text.isContinued ? UNREAD_SITE : appendedEdge(invocation, at);
-      return { ...ROOT, path: "", at: text.start + word.start, location, pieces, edge };
+      return { ...ROOT, path: "", at: text.offsetOf(word.start), location, pieces, edge };
     }),
   );
 }
@@ -160,7 +162,7 @@ const ROOT = { from: undefined, isSure: false, isEditable: false } as const;
  * read; a line that names a script and runs it nowhere is one too.
  */
 function lineCalls(line: string, target: LineTarget, location: string, reading: LineReading) {
-  const whole = { text: line, start: 0, isListElement: false, isContinued: false };
+  const whole = textAt(line, 0);
   const quoted = quotedTexts(line).flatMap((part) => {
     const calls = runsIn(part, target, location);
     return calls.length > 0 && part.isListElement && reading.hasWordLists
@@ -201,11 +203,20 @@ function documentLineCalls(
 ) {
   const name = target.kind === "segment" ? target.segment : target.name;
   return code.flatMap((piece) => {
-    const text = { text: piece, start: line.indexOf(piece), isListElement: false };
-    const calls = runsIn({ ...text, isContinued: false }, target, location);
+    const text = textAt(piece, line.indexOf(piece));
+    const calls = runsIn(text, target, location);
     const isNamed = target.kind === "segment" && namingLines(piece, name).size > 0;
     return calls.length > 0 || !isNamed ? calls : [unreadCall(location)];
   });
+}
+
+/** A `#!` line names the program that runs the file: it is no comment. */
+const SHEBANG = "#!";
+
+/** Whether a line is a whole comment of its language, where the comment mark is known. */
+export function isCommentLine(line: string, mark: string | undefined): boolean {
+  const code = line.trimStart();
+  return mark !== undefined && code.startsWith(mark) && !code.startsWith(SHEBANG);
 }
 
 /** The calls of the target in the lines of `text` (above). */
@@ -218,6 +229,9 @@ export function textLineCalls(text: string, target: LineTarget, reading: LineRea
     }
     const end = text.indexOf(NEWLINE, start);
     const lineText = text.slice(start, end < 0 ? undefined : end);
+    if (isCommentLine(lineText, reading.commentMark)) {
+      continue;
+    }
     const location = `${reading.path}:${line}`;
     const code = reading.codeOfLine?.(line);
     const found =

@@ -3210,6 +3210,47 @@ word site then serves both old and other words, so no rename fits every run, and
 kept with a step. The growth cases pass with linear work; the package-script walk now reads the
 passers once (it read them twice, and the growth case of many scripts grew 1.4 times).
 
+*Fifth review of stage 1: host strings, copies, growth.*
+
+- A quoted part of a text line was read as raw text, not as the value of its host-language
+  string. `execSync("bash gen.sh \"-it\"")`, `os.system(…)`, a Jenkinsfile `sh "…"`, a JSON
+  value and a single-quoted string with `\'` gave `gen.sh` no `-it`, so the rename was mixed
+  with no step. One decoder now reads each literal (`host-string-literals.ts`): `\"`, `\'` and
+  `\\` are decoded; any other escape (`\x2d`, `\u002d`, `\n`, `\$`) and a Ruby `#{…}` make the
+  part open, so it is `unread-site` and never read raw; a tripled quote (Python `'''`, Groovy
+  `"""`) reads to the same three. Stages 2 to 4 use the same decoder.
+- A comment line that holds a run was a caller. In shell scripts, Python, Ruby, Perl and YAML
+  a `#` line is now no caller, in the graph and in the exit check.
+- N lines of `v="$1"; shift` grew as N²: each copy counted the shifts before it again, each
+  command asked again whether the file sets `IFS`, and each word was matched against every
+  copied name. The shifts of a frame are now counted once with running totals and looked up
+  by binary search, the `IFS` answer is kept per file, and a word looks its parameters up by
+  name. The case is a growth case; N = 1000 to 4000 now takes 0.9 s to 2.4 s (10.6 s before).
+- `s="$1"; gen "$s"` with a seen caller `g x -it` gave the argv rule's step ("`$s` may hold
+  old flags") before the graph read the copy. The exact copy reading now answers first, so the
+  copy is decided as `"$1"` is, in a function and at the top level. A copy whose array gets an
+  element write (`args[1]=-it`) is open, not exact.
+- A word after a literal `--` is no flag place. An `sh -c` script with all its words written in
+  a project file is a seen call, not one from callers the tool cannot see.
+
+*Fifth review: known limits.*
+
+- yargs-parser does not take a following word that starts with `-` as the value of a string
+  option, so in `-o "$1"` a caller's `--immutable-types` is a flag, not the value of `-o`. A
+  step for every `-o "$1"` would be noise on almost every project, so the value place of an
+  option still rules an unseen word out. A literal old flag that a seen caller writes at a
+  value place still counts (acceptance case "a seen old flag at the value of an option").
+- Implicit string joining over two lines (`os.system("bash gen.sh "` then `"-it")`) is read
+  line by line, so the second part is no word of the run.
+- A YAML doubled quote (`'it''s'`) and a literal glued to another one are read as continued
+  parts, so they are `unread-site` and get a step; they are not decoded.
+- An array with element writes keeps no word places (the Clawdi step of the fourth review
+  stays).
+
+*Gate.* 696 real repositories against main: 0 crashes, 0 renames lost or gained, the same 8
+steps removed and 1 added as in the fourth review, and no difference to the fourth review's
+commit.
+
 ### Build or reuse
 
 Both parsers are written in the package (about 1,200 to 1,600 lines for the shell, about 1,500

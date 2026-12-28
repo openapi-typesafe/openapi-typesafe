@@ -168,12 +168,6 @@ const OPEN: readonly ScriptCase[] = [
     blocker: DEFAULT_FLAGS,
   },
   {
-    name: "a set from $1 in a group",
-    text: `{ FLAGS=$1; }\n${USE}\n`,
-    run: { parameters: [OLD_FLAG] },
-    readsParameters: true,
-  },
-  {
     name: "a set in one case arm",
     text: `FLAGS=--alphabetize\ncase $1 in x) FLAGS=$2;; esac\n${USE}\n`,
     run: { parameters: ["x", OLD_FLAG] },
@@ -293,6 +287,15 @@ describe("shell variables known in their own scope, against bash 5", () => {
     bash5For(context);
 
     expect(runner?.run(open.text, open.run)).toContain(OLD_FLAG);
+  });
+
+  // A group runs in the same shell on every path, so `FLAGS` copies `$1` exactly
+  // (parameter-copies.ts): it is decided as `$1` is, renamed with the unseen callers' step.
+  it("a set from $1 in a group is read as $1, with the step for its unseen callers", () => {
+    const migrated = migrateCommandLines(`{ FLAGS=$1; }\n${USE}\n`, "gen.sh");
+
+    expect(migrated.manualSteps).toEqual([UNSEEN_CALLERS_STEP]);
+    expect(migrated.changes).toEqual([expect.objectContaining({ kind: "command-renamed" })]);
   });
 
   it.each([...OPEN, ...UNPROVEN])("$name blocks the rename with a step", (blocked) => {

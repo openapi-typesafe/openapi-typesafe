@@ -207,20 +207,75 @@ function shiftCount({ words }: Invocation): number | undefined {
 export const sureShift = (use: Invocation, invocations: readonly Invocation[]) =>
   sureShiftAt(placeOf(use), invocations);
 
-/** The words the sure `shift` commands of its frame drop before a place (sureShift). */
+/**
+ * The sure shifts of one frame, read once: the start of each changer in text order, and the
+ * words dropped before each (undefined from the first changer that is no sure `shift` on).
+ */
+interface FrameShifts {
+  readonly starts: readonly number[];
+  readonly totals: readonly (number | undefined)[];
+  /** Whether a changer runs in a loop, which may come before any place on a later round. */
+  readonly hasLoop: boolean;
+}
+
+/** The sure shifts of each frame of a script, by the frame's scope (below). */
+const FRAME_SHIFTS = new WeakMap<readonly Invocation[], Map<CommandScope, FrameShifts>>();
+
+const startOf = (invocation: Invocation): number => invocation.words[0]?.start ?? 0;
+
+/** The sure shifts of the frame of `scope` (above). */
+function frameShifts(scope: CommandScope, invocations: readonly Invocation[]): FrameShifts {
+  const byFrame = FRAME_SHIFTS.get(invocations) ?? new Map<CommandScope, FrameShifts>();
+  FRAME_SHIFTS.set(invocations, byFrame);
+  const key = frameOf(scope);
+  const known = byFrame.get(key);
+  if (known !== undefined) {
+    return known;
+  }
+  const frame = parameterFrame(scope);
+  const changers = changersOf(invocations)
+    .filter((changer) => changesFrame(changer.scope, frame))
+    .sort((left, right) => startOf(left) - startOf(right));
+  const totals: (number | undefined)[] = [0];
+  for (const changer of changers) {
+    const count = isSureChange(changer) ? shiftCount(changer) : undefined;
+    const before = totals.at(-1);
+    totals.push(before === undefined || count === undefined ? undefined : before + count);
+  }
+  const shifts = { starts: changers.map(startOf), totals, hasLoop: changers.some(isInLoop) };
+  byFrame.set(key, shifts);
+  return shifts;
+}
+
+/** The number of starts before `at` in an ascending list, by halving. */
+function countBefore(starts: readonly number[], at: number): number {
+  let low = 0;
+  let high = starts.length;
+  while (low < high) {
+    const middle = (low + high) >> 1;
+    if ((starts[middle] as number) < at) {
+      low = middle + 1;
+    } else {
+      high = middle;
+    }
+  }
+  return low;
+}
+
+/**
+ * The words the sure `shift` commands of its frame drop before a place (sureShift). The shifts
+ * of a frame are read once, so N places with N shifts cost N log N, not N².
+ */
 export function sureShiftAt(
   place: ParameterPlace,
   invocations: readonly Invocation[],
 ): number | undefined {
-  let total = 0;
-  for (const changer of changersBefore(place, invocations)) {
-    const count = shiftCount(changer);
-    if (count === undefined || !isSureChange(changer)) {
-      return undefined;
-    }
-    total += count;
+  const shifts = frameShifts(place.scope, invocations);
+  // A changer in a loop counts before every place, and it is never sure.
+  if (shifts.hasLoop) {
+    return undefined;
   }
-  return total;
+  return shifts.totals[countBefore(shifts.starts, place.at)];
 }
 
 /**

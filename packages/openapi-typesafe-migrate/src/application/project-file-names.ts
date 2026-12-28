@@ -178,6 +178,22 @@ const DIRENV_FILE = ".envrc";
 export const isShellScriptPath = (path: string): boolean =>
   SHELL_EXTENSIONS.has(extensionOf(path)) || isHuskyHook(path) || baseName(path) === DIRENV_FILE;
 
+/** The mark of a whole-line comment in shell, Python, Ruby, Perl and YAML. */
+export const HASH_COMMENT = "#";
+/**
+ * The other files whose whole-line comments start with `#`. A YAML comment line, and a `#` line
+ * of a block that a shell or Python runs, run nothing.
+ */
+const HASH_COMMENT_EXTENSIONS: ReadonlySet<string> = new Set([
+  ...[".py", ".pyw", ".rb", ".pl", ".yml", ".yaml"],
+]);
+
+/** The mark of a whole-line comment in a file by its name, where its language is known. */
+export const commentMarkOf = (path: string): string | undefined =>
+  isShellScriptPath(path) || HASH_COMMENT_EXTENSIONS.has(extensionOf(path))
+    ? HASH_COMMENT
+    : undefined;
+
 /** The name of a dotenv file, and the start of the names of its variants (`.env.local`). */
 const DOTENV_FILE = ".env";
 const DOTENV_VARIANT_PREFIX = ".env.";

@@ -16,7 +16,12 @@ import type { ScriptCallerGraph } from "../domain/shell-policy/shell-effects.js"
 import { lineLocator } from "../domain/text-lines.js";
 import { documentCode, isDocumentFile } from "./document-code.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
-import { isShellScriptPath, MANIFEST_FILE } from "./project-file-names.js";
+import {
+  commentMarkOf,
+  HASH_COMMENT,
+  isShellScriptPath,
+  MANIFEST_FILE,
+} from "./project-file-names.js";
 import { lastSegment, type SegmentIndex, segmentIndex } from "./segment-index.js";
 import { readingFile } from "./tool-bugs.js";
 
@@ -106,6 +111,7 @@ function fileCalls(file: string, target: LineTarget, files: CallFiles): GraphCal
     hasWordLists: !isManifest(file),
     readLines,
     codeOfLine: isDocumentFile(file) ? codeOfLines(text) : undefined,
+    commentMark: shell !== undefined ? HASH_COMMENT : commentMarkOf(file),
   };
   const lines = readingFile(file, () => textLineCalls(text, target, reading));
   return [...commands, ...lines].map((call) => withAssignedFlags(call, text));
@@ -153,7 +159,7 @@ function shellCallsOf(texts: ReadonlyMap<string, string>, isShellText: (path: st
             const lineOf = lineLocator(text);
             const locate = (offset: number) => `${path}:${lineOf(offset)}`;
             const found = findInvocations(text);
-            return new ShellCalls(found, { path, locate, isEditable: true });
+            return new ShellCalls(found, { path, locate, isEditable: true, isWholeFile: true });
           });
     known.set(path, calls);
     return calls;

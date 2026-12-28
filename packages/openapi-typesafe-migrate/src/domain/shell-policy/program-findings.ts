@@ -26,6 +26,8 @@ export interface CommandContext {
   readonly path: PathContext;
   /** Whether the shell expands brace lists (`-{x,it}`): bash does, a POSIX `sh` does not. */
   readonly isBraceShell: boolean;
+  /** Whether the word at `index` of a command is one exact slot through a copy (word-knowledge). */
+  readonly readsCopiedSlot?: ((invocation: Invocation, index: number) => boolean) | undefined;
 }
 
 /**
@@ -57,7 +59,10 @@ function argvFindings(invocation: Invocation, read: ReadProgram, context: Comman
   // Never a rename across a hole: a step, unless the policy gave one (`pkg@${{ matrix.v }}`).
   const isHoleStep = variable?.isHoleValue === true && found.length === 0 && rename === undefined;
   const others = isHoleStep ? decisionFinding(OLD_NAME_STEP, program, context.locate) : found;
-  const argvContext = { ...context, placeholderArgs: invocation.script.placeholderArgs };
+  const readsCopiedSlot = (word: ShellWord) =>
+    context.readsCopiedSlot?.(invocation, words.indexOf(word)) === true;
+  const { placeholderArgs } = invocation.script;
+  const argvContext = { ...context, placeholderArgs, readsCopiedSlot };
   const place = programPlace(program, variable);
   const input = { program, rename, others, argv: words.slice(index + 1), place };
   return provenFindings(input, argvContext);

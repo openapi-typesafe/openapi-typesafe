@@ -221,12 +221,14 @@ const NO_STEP_CASES: readonly CallGraphCase[] = [
 /** Words that may be an old flag at a flag place, and old flags the tool sees: a step. */
 const STEP_CASES: readonly CallGraphCase[] = [
   {
+    // The copy is read as `$1` exactly, so it is decided as `"$1"` is: renamed, with a step for
+    // the callers the tool cannot see.
     name: "a copy of the first word after the spec, from callers the tool cannot see",
     files: {
       "package.json": MANIFEST,
       "gen.sh": '#!/bin/bash\nf="$1"\nnpx openapi-typescript a.yaml "$f"\n',
     },
-    kept: ["gen.sh"],
+    kept: [],
     callers: ["gen.sh:3"],
     fixedIn: 1,
   },

@@ -105,11 +105,11 @@ describe("withAssignedFlags", () => {
   });
 });
 
-/** The words the shift commands before the last command of `text` drop. */
+/** The words the shift commands before the command `g` of `text` drop. */
 function shiftOf(text: string) {
   const { invocations } = findInvocations(text);
-  const last = invocations.at(-1);
-  return last === undefined ? undefined : sureShift(last, invocations);
+  const use = invocations.find(({ words }) => words[0]?.value === "g");
+  return use === undefined ? undefined : sureShift(use, invocations);
 }
 
 describe("sureShift", () => {
@@ -118,6 +118,10 @@ describe("sureShift", () => {
     ['f() { shift 2; g "$@"; }\n', 2],
     ['f() { shift; shift; g "$@"; }\n', 2],
     ['f() { g "$@"; }\n', 0],
+    // Shifts after the use, or in another function, drop none of its words.
+    ['f() { shift; g "$@"; shift; }\n', 1],
+    ['h() { shift 3; }\nf() { shift; g "$@"; }\n', 1],
+    ['f() { shift; a; shift 2; b; shift; g "$@"; }\n', 4],
   ])("sureShift of %j is %d", (text, expected) => {
     expect(shiftOf(text)).toBe(expected);
   });

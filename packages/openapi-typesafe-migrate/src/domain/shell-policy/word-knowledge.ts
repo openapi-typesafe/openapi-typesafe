@@ -41,6 +41,11 @@ export interface KnowledgeSources {
   readonly isBraceShell: boolean;
   /** The arguments a runner fills placeholders with, where one does (runner-placeholders.ts). */
   readonly placeholderArgs?: readonly string[] | undefined;
+  /**
+   * Whether the call graph reads a word as one exact slot through a copy of a parameter
+   * (`s="$1"; gen "$s"`, parameter-copies.ts): its callers decide it, as for `"$1"`.
+   */
+  readonly readsCopiedSlot?: ((word: ShellWord) => boolean) | undefined;
 }
 
 /** A value the file does not write in full: it reads other text. */
@@ -157,7 +162,10 @@ export function knownWord(word: ShellWord, sources: KnowledgeSources): WordKnowl
   const whole = wholeExpansion(glued);
   const raw = whole?.raw ?? "";
   // One reading of parameter forms (parameter-forms.ts): an inexact one (`${1:+-it}`) is open.
-  const isCallerWords = isExactParameter(raw) || makeArgumentOf(raw) !== undefined;
+  const isCallerWords =
+    isExactParameter(raw) ||
+    makeArgumentOf(raw) !== undefined ||
+    sources.readsCopiedSlot?.(word) === true;
   const isArray = isManyWordsForm(parameterFormOf(raw));
   const filled = filledPieces(word, sources);
   if (filled !== undefined) {

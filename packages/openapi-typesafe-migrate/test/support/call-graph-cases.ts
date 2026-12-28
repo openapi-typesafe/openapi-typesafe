@@ -6,6 +6,7 @@
  */
 
 import { FLAG_PLACE_CASES } from "./flag-place-cases.js";
+import { HOST_TEXT_CASES } from "./host-text-cases.js";
 
 export interface CallGraphCase {
   readonly name: string;
@@ -495,4 +496,5 @@ export const CALL_GRAPH_CASES: readonly CallGraphCase[] = [
   ...OTHER_CASES,
   ...CONTINUED_CASES,
   ...FLAG_PLACE_CASES,
+  ...HOST_TEXT_CASES,
 ];

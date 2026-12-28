@@ -15,7 +15,7 @@ import { endedNames } from "../shell-policy/variable-events.js";
 import { variableReach } from "../shell-policy/variable-reach.js";
 import type { Slot } from "./caller-slots.js";
 import { mayHoldUnseenFlag, valueMayBeFlag } from "./flag-places.js";
-import { onlyPart, type VariableUse, variableUse } from "./variable-uses.js";
+import { mayReadAny, onlyPart, type VariableUse, variableUse } from "./variable-uses.js";
 import { LITERAL_WORD, OPEN_WORD, readParts, type WordReading } from "./word-reading.js";
 
 /**
@@ -33,22 +33,8 @@ export type CopyReading = Pick<FoundInvocations, "invocations" | "loopVariables"
 
 const DOUBLE_QUOTE = '"';
 const FIRST = 1;
-
-/** Whether a word's text may read the name: as a parameter, or inside a script it holds. */
-function mayRead(text: string, parts: readonly WordPart[], name: string): boolean {
-  return parts.some((part) => {
-    if (part.kind === "double-quoted") {
-      return mayRead(text, part.parts, name);
-    }
-    const written = text.slice(part.span.start, part.span.end);
-    if (part.kind === "param") {
-      const form = parameterFormOf(written);
-      return form.kind === "named" && form.name === name;
-    }
-    const isScript = part.kind === "subst" || part.kind === "backquote" || part.kind === "arith";
-    return isScript && (written.includes(`$${name}`) || written.includes(`\${${name}`));
-  });
-}
+/** A word that writes one element of an array (`args[0]=x`, `args[$i]+=y`): the array's name. */
+const ELEMENT_WRITE_RE = /^([A-Za-z_]\w*)\[[^=]*\]\+?=/;
 
 /** The slot a value of one parameter reads, and whether it is an array of its words. */
 interface ValueRead {
@@ -104,7 +90,7 @@ function readsCopy(text: string, parts: readonly WordPart[], copied: ReadonlySet
   const isArray = parts.some((part) => part.kind === "array-list");
   const own = readParts(text, parts).kind !== "literal";
   const list = isArray && parts.some((part) => readParts(text, [part]).kind !== "literal");
-  return own || list || [...copied].some((name) => mayRead(text, parts, name));
+  return own || list || mayReadAny(text, parts, copied);
 }
 
 const moved = (slot: Slot, shift: number): Slot => ({ ...slot, position: slot.position + shift });
@@ -121,6 +107,8 @@ export class ParameterCopies {
   private readonly copied = new Set<string>();
   /** How many commands and loops write each name. */
   private readonly writes = new Map<string, number>();
+  /** The names whose elements a command writes (`args[1]=-it`), which no set of theirs shows. */
+  private readonly elementWritten = new Set<string>();
 
   constructor(read: CopyReading) {
     this.invocations = read.invocations;
@@ -147,6 +135,14 @@ export class ParameterCopies {
       this.write(name);
       if (isReader) {
         this.copied.add(name);
+      }
+    }
+    // An element write (`args[0]=…`) changes a copy in a way no set shows: it is open.
+    for (const word of invocation.words) {
+      const element = ELEMENT_WRITE_RE.exec(word.raw)?.[1];
+      if (element !== undefined) {
+        this.write(element);
+        this.elementWritten.add(element);
       }
     }
     for (const assignment of shellAssignments(invocation.words)) {
@@ -191,11 +187,11 @@ export class ParameterCopies {
     if (own.kind !== "literal") {
       return own;
     }
-    if (![...this.copied].some((name) => mayRead(text, parts, name))) {
+    if (!mayReadAny(text, parts, this.copied)) {
       return LITERAL_WORD;
     }
     const use = variableUse(text, parts);
-    if (use === undefined || !this.copied.has(use.name)) {
+    if (use === undefined || !this.copied.has(use.name) || this.elementWritten.has(use.name)) {
       return OPEN_WORD;
     }
     const at = command.words[index]?.start ?? 0;
@@ -215,7 +211,9 @@ export class ParameterCopies {
     const parts = command.lexed[index]?.parts ?? [];
     const { text } = command.script;
     const use = variableUse(text, parts);
-    if (!mayHoldUnseenFlag(text, parts) || use === undefined || use.elements !== undefined) {
+    const isWhole =
+      use !== undefined && use.elements === undefined && !this.elementWritten.has(use.name);
+    if (!mayHoldUnseenFlag(text, parts) || !isWhole) {
       return mayHoldUnseenFlag(text, parts);
     }
     this.reachingSets ??= variableReach(this.read);

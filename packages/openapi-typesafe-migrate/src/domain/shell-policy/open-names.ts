@@ -15,9 +15,19 @@ const SEPARATOR_ASSIGNMENT_RE = /^IFS\+?=/;
 export const commandsSetFieldSeparator = (commands: readonly (readonly ShellWord[])[]): boolean =>
   commands.some((words) => words.some(({ value }) => SEPARATOR_ASSIGNMENT_RE.test(value)));
 
+/** Whether each script sets IFS, read once per script: each generator command asks. */
+const SETS_SEPARATOR = new WeakMap<readonly Invocation[], boolean>();
+
 /** Whether a script sets IFS in any command. */
-export const setsFieldSeparator = (invocations: readonly Invocation[]): boolean =>
-  commandsSetFieldSeparator(invocations.map(({ words }) => words));
+export function setsFieldSeparator(invocations: readonly Invocation[]): boolean {
+  const known = SETS_SEPARATOR.get(invocations);
+  if (known !== undefined) {
+    return known;
+  }
+  const sets = commandsSetFieldSeparator(invocations.map(({ words }) => words));
+  SETS_SEPARATOR.set(invocations, sets);
+  return sets;
+}
 
 const REFERENCE_BUILTINS: ReadonlySet<string> = new Set(["declare", "local", "typeset"]);
 const REFERENCE_OPTION_RE = /^-[A-Za-z]*n/;

@@ -5,6 +5,7 @@ import {
   type Locate,
   programArgumentFindings,
 } from "../argument-findings.js";
+import { ParameterCopies } from "../call-graph/parameter-copies.js";
 import { packageFindings, type ShellTextFindings, textFindings } from "../command-migration.js";
 import { commandRoles, type PackageWord } from "../command-roles.js";
 import { type FileVariables, holeTextsOf, type VariableProgramUse } from "../file-variables.js";
@@ -178,6 +179,19 @@ const callerReading = (read: ReadCommands) => ({
   fedScripts: read.fedScripts ?? [],
 });
 
+/** The copies of each text, read once (parameter-copies.ts), the first time a command asks. */
+const COPIES = new WeakMap<ReadCommands, ParameterCopies>();
+
+/** Whether a word is one exact slot through a copy of a parameter, by the one copy reading. */
+function copiedSlots(read: ReadCommands): (invocation: Invocation, index: number) => boolean {
+  return (invocation, index) => {
+    const copies = COPIES.get(read) ?? new ParameterCopies(read);
+    COPIES.set(read, copies);
+    const reading = copies.readWord(invocation, index);
+    return reading.kind === "slot" && reading.isCopy === true;
+  };
+}
+
 /** The findings of the commands of a text, with the variables they set. */
 function commandFindings(read: ReadCommands, locate: Locate, context: ScriptContext): Finding[] {
   const { invocations } = read;
@@ -193,12 +207,13 @@ function commandFindings(read: ReadCommands, locate: Locate, context: ScriptCont
   const isWrittenAsIs = context.isWrittenAsIs ?? WRITTEN_AS_IS;
   const path = pathContext(context, invocations);
   const isBraceShell = context.isBraceShell !== false;
+  const base = { locate, variables, isWrittenAsIs, path, isBraceShell };
   // The command of appended text has no program of its own: only its words are decided.
   const own = new Map(
     invocations.map((invocation) => [
       invocation,
       kept.has(invocation.words)
-        ? invocationFindings(invocation, { locate, variables, isWrittenAsIs, path, isBraceShell })
+        ? invocationFindings(invocation, { ...base, readsCopiedSlot: copiedSlots(read) })
         : otherWordFindings(invocation, flags, locate),
     ]),
   );

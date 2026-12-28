@@ -333,21 +333,26 @@ describe("a generator word that the file gives no value", () => {
     expect(migrated.allSteps).toEqual([]);
   });
 
+  // `FLAGS` copies `$1` exactly (parameter-copies.ts), so it is decided as `$1` is: the
+  // generator is renamed, and the callers the tool cannot see get the step for their flags.
   it.skipIf(BASH5 === undefined)(
-    "bash runs the kept generator with the flags of FLAGS",
+    "migrateProject reads a copy of $1 as $1, with the step for its unseen callers",
     async () => {
       const text = 'FLAGS="$1"\nnpx openapi-typescript a.yaml $FLAGS\n';
-      const before = run({ "gen.sh": text }, [BASH5 ?? "", "gen.sh", "-it"]);
+      const before = run({ "gen.sh": text }, [BASH5 ?? "", "gen.sh", "--immutable"]);
 
       const migrated = await migratedMakefile({ "gen.sh": text }, {});
       const after = run({ "gen.sh": migrated.files["gen.sh"] ?? text }, [
         BASH5 ?? "",
         "gen.sh",
-        "-it",
+        "--immutable",
       ]);
 
-      expect(before).toContain("[openapi-typescript] [a.yaml] [-it]");
-      expect(after).toBe(before);
+      expect(before).toContain("[openapi-typescript] [a.yaml] [--immutable]");
+      expect(after).toContain("[openapi-typesafe] [a.yaml] [--immutable]");
+      expect(callerSteps(migrated.allSteps)).toEqual([
+        expect.objectContaining({ edge: "no-visible-caller" }),
+      ]);
     },
   );
 

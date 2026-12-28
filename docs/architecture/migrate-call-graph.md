@@ -249,15 +249,23 @@ the use does not move it. The copy is a slot only where the one set that reaches
 (`variable-reach.ts`) is in the same frame as the use and its value is one exact parameter;
 where more than one set reaches it, or one that cannot be ordered against the use (a branch, a
 loop, another function, `read`, `mapfile`, `printf -v`, `eval`), the word is open. A use whose
-every reaching set is a written value is literal.
+every reaching set is a written value is literal. An element write (`args[1]=-it`,
+`args[i]+=x`) changes the array in a way no set of it shows, so every use of that name is open.
+
+The exact reading of a copy answers before the argv rule (`word-knowledge.ts`, through
+`readsCopiedSlot`): a word that copies a slot is a caller's word, decided by the graph as the
+slot itself is, so `s="$1"; gen "$s"` gets the same answer as `gen "$1"`. Two rules never answer
+one word.
 
 **Frames.** One function, `parameterFrame`, gives the frame of a command: the subshells,
 `sh -c` scripts and function bodies around it, up to the one that owns its parameters (a
 script, a function, an `sh -c` script). A `shift` or `set --` changes a command's parameters
 when its frame is in that chain and it runs before the command; it is sure when it runs on
 every path of its frame and not in a loop of the frame. So `( shift; gen "$1" )` reads `at 2`,
-and `( shift ); gen "$1"` reads `at 1`. A command inside nested `sh -c` scripts belongs to the
-innermost one, whose `$1` is the first word after its own `$0`.
+and `( shift ); gen "$1"` reads `at 1`. The shifts of a frame are counted once, in text order,
+with running totals (`positional-sets.ts`); a place looks its total up by binary search, so a
+file of N copies each after a `shift` costs N log N, not N². A command inside nested `sh -c`
+scripts belongs to the innermost one, whose `$1` is the first word after its own `$0`.
 
 A caller that sets a slot writes it: `just f=-it gen` is a call with a `written` piece in slot
 `named f`; `make gen F=-it` the same for `F`; `with: {x: -it}` of a `uses: ./gen` step the
@@ -272,10 +280,10 @@ copies, the open words of seen callers and text lines all ask it, and no other m
 it. All three must hold:
 
 1. **The word stands at a place where the generator takes a flag** (`isFlagPlace`): not the
-   value of an option that takes one (`-o "$out"`, `GENERATOR_VALUE_OPTIONS`), and not the
-   spec's place (the first literal positional word, else the first positional word). A word
-   the shell may split (unquoted `$1`, `"$@"`) may fill any place, so its own place does not
-   rule it out (`mayGiveFlag`).
+   value of an option that takes one (`-o "$out"`, `GENERATOR_VALUE_OPTIONS`), not the
+   spec's place (the first literal positional word, else the first positional word), and not a
+   word after a literal `--`, which ends the options. A word the shell may split (unquoted
+   `$1`, `"$@"`) may fill any place, so its own place does not rule it out (`mayGiveFlag`).
 2. **Its literal parts do not rule a flag out** (`mayHoldUnseenFlag`): only a literal start
    that cannot begin an old flag spelling does (`"specs/$1.yaml"`, `"build/$x"`). The old
    spellings are the keys of `FLAG_RENAMES` and the `-` keys of `LONG_OPTION_RENAMES`. A `/`
@@ -555,6 +563,15 @@ passes an old flag.
 - A text line is read whole (`text-line-calls.ts`): its own runs and the runs of each of its
   quoted parts are joined, and a part continued after its closing quote, a comment, or a part
   that is not closed is `unread-site`. Stages 2 to 4 read their texts by the same rule.
+- A quoted part is a host-language string literal (`host-string-literals.ts`, one decoder):
+  `\"`, `\'` and `\\` are decoded to their characters, a tripled quote reads to the same three,
+  and any other escape or a `#{` interpolation makes the part open (`unread-site`), never read
+  raw. So `execSync("bash gen.sh \"-it\"")` gives `gen.sh` the word `-it`. Each decoded
+  character keeps its offset in the line, so a location points at the line's own text.
+- A comment line (`#` in shell scripts, Python, Ruby, Perl and YAML; `#!` is no comment) is no
+  caller, in the graph and in the exit check alike.
+- An `sh -c` script held in a project file whose words are all visible is a seen call: its edge
+  is the appended words' edge, not `no-visible-caller`.
 - Lines: `src/` +2,273 / -1,259 against main (planned +600 / -950). The new part is larger
   than planned: the front-end keeps per-call positions, the held bodies, the unmodelled-text
   reader, and the one word reading with copies and frames (about 400 lines, from the third

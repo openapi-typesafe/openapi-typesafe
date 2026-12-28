@@ -101,12 +101,32 @@ function specIndex(command: Invocation, from: number): number | undefined {
   return positional.find(isLiteral) ?? positional[0];
 }
 
+const END_OF_OPTIONS = "--";
+
+/**
+ * Whether a literal `--` stands between the program at `from` and the word at `index`: the
+ * generator's parser (yargs-parser) reads every word after it as a positional.
+ */
+function isAfterEndOfOptions(command: Invocation, index: number, from: number): boolean {
+  for (let at = from; at < index; at += 1) {
+    const isLiteral = !mayExpand(command.lexed[at]?.parts ?? []);
+    if (isLiteral && command.words[at]?.value === END_OF_OPTIONS) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
  * Whether one field at `index` of a generator command stands where the generator takes a flag:
- * not the value of an option that takes one, and not the spec.
+ * not the value of an option that takes one, not the spec, and not after `--`.
  */
 export function isFlagPlace(command: Invocation, index: number, from: number): boolean {
-  return !isOptionValue(command, index, from) && specIndex(command, from) !== index;
+  return (
+    !isOptionValue(command, index, from) &&
+    specIndex(command, from) !== index &&
+    !isAfterEndOfOptions(command, index, from)
+  );
 }
 
 /**
@@ -121,6 +141,10 @@ export function mayGiveFlag(
   const { index, from, isOneField } = place;
   const parts = command.lexed[index]?.parts ?? [];
   if (!mayHoldUnseenFlag(command.script.text, parts)) {
+    return false;
+  }
+  // After a literal `--` the generator reads every word as a positional, whatever it holds.
+  if (isAfterEndOfOptions(command, index, from)) {
     return false;
   }
   return !isOneField || isFlagPlace(command, index, from);

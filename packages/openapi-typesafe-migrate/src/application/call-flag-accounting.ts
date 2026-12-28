@@ -1,3 +1,4 @@
+import { isCommentLine } from "../domain/call-graph/text-line-calls.js";
 import { isMap, isScalar, textEntries, valuesAt } from "../domain/config-tree.js";
 import type { Change, ManualStep } from "../domain/migration-findings.js";
 import { FLAG_RENAMES, MIGRATED_GENERATOR_COMMAND } from "../domain/package-names.js";
@@ -8,6 +9,7 @@ import { documentCode, isMarkdownFile } from "./document-code.js";
 import type { ShellTextKind } from "./file-migrations.js";
 import { isNonRunFile } from "./non-run-files.js";
 import type { DocumentReaders } from "./ports.js";
+import { commentMarkOf } from "./project-file-names.js";
 import type { CoversLine } from "./step-coverage.js";
 import { readingFile } from "./tool-bugs.js";
 
@@ -250,8 +252,12 @@ function addTextCalls(
   if (text === undefined || (isNonRunFile(path, text) && !isMarkdownFile(path))) {
     return;
   }
-  for (const [index, pieces] of commandPieces(path, text.split(NEWLINE)).entries()) {
-    if (pieces.length === 0 || covers(path, index + 1)) {
+  const lines = text.split(NEWLINE);
+  const mark = commentMarkOf(path);
+  for (const [index, pieces] of commandPieces(path, lines).entries()) {
+    // A whole comment line runs nothing (text-line-calls.ts reads lines by the same rule).
+    const isComment = isCommentLine(lines[index] ?? "", mark);
+    if (pieces.length === 0 || isComment || covers(path, index + 1)) {
       continue;
     }
     const location = `${path}:${index + 1}`;

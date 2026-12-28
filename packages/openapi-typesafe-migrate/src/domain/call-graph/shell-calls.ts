@@ -41,6 +41,8 @@ export interface TextCallReading {
   readonly path: string;
   readonly locate: Locate;
   readonly isEditable: boolean;
+  /** Whether the text is a project file run as it is: no runner (`docker run`) appends words. */
+  readonly isWholeFile?: boolean;
 }
 
 /** A call of a text: the command, and the index of the word after which its pieces start. */
@@ -179,7 +181,7 @@ export class ShellCalls {
 
   /**
    * The call of the `sh -c` script whose word starts at `at`: its words after `$0`. A Docker or
-   * Compose entrypoint gets more words from `docker run`, so not all are shown.
+   * Compose entrypoint gets more words from `docker run`; a whole project file gets none.
    */
   heldCallsOf(at: number): GraphCall[] {
     const held = this.held.find((one) => one.start === at);
@@ -187,14 +189,13 @@ export class ShellCalls {
       return [];
     }
     const { command, index, start } = held;
-    // Its words start after `$0`, the script's name.
     const reading = this.pieceReading(0, false);
     const pieces = piecesOf(command, index + 2, reading);
-    const edge = appendedEdge(command, index) ?? HELD_CALLER;
+    const edge =
+      appendedEdge(command, index) ?? (this.reading.isWholeFile ? undefined : HELD_CALLER);
     const { path, locate } = this.reading;
-    const from = this.bodyOf(command);
-    const call = { from, path, at: start, location: locate(start), pieces, edge };
-    return [{ ...call, isSure: false, isEditable: false }];
+    const call = { from: this.bodyOf(command), path, at: start, location: locate(start) };
+    return [{ ...call, pieces, edge, isSure: false, isEditable: false }];
   }
 
   /**
