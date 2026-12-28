@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 /** What one job of an extends walk says: an answer, or the jobs it extends, to read next. */
 export type ExtendsStep<T> = { readonly answer: T } | { readonly parents: readonly string[] };
 
@@ -22,7 +23,7 @@ export function firstExtended<T>(start: string, none: T, step: (job: string) => 
       return said.answer;
     }
     // Pushed in written order, so the last parent is read first.
-    stack.push(...said.parents);
+    appendAll(stack, said.parents);
   }
   return none;
 }

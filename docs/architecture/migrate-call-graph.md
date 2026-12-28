@@ -1,0 +1,687 @@
+# Migration tool: one call graph for callers and their words
+
+Status: proposed on 2026-12-27; the one-graph option was accepted in review the same day,
+with seven points that this version answers ("Review of the first version", at the end).
+Stages 0 and 1 are built on `refactor/migrate-call-graph`. Applies to
+`packages/openapi-typesafe-migrate`. It extends [migrate-reader.md](migrate-reader.md)
+(binding) and ADR-048 "Fail closed".
+
+## The question
+
+Many rules of the tool ask one question: **which places run this body, and with which words?**
+A body is a runnable text that may get its caller's words: a shell script, a shell function,
+a package.json script, a make recipe, a just recipe, a composite action, an image entrypoint.
+The answer decides whether the generator's name in the body is renamed, kept with a step, or
+left alone, because an old flag that a caller passes must reach the old generator, not the new
+one.
+
+Today eight mechanisms answer it, each for some formats, each with its own rule for a forward
+(`"$@"`, `{{args}}`, `npm run x -- …`, `$(F)` set on make's command line, `docker run` words).
+Where a chain crosses from one mechanism to another, it breaks.
+
+## Acceptance cases (round 29 items 1-4 and 6, round 28 limits)
+
+The cases are small projects in the gate kit, `rounds/call-graph/cases.json`, built by
+`build-cases.mjs` and run by `repro.mjs` through the CLI of main (5e83e879) and of rc.16.
+"Silent" means the generator is renamed, the old flag reaches it, and no step names it.
+
+| Case | main (rc.17) | rc.16 | Expected |
+|---|---|---|---|
+| 1a composite action `npm run gen -- -it` | silent | silent | keep `scripts.gen`, step at action.yml:4 |
+| 1b composite action `pnpm gen -it` | silent | silent | same |
+| 1c composite action `make gen F=-it` | silent | silent | keep Makefile:3, step at action.yml:4 |
+| control: same call in a workflow | keep + step | silent | unchanged |
+| control: generator run in the action | renamed with `-it` | same | unchanged |
+| 2 forward in the generator's own file | silent | silent | keep lib.sh:1, step at main.sh:2 |
+| control: forward in another sourced file | keep + step | silent | unchanged |
+| 3 `just gen -it` → `bash gen.sh {{args}}` | silent | silent | keep gen.sh:1, step at ci.sh:1 |
+| 3b same, caller is a recipe | silent | silent | keep gen.sh:1, step at justfile:4 |
+| 4 cycle of forwarding functions, one file | silent | silent | keep lib.sh:1, step at main.sh:2 |
+| 6 cycle of forwarding scripts | keep + step, 3 wrong steps | silent | keep, one step at ci.sh:1 |
+| control: plain chain ci.sh → a.sh → gen.sh | keep + step, 1 wrong step | silent | keep, one step at ci.sh:1 |
+| jr-via-script | silent | silent | keep gen.sh:1, step at ci.sh:1 |
+| jr-via-npm | silent | silent | keep `scripts.gen`, step at ci.sh:1 |
+| jc-export-var | step at caller, recipe renamed | silent | keep justfile:3, step at package.json:6 |
+| gr-two-callers-one-kept | `gen` and `ci` renamed, step at Jenkinsfile:1 | `gen` renamed, `ci` left | keep both, steps at Jenkinsfile:1 and package.json:7 |
+
+Ten cases fail open on main; one more fails closed with a wrong reason. rc.16 gives no step in
+any of them.
+
+Cases added in review (same kit):
+
+| Case | main (rc.17) | rc.16 | Expected |
+|---|---|---|---|
+| p3 `f() { gen a.yaml "$2"; }`, `f -it x.ts` from another file | keep + step at main.sh:2 | silent | rename, no step: `-it` is `$1` |
+| p3 the same in one file | renamed, and `-it` at the call renamed too (it reaches nothing) | silent | rename the name only |
+| p3 `shift` before `"$@"`, `f -it --enum` | keep + step | silent | rename, no step |
+| p3 `g() { f "${@:2}"; }`, `g -it --enum` | step "args the shell computes" | silent | rename, no step |
+| p3 the same, `g x -it` | step "args the shell computes" | silent | keep, step at main.sh:2 |
+| p4 `just f=-it gen`, `export f`, recipe `bash gen.sh`, gen.sh reads `$f` | keep + step at gen.sh:1 (open `$f`) | silent | unchanged (value owner, below) |
+| p4 CI `env: FLAGS: -it`, gen.sh reads `$FLAGS` | keep + step at gen.sh:1 | silent | unchanged (value owner) |
+| p4 `make gen F=-it` through `$(MAKE) -C sub gen` | **silent** | silent | keep sub/Makefile:3, step at ci.sh:1 (stage 4) |
+| p7 Taskfile `{{.CLI_ARGS}}`, `task gen -- -it` | keep + step at Taskfile.yml:5 | silent | keep, step at ci.sh:1 (stage 3) |
+| p7 reusable workflow `${{ inputs.flags }}`, `with: {flags: -it}` | keep + step at gen.yml:10 | silent | keep, step at ci.yml:6 (stage 3) |
+
+## Inventory of the caller mechanisms
+
+Sizes are lines on main (5e83e879); the whole `src/` is 73,236 lines.
+
+| Mechanism | Finds | Forwards it follows | Cycle | Unseen caller | Used by | Lines |
+|---|---|---|---|---|---|---|
+| `script-run-callers.ts` `runSitesOf` | runs of a script by path in any file that names it | `"$@"` script to script | visited set | `no-visible-caller` on every forwarding site, even the followed ones | `sourced-scripts.ts` → `shell-callers.ts` | 225 |
+| `script-run-callers.ts` `functionSitesOf` | calls of a sourced function in the files that source it | `"$@"` function to function, across files | visited set + `yieldingNodes` | forward with no caller stays a site | same | (in 225) |
+| `shell-policy/script-run-flags.ts` `callerSitesIn` | the words after a name, by `indexOf` and regexes (a text scanner, not the lexer) | `"$@"`, `$*` only; `{{args}}` is a plain word | none | forwarding site is opened `no-visible-caller` | both above, `manifest-script-callers.ts`, `package-script-sites.ts` | 258 |
+| `shell-policy/script-function-callers.ts` | calls of a function in its own file | `"$@"`, `set --`, unquoted split | Kahn → not sure | a forwarding function with no caller in the file is **closed** | `shell-callers.ts` | 310 |
+| `shell-policy/shell-callers.ts` | joins the two above, `sh -c`, aliases, xargs | `$1`, `$@`, make `$(1)` | from above | `outsideSteps` only when the file shows no caller | `script-findings.ts` | 330 |
+| `manifest-script-callers.ts` + `package-script-sites.ts` | commands that run a manifest script | npm after `--`, pnpm/yarn/bun all words, script → script | visited set | bin or unread manifest only | `json-command-migration.ts` | 74 + 188 |
+| `just-run-callers.ts` + `just-command-line-values.ts` + `just-passing-recipes.ts` | `just f=-it gen`, `just gen -it` when a recipe runs the generator | `{{x}}` paste, `*args` of that recipe | none | recipe no justfile defines | `project-target.ts` | 106 + 77 + 125 |
+| `image-run-callers.ts` | `docker run`, `docker compose run` of an image whose entrypoint runs the generator | docker appends words | none | open words | `project-target.ts` | 232 |
+| `make-command-line-callers.ts` + `make-command-line-overrides.ts` + `passed-on-calls.ts` | make calls that set names on the command line | npm `--` into a make call | none | `$ARGS`, MAKEFLAGS, `-e` → any name | `called-makefiles.ts` | 40 + 263 + 124 |
+| `sourced-function-callers.ts` + `sourced-caller-graph.ts` | callers of a sourced function, for **values** that reach it (env, prefixes) | none (values, not words) | visited set | file named by a file it cannot read | `sourced-scripts.ts` | 110 + 178 |
+| `domain/yaml-callers.ts` + `yaml-callers-reach.ts` | CI commands that source a file and call its functions | none | none | file named otherwise | the two above, `project-command-index.ts` | 93 + 83 |
+| `call-flag-accounting.ts` | the net: old flags on calls of a renamed script, target or file, in texts no reader models (Jenkinsfile, Tiltfile); its own word split | npm `--`, make `$(F)`, `"$@"` | none | skips every file a reader read | `project-accounting.ts`, **after** the decision | 293 |
+| `application/segment-index.ts` | files that hold a path segment | none | none | none | the runs above | 65 |
+
+The shared parts that stay: `project-command-index.ts` (299, the commands of every file read
+once by the lexer), `project-commands.ts` (230), `domain/closed-set.ts` (40),
+`domain/linked-renames.ts` (156, `decideGroups`), `shell-policy/proven-rename.ts` (310),
+`positional-sets.ts`, `function-redefinitions.ts`, `variable-calls.ts`, `make-calls.ts`,
+`container-run-calls.ts`, `just-passing-recipes.ts` (its recipe reading).
+
+Replaced in full or in part: about **2,860 lines** (the rows above without the shared parts).
+
+## What the hypothesis got right and wrong
+
+The hypothesis: callers are found by separate mechanisms, each with its own forward rule, so a
+chain breaks where two formats meet. Checked against the code, case by case:
+
+- **Right for 3, 3b, jr-via-script, jr-via-npm.** `{{args}}` is a forward only in
+  `just-run-callers.ts`, and only when the recipe runs the generator itself. When the recipe
+  runs a script or an npm script, the run is read by `callerSitesIn` or `ScriptCallIndex`,
+  where `{{args}}` is a written word that holds no flag: a closed set with no old flag, so a
+  rename with no step.
+- **Right in kind, wrong in place for 2 and 4.** The break is between two traversals of the
+  *same* format. `script-function-callers.ts` walks the generator's own file and treats a
+  forwarding function with no caller there (`g`) as closed, so `calledRenames` returns no
+  finding and the name is renamed; `functionCallNodes` searches the root only in other files
+  (`isOwnFile = false`). Neither asks the other.
+- **Wrong for 6.** Not a cycle problem. A plain chain `ci.sh → a.sh → gen.sh` gives the same
+  wrong "callers the tool cannot see" step: `siteOf` opens every forwarding site, and
+  `runSitesOf` keeps that site after it has followed it, while `functionSitesOf` drops it
+  (`yieldingNodes`). Two traversals in one file with two rules for one forward.
+- **Wrong for 1a-1c.** No forward is involved. `action.yml` is not a file whose commands the
+  command index reads (`isYamlCommandFile` lists CI folders, Compose and Taskfiles), so no
+  caller edge exists. The net in `call-flag-accounting.ts` would find the call, but it skips
+  files a reader has read, and the action file is read for its own generator runs.
+- **Wrong for gr-two-callers-one-kept.** The Jenkinsfile caller is found, but only by the net,
+  which runs after the decision: it can add a step, never keep the name. An ordering cause.
+- **Partly right for jc-export-var.** The step side (`just-command-line-values.ts`) follows an
+  exported just variable into the recipe; the keep side (`justfile-migration.ts`) keeps only a
+  `{{f}}` paste. One edge, two rules: the caller gets a step and the recipe is renamed anyway.
+- **Out of scope: `sourced-function-callers.ts`.** It answers another question (which values
+  reach a body), not which words. It shares only "who calls this body".
+
+So the shared cause is real but wider than forward rules: **callers are found, followed and
+decided in separate places, and some are found after the decision.**
+
+## The design
+
+One graph, built once per project by the front-ends, read by one traversal, turned into
+renames and steps by one decision. Front-ends emit facts; they never follow an edge and never
+decide.
+
+### Nodes: runnable bodies
+
+```ts
+type Body =
+  | { kind: "script-file"; path: string }
+  | { kind: "shell-function"; path: string; name: string; definedAt: number }
+  | { kind: "manifest-script"; manifest: string; name: string }
+  | { kind: "make-target"; makefile: string; target: string }
+  | { kind: "just-recipe"; justfile: string; name: string }
+  | { kind: "composite-action"; folder: string }
+  | { kind: "image-entrypoint"; image: string }
+  | { kind: "task"; taskfile: string; name: string }          // {{.CLI_ARGS}}
+  | { kind: "reusable-workflow"; path: string }               // workflow_call inputs
+  | { kind: "command-text"; path: string; at: number }; // a CI step, a Jenkinsfile line
+```
+
+`BodyId` is a branded string of the kind and its keys. A `command-text` runs itself: it is a
+root that never gets a caller's words. A redefined function gives one node per definition;
+`function-redefinitions.ts` binds each call to one, and a call it cannot bind is a
+`dynamic-call` edge.
+
+### Edges: calls with word parts
+
+```ts
+type Slot =
+  | { kind: "from"; position: number }    // "$@" is from 1, "${@:3}" from 3, after shift 2
+  | { kind: "at"; position: number }      // "$2"
+  | { kind: "named"; name: string };      // {{f}}, $(F), inputs.x
+
+type ArgPiece =
+  | { kind: "written"; word: WordKnowledge; span: Span }   // from the lexer
+  | { kind: "forward"; slot: Slot; isSplit: boolean };     // the caller's own words
+
+interface Call {
+  readonly from: BodyId;
+  readonly to: BodyId;
+  readonly at: Location;           // path:line, for the step
+  readonly pieces: readonly ArgPiece[];
+  readonly isEditable: boolean;    // the decision may rename flags here
+  readonly edge?: OpenEdge;        // a part of the call the front-end did not read
+}
+
+interface BodyFacts {
+  readonly entry: OpenEdge | undefined;   // who else may run it (below)
+  readonly reads: readonly Slot[];        // the slots its generator words read
+}
+```
+
+A forward is one piece kind for every format: `"$@"`, `$*` (`from 1`), `"${@:k}"` (`from
+k`), `$k` (`at k`), just `{{args}}` of a `*args` parameter (`from 1`), just `{{f}}` or an
+exported `f` read as `$f` in the recipe's own line (`named f`), make `$(F)` (`named F`), the
+words npm passes after `--` and pnpm after the name (`from 1`), the words `docker run` appends
+to an entrypoint (`from 1`), Task's `{{.CLI_ARGS}}` (`from 1`), `${{ inputs.x }}` in a
+composite action or a reusable workflow (`named x`).
+
+**Positions.** A call's pieces have positions 1, 2, … in order. A slot `at k` is filled by the
+piece at position k, `from k` by the pieces at k and after. A piece whose number of fields is
+not proven makes the positions after it unknown: a forward, and also an unquoted expansion
+(`f $X -it`; an empty `$X` gives no field at all), `"${arr[@]}"`, a glob, a brace word. The
+word knowledge (`fieldsOf`) says which pieces are proven to give exactly one field. A slot that
+starts after an unproven piece is filled by that piece (a forward widened to start where it
+does) and by every written piece after it, and it is **uncertain**. A slot `from 1` reads
+every word, so every piece fills it wherever it stands: an unproven piece before a piece makes
+that piece no less certain for it (`f $EXTRA "${@:2}"`, `f "$@" -it`). A `shift n` that runs
+before the reading command in its frame adds n to the positions it reads; a `set --` in the
+body is a call of the body to itself made at the `set` (its words written, its `"$@"` a
+forward), as `positional-sets.ts` reads it; a `shift` or `set` that may not run (a branch, a
+loop) keeps that answer, an open edge ("One reading of words" below).
+
+**Finite slots.** Offsets grow in a cycle (`f() { f "${@:2}"; }` reads `from 2`, then `from
+3`, …). One rule keeps the slots finite and the work linear: a slot past position
+`MAX_POSITION` (16) is widened to `from 1`. It bounds the work only: a body has at most 64
+states (16 `at` and 16 `from` slots, each at a flag place or not), so the pass stays linear in
+the calls. A cap of 4 cost correct renames (`gen "$1" "$2" "$3" "$4" "$5"`, `"${10}"`); 16 is
+past what a script passes by position, and the growth tests stay linear with it. The rule is by
+position, not by the number of slots a body was asked for, so the answer does not depend on
+the order of the questions. A widened slot is uncertain too: the summary of a question that
+reaches one is not exact.
+
+**Uncertain positions never edit.** Widening and unproven pieces only add words, so they can
+add a step or a kept name, never lose one; but a word they add may belong to another command
+(`f() { other "$1"; gen a.yaml "$2"; }` past the cap). Renaming it there would edit a flag of
+that command. So the summary carries `isExact`: false as soon as a reached state is uncertain.
+An old flag reached with `isExact` false never gives `rename-at-sites`: it keeps the name, with
+a step at the site. The position rules are checked against bash 5 as the oracle, by a script
+that prints the arguments the generator receives, as the other shell rules are. Main reads
+every position as all words (`$2` and `shift` keep the name; `${@:2}` is `open-words`). The
+positions lose no precision main has only because a `from 1` slot is filled by every piece
+wherever it stands (above): without that rule a forward after an unproven piece
+(`f $EXTRA "${@:2}"`, `f "$@" -it`) was uncertain and kept a name that main renames.
+
+### One reading of words
+
+Every reader of a word of a shell command goes through one function, `readWord` (the
+`WordReader` of `word-reading.ts`, with the copies of `parameter-copies.ts`). It maps a word,
+with its place in the text, to a closed union, matched exhaustively:
+
+- `literal`: the word reads none of its body's parameters;
+- `slot`: the word is exactly one slot (`"$1"`, `"${@:2}"`, `${1:-a.yaml}`, a variable that
+  copies one, a make `$(1)`), with whether the shell splits it and whether it is one field;
+- `open`: any other word that reads a parameter; it may hold any of the body's words, never
+  none.
+
+There is no fourth answer. The forms of a parameter expansion are one closed union too
+(`parameterFormOf` in `shell-lexer/parameter-forms.ts`): positional, positional with a
+default, open positional (`${1:+…}`, `${1:1}`, `${@:+…}`, `${!#}`), named, other. A form not
+listed as exact is open; no regular expression outside that module says what a parameter form
+means. A default that may give an option (`${1:--it}`) is not exact. A word that glues a
+parameter to text (`"$1.yaml"`) is open: a caller's `--flag=x` gives `--flag=x.yaml`. Whether
+an open word may be an old flag is the question of "Flag places" below, not of the reading.
+
+A **copy** is a variable whose value is one exact parameter: `s=$1`, `local`, `declare`,
+`readonly` or `export` of it, `${1:-d}`, `args=("$@")` read as `"${args[@]}"`, `a="$@"` or
+`"$*"`, and the name of `for x in "$@"` or `for x`. A use of the copy reads the slot at the
+assignment, moved by the shifts before the assignment, so a `shift` between the assignment and
+the use does not move it. The copy is a slot only where the one set that reaches the use
+(`variable-reach.ts`) is in the same frame as the use and its value is one exact parameter;
+where more than one set reaches it, or one that cannot be ordered against the use (a branch, a
+loop, another function, `read`, `mapfile`, `printf -v`, `eval`), the word is open. A use whose
+every reaching set is a written value is literal. An element write (`args[1]=-it`,
+`args[i]+=x`) changes the array in a way no set of it shows, so every use of that name is open.
+
+The exact reading of a copy answers before the argv rule (`word-knowledge.ts`, through
+`readsCopiedSlot`): a word that copies a slot is a caller's word, decided by the graph as the
+slot itself is, so `s="$1"; gen "$s"` gets the same answer as `gen "$1"`. Two rules never answer
+one word.
+
+**Frames.** One function, `parameterFrame`, gives the frame of a command: the subshells,
+`sh -c` scripts and function bodies around it, up to the one that owns its parameters (a
+script, a function, an `sh -c` script). A `shift` or `set --` changes a command's parameters
+when its frame is in that chain and it runs before the command; it is sure when it runs on
+every path of its frame and not in a loop of the frame. So `( shift; gen "$1" )` reads `at 2`,
+and `( shift ); gen "$1"` reads `at 1`. Only `shift` and `shift 1` are sure: given one word,
+bash fails `shift 2` and drops none (a POSIX shell exits), so what it drops depends on the
+callers, and the place it moves is open. The shifts of a frame are counted once, in text order,
+with running totals (`positional-sets.ts`); a place looks its total up by binary search, so a
+file of N copies each after a `shift` costs N log N, not N². A command inside nested `sh -c`
+scripts belongs to the innermost one, whose `$1` is the first word after its own `$0`.
+
+A caller that sets a slot writes it: `just f=-it gen` is a call with a `written` piece in slot
+`named f`; `make gen F=-it` the same for `F`; `with: {x: -it}` of a `uses: ./gen` step the
+same for `x`.
+
+### One reading of writes
+
+What a command writes has one reader too, `commandWrites` (`shell-policy/command-writes.ts`):
+a command maps to its known writes (sets with values, empties, `local` names, ends, and the
+functions it may call) or to `unknown`, any name. The copy reading (`parameter-copies.ts`), the
+reach of sets (`variable-reach.ts`) and the events of a text (`variable-events.ts`) all ask it;
+no reader keeps its own list of writing commands. An element write counts as its array.
+
+- The words write as they expand: `${v:=x}`, `${v=x}`, `${a[1]:=x}` and an assignment in
+  arithmetic, in any word of any command (`word-writes.ts`). Single-quoted parts are skipped.
+- Every builtin of bash 5 has one entry that says what it writes (`builtin-writes.ts`), and
+  `nothing` is stated on purpose; a test asks the oracle bash (`compgen -b`) and fails on a
+  builtin with no entry. The declaration builtins (also an operand the shell unquotes into an
+  assignment, `declare 'v=-it'`, `declare "v+=x"`), `read`, `mapfile` (and the function or
+  code of its `-C` callback), `getopts`, `printf -v`, `wait -p`, `compgen -V`, `let`, `unset`,
+  `cd` and the folder stack write; `fc`, `jobs -x` and `compgen -F`/`-C` run code. A quoted
+  name is read as the shell unquotes it; a computed one (`read "$n"`, `declare "$n=x"`) is
+  `unknown`.
+- The attributes a text gives its names (`variable-attributes.ts`) change every write of them
+  (`attributed-writes.ts`): a write through a name reference writes its literal target, or any
+  name where the run computes the target; a set of a cased name (`-l`, `-u`, `-c`) gives no
+  value the tool reads; a set of an integer name (`-i`) that is no plain number may write any
+  name. `select` writes REPLY too, and `${ …; }`, `${| …; }` may write any name.
+- A source the tool does not read and an eval of text the run gives are `unknown`.
+- A command whose name a function, an alias or `enable -n` takes over runs that, not the
+  builtin (`builtin-replacements.ts`): a function call writes what its body writes, anything
+  else is `unknown`. After code the tool does not read (an unread source, an open eval, an
+  alias or `enable` of a computed name), every later command and every function body may be
+  replaced. The same rule answers `shift` and `set` (`positional-changers.ts`) and package
+  script calls (`script-call-targets.ts`).
+- An external program cannot write a shell variable. A program the run names (`$f`) runs only
+  external programs where every value of its name is a literal whose first word is no
+  function and no writing builtin, set on every path before it (`computed-programs.ts`). A
+  value that starts with a writing builtin (`f=read`) is `unknown`; any other may name each
+  function of the text, so it is a maybe call of any of them: one event, which one summary of
+  all bodies (`function-effects.ts`) answers as a sourced file's effect, so N such calls beside
+  N functions cost N + M, not N × M; after a source or unshown code it is `unknown`.
+- A `trap` action on any signal but the end of the shell runs between any two later commands
+  (`deferred-writes.ts`): the names its commands write, or any name for an action the run
+  gives or one that may run a function of the project, are open at every use after the trap.
+
+What a command runs writes after its words expand, so its own words (and the PATH that finds
+its program) read the values before it; a word's own write applies from that word on. A copy
+is exact only when no unknown write and no second write can come between it and the use.
+
+### Flag places
+
+A word the tool does not see (a caller it cannot see, an open word of a seen caller, a copy of
+a parameter, a word of a text line) needs a step only where an old flag could get through it to
+the generator. One predicate says where, in `call-graph/flag-places.ts`; parameters, their
+copies, the open words of seen callers and text lines all ask it, and no other module repeats
+it. All three must hold:
+
+1. **The word stands at a place where the generator takes a flag** (`isFlagPlace`): not the
+   value of an option that takes one (`-o "$out"`, `GENERATOR_VALUE_OPTIONS`), not the
+   spec's place (the first literal positional word, else the first positional word), and not a
+   word after a literal `--`, which ends the options. A word the shell may split (unquoted
+   `$1`, `"$@"`) may fill any place, so its own place does not rule it out (`mayGiveFlag`).
+2. **Its literal parts do not rule a flag out** (`mayHoldUnseenFlag`): only a literal start
+   that cannot begin an old flag spelling does (`"specs/$1.yaml"`, `"build/$x"`). The old
+   spellings are the keys of `FLAG_RENAMES` and the `-` keys of `LONG_OPTION_RENAMES`. A `/`
+   or a file extension later in the word rules nothing out: a caller's `--redoc=conf` makes
+   `"$1/redocly.yaml"` the old flag `--redoc=conf/redocly.yaml`, and any option may be written
+   `--name=value`. A variable word (`"$want"`) is read by every value that reaches it
+   (`ParameterCopies.mayGiveUnseenFlag`): a literal value is a flag only where it starts with
+   `-`, an open value by this rule, and a value from outside the file may be anything. The
+   argv rule asks the same predicate for an open free word (`argv-roles.ts`), so a word ruled
+   out here keeps the rename there too.
+3. **The command is known to run the generator** (`GeneratorRun.isKnown` in
+   `script-findings.ts`): a literal generator, a variable whose every definition runs it, or a
+   variable one of whose values in the file names it (`GEN="npx openapi-typescript"` in one
+   branch): the tool renames that value, so a caller's old flag may meet the new name. A
+   variable whose values come from the run alone (`"$PROTOC"` from the environment, `$(which
+   x)`, `$(MAKE)`) is renamed nowhere, so its unseen words need no step.
+
+The pass asks each slot with its place (`AskedSlot`): a state is (body, slot, place). At a
+place that is not a flag place, an open edge, the entry of the body and the open words of a
+call add nothing; a literal old flag a caller writes there still counts, wherever it stands
+(`f -it a.yaml` renames `-it`, since bash gives the generator `-it` there whatever the place
+would be). A written word whose literal parts rule a flag out is no value of the site, and a
+generator word whose literal parts rule a flag out asks no slot at all. A package script asks
+the same place: its appended words reach a flag place only where appending an unseen word to it
+gives one step more (`PackageScripts.openReceivers`); `npm run gen -- "$1"` into a script that
+takes the spec there gives no step.
+
+A document (Markdown, reStructuredText, AsciiDoc) is read through its code only
+(`application/document-code.ts`): a code span, a line of a fenced block, the command of a `$`
+prompt, each read whole. Prose around a code span is no caller, and a span that names a script
+without running it (`` `gen.sh` ``) is no call.
+
+`entry` is one exhaustive match over `Body["kind"]`, in one module: a script file and a
+composite action may be run by anyone (`no-visible-caller`); a manifest script is closed
+unless it is a `bin` or its manifest is unread (today's `manifestEdge`); a shell function is
+closed when every file that names its file is a read sourcer (today's `isKnown` of the sourced
+graph); a just recipe and a make target are closed except for names set outside (MAKEFLAGS,
+`-e`, an unread just module); an image entrypoint is open to runs outside the project.
+
+### Front-ends emit only nodes and edges
+
+| Front-end | Reads with | Emits |
+|---|---|---|
+| shell | lexer, parser, InvocationFinder, `variable-calls.ts`, `positional-sets.ts` | script and function bodies; calls by path, by function name, `sh -c`, aliases; xargs/`find +` as `open-words` |
+| manifest | `ScriptCallIndex`, `manager-invocations.ts` | script bodies; manager calls with npm `--` / pnpm forwards |
+| make | make parser, `make-calls.ts`, `make-call-targets.ts` | target bodies; make calls, command-line names as named slots |
+| just | `just-passing-recipes.ts`, lexer holes | recipe bodies; `just` calls, `{{x}}` and exported variables as slots |
+| YAML (CI, Compose, **composite actions**, **reusable workflows**) | `yaml-callers-reach.ts`, `ciCallers.commandStrings` | `command-text` roots; `uses: ./dir` and job-level `uses: ./.github/workflows/x.yml` calls with `with:` slots |
+| Taskfile | the Taskfile reading of `yaml-file-reach.ts` | task bodies; `task x -- …` calls, `{{.CLI_ARGS}}` as `from 1` |
+| image | `container-run-calls.ts`, `image-entrypoint-kinds.ts` | entrypoint bodies; `docker run` calls |
+| unmodelled text (Jenkinsfile, Tiltfile, Bazel, other) | the lexer, on each line that names a body and on each quoted part of it | `command-text` roots; a naming line it cannot read as a run is an `unread-site` call |
+
+The front-ends reuse the existing readers: no new scanner, no mask, and the word split of
+`callerSitesIn` and of `call-flag-accounting.ts` is deleted.
+
+**Unmodelled text fails closed.** A file that names a body (its path segment, the way
+`callerSitesIn` finds the files today) and that no front-end models is read line by line: a
+line where the lexer finds a run of the body gives a call with its words; a line that names the
+body and is not such a run (a Bazel `srcs = ["gen.sh"]`, a quote the line does not close, a
+name inside a word) gives an `unread-site` call at that line. It is never silent. This is what
+`callerSitesIn` does today with its own word split (`isListElementAt`, `isCut`), now with the
+lexer; the count of steps it adds or removes on the real repositories is part of the stage 1
+gate (it replaces `callerSitesIn` there).
+
+**A line is read whole.** Stages 2 to 4 follow the same rule for every text they read as
+lines. The reader reads the line as it is and the text inside each of its quoted parts, and
+joins the runs all of them give, once each by place; no part decides the line alone, and a
+comment is no run (`os.system('bash gen.sh -it')  # runs gen.sh` is read at its quote). A quoted
+part that the text continues after its closing quote (`'bash gen.sh ' + flags`,
+`'… %s' % flags`, `'…{}'.format(flags)`, `sh 'bash gen.sh ' + flags` in a Jenkinsfile), a part
+with a prefix glued to its opening quote (`f'…'`), and a part the line does not close are open:
+their runs are `unread-site` calls, as the words after the quote reach the run unread. A part
+is closed only where the line ends after its quote or goes on with `,`, `:`, `;`, `)`, `]` or
+`}`. A run in such a text is any word that names the body, with the words after it: the line
+need not be a shell command (`- run: bash gen.sh -it`).
+
+### Values that reach a body without a forward piece
+
+Some words reach a body through its environment, not through the call's arguments. Each kind
+has one owner:
+
+| Path | Owner | Why |
+|---|---|---|
+| a slot the body's own text reads: `{{f}}`, an exported just `f` read as `$f` in the recipe's own line, `$(F)` in the recipe, `inputs.x` | the graph (named slot) | the call that sets it is a call of this body |
+| a make command-line name through a sub-make (`$(MAKE) -C sub gen`) | the graph: the sub-make call forwards every named slot of its target (make passes them in MAKEFLAGS) | make semantics of one format, a call between two make bodies (stage 4) |
+| MAKEFLAGS, `make -e`, `$ARGS` after make | the make front-end: an open part of the call (`open-words`), as `make-command-line-overrides.ts` reads it today | the names are not known |
+| an exported just variable, a CI `env:`, an `export` in a script, read by a grandchild script (`bash gen.sh` reads `$f`) | `value-readers.ts` and the word knowledge of the reading script: a variable the script does not set is open, so the name is kept with a step at the reader | the reader is another body; the graph would need environment flow, which is the value question |
+| a variable of the body that holds a parameter of the body: `s=$1`, `local o="${2:-}"`, `args=("$@")`, `for x in "$@"`, `printf -v f %s "$1"` | the graph, through `readWord` ("One reading of words"): a copy of one exact parameter is a forward of the slot at its assignment; any other is open | the value is the body's own parameter, which only its callers give |
+| the words of an alias use, which bash appends to the alias's value | the graph: the value's last command gets a forward `from 1`, and the uses are its calls | the use is the call |
+| a file sourced with no words (`. ./lib.sh` in `f`), or piped into a shell (`cat gen.sh \| bash -s -- -it`) | the graph: the sourced file reads the parameters of the body that sources it, after its shifts; the piped file is a call by the shell's command | bash runs the file with those parameters |
+
+No case is decided twice: the graph never reads a variable of a body that its own call does
+not set, unless the body sets it from its own parameters; the value side never reads a slot. No
+case is decided by nobody: an unset variable is open in the word knowledge, whatever sets it
+outside, and a variable set from a parameter is a slot or open, never literal.
+
+### The exit check
+
+`call-flag-accounting.ts` shrinks to the exit check of ADR-048 "Accounting". When it finds a
+call of a renamed body that passes an old flag and has no step, the user gets the
+`caller-arguments` step at that call, as today, and the `--log` records it as a tool bug (a
+call the graph missed). The step is never replaced by the bug report. Every part a front-end does not
+read is an `OpenEdge` on the call (round 27): an unread manifest, a cut quote, an expansion
+after make, a module just loads, a word the lexer marks open.
+
+### The one pass
+
+```ts
+function callerReaches(graph: CallGraph): CallerReaches;   // once per project
+
+interface CallerReaches {
+  /** The summary of the words that reach a slot of a body. */
+  readonly summaryOf: (body: BodyId, slot: Slot) => ReachSummary;
+  /** The sites, each once, with the flags its written words hold. */
+  readonly sites: readonly Site[];
+}
+
+interface ReachSummary {                       // a constant size, joined by union
+  readonly flags: ReadonlySet<OldFlag>;        // of the five flag renames at most
+  readonly refusal: Site | undefined;          // the first site, in path order, with one
+  readonly open: LocatedEdge | undefined;      // the first open, in path order
+  readonly isCyclic: boolean;
+  readonly isSplit: boolean;
+  readonly isAllEditable: boolean;
+  readonly isExact: boolean;                   // no widened or uncertain position reached
+}
+```
+
+The pass runs once for the whole project, not once per generator: G generators at the end of
+one chain of N bodies cost N + G, not G·N (the square that round 21 removed from
+`sourced-caller-graph.ts`).
+
+1. **States and their edges.** A state is a pair (body, slot). The pieces of every call are
+   indexed once by (callee, slot) they fill: the positional pieces by position, the named ones
+   by name. A state reads only the pieces of its own key, so a Makefile with N names and N
+   calls is read in N + N, not N·N. An open part of a call is kept once per call: it joins the
+   summary of every state of its callee (one join per state, through a callee-level summary),
+   and its step is made once.
+2. **Components.** Tarjan's algorithm, with an explicit stack, condenses the state graph into
+   strongly connected components; a component with more than one state or a self-edge is
+   cyclic.
+3. **Summaries.** The components are visited once in topological order, callers first. A
+   component's summary is the join of its own written pieces, the open parts of the calls into
+   it, its bodies' `entry` edges, and the summaries of the components it forwards from.
+4. **Sites and steps.** A site is a call that writes pieces into a reached state. Each is made
+   once with its flags, and its step is made once, owned by the first generator in path order
+   that reaches it; another generator that the site reaches names it through `refusal`.
+
+A followed forward is never a site and never an open: that removes the wrong steps of case 6.
+The pass is built lazily, on the first question a reader asks, and only when some generator
+reads a slot.
+
+### The one decision
+
+```ts
+type CallerDecision =
+  | { kind: "rename"; steps: readonly ManualStep[] }          // no old flag known
+  | { kind: "rename-at-sites"; findings: readonly Finding[] } // flags renamed with the name
+  | { kind: "keep"; refusal: CallerFlags; steps: readonly ManualStep[] };
+
+function decideCallers(summary: ReachSummary, generator: GeneratorUse): CallerDecision;
+```
+
+The decision reads only the summary, so it costs the same for every generator. The flags it
+renames at sites are the edits of the sites themselves, each made once: a site and the states
+it fills are linked ends in `decideGroups`, so a site that two generators reach is renamed only
+when both decide `rename-at-sites`.
+
+- An old flag that a site passes, at a site that is not editable, through a cycle, or through
+  a split forward the tool cannot split, keeps the generator's name: `keep`, a step at each such
+  site with `keptAt`, as `callerRefusal` and `withKeptAt` do today.
+- Old flags at editable sites only, all reached alone (`isOnlyReader`, whole words, no cycle)
+  and at exact positions (`isExact`): `rename-at-sites`, one atomic change with the name
+  (`proven-rename.ts` builds the proof). With `isExact` false, an old flag keeps the name.
+- No old flag seen: `rename`, with one `caller-arguments` step per open, naming its edge.
+
+The decision is a member of the body's group in `decideGroups`; the generator, its body and
+every site are one group, so a caller in another format refuses the whole chain (case gr). It
+replaces the `callerRefusal` calls of `just-run-callers.ts`, `image-run-callers.ts`,
+`caller-groups.ts` and `json-command-migration.ts`. The step texts stay those of
+`flag-step-messages.ts`.
+
+The graph is built before any decision, lazily and once, only when a generator reads a slot
+(as `scriptCallerSites` does today with `isReader`), so a project without forwards pays
+nothing.
+
+## Alternatives and costs
+
+| Option | Source change | Fixes the 11 cases | Cost later |
+|---|---|---|---|
+| Leave as is | 0 | no: 10 fail open, 1 wrong reason | each new format pair is a new join; rounds 24-29 each found some |
+| Smaller: patch the joins | about +200, deletes nothing | yes, one patch each | six traversals stay; `{{x}}` must be copied into the text scanner (a copied rule, forbidden); the net still runs after the decision |
+| One graph (this design) | about -1,000 net, five stages | yes, by construction | one traversal, one decision; a new format is one front-end |
+
+The smaller option patches: the action file as a command file (+5), the own file in
+`functionCallNodes` and an outer lookup in `calledRenames` (+25), `yieldingNodes` for script
+runs (+25), `{{x}}` in `callerSitesIn` and `ScriptCallIndex` (+40, copied rule), the net before
+the decision (+60), the export rule in `justfile-migration.ts` (+30). It is one or two days.
+It fixes today's list and keeps the cause: the next pair of formats breaks the same way.
+
+A full merge is worth it for the word question (shell, manifest, just, YAML, image, make).
+It is **not** worth it now for `sourced-function-callers.ts`: it answers a value question, and
+the graph would only give it its list of callers. That is an optional last stage, decided
+after stage 4 on its measured size.
+
+## Migration plan
+
+Each stage is one commit that adds its part and deletes what it replaces. The gate of each
+stage:
+
+- all tests: lint, the 8 shards, the mix check, `vitest.growth.config.ts`;
+- growth tests with linear work (< 6× from N to 4N) for chains and cycles of N bodies in each
+  new edge kind: scripts, functions in one file, recipes that pass `{{args}}`, npm scripts,
+  composite actions; N generators at the end of one shared chain of N forwards; a cycle of
+  offset forwards (`"${@:2}"`); and, from stage 4, a Makefile with N names and N calls;
+- the 696 real repos against main: 0 crashes, 0 lost renames, and every step added or removed
+  explained in the stage's note in ADR-048;
+- branch coverage of `src/application` ≥ 90%.
+
+| Stage | Adds | Deletes | Fixes | Lines (+/-) |
+|---|---|---|---|---|
+| 0 | the acceptance cases as tests (expected outcomes above; each open one an expected failure keyed to its stage); the growth cases | nothing in `src/` | none | 0 / 0 |
+| 1 | `call-graph/` model, the one pass, `decideCallers`, `entry` table; shell front-end with positions; unmodelled-text reading of the files that name a script | `script-run-callers.ts`, `callerSitesIn` of `script-run-flags.ts`, the walks of `script-function-callers.ts` and `shell-callers.ts` | 2, 4, 6, chain control, p3 | +600 / -950 |
+| 2 | manifest and just front-ends | `manifest-script-callers.ts`, `just-run-callers.ts`, `just-command-line-values.ts`, the forward part of `package-script-sites.ts`, the paste-only keep rule | 3, 3b, jr-via-script, jr-via-npm, jc-export-var | +250 / -320 |
+| 3 | YAML front-end with composite actions and reusable workflows; Taskfile front-end; unmodelled texts as callers of manifest scripts and make targets | `call-flag-accounting.ts` except the exit check (~40) | 1a, 1b, 1c, gr, p7 | +320 / -290 |
+| 4 | make and image front-ends, sub-make forwards | `make-command-line-callers.ts`, `passed-on-calls.ts`, the caller half of `make-command-line-overrides.ts`, `image-run-callers.ts` | p4 sub-make | +280 / -530 |
+| 5 (optional) | the caller list of a shell function from the graph | the caller half of `sourced-function-callers.ts`, `sourced-caller-graph.ts` | none | +60 / -200 |
+
+Expected size: the caller mechanisms go from about 2,860 lines to about 1,840 (about 1,430 new
+in `call-graph/` and the front-ends, about 410 kept rules: positional sets, split fields,
+aliases, make name semantics, the exit check). `src/` goes from 73,236 to about 72,200 lines,
+±300. On the real corpus, stage 1 is expected to remove the "callers the tool cannot see"
+steps at followed forwarding scripts and to add keeps where a same-file forward reaches a seen
+caller with an old flag; stage 3 to add keeps where a composite action or an unmodelled text
+passes an old flag.
+
+### Stage 1 as built
+
+- `src/domain/call-graph/`: slots and pieces (`caller-slots.ts`), bodies and calls
+  (`graph-calls.ts`), the graph and its memo (`caller-graph.ts`), the one pass
+  (`caller-pass.ts`), the summaries (`caller-summary.ts`), the shell front-end
+  (`shell-calls.ts`, `shell-call-pieces.ts`, `shell-graph-source.ts`) and the unmodelled-text
+  reading (`text-line-calls.ts`). The decision is
+  `shell-policy/graph-caller-steps.ts`; the project wiring is
+  `application/project-caller-graph.ts`.
+- An `sh -c` script word is its own body (`held`): its calls are the words after `$0`, and its
+  entry is open (`no-visible-caller`), or `open-words` when xargs, parallel or `find -exec +`
+  appends words. It replaces the `sh -c` walk of `shell-callers.ts`.
+- `rename-at-sites` needs every site in the generator's own file: a site in another file keeps
+  the name with steps, as before stage 2 gives the other front-ends one edit plan.
+- A forward in a body that nothing calls (a top-level `"$@"` of a file read as text) is a
+  `no-visible-caller` edge at that call.
+- In a file that is not a manifest, a quoted list element naming a script is `unread-site`. A
+  line that names a function and does not run it gives nothing: a function name is a common
+  word, and a non-shell file cannot call a shell function.
+- Words are read once (`word-reading.ts`, "One reading of words"): a word is literal, an exact
+  slot or open. Copies of parameters (`local s="$1"`, `args=("$@")`, `for x in "$@"`) are read
+  by `parameter-copies.ts` over the variable reach of `variable-events.ts`; the forms of a
+  parameter are named once in `shell-lexer/parameter-forms.ts`, and a test
+  (`one-parameter-reading.test.ts`) fails on any other regular expression that reads them.
+  The frame of a word (script, function, `sh -c` text) comes from `positional-sets.ts`, and
+  the body that owns a call from `shell-bodies.ts` (`owningFunction`), so a `$( )` in a
+  function reads that function's parameters. A make or just hole (`$@`, `$*`, `$<`,
+  `$(1).yaml`) is never a parameter of the shell body: make's automatic variables name the
+  target, and a make argument is read by the make template reading.
+- Aliases and sourced files are front-end edges (`appended-calls.ts`): bash appends the words
+  of an alias use and of `. lib.sh -it` to the body, so they are a forward `from 1` of the
+  value's last command or of the sourced file. The alias walk of `shell-callers.ts` is gone. A
+  script fed to a shell (`cat gen.sh | bash -s -- -it`, `fed-scripts.ts`) is a call of that
+  script.
+- The xargs and `find -exec +` input stays a step of `script-findings.ts` (`inputSteps`): those
+  words are appended to the generator command itself, not passed from one body to another, so
+  there is no edge to draw.
+- `caller-groups.ts` stays: it is main's grouping of steps by caller for the report, and only
+  its function link changed (8 lines). It decides nothing.
+- `caller-graph.ts` keeps no cache of its own: the one pass reads each (body, slot) state once,
+  and `listed` keeps each site once. The first version had both; the cache was the same set.
+- A text line is read whole (`text-line-calls.ts`): its own runs and the runs of each of its
+  quoted parts are joined, and a part continued after its closing quote, a comment, or a part
+  that is not closed is `unread-site`. Stages 2 to 4 read their texts by the same rule.
+- A quoted part is a host-language string literal (`host-string-literals.ts`, one decoder):
+  `\"`, `\'` and `\\` are decoded to their characters, a tripled quote reads to the same three,
+  and any other escape or a `#{` interpolation makes the part open (`unread-site`), never read
+  raw. So `execSync("bash gen.sh \"-it\"")` gives `gen.sh` the word `-it`. Each decoded
+  character keeps its offset in the line, so a location points at the line's own text.
+- A comment line (`#` in shell scripts, Python, Ruby, Perl and YAML; `#!` is no comment) is no
+  caller, in the graph and in the exit check alike.
+- An `sh -c` script held in a project file whose words are all visible is a seen call: its edge
+  is the appended words' edge, not `no-visible-caller`.
+- Lines: `src/` +2,273 / -1,259 against main (planned +600 / -950). The new part is larger
+  than planned: the front-end keeps per-call positions, the held bodies, the unmodelled-text
+  reader, and the one word reading with copies and frames (about 400 lines, from the third
+  review).
+- The flag places of the fourth review ("Flag places") add `flag-places.ts` and
+  `variable-uses.ts` (170 lines) and change 17 files by +419 / -187.
+- Gate: on the 696 real repositories, 0 crashes, 0 lost and 0 gained renames against main.
+  8 `caller-arguments` steps of main go (a parameter that is the spec, or a program known only
+  at run time) and 1 is added (ADR-048, fourth review, lists each with its line). Against
+  rc.16 the counts are main's with those changes. A random check runs 1,290 generated projects
+  in bash 5 before and after `migrate --write`: main has 7 runs where the generator gets a
+  mixed name and flag with no step at that place, this stage none.
+
+## Open questions, decided
+
+1. *Is a followed forwarding site an open edge?* No. Only a body with no caller and an open
+   `entry`, or a call with a part not read, is open. (Case 6.)
+2. *Callers in the generator's own file and in other files?* One node per (file, function,
+   definition); its calls come from its file and from every file that sources it. (Cases 2, 4.)
+3. *Cycles?* A cycle never renames flags at sites: a site with an old flag keeps the name. A
+   cycle with no old flag renames as any closed set. (Case 4.)
+4. *Texts no reader models?* A front-end that lexes each line and each quoted part of it emits
+   roots before the decision, so it can keep a name. A line that names a body and is not read
+   as a run of it is an `unread-site` call, never nothing. (Case gr; review point 5.)
+5. *just variables?* `{{x}}` holes, `*args` and exported variables read as `$x` are slots of
+   the recipe; `just x=… r`, `--set x …` and recipe arguments fill them. (Cases 3, jr, jc.)
+6. *Composite actions?* Their `run` texts are `command-text` roots; `${{ inputs.x }}` is a
+   named slot filled by the `with:` of each `uses: ./dir`; an action may be used from other
+   repositories, so its `entry` is open. (Case 1.)
+7. *Value readers and sourced values?* Not in the graph; `value-readers.ts` keeps its own walk
+   ("Values that reach a body without a forward piece" gives the owner of each path). Stage 5
+   may reuse the caller list only.
+8. *Step texts?* The step kinds and texts stay (`caller-arguments` with its edge). Only wrong
+   reasons go away, and steps move to the line that writes the flag.
+9. *Tasks and reusable workflows?* Both are bodies (review point 7). A task's `entry` is open,
+   as a user runs `task gen -- -it` by hand and main keeps the name at `{{.CLI_ARGS}}` today. A
+   reusable workflow's `entry` is open too, as other repositories may call it. A seen caller
+   then moves the step to the line that writes the flag. Stage 3.
+
+## Review of the first version
+
+The review accepted the one graph and rejected the smaller patch option. Its seven points, as
+checked against the code:
+
+1. *G generators on one chain cost G·N.* Right, and true of main as well: `runSitesOf` is
+   memoized per script, not per chain, and `functionSitesOf` is not memoized. Answered by the
+   one pass over strongly connected components with constant-size summaries.
+2. *Work per slot.* Right. Answered by indexing pieces by (callee, slot) and folding the open
+   parts of a call once per callee.
+3. *Positions.* Right that one `words` slot is too coarse; wrong that main is more precise
+   today. Main has no positions: `positional-sets.ts` reads `set --` and `shift` only to say
+   whether the callers' words still reach, and every `$k` is read as all words (the p3 cases).
+   Answered by positional slots with two widening rules. The first version of this answer said
+   that no precision of main is lost; that held only after the third review of stage 1 added
+   the rule that a `from 1` slot is filled by every piece wherever it stands ("Positions"
+   above). Before it, `f $EXTRA "${@:2}"` and `f "$@" -it` were uncertain and kept a name that
+   main renames.
+4. *Values that pass through.* Right; each path now has one owner (the table above). The
+   sub-make case is a silent miss on main and rc.16 and goes to stage 4.
+5. *Unmodelled text.* Right: a naming line that is not read is an `unread-site` call. As the
+   shell front-end of stage 1 replaces `callerSitesIn`, which reads every naming file today, the
+   rule is built and measured in stage 1, not stage 3.
+6. *The exit check.* Right; the user keeps the step.
+7. *Tasks and reusable workflows.* Added as bodies, stage 3. Main fails closed on both (a kept
+   name with a step at the generator); rc.16 is silent.

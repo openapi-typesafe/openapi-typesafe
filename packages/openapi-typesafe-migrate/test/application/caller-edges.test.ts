@@ -84,21 +84,25 @@ describe("migrateProject and the callers of a body", () => {
     expect(steps).toEqual([{ location: "Makefile:2", edge: undefined }]);
   });
 
-  // The reading of a site stops at a quote; words after it are not read (r17 uq-at-script).
+  // The lexer reads the quoted word, which the unquoted `$@` splits: -it reaches the generator,
+  // so the step names the flag where it is written (r17 uq-at-script, call graph stage 1).
   it.each([
     ["package.json", manifest({ a: "sh gen.sh '-it --alphabetize'" }), "package.json:1"],
     ["Makefile", "gen:\n\tsh gen.sh '-it --alphabetize'\n", "Makefile:2"],
-  ])("migrateProject gives a step at a %s site whose words are quoted", async (path, text, at) => {
-    const files = {
-      "package.json": manifest(),
-      "gen.sh": `npx ${OLD_NAME} a.yaml $@\n`,
-      [path]: text,
-    };
+  ])(
+    "migrateProject gives a step at a %s site whose quoted words split",
+    async (path, text, at) => {
+      const files = {
+        "package.json": manifest(),
+        "gen.sh": `npx ${OLD_NAME} a.yaml $@\n`,
+        [path]: text,
+      };
 
-    const { steps } = await outcomeOf(files, "gen.sh");
+      const { steps } = await outcomeOf(files, "gen.sh");
 
-    expect(steps).toEqual([{ location: at, edge: "unread-site" }]);
-  });
+      expect(steps).toEqual([{ location: at, edge: undefined }]);
+    },
+  );
 
   // The package's users run a `bin` with any words, as `npx gen -it` does (caller c-bin-npx).
   it("migrateProject gives a step at a manifest whose bin is the script", async () => {

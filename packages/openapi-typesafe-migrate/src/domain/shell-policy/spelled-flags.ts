@@ -1,4 +1,5 @@
 import { FLAG_RENAMES } from "../package-names.js";
+import { type ParameterForm, parameterFormOf } from "../shell-lexer/parameter-forms.js";
 import { braceOldFlags } from "./brace-flags.js";
 import { gluedFlags } from "./glued-flags.js";
 import { gluedPieces } from "./glued-pieces.js";
@@ -59,20 +60,43 @@ function braceFlags(knowledge: WordKnowledge): string[] | undefined {
 }
 
 /**
- * A positional parameter with a default (`"${1:--it}"`, `${@-x}`): with no word from the caller
- * the shell gives the generator the default (ADR-048, twenty-first review). The default stops at
- * a `$`, so the match stays linear (`${1-${1-…`); the text before it is read.
+ * A positional parameter with an operator's word (`"${1:--it}"`, `${@-x}`, `${1:+-it}`): the
+ * shell may give the generator that word in place of the caller's (ADR-048, twenty-first
+ * review). The one reading of parameter forms (parameter-forms.ts) gives the word; a word that
+ * holds more expansions (`${1-${2:--it}}`) is read again.
  */
-const POSITIONAL_DEFAULT_RE = /\$\{(?:[1-9]\d*|[@*]):?[-=]([^}$]*)/g;
 const BLANKS_RE = /\s+/;
 const VALUE_SEPARATOR = "=";
+/** No more levels of expansions inside an operator's word than a person writes. */
+const MAX_NESTED_WORDS = 8;
 
-/** The old flags the defaults of a word's positional parameters hold. */
-function defaultFlags(raw: string): string[] {
-  return [...raw.matchAll(POSITIONAL_DEFAULT_RE)]
-    .flatMap((match) => (match[1] ?? "").split(BLANKS_RE))
+/** The word a parameter form may give in place of the caller's words, if it has one. */
+function operatorWordOf(form: ParameterForm): string | undefined {
+  switch (form.kind) {
+    case "positional-default":
+      return form.fallback;
+    case "open-positional":
+      return form.word;
+    case "positional":
+    case "named":
+    case "other":
+      return undefined;
+  }
+}
+
+/** The old flags the operator words of a word's positional parameters hold. */
+function defaultFlags(raw: string, depth = 0): string[] {
+  const words = gluedPieces(raw).flatMap((piece) => {
+    const word =
+      piece.kind === "expansion" ? operatorWordOf(parameterFormOf(piece.raw)) : undefined;
+    return word === undefined ? [] : [word];
+  });
+  const own = words
+    .flatMap((word) => word.split(BLANKS_RE))
     .map((word) => word.split(VALUE_SEPARATOR, 1)[0] as string)
     .filter((flag) => FLAG_RENAMES.has(flag));
+  const nested = depth < MAX_NESTED_WORDS ? words.flatMap((w) => defaultFlags(w, depth + 1)) : [];
+  return [...own, ...nested];
 }
 
 /** The old flags a word may give, and whether its brace lists may make any flag. */

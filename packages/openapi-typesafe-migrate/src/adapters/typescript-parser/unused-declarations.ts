@@ -1,4 +1,5 @@
 import ts from "@typescript/typescript6";
+import { appendAll } from "../../domain/list-append.js";
 import type { TextEdit } from "../../domain/text-edits.js";
 import { type FactoryNames, typeTextOf } from "./factory-type-text.js";
 import { type Binding, hasExportModifier } from "./file-bindings.js";
@@ -131,7 +132,7 @@ function importEdits(
   if (named !== undefined && named.elements.length > 0 && named.elements.every(isRemoved)) {
     edits.push({ start: defaultEnd, end: named.getEnd(), text: "" });
   } else if (named !== undefined) {
-    edits.push(...listRemovals(named.elements, isRemoved));
+    appendAll(edits, listRemovals(named.elements, isRemoved));
   }
   return edits;
 }

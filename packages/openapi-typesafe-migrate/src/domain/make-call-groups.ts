@@ -1,5 +1,6 @@
 import type { Finding, Locate } from "./argument-findings.js";
 import { keptInSpans } from "./linked-renames.js";
+import { appendAll } from "./list-append.js";
 import type { MakeTextIndex } from "./make-text-index.js";
 import type { Span } from "./source/span.js";
 
@@ -37,7 +38,7 @@ export function makeCallGroups(findings: readonly Finding[], file: CallRead): Fi
     const keptAt = locate(spans[0]?.start ?? 0);
     decided = keptInSpans(decided, { text, spans: [...spans] }, { location, flags: [...flags] });
     const manualStep = { kind: "caller-arguments", location, flags: [...flags], keptAt } as const;
-    decided.push(...(file.isHere(start) ? [{ offset: start, manualStep }] : []));
+    appendAll(decided, file.isHere(start) ? [{ offset: start, manualStep }] : []);
   }
   return decided;
 }

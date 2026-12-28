@@ -6,6 +6,7 @@ import {
   SCOPE_KINDS,
 } from "../shell-invocations/command-scopes.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
+import { type DeferredWrites, deferredWrites, isDeferredAt } from "./deferred-writes.js";
 import { type EndLayer, layerOf } from "./end-layers.js";
 import {
   functionDefinitions,
@@ -13,9 +14,9 @@ import {
   type ResolvedEvent,
   resolvedEvents,
 } from "./function-effects.js";
-import { referenceNames } from "./open-names.js";
 import {
   CallsReach,
+  callOffsets,
   type FunctionScope,
   inFunction,
   joined,
@@ -38,9 +39,10 @@ import {
 import { type SetClassOf, ShellGroups } from "./reach-witnesses.js";
 import {
   type CallEvent,
+  changesOuterShell,
   commandEvents,
-  loopEvent,
-  referenceSetEnds,
+  eventContext,
+  loopEvents,
   type SourcedEffect,
   type SourceReading,
 } from "./variable-events.js";
@@ -78,26 +80,31 @@ type ReachRead = Pick<FoundInvocations, "invocations" | "loopVariables" | "holeS
 const OUTSIDE: readonly number[] = [OUTSIDE_VALUE];
 const NOT_CALLED = (): boolean => false;
 const SCRIPT_START = 0;
+const NO_SOURCES: ReadonlyMap<CommandScope, readonly number[]> = new Map();
+
+/** The events of a script, its calls, and the writes that may run at any time after a place. */
+interface ScriptEvents {
+  readonly events: ResolvedEvent[];
+  readonly calls: CallEvent[];
+  readonly deferred: readonly DeferredWrites[];
+}
 
 /** The events of all commands in the order of the text, with the calls resolved. */
 function scriptEvents(
   { invocations, loopVariables }: ReachRead,
   sourced: SourceReading | undefined,
-): { events: ResolvedEvent[]; calls: CallEvent[] } {
+): ScriptEvents {
   const definitions = functionDefinitions(invocations.map(({ scope }) => scope));
-  const functions = new Set(definitions.keys());
-  const eventsAt = sourced?.eventsAt;
-  const references = referenceNames(invocations);
+  const context = eventContext(invocations, sourced);
   // The earlier texts' events come first: they sort before any command at the same offset.
   const raw = [
     ...(sourced?.startEvents ?? []),
-    ...invocations.flatMap((invocation) =>
-      referenceSetEnds(commandEvents(invocation, functions, eventsAt), references),
-    ),
-    ...loopVariables.map(loopEvent),
+    ...invocations.flatMap((invocation) => commandEvents(invocation, context)),
+    ...loopVariables.flatMap((loop) => loopEvents(loop, context.writes.attributes)),
   ].sort((left, right) => left.at - right.at);
   const calls = raw.flatMap((event) => (event.kind === "call" ? [event] : []));
-  return { events: resolvedEvents(raw, definitions), calls };
+  const deferred = deferredWrites(invocations, context.replacements);
+  return { events: resolvedEvents(raw, definitions), calls, deferred };
 }
 
 /**
@@ -153,7 +160,7 @@ class VariableReach {
     scopeAt: (offset: number) => CommandScope | undefined,
     calls: ReachCalls,
   ) {
-    this.owners = indexed(events, this.ownerOf);
+    this.owners = indexed(events, this.ownerOf, (scope) => this.shellOf(scope) ?? scope);
     this.scopeAt = scopeAt;
     this.callsReach = new CallsReach({
       calls: callOffsets(calls.own),
@@ -185,7 +192,7 @@ class VariableReach {
     }
     return {
       events: index === undefined ? NO_EVENTS : eventsOfName(index, name),
-      sources: index?.sources ?? NO_OFFSETS,
+      sources: index?.sources ?? NO_SOURCES,
       shells: around,
       groups: this.groupsOf,
     };
@@ -232,16 +239,11 @@ class VariableReach {
   }
 }
 
-/** The offsets of the calls of each function of the text. */
-function callOffsets(calls: readonly CallEvent[]): Map<string, number[]> {
-  const offsets = new Map<string, number[]>();
-  for (const { callee, at } of calls) {
-    const named = offsets.get(callee) ?? [];
-    named.push(at);
-    offsets.set(callee, named);
-  }
-  return offsets;
-}
+/** A reach where the writes that run at any time (deferred-writes.ts) leave a name unknown. */
+const deferredReach =
+  (reach: VariableReach, deferred: readonly DeferredWrites[]): ReachingSets =>
+  (name, offset) =>
+    isDeferredAt(deferred, name, offset) ? undefined : reach.reach(name, offset);
 
 /**
  * Where the variables of a script's commands are known, read once, in the order of the text:
@@ -252,10 +254,10 @@ export function variableReach(
   sourced?: SourceReading,
   classOf?: SetClassOf,
 ): ReachingSets {
-  const { events, calls } = scriptEvents(read, sourced);
+  const { events, calls, deferred } = scriptEvents(read, sourced);
   const scopes = wordScopes(read.invocations, read.holeScopes);
   const reach = new VariableReach(events, scopes, { own: calls, sourced, classOf });
-  return (name, offset) => reach.reach(name, offset);
+  return deferredReach(reach, deferred);
 }
 
 /** Past every offset of a text: where a script's own shell ends. */
@@ -302,9 +304,11 @@ export function endReach(
   sourced: SourceReading,
   isAtEnd = true,
 ): EndReach | undefined {
-  const { events, calls } = scriptEvents(read, sourced);
+  const { events, calls, deferred } = scriptEvents(read, sourced);
   const [first] = read.invocations;
-  if (first === undefined || events.some((event) => event.kind === "source")) {
+  const isAnyDeferred = deferred.some((one) => one.names === undefined);
+  const isSourced = events.some((one) => one.kind === "source" && changesOuterShell(one.scope));
+  if (first === undefined || isAnyDeferred || isSourced) {
     return first === undefined ? NOTHING_SET : undefined;
   }
   let root = first.scope;
@@ -316,6 +320,7 @@ export function endReach(
   const reach = new VariableReach(events, scopeAt, { own: calls, sourced });
   const found = layerOf(events, root);
   const layer = isAtEnd || found === undefined ? found : { ...found, isConditional: true };
-  const names = namesOf(events, layer);
-  return { names, reach: (name, offset) => reach.reach(name, offset), layer };
+  const deferredNames = deferred.flatMap((one) => [...(one.names ?? [])]);
+  const names = new Set([...namesOf(events, layer), ...deferredNames]);
+  return { names, reach: deferredReach(reach, deferred), layer };
 }

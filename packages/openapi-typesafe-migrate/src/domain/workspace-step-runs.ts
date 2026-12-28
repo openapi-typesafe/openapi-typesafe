@@ -1,4 +1,5 @@
 import type { FolderPackage, StepFiles, TurboTasks, WorkspaceRun } from "./ci-step-files.js";
+import { appendAll } from "./list-append.js";
 import type { ScriptCall } from "./package-script-calls.js";
 import type { SourcedRead } from "./shell-policy/sourced-scripts.js";
 
@@ -84,7 +85,10 @@ function taskRuns(
     }
     for (const { folder, name, scripts } of packages) {
       if (selected === undefined || (name !== undefined && selected.includes(name))) {
-        runs.push(...namedTexts(scripts, task).map((text) => ({ text, folder })));
+        appendAll(
+          runs,
+          namedTexts(scripts, task).map((text) => ({ text, folder })),
+        );
       }
     }
   }

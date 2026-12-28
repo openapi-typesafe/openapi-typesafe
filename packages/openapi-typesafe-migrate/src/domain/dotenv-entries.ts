@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 /**
  * The entries of a dotenv file (`.env`, `.env.local`) as Node's `util.parseEnv` reads them
  * (`node_dotenv.cc` `ParseContent`), which the `dotenv` package, Docker and Compose follow for
@@ -221,7 +222,7 @@ export function dotenvEntries(written: string): DotenvEntry[] {
   let index = skipIn(text, 0, BLANKS);
   while (index < text.length) {
     const colon = colonEntry(reading, index);
-    entries.push(...(colon === undefined ? [] : [colon]));
+    appendAll(entries, colon === undefined ? [] : [colon]);
     const equals = reading.find(EQUALS, index);
     const newline = text.indexOf(NEWLINE, index);
     const isEntry =

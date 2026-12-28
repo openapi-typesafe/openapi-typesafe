@@ -1,7 +1,9 @@
+import { closedSet } from "../closed-set.js";
 import { withKeptAt } from "../linked-renames.js";
 import type { Change, ManualStep } from "../migration-findings.js";
 import { FLAG_RENAMES } from "../package-names.js";
-import type { PackageScripts } from "../package-scripts.js";
+import { type PackageScripts, passedTo } from "../package-scripts.js";
+import { parameterFormOf } from "../shell-lexer/parameter-forms.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { applyTextEdits, type TextEdit } from "../text-edits.js";
 import type { CallerFlags } from "../variable-flag-steps.js";
@@ -42,6 +44,23 @@ function reachesGenerator(call: TextScriptCall, scopes: ScriptScopes): boolean {
 }
 
 /**
+ * What a call gives the generator: all it passes where a script it may run takes unseen words at
+ * a flag place, else only the old flags it writes (package-scripts.ts `passedTo`). A moved call
+ * or one of an expanded name may run a script of the workspace too.
+ */
+function givenFlags(call: TextScriptCall, scopes: ScriptScopes) {
+  const passed = passedFlags(passedWords(call));
+  const { own, workspace } = scopes;
+  if (call.isAnyScript) {
+    return own.openReceivers.size > 0 || workspace.openReceivers.size > 0
+      ? passed
+      : closedSet(passed.items);
+  }
+  const given = passedTo(own, call.name, passed);
+  return call.isMoved && given.kind === "closed" ? passedTo(workspace, call.name, passed) : given;
+}
+
+/**
  * The steps of a package.json script that passes words on to a script that runs the generator
  * (`npm run gen -- -it`, `pnpm -r gen -it`): the runner appends them to the generator's words,
  * which the tool does not rename (caller-arguments.ts). Literal words with no old flag give none.
@@ -57,7 +76,7 @@ export function scriptCallSteps(
     .filter((call) => reachesGenerator(call, scopes))
     .flatMap((call) => {
       const at = keptAt(call.name);
-      return callerArgumentsSteps(0, passedFlags(passedWords(call)), locate)
+      return callerArgumentsSteps(0, givenFlags(call, scopes), locate)
         .flatMap(({ manualStep }) => manualStep ?? [])
         .map((step) => (at === undefined ? step : withKeptAt(step, at)));
     });
@@ -90,16 +109,27 @@ export function scriptCallRefusals(
   });
 }
 
-/** `"$@"`, `$*`, `"${@}"`: every positional argument. */
-const ALL_ARGUMENTS_RE = /^"?\$(?:[@*]|\{[@*]\})"?$/;
-
 /**
  * The words a call passes on. A runner runs a script with no positional arguments, and appends
  * the words its caller passes to the script's text (ADR-048, twenty-first review), so `"$@"`
  * outside a function is empty: `if …; then npm run a -- "$@"; fi` passes nothing.
  */
 const passedWords = ({ passed, isInFunction }: TextScriptCall): readonly string[] =>
-  isInFunction ? passed : passed.filter((word) => !ALL_ARGUMENTS_RE.test(word));
+  isInFunction ? passed : passed.filter((word) => !isAllArguments(word));
+
+const DOUBLE_QUOTE = '"';
+
+/** Whether a word is every positional argument: `"$@"`, `$*`, `"${@}"`. */
+function isAllArguments(word: string): boolean {
+  const isQuoted = word.length > 1 && word.startsWith(DOUBLE_QUOTE) && word.endsWith(DOUBLE_QUOTE);
+  const form = parameterFormOf(isQuoted ? word.slice(1, -1) : word);
+  return (
+    form.kind === "positional" &&
+    form.isAll &&
+    form.slot.kind === "from" &&
+    form.slot.position === 1
+  );
+}
 
 /** A script's text with the old flags it passes on renamed, and the changes. */
 export interface ScriptCallRenames {

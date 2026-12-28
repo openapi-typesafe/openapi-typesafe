@@ -3070,6 +3070,299 @@ only the words up to the next name, so a line costs its length. *Known limit:* a
 command with no option at all (`if exist a.yaml openapi-typescript a.yaml`) gets no step. No
 exception by file or by name is made for it.
 
+#### Call graph, stage 1: shell callers through one graph
+
+Design: docs/architecture/migrate-call-graph.md. The shell callers of a generator (scripts run by
+path, functions in the file and in the files that source it, `sh -c` scripts) are now read as one
+graph of bodies and calls with word positions, walked once per project over strongly connected
+components. `script-run-callers.ts`, `script-function-callers.ts`, `callerSitesIn` and the walks
+of `shell-callers.ts` are deleted. The manifest, just, YAML and make callers keep their own code
+until stages 2 to 4.
+
+*Changes against main, each one checked with bash 5* (rounds/call-graph cases; the acceptance
+cases in test/support/call-graph-cases.ts):
+
+- A forward in the generator's file reaching a caller in another file with an old flag
+  (`g() { f "$@"; }` with `g -it` in main.sh, also through a cycle `g`/`h` and through
+  `"${@:2}"` with `g x -it`): main renamed the generator and left `-it` (a mixed run); now the
+  name is kept with a step at the line that writes `-it`. (Round 29 items 2 and 4, p3.)
+- A forward chain of scripts (`ci.sh` runs `b.sh -it`, `b.sh` and `a.sh` forward): main also
+  gave "callers the tool cannot see" steps at `a.sh` and `b.sh`, which have callers; now only the
+  step at `ci.sh:1` is given. (Round 29 item 6 and its control.)
+- Positions: `"$2"` with `f -it x.ts`, `shift` before `"$@"` with `f -it --enum`, and `"${@:2}"`
+  with `g -it --enum` do not give `-it` to the generator. Main kept the name with steps, or, in
+  the generator's own file, renamed the `-it` that never reaches it; now the name is renamed and
+  `-it` is left alone. (p3.)
+- A position past an unproven piece (an unquoted `$X`, `"${arr[@]}"`, a glob, a brace word, a
+  forward) or past the cap of slots per body (16, below) is not exact: its old flags keep the
+  name and are
+  never edited (`f $X -it` read as `$1` and as `$2`; a body past the cap whose `-it` goes to
+  another command).
+- An `sh -c` script word is a body of its own whose calls are the words after `$0`: a forward in
+  `xargs bash -c 'gen "$@"' _` gets the `open-words` step there, as on main, and never follows the
+  file's callers.
+- `rename-at-sites` needs every site in the generator's own file; a site in another file keeps
+  the name with steps, as main did.
+- Quoted text on a line no reader models is read by the lexer: `local('bash gen.sh -it')` is a
+  call with `-it`; a quoted part whose unquoted `$@` splits its words names the flag instead of an
+  `unread-site` step. A line that names a shell function and does not run it gives nothing.
+- A top-level forward (`"$@"` in a file with no caller) gives the `no-visible-caller` edge at
+  that call, instead of `open-words`.
+
+*Gate.* 696 real repositories against main 5e83e879: 0 differences (0 renames lost or gained, 0
+steps added or removed; 990 steps, 8 of them caller-arguments). The mix check: 4,971 runs, 4
+mixed rows, the two known leftovers that main also gives (`vr27-compose-env`, `ie-make-export`,
+each in two case files). The growth cases pass, the new "generators at the end of one shared
+chain of forwards" included, which main fails. Branch coverage: `src/application` 91.5%,
+`src/domain` 90.9%.
+
+*Third review of stage 1.* The rule is: a word of a generator command or of a call that is not
+proven literal is a slot or open; there is no third outcome. Words are read once
+(`call-graph/word-reading.ts`), with the forms of a parameter named once
+(`shell-lexer/parameter-forms.ts`); a test fails on any other regular expression that reads a
+positional parameter. Changes on top of the first stage 1 commit, each one checked with bash 5:
+
+- A copy of a parameter is read as the parameter: `local s="$1"; shift; gen "$s" "$@"`,
+  `o="${2:-}"`, `${1-d}`, `args="$@"`, `args=("$@")` with `"${args[@]}"`, `for x in "$@"` and
+  bare `for x`, through `local`, `declare`, `readonly` and `export`. Where more than one set
+  reaches the use, or a set cannot be ordered against it (a branch, a loop, another function,
+  `read`, `mapfile`, `printf -v`, `eval`), the word is open. Main read the copy as a literal and
+  renamed the generator with `-it` left (a mixed run).
+- `${N:…}` is a slice, not `$N`; a `shift` or `set` in a subshell or in an `sh -c` text moves
+  only that frame; a word in nested `sh -c` texts reads the innermost one; a `$( )` in a function
+  reads that function's parameters (main read the script's).
+- A `from 1` slot is filled by every piece wherever it stands (`f $EXTRA "${@:2}"`), and the cap
+  is by position: past position 16 (`MAX_POSITION`) a slot reads `from 1` and is not exact,
+  whatever the order of the questions. The cap bounds the work only (at most 64 states per body)
+  and no real script meets it; a cap of 4 cost renames (`gen "$1" … "$5"`, `"${10}"`).
+- A text line is read whole: its own runs and those of each quoted part are joined; a part
+  continued after its quote (`'bash gen.sh '"$X"`), a comment, or an unclosed part is an
+  `unread-site` step. A comment or the first quoted part no longer decides the line.
+- Aliases (`alias h='g x'`), sourced files with words (`. "$L" -it`) and fed scripts
+  (`cat gen.sh | bash -s -- -it`) are calls with a forward `from 1`. A source without words
+  passes the caller's words.
+- Make's `$@`, `$*` and `$<` and a glued make argument (`$(1).yaml`) are not parameters of the
+  shell body. A first build of this review read them as `"$@"` and gave 11 wrong steps in four
+  real repositories; a test now holds both forms.
+
+*Known limits.* A symlink made at run time (`ln -s gen.sh g; ./g -it`) is not followed. A glob
+that matches nothing under `nullglob` (`g nomatch* -it`) is read as one word. An npm script run
+by hand with `--` (`npm run gen -- -it`) is a stage 2 case. A position read both as `"$@"` and
+`$@` at one site gives one step, where main gave two. Dockerfile `RUN` continuations, Jenkins
+`'''` texts, YAML `|` blocks and multiline `tasks.json` arguments are acceptance cases of stages 3
+and 4 (expected failures now).
+
+*Gate of the third review.* 696 real repositories against main: 0 crashes, 0 renames lost or
+gained; 34 `caller-arguments` steps added in 12 repositories. The fourth review found that none
+of them was needed (below).
+
+*Fourth review of stage 1: flag places.* A word the tool does not see needs a step only where
+an old flag could get through it. One predicate says where (`call-graph/flag-places.ts`; design,
+"Flag places"), and parameters, their copies, the open words of seen callers, text lines and the
+argv rule's open free words all ask it. A step needs all three: the word reaches a place where
+the generator takes a flag (not the spec, not the value of `-o` or another option that takes
+one); its literal start may begin an old flag spelling; and the command is known to run the
+generator (a literal, or a variable one of whose values in the file names it; `"$PROTOC"` or
+`$(MAKE)` from the run is renamed nowhere). A literal old flag a seen caller writes keeps its
+treatment wherever it stands: `f -it a.yaml` still renames `-it`.
+
+- The review asked that a `/` or a file extension in the word rule a flag out. That rule is not
+  sound: with a caller's `--redoc=conf`, `"$1/redocly.yaml"` gives the generator
+  `--redoc=conf/redocly.yaml`, and any option may be written `--name=value`. Only a literal
+  start that begins no old flag rules a flag out (`"specs/$1.yaml"`); an acceptance case holds
+  the `--redoc=` shape.
+- A variable word is read by every value that reaches it; a value set outside the file may be
+  anything.
+- A package script's appended words reach a flag place only where appending an unseen word gives
+  one step more (`PackageScripts.openReceivers`): `npm run gen -- "$1"` into a script that takes
+  the spec there gives no step.
+- Markdown and other documents are read through their code only: code spans, fenced lines and
+  `$` prompts. Prose is no caller through a backtick.
+- The cap is 16 positions (`MAX_POSITION`, above). It bounds the work only, and the growth
+  cases stay linear.
+
+*Gate.* 696 real repositories against main: 0 crashes, 0 renames lost or gained. 8
+`caller-arguments` steps of main go: in five repositories the word is the spec (`"$1"` and
+`"$API_URL/openapi.json"` given to a script that reads it as the spec), and in three the program
+is known only at run time (`$$($(STACK) cmd $(1))`, `${PSQL:-docker run …}`,
+`${APP_COMPOSER:-composer}`, `$(COMPOSE_SERVICE) run`). 1 step is added:
+
+- Clawdi-AI/clawdi `scripts/check-deploy-generated-api.sh:79`, `if ! "$script_dir/generate-deploy-api.sh" "$raw_spec" "$expected_path"; then`.
+  `expected_path` is `"$tempdir/deploy.generated.ts"`, and `tempdir` is
+  `"$(mktemp -d "${TMPDIR:-/tmp}/…")"`, from the run. The word reaches the generator as the
+  value of `-o` (`generate-deploy-api.sh:23`). But `openapi-typescript.sh` passes it through
+  `args=("$@")` with `args[0]=…` written in a branch and then `"${args[@]}"`, and the tool
+  keeps no word places through an array with element writes. So its place is unknown, and its
+  first part is a run-time value, which may start with `--redoc=`. Main was silent here only
+  because it did not follow copies. Keeping places through such an array would make the step
+  go; it is a known limit, not noise of the predicate.
+
+Against rc.16 the counts are main's with these changes. The random check (eight sets of 120 to
+150 generated projects, bash 5, before and after `migrate --write`) counts steps that no
+possible old flag needs next to mixed runs: main 27, this commit 17. Two steps are new against
+main, and both are needed: a script that passes unquoted `$@` on to the generator, whose own
+callers are unseen, and a function that nothing in its file calls, in a file that may be
+sourced. Mixed runs with no step: main 6, this commit 0. Mixed runs with a step: main 86, this
+commit 59. In those the tool cannot tie an old flag to one edit: the case writes a new flag
+before migration already, or the old flag reaches the generator through words the shell
+computes (`${1+"$@"}`, `"${@: -1}"`, a function defined twice, an `sh -c` with its words). One
+word site then serves both old and other words, so no rename fits every run, and the name is
+kept with a step. The growth cases pass with linear work; the package-script walk now reads the
+passers once (it read them twice, and the growth case of many scripts grew 1.4 times).
+
+*Fifth review of stage 1: host strings, copies, growth.*
+
+- A quoted part of a text line was read as raw text, not as the value of its host-language
+  string. `execSync("bash gen.sh \"-it\"")`, `os.system(…)`, a Jenkinsfile `sh "…"`, a JSON
+  value and a single-quoted string with `\'` gave `gen.sh` no `-it`, so the rename was mixed
+  with no step. One decoder now reads each literal (`host-string-literals.ts`): `\"`, `\'` and
+  `\\` are decoded; any other escape (`\x2d`, `\u002d`, `\n`, `\$`) and a Ruby `#{…}` make the
+  part open, so it is `unread-site` and never read raw; a tripled quote (Python `'''`, Groovy
+  `"""`) reads to the same three. Stages 2 to 4 use the same decoder.
+- A comment line that holds a run was a caller. In shell scripts, Python, Ruby, Perl and YAML
+  a `#` line is now no caller, in the graph and in the exit check.
+- N lines of `v="$1"; shift` grew as N²: each copy counted the shifts before it again, each
+  command asked again whether the file sets `IFS`, and each word was matched against every
+  copied name. The shifts of a frame are now counted once with running totals and looked up
+  by binary search, the `IFS` answer is kept per file, and a word looks its parameters up by
+  name. The case is a growth case; N = 1000 to 4000 now takes 0.9 s to 2.4 s (10.6 s before).
+- `s="$1"; gen "$s"` with a seen caller `g x -it` gave the argv rule's step ("`$s` may hold
+  old flags") before the graph read the copy. The exact copy reading now answers first, so the
+  copy is decided as `"$1"` is, in a function and at the top level. A copy whose array gets an
+  element write (`args[1]=-it`) is open, not exact.
+- A word after a literal `--` is no flag place. An `sh -c` script with all its words written in
+  a project file is a seen call, not one from callers the tool cannot see.
+- The random check found a silent mixed run: `g() { shift 2; for x; do gen "$x"; done; }` with a
+  caller `g -it`. Given one word, bash fails `shift 2` and drops none, so the loop reads `-it`.
+  The graph counted `shift 2` as a sure drop of two words since stage 1 (`f() { shift 2; gen
+  "$1"; }; f -it` was renamed silently too); the argv rule hid it for the copy until the copy
+  reading answered first. The test gap: the sure-shift unit cases asserted `shift 2` drops 2,
+  and no case gave a caller fewer words than the count. Now only `shift` and `shift 1` are sure
+  (`positional-sets.ts`); a larger count leaves the place open. The unit case and an
+  acceptance case hold it.
+
+*Fifth review: known limits.*
+
+- yargs-parser does not take a following word that starts with `-` as the value of a string
+  option, so in `-o "$1"` a caller's `--immutable-types` is a flag, not the value of `-o`. A
+  step for every `-o "$1"` would be noise on almost every project, so the value place of an
+  option still rules an unseen word out. A literal old flag that a seen caller writes at a
+  value place still counts (acceptance case "a seen old flag at the value of an option").
+- Implicit string joining over two lines (`os.system("bash gen.sh "` then `"-it")`) is read
+  line by line, so the second part is no word of the run.
+- A YAML doubled quote (`'it''s'`) and a literal glued to another one are read as continued
+  parts, so they are `unread-site` and get a step; they are not decoded.
+- An array with element writes keeps no word places (the Clawdi step of the fourth review
+  stays).
+
+*Gate.* 696 real repositories against main: 0 crashes, 0 renames lost or gained, the same 8
+steps removed and 1 added as in the fourth review, and no difference to the fourth review's
+commit. The random check (the same eight sets): mixed runs with no step, main 6, this commit 0;
+mixed runs with a step, main 86, this commit 46; steps no possible old flag needs, main 27,
+this commit 9. The mixed-rename check of all 4,938 written cases gives the same 32 rows as
+main. Branch coverage of the package is 91.4%.
+
+*Sixth review of stage 1: one reading of writes.*
+
+- A copy or a literal counted as exact although a write the tool did not read changed it:
+  `read -r 'a[0]'`, `: "${a[1]:=-it}"`, `declare 'a[1]=-it'`, `local 'a[1]=-it'`,
+  `declare 'v=-it'`, `export "v=-it"`, `trap 'v=-it' DEBUG`, `alias go='v=-it'`, a function
+  run through a variable (`f=put; $f`), a builtin a function replaces (`local() { :; }`). The
+  code cause: each reader had its own partial list of writing commands (an element-write
+  pattern in `parameter-copies.ts`, set and source helpers in `variable-events.ts`), and none
+  read quoted names, words that write as they expand, traps, aliases or replaced builtins. The
+  test gap: the cases wrote only plain `NAME=value` and unquoted element writes. Now one total
+  function, `commandWrites`, maps a command to its writes or to any name, and the three
+  readers ask it ("One reading of writes" in `docs/architecture/migrate-call-graph.md`). The
+  class guard: 28 acceptance cases (`command-write-cases.ts`) that fail on the commit before,
+  unit cases of each module, and a write style of the random generator that puts each form
+  between a copy and its use.
+- `shift` and `set` that a function, the function keyword, an eval of written text, `enable -n`
+  or an alias takes over still counted as the builtin (`positional-sets.ts`). The same rule of
+  replaced builtins now answers them (`positional-changers.ts`): a function call is no change
+  of the caller's parameters, anything else is a change the tool does not read. Package script
+  calls ask that rule too, in place of their own list of functions.
+- 8,000 files of 20 call lines, and one file of 150,000 lines, overflowed the stack:
+  `list.push(...items)` passes every item as an argument (`caller-pass.ts`, and about 150 more
+  places). Lists now grow by `appendAll` (`domain/list-append.ts`); a test of the source
+  forbids the spread form, and a unit case appends 500,000 items.
+- The corpus gate found two precision losses of this change, both fixed in the design. A
+  program the run names beside functions that write nothing (`"$CODEGEN" …` next to
+  `die() { …; exit 1; }`) was read as any write; it is now a maybe call of each function of
+  the text. A command's own unknown write was placed at its start, so its own words and the
+  PATH that finds its program read it; it is now placed after its words. The guards are the
+  two control cases at the end of `command-write-cases.ts` and a unit case.
+- One corpus difference stays, and is right: a word passed to a function of a sourced file the
+  tool does not find (`check "openapi-typescript pinned" …` after `. tests/p0/lib.sh` behind a
+  `cd`) was renamed; that file may change PATH, and the earlier build did not see the source
+  from the function's arguments, which the shell-aware sources of this review now do.
+
+*Sixth review: known limits.*
+
+- A program the run names whose value comes from outside the text may be a writing builtin
+  (`CMD=read` in the environment): it is read as a maybe call of the text's functions, not as
+  any write. An external program cannot write the shell, and a value outside the text is
+  unknown to every reader; only a literal value in the text that starts with a writing builtin
+  makes it any write.
+- The call graph reads `shift` and `set` without the files a text sources, so after any source
+  a `shift` in a function body is a change it does not read: a step, never a wrong rename. The
+  acceptance case "a shift in a function body after a source of a file the tool reads" is
+  marked for stage 2, where the graph gets the sourced functions.
+- A sure `shift 2` where every seen call gives at least two proven words needs each caller's
+  word count at the shift, which `positional-sets.ts` does not have; it stays open.
+
+*Gate.* 696 real repositories against the fifth review's commit: 0 crashes, 0 renames gained,
+the one rename above lost with a step. The random check: the eight sets of the fifth review
+give no mixed run without a step (main 6), and fewer mixed runs with a step and fewer unneeded
+steps than the fifth review, but for two steps of the source-and-`shift` limit above; five new
+sets of the write style give mixed runs with no step: main 44, this commit 0. The 8,000-file
+and 150,000-line projects run.
+
+*Seventh review of stage 1: every builtin of bash 5, attributes, one summary of calls.*
+
+- The oracle had a hole. The random runner put stubs first in PATH but no `bash`, so a nested
+  `bash gen.sh` ran `/bin/bash` 3.2: name references, `${ …; }` and other bash 5 forms were
+  judged by the wrong shell, and the sixth review's random numbers missed them. The runner
+  now links `bash` among its stubs. In the package's tests, `makeArguments` (`gnu-make.ts`)
+  and the caller-arguments runs had the same hole; both now link `bash` and `sh` to `BASH5`
+  (`linkShells`). The other oracles already put their own `bash` in a PATH of their own.
+- A delta review read the builtins of bash 5 one by one and found writes the one reading
+  missed. The code cause was one: `commandWrites` read a list of builtins it knew, and every
+  other builtin counted as writing nothing. Now `builtin-writes.ts` has one entry for each
+  builtin of `compgen -b` of bash 5.3, `nothing` stated on purpose where it writes none; a unit
+  test asks the oracle bash for its builtins and fails on one with no entry. The entries this
+  review adds: `mapfile -C` and `readarray -C` run their callback (a maybe call of that
+  function, else any name); `compgen -V` sets its array and `-F`, `-C` run code; `fc` runs
+  history again (but `fc -l`); `jobs -x` runs its command; `cd`, `pushd`, `popd` and `dirs`
+  set `PWD`, `OLDPWD`, `DIRSTACK`. A quoted operand `declare "v+=x"` (also `export`, `local`,
+  `readonly`) was read as the name `v+`; it is now `v`.
+- Attributes change what a later write gives, and no reader knew them. `variable-attributes.ts`
+  reads `declare`, `local` and `typeset` with `-n`, `-l`, `-u`, `-c` and `-i` over the whole
+  text, and `attributed-writes.ts` applies them to every command's writes: a write through a
+  name reference writes its target where the declaration gives a literal one, any name where
+  the run computes it (`local -n r=$1`) or a later set names it; a set of a cased name gives
+  no value the tool reads (`typeset -l v; v="$1"` with `-IT`); a set of an integer name is
+  arithmetic, any name unless its value is a plain number. The old rule that only ended the
+  sets of a reference (`referenceSetEnds`) is gone; the program reader of variables asks the
+  same attributes.
+- `select` writes REPLY, the line it reads, beside its name: the loop gives both, and a copy
+  in REPLY is open. `${ …; }` and `${| …; }` run their commands in the current shell; the tool
+  does not read them there, so a word with one may write any name.
+- Memory: N functions and N calls through a variable gave N lists of N calls, and N = 4000
+  ended in a V8 abort with no report. A call that may run any function is now one event, and
+  one summary of what all bodies do, read once, stands for it as a sourced file's effect does:
+  a use reads only its own name of it, and the calls of any function share one list of
+  offsets. 4000 and 8000 functions take 2 s and 4 s in the same memory. Two growth cases guard
+  the shape, at the top of the script and inside the bodies.
+- The class guard: 23 acceptance cases and 3 controls (`builtin-write-cases.ts`), unit cases
+  of each module, the table test, and the write style of the random generator with each new
+  form.
+
+*Seventh review: gate.* 696 real repositories against the sixth review's commit: no
+difference at all. The random check with the fixed oracle: the thirteen earlier sets and four
+new ones give no mixed run without a step (main 79); the two new sets of the write style with
+the forms of this review give main 19 of them, this commit 0.
+
 ### Build or reuse
 
 Both parsers are written in the package (about 1,200 to 1,600 lines for the shell, about 1,500

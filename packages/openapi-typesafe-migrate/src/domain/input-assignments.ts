@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import type { ShellCommand } from "./shell-word-parts.js";
 
 /**
@@ -14,7 +15,7 @@ interface InputSetter {
   /** The option whose argument is a variable it sets, if any. */
   readonly nameOption?: string;
   /** Which operands are names: all of them, the second only, or the last one. */
-  readonly operands: "all" | "second" | "last";
+  readonly operands: "all" | "second" | "last" | "none";
   /** The variable it sets when no operand names one. */
   readonly fallback?: string;
 }
@@ -23,6 +24,8 @@ const MAPFILE: InputSetter = { withArgument: "dnOsuCc", operands: "last", fallba
 const INPUT_SETTERS: ReadonlyMap<string, InputSetter> = new Map([
   ["read", { withArgument: "adinNptu", nameOption: "a", operands: "all", fallback: "REPLY" }],
   ["getopts", { withArgument: "", operands: "second" }],
+  // bash 5.1: `wait -p NAME` sets the job that ended; its operands are jobs.
+  ["wait", { withArgument: "p", nameOption: "p", operands: "none" }],
   ["mapfile", MAPFILE],
   ["readarray", MAPFILE],
 ]);
@@ -66,20 +69,23 @@ function setNames(setter: InputSetter, words: readonly string[]): string[] {
       isOperand = true;
     } else {
       const option = optionNames(word, words[index + 1], setter);
-      names.push(...option.names);
+      appendAll(names, option.names);
       index += option.takesNext ? 1 : 0;
     }
   }
-  const named = { all: operands, second: operands.slice(1, 2), last: operands.slice(-1) }[
-    setter.operands
-  ];
+  const named = {
+    all: operands,
+    second: operands.slice(1, 2),
+    last: operands.slice(-1),
+    none: [],
+  }[setter.operands];
   const all = [...names, ...named];
   const fallback = all.length === 0 && setter.fallback !== undefined ? [setter.fallback] : [];
   return [...all, ...fallback];
 }
 
-/** The words a command names the variables it sets from its input by, past `builtin`. */
-function writtenNames(command: ShellCommand): string[] {
+/** The words naming the variables a command sets from its input, past `builtin`, as written. */
+export function writtenNames(command: ShellCommand): string[] {
   const values = command.map((word) => word.value);
   let program = 0;
   while (WRAPPERS.has(values[program] ?? "")) {

@@ -1,7 +1,13 @@
+import { isExactParameter } from "../call-graph/word-reading.js";
 import type { FileVariables, VariableReference } from "../file-variables.js";
 import type { OpenReason } from "../open-reasons.js";
 import { expandedName } from "../reached-variables.js";
 import { placeholderFill } from "../runner-placeholders.js";
+import {
+  makeArgumentOf,
+  type ParameterForm,
+  parameterFormOf,
+} from "../shell-lexer/parameter-forms.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import { writtenOffset, writtenSpanOf } from "../word-places.js";
 import { type GluedPiece, gluedPieces } from "./glued-pieces.js";
@@ -35,24 +41,28 @@ export interface KnowledgeSources {
   readonly isBraceShell: boolean;
   /** The arguments a runner fills placeholders with, where one does (runner-placeholders.ts). */
   readonly placeholderArgs?: readonly string[] | undefined;
+  /**
+   * Whether the call graph reads a word as one exact slot through a copy of a parameter
+   * (`s="$1"; gen "$s"`, parameter-copies.ts): its callers decide it, as for `"$1"`.
+   */
+  readonly readsCopiedSlot?: ((word: ShellWord) => boolean) | undefined;
 }
 
 /** A value the file does not write in full: it reads other text. */
 const EXPANSION_RE = /\$|\{\{|`/;
 const QUOTES_ONLY_RE = /^["']*$/;
+
+/** Whether a form gives many words by definition: all of an array's elements, or of `$@`. */
+const isManyWordsForm = (form: ParameterForm): boolean =>
+  (form.kind === "named" && form.elements !== undefined) ||
+  (form.kind === "positional" && form.isAll && form.slot.kind === "from") ||
+  form.kind === "open-positional";
+
 /** The variables npm gives a script from the `config` of package.json (`config.flags`). */
 const NPM_CONFIG_PREFIX = "npm_package_config_";
 const ARITHMETIC_OPEN = "$((";
 const SUBSTITUTION_OPENS = ["$(", "`"];
 const HOLE_OPENS = ["${{", "{{"];
-/** A positional parameter of the caller's words: `$@`, `$*`, `${@:2}`, `$1`, `${2:-x}`. */
-const POSITIONAL_RE = /^\$(?:[@*1-9]|\{(?:[@*]|[1-9]\d*)(?:[:}][^}]*)?\}?)$/;
-/** An argument of a make `$(call …)`: `$(1)`, `${2}`. */
-const MAKE_ARGUMENT_RE = /^\$[({][1-9]\d*[)}]$/;
-/** All the elements of a bash array: `${args[@]}`, `${args[*]}`. */
-const ARRAY_ELEMENTS_RE = /^\$\{[A-Za-z_]\w*\[[@*]\]\}$/;
-/** All the caller's words, which an unquoted or a quoted `$@` gives as many words. */
-const ALL_POSITIONALS_RE = /^\$(?:[@*]|\{[@*][^}]*\})$/;
 
 /** Why an expansion no reader gives a value is open, by its syntax. */
 function syntaxReason(raw: string): OpenReason {
@@ -151,8 +161,12 @@ export function knownWord(word: ShellWord, sources: KnowledgeSources): WordKnowl
   const glued = gluedPieces(word.raw);
   const whole = wholeExpansion(glued);
   const raw = whole?.raw ?? "";
-  const isCallerWords = POSITIONAL_RE.test(raw) || MAKE_ARGUMENT_RE.test(raw);
-  const isArray = ARRAY_ELEMENTS_RE.test(raw) || ALL_POSITIONALS_RE.test(raw);
+  // One reading of parameter forms (parameter-forms.ts): an inexact one (`${1:+-it}`) is open.
+  const isCallerWords =
+    isExactParameter(raw) ||
+    makeArgumentOf(raw) !== undefined ||
+    sources.readsCopiedSlot?.(word) === true;
+  const isArray = isManyWordsForm(parameterFormOf(raw));
   const filled = filledPieces(word, sources);
   if (filled !== undefined) {
     return { word, pieces: filled, isCallerWords, isManyWords: isArray };

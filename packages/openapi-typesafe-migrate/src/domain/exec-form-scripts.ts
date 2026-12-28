@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import type { ShellWord } from "./shell-word-parts.js";
 import {
   type EmbeddedScript,
@@ -101,9 +102,9 @@ class PlacedBuilder {
 
   /** Appends the characters of another placed text. */
   append(placed: PlacedCharacters): void {
-    this.characters.push(...placed.text);
-    this.offsets.push(...placed.offsets);
-    this.ends.push(...placed.ends);
+    appendAll(this.characters, placed.text);
+    appendAll(this.offsets, placed.offsets);
+    appendAll(this.ends, placed.ends);
   }
 
   build(): PlacedCharacters {

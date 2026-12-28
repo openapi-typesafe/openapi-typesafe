@@ -1,3 +1,4 @@
+import { appendAll } from "../list-append.js";
 import { lexShell, nestedTokens } from "../shell-lexer/shell-lexer.js";
 import type { ShellToken } from "../shell-lexer/word-parts.js";
 import { NestedSyntax } from "../shell-parser/nested-syntax.js";
@@ -37,7 +38,7 @@ import { heredocExpansions, heredocScripts, type PipedCommand } from "./heredoc-
 import { commandRunKeys, evaluatedInputKeys } from "./input-runs.js";
 import { itemValues } from "./literal-words.js";
 import { expansionScripts, type NestedScript, nestedScripts } from "./nested-scripts.js";
-import { joinedText, setsXpgEcho, textSpan } from "./producer-texts.js";
+import { joinedText, setsXpgEcho, sinkHole } from "./producer-texts.js";
 import {
   flowContext,
   hasRedirects,
@@ -166,13 +167,9 @@ function visitSimple(found: Found, reading: Reading, command: SimpleCommand): Sh
   for (const nested of scripts) {
     readNested(found, nestedReading(reading, inputs, nested), nested, runner);
   }
-  const holeOf = (kind: "run" | "data") => (span: Span) => ({
-    ...textSpan(reading.script, span),
-    sink: { kind },
-  });
-  found.filled.push(...inputScriptHoles(command, words).map(holeOf("run")));
-  found.filled.push(...dataHoles(command, words).map(holeOf("data")));
-  found.flow.runKeys.push(...commandRunKeys(words, reading.script.text, command.redirects));
+  appendAll(found.filled, inputScriptHoles(command, words).map(sinkHole(reading.script, "run")));
+  appendAll(found.filled, dataHoles(command, words).map(sinkHole(reading.script, "data")));
+  appendAll(found.flow.runKeys, commandRunKeys(words, reading.script.text, command.redirects));
   if (reading.arrayName !== undefined) {
     const writing = { script: reading.script, span: command.span, lexed: command.words, words };
     const texts = joinedText(writing, itemValues(reading.script.text, command.words));
@@ -212,7 +209,7 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
     return undefined;
   }
   if (reading.script === found.source) {
-    found.uses.targets.push(...outputTargets(command.redirects));
+    appendAll(found.uses.targets, outputTargets(command.redirects));
   }
   // In the order of the text: the words a compound command expands, its lists, its redirections.
   for (const word of compoundWords(command)) {
@@ -228,10 +225,8 @@ function visitCommand(found: Found, reading: Reading, command: Command): ShellCo
   }
   readAll(found, reading, redirectScripts(reading, command.redirects));
   // A loop or group may run what it reads (`while read l; do sh -c "$l"; done < <(…)`).
-  const sink = { kind: "data" } as const;
-  const holeOf = (span: Span) => ({ ...textSpan(reading.script, span), sink });
-  found.filled.push(...inputHoles(command.redirects).map(holeOf));
-  found.flow.runKeys.push(...evaluatedInputKeys(command, reading.script.text));
+  appendAll(found.filled, inputHoles(command.redirects).map(sinkHole(reading.script, "data")));
+  appendAll(found.flow.runKeys, evaluatedInputKeys(command, reading.script.text));
   return undefined;
 }
 
@@ -256,11 +251,11 @@ function visitPipeline(found: Found, reading: Reading, pipeline: Pipeline): void
     return current;
   });
   const written = pipelineWritten(reading.script, commands, found.isXpgEcho);
-  found.outputs.push(...written.outputs);
-  found.written.push(...written.written);
+  appendAll(found.outputs, written.outputs);
+  appendAll(found.written, written.written);
   const uses = reading.script === found.source ? found.uses : undefined;
   const context = { ...flowContext(found, reading), uses };
-  found.data.push(...pipelineData(reading.script, commands, context, pipeline.errorPipes));
+  appendAll(found.data, pipelineData(reading.script, commands, context, pipeline.errorPipes));
 }
 
 function visitList(found: Found, reading: Reading, list: CommandList): void {

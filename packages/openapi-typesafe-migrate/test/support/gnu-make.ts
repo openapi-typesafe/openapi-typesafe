@@ -1,5 +1,5 @@
 import { type SpawnSyncReturns, spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { createJsonTextReader } from "../../src/adapters/json-text/json-text.js";
@@ -95,6 +95,20 @@ export function makeDryRun(binary: string, run: DryRun): SpawnSyncReturns<string
   }
 }
 
+/**
+ * Links `bash` and `sh` in a stub folder to the oracle bash, when one is given: a nested
+ * `bash gen.sh` found /bin/bash 3.2 through PATH otherwise, so bash 5 features were judged by
+ * the wrong shell.
+ */
+export function linkShells(folder: string, bash: string | undefined): void {
+  if (bash === undefined) {
+    return;
+  }
+  for (const name of ["bash", "sh"]) {
+    symlinkSync(bash, join(folder, name));
+  }
+}
+
 /** The programs a real run may start; each stub prints its name and arguments, one per bracket. */
 const ARGV_STUBS = ["npx", "openapi-typescript", "openapi-typesafe"];
 const argvStub = (name: string): string =>
@@ -113,6 +127,7 @@ export function makeArguments(binary: string, run: DryRun): SpawnSyncReturns<str
   for (const name of names) {
     chmodSync(join(stubs, name), EXECUTABLE_MODE);
   }
+  linkShells(stubs, process.env.BASH5);
   const shell = process.env.BASH5 === undefined ? [] : [`SHELL=${process.env.BASH5}`];
   try {
     return spawnSync(binary, ["-s", ...shell, run.goal], {

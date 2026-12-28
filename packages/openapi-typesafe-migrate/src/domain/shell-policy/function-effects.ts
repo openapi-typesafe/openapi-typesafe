@@ -1,5 +1,15 @@
+import { appendAll } from "../list-append.js";
 import { type CommandScope, parentOf, SCOPE_KINDS } from "../shell-invocations/command-scopes.js";
-import type { CallEvent, SourcedEvent, VariableEvent } from "./variable-events.js";
+import {
+  ANY_FUNCTION,
+  type CallEvent,
+  type EndEvent,
+  type SetEvent,
+  type SourcedEffect,
+  type SourcedEvent,
+  type SourcedPlace,
+  type VariableEvent,
+} from "./variable-events.js";
 
 /**
  * What a call of a function of the text does to its caller's variables (variable-reach.ts): the
@@ -93,7 +103,7 @@ function addEffect(names: Map<string, NameEffect>, event: ResolvedEvent, isOwn: 
     // A set on every path of the body gives the value that the sets after it may change.
     Object.assign(effect, { values: [...event.values], isSure: true, hasEnd: false });
   } else {
-    effect.values.push(...event.values);
+    appendAll(effect.values, event.values);
   }
 }
 
@@ -120,6 +130,55 @@ function calledEvents(call: CallEvent, effects: readonly FunctionEffect[]): Reso
   ]);
 }
 
+/** What a call of any function does: the bodies' effects merged, and as one sourced effect. */
+interface Summary {
+  readonly effect: FunctionEffect;
+  readonly sourced: SourcedEffect;
+}
+
+/**
+ * One summary of what all bodies of a text do (ADR-048, seventh review of stage 1), each maybe:
+ * N calls through a variable (`$f`) beside N functions refer to it, and a use reads only its own
+ * name of it, as of a sourced file: N + M, not N × M.
+ */
+function summaryOf(effects: readonly FunctionEffect[]): Summary {
+  const names = new Map<string, NameEffect>();
+  const sourced: SourcedEvent[] = [];
+  let hasSource = false;
+  for (const effect of effects) {
+    hasSource ||= effect.hasSource;
+    appendAll(sourced, effect.sourced);
+    for (const [name, { values, hasEnd }] of effect.names) {
+      const merged = names.get(name) ?? { values: [], isSure: false, hasEnd: false };
+      names.set(name, merged);
+      merged.hasEnd ||= hasEnd;
+      appendAll(merged.values, values);
+    }
+  }
+  const eventAt = (name: string, { at, scope }: SourcedPlace): SetEvent | EndEvent => {
+    const { values, hasEnd } = names.get(name) ?? { values: [], hasEnd: true };
+    return hasEnd
+      ? { kind: "end", name, at, scope }
+      : { kind: "set", name, at, scope, isSure: false, values, isLocal: false };
+  };
+  const has = (name: string): boolean => names.has(name);
+  return {
+    effect: { names, sourced, hasSource },
+    sourced: { has, names: () => names.keys(), eventAt },
+  };
+}
+
+/** What a call that may run any function does, from the summary (above). */
+function anyCallEvents(call: CallEvent, summary: Summary): ResolvedEvent[] {
+  const { at, scope } = call;
+  if (summary.effect.hasSource) {
+    return [{ kind: "source", at, scope }];
+  }
+  return [summary.sourced, ...summary.effect.sourced.map((place) => place.effect)].map(
+    (effect): ResolvedEvent => ({ kind: "sourced", at, scope, isSure: false, effect }),
+  );
+}
+
 /** The events of a text, grouped by the function whose body holds them. */
 class FunctionEffects {
   private readonly byFunction = new Map<CommandScope | undefined, VariableEvent[]>();
@@ -127,12 +186,16 @@ class FunctionEffects {
   private readonly called = new Map<CommandScope, readonly CommandScope[]>();
   private readonly frameOf = nearestScope((scope) => !SCOPE_KINDS[scope.kind].isPartOfOuter);
   private readonly definitions: ReadonlyMap<string, readonly CommandScope[]>;
+  /** Every body of the text: what a call of any function may run. */
+  private readonly allBodies: readonly CommandScope[];
+  private summary: Summary | undefined;
 
   constructor(
     events: readonly VariableEvent[],
     definitions: ReadonlyMap<string, readonly CommandScope[]>,
   ) {
     this.definitions = definitions;
+    this.allBodies = [...definitions.values()].flat();
     const functionOf = nearestScope((scope) => scope.kind === "function");
     for (const event of events) {
       const owner = functionOf(event.scope);
@@ -144,11 +207,28 @@ class FunctionEffects {
 
   /** What a call does: the events of the functions its name may run, at the call. */
   callEvents(call: CallEvent): ResolvedEvent[] {
+    if (call.callee === ANY_FUNCTION) {
+      return anyCallEvents(call, this.anySummary());
+    }
     const bodies = this.definitions.get(call.callee) ?? [];
     return calledEvents(
       call,
       bodies.map((body) => this.effectOf(body)),
     );
+  }
+
+  /**
+   * The summary of all bodies, read once: kept only where no body was still being read, whose
+   * open effect would stand for the finished one.
+   */
+  private anySummary(): Summary {
+    if (this.summary !== undefined) {
+      return this.summary;
+    }
+    const effects = this.allBodies.map((body) => this.effectOf(body));
+    const summary = summaryOf(effects);
+    this.summary = effects.includes(OPEN_EFFECT) ? undefined : summary;
+    return summary;
   }
 
   /** What a call of a body does; a body still being read (recursion) is open. */
@@ -191,9 +271,15 @@ class FunctionEffects {
     if (known !== undefined) {
       return known;
     }
-    const found = (this.byFunction.get(body) ?? [])
-      .filter((event) => event.kind === "call" && this.frameOf(event.scope) === body)
-      .flatMap((event) => this.definitions.get((event as CallEvent).callee) ?? []);
+    const callees = (this.byFunction.get(body) ?? []).flatMap((event) =>
+      event.kind === "call" && this.frameOf(event.scope) === body ? [event.callee] : [],
+    );
+    // A call of any function may run every body: the one list of them all stands for its calls.
+    const found = callees.includes(ANY_FUNCTION)
+      ? this.allBodies
+      : callees.flatMap((callee) =>
+          typeof callee === "string" ? (this.definitions.get(callee) ?? []) : [],
+        );
     this.called.set(body, found);
     return found;
   }
@@ -207,7 +293,7 @@ class FunctionEffects {
       const isOwnShell = this.frameOf(event.scope) === body;
       const resolved = event.kind !== "call" ? [event] : isOwnShell ? this.callEvents(event) : [];
       for (const inner of resolved) {
-        hasSource ||= inner.kind === "source";
+        hasSource ||= inner.kind === "source" && isOwnShell;
         if (inner.kind === "sourced" && isOwnShell) {
           sourced.push({ ...inner, isSure: inner.isSure && inner.scope === body });
         }

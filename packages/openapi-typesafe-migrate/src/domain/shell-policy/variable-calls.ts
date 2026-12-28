@@ -1,7 +1,9 @@
+import { appendAll } from "../list-append.js";
 import { shellAssignments } from "../shell-assignments.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import { referenceNames, setsFieldSeparator } from "./open-names.js";
+import { setsFieldSeparator } from "./open-names.js";
+import { variableAttributes } from "./variable-attributes.js";
 
 /**
  * The names a command runs when its program word is a variable (ADR-048, eighteenth and
@@ -36,21 +38,27 @@ export function variableNames(invocations: readonly Invocation[]): VariableNames
   const names = new Map<string, Set<string> | undefined>();
   // A set of IFS or a name reference leaves the names a variable runs unknown (open-names.ts).
   const isSplitOpen = setsFieldSeparator(invocations);
-  const references = referenceNames(invocations);
+  // A name with an attribute (a reference, a case, an integer) runs no value as written.
+  const attributes = variableAttributes(invocations);
   for (const { words } of invocations) {
     for (const { name, value, word, isAppend } of shellAssignments(words)) {
       const raw = word.raw.slice(word.raw.indexOf("=") + 1);
       const known = names.has(name) ? names.get(name) : new Set<string>();
-      const isReference = references.has(name);
+      const of = attributes.of(name);
+      const isReference = of?.isReference === true;
       const isLiteral =
-        !isAppend && !isSplitOpen && !isReference && !EXPANSION_RE.test(raw) && known !== undefined;
+        !isAppend &&
+        !isSplitOpen &&
+        of === undefined &&
+        !EXPANSION_RE.test(raw) &&
+        known !== undefined;
       names.set(name, isLiteral ? known.add(value) : undefined);
       if (isReference) {
         names.set(value, undefined);
       }
     }
   }
-  for (const name of references) {
+  for (const name of attributes.names()) {
     names.set(name, undefined);
   }
   return names;
@@ -68,7 +76,7 @@ function indirectNames(variable: string, names: VariableNames): string[] | undef
     if (values === undefined) {
       return undefined;
     }
-    found.push(...values);
+    appendAll(found, values);
   }
   return found;
 }

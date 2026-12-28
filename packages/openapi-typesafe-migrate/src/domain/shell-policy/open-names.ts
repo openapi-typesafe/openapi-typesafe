@@ -15,9 +15,19 @@ const SEPARATOR_ASSIGNMENT_RE = /^IFS\+?=/;
 export const commandsSetFieldSeparator = (commands: readonly (readonly ShellWord[])[]): boolean =>
   commands.some((words) => words.some(({ value }) => SEPARATOR_ASSIGNMENT_RE.test(value)));
 
+/** Whether each script sets IFS, read once per script: each generator command asks. */
+const SETS_SEPARATOR = new WeakMap<readonly Invocation[], boolean>();
+
 /** Whether a script sets IFS in any command. */
-export const setsFieldSeparator = (invocations: readonly Invocation[]): boolean =>
-  commandsSetFieldSeparator(invocations.map(({ words }) => words));
+export function setsFieldSeparator(invocations: readonly Invocation[]): boolean {
+  const known = SETS_SEPARATOR.get(invocations);
+  if (known !== undefined) {
+    return known;
+  }
+  const sets = commandsSetFieldSeparator(invocations.map(({ words }) => words));
+  SETS_SEPARATOR.set(invocations, sets);
+  return sets;
+}
 
 const REFERENCE_BUILTINS: ReadonlySet<string> = new Set(["declare", "local", "typeset"]);
 const REFERENCE_OPTION_RE = /^-[A-Za-z]*n/;
@@ -31,25 +41,4 @@ export function isReferenceDeclaration(words: readonly ShellWord[]): boolean {
     REFERENCE_BUILTINS.has(words[program]?.value ?? "") &&
     words.slice(program + 1).some((word) => REFERENCE_OPTION_RE.test(word.value))
   );
-}
-
-const OPTION_PREFIX = "-";
-const ASSIGN = "=";
-
-/**
- * The names a script declares as name references, with a value or not (`declare -n r`, then
- * `r=c`): every set of such a name names the variable it reads (ADR-048, twenty-first review).
- */
-export function referenceNames(invocations: readonly Invocation[]): ReadonlySet<string> {
-  const names = new Set<string>();
-  for (const { words } of invocations) {
-    if (isReferenceDeclaration(words)) {
-      const program = words.findIndex((word) => !ASSIGNMENT_RE.test(word.value));
-      const declared = words.slice(program + 1).filter((w) => !w.value.startsWith(OPTION_PREFIX));
-      for (const word of declared) {
-        names.add(word.value.split(ASSIGN)[0] ?? "");
-      }
-    }
-  }
-  return names;
 }

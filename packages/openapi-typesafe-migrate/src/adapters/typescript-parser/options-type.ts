@@ -1,4 +1,5 @@
 import ts from "@typescript/typescript6";
+import { appendAll } from "../../domain/list-append.js";
 import type { TextEdit } from "../../domain/text-edits.js";
 import { type FileBindings, GENERATOR_MODULES } from "./file-bindings.js";
 
@@ -230,7 +231,7 @@ export function optionsTypeEdits(
     }
   }
   for (const [specifier, found] of byImport) {
-    edits.push(...importEdits(specifier, found, bindings));
+    appendAll(edits, importEdits(specifier, found, bindings));
   }
   return edits;
 }

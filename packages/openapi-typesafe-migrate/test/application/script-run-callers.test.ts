@@ -17,7 +17,7 @@ async function migrated(files: Readonly<Record<string, string>>) {
   return { files: result.files, steps: result.allSteps };
 }
 
-describe("scriptCallerSites through migrateProject", () => {
+describe("migrateProject and the runs of a script in a manifest it cannot read", () => {
   it("migrateProject keeps the name a broken manifest's script runs with -it", async () => {
     const { files, steps } = await migrated({
       "web/package.json": '{ "scripts": { "g": "sh ../gen.sh -it" }\n',

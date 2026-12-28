@@ -3,6 +3,7 @@ import type { DockerInstruction } from "./dockerfile-instructions.js";
 import { NameChains, namesIn } from "./dockerfile-name-chains.js";
 import { baseFinals } from "./dockerfile-stage-finals.js";
 import { type DockerVariable, dockerVariables } from "./dockerfile-variables.js";
+import { appendAll } from "./list-append.js";
 
 /**
  * The `ARG` and `ENV` variables that reach each instruction of a Dockerfile: its own stage's
@@ -248,7 +249,10 @@ export class StageVariables {
       for (const one of chain.filter((each) => !found.has(each))) {
         found.set(one, { name: one.name, value: one.text, isAlwaysSet: true });
         const others = namesIn(one.text).filter((name) => name !== one.name);
-        pending.push(...others.map((name) => ({ name, place: one })));
+        appendAll(
+          pending,
+          others.map((name) => ({ name, place: one })),
+        );
       }
     }
     const reached = new Set([...found.values()].map(({ name }) => name));

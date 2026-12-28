@@ -29,6 +29,11 @@ interface ScriptCase {
   readonly name: string;
   readonly text: string;
   readonly run?: ShellRun;
+  /**
+   * Whether the blocking word holds the parameters (`FLAGS=$1`): it is open, so the script's
+   * unseen callers also get the caller step (docs/architecture/migrate-call-graph.md).
+   */
+  readonly readsParameters?: boolean;
   /** The word that blocks the rename, as written; `$FLAGS` when none is given. */
   readonly blocker?: string;
 }
@@ -143,6 +148,7 @@ const OPEN: readonly ScriptCase[] = [
     name: "an append of the parameters to an array",
     text: `FLAGS=--alphabetize\nFLAGS+=("$@")\nnpx openapi-typescript a.yaml ${ALL_FLAGS}\n`,
     run: { parameters: [OLD_FLAG] },
+    readsParameters: true,
     blocker: ALL_FLAGS,
   },
   {
@@ -162,14 +168,10 @@ const OPEN: readonly ScriptCase[] = [
     blocker: DEFAULT_FLAGS,
   },
   {
-    name: "a set from $1 in a group",
-    text: `{ FLAGS=$1; }\n${USE}\n`,
-    run: { parameters: [OLD_FLAG] },
-  },
-  {
     name: "a set in one case arm",
     text: `FLAGS=--alphabetize\ncase $1 in x) FLAGS=$2;; esac\n${USE}\n`,
     run: { parameters: ["x", OLD_FLAG] },
+    readsParameters: true,
   },
   { name: "a declare of the old flag", text: `declare FLAGS=-it\n${USE}\n` },
   {
@@ -181,11 +183,13 @@ const OPEN: readonly ScriptCase[] = [
     name: "a for loop over the parameters",
     text: `FLAGS=--alphabetize\nfor FLAGS in "$@"; do :; done\n${USE}\n`,
     run: { parameters: [OLD_FLAG] },
+    readsParameters: true,
   },
   {
     name: "a call of a function that sets the name from $1",
     text: `setup() { FLAGS=$1; }\nFLAGS=--alphabetize\nsetup "$@"\n${USE}\n`,
     run: { parameters: [OLD_FLAG] },
+    readsParameters: true,
   },
   {
     name: "a mapfile of a file",
@@ -206,16 +210,19 @@ const OPEN: readonly ScriptCase[] = [
     name: "a printf -v of $1",
     text: `FLAGS=--alphabetize\nprintf -v FLAGS '%s' "$1"\n${USE}\n`,
     run: { parameters: [OLD_FLAG] },
+    readsParameters: true,
   },
   {
     name: "a set in a while loop",
     text: `FLAGS=--alphabetize\nwhile [ $# -gt 0 ]; do FLAGS=$1; shift; done\n${USE}\n`,
     run: { parameters: [OLD_FLAG] },
+    readsParameters: true,
   },
   {
     name: "a set in a loop after the use",
     text: `FLAGS=--alphabetize\nfor s in a b; do\n  ${USE}\n  FLAGS=$1\ndone\n`,
     run: { parameters: [OLD_FLAG] },
+    readsParameters: true,
   },
   {
     name: "a set after the definition of the function that uses it",
@@ -252,6 +259,11 @@ const UNPROVEN: readonly ScriptCase[] = [
   },
 ];
 
+const UNSEEN_CALLERS_STEP = expect.objectContaining({
+  kind: "caller-arguments",
+  edge: "no-visible-caller",
+});
+
 const blockedStep = ({ blocker }: ScriptCase) =>
   expect.objectContaining({ kind: "old-name-in-command", blockedBy: blocker ?? "$FLAGS" });
 
@@ -277,10 +289,20 @@ describe("shell variables known in their own scope, against bash 5", () => {
     expect(runner?.run(open.text, open.run)).toContain(OLD_FLAG);
   });
 
+  // A group runs in the same shell on every path, so `FLAGS` copies `$1` exactly
+  // (parameter-copies.ts): it is decided as `$1` is, renamed with the unseen callers' step.
+  it("a set from $1 in a group is read as $1, with the step for its unseen callers", () => {
+    const migrated = migrateCommandLines(`{ FLAGS=$1; }\n${USE}\n`, "gen.sh");
+
+    expect(migrated.manualSteps).toEqual([UNSEEN_CALLERS_STEP]);
+    expect(migrated.changes).toEqual([expect.objectContaining({ kind: "command-renamed" })]);
+  });
+
   it.each([...OPEN, ...UNPROVEN])("$name blocks the rename with a step", (blocked) => {
     const migrated = migrateCommandLines(blocked.text, "gen.sh");
 
     expect(migrated.changes).toEqual([]);
-    expect(migrated.manualSteps).toEqual([blockedStep(blocked)]);
+    const callers = blocked.readsParameters === true ? [UNSEEN_CALLERS_STEP] : [];
+    expect(migrated.manualSteps).toEqual([...callers, blockedStep(blocked)]);
   });
 });

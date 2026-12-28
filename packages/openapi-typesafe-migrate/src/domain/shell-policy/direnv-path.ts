@@ -1,3 +1,4 @@
+import { appendAll } from "../list-append.js";
 import { projectPathFrom } from "../relative-references.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import {
@@ -71,8 +72,9 @@ function envrcReads(text: string, folder: string) {
     for (const { value } of words.filter((word) => word.value.startsWith(PATH_ASSIGNMENT))) {
       values.push(value.slice(PATH_ASSIGNMENT.length));
     }
-    loads.push(
-      ...commandLoads(
+    appendAll(
+      loads,
+      commandLoads(
         words.map((word) => word.value),
         folder,
       ),

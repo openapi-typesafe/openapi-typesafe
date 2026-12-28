@@ -1,12 +1,15 @@
+import { isCommentLine } from "../domain/call-graph/text-line-calls.js";
 import { isMap, isScalar, textEntries, valuesAt } from "../domain/config-tree.js";
 import type { Change, ManualStep } from "../domain/migration-findings.js";
 import { FLAG_RENAMES, MIGRATED_GENERATOR_COMMAND } from "../domain/package-names.js";
 import { lastTakesAppended } from "../domain/project-commands.js";
+import { readsPositional } from "../domain/shell-lexer/parameter-forms.js";
 import { ownParsedCommands } from "../domain/shell-policy/parsed-commands.js";
 import { documentCode, isMarkdownFile } from "./document-code.js";
 import type { ShellTextKind } from "./file-migrations.js";
 import { isNonRunFile } from "./non-run-files.js";
 import type { DocumentReaders } from "./ports.js";
+import { commentMarkOf } from "./project-file-names.js";
 import type { CoversLine } from "./step-coverage.js";
 import { readingFile } from "./tool-bugs.js";
 
@@ -65,8 +68,6 @@ const COMMENT_MARK = "#";
 const BLANKS_RE = /\s+/;
 /** A make variable a recipe line reads: `$(F)`, `${F}`. */
 const MAKE_REFERENCE_RE = /\$[({]([A-Za-z_][\w.-]*)[)}]/g;
-/** A shell script's positional words: `"$@"`, `$*`, `$1`. */
-const POSITIONAL_RE = /\$(?:[@*1-9]|\{[@*1-9])/;
 const RECIPE_PREFIX = "\t";
 const VALUE_MARK = "=";
 
@@ -170,7 +171,7 @@ function addCallables(callables: Callables, file: CallScanFile, readers: Documen
   if (lines.length === 0) {
     return;
   }
-  if (file.shellKind === "script" && POSITIONAL_RE.test(file.text ?? "")) {
+  if (file.shellKind === "script" && readsPositional(file.text ?? "")) {
     add(callables.files, baseName(file.path), file.path);
   } else if (file.shellKind === "makefile") {
     addTargets(callables, file, lines);
@@ -251,8 +252,12 @@ function addTextCalls(
   if (text === undefined || (isNonRunFile(path, text) && !isMarkdownFile(path))) {
     return;
   }
-  for (const [index, pieces] of commandPieces(path, text.split(NEWLINE)).entries()) {
-    if (pieces.length === 0 || covers(path, index + 1)) {
+  const lines = text.split(NEWLINE);
+  const mark = commentMarkOf(path);
+  for (const [index, pieces] of commandPieces(path, lines).entries()) {
+    // A whole comment line runs nothing (text-line-calls.ts reads lines by the same rule).
+    const isComment = isCommentLine(lines[index] ?? "", mark);
+    if (pieces.length === 0 || isComment || covers(path, index + 1)) {
       continue;
     }
     const location = `${path}:${index + 1}`;

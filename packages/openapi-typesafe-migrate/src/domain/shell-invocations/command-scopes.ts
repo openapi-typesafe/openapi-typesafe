@@ -1,3 +1,4 @@
+import type { WordPart } from "../shell-lexer/word-parts.js";
 import type { Span } from "../source/span.js";
 
 /**
@@ -90,6 +91,22 @@ export interface LoopVariable {
   readonly name: string;
   readonly offset: number;
   readonly scope: CommandScope;
+  /** Where the loop ends: its body's commands read the name between `offset` and here. */
+  readonly end?: number;
+  /** The words after `in`, as the text of their reading writes them (below). */
+  readonly items?: LoopItems;
+  /** Whether the name gets a line of input (`REPLY` of `select`), no word of the list. */
+  readonly isInput?: boolean;
+}
+
+/**
+ * The words a `for` loop runs over, with the text their parts are spans of. None stands for
+ * `for x` with no `in`, which runs over the body's parameters; an empty `in` list runs nothing,
+ * so reading it as the parameters too only adds steps.
+ */
+export interface LoopItems {
+  readonly text: string;
+  readonly words: readonly { readonly parts: readonly WordPart[] }[];
 }
 
 /**

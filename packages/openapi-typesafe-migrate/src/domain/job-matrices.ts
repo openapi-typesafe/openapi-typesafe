@@ -8,6 +8,7 @@ import {
   isDocumentString,
   placeLookup,
 } from "./config-documents.js";
+import { appendAll } from "./list-append.js";
 
 /**
  * The matrices of the jobs of a CI file: a GitHub Actions `strategy.matrix`, a GitLab
@@ -206,7 +207,7 @@ export function jobMatrices(
         own.set(job, written);
         add(job, written);
       }
-      written.push(...layout.pairsOf(value));
+      appendAll(written, layout.pairsOf(value));
     }
   }
   const chunkId = idsOf<Pairs>();

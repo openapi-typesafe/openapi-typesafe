@@ -5,6 +5,7 @@ import {
   type Locate,
   programArgumentFindings,
 } from "../argument-findings.js";
+import { ParameterCopies } from "../call-graph/parameter-copies.js";
 import { packageFindings, type ShellTextFindings, textFindings } from "../command-migration.js";
 import { commandRoles, type PackageWord } from "../command-roles.js";
 import { type FileVariables, holeTextsOf, type VariableProgramUse } from "../file-variables.js";
@@ -13,10 +14,13 @@ import type { InvocationReads } from "../shell-invocations/data-flow.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
 import { setsXpgEcho } from "../shell-invocations/producer-texts.js";
 import { rereadUnread } from "../shell-invocations/unread-lines.js";
+import type { ShellWord } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import { callerGroupFindings } from "./caller-groups.js";
 import { decide } from "./decide.js";
 import { decisionFinding, OLD_NAME_STEP } from "./decision-findings.js";
+import type { GeneratorRun } from "./generator-run.js";
+import type { CallerScript } from "./graph-caller-steps.js";
 import { guardedGroupFindings } from "./guarded-groups.js";
 import { heldPathFindings, withHeld } from "./held-path-uses.js";
 import { otherWordFindings } from "./other-word-findings.js";
@@ -27,7 +31,7 @@ import { type CommandContext, programFindings } from "./program-findings.js";
 import { type IsWrittenAsIs, isOnlyRefusal, WRITTEN_AS_IS } from "./proven-rename.js";
 import { type ReadCommands, textVariables } from "./script-variables.js";
 import { type ProgramFolders, pathContext } from "./search-path.js";
-import { aliasFindings, type CallerScript, callerFindings } from "./shell-callers.js";
+import { callerFindings } from "./shell-callers.js";
 import type { PriorShell, SourceSite } from "./shell-effects.js";
 import { sourceNamedFinding } from "./step-words.js";
 import { dataFindings, unreadFindings, withoutWrittenEdits } from "./unread-findings.js";
@@ -48,20 +52,36 @@ function generatorIndex(invocation: Invocation): number | undefined {
   return isGenerator ? index : undefined;
 }
 
-const runsGenerator = (invocation: Invocation): boolean => generatorIndex(invocation) !== undefined;
+/**
+ * Whether a variable's values in the file name the generator: the tool renames it there, so the
+ * words of callers it does not see may meet the new name with an old flag.
+ */
+function valuesNameGenerator(variables: FileVariables, word: ShellWord): boolean {
+  const reference = variables.referenceAt(word);
+  const values =
+    reference === undefined ? [] : [reference.value, ...(reference.alternatives ?? [])];
+  return values.some(namesOriginalPackage);
+}
 
 /**
- * The index of the generator in an invocation, also where its program is a variable that may run
- * it (`run() { npx $GEN "$@"; }`): the callers' words reach the generator there too.
+ * The run of the generator in an invocation, also where its program is a variable that may run
+ * it (`run() { npx $GEN "$@"; }`): the callers' words reach the generator there too. It is known
+ * where every definition runs it, or where one the file writes names it. A variable whose values
+ * come from the run alone (`"$PROTOC"` from the environment, `$(which x)`, `$(MAKE)`) is renamed
+ * nowhere, so words the tool does not see need no step there (flag-places.ts).
  */
-const runIndexWith =
+const generatorRunWith =
   (variables: FileVariables) =>
-  (invocation: Invocation): number | undefined => {
+  (invocation: Invocation): GeneratorRun | undefined => {
     const index = commandRoles(invocation.words).program;
     const word = invocation.words[index ?? -1];
     const use = word === undefined ? undefined : variables.programAt(word);
-    const isVariable = use !== undefined && use.program !== "other";
-    return isVariable ? index : generatorIndex(invocation);
+    if (index !== undefined && word !== undefined && use !== undefined && use.program !== "other") {
+      const isKnown = use.program === "generator" || valuesNameGenerator(variables, word);
+      return { program: index, isKnown };
+    }
+    const named = generatorIndex(invocation);
+    return named === undefined ? undefined : { program: named, isKnown: true };
   };
 
 /**
@@ -153,6 +173,26 @@ export interface ScriptReading {
   readonly runFiles: readonly string[];
 }
 
+/** What the call graph reads of a text besides its commands. */
+const callerReading = (read: ReadCommands) => ({
+  loopVariables: read.loopVariables,
+  holeScopes: read.holeScopes,
+  fedScripts: read.fedScripts ?? [],
+});
+
+/** The copies of each text, read once (parameter-copies.ts), the first time a command asks. */
+const COPIES = new WeakMap<ReadCommands, ParameterCopies>();
+
+/** Whether a word is one exact slot through a copy of a parameter, by the one copy reading. */
+function copiedSlots(read: ReadCommands): (invocation: Invocation, index: number) => boolean {
+  return (invocation, index) => {
+    const copies = COPIES.get(read) ?? new ParameterCopies(read);
+    COPIES.set(read, copies);
+    const reading = copies.readWord(invocation, index);
+    return reading.kind === "slot" && reading.isCopy === true;
+  };
+}
+
 /** The findings of the commands of a text, with the variables they set. */
 function commandFindings(read: ReadCommands, locate: Locate, context: ScriptContext): Finding[] {
   const { invocations } = read;
@@ -168,22 +208,24 @@ function commandFindings(read: ReadCommands, locate: Locate, context: ScriptCont
   const isWrittenAsIs = context.isWrittenAsIs ?? WRITTEN_AS_IS;
   const path = pathContext(context, invocations);
   const isBraceShell = context.isBraceShell !== false;
+  const base = { locate, variables, isWrittenAsIs, path, isBraceShell };
   // The command of appended text has no program of its own: only its words are decided.
   const own = new Map(
     invocations.map((invocation) => [
       invocation,
       kept.has(invocation.words)
-        ? invocationFindings(invocation, { locate, variables, isWrittenAsIs, path, isBraceShell })
+        ? invocationFindings(invocation, { ...base, readsCopiedSlot: copiedSlots(read) })
         : otherWordFindings(invocation, flags, locate),
     ]),
   );
   const script = {
     invocations,
+    ...callerReading(read),
     locate,
-    sites: context.sourced?.callerSites,
+    graph: context.sourced?.callerGraph,
     findings: guardedGroupFindings(invocations, own, locate),
   };
-  return [...linkedFindings(script, runIndexWith(variables)), ...appended];
+  return [...linkedFindings(script, generatorRunWith(variables)), ...appended];
 }
 
 /**
@@ -192,18 +234,19 @@ function commandFindings(read: ReadCommands, locate: Locate, context: ScriptCont
  */
 function linkedFindings(
   script: CallerScript & { readonly findings: ReadonlyMap<Invocation, readonly Finding[]> },
-  programOf: (invocation: Invocation) => number | undefined,
+  runOf: (invocation: Invocation) => GeneratorRun | undefined,
 ): Finding[] {
   const { invocations, findings: own } = script;
-  const aliases = aliasFindings(invocations, runsGenerator, script.locate);
-  const callers = callerFindings(script, programOf);
+  const callers = callerFindings(script, runOf);
   const decided = callerGroupFindings(
-    [...new Set([...aliases.keys(), ...callers.keys()])].map((invocation) => {
-      const program = programOf(invocation) ?? 0;
+    [...callers.keys()].map((invocation) => {
+      const program = runOf(invocation)?.program ?? 0;
+      const outcome = callers.get(invocation);
       return {
         invocation,
         own: own.get(invocation) ?? [],
-        callers: [...(aliases.get(invocation) ?? []), ...(callers.get(invocation) ?? [])],
+        callers: outcome?.findings ?? [],
+        refusal: outcome?.refusal,
         program,
         at: script.locate(invocation.words[program]?.start ?? 0),
       };

@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import { blanked } from "./make-assignments.js";
 import { EVAL, type FunctionCall, functionArguments } from "./make-expansions.js";
 import type { TextRange } from "./make-line-text.js";
@@ -101,7 +102,7 @@ function evaluatedParts(): EvaluatedParts {
     for (const [name, isExpanded] of referenced) {
       names.set(name, (names.get(name) ?? false) || isExpanded);
     }
-    values.push(...definedValues(text, [...part.found, ...values], { names, keep }));
+    appendAll(values, definedValues(text, [...part.found, ...values], { names, keep }));
     const expandedValues = values.filter(({ name }) => names.get(name) === true);
     const nested = nestedCalls(text, [...part.found, ...expandedValues]);
     return {
@@ -136,7 +137,7 @@ function definedValues(
     const defined = lines.map(namedValue);
     known.keep(defined);
     const read = defined.filter(({ name }) => known.names.has(name));
-    found.push(...read);
+    appendAll(found, read);
     added = read;
   }
   return found;
@@ -180,8 +181,9 @@ function nestedCalls(text: string, ranges: readonly TextRange[]): NestedCalls {
   }
   // The texts of the last level are read; the eval calls in them are not.
   const past: NestedCalls = { calls: [], expanded: [], unread: [] };
-  found.unread.push(
-    ...level.flatMap((outer) => innerLevels(text, outer, past)).map(({ range }) => range),
+  appendAll(
+    found.unread,
+    level.flatMap((outer) => innerLevels(text, outer, past)).map(({ range }) => range),
   );
   return found;
 }

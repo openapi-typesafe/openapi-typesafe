@@ -126,6 +126,15 @@ const variableReassigned = (size: number): Promise<number> =>
     "gen.sh": `f() { npx openapi-typescript a.yaml "$@"; }\n${lines(size, (index) => `c=f\n$c -it --x${index}\n`)}`,
   });
 
+/**
+ * Review of the call graph: many copies of the first parameter, each after a `shift`, each
+ * read by the generator. Each copy once walked every `shift` before it (N²).
+ */
+const shiftedCopies = (size: number): Promise<number> =>
+  stepsOf({
+    "gen.sh": `g() {\n${lines(size, (index) => `  v${index}="$1"; shift\n  npx openapi-typescript a.yaml "$v${index}"\n`)}}\ng ${"a ".repeat(size)}-it\n`,
+  });
+
 /** Round 17: many scripts of one manifest that each pass an old flag to the generator script. */
 const scriptCallers = (size: number): Promise<number> =>
   stepsOf({
@@ -228,6 +237,7 @@ export const GRAPH_GROWTH_CASES: Record<string, GrowthCase> = {
         `[ -n "$V${index}" ] && return\nV${index}=1\nF${index}=--a\n. ./s${next}.sh\n`,
     ),
   },
+  "many copies of a parameter, each after a shift": { base: 500, run: shiftedCopies },
   "a chain of make rules, each a prerequisite of the next": {
     base: 500,
     run: prerequisiteChain,

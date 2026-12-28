@@ -1,5 +1,6 @@
 import { ARRAY_LAUNCHERS, commandItemIndex, itemBaseName } from "../domain/command-array-shapes.js";
 import type { TreeNode } from "../domain/config-documents.js";
+import { appendAll } from "../domain/list-append.js";
 import { GENERATOR_COMMAND } from "../domain/package-names.js";
 import { tomlArrays } from "../domain/toml-lists.js";
 import { InlineLists, type ListItem } from "./inline-lists.js";
@@ -90,11 +91,17 @@ function treeCommandLine(documents: readonly TreeNode[], text: string): number |
     const { node } = placed;
     if (node.kind === "map") {
       const launcher = siblingLauncher(node, lineOf);
-      stack.push(...node.entries.map((entry) => ({ node: entry.value, launcher })));
+      appendAll(
+        stack,
+        node.entries.map((entry) => ({ node: entry.value, launcher })),
+      );
     } else if (node.kind === "list") {
-      stack.push(...node.items.map((item) => ({ node: item })));
+      appendAll(
+        stack,
+        node.items.map((item) => ({ node: item })),
+      );
       const line = commandLineOf(listItems(placed, lineOf));
-      found.push(...(line === undefined ? [] : [line]));
+      appendAll(found, line === undefined ? [] : [line]);
     }
   }
   return found.length === 0 ? undefined : Math.min(...found);

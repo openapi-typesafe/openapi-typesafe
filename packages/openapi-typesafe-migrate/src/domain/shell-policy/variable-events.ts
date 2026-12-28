@@ -1,13 +1,18 @@
-import { commandRoles } from "../command-roles.js";
-import { inputAssignments, isComputedInputName } from "../input-assignments.js";
-import { wordExpansions } from "../parameter-expansions.js";
-import { DECLARATION_BUILTINS, shellAssignments } from "../shell-assignments.js";
-import type { CommandScope, LoopVariable } from "../shell-invocations/command-scopes.js";
+import { appendAll } from "../list-append.js";
+import {
+  type CommandScope,
+  type LoopVariable,
+  parentOf,
+  SCOPE_KINDS,
+} from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
-import type { ShellCommand } from "../shell-word-parts.js";
-import { isReferenceDeclaration } from "./open-names.js";
+import { type BuiltinReplacements, builtinReplacements } from "./builtin-replacements.js";
+import { calledFunction } from "./command-programs.js";
+import { commandWrites, type KnownWrites, type WriteContext } from "./command-writes.js";
+import { programKinds } from "./computed-programs.js";
 import type { EffectNames } from "./prior-names.js";
 import { isSourceCommand } from "./source-paths.js";
+import { type VariableAttributes, variableAttributes } from "./variable-attributes.js";
 
 /**
  * What each command of a script says of its variables (variable-reach.ts), at its offset in the
@@ -43,9 +48,13 @@ export interface SourceEvent {
   readonly scope: CommandScope;
 }
 
+/** The callee of a call that may run any function of the text (`$f`). */
+export const ANY_FUNCTION: unique symbol = Symbol("any function of the text");
+
 export interface CallEvent {
   readonly kind: "call";
-  readonly callee: string;
+  /** The function called, or any function of the text, each maybe. */
+  readonly callee: string | typeof ANY_FUNCTION;
   readonly at: number;
   readonly scope: CommandScope;
   readonly isSure: boolean;
@@ -96,78 +105,40 @@ export interface SourceReading {
   readonly startEvents: readonly VariableEvent[];
   /** Whether the project's scripts call a function of the text (function-caller-events.ts). */
   readonly isCalledOutside?: (functionName: string) => boolean;
+  /** The functions of the files the text sources that the tool reads (sourced-functions.ts). */
+  readonly functions?: { readonly has: (name: string) => boolean };
+}
+
+/** What the events of a text's commands are read with: its replacements and its sources. */
+export interface EventContext {
+  readonly replacements: BuiltinReplacements;
+  readonly sourced: SourcedEvents;
+  /** What its commands write is read with (command-writes.ts). */
+  readonly writes: WriteContext;
 }
 
 const NO_SOURCED_EVENTS: SourcedEvents = () => undefined;
-const EVAL = "eval";
-/** Text an eval reads that the run gives: an expansion or a backquote. */
-const OPEN_TEXT_RE = /[$`]/;
-/** The builtins that set a variable of the function they run in, unless `-g` says global. */
-const LOCAL_BUILTINS: ReadonlySet<string> = new Set(["local", "declare", "typeset"]);
-const GLOBAL_OPTION_RE = /^-[A-Za-z]*g/;
-const PRINTF = "printf";
-const UNSET = "unset";
-/** `unset -f` removes functions, `unset -n` a name reference: neither a variable's value. */
-const UNSET_FUNCTION_RE = /^-[A-Za-z]*f/;
-const UNSET_REFERENCE_RE = /^-[A-Za-z]*n/;
-const OPTION_PREFIX = "-";
-const NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const PRINTF_NAME_OPTION = "-v";
-const ASSIGNING_USE = "assign";
-
-/** The names `${F:=x}` and `${F=x}` set when the run left them unset or empty. */
-const expansionAssignments = (words: ShellCommand): string[] =>
-  words
-    .flatMap((word) => wordExpansions(word.raw))
-    .filter((expansion) => expansion.use === ASSIGNING_USE)
-    .map((expansion) => expansion.name);
-
-/** The name `printf -v NAME` or `printf -vNAME` sets from text it formats at run time. */
-function printfNames(words: ShellCommand, program: number): string[] {
-  if (words[program]?.value !== PRINTF) {
-    return [];
-  }
-  const option = words[program + 1]?.value ?? "";
-  if (option === PRINTF_NAME_OPTION) {
-    return [words[program + 2]?.value ?? ""].filter(Boolean);
-  }
-  return option.startsWith(PRINTF_NAME_OPTION) ? [option.slice(PRINTF_NAME_OPTION.length)] : [];
-}
-
-/** A name the run computes: an expansion or a command substitution in it. */
-const COMPUTED_NAME_RE = /[$`]/;
-const ASSIGN = "=";
+const NAME_CHARACTER_RE = /[A-Za-z0-9_]/;
+const NO_FUNCTIONS = { has: (): boolean => false };
 
 /**
- * Whether a command sets a variable whose name the run computes (`declare "$N=-it"`, `export
- * "$N=…"`, `printf -v "$N"`, `read "$N"`): an open write, which may set any name, so it ends
- * what is known of every name read after it, as code the tool does not read does.
+ * The context of a text: what may replace its builtins (builtin-replacements.ts), and the files
+ * it sources that the tool reads, if a reading is given; with none, no source is read.
  */
-function isComputedWrite(words: ShellCommand, program: number): boolean {
-  const builtin = words[program]?.value ?? "";
-  if (DECLARATION_BUILTINS.has(builtin)) {
-    return words
-      .slice(program + 1)
-      .filter((word) => !word.value.startsWith(OPTION_PREFIX))
-      .some((word) => COMPUTED_NAME_RE.test(word.raw.split(ASSIGN)[0] ?? ""));
-  }
-  if (builtin === PRINTF) {
-    return printfNames(words, program).some((name) => COMPUTED_NAME_RE.test(name));
-  }
-  return isComputedInputName(words);
+export function eventContext(
+  invocations: readonly Invocation[],
+  reading?: Pick<SourceReading, "eventsAt" | "functions">,
+): EventContext {
+  const sourced = reading?.eventsAt ?? NO_SOURCED_EVENTS;
+  const functions = reading?.functions ?? NO_FUNCTIONS;
+  const isRead = (invocation: Invocation): boolean => sourced(invocation) !== undefined;
+  const has = (name: string): boolean => functions.has(name);
+  const replacements = builtinReplacements(invocations, { has, isRead });
+  const attributes = variableAttributes(invocations);
+  const base: WriteContext = { replacements, isReadSource: isRead, attributes };
+  const writes = { ...base, programKind: programKinds(invocations, base) };
+  return { replacements, sourced, writes };
 }
-
-/** Whether a command is eval of text the run gives, which may set any name. */
-const isOpenEval = (words: ShellCommand, program: number): boolean =>
-  words[program]?.value === EVAL &&
-  words.slice(program + 1).some((word) => OPEN_TEXT_RE.test(word.raw));
-
-/** Whether a declaration builtin sets a variable of its function: not global by `-g`. */
-const isLocalDeclaration = (words: ShellCommand, program: number): boolean =>
-  LOCAL_BUILTINS.has(words[program]?.value ?? "") &&
-  !words.slice(program + 1).some((word) => GLOBAL_OPTION_RE.test(word.value));
-
-const NAME_CHARACTER_RE = /[A-Za-z0-9_]/;
 
 /** Whether a value's text expands a name (`$NAME`, `${NAME}`, `${NAME:-x}`), not a longer one. */
 function expandsName(raw: string, name: string): boolean {
@@ -182,123 +153,89 @@ function expandsName(raw: string, name: string): boolean {
 }
 
 /**
- * The ends of a declaration of name references (ADR-048, twentieth review): `$r` then reads, and
- * a set of `r` writes, the variable the value names, which the tool does not follow, so both
- * names are no longer known.
+ * The sets of a command (command-writes.ts) as events: an assignment gives its value; `local v`
+ * and `unset v` give none. An append keeps the value before it, so it gives no whole value; so
+ * does a set whose value expands the name itself (`PATH=./bin:$PATH`, `FLAGS="$FLAGS -x"`).
  */
-function referenceEnds({ words, scope }: Invocation): EndEvent[] {
-  return shellAssignments(words).flatMap(({ name, value, word }) =>
-    [name, value]
-      .filter((one) => NAME_RE.test(one))
-      .map((one): EndEvent => ({ kind: "end", name: one, at: word.start, scope })),
-  );
-}
-
-/** The sets of a command that sets variables of its shell: `F=x`, `export F=x`. */
-function setEvents(invocation: Invocation, program: number | undefined): (SetEvent | EndEvent)[] {
+function setEvents(invocation: Invocation, writes: KnownWrites): SetEvent[] {
   const { words, scope, isOnEveryPath } = invocation;
-  if (program !== undefined && !DECLARATION_BUILTINS.has(words[program]?.value ?? "")) {
-    return [];
-  }
-  const isLocal = program !== undefined && isLocalDeclaration(words, program);
-  if (isReferenceDeclaration(words)) {
-    return referenceEnds(invocation);
-  }
-  // An append keeps the value before it, so it gives no whole value; so does a set whose value
-  // expands the name itself (`PATH=./bin:$PATH`, `FLAGS="$FLAGS -x"`).
-  return shellAssignments(words).map(({ name, word, isAppend, head }) => {
+  const at = words[0]?.start ?? 0;
+  const { isLocal } = writes;
+  const sets = writes.sets.map(({ name, word, isAppend, head }): SetEvent => {
     const isSure = isOnEveryPath && !isAppend && !expandsName(word.raw.slice(head), name);
     return { kind: "set", name, at: word.start, scope, isSure, values: [word.start], isLocal };
   });
-}
-
-/**
- * The names `unset` empties, as sets of no value: a second shell started after it gets none
- * of them either. A name reference's target is not known, so `unset -n` ends what is known.
- */
-function unsetEvents(invocation: Invocation, program: number | undefined): VariableEvent[] {
-  const { words, scope, isOnEveryPath } = invocation;
-  if (program === undefined || words[program]?.value !== UNSET) {
-    return [];
-  }
-  const after = words.slice(program + 1);
-  const options = after.filter((word) => word.value.startsWith(OPTION_PREFIX));
-  if (options.some((word) => UNSET_FUNCTION_RE.test(word.value))) {
-    return [];
-  }
-  const isReference = options.some((word) => UNSET_REFERENCE_RE.test(word.value));
-  const at = words[program]?.start ?? 0;
-  return after
-    .filter((word) => NAME_RE.test(word.value))
-    .map((word): VariableEvent => {
-      const { value: name } = word;
-      return isReference
-        ? { kind: "end", name, at, scope }
-        : { kind: "set", name, at, scope, isSure: isOnEveryPath, values: [], isLocal: false };
-    });
-}
-
-/**
- * What a source or an eval does: the events of a file the tool reads, or else a source of code
- * the tool does not read.
- */
-function sourceEvents(invocation: Invocation, sourced: SourcedEvents): VariableEvent[] {
-  const { words, scope } = invocation;
-  const { program } = commandRoles(words);
-  if (isOpenEval(words, program ?? -1) || isComputedWrite(words, program ?? -1)) {
-    return [{ kind: "source", at: words[0]?.start ?? 0, scope }];
-  }
-  if (!isSourceCommand(words)) {
-    return [];
-  }
-  return sourced(invocation) ?? [{ kind: "source", at: words[0]?.start ?? 0, scope }];
-}
-
-/** What one command says of the variables, given the functions the text defines. */
-export function commandEvents(
-  invocation: Invocation,
-  functions: ReadonlySet<string>,
-  sourced: SourcedEvents = NO_SOURCED_EVENTS,
-): VariableEvent[] {
-  const { words, scope } = invocation;
-  const at = words[0]?.start ?? 0;
-  const { program } = commandRoles(words);
-  const events: VariableEvent[] = sourceEvents(invocation, sourced);
-  const ends = [
-    ...inputAssignments(words),
-    ...printfNames(words, program ?? -1),
-    ...expansionAssignments(words),
+  const empty = (name: string, isOwn: boolean): SetEvent => ({
+    ...{ kind: "set", name, at, scope, isSure: isOnEveryPath, values: [], isLocal: isOwn },
+  });
+  return [
+    ...sets,
+    ...writes.locals.map((name) => empty(name, true)),
+    ...writes.unsets.map((name) => empty(name, false)),
   ];
-  events.push(...ends.map((name) => ({ kind: "end", name, at, scope }) as const));
-  const callee = program === undefined ? undefined : words[program]?.value;
-  if (callee !== undefined && functions.has(callee)) {
-    events.push({ kind: "call", callee, at, scope, isSure: invocation.isOnEveryPath });
-  } else if (!isSourceCommand(words)) {
-    // A call of a function that a sourced file defines (shell-effects.ts).
-    events.push(...(sourced(invocation) ?? []));
+}
+
+/** What one command says of the variables (above), read with its text's context. */
+export function commandEvents(invocation: Invocation, context: EventContext): VariableEvent[] {
+  const { words, scope, isOnEveryPath } = invocation;
+  const at = words[0]?.start ?? 0;
+  const { replacements, sourced } = context;
+  const writes = commandWrites(invocation, context.writes);
+  if (writes.kind === "unknown") {
+    // What a command runs writes after its words are expanded, its program found in PATH too.
+    const ran = words.at(-1)?.end ?? at;
+    return [{ kind: "source", at: writes.isInWords ? at : ran, scope }];
   }
-  events.push(...setEvents(invocation, program), ...unsetEvents(invocation, program));
+  const isSource = isSourceCommand(words);
+  const events: VariableEvent[] = isSource ? [...(sourced(invocation) ?? [])] : [];
+  appendAll(
+    events,
+    writes.ends.map((name) => ({ kind: "end", name, at, scope }) as const),
+  );
+  const callee = calledFunction(invocation, replacements);
+  // A callback (`mapfile -C put`) is a maybe call; a program the run names may call any
+  // function of the text, which one event stands for (command-writes.ts).
+  const any: CallEvent["callee"][] = writes.isAnyFunctionCalled ? [ANY_FUNCTION] : [];
+  const maybe = [...writes.calls, ...any];
+  for (const named of maybe) {
+    events.push({ kind: "call", callee: named, at, scope, isSure: false });
+  }
+  if (callee !== undefined && replacements.functions.has(callee)) {
+    events.push({ kind: "call", callee, at, scope, isSure: isOnEveryPath });
+  } else if (!isSource) {
+    // A call of a function that a sourced file defines (shell-effects.ts).
+    appendAll(events, sourced(invocation) ?? []);
+  }
+  appendAll(events, setEvents(invocation, writes));
   return events;
 }
 
 /**
- * A command's events with each set of a name reference read as an end (ADR-048, twenty-first
- * review): `declare -n r` then `r=c` makes `$r` read `c`, which the tool does not follow.
+ * Whether an event changes the shell of its function or script: not one in a subshell or a
+ * second shell, whose changes stay there.
  */
-export const referenceSetEnds = (
-  events: readonly VariableEvent[],
-  references: ReadonlySet<string>,
-): VariableEvent[] =>
-  events.map((event) =>
-    event.kind === "set" && references.has(event.name)
-      ? { kind: "end", name: event.name, at: event.at, scope: event.scope }
-      : event,
-  );
+export function changesOuterShell(scope: CommandScope): boolean {
+  for (let at: CommandScope | undefined = scope; at !== undefined; at = parentOf(at)) {
+    if (SCOPE_KINDS[at.kind].isOwnShell) {
+      return false;
+    }
+    if (at.kind === "function") {
+      return true;
+    }
+  }
+  return true;
+}
 
-/** The end that a loop's name gets where the loop is written. */
-export const loopEvent = ({ name, offset, scope }: LoopVariable): EndEvent => ({
-  kind: "end",
-  name,
-  at: offset,
-  scope,
-});
+/**
+ * The ends that a loop's name gets where the loop is written: of the name, and of the targets a
+ * name reference writes; any name where a reference's target is not known.
+ */
+export function loopEvents(loop: LoopVariable, attributes: VariableAttributes): VariableEvent[] {
+  const { name, offset: at, scope } = loop;
+  const of = attributes.of(name);
+  if (of?.isReference === true && of.targets === undefined) {
+    return [{ kind: "source", at, scope }];
+  }
+  const targets = of?.isReference === true ? [...(of.targets ?? [])] : [];
+  return [name, ...targets].map((one): EndEvent => ({ kind: "end", name: one, at, scope }));
+}

@@ -1,4 +1,5 @@
 import { INSTALLERS, LAUNCHERS, type Launcher } from "./command-launchers.js";
+import { appendAll } from "./list-append.js";
 import { ASSIGNMENT_RE } from "./shell-assignments.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 
@@ -177,7 +178,7 @@ export function commandRoles(words: ShellCommand): CommandRoles {
     if (installer !== undefined) {
       const start = index + installer.words.length;
       const isData = installer.isRegistryQuery === true;
-      packages.push(...(isData ? [] : installArguments(words, start, installer.isRemoval)));
+      appendAll(packages, isData ? [] : installArguments(words, start, installer.isRemoval));
       return { program: undefined, packages };
     }
     const launcher = matchingPrefix(LAUNCHERS_BY_FIRST_WORD, nameAt, index);

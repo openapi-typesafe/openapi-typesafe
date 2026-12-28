@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import type { TextRange } from "./make-line-text.js";
 import type { MakeRule } from "./make-line-types.js";
 import { readMakeLines } from "./make-lines.js";
@@ -126,14 +127,14 @@ function evaluatedNames(
     const found = referencedNames(outsideRecipes(body), true);
     isAny = found.isComputed || isAny;
     const deeper = (inner: string) => ({ body: inner, depth: depth + 1 });
-    pending.push(...found.evaluated.map(deeper));
+    appendAll(pending, found.evaluated.map(deeper));
     for (const name of [...found.names].filter((one) => !templates.has(one))) {
       templates.add(name);
       const given = values.get(name) ?? [];
       if (given.some(namesGeneratorInHeader)) {
         names.add(name);
       }
-      pending.push(...given.map(deeper));
+      appendAll(pending, given.map(deeper));
     }
   }
   return { isAny, templates };
@@ -292,7 +293,7 @@ export function headerNames(text: string): HeaderNames {
       isAny = found.isComputed || isAny;
       const added = [...found.names].filter((next) => !names.has(next));
       merge(names, found);
-      pending.push(...added);
+      appendAll(pending, added);
     }
   }
   const graph = valueGraph(values, evaluated.templates);

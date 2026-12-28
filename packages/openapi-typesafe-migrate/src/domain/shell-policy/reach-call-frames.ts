@@ -1,5 +1,7 @@
+import { appendAll } from "../list-append.js";
 import type { CommandScope } from "../shell-invocations/command-scopes.js";
 import { type Timeline, valuesBetween } from "./reach-timelines.js";
+import { ANY_FUNCTION, type CallEvent } from "./variable-events.js";
 
 /**
  * The pieces of the walk of variable-reach.ts from a use in a function body to its calls: what
@@ -46,8 +48,8 @@ export function takeCall(frame: CallsFrame, reached: Reached): void {
   if (reached === undefined) {
     frame.values = undefined;
     frame.index = frame.calls.length;
-  } else {
-    frame.values?.push(...reached);
+  } else if (frame.values !== undefined) {
+    appendAll(frame.values, reached);
   }
 }
 
@@ -55,8 +57,8 @@ const PENDING = "pending";
 
 /** What the reading of calls needs of a text: its calls, its outside callers, the walk. */
 export interface CallsReading {
-  /** The offsets of the calls of each function of the text. */
-  readonly calls: ReadonlyMap<string, readonly number[]>;
+  /** The offsets of the calls of a function of the text, the calls of any function too. */
+  readonly calls: (name: string) => readonly number[];
   /** Whether the project's scripts call a function from outside the text, as known callers. */
   readonly isCalledOutside: (name: string) => boolean;
   /** The value given for a known outside caller, which may give a function's names any value. */
@@ -129,8 +131,8 @@ export class CallsReach {
       return { kind: "known", values: known === PENDING ? undefined : known };
     }
     this.atCalls.set(key, PENDING);
-    const { calls: byName, isCalledOutside, outside } = this.reading;
-    const calls = byName.get(body.name) ?? NO_CALLS;
+    const { calls: callsOf, isCalledOutside, outside } = this.reading;
+    const calls = callsOf(body.name);
     // Known callers outside the text give their values at the body's start; else the outside.
     const fromOutside = isCalledOutside(body.name) ? [...outside] : undefined;
     const values = calls.length === 0 ? fromOutside : [...(fromOutside ?? [])];
@@ -144,4 +146,27 @@ const NO_CALLS: readonly number[] = [];
 export function inFunction(timeline: Timeline, body: FunctionScope, until: number): WalkStep {
   const own = valuesBetween(timeline, body.span.start, until);
   return own === undefined ? { kind: "done", values: undefined } : { kind: "calls", body, own };
+}
+/**
+ * The offsets of the calls of a function of the text, in order: its own, and those that may call
+ * any function (`$f`), whose one list every function shares until a function's are read.
+ */
+export function callOffsets(calls: readonly CallEvent[]): (name: string) => readonly number[] {
+  const offsets = new Map<CallEvent["callee"], number[]>();
+  for (const { callee, at } of calls) {
+    const named = offsets.get(callee) ?? [];
+    named.push(at);
+    offsets.set(callee, named);
+  }
+  const any = offsets.get(ANY_FUNCTION) ?? [];
+  const merged = new Map<string, readonly number[]>();
+  return (name) => {
+    const own = offsets.get(name) ?? [];
+    if (own.length === 0 || any.length === 0) {
+      return own.length === 0 ? any : own;
+    }
+    const known = merged.get(name) ?? [...own, ...any].sort((left, right) => left - right);
+    merged.set(name, known);
+    return known;
+  };
 }

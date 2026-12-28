@@ -1,3 +1,4 @@
+import { appendAll } from "./list-append.js";
 import { rawStructure } from "./raw-word-structure.js";
 import { OPENER } from "./shell-lexer/structure-index.js";
 import type { Span } from "./source/span.js";
@@ -70,7 +71,7 @@ export function wordExpansions(raw: string): WordExpansion[] {
     const isParam = kind === OPENER.PARAM && raw.startsWith(PARAMETER_OPEN, at);
     const span = { start: at, end: index.endAt(at) };
     const expansion = isParam && index.isClosedAt(at) ? expansionAt(raw, span) : undefined;
-    found.push(...(expansion === undefined ? [] : [expansion]));
+    appendAll(found, expansion === undefined ? [] : [expansion]);
     at = SKIPPED.has(kind) || expansion !== undefined ? span.end : at + 1;
   }
   return found;

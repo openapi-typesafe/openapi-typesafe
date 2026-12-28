@@ -77,6 +77,12 @@ export const textSpan = (script: ScriptText, local: Span): ScriptSpan => ({
   span: placeOf(script, local),
 });
 
+/** A hole of a script's text that feeds a sink of this kind: a run or data. */
+export const sinkHole = (script: ScriptText, kind: "run" | "data") => (local: Span) => ({
+  ...textSpan(script, local),
+  sink: { kind },
+});
+
 /** The text of a command that the tool does not model. */
 export const unreadOf = (command: WritingCommand): Written => ({
   kind: "unread",

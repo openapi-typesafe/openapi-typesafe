@@ -1,5 +1,6 @@
 import { cliPathArguments, isGeneratorCliPath } from "./cli-path-arguments.js";
 import { type ImportedSpecifier, packageOfSpecifier } from "./declared-packages.js";
+import { appendAll } from "./list-append.js";
 import { MigrationBugError } from "./migration-bug.js";
 import type { Change, FileMigration, ManualStep } from "./migration-findings.js";
 import { isOldPackageNpmSpec, migrateNpmSpec } from "./npm-alias.js";
@@ -198,7 +199,7 @@ export function migrateModuleSpecifiers(
     const line = lineOf(found.start);
     const dynamic = found.isModuleSpecifier ? dynamicPackage(found.value) : undefined;
     if (renamed === undefined) {
-      manualSteps.push(...unrenamedSteps(found, line, dynamic));
+      appendAll(manualSteps, unrenamedSteps(found, line, dynamic));
       continue;
     }
     // A string inside a template that was replaced is part of the replacement, which keeps it as
@@ -208,12 +209,12 @@ export function migrateModuleSpecifiers(
       continue;
     }
     const cliSteps = cliPathSteps(text, found, { line, to: renamed.to });
-    manualSteps.push(...cliSteps);
+    appendAll(manualSteps, cliSteps);
     if (cliSteps.some((step) => step.kind === "cli-path-kept")) {
       continue;
     }
     changes.push({ kind: "specifier-renamed", line, from: found.value, to: renamed.to });
-    manualSteps.push(...renamedSteps(renamed, line));
+    appendAll(manualSteps, renamedSteps(renamed, line));
     migrated += `${text.slice(copiedUpTo, found.start)}${renamed.to}`;
     copiedUpTo = found.end;
   }

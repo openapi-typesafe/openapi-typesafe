@@ -1,4 +1,5 @@
 import type { Finding } from "./argument-findings.js";
+import { appendAll } from "./list-append.js";
 import {
   calledFunction,
   type Expansion,
@@ -66,7 +67,7 @@ function unreadCalls(text: string): UnreadCall[] {
     const nested = readArguments(text, expansion, closes).flatMap((argument) =>
       expansionsIn(text, closes, argument),
     );
-    pending.push(...nested.reverse());
+    appendAll(pending, nested.reverse());
   }
   return found;
 }
@@ -98,7 +99,7 @@ export function withoutPrintedText(text: string): string {
     if (printed !== undefined) {
       blankOutside(chars, printed, nested);
     }
-    pending.push(...nested);
+    appendAll(pending, nested);
   }
   return chars.join("");
 }

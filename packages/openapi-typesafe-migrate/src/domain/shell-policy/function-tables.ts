@@ -1,3 +1,4 @@
+import { appendAll } from "../list-append.js";
 import type { FunctionNames, FunctionTable } from "./sourced-functions.js";
 
 /** A name a table holds, with what a call of it leaves; none where no layer defines it. */
@@ -49,7 +50,7 @@ export class LayeredFunctions implements FunctionTable {
     for (let top = stack.at(-1); top !== undefined; top = stack.at(-1)) {
       const below = top.unreadLayers(name);
       if (below.length > 0) {
-        stack.push(...below);
+        appendAll(stack, below);
         continue;
       }
       stack.pop();

@@ -1,4 +1,5 @@
 import { commandRoles } from "../command-roles.js";
+import { appendAll } from "../list-append.js";
 import { type CommandScope, parentOf, SCOPE_KINDS } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import type { ShellCommand } from "../shell-word-parts.js";
@@ -81,13 +82,13 @@ function changingFunctions(invocations: readonly Invocation[]): ReadonlySet<stri
     }
     const program = words[commandRoles(words).program ?? -1]?.value ?? "";
     callers.set(program, [...(callers.get(program) ?? []), caller]);
-    pending.push(...(changesShellState(words) ? [caller] : []));
+    appendAll(pending, changesShellState(words) ? [caller] : []);
   }
   const changing = new Set<string>();
   for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
     if (!changing.has(name)) {
       changing.add(name);
-      pending.push(...(callers.get(name) ?? []));
+      appendAll(pending, callers.get(name) ?? []);
     }
   }
   return changing;
@@ -174,7 +175,7 @@ export function stateChangedBefore(invocations: readonly Invocation[]): boolean[
     const shell = ownShellOf(invocation.scope);
     if (isChanging[index] === true) {
       isGlobal ||= shell === undefined;
-      shells.push(...(shell === undefined ? [] : [shell]));
+      appendAll(shells, shell === undefined ? [] : [shell]);
     }
     return isChanged;
   });

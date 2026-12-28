@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
 import { scriptCalls } from "../../src/domain/package-script-calls.js";
 import { BASH5 } from "../support/bash-oracle.js";
-import { MAKE, makeArguments, migratedMakefile } from "../support/gnu-make.js";
+import { linkShells, MAKE, makeArguments, migratedMakefile } from "../support/gnu-make.js";
 
 /**
  * Words a caller passes on to a body that runs the generator reach the generator, which the tool
@@ -46,6 +46,7 @@ function run(files: Readonly<Record<string, string>>, command: readonly string[]
     writeFileSync(join(folder, "bin", name), ECHO_ARGV);
     chmodSync(join(folder, "bin", name), 0o755);
   }
+  linkShells(join(folder, "bin"), BASH5);
   writeFileSync(join(folder, "bin", "npm"), NPM);
   chmodSync(join(folder, "bin", "npm"), 0o755);
   for (const [path, text] of Object.entries(files)) {
@@ -69,6 +70,11 @@ describe.skipIf(BASH5 === undefined)("a shell body that passes its caller's word
       'g() { npx openapi-typescript a.yaml "$@"; }\nf() { g "$@"; }\nf -it\n',
     ],
     ['a function with "$1"', 'f() { npx openapi-typescript a.yaml "$1"; }\nf -it\n'],
+    // Call graph stage 1: a `shift` that runs once on every path moves the positions exactly.
+    [
+      "a function after a shift",
+      'gen() { shift; npx openapi-typescript "$@"; }\ngen x a.yaml -it\n',
+    ],
   ])("migrateProject renames the old flags at the callers of %s", async (_, text) => {
     const migrated = await migratedMakefile({ "gen.sh": text }, {});
     const after = run({ "gen.sh": migrated.files["gen.sh"] ?? "" }, [BASH5 ?? "", "gen.sh"]);
@@ -87,8 +93,8 @@ describe.skipIf(BASH5 === undefined)("a shell body that passes its caller's word
       'gen() { npx openapi-typescript "$1.yaml" "$2"; }\ngen a -it\n',
     ],
     [
-      "a function after a shift",
-      'gen() { shift; npx openapi-typescript "$@"; }\ngen x a.yaml -it\n',
+      "a function after a shift in a branch",
+      'gen() { [ -n "$1" ] && shift; npx openapi-typescript "$@"; }\ngen x a.yaml -it\n',
     ],
     [
       'a function with its own "set --"',
@@ -120,7 +126,6 @@ describe.skipIf(BASH5 === undefined)("a shell body that passes its caller's word
 
   it.each([
     ["a function that passes no word on", "gen() { npx openapi-typescript a.yaml; }\ngen\n"],
-    ["a script that uses $1 in a file name", 'npx openapi-typescript "$1.yaml" -o "$1.ts"\n'],
     ["an alias used with no old flag", "alias gen='npx openapi-typescript'\ngen a.yaml\n"],
     // Review of the simplification, round 3 (caller.json): every caller is known, none passes.
     [
@@ -129,6 +134,17 @@ describe.skipIf(BASH5 === undefined)("a shell body that passes its caller's word
     ],
     ['a script whose "$1" is the spec', '#!/bin/sh\nnpx openapi-typescript "$1" -o out.ts\n'],
   ])("migrateProject gives no caller step for %s", async (_, text) => {
+    const migrated = await migratedMakefile({ "gen.sh": text }, {});
+
+    expect(callerSteps(migrated.allSteps)).toEqual([]);
+  });
+
+  // A word that glues a parameter to text is open ("One reading of words"), but here it is the
+  // spec and the value of `-o`, where the generator takes no flag (flag-places.ts): callers the
+  // tool cannot see need no step there.
+  it("migrateProject gives no step for a script that uses $1 only in file names", async () => {
+    const text = 'npx openapi-typescript "$1.yaml" -o "$1.ts"\n';
+
     const migrated = await migratedMakefile({ "gen.sh": text }, {});
 
     expect(callerSteps(migrated.allSteps)).toEqual([]);
@@ -158,6 +174,20 @@ describe.skipIf(MAKE === undefined)("a make body that a $(call) passes words to"
 
     expect(after.stdout).toContain("[openapi-typesafe] [a.yaml] [--watch]");
   });
+
+  // Make's `$@`, `$*` and `$<` name the target and its parts: no caller's words (a regression of
+  // the third review of stage 1, which read them as the shell's `"$@"`).
+  it.each([
+    ["a pattern rule of the generator", "%.ts: %.yaml\n\tnpx openapi-typescript $< -o $@\n"],
+    ["a rule of a variable program", "%.o: %.c\n\t$(CC) -MT $@ -MF d/$*.d -o $@ $<\n"],
+  ])(
+    "migrateProject gives no caller step for make's automatic variables in %s",
+    async (_, text) => {
+      const migrated = await migratedMakefile({ Makefile: text }, {});
+
+      expect(callerSteps(migrated.steps)).toEqual([]);
+    },
+  );
 
   it("migrateProject gives no caller step for $(1) inside a file name", async () => {
     const text =
@@ -304,21 +334,26 @@ describe("a generator word that the file gives no value", () => {
     expect(migrated.allSteps).toEqual([]);
   });
 
+  // `FLAGS` copies `$1` exactly (parameter-copies.ts), so it is decided as `$1` is: the
+  // generator is renamed, and the callers the tool cannot see get the step for their flags.
   it.skipIf(BASH5 === undefined)(
-    "bash runs the kept generator with the flags of FLAGS",
+    "migrateProject reads a copy of $1 as $1, with the step for its unseen callers",
     async () => {
       const text = 'FLAGS="$1"\nnpx openapi-typescript a.yaml $FLAGS\n';
-      const before = run({ "gen.sh": text }, [BASH5 ?? "", "gen.sh", "-it"]);
+      const before = run({ "gen.sh": text }, [BASH5 ?? "", "gen.sh", "--immutable"]);
 
       const migrated = await migratedMakefile({ "gen.sh": text }, {});
       const after = run({ "gen.sh": migrated.files["gen.sh"] ?? text }, [
         BASH5 ?? "",
         "gen.sh",
-        "-it",
+        "--immutable",
       ]);
 
-      expect(before).toContain("[openapi-typescript] [a.yaml] [-it]");
-      expect(after).toBe(before);
+      expect(before).toContain("[openapi-typescript] [a.yaml] [--immutable]");
+      expect(after).toContain("[openapi-typesafe] [a.yaml] [--immutable]");
+      expect(callerSteps(migrated.allSteps)).toEqual([
+        expect.objectContaining({ edge: "no-visible-caller" }),
+      ]);
     },
   );
 

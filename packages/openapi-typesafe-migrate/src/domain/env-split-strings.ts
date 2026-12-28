@@ -1,3 +1,5 @@
+import { appendAll } from "./list-append.js";
+
 /**
  * The `-S` string of `env` (`env -S 'bash -e' -c`, `#!/usr/bin/env -S python3 -u`), split
  * into words as env splits it, so the program it starts is seen (program-shells.ts). The rules
@@ -127,7 +129,7 @@ export function withEnvSplitStrings(words: readonly string[]): string[] {
     const split = isEnvOption ? splitValue(words, at) : undefined;
     if (split !== undefined) {
       // The split words are read as the words of the line: env's options among them included.
-      result.push(...envSplitWords(split.text));
+      appendAll(result, envSplitWords(split.text));
       at += split.width - 1;
       isEnvOption = false;
       continue;

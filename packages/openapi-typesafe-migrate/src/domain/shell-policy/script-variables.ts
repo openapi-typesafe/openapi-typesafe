@@ -23,7 +23,10 @@ import { variableReach } from "./variable-reach.js";
 const GENERATOR_OR_OTHER: VariableProgram = "generator-or-other";
 
 /** The commands a reading found, with the names their loops set. */
-export type ReadCommands = Pick<FoundInvocations, "invocations" | "loopVariables" | "holeScopes">;
+export type ReadCommands = Pick<
+  FoundInvocations,
+  "invocations" | "loopVariables" | "holeScopes" | "fedScripts"
+>;
 
 /** What runs in a text's shell besides its own commands: the files it sources, earlier texts. */
 export interface ShellSurroundings {

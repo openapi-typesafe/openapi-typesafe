@@ -12,6 +12,9 @@ and changes), [ADR-003](../../adr/003-dependency-policy.md) (dependencies),
 [ADR-034](../../adr/034-what-semver-covers-in-1x.md) (what 1.x promises; the tool's message
 texts and its `--log` format are not part of it).
 
+Related design: [migrate-call-graph.md](migrate-call-graph.md) (proposed: one call graph for
+"which places run this body, and with which words").
+
 ## Why the design changes
 
 The tool renames the old packages and the `openapi-typescript` command in shell scripts,
@@ -831,6 +834,17 @@ and an as-built note per stage are in ADR-048, "Fail closed"):
 
 The gate of each stage is the real corpus: zero lost automatic renames that were provably right,
 every other lost rename explained, every added step read.
+
+### Parameter forms
+
+A parameter expansion is read in one place, `shell-lexer/parameter-forms.ts`: `parameterFormOf`
+maps the written text of a `param` part (`$1`, `"${@:2}"`, `${1:-x}`, `${1:+…}`, `$X`,
+`${a[@]}`) to a closed union (positional, positional with a default, open positional, named,
+other), and `readsPositional` says whether a text reads a positional parameter at all. Readers
+match the union exhaustively; a form not listed as exact is open, never guessed. A shell word is
+then read once, by `readWord` of the call graph (migrate-call-graph.md, "One reading of words"):
+literal, one exact slot, or open. No regular expression outside `parameter-forms.ts` reads a
+positional form; `test/one-parameter-reading.test.ts` checks it.
 
 ## What stays
 

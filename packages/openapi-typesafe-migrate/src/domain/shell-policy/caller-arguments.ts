@@ -7,7 +7,7 @@ import { FLAG_RENAMES } from "../package-names.js";
  * `gen() { npx openapi-typescript "$@"; }` then `gen a.yaml -it`, a make `$(call run,-it)`
  * with `$(1)` in the body, or `alias gen='npx openapi-typescript'` then `gen a.yaml -it`. Where a
  * function's callers in the script give it only literal words that reach the generator alone,
- * their old flags are renamed with the generator's name (script-function-callers.ts). Else, where
+ * their old flags are renamed with the generator's name (graph-caller-steps.ts). Else, where
  * every caller is known and none passes an old flag, there is no step; otherwise a step names the
  * old flags the tool sees passed (ADR-048, sixteenth review), also where the callers are not all
  * known (a script's or an entrypoint's `"$@"`, with the flags of the runs the project shows).

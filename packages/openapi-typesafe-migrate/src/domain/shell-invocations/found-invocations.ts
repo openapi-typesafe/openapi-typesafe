@@ -16,9 +16,10 @@ import {
 } from "./data-flow.js";
 import { type DataUses, emptyUses, unsafeKeys, unsafeVariables } from "./data-safety.js";
 import type { EnvBlocks } from "./env-file-writes.js";
+import { type FedScript, fedScripts } from "./fed-scripts.js";
 import { heldCommands } from "./held-commands.js";
-import type { ScriptSink } from "./nested-scripts.js";
 import type { Written } from "./producer-texts.js";
+import { type FilledHole, type RunningHoles, runningHoles } from "./running-holes.js";
 import type { ScriptSpan, ScriptText } from "./script-text.js";
 import { type CommandOutput, dataFilled, filledTexts, writtenParts } from "./written-texts.js";
 
@@ -78,53 +79,12 @@ export interface FoundInvocations {
    * of the same file system (a RUN of the stage, a step of the job) that writes one wrote code.
    */
   readonly runFiles: readonly string[];
+  /** The files a pipe gives a shell as its script, with that shell's command (FedScript). */
+  readonly fedScripts?: readonly FedScript[];
   /** The names that `for` and `select` loops set, from words only the run knows. */
   readonly loopVariables: readonly LoopVariable[];
   /** The holes of second shells' texts, each in the scope that fills it. */
   readonly holeScopes: readonly HoleScope[];
-}
-
-/**
- * An expansion that fills a derived script, with what runs that script (none for a text that
- * may not run), and the variable the expansion reads (`$x`, `"${x}"`), if it is one.
- */
-export interface FilledHole extends ScriptSpan {
-  readonly sink?: ScriptSink | undefined;
-  readonly variable?: string | undefined;
-}
-
-/**
- * Whether the script of each hole runs: an eval's or `sh -c`'s, or a variable's value where an
- * eval or `sh -c` expands that variable, through other variables too (`y=$x; eval "$y"`).
- */
-function runningHoles(holes: readonly FilledHole[]): {
-  readonly isRun: (hole: FilledHole) => boolean;
-  readonly evaluated: ReadonlySet<string>;
-} {
-  const reads = new Map<string, string[]>();
-  const pending: string[] = [];
-  for (const hole of holes) {
-    if (hole.variable === undefined) {
-      continue;
-    }
-    if (hole.sink?.kind === "run") {
-      pending.push(hole.variable);
-    } else if (hole.sink?.kind === "variable") {
-      const names = reads.get(hole.sink.name) ?? [];
-      names.push(hole.variable);
-      reads.set(hole.sink.name, names);
-    }
-  }
-  const evaluated = new Set<string>();
-  for (let name = pending.pop(); name !== undefined; name = pending.pop()) {
-    if (!evaluated.has(name)) {
-      evaluated.add(name);
-      pending.push(...(reads.get(name) ?? []));
-    }
-  }
-  const isRun = (hole: FilledHole): boolean =>
-    hole.sink?.kind === "run" || (hole.sink?.kind === "variable" && evaluated.has(hole.sink.name));
-  return { isRun, evaluated };
 }
 
 /** A script being read, and what the reading knows of where it is. */
@@ -251,7 +211,7 @@ function runningData(found: Found, running: Running, isInRunHole: InRunHole): Ru
   return { runKeys: [...runKeys, ...[...variables].map(variableKey)], variables, live };
 }
 
-type Running = ReturnType<typeof runningHoles>;
+type Running = RunningHoles;
 type InRunHole = ReturnType<typeof containment>;
 const VARIABLE = variableKey("");
 const isData = (hole: FilledHole): boolean => hole.sink?.kind === "data";
@@ -309,6 +269,7 @@ export function foundInvocations(found: Found, isOutputValue = false): FoundInvo
     runFiles: [...data.live].filter(isFileKey),
     config: config.map((text) => text.text),
     loopVariables: found.loopVariables,
+    fedScripts: fedScripts(found.flow),
     holeScopes: found.holeScopes,
   };
 }

@@ -1,4 +1,5 @@
 import { logicalLines } from "../line-continuations.js";
+import { appendAll } from "../list-append.js";
 import type { EmbeddedScript, Hole, ScriptMode } from "../source/embedded-script.js";
 import { composeMaps, identityMap, type SourceMap, sourceOffset } from "../source/source-map.js";
 import type { Span } from "../source/span.js";
@@ -96,7 +97,7 @@ function pasteText(paster: ValuePaster, script: EmbeddedScript, paste: Paste): P
     text.budget = MAX_PASTED_TEXT;
     if (value === undefined || !appendValue(text, value, place)) {
       keepScriptHole(text, script, hole);
-      text.held.push(...heldRanges(paster, script, hole));
+      appendAll(text.held, heldRanges(paster, script, hole));
     }
     copied = hole.span.end;
   });

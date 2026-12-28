@@ -1,4 +1,5 @@
 import { LAUNCHERS, type Launcher } from "./command-launchers.js";
+import { appendAll } from "./list-append.js";
 
 /**
  * The words of the command that launchers run (ADR-048, nineteenth and twentieth reviews):
@@ -87,7 +88,7 @@ export function launchedCommand(values: readonly string[]): LaunchedCommand {
     while (at < words.length && isLauncherOption(words[at] as string)) {
       const word = words[at] as string;
       isRelocated ||= isRelocating(launcher, word);
-      settings.push(...(ASSIGNMENT_RE.test(word) ? [assignedName(word)] : []));
+      appendAll(settings, ASSIGNMENT_RE.test(word) ? [assignedName(word)] : []);
       at += launcher.valueOptions.has(word) ? 2 : 1;
     }
     isFromInput ||= launcher.words.join(" ") === INPUT_LAUNCHER;

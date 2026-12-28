@@ -1,4 +1,5 @@
 import { commandRoles } from "../command-roles.js";
+import { appendAll } from "../list-append.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 
 /**
@@ -57,7 +58,7 @@ function compgenWords(words: readonly string[]): CompgenWords {
   for (let index = 0; index < words.length; index++) {
     const word = words[index] ?? "";
     if (word === END_OF_OPTIONS) {
-      read.operands.push(...words.slice(index + 1));
+      appendAll(read.operands, words.slice(index + 1));
       break;
     }
     if (word === ACTION_OPTION) {

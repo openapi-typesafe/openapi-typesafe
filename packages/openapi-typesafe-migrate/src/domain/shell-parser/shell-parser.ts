@@ -1,3 +1,4 @@
+import { appendAll } from "../list-append.js";
 import type { ShellToken } from "../shell-lexer/word-parts.js";
 import { isCompoundStart, parseCoproc, skipTime } from "./bash-commands.js";
 import {
@@ -261,7 +262,7 @@ export function parseShell(
     const line = state.pos;
     try {
       skipLineBreaks(state);
-      body.push(...parseLine(state));
+      appendAll(body, parseLine(state));
       isDone = peek(state) === undefined;
     } catch (error) {
       if (!(error instanceof ParseStop)) {

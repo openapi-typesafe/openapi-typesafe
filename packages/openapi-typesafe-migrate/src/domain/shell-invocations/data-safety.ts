@@ -1,4 +1,5 @@
 import { commandRoles } from "../command-roles.js";
+import { appendAll } from "../list-append.js";
 import { shellAssignments } from "../shell-assignments.js";
 import type { Redirect } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
@@ -113,7 +114,7 @@ function safeWords(site: DataSite, safety: Safety): Span[] {
     start: word.start,
     end: word.start + variable.length,
   }));
-  spans.push(...outputTargets(site.redirects));
+  appendAll(spans, outputTargets(site.redirects));
   const program = commandRoles(words).program;
   const programWord = program === undefined ? undefined : words[program];
   if (program === undefined || programWord === undefined) {

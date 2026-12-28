@@ -16,6 +16,7 @@ import { QuotedStringScanner } from "../fakes/quoted-string-scanner.js";
 import { RecordingLogger } from "../fakes/recording-logger.js";
 import { StubCallbackRewriter } from "../fakes/stub-callback-rewriter.js";
 import { ALIAS_GROWTH_CASES } from "./alias-growth-cases.js";
+import { CALL_GRAPH_GROWTH_CASES } from "./call-graph-growth-cases.js";
 import { CHAIN_GROWTH_CASES } from "./chain-growth-cases.js";
 import { DATA_GROWTH_CASES } from "./data-growth-cases.js";
 import { DEEP_CHAIN_GROWTH_CASES } from "./deep-chain-growth-cases.js";
@@ -593,6 +594,7 @@ export const GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   ...ROUND23_GROWTH_CASES,
   ...ROUND24_GROWTH_CASES,
   ...ROUND25_GROWTH_CASES,
+  ...CALL_GRAPH_GROWTH_CASES,
   "Compose escapes without a closing brace": {
     base: 50_000,
     run: (size) => withoutDollarEscapes("$${".repeat(size)).length,

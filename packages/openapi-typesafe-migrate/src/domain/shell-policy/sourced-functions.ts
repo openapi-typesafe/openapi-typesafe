@@ -1,10 +1,18 @@
 import { placedAssignments } from "../appended-assignments.js";
 import { commandRoles } from "../command-roles.js";
+import { appendAll } from "../list-append.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
 import { findInvocations } from "../shell-invocations/invocation-finder.js";
 import type { LeftName } from "./prior-names.js";
 import { changesFolder } from "./source-paths.js";
-import { commandEvents, type VariableEvent } from "./variable-events.js";
+import {
+  ANY_FUNCTION,
+  changesOuterShell,
+  commandEvents,
+  type EventContext,
+  eventContext,
+  type VariableEvent,
+} from "./variable-events.js";
 
 /**
  * The functions a sourced file defines, as a script that sources it and calls one reads them: a
@@ -53,7 +61,8 @@ interface AddedValues {
 /** The names one body event leaves, added to `found`; false where the body may set any name. */
 function addEvent(found: Map<string, LeftName>, event: VariableEvent, valueAt: ValueAt): boolean {
   if (event.kind === "source") {
-    return false;
+    // Code the tool does not read in a subshell of the body changes nothing after it.
+    return !changesOuterShell(event.scope);
   }
   if (event.kind !== "set" && event.kind !== "end") {
     return true;
@@ -89,6 +98,15 @@ type BodyStep =
   | { readonly kind: "own"; readonly callee: string }
   | { readonly kind: "event"; readonly event: VariableEvent };
 
+/** The steps of one event of a body: a call of any function is a call of each of the file's. */
+function eventSteps(event: VariableEvent, functions: ReadonlySet<string>): BodyStep[] {
+  if (event.kind !== "call") {
+    return [{ kind: "event", event }];
+  }
+  const callees = event.callee === ANY_FUNCTION ? [...functions] : [event.callee];
+  return callees.map((callee): BodyStep => ({ kind: "own", callee }));
+}
+
 /** A body being read, on the explicit stack of the reading: its steps and the names so far. */
 interface BodyFrame {
   readonly name: string;
@@ -108,9 +126,12 @@ class FunctionReading {
   private readonly valueAt: ValueAt;
   /** The functions of the files the file sources, which its bodies may call. */
   private readonly sourced: FunctionTable;
+  /** What the file's commands are read with: its sources are read as calls of their functions. */
+  private readonly context: EventContext;
 
   constructor(found: FoundInvocations, sourced: FunctionTable) {
     this.sourced = sourced;
+    this.context = eventContext(found.invocations, { eventsAt: NO_EVENTS, functions: sourced });
     for (const invocation of found.invocations) {
       const { functionName } = invocation;
       if (functionName !== undefined) {
@@ -210,10 +231,8 @@ class FunctionReading {
       if (!functions.has(callee) && this.sourced.has(callee)) {
         steps.push({ kind: "sourced", names: this.sourced.get(callee) });
       }
-      for (const event of commandEvents(invocation, functions)) {
-        steps.push(
-          event.kind === "call" ? { kind: "own", callee: event.callee } : { kind: "event", event },
-        );
+      for (const event of commandEvents(invocation, this.context)) {
+        appendAll(steps, eventSteps(event, functions));
       }
     }
     return steps;
@@ -231,6 +250,8 @@ class FunctionReading {
 }
 
 const PENDING = "pending";
+/** A source in a sourced file's body: the body may set any name (`addEvent`). */
+const NO_EVENTS = (): undefined => undefined;
 
 /** Whether a shell text defines a function. */
 export const definesFunction = (text: string): boolean =>
