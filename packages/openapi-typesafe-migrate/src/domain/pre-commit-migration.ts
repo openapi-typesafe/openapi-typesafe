@@ -44,7 +44,7 @@ function listsByHook(strings: readonly DocumentString[], key: string) {
  * The script of each hook (ADR-048): its entry, which pre-commit splits into words as a shell
  * would, then each of its args as one word as it is.
  */
-function hookScripts(text: string, strings: readonly DocumentString[]): EmbeddedRead[] {
+export function hookScripts(text: string, strings: readonly DocumentString[]): EmbeddedRead[] {
   const args = listsByHook(strings, ARGS_KEY);
   return strings
     .filter((string) => string.path.at(-1) === ENTRY_KEY)

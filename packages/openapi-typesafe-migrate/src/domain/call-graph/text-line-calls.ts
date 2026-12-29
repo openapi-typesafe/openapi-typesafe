@@ -53,7 +53,7 @@ export interface LineReading {
 const NAME_CHARACTER_RE = /[A-Za-z0-9._-]/;
 const NEWLINE = "\n";
 /** What follows the quote that closes a string holding a command, or a key: its end. */
-const HOLDER_END_RE = /^\s*(?:$|[,:;}\])])/;
+const HOLDER_ENDS = ",:;}])";
 const UNREAD_SITE: OpenEdge = "unread-site";
 /** A letter glued to the quote that opens a string of another kind (`f'…'`, `r"…"`). */
 const STRING_PREFIX_RE = /[A-Za-z]/;
@@ -89,6 +89,18 @@ function namingWords(invocation: Invocation, target: LineTarget): number[] {
   const isNamed = (value: string) =>
     target.kind === "segment" ? namedSegment(value) === target.segment : value === target.name;
   return invocation.words.flatMap((word, index) => (isNamed(word.value) ? [index] : []));
+}
+
+/**
+ * Whether what follows the quote that closes a string at `at` ends it. It is read in place: a
+ * slice of the rest of the line for each of its N strings would copy the line N times.
+ */
+function isHolderEnd(line: string, at: number): boolean {
+  let index = at;
+  while (index < line.length && BLANK_RE.test(line[index] as string)) {
+    index += 1;
+  }
+  return index === line.length || HOLDER_ENDS.includes(line[index] as string);
 }
 
 /** The last character before `at` that is no blank, or "". */
@@ -131,7 +143,7 @@ function quotedTexts(line: string): LineText[] {
   return hostLiterals(line).map((literal): LineText => {
     // A prefix glued to the quote makes another kind of string (`f'…'`, `r"…"`).
     const isPrefixed = STRING_PREFIX_RE.test(line[literal.start - 1] ?? "");
-    const isEnded = literal.isClosed && HOLDER_END_RE.test(line.slice(literal.end));
+    const isEnded = literal.isClosed && isHolderEnd(line, literal.end);
     return {
       text: literal.text,
       offsetOf: (index) => literal.offsets[index] ?? literal.end,
@@ -147,13 +159,19 @@ function runsIn(text: LineText, target: LineTarget, location: string): GraphCall
   return invocations.flatMap((invocation) =>
     namingWords(invocation, target).map((at): GraphCall => {
       const word = invocation.words[at] as ShellWord;
-      const reading = { callerWords: UNCHANGED_WORDS, isEditable: false, words: readOwnForm };
-      const pieces = piecesOf(invocation, at + 1, reading);
+      const run = { ...wordRun(invocation, at, location), at: text.offsetOf(word.start) };
       // Words the line adds past the quotes reach the run unread.
-      const edge = text.isContinued ? UNREAD_SITE : appendedEdge(invocation, at);
-      return { ...ROOT, path: "", at: text.offsetOf(word.start), location, pieces, edge };
+      return text.isContinued ? { ...run, edge: UNREAD_SITE } : run;
     }),
   );
+}
+
+/** The run of what the word at `at` of a command names, with the words after it. */
+export function wordRun(invocation: Invocation, at: number, location: string): GraphCall {
+  const reading = { callerWords: UNCHANGED_WORDS, isEditable: false, words: readOwnForm };
+  const pieces = piecesOf(invocation, at + 1, reading);
+  const edge = appendedEdge(invocation, at);
+  return { ...ROOT, path: "", at: invocation.words[at]?.start ?? 0, location, pieces, edge };
 }
 
 const ROOT = { from: undefined, isSure: false, isEditable: false } as const;

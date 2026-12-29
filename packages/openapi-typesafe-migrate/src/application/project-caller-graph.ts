@@ -18,6 +18,7 @@ import type { ScriptCallerGraph, SourceSite } from "../domain/shell-policy/shell
 import { sourcedNames } from "../domain/shell-policy/sourced-names.js";
 import { lineLocator } from "../domain/text-lines.js";
 import { documentCode, isDocumentFile } from "./document-code.js";
+import { HostFiles } from "./host-files.js";
 import { JustGraphCalls } from "./just-graph-calls.js";
 import { ManifestGraphCalls, manifestEdge } from "./manifest-graph-calls.js";
 import type { ProjectCommandIndex } from "./project-command-index.js";
@@ -66,6 +67,8 @@ interface CallFiles {
   readonly manifests: ManifestGraphCalls;
   readonly justfiles: JustGraphCalls;
   readonly callsOf: (path: string) => ShellCalls | undefined;
+  /** The files of other languages, with the calls in their shell texts. */
+  readonly hosts: HostFiles;
 }
 
 /** The line of a call, from its `path:line` location. */
@@ -98,10 +101,11 @@ function codeOfLines(text: string): (line: number) => readonly string[] {
   return (line) => code[line - 1] ?? [];
 }
 
-/** The calls of the target in one file: its commands, then its other lines (above). */
+/** The calls of the target in one file: its commands and shell texts, then its other lines. */
 function fileCalls(file: string, target: LineTarget, files: CallFiles): GraphCall[] {
   const text = files.texts.get(file) ?? "";
-  const commands = shellCalls(file, target, files);
+  const hosted = files.hosts.callsIn(file, text).callsOf(target);
+  const commands = [...shellCalls(file, target, files), ...hosted];
   const reading = {
     path: file,
     hasWordLists: !isManifest(file),
@@ -283,7 +287,9 @@ export async function projectCallerGraphs(
   const read = frontEnds({ texts, project, commands, isShellText, siteOf });
   const { manifests, justfiles, callsOf, fileCallsOf } = read;
   const index = segmentIndex([...project], texts);
-  const graph = new CallerGraph(shellGraphSource(callsOf, outerCalls({ ...read, index, texts })));
+  const hosts = commands?.hosts ?? new HostFiles(undefined);
+  const outer = outerCalls({ ...read, index, texts, hosts });
+  const graph = new CallerGraph(shellGraphSource(callsOf, outer));
   const withCalls = (calls: ShellCalls | undefined) => calls && { graph, calls };
   return {
     ofFile: (path) => withCalls(readers.has(path) ? fileCallsOf(path) : undefined),

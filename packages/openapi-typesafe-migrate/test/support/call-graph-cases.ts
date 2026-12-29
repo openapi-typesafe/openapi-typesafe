@@ -87,7 +87,7 @@ const COMPOSITE_CASES: readonly CallGraphCase[] = [
     },
     kept: ["Makefile"],
     callers: ["gen/action.yml:4"],
-    fixedIn: 3,
+    fixedIn: 4,
   },
   {
     name: "a workflow step runs npm with an old flag (control)",
@@ -389,7 +389,7 @@ const OTHER_CASES: readonly CallGraphCase[] = [
     },
     kept: ["package.json"],
     callers: ["Jenkinsfile:1", "package.json:7"],
-    fixedIn: 3,
+    fixedIn: 4,
   },
   {
     name: "a CI env value read by a grandchild script (value owner)",
@@ -423,7 +423,9 @@ const OTHER_CASES: readonly CallGraphCase[] = [
       "ci.sh": "task gen -- -it\n",
     },
     kept: ["Taskfile.yml"],
-    callers: ["ci.sh:1"],
+    // No slots for a task's or a workflow's inputs (migrate-call-graph.md): the name is kept
+    // with a step at the hole, not at the caller.
+    callers: [],
     fixedIn: 3,
   },
   {
@@ -435,7 +437,7 @@ const OTHER_CASES: readonly CallGraphCase[] = [
         "on: push\njobs:\n  b:\n    uses: ./.github/workflows/gen.yml\n    with:\n      flags: -it\n",
     },
     kept: [".github/workflows/gen.yml"],
-    callers: [".github/workflows/ci.yml:6"],
+    callers: [],
     fixedIn: 3,
   },
 ];
@@ -477,7 +479,7 @@ const CONTINUED_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["Jenkinsfile:3"],
-    fixedIn: 3,
+    fixedIn: 4,
   },
   {
     name: "a workflow passes an old flag after npm's -- to a forwarding script",

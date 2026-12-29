@@ -1,0 +1,164 @@
+import {
+  type HostFrame,
+  type HostValue,
+  isLine,
+  isWritten,
+  valueWord,
+} from "./host-code-expressions.js";
+import { type CodeLanguage, HostCodeReader } from "./host-code-reader.js";
+import { type HostText, lineText, wordsText } from "./host-command-texts.js";
+import { appendAll } from "./list-append.js";
+
+/**
+ * The shell texts of a program or a data file (docs/architecture/migrate-call-graph.md, "One
+ * reading of a host file"): what the calls that run a command get (`execSync("…")`,
+ * `subprocess.run([…])`, `sh '…'`), what the keys that hold one are set to (`cmd = […]`,
+ * `"command": "npm", "args": […]`), and the entries of a table of commands. Every other string of
+ * several words and every other list of words is shown: a message, or data the tool does not know.
+ */
+
+/** The functions of the host languages that run a command, by the last part of their name. */
+const RUN_FUNCTIONS: ReadonlySet<string> = new Set([
+  ...["exec", "execSync", "execAsync", "execPromise", "execFile", "execFileSync"],
+  ...["spawn", "spawnSync", "execa", "execaSync", "execaCommand", "execaCommandSync", "$", "$$"],
+  ...["run", "Popen", "popen", "call", "check_call", "check_output", "getoutput", "system"],
+  ...["getstatusoutput", "create_subprocess_exec", "create_subprocess_shell"],
+  ...["sh", "bat", "shell", "Command", "ProcessBuilder", "local", "local_resource"],
+]);
+/** The keys whose value is a command. */
+const RUN_KEYS: ReadonlySet<string> = new Set(["run", "cmd", "command", "script", "entry"]);
+/** The key of the words after the command beside it. */
+const ARGUMENTS_KEY = "args";
+/** The objects whose every string is a command (command-paths.ts). */
+const TABLE_KEYS: ReadonlySet<string> = new Set(["commands", "lint-staged", "simple-git-hooks"]);
+/** The scripts of a manifest, which its own front-end reads. */
+const SCRIPTS_KEY = "scripts";
+const LIST = "[";
+
+/** What the reader is told of the file. */
+export interface CodeFile {
+  readonly language: CodeLanguage;
+  /** Whether every string of the file is a command (`.lintstagedrc.json`). */
+  readonly isTable: boolean;
+  /** Whether it is a package.json, whose scripts are bodies of their own. */
+  readonly isManifest: boolean;
+}
+
+class CommandTexts {
+  readonly found: HostText[] = [];
+  private readonly file: CodeFile;
+
+  constructor(file: CodeFile) {
+    this.file = file;
+  }
+
+  /** Reads what a bracket holds, or one value of the top of the file. */
+  readFrame(frame: HostFrame): void {
+    if (this.file.isManifest && frame.keys[0] === SCRIPTS_KEY) {
+      return;
+    }
+    const isTable = this.file.isTable || frame.keys.some((key) => TABLE_KEYS.has(key));
+    if (frame.callee !== undefined && RUN_FUNCTIONS.has(frame.callee)) {
+      this.readCall(frame.values);
+    } else if (frame.opener === LIST) {
+      this.readList(frame.values, true);
+    } else {
+      this.readEntries(frame.values, isTable);
+    }
+  }
+
+  /** The entries of an object or a block: a command key takes the words of `args` beside it. */
+  private readEntries(values: readonly HostValue[], isTable: boolean): void {
+    const args = values.find(({ key }) => key === ARGUMENTS_KEY);
+    const program = values.find(({ key }) => key !== undefined && RUN_KEYS.has(key));
+    const hasArguments = args !== undefined && program !== undefined && isWritten(program);
+    if (hasArguments) {
+      this.addLine([program, ...(args.list ?? [])], args.list === undefined ? args : undefined);
+    }
+    for (const value of values) {
+      if (!hasArguments || (value !== args && value !== program)) {
+        this.readValue(value, isTable);
+      }
+    }
+  }
+
+  /** The text of a program with the words of its arguments: a shell may run it (vscode). */
+  private addLine(values: readonly HostValue[], tail?: HostValue): void {
+    const [program, ...words] = values;
+    const line = program === undefined ? [] : valueWord(program);
+    const blank = { text: " ", offsets: [line[0]?.offsets[0] ?? 0], isOpen: false };
+    const rest = [...words, ...(tail === undefined ? [] : [tail])];
+    this.found.push(
+      lineText([...line, ...rest.flatMap((word) => [blank, ...valueWord(word)])], false),
+    );
+  }
+
+  private readValue(value: HostValue, isTable: boolean): void {
+    const { key, head, list } = value;
+    const isRun =
+      isTable ||
+      (key !== undefined && RUN_KEYS.has(key)) ||
+      (head !== undefined && RUN_FUNCTIONS.has(head));
+    if (list !== undefined) {
+      const isTableKey = key !== undefined && TABLE_KEYS.has(key);
+      this.readList(list, !isRun && !isTableKey, isTable || isTableKey);
+    } else if (isWritten(value) && (isRun || isLine(value))) {
+      this.found.push(lineText(valueWord(value), !isRun));
+    }
+  }
+
+  /** A list and the lists in it, however deep. */
+  private readList(list: readonly HostValue[], isShown: boolean, isTable = false): void {
+    const pending = [list];
+    for (let values = pending.pop(); values !== undefined; values = pending.pop()) {
+      this.addList(
+        values.filter((value) => value.list === undefined),
+        isShown,
+        isTable,
+      );
+      appendAll(
+        pending,
+        values.flatMap(({ list: inner }) => (inner === undefined ? [] : [inner])),
+      );
+    }
+  }
+
+  /** The strings of a list: commands of their own where one is a line, else words of one. */
+  private addList(words: readonly HostValue[], isShown: boolean, isTable: boolean): void {
+    if (isTable || words.some(isLine)) {
+      const lines = words.filter(isWritten).map((word) => lineText(valueWord(word), isShown));
+      appendAll(this.found, lines);
+    }
+    if (words.length > 1 && !isTable) {
+      this.found.push(wordsText(words.map(valueWord), isShown));
+    }
+  }
+
+  /**
+   * The arguments of a call that runs a command: a line of a shell, a list of words, or a program
+   * and its words, one by one or in a list after it (`spawn("npm", ["run", "gen"])`). Its options
+   * are no words (`cwd="web"`, `{ stdio }`).
+   */
+  private readCall(values: readonly HostValue[]): void {
+    const own = values.filter(({ key }) => key === undefined || RUN_KEYS.has(key));
+    const lists = own.filter(({ list }) => list !== undefined);
+    const lines = own.filter((value) => value.list === undefined && isLine(value));
+    appendAll(
+      this.found,
+      lines.map((value) => lineText(valueWord(value), false)),
+    );
+    const listAt = own.findIndex(({ list }) => list !== undefined);
+    const before = own.slice(0, listAt < 0 ? own.length : listAt);
+    const words = [...before.filter((value) => !isLine(value)), ...(lists[0]?.list ?? [])];
+    if (words.some(isWritten)) {
+      this.found.push(wordsText(words.map(valueWord), false));
+    }
+  }
+}
+
+/** The shell texts of a program or a data file (above), in the order its brackets close. */
+export function codeTexts(text: string, file: CodeFile): HostText[] {
+  const texts = new CommandTexts(file);
+  new HostCodeReader(text, file.language, (frame) => texts.readFrame(frame)).read();
+  return texts.found;
+}

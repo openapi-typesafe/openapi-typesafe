@@ -51,6 +51,11 @@ export const APPENDED_PROBE = "-it";
 export interface PlacedCommandText extends CommandText {
   readonly folder: string | undefined;
   readonly script?: string | undefined;
+  /**
+   * Where the character at an index of the text stands in the file, for a text that is not
+   * written there as a shell reads it (host-command-texts.ts); a text without it is.
+   */
+  readonly offsetOf?: ((index: number) => number) | undefined;
 }
 
 const NEWLINE = "\n";
@@ -91,6 +96,21 @@ function lineOf(starts: readonly number[], offset: number): number {
   }
   return low + 1;
 }
+
+/** The 1-based line of a file on which the character at an index of a shell text of it is. */
+export function textLines(fileText: string): (placed: PlacedCommandText) => LineOfIndex {
+  const starts = lineStarts(fileText);
+  return ({ offset, text, offsetOf }) => {
+    if (offsetOf !== undefined) {
+      return (index) => lineOf(starts, offsetOf(index));
+    }
+    const firstLine = lineOf(starts, offset);
+    const own = lineStarts(text);
+    return (index) => firstLine + lineOf(own, index) - 1;
+  };
+}
+
+type LineOfIndex = (index: number) => number;
 
 /** The program name of a command's values, without its folder. */
 export const programName = (values: readonly string[]): string =>
@@ -190,16 +210,16 @@ export function fileCommands(
   { path, text: fileText, texts }: CommandFile,
   isFolder: (folder: string) => boolean,
 ): ProjectCommand[] {
-  const starts = lineStarts(fileText);
+  const linesOf = textLines(fileText);
   const isKept = (next: string) => isFolder(next) || isFolder(folderOf(next));
-  return texts.flatMap(({ offset, text, folder, script, holes }) => {
+  return texts.flatMap((placed) => {
+    const { text, folder, script, holes } = placed;
     const { invocations } = findInvocations(text, holes);
     const names = variableNames(invocations);
     const commands = invocations.filter(({ words }) => words.length > 0);
     const lastStart = lastCommandStart(text);
     const takesAppended = script !== undefined && lastTakesAppended(text, lastStart);
-    const firstLine = lineOf(starts, offset);
-    const textStarts = lineStarts(text);
+    const lineAt = linesOf(placed);
     const readings = folderReadings(text);
     const runners = new WordRunners(invocations);
     let at = folder;
@@ -207,7 +227,7 @@ export function fileCommands(
       const { words } = invocation;
       const values = programValues(invocation, names);
       const start = (words[0] as ShellWord).start;
-      const line = firstLine + lineOf(textStarts, start) - 1;
+      const line = lineAt(start);
       const isLast = start === lastStart;
       const read = readings.get(start);
       const here = read?.isLater === true ? undefined : at;
