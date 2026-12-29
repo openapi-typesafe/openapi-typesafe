@@ -4,17 +4,14 @@ import { commandRoles } from "../command-roles.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
 import { passedFlags } from "../shell-policy/caller-arguments.js";
 import { definitionsOf, isReplacedAt } from "../shell-policy/function-redefinitions.js";
-import {
-  type OwnParameters,
-  ownParameters,
-  type PositionalSet,
-} from "../shell-policy/positional-sets.js";
+import { type OwnParameters, ownParameters } from "../shell-policy/positional-sets.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import {
   APPENDED_WORDS,
   aliasNames,
   endedAlias,
   isSourceOf,
+  passedBySet,
   scriptWords,
   sourcedWords,
   type TextCall,
@@ -39,6 +36,7 @@ import {
 } from "./shell-bodies.js";
 import {
   appendedEdge,
+  outerPieces,
   type PieceReading,
   piecesAt,
   piecesOf,
@@ -111,6 +109,9 @@ export class ShellCalls {
       ? this.copies().readWord(command, index)
       : LITERAL_WORD;
 
+  /** The word values of a command, as a runner of scripts by name reads them (command-index.ts). */
+  readonly valuesOf = (invocation: Invocation): string[] => this.index.valuesOf(invocation);
+
   /** What the files that the text sources define (positional-changers.ts). */
   get sourced(): CopyReading["sourced"] {
     return this.read.sourced;
@@ -173,9 +174,20 @@ export class ShellCalls {
     const edge =
       appendedEdge(command, index) ?? (this.reading.isWholeFile ? undefined : HELD_CALLER);
     const { path, locate } = this.reading;
-    const passed = this.passedBySet(command, set);
+    const passed = passedBySet(command, set, this.words);
     const call = { from: this.bodyOf(command), path, at: start, location: locate(start), passed };
-    return [{ ...call, pieces, names: OWN_NAMES, edge, isSure: false, isEditable: false }];
+    const names = { ...OWN_NAMES, outer: this.outerWords(held, words) };
+    return [{ ...call, pieces, names, edge, isSure: false, isEditable: false }];
+  }
+
+  /** What the shell outside an `sh -c` script puts into it, by the place of the expansion. */
+  private outerWords(held: HeldScript, words: CallerWords) {
+    return (place: string): readonly ArgPiece[] | undefined => {
+      const expanded = this.copies().holes.expansionsOf(held).get(Number(place));
+      return expanded === undefined
+        ? undefined
+        : outerPieces(this.copies().readPart(expanded.command, expanded.part), words);
+    };
   }
 
   /**
@@ -254,18 +266,6 @@ export class ShellCalls {
     return ownParameters(invocation, this.read);
   }
 
-  /**
-   * The old flags that a `set` of its body gives a command whose words read the parameters by
-   * their own form, not through a copy made before it. A `shift` gives none.
-   */
-  private passedBySet(invocation: Invocation, set: PositionalSet | undefined) {
-    const isRead = invocation.lexed.some((_, index) => {
-      const read = this.words(invocation, index);
-      return read.kind !== "literal" && read.isCopy !== true;
-    });
-    return set === undefined || set.isOnlyShift || !isRead ? undefined : set.passed;
-  }
-
   /** The pieces of a call: its words by its program's rule, and those its runner appends. */
   private piecesOfCall(call: TextCall, reading: PieceReading): readonly ArgPiece[] {
     const { invocation, at, indexes } = call;
@@ -290,7 +290,7 @@ export class ShellCalls {
     const reading = this.pieceReading(words, this.reading.isEditable);
     const pieces = this.piecesOfCall(call, reading);
     const isForwarding = pieces.some((piece) => piece.kind === "forward");
-    const passed = this.passedBySet(invocation, set);
+    const passed = passedBySet(invocation, set, this.words);
     const isUnset = passed === undefined && (!isForwarding || set === undefined);
     const isReader = caller === undefined || !isForwarding || this.isOnlyReader(caller, invocation);
     return {

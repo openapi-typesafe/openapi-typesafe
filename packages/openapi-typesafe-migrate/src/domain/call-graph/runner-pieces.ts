@@ -1,4 +1,4 @@
-import { takesOptionValue } from "../manager-invocations.js";
+import { takesOptionValue } from "../manager-options.js";
 import { END_OF_OPTIONS, type RunnerRule, type RunnerRules, withRule } from "../runner-rules.js";
 import { expandsWord } from "../shell-policy/caller-arguments.js";
 import { ALL_WORDS, type ArgPiece, type ForwardPiece, isWholeForward } from "./caller-slots.js";

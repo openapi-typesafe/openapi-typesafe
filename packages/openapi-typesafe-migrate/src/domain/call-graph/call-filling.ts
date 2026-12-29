@@ -73,6 +73,10 @@ export function callFilling(call: GraphCall, slot: Slot): SlotFilling {
   if (slot.kind === "variable") {
     return variableFilling(call, slot);
   }
+  if (slot.kind === "outer") {
+    const put = names?.outer?.(slot.name);
+    return put === undefined ? passedOn(slot) : fillingOf(put, ALL_WORDS);
+  }
   const parameter = names?.parameters?.get(slot.name);
   if (parameter !== undefined) {
     return parameterFilling(call, parameter);

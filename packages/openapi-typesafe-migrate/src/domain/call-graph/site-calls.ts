@@ -58,14 +58,7 @@ function callsByKey<Call>(
     for (const { invocation, call } of read(shell)) {
       const { words } = invocation;
       const location = shell.locate(words[0]?.start ?? 0);
-      pushTo(
-        found,
-        keyOf(
-          location,
-          words.map(({ value }) => value),
-        ),
-        call,
-      );
+      pushTo(found, keyOf(location, shell.valuesOf(invocation)), call);
     }
   }
   return found;

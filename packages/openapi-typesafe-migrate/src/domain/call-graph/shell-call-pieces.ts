@@ -126,6 +126,12 @@ function ownForward(read: Exclude<WordReading, { kind: "literal" }>, words: Call
   }
 }
 
+/** The pieces of what a command puts into the text of a second shell by one expansion. */
+export function outerPieces(read: WordReading, words: CallerWords): readonly ArgPiece[] {
+  const forward = read.kind === "literal" ? undefined : ownForward(read, words);
+  return forward === undefined ? [] : [forward];
+}
+
 /** A word that reads the parameters where a sure `set` replaced the callers' words. */
 const REPLACED = "replaced";
 

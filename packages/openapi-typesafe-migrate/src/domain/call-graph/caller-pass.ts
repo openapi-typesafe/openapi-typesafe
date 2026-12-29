@@ -81,11 +81,6 @@ export class CallerPass {
     return { summary, entry, ...this.unlisted(starts) };
   }
 
-  /** What reaches the slots of a body, listing no site (CallerGraph.summaryOf). */
-  summary(body: BodyKey, slots: readonly AskedSlot[]): ReachSummary {
-    return this.summaryOf(slots.map((asked) => this.stateKey(body, asked)));
-  }
-
   /** The joined summary of the states, not proven where one of them is widened. */
   private summaryOf(states: readonly { key: string; isWidened: boolean }[]): ReachSummary {
     for (const { key } of states) {

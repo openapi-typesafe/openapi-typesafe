@@ -9,6 +9,7 @@ import {
   stateChangeOrder,
 } from "./shell-policy/shell-state-changes.js";
 import { changesFolder } from "./shell-policy/source-paths.js";
+import { programValues, variableNames } from "./shell-policy/variable-calls.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
 
 /**
@@ -186,17 +187,18 @@ export function fileCommands(
   const starts = lineStarts(fileText);
   const isKept = (next: string) => isFolder(next) || isFolder(folderOf(next));
   return texts.flatMap(({ offset, text, folder, script, holes }) => {
-    const commands = findInvocations(text, holes)
-      .invocations.map(({ words }) => words)
-      .filter((words) => words.length > 0);
+    const { invocations } = findInvocations(text, holes);
+    const names = variableNames(invocations);
+    const commands = invocations.filter(({ words }) => words.length > 0);
     const lastStart = lastCommandStart(text);
     const takesAppended = script !== undefined && lastTakesAppended(text, lastStart);
     const firstLine = lineOf(starts, offset);
     const textStarts = lineStarts(text);
     const readings = folderReadings(text);
     let at = folder;
-    return commands.map((words) => {
-      const values = words.map((word) => word.value);
+    return commands.map((invocation) => {
+      const { words } = invocation;
+      const values = programValues(invocation, names);
       const start = (words[0] as ShellWord).start;
       const line = firstLine + lineOf(textStarts, start) - 1;
       const isLast = start === lastStart;

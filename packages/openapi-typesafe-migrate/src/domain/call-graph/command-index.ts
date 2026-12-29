@@ -1,7 +1,7 @@
 import { commandRoles } from "../command-roles.js";
 import { pushTo } from "../list-append.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
-import { calledNames, variableNames } from "../shell-policy/variable-calls.js";
+import { calledNames, programValues, variableNames } from "../shell-policy/variable-calls.js";
 import { fedCall, type TextCall } from "./appended-calls.js";
 import { namedSegment, owningFunction } from "./shell-bodies.js";
 
@@ -15,20 +15,24 @@ export class CommandIndex {
   readonly bodies = new Map<string, Invocation[]>();
   /** The commands whose program the text does not tell. */
   readonly unresolved: Invocation[] = [];
+  private readonly names: ReturnType<typeof variableNames>;
 
   constructor(
     commands: readonly Invocation[],
     fedScripts: NonNullable<FoundInvocations["fedScripts"]>,
   ) {
-    const names = variableNames(commands);
+    this.names = variableNames(commands);
     for (const invocation of commands) {
-      this.add(invocation, names);
+      this.add(invocation, this.names);
     }
     // A file a pipe gives a shell is a call of the file with the words after its options.
     for (const found of fedScripts.flatMap((one) => fedCall(one, commands) ?? [])) {
       pushTo(this.bySegment, found.segment, found.call);
     }
   }
+
+  /** The word values of a command, its program read through its variable (variable-calls.ts). */
+  readonly valuesOf = (invocation: Invocation): string[] => programValues(invocation, this.names);
 
   private add(invocation: Invocation, names: ReturnType<typeof variableNames>): void {
     const { words } = invocation;

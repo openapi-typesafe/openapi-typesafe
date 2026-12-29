@@ -34,6 +34,8 @@ export interface ScriptText {
    * the layer that takes them off, so a hole inside single quotes is still a hole.
    */
   readonly holes: readonly Span[];
+  /** Where the Source has the holes that a tool fills (make, just, a CI), and no shell. */
+  readonly toolHoles: ReadonlySet<number>;
   /**
    * Whether cmd.exe may read the text (a command string of package.json, which npm runs in cmd
    * on Windows): there `\` separates folders. A POSIX shell reads it as an escape, and so does
@@ -68,6 +70,7 @@ export const sourceScript = (
   map: identityMap({ start: 0, end: text.length }),
   isNamedInPlace: true,
   holes,
+  toolHoles: new Set(holes.map(({ start }) => start)),
   ...(isWindowsShell ? { isWindowsShell } : {}),
 });
 
@@ -89,6 +92,7 @@ export const derivedScript = (
   map: composeMaps(outer.map, expanded.derived.map),
   isNamedInPlace: isNamedInPlace && outer.isNamedInPlace,
   holes: expanded.holes,
+  toolHoles: outer.toolHoles,
   ...(placeholderArgs === undefined ? {} : { placeholderArgs }),
 });
 

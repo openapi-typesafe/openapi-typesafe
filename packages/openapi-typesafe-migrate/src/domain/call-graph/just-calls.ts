@@ -99,7 +99,7 @@ function justCall(
 /** The just calls of a shell text. */
 export const shellJustCalls = (shell: ShellCalls): ShellSite<JustCall>[] =>
   shell.commands.flatMap((invocation) => {
-    const values = invocation.words.map(({ value }) => value);
+    const values = shell.valuesOf(invocation);
     const call = justCall(values, (at, indexes) => shell.callOfWords({ invocation, at, indexes }));
     return call === undefined ? [] : [{ invocation, call }];
   });

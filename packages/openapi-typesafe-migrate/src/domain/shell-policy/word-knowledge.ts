@@ -161,12 +161,15 @@ export function knownWord(word: ShellWord, sources: KnowledgeSources): WordKnowl
   const glued = gluedPieces(word.raw);
   const whole = wholeExpansion(glued);
   const raw = whole?.raw ?? "";
-  // One reading of parameter forms (parameter-forms.ts): an inexact one (`${1:+-it}`) is open.
+  const form = parameterFormOf(raw);
+  // One reading of parameter forms (parameter-forms.ts): an inexact one (`${1:+-it}`) is open,
+  // but one that gives some of the callers' words as they are is theirs to answer.
   const isCallerWords =
     isExactParameter(raw) ||
+    (form.kind === "open-positional" && form.isWhole === true) ||
     makeArgumentOf(raw) !== undefined ||
     sources.readsCopiedSlot?.(word) === true;
-  const isArray = isManyWordsForm(parameterFormOf(raw));
+  const isArray = isManyWordsForm(form);
   const filled = filledPieces(word, sources);
   if (filled !== undefined) {
     return { word, pieces: filled, isCallerWords, isManyWords: isArray };

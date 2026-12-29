@@ -72,7 +72,6 @@ const PNPM_ALIASES: ReadonlyMap<string, string> = new Map([
  */
 const NPM_RESTART = ["stop", "start"];
 const PNPM_RESTART = ["stop", RESTART, "start"];
-const MANAGERS: ReadonlySet<string> = new Set(["npm", "pnpm", "yarn", "bun"]);
 const TASK_RUNNERS: ReadonlySet<string> = new Set(["run-s", "run-p", "npm-run-all"]);
 /** A shortcut of `concurrently`: a manager, a script name, and the words after it. */
 const CONCURRENT_SHORTCUT_RE = /^(npm|pnpm|yarn|bun):(\S+)(\s[\s\S]*)?$/;
@@ -272,7 +271,7 @@ export function runsScriptsByName(values: readonly string[]): boolean {
   const program = launchedWords(values)[0] ?? "";
   const name = baseNameOf(program);
   return (
-    MANAGERS.has(name) ||
+    readManagerInvocation(values) !== undefined ||
     WORKSPACE_RUNNERS.has(name) ||
     TASK_RUNNERS.has(name) ||
     CONCURRENT_RUNNERS.has(name)
@@ -286,7 +285,7 @@ export function scriptCalls(values: readonly string[], scripts: CallableScripts)
   if (name === "yarn" && (words[0] === "workspace" || words[0] === "workspaces")) {
     return yarnWorkspaceCall(words, scripts);
   }
-  const invocation = MANAGERS.has(name) ? readManagerInvocation(values) : undefined;
+  const invocation = readManagerInvocation(values);
   if (invocation !== undefined) {
     return managerCall(invocation, scripts);
   }

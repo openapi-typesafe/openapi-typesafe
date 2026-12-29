@@ -1,3 +1,4 @@
+import { commandRoles } from "../command-roles.js";
 import { appendAll } from "../list-append.js";
 import { shellAssignments } from "../shell-assignments.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
@@ -100,4 +101,18 @@ export function calledNames(
     return indirectNames(indirect, names);
   }
   return WHOLE_EXPANSION_RE.test(value) ? undefined : [value];
+}
+
+/**
+ * The word values of a command, with a program that is a variable read as the one name the text
+ * gives it (`PM=pnpm; $PM gen`); a variable that may hold another stays as it is written.
+ */
+export function programValues({ words }: Invocation, names: VariableNames): string[] {
+  const values = words.map(({ value }) => value);
+  const at = commandRoles(words).program;
+  const variable = VARIABLE_PROGRAM_RE.exec(values[at ?? -1] ?? "")?.[1];
+  const [name, ...others] = (variable === undefined ? undefined : names.get(variable)) ?? [];
+  return at === undefined || name === undefined || others.length > 0
+    ? values
+    : values.with(at, name);
 }

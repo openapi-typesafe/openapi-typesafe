@@ -1,11 +1,13 @@
 import { commandRoles } from "../command-roles.js";
 import type { FedScript } from "../shell-invocations/fed-scripts.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
+import type { PositionalSet } from "../shell-policy/positional-sets.js";
 import { shellOptionsEnd } from "../shell-scripts.js";
 import { ALL_WORDS, type ArgPiece, type ForwardPiece, movedSlot } from "./caller-slots.js";
 import type { GraphCall } from "./graph-calls.js";
 import type { CallerWords } from "./parameter-shifts.js";
 import { namedSegment } from "./shell-bodies.js";
+import type { WordReader } from "./word-reading.js";
 
 /**
  * The calls of a shell text whose words no command writes after the call (shell-calls.ts): the
@@ -49,6 +51,22 @@ export function sourcedWords(words: CallerWords): GraphCall["pieces"] {
   }
   const slot = words.kind === "shifted" ? movedSlot(ALL_WORDS, words.shift) : ALL_WORDS;
   return [{ ...APPENDED_WORDS, slot, isOpen: words.kind === "unsure" }];
+}
+
+/**
+ * The old flags that a `set` of its body gives a command whose words read the parameters by
+ * their own form, not through a copy made before it. A `shift` gives none.
+ */
+export function passedBySet(
+  invocation: Invocation,
+  set: PositionalSet | undefined,
+  words: WordReader,
+) {
+  const isRead = invocation.lexed.some((_, index) => {
+    const read = words(invocation, index);
+    return read.kind !== "literal" && read.isCopy !== true;
+  });
+  return set === undefined || set.isOnlyShift || !isRead ? undefined : set.passed;
 }
 
 /** The appended words of an `sh -c` script after the first, which is its `$0`. */

@@ -16,15 +16,21 @@ import { variableReach } from "../shell-policy/variable-reach.js";
 import { ALL_WORDS, movedSlot, type Slot } from "./caller-slots.js";
 import {
   assignedParts,
-  type CopiedNames,
+  mayGiveUnseenFlag,
   type PlacedSet,
   readsCopy,
   type ValueRead,
   valueRead,
 } from "./copied-values.js";
-import { mayHoldUnseenFlag, valueMayBeFlag } from "./flag-places.js";
+import { SecondShellHoles } from "./second-shell-holes.js";
 import { mayReadAny, onlyPart, type VariableUse, variableUse } from "./variable-uses.js";
-import { LITERAL_WORD, type OuterNames, readParts, type WordReading } from "./word-reading.js";
+import {
+  LITERAL_WORD,
+  NO_OUTER_NAMES,
+  type OuterNames,
+  readParts,
+  type WordReading,
+} from "./word-reading.js";
 
 /**
  * The words of a body that read its parameters through a variable (docs/architecture/
@@ -60,11 +66,12 @@ export class ParameterCopies {
   /** The names the tool around the shell fills, and the word that may hold any of them. */
   private readonly outer: OuterNames | undefined;
   private readonly openWord: WordReading;
-  private readonly names: CopiedNames;
+  /** The holes that shells fill in the second shells of the text (second-shell-holes.ts). */
+  readonly holes: SecondShellHoles;
 
   constructor(read: CopyReading, outer?: OuterNames) {
     this.outer = outer;
-    this.names = { copied: this.copied, outer };
+    this.holes = new SecondShellHoles(read.invocations);
     const among = outer === undefined ? undefined : [ALL_WORDS, ...outer.all];
     this.openWord = { kind: "open", isCopy: true, ...(among && { among }) };
     this.invocations = read.invocations;
@@ -93,6 +100,22 @@ export class ParameterCopies {
     this.findCopied();
   }
 
+  /** The names of the text, and the holes that a shell fills in the command's script. */
+  readonly outerOf = (command: Invocation): OuterNames | undefined => {
+    const holeAt = this.holes.readerOf(command);
+    return holeAt === undefined ? this.outer : { ...(this.outer ?? NO_OUTER_NAMES), holeAt };
+  };
+
+  /** What one part of a command's word reads by its own form (word-reading.ts). */
+  readonly readPart = (command: Invocation, part: WordPart): WordReading =>
+    readParts(command.script.text, [part], this.outerOf(command));
+
+  /** Whether a value's parts read a parameter, or a name that holds one (copied-values.ts). */
+  private isCopy(command: Invocation, parts: readonly WordPart[]): boolean {
+    const names = { copied: this.copied, outer: this.outerOf(command) };
+    return readsCopy(command.script.text, parts, names);
+  }
+
   /** What one command writes (command-writes.ts): its sets, and the names it gives other values. */
   private index(invocation: Invocation): void {
     const writes = commandWrites(invocation, this.context);
@@ -104,9 +127,10 @@ export class ParameterCopies {
     // parameters too, where its words read them (`printf -v FLAGS %s "$1"`).
     const { ends } = writes;
     const { text } = invocation.script;
+    const outer = this.outerOf(invocation);
     const isReader =
       ends.length > 0 &&
-      invocation.lexed.some(({ parts }) => readParts(text, parts, this.outer).kind !== "literal");
+      invocation.lexed.some(({ parts }) => readParts(text, parts, outer).kind !== "literal");
     for (const name of [...ends, ...writes.unsets, ...writes.locals]) {
       this.write(name);
       if (isReader && ends.includes(name)) {
@@ -126,18 +150,18 @@ export class ParameterCopies {
     for (let size = -1; size !== this.copied.size; ) {
       size = this.copied.size;
       for (const { invocation, assignment, parts } of this.sets.values()) {
-        const { text } = invocation.script;
         // A value the tool does not split into parts is read as open.
-        if (parts === undefined || readsCopy(text, parts, this.names)) {
+        if (parts === undefined || this.isCopy(invocation, parts)) {
           this.copied.add(assignment.name);
         }
       }
       for (const loop of this.loops) {
         const words = loop.items?.words ?? [];
         const text = loop.items?.text ?? "";
+        const names = { copied: this.copied, outer: this.outer };
         // `for x` with no list runs over the parameters.
         const isCopy =
-          words.length === 0 || words.some(({ parts }) => readsCopy(text, parts, this.names));
+          words.length === 0 || words.some(({ parts }) => readsCopy(text, parts, names));
         // A line of input (`REPLY` of `select`) is no word of the list.
         if (isCopy && loop.isInput !== true) {
           this.copied.add(loop.name);
@@ -154,7 +178,7 @@ export class ParameterCopies {
   readonly readWord = (command: Invocation, index: number): WordReading => {
     const parts = command.lexed[index]?.parts ?? [];
     const { text } = command.script;
-    const own = readParts(text, parts, this.outer);
+    const own = readParts(text, parts, this.outerOf(command));
     if (own.kind !== "literal") {
       const isMixed = own.kind === "open" && mayReadAny(text, parts, this.copied);
       const read = isMixed ? this.openWord : own;
@@ -190,32 +214,15 @@ export class ParameterCopies {
     return reaching.every((one) => this.isLiteralSet(one)) ? LITERAL_WORD : this.openWord;
   }
 
-  /**
-   * Whether the word at `index` may give an old flag the tool does not see (flag-places.ts): by
-   * its own literal parts, and for a whole variable (`"$out"`), by the value of every set that
-   * reaches it (`out="$dir/a.ts"` rules a flag out). A value from outside the text may be any.
-   */
-  readonly mayGiveUnseenFlag = (command: Invocation, index: number): boolean => {
-    const parts = command.lexed[index]?.parts ?? [];
-    const { text } = command.script;
-    const use = variableUse(text, parts);
-    const isWhole = use !== undefined && use.elements === undefined;
-    if (!mayHoldUnseenFlag(text, parts) || !isWhole) {
-      return mayHoldUnseenFlag(text, parts);
-    }
-    this.reachingSets ??= variableReach(this.read);
-    const reaching = this.reachingSets(use.name, command.words[index]?.start ?? 0);
-    return reaching === undefined || reaching.some((offset) => this.mayHoldFlag(offset));
-  };
-
-  /** Whether a reaching set may give an old flag: from outside, or by its value's parts. */
-  private mayHoldFlag(offset: number): boolean {
-    const set = this.sets.get(offset);
-    if (set?.parts === undefined) {
-      return true;
-    }
-    return valueMayBeFlag(set.invocation.script.text, set.parts);
-  }
+  /** Whether the word at `index` may give an old flag the tool does not see (copied-values.ts). */
+  readonly mayGiveUnseenFlag = (command: Invocation, index: number): boolean =>
+    mayGiveUnseenFlag(command, index, {
+      reachingSets: (name, at) => {
+        this.reachingSets ??= variableReach(this.read);
+        return this.reachingSets(name, at);
+      },
+      sets: this.sets,
+    });
 
   /** Whether a reaching set is one the text shows, whose value copies no parameter. */
   private isLiteralSet(offset: number): boolean {
@@ -223,7 +230,7 @@ export class ParameterCopies {
     if (set?.parts === undefined) {
       return false;
     }
-    return !readsCopy(set.invocation.script.text, set.parts, this.names);
+    return !this.isCopy(set.invocation, set.parts);
   }
 
   /** A use of a variable that one set of the use's frame gives. */
@@ -241,7 +248,9 @@ export class ParameterCopies {
     }
     const { invocation, parts } = set;
     const read =
-      parts === undefined ? undefined : valueRead(invocation.script.text, parts, this.outer);
+      parts === undefined
+        ? undefined
+        : valueRead(invocation.script.text, parts, this.outerOf(invocation));
     const shift = sureShiftAt(
       { scope: invocation.scope, at: invocation.words[0]?.start ?? 0 },
       this.read,

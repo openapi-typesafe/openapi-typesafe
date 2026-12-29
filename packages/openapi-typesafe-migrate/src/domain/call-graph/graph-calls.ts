@@ -26,6 +26,8 @@ export interface NamedPieces {
   readonly anyVariable?: readonly ArgPiece[] | undefined;
   /** The parameters that the positions of the call fill, by name. */
   readonly parameters?: ReadonlyMap<string, NamedParameter> | undefined;
+  /** What the call's shell puts into the callee's text, by its place (second-shell-holes.ts). */
+  readonly outer?: ((place: string) => readonly ArgPiece[] | undefined) | undefined;
   /** Whether the callee reads the call's words by position too (`$1`, `"$@"`). */
   readonly isPositional?: boolean | undefined;
   /**

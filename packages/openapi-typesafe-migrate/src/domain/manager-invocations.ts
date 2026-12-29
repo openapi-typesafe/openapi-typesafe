@@ -1,5 +1,12 @@
 import { baseNameOf, launchedCommand } from "./launched-words.js";
+import {
+  MANAGER_OPTIONS,
+  type ManagerOption,
+  type ManagerOptions,
+  splitWords,
+} from "./manager-options.js";
 import { END_OF_OPTIONS, type RunnerRules } from "./runner-rules.js";
+import { parameterFormOf } from "./shell-lexer/parameter-forms.js";
 
 /**
  * How npm, pnpm, yarn and bun read the words of one call (ADR-048, twenty-first review). npm
@@ -31,12 +38,6 @@ export type CallScope =
   /** The workspaces npm's `-w` names, by folder or package name, from the workspace root. */
   | { readonly kind: "named"; readonly names: readonly string[] };
 
-/** An option of the manager, with its value where it takes one. */
-interface ManagerOption {
-  readonly name: string;
-  readonly value?: string | undefined;
-}
-
 /** One call of a package manager, as the manager reads it. */
 export interface ManagerInvocation {
   readonly manager: string;
@@ -61,119 +62,31 @@ export interface ManagerInvocation {
 const MANAGERS: ReadonlySet<string> = new Set(["npm", "pnpm", "yarn", "bun"]);
 const RUN_SUBCOMMANDS: ReadonlySet<string> = new Set(["run", "run-script", "rum", "urn"]);
 const OPTION_PREFIX = "-";
-const LONG_PREFIX = "--";
-const OPTION_VALUE = "=";
-const SHORT_LENGTH = 2;
 const NPM = "npm";
-/** npm's short form of `--workspaces`. */
-const NPM_ALL_WORKSPACES = "-ws";
+const NODE = "node";
+const RUN = "run";
+/** node's option that runs a script of the nearest package.json (`node --run gen -- -it`). */
+const NODE_RUN = "--run";
 /** A variable that sets a package manager's config (`npm_config_prefix`, `NPM_CONFIG_DIR`). */
 const MANAGER_SETTING_RE = /^npm_config_/i;
 /** The options that name the folder a manager runs in, for each manager. */
 const FOLDER_OPTIONS: ReadonlySet<string> = new Set(["-C", "--dir", "--cwd", "--prefix"]);
 
-/** One manager's options: those with a value, and those whose effect the reader knows. */
-interface ManagerOptions {
-  readonly valued: ReadonlySet<string>;
-  /** Options that change nothing of where the script runs (`--silent`, `--if-present`). */
-  readonly neutral: ReadonlySet<string>;
-  readonly workspace: ReadonlySet<string>;
-  readonly root: ReadonlySet<string>;
-  readonly named: ReadonlySet<string>;
-}
-
-const set = (...words: string[]): ReadonlySet<string> => new Set(words);
-const OUTPUT = ["-s", "--silent", "--if-present", "--loglevel", "--color", "--no-color"];
-const OPTIONS: ReadonlyMap<string, ManagerOptions> = new Map([
-  [
-    "npm",
-    {
-      valued: set("-C", "--prefix", "-w", "--workspace", "--loglevel", "--script-shell"),
-      neutral: set(...OUTPUT, "-q", "--quiet", "-d", "--verbose", "--foreground-scripts"),
-      workspace: set("--workspaces", "--include-workspace-root"),
-      root: set(),
-      named: set("-w", "--workspace"),
-    },
-  ],
-  [
-    "pnpm",
-    {
-      valued: set("-C", "--dir", "--filter", "-F", "--filter-prod", "--reporter", "--loglevel"),
-      neutral: set(...OUTPUT, "--reporter", "--stream", "--aggregate-output", "--shell-mode"),
-      workspace: set("-r", "--recursive", "--filter", "-F", "--filter-prod"),
-      root: set("-w", "--workspace-root"),
-      named: set(),
-    },
-  ],
-  [
-    "yarn",
-    {
-      valued: set("--cwd"),
-      neutral: set(...OUTPUT, "-B", "--binaries-only", "--inspect", "--verbose"),
-      workspace: set(),
-      root: set("-T", "--top-level"),
-      named: set(),
-    },
-  ],
-  [
-    "bun",
-    {
-      valued: set("--cwd", "--filter", "-F", "--elide-lines", "--shell"),
-      neutral: set(...OUTPUT, "--bun", "-b", "--elide-lines", "--shell"),
-      workspace: set("--filter", "-F"),
-      root: set(),
-      named: set(),
-    },
-  ],
-]);
-
-/** One option word, and the next if it takes it as its value: the option and the words used. */
-function readOption(manager: string, word: string, next: string | undefined) {
-  const { valued } = OPTIONS.get(manager) as ManagerOptions;
-  const equals = word.indexOf(OPTION_VALUE);
-  if (word.startsWith(LONG_PREFIX) && equals > 0) {
-    return { option: { name: word.slice(0, equals), value: word.slice(equals + 1) }, used: 1 };
-  }
-  if (manager === NPM && word === NPM_ALL_WORKSPACES) {
-    return { option: { name: "--workspaces" }, used: 1 };
-  }
-  const short = word.slice(0, SHORT_LENGTH);
-  if (!word.startsWith(LONG_PREFIX) && word.length > SHORT_LENGTH && valued.has(short)) {
-    return { option: { name: short, value: word.slice(SHORT_LENGTH) }, used: 1 };
-  }
-  return valued.has(word)
-    ? { option: { name: word, value: next }, used: 2 }
-    : { option: { name: word }, used: 1 };
-}
-
-/**
- * The words of a call from `from` split into options and operands, up to `stop` operands or
- * `--`, with the index of each operand and of the first word not read.
- */
-function splitWords(manager: string, words: readonly string[], from: number, stop: number) {
-  const options: ManagerOption[] = [];
-  const operands: number[] = [];
-  let at = from;
-  while (at < words.length && operands.length < stop) {
-    const word = words[at] as string;
-    if (word === END_OF_OPTIONS) {
-      break;
-    }
-    if (word.startsWith(OPTION_PREFIX)) {
-      const { option, used } = readOption(manager, word, words[at + 1]);
-      options.push(option);
-      at += used;
-    } else {
-      operands.push(at);
-      at += 1;
-    }
-  }
-  return { options, operands, rest: at };
-}
-
 /** The indexes from `at` to the end of `words`. */
 const indexesFrom = (words: readonly string[], at: number): number[] =>
   words.slice(at).map((_, offset) => at + offset);
+
+/**
+ * The word at `at` where it gives the words of its body's callers from some place on: as the
+ * command or the script's name (`npm "$@"`, `pnpm run "$@"`), it holds the passed words too.
+ */
+function allWordsAt(words: readonly string[], at: number | undefined): number[] {
+  const form = parameterFormOf((at === undefined ? undefined : words[at]) ?? "");
+  const isMany =
+    (form.kind === "positional" && form.slot.kind === "from") ||
+    (form.kind === "open-positional" && form.isWhole === true);
+  return at !== undefined && isMany ? [at] : [];
+}
 
 /** A call's words read (below): the indexes of the words it passes on, and its script. */
 function readWords(
@@ -192,29 +105,56 @@ function readWords(
 function npmWords(words: readonly string[]) {
   const { options, operands, rest } = splitWords(NPM, words, 0, Number.POSITIVE_INFINITY);
   const command = operands[0] === undefined ? undefined : words[operands[0]];
-  const isRun = command !== undefined && RUN_SUBCOMMANDS.has(command);
-  const [name, ...passed] = isRun ? operands.slice(1) : operands;
+  const isNamed = command !== undefined && RUN_SUBCOMMANDS.has(command);
+  const [name, ...passed] = isNamed ? operands.slice(1) : operands;
   // npm drops the first `--` and passes the words after it (npm docs, `npm run-script`).
   const after = indexesFrom(words, words[rest] === END_OF_OPTIONS ? rest + 1 : rest);
-  const read = readWords(words, { name, passed: [...passed, ...after] });
-  return { options, command, isRun, ...read };
+  const held = allWordsAt(words, name);
+  const read = readWords(words, { name, passed: [...held, ...passed, ...after] });
+  return { options, command, isRun: isNamed || held.length > 0, ...read };
 }
 
 /** pnpm, yarn, bun: options before the command and before `run`'s name; the rest is passed. */
 function otherWords(manager: string, words: readonly string[]) {
   const first = splitWords(manager, words, 0, 1);
-  const commandAt = first.operands[0];
+  const [commandAt] = first.operands;
   const command = commandAt === undefined ? undefined : words[commandAt];
-  const isRun = command !== undefined && RUN_SUBCOMMANDS.has(command);
-  const second = isRun ? splitWords(manager, words, first.rest, 1) : undefined;
-  const name = isRun ? second?.operands[0] : commandAt;
-  const read = readWords(words, { name, passed: indexesFrom(words, second?.rest ?? first.rest) });
-  return { options: [...first.options, ...(second?.options ?? [])], command, isRun, ...read };
+  const isNamed = command !== undefined && RUN_SUBCOMMANDS.has(command);
+  const second = isNamed ? splitWords(manager, words, first.rest, 1) : undefined;
+  const name = isNamed ? second?.operands[0] : commandAt;
+  const held = allWordsAt(words, name);
+  const after = indexesFrom(words, second?.rest ?? first.rest);
+  const read = readWords(words, { name, passed: [...held, ...after] });
+  const options = [...first.options, ...(second?.options ?? [])];
+  return { options, command, isRun: isNamed || held.length > 0, ...read };
+}
+
+/** node: a script only by `--run` among its own options, and only the words after `--`. */
+function nodeWords(words: readonly string[]) {
+  const at = words.findIndex((word) => word === NODE_RUN || !word.startsWith(OPTION_PREFIX));
+  if (words[at] !== NODE_RUN) {
+    return undefined;
+  }
+  const end = words.indexOf(END_OF_OPTIONS, at);
+  const passed = end === -1 ? [] : indexesFrom(words, end + 1);
+  const name = at + 1 < words.length ? at + 1 : undefined;
+  return { options: [], command: RUN, isRun: true, ...readWords(words, { name, passed }) };
+}
+
+/** The words of a call by its manager, or undefined for a program that runs no script. */
+function managerWords(manager: string, words: readonly string[]) {
+  if (manager === NODE) {
+    return nodeWords(words);
+  }
+  if (!MANAGERS.has(manager)) {
+    return undefined;
+  }
+  return manager === NPM ? npmWords(words) : otherWords(manager, words);
 }
 
 /** Where a call runs (above): unknown for any option or setting the reader cannot prove. */
 function placeOf(manager: string, options: readonly ManagerOption[]): CallPlace {
-  const known = OPTIONS.get(manager) as ManagerOptions;
+  const known = MANAGER_OPTIONS.get(manager) as ManagerOptions;
   let place: CallPlace = { kind: "here" };
   for (const { name, value } of options) {
     if (FOLDER_OPTIONS.has(name)) {
@@ -234,7 +174,7 @@ const isScopeOption = (known: ManagerOptions, name: string): boolean =>
 
 /** Which packages a call runs the script of, by its scope options. */
 function scopeOf(manager: string, options: readonly ManagerOption[]): CallScope {
-  const known = OPTIONS.get(manager) as ManagerOptions;
+  const known = MANAGER_OPTIONS.get(manager) as ManagerOptions;
   const names = options.filter(({ name }) => known.named.has(name)).map(({ value }) => value);
   if (options.some(({ name }) => known.workspace.has(name))) {
     return { kind: "workspace" };
@@ -251,10 +191,11 @@ export function readManagerInvocation(values: readonly string[]): ManagerInvocat
   const launched = launchedCommand(values);
   const [program = "", ...words] = launched.words;
   const manager = baseNameOf(program);
-  if (!MANAGERS.has(manager)) {
+  const own = managerWords(manager, words);
+  if (own === undefined) {
     return undefined;
   }
-  const { passedAt, ...read } = manager === NPM ? npmWords(words) : otherWords(manager, words);
+  const { passedAt, ...read } = own;
   // The launched words are the last of the values, after the program.
   const first = values.length - launched.words.length + 1 + (launched.isFromInput ? 1 : 0);
   const isSet = launched.settings.some((name) => MANAGER_SETTING_RE.test(name));
@@ -265,16 +206,13 @@ export function readManagerInvocation(values: readonly string[]): ManagerInvocat
   return { manager, ...read, ...passed, place, scope };
 }
 
-/** Whether an option of a manager takes the next word as its value (`--prefix web`). */
-export const takesOptionValue = (manager: string, option: string): boolean =>
-  OPTIONS.get(manager)?.valued.has(option) === true;
-
 /** The rule each manager reads the words after a script's name by (runner-rules.ts). */
 const WORD_RULES: ReadonlyMap<string, RunnerRules> = new Map([
   [NPM, ["npm"]],
   ["pnpm", []],
   ["yarn", ["maybe-end"]],
   ["bun", ["maybe-end"]],
+  [NODE, ["after-end"]],
 ]);
 
 /**

@@ -1,6 +1,5 @@
 import { type Finding, flagFindings, type Locate, type SiteWords } from "../argument-findings.js";
 import { CallerGraph } from "../call-graph/caller-graph.js";
-import { ALL_WORDS } from "../call-graph/caller-slots.js";
 import {
   type CallerReach,
   type ReachedSite,
@@ -19,7 +18,7 @@ import {
 import { ShellCalls } from "../call-graph/shell-calls.js";
 import { NO_OUTER_CALLS, shellGraphSource } from "../call-graph/shell-graph-source.js";
 import type { WordReader } from "../call-graph/word-reading.js";
-import { closedSet, type OpenEdge, opened, openSet, withItems } from "../closed-set.js";
+import { closedSet, type OpenEdge, opened, openSet } from "../closed-set.js";
 import type { FoundInvocations } from "../shell-invocations/found-invocations.js";
 import type { Invocation } from "../shell-invocations/invocation-finder.js";
 import type { ShellWord } from "../shell-word-parts.js";
@@ -91,21 +90,16 @@ const passesParameters = (invocation: Invocation, from: number, words: WordReade
   );
 
 /**
- * The steps of a generator command whose body's own `set` or `shift` gives its parameters.
- * Where its words reach no flag place (flag-places.ts), only the old flags the tool sees count.
+ * The steps at the command of a generator's own body that gives it other parameters (a `set`, an
+ * `eval`); a `shift` gives none. Where its words reach no flag place (flag-places.ts), only the
+ * old flags the tool sees count.
  */
-function setSteps(
-  invocation: Invocation,
-  set: PositionalSet,
-  graph: ScriptCallerGraph,
-  isFlagPlace: boolean,
-) {
-  const body = graph.calls.bodyOf(invocation);
-  const asked = { slot: ALL_WORDS, isFlagPlace };
-  const reached = set.keepsCallerWords ? graph.graph.summaryOf(body, [asked]).flags : [];
-  const items = [...new Set([...set.passed.items, ...reached])];
-  const passed = isFlagPlace ? withItems(set.passed, items) : closedSet(items);
-  return callerArgumentsSteps(set.at, passed, graph.calls.locate);
+function setSteps(set: PositionalSet | undefined, locate: Locate, isFlagPlace: boolean) {
+  if (set === undefined || set.isOnlyShift) {
+    return [];
+  }
+  const passed = isFlagPlace ? set.passed : closedSet(set.passed.items);
+  return callerArgumentsSteps(set.at, passed, locate);
 }
 
 /** How the sites of a reach pass their flags: split into fields, and whether those are known. */
@@ -259,25 +253,40 @@ export function graphCallerSteps(
   const { words: callerWords, set } = ownParameters(invocation, text);
   const { reach, read } = askedReach(invocation, run, graph, { callerWords, isAppended });
   const isFlagPlace = isKnown && (isAppended || read.hasFlagPlace);
-  if (set !== undefined) {
-    return { findings: setSteps(invocation, set, graph, isFlagPlace), refusal: undefined };
+  const own = setSteps(set, graph.calls.locate, isFlagPlace);
+  if (callerWords.kind === "replaced") {
+    return { findings: own, refusal: undefined };
   }
   const dynamic = dynamicSteps(invocation, graph, isFlagPlace);
   const isSplit = reach.summary.isSplit || read.isSplit || readsSplitParameters(invocation, words);
   const start = (invocation.words[program] as ShellWord).start;
   const passed = passedOldFlags(reach, isSplit);
   const renames =
-    dynamic.length === 0 ? siteRenames(invocation, passed, { script, isSplit, start }) : undefined;
-  const isRenamed = (site: ReachedSite) => renames !== undefined && passed.flagged.includes(site);
-  const left = { ...reach, sites: reach.sites.filter((site) => !isRenamed(site)) };
-  const isKnownSplit = !setsFieldSeparator(script.invocations);
-  const { path, locate } = graph.calls;
+    dynamic.length + own.length === 0
+      ? siteRenames(invocation, passed, { script, isSplit, start })
+      : undefined;
+  const renamed = new Set(renames === undefined ? [] : passed.flagged);
+  const sites = reach.sites.filter((site) => !renamed.has(site));
+  // The step at the body's own change already asks about the words the tool cannot see.
+  const left = { ...reach, sites, entry: own.length > 0 ? undefined : reach.entry };
+  const steps = leftSteps(left, script, graph, { isSplit, start });
+  const refusal = renames === undefined ? refusalOf(passed.refusal, isSplit) : undefined;
+  return { findings: [...(renames ?? []), ...own, ...steps, ...dynamic], refusal };
+}
+
+/** The steps of what a reach leaves unrenamed, and of callers the project does not show. */
+function leftSteps(
+  left: CallerReach,
+  { invocations }: CallerScript,
+  { calls: { path, locate } }: ScriptCallerGraph,
+  { isSplit, start }: { readonly isSplit: boolean; readonly start: number },
+): Finding[] {
+  const isKnownSplit = !setsFieldSeparator(invocations);
   const steps = reachSteps(left, { isSplit, isKnownSplit, start, path });
   // The graph asks for callers it cannot see only at a flag place (caller-pass.ts).
   const unseen = openSet<string>(NO_VISIBLE_CALLER);
-  const entry = reach.entry === undefined ? [] : callerArgumentsSteps(start, unseen, locate);
-  const refusal = renames === undefined ? refusalOf(passed.refusal, isSplit) : undefined;
-  return { findings: [...(renames ?? []), ...steps, ...entry, ...dynamic], refusal };
+  const entry = left.entry === undefined ? [] : callerArgumentsSteps(start, unseen, locate);
+  return [...steps, ...entry];
 }
 
 /**

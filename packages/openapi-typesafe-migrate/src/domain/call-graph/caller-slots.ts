@@ -12,11 +12,12 @@ import type { ParameterShift } from "./parameter-shifts.js";
  */
 
 /**
- * What a reader reads by a name that the tool around the shell fills (just-calls.ts): a variable
- * of the file that a call may set (`just flags=-it gen`), or a parameter of the recipe.
+ * What a reader reads by a name: what the tool around the shell fills (just-calls.ts), a variable
+ * of the file that a call may set (`just flags=-it gen`) or a parameter of the recipe; or a
+ * parameter of the shell outside a second one, by its place (second-shell-holes.ts).
  */
 export interface NamedSlot {
-  readonly kind: "variable" | "parameter";
+  readonly kind: "variable" | "parameter" | "outer";
   readonly name: string;
 }
 
@@ -37,7 +38,7 @@ export type ShiftedSlot = PositionalSlot & {
 export type Slot = ShiftedSlot | NamedSlot;
 
 export const isNamedSlot = (slot: Slot): slot is NamedSlot =>
-  slot.kind === "variable" || slot.kind === "parameter";
+  slot.kind === "variable" || slot.kind === "parameter" || slot.kind === "outer";
 
 /** The slot a body's own word reads after its shifts; a named one is not moved. */
 export function movedSlot(slot: Slot, { drops, words }: ParameterShift): Slot {

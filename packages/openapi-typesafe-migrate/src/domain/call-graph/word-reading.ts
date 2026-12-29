@@ -6,6 +6,7 @@ import {
   readsPositional,
 } from "../shell-lexer/parameter-forms.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
+import type { Span } from "../source/span.js";
 import { ALL_WORDS, type Slot } from "./caller-slots.js";
 
 /**
@@ -49,7 +50,18 @@ export interface OuterNames {
   readonly slotsIn: (written: string) => readonly Slot[];
   /** The slots of the whole text. */
   readonly all: readonly Slot[];
+  /** What a hole that a shell fills reads (second-shell-holes.ts), if it reads a parameter. */
+  readonly holeAt?: ((hole: Span) => HoleRead | undefined) | undefined;
 }
+
+/** The slot a hole reads, and whether it reads exactly that one. */
+export interface HoleRead {
+  readonly slot: Slot;
+  readonly isExact: boolean;
+}
+
+/** The names of a text that no tool fills. */
+export const NO_OUTER_NAMES: OuterNames = { slotAt: () => undefined, slotsIn: () => [], all: [] };
 
 /** The reading of the word at `index` of a command. */
 export type WordReader = (command: Invocation, index: number) => WordReading;
@@ -58,7 +70,7 @@ export const LITERAL_WORD: WordReading = { kind: "literal" };
 export const OPEN_WORD: WordReading = { kind: "open" };
 
 /** The forms that read the caller's words. */
-const POSITIONAL_FORMS: ReadonlySet<ParameterForm["kind"]> = new Set([
+export const POSITIONAL_FORMS: ReadonlySet<ParameterForm["kind"]> = new Set([
   "positional",
   "positional-default",
   "open-positional",
@@ -67,8 +79,10 @@ const POSITIONAL_FORMS: ReadonlySet<ParameterForm["kind"]> = new Set([
 /** The reading of a parameter form as a whole word, if the form is an exact one. */
 function exactForm(form: ParameterForm, isQuoted: boolean): WordReading | undefined {
   switch (form.kind) {
-    case "positional":
-      return slotReading(form.slot, isQuoted);
+    case "positional": {
+      const read = slotReading(form.slot, isQuoted || form.isQuoted === true);
+      return form.isOptional === true && !isQuoted ? { ...read, isOneField: false } : read;
+    }
     case "positional-default":
       // The default stands where the word is empty: a written word that is no option, which
       // an old flag would be, adds nothing the generator reads as a flag.
@@ -80,6 +94,14 @@ function exactForm(form: ParameterForm, isQuoted: boolean): WordReading | undefi
     case "other":
       return undefined;
   }
+}
+
+/** The slot of a form that reads the caller's words, all of them where it is no exact one. */
+export function readForm(form: ParameterForm): HoleRead {
+  const read = exactForm(form, true);
+  return read?.kind === "slot"
+    ? { slot: read.slot, isExact: true }
+    : { slot: ALL_WORDS, isExact: false };
 }
 
 const slotReading = (slot: Slot, isQuoted: boolean): Extract<WordReading, { kind: "slot" }> => ({
@@ -111,6 +133,10 @@ function wholeSlot(
       return isWhole && others.length === 0 ? wholeSlot(text, [hole], true, outer) : undefined;
     }
     case "hole": {
+      const filled = outer?.holeAt?.(part.span);
+      if (filled !== undefined) {
+        return filled.isExact ? slotReading(filled.slot, isQuoted) : undefined;
+      }
       const named = outer?.slotAt(written);
       if (named !== undefined) {
         return slotReading(named, isQuoted);
@@ -198,8 +224,12 @@ function outerSlots(text: string, part: WordPart, outer: OuterNames): readonly S
       return part.holes.flatMap((hole) => outerSlots(text, hole, outer));
     case "double-quoted":
       return part.parts.flatMap((inner) => outerSlots(text, inner, outer));
-    default:
-      return outer.slotsIn(text.slice(part.span.start, part.span.end));
+    default: {
+      const filled = part.kind === "hole" ? outer.holeAt?.(part.span) : undefined;
+      return filled === undefined
+        ? outer.slotsIn(text.slice(part.span.start, part.span.end))
+        : [filled.slot];
+    }
   }
 }
 

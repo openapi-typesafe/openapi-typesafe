@@ -146,8 +146,8 @@ const SHIFT_CASES: readonly CallGraphCase[] = [
     name: "a shift that a sourced file's function replaces",
     files: { "lib.sh": "shift() { :; }\n", "gen.sh": `. ./lib.sh\n${SHIFTED}`, ...OLD_FLAG_MAIN },
     kept: ["gen.sh"],
-    // The source may change the parameters itself, so it is the last change the tool sees.
-    callers: ["gen.sh:1"],
+    // The source may change the parameters itself, so it gets a step beside the caller's.
+    callers: ["gen.sh:1", "main.sh:1"],
     fixedIn: 1,
   },
   {

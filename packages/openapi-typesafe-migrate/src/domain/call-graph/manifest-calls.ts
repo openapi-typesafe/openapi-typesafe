@@ -124,7 +124,7 @@ export function scriptEntry(text: string): OpenEdge | undefined {
 function managerCalls(shell: ShellCalls): ShellSite<GraphCall>[] {
   const replacements = builtinReplacements(shell.commands);
   return shell.commands.flatMap((invocation) => {
-    const values = invocation.words.map(({ value }) => value);
+    const values = shell.valuesOf(invocation);
     const read = readManagerInvocation(values);
     if (read === undefined) {
       return [];

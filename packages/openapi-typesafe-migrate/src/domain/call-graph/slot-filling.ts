@@ -106,17 +106,21 @@ function leftPieces(pieces: readonly ArgPiece[], drops: readonly number[]) {
 /**
  * The pieces of `pieces` that fill `slot`, after the shifts of its body (parameter-shifts.ts). A
  * call with fewer words than a shift drops keeps them all, and is not exact: a POSIX shell
- * exits there. A call that is only `"$@"` leaves the shifts to its own callers. Where the number
- * of its words is not proven, any of them may fill the slot. Shifts of a caller are not joined
- * with those of its callee, so a function that calls itself makes no new list of them.
+ * exits there. A call that starts with `"$@"` leaves the shifts to its own callers. Where the
+ * number of its words is not proven, any of them may fill the slot. Shifts of a caller are not
+ * joined with those of its callee, so a function that calls itself makes no new list of them.
  */
 export function fillingOf(pieces: readonly ArgPiece[], slot: ShiftedSlot): SlotFilling {
   const { drops = [], through = [], ...placed } = slot;
   const passed = throughRunners(pieces, through);
   const [first, ...rest] = passed;
-  if (drops.length > 0 && rest.length === 0 && isWholeForward(first)) {
-    const left = { ...first.slot, ...placed, drops };
-    return { written: [], forwards: [{ slot: left, isSplit: false }], isExact: true };
+  if (drops.length > 0 && isWholeForward(first)) {
+    const forwards = [{ slot: { ...first.slot, ...placed, drops }, isSplit: false }];
+    // Of the words after it, those that stay are at no known place.
+    const after = placedFilling(rest, ALL_WORDS);
+    return rest.length === 0
+      ? { written: [], forwards, isExact: true }
+      : { ...after, forwards: [...forwards, ...after.forwards], isExact: false };
   }
   const found = leftPieces(passed, drops);
   if (found === undefined) {
