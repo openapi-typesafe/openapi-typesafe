@@ -92,9 +92,12 @@ export class WordRunners {
     if (heldBy === undefined || heldBy.length > 0 || first === undefined) {
       return true;
     }
-    const holder = this.own.findLast(({ words }) =>
-      words.some(({ start, end }) => start <= first.start && first.start < end),
-    );
+    let at = firstAfter(this.starts, first.start) - 1;
+    // A command in a `$(…)` before the word starts after the one that holds the word.
+    while (at >= 0 && (this.own[at]?.words.at(-1)?.end ?? 0) <= first.start) {
+      at -= 1;
+    }
+    const holder = this.own[at];
     const name = holder?.words[commandRoles(holder.words).program ?? 0]?.value ?? "";
     return (
       holder?.words.some(({ value }) => LINE_PROGRAMS.has(baseNameOf(value))) === true ||
