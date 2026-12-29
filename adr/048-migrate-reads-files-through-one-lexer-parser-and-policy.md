@@ -3428,8 +3428,15 @@ models of the first checks and showed four classes of silent mixed runs: a `shif
 run was read as no shift; a setting, a variable or an alias across an import, and a recipe of a
 module, were not seen; and `--` that an outer runner passes on was read by an inner npm. They also
 showed renames lost to callers that pass no old flag, and steps for the justfile of another
-folder. The cases are in `unsure-shift-cases.ts`, `appended-word-cases.ts`,
-`partial-caller-cases.ts` and `just-module-cases.ts`.
+folder. A fifth class came up on the way: the words that a shell puts into the double quotes of
+`bash -c "… $1"` or `eval "… $*"` were not seen. The cases are in `unsure-shift-cases.ts`,
+`appended-word-cases.ts`, `partial-caller-cases.ts`, `just-module-cases.ts`,
+`second-shell-cases.ts` and `word-form-cases.ts`.
+
+*Guard.* `runner-fuzz.test.ts` makes random projects of package.json scripts, shell files and just
+recipes (with imports) that call each other, runs them with the real npm and just before and after
+the migration, and fails on a mixed run with no step or on any other change of the words. The
+oracles job builds the pinned just for it.
 
 *Known limits.* A call in a folder the tool does not know counts for every justfile that has the
 recipe: a step, never a silent rename. A flag that a recipe glues from two parts (`-{{a}}`) is

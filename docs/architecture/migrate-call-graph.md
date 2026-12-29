@@ -775,9 +775,22 @@ a position proves the old flag does not reach the generator.
 - *Shift.* A slot keeps the counts of the shifts before it (`parameter-shifts.ts`): `shift 2;
   shift` reads the words that `[2]` leaves, from position 2. Each call answers them by its own
   words (`fillingOf`), so no body needs the word counts of all its callers, as the design asked.
-  A call with fewer words than a count keeps them, not exact. A call that is only `"$@"` hands
-  the counts to its own callers unchanged. A body keeps at most three counts with a sum of 16,
+  A call with fewer words than a count keeps them, not exact. A call that starts with `"$@"` hands
+  the counts to its own callers unchanged; words written after it are then at no known place. A body keeps at most three counts with a sum of 16,
   and the counts of a caller and its callee are never joined, so recursion makes no new states.
+- *A second shell* (`second-shell-holes.ts`). In `bash -c "npx gen $1" _ x` the shell outside puts
+  its own `$1` into the text before the second shell reads it; in single quotes `$1` is the
+  second shell's. So the text of a second shell (`sh -c`, `eval`) has holes the outside fills: a
+  named slot `outer`, with the place of the hole as its name, which the call that starts the
+  second shell answers with the words of its own body.
+- *Forms that give a caller's words* (`parameter-forms.ts`). `${1+"$@"}` is `"$@"` where the call
+  gives words. `"${@: -1}"`, `${@:$n}` and `${!#}` give some of the words unchanged: open, but the
+  callers answer for them, so callers with no old flag leave the rename free.
+- *A held name of a program or a script.* `npm "$@"` and `pnpm run "$@"` in a function run any
+  script, and the words that hold its name are passed too. `PM=pnpm; $PM gen -it` is a pnpm call
+  where the text gives the variable one name (`programValues`).
+- *A body's own `set` or `eval`* gives a step where it stands, beside the steps at the callers
+  whose words it may keep.
 - *Sourced files.* `sourced-names.ts` tells the graph which sources the tool reads and which
   functions they define, by the same `SourcedValues` that answers for variables. A source
   itself is still a change of the parameters of its own frame. A sourced file whose `alias` or
@@ -799,7 +812,9 @@ Texts whose calls the graph does not read yet, beside the plan's list: commands 
 JavaScript (`subprocess.run`, `execa`), a Jenkinsfile, a Procfile, and lint-staged and similar
 tables of commands. A `cd` in a subshell (`(cd web && just gen)`) leaves the folder unknown, for
 just as for the package managers. A flag glued from two parts (`-{{a}}` with `just gen it`) is not
-seen.
+seen. `just` started by its own path inside a recipe (`{{just_executable()}} gen -it`) is a program
+the tool does not know: the name is kept. In `npm run gen $@`, without quotes and `--`, npm takes
+the flags, but the words may be split first, so the tool still counts them as passed.
 
 ## Open questions, decided
 
