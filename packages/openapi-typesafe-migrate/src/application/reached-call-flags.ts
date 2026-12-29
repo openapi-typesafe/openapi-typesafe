@@ -19,8 +19,8 @@ export interface FlaggedCall {
   readonly flags: readonly string[];
   readonly lines: readonly number[];
   /**
-   * Whether a reading of the call by the graph answers for its flags: it takes no value of a
-   * module's variable or of a recipe's option for a flag, and knows no program it cannot see.
+   * Whether a reading of the call by the graph answers for its flags: the graph knows the program,
+   * and reads no value of a module's variable or of a recipe's option.
    */
   readonly isAnswerable: boolean;
 }
@@ -112,8 +112,7 @@ function nameIn(word: string, runner: string | undefined): string {
 }
 
 /** The flags after the name that a command gives the callee, or undefined where it is no call. */
-function flagsOf(callee: ReachedCallee, before: Before, after: After) {
-  const { runner } = before;
+function flagsOf(callee: ReachedCallee, { runner, ...before }: Before, after: After) {
   if (callee.kind === "file") {
     return after.all;
   }

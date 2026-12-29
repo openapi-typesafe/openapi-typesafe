@@ -96,6 +96,7 @@ const RECIPE_CASES: readonly CallGraphCase[] = [
     "ci.sh:1",
   ],
   ["a dependency over lines", 'ci: (gen\n    "-it")\n', "*a", {}, "justfile:1"],
+  ["a dependency after a mark", 'ci: (gen \\\n    "-it")\n', "*a", {}, "justfile:1"],
   ["just in a variable", "", "*a", { "ci.sh": "$JUST gen -it\n" }, "ci.sh:1"],
 ].map(([name, before, parameter, files, at]) =>
   just(

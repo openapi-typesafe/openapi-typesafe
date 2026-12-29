@@ -108,6 +108,7 @@ function lineCommands(scan: CommandScan, path: string, lines: readonly string[])
 function programCommands(scan: CommandScan, path: string, text: string): void {
   const lineOf = lineLocator(text);
   for (const { text: command, offset, offsetOf } of new HostFiles(undefined).textsOf(path, text)) {
+    scan.end();
     const placeOf = offsetOf ?? ((index: number) => offset + index);
     let next = 0;
     for (const line of command.split(NEWLINE)) {
@@ -115,7 +116,6 @@ function programCommands(scan: CommandScan, path: string, text: string): void {
       next += line.length + 1;
       scan.feed(line, (index) => lineOf(placeOf(start + index)), isContinued(line));
     }
-    scan.end();
   }
 }
 
@@ -128,7 +128,6 @@ export function scannedCommands(path: string, text: string): readonly ScannedCom
   } else if (!isNonRunFile(path, "")) {
     // The mark of a generated file is no reason here: a program that a tool wrote still runs.
     lineCommands(scan, path, lines);
-    scan.end();
     if (isProgramFile(path)) {
       programCommands(scan, path, text);
     }
