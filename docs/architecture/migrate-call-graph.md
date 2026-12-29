@@ -868,7 +868,17 @@ These calls pass an old flag with no step, as they did before stage 2:
 - a recipe's option (`[arg("a", long="flag")]`);
 - a line break in the arguments of a dependency;
 - a flag glued in a recipe (`-{{a}}`), as above;
-- a field separator that `printf -v`, `read` or a sourced file sets (`read -r IFS`).
+- a field separator that `printf -v`, `read` or a sourced file sets (`read -r IFS`);
+- a script that another one writes with a heredoc, and a second shell whose text is a word of the
+  call (`bash -c "$1 -it"`);
+- a justfile above the folder of the script that calls it (`ci/run.sh`);
+- a workflow input between two commands of one line (`${{ inputs.flags }}`).
+
+These get a step although the tool could decide:
+
+- a word split on one path to the generator counts as split on every path, so `pnpm_in_ui exec
+  openapi-typescript … -o "$tmp"` gets a step when another call of the function leaves it unquoted;
+- `run npx openapi-typescript a.yaml -it`, with `run() { "$@"; }`, keeps the name.
 
 ## Open questions, decided
 
