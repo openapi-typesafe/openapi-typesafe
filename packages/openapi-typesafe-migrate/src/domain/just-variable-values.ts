@@ -24,6 +24,8 @@ export interface JustVariableValues {
   readonly fileValues: ReadonlyMap<string, JustText>;
 }
 
+const NO_NAMES: ReadonlySet<string> = new Set();
+
 /** The defaults of a recipe's parameters, each reading the earlier ones before the file's. */
 function recipeDefaults(
   text: string,
@@ -38,13 +40,18 @@ function recipeDefaults(
   return [...own].map(([name, value]) => ({ name, value }));
 }
 
-/** The values of a justfile's variables (above). */
+/**
+ * The values of a justfile's variables (above). A name of `unknown` has several, by the root that
+ * runs the module (just-source.ts), so no one of them is known.
+ */
 export function justVariableValues(
   text: string,
   assignments: readonly NamedExpression[],
   headers: readonly RecipeHeader[],
+  unknown: ReadonlySet<string> = NO_NAMES,
 ): JustVariableValues {
-  const lookup = assignedValues(text, new Map(assignments.map((found) => [found.name, found])));
+  const sure = assignments.filter(({ name }) => !unknown.has(name));
+  const lookup = assignedValues(text, new Map(sure.map((found) => [found.name, found])));
   const assigned = new Map(assignments.map(({ name }) => [name, lookup(name)] as const));
   const defaults = new Map(headers.map((header) => [header, recipeDefaults(text, header, lookup)]));
   const ownValues = (header: RecipeHeader) => defaults.get(header) ?? [];

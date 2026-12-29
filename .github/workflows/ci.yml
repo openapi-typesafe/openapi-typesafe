@@ -108,8 +108,9 @@ jobs:
           path: .logs/verify/
           retention-days: 14
 
-  # The migration tool's readers against the real shell and make (ADR-048): GNU bash 5.3 and GNU
-  # make 4.4.1 built from pinned GNU tarballs, so a runner image update cannot change the oracle.
+  # The migration tool's readers against the real shell, make and just (ADR-048): GNU bash 5.3 and
+  # GNU make 4.4.1 built from pinned GNU tarballs, and the pinned just 1.60.0 release, so a runner
+  # image update cannot change the oracle.
   shell-oracles:
     name: migrate against bash and make
     runs-on: ubuntu-latest
@@ -137,7 +138,8 @@ jobs:
         run: >-
           ORACLE_SAMPLE_SEED="$(date -u +%Y%m%d)"
           BASH5="$HOME/shell-oracles/bin/bash" GNU_MAKE="$HOME/shell-oracles/bin/make"
-          pnpm exec vitest run test/application/shell-fuzz.test.ts
+          JUST="$HOME/shell-oracles/bin/just"
+          pnpm exec vitest run test/application/shell-fuzz.test.ts test/application/runner-fuzz.test.ts
           test/application/gnu-make-parity.test.ts test/application/make-oracle-cases.test.ts
           test/application/decision-changes.test.ts test/application/script-shadow.test.ts
           test/application/oracle-answers.test.ts

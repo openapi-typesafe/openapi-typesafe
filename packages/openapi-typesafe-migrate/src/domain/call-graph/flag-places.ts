@@ -2,7 +2,8 @@ import { GENERATOR_VALUE_OPTIONS } from "../generator-options.js";
 import { FLAG_RENAMES, LONG_OPTION_RENAMES } from "../package-names.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
-import { mayExpand } from "./word-reading.js";
+import { expandsWord } from "../shell-policy/caller-arguments.js";
+import { mayExpand } from "./expanding-parts.js";
 
 /**
  * Whether a word the tool does not see may be an old flag of the generator (docs/architecture/
@@ -22,7 +23,7 @@ const OLD_FLAG_SPELLINGS: readonly string[] = [
 ];
 
 /** The text of a word as literal runs and expansions, in order: `"$d/a.json"` is $, "/a.json". */
-function literalRuns(text: string, parts: readonly WordPart[]): (string | undefined)[] {
+export function literalRuns(text: string, parts: readonly WordPart[]): (string | undefined)[] {
   return parts.flatMap((part) => partRuns(text, part));
 }
 
@@ -65,16 +66,16 @@ export function mayHoldUnseenFlag(text: string, parts: readonly WordPart[]): boo
 export const mayBeginFlag = (start: string): boolean =>
   OLD_FLAG_SPELLINGS.some((flag) => flag.startsWith(start) || start.startsWith(flag));
 
-/**
- * Whether a variable's value, set in the text the tool reads, may be an old flag where a word
- * gives it whole: a literal value only where it starts with `-`, any other by its parts (above).
- */
-export function valueMayBeFlag(text: string, parts: readonly WordPart[]): boolean {
-  if (mayExpand(parts)) {
-    return mayHoldUnseenFlag(text, parts);
-  }
-  return literalRuns(text, parts).join("").startsWith(OPTION_PREFIX);
-}
+/** Whether a text holds an old flag at any place. */
+export const holdsOldFlag = (text: string): boolean =>
+  OLD_FLAG_SPELLINGS.some((flag) => text.includes(flag));
+
+/** The text of a word before the first part the shell expands or a runner fills. */
+const LITERAL_START_RE = /^[^$`{]*/;
+
+/** Whether a word read after quote removal is written whole, or may expand to an old flag. */
+export const mayHideFlag = (value: string): boolean =>
+  !expandsWord(value) || mayBeginFlag(LITERAL_START_RE.exec(value)?.[0] ?? "");
 
 /** Whether the word at `index` is the value of an option of the generator before it (`-o x`). */
 export function isOptionValue(command: Invocation, index: number, from: number): boolean {
@@ -99,6 +100,16 @@ function specIndex(command: Invocation, from: number): number | undefined {
   const positional = positionalWords(command, from);
   const isLiteral = (index: number) => !mayExpand(command.lexed[index]?.parts ?? []);
   return positional.find(isLiteral) ?? positional[0];
+}
+
+/**
+ * How many of the words a runner appends after a generator command's own are values, not flags:
+ * the value of an option the command ends with (`… --redoc`), and the spec where it writes none.
+ */
+export function appendedValueWords(command: Invocation, from: number): number {
+  const optionValues = isOptionValue(command, command.words.length, from) ? 1 : 0;
+  const specs = specIndex(command, from) === undefined ? 1 : 0;
+  return optionValues + specs;
 }
 
 const END_OF_OPTIONS = "--";

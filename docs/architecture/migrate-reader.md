@@ -746,7 +746,7 @@ without a word.
 - **Twentieth review.** A package.json call runs its own manifest's script only where no `cd`,
   `pushd`, subshell `cd` or manager folder option (`-C`, `--dir`, `--prefix`, `--cwd`) moves
   it; a moved call is never renamed with its file's script and gives a step
-  (`script-call-targets.ts`). `npm run $S` may run any script, `GEN=x npm run g` gives `g` the
+  (today `package-script-sites.ts`). `npm run $S` may run any script, `GEN=x npm run g` gives `g` the
   name, and chains of one manifest pass words on. Appended words that land in a comment, a
   heredoc or a syntax error reach nothing; `sh -c '… "$@"' sh` passes them on. Launchers with a
   version, `dlx`, `exec --` and `xargs` are read (`launched-words.ts`). A Dockerfile `ARG`
@@ -802,7 +802,8 @@ design was revised after a review against the code):
   are one group: a caller known to pass an old flag that the tool does not rename where it is
   written keeps the body's old name, with a step at both ends (`shell-policy/caller-groups.ts`
   for shell texts, json-command-migration.ts for package scripts, make-call-groups.ts for
-  `$(call …)`, image-run-callers.ts and just-run-callers.ts for images and just calls).
+  `$(call …)`, image-run-callers.ts for images); the scripts of a package.json and the recipes of a
+  justfile are bodies of the call graph (migrate-call-graph.md).
 - **Value readers.** A value that names the generator is renamed only together with every reader
   (`shell-policy/value-readers.ts` through `heldProgramBlocks`, `make-value-readers.ts`): a
   command that runs it and keeps old flags, or a program that gets it in its environment and

@@ -21,9 +21,21 @@ import {
 /** Names the place of an offset for the report: a script name, or `file:line`. */
 export type Locate = (offset: number) => string;
 
+/** Words of another text of the same file whose old flags are renamed with a generator's name. */
+export interface SiteWords {
+  /** The path the other text is read at (call-graph/shell-bodies.ts `scriptTextPath`). */
+  readonly path: string;
+  readonly words: readonly ShellWord[];
+}
+
 /** What the migration found at one offset of the text. */
 export interface Finding {
   readonly offset: number;
+  /**
+   * The callers in other scripts of the manifest whose old flags are renamed only with the
+   * generator's name here (json-command-migration.ts makes the edits).
+   */
+  readonly callerSites?: readonly SiteWords[];
   readonly edit?: TextEdit;
   readonly change?: Change;
   readonly manualStep?: ManualStep;

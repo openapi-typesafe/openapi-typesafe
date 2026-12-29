@@ -31,10 +31,6 @@ export const openSet = <T>(edge: OpenEdge, items: readonly T[] = []): ClosedSet<
   items,
 });
 
-/** The set with these items in place of its own, open on the same edge. */
-export const withItems = <T>(set: ClosedSet<T>, items: readonly T[]): ClosedSet<T> =>
-  set.kind === "closed" ? closedSet(items) : openSet(set.edge, items);
-
 /** The set made open on `edge`, unless it is open already (its first edge is kept). */
 export const opened = <T>(set: ClosedSet<T>, edge: OpenEdge): ClosedSet<T> =>
   set.kind === "open" ? set : openSet(edge, set.items);

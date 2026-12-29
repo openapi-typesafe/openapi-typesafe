@@ -8,6 +8,7 @@ import {
   shellAssignments,
 } from "../shell-assignments.js";
 import { backquoteScript } from "../shell-lexer/backquote-scripts.js";
+import { parameterFormOf } from "../shell-lexer/parameter-forms.js";
 import type { LexedScript } from "../shell-lexer/shell-lexer.js";
 import type {
   ArrayListPart,
@@ -129,11 +130,23 @@ export function expansionScripts(script: ScriptText, parts: readonly WordPart[])
   });
 }
 
+/** Whether parts are one parameter that gives only words of the callers (`"${@: -1}"`). */
+function isOnlyParameter(text: string, [part, ...rest]: readonly WordPart[]): boolean {
+  const form =
+    part?.kind === "param" && rest.length === 0
+      ? parameterFormOf(text.slice(part.span.start, part.span.end))
+      : undefined;
+  return form?.kind === "positional" || (form?.kind === "open-positional" && form.isWhole === true);
+}
+
 /** Whether a word is one quoted string that holds a command line. */
-function isQuotedCommandLine(word: LexedWord, value: string): boolean {
+function isQuotedCommandLine(text: string, word: LexedWord, value: string): boolean {
   const [part, ...rest] = word.parts;
   const isQuoted = part?.kind === "single-quoted" || part?.kind === "double-quoted";
-  return isQuoted && part.isClosed && rest.length === 0 && COMMAND_LINE_RE.test(value);
+  if (!isQuoted || !part.isClosed || rest.length > 0 || !COMMAND_LINE_RE.test(value)) {
+    return false;
+  }
+  return part.kind === "single-quoted" || !isOnlyParameter(text, part.parts);
 }
 
 /** The script that the value of an assignment holds. */
@@ -209,7 +222,7 @@ export function holdingWords(
     if (assignment !== undefined) {
       return [{ word: bridged, script: assignmentScript(script, word, assignment) }];
     }
-    const isLine = !isData && isQuotedCommandLine(word, bridged.value);
+    const isLine = !isData && isQuotedCommandLine(script.text, word, bridged.value);
     if (bridged !== shell && (index === program || !isLine)) {
       return [];
     }

@@ -17,7 +17,6 @@ import {
   namesOriginalPackage,
   WORKSPACES_FIELD,
 } from "../domain/package-names.js";
-import { manifestScripts, mergedScripts } from "../domain/package-scripts.js";
 import { type SuccessorAliases, successorAliasedPackages } from "../domain/successor-aliases.js";
 import type { CallerFlags } from "../domain/variable-flag-steps.js";
 import { type ApiDescriptionParts, apiDescriptionParts } from "./api-description-parts.js";
@@ -25,7 +24,6 @@ import { type ProjectMakefiles, planCalledMakefiles } from "./called-makefiles.j
 import { planStepFiles } from "./ci-step-file-reads.js";
 import { planValueReaders } from "./exported-value-readers.js";
 import { imageRunSteps } from "./image-run-callers.js";
-import { justRunSteps } from "./just-run-callers.js";
 import { filesLinkedToOldNames, makefileLinks } from "./linked-files.js";
 import { projectReadContext } from "./makefile-read-context.js";
 import { type NamedImportMaps, namedImportMaps, withNamedImportMaps } from "./named-import-maps.js";
@@ -145,11 +143,9 @@ function declarationsOf(
   if (names === undefined) {
     return [];
   }
-  const isManifest = role === "manifest";
-  const local = isManifest ? (roots ?? []).flatMap(localPackageNames) : [];
-  const scripts = isManifest ? { scripts: mergedScripts((roots ?? []).map(manifestScripts)) } : {};
+  const local = role === "manifest" ? (roots ?? []).flatMap(localPackageNames) : [];
   const declared = roots && new Set(roots.flatMap(names));
-  return [{ path, names: declared, localPackages: new Set(local), ...scripts }];
+  return [{ path, names: declared, localPackages: new Set(local) }];
 }
 
 /** The successor aliases in the overrides of a manifest or a workspace file. */
@@ -271,13 +267,12 @@ async function planReferencedFiles(
   const readScript = sourced.readScript ?? noScript;
   const stepFiles = await planStepFiles(reads, readers, readScript, sourced.programs);
   const images = await imageRunSteps({ paths, files, readers, yamlReach, commandIndex });
-  const justCalls = await justRunSteps({ paths, files, commandIndex });
   const values = await planValueReaders(paths, files);
   return {
     calledMakefiles,
     sourcedScripts: { ...sourced, stepFiles },
-    runCallerSteps: joinedSteps(joinedSteps(images.steps, justCalls.steps), values.steps),
-    keptBodies: new Map([...images.kept, ...justCalls.kept]),
+    runCallerSteps: joinedSteps(images.steps, values.steps),
+    keptBodies: images.kept,
     heldValues: values.held,
     shellRunFiles,
   };

@@ -145,6 +145,22 @@ export function peek(state: ParserState): LexedWord | OperatorToken | undefined 
   return token;
 }
 
+/**
+ * Takes the next token inside `[[ … ]]`, where a regex may hold what is no list of an assignment
+ * (`[[ $line =~ key=(a|b) ]]`), so only its other parts are checked.
+ */
+export function nextInTest(state: ParserState): LexedWord | OperatorToken | undefined {
+  const token = state.tokens[state.pos];
+  if (token?.kind === "word") {
+    const parts = token.parts.filter((part) => part.kind !== "array-list" || !part.isClosed);
+    if (hasUnclosedPart(token.parts) || state.hasNestedError(parts)) {
+      throw new ParseStop("syntax", token.span.start);
+    }
+    state.checkedTo = state.pos + 1;
+  }
+  return next(state);
+}
+
 /** Takes the next token of the grammar. */
 export function next(state: ParserState): LexedWord | OperatorToken | undefined {
   const token = peek(state);

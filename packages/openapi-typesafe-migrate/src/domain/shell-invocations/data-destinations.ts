@@ -142,6 +142,9 @@ const END_OF_OPTIONS = "--";
 const PATH_SEPARATOR = "/";
 const XARGS = "xargs";
 const FIND = "find";
+const GIT = "git";
+/** The programs whose own words name the files they run, below. */
+const OTHER_RUNNERS: ReadonlySet<string> = new Set([FIND, GIT]);
 /** The options of `find` that run the command after them on each file found. */
 const FIND_RUNS: ReadonlySet<string> = new Set(["-exec", "-execdir", "-ok", "-okdir"]);
 /**
@@ -218,6 +221,19 @@ function scriptKey(words: ShellCommand, program: number, input: () => string | u
   return word === undefined || INPUT_FILES.has(word.value) ? input() : runKey(word.raw, word.value);
 }
 
+/** Whether a command runs a program by a path the tool does not know (`"$d"/gen`, `bin/*.sh`). */
+export function runsUnknownPath(words: ShellCommand): boolean {
+  const program = commandRoles(words).program;
+  const word = program === undefined ? undefined : words[program];
+  return (
+    program !== undefined &&
+    word?.value.includes(PATH_SEPARATOR) === true &&
+    !isScriptRunner(words, program) &&
+    !OTHER_RUNNERS.has(baseName(word.value)) &&
+    runKey(word.raw, word.value) === EVERY_FILE
+  );
+}
+
 /**
  * The keys of the files a command runs as a script: `sh F`, `bash -o pipefail F`, `. F`,
  * `source F`, `bash < F`, a program named by a path (`./gen.sh`, `run/gen.sh`, `"$d"/g.sh`), and
@@ -288,7 +304,6 @@ function folderKey(raw: string, value: string): string {
   return `${folder}${PATH_SEPARATOR}*`;
 }
 
-const GIT = "git";
 /** The config key of git's hooks folder, which git reads in any case. */
 const HOOKS_PATH = "core.hookspath";
 

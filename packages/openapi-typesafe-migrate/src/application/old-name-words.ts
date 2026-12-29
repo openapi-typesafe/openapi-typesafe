@@ -6,12 +6,12 @@
 /**
  * The old generator's name as a whole word: at the start of a line or after a blank, a quote, a
  * path separator (POSIX or Windows: `.bin\openapi-typescript.cmd`), a list or brace separator, an
- * expansion's closing brace or an operator, and not part of another name
- * (`openapi-typescript-x`). An escape before it (`\t` in a JSON string) may be a blank where the
- * text is read, so it starts a word too.
+ * expansion's closing brace, an operator or the `>` of a pnpm selector (`app>openapi-typescript`),
+ * and not part of another name (`openapi-typescript-x`). An escape before it (`\t` in a JSON
+ * string) may be a blank where the text is read, so it starts a word too.
  */
 export const OLD_NAME_RE =
-  /(?:^|(?<=[\s"'`=,;:|&({}/@\\])|(?<=\\[tnrv]))openapi-typescript(?![\w-])/;
+  /(?:^|(?<=[\s"'`=,;:|&({}/@>\\])|(?<=\\[tnrv]))openapi-typescript(?![\w-])/;
 /** A URL's mark: a blank-separated piece with it is a link to the package's page, no command. */
 const URL_MARK = "://";
 const BLANKS_RE = /(\s+)/;

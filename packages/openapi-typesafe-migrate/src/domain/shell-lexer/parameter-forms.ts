@@ -13,15 +13,25 @@ export type PositionalSlot =
   | { readonly kind: "at"; readonly position: number };
 
 export type ParameterForm =
-  /** `$1`, `${2}`, `$@`, `$*`, `${@}`, `${@:2}`, `${@:3:1}`: exactly these words. */
-  | { readonly kind: "positional"; readonly slot: PositionalSlot; readonly isAll: boolean }
+  /**
+   * `$1`, `${2}`, `$@`, `$*`, `${@}`, `${@:2}`, `${@:3:1}`: exactly these words. `${2+"$2"}` is
+   * `$2` that gives no word where it is not set (`isOptional`), in quotes of its own (`isQuoted`).
+   */
+  | {
+      readonly kind: "positional";
+      readonly slot: PositionalSlot;
+      readonly isAll: boolean;
+      readonly isOptional?: boolean;
+      readonly isQuoted?: boolean;
+    }
   /** `${1:-x}` or `${1-x}` with a written default: the word, or the default where it is not. */
   | { readonly kind: "positional-default"; readonly position: number; readonly fallback: string }
   /**
    * Any other form that reads the caller's words: `${1:+…}`, `${1:1}`, `${!#}`, `${X:-$1}`; with
    * the word of its operator where it has one (`-it` of `${1:+-it}`), which the run may give.
+   * `"${@: -1}"`, `${@:$n}` and `${!#}` give words of the callers, only not which (`isWhole`).
    */
-  | { readonly kind: "open-positional"; readonly word?: string }
+  | { readonly kind: "open-positional"; readonly word?: string; readonly isWhole?: boolean }
   /**
    * `$X`, `${X}`: its value; `${X[@]}`, `${X[*]}`: all its elements; `${X[1]}`, `${X:-y}`,
    * `${X#y}`: some of its value, changed (`isChanged`), which holds what the value holds.
@@ -49,6 +59,9 @@ const LENGTH = "#";
 const FIRST = 1;
 const OTHER: ParameterForm = { kind: "other" };
 const OPEN: ParameterForm = { kind: "open-positional" };
+const OPEN_WORDS: ParameterForm = { kind: "open-positional", isWhole: true };
+/** `${!#}`: the last word. */
+const LAST_WORD = "!#";
 /** Characters of a default that may expand or split: then the default is no written word. */
 const EXPANDING_CHARS = new Set(["$", "`", "\\", '"', "'", "*", "?", "[", "{", " ", "\t"]);
 
@@ -130,7 +143,7 @@ function bracedForm(body: string): ParameterForm {
     return allForm(body.slice(1));
   }
   if (first === INDIRECT) {
-    return OPEN;
+    return body === LAST_WORD ? OPEN_WORDS : OPEN;
   }
   if (first === LENGTH) {
     return OTHER;
@@ -174,19 +187,42 @@ function allForm(rest: string): ParameterForm {
   const [offset, length, ...more] = rest.startsWith(COLON) ? rest.slice(1).split(COLON) : [];
   const isOffset = offset !== undefined && offset === digitsOf(offset) && Number(offset) >= FIRST;
   if (!isOffset || more.length > 0) {
-    return OPEN;
+    return offset === undefined ? OPEN : OPEN_WORDS;
   }
   if (length === undefined) {
     return { kind: "positional", slot: { kind: "from", position: Number(offset) }, isAll: true };
   }
   const slot: PositionalSlot = { kind: "at", position: Number(offset) };
-  return length === "1" ? { kind: "positional", slot, isAll: true } : OPEN;
+  return length === "1" ? { kind: "positional", slot, isAll: true } : OPEN_WORDS;
 }
 
-/** `${2}`, `${2:-x}`, `${2-x}`; any other operator on a numbered parameter is open. */
+/** The word of `${1+"$@"}`, `${2:+"$2"}`: the parameters the form stands for, and its quotes. */
+const ALTERNATIVE_RE = /^:?\+("?)\$(?:([@1-9])|\{(@|[1-9]\d*)\})\1$/;
+
+/**
+ * The parameter that a use-alternative form gives where it is set: its own (`${2+"$2"}`), or all
+ * of them from the first (`${1+"$@"}`, the old way to pass no word where there is none). It gives
+ * the words of the plain form, and none where that would give an empty one.
+ */
+function alternativeForm(position: number, rest: string): ParameterForm | undefined {
+  const [, quote = "", bare, braced] = ALTERNATIVE_RE.exec(rest) ?? [];
+  const name = bare ?? braced;
+  const isAll = name === ALL_AT && position === FIRST;
+  if (!isAll && Number(name) !== position) {
+    return undefined;
+  }
+  const slot: PositionalSlot = { kind: isAll ? "from" : "at", position };
+  return { kind: "positional", slot, isAll, isOptional: true, isQuoted: quote !== "" };
+}
+
+/** `${2}`, `${2:-x}`, `${2-x}`, `${2+"$2"}`; any other operator on a numbered one is open. */
 function numberedForm(position: number, rest: string): ParameterForm {
   if (rest === "") {
     return atForm(position);
+  }
+  const alternative = alternativeForm(position, rest);
+  if (alternative !== undefined) {
+    return alternative;
   }
   const operator = operatorWord(rest);
   const fallback = operator?.isDefault === true ? operator.word : undefined;

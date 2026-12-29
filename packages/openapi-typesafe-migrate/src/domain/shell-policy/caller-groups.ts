@@ -71,7 +71,9 @@ function keptMember(member: CallerMember, refusal: CallerFlags): DecidedMember {
   const blocker = word === undefined ? { start: 0, end: 0 } : writtenSpanOf(word);
   const renamed = member.own.find(({ change }) => change?.kind === "command-renamed");
   const keptAt = renamed?.change?.kind === "command-renamed" ? renamed.change.location : member.at;
-  const callers = member.callers.filter(({ change }) => change?.kind !== "flag-renamed");
+  const callers = member.callers.filter(
+    ({ change, callerSites }) => change?.kind !== "flag-renamed" && callerSites === undefined,
+  );
   const held = renamed === undefined ? [{ offset: blocker.start, blockerSpan: blocker }] : [];
   return {
     own: [...keptFindings(member.own, refusal, blocker), ...held],

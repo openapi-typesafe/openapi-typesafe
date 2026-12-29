@@ -1,7 +1,6 @@
 import { isScalar, mapsAt, type TreeMap, textEntries } from "./config-documents.js";
 import type { ManualStep } from "./migration-findings.js";
 import { DEPENDENCY_FIELDS, PACKAGE_RENAMES } from "./package-names.js";
-import type { PackageScripts } from "./package-scripts.js";
 import { isLocalPackageSpec } from "./version-spec.js";
 
 /**
@@ -18,8 +17,6 @@ export interface ManifestDeclarations {
   readonly names: ReadonlySet<string> | undefined;
   /** The original names it declares with a spec that points at a local package. */
   readonly localPackages?: ReadonlySet<string>;
-  /** Its scripts, which a workspace runner may call by name from another package. */
-  readonly scripts?: PackageScripts;
 }
 
 /**

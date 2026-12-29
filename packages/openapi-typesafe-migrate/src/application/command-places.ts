@@ -250,21 +250,28 @@ export const isKeyMention = (line: string): boolean =>
   hasPlace(line, (text, at) => isKey(text, at + GENERATOR_COMMAND.length, DATA_KEY_ENDS));
 
 /**
- * Whether the old name at `at` is a package of a dependency selector in a quoted key: a part of
- * a path of packages (`"openapi-typescript>typescript": "6"`, `"**\/openapi-typescript/x"`).
- * Such a key matches the old package's tree, which the migration removes, so it matches nothing.
+ * Whether the old name at `at` is a part of a path of packages (`openapi-typescript>typescript`,
+ * `**\/openapi-typescript/x`): a dependency selector. As a key it matches the old package's
+ * tree, which the migration removes, so it matches nothing.
  */
-const isSelectorPart: PlaceCheck = (line, at) => {
-  const end = at + GENERATOR_COMMAND.length;
-  const isParted =
-    SELECTOR_SEPARATORS.has(line[end] ?? "") || SELECTOR_SEPARATORS.has(line[at - 1] ?? "");
-  const close = line.indexOf(DOUBLE_QUOTE, end);
+const isSelectorPart: PlaceCheck = (line, at) =>
+  SELECTOR_SEPARATORS.has(line[at + GENERATOR_COMMAND.length] ?? "") ||
+  SELECTOR_SEPARATORS.has(line[at - 1] ?? "");
+
+/** Whether the old name at `at` is such a part in a double-quoted key, anywhere on the line. */
+const isQuotedSelectorPart: PlaceCheck = (line, at, segments) => {
+  const close = line.indexOf(DOUBLE_QUOTE, at + GENERATOR_COMMAND.length);
   const isQuoted = line.lastIndexOf(DOUBLE_QUOTE, at) >= 0 && close >= 0;
-  return isParted && isQuoted && isKey(line, close, KEY_ENDS);
+  return isSelectorPart(line, at, segments) && isQuoted && isKey(line, close, KEY_ENDS);
 };
 
+/** The key that starts a YAML line, plain or quoted, with no blank in it. */
+const YAML_KEY_RE = /^\s*(\S+):(?=\s|$)/;
+
 /** Whether a line names the old generator as a part of a dependency selector key (above). */
-export const isSelectorMention = (line: string): boolean => hasPlace(line, isSelectorPart);
+export const isSelectorMention = (line: string): boolean =>
+  hasPlace(line, isQuotedSelectorPart) ||
+  hasPlace(YAML_KEY_RE.exec(line)?.[1] ?? "", isSelectorPart);
 
 /** A check of the old name at `at` of a line; `segments` splits the line once, when asked. */
 type PlaceCheck = (line: string, at: number, segments: () => readonly ValueSegment[]) => boolean;

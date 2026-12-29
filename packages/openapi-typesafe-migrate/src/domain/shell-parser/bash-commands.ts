@@ -1,20 +1,34 @@
+import type { LexedWord } from "../shell-lexer/word-parts.js";
 import {
   next,
+  nextInTest,
   nextStart,
   operatorAt,
   type ParserState,
+  ParseStop,
   peek,
   plainWord,
   previousEnd,
   reservedAt,
 } from "./parser-state.js";
-import type { Command, CoprocCommand } from "./shell-ast.js";
-import { parseSimpleCommand } from "./simple-commands.js";
+import type { Command, CoprocCommand, SimpleCommand } from "./shell-ast.js";
+import { parseRedirects, parseSimpleCommand } from "./simple-commands.js";
 
 /**
- * The commands that bash adds to POSIX and that run commands in them: `time` before a pipeline
- * and `coproc` (bash 5.3 manual, "Pipelines" and "Coprocesses"). `select` is read as `for`.
+ * The commands that bash adds to POSIX: `time` before a pipeline and `coproc`, which run commands
+ * in them, and the test `[[ … ]]`, which runs none but those of its substitutions (bash 5.3
+ * manual, "Pipelines", "Coprocesses" and "Conditional Constructs"). `select` is read as `for`.
  */
+
+const TEST_START = "[[";
+const TEST_END = "]]";
+/** How each parenthesis changes the depth, in the expression as in a regex. */
+const DEPTH_CHANGES: ReadonlyMap<string, number> = new Map([
+  ["(", 1],
+  [")", -1],
+]);
+/** The operators that end a command also inside `[[ … ]]`: a syntax error there. */
+const TEST_STOPS: ReadonlySet<string> = new Set([";", "&", ";;", ";&", ";;&"]);
 
 const TIME = "time";
 const TIME_POSIX_FORMAT = "-p";
@@ -38,6 +52,35 @@ export function isCompoundStart(state: ParserState): boolean {
 function plainAt(state: ParserState): string | undefined {
   const token = peek(state);
   return token?.kind === "word" ? plainWord(state, token) : undefined;
+}
+
+/** Whether the cursor is on the `[[` of a test. */
+export const isTestStart = (state: ParserState): boolean => plainAt(state) === TEST_START;
+
+/**
+ * `[[ expression ]]`, the cursor on `[[`: one command with the words of its expression. Its `(`,
+ * `|`, `<`, `>`, `&&` and `||` are operators of the test or parts of a regex, and start no command.
+ */
+export function parseTest(state: ParserState): SimpleCommand {
+  const start = nextStart(state);
+  const words: LexedWord[] = [];
+  let depth = 0;
+  let isEnd = false;
+  while (!isEnd) {
+    const token = nextInTest(state);
+    if (token?.kind === "word") {
+      words.push(token);
+      isEnd = plainWord(state, token) === TEST_END;
+    }
+    depth += token?.kind === "operator" ? (DEPTH_CHANGES.get(token.operator) ?? 0) : 0;
+    const isStop =
+      token === undefined || (token.kind === "operator" && TEST_STOPS.has(token.operator));
+    if (isStop || depth < 0 || (isEnd && depth > 0)) {
+      throw new ParseStop("syntax");
+    }
+  }
+  const span = { start, end: previousEnd(state) };
+  return { kind: "simple", span, words, redirects: parseRedirects(state) };
 }
 
 /**

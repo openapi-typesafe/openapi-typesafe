@@ -38,19 +38,28 @@ describe("migrateProject and script calls that run in another folder in round 18
   it.each([
     "cd web && npm run g -- -it",
     "cd web; npm run g -- -it",
-    "(cd web && npm run g -- -it)",
-    "pushd web && npm run g -- -it",
     "pnpm -C web g -it",
     "pnpm --dir web g -it",
     "npm --prefix=web run g -- -it",
     "yarn --cwd web g -it",
     "bun --cwd web run g -it",
-  ])("migrateProject keeps the flag of %s and gives the caller a step", async (gen) => {
+  ])("migrateProject keeps the flag of %s, which another program gets", async (gen) => {
     const { files, steps } = await migrated(workspace({ g: GENERATOR, gen }, { g: OTHER }));
 
-    expect(files["package.json"]).toContain(gen.replaceAll('"', '\\"'));
-    expect(steps).toContainEqual({ kind: CALLER, location: "scripts.gen" });
+    expect(files["package.json"]).toContain(gen);
+    expect(files["package.json"]).toContain("npx openapi-typesafe a.yaml");
+    expect(steps).toEqual([]);
   });
+
+  it.each(["(cd web && npm run g -- -it)", "pushd web && npm run g -- -it"])(
+    "migrateProject gives a step for %s, whose folder it does not know",
+    async (gen) => {
+      const { files, steps } = await migrated(workspace({ g: GENERATOR, gen }, { g: OTHER }));
+
+      expect(files["package.json"]).toContain(gen);
+      expect(steps).toContainEqual({ kind: CALLER, location: "package.json:1" });
+    },
+  );
 
   it("migrateProject still renames a call that runs in its own folder", async () => {
     const { files } = await migrated(
@@ -66,7 +75,7 @@ describe("migrateProject and script calls that run in another folder in round 18
     );
 
     expect(files["package.json"]).toContain("npm --prefix web run g -- -it");
-    expect(steps).toContainEqual({ kind: CALLER, location: "scripts.gen" });
+    expect(steps).toContainEqual({ kind: CALLER, location: "package.json:1" });
   });
 });
 
@@ -75,16 +84,25 @@ describe("migrateProject and script calls within one manifest in round 18", () =
     JSON.stringify({ devDependencies: DEPENDENCIES, scripts });
 
   it.each([
-    ["a chain of scripts", { g: GENERATOR, m: "npm run g --", gen: "npm run m -- -it" }],
-    ["a script name in a variable", { g: GENERATOR, gen: "S=g; npm run $S -- -it" }],
+    [
+      "a chain of scripts",
+      { g: GENERATOR, m: "npm run g --", gen: "npm run m -- -it" },
+      "package.json:1",
+    ],
+    [
+      "a script name in a variable",
+      { g: GENERATOR, gen: "S=g; npm run $S -- -it" },
+      "package.json:1",
+    ],
     [
       "a name set for the script",
       { g: "npx $GEN a.yaml", gen: "GEN=openapi-typescript npm run g -- -it" },
+      "scripts.gen",
     ],
-  ])("migrateProject gives the caller of %s a step", async (_, scripts) => {
+  ])("migrateProject gives the caller of %s a step", async (_, scripts, location) => {
     const { steps } = await migrated({ "package.json": manifest(scripts) });
 
-    expect(steps).toContainEqual({ kind: CALLER, location: "scripts.gen" });
+    expect(steps).toContainEqual({ kind: CALLER, location });
   });
 });
 

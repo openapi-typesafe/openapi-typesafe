@@ -63,7 +63,7 @@ function definitionStarts(invocations: readonly Invocation[]): DefinitionStarts 
 const byOffset = (left: number, right: number): number => left - right;
 
 /** The index of the first of the sorted `starts` after `offset`. */
-function firstAfter(starts: readonly number[], offset: number): number {
+export function firstAfter(starts: readonly number[], offset: number): number {
   let [low, high] = [0, starts.length];
   while (low < high) {
     const middle = (low + high) >> 1;
@@ -89,4 +89,13 @@ export const definitionsOf = (
 export function isReplacedAt(definitions: Definitions, at: number): boolean {
   const next = definitions.starts[firstAfter(definitions.starts, definitions.at)];
   return next !== undefined && next < at;
+}
+
+/** Whether a command runs where the definition of `name` at `at` is the one in force. */
+export function reachedFrom(name: string, invocations: readonly Invocation[], at: number) {
+  const defined = definitionsOf(name, invocations, at);
+  return ({ words }: Invocation): boolean => {
+    const start = words[0]?.start ?? 0;
+    return start >= at && !isReplacedAt(defined, start);
+  };
 }

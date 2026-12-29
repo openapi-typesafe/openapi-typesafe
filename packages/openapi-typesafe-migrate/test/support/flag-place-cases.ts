@@ -295,7 +295,7 @@ const STEP_CASES: readonly CallGraphCase[] = [
       })}\n`,
     },
     kept: [],
-    callers: ["scripts.ci"],
+    callers: ["package.json:1"],
     fixedIn: 1,
   },
   {

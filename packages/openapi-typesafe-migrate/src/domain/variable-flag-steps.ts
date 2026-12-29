@@ -50,11 +50,6 @@ export type VariableFlagStep =
        */
       readonly isImageRun?: boolean;
       /**
-       * Whether the step is at a just call that sets a justfile variable on its command line
-       * (`just f=-it gen`), whose value a recipe pastes after the generator (round 24).
-       */
-      readonly isCommandLineValue?: boolean;
-      /**
        * Where the generator's name was kept because this caller passes old flags (ADR-048,
        * "Groups of linked renames"): the name and the flags are renamed together, by hand.
        */

@@ -1,6 +1,6 @@
 import { appendAll } from "../list-append.js";
 import type { ShellToken } from "../shell-lexer/word-parts.js";
-import { isCompoundStart, parseCoproc, skipTime } from "./bash-commands.js";
+import { isCompoundStart, isTestStart, parseCoproc, parseTest, skipTime } from "./bash-commands.js";
 import {
   type ListParser,
   parseCase,
@@ -123,6 +123,9 @@ function parseOtherCommand(state: ParserState, word: string | undefined): Comman
   }
   if (word !== undefined) {
     throw new ParseStop("syntax");
+  }
+  if (isTestStart(state)) {
+    return parseTest(state);
   }
   if (isFunctionName(state)) {
     return deeper(state, () => parseFunction(state, start, false));

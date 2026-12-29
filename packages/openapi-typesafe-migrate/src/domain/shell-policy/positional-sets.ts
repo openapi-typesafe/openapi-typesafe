@@ -1,10 +1,24 @@
+import {
+  type CallerWords,
+  NO_SHIFT,
+  type ParameterShift,
+  thenShift,
+} from "../call-graph/parameter-shifts.js";
 import { type OpenEdge, opened, openSet } from "../closed-set.js";
 import { commandRoles } from "../command-roles.js";
 import { type CommandScope, parentOf, SCOPE_KINDS } from "../shell-invocations/command-scopes.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { shellOptionWidth } from "../shell-scripts.js";
 import { type PassedFlags, passedFlags } from "./caller-arguments.js";
-import { changeKind, changersOf, SET, SHIFT, UNKNOWN_CHANGE } from "./positional-changers.js";
+import {
+  type Changer,
+  changersOf,
+  type ParameterText,
+  readOnce,
+  SET,
+  SHIFT,
+  UNKNOWN_CHANGE,
+} from "./positional-changers.js";
 
 /**
  * What a body's own commands make its positional parameters (`$1`, `"$@"`) where a command
@@ -27,8 +41,6 @@ const SINGLE_DASH = "-";
 const OPTION_RE = /^[-+]/;
 /** A literal count of a `shift`. */
 const SHIFT_COUNT_RE = /^\d{1,3}$/;
-/** The largest count whose `shift` drops the same words whatever the callers pass (below). */
-const MAX_SURE_SHIFT = 1;
 /** The scopes whose parameters are their own: the script's, a function's, a second shell's. */
 const OWNER_SCOPES: ReadonlySet<CommandScope["kind"]> = new Set(["script", "function", "shell"]);
 
@@ -112,13 +124,13 @@ const isSureChange = (changer: Invocation): boolean =>
   changer.isOnEveryPath && changer.scope === frameOf(changer.scope) && !isInLoop(changer);
 
 /** What a command does to the parameters of the frame: gives words, or changes them unknown. */
-function positionalChange(invocation: Invocation, frame: ParameterFrame): PassedFlags | undefined {
+function positionalChange(changer: Changer, frame: ParameterFrame): PassedFlags | undefined {
+  const { invocation, kind } = changer;
   const { words } = invocation;
   const program = commandRoles(words).program ?? 0;
-  const kind = changeKind(invocation);
   const values = words.slice(program + 1).map((word) => word.value);
   const given = kind === SET ? setWords(values) : [];
-  if (kind === undefined || given === undefined || !changesFrame(invocation.scope, frame)) {
+  if (given === undefined || !changesFrame(invocation.scope, frame)) {
     return undefined;
   }
   if (kind === UNKNOWN_CHANGE) {
@@ -146,57 +158,49 @@ export interface ParameterPlace {
   readonly at: number;
 }
 
-const placeOf = (use: Invocation): ParameterPlace => ({
-  scope: use.scope,
-  at: use.words[0]?.start ?? 0,
-});
+const startOf = (invocation: Invocation): number => invocation.words[0]?.start ?? 0;
+
+const placeOf = (use: Invocation): ParameterPlace => ({ scope: use.scope, at: startOf(use) });
 
 /** The changers of the place's frame that may run before it, in text order. */
-function changersBefore(place: ParameterPlace, invocations: readonly Invocation[]) {
+function changersBefore(place: ParameterPlace, text: ParameterText) {
   const frame = parameterFrame(place.scope);
-  return changersOf(invocations).filter(
-    (changer) =>
-      changesFrame(changer.scope, frame) &&
-      ((changer.words[0]?.start ?? 0) < place.at || isInLoop(changer)),
+  return changersOf(text).filter(
+    ({ invocation }) =>
+      changesFrame(invocation.scope, frame) &&
+      (startOf(invocation) < place.at || isInLoop(invocation)),
   );
 }
 
 /** The changes of the parameters of the use's frame before it, in the order they are written. */
-function changesBefore(use: Invocation, invocations: readonly Invocation[]) {
+function changesBefore(use: Invocation, text: ParameterText) {
   const frame = parameterFrame(use.scope);
-  return changersBefore(placeOf(use), invocations)
-    .flatMap((invocation) => {
-      const passed = positionalChange(invocation, frame);
-      const isShift = changeKind(invocation) === SHIFT;
-      return passed === undefined ? [] : [{ at: invocation.words[0]?.start ?? 0, passed, isShift }];
+  return changersBefore(placeOf(use), text)
+    .flatMap((changer) => {
+      const passed = positionalChange(changer, frame);
+      const isShift = changer.kind === SHIFT;
+      return passed === undefined ? [] : [{ at: startOf(changer.invocation), passed, isShift }];
     })
     .sort((left, right) => left.at - right.at);
 }
 
-/**
- * The words a `shift` surely drops: 1, or a literal count of 0 or 1; undefined for any other
- * command. `shift 2` given one word drops none (bash fails it and goes on; a POSIX shell
- * exits), so a count above 1 depends on how many words the callers pass, and is not sure.
- * `shift` given no word drops none either, but then every place is empty both ways.
- */
+/** The count of a `shift`: 1, or a literal one; undefined for a count the run gives. */
 function shiftCount({ words }: Invocation): number | undefined {
   const program = commandRoles(words).program ?? 0;
   const [count, ...rest] = words.slice(program + 1).map((word) => word.value);
   if (words[program]?.value !== SHIFT || rest.length > 0) {
     return undefined;
   }
-  const dropped = count === undefined ? 1 : SHIFT_COUNT_RE.test(count) ? Number(count) : undefined;
-  return dropped !== undefined && dropped <= MAX_SURE_SHIFT ? dropped : undefined;
+  return count === undefined ? 1 : SHIFT_COUNT_RE.test(count) ? Number(count) : undefined;
 }
 
 /**
- * The words that the `shift` commands of its frame drop before `use` reads its parameters,
+ * What the `shift` commands of its frame drop before `use` reads its parameters,
  * where every change before it is such a `shift` that runs once on every path (call graph,
  * "Positions"): `f() { shift; gen "$@"; }` reads its callers' words from the second. Undefined
  * where a `set`, a `shift` in a branch or a loop, or a computed count leaves them unknown.
  */
-export const sureShift = (use: Invocation, invocations: readonly Invocation[]) =>
-  sureShiftAt(placeOf(use), invocations);
+const sureShift = (use: Invocation, text: ParameterText) => sureShiftAt(placeOf(use), text);
 
 /**
  * The sure shifts of one frame, read once: the start of each changer in text order, and the
@@ -204,37 +208,38 @@ export const sureShift = (use: Invocation, invocations: readonly Invocation[]) =
  */
 interface FrameShifts {
   readonly starts: readonly number[];
-  readonly totals: readonly (number | undefined)[];
+  readonly totals: readonly (ParameterShift | undefined)[];
   /** Whether a changer runs in a loop, which may come before any place on a later round. */
   readonly hasLoop: boolean;
 }
 
 /** The sure shifts of each frame of a script, by the frame's scope (below). */
-const FRAME_SHIFTS = new WeakMap<readonly Invocation[], Map<CommandScope, FrameShifts>>();
+const FRAME_SHIFTS: Parameters<typeof readOnce<Map<CommandScope, FrameShifts>>>[0] = new WeakMap();
 
-const startOf = (invocation: Invocation): number => invocation.words[0]?.start ?? 0;
+/** The shift after one more changer, or undefined where it is no sure `shift`. */
+function afterChanger(before: ParameterShift | undefined, { invocation, kind }: Changer) {
+  const count = kind === SHIFT && isSureChange(invocation) ? shiftCount(invocation) : undefined;
+  return before === undefined || count === undefined ? undefined : thenShift(before, count);
+}
 
 /** The sure shifts of the frame of `scope` (above). */
-function frameShifts(scope: CommandScope, invocations: readonly Invocation[]): FrameShifts {
-  const byFrame = FRAME_SHIFTS.get(invocations) ?? new Map<CommandScope, FrameShifts>();
-  FRAME_SHIFTS.set(invocations, byFrame);
+function frameShifts(scope: CommandScope, text: ParameterText): FrameShifts {
+  const byFrame = readOnce(FRAME_SHIFTS, text, () => new Map<CommandScope, FrameShifts>());
   const key = frameOf(scope);
   const known = byFrame.get(key);
   if (known !== undefined) {
     return known;
   }
   const frame = parameterFrame(scope);
-  const changers = changersOf(invocations)
-    .filter((changer) => changesFrame(changer.scope, frame))
-    .sort((left, right) => startOf(left) - startOf(right));
-  const totals: (number | undefined)[] = [0];
+  const changers = changersOf(text)
+    .filter(({ invocation }) => changesFrame(invocation.scope, frame))
+    .sort((left, right) => startOf(left.invocation) - startOf(right.invocation));
+  const totals: (ParameterShift | undefined)[] = [NO_SHIFT];
   for (const changer of changers) {
-    const isShift = changeKind(changer) === SHIFT;
-    const count = isShift && isSureChange(changer) ? shiftCount(changer) : undefined;
-    const before = totals.at(-1);
-    totals.push(before === undefined || count === undefined ? undefined : before + count);
+    totals.push(afterChanger(totals.at(-1), changer));
   }
-  const shifts = { starts: changers.map(startOf), totals, hasLoop: changers.some(isInLoop) };
+  const commands = changers.map(({ invocation }) => invocation);
+  const shifts = { starts: commands.map(startOf), totals, hasLoop: commands.some(isInLoop) };
   byFrame.set(key, shifts);
   return shifts;
 }
@@ -255,14 +260,14 @@ function countBefore(starts: readonly number[], at: number): number {
 }
 
 /**
- * The words the sure `shift` commands of its frame drop before a place (sureShift). The shifts
+ * What the sure `shift` commands of its frame drop before a place (sureShift). The shifts
  * of a frame are read once, so N places with N shifts cost N log N, not N².
  */
 export function sureShiftAt(
   place: ParameterPlace,
-  invocations: readonly Invocation[],
-): number | undefined {
-  const shifts = frameShifts(place.scope, invocations);
+  text: ParameterText,
+): ParameterShift | undefined {
+  const shifts = frameShifts(place.scope, text);
   // A changer in a loop counts before every place, and it is never sure.
   if (shifts.hasLoop) {
     return undefined;
@@ -276,8 +281,8 @@ export function sureShiftAt(
  * the use on a later round, wherever it is written. Past a `shift` or a `set` in a branch, the
  * words of the earlier changes may still reach the use, so their old flags are named too.
  */
-export function positionalSet(use: Invocation, invocations: readonly Invocation[]) {
-  const changes = changesBefore(use, invocations);
+function positionalSet(use: Invocation, text: ParameterText) {
+  const changes = changesBefore(use, text);
   const last = changes.at(-1);
   if (last === undefined || last.passed.kind === "closed") {
     return last === undefined
@@ -291,4 +296,27 @@ export function positionalSet(use: Invocation, invocations: readonly Invocation[
   const passed = openSet(last.passed.edge, flags);
   const isOnlyShift = sure < 0 && since.every(({ isShift }) => isShift);
   return { at: last.at, passed, keepsCallerWords: sure < 0, isOnlyShift } satisfies PositionalSet;
+}
+
+/** What a command's own frame makes the parameters it reads. */
+export interface OwnParameters {
+  /** What it leaves of the callers' words. */
+  readonly words: CallerWords;
+  /** The change that made them so, where one is not a sure `shift`. */
+  readonly set: PositionalSet | undefined;
+}
+
+/**
+ * What the commands of its frame before `use` make its parameters: the one answer for every
+ * reader of the callers' words. Without a sure answer, any of the callers' words may stand at any
+ * place, unless a sure `set` gives others.
+ */
+export function ownParameters(use: Invocation, text: ParameterText): OwnParameters {
+  const shift = sureShift(use, text);
+  if (shift !== undefined) {
+    return { words: { kind: "shifted", shift }, set: undefined };
+  }
+  const set = positionalSet(use, text);
+  const isReplaced = set !== undefined && !set.keepsCallerWords;
+  return { words: { kind: isReplaced ? "replaced" : "unsure" }, set };
 }

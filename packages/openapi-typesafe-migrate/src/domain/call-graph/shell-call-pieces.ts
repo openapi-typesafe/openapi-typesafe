@@ -3,9 +3,26 @@ import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { parameterFormOf } from "../shell-lexer/parameter-forms.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import { ALL_WORDS, type ArgPiece, type AskedSlot, type Slot } from "./caller-slots.js";
-import { isOptionValue, mayGiveFlag, mayHoldUnseenFlag } from "./flag-places.js";
-import { mayExpand, type WordReader, type WordReading } from "./word-reading.js";
+import {
+  ALL_WORDS,
+  type ArgPiece,
+  type AskedSlot,
+  type ForwardPiece,
+  isNamedSlot,
+  keepsOrder,
+  movedSlot,
+  type OwnWord,
+  type Slot,
+} from "./caller-slots.js";
+import {
+  appendedValueWords,
+  isOptionValue,
+  mayGiveFlag,
+  mayHoldUnseenFlag,
+} from "./flag-places.js";
+import { type HiddenFlags, NO_HIDDEN_FLAGS } from "./hidden-flags.js";
+import type { CallerWords } from "./parameter-shifts.js";
+import type { WordReader, WordReading } from "./word-reading.js";
 
 /**
  * The words of a shell call as pieces of the call graph (docs/architecture/migrate-call-graph.md,
@@ -53,28 +70,24 @@ function isOneField(text: string, parts: readonly WordPart[]): boolean {
   });
 }
 
-/** A forward with its slot moved by the words a `shift` of the caller dropped. */
-const shiftedBy = (slot: Slot, shift: number): Slot => ({
-  ...slot,
-  position: slot.position + shift,
-});
-
 /** How the words of a command are read as pieces. */
 export interface PieceReading {
-  /** The words the sure `shift` commands of the body drop before the command. */
-  readonly shift: number;
+  /** What the commands of the body before the command leave of its callers' words. */
+  readonly callerWords: CallerWords;
   readonly isEditable: boolean;
   /** The one reading of words (word-reading.ts). */
   readonly words: WordReader;
   /**
-   * Whether a written word may give an old flag the tool does not see, with what the text sets
-   * its variables to (flag-places.ts); by the word's own parts where not given.
+   * What a written word gives that the tool does not see, with what the text sets its variables
+   * to (hidden-flags.ts); any word where not given.
    */
-  readonly unseen?: (command: Invocation, index: number) => boolean;
+  readonly hidden?: (command: Invocation, index: number) => HiddenFlags | undefined;
+  /** The words a forward gives where no caller sets what it reads (just-calls.ts). */
+  readonly own?: ((forward: ForwardPiece, word: ShellWord) => readonly OwnWord[]) | undefined;
 }
 
 /** A word that may hold any of the body's words: all of them, at no known position. */
-const OPEN_FORWARD: Extract<ArgPiece, { kind: "forward" }> = {
+const OPEN_FORWARD: ForwardPiece = {
   kind: "forward",
   slot: ALL_WORDS,
   isSplit: true,
@@ -82,45 +95,108 @@ const OPEN_FORWARD: Extract<ArgPiece, { kind: "forward" }> = {
   isOpen: true,
 };
 
-/** The forward a reading is, moved by `shift` where its form reads it at the command. */
-function forwardOfReading(read: WordReading, shift: number) {
-  switch (read.kind) {
-    case "literal":
-      return undefined;
-    case "open":
-      return OPEN_FORWARD;
-    case "slot": {
-      const { isSplit, isOneField } = read;
-      return { kind: "forward", slot: shiftedBy(read.slot, shift), isSplit, isOneField } as const;
+/** An open forward, of the slots it may read where the reading says which. */
+const openForward = (among: readonly Slot[] | undefined): ForwardPiece =>
+  among === undefined ? OPEN_FORWARD : { ...OPEN_FORWARD, among };
+
+/** The exact forward of a slot. */
+const slotForward = (
+  { isSplit, isOneField, isApart }: Extract<WordReading, { kind: "slot" }>,
+  slot: Slot,
+): ForwardPiece => ({ kind: "forward", slot, isSplit, isOneField, isApart });
+
+/**
+ * A word that reads the parameters by its own form, given what the commands before it leave of
+ * the callers' words: a slot moved by the sure shifts, any word after an unsure change, and none
+ * after a `set` that replaced them. A named slot is no parameter of the shell.
+ */
+function ownForward(read: Exclude<WordReading, { kind: "literal" }>, words: CallerWords) {
+  if (read.kind === "slot" && isNamedSlot(read.slot)) {
+    return slotForward(read, read.slot);
+  }
+  switch (words.kind) {
+    case "shifted":
+      return read.kind === "open"
+        ? openForward(read.among)
+        : slotForward(read, movedSlot(read.slot, words.shift));
+    case "unsure":
+      // Any of the words may stand there, but quotes still keep each one whole.
+      return read.kind === "open"
+        ? openForward(read.among)
+        : { ...openForward(undefined), isSplit: read.isSplit };
+    case "replaced": {
+      const named = read.kind === "open" ? (read.among ?? []).filter(isNamedSlot) : [];
+      return named.length === 0 ? undefined : openForward(named);
     }
   }
 }
 
+/** The pieces of what a command puts into the text of a second shell by one expansion. */
+export function outerPieces(read: WordReading, words: CallerWords): readonly ArgPiece[] {
+  const forward = read.kind === "literal" ? undefined : ownForward(read, words);
+  return forward === undefined ? [] : [forward];
+}
+
+/** A word that reads the parameters where a sure `set` replaced the callers' words. */
+const REPLACED = "replaced";
+
 /**
- * The forward the word at `index` is, if it reads a parameter. A copy (`"$s"`) reads the slot
- * where its variable is set, with the shift there in it already: the reader tells which.
+ * The forward the word at `index` is, if it reads a parameter, or that a `set` replaced what it
+ * reads. A copy (`"$s"`) reads the slot where its variable is set, with the changes before it in
+ * it already.
  */
 function forwardPiece(invocation: Invocation, index: number, reading: PieceReading) {
   const read = reading.words(invocation, index);
-  const isOwnForm = read.kind === "slot" && read.isCopy !== true;
-  return forwardOfReading(read, isOwnForm ? reading.shift : 0);
+  if (read.kind === "literal") {
+    return undefined;
+  }
+  if (read.isCopy === true) {
+    return read.kind === "open" ? openForward(read.among) : slotForward(read, read.slot);
+  }
+  return ownForward(read, reading.callerWords) ?? REPLACED;
 }
 
+/**
+ * The word of a call that a `set` of its body gives (`set -- a; bash gen.sh "$1" -it`): it keeps
+ * its place, and the old flags of the `set` are the call's own (`GraphCall.passed`).
+ */
+const replacedWord = (isOneField: boolean): ArgPiece => ({
+  ...{ kind: "written", value: "", isOneField, hidden: NO_HIDDEN_FLAGS },
+});
+
 /** The pieces of the words of `invocation` from index `from` (above). */
-export function piecesOf(invocation: Invocation, from: number, reading: PieceReading): ArgPiece[] {
+export const piecesOf = (invocation: Invocation, from: number, reading: PieceReading): ArgPiece[] =>
+  piecesAt(
+    invocation,
+    invocation.lexed.slice(from).map((_, offset) => from + offset),
+    reading,
+  );
+
+/** The pieces of the words of `invocation` at the indexes `indexes`, in their order (above). */
+export function piecesAt(
+  invocation: Invocation,
+  indexes: readonly number[],
+  reading: PieceReading,
+): ArgPiece[] {
   const { text } = invocation.script;
-  return invocation.lexed.slice(from).map((lexed, offset): ArgPiece => {
-    const forward = forwardPiece(invocation, from + offset, reading);
-    if (forward !== undefined) {
-      return forward;
+  return indexes.flatMap((index): ArgPiece[] => {
+    const lexed = invocation.lexed[index];
+    if (lexed === undefined) {
+      return [];
     }
-    const word = invocation.words[from + offset] as ShellWord;
+    const forward = forwardPiece(invocation, index, reading);
+    if (forward === REPLACED) {
+      return [replacedWord(isOneField(text, lexed.parts))];
+    }
+    if (forward !== undefined) {
+      const own = reading.own?.(forward, invocation.words[index] as ShellWord);
+      return [own === undefined ? forward : { ...forward, own }];
+    }
+    const word = invocation.words[index] as ShellWord;
     const one = isOneField(text, lexed.parts);
-    const index = from + offset;
-    const mayGive = reading.unseen?.(invocation, index) ?? mayHoldUnseenFlag(text, lexed.parts);
-    const isFlagRuledOut = mayExpand(lexed.parts) && !mayGive;
-    const piece = { kind: "written", value: word.value, isOneField: one, isFlagRuledOut } as const;
-    return reading.isEditable ? { ...piece, word } : piece;
+    const hidden = reading.hidden?.(invocation, index);
+    const piece = { kind: "written", value: word.value, isOneField: one, hidden } as const;
+    return [reading.isEditable ? { ...piece, word } : piece];
   });
 }
 
@@ -147,18 +223,40 @@ export function readSlots(invocation: Invocation, from: number, reading: PieceRe
     const piece = forwardPiece(invocation, index, reading);
     // A word whose literal parts rule a flag out (`"$s.yaml"`) gives the generator no flag,
     // whatever the callers pass: it reads no slot that matters here (flag-places.ts).
-    if (piece === undefined || !mayHoldUnseenFlag(text, lexed.parts)) {
+    if (piece === undefined || piece === REPLACED || !mayHoldUnseenFlag(text, lexed.parts)) {
       return [];
     }
     const isOneField = piece.isOpen === true ? isOneFieldWord(text, lexed.parts) : piece.isOneField;
     const isFlagPlace = mayGiveFlag(invocation, { index, from, isOneField });
     return [{ piece, isFlagPlace }];
   });
-  const slots = forwards.map(({ piece, isFlagPlace }) => ({ slot: piece.slot, isFlagPlace }));
+  const slots = forwards.flatMap(({ piece, isFlagPlace }) =>
+    (piece.among ?? [piece.slot]).map((slot) => ({
+      ...{ slot, isFlagPlace },
+      isInOrder: keepsOrder(piece),
+    })),
+  );
   const isExact = forwards.every(({ piece }) => piece.isOpen !== true);
   const isSplit = forwards.some(({ piece }) => piece.isSplit);
   const hasFlagPlace = slots.some((slot) => slot.isFlagPlace);
   return { slots, isExact, isSplit, hasFlagPlace } satisfies ReadSlots;
+}
+
+/**
+ * The slots that a generator command reads of the words a runner or an alias's use appends to
+ * it: the first ones stand where it takes a value (flag-places.ts), and any after them may be
+ * a flag.
+ */
+export function appendedSlots(invocation: Invocation, from: number): AskedSlot[] {
+  const values = appendedValueWords(invocation, from);
+  const taken = Array.from({ length: values }, (_, index) => ({
+    slot: { kind: "at", position: index + 1 } as const,
+    isFlagPlace: false,
+  }));
+  return [
+    ...taken,
+    { slot: { kind: "from", position: values + 1 }, isFlagPlace: true, isInOrder: true },
+  ];
 }
 
 /** Whether an open word is one field: in double quotes, with no part that may give many. */
@@ -211,3 +309,7 @@ export function appendedEdge({ words }: Invocation, at: number): OpenEdge | unde
     (before.some((value) => FIND_RUNNERS.has(value)) && after.includes(APPENDED_PATHS));
   return isAppended ? "open-words" : undefined;
 }
+
+/** The values of a call's written pieces. */
+export const writtenValues = (pieces: readonly ArgPiece[]): string[] =>
+  pieces.flatMap((piece) => (piece.kind === "written" ? [piece.value] : []));

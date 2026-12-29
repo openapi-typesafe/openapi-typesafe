@@ -10,9 +10,9 @@ import type { ProjectFiles } from "./ports.js";
 import {
   baseName,
   extensionOf,
+  holdsRecipes,
   isDockerfileName,
   isShellScriptPath,
-  JUSTFILE_NAMES,
   LOCK_FILES,
   YAML_EXTENSIONS,
 } from "./project-file-names.js";
@@ -36,7 +36,7 @@ const NO_PLAN: ValueReaderPlan = { held: new Map(), steps: new Map() };
 /** The format of a file whose values reach programs it does not hold, or undefined. */
 function exportingFormat(path: string): ExportingFormat | undefined {
   const name = baseName(path);
-  if (JUSTFILE_NAMES.has(name)) {
+  if (holdsRecipes(path)) {
     return "justfile";
   }
   if (isDockerfileName(name)) {

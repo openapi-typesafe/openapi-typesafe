@@ -10,10 +10,18 @@ import type { ShellWord } from "../shell-word-parts.js";
 
 /** An assignment of the shell's field separators, in any command (`IFS=,`, `local IFS=:`). */
 const SEPARATOR_ASSIGNMENT_RE = /^IFS\+?=/;
+const ASSIGNMENT_RE = /^[A-Za-z_]\w*\+?=/;
+const READ = "read";
 
-/** Whether any of a script's commands sets IFS. */
+/** Whether a word is an assignment before `read`, which uses it alone (`while IFS= read -r x`). */
+const isForRead = (words: readonly ShellWord[], at: number): boolean =>
+  words.slice(at + 1).find(({ value }) => !ASSIGNMENT_RE.test(value))?.value === READ;
+
+/** Whether any of a script's commands sets IFS for the words the shell splits after it. */
 export const commandsSetFieldSeparator = (commands: readonly (readonly ShellWord[])[]): boolean =>
-  commands.some((words) => words.some(({ value }) => SEPARATOR_ASSIGNMENT_RE.test(value)));
+  commands.some((words) =>
+    words.some(({ value }, at) => SEPARATOR_ASSIGNMENT_RE.test(value) && !isForRead(words, at)),
+  );
 
 /** Whether each script sets IFS, read once per script: each generator command asks. */
 const SETS_SEPARATOR = new WeakMap<readonly Invocation[], boolean>();
@@ -31,7 +39,6 @@ export function setsFieldSeparator(invocations: readonly Invocation[]): boolean 
 
 const REFERENCE_BUILTINS: ReadonlySet<string> = new Set(["declare", "local", "typeset"]);
 const REFERENCE_OPTION_RE = /^-[A-Za-z]*n/;
-const ASSIGNMENT_RE = /^[A-Za-z_]\w*\+?=/;
 
 /** Whether a command declares name references: `declare -n r=c`, `local -n`, `typeset -n`. */
 export function isReferenceDeclaration(words: readonly ShellWord[]): boolean {

@@ -5,6 +5,7 @@ import { findInvocations, type Invocation } from "../shell-invocations/invocatio
 import { passedFlags } from "../shell-policy/caller-arguments.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import type { GraphCall } from "./graph-calls.js";
+import { UNCHANGED_WORDS } from "./parameter-shifts.js";
 import { namedSegment } from "./shell-bodies.js";
 import { appendedEdge, piecesOf } from "./shell-call-pieces.js";
 import { readOwnForm } from "./word-reading.js";
@@ -146,7 +147,7 @@ function runsIn(text: LineText, target: LineTarget, location: string): GraphCall
   return invocations.flatMap((invocation) =>
     namingWords(invocation, target).map((at): GraphCall => {
       const word = invocation.words[at] as ShellWord;
-      const reading = { shift: 0, isEditable: false, words: readOwnForm };
+      const reading = { callerWords: UNCHANGED_WORDS, isEditable: false, words: readOwnForm };
       const pieces = piecesOf(invocation, at + 1, reading);
       // Words the line adds past the quotes reach the run unread.
       const edge = text.isContinued ? UNREAD_SITE : appendedEdge(invocation, at);
