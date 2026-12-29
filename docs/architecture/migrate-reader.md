@@ -746,7 +746,7 @@ without a word.
 - **Twentieth review.** A package.json call runs its own manifest's script only where no `cd`,
   `pushd`, subshell `cd` or manager folder option (`-C`, `--dir`, `--prefix`, `--cwd`) moves
   it; a moved call is never renamed with its file's script and gives a step
-  (`script-call-targets.ts`). `npm run $S` may run any script, `GEN=x npm run g` gives `g` the
+  (today `package-script-sites.ts`). `npm run $S` may run any script, `GEN=x npm run g` gives `g` the
   name, and chains of one manifest pass words on. Appended words that land in a comment, a
   heredoc or a syntax error reach nothing; `sh -c '… "$@"' sh` passes them on. Launchers with a
   version, `dlx`, `exec --` and `xargs` are read (`launched-words.ts`). A Dockerfile `ARG`
