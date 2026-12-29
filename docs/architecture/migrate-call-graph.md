@@ -589,7 +589,7 @@ stage:
 | 0 | the acceptance cases as tests (expected outcomes above; each open one an expected failure keyed to its stage); the growth cases | nothing in `src/` | none | 0 / 0 |
 | 1 | `call-graph/` model, the one pass, `decideCallers`, `entry` table; shell front-end with positions; unmodelled-text reading of the files that name a script | `script-run-callers.ts`, `callerSitesIn` of `script-run-flags.ts`, the walks of `script-function-callers.ts` and `shell-callers.ts` | 2, 4, 6, chain control, p3 | +600 / -950 |
 | 2 | manifest and just front-ends | `manifest-script-callers.ts`, `just-run-callers.ts`, `just-command-line-values.ts`, the forward part of `package-script-sites.ts`, the paste-only keep rule | 3, 3b, jr-via-script, jr-via-npm, jc-export-var | +250 / -320; redone as +1,100 / -600 ("Stage 2 as designed") |
-| 3 | YAML front-end with composite actions and reusable workflows; Taskfile front-end; unmodelled texts as callers of manifest scripts and make targets | `call-flag-accounting.ts` except the exit check (~40) | 1a, 1b, 1c, gr, p7 | +320 / -290; redone as +3,040 / -670 ("Stage 3 as designed") |
+| 3 | YAML front-end with composite actions and reusable workflows; Taskfile front-end; unmodelled texts as callers of manifest scripts and make targets | `call-flag-accounting.ts` except the exit check (~40) | 1a, 1b, 1c, gr, p7 | +320 / -290; redone as +1,560 / -420 ("Stage 3 as designed") |
 | 4 | make and image front-ends, sub-make forwards | `make-command-line-callers.ts`, `passed-on-calls.ts`, the caller half of `make-command-line-overrides.ts`, `image-run-callers.ts` | p4 sub-make | +280 / -530 |
 | 5 (optional) | the caller list of a shell function from the graph | the caller half of `sourced-function-callers.ts`, `sourced-caller-graph.ts` | none | +60 / -200 |
 
@@ -920,8 +920,8 @@ by hand where they are small, so they are upper bounds.
 | `just ci::f=…`, `JUST_JUSTFILE`, `[arg(long=…)]`, `just_executable()` | 0 |
 
 So this stage closes silent misses that the corpus does not hold, and it should change few of its
-696 results. The three `caller-arguments` steps of the corpus are all needless; part 4 is about
-them. The larger count, the generator started by Python or JavaScript itself, is no call question:
+696 results. The three `caller-arguments` steps of the corpus are all needless; part 5 looks at
+one of them. The larger count, the generator started by Python or JavaScript itself, is no call question:
 the tool keeps such a name with a step today, never mixed.
 
 **Walks that go away** (lines at 62cae335):
@@ -940,92 +940,91 @@ table of parts are changed lines.
 **One reading of a host file** (`call-graph/host-texts.ts` and one small reader per kind). A reader
 turns a file into *command texts*. The command index and the graph read the same texts, once:
 
-- the *words*: a shell text with its holes, or a list of words that no shell splits;
-- the offset of each character in the file, so a step names the line of the word;
+- the text as a shell reads it. A list of words that no shell splits is its quoted words, and a
+  part the host fills (a template hole, a joined string, a name in a list) is an open word;
+- the offset of each character in the file, so a step names the line of the command;
 - the folder it runs in, where the file says it;
-- the *body* it belongs to, if the file has bodies (an action, a reusable workflow, a task);
-- whether it is *run* or *shown*. Run: the file's format or the call around it starts it
-  (`run:`, `entry:`, `execSync(…)`, `subprocess.run([…])`). Shown: a message, a document, a line of a
-  language with no reader.
+- whether it is *run* or *shown*. Run: the file's format or the call around it starts it (`run:`,
+  `entry:`, `execSync(…)`, `subprocess.run([…])`). Shown: a message, a document, a list or a string
+  that no known call runs, a line of a language with no reader.
 
-Calls of a package manager, just, a script or a file are then found by the code that reads them in
-a shell file (`SiteCalls`, `callsOfSegment`); there is no second word split. The two kinds differ in
-one rule. In a run text a word that is not known is an open word, and the name is kept with a step.
-In a shown text only the written words count: `Run "npm run gen" (see ${url})` is a message, and its
-unknown words are not arguments. This rule is about calls of package.json scripts and recipes; a
-line that names a shell script stays as stage 1 reads it. Messages that name such a script stand in
-about 25 repositories, and none of them should cost a correct rename.
+Calls of a package manager, just or a script are then found by the code that reads them in a shell
+file; there is no second word split. The two kinds differ in one rule, the same for each callee:
 
-**Readers and what they give:**
+- a *run* text is a call as in a shell file: an old flag in it keeps the generator's name, and an
+  open word gives a step;
+- a *shown* text never keeps a name. The old flags it writes get a step at its line, and its unknown
+  words say nothing: `Run "npm run gen" (see ${url})` is a message. It counts as a seen caller of a
+  script, as today. Before this stage a README that shows `bash gen.sh -it` kept the name.
 
-| Reader | Texts | Bodies and slots | Stays open |
-|---|---|---|---|
-| command tables (YAML, JSON, TOML): lefthook, pre-commit, lint-staged, nx, simple-git-hooks, mise, pyproject tasks, vscode, Procfile | the values at the paths `command-paths.ts` already names; `entry` with `args` and `command` with `args` are one list | none | pre-commit and lint-staged append file names: words that are no flags, but they end the known positions |
-| workflow, action, GitLab, CircleCI, Azure, Compose | the command values the YAML reader knows, block scalars whole, so a continued line is one command | `action:<folder>`, `workflow:<path>`; a slot `${{ inputs.x }}` | the entry of both bodies (another repository may call them); an expression other than one input; `matrix`, `secrets` |
-| Taskfile | `cmds`, `cmd`, `sh` | `task:<file>:<name>`; `{{.CLI_ARGS}}` from 1, split by the shell; `{{.X}}` a named slot | the entry (a run by hand); a template with a pipe or a function; a dynamic `sh:` value |
-| JavaScript | string arguments and lists of `exec`, `execSync`, `spawn`, `execFile`, `execa`, `$` and zx, read from the syntax tree of the TypeScript parser the tool has | none | a template hole, a joined string, a spread (`...args`), a call of a function of the project (`run("npx", […])`) |
-| Python, Jenkinsfile, Ruby and others | the literals of `hostLiterals`, extended to tripled strings and to lists over several lines | none | an f-string hole, `%`, `+`, `.format`, a name in a list |
-| no reader (PowerShell, cmd, prose) | each line, and the code of a document, as *shown*; a `\` at the end joins the next line | none | nothing new |
+**Readers:**
 
-- *Calls between them.* A step's `uses: ./dir` calls the action, a job's `uses: ./.github/workflows/x.yml`
-  the workflow; `with:` fills the slots, and an input not given is filled by its `default`, named at
-  the line of the default. `env: F: ${{ inputs.x }}` makes `$F` in that step a copy of the slot. `task x -- …`
-  fills `CLI_ARGS`; `task x V=…`, `vars:` of a `- task:` command or of a dependency fill `{{.V}}`.
-- *Edits.* None. As with a just call, an old flag in a host file keeps the generator with a step at
-  that line. Renaming a string inside a program is another question ("Not in this stage").
-- *Cost.* A file is read only where the project has a body that takes words, and only when the text
-  holds the name of a program and of a body. JavaScript is parsed only then. The growth test gets N
-  host files that call N scripts, and N tasks and N actions in a chain and in a cycle.
+| Reader | Run texts | Shown texts |
+|---|---|---|
+| YAML: workflow, action, GitLab, CircleCI, Azure, Compose, Taskfile, lefthook, pre-commit, lint-staged | the command values the YAML reader knows, block scalars whole, so a continued line is one command; `entry` with `args` is one command | the other lines |
+| JSON: package.json outside `scripts`, lint-staged, nx, simple-git-hooks, vscode | the values at the paths of `command-paths.ts`; `command` with `args` is one command | the other strings |
+| programs and data in other languages: JavaScript, Python, Ruby, Jenkinsfile, TOML | the literals and lists given to a function that runs a command, or to a key that holds one (`run = "…"`), also over several lines and in tripled quotes and templates | the other literals and lists |
+| no reader (PowerShell, cmd, prose) | none | each line, with those a `\` continues; the code of a document |
 
-**Parts**, in this order. Each is one commit with its acceptance cases, its deletion and the gate.
-The order follows the silent rows first, then the real repositories; the plan's order (workflow
-inputs and tasks first) would begin with forms that are kept with a step today.
+JavaScript is read by the same literal reader as the other languages. The syntax tree is used only
+if a case fails without it.
+
+- *Edits.* None before the last part. An old flag in a run text keeps the generator with a step.
+- *Cost.* A file is read as a host file only where the project has a body whose callers matter, and
+  only when its text holds a runner's name or the name of a script. One pass over the text.
+
+**The net.** `call-flag-accounting.ts` skips no file. It asks the graph which bodies hand their words
+to a generator, so a chain of forwards counts too, and which lines the graph has read as calls. A
+command on any other line that names such a body after a runner, with an old flag after the name,
+gets a step. The half for make targets stays until stage 4.
+
+**One rule for a program that is not known** (in place of models of held commands and of the rare
+just forms): where the program of a command, or a part of it, is not known (`$PM gen -it`,
+`$RUN gen -- -it`, an element of an array, `just ci::f=-it gen`), and its written words name a body
+of the project and hold an old flag, the result is a step. Nothing is followed: the name of the
+generator may change, and the step is at the line that writes the flag.
+
+**Parts.** Each is one commit with its failing cases first, its deletion and the gate.
 
 | Part | What | Lines (+/-) |
 |---|---|---|
-| 1 | `host-texts.ts`, the command index and the graph on it; the command tables; action files; continued lines of YAML. Closes the composite action cases and 9 of the 18 mixed cells above | +650 / -110 |
-| 2 | JavaScript, Python, Jenkinsfile and the lines with no reader. Closes the other 9 | +600 / -140 |
-| 3 | `call-flag-accounting.ts` becomes the exit check and the make half; no file is skipped because a reader read it | +60 / -170 |
-| 4 | the three needless steps of the corpus: a word split on one path only; the value of an option that arrives in a slot (`-o "$2"`); a recipe that gives `{{args}}` to a function it sources | +300 / -60 |
-| 5 | a held command: a default, an `if`, `$(command -v npm)`, a program with its first words, an array; `n() { "$@" -it; }`; `run npx openapi-typescript a.yaml -it` | +400 / -80 |
-| 6 | reusable workflows and composite actions as bodies with inputs | +500 / -60 |
-| 7 | Taskfile bodies, `CLI_ARGS`, variables, dependencies | +450 / -50 |
-| 8 | the rare just forms of "Left for stage 3", closed with a step and not modelled | +80 / 0 |
-| | together | about **+3,040 / -670** |
+| 1 | the host texts, the command index and the graph on them; the YAML and JSON tables; action files; continued lines | +600 / -110 |
+| 2 | the literal and list reader of the other languages, and the lines with no reader; shown texts never keep a name | +450 / -140 |
+| 3 | the net: the exit check on the bodies of the graph, and the make half | +200 / -170 |
+| 4 | the one rule for a program that is not known | +150 / 0 |
+| 5 | a word split on one path only, and `run npx openapi-typescript a.yaml -it`, each only if it costs under 80 lines | +160 / 0 |
+| 6 | the generator started by Python or JavaScript in one literal command, renamed with its flags; designed after part 4 | its own estimate |
+| | together, without part 6 | about **+1,560 / -420**, at most +1,800 |
 
-The estimate counts each part against a file of stage 2 with the same job (the just front-end was
-1,440 lines, the manifest one 390). Stage 1 needed 3.8 times its planned lines and stage 2 six times
-its second plan, mostly in review rounds. So the honest range for the end of the stage is **+4,500 to
-+6,000** in `src/`, and about half of that again in tests. Parts 1 to 3 are useful alone and can be
-a pull request of their own.
+The permanent acceptance table (`host-call-cases.ts`) runs every kind of calling file against every
+kind of callee, and a mixed run fails it.
 
 **What stays open, and why:**
 
-- The entry of an action, a reusable workflow and a task. Their callers may be outside the project.
-  The step moves to a seen caller that writes the flag, and stays at the body otherwise.
-- A function of a program that runs a command (`run("npx", […])` in JavaScript or Python). To follow
-  it the graph would need the calls of that language. Its list is still read as shown words, so an
-  old flag beside a script name is seen.
+- The entry of an action, a reusable workflow and a task. Their callers may be outside the project,
+  so a generator that reads their input keeps its step.
+- A function of a program that runs a command (`start("npx", […])`). To follow it the graph would
+  need the calls of that language. Its list is a shown text, so an old flag in it gets a step.
 - `make` in any of these files: the target and its names are stage 4, and the net keeps them.
 - The variable of a GitHub `env:` that a script of the project reads stays with its owner,
   `value-readers.ts`.
 
-**Not in this stage.** The generator started by a program itself stays a step, as today: up to
-106 steps in 52 repositories for Python and 72 in 54 for JavaScript. Most are one literal command, so the
-tool could rename them. That is an edit of a string in a program, not a caller, and it is the
-largest gain left for real projects. It should be a change of its own after stage 4.
+**Decided: no slots for workflow inputs and Taskfile variables.** The first version of this design had
+two parts that made actions, reusable workflows and tasks bodies with slots (`${{ inputs.x }}`,
+`{{.CLI_ARGS}}`), about 950 lines. They are not built:
 
-**Decisions to confirm** (each with the choice this design takes):
+- *Reason.* A generator that reads such a hole keeps its name with a step today, so nothing there is
+  silent. In the 696 repositories no caller passes an old flag to any body, `{{.CLI_ARGS}}` never
+  reaches the generator, and one workflow input does, glued into a path. The gain would be a better
+  place for a step that nobody gets, and the package has 81,000 lines already.
+- *What would change it.* A real project where the step at the hole is wrong or costs a rename, or
+  a mixed run through such a hole.
 
-1. *Order.* Silent rows first (parts 1 to 3), then the needless steps, then bodies in YAML.
-2. *The make half of the net.* It stays until stage 4, which gives make its front-end.
-3. *Shown texts.* Only their written old flags count for package.json scripts and recipes.
-4. *An old flag in a README.* It keeps the name, as it does for a shell script today; now a
-   package.json script is renamed with a step. One rule for both callees.
-5. *Workflow inputs and `CLI_ARGS`.* Built thin: a whole hole is a slot, anything else is open. The
-   corpus has no case, and the tool keeps the name with a step there today.
-6. *Rare just forms.* A step in place of silence, no model: the corpus has none of them.
-7. *Pull requests.* Two: parts 1 to 4, then 5 to 8.
+The two acceptance cases of these forms (a task with `CLI_ARGS`, a reusable workflow with an input)
+now expect the step at the generator.
+
+**Decided: held commands and rare just forms are not modelled.** They fall under the one rule above.
+The corpus has a package manager in a variable in 19 repositories, never with an old flag.
 
 ### Left for stage 3
 
