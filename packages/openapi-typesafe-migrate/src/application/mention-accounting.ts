@@ -65,8 +65,6 @@ export interface AccountedFile {
   readonly shellKind: ShellTextKind | undefined;
   /** Whether a shell runs the file or a part of it (shell-run-files.ts). */
   readonly isRun: boolean;
-  /** Whether a reader of the migration read the file (a kind of file-migrations.ts). */
-  readonly isRead: boolean;
   /** Whether an API description of the project reaches the file by `$ref`. */
   readonly isApiPart: boolean;
   /** Whether the project's CI configs make the file one of theirs (yaml-reach.ts). */

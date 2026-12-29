@@ -5,6 +5,7 @@ import { appendAll } from "../list-append.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
 import { passedFlags } from "../shell-policy/caller-arguments.js";
 import type { ShellWord } from "../shell-word-parts.js";
+import type { ArgPiece } from "./caller-slots.js";
 import type { GraphCall } from "./graph-calls.js";
 import { UNCHANGED_WORDS } from "./parameter-shifts.js";
 import { namedSegment } from "./shell-bodies.js";
@@ -35,6 +36,8 @@ export interface LineReading {
    * (`["bash", "gen.sh", "-it"]`): a manifest's lists are data, its scripts are whole strings.
    */
   readonly hasWordLists: boolean;
+  /** Whether the file only shows the runs in its lines (`shownCall`). */
+  readonly isShown: boolean;
   /** The lines already read as commands of the text, which this reading skips. */
   readonly readLines?: ReadonlySet<number>;
   /**
@@ -229,6 +232,23 @@ function documentLineCalls(
   });
 }
 
+/**
+ * A call that a file shows: a caller the body has, whose old flags are no words it gets, so
+ * none keeps a name; the check at the exit of the plan gives their step (call-flag-accounting.ts).
+ * The words that a program does not show may be flags of a run; those of a document are none.
+ */
+function shownCall(call: GraphCall, isDocument: boolean): GraphCall {
+  const isKept = ({ value }: ArgPiece & { kind: "written" }) =>
+    !isDocument && passedFlags([value]).items.length === 0;
+  const pieces = call.pieces.map(
+    (piece): ArgPiece =>
+      piece.kind === "written" && !isKept(piece)
+        ? { kind: "written", value: "", isOneField: true }
+        : piece,
+  );
+  return { ...call, pieces, edge: isDocument ? undefined : call.edge, isShown: true };
+}
+
 /** A `#!` line names the program that runs the file: it is no comment. */
 const SHEBANG = "#!";
 
@@ -259,7 +279,10 @@ export function textLineCalls(text: string, target: LineTarget, reading: LineRea
         : documentLineCalls(lineText, code, target, location);
     appendAll(
       calls,
-      found.map((call) => ({ ...call, path: reading.path, at: start + call.at })),
+      found.map((call) => {
+        const placed = { ...call, path: reading.path, at: start + call.at };
+        return reading.isShown ? shownCall(placed, code !== undefined) : placed;
+      }),
     );
   }
   return calls;

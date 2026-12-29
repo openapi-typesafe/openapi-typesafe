@@ -144,6 +144,17 @@ export class JustGraphCalls {
     return this.calls.get(body) ?? [];
   }
 
+  /** The names and aliases that run each recipe. */
+  recipeNames(): Map<BodyKey, string[]> {
+    const names = new Map<BodyKey, string[]>();
+    for (const [name, recipes] of recipeNames(this.files)) {
+      for (const { body } of recipes) {
+        pushTo(names, body, name);
+      }
+    }
+    return names;
+  }
+
   /** The justfile at a path as a call runs it. */
   private entryAt(path: string): JustEntry | undefined {
     if (!this.entries.has(path)) {

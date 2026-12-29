@@ -46,8 +46,14 @@ describe("codeTexts of JavaScript", () => {
 
   it("codeTexts with a list for a function of its own shows its words", () => {
     expect(shown('start("npm", [...base, "run", don`t, "-it"]);')).toEqual([
-      `"${OPEN}" 'run' "${OPEN}" '-it'`,
+      `'npm' "${OPEN}" 'run' "${OPEN}" '-it'`,
     ]);
+  });
+
+  it("codeTexts with a table given to a function of its own shows each row", () => {
+    expect(shown('all("x", [["npm", "run"], ["npm", "ci"]], { a: ["b", "c"] });')).toEqual(
+      expect.arrayContaining(["'npm' 'run'", "'npm' 'ci'", "'b' 'c'"]),
+    );
   });
 
   it("codeTexts with an unclosed template reads the strings after it", () => {

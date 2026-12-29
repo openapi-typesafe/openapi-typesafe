@@ -63,12 +63,29 @@ class CommandTexts {
     }
     const isTable = this.file.isTable || frame.keys.some((key) => TABLE_KEYS.has(key));
     if (frame.callee !== undefined && RUN_FUNCTIONS.has(frame.callee)) {
-      this.readCall(frame.values);
+      this.readCall(frame.values, false);
     } else if (frame.opener === LIST) {
       this.readList(frame.values, true);
     } else {
-      this.readEntries(frame.values, isTable);
+      const isCall = frame.callee !== undefined;
+      this.readEntries(isCall ? this.withoutWords(frame.values) : frame.values, isTable);
     }
+  }
+
+  /**
+   * Shows the words that a call gives a function of the file's own, which may run them as one
+   * command (`start("npm", ["run", "gen"])`), and gives the arguments that are none of them.
+   */
+  private withoutWords(values: readonly HostValue[]): readonly HostValue[] {
+    const words = values.find(({ key, list }) => key === undefined && list !== undefined);
+    if (words?.list === undefined) {
+      return values;
+    }
+    const isWord = (value: HostValue) =>
+      value === words || (value.key === undefined && value.list === undefined);
+    this.readCall(values.filter(isWord), true);
+    const inner = words.list.filter(({ list }) => list !== undefined);
+    return [...values.filter((value) => !isWord(value)), ...inner];
   }
 
   /** The entries of an object or a block: a command key takes the words of `args` beside it. */
@@ -145,19 +162,19 @@ class CommandTexts {
    * and its words, one by one or in a list after it (`spawn("npm", ["run", "gen"])`). Its options
    * are no words (`cwd="web"`, `{ stdio }`).
    */
-  private readCall(values: readonly HostValue[]): void {
+  private readCall(values: readonly HostValue[], isShown: boolean): void {
     const own = values.filter(({ key }) => key === undefined || RUN_KEYS.has(key));
     const lists = own.filter(({ list }) => list !== undefined);
     const lines = own.filter((value) => value.list === undefined && isLine(value));
     appendAll(
       this.found,
-      lines.map((value) => lineText(valueWord(value), false)),
+      lines.map((value) => lineText(valueWord(value), isShown)),
     );
     const listAt = own.findIndex(({ list }) => list !== undefined);
     const before = own.slice(0, listAt < 0 ? own.length : listAt);
     const words = [...before.filter((value) => !isLine(value)), ...(lists[0]?.list ?? [])];
     if (words.some(isWritten)) {
-      this.found.push(wordsText(words.map(valueWord), false));
+      this.found.push(wordsText(words.map(valueWord), isShown));
     }
   }
 }

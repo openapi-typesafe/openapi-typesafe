@@ -60,9 +60,10 @@ const HOST_STRING_CASES: readonly CallGraphCase[] = [
       "gen.sh": GEN,
       "tasks.json": `{"cmd": "bash gen.sh ${QUOTED_FLAG}"}\n`,
     },
-    kept: ["gen.sh"],
+    // `cmd` in a JSON file of no known format is only shown.
+    kept: [],
     callers: ["tasks.json:1"],
-    fixedIn: 1,
+    fixedIn: 3,
   },
   {
     // The sourced function gets `-it` from the decoded string.

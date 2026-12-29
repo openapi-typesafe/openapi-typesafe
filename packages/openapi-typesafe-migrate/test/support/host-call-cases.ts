@@ -163,9 +163,31 @@ const CODE_FILES: readonly HostCallFile[] = [
       `await execa({ stdio })\`${command.replace(` ${OLD_FLAG}`, `\n  ${OLD_FLAG}`)}\`;\n`,
   },
   {
+    name: "a TypeScript list for a function of its own",
+    path: "run.ts",
+    textOf: (command) => `start("${first(command)}", ${listOverLines(rest(command))});\n`,
+  },
+  {
     name: "a mise task",
     path: "mise.toml",
     textOf: (command) => `[tasks.a]\nrun = ${quoted(command)}\n`,
+  },
+  {
+    name: "a pyproject task",
+    path: "pyproject.toml",
+    textOf: (command) => `[tool.poe.tasks]\na = ${quoted(command)}\n`,
+  },
+  { name: "a Procfile", path: "Procfile", textOf: (command) => `web: ${command}\n` },
+  { name: "a PowerShell script", path: "run.ps1", textOf: (command) => `${command}\n` },
+  {
+    name: "a README",
+    path: "README.md",
+    textOf: (command) => `Run:\n\n\`\`\`sh\n${command}\n\`\`\`\n`,
+  },
+  {
+    name: "a README with a continued command",
+    path: "README.md",
+    textOf: (command) => `Run:\n\n\`\`\`sh\n${continued(command, "")}\n\`\`\`\n`,
   },
   { name: "a shell script", path: "run.sh", textOf: (command) => `#!/bin/bash\n${command}\n` },
 ];

@@ -99,7 +99,7 @@ function attemptMigration(migrate: () => FileMigration): MigrationAttempt {
 }
 
 /** A file's final text and how the plan read it, before its accounting. */
-type ReadFile = Pick<AccountedFile, "path" | "text" | "shellKind" | "isRead">;
+type ReadFile = Pick<AccountedFile, "path" | "text" | "shellKind">;
 
 /** A file as the accounting sees it: how it was read, and what the project makes of it. */
 const accountedOf = (file: ReadFile, target: ProjectTarget): AccountedFile => ({
@@ -130,10 +130,7 @@ async function unreadFilePlan(
   }
   const manualSteps = target.runCallerSteps.get(path) ?? [];
   const report = { path, isChanged: false, changes: [], manualSteps };
-  const accounted = accountedOf(
-    { path, text: read.text, shellKind: undefined, isRead: false },
-    target,
-  );
+  const accounted = accountedOf({ path, text: read.text, shellKind: undefined }, target);
   return { kind: "planned", file: { report, text: undefined, accounted } };
 }
 
@@ -188,7 +185,7 @@ async function planFile(
   const manualSteps = [...migration.manualSteps, ...runs];
   const report = { path, isChanged, changes, manualSteps };
   const shellKind = shellTextKindOf(path, named);
-  const accounted = accountedOf({ path, text: migration.text, shellKind, isRead: true }, target);
+  const accounted = accountedOf({ path, text: migration.text, shellKind }, target);
   return {
     kind: "planned",
     file: { report, text: isChanged ? migration.text : undefined, accounted },
@@ -234,9 +231,11 @@ function skip(skipped: SkippedPath[], found: SkippedPath, logger: Logger): void 
 function accountedFiles(
   planned: readonly UnaccountedFile[],
   dependencies: MigrateProjectDependencies,
+  target: ProjectTarget,
   skipped: SkippedPath[],
 ): PlannedFile[] {
-  const accounting = projectAccounting(planned, dependencies.readers);
+  const { calleesOf = () => [] } = target.sourcedScripts;
+  const accounting = projectAccounting(planned, dependencies.readers, calleesOf);
   const files: PlannedFile[] = [];
   for (const file of planned) {
     const found = accountedFile(file, accounting, dependencies);
@@ -270,7 +269,7 @@ async function planProject(
       planned.push(withAccountedText(plan.file));
     }
   }
-  const files = accountedFiles(planned, dependencies, skipped);
+  const files = accountedFiles(planned, dependencies, target, skipped);
   return { files, skipped: [...skipped].sort((left, right) => compare(left.path, right.path)) };
 }
 

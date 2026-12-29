@@ -25,10 +25,12 @@ import type { ProjectCommandIndex } from "./project-command-index.js";
 import {
   commentMarkOf,
   HASH_COMMENT,
+  holdsCommandLines,
   holdsRecipes,
   isShellScriptPath,
   MANIFEST_FILE,
 } from "./project-file-names.js";
+import { calleesIn, type IsRenamed, type ReachedCallee } from "./reached-callees.js";
 import { lastSegment, type SegmentIndex, segmentIndex } from "./segment-index.js";
 import { readingFile } from "./tool-bugs.js";
 
@@ -111,10 +113,13 @@ function fileCalls(file: string, target: LineTarget, files: CallFiles): GraphCal
     hasWordLists: !isManifest(file),
     readLines: new Set(commands.map(lineOfCall)),
     codeOfLine: isDocumentFile(file) ? codeOfLines(text) : undefined,
+    isShown: files.callsOf(file) === undefined && !holdsCommandLines(file),
     commentMark: files.callsOf(file) !== undefined ? HASH_COMMENT : commentMarkOf(file),
   };
   const lines = readingFile(file, () => textLineCalls(text, target, reading));
-  return [...commands, ...lines].map((call) => withAssignedFlags(call, text));
+  return [...commands, ...lines].map((call) =>
+    call.isShown === true ? call : withAssignedFlags(call, text),
+  );
 }
 
 /** The calls that run the script at `path`: of other files, and its own of itself. */
@@ -208,12 +213,15 @@ export interface ProjectCallerGraphs {
   readonly justSourceOf: (path: string) => JustSource | undefined;
   /** For a shell run of a justfile's recipe, given where it starts and its text. */
   readonly ofRecipe: (path: string, at: number, text: string) => ScriptCallerGraph | undefined;
+  /** What the texts migrated so far asked: the callees whose words reach a renamed generator. */
+  readonly calleesOf: (isRenamed: IsRenamed) => readonly ReachedCallee[];
 }
 
 const NO_GRAPHS: ProjectCallerGraphs = {
   ofFile: () => undefined,
   ofScript: () => undefined,
   ofRecipe: () => undefined,
+  calleesOf: () => [],
   justSourceOf: () => undefined,
 };
 
@@ -299,5 +307,6 @@ export async function projectCallerGraphs(
       ),
     justSourceOf: (path) => justfiles.sourceOf(path),
     ofRecipe: (path, at, text) => withCalls(justfiles.runCalls(path, at, text)),
+    calleesOf: calleesIn(graph, read, commands),
   };
 }

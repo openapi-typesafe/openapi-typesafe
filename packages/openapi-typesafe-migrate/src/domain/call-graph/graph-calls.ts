@@ -62,6 +62,8 @@ export interface GraphCall {
    * in a caller that reads its parameters only here.
    */
   readonly isSure: boolean;
+  /** Whether the file only shows the call: the words it writes are no words the body gets. */
+  readonly isShown?: boolean | undefined;
   /** Whether the tool may rename the call's written words with the generator's name. */
   readonly isEditable: boolean;
 }

@@ -2,6 +2,7 @@ import { CallerPass } from "./caller-pass.js";
 import type { AskedSlot } from "./caller-slots.js";
 import type { CallerReach } from "./caller-summary.js";
 import type { BodyKey, GraphSource } from "./graph-calls.js";
+import type { ReachedBody } from "./reached-bodies.js";
 
 /**
  * The calls of the project's runnable bodies with the words they pass (docs/architecture/
@@ -24,5 +25,13 @@ export class CallerGraph {
    */
   reachOf(body: BodyKey, slots: readonly AskedSlot[]): CallerReach {
     return this.pass.reach(body, slots);
+  }
+
+  /**
+   * The bodies met so far whose callers' words reach a generator of a body that `isStart`
+   * accepts (reached-bodies.ts).
+   */
+  reachedFrom(isStart: (body: BodyKey) => boolean): ReachedBody[] {
+    return this.pass.reachedFrom(isStart);
   }
 }

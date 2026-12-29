@@ -55,6 +55,20 @@ describe("callFlagSteps through migrateProject", () => {
     ]);
   });
 
+  it("callFlagSteps gives one step for a list that starts on another line than its call", async () => {
+    const steps = await callerSteps({ "run.ts": 'start(root,\n  ["pnpm", "gen", "-it"]);\n' });
+
+    expect(steps).toEqual([{ kind: CALLER, location: "run.ts:2", flags: ["-it"] }]);
+  });
+
+  it("callFlagSteps finds a call after a bracket that nothing closes", async () => {
+    const text = `x=(a\n${"echo\n".repeat(60)}pnpm gen -it\n`;
+
+    const steps = await callerSteps({ Procfile: text });
+
+    expect(steps).toEqual([{ kind: CALLER, location: "Procfile:62", flags: ["-it"] }]);
+  });
+
   it("callFlagSteps gives no step for a script file that passes no positional word", async () => {
     const steps = await callerSteps({
       "gen.sh": "npx openapi-typescript a.yaml\n",
@@ -81,8 +95,16 @@ describe("callFlagSteps through migrateProject", () => {
   });
 
   it("callFlagSteps reads no call in a file that never runs its text", async () => {
-    const steps = await callerSteps({ "docs/guide.rst": "Run ``npm run gen -- -it``.\n" });
+    const steps = await callerSteps({ "a.test.ts.snap": "npm run gen -- -it\n" });
 
     expect(steps).toEqual([]);
+  });
+
+  it("callFlagSteps reads the code of a document, and none of its prose", async () => {
+    const text = "Run ``npm run gen -- -it``.\nOr npm run gen -- -ap as you like.\n";
+
+    const steps = await callerSteps({ "docs/guide.rst": text });
+
+    expect(steps).toEqual([{ kind: CALLER, location: "docs/guide.rst:1", flags: ["-it"] }]);
   });
 });
