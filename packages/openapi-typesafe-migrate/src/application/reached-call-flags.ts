@@ -30,10 +30,8 @@ const END_OF_OPTIONS = "--";
 const JUST = "just";
 /** The programs that run a script, and whether they pass on only the words after `--`. */
 const SCRIPT_RUNNERS: ReadonlyMap<string, boolean> = new Map([
-  ...(["pnpm", "yarn", "bun", "turbo", "nx"] as const).map((name) => [name, false] as const),
-  ...(["npm", "node", "run-s", "run-p", "npm-run-all"] as const).map(
-    (name) => [name, true] as const,
-  ),
+  ...(["pnpm", "yarn", "bun", "turbo", "nx"] as const).map((one) => [one, false] as const),
+  ...(["npm", "node", "run-s", "run-p", "npm-run-all"] as const).map((one) => [one, true] as const),
 ]);
 /** What a runner writes between a project or module and the name (`app:gen`, `ci::gen`). */
 const QUALIFIERS: ReadonlyMap<string, string> = new Map([
@@ -44,15 +42,14 @@ const QUALIFIERS: ReadonlyMap<string, string> = new Map([
 const WINDOWS_ENDING_RE = /\.(?:cmd|exe)$/;
 /** A word the shell, make, cmd or a template fills. */
 const EXPANSION_RE = /[$%]|^\{\{$/;
-/** The end of an assignment (`a=(`, `CMD="`): its words run where the text uses the name. */
-const ASSIGNED_RE = /=$/;
-/** The end of a key, whose value the text does not say how it uses. */
-const KEY_RE = /:$/;
+/** The end of a key; a word that ends in `=` starts an assignment (`a=(`), run later. */
+const KEY_MARK = ":";
 
 /** What stands before a word of a command. */
 interface Before {
   readonly runner: string | undefined;
   readonly hasExpansion: boolean;
+  readonly isAssigned: boolean;
   readonly hasKey: boolean;
 }
 
@@ -64,8 +61,7 @@ interface After {
 
 /** The old flag a word passes: the flag itself, or `--flag=value`. */
 function oldFlagOf(word: string): string | undefined {
-  const mark = word.indexOf(VALUE_MARK);
-  const flag = mark < 0 ? word : word.slice(0, mark);
+  const flag = word.split(VALUE_MARK, 1)[0] ?? "";
   return FLAG_RENAMES.has(flag) ? flag : undefined;
 }
 
@@ -122,7 +118,7 @@ function flagsOf(callee: ReachedCallee, before: Before, after: After) {
     return after.all;
   }
   if (runner === undefined) {
-    const isOpen = before.hasExpansion || before.hasKey;
+    const isOpen = before.hasExpansion || before.isAssigned || before.hasKey;
     return isOpen || callee.kind === "function" ? after.all : undefined;
   }
   if (callee.kind === "recipe") {
@@ -133,6 +129,25 @@ function flagsOf(callee: ReachedCallee, before: Before, after: After) {
     return undefined;
   }
   return isPassedAfterDashes ? after.passed : after.all;
+}
+
+/** Whether the graph sees what the call runs and gives (`FlaggedCall.isAnswerable`). */
+function isSeen({ kind }: ReachedCallee, before: Before, hasUnread: boolean): boolean {
+  // A recipe's header sets a default (`ci a='x': (gen a)`), which the graph reads.
+  const isHidden = before.hasExpansion || (before.isAssigned && kind === "script");
+  const isOpen = (before.runner === undefined && isHidden) || (kind === "recipe" && hasUnread);
+  return kind === "file" || !isOpen;
+}
+
+/** What stands before the next word; nothing stands before the first one. */
+function withWord(before: Before | undefined, word: string): Before {
+  const program = programOf(word);
+  return {
+    runner: SCRIPT_RUNNERS.has(program) || program === JUST ? program : before?.runner,
+    hasExpansion: before?.hasExpansion || EXPANSION_RE.test(word),
+    isAssigned: before?.isAssigned || word.endsWith(VALUE_MARK),
+    hasKey: before?.hasKey || word.endsWith(KEY_MARK),
+  };
 }
 
 /** The callees of the plan by the name a text calls them. */
@@ -152,28 +167,20 @@ export class CalledNames {
     const places = [...new Set(lines)];
     const hasUnread = hasUnreadValue(words);
     const found = new Map<ReachedCallee, FlaggedCall>();
-    let before: Before = { runner: undefined, hasExpansion: false, hasKey: false };
+    let before = withWord(undefined, "");
     for (const [index, word] of words.entries()) {
       for (const callee of this.named(word, before.runner)) {
         const given = flagsOf(callee, before, after[index] as After);
         // A value may stand before the recipe: `just f=-it gen`.
-        const isJust = (before.runner ?? JUST) === JUST;
-        const values = callee.kind === "recipe" && isJust ? set : [];
+        const values = callee.kind === "recipe" && (before.runner ?? JUST) === JUST ? set : [];
         const flags = given === undefined ? [] : [...new Set([...values, ...given])];
-        const isSeen = before.runner !== undefined || !before.hasExpansion;
-        const isAnswerable =
-          callee.kind === "file" || (isSeen && !(callee.kind === "recipe" && hasUnread));
+        const isAnswerable = isSeen(callee, before, hasUnread);
         // The first call of a callee in a command holds the flags of every later one.
         if (flags.length > 0 && !found.has(callee)) {
           found.set(callee, { callee, word, flags, lines: places, isAnswerable });
         }
       }
-      const program = programOf(word);
-      before = {
-        runner: SCRIPT_RUNNERS.has(program) || program === JUST ? program : before.runner,
-        hasExpansion: before.hasExpansion || EXPANSION_RE.test(word) || ASSIGNED_RE.test(word),
-        hasKey: before.hasKey || KEY_RE.test(word),
-      };
+      before = withWord(before, word);
     }
     return [...found.values()];
   }

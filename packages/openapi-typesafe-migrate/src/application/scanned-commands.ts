@@ -20,8 +20,7 @@ export interface ScannedCommand {
 const NEWLINE = "\n";
 /**
  * A list operator, the brackets of a definition (`gen() {`), the start of a template (`{{pm}}`),
- * or a word: what blanks, quotes, brackets and backslashes leave. One `&` is part of a word (a URL
- * holds it).
+ * or a word: what blanks, quotes, brackets and backslashes leave, with one `&` of a URL.
  */
 const TOKEN_RE = /;|\(\)|&&|\|\|?|\{\{|(?:[^\s'"`(),[\]{}\\;|&]|&(?!&))+/g;
 const OPERATORS: ReadonlySet<string> = new Set([";", "()", "&&", "||", "|"]);
@@ -51,8 +50,8 @@ class CommandScan {
   private words: string[] = [];
   private lines: number[] = [];
 
-  /** Reads a piece of text; the command at its end goes on in the next piece. */
-  feed(text: string, lineAt: (index: number) => number): void {
+  /** Reads a piece of text; `goesOn` says whether its last command does in the next piece. */
+  feed(text: string, lineAt: (index: number) => number, goesOn: boolean): void {
     for (const match of text.matchAll(TOKEN_RE)) {
       if (OPERATORS.has(match[0])) {
         this.end();
@@ -60,6 +59,9 @@ class CommandScan {
         this.words.push(match[0]);
         this.lines.push(lineAt(match.index));
       }
+    }
+    if (!goesOn) {
+      this.end();
     }
   }
 
@@ -77,10 +79,7 @@ function documentCommands(scan: CommandScan, lines: readonly string[]): void {
   for (const [index, pieces] of documentCode(lines).entries()) {
     const line = lines[index] ?? "";
     for (const piece of pieces) {
-      scan.feed(piece, () => index + 1);
-      if (piece !== line || !isContinued(line)) {
-        scan.end();
-      }
+      scan.feed(piece, () => index + 1, piece === line && isContinued(line));
     }
   }
 }
@@ -95,16 +94,13 @@ function lineCommands(scan: CommandScan, path: string, lines: readonly string[])
     if (skipped.has(index)) {
       continue;
     }
-    scan.feed(line, () => index + 1);
     // A dependency of a recipe and a shell array may break their lines inside the brackets.
     const isList = (isJust && !INDENTED_RE.test(line)) || ARRAY_RE.test(line);
     const opened = countOf(line, "(") - countOf(line, ")");
     const isInList = depth > 0 ? index - start < MAX_LIST_LINES : isList;
     start = depth > 0 ? start : index;
     depth = isInList ? Math.max(depth + opened, 0) : 0;
-    if (depth === 0 && !isContinued(line)) {
-      scan.end();
-    }
+    scan.feed(line, () => index + 1, depth > 0 || isContinued(line));
   }
 }
 
@@ -113,14 +109,11 @@ function programCommands(scan: CommandScan, path: string, text: string): void {
   const lineOf = lineLocator(text);
   for (const { text: command, offset, offsetOf } of new HostFiles(undefined).textsOf(path, text)) {
     const placeOf = offsetOf ?? ((index: number) => offset + index);
-    let start = 0;
+    let next = 0;
     for (const line of command.split(NEWLINE)) {
-      const from = start;
-      scan.feed(line, (index) => lineOf(placeOf(from + index)));
-      start += line.length + 1;
-      if (!isContinued(line)) {
-        scan.end();
-      }
+      const start = next;
+      next += line.length + 1;
+      scan.feed(line, (index) => lineOf(placeOf(start + index)), isContinued(line));
     }
     scan.end();
   }

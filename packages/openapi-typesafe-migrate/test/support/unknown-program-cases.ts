@@ -118,6 +118,14 @@ const SCRIPT_AND_RECIPE = just(
   [],
 );
 
+const DEFAULT_AND_DEPENDENCY = just(
+  "a dependency after a default, whose flag the recipe drops",
+  {
+    justfile: `[positional-arguments]\ngen a b:\n    ${FORWARD.trim().replace("@", "{@:3}")}\nci a='-it': (gen 'x' '-it')\n`,
+  },
+  [],
+);
+
 /** The graph reads a computed name in a recipe as a call it cannot see, so the script keeps it. */
 const COMPUTED_JUST: CallGraphCase = {
   ...just(
@@ -151,5 +159,6 @@ export const UNKNOWN_PROGRAM_CASES: readonly CallGraphCase[] = [
   ...RECIPE_CASES,
   COMPUTED_JUST,
   SCRIPT_AND_RECIPE,
+  DEFAULT_AND_DEPENDENCY,
   ...CLEAN_CASES,
 ];
