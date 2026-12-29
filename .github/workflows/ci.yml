@@ -103,7 +103,8 @@ jobs:
           retention-days: 14
 
   # The migration tool's readers against the real shell, make and just (ADR-048): GNU bash 5.3 and
-  # GNU make 4.4.1 built from pinned GNU tarballs, and the pinned just 1.60.0 release, so a runner image update cannot change the oracle.
+  # GNU make 4.4.1 built from pinned GNU tarballs, and the pinned just 1.60.0 release, so a runner
+  # image update cannot change the oracle.
   shell-oracles:
     name: migrate against bash and make
     runs-on: ubuntu-latest

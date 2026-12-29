@@ -826,7 +826,17 @@ a position proves the old flag does not reach the generator.
   script `s/^/[WEB] /`) counted as a shell that may run any file, which gave needless steps. The
   same wrong count was the only reason that a pnpm key `openapi-typescript>typescript: "6"` got
   its step in YAML. Both rules now stand on their own (`isAnyScriptRun`, `isSelectorMention`).
-- Lines: `src/` +3,653 / -1,991 against main (planned +1,100 / -600). The just front-end is
+- *A call names its packages* (`workspace-packages.ts`). `pnpm --filter web gen -it`, `bun --filter`,
+  `yarn workspace web gen` and npm's `-w` with a name run the script of that package only; a pattern,
+  a dependency walk or a word the run gives may select every package. A turbo filter does not bound
+  a call: turbo gives the words to the same task of the packages it depends on.
+- *bun changes a script before it runs it* (`bun-scripts.ts`). It replaces `npm run ` by `bun run `,
+  so the words that npm keeps for itself are passed on. In a project that runs bun (a command, a lock
+  file) such a script has two texts of one body, the written one and bun's, with the same offsets.
+- *A file that runs itself* (`bash "$0" -it "$@"`, `./gen.sh -it` in gen.sh) is a caller of its own
+  body (`CommandIndex.ownRuns`), so the rule for cycles holds for files: an old flag there keeps the
+  name. Such a call shows no other caller, so the body stays open where there is none.
+- Lines: `src/` +6,615 / -2,726 against main (planned +1,100 / -600). The just front-end is
   larger than planned: its defaults, dependencies, settings, attributes and command line each need a reader, where
   the deleted walk kept every recipe with an interpolation.
 
@@ -841,6 +851,21 @@ the tool does not know: the name is kept. In `npm run gen $@`, without quotes an
 the flags, but the words may be split first, so the tool still counts them as passed. A recipe
 that sources a file and gives `{{args}}` to a function of it gets a step at that line, also where
 every call of the recipe is seen: a caller found through a source reads the hole as an open word.
+
+These calls pass an old flag with no step, as they did before stage 2:
+
+- a package manager in a variable with a default (`PM=${PM:-pnpm}; $PM gen -it`), chosen by an `if`,
+  or found by a command (`NPM=$(command -v npm)`);
+- a program and its first words in one variable (`RUN="npm run"; $RUN gen -- -it`) or in an array;
+- a function that adds words to those it runs (`n() { "$@" -it; }; n npm run gen --`) or that holds a
+  part of the command (`n() { "$1" run gen -- -it; }; n npm`);
+- a variable of a module set by its path (`just ci::f=-it gen`);
+- the variable `JUST_JUSTFILE`, which names the justfile, and a justfile with another case of its name
+  (`JUSTFILE`);
+- a recipe's option (`[arg("a", long="flag")]`);
+- a line break in the arguments of a dependency;
+- a flag glued in a recipe (`-{{a}}`), as above;
+- a field separator that `printf -v`, `read` or a sourced file sets (`read -r IFS`).
 
 ## Open questions, decided
 

@@ -15,4 +15,8 @@ that passes an old flag can block a rename. Justfiles are read with their import
 call runs the justfile of its folder, `-f` or `-d`, and `*.just` files are migrated too. The rest of
 a shell file after a test with a regex group (`[[ $v =~ (a|b) ]]`) is read now. Keys such as
 `openapi-typescript>typescript` in `pnpm-workspace.yaml` always get a step, and a script run through
-a variable path no longer causes needless steps.
+a variable path no longer causes needless steps. A flag is also found in a variable
+with several words (`npm run gen -- $ARGS`), in a command that a function or another program runs
+(`retry npm run gen -- -it`), in a script that runs itself, and in an `npm run` that bun runs as its
+own. A call that names one package (`pnpm --filter web gen -it`, `yarn workspace web gen`) counts for
+that package only.

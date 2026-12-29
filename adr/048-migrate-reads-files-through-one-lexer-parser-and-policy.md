@@ -3438,10 +3438,31 @@ The parser took `[[ $v =~ ^v([0-9]+)$ ]]` for a syntax error, so it read nothing
 `f -it` below such a line was lost, and the function's generator was renamed silently (in rc.18
 too). `[[ … ]]` is now read to its `]]` as one command, checked against `bash -n`.
 
+*Second review of stage 2.* It found two silent mixed runs that the first answers had made:
+
+- The question whether a value may hold a flag looked at the start of the value, but the shell
+  splits an unquoted one (`ARGS="b.yaml -it"; npm run gen -- $ARGS`). It is now asked for each field
+  where the word is split, and for the whole value where it is quoted (`hidden-flags.ts`).
+- The word after an option was read as the value of the option although a wrapper may take the
+  option for itself (`[ "$1" = -o ] && shift`). It is a value only where both words are proven to
+  arrive next to each other.
+
+Four older silences of the same kind went with them (`word-runner-cases.ts`,
+`workspace-call-cases.ts`, `bun-script-cases.ts`, `own-run-cases.ts`): a function or a program that
+runs a command among its words, a script that bun changes before it runs it, a file that runs
+itself, and N calls that each name one of N packages, which were read as N calls of every package
+(400 packages gave 160,400 steps).
+
+*Decision: a command among the words of another is a call that is never sure.* The other option, a
+body whose program is a slot, needs a state for each command that reaches it. The words are
+written where the caller stands, so they are read there; the body is asked only whether it runs
+its words. The cost is a step where a program takes such words as data.
+
 *Guard.* `runner-fuzz.test.ts` makes random projects of package.json scripts, shell files and just
-recipes (with imports) that call each other, runs them with the real npm and just before and after
-the migration, and fails on a mixed run with no step or on any other change of the words. The
-oracles job builds the pinned just for it.
+recipes (with imports) that call each other, and wrappers (variables with several words, options a
+file takes for itself, functions that run their words, files that run themselves), runs them with
+the real npm and just before and after the migration, and fails on a mixed run with no step or on
+any other change of the words. The oracles job builds the pinned just for it.
 
 *Known limits.* A call in a folder the tool does not know counts for every justfile that has the
 recipe: a step, never a silent rename. A flag that a recipe glues from two parts (`-{{a}}`) is

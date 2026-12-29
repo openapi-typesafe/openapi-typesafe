@@ -802,7 +802,8 @@ design was revised after a review against the code):
   are one group: a caller known to pass an old flag that the tool does not rename where it is
   written keeps the body's old name, with a step at both ends (`shell-policy/caller-groups.ts`
   for shell texts, json-command-migration.ts for package scripts, make-call-groups.ts for
-  `$(call …)`, image-run-callers.ts and just-run-callers.ts for images and just calls).
+  `$(call …)`, image-run-callers.ts for images); the scripts of a package.json and the recipes of a
+  justfile are bodies of the call graph (migrate-call-graph.md).
 - **Value readers.** A value that names the generator is renamed only together with every reader
   (`shell-policy/value-readers.ts` through `heldProgramBlocks`, `make-value-readers.ts`): a
   command that runs it and keeps old flags, or a program that gets it in its environment and
