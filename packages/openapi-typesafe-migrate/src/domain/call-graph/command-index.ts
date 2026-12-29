@@ -6,6 +6,12 @@ import { WordRunners } from "../word-runners.js";
 import { fedCall, type TextCall } from "./appended-calls.js";
 import { namedSegment, owningFunction } from "./shell-bodies.js";
 
+/** The key of the words that name the file they are written in: no segment holds a `$`. */
+const OWN_FILE = "$0";
+/** Such a word: `$0` or `$BASH_SOURCE`, also its last segment after a folder. */
+const OWN_FILE_RE =
+  /(?:^|\/)(?:\$(?:0|\{0\}|BASH_SOURCE|\{BASH_SOURCE(?:\[0\])?\})|\$\(basename "?\$\{?0\}?"?\))$/;
+
 /** The commands of one shell text by what they may run, indexed once (shell-calls.ts). */
 export class CommandIndex {
   /** The commands that run a function or an alias, by its name. */
@@ -56,6 +62,13 @@ export class CommandIndex {
     }
   }
 
+  /** The commands that run the text's own file, which is `segment` in its folder. */
+  ownRuns(segment: string): TextCall[] {
+    return [segment, OWN_FILE]
+      .flatMap((name) => this.bySegment.get(name) ?? [])
+      .filter(({ invocation, at }) => this.runners.runsWordAt(invocation, at));
+  }
+
   private add(invocation: Invocation, names: ReturnType<typeof variableNames>): void {
     const { words } = invocation;
     const functionName = owningFunction(invocation);
@@ -74,6 +87,9 @@ export class CommandIndex {
     this.addInner(invocation, program);
     for (const [at, one] of words.entries()) {
       // A path a variable holds (`. "$L"` with `L=./lib.sh`) names the file its values name.
+      if (OWN_FILE_RE.test(one.value)) {
+        pushTo(this.bySegment, OWN_FILE, { invocation, at });
+      }
       const values = namedSegment(one.value) === undefined ? calledNames(one, names) : [one.value];
       for (const segment of new Set((values ?? []).flatMap((value) => namedSegment(value) ?? []))) {
         pushTo(this.bySegment, segment, { invocation, at });

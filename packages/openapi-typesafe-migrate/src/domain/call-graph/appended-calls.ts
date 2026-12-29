@@ -1,18 +1,22 @@
+import { opened } from "../closed-set.js";
 import { commandRoles } from "../command-roles.js";
 import type { FedScript } from "../shell-invocations/fed-scripts.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
+import { passedFlags } from "../shell-policy/caller-arguments.js";
 import type { PositionalSet } from "../shell-policy/positional-sets.js";
 import { shellOptionsEnd } from "../shell-scripts.js";
 import { ALL_WORDS, type ArgPiece, type ForwardPiece, movedSlot } from "./caller-slots.js";
 import type { GraphCall } from "./graph-calls.js";
 import type { CallerWords } from "./parameter-shifts.js";
 import { namedSegment } from "./shell-bodies.js";
+import { writtenValues } from "./shell-call-pieces.js";
 import type { WordReader } from "./word-reading.js";
 
 /**
  * The calls of a shell text whose words no command writes after the call (shell-calls.ts): the
  * use of an alias, which bash appends to the alias's value, and a `.` or `source` of a file
- * with no words, which reads the parameters of the body that sources it.
+ * with no words, which reads the parameters of the body that sources it; and the call of a body
+ * that the text does not tell.
  */
 
 /** The programs that run a file in the shell itself, with its parameters if none are given. */
@@ -125,4 +129,10 @@ export function endedAlias(invocation: Invocation, aliases: ReadonlySet<string>)
   const { lexed, script, heldBy = [] } = invocation;
   const isLast = (lexed.at(-1)?.span.end ?? 0) >= script.text.trimEnd().length;
   return isLast ? heldBy.find((name) => aliases.has(name)) : undefined;
+}
+
+/** A call through a variable that may run any body: its words, at no known place. */
+export function dynamicCall(call: GraphCall): GraphCall {
+  const passed = opened(passedFlags(writtenValues(call.pieces)), "dynamic-call");
+  return { ...call, pieces: [], passed, isSure: false };
 }

@@ -61,14 +61,16 @@ const hubCall = (from: BodyKey, path: string): GraphCall => ({
 
 /**
  * Who else may run a body: anyone, for a runnable body none of whose callers the project
- * shows; a manifest script by its own rule (manifest-calls.ts).
+ * shows (a file that runs itself is first run by another); a manifest script by its own rule
+ * (manifest-calls.ts).
  */
 function entryOf(body: BodyKey, calls: readonly GraphCall[], outer: OuterCalls) {
   const [kind = "", path = "", name = ""] = bodyParts(body);
   if (kind === MANIFEST) {
     return outer.scriptEntryOf?.(path, name);
   }
-  return ENTRY_KINDS.has(kind) && calls.length === 0 ? NO_VISIBLE_CALLER : undefined;
+  const isShown = calls.some((call) => kind !== SCRIPT || call.path !== path);
+  return ENTRY_KINDS.has(kind) && !isShown ? NO_VISIBLE_CALLER : undefined;
 }
 
 /** The calls of a script by its name, and by the patterns of names that may be it. */

@@ -1,14 +1,14 @@
 import type { Locate } from "../argument-findings.js";
-import { type OpenEdge, opened } from "../closed-set.js";
+import type { OpenEdge } from "../closed-set.js";
 import { commandRoles } from "../command-roles.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
-import { passedFlags } from "../shell-policy/caller-arguments.js";
 import { reachedFrom } from "../shell-policy/function-redefinitions.js";
 import { type OwnParameters, ownParameters } from "../shell-policy/positional-sets.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import {
   APPENDED_WORDS,
   aliasNames,
+  dynamicCall,
   endedAlias,
   isSourceOf,
   passedBySet,
@@ -42,7 +42,6 @@ import {
   piecesAt,
   piecesOf,
   readsParameters,
-  writtenValues,
 } from "./shell-call-pieces.js";
 import type { TextCallReading } from "./text-call-reading.js";
 import { LITERAL_WORD, type WordReader } from "./word-reading.js";
@@ -180,9 +179,9 @@ export class ShellCalls {
     const pieces = scriptWords(own, command.words.length > index + 1);
     const edge =
       appendedEdge(command, index) ?? (this.reading.isWholeFile ? undefined : HELD_CALLER);
-    const { path, locate } = this.reading;
     const passed = passedBySet(command, set, this.words);
-    const call = { from: this.bodyOf(command), path, at: start, location: locate(start), passed };
+    const place = { path: this.path, at: start, location: this.locate(start) };
+    const call = { from: this.bodyOf(command), ...place, passed };
     const names = { ...OWN_NAMES, outer: this.outerWords(held, words) };
     return [{ ...call, pieces, names, edge, isSure: false, isEditable: false }];
   }
@@ -212,28 +211,29 @@ export class ShellCalls {
   /** The calls of the script's own commands that run the definition of `name` at `at`. */
   topCallsOf(name: string, at: number): GraphCall[] {
     const isReached = reachedFrom(name, this.commands, at);
-    return (this.index.byName.get(name) ?? [])
-      .filter(({ invocation }) => !isInFunction(invocation) && isReached(invocation))
-      .map((call) => this.callOf(call, name));
+    return this.callsWhere(name, (one) => !isInFunction(one) && isReached(one));
   }
 
   /** The calls of `name` in function bodies, which may run any of its definitions. */
   bodyCallsOf(name: string): GraphCall[] {
+    return this.callsWhere(name, isInFunction);
+  }
+
+  /** The calls of `name` by the commands that `isMeant` accepts. */
+  private callsWhere(name: string, isMeant: (invocation: Invocation) => boolean): GraphCall[] {
     return (this.index.byName.get(name) ?? [])
-      .filter(({ invocation }) => isInFunction(invocation))
+      .filter(({ invocation }) => isMeant(invocation))
       .map((call) => this.callOf(call, name));
   }
 
   /** Every call of `name` in the text. */
   callsOf(name: string): GraphCall[] {
-    return (this.index.byName.get(name) ?? []).map((call) => this.callOf(call, name));
+    return this.callsWhere(name, () => true);
   }
 
   /** The uses of the alias `name`: commands that run it as their program, outside its value. */
   aliasUsesOf(name: string): GraphCall[] {
-    return (this.index.byName.get(name) ?? [])
-      .filter(({ invocation }) => (invocation.heldBy ?? []).length === 0)
-      .map((call) => this.callOf(call, name));
+    return this.callsWhere(name, ({ heldBy }) => (heldBy ?? []).length === 0);
   }
 
   /** The alias whose value ends with the command, if one does (appended-calls.ts). */
@@ -246,6 +246,11 @@ export class ShellCalls {
     return (this.index.bySegment.get(segment) ?? []).map((call) => this.callOf(call, undefined));
   }
 
+  /** The calls by which a script file of the last segment `segment` runs itself. */
+  ownRunsOf(segment: string): GraphCall[] {
+    return this.index.ownRuns(segment).map((call) => this.callOf(call, undefined));
+  }
+
   /** The calls through a variable that may run any function, written at or after `at`. */
   unresolvedFrom(name: string, at: number): GraphCall[] {
     const isReached = reachedFrom(name, this.commands, at);
@@ -253,9 +258,7 @@ export class ShellCalls {
       .filter((invocation) => isInFunction(invocation) || isReached(invocation))
       .map((invocation) => {
         const program = commandRoles(invocation.words).program ?? 0;
-        const call = this.callOf({ invocation, at: program }, undefined);
-        const passed = opened(passedFlags(writtenValues(call.pieces)), "dynamic-call");
-        return { ...call, pieces: [], passed, isSure: false };
+        return dynamicCall(this.callOf({ invocation, at: program }, undefined));
       });
   }
 

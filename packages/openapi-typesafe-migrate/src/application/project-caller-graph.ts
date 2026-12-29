@@ -113,11 +113,12 @@ function fileCalls(file: string, target: LineTarget, files: CallFiles): GraphCal
   return [...commands, ...lines].map((call) => withAssignedFlags(call, text));
 }
 
-/** The calls of other files that run the script at `path`. */
+/** The calls that run the script at `path`: of other files, and its own of itself. */
 function runsOf(path: string, files: CallFiles): GraphCall[] {
   const segment = lastSegment(path);
   const target: LineTarget = { kind: "segment", segment };
-  return files.index
+  const own = files.callsOf(path)?.ownRunsOf(segment) ?? [];
+  const outer = files.index
     .namingFiles(segment)
     .filter((file) => file !== path)
     .flatMap((file) => {
@@ -128,6 +129,7 @@ function runsOf(path: string, files: CallFiles): GraphCall[] {
       const edge = manifestEdge(file, files.texts.get(file) ?? "", path);
       return calls.map((call) => ({ ...call, edge: call.edge ?? edge }));
     });
+  return [...outer, ...own];
 }
 
 /** The calls of other files, which source the file at `path`, of its function `name`. */

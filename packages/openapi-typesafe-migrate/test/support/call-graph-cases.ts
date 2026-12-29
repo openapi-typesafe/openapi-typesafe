@@ -15,6 +15,7 @@ import { HOST_TEXT_CASES } from "./host-text-cases.js";
 import { JUST_GENERATOR_CASES } from "./just-generator-cases.js";
 import { JUST_MODULE_CASES } from "./just-module-cases.js";
 import { MANIFEST_GENERATOR_CASES } from "./manifest-generator-cases.js";
+import { OWN_RUN_CASES } from "./own-run-cases.js";
 import { PARTIAL_CALLER_CASES } from "./partial-caller-cases.js";
 import { RUNNER_CALL_CASES } from "./runner-call-cases.js";
 import { SECOND_SHELL_CASES } from "./second-shell-cases.js";
@@ -525,6 +526,7 @@ export const CALL_GRAPH_CASES: readonly CallGraphCase[] = [
   ...WORD_RUNNER_CASES,
   ...WORKSPACE_CALL_CASES,
   ...BUN_SCRIPT_CASES,
+  ...OWN_RUN_CASES,
   ...SECOND_SHELL_CASES,
   ...MANIFEST_GENERATOR_CASES,
 ];

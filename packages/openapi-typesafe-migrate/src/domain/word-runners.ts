@@ -19,7 +19,8 @@ import { isSourceCommand } from "./shell-policy/source-paths.js";
 
 /** The programs, beside the builtins, that read their words as data. */
 const DATA_PROGRAMS: ReadonlySet<string> = new Set([
-  ...["grep", "sed", "which", "logger", "git", "mkdir", "touch", "rm"],
+  ...["grep", "sed", "awk", "head", "tail", "cat", "which", "logger", "git", "mkdir", "touch"],
+  ...["rm", "cp", "mv", "ln", "ls", "chmod", "stat", "basename", "dirname", "realpath", "readlink"],
 ]);
 const EVAL = "eval";
 const EXPANSION_RE = /[$`]/;
@@ -67,6 +68,12 @@ export class WordRunners {
       this.mayRunWords(values[program ?? 0] ?? "") &&
       runsScriptsByName(values.slice(at));
     return isCommand ? at : undefined;
+  }
+
+  /** Whether a command runs its word at `at`: as its program, or as one its program may run. */
+  runsWordAt({ words }: Invocation, at: number): boolean {
+    const program = commandRoles(words).program ?? words.length;
+    return at === program || (at > program && this.mayRunWords(words[program]?.value ?? ""));
   }
 
   /** Whether the program or function of a name may run the words it gets. */
