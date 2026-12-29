@@ -49,6 +49,11 @@ export const WORD_FORM_CASES: readonly CallGraphCase[] = [
     callers: [],
     fixedIn: 2,
   },
+  clean(
+    "a quoted word of two flags after a shift that may not run",
+    `[ -n "$X" ] && shift; ${GEN} "$1"`,
+    "g '-it --enum'",
+  ),
   clean("the last word of a call with no old flag", `${GEN} "\${@: -1}"`, "g x y z"),
   clean("the last word after a shift", `shift 2; ${GEN} "\${@: -1}"`, "g x y z"),
   clean("all the words where there is one", `shift; ${GEN} \${1+"$@"}`, "g -it x"),

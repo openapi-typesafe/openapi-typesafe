@@ -118,7 +118,10 @@ function ownForward(read: Exclude<WordReading, { kind: "literal" }>, words: Call
         ? openForward(read.among)
         : slotForward(read, movedSlot(read.slot, words.shift));
     case "unsure":
-      return openForward(read.kind === "open" ? read.among : undefined);
+      // Any of the words may stand there, but quotes still keep each one whole.
+      return read.kind === "open"
+        ? openForward(read.among)
+        : { ...openForward(undefined), isSplit: read.isSplit };
     case "replaced": {
       const named = read.kind === "open" ? (read.among ?? []).filter(isNamedSlot) : [];
       return named.length === 0 ? undefined : openForward(named);
