@@ -1,4 +1,4 @@
-import { packageName } from "../domain/ci-step-files.js";
+import { bunScriptText, changedCommands, mayRunBun } from "../domain/bun-scripts.js";
 import type { DocumentString } from "../domain/config-documents.js";
 import { HEAD_KEYS } from "../domain/config-tree.js";
 import {
@@ -21,15 +21,14 @@ import {
   sourcedCandidates,
   sourcedPathWords,
 } from "../domain/shell-policy/source-paths.js";
-import { lineLocator } from "../domain/text-lines.js";
 import { type TextRunFile, textRunFiles } from "../domain/text-run-files.js";
 import type { ManifestNames } from "../domain/workspace-packages.js";
 import { isPending, type ReadContext, readRound } from "./makefile-read-context.js";
 import {
   manifestDocument,
   manifestScripts,
+  readManifest,
   type ScriptText,
-  scriptText,
 } from "./manifest-scripts.js";
 import type { DocumentReaders } from "./ports.js";
 import {
@@ -59,6 +58,8 @@ export interface ProjectCommandIndex {
   readonly calls: ScriptCallIndex;
   /** The scripts of each manifest, by name, with their commands and lines. */
   readonly manifests: ReadonlyMap<string, ReadonlyMap<string, ScriptText>>;
+  /** Whether bun may run the scripts (bun-scripts.ts). */
+  readonly isBunRun: boolean;
   readonly setsMakeFlags: (path: string) => boolean;
   /** The files the shell texts run as shell scripts (text-run-files.ts). */
   readonly runFiles: readonly TextRunFile[];
@@ -214,6 +215,19 @@ function wordFolders(commands: readonly ProjectCommand[]): (word: string) => rea
   return (word) => [...(folders.get(word) ?? [])];
 }
 
+/** The commands of the manifests' scripts that bun changes before it runs them. */
+function bunCommands(manifests: Iterable<string>, reading: CommandIndexReading): ProjectCommand[] {
+  return [...manifests].flatMap((path) => {
+    const text = reading.context.texts.get(path) ?? "";
+    return textsOf(path, text, reading).flatMap((written) => {
+      const run = bunScriptText(written.text);
+      const commandsOf = (one: string) =>
+        fileCommands({ path, text, texts: [{ ...written, text: one }] }, () => true);
+      return run === undefined ? [] : changedCommands(commandsOf(written.text), commandsOf(run));
+    });
+  });
+}
+
 /** Reads the index (above) once every file that may hold commands is read. */
 async function readIndex(reading: CommandIndexReading): Promise<ProjectCommandIndex> {
   const { context } = reading;
@@ -231,15 +245,9 @@ async function readIndex(reading: CommandIndexReading): Promise<ProjectCommandIn
     const text = context.texts.get(path) ?? "";
     readingFile(path, () => {
       if (isManifest(path)) {
-        const document = manifestDocument(text, reading.readers);
-        const scripts = manifestScripts(document);
-        const lineOf = lineLocator(text);
-        const read = scripts.map(({ name, value }) => [name, scriptText(value, lineOf)] as const);
-        manifests.set(path, new Map(read));
-        names.set(path, {
-          packageName: packageName(document),
-          scripts: new Set(scripts.map(({ name }) => name)),
-        });
+        const { scripts, names: own } = readManifest(text, reading.readers);
+        manifests.set(path, scripts);
+        names.set(path, own);
       }
       const texts = textsOf(path, text, reading);
       const own = fileCommands({ path, text, texts }, (folder) => folders.has(folder));
@@ -247,9 +255,13 @@ async function readIndex(reading: CommandIndexReading): Promise<ProjectCommandIn
       appendAll(runFiles, textRunFiles(path, texts, wordFolders(own)));
     });
   }
+  const isBunRun = mayRunBun(context.project, commands);
+  if (isBunRun) {
+    appendAll(commands, bunCommands(manifests.keys(), reading));
+  }
   const setsMakeFlags = memoizedByPath((path) => namesMakeFlags(path, context));
   const calls = new ScriptCallIndex(commands, names);
-  return { commands, calls, manifests, setsMakeFlags, runFiles };
+  return { commands, calls, manifests, isBunRun, setsMakeFlags, runFiles };
 }
 
 /** The project files a shell script sources, as far as their paths are plain. */

@@ -1,3 +1,4 @@
+import { bunScriptText } from "../domain/bun-scripts.js";
 import type { GraphCall } from "../domain/call-graph/graph-calls.js";
 import {
   type ManifestScript,
@@ -26,6 +27,7 @@ import { readingFile } from "./tool-bugs.js";
 export class ManifestGraphCalls {
   private readonly commands: ProjectCommandIndex | undefined;
   private readonly texts = new Map<string, ShellCalls>();
+  private readonly bunTexts = new Map<string, ShellCalls>();
   private readonly scripts = new Map<string, ManifestScript>();
   private readonly segments = new Map<string, ReadonlyMap<string, readonly ShellCalls[]>>();
   private readonly runs: ScriptRuns;
@@ -56,6 +58,20 @@ export class ManifestGraphCalls {
   /** The shell calls of the text of the script `name` of `manifest`. */
   textOf(manifest: string, name: string): ShellCalls | undefined {
     return this.textAt(scriptTextPath(manifest, name));
+  }
+
+  /** The shell calls of a script as written, and as bun runs it (bun-scripts.ts). */
+  textsOf(manifest: string, name: string): readonly ShellCalls[] {
+    const path = scriptTextPath(manifest, name);
+    const written = this.textAt(path);
+    const script = this.scripts.get(path);
+    const text = this.commands?.isBunRun === true ? bunScriptText(script?.text ?? "") : undefined;
+    if (written === undefined || script === undefined || text === undefined) {
+      return written === undefined ? [] : [written];
+    }
+    const run = this.bunTexts.get(path) ?? scriptTextCalls({ ...script, text });
+    this.bunTexts.set(path, run);
+    return [written, run];
   }
 
   /** The shell calls of the scripts of a manifest. */

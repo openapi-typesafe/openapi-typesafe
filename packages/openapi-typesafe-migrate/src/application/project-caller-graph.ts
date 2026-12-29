@@ -242,7 +242,10 @@ function frontEnds(files: ProjectTexts) {
     if (justTexts.has(path)) {
       return justfiles.shellsIn(path);
     }
-    const calls = script === undefined ? fileCallsOf(path) : manifests.textOf(path, script);
+    if (script !== undefined) {
+      return manifests.textsOf(path, script);
+    }
+    const calls = fileCallsOf(path);
     return calls === undefined ? [] : [calls];
   };
   const manifests = new ManifestGraphCalls(commands, shellsOf);

@@ -7,6 +7,7 @@
 
 import { APPENDED_WORD_CASES } from "./appended-word-cases.js";
 import { BUILTIN_WRITE_CASES } from "./builtin-write-cases.js";
+import { BUN_SCRIPT_CASES } from "./bun-script-cases.js";
 import { COMMAND_WRITE_CASES } from "./command-write-cases.js";
 import { FLAG_PLACE_CASES } from "./flag-place-cases.js";
 import { HELD_WORD_CASES } from "./held-word-cases.js";
@@ -523,6 +524,7 @@ export const CALL_GRAPH_CASES: readonly CallGraphCase[] = [
   ...WORD_FORM_CASES,
   ...WORD_RUNNER_CASES,
   ...WORKSPACE_CALL_CASES,
+  ...BUN_SCRIPT_CASES,
   ...SECOND_SHELL_CASES,
   ...MANIFEST_GENERATOR_CASES,
 ];
