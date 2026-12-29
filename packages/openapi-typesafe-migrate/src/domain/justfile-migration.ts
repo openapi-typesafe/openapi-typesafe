@@ -29,15 +29,16 @@ import {
   otherProgramRecipes,
   type RecipeProgram,
 } from "./just-shebang-recipes.js";
+import { type JustPart, type JustSource, singleSource } from "./just-source.js";
 import { justVariableValues } from "./just-variable-values.js";
 import { recipeFindings, recipeScriptReads } from "./justfile-file-system.js";
+import { pushTo } from "./list-append.js";
 import { otherProgramFindings } from "./other-programs.js";
 import type { EmbeddedRead, RunGraphOf } from "./shell-policy/embedded-findings.js";
 import type { EmbeddedScript } from "./source/embedded-script.js";
 import { sourceOffset } from "./source/source-map.js";
 import { spanCover } from "./source/span-cover.js";
 import { applyTextEdits } from "./text-edits.js";
-import { lineLocator } from "./text-lines.js";
 import {
   type ProgramDefinition,
   type VariableProgram,
@@ -181,14 +182,48 @@ function interpolatedLiterals(text: string, skipped: readonly { start: number; e
     .flatMap((found) => found.literals);
 }
 
-/** Migrate a justfile; each finding names its `file:line`. */
-export function migrateJustfile(
-  text: string,
-  file: string,
-  held: readonly HeldValue[] = [],
-  graphOf?: RunGraphOf,
-): CommandMigration {
-  const lineOf = lineLocator(text);
+/** What a module's findings are read with: its held values and the call graph of its recipes. */
+export interface JustContext {
+  /** The held values of a file of the module, by its path. */
+  readonly heldOf?: ((path: string) => readonly HeldValue[] | undefined) | undefined;
+  /** The graph a shell run is read in, by its file, where it starts there, and its text. */
+  readonly graphOf?:
+    | ((path: string, at: number, text: string) => ReturnType<RunGraphOf>)
+    | undefined;
+}
+
+/** The held values of the files of a module, at their places in its text. */
+const heldValuesOf = ({ parts }: JustSource, { heldOf }: JustContext): HeldValue[] =>
+  parts.flatMap(({ path, start }) =>
+    (heldOf?.(path) ?? []).map(({ span, readBy }) => ({
+      span: { start: span.start + start, end: span.end + start },
+      readBy,
+    })),
+  );
+
+/** The graph of a shell run by its place in the text of the module. */
+const runGraphOf = (source: JustSource, { graphOf }: JustContext): RunGraphOf | undefined =>
+  graphOf &&
+  ((offset, run) => {
+    const { path, at } = source.placeOf(offset);
+    return graphOf(path, at, run);
+  });
+
+/** The findings by the file that each is in. */
+function byFile(source: JustSource, findings: readonly Finding[]) {
+  const found = new Map<string, Finding[]>();
+  for (const finding of findings) {
+    pushTo(found, source.partAt(finding.offset).path, finding);
+  }
+  return found;
+}
+
+/** The findings of a just module, by the file that each is in (just-source.ts). */
+export function justFindings(
+  source: JustSource,
+  context: JustContext = {},
+): ReadonlyMap<string, readonly Finding[]> {
+  const { text, locate } = source;
   const assignments = assignmentsOf(text);
   const headers: RecipeHeader[] = recipeHeaders(text);
   const defaults = headers.flatMap((header) => header.defaults);
@@ -201,7 +236,8 @@ export function migrateJustfile(
     assignments,
     headers.flatMap((header) => header.parameters),
   );
-  const values = justVariableValues(text, assignments.map(valueExpression), headers);
+  const unknown = source.ambiguousNames(assignments);
+  const values = justVariableValues(text, assignments.map(valueExpression), headers, unknown);
   const variables = justfileVariables({ values: values.fileValues, programs, exported });
   const recipeVariables = recipeVariablesOf(
     values.assigned,
@@ -209,13 +245,31 @@ export function migrateJustfile(
     { programs, exported },
     values.ownValues,
   );
-  const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
   const known = { assignments, headers, defaults, programs, variables, recipeVariables };
-  const reads = justReads(text, { ...known, graphOf });
+  const reads = justReads(text, { ...known, graphOf: runGraphOf(source, context) });
   const all = [
     ...recipeFindings(text, reads, locate),
     ...otherProgramSteps(text, otherProgramRecipes(text, headers), locate),
   ];
-  const { edits, changes, manualSteps } = textFindings(withHeldValues(all, text, held), text);
-  return { text: applyTextEdits(text, edits), changes, manualSteps };
+  return byFile(source, withHeldValues(all, text, heldValuesOf(source, context)));
+}
+
+/** Migrate one file of a just module, given the findings of the module in it. */
+export function migrateJustPart(
+  source: JustSource,
+  path: string,
+  findings: readonly Finding[],
+): CommandMigration {
+  const { edits, changes, manualSteps } = textFindings(findings, source.text);
+  const { text, start } = source.parts.find((part) => part.path === path) as JustPart;
+  const own = edits.map((edit) => ({
+    ...{ ...edit, start: edit.start - start, end: edit.end - start },
+  }));
+  return { text: applyTextEdits(text, own), changes, manualSteps };
+}
+
+/** Migrate a justfile read alone; each finding names its `file:line`. */
+export function migrateJustfile(text: string, file: string): CommandMigration {
+  const source = singleSource(file, text);
+  return migrateJustPart(source, file, justFindings(source).get(file) ?? []);
 }

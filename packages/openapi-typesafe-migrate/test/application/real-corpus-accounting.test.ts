@@ -44,7 +44,7 @@ describe("migrateProject and the forms of the real corpus that must get a step",
       "check.ps1",
       "& .\\web\\node_modules\\.bin\\openapi-typescript.cmd a.json -o $out\n",
     ],
-    ["a quiet recipe line", ".justfiles/gen.just", "gen:\n    @bunx openapi-typescript a.yaml\n"],
+    ["a quiet recipe line", "recipes/gen.inc", "gen:\n    @bunx openapi-typescript a.yaml\n"],
   ])("migrateProject reports the old name after %s", async (_, path, text) => {
     const steps = await migrated({ [path]: text });
 

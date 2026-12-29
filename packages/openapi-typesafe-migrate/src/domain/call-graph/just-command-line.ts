@@ -11,12 +11,18 @@ const JUST_PROGRAM = "just";
 const JUST_EXECUTABLE_RE = /^\{\{[ \t]*just_executable\([ \t]*\)[ \t]*\}\}$/;
 const SET_OPTION = "--set";
 const SET_OPTION_PREFIX = "--set=";
-/** just's options that take the next word as their value (`-f ci.just`, `-d web`). */
+/** just's options (1.60) that take the next word as their value (`-f ci.just`, `-d web`). */
 const VALUE_OPTIONS: ReadonlySet<string> = new Set([
   ...["-f", "--justfile", "-d", "--working-directory", "--shell", "--shell-arg", "--color"],
-  ...["--dotenv-filename", "--dotenv-path", "-E", "--chooser", "--command-color", "--timestamp"],
+  ...["-F", "--dotenv-filename", "-E", "--dotenv-path", "--dotenv-command", "--chooser"],
+  ...["--command-color", "--cygpath", "--ceiling", "--dump-format", "--evaluate-format"],
+  ...["--global-fallback-justfile", "--group", "--indentation", "--jobs", "--justfile-name"],
   ...["--list-heading", "--list-prefix", "--tempdir", "--alias-style", "--timestamp-format"],
 ]);
+/** The options that name the justfile, and the folder it is looked for in. */
+const FILE_OPTIONS: readonly string[] = ["-f", "--justfile"];
+const DIRECTORY_OPTIONS: readonly string[] = ["-d", "--working-directory"];
+const VALUE_SEPARATOR = "=";
 /** A command-line override of just: `name=value`, before the first recipe. */
 const OVERRIDE_RE = /^([A-Za-z_][A-Za-z0-9_-]*)=/;
 const OPTION_PREFIX = "-";
@@ -33,6 +39,9 @@ export interface JustSetting {
 export interface JustCommandLine {
   readonly programAt: number;
   readonly settings: readonly JustSetting[];
+  /** The values of `-f` and `-d`, as written. */
+  readonly file: string | undefined;
+  readonly directory: string | undefined;
   /** The first word after the options and settings: the first recipe, if there is one. */
   readonly recipeAt: number;
 }
@@ -60,6 +69,20 @@ function readWord(words: readonly string[], at: number) {
     : { setting: { name: match[1] as string, at, valueStart: match[0].length }, next: at + 1 };
 }
 
+/** The value of an option among the words before the first recipe: `-f x`, `--justfile=x`. */
+function optionValue(words: readonly string[], names: readonly string[]): string | undefined {
+  for (const [index, word] of words.entries()) {
+    if (names.includes(word)) {
+      return words[index + 1];
+    }
+    const [option = "", ...value] = word.split(VALUE_SEPARATOR);
+    if (value.length > 0 && names.includes(option)) {
+      return value.join(VALUE_SEPARATOR);
+    }
+  }
+  return undefined;
+}
+
 /** The `just` command line of a command's words, or undefined where they run no just. */
 export function readJustCommandLine(words: readonly string[]): JustCommandLine | undefined {
   const programAt = words.findIndex(isJust);
@@ -78,7 +101,12 @@ export function readJustCommandLine(words: readonly string[]): JustCommandLine |
     }
     at = read.next;
   }
-  return { programAt, settings, recipeAt: Math.min(at, words.length) };
+  const options = words.slice(programAt + 1, at);
+  return {
+    ...{ programAt, settings, recipeAt: Math.min(at, words.length) },
+    file: optionValue(options, FILE_OPTIONS),
+    directory: optionValue(options, DIRECTORY_OPTIONS),
+  };
 }
 
 /** The value a setting's piece gives: the text of its word after the name. */

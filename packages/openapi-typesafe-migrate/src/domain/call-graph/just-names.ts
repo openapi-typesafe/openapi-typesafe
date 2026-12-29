@@ -9,7 +9,13 @@ import {
 } from "../just-value-words.js";
 import { splitFields } from "../shell-policy/caller-arguments.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import { type ForwardPiece, isNamedSlot, type NamedSlot, type Slot } from "./caller-slots.js";
+import {
+  type ForwardPiece,
+  isNamedSlot,
+  type NamedSlot,
+  type OwnWord,
+  type Slot,
+} from "./caller-slots.js";
 import type { BodyKey } from "./graph-calls.js";
 import { expressionNames, type JustFile, type JustRecipe } from "./just-file.js";
 import type { OuterNames } from "./word-reading.js";
@@ -137,16 +143,59 @@ export class JustNames {
   }
 
   /** The words an expansion gives where no call sets the names it reads (`ForwardPiece.own`). */
-  readonly ownWords = (forward: ForwardPiece, word: ShellWord): readonly string[] => {
+  readonly ownWords = (forward: ForwardPiece, word: ShellWord): readonly OwnWord[] => {
     const { slot, isOpen, isSplit } = forward;
-    const words =
-      isOpen === true
-        ? filledWords(word.value, (inner) => this.expressionWords(inner))
-        : isNamedSlot(slot)
-          ? this.slotWords(slot)
-          : [];
-    return isSplit ? splitFields(words) : words;
+    const isMixed = isOpen === true;
+    if (!isMixed && !isNamedSlot(slot)) {
+      return [];
+    }
+    const words = isMixed
+      ? filledWords(word.value, (inner) => this.expressionWords(inner))
+      : this.slotWords(slot as NamedSlot);
+    const inner = interpolationsOf(word.value).map(({ start, end }) =>
+      word.value.slice(start + 2, end - 2),
+    );
+    const [only = "", ...others] = inner;
+    const fields = isSplit ? splitFields(words) : words;
+    const name = isMixed ? "" : (slot as NamedSlot).name;
+    return this.placedWords(others.length > 0 ? "" : only || name, fields);
   };
+
+  /** The words of an expression, placed where the one name it reads is defined. */
+  placedWords(written: string, words: readonly string[]): OwnWord[] {
+    const names = new Set(
+      expressionNames(written, wholeExpression(written)).filter((name) => this.slotOf(name)),
+    );
+    const [name] = names;
+    const location = names.size === 1 && name !== undefined ? this.definedAt(name) : undefined;
+    return words.map((value) => ({ value, location }));
+  }
+
+  /**
+   * Where the text that a name gives is written: its value or default, through a value that is
+   * only another name (`g := f`); undefined where the module does not give it one text.
+   */
+  definedAt(name: string): string | undefined {
+    const { file, recipe } = this;
+    const read = new Set([name]);
+    let at: number | undefined;
+    // A set grows while it is read, so this follows a chain of names, each once.
+    for (const one of read) {
+      const own = recipe?.header.defaults.find((found) => found.name === one);
+      const isParameter = recipe?.parameters.has(one) === true;
+      const value = isParameter ? own : file.valueOf(one);
+      if (value === undefined) {
+        break;
+      }
+      at = value.start;
+      const [next, ...more] = expressionNames(file.text, value);
+      if (next === undefined || more.length > 0 || value.literals.length > 0) {
+        break;
+      }
+      read.add(next);
+    }
+    return at === undefined ? undefined : file.locate(at);
+  }
 
   private slotWords({ name }: NamedSlot): string[] {
     const words = this.wordsOf(name);

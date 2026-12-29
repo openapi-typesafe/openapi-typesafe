@@ -4,7 +4,6 @@ import { migrateDockerfile } from "../domain/dockerfile-migration.js";
 import { migrateImportMap } from "../domain/import-map-migration.js";
 import { importMapSteps } from "../domain/import-map-reference.js";
 import { jestJsonSteps } from "../domain/jest-config.js";
-import { migrateJustfile } from "../domain/justfile-migration.js";
 import { migratePackageManifest, unreadManifest } from "../domain/manifest-migration.js";
 import { unchanged } from "../domain/migration-findings.js";
 import { oldPackagePatchSteps, patchedOldPackage } from "../domain/patch-files.js";
@@ -38,11 +37,13 @@ import {
   yamlConfig,
 } from "./config-steps.js";
 import { dotenvData, sourcedDotenv } from "./dotenv-kinds.js";
+import { migrateProjectJustfile } from "./justfile-modules.js";
 import { type NamedImportMaps, NO_NAMED_IMPORT_MAPS } from "./named-import-maps.js";
 import {
   baseName,
   DENO_CONFIG_FILES,
   extensionOf,
+  holdsRecipes,
   IMPORT_MAP_FILE,
   isCiConfigFile,
   isDependabotConfig,
@@ -51,7 +52,6 @@ import {
   isShellScriptPath,
   JEST_JSON_CONFIG_FILE,
   JSON5_MANIFEST_FILE,
-  JUSTFILE_NAMES,
   LOCK_FILES,
   MANIFEST_FILE,
   PROJECT_CONFIG_NAME,
@@ -106,12 +106,6 @@ const manifestTarget = ({ version, catalogs, aliases }: MigrationContext, path: 
 /** A Makefile, read with the Makefiles that include it and the files it includes. */
 const makefile: FileKind["migrate"] = whenNamed((text, path, context) =>
   context.makefiles.migrate(text, path),
-);
-
-const justfile: FileKind["migrate"] = whenNamed((text, path, context) =>
-  migrateJustfile(text, path, context.heldValues.get(path), (at, run) =>
-    context.sourcedScripts.recipeGraphOf?.(path, at, run),
-  ),
 );
 
 /** A Dockerfile, by its name or as a Compose `build` names it, kept for a run's old flags. */
@@ -211,8 +205,8 @@ const FILE_KINDS: readonly FileKind[] = [
     migrate: makefile,
   },
   {
-    matches: (path) => JUSTFILE_NAMES.has(baseName(path)),
-    migrate: justfile,
+    matches: holdsRecipes,
+    migrate: migrateProjectJustfile,
   },
   {
     matches: isShellScriptPath,
@@ -276,7 +270,7 @@ export function shellTextKindOf(path: string, named: NamedKinds): ShellTextKind 
   const kinds = new Map<FileKind["migrate"], ShellTextKind>([
     [shellScript, "script"],
     [makefile, "makefile"],
-    [justfile, "justfile"],
+    [migrateProjectJustfile, "justfile"],
     [dockerfile, "dockerfile"],
   ]);
   const migrate = kindMigration(path, named);

@@ -43,7 +43,7 @@ const HELD = "held";
 const ALIAS = "alias";
 const MANIFEST = "manifest";
 const PATTERN = "pattern";
-const RECIPE_KINDS: ReadonlySet<string> = new Set(["recipe", "any-recipe"]);
+const RECIPE_KINDS: ReadonlySet<string> = new Set(["recipe", "any-recipe", "named-recipe"]);
 /** The bodies that a caller outside the project may run; a name is only a hub of calls. */
 const ENTRY_KINDS: ReadonlySet<string> = new Set([SCRIPT, FUNCTION, HELD, ALIAS]);
 

@@ -48,6 +48,12 @@ export function movedSlot(slot: Slot, { drops, words }: ParameterShift): Slot {
   return drops.length === 0 ? moved : { ...moved, drops };
 }
 
+/** A word that a name gives where no call sets it, and where the file writes it. */
+export interface OwnWord {
+  readonly value: string;
+  readonly location?: string | undefined;
+}
+
 /** A word a call writes, or a forward of its own caller's words. */
 export type ArgPiece =
   | {
@@ -62,6 +68,8 @@ export type ArgPiece =
        * flag-places.ts): the shell gives the generator no flag the tool does not see there.
        */
       readonly isFlagRuledOut?: boolean;
+      /** Where the word is written, where that is not at the call (a variable's value). */
+      readonly location?: string | undefined;
     }
   | {
       readonly kind: "forward";
@@ -78,7 +86,7 @@ export type ArgPiece =
       /** The slots an open forward may read: all words where not given. */
       readonly among?: readonly Slot[] | undefined;
       /** The words it gives where no caller sets what it reads (a just variable's own value). */
-      readonly own?: readonly string[] | undefined;
+      readonly own?: readonly OwnWord[] | undefined;
     };
 
 /** A forward of the caller's words. */

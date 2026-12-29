@@ -1,4 +1,5 @@
 import type { StepFiles } from "../domain/ci-step-files.js";
+import type { JustSource } from "../domain/just-source.js";
 import type { ProgramFolders } from "../domain/shell-policy/search-path.js";
 import type { ScriptCallerGraph } from "../domain/shell-policy/shell-effects.js";
 import { runFolders } from "../domain/shell-policy/source-paths.js";
@@ -75,6 +76,8 @@ export interface ProjectSourcedScripts {
     name: string,
     text: string,
   ) => ScriptCallerGraph | undefined;
+  /** The module text a justfile is read in (just-source.ts). */
+  readonly justSourceOf?: (path: string) => JustSource | undefined;
   /** The call graph a shell run of a justfile's recipe is read in. */
   readonly recipeGraphOf?: (
     path: string,
@@ -228,7 +231,7 @@ export async function planSourcedScripts(
     userPrograms: { ...programs, startPathIn },
     readScript: (path) => (isShellScriptPath(path) ? readOf(path, context) : undefined),
     scriptGraphOf: callerGraphs.ofScript,
-    recipeGraphOf: callerGraphs.ofRecipe,
+    ...{ justSourceOf: callerGraphs.justSourceOf, recipeGraphOf: callerGraphs.ofRecipe },
     passesMakeNames,
   };
 }

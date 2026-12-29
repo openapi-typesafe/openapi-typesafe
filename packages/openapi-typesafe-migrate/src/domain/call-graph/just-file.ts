@@ -9,27 +9,31 @@ import type { JustValue } from "../just-concatenations.js";
 import { dependenciesOf, type JustDependency } from "../just-dependencies.js";
 import { assignedValues, type JustText } from "../just-expression-values.js";
 import { type RecipeHeader, recipeHeaders } from "../just-recipe-parameters.js";
+import type { JustSource } from "../just-source.js";
 import {
   type ExpressionWords,
   expressionStart,
   expressionWords,
   isFlaglessText,
   type NameFacts,
+  passedWords,
 } from "../just-value-words.js";
 import { appendAll, pushTo } from "../list-append.js";
-import { lineLocator } from "../text-lines.js";
 import { type Slot, slotKey } from "./caller-slots.js";
 import type { BodyKey, NamedParameter } from "./graph-calls.js";
 import { recipeBody } from "./shell-bodies.js";
 
 /**
- * A justfile as the call graph reads it (just-calls.ts): its recipes with their parameters by
- * position and by name, and its variables with what the file itself gives them.
+ * A just module as the call graph reads it (just-calls.ts): the recipes of its files with their
+ * parameters by position and by name, and its variables with what the files give them. A recipe is
+ * keyed by its own file, whatever module reads it.
  */
 
 /** A recipe: what a call fills, and the recipes it runs. */
 export interface JustRecipe {
   readonly name: string;
+  /** The file that defines it. */
+  readonly path: string;
   readonly body: BodyKey;
   readonly header: RecipeHeader;
   /** The most words of a command line that just gives it; the next names another recipe. */
@@ -47,6 +51,10 @@ const POSITIONAL_SETTING_RE =
 const POSITIONAL_ATTRIBUTE_RE = /[[,][ \t]*positional-arguments[ \t]*[\],]/;
 const DEFAULT_ATTRIBUTE_RE = /[[,][ \t]*default[ \t]*[\],]/;
 const NAME_RE = /[A-Za-z_][A-Za-z0-9_-]*/g;
+
+const NAME_SEPARATOR = "\u0000";
+/** The key of a name that a file defines. */
+const definedIn = (path: string, name: string): string => `${path}${NAME_SEPARATOR}${name}`;
 
 /** The names an expression reads: its words outside its strings. */
 export function expressionNames(text: string, { start, end, literals }: JustValue): string[] {
@@ -84,14 +92,15 @@ function namedParameters(
   return named;
 }
 
-/** The recipes and variables of one justfile (above). */
+/** The recipes and variables of one just module (above). */
 export class JustFile {
+  readonly source: JustSource;
+  /** The path of the module (just-source.ts). */
   readonly path: string;
   readonly text: string;
   readonly recipes: readonly JustRecipe[];
   readonly assignments: ReturnType<typeof assignmentsOf>;
   readonly headers: readonly RecipeHeader[];
-  private lineOf: ((offset: number) => number) | undefined;
   private readonly isAllExported: boolean;
   /** Whether the shells of every recipe get its arguments as `$1` and `"$@"`. */
   private readonly isAllPositional: boolean;
@@ -101,9 +110,15 @@ export class JustFile {
   private readonly ruledOut = new Map<string, boolean>();
   /** The variables whose values read each variable. */
   private readonly readers = new Map<string, string[]>();
+  /** The recipes and the targets of the aliases that each file defines, by file and name. */
   private readonly named = new Map<string, JustRecipe[]>();
+  private readonly aliases = new Map<string, string[]>();
+  /** Every definition of the names that the roots of the module set in different ways. */
+  private readonly ambiguous = new Map<string, JustValue[]>();
 
-  constructor(path: string, text: string) {
+  constructor(source: JustSource) {
+    const { path, text } = source;
+    this.source = source;
     this.path = path;
     this.text = text;
     this.assignments = assignmentsOf(text);
@@ -111,9 +126,14 @@ export class JustFile {
     this.isAllExported = isAllExported(text);
     this.isAllPositional = POSITIONAL_SETTING_RE.test(text);
     this.exported = exportedNames(text, this.assignments, []);
-    this.values = new Map(this.assignments.map((one) => [one.name, valueExpression(one)]));
+    const unknown = source.ambiguousNames(this.assignments);
+    for (const one of this.assignments.filter(({ name }) => unknown.has(name))) {
+      pushTo(this.ambiguous, one.name, valueExpression(one));
+    }
+    const sure = this.assignments.filter(({ name }) => !unknown.has(name));
+    this.values = new Map(sure.map((one) => [one.name, valueExpression(one)]));
     this.textOf = assignedValues(text, this.values);
-    for (const [name, value] of this.values) {
+    for (const { name, ...value } of this.assignments.map(valueExpression)) {
       for (const read of new Set(expressionNames(text, value))) {
         pushTo(this.readers, read, name);
       }
@@ -126,12 +146,14 @@ export class JustFile {
     const { text } = this;
     const isVariadic = header.parameters.some((one) => one.isVariadic);
     const attributes = attributeLines(text, header);
+    const place = this.source.placeOf(header.start);
     return {
       name: header.name,
-      body: recipeBody(this.path, header.start),
+      body: recipeBody(place.path, place.at),
+      path: place.path,
       header,
       maxArguments: isVariadic ? Number.POSITIVE_INFINITY : header.parameters.length,
-      parameters: namedParameters(text, header, (name) => this.values.has(name)),
+      parameters: namedParameters(text, header, (name) => this.isVariable(name)),
       isPositional:
         this.isAllPositional || attributes.some((line) => POSITIONAL_ATTRIBUTE_RE.test(line)),
       dependencies: dependenciesOf(text, header),
@@ -140,45 +162,69 @@ export class JustFile {
 
   private indexNames(): void {
     for (const recipe of this.recipes) {
-      pushTo(this.named, recipe.name, recipe);
+      pushTo(this.named, definedIn(recipe.path, recipe.name), recipe);
     }
-    for (const [, alias = "", target = ""] of this.text.matchAll(ALIAS_RE)) {
-      for (const recipe of this.named.get(target) ?? []) {
-        pushTo(this.named, alias, recipe);
-      }
+    for (const match of this.text.matchAll(ALIAS_RE)) {
+      const [, alias = "", target = ""] = match;
+      const { path } = this.source.partAt(match.index);
+      this.aliasNames.push({ path, name: alias });
+      pushTo(this.aliases, definedIn(path, alias), target);
     }
   }
 
-  /** The names and aliases of the recipes. */
-  get recipeNames(): Iterable<string> {
-    return this.named.keys();
+  /** The aliases of the module, each with its file. */
+  readonly aliasNames: { readonly path: string; readonly name: string }[] = [];
+
+  /** The recipes that the files of `scope` define by a name. */
+  recipesIn(scope: ReadonlySet<string>, name: string): readonly JustRecipe[] {
+    return [...scope].flatMap((path) => this.named.get(definedIn(path, name)) ?? []);
   }
 
-  /** The recipes that a name or an alias runs. */
-  recipesNamed(name: string): readonly JustRecipe[] {
-    return this.named.get(name) ?? [];
+  /** What the aliases of a name in the files of `scope` run. */
+  aliasTargets(scope: ReadonlySet<string>, name: string): readonly string[] {
+    return [...scope].flatMap((path) => this.aliases.get(definedIn(path, name)) ?? []);
   }
 
-  /** The recipes that `just` with no recipe may run: the first, or one marked `[default]`. */
-  get defaultRecipes(): readonly JustRecipe[] {
-    const isMarked = (recipe: JustRecipe) =>
-      attributeLines(this.text, recipe.header).some((line) => DEFAULT_ATTRIBUTE_RE.test(line));
-    return this.recipes.filter((recipe, index) => index === 0 || isMarked(recipe));
+  /**
+   * The recipes that `just` with no recipe may run: the first of a root, as just takes none from
+   * an import, or one marked `[default]`.
+   */
+  defaultRecipes(scope: ReadonlySet<string>): readonly JustRecipe[] {
+    return this.defaults.filter(({ path }) => scope.has(path));
   }
 
-  /** The names of the file's variables. */
+  private get defaults(): readonly JustRecipe[] {
+    this.knownDefaults ??= this.readDefaults();
+    return this.knownDefaults;
+  }
+
+  private knownDefaults: readonly JustRecipe[] | undefined;
+
+  private readDefaults(): JustRecipe[] {
+    const seen = new Set(this.source.parts.flatMap(({ path, isRoot }) => (isRoot ? [] : [path])));
+    return this.recipes.filter(({ path, header }) => {
+      const isFirst = !seen.has(path);
+      seen.add(path);
+      const attributes = attributeLines(this.text, header);
+      return isFirst || attributes.some((line) => DEFAULT_ATTRIBUTE_RE.test(line));
+    });
+  }
+
+  /** The names of the module's variables. */
   get variables(): Iterable<string> {
-    return this.values.keys();
+    return [...this.values.keys(), ...this.ambiguous.keys()];
   }
 
   /** `path:line` of an offset. */
-  readonly locate = (offset: number): string => {
-    this.lineOf ??= lineLocator(this.text);
-    return `${this.path}:${this.lineOf(offset)}`;
-  };
+  readonly locate = (offset: number): string => this.source.locate(offset);
 
   isVariable(name: string): boolean {
-    return this.values.has(name);
+    return this.values.has(name) || this.ambiguous.has(name);
+  }
+
+  /** The one value the module sets a variable to, or undefined where there is none or several. */
+  valueOf(name: string): JustValue | undefined {
+    return this.values.get(name);
   }
 
   /** Whether the shells of a recipe get a name as an environment variable. */
@@ -189,7 +235,7 @@ export class JustFile {
 
   /** A variable that a call sets, and every variable whose value reads it. */
   settingsOf(name: string): ReadonlySet<string> {
-    const found = new Set(this.values.has(name) ? [name] : []);
+    const found = new Set(this.isVariable(name) ? [name] : []);
     // A set grows while it is read, so this follows readers of readers, each once.
     for (const one of found) {
       for (const reader of this.readers.get(one) ?? []) {
@@ -207,6 +253,15 @@ export class JustFile {
 
   /** What the file gives a variable that no call sets. */
   wordsOf(name: string): ExpressionWords | undefined {
+    const several = this.ambiguous.get(name);
+    if (several !== undefined) {
+      const words = several.map((one) => expressionWords(this.text, one, this.facts));
+      return {
+        text: undefined,
+        strings: words.flatMap(passedWords),
+        isFlagRuledOut: true,
+      };
+    }
     const value = this.values.get(name);
     return value === undefined ? undefined : expressionWords(this.text, value, this.facts);
   }

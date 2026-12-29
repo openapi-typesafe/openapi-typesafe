@@ -1,6 +1,6 @@
 import type { OpenEdge } from "../closed-set.js";
 import { appendAll } from "../list-append.js";
-import { callFilling, filledSite } from "./call-filling.js";
+import { callFilling, filledSites } from "./call-filling.js";
 import { ALL_WORDS, type AskedSlot, isNamedSlot, slotKey } from "./caller-slots.js";
 import {
   type CallerReach,
@@ -142,7 +142,7 @@ export class CallerPass {
     // An open part of a call reaches every slot; where the call fills one, its site names it.
     const opens: LocatedEdge[] =
       edge === undefined || isFilled ? [] : [{ location: call.location, edge }];
-    const sites = isFilled ? [filledSite({ ...call, edge }, filling, asked)] : [];
+    const sites = isFilled ? filledSites({ ...call, edge }, filling, asked) : [];
     const isProven = filling.isExact && call.isSure;
     const local = sites.reduce(
       (joined, site) => joinSummaries(joined, siteSummary(site, isProven)),

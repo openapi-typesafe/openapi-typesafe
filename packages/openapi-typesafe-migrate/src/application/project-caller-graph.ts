@@ -9,6 +9,7 @@ import {
   textLineCalls,
   withAssignedFlags,
 } from "../domain/call-graph/text-line-calls.js";
+import type { JustSource } from "../domain/just-source.js";
 import { namesOriginalPackage } from "../domain/package-names.js";
 import { findInvocations } from "../domain/shell-invocations/invocation-finder.js";
 import { readsPositional } from "../domain/shell-lexer/parameter-forms.js";
@@ -197,6 +198,8 @@ export interface ProjectCallerGraphs {
     name: string,
     text: string,
   ) => ScriptCallerGraph | undefined;
+  /** The module text a justfile is read in, with the files its imports join. */
+  readonly justSourceOf: (path: string) => JustSource | undefined;
   /** For a shell run of a justfile's recipe, given where it starts and its text. */
   readonly ofRecipe: (path: string, at: number, text: string) => ScriptCallerGraph | undefined;
 }
@@ -205,6 +208,7 @@ const NO_GRAPHS: ProjectCallerGraphs = {
   ofFile: () => undefined,
   ofScript: () => undefined,
   ofRecipe: () => undefined,
+  justSourceOf: () => undefined,
 };
 
 /** Whether a manifest or a justfile, as read, names the generator, which its scripts may run. */
@@ -282,6 +286,7 @@ export async function projectCallerGraphs(
       withCalls(
         namesOriginalPackage(text) ? manifests.scriptCalls(manifest, name, text) : undefined,
       ),
+    justSourceOf: (path) => justfiles.sourceOf(path),
     ofRecipe: (path, at, text) => withCalls(justfiles.runCalls(path, at, text)),
   };
 }

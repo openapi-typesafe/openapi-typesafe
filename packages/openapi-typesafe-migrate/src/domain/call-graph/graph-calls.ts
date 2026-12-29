@@ -22,6 +22,8 @@ export interface NamedParameter {
 export interface NamedPieces {
   /** The variables of the callee's file that the call sets (`just flags=-it gen`). */
   readonly variables?: ReadonlyMap<string, readonly ArgPiece[]> | undefined;
+  /** What the call sets, where the tool does not know which variable of the callee it is. */
+  readonly anyVariable?: readonly ArgPiece[] | undefined;
   /** The parameters that the positions of the call fill, by name. */
   readonly parameters?: ReadonlyMap<string, NamedParameter> | undefined;
   /** Whether the callee reads the call's words by position too (`$1`, `"$@"`). */

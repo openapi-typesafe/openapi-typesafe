@@ -199,16 +199,16 @@ const VALUE_CASES: readonly CallGraphCase[] = [
   ),
   justCase("a variable's own value reaches a script", 'f := "-it"\ngen:\n    bash gen.sh {{f}}\n', {
     kept: SCRIPT,
-    callers: ["justfile:3"],
+    callers: ["justfile:1"],
   }),
   justCase("a default reaches a script", 'gen f="-it":\n    bash gen.sh {{f}}\n', {
     kept: SCRIPT,
-    callers: ["justfile:2"],
+    callers: ["justfile:1"],
   }),
   justCase(
     "a value just computes reaches a script",
     'f := env("F")\ngen:\n    bash gen.sh {{f}}\n',
-    { kept: [], callers: ["justfile:3"] },
+    { kept: [], callers: ["justfile:1"] },
   ),
   justCase(
     "a path just computes is no flag",

@@ -10,6 +10,7 @@ import {
   type ForwardPiece,
   isNamedSlot,
   movedSlot,
+  type OwnWord,
   type Slot,
 } from "./caller-slots.js";
 import {
@@ -80,7 +81,7 @@ export interface PieceReading {
    */
   readonly unseen?: (command: Invocation, index: number) => boolean;
   /** The words a forward gives where no caller sets what it reads (just-calls.ts). */
-  readonly own?: ((forward: ForwardPiece, word: ShellWord) => readonly string[]) | undefined;
+  readonly own?: ((forward: ForwardPiece, word: ShellWord) => readonly OwnWord[]) | undefined;
 }
 
 /** A word that may hold any of the body's words: all of them, at no known position. */

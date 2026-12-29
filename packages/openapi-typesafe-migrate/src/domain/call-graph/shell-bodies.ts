@@ -44,6 +44,10 @@ export const recipeBody = (justfile: string, start: number): BodyKey =>
 export const anyRecipeBody = (justfile: string): BodyKey =>
   `any-recipe${SEPARATOR}${justfile}` as BodyKey;
 
+/** The hub of the just calls that name a recipe in a justfile the tool does not know. */
+export const namedRecipeBody = (name: string): BodyKey =>
+  `named-recipe${SEPARATOR}${name}` as BodyKey;
+
 /** What separates a manifest's path from a script's name in the path of the script's text. */
 const SCRIPT_TEXT_SEPARATOR = "\u0001";
 

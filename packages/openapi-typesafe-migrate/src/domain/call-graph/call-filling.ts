@@ -1,3 +1,4 @@
+import { pushTo } from "../list-append.js";
 import {
   ALL_WORDS,
   type ArgPiece,
@@ -18,6 +19,8 @@ import { fillingOf, type SlotFilling } from "./slot-filling.js";
  */
 
 const NOTHING: SlotFilling = { written: [], forwards: [], isExact: true };
+
+type WrittenPiece = SlotFilling["written"][number];
 
 /** The fillings of both: a slot that two may fill is not exact. */
 const joined = (left: SlotFilling, right: SlotFilling): SlotFilling => ({
@@ -54,6 +57,9 @@ function variableFilling({ names }: GraphCall, slot: NamedSlot): SlotFilling {
   if (set !== undefined) {
     return fillingOf(set, ALL_WORDS);
   }
+  if (names?.anyVariable !== undefined) {
+    return { ...fillingOf(names.anyVariable, ALL_WORDS), isExact: false };
+  }
   return names?.passes === undefined ? NOTHING : passedOn(slot);
 }
 
@@ -78,8 +84,32 @@ export function callFilling(call: GraphCall, slot: Slot): SlotFilling {
  * The site of a call whose written words fill a slot: a word whose literal parts rule out a flag
  * (`"$d/a.json"`) gives none the tool does not see (flag-places.ts).
  */
-export function filledSite(call: GraphCall, filling: SlotFilling, asked: AskedSlot): ReachedSite {
-  const values = filling.written.flatMap((piece) => (piece.isFlagRuledOut ? [] : [piece.value]));
-  const words = filling.written.flatMap((piece) => (piece.word === undefined ? [] : [piece.word]));
+function filledSite(call: GraphCall, written: SlotFilling["written"], asked: AskedSlot) {
+  const values = written.flatMap((piece) => (piece.isFlagRuledOut ? [] : [piece.value]));
+  const words = written.flatMap((piece) => (piece.word === undefined ? [] : [piece.word]));
   return callSite(call, values, { words, isFlagPlace: asked.isFlagPlace });
+}
+
+/**
+ * The sites of a call whose words fill a slot: the call, for the words it writes itself, and each
+ * place that defines a value it passes (`f := '-it'` of `{{f}}`), where the user changes it.
+ */
+export function filledSites(
+  call: GraphCall,
+  { written }: SlotFilling,
+  asked: AskedSlot,
+): ReachedSite[] {
+  const places = new Map<string, WrittenPiece[]>();
+  for (const piece of written) {
+    pushTo(places, piece.location ?? call.location, piece);
+  }
+  const defined = { ...call, passed: undefined, isEditable: false };
+  if (call.passed !== undefined && !places.has(call.location)) {
+    places.set(call.location, []);
+  }
+  return [...places].map(([location, pieces]) =>
+    location === call.location
+      ? filledSite(call, pieces, asked)
+      : filledSite({ ...defined, location }, pieces, asked),
+  );
 }

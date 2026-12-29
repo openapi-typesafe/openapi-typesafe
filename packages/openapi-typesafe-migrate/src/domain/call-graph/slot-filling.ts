@@ -85,7 +85,7 @@ const asValue = (piece: ArgPiece): ArgPiece =>
 
 /** The words a forward gives where no caller sets what it reads, as written pieces. */
 const ownPieces = ({ own = [], isOneField }: ForwardPiece) =>
-  own.map((value) => ({ kind: "written", value, isOneField }) as const);
+  own.map((word) => ({ kind: "written", ...word, isOneField }) as const);
 
 /** The pieces that the shifts before a slot leave, or undefined where the call does not tell. */
 function leftPieces(pieces: readonly ArgPiece[], drops: readonly number[]) {

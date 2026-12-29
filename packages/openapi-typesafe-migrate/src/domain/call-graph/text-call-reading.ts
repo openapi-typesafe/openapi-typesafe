@@ -2,7 +2,7 @@ import type { Locate } from "../argument-findings.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import type { SourcedFunctionNames } from "../shell-policy/builtin-replacements.js";
 import type { ShellWord } from "../shell-word-parts.js";
-import type { ArgPiece, ForwardPiece } from "./caller-slots.js";
+import type { ArgPiece, ForwardPiece, OwnWord } from "./caller-slots.js";
 import type { BodyKey } from "./graph-calls.js";
 import type { OuterNames } from "./word-reading.js";
 
@@ -20,7 +20,7 @@ export interface TextCallReading {
   /** The names that the tool around the shell fills in the text (just-calls.ts). */
   readonly outer?: OuterNames | undefined;
   /** The words that an expansion of such a name gives where no caller sets it. */
-  readonly ownWords?: ((forward: ForwardPiece, word: ShellWord) => readonly string[]) | undefined;
+  readonly ownWords?: ((forward: ForwardPiece, word: ShellWord) => readonly OwnWord[]) | undefined;
   /** What the runner of the text makes of a call's pieces (manifest-calls.ts). */
   readonly runnerPieces?: ((invocation: Invocation, pieces: ArgPiece[]) => ArgPiece[]) | undefined;
   /** Whether the runner of the text appends its words to a command (manifest-calls.ts). */
