@@ -159,6 +159,34 @@ const bodiesThroughNames = (size: number) =>
     "main.sh": "bash gen.sh -it\n",
   });
 
+/** One function whose second shell's text holds `size` words of the shell outside. */
+const outsideWords = (size: number) =>
+  stepsOf({
+    "gen.sh": `f() { bash -c "${numbered(size, () => "npx openapi-typescript a.yaml $1; ")}"; }\nf -it\n`,
+  });
+
+/** A chain of functions that each put their word into a second shell that runs the one before. */
+const secondShellChain = (size: number) =>
+  stepsOf({
+    "gen.sh": [
+      'f0() { bash -c "npx openapi-typescript a.yaml $1"; }\n',
+      numbered(size, (index) => `f${index + 1}() { eval "f${index} $1"; }\n`),
+      `f${size} -it\n`,
+    ].join(""),
+  });
+
+/** Many calls of many scripts through variables that name the package manager. */
+const callsThroughManagerNames = (size: number) =>
+  stepsOf({
+    "package.json": JSON.stringify({
+      devDependencies: { "openapi-typescript": "^7" },
+      scripts: Object.fromEntries(
+        Array.from({ length: size }, (_, index) => [`s${index}`, "openapi-typescript a.yaml"]),
+      ),
+    }),
+    "ci.sh": numbered(size, (index) => `P${index}=pnpm\n$P${index} s${index} -it\n`),
+  });
+
 export const CALL_GRAPH_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "many calls through names beside many functions": { base: 250, run: callsThroughNames },
   "many function bodies that call through names": { base: 250, run: bodiesThroughNames },
@@ -174,4 +202,7 @@ export const CALL_GRAPH_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a chain of functions in the generator's own file": { base: 125, run: sameFileFunctionChain },
   "a cycle of functions that pass their words on": { base: 125, run: functionCycle },
   "a cycle of functions that drop a word each turn": { base: 125, run: offsetCycle },
+  "a second shell with many words of the shell outside": { base: 100, run: outsideWords },
+  "a chain of functions through second shells": { base: 100, run: secondShellChain },
+  "many calls through names of the package manager": { base: 100, run: callsThroughManagerNames },
 };
