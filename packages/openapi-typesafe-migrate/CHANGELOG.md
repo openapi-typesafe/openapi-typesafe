@@ -1,5 +1,48 @@
 # openapi-typesafe-migrate
 
+## 1.0.0-rc.18
+
+### Patch Changes
+
+- [#216](https://github.com/openapi-typesafe/openapi-typesafe/pull/216) [`91d49ce`](https://github.com/openapi-typesafe/openapi-typesafe/commit/91d49ceea34b233e534f60bd4538cb1b54fcc5b1) Thanks [@fedorello](https://github.com/fedorello)! - More writes of bash 5 now keep the generator's name with a step where they may change a copy
+  of the arguments or a literal value before the generator reads it: a write through a name
+  reference (`local -n r=$1; r=-it`), a quoted append (`declare "v+=-it"`), a `mapfile -C`
+  callback, a case or integer attribute (`declare -l v`), the REPLY of `select`, and a
+  `${ …; }` substitution. Every builtin of bash 5 is now read on purpose. A script with
+  thousands of functions called through variables no longer runs out of memory.
+
+- [#216](https://github.com/openapi-typesafe/openapi-typesafe/pull/216) [`91d49ce`](https://github.com/openapi-typesafe/openapi-typesafe/commit/91d49ceea34b233e534f60bd4538cb1b54fcc5b1) Thanks [@fedorello](https://github.com/fedorello)! - A copy of the arguments, or a literal value, that reaches the generator is no longer trusted
+  when a command the tool did not read as a write changes it between the set and the use:
+  `read 'a[0]'`, `: "${a[1]:=x}"`, `declare 'v=x'`, `export "v=x"`, a `trap` action on a signal,
+  an alias, a function run through a variable, or a builtin a function replaces. Such a
+  generator keeps its name with a step. A `shift` or `set` that a function, an alias, `eval` or
+  `enable -n` replaces no longer counts as the builtin. Projects with many call lines, such as
+  8,000 files of 20 lines or one file of 150,000 lines, no longer stop with a stack overflow.
+
+- [#216](https://github.com/openapi-typesafe/openapi-typesafe/pull/216) [`91d49ce`](https://github.com/openapi-typesafe/openapi-typesafe/commit/91d49ceea34b233e534f60bd4538cb1b54fcc5b1) Thanks [@fedorello](https://github.com/fedorello)! - Fewer needless steps about callers' words. A word the tool cannot see now gets a step only where
+  it could be an old flag of the generator: not as the spec or the value of `-o`, not when its
+  literal start can begin no old flag (`"specs/$1.yaml"`), and not in a command whose program is
+  only known at run time (`"$PROTOC"`, `$(MAKE)`). In Markdown, only code spans, fenced blocks and
+  `$` prompts are read as commands. A function can now pass up to 16 positional words by place
+  (`"${10}"`) and keep its renames.
+
+  In a JavaScript, Python, Groovy or JSON string, `\"-it\"` is now read as the old flag `-it`, so the
+  name is kept and the step names the flag; a string with an escape the tool does not decode gets a
+  general step. A commented-out run is no caller.
+
+- [#216](https://github.com/openapi-typesafe/openapi-typesafe/pull/216) [`91d49ce`](https://github.com/openapi-typesafe/openapi-typesafe/commit/91d49ceea34b233e534f60bd4538cb1b54fcc5b1) Thanks [@fedorello](https://github.com/fedorello)! - A copy of a script's or a function's arguments is now read as the arguments: `local s="$1"`,
+  `o="${2:-}"`, `args=("$@")` and `for x in "$@"` that reach the generator get a step where a
+  caller passes an old flag, instead of a rename that left the flag. The same holds for aliases,
+  sourced files with arguments, scripts piped to `bash -s`, and quoted calls in a line of a file
+  the tool does not otherwise read.
+
+- [#216](https://github.com/openapi-typesafe/openapi-typesafe/pull/216) [`91d49ce`](https://github.com/openapi-typesafe/openapi-typesafe/commit/91d49ceea34b233e534f60bd4538cb1b54fcc5b1) Thanks [@fedorello](https://github.com/fedorello)! - Shell callers are now read as one graph with word positions. A function that passes its
+  words on (`g() { f "$@"; }`) to a caller in another file that writes an old flag keeps the
+  generator's name with a step there, instead of a rename that left the flag. `"$2"`, `shift` and
+  `"${@:2}"` are read by position, so a flag that never reaches the generator no longer blocks or
+  gets a rename. Scripts in a forward chain that have callers no longer get a "callers the tool
+  cannot see" step.
+
 ## 1.0.0-rc.17
 
 ### Patch Changes

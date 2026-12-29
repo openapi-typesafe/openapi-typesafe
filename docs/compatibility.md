@@ -10,7 +10,7 @@ bug. This page shows how that is checked and what the last run found. CI runs th
 every night; this page is refreshed from that run for every release candidate and every major or
 minor release, and the GitHub release notes link it.
 
-**Result (openapi-typesafe 1.0.0-rc.17, commit `4280e3bb7cd6`, run of 2026-12-27):** 50,960 cases,
+**Result (openapi-typesafe 1.0.0-rc.18, commit `91d49ceea34b`, run of 2026-12-28):** 50,960 cases,
 0 unexpected differences. 99.99% of the outputs are the same byte for byte, and 100% have the same
 types.
 
@@ -46,8 +46,8 @@ For every case the tool generates the types with both generators and compares th
 
 | Result | Cases | What it means |
 | --- | ---: | --- |
-| Same bytes | 49,055 | The output is the same file. |
-| Same types | 4 | Every exported type is equal, the text differs: an `--enum-values` constant declared twice (not valid TypeScript) is written once (2); an inherited discriminator property declared twice is written once (1); with `--enum --dedupe-enums`, a property next to a `oneOf` whose variants share one enum prints that enum once per variant (`Type \| Type`), which TypeScript reads as `Type` (1). |
+| Same bytes | 49,056 | The output is the same file. |
+| Same types | 3 | Every exported type is equal, the text differs: an `--enum-values` constant declared twice (not valid TypeScript) is written once (2); an inherited discriminator property declared twice is written once (1). |
 | Different | 0 | — |
 | Golden output does not compile | 1,714 | The outputs differ and openapi-typescript 7.13 writes TypeScript with errors; ours has no more errors, and 1,608 of these compile without any ([see below](#golden-output-that-does-not-compile)). |
 | Golden output mixes enums | 19 | The golden file compiles, but TypeScript merges two enums of one name into one (2 cases of one document), `--dedupe-enums` gives a property the enum of other values, such as the numbers `1 \| 2` for the strings `"1" \| "2"` (3 cases), or a property that `allOf` or a `oneOf` next to it narrows gets its own enum next to the other part's, and two enums intersect to `never` (14 cases of five documents). Ours keeps each enum apart, types a narrowed property by the other part's enum (`Base.member`), and compiles. |

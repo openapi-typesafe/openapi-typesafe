@@ -50,6 +50,12 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: pnpm exec commitlint --from "$BASE_SHA" --to "$HEAD_SHA" --verbose
+      # The release workflow runs this script only after a merge, so an update that breaks it would
+      # stay hidden until then (#215 did). The result is thrown away with the runner.
+      - name: rehearse the version step of a release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: pnpm run version-packages
 
   lint:
     name: lint, types, layers
