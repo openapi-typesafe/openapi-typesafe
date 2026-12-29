@@ -4,7 +4,7 @@ import type { CallGraphCase } from "./call-graph-cases.js";
  * The acceptance cases of text lines in other languages (docs/architecture/migrate-call-graph.md,
  * "Unmodelled text fails closed") and of the words the second review of stage 1 found the graph
  * did not read as exactly as it could. A string literal of a host language is decoded before the
- * shell reads it (host-string-literals.ts); a comment line runs nothing; a copy of a parameter
+ * shell reads it (host-code-literals.ts); a comment line runs nothing; a copy of a parameter
  * that the graph reads exactly is decided by its callers, as the parameter is.
  */
 

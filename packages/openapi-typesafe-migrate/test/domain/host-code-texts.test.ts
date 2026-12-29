@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { lineLiterals } from "../../src/domain/host-code-literals.js";
 import type { CodeLanguage } from "../../src/domain/host-code-reader.js";
 import { codeTexts } from "../../src/domain/host-code-texts.js";
 import { lineAt } from "../../src/domain/text-lines.js";
@@ -136,5 +137,23 @@ describe("codeTexts of configs", () => {
 
     expect(run(text, HASH)).toEqual(["\nsh a\n"]);
     expect(shown(text, HASH)).toEqual(["sh b"]);
+  });
+});
+
+describe("lineLiterals", () => {
+  const literals = (line: string) =>
+    lineLiterals(line).map(({ parts }) => parts.map(({ text, isOpen }) => (isOpen ? HOLE : text)));
+
+  it("lineLiterals gives the strings of a line from left to right", () => {
+    expect(literals(`a('x "y"', "b\\n", '''c''')`)).toEqual([['x "y"'], ["b\n"], ["c"]]);
+  });
+
+  it("lineLiterals skips an escaped quote, an unclosed one and a backquote", () => {
+    expect(literals("\\'a' `b` it")).toEqual([]);
+    expect(literals("don't")).toEqual([]);
+  });
+
+  it("lineLiterals gives an open part for an interpolation", () => {
+    expect(literals('"a #{b} c"')).toEqual([["a ", HOLE, " c"]]);
   });
 });

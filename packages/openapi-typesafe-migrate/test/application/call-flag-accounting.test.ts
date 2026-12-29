@@ -24,17 +24,17 @@ async function callerSteps(files: Readonly<Record<string, string>>) {
 
 describe("callFlagSteps through migrateProject", () => {
   it("callFlagSteps gives the old flag that pnpm passes to a renamed script", async () => {
-    const steps = await callerSteps({ Jenkinsfile: "sh 'pnpm gen -it'\n" });
+    const steps = await callerSteps({ Procfile: "gen: pnpm gen -it\n" });
 
-    expect(steps).toEqual([{ kind: CALLER, location: "Jenkinsfile:1", flags: ["-it"] }]);
+    expect(steps).toEqual([{ kind: CALLER, location: "Procfile:1", flags: ["-it"] }]);
   });
 
   it("callFlagSteps gives the old flag of a word with a value, and no other word", async () => {
     const steps = await callerSteps({
-      Jenkinsfile: "sh 'npm run gen -- --redoc=r.yaml --enum -o y.ts'\n",
+      Procfile: "gen: npm run gen -- --redoc=r.yaml --enum -o y.ts\n",
     });
 
-    expect(steps).toEqual([{ kind: CALLER, location: "Jenkinsfile:1", flags: ["--redoc"] }]);
+    expect(steps).toEqual([{ kind: CALLER, location: "Procfile:1", flags: ["--redoc"] }]);
   });
 
   // The callers of a script file are read before this net: the name is kept with the flags.
@@ -67,15 +67,15 @@ describe("callFlagSteps through migrateProject", () => {
   it("callFlagSteps finds the rule of a renamed recipe line after another line", async () => {
     const makefile = "F = --enum\ngen:\n\techo start\n\tnpx openapi-typescript a.yaml $(F)\n";
 
-    const steps = await callerSteps({ Makefile: makefile, Jenkinsfile: "sh 'make gen F=-it'\n" });
+    const steps = await callerSteps({ Makefile: makefile, Procfile: "gen: make gen F=-it\n" });
 
-    expect(steps).toEqual([{ kind: CALLER, location: "Jenkinsfile:1", flags: ["-it"] }]);
+    expect(steps).toEqual([{ kind: CALLER, location: "Procfile:1", flags: ["-it"] }]);
   });
 
   it("callFlagSteps gives no step for a target whose renamed line reads no variable", async () => {
     const makefile = "gen:\n\tnpx openapi-typescript a.yaml --enum\n";
 
-    const steps = await callerSteps({ Makefile: makefile, Jenkinsfile: "sh 'make gen F=-it'\n" });
+    const steps = await callerSteps({ Makefile: makefile, Procfile: "gen: make gen F=-it\n" });
 
     expect(steps).toEqual([]);
   });

@@ -1,5 +1,6 @@
 import { closedSet, type OpenEdge } from "../closed-set.js";
-import { hostLiterals } from "../host-string-literals.js";
+import { lineLiterals } from "../host-code-literals.js";
+import { lineText } from "../host-command-texts.js";
 import { appendAll } from "../list-append.js";
 import { findInvocations, type Invocation } from "../shell-invocations/invocation-finder.js";
 import { passedFlags } from "../shell-policy/caller-arguments.js";
@@ -120,8 +121,7 @@ interface LineText {
   readonly isListElement: boolean;
   /**
    * Whether the words of the command are not all in the text: the line goes on past the quotes
-   * with more of the string (`'bash gen.sh ' + flags`, `'… %s' % flags`, `f'… {flag}'`), or an
-   * escape of the string has no one meaning (`"\x2d"`, host-string-literals.ts).
+   * with more of the string (`'bash gen.sh ' + flags`, `'… %s' % flags`, `f'… {flag}'`).
    */
   readonly isContinued: boolean;
 }
@@ -136,19 +136,18 @@ const textAt = (text: string, start: number) => ({
 
 /**
  * The texts of the string literals of a line, decoded as the host language gives them to a
- * shell (host-string-literals.ts), each with whether it is a list element: the line need not
+ * shell (host-code-literals.ts), each with whether it is a list element: the line need not
  * be a shell command (`local('bash gen.sh -it')`, `execSync("bash gen.sh \"-it\"")`).
  */
 function quotedTexts(line: string): LineText[] {
-  return hostLiterals(line).map((literal): LineText => {
+  return lineLiterals(line).map((literal): LineText => {
+    const { text, offsetOf } = lineText(literal.parts, true);
     // A prefix glued to the quote makes another kind of string (`f'…'`, `r"…"`).
     const isPrefixed = STRING_PREFIX_RE.test(line[literal.start - 1] ?? "");
-    const isEnded = literal.isClosed && isHolderEnd(line, literal.end);
     return {
-      text: literal.text,
-      offsetOf: (index) => literal.offsets[index] ?? literal.end,
+      ...{ text, offsetOf },
       isListElement: LIST_SEPARATORS.includes(lastNonBlank(line, literal.start) || NEWLINE),
-      isContinued: isPrefixed || !isEnded || literal.isOpen,
+      isContinued: isPrefixed || !isHolderEnd(line, literal.end),
     };
   });
 }

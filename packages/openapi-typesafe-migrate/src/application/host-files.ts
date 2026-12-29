@@ -46,6 +46,7 @@ const JSON_TABLES: ReadonlySet<string> = new Set([
   ...SIMPLE_GIT_HOOKS_FILES,
 ]);
 const SLASH_COMMENTS = { hasHashComments: false, hasSlashComments: true };
+const HASH_COMMENTS = { hasHashComments: true, hasSlashComments: false };
 /** A key of a command: a YAML file with none (most API descriptions) is not parsed for one. */
 const YAML_COMMAND_RE =
   /(?:run|script|sh|powershell|entry|entrypoint|install|cmds?|commands?)["']?[ \t]*:/;
@@ -56,14 +57,51 @@ const folderOf = (path: string): string =>
 const isYamlFile = (path: string): boolean =>
   YAML_EXTENSIONS.has(extensionOf(path)) || LINT_STAGED_YAML_FILES.has(baseName(path));
 
+/** The programs whose comments start with `//`, and those where `#` starts one. */
+const SLASH_CODE_EXTENSIONS: ReadonlySet<string> = new Set([
+  ...[".js", ".cjs", ".mjs", ".jsx", ".ts", ".cts", ".mts", ".tsx", ".json5", ".jenkinsfile"],
+  ...[".groovy", ".gradle", ".kt", ".kts", ".go", ".java", ".cs", ".php", ".swift", ".rs"],
+]);
+const HASH_CODE_EXTENSIONS: ReadonlySet<string> = new Set([
+  ...[".py", ".pyw", ".rb", ".rake", ".toml", ".bzl", ".star", ".bazel", ".pl", ".ex", ".exs"],
+]);
+const HASH_CODE_FILES: ReadonlySet<string> = new Set([
+  ...["Rakefile", "Tiltfile", "Fastfile", "Snakefile", "BUILD", "WORKSPACE"],
+]);
+const JENKINSFILE = "Jenkinsfile";
+
+const isSlashCode = (path: string): boolean =>
+  SLASH_CODE_EXTENSIONS.has(extensionOf(path)) || baseName(path).startsWith(JENKINSFILE);
+const isHashCode = (path: string): boolean =>
+  HASH_CODE_EXTENSIONS.has(extensionOf(path)) || HASH_CODE_FILES.has(baseName(path));
+
+/** Whether a file is a program, or data in the syntax of one (TOML), and no config of commands. */
+export const isProgramFile = (path: string): boolean => isSlashCode(path) || isHashCode(path);
+
 /** How the code reader reads a file, or undefined for a file it does not read. */
 function codeFileOf(path: string): CodeFile | undefined {
   const name = baseName(path);
   const isTable = JSON_TABLES.has(name);
-  return isTable || JSON_CONFIGS.has(name) || TASKS_RE.test(path)
-    ? { language: SLASH_COMMENTS, isTable, isManifest: name === MANIFEST_FILE }
-    : undefined;
+  const isConfig = isTable || JSON_CONFIGS.has(name) || TASKS_RE.test(path);
+  if (!isConfig && !isProgramFile(path)) {
+    return undefined;
+  }
+  const language = isHashCode(path) ? HASH_COMMENTS : SLASH_COMMENTS;
+  return { language, isTable, isManifest: name === MANIFEST_FILE };
 }
+
+/**
+ * A program that runs what the project defines, and a call or a key that runs a command: a
+ * source file without both holds no command for the index, and most sources have neither.
+ */
+const RUNNER_RE =
+  /\b(?:npm|pnpm|yarn|bun|node|just|g?make|docker|podman|[a-z]*sh|source|run-[sp]|turbo|nx)\b/;
+const RUN_RE =
+  /(?:exec|spawn|open|system|run|call|output|sh|bat|cmd|command|entry|\$)\w{0,5}["'`]?\s*[(`'":=]/i;
+
+/** Whether the command index has to read the texts of a file (above). */
+export const mayRunCommands = (path: string, text: string): boolean =>
+  !isProgramFile(path) || (RUNNER_RE.test(text) && RUN_RE.test(text));
 
 /** Whether a project file may hold shell texts that this module reads. */
 export const isHostFile = (path: string): boolean =>

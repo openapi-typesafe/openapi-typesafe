@@ -16,6 +16,11 @@ export interface HostText extends PlacedCommandText {
   readonly isShown: boolean;
 }
 
+/** A text built of parts of the file, which knows the place of each character. */
+interface PlacedHostText extends HostText {
+  readonly offsetOf: (index: number) => number;
+}
+
 /** A piece of a word: characters with their offsets in the file, or a part the host fills. */
 export interface HostPart {
   readonly text: string;
@@ -62,7 +67,7 @@ class PlacedText {
     }
   }
 
-  read(isShown: boolean): HostText {
+  read(isShown: boolean): PlacedHostText {
     const { offsets, last } = this;
     const offsetOf = (index: number) => offsets[index] ?? last;
     // A tool runs its commands in the project's root, where nothing in the file says another.
@@ -74,7 +79,7 @@ class PlacedText {
 const startOf = (word: HostWord): number => word[0]?.offsets[0] ?? 0;
 
 /** A command line the host gives a shell: the parts joined, with an expansion for an open one. */
-export function lineText(line: HostWord, isShown: boolean): HostText {
+export function lineText(line: HostWord, isShown: boolean): PlacedHostText {
   const placed = new PlacedText(startOf(line));
   for (const part of line) {
     if (part.isOpen) {
@@ -87,7 +92,7 @@ export function lineText(line: HostWord, isShown: boolean): HostText {
 }
 
 /** The words of a list that no shell splits, as one shell text with each word quoted. */
-export function wordsText(words: readonly HostWord[], isShown: boolean): HostText {
+export function wordsText(words: readonly HostWord[], isShown: boolean): PlacedHostText {
   const placed = new PlacedText(startOf(words[0] ?? []));
   for (const [index, word] of words.entries()) {
     placed.add(index === 0 ? "" : " ");

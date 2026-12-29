@@ -6,12 +6,15 @@ import {
   makefileRecipeTexts,
 } from "../domain/file-command-texts.js";
 import { appendAll } from "../domain/list-append.js";
+import { MANAGERS } from "../domain/manager-invocations.js";
 import { ScriptCallIndex } from "../domain/package-script-sites.js";
 import {
   fileCommands,
   type PlacedCommandText,
   type ProjectCommand,
+  programName,
 } from "../domain/project-commands.js";
+import { expandsWord } from "../domain/shell-policy/caller-arguments.js";
 import {
   runFolders,
   sourcedCandidates,
@@ -19,7 +22,7 @@ import {
 } from "../domain/shell-policy/source-paths.js";
 import { type TextRunFile, textRunFiles } from "../domain/text-run-files.js";
 import type { ManifestNames } from "../domain/workspace-packages.js";
-import { HostFiles, isHostFile } from "./host-files.js";
+import { HostFiles, isHostFile, isProgramFile, mayRunCommands } from "./host-files.js";
 import { isPending, type ReadContext, readRound } from "./makefile-read-context.js";
 import {
   manifestDocument,
@@ -95,9 +98,28 @@ const scriptTexts = (path: string, text: string, readers: DocumentReaders): Plac
     ...{ offset: value.content.start, text: value.value, folder: folderOf(path), script: name },
   }));
 
+/** The words of a manager's or just's call before the name of what it runs. */
+const isBeforeName = (word: string): boolean => word.startsWith("-") || word === "run";
+
+/**
+ * Whether a command of a program writes what it calls. A program often gives the name or the
+ * folder in a variable (`spawn("pnpm", args)`, `["make", "-C", root, "gen"]`), which would make
+ * it a call of anything: such a command says nothing here, and the net reads the flags it writes.
+ * So it is for make, whose names in a program are stage 4 of the call graph.
+ */
+function writesItsCallee({ values }: ProjectCommand): boolean {
+  const open = values.findIndex(expandsWord);
+  const [program = "", ...words] = values.slice(0, Math.max(open, 0));
+  const isNamed = NAME_RUNNERS.has(program) && !words.every(isBeforeName);
+  return !MAKE_PROGRAMS.has(programName(values)) && (open < 0 || isNamed);
+}
+
+const MAKE_PROGRAMS: ReadonlySet<string> = new Set(["make", "gmake"]);
+const NAME_RUNNERS: ReadonlySet<string> = new Set([...MANAGERS, "just"]);
+
 /** The shell texts that a file of another language runs; a shown one runs nothing. */
 const hostTexts = (path: string, text: string, hosts: HostFiles): PlacedCommandText[] =>
-  hosts.textsOf(path, text).filter((one) => !one.isShown);
+  mayRunCommands(path, text) ? hosts.textsOf(path, text).filter((one) => !one.isShown) : [];
 
 /** The shell texts of one file, by its kind. */
 function textsOf(path: string, text: string, reading: IndexReading): PlacedCommandText[] {
@@ -185,7 +207,8 @@ async function readIndex(files: CommandIndexReading): Promise<ProjectCommandInde
         names.set(path, own);
       }
       const texts = textsOf(path, text, reading);
-      const own = fileCommands({ path, text, texts }, (folder) => folders.has(folder));
+      const read = fileCommands({ path, text, texts }, (folder) => folders.has(folder));
+      const own = isProgramFile(path) ? read.filter(writesItsCallee) : read;
       appendAll(commands, own);
       appendAll(runFiles, textRunFiles(path, texts, wordFolders(own)));
     });

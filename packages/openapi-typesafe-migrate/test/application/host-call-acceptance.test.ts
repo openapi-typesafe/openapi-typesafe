@@ -38,3 +38,30 @@ describe("migrateProject and an old flag that a file gives to what the project d
     }
   }
 });
+
+describe("migrateProject and a program that gives what it runs in a variable", () => {
+  it.each([
+    ["a script", 'spawn("pnpm", args);\n'],
+    ["a script after run", 'spawn("bun", ["run", join(dir, "a.ts")]);\n'],
+    ["a folder", 'spawn("npm", ["--prefix", dir, "run", "gen"]);\n'],
+    ["a make folder", 'spawn("make", ["-C", dir, "gen"]);\n'],
+  ])("migrateProject gives no step for %s", async (_name, text) => {
+    const files = {
+      "package.json": HOST_CALLEES[0]?.files["package.json"] ?? "",
+      Makefile: "F = --enum\ngen:\n\tnpx openapi-typescript a.yaml $(F)\n",
+      "run.mjs": text,
+    };
+
+    const { allSteps } = await migratedMakefile(files, {});
+
+    expect(allSteps).toEqual([]);
+  });
+
+  it("migrateProject gives a step for the words of a script it names", async () => {
+    const files = { ...HOST_CALLEES[0]?.files, "run.mjs": 'exec("npm run gen -- " + flags);\n' };
+
+    const { allSteps } = await migratedMakefile(files, {});
+
+    expect(allSteps).toMatchObject([{ kind: "caller-arguments", location: "run.mjs:1" }]);
+  });
+});

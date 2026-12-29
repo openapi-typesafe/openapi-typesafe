@@ -81,12 +81,12 @@ describe("migrateProject and old flags on calls of what it renamed", () => {
     },
   );
 
-  it("migrateProject gives a step where a Jenkinsfile sets a renamed recipe's variable", async () => {
+  it("migrateProject gives a step where a Procfile sets a renamed recipe's variable", async () => {
     const makefile = "F = --enum\ngen:\n\tnpx openapi-typescript a.yaml $(F)\n";
 
-    const { steps } = await migrated({ Makefile: makefile, Jenkinsfile: "sh 'make gen F=-it'\n" });
+    const { steps } = await migrated({ Makefile: makefile, Procfile: "gen: make gen F=-it\n" });
 
-    expect(steps).toEqual([{ kind: CALLER, location: "Jenkinsfile:1" }]);
+    expect(steps).toEqual([{ kind: CALLER, location: "Procfile:1" }]);
   });
 
   it.each([

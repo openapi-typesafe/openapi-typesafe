@@ -6,7 +6,7 @@ import {
   valueWord,
 } from "./host-code-expressions.js";
 import { type CodeLanguage, HostCodeReader } from "./host-code-reader.js";
-import { type HostText, lineText, wordsText } from "./host-command-texts.js";
+import { type HostText, type HostWord, lineText, wordsText } from "./host-command-texts.js";
 import { appendAll } from "./list-append.js";
 
 /**
@@ -34,6 +34,10 @@ const TABLE_KEYS: ReadonlySet<string> = new Set(["commands", "lint-staged", "sim
 /** The scripts of a manifest, which its own front-end reads. */
 const SCRIPTS_KEY = "scripts";
 const LIST = "[";
+/** execa runs a template as one command: a line break in it parts two words. */
+const EXECA = "execa";
+const onOneLine = (line: HostWord): HostWord =>
+  line.map((part) => ({ ...part, text: part.text.replaceAll("\n", " ") }));
 
 /** What the reader is told of the file. */
 export interface CodeFile {
@@ -103,7 +107,9 @@ class CommandTexts {
       const isTableKey = key !== undefined && TABLE_KEYS.has(key);
       this.readList(list, !isRun && !isTableKey, isTable || isTableKey);
     } else if (isWritten(value) && (isRun || isLine(value))) {
-      this.found.push(lineText(valueWord(value), !isRun));
+      const line =
+        head?.startsWith(EXECA) === true ? onOneLine(valueWord(value)) : valueWord(value);
+      this.found.push(lineText(line, !isRun));
     }
   }
 

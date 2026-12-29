@@ -1,11 +1,13 @@
 import type { HostFrame } from "./host-code-expressions.js";
 import { HostFrames } from "./host-code-frames.js";
 import {
-  BACKQUOTE,
   type CodeLiteral,
   codeLiteralAt,
   type LiteralPrefix,
   literalPrefix,
+  mayBeMultiline,
+  NO_PREFIX,
+  quoteAt,
 } from "./host-code-literals.js";
 
 /**
@@ -24,8 +26,6 @@ export interface CodeLanguage {
 
 const NEWLINE = "\n";
 const BACKSLASH = "\\";
-const TRIPLE = 3;
-const QUOTES = `"'${BACKQUOTE}`;
 const OPENERS = "([{";
 const CLOSERS = ")]}";
 /** The signs that end a value: of a list, a statement, a condition or an alternative. */
@@ -35,7 +35,6 @@ const MEMBERS = [".", "?."] as const;
 const PAIRED_SIGNS: readonly string[] = ["=>", "::"];
 /** The signs that make a `=` after them no assignment (`==`, `!=`, `<=`). */
 const COMPARISONS = "=!<>";
-const NO_PREFIX: LiteralPrefix = { isFormat: false, isRaw: false };
 const NAME_RE = /[\w$@-]+/y;
 const NAME_START_RE = /[\w$@]/;
 const BLANK_RE = /[ \t\r]/;
@@ -67,8 +66,9 @@ export class HostCodeReader {
     if (this.skipBlank(character) || this.skipComment()) {
       return;
     }
-    if (QUOTES.includes(character)) {
-      this.readString(character);
+    const quote = quoteAt(this.text, this.at);
+    if (quote !== undefined) {
+      this.readString(quote);
     } else if (NAME_START_RE.test(character)) {
       this.readName();
     } else if (character === BACKSLASH) {
@@ -103,16 +103,14 @@ export class HostCodeReader {
     return true;
   }
 
-  /** The literal at the current quote: tripled quotes first, as Python and Groovy read them. */
+  /** The literal that a quote opens here; none after one that nothing closed. */
   private literalAt(quote: string, prefix: LiteralPrefix): CodeLiteral | undefined {
-    const tripled = quote.repeat(TRIPLE);
-    const isTripled = quote !== BACKQUOTE && this.text.startsWith(tripled, this.at);
-    const mayBeMultiline = isTripled || quote === BACKQUOTE;
-    if (mayBeMultiline && this.hasOpenQuote) {
+    const isMultiline = mayBeMultiline(quote);
+    if (isMultiline && this.hasOpenQuote) {
       return undefined;
     }
-    const literal = codeLiteralAt(this.text, this.at, isTripled ? tripled : quote, prefix);
-    this.hasOpenQuote ||= mayBeMultiline && literal === undefined;
+    const literal = codeLiteralAt(this.text, this.at, quote, prefix);
+    this.hasOpenQuote ||= isMultiline && literal === undefined;
     return literal;
   }
 

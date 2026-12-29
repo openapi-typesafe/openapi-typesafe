@@ -389,7 +389,7 @@ const OTHER_CASES: readonly CallGraphCase[] = [
     },
     kept: ["package.json"],
     callers: ["Jenkinsfile:1", "package.json:7"],
-    fixedIn: 4,
+    fixedIn: 3,
   },
   {
     name: "a CI env value read by a grandchild script (value owner)",
@@ -479,7 +479,7 @@ const CONTINUED_CASES: readonly CallGraphCase[] = [
     },
     kept: ["gen.sh"],
     callers: ["Jenkinsfile:3"],
-    fixedIn: 4,
+    fixedIn: 3,
   },
   {
     name: "a workflow passes an old flag after npm's -- to a forwarding script",

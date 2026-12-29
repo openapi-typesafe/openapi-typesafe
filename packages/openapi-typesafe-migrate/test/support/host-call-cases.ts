@@ -20,6 +20,8 @@ const words = (command: string): string[] => command.split(" ");
 /** The command with its old flag on the next line, as a shell continues it. */
 const continued = (command: string, indent: string): string =>
   command.replace(` ${OLD_FLAG}`, ` \\\n${indent}  ${OLD_FLAG}`);
+const listOverLines = (values: readonly string[]): string =>
+  `[\n${values.map((value) => `  "${value}",\n`).join("")}]`;
 const [first, rest] = [
   (command: string) => words(command)[0],
   (one: string) => words(one).slice(1),
@@ -61,6 +63,17 @@ const CONFIG_FILES: readonly HostCallFile[] = [
     name: "a Taskfile",
     path: "Taskfile.yml",
     textOf: (command) => `version: "3"\ntasks:\n  a:\n    cmds:\n      - ${command}\n`,
+  },
+  {
+    name: "a CircleCI job",
+    path: ".circleci/config.yml",
+    textOf: (command) =>
+      `version: 2.1\njobs:\n  a:\n    docker: [{image: x}]\n    steps:\n      - run: ${command}\n`,
+  },
+  {
+    name: "an Azure pipeline",
+    path: "azure-pipelines.yml",
+    textOf: (command) => `steps:\n  - script: ${command}\n`,
   },
   {
     name: "a lefthook config",
@@ -108,7 +121,56 @@ const CONFIG_FILES: readonly HostCallFile[] = [
   },
 ];
 
-export const HOST_CALL_FILES: readonly HostCallFile[] = CONFIG_FILES;
+/** The programs and data in other languages, and the files with no reader. */
+const CODE_FILES: readonly HostCallFile[] = [
+  { name: "a Jenkinsfile step", path: "Jenkinsfile", textOf: (c) => `node { sh '${c}' }\n` },
+  {
+    name: "a Jenkinsfile block",
+    path: "Jenkinsfile",
+    textOf: (command) => `node {\n  sh '''\n    ${continued(command, "    ")}\n  '''\n}\n`,
+  },
+  {
+    name: "a Python string",
+    path: "run.py",
+    textOf: (command) => `import os\nos.system("${command}")\n`,
+  },
+  {
+    name: "a Python list over lines",
+    path: "run.py",
+    textOf: (command) => `subprocess.run(${listOverLines(words(command))}, check=True)\n`,
+  },
+  {
+    name: "a Python string that is split",
+    path: "run.py",
+    textOf: (command) => `subprocess.run("${command}".split() + extra)\n`,
+  },
+  {
+    name: "a Python list in a name",
+    path: "run.py",
+    textOf: (command) => `cmd = ${listOverLines(words(command))}\nstart(cmd)\n`,
+  },
+  { name: "a Ruby string", path: "run.rb", textOf: (command) => `system '${command}'\n` },
+  { name: "a JavaScript string", path: "run.mjs", textOf: (c) => `execSync("${c}");\n` },
+  {
+    name: "a JavaScript list over lines",
+    path: "run.mjs",
+    textOf: (command) => `spawn("${first(command)}", ${listOverLines(rest(command))});\n`,
+  },
+  {
+    name: "a JavaScript template over lines",
+    path: "run.mjs",
+    textOf: (command) =>
+      `await execa({ stdio })\`${command.replace(` ${OLD_FLAG}`, `\n  ${OLD_FLAG}`)}\`;\n`,
+  },
+  {
+    name: "a mise task",
+    path: "mise.toml",
+    textOf: (command) => `[tasks.a]\nrun = ${quoted(command)}\n`,
+  },
+  { name: "a shell script", path: "run.sh", textOf: (command) => `#!/bin/bash\n${command}\n` },
+];
+
+export const HOST_CALL_FILES: readonly HostCallFile[] = [...CONFIG_FILES, ...CODE_FILES];
 
 /** What a command calls: the project that defines it, and the text that runs the generator. */
 export interface HostCallee {

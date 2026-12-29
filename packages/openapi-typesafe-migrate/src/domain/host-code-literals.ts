@@ -21,9 +21,14 @@ export interface LiteralPrefix {
 
 const BACKSLASH = "\\";
 const NEWLINE = "\n";
-export const BACKQUOTE = "`";
-/** The escapes every host language decodes to the escaped character. */
-const EXACT_ESCAPES = "\"'\\`";
+const BACKQUOTE = "`";
+const QUOTES = `"'${BACKQUOTE}`;
+/** The escapes every host language decodes alike: the character itself, or a blank. */
+const EXACT_ESCAPES: ReadonlyMap<string, string> = new Map([
+  ...['"', "'", "\\", "`"].map((one) => [one, one] as const),
+  ["n", NEWLINE],
+  ["t", "\t"],
+]);
 /** The starts of a hole in any host language, and in an f-string. */
 const HOLE_STARTS: readonly string[] = ["$" + "{", "#{"];
 const FIELD_START = "{";
@@ -89,14 +94,18 @@ function holeStart(text: string, at: number, prefix: LiteralPrefix): number | un
 /** Reads the escape at `at` into the parts; gives the offset after it. */
 function readEscape(text: string, at: number, built: PartBuilder): number {
   const escaped = text[at + 1] ?? "";
+  const exact = EXACT_ESCAPES.get(escaped);
   // An escaped line break joins the lines in every language that allows it.
-  if (EXACT_ESCAPES.includes(escaped)) {
-    built.character(escaped, at + 1);
+  if (exact !== undefined) {
+    built.character(exact, at + 1);
   } else if (escaped !== NEWLINE) {
     built.open(at);
   }
   return at + 2;
 }
+
+/** Whether a string in these quotes may go on over several lines. */
+export const mayBeMultiline = (quote: string): boolean => quote.length > 1 || quote === BACKQUOTE;
 
 /**
  * The literal that `quote` opens at `start`, or undefined where it is not closed: on its own line
@@ -109,7 +118,7 @@ export function codeLiteralAt(
   quote: string,
   prefix: LiteralPrefix,
 ): CodeLiteral | undefined {
-  const isMultiline = quote.length > 1 || quote === BACKQUOTE;
+  const isMultiline = mayBeMultiline(quote);
   const built = new PartBuilder();
   let at = start + quote.length;
   while (at < text.length && !text.startsWith(quote, at)) {
@@ -136,4 +145,38 @@ export function codeLiteralAt(
     built.parts.push({ text: "", offsets: [start], isOpen: false });
   }
   return at >= text.length ? undefined : { parts: built.parts, end: at + quote.length };
+}
+
+const TRIPLE = 3;
+export const NO_PREFIX: LiteralPrefix = { isFormat: false, isRaw: false };
+
+/** The quote that opens a string at `at`: tripled first, as Python and Groovy read it. */
+export function quoteAt(text: string, at: number): string | undefined {
+  const quote = text[at] ?? "";
+  if (quote === "" || !QUOTES.includes(quote)) {
+    return undefined;
+  }
+  const tripled = quote.repeat(TRIPLE);
+  return quote !== BACKQUOTE && text.startsWith(tripled, at) ? tripled : quote;
+}
+
+/** A string of a line of a language the tool does not know, with where it starts. */
+export interface PlacedLiteral extends CodeLiteral {
+  readonly start: number;
+}
+
+/** The strings in single and double quotes of one line, from left to right. */
+export function lineLiterals(line: string): PlacedLiteral[] {
+  const literals: PlacedLiteral[] = [];
+  let at = 0;
+  while (at < line.length) {
+    const quote = line[at] === BACKQUOTE ? undefined : quoteAt(line, at);
+    const literal = quote === undefined ? undefined : codeLiteralAt(line, at, quote, NO_PREFIX);
+    if (literal !== undefined) {
+      literals.push({ ...literal, start: at });
+    }
+    // An escape outside a string opens none.
+    at = literal?.end ?? at + (line[at] === BACKSLASH ? 2 : 1);
+  }
+  return literals;
 }
