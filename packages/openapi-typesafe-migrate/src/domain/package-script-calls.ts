@@ -4,9 +4,11 @@ import {
   type CallPlace,
   MANAGERS,
   type ManagerInvocation,
+  type NamedWorkspaces,
   readManagerInvocation,
 } from "./manager-invocations.js";
 import { isOwnManagerCommand } from "./manager-own-commands.js";
+import { plainPackageNames } from "./package-filters.js";
 import {
   CONCURRENT_RUNNERS,
   filledPlaceholders,
@@ -36,8 +38,8 @@ export interface ScriptCall {
   readonly isWorkspace: boolean;
   /** The packages a call across the workspace runs in, by name; undefined for every package. */
   readonly packages?: readonly string[] | undefined;
-  /** The workspaces an npm call names (`-w p/a`): folders, or package names. */
-  readonly folders?: readonly string[] | undefined;
+  /** The packages a manager call names (`pnpm --filter web`, `npm -w p/a`), if it does. */
+  readonly workspaces?: NamedWorkspaces | undefined;
   /** Where a manager call runs from its folder (manager-invocations.ts); here when undefined. */
   readonly place?: CallPlace | undefined;
 }
@@ -112,12 +114,12 @@ function managerCall(invocation: ManagerInvocation, scripts: CallableScripts): S
   const { passed, place, scope } = invocation;
   const isWorkspace = scope.kind !== "own";
   const names = isWorkspace ? scripts.workspace : scripts.own;
-  const folders = scope.kind === "named" ? scope.names : undefined;
+  const workspaces = scope.kind === "named" ? scope.named : undefined;
   return calledNames(invocation, names).map((name) => ({
     name,
     passed: [...passed],
     isWorkspace,
-    folders,
+    workspaces,
     place,
   }));
 }
@@ -153,9 +155,12 @@ function yarnWorkspaceCall(words: readonly string[], scripts: CallableScripts): 
   const [name, ...passed] = first === "run" ? more : after;
   const isForeach = command === "workspaces" && rest[0] === "foreach";
   const isCall = command === "workspace" || isForeach;
-  return isCall && name !== undefined && scripts.workspace.has(name)
-    ? call(name, passed, true)
-    : [];
+  if (!isCall || name === undefined || !scripts.workspace.has(name)) {
+    return [];
+  }
+  const names = isForeach ? undefined : plainPackageNames(rest.slice(0, 1));
+  const workspaces = names === undefined ? undefined : { names, mayBeFolder: false };
+  return call(name, passed, true).map((one) => ({ ...one, workspaces }));
 }
 
 /** `turbo run <names…> -- <words>`, `lerna run <name> -- <words>`. */

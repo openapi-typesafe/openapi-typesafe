@@ -187,6 +187,23 @@ const callsThroughManagerNames = (size: number) =>
     "ci.sh": numbered(size, (index) => `P${index}=pnpm\n$P${index} s${index} -it\n`),
   });
 
+/** `size` packages of a workspace, and `size` calls that each name one of them. */
+const callsOfNamedPackages = (size: number) =>
+  stepsOf({
+    "package.json": JSON.stringify({ name: "root", workspaces: ["packages/*"] }),
+    ...Object.fromEntries(
+      Array.from({ length: size }, (_, index) => [
+        `packages/p${index}/package.json`,
+        JSON.stringify({
+          name: `p${index}`,
+          devDependencies: { "openapi-typescript": "^7" },
+          scripts: { gen: "openapi-typescript a.yaml" },
+        }),
+      ]),
+    ),
+    "ci.sh": numbered(size, (index) => `pnpm --filter p${index} gen -it\n`),
+  });
+
 export const CALL_GRAPH_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "many calls through names beside many functions": { base: 250, run: callsThroughNames },
   "many function bodies that call through names": { base: 250, run: bodiesThroughNames },
@@ -204,5 +221,6 @@ export const CALL_GRAPH_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a cycle of functions that drop a word each turn": { base: 125, run: offsetCycle },
   "a second shell with many words of the shell outside": { base: 100, run: outsideWords },
   "a chain of functions through second shells": { base: 100, run: secondShellChain },
+  "calls that each name one package of a workspace": { base: 100, run: callsOfNamedPackages },
   "many calls through names of the package manager": { base: 100, run: callsThroughManagerNames },
 };

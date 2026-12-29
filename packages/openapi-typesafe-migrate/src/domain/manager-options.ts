@@ -26,13 +26,22 @@ export interface ManagerOptions {
   /** Options that change nothing of where the script runs (`--silent`, `--if-present`). */
   readonly neutral: ReadonlySet<string>;
   readonly workspace: ReadonlySet<string>;
+  /** Those of `workspace` whose value selects the packages (package-filters.ts). */
+  readonly filter: ReadonlySet<string>;
   readonly root: ReadonlySet<string>;
   readonly named: ReadonlySet<string>;
 }
 
 const set = (...words: string[]): ReadonlySet<string> => new Set(words);
 const OUTPUT = ["-s", "--silent", "--if-present", "--loglevel", "--color", "--no-color"];
-const NO_OPTIONS = { valued: set(), neutral: set(), workspace: set(), root: set(), named: set() };
+const NO_OPTIONS = {
+  valued: set(),
+  neutral: set(),
+  workspace: set(),
+  filter: set(),
+  root: set(),
+  named: set(),
+};
 export const MANAGER_OPTIONS: ReadonlyMap<string, ManagerOptions> = new Map([
   [NODE, NO_OPTIONS],
   [
@@ -41,6 +50,7 @@ export const MANAGER_OPTIONS: ReadonlyMap<string, ManagerOptions> = new Map([
       valued: set("-C", "--prefix", "-w", "--workspace", "--loglevel", "--script-shell"),
       neutral: set(...OUTPUT, "-q", "--quiet", "-d", "--verbose", "--foreground-scripts"),
       workspace: set("--workspaces", "--include-workspace-root"),
+      filter: set(),
       root: set(),
       named: set("-w", "--workspace"),
     },
@@ -51,6 +61,7 @@ export const MANAGER_OPTIONS: ReadonlyMap<string, ManagerOptions> = new Map([
       valued: set("-C", "--dir", "--filter", "-F", "--filter-prod", "--reporter", "--loglevel"),
       neutral: set(...OUTPUT, "--reporter", "--stream", "--aggregate-output", "--shell-mode"),
       workspace: set("-r", "--recursive", "--filter", "-F", "--filter-prod"),
+      filter: set("--filter", "-F", "--filter-prod"),
       root: set("-w", "--workspace-root"),
       named: set(),
     },
@@ -61,6 +72,7 @@ export const MANAGER_OPTIONS: ReadonlyMap<string, ManagerOptions> = new Map([
       valued: set("--cwd"),
       neutral: set(...OUTPUT, "-B", "--binaries-only", "--inspect", "--verbose"),
       workspace: set(),
+      filter: set(),
       root: set("-T", "--top-level"),
       named: set(),
     },
@@ -71,6 +83,7 @@ export const MANAGER_OPTIONS: ReadonlyMap<string, ManagerOptions> = new Map([
       valued: set("--cwd", "--filter", "-F", "--elide-lines", "--shell"),
       neutral: set(...OUTPUT, "--bun", "-b", "--elide-lines", "--shell"),
       workspace: set("--filter", "-F"),
+      filter: set("--filter", "-F"),
       root: set(),
       named: set(),
     },

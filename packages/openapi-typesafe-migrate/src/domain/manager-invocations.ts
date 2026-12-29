@@ -5,6 +5,7 @@ import {
   type ManagerOptions,
   splitWords,
 } from "./manager-options.js";
+import { plainPackageNames } from "./package-filters.js";
 import { END_OF_OPTIONS, type RunnerRules } from "./runner-rules.js";
 import { parameterFormOf } from "./shell-lexer/parameter-forms.js";
 
@@ -33,10 +34,17 @@ export type CallScope =
   | { readonly kind: "own" }
   /** The workspace root's (`pnpm -w`, `yarn -T`). */
   | { readonly kind: "root" }
-  /** Any or all packages (`pnpm -r`, `--filter`, `npm --workspaces`). */
+  /** Any or all packages (`pnpm -r`, a filter by a pattern, `npm --workspaces`). */
   | { readonly kind: "workspace" }
-  /** The workspaces npm's `-w` names, by folder or package name, from the workspace root. */
-  | { readonly kind: "named"; readonly names: readonly string[] };
+  /** The packages it names. */
+  | { readonly kind: "named"; readonly named: NamedWorkspaces };
+
+/** The packages a call names: by a filter (`pnpm --filter web`), or by npm's `-w`. */
+export interface NamedWorkspaces {
+  readonly names: readonly string[];
+  /** Whether a name may be a folder from the workspace root (npm's `-w packages/web`). */
+  readonly mayBeFolder: boolean;
+}
 
 /** One call of a package manager, as the manager reads it. */
 export interface ManagerInvocation {
@@ -172,18 +180,28 @@ function placeOf(manager: string, options: readonly ManagerOption[]): CallPlace 
 const isScopeOption = (known: ManagerOptions, name: string): boolean =>
   known.workspace.has(name) || known.root.has(name) || known.named.has(name);
 
+/** The values of the options of a call in `names`, undefined for one with no value. */
+const valuesOf = (options: readonly ManagerOption[], names: ReadonlySet<string>) =>
+  options.filter(({ name }) => names.has(name)).map(({ value }) => value);
+
 /** Which packages a call runs the script of, by its scope options. */
 function scopeOf(manager: string, options: readonly ManagerOption[]): CallScope {
   const known = MANAGER_OPTIONS.get(manager) as ManagerOptions;
-  const names = options.filter(({ name }) => known.named.has(name)).map(({ value }) => value);
+  const isRoot = options.some(({ name }) => known.root.has(name));
   if (options.some(({ name }) => known.workspace.has(name))) {
-    return { kind: "workspace" };
+    const names = isRoot ? undefined : plainPackageNames(valuesOf(options, known.filter));
+    return names === undefined
+      ? { kind: "workspace" }
+      : { kind: "named", named: { names, mayBeFolder: false } };
   }
+  const names = valuesOf(options, known.named);
   if (names.length > 0) {
-    const isKnown = names.every((name) => name !== undefined);
-    return isKnown ? { kind: "named", names: names as string[] } : { kind: "workspace" };
+    const written = names.filter((name) => name !== undefined);
+    return written.length < names.length
+      ? { kind: "workspace" }
+      : { kind: "named", named: { names: written, mayBeFolder: true } };
   }
-  return options.some(({ name }) => known.root.has(name)) ? { kind: "root" } : { kind: "own" };
+  return isRoot ? { kind: "root" } : { kind: "own" };
 }
 
 /** The manager a command (its word values) runs, through its launchers, or undefined. */
