@@ -24,6 +24,22 @@ const GEN = "npx openapi-typescript a.yaml";
 
 export const WORD_FORM_CASES: readonly CallGraphCase[] = [
   {
+    name: "a separator that only read uses beside a split parameter",
+    files: {
+      "package.json": manifest(),
+      "gen.sh": `f() { ${GEN} $1; }\nwhile IFS= read -r l; do :; done <x\nf -it\n`,
+    },
+    ...CLEAN,
+  },
+  {
+    name: "a split parameter of a command beside a generator with no parameters",
+    files: {
+      "package.json": manifest(),
+      "gen.sh": `IFS=,\nr() { "$c" $1; }\n${GEN}\nr "$z"\n`,
+    },
+    ...CLEAN,
+  },
+  {
     name: "a call after a regex test in the file of the function",
     files: {
       "package.json": manifest(),

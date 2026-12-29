@@ -269,7 +269,7 @@ export function graphCallerSteps(
   const sites = reach.sites.filter((site) => !renamed.has(site));
   // The step at the body's own change already asks about the words the tool cannot see.
   const left = { ...reach, sites, entry: own.length > 0 ? undefined : reach.entry };
-  const steps = leftSteps(left, script, graph, { isSplit, start });
+  const steps = leftSteps(left, script, graph, { isSplit, isFlagPlace, start });
   const refusal = renames === undefined ? refusalOf(passed.refusal, isSplit) : undefined;
   return { findings: [...(renames ?? []), ...own, ...steps, ...dynamic], refusal };
 }
@@ -279,9 +279,10 @@ function leftSteps(
   left: CallerReach,
   { invocations }: CallerScript,
   { calls: { path, locate } }: ScriptCallerGraph,
-  { isSplit, start }: { readonly isSplit: boolean; readonly start: number },
+  { isSplit, isFlagPlace, start }: { isSplit: boolean; isFlagPlace: boolean; start: number },
 ): Finding[] {
-  const isKnownSplit = !setsFieldSeparator(invocations);
+  // Where the words reach no flag place, only the old flags the tool sees count, however split.
+  const isKnownSplit = !isFlagPlace || !setsFieldSeparator(invocations);
   const steps = reachSteps(left, { isSplit, isKnownSplit, start, path });
   // The graph asks for callers it cannot see only at a flag place (caller-pass.ts).
   const unseen = openSet<string>(NO_VISIBLE_CALLER);
