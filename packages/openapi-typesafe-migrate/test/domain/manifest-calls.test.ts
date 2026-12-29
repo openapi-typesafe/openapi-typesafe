@@ -116,7 +116,10 @@ describe("ScriptRuns", () => {
     const [call] = new ScriptRuns(() => []).callsOf([site(WORKFLOW, values, ["out/$X"])]);
 
     expect(call?.pieces).toEqual([
-      { kind: "written", value: "out/$X", isOneField: false, isFlagRuledOut: true },
+      {
+        ...{ kind: "written", value: "out/$X", isOneField: false },
+        hidden: { whole: "none", split: "none" },
+      },
     ]);
   });
 });

@@ -4,6 +4,7 @@ import type { FoundInvocations, Invocation } from "../shell-invocations/found-in
 import type { WordPart } from "../shell-lexer/word-parts.js";
 import { commandWrites, type WriteContext } from "../shell-policy/command-writes.js";
 import { deferredWrites } from "../shell-policy/deferred-writes.js";
+import { setsFieldSeparator } from "../shell-policy/open-names.js";
 import type { ParameterText } from "../shell-policy/positional-changers.js";
 import {
   isSameOwner,
@@ -16,12 +17,13 @@ import { variableReach } from "../shell-policy/variable-reach.js";
 import { ALL_WORDS, movedSlot, type Slot } from "./caller-slots.js";
 import {
   assignedParts,
-  mayGiveUnseenFlag,
+  hiddenFlagsOf,
   type PlacedSet,
   readsCopy,
   type ValueRead,
   valueRead,
 } from "./copied-values.js";
+import type { HiddenFlags } from "./hidden-flags.js";
 import { SecondShellHoles } from "./second-shell-holes.js";
 import { mayReadAny, onlyPart, type VariableUse, variableUse } from "./variable-uses.js";
 import {
@@ -214,14 +216,15 @@ export class ParameterCopies {
     return reaching.every((one) => this.isLiteralSet(one)) ? LITERAL_WORD : this.openWord;
   }
 
-  /** Whether the word at `index` may give an old flag the tool does not see (copied-values.ts). */
-  readonly mayGiveUnseenFlag = (command: Invocation, index: number): boolean =>
-    mayGiveUnseenFlag(command, index, {
+  /** What the word at `index` gives that the tool does not see (copied-values.ts). */
+  readonly hiddenFlags = (command: Invocation, index: number): HiddenFlags =>
+    hiddenFlagsOf(command, index, {
       reachingSets: (name, at) => {
         this.reachingSets ??= variableReach(this.read);
         return this.reachingSets(name, at);
       },
       sets: this.sets,
+      isSeparatorKnown: !setsFieldSeparator(this.invocations),
     });
 
   /** Whether a reaching set is one the text shows, whose value copies no parameter. */

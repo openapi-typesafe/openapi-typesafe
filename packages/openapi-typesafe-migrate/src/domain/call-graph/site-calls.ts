@@ -3,8 +3,8 @@ import type { ProjectCommand } from "../project-commands.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { expandsWord } from "../shell-policy/caller-arguments.js";
 import type { ArgPiece } from "./caller-slots.js";
-import { mayHideFlag } from "./flag-places.js";
 import type { GraphCall } from "./graph-calls.js";
+import { textHides } from "./hidden-flags.js";
 import { manifestBody } from "./shell-bodies.js";
 import type { ShellCalls } from "./shell-calls.js";
 
@@ -106,7 +106,7 @@ export const writtenPieces = (values: readonly string[]): ArgPiece[] =>
     kind: "written",
     value,
     isOneField: !expandsWord(value),
-    isFlagRuledOut: !mayHideFlag(value),
+    hidden: textHides(value),
   }));
 
 /** The call of a command that no shell text gives, with no words yet. */

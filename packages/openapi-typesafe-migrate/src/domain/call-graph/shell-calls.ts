@@ -18,8 +18,8 @@ import {
 } from "./appended-calls.js";
 import type { ArgPiece } from "./caller-slots.js";
 import { CommandIndex } from "./command-index.js";
-import { mayHoldUnseenFlag } from "./flag-places.js";
 import { type BodyKey, type GraphCall, OWN_NAMES } from "./graph-calls.js";
+import type { HiddenFlags } from "./hidden-flags.js";
 import { type CopyReading, ParameterCopies } from "./parameter-copies.js";
 import type { CallerWords } from "./parameter-shifts.js";
 import {
@@ -86,10 +86,11 @@ export class ShellCalls {
     return this.parameterCopies;
   }
 
-  /** Whether a written word may give an old flag the tool does not see (flag-places.ts). */
-  readonly mayGiveUnseenFlag = (command: Invocation, index: number): boolean =>
-    mayHoldUnseenFlag(command.script.text, command.lexed[index]?.parts ?? []) &&
-    this.copies().mayGiveUnseenFlag(command, index);
+  /** What a word that the shell expands gives that the tool does not see (hidden-flags.ts). */
+  readonly hiddenFlags = (command: Invocation, index: number): HiddenFlags | undefined =>
+    mayExpand(command.lexed[index]?.parts ?? [])
+      ? this.copies().hiddenFlags(command, index)
+      : undefined;
 
   /** How the words of a call are read as pieces, where its body leaves `callerWords`. */
   private readonly pieceReading = (
@@ -99,7 +100,7 @@ export class ShellCalls {
     callerWords,
     isEditable,
     words: this.words,
-    unseen: this.mayGiveUnseenFlag,
+    hidden: this.hiddenFlags,
     own: this.reading.ownWords,
   });
 

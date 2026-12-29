@@ -4,7 +4,7 @@ import type { Invocation } from "../shell-invocations/found-invocations.js";
 import { parameterFormOf } from "../shell-lexer/parameter-forms.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
 import type { Slot } from "./caller-slots.js";
-import { mayHoldUnseenFlag, valueMayBeFlag } from "./flag-places.js";
+import { ANY_HIDDEN_FLAGS, anyOf, type HiddenFlags, partsHide } from "./hidden-flags.js";
 import { mayReadAny, onlyPart, variableUse } from "./variable-uses.js";
 import { type OuterNames, readParts } from "./word-reading.js";
 
@@ -90,25 +90,33 @@ export function readsCopy(
 export interface KnownSets {
   readonly reachingSets: ReachingSets;
   readonly sets: ReadonlyMap<number, PlacedSet>;
+  /** Whether the text leaves the field separator of the shell as it is (open-names.ts). */
+  readonly isSeparatorKnown: boolean;
 }
 
 /**
- * Whether the word at `index` may give an old flag the tool does not see (flag-places.ts): by
- * its own literal parts, and for a whole variable (`"$out"`), by the value of every set that
- * reaches it (`out="$dir/a.ts"` rules a flag out). A value from outside the text may be any.
+ * What the word at `index` gives that the tool does not see (hidden-flags.ts): by its own literal
+ * parts, and for a whole variable (`"$out"`), by the value of every set that reaches it
+ * (`out="$dir/a.ts"` rules a flag out). A value from outside the text may be any. The shell
+ * splits a variable that is not quoted here, whatever its later uses do.
  */
-export function mayGiveUnseenFlag(command: Invocation, index: number, known: KnownSets): boolean {
+export function hiddenFlagsOf(command: Invocation, index: number, known: KnownSets): HiddenFlags {
   const parts = command.lexed[index]?.parts ?? [];
   const { text } = command.script;
   const use = variableUse(text, parts);
-  const isWhole = use !== undefined && use.elements === undefined;
-  if (!mayHoldUnseenFlag(text, parts) || !isWhole) {
-    return mayHoldUnseenFlag(text, parts);
+  if (use === undefined || use.elements !== undefined) {
+    return partsHide(text, parts, known.isSeparatorKnown);
   }
   const reaching = known.reachingSets(use.name, command.words[index]?.start ?? 0);
-  return reaching === undefined || reaching.some((offset) => mayHoldFlag(known.sets.get(offset)));
+  const hidden =
+    reaching === undefined
+      ? ANY_HIDDEN_FLAGS
+      : anyOf(reaching.map((offset) => setHides(known.sets.get(offset), known)));
+  return use.isQuoted ? hidden : { whole: hidden.split, split: hidden.split };
 }
 
-/** Whether a reaching set may give an old flag: from outside, or by its value's parts. */
-const mayHoldFlag = (set: PlacedSet | undefined): boolean =>
-  set?.parts === undefined || valueMayBeFlag(set.invocation.script.text, set.parts);
+/** What a reaching set hides: any word from outside the text, else what its value's parts do. */
+const setHides = (set: PlacedSet | undefined, { isSeparatorKnown }: KnownSets): HiddenFlags =>
+  set?.parts === undefined
+    ? ANY_HIDDEN_FLAGS
+    : partsHide(set.invocation.script.text, set.parts, isSeparatorKnown);

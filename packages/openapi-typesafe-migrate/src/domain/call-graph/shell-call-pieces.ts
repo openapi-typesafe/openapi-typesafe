@@ -19,8 +19,9 @@ import {
   mayGiveFlag,
   mayHoldUnseenFlag,
 } from "./flag-places.js";
+import { type HiddenFlags, NO_HIDDEN_FLAGS } from "./hidden-flags.js";
 import type { CallerWords } from "./parameter-shifts.js";
-import { mayExpand, type WordReader, type WordReading } from "./word-reading.js";
+import type { WordReader, WordReading } from "./word-reading.js";
 
 /**
  * The words of a shell call as pieces of the call graph (docs/architecture/migrate-call-graph.md,
@@ -76,10 +77,10 @@ export interface PieceReading {
   /** The one reading of words (word-reading.ts). */
   readonly words: WordReader;
   /**
-   * Whether a written word may give an old flag the tool does not see, with what the text sets
-   * its variables to (flag-places.ts); by the word's own parts where not given.
+   * What a written word gives that the tool does not see, with what the text sets its variables
+   * to (hidden-flags.ts); any word where not given.
    */
-  readonly unseen?: (command: Invocation, index: number) => boolean;
+  readonly hidden?: (command: Invocation, index: number) => HiddenFlags | undefined;
   /** The words a forward gives where no caller sets what it reads (just-calls.ts). */
   readonly own?: ((forward: ForwardPiece, word: ShellWord) => readonly OwnWord[]) | undefined;
 }
@@ -159,7 +160,7 @@ function forwardPiece(invocation: Invocation, index: number, reading: PieceReadi
  * its place, and the old flags of the `set` are the call's own (`GraphCall.passed`).
  */
 const replacedWord = (isOneField: boolean): ArgPiece => ({
-  ...{ kind: "written", value: "", isOneField, isFlagRuledOut: true },
+  ...{ kind: "written", value: "", isOneField, hidden: NO_HIDDEN_FLAGS },
 });
 
 /** The pieces of the words of `invocation` from index `from` (above). */
@@ -192,9 +193,8 @@ export function piecesAt(
     }
     const word = invocation.words[index] as ShellWord;
     const one = isOneField(text, lexed.parts);
-    const mayGive = reading.unseen?.(invocation, index) ?? mayHoldUnseenFlag(text, lexed.parts);
-    const isFlagRuledOut = mayExpand(lexed.parts) && !mayGive;
-    const piece = { kind: "written", value: word.value, isOneField: one, isFlagRuledOut } as const;
+    const hidden = reading.hidden?.(invocation, index);
+    const piece = { kind: "written", value: word.value, isOneField: one, hidden } as const;
     return [reading.isEditable ? { ...piece, word } : piece];
   });
 }

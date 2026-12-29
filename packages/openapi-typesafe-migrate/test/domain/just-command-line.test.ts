@@ -39,13 +39,13 @@ describe("readJustCommandLine", () => {
 
 describe("settingPiece", () => {
   it("settingPiece rules a flag out by the start of the value, not of the word", () => {
-    const piece = { kind: "written", isOneField: false, isFlagRuledOut: true } as const;
+    const piece = { kind: "written", isOneField: false } as const;
 
     const pieces = ["f=$X", "f=out/$X"].map((value) => settingPiece({ ...piece, value }, 2));
 
     expect(pieces).toEqual([
-      { ...piece, value: "$X", isFlagRuledOut: false },
-      { ...piece, value: "out/$X", isFlagRuledOut: true },
+      { ...piece, value: "$X", hidden: { whole: "any", split: "any" } },
+      { ...piece, value: "out/$X", hidden: { whole: "none", split: "none" } },
     ]);
   });
 });

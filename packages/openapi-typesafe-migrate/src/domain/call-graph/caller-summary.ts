@@ -1,7 +1,9 @@
 import type { OpenEdge } from "../closed-set.js";
 import { passedFlags, splitFields } from "../shell-policy/caller-arguments.js";
 import type { ShellWord } from "../shell-word-parts.js";
+import type { ArgPiece } from "./caller-slots.js";
 import type { GraphCall } from "./graph-calls.js";
+import { ANY_HIDDEN_FLAGS, type HiddenFlags } from "./hidden-flags.js";
 
 /**
  * What reaches a slot of a body, folded into a summary of a constant size (docs/architecture/
@@ -21,8 +23,9 @@ export interface ReachedSite {
   /** The old flags of its words as written, and of their fields where the shell splits them. */
   readonly flags: readonly string[];
   readonly splitFlags: readonly string[];
-  /** Why its words may hold more than the tool sees (`$X`, an unread part). */
+  /** Why its words may hold more than the tool sees (`$X`, an unread part), read the same ways. */
   readonly edge: OpenEdge | undefined;
+  readonly splitEdge: OpenEdge | undefined;
   readonly isEditable: boolean;
 }
 
@@ -101,11 +104,17 @@ export const unprovenSummary = (summary: ReachSummary): ReachSummary => ({
 export const siteFlags = (site: ReachedSite, isSplit: boolean): readonly string[] =>
   isSplit ? site.splitFlags : site.flags;
 
+/** Why a site may pass more than its flags, by how the words that reach the slot are read. */
+export const siteEdge = (site: ReachedSite, isSplit: boolean): OpenEdge | undefined =>
+  isSplit ? site.splitEdge : site.edge;
+
 /** The summary of one site, whose words stand at a proven place or not. */
 export function siteSummary(site: ReachedSite, isProven: boolean): ReachSummary {
-  const isRenamable = isProven && site.isEditable && site.edge === undefined;
+  const isEditable = isProven && site.isEditable;
   const reachOf = (isSplit: boolean): FlagReach =>
-    siteFlags(site, isSplit).length === 0 ? NO_FLAGS : { refusal: site, isRenamable };
+    siteFlags(site, isSplit).length === 0
+      ? NO_FLAGS
+      : { refusal: site, isRenamable: isEditable && siteEdge(site, isSplit) === undefined };
   return {
     flags: new Set(site.flags),
     whole: reachOf(false),
@@ -114,34 +123,47 @@ export function siteSummary(site: ReachedSite, isProven: boolean): ReachSummary 
   };
 }
 
+type WrittenPiece = Extract<ArgPiece, { kind: "written" }>;
+
 /**
- * The site of a call whose written words fill a slot, or of the flags it gives otherwise. Where
- * the slot stands at no flag place of the generator (flag-places.ts), only the old flags the
- * tool sees count: the words it does not see give no edge.
+ * Why a call may pass an old flag that no word shows, by one reading of its words. Where the slot
+ * stands at no flag place of the generator (flag-places.ts), only a flag that a value of the text
+ * writes counts. The call's own open part (`xargs`, a line not read) comes first, as one step
+ * with its flags.
  */
+function edgeOf(
+  call: GraphCall,
+  pieces: readonly WrittenPiece[],
+  reading: { readonly by: keyof HiddenFlags; readonly isFlagPlace: boolean },
+): OpenEdge | undefined {
+  const { by, isFlagPlace } = reading;
+  const hides = ({ hidden = ANY_HIDDEN_FLAGS }: WrittenPiece) =>
+    hidden[by] === "flag" || (isFlagPlace && hidden[by] === "any");
+  const words = passedFlags(pieces.filter(hides).map(({ value }) => value));
+  const hidden = words.kind === "open" ? words.edge : undefined;
+  if (!isFlagPlace) {
+    return hidden;
+  }
+  return call.edge ?? hidden ?? (call.passed?.kind === "open" ? call.passed.edge : undefined);
+}
+
+/** The site of a call whose written words fill a slot, or of the flags it gives otherwise. */
 export function callSite(
   call: GraphCall,
-  values: readonly string[],
-  filled: { readonly words: readonly ShellWord[]; readonly isFlagPlace: boolean },
+  pieces: readonly WrittenPiece[],
+  isFlagPlace: boolean,
 ): ReachedSite {
-  const { words, isFlagPlace } = filled;
-  const whole = passedFlags(values);
-  const split = passedFlags(splitFields(values));
+  const values = pieces.map(({ value }) => value);
   const given = call.passed?.items ?? [];
-  // The call's own open part (`xargs`, a line not read) comes first, as one step with its flags.
-  const open =
-    call.edge ??
-    (whole.kind === "open" ? whole.edge : undefined) ??
-    (call.passed?.kind === "open" ? call.passed.edge : undefined);
-  const edge = isFlagPlace ? open : undefined;
   return {
     path: call.path,
     at: call.at,
     location: call.location,
-    words,
-    flags: [...new Set([...whole.items, ...given])],
-    splitFlags: [...new Set([...split.items, ...given])],
-    edge,
+    words: pieces.flatMap(({ word }) => (word === undefined ? [] : [word])),
+    flags: [...new Set([...passedFlags(values).items, ...given])],
+    splitFlags: [...new Set([...passedFlags(splitFields(values)).items, ...given])],
+    edge: edgeOf(call, pieces, { by: "whole", isFlagPlace }),
+    splitEdge: edgeOf(call, pieces, { by: "split", isFlagPlace }),
     // Flags that no word of the call shows (its own `set`) have no place to be renamed at.
     isEditable: call.isEditable && given.length === 0,
   };

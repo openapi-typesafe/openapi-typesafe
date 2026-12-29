@@ -9,6 +9,7 @@ import { APPENDED_WORD_CASES } from "./appended-word-cases.js";
 import { BUILTIN_WRITE_CASES } from "./builtin-write-cases.js";
 import { COMMAND_WRITE_CASES } from "./command-write-cases.js";
 import { FLAG_PLACE_CASES } from "./flag-place-cases.js";
+import { HELD_WORD_CASES } from "./held-word-cases.js";
 import { HOST_TEXT_CASES } from "./host-text-cases.js";
 import { JUST_GENERATOR_CASES } from "./just-generator-cases.js";
 import { JUST_MODULE_CASES } from "./just-module-cases.js";
@@ -508,6 +509,7 @@ export const CALL_GRAPH_CASES: readonly CallGraphCase[] = [
   ...OTHER_CASES,
   ...CONTINUED_CASES,
   ...FLAG_PLACE_CASES,
+  ...HELD_WORD_CASES,
   ...HOST_TEXT_CASES,
   ...COMMAND_WRITE_CASES,
   ...BUILTIN_WRITE_CASES,

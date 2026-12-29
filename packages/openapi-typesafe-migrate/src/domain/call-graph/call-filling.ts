@@ -85,16 +85,6 @@ export function callFilling(call: GraphCall, slot: Slot): SlotFilling {
 }
 
 /**
- * The site of a call whose written words fill a slot: a word whose literal parts rule out a flag
- * (`"$d/a.json"`) gives none the tool does not see (flag-places.ts).
- */
-function filledSite(call: GraphCall, written: SlotFilling["written"], asked: AskedSlot) {
-  const values = written.flatMap((piece) => (piece.isFlagRuledOut ? [] : [piece.value]));
-  const words = written.flatMap((piece) => (piece.word === undefined ? [] : [piece.word]));
-  return callSite(call, values, { words, isFlagPlace: asked.isFlagPlace });
-}
-
-/**
  * The sites of a call whose words fill a slot: the call, for the words it writes itself, and each
  * place that defines a value it passes (`f := '-it'` of `{{f}}`), where the user changes it.
  */
@@ -113,7 +103,7 @@ export function filledSites(
   }
   return [...places].map(([location, pieces]) =>
     location === call.location
-      ? filledSite(call, pieces, asked)
-      : filledSite({ ...defined, location }, pieces, asked),
+      ? callSite(call, pieces, asked.isFlagPlace)
+      : callSite({ ...defined, location }, pieces, asked.isFlagPlace),
   );
 }

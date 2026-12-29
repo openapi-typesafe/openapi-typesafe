@@ -23,7 +23,7 @@ const OLD_FLAG_SPELLINGS: readonly string[] = [
 ];
 
 /** The text of a word as literal runs and expansions, in order: `"$d/a.json"` is $, "/a.json". */
-function literalRuns(text: string, parts: readonly WordPart[]): (string | undefined)[] {
+export function literalRuns(text: string, parts: readonly WordPart[]): (string | undefined)[] {
   return parts.flatMap((part) => partRuns(text, part));
 }
 
@@ -66,23 +66,16 @@ export function mayHoldUnseenFlag(text: string, parts: readonly WordPart[]): boo
 export const mayBeginFlag = (start: string): boolean =>
   OLD_FLAG_SPELLINGS.some((flag) => flag.startsWith(start) || start.startsWith(flag));
 
+/** Whether a text holds an old flag at any place. */
+export const holdsOldFlag = (text: string): boolean =>
+  OLD_FLAG_SPELLINGS.some((flag) => text.includes(flag));
+
 /** The text of a word before the first part the shell expands or a runner fills. */
 const LITERAL_START_RE = /^[^$`{]*/;
 
 /** Whether a word read after quote removal is written whole, or may expand to an old flag. */
 export const mayHideFlag = (value: string): boolean =>
   !expandsWord(value) || mayBeginFlag(LITERAL_START_RE.exec(value)?.[0] ?? "");
-
-/**
- * Whether a variable's value, set in the text the tool reads, may be an old flag where a word
- * gives it whole: a literal value only where it starts with `-`, any other by its parts (above).
- */
-export function valueMayBeFlag(text: string, parts: readonly WordPart[]): boolean {
-  if (mayExpand(parts)) {
-    return mayHoldUnseenFlag(text, parts);
-  }
-  return literalRuns(text, parts).join("").startsWith(OPTION_PREFIX);
-}
 
 /** Whether the word at `index` is the value of an option of the generator before it (`-o x`). */
 export function isOptionValue(command: Invocation, index: number, from: number): boolean {

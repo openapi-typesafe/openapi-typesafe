@@ -3,6 +3,7 @@ import { CallerGraph } from "../call-graph/caller-graph.js";
 import {
   type CallerReach,
   type ReachedSite,
+  siteEdge,
   siteFlags,
   unprovenSummary,
 } from "../call-graph/caller-summary.js";
@@ -116,7 +117,7 @@ function siteSteps(site: ReachedSite, reading: SiteReading): Finding[] {
   const flags = siteFlags(site, reading.isSplit);
   const isSplitUnknown = reading.isSplit && !reading.isKnownSplit;
   const closed = closedSet(flags);
-  const edge = isSplitUnknown ? SPLIT_UNKNOWN : site.edge;
+  const edge = isSplitUnknown ? SPLIT_UNKNOWN : siteEdge(site, reading.isSplit);
   const passed = edge === undefined ? closed : opened(closed, edge);
   const offset = site.path === reading.path ? site.at : reading.start;
   return callerArgumentsSteps(

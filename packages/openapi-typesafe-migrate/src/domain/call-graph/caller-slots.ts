@@ -1,6 +1,7 @@
 import type { RunnerRules } from "../runner-rules.js";
 import type { PositionalSlot } from "../shell-lexer/parameter-forms.js";
 import type { ShellWord } from "../shell-word-parts.js";
+import type { HiddenFlags } from "./hidden-flags.js";
 import type { ParameterShift } from "./parameter-shifts.js";
 
 /**
@@ -65,10 +66,10 @@ export type ArgPiece =
       /** The word of the text, where the call is one the tool may edit. */
       readonly word?: ShellWord;
       /**
-       * Whether its literal parts rule out an old flag though it expands (`"$d/a.json"`,
-       * flag-places.ts): the shell gives the generator no flag the tool does not see there.
+       * What it may give that the tool does not see (hidden-flags.ts): nothing where its literal
+       * parts rule an old flag out (`"$d/a.json"`), any word where not given.
        */
-      readonly isFlagRuledOut?: boolean;
+      readonly hidden?: HiddenFlags | undefined;
       /** Where the word is written, where that is not at the call (a variable's value). */
       readonly location?: string | undefined;
     }

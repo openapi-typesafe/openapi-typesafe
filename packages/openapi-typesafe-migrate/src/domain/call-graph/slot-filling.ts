@@ -11,6 +11,7 @@ import {
   type ShiftedSlot,
   type Slot,
 } from "./caller-slots.js";
+import { ANY_HIDDEN_FLAGS, type HiddenFlags } from "./hidden-flags.js";
 import { throughRunners } from "./runner-pieces.js";
 
 /**
@@ -80,8 +81,17 @@ const isValueOption = (piece: ArgPiece): boolean =>
 /** A piece that is one field and the value of an option (`-o "$OUT"`): no flag the tool misses. */
 const asValue = (piece: ArgPiece): ArgPiece =>
   piece.kind === "written" && piece.isOneField && expandsWord(piece.value)
-    ? { ...piece, isFlagRuledOut: true }
+    ? { ...piece, hidden: valueHides(piece.hidden ?? ANY_HIDDEN_FLAGS) }
     : piece;
+
+/**
+ * What the value of an option hides: read whole, only a flag the text itself writes there, which
+ * the generator does not take as a value (`-o "$F"` with `F=-it`); split, any field but the first.
+ */
+const valueHides = ({ whole, split }: HiddenFlags): HiddenFlags => ({
+  whole: whole === "flag" ? whole : "none",
+  split,
+});
 
 /** The words a forward gives where no caller sets what it reads, as written pieces. */
 const ownPieces = ({ own = [], isOneField }: ForwardPiece) =>

@@ -339,8 +339,13 @@ it. All three must hold:
    or a file extension later in the word rules nothing out: a caller's `--redoc=conf` makes
    `"$1/redocly.yaml"` the old flag `--redoc=conf/redocly.yaml`, and any option may be written
    `--name=value`. A variable word (`"$want"`) is read by every value that reaches it
-   (`ParameterCopies.mayGiveUnseenFlag`): a literal value is a flag only where it starts with
-   `-`, an open value by this rule, and a value from outside the file may be anything. The
+   (`ParameterCopies.hiddenFlags`, `hidden-flags.ts`): a literal value is a flag only where it
+   starts with `-`, an open value by this rule, and a value from outside the file may be
+   anything. Each value has two answers, one read whole and one for the fields the shell splits
+   it into: `F="b.yaml -it"` hides a flag in `$F` and none in `"$F"`. A quoted word keeps both,
+   since the body it reaches may split it (`$1`); the site then answers by the reading that
+   holds there (`ReachedSite.edge`, `splitEdge`). Where the file sets IFS, an old flag anywhere
+   in the value counts. The
    argv rule asks the same predicate for an open free word (`argv-roles.ts`), so a word ruled
    out here keeps the rename there too.
 3. **The command is known to run the generator** (`GeneratorRun.isKnown` in
@@ -354,7 +359,8 @@ The pass asks each slot with its place (`AskedSlot`): a state is (body, slot, pl
 place that is not a flag place, an open edge, the entry of the body and the open words of a
 call add nothing; a literal old flag a caller writes there still counts, wherever it stands
 (`f -it a.yaml` renames `-it`, since bash gives the generator `-it` there whatever the place
-would be). A written word whose literal parts rule a flag out is no value of the site, and a
+would be), and so does one that a value of the file writes (`F=-it` and `-o "$F"`, `HiddenFlag`
+`flag`). A written word whose literal parts rule a flag out gives the site no edge, and a
 generator word whose literal parts rule a flag out asks no slot at all. A package script asks
 the same place: its appended words are slots of its generator (`appendedSlots`), of which the
 first may be the spec or the value of its last option, so `npm run gen -- "$1"` into a script that

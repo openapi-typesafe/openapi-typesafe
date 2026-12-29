@@ -1,5 +1,5 @@
 import type { ArgPiece } from "./caller-slots.js";
-import { mayHideFlag } from "./flag-places.js";
+import { textHides } from "./hidden-flags.js";
 
 /**
  * The words of a `just` command line: its options, the variables it sets (`f=-it`, `--set f -it`)
@@ -115,5 +115,5 @@ export function settingPiece(piece: ArgPiece, valueStart: number): ArgPiece {
     return piece;
   }
   const value = piece.value.slice(valueStart);
-  return { ...piece, value, isFlagRuledOut: !mayHideFlag(value) };
+  return { ...piece, value, hidden: textHides(value) };
 }
