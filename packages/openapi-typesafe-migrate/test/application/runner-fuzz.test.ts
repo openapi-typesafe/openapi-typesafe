@@ -25,7 +25,13 @@ import {
  */
 
 const SEED = Number(process.env.ORACLE_SAMPLE_SEED ?? 19);
-const PROJECTS_PER_KIND = 30;
+/** The wrappers have more forms, and each project takes less time. */
+const PROJECTS_PER_KIND: Readonly<Record<RunnerKind, number>> = {
+  manifest: 30,
+  wrapper: 40,
+  just: 30,
+  import: 30,
+};
 const MIN_RUN_SHARE = 0.3;
 /**
  * The least share of clean projects whose generator is renamed. A word of a recipe's own line
@@ -33,6 +39,7 @@ const MIN_RUN_SHARE = 0.3;
  */
 const MIN_CLEAN_RENAMED: Readonly<Record<RunnerKind, number>> = {
   manifest: 0.5,
+  wrapper: 0.3,
   just: 0.2,
   import: 0.1,
 };
@@ -41,7 +48,7 @@ const FUZZ_TIMEOUT_MS = 170_000;
 
 const programsFor = (kind: RunnerKind, context: Skipper): RunnerPrograms => ({
   bash: bash5For(context),
-  just: kind === "manifest" ? undefined : justFor(context),
+  just: kind === "manifest" || kind === "wrapper" ? undefined : justFor(context),
 });
 
 /** What the migration of one project did to its runs. */
@@ -69,7 +76,7 @@ describe("the call graph against npm and just", () => {
       const programs = programsFor(kind, context);
 
       const results = [];
-      for (const project of runnerProjects(kind, SEED, PROJECTS_PER_KIND)) {
+      for (const project of runnerProjects(kind, SEED, PROJECTS_PER_KIND[kind])) {
         results.push(await checked(project, programs));
       }
 

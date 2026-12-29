@@ -4,12 +4,14 @@ import { picker } from "./shell-grammar.js";
  * Seeded projects for the differential fuzz of the call graph (runner-fuzz.test.ts): a chain of
  * bodies, where the first runs the generator and each next one calls the body before it. A body
  * is a package.json script, a shell file or a just recipe, and `ci.sh` calls the last one. The
+ * `wrapper` kind writes what wrappers of a generator do: variables that hold several words, an
+ * option a file takes for itself, a function that runs its words, a file that runs itself. The
  * real npm and just decide what the generator gets (runner-oracle.ts).
  */
 
-export type RunnerKind = "manifest" | "just" | "import";
+export type RunnerKind = "manifest" | "wrapper" | "just" | "import";
 
-export const RUNNER_KINDS: readonly RunnerKind[] = ["manifest", "just", "import"];
+export const RUNNER_KINDS: readonly RunnerKind[] = ["manifest", "wrapper", "just", "import"];
 
 /** The files of a project; `ci.sh` starts it. */
 export type RunnerProject = Readonly<Record<string, string>>;
@@ -25,6 +27,7 @@ interface Body {
 /** The parts of a project as they are written. */
 interface Draft {
   readonly random: Random;
+  readonly pool: WordPool;
   readonly bodies: Body[];
   readonly scripts: Record<string, string>;
   readonly files: Record<string, string>;
@@ -34,10 +37,10 @@ interface Draft {
 
 const BODY_KINDS: Readonly<Record<RunnerKind, readonly BodyKind[]>> = {
   manifest: ["script", "script", "file"],
+  wrapper: ["file", "file", "script"],
   just: ["recipe", "recipe", "script", "file"],
   import: ["recipe", "recipe", "file"],
 };
-const MAX_BODIES = 4;
 const MAX_CALLS = 3;
 const GENERATOR = "npx openapi-typescript a.yaml";
 /** The words `ci.sh` passes: old flags alone, between other words, and inside one word. */
@@ -75,6 +78,47 @@ const SHELL_STARTS = [
   'if [ "$1" = x ]; then shift; fi; ',
   'set -- "$2" "$1"; ',
 ];
+/** The words a project of a kind is written with. */
+interface WordPool {
+  readonly starts: readonly string[];
+  readonly reads: readonly string[];
+  readonly callerWords: readonly string[];
+  /** What stands before a call. */
+  readonly prefixes: readonly string[];
+  /** The first lines of `ci.sh`. */
+  readonly preludes: readonly string[];
+  readonly maxBodies: number;
+}
+
+const PLAIN_POOL: WordPool = {
+  starts: SHELL_STARTS,
+  reads: SHELL_READS,
+  callerWords: CALLER_WORDS,
+  prefixes: [""],
+  preludes: [""],
+  maxBodies: 4,
+};
+const HELD_WORDS = ["b.yaml -it", "-it", "-it", "x --enum"];
+/** A file that runs itself once more, with a flag of its own. */
+const againWith = (flag: string): string =>
+  `if [ -z "$D" ]; then export D=1; bash "$0" ${flag} "$@"; exit; fi; `;
+const WRAPPER_POOL: WordPool = {
+  starts: [
+    "",
+    '[ "$1" = -o ] && shift; ',
+    '[ "$1" = -o ] && shift; ',
+    'if [ "$1" = -o ]; then OUT="$2"; shift 2; fi; ',
+    ...HELD_WORDS.map((words) => `F="${words}"; `),
+    'F="x"; F+=" -it"; ',
+    againWith("-it"),
+    againWith("--enum"),
+  ],
+  reads: ['"$@"', '"$@"', '"$@"', '"$1"', `"\${@: -1}"`, "$F", '"$F"', '"$@" $F', '-o "$F" "$@"'],
+  callerWords: ['-o "$E"', '-o "$E"', "-o $E", "$E", '"$E"', 'x "$E"', "--enum", "-it", ""],
+  prefixes: ["", "", "run ", "env "],
+  preludes: HELD_WORDS.map((words) => `E="${words}"\nrun() { "$@"; }\n`),
+  maxBodies: 2,
+};
 const SCRIPT_CALLS = ["npm run", "npm run --silent", "npm"];
 const RECIPE_CALLS = ["just", "just", "just v=-it", "just --set v x"];
 const PARAMETERS = [[], ["a"], ["a", "*r"], ["*r"], ["+r"], ["a='-it'"], ["a=v"], ["b", "a=b"]];
@@ -115,9 +159,9 @@ function addScript(draft: Draft, name: string): void {
 }
 
 function addFile(draft: Draft, name: string): void {
-  const { random, files } = draft;
-  const start = random.pick(SHELL_STARTS);
-  const read = random.pick(SHELL_READS);
+  const { random, pool, files } = draft;
+  const start = random.pick(pool.starts);
+  const read = random.pick(pool.reads);
   files[`${name}.sh`] = random.chance(0.15)
     ? `${start}bash -c "${innerCommand(draft, "$1").replaceAll('"', "")}"\n`
     : `${start}${innerCommand(draft, read)}\n`;
@@ -166,22 +210,26 @@ const countUpTo = ({ pick }: Random, most: number): number =>
 
 function runnerProject(random: Random, kind: RunnerKind): RunnerProject {
   const isPositional = random.chance(0.35);
-  const draft: Draft = { random, bodies: [], scripts: {}, files: {}, recipes: [], isPositional };
-  for (let at = countUpTo(random, MAX_BODIES); at > 0; at -= 1) {
+  const pool = kind === "wrapper" ? WRAPPER_POOL : PLAIN_POOL;
+  const parts = { bodies: [], scripts: {}, files: {}, recipes: [] };
+  const draft: Draft = { random, pool, ...parts, isPositional };
+  for (let at = countUpTo(random, pool.maxBodies); at > 0; at -= 1) {
     const body = { kind: random.pick(BODY_KINDS[kind]), name: `b${draft.bodies.length}` };
     ADD_BODY[body.kind](draft, body.name);
     draft.bodies.push(body);
   }
   const top = draft.bodies.at(-1) as Body;
-  const calls = Array.from({ length: countUpTo(random, MAX_CALLS) }, () =>
-    callOf(draft, random.chance(0.8) ? top : random.pick(draft.bodies), random.pick(CALLER_WORDS)),
-  );
+  const prelude = random.pick(pool.preludes);
+  const calls = Array.from({ length: countUpTo(random, MAX_CALLS) }, () => {
+    const body = random.chance(0.8) ? top : random.pick(draft.bodies);
+    return `${random.pick(pool.prefixes)}${callOf(draft, body, random.pick(pool.callerWords))}`;
+  });
   const manifest = { devDependencies: { "openapi-typescript": "^7" }, scripts: draft.scripts };
   return {
     ...draft.files,
     ...(draft.recipes.length > 0 ? justFiles(draft, kind) : {}),
     "package.json": `${JSON.stringify(manifest, null, 2)}\n`,
-    "ci.sh": `${calls.join("\n")}\n`,
+    "ci.sh": `${prelude}${calls.join("\n")}\n`,
   };
 }
 
