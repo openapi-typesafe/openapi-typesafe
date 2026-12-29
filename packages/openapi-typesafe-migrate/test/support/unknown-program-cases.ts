@@ -38,6 +38,7 @@ const SHELL_CASES: readonly CallGraphCase[] = [
   script("a runner in a parameter", '"$1" gen -it\n', 1),
   script("a runner the shell finds", "$(command -v pnpm) gen -it\n", 1),
   script("an array over lines", `a=(\n  pnpm\n  gen -it\n)\n${ALL}\n`, 1),
+  script("an array of a runner's own words", `a=(run gen -- -it)\nnpm ${ALL}\n`, 1),
   script("an array of the words after the manager", `a=(gen -it)\npnpm ${ALL}\n`, 1),
   stepped("a manager in a batch file", { "ci.bat": "%PM% gen -it\r\n" }, ["ci.bat:1"]),
   stepped("a script that cmd continues", { "ci.cmd": "call npm run gen -- ^\r\n  -it\r\n" }, [
@@ -108,6 +109,15 @@ const RECIPE_CASES: readonly CallGraphCase[] = [
   ),
 );
 
+const SCRIPT_AND_RECIPE = just(
+  "a dependency on a recipe with a script's name",
+  {
+    "package.json": SCRIPT,
+    justfile: "gen a b:\n    npm run gen -- {{a}}\nci: (gen 'y' '-it')\n",
+  },
+  [],
+);
+
 /** The graph reads a computed name in a recipe as a call it cannot see, so the script keeps it. */
 const COMPUTED_JUST: CallGraphCase = {
   ...just(
@@ -140,5 +150,6 @@ export const UNKNOWN_PROGRAM_CASES: readonly CallGraphCase[] = [
   ...JUST_CASES,
   ...RECIPE_CASES,
   COMPUTED_JUST,
+  SCRIPT_AND_RECIPE,
   ...CLEAN_CASES,
 ];

@@ -69,17 +69,11 @@ interface FrontEnds {
   readonly callsOf: (path: string) => ShellCalls | undefined;
 }
 
-/** The tests of what the graph and the index read at a `path:line`. */
-interface Readings {
-  readonly isRunRead: IsRunRead;
-  readonly isCallRead: (location: string, name: string) => boolean;
-}
-
 /**
- * Whether the graph reads a call of a function's name in a shell text. It knows which of the
- * definitions of the name the call runs, so its answer holds also where that one is no callee.
+ * Whether the graph reads a call of a function's name at a place of a shell text. It knows which
+ * definition the call runs, so its answer holds also where that one is no callee.
  */
-function readCalls(callsOf: FrontEnds["callsOf"]): Readings["isCallRead"] {
+function functionCalls({ callsOf }: FrontEnds): (location: string, name: string) => boolean {
   const known = new Map<string, ReadonlySet<string>>();
   return (location, name) => {
     const path = location.slice(0, location.lastIndexOf(LOCATION_SEPARATOR));
@@ -99,10 +93,12 @@ function readCalls(callsOf: FrontEnds["callsOf"]): Readings["isCallRead"] {
 /** The callees of the bodies by kind and name (above). */
 function calleesOf(
   bodies: readonly ReachedBody[],
-  recipes: RecipeNames,
-  { isRunRead, isCallRead }: Readings,
+  read: FrontEnds,
+  isRunRead: IsRunRead,
 ): ReachedCallee[] {
   const found = new Map<string, ReachedCallee & { paths: Set<string>; readAt: Set<string> }>();
+  const recipes = read.justfiles.recipeNames();
+  const isFunctionRead = functionCalls(read);
   for (const { body, owner, readAt } of bodies) {
     const [part = "", textPath = ""] = bodyParts(body);
     const kind = KINDS.get(part);
@@ -110,31 +106,29 @@ function calleesOf(
       const key = [kind, name].join(KEY_SEPARATOR);
       const places = found.get(key)?.readAt ?? new Set<string>();
       const isReadAt = (location: string) =>
-        places.has(location) || (kind === "function" && isCallRead(location, name));
+        places.has(location) ||
+        (kind === "function"
+          ? isFunctionRead(location, name)
+          : read.justfiles.isCallRead(location, name));
       const callee = found.get(key) ?? {
         ...{ kind: kind as CalleeKind, name, paths: new Set<string>(), readAt: places },
         ...{ owner: textFile(bodyParts(owner)[1] ?? ""), isReadAt, isRunRead },
       };
       callee.paths.add(textFile(textPath));
-      appendTo(places, readAt);
+      // A line may hold several runs of a script, so the index answers for each of them.
+      for (const place of kind === "script" ? [] : readAt) {
+        places.add(place);
+      }
       found.set(key, callee);
     }
   }
   return [...found.values()];
 }
 
-function appendTo<T>(set: Set<T>, items: Iterable<T>): void {
-  for (const item of items) {
-    set.add(item);
-  }
-}
-
 /** The callees of the graph whose words reach a generator that the plan renamed (above). */
 export const calleesIn =
-  (graph: CallerGraph, { justfiles, callsOf }: FrontEnds, index: ProjectCommandIndex | undefined) =>
-  (isRenamed: IsRenamed): readonly ReachedCallee[] =>
-    calleesOf(
-      graph.reachedFrom((body) => isRenamedBody(body, isRenamed)),
-      justfiles.recipeNames(),
-      { isRunRead: readRuns(index?.commands ?? []), isCallRead: readCalls(callsOf) },
-    );
+  (graph: CallerGraph, read: FrontEnds, index: ProjectCommandIndex | undefined) =>
+  (isRenamed: IsRenamed): readonly ReachedCallee[] => {
+    const bodies = graph.reachedFrom((body) => isRenamedBody(body, isRenamed));
+    return calleesOf(bodies, read, readRuns(index?.commands ?? []));
+  };

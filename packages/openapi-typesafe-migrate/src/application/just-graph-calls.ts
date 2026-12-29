@@ -76,6 +76,7 @@ export class JustGraphCalls {
   private readonly known = new Map<JustSource, ReadFile>();
   private readonly entries = new Map<string, JustEntry | undefined>();
   private calls: ReadonlyMap<BodyKey, readonly GraphCall[]> | undefined;
+  private read: ReadonlySet<string> | undefined;
 
   /** The texts of the justfiles by path; `shellsOf` gives the shell calls of other files. */
   constructor(
@@ -153,6 +154,16 @@ export class JustGraphCalls {
       }
     }
     return names;
+  }
+
+  /** Whether a call at a `path:line` runs a recipe by one of its names. */
+  isCallRead(location: string, name: string): boolean {
+    this.read ??= new Set(
+      [...this.recipeNames()].flatMap(([body, names]) =>
+        this.callsOf(body).flatMap((call) => names.map((one) => `${one} ${call.location}`)),
+      ),
+    );
+    return this.read.has(`${name} ${location}`);
   }
 
   /** The justfile at a path as a call runs it. */

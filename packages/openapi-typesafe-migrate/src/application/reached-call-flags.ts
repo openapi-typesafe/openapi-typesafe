@@ -44,8 +44,10 @@ const QUALIFIERS: ReadonlyMap<string, string> = new Map([
 const WINDOWS_ENDING_RE = /\.(?:cmd|exe)$/;
 /** A word the shell, make, cmd or a template fills. */
 const EXPANSION_RE = /[$%]|^\{\{$/;
-/** The end of a key or an assignment, whose value the text does not say how it uses. */
-const KEY_RE = /[=:]$/;
+/** The end of an assignment (`a=(`, `CMD="`): its words run where the text uses the name. */
+const ASSIGNED_RE = /=$/;
+/** The end of a key, whose value the text does not say how it uses. */
+const KEY_RE = /:$/;
 
 /** What stands before a word of a command. */
 interface Before {
@@ -169,7 +171,7 @@ export class CalledNames {
       const program = programOf(word);
       before = {
         runner: SCRIPT_RUNNERS.has(program) || program === JUST ? program : before.runner,
-        hasExpansion: before.hasExpansion || EXPANSION_RE.test(word),
+        hasExpansion: before.hasExpansion || EXPANSION_RE.test(word) || ASSIGNED_RE.test(word),
         hasKey: before.hasKey || KEY_RE.test(word),
       };
     }

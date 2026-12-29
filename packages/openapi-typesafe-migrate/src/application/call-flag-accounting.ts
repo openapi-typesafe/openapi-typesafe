@@ -120,12 +120,8 @@ function isUnanswered({ path }: CallScanFile, covers: CoversLine, call: FlaggedC
   const { callee, word, flags } = call;
   const isRead = (line: number) => {
     const location = `${path}:${line}`;
-    // The words that run a script or a recipe are read as commands; a line may hold several.
     const isRun = callee.kind === "script" || callee.kind === "recipe";
-    return (
-      (isRun && callee.isRunRead(location, word, flags)) ||
-      (callee.kind !== "script" && callee.isReadAt(location))
-    );
+    return callee.isReadAt(location) || (isRun && callee.isRunRead(location, word, flags));
   };
   return !call.lines.some((line) => covers(path, line) || (call.isAnswerable && isRead(line)));
 }
