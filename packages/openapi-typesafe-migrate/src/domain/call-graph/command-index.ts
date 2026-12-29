@@ -2,6 +2,7 @@ import { commandRoles } from "../command-roles.js";
 import { pushTo } from "../list-append.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
 import { calledNames, programValues, variableNames } from "../shell-policy/variable-calls.js";
+import { WordRunners } from "../word-runners.js";
 import { fedCall, type TextCall } from "./appended-calls.js";
 import { namedSegment, owningFunction } from "./shell-bodies.js";
 
@@ -15,12 +16,15 @@ export class CommandIndex {
   readonly bodies = new Map<string, Invocation[]>();
   /** The commands whose program the text does not tell. */
   readonly unresolved: Invocation[] = [];
+  /** Which commands may run their own words (word-runners.ts). */
+  readonly runners: WordRunners;
   private readonly names: ReturnType<typeof variableNames>;
 
   constructor(
     commands: readonly Invocation[],
     fedScripts: NonNullable<FoundInvocations["fedScripts"]>,
   ) {
+    this.runners = new WordRunners(commands);
     this.names = variableNames(commands);
     for (const invocation of commands) {
       this.add(invocation, this.names);
@@ -33,6 +37,24 @@ export class CommandIndex {
 
   /** The word values of a command, its program read through its variable (variable-calls.ts). */
   readonly valuesOf = (invocation: Invocation): string[] => programValues(invocation, this.names);
+
+  /**
+   * The functions that a call of a function gives another to run (`run g -it`): each word of it
+   * that is a name, but in a command of a package manager, whose words name scripts.
+   */
+  private addInner(invocation: Invocation, program: number | undefined): void {
+    if (program === undefined || !this.runners.callsRunner(invocation)) {
+      return;
+    }
+    if (this.runners.commandAt(invocation, this.valuesOf(invocation)) !== undefined) {
+      return;
+    }
+    for (const [at, { value }] of invocation.words.entries()) {
+      if (at > program) {
+        pushTo(this.byName, value, { invocation, at, isInner: true });
+      }
+    }
+  }
 
   private add(invocation: Invocation, names: ReturnType<typeof variableNames>): void {
     const { words } = invocation;
@@ -49,6 +71,7 @@ export class CommandIndex {
     for (const name of called ?? []) {
       pushTo(this.byName, name, { invocation, at: program as number });
     }
+    this.addInner(invocation, program);
     for (const [at, one] of words.entries()) {
       // A path a variable holds (`. "$L"` with `L=./lib.sh`) names the file its values name.
       const values = namedSegment(one.value) === undefined ? calledNames(one, names) : [one.value];

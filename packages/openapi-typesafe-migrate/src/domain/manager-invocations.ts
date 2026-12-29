@@ -59,7 +59,7 @@ export interface ManagerInvocation {
   readonly scope: CallScope;
 }
 
-const MANAGERS: ReadonlySet<string> = new Set(["npm", "pnpm", "yarn", "bun"]);
+export const MANAGERS: ReadonlySet<string> = new Set(["npm", "pnpm", "yarn", "bun"]);
 const RUN_SUBCOMMANDS: ReadonlySet<string> = new Set(["run", "run-script", "rum", "urn"]);
 const OPTION_PREFIX = "-";
 const NPM = "npm";

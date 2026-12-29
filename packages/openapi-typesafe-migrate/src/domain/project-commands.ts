@@ -11,6 +11,7 @@ import {
 import { changesFolder } from "./shell-policy/source-paths.js";
 import { programValues, variableNames } from "./shell-policy/variable-calls.js";
 import type { ShellCommand, ShellWord } from "./shell-word-parts.js";
+import { WordRunners } from "./word-runners.js";
 
 /**
  * The commands of the project's files that may run make or a package.json script, each read by
@@ -27,6 +28,11 @@ export interface ProjectCommand {
   readonly folder: string | undefined;
   /** Its words after quote removal; an expansion keeps its `$`. */
   readonly values: readonly string[];
+  /**
+   * Where another command starts among its words, which its program may run
+   * (word-runners.ts): `run npm run gen`.
+   */
+  readonly innerAt?: number | undefined;
   /** The package.json script it is a command of, for a manifest's command. */
   readonly script?: string | undefined;
   /** Whether it is the last command of its text: a runner appends its words to it. */
@@ -195,6 +201,7 @@ export function fileCommands(
     const firstLine = lineOf(starts, offset);
     const textStarts = lineStarts(text);
     const readings = folderReadings(text);
+    const runners = new WordRunners(invocations);
     let at = folder;
     return commands.map((invocation) => {
       const { words } = invocation;
@@ -204,7 +211,8 @@ export function fileCommands(
       const isLast = start === lastStart;
       const read = readings.get(start);
       const here = read?.isLater === true ? undefined : at;
-      const command = { path, line, folder: here, values, script, isLast, takesAppended };
+      const innerAt = runners.commandAt(invocation, values);
+      const command = { path, line, folder: here, values, innerAt, script, isLast, takesAppended };
       const next = readFolderAfter(here, words, read);
       at = next === undefined || isKept(next) ? next : undefined;
       return command;

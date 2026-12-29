@@ -121,16 +121,16 @@ function callSitesOf(
   manifests: ManifestScriptNames,
   workspace: ReadonlySet<string>,
 ): ScriptCallSite[] {
-  const folder =
-    command.folder === undefined ? undefined : managerFolder(command.values, command.folder);
+  const values = command.values.slice(command.innerAt ?? 0);
+  const folder = command.folder === undefined ? undefined : managerFolder(values, command.folder);
   const own = folder === undefined ? undefined : nearestManifest(folder, manifests);
   const scripts: CallableScripts = {
     own: withExpanded(own === undefined ? workspace : (manifests.get(own) ?? workspace)),
     workspace: withExpanded(workspace),
   };
   const isPassing = command.isLast && command.takesAppended === true;
-  const passing = isPassing ? appendedRules(command.values, scripts) : undefined;
-  const calls = scriptCalls(command.values, scripts);
+  const passing = isPassing ? appendedRules(values, scripts) : undefined;
+  const calls = scriptCalls(values, scripts);
   return calls.flatMap(({ name, passed, isWorkspace, folders, place }) => {
     const appendedBy = passing?.get(name);
     if (isExpandedName(name)) {
@@ -143,7 +143,8 @@ function callSitesOf(
     const targets =
       isWorkspace || own === undefined ? (named ?? manifestsWith(name, manifests)) : [own];
     const isHere = (place?.kind ?? HERE) === HERE;
-    const isSure = isHere && !isWorkspace && own !== undefined && calls.length === 1;
+    const isOwn = command.innerAt === undefined;
+    const isSure = isOwn && isHere && !isWorkspace && own !== undefined && calls.length === 1;
     return targets.map((manifest) => ({ manifest, name, command, passed, appendedBy, isSure }));
   });
 }

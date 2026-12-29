@@ -89,6 +89,8 @@ export function isSourceOf({ words }: Invocation, at: number): boolean {
 export interface TextCall {
   readonly invocation: Invocation;
   readonly at: number;
+  /** Whether another function runs the words from `at` on (word-runners.ts). */
+  readonly isInner?: boolean | undefined;
   /** The indexes of the words that are its pieces, where they are not all the words after. */
   readonly indexes?: readonly number[] | undefined;
   /** What the program of the call makes of those pieces (a package manager's `--`). */

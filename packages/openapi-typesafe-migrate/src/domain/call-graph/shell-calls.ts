@@ -3,7 +3,7 @@ import { type OpenEdge, opened } from "../closed-set.js";
 import { commandRoles } from "../command-roles.js";
 import type { FoundInvocations, Invocation } from "../shell-invocations/found-invocations.js";
 import { passedFlags } from "../shell-policy/caller-arguments.js";
-import { definitionsOf, isReplacedAt } from "../shell-policy/function-redefinitions.js";
+import { reachedFrom } from "../shell-policy/function-redefinitions.js";
 import { type OwnParameters, ownParameters } from "../shell-policy/positional-sets.js";
 import type { ShellWord } from "../shell-word-parts.js";
 import {
@@ -114,6 +114,11 @@ export class ShellCalls {
   /** The word values of a command, as a runner of scripts by name reads them (command-index.ts). */
   readonly valuesOf = (invocation: Invocation): string[] => this.index.valuesOf(invocation);
 
+  /** Where a command starts among the words of another one, given their values. */
+  innerCommandAt(invocation: Invocation, values: readonly string[]): number | undefined {
+    return this.index.runners.commandAt(invocation, values);
+  }
+
   /** What the files that the text sources define (positional-changers.ts). */
   get sourced(): CopyReading["sourced"] {
     return this.read.sourced;
@@ -206,19 +211,10 @@ export class ShellCalls {
 
   /** The calls of the script's own commands that run the definition of `name` at `at`. */
   topCallsOf(name: string, at: number): GraphCall[] {
-    const isReached = this.reachedFrom(name, at);
+    const isReached = reachedFrom(name, this.commands, at);
     return (this.index.byName.get(name) ?? [])
       .filter(({ invocation }) => !isInFunction(invocation) && isReached(invocation))
       .map((call) => this.callOf(call, name));
-  }
-
-  /** Whether a command runs where the definition of `name` at `at` is the one in force. */
-  private reachedFrom(name: string, at: number): (invocation: Invocation) => boolean {
-    const defined = definitionsOf(name, this.commands, at);
-    return ({ words }) => {
-      const start = words[0]?.start ?? 0;
-      return start >= at && !isReplacedAt(defined, start);
-    };
   }
 
   /** The calls of `name` in function bodies, which may run any of its definitions. */
@@ -252,7 +248,7 @@ export class ShellCalls {
 
   /** The calls through a variable that may run any function, written at or after `at`. */
   unresolvedFrom(name: string, at: number): GraphCall[] {
-    const isReached = this.reachedFrom(name, at);
+    const isReached = reachedFrom(name, this.commands, at);
     return this.index.unresolved
       .filter((invocation) => isInFunction(invocation) || isReached(invocation))
       .map((invocation) => {
@@ -305,7 +301,8 @@ export class ShellCalls {
       location: this.reading.locate(word.start),
       pieces,
       passed,
-      isSure: isReader && isUnset && (name === undefined || caller !== name),
+      isSure:
+        call.isInner !== true && isReader && isUnset && (name === undefined || caller !== name),
       isEditable: reading.isEditable,
     };
   }

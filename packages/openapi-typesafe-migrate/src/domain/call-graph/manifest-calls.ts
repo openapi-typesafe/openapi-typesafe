@@ -77,9 +77,12 @@ function scriptPieces(shell: () => ShellCalls, script: ManifestScript, appendedA
   return (invocation: Invocation, pieces: ArgPiece[]): ArgPiece[] => {
     const isOwnFrame = shell().bodyOf(invocation) === body;
     const own = isOwnFrame ? pieces.flatMap(emptyFrame) : pieces;
+    if (invocation.words[0]?.start !== appendedAt) {
+      return own;
+    }
     const values = invocation.words.map(({ value }) => value);
-    const isLast = invocation.words[0]?.start === appendedAt;
-    return isLast ? [...own, ...appendedPieces(values)] : own;
+    const inner = shell().innerCommandAt(invocation, values) ?? 0;
+    return [...own, ...appendedPieces(values.slice(inner))];
   };
 }
 
@@ -125,15 +128,17 @@ function managerCalls(shell: ShellCalls): ShellSite<GraphCall>[] {
   const replacements = builtinReplacements(shell.commands);
   return shell.commands.flatMap((invocation) => {
     const values = shell.valuesOf(invocation);
-    const read = readManagerInvocation(values);
+    const inner = shell.innerCommandAt(invocation, values) ?? 0;
+    const read = readManagerInvocation(values.slice(inner));
     if (read === undefined) {
       return [];
     }
-    const rule = (pieces: ArgPiece[]) => runnerRule(read, values, pieces);
-    const at = read.programAt;
-    const call = shell.callOfWords({ invocation, at, indexes: read.passedAt, rule });
-    const isFed = read.passedAt.some((index) => index >= values.length);
-    const isSure = call.isSure && !isShadowed(replacements, invocation);
+    const rule = (pieces: ArgPiece[]) => runnerRule(read, values.slice(inner), pieces);
+    const at = inner + read.programAt;
+    const indexes = read.passedAt.map((index) => inner + index);
+    const call = shell.callOfWords({ invocation, at, indexes, rule });
+    const isFed = indexes.some((index) => index >= values.length);
+    const isSure = inner === 0 && call.isSure && !isShadowed(replacements, invocation);
     return [{ invocation, call: { ...call, isSure, edge: isFed ? OPEN_WORDS : call.edge } }];
   });
 }

@@ -90,3 +90,12 @@ export function isReplacedAt(definitions: Definitions, at: number): boolean {
   const next = definitions.starts[firstAfter(definitions.starts, definitions.at)];
   return next !== undefined && next < at;
 }
+
+/** Whether a command runs where the definition of `name` at `at` is the one in force. */
+export function reachedFrom(name: string, invocations: readonly Invocation[], at: number) {
+  const defined = definitionsOf(name, invocations, at);
+  return ({ words }: Invocation): boolean => {
+    const start = words[0]?.start ?? 0;
+    return start >= at && !isReplacedAt(defined, start);
+  };
+}

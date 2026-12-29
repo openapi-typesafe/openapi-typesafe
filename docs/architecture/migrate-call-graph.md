@@ -365,12 +365,30 @@ generator word whose literal parts rule a flag out asks no slot at all. A packag
 the same place: its appended words are slots of its generator (`appendedSlots`), of which the
 first may be the spec or the value of its last option, so `npm run gen -- "$1"` into a script that
 takes the spec there gives no step. The value of an option among the words of a call
-(`npm run gen -- -o "$OUT"`) is no flag place either (`slot-filling.ts`).
+(`npm run gen -- -o "$OUT"`) is no flag place either (`slot-filling.ts`), but only where both
+words are proven to reach the generator next to each other: the slot is asked `isInOrder`, which
+a forward keeps only where it gives all the words as they stand (`"$@"`, `keepsOrder`). A body
+that may take the option for itself (`[ "$1" = -o ] && shift`), pick one word (`"${@: -1}"`) or
+run once for each word (`for a in "$@"`) does not keep it, and `"$OUT"` is an open word again.
 
 A document (Markdown, reStructuredText, AsciiDoc) is read through its code only
 (`application/document-code.ts`): a code span, a line of a fenced block, the command of a `$`
 prompt, each read whole. Prose around a code span is no caller, and a span that names a script
 without running it (`` `gen.sh` ``) is no call.
+
+### Commands among the words
+
+A call may write another command among its words: `run npm run gen -- -it` with
+`run() { "$@"; }`, `bash retry.sh pnpm gen -it`, `docker compose run web npm run gen`. A word
+that names a script file was always read as a call of the file, whatever the program before it;
+`word-runners.ts` gives the same to the other targets. The first word that names a package
+manager or a task runner starts a command that is read as if the caller wrote it alone
+(`ProjectCommand.innerAt`), and each word after a function that runs its words may be the name of
+another function (`TextCall.isInner`). A function of the text runs its words where a command of
+its body has an expansion as its program (`"$@"`, `"${cmd[@]}"`), evaluates them, or gives them
+to one that runs them; another program may always, but for the builtins and the few programs
+that take their words as data (`echo`, `grep`, `git`). The graph has no special case for it: these are
+calls like any other, never sure, so an old flag there keeps the name with a step.
 
 `entry` is one exhaustive match over `Body["kind"]`, in one module: a script file and a
 composite action may be run by anyone (`no-visible-caller`); a manifest script is closed

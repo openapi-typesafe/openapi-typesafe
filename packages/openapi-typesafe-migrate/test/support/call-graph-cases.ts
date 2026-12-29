@@ -19,6 +19,7 @@ import { RUNNER_CALL_CASES } from "./runner-call-cases.js";
 import { SECOND_SHELL_CASES } from "./second-shell-cases.js";
 import { UNSURE_SHIFT_CASES } from "./unsure-shift-cases.js";
 import { WORD_FORM_CASES } from "./word-form-cases.js";
+import { WORD_RUNNER_CASES } from "./word-runner-cases.js";
 
 export interface CallGraphCase {
   readonly name: string;
@@ -519,6 +520,7 @@ export const CALL_GRAPH_CASES: readonly CallGraphCase[] = [
   ...PARTIAL_CALLER_CASES,
   ...JUST_MODULE_CASES,
   ...WORD_FORM_CASES,
+  ...WORD_RUNNER_CASES,
   ...SECOND_SHELL_CASES,
   ...MANIFEST_GENERATOR_CASES,
 ];
