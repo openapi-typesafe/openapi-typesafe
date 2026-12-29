@@ -4,9 +4,11 @@ import { pushTo } from "./list-append.js";
 import { runsScriptsByName, SCRIPT_RUNNERS } from "./package-script-calls.js";
 import type { Invocation } from "./shell-invocations/found-invocations.js";
 import { readsPositional } from "./shell-lexer/parameter-forms.js";
+import { firstAfter } from "./shell-policy/function-redefinitions.js";
 import { parameterFrame } from "./shell-policy/positional-sets.js";
 import { SHELL_BUILTINS } from "./shell-policy/shell-builtins.js";
 import { isSourceCommand } from "./shell-policy/source-paths.js";
+import { SHELLS } from "./shell-scripts.js";
 
 /**
  * The commands that a call writes among the words of another program (docs/architecture/
@@ -23,12 +25,19 @@ const DATA_PROGRAMS: ReadonlySet<string> = new Set([
   ...["rm", "cp", "mv", "ln", "ls", "chmod", "stat", "basename", "dirname", "realpath", "readlink"],
 ]);
 const EVAL = "eval";
+/** The programs whose words are command lines. */
+const LINE_PROGRAMS: ReadonlySet<string> = new Set([...SHELLS, EVAL, "ssh"]);
 const EXPANSION_RE = /[$`]/;
+
+const startOf = ({ words }: Invocation): number => words[0]?.start ?? 0;
 
 /** Which commands of a text may run their own words (above). */
 export class WordRunners {
   /** The commands of the bodies of each function. */
   private readonly bodies = new Map<string, Invocation[]>();
+  /** The commands written in the text itself, not in a word of another one, by their starts. */
+  private readonly own: readonly Invocation[];
+  private readonly starts: readonly number[];
   /** Whether each function runs its words; false while it is being read, for a cycle. */
   private readonly known = new Map<string, boolean>();
 
@@ -37,6 +46,10 @@ export class WordRunners {
 
   constructor(invocations: readonly Invocation[]) {
     this.hasSource = invocations.some(({ words }) => isSourceCommand(words));
+    this.own = invocations
+      .filter(({ heldBy }) => heldBy === undefined)
+      .sort((left, right) => startOf(left) - startOf(right));
+    this.starts = this.own.map(startOf);
     for (const invocation of invocations) {
       const { owner } = parameterFrame(invocation.scope);
       if (owner.kind === "function") {
@@ -66,8 +79,27 @@ export class WordRunners {
       at >= 0 &&
       !runsScriptsByName(values) &&
       this.mayRunWords(values[program ?? 0] ?? "") &&
-      runsScriptsByName(values.slice(at));
+      runsScriptsByName(values.slice(at)) &&
+      this.isCommandLine(invocation);
     return isCommand ? at : undefined;
+  }
+
+  /**
+   * Whether a command is no guess: the text reads each quoted word of a program it does not know
+   * as a command (`warn "pnpm $a differs from pnpm $b"`), whose words are no commands again.
+   */
+  private isCommandLine({ heldBy, words: [first] }: Invocation): boolean {
+    if (heldBy === undefined || heldBy.length > 0 || first === undefined) {
+      return true;
+    }
+    const holder = this.own.findLast(({ words }) =>
+      words.some(({ start, end }) => start <= first.start && first.start < end),
+    );
+    const name = holder?.words[commandRoles(holder.words).program ?? 0]?.value ?? "";
+    return (
+      holder?.words.some(({ value }) => LINE_PROGRAMS.has(baseNameOf(value))) === true ||
+      (this.bodies.has(name) && this.isRunner(name))
+    );
   }
 
   /** Whether a command runs its word at `at`: as its program, or as one its program may run. */

@@ -32,6 +32,10 @@ describe("WordRunners.commandAt", () => {
     ['a() { b "$@"; }; b() { "$@"; }; a npm run gen', "npm run gen"],
     ["run npm install x", "npm install x"],
     ["run a b", undefined],
+    ['warn "manager pnpm $a differs from pnpm $b"', undefined],
+    ["bash -c 'retry npm run gen'", "npm run gen"],
+    ["docker exec web sh -c 'retry npm run gen'", "npm run gen"],
+    ['run() { eval "$*"; }; run "retry npm run gen"', "npm run gen"],
   ])("commandAt of %s is %s", (text, inner) => {
     expect(innerCommand(text)).toBe(inner);
   });

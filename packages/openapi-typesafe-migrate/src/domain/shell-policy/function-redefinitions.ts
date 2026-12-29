@@ -63,7 +63,7 @@ function definitionStarts(invocations: readonly Invocation[]): DefinitionStarts 
 const byOffset = (left: number, right: number): number => left - right;
 
 /** The index of the first of the sorted `starts` after `offset`. */
-function firstAfter(starts: readonly number[], offset: number): number {
+export function firstAfter(starts: readonly number[], offset: number): number {
   let [low, high] = [0, starts.length];
   while (low < high) {
     const middle = (low + high) >> 1;

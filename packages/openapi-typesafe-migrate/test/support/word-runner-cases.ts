@@ -105,6 +105,7 @@ const CLEAN_CASES: readonly CallGraphCase[] = [
   clean("a function that only prints its words", 'say() { echo "$@"; }', `say ${CALL}`),
   clean("a builtin that prints a command", ":", `echo ${CALL}`),
   clean("a function that runs its words with no old flag", 'run() { "$@"; }', "run npm run gen"),
+  clean("a message that names a manager", ":", 'warn "manager pnpm $A differs from pnpm $B"'),
   {
     name: "a function that runs another function with no old flag",
     files: {

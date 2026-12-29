@@ -204,6 +204,13 @@ const callsOfNamedPackages = (size: number) =>
     "ci.sh": numbered(size, (index) => `pnpm --filter p${index} gen -it\n`),
   });
 
+/** `size` calls that a second shell gives a function which runs its words. */
+const callsThroughRunner = (size: number) =>
+  stepsOf({
+    "package.json": scriptManifest({ gen: "openapi-typescript a.yaml" }),
+    "ci.sh": `run() { "$@"; }\n${numbered(size, () => "bash -c 'retry npm run gen -- -it'\nrun pnpm gen -it\n")}`,
+  });
+
 export const CALL_GRAPH_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "many calls through names beside many functions": { base: 250, run: callsThroughNames },
   "many function bodies that call through names": { base: 250, run: bodiesThroughNames },
@@ -222,5 +229,6 @@ export const CALL_GRAPH_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
   "a second shell with many words of the shell outside": { base: 100, run: outsideWords },
   "a chain of functions through second shells": { base: 100, run: secondShellChain },
   "calls that each name one package of a workspace": { base: 100, run: callsOfNamedPackages },
+  "many commands among the words of others": { base: 100, run: callsThroughRunner },
   "many calls through names of the package manager": { base: 100, run: callsThroughManagerNames },
 };
