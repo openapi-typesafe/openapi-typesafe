@@ -15,10 +15,6 @@ const LEFT_NAME =
   "this file, or could not read the name as a command): where this runs it, change it to " +
   "openapi-typesafe and rename its old flags";
 const RENAME_UNSEEN = "where one of them is an old flag (such as -it), rename it to its new name";
-const JUST_WORDS =
-  "gives words to just (a variable set on its command line, or a recipe argument), and a " +
-  "recipe pastes them after the generator; the tool keeps a call's words as written, so " +
-  "rename here -it to --immutable";
 const BUILD_ARGUMENTS =
   "(build arguments) were migrated with their defaults; a build that sets them (docker build " +
   "--build-arg, Compose build.args) runs its own values with the migrated text, so check each " +
@@ -95,30 +91,6 @@ const FLAG_STEPS: readonly (readonly [string, ManualStep, string])[] = [
       "rename -it to --immutable",
   ],
   [
-    "a just call that sets a value a recipe pastes after the generator",
-    { kind: "caller-arguments", location: "justfile:2", flags: ["-it"], isCommandLineValue: true },
-    `justfile:2: ${JUST_WORDS}`,
-  ],
-  [
-    "a just call whose words the tool cannot read",
-    { kind: "caller-arguments", location: "justfile:3", flags: [], isCommandLineValue: true },
-    "justfile:3: gives words to just that the tool cannot read (a variable set on its command " +
-      "line, or a recipe argument), and a recipe pastes them after the generator: where they " +
-      "hold an old flag (such as -it), rename it",
-  ],
-  [
-    "a just call whose flags kept the generator's name",
-    {
-      kind: "caller-arguments",
-      location: "justfile:4",
-      flags: ["-it"],
-      isCommandLineValue: true,
-      keptAt: "justfile:9",
-    },
-    `justfile:4: ${JUST_WORDS} (so the tool kept the generator's name with them at ` +
-      "justfile:9: rename both together)",
-  ],
-  [
     "an image run with words the tool cannot read",
     { kind: "caller-arguments", location: "ci.sh:8", flags: [], isImageRun: true },
     "ci.sh:8: passes args the tool cannot read (or with options it does not know) to the " +
@@ -159,7 +131,8 @@ const FLAG_STEPS: readonly (readonly [string, ManualStep, string])[] = [
       keptAt: "Makefile:1",
     },
     "Makefile:3: args from the caller reach the generator here (a script, a function, a make " +
-      "call, an alias or an image's entrypoint passes them on), so the tool did not rename " +
+      "call, a just recipe, an alias or an image's entrypoint passes them on), so the tool did " +
+      "not rename " +
       "them: where the caller writes them, rename --redoc=r.yaml (which openapi-typescript 7 " +
       "ignored: remove it to keep the output of version 7, or write --redocly to act as " +
       "version 6 did), -it=true (which openapi-typescript 7 read as short flags: -i does " +

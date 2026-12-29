@@ -1,6 +1,6 @@
 import { commandRoles } from "./command-roles.js";
 import type { PlacedCommandText } from "./project-commands.js";
-import { fileKey, isFileKey } from "./shell-invocations/data-destinations.js";
+import { EVERY_FILE, fileKey } from "./shell-invocations/data-destinations.js";
 import { findInvocations } from "./shell-invocations/invocation-finder.js";
 
 /**
@@ -65,7 +65,7 @@ export function textRunFiles(
     const found = findInvocations(text);
     const programs = programKeys(found.invocations);
     return found.runFiles
-      .filter((key) => isFileKey(key) && !programs.has(key))
+      .filter((key) => (key === EVERY_FILE ? found.isAnyScriptRun : !programs.has(key)))
       .map((key) => {
         const written = key.slice(FILE_PREFIX_LENGTH);
         return { path, folder, folders: foldersOf(written), written };

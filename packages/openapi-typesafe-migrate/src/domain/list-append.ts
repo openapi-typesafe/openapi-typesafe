@@ -9,3 +9,10 @@ export function appendAll<T>(list: T[], items: Iterable<T>): void {
     list.push(item);
   }
 }
+
+/** Adds a value to the list of a key. */
+export function pushTo<V>(map: Map<string, V[]>, key: string, value: V): void {
+  const list = map.get(key) ?? [];
+  list.push(value);
+  map.set(key, list);
+}

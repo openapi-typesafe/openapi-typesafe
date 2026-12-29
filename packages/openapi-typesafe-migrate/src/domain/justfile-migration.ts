@@ -3,40 +3,42 @@ import { type CommandMigration, textFindings } from "./command-migration.js";
 import { type HeldValue, withHeldValues } from "./exported-values.js";
 import type { FileVariables } from "./file-variables.js";
 import {
+  assignmentsOf,
+  exportedNames,
+  type JustAssignment,
+  valueExpression,
+} from "./just-assignments.js";
+import {
   appendedLiteralsOf,
-  concatenationOperands,
   firstOperandDefinition,
   heldLiterals,
   isFirstPartProgram,
-  type JustOperand,
   stringRunsGenerator,
 } from "./just-concatenations.js";
-import { expressionAt, interpolationsOf, type JustLiteral } from "./just-expressions.js";
+import { interpolationsOf, type JustLiteral } from "./just-expressions.js";
 import { justfileVariables, recipeVariablesOf } from "./just-file-variables.js";
 import {
   type ParameterDefault,
   type RecipeHeader,
   recipeHeaders,
 } from "./just-recipe-parameters.js";
-import { justScripts, literalScript } from "./just-scripts.js";
+import { recipeScripts } from "./just-recipe-scripts.js";
+import { literalScript } from "./just-scripts.js";
 import {
   isWindowsRecipeShell,
   otherProgramRecipes,
   type RecipeProgram,
-  shellScriptBodies,
 } from "./just-shebang-recipes.js";
+import { type JustPart, type JustSource, singleSource } from "./just-source.js";
 import { justVariableValues } from "./just-variable-values.js";
 import { recipeFindings, recipeScriptReads } from "./justfile-file-system.js";
-import { keptInSpans } from "./linked-renames.js";
+import { pushTo } from "./list-append.js";
 import { otherProgramFindings } from "./other-programs.js";
-import type { EmbeddedRead } from "./shell-policy/embedded-findings.js";
+import type { EmbeddedRead, RunGraphOf } from "./shell-policy/embedded-findings.js";
 import type { EmbeddedScript } from "./source/embedded-script.js";
 import { sourceOffset } from "./source/source-map.js";
-import type { Span } from "./source/span.js";
 import { spanCover } from "./source/span-cover.js";
 import { applyTextEdits } from "./text-edits.js";
-import { lineLocator } from "./text-lines.js";
-import type { CallerFlags } from "./variable-flag-steps.js";
 import {
   type ProgramDefinition,
   type VariableProgram,
@@ -56,50 +58,11 @@ import {
  * as the embedded scripts of just-scripts.ts through the parser and policy of ADR-048.
  */
 
-/** An assignment at the start of a line: `gen := …`, also `export gen := …`. */
-const ASSIGNMENT_RE = /^(export[ \t]+)?([A-Za-z_][A-Za-z0-9_-]*)[ \t]*:=[ \t]*/gm;
-/** `set export` (also `:= true`): every variable and parameter reaches the recipes' shell. */
-const SET_EXPORT_RE = /^set[ \t]+export(?:[ \t]*:=[ \t]*true)?[ \t]*(?:#.*)?$/m;
 /** A value that is the name of another variable. */
 const NAME_VALUE_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 
-/** An assignment of a justfile: the variable, its value as written, and their places. */
-interface Assignment {
-  readonly name: string;
-  readonly isExported: boolean;
-  /** The value as written, without a comment after it. */
-  readonly value: string;
-  readonly start: number;
-  readonly valueStart: number;
-  readonly end: number;
-  readonly literals: readonly JustLiteral[];
-  /** The parts of a value that joins strings and names with `+`, else undefined. */
-  readonly operands: readonly JustOperand[] | undefined;
-}
-
-function assignmentsOf(text: string): Assignment[] {
-  return [...text.matchAll(ASSIGNMENT_RE)].map((match) => {
-    const valueStart = match.index + match[0].length;
-    const { literals, end } = expressionAt(text, valueStart);
-    const value = text.slice(valueStart, end).trim();
-    const name = match[2] as string;
-    const operands = concatenationOperands(text, { start: valueStart, end, literals });
-    const isExported = match[1] !== undefined;
-    const start = match.index;
-    return { name, isExported, value, start, valueStart, end, literals, operands };
-  });
-}
-
-/** An assignment as the expression of its value. */
-const valueExpression = ({ name, valueStart, end, literals }: Assignment) => ({
-  name,
-  start: valueStart,
-  end,
-  literals,
-});
-
 /** The literal that is the whole value, or undefined for another expression. */
-function onlyString({ value, literals }: Assignment): JustLiteral | undefined {
+function onlyString({ value, literals }: JustAssignment): JustLiteral | undefined {
   const [literal] = literals;
   if (literals.length !== 1 || literal?.kind !== "string") {
     return undefined;
@@ -118,7 +81,7 @@ function computedDefinitions(name: string, literals: readonly JustLiteral[]): Pr
 }
 
 /** Each assignment as the programs it can set: a reference, a command, or a computed value. */
-function assignmentDefinitions(assignment: Assignment): ProgramDefinition[] {
+function assignmentDefinitions(assignment: JustAssignment): ProgramDefinition[] {
   const { name, value, operands } = assignment;
   if (NAME_VALUE_RE.test(value)) {
     return [{ name, kind: "reference", target: value }];
@@ -140,17 +103,6 @@ function parameterDefinitions({ name, literals, target }: ParameterDefault): Pro
     : [{ name, kind: "reference", target }, ...fromCommandLine];
 }
 
-/** The names that reach the shell of a recipe: all with `set export`, else the exported ones. */
-function exportedNames(
-  text: string,
-  assignments: readonly Assignment[],
-  defaults: readonly ParameterDefault[],
-): ReadonlySet<string> {
-  const isAll = SET_EXPORT_RE.test(text);
-  const names = [...assignments, ...defaults].filter((found) => isAll || found.isExported);
-  return new Set(names.map((found) => found.name));
-}
-
 /** The recipes that another program runs (just-shebang-recipes.ts), as its code. */
 const otherProgramSteps = (
   text: string,
@@ -168,20 +120,16 @@ const otherProgramSteps = (
 
 /** What the shell texts of a justfile are read from. */
 interface JustReads {
-  readonly assignments: readonly Assignment[];
+  readonly assignments: readonly JustAssignment[];
   readonly headers: readonly RecipeHeader[];
   readonly defaults: readonly ParameterDefault[];
   readonly programs: ReadonlyMap<string, VariableProgram>;
   readonly variables: FileVariables;
   /** The variables a recipe line at an offset sees: its recipe's own parameters. */
   readonly recipeVariables: (offset: number) => FileVariables;
+  /** The project's call graph with a recipe's shell in it (just-calls.ts). */
+  readonly graphOf: RunGraphOf | undefined;
 }
-
-/** The hole of an interpolation, which just fills before the shell reads the line. */
-const interpolationHole = (start: number, end: number) => ({
-  kind: "just-interpolation" as const,
-  span: { start, end },
-});
 
 /**
  * The embedded scripts of a justfile: its recipe lines and shell shebang recipes, and the
@@ -190,10 +138,7 @@ const interpolationHole = (start: number, end: number) => ({
  */
 function justReads(text: string, reads: JustReads): EmbeddedRead[] {
   const { assignments, headers, defaults, programs, variables } = reads;
-  const holes = interpolationsOf(text).map(({ start, end }) => interpolationHole(start, end));
-  const skipped = [...assignments, ...headers, ...otherProgramRecipes(text, headers)];
-  const shellBodies = shellScriptBodies(text, headers);
-  const scripts = justScripts(text, { skipped, shellBodies, holes });
+  const { scripts, skipped } = recipeScripts(text, { assignments, headers });
   const recipeLiterals = scripts.length === 0 ? [] : interpolatedLiterals(text, skipped);
   const others = [...defaults.flatMap((found) => found.literals), ...recipeLiterals];
   const literals = heldLiterals(assignments, others);
@@ -210,6 +155,7 @@ function justReads(text: string, reads: JustReads): EmbeddedRead[] {
       ...read,
       variables: reads.recipeVariables(sourceOffset(read.script.map, 0)),
       ...lineShell(read.script),
+      graphOf: reads.graphOf,
     })),
     ...literals.map(({ literal, holds }) => ({
       script: literalScript(text, literal),
@@ -236,14 +182,48 @@ function interpolatedLiterals(text: string, skipped: readonly { start: number; e
     .flatMap((found) => found.literals);
 }
 
-/** Migrate a justfile; each finding names its `file:line`. */
-export function migrateJustfile(
-  text: string,
-  file: string,
-  calledWith?: CallerFlags,
-  held: readonly HeldValue[] = [],
-): CommandMigration {
-  const lineOf = lineLocator(text);
+/** What a module's findings are read with: its held values and the call graph of its recipes. */
+export interface JustContext {
+  /** The held values of a file of the module, by its path. */
+  readonly heldOf?: ((path: string) => readonly HeldValue[] | undefined) | undefined;
+  /** The graph a shell run is read in, by its file, where it starts there, and its text. */
+  readonly graphOf?:
+    | ((path: string, at: number, text: string) => ReturnType<RunGraphOf>)
+    | undefined;
+}
+
+/** The held values of the files of a module, at their places in its text. */
+const heldValuesOf = ({ parts }: JustSource, { heldOf }: JustContext): HeldValue[] =>
+  parts.flatMap(({ path, start }) =>
+    (heldOf?.(path) ?? []).map(({ span, readBy }) => ({
+      span: { start: span.start + start, end: span.end + start },
+      readBy,
+    })),
+  );
+
+/** The graph of a shell run by its place in the text of the module. */
+const runGraphOf = (source: JustSource, { graphOf }: JustContext): RunGraphOf | undefined =>
+  graphOf &&
+  ((offset, run) => {
+    const { path, at } = source.placeOf(offset);
+    return graphOf(path, at, run);
+  });
+
+/** The findings by the file that each is in. */
+function byFile(source: JustSource, findings: readonly Finding[]) {
+  const found = new Map<string, Finding[]>();
+  for (const finding of findings) {
+    pushTo(found, source.partAt(finding.offset).path, finding);
+  }
+  return found;
+}
+
+/** The findings of a just module, by the file that each is in (just-source.ts). */
+export function justFindings(
+  source: JustSource,
+  context: JustContext = {},
+): ReadonlyMap<string, readonly Finding[]> {
+  const { text, locate } = source;
   const assignments = assignmentsOf(text);
   const headers: RecipeHeader[] = recipeHeaders(text);
   const defaults = headers.flatMap((header) => header.defaults);
@@ -251,8 +231,13 @@ export function migrateJustfile(
     ...assignments.flatMap(assignmentDefinitions),
     ...defaults.flatMap(parameterDefinitions),
   ]);
-  const exported = exportedNames(text, assignments, defaults);
-  const values = justVariableValues(text, assignments.map(valueExpression), headers);
+  const exported = exportedNames(
+    text,
+    assignments,
+    headers.flatMap((header) => header.parameters),
+  );
+  const unknown = source.ambiguousNames(assignments);
+  const values = justVariableValues(text, assignments.map(valueExpression), headers, unknown);
   const variables = justfileVariables({ values: values.fileValues, programs, exported });
   const recipeVariables = recipeVariablesOf(
     values.assigned,
@@ -260,35 +245,31 @@ export function migrateJustfile(
     { programs, exported },
     values.ownValues,
   );
-  const locate = (offset: number): string => `${file}:${lineOf(offset)}`;
-  const reads = justReads(text, {
-    ...{ assignments, headers, defaults, programs, variables, recipeVariables },
-  });
+  const known = { assignments, headers, defaults, programs, variables, recipeVariables };
+  const reads = justReads(text, { ...known, graphOf: runGraphOf(source, context) });
   const all = [
     ...recipeFindings(text, reads, locate),
     ...otherProgramSteps(text, otherProgramRecipes(text, headers), locate),
   ];
-  // A just call that sets old flags on its command line keeps the lines that paste a value.
-  const decided =
-    calledWith === undefined
-      ? all
-      : keptInSpans(all, { text, spans: pastingLines(text) }, calledWith);
-  const { edits, changes, manualSteps } = textFindings(withHeldValues(decided, text, held), text);
-  return { text: applyTextEdits(text, edits), changes, manualSteps };
+  return byFile(source, withHeldValues(all, text, heldValuesOf(source, context)));
 }
 
-/** A just interpolation, which may paste a value that a call sets on just's command line. */
-const INTERPOLATION = "{{";
+/** Migrate one file of a just module, given the findings of the module in it. */
+export function migrateJustPart(
+  source: JustSource,
+  path: string,
+  findings: readonly Finding[],
+): CommandMigration {
+  const { edits, changes, manualSteps } = textFindings(findings, source.text);
+  const { text, start } = source.partOf(path) as JustPart;
+  const own = edits.map((edit) => ({
+    ...{ ...edit, start: edit.start - start, end: edit.end - start },
+  }));
+  return { text: applyTextEdits(text, own), changes, manualSteps };
+}
 
-/** The spans of the lines that paste a value (above). */
-function pastingLines(text: string): Span[] {
-  const spans: Span[] = [];
-  let start = 0;
-  for (const line of text.split("\n")) {
-    if (line.includes(INTERPOLATION)) {
-      spans.push({ start, end: start + line.length });
-    }
-    start += line.length + 1;
-  }
-  return spans;
+/** Migrate a justfile read alone; each finding names its `file:line`. */
+export function migrateJustfile(text: string, file: string): CommandMigration {
+  const source = singleSource(file, text);
+  return migrateJustPart(source, file, justFindings(source).get(file) ?? []);
 }

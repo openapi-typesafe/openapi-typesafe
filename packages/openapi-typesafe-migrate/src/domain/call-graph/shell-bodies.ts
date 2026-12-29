@@ -32,6 +32,46 @@ export const heldBody = (path: string, at: number): BodyKey =>
 export const aliasBody = (path: string, name: string): BodyKey =>
   `alias${SEPARATOR}${path}${SEPARATOR}${name}` as BodyKey;
 
+/** A package.json script, run by a package manager with the words of each call appended. */
+export const manifestBody = (manifest: string, name: string): BodyKey =>
+  `manifest${SEPARATOR}${manifest}${SEPARATOR}${name}` as BodyKey;
+
+/** A recipe of a justfile, by where its header starts: two may have one name (`[linux]`). */
+export const recipeBody = (justfile: string, start: number): BodyKey =>
+  `recipe${SEPARATOR}${justfile}${SEPARATOR}${start}` as BodyKey;
+
+/** The hub of the just calls that name a recipe the tool does not see: each may be the one. */
+export const anyRecipeBody = (justfile: string): BodyKey =>
+  `any-recipe${SEPARATOR}${justfile}` as BodyKey;
+
+/** The hub of the just calls that name a recipe in a justfile the tool does not know. */
+export const namedRecipeBody = (name: string): BodyKey =>
+  `named-recipe${SEPARATOR}${name}` as BodyKey;
+
+/** What separates a manifest's path from a script's name in the path of the script's text. */
+const SCRIPT_TEXT_SEPARATOR = "\u0001";
+
+/** The path a package.json script's text is read at: its functions get keys of their own. */
+export const scriptTextPath = (manifest: string, name: string): string =>
+  `${manifest}${SCRIPT_TEXT_SEPARATOR}${name}`;
+
+/** The path a shell run of a recipe is read at, by where it starts in the justfile. */
+export const recipeTextPath = (justfile: string, at: number): string =>
+  `${justfile}${SCRIPT_TEXT_SEPARATOR}${at}`;
+
+/**
+ * The project file a text at `path` is in: the manifest of a script's text, the
+ * justfile of a recipe's, else the file.
+ */
+export const textFile = (path: string): string => path.split(SCRIPT_TEXT_SEPARATOR, 1)[0] ?? path;
+
+/**
+ * The hub of the calls that run an expanded script name (`npm run "$S"`, `run-p "types:*"`):
+ * each script it may name is run from there, so those calls are read once for all of them.
+ */
+export const patternBody = (manifest: string, pattern: string): BodyKey =>
+  `pattern${SEPARATOR}${manifest}${SEPARATOR}${pattern}` as BodyKey;
+
 /** `-c`, or options with `c` among them (`-ec`): the next word is the script. */
 const SCRIPT_OPTION_RE = /^-[a-bd-z]*c[a-z]*$/;
 
@@ -53,6 +93,17 @@ export function heldScripts(invocations: readonly Invocation[]): HeldScript[] {
         : [],
     ),
   );
+}
+
+/** The innermost `sh -c` script that holds a command: a script of a script reads its own words. */
+export function innermostHeld(held: readonly HeldScript[], { words }: Invocation) {
+  const at = words[0]?.start ?? -1;
+  return held
+    .filter((one) => one.start <= at && at < one.end && one.command.words !== words)
+    .reduce<HeldScript | undefined>(
+      (inner, one) => (inner === undefined || one.start > inner.start ? one : inner),
+      undefined,
+    );
 }
 
 /** Where the body of the function a command runs in starts; 0 outside a function. */

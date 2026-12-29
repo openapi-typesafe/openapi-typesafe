@@ -1,12 +1,14 @@
 import type { OpenEdge } from "../closed-set.js";
 import { passedFlags, splitFields } from "../shell-policy/caller-arguments.js";
 import type { ShellWord } from "../shell-word-parts.js";
+import type { ArgPiece } from "./caller-slots.js";
 import type { GraphCall } from "./graph-calls.js";
+import { ANY_HIDDEN_FLAGS, type HiddenFlags } from "./hidden-flags.js";
 
 /**
  * What reaches a slot of a body, folded into a summary of a constant size (docs/architecture/
  * migrate-call-graph.md, "The one pass"): the old flags seen, the first site that passes one,
- * the first edge the tool cannot see past, and whether the words are sure, exact, editable.
+ * and whether all that pass one are sure, exact and editable.
  */
 
 /** A call whose own words reach the slot: its place, its words, the old flags they hold. */
@@ -21,8 +23,9 @@ export interface ReachedSite {
   /** The old flags of its words as written, and of their fields where the shell splits them. */
   readonly flags: readonly string[];
   readonly splitFlags: readonly string[];
-  /** Why its words may hold more than the tool sees (`$X`, an unread part). */
+  /** Why its words may hold more than the tool sees (`$X`, an unread part), read the same ways. */
   readonly edge: OpenEdge | undefined;
+  readonly splitEdge: OpenEdge | undefined;
   readonly isEditable: boolean;
 }
 
@@ -32,23 +35,23 @@ export interface LocatedEdge {
   readonly edge: OpenEdge;
 }
 
+/**
+ * The old flags that reach a slot, by one reading of the words that hold them: the first site
+ * that passes one, and whether every such site may have its flags renamed where they are written.
+ * A site that passes no old flag says nothing here: it neither keeps a name nor blocks a rename.
+ */
+export interface FlagReach {
+  readonly refusal: ReachedSite | undefined;
+  readonly isRenamable: boolean;
+}
+
 /** The summary of what reaches a slot (above). */
 export interface ReachSummary {
   readonly flags: ReadonlySet<string>;
-  readonly splitFlags: ReadonlySet<string>;
-  /** The first site, in the order read, whose words hold an old flag. */
-  readonly refusal: ReachedSite | undefined;
-  readonly open: LocatedEdge | undefined;
-  readonly hasSites: boolean;
-  /** The file of the sites where they are all in one file; undefined otherwise. */
-  readonly sitePath: string | undefined;
-  readonly isOnePath: boolean;
-  readonly isCyclic: boolean;
+  /** The flags of the words as written, and of the fields the shell splits them into. */
+  readonly whole: FlagReach;
+  readonly split: FlagReach;
   readonly isSplit: boolean;
-  readonly isSure: boolean;
-  readonly isEditable: boolean;
-  /** Whether no widened or uncertain position is reached: only then may a flag be renamed. */
-  readonly isExact: boolean;
 }
 
 /** What one question gets: the summary, and the sites and edges no earlier one listed. */
@@ -60,19 +63,13 @@ export interface CallerReach {
   readonly entry: OpenEdge | undefined;
 }
 
+const NO_FLAGS: FlagReach = { refusal: undefined, isRenamable: true };
+
 export const EMPTY_SUMMARY: ReachSummary = {
   flags: new Set(),
-  splitFlags: new Set(),
-  refusal: undefined,
-  open: undefined,
-  hasSites: false,
-  sitePath: undefined,
-  isOnePath: true,
-  isCyclic: false,
+  whole: NO_FLAGS,
+  split: NO_FLAGS,
   isSplit: false,
-  isSure: true,
-  isEditable: true,
-  isExact: true,
 };
 
 const union = (left: ReadonlySet<string>, right: Iterable<string>): ReadonlySet<string> => {
@@ -80,74 +77,94 @@ const union = (left: ReadonlySet<string>, right: Iterable<string>): ReadonlySet<
   return added.length === 0 ? left : new Set([...left, ...added]);
 };
 
-/** The summary of both: the union of their flags, the first of their sites and edges. */
-export function joinSummaries(left: ReachSummary, right: ReachSummary): ReachSummary {
+const joinReaches = (left: FlagReach, right: FlagReach): FlagReach => ({
+  refusal: left.refusal ?? right.refusal,
+  isRenamable: left.isRenamable && right.isRenamable,
+});
+
+/** The summary of both: the union of their flags, the first of their sites. */
+export const joinSummaries = (left: ReachSummary, right: ReachSummary): ReachSummary => ({
+  flags: union(left.flags, right.flags),
+  whole: joinReaches(left.whole, right.whole),
+  split: joinReaches(left.split, right.split),
+  isSplit: left.isSplit || right.isSplit,
+});
+
+const keptReach = (reach: FlagReach): FlagReach =>
+  reach.refusal === undefined ? reach : { ...reach, isRenamable: false };
+
+/** The summary where a way to the slot is not proven: no old flag that takes it is renamed. */
+export const unprovenSummary = (summary: ReachSummary): ReachSummary => ({
+  ...summary,
+  whole: keptReach(summary.whole),
+  split: keptReach(summary.split),
+});
+
+/** The old flags of a site, by how the words that reach the slot are read. */
+export const siteFlags = (site: ReachedSite, isSplit: boolean): readonly string[] =>
+  isSplit ? site.splitFlags : site.flags;
+
+/** Why a site may pass more than its flags, by how the words that reach the slot are read. */
+export const siteEdge = (site: ReachedSite, isSplit: boolean): OpenEdge | undefined =>
+  isSplit ? site.splitEdge : site.edge;
+
+/** The summary of one site, whose words stand at a proven place or not. */
+export function siteSummary(site: ReachedSite, isProven: boolean): ReachSummary {
+  const isEditable = isProven && site.isEditable;
+  const reachOf = (isSplit: boolean): FlagReach =>
+    siteFlags(site, isSplit).length === 0
+      ? NO_FLAGS
+      : { refusal: site, isRenamable: isEditable && siteEdge(site, isSplit) === undefined };
   return {
-    flags: union(left.flags, right.flags),
-    splitFlags: union(left.splitFlags, right.splitFlags),
-    refusal: left.refusal ?? right.refusal,
-    open: left.open ?? right.open,
-    hasSites: left.hasSites || right.hasSites,
-    sitePath: left.sitePath ?? right.sitePath,
-    isOnePath:
-      left.isOnePath &&
-      right.isOnePath &&
-      (left.sitePath === undefined ||
-        right.sitePath === undefined ||
-        left.sitePath === right.sitePath),
-    isCyclic: left.isCyclic || right.isCyclic,
-    isSplit: left.isSplit || right.isSplit,
-    isSure: left.isSure && right.isSure,
-    isEditable: left.isEditable && right.isEditable,
-    isExact: left.isExact && right.isExact,
+    flags: new Set(site.flags),
+    whole: reachOf(false),
+    split: reachOf(true),
+    isSplit: false,
   };
 }
 
-/** The summary of one site. */
-export function siteSummary(site: ReachedSite, isExact: boolean): ReachSummary {
-  const hasFlag = site.flags.length > 0 || site.splitFlags.length > 0;
-  const open = site.edge === undefined ? undefined : { location: site.location, edge: site.edge };
-  return {
-    ...EMPTY_SUMMARY,
-    flags: new Set(site.flags),
-    splitFlags: new Set(site.splitFlags),
-    refusal: hasFlag ? site : undefined,
-    open,
-    hasSites: true,
-    sitePath: site.path,
-    isEditable: site.isEditable,
-    isExact,
-  };
-}
+type WrittenPiece = Extract<ArgPiece, { kind: "written" }>;
 
 /**
- * The site of a call whose written words fill a slot, or of the flags it gives otherwise. Where
- * the slot stands at no flag place of the generator (flag-places.ts), only the old flags the
- * tool sees count: the words it does not see give no edge.
+ * Why a call may pass an old flag that no word shows, by one reading of its words. Where the slot
+ * stands at no flag place of the generator (flag-places.ts), only a flag that a value of the text
+ * writes counts. The call's own open part (`xargs`, a line not read) comes first, as one step
+ * with its flags.
  */
+function edgeOf(
+  call: GraphCall,
+  pieces: readonly WrittenPiece[],
+  reading: { readonly by: keyof HiddenFlags; readonly isFlagPlace: boolean },
+): OpenEdge | undefined {
+  const { by, isFlagPlace } = reading;
+  const hides = ({ hidden = ANY_HIDDEN_FLAGS }: WrittenPiece) =>
+    hidden[by] === "flag" || (isFlagPlace && hidden[by] === "any");
+  const words = passedFlags(pieces.filter(hides).map(({ value }) => value));
+  const hidden = words.kind === "open" ? words.edge : undefined;
+  if (!isFlagPlace) {
+    return hidden;
+  }
+  return call.edge ?? hidden ?? (call.passed?.kind === "open" ? call.passed.edge : undefined);
+}
+
+/** The site of a call whose written words fill a slot, or of the flags it gives otherwise. */
 export function callSite(
   call: GraphCall,
-  values: readonly string[],
-  filled: { readonly words: readonly ShellWord[]; readonly isFlagPlace: boolean },
+  pieces: readonly WrittenPiece[],
+  isFlagPlace: boolean,
 ): ReachedSite {
-  const { words, isFlagPlace } = filled;
-  const whole = passedFlags(values);
-  const split = passedFlags(splitFields(values));
+  const values = pieces.map(({ value }) => value);
   const given = call.passed?.items ?? [];
-  // The call's own open part (`xargs`, a line not read) comes first, as one step with its flags.
-  const open =
-    call.edge ??
-    (whole.kind === "open" ? whole.edge : undefined) ??
-    (call.passed?.kind === "open" ? call.passed.edge : undefined);
-  const edge = isFlagPlace ? open : undefined;
   return {
     path: call.path,
     at: call.at,
     location: call.location,
-    words,
-    flags: [...new Set([...whole.items, ...given])],
-    splitFlags: [...new Set([...split.items, ...given])],
-    edge,
-    isEditable: call.isEditable,
+    words: pieces.flatMap(({ word }) => (word === undefined ? [] : [word])),
+    flags: [...new Set([...passedFlags(values).items, ...given])],
+    splitFlags: [...new Set([...passedFlags(splitFields(values)).items, ...given])],
+    edge: edgeOf(call, pieces, { by: "whole", isFlagPlace }),
+    splitEdge: edgeOf(call, pieces, { by: "split", isFlagPlace }),
+    // Flags that no word of the call shows (its own `set`) have no place to be renamed at.
+    isEditable: call.isEditable && given.length === 0,
   };
 }

@@ -13,9 +13,9 @@ const NOT_ONLY_GENERATOR_NOTE =
   "may run openapi-typescript or another program (set elsewhere in the file, in another " +
   "step or outside it), so the flags after it were kept; where it runs the generator, rename";
 const CALLER_ARGUMENTS_NOTE =
-  "args from the caller reach the generator here (a script, a function, a make call, an alias " +
-  "or an image's entrypoint passes them on), so the tool did not rename them: where the caller " +
-  "writes them, rename";
+  "args from the caller reach the generator here (a script, a function, a make call, a just " +
+  "recipe, an alias or an image's entrypoint passes them on), so the tool did not rename them: " +
+  "where the caller writes them, rename";
 const KEPT_AT_NOTE = "so the tool kept the generator's name with them at";
 const VALUE_KEPT_AT_NOTE = "so the tool kept the name in its value at";
 /** A program that gets a kept value in its environment (ADR-048, stage e). */
@@ -29,15 +29,6 @@ const IMAGE_RUN_NOTE =
 const IMAGE_RUN_UNKNOWN_NOTE =
   "passes args the tool cannot read (or with options it does not know) to the generator through " +
   "the image's entrypoint: where they hold an old flag (such as -it), rename it to its new name";
-/** A just call that sets a justfile variable a recipe pastes after the generator (round 24). */
-const JUST_VALUE_NOTE =
-  "gives words to just (a variable set on its command line, or a recipe argument), and a " +
-  "recipe pastes them after the generator; the tool keeps a call's words as written, so " +
-  "rename here";
-const JUST_VALUE_UNKNOWN_NOTE =
-  "gives words to just that the tool cannot read (a variable set on its command line, or a " +
-  "recipe argument), and a recipe pastes them after the generator: where they hold an old " +
-  "flag (such as -it), rename it";
 /** The end of every step at open callers: what to do where an unseen word is an old flag. */
 const RENAME_UNSEEN = "where one of them is an old flag (such as -it), rename it to its new name";
 /** One sentence for each edge the tool cannot see past (closed-set.ts). */
@@ -194,11 +185,6 @@ function flagRename(flag: string): string {
 
 /** A step about the old flags a caller passes: at a run of an image, or where they arrive. */
 function callerArgumentsMessage(step: Extract<VariableFlagStep, { kind: "caller-arguments" }>) {
-  if (step.isCommandLineValue === true) {
-    const note = step.flags.length === 0 ? JUST_VALUE_UNKNOWN_NOTE : JUST_VALUE_NOTE;
-    const text = `${step.location}: ${note} ${flagRenames(step.flags)}`.trimEnd();
-    return `${text}${keptAtNote(step.keptAt)}`;
-  }
   const isImageRun = step.isImageRun === true;
   if (step.flags.length === 0) {
     // A step with no flags seen comes only from open callers; a closed set with none gives none.

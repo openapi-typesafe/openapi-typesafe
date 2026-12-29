@@ -146,7 +146,8 @@ const SHIFT_CASES: readonly CallGraphCase[] = [
     name: "a shift that a sourced file's function replaces",
     files: { "lib.sh": "shift() { :; }\n", "gen.sh": `. ./lib.sh\n${SHIFTED}`, ...OLD_FLAG_MAIN },
     kept: ["gen.sh"],
-    callers: ["gen.sh:2"],
+    // The source may change the parameters itself, so it gets a step beside the caller's.
+    callers: ["gen.sh:1", "main.sh:1"],
     fixedIn: 1,
   },
   {
@@ -160,9 +161,6 @@ const SHIFT_CASES: readonly CallGraphCase[] = [
     fixedIn: 1,
   },
   {
-    // The call graph reads `shift` without the files a text sources: a source may define a
-    // `shift` function or alias, so a later `shift` in a body is read as an unknown change
-    // (ADR-048, sixth review of stage 1, known limits). Exact once the graph gets them.
     name: "a shift in a function body after a source of a file the tool reads",
     files: {
       "lib.sh": `g() { ${GEN} "$@"; }\n`,
@@ -171,6 +169,46 @@ const SHIFT_CASES: readonly CallGraphCase[] = [
     kept: [],
     callers: [],
     fixedIn: 2,
+  },
+  {
+    name: "a shift in a function body after a source of a file with an alias of shift",
+    files: {
+      "lib.sh": `alias shift=:\ng() { ${GEN} "$@"; }\n`,
+      "gen.sh": '. ./lib.sh\nf() { shift; g "$@"; }\nf -it\n',
+    },
+    kept: ["lib.sh"],
+    callers: ["gen.sh:2", "gen.sh:3"],
+    fixedIn: 1,
+  },
+  {
+    name: "a shift in a function body after a source of a file that turns it off",
+    files: {
+      "lib.sh": `enable -n shift\ng() { ${GEN} "$@"; }\n`,
+      "gen.sh": '. ./lib.sh\nf() { shift; g "$@"; }\nf -it\n',
+    },
+    kept: ["lib.sh"],
+    callers: ["gen.sh:2", "gen.sh:3"],
+    fixedIn: 1,
+  },
+  {
+    name: "a shift in a function body after a source of a file with a shift function",
+    files: {
+      "lib.sh": `shift() { :; }\ng() { ${GEN} "$@"; }\n`,
+      "gen.sh": '. ./lib.sh\nf() { shift; g "$@"; }\nf -it\n',
+    },
+    kept: ["lib.sh"],
+    callers: ["gen.sh:3"],
+    fixedIn: 1,
+  },
+  {
+    name: "a shift in a function body after a source of a file the project does not show",
+    files: {
+      "lib.sh": `g() { ${GEN} "$@"; }\n`,
+      "gen.sh": '. ./lib.sh\n. ./missing.sh\nf() { shift; g "$@"; }\nf -it\n',
+    },
+    kept: ["lib.sh"],
+    callers: ["gen.sh:3", "gen.sh:4"],
+    fixedIn: 1,
   },
   {
     name: "a shift in a function body that a function of the text replaces (renames the call)",

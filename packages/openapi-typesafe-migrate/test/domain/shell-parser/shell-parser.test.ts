@@ -100,6 +100,9 @@ describe("parseShell", () => {
     ["! a | b", ["a", "b"]],
     ["!", []],
     ["X=1 Y=2", ["X=1 Y=2"]],
+    ["[[ $a =~ ^(x|y)$ ]] && b", ["[[ $a =~ ^ x y $ ]]", "b"]],
+    ["[[ ( $a > b || -f c ) &&\n! d ]] 2>e; f", ["[[ $a b -f c ! d ]]", "f"]],
+    ["[[ $a =~ k=(x|y) ]]; b", ["[[ $a =~ k=(x|y) ]]", "b"]],
     [">out", [""]],
   ] as const)("reads %j as its commands", ([text, expected]) => {
     expect(shapesOf(text)).toEqual(expected);

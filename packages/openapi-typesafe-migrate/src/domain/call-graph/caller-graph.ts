@@ -1,6 +1,6 @@
 import { CallerPass } from "./caller-pass.js";
 import type { AskedSlot } from "./caller-slots.js";
-import type { CallerReach, ReachSummary } from "./caller-summary.js";
+import type { CallerReach } from "./caller-summary.js";
 import type { BodyKey, GraphSource } from "./graph-calls.js";
 
 /**
@@ -24,10 +24,5 @@ export class CallerGraph {
    */
   reachOf(body: BodyKey, slots: readonly AskedSlot[]): CallerReach {
     return this.pass.reach(body, slots);
-  }
-
-  /** The summary of what reaches the slots of a body, without listing its sites. */
-  summaryOf(body: BodyKey, slots: readonly AskedSlot[]): ReachSummary {
-    return this.pass.summary(body, slots);
   }
 }

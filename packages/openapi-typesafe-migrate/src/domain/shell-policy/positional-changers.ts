@@ -1,6 +1,11 @@
 import { commandRoles } from "../command-roles.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
-import { builtinReplacements, isOpenEval } from "./builtin-replacements.js";
+import {
+  builtinReplacements,
+  isOpenEval,
+  NO_SOURCED_FUNCTIONS,
+  type SourcedFunctionNames,
+} from "./builtin-replacements.js";
 import { calledFunction } from "./command-programs.js";
 import { isSourceCommand } from "./source-paths.js";
 
@@ -20,9 +25,35 @@ export const UNKNOWN_CHANGE = "unknown";
 
 export type ChangeKind = typeof SET | typeof SHIFT | typeof UNKNOWN_CHANGE;
 
-/** The changers of each script, and the kind of each changer. */
-const CHANGERS = new WeakMap<readonly Invocation[], readonly Invocation[]>();
-const KINDS = new WeakMap<Invocation, ChangeKind>();
+/** A command that may change the parameters, and how. */
+export interface Changer {
+  readonly invocation: Invocation;
+  readonly kind: ChangeKind;
+}
+
+/** The commands of a text, with what the files it sources define; none is read without. */
+export interface ParameterText {
+  readonly invocations: readonly Invocation[];
+  readonly sourced?: SourcedFunctionNames | undefined;
+}
+
+/** What is read once of a text, by its commands and by what its sources define. */
+type TextCache<Value> = WeakMap<readonly Invocation[], WeakMap<SourcedFunctionNames, Value>>;
+
+/** The value `cache` keeps for a text, read when first asked. */
+export function readOnce<Value extends object>(
+  cache: TextCache<Value>,
+  { invocations, sourced = NO_SOURCED_FUNCTIONS }: ParameterText,
+  read: () => Value,
+): Value {
+  const byNames = cache.get(invocations) ?? new WeakMap<SourcedFunctionNames, Value>();
+  cache.set(invocations, byNames);
+  const value = byNames.get(sourced) ?? read();
+  byNames.set(sourced, value);
+  return value;
+}
+
+const CHANGERS: TextCache<readonly Changer[]> = new WeakMap();
 
 /** How a command changes the parameters (above), or undefined for no change. */
 function changeKindOf(
@@ -45,23 +76,12 @@ function changeKindOf(
   return isCall && !replacements.isAfterUnshown(invocation) ? undefined : UNKNOWN_CHANGE;
 }
 
-/** The commands of a script that may change its parameters (above), found once per script. */
-export function changersOf(invocations: readonly Invocation[]): readonly Invocation[] {
-  const known = CHANGERS.get(invocations);
-  if (known !== undefined) {
-    return known;
-  }
-  const replacements = builtinReplacements(invocations);
-  const found = invocations.filter((invocation) => {
-    const kind = changeKindOf(invocation, replacements);
-    if (kind !== undefined) {
-      KINDS.set(invocation, kind);
-    }
-    return kind !== undefined;
+/** The commands of a text that may change its parameters (above), found once per text. */
+export const changersOf = (text: ParameterText): readonly Changer[] =>
+  readOnce(CHANGERS, text, () => {
+    const replacements = builtinReplacements(text.invocations, text.sourced);
+    return text.invocations.flatMap((invocation) => {
+      const kind = changeKindOf(invocation, replacements);
+      return kind === undefined ? [] : [{ invocation, kind }];
+    });
   });
-  CHANGERS.set(invocations, found);
-  return found;
-}
-
-/** How a changer changes the parameters; undefined for a command changersOf did not find. */
-export const changeKind = (changer: Invocation): ChangeKind | undefined => KINDS.get(changer);

@@ -2,17 +2,22 @@ import { PACKAGE_MANAGER_OPTIONS } from "./command-launchers.js";
 import { baseNameOf, launchedWords } from "./launched-words.js";
 import {
   type CallPlace,
+  MANAGERS,
   type ManagerInvocation,
+  type NamedWorkspaces,
   readManagerInvocation,
 } from "./manager-invocations.js";
 import { isOwnManagerCommand } from "./manager-own-commands.js";
+import { plainPackageNames } from "./package-filters.js";
 import {
   CONCURRENT_RUNNERS,
   filledPlaceholders,
   isPassthroughOption,
   runnerArguments,
 } from "./runner-placeholders.js";
+import { END_OF_OPTIONS } from "./runner-rules.js";
 import { turboFilteredPackages } from "./turbo-filters.js";
+import { nxTargets, RUNNER_VALUE_OPTIONS } from "./workspace-runners.js";
 
 /**
  * The package.json scripts that a command runs, with the words it passes on to each: the package
@@ -33,8 +38,8 @@ export interface ScriptCall {
   readonly isWorkspace: boolean;
   /** The packages a call across the workspace runs in, by name; undefined for every package. */
   readonly packages?: readonly string[] | undefined;
-  /** The workspaces an npm call names (`-w p/a`): folders, or package names. */
-  readonly folders?: readonly string[] | undefined;
+  /** The packages a manager call names (`pnpm --filter web`, `npm -w p/a`), if it does. */
+  readonly workspaces?: NamedWorkspaces | undefined;
   /** Where a manager call runs from its folder (manager-invocations.ts); here when undefined. */
   readonly place?: CallPlace | undefined;
 }
@@ -71,35 +76,13 @@ const PNPM_ALIASES: ReadonlyMap<string, string> = new Map([
  */
 const NPM_RESTART = ["stop", "start"];
 const PNPM_RESTART = ["stop", RESTART, "start"];
-const MANAGERS: ReadonlySet<string> = new Set(["npm", "pnpm", "yarn", "bun"]);
 const TASK_RUNNERS: ReadonlySet<string> = new Set(["run-s", "run-p", "npm-run-all"]);
 /** A shortcut of `concurrently`: a manager, a script name, and the words after it. */
 const CONCURRENT_SHORTCUT_RE = /^(npm|pnpm|yarn|bun):(\S+)(\s[\s\S]*)?$/;
 const RUN = "run";
 const WORKSPACE_RUNNERS: ReadonlySet<string> = new Set(["turbo", "nx", "lerna"]);
-/** Options of `yarn workspaces foreach`, `turbo`, `nx` and `lerna` whose value is the next word. */
-const RUNNER_VALUE_OPTIONS: ReadonlySet<string> = new Set([
-  "--include",
-  "--exclude",
-  "--from",
-  "--filter",
-  "--scope",
-  "--ignore",
-  "--projects",
-  "-p",
-  "--concurrency",
-]);
-/** nx commands of its own, not targets: `nx g` runs nx's generators. */
-const NX_COMMANDS: ReadonlySet<string> = new Set([
-  ...["g", "generate", "add", "init", "migrate", "release", "reset", "show", "sync", "watch"],
-  ...["list", "report", "format", "format:check", "format:write", "graph", "daemon", "exec"],
-  ...["connect", "view-logs", "repair", "import", "run-many", "affected"],
-]);
-const NX_TARGET_OPTIONS: ReadonlySet<string> = new Set(["-t", "--target", "--targets"]);
 const OPTION_PREFIX = "-";
-const END_OF_OPTIONS = "--";
-const TARGET_SEPARATOR = ":";
-const LIST_SEPARATOR = ",";
+
 const BLANKS_RE = /\s+/;
 
 /** The words from the first that is no option (`--filter x`, `-s`), and the options skipped. */
@@ -131,12 +114,12 @@ function managerCall(invocation: ManagerInvocation, scripts: CallableScripts): S
   const { passed, place, scope } = invocation;
   const isWorkspace = scope.kind !== "own";
   const names = isWorkspace ? scripts.workspace : scripts.own;
-  const folders = scope.kind === "named" ? scope.names : undefined;
+  const workspaces = scope.kind === "named" ? scope.named : undefined;
   return calledNames(invocation, names).map((name) => ({
     name,
     passed: [...passed],
     isWorkspace,
-    folders,
+    workspaces,
     place,
   }));
 }
@@ -172,9 +155,12 @@ function yarnWorkspaceCall(words: readonly string[], scripts: CallableScripts): 
   const [name, ...passed] = first === "run" ? more : after;
   const isForeach = command === "workspaces" && rest[0] === "foreach";
   const isCall = command === "workspace" || isForeach;
-  return isCall && name !== undefined && scripts.workspace.has(name)
-    ? call(name, passed, true)
-    : [];
+  if (!isCall || name === undefined || !scripts.workspace.has(name)) {
+    return [];
+  }
+  const names = isForeach ? undefined : plainPackageNames(rest.slice(0, 1));
+  const workspaces = names === undefined ? undefined : { names, mayBeFolder: false };
+  return call(name, passed, true).map((one) => ({ ...one, workspaces }));
 }
 
 /** `turbo run <names…> -- <words>`, `lerna run <name> -- <words>`. */
@@ -189,44 +175,6 @@ function runnerCall(words: readonly string[], scripts: CallableScripts, isLerna:
   return called
     .filter((name) => scripts.workspace.has(name))
     .map((name) => ({ name, passed: passedOn(passed), isWorkspace: true, packages }));
-}
-
-/** `nx run <project>:<target> …`, `nx run-many -t <targets> …`, `nx <target> <project> …`. */
-function nxCall(words: readonly string[], scripts: CallableScripts): ScriptCall[] {
-  const [command = "", ...rest] = words;
-  let names: string[] = [];
-  if (command === "run") {
-    names = [rest[0]?.split(TARGET_SEPARATOR)[1] ?? ""];
-  } else if (command === "run-many" || command === "affected") {
-    const at = rest.findIndex((word) => NX_TARGET_OPTIONS.has(word));
-    names = at < 0 ? [] : (rest[at + 1] ?? "").split(LIST_SEPARATOR);
-  } else if (!NX_COMMANDS.has(command) && !command.startsWith(OPTION_PREFIX)) {
-    names = [command];
-  }
-  return names
-    .filter((name) => scripts.workspace.has(name))
-    .flatMap((name) => call(name, nxPassed(command, rest), true));
-}
-
-/**
- * The words nx passes on to a target: the options it does not know, with or without `--`
- * (`nx run a:gen -it`), not its own options, their values, nor the project word.
- */
-function nxPassed(command: string, rest: readonly string[]): string[] {
-  // `nx run a:gen` and `nx gen a` name the project first; `run-many` and `affected` take -t.
-  const isMany = command === "run-many" || command === "affected";
-  const hasProject = !isMany && rest[0] !== undefined && !rest[0].startsWith(OPTION_PREFIX);
-  const words = hasProject ? rest.slice(1) : rest;
-  const passed: string[] = [];
-  for (let at = 0; at < words.length; at += 1) {
-    const word = words[at] as string;
-    if (NX_TARGET_OPTIONS.has(word) || RUNNER_VALUE_OPTIONS.has(word)) {
-      at += 1;
-    } else if (word !== END_OF_OPTIONS) {
-      passed.push(word);
-    }
-  }
-  return passed;
 }
 
 /**
@@ -263,6 +211,14 @@ function taskRunnerCalls(words: readonly string[], scripts: CallableScripts): Sc
     .flatMap(([name, ...passed]) => call(name as string, filledPlaceholders(passed, args), false));
 }
 
+/** The programs that run scripts by name: the managers and the runners below. */
+export const SCRIPT_RUNNERS: ReadonlySet<string> = new Set([
+  ...MANAGERS,
+  ...WORKSPACE_RUNNERS,
+  ...TASK_RUNNERS,
+  ...CONCURRENT_RUNNERS,
+]);
+
 /**
  * Whether a command (its word values) runs scripts by name: a package manager, a runner of the
  * workspace's scripts (`turbo`, `nx`, `lerna`) or of the manifest's (`run-s`).
@@ -271,7 +227,7 @@ export function runsScriptsByName(values: readonly string[]): boolean {
   const program = launchedWords(values)[0] ?? "";
   const name = baseNameOf(program);
   return (
-    MANAGERS.has(name) ||
+    readManagerInvocation(values) !== undefined ||
     WORKSPACE_RUNNERS.has(name) ||
     TASK_RUNNERS.has(name) ||
     CONCURRENT_RUNNERS.has(name)
@@ -285,7 +241,7 @@ export function scriptCalls(values: readonly string[], scripts: CallableScripts)
   if (name === "yarn" && (words[0] === "workspace" || words[0] === "workspaces")) {
     return yarnWorkspaceCall(words, scripts);
   }
-  const invocation = MANAGERS.has(name) ? readManagerInvocation(values) : undefined;
+  const invocation = readManagerInvocation(values);
   if (invocation !== undefined) {
     return managerCall(invocation, scripts);
   }
@@ -293,7 +249,10 @@ export function scriptCalls(values: readonly string[], scripts: CallableScripts)
     return runnerCall(words, scripts, name === "lerna");
   }
   if (name === "nx") {
-    return nxCall(words, scripts);
+    const { names, passed } = nxTargets(words);
+    return names
+      .filter((target) => scripts.workspace.has(target))
+      .flatMap((target) => call(target, passed, true));
   }
   if (CONCURRENT_RUNNERS.has(name)) {
     return concurrentCalls(words, scripts);

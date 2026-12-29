@@ -5,7 +5,7 @@ import {
   withAssignedFlags,
 } from "../../src/domain/call-graph/text-line-calls.js";
 import { findInvocations } from "../../src/domain/shell-invocations/invocation-finder.js";
-import { sureShift } from "../../src/domain/shell-policy/positional-sets.js";
+import { ownParameters } from "../../src/domain/shell-policy/positional-sets.js";
 
 const SCRIPT: LineTarget = { kind: "segment", segment: "gen.sh" };
 const FUNCTION: LineTarget = { kind: "name", name: "f" };
@@ -105,35 +105,42 @@ describe("withAssignedFlags", () => {
   });
 });
 
-/** The words the shift commands before the command `g` of `text` drop. */
-function shiftOf(text: string) {
+/** What the commands before the command `g` of `text` leave of its callers' words. */
+function wordsOf(text: string) {
   const { invocations } = findInvocations(text);
   const use = invocations.find(({ words }) => words[0]?.value === "g");
-  return use === undefined ? undefined : sureShift(use, invocations);
+  return use === undefined ? undefined : ownParameters(use, { invocations }).words;
 }
 
-describe("sureShift", () => {
+describe("ownParameters", () => {
   it.each([
-    ['f() { shift; g "$@"; }\n', 1],
-    ['f() { shift 1; g "$@"; }\n', 1],
-    ['f() { shift; shift; g "$@"; }\n', 2],
-    ['f() { g "$@"; }\n', 0],
+    ['f() { shift; g "$@"; }\n', { drops: [], words: 1 }],
+    ['f() { shift 1; g "$@"; }\n', { drops: [], words: 1 }],
+    ['f() { shift; shift; g "$@"; }\n', { drops: [], words: 2 }],
+    ['f() { g "$@"; }\n', { drops: [], words: 0 }],
+    ['f() { shift 0; g "$@"; }\n', { drops: [], words: 0 }],
+    // What `shift 2` drops depends on the words left there, so the order of the shifts stays.
+    ['f() { shift 2; g "$@"; }\n', { drops: [2], words: 0 }],
+    ['f() { shift; shift 2; shift; g "$@"; }\n', { drops: [1, 2], words: 1 }],
     // Shifts after the use, or in another function, drop none of its words.
-    ['f() { shift; g "$@"; shift; }\n', 1],
-    ['h() { shift 3; }\nf() { shift; g "$@"; }\n', 1],
-    ['f() { shift; a; shift 1; b; shift; g "$@"; }\n', 3],
-  ])("sureShift of %j is %d", (text, expected) => {
-    expect(shiftOf(text)).toBe(expected);
+    ['f() { shift; g "$@"; shift; }\n', { drops: [], words: 1 }],
+    ['h() { shift 3; }\nf() { shift; g "$@"; }\n', { drops: [], words: 1 }],
+    ['f() { shift; a; shift 1; b; shift; g "$@"; }\n', { drops: [], words: 3 }],
+  ])("ownParameters of %j drops %j", (text, shift) => {
+    expect(wordsOf(text)).toEqual({ kind: "shifted", shift });
   });
 
   it.each([
     ['f() { [ -n "$1" ] && shift; g "$@"; }\n'],
     ['f() { shift "$n"; g "$@"; }\n'],
-    // Given one word, `shift 2` drops none: the count depends on the callers.
-    ['f() { shift 2; g "$@"; }\n'],
-    ['f() { set -- a; g "$@"; }\n'],
+    // More shifts than the graph keeps apart.
+    [`f() { ${"shift 2; ".repeat(20)}g "$@"; }\n`],
     ['f() { for x in a; do shift; done; g "$@"; }\n'],
-  ])("sureShift of %j is unknown", (text) => {
-    expect(shiftOf(text)).toBeUndefined();
+  ])("ownParameters of %j is unsure", (text) => {
+    expect(wordsOf(text)).toEqual({ kind: "unsure" });
+  });
+
+  it("ownParameters after a set that always runs is replaced", () => {
+    expect(wordsOf('f() { set -- a; g "$@"; }\n')).toEqual({ kind: "replaced" });
   });
 });

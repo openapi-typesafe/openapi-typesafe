@@ -25,7 +25,8 @@ describe("migrateProject and the group of a script and its callers", () => {
     ["pnpm with --filter", "pnpm --filter x run gen -it"],
   ])("migrateProject keeps a script that %s calls with an old flag", async (_, caller) => {
     const files = await migrated({
-      "package.json": manifest({ gen: `${OLD_NAME} a.yaml`, ci: caller }),
+      // pnpm runs a filtered script only in the package of that name.
+      "package.json": manifest({ gen: `${OLD_NAME} a.yaml`, ci: caller }, { name: "x" }),
     });
 
     expect(files["package.json"]).toContain(`"gen": "${OLD_NAME} a.yaml"`);

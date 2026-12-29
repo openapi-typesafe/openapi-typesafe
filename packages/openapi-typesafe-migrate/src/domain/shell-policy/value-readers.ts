@@ -11,6 +11,7 @@ import type { Span } from "../source/span.js";
 import { offsetsInSpan } from "../source/span-cover.js";
 import type { CallerFlags } from "../variable-flag-steps.js";
 import { expansionHolder } from "./default-value-holder.js";
+import { SHELL_BUILTINS } from "./shell-builtins.js";
 
 /**
  * The readers of a value that names the generator (ADR-048, stage e). A value is renamed only
@@ -65,19 +66,6 @@ const EXPORT_OPTION_RE = /^-[a-zA-Z]*x/;
 const EXPORTERS: ReadonlySet<string> = new Set(["export"]);
 const DECLARERS: ReadonlySet<string> = new Set(["declare", "typeset"]);
 const SET = "set";
-/**
- * Builtins that read no variable of their environment as a program would: they change the
- * shell itself, or test and move through its state.
- */
-const SHELL_BUILTINS: ReadonlySet<string> = new Set([
-  ...["cd", "export", "declare", "typeset", "local", "readonly", "unset", "set", "shift"],
-  ...["exit", "return", "true", "false", "test", "[", "[[", "read", "wait", "pushd", "popd"],
-  ...[":", "echo", "printf", "break", "continue", "trap", "umask", "ulimit", "hash", "type"],
-  // `alias gen='npx …'` defines an alias, which the call graph reads: its `gen=` is no value
-  // given to a program's environment (round 27, av-alias-flags).
-  ...["alias", "unalias", "let", "shopt", "enable", "getopts"],
-]);
-
 /** What the readers of a file's values are read from. */
 export interface ValueFile {
   readonly findings: readonly Finding[];

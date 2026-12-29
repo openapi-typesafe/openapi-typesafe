@@ -73,6 +73,20 @@ describe("the shell parser against bash 5 and unbash", () => {
     expect(disagreements).toEqual([]);
   });
 
+  it.for([
+    "[[ $a =~ ^p@([0-9]+)$ ]] && b",
+    "[[ $a =~ (x|y)z ]]",
+    "[[ $a =~ key=(x|y) ]]",
+    "[[ ( $a > b || -f c ) &&\n -n d ]] 2>e; f",
+    "if [[ $a == *(x|y) ]]; then b; fi",
+    "[[ $a == b",
+    "[[ $a ; b ]]",
+    "[[ -n $a & b ]]",
+    "[[ $(x; ) ) ]]",
+  ])("agrees with bash -n on the test %j", (text, context) => {
+    expect(readOf(text).hasSyntaxError).toBe(isRejectedByBash(bash5For(context), text));
+  });
+
   it("reads every word that unbash finds in a text without a syntax error", () => {
     const texts = corpus().filter((text) => !readOf(text).hasSyntaxError);
 

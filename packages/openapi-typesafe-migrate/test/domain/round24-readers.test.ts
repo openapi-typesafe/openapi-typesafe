@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 import { globMatcher, globMatches } from "../../src/domain/glob-paths.js";
-import { justCommandLineValues } from "../../src/domain/just-command-line-values.js";
 import { automaticVariableReader } from "../../src/domain/make-automatic-variables.js";
 import { headerNameFindings } from "../../src/domain/make-header-findings.js";
 import { headerNames } from "../../src/domain/make-header-names.js";
@@ -53,26 +52,6 @@ describe("globMatcher", () => {
 
     expect([...matches(glob)].sort()).toEqual(expected);
     expect(PATHS.filter((path) => globMatches(glob, path)).sort()).toEqual(expected);
-  });
-});
-
-describe("justCommandLineValues", () => {
-  it.each([
-    [["just", "f=-it", "gen"], ["-it"]],
-    [["just", "--set", "f", "-it", "gen"], ["-it"]],
-    [["just", "--set=f", "-it", "gen"], ["-it"]],
-    [
-      ["just", "-f", "ci.just", "a=1", "b=2", "gen", "c=3"],
-      // A word after the first recipe is an argument of it: a recipe parameter may paste it.
-      ["1", "2", "c=3"],
-    ],
-    [["just", "gen"], []],
-  ])("justCommandLineValues reads %j", (words, expected) => {
-    expect(justCommandLineValues(words)).toEqual(expected);
-  });
-
-  it("justCommandLineValues gives undefined for a command that runs no just", () => {
-    expect(justCommandLineValues(["make", "f=-it"])).toBeUndefined();
   });
 });
 

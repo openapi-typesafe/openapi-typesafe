@@ -19,6 +19,23 @@ describe("parameterFormOf", () => {
   });
 
   it.each([
+    [`\${1+"$@"}`, { slot: { kind: "from", position: 1 }, isQuoted: true }],
+    [`\${1:+$@}`, { slot: { kind: "from", position: 1 }, isQuoted: false }],
+    [`\${2+"$2"}`, { slot: { kind: "at", position: 2 }, isQuoted: true }],
+    [`\${12:+"\${12}"}`, { slot: { kind: "at", position: 12 }, isQuoted: true }],
+  ])("parameterFormOf reads %s as words that stand only where they are set", (written, form) => {
+    expect(parameterFormOf(written)).toMatchObject({ kind: "positional", isOptional: true });
+    expect(parameterFormOf(written)).toMatchObject(form);
+  });
+
+  it.each([[`\${@: -1}`], [`\${@:$n}`], [`\${@:2:3}`], [`\${!#}`]])(
+    "parameterFormOf reads %s as some of the words, unchanged",
+    (written) => {
+      expect(parameterFormOf(written)).toEqual({ kind: "open-positional", isWhole: true });
+    },
+  );
+
+  it.each([
     [`\${1:-a.yaml}`, { kind: "positional-default", position: 1, fallback: "a.yaml" }],
     [`\${2-x}`, { kind: "positional-default", position: 2, fallback: "x" }],
   ])("parameterFormOf reads %s as a positional with a written default", (written, form) => {
@@ -26,7 +43,7 @@ describe("parameterFormOf", () => {
   });
 
   it.each([
-    [`\${1:+"$@"}`],
+    [`\${2:+"$@"}`],
     [`\${1:-$2}`],
     [`\${1:1}`],
     [`\${@:+-it}`],

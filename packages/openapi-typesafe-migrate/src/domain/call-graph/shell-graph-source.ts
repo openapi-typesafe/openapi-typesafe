@@ -1,7 +1,8 @@
 import type { OpenEdge } from "../closed-set.js";
+import type { ManifestPattern } from "../package-script-sites.js";
 import { ALL_WORDS } from "./caller-slots.js";
-import type { BodyKey, GraphCall, GraphSource } from "./graph-calls.js";
-import { bodyParts, nameBody } from "./shell-bodies.js";
+import { type BodyKey, type GraphCall, type GraphSource, OWN_NAMES } from "./graph-calls.js";
+import { bodyParts, nameBody, patternBody } from "./shell-bodies.js";
 import type { ShellCalls } from "./shell-calls.js";
 
 /**
@@ -18,6 +19,19 @@ export interface OuterCalls {
   readonly runsOf: (path: string) => readonly GraphCall[];
   /** The calls of other files of the function `name` that the file at `path` defines. */
   readonly namesOf: (path: string, name: string) => readonly GraphCall[];
+  /**
+   * The calls that run the script `name` of the manifest at `manifest`, or that write the
+   * pattern `name` there (manifest-calls.ts).
+   */
+  readonly scriptRunsOf?: ((manifest: string, name: string) => readonly GraphCall[]) | undefined;
+  /** The patterns of names that may run that script (`npm run "$S"`). */
+  readonly namePatternsOf?:
+    | ((manifest: string, name: string) => readonly ManifestPattern[])
+    | undefined;
+  /** The calls into a recipe of a justfile, or into the hub of its unnamed ones (just-calls.ts). */
+  readonly recipeCallsOf?: ((body: BodyKey) => readonly GraphCall[]) | undefined;
+  /** Who else may run that script, whatever its seen calls. */
+  readonly scriptEntryOf?: ((manifest: string, name: string) => OpenEdge | undefined) | undefined;
 }
 
 export const NO_OUTER_CALLS: OuterCalls = { runsOf: () => [], namesOf: () => [] };
@@ -27,19 +41,45 @@ const SCRIPT = "script";
 const FUNCTION = "function";
 const HELD = "held";
 const ALIAS = "alias";
+const MANIFEST = "manifest";
+const PATTERN = "pattern";
+const RECIPE_KINDS: ReadonlySet<string> = new Set(["recipe", "any-recipe", "named-recipe"]);
 /** The bodies that a caller outside the project may run; a name is only a hub of calls. */
 const ENTRY_KINDS: ReadonlySet<string> = new Set([SCRIPT, FUNCTION, HELD, ALIAS]);
 
-/** The call by which a function's name runs one of its definitions, with all its words. */
-const nameCall = (path: string, name: string): GraphCall => ({
-  from: nameBody(path, name),
+/** The call by which a hub (a function's name) runs one of its bodies, with all its words. */
+const hubCall = (from: BodyKey, path: string): GraphCall => ({
+  from,
   path,
   at: 0,
   location: path,
   pieces: [{ kind: "forward", slot: ALL_WORDS, isSplit: false, isOneField: false }],
+  names: OWN_NAMES,
   isSure: true,
   isEditable: false,
 });
+
+/**
+ * Who else may run a body: anyone, for a runnable body none of whose callers the project
+ * shows (a file that runs itself is first run by another); a manifest script by its own rule
+ * (manifest-calls.ts).
+ */
+function entryOf(body: BodyKey, calls: readonly GraphCall[], outer: OuterCalls) {
+  const [kind = "", path = "", name = ""] = bodyParts(body);
+  if (kind === MANIFEST) {
+    return outer.scriptEntryOf?.(path, name);
+  }
+  const isShown = calls.some((call) => kind !== SCRIPT || call.path !== path);
+  return ENTRY_KINDS.has(kind) && !isShown ? NO_VISIBLE_CALLER : undefined;
+}
+
+/** The calls of a script by its name, and by the patterns of names that may be it. */
+const manifestCalls = (manifest: string, name: string, outer: OuterCalls) => [
+  ...(outer.scriptRunsOf?.(manifest, name) ?? []),
+  ...(outer.namePatternsOf?.(manifest, name) ?? []).map((one) =>
+    hubCall(patternBody(one.manifest, one.pattern), manifest),
+  ),
+];
 
 /** The graph source of the shell texts `textOf` gives, with the calls of other files. */
 export function shellGraphSource(
@@ -65,6 +105,15 @@ export function shellGraphSource(
       // A held body is keyed by where its script word starts (heldBody).
       return textOf(path)?.heldCallsOf(Number(name)) ?? [];
     }
+    if (kind === MANIFEST) {
+      return manifestCalls(path, name, outer);
+    }
+    if (kind === PATTERN) {
+      return outer.scriptRunsOf?.(path, name) ?? [];
+    }
+    if (RECIPE_KINDS.has(kind ?? "")) {
+      return outer.recipeCallsOf?.(body) ?? [];
+    }
     if (kind === ALIAS) {
       return textOf(path)?.aliasUsesOf(name) ?? [];
     }
@@ -72,12 +121,7 @@ export function shellGraphSource(
       return nameCalls(path, name);
     }
     const top = textOf(path)?.topCallsOf(name, Number(at)) ?? [];
-    return nameCalls(path, name).length === 0 ? top : [...top, nameCall(path, name)];
+    return nameCalls(path, name).length === 0 ? top : [...top, hubCall(nameBody(path, name), path)];
   };
-  const isRunnable = (body: BodyKey): boolean => ENTRY_KINDS.has(bodyParts(body)[0] ?? "");
-  return {
-    callsInto,
-    entryOf: (body, calls) =>
-      isRunnable(body) && calls.length === 0 ? NO_VISIBLE_CALLER : undefined,
-  };
+  return { callsInto, entryOf: (body, calls) => entryOf(body, calls, outer) };
 }

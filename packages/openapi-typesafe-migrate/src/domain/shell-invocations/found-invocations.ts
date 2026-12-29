@@ -5,7 +5,13 @@ import type { UnreadReason } from "../shell-parser/shell-ast.js";
 import type { ShellCommand } from "../shell-word-parts.js";
 import type { Span } from "../source/span.js";
 import type { CommandScope, HoleScope, LoopVariable } from "./command-scopes.js";
-import { type Destination, isFileKey, variableKey } from "./data-destinations.js";
+import {
+  type Destination,
+  EVERY_FILE,
+  isFileKey,
+  runsUnknownPath,
+  variableKey,
+} from "./data-destinations.js";
 import {
   configData,
   containment,
@@ -79,6 +85,11 @@ export interface FoundInvocations {
    * of the same file system (a RUN of the stage, a step of the job) that writes one wrote code.
    */
   readonly runFiles: readonly string[];
+  /**
+   * Whether a shell may run a file the tool cannot name (`bash "$f"`): not where only a program
+   * runs by such a path (`"$d"/gen`), which its own shebang reads.
+   */
+  readonly isAnyScriptRun: boolean;
   /** The files a pipe gives a shell as its script, with that shell's command (FedScript). */
   readonly fedScripts?: readonly FedScript[];
   /** The names that `for` and `select` loops set, from words only the run knows. */
@@ -242,6 +253,11 @@ function outputData(found: Found, isOutputValue: boolean): Written[] {
   return dataFilled([{ script: source, local: whole, span: whole }], found.outputs);
 }
 
+/** Whether more keys name any file than its programs of unknown paths, which give one each. */
+const isAnyScriptRun = (found: Found, runKeys: readonly string[]): boolean =>
+  runKeys.filter((key) => key === EVERY_FILE).length >
+  found.invocations.filter(({ words }) => runsUnknownPath(words)).length;
+
 /** What a reading found, with the texts that fill scripts as the shell writes them. */
 export function foundInvocations(found: Found, isOutputValue = false): FoundInvocations {
   const scripts = found.filled.filter((hole) => hole.sink?.kind !== "data");
@@ -267,6 +283,7 @@ export function foundInvocations(found: Found, isOutputValue = false): FoundInvo
     anchors: [...parts.anchors, ...modelled.flatMap((text) => text.words)],
     data: modelled.map((text) => text.text),
     runFiles: [...data.live].filter(isFileKey),
+    isAnyScriptRun: isAnyScriptRun(found, data.runKeys),
     config: config.map((text) => text.text),
     loopVariables: found.loopVariables,
     fedScripts: fedScripts(found.flow),

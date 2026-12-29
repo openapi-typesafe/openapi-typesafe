@@ -1,3 +1,4 @@
+import { attributeLines } from "./just-attributes.js";
 import type { RecipeHeader } from "./just-recipe-parameters.js";
 import { commandLineWords, isCommandLineShell } from "./program-shells.js";
 import { isWindowsShellProgram } from "./windows-shells.js";
@@ -45,8 +46,6 @@ const WINDOWS_POWERSHELL_RE = /^set[ \t]+windows-powershell(?:[ \t]*:=[ \t]*true
 const LIST_END = "]";
 /** A string of a just list, quoted either way, its text in group 1 or 2. */
 const QUOTED_ITEM_RE = /"([^"]*)"|'([^']*)'/g;
-/** An attribute line above a recipe: `[script]`, `[private, script('python3')]`. */
-const ATTRIBUTE_LINE_RE = /^[ \t]*\[[^\n]*\][ \t]*\r?$/;
 /** The name of the `script` attribute at the start of an item of an attribute line. */
 const SCRIPT_NAME_RE = /[[,][ \t]*script(?![\w-])/g;
 /** The arguments of an attribute, `("python3", "-u")`, in group 1. */
@@ -115,17 +114,11 @@ function bodyEnd(text: string, start: number): number {
  * header: the one it names, else the interpreter setting; undefined without the attribute.
  */
 function scriptAttribute(text: string, header: RecipeHeader, interpreter: readonly string[]) {
-  for (let lineEnd = header.start - 1; text[lineEnd] === LINE_BREAK; ) {
-    const lineStart = text.lastIndexOf(LINE_BREAK, lineEnd - 1) + 1;
-    const line = text.slice(lineStart, lineEnd);
-    if (!ATTRIBUTE_LINE_RE.test(line)) {
-      return undefined;
-    }
+  for (const line of attributeLines(text, header)) {
     const words = scriptAttributeOf(line);
     if (words !== undefined) {
       return words.length === 0 ? interpreter : words;
     }
-    lineEnd = lineStart - 1;
   }
   return undefined;
 }

@@ -5,10 +5,24 @@
  * main already.
  */
 
+import { APPENDED_WORD_CASES } from "./appended-word-cases.js";
 import { BUILTIN_WRITE_CASES } from "./builtin-write-cases.js";
+import { BUN_SCRIPT_CASES } from "./bun-script-cases.js";
 import { COMMAND_WRITE_CASES } from "./command-write-cases.js";
 import { FLAG_PLACE_CASES } from "./flag-place-cases.js";
+import { HELD_WORD_CASES } from "./held-word-cases.js";
 import { HOST_TEXT_CASES } from "./host-text-cases.js";
+import { JUST_GENERATOR_CASES } from "./just-generator-cases.js";
+import { JUST_MODULE_CASES } from "./just-module-cases.js";
+import { MANIFEST_GENERATOR_CASES } from "./manifest-generator-cases.js";
+import { OWN_RUN_CASES } from "./own-run-cases.js";
+import { PARTIAL_CALLER_CASES } from "./partial-caller-cases.js";
+import { RUNNER_CALL_CASES } from "./runner-call-cases.js";
+import { SECOND_SHELL_CASES } from "./second-shell-cases.js";
+import { UNSURE_SHIFT_CASES } from "./unsure-shift-cases.js";
+import { WORD_FORM_CASES } from "./word-form-cases.js";
+import { WORD_RUNNER_CASES } from "./word-runner-cases.js";
+import { WORKSPACE_CALL_CASES } from "./workspace-call-cases.js";
 
 export interface CallGraphCase {
   readonly name: string;
@@ -495,10 +509,24 @@ export const CALL_GRAPH_CASES: readonly CallGraphCase[] = [
   ...SHELL_CASES,
   ...POSITION_CASES,
   ...JUST_CASES,
+  ...JUST_GENERATOR_CASES,
   ...OTHER_CASES,
   ...CONTINUED_CASES,
   ...FLAG_PLACE_CASES,
+  ...HELD_WORD_CASES,
   ...HOST_TEXT_CASES,
   ...COMMAND_WRITE_CASES,
   ...BUILTIN_WRITE_CASES,
+  ...RUNNER_CALL_CASES,
+  ...UNSURE_SHIFT_CASES,
+  ...APPENDED_WORD_CASES,
+  ...PARTIAL_CALLER_CASES,
+  ...JUST_MODULE_CASES,
+  ...WORD_FORM_CASES,
+  ...WORD_RUNNER_CASES,
+  ...WORKSPACE_CALL_CASES,
+  ...BUN_SCRIPT_CASES,
+  ...OWN_RUN_CASES,
+  ...SECOND_SHELL_CASES,
+  ...MANIFEST_GENERATOR_CASES,
 ];
