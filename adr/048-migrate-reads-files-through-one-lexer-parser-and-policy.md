@@ -3433,6 +3433,11 @@ folder. A fifth class came up on the way: the words that a shell puts into the d
 `appended-word-cases.ts`, `partial-caller-cases.ts`, `just-module-cases.ts`,
 `second-shell-cases.ts` and `word-form-cases.ts`.
 
+*A test is one command.* The corpus showed a step at a wrapper whose callers were all in its file.
+The parser took `[[ $v =~ ^v([0-9]+)$ ]]` for a syntax error, so it read nothing after it: a call
+`f -it` below such a line was lost, and the function's generator was renamed silently (in rc.18
+too). `[[ … ]]` is now read to its `]]` as one command, checked against `bash -n`.
+
 *Guard.* `runner-fuzz.test.ts` makes random projects of package.json scripts, shell files and just
 recipes (with imports) that call each other, runs them with the real npm and just before and after
 the migration, and fails on a mixed run with no step or on any other change of the words. The

@@ -9,7 +9,7 @@ import { END_OF_OPTIONS, type RunnerRules } from "./runner-rules.js";
 import { parameterFormOf } from "./shell-lexer/parameter-forms.js";
 
 /**
- * How npm, pnpm, yarn and bun read the words of one call (ADR-048, twenty-first review). npm
+ * How npm, pnpm, yarn, bun and `node --run` read the words of one call (ADR-048). npm
  * reads its options anywhere before `--` (`npm run g --prefix web -- -it`); pnpm, yarn and bun
  * read them before the script name and pass the rest on. An option may be written `--dir web`,
  * `--dir=web` or `-Cweb`, and npm reads `-ws` as `--workspaces`. The launchers and assignments

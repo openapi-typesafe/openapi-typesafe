@@ -23,6 +23,16 @@ const clean = (name: string, body: string, calls: string): CallGraphCase => ({
 const GEN = "npx openapi-typescript a.yaml";
 
 export const WORD_FORM_CASES: readonly CallGraphCase[] = [
+  {
+    name: "a call after a regex test in the file of the function",
+    files: {
+      "package.json": manifest(),
+      "gen.sh": `f() { ${GEN} "$1"; }\nf x.ts\n[[ "$v" =~ ^v([0-9]+)$ ]] && m=1\nf -it "$m"\n`,
+    },
+    kept: [],
+    callers: [],
+    fixedIn: 2,
+  },
   clean("the last word of a call with no old flag", `${GEN} "\${@: -1}"`, "g x y z"),
   clean("the last word after a shift", `shift 2; ${GEN} "\${@: -1}"`, "g x y z"),
   clean("all the words where there is one", `shift; ${GEN} \${1+"$@"}`, "g -it x"),

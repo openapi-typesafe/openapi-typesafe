@@ -13,6 +13,7 @@ also through two of them (`pnpm a -- -it` into `npm run gen`), and `node --run`,
 function and `$PM gen` are followed too. A flag that a shell puts into `bash -c "… $1"` or
 `eval "… $*"` keeps the name. Only a caller that passes an old
 flag can block a rename. Justfiles are read with their imports and modules, a call runs the
-justfile of its folder, `-f` or `-d`, and `*.just` files are migrated too. Keys
+justfile of its folder, `-f` or `-d`, and `*.just` files are migrated too. The rest of a shell file after a test with a regex group (`[[ $v =~ (a|b) ]]`) is read
+now. Keys
 such as `openapi-typescript>typescript` in `pnpm-workspace.yaml` always get a step, and a script
 run through a variable path no longer causes needless steps.

@@ -780,9 +780,9 @@ a position proves the old flag does not reach the generator.
   and the counts of a caller and its callee are never joined, so recursion makes no new states.
 - *A second shell* (`second-shell-holes.ts`). In `bash -c "npx gen $1" _ x` the shell outside puts
   its own `$1` into the text before the second shell reads it; in single quotes `$1` is the
-  second shell's. So the text of a second shell (`sh -c`, `eval`) has holes the outside fills: a
-  named slot `outer`, with the place of the hole as its name, which the call that starts the
-  second shell answers with the words of its own body.
+  second shell's. So the text of a second shell has holes the outside fills: a named slot
+  `outer`, with the place of the hole as its name, which the call that starts the second shell
+  answers with the words of its own body. `eval "… $1"` stays in its body and reads the same `$1`.
 - *Forms that give a caller's words* (`parameter-forms.ts`). `${1+"$@"}` is `"$@"` where the call
   gives words. `"${@: -1}"`, `${@:$n}` and `${!#}` give some of the words unchanged: open, but the
   callers answer for them, so callers with no old flag leave the rename free.
@@ -814,7 +814,9 @@ tables of commands. A `cd` in a subshell (`(cd web && just gen)`) leaves the fol
 just as for the package managers. A flag glued from two parts (`-{{a}}` with `just gen it`) is not
 seen. `just` started by its own path inside a recipe (`{{just_executable()}} gen -it`) is a program
 the tool does not know: the name is kept. In `npm run gen $@`, without quotes and `--`, npm takes
-the flags, but the words may be split first, so the tool still counts them as passed.
+the flags, but the words may be split first, so the tool still counts them as passed. A recipe
+that sources a file and gives `{{args}}` to a function of it gets a step at that line, also where
+every call of the recipe is seen: a caller found through a source reads the hole as an open word.
 
 ## Open questions, decided
 
