@@ -18,6 +18,10 @@ export interface JustPart {
 }
 
 const SEPARATOR = "\n";
+/** `set fallback`: a recipe the module does not have is looked for in the justfile above it. */
+const FALLBACK_RE = /^set[ \t]+fallback(?:[ \t]*:=[ \t]*true)?[ \t]*(?:#.*)?$/m;
+/** A setting or an attribute that runs a recipe in another folder. */
+const MOVED_RECIPE_RE = /(?:^set[ \t]+|[[,][ \t]*)(?:working-directory|no-cd)\b/m;
 
 /** The joined text of the files of one module (above). */
 export class JustSource {
@@ -26,6 +30,10 @@ export class JustSource {
   /** The path of the module: its last file, which is a root where it has one. */
   readonly path: string;
   private readonly starts: readonly number[];
+  private readonly byPath: ReadonlyMap<string, JustPart>;
+  private readonly roots: readonly string[];
+  private isFallback: boolean | undefined;
+  private isMoved: boolean | undefined;
   private lineOf: ((offset: number) => number) | undefined;
 
   /** The files in the order just lets a later value win: the imported ones before their root. */
@@ -39,6 +47,31 @@ export class JustSource {
     this.text = files.map(({ text }) => text).join(SEPARATOR);
     this.path = files.at(-1)?.path ?? "";
     this.starts = this.parts.map((part) => part.start);
+    this.byPath = new Map(this.parts.map((part) => [part.path, part]));
+    this.roots = this.parts.filter(({ isRoot }) => isRoot).map((part) => part.path);
+  }
+
+  /** The file at a path, if it is one of the module. */
+  partOf(path: string): JustPart | undefined {
+    return this.byPath.get(path);
+  }
+
+  /** The root that runs the recipes of a file: itself, or the only one; two give no answer. */
+  rootOf(path: string): string | undefined {
+    const [root, ...others] = this.roots;
+    return this.partOf(path)?.isRoot === true ? path : others.length === 0 ? root : undefined;
+  }
+
+  /** Whether just looks above the module for a recipe it does not have. */
+  get hasFallback(): boolean {
+    this.isFallback ??= FALLBACK_RE.test(this.text);
+    return this.isFallback;
+  }
+
+  /** Whether a recipe of the module may run in another folder than its root's. */
+  get movesRecipes(): boolean {
+    this.isMoved ??= MOVED_RECIPE_RE.test(this.text);
+    return this.isMoved;
   }
 
   /** The file that holds an offset. */
@@ -66,7 +99,7 @@ export class JustSource {
   ambiguousNames(
     definitions: readonly { readonly name: string; readonly value: string }[],
   ): ReadonlySet<string> {
-    if (this.parts.filter(({ isRoot }) => isRoot).length < 2) {
+    if (this.roots.length < 2) {
       return NO_NAMES;
     }
     const first = new Map<string, string>();

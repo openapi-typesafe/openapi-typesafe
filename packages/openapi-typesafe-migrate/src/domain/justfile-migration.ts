@@ -261,7 +261,7 @@ export function migrateJustPart(
   findings: readonly Finding[],
 ): CommandMigration {
   const { edits, changes, manualSteps } = textFindings(findings, source.text);
-  const { text, start } = source.parts.find((part) => part.path === path) as JustPart;
+  const { text, start } = source.partOf(path) as JustPart;
   const own = edits.map((edit) => ({
     ...{ ...edit, start: edit.start - start, end: edit.end - start },
   }));

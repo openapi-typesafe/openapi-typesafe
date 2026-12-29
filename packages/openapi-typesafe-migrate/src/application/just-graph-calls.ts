@@ -169,7 +169,7 @@ export class JustGraphCalls {
       isModule: (name: string) => this.modules.hasModule(name),
     };
     for (const placed of this.justCalls()) {
-      const own = targetFiles(placed, this.texts).flatMap((path) => {
+      const own = targetFiles(placed, this.modules).flatMap((path) => {
         const entry = this.entryAt(path);
         return entry === undefined ? [] : callsInto(entry, placed.call);
       });

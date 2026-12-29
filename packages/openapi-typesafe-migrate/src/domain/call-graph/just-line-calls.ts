@@ -117,10 +117,10 @@ function namedStep(
   if (recipes.length === 0) {
     return module === undefined ? { calls: [], ...end } : moduleStep(module, call, at);
   }
-  const rest = call.pieces.slice(at + 1);
-  const given = rest.slice(0, Math.max(...recipes.map(({ maxArguments }) => maxArguments)));
+  const most = Math.max(...recipes.map(({ maxArguments }) => maxArguments));
+  const given = call.pieces.slice(at + 1, at + 1 + most);
   const isPlaced = given.every((piece) => piece.isOneField);
-  const ownCall = { ...call, pieces: isPlaced ? given : rest };
+  const ownCall = { ...call, pieces: isPlaced ? given : call.pieces.slice(at + 1) };
   const calls = recipes.map((recipe) => recipeCall(recipe, ownCall, own));
   return isPlaced
     ? { calls, next: at + 1 + given.length, entry: root }
