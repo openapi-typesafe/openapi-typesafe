@@ -387,8 +387,10 @@ manager or a task runner starts a command that is read as if the caller wrote it
 another function (`TextCall.isInner`). A function of the text runs its words where a command of
 its body has an expansion as its program (`"$@"`, `"${cmd[@]}"`), evaluates them, or gives them
 to one that runs them; another program may always, but for the builtins and the few programs
-that take their words as data (`echo`, `grep`, `git`). The graph has no special case for it: these are
-calls like any other, never sure, so an old flag there keeps the name with a step.
+that take their words as data (`echo`, `grep`, `git`). The words of a quoted message
+(`warn "pnpm $a differs"`), which the reader takes for a command only because it does not know the
+program, are not asked. The graph has no special case for it: these are calls like any other, never
+sure, so an old flag there keeps the name with a step.
 
 `entry` is one exhaustive match over `Body["kind"]`, in one module: a script file and a
 composite action may be run by anyone (`no-visible-caller`); a manifest script is closed
@@ -828,15 +830,16 @@ a position proves the old flag does not reach the generator.
   its step in YAML. Both rules now stand on their own (`isAnyScriptRun`, `isSelectorMention`).
 - *A call names its packages* (`workspace-packages.ts`). `pnpm --filter web gen -it`, `bun --filter`,
   `yarn workspace web gen` and npm's `-w` with a name run the script of that package only; a pattern,
-  a dependency walk or a word the run gives may select every package. A turbo filter does not bound
-  a call: turbo gives the words to the same task of the packages it depends on.
+  a dependency walk or a word the run gives may select every package. A filter by a name that no
+  package has selects none, as in the real programs. A turbo filter does not bound a call: turbo
+  gives the words to the same task of the packages it depends on.
 - *bun changes a script before it runs it* (`bun-scripts.ts`). It replaces `npm run ` by `bun run `,
   so the words that npm keeps for itself are passed on. In a project that runs bun (a command, a lock
   file) such a script has two texts of one body, the written one and bun's, with the same offsets.
 - *A file that runs itself* (`bash "$0" -it "$@"`, `./gen.sh -it` in gen.sh) is a caller of its own
   body (`CommandIndex.ownRuns`), so the rule for cycles holds for files: an old flag there keeps the
   name. Such a call shows no other caller, so the body stays open where there is none.
-- Lines: `src/` +6,615 / -2,726 against main (planned +1,100 / -600). The just front-end is
+- Lines: `src/` +6,651 / -2,727 against main (planned +1,100 / -600). The just front-end is
   larger than planned: its defaults, dependencies, settings, attributes and command line each need a reader, where
   the deleted walk kept every recipe with an interpolation.
 
