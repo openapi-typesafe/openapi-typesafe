@@ -9,6 +9,7 @@ import {
   type AskedSlot,
   type ForwardPiece,
   isNamedSlot,
+  keepsOrder,
   movedSlot,
   type OwnWord,
   type Slot,
@@ -100,9 +101,9 @@ const openForward = (among: readonly Slot[] | undefined): ForwardPiece =>
 
 /** The exact forward of a slot. */
 const slotForward = (
-  { isSplit, isOneField }: Extract<WordReading, { kind: "slot" }>,
+  { isSplit, isOneField, isApart }: Extract<WordReading, { kind: "slot" }>,
   slot: Slot,
-): ForwardPiece => ({ kind: "forward", slot, isSplit, isOneField });
+): ForwardPiece => ({ kind: "forward", slot, isSplit, isOneField, isApart });
 
 /**
  * A word that reads the parameters by its own form, given what the commands before it leave of
@@ -230,7 +231,10 @@ export function readSlots(invocation: Invocation, from: number, reading: PieceRe
     return [{ piece, isFlagPlace }];
   });
   const slots = forwards.flatMap(({ piece, isFlagPlace }) =>
-    (piece.among ?? [piece.slot]).map((slot) => ({ slot, isFlagPlace })),
+    (piece.among ?? [piece.slot]).map((slot) => ({
+      ...{ slot, isFlagPlace },
+      isInOrder: keepsOrder(piece),
+    })),
   );
   const isExact = forwards.every(({ piece }) => piece.isOpen !== true);
   const isSplit = forwards.some(({ piece }) => piece.isSplit);
@@ -249,7 +253,10 @@ export function appendedSlots(invocation: Invocation, from: number): AskedSlot[]
     slot: { kind: "at", position: index + 1 } as const,
     isFlagPlace: false,
   }));
-  return [...taken, { slot: { kind: "from", position: values + 1 }, isFlagPlace: true }];
+  return [
+    ...taken,
+    { slot: { kind: "from", position: values + 1 }, isFlagPlace: true, isInOrder: true },
+  ];
 }
 
 /** Whether an open word is one field: in double quotes, with no part that may give many. */

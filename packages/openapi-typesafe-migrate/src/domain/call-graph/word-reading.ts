@@ -28,6 +28,8 @@ export type WordReading =
       readonly isOneField: boolean;
       /** Whether a make argument fills it (`$(1)`), not the shell. */
       readonly isHole?: boolean;
+      /** Whether its command runs once for each word (`for a in "$@"`). */
+      readonly isApart?: boolean;
       /** Whether a variable copies it (parameter-copies.ts): its slot is read where it is set. */
       readonly isCopy?: boolean;
     }
@@ -153,31 +155,6 @@ function wholeSlot(
     }
     default:
       return undefined;
-  }
-}
-
-/** Whether a word's parts expand anything: a parameter, a substitution, an arithmetic. */
-export function mayExpand(parts: readonly WordPart[]): boolean {
-  return parts.some(partMayExpand);
-}
-
-function partMayExpand(part: WordPart): boolean {
-  switch (part.kind) {
-    case "literal":
-    case "escape":
-      return false;
-    case "single-quoted":
-      // make or just fills a hole before the shell reads the quotes around it.
-      return part.holes.length > 0;
-    case "double-quoted":
-      return mayExpand(part.parts);
-    case "param":
-    case "hole":
-    case "subst":
-    case "arith":
-    case "backquote":
-    case "array-list":
-      return true;
   }
 }
 

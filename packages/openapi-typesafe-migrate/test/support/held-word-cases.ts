@@ -12,6 +12,7 @@ const manifest = (generator: string): string => {
 };
 const SCRIPTS = manifest("openapi-typescript a.yaml -o x.ts");
 const NO_SPEC = manifest("openapi-typescript");
+const NO_SCRIPTS = `${JSON.stringify({ devDependencies: { "openapi-typescript": "^7" } })}\n`;
 const RUN = "npm run gen --";
 
 /** A shell file beside a script `gen`, and the lines of it that get a step. */
@@ -62,4 +63,54 @@ const WHOLE_CASES: readonly CallGraphCase[] = [
   ),
 ];
 
-export const HELD_WORD_CASES: readonly CallGraphCase[] = [...SPLIT_CASES, ...WHOLE_CASES];
+/** A wrapper `w.sh` that a file calls with an option and a word the tool does not see. */
+const wrapper = (
+  name: string,
+  { text, call, callers = ["ci.sh:1"] }: { text: string; call: string; callers?: string[] },
+): CallGraphCase => ({
+  name,
+  files: { "package.json": NO_SCRIPTS, "w.sh": `${text}\n`, "ci.sh": `${call}\n` },
+  kept: [],
+  callers,
+  fixedIn: 2,
+});
+const GEN = "npx openapi-typescript a.yaml";
+
+const OPTION_CASES: readonly CallGraphCase[] = [
+  wrapper("a wrapper that may take the option itself", {
+    text: `if [ "$1" = -c ]; then shift; fi\n${GEN} "$@"`,
+    call: 'bash w.sh -c "$EXTRA"',
+  }),
+  wrapper("a wrapper that takes its options in a loop", {
+    text: `while [ "$1" = -o ]; do shift; done\n${GEN} "$@"`,
+    call: 'bash w.sh -o "$EXTRA"',
+  }),
+  wrapper("a wrapper that passes the last word", {
+    text: `${GEN} "\${@: -1}"`,
+    call: 'bash w.sh -o "$EXTRA"',
+  }),
+  wrapper("a wrapper that runs once for each word", {
+    text: `for a in "$@"; do ${GEN} "$a"; done`,
+    call: 'bash w.sh -o "$EXTRA"',
+  }),
+  wrapper("a wrapper that runs once for each split word", {
+    text: `for a in "$@"; do ${GEN} $a; done`,
+    call: 'bash w.sh -o "$EXTRA"',
+  }),
+  wrapper("a wrapper that passes the option and its value", {
+    text: `f() { ${GEN} "$@"; }\nf "$@"`,
+    call: 'bash w.sh -o "$OUT"',
+    callers: [],
+  }),
+  wrapper("a wrapper that drops a word before the option", {
+    text: `shift; ${GEN} "$@"`,
+    call: 'bash w.sh x -o "$OUT"',
+    callers: [],
+  }),
+];
+
+export const HELD_WORD_CASES: readonly CallGraphCase[] = [
+  ...SPLIT_CASES,
+  ...WHOLE_CASES,
+  ...OPTION_CASES,
+];

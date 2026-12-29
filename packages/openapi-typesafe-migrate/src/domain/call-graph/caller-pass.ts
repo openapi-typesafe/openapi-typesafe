@@ -26,12 +26,16 @@ import type { FilledForward } from "./slot-filling.js";
 /**
  * The last position a slot keeps; a slot past it widens to all words, not exact. It bounds the
  * work only: offsets grow in a cycle (`f() { f "${@:2}"; }`), and the cap keeps a body at most
- * four times this many states (an `at` and a `from` slot, at a flag place or not). A rule by
+ * six times this many states (an `at` and a `from` slot, each at one of three places). A rule by
  * position, not by the number of slots asked for, so the answer does not depend on the order of
  * the questions. Scripts that read past their sixteenth word are rare.
  */
 const MAX_POSITION = 16;
-/** The places of a state's key: where the generator takes a flag, or only a value. */
+/**
+ * The places of a state's key: where the generator takes a flag, of words it gets in order or of
+ * any (`AskedSlot.isInOrder`), or only a value.
+ */
+const ORDERED_PLACE = "ordered";
 const FLAG_PLACE = "flag";
 const VALUE_PLACE = "value";
 /** The edge of a forward in a text that runs itself: its callers are not in the project. */
@@ -98,9 +102,12 @@ export class CallerPass {
   private stateKey(body: BodyKey, asked: AskedSlot): { key: string; isWidened: boolean } {
     const isWidened = !isNamedSlot(asked.slot) && asked.slot.position > MAX_POSITION;
     const slot = isWidened ? ALL_WORDS : asked.slot;
-    const place = asked.isFlagPlace ? FLAG_PLACE : VALUE_PLACE;
+    // Of one word, or where no word may be a flag, the order says nothing.
+    const isInOrder =
+      asked.isInOrder === true && asked.isFlagPlace && !isWidened && slot.kind !== "at";
+    const place = isInOrder ? ORDERED_PLACE : asked.isFlagPlace ? FLAG_PLACE : VALUE_PLACE;
     const key = `${body}\u0000${slotKey(slot)}\u0000${place}`;
-    this.states.set(key, { body, asked: { slot, isFlagPlace: asked.isFlagPlace } });
+    this.states.set(key, { body, asked: { slot, isFlagPlace: asked.isFlagPlace, isInOrder } });
     return { key, isWidened };
   }
 
@@ -128,7 +135,7 @@ export class CallerPass {
 
   /** What one call gives a slot: its site, its open part, and its forwards. */
   private callFacts(call: GraphCall, asked: AskedSlot) {
-    const filling = callFilling(call, asked.slot);
+    const filling = callFilling(call, asked);
     // A text that runs itself forwards words of callers the project does not show.
     const isRootForward = call.from === undefined && filling.forwards.length > 0;
     const callEdge = call.edge ?? (isRootForward ? ROOT_FORWARD : undefined);
@@ -165,7 +172,8 @@ export class CallerPass {
     forward: FilledForward,
   ): Successor {
     const { from, location, asked } = call;
-    const caller = { slot: forward.slot, isFlagPlace: asked.isFlagPlace };
+    const { slot, isInOrder } = forward;
+    const caller = { slot, isFlagPlace: asked.isFlagPlace, isInOrder };
     const { key, isWidened } = this.stateKey(from, caller);
     const isProven = call.isProven && !isWidened;
     return { key, location, isProven, isSplit: forward.isSplit };

@@ -18,6 +18,7 @@ import {
 } from "./appended-calls.js";
 import type { ArgPiece } from "./caller-slots.js";
 import { CommandIndex } from "./command-index.js";
+import { mayExpand } from "./expanding-parts.js";
 import { type BodyKey, type GraphCall, OWN_NAMES } from "./graph-calls.js";
 import type { HiddenFlags } from "./hidden-flags.js";
 import { type CopyReading, ParameterCopies } from "./parameter-copies.js";
@@ -44,7 +45,7 @@ import {
   writtenValues,
 } from "./shell-call-pieces.js";
 import type { TextCallReading } from "./text-call-reading.js";
-import { LITERAL_WORD, mayExpand, type WordReader } from "./word-reading.js";
+import { LITERAL_WORD, type WordReader } from "./word-reading.js";
 
 /**
  * The shell front-end of the call graph for one text (docs/architecture/migrate-call-graph.md):

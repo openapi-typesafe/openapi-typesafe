@@ -8,6 +8,7 @@ import {
   type ForwardPiece,
   isNamedSlot,
   isWholeForward,
+  keepsOrder,
   type ShiftedSlot,
   type Slot,
 } from "./caller-slots.js";
@@ -23,6 +24,8 @@ import { throughRunners } from "./runner-pieces.js";
 export interface FilledForward {
   readonly slot: Slot;
   readonly isSplit: boolean;
+  /** Whether the generator gets its words one next to another (`AskedSlot.isInOrder`). */
+  readonly isInOrder: boolean;
 }
 
 /** The pieces of a call that fill a slot of its callee. */
@@ -31,6 +34,12 @@ export interface SlotFilling {
   readonly forwards: readonly FilledForward[];
   /** Whether every filling piece stands at a proven position. */
   readonly isExact: boolean;
+}
+
+/** A slot that is asked, and whether its words reach the generator in order (`AskedSlot`). */
+interface AskedPlace {
+  readonly slot: PositionalSlot;
+  readonly isInOrder: boolean;
 }
 
 const FIRST = 1;
@@ -63,15 +72,20 @@ function shifted(forward: Slot, at: number, wanted: PositionalSlot): Slot {
  */
 function filledForwards(
   piece: ForwardPiece,
-  place: { readonly at: number; readonly wanted: PositionalSlot; readonly isPlaced: boolean },
+  place: Omit<AskedPlace, "slot"> & {
+    readonly at: number;
+    readonly wanted: PositionalSlot;
+    readonly isPlaced: boolean;
+  },
 ): FilledForward[] {
   const { isSplit } = piece;
   if (piece.isOpen === true) {
-    return (piece.among ?? [ALL_WORDS]).map((slot) => ({ slot, isSplit }));
+    return (piece.among ?? [ALL_WORDS]).map((slot) => ({ slot, isSplit, isInOrder: false }));
   }
+  const isInOrder = place.isInOrder && place.isPlaced && keepsOrder(piece);
   const isWhole = piece.isOneField || isNamedSlot(piece.slot);
   const read = place.isPlaced ? shifted(piece.slot, place.at, place.wanted) : ALL_WORDS;
-  return [{ slot: isWhole ? piece.slot : read, isSplit }];
+  return [{ slot: isWhole ? piece.slot : read, isSplit, isInOrder }];
 }
 
 /** Whether a piece is an option of the generator that takes the next word as its value. */
@@ -120,23 +134,27 @@ function leftPieces(pieces: readonly ArgPiece[], drops: readonly number[]) {
  * number of its words is not proven, any of them may fill the slot. Shifts of a caller are not
  * joined with those of its callee, so a function that calls itself makes no new list of them.
  */
-export function fillingOf(pieces: readonly ArgPiece[], slot: ShiftedSlot): SlotFilling {
+export function fillingOf(
+  pieces: readonly ArgPiece[],
+  slot: ShiftedSlot,
+  isInOrder = false,
+): SlotFilling {
   const { drops = [], through = [], ...placed } = slot;
   const passed = throughRunners(pieces, through);
   const [first, ...rest] = passed;
   if (drops.length > 0 && isWholeForward(first)) {
-    const forwards = [{ slot: { ...first.slot, ...placed, drops }, isSplit: false }];
+    const forwards = [{ slot: { ...first.slot, ...placed, drops }, isSplit: false, isInOrder }];
     // Of the words after it, those that stay are at no known place.
-    const after = placedFilling(rest, ALL_WORDS);
+    const after = placedFilling(rest, { slot: ALL_WORDS, isInOrder: false });
     return rest.length === 0
       ? { written: [], forwards, isExact: true }
       : { ...after, forwards: [...forwards, ...after.forwards], isExact: false };
   }
   const found = leftPieces(passed, drops);
   if (found === undefined) {
-    return { ...placedFilling(passed, ALL_WORDS), isExact: false };
+    return { ...placedFilling(passed, { slot: ALL_WORDS, isInOrder: false }), isExact: false };
   }
-  const filling = placedFilling(found.left, placed);
+  const filling = placedFilling(found.left, { slot: placed, isInOrder });
   return found.isShort ? { ...filling, isExact: false } : filling;
 }
 
@@ -145,7 +163,7 @@ export function fillingOf(pieces: readonly ArgPiece[], slot: ShiftedSlot): SlotF
  * is filled by every piece wherever it stands, so an unknown position makes it no less exact,
  * and a forward past an unproven piece still gives its own slot.
  */
-function placedFilling(pieces: readonly ArgPiece[], slot: PositionalSlot): SlotFilling {
+function placedFilling(pieces: readonly ArgPiece[], { slot, isInOrder }: AskedPlace): SlotFilling {
   const written: Extract<ArgPiece, { kind: "written" }>[] = [];
   const forwards: FilledForward[] = [];
   const isEveryWord = slot.kind === "from" && slot.position === FIRST;
@@ -167,11 +185,15 @@ function placedFilling(pieces: readonly ArgPiece[], slot: PositionalSlot): SlotF
         written.push(piece);
       } else {
         appendAll(written, ownPieces(piece));
-        appendAll(forwards, filledForwards(piece, { at: position, wanted: slot, isPlaced }));
+        appendAll(
+          forwards,
+          filledForwards(piece, { at: position, wanted: slot, isPlaced, isInOrder }),
+        );
       }
     }
-    // Only an option in the same slot, at a proven place, stands before the word it takes.
-    isValueNext = !isValueNext && isFilling && isPlaced && isValueOption(piece);
+    // The next word is the option's value only where the generator gets both, one after the other:
+    // a body between them may take the option for itself (`[ "$1" = -o ] && shift`).
+    isValueNext = isInOrder && !isValueNext && isFilling && isPlaced && isValueOption(piece);
     isKnown &&= isOne;
     position += 1;
   }

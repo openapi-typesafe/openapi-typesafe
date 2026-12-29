@@ -3,7 +3,7 @@ import { FLAG_RENAMES, LONG_OPTION_RENAMES } from "../package-names.js";
 import type { Invocation } from "../shell-invocations/found-invocations.js";
 import type { WordPart } from "../shell-lexer/word-parts.js";
 import { expandsWord } from "../shell-policy/caller-arguments.js";
-import { mayExpand } from "./word-reading.js";
+import { mayExpand } from "./expanding-parts.js";
 
 /**
  * Whether a word the tool does not see may be an old flag of the generator (docs/architecture/

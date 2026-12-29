@@ -80,6 +80,8 @@ export type ArgPiece =
       readonly isSplit: boolean;
       /** Whether the forward is proven to give one field (`"$2"`). */
       readonly isOneField: boolean;
+      /** Whether its command runs once for each word (`for a in "$@"`), never with two of them. */
+      readonly isApart?: boolean | undefined;
       /**
        * Whether the tool does not know which of the slot's words it gives: a variable that two
        * sets of a parameter may reach (parameter-copies.ts). It is never at an exact position.
@@ -106,7 +108,20 @@ export const ALL_WORDS: PositionalSlot = { kind: "from", position: FIRST };
 export interface AskedSlot {
   readonly slot: Slot;
   readonly isFlagPlace: boolean;
+  /**
+   * Whether the generator is proven to get the slot's words as they stand, one next to another
+   * (`"$@"`), so an option among them has its value after it. Not so where a body may drop, pick
+   * or part them: after an unsure `shift`, for `"${@: -1}"`, in a loop over them.
+   */
+  readonly isInOrder?: boolean | undefined;
 }
+
+/** Whether a forward gives the words of its slot one next to another, in their order. */
+export const keepsOrder = (piece: ForwardPiece): boolean =>
+  piece.isOpen !== true &&
+  piece.isApart !== true &&
+  !piece.isOneField &&
+  (isNamedSlot(piece.slot) || piece.slot.kind === "from");
 
 /** The key of a slot, for maps. */
 export const slotKey = (slot: Slot): string =>

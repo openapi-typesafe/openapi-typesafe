@@ -292,6 +292,6 @@ export class ParameterCopies {
     const isQuotedItem = item === undefined || onlyPart(item.parts)?.isQuoted === true;
     const isOneField = use.isQuoted && isQuotedItem;
     const slot = movedSlot(list.slot, shift);
-    return { kind: "slot", slot, isOneField, isSplit: !isOneField, isCopy: true };
+    return { kind: "slot", slot, isOneField, isSplit: !isOneField, isCopy: true, isApart: true };
   }
 }

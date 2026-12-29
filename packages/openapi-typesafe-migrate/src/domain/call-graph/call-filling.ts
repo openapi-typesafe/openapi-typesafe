@@ -30,9 +30,9 @@ const joined = (left: SlotFilling, right: SlotFilling): SlotFilling => ({
 });
 
 /** The same name of the caller, unchanged. */
-const passedOn = (slot: NamedSlot): SlotFilling => ({
+const passedOn = (slot: NamedSlot, isInOrder: boolean): SlotFilling => ({
   ...NOTHING,
-  forwards: [{ slot, isSplit: false }],
+  forwards: [{ slot, isSplit: false, isInOrder }],
 });
 
 /** Whether the pieces are proven to give a word at `position`, so a default is not read. */
@@ -40,8 +40,12 @@ const isGiven = (pieces: readonly ArgPiece[], position: number): boolean =>
   pieces.length >= position && pieces.slice(0, position).every((piece) => piece.isOneField);
 
 /** What a call gives a parameter: the words at its positions, or what its default reads. */
-function parameterFilling(call: GraphCall, { slot, defaults }: NamedParameter): SlotFilling {
-  const given = fillingOf(call.pieces, slot);
+function parameterFilling(
+  call: GraphCall,
+  { slot, defaults }: NamedParameter,
+  isInOrder: boolean,
+): SlotFilling {
+  const given = fillingOf(call.pieces, slot, isInOrder);
   return isGiven(call.pieces, slot.position)
     ? given
     : defaults.reduce((filling, one) => joined(filling, defaultFilling(call, one)), given);
@@ -49,10 +53,10 @@ function parameterFilling(call: GraphCall, { slot, defaults }: NamedParameter): 
 
 /** What a call gives a slot that a default reads: an earlier parameter's position, a variable. */
 const defaultFilling = (call: GraphCall, slot: Slot): SlotFilling =>
-  isNamedSlot(slot) ? variableFilling(call, slot) : fillingOf(call.pieces, slot);
+  isNamedSlot(slot) ? variableFilling(call, slot, false) : fillingOf(call.pieces, slot);
 
 /** What a call gives a variable of the callee's file: its own setting comes first. */
-function variableFilling({ names }: GraphCall, slot: NamedSlot): SlotFilling {
+function variableFilling({ names }: GraphCall, slot: NamedSlot, isInOrder: boolean): SlotFilling {
   const set = names?.variables?.get(slot.name);
   if (set !== undefined) {
     return fillingOf(set, ALL_WORDS);
@@ -60,28 +64,29 @@ function variableFilling({ names }: GraphCall, slot: NamedSlot): SlotFilling {
   if (names?.anyVariable !== undefined) {
     return { ...fillingOf(names.anyVariable, ALL_WORDS), isExact: false };
   }
-  return names?.passes === undefined ? NOTHING : passedOn(slot);
+  return names?.passes === undefined ? NOTHING : passedOn(slot, isInOrder);
 }
 
 /** What a call gives a slot of its callee (above). */
-export function callFilling(call: GraphCall, slot: Slot): SlotFilling {
+export function callFilling(call: GraphCall, asked: AskedSlot): SlotFilling {
   const { names } = call;
+  const { slot, isInOrder = false } = asked;
   if (!isNamedSlot(slot)) {
     const isRead = names?.parameters === undefined || names.isPositional === true;
-    return isRead ? fillingOf(call.pieces, slot) : NOTHING;
+    return isRead ? fillingOf(call.pieces, slot, isInOrder) : NOTHING;
   }
   if (slot.kind === "variable") {
-    return variableFilling(call, slot);
+    return variableFilling(call, slot, isInOrder);
   }
   if (slot.kind === "outer") {
     const put = names?.outer?.(slot.name);
-    return put === undefined ? passedOn(slot) : fillingOf(put, ALL_WORDS);
+    return put === undefined ? passedOn(slot, isInOrder) : fillingOf(put, ALL_WORDS);
   }
   const parameter = names?.parameters?.get(slot.name);
   if (parameter !== undefined) {
-    return parameterFilling(call, parameter);
+    return parameterFilling(call, parameter, isInOrder);
   }
-  return names?.passes === "all" ? passedOn(slot) : NOTHING;
+  return names?.passes === "all" ? passedOn(slot, isInOrder) : NOTHING;
 }
 
 /**
