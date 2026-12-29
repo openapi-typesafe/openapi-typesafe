@@ -41,10 +41,7 @@ const TASKS_RE = /(?:^|\/)\.vscode\/tasks\.json$/;
 const JSON_CONFIGS: ReadonlySet<string> = new Set([
   ...[MANIFEST_FILE, NX_PROJECT_FILE, NX_WORKSPACE_FILE, ...DENO_CONFIG_FILES],
 ]);
-const JSON_TABLES: ReadonlySet<string> = new Set([
-  LINT_STAGED_JSON_FILE,
-  ...SIMPLE_GIT_HOOKS_FILES,
-]);
+const JSON_TABLES = new Set<string>([LINT_STAGED_JSON_FILE, ...SIMPLE_GIT_HOOKS_FILES]);
 const SLASH_COMMENTS = { hasHashComments: false, hasSlashComments: true };
 const HASH_COMMENTS = { hasHashComments: true, hasSlashComments: false };
 /** A key of a command: a YAML file with none (most API descriptions) is not parsed for one. */

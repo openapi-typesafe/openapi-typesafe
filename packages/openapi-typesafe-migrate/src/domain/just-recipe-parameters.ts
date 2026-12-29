@@ -1,4 +1,10 @@
-import { type JustLiteral, literalAt, literalsBetween } from "./just-expressions.js";
+import {
+  depthChange,
+  endsLine,
+  type JustLiteral,
+  literalAt,
+  literalsBetween,
+} from "./just-expressions.js";
 
 /**
  * The parameters of justfile recipes: `types gen="npx openapi-typescript" *args:`. A parameter is
@@ -45,15 +51,9 @@ const VARIADIC_RE = /[+*]/;
 const NAME_RE = /^[A-Za-z_][A-Za-z0-9_-]*$/;
 const COLON = ":";
 const EQUALS = "=";
-const OPEN_PAREN = "(";
-const CLOSE_PAREN = ")";
 const COMMENT_START = "#";
-const LINE_BREAK = "\n";
-const BLANK_RE = /[ \t]/;
-
-/** How a character changes the depth of parentheses. */
-const depthChange = (char: string | undefined): number =>
-  char === OPEN_PAREN ? 1 : char === CLOSE_PAREN ? -1 : 0;
+/** A blank, and the marks of a header that goes on in the next line. */
+const BLANK_RE = /[\s\\]/;
 
 /** A word of the parameter list: its place, literals and parentheses kept whole. */
 export interface ParameterWord {
@@ -66,7 +66,8 @@ export interface ParameterWord {
  * header: `:=` (a `set` or an `alias`) or a comment comes first, or the line has no colon.
  */
 function headerColon(text: string, from: number): number | undefined {
-  for (let index = from; index < text.length && text[index] !== LINE_BREAK; ) {
+  let depth = 0;
+  for (let index = from; index < text.length && !endsLine(text, index, depth); ) {
     const literal = literalAt(text, index);
     const char = text[index];
     if (literal !== undefined) {
@@ -79,6 +80,7 @@ function headerColon(text: string, from: number): number | undefined {
     if (char === COLON) {
       return index;
     }
+    depth += depthChange(char);
     index += 1;
   }
   return undefined;

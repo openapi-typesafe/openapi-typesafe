@@ -60,8 +60,11 @@ class PlacedText {
     this.last = offset;
   }
 
-  /** Adds the characters of an exact part, `write` giving how each is written. */
-  addPart({ text, offsets }: HostPart, write: (character: string) => string): void {
+  /** Adds a part: an expansion for an open one, else its characters, each as `write` has it. */
+  addPart({ text, offsets, isOpen }: HostPart, write = (character: string) => character): void {
+    if (isOpen) {
+      this.add(OPEN_TEXT, offsets[0]);
+    }
     for (let index = 0; index < text.length; index += 1) {
       this.add(write(text[index] as string), offsets[index]);
     }
@@ -82,11 +85,7 @@ const startOf = (word: HostWord): number => word[0]?.offsets[0] ?? 0;
 export function lineText(line: HostWord, isShown: boolean): PlacedHostText {
   const placed = new PlacedText(startOf(line));
   for (const part of line) {
-    if (part.isOpen) {
-      placed.add(OPEN_TEXT, part.offsets[0]);
-    } else {
-      placed.addPart(part, (character) => character);
-    }
+    placed.addPart(part);
   }
   return placed.read(isShown);
 }
@@ -99,11 +98,7 @@ export function wordsText(words: readonly HostWord[], isShown: boolean): PlacedH
     for (const part of word) {
       const quote = part.isOpen ? DOUBLE_QUOTE : SINGLE_QUOTE;
       placed.add(quote, part.offsets[0]);
-      if (part.isOpen) {
-        placed.add(OPEN_TEXT);
-      } else {
-        placed.addPart(part, (one) => (one === SINGLE_QUOTE ? QUOTED_QUOTE : one));
-      }
+      placed.addPart(part, (one) => (one === SINGLE_QUOTE ? QUOTED_QUOTE : one));
       placed.add(quote);
     }
   }

@@ -170,11 +170,8 @@ class CallSteps {
       this.flags.set(key, flags);
     }
     if (known === undefined) {
-      pushTo(this.found, owner, {
-        kind: "caller-arguments",
-        location: `${path}:${lines[0]}`,
-        flags,
-      });
+      const location = `${path}:${lines[0]}`;
+      pushTo(this.found, owner, { kind: "caller-arguments", location, flags });
     }
   }
 }

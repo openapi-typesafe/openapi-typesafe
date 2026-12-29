@@ -95,8 +95,6 @@ const RECIPE_CASES: readonly CallGraphCase[] = [
     { "ci.sh": "just gen --types -it\n" },
     "ci.sh:1",
   ],
-  ["a dependency over lines", 'ci: (gen\n    "-it")\n', "*a", {}, "justfile:1"],
-  ["a dependency after a mark", 'ci: (gen \\\n    "-it")\n', "*a", {}, "justfile:1"],
   ["just in a variable", "", "*a", { "ci.sh": "$JUST gen -it\n" }, "ci.sh:1"],
 ].map(([name, before, parameter, files, at]) =>
   just(
@@ -109,6 +107,30 @@ const RECIPE_CASES: readonly CallGraphCase[] = [
     [at as string],
   ),
 );
+
+/**
+ * just reads a header on inside parentheses and after a mark, so the graph does too and keeps the
+ * name; a value joined over lines is one it does not know.
+ */
+const HEADERS_OVER_LINES: readonly CallGraphCase[] = [
+  ["a dependency over lines", 'ci: (gen\n    "-it")\n'],
+  ["a dependency after a mark", 'ci: (gen \\\n    "-it")\n'],
+  ["a default for a dependency after a mark", "ci a='-it': \\\n    (gen a)\n"],
+  ["a default for a dependency in a group", "ci a='-it': (gen \\\n    a)\n"],
+  ["a joined argument over lines", "ci a='-it' b='': (gen a +\n    b)\n"],
+  ["a default over lines", "ci a=('-' +\n    'it'): (gen a)\n"],
+].map(([name = "", header = ""]) => ({
+  ...just(
+    name,
+    {
+      justfile: `gen *a:\n    bash gen.sh {{a}}\n${header}`,
+      "gen.sh": FORWARD,
+      "ci.sh": "just ci\n",
+    },
+    ["justfile:3"],
+  ),
+  kept: header.includes("+") ? [] : ["gen.sh"],
+}));
 
 const SCRIPT_AND_RECIPE = just(
   "a dependency on a recipe with a script's name",
@@ -159,6 +181,7 @@ export const UNKNOWN_PROGRAM_CASES: readonly CallGraphCase[] = [
   ...JUST_CASES,
   ...RECIPE_CASES,
   COMPUTED_JUST,
+  ...HEADERS_OVER_LINES,
   SCRIPT_AND_RECIPE,
   DEFAULT_AND_DEPENDENCY,
   ...CLEAN_CASES,

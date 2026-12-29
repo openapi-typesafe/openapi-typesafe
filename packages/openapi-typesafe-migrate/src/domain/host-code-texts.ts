@@ -48,6 +48,8 @@ export interface CodeFile {
   readonly isManifest: boolean;
 }
 
+const hasNoList = ({ list }: HostValue): boolean => list === undefined;
+
 class CommandTexts {
   readonly found: HostText[] = [];
   private readonly file: CodeFile;
@@ -109,17 +111,13 @@ class CommandTexts {
     const line = program === undefined ? [] : valueWord(program);
     const blank = { text: " ", offsets: [line[0]?.offsets[0] ?? 0], isOpen: false };
     const rest = [...words, ...(tail === undefined ? [] : [tail])];
-    this.found.push(
-      lineText([...line, ...rest.flatMap((word) => [blank, ...valueWord(word)])], false),
-    );
+    const parts = rest.flatMap((word) => [blank, ...valueWord(word)]);
+    this.found.push(lineText([...line, ...parts], false));
   }
 
   private readValue(value: HostValue, isTable: boolean): void {
     const { key, head, list } = value;
-    const isRun =
-      isTable ||
-      (key !== undefined && RUN_KEYS.has(key)) ||
-      (head !== undefined && RUN_FUNCTIONS.has(head));
+    const isRun = isTable || RUN_KEYS.has(key ?? "") || RUN_FUNCTIONS.has(head ?? "");
     if (list !== undefined) {
       const isTableKey = key !== undefined && TABLE_KEYS.has(key);
       this.readList(list, !isRun && !isTableKey, isTable || isTableKey);
@@ -134,15 +132,9 @@ class CommandTexts {
   private readList(list: readonly HostValue[], isShown: boolean, isTable = false): void {
     const pending = [list];
     for (let values = pending.pop(); values !== undefined; values = pending.pop()) {
-      this.addList(
-        values.filter((value) => value.list === undefined),
-        isShown,
-        isTable,
-      );
-      appendAll(
-        pending,
-        values.flatMap(({ list: inner }) => (inner === undefined ? [] : [inner])),
-      );
+      const inner = values.flatMap((value) => (value.list === undefined ? [] : [value.list]));
+      this.addList(values.filter(hasNoList), isShown, isTable);
+      appendAll(pending, inner);
     }
   }
 
@@ -164,15 +156,12 @@ class CommandTexts {
    */
   private readCall(values: readonly HostValue[], isShown: boolean): void {
     const own = values.filter(({ key }) => key === undefined || RUN_KEYS.has(key));
-    const lists = own.filter(({ list }) => list !== undefined);
-    const lines = own.filter((value) => value.list === undefined && isLine(value));
-    appendAll(
-      this.found,
-      lines.map((value) => lineText(valueWord(value), isShown)),
-    );
-    const listAt = own.findIndex(({ list }) => list !== undefined);
+    const lines = own.filter((value) => hasNoList(value) && isLine(value));
+    const texts = lines.map((value) => lineText(valueWord(value), isShown));
+    appendAll(this.found, texts);
+    const listAt = own.findIndex((value) => !hasNoList(value));
     const before = own.slice(0, listAt < 0 ? own.length : listAt);
-    const words = [...before.filter((value) => !isLine(value)), ...(lists[0]?.list ?? [])];
+    const words = [...before.filter((value) => !isLine(value)), ...(own[listAt]?.list ?? [])];
     if (words.some(isWritten)) {
       this.found.push(wordsText(words.map(valueWord), isShown));
     }

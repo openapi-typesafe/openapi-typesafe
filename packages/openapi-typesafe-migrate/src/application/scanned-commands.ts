@@ -2,7 +2,6 @@ import { lineLocator } from "../domain/text-lines.js";
 import { documentCode, isDocumentFile } from "./document-code.js";
 import { HostFiles, isProgramFile } from "./host-files.js";
 import { isNonRunFile, nonCommandLines } from "./non-run-files.js";
-import { holdsRecipes } from "./project-file-names.js";
 
 /**
  * The commands that the lines of any text file may hold, for the check at the exit of a plan
@@ -29,7 +28,6 @@ const CONTINUATIONS: readonly string[] = ["\\", "^"];
 /** PowerShell's mark, which also closes a substitution: it goes on where no other opens it. */
 const BACKQUOTE = "`";
 const PAIR = 2;
-const INDENTED_RE = /^\s/;
 /** The start of a shell array: `args=(`, `args+=(`. */
 const ARRAY_RE = /=\(/;
 /** The lines read as one list; past them a bracket is taken for one that nothing closes. */
@@ -87,17 +85,14 @@ function documentCommands(scan: CommandScan, lines: readonly string[]): void {
 /** The commands of the lines of a file, but for its comments and word lists. */
 function lineCommands(scan: CommandScan, path: string, lines: readonly string[]): void {
   const skipped = nonCommandLines(path, lines);
-  const isJust = holdsRecipes(path);
   let depth = 0;
   let start = 0;
   for (const [index, line] of lines.entries()) {
     if (skipped.has(index)) {
       continue;
     }
-    // A dependency of a recipe and a shell array may break their lines inside the brackets.
-    const isList = (isJust && !INDENTED_RE.test(line)) || ARRAY_RE.test(line);
     const opened = countOf(line, "(") - countOf(line, ")");
-    const isInList = depth > 0 ? index - start < MAX_LIST_LINES : isList;
+    const isInList = depth > 0 ? index - start < MAX_LIST_LINES : ARRAY_RE.test(line);
     start = depth > 0 ? start : index;
     depth = isInList ? Math.max(depth + opened, 0) : 0;
     scan.feed(line, () => index + 1, depth > 0 || isContinued(line));

@@ -68,6 +68,18 @@ export interface JustExpression {
   readonly end: number;
 }
 
+/** How a character changes the depth of parentheses. */
+export const depthChange = (char: string | undefined): number =>
+  char === "(" ? 1 : char === ")" ? -1 : 0;
+
+/**
+ * Whether a line of just ends at an offset. It goes on inside parentheses and after a `\\`; the
+ * tool follows it to indented lines only, so that no open one reads the rest of the file.
+ */
+export const endsLine = (text: string, index: number, depth: number): boolean =>
+  text[index] === LINE_BREAK &&
+  !((depth > 0 || text[index - 1] === ESCAPE) && /[\s)]/.test(text[index + 1] ?? ""));
+
 /**
  * The expression from `start` to the end of its line, before a comment: a literal that spans
  * lines (`"""…"""`) moves the end to the line where it closes.
@@ -75,8 +87,10 @@ export interface JustExpression {
 export function expressionAt(text: string, start: number): JustExpression {
   const literals: JustLiteral[] = [];
   let index = start;
-  while (index < text.length && text[index] !== LINE_BREAK && text[index] !== COMMENT_START) {
+  let depth = 0;
+  while (index < text.length && !endsLine(text, index, depth) && text[index] !== COMMENT_START) {
     const literal = literalAt(text, index);
+    depth += literal === undefined ? depthChange(text[index]) : 0;
     appendAll(literals, literal === undefined ? [] : [literal]);
     index = literal?.end ?? index + 1;
   }
