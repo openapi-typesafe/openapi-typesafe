@@ -197,8 +197,9 @@ that piece no less certain for it (`f $EXTRA "${@:2}"`, `f "$@" -it`). A `shift 
 before the reading command in its frame adds n to the positions it reads, where the call gives
 at least n words; a `set --` in the
 body is a call of the body to itself made at the `set` (its words written, its `"$@"` a
-forward), as `positional-sets.ts` reads it; a `shift` or `set` that may not run (a branch, a
-loop) keeps that answer, an open edge ("One reading of words" below).
+forward), as `positional-sets.ts` reads it. After a `shift` that may not run or whose count the
+tool does not know (a branch, a loop, `shift $n`), every positional word is open over all words of
+the caller: `ownParameters` gives that one answer to the calls and to the generator.
 
 **Finite slots.** Offsets grow in a cycle (`f() { f "${@:2}"; }` reads `from 2`, then `from
 3`, …). One rule keeps the slots finite and the work linear: a slot past position
@@ -303,7 +304,7 @@ no reader keeps its own list of writing commands. An element write counts as its
   else is `unknown`. After code the tool does not read (an unread source, an open eval, an
   alias or `enable` of a computed name), every later command and every function body may be
   replaced. The same rule answers `shift` and `set` (`positional-changers.ts`) and package
-  script calls (`script-call-targets.ts`).
+  script calls (`manifest-calls.ts`).
 - An external program cannot write a shell variable. A program the run names (`$f`) runs only
   external programs where every value of its name is a literal whose first word is no
   function and no writing builtin, set on every path before it (`computed-programs.ts`). A
@@ -355,9 +356,10 @@ call add nothing; a literal old flag a caller writes there still counts, whereve
 (`f -it a.yaml` renames `-it`, since bash gives the generator `-it` there whatever the place
 would be). A written word whose literal parts rule a flag out is no value of the site, and a
 generator word whose literal parts rule a flag out asks no slot at all. A package script asks
-the same place: its appended words reach a flag place only where appending an unseen word to it
-gives one step more (`PackageScripts.openReceivers`); `npm run gen -- "$1"` into a script that
-takes the spec there gives no step.
+the same place: its appended words are slots of its generator (`appendedSlots`), of which the
+first may be the spec or the value of its last option, so `npm run gen -- "$1"` into a script that
+takes the spec there gives no step. The value of an option among the words of a call
+(`npm run gen -- -o "$OUT"`) is no flag place either (`slot-filling.ts`).
 
 A document (Markdown, reStructuredText, AsciiDoc) is read through its code only
 (`application/document-code.ts`): a code span, a line of a fenced block, the command of a `$`
@@ -504,8 +506,13 @@ when both decide `rename-at-sites`.
   a split forward the tool cannot split, keeps the generator's name: `keep`, a step at each such
   site with `keptAt`, as `callerRefusal` and `withKeptAt` do today.
 - Old flags at editable sites only, all reached alone (`isOnlyReader`, whole words, no cycle)
-  and at exact positions (`isExact`): `rename-at-sites`, one atomic change with the name
-  (`proven-rename.ts` builds the proof). With `isExact` false, an old flag keeps the name.
+  and at exact positions: `rename-at-sites`, one atomic change with the name (`proven-rename.ts`
+  builds the proof). Only the sites that pass an old flag are asked: a caller with other words
+  (`npm run gen -- --enum` in ci.sh) never keeps the name, and one the tool cannot see past gets
+  its step beside the rename.
+- The kept name, the flags its step lists and the renames come from one answer of the summary, a
+  `FlagReach` for the words as written and one for the fields the shell splits them into: the
+  first site that passes an old flag, and whether all that do may be renamed.
 - No old flag seen: `rename`, with one `caller-arguments` step per open, naming its edge.
 
 The decision is a member of the body's group in `decideGroups`; the generator, its body and
@@ -642,6 +649,8 @@ script. Today each of them has a walk of its own with its own forward rule; the 
 cases of this stage are in `test/support/runner-call-cases.ts` and the just rows of
 `call-graph-cases.ts`.
 
+Where the build differs from this plan, "Stage 2 as built" says so and is the rule.
+
 **Walks that go away** (lines on main 91d49cee):
 
 | Walk | File | Lines |
@@ -678,9 +687,9 @@ stays for stage 4.
   after it, and the operands before it (npm docs, `npm run-script`); an expansion before the
   `--` may be read by npm as its own option, so it is a piece with no proven number of fields.
   pnpm passes every word after the name, `--` included, from version 7 (pnpm changelog 7.0.0):
-  a written piece of one field. yarn and bun pass every word after the name and document no
-  rule for `--`: it is a written piece of zero or one field, so the positions after it are not
-  exact. A runner's own option after the name (bun's `--watch` before the name only) is read as
+  a written piece of one field. yarn and bun pass every word after the name, but yarn 1 and bun
+  drop a `--` that yarn 4 passes: it is a written piece of zero or one field, so the positions
+  after it are not exact. A runner's own option after the name (bun's `--watch` before the name only) is read as
   today.
 - *Entry.* Closed, as decided above, except: a script of `bin` is `no-visible-caller`; an
   unread manifest is `unread-site`; and a script whose last command ends with `--` is
@@ -736,13 +745,33 @@ a position proves the old flag does not reach the generator.
   stands for, and whether other names pass on to the callee: all of them for a call in the same
   text, the variables for a dependency, none for a new `just` process. `call-filling.ts` says
   what a call gives a slot; an unset parameter is filled by what its default reads.
-- *A just call never edits.* just runs a recipe name from the nearest justfile, which the tool
-  does not prove, so an old flag at a call keeps the generator with a step there. A call counts
-  for every justfile that has the recipe. A name that no justfile defines runs no body and gives
-  no step, not `unread-site` as designed: just stops on it.
+- *Appended words go through each runner by its own rule* (`runner-rules.ts`, `runner-pieces.ts`),
+  checked with the real programs: npm 11 reads its options before the first `--` and drops it;
+  `node --run`, turbo and the runners with placeholders pass only what follows the `--`; pnpm 11 and
+  yarn 4.19 pass every word; yarn 1.22 drops the first `--` and bun 1.4 a leading one, and the tool
+  does not know which version runs. A forward of all words keeps the rules in its slot (`through`,
+  at most three; past them it gives any word), and the caller that writes the words answers them. So
+  `pnpm a -- -it` with `"a": "npm run gen"` keeps the name, and `pnpm a -it` does not.
+- *A just module is one text* (`just-source.ts`, `just-modules.ts`). just reads an import as if its
+  text stood in the root file, so the files that imports join are read as one text by every reader:
+  the graph, the values and the migration. Each file takes the findings at its own offsets. A
+  file that two roots import joins both; a name they set in different ways has no known value.
+  `mod` names another justfile, found by a path of names (`just ci gen`, `just ci::gen`, an alias).
+- *A just call runs the justfile just finds* (`just-call-files.ts`): `-f`, else the nearest one up
+  from the folder, `-d` or the folder in `just web/gen`, and those above it with `set fallback`.
+  Where the folder is not known, the call runs a hub of its recipe's name, which every justfile's
+  recipe of that name reads: one edge per call and one per recipe, not one per pair. What such a
+  call sets may be any variable. A name before other words that the tool does not see
+  (`just {{a}} gen`) may be an option or a setting: an open edge.
+- *A just call never edits.* An old flag at a call keeps the generator with a step there. A name
+  that no justfile defines runs no body and gives no step, not `unread-site` as designed: just
+  stops on it.
+- *A value is named where it is written.* `f := '-it'`, a default or an argument that reads one
+  gives a site at that line (`OwnWord.location`), not at `{{f}}`: the user changes it there.
 - *Positional arguments.* `$1` and `"$@"` in a recipe read the call's words only with
   `set positional-arguments` or the attribute.
-- *Imported files.* The command index reads `*.just` files as it reads a justfile.
+- *Imported files.* `*.just` files are read and migrated as a justfile: their generator gets its
+  new name in the same change as the flags of the files they are joined with.
 - *Shift.* A slot keeps the counts of the shifts before it (`parameter-shifts.ts`): `shift 2;
   shift` reads the words that `[2]` leaves, from position 2. Each call answers them by its own
   words (`fillingOf`), so no body needs the word counts of all its callers, as the design asked.
@@ -763,6 +792,14 @@ a position proves the old flag does not reach the generator.
 - Lines: `src/` +3,653 / -1,991 against main (planned +1,100 / -600). The just front-end is
   larger than planned: its defaults, dependencies, settings, attributes and command line each need a reader, where
   the deleted walk kept every recipe with an interpolation.
+
+### Left for stage 3
+
+Texts whose calls the graph does not read yet, beside the plan's list: commands in Python and
+JavaScript (`subprocess.run`, `execa`), a Jenkinsfile, a Procfile, and lint-staged and similar
+tables of commands. A `cd` in a subshell (`(cd web && just gen)`) leaves the folder unknown, for
+just as for the package managers. A flag glued from two parts (`-{{a}}` with `just gen it`) is not
+seen.
 
 ## Open questions, decided
 

@@ -3173,9 +3173,8 @@ treatment wherever it stands: `f -it a.yaml` still renames `-it`.
   the `--redoc=` shape.
 - A variable word is read by every value that reaches it; a value set outside the file may be
   anything.
-- A package script's appended words reach a flag place only where appending an unseen word gives
-  one step more (`PackageScripts.openReceivers`): `npm run gen -- "$1"` into a script that takes
-  the spec there gives no step.
+- A package script's appended words reach a flag place only past the spec it lacks and the value of
+  its last option: `npm run gen -- "$1"` into a script that takes the spec there gives no step.
 - Markdown and other documents are read through their code only: code spans, fenced lines and
   `$` prompts. Prose is no caller through a backtick.
 - The cap is 16 positions (`MAX_POSITION`, above). It bounds the work only, and the growth
@@ -3386,9 +3385,19 @@ probes and the paste-only keep rule of just are deleted.
 - A `shift` in a function after `. ./lib.sh` is the builtin where the tool reads the file and
   the file does not take it over. This ends the two known limits of the sixth review of stage 1.
 
-*Decision: a just call never edits its flags.* just looks for the justfile up from the folder
-the call runs in, and a name may be defined in several files. A rename at the call would need a
-proof of the file; a step does not. The cost is a kept name where a rename would be right.
+*Decision: a just call never edits its flags.* The tool finds the justfile as just does, but a
+folder is not always known, and one recipe may have many callers. A step at the call needs no
+proof. The cost is a kept name where a rename would be right.
+
+*Decision: a just module is one text.* The files that imports join are read as one text with a
+map back to each file, as just reads them. The other option, a list of settings, variables and
+aliases that cross an import, had to be known by every reader, and each reader forgot some of them.
+A consequence is that `*.just` files are migrated: the generator in a variable of an import and the
+old flag in the root file are one change.
+
+*Decision: appended words carry the rules of their runners.* npm, pnpm, yarn 1, yarn 4, bun and
+`node --run` each treat `--` in their own way, checked with the real programs. The rules are data in
+the slot, and the caller that writes the words applies them.
 
 *Decision: shift counts are part of the slot.* The other option, a proof that every caller gives
 enough words, makes one short call decide for all. With the counts in the slot each call answers
@@ -3414,9 +3423,17 @@ and are never joined across a call.
   looked like time limits. The index now lives as long as the graph (`SiteCalls`). A growth case
   that stops at the time limit is run alone and counted before it is called slow.
 
-*Known limits.* No `just` binary was at hand, so the just rules rest on its manual and on unit
-cases, not on an oracle. A recipe of a module (`just ci::gen`) is matched by its last name in every
-justfile, so a call may count for one more recipe than it runs: a step, never a silent rename.
+*Review of stage 2.* Real programs (just 1.60, yarn 1.22 and 4.19, npm, pnpm, bun) replaced the
+models of the first checks and showed four classes of silent mixed runs: a `shift` that may not
+run was read as no shift; a setting, a variable or an alias across an import, and a recipe of a
+module, were not seen; and `--` that an outer runner passes on was read by an inner npm. They also
+showed renames lost to callers that pass no old flag, and steps for the justfile of another
+folder. The cases are in `unsure-shift-cases.ts`, `appended-word-cases.ts`,
+`partial-caller-cases.ts` and `just-module-cases.ts`.
+
+*Known limits.* A call in a folder the tool does not know counts for every justfile that has the
+recipe: a step, never a silent rename. A flag that a recipe glues from two parts (`-{{a}}`) is
+not seen.
 
 *Gate.* 696 real repositories against stage 1: no difference at all. A new random set of 800
 shell projects in bash 5, before and after `migrate --write`, gives no mixed run without a step, no
