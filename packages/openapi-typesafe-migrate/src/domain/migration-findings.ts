@@ -1,3 +1,4 @@
+import type { ExtraSchemaStep } from "./extra-schema-step.js";
 import type { GuardedRunStep } from "./guarded-run-step.js";
 import type { KeptPackageStep } from "./kept-package-step.js";
 import type { UncertainCause } from "./make-line-types.js";
@@ -183,6 +184,7 @@ export type ManualStep =
    */
   | { readonly kind: "old-flag-left"; readonly location: string; readonly flag: string }
   | RemovedOptionStep
+  | ExtraSchemaStep
   /**
    * Text that a YAML anchor gives to containers that run it differently (one runs the generator,
    * another a program of its own), with the renames the generator's reading would make.

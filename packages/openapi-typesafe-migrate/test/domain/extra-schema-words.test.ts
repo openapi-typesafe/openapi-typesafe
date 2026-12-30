@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import type { ExtraSchemaReason } from "../../src/domain/extra-schema-step.js";
+import { migrateCommandLines } from "../../src/domain/script-migration.js";
+
+/**
+ * The words that openapi-typescript 7 took as the value of an option, or ignored, and that
+ * openapi-typesafe reads as one schema too many, which stops it.
+ */
+
+const RUN = "npx openapi-typescript";
+
+const extraSchemas = (text: string) =>
+  migrateCommandLines(text, "gen.sh").manualSteps.flatMap((step) =>
+    step.kind === "extra-schema" ? [{ word: step.word, reason: step.reason }] : [],
+  );
+
+const unknown = (option: string): ExtraSchemaReason => ({
+  kind: "value-of-unknown-option",
+  option,
+});
+const boolean = (option: string): ExtraSchemaReason => ({
+  kind: "value-of-boolean-option",
+  option,
+});
+const SECOND: ExtraSchemaReason = { kind: "second-schema" };
+
+describe("migrateCommandLines and words read as one schema too many", () => {
+  it.each<readonly [string, string, ExtraSchemaReason]>([
+    ["a.yaml --prettier-config .prettierrc -o x.ts", ".prettierrc", unknown("--prettier-config")],
+    ["--prettier-config .prettierrc a.yaml", ".prettierrc", unknown("--prettier-config")],
+    ["--prettier-config .prettierrc", ".prettierrc", unknown("--prettier-config")],
+    ["a.yaml -p .prettierrc", ".prettierrc", unknown("-p")],
+    ["a.yaml --export-type type", "type", boolean("--export-type")],
+    ["a.yaml --path-params-as-type true", "true", unknown("--path-params-as-type")],
+    ["a.yaml b.yaml", "b.yaml", SECOND],
+    ["a.yaml -- b.yaml", "b.yaml", SECOND],
+    ["a.yaml --exportType type", "type", SECOND],
+    ["a.yaml --no-lint b.yaml", "b.yaml", SECOND],
+  ])("migrateCommandLines of %s gives a step at %s", (argv, word, reason) => {
+    expect(extraSchemas(`${RUN} ${argv}`)).toEqual([{ word, reason }]);
+  });
+
+  it.each([
+    "a.yaml -o x.ts",
+    "a.yaml --o x.ts --c redocly.yaml --t",
+    "a.yaml --output=x.ts --prettier-config=.prettierrc",
+    "a.yaml --export-type true",
+    "a.yaml -t false",
+    "a.yaml -p true",
+    "a.yaml --prettier-config",
+    "a.yaml --prettier-config -o x.ts",
+    "--root-types a.yaml",
+    "a.yaml --immutable-types --redoc redocly.yaml",
+    "a.yaml --support-array-length true",
+    "a.yaml -m POST",
+  ])("migrateCommandLines of %s gives no such step", (argv) => {
+    expect(extraSchemas(`${RUN} ${argv}`)).toEqual([]);
+  });
+
+  it("migrateCommandLines names a variable that was the value of an unknown option", () => {
+    expect(extraSchemas(`${RUN} a.yaml --prettier-config "$CONFIG"`)).toEqual([
+      { word: '"$CONFIG"', reason: unknown("--prettier-config") },
+    ]);
+  });
+
+  it.each(['a.yaml "$FILE"', "a.yaml $FLAGS", 'a.yaml "$@"', 'a.yaml --unknown "$@"'])(
+    "migrateCommandLines of %s does not guess what a variable gives",
+    (argv) => {
+      expect(extraSchemas(`${RUN} ${argv}`)).toEqual([]);
+    },
+  );
+
+  it("migrateCommandLines hides the credentials of a URL in the step", () => {
+    const [step] = extraSchemas(`${RUN} a.yaml https://user:secret@example.com/b.yaml`);
+
+    expect(step?.word).toBe("https://***@example.com/b.yaml");
+  });
+
+  it("migrateCommandLines gives no such step at a run of another program", () => {
+    expect(extraSchemas("npx prettier a.yaml b.yaml")).toEqual([]);
+  });
+});

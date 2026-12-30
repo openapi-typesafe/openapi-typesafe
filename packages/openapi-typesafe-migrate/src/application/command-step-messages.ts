@@ -175,6 +175,7 @@ type CommandStep = Extract<
       | "split-flag"
       | "old-flag-left"
       | "removed-option"
+      | "extra-schema"
       | "shared-container-text"
       | "included-text-differs"
       | "command-line-in-item"
@@ -207,6 +208,7 @@ const COMMAND_STEP_KINDS: ReadonlySet<ManualStep["kind"]> = new Set([
   "split-flag",
   "old-flag-left",
   "removed-option",
+  "extra-schema",
   "shared-container-text",
   "included-text-differs",
   "command-line-in-item",
