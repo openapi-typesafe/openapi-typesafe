@@ -16,11 +16,15 @@ export interface Launcher {
   readonly packageOptions: ReadonlySet<string>;
   /** Arguments before the program that are not options: the image of `docker run <image>`. */
   readonly operands: number;
+  /** Options with a value that may stand between the words that start it (`npm --prefix web x`). */
+  readonly optionsBefore?: ReadonlySet<string>;
 }
 
 const NONE: ReadonlySet<string> = new Set();
 /** `npx -p`, `pnpm dlx --package`, `yarn dlx -p`, `bunx -p`. */
 const PACKAGE_OPTIONS: ReadonlySet<string> = new Set(["-p", "--package"]);
+/** The options of npm and npx that name the folder whose program they run. */
+const NPM_FOLDER_OPTIONS: ReadonlySet<string> = new Set(["--prefix", "-C"]);
 /** Options of npm, pnpm and yarn that take a value and may come before the subcommand. */
 export const PACKAGE_MANAGER_OPTIONS: ReadonlySet<string> = new Set([
   "--filter",
@@ -63,6 +67,12 @@ const withOperands = (
   valueOptions: ReadonlySet<string> = NONE,
 ): Launcher => ({ ...launcher(words, NONE, valueOptions), operands });
 
+/** A command of npm, which may name its folder before the subcommand (`npm --prefix web exec`). */
+const npmLauncher = (words: readonly string[], valueOptions: readonly string[] = []): Launcher => ({
+  ...launcher(words, PACKAGE_OPTIONS, new Set([...NPM_FOLDER_OPTIONS, ...valueOptions])),
+  optionsBefore: NPM_FOLDER_OPTIONS,
+});
+
 /** Options of `xargs` that take a value (GNU and BSD). */
 const XARGS_OPTIONS: ReadonlySet<string> = new Set([
   "-I",
@@ -99,8 +109,8 @@ const NODE_OPTIONS: ReadonlySet<string> = new Set([
  * names an old package is reported (command-migration.ts).
  */
 export const LAUNCHERS: readonly Launcher[] = [
-  launcher(["npm", "exec"], PACKAGE_OPTIONS),
-  launcher(["npm", "x"], PACKAGE_OPTIONS),
+  npmLauncher(["npm", "exec"]),
+  npmLauncher(["npm", "x"]),
   launcher(["pnpm", "exec"], NONE, PACKAGE_MANAGER_OPTIONS),
   launcher(["pnpm", "dlx"], new Set(["--package"])),
   launcher(["yarn", "dlx"], PACKAGE_OPTIONS),
@@ -116,7 +126,7 @@ export const LAUNCHERS: readonly Launcher[] = [
   launcher(["nx", "exec"], NONE, new Set(["--projects", "-p", "--exclude"])),
   launcher(["deno", "run"], NONE, new Set(["--config", "-c", "--import-map", "--location"])),
   launcher(["deno", "x"]),
-  launcher(["npx"], PACKAGE_OPTIONS, new Set(["-c", "--call"])),
+  npmLauncher(["npx"], ["-c", "--call"]),
   launcher(["pnpx"], PACKAGE_OPTIONS),
   launcher(["bunx"], PACKAGE_OPTIONS),
   // Like a bare `pnpm <name>`, a bare `bun <name>` runs the binary when no script has the name.
