@@ -2,10 +2,13 @@
 const CALL_RE =
   /^[{$]*\s*(?:(\w+)\.(?:(?:path|posix|win32)\.)?)?(join|resolve)\(((?:[^()]|\([^()]*\))*)\)\s*}?$/;
 const FLAG_RE = /\s-\w/;
-/** What takes names from a module of paths, in JavaScript and in Python. */
+/**
+ * What takes names from a module of paths, in JavaScript and in Python. The names are one word or
+ * one pair of braces, so no text is read again from a second start.
+ */
 const IMPORT_RES: readonly RegExp[] = [
-  /\bimport\b([^;"'()]{1,120}?)\bfrom\s*["'](?:node:)?path["']/g,
-  /\b(?:const|let|var)\b([^;=()]{1,120})=\s*require\(["'](?:node:)?path["']\)(?!\s*\.)/g,
+  /\bimport\s+((?:\w+\s*,\s*)?(?:\{[^{}]*\}|\*\s*as\s+\w+)|\w+)\s*\bfrom\s*["'](?:node:)?path["']/g,
+  /\b(?:const|let|var)\s+(\w+|\{[^{}]*\})\s*=\s*require\(["'](?:node:)?path["']\)(?!\s*\.)/g,
   /^[ \t]*from +(?:os(?:\.path)?|posixpath|ntpath)[ \t]+import\b([ \t]*\([^()]*\)|[^\n;#()]+)/gm,
 ];
 const OS_RE = /^([ \t]*import +(?:\w+ *,[ \t]*)*)os(?:\.path)?(?= *(?:[,;#\r]|$))/gm;
