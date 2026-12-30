@@ -1,5 +1,49 @@
 # openapi-typesafe-migrate
 
+## 1.0.0-rc.19
+
+### Patch Changes
+
+- [#228](https://github.com/openapi-typesafe/openapi-typesafe/pull/228) [`b7874bf`](https://github.com/openapi-typesafe/openapi-typesafe/commit/b7874bfdce969514f6fdae839385390560f3fcc3) Thanks [@fedorello](https://github.com/fedorello)! - Old flags that other files pass to your scripts are found now.
+  - Calls in CI files, task files, `lint-staged`, `pre-commit` and VS Code tasks, and in JavaScript, Python
+    and other programs count as callers of your scripts, also over several lines.
+  - A README or a message never blocks a rename; an old flag in it gets a step at its line.
+  - A call through an unknown program (`$PM gen -it`) with an old flag gets a step.
+  - A call that starts in another folder (`cwd: "web"`, `working-directory: web`) counts for the scripts of
+    that folder. Where the folder or a part of the words is not known, or the folder
+    has no such script, the call gets a step.
+  - Justfile headers that go on in the next line are read whole.
+
+- [#231](https://github.com/openapi-typesafe/openapi-typesafe/pull/231) [`f39d739`](https://github.com/openapi-typesafe/openapi-typesafe/commit/f39d7391e9e56f149bb396dcb70e2dfaaa5c5f86) Thanks [@fedorello](https://github.com/fedorello)! - The generator is renamed where another kind of file starts it, not only reported.
+  - TOML tasks (mise, pixi, poe): the text of `run`, `cmd` and `shell` is read as the shell text it is.
+  - `npx --prefix web openapi-typescript` and `npm --prefix web exec -- openapi-typescript` are renamed.
+  - JavaScript and TypeScript: the commands given to the functions of `child_process`, as a line, a
+    template or a list of words. `execa`, `zx`, `Bun.spawn` and a dynamic `import()` still get a step.
+  - Python: the lists and lines given to `subprocess`, `os.system` and `asyncio`, also with a program that
+    the file finds itself (`npx = shutil.which("npx") or "npx"`).
+  - PowerShell: the commands of a script, also in blocks and brackets. A splat (`@flags`) gets a step.
+  - Windows batch files: the commands of each line. A line of `if`, `for` or `set` still gets a step.
+  - A question whether the generator is there (`which`, `Get-Command`, `shutil.which`) is renamed with the
+    run it guards. Where its result is run, it gets a step.
+  - A value that may hold several words (`$args`, `${list.join(" ")}`, the only word after the generator)
+    keeps the name with a step.
+  - A call of a mise, poe or pixi task with an old flag (`mise run gen -it`) gets a step.
+  - Nix: the scripts of phases, hooks and tasks (`preBuild`, `buildPhase`, `exec`, `command`).
+
+- [#221](https://github.com/openapi-typesafe/openapi-typesafe/pull/221) [`6ccbccb`](https://github.com/openapi-typesafe/openapi-typesafe/commit/6ccbccb38bc9125f01d5861169078ba8d9260630) Thanks [@fedorello](https://github.com/fedorello)! - Package.json scripts and just recipes are now followed like shell scripts. Where a caller passes an
+  old flag that the tool does not rename, the generator keeps its name and a step names the line with
+  the flag, instead of a rename that left the flag.
+  - Flags are followed through npm, pnpm, yarn, bun and `node --run`, each with its own rule for `--`,
+    and through functions, other scripts, recipe arguments, defaults, dependencies and variables with
+    several words (`npm run gen -- $ARGS`).
+  - Commands that a function runs for its caller are followed too: `retry npm run gen -- -it`.
+  - Justfiles are read with their imports, modules and aliases, and `*.just` files are migrated. A call
+    runs the justfile of its folder, `-f` or `-d`.
+  - Fewer needless steps: only a caller that passes an old flag can block a rename, a call that names
+    one package (`pnpm --filter web gen`) counts for that package only, and `shift 2` is read exactly.
+  - The rest of a shell file after a test with a regex group (`[[ $v =~ (a|b) ]]`) is read now, and keys
+    such as `openapi-typescript>typescript` in `pnpm-workspace.yaml` always get a step.
+
 ## 1.0.0-rc.18
 
 ### Patch Changes
