@@ -29,6 +29,14 @@ Run it with `npx` (or `pnpm dlx`, `yarn dlx`, `bunx`), not as a dependency: it u
 | Sources (`.ts`, `.tsx`, `.js`, `.mjs`, `.cjs`, `.vue`, `.svelte`, `.astro`, `.mdx`, …) | Module specifiers only: `import` / `export … from`, `import()`, `require()`, `require.resolve()`, `import("…")` types and `@import` tags in JSDoc (every block), `declare module`, `/// <reference types>`, and module mocks: `vi.mock()` and the other `vi` / `jest` module methods (`jest.setMock()`, `jest.requireActual()`, …), bun's `mock.module()`. Components: their `<script>` blocks and Astro's frontmatter; MDX: its `import` / `export` blocks. A bundler query stays (`openapi-fetch?url`).                                                                                                                                                                                                                                                                                                                                                                                                                                                                |
 | `openapiTS(source, { transform })` calls                                               | When `transform` is the only callback and returns plain `ts.factory` types (or the helper constants), the returns become type text and `irCallbacks: true` is added. The options may also be a `const` of the same file that only this call uses (without a type, the option is `irCallbacks: true as const`, which keeps the type `true` that the call needs); options or a named `transform` function that other code can reach (another use, or an export) are kept and reported. Module constants and imports that only the old returns used are removed; exported ones stay. Names are resolved by scope, so a local constant is never taken for a module one. Options declared as `OpenAPITSOptions` are declared as `OpenAPITSIrOptions` then, and a node type declared for `transform` (its return type, the type of its `const`, a JSDoc `@type` or `@returns`) becomes `string`; a declared type the tool cannot map keeps the `transform`, which is reported. |
 
+Commands that a program starts are renamed too, with their old flags: `child_process` calls in
+JavaScript and TypeScript, `subprocess`, `os.system` and `asyncio` in Python, the commands of
+PowerShell (`.ps1`) and Windows batch files, the phases, hooks and tasks of Nix files, and the TOML
+tasks of mise, pixi and poe. A value that may hold several words, and so an old flag (`$args`,
+`${list.join(" ")}`), keeps the name and is reported. A check whether the generator is there
+(`which`, `Get-Command`, `shutil.which`) is renamed with the run it guards, and reported when its
+result is run.
+
 Commands are read in `package.json` scripts, shell scripts (`.sh`, `.bash`, `.zsh`), husky hooks,
 `Makefile`, `justfile`, `Dockerfile`, CI and other YAML files, Nx `project.json` targets and
 `nx.json` target defaults (also their `configurations`), `deno.json` tasks, pnpm `package.yaml`
@@ -310,7 +318,7 @@ The report lists each of these with the file and line:
   (`- name: GEN / value: npx openapi-typescript`), which no shell reads: migrate it by hand;
 - a CI step whose `shell` is another program (`shell: python`), a justfile recipe with a shebang
   for one, or inline code (`python3 -c '…'`) that names an old package: the tool does not read
-  code of other languages, so migrate it by hand;
+  code of other languages there, so migrate it by hand;
 - an import map that a Deno config names by a URL or a path outside the folder;
 - a renamed peer dependency: users of your package must switch too;
 - a pnpm `package.json5` that names an old package: the tool does not read JSON5, so rename the
@@ -319,9 +327,11 @@ The report lists each of these with the file and line:
   (`npm i openapi-fetch@0.13`): change them by hand;
 - a command that runs a file inside the old package
   (`node node_modules/openapi-typescript/bin/cli.js`): run `openapi-typesafe` instead;
-- strings in sources that run `openapi-typescript` (`execSync("npx openapi-typescript …")`, also
-  a template such as `` `npx openapi-typescript ${spec}` ``),
-  with the command they should become;
+- a generator that a source starts in a way the tool does not read (`execa`, `zx`, `Bun.spawn`), or
+  whose words may hold an old flag it cannot see (`` `npx openapi-typescript ${args}` `` with nothing
+  after it), with the command it should become where the tool knows it;
+- a call of a mise, poe or pixi task that passes an old flag (`mise run types -it`): rename the flag
+  at the call;
 - deep imports such as `openapi-fetch/dist/...` (also subpath import targets and `browser` keys):
   check that the file exists in the new package;
 - imports from the `node_modules` folder of an old package (`../node_modules/openapi-fetch/x.js`),
