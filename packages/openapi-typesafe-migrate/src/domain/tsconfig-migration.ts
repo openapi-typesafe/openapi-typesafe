@@ -6,10 +6,9 @@ import {
   unreadableConfig,
   valuesAt,
 } from "./config-documents.js";
-import { type Findings, newFindings, renameNames } from "./dependency-map.js";
+import { type Findings, fileMigration, newFindings, renameNames } from "./dependency-map.js";
 import type { FileMigration } from "./migration-findings.js";
 import { renameSpecifierKeys, reportOldPackagePaths } from "./specifier-maps.js";
-import { applyTextEdits } from "./text-edits.js";
 import { itemEntries } from "./tree-entries.js";
 
 /**
@@ -52,6 +51,5 @@ export function migrateTsconfig(text: string, read: DocumentRead): FileMigration
     }
     reportOldPackagePaths(config, [], findings);
   }
-  const { edits, changes, manualSteps } = findings;
-  return { text: applyTextEdits(text, edits), changes, manualSteps };
+  return fileMigration(text, findings);
 }

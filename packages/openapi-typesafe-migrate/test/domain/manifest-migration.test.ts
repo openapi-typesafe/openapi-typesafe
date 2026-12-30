@@ -185,7 +185,7 @@ describe("migratePackageManifest", () => {
 
   it("migratePackageManifest reports that swr-openapi still needs openapi-fetch as its peer", () => {
     const text = manifest({
-      dependencies: { "openapi-fetch": "^0.13.1", "swr-openapi": "^5.6.0" },
+      dependencies: { "openapi-fetch": "^0.17.1", "swr-openapi": "^5.6.0" },
       devDependencies: { "swr-openapi": "^5.6.0" },
     });
 
@@ -198,7 +198,7 @@ describe("migratePackageManifest", () => {
 
   it("migratePackageManifest does not report swr-openapi outside the dependency fields", () => {
     const text = manifest({
-      dependencies: { "openapi-fetch": "^0.13.1" },
+      dependencies: { "openapi-fetch": "^0.17.1" },
       keywords: ["swr-openapi"],
     });
 
@@ -421,8 +421,8 @@ describe("migratePackageManifest", () => {
   it("migratePackageManifest retargets an npm alias of an original package", () => {
     const text = manifest({
       dependencies: {
-        "my-fetch": "npm:openapi-fetch@^0.13.0",
-        "openapi-fetch": "npm:openapi-fetch@0.13.1",
+        "my-fetch": "npm:openapi-fetch@^0.17.0",
+        "openapi-fetch": "npm:openapi-fetch@0.17.1",
         other: "npm:left-pad@1",
       },
     });
@@ -444,7 +444,7 @@ describe("migratePackageManifest", () => {
   });
 
   it("migratePackageManifest gives a Yarn npm range of an original package the new version", () => {
-    const text = manifest({ dependencies: { "openapi-fetch": "npm:^0.13.0", "my-x": "npm:^2" } });
+    const text = manifest({ dependencies: { "openapi-fetch": "npm:^0.17.0", "my-x": "npm:^2" } });
 
     const migrated = migratePackageManifest(text, "1.0.0");
 

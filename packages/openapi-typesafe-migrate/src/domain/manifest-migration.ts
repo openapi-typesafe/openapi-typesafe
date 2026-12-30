@@ -11,6 +11,7 @@ import {
 import { declaredNames } from "./declared-packages.js";
 import {
   type Findings,
+  fileMigration,
   migrateSpecMap,
   newFindings,
   type RenameTarget,
@@ -41,7 +42,6 @@ import {
   reportOldPackagePaths,
 } from "./specifier-maps.js";
 import { overriddenOldPackages } from "./successor-aliases.js";
-import { applyTextEdits } from "./text-edits.js";
 import { itemEntries, keyEntries, specEntries } from "./tree-entries.js";
 
 /**
@@ -193,8 +193,7 @@ export function migratePackageManifest(
   for (const manifest of read.documents.filter(isMap)) {
     migrateManifestMap(manifest, target, findings);
   }
-  const { edits, changes, manualSteps } = findings;
-  return { text: applyTextEdits(text, edits), changes, manualSteps };
+  return fileMigration(text, findings);
 }
 
 /**

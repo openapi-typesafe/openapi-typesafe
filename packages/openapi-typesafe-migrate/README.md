@@ -325,6 +325,13 @@ The report lists each of these with the file and line:
   code of other languages there, so migrate it by hand;
 - an import map that a Deno config names by a URL or a path outside the folder;
 - a renamed peer dependency: users of your package must switch too;
+- a dependency older than the versions openapi-typesafe continues (openapi-typescript 7, openapi-fetch
+  0.17, openapi-react-query 0.5.4, openapi-typescript-helpers 0.1): the rename also brings every
+  upstream change since your version, so update the original packages first. One step per file, and
+  for a generator older than 6 it says that `-c` was the Prettier config then;
+- a word that openapi-typescript 7 took as the value of an option and openapi-typesafe reads as a
+  schema (`--prettier-config .prettierrc`, `--export-type type`), and a second schema: the new
+  generator stops at them;
 - a pnpm `package.json5` that names an old package: the tool does not read JSON5, so rename the
   packages and the command there by hand, or write it as `package.json` and run the tool again;
 - `npx openapi-typescript@<version>`, and pinned old packages in install commands

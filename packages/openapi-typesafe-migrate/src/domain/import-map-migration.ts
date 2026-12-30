@@ -8,9 +8,8 @@ import {
   textEntries,
   unreadableConfig,
 } from "./config-documents.js";
-import { type Findings, migrateSpecMap, newFindings } from "./dependency-map.js";
+import { type Findings, fileMigration, migrateSpecMap, newFindings } from "./dependency-map.js";
 import type { FileMigration } from "./migration-findings.js";
-import { applyTextEdits } from "./text-edits.js";
 import { specEntries } from "./tree-entries.js";
 
 /**
@@ -78,6 +77,5 @@ export function migrateImportMap(text: string, read: DocumentRead, version: stri
   for (const config of read.documents.filter(isMap)) {
     migrateImports(config, version, findings);
   }
-  const { edits, changes, manualSteps } = findings;
-  return { text: applyTextEdits(text, edits), changes, manualSteps };
+  return fileMigration(text, findings);
 }

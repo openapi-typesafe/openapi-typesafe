@@ -1,7 +1,9 @@
+import type { CatalogStep } from "./catalog-step.js";
 import type { ExtraSchemaStep } from "./extra-schema-step.js";
 import type { GuardedRunStep } from "./guarded-run-step.js";
 import type { KeptPackageStep } from "./kept-package-step.js";
 import type { UncertainCause } from "./make-line-types.js";
+import type { OlderPackagesStep } from "./older-packages.js";
 import type { RemovedOptionStep } from "./removed-option-step.js";
 import type { ProvenRename } from "./rename-proof.js";
 import type { SourcePathStep } from "./source-path-steps.js";
@@ -109,22 +111,10 @@ export type ManualStep =
       readonly from: string;
       readonly to: string;
     }
-  | {
-      readonly kind: "catalog-reference-kept" | "catalog-entry-outside";
-      readonly field: string;
-      readonly name: string;
-      readonly catalog: string;
-    }
-  /** A dependency on a catalog entry that no catalog of the workspace has. */
-  | {
-      readonly kind: "catalog-entry-missing";
-      readonly field: string;
-      readonly name: string;
-      readonly catalog: string;
-    }
-  | { readonly kind: "catalog-entry-in-use"; readonly catalog: string; readonly name: string }
+  | CatalogStep
   | { readonly kind: "peer-dependency-renamed"; readonly name: string }
   | { readonly kind: "spec-kept"; readonly name: string; readonly spec: string }
+  | OlderPackagesStep
   /** A dependency under an original name whose spec points at a local package. */
   | {
       readonly kind: "local-package";

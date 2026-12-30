@@ -1,7 +1,9 @@
 import { assertNever } from "../domain/assert-never.js";
+import type { CatalogStep } from "../domain/catalog-step.js";
 import type { ManualStep } from "../domain/migration-findings.js";
 import { PACKAGE_RENAMES } from "../domain/package-names.js";
 import { commandStepMessage, isCommandStep } from "./command-step-messages.js";
+import { olderPackagesMessage } from "./older-packages-message.js";
 import { isSourceStep, sourceStepMessage } from "./source-step-messages.js";
 
 /** The user-facing text of the manual steps in the report (CODING_PRINCIPLES 7.8). */
@@ -55,18 +57,6 @@ type UneditedStep = Extract<
       | "old-package-patch"
       | "entry-not-edited"
       | "name-collision";
-  }
->;
-
-/** Steps for catalog entries and the dependencies on them that keep the old names. */
-type CatalogStep = Extract<
-  ManualStep,
-  {
-    kind:
-      | "catalog-reference-kept"
-      | "catalog-entry-outside"
-      | "catalog-entry-missing"
-      | "catalog-entry-in-use";
   }
 >;
 
@@ -130,6 +120,7 @@ type PackageStep = Extract<
     kind:
       | "peer-dependency-renamed"
       | "spec-kept"
+      | "older-packages"
       | "local-package"
       | "override-names-package"
       | "setting-names-package"
@@ -146,6 +137,8 @@ function packageStepMessage(step: PackageStep): string {
       return `${step.name} is a peer dependency: ${PEER_NOTE}`;
     case "spec-kept":
       return `${step.name} kept the spec "${step.spec}": point it at an openapi-typesafe version`;
+    case "older-packages":
+      return olderPackagesMessage(step);
     case "local-package":
       return localPackageMessage(step);
     case "override-names-package":
@@ -190,6 +183,7 @@ export function manualStepMessage(step: ManualStep): string {
       return catalogStepMessage(step);
     case "peer-dependency-renamed":
     case "spec-kept":
+    case "older-packages":
     case "local-package":
     case "override-names-package":
     case "setting-names-package":
