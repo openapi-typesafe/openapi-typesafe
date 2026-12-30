@@ -1344,7 +1344,6 @@ filter?: { status?: string; limit?: number }; // [!code ++]
 
 - The first media type of `content` is read; a media type without a schema, or a header with an
   empty `content`, gives `unknown`.
-- The fix was named `parameter-content` in rc.4; it now covers headers too and that name is gone.
 - An `in: querystring` parameter (OpenAPI 3.2) is typed this way without the fix (ADR-020).
 - The fix works in OpenAPI 3.0 documents too, where `content` has the same meaning.
 
