@@ -24,6 +24,10 @@ export const RENAMED_PYTHON: readonly ProgramCase[] = [
     "joined strings",
     `${SUB}subprocess.run("npx "\n    "openapi-typescript a.yaml " + "-it", shell=True)\n`,
   ],
+  [
+    "a line after an empty string",
+    `${SUB}subprocess.run("" "${GEN} a.yaml " + "" + "-it", shell=True)\n`,
+  ],
   ["a line for os.system", `import os\nos.system("${GEN} a.yaml -it")\n`],
   ["a module of another name", `import subprocess as sp\nsp.check_output(["npx", ${LIST}])\n`],
   ["an imported function", `from subprocess import check_call, run as sh\nsh(["npx", ${LIST}])\n`],
@@ -74,6 +78,7 @@ export const KEPT_LOOKUPS_PYTHON: readonly ProgramCase[] = [
 
 /** Commands whose name stays with a step that names what blocks it. */
 export const KEPT_PYTHON: readonly KeptCase[] = [
+  ["an empty word", `${SUB}subprocess.run(["npx", "openapi-typescript", "a", ""])\n`, '""'],
   ["a spread", `${SUB}subprocess.run(["npx", "openapi-typescript", "a", *flags])\n`, "*flags"],
   [
     "a list and more",

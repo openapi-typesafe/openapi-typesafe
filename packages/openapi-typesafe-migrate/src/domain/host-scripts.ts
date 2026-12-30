@@ -21,7 +21,10 @@ const BLANKS_RE = /\s+/;
 /** Any number of words that the language puts in a list (`...flags`, `*flags`). */
 const HOST_WORDS = "$" + "{__host_words[@]}";
 
-/** A piece of a word: characters with their places, or a part the program fills. */
+/**
+ * A piece of a word: characters with their places, or a part the program fills. An open part and
+ * an empty text (`""`) have no character, so their one offset is where the file writes them.
+ */
 export interface HostPart extends PlacedCharacters {
   readonly isOpen: boolean;
   /** Whether an open part of a list may be any number of words (`anyWords`). */
@@ -39,16 +42,23 @@ export const openPart = ({ start, end }: Span): HostPart => ({
   isOpen: true,
 });
 
+/** An empty text, written at `span`. */
+export const emptyPart = (span: Span): HostPart => ({ ...openPart(span), isOpen: false });
+
 /** The parts of a word while a reader decodes it, character by character. */
 export class PartList {
   private readonly parts: HostPart[] = [];
   private text: string[] | undefined;
+  private place: Span = { start: 0, end: 0 };
   private offsets: number[] = [];
   private ends: number[] = [];
 
   /** Adds a character of the word, written from `start` to `end`; an empty text is one too. */
   add(character: string, start: number, end: number): void {
-    this.text ??= [];
+    if (this.text === undefined) {
+      this.text = [];
+      this.place = { start, end };
+    }
     for (const unit of character.split("")) {
       this.text.push(unit);
       this.offsets.push(start);
@@ -69,8 +79,9 @@ export class PartList {
 
   private close(): void {
     if (this.text !== undefined) {
-      const { offsets, ends } = this;
-      this.parts.push({ text: this.text.join(""), offsets, ends, isOpen: false });
+      const { offsets, ends, place } = this;
+      const text = this.text.join("");
+      this.parts.push(text === "" ? emptyPart(place) : { text, offsets, ends, isOpen: false });
     }
     this.text = undefined;
     this.offsets = [];
@@ -175,7 +186,7 @@ export function filledScript(
 
 const quoted = (text: string): string => `"${text}"`;
 
-/** Where the file writes a part; an empty text (`""`) has no place of its own. */
+/** Where the file writes a part. */
 const spanOf = ({ offsets, ends }: HostPart): Span | undefined => {
   const [start] = offsets;
   const end = ends.at(-1);
@@ -190,9 +201,15 @@ const openText = (part: HostPart, value: string): PlacedCharacters =>
 const listPart = (part: HostPart): PlacedCharacters =>
   part.isOpen ? openText(part, quoted(HOST_VALUE)) : encodedWord(part, part.offsets[0] ?? 0);
 
+const NO_CHARACTERS: PlacedCharacters = { text: "", offsets: [], ends: [] };
+
 /** The characters of a part of a line: a shell reads the text and splits a value in it. */
-const linePart = (part: HostPart): PlacedCharacters =>
-  part.isOpen ? openText(part, HOST_VALUE) : part;
+function linePart(part: HostPart): PlacedCharacters {
+  if (part.isOpen) {
+    return openText(part, HOST_VALUE);
+  }
+  return part.text === "" ? NO_CHARACTERS : part;
+}
 
 /** The shell text of a command that a program starts. */
 export function commandScript(source: string, { form, words }: HostCommand): EmbeddedScript {

@@ -49,6 +49,11 @@ export const RENAMED_JAVASCRIPT: readonly ProgramCase[] = [
 
 /** Commands whose name stays with a step that names what blocks it. */
 export const KEPT_JAVASCRIPT: readonly KeptCase[] = [
+  [
+    "an empty word",
+    `import { spawnSync } from "node:child_process";\nspawnSync("npx", ["openapi-typescript", "a", ""]);\n`,
+    '""',
+  ],
   ["a value after the spec", `${ESM}execSync("${GEN} a.yaml " + flags);\n`, "flags"],
   [
     "a hole joined to a flag",

@@ -1,6 +1,7 @@
 import ts from "@typescript/typescript6";
 import {
   anyWords,
+  emptyPart,
   type HostCommand,
   type HostPart,
   type HostWord,
@@ -116,9 +117,10 @@ class CommandCalls {
 
   private literal(node: LiteralNode): HostPart {
     const characters = literalCharacters(node, this.file);
-    return characters === undefined
-      ? openPart(this.spanOf(node))
-      : { ...characters, isOpen: false };
+    if (characters === undefined) {
+      return openPart(this.spanOf(node));
+    }
+    return characters.text === "" ? emptyPart(this.spanOf(node)) : { ...characters, isOpen: false };
   }
 }
 

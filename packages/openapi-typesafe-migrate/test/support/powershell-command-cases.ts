@@ -67,6 +67,7 @@ export const KEPT_LOOKUPS_POWERSHELL: readonly ProgramCase[] = [
 
 /** Commands whose name stays with a step that names what blocks it. */
 export const KEPT_POWERSHELL: readonly KeptCase[] = [
+  ["an empty word", `Set-Location web\n${GEN} a ""\n`, '""'],
   ["a splat", `${GEN} a.yaml @flags\n`, "@flags"],
   ["a variable at a flag place", `${GEN} a.yaml ${DOLLAR}flags\n`, `${DOLLAR}flags`],
 ];

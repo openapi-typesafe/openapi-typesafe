@@ -258,7 +258,7 @@ class PowerShellReader {
       ? SINGLE_QUOTES
       : DOUBLE_QUOTES;
     this.at += 1;
-    parts.add("", this.at, this.at);
+    parts.add("", this.at - 1, this.at);
     while (this.at < this.text.length) {
       const start = this.at;
       const one = this.text[start] as string;
