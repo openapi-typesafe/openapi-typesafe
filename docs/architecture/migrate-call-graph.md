@@ -1026,6 +1026,42 @@ now expect the step at the generator.
 **Decided: held commands and rare just forms are not modelled.** They fall under the one rule above.
 The corpus has a package manager in a variable in 19 repositories, never with an old flag.
 
+### The answer record
+
+The review of stage 3 found silent mixes with one cause: the net took "the index read this line" for
+an answer. A line can be read and the call still go to another manifest, lose the flag on the way,
+or be no call the tool found. So the net now asks for each pair of a call and an old flag whether
+there is a *record*, and gives a step where there is none.
+
+A record says: the call at this `path:line` reaches this body, and these old flags were among the
+words it was seen to pass. The readers of the graph write it, never the net:
+
+- a call of a package.json script: each call site of the index, with the words it passes;
+- a call of a script file, a function or a recipe: each call the graph read, with its written words;
+- a command that calls none of these is settled only where that is proven: its program takes words as
+  data (`echo`, `grep`), or it is known and no word after it starts a runner, or it is a runner
+  that calls another name.
+
+**The folder is a part of the call.** A call of `gen` reaches the manifest of its folder.
+
+- A folder that the file writes is read by one table of keys for every format
+  (`domain/command-folders.ts`): `cwd`, `dir`, `root`, `workdir`, `working-directory` and its spellings. The key
+  of the nearest object around the command counts.
+- A folder that is written but not literal (`cwd=ROOT`), a program that changes its folder
+  (`os.chdir`, `dir('web') { … }`) and a container are *open*: the call may reach every manifest
+  that has the script, and each of them keeps its name.
+- A format says where its commands start: a workflow in the root, a `package.json`, a Taskfile, a
+  mise, lint-staged or pyproject file in its own folder. A program or a shell script does not say it:
+  the root and the package that holds the file are both possible, so both get the call. Where neither has
+  the script, the call is open.
+
+**A list element the reader cannot give exactly is any number of words** (`anyWords` in
+`domain/host-command-texts.ts`): `...(ci ? ["-it"] : [])`, `*(["-it"] if ci else [])`. It is written into
+the shell text as an unquoted expansion, which every reader of the text takes for that already. It
+is never nothing.
+
+A file is read once: the net asks the index for the host texts, and has no reader of its own.
+
 ### Stage 3 as built
 
 Three parts, seven commits, **+2,200 / -438** lines in `src/`. The rule of this section wins where
