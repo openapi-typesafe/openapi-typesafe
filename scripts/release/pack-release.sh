@@ -53,6 +53,10 @@ pack_package() {
     > "${OUT_DIR}/${name}@${version}.cdx.json"
   changelog_section "${directory}/CHANGELOG.md" "${version}" \
     > "${OUT_DIR}/${name}@${version}.notes.md"
+  # Before anything is published: neither text can be corrected on npm or in a GitHub release that
+  # is locked, and notes that GitHub refuses would leave the release without its tags.
+  node "${ROOT_DIR}/scripts/release/check-release-texts.mjs" \
+    "${name}" "${version}" "${directory}/README.md" "${OUT_DIR}/${name}@${version}.notes.md"
   printf '%s\t%s\t%s\n' "${name}" "${version}" "${tarball}" >> "${OUT_DIR}/manifest.tsv"
   echo "pack-release: packed ${name}@${version}"
 }

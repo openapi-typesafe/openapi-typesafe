@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Print `name@version` of every public package whose prerelease is on npm but is not `latest`
-# while the package has no stable release, one per line: the versions tag-latest.sh still has to
+# while the package has no stable release, one per line: the versions move-dist-tags.sh still has to
 # tag (ADR-007).
 #
 # Usage: scripts/release/list-untagged.sh

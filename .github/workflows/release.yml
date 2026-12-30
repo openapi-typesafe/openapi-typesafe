@@ -98,7 +98,7 @@ jobs:
           [[ -n "${unpublished}" ]] && has_unpublished=true
           echo "has-unpublished=${has_unpublished}" >> "${GITHUB_OUTPUT}"
       # A prerelease on npm that is not `latest` yet (before the first stable release) also runs
-      # the publish job: it publishes nothing and only moves the tag (tag-latest.sh).
+      # the publish job: it publishes nothing and only moves the tag (move-dist-tags.sh).
       - id: untagged
         name: find prereleases that are not latest yet
         if: steps.changesets.outputs.has-changesets == 'false'
@@ -228,8 +228,8 @@ jobs:
           echo "is-published=true" >> "${GITHUB_OUTPUT}"
       # Last, so a failure here (for example "Allow npm dist-tag" off) still lets the release job
       # run; a rerun of this job publishes nothing and tries the tag again.
-      - name: tag prereleases latest before the first stable release
-        run: scripts/release/tag-latest.sh "${RELEASE_DIR}"
+      - name: move the npm tags latest and next
+        run: scripts/release/move-dist-tags.sh "${RELEASE_DIR}"
 
   release:
     name: tags and GitHub releases
@@ -285,7 +285,7 @@ jobs:
           name: release-packages
           path: ${{ env.RELEASE_DIR }}
       # The site describes the version on the npm `latest` tag: a stable version, or a prerelease
-      # while the package has no stable release (the rule of tag-latest.sh). A prerelease after
+      # while the package has no stable release (the rule of move-dist-tags.sh). A prerelease after
       # 1.0.0 only goes to `next`, so the site keeps the stable docs. Changes made with the
       # workflow token start no workflows, except a workflow_dispatch like this one.
       - name: start the docs workflow for the release tag

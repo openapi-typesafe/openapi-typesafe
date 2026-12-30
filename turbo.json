@@ -33,6 +33,9 @@
         "tools/**/vitest*.config.*"
       ]
     },
+    "//#lint:release": {
+      "inputs": ["scripts/release/*.mjs"]
+    },
     "size-limit": {
       "dependsOn": ["build"]
     },
