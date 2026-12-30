@@ -17,6 +17,8 @@ const manifest = (scripts: Readonly<Record<string, string>>): string =>
 const GEN = manifest({ gen: "openapi-typescript a.yaml -o x.ts" });
 const LEFT = "old-name-left";
 const CALLER = "caller-arguments";
+/** The generator between two variables that may be empty: no reader takes it for the name. */
+const NAME = ["", "openapi-typescript", ""].join("$" + "{MV}");
 
 async function migrated(files: Readonly<Record<string, string>>) {
   const result = await migratedMakefile({ "package.json": MANIFEST, ...files }, {});
@@ -55,6 +57,29 @@ describe("migrateProject and the old names a step does not cover", () => {
     const { steps } = await migrated({ [path]: text });
 
     expect(steps).toEqual([{ kind: LEFT, location: `${path}:1` }]);
+  });
+
+  // The first is a case of the shell fuzz (seed 20270102, kind nested), made small.
+  it.each([
+    [
+      "a make eval",
+      "Makefile",
+      "$(eval $$(eval gen: ; echo `npx '$$$${MV}openapi-typescript$$$${MV}' a.yaml -it`))\n",
+      1,
+    ],
+    ["a recipe", "Makefile", `gen:\n\techo \`npx '${NAME}' a.yaml\`\n`, 2],
+    ["a script", "gen.sh", `echo \`npx '${NAME}' a.yaml\`\n`, 1],
+  ])("migrateProject reports a run whose output %s prints", async (_, path, text, line) => {
+    const { files, steps } = await migrated({ [path]: text });
+
+    expect(files[path]).toBe(text);
+    expect(steps).toEqual([{ kind: LEFT, location: `${path}:${line}` }]);
+  });
+
+  it("migrateProject gives no step for a text in quotes that a script prints", async () => {
+    const { steps } = await migrated({ "gen.sh": `echo 'npx ${NAME} a.yaml'\n` });
+
+    expect(steps).toEqual([]);
   });
 
   it.each([

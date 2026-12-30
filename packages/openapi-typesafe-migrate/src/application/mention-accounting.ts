@@ -73,6 +73,7 @@ export interface AccountedFile {
 
 const NEWLINE = "\n";
 const ESCAPE = "\\";
+const MAKE_EVAL_RE = /\$[({]eval\b/;
 /** A text file is read for command shape only, except these, which run their lines. */
 const TEXT_FILE_RE = /\.txt$/i;
 const COMMAND_TEXT_FILE_RE = /(?:^|\/)CMakeLists\.txt$/;
@@ -109,7 +110,9 @@ function outsideOutcome(line: string, view: ShellView | undefined, isStructured:
   if (view === undefined) {
     return lineOutcome(line, isStructured);
   }
-  return hasCommandShape(withoutUrls(line)) ? UNACCOUNTED : safe("data-value");
+  // make runs what an `eval` writes, in quotes and dollars that these line rules do not undo.
+  const isRun = MAKE_EVAL_RE.test(line) || hasCommandShape(withoutUrls(line));
+  return isRun ? UNACCOUNTED : safe("data-value");
 }
 
 /** Whether a text file's lines are read for command shape only (not a CMake list, not run). */
