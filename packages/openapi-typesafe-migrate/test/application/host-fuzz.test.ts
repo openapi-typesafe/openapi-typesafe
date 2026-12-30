@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import type { Skipper } from "../support/bash-oracle.js";
 import { type HostLanguage, type HostProgram, hostProgram } from "../support/host-programs.js";
+import { pwshFor } from "../support/powershell-oracle.js";
 import { migratedProgram, startedRuns } from "../support/program-oracle.js";
 import { withNewNames } from "../support/runner-oracle.js";
 import { picker } from "../support/shell-grammar.js";
@@ -11,21 +13,24 @@ import { picker } from "../support/shell-grammar.js";
  * behind each break a block, so none of them is silent.
  */
 
-const PWSH = process.env.PWSH ?? "";
-/** The seed of the pull requests, and more of them where a run asks for it. */
-const FIRST_SEED = 19;
-const SEEDS = Number(process.env.HOST_FUZZ_SEEDS ?? 1);
+/** The seed that the floor is measured on; CI adds the date as another one. */
+const FIXED_SEED = 19;
+const SEEDS = [...new Set([FIXED_SEED, Number(process.env.ORACLE_SAMPLE_SEED ?? FIXED_SEED)])];
 const PROGRAMS = 6;
 const BLOCKS = 8;
 /** The least share of blocks that are renamed, over the forms that prove nothing too. */
 const MIN_RENAMED = 0.3;
 const FUZZ_TIMEOUT_MS = 170_000;
 
-const INTERPRETERS: readonly (readonly [HostLanguage, string])[] = [
-  ["javascript", process.execPath],
-  ["python", "python3"],
-  ["powershell", PWSH],
+type InterpreterFor = (context: Skipper) => string;
+const INTERPRETERS: readonly (readonly [HostLanguage, InterpreterFor])[] = [
+  ["javascript", () => process.execPath],
+  ["python", () => "python3"],
+  ["powershell", pwshFor],
 ];
+const CASES = SEEDS.flatMap((seed) =>
+  INTERPRETERS.map(([language, interpreterFor]) => ({ language, interpreterFor, seed })),
+);
 
 /** The blocks of a program by what the migration did to them. */
 async function checked(program: HostProgram, interpreter: string) {
@@ -54,21 +59,23 @@ async function checked(program: HostProgram, interpreter: string) {
 }
 
 describe("the generators that a program starts, against its interpreter", () => {
-  it.each(INTERPRETERS.filter(([, interpreter]) => interpreter !== ""))(
-    "migrateProject of random %s programs leaves no silent block",
+  it.for(CASES)(
+    "migrateProject of random $language programs of seed $seed leaves no silent block",
     { timeout: FUZZ_TIMEOUT_MS },
-    async (language, interpreter) => {
+    async ({ language, interpreterFor, seed }, context) => {
+      const interpreter = interpreterFor(context);
+      const random = picker(seed);
+
       const results = [];
-      for (let seed = FIRST_SEED; seed < FIRST_SEED + SEEDS; seed += 1) {
-        const random = picker(seed);
-        for (let index = 0; index < PROGRAMS; index += 1) {
-          results.push(...(await checked(hostProgram(language, random, BLOCKS), interpreter)));
-        }
+      for (let index = 0; index < PROGRAMS; index += 1) {
+        results.push(...(await checked(hostProgram(language, random, BLOCKS), interpreter)));
       }
 
       expect(results.flatMap(({ problem }) => problem ?? [])).toEqual([]);
-      const renamed = results.filter(({ isRenamed }) => isRenamed);
-      expect(renamed.length / results.length).toBeGreaterThan(MIN_RENAMED);
+      if (seed === FIXED_SEED) {
+        const renamed = results.filter(({ isRenamed }) => isRenamed);
+        expect(renamed.length / results.length).toBeGreaterThan(MIN_RENAMED);
+      }
     },
   );
 });

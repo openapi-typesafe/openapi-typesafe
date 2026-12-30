@@ -17,6 +17,7 @@ import {
   RENAMED_POWERSHELL,
   UNCHANGED_POWERSHELL,
 } from "../support/powershell-command-cases.js";
+import { pwshFor } from "../support/powershell-oracle.js";
 import { migratedProgram, startedRuns } from "../support/program-oracle.js";
 import {
   KEPT_LOOKUPS_PYTHON,
@@ -34,8 +35,6 @@ const OLD_NAME = "[openapi-typescript]";
 const NODE_FILE = "gen.mjs";
 const PYTHON = "python3";
 const PYTHON_FILE = "gen.py";
-/** The path of a real PowerShell, where the machine has one. */
-const PWSH = process.env.PWSH ?? "";
 const POWERSHELL_FILE = "gen.ps1";
 const BATCH_FILE = "gen.bat";
 const NIX_FILE = "gen.nix";
@@ -192,13 +191,14 @@ describe("migrateProject and a generator that Python starts", () => {
 });
 
 describe("migrateProject and a generator that PowerShell starts", () => {
-  it.runIf(PWSH !== "").each(RENAMED_POWERSHELL)(
+  it.for(RENAMED_POWERSHELL)(
     "pwsh gives the same words with the new names: %s",
-    async (_, text) => {
+    async ([, text], context) => {
+      const pwsh = pwshFor(context);
       const migrated = await migratedProgram(POWERSHELL_FILE, text);
 
-      const before = startedRuns(PWSH, POWERSHELL_FILE, text);
-      const after = startedRuns(PWSH, POWERSHELL_FILE, migrated.text);
+      const before = startedRuns(pwsh, POWERSHELL_FILE, text);
+      const after = startedRuns(pwsh, POWERSHELL_FILE, migrated.text);
       expect(before.join()).toContain("openapi-typescript]");
       expect(after).toEqual(before.map(withNewNames));
       expect(migrated.steps).toEqual([]);
@@ -206,13 +206,14 @@ describe("migrateProject and a generator that PowerShell starts", () => {
     },
   );
 
-  it.runIf(PWSH !== "").each(LOOKUP_POWERSHELL)(
+  it.for(LOOKUP_POWERSHELL)(
     "pwsh finds the installed generator before and after: %s",
-    async (_, text) => {
+    async ([, text], context) => {
+      const pwsh = pwshFor(context);
       const migrated = await migratedProgram(POWERSHELL_FILE, text);
 
-      const before = startedRuns(PWSH, POWERSHELL_FILE, text, ["openapi-typescript"]);
-      const after = startedRuns(PWSH, POWERSHELL_FILE, migrated.text, ["openapi-typesafe"]);
+      const before = startedRuns(pwsh, POWERSHELL_FILE, text, ["openapi-typescript"]);
+      const after = startedRuns(pwsh, POWERSHELL_FILE, migrated.text, ["openapi-typesafe"]);
       expect(before).toEqual(["RUN [openapi-typescript] [a.yaml] [-it]"]);
       expect(after).toEqual(before.map(withNewNames));
       expect(migrated.steps).toEqual([]);
@@ -255,16 +256,17 @@ describe("migrateProject and a generator that PowerShell starts", () => {
 });
 
 const HOSTS = {
-  javascript: [process.execPath, NODE_FILE],
-  python: [PYTHON, PYTHON_FILE],
-  powershell: [PWSH, POWERSHELL_FILE],
+  javascript: [() => process.execPath, NODE_FILE],
+  python: [() => PYTHON, PYTHON_FILE],
+  powershell: [pwshFor, POWERSHELL_FILE],
 } as const;
 
 describe("migrateProject and a lookup whose result a program tests and runs", () => {
-  it.each(RUN_LOOKUPS.filter(([, language]) => HOSTS[language][0] !== ""))(
+  it.for(RUN_LOOKUPS)(
     "the lookup stays with a step: %s of %s",
-    async (_, language, text) => {
-      const [interpreter, path] = HOSTS[language];
+    async ([, language, text], context) => {
+      const [interpreterFor, path] = HOSTS[language];
+      const interpreter = interpreterFor(context);
 
       const migrated = await migratedProgram(path, text);
 
