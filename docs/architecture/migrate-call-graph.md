@@ -1387,8 +1387,10 @@ Each reader gives its commands as `HostCommand` (`domain/host-words.ts`), and
   its form: `${spec} -o ${out}` is renamed. It is any number of words, so the name stays with a step, where
   it is joined (`.join(…)`, `escapeShellArgs`, `var=true` of mise), is `$args`, is added at the end of the
   string, has a name that the file sets to a list or to a text with an option in it, or is the only word
-  after the generator. A path of its parts (`path.join(dir, "a.yaml")`, `os.path.join(…)`, a `join` from
-  `node:path`) is one word at every place.
+  after the generator. A path of its parts (`path.join(dir, "a.yaml")`, `os.path.join(…)`, a bare `join(…)`)
+  is one word at every place, where that is proven (`path-joins.ts`): the call is the whole value, its name
+  or the name before it is imported from `node:path`, `path` or `os.path`, and no other place in the file
+  may set that name. Each other join (`" ".join(args)`, a `join` of the file's own) is a list of words.
 - **A name that a file sets twice** is no function that runs a command (`let run = execSync; run = fake`),
   and a PowerShell file with its own `npx` is not read.
 - **The net** (`command-places.ts`) counts a name after a lookup, a search in a file (`grep`, `findstr`)
@@ -1434,7 +1436,9 @@ These keep the old name with a step:
   as the script that it changes is, so both still agree;
 - JavaScript: a `promisify` of the project, and in nix a text for node in an `exec`;
 - one value as the last word (`npx openapi-typescript ${url}`), as it may hold flags;
-- a lookup whose variable another word of the file names too, if only a comment;
+- a lookup whose variable another word of the file names too, if only a comment, and one in brackets after
+  `not` (`if not (which("a") and which("b")):`);
+- a path of its parts whose module has the name of a parameter or a key elsewhere in the file (`path: x`);
 - the forms under "Not planned" above.
 
 These are renamed or left with no step, though an old flag may arrive there. Each needs a program that
@@ -1446,6 +1450,7 @@ hides the flag or the name from the line of the run:
   `/usr/bin/which`, `which X || echo X`, and a run by it in one line (`$(which X) a.yaml -it`);
 - a name at the top of a Python module or a PowerShell file that this file only tests, and that another
   file imports (or reads with `. ./x.ps1`) and runs;
+- a PowerShell array that starts on the line after `=`;
 - a call of a mise task by its alias, a task of taskipy, and a flag in a variable at a call of a task.
 
 `$(eval NOTE := see …)` in a makefile is prose that gets a step.

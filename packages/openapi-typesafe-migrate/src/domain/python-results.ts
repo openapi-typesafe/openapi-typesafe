@@ -37,6 +37,9 @@ export class PythonResults {
       const isEnd = kind === "break" || (depth === condition && CONDITION_ENDS.has(written));
       condition = isEnd || depth < condition ? Number.NaN : condition;
       condition = CONDITIONS.has(written) ? depth : condition;
+      // The brackets around a whole condition: `if (a and b):`.
+      const isWhole = written === "(" && CONDITIONS.has(tokens[index - 1]?.text ?? "");
+      condition = isWhole ? depth + 1 : condition;
       if (depth === condition) {
         this.inConditions.add(index);
       }
@@ -71,13 +74,15 @@ export class PythonResults {
     ) {
       return true;
     }
-    const isEnd = TEST_ENDS.has(after) || next === undefined || next.kind === "break";
+    const isIn = this.inConditions.has(start);
+    const closed = isIn && after === ")" ? (this.tokens[end + 2]?.text ?? "") : after;
+    const isEnd = TEST_ENDS.has(closed) || next === undefined || next.kind === "break";
     if (before === NOT) {
       return isEnd || after === ")";
     }
     const isBool = before === "(" && after === ")" && this.tokens[start - 2]?.text === "bool";
-    const isJoined = JOINTS.has(before) && this.inConditions.has(start);
-    return isBool || (isEnd && (CONDITIONS.has(before) || isJoined));
+    const isPart = isIn && (before === "(" || JOINTS.has(before));
+    return isBool || (isEnd && (CONDITIONS.has(before) || isPart));
   }
 
   /** Whether each place of a name but the one that sets it is a condition. */

@@ -173,6 +173,17 @@ export const HOST_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
         `${numbered(size, (index) => `const p${index} = execSync("which openapi-typescript");\nif (!p${index}) x();\n`)}execSync("npx openapi-typescript a");\n`,
       ),
   },
+  "a script of N paths of N names of the module": {
+    base: 500,
+    run: (size) =>
+      withScript(
+        numbered(
+          size,
+          (index) =>
+            `import * as p${index} from "path";\nexecSync(\`npx openapi-typescript ${HOLE}p${index}.join(a, "b")}\`);\n`,
+        ),
+      ),
+  },
   "a Python file of N lookups whose names conditions read": {
     base: 500,
     run: (size) =>

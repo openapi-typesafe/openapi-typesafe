@@ -1,5 +1,6 @@
 import { HOST_VALUE, HOST_WORDS, placedTogether, standIn } from "./host-words.js";
 import { GENERATOR_COMMAND } from "./package-names.js";
+import { PathJoins } from "./path-joins.js";
 import { type PlacedCharacters, sliceCharacters } from "./source/embedded-script.js";
 
 /**
@@ -12,18 +13,13 @@ import { type PlacedCharacters, sliceCharacters } from "./source/embedded-script
 const EXPANSION_RE = /\$\{\w+\}|\$\w+/g;
 const QUOTES = "\"'";
 /** A list of words: joined ones, those of a mise task, or the arguments of a script. */
-const JOINED_RE = /\.join\s*\(|^\$args$|escapeShellArgs|concatStringsSep|\bvar\s*=\s*true/i;
+const JOINED_RE = /\bjoin\s*\(|^\$args$|escapeShellArgs|concatStringsSep|\bvar\s*=\s*true/i;
 /** A name that gets a list, more text, or a text with an option after a blank. */
 const HELD_WORDS_RE = /\b(\w+)["']?[ \t]*(?:\+=|[:=][ \t]*(?:@\(|\[|["'`][^"'`\n]*[ \t]-))/g;
 /** The same in a batch file, where the value needs no quotes. */
 const SET_WORDS_RE = /^[ \t@]*set[ \t]+"?(\w+)=.*[ \t]-/gim;
 /** An array of PowerShell with no brackets: `$words = 'a.yaml', '-it'`. */
 const ARRAY_RE = /\$(\w+)[ \t]*=[ \t]*(?:"[^"\n]*"|'[^'\n]*')[ \t]*,[ \t]*["']/g;
-/** One path that a program makes of its parts: `path.join(process.cwd(), "a.yaml")`. */
-const PATH_RE =
-  /^\W*(?:os\.|(path|posix|win32)\.)*(?:resolve|join(?!\(\W*\)))\((?:[^()]|\([^()]*\))*\)\W*$/;
-const JOIN_IMPORT_RE =
-  /\bjoin\b[^{}()]{0,80}\}\s*(?:from|=\s*require\()\s*["'](?:node:)?path\b|\bos\.path import\b/;
 const NAME_RE = /^\W*(\w+)\W*$/;
 /** How far the name of the generator may stand before the one word after it. */
 const NAME_REACH = GENERATOR_COMMAND.length + 20;
@@ -39,9 +35,11 @@ interface Expansion {
 export class OpenWords {
   readonly source: string;
   private names: ReadonlySet<string> | undefined;
+  private readonly paths: PathJoins;
 
   constructor(source: string) {
     this.source = source;
+    this.paths = new PathJoins(source);
   }
 
   /** The text of a command, where each value that may be any number of words says so. */
@@ -66,8 +64,7 @@ export class OpenWords {
     const { text, offsets, ends } = placed;
     const isValue = text.slice(start, end) === HOST_VALUE;
     const written = this.source.slice(offsets[start], ends[end - 1]);
-    const path = PATH_RE.exec(written);
-    if (path !== null && (path[1] !== undefined || JOIN_IMPORT_RE.test(this.source))) {
+    if (this.paths.isOnePath(written)) {
       return false;
     }
     const name = NAME_RE.exec(written)?.[1] ?? "";

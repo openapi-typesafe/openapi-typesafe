@@ -8,8 +8,8 @@ import { wordCounts } from "./word-counts.js";
 export const TESTED_RE = /(?:if[ \t]*\(|\[bool\])(?:[ \t(!]|-not\b|\$null[ \t]+-(?:ne|eq)\b)*/iy;
 /** What drops the result of a command, so that only its success counts. */
 const DROPPED_RE = /\|[ \t]*Out-Null\b/iy;
-/** The variable that a command is assigned to, right before the command. */
-const TARGET_RE = /\$(\w+)[ \t]*=[ \t]*$/;
+/** The one variable that a command is assigned to, right before the command. */
+const TARGET_RE = /(?<!=[ \t]{0,9})\$(\w+)[ \t]*=[ \t]*$/;
 /** How far back a condition or an assignment before a value is looked for. */
 const REACH = 80;
 /** A variable that a condition tests: only whether it holds something counts. */

@@ -32,6 +32,10 @@ export const RENAMED_PYTHON: readonly ProgramCase[] = [
     "a path of its parts",
     `import os\nos.system(f"${GEN} -it {os.path.join(os.curdir, 'a.yaml')}")\n`,
   ],
+  [
+    "a path of an imported function",
+    `import os\nfrom os.path import exists, join\nos.system(f"${GEN} -it {join('x', 'a.yaml')}")\n`,
+  ],
   ["a line for os.system", `import os\nos.system("${GEN} a.yaml -it")\n`],
   ["a module of another name", `import subprocess as sp\nsp.check_output(["npx", ${LIST}])\n`],
   ["an imported function", `from subprocess import check_call, run as sh\nsh(["npx", ${LIST}])\n`],
@@ -71,6 +75,10 @@ export const LOOKUP_PYTHON: readonly ProgramCase[] = [
     `import shutil\n${SUB}if shutil.which("npx") and shutil.which("openapi-typescript"):\n    ${RUN}`,
   ],
   [
+    "a condition over lines",
+    `import shutil\n${SUB}if (\n    shutil.which("npx")\n    and shutil.which("openapi-typescript")\n):\n    ${RUN}`,
+  ],
+  [
     "a cast",
     `import shutil\n${SUB}has = bool(shutil.which("openapi-typescript"))\nif has:\n    ${RUN}`,
   ],
@@ -107,6 +115,26 @@ export const KEPT_LOOKUPS_PYTHON: readonly ProgramCase[] = [
 /** Commands whose name stays with a step that names what blocks it. */
 export const KEPT_PYTHON: readonly KeptCase[] = [
   ["an empty word", `${SUB}subprocess.run(["npx", "openapi-typescript", "a", ""])\n`, '""'],
+  [
+    "words joined beside an import of os.path",
+    `${SUB}from os.path import exists\nsubprocess.run(f"${GEN} {' '.join(args)}", shell=True)\n`,
+    "{' '.join(args)}",
+  ],
+  [
+    "words joined at the end",
+    `${SUB}from os.path import join\nsubprocess.run("${GEN} " + " ".join(args), shell=True)\n`,
+    '" ".join(args)',
+  ],
+  [
+    "a join of shlex",
+    `import os\nfrom os.path import exists\nfrom shlex import join\nos.system(f"${GEN} {join(args)} -o b.ts")\n`,
+    "{join(args)}",
+  ],
+  [
+    "a second join",
+    `import os\nfrom os.path import join\ndef gen(join):\n    os.system(f"${GEN} {join(args)} -o b.ts")\n`,
+    "{join(args)}",
+  ],
   ["a spread", `${SUB}subprocess.run(["npx", "openapi-typescript", "a", *flags])\n`, "*flags"],
   [
     "a value and a spread",

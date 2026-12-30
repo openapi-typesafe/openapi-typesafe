@@ -129,6 +129,15 @@ export const RUN_LOOKUPS: readonly (readonly [string, HostLanguage, string])[] =
     ),
   ],
   [
+    "two variables",
+    "powershell",
+    powershell(
+      `${DOLLAR}a = ${DOLLAR}b = Get-Command openapi-typescript`,
+      `if (-not ${DOLLAR}b) { exit 1 }`,
+      `& ${DOLLAR}a a.yaml -it`,
+    ).replace(/^.*\n/, ""),
+  ],
+  [
     "a string",
     "powershell",
     powershell(

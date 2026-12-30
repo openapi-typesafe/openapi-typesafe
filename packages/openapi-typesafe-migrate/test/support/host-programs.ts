@@ -55,6 +55,7 @@ const JAVASCRIPT: readonly Form[] = [
     `execFileSync(p${draft.id}, ["${specOf(draft)}"${listFlag(draft)}]);`,
   (draft) =>
     `execSync(\`npx ${GEN} ${HOLE}path.join(".", "${specOf(draft)}")}${withFlag(draft)}\`);`,
+  (draft) => `execSync(\`npx ${GEN} ${HOLE}join(".", "${specOf(draft)}")}${withFlag(draft)}\`);`,
   (draft) => `if (spawnSync("which", ["${GEN}"]).status === 0) {\n  ${javascriptRun(draft)}\n}`,
   (draft) =>
     `const a${draft.id} = ["${specOf(draft)}"${listFlag(draft)}];\n` +
@@ -94,6 +95,14 @@ const PYTHON: readonly Form[] = [
     `subprocess.run([p${draft.id}, "${specOf(draft)}"${listFlag(draft)}])`,
   (draft) =>
     `subprocess.run(f"npx ${GEN} {os.path.join('', '${specOf(draft)}')}${withFlag(draft)}", shell=True)`,
+  (draft) =>
+    `subprocess.run(f"npx ${GEN} {join('', '${specOf(draft)}')}${withFlag(draft)}", shell=True)`,
+  (draft) =>
+    `a${draft.id} = ["${specOf(draft)}"${listFlag(draft)}]\n` +
+    `subprocess.run(f"npx ${GEN} {' '.join(a${draft.id})}", shell=True)`,
+  (draft) =>
+    `a${draft.id} = ["${specOf(draft)}"${listFlag(draft)}]\n` +
+    `subprocess.run("npx ${GEN} " + " ".join(a${draft.id}), shell=True)`,
   (draft) => `subprocess.run(["which", "${GEN}"], check=True)\n${pythonRun(draft)}`,
   (draft) =>
     `a${draft.id} = "${wordsOf(draft)}"\nsubprocess.run(f"npx ${GEN} {a${draft.id}}", shell=True)`,
@@ -139,7 +148,7 @@ const POWERSHELL: readonly Form[] = [
 ];
 
 const NODE_HEAD =
-  'import { execFileSync, execSync, spawnSync } from "node:child_process"; import path from "node:path";';
+  'import { execFileSync, execSync, spawnSync } from "node:child_process"; import path, { join } from "node:path";';
 const inBraces = (body: string): string => `try {\n${body}\n} catch {}`;
 const LANGUAGES: Readonly<
   Record<
@@ -150,7 +159,7 @@ const LANGUAGES: Readonly<
   javascript: { path: "gen.mjs", head: NODE_HEAD, forms: JAVASCRIPT, wrap: inBraces },
   python: {
     path: "gen.py",
-    head: "import os, shutil, subprocess",
+    head: "import os, shutil, subprocess\nfrom os.path import exists, join",
     forms: PYTHON,
     wrap: (body: string) =>
       `try:\n    ${body.replaceAll("\n", "\n    ")}\nexcept Exception:\n    pass`,
@@ -161,7 +170,7 @@ const LANGUAGES: Readonly<
 /** A random program of a language with `count` blocks. */
 export function hostProgram(language: HostLanguage, random: Random, count: number): HostProgram {
   const { path, head, forms, wrap } = LANGUAGES[language];
-  const lines = [head];
+  const lines = head.split("\n");
   const blocks = Array.from({ length: count }, (_, id) => {
     const draft = { random, id, flag: random.pick(["-it", "--immutable-types", ""]) };
     const from = lines.length + 1;

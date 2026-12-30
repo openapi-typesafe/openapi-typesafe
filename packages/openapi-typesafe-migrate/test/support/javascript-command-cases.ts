@@ -76,6 +76,21 @@ export const KEPT_JAVASCRIPT: readonly KeptCase[] = [
     `${HOLE}path.join(" ")}`,
   ],
   [
+    "a list in a variable path",
+    `${ESM}const path = ["a.yaml", "-it"];\nconst blank = " ";\nexecSync(\`${GEN} ${HOLE}path.join(blank)}\`);\n`,
+    `${HOLE}path.join(blank)}`,
+  ],
+  [
+    "a list that takes the name of the module",
+    `import path from "node:path";\n${ESM}const gen = (path) => execSync(\`${GEN} ${HOLE}path.join(blank)}\`);\n`,
+    `${HOLE}path.join(blank)}`,
+  ],
+  [
+    "a function beside an import of join",
+    `import { join } from "node:path";\n${ESM}const resolve = (one) => one;\nexecSync(\`${GEN} ${HOLE}resolve("a.yaml")}\`);\n`,
+    `${HOLE}resolve("a.yaml")}`,
+  ],
+  [
     "a function join that is not of paths",
     `${ESM}execSync(\`${GEN} ${HOLE}join("a.yaml", "-it")}\`);\n`,
     `${HOLE}join("a.yaml", "-it")}`,
