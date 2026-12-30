@@ -530,3 +530,27 @@ with `CLI_LOCATION_INVALID` (`--redocly http://[::1/x is not a valid URL`). Both
 as `--local-ref-root` does, hide the location's secrets, and add the drive hint for a one-letter
 scheme. A path that names no file still fails with `CLI_CONFIG_NOT_FOUND`. Keeping one code for
 all was rejected: a script can not tell a missing file from a location that can never name one.
+
+## Amendment (2026-12-30): a backslash separates folders on every system
+
+A path was resolved by the rules of the system the CLI runs on (item 4 of the amendment of
+2026-11-10), so on macOS and Linux `.\specs\api.yaml` was the name of one file. openapi-typescript
+7.13.0 resolved the schema, `root` and `output` with `new URL(path, base)`, which reads a backslash
+as `/`. A `redocly.yaml` written on Windows therefore worked in its Linux CI job, and here it
+failed with `SCHEMA_LOAD_FAILED`, or wrote a file named `.\gen\api.ts` next to `redocly.yaml` and
+exited with `0`.
+
+Decision: `filePathOf` (next to `hasUrlScheme`, the other half of the rule for location text) reads
+a backslash of a path as `/`, on every system, for each location the user writes: the schema
+argument, `root`, `-o`, `output`, `--local-ref-root`, `local-ref-root` and `--redocly` (which 7.13.0
+read by the rules of the system; one rule for all is easier to know). `-o gen\` is a directory
+like `-o gen/`. The output guards compare the resolved files, so two spellings of one file are one
+file. Messages show the text as written.
+
+- A path the system gives (the config file Redocly found, the working directory) is taken as it is
+  (`fileUrlOf`): a folder may have a backslash in its name on macOS and Linux.
+- A file with a backslash in its name is named by its URL (`file:a%5Cb.yaml`). Asking the file
+  system first which of the two exists was rejected: an output does not exist yet, and one text
+  would name different files on different days.
+- The `cwd` and `localRefRoot` options of the Node API are paths of the program that calls it, and
+  `$ref`s are URI references; both keep their rules.

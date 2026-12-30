@@ -4,7 +4,7 @@ import { isLocalFileUrl } from "../api/local-file-url.js";
 import type { Logger } from "../application/ports/logger.js";
 import type { RedoclyConfig } from "../application/ports/redocly-config-source.js";
 import { ERROR_CODES, isOpenAPITypesafeError } from "../domain/errors.js";
-import { hasUrlScheme, withDriveHint } from "../domain/location-text.js";
+import { filePathOf, hasUrlScheme, withDriveHint } from "../domain/location-text.js";
 import { redactLocationSecrets } from "../domain/url-secrets.js";
 import { WARNING_CODES, warningText } from "../domain/warnings.js";
 import type { SchemaSource } from "../types.js";
@@ -36,7 +36,7 @@ import { refLimitOptions } from "./ref-limits.js";
  */
 
 /**
- * The `--redocly` location as the config port finds it: a path as written, which the port
+ * The `--redocly` location as the config port finds it: a path (`filePathOf`), which the port
  * resolves against the working directory, or the path of a `file:` URL (`file:redocly.yaml`),
  * read by the rule of every CLI location. The port read a URL as a path, so `file:redocly.yaml`
  * was not found. A URL that does not parse fails with `CLI_LOCATION_INVALID`, and one that names
@@ -44,7 +44,7 @@ import { refLimitOptions } from "./ref-limits.js";
  */
 function redoclyConfigLocation(run: CliRun, location: string): string {
   if (!hasUrlScheme(location)) {
-    return location;
+    return filePathOf(location);
   }
   const url = parseLocationUrl(location, run.deps.cwd);
   if (url === undefined) {
