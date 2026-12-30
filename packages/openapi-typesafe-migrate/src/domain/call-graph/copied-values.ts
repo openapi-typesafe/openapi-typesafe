@@ -90,6 +90,8 @@ export function readsCopy(
 export interface KnownSets {
   readonly reachingSets: ReachingSets;
   readonly sets: ReadonlyMap<number, PlacedSet>;
+  /** What each name hides where the sets that reach a use are not known (`writtenHides`). */
+  readonly written: ReadonlyMap<string, HiddenFlags>;
   /** Whether the text leaves the field separator of the shell as it is (open-names.ts). */
   readonly isSeparatorKnown: boolean;
 }
@@ -97,8 +99,9 @@ export interface KnownSets {
 /**
  * What the word at `index` gives that the tool does not see (hidden-flags.ts): by its own literal
  * parts, and for a whole variable (`"$out"`), by the value of every set that reaches it
- * (`out="$dir/a.ts"` rules a flag out). A value from outside the text may be any. The shell
- * splits a variable that is not quoted here, whatever its later uses do.
+ * (`out="$dir/a.ts"` rules a flag out). A value from outside the text may be any; so may one after
+ * a command that runs what the tool does not see (`run "$@"`), which may still be the text's. The
+ * shell splits a variable that is not quoted here, whatever its later uses do.
  */
 export function hiddenFlagsOf(command: Invocation, index: number, known: KnownSets): HiddenFlags {
   const parts = command.lexed[index]?.parts ?? [];
@@ -110,13 +113,27 @@ export function hiddenFlagsOf(command: Invocation, index: number, known: KnownSe
   const reaching = known.reachingSets(use.name, command.words[index]?.start ?? 0);
   const hidden =
     reaching === undefined
-      ? ANY_HIDDEN_FLAGS
+      ? (known.written.get(use.name) ?? ANY_HIDDEN_FLAGS)
       : anyOf(reaching.map((offset) => setHides(known.sets.get(offset), known)));
   return use.isQuoted ? hidden : { whole: hidden.split, split: hidden.split };
 }
 
 /** What a reaching set hides: any word from outside the text, else what its value's parts do. */
-const setHides = (set: PlacedSet | undefined, { isSeparatorKnown }: KnownSets): HiddenFlags =>
+const setHides = (
+  set: PlacedSet | undefined,
+  { isSeparatorKnown }: Pick<KnownSets, "isSeparatorKnown">,
+): HiddenFlags =>
   set?.parts === undefined
     ? ANY_HIDDEN_FLAGS
     : partsHide(set.invocation.script.text, set.parts, isSeparatorKnown);
+
+/** What each name of a text hides where any of its sets, or a value from outside, may reach. */
+export function writtenHides(sets: Iterable<PlacedSet>, isSeparatorKnown: boolean) {
+  const found = new Map<string, HiddenFlags>();
+  for (const set of sets) {
+    const { name } = set.assignment;
+    const before = found.get(name) ?? ANY_HIDDEN_FLAGS;
+    found.set(name, anyOf([before, setHides(set, { isSeparatorKnown })]));
+  }
+  return found;
+}

@@ -22,6 +22,7 @@ import {
   readsCopy,
   type ValueRead,
   valueRead,
+  writtenHides,
 } from "./copied-values.js";
 import type { HiddenFlags } from "./hidden-flags.js";
 import { SecondShellHoles } from "./second-shell-holes.js";
@@ -56,6 +57,8 @@ export class ParameterCopies {
   /** Which sets reach a use (variable-reach.ts), read on the first use of a copied name. */
   private reachingSets: ReachingSets | undefined;
   private readonly sets = new Map<number, PlacedSet>();
+  /** What each name hides where it is not known which of its sets reach a use. */
+  private written: ReadonlyMap<string, HiddenFlags> | undefined;
   private readonly loops: readonly LoopVariable[];
   /** The names a set or a loop gives from a parameter, or from such a name. */
   private readonly copied = new Set<string>();
@@ -217,15 +220,19 @@ export class ParameterCopies {
   }
 
   /** What the word at `index` gives that the tool does not see (copied-values.ts). */
-  readonly hiddenFlags = (command: Invocation, index: number): HiddenFlags =>
-    hiddenFlagsOf(command, index, {
+  readonly hiddenFlags = (command: Invocation, index: number): HiddenFlags => {
+    const isSeparatorKnown = !setsFieldSeparator(this.invocations);
+    this.written ??= writtenHides(this.sets.values(), isSeparatorKnown);
+    return hiddenFlagsOf(command, index, {
       reachingSets: (name, at) => {
         this.reachingSets ??= variableReach(this.read);
         return this.reachingSets(name, at);
       },
       sets: this.sets,
-      isSeparatorKnown: !setsFieldSeparator(this.invocations),
+      written: this.written,
+      isSeparatorKnown,
     });
+  };
 
   /** Whether a reaching set is one the text shows, whose value copies no parameter. */
   private isLiteralSet(offset: number): boolean {

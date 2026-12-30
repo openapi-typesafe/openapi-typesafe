@@ -52,6 +52,39 @@ const SPLIT_CASES: readonly CallGraphCase[] = [
   shell("a flag in the place of an output", ["F=-it", `${RUN} -o "$F"`], STEP),
 ];
 
+/** A command that runs its words may set any name, so the sets that reach a use are not known. */
+const RUNS_ANY = 'run() { "$@"; }';
+const FUNCTION = 'g() { npx openapi-typescript a.yaml "$@"; }';
+
+const RUNNER_CASES: readonly CallGraphCase[] = [
+  shell(
+    "a flag in the place of an output behind a wrapper",
+    ["F=-it", RUNS_ANY, `run ${RUN} -o "$F"`],
+    ["ci.sh:3"],
+  ),
+  shell(
+    "a flag in the place of an output after a wrapper ran",
+    ["F=-it", RUNS_ANY, "run true", `${RUN} -o "$F"`],
+    ["ci.sh:4"],
+  ),
+  shell(
+    "a flag in the place of an output of a function behind a wrapper",
+    ["F=-it", FUNCTION, RUNS_ANY, 'run g -o "$F"'],
+    ["ci.sh:4"],
+  ),
+  shell(
+    "a flag of one of two sets behind a wrapper",
+    ["F=-it", "F=x.ts", RUNS_ANY, `run ${RUN} -o "$F"`],
+    ["ci.sh:4"],
+  ),
+  shell(
+    "an output of a held path behind a wrapper",
+    ["F=x.ts", RUNS_ANY, `run ${RUN} -o "$F"`],
+    [],
+  ),
+  shell("an output of a name from outside behind a wrapper", [RUNS_ANY, `run ${RUN} -o "$F"`], []),
+];
+
 const WHOLE_CASES: readonly CallGraphCase[] = [
   shell("a quoted value of a path and a flag", ['F="b.yaml -it"', `${RUN} "$F"`], []),
   shell("a value of words with no flag", ['F="b.yaml x-it"', `${RUN} $F`], []),
@@ -112,5 +145,6 @@ const OPTION_CASES: readonly CallGraphCase[] = [
 export const HELD_WORD_CASES: readonly CallGraphCase[] = [
   ...SPLIT_CASES,
   ...WHOLE_CASES,
+  ...RUNNER_CASES,
   ...OPTION_CASES,
 ];
