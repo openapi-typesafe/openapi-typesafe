@@ -1,3 +1,4 @@
+import type { Finding } from "./argument-findings.js";
 import { type CommandMigration, textFindings } from "./command-migration.js";
 import { commandScript, type HostCommand, hostFindings } from "./host-scripts.js";
 import { mayNameGenerator } from "./package-names.js";
@@ -8,13 +9,17 @@ import { appliedFindings } from "./yaml-migration.js";
 /**
  * The commands that a program starts itself (`execSync("npx openapi-typescript a.yaml")`): each is
  * read by the policy of shell commands and edited inside its strings. A command that the policy
- * says nothing about has no part here, so its strings keep the steps that any string gets.
+ * says nothing about has no part here, so its strings keep the steps that any string gets. A
+ * lookup of the generator is renamed with a run in the same file, never alone: the run that it
+ * guards may be one that no reader sees, which keeps the old name.
  */
 
 /** A migration of the commands of a file, and which of them it decided, by their order. */
 export interface StartedCommands extends CommandMigration {
   readonly decided: ReadonlySet<number>;
 }
+
+const isRename = ({ change }: Finding): boolean => change?.kind === "command-renamed";
 
 /** Migrate the commands that a file starts itself (above). */
 export function migrateStartedCommands(
@@ -25,16 +30,19 @@ export function migrateStartedCommands(
 ): StartedCommands {
   const lineOf = lineLocator(text);
   const locate = (offset: number): string => `${path}:${lineOf(offset)}`;
-  const decided = new Set<number>();
-  const found = commands.flatMap((command, index) => {
+  const read = commands.map((command) => {
     const script = commandScript(text, command);
-    if (!mayNameGenerator(script.text)) {
+    return mayNameGenerator(script.text) ? hostFindings(text, [{ script, programs }], locate) : [];
+  });
+  const isRunRenamed = read.some(
+    (findings, index) => commands[index]?.isLookup !== true && findings.some(isRename),
+  );
+  const decided = new Set<number>();
+  const found = read.flatMap((findings, index) => {
+    if (findings.length === 0 || (commands[index]?.isLookup === true && !isRunRenamed)) {
       return [];
     }
-    const findings = hostFindings(text, [{ script, programs }], locate);
-    if (findings.length > 0) {
-      decided.add(index);
-    }
+    decided.add(index);
     return [textFindings(findings, text)];
   });
   return { ...appliedFindings(text, found), decided };

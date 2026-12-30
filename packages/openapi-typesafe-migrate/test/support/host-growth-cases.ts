@@ -30,6 +30,10 @@ const withScript = async (script: string): Promise<number> => {
   return (await migratedProgram("gen.mjs", text)).text.length;
 };
 
+/** The same for a PowerShell script. */
+const withPowerShell = async (script: string): Promise<number> =>
+  (await migratedProgram("gen.ps1", script)).text.length;
+
 /** The same for a Python file. */
 const withPython = async (script: string): Promise<number> =>
   (await migratedProgram("gen.py", `import subprocess\n${script}`)).text.length;
@@ -148,6 +152,30 @@ export const HOST_GROWTH_CASES: Readonly<Record<string, GrowthCase>> = {
       withPython(
         `subprocess.run("npx openapi-typescript a"${' + "b "'.repeat(size)} f"${"{x} ".repeat(size)}", shell=True)\n`,
       ),
+  },
+  "a PowerShell script of N commands in blocks": {
+    base: 500,
+    run: (size) =>
+      withPowerShell(
+        'try { npx openapi-typescript $a "$(Get-X "y")" -it } finally { }\n'.repeat(size),
+      ),
+  },
+  "a PowerShell command of N words with blocks and strings": {
+    base: 500,
+    run: (size) =>
+      withPowerShell(`npx openapi-typescript ${'(Foo { npx x }) "a$b" '.repeat(size)}`),
+  },
+  "a PowerShell script of N lookups in conditions": {
+    base: 500,
+    run: (size) =>
+      withPowerShell(
+        "if (-not (Get-Command openapi-typescript)) { npx openapi-typescript a }\n".repeat(size),
+      ),
+  },
+  "a PowerShell script of N nested brackets": {
+    base: 1000,
+    run: (size) =>
+      withPowerShell(`${"Foo { ".repeat(size)}npx openapi-typescript a${" }".repeat(size)}\n`),
   },
   "N backquotes and tripled quotes that nothing closes": {
     base: 1000,

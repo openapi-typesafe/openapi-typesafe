@@ -33,22 +33,23 @@ async function migrated(files: Readonly<Record<string, string>>) {
 
 describe("migrateProject and the forms of the real corpus that must get a step", () => {
   it.each([
-    ["an option with a value", "gen.ps1", "npx --prefix web openapi-typescript a.json -o b.ts\n"],
     [
       "a Windows launcher and package options",
       "gen.ps1",
       "npx.cmd --yes -p openapi-typescript@7 -p typescript@5 openapi-typescript $s -o b.ts\n",
+      "pinned-package",
     ],
     [
       "a Windows package path",
       "check.ps1",
       "& .\\web\\node_modules\\.bin\\openapi-typescript.cmd a.json -o $out\n",
+      "old-name-in-command",
     ],
-    ["a quiet recipe line", "recipes/gen.inc", "gen:\n    @bunx openapi-typescript a.yaml\n"],
-  ])("migrateProject reports the old name after %s", async (_, path, text) => {
+    ["a quiet recipe line", "recipes/gen.inc", "gen:\n    @bunx openapi-typescript a.yaml\n", LEFT],
+  ])("migrateProject reports the old name after %s", async (_, path, text, step) => {
     const steps = await migrated({ [path]: text });
 
-    expect(steps.filter(({ kind }) => kind === LEFT).length).toBe(1);
+    expect(steps.map(({ kind }) => kind)).toEqual([step]);
   });
 
   it("migrateProject reports a dependency selector key that names the old package", async () => {

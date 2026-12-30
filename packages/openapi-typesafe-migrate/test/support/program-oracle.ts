@@ -21,19 +21,25 @@ const EXECUTABLE_MODE = 0o755;
 const LOG = "runs.log";
 const SYSTEM_PATH = ["/usr/bin", "/bin"];
 const GENERATORS = ["openapi-typescript", "openapi-typesafe"];
-const PROGRAMS = ["npx", "pnpm", "npm", "bunx", ...GENERATORS];
+const LAUNCHERS = ["npx", "pnpm", "npm", "bunx"];
 const stub = (name: string): string =>
   `#!/bin/sh\n{ printf 'RUN [${name}]'; for word in "$@"; do printf ' [%s]' "$word"; done; ` +
   `echo; } >> "$RUNS_LOG"\n`;
 
-/** The words that each run of a stub got, one line per run. */
-export function startedRuns(interpreter: string, path: string, text: string): string[] {
-  const local = GENERATORS.map((name) => [`node_modules/.bin/${name}`, stub(name)]);
+/** The words that each run of a stub got, one line per run; `generators` are the installed ones. */
+export function startedRuns(
+  interpreter: string,
+  path: string,
+  text: string,
+  generators: readonly string[] = GENERATORS,
+): string[] {
+  const onPath = [...LAUNCHERS, ...generators];
+  const local = generators.map((name) => [`node_modules/.bin/${name}`, stub(name)]);
   const folder = folderWith({ [path]: text, ...Object.fromEntries(local) });
-  const bin = folderWith(Object.fromEntries(PROGRAMS.map((name) => [name, stub(name)])));
+  const bin = folderWith(Object.fromEntries(onPath.map((name) => [name, stub(name)])));
   try {
-    const programs = PROGRAMS.map((name) => join(bin, name));
-    const installed = GENERATORS.map((name) => join(folder, "node_modules/.bin", name));
+    const programs = onPath.map((name) => join(bin, name));
+    const installed = generators.map((name) => join(folder, "node_modules/.bin", name));
     for (const program of [...programs, ...installed]) {
       chmodSync(program, EXECUTABLE_MODE);
     }

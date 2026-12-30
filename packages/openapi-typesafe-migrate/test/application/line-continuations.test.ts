@@ -16,7 +16,8 @@ const FILES: Readonly<Record<ContinuedShell, string>> = {
   // read by the accounting (round 27, the nix regression).
   shell: "flake.nix",
   cmd: "gen.cmd",
-  powershell: "gen.ps1",
+  // A script of PowerShell itself is read as one, so its mark is tested in a template.
+  powershell: "gen.ps1.tmpl",
 };
 
 describe("migrateProject and line continuations", () => {

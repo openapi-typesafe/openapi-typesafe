@@ -176,7 +176,6 @@ describe("migrateProject and files it does not read in round 21", () => {
     ["railway.toml", '[deploy]\nstartCommand = "openapi-typescript a.yaml"\n'],
     ["docker-bake.hcl", 'target "gen" {\n  args = { CMD = "npx openapi-typescript" }\n}\n'],
     ["scripts/gen", "npx openapi-typescript a.yaml\n"],
-    ["scripts/gen.ps1", "npx openapi-typescript a.yaml\n"],
     ["scripts/gen.cmd", "@echo off\nnpx openapi-typescript a.yaml\n"],
   ])("migrateProject gives a step for the old name in %s", async (path, text) => {
     const { steps } = await migrated({ [path]: text });

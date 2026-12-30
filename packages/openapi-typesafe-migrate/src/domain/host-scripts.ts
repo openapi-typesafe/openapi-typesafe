@@ -39,6 +39,45 @@ export const openPart = ({ start, end }: Span): HostPart => ({
   isOpen: true,
 });
 
+/** The parts of a word while a reader decodes it, character by character. */
+export class PartList {
+  private readonly parts: HostPart[] = [];
+  private text: string[] | undefined;
+  private offsets: number[] = [];
+  private ends: number[] = [];
+
+  /** Adds a character of the word, written from `start` to `end`; an empty text is one too. */
+  add(character: string, start: number, end: number): void {
+    this.text ??= [];
+    for (const unit of character.split("")) {
+      this.text.push(unit);
+      this.offsets.push(start);
+      this.ends.push(end);
+    }
+  }
+
+  open(span: Span): void {
+    this.close();
+    this.parts.push(openPart(span));
+  }
+
+  /** The parts read. */
+  end(): HostPart[] {
+    this.close();
+    return this.parts;
+  }
+
+  private close(): void {
+    if (this.text !== undefined) {
+      const { offsets, ends } = this;
+      this.parts.push({ text: this.text.join(""), offsets, ends, isOpen: false });
+    }
+    this.text = undefined;
+    this.offsets = [];
+    this.ends = [];
+  }
+}
+
 /** A word that a name of the program holds, as the text it has: the name is never edited. */
 export const heldWord = (text: string, span: Span): HostPart => ({
   ...standIn(text, span),
@@ -55,6 +94,19 @@ export const anyWords = (span: Span): HostPart[] => [{ ...openPart(span), isMany
 export interface HostCommand {
   readonly form: "line" | "words";
   readonly words: readonly HostWord[];
+  /** Whether it only asks if a program is there (`lookupCommand`). */
+  readonly isLookup?: boolean;
+}
+
+/** The question whether the program `name` is there, as a shell asks it. */
+export function lookupCommand(name: HostWord): HostCommand {
+  const [
+    {
+      offsets: [start = 0],
+    } = openPart({ start: 0, end: 0 }),
+  ] = name;
+  const asked = ["command", "-v"].map((word) => [heldWord(word, { start, end: start })]);
+  return { form: "words", words: [...asked, name], isLookup: true };
 }
 
 /** Text that stands for a piece of the Source, each of its characters placed at the piece. */

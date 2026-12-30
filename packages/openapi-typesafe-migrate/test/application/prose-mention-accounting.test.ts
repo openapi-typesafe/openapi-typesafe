@@ -95,7 +95,11 @@ describe("migrateProject and the command forms of the prose rule", () => {
     ],
     ["a name after cmd /c", "gen.bat", "cmd /c openapi-typescript a.yaml -o x.ts"],
     ["a name after time", "gen.py", "os.system('time openapi-typescript a.yaml -o x.ts')"],
-    ["a name after a computed program", "gen.ps1", "& $npm.Source openapi-typescript $url -o $out"],
+    [
+      "a name after a computed program",
+      "gen.ps1.tmpl",
+      "& $npm.Source openapi-typescript $url -o $out",
+    ],
     ["a name with an option first", "gen.bat", "call x openapi-typescript --output=x.ts a.yaml"],
   ])("migrateProject gives %s in the middle of a line a step", async (_, path, line) => {
     expect(await leftSteps(path, `x\n${line}\n`)).toEqual([`${path}:2`]);

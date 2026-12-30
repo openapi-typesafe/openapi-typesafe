@@ -10,3 +10,5 @@ The generator is renamed where another kind of file starts it, not only reported
   template or a list of words. `execa`, `zx`, `Bun.spawn` and a dynamic `import()` still get a step.
 - Python: the lists and lines given to `subprocess`, `os.system` and `asyncio`, also with a program that
   the file finds itself (`npx = shutil.which("npx") or "npx"`).
+- PowerShell: the commands of a script, also in blocks and brackets. A splat (`@flags`) gets a step.
+  A condition that asks for the generator (`Get-Command`, `gcm`, `where.exe`) is renamed with the run.
