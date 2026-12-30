@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ExtraSchemaReason } from "../../src/domain/extra-schema-step.js";
+import { migrateMakefile } from "../../src/domain/makefile-migration.js";
 import { migrateCommandLines } from "../../src/domain/script-migration.js";
 
 /**
@@ -53,6 +54,7 @@ describe("migrateCommandLines and words read as one schema too many", () => {
     "a.yaml --immutable-types --redoc redocly.yaml",
     "a.yaml --support-array-length true",
     "a.yaml -m POST",
+    "-- a.yaml -o x.ts --root-types",
   ])("migrateCommandLines of %s gives no such step", (argv) => {
     expect(extraSchemas(`${RUN} ${argv}`)).toEqual([]);
   });
@@ -85,5 +87,28 @@ describe("migrateCommandLines and words read as one schema too many", () => {
 
   it("migrateCommandLines gives no such step at a run of another program", () => {
     expect(extraSchemas("npx prettier a.yaml b.yaml")).toEqual([]);
+  });
+});
+
+describe("migrateMakefile and words read as one schema too many", () => {
+  /** The words with a step in a recipe that runs the generator with `argv`. */
+  const schemasIn = (assignments: readonly string[], argv: string) =>
+    migrateMakefile(
+      [...assignments, "gen:", `\t${RUN} ${argv}`, ""].join("\n"),
+      "Makefile",
+    ).manualSteps.flatMap((step) => (step.kind === "extra-schema" ? [step.word] : []));
+
+  const BRANCHES = ["ifeq ($(CI),1)", "SPEC := a.yaml", "else", "SPEC := b.yaml", "endif"];
+
+  it.each([
+    ["a value after other text", ["SPEC := api/a.yaml"], "../$(SPEC) -o x.ts"],
+    ["a value that branches set", BRANCHES, "$(SPEC) -o x.ts"],
+    ["a value that branches set, after other text", BRANCHES, "../$(SPEC) -o x.ts"],
+  ])("migrateMakefile reads one schema in %s", (_, assignments, argv) => {
+    expect(schemasIn(assignments, argv)).toEqual([]);
+  });
+
+  it("migrateMakefile reports the second schema that a value holds", () => {
+    expect(schemasIn(["SPECS := a.yaml b.yaml"], "$(SPECS) -o x.ts")).toEqual(["b.yaml"]);
   });
 });

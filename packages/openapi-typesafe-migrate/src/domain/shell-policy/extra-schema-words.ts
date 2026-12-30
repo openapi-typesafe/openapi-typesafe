@@ -13,13 +13,16 @@ import { isOpenWord, knownFields, openPrefix, type WordKnowledge } from "./word-
  * `openapi-typescript a.yaml --prettier-config .prettierrc` the last word becomes a schema.
  *
  * Only words the tool sees count: a word that may be any number of words, options among them,
- * ends the reading of the option before it and is no schema.
+ * ends the reading of the option before it and is no schema. A `--` is an option too, as in
+ * argv-roles.ts: `npm exec` and yarn 1 drop the one after the generator's name, so the words after
+ * it are read as options and schemas like the others.
  */
 
 const LONG_PREFIX = "--";
+/** The end of a runner's options, or of the generator's (above). */
+const OPTIONS_END = "--";
 const NEGATION_PREFIX = "--no-";
 const SHORT_PREFIX = "-";
-const OPTIONS_END = "--";
 const VALUE_SEPARATOR = "=";
 const DASH = "-";
 /** A group of short options (`-xo`); in another word (`-o./x.ts`) the value is a part of it. */
@@ -110,18 +113,18 @@ const isOption = (text: string): boolean => text.startsWith(SHORT_PREFIX) && tex
 /** The reading of one argv, word by word. */
 class SchemaReader {
   readonly schemas: ExtraSchemaWord[] = [];
-  /** Whether `--` ended the options: both generators read every later word as a schema. */
-  isAfterOptions = false;
   private option: { readonly name: string; readonly next: NextWord } | undefined;
 
   /** Reads a word the tool sees whole. */
   read(word: ShellWord, text: string): void {
     const before = this.option;
     this.option = undefined;
-    if (isOption(text) && !this.isAfterOptions) {
+    if (text === OPTIONS_END) {
+      return;
+    }
+    if (isOption(text)) {
       // An option never is the value of the one before it (`-o -t`).
-      this.isAfterOptions = text === OPTIONS_END;
-      this.option = this.isAfterOptions ? undefined : { name: text, next: afterOption(text) };
+      this.option = { name: text, next: afterOption(text) };
     } else if (before === undefined) {
       this.schemas.push({ word, text, reason: { kind: "second-schema" } });
     } else {
