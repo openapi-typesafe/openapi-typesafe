@@ -3,13 +3,20 @@ const CALL_RE =
   /^[{$]*\s*(?:(\w+)\.(?:(?:path|posix|win32)\.)?)?(join|resolve)\(((?:[^()]|\([^()]*\))*)\)\s*}?$/;
 const FLAG_RE = /\s-\w/;
 /**
- * What takes names from a module of paths, in JavaScript and in Python. The names are one word or
- * one pair of braces, so no text is read again from a second start.
+ * What takes names from a module of paths, in JavaScript and in Python: where the text is cut, and
+ * how a piece begins that is such an import. Each piece is read once from its start, so no pattern
+ * looks for a start of its own.
  */
-const IMPORT_RES: readonly RegExp[] = [
-  /\bimport\s+((?:\w+\s*,\s*)?(?:\{[^{}]*\}|\*\s*as\s+\w+)|\w+)\s*\bfrom\s*["'](?:node:)?path["']/g,
-  /\b(?:const|let|var)\s+(\w+|\{[^{}]*\})\s*=\s*require\(["'](?:node:)?path["']\)(?!\s*\.)/g,
-  /^[ \t]*from +(?:os(?:\.path)?|posixpath|ntpath)[ \t]+import\b([ \t]*\([^()]*\)|[^\n;#()]+)/gm,
+const IMPORTS: readonly (readonly [cut: RegExp, names: RegExp])[] = [
+  [/(?=\bimport\b)/, /^import\b([^;"'()]*?)\bfrom\s*["'](?:node:)?path["']/],
+  [
+    /(?=\b(?:const|let|var)\b)/,
+    /^(?:const|let|var)\b([^;=()]*)=\s*require\(["'](?:node:)?path["']\)(?!\s*\.)/,
+  ],
+  [
+    /^(?=[ \t]*from\b)/m,
+    /^[ \t]*from +(?:os|os\.path|posixpath|ntpath) +import *(\([^()]*\)|[^\n;#()]+)/,
+  ],
 ];
 const OS_RE = /^([ \t]*import +(?:\w+ *,[ \t]*)*)os(?:\.path)?(?= *(?:[,;#\r]|$))/gm;
 /** An import of every name of a module, whichever they are. */
@@ -50,13 +57,16 @@ function pathNames(source: string): ReadonlySet<string> {
     names.add("os");
     return before;
   });
-  for (const imports of IMPORT_RES) {
-    rest = rest.replace(imports, (_, clause: string) => {
-      for (const one of clause.split(/[{},()]/)) {
-        names.add(one.replace(/\*\s+as\s/, "").trim());
-      }
-      return "\n";
-    });
+  for (const [cut, imports] of IMPORTS) {
+    const pieces = rest.split(cut).map((piece) =>
+      piece.replace(imports, (_, clause: string) => {
+        for (const one of clause.split(/[{},()]/)) {
+          names.add(one.replace(/\*\s+as\s/, "").trim());
+        }
+        return "\n";
+      }),
+    );
+    rest = pieces.join("");
   }
   for (const [, name = ""] of [...rest.matchAll(OTHER_RE), ...rest.matchAll(DECLARED_RE)]) {
     names.delete(name);
