@@ -341,7 +341,9 @@ it. All three must hold:
    `--name=value`. A variable word (`"$want"`) is read by every value that reaches it
    (`ParameterCopies.hiddenFlags`, `hidden-flags.ts`): a literal value is a flag only where it
    starts with `-`, an open value by this rule, and a value from outside the file may be
-   anything. Each value has two answers, one read whole and one for the fields the shell splits
+   anything. After a command that may set any name (`run "$@"`) it is not known which sets reach
+   a use, so any set of the name in the text, or a value from outside, may (`writtenHides`):
+   `run npm run gen -- -o "$F"` with `F=-it` gets the same step as without `run`. Each value has two answers, one read whole and one for the fields the shell splits
    it into: `F="b.yaml -it"` hides a flag in `$F` and none in `"$F"`. A quoted word keeps both,
    since the body it reaches may split it (`$1`); the site then answers by the reading that
    holds there (`ReachedSite.edge`, `splitEdge`). Where the file sets IFS, an old flag anywhere
@@ -1117,7 +1119,7 @@ that no reader models.
   Else the generator's file gets a step at the call.
 
 **After the review of stage 3** the net asks for the answer record instead of "the index read this
-line": +650 net lines in `src/` in four commits. The folder of a call, words under a condition,
+line": +674 net lines in `src/` in five commits. The folder of a call, words under a condition,
 commands in containers, methods after a list and misread quotes are read, and two calls on one
 line no longer share an answer. The needless steps of `kubectl exec`, `docker compose exec`, the second
 command of a list and a comment at the end of a line are gone.
